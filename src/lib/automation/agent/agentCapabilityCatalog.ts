@@ -117,7 +117,9 @@ export const AGENT_CAPABILITY_CATALOG_V1: readonly AgentCapabilityItem[] = Objec
   freezeItem({ id: 'palette-and-match-color', intent: 'adjust', title: 'Palette Extraction and Match Color', description: 'Available locally when a person chooses the source relationship or confirms the resulting palette; the agent cannot infer either from private document pixels.', availability: 'reviewed-local', authority: 'human-target-and-review', keywords: ['palette', 'extract', 'match', 'color', 'swatches'] }),
   freezeItem({ id: 'crop-and-pixel-transform', intent: 'canvas-and-output', title: 'Crop and Pixel Transform', description: 'Available locally with a person-defined crop or destructive pixel transform and an exact preview.', availability: 'reviewed-local', authority: 'human-target-and-review', keywords: ['crop', 'flip', 'scale', 'destructive'] }),
   freezeItem({ id: 'masks-and-merge', intent: 'layers', title: 'Masks, Merge, and Flatten', description: 'Available locally. These operations can discard editability or change pixel ownership, so the model cannot perform them directly.', availability: 'manual-only', authority: 'human-target-and-review', keywords: ['mask', 'merge', 'flatten', 'rasterize'] }),
-  freezeItem({ id: 'open-save-export', intent: 'canvas-and-output', title: 'Open, Save, and Export', description: 'A person uses browser pickers and download controls. The agent may prepare export settings but cannot choose a destination or replace saved output.', availability: 'manual-only', authority: 'human-gesture-required', keywords: ['open', 'save', 'export', 'download', 'format'] }),
+  freezeItem({ id: 'reviewed-bounded-export', intent: 'canvas-and-output', title: 'Reviewed Bounded Export', description: 'Prepare one to eight exact local exports with a human-approved format, filename pattern, and count. Browser download requests remain a one-use human gesture and do not prove disk persistence.', availability: 'reviewed-local', authority: 'human-gesture-required', keywords: ['export', 'download', 'format', 'filename', 'reviewed', 'batch'] }),
+  freezeItem({ id: 'reviewed-cross-document-copy', intent: 'canvas-and-output', title: 'Reviewed Embedded Document Copy', description: 'Choose a local source tab and review an embedded copy into the current document. It retains no live link or external source authority.', availability: 'reviewed-local', authority: 'human-target-and-review', keywords: ['copy', 'place', 'document', 'embedded', 'local tab'] }),
+  freezeItem({ id: 'open-save', intent: 'canvas-and-output', title: 'Open and Save', description: 'A person uses browser pickers to open or save. The agent cannot choose a destination, replace saved output, or obtain arbitrary file authority.', availability: 'manual-only', authority: 'human-gesture-required', keywords: ['open', 'save', 'picker', 'destination'] }),
 ]);
 
 function normalizedWords(value: string): readonly string[] {
@@ -142,6 +144,8 @@ export function agentProviderCapabilitySummaryV1(maxChars = MAX_PROVIDER_CAPABIL
   const boundedLimit = Number.isSafeInteger(maxChars) ? Math.min(MAX_PROVIDER_CAPABILITY_SUMMARY_CHARS, Math.max(256, maxChars)) : MAX_PROVIDER_CAPABILITY_SUMMARY_CHARS;
   const lines: string[] = [];
   for (const item of AGENT_CAPABILITY_CATALOG_V1) {
+    // Local reviews and human gestures stay out of provider context entirely.
+    if (item.availability !== 'agent-run') continue;
     const line = item.title + ' (' + item.availability + '): ' + item.description;
     if (line.length > boundedLimit) continue;
     if (lines.join('\n').length + line.length + (lines.length === 0 ? 0 : 1) > boundedLimit) break;

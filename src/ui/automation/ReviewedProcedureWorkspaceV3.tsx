@@ -37,6 +37,11 @@ import {
   type AgentProcedureReviewPlanV3,
   type AgentProcedureReviewWitnessTrustedStateV3,
 } from "@/lib/automation/procedure/agentProcedureExecutionContractV3";
+import {
+  createAgentProcedureTerminalOutcomeProofV3,
+  type AgentProcedureTerminalActionClassV3,
+  type AgentProcedureTerminalOutcomeProofV3,
+} from "@/lib/automation/procedure/procedureTerminalOutcomeProofV3";
 import type { Document as EditorDocument } from "@/model/Document";
 import {
   commandPublishedForDocument,
@@ -55,12 +60,20 @@ interface ExecutionLease {
   settle?(outcome: "idle" | "recovery-required" | "quarantined"): void;
 }
 
-interface ReviewedProcedureWorkspaceV3Props {
+export interface ReviewedProcedureWorkspaceV3Props {
   readonly procedure: AgentProcedureV3;
   readonly audit: AgentProcedureWorkspaceAuditV3;
   readonly executionAvailable: boolean;
   readonly acquireExecutionLease: () => ExecutionLease | null;
   readonly onClear: () => void;
+  /**
+   * A one-way, fixed-shape success signal for local outcome memory. It is
+   * never given document, preview, authority, receipt, provider, or source
+   * data, and is withheld for every non-terminal or uncertain outcome.
+   */
+  readonly onTerminalOutcomeProof?: (
+    proof: AgentProcedureTerminalOutcomeProofV3,
+  ) => void;
 }
 type ReviewedProcedureV3DevFault = Readonly<{
   postPublication?: "no-successor" | "bad-digest";
@@ -191,6 +204,42 @@ function collectCallInstructions(
   return output;
 }
 
+function mutationActionClassesForTerminalProof(
+  ir: AgentProcedureV3Ir,
+  receipts: AgentProcedureInterpreterStateV3["checkpoint"]["receipts"],
+): readonly AgentProcedureTerminalActionClassV3[] | null {
+  const classesByNodeId = new Map<string, AgentProcedureTerminalActionClassV3>();
+  const calls = collectCallInstructions(ir.instructions);
+  for (let index = 0; index < calls.length; index += 1) {
+    const call = calls[index]!;
+    const args = call.args as Readonly<Record<string, unknown>> | undefined;
+    const keys = args ? Object.keys(args) : [];
+    const actionClass: AgentProcedureTerminalActionClassV3 | null =
+      keys.length !== 1
+        ? null
+        : keys[0] === "opacityBps" &&
+            typeof args?.opacityBps === "number" &&
+            Number.isSafeInteger(args.opacityBps) &&
+            args.opacityBps >= 0 &&
+            args.opacityBps <= 10_000
+          ? "set-layer-opacity"
+          : keys[0] === "visible" && typeof args?.visible === "boolean"
+            ? "set-layer-visibility"
+            : null;
+    if (!actionClass || classesByNodeId.has(call.id)) return null;
+    classesByNodeId.set(call.id, actionClass);
+  }
+  const output: AgentProcedureTerminalActionClassV3[] = [];
+  for (let index = 0; index < receipts.length; index += 1) {
+    const receipt = receipts[index]!;
+    if (receipt.kind !== "mutation") continue;
+    const actionClass = classesByNodeId.get(receipt.nodeId);
+    if (!actionClass) return null;
+    output.push(actionClass);
+  }
+  return Object.freeze(output);
+}
+
 /** Derives the inactive, compiler-correlated review plan used by this tab. */
 export async function deriveAgentProcedureReviewPlanForWorkspaceV3(
   ir: AgentProcedureV3Ir,
@@ -285,6 +334,7 @@ export function ReviewedProcedureWorkspaceV3({
   executionAvailable,
   acquireExecutionLease,
   onClear,
+  onTerminalOutcomeProof,
 }: ReviewedProcedureWorkspaceV3Props) {
   const actions = useCanvasActions();
   const document = useEditorStore((state) => state.document);
@@ -316,6 +366,9 @@ export function ReviewedProcedureWorkspaceV3({
   const documentDriftRef = useRef(false);
   const partialRevertRef = useRef<Readonly<{ document: EditorDocument; epoch: number; history: EditorHistory }> | null>(null);
   const devFaultRef = useRef<ReviewedProcedureV3DevFault | null>(null);
+  const terminalOutcomeDeliveredRef = useRef(false);
+  const terminalOutcomeCallbackRef = useRef(onTerminalOutcomeProof);
+  terminalOutcomeCallbackRef.current = onTerminalOutcomeProof;
 
   const [trackerReady, setTrackerReady] = useState(false);
   const [publicationVersion, setPublicationVersion] = useState(0);
@@ -1009,6 +1062,107 @@ export function ReviewedProcedureWorkspaceV3({
   );
 
   /**
+   * Reduces the exact terminal state to a deliberately small local-memory
+   * proof. This is intentionally stricter than rendering “complete”: a
+   * missing final capture, failed retained-state replay, stale history, or
+   * any recovery/revert marker withholds the callback.
+   */
+  const emitTerminalOutcomeProof = useCallback(async (
+    terminalState: AgentProcedureInterpreterStateV3,
+    expectedDocument: EditorDocument,
+    expectedEpoch: number,
+    expectedAuthority: AgentProcedureRoleAuthorityV3,
+    operation: number,
+    finalPreviewCaptured: boolean,
+  ): Promise<void> => {
+    if (
+      terminalOutcomeDeliveredRef.current ||
+      !mountedRef.current ||
+      !finalPreviewCaptured ||
+      operationRef.current !== operation ||
+      commitSettlingRef.current ||
+      revertSettlingRef.current ||
+      documentDriftRef.current ||
+      pendingRevertRef.current !== null ||
+      partialRevertRef.current !== null ||
+      revertWitnessRef.current?.recoveryOnly
+    ) return;
+    const tracker = trackerRef.current;
+    const compiled = irRef.current;
+    const current = tracker?.snapshot();
+    if (
+      !tracker ||
+      !compiled ||
+      !current ||
+      current.document !== expectedDocument ||
+      current.epoch !== expectedEpoch ||
+      authorityRef.current !== expectedAuthority ||
+      interpreterStateRef.current !== terminalState ||
+      !authorityIsCurrent(expectedAuthority, current)
+    ) return;
+    const stateValid = await validateAgentProcedureInterpreterStateV3(
+      compiled,
+      terminalState,
+      {
+        revision: expectedDocument.revision,
+        bindingDigest: expectedAuthority.bindingDigest,
+      },
+    );
+    if (
+      !stateValid ||
+      terminalOutcomeDeliveredRef.current ||
+      !mountedRef.current ||
+      operationRef.current !== operation ||
+      documentDriftRef.current ||
+      pendingRevertRef.current !== null ||
+      partialRevertRef.current !== null ||
+      revertWitnessRef.current?.recoveryOnly
+    ) return;
+    const settled = tracker.snapshot();
+    const history = useEditorStore.getState().history;
+    const receipts = terminalState.checkpoint.receipts;
+    let mutationCount = 0;
+    for (let index = 0; index < receipts.length; index += 1)
+      if (receipts[index]!.kind === "mutation") mutationCount += 1;
+    const span = revertWitnessRef.current;
+    const lastWitness = span ? last(span.entries) : null;
+    if (
+      settled.document !== expectedDocument ||
+      settled.epoch !== expectedEpoch ||
+      useEditorStore.getState().document !== expectedDocument ||
+      !authorityIsCurrent(expectedAuthority, settled) ||
+      (mutationCount === 0
+        ? Boolean(span?.entries.length)
+        : !span ||
+          !lastWitness ||
+          span.entries.length !== mutationCount ||
+          lastWitness.afterDocument !== expectedDocument ||
+          lastWitness.afterEpoch !== expectedEpoch ||
+          lastWitness.afterAuthority !== expectedAuthority ||
+          history !== lastWitness.afterHistory ||
+          !sameCommands(history.undoStack, lastWitness.undoStack) ||
+          !sameCommands(history.redoStack, lastWitness.redoStack) ||
+          history.maxDepth !== lastWitness.maxDepth ||
+          last(history.undoStack) !== lastWitness.command ||
+          commandPublishedForDocument(expectedDocument) !== lastWitness.command)
+    ) return;
+    const actionClasses = mutationActionClassesForTerminalProof(compiled, receipts);
+    const proof = actionClasses
+      ? createAgentProcedureTerminalOutcomeProofV3(receipts, actionClasses)
+      : null;
+    if (!proof) return;
+    // Mark before invoking foreign code: a synchronous rerender, duplicate
+    // click, or callback exception must never create a second outcome record.
+    terminalOutcomeDeliveredRef.current = true;
+    try {
+      terminalOutcomeCallbackRef.current?.(proof);
+    } catch {
+      // Outcome retention is advisory and must not downgrade a proven local
+      // completion or retry with a potentially stale callback.
+    }
+  }, [authorityIsCurrent]);
+
+  /**
    * Retained only by the local same-tab coordinator after unmount. It receives
    * no React setters, canvas actions, role authority, or document references
    * from a remount; it validates the private exact History witness and either
@@ -1178,15 +1332,19 @@ export function ReviewedProcedureWorkspaceV3({
     setPreview(null);
     // Continuing accepts the prior reviewed edit. Its exact Undo witness must
     // not suppress recovery for a later mutation that has only a pending
-    // native witness when checkpoint settlement fails.
-    revertWitnessRef.current = Object.freeze({
-      baselineDocument: record.document,
-      baselineEpoch: record.epoch,
-      baselineHistory: useEditorStore.getState().history,
-      baselineUndoStack: copyCommands(useEditorStore.getState().history.undoStack),
-      baselineRedoStack: copyCommands(useEditorStore.getState().history.redoStack),
-      entries: Object.freeze([]),
-    });
+    // native witness when checkpoint settlement fails. A final acceptance is
+    // read-only, however, so it retains that settled span for the terminal
+    // proof instead of erasing the only exact settlement evidence.
+    if (!acceptingFinalReview) {
+      revertWitnessRef.current = Object.freeze({
+        baselineDocument: record.document,
+        baselineEpoch: record.epoch,
+        baselineHistory: useEditorStore.getState().history,
+        baselineUndoStack: copyCommands(useEditorStore.getState().history.undoStack),
+        baselineRedoStack: copyCommands(useEditorStore.getState().history.redoStack),
+        entries: Object.freeze([]),
+      });
+    }
     partialRevertRef.current = null;
     pendingRevertRef.current = null;
     exactPublicationRef.current = false;
@@ -1628,6 +1786,16 @@ export function ReviewedProcedureWorkspaceV3({
           ? "Procedure complete. The final exact local preview is ready."
           : "Procedure complete. The final preview was unavailable; no further mutation was attempted.",
       );
+      if (result.state) {
+        await emitTerminalOutcomeProof(
+          result.state,
+          current.document,
+          current.epoch,
+          currentAuthority,
+          operation,
+          finalCaptured,
+        );
+      }
       return;
     }
 
@@ -1698,6 +1866,7 @@ export function ReviewedProcedureWorkspaceV3({
     authorityIsCurrent,
     captureFinalPreview,
     executionAvailable,
+    emitTerminalOutcomeProof,
     finalReviewRequired,
     installSessionForSnapshot,
     invalidateActivation,

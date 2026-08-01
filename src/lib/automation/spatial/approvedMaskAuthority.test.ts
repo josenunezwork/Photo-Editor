@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { consumeApprovedMaskCapabilityV1, digestMaskAuthorityV1, mintApprovedMaskCapabilityV1, mintApprovedMaskReviewTokenV1, parseApprovedMaskAuthorityV1 } from './approvedMaskAuthority';
+import { consumeApprovedMaskCapabilityV1, digestMaskAuthorityV1, digestMaskAuthorityV2, mintApprovedMaskCapabilityV1, mintApprovedMaskCapabilityV2, mintApprovedMaskReviewTokenV1, mintApprovedMaskReviewTokenV2, parseApprovedMaskAuthorityV1 } from './approvedMaskAuthority';
+import { consumeLocalSegmentationAcceptanceToken, createAspectFitPreprocess, createLocalSegmentationCandidate, mintLocalSegmentationAcceptanceToken, readAcceptedLocalSegmentationAlpha8, type LocalSegmentationSourceBinding } from './localSegmentation';
+import { sha256SpatialMask } from './spatialMaskStore';
 
 const digest = (letter: string) => letter.repeat(64);
 const bytes = () => new Uint8Array([0, 255, 0, 0]);
@@ -25,4 +27,62 @@ describe('approved mask authority', () => {
   it('rejects descriptor accessor, symbols, hidden keys, and extras', async () => { const valid = await descriptor(); const accessor = { ...valid }; Object.defineProperty(accessor, 'revision', { enumerable: true, get: () => 4 }); expect(parseApprovedMaskAuthorityV1(accessor)).toBeNull(); expect(parseApprovedMaskAuthorityV1({ ...valid, extra: true })).toBeNull(); Object.defineProperty(valid, 'hidden', { value: true }); expect(parseApprovedMaskAuthorityV1(valid)).toBeNull(); expect(parseApprovedMaskAuthorityV1({ ...await descriptor(), [Symbol('x')]: true })).toBeNull(); });
   it('rejects altered descriptor fingerprints and rehash mismatch at consume', async () => { const altered = { ...await descriptor(), authorityDigest: digest('a') }; expect(await mintApprovedMaskReviewTokenV1({ project: {}, document: {}, descriptor: altered, alpha8: bytes(), width: 2, height: 2, previewDigest: altered.previewDigest, hashMask })).toBeNull(); const entry = await capability(); expect(await consumeApprovedMaskCapabilityV1(entry.cap!, context(entry.project, entry.document, { hashMask: async () => digest('a') }))).toBe(false); });
   it('rejects replacement project/document objects and stale reviewed correlations', async () => { const reviewedA = await reviewed(); expect(await mintApprovedMaskCapabilityV1({ trustedHumanReviewToken: reviewedA.token!, project: {}, document: {}, descriptor: reviewedA.approved, alpha8: bytes(), width: 2, height: 2, hashMask })).toBeNull(); const entry = await capability(); expect(await consumeApprovedMaskCapabilityV1(entry.cap!, context(entry.project, entry.document, { projectDigest: digest('a') }))).toBe(false); });
+});
+
+describe('approved mask authority V2', () => {
+  it('keeps an inherited then/toJSON out of the candidate-to-V2 authority path', async () => {
+    const priorThen = Object.getOwnPropertyDescriptor(Object.prototype, 'then');
+    const priorToJson = Object.getOwnPropertyDescriptor(Object.prototype, 'toJSON');
+    let thenCalls = 0;
+    const poisonedThen = () => { thenCalls += 1; };
+    const poisonedToJson = () => { throw new Error('prototype JSON hook must not run'); };
+    Object.defineProperty(Object.prototype, 'then', { configurable: true, value: poisonedThen });
+    Object.defineProperty(Object.prototype, 'toJSON', { configurable: true, value: poisonedToJson });
+    try {
+      const binding: LocalSegmentationSourceBinding = { source: {}, document: {}, documentId: 'doc', revision: 4, generation: 2, sourceDigest: digest('a'), width: 3, height: 1 };
+      const logits = new Float32Array(256 * 256 * 6); for (let index = 0; index < logits.length; index += 6) logits[index] = 12;
+      logits[(127 * 256 + 42) * 6] = 0; logits[(127 * 256 + 42) * 6 + 1] = 12;
+      const candidate = await createLocalSegmentationCandidate({ binding, kind: 'background', threshold: .55, backend: 'wasm', preprocess: createAspectFitPreprocess(3, 1), logits, rgba: new Uint8Array(3 * 4).fill(255) });
+      const accepted = await consumeLocalSegmentationAcceptanceToken(mintLocalSegmentationAcceptanceToken(candidate, binding)!, candidate, binding);
+      expect(accepted).not.toBeNull();
+      const alpha8 = readAcceptedLocalSegmentationAlpha8(accepted!)!;
+      const project = {}; const storedSubjectMaskDigest = await sha256SpatialMask(3, 1, alpha8);
+      const unsigned = { version: 'approved-mask-authority-v2' as const, authorityDigest: digest('0'), storedSubjectMaskDigest, acceptedProvenanceDigest: candidate.descriptor.alpha8Digest, targetDigest: digest('b'), sourceDigest: digest('c'), candidateSourceDigest: binding.sourceDigest, previewDigest: digest('d'), candidateDocumentId: binding.documentId, candidateRevision: binding.revision, candidateGeneration: binding.generation, candidateWidth: 3, candidateHeight: 1, revision: 7, generation: 3, operation: { family: 'regional-gaussian-blur' as const, stdDev: 8 as const, polarity: 'stored-subject-to-background-complement-v1' as const }, remainingUses: 1 as const };
+      const descriptor = { ...unsigned, authorityDigest: await digestMaskAuthorityV2(unsigned) };
+      const hashMask = (value: Uint8Array, width: number, height: number) => sha256SpatialMask(width, height, value);
+      const review = await mintApprovedMaskReviewTokenV2({ acceptedSegmentation: accepted!, authorityPhase: 'preview', source: binding.source, project, document: binding.document, descriptor, alpha8, width: 3, height: 1, previewDigest: descriptor.previewDigest, hashMask });
+      expect(review).not.toBeNull();
+      // The returned opaque authority must not inherit hostile then/toJSON descriptors.
+      expect(Object.getPrototypeOf(review!)).toBeNull();
+      expect(await Promise.resolve(review!)).toBe(review);
+      expect(thenCalls).toBe(0);
+      const capability = await mintApprovedMaskCapabilityV2({ trustedHumanReviewToken: review!, project, document: binding.document, descriptor, alpha8, width: 3, height: 1, hashMask });
+      expect(capability).not.toBeNull();
+      expect(Object.getPrototypeOf(capability!)).toBeNull();
+      expect(await Promise.resolve(capability!)).toBe(capability);
+      expect(thenCalls).toBe(0);
+    } finally {
+      if (priorThen) Object.defineProperty(Object.prototype, 'then', priorThen); else delete (Object.prototype as { then?: unknown }).then;
+      if (priorToJson) Object.defineProperty(Object.prototype, 'toJSON', priorToJson); else delete (Object.prototype as { toJSON?: unknown }).toJSON;
+    }
+  });
+
+  it('requires a genuine accepted Background handle and has distinct one-use preview and commit lanes', async () => {
+    const binding: LocalSegmentationSourceBinding = { source: {}, document: {}, documentId: 'doc', revision: 4, generation: 2, sourceDigest: digest('a'), width: 4, height: 1 };
+    const logits = new Float32Array(256 * 256 * 6); for (let index = 0; index < logits.length; index += 6) logits[index] = 12;
+    logits[(128 * 256 + 32) * 6] = 0; logits[(128 * 256 + 32) * 6 + 1] = 12;
+    const candidate = await createLocalSegmentationCandidate({ binding, kind: 'background', threshold: .55, backend: 'wasm', preprocess: createAspectFitPreprocess(4, 1), logits, rgba: Uint8Array.of(1, 2, 3, 255, 4, 5, 6, 255, 7, 8, 9, 255, 10, 11, 12, 255) });
+    const accepted = await consumeLocalSegmentationAcceptanceToken(mintLocalSegmentationAcceptanceToken(candidate, binding)!, candidate, binding);
+    const alpha8 = readAcceptedLocalSegmentationAlpha8(accepted!)!;
+    const project = {}; const storedSubjectMaskDigest = await sha256SpatialMask(4, 1, alpha8);
+    const raw = { version: 'approved-mask-authority-v2' as const, authorityDigest: digest('0'), storedSubjectMaskDigest, acceptedProvenanceDigest: candidate.descriptor.alpha8Digest, targetDigest: digest('b'), sourceDigest: digest('c'), candidateSourceDigest: binding.sourceDigest, previewDigest: digest('d'), candidateDocumentId: binding.documentId, candidateRevision: binding.revision, candidateGeneration: binding.generation, candidateWidth: 4, candidateHeight: 1, revision: 7, generation: 3, operation: { family: 'regional-gaussian-blur' as const, stdDev: 8 as const, polarity: 'stored-subject-to-background-complement-v1' as const }, remainingUses: 1 as const };
+    const descriptor = { ...raw, authorityDigest: await digestMaskAuthorityV2(raw) };
+    const hashMask = (value: Uint8Array, width: number, height: number) => sha256SpatialMask(width, height, value);
+    const preview = await mintApprovedMaskReviewTokenV2({ acceptedSegmentation: accepted!, authorityPhase: 'preview', source: binding.source, project, document: binding.document, descriptor, alpha8, width: 4, height: 1, previewDigest: descriptor.previewDigest, hashMask });
+    expect(preview).not.toBeNull();
+    expect(await mintApprovedMaskReviewTokenV2({ acceptedSegmentation: accepted!, authorityPhase: 'preview', source: binding.source, project, document: binding.document, descriptor, alpha8, width: 4, height: 1, previewDigest: descriptor.previewDigest, hashMask })).toBeNull();
+    expect(await mintApprovedMaskCapabilityV2({ trustedHumanReviewToken: preview!, project, document: binding.document, descriptor, alpha8, width: 4, height: 1, hashMask })).not.toBeNull();
+    expect(await mintApprovedMaskReviewTokenV2({ acceptedSegmentation: { descriptor: candidate.descriptor }, authorityPhase: 'commit', source: binding.source, project, document: binding.document, descriptor, alpha8, width: 4, height: 1, previewDigest: descriptor.previewDigest, hashMask })).toBeNull();
+    expect(await mintApprovedMaskReviewTokenV2({ acceptedSegmentation: accepted!, authorityPhase: 'commit', source: binding.source, project, document: binding.document, descriptor, alpha8, width: 4, height: 1, previewDigest: descriptor.previewDigest, hashMask })).not.toBeNull();
+  });
 });

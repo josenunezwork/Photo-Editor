@@ -11,6 +11,7 @@ in vec2 vUv;
 uniform sampler2D uOriginal;
 uniform sampler2D uBlurred;
 uniform sampler2D uMask;
+uniform bool uInvertMask;
 uniform vec2 uSourceSize;
 uniform vec2 uDocumentSize;
 uniform vec2 uLayerOffset;
@@ -41,7 +42,8 @@ void main() {
     // authority, never a resampled selection.
     // The direct alpha8 upload is intentionally raw/tightly packed: CPU row
     // zero maps to texel row zero, so top-down authority uses maskCoord as-is.
-    coverage = texelFetch(uMask, maskCoord, 0).r;
+    float storedCoverage = texelFetch(uMask, maskCoord, 0).r;
+    coverage = uInvertMask ? 1.0 - storedCoverage : storedCoverage;
   }
 
   vec4 original = texture(uOriginal, vUv);

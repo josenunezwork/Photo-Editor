@@ -1,13 +1,19 @@
-import { describe, expect, it } from 'vitest';
+// @vitest-environment jsdom
+import { describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
 import { AGENT_CAPABILITY_CATALOG_V1, searchAgentCapabilitiesV1 } from '@/lib/automation/agent/agentCapabilityCatalog';
+import { TooltipProvider } from '@/ui/primitives';
 
 import {
   AgentCapabilityBrowserContents,
+  AgentCapabilityBrowser,
   agentCapabilityExample,
   agentCapabilityPresentation,
+  agentCapabilityStarterUnavailableReason,
   agentCapabilityUnavailableReason,
 } from './AgentCapabilityBrowser';
 
@@ -21,7 +27,7 @@ describe('AgentCapabilityBrowser', () => {
     const callable = AGENT_CAPABILITY_CATALOG_V1.find((item) => item.id === 'non-destructive-effects')!;
     const checked = AGENT_CAPABILITY_CATALOG_V1.find((item) => item.id === 'raster-layer-flip')!;
     const reviewed = AGENT_CAPABILITY_CATALOG_V1.find((item) => item.id === 'paint-and-fill')!;
-    const manual = AGENT_CAPABILITY_CATALOG_V1.find((item) => item.id === 'open-save-export')!;
+    const manual = AGENT_CAPABILITY_CATALOG_V1.find((item) => item.id === 'open-save')!;
     expect(agentCapabilityPresentation(callable)).toMatchObject({ availabilityBadge: 'Ready in Agent Run', authorityBadge: 'One Edit + Review' });
     expect(agentCapabilityPresentation(checked)).toMatchObject({ availabilityBadge: 'Ready in Agent Run', authorityBadge: 'Checked Locally' });
     expect(agentCapabilityPresentation(reviewed)).toMatchObject({ availabilityBadge: 'Local Review Required', authorityBadge: 'Human Target + Review' });
@@ -65,20 +71,78 @@ describe('AgentCapabilityBrowser', () => {
     expect(agentCapabilityExample(byId('text-creation'))).toBe('“Add a text layer “Fresh” in white at font size 48.”');
   });
 
+  it('keeps only editor-state preflight reasons live; typed handoffs collect their human input after opening', () => {
+    const region = { id: 'blur-approved-background', group: 'needs-your-input', title: 'Blur', description: '', authorityDisclosure: '', requiredContext: ['open-document', 'human-mask'], keywords: [] } as const;
+    expect(agentCapabilityStarterUnavailableReason(region, { hasDocument: false })).toBe('Open or create a document before using this capability.');
+    expect(agentCapabilityStarterUnavailableReason(region, { hasDocument: true })).toBeNull();
+  });
+
+  it('emits a bounded starter selection without running a capability', async () => {
+    const onStarterSelection = vi.fn();
+    const user = userEvent.setup();
+    render(createElement(AgentCapabilityBrowserContents, { context: { hasDocument: true, isAgentRunReady: true }, onQueryChange: () => undefined, onStarterSelection, query: 'tone' }));
+    const card = screen.getByTestId('agent-capability-starter-improve-tone-and-color');
+    await user.click(within(card).getByRole('button', { name: 'Use This Capability' }));
+    expect(onStarterSelection).toHaveBeenCalledWith({
+      starterId: 'improve-tone-and-color',
+      composerDraft: 'Improve tone and color while keeping the edit non-destructive.',
+      authorityGranted: false,
+      executionRequested: false,
+    });
+    cleanup();
+  });
+
+  it('opens target and export handoffs so they can collect their required human input', async () => {
+    const onStarterSelection = vi.fn();
+    const user = userEvent.setup();
+    render(createElement(AgentCapabilityBrowserContents, { context: { hasDocument: true }, onQueryChange: () => undefined, onStarterSelection, query: '' }));
+    for (const [id, route] of [['blur-approved-background', 'local-region-review'], ['place-embedded-document-copy', 'cross-document-copy'], ['export-reviewed-run', 'output-export']] as const) {
+      const card = screen.getByTestId(`agent-capability-starter-${id}`);
+      const button = within(card).getByRole('button', { name: 'Open Local Handoff' }) as HTMLButtonElement;
+      expect(button.disabled).toBe(false);
+      await user.click(button);
+      expect(onStarterSelection).toHaveBeenLastCalledWith(expect.objectContaining({ starterId: id, route, authorityGranted: false, executionRequested: false }));
+    }
+    cleanup();
+  });
+
+  it('closes the browser after emitting an enabled starter selection so the parent can focus its handoff', async () => {
+    const onOpenChange = vi.fn();
+    const onStarterSelection = vi.fn();
+    const user = userEvent.setup();
+    render(createElement(TooltipProvider, null, createElement(AgentCapabilityBrowser, { context: { hasDocument: true, isAgentRunReady: true }, onOpenChange, onStarterSelection, open: true })));
+    await user.click(screen.getAllByRole('button', { name: 'Use This Capability' })[0]!);
+    expect(onStarterSelection).toHaveBeenCalledWith(expect.objectContaining({ authorityGranted: false, executionRequested: false }));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    expect(onStarterSelection.mock.invocationCallOrder[0]).toBeLessThan(onOpenChange.mock.invocationCallOrder[0]!);
+    cleanup();
+  });
+
   it('renders an accessible dialog body with search, grouped cards, and examples', () => {
     const html = renderToStaticMarkup(createElement(AgentCapabilityBrowserContents, { context: { hasDocument: false }, onQueryChange: () => undefined, query: '' }));
     expect(html).toContain('Search agent capabilities');
+    expect(html).toContain('Available Now');
+    expect(html).toContain('Needs Your Input');
+    expect(html).toContain('Not Yet Automated');
+    expect(html).toContain('Use This Capability');
     expect(html).toContain('Unavailable in This Context');
     expect(html).toContain('Checked Locally');
     expect(html).toContain('Human Target + Review');
     expect(html).toContain('Human Gesture Required');
     expect(html).toContain('Open or create a document before using this Agent Run capability.');
     expect(html).toContain('Example:');
-    expect(html).toContain('After preview-transfer consent and Run, one reversible local edit may apply, then you review the result.');
-    expect(html).toContain('There is no separate proposal-approval screen.');
+    expect(html).toContain('After preview-transfer consent and Run, review the proposal before approving the next bounded local edit, then review its result.');
+    expect(html).not.toContain('There is no separate proposal-approval screen.');
     expect((html.match(/aria-live=/g) ?? [])).toHaveLength(1);
+    expect(html).toContain('31 shown');
     expect(html).not.toContain('role="status"');
     expect(html).toContain('aria-describedby="agent-capability-non-destructive-effects-description agent-capability-non-destructive-effects-unavailable"');
+  });
+
+  it('announces starter-only searches accurately', () => {
+    const html = renderToStaticMarkup(createElement(AgentCapabilityBrowserContents, { onQueryChange: () => undefined, query: 'jobs' }));
+    expect(html).toContain('1 shown');
+    expect(html).toContain('1 capabilities shown.');
   });
 
   it('keeps unsafe authority and raw operation identifiers out of the surface', () => {

@@ -53,7 +53,12 @@ export function cspDirectives(mode: CspBuildMode): readonly CspDirective[] {
     if (directive.name === 'object-src') {
       directives.push({
         name: 'script-src',
-        values: hosted ? ["'self'", 'https://challenges.cloudflare.com'] : ["'self'"],
+        // LiteRT compiles its bundled, same-origin WebAssembly modules at
+        // runtime. `wasm-unsafe-eval` grants that narrow capability without
+        // restoring JavaScript string evaluation through `unsafe-eval`.
+        values: hosted
+          ? ["'self'", "'wasm-unsafe-eval'", 'https://challenges.cloudflare.com']
+          : ["'self'", "'wasm-unsafe-eval'"],
       });
     }
   }

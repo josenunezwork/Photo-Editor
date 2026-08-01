@@ -159,6 +159,7 @@ export class OpExecutor {
     layerOffset: readonly [number, number],
     layerSize: readonly [number, number],
     layerRotation: number,
+    invertStoredMask = false,
   ): Framebuffer {
     let blurred: Framebuffer | null = null;
     let target: Framebuffer | null = null;
@@ -174,6 +175,7 @@ export class OpExecutor {
       program.setUniform('uOriginal', { kind: 'sampler2D', value: 0 });
       program.setUniform('uBlurred', { kind: 'sampler2D', value: 1 });
       program.setUniform('uMask', { kind: 'sampler2D', value: 2 });
+      program.setUniform('uInvertMask', { kind: 'int', value: invertStoredMask ? 1 : 0 });
       program.setUniform('uSourceSize', [source.width, source.height]);
       program.setUniform('uDocumentSize', documentSize);
       program.setUniform('uLayerOffset', layerOffset);

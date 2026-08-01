@@ -6,7 +6,9 @@ import {
   decodeAutomationJobItem,
   decodeAutomationJobPlan,
   decodeAutomationJobRecord,
+  createInteractiveAgentRunJobPlan,
   hasAutomationJobAttentionCondition,
+  INTERACTIVE_AGENT_RUN_JOB_KIND,
   isTerminalAutomationJob,
   utf8AutomationBytes,
   type AutomationJobEventPayload,
@@ -25,6 +27,10 @@ import {
   type AutomationJobWorkerEventPayload,
 } from './types';
 import {
+  parseInteractiveRunCheckpointV1,
+  type InteractiveRunCheckpointV1,
+} from './interactiveRunCheckpoint';
+import {
   buildProjectBatchCancellationReport,
   buildProjectBatchUnavailableCancellationReport,
   upsertProjectBatchCancellationReport as upsertCancellationReportArtifact,
@@ -32,10 +38,11 @@ import {
 import { adaptiveDecisionMatchesEnvelope, adaptiveVerificationMatchesEnvelope } from './adaptiveResolver';
 
 export const AUTOMATION_JOBS_DB_NAME = 'gimpshop-automation-jobs';
-export const AUTOMATION_JOBS_DB_VERSION = 3;
+export const AUTOMATION_JOBS_DB_VERSION = 4;
 export const AUTOMATION_JOBS_STORE = 'jobs';
 export const AUTOMATION_JOB_EVENTS_STORE = 'events';
 export const AUTOMATION_JOB_ITEMS_STORE = 'jobItems';
+export const AUTOMATION_INTERACTIVE_RUN_CHECKPOINTS_STORE = 'interactiveRunCheckpoints';
 
 const DEFAULT_OPEN_TIMEOUT_MS = 8_000;
 const RUNNING_LEASE_CLOCK_AHEAD_TOLERANCE_MS = 1_000;
@@ -158,6 +165,41 @@ export interface AutomationJobGcResult {
 
 export interface AutomationJobItemsResult { items: AutomationJobItem[]; corruptCount: number; }
 
+export interface InteractiveRunCheckpointRecord {
+  schemaVersion: 1;
+  jobId: string;
+  createdAt: number;
+  updatedAt: number;
+  checkpointDigest: string;
+  checkpoint: Readonly<InteractiveRunCheckpointV1>;
+}
+
+export interface InteractiveRunJobSnapshot {
+  job: AutomationJobRecord;
+  checkpoint: Readonly<InteractiveRunCheckpointV1>;
+}
+
+export interface InteractiveRunJobListResult {
+  runs: InteractiveRunJobSnapshot[];
+  corruptCount: number;
+}
+
+export type InteractiveRunJobCreateResult =
+  | { status: 'created' | 'deduped'; run: InteractiveRunJobSnapshot }
+  | { status: 'conflict'; jobId: string };
+
+export type InteractiveRunJobLoadResult =
+  | { status: 'loaded'; run: InteractiveRunJobSnapshot }
+  | { status: 'missing' | 'corrupt' };
+
+export type InteractiveRunJobUpdateResult =
+  | { status: 'updated'; run: InteractiveRunJobSnapshot }
+  | { status: 'missing' | 'corrupt' | 'conflict' | 'invalid-transition' };
+
+export type InteractiveRunJobDeleteResult =
+  | { status: 'deleted'; deletedEvents: number; deletedItems: number }
+  | { status: 'missing' | 'corrupt' | 'conflict' };
+
 interface TransactionContext {
   tx: IDBTransaction;
   store: (name: string) => IDBObjectStore;
@@ -262,6 +304,9 @@ function assertSubmissionValid(submission: AutomationJobSubmission, policy: Auto
   assertTextSafe(submission.dedupeKey, 'dedupeKey', 2 * 1024);
   const plan = decodeAutomationJobPlan(submission.plan);
   if (!plan) throw new Error('Automation job plan is invalid or contains forbidden content.');
+  if (plan.kind === INTERACTIVE_AGENT_RUN_JOB_KIND) {
+    throw new Error('Interactive Agent Run checkpoints must use the dedicated non-runnable Jobs API.');
+  }
   if (utf8AutomationBytes(plan) > policy.maxPlanBytes) {
     throw new Error(`Automation job plan exceeds ${policy.maxPlanBytes} bytes.`);
   }
@@ -297,6 +342,120 @@ function assertRecordStorable(record: AutomationJobRecord, policy: AutomationJob
     if (utf8AutomationBytes(artifact) > 32 * 1024) throw new Error('Automation job artifact metadata exceeds 32 KiB.');
   }
   return decoded;
+}
+
+function isInteractiveRunJob(record: AutomationJobRecord): boolean {
+  return record.plan.kind === INTERACTIVE_AGENT_RUN_JOB_KIND;
+}
+
+function checkpointStep(
+  checkpoint: InteractiveRunCheckpointV1,
+  now: number,
+): AutomationJobRecord['steps'][number] {
+  if (checkpoint.reload.phase === 'recovery-required' || checkpoint.reload.uncertainQuarantine) {
+    return {
+      status: 'uncertain',
+      id: 'resume-interactively',
+      label: 'Resume Interactively',
+      sideEffect: 'none',
+      startedAt: now,
+      endedAt: now,
+      error: 'Recovery review is required before starting a new interactive run.',
+    };
+  }
+  return {
+    status: 'pending',
+    id: 'resume-interactively',
+    label: 'Resume Interactively',
+    sideEffect: 'none',
+    startedAt: null,
+    endedAt: null,
+    error: null,
+  };
+}
+
+function buildInteractiveRunJobRecord(
+  id: string,
+  dedupeKey: string,
+  checkpoint: InteractiveRunCheckpointV1,
+  now: number,
+  pinned: boolean,
+): AutomationJobRecord {
+  return {
+    schemaVersion: 1,
+    id,
+    dedupeKey,
+    createdAt: now,
+    updatedAt: now,
+    pinned,
+    plan: createInteractiveAgentRunJobPlan(),
+    attempts: [],
+    steps: [checkpointStep(checkpoint, now)],
+    artifacts: [],
+    control: { kind: 'none' },
+    nextEventSequence: 0,
+    fencingEpoch: 0,
+    status: checkpoint.reload.phase === 'recovery-required' || checkpoint.reload.uncertainQuarantine
+      ? 'interrupted'
+      : 'paused',
+    lease: null,
+    outcome: null,
+  };
+}
+
+function readInteractiveRunCheckpointEnvelope(value: unknown): InteractiveRunCheckpointRecord | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const record = value as Record<string, unknown>;
+  const keys = Object.keys(record).sort();
+  if (keys.join(',') !== ['checkpoint', 'checkpointDigest', 'createdAt', 'jobId', 'schemaVersion', 'updatedAt'].sort().join(',')) return null;
+  if (record.schemaVersion !== 1 || typeof record.jobId !== 'string' || record.jobId.length === 0
+    || typeof record.createdAt !== 'number' || !Number.isFinite(record.createdAt)
+    || typeof record.updatedAt !== 'number' || !Number.isFinite(record.updatedAt)
+    || record.updatedAt < record.createdAt || typeof record.checkpointDigest !== 'string'
+    || !/^[a-f0-9]{64}$/.test(record.checkpointDigest)
+    || !record.checkpoint || typeof record.checkpoint !== 'object'
+    || (record.checkpoint as { checkpointDigest?: unknown }).checkpointDigest !== record.checkpointDigest) return null;
+  return record as unknown as InteractiveRunCheckpointRecord;
+}
+
+async function decodeInteractiveRunCheckpointRecord(
+  value: unknown,
+): Promise<InteractiveRunCheckpointRecord | null> {
+  const envelope = readInteractiveRunCheckpointEnvelope(value);
+  if (!envelope) return null;
+  const checkpoint = await parseInteractiveRunCheckpointV1(envelope.checkpoint);
+  if (!checkpoint || checkpoint.checkpointDigest !== envelope.checkpointDigest) return null;
+  return { ...envelope, checkpoint };
+}
+
+function sameCheckpointBindings(
+  left: InteractiveRunCheckpointV1,
+  right: InteractiveRunCheckpointV1,
+): boolean {
+  return left.digests.plan === right.digests.plan
+    && left.digests.source === right.digests.source
+    && left.digests.catalog === right.digests.catalog
+    && left.digests.engine === right.digests.engine;
+}
+
+function checkpointAdvancesMonotonically(
+  previous: InteractiveRunCheckpointV1,
+  next: InteractiveRunCheckpointV1,
+): boolean {
+  if (!sameCheckpointBindings(previous, next)
+    || previous.reload.uncertainQuarantine
+    || next.cursor.nextTurn < previous.cursor.nextTurn
+    || next.cursor.nextPlanStep < previous.cursor.nextPlanStep
+    || next.cursor.nextJournalSequence < previous.cursor.nextJournalSequence
+    || next.counters.turns < previous.counters.turns
+    || next.counters.mutationAuthorityConsumed < previous.counters.mutationAuthorityConsumed
+    || next.counters.provenMutations < previous.counters.provenMutations
+    || next.counters.visualObservations < previous.counters.visualObservations
+    || next.counters.externalEffectsInitiated < previous.counters.externalEffectsInitiated) return false;
+  for (let index = 0; index < previous.journal.length; index += 1) {
+    if (next.journal[index]?.receiptDigest !== previous.journal[index]?.receiptDigest) return false;
+  }
+  return true;
 }
 
 function hasSafeProjectBatchBoundary(record: AutomationJobRecord): boolean {
@@ -403,6 +562,11 @@ export class AutomationJobsDatabase {
   constructor(options: AutomationJobsDatabaseOptions = {}) {
     this.options = options;
     this.policy = { ...DEFAULT_AUTOMATION_JOBS_POLICY, ...options.policy };
+    if (!Number.isSafeInteger(this.policy.maxInteractiveRunJobs)
+      || this.policy.maxInteractiveRunJobs < 1
+      || this.policy.maxInteractiveRunJobs > 1_000) {
+      throw new Error('Interactive Agent Run Job limit must be an integer from 1 to 1,000.');
+    }
   }
 
   private get now(): number {
@@ -440,6 +604,11 @@ export class AutomationJobsDatabase {
           const items = db.createObjectStore(AUTOMATION_JOB_ITEMS_STORE, { keyPath: ['jobId', 'ordinal'] });
           items.createIndex('byJobId', 'jobId');
           items.createIndex('byStatus', ['jobId', 'status']);
+        }
+        if (!db.objectStoreNames.contains(AUTOMATION_INTERACTIVE_RUN_CHECKPOINTS_STORE)) {
+          const checkpoints = db.createObjectStore(AUTOMATION_INTERACTIVE_RUN_CHECKPOINTS_STORE, { keyPath: 'jobId' });
+          checkpoints.createIndex('byCheckpointDigest', 'checkpointDigest', { unique: true });
+          checkpoints.createIndex('byUpdatedAt', 'updatedAt');
         }
       };
       request.onsuccess = () => {
@@ -570,6 +739,227 @@ export class AutomationJobsDatabase {
     });
   }
 
+  /**
+   * Atomically creates the visible Job row and its integrity-bound checkpoint.
+   * The returned record is paused/interrupted and carries no worker authority.
+   */
+  async createInteractiveRunJob(
+    checkpointValue: unknown,
+    options: { pinned?: boolean } = {},
+  ): Promise<InteractiveRunJobCreateResult> {
+    if (options.pinned !== undefined && typeof options.pinned !== 'boolean') {
+      throw new Error('Interactive Agent Run pinned must be a boolean.');
+    }
+    const checkpoint = await parseInteractiveRunCheckpointV1(checkpointValue);
+    if (!checkpoint) throw new Error('Interactive Agent Run checkpoint is invalid or contains forbidden content.');
+    const dedupeKey = `interactive-agent-run:${checkpoint.checkpointDigest}`;
+    return this.transact(
+      [AUTOMATION_JOBS_STORE, AUTOMATION_INTERACTIVE_RUN_CHECKPOINTS_STORE],
+      'readwrite',
+      async ({ store }) => {
+        const jobs = store(AUTOMATION_JOBS_STORE);
+        const checkpoints = store(AUTOMATION_INTERACTIVE_RUN_CHECKPOINTS_STORE);
+        const existingJobRaw = await requestResult(jobs.index('byDedupeKey').get(dedupeKey));
+        if (existingJobRaw !== undefined) {
+          const job = decodeAutomationJobRecord(existingJobRaw);
+          if (!job || !isInteractiveRunJob(job)) return { status: 'conflict', jobId: 'corrupt-interactive-run' };
+          const existingCheckpointRaw = await requestResult(checkpoints.get(job.id));
+          const persisted = await decodeInteractiveRunCheckpointRecord(existingCheckpointRaw);
+          if (!persisted) return { status: 'conflict', jobId: job.id };
+          return { status: 'deduped', run: { job, checkpoint: persisted.checkpoint } };
+        }
+        const digestCollisionRaw = await requestResult(checkpoints.index('byCheckpointDigest').get(checkpoint.checkpointDigest));
+        if (digestCollisionRaw !== undefined) {
+          const collision = readInteractiveRunCheckpointEnvelope(digestCollisionRaw);
+          if (!collision) return { status: 'conflict', jobId: 'corrupt-interactive-run' };
+          return { status: 'conflict', jobId: collision.jobId };
+        }
+        const count = await requestResult(checkpoints.count());
+        if (count >= this.policy.maxInteractiveRunJobs) {
+          throw new Error(`Interactive Agent Run Jobs already reached the ${this.policy.maxInteractiveRunJobs}-record limit.`);
+        }
+        const now = this.now;
+        const id = createJobId();
+        const job = assertRecordStorable(
+          buildInteractiveRunJobRecord(id, dedupeKey, checkpoint, now, options.pinned ?? false),
+          this.policy,
+        );
+        const checkpointRecord: InteractiveRunCheckpointRecord = {
+          schemaVersion: 1,
+          jobId: id,
+          createdAt: now,
+          updatedAt: now,
+          checkpointDigest: checkpoint.checkpointDigest,
+          checkpoint,
+        };
+        await requestResult(jobs.add(job));
+        await requestResult(checkpoints.add(checkpointRecord));
+        return { status: 'created', run: { job, checkpoint } };
+      },
+    );
+  }
+
+  /** Reads a Job/checkpoint pair from one IndexedDB snapshot. */
+  async loadInteractiveRunJob(jobId: string): Promise<InteractiveRunJobLoadResult> {
+    const raw = await this.transact(
+      [AUTOMATION_JOBS_STORE, AUTOMATION_INTERACTIVE_RUN_CHECKPOINTS_STORE],
+      'readonly',
+      async ({ store }) => Promise.all([
+        requestResult(store(AUTOMATION_JOBS_STORE).get(jobId)),
+        requestResult(store(AUTOMATION_INTERACTIVE_RUN_CHECKPOINTS_STORE).get(jobId)),
+      ]),
+    );
+    if (raw[0] === undefined && raw[1] === undefined) return { status: 'missing' };
+    const job = decodeAutomationJobRecord(raw[0]);
+    const checkpointRecord = await decodeInteractiveRunCheckpointRecord(raw[1]);
+    if (!job || !isInteractiveRunJob(job) || !checkpointRecord || checkpointRecord.jobId !== job.id) {
+      return { status: 'corrupt' };
+    }
+    return { status: 'loaded', run: { job, checkpoint: checkpointRecord.checkpoint } };
+  }
+
+  /**
+   * Foreground-only resume read.  It checks the exact reviewed checkpoint but
+   * intentionally grants no execution authority; source/role/review rebinding
+   * remains the interactive workspace's responsibility.
+   */
+  async loadInteractiveRunForExplicitResume(
+    jobId: string,
+    expectedCheckpointDigest: string,
+    userInitiated: true,
+  ): Promise<InteractiveRunJobLoadResult | { status: 'conflict' }> {
+    if (userInitiated !== true) throw new Error('Interactive Agent Run resume requires an explicit user action.');
+    if (!/^[a-f0-9]{64}$/.test(expectedCheckpointDigest)) throw new Error('Expected checkpoint digest is invalid.');
+    const loaded = await this.loadInteractiveRunJob(jobId);
+    if (loaded.status !== 'loaded') return loaded;
+    return loaded.run.checkpoint.checkpointDigest === expectedCheckpointDigest ? loaded : { status: 'conflict' };
+  }
+
+  /** Returns bounded, newest-first interactive recovery records. */
+  async listInteractiveRunJobs(): Promise<InteractiveRunJobListResult> {
+    const raw = await this.transact(
+      [AUTOMATION_JOBS_STORE, AUTOMATION_INTERACTIVE_RUN_CHECKPOINTS_STORE],
+      'readonly',
+      async ({ store }) => Promise.all([
+        requestResult(store(AUTOMATION_JOBS_STORE).getAll()),
+        requestResult(store(AUTOMATION_INTERACTIVE_RUN_CHECKPOINTS_STORE).getAll()),
+      ]),
+    );
+    const interactiveJobs = new Map<string, AutomationJobRecord>();
+    let corruptCount = 0;
+    for (const value of raw[0]) {
+      const job = decodeAutomationJobRecord(value);
+      if (job && isInteractiveRunJob(job)) interactiveJobs.set(job.id, job);
+      else if (!job) corruptCount += 1;
+    }
+    const runs: InteractiveRunJobSnapshot[] = [];
+    const pairedJobIds = new Set<string>();
+    for (const value of raw[1]) {
+      const record = await decodeInteractiveRunCheckpointRecord(value);
+      const job = record ? interactiveJobs.get(record.jobId) : undefined;
+      if (!record || !job) {
+        corruptCount += 1;
+        continue;
+      }
+      pairedJobIds.add(job.id);
+      runs.push({ job, checkpoint: record.checkpoint });
+    }
+    for (const jobId of interactiveJobs.keys()) if (!pairedJobIds.has(jobId)) corruptCount += 1;
+    runs.sort((left, right) => right.job.updatedAt - left.job.updatedAt || left.job.id.localeCompare(right.job.id));
+    if (runs.length > this.policy.maxInteractiveRunJobs) {
+      corruptCount += runs.length - this.policy.maxInteractiveRunJobs;
+      runs.length = this.policy.maxInteractiveRunJobs;
+    }
+    return { runs, corruptCount };
+  }
+
+  /**
+   * Atomically advances a checkpoint and its visible Job row.  Optimistic
+   * digest matching prevents two tabs from overwriting one another.
+   */
+  async updateInteractiveRunCheckpoint(
+    jobId: string,
+    expectedCheckpointDigest: string,
+    checkpointValue: unknown,
+  ): Promise<InteractiveRunJobUpdateResult> {
+    if (!/^[a-f0-9]{64}$/.test(expectedCheckpointDigest)) throw new Error('Expected checkpoint digest is invalid.');
+    const checkpoint = await parseInteractiveRunCheckpointV1(checkpointValue);
+    if (!checkpoint) throw new Error('Interactive Agent Run checkpoint is invalid or contains forbidden content.');
+    const loaded = await this.loadInteractiveRunJob(jobId);
+    if (loaded.status !== 'loaded') return loaded;
+    if (loaded.run.checkpoint.checkpointDigest !== expectedCheckpointDigest) return { status: 'conflict' };
+    if (checkpoint.checkpointDigest === expectedCheckpointDigest) return { status: 'updated', run: loaded.run };
+    if (!checkpointAdvancesMonotonically(loaded.run.checkpoint, checkpoint)) return { status: 'invalid-transition' };
+    return this.transact(
+      [AUTOMATION_JOBS_STORE, AUTOMATION_INTERACTIVE_RUN_CHECKPOINTS_STORE],
+      'readwrite',
+      async ({ store }) => {
+        const jobs = store(AUTOMATION_JOBS_STORE);
+        const checkpoints = store(AUTOMATION_INTERACTIVE_RUN_CHECKPOINTS_STORE);
+        const job = decodeAutomationJobRecord(await requestResult(jobs.get(jobId)));
+        const current = readInteractiveRunCheckpointEnvelope(await requestResult(checkpoints.get(jobId)));
+        if (!job || !isInteractiveRunJob(job) || !current) return { status: 'corrupt' };
+        if (current.checkpointDigest !== expectedCheckpointDigest) return { status: 'conflict' };
+        const now = bumpedTime(job, this.now);
+        const { attentionReviewedAt: _attentionReviewedAt, ...unreviewed } = job;
+        const nextJob = assertRecordStorable({
+          ...unreviewed,
+          updatedAt: now,
+          status: checkpoint.reload.phase === 'recovery-required' || checkpoint.reload.uncertainQuarantine
+            ? 'interrupted' as const
+            : 'paused' as const,
+          lease: null,
+          outcome: null,
+          control: { kind: 'none' as const },
+          steps: [checkpointStep(checkpoint, now)],
+        }, this.policy);
+        const nextCheckpoint: InteractiveRunCheckpointRecord = {
+          schemaVersion: 1,
+          jobId,
+          createdAt: current.createdAt,
+          updatedAt: now,
+          checkpointDigest: checkpoint.checkpointDigest,
+          checkpoint,
+        };
+        await requestResult(jobs.put(nextJob));
+        await requestResult(checkpoints.put(nextCheckpoint));
+        return { status: 'updated', run: { job: nextJob, checkpoint } };
+      },
+    );
+  }
+
+  /** Deletes the Job and all owned ledgers in one transaction. */
+  async deleteInteractiveRunJob(
+    jobId: string,
+    expectedCheckpointDigest: string,
+  ): Promise<InteractiveRunJobDeleteResult> {
+    if (!/^[a-f0-9]{64}$/.test(expectedCheckpointDigest)) throw new Error('Expected checkpoint digest is invalid.');
+    return this.transact(
+      [AUTOMATION_JOBS_STORE, AUTOMATION_JOB_EVENTS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_INTERACTIVE_RUN_CHECKPOINTS_STORE],
+      'readwrite',
+      async ({ store }) => {
+        const jobs = store(AUTOMATION_JOBS_STORE);
+        const checkpoints = store(AUTOMATION_INTERACTIVE_RUN_CHECKPOINTS_STORE);
+        const rawJob = await requestResult(jobs.get(jobId));
+        const rawCheckpoint = await requestResult(checkpoints.get(jobId));
+        if (rawJob === undefined && rawCheckpoint === undefined) return { status: 'missing' };
+        const job = decodeAutomationJobRecord(rawJob);
+        const checkpoint = readInteractiveRunCheckpointEnvelope(rawCheckpoint);
+        if (!job || !isInteractiveRunJob(job) || !checkpoint) return { status: 'corrupt' };
+        if (checkpoint.checkpointDigest !== expectedCheckpointDigest) return { status: 'conflict' };
+        const events = store(AUTOMATION_JOB_EVENTS_STORE);
+        const eventKeys = await requestResult(events.index('byJobId').getAllKeys(jobId));
+        for (const key of eventKeys) await requestResult(events.delete(key));
+        const items = store(AUTOMATION_JOB_ITEMS_STORE);
+        const itemKeys = await requestResult(items.index('byJobId').getAllKeys(jobId));
+        for (const key of itemKeys) await requestResult(items.delete(key));
+        await requestResult(checkpoints.delete(jobId));
+        await requestResult(jobs.delete(jobId));
+        return { status: 'deleted', deletedEvents: eventKeys.length, deletedItems: itemKeys.length };
+      },
+    );
+  }
+
   async claim(jobId: string, ownerId: string, leaseMs: number): Promise<AutomationJobClaimResult> {
     if (!ownerId || !Number.isFinite(leaseMs) || leaseMs <= 0) throw new Error('A claim requires an owner and positive lease duration.');
     assertTextSafe(ownerId, 'lease owner', 2 * 1024);
@@ -580,6 +970,7 @@ export class AutomationJobsDatabase {
       const record = decodeAutomationJobRecord(raw);
       if (!record) return { status: 'corrupt' };
       const now = this.now;
+      if (isInteractiveRunJob(record)) return { status: 'ineligible', job: record };
       if (record.status === 'running') {
         if (needsLeaseDeadlineReanchor(record, now)) {
           const reanchored = assertRecordStorable(reanchorLeaseDeadline(record, now), this.policy);
@@ -876,6 +1267,7 @@ export class AutomationJobsDatabase {
       if (raw === undefined) return { status: 'missing' };
       const record = decodeAutomationJobRecord(raw);
       if (!record) return { status: 'corrupt' };
+      if (isInteractiveRunJob(record)) return { status: 'invalid-transition' };
       const now = this.now;
       if (!isLeaseCurrent(record, fence, now)) return { status: 'fenced' };
       const next = mutate(record, now);
@@ -1146,6 +1538,7 @@ export class AutomationJobsDatabase {
       if (raw === undefined) return { status: 'missing' };
       const record = decodeAutomationJobRecord(raw);
       if (!record) return { status: 'corrupt' };
+      if (isInteractiveRunJob(record)) return { status: 'invalid-transition' };
       const now = this.now;
       let next: AutomationJobRecord | null = null;
       if (action === 'pause') {
@@ -1373,7 +1766,7 @@ export class AutomationJobsDatabase {
   }
 
   async garbageCollect(): Promise<AutomationJobGcResult> {
-    return this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_EVENTS_STORE, AUTOMATION_JOB_ITEMS_STORE], 'readwrite', async ({ store }) => {
+    return this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_EVENTS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_INTERACTIVE_RUN_CHECKPOINTS_STORE], 'readwrite', async ({ store }) => {
       const jobsStore = store(AUTOMATION_JOBS_STORE);
       const eventsStore = store(AUTOMATION_JOB_EVENTS_STORE);
       const rawJobs = await requestResult(jobsStore.getAll());
@@ -1403,6 +1796,8 @@ export class AutomationJobsDatabase {
       const itemsStore = store(AUTOMATION_JOB_ITEMS_STORE);
       const keys = await requestResult(itemsStore.getAllKeys()); let deletedItems = 0;
       for (const key of keys) if (Array.isArray(key) && typeof key[0] === 'string' && deleteIds.has(key[0])) { await requestResult(itemsStore.delete(key)); deletedItems += 1; }
+      const checkpointsStore = store(AUTOMATION_INTERACTIVE_RUN_CHECKPOINTS_STORE);
+      for (const id of deleteIds) await requestResult(checkpointsStore.delete(id));
       return { deletedJobs: deleteIds.size, deletedEvents, deletedItems, corruptCount };
     });
   }

@@ -1,0 +1,271 @@
+import { IDBFactory } from 'fake-indexeddb';
+import { beforeEach, describe, expect, it } from 'vitest';
+
+import {
+  AUTOMATION_MEMORY_DB_VERSION,
+  OUTCOME_EXEMPLARS_STORE,
+  AutomationMemoryDatabase,
+} from './database';
+import {
+  OUTCOME_EXEMPLAR_RETENTION_MS,
+  createProcedureSkillVersionV1,
+  buildInteractiveRunOutcomeDraftV1,
+  parseOutcomeExemplarV1,
+  parseProcedureSkillVersionV1,
+  type OutcomeExemplarDraftV1,
+  type InteractiveRunOutcomeEligibilityV1,
+  type ProcedureSkillVersionDraftV1,
+} from './types';
+import { providerOutcomeExemplarProjectionV1 } from './ranking';
+
+function procedure(opacityBps = 6_000): unknown {
+  return {
+    version: 'agent-procedure-v3',
+    title: 'Reusable layer polish',
+    policy: { review: 'after-every-mutation', assertionFailure: 'stop-for-review' },
+    roles: [{ key: 'subject', label: 'Subject', accepts: ['raster'] }],
+    targetSets: [],
+    body: [{
+      kind: 'call',
+      id: 'set-opacity',
+      title: 'Set subject opacity',
+      tool: 'gimpshop.set_layer_properties',
+      target: { kind: 'role', role: 'subject' },
+      args: { opacityBps },
+    }],
+  };
+}
+
+function skillDraft(version = 1, opacityBps = 6_000): ProcedureSkillVersionDraftV1 {
+  return {
+    skillId: 'reusable-polish',
+    version,
+    procedure: procedure(opacityBps),
+    parameters: [{
+      key: 'strength',
+      label: 'Strength',
+      nodeId: 'set-opacity',
+      field: 'opacityBps',
+      valueType: 'basis-points',
+    }],
+  };
+}
+
+function outcomeDraft(artifactDigest: string, taskPack = 'portrait-polish'): OutcomeExemplarDraftV1 {
+  return {
+    skillId: 'reusable-polish',
+    skillVersion: 1,
+    skillArtifactDigest: artifactDigest,
+    taskProfile: {
+      taskPack,
+      assetClass: taskPack === 'portrait-polish' ? 'portrait' : 'product',
+      effects: ['exposure', 'subject-emphasis'],
+      complexity: 'moderate',
+    },
+    parameters: [{ key: 'strength', value: 7_200 }],
+    result: { status: 'accepted', mutationBand: '2-4', assertionsPassed: 3, milestoneReviews: 1, recoveryCount: 0 },
+  };
+}
+
+function interactiveEligibility(overrides: Record<string, unknown> = {}): InteractiveRunOutcomeEligibilityV1 {
+  return {
+    capabilityId: 'layer-properties',
+    action: 'layer-properties',
+    taskProfile: {
+      taskPack: 'general-layer-polish',
+      assetClass: 'graphic',
+      effects: ['layer-properties'],
+      complexity: 'simple',
+    },
+    parameters: [{ key: 'opacity-bps', value: 7_500 }],
+    result: { status: 'accepted', mutationBand: '1', assertionsPassed: 1, milestoneReviews: 1, recoveryCount: 0 },
+    completion: 'complete',
+    mutationSettlement: 'proven',
+    humanReview: 'accepted',
+    ...overrides,
+  } as InteractiveRunOutcomeEligibilityV1;
+}
+
+function openRaw(factory: IDBFactory, name: string): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = factory.open(name, AUTOMATION_MEMORY_DB_VERSION);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error ?? new Error('raw database open failed'));
+  });
+}
+
+async function putRaw(factory: IDBFactory, name: string, storeName: string, value: unknown): Promise<void> {
+  const db = await openRaw(factory, name);
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readwrite');
+    tx.objectStore(storeName).put(value);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error('raw put failed'));
+  });
+  db.close();
+}
+
+describe('AutomationMemoryDatabase', () => {
+  let factory: IDBFactory;
+  let name: string;
+  let now: number;
+  let database: AutomationMemoryDatabase;
+
+  beforeEach(() => {
+    factory = new IDBFactory();
+    name = `automation-memory-${Math.random()}`;
+    now = 1_000;
+    database = new AutomationMemoryDatabase({ databaseName: name, indexedDb: factory, now: () => now });
+  });
+
+  it('persists immutable versioned skills and rejects key and content-digest conflicts', async () => {
+    const created = await database.saveProcedureSkillVersion(skillDraft());
+    expect(created.status).toBe('created');
+    if (created.status !== 'created') throw new Error('expected created skill');
+    expect(await database.loadProcedureSkillVersion('reusable-polish', 1)).toEqual(created.skill);
+
+    expect(await database.saveProcedureSkillVersion(skillDraft(1, 7_000))).toEqual({
+      status: 'conflict',
+      reason: 'skill-version',
+    });
+    expect(await database.saveProcedureSkillVersion(skillDraft(2))).toEqual({
+      status: 'conflict',
+      reason: 'artifact-digest',
+    });
+    expect(await database.listProcedureSkillVersions()).toMatchObject({
+      skills: [{ skillId: 'reusable-polish', version: 1 }],
+      corruptCount: 0,
+      overflowCount: 0,
+    });
+  });
+
+  it('stores fixed-shape successful outcomes, ranks at most three deterministically, and expires at 90 days', async () => {
+    const saved = await database.saveProcedureSkillVersion(skillDraft());
+    if (saved.status !== 'created') throw new Error('expected created skill');
+    for (let index = 0; index < 5; index += 1) {
+      now = 1_000 + index;
+      const taskPack = index < 4 ? 'portrait-polish' : 'product-cleanup';
+      expect((await database.recordOutcomeExemplar(outcomeDraft(saved.skill.artifactDigest, taskPack))).status).toBe('created');
+    }
+    const ranked = await database.rankOutcomeExemplars({
+      taskPack: 'portrait-polish',
+      assetClass: 'portrait',
+      effects: ['subject-emphasis', 'exposure'],
+      complexity: 'moderate',
+    });
+    expect(ranked).toHaveLength(3);
+    expect(ranked.map((item) => item.exemplar.createdAt)).toEqual([1_003, 1_002, 1_001]);
+    expect(ranked.every((item) => item.exemplar.taskProfile.taskPack === 'portrait-polish')).toBe(true);
+
+    now = 1_004 + OUTCOME_EXEMPLAR_RETENTION_MS;
+    expect(await database.collectGarbage()).toEqual({ deletedExpiredExemplars: 5, deletedCorruptExemplars: 0 });
+    expect((await database.listOutcomeExemplars()).exemplars).toEqual([]);
+    expect(await database.loadMeta('maintenance')).toMatchObject({
+      key: 'maintenance',
+      deletedExpiredExemplars: 5,
+      deletedCorruptExemplars: 0,
+    });
+  });
+
+  it('atomically cascades derived exemplars when a skill version is deleted', async () => {
+    const saved = await database.saveProcedureSkillVersion(skillDraft());
+    if (saved.status !== 'created') throw new Error('expected created skill');
+    expect((await database.recordOutcomeExemplar(outcomeDraft(saved.skill.artifactDigest))).status).toBe('created');
+    now += 1;
+    expect((await database.recordOutcomeExemplar(outcomeDraft(saved.skill.artifactDigest, 'product-cleanup'))).status).toBe('created');
+    now += 1;
+    expect((await database.recordInteractiveRunOutcome(interactiveEligibility())).status).toBe('created');
+
+    expect(await database.deleteProcedureSkillVersion('reusable-polish', 1)).toEqual({ status: 'deleted', deletedExemplars: 2 });
+    expect(await database.loadProcedureSkillVersion('reusable-polish', 1)).toBeNull();
+    const survivors = (await database.listOutcomeExemplars()).exemplars;
+    expect(survivors).toHaveLength(1);
+    expect(survivors[0]?.lineage).toEqual({ kind: 'interactive-agent-run-v1', capabilityId: 'layer-properties' });
+  });
+
+  it('records eligible interactive outcomes without a skill row and rejects incomplete or uncertain settlements', async () => {
+    const recorded = await database.recordInteractiveRunOutcome(interactiveEligibility());
+    expect(recorded.status).toBe('created');
+    if (recorded.status !== 'created') throw new Error('expected interactive exemplar');
+    expect(recorded.exemplar.lineage).toEqual({ kind: 'interactive-agent-run-v1', capabilityId: 'layer-properties' });
+    expect(recorded.exemplar.actionProjection).toEqual({
+      action: 'layer-properties',
+      parameters: [{ key: 'opacity-bps', value: 7_500 }],
+    });
+    expect(await database.loadProcedureSkillVersion('layer-properties', 1)).toBeNull();
+
+    expect(buildInteractiveRunOutcomeDraftV1(interactiveEligibility({ mutationSettlement: 'uncertain' }))).toBeNull();
+    expect(buildInteractiveRunOutcomeDraftV1(interactiveEligibility({ mutationSettlement: 'reverted' }))).toBeNull();
+    expect(buildInteractiveRunOutcomeDraftV1(interactiveEligibility({ completion: 'incomplete' }))).toBeNull();
+    expect((await database.recordInteractiveRunOutcome(interactiveEligibility({ humanReview: 'not-accepted' }))).status).toBe('ineligible');
+  });
+
+  it('rejects privacy-bearing interactive fields and emits a capped provider projection with no lineage', async () => {
+    for (const forbidden of ['goal', 'prompt', 'projectId', 'documentId', 'providerOutput', 'reasoning', 'receipt', 'layerId']) {
+      expect(buildInteractiveRunOutcomeDraftV1(interactiveEligibility({ [forbidden]: 'private' }))).toBeNull();
+    }
+    for (let index = 0; index < 4; index += 1) {
+      now += 1;
+      expect((await database.recordInteractiveRunOutcome(interactiveEligibility({
+        parameters: [{ key: 'opacity-bps', value: 7_000 + index }],
+      }))).status).toBe('created');
+    }
+    const exemplars = (await database.listOutcomeExemplars()).exemplars;
+    const projection = providerOutcomeExemplarProjectionV1(exemplars, {
+      taskPack: 'general-layer-polish',
+      assetClass: 'graphic',
+      effects: ['layer-properties'],
+      complexity: 'simple',
+    }, now);
+    expect(projection).toHaveLength(3);
+    expect(projection[0]).toEqual({
+      taskProfile: {
+        taskPack: 'general-layer-polish',
+        assetClass: 'graphic',
+        effects: ['layer-properties'],
+        complexity: 'simple',
+      },
+      actionProjection: { action: 'layer-properties', parameters: [{ key: 'opacity-bps', value: 7_003 }] },
+      acceptedProof: { mutationBand: '1', assertionBand: '1-2', reviewBand: '1', recoveryBand: '0' },
+    });
+    const json = JSON.stringify(projection);
+    for (const forbidden of ['Digest', 'skillId', 'capabilityId', 'createdAt', 'expiresAt', 'lineage', 'goal', 'prompt', 'provider']) {
+      expect(json).not.toContain(forbidden);
+    }
+  });
+
+  it('ignores hostile or corrupt rows and removes corrupt exemplars during GC', async () => {
+    // Opening through the public boundary creates the frozen v1 schema.
+    expect(await database.listOutcomeExemplars()).toMatchObject({ corruptCount: 0 });
+    await putRaw(factory, name, OUTCOME_EXEMPLARS_STORE, {
+      exemplarDigest: 'f'.repeat(64),
+      schemaVersion: 1,
+      kind: 'outcome-exemplar-v1',
+      prompt: 'must never be admitted',
+    });
+    expect(await database.listOutcomeExemplars()).toMatchObject({ exemplars: [], corruptCount: 1 });
+    expect(await database.collectGarbage()).toEqual({ deletedExpiredExemplars: 0, deletedCorruptExemplars: 1 });
+
+    const valid = await createProcedureSkillVersionV1(skillDraft(), now);
+    if (!valid) throw new Error('expected valid skill');
+    const hostile = { ...valid } as Record<string, unknown>;
+    Object.defineProperty(hostile, 'skillId', { enumerable: true, get: () => 'reusable-polish' });
+    expect(parseProcedureSkillVersionV1(hostile)).toBeNull();
+    expect(parseOutcomeExemplarV1({ ...outcomeDraft(valid.artifactDigest), prompt: 'forbidden' })).toBeNull();
+  });
+
+  it('enforces total, per-skill, and per-version quotas before writes', async () => {
+    const limited = new AutomationMemoryDatabase({
+      databaseName: `${name}-limited`,
+      indexedDb: factory,
+      now: () => now,
+      policy: { maxSkillVersions: 1, maxVersionsPerSkill: 1, maxOutcomeExemplars: 1, maxOutcomeExemplarsPerSkillVersion: 1 },
+    });
+    const saved = await limited.saveProcedureSkillVersion(skillDraft());
+    if (saved.status !== 'created') throw new Error('expected created skill');
+    expect((await limited.saveProcedureSkillVersion({ ...skillDraft(1, 7_000), skillId: 'second-skill' })).status).toBe('quota-exceeded');
+    expect((await limited.recordOutcomeExemplar(outcomeDraft(saved.skill.artifactDigest))).status).toBe('created');
+    now += 1;
+    expect((await limited.recordOutcomeExemplar(outcomeDraft(saved.skill.artifactDigest, 'product-cleanup'))).status).toBe('quota-exceeded');
+  });
+});

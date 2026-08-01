@@ -1,0 +1,74 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { IDBFactory } from "fake-indexeddb";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { AutomationMemoryDatabase } from "@/lib/automation/project/memory";
+import { createAutomationMemoryStore } from "@/state/automationMemoryStore";
+
+import { ProcedureSkillLibraryPanel } from "./ProcedureSkillLibraryPanel";
+
+const download = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/export/encode", () => ({ downloadBlob: download }));
+
+const procedure = {
+  version: "agent-procedure-v3",
+  title: "Portrait polish",
+  policy: { review: "after-every-mutation", assertionFailure: "stop-for-review" },
+  roles: [{ key: "subject", label: "Subject", accepts: ["raster"] }],
+  targetSets: [],
+  body: [{ kind: "call", id: "polish", title: "Polish subject", tool: "gimpshop.set_layer_properties", target: { kind: "role", role: "subject" }, args: { visible: true, opacityBps: 6_000 } }],
+};
+
+function renderPanel(onLoadForReview = vi.fn()) {
+  const database = new AutomationMemoryDatabase({ databaseName: `procedure-skills-${crypto.randomUUID()}`, indexedDb: new IDBFactory(), now: () => 100 });
+  const store = createAutomationMemoryStore(database);
+  render(<ProcedureSkillLibraryPanel procedure={procedure as never} onLoadForReview={onLoadForReview} memoryStore={store} />);
+  return { onLoadForReview, store };
+}
+
+afterEach(() => { cleanup(); download.mockReset(); });
+
+describe("ProcedureSkillLibraryPanel", () => {
+  it("saves immutable versions, loads only freshly admitted source, and exposes labelled bounded parameters", async () => {
+    const user = userEvent.setup();
+    const { onLoadForReview } = renderPanel();
+    await user.type(screen.getByLabelText("Procedure skill slug"), "portrait-polish");
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Save New Version" }));
+    await user.keyboard("{Enter}");
+    await screen.findByText(/Saved “portrait-polish” version 1 locally/);
+    expect(onLoadForReview).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Polish subject visible — Visibility")).toBeInstanceOf(HTMLInputElement);
+    expect(screen.queryByText(/opacityBps/i)).toBeNull();
+    await user.click(screen.getByLabelText("Polish subject visible — Visibility"));
+    await user.clear(screen.getByLabelText("Polish subject opacity — Opacity %"));
+    await user.type(screen.getByLabelText("Polish subject opacity — Opacity %"), "72");
+    await user.click(screen.getByRole("button", { name: "Load for Review" }));
+    await waitFor(() => expect(onLoadForReview).toHaveBeenCalledTimes(1));
+    expect(onLoadForReview.mock.calls[0]?.[0]).toContain('"opacityBps":7200');
+    expect(onLoadForReview.mock.calls[0]?.[0]).toContain('"visible":false');
+    await user.click(screen.getByText("Advanced artifact details"));
+    expect(screen.getAllByText(/Internal slot/)).toHaveLength(2);
+  });
+
+  it("keeps export/delete local and discloses the source-label boundary", async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    await user.type(screen.getByLabelText("Procedure skill slug"), "portrait-polish");
+    await user.click(screen.getByRole("button", { name: "Save New Version" }));
+    await screen.findByRole("button", { name: "Export Source" });
+    await user.click(screen.getByRole("button", { name: "Export Source" }));
+    expect(download).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(/can contain your local role labels/i)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Delete Local Version" }));
+    expect(screen.getByRole("alertdialog", { name: /delete local skill version/i })).toBeTruthy();
+    expect(screen.getByText(/portrait-polish.*version 1/i)).toBeTruthy();
+    expect(screen.getByText(/derived local outcome memory records/i)).toBeTruthy();
+    const deleteButtons = screen.getAllByRole("button", { name: "Delete Local Version" });
+    await user.click(deleteButtons[deleteButtons.length - 1]!);
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Load for Review" })).toBeNull());
+    expect(screen.getByText(/Deleted “portrait-polish” version 1/i)).toBeTruthy();
+  });
+});

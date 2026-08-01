@@ -8,6 +8,12 @@ import {
   materializeLocalSpatialReviewSource,
   type LocalSpatialReviewMaterialization,
 } from '@/lib/automation/spatial/localSpatialReview';
+import { localSpatialReviewSourceDigest } from '@/lib/automation/spatial/regionSuggestionProvenance';
+import type {
+  AcceptedLocalSegmentationMask,
+  LocalSegmentationSourceBinding,
+} from '@/lib/automation/spatial/localSegmentation';
+import { readAcceptedLocalSegmentationAlpha8 } from '@/lib/automation/spatial/localSegmentation';
 import {
   addLocalRegionCleanupRegion,
   createLastApprovedLocalRegionDraft,
@@ -29,6 +35,7 @@ import {
   updateLocalRegionCleanupRegion,
 } from './localRegionCleanupModel';
 import {
+  createSpatialCleanupMaskDescriptorV1,
   createSpatialCleanupApprovalV1,
   createSpatialCleanupExecutionReceiptV1,
   verifySpatialCleanupExecutionReceiptV1,
@@ -63,9 +70,21 @@ import {
   type SpatialTreatmentOperationV3,
 } from '@/lib/automation/spatial/spatialTreatmentV3';
 import {
+  createSpatialTreatmentApprovalV4,
+  createSpatialTreatmentExecutionReceiptV4,
+  fingerprintSpatialTreatmentV4,
+  type SpatialTreatmentApprovalV4,
+  type SpatialTreatmentExecutionReceiptV4,
+  type SpatialTreatmentV4,
+} from '@/lib/automation/spatial/spatialTreatmentV4';
+import { createSpatialTreatmentReceiptExportV4 } from '@/lib/automation/spatial/spatialTreatmentReceiptExportV4';
+import {
   digestMaskAuthorityV1,
+  digestMaskAuthorityV2,
   mintApprovedMaskCapabilityV1,
+  mintApprovedMaskCapabilityV2,
   mintApprovedMaskReviewTokenV1,
+  mintApprovedMaskReviewTokenV2,
   parseApprovedMaskAuthorityV1,
 } from '@/lib/automation/spatial/approvedMaskAuthority';
 import { sha256SpatialMask } from '@/lib/automation/spatial/spatialMaskStore';
@@ -83,6 +102,7 @@ import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useEditorStore } from '@/state/editorStore';
 import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
 import { LocalRegionSuggestionPanel } from './LocalRegionSuggestionPanel';
+import { LocalSegmentationMaskPanel } from './LocalSegmentationMaskPanel';
 import { validRegionSuggestionQuery } from './regionSuggestionUiModel';
 import {
   automationExecutionGate,
@@ -188,7 +208,7 @@ type OpaqueCoverReviewedResult = ReviewedResultBase & {
   receipt: SpatialTreatmentExecutionReceiptV2 | null;
   receiptExport: SpatialTreatmentReceiptExportV2 | null;
 };
-type RegionalBlurReviewedResult = ReviewedResultBase & {
+type RegionalBlurV3ReviewedResult = ReviewedResultBase & {
   kind: 'regional-gaussian-blur';
   operation: SpatialTreatmentOperationV3;
   approval: SpatialTreatmentApprovalV3 | null;
@@ -201,6 +221,15 @@ type RegionalBlurReviewedResult = ReviewedResultBase & {
     verificationBasis: 'pre-post-full-resolution-composite-png-decoded-rgba8-v1';
   };
 };
+type RegionalBlurV4ReviewedResult = ReviewedResultBase & {
+  kind: 'regional-gaussian-blur'; operation: SpatialTreatmentV4; approval: SpatialTreatmentApprovalV4 | null;
+  receipt: SpatialTreatmentExecutionReceiptV4 | null; receiptExport: Awaited<ReturnType<typeof createSpatialTreatmentReceiptExportV4>> | null;
+  segmentation: AcceptedLocalSegmentationMask;
+  evidence: Omit<RegionalBlurV3ReviewedResult['evidence'], 'verificationBasis'> & {
+    verificationBasis: 'pre-post-full-resolution-composite-png-decoded-rgba8-background-complement-v2';
+  };
+};
+type RegionalBlurReviewedResult = RegionalBlurV3ReviewedResult | RegionalBlurV4ReviewedResult;
 type ReviewedResult =
   | ContentAwareReviewedResult
   | OpaqueCoverReviewedResult
@@ -354,6 +383,10 @@ export function LocalRegionCleanupWorkspace({
   const [targetStatus, setTargetStatus] = useState<string | null>(null);
   const [lastApprovedRegionsDraft, setLastApprovedRegionsDraft] =
     useState<LastApprovedLocalRegionDraft | null>(null);
+  const [segmentationMask, setSegmentationMask] =
+    useState<AcceptedLocalSegmentationMask | null>(null);
+  const [segmentationBinding, setSegmentationBinding] =
+    useState<LocalSegmentationSourceBinding | null>(null);
   const stagedMaskRef = useRef<string | null>(null);
   const previewUrlRef = useRef<string | null>(null);
   const resultUrlRef = useRef<string | null>(null);
@@ -370,6 +403,7 @@ export function LocalRegionCleanupWorkspace({
   const maskImageRef = useRef<HTMLImageElement>(null);
   const dragRef = useRef<{ left: number; top: number } | null>(null);
   const generationRef = useRef(0);
+  const segmentationGenerationRef = useRef(0);
   const operationRef = useRef(0);
   const targetId = laneTargetIds[cursor] ?? null;
   const target = targetId
@@ -411,7 +445,7 @@ export function LocalRegionCleanupWorkspace({
     coveragePercent: coverage,
     hasUncommittedCoordinateDraft,
     hasActions: Boolean(actions),
-    regionCount: regions.length,
+    regionCount: segmentationMask ? 1 : regions.length,
     treatment,
   });
   const addSuggestedRegionFromAgentReview = () => {
@@ -433,6 +467,7 @@ export function LocalRegionCleanupWorkspace({
       }));
       setSuggestedRegionAdded(true);
     } catch (error) {
+      console.error('background-preview-debug', error);
       setMessage(FIXED_ERROR);
     }
   };
@@ -489,6 +524,23 @@ export function LocalRegionCleanupWorkspace({
       ),
     );
   }, []);
+  const captureSegmentationBinding = useCallback(() => {
+    const image = maskImageRef.current;
+    if (!materialization || !target || !image?.naturalWidth || !image.naturalHeight)
+      return;
+    const revision = project.updatedAt;
+    if (!Number.isSafeInteger(revision) || revision < 0) return;
+    setSegmentationBinding({
+      source: materialization,
+      document: target,
+      documentId: target.id,
+      revision,
+      generation: segmentationGenerationRef.current,
+      sourceDigest: localSpatialReviewSourceDigest(materialization),
+      width: image.naturalWidth,
+      height: image.naturalHeight,
+    });
+  }, [materialization, project.updatedAt, target]);
   useEffect(() => {
     const box = maskBoxRef.current;
     if (!box || !globalThis.ResizeObserver) return;
@@ -499,6 +551,10 @@ export function LocalRegionCleanupWorkspace({
   }, [materialization, refreshMaskFrame]);
 
   const discardReviewed = useCallback(() => {
+    // A Background V2 preview lane is one-use. Once its reviewed artifact is
+    // revised/discarded, never leave the accepted handle around for a doomed
+    // second preview; require a fresh local generation and human acceptance.
+    setSegmentationMask(null);
     setResult(null);
     setApproved(false);
     setDownloadRequested(false);
@@ -541,6 +597,9 @@ export function LocalRegionCleanupWorkspace({
     previewUrlRef.current = null;
     setPreviewUrl(null);
     setMaterialization(null);
+    setSegmentationMask(null);
+    setSegmentationBinding(null);
+    segmentationGenerationRef.current += 1;
     setTreatment(null);
     setRegions([]);
     setDrafts({});
@@ -588,11 +647,13 @@ export function LocalRegionCleanupWorkspace({
   const changeTreatment = (next: LocalRegionTreatment) => {
     if (busy || next === treatment) return;
     invalidate();
+    setSegmentationMask(null);
     setTreatment(next);
     setMessage(treatmentSelectionMessage[next]);
   };
   const updateRegions = (next: readonly LocalRegionCleanupRect[]) => {
     invalidate();
+    setSegmentationMask(null);
     setLastApprovedRegionsDraft(null);
     setRegions(next);
     setDrafts({});
@@ -609,8 +670,7 @@ export function LocalRegionCleanupWorkspace({
   const addSuggestedRegion = (region: LocalRegionCleanupRect) => {
     try {
       const next = addLocalRegionCleanupRegion(regions, region);
-      if (
-        localRegionCleanupCoveragePercent(next) >
+      if (localRegionCleanupCoveragePercent(next) >
         LOCAL_REGION_CLEANUP_MAX_COVERAGE_PERCENT
       )
         throw new Error('coverage');
@@ -640,6 +700,8 @@ export function LocalRegionCleanupWorkspace({
       )
         return;
       setMaterialization(next);
+      segmentationGenerationRef.current += 1;
+      setSegmentationBinding(null);
       if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
       previewUrlRef.current = URL.createObjectURL(next.file);
       setPreviewUrl(previewUrlRef.current);
@@ -733,12 +795,13 @@ export function LocalRegionCleanupWorkspace({
       !actions ||
       !target ||
       !materialization ||
-      !regions.length ||
+      (!regions.length && !segmentationMask) ||
       !treatment ||
       busy
     )
       return;
     const selectedTreatment = treatment;
+    const selectedSegmentationMask = segmentationMask;
     invalidate();
     const generation = generationRef.current;
     const operationToken = ++operationRef.current;
@@ -778,11 +841,51 @@ export function LocalRegionCleanupWorkspace({
             document.height !== sourceHeight
           )
             throw new Error(RESOLUTION_ERROR);
-          const prepared = await prepareLocalRegionCleanupMask(
-            regions,
-            document.width,
-            document.height,
-          );
+          const prepared = selectedSegmentationMask
+            ? await (async () => {
+                const descriptor = selectedSegmentationMask.descriptor;
+                if (
+                  descriptor.documentId !== target.id ||
+                  descriptor.revision !== project.updatedAt ||
+                  descriptor.generation !== segmentationGenerationRef.current ||
+                  descriptor.sourceDigest !== localSpatialReviewSourceDigest(materialization) ||
+                  descriptor.width !== document.width ||
+                  descriptor.height !== document.height
+                )
+                  throw new Error('stale local segmentation mask');
+                if (
+                  descriptor.invertStoredSubject &&
+                  selectedTreatment !== 'regional-gaussian-blur'
+                )
+                  throw new Error('background inversion requires regional blur');
+                // The only persisted/requested bytes are subject alpha8.
+                // Background polarity is later derived exclusively by V2.
+                const acceptedBytes = readAcceptedLocalSegmentationAlpha8(selectedSegmentationMask);
+                if (!acceptedBytes) throw new Error('accepted local segmentation mask is no longer available');
+                const alpha8 = acceptedBytes;
+                const selectedPixelCount = alpha8.reduce(
+                  (total, value) => total + (value > 127 ? 1 : 0),
+                  0,
+                );
+                return {
+                  raster: {
+                    alpha8,
+                    width: document.width,
+                    height: document.height,
+                    selectedPixelCount,
+                  },
+                  descriptor: await createSpatialCleanupMaskDescriptorV1(
+                    alpha8,
+                    document.width,
+                    document.height,
+                  ),
+                };
+              })()
+            : await prepareLocalRegionCleanupMask(
+                regions,
+                document.width,
+                document.height,
+              );
           assertCurrent();
           const staged = await storeRef.current.stage({
             width: prepared.raster.width,
@@ -837,12 +940,26 @@ export function LocalRegionCleanupWorkspace({
             }
             assertCurrent();
           }
+          let backgroundPreviewAuthority: import('@/ui/canvas/spatialRegionalGaussianBlur').SpatialRegionalGaussianBlurApprovedAuthorityV2 | undefined;
+          if (selectedTreatment === 'regional-gaussian-blur' && selectedSegmentationMask?.descriptor.invertStoredSubject) {
+            if (!target) throw new Error('missing local review target');
+            const [targetDigest, sourceDigest] = await Promise.all([fingerprintSpatialTreatmentV3({ projectId: project.id, documentRefId: target.id, targetLayer: 'materialized-source-raster-v1' }), fingerprintSpatialTreatmentV3(materialization.source)]);
+            const unsigned = { version: 'approved-mask-authority-v2' as const, authorityDigest: '0'.repeat(64), storedSubjectMaskDigest: staged.mask.sha256, acceptedProvenanceDigest: selectedSegmentationMask.descriptor.alpha8Digest, targetDigest, sourceDigest, candidateSourceDigest: localSpatialReviewSourceDigest(materialization), previewDigest: localSpatialReviewSourceDigest(materialization), candidateDocumentId: selectedSegmentationMask.descriptor.documentId, candidateRevision: selectedSegmentationMask.descriptor.revision, candidateGeneration: selectedSegmentationMask.descriptor.generation, candidateWidth: selectedSegmentationMask.descriptor.width, candidateHeight: selectedSegmentationMask.descriptor.height, revision: document.revision, generation, operation: { family: 'regional-gaussian-blur' as const, stdDev: 8 as const, polarity: 'stored-subject-to-background-complement-v1' as const }, remainingUses: 1 as const };
+            const descriptor = { ...unsigned, authorityDigest: await digestMaskAuthorityV2(unsigned) };
+            const hashMask = (bytes: Uint8Array, width: number, height: number) => sha256SpatialMask(width, height, bytes);
+            const token = await mintApprovedMaskReviewTokenV2({ acceptedSegmentation: selectedSegmentationMask, authorityPhase: 'preview', source: materialization, project: project as unknown as object, document: target as unknown as object, descriptor, alpha8: prepared.raster.alpha8, width: prepared.raster.width, height: prepared.raster.height, previewDigest: unsigned.previewDigest, hashMask });
+            const capability = token ? await mintApprovedMaskCapabilityV2({ trustedHumanReviewToken: token, project: project as unknown as object, document: target as unknown as object, descriptor, alpha8: prepared.raster.alpha8, width: prepared.raster.width, height: prepared.raster.height, hashMask }) : null;
+            if (!capability) throw new Error('could not mint accepted segmentation authority');
+            backgroundPreviewAuthority = { capability, hashMask, context: { project: project as unknown as object, document: target as unknown as object, generation, revision: document.revision, targetDigest, sourceDigest, previewDigest: unsigned.previewDigest, acceptedProvenanceDigest: unsigned.acceptedProvenanceDigest } };
+          }
           const outcome =
             selectedTreatment === 'content-aware-fill'
               ? await actions.contentAwareFillReviewedMask(request)
               : selectedTreatment === 'opaque-cover'
                 ? await actions.opaqueCoverReviewedMask(request)
-                : await actions.regionalGaussianBlurReviewedMask(request);
+                : backgroundPreviewAuthority
+                  ? await actions.regionalGaussianBlurApprovedMask({ ...request, approvedMaskAuthority: backgroundPreviewAuthority })
+                  : await actions.regionalGaussianBlurReviewedMask(request);
           assertCurrent();
           if (
             outcome.status !== 'applied' ||
@@ -888,6 +1005,9 @@ export function LocalRegionCleanupWorkspace({
               prepared.raster.alpha8,
               document.width,
               document.height,
+              selectedSegmentationMask?.descriptor.invertStoredSubject
+                ? 'stored-subject-alpha8-to-background-binary-complement-v1'
+                : 'stored-alpha8-direct-v1',
             );
             if (!verifiedIntegrity)
               throw new Error(REGIONAL_BLUR_CAPACITY_ERROR);
@@ -968,7 +1088,7 @@ export function LocalRegionCleanupWorkspace({
           if (!renderPrecision) throw new Error(REGIONAL_BLUR_CAPACITY_ERROR);
           if (!regionalBlurIntegrityEvidence)
             throw new Error(REGIONAL_BLUR_CAPACITY_ERROR);
-          const operation: SpatialTreatmentOperationV3 = {
+          const operationBase: SpatialTreatmentOperationV3 = {
             kind: 'spatial-treatment-operation',
             version: 3,
             target: {
@@ -992,18 +1112,22 @@ export function LocalRegionCleanupWorkspace({
             output: 'new-png',
             requiresHumanReview: true,
           };
+          if (selectedSegmentationMask?.descriptor.invertStoredSubject) {
+            const subject = prepared.raster.alpha8; let selected = 0; let left = document.width, top = document.height, right = 0, bottom = 0;
+            for (let y = 0; y < document.height; y += 1) for (let x = 0; x < document.width; x += 1) if (subject[y * document.width + x] === 0) { selected += 1; left = Math.min(left, x); top = Math.min(top, y); right = Math.max(right, x + 1); bottom = Math.max(bottom, y + 1); }
+            if (selected === 0 || selected * 2 <= subject.length) throw new Error('background complement did not exceed the reviewed coverage threshold');
+            const operation: SpatialTreatmentV4 = { ...operationBase, version: 4, segmentation: { storedSubjectMaskDigest: staged.mask.sha256, acceptedProvenanceDigest: selectedSegmentationMask.descriptor.alpha8Digest, application: 'stored-subject-alpha8-to-background-binary-complement-v1', derivedSelectedPixelCount: selected, derivedCoverage: selected / subject.length, derivedBounds: { left, top, right, bottom }, verificationBasis: 'pre-post-full-resolution-composite-png-decoded-rgba8-background-complement-v2' } };
+            return { ...common, kind: 'regional-gaussian-blur' as const, operation, approval: null, receipt: null, receiptExport: null, segmentation: selectedSegmentationMask, evidence: { renderPrecision, outputEncoding: 'png-srgb8' as const, unselectedSrgb8Verified: true as const, verificationBasis: 'pre-post-full-resolution-composite-png-decoded-rgba8-background-complement-v2' as const } } satisfies RegionalBlurV4ReviewedResult;
+          }
           return {
             ...common,
             kind: 'regional-gaussian-blur' as const,
-            operation,
+            operation: operationBase,
             approval: null,
             receipt: null,
             receiptExport: null,
-            evidence: {
-              renderPrecision,
-              ...regionalBlurIntegrityEvidence,
-            },
-          };
+            evidence: { renderPrecision, outputEncoding: 'png-srgb8' as const, unselectedSrgb8Verified: true as const, verificationBasis: 'pre-post-full-resolution-composite-png-decoded-rgba8-v1' as const },
+          } satisfies RegionalBlurV3ReviewedResult;
           },
           { isolateDocument: true },
         );
@@ -1046,8 +1170,11 @@ export function LocalRegionCleanupWorkspace({
         generation === generationRef.current &&
         operationToken === operationRef.current &&
         mountedRef.current
-      )
-        setMessage(
+      ) {
+        if (selectedSegmentationMask?.descriptor.invertStoredSubject) {
+          setSegmentationMask(null);
+          setMessage('The accepted Background mask could not complete its reviewed preview. Generate and accept a fresh local mask before retrying.');
+        } else setMessage(
           error instanceof Error &&
             (error.message === RESOLUTION_ERROR ||
               error.message === SOURCE_PREVIEW_PENDING_ERROR ||
@@ -1055,6 +1182,7 @@ export function LocalRegionCleanupWorkspace({
             ? error.message
             : FIXED_ERROR,
         );
+      }
     } finally {
       if (operationToken === operationRef.current && mountedRef.current)
         setBusy(false);
@@ -1146,6 +1274,47 @@ export function LocalRegionCleanupWorkspace({
         setResult({ ...result, approval, receipt, receiptExport });
       } else {
         if (!target) throw new Error('missing local review target');
+        if ('segmentation' in result) {
+          const storedMask = await storeRef.current.get(result.maskHash);
+          assertCurrent();
+          if (!storedMask || storedMask.sha256 !== result.operation.segmentation.storedSubjectMaskDigest) throw new Error('missing accepted subject mask');
+          const runBackgroundReplay = () => actions?.withTransientImageDocument(materialization.file, async (lease) => {
+            assertCurrent(); lease.assertActive();
+            const document = useEditorStore.getState().document;
+            if (!document || !document.activeLayerId) throw new Error('stale reviewed source');
+            const [targetDigest, sourceDigest] = await Promise.all([fingerprintSpatialTreatmentV3(result.operation.target), fingerprintSpatialTreatmentV3(result.operation.source)]);
+            assertCurrent(); lease.assertActive();
+            const unsigned = { version: 'approved-mask-authority-v2' as const, authorityDigest: '0'.repeat(64), storedSubjectMaskDigest: storedMask.sha256, acceptedProvenanceDigest: result.operation.segmentation.acceptedProvenanceDigest, targetDigest, sourceDigest, candidateSourceDigest: result.segmentation.descriptor.sourceDigest, previewDigest: result.digest, candidateDocumentId: result.segmentation.descriptor.documentId, candidateRevision: result.segmentation.descriptor.revision, candidateGeneration: result.segmentation.descriptor.generation, candidateWidth: result.segmentation.descriptor.width, candidateHeight: result.segmentation.descriptor.height, revision: document.revision, generation, operation: { family: 'regional-gaussian-blur' as const, stdDev: 8 as const, polarity: 'stored-subject-to-background-complement-v1' as const }, remainingUses: 1 as const };
+            const descriptor = { ...unsigned, authorityDigest: await digestMaskAuthorityV2(unsigned) };
+            assertCurrent(); lease.assertActive();
+            const hashMask = (bytes: Uint8Array, width: number, height: number) => sha256SpatialMask(width, height, bytes);
+            const token = await mintApprovedMaskReviewTokenV2({ acceptedSegmentation: result.segmentation, authorityPhase: 'commit', source: materialization, project: project as unknown as object, document: target as unknown as object, descriptor, alpha8: storedMask.bytes, width: storedMask.width, height: storedMask.height, previewDigest: result.digest, hashMask });
+            assertCurrent(); lease.assertActive();
+            const capability = token ? await mintApprovedMaskCapabilityV2({ trustedHumanReviewToken: token, project: project as unknown as object, document: target as unknown as object, descriptor, alpha8: storedMask.bytes, width: storedMask.width, height: storedMask.height, hashMask }) : null;
+            assertCurrent(); lease.assertActive();
+            if (!capability) throw new Error('could not mint accepted segmentation capability');
+            const outcome = await actions.regionalGaussianBlurApprovedMask({ alpha8: storedMask.bytes, width: storedMask.width, height: storedMask.height, expectedDocumentId: document.id, expectedDocumentRevision: document.revision, activeRasterLayerId: document.activeLayerId, lease, approvedMaskAuthority: { capability, hashMask, context: { project: project as unknown as object, document: target as unknown as object, generation, revision: document.revision, targetDigest, sourceDigest, previewDigest: result.digest, acceptedProvenanceDigest: result.operation.segmentation.acceptedProvenanceDigest } } });
+            assertCurrent(); lease.assertActive();
+            if (outcome.status !== 'applied' || outcome.documentRevisionAfter !== document.revision + 1) throw new Error(outcome.reason ?? 'approved background blur failed');
+            const snapshot = await actions.snapshotComposite({ documentId: lease.documentId, expectedRevision: outcome.documentRevisionAfter, includeDataUrl: false, maxEdge: Math.max(document.width, document.height) });
+            assertCurrent(); lease.assertActive();
+            const replayDigest = snapshot && snapshot.blob.type === 'image/png' ? await hashReviewedSpatialCleanupPng(snapshot.blob) : null;
+            assertCurrent(); lease.assertActive();
+            if (!snapshot || replayDigest !== result.digest) throw new Error('approved background blur preview drifted');
+            return outcome;
+          }, { isolateDocument: true });
+          const replayed = localRegionExecutionGateMode(automationExecutionGate.getCapability()) === 'exclusive' ? await automationExecutionGate.runExclusive(runBackgroundReplay) : await runBackgroundReplay();
+          assertCurrent();
+          if (!replayed) throw new Error('approved background blur replay failed');
+          const approval = await createSpatialTreatmentApprovalV4({ operation: result.operation, reviewedResultDigest: result.digest, approvedAt: new Date().toISOString() });
+          assertCurrent();
+          const receipt = await createSpatialTreatmentExecutionReceiptV4({ operation: result.operation, approval, revisionBefore: result.revisionBefore, revisionAfter: result.revisionAfter, outputDigest: result.digest, executedAt: result.executedAt });
+          assertCurrent();
+          const receiptExport = await createSpatialTreatmentReceiptExportV4(result.operation, approval, receipt);
+          assertCurrent();
+          setResult({ ...result, approval, receipt, receiptExport });
+          setApproved(true); window.requestAnimationFrame(() => approvalStatusRef.current?.focus()); return;
+        }
         const storedMask = await storeRef.current.get(result.maskHash);
         assertCurrent();
         if (!storedMask || storedMask.sha256 !== result.maskHash) throw new Error('missing reviewed mask');
@@ -1244,7 +1413,10 @@ export function LocalRegionCleanupWorkspace({
     } catch (error) {
       if (mountedRef.current && operation === operationRef.current) {
         discardReviewed();
-        setMessage(FIXED_ERROR);
+        if ('segmentation' in result) {
+          setSegmentationMask(null);
+          setMessage('The accepted Background mask could not complete its reviewed approval. Generate and accept a fresh local mask before retrying.');
+        } else setMessage(FIXED_ERROR);
       }
     } finally {
       if (mountedRef.current && operation === operationRef.current)
@@ -1575,7 +1747,10 @@ export function LocalRegionCleanupWorkspace({
                   <img
                     alt="Exact local source preview"
                     className="h-full w-full object-contain opacity-50"
-                    onLoad={refreshMaskFrame}
+                    onLoad={() => {
+                      refreshMaskFrame();
+                      captureSegmentationBinding();
+                    }}
                     ref={maskImageRef}
                     src={previewUrl}
                   />
@@ -1785,6 +1960,46 @@ export function LocalRegionCleanupWorkspace({
                     : LOCAL_REGION_TREATMENT_SELECTION_REQUIRED}
             </p>
           </fieldset>
+          {segmentationBinding ? (
+            <LocalSegmentationMaskPanel
+              binding={segmentationBinding}
+              disabled={busy}
+              onAccepted={(acceptedMask) => {
+                discardReviewed();
+                setLastApprovedRegionsDraft(null);
+                setRegions([]);
+                setDrafts({});
+                setFieldErrors({});
+                setSegmentationMask(acceptedMask);
+                setMessage('Local segmentation mask accepted. Choose Preview Local Result to review the exact treatment.');
+              }}
+              source={materialization.file}
+              treatment={treatment}
+            />
+          ) : (
+            <p className="mt-3 text-[11px] text-muted" role="status">
+              Local segmentation becomes available after the exact Source preview finishes loading. Manual rectangle regions remain available.
+            </p>
+          )}
+          {segmentationMask ? (
+            <section aria-label="Accepted Local Segmentation Mask" className="mt-3 rounded border border-accent/60 bg-accent/10 p-3">
+              <p className="text-[11px] leading-4 text-secondary">
+                Accepted local {segmentationMask.descriptor.candidate === 'sky-estimate' ? 'Experimental Sky Estimate' : segmentationMask.descriptor.candidate} mask for this exact Source. It is in memory only and replaces manual regions for the next preview.
+              </p>
+              <button
+                className="focus-ring mt-2 min-h-11 rounded border border-border px-3 hover:bg-hover disabled:opacity-45"
+                disabled={busy}
+                onClick={() => {
+                  discardReviewed();
+                  setSegmentationMask(null);
+                  setMessage('Using manual regions again. Draw or add a rectangle before previewing.');
+                }}
+                type="button"
+              >
+                Use Manual Regions
+              </button>
+            </section>
+          ) : null}
           <div className="mt-3 rounded border border-border bg-input p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3
@@ -1942,13 +2157,21 @@ export function LocalRegionCleanupWorkspace({
             <button
               aria-describedby="local-treatment-preview-blocker"
               className="focus-ring min-h-11 rounded bg-primary px-4 text-app hover:bg-secondary disabled:opacity-45"
-              disabled={previewBlocker !== null}
+              disabled={previewBlocker !== null || result !== null}
               onClick={() => void previewResult()}
               type="button"
             >
               {busy ? 'Preparing Local Preview…' : 'Preview Local Result'}
             </button>
-            {previewBlocker ? (
+            {result ? (
+              <p
+                className="basis-full text-[11px] text-muted"
+                id="local-treatment-preview-blocker"
+                role="status"
+              >
+                Revise the reviewed result or approve it before preparing another preview.
+              </p>
+            ) : previewBlocker ? (
               <p
                 className="basis-full text-[11px] text-muted"
                 id="local-treatment-preview-blocker"

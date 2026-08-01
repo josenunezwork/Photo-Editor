@@ -102,7 +102,12 @@ export interface AutomationJobPlanningActivitySummary {
 
 export interface AutomationJobPlan {
   schemaVersion: 1;
-  kind: 'project-batch-v1' | 'generic-v1';
+  /**
+   * Interactive Agent Runs are durable recovery records, not recipes that a
+   * background worker may claim.  Their remaining recipe-shaped fields are a
+   * fixed display descriptor for the existing Jobs surface only.
+   */
+  kind: 'project-batch-v1' | 'generic-v1' | 'interactive-agent-run-v1';
   recipeId: string;
   recipeVersion: string;
   /** Exact validated recipe used by this job; durable replay never re-resolves by id. */
@@ -124,6 +129,40 @@ export interface AutomationJobPlan {
   goalEnvelopeSnapshot?: AdaptiveGoalEnvelopeV1;
   envelopeFingerprint?: string;
   envelopeProvenance?: { kind: 'reviewed-adaptive-envelope-v1'; reviewedAt: number; approvedCanaryDocumentRefId: string };
+  /** Present and fixed only for non-runnable interactive recovery records. */
+  executionAuthority?: 'none';
+  /** Interactive recovery can only be entered from a foreground user action. */
+  resumePolicy?: 'explicit-user-action';
+}
+
+export const INTERACTIVE_AGENT_RUN_JOB_KIND = 'interactive-agent-run-v1' as const;
+export const INTERACTIVE_AGENT_RUN_JOB_RECIPE_ID = 'interactive-agent-run-recovery' as const;
+
+/**
+ * Builds the identity-free display descriptor used by an interactive Job row.
+ * It is deliberately inert and must never be submitted through `submit()`.
+ */
+export function createInteractiveAgentRunJobPlan(): AutomationJobPlan {
+  return {
+    schemaVersion: 1,
+    kind: INTERACTIVE_AGENT_RUN_JOB_KIND,
+    recipeId: INTERACTIVE_AGENT_RUN_JOB_RECIPE_ID,
+    recipeVersion: '1',
+    recipeSnapshot: {
+      id: INTERACTIVE_AGENT_RUN_JOB_RECIPE_ID,
+      name: 'Interactive Agent Run',
+      description: 'Local recovery checkpoint for an interactive Agent Run.',
+      loop: 'proofing-handoff',
+      tags: ['interactive-agent-run', 'recovery-only'],
+      steps: [{ type: 'operator-note', note: 'Resume only from the interactive Agent Run workspace.' }],
+    },
+    target: { kind: 'attachments' },
+    parameters: {},
+    attachments: [],
+    steps: [{ id: 'resume-interactively', label: 'Resume Interactively', sideEffect: 'none' }],
+    executionAuthority: 'none',
+    resumePolicy: 'explicit-user-action',
+  };
 }
 
 export type AutomationJobAttempt =
@@ -315,6 +354,8 @@ export interface AutomationJobsPolicy {
   terminalRetentionMs: number;
   maxAttemptsPerJob: number;
   maxArtifactsPerJob: number;
+  /** Hard cap for non-runnable interactive recovery records. */
+  maxInteractiveRunJobs: number;
 }
 
 export const DEFAULT_AUTOMATION_JOBS_POLICY: Readonly<AutomationJobsPolicy> = Object.freeze({
@@ -325,6 +366,7 @@ export const DEFAULT_AUTOMATION_JOBS_POLICY: Readonly<AutomationJobsPolicy> = Ob
   terminalRetentionMs: 90 * 24 * 60 * 60 * 1_000,
   maxAttemptsPerJob: 100,
   maxArtifactsPerJob: 1_000,
+  maxInteractiveRunJobs: 100,
 });
 
 const STATUS_VALUES = new Set<AutomationJobStatus>([
@@ -628,8 +670,15 @@ function decodeAdaptiveVerification(value: unknown): AutomationJobAdaptiveVerifi
 }
 
 export function decodeAutomationJobPlan(value: unknown): AutomationJobPlan | null {
-  if (!isObject(value) || !hasOnlyKeys(value, ['schemaVersion', 'kind', 'recipeId', 'recipeVersion', 'recipeSnapshot', 'target', 'parameters', 'attachments', 'steps', 'lookPresetSnapshots', 'plannerProvenance', 'projectMissionScope', 'goalEnvelopeSnapshot', 'envelopeFingerprint', 'envelopeProvenance'])) return null;
-  if (value.schemaVersion !== 1 || !['project-batch-v1', 'generic-v1'].includes(String(value.kind)) || !isNonEmptyString(value.recipeId) || !isNonEmptyString(value.recipeVersion)) return null;
+  if (!isObject(value) || !hasOnlyKeys(value, ['schemaVersion', 'kind', 'recipeId', 'recipeVersion', 'recipeSnapshot', 'target', 'parameters', 'attachments', 'steps', 'lookPresetSnapshots', 'plannerProvenance', 'projectMissionScope', 'goalEnvelopeSnapshot', 'envelopeFingerprint', 'envelopeProvenance', 'executionAuthority', 'resumePolicy'])) return null;
+  if (value.schemaVersion !== 1 || !['project-batch-v1', 'generic-v1', INTERACTIVE_AGENT_RUN_JOB_KIND].includes(String(value.kind)) || !isNonEmptyString(value.recipeId) || !isNonEmptyString(value.recipeVersion)) return null;
+  if (value.kind === INTERACTIVE_AGENT_RUN_JOB_KIND) {
+    const expected = createInteractiveAgentRunJobPlan();
+    if (canonicalMetadataJson(value) !== canonicalMetadataJson(expected)) return null;
+    try { assertDurableAutomationMetadataSafe(expected); } catch { return null; }
+    return expected;
+  }
+  if (value.executionAuthority !== undefined || value.resumePolicy !== undefined) return null;
   const recipeSnapshot = decodeRecipeSnapshot(value.recipeSnapshot);
   if (!recipeSnapshot) return null;
   if (projectBatchActionPolicyErrors(recipeSnapshot).length > 0) return null;
@@ -820,6 +869,13 @@ export function decodeAutomationJobRecord(value: unknown): AutomationJobRecord |
     if (!lease || running.ownerId !== lease.ownerId || running.fencingEpoch !== lease.fencingEpoch || value.fencingEpoch !== lease.fencingEpoch) return null;
   } else if (runningAttempts.length > 0 || steps.some((step) => step?.status === 'running')) return null;
   if (status === 'succeeded' && steps.some((step) => step?.status !== 'succeeded' && step?.status !== 'skipped')) return null;
+  if (plan.kind === INTERACTIVE_AGENT_RUN_JOB_KIND) {
+    if ((status !== 'paused' && status !== 'interrupted')
+      || attempts.length !== 0 || artifacts.length !== 0 || control.kind !== 'none'
+      || value.fencingEpoch !== 0 || batchSummary !== undefined || steps.length !== 1
+      || (status === 'paused' && steps[0]?.status !== 'pending')
+      || (status === 'interrupted' && steps[0]?.status !== 'uncertain')) return null;
+  }
   try { assertDurableAutomationMetadataSafe(value); } catch { return null; }
   return { ...value, plan, attempts: attempts as AutomationJobAttempt[], steps: steps as AutomationJobStep[], artifacts: artifacts as AutomationJobArtifact[], control, lease, outcome, ...(batchSummary ? { batchSummary } : {}) } as AutomationJobRecord;
 }

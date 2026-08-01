@@ -56,6 +56,43 @@ export function exportExtension(format: ExportFormat): string {
   return format;
 }
 
+/**
+ * The only extension spelling used for reviewed export grants and browser
+ * downloads. In particular, JPEG/TIFF use their conventional short forms.
+ */
+export function canonicalExportFileName(name: string, format: ExportFormat): string {
+  const withoutExtension = name.trim().replace(/\.(?:png|jpe?g|webp|avif|tiff?)$/i, '');
+  return `${withoutExtension}.${exportExtension(format)}`;
+}
+
+function bytesStartWith(bytes: Uint8Array, expected: readonly number[]): boolean {
+  return expected.every((value, index) => bytes[index] === value);
+}
+
+/**
+ * Confirms both the MIME declaration and the container signature. Browser
+ * canvas APIs may silently fall back to PNG, so checking only the requested
+ * MIME (or filename) would make an incorrect receipt possible.
+ */
+export async function blobMatchesExportFormat(blob: Blob, format: ExportFormat): Promise<boolean> {
+  if (blob.type.toLowerCase() !== exportMimeType(format)) return false;
+  const bytes = new Uint8Array(await blob.slice(0, 32).arrayBuffer());
+  if (format === 'png') return bytesStartWith(bytes, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  if (format === 'jpeg') return bytesStartWith(bytes, [0xff, 0xd8, 0xff]);
+  if (format === 'webp') return bytesStartWith(bytes, [0x52, 0x49, 0x46, 0x46]) && bytesStartWith(bytes.slice(8), [0x57, 0x45, 0x42, 0x50]);
+  if (format === 'tiff') {
+    return bytesStartWith(bytes, [0x49, 0x49, 0x2a, 0x00]) || bytesStartWith(bytes, [0x4d, 0x4d, 0x00, 0x2a])
+      || bytesStartWith(bytes, [0x49, 0x49, 0x2b, 0x00]) || bytesStartWith(bytes, [0x4d, 0x4d, 0x00, 0x2b]);
+  }
+  // ISO BMFF: locate a compatible AVIF brand in the initial ftyp box.
+  if (!bytesStartWith(bytes.slice(4), [0x66, 0x74, 0x79, 0x70])) return false;
+  for (let offset = 8; offset + 3 < bytes.length; offset += 4) {
+    const brand = String.fromCharCode(bytes[offset] ?? 0, bytes[offset + 1] ?? 0, bytes[offset + 2] ?? 0, bytes[offset + 3] ?? 0);
+    if (brand === 'avif' || brand === 'avis') return true;
+  }
+  return false;
+}
+
 let avifExportSupportProbe: Promise<boolean> | null = null;
 
 /**

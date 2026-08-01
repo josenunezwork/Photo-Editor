@@ -40,6 +40,8 @@ import {
 import { saveTextFile } from "@/lib/export/encode";
 import { loadProjectsStrict } from "@/lib/library/libraryDb";
 import type { LibraryProject } from "@/lib/library/types";
+import { dispatchAutomationPanelCommand } from "@/lib/panelDock";
+import { enqueueInteractiveAgentRunRecovery } from "@/app/interactiveAgentRunRecoveryBridge";
 import { useAutomationJobsStore } from "@/state/automationJobsStore";
 import { useLibraryStore } from "@/state/libraryStore";
 import { ConfirmDialog } from "@/ui/primitives/ConfirmDialog";
@@ -73,6 +75,7 @@ import {
   canResumeAutomationJob,
   formatAutomationJobDuration,
   formatAutomationJobRate,
+  interactiveAgentRunJobPresentation,
 } from "./automationJobsViewModel";
 import {
   useAutomationJobCoordinator,
@@ -96,6 +99,46 @@ export interface AutomationJobsDialogProps {
   runner?: AutomationJobRunnerState;
   onOpenProject?: (projectId: string) => void;
   onOpenProjects?: () => void;
+}
+
+/**
+ * Foreground-only handoff from Jobs to the Agent Run host. The checkpoint is
+ * integrity-bound by the database before this event is emitted; the host must
+ * still rebind source, role, and review state before offering any edit.
+ */
+export const AUTOMATION_JOBS_CONTINUE_INTERACTIVE_AGENT_RUN_EVENT =
+  "gimpshop:continue-interactive-agent-run";
+
+export interface AutomationJobsContinueInteractiveAgentRunDetail {
+  readonly jobId: string;
+  readonly checkpointDigest: string;
+  readonly authorityGranted: false;
+}
+
+export function dispatchAutomationJobsContinueInteractiveAgentRun(
+  detail: AutomationJobsContinueInteractiveAgentRunDetail,
+): void {
+  const locator = Object.freeze({ ...detail, authorityGranted: false as const });
+  enqueueInteractiveAgentRunRecovery(locator);
+  window.dispatchEvent(
+    new CustomEvent<AutomationJobsContinueInteractiveAgentRunDetail>(
+      AUTOMATION_JOBS_CONTINUE_INTERACTIVE_AGENT_RUN_EVENT,
+      { detail: locator },
+    ),
+  );
+}
+
+/**
+ * Reveal and focus the Automation panel before delivering the recovery
+ * locator. The panel command is synchronous, so a mounted/narrow dock can
+ * begin its bounded focus retry before the Agent Run recovery listener takes
+ * the handoff. No checkpoint data is added to the navigation command.
+ */
+export function openInteractiveAgentRunRecovery(
+  detail: AutomationJobsContinueInteractiveAgentRunDetail,
+): void {
+  dispatchAutomationPanelCommand("focus");
+  dispatchAutomationJobsContinueInteractiveAgentRun(detail);
 }
 
 const automationJobsOperationalFocusCandidates = [
@@ -594,6 +637,7 @@ function JobRow({
   job,
   onClipboardBusyChange,
   onOpenProject,
+  onContinueInteractiveAgentRun,
   onResumed,
   onReviewed,
   queuePosition,
@@ -606,6 +650,7 @@ function JobRow({
   job: AutomationJobRecord;
   onClipboardBusyChange: (busy: boolean) => void;
   onOpenProject?: (projectId: string) => void;
+  onContinueInteractiveAgentRun: (job: AutomationJobRecord) => Promise<void>;
   onResumed: (job: AutomationJobRecord) => void;
   onReviewed: (job: AutomationJobRecord) => void;
   queuePosition?: number;
@@ -676,6 +721,7 @@ function JobRow({
   const plannerDetails = automationJobPlannerTechnicalDetails(job);
   const modelActivity = automationJobModelActivity(job);
   const resumeMessage = automationJobResumeMessage(job);
+  const interactiveRun = interactiveAgentRunJobPresentation(job);
   const resumeAvailability = automationJobResumeAvailability(runner);
   const resumeUnavailableDescriptionId = `automation-job-${job.id}-resume-unavailable`;
   const requiresReview = automationJobRequiresReview(job);
@@ -819,6 +865,19 @@ function JobRow({
       setPending(null);
     }
   };
+  const continueInteractiveAgentRun = async () => {
+    setPending("resume");
+    setFeedback(null);
+    try {
+      await onContinueInteractiveAgentRun(job);
+    } catch {
+      setFeedback(
+        "This local recovery checkpoint could not be verified. Inspect the document and its history, then start a fresh Agent Run.",
+      );
+    } finally {
+      setPending(null);
+    }
+  };
 
   return (
     <article
@@ -854,6 +913,11 @@ function JobRow({
           {plannerLine ? (
             <p className="mt-1 break-words text-[11px] leading-4 text-secondary">
               {plannerLine}
+            </p>
+          ) : null}
+          {interactiveRun.isInteractiveAgentRun ? (
+            <p className="mt-1 text-[11px] leading-4 text-secondary">
+              Interactive Agent Run · local recovery checkpoint
             </p>
           ) : null}
         </div>
@@ -979,6 +1043,11 @@ function JobRow({
           {resumeMessage}
         </p>
       ) : null}
+      {interactiveRun.recoveryCopy ? (
+        <p className="mt-3 rounded border border-accent-muted bg-accent-muted/15 p-2 text-[11px] leading-4 text-secondary">
+          {interactiveRun.recoveryCopy}
+        </p>
+      ) : null}
       {requiresReview && project ? (
         <p className="mt-3 text-[11px] leading-4 text-secondary">
           Review Before Running Again
@@ -987,7 +1056,18 @@ function JobRow({
       ) : null}
       <ArtifactList job={job} />
       <div className="mt-3 flex flex-wrap gap-2" aria-label="Job actions">
-        {job.status === "queued" ? (
+        {interactiveRun.canContinue ? (
+          <button
+            className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-accent/50 bg-accent/10 px-3 text-[11px] text-primary hover:bg-accent/20"
+            disabled={pending !== null}
+            onClick={() => void continueInteractiveAgentRun()}
+            type="button"
+          >
+            <Play className="h-3.5 w-3.5" />
+            Open Recovery in Agent Run
+          </button>
+        ) : null}
+        {interactiveRun.showGenericRunnerControls && job.status === "queued" ? (
           <button
             className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-border bg-input px-3 text-[11px] hover:bg-hover"
             disabled={pending !== null}
@@ -998,7 +1078,7 @@ function JobRow({
             Pause
           </button>
         ) : null}
-        {job.status === "running" ? (
+        {interactiveRun.showGenericRunnerControls && job.status === "running" ? (
           <button
             className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-border bg-input px-3 text-[11px] hover:bg-hover"
             disabled={pending !== null || job.control.kind !== "none"}
@@ -1011,7 +1091,7 @@ function JobRow({
               : "Pause After Current Target"}
           </button>
         ) : null}
-        {canResumeAutomationJob(job) ? (
+        {interactiveRun.showGenericRunnerControls && canResumeAutomationJob(job) ? (
           <>
             <button
               aria-describedby={
@@ -1037,7 +1117,7 @@ function JobRow({
             ) : null}
           </>
         ) : null}
-        {cancelCopy ? (
+        {interactiveRun.showGenericRunnerControls && cancelCopy ? (
           <button
             className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-danger/50 bg-danger/10 px-3 text-[11px] text-red-100 hover:bg-danger/20"
             disabled={pending !== null || job.control.kind === "cancel"}
@@ -1414,6 +1494,33 @@ export function AutomationJobsDialog({
     clipboardBusyRef.current = busy;
     setClipboardBusy(busy);
   }, []);
+  const continueInteractiveAgentRun = useCallback(
+    async (job: AutomationJobRecord) => {
+      if (job.plan.kind !== "interactive-agent-run-v1")
+        throw new Error("Job is not an interactive Agent Run checkpoint.");
+      // Read the pair first to obtain the exact persisted digest, then ask the
+      // foreground-only database path to read it again with that digest. This
+      // prevents a stale visible row from handing off a replaced checkpoint.
+      const loaded = await automationJobsDatabase.loadInteractiveRunJob(job.id);
+      if (loaded.status !== "loaded")
+        throw new Error("Interactive Agent Run checkpoint is unavailable.");
+      const verified =
+        await automationJobsDatabase.loadInteractiveRunForExplicitResume(
+          loaded.run.job.id,
+          loaded.run.checkpoint.checkpointDigest,
+          true,
+        );
+      if (verified.status !== "loaded")
+        throw new Error("Interactive Agent Run checkpoint no longer matches.");
+      openInteractiveAgentRunRecovery({
+        jobId: verified.run.job.id,
+        checkpointDigest: verified.run.checkpoint.checkpointDigest,
+        authorityGranted: false,
+      });
+      onOpenChange(false);
+    },
+    [onOpenChange],
+  );
 
   useEffect(() => {
     if (!open) {
@@ -1924,6 +2031,9 @@ export function AutomationJobsDialog({
                                 job={job}
                                 key={job.id}
                                 onClipboardBusyChange={setClipboardLock}
+                                onContinueInteractiveAgentRun={
+                                  continueInteractiveAgentRun
+                                }
                                 onOpenProject={onOpenProject}
                                 onResumed={(resumedJob) => {
                                   setHealthRefreshFeedback(null);
@@ -2148,6 +2258,9 @@ export function AutomationJobsDialog({
                                 job={job}
                                 key={job.id}
                                 onClipboardBusyChange={setClipboardLock}
+                                onContinueInteractiveAgentRun={
+                                  continueInteractiveAgentRun
+                                }
                                 onOpenProject={onOpenProject}
                                 onResumed={(resumedJob) => {
                                   setHealthRefreshFeedback(null);

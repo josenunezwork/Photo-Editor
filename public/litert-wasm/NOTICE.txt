@@ -1,0 +1,10 @@
+LiteRT.js WebAssembly runtime files
+===================================
+
+Source package: @litertjs/core@2.5.3
+Source repository: https://github.com/google-ai-edge/LiteRT
+License: Apache-2.0
+
+These exact runtime files are copied from the pinned npm package so the
+bundled segmentation model can execute offline from the same static origin.
+They are not a CDN fallback and no model input is sent over the network.

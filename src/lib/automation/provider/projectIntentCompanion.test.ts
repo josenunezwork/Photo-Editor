@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { parseProjectIntentCompanionPlanRequest, requestProjectIntentCompanionPlan } from './projectIntentCompanion';
+import type { ProviderOutcomeExemplarV1 } from '../project/memory';
 
 const image = (role: 'before' | 'desired-after' | 'reference' | 'target') => ({ dataUrl: 'data:image/png;base64,AAAA', gridApplied: true, height: 1, role, width: 1 });
 const request = () => ({
@@ -13,6 +14,11 @@ const request = () => ({
   selectedProjectRefIds: ['target-a', 'target-b'],
   targets: [{ id: 'target-a', version: null }, { id: 'target-b', version: 4 }],
   version: 1,
+});
+const outcomeExample = (): ProviderOutcomeExemplarV1 => ({
+  taskProfile: { taskPack: 'general-layer-polish', assetClass: 'graphic', effects: ['layer-properties'], complexity: 'simple' },
+  actionProjection: { action: 'layer-properties', parameters: [{ key: 'opacity-bps', value: 7500 }] },
+  acceptedProof: { mutationBand: '1', assertionBand: '1-2', reviewBand: '1', recoveryBand: '0' },
 });
 
 describe('Project Intent companion request', () => {
@@ -81,6 +87,38 @@ describe('Project Intent companion request', () => {
     expect(parseProjectIntentCompanionPlanRequest({ ...request(), planningProfile: 'reasoning' }).request?.planningProfile).toBe('reasoning');
     expect(parseProjectIntentCompanionPlanRequest({ ...request(), planningProfile: 'gemini-secret-model' }).request).toBeNull();
     expect(parseProjectIntentCompanionPlanRequest({ ...request(), planningProfile: { model: 'gemini-secret-model' } }).request).toBeNull();
+  });
+
+  it('round-trips only the capped fixed-shape, provider-redacted outcome examples', () => {
+    const examples = [outcomeExample(), outcomeExample(), outcomeExample()];
+    const parsed = parseProjectIntentCompanionPlanRequest({ ...request(), outcomeExamples: examples });
+    expect(parsed.errors).toEqual([]);
+    expect(parsed.request?.outcomeExamples).toEqual(examples);
+    const json = JSON.stringify(parsed.request?.outcomeExamples);
+    for (const forbidden of ['goal', 'projectId', 'documentId', 'providerOutput', 'reasoning', 'coordinates', 'digest', 'authority', 'lineage']) expect(json).not.toContain(forbidden);
+    expect(parseProjectIntentCompanionPlanRequest(JSON.parse(JSON.stringify(parsed.request))).request).toEqual(parsed.request);
+  });
+
+  it('serializes a redacted outcome example only when it was explicitly supplied', async () => {
+    const fetcher = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(JSON.stringify({ plan: {} }), { status: 422, headers: { 'content-type': 'application/json' } }));
+    await expect(requestProjectIntentCompanionPlan({ ...request(), outcomeExamples: [outcomeExample()] } as never, {
+      documentRef: { querySelector: () => ({ getAttribute: () => 'nonce' }) } as never,
+      fetcher: fetcher as never, locationRef: { origin: 'http://127.0.0.1:5173' },
+    })).rejects.toMatchObject({ code: 'invalid-plan' });
+    const body = JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body));
+    expect(body.outcomeExamples).toEqual([outcomeExample()]);
+    expect(JSON.stringify(body.outcomeExamples)).not.toMatch(/goal|id|digest|reasoning|authority/i);
+  });
+
+  it('rejects oversized, hostile, sparse, and privacy-bearing outcome examples', () => {
+    const examples = [outcomeExample(), outcomeExample(), outcomeExample(), outcomeExample()];
+    expect(parseProjectIntentCompanionPlanRequest({ ...request(), outcomeExamples: examples }).request).toBeNull();
+    expect(parseProjectIntentCompanionPlanRequest({ ...request(), outcomeExamples: [{ ...outcomeExample(), goal: 'private' }] }).request).toBeNull();
+    expect(parseProjectIntentCompanionPlanRequest({ ...request(), outcomeExamples: [{ ...outcomeExample(), actionProjection: { ...outcomeExample().actionProjection, parameters: [{ key: 'opacity-bps', value: 7500, sourceDigest: 'nope' }] } }] }).request).toBeNull();
+    const sparse: unknown[] = []; sparse[1] = outcomeExample();
+    expect(parseProjectIntentCompanionPlanRequest({ ...request(), outcomeExamples: sparse }).request).toBeNull();
+    const getter = Object.defineProperty(outcomeExample(), 'acceptedProof', { enumerable: true, get: () => { throw new Error('must not run'); } });
+    expect(parseProjectIntentCompanionPlanRequest({ ...request(), outcomeExamples: [getter] }).request).toBeNull();
   });
 
   it('keeps all artifact identity bindings within the durable 128-character cap and permits up to 1000 targets', () => {

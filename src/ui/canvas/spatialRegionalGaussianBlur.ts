@@ -6,7 +6,7 @@ import type {
   SpatialContentAwareFillRequest,
   SpatialContentAwareFillRequestSnapshot,
 } from './spatialContentAwareFill';
-import type { ApprovedMaskCapabilityContextV1, ApprovedMaskHashV1 } from '@/lib/automation/spatial/approvedMaskAuthority';
+import type { ApprovedMaskCapabilityContextV1, ApprovedMaskCapabilityContextV2, ApprovedMaskHashV1 } from '@/lib/automation/spatial/approvedMaskAuthority';
 
 /** Fixed contract limit, checked before the GPU path allocates a reviewed mask. */
 export const SPATIAL_REGIONAL_GAUSSIAN_BLUR_MAX_SOURCE_PIXELS = 8_388_608;
@@ -26,25 +26,56 @@ export interface SpatialRegionalGaussianBlurApprovedAuthorityV1 {
   context: Omit<ApprovedMaskCapabilityContextV1, 'alpha8' | 'width' | 'height' | 'family' | 'stdDev' | 'hashMask'>;
   hashMask: ApprovedMaskHashV1;
 }
+/** Private V2 envelope. Its polarity is derived only by opaque capability consumption. */
+export interface SpatialRegionalGaussianBlurApprovedAuthorityV2 {
+  capability: object;
+  context: Omit<ApprovedMaskCapabilityContextV2, 'alpha8' | 'width' | 'height' | 'family' | 'stdDev' | 'hashMask'>;
+  hashMask: ApprovedMaskHashV1;
+}
+export type SpatialRegionalGaussianBlurApprovedAuthority = SpatialRegionalGaussianBlurApprovedAuthorityV1 | SpatialRegionalGaussianBlurApprovedAuthorityV2;
 export interface SpatialRegionalGaussianBlurRequest extends SpatialContentAwareFillRequest {
-  approvedMaskAuthority?: SpatialRegionalGaussianBlurApprovedAuthorityV1;
+  approvedMaskAuthority?: SpatialRegionalGaussianBlurApprovedAuthority;
 }
 /** Closed approved-execution variant. Preview callers must use the legacy request. */
 export interface SpatialRegionalGaussianBlurApprovedRequest extends SpatialContentAwareFillRequest {
-  approvedMaskAuthority: SpatialRegionalGaussianBlurApprovedAuthorityV1;
+  approvedMaskAuthority: SpatialRegionalGaussianBlurApprovedAuthority;
 }
 const APPROVED_REQUEST_KEYS = ['alpha8', 'width', 'height', 'expectedDocumentId', 'expectedDocumentRevision', 'activeRasterLayerId', 'lease', 'approvedMaskAuthority'] as const;
+const V1_CONTEXT_KEYS = ['project', 'document', 'generation', 'revision', 'targetDigest', 'sourceDigest', 'projectDigest', 'documentDigest', 'intentFingerprint', 'proposalFingerprint', 'observationFingerprint', 'treatmentPolicyFingerprint', 'previewDigest'] as const;
+const V2_CONTEXT_KEYS = ['project', 'document', 'generation', 'revision', 'targetDigest', 'sourceDigest', 'previewDigest', 'acceptedProvenanceDigest'] as const;
+
+function exactValues(value: unknown, keys: readonly string[]): Record<string, unknown> | null {
+  try {
+    if (!value || typeof value !== 'object' || Array.isArray(value) || (Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null) || Object.getOwnPropertySymbols(value).length !== 0) return null;
+    const descriptors = Object.getOwnPropertyDescriptors(value);
+    if (Object.keys(descriptors).length !== keys.length || keys.some((key) => !Object.prototype.hasOwnProperty.call(descriptors, key))) return null;
+    const result = Object.create(null) as Record<string, unknown>;
+    for (const key of keys) { const descriptor = descriptors[key]; if (!descriptor || !('value' in descriptor) || descriptor.get || descriptor.set || !descriptor.enumerable) return null; result[key] = descriptor.value; }
+    return result;
+  } catch { return null; }
+}
+function validDigest(value: unknown): value is string { return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value); }
+function validIdentity(value: unknown): value is object { return value !== null && typeof value === 'object'; }
+function detachedApprovedAuthority(value: unknown): SpatialRegionalGaussianBlurApprovedAuthority | null {
+  const envelope = exactValues(value, ['capability', 'context', 'hashMask']);
+  if (!envelope || !validIdentity(envelope.capability) || typeof envelope.hashMask !== 'function') return null;
+  const context = exactValues(envelope.context, V2_CONTEXT_KEYS) ?? exactValues(envelope.context, V1_CONTEXT_KEYS);
+  if (!context || !validIdentity(context.project) || !validIdentity(context.document) || typeof context.generation !== 'number' || typeof context.revision !== 'number' || !Number.isSafeInteger(context.generation) || !Number.isSafeInteger(context.revision) || context.generation < 0 || context.revision < 0 || !validDigest(context.targetDigest) || !validDigest(context.sourceDigest) || !validDigest(context.previewDigest)) return null;
+  const isV2 = Object.prototype.hasOwnProperty.call(context, 'acceptedProvenanceDigest');
+  if (isV2 ? !validDigest(context.acceptedProvenanceDigest) : !['projectDigest', 'documentDigest', 'intentFingerprint', 'proposalFingerprint', 'observationFingerprint', 'treatmentPolicyFingerprint'].every((key) => validDigest(context[key]))) return null;
+  return Object.freeze({ capability: envelope.capability, hashMask: envelope.hashMask as ApprovedMaskHashV1, context: Object.freeze(context) }) as SpatialRegionalGaussianBlurApprovedAuthority;
+}
 
 /** Detaches the only public approved-execution envelope without invoking getters. */
-export function parseSpatialRegionalGaussianBlurApprovedRequest(value: unknown): { request: SpatialContentAwareFillRequest; approvedMaskAuthority: SpatialRegionalGaussianBlurApprovedAuthorityV1 } | null {
+export function parseSpatialRegionalGaussianBlurApprovedRequest(value: unknown): { request: SpatialContentAwareFillRequest; approvedMaskAuthority: SpatialRegionalGaussianBlurApprovedAuthority } | null {
   try {
     if (!value || typeof value !== 'object' || Array.isArray(value) || Object.getPrototypeOf(value) !== Object.prototype || Object.getOwnPropertySymbols(value).length !== 0) return null;
     const descriptors = Object.getOwnPropertyDescriptors(value);
     if (Object.keys(descriptors).length !== APPROVED_REQUEST_KEYS.length || APPROVED_REQUEST_KEYS.some((key) => !Object.prototype.hasOwnProperty.call(descriptors, key))) return null;
     for (const key of APPROVED_REQUEST_KEYS) { const descriptor = descriptors[key]; if (!descriptor || !('value' in descriptor) || descriptor.get || descriptor.set || !descriptor.enumerable) return null; }
-    const authority = descriptors.approvedMaskAuthority?.value;
-    if (!authority || typeof authority !== 'object') return null;
-    return Object.freeze({ request: Object.freeze({ alpha8: descriptors.alpha8!.value as Uint8Array, width: descriptors.width!.value as number, height: descriptors.height!.value as number, expectedDocumentId: descriptors.expectedDocumentId!.value as string, expectedDocumentRevision: descriptors.expectedDocumentRevision!.value as number, activeRasterLayerId: descriptors.activeRasterLayerId!.value as string, lease: descriptors.lease!.value as SpatialContentAwareFillLease }), approvedMaskAuthority: authority as SpatialRegionalGaussianBlurApprovedAuthorityV1 });
+    const authority = detachedApprovedAuthority(descriptors.approvedMaskAuthority?.value);
+    if (!authority) return null;
+    return Object.freeze({ request: Object.freeze({ alpha8: descriptors.alpha8!.value as Uint8Array, width: descriptors.width!.value as number, height: descriptors.height!.value as number, expectedDocumentId: descriptors.expectedDocumentId!.value as string, expectedDocumentRevision: descriptors.expectedDocumentRevision!.value as number, activeRasterLayerId: descriptors.activeRasterLayerId!.value as string, lease: descriptors.lease!.value as SpatialContentAwareFillLease }), approvedMaskAuthority: authority });
   } catch { return null; }
 }
 export type SpatialRegionalGaussianBlurLease = SpatialContentAwareFillLease;
@@ -84,12 +115,14 @@ export function regionalGaussianBlurCoverageAtSourcePixel(
   request: SpatialRegionalGaussianBlurRequestSnapshot,
   sourceX: number,
   sourceY: number,
+  invertStoredMask = false,
 ): number {
   const point = sourceToDocumentPoint(layer, { x: sourceX + 0.5, y: sourceY + 0.5 });
   const documentX = Math.floor(point.x);
   const documentY = Math.floor(point.y);
   if (documentX < 0 || documentY < 0 || documentX >= request.width || documentY >= request.height) return 0;
-  return request.alpha8[documentY * request.width + documentX] ?? 0;
+  const stored = request.alpha8[documentY * request.width + documentX] ?? 0;
+  return invertStoredMask ? 255 - stored : stored;
 }
 
 /**
@@ -121,6 +154,7 @@ export function regionalGaussianBlurMaskOverlapsSource(
   sourceWidth: number,
   sourceHeight: number,
   request: SpatialRegionalGaussianBlurRequestSnapshot,
+  invertStoredMask = false,
 ): boolean {
   if (layer.type !== 'raster' || !regionalGaussianBlurSourceFitsBound(sourceWidth, sourceHeight)) return false;
   const sourceGeometryWidth = Number.isFinite(layer.sourceSize.w) && layer.sourceSize.w > 0 ? layer.sourceSize.w : layer.size.w;
@@ -148,7 +182,7 @@ export function regionalGaussianBlurMaskOverlapsSource(
       const maskX = Math.floor(documentX);
       const maskY = Math.floor(documentY);
       if (maskX >= 0 && maskY >= 0 && maskX < request.width && maskY < request.height
-        && (request.alpha8[maskY * request.width + maskX] ?? 0) !== 0) {
+        && (invertStoredMask ? (request.alpha8[maskY * request.width + maskX] ?? 0) !== 255 : (request.alpha8[maskY * request.width + maskX] ?? 0) !== 0)) {
         return true;
       }
       documentX += documentStepX;
@@ -166,14 +200,14 @@ export function regionalGaussianBlurOutsideMaskBytesMatch(
   layer: Layer,
   original: ReadbackPixels,
   actual: ReadbackPixels | null,
-  request: SpatialRegionalGaussianBlurRequestSnapshot,
+  request: SpatialRegionalGaussianBlurRequestSnapshot, invertStoredMask = false,
 ): boolean {
   if (!actual || layer.type !== 'raster' || original.width !== actual.width || original.height !== actual.height
     || original.data.length !== actual.data.length || original.data.length !== original.width * original.height * 4
     || request.alpha8.length !== request.width * request.height) return false;
   for (let y = 0; y < original.height; y += 1) {
     for (let x = 0; x < original.width; x += 1) {
-      if (regionalGaussianBlurCoverageAtSourcePixel(layer, request, x, y) !== 0) continue;
+      if (regionalGaussianBlurCoverageAtSourcePixel(layer, request, x, y, invertStoredMask) !== 0) continue;
       const index = (y * original.width + x) * 4;
       for (let channel = 0; channel < 4; channel += 1) {
         if (original.data[index + channel] !== actual.data[index + channel]) return false;

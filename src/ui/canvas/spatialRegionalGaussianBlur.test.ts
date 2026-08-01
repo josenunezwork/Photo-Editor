@@ -27,7 +27,7 @@ function pixels(width: number, height: number, data = Uint8Array.from({ length: 
   return { width, height, data };
 }
 function approvedRequest(overrides: Record<string, unknown> = {}) {
-  return { alpha8: Uint8Array.of(0, 255, 0, 0), width: 2, height: 2, expectedDocumentId: 'document-1', expectedDocumentRevision: 7, activeRasterLayerId: 'layer-1', lease, approvedMaskAuthority: { capability: {}, context: {}, hashMask: async () => 'a'.repeat(64) }, ...overrides };
+  return { alpha8: Uint8Array.of(0, 255, 0, 0), width: 2, height: 2, expectedDocumentId: 'document-1', expectedDocumentRevision: 7, activeRasterLayerId: 'layer-1', lease, approvedMaskAuthority: { capability: {}, context: { project: {}, document: {}, generation: 1, revision: 2, targetDigest: 'a'.repeat(64), sourceDigest: 'b'.repeat(64), previewDigest: 'c'.repeat(64), acceptedProvenanceDigest: 'd'.repeat(64) }, hashMask: async () => 'a'.repeat(64) }, ...overrides };
 }
 
 describe('reviewed Regional Blur canvas safety', () => {
@@ -36,12 +36,21 @@ describe('reviewed Regional Blur canvas safety', () => {
     const accessor = approvedRequest(); Object.defineProperty(accessor, 'alpha8', { enumerable: true, get: () => { throw new Error('read'); } });
     expect(parseSpatialRegionalGaussianBlurApprovedRequest(accessor)).toBeNull();
     expect(parseSpatialRegionalGaussianBlurApprovedRequest({ ...approvedRequest(), extra: true })).toBeNull();
+    // Polarity is not a request-level input; only consumed V2 capability state
+    // may select the internal complement branch in CanvasView.
+    expect(parseSpatialRegionalGaussianBlurApprovedRequest({ ...approvedRequest(), invertStoredMask: true })).toBeNull();
     const missing = approvedRequest(); delete (missing as { approvedMaskAuthority?: unknown }).approvedMaskAuthority;
     expect(parseSpatialRegionalGaussianBlurApprovedRequest(missing)).toBeNull();
     let reads = 0;
     const proxy = new Proxy(approvedRequest(), { getOwnPropertyDescriptor() { reads += 1; throw new Error('stateful proxy'); }, get() { throw new Error('must not get'); } });
     expect(parseSpatialRegionalGaussianBlurApprovedRequest(proxy)).toBeNull();
     expect(reads).toBeGreaterThan(0);
+    const nestedGetter = approvedRequest(); Object.defineProperty((nestedGetter.approvedMaskAuthority as { context: unknown }), 'context', { enumerable: true, get: () => { throw new Error('nested'); } });
+    expect(parseSpatialRegionalGaussianBlurApprovedRequest(nestedGetter)).toBeNull();
+    const nestedContextGetter = approvedRequest(); Object.defineProperty((nestedContextGetter.approvedMaskAuthority as { context: object }).context, 'revision', { enumerable: true, get: () => 2 });
+    expect(parseSpatialRegionalGaussianBlurApprovedRequest(nestedContextGetter)).toBeNull();
+    const malformedContext = approvedRequest({ approvedMaskAuthority: { capability: {}, context: null, hashMask: async () => 'a'.repeat(64) } });
+    expect(parseSpatialRegionalGaussianBlurApprovedRequest(malformedContext)).toBeNull();
   });
   it('rejects oversized or malformed source metadata before a caller can read back pixels', () => {
     let readbacks = 0;
@@ -97,7 +106,7 @@ describe('reviewed Regional Blur canvas safety', () => {
     expect(directReleases).toEqual([firstPass]);
 
     const fixed = (OpExecutor.prototype as unknown as {
-      applyFixedRegionalGaussianBlur: (source: { width: number; height: number }, mask: unknown, document: readonly [number, number], offset: readonly [number, number], size: readonly [number, number], rotation: number) => unknown;
+      applyFixedRegionalGaussianBlur: (source: { width: number; height: number }, mask: unknown, document: readonly [number, number], offset: readonly [number, number], size: readonly [number, number], rotation: number, invertStoredMask?: boolean) => unknown;
     }).applyFixedRegionalGaussianBlur;
     const blurred = { texture: {} };
     const target = { bind: () => undefined };
@@ -113,7 +122,7 @@ describe('reviewed Regional Blur canvas safety', () => {
 
   it('runs the fixed sigma-8 premultiplied blur with exact reviewed-mask uniforms and releases only its intermediate', () => {
     const fixed = (OpExecutor.prototype as unknown as {
-      applyFixedRegionalGaussianBlur: (source: { width: number; height: number; bind: (unit: number) => void }, mask: { bind: (unit: number) => void }, document: readonly [number, number], offset: readonly [number, number], size: readonly [number, number], rotation: number) => unknown;
+      applyFixedRegionalGaussianBlur: (source: { width: number; height: number; bind: (unit: number) => void }, mask: { bind: (unit: number) => void }, document: readonly [number, number], offset: readonly [number, number], size: readonly [number, number], rotation: number, invertStoredMask?: boolean) => unknown;
     }).applyFixedRegionalGaussianBlur;
     const source = { width: 7, height: 5, bind: vi.fn() };
     const mask = { bind: vi.fn() };
@@ -133,6 +142,7 @@ describe('reviewed Regional Blur canvas safety', () => {
     expect(executor.applyGaussianBlurDirect).toHaveBeenCalledWith(source, 7, 5, 8, 8, true, true);
     expect(executor.pool.acquire).toHaveBeenCalledWith(7, 5);
     expect(setUniform).toHaveBeenCalledWith('uMask', { kind: 'sampler2D', value: 2 });
+    expect(setUniform).toHaveBeenCalledWith('uInvertMask', { kind: 'int', value: 0 });
     expect(setUniform).toHaveBeenCalledWith('uDocumentSize', [13, 11]);
     expect(setUniform).toHaveBeenCalledWith('uLayerOffset', [2, 3]);
     expect(setUniform).toHaveBeenCalledWith('uLayerSize', [9, 8]);
@@ -140,6 +150,10 @@ describe('reviewed Regional Blur canvas safety', () => {
     expect(drawFullscreen).toHaveBeenCalledOnce();
     expect(release).toHaveBeenCalledTimes(1);
     expect(release).toHaveBeenCalledWith(blurred);
+
+    setUniform.mockClear();
+    expect(fixed.call(executor, source, mask, [13, 11], [2, 3], [9, 8], 0.25, true)).toBe(target);
+    expect(setUniform).toHaveBeenCalledWith('uInvertMask', { kind: 'int', value: 1 });
   });
 
   it('keeps the exported reviewed shader on direct mask coordinates and premultiplied linear mixing', () => {
@@ -169,7 +183,7 @@ describe('reviewed Regional Blur canvas safety', () => {
       resources: { getTexture: (id: string) => typeof source };
       ops: { applyFixedRegionalGaussianBlur: typeof applyFixedRegionalGaussianBlur; release: typeof release };
       readTextureSrgb: ReturnType<typeof vi.fn>;
-      regionalGaussianBlurReviewedMask: (layer: ReturnType<typeof createRasterLayer>, alpha8: Uint8Array, width: number, height: number) => unknown;
+      regionalGaussianBlurReviewedMask: (layer: ReturnType<typeof createRasterLayer>, alpha8: Uint8Array, width: number, height: number, invertStoredMask?: boolean) => unknown;
     };
     compositor.gl = gl;
     compositor.resources = { getTexture: vi.fn(() => source) };
@@ -182,6 +196,10 @@ describe('reviewed Regional Blur canvas safety', () => {
     expect(gl.pixelStorei).toHaveBeenNthCalledWith(2, gl.UNPACK_ALIGNMENT, 4);
     expect(applyFixedRegionalGaussianBlur).toHaveBeenCalledWith(source, expect.objectContaining({ width: 3, height: 2, format: gl.RED, type: gl.UNSIGNED_BYTE }), [3, 2], [0, 0], [3, 2], 0);
     expect(release).toHaveBeenCalledOnce();
+    applyFixedRegionalGaussianBlur.mockClear();
+    compositor.regionalGaussianBlurReviewedMask(layer, Uint8Array.of(0, 1, 2, 3, 4, 5), 3, 2, true);
+    expect(applyFixedRegionalGaussianBlur).toHaveBeenCalledWith(source, expect.anything(), [3, 2], [0, 0], [3, 2], 0, true);
+    expect(release).toHaveBeenCalledTimes(2);
   });
 
   it('maps source centres through identity, offset, rotation, and non-uniform scale', () => {

@@ -213,7 +213,50 @@ async function acknowledgeInitialAgentEdit(
   if (await acknowledgement.isVisible()) await acknowledgement.check();
 }
 
+/**
+ * A provider response is only a proposed local action.  This helper keeps the
+ * browser suite honest about the separate, human-owned approval boundary: no
+ * document revision or history entry may appear between receiving the proposal
+ * and clicking its one-use Approve control.
+ */
+async function approvePendingAgentProposal(
+  page: Page,
+  workspace: ReturnType<Page["getByRole"]>,
+): Promise<void> {
+  const beforeApproval = await page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    const state = editor.useEditorStore.getState();
+    return {
+      history: state.history.undoStack.length,
+      revision: state.document?.revision ?? null,
+    };
+  });
+  const conversation = workspace.getByRole("region", {
+    name: "Agent Run Conversation",
+  });
+  await expect(conversation).toBeVisible();
+  await expect(conversation.getByRole("button", { name: "Approve" })).toBeVisible();
+  const beforeClick = await page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    const state = editor.useEditorStore.getState();
+    return {
+      history: state.history.undoStack.length,
+      revision: state.document?.revision ?? null,
+    };
+  });
+  // The provider may not create a mutation merely by returning a proposal.
+  expect(beforeClick).toEqual(beforeApproval);
+  await conversation.getByRole("button", { name: "Approve" }).click();
+  // Execution may immediately replace the proposal card with a result-review
+  // card. The one-use authority is the disappearing Approve control, not the
+  // conversational presentation container.
+  await expect(
+    conversation.getByRole("button", { name: "Approve" }),
+  ).toHaveCount(0);
+}
+
 async function prepareAndRunAgentGoal(
+  page: Page,
   workspace: ReturnType<Page["getByRole"]>,
   goal: string,
 ): Promise<void> {
@@ -224,6 +267,15 @@ async function prepareAndRunAgentGoal(
   await workspace.getByRole("checkbox", { name: AGENT_CONSENT }).check();
   await acknowledgeInitialAgentEdit(workspace);
   await primaryAgentAction(workspace).click();
+  await approvePendingAgentProposal(page, workspace);
+}
+
+async function reviewAndApproveAgentProposal(
+  page: Page,
+  workspace: ReturnType<Page["getByRole"]>,
+): Promise<void> {
+  await workspace.getByRole("button", { name: "Review & Continue" }).click();
+  await approvePendingAgentProposal(page, workspace);
 }
 
 async function activeAgentLayerHandle(page: Page): Promise<string> {
@@ -731,6 +783,7 @@ test("preserves a reviewed Agent Run while the narrow Inspector drawer closes fo
   const sheet = page.locator('[data-narrow-panel-sheet="open"]');
   const workspace = sheet.getByRole("region", { name: "Agent Run" });
   await prepareAndRunAgentGoal(
+    page,
     workspace,
     "Apply a brightness contrast adjustment to the overall photo with contrast 0.2.",
   );
@@ -898,6 +951,7 @@ test("revokes checked preview consent synchronously while a replacement capture 
   await freshConsent.check();
   await acknowledgeInitialAgentEdit(workspace);
   await primaryAgentAction(workspace).click();
+  await approvePendingAgentProposal(page, workspace);
   await expect(workspace).toContainText(
     "Gemini reported completion against the latest verified observation.",
   );
@@ -925,6 +979,7 @@ test("returns latest-first bounded numeric inspection receipts to the next Gemin
   const workspace = page.getByRole("region", { name: "Agent Run" });
 
   await prepareAndRunAgentGoal(
+    page,
     workspace,
     "Inspect the overall image contrast before deciding whether any adjustment is needed.",
   );
@@ -987,6 +1042,7 @@ test("reads a bounded rect through the mounted Canvas and preserves document his
   });
   const workspace = page.getByRole("region", { name: "Agent Run" });
   await prepareAndRunAgentGoal(
+    page,
     workspace,
     "Inspect the bounded rectangle at x 8 y 8 with width 32 and height 24 before deciding whether any edit is needed.",
   );
@@ -1038,6 +1094,7 @@ test("routes a provider rectangle selection to Local Region Review without mutat
   });
   const workspace = page.getByRole("region", { name: "Agent Run" });
   await prepareAndRunAgentGoal(
+    page,
     workspace,
     "Select the rectangle at x 8 y 8 with width 32 and height 24 for a local region review.",
   );
@@ -1129,6 +1186,7 @@ test("adds one explicit non-destructive adjustment and pauses on an unchecked fr
   const workspace = page.getByRole("region", { name: "Agent Run" });
 
   await prepareAndRunAgentGoal(
+    page,
     workspace,
     "Apply a brightness contrast adjustment to the overall photo with contrast 0.2.",
   );
@@ -1301,6 +1359,7 @@ test("flips the layered sample active raster through the checked resource bridge
   const before = await canvasArtifact(page, testInfo, "agent-raster-before");
   await acknowledgeInitialAgentEdit(workspace);
   await primaryAgentAction(workspace).click();
+  await approvePendingAgentProposal(page, workspace);
 
   await expect(workspace).toContainText(
     "Flipped the active raster layer horizontally. Undo is available.",
@@ -1519,6 +1578,7 @@ test("adds a visible text layer through the local WebGL bridge with one undoable
   const workspace = page.getByRole("region", { name: "Agent Run" });
 
   await prepareAndRunAgentGoal(
+    page,
     workspace,
     "Add a text layer “Agent Text Proof”.",
   );
@@ -1625,6 +1685,7 @@ test("reverts the exact preceding Agent mutation and pauses for a fresh review",
   await openAgentRun(page, "Agent Run exact revert proof");
   const workspace = page.getByRole("region", { name: "Agent Run" });
   await prepareAndRunAgentGoal(
+    page,
     workspace,
     "Apply a brightness contrast adjustment to the overall photo with contrast 0.2, then revert the last agent change.",
   );
@@ -1635,6 +1696,7 @@ test("reverts the exact preceding Agent mutation and pauses for a fresh review",
   await workspace.getByRole("checkbox", { name: AGENT_CONSENT }).check();
   await acknowledgeInitialAgentEdit(workspace);
   await primaryAgentAction(workspace).click();
+  await approvePendingAgentProposal(page, workspace);
   await expect(
     workspace.locator('[data-agent-run-stage="paused"]'),
   ).toBeVisible();
@@ -1718,6 +1780,7 @@ test("restores a resource-backed Agent photo action into a local-only final revi
     "agent-resource-revert-before",
   );
   await primaryAgentAction(workspace).click();
+  await approvePendingAgentProposal(page, workspace);
 
   await expect(
     workspace.locator('[data-agent-run-stage="paused"]'),
@@ -1780,6 +1843,7 @@ test("restores a resource-backed Agent photo action into a local-only final revi
   });
   await consent.check();
   await primaryAgentAction(workspace).click();
+  await approvePendingAgentProposal(page, workspace);
 
   await expect(
     workspace.locator('[data-agent-run-stage="stopped"]'),
@@ -1855,6 +1919,7 @@ test("invalidates the Agent revert checkpoint when a human edit intervenes", asy
   await openAgentRun(page, "Agent Run intervening edit proof");
   const workspace = page.getByRole("region", { name: "Agent Run" });
   await prepareAndRunAgentGoal(
+    page,
     workspace,
     "Apply a brightness contrast adjustment to the overall photo with contrast 0.2, then revert the last agent change.",
   );
@@ -1915,11 +1980,19 @@ test("stops a queued provider proposal before it can commit local work", async (
   });
   await openAgentRun(page, "Agent Run stop-before-commit proof");
   const workspace = page.getByRole("region", { name: "Agent Run" });
-  await prepareAndRunAgentGoal(
-    workspace,
-    "Apply a brightness contrast adjustment to the overall photo with contrast 0.2.",
-  );
+  await workspace
+    .getByRole("textbox", { name: "Agent Run goal" })
+    .fill("Apply a brightness contrast adjustment to the overall photo with contrast 0.2.");
+  await workspace.getByRole("button", { name: "Prepare Exact Preview" }).click();
+  await workspace.getByRole("checkbox", { name: AGENT_CONSENT }).check();
+  await acknowledgeInitialAgentEdit(workspace);
+  await primaryAgentAction(workspace).click();
   await proposalReceived;
+  // The transport is still pending, so no conversation card nor local edit
+  // exists for Stop to approve.
+  await expect(
+    workspace.getByRole("region", { name: "Agent Run Conversation" }),
+  ).toHaveCount(0);
   await workspace.getByRole("button", { name: "Stop" }).click();
   releaseProposal?.();
 
@@ -1932,6 +2005,62 @@ test("stops a queued provider proposal before it can commit local work", async (
     return editor.useEditorStore.getState().history.undoStack.length;
   });
   expect(history).toBe(0);
+  browserErrors.assertClean();
+});
+
+test("keeps a mutating proposal inert until one approval and makes Revise require fresh evidence", async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  const requestCount = await installReadyCompanion(page, () => ({
+    args: {
+      action: "add",
+      op: "brightness-contrast",
+      params: { contrast: 0.2 },
+      target: "document",
+    },
+    kind: "tool-call",
+    tool: "gimpshop.add_adjustment",
+  }));
+  await openAgentRun(page, "Agent Run revise freshness proof");
+  const workspace = page.getByRole("region", { name: "Agent Run" });
+  await workspace
+    .getByRole("textbox", { name: "Agent Run goal" })
+    .fill("Apply a brightness contrast adjustment to the overall photo with contrast 0.2.");
+  await workspace.getByRole("button", { name: "Prepare Exact Preview" }).click();
+  await workspace.getByRole("checkbox", { name: AGENT_CONSENT }).check();
+  await acknowledgeInitialAgentEdit(workspace);
+  await primaryAgentAction(workspace).click();
+
+  const beforeReview = await page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    const state = editor.useEditorStore.getState();
+    return { history: state.history.undoStack.length, revision: state.document?.revision ?? null };
+  });
+  const conversation = workspace.getByRole("region", {
+    name: "Agent Run Conversation",
+  });
+  await expect(conversation).toBeVisible();
+  await expect(conversation.getByRole("button", { name: "Approve" })).toBeVisible();
+  await conversation.getByRole("button", { name: "Revise" }).click();
+  await expect(conversation).toHaveCount(0);
+  const afterRevise = await page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    const state = editor.useEditorStore.getState();
+    return { history: state.history.undoStack.length, revision: state.document?.revision ?? null };
+  });
+  expect(afterRevise).toEqual(beforeReview);
+  // Revise discards both the transient proposal and the reviewed segment. The
+  // main run button may itself use an “Approve …” label, so scope this assertion
+  // to the disappeared proposal card rather than a broad accessible-name match.
+  await expect(workspace.getByRole("checkbox", { name: AGENT_CONSENT })).toHaveCount(0);
+  await expect(
+    workspace.getByRole("img", { name: "Exact reviewed Agent Run preview" }),
+  ).toHaveCount(0);
+  await expect(
+    workspace.getByRole("textbox", { name: "Agent Run goal" }),
+  ).toHaveValue("");
+  expect(requestCount()).toBe(1);
   browserErrors.assertClean();
 });
 
@@ -1973,6 +2102,7 @@ test("keeps an in-flight post-commit capture as an exact local-only Stop review"
   await workspace.getByRole("checkbox", { name: AGENT_CONSENT }).check();
   await acknowledgeInitialAgentEdit(workspace);
   await primaryAgentAction(workspace).click();
+  await approvePendingAgentProposal(page, workspace);
   await expect.poll(() =>
     page.evaluate(() =>
       Boolean((window as Window & { postCommitEncodeStarted?: boolean }).postCommitEncodeStarted),
@@ -2113,6 +2243,7 @@ test("runs a reversible edit through fresh consent and verifies it with a new ex
   await refreshedConsent.check();
   await acknowledgeInitialAgentEdit(workspace);
   await primaryAgentAction(workspace).click();
+  await approvePendingAgentProposal(page, workspace);
 
   await expect(workspace).toContainText(
     "Updated visibility, opacity, or blend mode on one opaque layer handle. Undo is available.",
@@ -2125,13 +2256,13 @@ test("runs a reversible edit through fresh consent and verifies it with a new ex
   ).toBeVisible();
   await expect(consent).not.toBeChecked();
   await consent.check();
-  await workspace.getByRole("button", { name: "Review & Continue" }).click();
+  await reviewAndApproveAgentProposal(page, workspace);
   await expect(workspace).toContainText(
     "A fresh exact preview and new consent are required before verification continues.",
   );
   await expect(consent).not.toBeChecked();
   await consent.check();
-  await workspace.getByRole("button", { name: "Review & Continue" }).click();
+  await reviewAndApproveAgentProposal(page, workspace);
   await expect(workspace).toContainText(
     "Gemini reported completion against the latest verified observation.",
   );
@@ -2261,6 +2392,7 @@ test("pauses after the first confirmed mutation instead of dispatching an unrevi
     .check();
   await acknowledgeInitialAgentEdit(workspace);
   await primaryAgentAction(workspace).click();
+  await approvePendingAgentProposal(page, workspace);
 
   await expect(workspace).toContainText(
     "A fresh exact preview and new consent are required before verification continues.",
@@ -2327,6 +2459,7 @@ test("pauses before a turn-eight visual check after a confirmed mutation", async
     .check();
   await acknowledgeInitialAgentEdit(workspace);
   await primaryAgentAction(workspace).click();
+  await approvePendingAgentProposal(page, workspace);
 
   await expect(workspace).toContainText(
     "A fresh exact preview and new consent are required before verification continues.",
@@ -2371,6 +2504,7 @@ test("runs a whole-image denoise recipe with a witnessed local edit and fresh vi
   await consent.check();
   await acknowledgeInitialAgentEdit(workspace);
   await primaryAgentAction(workspace).click();
+  await approvePendingAgentProposal(page, workspace);
   await expect(workspace).toContainText("Applied Denoise. Undo is available.");
   await expect(workspace).toContainText(
     "A fresh exact preview and new consent are required before verification continues.",
@@ -2380,13 +2514,13 @@ test("runs a whole-image denoise recipe with a witnessed local edit and fresh vi
   ).toBeVisible();
   await expect(consent).not.toBeChecked();
   await consent.check();
-  await workspace.getByRole("button", { name: "Review & Continue" }).click();
+  await reviewAndApproveAgentProposal(page, workspace);
   await expect(workspace).toContainText(
     "A fresh exact preview and new consent are required before verification continues.",
   );
   await expect(consent).not.toBeChecked();
   await consent.check();
-  await workspace.getByRole("button", { name: "Review & Continue" }).click();
+  await reviewAndApproveAgentProposal(page, workspace);
   await expect(workspace).toContainText(
     "Gemini reported completion against the latest verified observation.",
   );
@@ -2422,6 +2556,7 @@ test("creates a fresh consent checkpoint immediately after the first local mutat
   await consent.check();
   await acknowledgeInitialAgentEdit(workspace);
   await primaryAgentAction(workspace).click();
+  await approvePendingAgentProposal(page, workspace);
 
   await expect(workspace).toContainText("Applied Denoise. Undo is available.");
   await expect(workspace).toContainText(
@@ -2475,11 +2610,12 @@ test("sends exactly one numeric checkpoint diff after native commit and fresh co
   await consent.check();
   await acknowledgeInitialAgentEdit(workspace);
   await primaryAgentAction(workspace).click();
+  await approvePendingAgentProposal(page, workspace);
   await expect(workspace).toContainText("Applied Denoise. Undo is available.");
   await expect(workspace.getByRole("button", { name: "Review & Continue" })).toBeVisible();
   await expect(consent).not.toBeChecked();
   await consent.check();
-  await workspace.getByRole("button", { name: "Review & Continue" }).click();
+  await reviewAndApproveAgentProposal(page, workspace);
   await expect(workspace).toContainText("Gemini reported completion against the latest verified observation.");
   expect(requestCount()).toBe(2);
   expect(requests[1]?.checkpointDiffResults).toHaveLength(1);
@@ -2525,6 +2661,7 @@ test("prepares an exact local-only review when a provider turn fails after a con
   await consent.check();
   await acknowledgeInitialAgentEdit(workspace);
   await primaryAgentAction(workspace).click();
+  await approvePendingAgentProposal(page, workspace);
 
   await expect(workspace).toContainText("Applied Denoise. Undo is available.");
   await expect(workspace).toContainText(
@@ -2595,6 +2732,7 @@ for (const terminal of [
     await consent.check();
     await acknowledgeInitialAgentEdit(workspace);
     await primaryAgentAction(workspace).click();
+    await approvePendingAgentProposal(page, workspace);
 
     await expect(workspace).toContainText(
       "Applied Denoise. Undo is available.",
@@ -2608,7 +2746,7 @@ for (const terminal of [
     expect(requestCount()).toBe(1);
 
     await consent.check();
-    await workspace.getByRole("button", { name: "Review & Continue" }).click();
+    await reviewAndApproveAgentProposal(page, workspace);
     const terminalStatus =
       "statusCodePrefix" in terminal
         ? workspace.locator(
