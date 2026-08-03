@@ -174,6 +174,7 @@ import {
 import { captureAgentImageInspectionV1, captureAgentRectInspectionV2 } from '@/lib/automation/agent/agentImageInspection';
 import { parseAgentDocumentPixelRectV2 } from '@/lib/automation/agent/agentObservationContractV2';
 import { AgentCheckpointDiffBaselineStoreV1, type AgentCheckpointDiffCapabilityV1 } from '@/lib/automation/agent/agentCheckpointDiff';
+import { AGENT_CHECKPOINT_DIFF_IMAGE_MAX_BYTES, createExactAgentCheckpointDiffImageResult } from '@/lib/automation/agent/agentCheckpointDiffImage';
 import { parseAgentRasterTransformV1, type AgentRasterTransformV1 } from '@/lib/automation/agent/agentRasterTransform';
 import { resolveAgentLayerHandleV1, type AgentLayerBindingV1 } from '@/lib/automation/agent/agentDocumentGraph';
 import { executeExactAgentResourceCommand, type ExactAgentResourceCommandResult } from '@/lib/automation/agent/agentExactResourceCommand';
@@ -687,6 +688,38 @@ function encodePreparedBoundedPng(
   context.imageSmoothingQuality = 'high';
   context.drawImage(source.canvas, 0, 0, width, height);
   return snapshotCanvasToPngBlob(canvas);
+}
+
+/**
+ * Encodes one already-computed checkpoint-diff raster (mask or heatmap) into a
+ * bounded PNG data URL. This produces a standalone diagnostic image from CPU
+ * bytes — it is not document compositing — and reuses the bounded snapshot
+ * encoder so the output honors the same byte budget as preview captures.
+ */
+async function encodeAgentCheckpointDiffRaster(
+  width: number,
+  height: number,
+  data: Uint8ClampedArray,
+  isCurrent: () => boolean,
+): Promise<{ dataUrl: string; byteLength: number } | null> {
+  const pixels: ReadbackPixels = {
+    width,
+    height,
+    data: new Uint8Array(data.buffer as ArrayBuffer, data.byteOffset, data.byteLength),
+  };
+  const snapshot = await encodeBoundedCompositeSnapshot({
+    includeDataUrl: true,
+    isCurrent,
+    maxBytes: AGENT_CHECKPOINT_DIFF_IMAGE_MAX_BYTES,
+    maxEdge: Math.max(width, height),
+    minEdge: Math.min(64, Math.max(width, height)),
+    readPixels: () => pixels,
+    prepareSource: prepareBoundedPngSource,
+    // Never flatten: transparency is the "unchanged" signal in both rasters.
+    encode: (source, candidateScale) => encodePreparedBoundedPng(source, candidateScale, [255, 255, 255], false),
+    toDataUrl: blobToDataUrl,
+  });
+  return snapshot ? { dataUrl: snapshot.dataUrl, byteLength: snapshot.blob.size } : null;
 }
 
 async function readImageFileFromClipboard(): Promise<File | null> {
@@ -3773,6 +3806,55 @@ export function CanvasView() {
     } catch { return null; }
   }, []);
 
+  // The visual diff owns an independent baseline store: `capture` bumps a
+  // store-wide generation, so sharing the metrics store would let either path
+  // revoke the other's one-use post-commit capability.
+  const agentCheckpointDiffImageStoreRef = useRef(new AgentCheckpointDiffBaselineStoreV1());
+  const agentCheckpointDiffImageCapabilityRef = useRef<AgentCheckpointDiffCapabilityV1 | null>(null);
+  const checkpointDiffImage = useCallback(async ({ documentId, expectedDocument, expectedRevision, previewDigest, samplerVersion, scope, mode }: import('./CanvasActionsContext').AgentCheckpointDiffImageRequest) => {
+    const compositor = compositorRef.current;
+    const currentDocument = useEditorStore.getState().document;
+    if (scope !== 'document' || !compositor || !currentDocument || !compositeSnapshotIdentityMatches(currentDocument, expectedDocument, documentId, expectedRevision)) return null;
+    try {
+      const maxEdge = agentImageInspectionMaxEdge(currentDocument.width, currentDocument.height);
+      if (maxEdge === null) return null;
+      // The exact bounded readback the metrics path uses: one GPU sample per
+      // call, downsampled in GL before readPixels, never a second render.
+      const pixels = compositor.captureCompositeSample(currentDocument, maxEdge);
+      if (!agentImageInspectionReadbackIsBounded(pixels)) return null;
+      const input = { document: currentDocument, documentId, revision: currentDocument.revision, previewDigest, samplerVersion, scope, documentWidth: currentDocument.width, documentHeight: currentDocument.height, pixels } as const;
+      const isCurrent = () => compositeSnapshotIdentityMatches(useEditorStore.getState().document, currentDocument, documentId, expectedRevision);
+      if (!isCurrent()) return null;
+      if (mode === 'capture') {
+        const captured = agentCheckpointDiffImageStoreRef.current.captureWithCapability(input);
+        agentCheckpointDiffImageCapabilityRef.current = captured?.capability ?? null;
+        return null;
+      }
+      const capability = agentCheckpointDiffImageCapabilityRef.current;
+      agentCheckpointDiffImageCapabilityRef.current = null;
+      const rasters = capability ? agentCheckpointDiffImageStoreRef.current.diffImageWithCapability(capability, input) : null;
+      if (!rasters) return null;
+      // Encode both rasters, then let every snapshot buffer leave scope: the
+      // result carries only bounded PNG data URLs and numeric receipts.
+      const mask = await encodeAgentCheckpointDiffRaster(rasters.width, rasters.height, rasters.mask, isCurrent);
+      if (!mask) return null;
+      const heatmap = await encodeAgentCheckpointDiffRaster(rasters.width, rasters.height, rasters.heatmap, isCurrent);
+      if (!heatmap) return null;
+      return createExactAgentCheckpointDiffImageResult({
+        width: rasters.width,
+        height: rasters.height,
+        totalPixelCount: rasters.totalPixelCount,
+        changedPixelCount: rasters.changedPixelCount,
+        changedPixelCoverageBp: rasters.changedPixelCoverageBp,
+        maxChannelDelta: rasters.maxChannelDelta,
+        maskPngDataUrl: mask.dataUrl,
+        maskPngByteLength: mask.byteLength,
+        heatmapPngDataUrl: heatmap.dataUrl,
+        heatmapPngByteLength: heatmap.byteLength,
+      });
+    } catch { return null; }
+  }, []);
+
   // This is the sole Canvas gateway for the first agent-owned raster resource
   // command. It translates the provider-safe DTO into a local plan without
   // ever returning renderer identities, layer ids, or captured pixel data.
@@ -5481,6 +5563,7 @@ export function CanvasView() {
       snapshotComposite,
       inspectImage,
       checkpointDiff,
+      checkpointDiffImage,
       executeAgentRasterTransform,
       assessAgentCanvasCapability,
       quickExportPng,

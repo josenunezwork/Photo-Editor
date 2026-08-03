@@ -16,7 +16,9 @@ import type { AgentLayerBindingV1 } from '@/lib/automation/agent/agentDocumentGr
 import type { ExactAgentResourceCommandResult } from '@/lib/automation/agent/agentExactResourceCommand';
 import type { AgentImageInspectionV1 } from '@/lib/automation/agent/agentImageInspection';
 import type { AgentCheckpointDiffResultV1 } from '@/lib/automation/agent/agentObservationContractV2';
+import type { AgentCheckpointDiffImageResultV1 } from '@/lib/automation/agent/agentCheckpointDiffImage';
 import type {
+  AgentCheckpointDiffImageRequest,
   AgentCheckpointDiffRequest,
   AgentImageInspectionRequest,
   AutomationCanvasActions,
@@ -38,6 +40,7 @@ import type {
 } from '@/lib/automation/agent/canvasPort';
 
 export type {
+  AgentCheckpointDiffImageRequest,
   AgentCheckpointDiffRequest,
   AgentImageInspectionRequest,
   AutomationCanvasActions,
@@ -170,6 +173,11 @@ export interface CanvasActions extends AutomationCanvasActions {
   inspectImage: (request: AgentImageInspectionRequest) => Promise<AgentImageInspectionV1 | null>;
   /** Browser-local checkpoint baseline/diff; returns no raw sample or identity. */
   checkpointDiff: (request: AgentCheckpointDiffRequest) => Promise<AgentCheckpointDiffResultV1 | null>;
+  /**
+   * Browser-local visual checkpoint diff over an independent baseline: bounded
+   * changed-pixel mask and delta-heatmap PNG data URLs, never raw samples.
+   */
+  checkpointDiffImage: (request: AgentCheckpointDiffImageRequest) => Promise<AgentCheckpointDiffImageResultV1 | null>;
   /**
    * Applies a closed, reviewed raster flip through Canvas-owned checked GPU
    * resources. Provider values remain limited to an opaque layer handle and

@@ -18,6 +18,7 @@ import type {
   AgentImageInspectionScope,
   AgentImageInspectionV1,
 } from './agentImageInspection';
+import type { AgentCheckpointDiffImageResultV1 } from './agentCheckpointDiffImage';
 import type { AgentCheckpointDiffResultV1 } from './agentObservationContractV2';
 import type { AgentLayerBindingV1 } from './agentDocumentGraph';
 import type { AgentRasterTransformV1 } from './agentRasterTransform';
@@ -152,6 +153,13 @@ export interface AgentCheckpointDiffRequest {
   mode: 'capture' | 'diff';
 }
 
+/**
+ * The visual checkpoint diff shares the metrics diff's request shape and
+ * capture→mutate→diff lifecycle; it owns an independent baseline so neither
+ * path can consume the other's one-use post-commit capability.
+ */
+export type AgentCheckpointDiffImageRequest = AgentCheckpointDiffRequest;
+
 export interface SizeRequest {
   width: number;
   height: number;
@@ -215,6 +223,8 @@ export interface AutomationCanvasActions extends Partial<AutomationPhotoActionPo
   snapshotComposite: (request?: CompositeSnapshotRequest) => Promise<CompositeSnapshot | null>;
   inspectImage: (request: AgentImageInspectionRequest) => Promise<AgentImageInspectionV1 | null>;
   checkpointDiff: (request: AgentCheckpointDiffRequest) => Promise<AgentCheckpointDiffResultV1 | null>;
+  /** Browser-local visual checkpoint diff: bounded mask/heatmap PNG data URLs, never raw samples. */
+  checkpointDiffImage: (request: AgentCheckpointDiffImageRequest) => Promise<AgentCheckpointDiffImageResultV1 | null>;
   executeAgentRasterTransform: (
     request: AgentRasterTransformV1,
     options: Readonly<{ expectedDocument: Document; binding: AgentLayerBindingV1; signal?: AbortSignal; assertActive?: () => boolean; onCheckedDocumentSuccessor?: (successor: Document) => void }>,
