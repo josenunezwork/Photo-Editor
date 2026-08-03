@@ -70,4 +70,35 @@ describe('agent checkpoint diff baseline', () => {
     expect(replacementCapture).not.toBeNull();
     expect(store.diffWithCapability(replacementCapture!.capability, capture(replacement, 11, [3, 0, 0, 255, 3, 0, 0, 255]))).toBeNull();
   });
+
+  it('derives one-use diff rasters through the capability, registering an alpha-only change', () => {
+    const store = new AgentCheckpointDiffBaselineStoreV1(); const before = {}; const after = {};
+    const captured = store.captureWithCapability(capture(before, 4, [10, 20, 30, 255, 9, 8, 7, 6]));
+    expect(captured).not.toBeNull();
+    // Only alpha differs on pixel 0; RGB is byte-identical.
+    const rasters = store.diffImageWithCapability(captured!.capability, capture(after, 5, [10, 20, 30, 128, 9, 8, 7, 6]));
+    expect(rasters?.changedPixelCount).toBe(1);
+    expect(rasters?.changedPixelCoverageBp).toBe(5000);
+    expect(rasters?.maxChannelDelta).toBe(127);
+    expect(Array.from(rasters!.mask.slice(0, 4))).toEqual([255, 255, 255, 255]);
+    expect(Array.from(rasters!.mask.slice(4, 8))).toEqual([0, 0, 0, 0]);
+    expect(rasters!.heatmap[3]).toBe(255);
+    expect(Array.from(rasters!.heatmap.slice(4, 8))).toEqual([0, 0, 0, 0]);
+    // The capability is consumed by the raster diff exactly like the metrics diff.
+    expect(store.diffImageWithCapability(captured!.capability, capture(after, 5, [10, 20, 30, 128, 9, 8, 7, 6]))).toBeNull();
+  });
+
+  it('applies the full capability fence to raster diffs: ABA, identity, and shape drift reject', () => {
+    const store = new AgentCheckpointDiffBaselineStoreV1(); const before = {}; const replacement = {};
+    const equalRevision = store.captureWithCapability(capture(before, 4, [0, 0, 0, 255, 0, 0, 0, 255]));
+    expect(store.diffImageWithCapability(equalRevision!.capability, capture(replacement, 4, [1, 0, 0, 255, 0, 0, 0, 255]))).toBeNull();
+    const otherId = store.captureWithCapability(capture(before, 4, [0, 0, 0, 255, 0, 0, 0, 255]));
+    expect(store.diffImageWithCapability(otherId!.capability, capture({}, 5, [1, 0, 0, 255, 0, 0, 0, 255], { documentId: 'other' }))).toBeNull();
+    const shapeDrift = store.captureWithCapability(capture(before, 4, [0, 0, 0, 255, 0, 0, 0, 255]));
+    expect(store.diffImageWithCapability(shapeDrift!.capability, capture({}, 5, [1, 0, 0, 255], { pixels: { width: 1, height: 1, data: new Uint8Array([1, 0, 0, 255]) } }))).toBeNull();
+    // A later capture on the same store revokes any unconsumed raster capability.
+    const revoked = store.captureWithCapability(capture(before, 6, [0, 0, 0, 255, 0, 0, 0, 255]));
+    store.capture(capture(before, 7, [0, 0, 0, 255, 0, 0, 0, 255]));
+    expect(store.diffImageWithCapability(revoked!.capability, capture({}, 8, [1, 0, 0, 255, 0, 0, 0, 255]))).toBeNull();
+  });
 });

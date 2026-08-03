@@ -3,6 +3,10 @@ import {
   type AgentImageInspectionPixels,
 } from './agentImageInspection';
 import {
+  computeAgentCheckpointDiffImage,
+  type AgentCheckpointDiffImageRastersV1,
+} from './agentCheckpointDiffImage';
+import {
   type AgentCheckpointDiffRequestV1,
   type AgentCheckpointDiffResultV1,
   type AgentDocumentPixelRectV2,
@@ -155,6 +159,32 @@ export class AgentCheckpointDiffBaselineStoreV1 {
    * regressing revisions reject ABA/reload replacements.
    */
   diffWithCapability(capability: AgentCheckpointDiffCapabilityV1, input: AgentCheckpointDiffCaptureV1): AgentCheckpointDiffResultV1 | null {
+    const baseline = this.#consumeCapabilityBaseline(capability, input);
+    if (!baseline) return null;
+    const prior = this.#baselines.get(input.document);
+    this.#baselines.set(input.document, baseline);
+    const result = this.diff(input);
+    if (prior) this.#baselines.set(input.document, prior); else this.#baselines.delete(input.document);
+    return result;
+  }
+
+  /**
+   * Derives local diagnostic rasters (changed-pixel mask + alpha-aware delta
+   * heatmap) for the same one-use post-commit transition contract as
+   * `diffWithCapability`. Only derived rasters leave this store — neither the
+   * baseline bytes nor the current sample bytes enter the returned value.
+   */
+  diffImageWithCapability(capability: AgentCheckpointDiffCapabilityV1, input: AgentCheckpointDiffCaptureV1): AgentCheckpointDiffImageRastersV1 | null {
+    const baseline = this.#consumeCapabilityBaseline(capability, input);
+    if (!baseline) return null;
+    return computeAgentCheckpointDiffImage(
+      { width: baseline.width, height: baseline.height, data: baseline.data },
+      input.pixels,
+    );
+  }
+
+  /** One-use consumption plus the full identity/shape fence shared by the capability diffs. */
+  #consumeCapabilityBaseline(capability: AgentCheckpointDiffCapabilityV1, input: AgentCheckpointDiffCaptureV1): Baseline | null {
     const capabilityRecord = this.#capabilities.get(capability);
     this.#capabilities.delete(capability);
     const baseline = capabilityRecord?.generation === this.#generation ? capabilityRecord.baseline : undefined;
@@ -162,10 +192,6 @@ export class AgentCheckpointDiffBaselineStoreV1 {
       || baseline.samplerVersion !== input.samplerVersion || baseline.scope !== input.scope || !sameRect(baseline.rect, input.rect)
       || baseline.documentWidth !== input.documentWidth || baseline.documentHeight !== input.documentHeight
       || baseline.width !== input.pixels.width || baseline.height !== input.pixels.height) return null;
-    const prior = this.#baselines.get(input.document);
-    this.#baselines.set(input.document, baseline);
-    const result = this.diff(input);
-    if (prior) this.#baselines.set(input.document, prior); else this.#baselines.delete(input.document);
-    return result;
+    return baseline;
   }
 }
