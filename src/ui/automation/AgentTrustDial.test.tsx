@@ -117,3 +117,183 @@ describe("AgentTrustDial", () => {
     expect(screen.getByRole("status").textContent).toMatch(/active execution lease cannot be changed/i);
   });
 });
+
+describe("AgentTrustDial session operation allowlist", () => {
+  const clock = { nowMs: () => 5_000 };
+
+  function milestonesRadio(): HTMLInputElement {
+    return screen.getByRole("radio", { name: /Review At Milestones/i }) as HTMLInputElement;
+  }
+
+  function everyChangeRadio(): HTMLInputElement {
+    return screen.getByRole("radio", { name: /Review Every Change/i }) as HTMLInputElement;
+  }
+
+  async function grantNonDestructiveEffects(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(screen.getByRole("button", { name: /Allow Non-Destructive Effects until milestone review/i }));
+    await user.click(screen.getByRole("button", { name: /Confirm allow Non-Destructive Effects/i }));
+  }
+
+  it("hides allowlist management without a document and run scope", () => {
+    render(<AgentTrustDial onTrustPolicyChange={changeHandler()} />);
+
+    expect(screen.getByText(/Session allowlist grants become available when a document and run are active/i)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Allow .* until milestone review/i })).toBeNull();
+  });
+
+  it("unlocks Review At Milestones only after a deliberate confirmed grant", async () => {
+    const onTrustPolicyChange = changeHandler();
+    const onAllowlistChange = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <AgentTrustDial
+        clock={clock}
+        documentId="doc-1"
+        onAllowlistChange={onAllowlistChange}
+        onTrustPolicyChange={onTrustPolicyChange}
+        runId="run-1"
+      />,
+    );
+
+    await waitFor(() => expect(milestonesRadio().disabled).toBe(true));
+    expect(screen.getByText(/Does not cover pixel edits, selections, transforms/i)).toBeTruthy();
+    expect(screen.getByText(/Does not cover creating, deleting, reordering/i)).toBeTruthy();
+
+    // Arming the confirm step grants nothing by itself.
+    await user.click(screen.getByRole("button", { name: /Allow Non-Destructive Effects until milestone review/i }));
+    expect(milestonesRadio().disabled).toBe(true);
+    expect(screen.queryByRole("button", { name: /Revoke Non-Destructive Effects grant/i })).toBeNull();
+    await waitFor(() => expect(document.activeElement?.textContent).toMatch(/Confirm Allow/));
+
+    await user.click(screen.getByRole("button", { name: /Confirm allow Non-Destructive Effects/i }));
+    await waitFor(() => expect(milestonesRadio().disabled).toBe(false));
+    expect(screen.getByRole("button", { name: /Revoke Non-Destructive Effects grant/i })).toBeTruthy();
+    expect(screen.getAllByText(/Expires with this document and run, or after 30 minutes/i).length).toBeGreaterThan(0);
+
+    await user.click(milestonesRadio());
+    await waitFor(() => expect(milestonesRadio().checked).toBe(true));
+    expect(onTrustPolicyChange).toHaveBeenCalledWith(expect.objectContaining({
+      requested: "review-at-milestones",
+      availability: expect.objectContaining({
+        available: true,
+        policy: expect.objectContaining({ profileId: "interactive-s", mode: "review-at-milestones" }),
+      }),
+      authorityGranted: false,
+    }));
+
+    // Destructive-only stays honestly unavailable regardless of grants.
+    expect((screen.getByRole("radio", { name: /Review Destructive Only/i }) as HTMLInputElement).disabled).toBe(true);
+    expect(screen.getByText(/does not grant a destructive-only automation tier/i)).toBeTruthy();
+
+    const lastState = onAllowlistChange.mock.lastCall?.[0];
+    expect(lastState).toMatchObject({
+      documentId: "doc-1",
+      runId: "run-1",
+      durability: "in-memory-session-only",
+      authorityGranted: false,
+    });
+    expect(lastState.grants).toHaveLength(1);
+  });
+
+  it("cancels the confirm step with Escape, grants nothing, and returns focus", async () => {
+    const user = userEvent.setup();
+    render(
+      <AgentTrustDial clock={clock} documentId="doc-1" onTrustPolicyChange={changeHandler()} runId="run-1" />,
+    );
+
+    const grantButton = screen.getByRole("button", { name: /Allow Layer Properties until milestone review/i });
+    await user.click(grantButton);
+    await waitFor(() => expect(document.activeElement?.textContent).toMatch(/Confirm Allow/));
+    await user.keyboard("{Escape}");
+
+    expect(screen.queryByRole("button", { name: /Confirm allow Layer Properties/i })).toBeNull();
+    expect(document.activeElement).toBe(grantButton);
+    await waitFor(() => expect(milestonesRadio().disabled).toBe(true));
+  });
+
+  it("falls back to Review Every Change when the last grant is revoked", async () => {
+    const onTrustPolicyChange = changeHandler();
+    const user = userEvent.setup();
+    render(
+      <AgentTrustDial clock={clock} documentId="doc-1" onTrustPolicyChange={onTrustPolicyChange} runId="run-1" />,
+    );
+
+    await grantNonDestructiveEffects(user);
+    await waitFor(() => expect(milestonesRadio().disabled).toBe(false));
+    await user.click(milestonesRadio());
+    await waitFor(() => expect(milestonesRadio().checked).toBe(true));
+    onTrustPolicyChange.mockClear();
+
+    await user.click(screen.getByRole("button", { name: /Revoke Non-Destructive Effects grant/i }));
+
+    await waitFor(() => expect(everyChangeRadio().checked).toBe(true));
+    await waitFor(() => expect(milestonesRadio().disabled).toBe(true));
+    expect(onTrustPolicyChange).toHaveBeenCalledWith(expect.objectContaining({
+      previous: "review-at-milestones",
+      requested: "review-every-change",
+      authorityGranted: false,
+      invalidates: { preview: true, consent: true, unconsumedGrants: true },
+    }));
+    expect(screen.queryByRole("button", { name: /Revoke Non-Destructive Effects grant/i })).toBeNull();
+  });
+
+  it("revokes every grant at once with Revoke All Grants", async () => {
+    const user = userEvent.setup();
+    render(
+      <AgentTrustDial clock={clock} documentId="doc-1" onTrustPolicyChange={changeHandler()} runId="run-1" />,
+    );
+
+    await grantNonDestructiveEffects(user);
+    await user.click(screen.getByRole("button", { name: /Allow Layer Properties until milestone review/i }));
+    await user.click(screen.getByRole("button", { name: /Confirm allow Layer Properties/i }));
+    await waitFor(() => expect(screen.getByRole("button", { name: /Revoke Layer Properties grant/i })).toBeTruthy());
+
+    await user.click(screen.getByRole("button", { name: "Revoke All Grants" }));
+
+    expect(screen.queryByRole("button", { name: /Revoke .* grant/i })).toBeNull();
+    await waitFor(() => expect(milestonesRadio().disabled).toBe(true));
+    expect(screen.getByText(/Every session allowlist grant was revoked/i)).toBeTruthy();
+  });
+
+  it("expires every grant and falls back when the document switches", async () => {
+    const onTrustPolicyChange = changeHandler();
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <AgentTrustDial clock={clock} documentId="doc-1" onTrustPolicyChange={onTrustPolicyChange} runId="run-1" />,
+    );
+
+    await grantNonDestructiveEffects(user);
+    await waitFor(() => expect(milestonesRadio().disabled).toBe(false));
+    await user.click(milestonesRadio());
+    await waitFor(() => expect(milestonesRadio().checked).toBe(true));
+    onTrustPolicyChange.mockClear();
+
+    rerender(
+      <AgentTrustDial clock={clock} documentId="doc-2" onTrustPolicyChange={onTrustPolicyChange} runId="run-1" />,
+    );
+
+    await waitFor(() => expect(everyChangeRadio().checked).toBe(true));
+    await waitFor(() => expect(milestonesRadio().disabled).toBe(true));
+    expect(screen.queryByRole("button", { name: /Revoke Non-Destructive Effects grant/i })).toBeNull();
+    expect(onTrustPolicyChange).toHaveBeenCalledWith(expect.objectContaining({
+      previous: "review-at-milestones",
+      requested: "review-every-change",
+      authorityGranted: false,
+    }));
+  });
+
+  it("freezes allowlist management while an execution lease is active", () => {
+    render(
+      <AgentTrustDial
+        clock={clock}
+        documentId="doc-1"
+        hasActiveLease
+        onTrustPolicyChange={changeHandler()}
+        runId="run-1"
+      />,
+    );
+
+    const grantButton = screen.getByRole("button", { name: /Allow Non-Destructive Effects until milestone review/i }) as HTMLButtonElement;
+    expect(grantButton.disabled).toBe(true);
+  });
+});
