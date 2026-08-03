@@ -126,7 +126,29 @@ import {
 import { AGENT_CAPABILITY_CATALOG_SUMMARY_V1 } from "@/lib/automation/agent/agentCapabilityCatalog";
 import { AgentOutputWorkspace } from "./AgentOutputWorkspace";
 import type { AgentOutputCoordinatorRuntime } from "@/app/agentOutputCoordinator";
-import { AgentCandidateContactSheet } from "./AgentCandidateContactSheet";
+import {
+  AgentCandidateContactSheet,
+  AgentProposalVariantContactSheet,
+} from "./AgentCandidateContactSheet";
+import {
+  createProposalPreviewCoordinator,
+  type ProposalPreviewCoordinator,
+  type ProposalPreviewImageV1,
+  type ProposalPreviewableRequestV1,
+  type ProposalStrengthVariantEntryV1,
+} from "@/app/proposalPreviewCoordinator";
+import {
+  AgentDiffViewer,
+  type AgentDiffViewerParameterDelta,
+} from "./AgentDiffViewer";
+import {
+  createAgentRunTelemetry,
+  type AgentRunTelemetryLiveViewV1,
+  type AgentRunTelemetryRecorder,
+} from "@/lib/automation/agent/agentRunTelemetry";
+import { AgentRunHistoryPanel } from "./AgentRunHistoryPanel";
+import { AgentRunHistoryStore } from "@/lib/automation/agent/agentRunHistoryStore";
+import type { AgentCheckpointDiffImageResultV1 } from "@/lib/automation/agent/agentCheckpointDiffImage";
 import {
   createActiveLayerOpacityCandidateSession,
   type ActiveLayerOpacityCandidateSession,
@@ -188,13 +210,43 @@ interface PreparedPreview {
 
 type ProposalDecision = "approve" | "revise" | "stop" | "feedback";
 
+type AgentToolCallProposalV1 = Extract<AgentProposalV1, { kind: "tool-call" }>;
+
 interface PendingProposalReview {
   readonly conversation: AgentConversationInputV1;
   readonly details: ProposalReviewDetails | null;
   /** Parsed ADR 0009 outcome expectation for this proposal, when one arrived. */
   readonly expectation: AgentOutcomeExpectationParseV1 | null;
+  /** The exact proposal object under review (possibly a chosen strength variant). */
+  readonly proposal: AgentProposalV1;
+  /** Local-only identity fence for preview branches; never sent anywhere. */
+  readonly document: EditorDocument;
+  /**
+   * Present only for the closed non-destructive previewable families; its
+   * absence removes every Preview affordance from the review card.
+   */
+  readonly previewRequest: ProposalPreviewableRequestV1 | null;
   readonly resolve: (decision: ProposalDecision) => void;
 }
+
+/**
+ * Locally derived visual-diff evidence for one before/after result review:
+ * the checkpoint heatmap raster (when the revision-fenced capture→diff cycle
+ * succeeded) plus validated scalar parameter deltas for the caption.
+ */
+interface ResultDiffPresentation {
+  readonly heatmapDataUrl: string | null;
+  readonly width: number | null;
+  readonly height: number | null;
+  readonly parameterDeltas: readonly AgentDiffViewerParameterDelta[];
+}
+
+const EMPTY_RESULT_DIFF: ResultDiffPresentation = Object.freeze({
+  heatmapDataUrl: null,
+  width: null,
+  height: null,
+  parameterDeltas: Object.freeze([]),
+});
 
 /**
  * One milestone-deferred, already-committed reversible mutation awaiting its
@@ -207,6 +259,8 @@ interface DeferredMilestoneResult {
   readonly title: string;
   readonly beforeDataUrl: string | null;
   readonly afterDataUrl: string | null;
+  /** Locally derived checkpoint heatmap + caption deltas for the diff viewer. */
+  readonly diff: ResultDiffPresentation;
   readonly verdict: AgentOutcomeEvaluationV1 | null;
   readonly document: EditorDocument;
   readonly revisionAfter: number;
@@ -248,6 +302,54 @@ const OPERATOR_FEEDBACK_COPY: Readonly<
   feedback_turn_budget_exhausted:
     "No Gemini turns remain in this run for feedback.",
 });
+
+/**
+ * Enum-driven local copy for the closed proposal-preview outcome codes. A
+ * preview failure never changes run state; it only surfaces one of these.
+ */
+const PROPOSAL_PREVIEW_COPY: Readonly<Record<string, string>> = Object.freeze({
+  "family-not-previewable":
+    "This proposal family cannot be previewed locally.",
+  "unknown-family": "This proposal family cannot be previewed locally.",
+  "invalid-proposal": "This proposal is no longer valid to preview.",
+  "document-missing": "Open the document again before previewing.",
+  "branch-unavailable":
+    "The local disposable preview branch is unavailable in this editor state.",
+  "witness-unavailable":
+    "The local preview witness is unavailable in this editor state.",
+  "proposal-not-applicable":
+    "This proposal does not apply to the current document, so no preview was rendered.",
+  "capture-unavailable":
+    "The local preview could not be captured for the current document.",
+  "restore-mismatch":
+    "The document could not be proven restored after the preview branch. Review History before continuing.",
+  cancelled: "The local preview was cancelled.",
+  "no-scalable-delta":
+    "This proposal has no scalable strength to compare, so no variants were derived.",
+  "variant-preview-unavailable":
+    "Strength previews are unavailable for this proposal right now.",
+  "variant-selected":
+    "Strength variant staged. Review and approve the exact values above; nothing was applied and no budget was consumed.",
+});
+
+/** m:ss rendering for the live budget meter; input is already clamped ms. */
+function formatTelemetryElapsed(elapsedMs: number): string {
+  const totalSeconds = Math.max(0, Math.floor(elapsedMs / 1000));
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${minutes}:${String(seconds).padStart(2, "0")}`;
+}
+
+/** Bounded uncommitted preview bytes → local data URL (no object-URL lifecycle). */
+function previewImageDataUrl(image: ProposalPreviewImageV1): string {
+  let binary = "";
+  const bytes = image.bytes;
+  const chunk = 0x8000;
+  for (let index = 0; index < bytes.length; index += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(index, index + chunk));
+  }
+  return `data:${image.mimeType};base64,${btoa(binary)}`;
+}
 
 /** Compact closed-copy rendering of one parsed outcome assertion. */
 function expectationAssertionLine(
@@ -480,6 +582,86 @@ function proposalReviewDetails(
     operation: humanize(operationRaw),
     values: Object.freeze(values),
   });
+}
+
+/**
+ * Validated scalar values from an already-parsed proposal, as the diff
+ * viewer's caption model. The viewer humanizes each entry with the exact
+ * proposal-review-card rules; targeting keys never become caption lines and
+ * non-scalar values are dropped rather than rendered.
+ */
+function proposalParameterDeltas(
+  proposal: AgentProposalV1,
+): readonly AgentDiffViewerParameterDelta[] {
+  if (proposal.kind !== "tool-call") return Object.freeze([]);
+  const args = proposal.args;
+  const omitted = new Set(["layer", "target", "action", "operation", "op"]);
+  const deltas: AgentDiffViewerParameterDelta[] = [];
+  const pushScalar = (parameter: string, value: unknown) => {
+    if (
+      value === null ||
+      typeof value === "string" ||
+      typeof value === "number" ||
+      typeof value === "boolean"
+    )
+      deltas.push(Object.freeze({ parameter, afterValue: value }));
+  };
+  for (const key of Object.keys(args).sort()) {
+    if (omitted.has(key)) continue;
+    const value = reviewedOwnDataValue(args, key);
+    if (
+      key === "params" &&
+      value &&
+      typeof value === "object" &&
+      !Array.isArray(value)
+    ) {
+      for (const parameter of Object.keys(
+        value as Record<string, unknown>,
+      ).sort())
+        pushScalar(parameter, reviewedOwnDataValue(value, parameter));
+      continue;
+    }
+    pushScalar(key, value);
+  }
+  return Object.freeze(deltas.slice(0, 16));
+}
+
+/**
+ * Maps a reviewed proposal onto the preview coordinator's closed previewable
+ * request families with the same local bindings the checked executors use.
+ * Every other family returns null, which removes the Preview affordance.
+ */
+function proposalPreviewableRequest(
+  proposal: AgentProposalV1,
+  document: EditorDocument,
+): ProposalPreviewableRequestV1 | null {
+  if (proposal.kind !== "tool-call") return null;
+  const revision = document.revision;
+  const layer =
+    typeof proposal.args.layer === "string" ? proposal.args.layer : "";
+  if (proposal.tool === "gimpshop.manage_effect")
+    return Object.freeze({
+      family: "manage-effect" as const,
+      documentBinding: { documentId: document.id, revision },
+      layerBinding: { documentId: document.id, handle: layer, revision },
+      proposal: proposal.args,
+    });
+  if (proposal.tool === "gimpshop.add_adjustment")
+    return Object.freeze({
+      family: "add-adjustment" as const,
+      documentBinding: { documentId: document.id, revision },
+      layerBinding: layer
+        ? { documentId: document.id, handle: layer, revision }
+        : null,
+      proposal: proposal.args,
+    });
+  if (proposal.tool === "gimpshop.set_layer_properties")
+    return Object.freeze({
+      family: "set-layer-properties" as const,
+      layerBinding: { documentId: document.id, handle: layer, revision },
+      proposal: proposal.args,
+    });
+  return null;
 }
 
 function proposalConversationStep(
@@ -1015,14 +1197,36 @@ const OUTCOME_TOOL_MAP: Readonly<
 });
 
 /**
+ * The read/append surface the workspace needs from the run-history ledger.
+ * `AgentRunHistoryStore` satisfies it; tests inject a deterministic fake.
+ * History is strictly best-effort: a store failure never affects a run.
+ */
+export type AgentRunWorkspaceHistoryStore = Pick<
+  AgentRunHistoryStore,
+  "append" | "list" | "deleteEntry" | "clearAll"
+>;
+
+let sharedAgentRunHistoryStore: AgentRunHistoryStore | null = null;
+function defaultAgentRunHistoryStore(): AgentRunWorkspaceHistoryStore {
+  sharedAgentRunHistoryStore ??= new AgentRunHistoryStore();
+  return sharedAgentRunHistoryStore;
+}
+
+/**
  * The visible controller for one active-document Agent Run. It stores no goal,
  * preview, or provider output outside component memory; each proposal is
  * re-fenced against the local document before it can use editor authority.
  */
 export function AgentRunWorkspace({
   executionAvailable,
+  historyStore,
+  now = Date.now,
 }: {
   executionAvailable: boolean;
+  /** Test seam; defaults to the shared local IndexedDB-backed store. */
+  historyStore?: AgentRunWorkspaceHistoryStore;
+  /** Injectable clock for telemetry and history timestamps. */
+  now?: () => number;
 }) {
   const procedureRunPresentation = useReviewedProcedureV3RunPresentation();
   const procedureRecoveryBlocksAcquisition =
@@ -1084,9 +1288,26 @@ export function AgentRunWorkspace({
   /** Advisory outcome evaluation for the currently displayed result card. */
   const [resultVerdict, setResultVerdict] =
     useState<AgentOutcomeEvaluationV1 | null>(null);
+  const [resultDiff, setResultDiff] = useState<ResultDiffPresentation | null>(
+    null,
+  );
+  const [proposalPreviewImage, setProposalPreviewImage] = useState<Readonly<{
+    dataUrl: string;
+    width: number;
+    height: number;
+  }> | null>(null);
+  const [proposalPreviewNotice, setProposalPreviewNotice] = useState<
+    string | null
+  >(null);
+  const [proposalPreviewBusy, setProposalPreviewBusy] = useState(false);
+  const [strengthVariants, setStrengthVariants] = useState<
+    readonly ProposalStrengthVariantEntryV1[] | null
+  >(null);
+  /** Render-only ticker so the live budget meter's elapsed time advances. */
+  const [, setElapsedTick] = useState(0);
   const [deferredResults, setDeferredResults] = useState<
     readonly DeferredMilestoneResult[]
-  >([]);
+>([]);
   const controllerRef = useRef<AbortController | null>(null);
   /** Mirrors deferredResults for the serial async run loop. */
   const deferredResultsRef = useRef<readonly DeferredMilestoneResult[]>([]);
@@ -1095,6 +1316,23 @@ export function AgentRunWorkspace({
   /** The trust dial position last confirmed through its host boundary. */
   const trustDialModeRef = useRef<AgentTrustModeV1>("review-every-change");
   /** A classified, consent-proven feedback turn staged by the review surface. */
+  /** One-shot swap staged by an explicit strength-variant choice (this review only). */
+  const approvedProposalOverrideRef = useRef<AgentToolCallProposalV1 | null>(
+    null,
+  );
+  /** Lazily created per review session; disposed whenever the review resolves. */
+  const proposalPreviewCoordinatorRef = useRef<ProposalPreviewCoordinator | null>(
+    null,
+  );
+  const compareStrengthsButtonRef = useRef<HTMLButtonElement | null>(null);
+  const variantSheetContainerRef = useRef<HTMLDivElement | null>(null);
+  /** Per-run telemetry recorder (ADR-neutral: counters and latency only). */
+  const telemetryRef = useRef<AgentRunTelemetryRecorder | null>(null);
+  /** One history append per run key; failures never affect the run. */
+  const historyPersistRef = useRef<{
+    runKey: string | null;
+    persisted: boolean;
+  }>({ runKey: null, persisted: false });
   const pendingOperatorFeedbackRef = useRef<AgentOperatorFeedbackV1 | null>(
     null,
   );
@@ -1401,16 +1639,35 @@ export function AgentRunWorkspace({
   );
 
   /** Resolves exactly once; a late click cannot revive a discarded proposal. */
+  /**
+   * Disposes the per-review preview coordinator (the coordinator itself
+   * proves restore before its cancelled outcomes resolve) and clears every
+   * transient preview artifact. Safe to call repeatedly; never touches run,
+   * consent, or budget state.
+   */
+  const teardownProposalPreview = useCallback(() => {
+    proposalPreviewCoordinatorRef.current?.dispose();
+    proposalPreviewCoordinatorRef.current = null;
+    if (!mountedRef.current) return;
+    setProposalPreviewImage(null);
+    setProposalPreviewNotice(null);
+    setProposalPreviewBusy(false);
+    setStrengthVariants(null);
+  }, []);
+
   const resolvePendingProposalReview = useCallback(
     (decision: ProposalDecision) => {
       const pending = pendingProposalReviewRef.current;
       if (!pending) return;
       pendingProposalReviewRef.current = null;
+      // A staged strength-variant swap belongs to this review alone.
+      if (decision !== "approve") approvedProposalOverrideRef.current = null;
+      teardownProposalPreview();
       setPendingProposalReview(null);
       setFeedbackNotice(null);
       pending.resolve(decision);
     },
-    [],
+    [teardownProposalPreview],
   );
 
   const awaitProposalReview = useCallback(
@@ -1418,6 +1675,8 @@ export function AgentRunWorkspace({
       conversation: AgentConversationInputV1,
       details: ProposalReviewDetails | null,
       expectation: AgentOutcomeExpectationParseV1 | null,
+      proposal: AgentProposalV1,
+      reviewDocument: EditorDocument,
       signal: AbortSignal,
     ): Promise<ProposalDecision> =>
       new Promise((resolve) => {
@@ -1437,6 +1696,9 @@ export function AgentRunWorkspace({
           conversation,
           details,
           expectation,
+          proposal,
+          document: reviewDocument,
+          previewRequest: proposalPreviewableRequest(proposal, reviewDocument),
           resolve: finish,
         });
         pendingProposalReviewRef.current = pending;
@@ -1474,6 +1736,7 @@ export function AgentRunWorkspace({
     invalidatePreviewAuthority();
     setResultConversation(null);
     setResultVerdict(null);
+    setResultDiff(null);
     // A document switch expires the run's allowlist scope and its deferred
     // review debt together; the trust dial resets itself via its scope props.
     deferredResultsRef.current = [];
@@ -1591,6 +1854,11 @@ export function AgentRunWorkspace({
       candidateGenerationRef.current += 1;
       procedureExecutionGenerationRef.current += 1;
       executionOwnerRef.current = null;
+      approvedProposalOverrideRef.current = null;
+      // Unmount teardown: the coordinator cancels its live branch
+      // cooperatively and proves restore before resolving.
+      proposalPreviewCoordinatorRef.current?.dispose();
+      proposalPreviewCoordinatorRef.current = null;
     },
     [],
   );
@@ -2478,7 +2746,15 @@ export function AgentRunWorkspace({
         setTurns(0);
         setMutations(0);
       }
+      // A freshly minted run identity gets fresh telemetry (counters and
+      // provider latency only — never text) and a fresh history-append key.
+      telemetryRef.current = createAgentRunTelemetry({ now });
+      historyPersistRef.current = {
+        runKey: runIdRef.current,
+        persisted: false,
+      };
     }
+    telemetryRef.current ??= createAgentRunTelemetry({ now });
     if (
       runDocumentRef.current !== reviewedPreview.document ||
       useEditorStore.getState().document !== reviewedPreview.document ||
@@ -2825,6 +3101,9 @@ export function AgentRunWorkspace({
         }
         runPhase = "provider-turn";
         lastProviderDispatchStartedAtRef.current = Date.now();
+        // Telemetry observes only that a provider request is in flight and how
+        // long it took; it never sees request or response content.
+        telemetryRef.current?.providerRequestStarted();
         let response: Awaited<ReturnType<typeof requestAgentCompanionTurn>>;
         try {
           response = await requestAgentCompanionTurn(parsedOutgoingRequest, {
@@ -2844,6 +3123,11 @@ export function AgentRunWorkspace({
               else setAgentSaysLive(event.intentSoFar);
             },
           });
+          telemetryRef.current?.providerRequestSettled();
+        } catch (error) {
+          // A failed or aborted dispatch records no latency sample.
+          telemetryRef.current?.providerRequestAbandoned();
+          throw error;
         } finally {
           // The turn settled (or failed closed). The finalized narration, if
           // any, now travels on the digest-bound envelope; never leave a
@@ -2984,9 +3268,15 @@ export function AgentRunWorkspace({
             proposalConversation(runGoal, response.proposal, agentIntent),
             proposalReviewDetails(response.proposal, reviewedPreview.document),
             responseExpectation,
+            response.proposal,
+            observedDocument,
             controller.signal,
           );
         }
+        // A staged strength-variant swap is consumed exactly once, by the
+        // review it was created for; any non-approve outcome discards it.
+        const overrideProposal = approvedProposalOverrideRef.current;
+        approvedProposalOverrideRef.current = null;
         if (decision === "feedback") {
           const feedback = pendingOperatorFeedbackRef.current;
           pendingOperatorFeedbackRef.current = null;
@@ -3040,12 +3330,24 @@ export function AgentRunWorkspace({
           }
           return;
         }
+        // The approved proposal may be a human-chosen strength variant. The
+        // swap grants nothing: it was derived locally from the validated
+        // proposal, re-validated by the same closed family parser, and still
+        // passes through every execution-policy and executor check below.
+        const approvedProposal: AgentProposalV1 =
+          decision === "approve" && overrideProposal
+            ? overrideProposal
+            : response.proposal;
+        const proposalWasSwapped = approvedProposal !== response.proposal;
         // ADR 0009 assertion baseline: a local, numeric-only whole-image read
         // captured immediately before the approved mutation. It is never sent
-        // anywhere and consumes no provider, mutation, or visual budget.
+        // anywhere and consumes no provider, mutation, or visual budget. A
+        // swapped variant drops the expectation: the model predicted the
+        // original strength, not the human's choice.
         const expectationForEvaluation =
+          !proposalWasSwapped &&
           responseExpectation?.ok === true &&
-          proposalConsumesMutationV1(response.proposal)
+          proposalConsumesMutationV1(approvedProposal)
             ? responseExpectation.expectation
             : null;
         const expectationGroups = expectationForEvaluation
@@ -3071,8 +3373,35 @@ export function AgentRunWorkspace({
             expectationBaseline = null;
           }
         }
+        // Visual checkpoint baseline (lane B): a bounded local raster capture
+        // taken immediately before the approved mutation so the result review
+        // can render a change heatmap. Best-effort and display-only — it can
+        // never gate, authorize, or fail the mutation itself.
+        let visualDiffCaptured = false;
+        if (
+          proposalConsumesMutationV1(approvedProposal) &&
+          actions?.checkpointDiffImage &&
+          !controller.signal.aborted &&
+          !stopRequestedRef.current &&
+          useEditorStore.getState().document === observedDocument
+        ) {
+          try {
+            await actions.checkpointDiffImage({
+              documentId: observedDocument.id,
+              expectedDocument: observedDocument,
+              expectedRevision: observedDocument.revision,
+              previewDigest: reviewedPreview.input.sha256,
+              samplerVersion: "canvas-sample-v1",
+              scope: "document",
+              mode: "capture",
+            });
+            visualDiffCaptured = true;
+          } catch {
+            visualDiffCaptured = false;
+          }
+        }
         const next = await executeProposal(
-          response.proposal,
+          approvedProposal,
           response.actionId,
           response.actionDigest,
           turn,
@@ -3138,8 +3467,8 @@ export function AgentRunWorkspace({
             turn,
             "visual-review-" + turn.toString(),
             "validation",
-            response.proposal.kind === "tool-call"
-              ? response.proposal.tool
+            approvedProposal.kind === "tool-call"
+              ? approvedProposal.tool
               : "none",
             prepared ? "ok" : "failed",
             prepared ? "visual-observation" : "none",
@@ -3154,6 +3483,37 @@ export function AgentRunWorkspace({
               useEditorStore.getState().history.undoStack[
                 useEditorStore.getState().history.undoStack.length - 1
               ];
+            // Visual checkpoint diff (lane B): close the capture→diff cycle
+            // against the committed revision. Any fence failure reads as
+            // "no heatmap" — the result review still renders without one.
+            let visualDiff: AgentCheckpointDiffImageResultV1 | null = null;
+            if (
+              visualDiffCaptured &&
+              actions?.checkpointDiffImage &&
+              committedDocument &&
+              committedDocument === useEditorStore.getState().document
+            ) {
+              try {
+                visualDiff = await actions.checkpointDiffImage({
+                  documentId: committedDocument.id,
+                  expectedDocument: committedDocument,
+                  expectedRevision: committedDocument.revision,
+                  previewDigest: prepared.input.sha256,
+                  samplerVersion: "canvas-sample-v1",
+                  scope: "document",
+                  mode: "diff",
+                });
+              } catch {
+                visualDiff = null;
+              }
+            }
+            const resultDiffPresentation: ResultDiffPresentation =
+              Object.freeze({
+                heatmapDataUrl: visualDiff?.heatmapPngDataUrl ?? null,
+                width: visualDiff?.width ?? null,
+                height: visualDiff?.height ?? null,
+                parameterDeltas: proposalParameterDeltas(approvedProposal),
+              });
             // ADR 0009 outcome check: evaluated only from local receipts that
             // already exist (numeric before/after inspections plus any local
             // checkpoint-diff receipt). A missing receipt reads as absent and
@@ -3268,6 +3628,7 @@ export function AgentRunWorkspace({
                   agentIntent,
                 };
                 setResultVerdict(outcomeEvaluation);
+                setResultDiff(resultDiffPresentation);
                 setRememberKeptResult(false);
                 setResultConversation(Object.freeze(failedReview));
                 addTimeline("milestone-assertion-auto-undo", "failed", turn);
@@ -3295,10 +3656,11 @@ export function AgentRunWorkspace({
                   key: "deferred-" + turn.toString() + "-" + response.actionId,
                   turn,
                   title:
-                    proposalReviewDetails(response.proposal, committedDocument)
+                    proposalReviewDetails(approvedProposal, committedDocument)
                       ?.title ?? "Reviewed Local Edit",
                   beforeDataUrl: reviewedPreview.dataUrl,
                   afterDataUrl: prepared.dataUrl,
+                  diff: resultDiffPresentation,
                   verdict: outcomeEvaluation,
                   document: committedDocument,
                   revisionAfter: mutation.revisionAfter,
@@ -3308,6 +3670,7 @@ export function AgentRunWorkspace({
               setDeferredResults(deferredResultsRef.current);
               resultEligibilityRef.current = null;
               setResultVerdict(null);
+              setResultDiff(null);
               setRememberKeptResult(false);
               setResultConversation(null);
               addTimeline("milestone-review-deferred", "ok", turn);
@@ -3371,6 +3734,7 @@ export function AgentRunWorkspace({
               agentIntent,
             };
             setResultVerdict(outcomeEvaluation);
+            setResultDiff(resultDiffPresentation);
             setRememberKeptResult(false);
             setResultConversation(Object.freeze(resultReview));
             setStage("paused");
@@ -3450,6 +3814,7 @@ export function AgentRunWorkspace({
     awaitProposalReview,
     invalidatePreviewAuthority,
     goal,
+    now,
     prepareExactPreview,
     preview,
     previewAuthorityMatches,
@@ -3511,6 +3876,7 @@ export function AgentRunWorkspace({
     invalidatePreviewAuthority();
     setResultConversation(null);
     setResultVerdict(null);
+    setResultDiff(null);
     // An explicit human Clear abandons the milestone review debt; the edits
     // themselves stay in History and remain undoable there.
     deferredResultsRef.current = [];
@@ -3804,6 +4170,16 @@ export function AgentRunWorkspace({
     runReceipt &&
     (runReceipt.journal.length > 0 || runReceipt.inspections.length > 0),
   );
+  // Live telemetry view for the budget meter and the journal latency line.
+  // observeJournal has replacement semantics, so this render-time refresh is
+  // idempotent; the recorder lives in a ref and never re-renders by itself.
+  const telemetryRecorder = telemetryRef.current;
+  if (telemetryRecorder) telemetryRecorder.observeJournal(fullRawJournal);
+  const telemetryLive: AgentRunTelemetryLiveViewV1 | null = telemetryRecorder
+    ? telemetryRecorder.liveView()
+    : null;
+  const budgetMeterVisible =
+    telemetryLive !== null && runIdRef.current !== null && !terminalStage;
   const hasGoal = goal.trim().length > 0;
   /**
    * ADR 0010 milestone gate: every deferred mutation still needs its exact
@@ -4205,6 +4581,143 @@ export function AgentRunWorkspace({
     resolvePendingProposalReview("feedback");
   };
 
+  /**
+   * Lazily creates the per-review preview coordinator. Every preview renders
+   * inside a Canvas-owned disposable branch through the existing checked
+   * executors and is proven restored before its outcome resolves; nothing a
+   * preview does can commit, consume budget, or leave the device.
+   */
+  const acquireProposalPreviewCoordinator =
+    (): ProposalPreviewCoordinator | null => {
+      if (proposalPreviewCoordinatorRef.current)
+        return proposalPreviewCoordinatorRef.current;
+      if (!actions?.withRevertedDocumentState || !actions.snapshotComposite)
+        return null;
+      const coordinator = createProposalPreviewCoordinator({
+        actions,
+        readGeneration: () => {
+          const document = useEditorStore.getState().document;
+          return document ? agentRunDocumentGeneration(document) : -1;
+        },
+      });
+      proposalPreviewCoordinatorRef.current = coordinator;
+      return coordinator;
+    };
+
+  /** Renders one uncommitted local preview of the pending previewable proposal. */
+  const previewPendingProposal = async () => {
+    const pending = pendingProposalReviewRef.current;
+    const request = pending?.previewRequest;
+    if (!pending || !request || proposalPreviewBusy) return;
+    const coordinator = acquireProposalPreviewCoordinator();
+    if (!coordinator) {
+      setProposalPreviewNotice(PROPOSAL_PREVIEW_COPY["branch-unavailable"]);
+      return;
+    }
+    setProposalPreviewBusy(true);
+    setProposalPreviewNotice(null);
+    try {
+      const outcome = await coordinator.requestPreview(request);
+      // Ignore a late outcome once this exact review card is gone or swapped.
+      if (!mountedRef.current || pendingProposalReviewRef.current !== pending)
+        return;
+      if (outcome.code === "previewed") {
+        setProposalPreviewImage(
+          Object.freeze({
+            dataUrl: previewImageDataUrl(outcome.preview),
+            width: outcome.preview.width,
+            height: outcome.preview.height,
+          }),
+        );
+      } else {
+        setProposalPreviewImage(null);
+        setProposalPreviewNotice(
+          PROPOSAL_PREVIEW_COPY[outcome.code] ??
+            PROPOSAL_PREVIEW_COPY["capture-unavailable"],
+        );
+      }
+    } finally {
+      if (mountedRef.current) setProposalPreviewBusy(false);
+    }
+  };
+
+  /** Derives bounded strength variants and previews them sequentially. */
+  const compareStrengthVariants = async () => {
+    const pending = pendingProposalReviewRef.current;
+    const request = pending?.previewRequest;
+    if (!pending || !request || proposalPreviewBusy) return;
+    const coordinator = acquireProposalPreviewCoordinator();
+    if (!coordinator) {
+      setProposalPreviewNotice(PROPOSAL_PREVIEW_COPY["branch-unavailable"]);
+      return;
+    }
+    setProposalPreviewBusy(true);
+    setProposalPreviewNotice(null);
+    try {
+      const outcome = await coordinator.requestStrengthVariantPreviews(request);
+      if (!mountedRef.current || pendingProposalReviewRef.current !== pending)
+        return;
+      if (outcome.code === "strength-variants-previewed") {
+        setStrengthVariants(outcome.variants);
+        window.requestAnimationFrame(() =>
+          variantSheetContainerRef.current?.focus({ preventScroll: true }),
+        );
+      } else {
+        setStrengthVariants(null);
+        setProposalPreviewNotice(
+          PROPOSAL_PREVIEW_COPY[outcome.code] ??
+            PROPOSAL_PREVIEW_COPY["variant-preview-unavailable"],
+        );
+      }
+    } finally {
+      if (mountedRef.current) setProposalPreviewBusy(false);
+    }
+  };
+
+  const discardStrengthVariants = () => {
+    setStrengthVariants(null);
+    window.requestAnimationFrame(() =>
+      compareStrengthsButtonRef.current?.focus({ preventScroll: true }),
+    );
+  };
+
+  /**
+   * Swaps the pending review card to the human-chosen concrete strength
+   * variant. Selection applies nothing and consumes no budget: the swapped
+   * proposal (already re-validated by the same closed family parser, with its
+   * own fresh fingerprint) simply becomes what Approve would execute through
+   * the unchanged policy and executor checks. The model's expectation is
+   * dropped because it predicted the original strength.
+   */
+  const selectStrengthVariant = (variant: ProposalStrengthVariantEntryV1) => {
+    const pending = pendingProposalReviewRef.current;
+    if (!pending || pending.proposal.kind !== "tool-call") return;
+    const swapped: AgentToolCallProposalV1 = Object.freeze({
+      kind: "tool-call",
+      tool: pending.proposal.tool,
+      args: variant.proposal as Record<string, unknown>,
+    });
+    const next: PendingProposalReview = Object.freeze({
+      conversation: proposalConversation(
+        pending.conversation.goal,
+        swapped,
+        pending.conversation.agentIntent ?? null,
+      ),
+      details: proposalReviewDetails(swapped, pending.document),
+      expectation: null,
+      proposal: swapped,
+      document: pending.document,
+      previewRequest: proposalPreviewableRequest(swapped, pending.document),
+      resolve: pending.resolve,
+    });
+    approvedProposalOverrideRef.current = swapped;
+    pendingProposalReviewRef.current = next;
+    setPendingProposalReview(next);
+    setStrengthVariants(null);
+    setProposalPreviewImage(null);
+    setProposalPreviewNotice(PROPOSAL_PREVIEW_COPY["variant-selected"]);
+  };
+
   const removeDeferredResult = (key: string) => {
     deferredResultsRef.current = deferredResultsRef.current.filter(
       (candidate) => candidate.key !== key,
@@ -4264,6 +4777,7 @@ export function AgentRunWorkspace({
     removeDeferredResult(card.key);
     setResultConversation(null);
     setResultVerdict(null);
+    setResultDiff(null);
     setStage("stopped");
     if (undone) {
       setCheckpointStatus(
@@ -4523,6 +5037,81 @@ export function AgentRunWorkspace({
     timeline.length,
   ]);
 
+  // Durable run history (best-effort, local-only). One append per run key at
+  // its first terminal stage: the privacy-redacted receipt, the enum terminal
+  // status code, the user's own goal text, and the bounded telemetry summary.
+  // A history-store failure is swallowed entirely — it can NEVER affect the
+  // run outcome; the history panel itself reads as "History unavailable".
+  useEffect(() => {
+    if (stage !== "finished" && stage !== "stopped") return;
+    const pending = historyPersistRef.current;
+    const telemetry = telemetryRef.current;
+    if (!pending.runKey || pending.persisted || !telemetry) return;
+    const journal = combinedRawJournal(
+      cumulativeRawJournalRef.current,
+      journalRef.current,
+    );
+    let receipt: ReturnType<typeof buildAgentRunReceiptV1> = null;
+    try {
+      receipt = buildAgentRunReceiptV1({
+        model: "gemini-3.6-flash",
+        profile: AGENT_RUN_PROFILE,
+        budget: AGENT_RUN_OPERATIONAL_BUDGET,
+        counts: { turns, mutations, visualObservations: visuals },
+        terminal: { stage, status: statusCode },
+        journal,
+        readResults: readResultsRef.current,
+      });
+    } catch {
+      receipt = null;
+    }
+    if (
+      !receipt ||
+      (receipt.journal.length === 0 && receipt.inspections.length === 0)
+    )
+      return;
+    pending.persisted = true;
+    telemetry.observeJournal(journal);
+    const store = historyStore ?? defaultAgentRunHistoryStore();
+    const entry = {
+      id: pending.runKey,
+      endedAt: now(),
+      terminalStatus: statusCode,
+      receipt,
+      goalText: goal,
+      telemetry: telemetry.summary(),
+    };
+    try {
+      void Promise.resolve()
+        .then(() => store.append(entry))
+        .catch(() => undefined);
+    } catch {
+      // History unavailable; the run outcome is unaffected.
+    }
+  }, [
+    goal,
+    historyStore,
+    mutations,
+    now,
+    stage,
+    statusCode,
+    turns,
+    visuals,
+  ]);
+
+  // Advances the live budget meter's elapsed display once per second while a
+  // run is not terminal. Purely presentational.
+  const terminalStageForTicker =
+    stage === "idle" || stage === "finished" || stage === "stopped";
+  useEffect(() => {
+    if (terminalStageForTicker) return;
+    const interval = window.setInterval(
+      () => setElapsedTick((tick) => (tick + 1) % 1_000_000),
+      1000,
+    );
+    return () => window.clearInterval(interval);
+  }, [terminalStageForTicker]);
+
   useEffect(() => {
     const resume = (detail: InteractiveAgentRunRecoveryLocator) => {
       if (detail.authorityGranted !== false) return;
@@ -4773,6 +5362,7 @@ export function AgentRunWorkspace({
                 if (!tightensToEveryChange) {
                   setResultConversation(null);
                   setResultVerdict(null);
+                  setResultDiff(null);
                   setStatusCode("trust-policy-changed-recapture-required");
                 }
               }}
@@ -5188,6 +5778,28 @@ export function AgentRunWorkspace({
               {checkpointStatus}
             </p>
           ) : null}
+          {budgetMeterVisible && telemetryLive ? (
+            <p
+              aria-label="Run budget meter"
+              className="numeric mt-2 flex flex-wrap gap-x-3 gap-y-0.5 rounded border border-border bg-panel px-2 py-1.5 text-[10px] text-muted"
+              data-testid="agent-run-budget-meter"
+            >
+              <span>
+                Turn {telemetryLive.turns.used}/{telemetryLive.turns.cap}
+              </span>
+              <span>
+                Edits {telemetryLive.mutationAuthority.used}/
+                {telemetryLive.mutationAuthority.cap}
+              </span>
+              <span>
+                Observations {telemetryLive.visualObservations.used}/
+                {telemetryLive.visualObservations.cap}
+              </span>
+              <span>
+                Elapsed {formatTelemetryElapsed(telemetryLive.elapsedMs)}
+              </span>
+            </p>
+          ) : null}
           {pendingProposalReview ? (
             <>
               {pendingProposalReview.details ? (
@@ -5257,6 +5869,80 @@ export function AgentRunWorkspace({
                       ]}
                 </p>
               ) : null}
+              {pendingProposalReview.previewRequest ? (
+                <section
+                  aria-label="Local proposal preview"
+                  className="mt-2 rounded border border-border bg-panel p-2"
+                >
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      className="focus-ring min-h-11 rounded border border-border bg-panel-raised px-3 text-[12px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
+                      disabled={proposalPreviewBusy}
+                      onClick={() => void previewPendingProposal()}
+                      type="button"
+                    >
+                      Preview
+                    </button>
+                    <button
+                      className="focus-ring min-h-11 rounded border border-border bg-panel-raised px-3 text-[12px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
+                      disabled={proposalPreviewBusy}
+                      onClick={() => void compareStrengthVariants()}
+                      ref={compareStrengthsButtonRef}
+                      type="button"
+                    >
+                      Compare Strengths
+                    </button>
+                  </div>
+                  <p className="mt-1 text-[10px] leading-4 text-muted">
+                    Previews render locally in a disposable branch that is
+                    restored before anything else happens. They apply nothing
+                    and consume no run budget.
+                  </p>
+                  {proposalPreviewBusy ? (
+                    <p
+                      className="mt-1 text-[11px] text-secondary"
+                      role="status"
+                    >
+                      Rendering local preview…
+                    </p>
+                  ) : null}
+                  {proposalPreviewImage ? (
+                    <>
+                      <img
+                        alt="Uncommitted local preview of this proposal"
+                        className="mt-2 max-h-44 w-full rounded border border-border bg-canvas object-contain"
+                        src={proposalPreviewImage.dataUrl}
+                      />
+                      <p className="mt-1 text-[10px] leading-4 text-muted">
+                        Uncommitted preview: {proposalPreviewImage.width} ×{" "}
+                        {proposalPreviewImage.height} px. Approving above is
+                        still the only way to apply this edit.
+                      </p>
+                    </>
+                  ) : null}
+                  {proposalPreviewNotice ? (
+                    <p
+                      className="mt-1 text-[11px] leading-4 text-secondary"
+                      role="status"
+                    >
+                      {proposalPreviewNotice}
+                    </p>
+                  ) : null}
+                </section>
+              ) : null}
+              {strengthVariants ? (
+                <div
+                  className="focus-ring mt-2 rounded"
+                  ref={variantSheetContainerRef}
+                  tabIndex={-1}
+                >
+                  <AgentProposalVariantContactSheet
+                    onDiscard={discardStrengthVariants}
+                    onSelectVariant={selectStrengthVariant}
+                    variants={strengthVariants}
+                  />
+                </div>
+              ) : null}
               <AgentConversationThread
                 conversation={pendingProposalReview.conversation}
                 feedbackNotice={feedbackNotice}
@@ -5275,6 +5961,7 @@ export function AgentRunWorkspace({
             <>
               <AgentConversationThread
                 conversation={renderedResultConversation}
+                milestoneDiff={resultDiff}
                 onKeepResult={() => {
                   void keepReviewedResult();
                 }}
@@ -5331,22 +6018,40 @@ export function AgentRunWorkspace({
                     <p className="text-[12px] font-medium text-primary">
                       Turn {card.turn} · {card.title}
                     </p>
-                    <div className="mt-2 grid min-w-0 gap-2 sm:grid-cols-2">
-                      {card.beforeDataUrl ? (
-                        <img
-                          alt="Before local edit"
-                          className="aspect-video w-full rounded border border-border object-contain"
-                          src={card.beforeDataUrl}
+                    {card.beforeDataUrl && card.afterDataUrl ? (
+                      <div className="mt-2 min-w-0">
+                        <AgentDiffViewer
+                          afterDataUrl={card.afterDataUrl}
+                          beforeDataUrl={card.beforeDataUrl}
+                          heatmapDataUrl={card.diff.heatmapDataUrl}
+                          parameterDeltas={card.diff.parameterDeltas}
+                          {...(typeof card.diff.width === "number" &&
+                          typeof card.diff.height === "number"
+                            ? {
+                                height: card.diff.height,
+                                width: card.diff.width,
+                              }
+                            : {})}
                         />
-                      ) : null}
-                      {card.afterDataUrl ? (
-                        <img
-                          alt="After local edit"
-                          className="aspect-video w-full rounded border border-border object-contain"
-                          src={card.afterDataUrl}
-                        />
-                      ) : null}
-                    </div>
+                      </div>
+                    ) : (
+                      <div className="mt-2 grid min-w-0 gap-2 sm:grid-cols-2">
+                        {card.beforeDataUrl ? (
+                          <img
+                            alt="Before local edit"
+                            className="aspect-video w-full rounded border border-border object-contain"
+                            src={card.beforeDataUrl}
+                          />
+                        ) : null}
+                        {card.afterDataUrl ? (
+                          <img
+                            alt="After local edit"
+                            className="aspect-video w-full rounded border border-border object-contain"
+                            src={card.afterDataUrl}
+                          />
+                        ) : null}
+                      </div>
+                    )}
                     {card.verdict ? (
                       <OutcomeVerdictBadge evaluation={card.verdict} />
                     ) : null}
@@ -5868,6 +6573,18 @@ export function AgentRunWorkspace({
               ))}
             </ol>
           ) : null}
+          {fullRawJournal.length > 0 &&
+          telemetryLive &&
+          telemetryLive.provider.requestCount > 0 ? (
+            <p
+              className="numeric mt-1 text-[10px] text-muted"
+              data-testid="agent-run-provider-latency"
+            >
+              Provider requests {telemetryLive.provider.requestCount} · last{" "}
+              {telemetryLive.provider.lastLatencyMs ?? 0} ms · max{" "}
+              {telemetryLive.provider.maxLatencyMs} ms
+            </p>
+          ) : null}
           {timeline.length > 0 ? (
             <ol
               aria-label="Agent Run receipts"
@@ -5899,6 +6616,42 @@ export function AgentRunWorkspace({
         </div>
       ) : null}
       {agentRunSettings}
+      <details
+        className="mt-2 overflow-hidden rounded border border-border bg-panel text-[11px] text-secondary"
+        data-testid="agent-run-history"
+      >
+        <summary
+          aria-label="Run History"
+          className="focus-ring flex min-h-11 cursor-pointer items-center justify-between gap-2 px-2 py-1.5 hover:bg-hover"
+        >
+          <span className="min-w-0">
+            <span className="block font-medium text-primary">Run History</span>
+            <span className="block truncate text-[10px] text-muted">
+              Recent run receipts · stored on this device only
+            </span>
+          </span>
+        </summary>
+        <div className="border-t border-border p-2">
+          <AgentRunHistoryPanel
+            now={now}
+            onUseAsGoal={(goalText) => {
+              // Drafting only: no run starts, no consent is granted, and a
+              // live run's locked goal is never replaced from history.
+              if (goalLocked) {
+                setCheckpointStatus(
+                  "Stop the active run before drafting a new goal from history.",
+                );
+                return;
+              }
+              updateGoal(goalText);
+              window.requestAnimationFrame(() =>
+                goalInputRef.current?.focus({ preventScroll: true }),
+              );
+            }}
+            store={historyStore ?? defaultAgentRunHistoryStore()}
+          />
+        </div>
+      </details>
     </section>
   );
 }

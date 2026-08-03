@@ -103,11 +103,35 @@ describe("AgentConversationThread", () => {
     expect(notice.getAttribute("role")).toBe("status");
   });
 
-  it("renders optional local before-and-after milestone thumbnails without widening the layout", () => {
+  it("renders a before-and-after milestone through the diff viewer with the contract alt texts", () => {
     const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL5HgAAAABJRU5ErkJggg==";
-    render(<div className="w-[360px]"><AgentConversationThread conversation={{ ...conversation, milestone: { kind: "result-review", before: { dataUrl: png, alt: "Local before preview" }, after: { dataUrl: png, alt: "Local after preview" } } }} /></div>);
-    expect(screen.getByRole("img", { name: "Local before preview" })).toBeTruthy();
-    expect(screen.getByRole("img", { name: "Local after preview" })).toBeTruthy();
+    render(<div className="w-[360px]"><AgentConversationThread conversation={{ ...conversation, milestone: { kind: "result-review", before: { dataUrl: png, alt: "Before local edit" }, after: { dataUrl: png, alt: "After local edit" } } }} /></div>);
+    // The static two-up is replaced by the interactive comparator, keeping the
+    // exact contract alt texts for both rasters.
+    expect(screen.getByRole("heading", { name: "Checkpoint Visual Diff" })).toBeTruthy();
+    expect(screen.getByRole("img", { name: "Before local edit" })).toBeTruthy();
+    expect(screen.getByRole("img", { name: "After local edit" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Wipe" })).toBeTruthy();
+    // Without milestoneDiff evidence the heatmap mode stays unavailable.
+    expect((screen.getByRole("button", { name: "Heatmap" }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByRole("region", { name: "Agent Run Conversation" }).className).toMatch(/min-w-0/);
+  });
+
+  it("feeds the milestone diff heatmap and validated parameter captions into the comparator", async () => {
+    const user = userEvent.setup();
+    const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL5HgAAAABJRU5ErkJggg==";
+    render(<AgentConversationThread conversation={{ ...conversation, milestone: { kind: "result-review", before: { dataUrl: png, alt: "Before local edit" }, after: { dataUrl: png, alt: "After local edit" } } }} milestoneDiff={{ heatmapDataUrl: "data:image/png;base64,heat", parameterDeltas: [{ parameter: "opacityBps", afterValue: 6000 }], width: 4, height: 3 }} />);
+    expect(screen.getByText("Opacity: 60%")).toBeTruthy();
+    const heatmapButton = screen.getByRole("button", { name: "Heatmap" }) as HTMLButtonElement;
+    expect(heatmapButton.disabled).toBe(false);
+    await user.click(heatmapButton);
+    expect((screen.getByRole("img", { name: "Change heatmap" }) as HTMLImageElement).src).toContain("base64,heat");
+  });
+
+  it("keeps the plain thumbnail rendering for a single-image milestone", () => {
+    const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL5HgAAAABJRU5ErkJggg==";
+    render(<AgentConversationThread conversation={{ ...conversation, milestone: { kind: "exact-preview", before: null, after: { dataUrl: png, alt: "Exact reviewed preview" } } }} />);
+    expect(screen.getByRole("img", { name: "Exact reviewed preview" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Checkpoint Visual Diff" })).toBeNull();
   });
 });
