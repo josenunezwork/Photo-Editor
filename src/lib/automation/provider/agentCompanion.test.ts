@@ -10,6 +10,7 @@ import {
   LOCAL_AGENT_COMPANION_STATUS_PATH,
   LOCAL_AGENT_COMPANION_TURN_PATH,
   requestAgentCompanionTurn,
+  type AgentCompanionStreamEvent,
 } from './agentCompanion';
 import { AGENT_RUN_PROFILE, AGENT_RUN_PROTOCOL_VERSION, MAX_AGENT_JSON_BYTES, parseAgentTurnRequestV1, type AgentTurnRequestV1 } from '../agent/agentRunProtocol';
 import { LOCAL_AI_COMPANION_NONCE_HEADER } from './aiTreatmentCompanion';
@@ -207,6 +208,64 @@ describe('Agent Run local companion browser boundary', () => {
     await expect(attempt(response({ actionDigest: hash('f') }))).rejects.toMatchObject({ code: 'invalid-response' });
     await expect(attempt(response({ model: 'gemini-3.5-flash-lite' }))).rejects.toMatchObject({ code: 'invalid-response' });
     await expect(attempt(response())).resolves.toMatchObject({ actionDigest: FINISH_ACTION_DIGEST, model: 'gemini-3.6-flash' });
+  });
+
+  it('accepts canonical ADR 0009 narration only when the narration-domain digest binds it', async () => {
+    const proposal = { kind: 'finish', outcomeCode: 'completed' } as const;
+    const narration = { expectation: '{"revisionDelta":0}', intent: 'Finish: the requested edit is verified' };
+    const actionDigest = (await fingerprintAgentResponseCorrelationV2(proposal, undefined, narration)).actionDigest;
+    const attempt = async (overrides: Record<string, unknown>) => requestAgentCompanionTurn(request, {
+      documentRef, fetcher: async () => new Response(JSON.stringify({ proposal: response(overrides) })), locationRef,
+    });
+    await expect(attempt({ actionDigest, expectation: narration.expectation, intent: narration.intent }))
+      .resolves.toMatchObject({ actionDigest, expectation: narration.expectation, intent: narration.intent });
+    // The same narration atop the narration-free V1 digest is a substitution.
+    await expect(attempt({ expectation: narration.expectation, intent: narration.intent })).rejects.toMatchObject({ code: 'invalid-response' });
+    await expect(attempt({ actionDigest, intent: narration.intent })).rejects.toMatchObject({ code: 'invalid-response' });
+  });
+
+  it('keeps a narration-free proposal on the established byte-identical V1 digest', async () => {
+    const received = await requestAgentCompanionTurn(request, {
+      documentRef, fetcher: async () => new Response(JSON.stringify({ proposal: response() })), locationRef,
+    });
+    expect(received.actionDigest).toBe(FINISH_ACTION_DIGEST);
+    expect('intent' in received).toBe(false);
+    expect('expectation' in received).toBe(false);
+  });
+
+  it('rejects oversized, dirty, and non-canonical narration fail-closed at the browser boundary', async () => {
+    const attempt = async (overrides: Record<string, unknown>) => requestAgentCompanionTurn(request, {
+      documentRef, fetcher: async () => new Response(JSON.stringify({ proposal: response(overrides) })), locationRef,
+    });
+    await expect(attempt({ intent: 'a'.repeat(281) })).rejects.toMatchObject({ code: 'invalid-response' });
+    await expect(attempt({ intent: 'Adjust\u202e the layer' })).rejects.toMatchObject({ code: 'invalid-response' });
+    await expect(attempt({ intent: ' padded, so not canonical ' })).rejects.toMatchObject({ code: 'invalid-response' });
+    await expect(attempt({ intent: '\u200b\u200b' })).rejects.toMatchObject({ code: 'invalid-response' });
+    await expect(attempt({ expectation: 'not json' })).rejects.toMatchObject({ code: 'invalid-response' });
+    await expect(attempt({ expectation: '"' + 'a'.repeat(1023) + '"' })).rejects.toMatchObject({ code: 'invalid-response' });
+  });
+
+  it('serializes consented operator feedback for the companion turn round-trip', async () => {
+    const feedbackRequest = { ...request, operatorFeedback: { consentAcknowledged: true, text: 'Prefer the milder of the two corrections.' } };
+    expect(parseAgentTurnRequestV1(feedbackRequest)).not.toBeNull();
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ proposal: response() })));
+    await expect(requestAgentCompanionTurn(feedbackRequest, { documentRef, fetcher, locationRef })).resolves.toMatchObject({ actionId: 'action-local', proposal: { kind: 'finish' } });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    const [, init] = fetcher.mock.calls[0] as unknown as [URL, RequestInit];
+    expect(JSON.parse(String(init.body)).operatorFeedback).toEqual({ consentAcknowledged: true, text: 'Prefer the milder of the two corrections.' });
+  });
+
+  it('rejects operator feedback without acknowledged consent locally before any dispatch', async () => {
+    const fetcher = vi.fn();
+    for (const operatorFeedback of [
+      { consentAcknowledged: false, text: 'steer without consent' },
+      { text: 'steer without consent' },
+      { consentAcknowledged: true, text: '' },
+      { consentAcknowledged: true, text: 'x'.repeat(501) },
+    ]) {
+      await expect(requestAgentCompanionTurn({ ...request, operatorFeedback }, { documentRef, fetcher: fetcher as never, locationRef })).rejects.toMatchObject({ code: 'invalid-request' });
+    }
+    expect(fetcher).not.toHaveBeenCalled();
   });
 
   it('keeps a digest-verified recipe action exact when an inherited numeric setter tries to replace it', async () => {
@@ -501,5 +560,139 @@ describe('Agent Run local companion browser boundary', () => {
       expect((error as Error).message).not.toMatch(/private image|bytes/i);
     }
     expect(AGENT_COMPANION_FAILURE_CODES).not.toContain('provider says private image');
+  });
+});
+
+describe('Agent Run local companion NDJSON streaming boundary', () => {
+  afterEach(() => vi.useRealTimers());
+
+  const streamBody = (events: readonly unknown[]) => events.map((event) => JSON.stringify(event) + '\n').join('');
+  const streamFetcher = (body: string): typeof fetch => async () => new Response(body, { headers: { 'Content-Type': 'application/x-ndjson' } });
+  const streamed = async (body: string, onStreamEvent: (event: AgentCompanionStreamEvent) => void = () => undefined) =>
+    requestAgentCompanionTurn(request, { documentRef, fetcher: streamFetcher(body), locationRef, onStreamEvent });
+
+  it('streams status and intent deltas to the subscribed listener and resolves the digest-bound envelope', async () => {
+    const narration = { expectation: '{"revisionDelta":0}', intent: 'Finish: the requested edit is verified' };
+    const actionDigest = (await fingerprintAgentResponseCorrelationV2({ kind: 'finish', outcomeCode: 'completed' }, undefined, narration)).actionDigest;
+    const envelope = response({ actionDigest, expectation: narration.expectation, intent: narration.intent });
+    const events: AgentCompanionStreamEvent[] = [];
+    const inits: Array<RequestInit | undefined> = [];
+    const fetcher: typeof fetch = async (_input, init) => {
+      inits.push(init);
+      return new Response(streamBody([
+        { kind: 'status', seq: 1, stage: 'preparing' },
+        { kind: 'status', seq: 2, stage: 'request-sent' },
+        { kind: 'status', seq: 3, stage: 'provider-response' },
+        { kind: 'intent-delta', seq: 4, text: 'Finish: the requested' },
+        { kind: 'intent-delta', seq: 5, text: ' edit is verified' },
+        { envelope, kind: 'proposal', seq: 6 },
+        { kind: 'terminal', outcome: 'proposal', seq: 7 },
+      ]), { headers: { 'Content-Type': 'application/x-ndjson' } });
+    };
+    await expect(requestAgentCompanionTurn(request, { documentRef, fetcher, locationRef, onStreamEvent: (event) => events.push(event) }))
+      .resolves.toMatchObject({ actionDigest, expectation: narration.expectation, intent: narration.intent, proposal: { kind: 'finish' } });
+    expect((inits[0]?.headers as Record<string, string>).Accept).toBe('application/x-ndjson');
+    expect(events.map((event) => event.kind)).toEqual(['status', 'status', 'status', 'intent-delta', 'intent-delta']);
+    expect(events.map((event) => event.seq)).toEqual([1, 2, 3, 4, 5]);
+    expect(events[4]).toMatchObject({ intentSoFar: narration.intent, kind: 'intent-delta', text: ' edit is verified' });
+  });
+
+  it('keeps the unsubscribed request on the blocking JSON wire and falls back when the companion does not stream', async () => {
+    const blockingInits: Array<RequestInit | undefined> = [];
+    const blocking: typeof fetch = async (_input, init) => { blockingInits.push(init); return new Response(JSON.stringify({ proposal: response() })); };
+    await expect(requestAgentCompanionTurn(request, { documentRef, fetcher: blocking, locationRef })).resolves.toMatchObject({ actionId: 'action-local' });
+    expect((blockingInits[0]?.headers as Record<string, string>).Accept).toBe('application/json');
+
+    const listener = vi.fn();
+    const jsonReply: typeof fetch = async () => new Response(JSON.stringify({ proposal: response() }), { headers: { 'Content-Type': 'application/json' } });
+    await expect(requestAgentCompanionTurn(request, { documentRef, fetcher: jsonReply, locationRef, onStreamEvent: listener })).resolves.toMatchObject({ actionId: 'action-local' });
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it('aborts every grammar violation fail-closed as the existing conservative dispatch outcome', async () => {
+    const envelope = response();
+    const status = { kind: 'status', seq: 1, stage: 'preparing' };
+    const cases: string[] = [
+      // Truncated: dispatch began, but the stream ended without its terminal.
+      streamBody([status, { envelope, kind: 'proposal', seq: 2 }]),
+      // Malformed line.
+      streamBody([status]) + '{garbage\n',
+      // Unknown kind.
+      streamBody([{ kind: 'surprise', seq: 1, stage: 'preparing' }]),
+      // Out-of-order seq.
+      streamBody([status, { kind: 'status', seq: 3, stage: 'request-sent' }]),
+      // Events after the single terminal.
+      streamBody([status, { envelope, kind: 'proposal', seq: 2 }, { kind: 'terminal', outcome: 'proposal', seq: 3 }, { kind: 'status', seq: 4, stage: 'validating' }]),
+      // Success terminal without a proposal event.
+      streamBody([status, { kind: 'terminal', outcome: 'proposal', seq: 2 }]),
+      // A second proposal event.
+      streamBody([status, { envelope, kind: 'proposal', seq: 2 }, { envelope, kind: 'proposal', seq: 3 }, { kind: 'terminal', outcome: 'proposal', seq: 4 }]),
+      // Narration or status after the proposal.
+      streamBody([{ envelope, kind: 'proposal', seq: 1 }, { kind: 'intent-delta', seq: 2, text: 'late' }, { kind: 'terminal', outcome: 'proposal', seq: 3 }]),
+      // Blank line inside the stream.
+      '\n' + streamBody([status, { envelope, kind: 'proposal', seq: 2 }, { kind: 'terminal', outcome: 'proposal', seq: 3 }]),
+      // Event-budget overflow (65 events can never parse).
+      streamBody(Array.from({ length: 65 }, (_, index) => ({ kind: 'status', seq: index + 1, stage: 'preparing' }))),
+      // Cumulative intent deltas beyond the 280-character intent cap.
+      streamBody([{ kind: 'intent-delta', seq: 1, text: 'a'.repeat(180) }, { kind: 'intent-delta', seq: 2, text: 'b'.repeat(180) }]),
+    ];
+    for (const body of cases) {
+      await expect(streamed(body, vi.fn())).rejects.toMatchObject({ code: 'invalid-response' });
+    }
+  });
+
+  it('rejects streamed intent deltas that do not reconstruct the digest-bound envelope intent', async () => {
+    const narration = { expectation: null, intent: 'Add a mild contrast adjustment' };
+    const actionDigest = (await fingerprintAgentResponseCorrelationV2({ kind: 'finish', outcomeCode: 'completed' }, undefined, narration)).actionDigest;
+    const envelope = response({ actionDigest, intent: narration.intent });
+    // The rendered deltas spell different text than the digest-bound intent.
+    await expect(streamed(streamBody([
+      { kind: 'intent-delta', seq: 1, text: 'Add a stronger contrast adjustment' },
+      { envelope, kind: 'proposal', seq: 2 },
+      { kind: 'terminal', outcome: 'proposal', seq: 3 },
+    ]))).rejects.toMatchObject({ code: 'invalid-response' });
+    // Deltas with no envelope intent at all are equally a substitution.
+    await expect(streamed(streamBody([
+      { kind: 'intent-delta', seq: 1, text: 'Phantom narration' },
+      { envelope: response(), kind: 'proposal', seq: 2 },
+      { kind: 'terminal', outcome: 'proposal', seq: 3 },
+    ]))).rejects.toMatchObject({ code: 'invalid-response' });
+    // The exact reconstruction still resolves.
+    await expect(streamed(streamBody([
+      { kind: 'intent-delta', seq: 1, text: 'Add a mild ' },
+      { kind: 'intent-delta', seq: 2, text: 'contrast adjustment' },
+      { envelope, kind: 'proposal', seq: 3 },
+      { kind: 'terminal', outcome: 'proposal', seq: 4 },
+    ]))).resolves.toMatchObject({ actionDigest, intent: narration.intent });
+  });
+
+  it('maps a streamed terminal failure onto closed local codes only', async () => {
+    await expect(streamed(streamBody([
+      { kind: 'status', seq: 1, stage: 'preparing' },
+      { code: 'rate-limited', kind: 'terminal', outcome: 'failure', seq: 2 },
+    ]))).rejects.toMatchObject({ code: 'rate-limited' });
+    await expect(streamed(streamBody([
+      { code: 'mystery-local-code', kind: 'terminal', outcome: 'failure', seq: 1 },
+    ]))).rejects.toMatchObject({ code: 'companion-unavailable' });
+    // A failure terminal after the proposal event is a protocol violation.
+    await expect(streamed(streamBody([
+      { envelope: response(), kind: 'proposal', seq: 1 },
+      { code: 'timeout', kind: 'terminal', outcome: 'failure', seq: 2 },
+    ]))).rejects.toMatchObject({ code: 'invalid-response' });
+  });
+
+  it('applies the full blocking-path envelope validation to a streamed proposal', async () => {
+    await expect(streamed(streamBody([
+      { envelope: response({ runId: 'other-run' }), kind: 'proposal', seq: 1 },
+      { kind: 'terminal', outcome: 'proposal', seq: 2 },
+    ]))).rejects.toMatchObject({ code: 'stale-response' });
+    await expect(streamed(streamBody([
+      { envelope: response({ model: 'gemini-3.5-flash-lite' }), kind: 'proposal', seq: 1 },
+      { kind: 'terminal', outcome: 'proposal', seq: 2 },
+    ]))).rejects.toMatchObject({ code: 'invalid-response' });
+    await expect(streamed(streamBody([
+      { envelope: response({ note: 'document-local' }), kind: 'proposal', seq: 1 },
+      { kind: 'terminal', outcome: 'proposal', seq: 2 },
+    ]))).rejects.toMatchObject({ code: 'invalid-response' });
   });
 });
