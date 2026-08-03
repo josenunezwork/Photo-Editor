@@ -4,6 +4,7 @@ import type {
   ActiveLayerOpacityCandidateSession,
   ParameterCandidateApplyResult,
 } from "@/app/parameterCandidateCoordinator";
+import type { ProposalStrengthVariantEntryV1 } from "@/app/proposalPreviewCoordinator";
 
 export interface AgentCandidateContactSheetProps {
   readonly session: ActiveLayerOpacityCandidateSession;
@@ -86,6 +87,70 @@ export function AgentCandidateContactSheet({ session, onApplied, onDiscard }: Ag
       <button className="focus-ring min-h-11 rounded bg-accent px-3 text-[12px] font-medium text-white hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50" disabled={selectedIndex === null || busy} onClick={() => void apply()} type="button">{busy ? "Applying Selected Candidate…" : "Apply Selected"}</button>
       <button className="focus-ring min-h-11 rounded border border-border px-3 text-[12px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50" disabled={busy} onClick={discard} type="button">Discard Candidate Sheet</button>
       <p className="text-[11px] text-muted">Applies one fresh, revision-checked, reversible local command.</p>
+    </div>
+    {status ? <p className="mt-2 text-[11px] text-secondary" role="status">{status}</p> : null}
+  </section>;
+}
+
+export interface AgentProposalVariantContactSheetProps {
+  readonly variants: readonly ProposalStrengthVariantEntryV1[];
+  /**
+   * Receives the chosen concrete variant. Selection hands the exact proposal
+   * object back for the normal review/approve/execute flow — this sheet never
+   * applies anything itself.
+   */
+  readonly onSelectVariant: (variant: ProposalStrengthVariantEntryV1) => void;
+  readonly onDiscard?: () => void;
+}
+
+/** Local, enum-driven strength label; never model-authored text. */
+function strengthLabel(scalePercent: number): string {
+  return scalePercent === 100 ? "Proposed strength (100%)" : `${scalePercent}% strength`;
+}
+
+/**
+ * A human-operated contact sheet of uncommitted strength-variant previews.
+ * Every thumbnail was rendered in a disposable branch that has already been
+ * restored; choosing a variant only nominates its concrete proposal for the
+ * normal approve/execute flow.
+ */
+export function AgentProposalVariantContactSheet({ variants, onSelectVariant, onDiscard }: AgentProposalVariantContactSheetProps) {
+  const groupId = useId();
+  const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
+  const [status, setStatus] = useState<string | null>(null);
+  const urls = useMemo(() => variants.map((variant) => {
+    const bytes = new Uint8Array(variant.preview.bytes);
+    return URL.createObjectURL(new Blob([bytes.buffer as ArrayBuffer], { type: variant.preview.mimeType }));
+  }), [variants]);
+
+  useEffect(() => () => {
+    urls.forEach((url) => URL.revokeObjectURL(url));
+  }, [urls]);
+
+  const choose = () => {
+    if (selectedIndex === null) return;
+    const variant = variants[selectedIndex];
+    if (!variant) return;
+    setStatus(`Selected ${strengthLabel(variant.scalePercent).toLowerCase()} for review. Nothing was applied.`);
+    onSelectVariant(variant);
+  };
+
+  return <section aria-labelledby={`${groupId}-title`} className="rounded border border-border bg-panel p-3">
+    <h3 className="text-[13px] font-medium text-primary" id={`${groupId}-title`}>Compare Proposal Strength Previews</h3>
+    <p className="mt-1 text-[11px] leading-4 text-muted">Each thumbnail was rendered locally in a disposable branch and discarded. Choosing a strength only selects that exact proposal for normal review — it applies nothing.</p>
+    <div aria-label="Strength variants" className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3" role="radiogroup">
+      {variants.map((variant, index) => {
+        const checked = selectedIndex === index;
+        return <label className="flex min-h-11 cursor-pointer flex-col gap-2 rounded border border-border bg-input p-2 text-left hover:bg-hover has-[:checked]:border-accent has-[:checked]:bg-accent/10" key={variant.fingerprint}>
+          <img alt={`Local preview: ${strengthLabel(variant.scalePercent)}`} className="aspect-video w-full rounded border border-border object-contain" src={urls[index]} />
+          <span className="flex items-center gap-2 text-[12px] text-primary"><input aria-label={strengthLabel(variant.scalePercent)} checked={checked} className="focus-ring" name={groupId} onChange={() => setSelectedIndex(index)} type="radio" value={String(index)} /><span>{strengthLabel(variant.scalePercent)}</span></span>
+        </label>;
+      })}
+    </div>
+    <div className="mt-3 flex flex-wrap items-center gap-2">
+      <button className="focus-ring min-h-11 rounded bg-accent px-3 text-[12px] font-medium text-white hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50" disabled={selectedIndex === null} onClick={choose} type="button">Choose Selected Strength</button>
+      <button className="focus-ring min-h-11 rounded border border-border px-3 text-[12px] text-primary hover:bg-hover" onClick={() => onDiscard?.()} type="button">Discard Strength Previews</button>
+      <p className="text-[11px] text-muted">The chosen proposal still goes through normal review and approval.</p>
     </div>
     {status ? <p className="mt-2 text-[11px] text-secondary" role="status">{status}</p> : null}
   </section>;

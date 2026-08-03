@@ -4,8 +4,9 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ActiveLayerOpacityCandidateSession } from "@/app/parameterCandidateCoordinator";
+import type { ProposalStrengthVariantEntryV1 } from "@/app/proposalPreviewCoordinator";
 
-import { AgentCandidateContactSheet } from "./AgentCandidateContactSheet";
+import { AgentCandidateContactSheet, AgentProposalVariantContactSheet } from "./AgentCandidateContactSheet";
 
 function session(overrides: Partial<ActiveLayerOpacityCandidateSession> = {}): ActiveLayerOpacityCandidateSession {
   const applySelected = vi.fn(async (index: number) => index === 1
@@ -91,5 +92,70 @@ describe("AgentCandidateContactSheet", () => {
     await user.click(discard);
     expect(onDiscard).toHaveBeenCalledOnce();
     expect(candidateSession.applySelected).not.toHaveBeenCalled();
+  });
+});
+
+function variantEntry(scalePercent: 50 | 100 | 150, opacityBps: number): ProposalStrengthVariantEntryV1 {
+  const proposal = Object.freeze({ layer: "layer-1", opacityBps });
+  return Object.freeze({
+    scalePercent,
+    family: "set-layer-properties" as const,
+    fingerprint: `fingerprint-${scalePercent}`,
+    proposal,
+    request: Object.freeze({
+      family: "set-layer-properties" as const,
+      layerBinding: Object.freeze({ documentId: "doc-1", revision: 4, handle: "layer-1" }),
+      proposal,
+    }),
+    committed: false as const,
+    preview: Object.freeze({
+      bytes: new Uint8Array([scalePercent]),
+      byteLength: 1,
+      height: 10,
+      mimeType: "image/png" as const,
+      width: 10,
+    }),
+    sourceRevision: 4,
+  });
+}
+
+describe("AgentProposalVariantContactSheet", () => {
+  it("keeps choosing disabled until a strength is selected and hands back only the concrete variant", async () => {
+    const createObjectUrl = vi.fn(() => "blob:variant");
+    const revokeObjectUrl = vi.fn();
+    Object.assign(URL, { createObjectURL: createObjectUrl, revokeObjectURL: revokeObjectUrl });
+    const variants = [variantEntry(50, 8_000), variantEntry(100, 6_000), variantEntry(150, 4_000)];
+    const onSelectVariant = vi.fn();
+    const user = userEvent.setup();
+    render(<AgentProposalVariantContactSheet onSelectVariant={onSelectVariant} variants={variants} />);
+
+    const choose = screen.getByRole("button", { name: "Choose Selected Strength" }) as HTMLButtonElement;
+    expect(choose.disabled).toBe(true);
+    expect(screen.getByText(/applies nothing/i)).not.toBeNull();
+
+    await user.click(screen.getByRole("radio", { name: "50% strength" }));
+    await user.click(choose);
+
+    // Selection yields the exact concrete variant object; nothing is applied.
+    expect(onSelectVariant).toHaveBeenCalledTimes(1);
+    expect(onSelectVariant).toHaveBeenCalledWith(variants[0]);
+    expect(screen.getByRole("status").textContent).toMatch(/Nothing was applied\./);
+    cleanup();
+    expect(revokeObjectUrl).toHaveBeenCalledTimes(3);
+  });
+
+  it("labels the unscaled variant as the proposed strength and offers an always-enabled discard", async () => {
+    Object.assign(URL, { createObjectURL: () => "blob:variant", revokeObjectURL: () => undefined });
+    const onDiscard = vi.fn();
+    const onSelectVariant = vi.fn();
+    const user = userEvent.setup();
+    render(<AgentProposalVariantContactSheet onDiscard={onDiscard} onSelectVariant={onSelectVariant} variants={[variantEntry(100, 6_000), variantEntry(150, 4_000)]} />);
+
+    expect(screen.getByRole("radio", { name: "Proposed strength (100%)" })).not.toBeNull();
+    const discard = screen.getByRole("button", { name: "Discard Strength Previews" }) as HTMLButtonElement;
+    expect(discard.disabled).toBe(false);
+    await user.click(discard);
+    expect(onDiscard).toHaveBeenCalledOnce();
+    expect(onSelectVariant).not.toHaveBeenCalled();
   });
 });
