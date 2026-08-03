@@ -2845,6 +2845,7 @@ describe("local Project Intent route", () => {
     body: Record<string, unknown> = {},
     nonce = "nonce",
     scenario?: string,
+    accept?: string,
   ) {
     return Object.assign(
       (async function* () {
@@ -2856,6 +2857,7 @@ describe("local Project Intent route", () => {
           origin: "http://127.0.0.1:5173",
           "content-type": "application/json",
           "x-gimpshop-local-ai-nonce": nonce,
+          ...(accept === undefined ? {} : { accept }),
           ...(scenario === undefined
             ? {}
             : { [LOCAL_AGENT_LIVE_EVAL_SCENARIO_HEADER]: scenario }),
@@ -3128,11 +3130,13 @@ describe("local Project Intent route", () => {
   const agentTurnState = () => ({
     end: vi.fn(),
     head: vi.fn(),
-    response(this: { end: ReturnType<typeof vi.fn>; head: ReturnType<typeof vi.fn> }) {
+    write: vi.fn(),
+    response(this: { end: ReturnType<typeof vi.fn>; head: ReturnType<typeof vi.fn>; write: ReturnType<typeof vi.fn> }) {
       return {
         destroyed: false,
         end: this.end,
         writableEnded: false,
+        write: this.write,
         writeHead: this.head,
         on: vi.fn(),
         off: vi.fn(),
@@ -3339,6 +3343,200 @@ describe("local Project Intent route", () => {
         "steer without consent",
       );
     }
+  });
+
+  it("streams status, chunked intent deltas, the exact envelope, and one terminal event over NDJSON", async () => {
+    const intent =
+      "Apply a gentle contrast increase and then request a fresh visual check to verify the result";
+    const state = agentTurnState();
+    await routeServer(
+      async () => ({ executions: [] }),
+      [
+        agentProviderCall("gimpshop_finish_agent_run", {
+          expectation: '{"revisionDelta":0}',
+          intent,
+          outcomeCode: "completed",
+        }),
+      ],
+      [],
+      undefined,
+      { GIMPSHOP_AGENT_RUNS: "1" },
+      undefined,
+      realAgentTurnModule,
+    )(
+      agentRouteRequest(
+        agentTurnBody,
+        "nonce",
+        undefined,
+        "application/x-ndjson",
+      ),
+      state.response(),
+    );
+    expect(state.head).toHaveBeenCalledTimes(1);
+    expect(state.head).toHaveBeenCalledWith(
+      200,
+      expect.objectContaining({
+        "Content-Type": "application/x-ndjson; charset=utf-8",
+      }),
+    );
+    const events = state.write.mock.calls.map(
+      (call) => JSON.parse(String(call[0])) as Record<string, unknown>,
+    );
+    expect(events.length).toBeLessThanOrEqual(64);
+    events.forEach((event, index) => expect(event.seq).toBe(index + 1));
+    expect(events[0]).toMatchObject({ kind: "status", stage: "preparing" });
+    expect(
+      events.filter((event) => event.kind === "status").map((event) => event.stage),
+    ).toEqual(["preparing", "request-sent", "provider-response", "validating"]);
+    const deltas = events.filter((event) => event.kind === "intent-delta");
+    expect(deltas.length).toBeGreaterThan(1);
+    expect(deltas.map((event) => event.text).join("")).toBe(intent);
+    const proposalEvents = events.filter((event) => event.kind === "proposal");
+    expect(proposalEvents).toHaveLength(1);
+    expect(proposalEvents[0]?.envelope).toMatchObject({
+      expectation: '{"revisionDelta":0}',
+      intent,
+      model: "gemini-3.6-flash",
+      profile: "agentic-reasoning-v1",
+      proposal: { kind: "finish", outcomeCode: "completed" },
+      runId: "run-1",
+      turn: 1,
+    });
+    expect(events[events.length - 1]).toEqual({
+      kind: "terminal",
+      outcome: "proposal",
+      seq: events.length,
+    });
+    expect(state.end).toHaveBeenCalledTimes(1);
+    expect(state.end).toHaveBeenCalledWith();
+  });
+
+  it("streams a validation failure as one closed terminal event without echoing provider narration", async () => {
+    const state = agentTurnState();
+    await routeServer(
+      async () => ({ executions: [] }),
+      [
+        agentProviderCall("gimpshop_finish_agent_run", {
+          intent: "\u200b\u200b",
+          outcomeCode: "completed",
+        }),
+      ],
+      [],
+      undefined,
+      { GIMPSHOP_AGENT_RUNS: "1" },
+      undefined,
+      realAgentTurnModule,
+    )(
+      agentRouteRequest(
+        agentTurnBody,
+        "nonce",
+        undefined,
+        "application/x-ndjson",
+      ),
+      state.response(),
+    );
+    expect(state.head).toHaveBeenCalledTimes(1);
+    expect(state.head).toHaveBeenCalledWith(
+      200,
+      expect.objectContaining({
+        "Content-Type": "application/x-ndjson; charset=utf-8",
+      }),
+    );
+    const events = state.write.mock.calls.map(
+      (call) => JSON.parse(String(call[0])) as Record<string, unknown>,
+    );
+    events.forEach((event, index) => expect(event.seq).toBe(index + 1));
+    expect(events[events.length - 1]).toEqual({
+      code: "invalid-plan",
+      kind: "terminal",
+      outcome: "failure",
+      seq: events.length,
+    });
+    expect(events.filter((event) => event.kind === "terminal")).toHaveLength(1);
+    expect(events.some((event) => event.kind === "proposal")).toBe(false);
+    for (const call of state.write.mock.calls) {
+      expect(String(call[0])).not.toContain("\u200b");
+    }
+    expect(state.end).toHaveBeenCalledTimes(1);
+    expect(state.end).toHaveBeenCalledWith();
+  });
+
+  it("keeps blocking JSON when the browser does not opt into streaming and for live-evaluation turns", async () => {
+    // No Accept header: the pre-streaming wire stays byte-identical.
+    const blocking = agentTurnState();
+    await routeServer(
+      async () => ({ executions: [] }),
+      [
+        agentProviderCall("gimpshop_finish_agent_run", {
+          outcomeCode: "completed",
+        }),
+      ],
+      [],
+      undefined,
+      { GIMPSHOP_AGENT_RUNS: "1" },
+      undefined,
+      realAgentTurnModule,
+    )(agentRouteRequest(agentTurnBody), blocking.response());
+    expect(blocking.head).toHaveBeenCalledWith(
+      200,
+      expect.objectContaining({
+        "Content-Type": "application/json; charset=utf-8",
+      }),
+    );
+    expect(blocking.write).not.toHaveBeenCalled();
+    expect(
+      (JSON.parse(blocking.end.mock.calls[0]?.[0] as string) as {
+        proposal: Record<string, unknown>;
+      }).proposal,
+    ).toMatchObject({ proposal: { kind: "finish", outcomeCode: "completed" } });
+
+    // Live evaluation carries dispatch evidence in response headers, so it
+    // must stay on the blocking JSON reply even when a stream is requested.
+    const liveEval = agentTurnState();
+    const singleDispatchTurn = vi.fn(
+      async (options: {
+        responder: (request: unknown) => Promise<unknown>;
+      }) => {
+        await options.responder({ dispatch: true });
+        return {
+          actionDigest: "a".repeat(64),
+          actionId: "action-1",
+          basedOnObservationDigest: "b".repeat(64),
+          model: "gemini-3.6-flash",
+          profile: "agentic-reasoning-v1",
+          proposal: { kind: "finish", outcomeCode: "completed" },
+          runId: "run-1",
+          turn: 1,
+          version: "agent-run-v1",
+        };
+      },
+    );
+    await routeServer(
+      async () => ({ executions: [] }),
+      [],
+      [],
+      undefined,
+      { GIMPSHOP_AGENT_LIVE_BROWSER_EVAL: "1", GIMPSHOP_AGENT_RUNS: "1" },
+      singleDispatchTurn as never,
+    )(
+      agentRouteRequest(
+        agentTurnBody,
+        "nonce",
+        "opacity-42",
+        "application/x-ndjson",
+      ),
+      liveEval.response(),
+    );
+    expect(singleDispatchTurn).toHaveBeenCalledTimes(1);
+    expect(liveEval.write).not.toHaveBeenCalled();
+    expect(liveEval.head).toHaveBeenCalledWith(
+      200,
+      expect.objectContaining({
+        "Content-Type": "application/json; charset=utf-8",
+        "x-gimpshop-eval-gemini-dispatches": "1",
+        "x-gimpshop-eval-transport": "gemini",
+      }),
+    );
   });
 
   it("makes live browser evaluation an agent-only closed-scenario fuse before responder work", async () => {

@@ -1,14 +1,19 @@
 import {
   AGENT_RUN_PROFILE,
   AGENT_RUN_PROTOCOL_VERSION,
+  AGENT_TURN_STREAM_MAX_EVENTS,
   canonicalStableJson,
   fingerprintAgentProposalV1,
+  MAX_AGENT_INTENT_CHARS,
   MAX_AGENT_JSON_BYTES,
+  MAX_AGENT_TURN_STREAM_EVENT_BYTES,
   parseAgentTurnRequestV1,
   parseAgentTurnResponseV1,
+  parseAgentTurnStreamEventV1,
   type AgentProposalV1,
   type AgentTurnRequestV1,
   type AgentTurnResponseV1,
+  type AgentTurnStreamStageV1,
 } from '../agent/agentRunProtocol';
 import type { AgentSelectRectProposalV2 } from '../agent/agentObservationContractV2';
 import {
@@ -274,6 +279,122 @@ async function fetchLocalAgentCompanion<T>(
   }
 }
 
+/**
+ * ADR 0009 streamed-turn events surfaced to the UI (wave-2 subscribers).
+ * `intent-delta` text (and its cumulative `intentSoFar`) is model-authored:
+ * render it only inside the visually distinct, explicitly labeled “Agent says”
+ * block, as plain text. `status` stages are a closed enum and must map to
+ * enum-driven local strings only — never to model text.
+ */
+export type AgentCompanionStreamEvent =
+  | Readonly<{ kind: 'status'; seq: number; stage: AgentTurnStreamStageV1 }>
+  | Readonly<{ kind: 'intent-delta'; seq: number; text: string; intentSoFar: string }>;
+export type AgentCompanionStreamListener = (event: AgentCompanionStreamEvent) => void;
+
+const NDJSON_CONTENT_TYPE = /^application\/x-ndjson(?:;|$)/i;
+const MAX_AGENT_TURN_STREAM_TOTAL_BYTES = MAX_AGENT_JSON_BYTES + AGENT_TURN_STREAM_MAX_EVENTS * MAX_AGENT_TURN_STREAM_EVENT_BYTES;
+
+type AgentTurnStreamOutcome =
+  | Readonly<{ result: 'proposal'; envelope: unknown; intentFromDeltas: string | null }>
+  | Readonly<{ result: 'failure'; code: string }>
+  | Readonly<{ result: 'protocol-violation' }>;
+
+/**
+ * Strict bounded NDJSON consumer for one streamed Agent Run turn. Grammar:
+ * `status`/`intent-delta` events, then exactly one `proposal` carrying the
+ * full blocking envelope, then exactly one final `terminal`. `seq` must be
+ * contiguous from 1 with at most 64 events, and intent deltas are cumulatively
+ * capped at the 280-character intent limit. Any unknown kind, out-of-order
+ * seq, over-budget event, malformed line, or truncation aborts the read and
+ * reports a protocol violation (the caller classifies it fail-closed).
+ */
+async function consumeAgentTurnStream(
+  response: Response,
+  signal: AbortSignal,
+  onStreamEvent: AgentCompanionStreamListener | undefined,
+): Promise<AgentTurnStreamOutcome> {
+  const violation = Object.freeze({ result: 'protocol-violation' as const });
+  const body = response.body;
+  if (!body) return violation;
+  const reader = body.getReader();
+  const cancelReader = () => { void reader.cancel().catch(() => undefined); };
+  signal.addEventListener('abort', cancelReader, { once: true });
+  const decoder = new TextDecoder();
+  const encoder = new TextEncoder();
+  let buffer = '';
+  let totalBytes = 0;
+  let seq = 0;
+  let intentFromDeltas: string | null = null;
+  let envelope: unknown = null;
+  let sawProposal = false;
+  let terminal: AgentTurnStreamOutcome | null = null;
+  const consumeLine = (line: string): boolean => {
+    // Nothing may follow the single terminal event; blank lines are invalid.
+    if (terminal !== null || line.length === 0) return false;
+    let parsedLine: unknown;
+    try { parsedLine = JSON.parse(line); } catch { return false; }
+    const event = parseAgentTurnStreamEventV1(parsedLine);
+    if (!event || event.seq !== seq + 1) return false;
+    if (event.kind !== 'proposal' && encoder.encode(line).byteLength > MAX_AGENT_TURN_STREAM_EVENT_BYTES) return false;
+    seq = event.seq;
+    if (event.kind === 'status') {
+      if (sawProposal) return false;
+      onStreamEvent?.(Object.freeze({ kind: 'status' as const, seq: event.seq, stage: event.stage }));
+      return true;
+    }
+    if (event.kind === 'intent-delta') {
+      if (sawProposal) return false;
+      const next = (intentFromDeltas ?? '') + event.text;
+      if (next.length > MAX_AGENT_INTENT_CHARS) return false;
+      intentFromDeltas = next;
+      onStreamEvent?.(Object.freeze({ kind: 'intent-delta' as const, seq: event.seq, text: event.text, intentSoFar: next }));
+      return true;
+    }
+    if (event.kind === 'proposal') {
+      if (sawProposal) return false;
+      sawProposal = true;
+      envelope = event.envelope;
+      return true;
+    }
+    if (event.outcome === 'proposal') {
+      if (!sawProposal) return false;
+      terminal = Object.freeze({ result: 'proposal' as const, envelope, intentFromDeltas });
+      return true;
+    }
+    if (sawProposal || event.code === null) return false;
+    terminal = Object.freeze({ result: 'failure' as const, code: event.code });
+    return true;
+  };
+  try {
+    for (;;) {
+      const next = await reader.read();
+      totalBytes += next.value?.byteLength ?? 0;
+      if (totalBytes > MAX_AGENT_TURN_STREAM_TOTAL_BYTES) return violation;
+      buffer += decoder.decode(next.value ?? new Uint8Array(), { stream: !next.done });
+      let index: number;
+      while ((index = buffer.indexOf('\n')) >= 0) {
+        const line = buffer.slice(0, index);
+        buffer = buffer.slice(index + 1);
+        if (!consumeLine(line)) return violation;
+      }
+      if (buffer.length > MAX_AGENT_JSON_BYTES) return violation;
+      if (next.done) break;
+    }
+    if (buffer.length > 0 && !consumeLine(buffer)) return violation;
+    // A stream that ends without its terminal event is truncated dispatch
+    // evidence, never a retriable transport error.
+    return terminal ?? violation;
+  } catch (error) {
+    // Abort/deadline settles at the outer transport boundary; a hostile
+    // reader is conservatively a protocol violation.
+    if (signal.aborted) throw error;
+    return violation;
+  } finally {
+    signal.removeEventListener('abort', cancelReader);
+    cancelReader();
+  }
+}
+
 function statusFromWire(value: unknown): AgentCompanionStatus {
   if (!isRecord(value) || value.ready !== true) return { ready: false };
   if (value.model !== LOCAL_AGENT_COMPANION_MODEL || value.profile !== AGENT_RUN_PROFILE) {
@@ -311,15 +432,24 @@ export async function getAgentCompanionStatus(options: {
   }
 }
 
+type AgentTurnWire =
+  | Readonly<{ mode: 'json'; ok: boolean; text: string | null }>
+  | Readonly<{ mode: 'stream'; outcome: AgentTurnStreamOutcome }>;
+
 /**
  * Requests exactly one local provider proposal. The browser validates both
  * protocol envelopes and binds the reply to this run, turn, observation and
  * local document fence before the UI can consider executing it.
+ *
+ * Passing `onStreamEvent` opts the turn into ADR 0009 NDJSON streaming when
+ * the local companion supports it; the blocking JSON reply remains the
+ * default and the automatic fallback when the companion does not stream.
  */
 export async function requestAgentCompanionTurn(requestValue: unknown | AgentTurnRequestV1, options: {
   documentRef?: Pick<Document, 'querySelector'>;
   fetcher?: typeof fetch;
   locationRef?: Pick<Location, 'origin'>;
+  onStreamEvent?: AgentCompanionStreamListener;
   signal?: AbortSignal;
   timeoutMs?: number;
 } = {}): Promise<AgentTurnResponseV1> {
@@ -336,26 +466,51 @@ export async function requestAgentCompanionTurn(requestValue: unknown | AgentTur
   if (!nonce || !locationRef) throw new AgentCompanionFailureError('companion-unavailable');
   if (options.signal?.aborted) throw new AgentCompanionFailureError('cancelled');
 
-  let response: { readonly ok: boolean; readonly text: string | null };
+  const streamingRequested = options.onStreamEvent !== undefined;
+  let response: AgentTurnWire;
   try {
     response = await fetchLocalAgentCompanion(options.fetcher ?? fetch, localUrl(LOCAL_AGENT_COMPANION_TURN_PATH, locationRef), {
       body: serializeAgentCompanionRequest(request), credentials: 'same-origin',
-      headers: { Accept: 'application/json', 'Content-Type': 'application/json', [LOCAL_AI_COMPANION_NONCE_HEADER]: nonce },
+      // The established companion idiom advertises exactly one streamed media
+      // type; a companion that does not stream ignores it and replies JSON.
+      headers: { Accept: streamingRequested ? 'application/x-ndjson' : 'application/json', 'Content-Type': 'application/json', [LOCAL_AI_COMPANION_NONCE_HEADER]: nonce },
       method: 'POST',
-    }, options.timeoutMs ?? TURN_TIMEOUT_MS, options.signal, async (wire, signal) => ({ ok: wire.ok, text: await boundedResponseText(wire, signal) }));
+    }, options.timeoutMs ?? TURN_TIMEOUT_MS, options.signal, async (wire, signal): Promise<AgentTurnWire> => {
+      if (streamingRequested && wire.ok && NDJSON_CONTENT_TYPE.test(wire.headers.get('content-type') ?? '')) {
+        return { mode: 'stream', outcome: await consumeAgentTurnStream(wire, signal, options.onStreamEvent) };
+      }
+      return { mode: 'json', ok: wire.ok, text: await boundedResponseText(wire, signal) };
+    });
   } catch (error) {
     if (error instanceof AgentCompanionFailureError) throw error;
     throw new AgentCompanionFailureError(options.signal?.aborted ? 'cancelled' : 'companion-unavailable');
   }
   if (options.signal?.aborted) throw new AgentCompanionFailureError('cancelled');
-  // Response.json() resolves a parsed object through Promise machinery, which
-  // can invoke a polluted inherited `then` before validation. Text is a
-  // primitive; parse its bounded JSON synchronously in this async frame.
-  const text = response.text;
-  let value: unknown = null;
-  try { value = text === null ? null : JSON.parse(text); } catch { /* closed below */ }
-  if (!response.ok) throw new AgentCompanionFailureError(failureFromWire(value) ?? 'companion-unavailable');
-  const proposal = isRecord(value) ? value.proposal : null;
+  let proposal: unknown;
+  let intentFromDeltas: string | null = null;
+  if (response.mode === 'stream') {
+    // A committed NDJSON stream means companion dispatch already began, so
+    // every malformed, truncated, or over-budget stream classifies
+    // conservatively into the existing fail-closed recovery (the workspace
+    // already recorded “sent or may have been sent” and consumed consent
+    // before dispatch); no new recovery state is introduced here.
+    const outcome = response.outcome;
+    if (outcome.result === 'protocol-violation') throw new AgentCompanionFailureError('invalid-response');
+    if (outcome.result === 'failure') {
+      throw new AgentCompanionFailureError(isAgentCompanionFailureCode(outcome.code) ? outcome.code : 'companion-unavailable');
+    }
+    proposal = outcome.envelope;
+    intentFromDeltas = outcome.intentFromDeltas;
+  } else {
+    // Response.json() resolves a parsed object through Promise machinery,
+    // which can invoke a polluted inherited `then` before validation. Text is
+    // a primitive; parse its bounded JSON synchronously in this async frame.
+    const text = response.text;
+    let value: unknown = null;
+    try { value = text === null ? null : JSON.parse(text); } catch { /* closed below */ }
+    if (!response.ok) throw new AgentCompanionFailureError(failureFromWire(value) ?? 'companion-unavailable');
+    proposal = isRecord(value) ? value.proposal : null;
+  }
   const localDocumentId = request.observation.localBinding?.documentId;
   let parsed: AgentTurnResponseV1 | null;
   try {
@@ -378,5 +533,9 @@ export async function requestAgentCompanionTurn(requestValue: unknown | AgentTur
     throw new AgentCompanionFailureError('invalid-response');
   }
   if (fingerprint.actionDigest !== parsed.actionDigest) throw new AgentCompanionFailureError('invalid-response');
+  // Streamed display integrity: intent deltas the UI already rendered must
+  // reconstruct exactly the digest-bound envelope intent, or the whole turn
+  // fails closed rather than leaving substituted “Agent says” text on screen.
+  if (intentFromDeltas !== null && parsed.intent !== intentFromDeltas) throw new AgentCompanionFailureError('invalid-response');
   return agentCompanionWire(parsed) as unknown as AgentTurnResponseV1;
 }
