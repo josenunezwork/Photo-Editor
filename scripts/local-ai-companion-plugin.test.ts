@@ -49,6 +49,10 @@ import {
 } from "../src/lib/automation/recipe/toolCatalog";
 import { runOpenAiAutomationInstruction } from "../src/lib/automation/provider/responsesProtocol";
 import {
+  AgentProviderTurnError as RealAgentProviderTurnError,
+  runAgentProviderTurnV1,
+} from "../src/lib/automation/agent/agentProviderTurn";
+import {
   geminiInteractionsNodeResponder,
   normalizeGeminiInteractionsAutomationResponse,
 } from "../src/lib/automation/provider/geminiNodeTransport";
@@ -2342,6 +2346,10 @@ describe("local Project Intent route", () => {
       turn: 1,
       version: "agent-run-v1",
     })),
+    agentTurnModule?: {
+      AgentProviderTurnError: unknown;
+      runAgentProviderTurnV1: unknown;
+    },
   ) {
     const disposeResponder = vi.fn();
     let middleware:
@@ -2451,10 +2459,13 @@ describe("local Project Intent route", () => {
             normalizeRegionSuggestionProviderDto,
           };
         if (url.endsWith("agentProviderTurn.ts"))
-          return {
-            AgentProviderTurnError: class AgentProviderTurnError extends Error {},
-            runAgentProviderTurnV1: agentRunTurn,
-          };
+          return (
+            agentTurnModule ?? {
+              AgentProviderTurnError:
+                class AgentProviderTurnError extends Error {},
+              runAgentProviderTurnV1: agentRunTurn,
+            }
+          );
         throw new Error("Unexpected module: " + url);
       }),
     };
@@ -3062,6 +3073,272 @@ describe("local Project Intent route", () => {
         proposal: { kind: "finish", outcomeCode: "completed" },
       }),
     });
+  });
+
+  // ADR 0009: these turns run the real provider-turn module behind the route,
+  // mocking only the Gemini responder, so the wire prompt/schema and the
+  // fail-closed narration/feedback boundaries are proven end to end.
+  const realAgentTurnModule = {
+    AgentProviderTurnError: RealAgentProviderTurnError,
+    runAgentProviderTurnV1,
+  };
+  const agentTurnBody = {
+    allowRemoteContent: true,
+    budget: { maxMutations: 4, maxTurns: 8, maxVisualObservations: 3 },
+    goal: "Improve the image safely",
+    journal: [],
+    observation: {
+      commandCatalogGeneration: "b".repeat(64),
+      localBinding: {
+        documentId: "local-document-name-must-not-leak",
+        height: 480,
+        revision: 4,
+        width: 640,
+      },
+      observationDigest: "a".repeat(64),
+      summary: {
+        activeLayer: {
+          effectCount: 1,
+          locked: false,
+          maskCount: 0,
+          styleCount: 0,
+          type: "raster",
+          visible: true,
+        },
+        document: { height: 480, revision: 4, width: 640 },
+        selection: null,
+        structure: { groupCount: 0, layerCount: 2, visibleLayerCount: 2 },
+      },
+    },
+    readResults: [],
+    runId: "run-1",
+    turn: 1,
+    version: "agent-run-v1",
+  };
+  const agentProviderCall = (name: string, args: Record<string, unknown>) => ({
+    output: [
+      {
+        arguments: JSON.stringify(args),
+        call_id: "provider-call",
+        name,
+        type: "function_call",
+      },
+    ],
+  });
+  const agentTurnState = () => ({
+    end: vi.fn(),
+    head: vi.fn(),
+    response(this: { end: ReturnType<typeof vi.fn>; head: ReturnType<typeof vi.fn> }) {
+      return {
+        destroyed: false,
+        end: this.end,
+        writableEnded: false,
+        writeHead: this.head,
+        on: vi.fn(),
+        off: vi.fn(),
+      };
+    },
+  });
+
+  it("advertises narration fields with their caps to Gemini and returns an emitted intent and expectation", async () => {
+    const providerRequests: unknown[] = [];
+    const state = agentTurnState();
+    await routeServer(
+      async () => ({ executions: [] }),
+      [
+        agentProviderCall("gimpshop_finish_agent_run", {
+          expectation: '{"revisionDelta":0}',
+          intent: "Finish: the requested edit is already verified",
+          outcomeCode: "completed",
+        }),
+      ],
+      providerRequests,
+      undefined,
+      { GIMPSHOP_AGENT_RUNS: "1" },
+      undefined,
+      realAgentTurnModule,
+    )(agentRouteRequest(agentTurnBody), state.response());
+    expect(state.head).toHaveBeenCalledWith(200, expect.any(Object));
+    const envelope = (
+      JSON.parse(state.end.mock.calls[0]?.[0] as string) as {
+        proposal: Record<string, unknown>;
+      }
+    ).proposal;
+    expect(envelope).toMatchObject({
+      expectation: '{"revisionDelta":0}',
+      intent: "Finish: the requested edit is already verified",
+      model: "gemini-3.6-flash",
+      profile: "agentic-reasoning-v1",
+      proposal: { kind: "finish", outcomeCode: "completed" },
+    });
+    expect(envelope.actionDigest).toMatch(/^[0-9a-f]{64}$/);
+    expect(providerRequests).toHaveLength(1);
+    const sent = providerRequests[0] as {
+      instructions: string;
+      tools: Array<{ parameters: { properties: Record<string, unknown> } }>;
+    };
+    expect(sent.instructions).toContain("at most 280 characters");
+    expect(sent.instructions).toContain("at most 1024 bytes");
+    expect(sent.instructions).toContain("operatorFeedback");
+    expect(sent.tools.length).toBeGreaterThan(0);
+    for (const declaration of sent.tools) {
+      expect(declaration.parameters.properties.intent).toEqual({
+        maxLength: 280,
+        type: "string",
+      });
+      expect(declaration.parameters.properties.expectation).toEqual({
+        maxLength: 1024,
+        type: "string",
+      });
+    }
+  });
+
+  it("returns a narration-free envelope when Gemini omits the optional intent", async () => {
+    const state = agentTurnState();
+    await routeServer(
+      async () => ({ executions: [] }),
+      [
+        agentProviderCall("gimpshop_finish_agent_run", {
+          outcomeCode: "completed",
+        }),
+      ],
+      [],
+      undefined,
+      { GIMPSHOP_AGENT_RUNS: "1" },
+      undefined,
+      realAgentTurnModule,
+    )(agentRouteRequest(agentTurnBody), state.response());
+    expect(state.head).toHaveBeenCalledWith(200, expect.any(Object));
+    const envelope = (
+      JSON.parse(state.end.mock.calls[0]?.[0] as string) as {
+        proposal: Record<string, unknown>;
+      }
+    ).proposal;
+    expect(envelope).toMatchObject({
+      proposal: { kind: "finish", outcomeCode: "completed" },
+    });
+    expect("intent" in envelope).toBe(false);
+    expect("expectation" in envelope).toBe(false);
+  });
+
+  it("fails closed on oversized or dirty Gemini intent without echoing it to the browser", async () => {
+    const oversized = "a".repeat(281);
+    const state = agentTurnState();
+    await routeServer(
+      async () => ({ executions: [] }),
+      [
+        agentProviderCall("gimpshop_finish_agent_run", {
+          intent: oversized,
+          outcomeCode: "completed",
+        }),
+        agentProviderCall("gimpshop_finish_agent_run", {
+          intent: "\u200b\u200b",
+          outcomeCode: "completed",
+        }),
+      ],
+      [],
+      undefined,
+      { GIMPSHOP_AGENT_RUNS: "1" },
+      undefined,
+      realAgentTurnModule,
+    )(agentRouteRequest(agentTurnBody), state.response());
+    expect(state.head).toHaveBeenCalledWith(422, expect.any(Object));
+    expect(JSON.parse(state.end.mock.calls[0]?.[0] as string)).toEqual({
+      code: "invalid-plan",
+      ready: true,
+    });
+    expect(state.end.mock.calls[0]?.[0]).not.toContain(oversized);
+  });
+
+  it("continues a run with consented operator feedback as the same single collapsed Gemini turn", async () => {
+    const providerRequests: unknown[] = [];
+    const state = agentTurnState();
+    await routeServer(
+      async () => ({ executions: [] }),
+      [
+        agentProviderCall("gimpshop_finish_agent_run", {
+          outcomeCode: "completed",
+        }),
+      ],
+      providerRequests,
+      undefined,
+      { GIMPSHOP_AGENT_RUNS: "1" },
+      undefined,
+      realAgentTurnModule,
+    )(
+      agentRouteRequest({
+        ...agentTurnBody,
+        journal: [
+          {
+            actionId: "action-prior",
+            errorCode: null,
+            kind: "observation",
+            outcome: "ok",
+            revisionAfter: 4,
+            revisionBefore: 4,
+            sideEffect: "none",
+            summaryCode: "observed",
+            tool: "none",
+            turn: 1,
+          },
+        ],
+        operatorFeedback: {
+          consentAcknowledged: true,
+          text: "Prefer a milder correction than the last one.",
+        },
+        turn: 2,
+      }),
+      state.response(),
+    );
+    expect(state.head).toHaveBeenCalledWith(200, expect.any(Object));
+    expect(providerRequests).toHaveLength(1);
+    const sent = JSON.stringify(providerRequests[0]);
+    expect(sent).toContain("Prefer a milder correction than the last one.");
+    expect(sent).not.toContain("consentAcknowledged");
+    const envelope = (
+      JSON.parse(state.end.mock.calls[0]?.[0] as string) as {
+        proposal: Record<string, unknown>;
+      }
+    ).proposal;
+    expect(envelope).toMatchObject({
+      proposal: { kind: "finish", outcomeCode: "completed" },
+      turn: 2,
+    });
+  });
+
+  it("rejects unconsented operator feedback locally before any Gemini dispatch", async () => {
+    for (const operatorFeedback of [
+      { consentAcknowledged: false, text: "steer without consent" },
+      { text: "steer without consent" },
+    ]) {
+      const providerRequests: unknown[] = [];
+      const state = agentTurnState();
+      await routeServer(
+        async () => ({ executions: [] }),
+        [
+          agentProviderCall("gimpshop_finish_agent_run", {
+            outcomeCode: "completed",
+          }),
+        ],
+        providerRequests,
+        undefined,
+        { GIMPSHOP_AGENT_RUNS: "1" },
+        undefined,
+        realAgentTurnModule,
+      )(
+        agentRouteRequest({ ...agentTurnBody, operatorFeedback }),
+        state.response(),
+      );
+      expect(state.head).toHaveBeenCalledWith(422, expect.any(Object));
+      expect(JSON.parse(state.end.mock.calls[0]?.[0] as string)).toEqual({
+        code: "invalid-plan",
+        ready: true,
+      });
+      expect(providerRequests).toHaveLength(0);
+      expect(state.end.mock.calls[0]?.[0]).not.toContain(
+        "steer without consent",
+      );
+    }
   });
 
   it("makes live browser evaluation an agent-only closed-scenario fuse before responder work", async () => {

@@ -1987,6 +1987,12 @@ export function localAiCompanionPlugin(
                   // The browser cannot select a model, profile, transport, or
                   // thinking level. Agent Runs always use the fixed reasoning
                   // route and perform exactly one collapsed provider turn here.
+                  // An ADR 0009 operator-feedback continuation rides this same
+                  // request shape as a conversation continuation over the
+                  // replayed journal state: the strict protocol parser proves
+                  // consent before any dispatch, the feedback consumes this one
+                  // ordinary turn, and it never adds provider requests, budget,
+                  // or authority.
                   responder = agentModules.responder({
                     apiKey,
                     signal,
