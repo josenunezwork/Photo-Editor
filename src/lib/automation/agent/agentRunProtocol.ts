@@ -229,6 +229,63 @@ export function parseAgentExpectationV1(value: unknown): string | null {
   return value;
 }
 
+/**
+ * ADR 0009 NDJSON turn-stream grammar. Streaming is a transport-legibility
+ * layer only: the proposal envelope inside the stream is re-validated exactly
+ * like the blocking JSON reply, budgets and digest domains are untouched, and
+ * every malformed stream fails closed at the browser boundary.
+ */
+export const AGENT_TURN_STREAM_MAX_EVENTS = 64;
+export const MAX_AGENT_TURN_STREAM_EVENT_BYTES = 4096;
+export const AGENT_TURN_STREAM_STAGES = ['preparing', 'request-sent', 'provider-response', 'validating'] as const;
+export type AgentTurnStreamStageV1 = typeof AGENT_TURN_STREAM_STAGES[number];
+export type AgentTurnStreamEventV1 =
+  | { readonly kind: 'status'; readonly seq: number; readonly stage: AgentTurnStreamStageV1 }
+  | { readonly kind: 'intent-delta'; readonly seq: number; readonly text: string }
+  | { readonly kind: 'proposal'; readonly seq: number; readonly envelope: Record<string, unknown> }
+  | { readonly kind: 'terminal'; readonly seq: number; readonly outcome: 'proposal' | 'failure'; readonly code: string | null };
+
+/**
+ * Strict single-event parser for the closed `{kind, seq}` stream grammar.
+ * Ordering, contiguity, cumulative-intent, and exactly-one-terminal rules are
+ * enforced by the stream consumer; this parser owns per-event shape only.
+ * `intent-delta` text is model-authored display data: it must be bounded,
+ * well-formed, and free of control/bidi/zero-width characters, and the
+ * consumer must additionally prove the concatenation equals the digest-bound
+ * envelope `intent` before anything streamed is trusted for display history.
+ */
+export function parseAgentTurnStreamEventV1(value: unknown): AgentTurnStreamEventV1 | null {
+  const r = ownRecord(value);
+  if (!r) return null;
+  const seq = int(r.seq, 1, AGENT_TURN_STREAM_MAX_EVENTS);
+  if (seq === null) return null;
+  if (r.kind === 'status') {
+    if (!hasExactKeys(r, ['kind', 'seq', 'stage'])) return null;
+    const stage = enumValue(r.stage, AGENT_TURN_STREAM_STAGES);
+    return stage ? freeze({ kind: 'status', seq, stage } as const) : null;
+  }
+  if (r.kind === 'intent-delta') {
+    if (!hasExactKeys(r, ['kind', 'seq', 'text'])) return null;
+    const text = r.text;
+    if (typeof text !== 'string' || text.length === 0 || text.length > MAX_AGENT_INTENT_CHARS || !wellFormedText(text) || INVISIBLE.test(text)) return null;
+    return freeze({ kind: 'intent-delta', seq, text } as const);
+  }
+  if (r.kind === 'proposal') {
+    if (!hasExactKeys(r, ['kind', 'seq', 'envelope'])) return null;
+    const envelope = ownRecord(r.envelope);
+    return envelope ? freeze({ kind: 'proposal', seq, envelope } as const) : null;
+  }
+  if (r.kind === 'terminal') {
+    if (r.outcome === 'proposal') {
+      return hasExactKeys(r, ['kind', 'seq', 'outcome']) ? freeze({ kind: 'terminal', seq, outcome: 'proposal', code: null } as const) : null;
+    }
+    if (r.outcome !== 'failure' || !hasExactKeys(r, ['kind', 'seq', 'outcome', 'code'])) return null;
+    const failureCode = code(r.code);
+    return failureCode ? freeze({ kind: 'terminal', seq, outcome: 'failure', code: failureCode } as const) : null;
+  }
+  return null;
+}
+
 /** Strict operator-feedback parser; the consent flag must be literally true. */
 export function parseAgentOperatorFeedbackV1(value: unknown): AgentOperatorFeedbackV1 | null {
   const r = exact(value, ['text', 'consentAcknowledged']);

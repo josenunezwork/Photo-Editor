@@ -79,6 +79,47 @@ treatment, or parameter value; steering that needs new authority still
 requires a goal edit, which still breaks the segment exactly as ADR 0004
 specifies. Stop semantics are unchanged.
 
+### Streamed turn transport (NDJSON)
+
+A turn may be transported as a bounded NDJSON event stream instead of one
+blocking JSON reply. The browser opts in per turn by subscribing a stream
+listener (which sends `Accept: application/x-ndjson`, the established
+companion streaming idiom); the blocking JSON reply remains the default and
+the automatic fallback whenever the companion does not stream, and the server
+commits to the stream only after the pre-dispatch JSON failure surface
+(consent, flag, nonce, admission, rate limit) has passed. Live-evaluation
+turns stay blocking because their dispatch-count evidence rides response
+headers.
+
+The closed event grammar is
+`{ kind: 'status' | 'intent-delta' | 'proposal' | 'terminal', seq }`:
+
+- at most **64 events** per turn, `seq` strictly contiguous from 1, and a
+  fixed per-event byte cap (the `proposal` event alone may use the 1 MiB
+  turn-JSON budget);
+- `status` carries only the closed stage enum (`preparing`, `request-sent`,
+  `provider-response`, `validating`) — one honest pair per real provider round
+  trip, and all stage copy stays enum-driven local strings;
+- `intent-delta` carries bounded model-authored display text: each delta is
+  control/bidi/zero-width-free, the concatenation is capped at the
+  280-character intent limit, and the browser proves the concatenation equals
+  the digest-bound envelope `intent` exactly — otherwise the whole turn fails
+  closed rather than leaving substituted “Agent says” text on screen;
+- exactly one `proposal` event carrying the complete blocking envelope, which
+  the browser re-validates byte for byte like the blocking path (protocol
+  parse, run/turn/observation binding, model pin, narration-domain digest);
+- exactly one final `terminal` event (`proposal` on success, or `failure`
+  with a closed local code replacing the blocking path's HTTP status).
+
+An unknown kind, out-of-order `seq`, over-budget event, malformed or blank
+line, event after the terminal, or truncated stream **aborts the read and
+classifies conservatively as the existing “sent or may have been sent”
+outcome**: the workspace has already recorded the conservative transfer state
+and consumed consent before dispatch, so the failed turn reuses the ADR 0004
+recovery states and fresh-consent requirement with no new states and no
+retriable downgrade. Streaming changes transport legibility only: no budget,
+consent boundary, digest domain, or receipt redaction guarantee moves.
+
 ### Response correlation
 
 Narration-free, non-spatial responses keep their exact V1 proposal digest,
@@ -158,9 +199,17 @@ ignoring `intent`/`expectation` on responses and rejecting `operatorFeedback`
 on requests restores the exact ADR 0004 wire behavior, and stored artifacts
 are unaffected because none of the three fields is ever persisted.
 
+The streamed transport gives those same surfaces live turn progress and a
+progressively rendered “Agent says” line through a small typed consumer API
+(`AgentCompanionStreamEvent` via `requestAgentCompanionTurn`'s
+`onStreamEvent`), without any new recovery state: subscribers receive only
+closed status stages and integrity-checked intent deltas, never the envelope
+or provider text.
+
 Evidence is protocol/provider tests only: sanitization and bounds
 (protocol), narration split and digest correlation (provider turn),
 narration-as-argument rejection and the feedback gate (execution policy),
-and receipt-redaction proofs (receipt tests). This ADR makes no
-provider-quality or deployment claim, and no contract in this document is
+receipt-redaction proofs (receipt tests), and the stream grammar's
+fail-closed matrix (companion-boundary and dev-plugin tests). This ADR makes
+no provider-quality or deployment claim, and no contract in this document is
 runtime execution evidence.
