@@ -5,10 +5,16 @@ import { createRasterLayer } from "@/model/Layer";
 import { AutomationExecutionGate } from "@/lib/automation/recipe/executionGate";
 import { useEditorStore } from "@/state/editorStore";
 
+import { parseAgentSetLayerPropertiesV1, type AgentSetLayerPropertiesV1 } from "@/lib/automation/agent/agentDocumentGraph";
+import type { AgentAddAdjustmentV1 } from "@/lib/automation/agent/agentAdjustment";
+import type { AgentManageEffectV1 } from "@/lib/automation/agent/agentEffect";
+
 import {
   createProposalPreviewCoordinator,
+  deriveProposalStrengthVariants,
   PROPOSAL_PREVIEW_MAX_BYTES,
   PROPOSAL_PREVIEW_REJECTED_FAMILIES,
+  PROPOSAL_STRENGTH_VARIANT_SCALES_PERCENT,
   type AgentProposalPreviewRequestV1,
 } from "./proposalPreviewCoordinator";
 
@@ -361,5 +367,185 @@ describe("proposal preview coordinator", () => {
 
     expect(outcome).toEqual({ code: "document-missing" });
     expect(subject.branches()).toBe(0);
+  });
+});
+
+function adjustmentRequest(params: Record<string, number>): AgentProposalPreviewRequestV1 {
+  return {
+    family: "add-adjustment",
+    documentBinding: DOCUMENT_BINDING,
+    layerBinding: LAYER_BINDING,
+    proposal: { action: "add", target: "document", op: "exposure", params },
+  };
+}
+
+describe("proposal strength variants", () => {
+  it("scales the proposed delta against registry-neutral baselines, strictly inside validated ranges", async () => {
+    const derivation = await deriveProposalStrengthVariants(adjustmentRequest({ exposure: 2 }));
+
+    expect(derivation.code).toBe("derived");
+    if (derivation.code !== "derived") throw new Error("expected derived variants");
+    expect(derivation.family).toBe("add-adjustment");
+    expect(derivation.variants.map((variant) => variant.scalePercent)).toEqual([...PROPOSAL_STRENGTH_VARIANT_SCALES_PERCENT]);
+    // exposure default 0, range [-8, 8]: 50%/100%/150% of the +2 delta.
+    expect(derivation.variants.map((variant) => (variant.proposal as AgentAddAdjustmentV1).params.exposure)).toEqual([1, 2, 3]);
+    for (const variant of derivation.variants) {
+      expect(variant.family).toBe("add-adjustment");
+      // The concrete proposal is the exact object its preview request carries.
+      expect((variant.request as { proposal: unknown }).proposal).toBe(variant.proposal);
+      expect((variant.request as { documentBinding: unknown }).documentBinding).toBe(DOCUMENT_BINDING);
+    }
+  });
+
+  it("clamps out-of-range scales to the parameter bound and skips the resulting duplicate variant", async () => {
+    const derivation = await deriveProposalStrengthVariants(adjustmentRequest({ exposure: 8 }));
+
+    expect(derivation.code).toBe("derived");
+    if (derivation.code !== "derived") throw new Error("expected derived variants");
+    // 150% of +8 clamps back onto the 100% variant, so only two survive.
+    expect(derivation.variants.map((variant) => variant.scalePercent)).toEqual([50, 100]);
+    expect(derivation.variants.map((variant) => (variant.proposal as AgentAddAdjustmentV1).params.exposure)).toEqual([4, 8]);
+  });
+
+  it("scales layer-opacity deltas against fully opaque and manage-effect params against their defaults", async () => {
+    const opacity = await deriveProposalStrengthVariants(opacityProposal(6_000));
+    expect(opacity.code).toBe("derived");
+    if (opacity.code !== "derived") throw new Error("expected derived variants");
+    // Delta from 10000 bps: -4000 → 50% -2000, 100% -4000, 150% -6000.
+    expect(opacity.variants.map((variant) => (variant.proposal as AgentSetLayerPropertiesV1).opacityBps)).toEqual([8_000, 6_000, 4_000]);
+
+    const effect = await deriveProposalStrengthVariants({
+      family: "manage-effect",
+      documentBinding: DOCUMENT_BINDING,
+      layerBinding: LAYER_BINDING,
+      proposal: { action: "add", target: "layer", layer: "layer-1", op: "vibrance", params: { vibrance: 0.4 } },
+    });
+    expect(effect.code).toBe("derived");
+    if (effect.code !== "derived") throw new Error("expected derived variants");
+    expect(effect.variants.map((variant) => (variant.proposal as AgentManageEffectV1).params?.vibrance)).toEqual([0.2, 0.4, 0.6]);
+  });
+
+  it("skips variants that collapse to the identity edit and fails closed when nothing scalable remains", async () => {
+    // Zero delta on every scalable field: all scales collapse to identity.
+    await expect(deriveProposalStrengthVariants(adjustmentRequest({ exposure: 0 }))).resolves.toEqual({ code: "no-scalable-delta" });
+    // No scalable field at all (visibility carries no strength).
+    await expect(deriveProposalStrengthVariants({
+      family: "set-layer-properties",
+      layerBinding: LAYER_BINDING,
+      proposal: { layer: "layer-1", visible: false },
+    })).resolves.toEqual({ code: "no-scalable-delta" });
+    // remove/toggle actions carry no strength either.
+    await expect(deriveProposalStrengthVariants({
+      family: "manage-effect",
+      documentBinding: DOCUMENT_BINDING,
+      layerBinding: LAYER_BINDING,
+      proposal: { action: "remove", target: "layer", layer: "layer-1", effectIndex: 0, op: "vibrance" },
+    })).resolves.toEqual({ code: "no-scalable-delta" });
+  });
+
+  it("keeps derivation closed over the same family and validity gates as single previews", async () => {
+    for (const family of PROPOSAL_PREVIEW_REJECTED_FAMILIES) {
+      await expect(deriveProposalStrengthVariants({ family })).resolves.toEqual({ code: "family-not-previewable", family });
+    }
+    await expect(deriveProposalStrengthVariants({ family: "shell-command" } as unknown as AgentProposalPreviewRequestV1))
+      .resolves.toEqual({ code: "unknown-family" });
+    await expect(deriveProposalStrengthVariants({
+      family: "set-layer-properties",
+      layerBinding: LAYER_BINDING,
+      proposal: { layer: "layer-1" },
+    })).resolves.toEqual({ code: "invalid-proposal" });
+  });
+
+  it("gives every distinct variant a distinct canonical fingerprint and a re-validatable concrete proposal", async () => {
+    const derivation = await deriveProposalStrengthVariants(opacityProposal(6_000));
+
+    expect(derivation.code).toBe("derived");
+    if (derivation.code !== "derived") throw new Error("expected derived variants");
+    const fingerprints = derivation.variants.map((variant) => variant.fingerprint);
+    expect(new Set(fingerprints).size).toBe(derivation.variants.length);
+    for (const fingerprint of fingerprints) expect(fingerprint).toMatch(/^[0-9a-f]{64}$/);
+    for (const variant of derivation.variants) {
+      // Same closed validation path: the concrete proposal round-trips the parser.
+      const reparsed = parseAgentSetLayerPropertiesV1(variant.proposal);
+      expect(reparsed).not.toBeNull();
+      expect(reparsed?.opacityBps).toBe((variant.proposal as AgentSetLayerPropertiesV1).opacityBps);
+    }
+    // Deterministic: deriving again reproduces the same fingerprints.
+    const again = await deriveProposalStrengthVariants(opacityProposal(6_000));
+    if (again.code !== "derived") throw new Error("expected derived variants");
+    expect(again.variants.map((variant) => variant.fingerprint)).toEqual(fingerprints);
+  });
+
+  it("previews each variant sequentially through disposable branches that all restore before the next begins", async () => {
+    const source = documentFixture();
+    useEditorStore.getState().setDocument(source);
+    const subject = runtime();
+    const coordinator = createProposalPreviewCoordinator(subject);
+    const historyBefore = useEditorStore.getState().history;
+
+    const outcome = await coordinator.requestStrengthVariantPreviews(opacityProposal(6_000));
+
+    expect(outcome.code).toBe("strength-variants-previewed");
+    if (outcome.code !== "strength-variants-previewed") throw new Error("expected variant previews");
+    expect(outcome.committed).toBe(false);
+    expect(outcome.family).toBe("set-layer-properties");
+    expect(outcome.sourceRevision).toBe(4);
+    expect(outcome.variants).toHaveLength(3);
+    for (const entry of outcome.variants) {
+      expect(entry.committed).toBe(false);
+      expect(entry.sourceRevision).toBe(4);
+      expect(entry.preview.byteLength).toBe(5);
+      expect(entry.preview.mimeType).toBe("image/png");
+      expect(Object.prototype.hasOwnProperty.call(entry, "receipt")).toBe(false);
+      expect(Object.prototype.hasOwnProperty.call(entry, "revisionAfter")).toBe(false);
+    }
+    // One branch per variant, strictly serial, each restored, no history residue.
+    expect(subject.branches()).toBe(3);
+    expect(subject.restores()).toBe(3);
+    expect(subject.maxLiveBranches()).toBe(1);
+    expect(subject.gate.acquisitions).toBe(3);
+    expect(useEditorStore.getState().document).toBe(source);
+    expect(useEditorStore.getState().history).toBe(historyBefore);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    expect(source.layers[0]?.opacity).toBe(1);
+  });
+
+  it("fails the whole sheet closed when a variant preview cannot render", async () => {
+    const subject = runtime();
+    const coordinator = createProposalPreviewCoordinator(subject);
+
+    // No live document: the first variant fails and no later variant runs.
+    const outcome = await coordinator.requestStrengthVariantPreviews(opacityProposal(6_000));
+
+    expect(outcome).toEqual({ code: "variant-preview-unavailable", scalePercent: 50, detail: "document-missing" });
+    expect(subject.branches()).toBe(0);
+  });
+
+  it("propagates restore-mismatch from any variant branch verbatim", async () => {
+    const source = documentFixture();
+    useEditorStore.getState().setDocument(source);
+    const subject = runtime({ skipRestore: true });
+    const coordinator = createProposalPreviewCoordinator(subject);
+
+    const outcome = await coordinator.requestStrengthVariantPreviews(opacityProposal(6_000));
+
+    expect(outcome).toEqual({ code: "restore-mismatch" });
+    expect(subject.branches()).toBe(1);
+  });
+
+  it("cancels cooperatively before any branch on a pre-aborted signal and after dispose", async () => {
+    const source = documentFixture();
+    useEditorStore.getState().setDocument(source);
+    const subject = runtime();
+    const coordinator = createProposalPreviewCoordinator(subject);
+    const controller = new AbortController();
+    controller.abort();
+
+    await expect(coordinator.requestStrengthVariantPreviews(opacityProposal(6_000), { signal: controller.signal }))
+      .resolves.toEqual({ code: "cancelled" });
+    coordinator.dispose();
+    await expect(coordinator.requestStrengthVariantPreviews(opacityProposal(6_000))).resolves.toEqual({ code: "cancelled" });
+    expect(subject.branches()).toBe(0);
+    expect(subject.gate.acquisitions).toBe(0);
   });
 });
