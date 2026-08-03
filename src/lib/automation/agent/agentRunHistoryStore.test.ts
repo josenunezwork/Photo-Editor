@@ -1,0 +1,229 @@
+import { IDBFactory } from 'fake-indexeddb';
+import { beforeEach, describe, expect, it } from 'vitest';
+
+import {
+  AGENT_RUN_HISTORY_DB_NAME,
+  AGENT_RUN_HISTORY_STORE,
+  AgentRunHistoryStore,
+  MAX_AGENT_RUN_HISTORY_ENTRIES,
+  MAX_AGENT_RUN_HISTORY_ENTRY_BYTES,
+  type AgentRunHistoryAppendInputV1,
+} from './agentRunHistoryStore';
+import { createAgentRunTelemetry } from './agentRunTelemetry';
+import type { AgentRunReceiptV1 } from './agentRunReceipt';
+
+function makeReceipt(overrides: Record<string, unknown> = {}): AgentRunReceiptV1 {
+  return {
+    version: 'agent-run-receipt-v1',
+    model: 'local-model',
+    profile: 'agent-run-profile-v1',
+    terminal: { stage: 'finished', status: 'agent-completed' },
+    journal: [],
+    inspections: [],
+    ...overrides,
+  } as unknown as AgentRunReceiptV1;
+}
+
+function makeTelemetry() {
+  let tick = 0;
+  const telemetry = createAgentRunTelemetry({ now: () => (tick += 10) });
+  return telemetry.summary();
+}
+
+function makeInput(
+  ordinal: number,
+  overrides: Partial<AgentRunHistoryAppendInputV1> = {},
+): AgentRunHistoryAppendInputV1 {
+  return {
+    id: `run-${ordinal}`,
+    endedAt: ordinal,
+    terminalStatus: 'agent-completed',
+    receipt: makeReceipt(),
+    goalText: `Warm up photo ${ordinal}`,
+    telemetry: makeTelemetry(),
+    ...overrides,
+  };
+}
+
+async function putRawRow(factory: IDBFactory, row: unknown): Promise<void> {
+  const db = await new Promise<IDBDatabase>((resolve, reject) => {
+    const request = factory.open(AGENT_RUN_HISTORY_DB_NAME);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(AGENT_RUN_HISTORY_STORE, 'readwrite');
+    tx.objectStore(AGENT_RUN_HISTORY_STORE).put(row);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+  db.close();
+}
+
+describe('agentRunHistoryStore', () => {
+  let factory: IDBFactory;
+  let store: AgentRunHistoryStore;
+
+  beforeEach(() => {
+    factory = new IDBFactory();
+    store = new AgentRunHistoryStore({ indexedDb: factory });
+  });
+
+  it('stores an entry and lists it back with goalText and the receipt intact', async () => {
+    const input = makeInput(1, { goalText: 'Brighten the “sunset” shot' });
+    const appended = await store.append(input);
+    expect(appended.status).toBe('stored');
+    const listed = await store.list();
+    if (listed.status !== 'listed') throw new Error('expected listed');
+    expect(listed.corruptCount).toBe(0);
+    expect(listed.entries).toHaveLength(1);
+    const entry = listed.entries[0]!;
+    expect(entry.id).toBe('run-1');
+    expect(entry.endedAt).toBe(1);
+    expect(entry.terminalStatus).toBe('agent-completed');
+    expect(entry.goalText).toBe('Brighten the “sunset” shot');
+    expect(entry.receipt).toEqual(makeReceipt());
+    expect(entry.telemetry.version).toBe('agent-run-telemetry-summary-v1');
+  });
+
+  it('evicts the oldest entries beyond the cap, in LRU order', async () => {
+    for (let ordinal = 1; ordinal <= MAX_AGENT_RUN_HISTORY_ENTRIES; ordinal += 1) {
+      const result = await store.append(makeInput(ordinal));
+      expect(result.status).toBe('stored');
+      if (result.status === 'stored') expect(result.evictedIds).toEqual([]);
+    }
+    const fiftyFirst = await store.append(makeInput(MAX_AGENT_RUN_HISTORY_ENTRIES + 1));
+    if (fiftyFirst.status !== 'stored') throw new Error('expected stored');
+    expect(fiftyFirst.evictedIds).toEqual(['run-1']);
+    const fiftySecond = await store.append(makeInput(MAX_AGENT_RUN_HISTORY_ENTRIES + 2));
+    if (fiftySecond.status !== 'stored') throw new Error('expected stored');
+    expect(fiftySecond.evictedIds).toEqual(['run-2']);
+    const listed = await store.list();
+    if (listed.status !== 'listed') throw new Error('expected listed');
+    expect(listed.entries).toHaveLength(MAX_AGENT_RUN_HISTORY_ENTRIES);
+    expect(listed.entries[0]!.id).toBe(`run-${MAX_AGENT_RUN_HISTORY_ENTRIES + 2}`);
+    expect(listed.entries[listed.entries.length - 1]!.id).toBe('run-3');
+    expect(listed.entries.some((entry) => entry.id === 'run-1')).toBe(false);
+    expect(listed.entries.some((entry) => entry.id === 'run-2')).toBe(false);
+  });
+
+  it('orders the list newest-first by endedAt', async () => {
+    await store.append(makeInput(1, { id: 'run-mid', endedAt: 200 }));
+    await store.append(makeInput(2, { id: 'run-old', endedAt: 100 }));
+    await store.append(makeInput(3, { id: 'run-new', endedAt: 300 }));
+    const listed = await store.list();
+    if (listed.status !== 'listed') throw new Error('expected listed');
+    expect(listed.entries.map((entry) => entry.id)).toEqual(['run-new', 'run-mid', 'run-old']);
+  });
+
+  it('rejects a duplicate id without touching the stored entry', async () => {
+    await store.append(makeInput(1));
+    const duplicate = await store.append(makeInput(2, { id: 'run-1' }));
+    expect(duplicate).toEqual({ status: 'duplicate', id: 'run-1' });
+    const listed = await store.list();
+    if (listed.status !== 'listed') throw new Error('expected listed');
+    expect(listed.entries).toHaveLength(1);
+    expect(listed.entries[0]!.endedAt).toBe(1);
+  });
+
+  it('rejects an oversized entry outright instead of truncating it', async () => {
+    const oversized = await store.append(
+      makeInput(1, { receipt: makeReceipt({ padding: 'x'.repeat(70_000) }) }),
+    );
+    expect(oversized).toEqual({
+      status: 'rejected-oversized',
+      maxBytes: MAX_AGENT_RUN_HISTORY_ENTRY_BYTES,
+    });
+    const listed = await store.list();
+    if (listed.status !== 'listed') throw new Error('expected listed');
+    expect(listed.entries).toHaveLength(0);
+  });
+
+  it('rejects invalid inputs with typed reasons', async () => {
+    const badId = await store.append(makeInput(1, { id: ' bad id' }));
+    expect(badId.status).toBe('invalid');
+    const badStatus = await store.append(makeInput(1, { terminalStatus: 'Agent-Completed' }));
+    expect(badStatus.status).toBe('invalid');
+    const badEndedAt = await store.append(makeInput(1, { endedAt: 1.5 }));
+    expect(badEndedAt.status).toBe('invalid');
+    const bidiGoal = await store.append(makeInput(1, { goalText: 'goal\u202etext' }));
+    expect(bidiGoal.status).toBe('invalid');
+    const badTelemetry = await store.append(
+      makeInput(1, { telemetry: {} as AgentRunHistoryAppendInputV1['telemetry'] }),
+    );
+    expect(badTelemetry.status).toBe('invalid');
+    const badReceipt = await store.append(
+      makeInput(1, { receipt: makeReceipt({ callback: () => 0 }) }),
+    );
+    expect(badReceipt.status).toBe('invalid');
+    const listed = await store.list();
+    if (listed.status !== 'listed') throw new Error('expected listed');
+    expect(listed.entries).toHaveLength(0);
+  });
+
+  it('deletes a single entry and reports missing thereafter', async () => {
+    await store.append(makeInput(1));
+    await store.append(makeInput(2));
+    expect(await store.deleteEntry('run-1')).toEqual({ status: 'deleted' });
+    expect(await store.deleteEntry('run-1')).toEqual({ status: 'missing' });
+    expect(await store.deleteEntry('not a valid id')).toEqual({ status: 'missing' });
+    const listed = await store.list();
+    if (listed.status !== 'listed') throw new Error('expected listed');
+    expect(listed.entries.map((entry) => entry.id)).toEqual(['run-2']);
+  });
+
+  it('clears all entries permanently', async () => {
+    await store.append(makeInput(1));
+    await store.append(makeInput(2));
+    expect(await store.clearAll()).toEqual({ status: 'cleared', deleted: 2 });
+    expect(await store.clearAll()).toEqual({ status: 'cleared', deleted: 0 });
+    const listed = await store.list();
+    if (listed.status !== 'listed') throw new Error('expected listed');
+    expect(listed.entries).toHaveLength(0);
+  });
+
+  it('counts undecodable rows on list and removes them during append', async () => {
+    await store.append(makeInput(1));
+    await putRawRow(factory, { id: 'corrupt-row', junk: true });
+    const listed = await store.list();
+    if (listed.status !== 'listed') throw new Error('expected listed');
+    expect(listed.corruptCount).toBe(1);
+    expect(listed.entries).toHaveLength(1);
+    const appended = await store.append(makeInput(2));
+    if (appended.status !== 'stored') throw new Error('expected stored');
+    expect(appended.corruptRemoved).toBe(1);
+    const relisted = await store.list();
+    if (relisted.status !== 'listed') throw new Error('expected listed');
+    expect(relisted.corruptCount).toBe(0);
+    expect(relisted.entries).toHaveLength(2);
+  });
+
+  it('fails closed as unavailable when IndexedDB is missing entirely', async () => {
+    const noFactory = new AgentRunHistoryStore({});
+    expect((await noFactory.append(makeInput(1))).status).toBe('unavailable');
+    expect((await noFactory.list()).status).toBe('unavailable');
+    expect((await noFactory.deleteEntry('run-1')).status).toBe('unavailable');
+    expect((await noFactory.clearAll()).status).toBe('unavailable');
+  });
+
+  it('fails closed as unavailable when opening the database throws', async () => {
+    const throwing = new AgentRunHistoryStore({
+      openDatabase: () => {
+        throw new Error('open exploded');
+      },
+    });
+    const appended = await throwing.append(makeInput(1));
+    expect(appended).toEqual({ status: 'unavailable', reason: 'open exploded' });
+    expect((await throwing.list()).status).toBe('unavailable');
+  });
+
+  it('fails closed as unavailable when the open request never settles', async () => {
+    const hanging = new AgentRunHistoryStore({
+      openTimeoutMs: 10,
+      openDatabase: () => ({}) as IDBOpenDBRequest,
+    });
+    const listed = await hanging.list();
+    if (listed.status !== 'unavailable') throw new Error('expected unavailable');
+    expect(listed.reason).toContain('Timed out');
+  });
+});
