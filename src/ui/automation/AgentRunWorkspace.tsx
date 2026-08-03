@@ -14,6 +14,7 @@ import {
   getAgentCompanionStatus,
   isAgentCompanionFailureError,
   requestAgentCompanionTurn,
+  type AgentCompanionStreamEvent,
 } from "@/lib/automation/provider/agentCompanion";
 import {
   buildAgentDocumentGraphV1,
@@ -22,8 +23,25 @@ import {
 import {
   agentGoalRequiresLocalRegionReview,
   classifyAgentExecutionCall,
+  classifyAgentOperatorFeedbackTurnV1,
   type AgentObservedEffectStateV1,
+  type AgentOperatorFeedbackPolicyCodeV1,
 } from "@/lib/automation/agent/agentExecutionPolicy";
+import {
+  AGENT_OUTCOME_ASSERTION_COPY,
+  AGENT_OUTCOME_METRICS,
+  evaluateAgentOutcomeExpectationV1,
+  parseAgentOutcomeExpectationV1,
+  type AgentOutcomeEvaluationV1,
+  type AgentOutcomeExpectationParseV1,
+  type AgentOutcomeExpectationV1,
+} from "@/lib/automation/agent/agentOutcomeAssertion";
+import { evaluateAgentProposalReviewV1, type AgentTrustModeV1 } from "@/lib/automation/agent/agentTrustPolicy";
+import type { AgentOperationAllowlistStateV1 } from "@/lib/automation/agent/agentOperationAllowlist";
+import type {
+  AgentImageInspectionMetric,
+  AgentImageInspectionV1,
+} from "@/lib/automation/agent/agentImageInspection";
 import {
   stageAgentLocalRegionHandoffV1,
   stageAgentSelectRectLocalRegionReviewV2,
@@ -48,9 +66,11 @@ import {
   parseAgentTurnRequestV1,
   proposalConsumesMutationV1,
   type AgentJournalEntryV1,
+  type AgentOperatorFeedbackV1,
   type AgentReadResultV1,
   type AgentCheckpointDiffReceiptV1,
   type AgentProposalV1,
+  type AgentTurnStreamStageV1,
 } from "@/lib/automation/agent/agentRunProtocol";
 import {
   AGENT_RUN_OPERATIONAL_BUDGET,
@@ -166,12 +186,31 @@ interface PreparedPreview {
   readonly document: EditorDocument;
 }
 
-type ProposalDecision = "approve" | "revise" | "stop";
+type ProposalDecision = "approve" | "revise" | "stop" | "feedback";
 
 interface PendingProposalReview {
   readonly conversation: AgentConversationInputV1;
   readonly details: ProposalReviewDetails | null;
+  /** Parsed ADR 0009 outcome expectation for this proposal, when one arrived. */
+  readonly expectation: AgentOutcomeExpectationParseV1 | null;
   readonly resolve: (decision: ProposalDecision) => void;
+}
+
+/**
+ * One milestone-deferred, already-committed reversible mutation awaiting its
+ * exact human review (ADR 0010). The card carries only local display evidence
+ * plus the exact-object fences its Keep/Undo decision must re-verify.
+ */
+interface DeferredMilestoneResult {
+  readonly key: string;
+  readonly turn: number;
+  readonly title: string;
+  readonly beforeDataUrl: string | null;
+  readonly afterDataUrl: string | null;
+  readonly verdict: AgentOutcomeEvaluationV1 | null;
+  readonly document: EditorDocument;
+  readonly revisionAfter: number;
+  readonly command: object;
 }
 
 interface ProposalReviewDetails {
@@ -186,6 +225,96 @@ interface ProposalReviewDetails {
 
 function humanize(value: string): string {
   return value.replace(/^gimpshop\./, "").replace(/[_-]/g, " ");
+}
+
+/** Closed local copy for the ADR 0009 stream stages; never model text. */
+const STREAM_STAGE_COPY: Readonly<Record<AgentTurnStreamStageV1, string>> =
+  Object.freeze({
+    preparing: "Preparing this bounded Gemini turn…",
+    "request-sent": "Request sent to Gemini…",
+    "provider-response": "Receiving the Gemini response…",
+    validating: "Validating the bounded proposal locally…",
+  });
+
+/** Enum-driven local copy for the closed operator-feedback policy codes. */
+const OPERATOR_FEEDBACK_COPY: Readonly<
+  Record<AgentOperatorFeedbackPolicyCodeV1, string>
+> = Object.freeze({
+  allowed_operator_feedback:
+    "Feedback accepted. The next Gemini turn continues this run with your typed feedback.",
+  feedback_consent_required:
+    "Typed feedback is new outbound content. Approve the segment consent, which names typed feedback, before it can be sent.",
+  feedback_invalid: "Feedback must be plain text of 1–500 characters.",
+  feedback_turn_budget_exhausted:
+    "No Gemini turns remain in this run for feedback.",
+});
+
+/** Compact closed-copy rendering of one parsed outcome assertion. */
+function expectationAssertionLine(
+  assertion: AgentOutcomeExpectationV1["assertions"][number],
+): string {
+  const metric = humanize(assertion.metric);
+  const lo = assertion.rangeBp[0];
+  const hi = assertion.rangeBp[1];
+  if (assertion.comparator === "increase") return `${metric} increases ${lo}–${hi} bp`;
+  if (assertion.comparator === "decrease") return `${metric} decreases ${lo}–${hi} bp`;
+  if (assertion.comparator === "within") return `${metric} within ${lo}–${hi} bp`;
+  return `${metric} unchanged within ${hi} bp`;
+}
+
+function expectationSummaryLine(
+  expectation: AgentOutcomeExpectationV1,
+): string {
+  return expectation.assertions.map(expectationAssertionLine).join("; ");
+}
+
+/** The whole-image inspection groups referenced by an expectation's assertions. */
+function expectationInspectionGroups(
+  expectation: AgentOutcomeExpectationV1,
+): readonly AgentImageInspectionMetric[] {
+  const groups = new Set<AgentImageInspectionMetric>();
+  for (const assertion of expectation.assertions) {
+    const spec = AGENT_OUTCOME_METRICS[assertion.metric];
+    if (spec.source === "inspection")
+      groups.add(spec.group as AgentImageInspectionMetric);
+  }
+  return [...groups];
+}
+
+/**
+ * Advisory verdict badge for one evaluated outcome expectation. Enum copy
+ * only; the badge never keeps, reverts, or authorizes anything by itself.
+ */
+function OutcomeVerdictBadge({
+  evaluation,
+}: {
+  readonly evaluation: AgentOutcomeEvaluationV1;
+}) {
+  const verdict = evaluation.verdict;
+  const label =
+    verdict === "pass"
+      ? "Matched expectation"
+      : verdict === "fail"
+        ? "Did not match expectation — undo recommended"
+        : "Not verifiable";
+  const tone =
+    verdict === "pass"
+      ? "border-emerald-400/40 bg-emerald-400/10 text-emerald-200"
+      : verdict === "fail"
+        ? "border-yellow-400/35 bg-yellow-400/10 text-yellow-100"
+        : "border-border bg-panel text-secondary";
+  return (
+    <p
+      className={"mt-2 rounded border px-2 py-1 text-[11px] leading-4 " + tone}
+      data-agent-outcome-verdict={verdict}
+      role="status"
+    >
+      <span className="font-medium">{label}</span>
+      <span className="mt-0.5 block text-[10px] leading-4 opacity-80">
+        This check is advisory. It never keeps or reverts an edit by itself.
+      </span>
+    </p>
+  );
 }
 
 /**
@@ -411,6 +540,7 @@ function proposalConversationStep(
 function proposalConversation(
   goal: string,
   proposal: AgentProposalV1,
+  agentIntent: string | null,
 ): AgentConversationInputV1 {
   const conversation: AgentConversationInputV1 = {
     version: AGENT_CONVERSATION_VERSION,
@@ -433,6 +563,7 @@ function proposalConversation(
     receipt: { status: "pending", mutationCount: 0, undoAvailable: false },
     capabilityGap: null,
     lintHints: [],
+    agentIntent,
   };
   return Object.freeze(conversation);
 }
@@ -619,6 +750,14 @@ const STATUS_COPY: Readonly<Record<string, string>> = Object.freeze({
     "Opened human-owned Local Region Review for the selected project document.",
   "result-undone":
     "Reverted the exact reviewed local edit. The prior run is closed; prepare a fresh exact preview to start again.",
+  "operator-feedback-turn":
+    "Your typed feedback continues this run as the next Gemini turn. It consumed one turn and granted no edit authority.",
+  "trust-policy-changed-recapture-required":
+    "Review policy changed. The prior exact preview and consent were revoked; prepare a new exact preview before continuing.",
+  "milestone-review-deferred":
+    "Review of this allowlisted non-destructive edit was deferred to the milestone. Its checkpoint and journal receipt were kept; prepare a fresh preview and consent to continue.",
+  "milestone-assertion-auto-undo":
+    "A deferred edit did not match its stated expectation, so it was reverted and stopped for your review. The run is closed.",
 });
 
 function nowRunId(): string {
@@ -935,7 +1074,30 @@ export function AgentRunWorkspace({
   const [executionOwner, setExecutionOwner] =
     useState<AgentExecutionOwner>(null);
   const [procedureRecoveryBusy, setProcedureRecoveryBusy] = useState(false);
+  /** Closed ADR 0009 stream stage for the in-flight turn; enum copy only. */
+  const [streamStage, setStreamStage] = useState<AgentTurnStreamStageV1 | null>(
+    null,
+  );
+  /** Integrity-checked cumulative intent deltas for the in-flight turn only. */
+  const [agentSaysLive, setAgentSaysLive] = useState<string | null>(null);
+  const [feedbackNotice, setFeedbackNotice] = useState<string | null>(null);
+  /** Advisory outcome evaluation for the currently displayed result card. */
+  const [resultVerdict, setResultVerdict] =
+    useState<AgentOutcomeEvaluationV1 | null>(null);
+  const [deferredResults, setDeferredResults] = useState<
+    readonly DeferredMilestoneResult[]
+  >([]);
   const controllerRef = useRef<AbortController | null>(null);
+  /** Mirrors deferredResults for the serial async run loop. */
+  const deferredResultsRef = useRef<readonly DeferredMilestoneResult[]>([]);
+  /** ADR 0010 session allowlist state mirrored from the trust dial. */
+  const allowlistStateRef = useRef<AgentOperationAllowlistStateV1 | null>(null);
+  /** The trust dial position last confirmed through its host boundary. */
+  const trustDialModeRef = useRef<AgentTrustModeV1>("review-every-change");
+  /** A classified, consent-proven feedback turn staged by the review surface. */
+  const pendingOperatorFeedbackRef = useRef<AgentOperatorFeedbackV1 | null>(
+    null,
+  );
   const executionOwnerRef = useRef<AgentExecutionOwner>(null);
   const providerExecutionGenerationRef = useRef(0);
   const procedureExecutionGenerationRef = useRef(0);
@@ -1245,6 +1407,7 @@ export function AgentRunWorkspace({
       if (!pending) return;
       pendingProposalReviewRef.current = null;
       setPendingProposalReview(null);
+      setFeedbackNotice(null);
       pending.resolve(decision);
     },
     [],
@@ -1254,6 +1417,7 @@ export function AgentRunWorkspace({
     (
       conversation: AgentConversationInputV1,
       details: ProposalReviewDetails | null,
+      expectation: AgentOutcomeExpectationParseV1 | null,
       signal: AbortSignal,
     ): Promise<ProposalDecision> =>
       new Promise((resolve) => {
@@ -1272,6 +1436,7 @@ export function AgentRunWorkspace({
         const pending: PendingProposalReview = Object.freeze({
           conversation,
           details,
+          expectation,
           resolve: finish,
         });
         pendingProposalReviewRef.current = pending;
@@ -1308,6 +1473,12 @@ export function AgentRunWorkspace({
     mutationsRef.current = 0;
     invalidatePreviewAuthority();
     setResultConversation(null);
+    setResultVerdict(null);
+    // A document switch expires the run's allowlist scope and its deferred
+    // review debt together; the trust dial resets itself via its scope props.
+    deferredResultsRef.current = [];
+    setDeferredResults([]);
+    pendingOperatorFeedbackRef.current = null;
     setRememberKeptResult(false);
     setTurns(0);
     setMutations(0);
@@ -2357,6 +2528,12 @@ export function AgentRunWorkspace({
     let turn = continuingRun || resumingHydrated ? turns : 0;
     let runPhase = "agent-observation";
     let lastConfirmedMutationDocument: EditorDocument | null = null;
+    /**
+     * A consent-proven ADR 0009 operator-feedback value staged for exactly one
+     * outgoing turn. It consumes an ordinary turn and never mutation or visual
+     * budget; local execution policy keeps proving edits against the goal.
+     */
+    let operatorFeedbackForNextTurn: AgentOperatorFeedbackV1 | null = null;
 
     const rememberLatestConfirmedMutationDocument = (
       candidate: EditorDocument | null,
@@ -2578,6 +2755,8 @@ export function AgentRunWorkspace({
           checkpointDiffResultsRef.current = Object.freeze([]);
           checkpointBaselineDocumentRef.current = null;
         }
+        const outgoingOperatorFeedback = operatorFeedbackForNextTurn;
+        operatorFeedbackForNextTurn = null;
         const outgoingRequest = {
           allowRemoteContent: true,
           budget: AGENT_RUN_OPERATIONAL_BUDGET,
@@ -2592,6 +2771,9 @@ export function AgentRunWorkspace({
           runId: runIdRef.current,
           turn,
           version: AGENT_RUN_PROTOCOL_VERSION,
+          ...(outgoingOperatorFeedback
+            ? { operatorFeedback: outgoingOperatorFeedback }
+            : {}),
         };
         runPhase = "request-preflight";
         const parsedOutgoingRequest = parseAgentTurnRequestV1(
@@ -2643,11 +2825,41 @@ export function AgentRunWorkspace({
         }
         runPhase = "provider-turn";
         lastProviderDispatchStartedAtRef.current = Date.now();
-        const response = await requestAgentCompanionTurn(
-          parsedOutgoingRequest,
-          { signal: controller.signal },
-        );
+        let response: Awaited<ReturnType<typeof requestAgentCompanionTurn>>;
+        try {
+          response = await requestAgentCompanionTurn(parsedOutgoingRequest, {
+            signal: controller.signal,
+            // ADR 0009 stream subscription. Stages map to closed local copy;
+            // intent deltas are model-authored display text that renders only
+            // in the labeled "Agent says" block. A malformed stream throws
+            // through the existing fail-closed recovery states below.
+            onStreamEvent: (event: AgentCompanionStreamEvent) => {
+              if (
+                controller.signal.aborted ||
+                !mountedRef.current ||
+                controllerRef.current !== controller
+              )
+                return;
+              if (event.kind === "status") setStreamStage(event.stage);
+              else setAgentSaysLive(event.intentSoFar);
+            },
+          });
+        } finally {
+          // The turn settled (or failed closed). The finalized narration, if
+          // any, now travels on the digest-bound envelope; never leave a
+          // partial streamed preview on screen.
+          if (mountedRef.current) {
+            setStreamStage(null);
+            setAgentSaysLive(null);
+          }
+        }
         if (controller.signal.aborted || stopRequestedRef.current) return;
+        const agentIntent =
+          typeof response.intent === "string" ? response.intent : null;
+        const responseExpectation =
+          typeof response.expectation === "string"
+            ? parseAgentOutcomeExpectationV1(response.expectation)
+            : null;
         if (response.reviewProposalV2) {
           selectRectReviewLiveRef.current = Object.freeze({
             actionId: response.actionId,
@@ -2741,15 +2953,55 @@ export function AgentRunWorkspace({
           }
           continue;
         }
+        // ADR 0010 review timing. Deferral is possible ONLY for a mutation
+        // proposal whose closed operation class holds a live, in-scope session
+        // allowlist grant while the dial sits at review-at-milestones; every
+        // destructive, selection, spatial, export, unknown, or out-of-scope
+        // class evaluates review-now (the pure policy function fails closed).
+        const proposalOperationClass =
+          response.proposal.kind === "tool-call"
+            ? (OUTCOME_TOOL_MAP[response.proposal.tool]?.capabilityId ?? null)
+            : null;
+        const deferredToMilestone =
+          proposalConsumesMutationV1(response.proposal) &&
+          evaluateAgentProposalReviewV1(
+            proposalOperationClass,
+            allowlistStateRef.current,
+            trustDialModeRef.current,
+            {
+              documentId: observedDocument.id,
+              runId: runIdRef.current ?? "",
+              nowMs: Date.now(),
+            },
+          ) === "defer-to-milestone";
         // Transport has settled.  The proposal stays only in component
         // memory; pause here so a redacted, metadata-only recovery checkpoint
         // may be written before any local execution begins.
-        setStage("paused");
-        const decision = await awaitProposalReview(
-          proposalConversation(runGoal, response.proposal),
-          proposalReviewDetails(response.proposal, reviewedPreview.document),
-          controller.signal,
-        );
+        let decision: ProposalDecision = "approve";
+        if (!deferredToMilestone) {
+          setStage("paused");
+          decision = await awaitProposalReview(
+            proposalConversation(runGoal, response.proposal, agentIntent),
+            proposalReviewDetails(response.proposal, reviewedPreview.document),
+            responseExpectation,
+            controller.signal,
+          );
+        }
+        if (decision === "feedback") {
+          const feedback = pendingOperatorFeedbackRef.current;
+          pendingOperatorFeedbackRef.current = null;
+          if (
+            !feedback ||
+            controller.signal.aborted ||
+            stopRequestedRef.current
+          )
+            return;
+          // The rejected proposal is discarded; the consented steering text
+          // continues the run as the next ordinary provider turn.
+          operatorFeedbackForNextTurn = feedback;
+          addTimeline("operator-feedback-turn", "ok", turn);
+          continue;
+        }
         if (
           decision !== "approve" ||
           controller.signal.aborted ||
@@ -2787,6 +3039,37 @@ export function AgentRunWorkspace({
             setStage("idle");
           }
           return;
+        }
+        // ADR 0009 assertion baseline: a local, numeric-only whole-image read
+        // captured immediately before the approved mutation. It is never sent
+        // anywhere and consumes no provider, mutation, or visual budget.
+        const expectationForEvaluation =
+          responseExpectation?.ok === true &&
+          proposalConsumesMutationV1(response.proposal)
+            ? responseExpectation.expectation
+            : null;
+        const expectationGroups = expectationForEvaluation
+          ? expectationInspectionGroups(expectationForEvaluation)
+          : [];
+        let expectationBaseline: AgentImageInspectionV1 | null = null;
+        if (
+          expectationForEvaluation &&
+          expectationGroups.length > 0 &&
+          actions?.inspectImage &&
+          !controller.signal.aborted &&
+          !stopRequestedRef.current
+        ) {
+          try {
+            expectationBaseline = await actions.inspectImage({
+              documentId: observedDocument.id,
+              expectedDocument: observedDocument,
+              expectedRevision: observedDocument.revision,
+              metrics: expectationGroups,
+              scope: "document",
+            });
+          } catch {
+            expectationBaseline = null;
+          }
         }
         const next = await executeProposal(
           response.proposal,
@@ -2871,6 +3154,166 @@ export function AgentRunWorkspace({
               useEditorStore.getState().history.undoStack[
                 useEditorStore.getState().history.undoStack.length - 1
               ];
+            // ADR 0009 outcome check: evaluated only from local receipts that
+            // already exist (numeric before/after inspections plus any local
+            // checkpoint-diff receipt). A missing receipt reads as absent and
+            // the evaluator classifies the verdict unverifiable — fail closed.
+            let outcomeEvaluation: AgentOutcomeEvaluationV1 | null = null;
+            if (expectationForEvaluation && committedDocument) {
+              let afterInspection: AgentImageInspectionV1 | null = null;
+              if (
+                expectationGroups.length > 0 &&
+                actions?.inspectImage &&
+                committedDocument === useEditorStore.getState().document
+              ) {
+                try {
+                  afterInspection = await actions.inspectImage({
+                    documentId: committedDocument.id,
+                    expectedDocument: committedDocument,
+                    expectedRevision: committedDocument.revision,
+                    metrics: expectationGroups,
+                    scope: "document",
+                  });
+                } catch {
+                  afterInspection = null;
+                }
+              }
+              outcomeEvaluation = evaluateAgentOutcomeExpectationV1(
+                expectationBaseline,
+                afterInspection,
+                checkpointDiffResultsRef.current[0]?.result ?? null,
+                expectationForEvaluation,
+              );
+            }
+            if (deferredToMilestone && outcomeEvaluation?.verdict === "fail") {
+              // ADR 0010 + assertions: in milestone-deferred mode a failed
+              // expectation forces the existing checked Undo path and surfaces
+              // the review card — fail-closed toward human attention.
+              const live = useEditorStore.getState();
+              let undone = false;
+              if (
+                latestCommand &&
+                mutation &&
+                committedDocument !== null &&
+                live.document === committedDocument &&
+                committedDocument.revision === mutation.revisionAfter &&
+                live.history.undoStack[live.history.undoStack.length - 1] ===
+                  latestCommand
+              ) {
+                live.undo();
+                const after = useEditorStore.getState();
+                undone =
+                  after.document !== null &&
+                  after.document.revision === mutation.revisionAfter - 1 &&
+                  after.history.redoStack[
+                    after.history.redoStack.length - 1
+                  ] === latestCommand;
+              }
+              if (undone) {
+                // A checked Undo is a hard run boundary: detach every
+                // provider/checkpoint authority exactly like the human Undo
+                // path, but keep the exact review card visible.
+                providerExecutionGenerationRef.current += 1;
+                runIdRef.current = null;
+                runGoalRef.current = null;
+                runDocumentRef.current = useEditorStore.getState().document;
+                runBindingsRef.current = null;
+                hydratedCheckpointRef.current = null;
+                interactiveCheckpointRef.current = null;
+                persistedCheckpointJournalRef.current = [];
+                checkpointEpochRef.current += 1;
+                checkpointDiffResultsRef.current = Object.freeze([]);
+                pendingCheckpointDiffRef.current = false;
+                checkpointBaselineDocumentRef.current = null;
+                mutationCheckpointRef.current = null;
+                localReviewRecoveryRef.current = null;
+                rejectedProposalRef.current = null;
+                resultEligibilityRef.current = null;
+                invalidatePreviewAuthority();
+                const failedReview: AgentConversationInputV1 = {
+                  version: AGENT_CONVERSATION_VERSION,
+                  goal: runGoal.slice(0, 800),
+                  state: {
+                    phase: "review-result",
+                    hydrated: false,
+                    actions: {
+                      approve: false,
+                      revise: false,
+                      stop: false,
+                      keepResult: false,
+                      revert: false,
+                      undo: false,
+                      continueFreshSegment: false,
+                    },
+                  },
+                  proposal: [],
+                  milestone: {
+                    kind: "result-review",
+                    before: {
+                      dataUrl: reviewedPreview.dataUrl,
+                      alt: "Before local edit",
+                    },
+                    after: {
+                      dataUrl: prepared.dataUrl,
+                      alt: "After local edit",
+                    },
+                  },
+                  receipt: {
+                    status: "undone",
+                    mutationCount: mutationsRef.current,
+                    undoAvailable: false,
+                  },
+                  capabilityGap: null,
+                  lintHints: [],
+                  agentIntent,
+                };
+                setResultVerdict(outcomeEvaluation);
+                setRememberKeptResult(false);
+                setResultConversation(Object.freeze(failedReview));
+                addTimeline("milestone-assertion-auto-undo", "failed", turn);
+                setStage("stopped");
+                return;
+              }
+              // The auto-undo could not be proven against the exact history
+              // state. Fall through to the immediate review card (with the
+              // amber verdict badge) so a human decides.
+            } else if (
+              deferredToMilestone &&
+              latestCommand &&
+              mutation &&
+              committedDocument !== null &&
+              committedDocument === useEditorStore.getState().document &&
+              committedDocument.revision === mutation.revisionAfter
+            ) {
+              // ADR 0010 milestone batching: the exact Keep/Undo review of
+              // this allowlisted non-destructive edit moves to the milestone.
+              // Its checkpoint, witness, and journal receipts already exist,
+              // and the next turn still requires a fresh consented preview.
+              deferredResultsRef.current = Object.freeze([
+                ...deferredResultsRef.current,
+                Object.freeze({
+                  key: "deferred-" + turn.toString() + "-" + response.actionId,
+                  turn,
+                  title:
+                    proposalReviewDetails(response.proposal, committedDocument)
+                      ?.title ?? "Reviewed Local Edit",
+                  beforeDataUrl: reviewedPreview.dataUrl,
+                  afterDataUrl: prepared.dataUrl,
+                  verdict: outcomeEvaluation,
+                  document: committedDocument,
+                  revisionAfter: mutation.revisionAfter,
+                  command: latestCommand as object,
+                }),
+              ]);
+              setDeferredResults(deferredResultsRef.current);
+              resultEligibilityRef.current = null;
+              setResultVerdict(null);
+              setRememberKeptResult(false);
+              setResultConversation(null);
+              addTimeline("milestone-review-deferred", "ok", turn);
+              setStage("paused");
+              return;
+            }
             if (
               latestCommand &&
               mutation &&
@@ -2925,7 +3368,9 @@ export function AgentRunWorkspace({
               },
               capabilityGap: null,
               lintHints: [],
+              agentIntent,
             };
+            setResultVerdict(outcomeEvaluation);
             setRememberKeptResult(false);
             setResultConversation(Object.freeze(resultReview));
             setStage("paused");
@@ -3065,6 +3510,12 @@ export function AgentRunWorkspace({
     stopRequestedRef.current = false;
     invalidatePreviewAuthority();
     setResultConversation(null);
+    setResultVerdict(null);
+    // An explicit human Clear abandons the milestone review debt; the edits
+    // themselves stay in History and remain undoable there.
+    deferredResultsRef.current = [];
+    setDeferredResults([]);
+    pendingOperatorFeedbackRef.current = null;
     setRememberKeptResult(false);
     setTurns(0);
     setMutations(0);
@@ -3354,8 +3805,14 @@ export function AgentRunWorkspace({
     (runReceipt.journal.length > 0 || runReceipt.inspections.length > 0),
   );
   const hasGoal = goal.trim().length > 0;
+  /**
+   * ADR 0010 milestone gate: every deferred mutation still needs its exact
+   * Keep/Undo review before this run can finish into a new one.
+   */
+  const milestoneReviewBlocking = deferredResults.length > 0 && terminalStage;
   const canPrepare =
     !spatialGoal &&
+    !milestoneReviewBlocking &&
     companionReady &&
     executionAvailable &&
     !procedureRecoveryBlocksAcquisition &&
@@ -3417,15 +3874,17 @@ export function AgentRunWorkspace({
     selectRectReviewLiveRef.current = null;
     setGoal(nextGoal);
   };
-  const prepareReason = !companionReady
-    ? "Connect Gemini before preparing a preview."
-    : !executionAvailable
-      ? "Local automation is not ready yet."
-      : !hasGoal
-        ? "Describe the outcome you want to continue."
-        : !currentDocument || !actions
-          ? "Open or create a document before preparing an Agent Run preview."
-          : null;
+  const prepareReason = milestoneReviewBlocking
+    ? "Keep or undo each deferred edit in the milestone review before starting a new run."
+    : !companionReady
+      ? "Connect Gemini before preparing a preview."
+      : !executionAvailable
+        ? "Local automation is not ready yet."
+        : !hasGoal
+          ? "Describe the outcome you want to continue."
+          : !currentDocument || !actions
+            ? "Open or create a document before preparing an Agent Run preview."
+            : null;
   const latestTimeline = timeline[timeline.length - 1] ?? null;
   const busy =
     stage === "requesting" ||
@@ -3717,6 +4176,106 @@ export function AgentRunWorkspace({
     resultEligibilityRef.current = null;
     setResultConversation(null);
   }, [addTimeline, invalidatePreviewAuthority]);
+
+  /**
+   * ADR 0009 steering without teardown. The typed text is classified through
+   * the closed operator-feedback policy with the protocol's literal consent
+   * flag; a rejection surfaces only enum copy and resolves nothing. Consent is
+   * acknowledged exactly when this reviewed segment's provider-transfer
+   * consent was consumed and has not been broken since.
+   */
+  const submitOperatorFeedback = (text: string) => {
+    const segmentConsentAcknowledged =
+      previewTransferState === "sent-or-may-have-been-sent" &&
+      !stopRequestedRef.current;
+    const classified = classifyAgentOperatorFeedbackTurnV1(
+      segmentConsentAcknowledged
+        ? { text, consentAcknowledged: true }
+        : { text, consentAcknowledged: false },
+      { budget: AGENT_RUN_OPERATIONAL_BUDGET, turnsUsed: turns },
+    );
+    if (
+      classified.disposition !== "feedback-turn-allowed" ||
+      !classified.feedback
+    ) {
+      setFeedbackNotice(OPERATOR_FEEDBACK_COPY[classified.code]);
+      return;
+    }
+    pendingOperatorFeedbackRef.current = classified.feedback;
+    resolvePendingProposalReview("feedback");
+  };
+
+  const removeDeferredResult = (key: string) => {
+    deferredResultsRef.current = deferredResultsRef.current.filter(
+      (candidate) => candidate.key !== key,
+    );
+    setDeferredResults(deferredResultsRef.current);
+  };
+
+  const keepDeferredResult = (card: DeferredMilestoneResult) => {
+    removeDeferredResult(card.key);
+    addTimeline("result-kept", "ok", card.turn);
+  };
+
+  const undoDeferredResult = (card: DeferredMilestoneResult) => {
+    if (controllerRef.current || executionOwnerRef.current !== null) return;
+    const live = useEditorStore.getState();
+    const latest = live.history.undoStack[live.history.undoStack.length - 1];
+    if (
+      live.document !== card.document ||
+      live.document.revision !== card.revisionAfter ||
+      latest !== card.command
+    ) {
+      setCheckpointStatus(
+        "Undo is unavailable for this deferred edit because the exact history state changed. Undo later deferred edits first, or review History.",
+      );
+      return;
+    }
+    live.undo();
+    const after = useEditorStore.getState();
+    const undone =
+      after.document !== null &&
+      after.document.revision === card.revisionAfter - 1 &&
+      after.history.redoStack[after.history.redoStack.length - 1] ===
+        card.command;
+    // A checked human Undo is a hard run boundary: synchronously detach every
+    // provider/checkpoint authority so the reverted state can never be resent.
+    providerExecutionGenerationRef.current += 1;
+    runIdRef.current = null;
+    runGoalRef.current = null;
+    runDocumentRef.current = null;
+    runBindingsRef.current = null;
+    hydratedCheckpointRef.current = null;
+    interactiveCheckpointRef.current = null;
+    persistedCheckpointJournalRef.current = [];
+    checkpointEpochRef.current += 1;
+    checkpointDiffResultsRef.current = Object.freeze([]);
+    pendingCheckpointDiffRef.current = false;
+    checkpointBaselineDocumentRef.current = null;
+    mutationCheckpointRef.current = null;
+    localReviewRecoveryRef.current = null;
+    rejectedProposalRef.current = null;
+    resultEligibilityRef.current = null;
+    rendererRecoveryRequiredRef.current = false;
+    pauseRequestedRef.current = false;
+    stopRequestedRef.current = false;
+    invalidatePreviewAuthority();
+    setRendererRecoveryRequired(false);
+    removeDeferredResult(card.key);
+    setResultConversation(null);
+    setResultVerdict(null);
+    setStage("stopped");
+    if (undone) {
+      setCheckpointStatus(
+        "Reverted the deferred local edit. The prior run is closed; remaining deferred edits still need Keep or Undo.",
+      );
+      addTimeline("result-undone", "ok", card.turn);
+    } else {
+      setCheckpointStatus(
+        "The edit could not be verified as reverted. Review History before continuing.",
+      );
+    }
+  };
 
   const outputRuntime = useMemo<AgentOutputCoordinatorRuntime | null>(() => {
     if (!actions) return null;
@@ -4190,12 +4749,32 @@ export function AgentRunWorkspace({
               hasActiveLease={
                 executionOwner !== null || Boolean(controllerRef.current)
               }
+              documentId={currentDocument?.id}
+              runId={runIdRef.current ?? undefined}
+              onAllowlistChange={(state) => {
+                // ADR 0010: mirror the session allowlist so proposal review
+                // timing can consult it; never persisted, never authority.
+                allowlistStateRef.current = state;
+              }}
               onOpenProcedureSetup={() => selectWorkspaceTab("procedure")}
-              onTrustPolicyChange={() => {
+              onTrustPolicyChange={(change) => {
+                trustDialModeRef.current = change.availability.available
+                  ? change.requested
+                  : "review-every-change";
                 resolvePendingProposalReview("stop");
                 invalidatePreviewAuthority();
-                setResultConversation(null);
-                setStatusCode("profile-changed-recapture-required");
+                // Returning to review-every-change only tightens review
+                // timing; keep an already-surfaced result review card (its
+                // Keep/Undo re-verify exact objects live) instead of hiding
+                // required human attention behind the dial's auto-fallback.
+                const tightensToEveryChange =
+                  change.previous === "review-at-milestones" &&
+                  change.requested === "review-every-change";
+                if (!tightensToEveryChange) {
+                  setResultConversation(null);
+                  setResultVerdict(null);
+                  setStatusCode("trust-policy-changed-recapture-required");
+                }
               }}
             />
             {!spatialGoal ? (
@@ -4663,10 +5242,27 @@ export function AgentRunWorkspace({
                   </p>
                 </section>
               ) : null}
+              {pendingProposalReview.expectation ? (
+                <p
+                  className="mt-2 rounded border border-border bg-input p-2 text-[11px] leading-4 text-secondary"
+                  data-testid="agent-run-expectation"
+                >
+                  {pendingProposalReview.expectation.ok
+                    ? "Expects: " +
+                      expectationSummaryLine(
+                        pendingProposalReview.expectation.expectation,
+                      )
+                    : AGENT_OUTCOME_ASSERTION_COPY[
+                        pendingProposalReview.expectation.reasonCode
+                      ]}
+                </p>
+              ) : null}
               <AgentConversationThread
                 conversation={pendingProposalReview.conversation}
+                feedbackNotice={feedbackNotice}
                 onApprove={() => resolvePendingProposalReview("approve")}
                 onRevise={() => resolvePendingProposalReview("revise")}
+                onSendFeedback={submitOperatorFeedback}
                 onStop={() => {
                   stopRequestedRef.current = true;
                   resolvePendingProposalReview("stop");
@@ -4676,14 +5272,19 @@ export function AgentRunWorkspace({
             </>
           ) : null}
           {renderedResultConversation && !pendingProposalReview ? (
-            <AgentConversationThread
-              conversation={renderedResultConversation}
-              onKeepResult={() => {
-                void keepReviewedResult();
-              }}
-              onStop={stopOrClear}
-              onUndo={undoReviewedResult}
-            />
+            <>
+              <AgentConversationThread
+                conversation={renderedResultConversation}
+                onKeepResult={() => {
+                  void keepReviewedResult();
+                }}
+                onStop={stopOrClear}
+                onUndo={undoReviewedResult}
+              />
+              {resultVerdict ? (
+                <OutcomeVerdictBadge evaluation={resultVerdict} />
+              ) : null}
+            </>
           ) : null}
           {renderedResultConversation && !pendingProposalReview ? (
             <label className="mt-2 flex gap-2 rounded border border-border bg-panel p-2 text-[11px] leading-4 text-secondary">
@@ -4706,6 +5307,69 @@ export function AgentRunWorkspace({
                 IDs, pixels, previews, or receipts.
               </span>
             </label>
+          ) : null}
+          {deferredResults.length > 0 && !controllerRef.current ? (
+            <section
+              aria-label="Milestone review"
+              className="mt-2 rounded border border-accent/40 bg-panel p-3"
+            >
+              <h3 className="text-[12px] font-medium text-primary">
+                Milestone Review — Deferred Edits
+              </h3>
+              <p className="mt-1 text-[11px] leading-4 text-secondary">
+                These allowlisted non-destructive edits were applied with their
+                checkpoints and journal receipts, and their exact review was
+                deferred to this milestone. Keep or undo each edit before this
+                run can finish. Undo works newest first.
+              </p>
+              <ol className="mt-2 space-y-2">
+                {[...deferredResults].reverse().map((card) => (
+                  <li
+                    className="rounded border border-border bg-panel-raised p-3"
+                    key={card.key}
+                  >
+                    <p className="text-[12px] font-medium text-primary">
+                      Turn {card.turn} · {card.title}
+                    </p>
+                    <div className="mt-2 grid min-w-0 gap-2 sm:grid-cols-2">
+                      {card.beforeDataUrl ? (
+                        <img
+                          alt="Before local edit"
+                          className="aspect-video w-full rounded border border-border object-contain"
+                          src={card.beforeDataUrl}
+                        />
+                      ) : null}
+                      {card.afterDataUrl ? (
+                        <img
+                          alt="After local edit"
+                          className="aspect-video w-full rounded border border-border object-contain"
+                          src={card.afterDataUrl}
+                        />
+                      ) : null}
+                    </div>
+                    {card.verdict ? (
+                      <OutcomeVerdictBadge evaluation={card.verdict} />
+                    ) : null}
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <button
+                        className="focus-ring min-h-11 rounded bg-accent px-3 text-[12px] font-medium text-white hover:bg-accent-hover"
+                        onClick={() => keepDeferredResult(card)}
+                        type="button"
+                      >
+                        Keep Edit
+                      </button>
+                      <button
+                        className="focus-ring min-h-11 rounded border border-border bg-panel px-3 text-[12px] text-primary hover:bg-hover"
+                        onClick={() => undoDeferredResult(card)}
+                        type="button"
+                      >
+                        Undo Edit
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            </section>
           ) : null}
           {!spatialGoal &&
           statusCode !== "profile-changed-recapture-required" ? (
@@ -4854,8 +5518,11 @@ export function AgentRunWorkspace({
                         Until a new exact preview is prepared, the goal is
                         edited, you Stop, or this run ends, later turns may send
                         the displayed goal, provider-safe observations, and
-                        sanitized progress receipts. A fresh visual preview
-                        always requires fresh consent. This does not grant edit,
+                        sanitized progress receipts. If you type mid-run
+                        feedback on a proposal, your typed feedback text leaves
+                        the device to Gemini within this consented segment and
+                        consumes one turn. A fresh visual preview always
+                        requires fresh consent. This does not grant edit,
                         region, treatment, or UI authority.
                       </p>
                     </>
@@ -5111,16 +5778,36 @@ export function AgentRunWorkspace({
               statusCode === "companion-unavailable" ||
               statusCode === "companion-ready")
           ) ? (
-            <div
-              {...(latestTimeline?.outcome === "failed"
-                ? { role: "alert" as const }
-                : { "aria-live": "polite", role: "status" as const })}
-              className="mt-2 rounded border border-border bg-panel p-2 text-[11px] text-secondary"
-              data-agent-run-stage={stage}
-              data-agent-run-status-code={statusCode}
-            >
-              {statusMessage(statusCode)}
-            </div>
+            <>
+              <div
+                {...(latestTimeline?.outcome === "failed"
+                  ? { role: "alert" as const }
+                  : { "aria-live": "polite", role: "status" as const })}
+                className="mt-2 rounded border border-border bg-panel p-2 text-[11px] text-secondary"
+                data-agent-run-stage={stage}
+                data-agent-run-status-code={statusCode}
+                data-agent-run-stream-stage={
+                  streamStage && stage === "requesting" ? streamStage : undefined
+                }
+              >
+                {streamStage && stage === "requesting"
+                  ? STREAM_STAGE_COPY[streamStage]
+                  : statusMessage(statusCode)}
+              </div>
+              {agentSaysLive && stage === "requesting" ? (
+                <aside
+                  aria-label="Agent says"
+                  className="mt-2 min-w-0 border-l-2 border-border pl-3"
+                >
+                  <p className="text-[10px] font-medium uppercase tracking-wide text-muted">
+                    Agent says
+                  </p>
+                  <p className="mt-1 break-words text-[11px] italic leading-4 text-muted">
+                    {agentSaysLive}
+                  </p>
+                </aside>
+              ) : null}
+            </>
           ) : null}
           {hasRunReceipt && receiptMarkdown ? (
             <section
