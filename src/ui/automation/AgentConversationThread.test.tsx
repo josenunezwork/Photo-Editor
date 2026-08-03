@@ -49,11 +49,89 @@ describe("AgentConversationThread", () => {
     expect(screen.getByRole("button", { name: "Continue Fresh Segment" })).toBeTruthy();
   });
 
-  it("renders optional local before-and-after milestone thumbnails without widening the layout", () => {
+  it("renders model narration only inside the labeled Agent says block and renders nothing when absent", () => {
+    const withNarration: AgentConversationInputV1 = { ...conversation, agentIntent: "Slightly soften the portrait background." };
+    const { unmount } = render(<AgentConversationThread conversation={withNarration} onKeepResult={vi.fn()} />);
+    const block = screen.getByLabelText("Agent says");
+    expect(block.textContent).toContain("Slightly soften the portrait background.");
+    // Narration never enters headings, buttons, or status copy.
+    for (const heading of screen.getAllByRole("heading")) expect(heading.textContent).not.toContain("Slightly soften");
+    for (const button of screen.queryAllByRole("button")) expect(button.textContent).not.toContain("Slightly soften");
+    for (const status of screen.getAllByRole("status")) expect(status.textContent).not.toContain("Slightly soften");
+    unmount();
+    render(<AgentConversationThread conversation={conversation} onKeepResult={vi.fn()} />);
+    expect(screen.queryByLabelText("Agent says")).toBeNull();
+    expect(screen.queryByText("Agent says")).toBeNull();
+  });
+
+  it("renames the full-teardown action to Start Over and offers bounded reject-with-feedback on the proposal card only", async () => {
+    const user = userEvent.setup();
+    const sendFeedback = vi.fn();
+    const proposalReview: AgentConversationInputV1 = {
+      ...conversation,
+      state: { phase: "proposal-review", hydrated: false, actions: { approve: true, revise: true, stop: true, keepResult: false, revert: false, undo: false, continueFreshSegment: false } },
+    };
+    const { unmount } = render(<AgentConversationThread conversation={proposalReview} feedbackNotice={null} onApprove={vi.fn()} onRevise={vi.fn()} onSendFeedback={sendFeedback} onStop={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "Start Over" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Revise" })).toBeNull();
+    const input = screen.getByRole("textbox", { name: "Reject with feedback" }) as HTMLTextAreaElement;
+    expect(input.maxLength).toBe(500);
+    const submit = screen.getByRole("button", { name: "Send Feedback & Continue" }) as HTMLButtonElement;
+    expect(submit.disabled).toBe(true);
+    await user.type(input, "   ");
+    expect(submit.disabled).toBe(true);
+    await user.clear(input);
+    await user.type(input, "Prefer a subtler change.");
+    expect(submit.disabled).toBe(false);
+    await user.click(submit);
+    expect(sendFeedback).toHaveBeenCalledExactlyOnceWith("Prefer a subtler change.");
+    expect(screen.getByText(/Your typed feedback text leaves the device to Gemini within this consented segment/)).toBeTruthy();
+    unmount();
+    // The result card never offers the feedback channel even when the callback is passed.
+    render(<AgentConversationThread conversation={conversation} onKeepResult={vi.fn()} onSendFeedback={sendFeedback} />);
+    expect(screen.queryByRole("textbox", { name: "Reject with feedback" })).toBeNull();
+  });
+
+  it("surfaces the host's enum-driven feedback rejection copy as a status", () => {
+    const proposalReview: AgentConversationInputV1 = {
+      ...conversation,
+      capabilityGap: null,
+      state: { phase: "proposal-review", hydrated: false, actions: { approve: true, revise: true, stop: true, keepResult: false, revert: false, undo: false, continueFreshSegment: false } },
+    };
+    render(<AgentConversationThread conversation={proposalReview} feedbackNotice="No Gemini turns remain in this run for feedback." onApprove={vi.fn()} onSendFeedback={vi.fn()} />);
+    const notice = screen.getByText("No Gemini turns remain in this run for feedback.");
+    expect(notice.getAttribute("role")).toBe("status");
+  });
+
+  it("renders a before-and-after milestone through the diff viewer with the contract alt texts", () => {
     const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL5HgAAAABJRU5ErkJggg==";
-    render(<div className="w-[360px]"><AgentConversationThread conversation={{ ...conversation, milestone: { kind: "result-review", before: { dataUrl: png, alt: "Local before preview" }, after: { dataUrl: png, alt: "Local after preview" } } }} /></div>);
-    expect(screen.getByRole("img", { name: "Local before preview" })).toBeTruthy();
-    expect(screen.getByRole("img", { name: "Local after preview" })).toBeTruthy();
+    render(<div className="w-[360px]"><AgentConversationThread conversation={{ ...conversation, milestone: { kind: "result-review", before: { dataUrl: png, alt: "Before local edit" }, after: { dataUrl: png, alt: "After local edit" } } }} /></div>);
+    // The static two-up is replaced by the interactive comparator, keeping the
+    // exact contract alt texts for both rasters.
+    expect(screen.getByRole("heading", { name: "Checkpoint Visual Diff" })).toBeTruthy();
+    expect(screen.getByRole("img", { name: "Before local edit" })).toBeTruthy();
+    expect(screen.getByRole("img", { name: "After local edit" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Wipe" })).toBeTruthy();
+    // Without milestoneDiff evidence the heatmap mode stays unavailable.
+    expect((screen.getByRole("button", { name: "Heatmap" }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByRole("region", { name: "Agent Run Conversation" }).className).toMatch(/min-w-0/);
+  });
+
+  it("feeds the milestone diff heatmap and validated parameter captions into the comparator", async () => {
+    const user = userEvent.setup();
+    const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL5HgAAAABJRU5ErkJggg==";
+    render(<AgentConversationThread conversation={{ ...conversation, milestone: { kind: "result-review", before: { dataUrl: png, alt: "Before local edit" }, after: { dataUrl: png, alt: "After local edit" } } }} milestoneDiff={{ heatmapDataUrl: "data:image/png;base64,heat", parameterDeltas: [{ parameter: "opacityBps", afterValue: 6000 }], width: 4, height: 3 }} />);
+    expect(screen.getByText("Opacity: 60%")).toBeTruthy();
+    const heatmapButton = screen.getByRole("button", { name: "Heatmap" }) as HTMLButtonElement;
+    expect(heatmapButton.disabled).toBe(false);
+    await user.click(heatmapButton);
+    expect((screen.getByRole("img", { name: "Change heatmap" }) as HTMLImageElement).src).toContain("base64,heat");
+  });
+
+  it("keeps the plain thumbnail rendering for a single-image milestone", () => {
+    const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL5HgAAAABJRU5ErkJggg==";
+    render(<AgentConversationThread conversation={{ ...conversation, milestone: { kind: "exact-preview", before: null, after: { dataUrl: png, alt: "Exact reviewed preview" } } }} />);
+    expect(screen.getByRole("img", { name: "Exact reviewed preview" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Checkpoint Visual Diff" })).toBeNull();
   });
 });

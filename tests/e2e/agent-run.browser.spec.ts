@@ -2782,7 +2782,7 @@ test("keeps a mutating proposal inert until one approval and makes Revise requir
   await expect(
     conversation.getByRole("button", { name: "Approve" }),
   ).toBeVisible();
-  await conversation.getByRole("button", { name: "Revise" }).click();
+  await conversation.getByRole("button", { name: "Start Over" }).click();
   await expect(conversation).toHaveCount(0);
   const afterRevise = await page.evaluate(async () => {
     const editor = await import("/src/state/editorStore.ts");
