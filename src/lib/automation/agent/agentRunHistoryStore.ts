@@ -59,9 +59,10 @@ const GOAL_FORBIDDEN =
 /**
  * Structural bound applied to a whole entry before it is persisted and again
  * when it is read back. The byte cap is the contract; the node/string caps
- * keep canonicalization itself bounded on hostile stored data.
+ * keep canonicalization itself bounded on hostile stored data. Exported so
+ * history UI can canonicalize a stored entry's receipt under the same bound.
  */
-const ENTRY_CANONICAL_BUDGET: CanonicalJsonBudget = Object.freeze({
+export const AGENT_RUN_HISTORY_ENTRY_CANONICAL_BUDGET: CanonicalJsonBudget = Object.freeze({
   maxDepth: 16,
   maxNodes: 4_096,
   maxStringCodeUnits: 65_536,
@@ -216,7 +217,7 @@ function buildEntry(input: AgentRunHistoryAppendInputV1): EntryBuildResult {
     telemetry,
   };
   try {
-    canonicalStableJson(entry, ENTRY_CANONICAL_BUDGET);
+    canonicalStableJson(entry, AGENT_RUN_HISTORY_ENTRY_CANONICAL_BUDGET);
   } catch (error) {
     if (
       error instanceof AutomationCoreValidationError &&
@@ -269,7 +270,7 @@ function decodeStoredEntry(value: unknown): AgentRunHistoryEntryV1 | null {
     };
     // Re-apply the byte bound on read so a row edited out-of-band cannot
     // smuggle unbounded data back into the UI.
-    canonicalStableJson(entry, ENTRY_CANONICAL_BUDGET);
+    canonicalStableJson(entry, AGENT_RUN_HISTORY_ENTRY_CANONICAL_BUDGET);
     return entry;
   } catch {
     return null;
