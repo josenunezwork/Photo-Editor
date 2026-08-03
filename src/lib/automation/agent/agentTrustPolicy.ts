@@ -11,6 +11,12 @@ import {
   verifyAgentProcedureReviewPlanV3,
 } from "../procedure/agentProcedureExecutionContractV3";
 import { readExactDataRecord } from "./agentAuthorityProfile";
+import {
+  activeAgentOperationAllowlistClassesV1,
+  isAgentOperationClassAllowlistedV1,
+  type AgentOperationAllowlistScopeV1,
+  type AgentOperationAllowlistStateV1,
+} from "./agentOperationAllowlist";
 
 export const AGENT_TRUST_POLICY_VERSION = "agent-trust-policy-v1" as const;
 
@@ -74,10 +80,30 @@ const PROCEDURE_M = Object.freeze({
   description: "Use an exact locally compiled Procedure M schedule, with at most four checked-local mutations between reviews.",
 });
 
+/**
+ * ADR 0010 session-allowlist route to milestones. The run stays Interactive S
+ * with its full budget and per-mutation checkpoints; only the review timing
+ * of explicitly allowlisted non-destructive classes moves to the milestone.
+ */
+const INTERACTIVE_S_ALLOWLIST_MILESTONES = Object.freeze({
+  version: AGENT_TRUST_POLICY_VERSION,
+  mode: "review-at-milestones" as const,
+  profileId: "interactive-s" as const,
+  label: "Review At Milestones",
+  description: "Defer review of session-allowlisted non-destructive classes to the next milestone (segment end or budget exhaustion). Every other proposal is still reviewed immediately.",
+});
+
+/**
+ * ADR 0010 keeps this tier structurally unavailable: destructive, selection,
+ * spatial, export, and cross-document classes are exactly the ones that must
+ * remain review-every-change, so a tier that reviews only those while leaving
+ * everything else unreviewed has no admissible meaning under the allowlist
+ * model. Do not make this reachable.
+ */
 const DESTRUCTIVE_ONLY_REASON =
   "This project does not grant a destructive-only automation tier. Destructive changes still require exact local review.";
 const MILESTONE_REQUIRED_REASON =
-  "Review at milestones needs an exact locally compiled Procedure M schedule with checked-local milestones.";
+  "Review at milestones needs an exact locally compiled Procedure M schedule or at least one active session allowlist grant.";
 
 function unavailable(
   code: Extract<AgentTrustPolicyAvailabilityV1, { readonly available: false }> ["code"],
@@ -145,17 +171,38 @@ export async function procedureMilestoneEligibilityV1(
   );
 }
 
+/**
+ * ADR 0010 allowlist evidence: session-only, document-scoped state plus the
+ * exact scope it is being evaluated in. It is review-timing evidence only and
+ * cannot substitute for consent, preview, checkpoint, or witness machinery.
+ */
+export interface AgentTrustAllowlistEvidenceV1 {
+  readonly state: AgentOperationAllowlistStateV1;
+  readonly scope: AgentOperationAllowlistScopeV1;
+}
+
+export function hasActiveSessionAllowlistGrantV1(
+  evidence: AgentTrustAllowlistEvidenceV1 | undefined,
+): boolean {
+  if (!evidence) return false;
+  return activeAgentOperationAllowlistClassesV1(evidence.state, evidence.scope).length > 0;
+}
+
 export async function agentTrustPolicyAvailabilityV1(
   mode: AgentTrustModeV1,
   milestoneEvidence?: AgentTrustMilestoneEvidenceV1,
+  allowlistEvidence?: AgentTrustAllowlistEvidenceV1,
 ): Promise<AgentTrustPolicyAvailabilityV1> {
   if (mode === "review-every-change") return available(INTERACTIVE_S);
   if (mode === "review-destructive-only") {
+    // See the ADR 0010 note on DESTRUCTIVE_ONLY_REASON: never make this available.
     return unavailable("destructive-tier-unavailable", DESTRUCTIVE_ONLY_REASON);
   }
-  return (await procedureMilestoneEligibilityV1(milestoneEvidence))
-    ? available(PROCEDURE_M)
-    : unavailable("milestone-schedule-required", MILESTONE_REQUIRED_REASON);
+  if (await procedureMilestoneEligibilityV1(milestoneEvidence)) return available(PROCEDURE_M);
+  if (hasActiveSessionAllowlistGrantV1(allowlistEvidence)) {
+    return available(INTERACTIVE_S_ALLOWLIST_MILESTONES);
+  }
+  return unavailable("milestone-schedule-required", MILESTONE_REQUIRED_REASON);
 }
 
 /**
@@ -166,12 +213,36 @@ export async function changeAgentTrustPolicyV1(
   previous: AgentTrustModeV1,
   requested: AgentTrustModeV1,
   milestoneEvidence?: AgentTrustMilestoneEvidenceV1,
+  allowlistEvidence?: AgentTrustAllowlistEvidenceV1,
 ): Promise<AgentTrustPolicyChangeV1> {
   return Object.freeze({
     previous,
     requested,
-    availability: await agentTrustPolicyAvailabilityV1(requested, milestoneEvidence),
+    availability: await agentTrustPolicyAvailabilityV1(requested, milestoneEvidence, allowlistEvidence),
     invalidates: INVALIDATES,
     authorityGranted: false as const,
   });
+}
+
+export type AgentProposalReviewTimingV1 = "review-now" | "defer-to-milestone";
+
+/**
+ * The single ADR 0010 review-timing decision. Pure and fail-closed: review is
+ * deferred to the milestone ONLY when the dial sits at review-at-milestones
+ * AND the proposal's class holds a live, in-scope session allowlist grant.
+ * Every other input — unknown class, destructive/selection/spatial/export/
+ * cross-document class, expired or out-of-scope grant, any other dial
+ * position (including the unavailable destructive-only tier) — reviews now.
+ * Deferral never skips the per-mutation checkpoint or witness.
+ */
+export function evaluateAgentProposalReviewV1(
+  proposalClass: unknown,
+  allowlist: AgentOperationAllowlistStateV1 | null | undefined,
+  dialPosition: AgentTrustModeV1,
+  scope: AgentOperationAllowlistScopeV1,
+): AgentProposalReviewTimingV1 {
+  if (dialPosition !== "review-at-milestones") return "review-now";
+  return isAgentOperationClassAllowlistedV1(allowlist, proposalClass, scope)
+    ? "defer-to-milestone"
+    : "review-now";
 }
