@@ -2,6 +2,7 @@
 import {
   act,
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -103,6 +104,7 @@ function responseFor(
     readonly turn: number;
   },
   proposal: unknown,
+  extra: Record<string, unknown> = {},
 ) {
   return {
     actionDigest: "a".repeat(64),
@@ -114,7 +116,149 @@ function responseFor(
     runId: request.runId,
     turn: request.turn,
     version: "agent-run-v1",
+    ...extra,
   };
+}
+
+const LAYER_OPACITY_PROPOSAL = {
+  args: { layer: "layer-1", opacityBps: 5000 },
+  kind: "tool-call",
+  tool: "gimpshop.set_layer_properties",
+} as const;
+
+/**
+ * Executes a mocked checked commit exactly like a local executor: publish the
+ * successor document and its undoable command, identify the successor to the
+ * workspace, then return the typed committed receipt.
+ */
+function installCommittedExecution() {
+  localExecution.execute.mockImplementation(
+    async (input: {
+      readonly onCheckedDocumentSuccessor: (successor: Document) => void;
+    }) => {
+      const state = useEditorStore.getState();
+      const document = state.document as Document;
+      const successor = { ...document, revision: document.revision + 1 };
+      const command = {
+        label: "Agent edit",
+        do: () => {
+          useEditorStore.setState({ document: successor });
+        },
+        undo: () => {
+          useEditorStore.setState({ document });
+        },
+      };
+      useEditorStore.setState({
+        document: successor,
+        history: {
+          ...state.history,
+          undoStack: [...state.history.undoStack, command],
+          redoStack: [],
+        },
+      });
+      input.onCheckedDocumentSuccessor(successor);
+      return {
+        checkpoint: {},
+        kind: "committed",
+        priorCheckpointConsumed: false,
+        rendererAvailable: true,
+        revisionAfter: successor.revision,
+        revisionBefore: document.revision,
+      };
+    },
+  );
+}
+
+const EXPECTATION_LUMINANCE_INCREASE = JSON.stringify({
+  version: "agent-outcome-expectation-v1",
+  scope: "whole-image",
+  assertions: [
+    { metric: "luminance-p50", comparator: "increase", rangeBp: [100, 500] },
+  ],
+});
+
+/** Numeric-only inspection stub: before p50=1000, later reads p50=afterP50. */
+function inspectingCanvasActions(afterP50: number): CanvasActions {
+  const actions = canvasActions() as CanvasActions & {
+    inspectImage: ReturnType<typeof vi.fn>;
+  };
+  let reads = 0;
+  actions.inspectImage = vi.fn(async () => {
+    reads += 1;
+    return {
+      digest: "b".repeat(64),
+      metrics: {
+        "luminance-percentiles": {
+          p01: 100,
+          p50: reads === 1 ? 1000 : afterP50,
+          p99: 9000,
+        },
+      },
+      sampleCount: 4096,
+      scope: "document" as const,
+      version: "agent-image-inspection-v1" as const,
+    };
+  });
+  return actions;
+}
+
+/**
+ * Drives one full immediate-review mutation segment: goal, preview, consent,
+ * dispatch, Approve, checked commit, and the Applied — Review Result pause.
+ */
+async function runOneReviewedMutation(
+  user: ReturnType<typeof userEvent.setup>,
+) {
+  await prepareAndApprove(user);
+  await user.click(
+    screen.getByRole("button", { name: /Ask Gemini For A Proposal/i }),
+  );
+  await user.click(await screen.findByRole("button", { name: "Approve" }));
+  await waitFor(() => expect(localExecution.execute).toHaveBeenCalledOnce());
+  await screen.findByRole("heading", { name: "Applied — Review Result" });
+}
+
+/**
+ * Grants the Layer Properties session allowlist class through the dial's
+ * two-step gesture, then selects Review At Milestones.
+ */
+async function grantLayerPropertiesAndSelectMilestones(
+  user: ReturnType<typeof userEvent.setup>,
+) {
+  await user.click(screen.getByText("Run Settings & Privacy"));
+  await user.click(
+    screen.getByRole("button", {
+      name: "Allow Layer Properties until milestone review",
+    }),
+  );
+  await user.click(
+    screen.getByRole("button", { name: "Confirm allow Layer Properties" }),
+  );
+  const milestoneRadio = (await screen.findByRole("radio", {
+    name: /Review At Milestones/,
+  })) as HTMLInputElement;
+  await waitFor(() => expect(milestoneRadio.disabled).toBe(false));
+  await user.click(milestoneRadio);
+  await waitFor(() => expect(milestoneRadio.checked).toBe(true));
+}
+
+/** Re-consents the next segment and continues the paused run. */
+async function consentAndContinue(user: ReturnType<typeof userEvent.setup>) {
+  if (!screen.queryByTestId("agent-run-interactive-s-consent")) {
+    const prepare = screen.getByRole("button", {
+      name: /Prepare Exact Preview|Refresh Exact Preview/,
+    }) as HTMLButtonElement;
+    await waitFor(() => expect(prepare.disabled).toBe(false));
+    await user.click(prepare);
+  }
+  await user.click(
+    await screen.findByTestId("agent-run-interactive-s-consent"),
+  );
+  const run = screen.getByRole("button", {
+    name: /Review & Continue/,
+  }) as HTMLButtonElement;
+  await waitFor(() => expect(run.disabled).toBe(false));
+  await user.click(run);
 }
 
 function CanvasHarness({
@@ -716,7 +860,7 @@ describe("Agent Run operational authority", () => {
     await user.click(
       screen.getByRole("button", { name: /Ask Gemini For A Proposal/i }),
     );
-    const revise = await screen.findByRole("button", { name: "Revise" });
+    const revise = await screen.findByRole("button", { name: "Start Over" });
     expect(document.activeElement).toBe(
       screen.getByRole("heading", { name: "Change Layer Properties" }),
     );
@@ -845,4 +989,503 @@ describe("Agent Run operational authority", () => {
     expect(screen.queryByTestId("agent-run-interactive-s-consent")).toBeNull();
     expect(companion.requestTurn).not.toHaveBeenCalled();
   });
+
+  it("shows the closed stream stages and a live Agent says preview that finalizes into the proposal card", async () => {
+    const user = userEvent.setup();
+    installDocument();
+    const late = deferred<ReturnType<typeof responseFor>>();
+    let streamedRequest: Parameters<typeof responseFor>[0] | null = null;
+    companion.requestTurn.mockImplementation(
+      (
+        request: Parameters<typeof responseFor>[0],
+        options?: {
+          onStreamEvent?: (event: Record<string, unknown>) => void;
+        },
+      ) => {
+        streamedRequest = request;
+        options?.onStreamEvent?.({ kind: "status", seq: 1, stage: "preparing" });
+        options?.onStreamEvent?.({
+          kind: "status",
+          seq: 2,
+          stage: "request-sent",
+        });
+        options?.onStreamEvent?.({
+          kind: "intent-delta",
+          seq: 3,
+          text: "Raising",
+          intentSoFar: "Raising",
+        });
+        options?.onStreamEvent?.({
+          kind: "intent-delta",
+          seq: 4,
+          text: " exposure slightly.",
+          intentSoFar: "Raising exposure slightly.",
+        });
+        return late.promise;
+      },
+    );
+    renderWorkspace();
+
+    await prepareAndApprove(user);
+    await user.click(
+      screen.getByRole("button", { name: /Ask Gemini For A Proposal/i }),
+    );
+    expect(await screen.findByText("Request sent to Gemini…")).toBeTruthy();
+    const livePreview = await screen.findByLabelText("Agent says");
+    expect(livePreview.textContent).toContain("Raising exposure slightly.");
+    expect(localExecution.execute).not.toHaveBeenCalled();
+
+    await act(async () => {
+      late.resolve(
+        responseFor(streamedRequest!, LAYER_OPACITY_PROPOSAL, {
+          intent: "Raising exposure slightly.",
+        }),
+      );
+      await Promise.resolve();
+    });
+    const conversation = await screen.findByRole("region", {
+      name: "Agent Run Conversation",
+    });
+    expect(
+      within(conversation).getByLabelText("Agent says").textContent,
+    ).toContain("Raising exposure slightly.");
+    // The finalized card owns the narration; the live preview and stage copy
+    // are gone, and the narration never enters the proposal heading.
+    expect(screen.getAllByLabelText("Agent says")).toHaveLength(1);
+    expect(screen.queryByText("Request sent to Gemini…")).toBeNull();
+    expect(
+      screen.getByRole("heading", { name: "Change Layer Properties" })
+        .textContent,
+    ).not.toContain("Raising exposure");
+  }, 15000);
+
+  it("clears streamed narration through the existing recovery states when the turn fails closed", async () => {
+    const user = userEvent.setup();
+    installDocument();
+    let rejectLate: ((error: Error) => void) | undefined;
+    const latePromise = new Promise<never>((_resolve, reject) => {
+      rejectLate = reject;
+    });
+    companion.requestTurn.mockImplementation(
+      (
+        _request: unknown,
+        options?: {
+          onStreamEvent?: (event: Record<string, unknown>) => void;
+        },
+      ) => {
+        options?.onStreamEvent?.({
+          kind: "intent-delta",
+          seq: 1,
+          text: "Half a sentence",
+          intentSoFar: "Half a sentence",
+        });
+        return latePromise;
+      },
+    );
+    renderWorkspace();
+
+    await prepareAndApprove(user);
+    await user.click(
+      screen.getByRole("button", { name: /Ask Gemini For A Proposal/i }),
+    );
+    expect((await screen.findByLabelText("Agent says")).textContent).toContain(
+      "Half a sentence",
+    );
+    await act(async () => {
+      rejectLate?.(new Error("stream violated its closed grammar"));
+      await Promise.resolve();
+    });
+    await waitFor(() =>
+      expect(
+        screen.getAllByText(
+          "The local companion turn failed before a validated proposal was available.",
+        ).length,
+      ).toBeGreaterThan(0),
+    );
+    expect(screen.queryByLabelText("Agent says")).toBeNull();
+    expect(screen.queryByText("Half a sentence")).toBeNull();
+    expect(localExecution.execute).not.toHaveBeenCalled();
+  }, 15000);
+
+  it("continues a run with consented typed feedback as one ordinary turn instead of tearing it down", async () => {
+    const user = userEvent.setup();
+    installDocument();
+    companion.requestTurn.mockImplementation(
+      (request: Parameters<typeof responseFor>[0]) =>
+        Promise.resolve(responseFor(request, LAYER_OPACITY_PROPOSAL)),
+    );
+    renderWorkspace();
+
+    await user.type(
+      screen.getByRole("textbox", { name: "Agent Run goal" }),
+      "Set the active layer opacity to 50%.",
+    );
+    const prepare = screen.getByRole("button", {
+      name: "Prepare Exact Preview",
+    }) as HTMLButtonElement;
+    await waitFor(() => expect(prepare.disabled).toBe(false));
+    await user.click(prepare);
+    // The segment consent disclosure names typed feedback before anything is sent.
+    expect(
+      screen.getByText(
+        /your typed feedback text leaves the device to Gemini within this consented segment/i,
+      ),
+    ).toBeTruthy();
+    await user.click(
+      await screen.findByTestId("agent-run-interactive-s-consent"),
+    );
+    await user.click(
+      screen.getByRole("button", { name: /Ask Gemini For A Proposal/i }),
+    );
+    const feedbackInput = await screen.findByRole("textbox", {
+      name: "Reject with feedback",
+    });
+    await user.type(feedbackInput, "Prefer a subtler opacity change.");
+    await user.click(
+      screen.getByRole("button", { name: "Send Feedback & Continue" }),
+    );
+
+    await waitFor(
+      () => expect(companion.requestTurn).toHaveBeenCalledTimes(2),
+      { timeout: 6000 },
+    );
+    const secondRequest = companion.requestTurn.mock.calls[1]?.[0] as {
+      readonly turn: number;
+      readonly operatorFeedback?: {
+        readonly text: string;
+        readonly consentAcknowledged: boolean;
+      };
+    };
+    expect(secondRequest.turn).toBe(2);
+    expect(secondRequest.operatorFeedback).toEqual({
+      consentAcknowledged: true,
+      text: "Prefer a subtler opacity change.",
+    });
+    expect(
+      screen.getByText(
+        "Your typed feedback continues this run as the next Gemini turn. It consumed one turn and granted no edit authority.",
+      ),
+    ).toBeTruthy();
+    expect(localExecution.execute).not.toHaveBeenCalled();
+  }, 15000);
+
+  it("rejects malformed typed feedback locally with enum copy and keeps the proposal review pending", async () => {
+    const user = userEvent.setup();
+    installDocument();
+    companion.requestTurn.mockImplementation(
+      (request: Parameters<typeof responseFor>[0]) =>
+        Promise.resolve(responseFor(request, LAYER_OPACITY_PROPOSAL)),
+    );
+    renderWorkspace();
+
+    await prepareAndApprove(user);
+    await user.click(
+      screen.getByRole("button", { name: /Ask Gemini For A Proposal/i }),
+    );
+    const feedbackInput = (await screen.findByRole("textbox", {
+      name: "Reject with feedback",
+    })) as HTMLTextAreaElement;
+    fireEvent.change(feedbackInput, {
+      target: { value: "bad\u0007control-character feedback" },
+    });
+    await user.click(
+      screen.getByRole("button", { name: "Send Feedback & Continue" }),
+    );
+
+    expect(
+      await screen.findByText(
+        "Feedback must be plain text of 1–500 characters.",
+      ),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Approve" })).toBeTruthy();
+    expect(companion.requestTurn).toHaveBeenCalledOnce();
+    expect(localExecution.execute).not.toHaveBeenCalled();
+  }, 15000);
+
+  it.each([
+    ["pass", 1300, "Matched expectation"],
+    ["fail", 2000, "Did not match expectation — undo recommended"],
+  ] as const)(
+    "evaluates a proposal expectation to %s after the checked commit",
+    async (verdict, afterP50, badgeCopy) => {
+      const user = userEvent.setup();
+      installDocument();
+      installCommittedExecution();
+      companion.requestTurn.mockImplementation(
+        (request: Parameters<typeof responseFor>[0]) =>
+          Promise.resolve(
+            responseFor(request, LAYER_OPACITY_PROPOSAL, {
+              expectation: EXPECTATION_LUMINANCE_INCREASE,
+              intent: "Brighten the midtones slightly.",
+            }),
+          ),
+      );
+      renderWorkspace(inspectingCanvasActions(afterP50));
+
+      await prepareAndApprove(user);
+      await user.click(
+        screen.getByRole("button", { name: /Ask Gemini For A Proposal/i }),
+      );
+      const expectationLine = await screen.findByTestId(
+        "agent-run-expectation",
+      );
+      expect(expectationLine.textContent).toBe(
+        "Expects: luminance p50 increases 100–500 bp",
+      );
+      expect(
+        within(
+          screen.getByRole("region", { name: "Agent Run Conversation" }),
+        ).getByLabelText("Agent says").textContent,
+      ).toContain("Brighten the midtones slightly.");
+
+      await user.click(await screen.findByRole("button", { name: "Approve" }));
+      await screen.findByRole("heading", { name: "Applied — Review Result" });
+      const badge = await screen.findByText(badgeCopy);
+      expect(
+        badge
+          .closest("[data-agent-outcome-verdict]")
+          ?.getAttribute("data-agent-outcome-verdict"),
+      ).toBe(verdict);
+      // Advisory only: the exact human Keep/Undo review is still required.
+      expect(screen.getByRole("button", { name: "Keep Result" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();
+    },
+    15000,
+  );
+
+  it("marks an expectation Not verifiable when no local inspection receipt exists", async () => {
+    const user = userEvent.setup();
+    installDocument();
+    installCommittedExecution();
+    companion.requestTurn.mockImplementation(
+      (request: Parameters<typeof responseFor>[0]) =>
+        Promise.resolve(
+          responseFor(request, LAYER_OPACITY_PROPOSAL, {
+            expectation: EXPECTATION_LUMINANCE_INCREASE,
+          }),
+        ),
+    );
+    renderWorkspace();
+
+    await runOneReviewedMutation(user);
+    const badge = await screen.findByText("Not verifiable");
+    expect(
+      badge
+        .closest("[data-agent-outcome-verdict]")
+        ?.getAttribute("data-agent-outcome-verdict"),
+    ).toBe("unverifiable");
+    expect(screen.getByRole("button", { name: "Keep Result" })).toBeTruthy();
+  }, 15000);
+
+  it("defers allowlisted non-destructive review to the milestone and reverts through the exact Undo path", async () => {
+    const user = userEvent.setup();
+    const original = installDocument();
+    installCommittedExecution();
+    companion.requestTurn.mockImplementation(
+      (request: Parameters<typeof responseFor>[0]) =>
+        Promise.resolve(responseFor(request, LAYER_OPACITY_PROPOSAL)),
+    );
+    renderWorkspace();
+
+    await runOneReviewedMutation(user);
+    await grantLayerPropertiesAndSelectMilestones(user);
+    await consentAndContinue(user);
+
+    const milestoneReview = await screen.findByRole(
+      "region",
+      { name: "Milestone review" },
+      { timeout: 6000 },
+    );
+    // The allowlisted class executed without a second Approve pause.
+    expect(localExecution.execute).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+    expect(
+      within(milestoneReview).getByText(/Turn 2 · Change Layer Properties/),
+    ).toBeTruthy();
+    expect(
+      within(milestoneReview).getByRole("button", { name: "Keep Edit" }),
+    ).toBeTruthy();
+    expect(useEditorStore.getState().document?.revision).toBe(
+      original.revision + 2,
+    );
+
+    await user.click(
+      within(milestoneReview).getByRole("button", { name: "Undo Edit" }),
+    );
+    expect(
+      await screen.findByText(
+        /Reverted the deferred local edit. The prior run is closed/,
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("region", { name: "Milestone review" }),
+    ).toBeNull();
+    expect(useEditorStore.getState().document?.revision).toBe(
+      original.revision + 1,
+    );
+  }, 20000);
+
+  it("still stops every destructive proposal for review in milestone mode and blocks finishing until deferred edits resolve", async () => {
+    const user = userEvent.setup();
+    installDocument();
+    installCommittedExecution();
+    let dispatches = 0;
+    companion.requestTurn.mockImplementation(
+      (request: Parameters<typeof responseFor>[0]) => {
+        dispatches += 1;
+        return Promise.resolve(
+          responseFor(
+            request,
+            dispatches < 3
+              ? LAYER_OPACITY_PROPOSAL
+              : {
+                  args: { operation: "feather", radius: 12 },
+                  kind: "tool-call",
+                  tool: "gimpshop.manage_selection",
+                },
+          ),
+        );
+      },
+    );
+    renderWorkspace();
+
+    await runOneReviewedMutation(user);
+    await grantLayerPropertiesAndSelectMilestones(user);
+    await consentAndContinue(user);
+    await screen.findByRole(
+      "region",
+      { name: "Milestone review" },
+      { timeout: 6000 },
+    );
+
+    // Turn 3 proposes a selection change: never allowlistable, reviews now.
+    await consentAndContinue(user);
+    const details = await screen.findByRole(
+      "region",
+      { name: "Exact proposal review details" },
+      { timeout: 6000 },
+    );
+    expect(details.textContent).toMatch(/Change Selection/);
+    expect(screen.getByRole("button", { name: "Approve" })).toBeTruthy();
+    expect(localExecution.execute).toHaveBeenCalledTimes(2);
+
+    await user.click(
+      within(
+        screen.getByRole("region", { name: "Agent Run Conversation" }),
+      ).getByRole("button", { name: "Stop" }),
+    );
+    const milestoneReview = await screen.findByRole("region", {
+      name: "Milestone review",
+    });
+    const prepare = screen.getByRole("button", {
+      name: /Prepare Exact Preview|Refresh Exact Preview/,
+    }) as HTMLButtonElement;
+    await waitFor(() => expect(prepare.disabled).toBe(true));
+    expect(
+      screen.getByText(
+        "Keep or undo each deferred edit in the milestone review before starting a new run.",
+      ),
+    ).toBeTruthy();
+
+    await user.click(
+      within(milestoneReview).getByRole("button", { name: "Keep Edit" }),
+    );
+    expect(
+      screen.queryByRole("region", { name: "Milestone review" }),
+    ).toBeNull();
+    await waitFor(() => expect(prepare.disabled).toBe(false));
+  }, 25000);
+
+  it("auto-undoes a milestone-deferred mutation whose expectation failed and surfaces the review card", async () => {
+    const user = userEvent.setup();
+    const original = installDocument();
+    installCommittedExecution();
+    let dispatches = 0;
+    companion.requestTurn.mockImplementation(
+      (request: Parameters<typeof responseFor>[0]) => {
+        dispatches += 1;
+        return Promise.resolve(
+          responseFor(
+            request,
+            LAYER_OPACITY_PROPOSAL,
+            dispatches === 2
+              ? {
+                  expectation: EXPECTATION_LUMINANCE_INCREASE,
+                  intent: "Brighten the midtones slightly.",
+                }
+              : {},
+          ),
+        );
+      },
+    );
+    renderWorkspace(inspectingCanvasActions(2000));
+
+    await runOneReviewedMutation(user);
+    await grantLayerPropertiesAndSelectMilestones(user);
+    await consentAndContinue(user);
+
+    expect(
+      (
+        await screen.findAllByText(
+          "A deferred edit did not match its stated expectation, so it was reverted and stopped for your review. The run is closed.",
+          undefined,
+          { timeout: 6000 },
+        )
+      ).length,
+    ).toBeGreaterThan(0);
+    const badge = screen.getByText(
+      "Did not match expectation — undo recommended",
+    );
+    expect(
+      badge
+        .closest("[data-agent-outcome-verdict]")
+        ?.getAttribute("data-agent-outcome-verdict"),
+    ).toBe("fail");
+    // The failed deferred edit was reverted, never silently batched or kept.
+    expect(useEditorStore.getState().document?.revision).toBe(
+      original.revision + 1,
+    );
+    expect(
+      screen.queryByRole("region", { name: "Milestone review" }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("region", { name: "Agent Run Conversation" }),
+    ).toBeTruthy();
+    expect(localExecution.execute).toHaveBeenCalledTimes(2);
+  }, 20000);
+
+  it("visibly resets the trust dial to review-every-change when the document switch expires the allowlist", async () => {
+    const user = userEvent.setup();
+    installDocument();
+    installCommittedExecution();
+    companion.requestTurn.mockImplementation(
+      (request: Parameters<typeof responseFor>[0]) =>
+        Promise.resolve(responseFor(request, LAYER_OPACITY_PROPOSAL)),
+    );
+    renderWorkspace();
+
+    await runOneReviewedMutation(user);
+    await grantLayerPropertiesAndSelectMilestones(user);
+
+    act(() => {
+      useEditorStore.setState({
+        document: createBlankDocument(16, 16, "Other Document"),
+      });
+    });
+
+    const everyChange = (await screen.findByRole("radio", {
+      name: /Review Every Change/,
+    })) as HTMLInputElement;
+    await waitFor(() => expect(everyChange.checked).toBe(true));
+    expect(
+      await screen.findByText(
+        /Milestone review is no longer available for this session, so it returned to Review Every Change/,
+      ),
+    ).toBeTruthy();
+    const milestoneRadio = screen.getByRole("radio", {
+      name: /Review At Milestones/,
+    }) as HTMLInputElement;
+    expect(milestoneRadio.checked).toBe(false);
+    await waitFor(() => expect(milestoneRadio.disabled).toBe(true));
+  }, 20000);
 });

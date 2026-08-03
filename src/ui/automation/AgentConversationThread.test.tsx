@@ -49,6 +49,60 @@ describe("AgentConversationThread", () => {
     expect(screen.getByRole("button", { name: "Continue Fresh Segment" })).toBeTruthy();
   });
 
+  it("renders model narration only inside the labeled Agent says block and renders nothing when absent", () => {
+    const withNarration: AgentConversationInputV1 = { ...conversation, agentIntent: "Slightly soften the portrait background." };
+    const { unmount } = render(<AgentConversationThread conversation={withNarration} onKeepResult={vi.fn()} />);
+    const block = screen.getByLabelText("Agent says");
+    expect(block.textContent).toContain("Slightly soften the portrait background.");
+    // Narration never enters headings, buttons, or status copy.
+    for (const heading of screen.getAllByRole("heading")) expect(heading.textContent).not.toContain("Slightly soften");
+    for (const button of screen.queryAllByRole("button")) expect(button.textContent).not.toContain("Slightly soften");
+    for (const status of screen.getAllByRole("status")) expect(status.textContent).not.toContain("Slightly soften");
+    unmount();
+    render(<AgentConversationThread conversation={conversation} onKeepResult={vi.fn()} />);
+    expect(screen.queryByLabelText("Agent says")).toBeNull();
+    expect(screen.queryByText("Agent says")).toBeNull();
+  });
+
+  it("renames the full-teardown action to Start Over and offers bounded reject-with-feedback on the proposal card only", async () => {
+    const user = userEvent.setup();
+    const sendFeedback = vi.fn();
+    const proposalReview: AgentConversationInputV1 = {
+      ...conversation,
+      state: { phase: "proposal-review", hydrated: false, actions: { approve: true, revise: true, stop: true, keepResult: false, revert: false, undo: false, continueFreshSegment: false } },
+    };
+    const { unmount } = render(<AgentConversationThread conversation={proposalReview} feedbackNotice={null} onApprove={vi.fn()} onRevise={vi.fn()} onSendFeedback={sendFeedback} onStop={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "Start Over" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Revise" })).toBeNull();
+    const input = screen.getByRole("textbox", { name: "Reject with feedback" }) as HTMLTextAreaElement;
+    expect(input.maxLength).toBe(500);
+    const submit = screen.getByRole("button", { name: "Send Feedback & Continue" }) as HTMLButtonElement;
+    expect(submit.disabled).toBe(true);
+    await user.type(input, "   ");
+    expect(submit.disabled).toBe(true);
+    await user.clear(input);
+    await user.type(input, "Prefer a subtler change.");
+    expect(submit.disabled).toBe(false);
+    await user.click(submit);
+    expect(sendFeedback).toHaveBeenCalledExactlyOnceWith("Prefer a subtler change.");
+    expect(screen.getByText(/Your typed feedback text leaves the device to Gemini within this consented segment/)).toBeTruthy();
+    unmount();
+    // The result card never offers the feedback channel even when the callback is passed.
+    render(<AgentConversationThread conversation={conversation} onKeepResult={vi.fn()} onSendFeedback={sendFeedback} />);
+    expect(screen.queryByRole("textbox", { name: "Reject with feedback" })).toBeNull();
+  });
+
+  it("surfaces the host's enum-driven feedback rejection copy as a status", () => {
+    const proposalReview: AgentConversationInputV1 = {
+      ...conversation,
+      capabilityGap: null,
+      state: { phase: "proposal-review", hydrated: false, actions: { approve: true, revise: true, stop: true, keepResult: false, revert: false, undo: false, continueFreshSegment: false } },
+    };
+    render(<AgentConversationThread conversation={proposalReview} feedbackNotice="No Gemini turns remain in this run for feedback." onApprove={vi.fn()} onSendFeedback={vi.fn()} />);
+    const notice = screen.getByText("No Gemini turns remain in this run for feedback.");
+    expect(notice.getAttribute("role")).toBe("status");
+  });
+
   it("renders optional local before-and-after milestone thumbnails without widening the layout", () => {
     const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL5HgAAAABJRU5ErkJggg==";
     render(<div className="w-[360px]"><AgentConversationThread conversation={{ ...conversation, milestone: { kind: "result-review", before: { dataUrl: png, alt: "Local before preview" }, after: { dataUrl: png, alt: "Local after preview" } } }} /></div>);
