@@ -1972,6 +1972,30 @@ export function localAiCompanionPlugin(
               });
               return;
             }
+            // ADR 0009 NDJSON turn streaming. The stream commits only after
+            // the pre-dispatch JSON failure surface (403/415/400/429/503) is
+            // past, so streaming-unavailable clients and older browsers keep
+            // the blocking JSON reply unchanged. Live-evaluation turns stay
+            // blocking because their dispatch-count evidence rides response
+            // headers. Event grammar: {kind, seq} with seq contiguous from 1,
+            // at most 64 events, and exactly one final terminal event.
+            const wantsAgentStream =
+              liveEvalScenario === null &&
+              /(?:^|,)\s*application\/x-ndjson(?:\s*;|\s*$)/i.test(
+                String(request.headers.accept ?? ""),
+              );
+            let agentStreamSeq = 0;
+            const agentStreamEvent = (
+              event: Record<string, unknown>,
+            ): void => {
+              if (!wantsAgentStream || agentStreamSeq >= 64) return;
+              agentStreamSeq += 1;
+              ndjsonWrite(response, { ...event, seq: agentStreamSeq });
+            };
+            if (wantsAgentStream) {
+              ndjsonStart(response);
+              agentStreamEvent({ kind: "status", stage: "preparing" });
+            }
             let responder: ((request: unknown) => Promise<unknown>) | null =
               null;
             try {
@@ -1987,6 +2011,12 @@ export function localAiCompanionPlugin(
                   // The browser cannot select a model, profile, transport, or
                   // thinking level. Agent Runs always use the fixed reasoning
                   // route and perform exactly one collapsed provider turn here.
+                  // An ADR 0009 operator-feedback continuation rides this same
+                  // request shape as a conversation continuation over the
+                  // replayed journal state: the strict protocol parser proves
+                  // consent before any dispatch, the feedback consumes this one
+                  // ordinary turn, and it never adds provider requests, budget,
+                  // or authority.
                   responder = agentModules.responder({
                     apiKey,
                     signal,
@@ -2005,10 +2035,28 @@ export function localAiCompanionPlugin(
                     geminiDispatches += 1;
                     return responder!(providerRequest);
                   };
+                  // Streaming emits honest dispatch progress only: one
+                  // request-sent/provider-response pair per real provider
+                  // round trip, never provider text.
+                  const streamedResponder = async (
+                    providerRequest: unknown,
+                  ): Promise<unknown> => {
+                    agentStreamEvent({ kind: "status", stage: "request-sent" });
+                    const providerResponse = await responder!(providerRequest);
+                    agentStreamEvent({
+                      kind: "status",
+                      stage: "provider-response",
+                    });
+                    return providerResponse;
+                  };
                   return agentModules.runTurn({
                     request: body,
                     responder:
-                      liveEvalScenario === null ? responder : countedResponder,
+                      liveEvalScenario === null
+                        ? wantsAgentStream
+                          ? streamedResponder
+                          : responder
+                        : countedResponder,
                     route: {
                       model: LOCAL_AGENT_RUN_MODEL,
                       profile: LOCAL_AGENT_RUN_PROFILE,
@@ -2027,18 +2075,41 @@ export function localAiCompanionPlugin(
                   "Live evaluation Gemini dispatch count was outside the permitted range.",
                 );
               }
-              json(
-                response,
-                200,
-                { proposal },
-                liveEvalScenario === null
-                  ? undefined
-                  : {
-                      "x-gimpshop-eval-gemini-dispatches":
-                        geminiDispatches.toString(),
-                      "x-gimpshop-eval-transport": "gemini",
-                    },
-              );
+              if (wantsAgentStream) {
+                agentStreamEvent({ kind: "status", stage: "validating" });
+                // Deltas re-chunk the already-validated envelope intent on
+                // code-point boundaries so their concatenation is exactly the
+                // digest-bound string the browser re-verifies.
+                const streamedIntent = (
+                  proposal as { intent?: unknown } | null | undefined
+                )?.intent;
+                if (typeof streamedIntent === "string") {
+                  const codePoints = Array.from(streamedIntent);
+                  for (let index = 0; index < codePoints.length; index += 48) {
+                    agentStreamEvent({
+                      kind: "intent-delta",
+                      text: codePoints.slice(index, index + 48).join(""),
+                    });
+                  }
+                }
+                agentStreamEvent({ kind: "proposal", envelope: proposal });
+                agentStreamEvent({ kind: "terminal", outcome: "proposal" });
+                if (!response.destroyed && !response.writableEnded)
+                  response.end();
+              } else {
+                json(
+                  response,
+                  200,
+                  { proposal },
+                  liveEvalScenario === null
+                    ? undefined
+                    : {
+                        "x-gimpshop-eval-gemini-dispatches":
+                          geminiDispatches.toString(),
+                        "x-gimpshop-eval-transport": "gemini",
+                      },
+                );
+              }
             } catch (error) {
               const invalidProposal =
                 agentModules.turnError !== undefined &&
@@ -2058,19 +2129,28 @@ export function localAiCompanionPlugin(
                   ? undefined
                   : localAiCompanionProviderStatus(error),
               );
-              json(
-                response,
-                code === "invalid-plan"
-                  ? 422
-                  : code === "busy" || code === "rate-limited"
-                    ? 429
-                    : code === "cancelled"
-                      ? 499
-                      : code === "timeout"
-                        ? 504
-                        : 502,
-                { code, ready: true },
-              );
+              if (wantsAgentStream) {
+                // Streaming already committed a 200 header; the closed local
+                // code rides the single terminal event instead of an HTTP
+                // status, and the browser fails the turn closed on it.
+                agentStreamEvent({ code, kind: "terminal", outcome: "failure" });
+                if (!response.destroyed && !response.writableEnded)
+                  response.end();
+              } else {
+                json(
+                  response,
+                  code === "invalid-plan"
+                    ? 422
+                    : code === "busy" || code === "rate-limited"
+                      ? 429
+                      : code === "cancelled"
+                        ? 499
+                        : code === "timeout"
+                          ? 504
+                          : 502,
+                  { code, ready: true },
+                );
+              }
             } finally {
               if (responder !== null)
                 agentModules.disposeResponder?.(responder);

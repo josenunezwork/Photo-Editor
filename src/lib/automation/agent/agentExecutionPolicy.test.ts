@@ -5,6 +5,7 @@ import {
   agentProfileRequiresReviewAfterEveryMutationV1,
   AGENT_RUN_EXECUTION_PROFILE_V1,
   classifyAgentExecutionCall,
+  classifyAgentOperatorFeedbackTurnV1,
   validateAgentExecutionReceipt,
   type AgentExecutionPolicyOptions,
 } from './agentExecutionPolicy';
@@ -950,6 +951,33 @@ describe('agent execution policy', () => {
 
   it('recognizes explicit completion without granting an execution capability', () => {
     expect(classifyAgentExecutionCall({ name: 'gimpshop_complete', arguments: {} }, options())).toMatchObject({ code: 'completion', disposition: 'completion' });
+  });
+
+  it('rejects narration keys inside arguments so display text can never become authority', () => {
+    expect(classifyAgentExecutionCall({ name: 'gimpshop.manage_selection', arguments: { intent: 'Select everything', operation: 'select-all' } }, options({ goal: 'Select all.' }))).toMatchObject({
+      code: 'narration_not_authority', disposition: 'rejected',
+    });
+    expect(classifyAgentExecutionCall({ name: 'gimpshop.get_status', arguments: { expectation: '{"ok":true}' } }, options()).code).toBe('narration_not_authority');
+    expect(classifyAgentExecutionCall({ name: 'gimpshop.get_status', arguments: {} }, options()).code).toBe('allowed_read');
+  });
+
+  it('gates operator feedback on consent, plain bounded text, and the unchanged turn budget', () => {
+    const budget = { maxTurns: 8, maxMutations: 4, maxVisualObservations: 5 };
+    const feedback = { consentAcknowledged: true, text: 'Try a smaller change and keep the sky untouched.' };
+    const allowed = classifyAgentOperatorFeedbackTurnV1(feedback, { budget, turnsUsed: 3 });
+    expect(allowed).toMatchObject({ code: 'allowed_operator_feedback', disposition: 'feedback-turn-allowed' });
+    expect(allowed.feedback?.text).toBe(feedback.text);
+    expect(classifyAgentOperatorFeedbackTurnV1({ ...feedback, consentAcknowledged: false }, { budget, turnsUsed: 3 })).toMatchObject({
+      code: 'feedback_consent_required', disposition: 'rejected', feedback: null,
+    });
+    expect(classifyAgentOperatorFeedbackTurnV1({ text: feedback.text }, { budget, turnsUsed: 3 }).code).toBe('feedback_consent_required');
+    expect(classifyAgentOperatorFeedbackTurnV1('just a string', { budget, turnsUsed: 3 }).code).toBe('feedback_invalid');
+    expect(classifyAgentOperatorFeedbackTurnV1({ ...feedback, text: 'a'.repeat(501) }, { budget, turnsUsed: 3 }).code).toBe('feedback_invalid');
+    expect(classifyAgentOperatorFeedbackTurnV1({ ...feedback, text: '   ' }, { budget, turnsUsed: 3 }).code).toBe('feedback_invalid');
+    // Feedback consumes an ordinary provider turn: a run at its turn budget
+    // stays exhausted even for perfectly consented feedback.
+    expect(classifyAgentOperatorFeedbackTurnV1(feedback, { budget, turnsUsed: 8 }).code).toBe('feedback_turn_budget_exhausted');
+    expect(classifyAgentOperatorFeedbackTurnV1(feedback, { budget, turnsUsed: -1 }).code).toBe('feedback_turn_budget_exhausted');
   });
 
   it('requires a receipt to prove the exact document revision transition', () => {

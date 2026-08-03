@@ -33,7 +33,13 @@ import {
   type AgentResizeCanvasV1,
 } from './agentRecipeActions';
 import type { AutomationEditorStatus } from '../recipe/status';
-import { MAX_AGENT_RECIPE_STEPS_PER_PROPOSAL } from './agentRunProtocol';
+import {
+  MAX_AGENT_OPERATOR_FEEDBACK_CHARS,
+  MAX_AGENT_RECIPE_STEPS_PER_PROPOSAL,
+  parseAgentOperatorFeedbackV1,
+  type AgentOperatorFeedbackV1,
+  type AgentRunBudgetV1,
+} from './agentRunProtocol';
 import {
   automationToolCallFromUnknown,
   automationToolCallToAgentCommand,
@@ -74,6 +80,7 @@ export type AgentExecutionPolicyCode =
   | 'malformed_call'
   | 'unsupported_tool'
   | 'provider_authority_forbidden'
+  | 'narration_not_authority'
   | 'document_required'
   | 'stale_document'
   | 'stale_revision'
@@ -164,6 +171,7 @@ const MESSAGES: Record<AgentExecutionPolicyCode, string> = {
   malformed_call: 'The provider call is malformed.',
   unsupported_tool: 'This tool is not available to the agent loop.',
   provider_authority_forbidden: 'Provider confirmation and UI authority are not accepted.',
+  narration_not_authority: 'Model narration is display-only and can never appear inside an executable argument.',
   document_required: 'Open or create a document before running this edit.',
   stale_document: 'The proposed edit targets a different document.',
   stale_revision: 'The proposed edit is based on a stale document revision.',
@@ -1185,6 +1193,13 @@ function containsRegionalTerm(value: unknown, depth = 0): boolean {
 export function classifyAgentExecutionCall(value: unknown, options: AgentExecutionPolicyOptions): AgentExecutionPolicyResult {
   const parsed = automationToolCallFromUnknown(value);
   if (!parsed.toolCall) return result('rejected', 'malformed_call', null);
+  // ADR 0009: narration lives only on the response envelope. Inside an
+  // executable call it is rejected outright so display text can never be
+  // replayed as a parameter, target, or annotation of a local edit.
+  if (Object.prototype.hasOwnProperty.call(parsed.toolCall.arguments, 'intent')
+    || Object.prototype.hasOwnProperty.call(parsed.toolCall.arguments, 'expectation')) {
+    return result('rejected', 'narration_not_authority', null);
+  }
   const canonicalName = automationCanonicalToolName(parsed.toolCall.name);
   if (canonicalName === 'gimpshop.complete' || parsed.toolCall.name === 'gimpshop_complete') {
     return result('completion', 'completion', { ...parsed.toolCall, name: 'gimpshop.complete' });
@@ -1406,6 +1421,64 @@ export function classifyAgentExecutionCall(value: unknown, options: AgentExecuti
     return result('local-region-review-required', 'local_region_review_required', call);
   }
   return result('capability-gap', 'capability_gap', call);
+}
+
+export type AgentOperatorFeedbackPolicyCodeV1 =
+  | 'allowed_operator_feedback'
+  | 'feedback_consent_required'
+  | 'feedback_invalid'
+  | 'feedback_turn_budget_exhausted';
+
+const OPERATOR_FEEDBACK_MESSAGES: Record<AgentOperatorFeedbackPolicyCodeV1, string> = {
+  allowed_operator_feedback: 'This operator feedback may continue the run as the next provider turn.',
+  feedback_consent_required: 'Operator feedback is new outbound content; acknowledge the consent scope before it can be sent.',
+  feedback_invalid: `Operator feedback must be plain text of 1–${MAX_AGENT_OPERATOR_FEEDBACK_CHARS} characters.`,
+  feedback_turn_budget_exhausted: 'No provider turns remain in this run for operator feedback.',
+};
+
+export interface AgentOperatorFeedbackPolicyResultV1 {
+  readonly code: AgentOperatorFeedbackPolicyCodeV1;
+  readonly disposition: 'feedback-turn-allowed' | 'rejected';
+  readonly feedback: AgentOperatorFeedbackV1 | null;
+  readonly message: string;
+}
+
+/**
+ * ADR 0009 operator-feedback gate. Feedback continues a run instead of
+ * tearing it down, but it consumes an ordinary provider turn within the
+ * unchanged Interactive S budget, never consumes or grants mutation or
+ * visual-observation budget, and adds no authority: local policy still
+ * proves every edit against the reviewed goal, not against this text.
+ */
+export function classifyAgentOperatorFeedbackTurnV1(
+  value: unknown,
+  context: { readonly budget: AgentRunBudgetV1; readonly turnsUsed: number },
+): AgentOperatorFeedbackPolicyResultV1 {
+  const feedbackResult = (
+    code: AgentOperatorFeedbackPolicyCodeV1,
+    feedback: AgentOperatorFeedbackV1 | null = null,
+  ): AgentOperatorFeedbackPolicyResultV1 => Object.freeze({
+    code,
+    disposition: code === 'allowed_operator_feedback' ? 'feedback-turn-allowed' as const : 'rejected' as const,
+    feedback,
+    message: OPERATOR_FEEDBACK_MESSAGES[code],
+  });
+  if (!Number.isSafeInteger(context.turnsUsed) || context.turnsUsed < 0 || context.turnsUsed >= context.budget.maxTurns) {
+    return feedbackResult('feedback_turn_budget_exhausted');
+  }
+  const feedback = parseAgentOperatorFeedbackV1(value);
+  if (feedback) return feedbackResult('allowed_operator_feedback', feedback);
+  // Name only the consent omission distinctly; every other malformation is a
+  // single closed invalid code. Both stay rejected.
+  const candidate = value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+  if (candidate
+    && candidate.consentAcknowledged !== true
+    && parseAgentOperatorFeedbackV1({ consentAcknowledged: true, text: candidate.text }) !== null) {
+    return feedbackResult('feedback_consent_required');
+  }
+  return feedbackResult('feedback_invalid');
 }
 
 /** Validates that a local receipt proves the expected document mutation. */
