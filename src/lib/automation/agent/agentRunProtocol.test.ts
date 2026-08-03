@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  AGENT_RUN_PROFILE, AGENT_RUN_PROTOCOL_VERSION, MAX_AGENT_MUTATIONS, MAX_AGENT_TURNS, MAX_AGENT_VISUAL_OBSERVATIONS, canonicalStableJson, fingerprintAgentObservationV1,
+  AGENT_RUN_PROFILE, AGENT_RUN_PROTOCOL_VERSION, MAX_AGENT_EXPECTATION_BYTES, MAX_AGENT_INTENT_CHARS, MAX_AGENT_MUTATIONS, MAX_AGENT_OPERATOR_FEEDBACK_CHARS, MAX_AGENT_TURNS, MAX_AGENT_VISUAL_OBSERVATIONS, canonicalStableJson, fingerprintAgentObservationV1,
   agentJournalHasPostMutationVisualEvidenceV1,
-  parseAgentImageInspectionResultV1, parseAgentProposalV1, parseAgentTurnRequestV1, parseAgentTurnResponseV1, proposalConsumesMutationV1,
-  proposalConsumesVisualBudgetV1,
+  parseAgentExpectationV1, parseAgentImageInspectionResultV1, parseAgentOperatorFeedbackV1, parseAgentProposalV1, parseAgentTurnRequestV1, parseAgentTurnResponseV1, proposalConsumesMutationV1,
+  proposalConsumesVisualBudgetV1, sanitizeAgentIntentV1,
 } from './agentRunProtocol';
 
 const hash = 'a'.repeat(64);
@@ -222,6 +222,64 @@ describe('agent run protocol', () => {
     expect(agentJournalHasPostMutationVisualEvidenceV1([mutation])).toBe(false);
     expect(agentJournalHasPostMutationVisualEvidenceV1([mutation, visual])).toBe(true);
     expect(agentJournalHasPostMutationVisualEvidenceV1([visual, mutation])).toBe(false);
+  });
+  it('keeps every ADR 0004 budget number identical under the ADR 0009 additions', () => {
+    expect(MAX_AGENT_TURNS).toBe(8);
+    expect(MAX_AGENT_MUTATIONS).toBe(4);
+    expect(MAX_AGENT_VISUAL_OBSERVATIONS).toBe(5);
+    expect(MAX_AGENT_INTENT_CHARS).toBe(280);
+    expect(MAX_AGENT_EXPECTATION_BYTES).toBe(1024);
+    expect(MAX_AGENT_OPERATOR_FEEDBACK_CHARS).toBe(500);
+  });
+  it('sanitizes display-only intent narration and fails closed on empty or oversized text', () => {
+    expect(sanitizeAgentIntentV1('Check the current\u202e contrast')).toBe('Check the current contrast');
+    expect(sanitizeAgentIntentV1('  Verify \n the   result  ')).toBe('Verify the result');
+    expect(sanitizeAgentIntentV1('\u200b\u200b\u202e')).toBeNull();
+    expect(sanitizeAgentIntentV1('   ')).toBeNull();
+    expect(sanitizeAgentIntentV1('a'.repeat(MAX_AGENT_INTENT_CHARS + 1))).toBeNull();
+    expect(sanitizeAgentIntentV1('a'.repeat(MAX_AGENT_INTENT_CHARS))).toBe('a'.repeat(MAX_AGENT_INTENT_CHARS));
+    expect(sanitizeAgentIntentV1(42)).toBeNull();
+    expect(sanitizeAgentIntentV1('')).toBeNull();
+    expect(sanitizeAgentIntentV1('lone surrogate \ud800')).toBeNull();
+  });
+  it('accepts only bounded well-formed plain-JSON expectation strings', () => {
+    expect(parseAgentExpectationV1('{"metric":"contrast","predicted":{"p01ToP99":4500}}')).toBe('{"metric":"contrast","predicted":{"p01ToP99":4500}}');
+    expect(parseAgentExpectationV1('"' + 'a'.repeat(MAX_AGENT_EXPECTATION_BYTES - 2) + '"')).not.toBeNull();
+    expect(parseAgentExpectationV1('"' + 'a'.repeat(MAX_AGENT_EXPECTATION_BYTES - 1) + '"')).toBeNull();
+    expect(parseAgentExpectationV1('not json')).toBeNull();
+    expect(parseAgentExpectationV1('')).toBeNull();
+    expect(parseAgentExpectationV1(7)).toBeNull();
+    expect(parseAgentExpectationV1('{"lone":"\ud800"')).toBeNull();
+  });
+  it('carries operator feedback only with the literal consent acknowledgement', () => {
+    const feedback = { consentAcknowledged: true, text: 'Focus on the sky; keep the boat unchanged.' };
+    expect(parseAgentOperatorFeedbackV1(feedback)).toEqual(feedback);
+    expect(parseAgentOperatorFeedbackV1({ ...feedback, consentAcknowledged: false })).toBeNull();
+    expect(parseAgentOperatorFeedbackV1({ ...feedback, consentAcknowledged: 'true' })).toBeNull();
+    expect(parseAgentOperatorFeedbackV1({ text: feedback.text })).toBeNull();
+    expect(parseAgentOperatorFeedbackV1({ ...feedback, text: 'a'.repeat(MAX_AGENT_OPERATOR_FEEDBACK_CHARS + 1) })).toBeNull();
+    expect(parseAgentOperatorFeedbackV1({ ...feedback, text: 'bidi \u202e attack' })).toBeNull();
+    expect(parseAgentOperatorFeedbackV1({ ...feedback, text: '   ' })).toBeNull();
+    expect(parseAgentTurnRequestV1({ ...request, operatorFeedback: feedback })?.operatorFeedback).toEqual(feedback);
+    expect(parseAgentTurnRequestV1({ ...request, operatorFeedback: { ...feedback, consentAcknowledged: false } })).toBeNull();
+    expect(parseAgentTurnRequestV1({ ...request, operatorFeedback: { text: feedback.text } })).toBeNull();
+    expect(parseAgentTurnRequestV1(request)?.operatorFeedback).toBeUndefined();
+  });
+  it('accepts only canonical sanitized narration on a turn response', () => {
+    const response = { version: AGENT_RUN_PROTOCOL_VERSION, runId: 'run-1', turn: 1, model: 'gemini', profile: AGENT_RUN_PROFILE, proposal: { kind: 'finish', outcomeCode: 'completed' }, actionId: 'action-1', actionDigest: hash, basedOnObservationDigest: 'b'.repeat(64) };
+    expect(parseAgentTurnResponseV1({ ...response, intent: 'Check contrast before finishing' })?.intent).toBe('Check contrast before finishing');
+    expect(parseAgentTurnResponseV1({ ...response, intent: ' padded ' })).toBeNull();
+    expect(parseAgentTurnResponseV1({ ...response, intent: 'bidi\u202etext' })).toBeNull();
+    expect(parseAgentTurnResponseV1({ ...response, intent: '' })).toBeNull();
+    expect(parseAgentTurnResponseV1({ ...response, expectation: '{"revisionDelta":0}' })?.expectation).toBe('{"revisionDelta":0}');
+    expect(parseAgentTurnResponseV1({ ...response, expectation: 'not json' })).toBeNull();
+    expect(parseAgentTurnResponseV1({ ...response, intent: 'local-doc-1' }, 'local-doc-1')).toBeNull();
+    expect(parseAgentTurnResponseV1(response)?.intent).toBeUndefined();
+  });
+  it('rejects narration keys inside executable tool-call arguments', () => {
+    expect(parseAgentProposalV1({ kind: 'tool-call', tool: 'gimpshop.manage_selection', args: { operation: 'select-all', intent: 'select everything' } })).toBeNull();
+    expect(parseAgentProposalV1({ kind: 'tool-call', tool: 'gimpshop.get_status', args: { expectation: '{"ok":true}' } })).toBeNull();
+    expect(parseAgentProposalV1({ kind: 'tool-call', tool: 'gimpshop.apply_recipe', args: { steps: [{ action: 'denoise', type: 'apply-photo-action', intent: 'smuggled' }] } })).toBeNull();
   });
   it('never accepts a response that echoes the local document id', () => {
     const response = { version: AGENT_RUN_PROTOCOL_VERSION, runId: 'run-1', turn: 1, model: 'gemini', profile: AGENT_RUN_PROFILE, proposal: { kind: 'finish', outcomeCode: 'completed' }, actionId: 'action-1', actionDigest: hash, basedOnObservationDigest: 'b'.repeat(64) };
