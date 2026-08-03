@@ -209,6 +209,64 @@ describe('Agent Run local companion browser boundary', () => {
     await expect(attempt(response())).resolves.toMatchObject({ actionDigest: FINISH_ACTION_DIGEST, model: 'gemini-3.6-flash' });
   });
 
+  it('accepts canonical ADR 0009 narration only when the narration-domain digest binds it', async () => {
+    const proposal = { kind: 'finish', outcomeCode: 'completed' } as const;
+    const narration = { expectation: '{"revisionDelta":0}', intent: 'Finish: the requested edit is verified' };
+    const actionDigest = (await fingerprintAgentResponseCorrelationV2(proposal, undefined, narration)).actionDigest;
+    const attempt = async (overrides: Record<string, unknown>) => requestAgentCompanionTurn(request, {
+      documentRef, fetcher: async () => new Response(JSON.stringify({ proposal: response(overrides) })), locationRef,
+    });
+    await expect(attempt({ actionDigest, expectation: narration.expectation, intent: narration.intent }))
+      .resolves.toMatchObject({ actionDigest, expectation: narration.expectation, intent: narration.intent });
+    // The same narration atop the narration-free V1 digest is a substitution.
+    await expect(attempt({ expectation: narration.expectation, intent: narration.intent })).rejects.toMatchObject({ code: 'invalid-response' });
+    await expect(attempt({ actionDigest, intent: narration.intent })).rejects.toMatchObject({ code: 'invalid-response' });
+  });
+
+  it('keeps a narration-free proposal on the established byte-identical V1 digest', async () => {
+    const received = await requestAgentCompanionTurn(request, {
+      documentRef, fetcher: async () => new Response(JSON.stringify({ proposal: response() })), locationRef,
+    });
+    expect(received.actionDigest).toBe(FINISH_ACTION_DIGEST);
+    expect('intent' in received).toBe(false);
+    expect('expectation' in received).toBe(false);
+  });
+
+  it('rejects oversized, dirty, and non-canonical narration fail-closed at the browser boundary', async () => {
+    const attempt = async (overrides: Record<string, unknown>) => requestAgentCompanionTurn(request, {
+      documentRef, fetcher: async () => new Response(JSON.stringify({ proposal: response(overrides) })), locationRef,
+    });
+    await expect(attempt({ intent: 'a'.repeat(281) })).rejects.toMatchObject({ code: 'invalid-response' });
+    await expect(attempt({ intent: 'Adjust\u202e the layer' })).rejects.toMatchObject({ code: 'invalid-response' });
+    await expect(attempt({ intent: ' padded, so not canonical ' })).rejects.toMatchObject({ code: 'invalid-response' });
+    await expect(attempt({ intent: '\u200b\u200b' })).rejects.toMatchObject({ code: 'invalid-response' });
+    await expect(attempt({ expectation: 'not json' })).rejects.toMatchObject({ code: 'invalid-response' });
+    await expect(attempt({ expectation: '"' + 'a'.repeat(1023) + '"' })).rejects.toMatchObject({ code: 'invalid-response' });
+  });
+
+  it('serializes consented operator feedback for the companion turn round-trip', async () => {
+    const feedbackRequest = { ...request, operatorFeedback: { consentAcknowledged: true, text: 'Prefer the milder of the two corrections.' } };
+    expect(parseAgentTurnRequestV1(feedbackRequest)).not.toBeNull();
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ proposal: response() })));
+    await expect(requestAgentCompanionTurn(feedbackRequest, { documentRef, fetcher, locationRef })).resolves.toMatchObject({ actionId: 'action-local', proposal: { kind: 'finish' } });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    const [, init] = fetcher.mock.calls[0] as unknown as [URL, RequestInit];
+    expect(JSON.parse(String(init.body)).operatorFeedback).toEqual({ consentAcknowledged: true, text: 'Prefer the milder of the two corrections.' });
+  });
+
+  it('rejects operator feedback without acknowledged consent locally before any dispatch', async () => {
+    const fetcher = vi.fn();
+    for (const operatorFeedback of [
+      { consentAcknowledged: false, text: 'steer without consent' },
+      { text: 'steer without consent' },
+      { consentAcknowledged: true, text: '' },
+      { consentAcknowledged: true, text: 'x'.repeat(501) },
+    ]) {
+      await expect(requestAgentCompanionTurn({ ...request, operatorFeedback }, { documentRef, fetcher: fetcher as never, locationRef })).rejects.toMatchObject({ code: 'invalid-request' });
+    }
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
   it('keeps a digest-verified recipe action exact when an inherited numeric setter tries to replace it', async () => {
     const proposal = {
       args: { steps: [{ action: 'denoise', type: 'apply-photo-action' }] },
