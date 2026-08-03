@@ -11,7 +11,7 @@ import {
 } from './agentAdjustment';
 import { resolveAgentLayerHandleV1, type AgentLayerBindingV1 } from './agentDocumentGraph';
 import { AutomationExecutionGate } from '../recipe/executionGate';
-import { executeExactAgentDocumentCommand } from './agentExactStoreCommand';
+import { executeExactAgentDocumentCommand, type ExactAgentPublication } from './agentExactStoreCommand';
 
 export const AGENT_ADJUSTMENT_EXECUTION_CODES = [
   'committed',
@@ -51,6 +51,7 @@ export interface ExecuteAgentAddAdjustmentOptionsV1 {
   readonly assertActive?: () => boolean;
   /** Optional cancellation source for callers that already own an AbortController. */
   readonly signal?: AbortSignal;
+  readonly onExactPublication?: (publication: ExactAgentPublication) => void;
 }
 
 function frozen<T extends object>(properties: T): Readonly<T> {
@@ -177,6 +178,7 @@ export async function executeAgentAddAdjustmentV1(
     gate: options.gate,
     signal: options.signal,
     assertActive: options.assertActive,
+    onExactPublication: options.onExactPublication,
     rejectionCodes: ['revision-changed', 'handle-invalid', 'target-locked', 'target-incompatible', 'selection-active'] as const,
     build: (before) => {
       const currentBindingFailure = resolvedDocumentBinding(before, documentBinding);

@@ -1263,6 +1263,14 @@ async function planningModules(server: {
       value: unknown,
       summary: ProcedureSkillCompanionRequestV1['summary'],
     ) => unknown | null,
+    parseProcedureSkillProviderResponse: procedureSkillCompanion.parseProcedureSkillCompanionProviderResponseV1 as (
+      value: unknown,
+      summary: ProcedureSkillCompanionRequestV1['summary'],
+    ) => unknown | null,
+    createProcedureSkillProviderRequest: procedureSkillCompanion.createProcedureSkillProviderRequestV1 as (
+      request: ProcedureSkillCompanionRequestV1,
+      model: string,
+    ) => unknown,
   };
 }
 
@@ -1362,6 +1370,14 @@ async function regionSuggestionModules(server: {
     parseRequest: companion.parseRegionSuggestionCompanionRequest as (
       value: unknown,
     ) => Promise<unknown | null>,
+    createProviderRequest: companion.createLocalRegionSuggestionProviderRequest as (value: {
+      model: string;
+      previewDataUrl: string;
+      query: string;
+    }) => unknown,
+    parseProviderResponse: companion.parseRegionSuggestionCompanionProviderResponseV1 as (
+      value: unknown,
+    ) => { callId: string; outcome: unknown; responseId: string | null } | null,
   };
 }
 
@@ -1697,18 +1713,8 @@ export function localAiCompanionPlugin(
             try {
               const result = await planningGate.run({ deadlineMs: Math.min(planningDeadlineMs, 15_000), request, response }, async (signal) => {
                 responder = modules.geminiResponder({ apiKey, signal, thinkingLevel: "minimal" });
-                const providerResult = await responder({
-                  input: [{ role: "user", content: [{ type: "input_text", text: `Reviewed goal:\n${skillRequest.goal}\n\nProvider-safe skill summary:\n${JSON.stringify(skillRequest.summary)}` }] }],
-                  instructions: "Return exactly one gimpshop_submit_procedure_skill_assignments function call. Use only refs present in the supplied summary. Return applicability applicable or not-applicable and scalar assignments only. Do not request, infer, or mention titles, names, identifiers, documents, pixels, bindings, authority, execution, or other fields.",
-                  max_output_tokens: 512, model: modules.defaultModel, parallel_tool_calls: false, store: false,
-                  tool_choice: "required", tools: [{ type: "function", strict: true, name: "gimpshop_submit_procedure_skill_assignments", description: "Submit scalar parameter advice only.", parameters: { type: "object", additionalProperties: false, required: ["applicability", "assignments"], properties: { applicability: { type: "string", enum: ["applicable", "not-applicable"] }, assignments: { type: "array", maxItems: 16, items: { type: "object", additionalProperties: false, required: ["ref", "value"], properties: { ref: { type: "string" }, value: {} } } } } } }],
-                });
-                const root = providerResult && typeof providerResult === "object" ? providerResult as { output?: unknown[] } : null;
-                const calls = root && Array.isArray(root.output) ? root.output.filter((item) => item && typeof item === "object" && (item as { type?: unknown }).type === "function_call") : [];
-                if (calls.length !== 1 || (calls[0] as { name?: unknown }).name !== "gimpshop_submit_procedure_skill_assignments") throw new Error("Invalid Procedure skill advice.");
-                const raw = (calls[0] as { arguments?: unknown }).arguments;
-                let adviceWire: unknown = null; try { adviceWire = typeof raw === "string" ? JSON.parse(raw) : raw; } catch { /* closed below */ }
-                const advice = modules.parseProcedureSkillResponse(adviceWire, skillRequest.summary);
+                const providerResult = await responder(modules.createProcedureSkillProviderRequest(skillRequest, modules.defaultModel));
+                const advice = modules.parseProcedureSkillProviderResponse(providerResult, skillRequest.summary);
                 if (!advice) throw new Error("Invalid Procedure skill advice.");
                 return advice as Record<string, unknown>;
               });
@@ -2156,30 +2162,12 @@ export function localAiCompanionPlugin(
                   });
                   // No local identifiers, names, source hashes, project data, or
                   // preview digest reaches Gemini: one generic image + query only.
-                  const providerResponse = await responder({
-                    input: [
-                      {
-                        role: "user",
-                        content: [
-                          {
-                            type: "input_image",
-                            image_url: preview.dataUrl,
-                            detail: "low",
-                          },
-                          { type: "input_text", text: regionRequest.query },
-                        ],
-                      },
-                    ],
-                    instructions: REGION_SUGGESTION_PROMPT,
-                    max_output_tokens: 512,
+                  const providerResponse = await responder(regionModules.createProviderRequest({
                     model: modules.defaultModel,
-                    tool_choice: "required",
-                    tools: [localRegionSuggestionTool()],
-                  });
-                  const terminal =
-                    parseLocalRegionSuggestionProviderResponse(
-                      providerResponse,
-                    );
+                    previewDataUrl: preview.dataUrl as string,
+                    query: regionRequest.query as string,
+                  }));
+                  const terminal = regionModules.parseProviderResponse(providerResponse);
                   if (!terminal)
                     throw new Error("Invalid region suggestion proposal.");
                   const binding = regionRequest.binding as Record<

@@ -1,19 +1,35 @@
-import { Minimize2, PanelsLeftRight, RefreshCw, X } from 'lucide-react';
-import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
+import { Minimize2, PanelsLeftRight, RefreshCw, X } from "lucide-react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type PointerEvent,
+  type RefObject,
+} from "react";
 
-import { CanvasView } from '@/ui/canvas/CanvasView';
-import { CONTEXTUAL_ACTION_BAR_PORTAL_ID } from '@/ui/canvas/ContextualActionBar';
-import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
-import { AutomationBridge } from '@/app/AutomationBridge';
-import { AutomationJobCoordinatorProvider } from '@/app/AutomationJobCoordinatorProvider';
-import { EditorCommandRegistryProvider } from '@/ui/automation/EditorCommandRegistry';
-import { PanelDock } from '@/ui/layout/PanelDock';
-import { MenuBar } from '@/ui/layout/MenuBar';
-import { StatusBar } from '@/ui/layout/StatusBar';
-import { Toolbar } from '@/ui/layout/Toolbar';
-import { ToolOptionsBar } from '@/ui/layout/ToolOptionsBar';
-import { DocumentTabStrip } from '@/ui/layout/DocumentTabStrip';
-import { ConfirmDialog, Dialog, IconButton, Tooltip, TooltipProvider } from '@/ui/primitives';
+import { CanvasView } from "@/ui/canvas/CanvasView";
+import { CONTEXTUAL_ACTION_BAR_PORTAL_ID } from "@/ui/canvas/ContextualActionBar";
+import { CanvasActionsProvider } from "@/ui/canvas/CanvasActionsContext";
+import { AutomationBridge } from "@/app/AutomationBridge";
+import { AutomationJobCoordinatorProvider } from "@/app/AutomationJobCoordinatorProvider";
+import { EditorCommandRegistryProvider } from "@/ui/automation/EditorCommandRegistry";
+import { PanelDock } from "@/ui/layout/PanelDock";
+import { MenuBar } from "@/ui/layout/MenuBar";
+import { StatusBar } from "@/ui/layout/StatusBar";
+import { Toolbar } from "@/ui/layout/Toolbar";
+import { ToolOptionsBar } from "@/ui/layout/ToolOptionsBar";
+import { DocumentTabStrip } from "@/ui/layout/DocumentTabStrip";
+import {
+  ConfirmDialog,
+  Dialog,
+  IconButton,
+  Tooltip,
+  TooltipProvider,
+} from "@/ui/primitives";
 import {
   PANEL_DOCK_DEFAULT_WIDTH,
   PANEL_DOCK_KEYBOARD_LARGE_STEP,
@@ -28,26 +44,38 @@ import {
   panelDockRestoreLabel,
   panelDockRestoreTooltip,
   type AutomationPanelCommand,
-} from '@/lib/panelDock';
-import { reloadForServiceWorkerUpdate, useServiceWorkerUpdateStore } from '@/lib/swUpdate';
-import { isAutomationWorkspaceTarget } from '@/lib/keymap';
-import { useEditorStore, type AutomationIsolationQuarantine } from '@/state/editorStore';
+} from "@/lib/panelDock";
+import {
+  reloadForServiceWorkerUpdate,
+  useServiceWorkerUpdateStore,
+} from "@/lib/swUpdate";
+import { isAutomationWorkspaceTarget } from "@/lib/keymap";
+import {
+  useEditorStore,
+  type AutomationIsolationQuarantine,
+} from "@/state/editorStore";
 
 const AutomationWorkspaceHost = lazy(async () => ({
-  default: (await import('@/app/AutomationWorkspaceHost')).AutomationWorkspaceHost,
+  default: (await import("@/app/AutomationWorkspaceHost"))
+    .AutomationWorkspaceHost,
 }));
 
 // Keep the local-only Agent Run marker out of static builds as well as the
 // workspace chunk itself. The privacy artifact inspection treats this marker
 // as proof that Agent Run reached a static client artifact.
 const agentRunFocusSelector = __LOCAL_AGENT_RUNS__
-  ? '[data-' + 'agent-run-primary-action]:not(:disabled), #agent-run-goal'
-  : '';
+  ? "[data-" + "agent-run-primary-action]:not(:disabled), #agent-run-goal"
+  : "";
 
-export const AUTOMATION_ISOLATION_GUARD_CLASS = 'pointer-events-none fixed inset-0 z-30 flex items-end justify-center bg-black/20 p-4';
+export const AUTOMATION_ISOLATION_GUARD_CLASS =
+  "pointer-events-none fixed inset-0 z-30 flex items-end justify-center bg-black/20 p-4";
 export const reloadRecoveryPage = (): void => window.location.reload();
 
-export function recoveryDialogSurfaceStyle(viewportWidth: number, viewportHeight: number, rootZoom = 1): CSSProperties {
+export function recoveryDialogSurfaceStyle(
+  viewportWidth: number,
+  viewportHeight: number,
+  rootZoom = 1,
+): CSSProperties {
   const zoom = Number.isFinite(rootZoom) && rootZoom > 0 ? rootZoom : 1;
   const margin = 12 / zoom;
   return {
@@ -55,8 +83,10 @@ export function recoveryDialogSurfaceStyle(viewportWidth: number, viewportHeight
     maxHeight: Math.max(0, viewportHeight / zoom - margin * 2),
   };
 }
-export function shouldBlockAutomationIsolationKey(event: Pick<globalThis.KeyboardEvent, 'key' | 'target'>): boolean {
-  return event.key !== 'Tab' && !isAutomationWorkspaceTarget(event.target);
+export function shouldBlockAutomationIsolationKey(
+  event: Pick<globalThis.KeyboardEvent, "key" | "target">,
+): boolean {
+  return event.key !== "Tab" && !isAutomationWorkspaceTarget(event.target);
 }
 
 /**
@@ -74,8 +104,12 @@ export function shouldRestoreRecoveryReloadFocus(
 }
 
 export function AppShell() {
-  const automationDocumentIsolationActive = useEditorStore((state) => state.automationDocumentIsolationActive);
-  const automationIsolationQuarantine = useEditorStore((state) => state.automationIsolationQuarantine);
+  const automationDocumentIsolationActive = useEditorStore(
+    (state) => state.automationDocumentIsolationActive,
+  );
+  const automationIsolationQuarantine = useEditorStore(
+    (state) => state.automationIsolationQuarantine,
+  );
   const showPanels = useEditorStore((state) => state.showPanels);
   const panelWidth = useEditorStore((state) => state.panelWidth);
   const setPanelWidth = useEditorStore((state) => state.setPanelWidth);
@@ -83,11 +117,17 @@ export function AppShell() {
   const zenMode = useEditorStore((state) => state.zenMode);
   const setZenMode = useEditorStore((state) => state.setZenMode);
   const hubOpen = useEditorStore((state) => state.hubOpen);
-  const activeEssentialPanel = useEditorStore((state) => state.activeEssentialPanel);
+  const activeEssentialPanel = useEditorStore(
+    (state) => state.activeEssentialPanel,
+  );
   const collapsedPanels = useEditorStore((state) => state.collapsedPanels);
   const narrowWorkspace = useNarrowPanelDockWorkspace();
   const [narrowPanelSheetOpen, setNarrowPanelSheetOpen] = useState(false);
-  const [pendingNarrowAutomationCommand, setPendingNarrowAutomationCommand] = useState<Extract<AutomationPanelCommand, 'focus' | 'show'> | null>(null);
+  const [narrowPanelSheetContext, setNarrowPanelSheetContext] = useState<
+    "agent-run" | "automation" | "inspector"
+  >("inspector");
+  const [pendingNarrowAutomationCommand, setPendingNarrowAutomationCommand] =
+    useState<Extract<AutomationPanelCommand, "focus" | "show"> | null>(null);
   const appChromeRef = useRef<HTMLDivElement | null>(null);
   const narrowPanelTriggerRef = useRef<HTMLButtonElement | null>(null);
   const deliveringNarrowAutomationCommandRef = useRef(false);
@@ -98,6 +138,7 @@ export function AppShell() {
   useEffect(() => {
     if (!narrowWorkspace) {
       setNarrowPanelSheetOpen(false);
+      setNarrowPanelSheetContext("inspector");
     }
   }, [narrowWorkspace]);
 
@@ -111,7 +152,12 @@ export function AppShell() {
 
     if (!showPanels) {
       setNarrowPanelSheetOpen(false);
+      setNarrowPanelSheetContext("inspector");
     } else if (!previous) {
+      // Store-driven panel visibility is a generic inspector action. Do not
+      // reopen a previously closed automation context just because the dock
+      // became visible again.
+      setNarrowPanelSheetContext("inspector");
       setNarrowPanelSheetOpen(true);
     }
   }, [narrowWorkspace, showPanels]);
@@ -145,20 +191,37 @@ export function AppShell() {
       }
 
       const detail = event instanceof CustomEvent ? event.detail : null;
-      if (!isAutomationPanelCommandEventDetail(detail) || (detail.command !== 'focus' && detail.command !== 'show')) {
+      if (
+        !isAutomationPanelCommandEventDetail(detail) ||
+        (detail.command !== "focus" && detail.command !== "show")
+      ) {
         return;
       }
 
       setPendingNarrowAutomationCommand(detail.command);
+      setNarrowPanelSheetContext(
+        detail.command === "focus" ? "agent-run" : "automation",
+      );
       setNarrowPanelSheetOpen(true);
     };
 
-    window.addEventListener(AUTOMATION_PANEL_COMMAND_EVENT, receiveAutomationPanelCommand);
-    return () => window.removeEventListener(AUTOMATION_PANEL_COMMAND_EVENT, receiveAutomationPanelCommand);
+    window.addEventListener(
+      AUTOMATION_PANEL_COMMAND_EVENT,
+      receiveAutomationPanelCommand,
+    );
+    return () =>
+      window.removeEventListener(
+        AUTOMATION_PANEL_COMMAND_EVENT,
+        receiveAutomationPanelCommand,
+      );
   }, [narrowWorkspace]);
 
   useEffect(() => {
-    if (!narrowWorkspace || !narrowPanelSheetOpen || !pendingNarrowAutomationCommand) {
+    if (
+      !narrowWorkspace ||
+      !narrowPanelSheetOpen ||
+      !pendingNarrowAutomationCommand
+    ) {
       return;
     }
 
@@ -184,18 +247,19 @@ export function AppShell() {
     }
 
     if (
-      automationDocumentIsolationActive
-      || chrome.dataset.documentTabsBusy === 'true'
+      automationDocumentIsolationActive ||
+      chrome.dataset.documentTabsBusy === "true"
     ) {
-      chrome.setAttribute('inert', '');
+      chrome.setAttribute("inert", "");
     } else {
-      chrome.removeAttribute('inert');
+      chrome.removeAttribute("inert");
     }
   }, [automationDocumentIsolationActive]);
 
   const closeNarrowPanelSheet = () => {
     setPendingNarrowAutomationCommand(null);
     setNarrowPanelSheetOpen(false);
+    setNarrowPanelSheetContext("inspector");
   };
 
   return (
@@ -204,86 +268,105 @@ export function AppShell() {
         <AutomationJobCoordinatorProvider>
           <AutomationBridge />
           <TooltipProvider>
-          <div
-            className="app-chrome grid h-full w-full overflow-hidden bg-app text-primary"
-            data-hub-open={hubOpen ? 'true' : 'false'}
-            data-automation-isolated={automationDocumentIsolationActive ? 'true' : 'false'}
-            ref={appChromeRef}
-            style={{
-              // Hub takes precedence over zen: MenuBar stays as the one global header
-              // (topbar row), everything else collapses to the full-bleed workspace.
-              gridTemplateRows: hubOpen
-                ? 'var(--topbar-h) minmax(0, 1fr)'
-                : zenMode
-                  ? 'minmax(0, 1fr)'
-                  : 'var(--topbar-h) var(--optionsbar-h) minmax(0, 1fr) var(--statusbar-h)',
-            }}
-          >
-            <a
-              className="focus-ring absolute left-3 top-2 z-50 -translate-y-16 rounded border border-accent bg-panel px-3 py-1.5 text-[12px] font-medium text-primary shadow-xl shadow-black/30 transition-transform duration-150 ease-pro focus:translate-y-0"
-              href="#canvas-workspace"
-            >
-              Skip to canvas
-            </a>
-            {/* Keep MenuBar mounted in Zen mode so the shared command registry remains available to agents. In the hub it is the one persistent global header, so it renders even when zen is also set. */}
-            <div className={zenMode && !hubOpen ? 'hidden' : 'contents'}>
-              <MenuBar />
-            </div>
-            {zenMode || hubOpen ? null : <ToolOptionsBar />}
-            <main
-              className="relative grid min-h-0 min-w-0 w-full overflow-hidden border-y border-strong"
+            <div
+              className="app-chrome grid h-full w-full overflow-hidden bg-app text-primary"
+              data-hub-open={hubOpen ? "true" : "false"}
+              data-automation-isolated={
+                automationDocumentIsolationActive ? "true" : "false"
+              }
+              ref={appChromeRef}
               style={{
-                gridTemplateColumns: zenMode || hubOpen
-                  ? 'minmax(0, 1fr)'
-                  : narrowWorkspace
-                    ? 'var(--toolbar-w) minmax(0, 1fr)'
-                  : showPanels
-                    ? 'var(--toolbar-w) minmax(0, 1fr) 4px ' + panelWidth.toString() + 'px'
-                    : 'var(--toolbar-w) minmax(0, 1fr) 0px',
+                // Hub takes precedence over zen: MenuBar stays as the one global header
+                // (topbar row), everything else collapses to the full-bleed workspace.
+                gridTemplateRows: hubOpen
+                  ? "var(--topbar-h) minmax(0, 1fr)"
+                  : zenMode
+                    ? "minmax(0, 1fr)"
+                    : "var(--topbar-h) var(--optionsbar-h) minmax(0, 1fr) var(--statusbar-h)",
               }}
             >
-              {zenMode || hubOpen ? null : <Toolbar />}
-              <div className="flex min-h-0 min-w-0 flex-col overflow-hidden">
-                {zenMode || hubOpen ? null : <DocumentTabStrip />}
-                <CanvasView />
+              <a
+                className="focus-ring absolute left-3 top-2 z-50 -translate-y-16 rounded border border-accent bg-panel px-3 py-1.5 text-[12px] font-medium text-primary shadow-xl shadow-black/30 transition-transform duration-150 ease-pro focus:translate-y-0"
+                href="#canvas-workspace"
+              >
+                Skip to canvas
+              </a>
+              {/* Keep MenuBar mounted in Zen mode so the shared command registry remains available to agents. In the hub it is the one persistent global header, so it renders even when zen is also set. */}
+              <div className={zenMode && !hubOpen ? "hidden" : "contents"}>
+                <MenuBar />
               </div>
-              <div
-                className="pointer-events-none absolute inset-0 z-20"
-                id={CONTEXTUAL_ACTION_BAR_PORTAL_ID}
-              />
-              {hubOpen ? null : zenMode ? (
-                <ZenModeChrome onExit={() => setZenMode(false)} />
-              ) : narrowWorkspace ? (
-                showPanels ? (
+              {zenMode || hubOpen ? null : <ToolOptionsBar />}
+              <main
+                className="relative grid min-h-0 min-w-0 w-full overflow-hidden border-y border-strong"
+                style={{
+                  gridTemplateColumns:
+                    zenMode || hubOpen
+                      ? "minmax(0, 1fr)"
+                      : narrowWorkspace
+                        ? "var(--toolbar-w) minmax(0, 1fr)"
+                        : showPanels
+                          ? "var(--toolbar-w) minmax(0, 1fr) 4px " +
+                            panelWidth.toString() +
+                            "px"
+                          : "var(--toolbar-w) minmax(0, 1fr) 0px",
+                }}
+              >
+                {zenMode || hubOpen ? null : <Toolbar />}
+                <div className="flex min-h-0 min-w-0 flex-col overflow-hidden">
+                  {zenMode || hubOpen ? null : <DocumentTabStrip />}
+                  <CanvasView />
+                </div>
+                <div
+                  className="pointer-events-none absolute inset-0 z-20"
+                  id={CONTEXTUAL_ACTION_BAR_PORTAL_ID}
+                />
+                {hubOpen ? null : zenMode ? (
+                  <ZenModeChrome onExit={() => setZenMode(false)} />
+                ) : narrowWorkspace ? (
+                  showPanels ? (
+                    <>
+                      <NarrowPanelDockOpenButton
+                        buttonRef={narrowPanelTriggerRef}
+                        onClick={() => {
+                          setNarrowPanelSheetContext("inspector");
+                          setNarrowPanelSheetOpen(true);
+                        }}
+                        open={narrowPanelSheetOpen}
+                      />
+                      <NarrowPanelDockSheet
+                        context={narrowPanelSheetContext}
+                        onClose={closeNarrowPanelSheet}
+                        open={narrowPanelSheetOpen}
+                        triggerRef={narrowPanelTriggerRef}
+                      />
+                    </>
+                  ) : (
+                    <PanelDockRestoreButton onClick={togglePanels} />
+                  )
+                ) : showPanels ? (
                   <>
-                    <NarrowPanelDockOpenButton
-                      buttonRef={narrowPanelTriggerRef}
-                      onClick={() => setNarrowPanelSheetOpen(true)}
-                      open={narrowPanelSheetOpen}
+                    <PanelDockResizeHandle
+                      onWidthChange={setPanelWidth}
+                      panelWidth={panelWidth}
                     />
-                    <NarrowPanelDockSheet
-                      onClose={closeNarrowPanelSheet}
-                      open={narrowPanelSheetOpen}
-                      triggerRef={narrowPanelTriggerRef}
-                    />
+                    <PanelDock />
                   </>
                 ) : (
                   <PanelDockRestoreButton onClick={togglePanels} />
-                )
-              ) : showPanels ? (
-                <>
-                  <PanelDockResizeHandle onWidthChange={setPanelWidth} panelWidth={panelWidth} />
-                  <PanelDock />
-                </>
-              ) : (
-                <PanelDockRestoreButton onClick={togglePanels} />
-              )}
-            </main>
-            {zenMode || hubOpen ? null : <StatusBar />}
-            <ServiceWorkerUpdateBanner />
-          </div>
-          <AutomationIsolationGuard active={automationDocumentIsolationActive && !automationIsolationQuarantine} />
-          <AutomationRecoveryGuard quarantine={automationIsolationQuarantine} />
+                )}
+              </main>
+              {zenMode || hubOpen ? null : <StatusBar />}
+              <ServiceWorkerUpdateBanner />
+            </div>
+            <AutomationIsolationGuard
+              active={
+                automationDocumentIsolationActive &&
+                !automationIsolationQuarantine
+              }
+            />
+            <AutomationRecoveryGuard
+              quarantine={automationIsolationQuarantine}
+            />
           </TooltipProvider>
           {automationIsolationQuarantine ? null : (
             <Suspense fallback={null}>
@@ -296,11 +379,17 @@ export function AppShell() {
   );
 }
 
-function AutomationRecoveryGuard({ quarantine }: { quarantine: AutomationIsolationQuarantine | null }) {
+function AutomationRecoveryGuard({
+  quarantine,
+}: {
+  quarantine: AutomationIsolationQuarantine | null;
+}) {
   const [confirmReload, setConfirmReload] = useState(false);
   const reloadButtonRef = useRef<HTMLButtonElement>(null);
   const restoreReloadFocusRef = useRef(false);
-  const [surfaceStyle, setSurfaceStyle] = useState<CSSProperties>(() => recoverySurfaceStyleFromWindow());
+  const [surfaceStyle, setSurfaceStyle] = useState<CSSProperties>(() =>
+    recoverySurfaceStyleFromWindow(),
+  );
 
   const handleConfirmReloadOpenChange = (open: boolean) => {
     if (open) restoreReloadFocusRef.current = true;
@@ -308,7 +397,14 @@ function AutomationRecoveryGuard({ quarantine }: { quarantine: AutomationIsolati
   };
 
   useEffect(() => {
-    if (!shouldRestoreRecoveryReloadFocus(confirmReload, restoreReloadFocusRef.current, quarantine !== null)) return;
+    if (
+      !shouldRestoreRecoveryReloadFocus(
+        confirmReload,
+        restoreReloadFocusRef.current,
+        quarantine !== null,
+      )
+    )
+      return;
 
     const frame = window.requestAnimationFrame(() => {
       restoreReloadFocusRef.current = false;
@@ -320,13 +416,16 @@ function AutomationRecoveryGuard({ quarantine }: { quarantine: AutomationIsolati
   useEffect(() => {
     if (!quarantine) return;
     const update = () => setSurfaceStyle(recoverySurfaceStyleFromWindow());
-    window.addEventListener('resize', update);
-    window.visualViewport?.addEventListener('resize', update);
+    window.addEventListener("resize", update);
+    window.visualViewport?.addEventListener("resize", update);
     const observer = new MutationObserver(update);
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style'] });
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["class", "style"],
+    });
     return () => {
-      window.removeEventListener('resize', update);
-      window.visualViewport?.removeEventListener('resize', update);
+      window.removeEventListener("resize", update);
+      window.visualViewport?.removeEventListener("resize", update);
       observer.disconnect();
     };
   }, [quarantine]);
@@ -347,7 +446,8 @@ function AutomationRecoveryGuard({ quarantine }: { quarantine: AutomationIsolati
         title="Automation Recovery Required"
       >
         <p className="mt-2 text-[12px] leading-5 text-muted">
-          Reloading is the only available recovery action and may discard unsaved work in this browser session.
+          Reloading is the only available recovery action and may discard
+          unsaved work in this browser session.
         </p>
         <button
           className="focus-ring-danger mt-4 min-h-11 rounded border border-danger bg-danger px-3 text-[12px] font-medium text-white hover:brightness-110"
@@ -375,11 +475,13 @@ function AutomationRecoveryGuard({ quarantine }: { quarantine: AutomationIsolati
 }
 
 function recoverySurfaceStyleFromWindow(): CSSProperties {
-  if (typeof window === 'undefined') return {};
+  if (typeof window === "undefined") return {};
   const viewport = window.visualViewport;
   const width = viewport?.width ?? window.innerWidth;
   const height = viewport?.height ?? window.innerHeight;
-  const rootZoom = Number.parseFloat(window.getComputedStyle(document.documentElement).zoom) || 1;
+  const rootZoom =
+    Number.parseFloat(window.getComputedStyle(document.documentElement).zoom) ||
+    1;
   return recoveryDialogSurfaceStyle(width, height, rootZoom);
 }
 
@@ -398,8 +500,9 @@ function AutomationIsolationGuard({ active }: { active: boolean }) {
       event.stopImmediatePropagation();
     };
 
-    window.addEventListener('keydown', blockInteractiveShortcut, true);
-    return () => window.removeEventListener('keydown', blockInteractiveShortcut, true);
+    window.addEventListener("keydown", blockInteractiveShortcut, true);
+    return () =>
+      window.removeEventListener("keydown", blockInteractiveShortcut, true);
   }, [active]);
 
   if (!active) {
@@ -413,7 +516,8 @@ function AutomationIsolationGuard({ active }: { active: boolean }) {
       role="status"
     >
       <div className="rounded border border-accent bg-panel-raised px-3 py-2 text-[12px] text-primary shadow-xl shadow-black/30">
-        Automation is running an isolated variant. Editing is temporarily unavailable.
+        Automation is running an isolated variant. Editing is temporarily
+        unavailable.
       </div>
     </div>
   );
@@ -433,8 +537,13 @@ function ServiceWorkerUpdateBanner() {
       role="status"
     >
       <div className="pointer-events-auto flex items-center gap-3 rounded border border-accent bg-panel-raised px-3 py-2 text-[12px] text-primary shadow-xl shadow-black/40 backdrop-blur-sm">
-        <RefreshCw aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-accent" />
-        <span className="leading-4">A new version of GIMPshop Web is available.</span>
+        <RefreshCw
+          aria-hidden="true"
+          className="h-3.5 w-3.5 shrink-0 text-accent"
+        />
+        <span className="leading-4">
+          A new version of GIMPshop Web is available.
+        </span>
         <button
           className="focus-ring h-6 shrink-0 rounded border border-accent bg-accent px-2.5 text-[11px] font-semibold text-white transition-colors duration-150 ease-pro hover:bg-accent-hover"
           onClick={() => reloadForServiceWorkerUpdate()}
@@ -448,43 +557,62 @@ function ServiceWorkerUpdateBanner() {
 }
 
 function useNarrowPanelDockWorkspace(): boolean {
-  const [narrow, setNarrow] = useState(() => (
-    typeof window !== 'undefined' && isNarrowPanelDockWorkspace(window.innerWidth)
-  ));
+  const [narrow, setNarrow] = useState(
+    () =>
+      typeof window !== "undefined" &&
+      isNarrowPanelDockWorkspace(window.innerWidth),
+  );
 
   useEffect(() => {
-    const update = () => setNarrow(isNarrowPanelDockWorkspace(window.innerWidth));
+    const update = () =>
+      setNarrow(isNarrowPanelDockWorkspace(window.innerWidth));
     update();
-    window.addEventListener('resize', update);
-    return () => window.removeEventListener('resize', update);
+    window.addEventListener("resize", update);
+    return () => window.removeEventListener("resize", update);
   }, []);
 
   return narrow;
 }
 
 function NarrowPanelDockSheet({
+  context,
   onClose,
   open,
   triggerRef,
 }: {
+  context: "agent-run" | "automation" | "inspector";
   onClose: () => void;
   open: boolean;
   triggerRef: RefObject<HTMLButtonElement>;
 }) {
   const contentRef = useRef<HTMLDivElement | null>(null);
   const wasOpenRef = useRef(open);
+  const title =
+    context === "agent-run"
+      ? "Agent Run"
+      : context === "automation"
+        ? "Automation"
+        : "Inspector";
+  const detail =
+    context === "agent-run"
+      ? "Describe an outcome and review every edit"
+      : context === "automation"
+        ? "Local workflows, recipes, and handoffs"
+        : "Canvas-first drawer · changes stay live";
 
   useEffect(() => {
     const content = contentRef.current;
     if (!content) return;
-    if (open) content.removeAttribute('inert');
-    else content.setAttribute('inert', '');
+    if (open) content.removeAttribute("inert");
+    else content.setAttribute("inert", "");
   }, [open]);
 
   useEffect(() => {
     if (!open) {
       if (wasOpenRef.current) {
-        const frame = window.requestAnimationFrame(() => triggerRef.current?.focus());
+        const frame = window.requestAnimationFrame(() =>
+          triggerRef.current?.focus(),
+        );
         wasOpenRef.current = false;
         return () => window.cancelAnimationFrame(frame);
       }
@@ -492,51 +620,168 @@ function NarrowPanelDockSheet({
     }
 
     wasOpenRef.current = true;
-    const frame = window.requestAnimationFrame(() => {
+    let frame = 0;
+    let attempt = 0;
+    const focusInitialTarget = () => {
       const content = contentRef.current;
-      const focusTarget = agentRunFocusSelector ? content?.querySelector<HTMLElement>(agentRunFocusSelector) : null;
-      focusTarget?.focus();
-    });
+      const focusTarget =
+        context === "agent-run" && agentRunFocusSelector
+          ? content?.querySelector<HTMLElement>(agentRunFocusSelector)
+          : null;
+      const target = focusTarget ?? content;
+      const active = document.activeElement;
+      if (
+        target &&
+        (attempt === 0 ||
+          active === target ||
+          active === content ||
+          active === triggerRef.current ||
+          active === document.body)
+      ) {
+        target.focus({ preventScroll: true });
+      }
+      attempt += 1;
+      if (focusTarget && document.activeElement === focusTarget && attempt >= 4)
+        return;
+      if (attempt < 12)
+        frame = window.requestAnimationFrame(focusInitialTarget);
+    };
+    frame = window.requestAnimationFrame(focusInitialTarget);
     return () => window.cancelAnimationFrame(frame);
-  }, [open, triggerRef]);
+  }, [context, open, triggerRef]);
+
+  useEffect(() => {
+    if (!open) return;
+    const containFocus = (event: globalThis.FocusEvent) => {
+      const content = contentRef.current;
+      const target = event.target;
+      if (
+        !content ||
+        !(target instanceof Element) ||
+        content.contains(target)
+      ) {
+        return;
+      }
+      // A portaled Radix focus layer opened from this drawer owns focus while
+      // it is active. Shared Select and Dropdown primitives carry a stable
+      // marker; dialogs retain a role fallback because a few automation
+      // surfaces use Radix directly. Reclaim ordinary outside focus,
+      // including stale background controls.
+      const nestedFocusLayer = target.closest(
+        '[data-gimpshop-focus-layer="true"][data-state="open"], [role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]',
+      );
+      if (nestedFocusLayer && nestedFocusLayer !== content) return;
+      content.focus({ preventScroll: true });
+    };
+    document.addEventListener("focusin", containFocus);
+    return () => document.removeEventListener("focusin", containFocus);
+  }, [open]);
+
+  const focusableElements = (): HTMLElement[] => {
+    const content = contentRef.current;
+    if (!content) return [];
+    const contentHasLayout = content.getClientRects().length > 0;
+    return Array.from(
+      content.querySelectorAll<HTMLElement>(
+        'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])',
+      ),
+    ).filter(
+      (element) =>
+        !element.closest('[inert], [aria-hidden="true"]') &&
+        (!contentHasLayout || element.getClientRects().length > 0),
+    );
+  };
+
+  const containTabFocus = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (!open || event.key !== "Tab") return;
+    const content = contentRef.current;
+    if (!(event.target instanceof Node) || !content?.contains(event.target)) {
+      // React events from portaled nested dialogs bubble through their React
+      // parent even though the dialog is outside this DOM subtree. Let the
+      // nested Radix focus scope own its keyboard traversal.
+      return;
+    }
+    const focusable = focusableElements();
+    if (focusable.length === 0) {
+      event.preventDefault();
+      contentRef.current?.focus({ preventScroll: true });
+      return;
+    }
+
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    const active = document.activeElement;
+    if (event.shiftKey && (active === first || active === contentRef.current)) {
+      event.preventDefault();
+      last.focus({ preventScroll: true });
+    } else if (!event.shiftKey && active === last) {
+      event.preventDefault();
+      first.focus({ preventScroll: true });
+    }
+  };
 
   return (
     <>
       <div
         aria-hidden={!open}
-        className={'fixed inset-0 z-40 bg-black/45 backdrop-blur-[1px] ' + (open ? 'animate-fade-in' : 'pointer-events-none invisible')}
-        data-narrow-panel-sheet-overlay={open ? 'open' : 'closed'}
+        className={
+          "fixed inset-0 z-40 bg-black/45 backdrop-blur-[1px] " +
+          (open ? "animate-fade-in" : "pointer-events-none invisible")
+        }
+        data-narrow-panel-sheet-overlay={open ? "open" : "closed"}
       />
       <div
+        aria-describedby="narrow-panel-dock-detail"
         aria-hidden={!open}
-        aria-modal={open ? 'true' : undefined}
-        className={'fixed inset-y-0 right-0 z-50 flex w-[min(340px,calc(100vw-var(--toolbar-w)))] flex-col border-l border-strong bg-panel shadow-2xl shadow-black/45 outline-none ' + (open ? 'animate-slide-up-fade' : 'pointer-events-none invisible')}
-        data-narrow-panel-sheet={open ? 'open' : 'closed'}
+        aria-labelledby="narrow-panel-dock-title"
+        aria-modal={open ? "true" : undefined}
+        className={
+          "fixed inset-y-0 right-0 z-50 flex w-[min(340px,calc(100vw-var(--toolbar-w)))] flex-col border-l border-strong bg-panel shadow-2xl shadow-black/45 outline-none " +
+          (open ? "animate-slide-up-fade" : "pointer-events-none invisible")
+        }
+        data-narrow-panel-sheet={open ? "open" : "closed"}
         onKeyDown={(event) => {
-          if (open && event.key === 'Escape') onClose();
+          if (
+            open &&
+            event.key === "Escape" &&
+            event.target instanceof Node &&
+            contentRef.current?.contains(event.target)
+          ) {
+            onClose();
+          }
+          containTabFocus(event);
         }}
         ref={contentRef}
-        role={open ? 'dialog' : undefined}
+        role={open ? "dialog" : undefined}
+        tabIndex={-1}
       >
-          <header className="flex h-10 shrink-0 items-center gap-2 border-b border-strong bg-app px-3">
-            <PanelsLeftRight aria-hidden="true" className="h-4 w-4 text-accent" />
-            <div className="min-w-0 flex-1">
-              <h2 className="truncate text-[12px] font-semibold text-primary">
-                Inspector
-              </h2>
-              <p className="truncate text-[9px] text-muted">
-                Canvas-first drawer · changes stay live
-              </p>
-            </div>
-            <Tooltip content="Close Inspector drawer" side="left">
-              <IconButton label="Close Inspector drawer" onClick={onClose} size="sm">
-                <X aria-hidden="true" className="h-3.5 w-3.5" />
-              </IconButton>
-            </Tooltip>
-          </header>
-          <div className="flex min-h-0 flex-1">
-            <PanelDock />
+        <header className="flex min-h-11 shrink-0 items-center gap-2 border-b border-strong bg-app px-3">
+          <PanelsLeftRight aria-hidden="true" className="h-4 w-4 text-accent" />
+          <div className="min-w-0 flex-1">
+            <h2 className="truncate text-[12px] font-semibold text-primary">
+              <span id="narrow-panel-dock-title">{title}</span>
+            </h2>
+            <p
+              className="truncate text-[9px] text-muted"
+              id="narrow-panel-dock-detail"
+            >
+              {detail}
+            </p>
           </div>
+          <Tooltip content={`Close ${title} drawer`} side="left">
+            <IconButton
+              className="h-11 w-11"
+              label={`Close ${title} drawer`}
+              onClick={onClose}
+              size="sm"
+            >
+              <X aria-hidden="true" className="h-3.5 w-3.5" />
+            </IconButton>
+          </Tooltip>
+        </header>
+        <div className="flex min-h-0 flex-1">
+          <PanelDock />
+        </div>
       </div>
     </>
   );
@@ -552,7 +797,13 @@ function NarrowPanelDockOpenButton({
   open: boolean;
 }) {
   return (
-    <div className={open ? 'pointer-events-none invisible absolute right-2 top-3 z-30' : 'absolute right-2 top-3 z-30'}>
+    <div
+      className={
+        open
+          ? "pointer-events-none invisible absolute right-2 top-3 z-30"
+          : "absolute right-2 top-3 z-30"
+      }
+    >
       <Tooltip content="Open the Inspector as a temporary drawer" side="left">
         <button
           aria-label="Open Inspector drawer"
@@ -562,7 +813,10 @@ function NarrowPanelDockOpenButton({
           ref={buttonRef}
           type="button"
         >
-          <PanelsLeftRight aria-hidden="true" className="h-3.5 w-3.5 text-accent" />
+          <PanelsLeftRight
+            aria-hidden="true"
+            className="h-3.5 w-3.5 text-accent"
+          />
           Inspector
         </button>
       </Tooltip>
@@ -577,8 +831,12 @@ function PanelDockResizeHandle({
   onWidthChange: (width: number) => void;
   panelWidth: number;
 }) {
-  const dragRef = useRef<{ pointerId: number; startWidth: number; startX: number } | null>(null);
-  const widthLabel = panelWidth.toString() + ' px';
+  const dragRef = useRef<{
+    pointerId: number;
+    startWidth: number;
+    startX: number;
+  } | null>(null);
+  const widthLabel = panelWidth.toString() + " px";
 
   const updateWidth = (width: number) => {
     onWidthChange(clampPanelDockWidth(width));
@@ -613,33 +871,38 @@ function PanelDockResizeHandle({
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const step = event.shiftKey ? PANEL_DOCK_KEYBOARD_LARGE_STEP : PANEL_DOCK_KEYBOARD_STEP;
+    const step = event.shiftKey
+      ? PANEL_DOCK_KEYBOARD_LARGE_STEP
+      : PANEL_DOCK_KEYBOARD_STEP;
 
-    if (event.key === 'ArrowLeft') {
+    if (event.key === "ArrowLeft") {
       updateWidth(panelWidth + step);
       event.preventDefault();
     }
 
-    if (event.key === 'ArrowRight') {
+    if (event.key === "ArrowRight") {
       updateWidth(panelWidth - step);
       event.preventDefault();
     }
 
-    if (event.key === 'Home') {
+    if (event.key === "Home") {
       updateWidth(PANEL_DOCK_MIN_WIDTH);
       event.preventDefault();
     }
 
-    if (event.key === 'End') {
+    if (event.key === "End") {
       updateWidth(PANEL_DOCK_MAX_WIDTH);
       event.preventDefault();
     }
   };
 
   return (
-    <Tooltip content="Drag to resize panels. Double-click to reset. Arrow keys adjust width." side="left">
+    <Tooltip
+      content="Drag to resize panels. Double-click to reset. Arrow keys adjust width."
+      side="left"
+    >
       <div
-        aria-label={'Resize panel dock, ' + widthLabel + ' wide'}
+        aria-label={"Resize panel dock, " + widthLabel + " wide"}
         aria-orientation="vertical"
         aria-valuemax={PANEL_DOCK_MAX_WIDTH}
         aria-valuemin={PANEL_DOCK_MIN_WIDTH}
@@ -702,9 +965,13 @@ function ZenModeChrome({ onExit }: { onExit: () => void }) {
           role="status"
         >
           Zen mode ·
-          <kbd className="rounded border border-border bg-input px-1.5 py-0.5 text-[10px] leading-none text-secondary">F</kbd>
+          <kbd className="rounded border border-border bg-input px-1.5 py-0.5 text-[10px] leading-none text-secondary">
+            F
+          </kbd>
           or
-          <kbd className="rounded border border-border bg-input px-1.5 py-0.5 text-[10px] leading-none text-secondary">Esc</kbd>
+          <kbd className="rounded border border-border bg-input px-1.5 py-0.5 text-[10px] leading-none text-secondary">
+            Esc
+          </kbd>
           to exit
         </div>
       ) : null}

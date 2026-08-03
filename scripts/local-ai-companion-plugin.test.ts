@@ -4,7 +4,7 @@ import { extractAiTreatmentRecipeProposal } from "../src/lib/automation/project/
 import { parseAiTreatmentPlanningDto } from "../src/lib/automation/project/aiTreatmentPlanningContract";
 import { parseProjectIntentCompanionPlanRequest } from "../src/lib/automation/provider/projectIntentCompanion";
 import { parseProjectAnalysisCompanionPlanRequest } from "../src/lib/automation/provider/projectAnalysisCompanion";
-import { parseProcedureSkillCompanionRequestV1, parseProcedureSkillCompanionResponseV1, verifyProcedureSkillCompanionRequestV1 } from "../src/lib/automation/provider/procedureSkillCompanion";
+import { createProcedureSkillCompanionRequestV1, createProcedureSkillProviderRequestV1, parseProcedureSkillCompanionProviderResponseV1, parseProcedureSkillCompanionRequestV1, parseProcedureSkillCompanionResponseV1, verifyProcedureSkillCompanionRequestV1 } from "../src/lib/automation/provider/procedureSkillCompanion";
 import {
   extractProjectVisualAnalysisTerminalResponse,
   projectVisualAnalysisInstruction,
@@ -32,6 +32,8 @@ import {
   verifyRegionSuggestionArtifactV1,
 } from "../src/lib/automation/spatial/regionSuggestion";
 import {
+  createLocalRegionSuggestionProviderRequest,
+  parseRegionSuggestionCompanionProviderResponseV1,
   parseRegionSuggestionCompanionRequest,
   regionSuggestionCompanionEvidence,
 } from "../src/lib/automation/provider/regionSuggestionCompanion";
@@ -2435,9 +2437,11 @@ describe("local Project Intent route", () => {
             projectIntentSystemInstruction,
           };
         if (url.endsWith("procedureSkillCompanion.ts"))
-          return { parseProcedureSkillCompanionRequestV1, parseProcedureSkillCompanionResponseV1, verifyProcedureSkillCompanionRequestV1 };
+          return { createProcedureSkillProviderRequestV1, parseProcedureSkillCompanionProviderResponseV1, parseProcedureSkillCompanionRequestV1, parseProcedureSkillCompanionResponseV1, verifyProcedureSkillCompanionRequestV1 };
         if (url.endsWith("regionSuggestionCompanion.ts"))
           return {
+            createLocalRegionSuggestionProviderRequest,
+            parseRegionSuggestionCompanionProviderResponseV1,
             parseRegionSuggestionCompanionRequest,
             regionSuggestionCompanionEvidence,
           };
@@ -2903,6 +2907,40 @@ describe("local Project Intent route", () => {
       },
     );
   }
+
+  it("routes Procedure skill advice through the shared one-tool provider contract without local library disclosure", async () => {
+    const summary = {
+      operationClasses: ["set-layer-properties"] as const,
+      parameters: [{ ref: "p1", type: "basis-points" as const, value: 6000 }],
+      roleCount: 1,
+      targetSetCount: 0,
+      worstCase: { assertions: 0, executions: 1, inspections: 0, mutations: 1 },
+    };
+    const body = await createProcedureSkillCompanionRequestV1("Polish the active layer", summary);
+    if (!body) throw new Error("Expected a valid Procedure skill request.");
+    const providerRequests: unknown[] = [];
+    const middleware = routeServer(
+      async () => ({ executions: [] }),
+      [],
+      providerRequests,
+      vi.fn(() => async (providerRequest: unknown) => {
+        providerRequests.push(providerRequest);
+        return { id: null, output: [{ arguments: JSON.stringify({ applicability: "applicable", assignments: [{ ref: "p1", value: 7200 }] }), name: "gimpshop_submit_procedure_skill_assignments", type: "function_call" }], output_text: "" };
+      }),
+    );
+    const request = Object.assign((async function* () { yield Buffer.from(JSON.stringify(body)); })(), {
+      headers: { host: "127.0.0.1:5173", origin: "http://127.0.0.1:5173", "content-type": "application/json", "x-gimpshop-local-ai-nonce": "nonce" },
+      method: "POST", socket: { remoteAddress: "127.0.0.1" }, url: "/procedure-skill-assignments", on: vi.fn(), off: vi.fn(),
+    });
+    const end = vi.fn(); const writeHead = vi.fn();
+    await middleware(request, { destroyed: false, writableEnded: false, writeHead, end, on: vi.fn(), off: vi.fn() });
+    expect(writeHead).toHaveBeenCalledWith(200, expect.any(Object));
+    expect(JSON.parse(end.mock.calls[0]?.[0] as string)).toEqual({ applicability: "applicable", assignments: [{ ref: "p1", value: 7200 }] });
+    expect(providerRequests).toHaveLength(1);
+    const sent = providerRequests[0] as Record<string, unknown>;
+    expect(sent).toMatchObject({ max_output_tokens: 512, model: "gemini-3.5-flash-lite", parallel_tool_calls: false, store: false, tool_choice: "required" });
+    expect(JSON.stringify((sent as { input: unknown }).input)).not.toMatch(/skillId|title|document|binding|authority/i);
+  });
 
   it("reports region-suggestion readiness only when the local key and Node-only flag are both ready", async () => {
     const statusRequest = () => ({

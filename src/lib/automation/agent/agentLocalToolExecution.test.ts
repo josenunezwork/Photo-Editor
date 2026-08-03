@@ -142,9 +142,10 @@ function commitStoreChange(label: string, mutate: (document: ReturnType<typeof f
 function runtimeForRecipe(): AutomationRuntime {
   return {
     actions: {
-      adaptiveEqualize: async () => {
+      adaptiveEqualize: async (options) => {
         const before = useEditorStore.getState().document!;
         commitStoreChange("Adaptive equalize", (document) => ({ ...document, layers: [...document.layers] }));
+        options?.onCheckedDocumentSuccessor?.(useEditorStore.getState().document!);
         return {
           documentRevisionBefore: before.revision,
           documentRevisionAfter: before.revision + 1,
@@ -227,6 +228,29 @@ describe("agent local tool execution", () => {
     expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
   });
 
+  it("publishes the exact successor once after a checked mutation and never for a read or rejection", async () => {
+    const document = fixture();
+    useEditorStore.getState().setDocument(document);
+    const successors: ReturnType<typeof fixture>[] = [];
+    await expect(executeAgentLocalToolV1(input(document, {
+      onCheckedDocumentSuccessor: (successor) => successors.push(successor),
+      tool: 'gimpshop.set_layer_properties',
+      args: { layer: 'layer-1', visible: false },
+    }))).resolves.toMatchObject({ kind: 'committed' });
+    expect(successors).toEqual([useEditorStore.getState().document]);
+    const published = successors[0]!;
+    await executeAgentLocalToolV1(input(published, {
+      onCheckedDocumentSuccessor: (successor) => successors.push(successor),
+      tool: 'gimpshop.get_status',
+    }));
+    await executeAgentLocalToolV1(input(published, {
+      onCheckedDocumentSuccessor: (successor) => successors.push(successor),
+      tool: 'gimpshop.set_layer_properties',
+      args: { layer: 'layer-1', visible: false },
+    }));
+    expect(successors).toEqual([published]);
+  });
+
   it.each([
     ['target-locked', (document: ReturnType<typeof fixture>) => { document.layers[0] = { ...document.layers[0]!, locked: true }; return { action: 'rename', layer: 'layer-1', name: 'Changed' }; }],
     ['target-incompatible', () => ({ action: 'set-mask-enabled', layer: 'layer-1', maskEnabled: true })],
@@ -260,13 +284,14 @@ describe("agent local tool execution", () => {
     const document = fixture();
     useEditorStore.getState().setDocument(document);
     const actions = {
-      executeAgentRasterTransform: async () => {
+      executeAgentRasterTransform: async (_request: unknown, options: { onCheckedDocumentSuccessor?: (successor: ReturnType<typeof fixture>) => void }) => {
         const before = useEditorStore.getState().document!;
         // Store command publication owns the single revision bump.
         const after = { ...before };
         useEditorStore
           .getState()
           .commitDocumentChange("Raster flip", before, after);
+        options.onCheckedDocumentSuccessor?.(useEditorStore.getState().document!);
         return {
           code: "committed-renderer-unavailable" as const,
           receipt: {
@@ -330,6 +355,31 @@ describe("agent local tool execution", () => {
     } finally {
       unsubscribe();
     }
+  });
+
+  it("keeps a normal exact mutation committed when Stop arrives at publication", async () => {
+    const document = fixture();
+    useEditorStore.getState().setDocument(document);
+    let live = true;
+    const result = await executeAgentLocalToolV1(
+      input(document, {
+        assertActive: () => live,
+        onCheckedDocumentSuccessor: () => {
+          live = false;
+        },
+        tool: "gimpshop.set_layer_properties",
+        args: { layer: "layer-1", visible: false },
+      }),
+    );
+
+    expect(result).toMatchObject({
+      kind: "committed",
+      priorCheckpointConsumed: false,
+      revisionBefore: 4,
+      revisionAfter: 5,
+    });
+    expect(result.kind === "committed" ? result.checkpoint : null).not.toBeNull();
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
   });
 
   it("dispatches inspect_image through the local readback seam without a mutation", async () => {

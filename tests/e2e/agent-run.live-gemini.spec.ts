@@ -126,7 +126,7 @@ async function openLiveAgentRun(
     editor.useEditorStore.getState().setExperienceMode("pro");
   }, liveAgentFixtureDataUrl());
   await page.getByRole("button", { name: /Automation panel/u }).click();
-  const workspace = page.getByRole("region", { name: "Agent Run" });
+  const workspace = page.getByRole("region", { exact: true, name: "Interactive Agent Run" });
   await expect(workspace).toBeVisible();
   await expect.poll(() => fuse.blockedRemoteRequests()).toBe(0);
   return { fuse, workspace };
@@ -184,6 +184,17 @@ async function runOneLiveTurn(
   });
   if (await acknowledgement.isVisible()) await acknowledgement.check();
   await primary(workspace).click();
+  await expect(
+    workspace.locator('[data-agent-run-stage="paused"]'),
+  ).toBeVisible();
+  const proposalReview = workspace.getByRole("region", {
+    name: "Agent Run Conversation",
+  });
+  await expect(proposalReview).toContainText("Proposal Ready for Review");
+  const approve = proposalReview.getByRole("button", { name: "Approve" });
+  await expect(approve).toBeVisible();
+  await approve.click();
+  await expect(approve).toHaveCount(0);
   await expect(
     workspace.locator('[data-agent-run-stage="paused"]'),
   ).toBeVisible();

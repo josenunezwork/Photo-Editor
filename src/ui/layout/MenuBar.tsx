@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import * as DialogPrimitive from '@radix-ui/react-dialog';
@@ -112,6 +112,13 @@ import { SelectionAdjustDialog } from '@/ui/dialogs/SelectionAdjustDialog';
 import { useEditorStore, type LayerAlignKind, type LayerAlignTarget, type LayerAnchor, type PanelId } from '@/state/editorStore';
 import type { CanvasAnchor, LayerFill, MaskFill, NewDocumentFill, ToolId } from '@/model/EditorValueTypes';
 import { openProjectHub } from '@/lib/projectHub';
+
+// Keep the local-only shortcut and its marker out of static source maps as
+// well as the static runtime. This mirrors the lazy, compile-time-gated Agent
+// Run workspace boundary in AutomationPanel.
+const LocalAgentRunShortcut = __LOCAL_AGENT_RUNS__
+  ? lazy(async () => ({ default: (await import('@/ui/layout/LocalAgentRunShortcut')).LocalAgentRunShortcut }))
+  : null;
 
 const panelLabels: Record<PanelId, string> = {
   layers: 'Layers',
@@ -3011,6 +3018,11 @@ export function MenuBar() {
           ))}
         </nav>
         <div className="ml-auto flex h-full shrink-0 items-center">
+          {LocalAgentRunShortcut && !hubOpen ? (
+            <Suspense fallback={null}>
+              <LocalAgentRunShortcut onOpen={() => openAutomationPanel(true)} />
+            </Suspense>
+          ) : null}
           <HostedAccountButton />
           <Tooltip
             content={(

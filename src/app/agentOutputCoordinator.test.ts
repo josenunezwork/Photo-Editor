@@ -155,6 +155,14 @@ describe("agent output coordinator", () => {
     expect(subject.actions.placeDocumentCompositeCopy).toHaveBeenCalledWith(expect.objectContaining({ layerName: "Embedded Copy" }));
   });
 
+  it("threads a one-shot caller liveness fence to Canvas and fails closed before any copy mutation", async () => {
+    const subject = runtime();
+    const review = await createLocalCopyReview(subject, "source");
+    const result = await approveLocalCopyReview(subject, review!, { assertCurrent: () => false });
+    expect(result).toEqual({ code: "source-stale" });
+    expect(subject.actions.placeDocumentCompositeCopy).not.toHaveBeenCalled();
+  });
+
   it("accepts Canvas's synchronous publication witness while the tab mirror is still staged", async () => {
     const subject = runtime();
     const review = await createLocalCopyReview(subject, "source");

@@ -16,7 +16,11 @@ const LITERT_TELEMETRY_OR_PROVIDER = /(?:https?:)?\/\/(?:play\.google\.com\/log|
 const LOCAL_COMPANION_BROWSER_SEAM = /__gimpshop\/local-ai|gimpshop-local-ai-nonce/;
 // Agent Run is a local-companion-only workspace. Its stable root marker catches
 // accidental static-build reachability even if no provider hostname is emitted.
-const AGENT_RUN_WORKSPACE_MARKER = /\bdata-agent-run\b/;
+const AGENT_RUN_WORKSPACE_MARKER = /\bdata-agent-run\b(?=\s*(?:=|:|["']))/;
+// The top-bar entry point is also local-companion-only. Keep this separate
+// from the workspace marker so a compile-time guard regression remains
+// identifiable even when the workspace itself stays tree-shaken.
+const AGENT_RUN_TOPBAR_SHORTCUT_MARKER = /\bdata-agent-run-topbar-shortcut\b/;
 const SUPABASE_BROWSER_MODULE = /(?:^|[/\\])node_modules[/\\]@supabase[/\\]/i;
 const HOSTED_ONLY_CHUNK = /^(?:HostedAccessGateImpl|hosted-vendor)-.+\.(?:js|map)$/i;
 
@@ -61,6 +65,9 @@ export function inspectClientPrivacyDist({ dist, mode }: PrivacyInspection): rea
     }
     if (AGENT_RUN_WORKSPACE_MARKER.test(content)) {
       errors.push(`Shipped artifact exposes Agent Run workspace marker: ${relative(dist, artifact)}`);
+    }
+    if (AGENT_RUN_TOPBAR_SHORTCUT_MARKER.test(content)) {
+      errors.push(`Shipped artifact exposes Agent Run top-bar shortcut marker: ${relative(dist, artifact)}`);
     }
     if (mode === 'standalone' && (HOSTED_ONLY_CHUNK.test(relative(dist, artifact).split('/').at(-1) ?? '')
       || SUPABASE_BROWSER_MODULE.test(content))) {

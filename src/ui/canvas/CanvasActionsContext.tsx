@@ -182,6 +182,7 @@ export interface CanvasActions extends AutomationCanvasActions {
       binding: AgentLayerBindingV1;
       signal?: AbortSignal;
       assertActive?: () => boolean;
+      onCheckedDocumentSuccessor?: (successor: Document) => void;
     }>,
   ) => Promise<ExactAgentResourceCommandResult>;
   /**

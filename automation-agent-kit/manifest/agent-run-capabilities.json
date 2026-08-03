@@ -106,7 +106,7 @@
     "maxProviderRequestsPerRun": 16,
     "maxOutputTokensPerRequest": 4096
   },
-  "providerCapabilitySummary": "Inspect Document and Image (agent-run): Read the current document state, visible preview, and approved image measurements before choosing an edit.\nNon-Destructive Effects (agent-run): Add, tune, disable, or remove scalar-safe adjustment and filter effects without baking pixels.\nPortable Looks (agent-run): Apply a small reviewed look set as editable local effects.\nReviewed Photo Actions (agent-run): Propose one bounded whole-image cleanup or stylization action and review the exact result before continuing.\nLayer Properties (agent-run): Change visibility, opacity, blend mode, and compatible adjustment-layer settings through an observed layer target.\nLayer Stack and Groups (agent-run): Rename and organize compatible layer stacks, groups, clipping, locks, labels, and adjustment scope with a fresh review after each change.\nLayer Style Presets (agent-run): Apply editable built-in layer styles to a compatible observed layer.\nSelection Algebra (agent-run): Use whole-document selection operations and local feather, grow, shrink, or border refinements. It does not ask a provider to draw a target.\nLayer Transform and Alignment (agent-run): Set position, rotate, center, align, fit, or fill a compatible observed layer using document or existing-selection context.\nWhole Raster Layer Flip (agent-run): Flip the current editable raster layer horizontally or vertically only when there is no active selection and the current Canvas renderer can capture exact source and mask snapshots for undo and redo. Every flip requires a fresh visual review.\nCanvas Size (agent-run): Resize the canvas within local memory limits and review the result before the next action.\nText Creation (agent-run): Add reviewed text with font family, size, weight, stretch, tracking, line height, alignment, color, and italic choices. Existing text remains a local editing task.\nPaint, Erase, Fill, and Gradients (reviewed-local): Available locally with the editor tools. A person chooses the stroke or area because these alter pixels.\nHealing and Clone Retouching (reviewed-local): Available locally with explicit source and target choice. The agent can explain a workflow but cannot select either area.\nLiquify and Targeted Content-Aware Work (reviewed-local): Available as reviewed local editing. A person must define the intended subject or removal area and approve the local preview.\nPalette Extraction and Match Color (reviewed-local): Available locally when a person chooses the source relationship or confirms the resulting palette; the agent cannot infer either from private document pixels.\nCrop and Pixel Transform (reviewed-local): Available locally with a person-defined crop or destructive pixel transform and an exact preview.\nMasks, Merge, and Flatten (manual-only): Available locally. These operations can discard editability or change pixel ownership, so the model cannot perform them directly.\nOpen, Save, and Export (manual-only): A person uses browser pickers and download controls. The agent may prepare export settings but cannot choose a destination or replace saved output.",
+  "providerCapabilitySummary": "Inspect Document and Image (agent-run): Read the current document state, visible preview, and approved image measurements before choosing an edit.\nNon-Destructive Effects (agent-run): Add, tune, disable, or remove scalar-safe adjustment and filter effects without baking pixels.\nPortable Looks (agent-run): Apply a small reviewed look set as editable local effects.\nReviewed Photo Actions (agent-run): Propose one bounded whole-image cleanup or stylization action and review the exact result before continuing.\nLayer Properties (agent-run): Change visibility, opacity, blend mode, and compatible adjustment-layer settings through an observed layer target.\nLayer Stack and Groups (agent-run): Rename and organize compatible layer stacks, groups, clipping, locks, labels, and adjustment scope with a fresh review after each change.\nLayer Style Presets (agent-run): Apply editable built-in layer styles to a compatible observed layer.\nSelection Algebra (agent-run): Use whole-document selection operations and local feather, grow, shrink, or border refinements. It does not ask a provider to draw a target.\nLayer Transform and Alignment (agent-run): Set position, rotate, center, align, fit, or fill a compatible observed layer using document or existing-selection context.\nWhole Raster Layer Flip (agent-run): Flip the current editable raster layer horizontally or vertically only when there is no active selection and the current Canvas renderer can capture exact source and mask snapshots for undo and redo. Every flip requires a fresh visual review.\nCanvas Size (agent-run): Resize the canvas within local memory limits and review the result before the next action.\nText Creation (agent-run): Add reviewed text with font family, size, weight, stretch, tracking, line height, alignment, color, and italic choices. Existing text remains a local editing task.",
   "groups": [
     {
       "id": "inspect",
@@ -413,10 +413,26 @@
           "authority": "human-target-and-review"
         },
         {
-          "id": "open-save-export",
+          "id": "reviewed-bounded-export",
           "intent": "canvas-and-output",
-          "title": "Open, Save, and Export",
-          "description": "A person uses browser pickers and download controls. The agent may prepare export settings but cannot choose a destination or replace saved output.",
+          "title": "Reviewed Bounded Export",
+          "description": "Prepare one to eight exact local exports with a human-approved format, filename pattern, and count. Browser download requests remain a one-use human gesture and do not prove disk persistence.",
+          "availability": "reviewed-local",
+          "authority": "human-gesture-required"
+        },
+        {
+          "id": "reviewed-cross-document-copy",
+          "intent": "canvas-and-output",
+          "title": "Reviewed Embedded Document Copy",
+          "description": "Choose a local source tab and review an embedded copy into the current document. It retains no live link or external source authority.",
+          "availability": "reviewed-local",
+          "authority": "human-target-and-review"
+        },
+        {
+          "id": "open-save",
+          "intent": "canvas-and-output",
+          "title": "Open and Save",
+          "description": "A person uses browser pickers to open or save. The agent cannot choose a destination, replace saved output, or obtain arbitrary file authority.",
           "availability": "manual-only",
           "authority": "human-gesture-required"
         }
@@ -456,14 +472,16 @@
         "liquify-and-content-aware",
         "palette-and-match-color",
         "crop-and-pixel-transform",
-        "masks-and-merge"
+        "masks-and-merge",
+        "reviewed-cross-document-copy"
       ],
       "rule": "A person chooses the spatial target or source and approves the exact local preview. The companion cannot choose either."
     },
     "humanGestureRequired": {
       "authority": "human-gesture-required",
       "catalogIds": [
-        "open-save-export"
+        "reviewed-bounded-export",
+        "open-save"
       ],
       "rule": "A person performs browser picker, save, download, or editability-changing actions. The companion may explain a handoff but cannot perform it."
     }

@@ -146,6 +146,9 @@ describe('hasOp / getOpDefinition', () => {
     expect(hasOp('levels')).toBe(true);
     expect(hasOp('does-not-exist')).toBe(false);
     expect(getOpDefinition('levels').type).toBe('levels');
+    expect(() => getOpDefinition('does-not-exist' as never)).toThrow(
+      'Unknown adjustment op "does-not-exist".',
+    );
   });
 });
 

@@ -88,7 +88,7 @@ import {
 import { ProjectHub } from '@/ui/hub/ProjectHub';
 import { ProjectsSection } from '@/ui/hub/ProjectsSection';
 import { CloseDocumentDialog, type CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
-import { useEditorStore, type DocumentCommitWitness, type DocumentIsolationToken, type DocumentTransitionToken, type LayerResourceBridge, type LayerThumbnail } from '@/state/editorStore';
+import { commandPublishedForDocument, useEditorStore, type DocumentCommitWitness, type DocumentIsolationToken, type DocumentTransitionToken, type LayerResourceBridge, type LayerThumbnail } from '@/state/editorStore';
 import { activeTabSavepointMatches, useDocumentTabsStore } from '@/state/documentTabsStore';
 import type { PickedColorReadout } from '@/model/EditorValueTypes';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -208,6 +208,7 @@ import {
 import { consumeApprovedMaskCapabilityV1, consumeApprovedMaskCapabilityV2 } from '@/lib/automation/spatial/approvedMaskAuthority';
 import {
   commitWholeLayerPixelOpTransaction,
+  wholeLayerPixelOpPublicationIsExact,
   WholeLayerPixelOpIntegrityError,
 } from './wholeLayerPixelOpTransaction';
 import { NotificationCenter } from './NotificationCenter';
@@ -339,6 +340,22 @@ export function reviewedExportSourceFitsBound(width: number, height: number, max
 /** Cross-document copies intentionally have a stricter fixed readback ceiling. */
 export function placeDocumentCompositeCopyFitsReadbackBound(width: number, height: number): boolean {
   return reviewedExportSourceFitsBound(width, height, 16_000_000) && width * height * 4 <= 64 * 1024 * 1024;
+}
+
+/** A caller's final-copy fence can only revoke. A broken predicate is revoked. */
+export function placeDocumentCompositeCopyIsCurrent(assertCurrent: (() => boolean) | undefined): boolean {
+  if (!assertCurrent) return true;
+  try { return assertCurrent() === true; } catch { return false; }
+}
+
+/** A provisional layer must never outlive a revoked final-copy review. */
+export function retainPlacedDocumentCompositeResource(
+  assertCurrent: (() => boolean) | undefined,
+  dispose: () => void,
+): boolean {
+  if (placeDocumentCompositeCopyIsCurrent(assertCurrent)) return true;
+  try { dispose(); } catch { /* best-effort cleanup cannot authorize publication */ }
+  return false;
 }
 
 function attachSourceRawDigest(snapshot: CompositeSnapshot, sourceRawDigest: string | undefined): CompositeSnapshot {
@@ -3555,6 +3572,10 @@ export function CanvasView() {
       const targetStillCurrent = useEditorStore.getState().document;
       const sourceStillResident = documentTabsRef.current.some((tab) => tab.session?.document === source && source.revision === request.expectedSourceRevision);
       if (!sourceStillResident || !compositeSnapshotIdentityMatches(targetStillCurrent, target, target.id, request.expectedTargetRevision)) return Object.freeze({ status: 'stale' as const });
+      // This caller-owned predicate is a one-shot revocation fence only. It
+      // is checked after async readback/digest work and before every point
+      // that could install a resource or publish history.
+      if (!placeDocumentCompositeCopyIsCurrent(request.assertCurrent)) return Object.freeze({ status: 'stale' as const });
       const layer = createRasterLayer({ name: sanitizeFileName(request.layerName?.trim() || 'Placed composite'), width: pixels.width, height: pixels.height });
       const draft = addLayer(target, layer);
       const after = { ...draft, revision: target.revision };
@@ -3565,12 +3586,19 @@ export function CanvasView() {
         installedBridgeRef.current = bridge;
       };
       const undo = () => useEditorStore.getState().resourceBridge?.disposeLayer(layer.id);
+      if (!placeDocumentCompositeCopyIsCurrent(request.assertCurrent)) return Object.freeze({ status: 'stale' as const });
       try { install(); } catch { return Object.freeze({ status: 'failed' as const }); }
+      if (!retainPlacedDocumentCompositeResource(request.assertCurrent, () => installedBridgeRef.current?.disposeLayer(layer.id))) {
+        return Object.freeze({ status: 'stale' as const });
+      }
       if (useEditorStore.getState().resourceBridge !== initialBridge || !documentTabsRef.current.some((tab) => tab.session?.document === source && source.revision === request.expectedSourceRevision) || !compositeSnapshotIdentityMatches(useEditorStore.getState().document, target, target.id, request.expectedTargetRevision)) {
         try { installedBridgeRef.current?.disposeLayer(layer.id); } catch { /* checked installer already owns best-effort cleanup */ }
         return Object.freeze({ status: 'stale' as const });
       }
       const label = 'Place document composite';
+      if (!retainPlacedDocumentCompositeResource(request.assertCurrent, () => installedBridgeRef.current?.disposeLayer(layer.id))) {
+        return Object.freeze({ status: 'stale' as const });
+      }
       try {
         const witness = useEditorStore.getState().commitCompletedDocumentResourceCommand(label, target, after, install, undo, undefined, pixels.data.byteLength);
         const publishedState = useEditorStore.getState();
@@ -3756,6 +3784,7 @@ export function CanvasView() {
         binding: AgentLayerBindingV1;
         signal?: AbortSignal;
         assertActive?: () => boolean;
+        onCheckedDocumentSuccessor?: (successor: EditorDocument) => void;
       }>,
     ): Promise<ExactAgentResourceCommandResult> => {
       const request = parseAgentRasterTransformV1(candidate);
@@ -3806,6 +3835,7 @@ export function CanvasView() {
         expectedDocument: observed,
         signal: options.signal,
         assertActive: options.assertActive,
+        onCheckedDocumentSuccessor: options.onCheckedDocumentSuccessor,
         plan: {
           operation: request.operation,
           localPlan,
@@ -4784,6 +4814,20 @@ export function CanvasView() {
               options?.mutationAuthority ? { isolationToken: options.mutationAuthority.isolationToken } : undefined,
             ),
           });
+          const publishedState = useEditorStore.getState();
+          const published = publishedState.document;
+          const publishedCommand = commandPublishedForDocument(published);
+          const publication = {
+            witness: commitResult.witness,
+            published,
+            publishedCommand,
+            topUndoCommand: publishedState.history.undoStack[publishedState.history.undoStack.length - 1],
+          };
+          if (!wholeLayerPixelOpPublicationIsExact(publication)) {
+            noOpReason = 'Could not confirm the whole-layer operation publication.';
+            return;
+          }
+          try { options?.onCheckedDocumentSuccessor?.(publication.published); } catch { /* publication is already proven */ }
         } catch (error) {
           if (error instanceof WholeLayerPixelOpIntegrityError) throw error;
           noOpReason = 'Could not apply the whole-layer operation.';

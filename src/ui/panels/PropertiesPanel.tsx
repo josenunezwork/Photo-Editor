@@ -809,6 +809,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                 <Popover.Content
                   align="end"
                   className="z-50 w-[292px] rounded border border-border bg-panel-raised p-2 text-[12px] text-primary shadow-xl shadow-black/30"
+                  data-gimpshop-focus-layer="true"
                   sideOffset={6}
                 >
                   <div className="mb-2 flex h-7 items-center gap-2 rounded border border-border bg-input px-2">
@@ -2868,6 +2869,7 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
               <Popover.Content
                 align="end"
                 className="z-50 w-[278px] rounded border border-border bg-panel-raised p-2 text-[12px] text-primary shadow-xl shadow-black/30"
+                data-gimpshop-focus-layer="true"
                 sideOffset={6}
               >
                 <div className="mb-2 flex h-7 items-center gap-2 rounded border border-border bg-input px-2">

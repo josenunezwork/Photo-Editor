@@ -11,7 +11,7 @@ import { materializeLookPresetSnapshotV1, type LookPresetSnapshotV1 } from '../p
 import { buildAddTextLayerDocumentV1, buildAgentTextLayerV1, buildPortableLookDocumentV1, buildResizedCanvasDocumentV1, isRepresentableAgentRecipeDocumentV1 } from './agentRecipeDocumentBuilders';
 import { parseAgentAddTextLayerV1, parseAgentApplyPortableLookV1, parseAgentResizeCanvasV1, type AgentAddTextLayerV1, type AgentApplyPortableLookV1, type AgentResizeCanvasV1 } from './agentRecipeActions';
 import { isExactAgentCommitWitnessV1 } from './agentCommitWitness';
-import { executeExactAgentDocumentCommand } from './agentExactStoreCommand';
+import { executeExactAgentDocumentCommand, type ExactAgentPublication } from './agentExactStoreCommand';
 
 export interface AgentRecipeDocumentBindingV1 { readonly documentId: string; readonly revision: number; }
 export const AGENT_RECIPE_ACTION_EXECUTION_CODES = ['committed', 'committed-renderer-unavailable', 'commit-state-uncertain', 'document-missing', 'document-changed', 'revision-changed', 'handle-invalid', 'target-locked', 'target-incompatible', 'selection-active', 'invalid-action', 'snapshot-invalid', 'snapshot-unavailable', 'capability-unavailable', 'unsafe', 'no-op', 'commit-failed', 'lock-unavailable', 'aborted'] as const;
@@ -26,6 +26,7 @@ export interface ExecuteAgentRecipeActionOptionsV1 {
   readonly assertActive?: () => boolean;
   /** An optional Stop signal, checked alongside assertActive. */
   readonly signal?: AbortSignal;
+  readonly onExactPublication?: (publication: ExactAgentPublication) => void;
   /**
    * Synchronous, inside-lock live Canvas/GPU admission seam. Canvas supplies
    * maxTextureSize and its conservative working-set calculation; executors
@@ -164,7 +165,11 @@ async function underLock(
           ? result('commit-state-uncertain')
           : result(failure);
       }
-      return receipt(before, expectedAfter, historyBefore, label);
+      const committed = receipt(before, expectedAfter, historyBefore, label);
+      if (committed.code === 'committed') {
+        try { options.onExactPublication?.(Object.freeze({ before, after: expectedAfter!, published: useEditorStore.getState().document!, historyBefore, historyAfter: useEditorStore.getState().history, label: label! })); } catch { /* proven publication remains committed */ }
+      }
+      return committed;
     }, { signal: options.signal });
   } catch (error) { return !isActive(options) || (error instanceof Error && error.name === 'AbortError') ? result('aborted') : error instanceof AutomationExecutionUnavailableError ? result('lock-unavailable') : result('commit-failed'); }
 }
@@ -178,7 +183,7 @@ export async function executeAgentResizeCanvasV1(binding: AgentRecipeDocumentBin
   const initial = bindingFailure(observed, binding); if (initial) return result(initial);
   if (!isRepresentableAgentRecipeDocumentV1(buildResizedCanvasDocumentV1(observed, action.width, action.height, action.anchor))) return result('commit-failed');
   const exact = await executeExactAgentDocumentCommand<AgentRecipeActionReceiptV1, AgentRecipeActionExecutionCodeV1>({
-    expectedDocument: observed, label: 'Canvas size', gate: options.gate, signal: options.signal, assertActive: options.assertActive,
+    expectedDocument: observed, label: 'Canvas size', gate: options.gate, signal: options.signal, assertActive: options.assertActive, onExactPublication: options.onExactPublication,
     validateAfter: (_before, after) => isRepresentableAgentRecipeDocumentV1(after),
     rejectionCodes: ['document-changed', 'revision-changed', 'capability-unavailable', 'unsafe', 'no-op'] as const,
     build: (before) => {
@@ -206,7 +211,7 @@ export async function executeAgentApplyPortableLookV1(binding: AgentRecipeDocume
   if (options.expectedDocument && observed !== options.expectedDocument) return result('document-changed');
   const initial = bindingFailure(observed, binding); if (initial) return result(initial);
   const exact = await executeExactAgentDocumentCommand<AgentRecipeActionReceiptV1, AgentRecipeActionExecutionCodeV1>({
-    expectedDocument: observed, label: 'Apply ' + snapshot.label, gate: options.gate, signal: options.signal, assertActive: options.assertActive,
+    expectedDocument: observed, label: 'Apply ' + snapshot.label, gate: options.gate, signal: options.signal, assertActive: options.assertActive, onExactPublication: options.onExactPublication,
     rejectionCodes: ['document-changed', 'revision-changed', 'handle-invalid', 'target-locked', 'target-incompatible', 'selection-active', 'unsafe', 'no-op'] as const,
     build: (before) => {
     const current = bindingFailure(before, binding); if (current) return { ok: false, code: current };

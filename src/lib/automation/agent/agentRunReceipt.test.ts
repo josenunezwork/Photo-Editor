@@ -326,6 +326,8 @@ describe("Agent Run receipt V1", () => {
     expect(buildAgentRunReceiptV1({ ...input(), terminal: { stage: "finished", status: "provider-turn-requested" } })).toBeNull();
     expect(buildAgentRunReceiptV1({ ...input(), terminal: { stage: "active", status: "run-stopped" } })).toBeNull();
     expect(buildAgentRunReceiptV1({ ...input(), terminal: { stage: "active", status: "agent-completed" } })).toBeNull();
+    expect(buildAgentRunReceiptV1({ ...input(), terminal: { stage: "paused", status: "result-undone" } })).toBeNull();
+    expect(buildAgentRunReceiptV1({ ...input(), terminal: { stage: "stopped", status: "result-undone" } })).not.toBeNull();
   });
 
   it("preserves stopped agent failure handoffs without broad terminal inference", () => {

@@ -5,6 +5,8 @@ import {
   AgentCompanionFailureError,
   fingerprintAgentResponseCorrelationV2,
   getAgentCompanionStatus,
+  isAgentCompanionFailureCode,
+  isAgentCompanionFailureError,
   LOCAL_AGENT_COMPANION_STATUS_PATH,
   LOCAL_AGENT_COMPANION_TURN_PATH,
   requestAgentCompanionTurn,
@@ -61,6 +63,21 @@ describe('Agent Run local companion browser boundary', () => {
     expect(parseAgentTurnRequestV1(request)).not.toBeNull();
   });
 
+  it('recognizes only closed failures, including inert null-prototype error records', () => {
+    const nullPrototypeFailure = Object.create(null) as { code: unknown };
+    nullPrototypeFailure.code = 'timeout';
+    const accessorFailure = Object.create(null) as { code?: unknown };
+    Object.defineProperty(accessorFailure, 'code', { enumerable: true, get: () => 'timeout' });
+    expect(isAgentCompanionFailureCode('timeout')).toBe(true);
+    expect(isAgentCompanionFailureCode('provider trace')).toBe(false);
+    expect(isAgentCompanionFailureCode(1)).toBe(false);
+    expect(isAgentCompanionFailureError(new AgentCompanionFailureError('busy'))).toBe(true);
+    expect(isAgentCompanionFailureError(nullPrototypeFailure)).toBe(true);
+    expect(isAgentCompanionFailureError(accessorFailure)).toBe(false);
+    expect(isAgentCompanionFailureError(['timeout'])).toBe(false);
+    expect(isAgentCompanionFailureError(Object.create({ code: 'timeout' }))).toBe(false);
+  });
+
   it('does not contact a static build without the dev-injected nonce', async () => {
     const fetcher = vi.fn();
     await expect(getAgentCompanionStatus({ documentRef: { querySelector: () => null } as never, fetcher: fetcher as never, locationRef })).resolves.toEqual({ ready: false });
@@ -75,6 +92,25 @@ describe('Agent Run local companion browser boundary', () => {
     await expect(getAgentCompanionStatus({ documentRef, fetcher: disabled, locationRef })).resolves.toEqual({ ready: false });
     await expect(getAgentCompanionStatus({ documentRef, fetcher: malformed, locationRef })).resolves.toEqual({ ready: false, reason: 'incompatible' });
     await expect(getAgentCompanionStatus({ documentRef, fetcher: ready, locationRef })).resolves.toEqual({ model: 'gemini-3.6-flash', profile: 'agentic-reasoning-v1', ready: true });
+  });
+
+  it('fails readiness closed for malformed, non-OK, oversized, unavailable, and timed-out status replies', async () => {
+    const oversizedHeader: typeof fetch = async () => new Response('{"ready":true}', {
+      headers: { 'content-length': String(MAX_AGENT_JSON_BYTES + 1) },
+    });
+    const malformed: typeof fetch = async () => new Response('{not-json');
+    const nonOk: typeof fetch = async () => new Response(JSON.stringify({ ready: true, model: 'gemini-3.6-flash', profile: AGENT_RUN_PROFILE }), { status: 503 });
+    const unavailable: typeof fetch = (() => { throw new Error('no local server'); }) as unknown as typeof fetch;
+    await expect(getAgentCompanionStatus({ documentRef, fetcher: oversizedHeader, locationRef })).resolves.toEqual({ ready: false });
+    await expect(getAgentCompanionStatus({ documentRef, fetcher: malformed, locationRef })).resolves.toEqual({ ready: false });
+    await expect(getAgentCompanionStatus({ documentRef, fetcher: nonOk, locationRef })).resolves.toEqual({ ready: false });
+    await expect(getAgentCompanionStatus({ documentRef, fetcher: unavailable, locationRef })).resolves.toEqual({ ready: false });
+
+    vi.useFakeTimers();
+    const never: typeof fetch = async () => new Promise<Response>(() => undefined);
+    const timed = getAgentCompanionStatus({ documentRef, fetcher: never, locationRef, timeoutMs: 1 });
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(timed).resolves.toEqual({ ready: false });
   });
 
   it('uses the same-origin nonce endpoint and accepts only a response bound to this observation', async () => {
@@ -217,7 +253,11 @@ describe('Agent Run local companion browser boundary', () => {
     expect(received!.proposal).toEqual(proposal);
     expect(received!.proposal.kind).toBe('tool-call');
     if (received!.proposal.kind !== 'tool-call') throw new Error('Expected a recipe tool call.');
-    expect(received!.proposal.args.steps).toEqual([{ action: 'denoise', type: 'apply-photo-action' }]);
+    const { steps } = received!.proposal.args;
+    expect(Array.isArray(steps)).toBe(true);
+    if (!Array.isArray(steps)) throw new Error('Expected recipe steps to be an array.');
+    expect(Object.getPrototypeOf(steps)).toBeNull();
+    expect(steps[0]).toEqual({ action: 'denoise', type: 'apply-photo-action' });
   });
 
   it('fails closed when a response substitutes its review-only rectangle advisory', async () => {
@@ -249,6 +289,132 @@ describe('Agent Run local companion browser boundary', () => {
     await expect(attempt(response({ note: 'document-local' }))).resolves.toMatchObject({ code: 'invalid-response' });
     const failure = await attempt({ providerMessage: 'secret provider response' });
     expect(failure.message).not.toContain('secret provider response');
+  });
+
+  it('rejects every non-proposal envelope and strict terminal/proposal variant before it can reach the UI', async () => {
+    const exact = response();
+    const invalidEnvelopes: unknown[] = [
+      null,
+      [],
+      {},
+      { proposal: null },
+      { proposal: [] },
+      { proposal: { ...exact, proposal: { kind: 'finish', outcomeCode: 'not-a-real-outcome' } } },
+      { proposal: { ...exact, proposal: { kind: 'finish', outcomeCode: 'completed' }, unexpected: true } },
+      { proposal: { ...exact, proposal: { kind: 'tool-call', tool: 'gimpshop.not-real', args: {} } } },
+      { proposal: { ...exact, proposal: { kind: 'local-region-review', reasonCode: 'human-choice-required' }, reviewProposalV2: { disposition: 'local-region-review-required', rect: { x: 0, y: 0, width: 0, height: 1 }, version: 'agent-select-rect-v2' } } },
+    ];
+    for (const envelope of invalidEnvelopes) {
+      await expect(requestAgentCompanionTurn(request, {
+        documentRef, fetcher: async () => new Response(JSON.stringify(envelope)), locationRef,
+      })).rejects.toMatchObject({ code: 'invalid-response' });
+    }
+  });
+
+  it('rejects malformed caller requests without reading accessors or starting provider work', async () => {
+    const fetcher = vi.fn();
+    const accessorRequest = Object.create(null) as Record<string, unknown>;
+    Object.defineProperty(accessorRequest, 'goal', {
+      enumerable: true,
+      get() { throw new Error('must not execute accessor'); },
+    });
+    const throwingProxy = new Proxy({}, { getPrototypeOf() { throw new Error('must not inspect proxy'); } });
+    for (const invalid of [null, [], { ...request, allowRemoteContent: false }, accessorRequest, throwingProxy]) {
+      await expect(requestAgentCompanionTurn(invalid, { documentRef, fetcher: fetcher as never, locationRef })).rejects.toMatchObject({ code: 'invalid-request' });
+    }
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('maps malformed JSON and hostile body readers to a closed invalid response', async () => {
+    const hostileBody = {
+      getReader() { throw new Error('body reader failed'); },
+    } as unknown as ReadableStream<Uint8Array>;
+    const malformed: typeof fetch = async () => new Response('{');
+    const hostile: typeof fetch = async () => ({ body: hostileBody, headers: new Headers(), ok: true } as Response);
+    await expect(requestAgentCompanionTurn(request, { documentRef, fetcher: malformed, locationRef })).rejects.toMatchObject({ code: 'invalid-response' });
+    await expect(requestAgentCompanionTurn(request, { documentRef, fetcher: hostile, locationRef })).rejects.toMatchObject({ code: 'invalid-response' });
+  });
+
+  it('maps synchronous and rejected local fetch failures to companion-unavailable', async () => {
+    const synchronous: typeof fetch = (() => { throw new Error('socket setup failed'); }) as unknown as typeof fetch;
+    const rejected: typeof fetch = async () => Promise.reject(new Error('network reset'));
+    await expect(requestAgentCompanionTurn(request, { documentRef, fetcher: synchronous, locationRef })).rejects.toMatchObject({ code: 'companion-unavailable' });
+    await expect(requestAgentCompanionTurn(request, { documentRef, fetcher: rejected, locationRef })).rejects.toMatchObject({ code: 'companion-unavailable' });
+  });
+
+  it('closes the cancellation window between the initial signal check and fetch startup', async () => {
+    let checks = 0;
+    const raceSignal = {
+      // The first guard observes a live signal; the second guard runs after
+      // listener installation and sees a cancellation that happened in-between.
+      get aborted() { checks += 1; return checks >= 3; },
+      addEventListener: vi.fn(),
+      reason: 'cancelled while subscribing',
+      removeEventListener: vi.fn(),
+    } as unknown as AbortSignal;
+    const fetcher = vi.fn();
+    await expect(requestAgentCompanionTurn(request, { documentRef, fetcher: fetcher as never, locationRef, signal: raceSignal })).rejects.toMatchObject({ code: 'cancelled' });
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('contains a response getter failure and a fingerprint failure at the browser boundary', async () => {
+    const getterFailure: typeof fetch = async () => ({
+      body: null,
+      get ok() { throw new Error('unexpected response getter'); },
+    } as unknown as Response);
+    await expect(requestAgentCompanionTurn(request, { documentRef, fetcher: getterFailure, locationRef })).rejects.toMatchObject({ code: 'companion-unavailable' });
+
+    const digest = crypto.subtle.digest.bind(crypto.subtle);
+    try {
+      vi.spyOn(crypto.subtle, 'digest').mockRejectedValueOnce(new Error('digest unavailable'));
+      await expect(requestAgentCompanionTurn(request, {
+        documentRef, fetcher: async () => new Response(JSON.stringify({ proposal: response() })), locationRef,
+      })).rejects.toMatchObject({ code: 'invalid-response' });
+    } finally {
+      vi.restoreAllMocks();
+      // Calling the captured intrinsic confirms restore left the platform path usable.
+      await digest('SHA-256', new Uint8Array());
+    }
+  });
+
+  it('fails closed if a compromised protocol implementation returns a malformed array', async () => {
+    const sparseRequest = { ...request, journal: new Array(1) } as AgentTurnRequestV1;
+    const accessorJournal: unknown[] = [];
+    Object.defineProperty(accessorJournal, '0', { enumerable: true, get: () => ({ outcome: 'ok' }) });
+    const accessorRequest = { ...request, journal: accessorJournal } as unknown as AgentTurnRequestV1;
+    for (const malformedRequest of [sparseRequest, accessorRequest]) {
+      vi.resetModules();
+      vi.doMock('../agent/agentRunProtocol', async (importOriginal) => {
+        const actual = await importOriginal<typeof import('../agent/agentRunProtocol')>();
+        return { ...actual, parseAgentTurnRequestV1: () => malformedRequest };
+      });
+      try {
+        const boundary = await import('./agentCompanion');
+        await expect(boundary.requestAgentCompanionTurn(request, {
+          documentRef, fetcher: async () => new Response(JSON.stringify({ proposal: response() })), locationRef,
+        })).rejects.toMatchObject({ code: 'companion-unavailable' });
+      } finally {
+        vi.doUnmock('../agent/agentRunProtocol');
+        vi.resetModules();
+      }
+    }
+  });
+
+  it('turns a protocol parser exception into an invalid response', async () => {
+    vi.resetModules();
+    vi.doMock('../agent/agentRunProtocol', async (importOriginal) => {
+      const actual = await importOriginal<typeof import('../agent/agentRunProtocol')>();
+      return { ...actual, parseAgentTurnResponseV1: () => { throw new Error('parser invariant failed'); } };
+    });
+    try {
+      const boundary = await import('./agentCompanion');
+      await expect(boundary.requestAgentCompanionTurn(request, {
+        documentRef, fetcher: async () => new Response(JSON.stringify({ proposal: response() })), locationRef,
+      })).rejects.toMatchObject({ code: 'invalid-response' });
+    } finally {
+      vi.doUnmock('../agent/agentRunProtocol');
+      vi.resetModules();
+    }
   });
 
   it('settles external cancellation immediately when an injected fetch ignores AbortSignal', async () => {

@@ -254,6 +254,36 @@ The browser owns the current goal, exact preview, consent, local document observ
 
 Each Node Gemini responder owns continuation-only replay state for one in-process run. Every caller must dispose that responder when the run settles; disposal synchronously clears the continuation vault, is safe to repeat, and makes no network request. This is a retention/lifecycle boundary, not a user-visible editor operation.
 
+#### Four-Route Gemini Workflow Canary
+
+Use this development-only, Keychain-backed command to check the four companion
+workflows that are intentionally outside a mounted editor:
+
+    ~/.config/ai-keys/run.zsh npm run automation:gemini-workflow-canary -- --live --allow-remote-content --max-provider-requests=4
+
+The three flags above are the complete command contract: missing, duplicate, or
+additional flags fail before credentials or a provider request. The canary uses
+only fixed synthetic material—a 1 × 1 PNG where a route needs an image, and
+fixed text elsewhere. It never opens a Library project or user file. Its four
+single-dispatch checks require: an AI Treatment denoise proposal followed by a
+PNG export; a fixed-target Project Intent denoise-and-PNG batch; Procedure Skill
+advice assigning `p1` to `7200`; and a Region Suggestion response that can
+produce locally verified artifact evidence. Procedure Skill and Region
+Suggestion use the same request builders and response parsers as their
+production companion routes, so this is route-contract coverage rather than a
+parallel canary protocol.
+
+One live run accepted all four checks with exactly four provider dispatches and
+reported `userFilesRead: 0`, `planningMutations: 0`, and
+`mountedEditorMutations: 0`. The command emits only a bounded classification,
+scenario state, dispatch count, and those zero-effect counters; it does not
+print provider text, identifiers, requests, paths, or errors. It is deliberately
+not a substitute for the dedicated Project Analysis, Project Target Criteria, or
+Agent Run canaries. It establishes neither visual quality, price/quota,
+availability, hosted/deployment behavior, user-image behavior, nor a mounted
+editor mutation. Use the separate live browser evaluator below when mounted
+editor proof is required.
+
 The opt-in text-only replay canary has a passing live transport observation: three provider dispatches, two correlated continuation replays, and a final continuation-vault count of zero. It intentionally has zero editor mutations, file operations, and image inputs. It verifies replay transport only; it does not establish image quality, editor behavior, provider availability, cost, deployment, or general Gemini performance.
 
 The isolated live browser evaluator also has a passing Gaussian Blur scenario: “Add Gaussian Blur to the active layer with radius 2 pixels.” Its one companion turn produced the exact non-destructive `gaussian-blur` effect with `stdDevX: 2` and `stdDevY: 2`, revision 1 → 2, history 0 → 1, a clean reviewed receipt (one mutation, two visual captures), and local Undo/Redo restoration of that exact effect. The evaluator permits no more than two upstream Gemini dispatches, but this record does not claim an actual dispatch count. It remains one narrow reviewed local operator scenario, not evidence for arbitrary effects, broad image quality, availability, pricing, deployment, or general Gemini performance.
@@ -608,7 +638,11 @@ At every eligible safe boundary, Agent Run automatically writes a compare-and-sw
 
 **Agent Run Conversation** is a local presentation of the reviewed goal, predicted steps, exact preview/result cards, capability gaps, and safe receipt status. It displays no provider transcript or hidden reasoning. An interrupted or hydrated conversation is forced to **Needs Fresh Review**: approve/revise/keep/revert/undo controls stay unavailable until a new reviewed segment is prepared. The **Session Review Trust Dial** is also presentation policy, not a permission: **Review Every Change** remains available; **Review At Milestones** is available only with an exact locally compiled Procedure M schedule and still permits at most four checked-local mutations between reviews; **Review Destructive Only** is unavailable. Changing the dial clears previews, consent, and unused grants.
 
-Finally, the **Capability Gallery** is discovery, not a command palette. It separates **Available Now**, **Needs Your Input**, and **Not Yet Automated** starters; its cards expose the required human target/review and current availability rather than implying a future capability can run. A starter may draft a bounded goal or open a typed local handoff, but it never carries document handles, masks, file destinations, or execution authority.
+Finally, the **Capability Gallery** is discovery, not a command palette. It separates **Available Now**, **Needs Your Input**, and **Not Yet Automated** starters; its cards expose the required human target/review and current availability rather than implying a future capability can run. A starter may draft a bounded goal or open a typed local handoff, but it never carries document handles, masks, file destinations, or execution authority. Selecting an available starter closes the gallery and returns focus to the newly revealed goal or handoff; unavailable and not-yet-automated starters stay inert with an explicit reason.
+
+In the local-development editor only, the compile-time-gated top-bar **Open Agent Run** shortcut opens and focuses that existing surface. The outer landmark is named **Interactive Agent Run**, distinguishing it from the nested conversation presentation. Static and hosted builds omit the local Agent Run surface and shortcut.
+
+The output starters open only their matching human-owned handoff: **Export A Reviewed Run** opens the export declaration, while **Place An Embedded Document Copy** opens source selection and copy review. Their controls use 44 CSS-pixel minimum targets, status updates are announced, and the review paths make recovery explicit: **Revise Declaration** clears an export approval before another local review, **Discard Prepared Export** releases prepared local artifact handles, and **Choose Different Source** clears a copy review. A requested browser download remains a request only; GIMPshop Web cannot confirm filesystem persistence.
 
 #### Direct Spatial Handoff
 

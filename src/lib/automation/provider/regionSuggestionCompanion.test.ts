@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  createLocalRegionSuggestionProviderRequest,
   parseRegionSuggestionCompanionRequest,
+  parseRegionSuggestionCompanionProviderResponseV1,
+  regionSuggestionCompanionProviderInstructionV1,
+  regionSuggestionCompanionProviderToolV1,
   regionSuggestionCompanionEvidence,
   requestRegionSuggestions,
   type RegionSuggestionCompanionRequestV1,
@@ -21,7 +25,92 @@ function request(): RegionSuggestionCompanionRequestV1 {
   };
 }
 
+async function matchingArtifact(value = request()) {
+  const parsed = await parseRegionSuggestionCompanionRequest(value);
+  if (!parsed) throw new Error('Expected the region request fixture to parse.');
+  const evidence = await regionSuggestionCompanionEvidence(parsed);
+  return createRegionSuggestionArtifactV1({
+    ...parsed.binding,
+    preview: evidence.preview,
+    queryDigest: evidence.queryDigest,
+    model: 'gemini-3.5-flash-lite',
+    providerFunctionCall: {
+      id: 'provider-call', responseId: 'provider-response', transport: 'gemini-interactions-v1', idOrigin: 'provider',
+    },
+    providerOutcome: { outcome: 'no-match' },
+    createdAt: '2026-07-28T00:01:00.000Z',
+  });
+}
+
 describe('regionSuggestionCompanion', () => {
+  it('builds a Node-callable provider request from only the disclosed preview and query', () => {
+    const provider = createLocalRegionSuggestionProviderRequest({ model: 'gemini-test', previewDataUrl: png(), query: 'Find the logo' });
+    expect(provider).toMatchObject({ instructions: regionSuggestionCompanionProviderInstructionV1(), max_output_tokens: 512, model: 'gemini-test', tool_choice: 'required' });
+    expect((provider as { tools: unknown }).tools).toEqual([regionSuggestionCompanionProviderToolV1()]);
+    expect(JSON.stringify(provider)).not.toMatch(/project-local|document-local|request-local|sha256|binding/i);
+  });
+
+  it('extracts only one terminal region function call from a provider envelope', () => {
+    const response = { id: 'provider-response-1', output: [{ arguments: JSON.stringify({ outcome: 'no-match' }), id: 'provider-call-1', name: 'submit_region_suggestions', type: 'function_call' }], output_text: '' };
+    expect(parseRegionSuggestionCompanionProviderResponseV1(response)).toEqual({ callId: 'provider-call-1', outcome: { outcome: 'no-match' }, responseId: 'provider-response-1' });
+    expect(parseRegionSuggestionCompanionProviderResponseV1({ ...response, output_text: 'prose' })).toBeNull();
+  });
+
+  it('accepts provider thought summaries but rejects non-terminal, synthetic, and accessor envelopes', () => {
+    const call = { arguments: JSON.stringify({ outcome: 'ambiguous' }), id: 'provider-call-1', name: 'submit_region_suggestions', type: 'function_call' };
+    const thought = { signature: 'opaque-thought', summary: [
+      { type: 'text', text: 'untrusted reasoning' },
+      { type: 'image', data: 'opaque', mime_type: 'image/png', resolution: 'low' },
+      { type: 'image', uri: 'provider://opaque', resolution: 'high' },
+    ], type: 'thought' };
+    expect(parseRegionSuggestionCompanionProviderResponseV1({ id: null, output: [thought, call], output_text: '' })).toEqual({ callId: 'provider-call-1', outcome: { outcome: 'ambiguous' }, responseId: null });
+    for (const output of [
+      [],
+      [call, call],
+      [{ ...call, id: ' provider-call-1' }],
+      [{ ...call, name: 'other_tool' }],
+      [{ ...call, type: 'message' }],
+      [{ ...call, arguments: '{' }],
+      [{ ...thought, signature: '' }, call],
+      [{ ...thought, summary: [{ type: 'image', resolution: 'medium', uri: 'provider://opaque' }] }, call],
+    ]) expect(parseRegionSuggestionCompanionProviderResponseV1({ id: 'response-1', output, output_text: '' })).toBeNull();
+    const accessor = { id: 'response-1', output: [call], output_text: '' } as Record<string, unknown>;
+    Object.defineProperty(accessor, 'id', { enumerable: true, get: () => 'response-1' });
+    expect(parseRegionSuggestionCompanionProviderResponseV1(accessor)).toBeNull();
+    expect(parseRegionSuggestionCompanionProviderResponseV1({ id: ' response-1', output: [call], output_text: '' })).toBeNull();
+  });
+
+  it('accepts every documented thought form and an already-decoded terminal outcome', () => {
+    const call = { arguments: { outcome: 'no-match' }, id: 'provider-call-1', name: 'submit_region_suggestions', type: 'function_call' };
+    for (const thought of [
+      { signature: 'opaque-thought', type: 'thought' },
+      { signature: 'opaque-thought', summary: [{ type: 'image', data: 'opaque', mime_type: 'image/png' }], type: 'thought' },
+      { signature: 'opaque-thought', summary: [{ type: 'image', uri: 'provider://opaque' }], type: 'thought' },
+    ]) {
+      expect(parseRegionSuggestionCompanionProviderResponseV1({ id: 'response-1', output: [thought, call], output_text: '' })).toEqual({
+        callId: 'provider-call-1', outcome: { outcome: 'no-match' }, responseId: 'response-1',
+      });
+    }
+  });
+
+  it('rejects strict-envelope prototype, symbol, sparse-array, and thought-content variants', () => {
+    const call = { arguments: JSON.stringify({ outcome: 'no-match' }), id: 'provider-call-1', name: 'submit_region_suggestions', type: 'function_call' };
+    const nullPrototype = Object.assign(Object.create(null), { id: 'response-1', output: [call], output_text: '' });
+    expect(parseRegionSuggestionCompanionProviderResponseV1(nullPrototype)).toBeNull();
+    const symbolized = { id: 'response-1', output: [call], output_text: '' } as Record<PropertyKey, unknown>;
+    symbolized[Symbol('extra')] = true;
+    expect(parseRegionSuggestionCompanionProviderResponseV1(symbolized)).toBeNull();
+    const decorated = [call] as unknown[];
+    Object.defineProperty(decorated, 'extra', { configurable: true, enumerable: false, value: true });
+    expect(parseRegionSuggestionCompanionProviderResponseV1({ id: 'response-1', output: decorated, output_text: '' })).toBeNull();
+    for (const thought of [
+      { signature: 'opaque\u0000thought', type: 'thought' },
+      { signature: 'opaque-thought', summary: [{ type: 'text', text: 3 }], type: 'thought' },
+      { signature: 'opaque-thought', summary: [{ type: 'image', data: 'opaque' }], type: 'thought' },
+      { signature: 'opaque-thought', summary: [{ type: 'other', uri: 'provider://opaque' }], type: 'thought' },
+    ]) expect(parseRegionSuggestionCompanionProviderResponseV1({ id: 'response-1', output: [thought, call], output_text: '' })).toBeNull();
+  });
+
   it('recomputes preview dimensions and rejects mismatches before a fetch can start', async () => {
     expect(await parseRegionSuggestionCompanionRequest({ ...request(), preview: { ...request().preview, width: 3 } })).toBeNull();
     const fetcher = vi.fn();
@@ -110,6 +199,63 @@ describe('regionSuggestionCompanion', () => {
       '\nRemove logos', 'Remove logos\t', 'Remove\u0000logos', 'Remove\u000Blogos', 'Remove\u007Flogos',
       'Remove\u200Blogos', 'Remove\u202Elogos', 'Remove\u2028logos', 'Remove\u2029logos', 'Ａ',
     ]) await expect(parseRegionSuggestionCompanionRequest({ ...request(), query: invalid })).resolves.toBeNull();
+  });
+
+  it('rejects every untrusted identity and preview boundary before image dispatch', async () => {
+    const base = request();
+    const invalid = [
+      { ...base, requestId: ' request-1' },
+      { ...base, binding: { ...base.binding, requestId: 'other-request' } },
+      { ...base, binding: { ...base.binding, projectId: 'bad/project' } },
+      { ...base, binding: { ...base.binding, documentRefId: '' } },
+      { ...base, binding: { ...base.binding, projectUpdatedAt: '2026-02-30T00:00:00.000Z' } },
+      { ...base, binding: { ...base.binding, source: { ...base.binding.source, kind: 'other' } } },
+      { ...base, binding: { ...base.binding, source: { ...base.binding.source, sha256: 'A'.repeat(64) } } },
+      { ...base, binding: { ...base.binding, sourceDimensions: { ...base.binding.sourceDimensions, width: 0 } } },
+      { ...base, binding: { ...base.binding, sourceDimensions: { ...base.binding.sourceDimensions, height: 32_769 } } },
+      { ...base, binding: { ...base.binding, sourceDimensions: { ...base.binding.sourceDimensions, orientation: 'raw' } } },
+      { ...base, preview: { ...base.preview, dataUrl: 'data:image/png;base64,AAAA' } },
+      { ...base, preview: { ...base.preview, dataUrl: png(513, 1) } },
+      { ...base, preview: { ...base.preview, dataUrl: png(0, 1) } },
+      { ...base, preview: { ...base.preview, dataUrl: 4 as unknown as string } },
+    ];
+    for (const value of invalid) await expect(parseRegionSuggestionCompanionRequest(value)).resolves.toBeNull();
+    await expect(parseRegionSuggestionCompanionRequest({ ...base, binding: { ...base.binding, source: { ...base.binding.source, kind: 'snapshot-content-v1' } } })).resolves.not.toBeNull();
+  });
+
+  it('returns a verified artifact from a valid nonce-protected success response', async () => {
+    const artifact = await matchingArtifact();
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ artifact }), { status: 200 }));
+    await expect(requestRegionSuggestions(request(), {
+      documentRef: { querySelector: () => ({ getAttribute: () => '  local-nonce  ' }) } as never,
+      fetcher: fetcher as never,
+      locationRef: { origin: 'http://127.0.0.1:5173' },
+    })).resolves.toMatchObject({ artifactFingerprint: artifact.artifactFingerprint });
+    const [url, init] = fetcher.mock.calls[0] as unknown as [URL, RequestInit];
+    expect(url.pathname).toBe('/__gimpshop/local-ai/region-suggestions');
+    expect(init.headers).toMatchObject({ 'x-gimpshop-local-ai-nonce': 'local-nonce' });
+  });
+
+  it('fails closed for malformed successful payloads, mismatched evidence, and an already-aborted signal', async () => {
+    const aborted = new AbortController();
+    aborted.abort('cancel-before-dispatch');
+    const notCalled = vi.fn();
+    await expect(requestRegionSuggestions(request(), {
+      documentRef: { querySelector: () => ({ getAttribute: () => 'nonce' }) } as never,
+      fetcher: notCalled as never,
+      locationRef: { origin: 'http://127.0.0.1:5173' },
+      signal: aborted.signal,
+    })).rejects.toBe('cancel-before-dispatch');
+    expect(notCalled).not.toHaveBeenCalled();
+
+    const artifact = await matchingArtifact();
+    for (const body of ['not json', JSON.stringify({}), JSON.stringify({ artifact: { ...artifact, binding: { ...artifact.binding, requestId: 'other-request' } } })]) {
+      await expect(requestRegionSuggestions(request(), {
+        documentRef: { querySelector: () => ({ getAttribute: () => 'nonce' }) } as never,
+        fetcher: vi.fn(async () => new Response(body, { status: 200 })) as never,
+        locationRef: { origin: 'http://127.0.0.1:5173' },
+      })).rejects.toMatchObject({ code: 'provider-request-failed' });
+    }
   });
 
   it('serializes an isolated primitive-only wire payload despite Object prototype toJSON pollution', async () => {

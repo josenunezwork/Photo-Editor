@@ -9,7 +9,7 @@ import {
   type AgentLayerTransformV1,
 } from './agentLayerTransform';
 import type { AgentLayerBindingV1 } from './agentDocumentGraph';
-import { executeExactAgentDocumentCommand } from './agentExactStoreCommand';
+import { executeExactAgentDocumentCommand, type ExactAgentPublication } from './agentExactStoreCommand';
 
 export const AGENT_LAYER_TRANSFORM_EXECUTION_CODES = [
   'committed', 'lock-unavailable', 'document-missing', 'document-changed', 'revision-changed',
@@ -33,6 +33,7 @@ export interface AgentLayerTransformExecutionResultV1 {
 export interface ExecuteAgentLayerTransformOptionsV1 {
   readonly assertActive?: () => boolean;
   readonly signal?: AbortSignal;
+  readonly onExactPublication?: (publication: ExactAgentPublication) => void;
 }
 
 function freeze<T extends object>(value: T): Readonly<T> {
@@ -77,6 +78,7 @@ export async function executeAgentLayerTransformV1(
     gate,
     signal: options.signal,
     assertActive: options.assertActive,
+    onExactPublication: options.onExactPublication,
     rejectionCodes: ['revision-changed', 'handle-invalid', 'invalid-transform', 'semantic-constraint'] as const,
     build: (before) => {
       const plan = buildAgentLayerTransformMutationPlanV1(before, binding, input);

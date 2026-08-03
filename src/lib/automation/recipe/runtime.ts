@@ -151,6 +151,7 @@ export interface AutomationRunGuard {
   assertActive: () => void;
   /** Propagated to canvas mutations so Stop wins while deferred work is queued. */
   readonly signal?: AbortSignal;
+  readonly onCheckedDocumentSuccessor?: (successor: import('@/model/Document').Document) => void;
   /** Awaited at mutation boundaries to re-establish a durable job fence. */
   checkpoint?: (options?: AutomationRunCheckpointOptions) => Promise<void>;
 }
@@ -307,6 +308,11 @@ function combineAutomationRunGuards(
       if (!options?.afterExternalSideEffect) activeGuards.forEach((guard) => guard.assertActive());
     },
     signal: activeGuards.find((guard) => guard.signal !== undefined)?.signal,
+    onCheckedDocumentSuccessor: (successor) => {
+      for (const guard of activeGuards) {
+        try { guard.onCheckedDocumentSuccessor?.(successor); } catch { /* a proven commit remains proven */ }
+      }
+    },
   };
 }
 
@@ -344,6 +350,7 @@ async function runAutomationPhotoAction(
     ...(mutationAuthority ? { mutationAuthority } : {}),
     ...(guard ? { assertActive: guard.assertActive } : {}),
     ...(guard?.signal ? { signal: guard.signal } : {}),
+    ...(guard?.onCheckedDocumentSuccessor ? { onCheckedDocumentSuccessor: guard.onCheckedDocumentSuccessor } : {}),
   };
   const outcome = await runAction(options);
   guard?.assertActive();

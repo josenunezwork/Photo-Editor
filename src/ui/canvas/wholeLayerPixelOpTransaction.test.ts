@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
+import { createDocument } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
 import {
   commitWholeLayerPixelOpTransaction,
   WholeLayerPixelOpIntegrityError,
+  wholeLayerPixelOpPublicationIsExact,
   wholeLayerPixelOpReadbackMatches,
 } from './wholeLayerPixelOpTransaction';
 
@@ -46,6 +49,37 @@ describe('whole-layer pixel operation transaction', () => {
     }))).toEqual(witness);
     expect(copies).toEqual(['layer-1:backup', 'layer-1:final']);
     expect(disposed).toEqual([]);
+  });
+
+  it('requires the exact published object to retain the exact top command', () => {
+    const command = { label: 'Whole-layer action', do: () => undefined, undo: () => undefined };
+    const published = createDocument({
+      id: witness.documentId,
+      name: 'Whole-layer publication',
+      width: 1,
+      height: 1,
+      layers: [createRasterLayer({ name: 'Layer', width: 1, height: 1 })],
+    });
+    published.revision = witness.revision;
+    expect(wholeLayerPixelOpPublicationIsExact({
+      witness,
+      published,
+      publishedCommand: command,
+      topUndoCommand: command,
+    })).toBe(true);
+    expect(wholeLayerPixelOpPublicationIsExact({
+      witness,
+      published: { ...published },
+      // `commandPublishedForDocument` returns null for a same-revision clone.
+      publishedCommand: null,
+      topUndoCommand: command,
+    })).toBe(false);
+    expect(wholeLayerPixelOpPublicationIsExact({
+      witness,
+      published,
+      publishedCommand: command,
+      topUndoCommand: { ...command },
+    })).toBe(false);
   });
 
   it.each([

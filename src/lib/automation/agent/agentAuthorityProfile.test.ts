@@ -10,6 +10,7 @@ describe("agent authority profile boundary", () => {
     ["rejects accessor", Object.defineProperty({ version: wire.version }, "id", { enumerable: true, get: () => "interactive-s" }), false],
     ["rejects hidden own property", Object.defineProperty({ ...wire }, "hidden", { value: 1 }), false],
     ["rejects proxy", new Proxy(wire, { getOwnPropertyDescriptor: () => { throw new Error("no reads"); } }), false],
+    ["rejects a prototype-trap proxy", new Proxy(wire, { getPrototypeOf: () => { throw new Error("no prototype"); } }), false],
   ])("%s", (_name, value, accepted) => expect(parseAgentAuthorityProfile(value)).toSatisfy(result => accepted ? result !== null : result === null));
 
   it("does not consult Object.prototype names and exposes frozen exact limits", () => {

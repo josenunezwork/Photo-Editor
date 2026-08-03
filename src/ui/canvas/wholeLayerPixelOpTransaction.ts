@@ -1,5 +1,7 @@
 import type { ReadbackPixels } from '@/engine/Compositor';
+import type { Document } from '@/model/Document';
 import type { DocumentCommitWitness } from '@/state/editorStore';
+import type { Command } from '@/state/history';
 
 /** Every channel and dimension must round-trip before a raster mutation is published. */
 export function wholeLayerPixelOpReadbackMatches(expected: ReadbackPixels, actual: ReadbackPixels | null): boolean {
@@ -11,6 +13,29 @@ export function wholeLayerPixelOpReadbackMatches(expected: ReadbackPixels, actua
     if (actual.data[index] !== expected.data[index]) return false;
   }
   return true;
+}
+
+/**
+ * A numeric witness is insufficient after synchronous store subscribers run.
+ * Bind the exact current document to the exact command that published it so a
+ * same-id/revision replacement can never inherit whole-layer authority.
+ */
+export function wholeLayerPixelOpPublicationIsExact(input: Readonly<{
+  witness: DocumentCommitWitness;
+  published: Document | null;
+  publishedCommand: Command | null;
+  topUndoCommand: Command | undefined;
+}>): input is Readonly<{
+  witness: DocumentCommitWitness;
+  published: Document;
+  publishedCommand: Command;
+  topUndoCommand: Command;
+}> {
+  return input.published !== null
+    && input.published.id === input.witness.documentId
+    && input.published.revision === input.witness.revision
+    && input.publishedCommand !== null
+    && input.publishedCommand === input.topUndoCommand;
 }
 
 export interface WholeLayerPixelOpTransaction {
