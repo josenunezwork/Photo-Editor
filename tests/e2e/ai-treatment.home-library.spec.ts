@@ -125,7 +125,7 @@ test("AI Treatment leads with intent, preserves provider boundaries, and restore
   await expect(trigger).toContainText("AI & Automation");
   const planner = await openAutomation(page, detail);
   await expect(planner).toHaveAccessibleDescription(
-    /Choose an AI treatment, planning-only project request, local region treatment, or reusable recipe\. Nothing is edited or queued from this screen\./,
+    /Start a guided Batch Treatment or choose another planning, local-region, or reusable-recipe workflow\. Nothing is edited or queued from this screen\./,
   );
   await expect(
     planner.getByRole("heading", { name: "What result do you want?" }),
@@ -209,16 +209,7 @@ test("AI Treatment leads with intent, preserves provider boundaries, and restore
   await expect(firstScreenSteps).toContainText(
     "Approval queues local PNG exports; originals remain unchanged.",
   );
-  const ordering = await planner
-    .locator('[aria-label="AI treatment approach"]')
-    .evaluate(
-      (approach, importCard) => {
-        const relation = importCard.compareDocumentPosition(approach);
-        return Boolean(relation & Node.DOCUMENT_POSITION_FOLLOWING);
-      },
-      await firstScreenImport.elementHandle(),
-    );
-  expect(ordering).toBe(true);
+  await expectDomOrder(approachGroup, firstScreenImport);
   const initialConnectionCheck = planner.getByRole("button", {
     name: "Check Connection for Local Gemini companion",
   });
@@ -376,13 +367,15 @@ test("AI Treatment leads with intent, preserves provider boundaries, and restore
   await planner.getByRole("button", { name: "All Eligible" }).click();
   await expect(planner).toContainText("2 photos selected.");
   await expect(planner).toContainText(
-    "to Google through your local Gemini API key.",
+    "through your local Gemini API key.",
   );
   await expect(planner).toContainText("Provider charges may apply.");
   await expect(planner).toContainText(
     "Original project files and Library history remain on this device; the key is not exposed to browser code.",
   );
-  await expect(planner).toContainText("the displayed goal and exact previews");
+  await expect(planner).toContainText(
+    "the displayed goal, bounded planning instructions/tool schema",
+  );
   await expect(
     planner.getByRole("region", { name: "Selected planning targets" }),
   ).toBeVisible();
@@ -1553,7 +1546,7 @@ test("AI Treatment rechecks a recovered companion without losing reviewed inputs
   await expect(headerClose).toBeDisabled();
   await expect(footerClose).toBeDisabled();
   await expect(planner).toContainText(
-    "Planning is active. Use Cancel Planning before leaving; content may already have been sent.",
+    "Planning is active. Use the visible cancel action before leaving; content already sent cannot be retracted.",
   );
   await page.keyboard.press("Escape");
   await expect(planner).toBeVisible();
@@ -3181,9 +3174,15 @@ test("Full Project Request sends one consented planning preview, reviews every l
       (candidate) => candidate.id === project.id,
     )?.documents.length,
   ).toBe(navigationBaseline.documents);
-  await replayableAnnotationTwo
-    .getByRole("radio", { name: "Unreviewed", exact: true })
-    .click();
+  // Reviewing re-renders the annotation cards. Reacquire this semantic target
+  // instead of retaining the earlier fieldset locator across that render.
+  const replayableAnnotationTwoUnreviewed = annotations
+    .getByRole("radiogroup", { name: /Replayable Batch Step 2:/ })
+    .locator("xpath=ancestor::fieldset[1]")
+    .getByRole("radio", { name: "Unreviewed", exact: true });
+  await expect(replayableAnnotationTwoUnreviewed).toBeVisible();
+  await expect(replayableAnnotationTwoUnreviewed).toBeEnabled();
+  await replayableAnnotationTwoUnreviewed.click();
   const safeNote = "Keep natural *texture*";
   const replayNote = replayableAnnotation.getByLabel("Local Reviewer Note");
   await replayNote.fill(safeNote);

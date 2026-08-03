@@ -466,8 +466,7 @@ export function LocalRegionCleanupWorkspace({
         bottomBp: Math.floor(((y + height) / sourceHeight) * LOCAL_REGION_CLEANUP_BASIS_POINTS),
       }));
       setSuggestedRegionAdded(true);
-    } catch (error) {
-      console.error('background-preview-debug', error);
+    } catch {
       setMessage(FIXED_ERROR);
     }
   };

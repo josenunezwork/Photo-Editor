@@ -51,6 +51,7 @@ describe("Agent Run trust policy", () => {
 
   it("admits milestones only for an exact local Procedure M schedule", async () => {
     const evidence = await milestoneEvidence();
+    await expect(procedureMilestoneEligibilityV1(undefined)).resolves.toBe(false);
     await expect(procedureMilestoneEligibilityV1(evidence)).resolves.toBe(true);
     await expect(agentTrustPolicyAvailabilityV1("review-at-milestones", evidence)).resolves.toMatchObject({
       available: true,

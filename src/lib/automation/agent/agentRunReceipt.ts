@@ -396,7 +396,8 @@ function hasCoherentTerminal(
   if (
     status === "run-cleared" ||
     status === "run-stopped" ||
-    status === "stop-requested"
+    status === "stop-requested" ||
+    status === "result-undone"
   )
     return stage === "stopped";
   if (

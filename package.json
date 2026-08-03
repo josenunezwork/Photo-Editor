@@ -43,6 +43,7 @@
     "automation:agent-gemini-canary": "vite-node scripts/agent-run-gemini-canary.ts",
     "automation:project-target-criteria-gemini-canary": "vite-node scripts/project-target-criteria-gemini-canary-cli.ts",
     "automation:project-analysis-gemini-canary": "vite-node scripts/project-analysis-gemini-canary-cli.ts",
+    "automation:gemini-workflow-canary": "vite-node scripts/gemini-workflow-canary.ts",
     "automation:gemini-work-judge": "vite-node scripts/gemini-work-judge-cli.ts",
     "automation:agent-gemini-eval": "vite-node scripts/agent-run-gemini-eval.ts",
     "automation:agent-eval-ladder": "vite-node scripts/agent-run-evidence-ladder.ts",

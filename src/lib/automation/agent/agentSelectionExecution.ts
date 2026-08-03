@@ -4,7 +4,7 @@ import { useEditorStore } from '@/state/editorStore';
 
 import { parseAgentManageSelectionV1, type AgentManageSelectionV1, type AgentSelectionDocumentBindingV1 } from './agentSelection';
 import { type AutomationExecutionGate } from '../recipe/executionGate';
-import { executeExactAgentDocumentCommand } from './agentExactStoreCommand';
+import { executeExactAgentDocumentCommand, type ExactAgentPublication } from './agentExactStoreCommand';
 
 const MAX_SELECTION_PIXELS = 32 * 1024 * 1024;
 const MAX_SELECTION_BYTES = 128 * 1024 * 1024;
@@ -31,6 +31,7 @@ export interface ExecuteAgentManageSelectionOptionsV1 {
   readonly gate?: AutomationExecutionGate;
   readonly assertActive?: () => boolean;
   readonly signal?: AbortSignal;
+  readonly onExactPublication?: (publication: ExactAgentPublication) => void;
 }
 
 function frozen<T extends object>(value: T): Readonly<T> { return Object.freeze(Object.assign(Object.create(null), value)) as Readonly<T>; }
@@ -147,6 +148,7 @@ export async function executeAgentManageSelectionV1(binding: AgentSelectionDocum
     gate: options.gate,
     signal: options.signal,
     assertActive: options.assertActive,
+    onExactPublication: options.onExactPublication,
     rejectionCodes: ['revision-changed', 'selection-missing', 'selection-corrupt', 'over-budget', 'no-op'] as const,
     build: (before) => {
       const lockedBindingFailure = bindingFailure(before, binding);

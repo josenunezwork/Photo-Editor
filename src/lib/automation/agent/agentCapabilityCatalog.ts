@@ -41,6 +41,14 @@ export interface AgentCapabilitySearchOptions {
   readonly limit?: number;
 }
 
+export interface AgentCapabilityCatalogSummaryV1 {
+  readonly total: number;
+  readonly agentRun: number;
+  readonly reviewedLocal: number;
+  readonly manualOnly: number;
+  readonly intentCount: number;
+}
+
 const MAX_PROVIDER_CAPABILITY_SUMMARY_CHARS = 4_096;
 const MAX_SEARCH_RESULTS = 48;
 const UNSAFE_PROVIDER_TEXT = /(?:layer-[0-9]|\b(?:file|folder|path|seed)\b|\b(?:coordinate|coordinates)\b|\b[xy]\s*:)/iu;
@@ -121,6 +129,15 @@ export const AGENT_CAPABILITY_CATALOG_V1: readonly AgentCapabilityItem[] = Objec
   freezeItem({ id: 'reviewed-cross-document-copy', intent: 'canvas-and-output', title: 'Reviewed Embedded Document Copy', description: 'Choose a local source tab and review an embedded copy into the current document. It retains no live link or external source authority.', availability: 'reviewed-local', authority: 'human-target-and-review', keywords: ['copy', 'place', 'document', 'embedded', 'local tab'] }),
   freezeItem({ id: 'open-save', intent: 'canvas-and-output', title: 'Open and Save', description: 'A person uses browser pickers to open or save. The agent cannot choose a destination, replace saved output, or obtain arbitrary file authority.', availability: 'manual-only', authority: 'human-gesture-required', keywords: ['open', 'save', 'picker', 'destination'] }),
 ]);
+
+/** A display-only projection for capability discovery. Counts never grant authority. */
+export const AGENT_CAPABILITY_CATALOG_SUMMARY_V1: AgentCapabilityCatalogSummaryV1 = Object.freeze({
+  total: AGENT_CAPABILITY_CATALOG_V1.length,
+  agentRun: AGENT_CAPABILITY_CATALOG_V1.filter((item) => item.availability === 'agent-run').length,
+  reviewedLocal: AGENT_CAPABILITY_CATALOG_V1.filter((item) => item.availability === 'reviewed-local').length,
+  manualOnly: AGENT_CAPABILITY_CATALOG_V1.filter((item) => item.availability === 'manual-only').length,
+  intentCount: new Set(AGENT_CAPABILITY_CATALOG_V1.map((item) => item.intent)).size,
+});
 
 function normalizedWords(value: string): readonly string[] {
   return value.toLocaleLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];

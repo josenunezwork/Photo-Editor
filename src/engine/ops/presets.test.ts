@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   instantiateOpPresetNodes,
   isSupportedOpPresetNode,
@@ -20,6 +20,20 @@ function writeRaw(value: string): void {
 describe('loadCustomPresets — malformed localStorage input', () => {
   it('returns [] when the key is missing', () => {
     expect(loadCustomPresets()).toEqual([]);
+  });
+
+  it('returns [] when localStorage is unavailable', () => {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: undefined,
+    });
+    try {
+      expect(loadCustomPresets()).toEqual([]);
+    } finally {
+      if (descriptor) Object.defineProperty(globalThis, 'localStorage', descriptor);
+      else Reflect.deleteProperty(globalThis, 'localStorage');
+    }
   });
 
   it('returns [] when the stored value is empty string', () => {
@@ -126,6 +140,17 @@ describe('persist -> load round-trip', () => {
     expect(loadCustomPresets()).toEqual([]);
   });
 
+  it('ignores localStorage write failures', () => {
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('quota');
+    });
+    try {
+      expect(() => persistCustomPresets([])).not.toThrow();
+    } finally {
+      setItem.mockRestore();
+    }
+  });
+
   it('strips unsupported nodes on the load half of the round-trip', () => {
     // persist writes verbatim; load is the sanitizing boundary.
     const dirty = [
@@ -222,6 +247,16 @@ describe('instantiateOpPresetNodes', () => {
     // A different instance key produces a different deterministic seed.
     const other = instantiateOpPresetNodes(preset, opPresetInstanceKey('doc-2', 3, 'layer-1', 'preset-x'));
     expect(other[0].params.seed).not.toBe(seed);
+  });
+
+  it('injects a deterministic seed when a seeded node has no params object', () => {
+    const preset: OpPreset = {
+      id: 'grain-with-defaults',
+      label: 'Grain With Defaults',
+      nodes: [{ type: 'film-grain' }],
+    };
+    const nodes = instantiateOpPresetNodes(preset, instanceKey);
+    expect(typeof nodes[0].params.seed).toBe('number');
   });
 
   it('clamps opacity into [0,1] and defaults to node opacity for invalid values', () => {

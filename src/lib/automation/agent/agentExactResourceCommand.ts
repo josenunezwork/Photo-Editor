@@ -98,6 +98,7 @@ export interface ExecuteExactAgentResourceCommandOptions<TPlan, TSnapshot> {
   readonly signal?: AbortSignal;
   /** Checked before queueing and once immediately before the first resource write. */
   readonly assertActive?: () => boolean;
+  readonly onCheckedDocumentSuccessor?: (successor: Document) => void;
 }
 
 function frozen<T extends object>(value: T): Readonly<T> {
@@ -348,6 +349,11 @@ export function executeExactAgentResourceCommandWhileExclusive<TPlan, TSnapshot>
     return rollback(adapter, plan.localPlan, before, after) ? result('commit-failed') : result('rollback-integrity-failed');
   }
 
+  // The exact store/history witness is already durable. Notify the local run
+  // before renderer verification so a renderer-unavailable result still has a
+  // checked document successor; callback failures cannot alter that proof.
+  try { options.onCheckedDocumentSuccessor?.(useEditorStore.getState().document!); } catch { /* publication is already proven */ }
+
   // History owns both raw snapshots through its redo/undo closures. Do not
   // dispose either here or after an uncertain publication.
   try {
@@ -365,12 +371,14 @@ export function executeExactAgentResourceCommandWhileExclusive<TPlan, TSnapshot>
       const stable = adapter.currentRuntimeIdentity();
       const exact = verifiedBytes !== null && verifiedBytes <= plan.maxSnapshotBytes && verifiedBytes <= AGENT_RESOURCE_MAX_SNAPSHOT_BYTES_V1
         && stable === publishedRuntime && adapter.snapshotsEqual(after!, verified);
-      if (exact) return result('committed', {
+      if (exact) {
+        return result('committed', {
         operation: plan.operation,
         revisionBefore: beforeDocument.revision,
         revisionAfter: beforeDocument.revision + 1,
         requiresVisualReview: true,
-      });
+        });
+      }
     } finally {
       try { if (verified !== undefined) adapter.disposeUnowned(verified); } catch { /* temporary verification copy */ }
     }

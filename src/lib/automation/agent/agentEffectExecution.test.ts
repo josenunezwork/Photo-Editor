@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { createAdjustmentNode } from '@/engine/ops/registry';
@@ -74,6 +74,45 @@ describe('agent effect execution', () => {
     const document = fixture(); useEditorStore.getState().setDocument(document); const [doc, layer] = bindings(document);
     const result = await executeAgentManageEffectV1(doc, layer, { action: 'add', target: 'layer', layer: 'layer-1', op: 'vibrance', params: { vibrance: .1 } }, { gate: gate() });
     expect(result.receipt).toEqual({ action: 'add', op: 'vibrance', target: 'layer', revisionBefore: 8, revisionAfter: 9 }); expect(JSON.stringify(result.receipt)).not.toContain('private'); expect(JSON.stringify(result.receipt)).not.toContain('params');
+  });
+
+  it('reports only the exact witnessed publication object', async () => {
+    const document = fixture();
+    useEditorStore.getState().setDocument(document);
+    const [doc, layer] = bindings(document);
+    const onExactPublication = vi.fn();
+    const input = { action: 'add', target: 'layer', layer: 'layer-1', op: 'vibrance', params: { vibrance: .1 } };
+
+    await expect(executeAgentManageEffectV1(doc, layer, input, {
+      expectedDocument: document,
+      gate: gate(),
+      onExactPublication,
+    })).resolves.toMatchObject({ code: 'committed' });
+
+    const published = useEditorStore.getState().document;
+    expect(onExactPublication).toHaveBeenCalledTimes(1);
+    expect(onExactPublication.mock.calls[0]?.[0].published).toBe(published);
+
+    const replacementSource = fixture();
+    useEditorStore.getState().setDocument(replacementSource);
+    const [replacementDoc, replacementLayer] = bindings(replacementSource);
+    const replacedPublication = vi.fn();
+    let replaced = false;
+    const unsubscribe = useEditorStore.subscribe((state) => {
+      if (replaced || state.document === replacementSource || state.document?.revision !== 9) return;
+      replaced = true;
+      useEditorStore.setState({ document: { ...state.document } });
+    });
+    try {
+      await expect(executeAgentManageEffectV1(replacementDoc, replacementLayer, input, {
+        expectedDocument: replacementSource,
+        gate: gate(),
+        onExactPublication: replacedPublication,
+      })).resolves.toEqual({ code: 'commit-state-uncertain' });
+      expect(replacedPublication).not.toHaveBeenCalled();
+    } finally {
+      unsubscribe();
+    }
   });
 
   it('reports uncertain state if a substituted witness follows an actual publication', async () => {

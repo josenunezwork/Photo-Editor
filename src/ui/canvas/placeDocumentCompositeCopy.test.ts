@@ -5,6 +5,8 @@ import {
   createExactReviewedExportPreview,
   digestPlacedDocumentCompositePixels,
   placeDocumentCompositeCopyFitsReadbackBound,
+  placeDocumentCompositeCopyIsCurrent,
+  retainPlacedDocumentCompositeResource,
   reviewedExportSourceFitsBound,
 } from './CanvasView';
 import { createBlankDocument } from '@/model/Document';
@@ -22,6 +24,19 @@ describe('reviewed canvas output boundaries', () => {
     const replacement = { ...original };
     expect(compositeSnapshotIdentityMatches(original, original, original.id, original.revision)).toBe(true);
     expect(compositeSnapshotIdentityMatches(replacement, original, original.id, original.revision)).toBe(false);
+  });
+
+  it('treats a throwing final-copy liveness predicate as revoked', () => {
+    expect(placeDocumentCompositeCopyIsCurrent(undefined)).toBe(true);
+    expect(placeDocumentCompositeCopyIsCurrent(() => true)).toBe(true);
+    expect(placeDocumentCompositeCopyIsCurrent(() => false)).toBe(false);
+    expect(placeDocumentCompositeCopyIsCurrent(() => { throw new Error('predicate failed'); })).toBe(false);
+  });
+
+  it('disposes a provisional placed resource when its post-install liveness predicate throws', () => {
+    let disposed = 0;
+    expect(retainPlacedDocumentCompositeResource(() => { throw new Error('late revocation'); }, () => { disposed += 1; })).toBe(false);
+    expect(disposed).toBe(1);
   });
 
   it('uses the identical full-resolution raw-pixel witness domain for review and commit', async () => {

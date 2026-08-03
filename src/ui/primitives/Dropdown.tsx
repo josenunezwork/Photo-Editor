@@ -72,6 +72,7 @@ function DropdownItems({ items }: { items: DropdownItem[] }) {
             <DropdownMenu.SubContent
               alignOffset={-4}
               className={MENU_CONTENT_CLASS}
+              data-gimpshop-focus-layer="true"
               sideOffset={2}
             >
               <DropdownItems items={item.children} />
@@ -147,6 +148,7 @@ export function Dropdown({
         <DropdownMenu.Content
           align={align}
           className={MENU_CONTENT_CLASS}
+          data-gimpshop-focus-layer="true"
           side={side}
           sideOffset={4}
         >

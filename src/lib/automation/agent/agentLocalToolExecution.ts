@@ -102,6 +102,8 @@ export interface ExecuteAgentLocalToolInputV1 {
   readonly takePriorCheckpoint?: () => AgentMutationCheckpoint | null;
   readonly signal: AbortSignal;
   readonly assertActive: () => boolean;
+  /** Local-only exact document object published by each admitted mutation. */
+  readonly onCheckedDocumentSuccessor?: (successor: Document) => void;
 }
 
 function frozen<T extends object>(value: T): Readonly<T> {
@@ -240,6 +242,15 @@ export async function executeAgentLocalToolV1(
   input: ExecuteAgentLocalToolInputV1,
 ): Promise<AgentLocalToolExecutionResultV1> {
   const revisionBefore = input.observedDocument.revision;
+  let checkedSuccessor: Document | null = null;
+  const publishCheckedSuccessor = (successor: Document): void => {
+    if (checkedSuccessor !== null) return;
+    checkedSuccessor = successor;
+    try { input.onCheckedDocumentSuccessor?.(successor); } catch { /* exact publication remains committed */ }
+  };
+  const onExactPublication = (publication: { readonly published: Document }): void => {
+    publishCheckedSuccessor(publication.published);
+  };
   if (!active(input))
     return frozen({
       kind: "cancelled" as const,
@@ -320,6 +331,7 @@ export async function executeAgentLocalToolV1(
                 if (!active(input)) throw new Error("agent-run-stopped");
               },
               signal: input.signal,
+              onCheckedDocumentSuccessor: publishCheckedSuccessor,
             },
           );
         },
@@ -354,6 +366,7 @@ export async function executeAgentLocalToolV1(
           assertActive: assertObservedActive,
           expectedDocument: input.observedDocument,
           signal: input.signal,
+          onExactPublication,
         },
       );
       if (
@@ -361,6 +374,12 @@ export async function executeAgentLocalToolV1(
         !receiptProvesCommit(outcome.receipt, input)
       )
         return classifyFailure(input, outcome.code);
+      // This legacy compact executor returns only after its exact store
+      // witness; capture the published object at that proven seam.
+      if (checkedSuccessor === null) {
+        const published = useEditorStore.getState().document;
+        if (published) publishCheckedSuccessor(published);
+      }
       committed = true;
     } else if (
       input.tool === "gimpshop.add_adjustment" &&
@@ -384,6 +403,7 @@ export async function executeAgentLocalToolV1(
           assertActive: assertObservedActive,
           expectedDocument: input.observedDocument,
           signal: input.signal,
+          onExactPublication,
         },
       );
       if (
@@ -412,6 +432,7 @@ export async function executeAgentLocalToolV1(
           assertActive: assertObservedActive,
           expectedDocument: input.observedDocument,
           signal: input.signal,
+          onExactPublication,
         },
       );
       if (
@@ -431,6 +452,7 @@ export async function executeAgentLocalToolV1(
           assertActive: assertObservedActive,
           expectedDocument: input.observedDocument,
           signal: input.signal,
+          onExactPublication,
         },
       );
       if (
@@ -452,6 +474,7 @@ export async function executeAgentLocalToolV1(
         label: "Manage Agent Layer Stack",
         signal: input.signal,
         assertActive: assertObservedActive,
+        onExactPublication,
         rejectionCodes: AGENT_LAYER_STACK_FAILURE_REASONS_V1,
         build: (current) => {
           const plan = buildAgentLayerStackPlanV1(
@@ -485,7 +508,7 @@ export async function executeAgentLocalToolV1(
         input.args,
         input.observedDocument,
         undefined,
-        { assertActive: assertObservedActive, signal: input.signal },
+        { assertActive: assertObservedActive, signal: input.signal, onExactPublication },
       );
       if (
         outcome.code !== "committed" ||
@@ -510,6 +533,7 @@ export async function executeAgentLocalToolV1(
         },
         signal: input.signal,
         assertActive: assertObservedActive,
+        onCheckedDocumentSuccessor: publishCheckedSuccessor,
       });
       if (
         (outcome.code !== "committed" &&
@@ -530,6 +554,7 @@ export async function executeAgentLocalToolV1(
           assertActive: assertObservedActive,
           expectedDocument: input.observedDocument,
           signal: input.signal,
+          onExactPublication,
           assessLiveCapability: capability,
         },
       );
@@ -564,6 +589,7 @@ export async function executeAgentLocalToolV1(
           assertActive: assertObservedActive,
           expectedDocument: input.observedDocument,
           signal: input.signal,
+          onExactPublication,
         },
       );
       if (
@@ -592,6 +618,7 @@ export async function executeAgentLocalToolV1(
           assertActive: assertObservedActive,
           expectedDocument: input.observedDocument,
           signal: input.signal,
+          onExactPublication,
           assessLiveCapability: capability,
         },
       );
@@ -611,6 +638,7 @@ export async function executeAgentLocalToolV1(
         assertActive: () => active(input),
         getState: () => useEditorStore.getState(),
         signal: input.signal,
+        onCheckedDocumentSuccessor: publishCheckedSuccessor,
       });
       if (reverted.outcome !== "reverted")
         return classifyFailure(input, reverted.reason);
@@ -627,10 +655,13 @@ export async function executeAgentLocalToolV1(
       (!priorCheckpointConsumed && after.revision !== revisionBefore + 1)
     )
       return classifyFailure(input, "commit-state-uncertain");
-    // Native undo has already been proven by its opaque checkpoint receipt.
-    // A Stop arriving immediately afterward cannot erase that side effect.
-    if (!active(input) && !priorCheckpointConsumed)
-      return classifyFailure(input, "run-not-active");
+    const publishedAfter: Document = after;
+    const publishedRevision = publishedAfter.revision;
+    if (checkedSuccessor !== publishedAfter)
+      return classifyFailure(input, "checked-successor-missing");
+    // Stop may arrive synchronously from a publication subscriber. It forbids
+    // later work, but cannot erase an exact successor and command that have
+    // already committed; finish capturing the one-use checkpoint below.
     let checkpoint: AgentMutationCheckpoint | null = null;
     if (!priorCheckpointConsumed) {
       const expectedCommand = commandPublishedForDocument(after);
@@ -655,7 +686,7 @@ export async function executeAgentLocalToolV1(
     return frozen({
       kind: "committed",
       revisionBefore,
-      revisionAfter: after.revision,
+      revisionAfter: publishedRevision,
       checkpoint,
       priorCheckpointConsumed,
       rendererAvailable,

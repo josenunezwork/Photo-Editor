@@ -93,16 +93,20 @@ type JobsFocusReturn =
   | { readonly kind: 'workspace'; readonly element: HTMLElement }
   | { readonly kind: 'project-l'; readonly token: string };
 
-function isProjectLJobsOpener(event: Event): event is CustomEvent<{ readonly opener: 'project-l'; readonly token: string }> {
-  if (!(event instanceof CustomEvent)) return false;
+export type AutomationJobsOpenRequest =
+  | { readonly kind: 'agent-capability' }
+  | { readonly kind: 'project-l'; readonly token: string };
+
+export function automationJobsOpenRequest(event: Event): AutomationJobsOpenRequest | null {
+  if (!(event instanceof CustomEvent)) return null;
   const detail = event.detail;
-  return Boolean(
-    detail &&
-      typeof detail === 'object' &&
-      (detail as { opener?: unknown }).opener === 'project-l' &&
-      typeof (detail as { token?: unknown }).token === 'string' &&
-      (detail as { token: string }).token.length > 0,
-  );
+  if (!detail || typeof detail !== 'object') return null;
+  const opener = (detail as { opener?: unknown }).opener;
+  if (opener === 'agent-capability') return { kind: 'agent-capability' };
+  const token = (detail as { token?: unknown }).token;
+  return opener === 'project-l' && typeof token === 'string' && token.length > 0
+    ? { kind: 'project-l', token }
+    : null;
 }
 
 function focusProjectAutomationTrigger(): void {
@@ -192,14 +196,22 @@ export function AutomationWorkspaceHost() {
     }
   }, []);
   useEffect(() => {
-    const openFromAuthorityProfile = (event: Event) => {
-      if (!isProjectLJobsOpener(event)) return;
-      jobsFocusReturnRef.current = { kind: 'project-l', token: event.detail.token };
+    const openFromReviewedSurface = (event: Event) => {
+      const request = automationJobsOpenRequest(event);
+      if (!request) return;
+      if (request.kind === 'project-l') {
+        jobsFocusReturnRef.current = request;
+      } else {
+        const goal = document.getElementById('agent-run-goal');
+        jobsFocusReturnRef.current = goal
+          ? { kind: 'workspace', element: goal }
+          : { kind: 'launcher' };
+      }
       setFocusJobsAttention(false);
       setJobsOpen(true);
     };
-    window.addEventListener('gimpshop:open-automation-jobs', openFromAuthorityProfile);
-    return () => window.removeEventListener('gimpshop:open-automation-jobs', openFromAuthorityProfile);
+    window.addEventListener('gimpshop:open-automation-jobs', openFromReviewedSurface);
+    return () => window.removeEventListener('gimpshop:open-automation-jobs', openFromReviewedSurface);
   }, []);
   const openJobProject = useCallback((projectId: string) => {
     openJobProjectDestination(

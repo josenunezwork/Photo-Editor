@@ -4,6 +4,7 @@ import type { AutomationJobRecord } from '@/lib/automation/project/jobs/index';
 
 import {
   AUTOMATION_JOBS_LAUNCHER_BASE_CLASS,
+  automationJobsOpenRequest,
   automationJobsFocusAttentionForSource,
   automationJobsLauncherSummary,
   automationJobsLauncherPositionClass,
@@ -49,6 +50,13 @@ function job(status: AutomationJobRecord['status']): AutomationJobRecord {
 }
 
 describe('openJobProjectDestination', () => {
+  it('admits the bounded Agent Capability Jobs handoff without widening Project L tokens', () => {
+    expect(automationJobsOpenRequest(new CustomEvent('open', { detail: { opener: 'agent-capability' } }))).toEqual({ kind: 'agent-capability' });
+    expect(automationJobsOpenRequest(new CustomEvent('open', { detail: { opener: 'project-l', token: 'return-token' } }))).toEqual({ kind: 'project-l', token: 'return-token' });
+    expect(automationJobsOpenRequest(new CustomEvent('open', { detail: { opener: 'project-l' } }))).toBeNull();
+    expect(automationJobsOpenRequest(new CustomEvent('open', { detail: { opener: 'unknown', token: 'return-token' } }))).toBeNull();
+  });
+
   it('keeps the transient AI treatment overlay available to the global automation host', () => {
     expect(AiTreatmentRunOverlay).toBeTypeOf('function');
   });

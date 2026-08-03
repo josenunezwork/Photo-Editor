@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 type TestDropdownItem = {
   children?: TestDropdownItem[];
@@ -64,6 +64,10 @@ import { MenuBar } from './MenuBar';
 import { AUTOMATION_PANEL_COMMAND_EVENT } from '@/lib/panelDock';
 import { useEditorStore } from '@/state/editorStore';
 
+afterEach(() => {
+  cleanup();
+});
+
 describe('Agent Run menu behavior', () => {
   it('exposes the local Agent Run command with stable metadata and routes selection to focused Automation', async () => {
     useEditorStore.setState({ experienceMode: 'pro', hubOpen: false, showPanels: false });
@@ -89,5 +93,46 @@ describe('Agent Run menu behavior', () => {
     const save = screen.getAllByRole('button', { name: /save.*open or create a document/i })[0];
     expect((save as HTMLButtonElement).disabled).toBe(true);
     expect(save.getAttribute('aria-label')).toMatch(/open or create a document/i);
+  });
+});
+
+describe('Agent Run topbar shortcut', () => {
+  it('moves Essentials to Pro, reveals panels, and sends the focused Automation command', async () => {
+    useEditorStore.setState({ experienceMode: 'essentials', hubOpen: false, showPanels: false });
+    const commands: string[] = [];
+    const receive = (event: Event) => commands.push((event as CustomEvent<{ command: string }>).detail.command);
+    window.addEventListener(AUTOMATION_PANEL_COMMAND_EVENT, receive);
+    const user = userEvent.setup();
+    render(<MenuBar />);
+
+    await user.click(await screen.findByRole('button', { name: 'Open Agent Run' }));
+
+    expect(useEditorStore.getState().experienceMode).toBe('pro');
+    expect(useEditorStore.getState().showPanels).toBe(true);
+    expect(commands).toEqual(['focus']);
+    window.removeEventListener(AUTOMATION_PANEL_COMMAND_EVENT, receive);
+  });
+
+  it('keeps Pro active and emits the focus command that collapses other Pro panels in the dock host', async () => {
+    useEditorStore.setState({ experienceMode: 'pro', hubOpen: false, showPanels: false });
+    const commands: string[] = [];
+    const receive = (event: Event) => commands.push((event as CustomEvent<{ command: string }>).detail.command);
+    window.addEventListener(AUTOMATION_PANEL_COMMAND_EVENT, receive);
+    const user = userEvent.setup();
+    render(<MenuBar />);
+
+    await user.click(await screen.findByRole('button', { name: 'Open Agent Run' }));
+
+    expect(useEditorStore.getState().experienceMode).toBe('pro');
+    expect(useEditorStore.getState().showPanels).toBe(true);
+    expect(commands).toEqual(['focus']);
+    window.removeEventListener(AUTOMATION_PANEL_COMMAND_EVENT, receive);
+  });
+
+  it('does not expose the editor shortcut while the Project Hub is open', () => {
+    useEditorStore.setState({ hubOpen: true, showPanels: true });
+    render(<MenuBar />);
+
+    expect(screen.queryByRole('button', { name: 'Open Agent Run' })).toBeNull();
   });
 });

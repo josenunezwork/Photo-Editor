@@ -1,7 +1,13 @@
-import * as ScrollArea from '@radix-ui/react-scroll-area';
-import * as Tabs from '@radix-ui/react-tabs';
-import { clsx } from 'clsx';
-import { History as HistoryIcon, Layers3, Palette, SlidersHorizontal, type LucideIcon } from 'lucide-react';
+import * as ScrollArea from "@radix-ui/react-scroll-area";
+import * as Tabs from "@radix-ui/react-tabs";
+import { clsx } from "clsx";
+import {
+  History as HistoryIcon,
+  Layers3,
+  Palette,
+  SlidersHorizontal,
+  type LucideIcon,
+} from "lucide-react";
 import {
   Suspense,
   lazy,
@@ -12,17 +18,17 @@ import {
   type MouseEvent,
   type PointerEvent,
   type ReactNode,
-} from 'react';
+} from "react";
 
-import { useEditorStore } from '@/state/editorStore';
-import { useLibraryStore } from '@/state/libraryStore';
-import { historyMemoryUsageMeta } from '@/lib/historySummary';
-import { navigatorViewSummary } from '@/lib/navigator';
+import { useEditorStore } from "@/state/editorStore";
+import { useLibraryStore } from "@/state/libraryStore";
+import { historyMemoryUsageMeta } from "@/lib/historySummary";
+import { navigatorViewSummary } from "@/lib/navigator";
 import {
   BUILT_IN_AUTOMATION_RECIPES,
   CUSTOM_AUTOMATION_RECIPES_CHANGED_EVENT,
   loadCustomAutomationRecipes,
-} from '@/lib/automation/recipe/recipes';
+} from "@/lib/automation/recipe/recipes";
 import {
   AUTOMATION_PANEL_COMMAND_EVENT,
   ESSENTIAL_PANEL_DOCK_PANEL_IDS,
@@ -44,15 +50,15 @@ import {
   type EssentialPanelDockPanelId,
   type PanelDockBadgeInput,
   type PanelDockBadgeMeta,
-} from '@/lib/panelDock';
-import { ColorPanel } from '@/ui/panels/ColorPanel';
-import { HistoryPanel } from '@/ui/panels/HistoryPanel';
-import { LayersPanel } from '@/ui/panels/LayersPanel';
-import { NavigatorPanel } from '@/ui/panels/NavigatorPanel';
-import { PropertiesPanel } from '@/ui/panels/PropertiesPanel';
-import { ScopesPanel } from '@/ui/panels/ScopesPanel';
-import { Panel, Tooltip } from '@/ui/primitives';
-import { panelHeaderBadgeClassName } from '@/ui/primitives/Panel';
+} from "@/lib/panelDock";
+import { ColorPanel } from "@/ui/panels/ColorPanel";
+import { HistoryPanel } from "@/ui/panels/HistoryPanel";
+import { LayersPanel } from "@/ui/panels/LayersPanel";
+import { NavigatorPanel } from "@/ui/panels/NavigatorPanel";
+import { PropertiesPanel } from "@/ui/panels/PropertiesPanel";
+import { ScopesPanel } from "@/ui/panels/ScopesPanel";
+import { Panel, Tooltip } from "@/ui/primitives";
+import { panelHeaderBadgeClassName } from "@/ui/primitives/Panel";
 
 // The AutomationPanel statically pulls in the whole `src/lib/automation/` stack
 // (~483 KB of source, including the OpenAI-driven recipe runner). Loading it lazily
@@ -60,7 +66,9 @@ import { panelHeaderBadgeClassName } from '@/ui/primitives/Panel';
 // chunk that is fetched only when the (default-collapsed) Automation panel is first
 // expanded. Mirrors the HostedAccessGate lazy() pattern used for @supabase.
 const AutomationPanel = lazy(() =>
-  import('@/ui/panels/AutomationPanel').then((module) => ({ default: module.AutomationPanel })),
+  import("@/ui/panels/AutomationPanel").then((module) => ({
+    default: module.AutomationPanel,
+  })),
 );
 
 // The Pro-only ProjectPanel pulls in the IMP6 library layer (libraryStore +
@@ -68,7 +76,9 @@ const AutomationPanel = lazy(() =>
 // same reason the AutomationPanel is: keep the library code out of the eager main
 // chunk and avoid a layout shift that could disturb the Playwright canary suite.
 const ProjectPanel = lazy(() =>
-  import('@/ui/panels/ProjectPanel').then((module) => ({ default: module.ProjectPanel })),
+  import("@/ui/panels/ProjectPanel").then((module) => ({
+    default: module.ProjectPanel,
+  })),
 );
 
 // Fallback shown while the AutomationPanel chunk loads. It matches the panel body's
@@ -76,8 +86,13 @@ const ProjectPanel = lazy(() =>
 // selector timing in the Playwright canary suite.
 function AutomationPanelPending() {
   return (
-    <div className="space-y-3 p-3 text-[12px] text-secondary" data-automation-panel-pending="true">
-      <p aria-live="polite" role="status">Loading automation…</p>
+    <div
+      className="space-y-3 p-3 text-[12px] text-secondary"
+      data-automation-panel-pending="true"
+    >
+      <p aria-live="polite" role="status">
+        Loading automation…
+      </p>
     </div>
   );
 }
@@ -85,8 +100,13 @@ function AutomationPanelPending() {
 // Fixed-size fallback for the lazy ProjectPanel chunk; mirrors AutomationPanelPending.
 function ProjectPanelPending() {
   return (
-    <div className="space-y-3 p-3 text-[12px] text-secondary" data-project-panel-pending="true">
-      <p aria-live="polite" role="status">Loading projects…</p>
+    <div
+      className="space-y-3 p-3 text-[12px] text-secondary"
+      data-project-panel-pending="true"
+    >
+      <p aria-live="polite" role="status">
+        Loading projects…
+      </p>
     </div>
   );
 }
@@ -98,28 +118,75 @@ const ESSENTIAL_PANEL_ICONS: Record<EssentialPanelDockPanelId, LucideIcon> = {
   color: Palette,
 };
 
-const AGENT_RUN_GOAL_FOCUS_MAX_FRAMES = 4;
+// Drawer transitions and lazy panel mounting can span several render frames on
+// constrained devices. One second keeps the handoff responsive without leaving
+// a retry loop running indefinitely when the Automation panel is unavailable.
+const AGENT_RUN_GOAL_FOCUS_MAX_FRAMES = 60;
+const AGENT_RUN_GOAL_FOCUS_CONFIRMATION_FRAMES = 4;
 
 /**
  * The Automation panel is lazy and, at narrow widths, may be mounted only
  * after AppShell replays the focus command. Keep the request bounded while
  * allowing the newly expanded local Agent Run surface to claim focus.
  */
-function focusAgentRunGoal(attempt = 0): void {
-  const goal = typeof document === 'undefined'
-    ? null
-    : document.querySelector<HTMLTextAreaElement>('#agent-run-goal');
+function confirmAgentRunGoalFocus(
+  goal: HTMLTextAreaElement,
+  handoffOrigin: Element | null,
+  attempt = 0,
+): void {
+  if (
+    !goal.isConnected ||
+    typeof document === "undefined" ||
+    typeof window === "undefined"
+  ) {
+    return;
+  }
+
+  if (document.activeElement === handoffOrigin) {
+    goal.scrollIntoView?.({ block: "nearest" });
+    goal.focus();
+  } else if (document.activeElement !== goal) {
+    // The operator moved focus, so do not compete with their intent.
+    return;
+  }
+
+  if (attempt >= AGENT_RUN_GOAL_FOCUS_CONFIRMATION_FRAMES) {
+    return;
+  }
+
+  window.requestAnimationFrame(() =>
+    confirmAgentRunGoalFocus(goal, handoffOrigin, attempt + 1),
+  );
+}
+
+function focusAgentRunGoal(
+  attempt = 0,
+  handoffOrigin: Element | null = null,
+): void {
+  const goal =
+    typeof document === "undefined"
+      ? null
+      : document.querySelector<HTMLTextAreaElement>("#agent-run-goal");
 
   if (goal) {
-    goal.focus({ preventScroll: true });
+    goal.scrollIntoView?.({ block: "nearest" });
+    goal.focus();
+    window.requestAnimationFrame(() =>
+      confirmAgentRunGoalFocus(goal, handoffOrigin),
+    );
     return;
   }
 
-  if (attempt >= AGENT_RUN_GOAL_FOCUS_MAX_FRAMES || typeof window === 'undefined') {
+  if (
+    attempt >= AGENT_RUN_GOAL_FOCUS_MAX_FRAMES ||
+    typeof window === "undefined"
+  ) {
     return;
   }
 
-  window.requestAnimationFrame(() => focusAgentRunGoal(attempt + 1));
+  window.requestAnimationFrame(() =>
+    focusAgentRunGoal(attempt + 1, handoffOrigin),
+  );
 }
 
 export function PanelDock() {
@@ -130,16 +197,23 @@ export function PanelDock() {
   const viewport = useEditorStore((state) => state.viewport);
   const savedColors = useEditorStore((state) => state.savedColors);
   const recentColors = useEditorStore((state) => state.recentColors);
-  const activeEssentialPanel = useEditorStore((state) => state.activeEssentialPanel);
+  const activeEssentialPanel = useEditorStore(
+    (state) => state.activeEssentialPanel,
+  );
   const collapsedPanels = useEditorStore((state) => state.collapsedPanels);
   const focusPanel = useEditorStore((state) => state.focusPanel);
   const togglePanel = useEditorStore((state) => state.togglePanel);
   const projectCount = useLibraryStore((state) => state.projects.length);
-  const [automationCollapsed, setAutomationCollapsed] = useState(loadAutomationPanelCollapsed);
-  const [automationRecipeCount, setAutomationRecipeCount] = useState(
-    () => BUILT_IN_AUTOMATION_RECIPES.length + loadCustomAutomationRecipes().length,
+  const [automationCollapsed, setAutomationCollapsed] = useState(
+    loadAutomationPanelCollapsed,
   );
-  const [proSplitPercent, setProSplitPercent] = useState(loadProPanelDockSplitPercent);
+  const [automationRecipeCount, setAutomationRecipeCount] = useState(
+    () =>
+      BUILT_IN_AUTOMATION_RECIPES.length + loadCustomAutomationRecipes().length,
+  );
+  const [proSplitPercent, setProSplitPercent] = useState(
+    loadProPanelDockSplitPercent,
+  );
   const proDockRef = useRef<HTMLElement | null>(null);
   const proSplitDragRef = useRef<{
     height: number;
@@ -147,15 +221,27 @@ export function PanelDock() {
     startPercent: number;
     startY: number;
   } | null>(null);
-  const activeLayer = document?.layers.find((layer) => layer.id === document.activeLayerId) ?? null;
-  const visibleLayerCount = document?.layers.filter((layer) => layer.visible).length ?? 0;
-  const hiddenLayerCount = document ? document.layers.length - visibleLayerCount : 0;
-  const historyMemoryPercentLabel = historyMemoryUsageMeta(history).percentLabel;
+  const activeLayer =
+    document?.layers.find((layer) => layer.id === document.activeLayerId) ??
+    null;
+  const visibleLayerCount =
+    document?.layers.filter((layer) => layer.visible).length ?? 0;
+  const hiddenLayerCount = document
+    ? document.layers.length - visibleLayerCount
+    : 0;
+  const historyMemoryPercentLabel =
+    historyMemoryUsageMeta(history).percentLabel;
   const navigatorCoverageLabel = document
-    ? navigatorViewSummary(document.width, document.height, canvasSize.width, canvasSize.height, viewport).coverageLabel
+    ? navigatorViewSummary(
+        document.width,
+        document.height,
+        canvasSize.width,
+        canvasSize.height,
+        viewport,
+      ).coverageLabel
     : null;
   const badgeInput: PanelDockBadgeInput = {
-    activeLayerKind: activeLayer?.text ? 'text' : activeLayer?.type ?? null,
+    activeLayerKind: activeLayer?.text ? "text" : (activeLayer?.type ?? null),
     activeLayerName: activeLayer?.name ?? null,
     effectCount: activeLayer?.effects.length ?? 0,
     hasDocument: document !== null,
@@ -174,20 +260,23 @@ export function PanelDock() {
     setAutomationCollapsed(collapsed);
     persistAutomationPanelCollapsed(collapsed);
   };
-  const togglePanelHeader = (panel: keyof typeof collapsedPanels) => (event: MouseEvent<HTMLButtonElement>) => {
-    if (event.altKey) {
-      setAutomationPanelCollapsed(true);
-      focusPanel(panel);
-      return;
-    }
+  const togglePanelHeader =
+    (panel: keyof typeof collapsedPanels) =>
+    (event: MouseEvent<HTMLButtonElement>) => {
+      if (event.altKey) {
+        setAutomationPanelCollapsed(true);
+        focusPanel(panel);
+        return;
+      }
 
-    togglePanel(panel);
-  };
-  const toggleAutomationPanel = () => setAutomationCollapsed((collapsed) => {
-    const next = !collapsed;
-    persistAutomationPanelCollapsed(next);
-    return next;
-  });
+      togglePanel(panel);
+    };
+  const toggleAutomationPanel = () =>
+    setAutomationCollapsed((collapsed) => {
+      const next = !collapsed;
+      persistAutomationPanelCollapsed(next);
+      return next;
+    });
   const updateProSplitPercent = (percent: number) => {
     const next = clampProPanelDockSplitPercent(percent);
     setProSplitPercent(next);
@@ -216,7 +305,9 @@ export function PanelDock() {
       return;
     }
 
-    updateProSplitPercent(drag.startPercent + ((event.clientY - drag.startY) / drag.height) * 100);
+    updateProSplitPercent(
+      drag.startPercent + ((event.clientY - drag.startY) / drag.height) * 100,
+    );
   };
   const endProSplitPointer = (event: PointerEvent<HTMLDivElement>) => {
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
@@ -226,16 +317,18 @@ export function PanelDock() {
     proSplitDragRef.current = null;
   };
   const handleProSplitKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const step = event.shiftKey ? PRO_PANEL_DOCK_KEYBOARD_LARGE_STEP : PRO_PANEL_DOCK_KEYBOARD_STEP;
+    const step = event.shiftKey
+      ? PRO_PANEL_DOCK_KEYBOARD_LARGE_STEP
+      : PRO_PANEL_DOCK_KEYBOARD_STEP;
     let next: number | null = null;
 
-    if (event.key === 'ArrowUp') {
+    if (event.key === "ArrowUp") {
       next = proSplitPercent - step;
-    } else if (event.key === 'ArrowDown') {
+    } else if (event.key === "ArrowDown") {
       next = proSplitPercent + step;
-    } else if (event.key === 'Home') {
+    } else if (event.key === "Home") {
       next = PRO_PANEL_DOCK_MIN_SPLIT_PERCENT;
-    } else if (event.key === 'End') {
+    } else if (event.key === "End") {
       next = PRO_PANEL_DOCK_MAX_SPLIT_PERCENT;
     }
 
@@ -250,16 +343,33 @@ export function PanelDock() {
       setAutomationCollapsed(true);
       setProSplitPercent(PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT);
     };
-    window.addEventListener(PANEL_DOCK_AUXILIARY_RESET_EVENT, resetAuxiliaryLayout);
-    return () => window.removeEventListener(PANEL_DOCK_AUXILIARY_RESET_EVENT, resetAuxiliaryLayout);
+    window.addEventListener(
+      PANEL_DOCK_AUXILIARY_RESET_EVENT,
+      resetAuxiliaryLayout,
+    );
+    return () =>
+      window.removeEventListener(
+        PANEL_DOCK_AUXILIARY_RESET_EVENT,
+        resetAuxiliaryLayout,
+      );
   }, []);
 
   useEffect(() => {
     const refreshAutomationRecipeCount = () => {
-      setAutomationRecipeCount(BUILT_IN_AUTOMATION_RECIPES.length + loadCustomAutomationRecipes().length);
+      setAutomationRecipeCount(
+        BUILT_IN_AUTOMATION_RECIPES.length +
+          loadCustomAutomationRecipes().length,
+      );
     };
-    window.addEventListener(CUSTOM_AUTOMATION_RECIPES_CHANGED_EVENT, refreshAutomationRecipeCount);
-    return () => window.removeEventListener(CUSTOM_AUTOMATION_RECIPES_CHANGED_EVENT, refreshAutomationRecipeCount);
+    window.addEventListener(
+      CUSTOM_AUTOMATION_RECIPES_CHANGED_EVENT,
+      refreshAutomationRecipeCount,
+    );
+    return () =>
+      window.removeEventListener(
+        CUSTOM_AUTOMATION_RECIPES_CHANGED_EVENT,
+        refreshAutomationRecipeCount,
+      );
   }, []);
 
   useEffect(() => {
@@ -269,19 +379,23 @@ export function PanelDock() {
         return;
       }
 
-      if (detail.command === 'focus') {
+      if (detail.command === "focus") {
+        const handoffOrigin = globalThis.document?.activeElement ?? null;
         useEditorStore.getState().setAllPanelsCollapsed(true);
         setAutomationPanelCollapsed(false);
-        window.requestAnimationFrame(() => focusAgentRunGoal());
+        // Give the requested workflow most of the dock immediately without
+        // overwriting the person's persisted split preference.
+        setProSplitPercent(PRO_PANEL_DOCK_MIN_SPLIT_PERCENT);
+        window.requestAnimationFrame(() => focusAgentRunGoal(0, handoffOrigin));
         return;
       }
 
-      if (detail.command === 'show') {
+      if (detail.command === "show") {
         setAutomationPanelCollapsed(false);
         return;
       }
 
-      if (detail.command === 'hide') {
+      if (detail.command === "hide") {
         setAutomationPanelCollapsed(true);
         return;
       }
@@ -289,11 +403,18 @@ export function PanelDock() {
       toggleAutomationPanel();
     };
 
-    window.addEventListener(AUTOMATION_PANEL_COMMAND_EVENT, handleAutomationPanelCommand);
-    return () => window.removeEventListener(AUTOMATION_PANEL_COMMAND_EVENT, handleAutomationPanelCommand);
+    window.addEventListener(
+      AUTOMATION_PANEL_COMMAND_EVENT,
+      handleAutomationPanelCommand,
+    );
+    return () =>
+      window.removeEventListener(
+        AUTOMATION_PANEL_COMMAND_EVENT,
+        handleAutomationPanelCommand,
+      );
   }, []);
 
-  if (experienceMode === 'essentials') {
+  if (experienceMode === "essentials") {
     return (
       <EssentialsFocusDock
         activePanel={activeEssentialPanel}
@@ -310,20 +431,44 @@ export function PanelDock() {
       data-experience-mode={experienceMode}
       data-pro-panel-dock="split"
       ref={proDockRef}
-      style={{ gridTemplateRows: `minmax(0, ${proSplitPercent}fr) 5px minmax(0, ${100 - proSplitPercent}fr)` }}
+      style={{
+        gridTemplateRows: `minmax(0, ${proSplitPercent}fr) 5px minmax(0, ${100 - proSplitPercent}fr)`,
+      }}
     >
-      <ProDockGroup detail="Keep Layers visible while you tune the Inspector" label="Stack & history" name="stack">
-          <Panel badge={panelDockBadgeMeta('layers', badgeInput)} collapsed={collapsedPanels.layers} onToggle={togglePanelHeader('layers')} title="Layers">
-            <LayersPanel />
-          </Panel>
-          <Panel badge={panelDockBadgeMeta('history', badgeInput)} collapsed={collapsedPanels.history} onToggle={togglePanelHeader('history')} title="History">
-            <HistoryPanel />
-          </Panel>
-          <Panel badge={panelDockBadgeMeta('color', badgeInput)} collapsed={collapsedPanels.color} onToggle={togglePanelHeader('color')} title="Color">
-            <ColorPanel />
-          </Panel>
+      <ProDockGroup
+        detail="Keep Layers visible while you tune the Inspector"
+        label="Stack & history"
+        name="stack"
+      >
+        <Panel
+          badge={panelDockBadgeMeta("layers", badgeInput)}
+          collapsed={collapsedPanels.layers}
+          onToggle={togglePanelHeader("layers")}
+          title="Layers"
+        >
+          <LayersPanel />
+        </Panel>
+        <Panel
+          badge={panelDockBadgeMeta("history", badgeInput)}
+          collapsed={collapsedPanels.history}
+          onToggle={togglePanelHeader("history")}
+          title="History"
+        >
+          <HistoryPanel />
+        </Panel>
+        <Panel
+          badge={panelDockBadgeMeta("color", badgeInput)}
+          collapsed={collapsedPanels.color}
+          onToggle={togglePanelHeader("color")}
+          title="Color"
+        >
+          <ColorPanel />
+        </Panel>
       </ProDockGroup>
-      <Tooltip content="Drag to resize the two Pro dock groups. Arrow keys adjust the split." side="left">
+      <Tooltip
+        content="Drag to resize the two Pro dock groups. Arrow keys adjust the split."
+        side="left"
+      >
         <div
           aria-label={`Resize Pro dock groups, ${proSplitPercent}% stack and ${100 - proSplitPercent}% Inspector`}
           aria-orientation="horizontal"
@@ -333,7 +478,9 @@ export function PanelDock() {
           aria-valuetext={`${proSplitPercent}% stack and history, ${100 - proSplitPercent}% Inspector and precision`}
           className="group focus-ring relative z-10 grid cursor-row-resize place-items-center border-y border-strong bg-panel-raised transition-colors duration-150 ease-pro hover:bg-accent-muted focus:bg-accent-muted"
           data-pro-dock-split-handle="true"
-          onDoubleClick={() => updateProSplitPercent(PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT)}
+          onDoubleClick={() =>
+            updateProSplitPercent(PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT)
+          }
           onKeyDown={handleProSplitKeyDown}
           onPointerCancel={endProSplitPointer}
           onPointerDown={handleProSplitPointerDown}
@@ -342,19 +489,38 @@ export function PanelDock() {
           role="separator"
           tabIndex={0}
         >
-          <span aria-hidden="true" className="h-0.5 w-10 rounded-full bg-border transition-colors duration-150 ease-pro group-hover:bg-accent group-focus:bg-accent" />
+          <span
+            aria-hidden="true"
+            className="h-0.5 w-10 rounded-full bg-border transition-colors duration-150 ease-pro group-hover:bg-accent group-focus:bg-accent"
+          />
         </div>
       </Tooltip>
-      <ProDockGroup detail="Selected-layer controls first; specialist panels stay nearby" label="Inspector & precision" name="inspector">
-        <Panel badge={panelDockBadgeMeta('properties', badgeInput)} collapsed={collapsedPanels.properties} onToggle={togglePanelHeader('properties')} title="Inspector">
+      <ProDockGroup
+        detail="Selected-layer controls first; specialist panels stay nearby"
+        label="Inspector & precision"
+        name="inspector"
+      >
+        <Panel
+          badge={panelDockBadgeMeta("properties", badgeInput)}
+          collapsed={collapsedPanels.properties}
+          onToggle={togglePanelHeader("properties")}
+          title="Inspector"
+        >
           <PropertiesPanel />
         </Panel>
         <Panel
           badge={{
-            ariaLabel: automationRecipeCount.toString() + ' available automation ' + (automationRecipeCount === 1 ? 'recipe' : 'recipes'),
+            ariaLabel:
+              automationRecipeCount.toString() +
+              " available automation " +
+              (automationRecipeCount === 1 ? "recipe" : "recipes"),
             label: automationRecipeCount.toString(),
-            tone: 'active',
-            tooltip: automationRecipeCount.toString() + ' automation ' + (automationRecipeCount === 1 ? 'recipe' : 'recipes') + ' for repeat design loops',
+            tone: "active",
+            tooltip:
+              automationRecipeCount.toString() +
+              " automation " +
+              (automationRecipeCount === 1 ? "recipe" : "recipes") +
+              " for repeat design loops",
           }}
           collapsed={automationCollapsed}
           onToggle={toggleAutomationPanel}
@@ -364,22 +530,38 @@ export function PanelDock() {
             <AutomationPanel />
           </Suspense>
         </Panel>
-        <Panel badge={panelDockBadgeMeta('scopes', badgeInput)} collapsed={collapsedPanels.scopes} onToggle={togglePanelHeader('scopes')} title="Scopes">
+        <Panel
+          badge={panelDockBadgeMeta("scopes", badgeInput)}
+          collapsed={collapsedPanels.scopes}
+          onToggle={togglePanelHeader("scopes")}
+          title="Scopes"
+        >
           <ScopesPanel />
         </Panel>
-        <Panel badge={panelDockBadgeMeta('navigator', badgeInput)} collapsed={collapsedPanels.navigator} onToggle={togglePanelHeader('navigator')} title="Navigator">
+        <Panel
+          badge={panelDockBadgeMeta("navigator", badgeInput)}
+          collapsed={collapsedPanels.navigator}
+          onToggle={togglePanelHeader("navigator")}
+          title="Navigator"
+        >
           <NavigatorPanel />
         </Panel>
         <Panel
           badge={{
-            ariaLabel: projectCount === 1 ? '1 saved project' : projectCount.toString() + ' saved projects',
+            ariaLabel:
+              projectCount === 1
+                ? "1 saved project"
+                : projectCount.toString() + " saved projects",
             label: projectCount.toString(),
-            tone: projectCount > 0 ? 'active' : 'muted',
-            tooltip: (projectCount === 1 ? '1 saved project' : projectCount.toString() + ' saved projects')
-              + ' — durable, named collections of documents',
+            tone: projectCount > 0 ? "active" : "muted",
+            tooltip:
+              (projectCount === 1
+                ? "1 saved project"
+                : projectCount.toString() + " saved projects") +
+              " — durable, named collections of documents",
           }}
           collapsed={collapsedPanels.project}
-          onToggle={togglePanelHeader('project')}
+          onToggle={togglePanelHeader("project")}
           title="Project"
         >
           <Suspense fallback={<ProjectPanelPending />}>
@@ -400,19 +582,32 @@ function ProDockGroup({
   children: ReactNode;
   detail: string;
   label: string;
-  name: 'stack' | 'inspector';
+  name: "stack" | "inspector";
 }) {
   return (
-    <section className="flex min-h-0 min-w-0 w-full flex-col overflow-hidden" data-pro-dock-group={name}>
+    <section
+      className="flex min-h-0 min-w-0 w-full flex-col overflow-hidden"
+      data-pro-dock-group={name}
+    >
       <header className="flex h-7 min-w-0 shrink-0 items-center justify-between gap-2 border-b border-border bg-app px-2.5">
-        <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-muted">{label}</span>
-        <span className="min-w-0 truncate text-right text-[9px] text-muted">{detail}</span>
+        <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-muted">
+          {label}
+        </span>
+        <span className="min-w-0 truncate text-right text-[9px] text-muted">
+          {detail}
+        </span>
       </header>
       <ScrollArea.Root className="min-h-0 min-w-0 w-full flex-1 overflow-hidden">
-        <ScrollArea.Viewport className="h-full min-w-0 w-full [&>div]:!block [&>div]:min-w-0 [&>div]:w-full" data-pro-dock-scroll={name}>
+        <ScrollArea.Viewport
+          className="h-full min-w-0 w-full [&>div]:!block [&>div]:min-w-0 [&>div]:w-full"
+          data-pro-dock-scroll={name}
+        >
           {children}
         </ScrollArea.Viewport>
-        <ScrollArea.Scrollbar className="flex w-2.5 touch-none select-none bg-panel p-0.5" orientation="vertical">
+        <ScrollArea.Scrollbar
+          className="flex w-2.5 touch-none select-none bg-panel p-0.5"
+          orientation="vertical"
+        >
           <ScrollArea.Thumb className="relative flex-1 rounded-full bg-hover" />
         </ScrollArea.Scrollbar>
       </ScrollArea.Root>
@@ -426,7 +621,11 @@ interface EssentialsFocusDockProps {
   onPanelChange: (panel: EssentialPanelDockPanelId) => void;
 }
 
-function EssentialsFocusDock({ activePanel, badgeInput, onPanelChange }: EssentialsFocusDockProps) {
+function EssentialsFocusDock({
+  activePanel,
+  badgeInput,
+  onPanelChange,
+}: EssentialsFocusDockProps) {
   const activeBadge = panelDockBadgeMeta(activePanel, badgeInput);
 
   return (
@@ -448,8 +647,12 @@ function EssentialsFocusDock({ activePanel, badgeInput, onPanelChange }: Essenti
       >
         <div className="border-b border-strong bg-panel-raised px-2 pb-2 pt-1.5">
           <div className="mb-1.5 flex items-center justify-between px-0.5">
-            <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">Focus dock</span>
-            <span className="text-[10px] text-secondary">Arrow keys switch panels</span>
+            <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">
+              Focus dock
+            </span>
+            <span className="text-[10px] text-secondary">
+              Arrow keys switch panels
+            </span>
           </div>
           <Tabs.List
             aria-label="Essentials panels"
@@ -470,7 +673,10 @@ function EssentialsFocusDock({ activePanel, badgeInput, onPanelChange }: Essenti
             {essentialPanelDockPanelLabel(activePanel)}
           </span>
           <Tooltip content={activeBadge.tooltip} side="left">
-            <span aria-label={activeBadge.ariaLabel} className={panelHeaderBadgeClassName(activeBadge.tone)}>
+            <span
+              aria-label={activeBadge.ariaLabel}
+              className={panelHeaderBadgeClassName(activeBadge.tone)}
+            >
               {activeBadge.label}
             </span>
           </Tooltip>
@@ -486,10 +692,19 @@ function EssentialsFocusDock({ activePanel, badgeInput, onPanelChange }: Essenti
               value={panel}
             >
               <ScrollArea.Root className="h-full">
-                <ScrollArea.Viewport className="h-full w-full" data-essential-panel-scroll={panel}>
-                  <EssentialPanelContent active={panel === activePanel} panel={panel} />
+                <ScrollArea.Viewport
+                  className="h-full w-full"
+                  data-essential-panel-scroll={panel}
+                >
+                  <EssentialPanelContent
+                    active={panel === activePanel}
+                    panel={panel}
+                  />
                 </ScrollArea.Viewport>
-                <ScrollArea.Scrollbar className="flex w-2.5 touch-none select-none bg-panel p-0.5" orientation="vertical">
+                <ScrollArea.Scrollbar
+                  className="flex w-2.5 touch-none select-none bg-panel p-0.5"
+                  orientation="vertical"
+                >
                   <ScrollArea.Thumb className="relative flex-1 rounded-full bg-hover" />
                 </ScrollArea.Scrollbar>
               </ScrollArea.Root>
@@ -501,21 +716,24 @@ function EssentialsFocusDock({ activePanel, badgeInput, onPanelChange }: Essenti
   );
 }
 
-function EssentialPanelTab({ badge, panel }: { badge: PanelDockBadgeMeta; panel: EssentialPanelDockPanelId }) {
+function EssentialPanelTab({
+  badge,
+  panel,
+}: {
+  badge: PanelDockBadgeMeta;
+  panel: EssentialPanelDockPanelId;
+}) {
   const Icon = ESSENTIAL_PANEL_ICONS[panel];
   const label = essentialPanelDockPanelLabel(panel);
 
   return (
-    <Tooltip
-      content={label + ' · ' + badge.tooltip}
-      side="left"
-    >
+    <Tooltip content={label + " · " + badge.tooltip} side="left">
       <Tabs.Trigger
-        aria-label={label + ' panel. ' + badge.ariaLabel}
+        aria-label={label + " panel. " + badge.ariaLabel}
         className={clsx(
-          'focus-ring group relative flex h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded border border-transparent px-1 text-[10px] font-medium text-secondary transition-colors duration-150 ease-pro',
-          'hover:border-border hover:bg-hover hover:text-primary',
-          'data-[state=active]:border-accent-muted data-[state=active]:bg-accent-muted/50 data-[state=active]:text-primary',
+          "focus-ring group relative flex h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded border border-transparent px-1 text-[10px] font-medium text-secondary transition-colors duration-150 ease-pro",
+          "hover:border-border hover:bg-hover hover:text-primary",
+          "data-[state=active]:border-accent-muted data-[state=active]:bg-accent-muted/50 data-[state=active]:text-primary",
         )}
         data-essential-panel-tab={panel}
         value={panel}
@@ -540,15 +758,15 @@ function EssentialPanelContent({
   active: boolean;
   panel: EssentialPanelDockPanelId;
 }) {
-  if (panel === 'layers') {
+  if (panel === "layers") {
     return <LayersPanel />;
   }
 
-  if (panel === 'properties') {
+  if (panel === "properties") {
     return <PropertiesPanel active={active} />;
   }
 
-  if (panel === 'history') {
+  if (panel === "history") {
     return <HistoryPanel />;
   }
 

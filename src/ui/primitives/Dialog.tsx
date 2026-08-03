@@ -1,13 +1,18 @@
-import type { CSSProperties, ReactNode, RefObject } from 'react';
+import type { CSSProperties, ReactNode, RefObject } from "react";
 
-import * as DialogPrimitive from '@radix-ui/react-dialog';
-import { X } from 'lucide-react';
+import * as DialogPrimitive from "@radix-ui/react-dialog";
+import { X } from "lucide-react";
 
-import { dialogCloseMeta } from '@/lib/dialogMeta';
+import { dialogCloseMeta } from "@/lib/dialogMeta";
 
-import { DIALOG_BODY_CLASS, DIALOG_HEADER_CLASS, DIALOG_TITLE_CLASS, dialogSurfaceClass } from './dialogLayout';
-import { IconButton } from './IconButton';
-import { Tooltip } from './Tooltip';
+import {
+  DIALOG_BODY_CLASS,
+  DIALOG_HEADER_CLASS,
+  DIALOG_TITLE_CLASS,
+  dialogSurfaceClass,
+} from "./dialogLayout";
+import { IconButton } from "./IconButton";
+import { Tooltip } from "./Tooltip";
 
 interface DialogProps {
   children: ReactNode;
@@ -18,7 +23,7 @@ interface DialogProps {
   onOpenChange: (open: boolean) => void;
   open: boolean;
   overlayClassName?: string;
-  role?: 'alertdialog' | 'dialog';
+  role?: "alertdialog" | "dialog";
   showCloseButton?: boolean;
   /** Extra utilities appended to the surface (rarely needed). */
   surfaceClassName?: string;
@@ -32,7 +37,7 @@ interface DialogProps {
 /** Shared guard for every close gesture Radix exposes on a dialog surface. */
 export function preventDialogDismissal(
   dismissable: boolean,
-  event: Pick<{ preventDefault: () => void }, 'preventDefault'>,
+  event: Pick<{ preventDefault: () => void }, "preventDefault">,
 ): void {
   if (!dismissable) {
     event.preventDefault();
@@ -48,7 +53,7 @@ export function Dialog({
   onOpenChange,
   open,
   overlayClassName,
-  role = 'dialog',
+  role = "dialog",
   showCloseButton = true,
   surfaceClassName,
   surfaceStyle,
@@ -60,12 +65,20 @@ export function Dialog({
   return (
     <DialogPrimitive.Root onOpenChange={onOpenChange} open={open}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className={'fixed inset-0 z-50 bg-black/55 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out ' + (overlayClassName ?? '')} />
-        <DialogPrimitive.Content
-          {...(description ? {} : { 'aria-describedby': undefined })}
+        <DialogPrimitive.Overlay
           className={
-            dialogSurfaceClass({ className: surfaceClassName, widthClass: surfaceWidthClass }) +
-            ' data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out'
+            "fixed inset-0 z-50 bg-black/55 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out " +
+            (overlayClassName ?? "")
+          }
+        />
+        <DialogPrimitive.Content
+          {...(description ? {} : { "aria-describedby": undefined })}
+          className={
+            dialogSurfaceClass({
+              className: surfaceClassName,
+              widthClass: surfaceWidthClass,
+            }) +
+            " data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out"
           }
           onInteractOutside={(event) => {
             preventDialogDismissal(dismissable, event);
@@ -83,11 +96,17 @@ export function Dialog({
           style={surfaceStyle}
         >
           <div className={DIALOG_HEADER_CLASS}>
-            <DialogPrimitive.Title className={DIALOG_TITLE_CLASS}>{title}</DialogPrimitive.Title>
+            <DialogPrimitive.Title className={DIALOG_TITLE_CLASS}>
+              {title}
+            </DialogPrimitive.Title>
             {showCloseButton ? (
               <Tooltip content={closeMeta.tooltip} side="bottom">
                 <DialogPrimitive.Close asChild>
-                  <IconButton label={closeMeta.ariaLabel} size="sm">
+                  <IconButton
+                    className="h-11 min-h-11 w-11 min-w-11"
+                    label={closeMeta.ariaLabel}
+                    size="sm"
+                  >
                     <X aria-hidden="true" className="h-4 w-4" />
                   </IconButton>
                 </DialogPrimitive.Close>
@@ -96,7 +115,11 @@ export function Dialog({
           </div>
           <div className={DIALOG_BODY_CLASS}>
             {description ? (
-              <DialogPrimitive.Description className={descriptionClassName ?? 'text-[12px] leading-5 text-secondary'}>
+              <DialogPrimitive.Description
+                className={
+                  descriptionClassName ?? "text-[12px] leading-5 text-secondary"
+                }
+              >
                 {description}
               </DialogPrimitive.Description>
             ) : null}

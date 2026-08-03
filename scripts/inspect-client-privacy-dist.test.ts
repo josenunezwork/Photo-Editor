@@ -61,6 +61,22 @@ describe('inspectClientPrivacyDist', () => {
       .toContain('Shipped artifact exposes Agent Run workspace marker: app.js');
   });
 
+  it('rejects the Agent Run top-bar shortcut marker in static client output', () => {
+    const dist = fixture('standalone');
+    writeFileSync(resolve(dist, 'app.js'), 'const shortcut = "data-agent-run-topbar-shortcut";');
+    expect(inspectClientPrivacyDist({ dist, mode: 'standalone' })).toEqual([
+      'Shipped artifact exposes Agent Run top-bar shortcut marker: app.js',
+    ]);
+  });
+
+  it('continues to reject the Agent Run workspace marker at a real marker boundary', () => {
+    const dist = fixture('standalone');
+    writeFileSync(resolve(dist, 'app.js'), 'const root = "data-agent-run";');
+    expect(inspectClientPrivacyDist({ dist, mode: 'standalone' })).toEqual([
+      'Shipped artifact exposes Agent Run workspace marker: app.js',
+    ]);
+  });
+
   it('rejects hosted-only chunks and Supabase modules in standalone artifacts', () => {
     const dist = fixture('standalone');
     writeFileSync(resolve(dist, 'hosted-vendor-abc.js'), '');

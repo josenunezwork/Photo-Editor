@@ -48,6 +48,12 @@ interface AgentRequest {
       scope: string;
     };
   }[];
+  journal: readonly {
+    revisionAfter: number;
+    revisionBefore: number;
+    sideEffect: string;
+    tool: string;
+  }[];
   runId: string;
   turn: number;
 }
@@ -190,13 +196,30 @@ async function openAgentRun(
   } else {
     await page.getByRole("button", { name: /Automation panel/u }).click();
   }
-  await expect(page.getByRole("region", { name: "Agent Run" })).toBeVisible();
+  const workspace = page.getByRole("region", {
+    exact: true,
+    name: "Interactive Agent Run",
+  });
+  await expect(workspace).toHaveCount(1);
+  await expect(workspace).toBeVisible();
 }
 
 function primaryAgentAction(workspace: ReturnType<Page["getByRole"]>) {
   // The primary action has a stable contract because its accessible name
   // changes with the run stage and it shares labels with other controls.
   return workspace.locator("[data-agent-run-primary-action]");
+}
+
+async function expectFreshPreviewRecapture(
+  workspace: ReturnType<Page["getByRole"]>,
+): Promise<void> {
+  await expect(primaryAgentAction(workspace)).toHaveAccessibleName(
+    "Prepare Exact Preview",
+  );
+  await expect(primaryAgentAction(workspace)).toBeEnabled();
+  await expect(
+    workspace.getByRole("button", { name: "Ask Gemini For A Proposal" }),
+  ).toHaveCount(0);
 }
 
 const AGENT_CONSENT =
@@ -232,10 +255,14 @@ async function approvePendingAgentProposal(
     };
   });
   const conversation = workspace.getByRole("region", {
+    exact: true,
     name: "Agent Run Conversation",
   });
+  await expect(conversation).toHaveCount(1);
   await expect(conversation).toBeVisible();
-  await expect(conversation.getByRole("button", { name: "Approve" })).toBeVisible();
+  await expect(
+    conversation.getByRole("button", { name: "Approve" }),
+  ).toBeVisible();
   const beforeClick = await page.evaluate(async () => {
     const editor = await import("/src/state/editorStore.ts");
     const state = editor.useEditorStore.getState();
@@ -321,7 +348,7 @@ test("keeps Agent Run contained in the Pro dock at a 720 CSS-pixel viewport", as
       '[data-pro-dock-scroll="inspector"]',
     );
     const workspace = document.querySelector<HTMLElement>(
-      'section[aria-label="Agent Run"]',
+      'section[aria-label="Interactive Agent Run"]',
     );
     if (!dock || !viewport || !workspace)
       throw new Error("Agent Run dock metrics unavailable.");
@@ -369,7 +396,10 @@ test("runs an imported reviewed procedure locally with an exact review between n
   }));
   await openAgentRun(page, "Reviewed procedure proof");
 
-  const workspace = page.getByRole("region", { name: "Agent Run" });
+  const workspace = page.getByRole("region", {
+    exact: true,
+    name: "Interactive Agent Run",
+  });
   await workspace.getByRole("tab", { name: "Reviewed Procedure" }).click();
   const procedure = workspace.getByRole("region", {
     name: "Reviewed Procedure",
@@ -560,11 +590,16 @@ test("recaptures consent on authority-profile changes and returns focus from Pro
   }));
   await openAgentRun(page, "Authority profile UX proof");
 
-  const workspace = page.getByRole("region", { name: "Agent Run" });
+  const workspace = page.getByRole("region", {
+    exact: true,
+    name: "Interactive Agent Run",
+  });
   const goal = workspace.getByRole("textbox", { name: "Agent Run goal" });
   const goalText = "Inspect the active layer without changing pixels.";
   await goal.fill(goalText);
-  await workspace.getByRole("button", { name: "Prepare Exact Preview" }).click();
+  await workspace
+    .getByRole("button", { name: "Prepare Exact Preview" })
+    .click();
   const consent = workspace.getByTestId("agent-run-interactive-s-consent");
   await expect(consent).toHaveAccessibleName(AGENT_CONSENT);
   await consent.check();
@@ -585,6 +620,10 @@ test("recaptures consent on authority-profile changes and returns focus from Pro
     "Profile changed. The prior exact preview and consent were revoked; prepare a new exact preview before the selected profile can continue.",
   );
 
+  await workspace
+    .getByTestId("agent-run-settings")
+    .locator(":scope > summary")
+    .click();
   const projectL = workspace.getByRole("button", { name: /Project L/u });
   await projectL.click();
   await expect(workspace).toContainText(
@@ -594,13 +633,293 @@ test("recaptures consent on authority-profile changes and returns focus from Pro
   await expect(jobs).toBeVisible();
   await jobs.getByRole("button", { name: "Close automation jobs" }).click();
   await expect(projectL).toBeFocused();
-  const globalJobs = page.getByRole("button", { name: /Open automation jobs/u });
+  const globalJobs = page.getByRole("button", {
+    name: /Open automation jobs/u,
+  });
   await expect(globalJobs).toBeVisible();
   await globalJobs.click();
   await expect(jobs).toBeVisible();
   await jobs.getByRole("button", { name: "Close automation jobs" }).click();
   await expect(globalJobs).toBeFocused();
-  await expect(workspace.getByTestId("agent-run-interactive-s-consent")).toHaveCount(0);
+  await expect(
+    workspace.getByTestId("agent-run-interactive-s-consent"),
+  ).toHaveCount(0);
+  expect(requestCount()).toBe(0);
+  browserErrors.assertClean();
+});
+
+test("keeps the Agent Run goal and current next action together on the first screen", async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  const requestCount = await installReadyCompanion(page, () => ({
+    kind: "finish",
+    outcomeCode: "completed",
+  }));
+  await openAgentRun(page, "Agent Run first-screen hierarchy proof");
+  await page.getByRole("button", { name: "Open Agent Run" }).click();
+
+  const workspace = page.getByRole("region", {
+    exact: true,
+    name: "Interactive Agent Run",
+  });
+  const goal = workspace.getByRole("textbox", { name: "Agent Run goal" });
+  const action = primaryAgentAction(workspace);
+  const settings = workspace.getByTestId("agent-run-settings");
+
+  await expect(goal).toBeVisible();
+  await expect(action).toHaveAccessibleName("Prepare Exact Preview");
+  await expect(action).toBeVisible();
+  await expect(settings).not.toHaveAttribute("open");
+  await expect(
+    workspace.locator("[data-agent-run-primary-action]"),
+  ).toHaveCount(1);
+  await expect(
+    workspace.getByRole("button", { name: "Ask Gemini For A Proposal" }),
+  ).toHaveCount(0);
+  await expect(workspace.getByRole("button", { name: "Pause" })).toHaveCount(0);
+  await expect(
+    page.getByRole("separator", { name: /Resize Pro dock groups/u }),
+  ).toHaveAttribute("aria-valuenow", "28");
+
+  expect(
+    await action.evaluate((element) => {
+      let scrollAncestor = element.parentElement;
+      while (scrollAncestor) {
+        const overflowY = getComputedStyle(scrollAncestor).overflowY;
+        if (
+          (overflowY === "auto" || overflowY === "scroll") &&
+          scrollAncestor.scrollHeight > scrollAncestor.clientHeight
+        ) {
+          break;
+        }
+        scrollAncestor = scrollAncestor.parentElement;
+      }
+      if (!scrollAncestor) return false;
+      const actionRect = element.getBoundingClientRect();
+      const scrollRect = scrollAncestor.getBoundingClientRect();
+      return (
+        actionRect.top >= scrollRect.top &&
+        actionRect.bottom <= scrollRect.bottom
+      );
+    }),
+  ).toBe(true);
+  expect(
+    await goal.evaluate((element, settingsTestId) => {
+      const settingsElement = document.querySelector(
+        `[data-testid="${settingsTestId}"]`,
+      );
+      const actionElement = document.querySelector(
+        "[data-agent-run-primary-action]",
+      );
+      if (!actionElement || !settingsElement) return false;
+      const goalBeforeAction = Boolean(
+        element.compareDocumentPosition(actionElement) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+      const actionBeforeSettings = Boolean(
+        actionElement.compareDocumentPosition(settingsElement) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+      return goalBeforeAction && actionBeforeSettings;
+    }, "agent-run-settings"),
+  ).toBe(true);
+
+  await page.setViewportSize({ height: 720, width: 390 });
+  await page.getByRole("button", { name: "Open Agent Run" }).click();
+  const narrowDrawer = page.getByRole("dialog", { name: "Agent Run" });
+  await expect(narrowDrawer).toBeVisible();
+  await expect(narrowDrawer).toContainText(
+    "Describe an outcome and review every edit",
+  );
+  await expect(
+    narrowDrawer.getByRole("button", { name: "Close Agent Run drawer" }),
+  ).toBeVisible();
+  expect(
+    await action.evaluate((element) => {
+      let scrollAncestor = element.parentElement;
+      while (scrollAncestor) {
+        const overflowY = getComputedStyle(scrollAncestor).overflowY;
+        if (
+          (overflowY === "auto" || overflowY === "scroll") &&
+          scrollAncestor.scrollHeight > scrollAncestor.clientHeight
+        ) {
+          break;
+        }
+        scrollAncestor = scrollAncestor.parentElement;
+      }
+      const drawer = element.closest('[role="dialog"]');
+      if (!scrollAncestor || !drawer) return false;
+      const actionRect = element.getBoundingClientRect();
+      const scrollRect = scrollAncestor.getBoundingClientRect();
+      const drawerRect = drawer.getBoundingClientRect();
+      return (
+        actionRect.top >= scrollRect.top &&
+        actionRect.bottom <= scrollRect.bottom &&
+        actionRect.left >= drawerRect.left &&
+        actionRect.right <= drawerRect.right
+      );
+    }),
+  ).toBe(true);
+
+  await expect(narrowDrawer.getByText("Explore 21 Capabilities")).toBeVisible();
+  await expect(
+    narrowDrawer.getByText("12 ready · 10 guided starters"),
+  ).toBeVisible();
+  const capabilityTrigger = narrowDrawer.getByRole("button", {
+    name: /Explore 21 Capabilities/u,
+  });
+  await capabilityTrigger.click();
+  const capabilityDialog = page.getByRole("dialog", {
+    name: "Browse Agent Capabilities",
+  });
+  await expect(capabilityDialog).toBeVisible();
+  const guidedSearch = capabilityDialog.getByRole("searchbox", {
+    name: "Search guided starters",
+  });
+  await expect(guidedSearch).toBeFocused();
+  await expect(
+    capabilityDialog.getByRole("button", { name: "Guided Starters (10)" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(capabilityDialog).toContainText("21 capability families");
+  await expect(capabilityDialog).toContainText("12 ready in Agent Run");
+  await expect(capabilityDialog).toContainText("10 guided starters");
+  expect(
+    await capabilityDialog.evaluate(
+      (dialog) =>
+        Array.from(dialog.querySelectorAll<HTMLElement>("*")).filter(
+          (element) => {
+            const overflowY = getComputedStyle(element).overflowY;
+            return (
+              (overflowY === "auto" || overflowY === "scroll") &&
+              element.scrollHeight > element.clientHeight
+            );
+          },
+        ).length,
+    ),
+  ).toBeLessThanOrEqual(1);
+  const closeCapabilities = capabilityDialog.getByRole("button", {
+    name: "Close Browse Agent Capabilities dialog",
+  });
+  await expect
+    .poll(() =>
+      closeCapabilities.evaluate((element) => {
+        const rect = element.getBoundingClientRect();
+        return rect.height >= 44 && rect.width >= 44;
+      }),
+    )
+    .toBe(true);
+  await capabilityDialog
+    .getByRole("button", { name: "All Capabilities (21)" })
+    .click();
+  await expect(
+    capabilityDialog.getByRole("button", { name: "All (21)" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(capabilityDialog.getByText("21 results shown.")).toBeAttached();
+  const capabilitySearch = capabilityDialog.getByRole("searchbox", {
+    name: "Search agent capabilities",
+  });
+  await capabilitySearch.fill("text creation");
+  const textCapability = capabilityDialog.locator(
+    '[data-agent-capability="text-creation"]',
+  );
+  const useExample = textCapability.getByRole("button", {
+    name: "Use Example",
+  });
+  await expect(useExample).toBeEnabled();
+  await expect
+    .poll(() =>
+      useExample.evaluate(
+        (element) => element.getBoundingClientRect().height >= 44,
+      ),
+    )
+    .toBe(true);
+  await useExample.click();
+  await expect(capabilityDialog).toHaveCount(0);
+  await expect(goal).toHaveValue(
+    "Add a text layer “Fresh” in white at font size 48.",
+  );
+  await expect(goal).toBeFocused();
+  await expect(action).toBeVisible();
+  expect(requestCount()).toBe(0);
+
+  await capabilityTrigger.click();
+  await expect(capabilityDialog).toBeVisible();
+  await capabilityDialog
+    .getByRole("button", { name: "All Capabilities (21)" })
+    .click();
+  await capabilityDialog
+    .getByRole("button", { name: "Local Review (7)" })
+    .click();
+  await capabilitySearch.fill("export");
+  await expect(capabilitySearch).toHaveValue("export");
+  await expect(capabilityDialog).toContainText("Local Review Required");
+  await page.keyboard.press("Escape");
+  await expect(capabilityDialog).toHaveCount(0);
+  await expect(capabilityTrigger).toBeFocused();
+
+  await capabilityTrigger.click();
+  await expect(capabilityDialog).toBeVisible();
+  const reopenedGuidedSearch = capabilityDialog.getByRole("searchbox", {
+    name: "Search guided starters",
+  });
+  await expect(reopenedGuidedSearch).toBeFocused();
+  await reopenedGuidedSearch.fill("jobs");
+  const jobsStarter = capabilityDialog.getByTestId(
+    "agent-capability-starter-review-agent-jobs",
+  );
+  await jobsStarter.getByRole("button", { name: "Open Local Handoff" }).click();
+  const jobs = page.getByRole("dialog", { name: "Automation Jobs" });
+  await expect(jobs).toBeVisible();
+  await jobs.getByRole("button", { name: "Close automation jobs" }).click();
+  await expect(goal).toBeFocused();
+
+  await capabilityTrigger.click();
+  await expect(capabilityDialog).toBeVisible();
+  const candidateStarter = capabilityDialog.getByTestId(
+    "agent-capability-starter-compare-active-layer-opacity",
+  );
+  await candidateStarter
+    .getByRole("button", { name: "Use This Capability" })
+    .click();
+  const generateCandidates = workspace.getByRole("button", {
+    name: "Generate Candidates",
+  });
+  await expect(generateCandidates).toBeVisible();
+  await expect(generateCandidates).toBeFocused();
+  expect(
+    await generateCandidates.evaluate((element) => {
+      const rect = element.getBoundingClientRect();
+      return (
+        rect.height >= 44 &&
+        rect.bottom > 0 &&
+        rect.top < window.innerHeight &&
+        rect.right > 0 &&
+        rect.left < window.innerWidth
+      );
+    }),
+  ).toBe(true);
+  expect(requestCount()).toBe(0);
+
+  await capabilityTrigger.click();
+  await expect(capabilityDialog).toBeVisible();
+  await capabilityDialog
+    .getByRole("searchbox", { name: "Search guided starters" })
+    .fill("approved background");
+  const backgroundStarter = capabilityDialog.getByTestId(
+    "agent-capability-starter-blur-approved-background",
+  );
+  await backgroundStarter
+    .getByRole("button", { name: "Open Local Handoff" })
+    .click();
+  await expect(goal).toHaveValue(
+    "Blur the background after I approve the exact local mask.",
+  );
+  await expect(
+    workspace.getByRole("heading", {
+      name: "Continue in Local Region Review",
+    }),
+  ).toBeVisible();
   expect(requestCount()).toBe(0);
   browserErrors.assertClean();
 });
@@ -616,7 +935,10 @@ test("keeps the settled Procedure M recapture status visible at 390px", async ({
   }));
   await openAgentRun(page, "Compact procedure profile status");
 
-  const workspace = page.getByRole("region", { name: "Agent Run" });
+  const workspace = page.getByRole("region", {
+    exact: true,
+    name: "Interactive Agent Run",
+  });
   await workspace.getByRole("tab", { name: "Reviewed Procedure" }).click();
   await expect(
     workspace.locator(
@@ -639,7 +961,10 @@ test("revokes an imported procedure preview on exact-object replacement and does
   }));
   await openAgentRun(page, "Reviewed procedure replacement proof");
 
-  let workspace = page.getByRole("region", { name: "Agent Run" });
+  let workspace = page.getByRole("region", {
+    exact: true,
+    name: "Interactive Agent Run",
+  });
   await workspace.getByRole("tab", { name: "Reviewed Procedure" }).click();
   let procedure = workspace.getByRole("region", { name: "Reviewed Procedure" });
   await procedure
@@ -689,7 +1014,10 @@ test("revokes an imported procedure preview on exact-object replacement and does
 
   await page.reload();
   await openAgentRun(page, "Reviewed procedure reload proof");
-  workspace = page.getByRole("region", { name: "Agent Run" });
+  workspace = page.getByRole("region", {
+    exact: true,
+    name: "Interactive Agent Run",
+  });
   await workspace.getByRole("tab", { name: "Reviewed Procedure" }).click();
   procedure = workspace.getByRole("region", { name: "Reviewed Procedure" });
   await expect(
@@ -743,10 +1071,10 @@ test("delivers Show and Focus Automation Panel commands through a closed narrow 
   });
   await expect(sheet).toBeVisible();
   await expect(
-    sheet.getByRole("button", { name: "Automation" }),
+    sheet.getByRole("button", { name: /^Collapse Automation panel\./ }),
   ).toHaveAttribute("aria-expanded", "true");
 
-  await sheet.getByRole("button", { name: "Close Inspector drawer" }).click();
+  await sheet.getByRole("button", { name: "Close Automation drawer" }).click();
   await expect(sheet).toHaveCount(0);
   await expect(trigger).toBeFocused();
 
@@ -757,7 +1085,7 @@ test("delivers Show and Focus Automation Panel commands through a closed narrow 
   await expect(sheet).toBeVisible();
   await expect(sheet.locator('[data-pro-panel-dock="split"]')).toBeVisible();
   await expect(
-    sheet.getByRole("button", { name: "Automation" }),
+    sheet.getByRole("button", { name: /^Collapse Automation panel\./ }),
   ).toHaveAttribute("aria-expanded", "true");
   await expect(sheet.getByLabel("Agent Run goal")).toBeFocused();
   browserErrors.assertClean();
@@ -781,7 +1109,10 @@ test("preserves a reviewed Agent Run while the narrow Inspector drawer closes fo
   await openAgentRun(page, "Narrow Agent Run preservation proof");
 
   const sheet = page.locator('[data-narrow-panel-sheet="open"]');
-  const workspace = sheet.getByRole("region", { name: "Agent Run" });
+  const workspace = sheet.getByRole("region", {
+    exact: true,
+    name: "Interactive Agent Run",
+  });
   await prepareAndRunAgentGoal(
     page,
     workspace,
@@ -815,12 +1146,14 @@ test("preserves a reviewed Agent Run while the narrow Inspector drawer closes fo
   });
   expect(stateBeforeClose.receipts).toBeGreaterThan(0);
 
-  await sheet.getByRole("button", { name: "Close Inspector drawer" }).click();
+  await sheet.getByRole("button", { name: "Close Agent Run drawer" }).click();
   const closedSheet = page.locator('[data-narrow-panel-sheet="closed"]');
   await expect(closedSheet).toBeAttached();
   await expect(closedSheet).toBeHidden();
   await expect(closedSheet).toHaveAttribute("inert", "");
-  await expect(page.getByRole("region", { name: "Agent Run" })).toHaveCount(0);
+  await expect(
+    page.getByRole("region", { exact: true, name: "Interactive Agent Run" }),
+  ).toHaveCount(0);
 
   const canvas = page.locator("#canvas-workspace");
   await canvas.focus();
@@ -829,6 +1162,7 @@ test("preserves a reviewed Agent Run while the narrow Inspector drawer closes fo
 
   await page.getByRole("button", { name: "Open Inspector drawer" }).click();
   await expect(sheet).toBeVisible();
+  await expect(sheet).toHaveAccessibleName("Inspector");
   await expect(
     workspace.locator('[data-agent-run-stage="paused"]'),
   ).toBeVisible();
@@ -841,7 +1175,11 @@ test("preserves a reviewed Agent Run while the narrow Inspector drawer closes fo
   const reopenedGoal = workspace.getByRole("textbox", {
     name: "Agent Run goal",
   });
-  await expect(reopenedGoal).toBeFocused();
+  await expect
+    .poll(() =>
+      sheet.evaluate((element) => element.contains(document.activeElement)),
+    )
+    .toBe(true);
   await expect(reopenedGoal).toHaveValue(stateBeforeClose.goal ?? "");
   await expect(workspace).toContainText(stateBeforeClose.turns ?? "");
   await expect
@@ -866,7 +1204,10 @@ test("rejects a same-ID same-revision document replacement after exact preview r
     outcomeCode: "completed",
   }));
   await openAgentRun(page, "Agent Run exact-object proof");
-  const workspace = page.getByRole("region", { name: "Agent Run" });
+  const workspace = page.getByRole("region", {
+    exact: true,
+    name: "Interactive Agent Run",
+  });
   const consent = workspace.getByTestId("agent-run-interactive-s-consent");
   await workspace
     .getByRole("textbox", { name: "Agent Run goal" })
@@ -888,7 +1229,13 @@ test("rejects a same-ID same-revision document replacement after exact preview r
   await expect(
     workspace.getByRole("img", { name: "Exact reviewed Agent Run preview" }),
   ).toHaveCount(0);
-  await expect(primaryAgentAction(workspace)).toBeDisabled();
+  await expect(primaryAgentAction(workspace)).toHaveAccessibleName(
+    "Prepare Exact Preview",
+  );
+  await expect(primaryAgentAction(workspace)).toBeEnabled();
+  await expect(
+    workspace.getByRole("button", { name: "Ask Gemini For A Proposal" }),
+  ).toHaveCount(0);
   expect(requestCount()).toBe(0);
   browserErrors.assertClean();
 });
@@ -903,7 +1250,10 @@ test("revokes checked preview consent synchronously while a replacement capture 
   }));
   await openAgentRun(page, "Agent Run deferred preview proof");
 
-  const workspace = page.getByRole("region", { name: "Agent Run" });
+  const workspace = page.getByRole("region", {
+    exact: true,
+    name: "Interactive Agent Run",
+  });
   const goal = workspace.getByRole("textbox", { name: "Agent Run goal" });
   const consent = workspace.getByTestId("agent-run-interactive-s-consent");
   await goal.fill("Inspect the active photo.");
@@ -935,7 +1285,7 @@ test("revokes checked preview consent synchronously while a replacement capture 
   });
 
   await workspace
-    .getByRole("button", { name: "Prepare Exact Preview" })
+    .getByRole("button", { name: "Refresh Exact Preview" })
     .click();
   await expect(consent).toHaveCount(0);
   await expect(primaryAgentAction(workspace)).toBeDisabled();
@@ -976,13 +1326,18 @@ test("returns latest-first bounded numeric inspection receipts to the next Gemin
     return { kind: "finish", outcomeCode: "completed" };
   });
   await openAgentRun(page, "Agent Run bounded inspection proof", true);
-  const workspace = page.getByRole("region", { name: "Agent Run" });
+  const workspace = page.getByRole("region", {
+    exact: true,
+    name: "Interactive Agent Run",
+  });
 
   await prepareAndRunAgentGoal(
     page,
     workspace,
     "Inspect the overall image contrast before deciding whether any adjustment is needed.",
   );
+  await approvePendingAgentProposal(page, workspace);
+  await approvePendingAgentProposal(page, workspace);
 
   await expect(workspace).toContainText(
     "Gemini reported completion against the latest verified observation.",
@@ -1040,12 +1395,16 @@ test("reads a bounded rect through the mounted Canvas and preserves document his
       selection: state.document?.selection ?? null,
     };
   });
-  const workspace = page.getByRole("region", { name: "Agent Run" });
+  const workspace = page.getByRole("region", {
+    exact: true,
+    name: "Interactive Agent Run",
+  });
   await prepareAndRunAgentGoal(
     page,
     workspace,
     "Inspect the bounded rectangle at x 8 y 8 with width 32 and height 24 before deciding whether any edit is needed.",
   );
+  await approvePendingAgentProposal(page, workspace);
   await expect(workspace).toContainText(
     "Gemini reported completion against the latest verified observation.",
   );
@@ -1092,7 +1451,10 @@ test("routes a provider rectangle selection to Local Region Review without mutat
       selection: state.document?.selection ?? null,
     };
   });
-  const workspace = page.getByRole("region", { name: "Agent Run" });
+  const workspace = page.getByRole("region", {
+    exact: true,
+    name: "Interactive Agent Run",
+  });
   await prepareAndRunAgentGoal(
     page,
     workspace,
@@ -1101,7 +1463,9 @@ test("routes a provider rectangle selection to Local Region Review without mutat
   await expect(workspace).toContainText(
     "This goal requires human-marked regions and an explicit local treatment choice. Nothing spatial was selected or executed by Gemini.",
   );
-  await expect(workspace.getByTestId("agent-select-rect-suggestion")).toHaveText(
+  await expect(
+    workspace.getByTestId("agent-select-rect-suggestion"),
+  ).toHaveText(
     "Suggested review outline: x 8, y 8, width 32, height 24. Redraw or explicitly accept it in Local Region Review before any selection or treatment.",
   );
   expect(requestCount()).toBe(1);
@@ -1123,7 +1487,9 @@ test("routes a provider rectangle selection to Local Region Review without mutat
   const localReview = page.getByRole("dialog", { name: "Local Region Review" });
   await expect(localReview).toBeVisible();
   await expect(localReview).toContainText("Target 1 of 1");
-  const local = localReview.getByRole("region", { name: "Local Region Treatment" });
+  const local = localReview.getByRole("region", {
+    name: "Local Region Treatment",
+  });
   await local.getByRole("button", { name: "Load Source Locally" }).click();
   await expect(local.getByLabel("Agent Suggested Region")).toContainText(
     "display-only advice, not a selection, mask, treatment, approval, or execution authority.",
@@ -1131,36 +1497,68 @@ test("routes a provider rectangle selection to Local Region Review without mutat
   const beforeAdd = await page.evaluate(async () => {
     const editor = await import("/src/state/editorStore.ts");
     const state = editor.useEditorStore.getState();
-    return { history: state.history.undoStack.length, revision: state.document?.revision ?? null, selection: state.document?.selection ?? null };
+    return {
+      history: state.history.undoStack.length,
+      revision: state.document?.revision ?? null,
+      selection: state.document?.selection ?? null,
+    };
   });
-  await expect(local.getByRole("heading", { name: "Regions (0/8)" })).toBeVisible();
+  await expect(
+    local.getByRole("heading", { name: "Regions (0/8)" }),
+  ).toBeVisible();
   await local.getByRole("button", { name: "Add Suggested Region" }).click();
-  await expect(local.getByRole("heading", { name: "Regions (1/8)" })).toBeVisible();
+  await expect(
+    local.getByRole("heading", { name: "Regions (1/8)" }),
+  ).toBeVisible();
   const afterAdd = await page.evaluate(async () => {
     const editor = await import("/src/state/editorStore.ts");
     const state = editor.useEditorStore.getState();
-    return { history: state.history.undoStack.length, revision: state.document?.revision ?? null, selection: state.document?.selection ?? null };
+    return {
+      history: state.history.undoStack.length,
+      revision: state.document?.revision ?? null,
+      selection: state.document?.selection ?? null,
+    };
   });
   expect(afterAdd).toEqual(beforeAdd);
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(local.getByRole("button", { name: "Add Suggested Region" })).toHaveCount(0);
-  await expect(local.getByRole("radio", { name: /Regional Blur/ })).toBeVisible();
-  expect(await page.locator("html").evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await expect(
+    local.getByRole("button", { name: "Add Suggested Region" }),
+  ).toHaveCount(0);
+  await expect(
+    local.getByRole("radio", { name: /Regional Blur/ }),
+  ).toBeVisible();
+  expect(
+    await page
+      .locator("html")
+      .evaluate((element) => element.scrollWidth <= element.clientWidth),
+  ).toBe(true);
   await local.getByRole("radio", { name: /Regional Blur/ }).check();
   await local.getByRole("button", { name: "Preview Local Result" }).click();
-  await expect(local.getByAltText("Reviewed local treatment result")).toBeVisible();
+  await expect(
+    local.getByAltText("Reviewed local treatment result"),
+  ).toBeVisible();
   await local.getByRole("button", { name: "Approve Result" }).click();
-  await expect(local).toContainText("Result approved. Download the reviewed copy when ready.");
+  await expect(local).toContainText(
+    "Result approved. Download the reviewed copy when ready.",
+  );
   const approvedState = await page.evaluate(async () => {
     const editor = await import("/src/state/editorStore.ts");
     const state = editor.useEditorStore.getState();
-    return { history: state.history.undoStack.length, revision: state.document?.revision ?? null, selection: state.document?.selection ?? null };
+    return {
+      history: state.history.undoStack.length,
+      revision: state.document?.revision ?? null,
+      selection: state.document?.selection ?? null,
+    };
   });
   const undoneState = await page.evaluate(async () => {
     const editor = await import("/src/state/editorStore.ts");
     editor.useEditorStore.getState().undo();
     const state = editor.useEditorStore.getState();
-    return { history: state.history.undoStack.length, revision: state.document?.revision ?? null, selection: state.document?.selection ?? null };
+    return {
+      history: state.history.undoStack.length,
+      revision: state.document?.revision ?? null,
+      selection: state.document?.selection ?? null,
+    };
   });
   expect(undoneState).toEqual(approvedState);
   await expect(local).not.toContainText("Automation Jobs");
@@ -1172,18 +1570,25 @@ test("adds one explicit non-destructive adjustment and pauses on an unchecked fr
   page,
 }) => {
   const browserErrors = collectBrowserErrors(page);
-  const requestCount = await installReadyCompanion(page, () => ({
-    args: {
-      action: "add",
-      op: "brightness-contrast",
-      params: { contrast: 0.2 },
-      target: "document",
-    },
-    kind: "tool-call",
-    tool: "gimpshop.add_adjustment",
-  }));
+  const providerRequests: AgentRequest[] = [];
+  const requestCount = await installReadyCompanion(page, (_turn, request) => {
+    providerRequests.push(request);
+    return {
+      args: {
+        action: "add",
+        op: "brightness-contrast",
+        params: { contrast: 0.2 },
+        target: "document",
+      },
+      kind: "tool-call",
+      tool: "gimpshop.add_adjustment",
+    };
+  });
   await openAgentRun(page, "Agent Run adjustment checkpoint proof");
-  const workspace = page.getByRole("region", { name: "Agent Run" });
+  const workspace = page.getByRole("region", {
+    exact: true,
+    name: "Interactive Agent Run",
+  });
 
   await prepareAndRunAgentGoal(
     page,
@@ -1216,6 +1621,61 @@ test("adds one explicit non-destructive adjustment and pauses on an unchecked fr
   expect(state.history).toBe(1);
   expect(state.revision).toBe(2);
   expect(state.effects).toContain("brightness-contrast");
+
+  await workspace.getByRole("button", { name: "Undo" }).click();
+  await expect(workspace).toContainText(
+    "Reverted the exact reviewed local edit. The prior run is closed; prepare a fresh exact preview to start again.",
+  );
+  await expect(workspace).not.toContainText(
+    "The active document changed. The previous Agent Run was cleared",
+  );
+  const revertedState = await page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    const current = editor.useEditorStore.getState();
+    return {
+      effects:
+        current.document?.layers.flatMap((layer) =>
+          layer.effects.map((effect) => effect.type),
+        ) ?? [],
+      history: current.history.undoStack.length,
+      revision: current.document?.revision,
+    };
+  });
+  expect(revertedState).toEqual({ effects: [], history: 0, revision: 1 });
+  await expect(
+    workspace.locator(
+      '[data-agent-run-stage="stopped"][data-agent-run-status-code="result-undone"]',
+    ),
+  ).toBeVisible();
+  await expect(
+    workspace.getByRole("list", { name: "Full bounded Agent Run journal" }),
+  ).toBeVisible();
+  expect(requestCount()).toBe(1);
+
+  await expectFreshPreviewRecapture(workspace);
+  await primaryAgentAction(workspace).click();
+  await expect(
+    workspace.getByRole("checkbox", { name: AGENT_CONSENT }),
+  ).not.toBeChecked();
+  await workspace.getByRole("checkbox", { name: AGENT_CONSENT }).check();
+  await acknowledgeInitialAgentEdit(workspace);
+  await primaryAgentAction(workspace).click();
+  await expect(
+    workspace
+      .getByRole("region", {
+        exact: true,
+        name: "Agent Run Conversation",
+      })
+      .getByRole("button", { name: "Approve" }),
+  ).toBeVisible();
+
+  expect(requestCount()).toBe(2);
+  expect(providerRequests).toHaveLength(2);
+  expect(providerRequests[1]?.runId).not.toBe(providerRequests[0]?.runId);
+  expect(providerRequests[1]?.turn).toBe(1);
+  expect(providerRequests[1]?.journal).toEqual([]);
+  expect(providerRequests[1]?.readResults ?? []).toEqual([]);
+  expect(providerRequests[1]?.checkpointDiffResults ?? []).toEqual([]);
   browserErrors.assertClean();
 });
 
@@ -1256,7 +1716,9 @@ test("flips the layered sample active raster through the checked resource bridge
   });
   await settleRender(page);
   await page.getByText("Automation", { exact: true }).click();
-  await expect(page.getByRole("region", { name: "Agent Run" })).toBeVisible();
+  await expect(
+    page.getByRole("region", { exact: true, name: "Interactive Agent Run" }),
+  ).toBeVisible();
 
   const localPreflight = await page.evaluate(async () => {
     const graphModule =
@@ -1319,7 +1781,10 @@ test("flips the layered sample active raster through the checked resource bridge
   });
   targetHandle = localPreflight.activeHandle;
 
-  const workspace = page.getByRole("region", { name: "Agent Run" });
+  const workspace = page.getByRole("region", {
+    exact: true,
+    name: "Interactive Agent Run",
+  });
   await workspace
     .getByRole("textbox", { name: "Agent Run goal" })
     .fill("Flip the active layer horizontally.");
@@ -1575,7 +2040,10 @@ test("adds a visible text layer through the local WebGL bridge with one undoable
     tool: "gimpshop.add_text_layer",
   }));
   await openAgentRun(page, "Agent Run text layer proof");
-  const workspace = page.getByRole("region", { name: "Agent Run" });
+  const workspace = page.getByRole("region", {
+    exact: true,
+    name: "Interactive Agent Run",
+  });
 
   await prepareAndRunAgentGoal(
     page,
@@ -1683,7 +2151,10 @@ test("reverts the exact preceding Agent mutation and pauses for a fresh review",
         },
   );
   await openAgentRun(page, "Agent Run exact revert proof");
-  const workspace = page.getByRole("region", { name: "Agent Run" });
+  const workspace = page.getByRole("region", {
+    exact: true,
+    name: "Interactive Agent Run",
+  });
   await prepareAndRunAgentGoal(
     page,
     workspace,
@@ -1727,10 +2198,9 @@ test("reverts the exact preceding Agent mutation and pauses for a fresh review",
   browserErrors.assertClean();
 });
 
-test("restores a resource-backed Agent photo action into a local-only final review", async (
-  { page },
-  testInfo,
-) => {
+test("restores a resource-backed Agent photo action into a local-only final review", async ({
+  page,
+}, testInfo) => {
   const browserErrors = collectBrowserErrors(page);
   const providerRequests: AgentRequest[] = [];
   const requestCount = await installReadyCompanion(page, (turn, request) => {
@@ -1758,7 +2228,10 @@ test("restores a resource-backed Agent photo action into a local-only final revi
   // document created by the Agent Run helper rather than a raster nested in a
   // layered sample, which the local policy must reject.
   await openAgentRun(page, "Agent resource revert proof");
-  const workspace = page.getByRole("region", { name: "Agent Run" });
+  const workspace = page.getByRole("region", {
+    exact: true,
+    name: "Interactive Agent Run",
+  });
 
   await workspace
     .getByRole("textbox", { name: "Agent Run goal" })
@@ -1917,7 +2390,10 @@ test("invalidates the Agent revert checkpoint when a human edit intervenes", asy
         },
   );
   await openAgentRun(page, "Agent Run intervening edit proof");
-  const workspace = page.getByRole("region", { name: "Agent Run" });
+  const workspace = page.getByRole("region", {
+    exact: true,
+    name: "Interactive Agent Run",
+  });
   await prepareAndRunAgentGoal(
     page,
     workspace,
@@ -1938,7 +2414,7 @@ test("invalidates the Agent revert checkpoint when a human edit intervenes", asy
   await expect(
     workspace.getByRole("checkbox", { name: AGENT_CONSENT }),
   ).toHaveCount(0);
-  await expect(primaryAgentAction(workspace)).toBeDisabled();
+  await expectFreshPreviewRecapture(workspace);
   expect(requestCount()).toBe(1);
   const state = await page.evaluate(async () => {
     const editor = await import("/src/state/editorStore.ts");
@@ -1979,11 +2455,18 @@ test("stops a queued provider proposal before it can commit local work", async (
     };
   });
   await openAgentRun(page, "Agent Run stop-before-commit proof");
-  const workspace = page.getByRole("region", { name: "Agent Run" });
+  const workspace = page.getByRole("region", {
+    exact: true,
+    name: "Interactive Agent Run",
+  });
   await workspace
     .getByRole("textbox", { name: "Agent Run goal" })
-    .fill("Apply a brightness contrast adjustment to the overall photo with contrast 0.2.");
-  await workspace.getByRole("button", { name: "Prepare Exact Preview" }).click();
+    .fill(
+      "Apply a brightness contrast adjustment to the overall photo with contrast 0.2.",
+    );
+  await workspace
+    .getByRole("button", { name: "Prepare Exact Preview" })
+    .click();
   await workspace.getByRole("checkbox", { name: AGENT_CONSENT }).check();
   await acknowledgeInitialAgentEdit(workspace);
   await primaryAgentAction(workspace).click();
@@ -1991,7 +2474,10 @@ test("stops a queued provider proposal before it can commit local work", async (
   // The transport is still pending, so no conversation card nor local edit
   // exists for Stop to approve.
   await expect(
-    workspace.getByRole("region", { name: "Agent Run Conversation" }),
+    workspace.getByRole("region", {
+      exact: true,
+      name: "Agent Run Conversation",
+    }),
   ).toHaveCount(0);
   await workspace.getByRole("button", { name: "Stop" }).click();
   releaseProposal?.();
@@ -2005,6 +2491,247 @@ test("stops a queued provider proposal before it can commit local work", async (
     return editor.useEditorStore.getState().history.undoStack.length;
   });
   expect(history).toBe(0);
+  browserErrors.assertClean();
+});
+
+test("clears stale authority when the document changes during provider transport", async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  let releaseProposal: (() => void) | null = null;
+  let markProposalReceived: (() => void) | null = null;
+  const proposalReceived = new Promise<void>((resolve) => {
+    markProposalReceived = resolve;
+  });
+  const requestCount = await installReadyCompanion(page, async () => {
+    markProposalReceived?.();
+    await new Promise<void>((resolve) => {
+      releaseProposal = resolve;
+    });
+    return {
+      args: {
+        action: "add",
+        op: "brightness-contrast",
+        params: { contrast: 0.2 },
+        target: "document",
+      },
+      kind: "tool-call",
+      tool: "gimpshop.add_adjustment",
+    };
+  });
+  await openAgentRun(page, "Agent Run provider document-switch proof");
+  const workspace = page.getByRole("region", {
+    exact: true,
+    name: "Interactive Agent Run",
+  });
+  await workspace
+    .getByRole("textbox", { name: "Agent Run goal" })
+    .fill(
+      "Apply a brightness contrast adjustment to the overall photo with contrast 0.2.",
+    );
+  await workspace
+    .getByRole("button", { name: "Prepare Exact Preview" })
+    .click();
+  await workspace.getByRole("checkbox", { name: AGENT_CONSENT }).check();
+  await acknowledgeInitialAgentEdit(workspace);
+  await primaryAgentAction(workspace).click();
+  await proposalReceived;
+
+  await page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    const current = editor.useEditorStore.getState().document;
+    if (!current) throw new Error("Agent Run document unavailable.");
+    editor.useEditorStore.setState({ document: { ...current } });
+  });
+  await expect(workspace).toContainText(
+    "The active document changed. The previous Agent Run was cleared; prepare a fresh exact preview for this document.",
+  );
+  await expect(
+    workspace.getByRole("region", {
+      exact: true,
+      name: "Agent Run Conversation",
+    }),
+  ).toHaveCount(0);
+  await expectFreshPreviewRecapture(workspace);
+  releaseProposal?.();
+  await expect(
+    workspace.getByRole("region", {
+      exact: true,
+      name: "Agent Run Conversation",
+    }),
+  ).toHaveCount(0);
+  expect(requestCount()).toBe(1);
+  const state = await page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    const current = editor.useEditorStore.getState();
+    return {
+      revision: current.document?.revision,
+      undo: current.history.undoStack.length,
+    };
+  });
+  expect(state).toEqual({ revision: 1, undo: 0 });
+  browserErrors.assertClean();
+});
+
+test("removes an exact proposal when the document changes during local review", async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  const requestCount = await installReadyCompanion(page, () => ({
+    args: {
+      action: "add",
+      op: "brightness-contrast",
+      params: { contrast: 0.2 },
+      target: "document",
+    },
+    kind: "tool-call",
+    tool: "gimpshop.add_adjustment",
+  }));
+  await openAgentRun(page, "Agent Run proposal document-switch proof");
+  const workspace = page.getByRole("region", {
+    exact: true,
+    name: "Interactive Agent Run",
+  });
+  await workspace
+    .getByRole("textbox", { name: "Agent Run goal" })
+    .fill(
+      "Apply a brightness contrast adjustment to the overall photo with contrast 0.2.",
+    );
+  await workspace
+    .getByRole("button", { name: "Prepare Exact Preview" })
+    .click();
+  await workspace.getByRole("checkbox", { name: AGENT_CONSENT }).check();
+  await acknowledgeInitialAgentEdit(workspace);
+  await primaryAgentAction(workspace).click();
+  const conversation = workspace.getByRole("region", {
+    exact: true,
+    name: "Agent Run Conversation",
+  });
+  await expect(
+    conversation.getByRole("button", { name: "Approve" }),
+  ).toBeVisible();
+
+  await page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    const current = editor.useEditorStore.getState().document;
+    if (!current) throw new Error("Agent Run document unavailable.");
+    editor.useEditorStore.setState({ document: { ...current } });
+  });
+  await expect(workspace).toContainText(
+    "The active document changed. The previous Agent Run was cleared; prepare a fresh exact preview for this document.",
+  );
+  await expect(conversation).toHaveCount(0);
+  await expect(
+    workspace.getByRole("region", { name: "Exact proposal review details" }),
+  ).toHaveCount(0);
+  await expectFreshPreviewRecapture(workspace);
+  expect(requestCount()).toBe(1);
+  const state = await page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    const current = editor.useEditorStore.getState();
+    return {
+      revision: current.document?.revision,
+      undo: current.history.undoStack.length,
+    };
+  });
+  expect(state).toEqual({ revision: 1, undo: 0 });
+  browserErrors.assertClean();
+});
+
+test("aborts a queued local mutation when the exact document object changes", async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  const requestCount = await installReadyCompanion(page, () => ({
+    args: {
+      action: "add",
+      op: "brightness-contrast",
+      params: { contrast: 0.2 },
+      target: "document",
+    },
+    kind: "tool-call",
+    tool: "gimpshop.add_adjustment",
+  }));
+  await openAgentRun(page, "Agent Run queued document-switch proof");
+  const workspace = page.getByRole("region", {
+    exact: true,
+    name: "Interactive Agent Run",
+  });
+
+  await page.evaluate(() => {
+    const scope = window as Window & {
+      agentRunTestLockHeld?: boolean;
+      releaseAgentRunTestLock?: () => void;
+    };
+    void navigator.locks.request(
+      "gimpshop-automation-execution",
+      { mode: "exclusive" },
+      async () => {
+        scope.agentRunTestLockHeld = true;
+        await new Promise<void>((resolve) => {
+          scope.releaseAgentRunTestLock = resolve;
+        });
+      },
+    );
+  });
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        Boolean(
+          (window as Window & { agentRunTestLockHeld?: boolean })
+            .agentRunTestLockHeld,
+        ),
+      ),
+    )
+    .toBe(true);
+
+  await workspace
+    .getByRole("textbox", { name: "Agent Run goal" })
+    .fill(
+      "Apply a brightness contrast adjustment to the overall photo with contrast 0.2.",
+    );
+  await workspace
+    .getByRole("button", { name: "Prepare Exact Preview" })
+    .click();
+  await workspace.getByRole("checkbox", { name: AGENT_CONSENT }).check();
+  await acknowledgeInitialAgentEdit(workspace);
+  await primaryAgentAction(workspace).click();
+  await approvePendingAgentProposal(page, workspace);
+
+  await page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    const current = editor.useEditorStore.getState().document;
+    if (!current) throw new Error("Agent Run document unavailable.");
+    editor.useEditorStore.setState({ document: { ...current } });
+  });
+  await expect(workspace).toContainText(
+    "The active document changed. The previous Agent Run was cleared; prepare a fresh exact preview for this document.",
+  );
+  await expect(
+    workspace.getByRole("region", {
+      exact: true,
+      name: "Agent Run Conversation",
+    }),
+  ).toHaveCount(0);
+
+  await page.evaluate(() => {
+    (
+      window as Window & { releaseAgentRunTestLock?: () => void }
+    ).releaseAgentRunTestLock?.();
+  });
+  await expectFreshPreviewRecapture(workspace);
+  const state = await page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    const current = editor.useEditorStore.getState();
+    return {
+      effects: current.document?.layers.flatMap((layer) => layer.effects)
+        .length,
+      revision: current.document?.revision,
+      undo: current.history.undoStack.length,
+    };
+  });
+  expect(state).toEqual({ effects: 0, revision: 1, undo: 0 });
+  expect(requestCount()).toBe(1);
   browserErrors.assertClean();
 });
 
@@ -2023,11 +2750,18 @@ test("keeps a mutating proposal inert until one approval and makes Revise requir
     tool: "gimpshop.add_adjustment",
   }));
   await openAgentRun(page, "Agent Run revise freshness proof");
-  const workspace = page.getByRole("region", { name: "Agent Run" });
+  const workspace = page.getByRole("region", {
+    exact: true,
+    name: "Interactive Agent Run",
+  });
   await workspace
     .getByRole("textbox", { name: "Agent Run goal" })
-    .fill("Apply a brightness contrast adjustment to the overall photo with contrast 0.2.");
-  await workspace.getByRole("button", { name: "Prepare Exact Preview" }).click();
+    .fill(
+      "Apply a brightness contrast adjustment to the overall photo with contrast 0.2.",
+    );
+  await workspace
+    .getByRole("button", { name: "Prepare Exact Preview" })
+    .click();
   await workspace.getByRole("checkbox", { name: AGENT_CONSENT }).check();
   await acknowledgeInitialAgentEdit(workspace);
   await primaryAgentAction(workspace).click();
@@ -2035,31 +2769,45 @@ test("keeps a mutating proposal inert until one approval and makes Revise requir
   const beforeReview = await page.evaluate(async () => {
     const editor = await import("/src/state/editorStore.ts");
     const state = editor.useEditorStore.getState();
-    return { history: state.history.undoStack.length, revision: state.document?.revision ?? null };
+    return {
+      history: state.history.undoStack.length,
+      revision: state.document?.revision ?? null,
+    };
   });
   const conversation = workspace.getByRole("region", {
+    exact: true,
     name: "Agent Run Conversation",
   });
   await expect(conversation).toBeVisible();
-  await expect(conversation.getByRole("button", { name: "Approve" })).toBeVisible();
+  await expect(
+    conversation.getByRole("button", { name: "Approve" }),
+  ).toBeVisible();
   await conversation.getByRole("button", { name: "Revise" }).click();
   await expect(conversation).toHaveCount(0);
   const afterRevise = await page.evaluate(async () => {
     const editor = await import("/src/state/editorStore.ts");
     const state = editor.useEditorStore.getState();
-    return { history: state.history.undoStack.length, revision: state.document?.revision ?? null };
+    return {
+      history: state.history.undoStack.length,
+      revision: state.document?.revision ?? null,
+    };
   });
   expect(afterRevise).toEqual(beforeReview);
-  // Revise discards both the transient proposal and the reviewed segment. The
-  // main run button may itself use an “Approve …” label, so scope this assertion
-  // to the disappeared proposal card rather than a broad accessible-name match.
-  await expect(workspace.getByRole("checkbox", { name: AGENT_CONSENT })).toHaveCount(0);
+  // Revise removes the transient proposal and its reviewed segment, but keeps
+  // the editable goal draft so the operator can refine it. The main run button
+  // may itself use an “Approve …” label, so scope this assertion to the
+  // disappeared proposal card rather than a broad accessible-name match.
+  await expect(
+    workspace.getByRole("checkbox", { name: AGENT_CONSENT }),
+  ).toHaveCount(0);
   await expect(
     workspace.getByRole("img", { name: "Exact reviewed Agent Run preview" }),
   ).toHaveCount(0);
   await expect(
     workspace.getByRole("textbox", { name: "Agent Run goal" }),
-  ).toHaveValue("");
+  ).toHaveValue(
+    "Apply a brightness contrast adjustment to the overall photo with contrast 0.2.",
+  );
   expect(requestCount()).toBe(1);
   browserErrors.assertClean();
 });
@@ -2079,11 +2827,18 @@ test("keeps an in-flight post-commit capture as an exact local-only Stop review"
     tool: "gimpshop.add_adjustment",
   }));
   await openAgentRun(page, "Agent Run stopped post-commit preview proof");
-  const workspace = page.getByRole("region", { name: "Agent Run" });
+  const workspace = page.getByRole("region", {
+    exact: true,
+    name: "Interactive Agent Run",
+  });
   await workspace
     .getByRole("textbox", { name: "Agent Run goal" })
-    .fill("Apply a brightness contrast adjustment to the overall photo with contrast 0.2.");
-  await workspace.getByRole("button", { name: "Prepare Exact Preview" }).click();
+    .fill(
+      "Apply a brightness contrast adjustment to the overall photo with contrast 0.2.",
+    );
+  await workspace
+    .getByRole("button", { name: "Prepare Exact Preview" })
+    .click();
   await page.evaluate(() => {
     const original = OffscreenCanvas.prototype.convertToBlob;
     let release: (() => void) | null = null;
@@ -2094,33 +2849,49 @@ test("keeps an in-flight post-commit capture as an exact local-only Stop review"
       if (options?.type !== "image/png") return encoded;
       return new Promise<Blob>((resolve, reject) => {
         release = () => void encoded.then(resolve, reject);
-        (window as Window & { postCommitEncodeStarted?: boolean }).postCommitEncodeStarted = true;
+        (
+          window as Window & { postCommitEncodeStarted?: boolean }
+        ).postCommitEncodeStarted = true;
       });
     };
-    (window as Window & { releasePostCommitEncode?: () => void }).releasePostCommitEncode = () => release?.();
+    (
+      window as Window & { releasePostCommitEncode?: () => void }
+    ).releasePostCommitEncode = () => release?.();
   });
   await workspace.getByRole("checkbox", { name: AGENT_CONSENT }).check();
   await acknowledgeInitialAgentEdit(workspace);
   await primaryAgentAction(workspace).click();
   await approvePendingAgentProposal(page, workspace);
-  await expect.poll(() =>
-    page.evaluate(() =>
-      Boolean((window as Window & { postCommitEncodeStarted?: boolean }).postCommitEncodeStarted),
-    ),
-  ).toBe(true);
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        Boolean(
+          (window as Window & { postCommitEncodeStarted?: boolean })
+            .postCommitEncodeStarted,
+        ),
+      ),
+    )
+    .toBe(true);
   await workspace.getByRole("button", { name: "Stop" }).click();
   await page.evaluate(() =>
-    (window as Window & { releasePostCommitEncode?: () => void }).releasePostCommitEncode?.(),
+    (
+      window as Window & { releasePostCommitEncode?: () => void }
+    ).releasePostCommitEncode?.(),
   );
-  await expect(workspace.locator('[data-agent-run-stage="stopped"]')).toBeVisible();
+  await expect(
+    workspace.locator('[data-agent-run-stage="stopped"]'),
+  ).toBeVisible();
   await expect(workspace).toContainText("Local-only final review");
-  await expect(workspace.getByRole("checkbox", { name: AGENT_CONSENT })).toHaveCount(0);
+  await expect(
+    workspace.getByRole("checkbox", { name: AGENT_CONSENT }),
+  ).toHaveCount(0);
   expect(requestCount()).toBe(1);
   const state = await page.evaluate(async () => {
     const editor = await import("/src/state/editorStore.ts");
     const current = editor.useEditorStore.getState();
     return {
-      effects: current.document?.layers.flatMap((layer) => layer.effects).length,
+      effects: current.document?.layers.flatMap((layer) => layer.effects)
+        .length,
       revision: current.document?.revision,
       undo: current.history.undoStack.length,
     };
@@ -2131,6 +2902,19 @@ test("keeps an in-flight post-commit capture as an exact local-only Stop review"
   ).toContainText("visual-observation · revision 2 → 2 · review-required");
   await workspace.getByRole("button", { name: "Clear Run & Receipts" }).click();
   await expect(workspace).toContainText("Run cleared.");
+  await expect(
+    workspace.getByRole("region", { name: "Agent Run Conversation" }),
+  ).toHaveCount(0);
+  await expect(
+    workspace.getByRole("img", { name: "Before local edit" }),
+  ).toHaveCount(0);
+  await expect(
+    workspace.getByRole("img", { name: "After local edit" }),
+  ).toHaveCount(0);
+  await expect(
+    workspace.getByRole("button", { name: "Keep Result" }),
+  ).toHaveCount(0);
+  await expect(workspace.getByRole("button", { name: "Undo" })).toHaveCount(0);
   await expect(
     workspace.getByRole("tab", { name: "Reviewed Procedure" }),
   ).toBeEnabled();
@@ -2159,7 +2943,10 @@ test("runs a reversible edit through fresh consent and verifies it with a new ex
   });
   await openAgentRun(page, "Agent Run browser proof", true);
 
-  const workspace = page.getByRole("region", { name: "Agent Run" });
+  const workspace = page.getByRole("region", {
+    exact: true,
+    name: "Interactive Agent Run",
+  });
   const localLayerPreflight = await page.evaluate(async () => {
     const graphModule =
       await import("/src/lib/automation/agent/agentDocumentGraph.ts");
@@ -2214,9 +3001,14 @@ test("runs a reversible edit through fresh consent and verifies it with a new ex
     },
   });
   targetHandle = localLayerPreflight.activeHandle;
+  const settingsSummary = workspace
+    .getByTestId("agent-run-settings")
+    .locator(":scope > summary");
+  await settingsSummary.click();
   await expect(
     workspace.getByRole("button", { name: "Recheck Connection" }),
   ).toBeVisible();
+  await settingsSummary.click();
   const goal = workspace.getByRole("textbox", { name: "Agent Run goal" });
   await goal.fill("Set the active layer opacity to 42%.");
   await workspace
@@ -2288,7 +3080,10 @@ test("routes a multiline spatial goal into the exact human-owned local review wi
   });
   await openAgentRun(page, "Spatial handoff browser proof");
 
-  const workspace = page.getByRole("region", { name: "Agent Run" });
+  const workspace = page.getByRole("region", {
+    exact: true,
+    name: "Interactive Agent Run",
+  });
   await workspace
     .getByRole("textbox", { name: "Agent Run goal" })
     .fill(
@@ -2378,7 +3173,10 @@ test("pauses after the first confirmed mutation instead of dispatching an unrevi
     return graph.activeHandle;
   });
 
-  const workspace = page.getByRole("region", { name: "Agent Run" });
+  const workspace = page.getByRole("region", {
+    exact: true,
+    name: "Interactive Agent Run",
+  });
   await workspace
     .getByRole("textbox", { name: "Agent Run goal" })
     .fill("Set the active layer opacity to 42%, then hide the active layer.");
@@ -2445,7 +3243,10 @@ test("pauses before a turn-eight visual check after a confirmed mutation", async
       throw new Error("Active Agent layer handle unavailable.");
     return graph.activeHandle;
   });
-  const workspace = page.getByRole("region", { name: "Agent Run" });
+  const workspace = page.getByRole("region", {
+    exact: true,
+    name: "Interactive Agent Run",
+  });
   await workspace
     .getByRole("textbox", { name: "Agent Run goal" })
     .fill("Set the active layer opacity to 42%.");
@@ -2460,6 +3261,9 @@ test("pauses before a turn-eight visual check after a confirmed mutation", async
   await acknowledgeInitialAgentEdit(workspace);
   await primaryAgentAction(workspace).click();
   await approvePendingAgentProposal(page, workspace);
+  for (let turn = 2; turn <= 7; turn += 1) {
+    await approvePendingAgentProposal(page, workspace);
+  }
 
   await expect(workspace).toContainText(
     "A fresh exact preview and new consent are required before verification continues.",
@@ -2491,7 +3295,10 @@ test("runs a whole-image denoise recipe with a witnessed local edit and fresh vi
     return { kind: "finish", outcomeCode: "completed" };
   });
   await openAgentRun(page, "Denoise Agent proof");
-  const workspace = page.getByRole("region", { name: "Agent Run" });
+  const workspace = page.getByRole("region", {
+    exact: true,
+    name: "Interactive Agent Run",
+  });
   const consent = workspace.getByRole("checkbox", {
     name: AGENT_CONSENT,
   });
@@ -2543,7 +3350,10 @@ test("creates a fresh consent checkpoint immediately after the first local mutat
     return { kind: "finish", outcomeCode: "completed" };
   });
   await openAgentRun(page, "Repeated denoise checkpoint proof");
-  const workspace = page.getByRole("region", { name: "Agent Run" });
+  const workspace = page.getByRole("region", {
+    exact: true,
+    name: "Interactive Agent Run",
+  });
   const consent = workspace.getByRole("checkbox", {
     name: AGENT_CONSENT,
   });
@@ -2577,11 +3387,53 @@ test("creates a fresh consent checkpoint immediately after the first local mutat
   await expect(
     workspace.getByRole("img", { name: "Exact reviewed Agent Run preview" }),
   ).toBeVisible();
+  // Let the successful asynchronous Jobs checkpoint settle. Its redacted
+  // projection must never consume the in-tab raw handoff receipt.
+  await expect(workspace).toContainText(
+    "Recovery checkpoint updated in Jobs. Continuing always requires a fresh reviewed segment.",
+  );
+  const receiptHandoff = workspace.getByRole("region", {
+    name: "Run receipt handoff",
+  });
+  const fullJournal = workspace.getByRole("list", {
+    name: "Full bounded Agent Run journal",
+  });
+  const receiptBeforeCheckpointIdle = await receiptHandoff.textContent();
+  const journalBeforeCheckpointIdle = await fullJournal.textContent();
+  expect(receiptBeforeCheckpointIdle).toContain("journal entries");
+  expect(journalBeforeCheckpointIdle).toContain("revision 1 → 2");
+  await page.waitForTimeout(300);
+  await expect(receiptHandoff).toHaveText(receiptBeforeCheckpointIdle ?? "");
+  await expect(fullJournal).toHaveText(journalBeforeCheckpointIdle ?? "");
   const undoCountBeforeReview = await page.evaluate(async () => {
     const editor = await import("/src/state/editorStore.ts");
     return editor.useEditorStore.getState().history.undoStack.length;
   });
   expect(undoCountBeforeReview).toBe(1);
+  expect(requestCount()).toBe(1);
+
+  await page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    const current = editor.useEditorStore.getState().document;
+    if (!current) throw new Error("Agent Run document unavailable.");
+    editor.useEditorStore.setState({ document: { ...current } });
+  });
+  await expect(workspace).toContainText(
+    "The active document changed. The previous Agent Run was cleared; prepare a fresh exact preview for this document.",
+  );
+  await expect(
+    workspace.getByRole("region", { name: "Run receipt handoff" }),
+  ).toHaveCount(0);
+  await expect(
+    workspace.getByRole("region", { name: "Agent Run Conversation" }),
+  ).toHaveCount(0);
+  await expect(
+    workspace.getByRole("img", { name: "Before local edit" }),
+  ).toHaveCount(0);
+  await expect(
+    workspace.getByRole("img", { name: "After local edit" }),
+  ).toHaveCount(0);
+  await expectFreshPreviewRecapture(workspace);
   expect(requestCount()).toBe(1);
   browserErrors.assertClean();
 });
@@ -2603,21 +3455,52 @@ test("sends exactly one numeric checkpoint diff after native commit and fresh co
     return { kind: "finish", outcomeCode: "completed" };
   });
   await openAgentRun(page, "Agent Run checkpoint diff payload proof");
-  const workspace = page.getByRole("region", { name: "Agent Run" });
+  const workspace = page.getByRole("region", {
+    exact: true,
+    name: "Interactive Agent Run",
+  });
   const consent = workspace.getByRole("checkbox", { name: AGENT_CONSENT });
-  await workspace.getByRole("textbox", { name: "Agent Run goal" }).fill("Reduce noise across the whole photo.");
-  await workspace.getByRole("button", { name: "Prepare Exact Preview" }).click();
+  await workspace
+    .getByRole("textbox", { name: "Agent Run goal" })
+    .fill("Reduce noise across the whole photo.");
+  await workspace
+    .getByRole("button", { name: "Prepare Exact Preview" })
+    .click();
   await consent.check();
   await acknowledgeInitialAgentEdit(workspace);
   await primaryAgentAction(workspace).click();
   await approvePendingAgentProposal(page, workspace);
   await expect(workspace).toContainText("Applied Denoise. Undo is available.");
-  await expect(workspace.getByRole("button", { name: "Review & Continue" })).toBeVisible();
+  await expect(
+    workspace.getByRole("button", { name: "Review & Continue" }),
+  ).toBeVisible();
   await expect(consent).not.toBeChecked();
+  await expect(workspace).toContainText(
+    "Recovery checkpoint updated in Jobs. Continuing always requires a fresh reviewed segment.",
+  );
   await consent.check();
   await reviewAndApproveAgentProposal(page, workspace);
-  await expect(workspace).toContainText("Gemini reported completion against the latest verified observation.");
+  await expect(workspace).toContainText(
+    "Gemini reported completion against the latest verified observation.",
+  );
   expect(requestCount()).toBe(2);
+  expect(requests[1]?.journal).toHaveLength(2);
+  expect(requests[1]?.journal).toEqual([
+    expect.objectContaining({
+      kind: "execution",
+      outcome: "ok",
+      sideEffect: "mutation",
+      tool: "gimpshop.apply_recipe",
+    }),
+    expect.objectContaining({
+      kind: "validation",
+      outcome: "ok",
+      sideEffect: "visual-observation",
+      tool: "gimpshop.apply_recipe",
+    }),
+  ]);
+  expect(JSON.stringify(requests[1]?.journal)).not.toContain("settlement");
+  expect(JSON.stringify(requests[1]?.journal)).not.toContain("receiptDigest");
   expect(requests[1]?.checkpointDiffResults).toHaveLength(1);
   const checkpoint = requests[1]?.checkpointDiffResults?.[0];
   expect(checkpoint?.actionId).toBe("checkpoint-2");
@@ -2648,7 +3531,10 @@ test("prepares an exact local-only review when a provider turn fails after a con
     { failOnTurn: 2 },
   );
   await openAgentRun(page, "Post-mutation provider failure proof");
-  const workspace = page.getByRole("region", { name: "Agent Run" });
+  const workspace = page.getByRole("region", {
+    exact: true,
+    name: "Interactive Agent Run",
+  });
   const consent = workspace.getByRole("checkbox", {
     name: AGENT_CONSENT,
   });
@@ -2671,6 +3557,9 @@ test("prepares an exact local-only review when a provider turn fails after a con
     workspace.getByRole("button", { name: "Review & Continue" }),
   ).toBeVisible();
   await expect(consent).not.toBeChecked();
+  await expect(workspace).toContainText(
+    "Recovery checkpoint updated in Jobs. Continuing always requires a fresh reviewed segment.",
+  );
   await consent.check();
   await workspace.getByRole("button", { name: "Review & Continue" }).click();
   await expect(workspace).toContainText(
@@ -2719,7 +3608,10 @@ for (const terminal of [
       return terminal.proposal;
     });
     await openAgentRun(page, `Post-mutation ${terminal.name} proof`);
-    const workspace = page.getByRole("region", { name: "Agent Run" });
+    const workspace = page.getByRole("region", {
+      exact: true,
+      name: "Interactive Agent Run",
+    });
     const consent = workspace.getByRole("checkbox", {
       name: AGENT_CONSENT,
     });

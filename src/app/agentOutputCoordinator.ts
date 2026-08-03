@@ -256,7 +256,12 @@ export async function createLocalCopyReview(runtime: AgentOutputCoordinatorRunti
   return Object.freeze({ source, sourceDigest: snapshot.sourceRawDigest, previewUrl: dataUrl(snapshot), target });
 }
 
-export async function approveLocalCopyReview(runtime: AgentOutputCoordinatorRuntime, review: LocalCopyReview): Promise<PlaceLinkedDocumentResult> {
+export async function approveLocalCopyReview(
+  runtime: AgentOutputCoordinatorRuntime,
+  review: LocalCopyReview,
+  options: Readonly<{ readonly assertCurrent?: () => boolean }> = {},
+): Promise<PlaceLinkedDocumentResult> {
+  if (options.assertCurrent && !options.assertCurrent()) return Object.freeze({ code: "source-stale" });
   const reviewToken = `local-review-${crypto.randomUUID().replace(/-/g, "")}`;
   const capability = issueHumanReviewedPlaceLinkedDocumentCapability({ source: { digest: review.sourceDigest, kind: "open-tab", reviewToken, witness: review.source.witness }, target: review.target.witness });
   if (!capability) return Object.freeze({ code: "source-stale" });
@@ -264,7 +269,8 @@ export async function approveLocalCopyReview(runtime: AgentOutputCoordinatorRunt
     readSource: () => runtime.openTabs().find((tab) => tab.witness.documentId === review.source.witness.documentId)?.witness ?? null,
     readTarget: () => runtime.currentTarget()?.witness ?? null,
     execute: async (request) => {
-      const result = await runtime.actions.placeDocumentCompositeCopy({ expectedSourceDocument: request.sourceWitness.document, expectedSourceRevision: request.sourceWitness.revision, expectedTargetDocument: request.targetWitness.document, expectedTargetRevision: request.targetWitness.revision, expectedTargetGeneration: request.targetWitness.generation, layerName: "Embedded Copy" });
+      if (options.assertCurrent && !options.assertCurrent()) return { publication: "not-published", reason: "stale" };
+      const result = await runtime.actions.placeDocumentCompositeCopy({ assertCurrent: options.assertCurrent, expectedSourceDocument: request.sourceWitness.document, expectedSourceRevision: request.sourceWitness.revision, expectedTargetDocument: request.targetWitness.document, expectedTargetRevision: request.targetWitness.revision, expectedTargetGeneration: request.targetWitness.generation, layerName: "Embedded Copy" });
       if (result.status === "uncertain" || result.status === "unavailable" || result.status === "failed") throw new Error("copy-publication-uncertain");
       if (result.status !== "placed") return { publication: "not-published", reason: result.status };
       const witness = result.publicationWitness;

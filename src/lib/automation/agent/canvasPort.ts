@@ -72,6 +72,8 @@ export type ReviewedExportDownloadResult =
   | Readonly<{ status: 'stale' | 'consumed' | 'unavailable' }>;
 
 export interface PlaceDocumentCompositeCopyRequest {
+  /** One-shot caller liveness fence. It can only revoke this reviewed copy. */
+  readonly assertCurrent?: () => boolean;
   readonly expectedSourceDocument: Document;
   readonly expectedSourceRevision: number;
   readonly expectedTargetDocument: Document;
@@ -190,6 +192,7 @@ export interface CanvasMutationOptions {
   readonly assertActive?: () => void;
   readonly mutationAuthority?: AutomationDocumentMutationAuthority;
   readonly signal?: AbortSignal;
+  readonly onCheckedDocumentSuccessor?: (successor: Document) => void;
 }
 
 type AutomationPhotoActionPort = {
@@ -214,7 +217,7 @@ export interface AutomationCanvasActions extends Partial<AutomationPhotoActionPo
   checkpointDiff: (request: AgentCheckpointDiffRequest) => Promise<AgentCheckpointDiffResultV1 | null>;
   executeAgentRasterTransform: (
     request: AgentRasterTransformV1,
-    options: Readonly<{ expectedDocument: Document; binding: AgentLayerBindingV1; signal?: AbortSignal; assertActive?: () => boolean }>,
+    options: Readonly<{ expectedDocument: Document; binding: AgentLayerBindingV1; signal?: AbortSignal; assertActive?: () => boolean; onCheckedDocumentSuccessor?: (successor: Document) => void }>,
   ) => Promise<ExactAgentResourceCommandResult>;
   assessAgentCanvasCapability: (
     request: Readonly<

@@ -25,7 +25,11 @@ describe("AgentConversationThread", () => {
     const user = userEvent.setup();
     const revise = vi.fn(); const keep = vi.fn(); const revert = vi.fn(); const undo = vi.fn();
     render(<AgentConversationThread conversation={conversation} onApprove={vi.fn()} onRevise={revise} onKeepResult={keep} onRevert={revert} onUndo={undo} onStop={vi.fn()} />);
-    expect(screen.getByRole("region", { name: "Agent Run Conversation" })).toBeTruthy();
+    // This is deliberately not named just "Agent Run": the outer workspace
+    // owns that landmark, while this nested review surface needs its own
+    // navigation target.
+    expect(screen.getAllByRole("region", { name: "Agent Run Conversation" })).toHaveLength(1);
+    expect(screen.queryAllByRole("region", { name: "Interactive Agent Run" })).toHaveLength(0);
     expect(screen.getByText(/Predicted effect: Adds or changes/i)).toBeTruthy();
     expect(screen.getByText(/Plan repair hints/i)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();

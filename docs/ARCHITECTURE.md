@@ -468,6 +468,11 @@ concerns. Provider-dependent routes require their own disclosed transfer and
 consent path; their local contract coverage is not a claim of provider quality,
 availability, cost, or deployment behavior.
 
+The Procedure Skill and Region Suggestion companion routes expose shared
+request builders and response parsers. Their fixed-fixture workflow canary uses
+those same boundaries rather than a second route-specific wire protocol; it
+still has no editor, file, or execution authority.
+
 The normal editor, Library, history, handles, and local recovery remain local.
 Standalone/static builds have no upload path and no browser provider credential
 or direct provider transport. The only Cloud backup exception is explicit,

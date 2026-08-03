@@ -33,6 +33,8 @@ export interface AgentMutationCheckpointRuntime {
   readonly assertActive?: () => boolean;
   /** Abort while queued; native undo is still guarded again inside the lock. */
   readonly signal?: AbortSignal;
+  /** Local-only witness after native undo has proved the exact predecessor. */
+  readonly onCheckedDocumentSuccessor?: (successor: Document) => void;
 }
 
 export type AgentMutationCheckpointCapture =
@@ -244,6 +246,7 @@ function revertWhileExclusive(
   }
 
   checkpointStatus.set(checkpoint, 'reverted');
+  try { runtime.onCheckedDocumentSuccessor?.(afterUndo.document); } catch { /* undo proof remains durable */ }
   return {
     outcome: 'reverted',
     actionDigest: proof.actionDigest,

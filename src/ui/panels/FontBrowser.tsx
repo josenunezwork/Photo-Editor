@@ -155,6 +155,7 @@ export function FontBrowser({ disabled = false, onChange, value }: FontBrowserPr
           align="end"
           collisionPadding={8}
           className="z-50 w-[320px] max-w-[calc(100vw-16px)] rounded border border-border bg-panel-raised p-2 text-[12px] text-primary shadow-xl shadow-black/30"
+          data-gimpshop-focus-layer="true"
           sideOffset={6}
         >
           <SearchInput

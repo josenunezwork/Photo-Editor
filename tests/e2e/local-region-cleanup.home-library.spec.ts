@@ -45,6 +45,14 @@ async function chooseContentAwareFill(local: Locator): Promise<void> {
   await expect(treatment).toBeChecked();
 }
 
+/** Optional provider suggestions remain deliberately hidden until the operator opens this disclosure. */
+async function openOptionalRegionSuggestions(local: Locator): Promise<void> {
+  const summary = local.getByText('Help Me Locate Regions With Gemini…', { exact: true });
+  await expect(summary).toBeVisible();
+  await summary.click();
+  await expect(summary.locator('..')).toHaveAttribute('open', '');
+}
+
 async function expectRegionOverlayInsideImageFrame(local: Locator): Promise<void> {
   const mask = local.getByLabel('Draw treatment regions on the exact local preview');
   const overlay = mask.locator('span').first();
@@ -77,6 +85,44 @@ async function decodeImagePng(page: Page, image: Locator): Promise<ReturnType<ty
     return Array.from(new Uint8Array(await response.arrayBuffer()));
   }, source);
   return PNG.sync.read(Buffer.from(bytes));
+}
+
+/**
+ * Source and result URLs are committed asynchronously. Waiting for decoding,
+ * rather than merely for the img element to mount, keeps the interaction that
+ * follows bound to the current local source.
+ */
+async function expectLoadedImage(
+  image: Locator,
+  dimensions?: Readonly<{ width: number; height: number }>,
+): Promise<void> {
+  await expect(image).toBeVisible();
+  await expect.poll(
+    () => image.evaluate((element, expected) => {
+      const source = element as HTMLImageElement;
+      return source.complete
+        && source.naturalWidth > 0
+        && source.naturalHeight > 0
+        && (!expected
+          || (source.naturalWidth === expected.width
+            && source.naturalHeight === expected.height));
+    }, dimensions),
+    { timeout: 6_000 },
+  ).toBe(true);
+}
+
+/** Reacquire the action after local source readiness in case React replaced it. */
+async function addRegionWhenReady(local: Locator): Promise<void> {
+  const addRegion = local.getByRole('button', { name: 'Add Region', exact: true });
+  await expect(addRegion).toBeVisible();
+  await expect(addRegion).toBeEnabled();
+  await addRegion.click();
+}
+
+/** A visible decoded result plus the restored label proves preview work committed and settled. */
+async function expectLocalPreviewCommitted(local: Locator): Promise<void> {
+  await expectLoadedImage(local.getByAltText('Reviewed local treatment result'));
+  await expect(local.getByRole('button', { name: 'Preview Local Result', exact: true })).toHaveCount(1);
 }
 
 /** An odd-width, high-contrast source exercises the R8 mask upload alignment in real WebGL. */
@@ -250,8 +296,8 @@ test('serializes a programmatic document mutation behind delayed local transient
   const local = planner.getByRole('region', { name: 'Local Region Treatment' });
   await local.getByRole('button', { name: 'Load Source Locally' }).click();
   const sourceImage = local.getByAltText('Source: transition-target');
-  await expect.poll(() => sourceImage.evaluate((image) => image.naturalWidth)).toBeGreaterThan(0);
-  await local.getByRole('button', { name: 'Add Region' }).click();
+  await expectLoadedImage(sourceImage);
+  await addRegionWhenReady(local);
   await chooseContentAwareFill(local);
 
   await page.evaluate(() => {
@@ -346,7 +392,7 @@ test('serializes a programmatic document mutation behind delayed local transient
   await page.evaluate(() => {
     (window as Window & { __releaseLocalRegionDecode?: () => void }).__releaseLocalRegionDecode?.();
   });
-  await expect(local.getByAltText('Reviewed local treatment result')).toBeVisible();
+  await expectLocalPreviewCommitted(local);
   await expect.poll(() => page.evaluate(() =>
     Boolean((window as Window & { __queuedTransitionCommandSettled?: boolean }).__queuedTransitionCommandSettled),
   )).toBe(true);
@@ -629,8 +675,7 @@ test('regional blur stays inside the authored odd-width mask and exports a V3 co
   const local = planner.getByRole('region', { name: 'Local Region Treatment' });
   await local.getByRole('button', { name: 'Load Source Locally' }).click();
   const sourceImage = local.getByAltText('Source: regional-target');
-  await expect(sourceImage).toBeVisible();
-  await expect.poll(() => sourceImage.evaluate((image) => image.complete && image.naturalWidth === 17 && image.naturalHeight === 17)).toBe(true);
+  await expectLoadedImage(sourceImage, { width: 17, height: 17 });
   const sourcePng = await decodeImagePng(page, sourceImage);
   expect({ width: sourcePng.width, height: sourcePng.height }).toEqual({ width: 17, height: 17 });
 
@@ -645,7 +690,7 @@ test('regional blur stays inside the authored odd-width mask and exports a V3 co
   await expect(local).toContainText('Suggested From Your Local Goal');
   await expect(local.getByRole('button', { name: 'Preview Local Result' })).toBeDisabled();
 
-  await local.getByRole('button', { name: 'Add Region' }).click();
+  await addRegionWhenReady(local);
   await expect(local.getByRole('heading', { name: 'Regions (1/8)' })).toBeVisible();
   await blur.check();
   await expect(blur).toBeChecked();
@@ -653,8 +698,8 @@ test('regional blur stays inside the authored odd-width mask and exports a V3 co
   await expect(local.getByRole('button', { name: 'Preview Local Result' })).toBeEnabled();
 
   await local.getByRole('button', { name: 'Preview Local Result' }).click();
+  await expectLocalPreviewCommitted(local);
   const reviewed = local.getByAltText('Reviewed local treatment result');
-  await expect(reviewed).toBeVisible();
   const renderedPng = await decodeImagePng(page, reviewed);
   expect({ width: renderedPng.width, height: renderedPng.height }).toEqual({ width: 17, height: 17 });
   let changedInside = 0;
@@ -785,7 +830,8 @@ test('keeps coordinate drafts local, validates on blur, and preserves dimensions
   await planner.getByRole('button', { name: 'Mark Regions Locally', exact: true }).click();
   const local = planner.getByRole('region', { name: 'Local Region Treatment' });
   await local.getByRole('button', { name: 'Load Source Locally' }).click();
-  await local.getByRole('button', { name: 'Add Region' }).click();
+  await expectLoadedImage(local.getByAltText('Source: coordinate-target'));
+  await addRegionWhenReady(local);
   const x = local.getByRole('textbox', { name: 'region-1 X' });
   const y = local.getByRole('textbox', { name: 'region-1 Y' });
   const width = local.getByRole('textbox', { name: 'region-1 Width' });
@@ -937,6 +983,7 @@ test('carries a strict reviewed local goal into optional suggestions without aut
   await expect(local).toContainText('Target 1 of 2: advisory-target');
   await expect(local.getByRole('heading', { name: 'Optional Region Suggestions' })).toHaveCount(0);
   await local.getByRole('button', { name: 'Load Source Locally' }).click();
+  await openOptionalRegionSuggestions(local);
   const panel = local.getByRole('heading', { name: 'Optional Region Suggestions' }).locator('..');
   await expect(panel).toContainText('Optional region suggestions are unavailable.');
   const checkAgain = panel.getByRole('button', { name: 'Check Again' });
@@ -984,6 +1031,7 @@ test('carries a strict reviewed local goal into optional suggestions without aut
   await local.getByRole('button', { name: 'Skip Target' }).click();
   await expect(local).toContainText('Target 2 of 2: advisory-target-2');
   await local.getByRole('button', { name: 'Load Source Locally' }).click();
+  await openOptionalRegionSuggestions(local);
   const nextPanel = local.getByRole('heading', { name: 'Optional Region Suggestions' }).locator('..');
   await expect(nextPanel.getByRole('textbox', { name: 'What should be located?' })).toHaveValue('Blur faces now');
   await expect(nextPanel).not.toContainText('Carried from your reviewed local goal.');
@@ -1029,6 +1077,7 @@ test('keeps the unflagged local lane free of region suggestions and provider pos
   await expect(local.getByRole('heading', { name: 'Optional Region Suggestions' })).toHaveCount(0);
   await local.getByRole('button', { name: 'Load Source Locally' }).click();
   await expect(local.getByAltText('Source: unflagged-target')).toBeVisible();
+  await openOptionalRegionSuggestions(local);
   const panel = local.getByRole('heading', { name: 'Optional Region Suggestions' }).locator('..');
   await expect(panel).toContainText('Optional region suggestions are unavailable.');
   await expect(panel.getByRole('button', { name: 'Check Again' })).toBeVisible();
@@ -1089,6 +1138,7 @@ test('keeps region suggestions reviewable: exact preview, one consented request,
   await expect(local.getByRole('heading', { name: 'Optional Region Suggestions' })).toHaveCount(0);
   await local.getByRole('button', { name: 'Load Source Locally' }).click();
   await expect(local.getByAltText('Source: flagged-target')).toBeVisible();
+  await openOptionalRegionSuggestions(local);
   const suggestions = local.getByRole('heading', { name: 'Optional Region Suggestions' });
   await expect(suggestions).toBeVisible();
 
@@ -1216,7 +1266,8 @@ test('protects a prepared suggestion draft when closing or skipping the local la
   await planner.getByRole('button', { name: 'Mark Regions Locally', exact: true }).click();
   const local = planner.getByRole('region', { name: 'Local Region Treatment' });
   await local.getByRole('button', { name: 'Load Source Locally' }).click();
-  await expect(local.getByAltText('Source: discard-target')).toBeVisible();
+  await expectLoadedImage(local.getByAltText('Source: discard-target'));
+  await openOptionalRegionSuggestions(local);
   const panel = local.getByRole('heading', { name: 'Optional Region Suggestions' }).locator('..');
   const query = panel.getByRole('textbox', { name: 'What should be located?' });
   await query.fill('remove logos from the corner');
@@ -1293,6 +1344,7 @@ test('keeps the suggestion request cancelable until response and focuses the acc
   const local = planner.getByRole('region', { name: 'Local Region Treatment' });
   await local.getByRole('button', { name: 'Load Source Locally' }).click();
   await expect(local.getByAltText('Source: pending-target')).toBeVisible();
+  await openOptionalRegionSuggestions(local);
   const panel = local.getByRole('heading', { name: 'Optional Region Suggestions' }).locator('..');
   await panel.getByRole('textbox', { name: 'What should be located?' }).fill('remove logos');
   await panel.getByRole('button', { name: 'Prepare Suggestion Preview' }).click();

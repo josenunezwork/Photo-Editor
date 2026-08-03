@@ -1710,6 +1710,7 @@ function LayerContextMenuEntries({
             <ContextMenu.SubContent
               alignOffset={-4}
               className="z-50 max-h-[calc(100vh-24px)] min-w-[220px] overflow-y-auto rounded border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl shadow-black/30"
+              data-gimpshop-focus-layer="true"
               sideOffset={2}
             >
               <LayerContextMenuEntries items={item.children} layer={layer} onContextAction={onContextAction} />
@@ -2006,7 +2007,10 @@ function LayerRow({
         </div>
       </ContextMenu.Trigger>
       <ContextMenu.Portal>
-        <ContextMenu.Content className="z-50 max-h-[calc(100vh-24px)] min-w-[190px] overflow-y-auto rounded border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl shadow-black/30">
+        <ContextMenu.Content
+          className="z-50 max-h-[calc(100vh-24px)] min-w-[190px] overflow-y-auto rounded border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl shadow-black/30"
+          data-gimpshop-focus-layer="true"
+        >
           <LayerContextMenuEntries
             items={contextMenuItems(document, layer, hasSelection)}
             layer={layer}
