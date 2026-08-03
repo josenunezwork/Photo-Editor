@@ -79,6 +79,69 @@ describe("Agent Run receipt V1", () => {
     expect(AGENT_RUN_RECEIPT_FILENAME).toBe("gimpshop-agent-run-receipt.json");
   });
 
+  it("can never carry ADR 0009 intent, expectation, or operator-feedback text at any level", () => {
+    const base = input();
+    // Top-level smuggling: the closed exact-key grammar rejects the receipt.
+    expect(buildAgentRunReceiptV1({ ...base, intent: "Agent says: trimming highlights" })).toBeNull();
+    expect(buildAgentRunReceiptV1({ ...base, expectation: '{"revisionDelta":1}' })).toBeNull();
+    expect(
+      buildAgentRunReceiptV1({
+        ...base,
+        operatorFeedback: { consentAcknowledged: true, text: "steer toward the sky" },
+      }),
+    ).toBeNull();
+    // Nested smuggling in every sub-grammar is likewise closed.
+    expect(
+      buildAgentRunReceiptV1({
+        ...base,
+        journal: [{ ...base.journal[0], intent: "smuggled narration" }, base.journal[1]],
+      }),
+    ).toBeNull();
+    expect(
+      buildAgentRunReceiptV1({
+        ...base,
+        counts: { ...base.counts, expectation: '{"p50":12}' },
+      }),
+    ).toBeNull();
+    expect(
+      buildAgentRunReceiptV1({
+        ...base,
+        terminal: { ...base.terminal, operatorFeedback: "smuggled feedback" },
+      }),
+    ).toBeNull();
+    expect(
+      buildAgentRunReceiptV1({
+        ...base,
+        readResults: [{ ...base.readResults[0], intent: "smuggled narration" }],
+      }),
+    ).toBeNull();
+    expect(
+      buildAgentRunReceiptV1({
+        ...base,
+        readResults: [
+          { ...base.readResults[0], result: { ...base.readResults[0].result, expectation: "x" } },
+        ],
+      }),
+    ).toBeNull();
+    // A valid receipt built beside narration-bearing turn state exports none
+    // of that text — not even the field names exist in the closed projection.
+    const receipt = buildAgentRunReceiptV1(input());
+    expect(receipt).not.toBeNull();
+    const json = agentRunReceiptJsonV1(receipt!);
+    const markdown = agentRunReceiptMarkdownV1(receipt!);
+    for (const forbidden of [
+      "intent",
+      "expectation",
+      "operatorFeedback",
+      "Agent says",
+      "steer toward the sky",
+      "smuggled",
+    ]) {
+      expect(json).not.toContain(forbidden);
+      expect(markdown).not.toContain(forbidden);
+    }
+  });
+
   it("rejects getters, thenables, extras, and unbounded input", () => {
     const getter = input();
     Object.defineProperty(getter, "model", {

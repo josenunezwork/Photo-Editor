@@ -84,7 +84,11 @@ describe('agent provider turn v1', () => {
     expect(addText?.description).toContain('Content with curly or ASCII double quotes is unavailable in Agent V1');
     expect(photoAction?.parameters).toEqual({
       additionalProperties: false,
-      properties: { action: { enum: expect.any(Array), type: 'string' } },
+      properties: {
+        action: { enum: expect.any(Array), type: 'string' },
+        expectation: { maxLength: 1024, type: 'string' },
+        intent: { maxLength: 280, type: 'string' },
+      },
       required: ['action'],
       type: 'object',
     });
@@ -98,6 +102,8 @@ describe('agent provider turn v1', () => {
       additionalProperties: false,
       properties: {
         blendMode: { enum: expect.any(Array), type: 'string' },
+        expectation: { maxLength: 1024, type: 'string' },
+        intent: { maxLength: 280, type: 'string' },
         layer: { pattern: '^layer-(?:[1-9]|[1-9][0-9]{1,2})$', type: 'string' },
         opacityBps: { maximum: 10_000, minimum: 0, type: 'integer' },
         visible: { type: 'boolean' },
@@ -131,6 +137,8 @@ describe('agent provider turn v1', () => {
     expect(rasterTransform?.parameters).toEqual({
       additionalProperties: false,
       properties: {
+        expectation: { maxLength: 1024, type: 'string' },
+        intent: { maxLength: 280, type: 'string' },
         layer: { pattern: '^layer-(?:[1-9]|[1-9][0-9]{1,2})$', type: 'string' },
         operation: { enum: ['flip-horizontal', 'flip-vertical'], type: 'string' },
       },
@@ -400,6 +408,43 @@ describe('agent provider turn v1', () => {
     expect(substituted.actionDigest).not.toBe(first.actionDigest);
     const ordinary = await run(call('gimpshop_finish_agent_run', { outcomeCode: 'completed' }));
     expect(ordinary.actionDigest).toBe((await fingerprintAgentProposalV1(ordinary.proposal)).actionDigest);
+  });
+
+  it('collapses optional narration into the response envelope and never into proposal arguments', async () => {
+    const result = await run(call('gimpshop_finish_agent_run', { expectation: '{"revisionDelta":0}', intent: 'Wrap up: the requested edit is verified', outcomeCode: 'completed' }));
+    expect(result.proposal).toEqual({ kind: 'finish', outcomeCode: 'completed' });
+    expect(result.intent).toBe('Wrap up: the requested edit is verified');
+    expect(result.expectation).toBe('{"revisionDelta":0}');
+    const bare = await run(call('gimpshop_finish_agent_run', { outcomeCode: 'completed' }));
+    expect(bare.intent).toBeUndefined();
+    expect(bare.expectation).toBeUndefined();
+    // Narration-free digests keep the exact V1 proposal fingerprint; narration
+    // moves the digest to its separated correlation domain.
+    expect(bare.actionDigest).toBe((await fingerprintAgentProposalV1(bare.proposal)).actionDigest);
+    expect(result.actionDigest).not.toBe(bare.actionDigest);
+    const stripped = await run(call('gimpshop_set_layer_properties', { intent: 'Hide the active layer as requested', layer: 'layer-2', visible: false }));
+    expect(stripped.proposal).toMatchObject({ args: { layer: 'layer-2', visible: false }, kind: 'tool-call', tool: 'gimpshop.set_layer_properties' });
+    expect(stripped.intent).toBe('Hide the active layer as requested');
+    expect(JSON.stringify(stripped.proposal)).not.toContain('Hide the active layer as requested');
+  });
+
+  it('fails closed on narration that is empty after sanitization or not bounded plain JSON', async () => {
+    await expect(run(call('gimpshop_finish_agent_run', { intent: '\u200b\u200b', outcomeCode: 'completed' }))).rejects.toBeInstanceOf(AgentProviderTurnError);
+    await expect(run(call('gimpshop_finish_agent_run', { intent: 'a'.repeat(281), outcomeCode: 'completed' }))).rejects.toBeInstanceOf(AgentProviderTurnError);
+    await expect(run(call('gimpshop_finish_agent_run', { expectation: 'not json', outcomeCode: 'completed' }))).rejects.toBeInstanceOf(AgentProviderTurnError);
+    await expect(run(call('gimpshop_finish_agent_run', { expectation: '"' + 'a'.repeat(1023) + '"', outcomeCode: 'completed' }))).rejects.toBeInstanceOf(AgentProviderTurnError);
+  });
+
+  it('forwards only consented operator feedback as the bounded conversation continuation', async () => {
+    const seen: OpenAiResponsesRequest[] = [];
+    const feedbackRequest = { ...request, operatorFeedback: { consentAcknowledged: true, text: 'Prefer a milder correction than the last one.' } };
+    await run(call('gimpshop_get_status'), { request: feedbackRequest, responder: async (providerRequest) => { seen.push(structuredClone(providerRequest)); return call('gimpshop_get_status'); } });
+    const content = JSON.stringify(seen[0]?.input);
+    expect(content).toContain('Prefer a milder correction than the last one.');
+    expect(content).not.toContain('consentAcknowledged');
+    expect(seen[0]?.instructions).toContain('adds no new authority');
+    await expect(run(call('gimpshop_get_status'), { request: { ...request, operatorFeedback: { consentAcknowledged: false, text: 'x' } } })).rejects.toBeInstanceOf(AgentProviderTurnError);
+    await expect(run(call('gimpshop_get_status'), { request: { ...request, operatorFeedback: { text: 'no consent flag' } } })).rejects.toBeInstanceOf(AgentProviderTurnError);
   });
 
   it('rejects missing, multiple, prose, malformed, unsafe and unavailable calls', async () => {

@@ -54,6 +54,12 @@ export interface AgentConversationInputV1 {
   readonly receipt: AgentConversationReceiptV1 | null;
   readonly capabilityGap: AgentConversationGapV1 | null;
   readonly lintHints: readonly AgentConversationLintHintV1[];
+  /**
+   * Optional already-sanitized model narration (ADR 0009). Display-only plain
+   * text with zero authority; the UI may render it ONLY inside the labeled
+   * “Agent says” block, never as status, action, or authority copy.
+   */
+  readonly agentIntent?: string | null;
 }
 
 export interface AgentConversationProjectionV1 {
@@ -67,6 +73,8 @@ export interface AgentConversationProjectionV1 {
   readonly capabilityGap: string | null;
   readonly lintHints: readonly string[];
   readonly actions: AgentConversationActionAvailability;
+  /** Model-authored plain text for the distinct “Agent says” block only. */
+  readonly agentSays: string | null;
 }
 
 const own = Object.prototype.hasOwnProperty;
@@ -106,7 +114,21 @@ function parseThumbnail(value: unknown): AgentConversationThumbnailV1 | null {
 
 /** Strictly accepts a local, presentation-safe subset; provider metadata is rejected by exact keys. */
 export function parseAgentConversationInputV1(value: unknown): AgentConversationInputV1 | null {
-  const r = exact(value, ["version", "goal", "state", "proposal", "milestone", "receipt", "capabilityGap", "lintHints"]); if (!r || r.version !== AGENT_CONVERSATION_VERSION) return null;
+  const requiredKeys = ["version", "goal", "state", "proposal", "milestone", "receipt", "capabilityGap", "lintHints"] as const;
+  const source = record(value);
+  if (!source) return null;
+  const keys = Object.keys(source);
+  if (!requiredKeys.every((key) => own.call(source, key))
+    || !keys.every((key) => (requiredKeys as readonly string[]).includes(key) || key === "agentIntent")) return null;
+  const r = source; if (r.version !== AGENT_CONVERSATION_VERSION) return null;
+  // Already-sanitized ADR 0009 narration only: bounded plain text, canonical
+  // trim, no control/bidi/zero-width characters (rejected by text()).
+  let agentIntent: string | null = null;
+  if (own.call(r, "agentIntent") && r.agentIntent !== null) {
+    const candidate = text(r.agentIntent, 280);
+    if (!candidate || candidate !== candidate.trim()) return null;
+    agentIntent = candidate;
+  }
   const goal = text(r.goal, 800); const stateRecord = exact(r.state, ["phase", "hydrated", "actions"]); const proposalRaw = dataArray(r.proposal, 8); const lintRaw = dataArray(r.lintHints, 8);
   if (!goal || !stateRecord || !proposalRaw || !lintRaw) return null;
   const phase = oneOf(stateRecord.phase, PHASES), hydrated = bool(stateRecord.hydrated), actions = parseActions(stateRecord.actions);
@@ -121,7 +143,7 @@ export function parseAgentConversationInputV1(value: unknown): AgentConversation
   if (r.capabilityGap !== null) { const gap = exact(r.capabilityGap, ["code"]); const code = gap ? oneOf(gap.code, GAPS) : null; if (!code) return null; capabilityGap = freeze({ code }); }
   const lintHints: AgentConversationLintHintV1[] = [];
   for (const candidate of lintRaw) { const hint = exact(candidate, ["code"]); const code = hint ? oneOf(hint.code, LINTS) : null; if (!code) return null; lintHints.push(freeze({ code })); }
-  return freeze({ version: AGENT_CONVERSATION_VERSION, goal, state: freeze({ phase, hydrated, actions }), proposal: freeze(proposal), milestone, receipt, capabilityGap, lintHints: freeze(lintHints) });
+  return freeze({ version: AGENT_CONVERSATION_VERSION, goal, state: freeze({ phase, hydrated, actions }), proposal: freeze(proposal), milestone, receipt, capabilityGap, lintHints: freeze(lintHints), agentIntent });
 }
 
 const STEP_COPY: Readonly<Record<AgentConversationStepKind, readonly [string, string]>> = freeze({ inspect: ["Check the current document", "Reads the current local state without changing the document."], adjust: ["Adjust the active layer", "Changes one active-layer setting as a reversible local edit."], effect: ["Update a non-destructive effect", "Adds or changes one reversible effect on the active layer."], transform: ["Transform the active layer", "Changes the active layer transform as one reversible local edit."], selection: ["Update the selection", "Changes the document selection as one reversible local edit."], "layer-stack": ["Update the layer stack", "Changes layer order or structure as one reversible local edit."], "local-region-review": ["Open Local Region Review", "Asks you to choose the exact region before any treatment can begin."] });
@@ -136,5 +158,5 @@ export function projectAgentConversationV1(input: AgentConversationInputV1): Age
   const actions = forcedFreshReview ? freeze({ approve: false, revise: false, stop: false, keepResult: false, revert: false, undo: false, continueFreshSegment: input.state.actions.continueFreshSegment }) : input.state.actions;
   const milestone = input.milestone ? freeze({ title: ({ "exact-preview": "Exact Preview", "result-review": "Result Review", "local-region-review": "Local Region Review" } as const)[input.milestone.kind], before: input.milestone.before, after: input.milestone.after }) : null;
   const receipt = input.receipt ? freeze({ summary: `${({ pending: "Awaiting local result", applied: "One reversible local edit applied", kept: "Result kept", reverted: "Result reverted", undone: "Local edit undone", stopped: "Run stopped safely", failed: "Local action needs attention" } as const)[input.receipt.status]}${input.receipt.mutationCount ? ` · ${input.receipt.mutationCount} local ${input.receipt.mutationCount === 1 ? "edit" : "edits"}` : ""}.`, undoAvailable: input.receipt.undoAvailable }) : null;
-  return freeze({ version: AGENT_CONVERSATION_VERSION, goal: input.goal, phaseLabel, needsFreshReview: forcedFreshReview, steps: freeze(input.proposal.map((step) => freeze({ title: STEP_COPY[step.kind][0], predictedEffect: STEP_COPY[step.kind][1], reviewReason: REVIEW_COPY[step.reviewReason] }))), milestone, receipt, capabilityGap: input.capabilityGap ? GAP_COPY[input.capabilityGap.code] : null, lintHints: freeze(input.lintHints.map((hint) => LINT_COPY[hint.code])), actions });
+  return freeze({ version: AGENT_CONVERSATION_VERSION, goal: input.goal, phaseLabel, needsFreshReview: forcedFreshReview, steps: freeze(input.proposal.map((step) => freeze({ title: STEP_COPY[step.kind][0], predictedEffect: STEP_COPY[step.kind][1], reviewReason: REVIEW_COPY[step.reviewReason] }))), milestone, receipt, capabilityGap: input.capabilityGap ? GAP_COPY[input.capabilityGap.code] : null, lintHints: freeze(input.lintHints.map((hint) => LINT_COPY[hint.code])), actions, agentSays: input.agentIntent ?? null });
 }

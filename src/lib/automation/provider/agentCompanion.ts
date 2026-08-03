@@ -25,6 +25,13 @@ export const LOCAL_AGENT_COMPANION_MODEL = 'gemini-3.6-flash' as const;
 const STATUS_TIMEOUT_MS = 4_000;
 const TURN_TIMEOUT_MS = 45_000;
 const AGENT_RESPONSE_REVIEW_ADVISORY_DIGEST_VERSION_V1 = 'agent-response-review-advisory-v1' as const;
+const AGENT_RESPONSE_NARRATION_DIGEST_VERSION_V1 = 'agent-response-narration-v1' as const;
+
+/** ADR 0009 display/advisory narration correlated into the response digest. */
+export interface AgentResponseNarrationV1 {
+  readonly expectation: string | null;
+  readonly intent: string | null;
+}
 // Cache this intrinsic at module initialization. The protocol boundary may run
 // after third-party code has modified global prototypes, so indexed array
 // writes must not dispatch an inherited numeric setter.
@@ -38,13 +45,18 @@ const defineOwnProperty = Object.defineProperty;
 export async function fingerprintAgentResponseCorrelationV2(
   proposal: AgentProposalV1,
   reviewProposalV2?: AgentSelectRectProposalV2,
+  narration?: AgentResponseNarrationV1,
 ): Promise<Readonly<{ actionDigest: string }>> {
-  if (!reviewProposalV2) return fingerprintAgentProposalV1(proposal);
-  const bytes = new TextEncoder().encode(canonicalStableJson({
-    proposal,
-    reviewProposalV2,
-    version: AGENT_RESPONSE_REVIEW_ADVISORY_DIGEST_VERSION_V1,
-  }));
+  // Narration-free non-spatial responses keep the plain V1 proposal digest
+  // byte for byte; ADR 0009 narration uses a separated digest domain so the
+  // displayed “Agent says” text cannot be substituted within one response.
+  const intent = narration?.intent ?? null;
+  const expectation = narration?.expectation ?? null;
+  if (intent === null && expectation === null && !reviewProposalV2) return fingerprintAgentProposalV1(proposal);
+  const payload = intent === null && expectation === null
+    ? { proposal, reviewProposalV2, version: AGENT_RESPONSE_REVIEW_ADVISORY_DIGEST_VERSION_V1 }
+    : { expectation, intent, proposal, reviewProposalV2: reviewProposalV2 ?? null, version: AGENT_RESPONSE_NARRATION_DIGEST_VERSION_V1 };
+  const bytes = new TextEncoder().encode(canonicalStableJson(payload));
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
   let actionDigest = '';
   for (const byte of digest) actionDigest += byte.toString(16).padStart(2, '0');
@@ -358,7 +370,10 @@ export async function requestAgentCompanionTurn(requestValue: unknown | AgentTur
   if (parsed.model !== LOCAL_AGENT_COMPANION_MODEL) throw new AgentCompanionFailureError('invalid-response');
   let fingerprint: Readonly<{ actionDigest: string }>;
   try {
-    fingerprint = await fingerprintAgentResponseCorrelationV2(parsed.proposal, parsed.reviewProposalV2);
+    fingerprint = await fingerprintAgentResponseCorrelationV2(parsed.proposal, parsed.reviewProposalV2, {
+      expectation: parsed.expectation ?? null,
+      intent: parsed.intent ?? null,
+    });
   } catch {
     throw new AgentCompanionFailureError('invalid-response');
   }

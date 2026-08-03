@@ -42,6 +42,11 @@ export const MAX_AGENT_VISUAL_OBSERVATIONS = 5;
 export const MAX_AGENT_RECIPE_STEPS_PER_PROPOSAL = 1;
 export const MAX_AGENT_JOURNAL_ENTRIES = 24;
 export const MAX_AGENT_JSON_BYTES = 1_048_576;
+// ADR 0009 legibility bounds. These are narration/steering limits only; every
+// budget above is intentionally unchanged.
+export const MAX_AGENT_INTENT_CHARS = 280;
+export const MAX_AGENT_EXPECTATION_BYTES = 1024;
+export const MAX_AGENT_OPERATOR_FEEDBACK_CHARS = 500;
 
 export interface AgentRunBudgetV1 { maxTurns: number; maxMutations: number; maxVisualObservations: number; }
 export interface AgentLocalBindingV1 { documentId: string; revision: number; width: number; height: number; }
@@ -73,7 +78,15 @@ export interface AgentReadResultV1 {
 }
 /** A local checkpoint receipt contains only scope, digests, and bounded numbers. */
 export interface AgentCheckpointDiffReceiptV1 { readonly actionId: string; readonly observationDigest: string; readonly result: AgentCheckpointDiffResultV1; }
-export interface AgentTurnRequestV1 { version: typeof AGENT_RUN_PROTOCOL_VERSION; runId: string; turn: number; goal: string; budget: AgentRunBudgetV1; observation: AgentObservationV1; journal: readonly AgentJournalEntryV1[]; /** Latest first, capped local inspection receipts. */ readResults: readonly AgentReadResultV1[]; /** Latest first, local-only numerical checkpoint receipts. */ checkpointDiffResults?: readonly AgentCheckpointDiffReceiptV1[]; allowRemoteContent: true; }
+/**
+ * User-typed steering text for a continuation turn (ADR 0009). It is new
+ * outbound user content: the parser fails closed unless the workspace has
+ * recorded that the consent segment scope names operator feedback. It steers
+ * the provider's next proposal only — local execution policy still proves
+ * every edit against the reviewed goal, never against this text.
+ */
+export interface AgentOperatorFeedbackV1 { readonly text: string; readonly consentAcknowledged: true; }
+export interface AgentTurnRequestV1 { version: typeof AGENT_RUN_PROTOCOL_VERSION; runId: string; turn: number; goal: string; budget: AgentRunBudgetV1; observation: AgentObservationV1; journal: readonly AgentJournalEntryV1[]; /** Latest first, capped local inspection receipts. */ readResults: readonly AgentReadResultV1[]; /** Latest first, local-only numerical checkpoint receipts. */ checkpointDiffResults?: readonly AgentCheckpointDiffReceiptV1[]; /** Optional consented mid-run steering text; never stored in receipts. */ operatorFeedback?: AgentOperatorFeedbackV1; allowRemoteContent: true; }
 
 export const AGENT_TOOL_NAMES = ['gimpshop.get_status', 'gimpshop.inspect_image', 'gimpshop.inspect_rect', 'gimpshop.validate_recipe', 'gimpshop.apply_recipe', 'gimpshop.set_layer_properties', 'gimpshop.add_adjustment', 'gimpshop.transform_layer', 'gimpshop.revert_last_agent_change', 'gimpshop.resize_canvas', 'gimpshop.apply_portable_look', 'gimpshop.add_text_layer', 'gimpshop.manage_effect', 'gimpshop.manage_selection', 'gimpshop.manage_layer_stack', AGENT_RASTER_TRANSFORM_TOOL_V1] as const;
 export type AgentToolNameV1 = typeof AGENT_TOOL_NAMES[number];
@@ -83,7 +96,7 @@ export type AgentProposalV1 =
   | { kind: 'local-region-review'; reasonCode: 'sensitive-location' | 'ambiguous-region' | 'human-choice-required' }
   | { kind: 'finish'; outcomeCode: 'completed' | 'no-safe-action' | 'needs-user-input' | 'budget-exhausted' }
   | { kind: 'capability-gap'; reasonCode: 'unsupported-command' | 'missing-observation' | 'local-companion-unavailable' };
-export interface AgentTurnResponseV1 { version: typeof AGENT_RUN_PROTOCOL_VERSION; runId: string; turn: number; model: string; profile: typeof AGENT_RUN_PROFILE; proposal: AgentProposalV1; actionId: string; actionDigest: string; basedOnObservationDigest: string; reviewProposalV2?: AgentSelectRectProposalV2; }
+export interface AgentTurnResponseV1 { version: typeof AGENT_RUN_PROTOCOL_VERSION; runId: string; turn: number; model: string; profile: typeof AGENT_RUN_PROFILE; proposal: AgentProposalV1; actionId: string; actionDigest: string; basedOnObservationDigest: string; /** Display-only sanitized model narration (ADR 0009); zero authority. */ intent?: string; /** Opaque bounded plain-JSON outcome prediction (ADR 0009); zero authority. */ expectation?: string; reviewProposalV2?: AgentSelectRectProposalV2; }
 
 const HASH = /^[a-f0-9]{64}$/;
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,95}$/;
@@ -172,7 +185,57 @@ function enumValue<T extends string>(value: unknown, choices: readonly T[]): T |
 function freeze<T>(value: T): T { return Object.freeze(value); }
 function dangerousArgumentKey(key: string): boolean {
   const compact = key.replace(/[^a-z0-9]/giu, '').toLowerCase();
-  return compact === 'id' || compact.endsWith('id') || containsString(['confirmed', 'allowui', 'authority', 'authoritytoken', 'authorization', 'credential', 'credentials', 'secret', 'token', 'password', 'path', 'filepath', 'file', 'url', 'provider', 'providercallid', 'callid', 'thoughtsignature', 'documentid', 'layerid', 'pixel', 'pixels', 'image', 'remotecontent'], compact);
+  // 'intent' and 'expectation' are response-envelope narration fields (ADR
+  // 0009). Inside executable arguments they are always rejected so display
+  // text can never ride along as a parameter.
+  return compact === 'id' || compact.endsWith('id') || containsString(['confirmed', 'allowui', 'authority', 'authoritytoken', 'authorization', 'credential', 'credentials', 'secret', 'token', 'password', 'path', 'filepath', 'file', 'url', 'provider', 'providercallid', 'callid', 'thoughtsignature', 'documentid', 'layerid', 'pixel', 'pixels', 'image', 'remotecontent', 'intent', 'expectation'], compact);
+}
+
+const INTENT_STRIP = /[\u0000-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/gu;
+
+/** Lone surrogates are not UTF-8 data; fail closed before digesting them. */
+function wellFormedText(value: string): boolean {
+  try { encodeURIComponent(value); return true; } catch { return false; }
+}
+
+/**
+ * Bounded display-only model narration (ADR 0009). Sanitization normalizes to
+ * NFKC, strips control/bidi/zero-width characters, and collapses whitespace.
+ * An intent that is empty after stripping or longer than 280 characters after
+ * sanitization is rejected rather than repaired. The result carries zero
+ * authority and must never be stored in a run receipt or history handoff.
+ */
+export function sanitizeAgentIntentV1(value: unknown): string | null {
+  if (typeof value !== 'string' || value.length === 0 || value.length > 4096 || !wellFormedText(value)) return null;
+  const stripped = value.normalize('NFKC').replace(INTENT_STRIP, '').replace(/\s+/gu, ' ').trim();
+  if (stripped.length === 0 || stripped.length > MAX_AGENT_INTENT_CHARS) return null;
+  return stripped;
+}
+
+/**
+ * Opaque bounded outcome prediction (ADR 0009). The protocol validates only
+ * size, UTF-8 well-formedness, and plain-JSON shape; the expectation grammar
+ * itself is owned by a separate machine-check contract and is never executed.
+ */
+export function parseAgentExpectationV1(value: unknown): string | null {
+  if (typeof value !== 'string' || value.length === 0 || !wellFormedText(value)) return null;
+  let byteLength: number;
+  try { byteLength = encoder.encode(value).byteLength; } catch { return null; }
+  if (byteLength > MAX_AGENT_EXPECTATION_BYTES) return null;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    canonicalStableJson(parsed);
+  } catch { return null; }
+  return value;
+}
+
+/** Strict operator-feedback parser; the consent flag must be literally true. */
+export function parseAgentOperatorFeedbackV1(value: unknown): AgentOperatorFeedbackV1 | null {
+  const r = exact(value, ['text', 'consentAcknowledged']);
+  if (!r || r.consentAcknowledged !== true) return null;
+  const text = safeGoalText(r.text, 1, MAX_AGENT_OPERATOR_FEEDBACK_CHARS);
+  if (!text || !/[^\s]/u.test(text)) return null;
+  return freeze({ text, consentAcknowledged: true });
 }
 
 export function normalizeAgentRunBudgetV1(value: unknown): AgentRunBudgetV1 | null {
@@ -388,10 +451,12 @@ export function parseAgentTurnRequestV1(value: unknown, allowPreview = false): A
   const candidate = ownRecord(value);
   if (!candidate) return null;
   const required = ['version','runId','turn','goal','budget','observation','journal','allowRemoteContent'];
-  const allowed = ['version','runId','turn','goal','budget','observation','journal','allowRemoteContent','readResults','checkpointDiffResults'];
+  const allowed = ['version','runId','turn','goal','budget','observation','journal','allowRemoteContent','readResults','checkpointDiffResults','operatorFeedback'];
   if (!hasRequiredAndOnlyKeys(candidate, required, allowed)) return null;
   const r = candidate; if (r.version !== AGENT_RUN_PROTOCOL_VERSION || r.allowRemoteContent !== true) return null;
   const runId = id(r.runId), turn = int(r.turn, 1, MAX_AGENT_TURNS), goal = safeGoalText(r.goal, 1, 2000), budget = parseAgentRunBudgetV1(r.budget), observation = parseAgentObservationV1(r.observation, allowPreview), journal = parseJournal(r.journal), readResults = parseReadResults(r.readResults), checkpointDiffResults = parseCheckpointDiffResults(r.checkpointDiffResults);
+  const operatorFeedback = r.operatorFeedback === undefined ? undefined : parseAgentOperatorFeedbackV1(r.operatorFeedback);
+  if (r.operatorFeedback !== undefined && !operatorFeedback) return null;
   if (!runId || turn === null || !goal || !/[^\s]/u.test(goal) || !budget || !observation || !journal || !readResults || !checkpointDiffResults || turn > budget.maxTurns) return null;
   let mutations = 0;
   let visuals = 0;
@@ -401,14 +466,19 @@ export function parseAgentTurnRequestV1(value: unknown, allowPreview = false): A
     if (entry.sideEffect === 'mutation' && entry.outcome !== 'skipped') mutations += 1;
     if (entry.sideEffect === 'visual-observation' && entry.outcome === 'ok') visuals += 1;
   }
-  return mutations > budget.maxMutations || visuals > budget.maxVisualObservations ? null : freeze({ version: AGENT_RUN_PROTOCOL_VERSION, runId, turn, goal, budget, observation, journal, readResults, checkpointDiffResults, allowRemoteContent: true });
+  return mutations > budget.maxMutations || visuals > budget.maxVisualObservations ? null : freeze({ version: AGENT_RUN_PROTOCOL_VERSION, runId, turn, goal, budget, observation, journal, readResults, checkpointDiffResults, ...(operatorFeedback ? { operatorFeedback } : {}), allowRemoteContent: true });
 }
 export function parseAgentTurnResponseV1(value: unknown, localDocumentId?: string, bounds?: { width: number; height: number }): AgentTurnResponseV1 | null {
-  const r = ownRecord(value); if (!r || !hasRequiredAndOnlyKeys(r, ['version','runId','turn','model','profile','proposal','actionId','actionDigest','basedOnObservationDigest'], ['version','runId','turn','model','profile','proposal','actionId','actionDigest','basedOnObservationDigest','reviewProposalV2']) || r.version !== AGENT_RUN_PROTOCOL_VERSION || r.profile !== AGENT_RUN_PROFILE) return null;
+  const r = ownRecord(value); if (!r || !hasRequiredAndOnlyKeys(r, ['version','runId','turn','model','profile','proposal','actionId','actionDigest','basedOnObservationDigest'], ['version','runId','turn','model','profile','proposal','actionId','actionDigest','basedOnObservationDigest','intent','expectation','reviewProposalV2']) || r.version !== AGENT_RUN_PROTOCOL_VERSION || r.profile !== AGENT_RUN_PROFILE) return null;
   const runId = id(r.runId), turn = int(r.turn, 1, MAX_AGENT_TURNS), model = safeText(r.model, 1, 100), proposal = parseAgentProposalV1(r.proposal), actionId = id(r.actionId), actionDigest = hash(r.actionDigest), basedOnObservationDigest = hash(r.basedOnObservationDigest);
   const reviewProposalV2 = r.reviewProposalV2 === undefined ? undefined : bounds ? parseAgentSelectRectProposalV2(r.reviewProposalV2, bounds) : null;
+  // Narration must already be in canonical sanitized form on the wire; the
+  // trust boundary rejects rather than repairs a non-canonical value.
+  const intent = r.intent === undefined ? undefined : (typeof r.intent === 'string' && sanitizeAgentIntentV1(r.intent) === r.intent ? r.intent : null);
+  const expectation = r.expectation === undefined ? undefined : parseAgentExpectationV1(r.expectation);
+  if ((r.intent !== undefined && !intent) || (r.expectation !== undefined && !expectation)) return null;
   if (!runId || turn === null || !model || !proposal || !actionId || !actionDigest || !basedOnObservationDigest || (r.reviewProposalV2 !== undefined && !reviewProposalV2) || (reviewProposalV2 && proposal.kind !== 'local-region-review') || (localDocumentId && containsExactString(value, localDocumentId))) return null;
-  return freeze({ version: AGENT_RUN_PROTOCOL_VERSION, runId, turn, model, profile: AGENT_RUN_PROFILE, proposal, actionId, actionDigest, basedOnObservationDigest, ...(reviewProposalV2 ? { reviewProposalV2 } : {}) });
+  return freeze({ version: AGENT_RUN_PROTOCOL_VERSION, runId, turn, model, profile: AGENT_RUN_PROFILE, proposal, actionId, actionDigest, basedOnObservationDigest, ...(intent ? { intent } : {}), ...(expectation ? { expectation } : {}), ...(reviewProposalV2 ? { reviewProposalV2 } : {}) });
 }
 
 function containsExactString(value: unknown, needle: string, depth = 0): boolean {
