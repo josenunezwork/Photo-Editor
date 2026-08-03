@@ -1,0 +1,365 @@
+import { beforeEach, describe, expect, it } from "vitest";
+
+import { createDocument } from "@/model/Document";
+import { createRasterLayer } from "@/model/Layer";
+import { AutomationExecutionGate } from "@/lib/automation/recipe/executionGate";
+import { useEditorStore } from "@/state/editorStore";
+
+import {
+  createProposalPreviewCoordinator,
+  PROPOSAL_PREVIEW_MAX_BYTES,
+  PROPOSAL_PREVIEW_REJECTED_FAMILIES,
+  type AgentProposalPreviewRequestV1,
+} from "./proposalPreviewCoordinator";
+
+let gateSequence = 0;
+
+/** Real (test-fifo) gate, instrumented so tests can count transient commits. */
+class CountingGate extends AutomationExecutionGate {
+  acquisitions = 0;
+
+  constructor() {
+    gateSequence += 1;
+    super({ fallbackMode: "test-fifo", lockName: `proposal-preview-test-${gateSequence}` });
+  }
+
+  override async runExclusive<T>(
+    work: () => Promise<T> | T,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<T> {
+    this.acquisitions += 1;
+    return super.runExclusive(work, options);
+  }
+}
+
+function documentFixture() {
+  const layer = createRasterLayer({ id: "proposal-layer", name: "Proposal", width: 20, height: 20 });
+  const document = createDocument({ id: "proposal-document", name: "Proposal", width: 20, height: 20, layers: [layer], activeLayerId: layer.id });
+  document.revision = 4;
+  return document;
+}
+
+interface RuntimeOptions {
+  readonly snapshotBytes?: number;
+  readonly failSnapshot?: boolean;
+  readonly skipRestore?: boolean;
+  readonly onSnapshot?: () => void;
+}
+
+function runtime(options: RuntimeOptions = {}) {
+  let generation = 7;
+  let branches = 0;
+  let restores = 0;
+  let snapshots = 0;
+  let liveBranches = 0;
+  let maxLiveBranches = 0;
+  const gate = new CountingGate();
+  return {
+    actions: {
+      snapshotComposite: async () => {
+        snapshots += 1;
+        options.onSnapshot?.();
+        if (options.failSnapshot) throw new Error("capture failed");
+        const current = useEditorStore.getState().document;
+        if (!current) return null;
+        return {
+          blob: new Blob([new Uint8Array(options.snapshotBytes ?? 5)], { type: "image/png" }),
+          dataUrl: "",
+          height: 16,
+          sourceHeight: 20,
+          sourceWidth: 20,
+          width: 16,
+        };
+      },
+      withRevertedDocumentState: async <T,>(work: (lease: never) => Promise<T>) => {
+        branches += 1;
+        liveBranches += 1;
+        maxLiveBranches = Math.max(maxLiveBranches, liveBranches);
+        const document = useEditorStore.getState().document;
+        const history = useEditorStore.getState().history;
+        try {
+          return await work(undefined as never);
+        } finally {
+          liveBranches -= 1;
+          if (!options.skipRestore) {
+            useEditorStore.setState({ document, history });
+            restores += 1;
+          }
+        }
+      },
+    },
+    gate,
+    readGeneration: () => generation,
+    branches: () => branches,
+    restores: () => restores,
+    snapshots: () => snapshots,
+    maxLiveBranches: () => maxLiveBranches,
+    makeStale: () => { generation += 1; },
+  };
+}
+
+const DOCUMENT_BINDING = Object.freeze({ documentId: "proposal-document", revision: 4 });
+const LAYER_BINDING = Object.freeze({ documentId: "proposal-document", revision: 4, handle: "layer-1" });
+
+function opacityProposal(opacityBps: number): AgentProposalPreviewRequestV1 {
+  return {
+    family: "set-layer-properties",
+    layerBinding: LAYER_BINDING,
+    proposal: { layer: "layer-1", opacityBps },
+  };
+}
+
+beforeEach(() => useEditorStore.getState().setDocument(null));
+
+describe("proposal preview coordinator", () => {
+  it("previews a layer-properties proposal as an uncommitted capture and restores the exact prior state", async () => {
+    const source = documentFixture();
+    useEditorStore.getState().setDocument(source);
+    const subject = runtime();
+    const coordinator = createProposalPreviewCoordinator(subject);
+    const historyBefore = useEditorStore.getState().history;
+
+    const outcome = await coordinator.requestPreview(opacityProposal(5_000));
+
+    expect(outcome.code).toBe("previewed");
+    if (outcome.code !== "previewed") throw new Error("expected a preview");
+    expect(outcome.committed).toBe(false);
+    expect(outcome.family).toBe("set-layer-properties");
+    expect(outcome.sourceRevision).toBe(4);
+    expect(outcome.preview.bytes.byteLength).toBe(5);
+    expect(outcome.preview.byteLength).toBe(5);
+    expect(outcome.preview.mimeType).toBe("image/png");
+
+    // Byte-exact restoration: the exact same document/history objects are
+    // live again and the source object itself was never mutated in place.
+    expect(useEditorStore.getState().document).toBe(source);
+    expect(useEditorStore.getState().history).toBe(historyBefore);
+    expect(source.revision).toBe(4);
+    expect(source.layers[0]?.opacity).toBe(1);
+    expect(subject.branches()).toBe(1);
+    expect(subject.restores()).toBe(1);
+    expect(subject.snapshots()).toBe(1);
+  });
+
+  it("previews effect and adjustment proposals through the same disposable branch", async () => {
+    const source = documentFixture();
+    useEditorStore.getState().setDocument(source);
+    const subject = runtime();
+    const coordinator = createProposalPreviewCoordinator(subject);
+
+    const effect = await coordinator.requestPreview({
+      family: "manage-effect",
+      documentBinding: DOCUMENT_BINDING,
+      layerBinding: LAYER_BINDING,
+      proposal: { action: "add", target: "layer", layer: "layer-1", op: "vibrance", params: { vibrance: 0.1 } },
+    });
+    const adjustment = await coordinator.requestPreview({
+      family: "add-adjustment",
+      documentBinding: DOCUMENT_BINDING,
+      layerBinding: LAYER_BINDING,
+      proposal: { action: "add", target: "document", op: "exposure", params: { exposure: 1 } },
+    });
+
+    expect(effect.code).toBe("previewed");
+    expect(adjustment.code).toBe("previewed");
+    expect(useEditorStore.getState().document).toBe(source);
+    expect(source.layers).toHaveLength(1);
+    expect(source.layers[0]?.effects).toHaveLength(0);
+    expect(subject.branches()).toBe(2);
+    expect(subject.restores()).toBe(2);
+  });
+
+  it("consumes no mutation-authority units and mints no history entry, checkpoint, or witness", async () => {
+    const source = documentFixture();
+    useEditorStore.getState().setDocument(source);
+    const subject = runtime();
+    const coordinator = createProposalPreviewCoordinator(subject);
+
+    const outcome = await coordinator.requestPreview(opacityProposal(5_000));
+
+    expect(outcome.code).toBe("previewed");
+    // The one gate acquisition is the transient branch commit; nothing about
+    // it survives the branch, and no receipt/witness reaches the caller.
+    expect(subject.gate.acquisitions).toBe(1);
+    expect(Object.prototype.hasOwnProperty.call(outcome, "receipt")).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(outcome, "revisionAfter")).toBe(false);
+    expect((outcome as { committed?: unknown }).committed).toBe(false);
+    // No published revision, no reversible command: undo has nothing to undo.
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    expect(useEditorStore.getState().document).toBe(source);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toBe(source);
+    expect(useEditorStore.getState().document?.revision).toBe(4);
+  });
+
+  it("rejects every destructive, selection, spatial, and export family with a closed code before any branch or gate work", async () => {
+    const source = documentFixture();
+    useEditorStore.getState().setDocument(source);
+    const subject = runtime();
+    const coordinator = createProposalPreviewCoordinator(subject);
+
+    for (const family of PROPOSAL_PREVIEW_REJECTED_FAMILIES) {
+      const outcome = await coordinator.requestPreview({ family });
+      expect(outcome).toEqual({ code: "family-not-previewable", family });
+    }
+    const unknown = await coordinator.requestPreview({ family: "shell-command" } as unknown as AgentProposalPreviewRequestV1);
+    expect(unknown).toEqual({ code: "unknown-family" });
+
+    expect(subject.branches()).toBe(0);
+    expect(subject.snapshots()).toBe(0);
+    expect(subject.gate.acquisitions).toBe(0);
+    expect(useEditorStore.getState().document).toBe(source);
+  });
+
+  it("fails closed on an invalid proposal without opening a branch", async () => {
+    const source = documentFixture();
+    useEditorStore.getState().setDocument(source);
+    const subject = runtime();
+    const coordinator = createProposalPreviewCoordinator(subject);
+
+    const outcome = await coordinator.requestPreview({
+      family: "set-layer-properties",
+      layerBinding: LAYER_BINDING,
+      proposal: { layer: "layer-1" },
+    });
+
+    expect(outcome).toEqual({ code: "invalid-proposal" });
+    expect(subject.branches()).toBe(0);
+    expect(subject.gate.acquisitions).toBe(0);
+  });
+
+  it("reports the executor's closed detail when the proposal is not applicable, still restoring the branch", async () => {
+    const source = documentFixture();
+    useEditorStore.getState().setDocument(source);
+    const subject = runtime();
+    const coordinator = createProposalPreviewCoordinator(subject);
+
+    // Opacity already 1.0: the checked executor resolves the plan to a no-op.
+    const outcome = await coordinator.requestPreview(opacityProposal(10_000));
+
+    expect(outcome).toEqual({ code: "proposal-not-applicable", detail: "no-op" });
+    expect(subject.branches()).toBe(1);
+    expect(subject.restores()).toBe(1);
+    expect(subject.snapshots()).toBe(0);
+    expect(useEditorStore.getState().document).toBe(source);
+  });
+
+  it("rejects an oversized capture and keeps the restored state", async () => {
+    const source = documentFixture();
+    useEditorStore.getState().setDocument(source);
+    const subject = runtime({ snapshotBytes: PROPOSAL_PREVIEW_MAX_BYTES + 1 });
+    const coordinator = createProposalPreviewCoordinator(subject);
+
+    const outcome = await coordinator.requestPreview(opacityProposal(5_000));
+
+    expect(outcome).toEqual({ code: "capture-unavailable" });
+    expect(subject.restores()).toBe(1);
+    expect(useEditorStore.getState().document).toBe(source);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
+  it("queues concurrent requests strictly serially and reports busy state", async () => {
+    const source = documentFixture();
+    useEditorStore.getState().setDocument(source);
+    const observed: Array<{ busy: boolean; pending: number }> = [];
+    const subject = runtime({
+      onSnapshot: () => observed.push({ busy: coordinator.isBusy(), pending: coordinator.pendingCount() }),
+    });
+    const coordinator = createProposalPreviewCoordinator(subject);
+
+    const first = coordinator.requestPreview(opacityProposal(5_000));
+    const second = coordinator.requestPreview(opacityProposal(2_500));
+    expect(coordinator.pendingCount()).toBe(2);
+
+    const outcomes = await Promise.all([first, second]);
+    expect(outcomes.map((outcome) => outcome.code)).toEqual(["previewed", "previewed"]);
+    expect(subject.maxLiveBranches()).toBe(1);
+    expect(subject.branches()).toBe(2);
+    expect(observed[0]).toEqual({ busy: true, pending: 1 });
+    expect(observed[1]).toEqual({ busy: true, pending: 0 });
+    expect(coordinator.isBusy()).toBe(false);
+    expect(coordinator.pendingCount()).toBe(0);
+    expect(useEditorStore.getState().document).toBe(source);
+  });
+
+  it("dispose mid-preview cancels cooperatively, restores the branch, and drains queued requests", async () => {
+    const source = documentFixture();
+    useEditorStore.getState().setDocument(source);
+    const subject = runtime({ onSnapshot: () => coordinator.dispose() });
+    const coordinator = createProposalPreviewCoordinator(subject);
+
+    const live = coordinator.requestPreview(opacityProposal(5_000));
+    const queued = coordinator.requestPreview(opacityProposal(2_500));
+
+    await expect(live).resolves.toEqual({ code: "cancelled" });
+    await expect(queued).resolves.toEqual({ code: "cancelled" });
+    expect(subject.branches()).toBe(1);
+    expect(subject.restores()).toBe(1);
+    expect(useEditorStore.getState().document).toBe(source);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+
+    await expect(coordinator.requestPreview(opacityProposal(5_000))).resolves.toEqual({ code: "cancelled" });
+    expect(subject.branches()).toBe(1);
+  });
+
+  it("honors a caller AbortSignal set before the queued request starts", async () => {
+    const source = documentFixture();
+    useEditorStore.getState().setDocument(source);
+    const subject = runtime();
+    const coordinator = createProposalPreviewCoordinator(subject);
+    const controller = new AbortController();
+    controller.abort();
+
+    const outcome = await coordinator.requestPreview(opacityProposal(5_000), { signal: controller.signal });
+
+    expect(outcome).toEqual({ code: "cancelled" });
+    expect(subject.branches()).toBe(0);
+    expect(subject.gate.acquisitions).toBe(0);
+  });
+
+  it("fails closed with restore-mismatch when a branch does not restore the exact prior state", async () => {
+    const source = documentFixture();
+    useEditorStore.getState().setDocument(source);
+    const subject = runtime({ skipRestore: true });
+    const coordinator = createProposalPreviewCoordinator(subject);
+
+    const outcome = await coordinator.requestPreview(opacityProposal(5_000));
+
+    expect(outcome).toEqual({ code: "restore-mismatch" });
+  });
+
+  it("fails closed with restore-mismatch when the host generation changes across the branch", async () => {
+    const source = documentFixture();
+    useEditorStore.getState().setDocument(source);
+    const subject = runtime({ onSnapshot: () => subject.makeStale() });
+    const coordinator = createProposalPreviewCoordinator(subject);
+
+    const outcome = await coordinator.requestPreview(opacityProposal(5_000));
+
+    expect(outcome).toEqual({ code: "restore-mismatch" });
+    expect(subject.restores()).toBe(1);
+  });
+
+  it("maps a throwing capture to capture-unavailable after proving restoration", async () => {
+    const source = documentFixture();
+    useEditorStore.getState().setDocument(source);
+    const subject = runtime({ failSnapshot: true });
+    const coordinator = createProposalPreviewCoordinator(subject);
+
+    const outcome = await coordinator.requestPreview(opacityProposal(5_000));
+
+    expect(outcome).toEqual({ code: "capture-unavailable" });
+    expect(subject.restores()).toBe(1);
+    expect(useEditorStore.getState().document).toBe(source);
+  });
+
+  it("reports document-missing without a live document", async () => {
+    const subject = runtime();
+    const coordinator = createProposalPreviewCoordinator(subject);
+
+    const outcome = await coordinator.requestPreview(opacityProposal(5_000));
+
+    expect(outcome).toEqual({ code: "document-missing" });
+    expect(subject.branches()).toBe(0);
+  });
+});
