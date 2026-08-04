@@ -173,7 +173,8 @@ describe('automation agent kit', () => {
     expect(kitFile('browser/README.md')).not.toContain('openai-run-ai-edit.js');
     expect(kitFile('browser/window-api-plan-creative-brief.js')).toContain('window.gimpshopAutomation');
     expect(kitFile('browser/openai-mock-ai-edit-smoke.js')).toContain('runOpenAiMockSmoke');
-    expect(kitFile('browser/openai-mock-ai-edit-smoke.js')).toContain('gimpshop_apply_photo_action');
+    expect(kitFile('browser/openai-mock-ai-edit-smoke.js')).toContain('gimpshop_invoke_tool');
+    expect(kitFile('browser/openai-mock-ai-edit-smoke.js')).toContain("capabilityCommands.includes('run-recipe-json')");
     expect(kitFile('browser/openai-mock-ai-edit-smoke.js')).toContain('apply-photo-action');
     expect(kitFile('browser/openai-mock-ai-edit-smoke.js')).toContain('result.browserRun');
     expect(kitFile('browser/openai-mock-ai-edit-smoke.js')).toContain('mutationVerification');
