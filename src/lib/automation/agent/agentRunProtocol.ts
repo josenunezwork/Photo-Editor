@@ -103,6 +103,12 @@ const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,95}$/;
 const CODE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 const INVISIBLE = /[\u0000-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/u;
 const GOAL_FORBIDDEN = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/u;
+/**
+ * Closed identifier and status-code grammars shared with the Agent Run
+ * history store, which enforces the same guards on retained rows.
+ */
+export const AGENT_RUN_ID_PATTERN = ID;
+export const AGENT_RUN_STATUS_CODE_PATTERN = CODE;
 const JOURNAL_SUMMARY_CODES = ['observed', 'proposed', 'executed', 'validated', 'review-required', 'no-safe-action'] as const;
 const JOURNAL_ERROR_CODES = ['invalid-observation', 'budget-exhausted', 'validation-failed', 'execution-failed', 'capability-gap'] as const;
 const encoder = new TextEncoder();
@@ -176,6 +182,8 @@ function safeGoalText(value: unknown, min: number, max: number): string | null {
   if (typeof value !== 'string' || value.length < min || value.length > max || GOAL_FORBIDDEN.test(value) || value !== value.normalize('NFKC')) return null;
   return value;
 }
+/** Shared goal-text guard, also enforced by the history store on retained rows. */
+export { safeGoalText as safeAgentRunGoalTextV1 };
 function int(value: unknown, min: number, max: number): number | null { return typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max ? value : null; }
 function bool(value: unknown): boolean | null { return typeof value === 'boolean' ? value : null; }
 function hash(value: unknown): string | null { return typeof value === 'string' && HASH.test(value) ? value : null; }
@@ -191,7 +199,7 @@ function dangerousArgumentKey(key: string): boolean {
   return compact === 'id' || compact.endsWith('id') || containsString(['confirmed', 'allowui', 'authority', 'authoritytoken', 'authorization', 'credential', 'credentials', 'secret', 'token', 'password', 'path', 'filepath', 'file', 'url', 'provider', 'providercallid', 'callid', 'thoughtsignature', 'documentid', 'layerid', 'pixel', 'pixels', 'image', 'remotecontent', 'intent', 'expectation'], compact);
 }
 
-const INTENT_STRIP = /[\u0000-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/gu;
+const INTENT_STRIP = new RegExp(INVISIBLE.source, 'gu');
 
 /** Lone surrogates are not UTF-8 data; fail closed before digesting them. */
 function wellFormedText(value: string): boolean {
@@ -219,9 +227,7 @@ export function sanitizeAgentIntentV1(value: unknown): string | null {
  */
 export function parseAgentExpectationV1(value: unknown): string | null {
   if (typeof value !== 'string' || value.length === 0 || !wellFormedText(value)) return null;
-  let byteLength: number;
-  try { byteLength = encoder.encode(value).byteLength; } catch { return null; }
-  if (byteLength > MAX_AGENT_EXPECTATION_BYTES) return null;
+  if (!encodedWithin(value, MAX_AGENT_EXPECTATION_BYTES)) return null;
   try {
     const parsed: unknown = JSON.parse(value);
     canonicalStableJson(parsed);
@@ -653,3 +659,35 @@ export async function fingerprintAgentObservationV1(observation: AgentObservatio
   return freeze(Object.assign(Object.create(null), { observationDigest: await sha256Json(providerVisible) }));
 }
 export async function fingerprintAgentProposalV1(proposal: AgentProposalV1): Promise<Readonly<{ actionDigest: string }>> { return freeze(Object.assign(Object.create(null), { actionDigest: await sha256Json(proposal) })); }
+
+const AGENT_RESPONSE_REVIEW_ADVISORY_DIGEST_VERSION_V1 = 'agent-response-review-advisory-v1' as const;
+const AGENT_RESPONSE_NARRATION_DIGEST_VERSION_V1 = 'agent-response-narration-v1' as const;
+
+/** ADR 0009 display/advisory narration correlated into the response digest. */
+export interface AgentResponseNarrationV1 {
+  readonly expectation: string | null;
+  readonly intent: string | null;
+}
+
+/**
+ * Correlates the local-only rectangle advisory and ADR 0009 narration with the
+ * otherwise executable proposal. Existing narration-free non-spatial responses
+ * keep their plain V1 proposal digest byte for byte. The advisory and
+ * narration digest domains are display/review-only and carry zero authority:
+ * they only prevent a different rectangle or “Agent says” text from being
+ * substituted within one response between the local companion and the human
+ * review.
+ */
+export async function fingerprintAgentResponseCorrelationV2(
+  proposal: AgentProposalV1,
+  reviewProposalV2?: AgentSelectRectProposalV2 | null,
+  narration?: AgentResponseNarrationV1,
+): Promise<Readonly<{ actionDigest: string }>> {
+  const intent = narration?.intent ?? null;
+  const expectation = narration?.expectation ?? null;
+  if (intent === null && expectation === null && !reviewProposalV2) return fingerprintAgentProposalV1(proposal);
+  const payload = intent === null && expectation === null
+    ? { proposal, reviewProposalV2, version: AGENT_RESPONSE_REVIEW_ADVISORY_DIGEST_VERSION_V1 }
+    : { expectation, intent, proposal, reviewProposalV2: reviewProposalV2 ?? null, version: AGENT_RESPONSE_NARRATION_DIGEST_VERSION_V1 };
+  return freeze(Object.assign(Object.create(null), { actionDigest: await sha256Json(payload) }));
+}
