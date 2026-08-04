@@ -5571,6 +5571,37 @@ the flake catalog: **"passes alone, fails in the suite" does not imply shared st
 isolated pool the remaining suspects are deadlines and actionability windows, and a DOM dump showing
 a still-open dialog or a disabled control names the mechanism directly.
 
+## IMP13 — Bundle-budget round (planned 2026-08-04)  ⬜
+
+**Trigger:** the last remaining red gate on `main`. `check-bundle-budget.ts` fails at entry
+463.67/420.00 kB gzip and total 942.99/720.00 kB — the standing owner call recorded in the IMP12
+section above.
+
+**Finding that scoped the round:** a sourcemap breakdown of the entry chunk says the IMP5
+op-registry split — the candidate PLAN.md has carried since IMP5 — is *not* the driver. Grouping
+`dist/assets/index-*.js.map` sources by directory (raw bytes): `src/lib/automation` **1189.2 kB**,
+`src/ui/canvas` 586.5 kB, `src/ui/panels` 377.8 kB, `src/engine/ops` 70.9 kB. The two largest
+occupants are code that never runs on the screen the app actually boots to.
+
+**Lanes** (specs committed under `.codex/`, one worktree each):
+- ⬜ **A — `imp13-a-automation-unpin.md`.** 68 files of `src/lib/automation` sit in entry because
+  `AppShell` statically mounts `AutomationBridge` + `AutomationJobCoordinatorProvider`. The UI half
+  already splits (`ProjectAutomationWorkspace` is its own 122 kB chunk); the library under it does
+  not follow. Targets the entry budget. Hard constraint: ~20 e2e sites read
+  `window.gimpshopAutomation` without polling, so publication must stay synchronous with first paint.
+- ⬜ **B — `imp13-b-editor-behind-hub.md`.** Since IMP8 `hubOpen` initialises `true` and gates the
+  entire editor out of the first paint, yet it is all statically imported. Targets the total budget.
+  Offline cost is nil — the SW precache manifest lists every emitted asset.
+- ⬜ **C — `imp13-c-retinex-surround.md`.** Closes the PT-phase deferral at line ~3954 (Gaussian
+  surround still blurs transparent RGB) via normalised convolution with an opaque fast path.
+  Independent of A/B/D.
+- ⬜ **D — `imp13-d-budget-reconciliation.md`.** Serial closeout: re-measure, set the final
+  constants with written justification, write this section up properly, and promote any new
+  boundary to an `AGENTS.md` guardrail.
+
+**Ordering:** A ∥ C, then B (rebased on A — both touch `AppShell.tsx`, A owns its import/provider
+region and `vite.config.ts`, B owns its render body), then D.
+
 ---
 ---
 ### Algorithm portfolio (PT7–PT39 summary)
