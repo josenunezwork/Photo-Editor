@@ -65,6 +65,15 @@ Constraints:
 Tests: structural (object count, xref offsets correct, trailer `/Root` resolves), MediaBox matches
 pixel dimensions, DCTDecode path embeds the exact JPEG bytes, deflate fallback path.
 
+> **DEVIATION (implementation, 2026-08-04):** The current export boundary provides
+> the final compositor RGBA raster, not pre-existing compressed “JPEG source data.”
+> For an opaque PDF, A2 therefore asks the existing browser encoder to prepare the
+> final scaled/matted JPEG exactly once and embeds those exact returned bytes behind
+> `/DCTDecode`; a transparent PDF takes the lossless RGB + `/SMask` path. The same
+> closed-format helpers and persisted-preset parser identified in A1 also require
+> PDF recognition. This keeps scaling, matte choice, and receipts coherent without
+> adding a second codec pass or widening automation authority.
+
 ## Chunk A3 — Copyright / authorship metadata
 
 Add an optional metadata block to `ExportOptions` — keep it small and honest:

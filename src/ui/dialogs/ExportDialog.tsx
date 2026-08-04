@@ -368,6 +368,8 @@ export function ExportDialog({
                   width: imageData.width,
                 }, {
                   format: exportFormat,
+                  flattenAlpha: backgroundForFormat !== 'transparent',
+                  matte: backgroundForFormat === 'black' ? [0, 0, 0] : [255, 255, 255],
                   quality: exportQuality,
                   scale: activeTarget.scale,
                 });
@@ -755,7 +757,7 @@ export function ExportDialog({
                       <Select
                         label="Export format"
                         onChange={(value) => onFormatChange(
-                          value === 'jpeg' || value === 'webp' || value === 'tiff' || value === 'bmp' || (value === 'avif' && avifSupported)
+                          value === 'jpeg' || value === 'webp' || value === 'tiff' || value === 'bmp' || value === 'pdf' || (value === 'avif' && avifSupported)
                             ? value
                             : 'png',
                         )}
@@ -766,6 +768,7 @@ export function ExportDialog({
                           ...(avifSupported ? [{ value: 'avif', label: 'AVIF' }] : []),
                           { value: 'tiff', label: 'TIFF' },
                           { value: 'bmp', label: 'BMP' },
+                          { value: 'pdf', label: 'PDF' },
                         ]}
                         value={exportFormat}
                       />
@@ -789,7 +792,8 @@ export function ExportDialog({
                       />
                     </div>
                   </div>
-                  {exportFormat !== 'png' && exportFormat !== 'tiff' && exportFormat !== 'bmp' ? (
+                  {exportFormat !== 'png' && exportFormat !== 'tiff' && exportFormat !== 'bmp'
+                    && !(exportFormat === 'pdf' && backgroundForFormat === 'transparent') ? (
                     <div className="grid grid-cols-[54px_1fr_36px] items-center gap-2 pt-1">
                       <span className="text-[10px] text-muted">Quality</span>
                       <Slider

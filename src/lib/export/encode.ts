@@ -3,7 +3,7 @@ import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import { encodeBmp } from './bmp';
 import { encodeTiff } from './tiff';
 
-export type ExportFormat = 'png' | 'jpeg' | 'webp' | 'avif' | 'tiff' | 'bmp';
+export type ExportFormat = 'png' | 'jpeg' | 'webp' | 'avif' | 'tiff' | 'bmp' | 'pdf';
 
 export interface PixelBuffer {
   width: number;
@@ -17,7 +17,7 @@ export interface EncodeOptions {
   matte?: readonly [number, number, number];
   /** Output scale factor relative to the source pixels (1 = native). */
   scale?: number;
-  /** Flatten alpha onto the matte color even for alpha-capable formats (PNG/WebP). JPEG always flattens. */
+  /** Flatten alpha onto the matte color even for alpha-capable formats. JPEG/BMP always flatten. */
   flattenAlpha?: boolean;
 }
 
@@ -46,6 +46,10 @@ export function exportMimeType(format: ExportFormat): string {
     return 'image/bmp';
   }
 
+  if (format === 'pdf') {
+    return 'application/pdf';
+  }
+
   return 'image/png';
 }
 
@@ -66,7 +70,7 @@ export function exportExtension(format: ExportFormat): string {
  * downloads. In particular, JPEG/TIFF use their conventional short forms.
  */
 export function canonicalExportFileName(name: string, format: ExportFormat): string {
-  const withoutExtension = name.trim().replace(/\.(?:png|jpe?g|webp|avif|tiff?|bmp)$/i, '');
+  const withoutExtension = name.trim().replace(/\.(?:png|jpe?g|webp|avif|tiff?|bmp|pdf)$/i, '');
   return `${withoutExtension}.${exportExtension(format)}`;
 }
 
@@ -86,6 +90,7 @@ export async function blobMatchesExportFormat(blob: Blob, format: ExportFormat):
   if (format === 'jpeg') return bytesStartWith(bytes, [0xff, 0xd8, 0xff]);
   if (format === 'webp') return bytesStartWith(bytes, [0x52, 0x49, 0x46, 0x46]) && bytesStartWith(bytes.slice(8), [0x57, 0x45, 0x42, 0x50]);
   if (format === 'bmp') return bytesStartWith(bytes, [0x42, 0x4d]);
+  if (format === 'pdf') return bytesStartWith(bytes, [0x25, 0x50, 0x44, 0x46, 0x2d]);
   if (format === 'tiff') {
     return bytesStartWith(bytes, [0x49, 0x49, 0x2a, 0x00]) || bytesStartWith(bytes, [0x4d, 0x4d, 0x00, 0x2a])
       || bytesStartWith(bytes, [0x49, 0x49, 0x2b, 0x00]) || bytesStartWith(bytes, [0x4d, 0x4d, 0x00, 0x2b]);
@@ -161,9 +166,6 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
   }
 
   const flatten = options.format === 'jpeg' || options.format === 'bmp' || options.flattenAlpha === true;
-  const sourceData = flatten
-    ? flattenAlphaForOpaqueFormat(pixels.data, options.matte ?? [255, 255, 255])
-    : pixels.data;
   const mimeType = exportMimeType(options.format);
   const quality = options.format === 'png' ? undefined : Math.min(1, Math.max(0, options.quality ?? 0.92));
   const alpha = options.format !== 'jpeg' && !flatten;
@@ -171,6 +173,35 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
   const targetWidth = Math.max(1, Math.round(pixels.width * scale));
   const targetHeight = Math.max(1, Math.round(pixels.height * scale));
   const scaling = targetWidth !== pixels.width || targetHeight !== pixels.height;
+
+  if (options.format === 'pdf' && flatten) {
+    // The browser JPEG encoder prepares the final scaled, opaque raster once;
+    // the PDF writer embeds those exact returned bytes without re-encoding.
+    const jpeg = await encodePixelsToBlob(pixels, {
+      flattenAlpha: true,
+      format: 'jpeg',
+      matte: options.matte,
+      quality,
+      scale,
+    });
+
+    if (!(await blobMatchesExportFormat(jpeg, 'jpeg'))) {
+      throw new Error('The browser could not encode the PDF image as JPEG.');
+    }
+
+    const { encodePdf } = await import('./pdf');
+    const bytes = await encodePdf({
+      data: new Uint8Array(await jpeg.arrayBuffer()),
+      height: targetHeight,
+      kind: 'jpeg',
+      width: targetWidth,
+    });
+    return new Blob([uint8ArrayToArrayBuffer(bytes)], { type: mimeType });
+  }
+
+  const sourceData = flatten
+    ? flattenAlphaForOpaqueFormat(pixels.data, options.matte ?? [255, 255, 255])
+    : pixels.data;
 
   if ((options.format === 'tiff' || options.format === 'bmp') && !scaling) {
     const writerPixels: PixelBuffer = {
@@ -182,6 +213,19 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
     return new Blob([uint8ArrayToArrayBuffer(bytes)], { type: mimeType });
   }
 
+  if (options.format === 'pdf' && !scaling) {
+    const { encodePdf } = await import('./pdf');
+    const bytes = await encodePdf({
+      kind: 'rgba',
+      pixels: {
+        data: new Uint8Array(sourceData),
+        height: pixels.height,
+        width: pixels.width,
+      },
+    });
+    return new Blob([uint8ArrayToArrayBuffer(bytes)], { type: mimeType });
+  }
+
   const imageData = new ImageData(new Uint8ClampedArray(sourceData), pixels.width, pixels.height);
 
   if (options.format === 'tiff' || options.format === 'bmp') {
@@ -190,6 +234,13 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
     // scaled through a canvas so we hand the writer the final target buffer.
     const writerPixels = rasterizeScaledRgba8(imageData, targetWidth, targetHeight, alpha);
     const bytes = options.format === 'bmp' ? encodeBmp(writerPixels) : encodeTiff(writerPixels);
+    return new Blob([uint8ArrayToArrayBuffer(bytes)], { type: mimeType });
+  }
+
+  if (options.format === 'pdf') {
+    const { encodePdf } = await import('./pdf');
+    const writerPixels = rasterizeScaledRgba8(imageData, targetWidth, targetHeight, true);
+    const bytes = await encodePdf({ kind: 'rgba', pixels: writerPixels });
     return new Blob([uint8ArrayToArrayBuffer(bytes)], { type: mimeType });
   }
 

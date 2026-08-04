@@ -50,6 +50,11 @@ describe('exportFileNamePreview', () => {
     expect(exportFileNamePreview('Scan.png', 'bmp').downloadName).toBe('Scan.bmp');
   });
 
+  it('swaps an existing PDF extension and preserves PDF when selected', () => {
+    expect(exportFileNamePreview('Proof.PDF', 'png').downloadName).toBe('Proof.png');
+    expect(exportFileNamePreview('Proof.png', 'pdf').downloadName).toBe('Proof.pdf');
+  });
+
   it('explains the blank-name fallback instead of leaving it implicit', () => {
     expect(exportFileNamePreview('   ', 'webp')).toEqual({
       downloadName: 'Untitled.webp',
@@ -152,6 +157,33 @@ describe('exportSummary', () => {
       scaleText: 'Native size',
       sizeText: '600 x 400 px',
     });
+  });
+
+  it('summarizes transparent PDF as lossless with an SMask-compatible alpha path', () => {
+    expect(exportSummary({
+      background: 'transparent',
+      format: 'pdf',
+      quality: 0.6,
+      scale: 1,
+      sourceHeight: 400,
+      sourceWidth: 600,
+    })).toEqual({
+      alphaText: 'Keeps transparency',
+      encodingText: 'PDF lossless',
+      scaleText: 'Native size',
+      sizeText: '600 x 400 px',
+    });
+  });
+
+  it('summarizes matte PDF as a single JPEG encode at the chosen quality', () => {
+    expect(exportSummary({
+      background: 'black',
+      format: 'pdf',
+      quality: 0.75,
+      scale: 1,
+      sourceHeight: 400,
+      sourceWidth: 600,
+    }).encodingText).toBe('PDF JPEG 75%');
   });
 
   it('summarizes WebP matte flattening and clamps invalid quality for display', () => {

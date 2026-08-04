@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   blobMatchesExportFormat,
   canonicalExportFileName,
+  encodePixelsToBlob,
   exportExtension,
   exportMimeType,
   imageDataToMask,
@@ -10,6 +11,91 @@ import {
   saveTextFile,
   uint8ArrayToArrayBuffer,
 } from './encode';
+
+const TEST_JPEG = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x04, 0x01, 0x02, 0xff, 0xd9]);
+
+function byteSequenceOffset(haystack: Uint8Array, needle: Uint8Array, start = 0): number {
+  outer: for (let offset = start; offset <= haystack.byteLength - needle.byteLength; offset += 1) {
+    for (let index = 0; index < needle.byteLength; index += 1) {
+      if (haystack[offset + index] !== needle[index]) {
+        continue outer;
+      }
+    }
+    return offset;
+  }
+
+  return -1;
+}
+
+function pdfObjectStream(bytes: Uint8Array, objectNumber: number): Uint8Array {
+  const encoder = new TextEncoder();
+  const objectOffset = byteSequenceOffset(bytes, encoder.encode(objectNumber.toString() + ' 0 obj\n'));
+  expect(objectOffset).toBeGreaterThanOrEqual(0);
+  const streamMarker = byteSequenceOffset(bytes, encoder.encode('stream\n'), objectOffset);
+  expect(streamMarker).toBeGreaterThan(objectOffset);
+  const dictionary = new TextDecoder('latin1').decode(bytes.subarray(objectOffset, streamMarker));
+  const length = Number(/\/Length (\d+)/.exec(dictionary)?.[1] ?? -1);
+  expect(length).toBeGreaterThanOrEqual(0);
+  const dataOffset = streamMarker + encoder.encode('stream\n').byteLength;
+  return bytes.slice(dataOffset, dataOffset + length);
+}
+
+interface MockCanvasRecord {
+  alpha: boolean | undefined;
+  canvas: OffscreenCanvas;
+  context: OffscreenCanvasRenderingContext2D;
+}
+
+function installPdfCanvasMocks(scaledPixels: Uint8ClampedArray): {
+  convertCalls: Array<{ quality: number | undefined; type: string | undefined }>;
+  records: MockCanvasRecord[];
+} {
+  const records: MockCanvasRecord[] = [];
+  const convertCalls: Array<{ quality: number | undefined; type: string | undefined }> = [];
+
+  class MockImageData {
+    readonly colorSpace = 'srgb' as const;
+
+    constructor(
+      readonly data: Uint8ClampedArray,
+      readonly width: number,
+      readonly height: number,
+    ) {}
+  }
+
+  class MockOffscreenCanvas {
+    readonly context: OffscreenCanvasRenderingContext2D;
+
+    constructor(readonly width: number, readonly height: number) {
+      this.context = {
+        drawImage: vi.fn(),
+        getImageData: vi.fn(() => new MockImageData(scaledPixels, width, height) as unknown as ImageData),
+        imageSmoothingEnabled: false,
+        imageSmoothingQuality: 'low',
+        putImageData: vi.fn(),
+      } as unknown as OffscreenCanvasRenderingContext2D;
+    }
+
+    getContext(_contextId: '2d', options?: CanvasRenderingContext2DSettings): OffscreenCanvasRenderingContext2D {
+      records.push({
+        alpha: 'alpha' in (options ?? {}) ? Boolean(options?.alpha) : undefined,
+        canvas: this as unknown as OffscreenCanvas,
+        context: this.context,
+      });
+      return this.context;
+    }
+
+    async convertToBlob(options?: ImageEncodeOptions): Promise<Blob> {
+      convertCalls.push({ quality: options?.quality, type: options?.type });
+      return new Blob([TEST_JPEG], { type: options?.type ?? 'image/jpeg' });
+    }
+  }
+
+  vi.stubGlobal('CompressionStream', undefined);
+  vi.stubGlobal('ImageData', MockImageData);
+  vi.stubGlobal('OffscreenCanvas', MockOffscreenCanvas);
+  return { convertCalls, records };
+}
 
 describe('exportMimeType', () => {
   it('maps each export format to its canvas MIME type', () => {
@@ -19,6 +105,7 @@ describe('exportMimeType', () => {
     expect(exportMimeType('avif')).toBe('image/avif');
     expect(exportMimeType('tiff')).toBe('image/tiff');
     expect(exportMimeType('bmp')).toBe('image/bmp');
+    expect(exportMimeType('pdf')).toBe('application/pdf');
   });
 });
 
@@ -30,6 +117,7 @@ describe('exportExtension', () => {
     expect(exportExtension('avif')).toBe('avif');
     expect(exportExtension('tiff')).toBe('tif');
     expect(exportExtension('bmp')).toBe('bmp');
+    expect(exportExtension('pdf')).toBe('pdf');
   });
 });
 
@@ -38,6 +126,7 @@ describe('canonicalExportFileName', () => {
     expect(canonicalExportFileName('pack.jpeg', 'jpeg')).toBe('pack.jpg');
     expect(canonicalExportFileName('pack.tiff', 'tiff')).toBe('pack.tif');
     expect(canonicalExportFileName('pack.BMP', 'png')).toBe('pack.png');
+    expect(canonicalExportFileName('pack.PDF', 'pdf')).toBe('pack.pdf');
   });
 });
 
@@ -48,8 +137,81 @@ describe('blobMatchesExportFormat', () => {
     await expect(blobMatchesExportFormat(blob('jpeg', [0xff, 0xd8, 0xff, 0xe0]), 'jpeg')).resolves.toBe(true);
     await expect(blobMatchesExportFormat(blob('tiff', [0x49, 0x49, 0x2a, 0x00]), 'tiff')).resolves.toBe(true);
     await expect(blobMatchesExportFormat(blob('bmp', [0x42, 0x4d, 0x36, 0x00]), 'bmp')).resolves.toBe(true);
+    await expect(blobMatchesExportFormat(blob('pdf', [0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37]), 'pdf')).resolves.toBe(true);
     await expect(blobMatchesExportFormat(blob('webp', [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), 'webp')).resolves.toBe(false);
     await expect(blobMatchesExportFormat(new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], { type: 'image/png' }), 'avif')).resolves.toBe(false);
+  });
+
+  it('encodes an RGBA buffer into a PDF blob with a soft mask', async () => {
+    const blob = await encodePixelsToBlob({
+      data: Uint8Array.from([12, 34, 56, 128]),
+      height: 1,
+      width: 1,
+    }, { format: 'pdf' });
+
+    expect(blob.type).toBe('application/pdf');
+    await expect(blobMatchesExportFormat(blob, 'pdf')).resolves.toBe(true);
+    expect(await blob.text()).toContain('/SMask 6 0 R');
+  });
+});
+
+describe('encodePixelsToBlob PDF browser integration', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('flattens, scales, and JPEG-encodes an opaque PDF exactly once at the chosen quality', async () => {
+    const mocks = installPdfCanvasMocks(new Uint8ClampedArray(4 * 2 * 4));
+    const blob = await encodePixelsToBlob({
+      data: Uint8Array.from([
+        200, 100, 50, 128,
+        20, 40, 60, 255,
+      ]),
+      height: 1,
+      width: 2,
+    }, {
+      flattenAlpha: true,
+      format: 'pdf',
+      matte: [0, 0, 0],
+      quality: 0.8,
+      scale: 2,
+    });
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    const text = new TextDecoder('latin1').decode(bytes);
+
+    expect(text).toContain('/MediaBox [0 0 4 2]');
+    expect(text).toContain('/Filter /DCTDecode');
+    expect(text).not.toContain('/SMask');
+    expect(mocks.convertCalls).toEqual([{ quality: 0.8, type: 'image/jpeg' }]);
+    expect(Array.from(pdfObjectStream(bytes, 5))).toEqual(Array.from(TEST_JPEG));
+    const sourcePut = mocks.records[0]?.context.putImageData as ReturnType<typeof vi.fn> | undefined;
+    const prepared = sourcePut?.mock.calls[0]?.[0] as ImageData | undefined;
+    expect(Array.from(prepared?.data ?? [])).toEqual([100, 50, 25, 255, 20, 40, 60, 255]);
+    expect(mocks.records.map((record) => record.alpha)).toEqual([false, false]);
+    expect(mocks.records.map((record) => [record.canvas.width, record.canvas.height])).toEqual([[2, 1], [4, 2]]);
+  });
+
+  it('scales transparent PDF pixels while preserving the exact soft-mask alpha bytes', async () => {
+    const scaled = new Uint8ClampedArray([
+      1, 2, 3, 255, 4, 5, 6, 192, 7, 8, 9, 128, 10, 11, 12, 64,
+      13, 14, 15, 32, 16, 17, 18, 16, 19, 20, 21, 8, 22, 23, 24, 0,
+    ]);
+    const mocks = installPdfCanvasMocks(scaled);
+    const blob = await encodePixelsToBlob({
+      data: Uint8Array.from([1, 2, 3, 255, 22, 23, 24, 0]),
+      height: 1,
+      width: 2,
+    }, { format: 'pdf', scale: 2 });
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    const text = new TextDecoder('latin1').decode(bytes);
+
+    expect(text).toContain('/MediaBox [0 0 4 2]');
+    expect(text).toContain('/SMask 6 0 R');
+    expect(text).not.toContain('/FlateDecode');
+    expect(Array.from(pdfObjectStream(bytes, 6))).toEqual([255, 192, 128, 64, 32, 16, 8, 0]);
+    expect(mocks.convertCalls).toEqual([]);
+    expect(mocks.records.map((record) => record.alpha)).toEqual([true, true]);
+    expect(mocks.records.map((record) => [record.canvas.width, record.canvas.height])).toEqual([[2, 1], [4, 2]]);
   });
 });
 

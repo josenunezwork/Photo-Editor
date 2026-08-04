@@ -180,6 +180,19 @@ describe('named export workspace presets', () => {
     expect(parseExportWorkspacePresets(JSON.stringify([preset]))).toEqual([preset]);
   });
 
+  it('persists transparent PDF presets without forcing an opaque matte', () => {
+    const preset = createExportWorkspacePreset('Transparent proof', {
+      background: 'transparent',
+      format: 'pdf',
+      previewBackdrop: 'white',
+      quality: 0.92,
+      sizes: [{ scale: 1, suffix: '' }],
+    });
+
+    expect(preset?.background).toBe('transparent');
+    expect(parseExportWorkspacePresets(JSON.stringify([preset]))).toEqual([preset]);
+  });
+
   it('upserts names case-insensitively and removes them by name', () => {
     const updated = upsertExportWorkspacePreset([
       { ...socialPreset, name: 'social set', quality: 0.5 },
