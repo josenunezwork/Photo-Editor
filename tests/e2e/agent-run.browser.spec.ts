@@ -4279,7 +4279,7 @@ test("auto-undoes a milestone-deferred mutation whose expectation failed and sur
 // withRevertedDocumentState never touches the store. This spec is the
 // intended contract; unskip it once the workspace suspends (or scopes) the
 // document watcher across a live disposable preview branch.
-test.fixme("previews an uncommitted proposal capture and swaps the pending proposal for a chosen strength variant", async ({
+test("previews an uncommitted proposal capture and swaps the pending proposal for a chosen strength variant", async ({
   page,
 }) => {
   const browserErrors = collectBrowserErrors(page);
@@ -4345,7 +4345,7 @@ test.fixme("previews an uncommitted proposal capture and swaps the pending propo
     .getByRole("button", { name: "Compare Strengths" })
     .click();
   await expect(
-    workspace.getByRole("radio", { name: "50% strength" }),
+    workspace.getByRole("radio", { name: "50% strength", exact: true }),
   ).toBeVisible();
   await expect(
     workspace.getByRole("radio", { name: "Proposed strength (100%)" }),
@@ -4481,7 +4481,7 @@ test("reviews a committed result through the visual comparator with wipe and hea
 // arrives prevented at window level and jsdom proves the stepping); the leak
 // is the missing dock boundary. Unskip once the Agent Run surface joins the
 // automation keyboard boundary.
-test.fixme("steps the wipe divider comparator with real arrow keys", async ({
+test("steps the wipe divider comparator with real arrow keys", async ({
   page,
 }) => {
   const browserErrors = collectBrowserErrors(page);

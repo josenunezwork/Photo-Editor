@@ -1376,6 +1376,11 @@ export function AgentRunWorkspace({
   const reviewFocusRequestedRef = useRef(false);
   const rendererRecoveryRequiredRef = useRef(false);
   const documentIdentityRef = useRef<EditorDocument | null>(currentDocument);
+  // True only while this workspace's own proposal-preview coordinator owns a
+  // disposable reverted document branch. The transient branch publishes a
+  // different document object that must not read as an operator document
+  // switch; the preview settle path re-checks identity fail-closed.
+  const transientPreviewBranchRef = useRef(false);
   const lastProviderDispatchStartedAtRef = useRef<number | null>(null);
   const runIdRef = useRef<string | null>(null);
   const runGoalRef = useRef<string | null>(null);
@@ -1760,6 +1765,7 @@ export function AgentRunWorkspace({
   // replacement must remove old pixels and consent before another turn could
   // observe them; a preview captured for the new exact object is retained.
   useEffect(() => {
+    if (transientPreviewBranchRef.current) return;
     const changed = documentIdentityRef.current !== currentDocument;
     documentIdentityRef.current = currentDocument;
     if (!changed) return;
@@ -4616,6 +4622,7 @@ export function AgentRunWorkspace({
     }
     setProposalPreviewBusy(true);
     setProposalPreviewNotice(null);
+    transientPreviewBranchRef.current = true;
     try {
       const outcome = await coordinator.requestPreview(request);
       // Ignore a late outcome once this exact review card is gone or swapped.
@@ -4637,6 +4644,11 @@ export function AgentRunWorkspace({
         );
       }
     } finally {
+      transientPreviewBranchRef.current = false;
+      const settled = useEditorStore.getState().document;
+      documentIdentityRef.current = settled;
+      if (runDocumentRef.current !== null && settled !== runDocumentRef.current)
+        clearRunForDocumentChange();
       if (mountedRef.current) setProposalPreviewBusy(false);
     }
   };
@@ -4653,6 +4665,7 @@ export function AgentRunWorkspace({
     }
     setProposalPreviewBusy(true);
     setProposalPreviewNotice(null);
+    transientPreviewBranchRef.current = true;
     try {
       const outcome = await coordinator.requestStrengthVariantPreviews(request);
       if (!mountedRef.current || pendingProposalReviewRef.current !== pending)
@@ -4670,6 +4683,11 @@ export function AgentRunWorkspace({
         );
       }
     } finally {
+      transientPreviewBranchRef.current = false;
+      const settled = useEditorStore.getState().document;
+      documentIdentityRef.current = settled;
+      if (runDocumentRef.current !== null && settled !== runDocumentRef.current)
+        clearRunForDocumentChange();
       if (mountedRef.current) setProposalPreviewBusy(false);
     }
   };
@@ -5428,6 +5446,7 @@ export function AgentRunWorkspace({
       aria-label="Interactive Agent Run"
       className="min-w-0 w-full overflow-hidden rounded border border-border bg-input p-2"
       data-agent-run={companionState}
+      data-automation-workspace-host="true"
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
