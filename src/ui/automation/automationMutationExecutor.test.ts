@@ -233,6 +233,7 @@ describe('AutomationMutationExecutor', () => {
         requiresConfirmation: false,
         requiresInput: false,
         sideEffect: 'reversible-edit' as const,
+        sideEffectSource: 'declared' as const,
       },
       enabled: true,
       group: 'File',

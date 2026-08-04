@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useRef } from 'react';
 
 import {
   AUTOMATION_LLM_TOOL_MANIFEST,
@@ -18,7 +18,12 @@ import {
   type AutomationValidationResult,
 } from '@/lib/automation/recipe/recipes';
 import {
+  automationCommandDescriptor,
+  type AutomationBridgeHandlerCommand,
+} from '@/lib/automation/recipe/commandManifest';
+import {
   parseAutomationCommand,
+  type AutomationPanelCommand,
   type AutomationCreateAndRunRecipeJsonPayload,
   type AutomationCreateAndRunRecipeJsonVariantsPayload,
   type AutomationCreateBlankDocumentPayload,
@@ -66,22 +71,29 @@ import {
   AUTOMATION_RESULT_EVENT,
 } from '@/lib/automation/recipe/bridge';
 import { automationReportDetail, type AiTreatmentPlanReplayProvenance, type AutomationReportSource } from '@/lib/automation/recipe/reports';
-import { materializeProjectDocuments, type AutomationBatchRunResult, type AutomationRunResult, type AutomationVariantRunResult, type AutomationRuntimeSession, withAutomationRuntimeSession } from '@/lib/automation/recipe/runtime';
+import { materializeProjectDocuments, type AutomationBatchRunResult, type AutomationRunResult, type AutomationRuntime, type AutomationVariantRunResult, type AutomationRuntimeSession, withAutomationRuntimeSession } from '@/lib/automation/recipe/runtime';
 import { loadRecentFiles, type RecentFileKind } from '@/lib/recent';
-import { projectRollup } from '@/lib/library/projectStats';
-import { snapshotBytesForRefs } from '@/lib/library/projectDocuments';
 import { useLibraryStore } from '@/state/libraryStore';
 import {
-  AUTOMATION_PROJECT_COLOR_TAGS,
-  isProjectColorTag,
-  toLibraryProjectSummary,
-  type AutomationLibraryDocumentSummary,
-  type AutomationLibraryProjectSummary,
+  automationCreateProject,
+  automationListProjects,
+  automationProjectAnalytics,
+  automationUpdateProjectMetadata,
+  ensureLibraryHydrated,
+} from '@/ui/automation/automationProjectCommands';
+import type {
+  AutomationLibraryDocumentSummary,
+  AutomationLibraryProjectSummary,
 } from '@/ui/automation/librarySummaries';
 import { createBlankDocument } from '@/model/Document';
 import { initializeBlankDocumentResources, useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { useEditorCommandRegistry } from '@/ui/automation/EditorCommandRegistry';
+import {
+  useEditorCommandRegistry,
+  type EditorCommandCatalogState,
+  type EditorCommandRegistryValue,
+  type EditorCommandSurfaceScope,
+} from '@/ui/automation/EditorCommandRegistry';
 import { useAutomationRuntime } from '@/app/useAutomationRuntime';
 import { useAutomationJobCoordinator } from '@/app/AutomationJobCoordinatorProvider';
 import { projectAutomationSubmission, validateProjectAutomationPlan, type ProjectAutomationJobReceipt } from '@/ui/automation/projectAutomationModel';
@@ -107,8 +119,50 @@ export interface AutomationRecentFileSummary {
 // importers of these type names from the bridge keep resolving.
 export type { AutomationLibraryDocumentSummary, AutomationLibraryProjectSummary };
 
+/**
+ * Additive lifecycle facts on the command catalog. The bridge installs long
+ * before `MenuBar` registers the palette, so an empty `commands` array used to
+ * be indistinguishable from "this document genuinely has no commands".
+ *
+ * `surfaceScope` reports which product surface the registered list describes.
+ * It does **not** change what is listed: the Project Hub deliberately keeps the
+ * full command list registered — with only the visible File/Help actions
+ * enabled and a `disabledReason` on everything else — so search, shortcuts, and
+ * automation describe the product consistently.
+ */
+export interface AutomationEditorCommandCatalogReport extends AutomationEditorCommandCatalog {
+  readonly catalogState: EditorCommandCatalogState;
+  readonly surfaceScope: EditorCommandSurfaceScope | null;
+}
+
+/**
+ * Closed readiness ladder for the installed bridge.
+ *
+ * - `detached`: the React bridge unmounted while a caller still held the facade.
+ * - `awaiting-canvas-actions`: installed, but `CanvasView` has not registered
+ *   its actions yet. Calls that need them still throw the long-standing
+ *   "Canvas actions are not ready." family of errors; this state exists so the
+ *   condition is pollable instead of only discoverable by failing.
+ * - `ready`: installed with canvas actions available.
+ */
+export type AutomationBridgeReadinessState = 'detached' | 'awaiting-canvas-actions' | 'ready';
+
+export interface AutomationBridgeReadinessReport {
+  readonly canvasActions: 'pending' | 'ready';
+  readonly commandCatalog: EditorCommandCatalogState;
+  readonly state: AutomationBridgeReadinessState;
+  readonly surfaceScope: EditorCommandSurfaceScope | null;
+}
+
 export interface GimpshopAutomationApi {
   version: string;
+  /**
+   * Live readiness, additive to the declared method surface. Deliberately a
+   * value getter rather than a method: `automationInstalledBrowserApiMethods`
+   * treats every callable property as declared window-API surface, and the
+   * manifest does not declare a readiness call.
+   */
+  readonly readiness: AutomationBridgeReadinessReport;
   createAndRunRecipeJson: (payload: AutomationCreateAndRunRecipeJsonPayload) => Promise<AutomationRunResult>;
   createAndRunRecipeJsonVariants: (payload: AutomationCreateAndRunRecipeJsonVariantsPayload) => Promise<AutomationVariantRunResult>;
   createBlankDocument: (payload: AutomationCreateBlankDocumentPayload) => Promise<AutomationEditorStatus>;
@@ -116,7 +170,7 @@ export interface GimpshopAutomationApi {
   createProject: (name: string) => Promise<AutomationLibraryProjectSummary>;
   deleteCustomRecipe: (id: string) => { deleted: boolean; ok: boolean };
   getManifest: () => typeof AUTOMATION_LLM_TOOL_MANIFEST;
-  listEditorCommands: (request?: AutomationEditorCommandListRequest) => AutomationEditorCommandCatalog;
+  listEditorCommands: (request?: AutomationEditorCommandListRequest) => AutomationEditorCommandCatalogReport;
   /** Durable Library projects, newest-updated first, as serializable summaries. */
   listProjects: () => Promise<AutomationLibraryProjectSummary[]>;
   /** localStorage MRU recents enriched with library thumbnail/handle presence flags. */
@@ -176,6 +230,35 @@ interface AutomationCommandDetail {
   command: string;
   id: string;
   payload?: unknown;
+}
+
+/**
+ * Handler table for every manifest entry routed to `bridge-handler`. Keyed by
+ * the manifest, so the DOM-event gateway can no longer drift from the declared
+ * command surface: a missing or extra key is a compile error.
+ */
+type AutomationBridgeCommandHandlers = {
+  [Command in AutomationBridgeHandlerCommand]: (
+    command: Extract<AutomationPanelCommand, { command: Command }>,
+  ) => unknown;
+};
+
+/**
+ * Table lookup that replaced the runtime `if/else` chain. The cast is confined
+ * here: the mapped type above already proves the key set matches the manifest,
+ * and the descriptor lookup in `handleCommand` proves the key is present.
+ */
+function runAutomationBridgeHandler(
+  handlers: AutomationBridgeCommandHandlers,
+  command: AutomationPanelCommand,
+): unknown {
+  const handler = (handlers as Record<string, ((value: AutomationPanelCommand) => unknown) | undefined>)[command.command];
+
+  if (!handler) {
+    throw new Error('Unsupported automation command.');
+  }
+
+  return handler(command);
 }
 
 declare global {
@@ -277,23 +360,6 @@ function planCreativeBriefOrThrow(briefOrJson: unknown): AutomationCreativeBrief
   return parsed.result;
 }
 
-/** Hydrate the Library cache from IndexedDB once (idempotent) before reading it. */
-async function ensureLibraryHydrated(): Promise<void> {
-  if (!useLibraryStore.getState().hydrated) {
-    await useLibraryStore.getState().hydrateLibrary();
-  }
-}
-
-/** Reads the ephemeral sync busy label for a project (drives the summary syncState). */
-function projectBusyLabel(projectId: string): string | undefined {
-  return useLibraryStore.getState().syncBusy[projectId];
-}
-
-/** Maps a project to its serializable summary, threading its current busy label. */
-function projectSummary(project: Parameters<typeof toLibraryProjectSummary>[0]): AutomationLibraryProjectSummary {
-  return toLibraryProjectSummary(project, projectBusyLabel(project.id));
-}
-
 function isAutomationCommandDetail(value: unknown): value is AutomationCommandDetail {
   return Boolean(value)
     && typeof value === 'object'
@@ -335,6 +401,24 @@ function publishExecutorReport(
   publishAutomationReport('variants', result as AutomationVariantRunResult, source);
 }
 
+/**
+ * Companion to `AUTOMATION_READY_ATTRIBUTE` for isolated-world automation tools
+ * that cannot see `window.gimpshopAutomation`. The ready attribute means "the
+ * bridge is installed" and is written exactly once; this one carries the live
+ * readiness state and is *updated* — never removed and re-added — as canvas
+ * actions arrive. Deliberately not published in the tool manifest, so it adds
+ * no generated-artifact churn.
+ */
+export const AUTOMATION_READINESS_ATTRIBUTE = 'data-gimpshop-automation-readiness';
+
+function publishReadinessAttribute(state: AutomationBridgeReadinessState): void {
+  if (typeof document === 'undefined') {
+    return;
+  }
+
+  document.documentElement.setAttribute(AUTOMATION_READINESS_ATTRIBUTE, state);
+}
+
 function installManifestElement(): void {
   const existingElement = document.getElementById(AUTOMATION_MANIFEST_ELEMENT_ID);
   const manifestText = JSON.stringify(AUTOMATION_LLM_TOOL_MANIFEST, null, 2);
@@ -356,108 +440,296 @@ function installManifestElement(): void {
 
 function uninstallManifestElement(): void {
   document.documentElement.removeAttribute(AUTOMATION_READY_ATTRIBUTE);
+  document.documentElement.removeAttribute(AUTOMATION_READINESS_ATTRIBUTE);
   document.getElementById(AUTOMATION_MANIFEST_ELEMENT_ID)?.remove();
 }
 
-export function AutomationBridge() {
-  const actions = useCanvasActions();
-  const editorCommandRegistry = useEditorCommandRegistry();
-  const runtime = useAutomationRuntime();
-  const { submitProjectBatch } = useAutomationJobCoordinator();
+/**
+ * Everything the installed bridge reads from React. Every field is a value the
+ * built instance closes over, so the build effect's dependency array is exactly
+ * this shape — no captured-but-undeclared value can hide in the closure.
+ */
+interface AutomationBridgeDependencies {
+  readonly actions: ReturnType<typeof useCanvasActions>;
+  readonly editorCommandRegistry: EditorCommandRegistryValue;
+  readonly runtime: AutomationRuntime;
+  readonly submitProjectBatch: ReturnType<typeof useAutomationJobCoordinator>['submitProjectBatch'];
+}
 
-  useEffect(() => {
-    if (typeof window === 'undefined') {
-      return undefined;
-    }
+interface AutomationBridgeInstance {
+  readonly api: GimpshopAutomationApi;
+  /**
+   * Deliberately not `async`. Read-only commands dispatch their result event in
+   * the same task as the incoming `CustomEvent`, and an `async` wrapper would
+   * defer that by a microtask. The caller awaits only when the returned value
+   * is a Promise.
+   */
+  readonly dispatchDomCommand: (detail: AutomationCommandDetail) => unknown;
+}
 
-    // A prior build stored this legacy browser credential. Never read it; remove
-    // only this known key while installing the browser automation boundary.
-    try {
-      window.sessionStorage.removeItem('gimpshop:openaiAutomationApiKey');
-    } catch {
-      // Storage may be unavailable in private browsing.
-    }
-
-    let executor: AutomationMutationExecutor;
-    executor = new AutomationMutationExecutor({
-      assertDocumentTransitionIdle: () => {
-        useEditorStore.getState().assertDocumentTransitionIdle();
-      },
-      createBlankDocument: createAutomationDocument,
-      getEditorCommands: () => editorCommandRegistry.getCommands(),
-      getRecipeById: (id) => allRecipes().find((recipe) => recipe.id === id),
-      getStatus: currentAutomationStatus,
-      openImageDataUrl: (payload) => openAutomationImageDataUrl(actions, payload),
-      openProjectDocument: async (projectId, documentId) => {
-        if (!actions) throw new Error('Canvas actions are not ready to open a project document.');
-        await ensureLibraryHydrated();
-        const project = useLibraryStore.getState().projects.find((candidate) => candidate.id === projectId);
-        if (!project) throw new Error('Library project "' + projectId + '" was not found.');
-        const ref = project.documents.find((candidate) => candidate.id === documentId);
-        if (!ref) throw new Error('Document "' + documentId + '" was not found in project "' + project.name + '".');
-        if (ref.source.kind === 'placeholder') throw new Error('Cannot open "' + ref.title + '": the document is not on this device. Download its cloud backup first.');
-        const materialization = await materializeProjectDocuments([ref]);
-        if (materialization.files.length === 0) throw new Error(materialization.errors[0]?.message ?? 'Could not open "' + ref.title + '".');
-        await actions.openFileList(materialization.files, { executionGateAlreadyOwned: true });
-        return currentAutomationStatus();
-      },
-      publishReport: publishExecutorReport,
-      runtime,
-      runTaskPack: async (
-        id,
-        session: AutomationRuntimeSession,
-        reportSource: AutomationReportSource,
-      ): Promise<AutomationRunResult | AutomationVariantRunResult> => {
-        const taskPack = findTaskPack(id);
-        await executor.createBlankDocumentInSession(session, taskPack.command.payload.document);
-        if (taskPack.command.command === 'create-and-run-recipe-json') {
-          return executor.runRecipeInSession(session, taskPack.command.payload.json, taskPack.command.payload.variables ?? {}, reportSource);
-        }
-        return executor.runRecipeVariantsInSession(session, taskPack.command.payload.json, taskPack.command.payload.jobs, reportSource);
-      },
-    });
-
-    const runOpenAiMockEdit = async (
-      payload: AutomationRunOpenAiEditPayload,
+/**
+ * Builds the whole bridge implementation from an explicit dependency record.
+ * Kept at module scope so the React component holds no logic beyond lifecycle:
+ * the component swaps instances behind a stable facade, and this function never
+ * touches `window`, the manifest element, or the event listener.
+ */
+function createAutomationBridgeInstance({
+  actions,
+  editorCommandRegistry,
+  runtime,
+  submitProjectBatch,
+}: AutomationBridgeDependencies): AutomationBridgeInstance {
+  let executor: AutomationMutationExecutor;
+  executor = new AutomationMutationExecutor({
+    assertDocumentTransitionIdle: () => {
+      useEditorStore.getState().assertDocumentTransitionIdle();
+    },
+    createBlankDocument: createAutomationDocument,
+    getEditorCommands: () => editorCommandRegistry.getCommands(),
+    getRecipeById: (id) => allRecipes().find((recipe) => recipe.id === id),
+    getStatus: currentAutomationStatus,
+    openImageDataUrl: (payload) => openAutomationImageDataUrl(actions, payload),
+    openProjectDocument: async (projectId, documentId) => {
+      if (!actions) throw new Error('Canvas actions are not ready to open a project document.');
+      await ensureLibraryHydrated();
+      const project = useLibraryStore.getState().projects.find((candidate) => candidate.id === projectId);
+      if (!project) throw new Error('Library project "' + projectId + '" was not found.');
+      const ref = project.documents.find((candidate) => candidate.id === documentId);
+      if (!ref) throw new Error('Document "' + documentId + '" was not found in project "' + project.name + '".');
+      if (ref.source.kind === 'placeholder') throw new Error('Cannot open "' + ref.title + '": the document is not on this device. Download its cloud backup first.');
+      const materialization = await materializeProjectDocuments([ref]);
+      if (materialization.files.length === 0) throw new Error(materialization.errors[0]?.message ?? 'Could not open "' + ref.title + '".');
+      await actions.openFileList(materialization.files, { executionGateAlreadyOwned: true });
+      return currentAutomationStatus();
+    },
+    publishReport: publishExecutorReport,
+    runtime,
+    runTaskPack: async (
+      id,
+      session: AutomationRuntimeSession,
       reportSource: AutomationReportSource,
-    ): Promise<OpenAiAutomationRunResult> => withAutomationRuntimeSession(async (session) => {
-      const instruction = payload.instruction.trim();
-
-      if (instruction.length === 0) {
-        throw new Error('OpenAI mock edit requires a non-empty instruction.');
+    ): Promise<AutomationRunResult | AutomationVariantRunResult> => {
+      const taskPack = findTaskPack(id);
+      await executor.createBlankDocumentInSession(session, taskPack.command.payload.document);
+      if (taskPack.command.command === 'create-and-run-recipe-json') {
+        return executor.runRecipeInSession(session, taskPack.command.payload.json, taskPack.command.payload.variables ?? {}, reportSource);
       }
+      return executor.runRecipeVariantsInSession(session, taskPack.command.payload.json, taskPack.command.payload.jobs, reportSource);
+    },
+  });
 
-      let sourceImageName: string | null = null;
+  const runOpenAiMockEdit = async (
+    payload: AutomationRunOpenAiEditPayload,
+    reportSource: AutomationReportSource,
+  ): Promise<OpenAiAutomationRunResult> => withAutomationRuntimeSession(async (session) => {
+    const instruction = payload.instruction.trim();
 
-      if (payload.sourceImage) {
-        sourceImageName = automationSourceImageName(payload.sourceImage);
+    if (instruction.length === 0) {
+      throw new Error('OpenAI mock edit requires a non-empty instruction.');
+    }
 
-        if (payload.document && payload.sourceImage.mode === 'place') {
-          await executor.createBlankDocumentInSession(session, payload.document);
-        }
+    let sourceImageName: string | null = null;
 
-        await executor.openImageDataUrlInSession(session, payload.sourceImage);
-      } else if (payload.document) {
+    if (payload.sourceImage) {
+      sourceImageName = automationSourceImageName(payload.sourceImage);
+
+      if (payload.document && payload.sourceImage.mode === 'place') {
         await executor.createBlankDocumentInSession(session, payload.document);
       }
 
-      const model = payload.model ?? OPENAI_AUTOMATION_DEFAULT_MODEL;
-      const run = await runOpenAiAutomationBrowserMockEdit({
+      await executor.openImageDataUrlInSession(session, payload.sourceImage);
+    } else if (payload.document) {
+      await executor.createBlankDocumentInSession(session, payload.document);
+    }
+
+    const model = payload.model ?? OPENAI_AUTOMATION_DEFAULT_MODEL;
+    const run = await runOpenAiAutomationBrowserMockEdit({
+      createDocument: () => void executor.createBlankDocumentInSession(session, {
+        dpi: 72,
+        height: 1080,
+        name: 'OpenAI mock instructed edit',
+        width: 1080,
+      }),
+      executeToolCall: (toolCall) => executor.executeToolCallInSession(session, toolCall, reportSource),
+      getStatus: currentAutomationStatus,
+      hasDocument: () => useEditorStore.getState().document !== null,
+      includeImageContext: payload.includeImageContext,
+      instruction,
+      maxRounds: payload.maxRounds,
+      model,
+      snapshotComposite: actions?.snapshotComposite,
+      windowRef: window,
+    });
+
+    dispatchOpenAiAutomationBrowserRunEvent({
+      ...run,
+      instruction,
+      model: run.result.model,
+      source: 'mock',
+      sourceImageName,
+    }, window);
+
+    return run.result;
+  });
+
+  // Canvas readiness is fixed for this instance (a change rebuilds it), but the
+  // catalog is registered by `MenuBar` without re-rendering the bridge, so the
+  // registry is read per call.
+  const readinessReport = (): AutomationBridgeReadinessReport => {
+    const snapshot = editorCommandRegistry.getSnapshot();
+
+    return {
+      canvasActions: actions ? 'ready' : 'pending',
+      commandCatalog: snapshot.state,
+      state: actions ? 'ready' : 'awaiting-canvas-actions',
+      surfaceScope: snapshot.surfaceScope,
+    };
+  };
+
+  const api: GimpshopAutomationApi = {
+    version: AUTOMATION_LLM_TOOL_MANIFEST.version,
+    get readiness() {
+      return readinessReport();
+    },
+    createAndRunRecipeJson: async (payload) => {
+      return executor.createAndRunRecipeJson(payload);
+    },
+    createAndRunRecipeJsonVariants: async (payload) => {
+      return executor.createAndRunRecipeJsonVariants(payload);
+    },
+    createBlankDocument: (payload) => executor.createBlankDocument(payload),
+    createProject: (name) => automationCreateProject(name),
+    deleteCustomRecipe: (id) => {
+      const customRecipes = loadCustomAutomationRecipes();
+      const nextCustomRecipes = customRecipes.filter((recipe) => recipe.id !== id);
+
+      if (nextCustomRecipes.length === customRecipes.length) {
+        return { deleted: false, ok: true };
+      }
+
+      persistCustomAutomationRecipes(nextCustomRecipes);
+
+      return { deleted: true, ok: true };
+    },
+    getManifest: () => AUTOMATION_LLM_TOOL_MANIFEST,
+    listEditorCommands: (request = {}) => {
+      // Additive only: every field `listAutomationEditorCommands` produces is
+      // unchanged, plus the two lifecycle facts that tell an unpopulated
+      // catalog apart from an empty one and name the surface it describes.
+      const snapshot = editorCommandRegistry.getSnapshot();
+
+      return {
+        ...listAutomationEditorCommands(snapshot.commands, request),
+        catalogState: snapshot.state,
+        surfaceScope: snapshot.surfaceScope,
+      };
+    },
+    listProjects: () => automationListProjects(),
+    listRecentFiles: async () => {
+      await ensureLibraryHydrated();
+
+      const { recentAssets } = useLibraryStore.getState();
+
+      return loadRecentFiles().map((entry) => {
+        const asset = recentAssets[entry.id];
+
+        return {
+          id: entry.id,
+          name: entry.name,
+          kind: entry.kind,
+          timestamp: entry.timestamp,
+          hasThumbnail: Boolean(asset?.thumbnail),
+          hasHandle: Boolean(asset?.handle),
+        };
+      });
+    },
+    openProjectDocument: (projectId, documentId) => executor.openProjectDocument(projectId, documentId),
+    updateProjectMetadata: (projectId, patch) => automationUpdateProjectMetadata(projectId, patch),
+    getProjectAnalytics: (projectId) => automationProjectAnalytics(projectId),
+    previewEditorCommand: (request) => {
+      const found = findAutomationEditorCommand(editorCommandRegistry.getCommands(), request.id);
+
+      if (!found) {
+        throw new Error('Editor command "' + request.id + '" was not found. List commands before previewing.');
+      }
+
+      return { command: found.descriptor, status: currentAutomationStatus() };
+    },
+    runEditorCommand: (request) => executor.runEditorCommand(request),
+    getPrompt: () => automationLlmPrompt(),
+    getStatus: currentAutomationStatus,
+    getCreativeBriefExample: () => automationCreativeBriefExample(),
+    getTaskPackCommand: (id) => {
+      const taskPack = findTaskPack(id);
+
+      return {
+        commandJson: automationDesignerLoopTaskPackCommandJson(taskPack),
+        ok: true,
+        taskPack,
+      };
+    },
+    importRecipeJson: (json) => {
+      const parsed = parseAutomationRecipeJson(json);
+
+      if (!parsed.recipe) {
+        return { errors: parsed.errors, ok: false };
+      }
+
+      const customRecipes = loadCustomAutomationRecipes();
+      const recipe = automationRecipeWithUniqueId(parsed.recipe, [...BUILT_IN_AUTOMATION_RECIPES, ...customRecipes]);
+      const nextCustomRecipes = [...customRecipes, recipe];
+
+      persistCustomAutomationRecipes(nextCustomRecipes);
+
+      return { ok: true, recipe: cloneRecipe(recipe) };
+    },
+    listRecipes: allRecipes,
+    listTaskPacks: allTaskPacks,
+    openImageDataUrl: (payload) => executor.openImageDataUrl(payload),
+    planCreativeBrief: planCreativeBriefOrThrow,
+    runOpenAiMockEdit: (payload) => runOpenAiMockEdit(payload, 'browser-api'),
+    runOpenAiMockSmoke: async () => withAutomationRuntimeSession(async (session) => {
+      const instruction = openAiAutomationSmokeInstruction('denoise');
+      const run = await runOpenAiAutomationBrowserMockSmoke({
         createDocument: () => void executor.createBlankDocumentInSession(session, {
           dpi: 72,
-          height: 1080,
-          name: 'OpenAI mock instructed edit',
-          width: 1080,
+          height: 128,
+          name: 'OpenAI mock smoke',
+          width: 128,
         }),
-        executeToolCall: (toolCall) => executor.executeToolCallInSession(session, toolCall, reportSource),
+        executeToolCall: (toolCall) => executor.executeToolCallInSession(session, toolCall),
         getStatus: currentAutomationStatus,
         hasDocument: () => useEditorStore.getState().document !== null,
-        includeImageContext: payload.includeImageContext,
         instruction,
-        maxRounds: payload.maxRounds,
-        model,
+        model: OPENAI_AUTOMATION_DEFAULT_MODEL,
         snapshotComposite: actions?.snapshotComposite,
         windowRef: window,
+      });
+
+      dispatchOpenAiAutomationBrowserRunEvent({
+        ...run,
+        instruction,
+        model: run.result.model,
+        source: 'mock',
+      }, window);
+
+      return run.result;
+    }),
+    runOpenAiMockSourceImageSmoke: async () => withAutomationRuntimeSession(async (session) => {
+      const instruction = openAiAutomationSmokeInstruction('denoise');
+      const sourceImage = openAiAutomationMockSourceImagePayload();
+      const sourceImageName = automationSourceImageName(sourceImage);
+
+      await executor.openImageDataUrlInSession(session, sourceImage);
+
+      const run = await runOpenAiAutomationBrowserMockSmoke({
+        getStatus: currentAutomationStatus,
+        hasDocument: () => useEditorStore.getState().document !== null,
+        instruction,
+        model: OPENAI_AUTOMATION_DEFAULT_MODEL,
+        snapshotComposite: actions?.snapshotComposite,
+        windowRef: window,
+        executeToolCall: (toolCall) => executor.executeToolCallInSession(session, toolCall),
       });
 
       dispatchOpenAiAutomationBrowserRunEvent({
@@ -469,306 +741,294 @@ export function AutomationBridge() {
       }, window);
 
       return run.result;
+    }),
+    runRecipeById: async (id, variables = {}) => {
+      const recipe = allRecipes().find((candidate) => candidate.id === id);
+
+      if (!recipe) {
+        throw new Error('Automation recipe "' + id + '" was not found.');
+      }
+
+      return executor.runRecipe(recipe, variables);
+    },
+    runRecipeJson: async (json, variables = {}) => {
+      const parsed = parseAutomationRecipeJson(json);
+
+      if (!parsed.recipe) {
+        throw new Error(parsed.errors.join('\n'));
+      }
+
+      return executor.runRecipe(parsed.recipe, variables);
+    },
+    runAiTreatmentArtifact: async (artifactJson) => {
+      const parsed = parseAutomationCommand({
+        command: 'run-ai-treatment-artifact',
+        payload: { artifact: artifactJson },
+      });
+
+      if (!parsed.command || parsed.command.command !== 'run-ai-treatment-artifact') {
+        throw new Error(parsed.errors.join('\n'));
+      }
+
+      return executor.runAiTreatmentArtifact(parsed.command.artifact);
+    },
+    runRecipeJsonVariants: async (json, jobs) => {
+      const parsed = parseAutomationRecipeJson(json);
+
+      if (!parsed.recipe) {
+        throw new Error(parsed.errors.join('\n'));
+      }
+
+      return executor.runRecipeVariants(parsed.recipe, jobs);
+    },
+    runProjectBatch: async (payload) => {
+      // Queueing is an automation mutation. Fail before querying the Library
+      // so browser/API callers receive the gate's stable typed error.
+      automationExecutionGate.assertAvailable();
+      await ensureLibraryHydrated();
+
+      const project = useLibraryStore.getState().projects.find((candidate) => candidate.id === payload.projectId);
+
+      if (!project) {
+        throw new Error('Library project "' + payload.projectId + '" was not found.');
+      }
+
+      const parsed = parseAutomationRecipeJson(payload.recipe);
+
+      if (!parsed.recipe) {
+        throw new Error(parsed.errors.join('\n'));
+      }
+
+      const validation = validateProjectAutomationPlan(project, parsed.recipe, payload.variables);
+      if (!validation.plan) throw new Error(validation.errors.join('\n'));
+
+      // Browser/DOM/tool callers can be invoked after async agent work, where
+      // requestPermission() would violate transient-user-activation rules.
+      return submitProjectBatch(projectAutomationSubmission(validation.plan, payload.idempotencyKey), {
+        requestHandlePermission: false,
+      });
+    },
+    runRecipeVariantsById: async (id, jobs) => {
+      const recipe = allRecipes().find((candidate) => candidate.id === id);
+
+      if (!recipe) {
+        throw new Error('Automation recipe "' + id + '" was not found.');
+      }
+
+      return executor.runRecipeVariants(recipe, jobs);
+    },
+    runTaskPackById: (id) => executor.runTaskPack(id),
+    validateRecipe: (recipeOrJson) => {
+      if (typeof recipeOrJson === 'string') {
+        const parsed = parseAutomationRecipeJson(recipeOrJson);
+
+        return { errors: parsed.errors, ok: parsed.recipe !== null };
+      }
+
+      return validateAutomationRecipe(recipeOrJson);
+    },
+  };
+
+  // One handler per manifest entry whose dispatch route is `bridge-handler`.
+  // The mapped type is keyed by the manifest, so a new bridge-handler command
+  // does not compile until it has a handler here, and a handler for a command
+  // the manifest does not declare does not compile either.
+  const bridgeHandlers: AutomationBridgeCommandHandlers = {
+    'create-project': (command) => api.createProject(command.name),
+    'delete-custom-recipe': (command) => api.deleteCustomRecipe(command.id),
+    'get-project-analytics': (command) => api.getProjectAnalytics(command.projectId),
+    'list-projects': () => api.listProjects(),
+    'update-project-metadata': (command) => api.updateProjectMetadata(command.projectId, {
+      ...(command.colorTag === undefined ? {} : { colorTag: command.colorTag }),
+      ...(command.notes === undefined ? {} : { notes: command.notes }),
+    }),
+    'get-creative-brief-example': () => api.getCreativeBriefExample(),
+    'get-manifest': () => api.getManifest(),
+    'get-prompt': () => api.getPrompt(),
+    'get-status': () => api.getStatus(),
+    'get-task-pack-command': (command) => api.getTaskPackCommand(command.id),
+    'import-recipe-json': (command) => api.importRecipeJson(command.json),
+    'list-editor-commands': (command) => api.listEditorCommands(command.request),
+    'list-recipes': () => api.listRecipes(),
+    'list-task-packs': () => api.listTaskPacks(),
+    'plan-creative-brief': (command) => api.planCreativeBrief(command.brief),
+    'preview-editor-command': (command) => api.previewEditorCommand(command.request),
+    'run-openai-mock-edit': (command) => runOpenAiMockEdit(command, 'dom-event'),
+    'run-project-batch': (command) => api.runProjectBatch(command),
+    'validate-recipe': (command) => api.validateRecipe(command.json),
+  };
+
+  const dispatchDomCommand = (detail: AutomationCommandDetail): unknown => {
+    const parsed = parseAutomationCommand(detail);
+
+    if (!parsed.command) {
+      throw new Error(parsed.errors.join('\n'));
+    }
+    const command = parsed.command;
+    const descriptor = automationCommandDescriptor(command.command);
+
+    // Fail closed: a parsed command with no manifest descriptor has no
+    // declared transport and must not reach any executor.
+    if (!descriptor) {
+      throw new Error('Unsupported automation command.');
+    }
+
+    switch (descriptor.dispatch) {
+      case 'removed-provider':
+        throw new Error('Browser provider commands were removed. Use deterministic mock automation or the external Node CLI handoff.');
+      case 'runtime-session':
+        return withAutomationRuntimeSession((session) => executor.executeParsedCommandInSession(session, detail, 'dom-event'));
+      case 'bridge-handler':
+        // Keep synchronous handlers synchronous: read-only commands dispatch
+        // their result event in the same task, and an unconditional await would
+        // defer that. The caller awaits only a Promise return.
+        return runAutomationBridgeHandler(bridgeHandlers, command);
+      case 'window-api-only':
+        // Declared without a DOM-event name, so the gateway never serves it.
+        throw new Error('Unsupported automation command.');
+      default: {
+        // Closed-enum guard: a new manifest dispatch route must add a case.
+        const unhandled: never = descriptor;
+
+        void unhandled;
+
+        throw new Error('Unsupported automation command.');
+      }
+    }
+  };
+
+  return { api, dispatchDomCommand };
+}
+
+const DETACHED_BRIDGE_READINESS: AutomationBridgeReadinessReport = {
+  canvasActions: 'pending',
+  commandCatalog: 'unpopulated',
+  state: 'detached',
+  surfaceScope: null,
+};
+
+const DETACHED_BRIDGE_MESSAGE = 'The GIMPshop automation bridge is not installed.';
+
+/**
+ * The one object ever assigned to `window.gimpshopAutomation`.
+ *
+ * Installation used to be part of the same effect that built the
+ * implementation, so every dependency change deleted the global, tore down the
+ * manifest `<script>`, and removed/re-added the ready attribute — a readiness
+ * race for anything polling the attribute or holding the API object. The facade
+ * has a stable identity for the lifetime of the mounted component; the
+ * implementation behind it is swapped instead.
+ *
+ * Annotating the literal as `GimpshopAutomationApi` makes this table
+ * exhaustively checked: a new API method that is not delegated here — or a
+ * delegate for a method the interface does not declare — is a compile error.
+ */
+function createAutomationBridgeFacade(
+  getInstance: () => AutomationBridgeInstance | null,
+): GimpshopAutomationApi {
+  const api = (): GimpshopAutomationApi => {
+    const instance = getInstance();
+
+    if (!instance) {
+      throw new Error(DETACHED_BRIDGE_MESSAGE);
+    }
+
+    return instance.api;
+  };
+
+  return {
+    version: AUTOMATION_LLM_TOOL_MANIFEST.version,
+    get readiness() {
+      return getInstance()?.api.readiness ?? DETACHED_BRIDGE_READINESS;
+    },
+    createAndRunRecipeJson: (payload) => api().createAndRunRecipeJson(payload),
+    createAndRunRecipeJsonVariants: (payload) => api().createAndRunRecipeJsonVariants(payload),
+    createBlankDocument: (payload) => api().createBlankDocument(payload),
+    createProject: (name) => api().createProject(name),
+    deleteCustomRecipe: (id) => api().deleteCustomRecipe(id),
+    getManifest: () => api().getManifest(),
+    listEditorCommands: (request) => api().listEditorCommands(request),
+    listProjects: () => api().listProjects(),
+    listRecentFiles: () => api().listRecentFiles(),
+    openProjectDocument: (projectId, documentId) => api().openProjectDocument(projectId, documentId),
+    updateProjectMetadata: (projectId, patch) => api().updateProjectMetadata(projectId, patch),
+    getProjectAnalytics: (projectId) => api().getProjectAnalytics(projectId),
+    previewEditorCommand: (request) => api().previewEditorCommand(request),
+    runEditorCommand: (request) => api().runEditorCommand(request),
+    getPrompt: () => api().getPrompt(),
+    getStatus: () => api().getStatus(),
+    getCreativeBriefExample: () => api().getCreativeBriefExample(),
+    getTaskPackCommand: (id) => api().getTaskPackCommand(id),
+    importRecipeJson: (json) => api().importRecipeJson(json),
+    listRecipes: () => api().listRecipes(),
+    listTaskPacks: () => api().listTaskPacks(),
+    openImageDataUrl: (payload) => api().openImageDataUrl(payload),
+    planCreativeBrief: (briefOrJson) => api().planCreativeBrief(briefOrJson),
+    runOpenAiMockEdit: (payload) => api().runOpenAiMockEdit(payload),
+    runOpenAiMockSmoke: () => api().runOpenAiMockSmoke(),
+    runOpenAiMockSourceImageSmoke: () => api().runOpenAiMockSourceImageSmoke(),
+    runRecipeById: (id, variables) => api().runRecipeById(id, variables),
+    runRecipeJson: (json, variables) => api().runRecipeJson(json, variables),
+    runAiTreatmentArtifact: (artifactJson) => api().runAiTreatmentArtifact(artifactJson),
+    runRecipeJsonVariants: (json, jobs) => api().runRecipeJsonVariants(json, jobs),
+    runProjectBatch: (payload) => api().runProjectBatch(payload),
+    runRecipeVariantsById: (id, jobs) => api().runRecipeVariantsById(id, jobs),
+    runTaskPackById: (id) => api().runTaskPackById(id),
+    validateRecipe: (recipeOrJson) => api().validateRecipe(recipeOrJson),
+  };
+}
+
+export function AutomationBridge() {
+  const actions = useCanvasActions();
+  const editorCommandRegistry = useEditorCommandRegistry();
+  const runtime = useAutomationRuntime();
+  const { submitProjectBatch } = useAutomationJobCoordinator();
+  const instanceRef = useRef<AutomationBridgeInstance | null>(null);
+  const facadeRef = useRef<GimpshopAutomationApi | null>(null);
+
+  if (!facadeRef.current) {
+    facadeRef.current = createAutomationBridgeFacade(() => instanceRef.current);
+  }
+
+  // Rebuild the implementation whenever any captured value changes. The
+  // dependency array is `AutomationBridgeDependencies` field-for-field, so
+  // nothing can be captured-but-undeclared: `actions` used to be covered only
+  // because `useAutomationRuntime`'s own memo happened to list it, and
+  // `submitProjectBatch` was not covered at all — a latent stale closure.
+  useEffect(() => {
+    const instance = createAutomationBridgeInstance({
+      actions,
+      editorCommandRegistry,
+      runtime,
+      submitProjectBatch,
     });
 
-    const api: GimpshopAutomationApi = {
-      version: AUTOMATION_LLM_TOOL_MANIFEST.version,
-      createAndRunRecipeJson: async (payload) => {
-        return executor.createAndRunRecipeJson(payload);
-      },
-      createAndRunRecipeJsonVariants: async (payload) => {
-        return executor.createAndRunRecipeJsonVariants(payload);
-      },
-      createBlankDocument: (payload) => executor.createBlankDocument(payload),
-      createProject: async (name) => {
-        await ensureLibraryHydrated();
+    instanceRef.current = instance;
+    publishReadinessAttribute(instance.api.readiness.state);
+  }, [actions, editorCommandRegistry, runtime, submitProjectBatch]);
 
-        const project = await useLibraryStore.getState().createProject(name);
+  // Install once. The global, the manifest element, the ready attribute, and
+  // the DOM-event listener are created on mount and removed on unmount — never
+  // churned by a dependency change. Both refs are stable, so this effect
+  // genuinely has no dependencies.
+  useEffect(() => {
+    if (typeof window === 'undefined') {
+      return undefined;
+    }
 
-        return projectSummary(project);
-      },
-      deleteCustomRecipe: (id) => {
-        const customRecipes = loadCustomAutomationRecipes();
-        const nextCustomRecipes = customRecipes.filter((recipe) => recipe.id !== id);
+    const facade = facadeRef.current;
 
-        if (nextCustomRecipes.length === customRecipes.length) {
-          return { deleted: false, ok: true };
-        }
+    if (!facade) {
+      return undefined;
+    }
 
-        persistCustomAutomationRecipes(nextCustomRecipes);
-
-        return { deleted: true, ok: true };
-      },
-      getManifest: () => AUTOMATION_LLM_TOOL_MANIFEST,
-      listEditorCommands: (request = {}) => listAutomationEditorCommands(editorCommandRegistry.getCommands(), request),
-      listProjects: async () => {
-        await ensureLibraryHydrated();
-
-        return useLibraryStore.getState().projects.map(projectSummary);
-      },
-      listRecentFiles: async () => {
-        await ensureLibraryHydrated();
-
-        const { recentAssets } = useLibraryStore.getState();
-
-        return loadRecentFiles().map((entry) => {
-          const asset = recentAssets[entry.id];
-
-          return {
-            id: entry.id,
-            name: entry.name,
-            kind: entry.kind,
-            timestamp: entry.timestamp,
-            hasThumbnail: Boolean(asset?.thumbnail),
-            hasHandle: Boolean(asset?.handle),
-          };
-        });
-      },
-      openProjectDocument: (projectId, documentId) => executor.openProjectDocument(projectId, documentId),
-      // updateProjectMetadata / getProjectAnalytics follow the NARROW library-method
-      // pattern deliberately: like listProjects/createProject they are wired only here
-      // (no bridge.ts AUTOMATION_* command nor recipes.ts prose registration). TODO
-      // consolidate the library surface into a documented command group later.
-      updateProjectMetadata: async (projectId, patch) => {
-        await ensureLibraryHydrated();
-
-        const store = useLibraryStore.getState();
-        const project = store.projects.find((candidate) => candidate.id === projectId);
-
-        if (!project) {
-          throw new Error('Library project "' + projectId + '" was not found.');
-        }
-
-        if (patch.colorTag !== undefined) {
-          if (patch.colorTag !== null && !isProjectColorTag(patch.colorTag)) {
-            throw new Error(
-              'Invalid project color tag "' + patch.colorTag + '". Expected null or one of: '
-                + AUTOMATION_PROJECT_COLOR_TAGS.join(', ') + '.',
-            );
-          }
-
-          await store.setProjectColor(projectId, patch.colorTag);
-        }
-
-        if (patch.notes !== undefined) {
-          await store.setProjectNotes(projectId, patch.notes);
-        }
-
-        const updated = useLibraryStore.getState().projects.find((candidate) => candidate.id === projectId);
-
-        if (!updated) {
-          throw new Error('Library project "' + projectId + '" was not found after the metadata update.');
-        }
-
-        return projectSummary(updated);
-      },
-      getProjectAnalytics: async (projectId) => {
-        await ensureLibraryHydrated();
-
-        const project = useLibraryStore.getState().projects.find((candidate) => candidate.id === projectId);
-
-        if (!project) {
-          throw new Error('Library project "' + projectId + '" was not found.');
-        }
-
-        const rollup = projectRollup(project);
-        const snapshotBytes = await snapshotBytesForRefs(project.documents);
-
-        return {
-          documentCount: rollup.documentCount,
-          layerCount: rollup.layerCount,
-          totalPixels: rollup.totalPixels,
-          metadataBytes: rollup.metadataBytes,
-          snapshotBytes,
-          lastOpenedAt: rollup.lastOpenedAt,
-          openCount: rollup.openCount,
-        };
-      },
-      previewEditorCommand: (request) => {
-        const found = findAutomationEditorCommand(editorCommandRegistry.getCommands(), request.id);
-
-        if (!found) {
-          throw new Error('Editor command "' + request.id + '" was not found. List commands before previewing.');
-        }
-
-        return { command: found.descriptor, status: currentAutomationStatus() };
-      },
-      runEditorCommand: (request) => executor.runEditorCommand(request),
-      getPrompt: () => automationLlmPrompt(),
-      getStatus: currentAutomationStatus,
-      getCreativeBriefExample: () => automationCreativeBriefExample(),
-      getTaskPackCommand: (id) => {
-        const taskPack = findTaskPack(id);
-
-        return {
-          commandJson: automationDesignerLoopTaskPackCommandJson(taskPack),
-          ok: true,
-          taskPack,
-        };
-      },
-      importRecipeJson: (json) => {
-        const parsed = parseAutomationRecipeJson(json);
-
-        if (!parsed.recipe) {
-          return { errors: parsed.errors, ok: false };
-        }
-
-        const customRecipes = loadCustomAutomationRecipes();
-        const recipe = automationRecipeWithUniqueId(parsed.recipe, [...BUILT_IN_AUTOMATION_RECIPES, ...customRecipes]);
-        const nextCustomRecipes = [...customRecipes, recipe];
-
-        persistCustomAutomationRecipes(nextCustomRecipes);
-
-        return { ok: true, recipe: cloneRecipe(recipe) };
-      },
-      listRecipes: allRecipes,
-      listTaskPacks: allTaskPacks,
-      openImageDataUrl: (payload) => executor.openImageDataUrl(payload),
-      planCreativeBrief: planCreativeBriefOrThrow,
-      runOpenAiMockEdit: (payload) => runOpenAiMockEdit(payload, 'browser-api'),
-      runOpenAiMockSmoke: async () => withAutomationRuntimeSession(async (session) => {
-        const instruction = openAiAutomationSmokeInstruction('denoise');
-        const run = await runOpenAiAutomationBrowserMockSmoke({
-          createDocument: () => void executor.createBlankDocumentInSession(session, {
-            dpi: 72,
-            height: 128,
-            name: 'OpenAI mock smoke',
-            width: 128,
-          }),
-          executeToolCall: (toolCall) => executor.executeToolCallInSession(session, toolCall),
-          getStatus: currentAutomationStatus,
-          hasDocument: () => useEditorStore.getState().document !== null,
-          instruction,
-          model: OPENAI_AUTOMATION_DEFAULT_MODEL,
-          snapshotComposite: actions?.snapshotComposite,
-          windowRef: window,
-        });
-
-        dispatchOpenAiAutomationBrowserRunEvent({
-          ...run,
-          instruction,
-          model: run.result.model,
-          source: 'mock',
-        }, window);
-
-        return run.result;
-      }),
-      runOpenAiMockSourceImageSmoke: async () => withAutomationRuntimeSession(async (session) => {
-        const instruction = openAiAutomationSmokeInstruction('denoise');
-        const sourceImage = openAiAutomationMockSourceImagePayload();
-        const sourceImageName = automationSourceImageName(sourceImage);
-
-        await executor.openImageDataUrlInSession(session, sourceImage);
-
-        const run = await runOpenAiAutomationBrowserMockSmoke({
-          getStatus: currentAutomationStatus,
-          hasDocument: () => useEditorStore.getState().document !== null,
-          instruction,
-          model: OPENAI_AUTOMATION_DEFAULT_MODEL,
-          snapshotComposite: actions?.snapshotComposite,
-          windowRef: window,
-          executeToolCall: (toolCall) => executor.executeToolCallInSession(session, toolCall),
-        });
-
-        dispatchOpenAiAutomationBrowserRunEvent({
-          ...run,
-          instruction,
-          model: run.result.model,
-          source: 'mock',
-          sourceImageName,
-        }, window);
-
-        return run.result;
-      }),
-      runRecipeById: async (id, variables = {}) => {
-        const recipe = allRecipes().find((candidate) => candidate.id === id);
-
-        if (!recipe) {
-          throw new Error('Automation recipe "' + id + '" was not found.');
-        }
-
-        return executor.runRecipe(recipe, variables);
-      },
-      runRecipeJson: async (json, variables = {}) => {
-        const parsed = parseAutomationRecipeJson(json);
-
-        if (!parsed.recipe) {
-          throw new Error(parsed.errors.join('\n'));
-        }
-
-        return executor.runRecipe(parsed.recipe, variables);
-      },
-      runAiTreatmentArtifact: async (artifactJson) => {
-        const parsed = parseAutomationCommand({
-          command: 'run-ai-treatment-artifact',
-          payload: { artifact: artifactJson },
-        });
-
-        if (!parsed.command || parsed.command.command !== 'run-ai-treatment-artifact') {
-          throw new Error(parsed.errors.join('\n'));
-        }
-
-        return executor.runAiTreatmentArtifact(parsed.command.artifact);
-      },
-      runRecipeJsonVariants: async (json, jobs) => {
-        const parsed = parseAutomationRecipeJson(json);
-
-        if (!parsed.recipe) {
-          throw new Error(parsed.errors.join('\n'));
-        }
-
-        return executor.runRecipeVariants(parsed.recipe, jobs);
-      },
-      runProjectBatch: async (payload) => {
-        // Queueing is an automation mutation. Fail before querying the Library
-        // so browser/API callers receive the gate's stable typed error.
-        automationExecutionGate.assertAvailable();
-        await ensureLibraryHydrated();
-
-        const project = useLibraryStore.getState().projects.find((candidate) => candidate.id === payload.projectId);
-
-        if (!project) {
-          throw new Error('Library project "' + payload.projectId + '" was not found.');
-        }
-
-        const parsed = parseAutomationRecipeJson(payload.recipe);
-
-        if (!parsed.recipe) {
-          throw new Error(parsed.errors.join('\n'));
-        }
-
-        const validation = validateProjectAutomationPlan(project, parsed.recipe, payload.variables);
-        if (!validation.plan) throw new Error(validation.errors.join('\n'));
-
-        // Browser/DOM/tool callers can be invoked after async agent work, where
-        // requestPermission() would violate transient-user-activation rules.
-        return submitProjectBatch(projectAutomationSubmission(validation.plan, payload.idempotencyKey), {
-          requestHandlePermission: false,
-        });
-      },
-      runRecipeVariantsById: async (id, jobs) => {
-        const recipe = allRecipes().find((candidate) => candidate.id === id);
-
-        if (!recipe) {
-          throw new Error('Automation recipe "' + id + '" was not found.');
-        }
-
-        return executor.runRecipeVariants(recipe, jobs);
-      },
-      runTaskPackById: (id) => executor.runTaskPack(id),
-      validateRecipe: (recipeOrJson) => {
-        if (typeof recipeOrJson === 'string') {
-          const parsed = parseAutomationRecipeJson(recipeOrJson);
-
-          return { errors: parsed.errors, ok: parsed.recipe !== null };
-        }
-
-        return validateAutomationRecipe(recipeOrJson);
-      },
-    };
-
-    window.gimpshopAutomation = api;
-    installManifestElement();
+    // A prior build stored this legacy browser credential. Never read it; remove
+    // only this known key while installing the browser automation boundary.
+    try {
+      window.sessionStorage.removeItem('gimpshop:openaiAutomationApiKey');
+    } catch {
+      // Storage may be unavailable in private browsing.
+    }
 
     const handleCommand = (event: Event) => {
       if (!(event instanceof CustomEvent) || !isAutomationCommandDetail(event.detail)) {
@@ -776,68 +1036,18 @@ export function AutomationBridge() {
       }
 
       const detail = event.detail;
+      // Read the live instance per event rather than closing over one, so the
+      // gateway can never serve a torn-down implementation.
+      const instance = instanceRef.current;
 
       void (async () => {
         try {
-          let result: unknown;
-          const parsed = parseAutomationCommand(detail);
-
-          if (!parsed.command) {
-            throw new Error(parsed.errors.join('\n'));
-          }
-          const command = parsed.command;
-
-          if (command.command === 'get-openai-edit-status' || command.command === 'run-openai-edit') {
-            throw new Error('Browser provider commands were removed. Use deterministic mock automation or the external Node CLI handoff.');
+          if (!instance) {
+            throw new Error(DETACHED_BRIDGE_MESSAGE);
           }
 
-          const editorMutation = command.command === 'create-blank-document'
-            || command.command === 'open-image-data-url'
-            || command.command === 'create-and-run-recipe-json'
-            || command.command === 'create-and-run-recipe-json-variants'
-            || command.command === 'run-editor-command'
-            || command.command === 'run-recipe-by-id'
-            || command.command === 'run-recipe-json'
-            || command.command === 'run-ai-treatment-artifact'
-            || command.command === 'run-recipe-variants-by-id'
-            || command.command === 'run-recipe-json-variants'
-            || command.command === 'run-task-pack-by-id';
-
-          if (editorMutation) {
-            result = await withAutomationRuntimeSession((session) => executor.executeParsedCommandInSession(session, detail, 'dom-event'));
-          } else if (command.command === 'list-recipes') {
-            result = api.listRecipes();
-          } else if (command.command === 'list-task-packs') {
-            result = api.listTaskPacks();
-          } else if (command.command === 'get-manifest') {
-            result = api.getManifest();
-          } else if (command.command === 'get-prompt') {
-            result = api.getPrompt();
-          } else if (command.command === 'get-status') {
-            result = api.getStatus();
-          } else if (command.command === 'list-editor-commands') {
-            result = api.listEditorCommands(command.request);
-          } else if (command.command === 'preview-editor-command') {
-            result = api.previewEditorCommand(command.request);
-          } else if (command.command === 'get-creative-brief-example') {
-            result = api.getCreativeBriefExample();
-          } else if (command.command === 'plan-creative-brief') {
-            result = api.planCreativeBrief(command.brief);
-          } else if (command.command === 'run-openai-mock-edit') {
-            result = await runOpenAiMockEdit(command, 'dom-event');
-          } else if (command.command === 'get-task-pack-command') {
-            result = api.getTaskPackCommand(command.id);
-          } else if (command.command === 'validate-recipe') {
-            result = api.validateRecipe(command.json);
-          } else if (command.command === 'import-recipe-json') {
-            result = api.importRecipeJson(command.json);
-          } else if (command.command === 'delete-custom-recipe') {
-            result = api.deleteCustomRecipe(command.id);
-          } else if (command.command === 'run-project-batch') {
-            result = await api.runProjectBatch(command);
-          } else {
-            throw new Error('Unsupported automation command.');
-          }
+          const dispatched = instance.dispatchDomCommand(detail);
+          const result = dispatched instanceof Promise ? await dispatched : dispatched;
 
           window.dispatchEvent(new CustomEvent(AUTOMATION_RESULT_EVENT, {
             detail: { id: detail.id, ok: true, result },
@@ -850,17 +1060,23 @@ export function AutomationBridge() {
       })();
     };
 
+    window.gimpshopAutomation = facade;
+    installManifestElement();
     window.addEventListener(AUTOMATION_COMMAND_EVENT, handleCommand);
 
     return () => {
       window.removeEventListener(AUTOMATION_COMMAND_EVENT, handleCommand);
       uninstallManifestElement();
 
-      if (window.gimpshopAutomation === api) {
+      if (window.gimpshopAutomation === facade) {
         delete window.gimpshopAutomation;
       }
+
+      // Anything still holding the facade now reports `detached` instead of
+      // reaching an implementation whose React tree is gone.
+      instanceRef.current = null;
     };
-  }, [editorCommandRegistry, runtime]);
+  }, []);
 
   return null;
 }
