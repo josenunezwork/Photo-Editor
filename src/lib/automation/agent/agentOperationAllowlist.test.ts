@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { AGENT_CAPABILITY_CATALOG_V1 } from './agentCapabilityCatalog';
 import {
@@ -40,6 +40,8 @@ describe('ADR 0010 operation-class vocabulary', () => {
       'layer-properties',
       'non-destructive-effects',
     ]);
+    expect(isAllowlistableOperationClassV1('layer-properties')).toBe(true);
+    expect(isAllowlistableOperationClassV1('non-destructive-effects')).toBe(true);
   });
 
   it('parses only known classes and never widens allowlistability', () => {
@@ -142,6 +144,7 @@ describe('allowlist grant/revoke/expiry state machine', () => {
     expect(isAgentOperationClassAllowlistedV1(state, 'non-destructive-effects', scopeAt(lastLiveMs))).toBe(true);
     expect(isAgentOperationClassAllowlistedV1(state, 'non-destructive-effects', scopeAt(lastLiveMs + 1))).toBe(false);
     expect(pruneAgentOperationAllowlistV1(state, lastLiveMs + 1).grants).toEqual([]);
+    expect(pruneAgentOperationAllowlistV1(state, lastLiveMs).grants).toHaveLength(1);
   });
 
   it('fails closed when the clock runs backwards past the grant instant', () => {
@@ -183,11 +186,43 @@ describe('receipt projection', () => {
 });
 
 describe('persistence prohibition', () => {
-  it('the module never touches durable browser storage APIs', () => {
-    // ADR 0010: grants are never persisted. The state carries a structural
-    // marker and the module has no storage imports; this guards the marker.
-    const state = createAgentOperationAllowlistV1('doc-1', 'run-1');
-    expect(state.durability).toBe('in-memory-session-only');
-    expect(state.authorityGranted).toBe(false);
+  it('never touches localStorage or indexedDB across a full grant→revoke→expire cycle (ADR 0010)', () => {
+    // ADR 0010: grants are never persisted. Instrumented storage globals
+    // record every read, write, and membership probe; the whole lifecycle
+    // must complete with zero touches.
+    const touches: string[] = [];
+    const recordingStorage = (name: string) =>
+      new Proxy(Object.create(null) as Record<string, unknown>, {
+        get: (_target, property) => {
+          touches.push(`${name}.${String(property)}`);
+          return () => undefined;
+        },
+        set: (_target, property) => {
+          touches.push(`${name}.${String(property)}=`);
+          return true;
+        },
+        has: (_target, property) => {
+          touches.push(`${name} in ${String(property)}`);
+          return false;
+        },
+      });
+    vi.stubGlobal('localStorage', recordingStorage('localStorage'));
+    vi.stubGlobal('indexedDB', recordingStorage('indexedDB'));
+    try {
+      const empty = createAgentOperationAllowlistV1('doc-1', 'run-1');
+      const granted = grantAgentOperationClassV1(empty, 'non-destructive-effects', clockAt(1_000));
+      if (!granted.granted) throw new Error('expected grant to succeed');
+      expect(isAgentOperationClassAllowlistedV1(granted.state, 'non-destructive-effects', scopeAt(2_000))).toBe(true);
+      expect(pruneAgentOperationAllowlistV1(granted.state, 2_000).grants).toHaveLength(1);
+      expect(revokeAgentOperationClassV1(granted.state, 'non-destructive-effects').grants).toEqual([]);
+      expect(expireAgentOperationAllowlistV1(granted.state, 'run-ended').grants).toEqual([]);
+      // The structural never-persist marker survives the whole cycle...
+      expect(granted.state.durability).toBe('in-memory-session-only');
+      expect(granted.state.authorityGranted).toBe(false);
+      // ...and no durable storage API was touched at any point.
+      expect(touches).toEqual([]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
