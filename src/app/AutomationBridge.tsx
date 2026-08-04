@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect } from 'react';
 
 import {
   AUTOMATION_LLM_TOOL_MANIFEST,
@@ -18,7 +18,12 @@ import {
   type AutomationValidationResult,
 } from '@/lib/automation/recipe/recipes';
 import {
+  automationCommandDescriptor,
+  type AutomationBridgeHandlerCommand,
+} from '@/lib/automation/recipe/commandManifest';
+import {
   parseAutomationCommand,
+  type AutomationPanelCommand,
   type AutomationCreateAndRunRecipeJsonPayload,
   type AutomationCreateAndRunRecipeJsonVariantsPayload,
   type AutomationCreateBlankDocumentPayload,
@@ -176,6 +181,35 @@ interface AutomationCommandDetail {
   command: string;
   id: string;
   payload?: unknown;
+}
+
+/**
+ * Handler table for every manifest entry routed to `bridge-handler`. Keyed by
+ * the manifest, so the DOM-event gateway can no longer drift from the declared
+ * command surface: a missing or extra key is a compile error.
+ */
+type AutomationBridgeCommandHandlers = {
+  [Command in AutomationBridgeHandlerCommand]: (
+    command: Extract<AutomationPanelCommand, { command: Command }>,
+  ) => unknown;
+};
+
+/**
+ * Table lookup that replaced the runtime `if/else` chain. The cast is confined
+ * here: the mapped type above already proves the key set matches the manifest,
+ * and the descriptor lookup in `handleCommand` proves the key is present.
+ */
+function runAutomationBridgeHandler(
+  handlers: AutomationBridgeCommandHandlers,
+  command: AutomationPanelCommand,
+): unknown {
+  const handler = (handlers as Record<string, ((value: AutomationPanelCommand) => unknown) | undefined>)[command.command];
+
+  if (!handler) {
+    throw new Error('Unsupported automation command.');
+  }
+
+  return handler(command);
 }
 
 declare global {
@@ -770,6 +804,28 @@ export function AutomationBridge() {
     window.gimpshopAutomation = api;
     installManifestElement();
 
+    // One handler per manifest entry whose dispatch route is `bridge-handler`.
+    // The mapped type is keyed by the manifest, so a new bridge-handler command
+    // does not compile until it has a handler here, and a handler for a command
+    // the manifest does not declare does not compile either.
+    const bridgeHandlers: AutomationBridgeCommandHandlers = {
+      'delete-custom-recipe': (command) => api.deleteCustomRecipe(command.id),
+      'get-creative-brief-example': () => api.getCreativeBriefExample(),
+      'get-manifest': () => api.getManifest(),
+      'get-prompt': () => api.getPrompt(),
+      'get-status': () => api.getStatus(),
+      'get-task-pack-command': (command) => api.getTaskPackCommand(command.id),
+      'import-recipe-json': (command) => api.importRecipeJson(command.json),
+      'list-editor-commands': (command) => api.listEditorCommands(command.request),
+      'list-recipes': () => api.listRecipes(),
+      'list-task-packs': () => api.listTaskPacks(),
+      'plan-creative-brief': (command) => api.planCreativeBrief(command.brief),
+      'preview-editor-command': (command) => api.previewEditorCommand(command.request),
+      'run-openai-mock-edit': (command) => runOpenAiMockEdit(command, 'dom-event'),
+      'run-project-batch': (command) => api.runProjectBatch(command),
+      'validate-recipe': (command) => api.validateRecipe(command.json),
+    };
+
     const handleCommand = (event: Event) => {
       if (!(event instanceof CustomEvent) || !isAutomationCommandDetail(event.detail)) {
         return;
@@ -786,57 +842,40 @@ export function AutomationBridge() {
             throw new Error(parsed.errors.join('\n'));
           }
           const command = parsed.command;
+          const descriptor = automationCommandDescriptor(command.command);
 
-          if (command.command === 'get-openai-edit-status' || command.command === 'run-openai-edit') {
-            throw new Error('Browser provider commands were removed. Use deterministic mock automation or the external Node CLI handoff.');
+          // Fail closed: a parsed command with no manifest descriptor has no
+          // declared transport and must not reach any executor.
+          if (!descriptor) {
+            throw new Error('Unsupported automation command.');
           }
 
-          const editorMutation = command.command === 'create-blank-document'
-            || command.command === 'open-image-data-url'
-            || command.command === 'create-and-run-recipe-json'
-            || command.command === 'create-and-run-recipe-json-variants'
-            || command.command === 'run-editor-command'
-            || command.command === 'run-recipe-by-id'
-            || command.command === 'run-recipe-json'
-            || command.command === 'run-ai-treatment-artifact'
-            || command.command === 'run-recipe-variants-by-id'
-            || command.command === 'run-recipe-json-variants'
-            || command.command === 'run-task-pack-by-id';
+          switch (descriptor.dispatch) {
+            case 'removed-provider':
+              throw new Error('Browser provider commands were removed. Use deterministic mock automation or the external Node CLI handoff.');
+            case 'runtime-session':
+              result = await withAutomationRuntimeSession((session) => executor.executeParsedCommandInSession(session, detail, 'dom-event'));
+              break;
+            case 'bridge-handler': {
+              // Keep synchronous handlers synchronous: read-only commands
+              // dispatched their result event in the same task before the table
+              // existed, and an unconditional await would defer that.
+              const handled = runAutomationBridgeHandler(bridgeHandlers, command);
 
-          if (editorMutation) {
-            result = await withAutomationRuntimeSession((session) => executor.executeParsedCommandInSession(session, detail, 'dom-event'));
-          } else if (command.command === 'list-recipes') {
-            result = api.listRecipes();
-          } else if (command.command === 'list-task-packs') {
-            result = api.listTaskPacks();
-          } else if (command.command === 'get-manifest') {
-            result = api.getManifest();
-          } else if (command.command === 'get-prompt') {
-            result = api.getPrompt();
-          } else if (command.command === 'get-status') {
-            result = api.getStatus();
-          } else if (command.command === 'list-editor-commands') {
-            result = api.listEditorCommands(command.request);
-          } else if (command.command === 'preview-editor-command') {
-            result = api.previewEditorCommand(command.request);
-          } else if (command.command === 'get-creative-brief-example') {
-            result = api.getCreativeBriefExample();
-          } else if (command.command === 'plan-creative-brief') {
-            result = api.planCreativeBrief(command.brief);
-          } else if (command.command === 'run-openai-mock-edit') {
-            result = await runOpenAiMockEdit(command, 'dom-event');
-          } else if (command.command === 'get-task-pack-command') {
-            result = api.getTaskPackCommand(command.id);
-          } else if (command.command === 'validate-recipe') {
-            result = api.validateRecipe(command.json);
-          } else if (command.command === 'import-recipe-json') {
-            result = api.importRecipeJson(command.json);
-          } else if (command.command === 'delete-custom-recipe') {
-            result = api.deleteCustomRecipe(command.id);
-          } else if (command.command === 'run-project-batch') {
-            result = await api.runProjectBatch(command);
-          } else {
-            throw new Error('Unsupported automation command.');
+              result = handled instanceof Promise ? await handled : handled;
+              break;
+            }
+            case 'window-api-only':
+              // Declared without a DOM-event name, so the gateway never serves it.
+              throw new Error('Unsupported automation command.');
+            default: {
+              // Closed-enum guard: a new manifest dispatch route must add a case.
+              const unhandled: never = descriptor;
+
+              void unhandled;
+
+              throw new Error('Unsupported automation command.');
+            }
           }
 
           window.dispatchEvent(new CustomEvent(AUTOMATION_RESULT_EVENT, {

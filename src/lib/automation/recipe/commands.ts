@@ -1,6 +1,7 @@
 import { errorMessage } from '@/lib/errors';
 import { isRecord } from '@/lib/guards';
 import { AUTOMATION_AGENT_COMMAND_EXAMPLES } from './recipes';
+import { automationCommandDescriptor } from './commandManifest';
 import { parseAiTreatmentPlanArtifact, type AiTreatmentPlanArtifact } from '../project/aiTreatmentPlan';
 import { automationCreativeBriefFromUnknown, type AutomationCreativeBrief } from './briefs';
 import type { AutomationRecipeVariables, AutomationVariantJob } from './recipes';
@@ -574,6 +575,16 @@ export function automationCommandExample(): string {
   return JSON.stringify(AUTOMATION_AGENT_COMMAND_EXAMPLES[0].command, null, 2);
 }
 
+/**
+ * Parses one agent command. The command surface is not re-declared here: the
+ * command name is resolved to its `AUTOMATION_COMMAND_MANIFEST` descriptor, and
+ * the descriptor's `payload` binding selects the branch below. Narrowing on the
+ * binding gives each branch exactly the command names it serves, so a manifest
+ * entry with no branch (or a branch with no manifest entry) is a compile error.
+ *
+ * The switch stays exhaustive and fail-closed on purpose: an unknown command
+ * has no descriptor and is rejected before any payload is read.
+ */
 export function parseAutomationCommand(value: unknown): { command: AutomationPanelCommand | null; errors: string[] } {
   const parsed = value;
 
@@ -584,184 +595,197 @@ export function parseAutomationCommand(value: unknown): { command: AutomationPan
   const errors: string[] = [];
   const payload = parsed.payload;
   const command = parsed.command;
+  const descriptor = automationCommandDescriptor(command);
 
-  if (
-    command === 'list-recipes'
-    || command === 'list-task-packs'
-    || command === 'get-creative-brief-example'
-    || command === 'get-manifest'
-    || command === 'get-openai-edit-status'
-    || command === 'get-prompt'
-    || command === 'get-status'
-  ) {
-    return { command: { command }, errors: [] };
+  if (!descriptor) {
+    return { command: null, errors: ['Unsupported agent command: ' + command] };
   }
 
-  if (command === 'get-task-pack-command' || command === 'run-task-pack-by-id') {
-    const id = taskPackIdFromUnknown(payload ?? parsed.id, command, errors);
-
-    return { command: id && errors.length === 0 ? { command, id } : null, errors };
-  }
-
-  if (command === 'list-editor-commands') {
-    const request = editorCommandListRequestFromUnknown(payload, errors);
-    return { command: errors.length === 0 ? { command, request } : null, errors };
-  }
-
-  if (command === 'preview-editor-command') {
-    const id = editorCommandIdFromUnknown(payload ?? parsed.id, command, errors);
-    return { command: id && errors.length === 0 ? { command, request: { id } } : null, errors };
-  }
-
-  if (command === 'run-editor-command') {
-    const request = editorCommandRunRequestFromUnknown(payload ?? parsed, errors);
-    return { command: request && errors.length === 0 ? { command, request } : null, errors };
-  }
-
-  if (command === 'create-blank-document') {
-    const document = createBlankDocumentFromUnknown(payload ?? parsed.document, errors);
-
-    return { command: document && errors.length === 0 ? { command, document } : null, errors };
-  }
-
-  if (command === 'open-image-data-url') {
-    const image = openImageDataUrlFromUnknown(payload ?? parsed.image, errors);
-
-    return { command: image && errors.length === 0 ? { command, image } : null, errors };
-  }
-
-  if (command === 'plan-creative-brief') {
-    const brief = creativeBriefFromUnknown(payload ?? parsed.brief, errors);
-
-    return { command: brief && errors.length === 0 ? { command, brief } : null, errors };
-  }
-
-  if (command === 'run-openai-edit' || command === 'run-openai-mock-edit') {
-    const request = runOpenAiEditFromUnknown(payload ?? parsed, errors, command);
-
-    return {
-      command: request && errors.length === 0
-        ? {
-          command,
-          ...(request.document === undefined ? {} : { document: request.document }),
-          includeImageContext: request.includeImageContext ?? true,
-          instruction: request.instruction,
-          ...(request.maxRounds === undefined ? {} : { maxRounds: request.maxRounds }),
-          ...(request.model === undefined ? {} : { model: request.model }),
-          ...(request.sourceImage === undefined ? {} : { sourceImage: request.sourceImage }),
-        }
-        : null,
-      errors,
-    };
-  }
-
-  if (command === 'create-and-run-recipe-json') {
-    const request = createAndRunRecipeJsonFromUnknown(payload, errors);
-
-    return {
-      command: request && errors.length === 0
-        ? { command, document: request.document, json: request.json, variables: request.variables ?? {} }
-        : null,
-      errors,
-    };
-  }
-
-  if (command === 'create-and-run-recipe-json-variants') {
-    const request = createAndRunRecipeJsonVariantsFromUnknown(payload, errors);
-
-    return {
-      command: request && errors.length === 0
-        ? { command, document: request.document, jobs: request.jobs, json: request.json }
-        : null,
-      errors,
-    };
-  }
-
-  if (command === 'delete-custom-recipe') {
-    const id = recipeIdFromUnknown(payload ?? parsed.id, command, errors);
-
-    return { command: id && errors.length === 0 ? { command, id } : null, errors };
-  }
-
-  if (command === 'run-recipe-by-id') {
-    const id = recipeIdFromUnknown(payload ?? parsed.id, command, errors);
-    const variables = variablesFromUnknown(isRecord(payload) ? payload.variables : isRecord(parsed) ? parsed.variables : undefined, errors, 'variables');
-
-    return { command: id && errors.length === 0 ? { command, id, variables } : null, errors };
-  }
-
-  if (command === 'run-recipe-json') {
-    const source = isRecord(payload) ? payload : parsed;
-    const recipeSource = isRecord(source) && source.json !== undefined
-      ? source.json
-      : looksLikeRecipe(payload)
-        ? payload
-        : undefined;
-    const json = recipeJsonFromUnknown(recipeSource);
-
-    if (!json) {
-      errors.push('run-recipe-json requires payload.json or payload as recipe JSON.');
+  switch (descriptor.payload) {
+    case 'not-parseable': {
+      // Window-API-only methods have no command name, so this branch is only
+      // reachable if a manifest entry gains one without gaining a parser.
+      return { command: null, errors: ['Unsupported agent command: ' + command] };
     }
 
-    const variables = variablesFromUnknown(isRecord(source) ? source.variables : undefined, errors, 'variables');
-
-    return { command: json && errors.length === 0 ? { command, json, variables } : null, errors };
-  }
-
-  if (command === 'run-ai-treatment-artifact') {
-    const request = runAiTreatmentArtifactFromUnknown(payload, errors);
-    return { command: request && errors.length === 0 ? { command, artifact: request.artifact } : null, errors };
-  }
-
-  if (command === 'run-recipe-variants-by-id') {
-    const source = isRecord(payload) ? payload : parsed;
-    const id = recipeIdFromUnknown(source, command, errors);
-    const jobs = jobsFromUnknown(isRecord(source) ? source.jobs : undefined, errors);
-
-    return { command: id && errors.length === 0 ? { command, id, jobs } : null, errors };
-  }
-
-  if (command === 'run-recipe-json-variants') {
-    const source = isRecord(payload) ? payload : parsed;
-    const json = recipeJsonFromUnknown(isRecord(source) ? source.json : undefined);
-
-    if (!json) {
-      errors.push('run-recipe-json-variants requires payload.json.');
+    case 'none': {
+      return { command: { command: descriptor.command }, errors: [] };
     }
 
-    const jobs = jobsFromUnknown(isRecord(source) ? source.jobs : undefined, errors);
+    case 'task-pack-id': {
+      const id = taskPackIdFromUnknown(payload ?? parsed.id, command, errors);
 
-    return { command: json && errors.length === 0 ? { command, jobs, json } : null, errors };
-  }
-
-  if (command === 'run-project-batch') {
-    const request = runProjectBatchFromUnknown(payload, errors);
-
-    return {
-      command: request && errors.length === 0
-        ? {
-          command,
-          ...(request.idempotencyKey === undefined ? {} : { idempotencyKey: request.idempotencyKey }),
-          projectId: request.projectId,
-          recipe: request.recipe,
-          variables: request.variables,
-        }
-        : null,
-      errors,
-    };
-  }
-
-  if (command === 'import-recipe-json' || command === 'validate-recipe') {
-    const json = recipeJsonFromUnknown(payload ?? parsed.json);
-
-    if (!json) {
-      errors.push(command + ' requires a recipe JSON payload.');
+      return { command: id && errors.length === 0 ? { command: descriptor.command, id } : null, errors };
     }
 
-    return { command: json && errors.length === 0 ? { command, json } : null, errors };
-  }
+    case 'editor-command-list': {
+      const request = editorCommandListRequestFromUnknown(payload, errors);
+      return { command: errors.length === 0 ? { command: descriptor.command, request } : null, errors };
+    }
 
-  return { command: null, errors: ['Unsupported agent command: ' + command] };
+    case 'editor-command-preview': {
+      const id = editorCommandIdFromUnknown(payload ?? parsed.id, command, errors);
+      return { command: id && errors.length === 0 ? { command: descriptor.command, request: { id } } : null, errors };
+    }
+
+    case 'editor-command-run': {
+      const request = editorCommandRunRequestFromUnknown(payload ?? parsed, errors);
+      return { command: request && errors.length === 0 ? { command: descriptor.command, request } : null, errors };
+    }
+
+    case 'blank-document': {
+      const document = createBlankDocumentFromUnknown(payload ?? parsed.document, errors);
+
+      return { command: document && errors.length === 0 ? { command: descriptor.command, document } : null, errors };
+    }
+
+    case 'image-data-url': {
+      const image = openImageDataUrlFromUnknown(payload ?? parsed.image, errors);
+
+      return { command: image && errors.length === 0 ? { command: descriptor.command, image } : null, errors };
+    }
+
+    case 'creative-brief': {
+      const brief = creativeBriefFromUnknown(payload ?? parsed.brief, errors);
+
+      return { command: brief && errors.length === 0 ? { command: descriptor.command, brief } : null, errors };
+    }
+
+    case 'openai-edit': {
+      const request = runOpenAiEditFromUnknown(payload ?? parsed, errors, descriptor.command);
+
+      return {
+        command: request && errors.length === 0
+          ? {
+            command: descriptor.command,
+            ...(request.document === undefined ? {} : { document: request.document }),
+            includeImageContext: request.includeImageContext ?? true,
+            instruction: request.instruction,
+            ...(request.maxRounds === undefined ? {} : { maxRounds: request.maxRounds }),
+            ...(request.model === undefined ? {} : { model: request.model }),
+            ...(request.sourceImage === undefined ? {} : { sourceImage: request.sourceImage }),
+          }
+          : null,
+        errors,
+      };
+    }
+
+    case 'create-and-run-recipe-json': {
+      const request = createAndRunRecipeJsonFromUnknown(payload, errors);
+
+      return {
+        command: request && errors.length === 0
+          ? { command: descriptor.command, document: request.document, json: request.json, variables: request.variables ?? {} }
+          : null,
+        errors,
+      };
+    }
+
+    case 'create-and-run-recipe-json-variants': {
+      const request = createAndRunRecipeJsonVariantsFromUnknown(payload, errors);
+
+      return {
+        command: request && errors.length === 0
+          ? { command: descriptor.command, document: request.document, jobs: request.jobs, json: request.json }
+          : null,
+        errors,
+      };
+    }
+
+    case 'recipe-id': {
+      const id = recipeIdFromUnknown(payload ?? parsed.id, command, errors);
+
+      return { command: id && errors.length === 0 ? { command: descriptor.command, id } : null, errors };
+    }
+
+    case 'recipe-id-variables': {
+      const id = recipeIdFromUnknown(payload ?? parsed.id, command, errors);
+      const variables = variablesFromUnknown(isRecord(payload) ? payload.variables : isRecord(parsed) ? parsed.variables : undefined, errors, 'variables');
+
+      return { command: id && errors.length === 0 ? { command: descriptor.command, id, variables } : null, errors };
+    }
+
+    case 'recipe-json-variables': {
+      const source = isRecord(payload) ? payload : parsed;
+      const recipeSource = isRecord(source) && source.json !== undefined
+        ? source.json
+        : looksLikeRecipe(payload)
+          ? payload
+          : undefined;
+      const json = recipeJsonFromUnknown(recipeSource);
+
+      if (!json) {
+        errors.push('run-recipe-json requires payload.json or payload as recipe JSON.');
+      }
+
+      const variables = variablesFromUnknown(isRecord(source) ? source.variables : undefined, errors, 'variables');
+
+      return { command: json && errors.length === 0 ? { command: descriptor.command, json, variables } : null, errors };
+    }
+
+    case 'ai-treatment-artifact': {
+      const request = runAiTreatmentArtifactFromUnknown(payload, errors);
+      return { command: request && errors.length === 0 ? { command: descriptor.command, artifact: request.artifact } : null, errors };
+    }
+
+    case 'recipe-id-jobs': {
+      const source = isRecord(payload) ? payload : parsed;
+      const id = recipeIdFromUnknown(source, command, errors);
+      const jobs = jobsFromUnknown(isRecord(source) ? source.jobs : undefined, errors);
+
+      return { command: id && errors.length === 0 ? { command: descriptor.command, id, jobs } : null, errors };
+    }
+
+    case 'recipe-json-jobs': {
+      const source = isRecord(payload) ? payload : parsed;
+      const json = recipeJsonFromUnknown(isRecord(source) ? source.json : undefined);
+
+      if (!json) {
+        errors.push('run-recipe-json-variants requires payload.json.');
+      }
+
+      const jobs = jobsFromUnknown(isRecord(source) ? source.jobs : undefined, errors);
+
+      return { command: json && errors.length === 0 ? { command: descriptor.command, jobs, json } : null, errors };
+    }
+
+    case 'project-batch': {
+      const request = runProjectBatchFromUnknown(payload, errors);
+
+      return {
+        command: request && errors.length === 0
+          ? {
+            command: descriptor.command,
+            ...(request.idempotencyKey === undefined ? {} : { idempotencyKey: request.idempotencyKey }),
+            projectId: request.projectId,
+            recipe: request.recipe,
+            variables: request.variables,
+          }
+          : null,
+        errors,
+      };
+    }
+
+    case 'recipe-json': {
+      const json = recipeJsonFromUnknown(payload ?? parsed.json);
+
+      if (!json) {
+        errors.push(command + ' requires a recipe JSON payload.');
+      }
+
+      return { command: json && errors.length === 0 ? { command: descriptor.command, json } : null, errors };
+    }
+
+    default: {
+      // Closed-enum guard: adding a payload binding to the manifest without a
+      // branch above stops compiling here instead of silently failing at runtime.
+      const unhandled: never = descriptor;
+
+      void unhandled;
+
+      return { command: null, errors: [...errors, 'Unsupported agent command: ' + command] };
+    }
+  }
 }
 
 export function parseAutomationCommandJson(text: string): { command: AutomationPanelCommand | null; errors: string[] } {
