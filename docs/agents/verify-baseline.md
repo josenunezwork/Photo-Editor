@@ -1,0 +1,75 @@
+# Playbook: failure triage & baseline reproduction
+
+For any coding agent (Codex, Claude, or other) confronted with a failing test, a "known flake"
+claim, or a regression of unclear origin. The one rule everything below serves:
+
+> **Never attribute a failure — to yourself, to `main`, or to "flakiness" — without reproducing
+> it at a known baseline.** A flake claim without a baseline repro is an opinion.
+> (IMP12 proved both directions: one lane's "known flake" was unreproducible at its own commit;
+> another lane's report was genuine and reproducible at baseline.)
+
+## 1. Baseline procedure
+
+1. Record the exact failing command and its full output first.
+2. Take your changes out of the picture:
+   - Uncommitted work: `git stash`, rerun the exact command, `git stash pop`.
+   - A claim about some commit: check that SHA out in a **throwaway worktree**
+     (`git worktree add /tmp/repro <sha>`) and rerun there — never trust the claim's own words.
+3. Compare like with like: same command, same config, same port, same worker count.
+4. Verdict must state: *reproduces at baseline — yes/no*, the exact commands, pass/fail counts,
+   and wall-clock time for both runs.
+
+**Timing is behavior.** Record suite duration in both runs. A change that turns a 1.4 m spec file
+into 3.3 m is a regression even when everything passes (IMP13: one readiness poll inserted after a
+main-thread-saturating click did exactly that, and flaked a drift-sensitive spec).
+
+## 2. Attributing a regression between co-resident changes
+
+When two changes share the tree and something broke, do a **three-way A/B**:
+
+1. clean baseline (stash everything) — run twice if timing matters;
+2. change 1 only;
+3. change 1 + change 2.
+
+Whichever step first shows the failure owns it. This is mechanical and beats reasoning about
+which change "couldn't possibly" matter.
+
+## 3. Diagnosing "passes alone, fails in suite" (vitest)
+
+The vitest pool isolates files, so this pattern is almost never shared state — it is
+**worker-contention timing** hitting actionability windows. The failure's DOM dump usually names
+the mechanism directly (an open dialog, a disabled control):
+
+- **Disabled-click swallow** — `findBy*` proves presence, not actionability; `userEvent` silently
+  no-ops on a `disabled` control. Wait for `disabled === false` before every busy-gated click.
+  Watch for labels that flip one commit before the enabling flag does.
+- **Radix aria-hidden** — open dialogs aria-hide the background, so `queryByRole(...) → null` can
+  pass *spuriously* while async work is still pending. Wait on `ByText` (ignores aria-hidden)
+  terminal copy instead.
+- **Too-short async timeouts under contention** — the project raises testing-library's
+  `asyncUtilTimeout` in `src/test/setup.ts`; don't reintroduce per-test 1 s waits.
+
+**Repro tool:** a seeded shuffle turns a rotating flake into a per-seed deterministic battery:
+
+```
+npx vitest run <path> --sequence.shuffle --sequence.seed=<N>
+```
+
+Run several seeds red before the fix and the same seeds green after.
+
+## 4. Playwright-specific ground rules
+
+- The Playwright `webServer` is `npm run dev` — **editing the tree while a suite runs lets HMR
+  reload the app mid-suite and manufactures phantom failures.** Hold all edits until the run
+  finishes; discard any baseline captured while the tree was being edited.
+- A failure that reproduces on clean `main` under *new timing* is a **latent prior bug
+  surfacing**, not noise — fix it at its root (IMP13: a spec booting outside the shared bridge
+  gate failed only once a lazy chunk changed arrival timing).
+- See [e2e-discipline.md](e2e-discipline.md) for suite names, ports, and wait rules.
+
+## 5. Reporting
+
+State plainly: what failed, whether it reproduces at baseline (with the commands), which A/B step
+owns it, the mechanism if diagnosed, and what you did about it. If you *didn't* fix something you
+found (a misclassification, an owner-level call), say so explicitly rather than silently skipping
+it — surfacing unfixed findings is part of the job.

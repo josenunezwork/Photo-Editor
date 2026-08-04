@@ -746,6 +746,7 @@ supabase/      migrations, pgTAP tests, Edge Functions, local function config
 - [GIMP_ALGORITHMS.md](./GIMP_ALGORITHMS.md) — authoritative math reference for the GIMP/GEGL ops.
 - [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) — contributor map of model, state, rendering, UI, file IO.
 - [docs/USER_GUIDE.md](./docs/USER_GUIDE.md) — editor walkthrough, workflows, and shortcuts.
+- [docs/agents/](./docs/agents/verify-baseline.md) — shared agent playbooks: [failure triage](./docs/agents/verify-baseline.md), [bundle audit](./docs/agents/bundle-audit.md), [e2e discipline](./docs/agents/e2e-discipline.md), [spec authoring](./docs/agents/spec-authoring.md).
 - [docs/CAPABILITY_MATRIX.md](./docs/CAPABILITY_MATRIX.md) — current shipped, gated, unsupported, and proposed workflow boundaries.
 - [docs/DATABASE_ARCHITECTURE.md](./docs/DATABASE_ARCHITECTURE.md) — hosted schema, admission invariants, RLS, and billing flow.
 - [docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md) — deployment entry point: the free static-only track and a hand-off to the hosted runbook.
