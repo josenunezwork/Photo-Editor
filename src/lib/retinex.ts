@@ -118,6 +118,43 @@ function approxGaussianBlur(src: Float32Array, w: number, h: number, sigma: numb
 }
 
 /**
+ * Alpha-weighted ("normalised convolution") surround: blur the premultiplied
+ * channel and the weight plane with the same kernel, then divide.
+ *
+ * A plain blur of raw RGB lets the arbitrary colour stored under `alpha === 0`
+ * pixels bleed into the illumination estimate of nearby *opaque* ones, and with
+ * the coarse default scale (σ = 250) that contamination reaches far inside the
+ * visible region. Dividing by the blurred weight rebuilds each surround from
+ * visible neighbours only.
+ *
+ * Where the whole neighbourhood is transparent the surround is undefined; the
+ * division would blow up, and those pixels' results are discarded downstream
+ * anyway (`simplestColorBalance` passes their original bytes through). Clamping
+ * the divisor keeps the arithmetic finite without inventing a value that any
+ * visible pixel can see.
+ */
+const MIN_SURROUND_WEIGHT = 1e-4;
+
+/**
+ * `blurredWeight` is the alpha plane blurred at this scale. It does not depend
+ * on the channel, so callers blur it once per sigma and reuse it across R, G,
+ * and B rather than paying for it three times.
+ */
+function alphaWeightedSurround(
+  premultiplied: Float32Array,
+  blurredWeight: Float32Array,
+  w: number,
+  h: number,
+  sigma: number,
+): Float32Array {
+  const blurred = approxGaussianBlur(premultiplied, w, h, sigma);
+  for (let p = 0; p < blurred.length; p += 1) {
+    blurred[p] /= Math.max(blurredWeight[p], MIN_SURROUND_WEIGHT);
+  }
+  return blurred;
+}
+
+/**
  * Per-channel "simplest colour balance": clip `clipPct`% of each tail (over the
  * opaque pixels) and stretch to [0,255]. Degenerate (flat) channels fall back to
  * the original bytes so a textureless image is left unchanged. Writes into `out`.
@@ -220,23 +257,50 @@ export function multiScaleRetinex(img: RetinexImage, options: RetinexOptions = {
   const clip = Math.max(0, Math.min(20, options.clip ?? 1));
   const n = width * height;
 
-  // Split channels to float.
+  // Split channels to float, and note whether any pixel is even partly
+  // transparent. A fully opaque layer — the overwhelmingly common case — has an
+  // all-ones weight plane, where normalised convolution is the identity, so it
+  // skips both the extra blur per scale and the divide.
   const chan: Float32Array[] = [new Float32Array(n), new Float32Array(n), new Float32Array(n)];
+  let fullyOpaque = true;
   for (let p = 0; p < n; p += 1) {
     const i = p * 4;
     chan[0][p] = data[i];
     chan[1][p] = data[i + 1];
     chan[2][p] = data[i + 2];
+    if (data[i + 3] !== 255) fullyOpaque = false;
   }
 
-  // Multi-scale retinex per channel (log domain), accumulate.
+  // The alpha plane and its per-scale blurs are channel-independent, so they are
+  // computed once here instead of once per channel.
+  let weight: Float32Array | null = null;
+  let blurredWeights: Float32Array[] | null = null;
+  if (!fullyOpaque) {
+    weight = new Float32Array(n);
+    for (let p = 0; p < n; p += 1) weight[p] = data[p * 4 + 3] / 255;
+    blurredWeights = scales.map((sigma) => approxGaussianBlur(weight!, width, height, sigma));
+  }
+
+  // Multi-scale retinex per channel (log domain), accumulate. `logI` stays the
+  // pixel's own value rather than a neighbourhood estimate, so it needs no
+  // alpha weighting — transparent pixels' results are discarded downstream.
   const msr: Float32Array[] = [new Float32Array(n), new Float32Array(n), new Float32Array(n)];
   const invN = 1 / scales.length;
   for (let c = 0; c < 3; c += 1) {
     const logI = new Float32Array(n);
     for (let p = 0; p < n; p += 1) logI[p] = Math.log(chan[c][p] + 1);
-    for (const sigma of scales) {
-      const blur = approxGaussianBlur(chan[c], width, height, sigma);
+
+    let premultiplied: Float32Array | null = null;
+    if (weight) {
+      premultiplied = new Float32Array(n);
+      for (let p = 0; p < n; p += 1) premultiplied[p] = chan[c][p] * weight[p];
+    }
+
+    for (let s = 0; s < scales.length; s += 1) {
+      const sigma = scales[s];
+      const blur = premultiplied && blurredWeights
+        ? alphaWeightedSurround(premultiplied, blurredWeights[s], width, height, sigma)
+        : approxGaussianBlur(chan[c], width, height, sigma);
       for (let p = 0; p < n; p += 1) {
         msr[c][p] += (logI[p] - Math.log(blur[p] + 1)) * invN;
       }

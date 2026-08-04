@@ -111,6 +111,48 @@ describe('multiScaleRetinex', () => {
     expect(out.data[3]).toBe(0);
   });
 
+  it('keeps the hidden RGB of transparent pixels out of the surround', () => {
+    // A bright opaque block beside a transparent block. The transparent block's
+    // hidden RGB is the only difference between the two images, so any effect it
+    // has on the *opaque* output is illumination bleeding through the Gaussian
+    // surround — the defect normalised convolution exists to remove.
+    const W = 48;
+    const H = 24;
+    const build = (hidden: number) => makeImage(W, H, (x, y) => {
+      if (x >= W / 2) return [hidden, hidden, hidden, 0];
+      const v = (Math.floor(x / 3) + Math.floor(y / 3)) % 2 === 0 ? 70 : 150;
+      return [v, v, v, 255];
+    });
+
+    const dark = multiScaleRetinex(build(0));
+    const light = multiScaleRetinex(build(255));
+
+    for (let y = 0; y < H; y += 1) {
+      for (let x = 0; x < W / 2; x += 1) {
+        const i = (y * W + x) * 4;
+        expect(dark.data[i]).toBe(light.data[i]);
+        expect(dark.data[i + 1]).toBe(light.data[i + 1]);
+        expect(dark.data[i + 2]).toBe(light.data[i + 2]);
+      }
+    }
+  });
+
+  it('leaves a fully opaque image byte-identical to the unweighted surround', () => {
+    // The opaque fast path must be exactly the original computation, not merely
+    // close to it: an all-ones weight plane makes normalised convolution the
+    // identity, and MSRCR output is pinned by callers' expectations. These bytes
+    // were captured from the implementation that predates alpha weighting.
+    const img = makeImage(8, 4, (x, y) => {
+      const v = (x * 29 + y * 71) % 256;
+      return [v, (v * 3) % 256, (v * 7) % 256, 255];
+    });
+    const out = multiScaleRetinex(img);
+    expect(Array.from(out.data.slice(0, 32))).toEqual([
+      0, 0, 0, 255, 181, 209, 246, 255, 197, 242, 228, 255, 205, 170, 207, 255,
+      219, 211, 180, 255, 230, 241, 253, 255, 239, 183, 242, 255, 247, 214, 225, 255,
+    ]);
+  });
+
   it('is deterministic', () => {
     const build = () => makeImage(40, 28, (x, y) => [(x * 6) % 256, (y * 7) % 256, ((x + y) * 4) % 256, 255]);
     const a = multiScaleRetinex(build());

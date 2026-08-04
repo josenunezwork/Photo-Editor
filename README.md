@@ -160,7 +160,8 @@ the real thing, and the interesting engineering is underneath:
     similarity, accelerated with per-displacement **integral images** so full-resolution NLM is tractable.
   - **Retinex** = **MSRCR** (Jobson, Rahman & Woodell, 1997 — the NASA Retinex): multi-scale log-domain
     reflectance recovery lifts shadow detail and neutralises colour casts (big surround via a 3×-box
-    fast-Gaussian approximation).
+    fast-Gaussian approximation, alpha-weighted so hidden RGB under transparent pixels cannot skew the
+    illumination estimate of visible neighbours).
   - **Edge-Preserving Smooth** = **Perona–Malik anisotropic diffusion** (1990): a nonlinear PDE whose
     conductance stops diffusion at edges, so flat regions denoise while boundaries stay crisp.
   - **Ink Sketch** = **XDoG** (Winnemöller et al., 2012): a sharpened, soft-thresholded difference of
