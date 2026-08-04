@@ -5335,6 +5335,57 @@ redesign); roving arrows for all hub grids (L, new interaction model); panel-pri
 an editing demo; S4 CTA covers the funnel); merging grid filter INTO header search (different
 behaviors); Radix-Dialog cull conversion (deliberate non-Radix architecture).
 
+## IMP11 — Legible Agent Runs: harness & UI parity with coding agents (2026-08-03)  ✅
+
+**Goal:** close the legibility/steerability gap between the Agent Run harness and best-in-class coding
+agents (streaming, visible narration, preview-before-apply, self-verification, real trust graduation,
+run history) without relaxing any consent/witness/receipt safety machinery. Design assessment → 7
+features → 3 waves (6 parallel wave-1 lanes in `.claude/worktrees/imp11-{a–f}`, solo wave-2
+integration lane `g`, wave-3 e2e/docs lanes `h`/`i`). Zero merge conflicts across 9 lanes / 16 agents.
+
+**Shipped (all behind `__LOCAL_AGENT_RUNS__`; ADRs 0009/0010 landed first per session-hygiene rule):**
+- ✅ **ADR 0009 wire additions** — sanitized 280-char display-only `intent` ("Agent says"), opaque
+  ≤1 KiB `expectation`, consented 500-char operator-feedback turns; narration rejected inside
+  executable args; receipt-redaction proven at every level (`agentRunProtocol/ProviderTurn/
+  ExecutionPolicy/Conversation`, companion tests).
+- ✅ **Bounded NDJSON streaming** — closed 64-event grammar (status/intent-delta/proposal/terminal),
+  malformed streams fail closed into sent-or-may-have-been-sent; blocking JSON remains fallback.
+- ✅ **Visual diff** — alpha-aware changed-pixel mask + heatmap rasters (`agentCheckpointDiffImage`,
+  `canvasPort.checkpointDiffImage`) and `AgentDiffViewer` (side-by-side/wipe/onion/heatmap, keyboard
+  wipe, humanized parameter-delta captions) replacing the static two-up in result reviews.
+- ✅ **Outcome assertions** — closed expectation grammar over the existing inspection/diff metric
+  vocabulary + zero-authority evaluator (`agentOutcomeAssertion`); advisory Matched/Did-not-match/
+  Not-verifiable badges; failed expectation on a milestone-deferred mutation auto-undoes through the
+  checked path and surfaces for attention.
+- ✅ **Preview-before-apply + strength variants** — `proposalPreviewCoordinator` renders uncommitted
+  disposable-branch previews for the closed non-destructive families; 50/100/150% variants via the
+  contact-sheet surface; selection only swaps the reviewed proposal (goal proofs unchanged —
+  a scaled value that no longer proves against the goal text is rejected fail-closed at Approve).
+- ✅ **ADR 0010 session operation allowlists** — session/document-scoped grants for exactly two
+  non-destructive classes make the trust dial's Review-At-Milestones reachable; per-mutation
+  checkpoints/witnesses unchanged; batched Keep/Undo milestone review; destructive/selection/
+  spatial/export always review-every-change; grants never persisted, never in receipts.
+- ✅ **Run history + telemetry** — `gimpshop-agent-run-history` IndexedDB (LRU 50, redacted receipt +
+  local-only goal text, delete/clear), `AgentRunHistoryPanel` with Use-as-New-Goal (drafts only);
+  live budget meter (turns/edits/observations/elapsed) + provider-latency in journal view; no cost claims.
+- ✅ **Steering without teardown** — Reject-with-feedback rides an ordinary consented turn; teardown
+  action renamed **Start Over**; segment-consent disclosure names the typed-feedback clause.
+- ✅ **Wave 3** — +9 real-browser agent-run specs (43 passing, mocked companion, real clicks/keys);
+  AUTOMATION/ARCHITECTURE/CAPABILITY_MATRIX/CHANGELOG updated; manifests regenerated.
+
+**Real-browser defects caught by the e2e lane and fixed on main (invisible to jsdom):** (1) preview's
+transient reverted branch tripped the document-identity watcher and cleared the live run — fixed with
+a workspace-owned transient-branch suppression ref + fail-closed post-settle identity recheck;
+(2) diff-viewer arrow keys leaked to the canvas nudge handler — fixed by adding the
+`data-automation-workspace-host` keyboard boundary to the Agent Run root section. Both former
+`test.fixme` contract specs now run.
+
+**Known deliberate limits (owner calls for a later round):** diff-metric-only expectations read
+Not-verifiable on the immediate result card (result review does not consume the one-use
+checkpoint-diff wire capability); non-100% strength variants of goal-bound values are rejected at
+Approve by the literal goal proof (would need copy nudging a goal edit); streaming is transport-only
+legibility (live-evaluation turns stay blocking).
+
 ---
 ---
 ### Algorithm portfolio (PT7–PT39 summary)
