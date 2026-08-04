@@ -171,6 +171,7 @@ import {
   ProposalPreviewControls,
   StrengthVariantSheet,
 } from "./runWorkspace/ProposalPreviewControls";
+import { RunReceiptTail } from "./runWorkspace/RunReceiptTail";
 import {
   OutcomeVerdictBadge,
   expectationSummaryLine,
@@ -181,7 +182,6 @@ import {
   STREAM_STAGE_COPY,
   fixedFailureCode,
   localMutationDetail,
-  receiptHeading,
   statusMessage,
 } from "./runWorkspace/copy";
 import { AgentRunSettingsDisclosure } from "./runWorkspace/AgentRunSettingsDisclosure";
@@ -5290,105 +5290,17 @@ export function AgentRunWorkspace({
               ) : null}
             </>
           ) : null}
-          {runReceipt && hasRunReceipt ? (
-            <section
-              aria-label="Run receipt handoff"
-              className="mt-2 rounded border border-border bg-panel p-2"
-            >
-              <p className="text-[11px] text-secondary">
-                Local, bounded handoff: {runReceipt.journal.length} journal
-                entries and {runReceipt.inspections.length} numeric
-                inspections. It is not saved to Jobs.
-              </p>
-              <div className="mt-1 grid grid-cols-2 gap-1">
-                <button
-                  className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-[11px] text-primary hover:bg-hover disabled:opacity-45"
-                  disabled={receiptCopyBusy}
-                  onClick={() => void copyRunReceipt()}
-                  type="button"
-                >
-                  {receiptCopyBusy
-                    ? "Copying Run Receipt…"
-                    : "Copy Run Receipt"}
-                </button>
-                <button
-                  className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-[11px] text-primary hover:bg-hover"
-                  onClick={downloadRunReceipt}
-                  type="button"
-                >
-                  Download Run Receipt
-                </button>
-              </div>
-              {receiptFeedback ? (
-                <p className="mt-1 text-[10px] text-muted" role="status">
-                  {receiptFeedback}
-                </p>
-              ) : null}
-            </section>
-          ) : null}
-          {fullRawJournal.length > 0 ? (
-            <ol
-              aria-label="Full bounded Agent Run journal"
-              className="mt-2 space-y-1 border-t border-border pt-2 text-[10px] text-muted"
-            >
-              {fullRawJournal.map((entry, index) => (
-                <li
-                  className="rounded border border-border bg-panel px-2 py-1.5 text-secondary"
-                  key={`${entry.turn}-${entry.kind}-${index}`}
-                >
-                  <span className="font-medium text-primary">
-                    Turn {entry.turn} · {entry.kind} · {entry.tool}
-                  </span>
-                  <span className="mt-0.5 block">
-                    {entry.outcome} · {entry.sideEffect} · revision{" "}
-                    {entry.revisionBefore} → {entry.revisionAfter} ·{" "}
-                    {entry.summaryCode}
-                    {entry.errorCode ? ` · ${entry.errorCode}` : ""}
-                  </span>
-                </li>
-              ))}
-            </ol>
-          ) : null}
-          {fullRawJournal.length > 0 &&
-          telemetryLive &&
-          telemetryLive.provider.requestCount > 0 ? (
-            <p
-              className="numeric mt-1 text-[10px] text-muted"
-              data-testid="agent-run-provider-latency"
-            >
-              Provider requests {telemetryLive.provider.requestCount} · last{" "}
-              {telemetryLive.provider.lastLatencyMs ?? 0} ms · max{" "}
-              {telemetryLive.provider.maxLatencyMs} ms
-            </p>
-          ) : null}
-          {timeline.length > 0 ? (
-            <ol
-              aria-label="Agent Run receipts"
-              className="mt-2 space-y-1 border-t border-border pt-2 text-[10px] text-muted"
-            >
-              {timeline.map((entry, index) => (
-                <li
-                  className={
-                    "rounded border px-2 py-1.5 " +
-                    (entry.outcome === "failed"
-                      ? "border-danger/60 bg-danger/10 text-primary"
-                      : entry.outcome === "rejected"
-                        ? "border-yellow-400/30 bg-yellow-400/10 text-yellow-100"
-                        : "border-border bg-panel text-secondary")
-                  }
-                  key={index}
-                >
-                  <span className="font-medium text-primary">
-                    {entry.turn ? "Turn " + entry.turn + " · " : ""}
-                    {receiptHeading(entry)}
-                  </span>
-                  <span className="mt-0.5 block">
-                    {entry.detail ?? statusMessage(entry.code)}
-                  </span>
-                </li>
-              ))}
-            </ol>
-          ) : null}
+          <RunReceiptTail
+            copyBusy={receiptCopyBusy}
+            feedback={receiptFeedback}
+            hasReceipt={hasRunReceipt}
+            journal={fullRawJournal}
+            onCopy={copyRunReceipt}
+            onDownload={downloadRunReceipt}
+            receipt={runReceipt}
+            telemetry={telemetryLive}
+            timeline={timeline}
+          />
         </div>
       ) : null}
       {agentRunSettings}
