@@ -5388,6 +5388,17 @@ held; IMP11 is not the driver. The ~220 kB total overage comes from earlier feat
 (`4a7e6ec` era). Owner decision required: raise the budget constants with justification, or schedule
 a chunk-splitting round (the op-registry chunk split deferred in IMP5 is the standing candidate).
 
+**Quality pass (2026-08-04, ✅):** five-reviewer /simplify sweep (reuse/simplification/efficiency/
+altitude/tests) over the round diff → ~45 findings applied across 3 fix lanes, all behavior-preserving
+and fingerprint-pinned (digest domains proven byte-identical before/after the hoist). Highlights: the
+response-correlation digest now lives once in the protocol; run-boundary/preview ladders extracted;
+the transient-branch suppression ref replaced by the store's `automationDocumentIsolationActive`
+predicate (now also covers the candidate path); nudge guard honors `defaultPrevented`; receipt builds
+memoized off the stream/tick render path; unused mask raster opt-in; decode-free LRU eviction; shared
+`agentProposalHumanization`; ~160 lines of test boilerplate consolidated + boundary tests added.
+Deferred with a task chip: consolidating the triplicated IndexedDB envelope (cross-subsystem).
+Post-pass state: 479 test files / 5,813 tests, 76+45 Playwright, build green.
+
 **Known deliberate limits (owner calls for a later round):** diff-metric-only expectations read
 Not-verifiable on the immediate result card (result review does not consume the one-use
 checkpoint-diff wire capability); non-100% strength variants of goal-bound values are rejected at
