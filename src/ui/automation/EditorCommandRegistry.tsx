@@ -42,7 +42,7 @@ export interface EditorCommandRegistrationOptions {
   readonly surfaceScope?: EditorCommandSurfaceScope;
 }
 
-interface EditorCommandRegistryValue {
+export interface EditorCommandRegistryValue {
   /**
    * Legacy identity-guarded release kept for callers that still pair
    * `registerCommands`/`clearCommands`. Prefer the `release()` handle returned
