@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, render } from '@testing-library/react';
-import { useLayoutEffect } from 'react';
+import { StrictMode, useLayoutEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -159,6 +159,16 @@ describe('AutomationBridge installation', () => {
 
     removeAttribute.mockRestore();
     removeChild.mockRestore();
+  });
+
+  it('survives the StrictMode setup → cleanup → setup remount the dev build performs', () => {
+    render(<StrictMode><Harness commands={[sampleCommand('layer:new')]} /></StrictMode>);
+
+    expect(document.documentElement.getAttribute(AUTOMATION_READY_ATTRIBUTE)).toBe('ready');
+    expect(manifestElement()).toBeInstanceOf(HTMLScriptElement);
+    expect(document.head.querySelectorAll('#' + AUTOMATION_MANIFEST_ELEMENT_ID)).toHaveLength(1);
+    expect(installedApi().listEditorCommands().catalogState).toBe('populated');
+    expect(dispatchAutomationCommand({ command: 'get-status', id: 'strict-1' }).results).toHaveLength(1);
   });
 
   it('removes every installed artefact on unmount', () => {
