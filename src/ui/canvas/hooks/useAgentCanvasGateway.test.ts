@@ -32,11 +32,14 @@ describe('useAgentCanvasGateway', () => {
     const register = vi.fn();
     const firstFit = vi.fn();
     const secondFit = vi.fn();
+    // The store hands CanvasView the same `tabs` array until it republishes, so
+    // command churn alone must not republish the authority.
+    const documentTabs: [] = [];
     const { rerender, unmount } = renderHook(
       ({ fit }) => useAgentCanvasGateway({
         activeDocumentTabId: 'tab-1',
         commands: { fitToWindow: fit } as unknown as AgentCanvasGatewayCommands,
-        documentTabs: [],
+        documentTabs,
         documentTabsBusy: false,
         register,
         renderPrecision: 'uint8',
@@ -54,5 +57,33 @@ describe('useAgentCanvasGateway', () => {
     expect(secondFit).toHaveBeenCalledOnce();
     unmount();
     expect(register).toHaveBeenLastCalledWith(null);
+  });
+
+  it('republishes a distinct authority when derived tab state changes so context consumers rerender', () => {
+    const register = vi.fn();
+    const commands = {} as AgentCanvasGatewayCommands;
+    const documentTabs: [] = [];
+    const { rerender } = renderHook(
+      ({ busy }) => useAgentCanvasGateway({
+        activeDocumentTabId: 'tab-1',
+        commands,
+        documentTabs,
+        documentTabsBusy: busy,
+        register,
+        renderPrecision: 'uint8',
+      }),
+      { initialProps: { busy: true } },
+    );
+    const busyAuthority = register.mock.calls[0]?.[0];
+    expect(busyAuthority?.documentTabsBusy).toBe(true);
+
+    rerender({ busy: false });
+
+    const idleAuthority = register.mock.lastCall?.[0];
+    expect(idleAuthority).toBeTruthy();
+    // React context bails out on an unchanged value, so a busy → idle
+    // transition has to arrive as a new object or the tab strip stays disabled.
+    expect(idleAuthority).not.toBe(busyAuthority);
+    expect(idleAuthority?.documentTabsBusy).toBe(false);
   });
 });

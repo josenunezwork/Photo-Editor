@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 
 import {
   canAddDocumentTab,
@@ -33,58 +33,68 @@ export interface AgentCanvasGatewayPorts {
  * supplies concrete commands; this boundary derives tab authority metadata so
  * no automation consumer can observe a partially assembled or stale surface.
  */
+const DERIVED_KEYS: readonly GatewayDerivedKey[] = [
+  'renderPrecision',
+  'documentTabs',
+  'activeDocumentTabId',
+  'documentTabsBusy',
+  'canAddDocumentTab',
+  'documentTabsMemoryLabel',
+];
+
+function createGatewayAuthority(latestPortsRef: { current: AgentCanvasGatewayPorts }): CanvasActions {
+  const readDerived = (property: GatewayDerivedKey): CanvasActions[GatewayDerivedKey] => {
+    const current = latestPortsRef.current;
+    const activeTab = current.documentTabs.find((tab) => tab.id === current.activeDocumentTabId) ?? null;
+    switch (property) {
+      case 'renderPrecision': return current.renderPrecision;
+      case 'documentTabs': return current.documentTabs.map(toDocumentTabSummary);
+      case 'activeDocumentTabId': return current.activeDocumentTabId;
+      case 'documentTabsBusy': return current.documentTabsBusy;
+      case 'canAddDocumentTab': return activeTab?.kind === 'empty' || canAddDocumentTab(current.documentTabs);
+      case 'documentTabsMemoryLabel': return formatDocumentTabsMemory(current.documentTabs);
+    }
+  };
+  return new Proxy(Object.create(null) as CanvasActions, {
+    get: (_target, property) => {
+      if (typeof property === 'string' && DERIVED_KEYS.includes(property as GatewayDerivedKey)) {
+        return readDerived(property as GatewayDerivedKey);
+      }
+      return Reflect.get(latestPortsRef.current.commands, property);
+    },
+    getOwnPropertyDescriptor: (_target, property) => ({
+      configurable: true,
+      enumerable: typeof property === 'string',
+    }),
+    has: (_target, property) => (
+      (typeof property === 'string' && DERIVED_KEYS.includes(property as GatewayDerivedKey))
+      || Reflect.has(latestPortsRef.current.commands, property)
+    ),
+    ownKeys: () => [
+      ...DERIVED_KEYS,
+      ...Reflect.ownKeys(latestPortsRef.current.commands).filter((key) => !DERIVED_KEYS.includes(key as GatewayDerivedKey)),
+    ],
+  });
+}
+
 export function useAgentCanvasGateway(ports: AgentCanvasGatewayPorts): void {
   const latestPortsRef = useRef(ports);
   latestPortsRef.current = ports;
-  const stableActionsRef = useRef<CanvasActions | null>(null);
 
-  if (!stableActionsRef.current) {
-    const derivedKeys: readonly GatewayDerivedKey[] = [
-      'renderPrecision',
-      'documentTabs',
-      'activeDocumentTabId',
-      'documentTabsBusy',
-      'canAddDocumentTab',
-      'documentTabsMemoryLabel',
-    ];
-    const readDerived = (property: GatewayDerivedKey): CanvasActions[GatewayDerivedKey] => {
-      const current = latestPortsRef.current;
-      const activeTab = current.documentTabs.find((tab) => tab.id === current.activeDocumentTabId) ?? null;
-      switch (property) {
-        case 'renderPrecision': return current.renderPrecision;
-        case 'documentTabs': return current.documentTabs.map(toDocumentTabSummary);
-        case 'activeDocumentTabId': return current.activeDocumentTabId;
-        case 'documentTabsBusy': return current.documentTabsBusy;
-        case 'canAddDocumentTab': return activeTab?.kind === 'empty' || canAddDocumentTab(current.documentTabs);
-        case 'documentTabsMemoryLabel': return formatDocumentTabsMemory(current.documentTabs);
-      }
-    };
-    stableActionsRef.current = new Proxy(Object.create(null) as CanvasActions, {
-      get: (_target, property) => {
-        if (typeof property === 'string' && derivedKeys.includes(property as GatewayDerivedKey)) {
-          return readDerived(property as GatewayDerivedKey);
-        }
-        return Reflect.get(latestPortsRef.current.commands, property);
-      },
-      getOwnPropertyDescriptor: (_target, property) => ({
-        configurable: true,
-        enumerable: typeof property === 'string',
-      }),
-      has: (_target, property) => (
-        (typeof property === 'string' && derivedKeys.includes(property as GatewayDerivedKey))
-        || Reflect.has(latestPortsRef.current.commands, property)
-      ),
-      ownKeys: () => [
-        ...derivedKeys,
-        ...Reflect.ownKeys(latestPortsRef.current.commands).filter((key) => !derivedKeys.includes(key as GatewayDerivedKey)),
-      ],
-    });
-  }
+  // The authority reads every derived value live, so command dispatch and
+  // automation reads are never stale. React context propagates by identity,
+  // though: a single object registered once would leave every rendering
+  // consumer — the document tab strip above all — painting the tab titles,
+  // memory label, and busy affordance it saw when the gateway first mounted.
+  // Publishing a fresh authority whenever the derived tab/render state changes
+  // restores that notification without re-registering on command churn.
+  const actions = useMemo(
+    () => createGatewayAuthority(latestPortsRef),
+    [ports.activeDocumentTabId, ports.documentTabs, ports.documentTabsBusy, ports.renderPrecision],
+  );
 
   useEffect(() => {
-    const actions = stableActionsRef.current;
-    if (!actions) return undefined;
     ports.register(actions);
     return () => ports.register(null);
-  }, [ports.register]);
+  }, [actions, ports.register]);
 }
