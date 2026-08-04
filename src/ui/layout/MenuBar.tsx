@@ -2063,9 +2063,12 @@ export function MenuBar() {
         })),
         { label: 'Open Recent…', sideEffect: 'external', opensDialog: true, onSelect: () => setRecentDialogOpen(true) },
         { label: 'Open Folder…', sideEffect: 'external', opensDialog: true, commandId: 'editor.file.open-folder', onSelect: () => actions?.openFolderPicker() },
+        // Discards the open document with its layers and undo history. It was
+        // gated only as a side effect of living in the File menu, whose group
+        // rule classifies everything as external; the loss is the point here.
         {
           label: 'Close Document',
-          sideEffect: 'external',
+          sideEffect: 'destructive',
           commandId: 'editor.file.close-document',
           disabled: !hasDocument,
           disabledReason: 'Open a document first.',
@@ -2140,8 +2143,14 @@ export function MenuBar() {
           disabledReason: 'Save colors before copying palette CSS tokens',
           onSelect: copySavedPaletteCssTokens,
         },
+        // Reorders the saved palette in localStorage. Not on the undo stack —
+        // the same persistent store as Save Contrast Pair / Save Recent Colors
+        // to Palette (external) and Clear Recent Colors (destructive), all of
+        // which are gated. Inference let this one through only because its
+        // title happens to say 'Sort' instead of 'Save' or 'Clear'.
         {
           label: 'Sort Saved Palette by Hue',
+          sideEffect: 'external',
           disabled: savedColors.length <= 1,
           disabledReason: 'Save at least 2 colors before sorting the palette',
           onSelect: sortSavedPalette,
@@ -2247,13 +2256,18 @@ export function MenuBar() {
         { label: 'Duplicate Layer…', opensDialog: true, disabled: !hasActiveLayer, onSelect: openDuplicateLayerDialog },
         { label: 'Delete Layer', sideEffect: 'destructive', disabled: !hasActiveLayer, onSelect: openDeleteLayerDialog },
         { label: 'Rename Layer…', opensDialog: true, disabled: !hasActiveLayer, onSelect: openRenameLayerDialog },
+        // Layer visibility is document state: these run through
+        // runDocumentCommand, land on the undo stack, and change what exports.
+        // Inference read the leading Show/Hide as a View-menu camera verb and
+        // reported them to agents as 'view' — i.e. as changing nothing.
         {
           label: activeLayer?.visible === false ? 'Show Layer' : 'Hide Layer',
+          sideEffect: 'reversible-edit',
           disabled: !hasActiveLayer,
           onSelect: () => activeLayer && setLayerVisibility(activeLayer.id, !activeLayer.visible),
         },
-        { label: 'Show Only This Layer', disabled: !hasActiveLayer, onSelect: () => activeLayer && isolateLayerVisibility(activeLayer.id) },
-        { label: 'Show All Layers', disabled: !hasDocument, onSelect: showAllLayers },
+        { label: 'Show Only This Layer', sideEffect: 'reversible-edit', disabled: !hasActiveLayer, onSelect: () => activeLayer && isolateLayerVisibility(activeLayer.id) },
+        { label: 'Show All Layers', sideEffect: 'reversible-edit', disabled: !hasDocument, onSelect: showAllLayers },
         {
           label: activeLayer?.locked ? 'Unlock Layer' : 'Lock Layer',
           disabled: !hasActiveLayer,
@@ -2333,14 +2347,18 @@ export function MenuBar() {
         {
           label: 'Transform',
           children: [
+            // 'Fit ...' scales the layer here rather than moving the camera,
+            // so these are document mutations, not View-menu zoom commands.
             {
               label: 'Fit Layer to Canvas',
+              sideEffect: 'reversible-edit',
               disabled: !canFitPixelLayer,
               disabledReason: paletteDisabledReason('Layer', 'Fit Layer to Canvas'),
               onSelect: () => activeLayer && fitLayerToBounds(activeLayer.id),
             },
             {
               label: 'Fit Layer to Selection',
+              sideEffect: 'reversible-edit',
               disabled: !canFitPixelLayerToSelection,
               disabledReason: paletteDisabledReason('Layer', 'Fit Layer to Selection'),
               onSelect: () => activeLayer && fitLayerToBounds(activeLayer.id, 'selection'),
@@ -2469,10 +2487,12 @@ export function MenuBar() {
             { label: 'Center Text in Canvas', disabled: !canCenterText, onSelect: () => activeLayer && centerTextLayer(activeLayer.id) },
             { label: 'Center Text Horizontally', disabled: !canCenterText, onSelect: () => activeLayer && centerTextLayer(activeLayer.id, 'horizontal') },
             { label: 'Center Text Vertically', disabled: !canCenterText, onSelect: () => activeLayer && centerTextLayer(activeLayer.id, 'vertical') },
-            { label: 'Fit Text to Canvas', disabled: !canFitText, onSelect: () => activeLayer && fitTextLayerToBounds(activeLayer.id) },
-            { label: 'Fit Text to Selection', disabled: !canFitTextToSelection, onSelect: () => activeLayer && fitTextLayerToBounds(activeLayer.id, 'selection') },
-            { label: 'Fit Text to Canvas Width', disabled: !canFitText, onSelect: () => activeLayer && fitTextLayerToWidth(activeLayer.id) },
-            { label: 'Fit Text to Selection Width', disabled: !canFitTextToSelection, onSelect: () => activeLayer && fitTextLayerToWidth(activeLayer.id, 'selection') },
+            // Resizes the text layer — a document mutation, despite the
+            // 'Fit' prefix the View menu uses for camera framing.
+            { label: 'Fit Text to Canvas', sideEffect: 'reversible-edit', disabled: !canFitText, onSelect: () => activeLayer && fitTextLayerToBounds(activeLayer.id) },
+            { label: 'Fit Text to Selection', sideEffect: 'reversible-edit', disabled: !canFitTextToSelection, onSelect: () => activeLayer && fitTextLayerToBounds(activeLayer.id, 'selection') },
+            { label: 'Fit Text to Canvas Width', sideEffect: 'reversible-edit', disabled: !canFitText, onSelect: () => activeLayer && fitTextLayerToWidth(activeLayer.id) },
+            { label: 'Fit Text to Selection Width', sideEffect: 'reversible-edit', disabled: !canFitTextToSelection, onSelect: () => activeLayer && fitTextLayerToWidth(activeLayer.id, 'selection') },
             { label: '-' },
             { label: 'Text to Selection', disabled: !canTextToSelection, onSelect: () => activeLayer && textLayerToSelection(activeLayer.id) },
             { label: 'Add Text to Selection', disabled: !canTextToSelection, onSelect: () => activeLayer && textLayerToSelection(activeLayer.id, 'add') },
