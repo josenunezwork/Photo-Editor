@@ -1,11 +1,43 @@
 import { isRecord } from '@/lib/guards';
 export type EditorCommandSideEffect = 'destructive' | 'external' | 'read' | 'reversible-edit' | 'view';
 
+/**
+ * Whether a command's side-effect class was declared at its definition site or
+ * guessed from its English menu title.
+ *
+ * Not part of the wire contract — it never reaches `AutomationEditorCommand`.
+ * It exists so a test can assert the invariant that matters: no command may
+ * reach a confirmation-requiring class by inference alone, because inference
+ * reads a label and a label can be renamed.
+ */
+export type EditorCommandSideEffectSource = 'declared' | 'inferred';
+
 export interface EditorCommandAutomationMeta {
   id: string;
   requiresConfirmation: boolean;
   requiresInput: boolean;
   sideEffect: EditorCommandSideEffect;
+  sideEffectSource: EditorCommandSideEffectSource;
+}
+
+/**
+ * The confirmation ladder, as a closed exhaustive switch rather than a boolean
+ * expression: adding a side-effect class must not compile until someone has
+ * decided, in this one place, whether an agent may run it unconfirmed.
+ */
+export function editorCommandSideEffectRequiresConfirmation(sideEffect: EditorCommandSideEffect): boolean {
+  switch (sideEffect) {
+    // Data loss, or an effect the user sees outside the editor (clipboard,
+    // downloads, the file system). An agent must preview, then set `confirmed`.
+    case 'destructive':
+    case 'external':
+      return true;
+    // Contained in the editor and either undoable or camera-only.
+    case 'read':
+    case 'reversible-edit':
+    case 'view':
+      return false;
+  }
 }
 
 export interface EditorCommandSource {
@@ -136,10 +168,24 @@ function stableCommandTitle(title: string): string {
   return normalized;
 }
 
+/**
+ * Last-resort classifier for commands that have not declared a `sideEffect`.
+ *
+ * Every rule here reads an English menu title, so every rule here is one rename
+ * away from being wrong. It is retained for the broad `view` / `reversible-edit`
+ * body of the catalog, where a misread costs accuracy but not safety; commands
+ * in a confirmation-requiring class are expected to declare their class at the
+ * definition site instead (see `editorCommandSideEffectRequiresConfirmation`
+ * and the catalog pin test). The dangerous-class branches below are kept as a
+ * fail-closed backstop: an undeclared command that still looks destructive or
+ * external is gated rather than waved through.
+ */
 function inferredSideEffect(group: string, title: string): EditorCommandSideEffect {
   const normalizedGroup = group.trim().toLowerCase();
   const normalizedTitle = title.trim().toLowerCase();
 
+  // Guides are document state on an undo-tracked revision, so they must not
+  // fall through to the View group's camera-only rule below.
   if (/^(new guide|clear guides)/.test(normalizedTitle)) {
     return 'reversible-edit';
   }
@@ -156,7 +202,11 @@ function inferredSideEffect(group: string, title: string): EditorCommandSideEffe
     return 'view';
   }
 
-  if (/^(copy|show|hide|fit|actual size|zoom)/.test(normalizedTitle) && !normalizedTitle.startsWith('copy')) {
+  // Written for the View menu's camera verbs. It is deliberately NOT extended
+  // to 'show'/'hide'/'fit' in the Layer menu, where those words describe a
+  // change to the document rather than to the camera — those commands declare
+  // 'reversible-edit' explicitly.
+  if (/^(show|hide|fit|actual size|zoom)/.test(normalizedTitle)) {
     return 'view';
   }
 
@@ -164,7 +214,7 @@ function inferredSideEffect(group: string, title: string): EditorCommandSideEffe
     return 'external';
   }
 
-  if (/\b(clear history|flatten|delete|merge down|rasterize|apply layer mask|crop|cut pixels)\b/.test(normalizedTitle)) {
+  if (/\b(flatten|delete|merge down|rasterize|apply layer mask|crop|cut pixels)\b/.test(normalizedTitle)) {
     return 'destructive';
   }
 
@@ -184,9 +234,10 @@ export function editorCommandAutomationMeta(
 
   return {
     id: options.id?.trim() || 'editor.' + slug(group) + '.' + slug(stableCommandTitle(title)),
-    requiresConfirmation: sideEffect === 'destructive' || sideEffect === 'external',
+    requiresConfirmation: editorCommandSideEffectRequiresConfirmation(sideEffect),
     requiresInput: options.requiresInput ?? false,
     sideEffect,
+    sideEffectSource: options.sideEffect ? 'declared' : 'inferred',
   };
 }
 
