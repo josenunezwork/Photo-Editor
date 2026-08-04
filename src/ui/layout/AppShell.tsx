@@ -15,12 +15,7 @@ import { CanvasView } from "@/ui/canvas/CanvasView";
 import { CONTEXTUAL_ACTION_BAR_PORTAL_ID } from "@/ui/canvas/ContextualActionBar";
 import { CanvasActionsProvider } from "@/ui/canvas/CanvasActionsContext";
 import { EditorCommandRegistryProvider } from "@/ui/automation/EditorCommandRegistry";
-import { PanelDock } from "@/ui/layout/PanelDock";
 import { MenuBar } from "@/ui/layout/MenuBar";
-import { StatusBar } from "@/ui/layout/StatusBar";
-import { Toolbar } from "@/ui/layout/Toolbar";
-import { ToolOptionsBar } from "@/ui/layout/ToolOptionsBar";
-import { DocumentTabStrip } from "@/ui/layout/DocumentTabStrip";
 import {
   ConfirmDialog,
   Dialog,
@@ -70,6 +65,39 @@ const AutomationWorkspaceHost = lazy(async () => ({
 // it (see `openFreshEditor` in tests/e2e/helpers.ts).
 const AutomationRoot = lazy(async () => ({
   default: (await import("@/app/AutomationRoot")).AutomationRoot,
+}));
+
+// IMP13 Lane B — the editor chrome renders only when the editor is active
+// (`!hubOpen`), so the hub's cold boot should not parse it. All five lazy
+// components resolve from the same `EditorChrome` barrel, so Rollup emits one
+// chunk for the whole group (including the panel graph behind `PanelDock`).
+// `prefetchEditorChrome` warms that chunk once the hub is idle: the boundary
+// exists to move parse/execute off the boot path, not to make the editor lazy
+// in the user-visible sense. The service worker precaches every chunk at
+// install, so this costs an offline user nothing.
+const importEditorChrome = () => import("@/ui/layout/EditorChrome");
+const prefetchEditorChrome = (): void => {
+  const warm = () => void importEditorChrome().catch(() => undefined);
+  if (typeof window.requestIdleCallback === "function") {
+    window.requestIdleCallback(warm, { timeout: 2000 });
+  } else {
+    window.setTimeout(warm, 300);
+  }
+};
+const ToolOptionsBar = lazy(async () => ({
+  default: (await importEditorChrome()).ToolOptionsBar,
+}));
+const Toolbar = lazy(async () => ({
+  default: (await importEditorChrome()).Toolbar,
+}));
+const DocumentTabStrip = lazy(async () => ({
+  default: (await importEditorChrome()).DocumentTabStrip,
+}));
+const StatusBar = lazy(async () => ({
+  default: (await importEditorChrome()).StatusBar,
+}));
+const PanelDock = lazy(async () => ({
+  default: (await importEditorChrome()).PanelDock,
 }));
 
 // Keep the local-only Agent Run marker out of static builds as well as the
@@ -147,6 +175,13 @@ export function AppShell() {
   const previousShowPanelsRef = useRef(showPanels);
   const previousEssentialPanelRef = useRef(activeEssentialPanel);
   const previousCollapsedPanelsRef = useRef(collapsedPanels);
+
+  // Warm the editor-chrome chunk as soon as boot settles so leaving the hub
+  // never waits on a fetch/parse. Suspense would fetch it on demand anyway;
+  // this only moves the work into idle time.
+  useEffect(() => {
+    prefetchEditorChrome();
+  }, []);
 
   useEffect(() => {
     if (!narrowWorkspace) {
@@ -309,7 +344,11 @@ export function AppShell() {
             <div className={zenMode && !hubOpen ? "hidden" : "contents"}>
               <MenuBar />
             </div>
-            {zenMode || hubOpen ? null : <ToolOptionsBar />}
+            {zenMode || hubOpen ? null : (
+              <Suspense fallback={null}>
+                <ToolOptionsBar />
+              </Suspense>
+            )}
             <main
               className="relative grid min-h-0 min-w-0 w-full overflow-hidden border-y border-strong"
               style={{
@@ -325,9 +364,17 @@ export function AppShell() {
                         : "var(--toolbar-w) minmax(0, 1fr) 0px",
               }}
             >
-              {zenMode || hubOpen ? null : <Toolbar />}
+              {zenMode || hubOpen ? null : (
+                <Suspense fallback={null}>
+                  <Toolbar />
+                </Suspense>
+              )}
               <div className="flex min-h-0 min-w-0 flex-col overflow-hidden">
-                {zenMode || hubOpen ? null : <DocumentTabStrip />}
+                {zenMode || hubOpen ? null : (
+                  <Suspense fallback={null}>
+                    <DocumentTabStrip />
+                  </Suspense>
+                )}
                 <CanvasView />
               </div>
               <div
@@ -363,13 +410,19 @@ export function AppShell() {
                     onWidthChange={setPanelWidth}
                     panelWidth={panelWidth}
                   />
-                  <PanelDock />
+                  <Suspense fallback={null}>
+                    <PanelDock />
+                  </Suspense>
                 </>
               ) : (
                 <PanelDockRestoreButton onClick={togglePanels} />
               )}
             </main>
-            {zenMode || hubOpen ? null : <StatusBar />}
+            {zenMode || hubOpen ? null : (
+              <Suspense fallback={null}>
+                <StatusBar />
+              </Suspense>
+            )}
             <ServiceWorkerUpdateBanner />
           </div>
           <AutomationIsolationGuard
@@ -800,7 +853,9 @@ function NarrowPanelDockSheet({
           </Tooltip>
         </header>
         <div className="flex min-h-0 flex-1">
-          <PanelDock />
+          <Suspense fallback={null}>
+            <PanelDock />
+          </Suspense>
         </div>
       </div>
     </>

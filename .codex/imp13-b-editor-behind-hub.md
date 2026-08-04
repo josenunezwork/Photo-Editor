@@ -76,6 +76,25 @@ gates, `lazy()`-imported by AppShell behind a single `<Suspense>`, plus an idle 
 from the hub. Keep `AppShell` as the grid/keyboard/isolation owner — it should get *smaller*, not
 become a router.
 
+> **DEVIATION (implementation, 2026-08-04): the suggested boundary was infeasible as written.**
+> This spec assumed the hub and the editor surface were siblings that `AppShell` gates. They are
+> not: `ProjectHub` renders **inside `CanvasView`** (`CanvasView.tsx` ~6189) as a full-bleed
+> sibling of the always-mounted canvas, receiving ~14 props wired into `useDocumentIO` and the tab
+> machinery, including a file-picker flow whose hidden `<input>` lives in `CanvasView`'s subtree
+> and depends on user activation. An `EditorSurface` boundary around "chrome + canvas" would have
+> put the hub's own host behind the chunk it was supposed to render without — and extracting the
+> hub from `CanvasView` is exactly the mount-semantics change constraint #2 forbids.
+>
+> Boundary drawn instead: `src/ui/layout/EditorChrome.tsx`, a barrel re-exporting the five chrome
+> components `AppShell` already conditionally renders on `!hubOpen` (`Toolbar`, `ToolOptionsBar`,
+> `StatusBar`, `DocumentTabStrip`, `PanelDock` — the last pulling the entire panel graph), each
+> `lazy()`-imported from the same module so Rollup emits one chunk; plus `ExportDialog` mounting
+> on first open, and MenuBar's `recipes.ts` imports moved into the three callbacks that read them.
+> `CanvasView`, `useCanvasInteraction`, `useDocumentIO`, and the engine remain in entry by design.
+> Result: entry 361.96 → 262.75 kB gzip; total 949.26 → 953.51 kB (splitting overhead). The
+> total ≤ 720 goal is **not reachable by splitting at all** — moving bytes between chunks cannot
+> shrink their sum. That reconciliation is Lane D's, as the Goal section already implied.
+
 Panels are a plausible second boundary (`PropertiesPanel` alone is 144.7 kB raw) but they live
 inside `PanelDock` and restore from persisted layout, so treat them as a **follow-up only if the
 first boundary misses the target** — and say so rather than half-landing it.
