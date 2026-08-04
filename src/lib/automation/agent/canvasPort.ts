@@ -156,9 +156,13 @@ export interface AgentCheckpointDiffRequest {
 /**
  * The visual checkpoint diff shares the metrics diff's request shape and
  * capture→mutate→diff lifecycle; it owns an independent baseline so neither
- * path can consume the other's one-use post-commit capability.
+ * path can consume the other's one-use post-commit capability. The optional
+ * `rasters` field opts in to the binary changed-pixel mask; by default only
+ * the heatmap — the raster with a production consumer — is derived/encoded.
  */
-export type AgentCheckpointDiffImageRequest = AgentCheckpointDiffRequest;
+export type AgentCheckpointDiffImageRequest = AgentCheckpointDiffRequest & {
+  rasters?: 'heatmap' | 'both';
+};
 
 export interface SizeRequest {
   width: number;

@@ -4,6 +4,7 @@ import {
 } from './agentImageInspection';
 import {
   computeAgentCheckpointDiffImage,
+  type AgentCheckpointDiffImageComputeOptionsV1,
   type AgentCheckpointDiffImageRastersV1,
 } from './agentCheckpointDiffImage';
 import {
@@ -174,12 +175,13 @@ export class AgentCheckpointDiffBaselineStoreV1 {
    * `diffWithCapability`. Only derived rasters leave this store — neither the
    * baseline bytes nor the current sample bytes enter the returned value.
    */
-  diffImageWithCapability(capability: AgentCheckpointDiffCapabilityV1, input: AgentCheckpointDiffCaptureV1): AgentCheckpointDiffImageRastersV1 | null {
+  diffImageWithCapability(capability: AgentCheckpointDiffCapabilityV1, input: AgentCheckpointDiffCaptureV1, options: AgentCheckpointDiffImageComputeOptionsV1 = {}): AgentCheckpointDiffImageRastersV1 | null {
     const baseline = this.#consumeCapabilityBaseline(capability, input);
     if (!baseline) return null;
     return computeAgentCheckpointDiffImage(
       { width: baseline.width, height: baseline.height, data: baseline.data },
       input.pixels,
+      options,
     );
   }
 
