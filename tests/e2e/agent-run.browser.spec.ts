@@ -4267,18 +4267,15 @@ test("auto-undoes a milestone-deferred mutation whose expectation failed and sur
   browserErrors.assertClean();
 });
 
-// FIXME(imp11-wave3): Real-browser Preview/Compare Strengths currently tears
-// the live run down. The proposal-preview coordinator runs the checked
-// executor inside editorStore.withRevertedDocumentState, whose transient
-// branch commit publishes a *different* document object to the store; the
-// workspace's document-identity watcher (AgentRunWorkspace.tsx, the
-// `runDocumentRef.current !== currentDocument` effect) then fires
-// clearRunForDocumentChange mid-branch — "The active document changed. The
-// previous Agent Run was cleared" — resolving the pending review before the
-// preview outcome can render. The jsdom suite missed this because its mocked
-// withRevertedDocumentState never touches the store. This spec is the
-// intended contract; unskip it once the workspace suspends (or scopes) the
-// document watcher across a live disposable preview branch.
+// Real-browser Preview/Compare Strengths exercise the disposable branch for
+// real: the proposal-preview coordinator runs the checked executor inside
+// editorStore.withRevertedDocumentState, whose transient branch commit
+// publishes a *different* document object to the store. The workspace's
+// document-identity watcher must read that publication as the transient
+// branch (the store's automationDocumentIsolationActive flag), not as an
+// operator document switch, and still re-check identity fail-closed once the
+// branch settles. The jsdom suite cannot cover this because its mocked
+// withRevertedDocumentState never touches the store.
 test("previews an uncommitted proposal capture and swaps the pending proposal for a chosen strength variant", async ({
   page,
 }) => {
@@ -4440,21 +4437,11 @@ test("reviews a committed result through the visual comparator with wipe and hea
     modeGroup.getByRole("button", { name: "Side-by-side" }),
   ).toHaveAttribute("aria-pressed", "true");
 
-  // Wipe mode presents the keyboard-operable slider divider. (Real arrow-key
-  // stepping is covered by the fixme spec below until the dock keyboard
-  // boundary defect is fixed.)
+  // Wipe mode presents the slider divider; its aria contract and real
+  // arrow-key stepping are proven by the dedicated wipe spec below.
   await modeGroup.getByRole("button", { name: "Wipe" }).click();
-  const divider = conversation.getByRole("slider", {
-    name: "Wipe divider position",
-  });
-  await expect(divider).toHaveAttribute("aria-valuenow", "50");
-  await expect(divider).toHaveAttribute("aria-valuemin", "0");
-  await expect(divider).toHaveAttribute("aria-valuemax", "100");
   await expect(
-    conversation.getByRole("img", { name: "Before local edit" }),
-  ).toBeVisible();
-  await expect(
-    conversation.getByRole("img", { name: "After local edit" }),
+    conversation.getByRole("slider", { name: "Wipe divider position" }),
   ).toBeVisible();
 
   // The checkpoint capture→diff cycle produced a heatmap raster locally.
@@ -4469,18 +4456,6 @@ test("reviews a committed result through the visual comparator with wipe and hea
   browserErrors.assertClean();
 });
 
-// FIXME(imp11-wave3): REAL arrow keys on the wipe divider currently destroy
-// the run. The Pro dock's Automation panel does not carry the
-// `data-automation-workspace-host` keyboard boundary (keymap.ts —
-// isAutomationWorkspaceTarget), so a keydown targeted at the AgentDiffViewer
-// slider also reaches useCanvasInteraction's window keydown handler, which —
-// with the default Move tool — nudges the active layer and commits a document
-// change. That replaces the document object, the workspace's identity watcher
-// clears the run ("The active document changed…"), and the result card
-// unmounts mid-keystroke. The AgentDiffViewer handler itself works (the event
-// arrives prevented at window level and jsdom proves the stepping); the leak
-// is the missing dock boundary. Unskip once the Agent Run surface joins the
-// automation keyboard boundary.
 test("steps the wipe divider comparator with real arrow keys", async ({
   page,
 }) => {

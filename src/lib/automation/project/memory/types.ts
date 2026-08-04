@@ -233,7 +233,8 @@ function includes<T extends string>(values: readonly T[], candidate: unknown): c
   return typeof candidate === 'string' && (values as readonly string[]).includes(candidate);
 }
 
-const INTERACTIVE_ACTION_BY_CAPABILITY: Readonly<Record<string, Exclude<OutcomeActionProjectionIdV1, 'procedure-skill'>>> = Object.freeze({
+/** The one interactive outcome-action projection each capability maps to. */
+export const INTERACTIVE_ACTION_BY_CAPABILITY: Readonly<Record<string, Exclude<OutcomeActionProjectionIdV1, 'procedure-skill'>>> = Object.freeze({
   'inspect-document': 'inspect',
   'non-destructive-effects': 'effect-adjustment',
   'portable-looks': 'portable-look',

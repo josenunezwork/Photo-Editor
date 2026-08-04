@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   AGENT_RUN_HISTORY_ENTRY_CANONICAL_BUDGET,
-  AgentRunHistoryStore,
+  defaultAgentRunHistoryStore,
+  type AgentRunHistoryStore,
   type AgentRunHistoryEntryV1,
 } from "@/lib/automation/agent/agentRunHistoryStore";
 import { canonicalStableJson } from "@/lib/automation/core/index";
+import { humanizeAgentCode } from "./agentProposalHumanization";
 import {
   clipboardErrorMessage,
   copyTextToClipboard,
@@ -118,10 +120,27 @@ const TONE_ROW_CLASSES: Readonly<Record<TerminalStatusTone, string>> =
     update: "border-border bg-panel text-secondary",
   });
 
-/** Mirrors the workspace `statusMessage` fallback: codes render de-hyphenated. */
-function humanizedStatusCode(status: string): string {
-  return status.replace(/[_-]/g, " ");
-}
+/** One closed copy record per destructive confirmation flow. */
+const CONFIRM_COPY = Object.freeze({
+  delete: Object.freeze({
+    title: "Delete Stored Run?",
+    body: "Delete this stored Agent Run? Its receipt and stored goal text are removed permanently. Applied edits in your documents are not affected. This cannot be undone.",
+    cancelLabel: "Keep Stored Run",
+    confirmLabel: "Delete Run",
+    unavailable:
+      "History is unavailable right now. The stored run was not deleted.",
+    done: "Deleted the stored run, including its goal text.",
+  }),
+  clear: Object.freeze({
+    title: "Delete All Stored Runs?",
+    body: "Delete every stored Agent Run on this device? Their receipts and stored goal text are removed permanently. Applied edits in your documents are not affected. This cannot be undone.",
+    cancelLabel: "Keep Stored Runs",
+    confirmLabel: "Delete All Runs",
+    unavailable:
+      "History is unavailable right now. No stored runs were deleted.",
+    done: "Deleted all stored runs, including their goal text.",
+  }),
+});
 
 const MAX_GOAL_PREFIX_CHARS = 80;
 
@@ -159,13 +178,6 @@ function safeCanonicalJson(value: unknown): string | null {
   }
 }
 
-let sharedHistoryStore: AgentRunHistoryStore | null = null;
-
-function defaultHistoryStore(): AgentRunHistoryPanelStore {
-  sharedHistoryStore ??= new AgentRunHistoryStore();
-  return sharedHistoryStore;
-}
-
 type HistoryViewState =
   | { readonly kind: "loading" }
   | { readonly kind: "unavailable" }
@@ -187,7 +199,7 @@ type PendingConfirm =
  * from the existing `__LOCAL_AGENT_RUNS__`-gated Agent Run surfaces.
  */
 export function AgentRunHistoryPanel({
-  store = defaultHistoryStore(),
+  store = defaultAgentRunHistoryStore(),
   onUseAsGoal,
   now = Date.now,
 }: AgentRunHistoryPanelProps) {
@@ -299,34 +311,54 @@ export function AgentRunHistoryPanel({
 
   const confirmPending = async () => {
     if (!pendingConfirm) return;
-    if (pendingConfirm.kind === "delete") {
-      const result = await store.deleteEntry(pendingConfirm.entry.id);
-      if (result.status === "unavailable")
-        throw new Error(
-          "History is unavailable right now. The stored run was not deleted.",
-        );
-      if (!mountedRef.current) return;
-      setSelectedId(null);
-      setFeedback("Deleted the stored run, including its goal text.");
-    } else {
-      const result = await store.clearAll();
-      if (result.status === "unavailable")
-        throw new Error(
-          "History is unavailable right now. No stored runs were deleted.",
-        );
-      if (!mountedRef.current) return;
-      setSelectedId(null);
-      setFeedback("Deleted all stored runs, including their goal text.");
-    }
+    const copy = CONFIRM_COPY[pendingConfirm.kind];
+    const result =
+      pendingConfirm.kind === "delete"
+        ? await store.deleteEntry(pendingConfirm.entry.id)
+        : await store.clearAll();
+    if (result.status === "unavailable") throw new Error(copy.unavailable);
+    if (!mountedRef.current) return;
+    setSelectedId(null);
+    setFeedback(copy.done);
+    // The store confirmed the removal; update the already-loaded list in
+    // place. A full reload stays behind the explicit Refresh/Retry actions.
+    const confirmed = pendingConfirm;
+    setView((current) =>
+      current.kind === "ready"
+        ? {
+            kind: "ready",
+            entries:
+              confirmed.kind === "delete"
+                ? current.entries.filter(
+                    (entry) => entry.id !== confirmed.entry.id,
+                  )
+                : [],
+            corruptCount: confirmed.kind === "delete" ? current.corruptCount : 0,
+          }
+        : current,
+    );
     setPendingConfirm(null);
     focusHeading();
-    await load();
   };
 
   const selectedEntry =
     view.kind === "ready" && selectedId !== null
       ? (view.entries.find((entry) => entry.id === selectedId) ?? null)
       : null;
+
+  /** Bounded canonicalization is not free; project once per selected entry. */
+  const selectedInspectionJson = useMemo(
+    () =>
+      (selectedEntry?.receipt.inspections ?? []).map(
+        (inspection) =>
+          safeCanonicalJson(inspection.metrics) ?? "metrics unavailable",
+      ),
+    [selectedEntry],
+  );
+
+  const confirmCopy = CONFIRM_COPY[pendingConfirm?.kind ?? "delete"];
+  /** One clock read per render; every relative time label shares it. */
+  const renderedAt = now();
 
   return (
     <section
@@ -415,6 +447,7 @@ export function AgentRunHistoryPanel({
                           "focus-ring min-h-11 w-full rounded border px-2 py-1.5 text-left " +
                           TONE_ROW_CLASSES[tone]
                         }
+                        data-run-tone={tone}
                         onClick={() => openDetail(entry.id)}
                         type="button"
                       >
@@ -423,11 +456,11 @@ export function AgentRunHistoryPanel({
                             {TONE_HEADINGS[tone]}
                           </span>
                           <span className="shrink-0 text-[10px]">
-                            {formatRecentRelativeTime(entry.endedAt, now())}
+                            {formatRecentRelativeTime(entry.endedAt, renderedAt)}
                           </span>
                         </span>
                         <span className="mt-0.5 block">
-                          {humanizedStatusCode(entry.terminalStatus)} ·{" "}
+                          {humanizeAgentCode(entry.terminalStatus)} ·{" "}
                           {entry.telemetry.provenMutations} proven{" "}
                           {entry.telemetry.provenMutations === 1
                             ? "edit"
@@ -467,7 +500,7 @@ export function AgentRunHistoryPanel({
               Back to Stored Runs
             </button>
             <span className="text-[10px] text-muted">
-              Ended {formatRecentRelativeTime(selectedEntry.endedAt, now())}
+              Ended {formatRecentRelativeTime(selectedEntry.endedAt, renderedAt)}
             </span>
           </div>
           <div
@@ -475,12 +508,13 @@ export function AgentRunHistoryPanel({
               "mt-2 rounded border px-2 py-1.5 text-[10px] " +
               TONE_ROW_CLASSES[terminalStatusTone(selectedEntry.terminalStatus)]
             }
+            data-run-tone={terminalStatusTone(selectedEntry.terminalStatus)}
           >
             <span className="font-medium text-primary">
               {TONE_HEADINGS[terminalStatusTone(selectedEntry.terminalStatus)]}
             </span>
             <span className="mt-0.5 block">
-              {humanizedStatusCode(selectedEntry.terminalStatus)}
+              {humanizeAgentCode(selectedEntry.terminalStatus)}
             </span>
           </div>
           {selectedEntry.goalText.trim().length > 0 ? (
@@ -558,8 +592,7 @@ export function AgentRunHistoryPanel({
                     {inspection.sampleCount} samples
                   </span>
                   <code className="mt-0.5 block break-all">
-                    {safeCanonicalJson(inspection.metrics) ??
-                      "metrics unavailable"}
+                    {selectedInspectionJson[index]}
                   </code>
                 </li>
               ))}
@@ -610,27 +643,15 @@ export function AgentRunHistoryPanel({
       ) : null}
 
       <ConfirmDialog
-        body={
-          pendingConfirm?.kind === "clear"
-            ? "Delete every stored Agent Run on this device? Their receipts and stored goal text are removed permanently. Applied edits in your documents are not affected. This cannot be undone."
-            : "Delete this stored Agent Run? Its receipt and stored goal text are removed permanently. Applied edits in your documents are not affected. This cannot be undone."
-        }
-        cancelLabel={
-          pendingConfirm?.kind === "clear" ? "Keep Stored Runs" : "Keep Stored Run"
-        }
-        confirmLabel={
-          pendingConfirm?.kind === "clear" ? "Delete All Runs" : "Delete Run"
-        }
+        body={confirmCopy.body}
+        cancelLabel={confirmCopy.cancelLabel}
+        confirmLabel={confirmCopy.confirmLabel}
         onConfirm={confirmPending}
         onOpenChange={(open) => {
           if (!open) setPendingConfirm(null);
         }}
         open={pendingConfirm !== null}
-        title={
-          pendingConfirm?.kind === "clear"
-            ? "Delete All Stored Runs?"
-            : "Delete Stored Run?"
-        }
+        title={confirmCopy.title}
       />
     </section>
   );

@@ -4,7 +4,10 @@ import type {
   ActiveLayerOpacityCandidateSession,
   ParameterCandidateApplyResult,
 } from "@/app/parameterCandidateCoordinator";
-import type { ProposalStrengthVariantEntryV1 } from "@/app/proposalPreviewCoordinator";
+import {
+  previewImageDataUrl,
+  type ProposalStrengthVariantEntryV1,
+} from "@/app/proposalPreviewCoordinator";
 
 export interface AgentCandidateContactSheetProps {
   readonly session: ActiveLayerOpacityCandidateSession;
@@ -117,21 +120,18 @@ function strengthLabel(scalePercent: number): string {
 export function AgentProposalVariantContactSheet({ variants, onSelectVariant, onDiscard }: AgentProposalVariantContactSheetProps) {
   const groupId = useId();
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
-  const [status, setStatus] = useState<string | null>(null);
-  const urls = useMemo(() => variants.map((variant) => {
-    const bytes = new Uint8Array(variant.preview.bytes);
-    return URL.createObjectURL(new Blob([bytes.buffer as ArrayBuffer], { type: variant.preview.mimeType }));
-  }), [variants]);
-
-  useEffect(() => () => {
-    urls.forEach((url) => URL.revokeObjectURL(url));
-  }, [urls]);
+  // Bounded preview bytes render as data URLs: no object-URL lifecycle to revoke.
+  const urls = useMemo(
+    () => variants.map((variant) => previewImageDataUrl(variant.preview)),
+    [variants],
+  );
 
   const choose = () => {
     if (selectedIndex === null) return;
     const variant = variants[selectedIndex];
     if (!variant) return;
-    setStatus(`Selected ${strengthLabel(variant.scalePercent).toLowerCase()} for review. Nothing was applied.`);
+    // The host stages the swap and unmounts this sheet in the same commit;
+    // its "variant staged" notice announces the outcome.
     onSelectVariant(variant);
   };
 
@@ -152,6 +152,5 @@ export function AgentProposalVariantContactSheet({ variants, onSelectVariant, on
       <button className="focus-ring min-h-11 rounded border border-border px-3 text-[12px] text-primary hover:bg-hover" onClick={() => onDiscard?.()} type="button">Discard Strength Previews</button>
       <p className="text-[11px] text-muted">The chosen proposal still goes through normal review and approval.</p>
     </div>
-    {status ? <p className="mt-2 text-[11px] text-secondary" role="status">{status}</p> : null}
   </section>;
 }
