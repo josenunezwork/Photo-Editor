@@ -3811,7 +3811,7 @@ export function CanvasView() {
   // revoke the other's one-use post-commit capability.
   const agentCheckpointDiffImageStoreRef = useRef(new AgentCheckpointDiffBaselineStoreV1());
   const agentCheckpointDiffImageCapabilityRef = useRef<AgentCheckpointDiffCapabilityV1 | null>(null);
-  const checkpointDiffImage = useCallback(async ({ documentId, expectedDocument, expectedRevision, previewDigest, samplerVersion, scope, mode }: import('./CanvasActionsContext').AgentCheckpointDiffImageRequest) => {
+  const checkpointDiffImage = useCallback(async ({ documentId, expectedDocument, expectedRevision, previewDigest, samplerVersion, scope, mode, rasters: rastersMode }: import('./CanvasActionsContext').AgentCheckpointDiffImageRequest) => {
     const compositor = compositorRef.current;
     const currentDocument = useEditorStore.getState().document;
     if (scope !== 'document' || !compositor || !currentDocument || !compositeSnapshotIdentityMatches(currentDocument, expectedDocument, documentId, expectedRevision)) return null;
@@ -3832,14 +3832,17 @@ export function CanvasView() {
       }
       const capability = agentCheckpointDiffImageCapabilityRef.current;
       agentCheckpointDiffImageCapabilityRef.current = null;
-      const rasters = capability ? agentCheckpointDiffImageStoreRef.current.diffImageWithCapability(capability, input) : null;
+      const rasters = capability
+        ? agentCheckpointDiffImageStoreRef.current.diffImageWithCapability(capability, input, { rasters: rastersMode ?? 'heatmap' })
+        : null;
       if (!rasters) return null;
-      // Encode both rasters, then let every snapshot buffer leave scope: the
-      // result carries only bounded PNG data URLs and numeric receipts.
-      const mask = await encodeAgentCheckpointDiffRaster(rasters.width, rasters.height, rasters.mask, isCurrent);
-      if (!mask) return null;
+      // Encode the rasters, then let every snapshot buffer leave scope: the
+      // result carries only bounded PNG data URLs and numeric receipts. The
+      // heatmap is the load-bearing raster; the opt-in mask is best-effort and
+      // its encode failure never voids the heatmap.
       const heatmap = await encodeAgentCheckpointDiffRaster(rasters.width, rasters.height, rasters.heatmap, isCurrent);
       if (!heatmap) return null;
+      const mask = rasters.mask ? await encodeAgentCheckpointDiffRaster(rasters.width, rasters.height, rasters.mask, isCurrent) : null;
       return createExactAgentCheckpointDiffImageResult({
         width: rasters.width,
         height: rasters.height,
@@ -3847,8 +3850,8 @@ export function CanvasView() {
         changedPixelCount: rasters.changedPixelCount,
         changedPixelCoverageBp: rasters.changedPixelCoverageBp,
         maxChannelDelta: rasters.maxChannelDelta,
-        maskPngDataUrl: mask.dataUrl,
-        maskPngByteLength: mask.byteLength,
+        maskPngDataUrl: mask?.dataUrl ?? '',
+        maskPngByteLength: mask?.byteLength ?? 0,
         heatmapPngDataUrl: heatmap.dataUrl,
         heatmapPngByteLength: heatmap.byteLength,
       });
