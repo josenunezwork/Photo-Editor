@@ -425,6 +425,29 @@ source-reopen, role-rebind, or preview-review recovery phase. Conversation, trus
 and capability-gallery components are projections over this local state and existing policies—not
 alternative executors or provider transports.
 
+The legible-run additions (ADR 0009/0010) keep the same layering. `agent/agentRunProtocol` owns
+the closed turn-stream grammar — bounded NDJSON event kinds, strictly contiguous sequence numbers,
+per-event byte caps — plus the transport bounds for narration (`intent`), expectations, and
+operator feedback; `provider/agentCompanion` is the browser trust boundary that consumes a stream
+fail-closed and re-validates a streamed envelope byte for byte like the blocking path, while the
+development companion route emits the honest stage/delta/proposal/terminal events (blocking JSON
+stays the default and the fallback). `agent/agentOperationAllowlist` is the closed,
+catalog-intersected session-allowlist state machine with an injectable clock; the trust-policy
+evaluation in `agent/agentTrustPolicy` maps `(class, allowlist, dial, scope)` to review-now or
+defer-to-milestone as one pure function. `agent/agentOutcomeAssertion` parses and scores the closed
+expectation grammar into a frozen, zero-authority verdict. `agent/agentCheckpointDiffImage`
+computes bounded alpha-aware diff mask/heatmap rasters, and the `checkpointDiffImage` capability on
+`agent/canvasPort` is the canvas-owned seam that captures and encodes them under the same
+identity/revision fences as metric checkpoint diffs. `app/proposalPreviewCoordinator` renders
+uncommitted proposal previews and bounded strength variants inside disposable reverted branches
+through the existing checked executors — the transient revision never survives and every outcome is
+literally `committed: false`. `agent/agentRunTelemetry` is a pure, clock-injected budget/latency
+model with no cost fields, and `agent/agentRunHistoryStore` is a separate client-only IndexedDB
+ledger (bounded LRU, size-capped entries, local-only deletable goal text) whose unavailability can
+never affect a run. `ui/automation/AgentDiffViewer` and `ui/automation/AgentRunHistoryPanel` remain
+pure presentation over these contracts and render no model-authored strings outside the labeled
+narration boundary.
+
 ### Documents, canvas, and history
 
 Canvas hooks assemble a stable agent gateway while `CanvasView` remains the
