@@ -5463,9 +5463,32 @@ than taking either side of the interleaved text.
   name (`gimpshop_apply_photo_action`) the mock responder never emits — responses go through the generic
   `gimpshop_invoke_tool` dispatcher. Predates IMP12; only visible once snippet output could be trusted.
 
-**Post-IMP12 state:** 485 vitest files / **5,892 tests**, agent Playwright **69 passed** (baseline
-parity), build green, `automation:check` + `automation:artifacts:check` green. Bundle unchanged
+**Post-IMP12 state:** 485 vitest files / **5,893 tests**, agent Playwright **69 passed** (baseline
+parity), default Playwright **85/87** (up from 76/87 — see the canvas-gateway fix below), build green,
+`automation:check` + `automation:artifacts:check` + `docs:check` green. Bundle unchanged
 (entry 460.49 kB / total 939.62 kB gzip) — the pre-existing owner-acknowledged overage is untouched.
+
+**Default-suite investigation (prompted by IMP12, causes all predating it):** the 11 long-standing
+failures had three unrelated causes, and the suspected `7f99406` IndexedDB-envelope refactor was
+**exonerated** — failure sets at its parent `e622687` and at `7f99406` are byte-identical.
+- ✅ **Real product regression, from `8e03623` (2026-07-31 canvas extraction)** — 4 failures.
+  `useAgentCanvasGateway` registered **one** Proxy authority for CanvasView's lifetime. Its property
+  reads are live, so automation and `getStatus()` stayed correct, but **React context propagates by
+  identity**, so `useCanvasActions()` consumers were never notified of tab-state changes and
+  `DocumentTabStrip` froze mid-transition — tabs stuck `disabled`, pending titles, `0 KB` retained.
+  Before the extraction, a fresh object was published on every derived change. Fixed by publishing a
+  fresh authority via `useMemo` keyed on the derived tab/render state; command churn still does not
+  republish, so the "one registered authority across rerenders" contract holds.
+- ✅ **Stale test fixture, from `4a7e6ec`** — 5 `automation-jobs` failures. The spec pinned
+  `indexedDB.open("gimpshop-automation-jobs", 3)` one day before `AUTOMATION_JOBS_DB_VERSION` went
+  3→4, so the fixture lost a boot race with `VersionError`. Fixtures now attach to whatever version
+  the app created. (The "V3" in `seedV3Jobs` means the job envelope, not the schema.)
+- ✅ **`canvasArtifact` presentation race, introduced by IMP12's own Plan D** — caught by this suite.
+  Plan D replaced `settleRender`'s 350 ms sleep with DOM condition waits (rAF, fonts, finite CSS
+  animations), which prove the DOM is settled but **not that the WebGL canvas has presented**. The
+  sleep had covered that incidentally. `canvasArtifact` now re-captures until the composited crop is
+  byte-identical across consecutive frames — the signal that actually covers presentation. Restoring
+  a sleep would have reintroduced exactly the friction Plan D removed.
 
 **⚠️ Open owner calls:**
 - **`editor.window.reset-workspace` infers `view`** but calls `persistPanelDockWidth` /
@@ -5474,9 +5497,11 @@ parity), build green, `automation:check` + `automation:artifacts:check` green. B
   reaches it without `confirmed`. Left as-is deliberately: every other Window/View panel command
   persists layout the same way, so promoting only this one is inconsistent — the whole class needs a
   decision.
-- **Default Playwright suite is red on `main`** (~12 failures, dominant symptom: document tabs
-  rendering `disabled`), and these predate IMP12 — reproduced on pristine `7f99406`. PLAN.md had no
-  record of it though IMP11 closed at 76 green. Under investigation.
+- **Two `ai-treatment` specs have never been green** (`:5016`, `:5342`). They assert copy that has
+  never existed in `src` at any commit (`"approved selected target"` vs the rendered `"Approved AI
+  treatment job queued."`; `/Outcome: 1 processed/` vs `"Succeeded: 1 processed"`). Fixing them is a
+  product-copy decision, so the assertions were left untouched. This is the whole of the remaining
+  default-suite redness: **85/87**.
 - **`src/ui/automation` tests are order-dependent flakes.** A rotating subset
   (`ProcedureSkillLibraryPanel`, `ReviewedProcedureWorkspaceV3.outcome`, `ReviewedProcedureWorkspace`,
   `spatialTreatmentV3`) times out under load and passes in isolation; `ProcedureSkillLibraryPanel`
@@ -5496,7 +5521,13 @@ new structure, never by untangling hunks; (2) Playwright's `webServer` is `npm r
 tree while the suite runs lets HMR reload mid-suite** and manufactures phantom failures — one lane
 correctly discarded a contaminated baseline; (3) agents reporting "known flake" must reproduce it at
 baseline before the claim is trustworthy — one lane's flake report proved unreproducible on its own
-commit, another's proved genuine order-dependent pollution.
+commit, another's proved genuine order-dependent pollution; (4) **worktrees must not share
+`node_modules` by symlink while agents run dev servers concurrently** — they share
+`node_modules/.vite/deps`, and one server re-optimizing hands in-flight pages a second React instance,
+killing the app at boot with `Cannot read properties of null (reading 'useRef')` and failing an entire
+run at ~10 s per test. Clone instead: `cp -Rc` on APFS takes ~2 s; (5) replacing a sleep is only safe
+once you know **which** signal the sleep stood in for — the `canvasArtifact` regression above passed
+every DOM-level condition wait while the canvas itself was still a frame behind.
 
 ---
 ---
