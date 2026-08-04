@@ -11,6 +11,7 @@ import {
   canonicalAgentOutcomeExpectationV1,
   evaluateAgentOutcomeExpectationV1,
   fingerprintAgentOutcomeExpectationV1,
+  outcomeExpectationInspectionGroupsV1,
   parseAgentOutcomeExpectationV1,
   type AgentOutcomeExpectationV1,
 } from './agentOutcomeAssertion';
@@ -225,11 +226,28 @@ describe('canonical form and fingerprint', () => {
     expect(firstPrint).toMatch(/^[a-f0-9]{64}$/);
   });
 
-  it('pins the exact canonical spelling', () => {
+  it('pins the exact canonical spelling and its SHA-256 fingerprint', async () => {
     const expectation = parseOk(doc([assertion('luminance-p50', 'increase', [100, 300])]));
     expect(canonicalAgentOutcomeExpectationV1(expectation)).toBe(
       '{"assertions":[{"comparator":"increase","metric":"luminance-p50","rangeBp":[100,300]}],"scope":"whole-image","version":"agent-outcome-expectation-v1"}',
     );
+    // Domain-prefixed SHA-256 over the exact canonical bytes above. Persisted
+    // fingerprints depend on this value: it must never drift.
+    await expect(fingerprintAgentOutcomeExpectationV1(expectation)).resolves.toBe(
+      'bcb7e5594a3fbe2c1dc197f60a6f89cbfb31947cfa9afeca4b0a7e842d969f9a',
+    );
+  });
+
+  it('reports the deduplicated inspection groups an expectation requires', () => {
+    const expectation = parseOk(doc([
+      assertion('luminance-p50', 'increase', [100, 300]),
+      assertion('luminance-p99', 'within', [0, 9000]),
+      assertion('clipping-highlights', 'decrease', [1, 500]),
+      assertion('diff-changed-pixel-coverage', 'within', [0, 500]),
+    ]));
+    // Two luminance assertions share one group; the diff metric needs none.
+    expect(outcomeExpectationInspectionGroupsV1(expectation)).toEqual(['luminance-percentiles', 'clipping']);
+    expect(outcomeExpectationInspectionGroupsV1(parseOk(doc([assertion('diff-max-absolute-rgba-delta', 'within', [0, 100])])))).toEqual([]);
   });
 
   it('changes when any bound, comparator, or metric changes', async () => {
