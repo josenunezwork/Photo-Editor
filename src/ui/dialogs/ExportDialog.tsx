@@ -1,12 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import * as DialogPrimitive from '@radix-ui/react-dialog';
-import { AlertCircle, Download, LoaderCircle, Plus, Save, Trash2, X } from 'lucide-react';
+import { AlertCircle, ChevronDown, Download, LoaderCircle, Plus, Save, Trash2, X } from 'lucide-react';
 import { clsx } from 'clsx';
 
 import { errorMessage } from '@/lib/errors';
 import { MAX_IMAGE_DATA_DIMENSION } from '@/lib/dimensions';
 import { decodeBlobToImageData, encodePixelsToBlob, isAvifExportSupported, type ExportFormat } from '@/lib/export/encode';
+import {
+  EXPORT_METADATA_CHARACTER_LIMITS,
+  exportMetadataHasValues,
+  formatCarriesExportMetadata,
+  type ExportMetadata,
+} from '@/lib/export/metadata';
 import { exportFileNamePreview, exportSummary, type ExportBackground } from '@/lib/export/summary';
 import {
   addExportSizeTarget,
@@ -116,7 +122,11 @@ interface ExportDialogProps {
   onFormatChange: (format: ExportFormat) => void;
   onOpenChange: (open: boolean) => void;
   onQualityChange: (quality: number) => void;
-  onSubmit: (targets: ExportDownloadTarget[], scope: ExportScope) => Promise<void>;
+  onSubmit: (
+    targets: ExportDownloadTarget[],
+    scope: ExportScope,
+    metadata: ExportMetadata | undefined,
+  ) => Promise<void>;
   open: boolean;
 }
 
@@ -136,6 +146,7 @@ interface ExportPreviewState {
 const EXPORT_PREVIEW_MAX_EDGE = 960;
 const EXPORT_PRESET_NONE = '__none__';
 const EXPORT_QUICK_SCALES = [0.5, 1, 2, 3] as const;
+const EMPTY_EXPORT_METADATA: ExportMetadata = Object.freeze({});
 const INITIAL_EXPORT_PREVIEW_STATE: ExportPreviewState = {
   byteSize: null,
   dataUrl: null,
@@ -180,16 +191,35 @@ export function ExportDialog({
   const [presetName, setPresetName] = useState('');
   const [presetStatus, setPresetStatus] = useState('');
   const [exporting, setExporting] = useState(false);
+  const [exportMetadata, setExportMetadata] = useState<ExportMetadata>(EMPTY_EXPORT_METADATA);
+  const [metadataOpen, setMetadataOpen] = useState(false);
+  const [metadataStatusMessage, setMetadataStatusMessage] = useState('');
   const [exportError, setExportError] = useState<string | null>(null);
   const [exportScope, setExportScope] = useState<ExportScope>('document');
   const [scopeFallbackNotice, setScopeFallbackNotice] = useState<string | null>(null);
   const [avifSupported, setAvifSupported] = useState(false);
   const wasOpenRef = useRef(false);
+  const metadataDocumentIdRef = useRef(documentId);
   const previewRequestRef = useRef(0);
   const snapshotCacheRef = useRef<{ key: string; snapshot: CompositeSnapshot } | null>(null);
   const activeTarget = sizeTargets[activeSizeIndex] ?? sizeTargets[0] ?? { scale: 1, suffix: '' };
   const opaqueMatteRequired = exportFormat === 'jpeg' || exportFormat === 'bmp';
   const backgroundForFormat: ExportBackground = opaqueMatteRequired && exportBackground === 'transparent' ? 'white' : exportBackground;
+  const metadataSupported = formatCarriesExportMetadata(exportFormat);
+  const hasMetadata = exportMetadataHasValues(exportMetadata);
+  const metadataFieldCount = (['author', 'copyright', 'description'] as const).filter((field) => (
+    Boolean(exportMetadata[field]?.trim())
+  )).length;
+  const metadataForFormat = metadataSupported && hasMetadata ? exportMetadata : undefined;
+  const metadataFormatLabel = exportFormat === 'jpeg' ? 'JPEG' : exportFormat === 'webp' ? 'WebP' : exportFormat.toUpperCase();
+  const metadataSupportSummary = metadataFieldCount > 0
+    ? metadataFieldCount.toString()
+      + (metadataFieldCount === 1 ? ' field ' : ' fields ')
+      + (metadataSupported ? 'set · Included in ' : 'retained · Not included in ')
+      + metadataFormatLabel
+    : metadataSupported
+      ? 'Available for ' + metadataFormatLabel
+      : 'Not included in ' + metadataFormatLabel;
   const scopedSourceWidth = exportScope === 'document'
     ? documentWidth
     : preview.scope === exportScope
@@ -259,6 +289,15 @@ export function ExportDialog({
       onFormatChange('png');
     }
   }, [avifSupported, exportFormat, onFormatChange]);
+
+  useEffect(() => {
+    if (metadataDocumentIdRef.current !== documentId) {
+      metadataDocumentIdRef.current = documentId;
+      setExportMetadata(EMPTY_EXPORT_METADATA);
+      setMetadataOpen(false);
+      setMetadataStatusMessage('');
+    }
+  }, [documentId]);
 
   useEffect(() => {
     const opening = open && !wasOpenRef.current;
@@ -358,7 +397,7 @@ export function ExportDialog({
 
           if (estimateEligibility.eligible) {
             try {
-              if (exportFormat === 'png' && Math.abs(activeTarget.scale - 1) < 0.0001) {
+              if (exportFormat === 'png' && !metadataForFormat && Math.abs(activeTarget.scale - 1) < 0.0001) {
                 byteSize = snapshot.blob.size;
               } else {
                 const imageData = await decodeBlobToImageData(snapshot.blob);
@@ -370,6 +409,7 @@ export function ExportDialog({
                   format: exportFormat,
                   flattenAlpha: backgroundForFormat !== 'transparent',
                   matte: backgroundForFormat === 'black' ? [0, 0, 0] : [255, 255, 255],
+                  ...(metadataForFormat ? { metadata: metadataForFormat } : {}),
                   quality: exportQuality,
                   scale: activeTarget.scale,
                 });
@@ -427,6 +467,7 @@ export function ExportDialog({
     exportFormat,
     exportQuality,
     exportScope,
+    metadataForFormat,
     open,
   ]);
 
@@ -539,6 +580,17 @@ export function ExportDialog({
       : 'Removed ' + selectedPresetName + ' for this session; browser storage could not be updated.');
     setSelectedPresetName(EXPORT_PRESET_NONE);
   };
+  const updateExportMetadata = (field: keyof ExportMetadata, value: string) => {
+    setMetadataStatusMessage('');
+    setExportMetadata((current) => ({ ...current, [field]: value }));
+  };
+  const clearExportMetadata = () => {
+    if (!hasMetadata) {
+      return;
+    }
+    setExportMetadata(EMPTY_EXPORT_METADATA);
+    setMetadataStatusMessage('Metadata cleared.');
+  };
   const submit = async () => {
     if (queueError || downloadTargets.length === 0 || exporting) {
       return;
@@ -548,7 +600,7 @@ export function ExportDialog({
     setExportError(null);
 
     try {
-      await onSubmit(downloadTargets, exportScope);
+      await onSubmit(downloadTargets, exportScope, metadataForFormat);
       onOpenChange(false);
     } catch (error) {
       setExportError(errorMessage(error, 'Export could not start.'));
@@ -806,6 +858,98 @@ export function ExportDialog({
                       <span className="numeric text-right text-[10px] text-secondary">{Math.round(exportQuality * 100)}%</span>
                     </div>
                   ) : null}
+                </section>
+
+                <section
+                  className="overflow-hidden rounded border border-border bg-input"
+                  data-export-metadata-supported={metadataSupported ? 'true' : 'false'}
+                >
+                  <button
+                    aria-controls="export-metadata-fields"
+                    aria-expanded={metadataOpen}
+                    className="focus-ring flex min-h-11 w-full items-center justify-between gap-3 px-3 py-2 text-left transition-colors duration-150 ease-pro hover:bg-hover"
+                    onClick={() => setMetadataOpen((current) => !current)}
+                    type="button"
+                  >
+                    <span className="min-w-0">
+                      <span className="flex items-center gap-2">
+                        <span className="text-[10px] font-semibold uppercase tracking-normal text-muted">Metadata</span>
+                        <span className="rounded border border-border bg-panel px-1.5 py-0.5 text-[9px] text-muted">Optional</span>
+                      </span>
+                      <span
+                        aria-live="polite"
+                        className={clsx('mt-0.5 block text-[10px]', metadataSupported ? 'text-secondary' : 'text-muted')}
+                        id="export-metadata-support"
+                      >
+                        {metadataSupportSummary}
+                      </span>
+                    </span>
+                    <ChevronDown
+                      aria-hidden="true"
+                      className={clsx('h-4 w-4 shrink-0 text-muted transition-transform duration-150 ease-pro', metadataOpen && 'rotate-180')}
+                    />
+                  </button>
+                  <div
+                    className="space-y-2 border-t border-border px-3 py-3"
+                    hidden={!metadataOpen}
+                    id="export-metadata-fields"
+                  >
+                      <div className="flex items-start justify-between gap-3">
+                        <p className="text-[10px] leading-4 text-muted">
+                          PNG, JPEG, TIFF, and PDF carry entries; WebP, AVIF, and BMP do not. Empty fields add nothing. No location, camera details, or timestamps are added.
+                        </p>
+                        <button
+                          aria-disabled={!hasMetadata}
+                          className="focus-ring min-h-7 shrink-0 rounded border border-border bg-panel px-2 text-[10px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-panel aria-disabled:hover:text-secondary"
+                          onClick={clearExportMetadata}
+                          type="button"
+                        >
+                          Clear metadata
+                        </button>
+                      </div>
+                      <span aria-live="polite" className="sr-only">{metadataStatusMessage}</span>
+                      <div className="rounded border border-border bg-panel px-2 py-1.5 text-[10px] leading-4 text-secondary">
+                        {metadataSupported
+                          ? 'Applied to every queued file.'
+                          : 'GIMPshop Web does not embed metadata in ' + metadataFormatLabel + ' exports. Entries stay available if you switch formats.'}
+                      </div>
+                      <fieldset className="space-y-2" disabled={!metadataSupported}>
+                        <legend className="sr-only">Copyright and authorship metadata</legend>
+                        <label className="block">
+                          <span className="mb-1 block text-[10px] text-muted">Author</span>
+                          <input
+                            aria-describedby="export-metadata-support"
+                            className="focus-ring h-8 w-full rounded border border-muted bg-panel px-2 text-[12px] text-primary placeholder:text-muted disabled:cursor-not-allowed disabled:text-muted disabled:opacity-100"
+                            maxLength={EXPORT_METADATA_CHARACTER_LIMITS.author}
+                            onChange={(event) => updateExportMetadata('author', event.currentTarget.value)}
+                            placeholder="Photographer or creator name"
+                            value={exportMetadata.author ?? ''}
+                          />
+                        </label>
+                        <label className="block">
+                          <span className="mb-1 block text-[10px] text-muted">Copyright</span>
+                          <input
+                            aria-describedby="export-metadata-support"
+                            className="focus-ring h-8 w-full rounded border border-muted bg-panel px-2 text-[12px] text-primary placeholder:text-muted disabled:cursor-not-allowed disabled:text-muted disabled:opacity-100"
+                            maxLength={EXPORT_METADATA_CHARACTER_LIMITS.copyright}
+                            onChange={(event) => updateExportMetadata('copyright', event.currentTarget.value)}
+                            placeholder="© 2026 Jane Smith"
+                            value={exportMetadata.copyright ?? ''}
+                          />
+                        </label>
+                        <label className="block">
+                          <span className="mb-1 block text-[10px] text-muted">Description</span>
+                          <textarea
+                            aria-describedby="export-metadata-support"
+                            className="focus-ring min-h-20 w-full resize-y rounded border border-muted bg-panel px-2 py-1.5 text-[12px] leading-4 text-primary placeholder:text-muted disabled:cursor-not-allowed disabled:text-muted disabled:opacity-100"
+                            maxLength={EXPORT_METADATA_CHARACTER_LIMITS.description}
+                            onChange={(event) => updateExportMetadata('description', event.currentTarget.value)}
+                            placeholder="Describe the exported image"
+                            value={exportMetadata.description ?? ''}
+                          />
+                        </label>
+                      </fieldset>
+                  </div>
                 </section>
 
                 <section className="space-y-2 rounded border border-border bg-input p-3">

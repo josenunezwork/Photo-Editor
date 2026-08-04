@@ -179,7 +179,7 @@ import { parseAgentRasterTransformV1, type AgentRasterTransformV1 } from '@/lib/
 import { resolveAgentLayerHandleV1, type AgentLayerBindingV1 } from '@/lib/automation/agent/agentDocumentGraph';
 import { executeExactAgentResourceCommand, type ExactAgentResourceCommandResult } from '@/lib/automation/agent/agentExactResourceCommand';
 import { agentImageInspectionMaxEdge, agentImageInspectionReadbackIsBounded, maskAgentImageInspectionSelectionSample } from './agentImageInspectionSample';
-import { createCanvasActionOutcome, useCanvasActionsRegistry, type AgentImageInspectionRequest, type AutomationTransientDocumentLease, type CanvasActionOutcome, type CanvasMutationOptions, type CompositeSnapshot, type CompositeSnapshotRequest, type ExportRequest, type ExportScope, type LibrarySnapshotCaptureRequest, type NewDocumentRequest, type PlaceDocumentCompositeCopyRequest, type PlaceDocumentCompositeCopyResult, type PreparedReviewedExport, type ReviewedExportDownloadResult, type ReviewedExportPreparationRequest, type SizeRequest, type ToastAction, type ToastTone } from './CanvasActionsContext';
+import { createCanvasActionOutcome, useCanvasActionsRegistry, type AgentImageInspectionRequest, type AutomationTransientDocumentLease, type CanvasActionOutcome, type CanvasMutationOptions, type CompositeSnapshot, type CompositeSnapshotRequest, type ExportRequest, type ExportScope, type InteractiveExportRequest, type LibrarySnapshotCaptureRequest, type NewDocumentRequest, type PlaceDocumentCompositeCopyRequest, type PlaceDocumentCompositeCopyResult, type PreparedReviewedExport, type ReviewedExportDownloadResult, type ReviewedExportPreparationRequest, type SizeRequest, type ToastAction, type ToastTone } from './CanvasActionsContext';
 import { createExactCompositeSnapshot, encodeBoundedCompositeSnapshot } from './boundedCompositeSnapshot';
 import {
   commitSpatialContentAwareFillResourceTransaction,
@@ -3421,8 +3421,8 @@ export function CanvasView() {
     });
   }, []);
 
-  const exportComposite = useCallback(
-    async ({ fileName: requestedFileName, format, quality, scale, background, scope = 'document', beforeDownload }: ExportRequest) => {
+  const runCompositeExport = useCallback(
+    async ({ fileName: requestedFileName, format, metadata, quality, scale, background, scope = 'document', beforeDownload }: InteractiveExportRequest) => {
       const compositor = compositorRef.current;
       const currentDocument = useEditorStore.getState().document;
 
@@ -3437,7 +3437,7 @@ export function CanvasView() {
         checkedRgba8BufferByteLength(pixels.width, pixels.height, 'Export image');
         const matte: [number, number, number] = background === 'black' ? [0, 0, 0] : [255, 255, 255];
         const flattenAlpha = background === 'white' || background === 'black';
-        const blob = await encodePixelsToBlob(pixels, { format, quality, matte, scale, flattenAlpha });
+        const blob = await encodePixelsToBlob(pixels, { format, metadata, quality, matte, scale, flattenAlpha });
         const fileName = requestedFileName
           ? normalizeExportFileName(requestedFileName, format)
           : normalizeExportFileName(currentDocument.name, format);
@@ -3455,6 +3455,16 @@ export function CanvasView() {
       }
     },
     [rememberRecentFile, showToast],
+  );
+
+  const exportComposite = useCallback(
+    (request: ExportRequest) => runCompositeExport({ ...request, metadata: undefined }),
+    [runCompositeExport],
+  );
+
+  const exportCompositeWithMetadata = useCallback(
+    (request: InteractiveExportRequest) => runCompositeExport(request),
+    [runCompositeExport],
   );
 
   const prepareReviewedExport = useCallback(
@@ -5559,6 +5569,7 @@ export function CanvasView() {
       exportFlattenedOpenRaster,
       exportPhotoshop,
       exportComposite,
+      exportCompositeWithMetadata,
       prepareReviewedExport,
       downloadPreparedExport,
       discardPreparedExport,

@@ -1,13 +1,14 @@
 import type { PixelBuffer } from './encode';
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
+import type { NormalizedExportMetadata } from './metadata';
 
 /**
  * Minimal, dependency-free baseline TIFF (revision 6.0) writer for RGBA8
  * pixels. Browsers cannot encode TIFF via `canvas.toBlob`/`convertToBlob`
  * (they silently fall back to PNG for unknown MIME types), so we hand-roll a
- * little-endian, single-strip baseline file: one IFD with the ten tags a
- * conformant reader needs to interpret 4-samples-per-pixel RGBA data, and
- * either uncompressed or PackBits-compressed strip bytes.
+ * little-endian, single-strip baseline file: one IFD with the ten baseline tags
+ * a conformant reader needs plus optional metadata tags, and either
+ * uncompressed or PackBits-compressed RGBA strip bytes.
  *
  * The output is intentionally simple — a single strip holding every row — but
  * fully spec-conformant and round-trips through common readers (Preview, GIMP,
@@ -16,15 +17,24 @@ import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 
 export type TiffCompression = 'none' | 'packbits';
 
+export interface TiffExportMetadata {
+  values: NormalizedExportMetadata;
+  xmp: Uint8Array;
+}
+
 export interface EncodeTiffOptions {
   /** Strip compression. Defaults to PackBits (lossless run-length). */
   compression?: TiffCompression;
+  /** Normalized values plus their exact UTF-8 XMP packet. */
+  metadata?: TiffExportMetadata | null;
 }
 
 const BYTE_ORDER_LITTLE_ENDIAN = 0x4949; // 'II'
 const TIFF_MAGIC = 42;
 
 // Field types (baseline subset).
+const TYPE_BYTE = 1;
+const TYPE_ASCII = 2;
 const TYPE_SHORT = 3;
 const TYPE_LONG = 4;
 
@@ -93,6 +103,50 @@ interface StripData {
   compression: number;
 }
 
+interface TiffTag {
+  count: number;
+  data?: Uint8Array;
+  externalOffset?: number;
+  scalar?: number;
+  tag: number;
+  type: number;
+}
+
+function alignToShort(offset: number): number {
+  return offset % 2 === 0 ? offset : offset + 1;
+}
+
+function baselineAscii(value: string): Uint8Array | null {
+  for (let index = 0; index < value.length; index += 1) {
+    if (value.charCodeAt(index) > 0x7f) {
+      return null;
+    }
+  }
+  const encoded = new TextEncoder().encode(value);
+  const terminated = new Uint8Array(encoded.byteLength + 1);
+  terminated.set(encoded);
+  return terminated;
+}
+
+function metadataTags(metadata: TiffExportMetadata | null | undefined): TiffTag[] {
+  if (!metadata) {
+    return [];
+  }
+  if (metadata.xmp.byteLength === 0) {
+    throw new Error('TIFF export metadata requires a non-empty XMP packet.');
+  }
+
+  const tags: TiffTag[] = [];
+  const description = metadata.values.description ? baselineAscii(metadata.values.description) : null;
+  const author = metadata.values.author ? baselineAscii(metadata.values.author) : null;
+  const copyright = metadata.values.copyright ? baselineAscii(metadata.values.copyright) : null;
+  if (description) tags.push({ count: description.byteLength, data: description, tag: 270, type: TYPE_ASCII });
+  if (author) tags.push({ count: author.byteLength, data: author, tag: 315, type: TYPE_ASCII });
+  tags.push({ count: metadata.xmp.byteLength, data: metadata.xmp, tag: 700, type: TYPE_BYTE });
+  if (copyright) tags.push({ count: copyright.byteLength, data: copyright, tag: 33_432, type: TYPE_ASCII });
+  return tags;
+}
+
 function buildStrip(pixels: PixelBuffer, compression: TiffCompression): StripData {
   const rowBytes = pixels.width * SAMPLES_PER_PIXEL;
 
@@ -134,17 +188,45 @@ export function encodeTiff(pixels: PixelBuffer, options: EncodeTiffOptions = {})
 
   const strip = buildStrip(pixels, options.compression ?? 'packbits');
 
-  // File layout (offsets, little-endian):
-  //   0   header (8 bytes): 'II', 42, IFD offset
-  //   8   IFD: entry count (2) + 10 * 12-byte entries + next-IFD offset (4)
-  //   IFD_END   BitsPerSample external array (4 shorts = 8 bytes)
-  //   +8        strip bytes
-  const tagCount = 10;
+  const bitsPerSample = new Uint8Array(SAMPLES_PER_PIXEL * 2);
+  const bitsView = new DataView(bitsPerSample.buffer);
+  for (let sample = 0; sample < SAMPLES_PER_PIXEL; sample += 1) {
+    bitsView.setUint16(sample * 2, BITS_PER_SAMPLE, true);
+  }
+
+  const tags: TiffTag[] = [
+    { count: 1, scalar: pixels.width, tag: 256, type: TYPE_LONG },
+    { count: 1, scalar: pixels.height, tag: 257, type: TYPE_LONG },
+    { count: SAMPLES_PER_PIXEL, data: bitsPerSample, tag: 258, type: TYPE_SHORT },
+    { count: 1, scalar: strip.compression, tag: 259, type: TYPE_SHORT },
+    { count: 1, scalar: PHOTOMETRIC_RGB, tag: 262, type: TYPE_SHORT },
+    { count: 1, scalar: 0, tag: 273, type: TYPE_LONG },
+    { count: 1, scalar: SAMPLES_PER_PIXEL, tag: 277, type: TYPE_SHORT },
+    { count: 1, scalar: pixels.height, tag: 278, type: TYPE_LONG },
+    { count: 1, scalar: strip.bytes.length, tag: 279, type: TYPE_LONG },
+    { count: 1, scalar: EXTRA_SAMPLE_UNASSOCIATED_ALPHA, tag: 338, type: TYPE_SHORT },
+    ...metadataTags(options.metadata),
+  ].sort((left, right) => left.tag - right.tag);
+
+  // File layout (offsets, little-endian): header, dynamic IFD, external values,
+  // two-byte alignment, then one strip containing every row.
+  const tagCount = tags.length;
   const headerSize = 8;
   const ifdSize = 2 + tagCount * 12 + 4;
   const ifdOffset = headerSize;
-  const bitsPerSampleOffset = ifdOffset + ifdSize;
-  const stripOffset = bitsPerSampleOffset + SAMPLES_PER_PIXEL * 2;
+  let externalOffset = ifdOffset + ifdSize;
+  for (const tag of tags) {
+    if (tag.data && tag.data.byteLength > 4) {
+      tag.externalOffset = externalOffset;
+      externalOffset = alignToShort(externalOffset + tag.data.byteLength);
+    }
+  }
+  const stripOffset = alignToShort(externalOffset);
+  const stripOffsetTag = tags.find((tag) => tag.tag === 273);
+  if (!stripOffsetTag) {
+    throw new Error('TIFF strip offset tag is unavailable.');
+  }
+  stripOffsetTag.scalar = stripOffset;
   const totalSize = stripOffset + strip.bytes.length;
 
   const buffer = new ArrayBuffer(totalSize);
@@ -160,41 +242,28 @@ export function encodeTiff(pixels: PixelBuffer, options: EncodeTiffOptions = {})
   view.setUint16(ifdOffset, tagCount, true);
 
   let entry = ifdOffset + 2;
-  const writeEntry = (tag: number, type: number, count: number, value: number): void => {
-    view.setUint16(entry, tag, true);
-    view.setUint16(entry + 2, type, true);
-    view.setUint32(entry + 4, count, true);
+  for (const tag of tags) {
+    view.setUint16(entry, tag.tag, true);
+    view.setUint16(entry + 2, tag.type, true);
+    view.setUint32(entry + 4, tag.count, true);
 
-    if (type === TYPE_SHORT && count === 1) {
-      // A single SHORT lives in the low 2 bytes of the value field.
-      view.setUint16(entry + 8, value, true);
-      view.setUint16(entry + 10, 0, true);
+    if (tag.data) {
+      if (tag.data.byteLength <= 4) {
+        bytes.set(tag.data, entry + 8);
+      } else {
+        view.setUint32(entry + 8, tag.externalOffset ?? 0, true);
+        bytes.set(tag.data, tag.externalOffset ?? 0);
+      }
+    } else if (tag.type === TYPE_SHORT && tag.count === 1) {
+      view.setUint16(entry + 8, tag.scalar ?? 0, true);
     } else {
-      view.setUint32(entry + 8, value, true);
+      view.setUint32(entry + 8, tag.scalar ?? 0, true);
     }
-
     entry += 12;
-  };
-
-  // Tags MUST be written in ascending order.
-  writeEntry(256, TYPE_LONG, 1, pixels.width); // ImageWidth
-  writeEntry(257, TYPE_LONG, 1, pixels.height); // ImageLength
-  writeEntry(258, TYPE_SHORT, SAMPLES_PER_PIXEL, bitsPerSampleOffset); // BitsPerSample -> external
-  writeEntry(259, TYPE_SHORT, 1, strip.compression); // Compression
-  writeEntry(262, TYPE_SHORT, 1, PHOTOMETRIC_RGB); // PhotometricInterpretation
-  writeEntry(273, TYPE_LONG, 1, stripOffset); // StripOffsets
-  writeEntry(277, TYPE_SHORT, 1, SAMPLES_PER_PIXEL); // SamplesPerPixel
-  writeEntry(278, TYPE_LONG, 1, pixels.height); // RowsPerStrip (single strip)
-  writeEntry(279, TYPE_LONG, 1, strip.bytes.length); // StripByteCounts
-  writeEntry(338, TYPE_SHORT, 1, EXTRA_SAMPLE_UNASSOCIATED_ALPHA); // ExtraSamples
+  }
 
   // Next-IFD offset: 0 (only one image).
   view.setUint32(entry, 0, true);
-
-  // BitsPerSample external array: [8, 8, 8, 8].
-  for (let sample = 0; sample < SAMPLES_PER_PIXEL; sample += 1) {
-    view.setUint16(bitsPerSampleOffset + sample * 2, BITS_PER_SAMPLE, true);
-  }
 
   // Strip data.
   bytes.set(strip.bytes, stripOffset);

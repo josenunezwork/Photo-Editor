@@ -311,6 +311,33 @@ test('PSD opens as a layered document tab and exports the truthful common subset
   await expect(scopedHeight).toHaveValue('2');
   await expect(exportDialog.getByRole('list', { name: 'Queued export sizes' })).toContainText('4 × 2');
   await exportDialog.getByRole('radio', { name: 'Black', exact: true }).click();
+  const metadataDisclosure = exportDialog.getByRole('button', { name: /Metadata.*Optional/i });
+  await expect(metadataDisclosure).toHaveAttribute('aria-expanded', 'false');
+  await metadataDisclosure.click();
+  const authorMetadata = exportDialog.getByRole('textbox', { name: 'Author', exact: true });
+  const copyrightMetadata = exportDialog.getByRole('textbox', { name: 'Copyright', exact: true });
+  const descriptionMetadata = exportDialog.getByRole('textbox', { name: 'Description', exact: true });
+  await authorMetadata.fill('José Núñez');
+  await copyrightMetadata.fill('© 2026 A&B');
+  await descriptionMetadata.fill('Layered delivery\nLocal metadata only');
+  const exportFormatSelect = exportDialog.getByRole('combobox', { name: 'Export format' });
+  const chooseExportFormat = async (label: 'BMP' | 'JPEG' | 'PNG' | 'WebP') => {
+    await exportFormatSelect.click();
+    await page.getByRole('option', { name: label, exact: true }).click();
+  };
+  for (const unsupportedFormat of ['WebP', 'BMP'] as const) {
+    await chooseExportFormat(unsupportedFormat);
+    await expect(exportDialog.getByText('3 fields retained · Not included in ' + unsupportedFormat, { exact: true })).toBeVisible();
+    await expect(authorMetadata).toBeDisabled();
+    await expect(authorMetadata).toHaveValue('José Núñez');
+    await expect(copyrightMetadata).toHaveValue('© 2026 A&B');
+    await expect(descriptionMetadata).toHaveValue('Layered delivery\nLocal metadata only');
+  }
+  await chooseExportFormat('JPEG');
+  await expect(exportDialog.getByText('3 fields set · Included in JPEG', { exact: true })).toBeVisible();
+  await expect(authorMetadata).toBeEnabled();
+  await expect(authorMetadata).toHaveValue('José Núñez');
+  await chooseExportFormat('PNG');
   await exportDialog.getByRole('textbox', { name: 'Export preset name' }).fill('PSD layer delivery');
   await exportDialog.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(exportDialog).toContainText('Saved PSD layer delivery locally.');
@@ -326,7 +353,21 @@ test('PSD opens as a layered document tab and exports the truthful common subset
       sizes: [expect.objectContaining({ scale: 2 })],
     }),
   ]));
-  await exportDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  expect(JSON.stringify(savedExportPresets)).not.toContain('José Núñez');
+  expect(JSON.stringify(savedExportPresets)).not.toContain('© 2026 A&B');
+  const [metadataDownload] = await Promise.all([
+    page.waitForEvent('download'),
+    exportDialog.getByRole('button', { name: 'Export file', exact: true }).click(),
+  ]);
+  const metadataPngPath = testInfo.outputPath('layered-export-metadata.png');
+  await metadataDownload.saveAs(metadataPngPath);
+  expect(await metadataDownload.failure()).toBeNull();
+  const metadataPng = new Uint8Array(await readFile(metadataPngPath));
+  expect(Array.from(metadataPng.subarray(0, PNG_SIGNATURE.byteLength))).toEqual(Array.from(PNG_SIGNATURE));
+  const metadataPngText = new TextDecoder().decode(metadataPng);
+  expect(metadataPngText).toContain('Author\0\0\0\0\0José Núñez');
+  expect(metadataPngText).toContain('Copyright\0\0\0\0\0© 2026 A&B');
+  expect(metadataPngText).toContain('Description\0\0\0\0\0Layered delivery\nLocal metadata only');
   await expect(exportDialog).toBeHidden();
 
   await page.getByRole('button', { name: 'File', exact: true }).click();
@@ -337,6 +378,9 @@ test('PSD opens as a layered document tab and exports the truthful common subset
   await expect(reopenedExportDialog.getByRole('spinbutton', { name: 'Width' })).toHaveValue('4');
   await expect(reopenedExportDialog.getByRole('spinbutton', { name: 'Height' })).toHaveValue('2');
   await expect(reopenedExportDialog.getByRole('combobox', { name: 'Saved export preset' })).toContainText('PSD layer delivery');
+  await expect(reopenedExportDialog.getByRole('textbox', { name: 'Author', exact: true })).toHaveValue('José Núñez');
+  await expect(reopenedExportDialog.getByRole('textbox', { name: 'Copyright', exact: true })).toHaveValue('© 2026 A&B');
+  await expect(reopenedExportDialog.getByRole('textbox', { name: 'Description', exact: true })).toHaveValue('Layered delivery\nLocal metadata only');
   await reopenedExportDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(reopenedExportDialog).toBeHidden();
 
@@ -356,5 +400,15 @@ test('PSD opens as a layered document tab and exports the truthful common subset
 
   await page.getByRole('tab', { name: sampleName ?? 'Layered sample project' }).click();
   await expect.poll(async () => (await getStatus(page)).document?.name).toBe(sampleName);
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Export for Web…/ }).click();
+  const sampleExportDialog = page.getByRole('dialog', { name: 'Export for Web' });
+  const sampleMetadataDisclosure = sampleExportDialog.getByRole('button', { name: /Metadata.*Optional/i });
+  await expect(sampleMetadataDisclosure).toHaveAttribute('aria-expanded', 'false');
+  await sampleMetadataDisclosure.click();
+  await expect(sampleExportDialog.getByRole('textbox', { name: 'Author', exact: true })).toHaveValue('');
+  await expect(sampleExportDialog.getByRole('textbox', { name: 'Copyright', exact: true })).toHaveValue('');
+  await expect(sampleExportDialog.getByRole('textbox', { name: 'Description', exact: true })).toHaveValue('');
+  await sampleExportDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   browserErrors.assertClean();
 });

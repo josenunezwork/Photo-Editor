@@ -3,6 +3,7 @@ import { deflateSync, inflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 
 import type { PixelBuffer } from './encode';
+import { normalizeExportMetadata } from './metadata';
 import { encodePdf, type PdfStreamCompressor } from './pdf';
 
 const latin1 = new TextDecoder('latin1');
@@ -70,6 +71,18 @@ function assertClassicXref(bytes: Uint8Array, objectCount: number): void {
 
 const zlibCompressor: PdfStreamCompressor = async (bytes) => new Uint8Array(deflateSync(bytes));
 
+function pdfHexText(text: string, key: 'Author' | 'Copyright' | 'Subject'): string {
+  const match = new RegExp('/' + key + ' <([A-F0-9]+)>').exec(text);
+  expect(match).not.toBeNull();
+  const hex = match?.[1] ?? '';
+  const bytes = new Uint8Array(hex.length / 2);
+  for (let index = 0; index < bytes.length; index += 1) {
+    bytes[index] = Number.parseInt(hex.slice(index * 2, index * 2 + 2), 16);
+  }
+  expect(Array.from(bytes.subarray(0, 2))).toEqual([0xfe, 0xff]);
+  return new TextDecoder('utf-16be').decode(bytes.subarray(2));
+}
+
 describe('encodePdf', () => {
   it('assembles a one-page PDF with resolvable root, MediaBox, and exact xref offsets', async () => {
     const bytes = await encodePdf({
@@ -130,6 +143,55 @@ describe('encodePdf', () => {
     expect(text).not.toContain('/FlateDecode');
     expect(Array.from(objectStream(bytes, 5).stream)).toEqual([12, 34, 56]);
     expect(Array.from(objectStream(bytes, 6).stream)).toEqual([78]);
+  });
+
+  it('adds a resolvable UTF-16BE Info dictionary without inferred dates or producer fields', async () => {
+    const metadata = normalizeExportMetadata({
+      author: 'José 😊 (Studio) \\',
+      copyright: '© 2026 A&B',
+      description: '“Blue” proof',
+    });
+    expect(metadata).not.toBeNull();
+    const bytes = await encodePdf({
+      kind: 'rgba',
+      pixels: pixels(1, 1, [10, 20, 30, 255]),
+    }, { compressor: null, metadata });
+    const text = latin1.decode(bytes);
+
+    expect(text).toContain('/Info 6 0 R');
+    expect(text).not.toContain('/CreationDate');
+    expect(text).not.toContain('/ModDate');
+    expect(text).not.toContain('/Producer');
+    expect(pdfHexText(text, 'Author')).toBe('José 😊 (Studio) \\');
+    expect(pdfHexText(text, 'Copyright')).toBe('© 2026 A&B');
+    expect(pdfHexText(text, 'Subject')).toBe('“Blue” proof');
+    assertClassicXref(bytes, 6);
+  });
+
+  it('numbers metadata after a transparency soft mask and resolves both through the xref', async () => {
+    const metadata = normalizeExportMetadata({ author: 'José', description: 'Transparent proof' });
+    expect(metadata).not.toBeNull();
+    const bytes = await encodePdf({
+      kind: 'rgba',
+      pixels: pixels(1, 1, [10, 20, 30, 128]),
+    }, { compressor: null, metadata });
+    const text = latin1.decode(bytes);
+
+    expect(text).toContain('/SMask 6 0 R');
+    expect(text).toContain('/Info 7 0 R');
+    expect(pdfHexText(text, 'Author')).toBe('José');
+    expect(pdfHexText(text, 'Subject')).toBe('Transparent proof');
+    assertClassicXref(bytes, 7);
+  });
+
+  it('keeps metadata-free PDF bytes and image streams unchanged', async () => {
+    const image = { kind: 'jpeg' as const, data: Uint8Array.from([0xff, 0xd8, 0xff, 0xd9]), width: 1, height: 1 };
+    const baseline = await encodePdf(image, { compressor: null });
+    const blank = await encodePdf(image, { compressor: null, metadata: normalizeExportMetadata({ author: ' ' }) });
+    const emptyInternalBlock = await encodePdf(image, { compressor: null, metadata: {} });
+    expect(Array.from(blank)).toEqual(Array.from(baseline));
+    expect(Array.from(emptyInternalBlock)).toEqual(Array.from(baseline));
+    expect(Array.from(objectStream(blank, 5).stream)).toEqual(Array.from(image.data));
   });
 
   it('rejects malformed JPEG data and mismatched RGBA buffers', async () => {
