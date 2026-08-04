@@ -111,6 +111,21 @@ top-level architecture when directories move.
   The closed recipe/agent/procedure contracts expose typed, discoverable
   primitives only: there is no generic command-string, shell, browser, file, or
   script authority.
+- `src/lib/automation/recipe/commandManifest.ts` is the single source of truth
+  for the automation command surface. Transport lists, runtime dispatch, and
+  payload-parser binding are derived from it — add a command there, never by
+  editing a parallel list. Where a copy cannot be derived (the window-API
+  TypeScript interface, capability prose), it is compile-locked against the
+  manifest rather than kept in sync by hand.
+- Editor commands that are `destructive` or `external` must declare their
+  `sideEffect` at the menu-item definition site. Inference from English titles
+  is a fallback for safe classes only: a gated command that reaches its gate by
+  inference fails the catalog guard, because renaming a menu label must never
+  silently drop a confirmation requirement. Command ids are pinned in
+  `editorCommandCatalogPin.ts` — an id change breaks saved recipes.
+- Generated agent snippets must derive every result from a call's return value.
+  Scraping panel DOM and fixed-delay sleeps are rejected at kit-generation time;
+  wait on a real signal (resolved value, event, or polled predicate) instead.
 - Provider credentials and network transports remain Node or same-device
   loopback concerns. Browser/static code may prepare reviewed payloads but must
   not contain provider credentials or a direct provider transport.

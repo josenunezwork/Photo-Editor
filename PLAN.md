@@ -5405,6 +5405,99 @@ checkpoint-diff wire capability); non-100% strength variants of goal-bound value
 Approve by the literal goal proof (would need copy nudging a goal edit); streaming is transport-only
 legibility (live-evaluation turns stay blocking).
 
+## IMP12 — Agent-harness friction reduction (2026-08-04)  ✅
+
+**Goal:** reduce the friction of working *on* the agent harness — duplicated command registries,
+accidental bridge lifecycle, title-inferred command semantics, sleep-and-scrape agent snippets, and a
+6,758-line workspace component. Five plans across three worktree lanes (`harness-abc` serial A→B→C,
+`harness-d`, `harness-e` + follow-on `harness-e2`). One predicted merge conflict (`AutomationBridge.tsx`,
+lane D vs lanes A+B), resolved by re-applying lane D's five semantic edits onto the new structure rather
+than taking either side of the interleaved text.
+
+**Shipped:**
+- ✅ **A — single-source command manifest.** `src/lib/automation/recipe/commandManifest.ts` is now the
+  sole source for the transport surface. Derived from it: `AUTOMATION_BROWSER_API_METHODS`,
+  `AUTOMATION_EVENT_COMMANDS`, the runtime dispatch (a table replacing a 25-branch `if/else`), and
+  `parseAutomationCommand`'s payload switch. The bridge health check is now **identity-based**, not
+  count-based. The TS interface and capability prose stay hand-written but are compile-locked. A
+  *seventh* duplicate was found in `AutomationPanel.tsx` and locked the same way. The four orphaned
+  project commands (`listProjects`, `createProject`, `updateProjectMetadata`, `getProjectAnalytics`)
+  gained full three-transport coverage; `listRecentFiles`/`openProjectDocument` are now **explicitly**
+  declared window-API-only (they need transient user activation for file handles).
+- ✅ **B — stable bridge facade.** `window.gimpshopAutomation` is installed **once** with a stable
+  identity; logic lives in a swappable instance behind it. Effect 1 rebuilds the instance on dependency
+  change; effect 2 installs the global, manifest element, ready attribute, and listener once. The
+  listener reads the current instance per event. Both undeclared captures (`actions`, and
+  `submitProjectBatch`, which the accidental `useAutomationRuntime` memo coupling never covered) are now
+  declared. Readiness is a closed enum exposed as a **getter** (a method would register as undeclared
+  window-API drift). `EditorCommandRegistry` became a token-keyed stack whose `registerCommands` returns
+  `release()`, killing the identity-guard foot-gun; `listEditorCommands` additively reports
+  `catalogState` + `surfaceScope`. **Hub scoping unchanged** (375 commands in both modes, verified live).
+  New `AutomationBridge.test.tsx` (16 tests) closes the "no test ever mounted the bridge" gap.
+- ✅ **C — declared command metadata.** `editorCommandCatalogPin.ts` pins **376 commands** (id, group,
+  title, sideEffect, gates), derived by rendering the real MenuBar — not transcribed. All 61
+  destructive/external commands now declare their class at the definition site; `requiresConfirmation`
+  is an exhaustive closed-enum switch; a guard test fails if any gated command reaches its gate by
+  inference alone. All eight `stableCommandTitle` special cases retired with ids proven byte-identical.
+- ✅ **D — return-value agent kit.** All four emitted 50 ms sleeps removed with **nothing** in their
+  place: snippets read results from the resolved value via an additive `browserRun` payload instead of
+  scraping panel DOM. Kit generation now **rejects** a bare `setTimeout` sleep or bridge access without
+  awaiting readiness. Readiness is three MutationObserver helpers (15 s bounded, resolve-if-ready).
+  Every e2e sleep became a condition wait; the 1100 ms mirror now imports
+  `AGENT_RUN_DISPATCH_MIN_INTERVAL_MS` and waits only the interval remainder.
+- ✅ **E — workspace decomposition (2 passes).** `AgentRunWorkspace.tsx` **6,758 → 5,325 lines** (−21%)
+  across 14 new `runWorkspace/` modules. All 15 focus-only refs and all 7 `requestAnimationFrame` focus
+  closures replaced by a unit-tested focus registry (closed target union; `focus.bind/now/peek/
+  afterFrame`). Every extraction verified verbatim by script. `AgentSaysLiveStream`'s ref-published
+  delta subscription and `ElapsedMeter`'s own interval preserved.
+
+**Real defects found and fixed:**
+- **`Sort Saved Palette by Hue` was ungated.** It calls `persistSavedColors()` — permanently reorders
+  the user's palette in localStorage with no undo entry — but inferred as `reversible-edit` because its
+  title says "Sort", so an agent could rewrite the saved palette without `confirmed: true`. Every
+  sibling of that store is gated. **Now `external`; this is the round's one added confirmation
+  requirement.** Nine further misclassifications fixed with no gate change (layer visibility toggles and
+  Fit-layer/text commands claiming `view` while bumping document revision; `Close Document` `external` →
+  `destructive`).
+- **`openai-mock-ai-edit-smoke.js` always reported `ok: false` on successful runs.** It asserted a tool
+  name (`gimpshop_apply_photo_action`) the mock responder never emits — responses go through the generic
+  `gimpshop_invoke_tool` dispatcher. Predates IMP12; only visible once snippet output could be trusted.
+
+**Post-IMP12 state:** 485 vitest files / **5,892 tests**, agent Playwright **69 passed** (baseline
+parity), build green, `automation:check` + `automation:artifacts:check` green. Bundle unchanged
+(entry 460.49 kB / total 939.62 kB gzip) — the pre-existing owner-acknowledged overage is untouched.
+
+**⚠️ Open owner calls:**
+- **`editor.window.reset-workspace` infers `view`** but calls `persistPanelDockWidth` /
+  `persistPanelLayout` / `resetPanelDockAuxiliaryPrefs`, irreversibly discarding workspace
+  customization across reloads. Its only agent gate is `requiresInput: true`, so `allowUi: true`
+  reaches it without `confirmed`. Left as-is deliberately: every other Window/View panel command
+  persists layout the same way, so promoting only this one is inconsistent — the whole class needs a
+  decision.
+- **Default Playwright suite is red on `main`** (~12 failures, dominant symptom: document tabs
+  rendering `disabled`), and these predate IMP12 — reproduced on pristine `7f99406`. PLAN.md had no
+  record of it though IMP11 closed at 76 green. Under investigation.
+- **`src/ui/automation` tests are order-dependent flakes.** A rotating subset
+  (`ProcedureSkillLibraryPanel`, `ReviewedProcedureWorkspaceV3.outcome`, `ReviewedProcedureWorkspace`,
+  `spatialTreatmentV3`) times out under load and passes in isolation; `ProcedureSkillLibraryPanel`
+  fails even under `--no-file-parallelism` at some orderings, so a single green serial run is **not**
+  proof of health. Reproduces at baseline — pre-existing pollution, not an IMP12 regression.
+
+**Deliberately not done:** the `run` turn loop (~1,200 lines) and `executeProposal` (~600 lines) remain
+in `AgentRunWorkspace.tsx` — splitting them needs a coordinator in `src/app` and a real state contract;
+both passes independently reached that conclusion. `readiness` is not declared in the command manifest
+or `docs/AUTOMATION.md` (would force an artifacts regeneration mid-round). Three declared-but-unused
+bindings (`AgentTrustDial`, `documentTabs`, `activeTabId`) left in place — dropping the store
+subscriptions would change re-render behavior; invisible to `tsc` because `noUnusedLocals` is off.
+
+**Process learnings:** (1) a lane that restructures a file and a lane that edits it produce *interleaved*
+textual conflicts git aligns wrongly — resolve by re-applying the smaller lane's semantic edits onto the
+new structure, never by untangling hunks; (2) Playwright's `webServer` is `npm run dev`, so **editing the
+tree while the suite runs lets HMR reload mid-suite** and manufactures phantom failures — one lane
+correctly discarded a contaminated baseline; (3) agents reporting "known flake" must reproduce it at
+baseline before the claim is trustworthy — one lane's flake report proved unreproducible on its own
+commit, another's proved genuine order-dependent pollution.
+
 ---
 ---
 ### Algorithm portfolio (PT7–PT39 summary)
