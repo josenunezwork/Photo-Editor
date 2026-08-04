@@ -113,14 +113,16 @@ function pinLine(command: PinnedEditorCommand): string {
  * so the surface is fixed here rather than inherited from whatever ran before.
  * Ids must NOT be state-dependent — the Pro-surface test below is the proof.
  */
-function renderBaselineSurface(experienceMode: 'essentials' | 'pro' = 'essentials'): PinnedEditorCommand[] {
+function renderBaselineSources(experienceMode: 'essentials' | 'pro' = 'essentials'): readonly EditorCommandSource[] {
   useEditorStore.setState({ document: null, experienceMode, hubOpen: false, showPanels: true });
   registrations.length = 0;
   render(<MenuBar />);
 
-  const registered = registrations[registrations.length - 1] ?? [];
+  return registrations[registrations.length - 1] ?? [];
+}
 
-  return registered
+function renderBaselineSurface(experienceMode: 'essentials' | 'pro' = 'essentials'): PinnedEditorCommand[] {
+  return renderBaselineSources(experienceMode)
     .map((source) => {
       const descriptor = editorCommandDescriptor(source);
 
@@ -259,6 +261,23 @@ describe('editor command catalog pin', () => {
     expect(live.length).toBe(PINNED_EDITOR_COMMANDS.length);
     expect(live.length).toBeGreaterThan(300);
     expect(new Set(PINNED_EDITOR_COMMANDS.map((command) => command.group)).size).toBeGreaterThan(10);
+  });
+
+  // The guard that stops the original hazard from returning. Inference reads an
+  // English menu title, so a command that reaches a confirmation-requiring class
+  // by inference alone is one rename away from being ungated. Declaring the
+  // class at the definition site takes the label out of the safety path.
+  it('requires every confirmation-gated command to declare its side effect at the definition site', () => {
+    const undeclared = renderBaselineSources()
+      .map((source) => ({ automation: source.automation, descriptor: editorCommandDescriptor(source) }))
+      .filter((entry) => entry.descriptor.requiresConfirmation && entry.automation?.sideEffectSource !== 'declared')
+      .map((entry) => (
+        entry.descriptor.id + ' (' + entry.descriptor.group + ' / ' + entry.descriptor.title + ')'
+        + ' is ' + entry.descriptor.sideEffect + ' only because its title reads that way.'
+        + " Add sideEffect: '" + entry.descriptor.sideEffect + "' to its menu item."
+      ));
+
+    expect(undeclared).toEqual([]);
   });
 
   it('keeps ids and gates identical on the Pro surface, where several labels differ', () => {
