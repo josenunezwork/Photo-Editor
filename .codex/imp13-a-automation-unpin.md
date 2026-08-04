@@ -85,16 +85,24 @@ budget should be met with headroom). Total is Lane B + Lane D's problem — do n
    `AutomationJobsDialog`, `AutomationWorkspaceHost`, and `AutomationBridge` all call it. Any
    design where the provider can be absent while a consumer renders is wrong.
 
-3. **e2e reads `window.gimpshopAutomation` directly, mostly without polling.** The bridge publishes
-   the global and a `data-*` readiness attribute in a mount effect
-   (`src/app/AutomationBridge.tsx:995+`). Most specs read the global inside a `page.evaluate` with
-   no wait — e.g. `tests/e2e/agent-run.browser.spec.ts:213`, `:1086`, `:1773`,
-   `tests/e2e/automation-execution-gate.spec.ts:76`, `:109`, `:162`, `:209`, `:717`, `:760`.
-   Exactly one site polls (`automation-execution-gate.spec.ts:710`). **A lazily-published global
-   turns every non-polling site into a race.** You must either (a) keep publication synchronous
-   with first paint via a tiny eager stub that queues calls until the real bridge loads, or
-   (b) audit and gate every call site. Prefer (a) — it is the smaller diff and it preserves the
-   contract rather than rewriting 20 specs to accommodate a regression.
+3. **e2e already waits for the global — verified, and it is why this lane is tractable.**
+   An earlier draft of this spec claimed most specs read `window.gimpshopAutomation` without
+   waiting, and required an eager queuing shim to preserve synchronous publication. **That was
+   wrong.** Every path is gated by an `expect.poll` on the global's presence: the shared
+   `openFreshEditor` helper polls at `tests/e2e/helpers.ts:54`, and the specs that navigate
+   themselves poll inline (`hosted-projects-sync.spec.ts:228`,
+   `agent-run.live-gemini.spec.ts:131`, `automation-execution-gate.spec.ts:710`). The direct reads
+   downstream of those polls are already ordered behind them.
+
+   A queuing shim would also not have worked: `GimpshopAutomationApi` has a **synchronous** surface
+   (`getStatus`, `getPrompt`, `listRecipes`, `listEditorCommands`, `previewEditorCommand`,
+   `importRecipeJson`, `planCreativeBrief`, `validateRecipe`, the `readiness` getter, …). You
+   cannot queue a synchronous return behind a pending dynamic import.
+
+   The real requirement is therefore the weaker, achievable one: **the global must still appear
+   without user interaction, promptly after load.** Start the dynamic import at mount, not on
+   first automation use. Do not add sleeps to specs; if a spec breaks, it is because it reached
+   past the existing poll, and the poll is the fix.
 
 4. **`__LOCAL_AGENT_RUNS__` gating must hold.** The Agent Run marker must not reach a static
    artifact in a non-local build; `npm run automation:artifacts:check` enforces this. Do not
