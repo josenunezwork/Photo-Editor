@@ -19,7 +19,8 @@
  * mutation-authority unit.
  */
 import { useEditorStore } from "@/state/editorStore";
-import { getOpDefinition } from "@/engine/ops/registry";
+import { getOpDefinition, type ParamSpec } from "@/engine/ops/registry";
+import { clampNumber } from "@/lib/mathUtils";
 import {
   executeAgentAddAdjustmentV1,
   type AgentAdjustmentExecutionCode,
@@ -146,8 +147,6 @@ export interface ProposalPreviewCoordinator {
     request: AgentProposalPreviewRequestV1,
     options?: ProposalPreviewRequestOptions,
   ) => Promise<ProposalStrengthVariantPreviewOutcomeV1>;
-  readonly isBusy: () => boolean;
-  readonly pendingCount: () => number;
   /** Teardown-safe: cancels the live preview cooperatively and drains the queue. */
   readonly dispose: () => void;
 }
@@ -179,15 +178,36 @@ function requestFamily(request: unknown): string | null {
 export type ProposalPreviewableRequestV1 = Extract<AgentProposalPreviewRequestV1, { family: ProposalPreviewableFamilyV1 }>;
 type PreviewableRequest = ProposalPreviewableRequestV1;
 
-function proposalIsValid(request: PreviewableRequest): boolean {
-  switch (request.family) {
-    case "manage-effect":
-      return parseAgentManageEffectV1(request.proposal) !== null;
-    case "add-adjustment":
-      return parseAgentAddAdjustmentV1(request.proposal) !== null;
-    case "set-layer-properties":
-      return parseAgentSetLayerPropertiesV1(request.proposal) !== null;
+type PreviewRequestClassification =
+  | Readonly<{ code: "previewable"; request: PreviewableRequest }>
+  | Readonly<{ code: "family-not-previewable"; family: ProposalPreviewRejectedFamilyV1 }>
+  | Readonly<{ code: "unknown-family" }>;
+
+/**
+ * The one place that decides previewability: closed family membership plus the
+ * narrowing cast. Non-previewable classifications are the exact frozen outcome
+ * objects both preview entry points return.
+ */
+function classifyPreviewRequest(request: AgentProposalPreviewRequestV1): PreviewRequestClassification {
+  const family = requestFamily(request);
+  if (family !== null && PREVIEWABLE.has(family)) {
+    return { code: "previewable", request: request as PreviewableRequest };
   }
+  if (family !== null && REJECTED.has(family)) {
+    return frozen({ code: "family-not-previewable" as const, family: family as ProposalPreviewRejectedFamilyV1 });
+  }
+  return frozen({ code: "unknown-family" as const });
+}
+
+/** Bounded uncommitted preview bytes → local data URL (no object-URL lifecycle). */
+export function previewImageDataUrl(image: ProposalPreviewImageV1): string {
+  let binary = "";
+  const bytes = image.bytes;
+  const chunk = 0x8000;
+  for (let index = 0; index < bytes.length; index += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(index, index + chunk));
+  }
+  return `data:${image.mimeType};base64,${btoa(binary)}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -269,10 +289,6 @@ export type ProposalStrengthVariantPreviewOutcomeV1 =
   | Readonly<{ code: "restore-mismatch" }>
   | Readonly<{ code: "cancelled" }>;
 
-function clampNumber(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value));
-}
-
 /** Bounded decimal cleanup so scaled slider values stay presentable and stable. */
 function roundMicro(value: number): number {
   return Math.round(value * 1e6) / 1e6;
@@ -282,9 +298,18 @@ function scaleSliderValue(value: number, neutral: number, min: number, max: numb
   return roundMicro(clampNumber(neutral + (value - neutral) * scale, min, max));
 }
 
-/** Opacity deltas are measured against fully-opaque `10_000` bps. */
-function scaleOpacityBps(value: number, minBps: number, scale: number): number {
-  return Math.round(clampNumber(10_000 + (value - 10_000) * scale, minBps, 10_000));
+/**
+ * Scales one optional opacity toward/away from the fully-opaque `10_000` bps
+ * baseline. Returns null when the proposal carries no opacity at all.
+ */
+function applyOpacityScale(
+  opacityBps: number | undefined,
+  minBps: number,
+  scale: number,
+): Readonly<{ opacityBps: number; identity: boolean }> | null {
+  if (opacityBps === undefined) return null;
+  const scaled = Math.round(clampNumber(10_000 + (opacityBps - 10_000) * scale, minBps, 10_000));
+  return { opacityBps: scaled, identity: scaled === 10_000 };
 }
 
 interface ScaledProposalDraft {
@@ -300,18 +325,24 @@ interface ScaledParamsDraft {
   readonly identity: boolean;
 }
 
+type RegistryParamSpecs = ReadonlyMap<string, ParamSpec>;
+
+/** One registry lookup per op: every scale then resolves specs by name in O(1). */
+function registryParamSpecs(op: AgentManageEffectV1["op"] | AgentAddAdjustmentV1["op"]): RegistryParamSpecs {
+  return new Map(getOpDefinition(op).params.map((spec) => [spec.name, spec]));
+}
+
 /** Scales registry slider/angle params against their registry-default baseline. */
 function scaleRegistryParams(
-  op: AgentManageEffectV1["op"] | AgentAddAdjustmentV1["op"],
+  specs: RegistryParamSpecs,
   source: Readonly<Record<string, number | boolean | string>>,
   scale: number,
 ): ScaledParamsDraft {
-  const specs = getOpDefinition(op).params;
   const params: Record<string, number | boolean | string> = {};
   let hasScalable = false;
   let identity = true;
   for (const [key, value] of Object.entries(source)) {
-    const spec = specs.find((entry) => entry.name === key);
+    const spec = specs.get(key);
     if (
       spec
       && (spec.kind === "slider" || spec.kind === "angle")
@@ -329,23 +360,22 @@ function scaleRegistryParams(
   return { params, hasScalable, identity };
 }
 
-function scaleManageEffectProposal(parsed: AgentManageEffectV1, scale: number): ScaledProposalDraft | null {
+function scaleManageEffectProposal(parsed: AgentManageEffectV1, scale: number, specs: RegistryParamSpecs): ScaledProposalDraft | null {
   // `remove` and `toggle` carry no strength: nothing to scale.
   if (parsed.action !== "add" && parsed.action !== "update") return null;
   let hasScalable = false;
   let identity = true;
   let params: Record<string, number | boolean | string> | undefined;
   if (parsed.params !== undefined) {
-    const scaled = scaleRegistryParams(parsed.op, parsed.params, scale);
+    const scaled = scaleRegistryParams(specs, parsed.params, scale);
     params = scaled.params;
     hasScalable = scaled.hasScalable;
     identity = scaled.identity;
   }
-  let opacityBps = parsed.opacityBps;
-  if (opacityBps !== undefined) {
+  const opacity = applyOpacityScale(parsed.opacityBps, 1, scale);
+  if (opacity) {
     hasScalable = true;
-    opacityBps = scaleOpacityBps(opacityBps, 1, scale);
-    if (opacityBps !== 10_000) identity = false;
+    if (!opacity.identity) identity = false;
   }
   if (!hasScalable) return null;
   return {
@@ -356,21 +386,20 @@ function scaleManageEffectProposal(parsed: AgentManageEffectV1, scale: number): 
       ...(parsed.effectIndex !== undefined ? { effectIndex: parsed.effectIndex } : {}),
       op: parsed.op,
       ...(params !== undefined ? { params } : {}),
-      ...(opacityBps !== undefined ? { opacityBps } : {}),
+      ...(opacity ? { opacityBps: opacity.opacityBps } : {}),
     },
     identity,
   };
 }
 
-function scaleAddAdjustmentProposal(parsed: AgentAddAdjustmentV1, scale: number): ScaledProposalDraft | null {
-  const scaled = scaleRegistryParams(parsed.op, parsed.params, scale);
+function scaleAddAdjustmentProposal(parsed: AgentAddAdjustmentV1, scale: number, specs: RegistryParamSpecs): ScaledProposalDraft | null {
+  const scaled = scaleRegistryParams(specs, parsed.params, scale);
   let hasScalable = scaled.hasScalable;
   let identity = scaled.identity;
-  let opacityBps = parsed.opacityBps;
-  if (opacityBps !== undefined) {
+  const opacity = applyOpacityScale(parsed.opacityBps, 1, scale);
+  if (opacity) {
     hasScalable = true;
-    opacityBps = scaleOpacityBps(opacityBps, 1, scale);
-    if (opacityBps !== 10_000) identity = false;
+    if (!opacity.identity) identity = false;
   }
   if (!hasScalable) return null;
   return {
@@ -380,7 +409,7 @@ function scaleAddAdjustmentProposal(parsed: AgentAddAdjustmentV1, scale: number)
       ...(parsed.layer !== undefined ? { layer: parsed.layer } : {}),
       op: parsed.op,
       params: scaled.params,
-      ...(opacityBps !== undefined ? { opacityBps } : {}),
+      ...(opacity ? { opacityBps: opacity.opacityBps } : {}),
     },
     identity,
   };
@@ -388,16 +417,16 @@ function scaleAddAdjustmentProposal(parsed: AgentAddAdjustmentV1, scale: number)
 
 function scaleLayerPropertiesProposal(parsed: AgentSetLayerPropertiesV1, scale: number): ScaledProposalDraft | null {
   // Visibility and blend mode carry no strength; only opacity scales.
-  if (parsed.opacityBps === undefined) return null;
-  const opacityBps = scaleOpacityBps(parsed.opacityBps, 0, scale);
+  const opacity = applyOpacityScale(parsed.opacityBps, 0, scale);
+  if (!opacity) return null;
   return {
     raw: {
       layer: parsed.layer,
       ...(parsed.visible !== undefined ? { visible: parsed.visible } : {}),
-      opacityBps,
+      opacityBps: opacity.opacityBps,
       ...(parsed.blendMode !== undefined ? { blendMode: parsed.blendMode } : {}),
     },
-    identity: opacityBps === 10_000 && parsed.visible === undefined && parsed.blendMode === undefined,
+    identity: opacity.identity && parsed.visible === undefined && parsed.blendMode === undefined,
   };
 }
 
@@ -435,24 +464,23 @@ function variantRequest(source: PreviewableRequest, proposal: unknown): Proposal
 export async function deriveProposalStrengthVariants(
   request: AgentProposalPreviewRequestV1,
 ): Promise<ProposalStrengthVariantDerivationV1> {
-  const family = requestFamily(request);
-  if (family === null || (!PREVIEWABLE.has(family) && !REJECTED.has(family))) return frozen({ code: "unknown-family" as const });
-  if (REJECTED.has(family)) {
-    return frozen({ code: "family-not-previewable" as const, family: family as ProposalPreviewRejectedFamilyV1 });
-  }
-  const previewable = request as PreviewableRequest;
+  const classified = classifyPreviewRequest(request);
+  if (classified.code !== "previewable") return classified;
+  const previewable = classified.request;
   let scaledFor: (scale: number) => ScaledProposalDraft | null;
   switch (previewable.family) {
     case "manage-effect": {
       const parsed = parseAgentManageEffectV1(previewable.proposal);
       if (!parsed) return frozen({ code: "invalid-proposal" as const });
-      scaledFor = (scale) => scaleManageEffectProposal(parsed, scale);
+      const specs = registryParamSpecs(parsed.op);
+      scaledFor = (scale) => scaleManageEffectProposal(parsed, scale, specs);
       break;
     }
     case "add-adjustment": {
       const parsed = parseAgentAddAdjustmentV1(previewable.proposal);
       if (!parsed) return frozen({ code: "invalid-proposal" as const });
-      scaledFor = (scale) => scaleAddAdjustmentProposal(parsed, scale);
+      const specs = registryParamSpecs(parsed.op);
+      scaledFor = (scale) => scaleAddAdjustmentProposal(parsed, scale, specs);
       break;
     }
     case "set-layer-properties": {
@@ -468,10 +496,6 @@ export async function deriveProposalStrengthVariants(
     const draft = scaledFor(scalePercent / 100);
     if (!draft) return frozen({ code: "no-scalable-delta" as const });
     if (draft.identity) continue;
-    const proposal = reparseProposal(previewable.family, draft.raw);
-    // Fail closed per variant: a scaled proposal the closed parser refuses is
-    // dropped rather than previewed or handed back.
-    if (proposal === null) continue;
     let canonical: string;
     try {
       canonical = canonicalStableJson({ family: previewable.family, proposal: draft.raw }, VARIANT_CANONICAL_BUDGET);
@@ -480,6 +504,10 @@ export async function deriveProposalStrengthVariants(
     }
     if (seen.has(canonical)) continue;
     seen.add(canonical);
+    // Fail closed per variant: a scaled proposal the closed parser refuses is
+    // dropped rather than previewed or handed back.
+    const proposal = reparseProposal(previewable.family, draft.raw);
+    if (proposal === null) continue;
     const fingerprint = await sha256Text(canonical, { domain: PROPOSAL_STRENGTH_VARIANT_FINGERPRINT_DOMAIN });
     variants.push(frozen({
       scalePercent,
@@ -548,13 +576,10 @@ async function renderProposalPreviewOnce(
   request: AgentProposalPreviewRequestV1,
   signal: AbortSignal,
 ): Promise<ProposalPreviewOutcomeV1> {
-  const family = requestFamily(request);
-  if (family === null || (!PREVIEWABLE.has(family) && !REJECTED.has(family))) return frozen({ code: "unknown-family" as const });
-  if (REJECTED.has(family)) {
-    return frozen({ code: "family-not-previewable" as const, family: family as ProposalPreviewRejectedFamilyV1 });
-  }
-  const previewable = request as PreviewableRequest;
-  if (!proposalIsValid(previewable)) return frozen({ code: "invalid-proposal" as const });
+  const classified = classifyPreviewRequest(request);
+  if (classified.code !== "previewable") return classified;
+  const previewable = classified.request;
+  if (reparseProposal(previewable.family, previewable.proposal) === null) return frozen({ code: "invalid-proposal" as const });
   if (signal.aborted) return CANCELLED;
 
   const withRevertedDocumentState = runtime.actions.withRevertedDocumentState;
@@ -656,8 +681,6 @@ export function createProposalPreviewCoordinator(
   runtime: ProposalPreviewCoordinatorRuntime,
 ): ProposalPreviewCoordinator {
   let tail: Promise<unknown> = Promise.resolve();
-  let activeCount = 0;
-  let queuedCount = 0;
   let disposed = false;
   const disposeController = new AbortController();
 
@@ -666,10 +689,7 @@ export function createProposalPreviewCoordinator(
     options: ProposalPreviewRequestOptions = {},
   ): Promise<ProposalPreviewOutcomeV1> => {
     if (disposed) return Promise.resolve(CANCELLED);
-    queuedCount += 1;
     const run = tail.then(async () => {
-      queuedCount -= 1;
-      activeCount += 1;
       const controller = new AbortController();
       const abort = () => controller.abort();
       disposeController.signal.addEventListener("abort", abort, { once: true });
@@ -679,7 +699,6 @@ export function createProposalPreviewCoordinator(
         if (controller.signal.aborted) return CANCELLED;
         return await renderProposalPreviewOnce(runtime, request, controller.signal);
       } finally {
-        activeCount -= 1;
         disposeController.signal.removeEventListener("abort", abort);
         options.signal?.removeEventListener("abort", abort);
       }
@@ -738,8 +757,6 @@ export function createProposalPreviewCoordinator(
   return Object.freeze({
     requestPreview,
     requestStrengthVariantPreviews,
-    isBusy: () => activeCount > 0,
-    pendingCount: () => queuedCount,
     dispose: () => {
       disposed = true;
       disposeController.abort();
