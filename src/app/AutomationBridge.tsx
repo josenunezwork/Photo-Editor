@@ -26,7 +26,11 @@ import {
   type AutomationRunProjectBatchPayload,
   type AutomationRunOpenAiEditPayload,
 } from '@/lib/automation/recipe/commands';
-import { OPENAI_AUTOMATION_DEFAULT_MODEL, type OpenAiAutomationRunResult } from '@/lib/automation/provider/responsesProtocol';
+import { OPENAI_AUTOMATION_DEFAULT_MODEL } from '@/lib/automation/provider/responsesProtocol';
+import {
+  openAiAutomationBrowserApiResult,
+  type OpenAiAutomationBrowserApiResult,
+} from '@/lib/automation/provider/openaiBrowserApiResult';
 import {
   dispatchOpenAiAutomationBrowserRunEvent,
   runOpenAiAutomationBrowserMockEdit,
@@ -158,9 +162,12 @@ export interface GimpshopAutomationApi {
   listTaskPacks: () => AutomationDesignerLoopTaskPack[];
   openImageDataUrl: (payload: AutomationOpenImageDataUrlPayload) => Promise<AutomationEditorStatus>;
   planCreativeBrief: (briefOrJson: unknown) => AutomationCreativeBriefAgentPlan;
-  runOpenAiMockEdit: (payload: AutomationRunOpenAiEditPayload) => Promise<OpenAiAutomationRunResult>;
-  runOpenAiMockSmoke: () => Promise<OpenAiAutomationRunResult>;
-  runOpenAiMockSourceImageSmoke: () => Promise<OpenAiAutomationRunResult>;
+  // These resolve with the run result plus an additive `browserRun` block, so a
+  // caller never has to scrape the Automation panel for the source-image name,
+  // image-context source, or mock verification verdict.
+  runOpenAiMockEdit: (payload: AutomationRunOpenAiEditPayload) => Promise<OpenAiAutomationBrowserApiResult>;
+  runOpenAiMockSmoke: () => Promise<OpenAiAutomationBrowserApiResult>;
+  runOpenAiMockSourceImageSmoke: () => Promise<OpenAiAutomationBrowserApiResult>;
   runRecipeById: (id: string, variables?: AutomationRecipeVariables) => Promise<AutomationRunResult>;
   runRecipeJson: (json: string, variables?: AutomationRecipeVariables) => Promise<AutomationRunResult>;
   runAiTreatmentArtifact: (artifactJson: string) => Promise<AutomationRunResult>;
@@ -420,7 +427,7 @@ export function AutomationBridge() {
     const runOpenAiMockEdit = async (
       payload: AutomationRunOpenAiEditPayload,
       reportSource: AutomationReportSource,
-    ): Promise<OpenAiAutomationRunResult> => withAutomationRuntimeSession(async (session) => {
+    ): Promise<OpenAiAutomationBrowserApiResult> => withAutomationRuntimeSession(async (session) => {
       const instruction = payload.instruction.trim();
 
       if (instruction.length === 0) {
@@ -460,15 +467,17 @@ export function AutomationBridge() {
         windowRef: window,
       });
 
-      dispatchOpenAiAutomationBrowserRunEvent({
+      const detail = {
         ...run,
         instruction,
         model: run.result.model,
-        source: 'mock',
+        source: 'mock' as const,
         sourceImageName,
-      }, window);
+      };
 
-      return run.result;
+      dispatchOpenAiAutomationBrowserRunEvent(detail, window);
+
+      return openAiAutomationBrowserApiResult(detail);
     });
 
     const api: GimpshopAutomationApi = {
@@ -644,14 +653,17 @@ export function AutomationBridge() {
           windowRef: window,
         });
 
-        dispatchOpenAiAutomationBrowserRunEvent({
+        const detail = {
           ...run,
           instruction,
           model: run.result.model,
-          source: 'mock',
-        }, window);
+          source: 'mock' as const,
+          sourceImageName: null,
+        };
 
-        return run.result;
+        dispatchOpenAiAutomationBrowserRunEvent(detail, window);
+
+        return openAiAutomationBrowserApiResult(detail);
       }),
       runOpenAiMockSourceImageSmoke: async () => withAutomationRuntimeSession(async (session) => {
         const instruction = openAiAutomationSmokeInstruction('denoise');
@@ -670,15 +682,17 @@ export function AutomationBridge() {
           executeToolCall: (toolCall) => executor.executeToolCallInSession(session, toolCall),
         });
 
-        dispatchOpenAiAutomationBrowserRunEvent({
+        const detail = {
           ...run,
           instruction,
           model: run.result.model,
-          source: 'mock',
+          source: 'mock' as const,
           sourceImageName,
-        }, window);
+        };
 
-        return run.result;
+        dispatchOpenAiAutomationBrowserRunEvent(detail, window);
+
+        return openAiAutomationBrowserApiResult(detail);
       }),
       runRecipeById: async (id, variables = {}) => {
         const recipe = allRecipes().find((candidate) => candidate.id === id);
