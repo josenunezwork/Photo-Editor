@@ -185,6 +185,7 @@ import {
   receiptHeading,
   statusMessage,
 } from "./runWorkspace/copy";
+import { useFocusHandoffs } from "./runWorkspace/focusHandoff";
 import { observedEffectStatesForPolicy } from "./runWorkspace/observedEffectStates";
 import { OUTCOME_TOOL_MAP } from "./runWorkspace/outcomeProjection";
 import {
@@ -227,6 +228,29 @@ export type AgentRunWorkspaceHistoryStore = Pick<
   AgentRunHistoryStore,
   "append" | "list" | "deleteEntry" | "clearAll"
 >;
+
+/**
+ * Every element this workspace hands focus to when a surface opens, closes,
+ * or swaps. Naming them keeps each handoff readable at its call site and puts
+ * the "focus the surface once it has settled" rule in one tested helper
+ * instead of a fleet of refs and hand-rolled animation frames.
+ */
+type AgentRunFocusTarget =
+  | "candidateGenerateButton"
+  | "capabilityBrowserButton"
+  | "checkpointStatus"
+  | "compareStrengthsButton"
+  | "geminiTab"
+  | "goalInput"
+  | "localRegionRecovery"
+  | "prepareButton"
+  | "procedureTab"
+  | "projectLProfile"
+  | "proposalDetailsHeading"
+  | "rendererWarning"
+  | "reviewConsent"
+  | "reviewRequiredHeading"
+  | "variantSheetContainer";
 
 /**
  * The visible controller for one active-document Agent Run. It stores no goal,
@@ -336,8 +360,6 @@ export function AgentRunWorkspace({
   const proposalPreviewCoordinatorRef = useRef<ProposalPreviewCoordinator | null>(
     null,
   );
-  const compareStrengthsButtonRef = useRef<HTMLButtonElement | null>(null);
-  const variantSheetContainerRef = useRef<HTMLDivElement | null>(null);
   /** Per-run telemetry recorder (ADR-neutral: counters and latency only). */
   const telemetryRef = useRef<AgentRunTelemetryRecorder | null>(null);
   /** One history append per run key; failures never affect the run. */
@@ -363,28 +385,16 @@ export function AgentRunWorkspace({
   /** Consent is valid only for this exact prepared-preview generation. */
   const consentGenerationRef = useRef<number | null>(null);
   const consentProfileRef = useRef<AgentAuthorityProfileId | null>(null);
-  const prepareButtonRef = useRef<HTMLButtonElement | null>(null);
-  const geminiTabRef = useRef<HTMLButtonElement | null>(null);
-  const procedureTabRef = useRef<HTMLButtonElement | null>(null);
-  const capabilityBrowserButtonRef = useRef<HTMLButtonElement | null>(null);
-  const goalInputRef = useRef<HTMLTextAreaElement | null>(null);
-  const candidateGenerateButtonRef = useRef<HTMLButtonElement | null>(null);
+  const focus = useFocusHandoffs<AgentRunFocusTarget>();
   const capabilityHandoffFocusRef = useRef<
     "candidate" | "goal" | "procedure" | "external" | null
   >(null);
-  const reviewConsentRef = useRef<HTMLInputElement | null>(null);
-  const projectLProfileRef = useRef<HTMLButtonElement | null>(null);
   /**
    * A Jobs visit is an explicit UI handoff, not execution authority.  Keep a
    * fresh, component-local token so only the Project L visit we opened can
    * return focus here when that dialog closes.
    */
   const projectLJobsOpenerTokenRef = useRef<string | null>(null);
-  const reviewRequiredHeadingRef = useRef<HTMLHeadingElement | null>(null);
-  const proposalDetailsHeadingRef = useRef<HTMLHeadingElement | null>(null);
-  const checkpointStatusRef = useRef<HTMLParagraphElement | null>(null);
-  const rendererWarningRef = useRef<HTMLDivElement | null>(null);
-  const localRegionRecoveryRef = useRef<HTMLDivElement | null>(null);
   const reviewFocusRequestedRef = useRef(false);
   const rendererRecoveryRequiredRef = useRef(false);
   const documentIdentityRef = useRef<EditorDocument | null>(currentDocument);
@@ -474,8 +484,8 @@ export function AgentRunWorkspace({
 
   useEffect(() => {
     if (pendingProposalReview?.details)
-      proposalDetailsHeadingRef.current?.focus({ preventScroll: true });
-  }, [pendingProposalReview]);
+      focus.now({ preventScroll: true, target: "proposalDetailsHeading" });
+  }, [focus, pendingProposalReview]);
 
   const acquireProcedureExecutionLease =
     useCallback((): ReviewedProcedureExecutionLease | null => {
@@ -876,17 +886,19 @@ export function AgentRunWorkspace({
       preview?.document !== currentDocument
     )
       return;
-    const target =
-      reviewRequiredHeadingRef.current ??
-      (previewPendingRef.current ? reviewConsentRef.current : null);
+    const target = focus.peek({
+      target: previewPendingRef.current
+        ? ["reviewRequiredHeading", "reviewConsent"]
+        : "reviewRequiredHeading",
+    });
     if (!target) return;
     reviewFocusRequestedRef.current = false;
     target.focus();
-  }, [currentDocument, preview, previewTransferState, stage, statusCode]);
+  }, [currentDocument, focus, preview, previewTransferState, stage, statusCode]);
 
   useEffect(() => {
-    if (rendererRecoveryRequired) rendererWarningRef.current?.focus();
-  }, [rendererRecoveryRequired]);
+    if (rendererRecoveryRequired) focus.now("rendererWarning");
+  }, [focus, rendererRecoveryRequired]);
 
   useEffect(() => {
     const newest = timeline[timeline.length - 1];
@@ -894,9 +906,9 @@ export function AgentRunWorkspace({
       newest?.code === "local-review-project-add-failed" ||
       newest?.code === "local-review-handoff-failed"
     ) {
-      localRegionRecoveryRef.current?.focus();
+      focus.now("localRegionRecovery");
     }
-  }, [timeline]);
+  }, [focus, timeline]);
   useEffect(() => {
     const restoreProjectLFocus = (event: Event) => {
       if (!(event instanceof CustomEvent)) return;
@@ -912,9 +924,7 @@ export function AgentRunWorkspace({
       // One closure signal consumes the token. A late duplicate must not steal
       // focus from the user's next action.
       projectLJobsOpenerTokenRef.current = null;
-      window.requestAnimationFrame(() =>
-        projectLProfileRef.current?.focus({ preventScroll: true }),
-      );
+      focus.afterFrame({ preventScroll: true, target: "projectLProfile" });
     };
     window.addEventListener(
       "gimpshop:automation-jobs-closed",
@@ -925,7 +935,7 @@ export function AgentRunWorkspace({
         "gimpshop:automation-jobs-closed",
         restoreProjectLFocus,
       );
-  }, []);
+  }, [focus]);
 
   useEffect(
     () => () => {
@@ -3066,7 +3076,7 @@ export function AgentRunWorkspace({
         }
       })
       .finally(() => {
-        if (mountedRef.current) prepareButtonRef.current?.focus();
+        if (mountedRef.current) focus.now("prepareButton");
       });
   };
 
@@ -3413,11 +3423,9 @@ export function AgentRunWorkspace({
         setAuthorityProfile(profileForWorkspace);
       }
       setWorkspaceMode(next);
-      window.requestAnimationFrame(() =>
-        (next === "gemini" ? geminiTabRef : procedureTabRef).current?.focus(),
-      );
+      focus.afterFrame(next === "gemini" ? "geminiTab" : "procedureTab");
     },
-    [addTimeline, authorityProfile, invalidatePreviewAuthority],
+    [addTimeline, authorityProfile, focus, invalidatePreviewAuthority],
   );
   const openProcedureSetup = useCallback(
     () => selectWorkspaceTab("procedure"),
@@ -3805,9 +3813,10 @@ export function AgentRunWorkspace({
       (outcome) => {
         if (outcome.code === "strength-variants-previewed") {
           setStrengthVariants(outcome.variants);
-          window.requestAnimationFrame(() =>
-            variantSheetContainerRef.current?.focus({ preventScroll: true }),
-          );
+          focus.afterFrame({
+            preventScroll: true,
+            target: "variantSheetContainer",
+          });
         } else {
           setStrengthVariants(null);
           setProposalPreviewNotice(PROPOSAL_PREVIEW_COPY[outcome.code]);
@@ -3817,9 +3826,7 @@ export function AgentRunWorkspace({
 
   const discardStrengthVariants = () => {
     setStrengthVariants(null);
-    window.requestAnimationFrame(() =>
-      compareStrengthsButtonRef.current?.focus({ preventScroll: true }),
-    );
+    focus.afterFrame({ preventScroll: true, target: "compareStrengthsButton" });
   };
 
   /**
@@ -4278,15 +4285,14 @@ export function AgentRunWorkspace({
           setCheckpointStatus(
             "Interrupted run loaded as redacted recovery information only. Re-enter the matching goal and prepare a new exact source preview; no prior proposal or authority was restored.",
           );
-          window.requestAnimationFrame(() => {
-            (
-              reviewRequiredHeadingRef.current ?? checkpointStatusRef.current
-            )?.focus({ preventScroll: true });
+          focus.afterFrame({
+            preventScroll: true,
+            target: ["reviewRequiredHeading", "checkpointStatus"],
           });
         });
     };
     return subscribeInteractiveAgentRunRecovery(resume);
-  }, [invalidatePreviewAuthority, resolvePendingProposalReview]);
+  }, [focus, invalidatePreviewAuthority, resolvePendingProposalReview]);
 
   const authorityProfileLabel =
     authorityProfile === "interactive-s"
@@ -4359,7 +4365,7 @@ export function AgentRunWorkspace({
                 }
                 key={id}
                 onClick={() => selectAuthorityProfile(id)}
-                ref={id === "project-l" ? projectLProfileRef : undefined}
+                ref={id === "project-l" ? focus.bind("projectLProfile") : undefined}
                 type="button"
               >
                 <span className="block font-medium">{label}</span>
@@ -4528,7 +4534,7 @@ export function AgentRunWorkspace({
             aria-expanded={capabilityBrowserOpen}
             className="focus-ring min-h-11 rounded border border-border bg-panel px-2 py-1 text-left text-[11px] leading-4 text-primary hover:bg-hover"
             onClick={() => setCapabilityBrowserOpen(true)}
-            ref={capabilityBrowserButtonRef}
+            ref={focus.bind("capabilityBrowserButton")}
             type="button"
           >
             <span className="block font-medium">
@@ -4654,7 +4660,7 @@ export function AgentRunWorkspace({
             id="agent-run-gemini-tab"
             onClick={() => selectWorkspaceTab("gemini")}
             onKeyDown={onWorkspaceTabKeyDown}
-            ref={geminiTabRef}
+            ref={focus.bind("geminiTab")}
             role="tab"
             tabIndex={workspaceMode === "gemini" ? 0 : -1}
             type="button"
@@ -4674,7 +4680,7 @@ export function AgentRunWorkspace({
             id="agent-run-procedure-tab"
             onClick={() => selectWorkspaceTab("procedure")}
             onKeyDown={onWorkspaceTabKeyDown}
-            ref={procedureTabRef}
+            ref={focus.bind("procedureTab")}
             role="tab"
             tabIndex={workspaceMode === "procedure" ? 0 : -1}
             type="button"
@@ -4751,21 +4757,27 @@ export function AgentRunWorkspace({
             onOpenChange={(open) => {
               setCapabilityBrowserOpen(open);
               if (!open)
-                window.requestAnimationFrame(() => {
+                focus.afterFrame(() => {
                   const handoff = capabilityHandoffFocusRef.current;
                   capabilityHandoffFocusRef.current = null;
                   if (handoff === "goal")
-                    goalInputRef.current?.focus({ preventScroll: true });
-                  else if (handoff === "candidate") {
-                    const button = candidateGenerateButtonRef.current;
-                    button?.focus({ preventScroll: true });
-                    button?.scrollIntoView?.({ block: "nearest" });
-                  } else if (handoff === "procedure")
-                    procedureTabRef.current?.focus({ preventScroll: true });
-                  else if (!handoff)
-                    capabilityBrowserButtonRef.current?.focus({
+                    return { preventScroll: true, target: "goalInput" };
+                  if (handoff === "candidate")
+                    return {
                       preventScroll: true,
-                    });
+                      scrollIntoView: { block: "nearest" },
+                      target: "candidateGenerateButton",
+                    };
+                  if (handoff === "procedure")
+                    return { preventScroll: true, target: "procedureTab" };
+                  // A route that left this workspace ("external") keeps focus
+                  // where that route put it; only an unrouted close returns.
+                  if (!handoff)
+                    return {
+                      preventScroll: true,
+                      target: "capabilityBrowserButton",
+                    };
+                  return null;
                 });
             }}
             open={capabilityBrowserOpen}
@@ -4786,7 +4798,7 @@ export function AgentRunWorkspace({
                 className="focus-ring mt-2 min-h-11 rounded border border-border px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-45"
                 disabled={Boolean(candidateSession) || candidateGenerating}
                 onClick={() => void generateCandidates()}
-                ref={candidateGenerateButtonRef}
+                ref={focus.bind("candidateGenerateButton")}
                 type="button"
               >
                 {candidateGenerating
@@ -4850,13 +4862,13 @@ export function AgentRunWorkspace({
             onChange={(event) => updateGoal(event.currentTarget.value)}
             placeholder="Describe the outcome you want"
             readOnly={goalLocked}
-            ref={goalInputRef}
+            ref={focus.bind("goalInput")}
             value={goal}
           />
           {checkpointStatus ? (
             <p
               className="mt-1 text-[11px] leading-4 text-secondary"
-              ref={checkpointStatusRef}
+              ref={focus.bind("checkpointStatus")}
               role="status"
               tabIndex={-1}
             >
@@ -4892,7 +4904,7 @@ export function AgentRunWorkspace({
                 >
                   <h3
                     className="text-[12px] font-medium text-primary"
-                    ref={proposalDetailsHeadingRef}
+                    ref={focus.bind("proposalDetailsHeading")}
                     tabIndex={-1}
                   >
                     {pendingProposalReview.details.title}
@@ -4970,7 +4982,7 @@ export function AgentRunWorkspace({
                       className="focus-ring min-h-11 rounded border border-border bg-panel-raised px-3 text-[12px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
                       disabled={proposalPreviewBusy}
                       onClick={() => void compareStrengthVariants()}
-                      ref={compareStrengthsButtonRef}
+                      ref={focus.bind("compareStrengthsButton")}
                       type="button"
                     >
                       Compare Strengths
@@ -5016,7 +5028,7 @@ export function AgentRunWorkspace({
               {strengthVariants ? (
                 <div
                   className="focus-ring mt-2 rounded"
-                  ref={variantSheetContainerRef}
+                  ref={focus.bind("variantSheetContainer")}
                   tabIndex={-1}
                 >
                   <AgentProposalVariantContactSheet
@@ -5182,7 +5194,7 @@ export function AgentRunWorkspace({
                   }
                   disabled={!canPrepare}
                   onClick={prepareFromButton}
-                  ref={prepareButtonRef}
+                  ref={focus.bind("prepareButton")}
                   type="button"
                 >
                   <Play aria-hidden="true" className="h-3.5 w-3.5" />
@@ -5230,7 +5242,7 @@ export function AgentRunWorkspace({
               {rendererRecoveryRequired ? (
                 <div
                   className="mt-2 rounded border border-danger/60 bg-danger/10 p-2 text-[11px] leading-4 text-primary"
-                  ref={rendererWarningRef}
+                  ref={focus.bind("rendererWarning")}
                   role="alert"
                   tabIndex={-1}
                 >
@@ -5244,7 +5256,7 @@ export function AgentRunWorkspace({
                   statusCode === "final-preview-prepared-locally" ? (
                     <h3
                       className="mt-2 text-[12px] font-medium text-primary"
-                      ref={reviewRequiredHeadingRef}
+                      ref={focus.bind("reviewRequiredHeading")}
                       tabIndex={-1}
                     >
                       {mutations > 0
@@ -5289,7 +5301,7 @@ export function AgentRunWorkspace({
                               : null;
                             setConsented(approved);
                           }}
-                          ref={reviewConsentRef}
+                          ref={focus.bind("reviewConsent")}
                           type="checkbox"
                         />
                         I approve Interactive S sending this exact preview, the
@@ -5463,7 +5475,7 @@ export function AgentRunWorkspace({
               statusCode === "local-review-handoff-failed" ? (
                 <div
                   className="mt-2 rounded border border-danger/60 bg-danger/10 p-2 text-primary"
-                  ref={localRegionRecoveryRef}
+                  ref={focus.bind("localRegionRecovery")}
                   role="alert"
                   tabIndex={-1}
                 >
@@ -5717,9 +5729,7 @@ export function AgentRunWorkspace({
                 return;
               }
               updateGoal(goalText);
-              window.requestAnimationFrame(() =>
-                goalInputRef.current?.focus({ preventScroll: true }),
-              );
+              focus.afterFrame({ preventScroll: true, target: "goalInput" });
             }}
             store={historyStore ?? defaultAgentRunHistoryStore()}
           />

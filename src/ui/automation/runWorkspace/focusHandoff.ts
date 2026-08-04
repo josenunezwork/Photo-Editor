@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef } from "react";
+import { useCallback, useRef } from "react";
 
 /**
  * Cross-surface focus handoffs for the Agent Run workspace.
@@ -171,8 +171,10 @@ export function useFocusHandoffs<Name extends string>(
     },
     [read],
   );
-  return useMemo(
-    () => ({ afterFrame, bind, now, peek }),
-    [afterFrame, bind, now, peek],
-  );
+  // Held in a ref rather than a memo: callers put this handle in effect and
+  // callback dependency lists, so its identity must be stable for the
+  // component's whole lifetime, not merely usually stable.
+  const handleRef = useRef<FocusHandoffs<Name> | null>(null);
+  if (!handleRef.current) handleRef.current = { afterFrame, bind, now, peek };
+  return handleRef.current;
 }
