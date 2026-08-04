@@ -12,6 +12,7 @@ import type { AgentManageEffectV1 } from "@/lib/automation/agent/agentEffect";
 import {
   createProposalPreviewCoordinator,
   deriveProposalStrengthVariants,
+  previewImageDataUrl,
   PROPOSAL_PREVIEW_MAX_BYTES,
   PROPOSAL_PREVIEW_REJECTED_FAMILIES,
   PROPOSAL_STRENGTH_VARIANT_SCALES_PERCENT,
@@ -104,6 +105,19 @@ function runtime(options: RuntimeOptions = {}) {
   };
 }
 
+/**
+ * Standard preamble: a live 20×20 document plus a coordinator over an
+ * instrumented runtime. Tests whose runtime options must reference the subject
+ * or coordinator themselves (dispose/makeStale re-entrancy) stay inline.
+ */
+function setup(options: RuntimeOptions = {}) {
+  const source = documentFixture();
+  useEditorStore.getState().setDocument(source);
+  const subject = runtime(options);
+  const coordinator = createProposalPreviewCoordinator(subject);
+  return { source, subject, coordinator };
+}
+
 const DOCUMENT_BINDING = Object.freeze({ documentId: "proposal-document", revision: 4 });
 const LAYER_BINDING = Object.freeze({ documentId: "proposal-document", revision: 4, handle: "layer-1" });
 
@@ -119,10 +133,7 @@ beforeEach(() => useEditorStore.getState().setDocument(null));
 
 describe("proposal preview coordinator", () => {
   it("previews a layer-properties proposal as an uncommitted capture and restores the exact prior state", async () => {
-    const source = documentFixture();
-    useEditorStore.getState().setDocument(source);
-    const subject = runtime();
-    const coordinator = createProposalPreviewCoordinator(subject);
+    const { source, subject, coordinator } = setup();
     const historyBefore = useEditorStore.getState().history;
 
     const outcome = await coordinator.requestPreview(opacityProposal(5_000));
@@ -148,10 +159,7 @@ describe("proposal preview coordinator", () => {
   });
 
   it("previews effect and adjustment proposals through the same disposable branch", async () => {
-    const source = documentFixture();
-    useEditorStore.getState().setDocument(source);
-    const subject = runtime();
-    const coordinator = createProposalPreviewCoordinator(subject);
+    const { source, subject, coordinator } = setup();
 
     const effect = await coordinator.requestPreview({
       family: "manage-effect",
@@ -176,10 +184,7 @@ describe("proposal preview coordinator", () => {
   });
 
   it("consumes no mutation-authority units and mints no history entry, checkpoint, or witness", async () => {
-    const source = documentFixture();
-    useEditorStore.getState().setDocument(source);
-    const subject = runtime();
-    const coordinator = createProposalPreviewCoordinator(subject);
+    const { source, subject, coordinator } = setup();
 
     const outcome = await coordinator.requestPreview(opacityProposal(5_000));
 
@@ -199,10 +204,7 @@ describe("proposal preview coordinator", () => {
   });
 
   it("rejects every destructive, selection, spatial, and export family with a closed code before any branch or gate work", async () => {
-    const source = documentFixture();
-    useEditorStore.getState().setDocument(source);
-    const subject = runtime();
-    const coordinator = createProposalPreviewCoordinator(subject);
+    const { source, subject, coordinator } = setup();
 
     for (const family of PROPOSAL_PREVIEW_REJECTED_FAMILIES) {
       const outcome = await coordinator.requestPreview({ family });
@@ -218,10 +220,7 @@ describe("proposal preview coordinator", () => {
   });
 
   it("fails closed on an invalid proposal without opening a branch", async () => {
-    const source = documentFixture();
-    useEditorStore.getState().setDocument(source);
-    const subject = runtime();
-    const coordinator = createProposalPreviewCoordinator(subject);
+    const { subject, coordinator } = setup();
 
     const outcome = await coordinator.requestPreview({
       family: "set-layer-properties",
@@ -235,10 +234,7 @@ describe("proposal preview coordinator", () => {
   });
 
   it("reports the executor's closed detail when the proposal is not applicable, still restoring the branch", async () => {
-    const source = documentFixture();
-    useEditorStore.getState().setDocument(source);
-    const subject = runtime();
-    const coordinator = createProposalPreviewCoordinator(subject);
+    const { source, subject, coordinator } = setup();
 
     // Opacity already 1.0: the checked executor resolves the plan to a no-op.
     const outcome = await coordinator.requestPreview(opacityProposal(10_000));
@@ -251,10 +247,7 @@ describe("proposal preview coordinator", () => {
   });
 
   it("rejects an oversized capture and keeps the restored state", async () => {
-    const source = documentFixture();
-    useEditorStore.getState().setDocument(source);
-    const subject = runtime({ snapshotBytes: PROPOSAL_PREVIEW_MAX_BYTES + 1 });
-    const coordinator = createProposalPreviewCoordinator(subject);
+    const { source, subject, coordinator } = setup({ snapshotBytes: PROPOSAL_PREVIEW_MAX_BYTES + 1 });
 
     const outcome = await coordinator.requestPreview(opacityProposal(5_000));
 
@@ -264,27 +257,25 @@ describe("proposal preview coordinator", () => {
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 
-  it("queues concurrent requests strictly serially and reports busy state", async () => {
-    const source = documentFixture();
-    useEditorStore.getState().setDocument(source);
-    const observed: Array<{ busy: boolean; pending: number }> = [];
-    const subject = runtime({
-      onSnapshot: () => observed.push({ busy: coordinator.isBusy(), pending: coordinator.pendingCount() }),
+  it("queues concurrent requests strictly serially in FIFO order through one live branch", async () => {
+    // Each capture records the transient branch document's applied opacity, so
+    // the sequence proves both submission order and one-branch-at-a-time.
+    const capturedOpacities: Array<number | undefined> = [];
+    const { source, subject, coordinator } = setup({
+      onSnapshot: () => capturedOpacities.push(useEditorStore.getState().document?.layers[0]?.opacity),
     });
-    const coordinator = createProposalPreviewCoordinator(subject);
 
     const first = coordinator.requestPreview(opacityProposal(5_000));
     const second = coordinator.requestPreview(opacityProposal(2_500));
-    expect(coordinator.pendingCount()).toBe(2);
 
     const outcomes = await Promise.all([first, second]);
     expect(outcomes.map((outcome) => outcome.code)).toEqual(["previewed", "previewed"]);
+    // FIFO: the first submission's branch (opacity 0.5) captures strictly
+    // before the second's (0.25), and no two branches ever overlap.
+    expect(capturedOpacities).toEqual([0.5, 0.25]);
     expect(subject.maxLiveBranches()).toBe(1);
     expect(subject.branches()).toBe(2);
-    expect(observed[0]).toEqual({ busy: true, pending: 1 });
-    expect(observed[1]).toEqual({ busy: true, pending: 0 });
-    expect(coordinator.isBusy()).toBe(false);
-    expect(coordinator.pendingCount()).toBe(0);
+    expect(subject.restores()).toBe(2);
     expect(useEditorStore.getState().document).toBe(source);
   });
 
@@ -309,10 +300,7 @@ describe("proposal preview coordinator", () => {
   });
 
   it("honors a caller AbortSignal set before the queued request starts", async () => {
-    const source = documentFixture();
-    useEditorStore.getState().setDocument(source);
-    const subject = runtime();
-    const coordinator = createProposalPreviewCoordinator(subject);
+    const { subject, coordinator } = setup();
     const controller = new AbortController();
     controller.abort();
 
@@ -324,10 +312,7 @@ describe("proposal preview coordinator", () => {
   });
 
   it("fails closed with restore-mismatch when a branch does not restore the exact prior state", async () => {
-    const source = documentFixture();
-    useEditorStore.getState().setDocument(source);
-    const subject = runtime({ skipRestore: true });
-    const coordinator = createProposalPreviewCoordinator(subject);
+    const { coordinator } = setup({ skipRestore: true });
 
     const outcome = await coordinator.requestPreview(opacityProposal(5_000));
 
@@ -347,16 +332,25 @@ describe("proposal preview coordinator", () => {
   });
 
   it("maps a throwing capture to capture-unavailable after proving restoration", async () => {
-    const source = documentFixture();
-    useEditorStore.getState().setDocument(source);
-    const subject = runtime({ failSnapshot: true });
-    const coordinator = createProposalPreviewCoordinator(subject);
+    const { source, subject, coordinator } = setup({ failSnapshot: true });
 
     const outcome = await coordinator.requestPreview(opacityProposal(5_000));
 
     expect(outcome).toEqual({ code: "capture-unavailable" });
     expect(subject.restores()).toBe(1);
     expect(useEditorStore.getState().document).toBe(source);
+  });
+
+  it("renders a preview image as a base64 data URL over its exact bytes", () => {
+    const bytes = new Uint8Array([1, 2, 3, 250, 251, 252, 0]);
+    const url = previewImageDataUrl({
+      bytes,
+      byteLength: bytes.byteLength,
+      height: 1,
+      mimeType: "image/png",
+      width: 1,
+    });
+    expect(url).toBe(`data:image/png;base64,${Buffer.from(bytes).toString("base64")}`);
   });
 
   it("reports document-missing without a live document", async () => {
@@ -477,10 +471,7 @@ describe("proposal strength variants", () => {
   });
 
   it("previews each variant sequentially through disposable branches that all restore before the next begins", async () => {
-    const source = documentFixture();
-    useEditorStore.getState().setDocument(source);
-    const subject = runtime();
-    const coordinator = createProposalPreviewCoordinator(subject);
+    const { source, subject, coordinator } = setup();
     const historyBefore = useEditorStore.getState().history;
 
     const outcome = await coordinator.requestStrengthVariantPreviews(opacityProposal(6_000));
@@ -522,10 +513,7 @@ describe("proposal strength variants", () => {
   });
 
   it("propagates restore-mismatch from any variant branch verbatim", async () => {
-    const source = documentFixture();
-    useEditorStore.getState().setDocument(source);
-    const subject = runtime({ skipRestore: true });
-    const coordinator = createProposalPreviewCoordinator(subject);
+    const { subject, coordinator } = setup({ skipRestore: true });
 
     const outcome = await coordinator.requestStrengthVariantPreviews(opacityProposal(6_000));
 
@@ -534,10 +522,7 @@ describe("proposal strength variants", () => {
   });
 
   it("cancels cooperatively before any branch on a pre-aborted signal and after dispose", async () => {
-    const source = documentFixture();
-    useEditorStore.getState().setDocument(source);
-    const subject = runtime();
-    const coordinator = createProposalPreviewCoordinator(subject);
+    const { subject, coordinator } = setup();
     const controller = new AbortController();
     controller.abort();
 

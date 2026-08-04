@@ -76,12 +76,12 @@ describe('agent checkpoint diff baseline', () => {
     const captured = store.captureWithCapability(capture(before, 4, [10, 20, 30, 255, 9, 8, 7, 6]));
     expect(captured).not.toBeNull();
     // Only alpha differs on pixel 0; RGB is byte-identical.
-    const rasters = store.diffImageWithCapability(captured!.capability, capture(after, 5, [10, 20, 30, 128, 9, 8, 7, 6]));
+    const rasters = store.diffImageWithCapability(captured!.capability, capture(after, 5, [10, 20, 30, 128, 9, 8, 7, 6]), { rasters: 'both' });
     expect(rasters?.changedPixelCount).toBe(1);
     expect(rasters?.changedPixelCoverageBp).toBe(5000);
     expect(rasters?.maxChannelDelta).toBe(127);
-    expect(Array.from(rasters!.mask.slice(0, 4))).toEqual([255, 255, 255, 255]);
-    expect(Array.from(rasters!.mask.slice(4, 8))).toEqual([0, 0, 0, 0]);
+    expect(Array.from(rasters!.mask!.slice(0, 4))).toEqual([255, 255, 255, 255]);
+    expect(Array.from(rasters!.mask!.slice(4, 8))).toEqual([0, 0, 0, 0]);
     expect(rasters!.heatmap[3]).toBe(255);
     expect(Array.from(rasters!.heatmap.slice(4, 8))).toEqual([0, 0, 0, 0]);
     // The capability is consumed by the raster diff exactly like the metrics diff.

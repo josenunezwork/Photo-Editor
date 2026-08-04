@@ -25,27 +25,42 @@ describe('agent checkpoint diff image', () => {
     expect(computeAgentCheckpointDiffImage(oversized, oversized)).toBeNull();
   });
 
-  it('reports an unchanged transition as fully transparent mask and heatmap rasters', () => {
-    const sample = [10, 20, 30, 40, 50, 60, 70, 80];
-    const result = computeAgentCheckpointDiffImage(raster(2, 1, sample), raster(2, 1, sample));
-    expect(result?.changedPixelCount).toBe(0);
-    expect(result?.changedPixelCoverageBp).toBe(0);
-    expect(result?.maxChannelDelta).toBe(0);
-    expect(result?.mask.every((byte) => byte === 0)).toBe(true);
-    expect(result?.heatmap.every((byte) => byte === 0)).toBe(true);
-  });
-
-  it('marks an RGB change opaque in the mask and maps a full delta to the ramp top', () => {
+  it('derives only the heatmap by default: the opt-in mask stays unallocated', () => {
     const result = computeAgentCheckpointDiffImage(
       raster(2, 1, [0, 0, 0, 255, 9, 8, 7, 6]),
       raster(2, 1, [255, 0, 0, 255, 9, 8, 7, 6]),
+    );
+    expect(result?.mask).toBeNull();
+    expect(result?.changedPixelCount).toBe(1);
+    expect(result?.totalPixelCount).toBe(2);
+    expect(result?.changedPixelCoverageBp).toBe(5000);
+    expect(result?.maxChannelDelta).toBe(255);
+    expect(pixelAt(result!.heatmap, 0)).toEqual([253, 231, 37, 255]);
+    expect(pixelAt(result!.heatmap, 1)).toEqual([0, 0, 0, 0]);
+  });
+
+  it('reports an unchanged transition as fully transparent mask and heatmap rasters', () => {
+    const sample = [10, 20, 30, 40, 50, 60, 70, 80];
+    const result = computeAgentCheckpointDiffImage(raster(2, 1, sample), raster(2, 1, sample), { rasters: 'both' });
+    expect(result?.changedPixelCount).toBe(0);
+    expect(result?.changedPixelCoverageBp).toBe(0);
+    expect(result?.maxChannelDelta).toBe(0);
+    expect(result?.mask?.every((byte) => byte === 0)).toBe(true);
+    expect(result?.heatmap.every((byte) => byte === 0)).toBe(true);
+  });
+
+  it('marks an RGB change opaque in the requested mask and maps a full delta to the ramp top', () => {
+    const result = computeAgentCheckpointDiffImage(
+      raster(2, 1, [0, 0, 0, 255, 9, 8, 7, 6]),
+      raster(2, 1, [255, 0, 0, 255, 9, 8, 7, 6]),
+      { rasters: 'both' },
     );
     expect(result?.changedPixelCount).toBe(1);
     expect(result?.totalPixelCount).toBe(2);
     expect(result?.changedPixelCoverageBp).toBe(5000);
     expect(result?.maxChannelDelta).toBe(255);
-    expect(pixelAt(result!.mask, 0)).toEqual([255, 255, 255, 255]);
-    expect(pixelAt(result!.mask, 1)).toEqual([0, 0, 0, 0]);
+    expect(pixelAt(result!.mask!, 0)).toEqual([255, 255, 255, 255]);
+    expect(pixelAt(result!.mask!, 1)).toEqual([0, 0, 0, 0]);
     // A 255-magnitude delta lands on the exact top viridis anchor (yellow).
     expect(pixelAt(result!.heatmap, 0)).toEqual([253, 231, 37, 255]);
     expect(pixelAt(result!.heatmap, 1)).toEqual([0, 0, 0, 0]);
@@ -55,11 +70,12 @@ describe('agent checkpoint diff image', () => {
     const result = computeAgentCheckpointDiffImage(
       raster(2, 1, [10, 20, 30, 255, 5, 5, 5, 9]),
       raster(2, 1, [10, 20, 30, 128, 5, 5, 5, 9]),
+      { rasters: 'both' },
     );
     expect(result?.changedPixelCount).toBe(1);
     expect(result?.maxChannelDelta).toBe(127);
-    expect(pixelAt(result!.mask, 0)).toEqual([255, 255, 255, 255]);
-    expect(pixelAt(result!.mask, 1)).toEqual([0, 0, 0, 0]);
+    expect(pixelAt(result!.mask!, 0)).toEqual([255, 255, 255, 255]);
+    expect(pixelAt(result!.mask!, 1)).toEqual([0, 0, 0, 0]);
     const heat = pixelAt(result!.heatmap, 0);
     expect(heat[3]).toBe(255);
     expect(heat.slice(0, 3)).not.toEqual([0, 0, 0]);
