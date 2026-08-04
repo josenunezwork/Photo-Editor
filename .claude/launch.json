@@ -9,6 +9,13 @@
       "autoPort": true
     },
     {
+      "name": "agent",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "automation:agent-companion"],
+      "port": 5173,
+      "autoPort": true
+    },
+    {
       "name": "preview",
       "runtimeExecutable": "npm",
       "runtimeArgs": ["run", "preview"],
