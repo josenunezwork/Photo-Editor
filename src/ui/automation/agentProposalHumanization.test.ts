@@ -1,0 +1,58 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  PROPOSAL_TARGETING_KEYS,
+  agentProposalParameterLabel,
+  agentProposalScalarValue,
+  humanizeAgentCode,
+} from "./agentProposalHumanization";
+
+describe("agentProposalHumanization", () => {
+  it("humanizes machine codes by dropping the gimpshop prefix and separators", () => {
+    expect(humanizeAgentCode("gimpshop.apply_portable_look")).toBe(
+      "apply portable look",
+    );
+    expect(humanizeAgentCode("blend-mode")).toBe("blend mode");
+    expect(humanizeAgentCode("run-stopped")).toBe("run stopped");
+  });
+
+  it("labels opacityBps as Opacity and humanizes every other key", () => {
+    expect(agentProposalParameterLabel("opacityBps")).toBe("Opacity");
+    expect(agentProposalParameterLabel("blend-mode")).toBe("blend mode");
+    expect(agentProposalParameterLabel("gimpshop.add_text_layer")).toBe(
+      "add text layer",
+    );
+  });
+
+  it("applies the review-card scalar unit rules", () => {
+    expect(agentProposalScalarValue("opacityBps", 4000)).toBe("40%");
+    expect(agentProposalScalarValue("milliDegrees", 90000)).toBe("90°");
+    expect(agentProposalScalarValue("radius", 12)).toBe("12 px");
+    expect(agentProposalScalarValue("fontSize", 48)).toBe("48 px");
+    expect(agentProposalScalarValue("lineHeight", 1.5)).toBe("1.5×");
+    expect(agentProposalScalarValue("mode", "multiply")).toBe("multiply");
+    expect(agentProposalScalarValue("enabled", true)).toBe("true");
+    expect(agentProposalScalarValue("mask", null)).toBe("none");
+  });
+
+  it("quotes text content exactly like the proposal review card", () => {
+    expect(agentProposalScalarValue("content", "Fresh")).toBe("“Fresh”");
+    // The rule is type-checked: a non-string content value stays unquoted.
+    expect(agentProposalScalarValue("content", 5)).toBe("5");
+  });
+
+  it("keeps unit rules type-checked so mistyped values render as-is", () => {
+    expect(agentProposalScalarValue("opacityBps", "5000")).toBe("5000");
+    expect(agentProposalScalarValue("radius", "12")).toBe("12");
+  });
+
+  it("owns the closed targeting-key omission set", () => {
+    expect([...PROPOSAL_TARGETING_KEYS].sort()).toEqual([
+      "action",
+      "layer",
+      "op",
+      "operation",
+      "target",
+    ]);
+  });
+});

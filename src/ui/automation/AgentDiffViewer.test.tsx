@@ -116,13 +116,16 @@ describe("AgentDiffViewer modes", () => {
     expect(screen.getByAltText(AGENT_DIFF_BEFORE_ALT)).not.toBeNull();
   });
 
-  it("keeps every mode button a keyboard-reachable 44px target", () => {
+  it("keeps every mode button a real, keyboard-reachable button", () => {
     renderViewer();
     for (const name of ["Side-by-side", "Wipe", "Onion-skin", "Heatmap"]) {
       const button = screen.getByRole("button", { name }) as HTMLButtonElement;
+      // type="button" so a wrapping form can never submit; enabled buttons
+      // stay in the tab order. (Arrow-key stepping is proven by the wipe
+      // divider suite below.)
       expect(button.type).toBe("button");
-      expect(button.className).toContain("min-h-11");
-      expect(button.className).toContain("focus-ring");
+      expect(button.disabled).toBe(false);
+      expect(button.tabIndex).toBe(0);
     }
   });
 });

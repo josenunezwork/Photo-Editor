@@ -6,6 +6,12 @@ import type {
   ReactNode,
 } from "react";
 
+import {
+  agentProposalParameterLabel,
+  agentProposalScalarValue,
+  type AgentProposalScalar,
+} from "./agentProposalHumanization";
+
 /**
  * Pure-props before/after comparator for one agent checkpoint transition.
  *
@@ -20,7 +26,7 @@ import type {
 export type AgentDiffViewerMode = "side-by-side" | "wipe" | "onion-skin" | "heatmap";
 
 /** Validated scalar parameter values only — no objects, no model prose. */
-export type AgentDiffViewerScalar = string | number | boolean | null;
+export type AgentDiffViewerScalar = AgentProposalScalar;
 
 export interface AgentDiffViewerParameterDelta {
   /** Machine parameter key from the validated proposal, e.g. `opacityBps`. */
@@ -63,39 +69,18 @@ const MODE_OPTIONS: readonly ModeOption[] = Object.freeze([
   Object.freeze({ value: "heatmap", label: "Heatmap" } as const),
 ]);
 
-/** Same key humanization as the proposal review card. */
-export function agentDiffParameterLabel(parameter: string): string {
-  if (parameter === "opacityBps") return "Opacity";
-  return parameter.replace(/^gimpshop\./, "").replace(/[_-]/g, " ");
-}
-
-/**
- * Same value humanization as the proposal review card for scalar values:
- * opacityBps → %, milliDegrees → degrees, pixel-valued keys → px.
- */
-export function agentDiffParameterValue(
-  parameter: string,
-  value: AgentDiffViewerScalar,
-): string {
-  if (value === null) return "none";
-  if (parameter === "opacityBps" && typeof value === "number") return `${value / 100}%`;
-  if (parameter === "milliDegrees" && typeof value === "number") return `${value / 1000}°`;
-  if (
-    ["radius", "width", "height", "fontSize", "x", "y"].includes(parameter) &&
-    typeof value === "number"
-  )
-    return `${value} px`;
-  if (parameter === "lineHeight" && typeof value === "number") return `${value}×`;
-  if (typeof value === "string") return value;
-  return String(value);
-}
+/** The shared review-card humanization rules, re-exported under this surface's names. */
+export {
+  agentProposalParameterLabel as agentDiffParameterLabel,
+  agentProposalScalarValue as agentDiffParameterValue,
+};
 
 /** One caption line, e.g. `Opacity: 40% → 60%`. */
 export function agentDiffCaptionLine(delta: AgentDiffViewerParameterDelta): string {
-  const label = agentDiffParameterLabel(delta.parameter);
-  const after = agentDiffParameterValue(delta.parameter, delta.afterValue);
+  const label = agentProposalParameterLabel(delta.parameter);
+  const after = agentProposalScalarValue(delta.parameter, delta.afterValue);
   if (delta.beforeValue === undefined) return `${label}: ${after}`;
-  return `${label}: ${agentDiffParameterValue(delta.parameter, delta.beforeValue)} → ${after}`;
+  return `${label}: ${agentProposalScalarValue(delta.parameter, delta.beforeValue)} → ${after}`;
 }
 
 function clampPercent(value: number): number {
