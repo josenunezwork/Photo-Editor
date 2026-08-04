@@ -22,6 +22,15 @@ type LocalJobInvariants = {
 
 type LocalLibraryCounters = { projects: number; recentAssets: number };
 
+// Every fixture below opens the jobs database WITHOUT a version. The app owns
+// AUTOMATION_JOBS_DB_VERSION and opens the same database during boot, so naming
+// a version here races it: once the app wins, a lower literal fails the whole
+// helper with `VersionError: The requested version (N) is less than the
+// existing version (N+1)`. A version-less open attaches to whatever the app
+// created, and on a still-empty origin creates version 1 with the stores these
+// fixtures write — the app's own upgrade then adds whatever it added later.
+// Do not reintroduce a version literal when the schema changes.
+
 async function readLocalJobInvariants(
   page: Page,
   jobId: string,
@@ -29,7 +38,7 @@ async function readLocalJobInvariants(
   return page.evaluate(
     (id) =>
       new Promise<LocalJobInvariants>((resolve, reject) => {
-        const request = indexedDB.open("gimpshop-automation-jobs", 3);
+        const request = indexedDB.open("gimpshop-automation-jobs");
         request.onerror = () =>
           reject(request.error ?? new Error("Could not open automation jobs."));
         request.onsuccess = () => {
@@ -204,7 +213,7 @@ async function seedV3Jobs(page: Page): Promise<void> {
     () =>
       new Promise<void>((resolve, reject) => {
         const now = Date.now();
-        const request = indexedDB.open("gimpshop-automation-jobs", 3);
+        const request = indexedDB.open("gimpshop-automation-jobs");
         request.onerror = () =>
           reject(request.error ?? new Error("Could not open automation jobs."));
         request.onupgradeneeded = () => {
@@ -656,7 +665,7 @@ async function seedMissionScopeJobs(
     ({ criteria, document, fingerprint, project }) =>
       new Promise<void>((resolve, reject) => {
         const now = Date.now();
-        const request = indexedDB.open("gimpshop-automation-jobs", 3);
+        const request = indexedDB.open("gimpshop-automation-jobs");
         request.onerror = () =>
           reject(request.error ?? new Error("Could not open automation jobs."));
         request.onupgradeneeded = () => {
@@ -899,7 +908,7 @@ async function advanceSeededRunningBatch(page: Page): Promise<void> {
   await page.evaluate(
     () =>
       new Promise<void>((resolve, reject) => {
-        const request = indexedDB.open("gimpshop-automation-jobs", 3);
+        const request = indexedDB.open("gimpshop-automation-jobs");
         request.onerror = () =>
           reject(request.error ?? new Error("Could not open automation jobs."));
         request.onsuccess = () => {
