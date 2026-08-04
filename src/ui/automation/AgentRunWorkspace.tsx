@@ -120,10 +120,7 @@ import {
 import { AGENT_CAPABILITY_CATALOG_SUMMARY_V1 } from "@/lib/automation/agent/agentCapabilityCatalog";
 import { AgentOutputWorkspace } from "./AgentOutputWorkspace";
 import type { AgentOutputCoordinatorRuntime } from "@/app/agentOutputCoordinator";
-import {
-  AgentCandidateContactSheet,
-  AgentProposalVariantContactSheet,
-} from "./AgentCandidateContactSheet";
+import { AgentCandidateContactSheet } from "./AgentCandidateContactSheet";
 import {
   createProposalPreviewCoordinator,
   previewImageDataUrl,
@@ -170,6 +167,10 @@ import {
 import { AgentSaysLiveStream } from "./runWorkspace/AgentSaysLiveStream";
 import { DeferredMilestoneReview } from "./runWorkspace/DeferredMilestoneReview";
 import { ElapsedMeter } from "./runWorkspace/ElapsedMeter";
+import {
+  ProposalPreviewControls,
+  StrengthVariantSheet,
+} from "./runWorkspace/ProposalPreviewControls";
 import {
   OutcomeVerdictBadge,
   expectationSummaryLine,
@@ -4785,78 +4786,22 @@ export function AgentRunWorkspace({
                 </p>
               ) : null}
               {pendingProposalReview.previewRequest ? (
-                <section
-                  aria-label="Local proposal preview"
-                  className="mt-2 rounded border border-border bg-panel p-2"
-                >
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      className="focus-ring min-h-11 rounded border border-border bg-panel-raised px-3 text-[12px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
-                      disabled={proposalPreviewBusy}
-                      onClick={() => void previewPendingProposal()}
-                      type="button"
-                    >
-                      Preview
-                    </button>
-                    <button
-                      className="focus-ring min-h-11 rounded border border-border bg-panel-raised px-3 text-[12px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
-                      disabled={proposalPreviewBusy}
-                      onClick={() => void compareStrengthVariants()}
-                      ref={focus.bind("compareStrengthsButton")}
-                      type="button"
-                    >
-                      Compare Strengths
-                    </button>
-                  </div>
-                  <p className="mt-1 text-[10px] leading-4 text-muted">
-                    Previews render locally in a disposable branch that is
-                    restored before anything else happens. They apply nothing
-                    and consume no run budget.
-                  </p>
-                  {proposalPreviewBusy ? (
-                    <p
-                      className="mt-1 text-[11px] text-secondary"
-                      role="status"
-                    >
-                      Rendering local preview…
-                    </p>
-                  ) : null}
-                  {proposalPreviewImage ? (
-                    <>
-                      <img
-                        alt="Uncommitted local preview of this proposal"
-                        className="mt-2 max-h-44 w-full rounded border border-border bg-canvas object-contain"
-                        src={proposalPreviewImage.dataUrl}
-                      />
-                      <p className="mt-1 text-[10px] leading-4 text-muted">
-                        Uncommitted preview: {proposalPreviewImage.width} ×{" "}
-                        {proposalPreviewImage.height} px. Approving above is
-                        still the only way to apply this edit.
-                      </p>
-                    </>
-                  ) : null}
-                  {proposalPreviewNotice ? (
-                    <p
-                      className="mt-1 text-[11px] leading-4 text-secondary"
-                      role="status"
-                    >
-                      {proposalPreviewNotice}
-                    </p>
-                  ) : null}
-                </section>
+                <ProposalPreviewControls
+                  busy={proposalPreviewBusy}
+                  compareStrengthsRef={focus.bind("compareStrengthsButton")}
+                  image={proposalPreviewImage}
+                  notice={proposalPreviewNotice}
+                  onCompareStrengths={compareStrengthVariants}
+                  onPreview={previewPendingProposal}
+                />
               ) : null}
               {strengthVariants ? (
-                <div
-                  className="focus-ring mt-2 rounded"
-                  ref={focus.bind("variantSheetContainer")}
-                  tabIndex={-1}
-                >
-                  <AgentProposalVariantContactSheet
-                    onDiscard={discardStrengthVariants}
-                    onSelectVariant={selectStrengthVariant}
-                    variants={strengthVariants}
-                  />
-                </div>
+                <StrengthVariantSheet
+                  containerRef={focus.bind("variantSheetContainer")}
+                  onDiscard={discardStrengthVariants}
+                  onSelectVariant={selectStrengthVariant}
+                  variants={strengthVariants}
+                />
               ) : null}
               <AgentConversationThread
                 conversation={pendingProposalReview.conversation}
