@@ -133,7 +133,6 @@ import {
   type AgentRunTelemetryLiveViewV1,
   type AgentRunTelemetryRecorder,
 } from "@/lib/automation/agent/agentRunTelemetry";
-import { AgentRunHistoryPanel } from "./AgentRunHistoryPanel";
 import {
   defaultAgentRunHistoryStore,
   type AgentRunHistoryStore,
@@ -171,6 +170,7 @@ import {
   ProposalPreviewControls,
   StrengthVariantSheet,
 } from "./runWorkspace/ProposalPreviewControls";
+import { RunHistoryDisclosure } from "./runWorkspace/RunHistoryDisclosure";
 import { RunReceiptTail } from "./runWorkspace/RunReceiptTail";
 import {
   OutcomeVerdictBadge,
@@ -5304,40 +5304,22 @@ export function AgentRunWorkspace({
         </div>
       ) : null}
       {agentRunSettings}
-      <details
-        className="mt-2 overflow-hidden rounded border border-border bg-panel text-[11px] text-secondary"
-        data-testid="agent-run-history"
-      >
-        <summary
-          aria-label="Run History"
-          className="focus-ring flex min-h-11 cursor-pointer items-center justify-between gap-2 px-2 py-1.5 hover:bg-hover"
-        >
-          <span className="min-w-0">
-            <span className="block font-medium text-primary">Run History</span>
-            <span className="block truncate text-[10px] text-muted">
-              Recent run receipts · stored on this device only
-            </span>
-          </span>
-        </summary>
-        <div className="border-t border-border p-2">
-          <AgentRunHistoryPanel
-            now={now}
-            onUseAsGoal={(goalText) => {
-              // Drafting only: no run starts, no consent is granted, and a
-              // live run's locked goal is never replaced from history.
-              if (goalLocked) {
-                setCheckpointStatus(
-                  "Stop the active run before drafting a new goal from history.",
-                );
-                return;
-              }
-              updateGoal(goalText);
-              focus.afterFrame({ preventScroll: true, target: "goalInput" });
-            }}
-            store={historyStore ?? defaultAgentRunHistoryStore()}
-          />
-        </div>
-      </details>
+      <RunHistoryDisclosure
+        now={now}
+        onUseAsGoal={(goalText) => {
+          // Drafting only: no run starts, no consent is granted, and a
+          // live run's locked goal is never replaced from history.
+          if (goalLocked) {
+            setCheckpointStatus(
+              "Stop the active run before drafting a new goal from history.",
+            );
+            return;
+          }
+          updateGoal(goalText);
+          focus.afterFrame({ preventScroll: true, target: "goalInput" });
+        }}
+        store={historyStore ?? defaultAgentRunHistoryStore()}
+      />
     </section>
   );
 }
