@@ -2844,11 +2844,20 @@ export function MenuBar() {
     runContextualActionBarSuggestion(suggestion);
   };
 
+  // Registers the *full* hub-scoped list (see the surface-boundary comment
+  // above): in hub mode every editor command stays discoverable and only the
+  // visible File/Help actions stay executable. The declared scope travels with
+  // the registration so automation can report which surface it is describing
+  // without changing what is registered or enabled. Release is token-keyed, so
+  // an unmount that lands after another registration still retires only its own
+  // entry.
   useLayoutEffect(() => {
-    commandRegistry.registerCommands(hubScopedPaletteCommands);
+    const registration = commandRegistry.registerCommands(hubScopedPaletteCommands, {
+      surfaceScope: hubOpen ? 'project-hub' : 'editor',
+    });
 
-    return () => commandRegistry.clearCommands(hubScopedPaletteCommands);
-  }, [commandRegistry, hubScopedPaletteCommands]);
+    return () => registration.release();
+  }, [commandRegistry, hubOpen, hubScopedPaletteCommands]);
 
   const paletteLauncher = commandPaletteLauncherMeta(hubScopedPaletteCommands.length, SHORTCUTS.commandPalette, experienceMode);
   const experienceToggle = experienceModeToggleMeta(experienceMode);

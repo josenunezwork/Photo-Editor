@@ -43,7 +43,12 @@ vi.mock('@/ui/primitives', async (importOriginal) => ({
 }));
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useCanvasActions: () => null }));
 vi.mock('@/ui/automation/EditorCommandRegistry', () => ({
-  useEditorCommandRegistry: () => ({ clearCommands: vi.fn(), registerCommands: vi.fn() }),
+  useEditorCommandRegistry: () => ({
+    clearCommands: vi.fn(),
+    getCommands: () => [],
+    getSnapshot: () => ({ commands: [], state: 'unpopulated', surfaceScope: null }),
+    registerCommands: vi.fn(() => ({ release: vi.fn() })),
+  }),
 }));
 vi.mock('@/ui/layout/CommandPalette', () => ({ CommandPalette: () => null }));
 vi.mock('@/ui/hosted/HostedAccessGate', () => ({ HostedAccountButton: () => null }));
