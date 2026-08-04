@@ -376,10 +376,10 @@ export function AutomationPanel() {
     liveVerificationState,
   ]);
   const bridgeHealth = useMemo(() => automationBridgeHealth({
-    apiMethodCount: AUTOMATION_BROWSER_API_METHODS.length,
+    apiMethods: AUTOMATION_BROWSER_API_METHODS,
     builtInRecipeCount: BUILT_IN_AUTOMATION_RECIPES.length,
     customRecipeCount: customRecipes.length,
-    eventCommandCount: AUTOMATION_EVENT_COMMANDS.length,
+    eventCommands: AUTOMATION_EVENT_COMMANDS,
     hasCanvasActions: Boolean(actions),
     hasDocument,
   }), [actions, customRecipes.length, hasDocument]);
