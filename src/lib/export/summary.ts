@@ -67,7 +67,7 @@ export function exportTargetSizeText(sourceWidth: number | null, sourceHeight: n
 
 export function exportFileNamePreview(fileName: string, format: ExportFormat): ExportFileNamePreview {
   const trimmed = fileName.trim();
-  const withoutExtension = trimmed.replace(/\.(?:png|jpe?g|webp|avif|tiff?)$/i, '');
+  const withoutExtension = trimmed.replace(/\.(?:png|jpe?g|webp|avif|tiff?|bmp)$/i, '');
   const downloadName = sanitizeFileName(withoutExtension) + '.' + exportExtension(format);
 
   return {
@@ -79,15 +79,15 @@ export function exportFileNamePreview(fileName: string, format: ExportFormat): E
 export function exportSummary(input: ExportSummaryInput): ExportSummary {
   const resolvedScale = safeScale(input.scale);
   const scaleText = resolvedScale === 1 ? 'Native size' : Math.round(resolvedScale * 100).toString() + '% scale';
-  const alphaText = input.format === 'jpeg'
+  const alphaText = input.format === 'jpeg' || input.format === 'bmp'
     ? 'Alpha flattens to ' + backgroundLabel(input.background)
     : input.background === 'transparent'
       ? 'Keeps transparency'
       : 'Alpha flattens to ' + input.background;
   const encodingText = input.format === 'png'
     ? 'PNG lossless'
-    : input.format === 'tiff'
-      ? 'TIFF lossless'
+    : input.format === 'tiff' || input.format === 'bmp'
+      ? input.format.toUpperCase() + ' lossless'
       : encodingFormatLabel(input.format) + qualityPercent(input.quality).toString() + '%';
 
   return {

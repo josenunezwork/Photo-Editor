@@ -167,6 +167,19 @@ describe('named export workspace presets', () => {
     });
   });
 
+  it('persists BMP presets and forces transparency to a white matte', () => {
+    const preset = createExportWorkspacePreset('Bitmap delivery', {
+      background: 'transparent',
+      format: 'bmp',
+      previewBackdrop: 'transparent',
+      quality: 0.92,
+      sizes: [{ scale: 1, suffix: '' }],
+    });
+
+    expect(preset?.background).toBe('white');
+    expect(parseExportWorkspacePresets(JSON.stringify([preset]))).toEqual([preset]);
+  });
+
   it('upserts names case-insensitively and removes them by name', () => {
     const updated = upsertExportWorkspacePreset([
       { ...socialPreset, name: 'social set', quality: 0.5 },

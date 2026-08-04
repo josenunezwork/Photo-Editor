@@ -18,6 +18,7 @@ describe('exportMimeType', () => {
     expect(exportMimeType('webp')).toBe('image/webp');
     expect(exportMimeType('avif')).toBe('image/avif');
     expect(exportMimeType('tiff')).toBe('image/tiff');
+    expect(exportMimeType('bmp')).toBe('image/bmp');
   });
 });
 
@@ -28,6 +29,7 @@ describe('exportExtension', () => {
     expect(exportExtension('webp')).toBe('webp');
     expect(exportExtension('avif')).toBe('avif');
     expect(exportExtension('tiff')).toBe('tif');
+    expect(exportExtension('bmp')).toBe('bmp');
   });
 });
 
@@ -35,6 +37,7 @@ describe('canonicalExportFileName', () => {
   it('uses the same JPEG and TIFF extension spelling as Canvas downloads', () => {
     expect(canonicalExportFileName('pack.jpeg', 'jpeg')).toBe('pack.jpg');
     expect(canonicalExportFileName('pack.tiff', 'tiff')).toBe('pack.tif');
+    expect(canonicalExportFileName('pack.BMP', 'png')).toBe('pack.png');
   });
 });
 
@@ -44,6 +47,7 @@ describe('blobMatchesExportFormat', () => {
   it('validates MIME and magic bytes instead of accepting silent PNG fallbacks', async () => {
     await expect(blobMatchesExportFormat(blob('jpeg', [0xff, 0xd8, 0xff, 0xe0]), 'jpeg')).resolves.toBe(true);
     await expect(blobMatchesExportFormat(blob('tiff', [0x49, 0x49, 0x2a, 0x00]), 'tiff')).resolves.toBe(true);
+    await expect(blobMatchesExportFormat(blob('bmp', [0x42, 0x4d, 0x36, 0x00]), 'bmp')).resolves.toBe(true);
     await expect(blobMatchesExportFormat(blob('webp', [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), 'webp')).resolves.toBe(false);
     await expect(blobMatchesExportFormat(new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], { type: 'image/png' }), 'avif')).resolves.toBe(false);
   });

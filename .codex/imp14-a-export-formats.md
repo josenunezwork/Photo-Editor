@@ -35,6 +35,15 @@ Alpha decision is load-bearing: BMP alpha support is inconsistent across consume
 the reason in the file's doc comment. Tests: header bytes, row padding at widths ≡ 1,2,3 (mod 4),
 round-trip through the browser's own decoder if available in jsdom, matte flattening.
 
+> **DEVIATION (implementation, 2026-08-04):** The claim that the BMP union addition
+> forces only four `encode.ts` spots plus the dialog list was incomplete. Persisted
+> export presets (`src/lib/export/workspace.ts`), export summaries and filename
+> normalization (`src/lib/export/summary.ts`, `src/ui/layout/MenuBar.tsx`), and the
+> dialog's quality/matte controls also contain closed format logic. A1 updates those
+> export-facing seams so a saved BMP preset remains BMP, filenames do not accumulate
+> extensions, and alpha flattening is visible and deterministic. No `CanvasView.tsx`
+> clipboard path is changed.
+
 ## Chunk A2 — PDF export
 
 Add `'pdf'`. `src/lib/export/pdf.ts` assembles: header, Catalog, Pages, one Page whose MediaBox is
