@@ -17,7 +17,8 @@
             "get-creative-brief-example",
             "get-manifest",
             "get-prompt",
-            "get-status"
+            "get-status",
+            "list-projects"
           ]
         }
       }
@@ -3963,6 +3964,110 @@
               }
             }
           ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "command",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "create-project"
+        },
+        "payload": {
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "object",
+              "required": [
+                "name"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "command",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "get-project-analytics"
+        },
+        "payload": {
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "object",
+              "required": [
+                "projectId"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "projectId": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "command",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "update-project-metadata"
+        },
+        "payload": {
+          "type": "object",
+          "required": [
+            "projectId"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "colorTag": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "One of the eight project color tags (red, orange, yellow, green, blue, purple, pink, gray), or null to clear it. Validated at execution."
+            },
+            "notes": {
+              "type": "string"
+            },
+            "projectId": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
         }
       }
     }
