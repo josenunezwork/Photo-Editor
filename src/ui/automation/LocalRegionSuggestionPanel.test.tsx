@@ -62,11 +62,23 @@ async function makePreparedRequest(user: ReturnType<typeof userEvent.setup>) {
   fireEvent.load(preview);
 }
 
+/**
+ * The panel disables its controls (`disabled={busy || …}`) while an async flow's
+ * tail work — receipt export, focus handoff — is still settling, and userEvent
+ * silently swallows clicks on disabled elements. A `findBy*` only proves the
+ * control exists; on a contended CI worker the click can land inside the busy
+ * window and no-op, which shows up as "spy called 0 times" flakes. Always wait
+ * for the control to be actionable before clicking it.
+ */
+async function clickWhenEnabled(user: ReturnType<typeof userEvent.setup>, element: HTMLElement) {
+  await waitFor(() => expect((element as HTMLButtonElement | HTMLInputElement).disabled).toBe(false));
+  await user.click(element);
+}
+
 async function sendPreparedRequest(user: ReturnType<typeof userEvent.setup>) {
   await makePreparedRequest(user);
-  const consent = screen.getByRole('checkbox', { name: REGION_SUGGESTION_CONSENT_LABEL });
-  await user.click(consent);
-  await user.click(screen.getByRole('button', { name: 'Send One Suggestion Request' }));
+  await clickWhenEnabled(user, screen.getByRole('checkbox', { name: REGION_SUGGESTION_CONSENT_LABEL }));
+  await clickWhenEnabled(user, screen.getByRole('button', { name: 'Send One Suggestion Request' }));
 }
 
 afterEach(() => {
@@ -108,8 +120,8 @@ describe('Local region suggestion provenance', () => {
     expect(screen.getByText(/only user content sent to Google is exactly the displayed low-resolution PNG and exact query/i).getAttribute('id')).toBe('region-suggestion-consent-policy');
     expect((screen.getByRole('button', { name: 'Send One Suggestion Request' }) as HTMLButtonElement).disabled).toBe(true);
     expect(mocked.request).not.toHaveBeenCalled();
-    await user.click(consent);
-    await user.click(screen.getByRole('button', { name: 'Send One Suggestion Request' }));
+    await clickWhenEnabled(user, consent);
+    await clickWhenEnabled(user, screen.getByRole('button', { name: 'Send One Suggestion Request' }));
     await screen.findByText(/1 suggestion ready/i);
     expect(mocked.request).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(screen.getByRole('button', { name: 'Prepare New Preview' })).not.toBeNull());
@@ -123,8 +135,7 @@ describe('Local region suggestion provenance', () => {
     mocked.accept.mockImplementation(async (_artifact, index: number, _binding, id: string) => ({ ...suggestion, id, index }));
     render(<LocalRegionSuggestionPanel {...props({ onAddRegion })} />);
     await sendPreparedRequest(user);
-    await screen.findByRole('button', { name: /Add suggested region: logo/i });
-    await user.click(screen.getByRole('button', { name: /Add suggested region: logo/i }));
+    await clickWhenEnabled(user, await screen.findByRole('button', { name: /Add suggested region: logo/i }));
     await waitFor(() => expect(onAddRegion).toHaveBeenCalledTimes(1));
     expect(mocked.accept).toHaveBeenCalledTimes(1);
     expect(screen.getByText(/Added as region-1/i)).not.toBeNull();
@@ -153,9 +164,10 @@ describe('Local region suggestion provenance', () => {
     mocked.request.mockResolvedValue({ binding: { model: 'gemini-test', providerFunctionCall: { id: 'call-1', responseId: null, transport: 'gemini-interactions-v1', idOrigin: 'provider' } }, createdAt: new Date().toISOString(), outcome: { outcome: 'suggestions', suggestions: [suggestion] } });
     render(<LocalRegionSuggestionPanel {...props({ materialization: mutableMaterialization, onAddRegion })} />);
     await sendPreparedRequest(user);
-    await screen.findByRole('button', { name: /Add suggested region: logo/i });
+    const addStale = await screen.findByRole('button', { name: /Add suggested region: logo/i });
+    await waitFor(() => expect((addStale as HTMLButtonElement).disabled).toBe(false));
     mutableMaterialization.source.sha256 = 'b'.repeat(64);
-    await user.click(screen.getByRole('button', { name: /Add suggested region: logo/i }));
+    await user.click(addStale);
     await screen.findByRole('alert');
     expect(onAddRegion).not.toHaveBeenCalled();
     expect(mocked.accept).not.toHaveBeenCalled();
@@ -171,8 +183,8 @@ describe('Local region suggestion provenance', () => {
     await makePreparedRequest(user);
     let resolveValidation: (() => void) | undefined;
     mocked.assertCurrent.mockImplementationOnce(() => new Promise<void>((resolve) => { resolveValidation = resolve; }));
-    await user.click(screen.getByRole('checkbox', { name: REGION_SUGGESTION_CONSENT_LABEL }));
-    await user.click(screen.getByRole('button', { name: 'Send One Suggestion Request' }));
+    await clickWhenEnabled(user, screen.getByRole('checkbox', { name: REGION_SUGGESTION_CONSENT_LABEL }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: 'Send One Suggestion Request' }));
     view.rerender(<LocalRegionSuggestionPanel {...props(changed)} />);
     resolveValidation?.();
     await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
@@ -191,8 +203,7 @@ describe('Local region suggestion provenance', () => {
     mocked.accept.mockImplementationOnce(() => new Promise((resolve) => { resolveAcceptance = resolve; }));
     const view = render(<LocalRegionSuggestionPanel {...props({ onAddRegion })} />);
     await sendPreparedRequest(user);
-    await screen.findByRole('button', { name: /Add suggested region: logo/i });
-    await user.click(screen.getByRole('button', { name: /Add suggested region: logo/i }));
+    await clickWhenEnabled(user, await screen.findByRole('button', { name: /Add suggested region: logo/i }));
     await waitFor(() => expect(mocked.accept).toHaveBeenCalledTimes(1));
     view.rerender(<LocalRegionSuggestionPanel {...props({ ...changed, onAddRegion })} />);
     resolveAcceptance?.({ id: 'region-1' });

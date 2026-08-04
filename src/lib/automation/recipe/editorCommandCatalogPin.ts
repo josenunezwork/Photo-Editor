@@ -404,7 +404,7 @@ export const PINNED_EDITOR_COMMANDS: readonly PinnedEditorCommand[] = [
   { group: "Window", id: "editor.window.focus-properties-panel", requiresConfirmation: false, requiresInput: false, sideEffect: "view", title: "Focus Inspector Panel" },
   { group: "Window", id: "editor.window.focus-scopes-panel", requiresConfirmation: false, requiresInput: false, sideEffect: "view", title: "Focus Scopes Panel in Pro Workspace" },
   { group: "Window", id: "editor.window.project-hub", requiresConfirmation: false, requiresInput: false, sideEffect: "view", title: "Project Hub" },
-  { group: "Window", id: "editor.window.reset-workspace", requiresConfirmation: false, requiresInput: true, sideEffect: "view", title: "Reset Workspace" },
+  { group: "Window", id: "editor.window.reset-workspace", requiresConfirmation: true, requiresInput: true, sideEffect: "destructive", title: "Reset Workspace" },
   { group: "Window", id: "editor.window.toggle-automation-panel", requiresConfirmation: false, requiresInput: false, sideEffect: "view", title: "Open Automation Panel in Pro Workspace" },
   { group: "Window", id: "editor.window.toggle-color-panel", requiresConfirmation: false, requiresInput: false, sideEffect: "view", title: "Open Color Panel" },
   { group: "Window", id: "editor.window.toggle-history-panel", requiresConfirmation: false, requiresInput: false, sideEffect: "view", title: "Open History Panel" },

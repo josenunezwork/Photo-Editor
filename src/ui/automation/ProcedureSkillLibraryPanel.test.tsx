@@ -68,7 +68,12 @@ describe("ProcedureSkillLibraryPanel", () => {
     expect(screen.getByText(/derived local outcome memory records/i)).toBeTruthy();
     const deleteButtons = screen.getAllByRole("button", { name: "Delete Local Version" });
     await user.click(deleteButtons[deleteButtons.length - 1]!);
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Load for Review" })).toBeNull());
-    expect(screen.getByText(/Deleted “portrait-polish” version 1/i)).toBeTruthy();
+    // Wait on the terminal message, not on the version list disappearing: while
+    // the Radix confirm dialog is open it aria-hides the panel behind it, so a
+    // role query for "Load for Review" goes null *before* the async delete has
+    // actually landed. ByText ignores aria-hidden, so the message only appears
+    // once confirmDelete really completed and closed the dialog.
+    await screen.findByText(/Deleted “portrait-polish” version 1/i);
+    expect(screen.queryByRole("button", { name: "Load for Review" })).toBeNull();
   });
 });

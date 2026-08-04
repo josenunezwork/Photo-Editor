@@ -242,7 +242,11 @@ supabase test db      # from a running local Supabase stack
 - **Regenerate, don't hand-edit** `docs/generated/*` and `automation-agent-kit/*`
   (`npm run automation:manifest && npm run automation:agent-kit`).
 - **One writer per checkout.** Parallel work uses separate git worktrees; never run two
-  agents against the same working tree.
+  agents against the same working tree. Worktrees must **not** share `node_modules` by
+  symlink when any of them runs a dev server: concurrent servers share
+  `node_modules/.vite/deps`, and one server re-optimizing hands the others' in-flight
+  pages a second React instance, killing the app at boot. Clone instead
+  (`cp -Rc node_modules <worktree>/` — APFS copy-on-write, ~2 s).
 
 ## Guardrails (do NOT)
 - Do NOT introduce a general application backend, Electron, or native deps. The
