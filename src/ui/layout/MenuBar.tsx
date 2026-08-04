@@ -269,7 +269,7 @@ function projectFileNameDraft(documentName: string): string {
 
 function exportFileNameDraft(documentName: string, format: ExportFormat): string {
   const trimmed = documentName.trim() || 'Untitled';
-  const withoutExtension = trimmed.replace(/\.(?:png|jpe?g|webp|avif|tiff?)$/i, '');
+  const withoutExtension = trimmed.replace(/\.(?:png|jpe?g|webp|avif|tiff?|bmp)$/i, '');
   return withoutExtension + '.' + exportExtension(format);
 }
 
@@ -2954,7 +2954,9 @@ export function MenuBar() {
       throw new Error('The canvas export engine is still starting. Try again in a moment.');
     }
 
-    const background = exportFormat === 'jpeg' && exportBackground === 'transparent' ? 'white' : exportBackground;
+    const background = (exportFormat === 'jpeg' || exportFormat === 'bmp') && exportBackground === 'transparent'
+      ? 'white'
+      : exportBackground;
 
     for (const target of targets) {
       await actions.exportComposite({

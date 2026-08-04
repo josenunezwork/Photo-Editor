@@ -45,6 +45,11 @@ describe('exportFileNamePreview', () => {
     });
   });
 
+  it('swaps an existing BMP extension and preserves BMP when selected', () => {
+    expect(exportFileNamePreview('Scan.BMP', 'png').downloadName).toBe('Scan.png');
+    expect(exportFileNamePreview('Scan.png', 'bmp').downloadName).toBe('Scan.bmp');
+  });
+
   it('explains the blank-name fallback instead of leaving it implicit', () => {
     expect(exportFileNamePreview('   ', 'webp')).toEqual({
       downloadName: 'Untitled.webp',
@@ -128,6 +133,22 @@ describe('exportSummary', () => {
     })).toEqual({
       alphaText: 'Keeps transparency',
       encodingText: 'TIFF lossless',
+      scaleText: 'Native size',
+      sizeText: '600 x 400 px',
+    });
+  });
+
+  it('summarizes BMP as lossless with an opaque matte', () => {
+    expect(exportSummary({
+      background: 'white',
+      format: 'bmp',
+      quality: 0.6,
+      scale: 1,
+      sourceHeight: 400,
+      sourceWidth: 600,
+    })).toEqual({
+      alphaText: 'Alpha flattens to white',
+      encodingText: 'BMP lossless',
       scaleText: 'Native size',
       sizeText: '600 x 400 px',
     });

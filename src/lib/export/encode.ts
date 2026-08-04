@@ -1,8 +1,9 @@
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 
+import { encodeBmp } from './bmp';
 import { encodeTiff } from './tiff';
 
-export type ExportFormat = 'png' | 'jpeg' | 'webp' | 'avif' | 'tiff';
+export type ExportFormat = 'png' | 'jpeg' | 'webp' | 'avif' | 'tiff' | 'bmp';
 
 export interface PixelBuffer {
   width: number;
@@ -41,6 +42,10 @@ export function exportMimeType(format: ExportFormat): string {
     return 'image/tiff';
   }
 
+  if (format === 'bmp') {
+    return 'image/bmp';
+  }
+
   return 'image/png';
 }
 
@@ -61,7 +66,7 @@ export function exportExtension(format: ExportFormat): string {
  * downloads. In particular, JPEG/TIFF use their conventional short forms.
  */
 export function canonicalExportFileName(name: string, format: ExportFormat): string {
-  const withoutExtension = name.trim().replace(/\.(?:png|jpe?g|webp|avif|tiff?)$/i, '');
+  const withoutExtension = name.trim().replace(/\.(?:png|jpe?g|webp|avif|tiff?|bmp)$/i, '');
   return `${withoutExtension}.${exportExtension(format)}`;
 }
 
@@ -80,6 +85,7 @@ export async function blobMatchesExportFormat(blob: Blob, format: ExportFormat):
   if (format === 'png') return bytesStartWith(bytes, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
   if (format === 'jpeg') return bytesStartWith(bytes, [0xff, 0xd8, 0xff]);
   if (format === 'webp') return bytesStartWith(bytes, [0x52, 0x49, 0x46, 0x46]) && bytesStartWith(bytes.slice(8), [0x57, 0x45, 0x42, 0x50]);
+  if (format === 'bmp') return bytesStartWith(bytes, [0x42, 0x4d]);
   if (format === 'tiff') {
     return bytesStartWith(bytes, [0x49, 0x49, 0x2a, 0x00]) || bytesStartWith(bytes, [0x4d, 0x4d, 0x00, 0x2a])
       || bytesStartWith(bytes, [0x49, 0x49, 0x2b, 0x00]) || bytesStartWith(bytes, [0x4d, 0x4d, 0x00, 0x2b]);
@@ -154,14 +160,10 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
     throw new Error('Pixel buffer size does not match export dimensions.');
   }
 
-  const flatten = options.format === 'jpeg' || options.flattenAlpha === true;
-  const imageData = new ImageData(
-    new Uint8ClampedArray(
-      flatten ? flattenAlphaForOpaqueFormat(pixels.data, options.matte ?? [255, 255, 255]) : pixels.data,
-    ),
-    pixels.width,
-    pixels.height,
-  );
+  const flatten = options.format === 'jpeg' || options.format === 'bmp' || options.flattenAlpha === true;
+  const sourceData = flatten
+    ? flattenAlphaForOpaqueFormat(pixels.data, options.matte ?? [255, 255, 255])
+    : pixels.data;
   const mimeType = exportMimeType(options.format);
   const quality = options.format === 'png' ? undefined : Math.min(1, Math.max(0, options.quality ?? 0.92));
   const alpha = options.format !== 'jpeg' && !flatten;
@@ -170,19 +172,25 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
   const targetHeight = Math.max(1, Math.round(pixels.height * scale));
   const scaling = targetWidth !== pixels.width || targetHeight !== pixels.height;
 
-  if (options.format === 'tiff') {
-    // Canvases cannot encode TIFF, so emit it from our own baseline writer.
+  if ((options.format === 'tiff' || options.format === 'bmp') && !scaling) {
+    const writerPixels: PixelBuffer = {
+      width: pixels.width,
+      height: pixels.height,
+      data: new Uint8Array(sourceData),
+    };
+    const bytes = options.format === 'bmp' ? encodeBmp(writerPixels) : encodeTiff(writerPixels);
+    return new Blob([uint8ArrayToArrayBuffer(bytes)], { type: mimeType });
+  }
+
+  const imageData = new ImageData(new Uint8ClampedArray(sourceData), pixels.width, pixels.height);
+
+  if (options.format === 'tiff' || options.format === 'bmp') {
+    // Canvases cannot encode TIFF or BMP, so emit the selected format from our own writer.
     // The source pixels (already flattened onto the matte when required) are
     // scaled through a canvas so we hand the writer the final target buffer.
-    const tiffPixels: PixelBuffer = scaling
-      ? rasterizeScaledRgba8(imageData, targetWidth, targetHeight, alpha)
-      : {
-          width: pixels.width,
-          height: pixels.height,
-          data: new Uint8Array(imageData.data),
-        };
-
-    return new Blob([uint8ArrayToArrayBuffer(encodeTiff(tiffPixels))], { type: mimeType });
+    const writerPixels = rasterizeScaledRgba8(imageData, targetWidth, targetHeight, alpha);
+    const bytes = options.format === 'bmp' ? encodeBmp(writerPixels) : encodeTiff(writerPixels);
+    return new Blob([uint8ArrayToArrayBuffer(bytes)], { type: mimeType });
   }
 
   if (typeof OffscreenCanvas !== 'undefined') {

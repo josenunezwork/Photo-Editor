@@ -242,7 +242,9 @@ export function createExportWorkspacePreset(
   }
 
   return {
-    background: draft.format === 'jpeg' && draft.background === 'transparent' ? 'white' : draft.background,
+    background: (draft.format === 'jpeg' || draft.format === 'bmp') && draft.background === 'transparent'
+      ? 'white'
+      : draft.background,
     format: draft.format,
     name: safeName,
     previewBackdrop: draft.previewBackdrop,
@@ -359,7 +361,7 @@ function parseExportWorkspacePreset(value: unknown): ExportWorkspacePreset | nul
   }
 
   const record = value as Record<string, unknown>;
-  const format = record.format === 'jpeg' || record.format === 'webp' || record.format === 'avif' || record.format === 'tiff'
+  const format = record.format === 'jpeg' || record.format === 'webp' || record.format === 'avif' || record.format === 'tiff' || record.format === 'bmp'
     ? record.format
     : record.format === 'png'
       ? 'png'

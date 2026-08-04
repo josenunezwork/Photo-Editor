@@ -188,7 +188,8 @@ export function ExportDialog({
   const previewRequestRef = useRef(0);
   const snapshotCacheRef = useRef<{ key: string; snapshot: CompositeSnapshot } | null>(null);
   const activeTarget = sizeTargets[activeSizeIndex] ?? sizeTargets[0] ?? { scale: 1, suffix: '' };
-  const backgroundForFormat: ExportBackground = exportFormat === 'jpeg' && exportBackground === 'transparent' ? 'white' : exportBackground;
+  const opaqueMatteRequired = exportFormat === 'jpeg' || exportFormat === 'bmp';
+  const backgroundForFormat: ExportBackground = opaqueMatteRequired && exportBackground === 'transparent' ? 'white' : exportBackground;
   const scopedSourceWidth = exportScope === 'document'
     ? documentWidth
     : preview.scope === exportScope
@@ -754,7 +755,7 @@ export function ExportDialog({
                       <Select
                         label="Export format"
                         onChange={(value) => onFormatChange(
-                          value === 'jpeg' || value === 'webp' || value === 'tiff' || (value === 'avif' && avifSupported)
+                          value === 'jpeg' || value === 'webp' || value === 'tiff' || value === 'bmp' || (value === 'avif' && avifSupported)
                             ? value
                             : 'png',
                         )}
@@ -764,6 +765,7 @@ export function ExportDialog({
                           { value: 'webp', label: 'WebP' },
                           ...(avifSupported ? [{ value: 'avif', label: 'AVIF' }] : []),
                           { value: 'tiff', label: 'TIFF' },
+                          { value: 'bmp', label: 'BMP' },
                         ]}
                         value={exportFormat}
                       />
@@ -773,9 +775,9 @@ export function ExportDialog({
                       <ToggleGroup
                         items={[
                           {
-                            disabled: exportFormat === 'jpeg',
+                            disabled: opaqueMatteRequired,
                             label: 'Alpha',
-                            tooltip: exportFormat === 'jpeg' ? 'JPEG requires an opaque matte' : 'Keep transparency',
+                            tooltip: opaqueMatteRequired ? exportFormat.toUpperCase() + ' requires an opaque matte' : 'Keep transparency',
                             value: 'transparent',
                           },
                           { value: 'white', label: 'W', ariaLabel: 'White output matte', tooltip: 'Flatten alpha onto white' },
@@ -787,7 +789,7 @@ export function ExportDialog({
                       />
                     </div>
                   </div>
-                  {exportFormat !== 'png' && exportFormat !== 'tiff' ? (
+                  {exportFormat !== 'png' && exportFormat !== 'tiff' && exportFormat !== 'bmp' ? (
                     <div className="grid grid-cols-[54px_1fr_36px] items-center gap-2 pt-1">
                       <span className="text-[10px] text-muted">Quality</span>
                       <Slider
