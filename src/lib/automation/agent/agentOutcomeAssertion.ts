@@ -38,10 +38,15 @@
  * the exported closed copy table — model-authored text never enters it.
  */
 
-import { AGENT_IMAGE_INSPECTION_V1, type AgentImageInspectionV1 } from './agentImageInspection';
+import {
+  AGENT_IMAGE_INSPECTION_V1,
+  ownValue,
+  type AgentImageInspectionMetric,
+  type AgentImageInspectionV1,
+} from './agentImageInspection';
 import type { AgentCheckpointDiffResultV1 } from './agentObservationContractV2';
 import { freezeDto, readDenseDataArray, readExactDataRecord } from './agentAuthorityProfile';
-import { sha256Text, type Sha256Hex } from '../core/index';
+import { canonicalStableJson, sha256Text, type CanonicalJsonBudget, type Sha256Hex } from '../core/index';
 
 export const AGENT_OUTCOME_EXPECTATION_V1 = 'agent-outcome-expectation-v1' as const;
 export const AGENT_OUTCOME_EVALUATION_V1 = 'agent-outcome-evaluation-v1' as const;
@@ -52,10 +57,16 @@ export const AGENT_OUTCOME_BP_MAX = 10_000;
 
 const own = Object.prototype.hasOwnProperty;
 
+type AgentOutcomeMetricSpec =
+  | Readonly<{ source: 'inspection'; group: AgentImageInspectionMetric; field: string }>
+  | Readonly<{ source: 'diff'; field: string }>;
+
 /**
  * The closed scalar metric vocabulary. Each id maps to exactly one scalar the
  * source modules already emit; inspection metrics compare a before/after pair
  * of whole-image inspections, diff metrics read one checkpoint-diff receipt.
+ * `satisfies` pins every inspection `group` to the emitter's closed metric
+ * union, so consumers read it without a cast.
  */
 export const AGENT_OUTCOME_METRICS = freezeDto({
   'luminance-p01': { source: 'inspection', group: 'luminance-percentiles', field: 'p01' },
@@ -74,7 +85,7 @@ export const AGENT_OUTCOME_METRICS = freezeDto({
   'diff-changed-pixel-coverage': { source: 'diff', field: 'changed-pixel-coverage' },
   'diff-mean-absolute-rgba-delta': { source: 'diff', field: 'mean-absolute-rgba-delta' },
   'diff-max-absolute-rgba-delta': { source: 'diff', field: 'max-absolute-rgba-delta' },
-} as const);
+} as const satisfies Record<string, AgentOutcomeMetricSpec>);
 export type AgentOutcomeMetricV1 = keyof typeof AGENT_OUTCOME_METRICS;
 export const AGENT_OUTCOME_METRIC_IDS = Object.freeze(Object.keys(AGENT_OUTCOME_METRICS) as readonly AgentOutcomeMetricV1[]);
 
@@ -183,6 +194,29 @@ function isMetric(value: unknown): value is AgentOutcomeMetricV1 {
 }
 
 /**
+ * Early-exit UTF-8 size probe: true once `text` exceeds `limitBytes`, without
+ * materializing an encoded copy. Matches `TextEncoder` byte-for-byte — a lone
+ * surrogate counts as the 3-byte U+FFFD replacement it would encode to.
+ */
+function utf8ByteLengthExceeds(text: string, limitBytes: number): boolean {
+  let bytes = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    const unit = text.charCodeAt(index);
+    if (unit <= 0x7f) bytes += 1;
+    else if (unit <= 0x7ff) bytes += 2;
+    else if (
+      unit >= 0xd800 && unit <= 0xdbff && index + 1 < text.length
+      && text.charCodeAt(index + 1) >= 0xdc00 && text.charCodeAt(index + 1) <= 0xdfff
+    ) {
+      bytes += 4;
+      index += 1;
+    } else bytes += 3;
+    if (bytes > limitBytes) return true;
+  }
+  return false;
+}
+
+/**
  * Strict, fail-closed parser for the bounded expectation document:
  *
  * ```json
@@ -202,9 +236,7 @@ function isMetric(value: unknown): value is AgentOutcomeMetricV1 {
  */
 export function parseAgentOutcomeExpectationV1(input: unknown): AgentOutcomeExpectationParseV1 {
   if (typeof input !== 'string') return reject('not-a-string');
-  let byteLength = 0;
-  try { byteLength = new TextEncoder().encode(input).byteLength; } catch { return reject('not-a-string'); }
-  if (byteLength > MAX_AGENT_OUTCOME_EXPECTATION_BYTES) return reject('document-too-large');
+  if (utf8ByteLengthExceeds(input, MAX_AGENT_OUTCOME_EXPECTATION_BYTES)) return reject('document-too-large');
   let parsed: unknown;
   try { parsed = JSON.parse(input); } catch { return reject('invalid-json'); }
   const document = readExactDataRecord(parsed, ['version', 'scope', 'assertions']);
@@ -243,19 +275,35 @@ export function parseAgentOutcomeExpectationV1(input: unknown): AgentOutcomeExpe
 }
 
 /**
- * Deterministic canonical form: fixed key order, no whitespace, and
- * assertions sorted by metric id. Because metrics are unique per document,
- * two expectations that assert the same facts in a different order or with a
- * different JSON spelling share one canonical form (and one fingerprint).
+ * Ample headroom for a maximal (6-assertion, <= 1,024-byte) expectation; a
+ * valid document can never trip it.
+ */
+const EXPECTATION_CANONICAL_BUDGET: CanonicalJsonBudget = Object.freeze({
+  maxDepth: 8,
+  maxNodes: 256,
+  maxStringCodeUnits: 2_048,
+  maxUtf8Bytes: 4_096,
+});
+
+/**
+ * Deterministic canonical form via the shared bounded canonicalizer (sorted
+ * keys, no whitespace) over a rebuilt plain-data projection with assertions
+ * sorted by metric id. Because metrics are unique per document, two
+ * expectations that assert the same facts in a different order or with a
+ * different JSON spelling share one canonical form (and one fingerprint). The
+ * emitted bytes are pinned by test and must never drift.
  */
 export function canonicalAgentOutcomeExpectationV1(expectation: AgentOutcomeExpectationV1): string {
   const sorted = [...expectation.assertions].sort((left, right) => (left.metric < right.metric ? -1 : left.metric > right.metric ? 1 : 0));
-  const parts: string[] = [];
-  for (let index = 0; index < sorted.length; index += 1) {
-    const assertion = sorted[index]!;
-    parts.push(`{"comparator":${JSON.stringify(assertion.comparator)},"metric":${JSON.stringify(assertion.metric)},"rangeBp":[${assertion.rangeBp[0]},${assertion.rangeBp[1]}]}`);
-  }
-  return `{"assertions":[${parts.join(',')}],"scope":"whole-image","version":${JSON.stringify(AGENT_OUTCOME_EXPECTATION_V1)}}`;
+  return canonicalStableJson({
+    version: AGENT_OUTCOME_EXPECTATION_V1,
+    scope: 'whole-image',
+    assertions: sorted.map((assertion) => ({
+      metric: assertion.metric,
+      comparator: assertion.comparator,
+      rangeBp: [assertion.rangeBp[0], assertion.rangeBp[1]],
+    })),
+  }, EXPECTATION_CANONICAL_BUDGET);
 }
 
 /** SHA-256 over the canonical form under a fixed domain prefix. */
@@ -263,23 +311,17 @@ export function fingerprintAgentOutcomeExpectationV1(expectation: AgentOutcomeEx
   return sha256Text(canonicalAgentOutcomeExpectationV1(expectation), { domain: AGENT_OUTCOME_EXPECTATION_FINGERPRINT_DOMAIN });
 }
 
-function ownEnumerableValue(record: unknown, key: string): unknown {
-  if (record === null || typeof record !== 'object') return undefined;
-  const descriptor = Object.getOwnPropertyDescriptor(record, key);
-  return descriptor && descriptor.enumerable && own.call(descriptor, 'value') ? descriptor.value : undefined;
-}
-
 /** Reads one whole-image inspection scalar; null whenever it is absent or out of the basis-point domain. */
 function inspectionBp(inspection: AgentImageInspectionV1 | null, group: string, field: string): number | null {
   if (!inspection || inspection.version !== AGENT_IMAGE_INSPECTION_V1 || inspection.scope !== 'document') return null;
-  const value = ownEnumerableValue(ownEnumerableValue(inspection.metrics, group), field);
+  const value = ownValue(ownValue(inspection.metrics, group), field);
   return bpInt(value) ? value : null;
 }
 
 /** Reads one whole-image checkpoint-diff scalar; null whenever it is absent or out of the basis-point domain. */
 function diffBp(diff: AgentCheckpointDiffResultV1 | null, field: string): number | null {
   if (!diff || diff.version !== 'checkpoint-diff-v1' || diff.scope !== 'document') return null;
-  const value = ownEnumerableValue(diff.metrics, field);
+  const value = ownValue(diff.metrics, field);
   return bpInt(value) ? value : null;
 }
 
@@ -366,4 +408,22 @@ export function evaluateAgentOutcomeExpectationV1(
   const verdict: AgentOutcomeVerdictV1 = anyUnverifiable ? 'unverifiable' : anyFailed ? 'fail' : 'pass';
   const copyCode: AgentOutcomeEvaluationCopyCodeV1 = verdict === 'pass' ? 'outcome-pass' : verdict === 'fail' ? 'outcome-fail' : 'outcome-unverifiable';
   return freezeDto({ version: AGENT_OUTCOME_EVALUATION_V1, verdict, perAssertion: Object.freeze(perAssertion), copyCode });
+}
+
+/**
+ * The whole-image inspection metric groups an expectation's assertions require
+ * — i.e. what a caller must capture for the expectation to be verifiable.
+ * Diff-sourced assertions need no inspection group. Deduplicated, in first-
+ * reference order.
+ */
+export function outcomeExpectationInspectionGroupsV1(
+  expectation: AgentOutcomeExpectationV1,
+): readonly AgentImageInspectionMetric[] {
+  const groups = new Set<AgentImageInspectionMetric>();
+  for (const assertion of expectation.assertions) {
+    if (!isMetric(assertion.metric)) continue;
+    const spec = AGENT_OUTCOME_METRICS[assertion.metric];
+    if (spec.source === 'inspection') groups.add(spec.group);
+  }
+  return Object.freeze([...groups]);
 }

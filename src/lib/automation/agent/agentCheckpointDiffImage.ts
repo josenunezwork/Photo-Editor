@@ -20,6 +20,18 @@ export const AGENT_CHECKPOINT_DIFF_IMAGE_MAX_EDGE = 768;
 /** Encoded mask/heatmap PNG budget, matching the existing bounded preview captures. */
 export const AGENT_CHECKPOINT_DIFF_IMAGE_MAX_BYTES = 350 * 1024;
 
+/**
+ * Which diagnostic rasters to derive. The heatmap alone is the default: it is
+ * the only raster with a production consumer, and it subsumes the mask (every
+ * changed pixel is opaque in both). `'both'` additionally materializes the
+ * binary changed-pixel mask for tests and future consumers.
+ */
+export type AgentCheckpointDiffImageRastersModeV1 = 'heatmap' | 'both';
+
+export interface AgentCheckpointDiffImageComputeOptionsV1 {
+  readonly rasters?: AgentCheckpointDiffImageRastersModeV1;
+}
+
 export interface AgentCheckpointDiffImageRastersV1 {
   readonly version: typeof AGENT_CHECKPOINT_DIFF_IMAGE_V1;
   readonly width: number;
@@ -30,8 +42,12 @@ export interface AgentCheckpointDiffImageRastersV1 {
   readonly changedPixelCoverageBp: number;
   /** Largest per-channel absolute delta observed anywhere, alpha included (0..255). */
   readonly maxChannelDelta: number;
-  /** RGBA8 binary mask: changed pixels are opaque white, unchanged pixels transparent. */
-  readonly mask: Uint8ClampedArray;
+  /**
+   * RGBA8 binary mask: changed pixels are opaque white, unchanged pixels
+   * transparent. Materialized only when `'both'` rasters were requested;
+   * null in the default heatmap-only mode.
+   */
+  readonly mask: Uint8ClampedArray | null;
   /**
    * RGBA8 heatmap: per-pixel max |Δ channel| (alpha included) mapped through a
    * perceptual (viridis-style) ramp; unchanged pixels stay transparent.
@@ -48,6 +64,7 @@ export interface AgentCheckpointDiffImageResultV1 {
   readonly changedPixelCount: number;
   readonly changedPixelCoverageBp: number;
   readonly maxChannelDelta: number;
+  /** Empty string with a zero byte length unless `'both'` rasters were requested and the mask encoded. */
   readonly maskPngDataUrl: string;
   readonly maskPngByteLength: number;
   readonly heatmapPngDataUrl: string;
@@ -91,18 +108,19 @@ function validRaster(pixels: AgentImageInspectionPixels): boolean {
 }
 
 /**
- * Produces the changed-pixel mask and delta heatmap for two same-shape bounded
- * samples. A pixel counts as changed when ANY of its four channels differs —
- * including an alpha-only change. Returns null for mismatched or unbounded
- * input instead of guessing.
+ * Produces the delta heatmap — and, when `'both'` rasters are requested, the
+ * changed-pixel mask — for two same-shape bounded samples. A pixel counts as
+ * changed when ANY of its four channels differs — including an alpha-only
+ * change. Returns null for mismatched or unbounded input instead of guessing.
  */
 export function computeAgentCheckpointDiffImage(
   before: AgentImageInspectionPixels,
   after: AgentImageInspectionPixels,
+  options: AgentCheckpointDiffImageComputeOptionsV1 = {},
 ): AgentCheckpointDiffImageRastersV1 | null {
   if (!validRaster(before) || !validRaster(after) || before.width !== after.width || before.height !== after.height) return null;
   const count = before.width * before.height;
-  const mask = new Uint8ClampedArray(count * 4);
+  const mask = options.rasters === 'both' ? new Uint8ClampedArray(count * 4) : null;
   const heatmap = new Uint8ClampedArray(count * 4);
   const beforeData = before.data;
   const afterData = after.data;
@@ -118,10 +136,12 @@ export function computeAgentCheckpointDiffImage(
     if (magnitude === 0) continue;
     changed += 1;
     if (magnitude > maxDelta) maxDelta = magnitude;
-    mask[offset] = 255;
-    mask[offset + 1] = 255;
-    mask[offset + 2] = 255;
-    mask[offset + 3] = 255;
+    if (mask) {
+      mask[offset] = 255;
+      mask[offset + 1] = 255;
+      mask[offset + 2] = 255;
+      mask[offset + 3] = 255;
+    }
     const rampOffset = magnitude * 3;
     heatmap[offset] = RAMP[rampOffset] ?? 0;
     heatmap[offset + 1] = RAMP[rampOffset + 1] ?? 0;

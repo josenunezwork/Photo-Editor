@@ -80,7 +80,8 @@ function nullArray<T>(items: readonly T[]): readonly T[] {
   return Object.freeze(copy);
 }
 
-function ownValue(record: unknown, key: string): unknown {
+/** Reads one own data-property value; undefined for absent keys and accessors. */
+export function ownValue(record: unknown, key: string): unknown {
   if (record === null || typeof record !== 'object' || !own.call(record, key)) return undefined;
   const descriptor = Object.getOwnPropertyDescriptor(record, key);
   return descriptor && own.call(descriptor, 'value') ? descriptor.value : undefined;
