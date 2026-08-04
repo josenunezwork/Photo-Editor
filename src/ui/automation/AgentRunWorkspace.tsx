@@ -11,6 +11,7 @@ import { Pause, Play, Square } from "lucide-react";
 
 import {
   AgentCompanionFailureError,
+  LOCAL_AGENT_COMPANION_MODEL,
   getAgentCompanionStatus,
   isAgentCompanionFailureError,
   requestAgentCompanionTurn,
@@ -29,19 +30,23 @@ import {
 } from "@/lib/automation/agent/agentExecutionPolicy";
 import {
   AGENT_OUTCOME_ASSERTION_COPY,
-  AGENT_OUTCOME_METRICS,
   evaluateAgentOutcomeExpectationV1,
+  outcomeExpectationInspectionGroupsV1,
   parseAgentOutcomeExpectationV1,
   type AgentOutcomeEvaluationV1,
   type AgentOutcomeExpectationParseV1,
   type AgentOutcomeExpectationV1,
 } from "@/lib/automation/agent/agentOutcomeAssertion";
-import { evaluateAgentProposalReviewV1, type AgentTrustModeV1 } from "@/lib/automation/agent/agentTrustPolicy";
-import type { AgentOperationAllowlistStateV1 } from "@/lib/automation/agent/agentOperationAllowlist";
+import {
+  evaluateAgentProposalReviewV1,
+  type AgentTrustModeV1,
+  type AgentTrustPolicyChangeV1,
+} from "@/lib/automation/agent/agentTrustPolicy";
 import type {
-  AgentImageInspectionMetric,
-  AgentImageInspectionV1,
-} from "@/lib/automation/agent/agentImageInspection";
+  AgentOperationAllowlistStateV1,
+  AgentOperationClassV1,
+} from "@/lib/automation/agent/agentOperationAllowlist";
+import type { AgentImageInspectionV1 } from "@/lib/automation/agent/agentImageInspection";
 import {
   stageAgentLocalRegionHandoffV1,
   stageAgentSelectRectLocalRegionReviewV2,
@@ -81,7 +86,6 @@ import type { AgentAuthorityProfileId } from "@/lib/automation/agent/agentAuthor
 import {
   AGENT_RUN_RECEIPT_FILENAME,
   agentRunReceiptJsonV1,
-  agentRunReceiptMarkdownV1,
   buildAgentRunReceiptV1,
 } from "@/lib/automation/agent/agentRunReceipt";
 import {
@@ -132,10 +136,12 @@ import {
 } from "./AgentCandidateContactSheet";
 import {
   createProposalPreviewCoordinator,
+  previewImageDataUrl,
   type ProposalPreviewCoordinator,
-  type ProposalPreviewImageV1,
+  type ProposalPreviewOutcomeV1,
   type ProposalPreviewableRequestV1,
   type ProposalStrengthVariantEntryV1,
+  type ProposalStrengthVariantPreviewOutcomeV1,
 } from "@/app/proposalPreviewCoordinator";
 import {
   AgentDiffViewer,
@@ -147,7 +153,10 @@ import {
   type AgentRunTelemetryRecorder,
 } from "@/lib/automation/agent/agentRunTelemetry";
 import { AgentRunHistoryPanel } from "./AgentRunHistoryPanel";
-import { AgentRunHistoryStore } from "@/lib/automation/agent/agentRunHistoryStore";
+import {
+  defaultAgentRunHistoryStore,
+  type AgentRunHistoryStore,
+} from "@/lib/automation/agent/agentRunHistoryStore";
 import type { AgentCheckpointDiffImageResultV1 } from "@/lib/automation/agent/agentCheckpointDiffImage";
 import {
   createActiveLayerOpacityCandidateSession,
@@ -162,6 +171,7 @@ import {
 } from "@/lib/automation/project/jobs";
 import {
   AutomationMemoryDatabase,
+  INTERACTIVE_ACTION_BY_CAPABILITY,
   type OutcomeActionProjectionIdV1,
   type OutcomeEffect,
 } from "@/lib/automation/project/memory";
@@ -171,6 +181,13 @@ import {
 } from "@/app/interactiveAgentRunRecoveryBridge";
 import { digestCanonicalJson } from "@/lib/automation/core";
 import { agentRunDocumentGeneration } from "@/app/agentRunDocumentWitness";
+import { automationTransientBranchActive } from "@/ui/canvas/transientDocumentLifecycle";
+import {
+  PROPOSAL_TARGETING_KEYS,
+  agentProposalParameterLabel,
+  agentProposalScalarValue,
+  humanizeAgentCode as humanize,
+} from "./agentProposalHumanization";
 import {
   ReviewedProcedureWorkspace,
   type ReviewedProcedureExecutionLease,
@@ -277,10 +294,6 @@ interface ProposalReviewDetails {
   }>[];
 }
 
-function humanize(value: string): string {
-  return value.replace(/^gimpshop\./, "").replace(/[_-]/g, " ");
-}
-
 /** Closed local copy for the ADR 0009 stream stages; never model text. */
 const STREAM_STAGE_COPY: Readonly<Record<AgentTurnStreamStageV1, string>> =
   Object.freeze({
@@ -304,10 +317,25 @@ const OPERATOR_FEEDBACK_COPY: Readonly<
 });
 
 /**
+ * Every non-success preview/variant outcome code the coordinator can return,
+ * plus the one local "variant staged" notice. The closed union makes the copy
+ * record exhaustive, so no lookup needs a fallback.
+ */
+type ProposalPreviewCopyCodeV1 =
+  | Exclude<ProposalPreviewOutcomeV1["code"], "previewed">
+  | Exclude<
+      ProposalStrengthVariantPreviewOutcomeV1["code"],
+      "strength-variants-previewed"
+    >
+  | "variant-selected";
+
+/**
  * Enum-driven local copy for the closed proposal-preview outcome codes. A
  * preview failure never changes run state; it only surfaces one of these.
  */
-const PROPOSAL_PREVIEW_COPY: Readonly<Record<string, string>> = Object.freeze({
+const PROPOSAL_PREVIEW_COPY: Readonly<
+  Record<ProposalPreviewCopyCodeV1, string>
+> = Object.freeze({
   "family-not-previewable":
     "This proposal family cannot be previewed locally.",
   "unknown-family": "This proposal family cannot be previewed locally.",
@@ -340,15 +368,57 @@ function formatTelemetryElapsed(elapsedMs: number): string {
   return `${minutes}:${String(seconds).padStart(2, "0")}`;
 }
 
-/** Bounded uncommitted preview bytes → local data URL (no object-URL lifecycle). */
-function previewImageDataUrl(image: ProposalPreviewImageV1): string {
-  let binary = "";
-  const bytes = image.bytes;
-  const chunk = 0x8000;
-  for (let index = 0; index < bytes.length; index += chunk) {
-    binary += String.fromCharCode(...bytes.subarray(index, index + chunk));
-  }
-  return `data:${image.mimeType};base64,${btoa(binary)}`;
+/**
+ * The budget meter's elapsed display, owning its own 1 Hz interval. Rendered
+ * only while a run is live (the meter unmounts at terminal stages), so the
+ * tick re-renders this one span instead of the whole workspace.
+ */
+function ElapsedMeter({
+  readElapsedMs,
+}: {
+  readonly readElapsedMs: () => number;
+}) {
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const interval = window.setInterval(
+      () => setTick((tick) => (tick + 1) % 1_000_000),
+      1000,
+    );
+    return () => window.clearInterval(interval);
+  }, []);
+  return <span>Elapsed {formatTelemetryElapsed(readElapsedMs())}</span>;
+}
+
+/**
+ * Streamed "Agent says" intent deltas for the in-flight turn. The host
+ * publishes integrity-checked deltas through a ref-backed subscription, so
+ * the ~64 deltas per turn re-render this one element rather than the whole
+ * workspace. Model-authored display text renders only inside this labeled
+ * block, exactly as before.
+ */
+function AgentSaysLiveStream({
+  subscribe,
+}: {
+  readonly subscribe: (
+    listener: (text: string | null) => void,
+  ) => () => void;
+}) {
+  const [text, setText] = useState<string | null>(null);
+  useEffect(() => subscribe(setText), [subscribe]);
+  if (!text) return null;
+  return (
+    <aside
+      aria-label="Agent says"
+      className="mt-2 min-w-0 border-l-2 border-border pl-3"
+    >
+      <p className="text-[10px] font-medium uppercase tracking-wide text-muted">
+        Agent says
+      </p>
+      <p className="mt-1 break-words text-[11px] italic leading-4 text-muted">
+        {text}
+      </p>
+    </aside>
+  );
 }
 
 /** Compact closed-copy rendering of one parsed outcome assertion. */
@@ -368,19 +438,6 @@ function expectationSummaryLine(
   expectation: AgentOutcomeExpectationV1,
 ): string {
   return expectation.assertions.map(expectationAssertionLine).join("; ");
-}
-
-/** The whole-image inspection groups referenced by an expectation's assertions. */
-function expectationInspectionGroups(
-  expectation: AgentOutcomeExpectationV1,
-): readonly AgentImageInspectionMetric[] {
-  const groups = new Set<AgentImageInspectionMetric>();
-  for (const assertion of expectation.assertions) {
-    const spec = AGENT_OUTCOME_METRICS[assertion.metric];
-    if (spec.source === "inspection")
-      groups.add(spec.group as AgentImageInspectionMetric);
-  }
-  return [...groups];
 }
 
 /**
@@ -468,17 +525,13 @@ function reviewedValue(value: unknown): string {
 }
 
 function reviewedArgumentValue(key: string, value: unknown): string {
-  if (key === "opacityBps" && typeof value === "number")
-    return `${value / 100}%`;
-  if (key === "milliDegrees" && typeof value === "number")
-    return `${value / 1000}°`;
   if (
-    ["radius", "width", "height", "fontSize", "x", "y"].includes(key) &&
-    typeof value === "number"
+    value === null ||
+    typeof value === "string" ||
+    typeof value === "number" ||
+    typeof value === "boolean"
   )
-    return `${value} px`;
-  if (key === "lineHeight" && typeof value === "number") return `${value}×`;
-  if (key === "content" && typeof value === "string") return `“${value}”`;
+    return agentProposalScalarValue(key, value);
   if (
     key === "params" &&
     value &&
@@ -566,13 +619,12 @@ function proposalReviewDetails(
     "gimpshop.apply_recipe": "Apply Closed Recipe",
     "gimpshop.revert_last_agent_change": "Revert Last Agent Run Edit",
   };
-  const omitted = new Set(["layer", "target", "action", "operation", "op"]);
   const values = Object.keys(args)
     .sort()
-    .filter((key) => !omitted.has(key))
+    .filter((key) => !PROPOSAL_TARGETING_KEYS.has(key))
     .map((key) =>
       Object.freeze({
-        label: key === "opacityBps" ? "Opacity" : humanize(key),
+        label: agentProposalParameterLabel(key),
         value: reviewedArgumentValue(key, args[key]),
       }),
     );
@@ -595,7 +647,6 @@ function proposalParameterDeltas(
 ): readonly AgentDiffViewerParameterDelta[] {
   if (proposal.kind !== "tool-call") return Object.freeze([]);
   const args = proposal.args;
-  const omitted = new Set(["layer", "target", "action", "operation", "op"]);
   const deltas: AgentDiffViewerParameterDelta[] = [];
   const pushScalar = (parameter: string, value: unknown) => {
     if (
@@ -607,7 +658,7 @@ function proposalParameterDeltas(
       deltas.push(Object.freeze({ parameter, afterValue: value }));
   };
   for (const key of Object.keys(args).sort()) {
-    if (omitted.has(key)) continue;
+    if (PROPOSAL_TARGETING_KEYS.has(key)) continue;
     const value = reviewedOwnDataValue(args, key);
     if (
       key === "params" &&
@@ -1139,61 +1190,60 @@ function receiptHeading(entry: TimelineEntry): string {
   return "Run Update";
 }
 
+/**
+ * One outcome-memory projection per mutation-capable tool. The capability id
+ * is the closed ADR 0010 operation class; the interactive action projection
+ * is derived from the memory layer's own capability→action map instead of
+ * being restated per tool.
+ */
+function outcomeToolProjection(
+  capabilityId: AgentOperationClassV1,
+  effect: OutcomeEffect,
+): Readonly<{
+  capabilityId: AgentOperationClassV1;
+  action: OutcomeActionProjectionIdV1;
+  effect: OutcomeEffect;
+}> {
+  return Object.freeze({
+    capabilityId,
+    action: INTERACTIVE_ACTION_BY_CAPABILITY[capabilityId],
+    effect,
+  });
+}
+
 const OUTCOME_TOOL_MAP: Readonly<
-  Record<
-    string,
-    Readonly<{
-      capabilityId: string;
-      action: OutcomeActionProjectionIdV1;
-      effect: OutcomeEffect;
-    }>
-  >
+  Record<string, ReturnType<typeof outcomeToolProjection>>
 > = Object.freeze({
-  "gimpshop.set_layer_properties": {
-    capabilityId: "layer-properties",
-    action: "layer-properties",
-    effect: "layer-properties",
-  },
-  "gimpshop.manage_effect": {
-    capabilityId: "non-destructive-effects",
-    action: "effect-adjustment",
-    effect: "color",
-  },
-  "gimpshop.add_adjustment": {
-    capabilityId: "non-destructive-effects",
-    action: "effect-adjustment",
-    effect: "color",
-  },
-  "gimpshop.manage_selection": {
-    capabilityId: "selection-algebra",
-    action: "selection",
-    effect: "composite",
-  },
-  "gimpshop.manage_layer_stack": {
-    capabilityId: "layer-stack",
-    action: "layer-stack",
-    effect: "layer-properties",
-  },
-  "gimpshop.transform_layer": {
-    capabilityId: "layer-transform",
-    action: "layer-transform",
-    effect: "composite",
-  },
-  "gimpshop.resize_canvas": {
-    capabilityId: "canvas-size",
-    action: "canvas-resize",
-    effect: "composite",
-  },
-  "gimpshop.apply_portable_look": {
-    capabilityId: "portable-looks",
-    action: "portable-look",
-    effect: "color",
-  },
-  "gimpshop.add_text_layer": {
-    capabilityId: "text-creation",
-    action: "text-create",
-    effect: "composite",
-  },
+  "gimpshop.set_layer_properties": outcomeToolProjection(
+    "layer-properties",
+    "layer-properties",
+  ),
+  "gimpshop.manage_effect": outcomeToolProjection(
+    "non-destructive-effects",
+    "color",
+  ),
+  "gimpshop.add_adjustment": outcomeToolProjection(
+    "non-destructive-effects",
+    "color",
+  ),
+  "gimpshop.manage_selection": outcomeToolProjection(
+    "selection-algebra",
+    "composite",
+  ),
+  "gimpshop.manage_layer_stack": outcomeToolProjection(
+    "layer-stack",
+    "layer-properties",
+  ),
+  "gimpshop.transform_layer": outcomeToolProjection(
+    "layer-transform",
+    "composite",
+  ),
+  "gimpshop.resize_canvas": outcomeToolProjection("canvas-size", "composite"),
+  "gimpshop.apply_portable_look": outcomeToolProjection(
+    "portable-looks",
+    "color",
+  ),
+  "gimpshop.add_text_layer": outcomeToolProjection("text-creation", "composite"),
 });
 
 /**
@@ -1205,12 +1255,6 @@ export type AgentRunWorkspaceHistoryStore = Pick<
   AgentRunHistoryStore,
   "append" | "list" | "deleteEntry" | "clearAll"
 >;
-
-let sharedAgentRunHistoryStore: AgentRunHistoryStore | null = null;
-function defaultAgentRunHistoryStore(): AgentRunWorkspaceHistoryStore {
-  sharedAgentRunHistoryStore ??= new AgentRunHistoryStore();
-  return sharedAgentRunHistoryStore;
-}
 
 /**
  * The visible controller for one active-document Agent Run. It stores no goal,
@@ -1282,8 +1326,6 @@ export function AgentRunWorkspace({
   const [streamStage, setStreamStage] = useState<AgentTurnStreamStageV1 | null>(
     null,
   );
-  /** Integrity-checked cumulative intent deltas for the in-flight turn only. */
-  const [agentSaysLive, setAgentSaysLive] = useState<string | null>(null);
   const [feedbackNotice, setFeedbackNotice] = useState<string | null>(null);
   /** Advisory outcome evaluation for the currently displayed result card. */
   const [resultVerdict, setResultVerdict] =
@@ -1303,8 +1345,6 @@ export function AgentRunWorkspace({
   const [strengthVariants, setStrengthVariants] = useState<
     readonly ProposalStrengthVariantEntryV1[] | null
   >(null);
-  /** Render-only ticker so the live budget meter's elapsed time advances. */
-  const [, setElapsedTick] = useState(0);
   const [deferredResults, setDeferredResults] = useState<
     readonly DeferredMilestoneResult[]
 >([]);
@@ -1376,11 +1416,10 @@ export function AgentRunWorkspace({
   const reviewFocusRequestedRef = useRef(false);
   const rendererRecoveryRequiredRef = useRef(false);
   const documentIdentityRef = useRef<EditorDocument | null>(currentDocument);
-  // True only while this workspace's own proposal-preview coordinator owns a
-  // disposable reverted document branch. The transient branch publishes a
-  // different document object that must not read as an operator document
-  // switch; the preview settle path re-checks identity fail-closed.
-  const transientPreviewBranchRef = useRef(false);
+  /** Display-only listeners for the in-flight turn's streamed intent deltas. */
+  const agentSaysLiveListenersRef = useRef(
+    new Set<(text: string | null) => void>(),
+  );
   const lastProviderDispatchStartedAtRef = useRef<number | null>(null);
   const runIdRef = useRef<string | null>(null);
   const runGoalRef = useRef<string | null>(null);
@@ -1524,6 +1563,29 @@ export function AgentRunWorkspace({
     [],
   );
 
+  const publishAgentSaysLive = useCallback((text: string | null) => {
+    for (const listener of agentSaysLiveListenersRef.current) listener(text);
+  }, []);
+
+  const subscribeAgentSaysLive = useCallback(
+    (listener: (text: string | null) => void) => {
+      agentSaysLiveListenersRef.current.add(listener);
+      return () => {
+        agentSaysLiveListenersRef.current.delete(listener);
+      };
+    },
+    [],
+  );
+
+  /** The single owner of the deferred-milestone list's ref/state pair. */
+  const commitDeferredResults = useCallback(
+    (next: readonly DeferredMilestoneResult[]) => {
+      deferredResultsRef.current = next;
+      setDeferredResults(next);
+    },
+    [],
+  );
+
   const recordOneMutation = useCallback(() => {
     const next = Math.min(
       AGENT_RUN_OPERATIONAL_BUDGET.maxMutations,
@@ -1643,6 +1705,49 @@ export function AgentRunWorkspace({
     [],
   );
 
+  /**
+   * Detaches every provider/checkpoint authority at a hard run boundary — a
+   * checked human Undo or a milestone-assertion auto-undo — so the reverted
+   * state can never be resent. Divergences between the sites are explicit:
+   *
+   * - `runDocument` keeps the live store document bound for continuing display
+   *   state (the in-loop auto-undo site), or `null` to close the run entirely.
+   * - The in-loop auto-undo site deliberately leaves renderer-recovery and
+   *   pause/stop flags untouched (`resetInteractionFlags: false`): the run
+   *   loop is still unwinding and settles them itself.
+   */
+  const detachRunAuthority = useCallback(
+    (options: {
+      readonly runDocument: EditorDocument | null;
+      readonly resetInteractionFlags: boolean;
+    }) => {
+      providerExecutionGenerationRef.current += 1;
+      runIdRef.current = null;
+      runGoalRef.current = null;
+      runDocumentRef.current = options.runDocument;
+      runBindingsRef.current = null;
+      hydratedCheckpointRef.current = null;
+      interactiveCheckpointRef.current = null;
+      persistedCheckpointJournalRef.current = [];
+      checkpointEpochRef.current += 1;
+      checkpointDiffResultsRef.current = Object.freeze([]);
+      pendingCheckpointDiffRef.current = false;
+      checkpointBaselineDocumentRef.current = null;
+      mutationCheckpointRef.current = null;
+      localReviewRecoveryRef.current = null;
+      rejectedProposalRef.current = null;
+      resultEligibilityRef.current = null;
+      if (options.resetInteractionFlags) {
+        rendererRecoveryRequiredRef.current = false;
+        pauseRequestedRef.current = false;
+        stopRequestedRef.current = false;
+      }
+      invalidatePreviewAuthority();
+      if (options.resetInteractionFlags) setRendererRecoveryRequired(false);
+    },
+    [invalidatePreviewAuthority],
+  );
+
   /** Resolves exactly once; a late click cannot revive a discarded proposal. */
   /**
    * Disposes the per-review preview coordinator (the coordinator itself
@@ -1744,8 +1849,7 @@ export function AgentRunWorkspace({
     setResultDiff(null);
     // A document switch expires the run's allowlist scope and its deferred
     // review debt together; the trust dial resets itself via its scope props.
-    deferredResultsRef.current = [];
-    setDeferredResults([]);
+    commitDeferredResults([]);
     pendingOperatorFeedbackRef.current = null;
     setRememberKeptResult(false);
     setTurns(0);
@@ -1759,13 +1863,18 @@ export function AgentRunWorkspace({
     setCheckpointStatus(
       "The active document changed. The previous Agent Run was cleared; prepare a fresh exact preview for this document.",
     );
-  }, [invalidatePreviewAuthority, resolvePendingProposalReview]);
+  }, [commitDeferredResults, invalidatePreviewAuthority, resolvePendingProposalReview]);
 
   // Document identity is an authority boundary. A same-id/revision object
   // replacement must remove old pixels and consent before another turn could
   // observe them; a preview captured for the new exact object is retained.
   useEffect(() => {
-    if (transientPreviewBranchRef.current) return;
+    // The store raises its isolation flag around exactly the disposable
+    // reverted-document window, so a transient branch publication (proposal
+    // previews, strength variants, and the sibling candidate sheet) never
+    // reads as an operator document switch; the settle path re-checks
+    // identity fail-closed once the branch restores.
+    if (automationTransientBranchActive(useEditorStore.getState())) return;
     const changed = documentIdentityRef.current !== currentDocument;
     documentIdentityRef.current = currentDocument;
     if (!changed) return;
@@ -3126,7 +3235,7 @@ export function AgentRunWorkspace({
               )
                 return;
               if (event.kind === "status") setStreamStage(event.stage);
-              else setAgentSaysLive(event.intentSoFar);
+              else publishAgentSaysLive(event.intentSoFar);
             },
           });
           telemetryRef.current?.providerRequestSettled();
@@ -3140,7 +3249,7 @@ export function AgentRunWorkspace({
           // partial streamed preview on screen.
           if (mountedRef.current) {
             setStreamStage(null);
-            setAgentSaysLive(null);
+            publishAgentSaysLive(null);
           }
         }
         if (controller.signal.aborted || stopRequestedRef.current) return;
@@ -3357,7 +3466,7 @@ export function AgentRunWorkspace({
             ? responseExpectation.expectation
             : null;
         const expectationGroups = expectationForEvaluation
-          ? expectationInspectionGroups(expectationForEvaluation)
+          ? outcomeExpectationInspectionGroupsV1(expectationForEvaluation)
           : [];
         let expectationBaseline: AgentImageInspectionV1 | null = null;
         if (
@@ -3578,24 +3687,13 @@ export function AgentRunWorkspace({
               if (undone) {
                 // A checked Undo is a hard run boundary: detach every
                 // provider/checkpoint authority exactly like the human Undo
-                // path, but keep the exact review card visible.
-                providerExecutionGenerationRef.current += 1;
-                runIdRef.current = null;
-                runGoalRef.current = null;
-                runDocumentRef.current = useEditorStore.getState().document;
-                runBindingsRef.current = null;
-                hydratedCheckpointRef.current = null;
-                interactiveCheckpointRef.current = null;
-                persistedCheckpointJournalRef.current = [];
-                checkpointEpochRef.current += 1;
-                checkpointDiffResultsRef.current = Object.freeze([]);
-                pendingCheckpointDiffRef.current = false;
-                checkpointBaselineDocumentRef.current = null;
-                mutationCheckpointRef.current = null;
-                localReviewRecoveryRef.current = null;
-                rejectedProposalRef.current = null;
-                resultEligibilityRef.current = null;
-                invalidatePreviewAuthority();
+                // path, but keep the exact review card visible. Interaction
+                // flags stay untouched here — the loop is returning and its
+                // stop/pause flags are re-initialized by the next run.
+                detachRunAuthority({
+                  runDocument: useEditorStore.getState().document,
+                  resetInteractionFlags: false,
+                });
                 const failedReview: AgentConversationInputV1 = {
                   version: AGENT_CONVERSATION_VERSION,
                   goal: runGoal.slice(0, 800),
@@ -3656,24 +3754,26 @@ export function AgentRunWorkspace({
               // this allowlisted non-destructive edit moves to the milestone.
               // Its checkpoint, witness, and journal receipts already exist,
               // and the next turn still requires a fresh consented preview.
-              deferredResultsRef.current = Object.freeze([
-                ...deferredResultsRef.current,
-                Object.freeze({
-                  key: "deferred-" + turn.toString() + "-" + response.actionId,
-                  turn,
-                  title:
-                    proposalReviewDetails(approvedProposal, committedDocument)
-                      ?.title ?? "Reviewed Local Edit",
-                  beforeDataUrl: reviewedPreview.dataUrl,
-                  afterDataUrl: prepared.dataUrl,
-                  diff: resultDiffPresentation,
-                  verdict: outcomeEvaluation,
-                  document: committedDocument,
-                  revisionAfter: mutation.revisionAfter,
-                  command: latestCommand as object,
-                }),
-              ]);
-              setDeferredResults(deferredResultsRef.current);
+              commitDeferredResults(
+                Object.freeze([
+                  ...deferredResultsRef.current,
+                  Object.freeze({
+                    key:
+                      "deferred-" + turn.toString() + "-" + response.actionId,
+                    turn,
+                    title:
+                      proposalReviewDetails(approvedProposal, committedDocument)
+                        ?.title ?? "Reviewed Local Edit",
+                    beforeDataUrl: reviewedPreview.dataUrl,
+                    afterDataUrl: prepared.dataUrl,
+                    diff: resultDiffPresentation,
+                    verdict: outcomeEvaluation,
+                    document: committedDocument,
+                    revisionAfter: mutation.revisionAfter,
+                    command: latestCommand as object,
+                  }),
+                ]),
+              );
               resultEligibilityRef.current = null;
               setResultVerdict(null);
               setResultDiff(null);
@@ -3813,8 +3913,10 @@ export function AgentRunWorkspace({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     addTimeline,
+    commitDeferredResults,
     companionState,
     consented,
+    detachRunAuthority,
     executionAvailable,
     executeProposal,
     awaitProposalReview,
@@ -3824,6 +3926,7 @@ export function AgentRunWorkspace({
     prepareExactPreview,
     preview,
     previewAuthorityMatches,
+    publishAgentSaysLive,
     turns,
     visuals,
   ]);
@@ -3885,8 +3988,7 @@ export function AgentRunWorkspace({
     setResultDiff(null);
     // An explicit human Clear abandons the milestone review debt; the edits
     // themselves stay in History and remain undoable there.
-    deferredResultsRef.current = [];
-    setDeferredResults([]);
+    commitDeferredResults([]);
     pendingOperatorFeedbackRef.current = null;
     setRememberKeptResult(false);
     setTurns(0);
@@ -4155,35 +4257,58 @@ export function AgentRunWorkspace({
       previewGeneration: renderedPreview?.generation ?? null,
     },
   );
-  const fullRawJournal = combinedRawJournal(
-    cumulativeRawJournalRef.current,
-    journalRef.current,
+  // The journal and read-result refs are reassigned immutably, and every
+  // reassignment is accompanied by a state update, so the identities read
+  // here are valid memo inputs: the receipt is rebuilt only when its inputs
+  // change instead of on every render (streaming re-renders ~64×/turn).
+  const rawJournalPrefix = cumulativeRawJournalRef.current;
+  const rawJournalSegment = journalRef.current;
+  const readResults = readResultsRef.current;
+  const fullRawJournal = useMemo(
+    () => combinedRawJournal(rawJournalPrefix, rawJournalSegment),
+    [rawJournalPrefix, rawJournalSegment],
   );
-  const runReceipt = buildAgentRunReceiptV1({
-    model: "gemini-3.6-flash",
-    profile: AGENT_RUN_PROFILE,
-    budget: AGENT_RUN_OPERATIONAL_BUDGET,
-    counts: { turns, mutations, visualObservations: visuals },
-    terminal: { stage: receiptStage, status: statusCode },
-    journal: fullRawJournal,
-    readResults: readResultsRef.current,
-  });
-  const receiptText = runReceipt ? agentRunReceiptJsonV1(runReceipt) : null;
-  const receiptMarkdown = runReceipt
-    ? agentRunReceiptMarkdownV1(runReceipt)
-    : null;
+  const runReceipt = useMemo(
+    () =>
+      buildAgentRunReceiptV1({
+        model: LOCAL_AGENT_COMPANION_MODEL,
+        profile: AGENT_RUN_PROFILE,
+        budget: AGENT_RUN_OPERATIONAL_BUDGET,
+        counts: { turns, mutations, visualObservations: visuals },
+        terminal: { stage: receiptStage, status: statusCode },
+        journal: fullRawJournal,
+        readResults,
+      }),
+    [
+      fullRawJournal,
+      mutations,
+      readResults,
+      receiptStage,
+      statusCode,
+      turns,
+      visuals,
+    ],
+  );
   const hasRunReceipt = Boolean(
     runReceipt &&
     (runReceipt.journal.length > 0 || runReceipt.inspections.length > 0),
   );
   // Live telemetry view for the budget meter and the journal latency line.
-  // observeJournal has replacement semantics, so this render-time refresh is
-  // idempotent; the recorder lives in a ref and never re-renders by itself.
-  const telemetryRecorder = telemetryRef.current;
-  if (telemetryRecorder) telemetryRecorder.observeJournal(fullRawJournal);
-  const telemetryLive: AgentRunTelemetryLiveViewV1 | null = telemetryRecorder
-    ? telemetryRecorder.liveView()
-    : null;
+  // observeJournal has replacement semantics, so refreshing it inside this
+  // memo is idempotent; the recorder lives in a ref and never re-renders by
+  // itself, and the projection recomputes only when its inputs change. (The
+  // recorder is created at run start; `stage` covers that transition.)
+  const telemetryLive: AgentRunTelemetryLiveViewV1 | null = useMemo(() => {
+    const telemetryRecorder = telemetryRef.current;
+    if (!telemetryRecorder) return null;
+    telemetryRecorder.observeJournal(fullRawJournal);
+    return telemetryRecorder.liveView();
+  }, [fullRawJournal, stage, statusCode, turns]);
+  /** Fresh elapsed read for the meter's self-ticking child. */
+  const readTelemetryElapsedMs = useCallback(
+    () => telemetryRef.current?.liveView().elapsedMs ?? 0,
+    [],
+  );
   const budgetMeterVisible =
     telemetryLive !== null && runIdRef.current !== null && !terminalStage;
   const hasGoal = goal.trim().length > 0;
@@ -4293,30 +4418,70 @@ export function AgentRunWorkspace({
                 : runIdRef.current && stage !== "finished"
                   ? "Review & Continue"
                   : "Ask Gemini For A Proposal";
-  const selectWorkspaceTab = (next: AgentWorkspaceMode) => {
-    if (
-      (next === "gemini" && executionOwnerRef.current === "procedure") ||
-      (next === "procedure" && executionOwnerRef.current === "gemini")
-    )
-      return;
-    selectRectReviewProposalRef.current = null;
-    selectRectReviewLiveRef.current = null;
-    const profileForWorkspace: AgentAuthorityProfileId =
-      next === "gemini" ? "interactive-s" : "procedure-m";
-    if (authorityProfile !== profileForWorkspace) {
-      if (executionOwnerRef.current !== null || controllerRef.current) return;
-      providerExecutionGenerationRef.current += 1;
-      procedureExecutionGenerationRef.current += 1;
+  // Stable so the trust dial's callback effects never churn on unrelated
+  // workspace re-renders (its allowlist grants would otherwise re-register).
+  const selectWorkspaceTab = useCallback(
+    (next: AgentWorkspaceMode) => {
+      if (
+        (next === "gemini" && executionOwnerRef.current === "procedure") ||
+        (next === "procedure" && executionOwnerRef.current === "gemini")
+      )
+        return;
+      selectRectReviewProposalRef.current = null;
+      selectRectReviewLiveRef.current = null;
+      const profileForWorkspace: AgentAuthorityProfileId =
+        next === "gemini" ? "interactive-s" : "procedure-m";
+      if (authorityProfile !== profileForWorkspace) {
+        if (executionOwnerRef.current !== null || controllerRef.current) return;
+        providerExecutionGenerationRef.current += 1;
+        procedureExecutionGenerationRef.current += 1;
+        invalidatePreviewAuthority();
+        consentProfileRef.current = null;
+        addTimeline("profile-changed-recapture-required", "ok");
+        setAuthorityProfile(profileForWorkspace);
+      }
+      setWorkspaceMode(next);
+      window.requestAnimationFrame(() =>
+        (next === "gemini" ? geminiTabRef : procedureTabRef).current?.focus(),
+      );
+    },
+    [addTimeline, authorityProfile, invalidatePreviewAuthority],
+  );
+  const openProcedureSetup = useCallback(
+    () => selectWorkspaceTab("procedure"),
+    [selectWorkspaceTab],
+  );
+  const handleAllowlistChange = useCallback(
+    (state: AgentOperationAllowlistStateV1) => {
+      // ADR 0010: mirror the session allowlist so proposal review timing can
+      // consult it; never persisted, never authority.
+      allowlistStateRef.current = state;
+    },
+    [],
+  );
+  const handleTrustPolicyChange = useCallback(
+    (change: AgentTrustPolicyChangeV1) => {
+      trustDialModeRef.current = change.availability.available
+        ? change.requested
+        : "review-every-change";
+      resolvePendingProposalReview("stop");
       invalidatePreviewAuthority();
-      consentProfileRef.current = null;
-      addTimeline("profile-changed-recapture-required", "ok");
-      setAuthorityProfile(profileForWorkspace);
-    }
-    setWorkspaceMode(next);
-    window.requestAnimationFrame(() =>
-      (next === "gemini" ? geminiTabRef : procedureTabRef).current?.focus(),
-    );
-  };
+      // Returning to review-every-change only tightens review timing; keep an
+      // already-surfaced result review card (its Keep/Undo re-verify exact
+      // objects live) instead of hiding required human attention behind the
+      // dial's auto-fallback.
+      const tightensToEveryChange =
+        change.previous === "review-at-milestones" &&
+        change.requested === "review-every-change";
+      if (!tightensToEveryChange) {
+        setResultConversation(null);
+        setResultVerdict(null);
+        setResultDiff(null);
+        setStatusCode("trust-policy-changed-recapture-required");
+      }
+    },
+    [invalidatePreviewAuthority, resolvePendingProposalReview],
+  );
   const openProjectLJobs = () => {
     const token = nowRunId();
     projectLJobsOpenerTokenRef.current = token;
@@ -4374,11 +4539,12 @@ export function AgentRunWorkspace({
     selectWorkspaceTab(next);
   };
   const copyRunReceipt = async () => {
-    if (!receiptText || receiptCopyBusy) return;
+    if (!runReceipt || receiptCopyBusy) return;
     setReceiptCopyBusy(true);
     setReceiptFeedback(null);
     try {
-      await copyTextToClipboard(receiptText);
+      // Serialized on demand: only these handlers need the JSON text.
+      await copyTextToClipboard(agentRunReceiptJsonV1(runReceipt));
       setReceiptFeedback("Run receipt copied locally.");
     } catch (error) {
       setReceiptFeedback(
@@ -4392,10 +4558,12 @@ export function AgentRunWorkspace({
     }
   };
   const downloadRunReceipt = () => {
-    if (!receiptText) return;
+    if (!runReceipt) return;
     try {
       downloadBlob(
-        new Blob([receiptText], { type: "application/json" }),
+        new Blob([agentRunReceiptJsonV1(runReceipt)], {
+          type: "application/json",
+        }),
         AGENT_RUN_RECEIPT_FILENAME,
       );
       setReceiptFeedback("Run receipt download requested. Confirm it saved.");
@@ -4529,26 +4697,7 @@ export function AgentRunWorkspace({
       // receipt visible until the next explicit preview, but synchronously
       // detach every provider/checkpoint authority so its successful-mutation
       // journal can never be resent against the reverted predecessor.
-      providerExecutionGenerationRef.current += 1;
-      runIdRef.current = null;
-      runGoalRef.current = null;
-      runDocumentRef.current = null;
-      runBindingsRef.current = null;
-      hydratedCheckpointRef.current = null;
-      interactiveCheckpointRef.current = null;
-      persistedCheckpointJournalRef.current = [];
-      checkpointEpochRef.current += 1;
-      checkpointDiffResultsRef.current = Object.freeze([]);
-      pendingCheckpointDiffRef.current = false;
-      checkpointBaselineDocumentRef.current = null;
-      mutationCheckpointRef.current = null;
-      localReviewRecoveryRef.current = null;
-      rejectedProposalRef.current = null;
-      rendererRecoveryRequiredRef.current = false;
-      pauseRequestedRef.current = false;
-      stopRequestedRef.current = false;
-      invalidatePreviewAuthority();
-      setRendererRecoveryRequired(false);
+      detachRunAuthority({ runDocument: null, resetInteractionFlags: true });
       setCheckpointStatus(
         "Reverted the exact reviewed local edit. The prior run is closed; prepare a fresh exact preview to start again.",
       );
@@ -4557,7 +4706,7 @@ export function AgentRunWorkspace({
     }
     resultEligibilityRef.current = null;
     setResultConversation(null);
-  }, [addTimeline, invalidatePreviewAuthority]);
+  }, [addTimeline, detachRunAuthority]);
 
   /**
    * ADR 0009 steering without teardown. The typed text is classified through
@@ -4610,8 +4759,30 @@ export function AgentRunWorkspace({
       return coordinator;
     };
 
-  /** Renders one uncommitted local preview of the pending previewable proposal. */
-  const previewPendingProposal = async () => {
+  /**
+   * Post-settle identity recheck, fail-closed: once the disposable branch has
+   * restored, re-sync the identity watcher and treat any surviving foreign
+   * document object as an operator document switch.
+   */
+  const settleTransientPreviewBranch = () => {
+    const settled = useEditorStore.getState().document;
+    documentIdentityRef.current = settled;
+    if (runDocumentRef.current !== null && settled !== runDocumentRef.current)
+      clearRunForDocumentChange();
+  };
+
+  /**
+   * Shared guard, prologue, and settle for one disposable-branch preview
+   * request against the pending review card. `onOutcome` runs only when the
+   * exact card is still live; a late outcome is ignored.
+   */
+  const runInPreviewBranch = async <Outcome,>(
+    call: (
+      coordinator: ProposalPreviewCoordinator,
+      request: ProposalPreviewableRequestV1,
+    ) => Promise<Outcome>,
+    onOutcome: (outcome: Outcome) => void,
+  ): Promise<void> => {
     const pending = pendingProposalReviewRef.current;
     const request = pending?.previewRequest;
     if (!pending || !request || proposalPreviewBusy) return;
@@ -4622,75 +4793,55 @@ export function AgentRunWorkspace({
     }
     setProposalPreviewBusy(true);
     setProposalPreviewNotice(null);
-    transientPreviewBranchRef.current = true;
     try {
-      const outcome = await coordinator.requestPreview(request);
+      const outcome = await call(coordinator, request);
       // Ignore a late outcome once this exact review card is gone or swapped.
       if (!mountedRef.current || pendingProposalReviewRef.current !== pending)
         return;
-      if (outcome.code === "previewed") {
-        setProposalPreviewImage(
-          Object.freeze({
-            dataUrl: previewImageDataUrl(outcome.preview),
-            width: outcome.preview.width,
-            height: outcome.preview.height,
-          }),
-        );
-      } else {
-        setProposalPreviewImage(null);
-        setProposalPreviewNotice(
-          PROPOSAL_PREVIEW_COPY[outcome.code] ??
-            PROPOSAL_PREVIEW_COPY["capture-unavailable"],
-        );
-      }
+      onOutcome(outcome);
     } finally {
-      transientPreviewBranchRef.current = false;
-      const settled = useEditorStore.getState().document;
-      documentIdentityRef.current = settled;
-      if (runDocumentRef.current !== null && settled !== runDocumentRef.current)
-        clearRunForDocumentChange();
+      settleTransientPreviewBranch();
       if (mountedRef.current) setProposalPreviewBusy(false);
     }
   };
 
+  /** Renders one uncommitted local preview of the pending previewable proposal. */
+  const previewPendingProposal = () =>
+    runInPreviewBranch(
+      (coordinator, request) => coordinator.requestPreview(request),
+      (outcome) => {
+        if (outcome.code === "previewed") {
+          setProposalPreviewImage(
+            Object.freeze({
+              dataUrl: previewImageDataUrl(outcome.preview),
+              width: outcome.preview.width,
+              height: outcome.preview.height,
+            }),
+          );
+        } else {
+          setProposalPreviewImage(null);
+          setProposalPreviewNotice(PROPOSAL_PREVIEW_COPY[outcome.code]);
+        }
+      },
+    );
+
   /** Derives bounded strength variants and previews them sequentially. */
-  const compareStrengthVariants = async () => {
-    const pending = pendingProposalReviewRef.current;
-    const request = pending?.previewRequest;
-    if (!pending || !request || proposalPreviewBusy) return;
-    const coordinator = acquireProposalPreviewCoordinator();
-    if (!coordinator) {
-      setProposalPreviewNotice(PROPOSAL_PREVIEW_COPY["branch-unavailable"]);
-      return;
-    }
-    setProposalPreviewBusy(true);
-    setProposalPreviewNotice(null);
-    transientPreviewBranchRef.current = true;
-    try {
-      const outcome = await coordinator.requestStrengthVariantPreviews(request);
-      if (!mountedRef.current || pendingProposalReviewRef.current !== pending)
-        return;
-      if (outcome.code === "strength-variants-previewed") {
-        setStrengthVariants(outcome.variants);
-        window.requestAnimationFrame(() =>
-          variantSheetContainerRef.current?.focus({ preventScroll: true }),
-        );
-      } else {
-        setStrengthVariants(null);
-        setProposalPreviewNotice(
-          PROPOSAL_PREVIEW_COPY[outcome.code] ??
-            PROPOSAL_PREVIEW_COPY["variant-preview-unavailable"],
-        );
-      }
-    } finally {
-      transientPreviewBranchRef.current = false;
-      const settled = useEditorStore.getState().document;
-      documentIdentityRef.current = settled;
-      if (runDocumentRef.current !== null && settled !== runDocumentRef.current)
-        clearRunForDocumentChange();
-      if (mountedRef.current) setProposalPreviewBusy(false);
-    }
-  };
+  const compareStrengthVariants = () =>
+    runInPreviewBranch(
+      (coordinator, request) =>
+        coordinator.requestStrengthVariantPreviews(request),
+      (outcome) => {
+        if (outcome.code === "strength-variants-previewed") {
+          setStrengthVariants(outcome.variants);
+          window.requestAnimationFrame(() =>
+            variantSheetContainerRef.current?.focus({ preventScroll: true }),
+          );
+        } else {
+          setStrengthVariants(null);
+          setProposalPreviewNotice(PROPOSAL_PREVIEW_COPY[outcome.code]);
+        }
+      },
+    );
 
   const discardStrengthVariants = () => {
     setStrengthVariants(null);
@@ -4737,10 +4888,9 @@ export function AgentRunWorkspace({
   };
 
   const removeDeferredResult = (key: string) => {
-    deferredResultsRef.current = deferredResultsRef.current.filter(
-      (candidate) => candidate.key !== key,
+    commitDeferredResults(
+      deferredResultsRef.current.filter((candidate) => candidate.key !== key),
     );
-    setDeferredResults(deferredResultsRef.current);
   };
 
   const keepDeferredResult = (card: DeferredMilestoneResult) => {
@@ -4771,27 +4921,7 @@ export function AgentRunWorkspace({
         card.command;
     // A checked human Undo is a hard run boundary: synchronously detach every
     // provider/checkpoint authority so the reverted state can never be resent.
-    providerExecutionGenerationRef.current += 1;
-    runIdRef.current = null;
-    runGoalRef.current = null;
-    runDocumentRef.current = null;
-    runBindingsRef.current = null;
-    hydratedCheckpointRef.current = null;
-    interactiveCheckpointRef.current = null;
-    persistedCheckpointJournalRef.current = [];
-    checkpointEpochRef.current += 1;
-    checkpointDiffResultsRef.current = Object.freeze([]);
-    pendingCheckpointDiffRef.current = false;
-    checkpointBaselineDocumentRef.current = null;
-    mutationCheckpointRef.current = null;
-    localReviewRecoveryRef.current = null;
-    rejectedProposalRef.current = null;
-    resultEligibilityRef.current = null;
-    rendererRecoveryRequiredRef.current = false;
-    pauseRequestedRef.current = false;
-    stopRequestedRef.current = false;
-    invalidatePreviewAuthority();
-    setRendererRecoveryRequired(false);
+    detachRunAuthority({ runDocument: null, resetInteractionFlags: true });
     removeDeferredResult(card.key);
     setResultConversation(null);
     setResultVerdict(null);
@@ -5072,7 +5202,7 @@ export function AgentRunWorkspace({
     let receipt: ReturnType<typeof buildAgentRunReceiptV1> = null;
     try {
       receipt = buildAgentRunReceiptV1({
-        model: "gemini-3.6-flash",
+        model: LOCAL_AGENT_COMPANION_MODEL,
         profile: AGENT_RUN_PROFILE,
         budget: AGENT_RUN_OPERATIONAL_BUDGET,
         counts: { turns, mutations, visualObservations: visuals },
@@ -5116,19 +5246,6 @@ export function AgentRunWorkspace({
     turns,
     visuals,
   ]);
-
-  // Advances the live budget meter's elapsed display once per second while a
-  // run is not terminal. Purely presentational.
-  const terminalStageForTicker =
-    stage === "idle" || stage === "finished" || stage === "stopped";
-  useEffect(() => {
-    if (terminalStageForTicker) return;
-    const interval = window.setInterval(
-      () => setElapsedTick((tick) => (tick + 1) % 1_000_000),
-      1000,
-    );
-    return () => window.clearInterval(interval);
-  }, [terminalStageForTicker]);
 
   useEffect(() => {
     const resume = (detail: InteractiveAgentRunRecoveryLocator) => {
@@ -5358,32 +5475,9 @@ export function AgentRunWorkspace({
               }
               documentId={currentDocument?.id}
               runId={runIdRef.current ?? undefined}
-              onAllowlistChange={(state) => {
-                // ADR 0010: mirror the session allowlist so proposal review
-                // timing can consult it; never persisted, never authority.
-                allowlistStateRef.current = state;
-              }}
-              onOpenProcedureSetup={() => selectWorkspaceTab("procedure")}
-              onTrustPolicyChange={(change) => {
-                trustDialModeRef.current = change.availability.available
-                  ? change.requested
-                  : "review-every-change";
-                resolvePendingProposalReview("stop");
-                invalidatePreviewAuthority();
-                // Returning to review-every-change only tightens review
-                // timing; keep an already-surfaced result review card (its
-                // Keep/Undo re-verify exact objects live) instead of hiding
-                // required human attention behind the dial's auto-fallback.
-                const tightensToEveryChange =
-                  change.previous === "review-at-milestones" &&
-                  change.requested === "review-every-change";
-                if (!tightensToEveryChange) {
-                  setResultConversation(null);
-                  setResultVerdict(null);
-                  setResultDiff(null);
-                  setStatusCode("trust-policy-changed-recapture-required");
-                }
-              }}
+              onAllowlistChange={handleAllowlistChange}
+              onOpenProcedureSetup={openProcedureSetup}
+              onTrustPolicyChange={handleTrustPolicyChange}
             />
             {!spatialGoal ? (
               <details className="mt-2 text-[10px] leading-4 text-muted">
@@ -5814,9 +5908,7 @@ export function AgentRunWorkspace({
                 Observations {telemetryLive.visualObservations.used}/
                 {telemetryLive.visualObservations.cap}
               </span>
-              <span>
-                Elapsed {formatTelemetryElapsed(telemetryLive.elapsedMs)}
-              </span>
+              <ElapsedMeter readElapsedMs={readTelemetryElapsedMs} />
             </p>
           ) : null}
           {pendingProposalReview ? (
@@ -6518,29 +6610,19 @@ export function AgentRunWorkspace({
                   ? STREAM_STAGE_COPY[streamStage]
                   : statusMessage(statusCode)}
               </div>
-              {agentSaysLive && stage === "requesting" ? (
-                <aside
-                  aria-label="Agent says"
-                  className="mt-2 min-w-0 border-l-2 border-border pl-3"
-                >
-                  <p className="text-[10px] font-medium uppercase tracking-wide text-muted">
-                    Agent says
-                  </p>
-                  <p className="mt-1 break-words text-[11px] italic leading-4 text-muted">
-                    {agentSaysLive}
-                  </p>
-                </aside>
+              {stage === "requesting" ? (
+                <AgentSaysLiveStream subscribe={subscribeAgentSaysLive} />
               ) : null}
             </>
           ) : null}
-          {hasRunReceipt && receiptMarkdown ? (
+          {runReceipt && hasRunReceipt ? (
             <section
               aria-label="Run receipt handoff"
               className="mt-2 rounded border border-border bg-panel p-2"
             >
               <p className="text-[11px] text-secondary">
-                Local, bounded handoff: {runReceipt!.journal.length} journal
-                entries and {runReceipt!.inspections.length} numeric
+                Local, bounded handoff: {runReceipt.journal.length} journal
+                entries and {runReceipt.inspections.length} numeric
                 inspections. It is not saved to Jobs.
               </p>
               <div className="mt-1 grid grid-cols-2 gap-1">

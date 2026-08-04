@@ -170,7 +170,7 @@ describe("AgentRunHistoryPanel", () => {
     expect(rows[1]!.textContent).toContain("3 hours ago");
     expect(rows[1]!.textContent).toContain("1 proven edit");
     const stoppedButton = within(rows[1]!).getByRole("button");
-    expect(stoppedButton.className).toContain("border-yellow-400/30");
+    expect(stoppedButton.getAttribute("data-run-tone")).toBe("stopped");
 
     // Goal prefix is bounded to 80 chars including the ellipsis.
     expect(rows[1]!.textContent).toContain(`${"g".repeat(79)}…`);
@@ -192,7 +192,7 @@ describe("AgentRunHistoryPanel", () => {
     const list = await screen.findByRole("list", { name: "Stored Agent Runs" });
     const button = within(list).getByRole("button");
     expect(button.textContent).toContain("Needs Attention");
-    expect(button.className).toContain("border-danger/60");
+    expect(button.getAttribute("data-run-tone")).toBe("attention");
   });
 
   it("opens a keyboard-focused detail view that renders the stored receipt and supports copy and download", async () => {

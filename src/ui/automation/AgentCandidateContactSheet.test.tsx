@@ -121,9 +121,6 @@ function variantEntry(scalePercent: 50 | 100 | 150, opacityBps: number): Proposa
 
 describe("AgentProposalVariantContactSheet", () => {
   it("keeps choosing disabled until a strength is selected and hands back only the concrete variant", async () => {
-    const createObjectUrl = vi.fn(() => "blob:variant");
-    const revokeObjectUrl = vi.fn();
-    Object.assign(URL, { createObjectURL: createObjectUrl, revokeObjectURL: revokeObjectUrl });
     const variants = [variantEntry(50, 8_000), variantEntry(100, 6_000), variantEntry(150, 4_000)];
     const onSelectVariant = vi.fn();
     const user = userEvent.setup();
@@ -132,20 +129,20 @@ describe("AgentProposalVariantContactSheet", () => {
     const choose = screen.getByRole("button", { name: "Choose Selected Strength" }) as HTMLButtonElement;
     expect(choose.disabled).toBe(true);
     expect(screen.getByText(/applies nothing/i)).not.toBeNull();
+    // Bounded preview bytes render as local data URLs — no object-URL lifecycle.
+    const preview = screen.getByRole("img", { name: "Local preview: 50% strength" }) as HTMLImageElement;
+    expect(preview.src.startsWith("data:image/png;base64,")).toBe(true);
 
     await user.click(screen.getByRole("radio", { name: "50% strength" }));
     await user.click(choose);
 
     // Selection yields the exact concrete variant object; nothing is applied.
+    // The host stages the swap and announces it, so this sheet stays silent.
     expect(onSelectVariant).toHaveBeenCalledTimes(1);
     expect(onSelectVariant).toHaveBeenCalledWith(variants[0]);
-    expect(screen.getByRole("status").textContent).toMatch(/Nothing was applied\./);
-    cleanup();
-    expect(revokeObjectUrl).toHaveBeenCalledTimes(3);
   });
 
   it("labels the unscaled variant as the proposed strength and offers an always-enabled discard", async () => {
-    Object.assign(URL, { createObjectURL: () => "blob:variant", revokeObjectURL: () => undefined });
     const onDiscard = vi.fn();
     const onSelectVariant = vi.fn();
     const user = userEvent.setup();

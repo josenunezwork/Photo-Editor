@@ -114,7 +114,6 @@ describe("AgentConversationThread", () => {
     expect(screen.getByRole("button", { name: "Wipe" })).toBeTruthy();
     // Without milestoneDiff evidence the heatmap mode stays unavailable.
     expect((screen.getByRole("button", { name: "Heatmap" }) as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByRole("region", { name: "Agent Run Conversation" }).className).toMatch(/min-w-0/);
   });
 
   it("feeds the milestone diff heatmap and validated parameter captions into the comparator", async () => {

@@ -2738,7 +2738,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (isAutomationWorkspaceTarget(event.target) || isEditableTarget(event.target)) {
+      if (event.defaultPrevented || isAutomationWorkspaceTarget(event.target) || isEditableTarget(event.target)) {
         return;
       }
 
