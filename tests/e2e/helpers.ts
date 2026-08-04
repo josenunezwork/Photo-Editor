@@ -168,6 +168,20 @@ export function sha256(bytes: Uint8Array): string {
   return createHash('sha256').update(bytes).digest('hex');
 }
 
+/** Consecutive identical captures required before a frame counts as presented. */
+const STABLE_CANVAS_SAMPLES = 2;
+
+/**
+ * Captures the canvas crop repeatedly until the composited pixels stop
+ * changing, then returns that settled frame.
+ *
+ * `settleRender` proves the DOM is settled, but it cannot prove the WebGL
+ * canvas has *presented* the newest document: the renderer schedules heavy
+ * passes on its own frames, so a crop taken immediately after a store update
+ * can still show the previous document. The pixels are the only signal that
+ * actually covers that, and unlike a fixed delay it stretches on a slow
+ * machine instead of failing.
+ */
 export async function canvasArtifact(
   page: Page,
   testInfo: TestInfo,
@@ -188,12 +202,36 @@ export async function canvasArtifact(
     width: Math.max(1, Math.floor(box.width * 0.6)),
     height: Math.max(1, Math.floor(box.height * 0.5)),
   };
-  const bytes = await page.screenshot({ animations: 'disabled', clip });
-  const decoded = PNG.sync.read(bytes);
-  await testInfo.attach(name + '.png', { body: bytes, contentType: 'image/png' });
+  const capture = async (): Promise<{ bytes: Buffer; hash: string }> => {
+    const bytes = await page.screenshot({ animations: 'disabled', clip });
+    return { bytes, hash: sha256(bytes) };
+  };
+
+  const deadline = Date.now() + SETTLE_TIMEOUT_MS;
+  let previous = await capture();
+  let identicalRuns = 0;
+
+  while (identicalRuns < STABLE_CANVAS_SAMPLES) {
+    if (Date.now() > deadline) {
+      throw new Error(
+        `The canvas never stopped changing while capturing "${name}"; it is still presenting new frames.`,
+      );
+    }
+
+    await page.evaluate(() => new Promise<void>((resolve) => {
+      window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve()));
+    }));
+
+    const current = await capture();
+    identicalRuns = current.hash === previous.hash ? identicalRuns + 1 : 0;
+    previous = current;
+  }
+
+  const decoded = PNG.sync.read(previous.bytes);
+  await testInfo.attach(name + '.png', { body: previous.bytes, contentType: 'image/png' });
   return {
-    bytes,
-    hash: sha256(bytes),
+    bytes: previous.bytes,
+    hash: previous.hash,
     height: decoded.height,
     pixels: new Uint8Array(decoded.data),
     width: decoded.width,
