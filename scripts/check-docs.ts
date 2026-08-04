@@ -17,6 +17,8 @@ const markdownFiles = [
   'docs/agents/bundle-audit.md',
   'docs/agents/e2e-discipline.md',
   'docs/agents/spec-authoring.md',
+  'docs/agents/gpu-op-recipe.md',
+  'docs/agents/automation-contracts.md',
 ] as const;
 const userFacingMarkdownFiles = markdownFiles.slice(0, 3);
 const expectedScreenshots = [
