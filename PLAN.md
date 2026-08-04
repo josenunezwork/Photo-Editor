@@ -3951,9 +3951,12 @@ class as the PT13 Match-Color finding), all fixed + regression-tested:
 - **(defensive) Anisotropic diffusion**: guard `kappa` against NaN/0 (`Math.max(1, NaN)` is NaN).
 - **(consistency) Anisotropic Kuwahara** got the same transparent-sample skip + regression test, so all six
   new ops are uniformly alpha-aware.
-Deferred (documented): the Retinex Gaussian *surround* still includes transparent RGB (minor illumination
+~~Deferred (documented): the Retinex Gaussian *surround* still includes transparent RGB (minor illumination
 skew only near alpha=0 edges; the output stretch is already alpha-correct) — not worth a premultiplied-blur
-rewrite for a LOW cosmetic effect on a non-primary use case. Full suite **1070 tests green**; build clean.
+rewrite for a LOW cosmetic effect on a non-primary use case.~~ **Closed in IMP13 Lane C** (2026-08-04): the
+surround is now normalised convolution — blur the premultiplied channel and the alpha plane with the same
+kernel, then divide — with an opaque fast path that keeps the common case byte-identical. Full suite
+**1070 tests green**; build clean.
 
 ## PT28 — CMYK Halftone (offset-print / comic screening)  ✅
 A nineteenth from-scratch algorithm reproducing process-colour halftone printing: the image is separated
@@ -5571,7 +5574,7 @@ the flake catalog: **"passes alone, fails in the suite" does not imply shared st
 isolated pool the remaining suspects are deadlines and actionability windows, and a DOM dump showing
 a still-open dialog or a disabled control names the mechanism directly.
 
-## IMP13 — Bundle-budget round (planned 2026-08-04)  ⬜
+## IMP13 — Bundle-budget round (2026-08-04)  🔵 (A ✅ · C ✅ · B ⬜ · D ⬜)
 
 **Trigger:** the last remaining red gate on `main`. `check-bundle-budget.ts` fails at entry
 463.67/420.00 kB gzip and total 942.99/720.00 kB — the standing owner call recorded in the IMP12
@@ -5584,17 +5587,32 @@ op-registry split — the candidate PLAN.md has carried since IMP5 — is *not* 
 occupants are code that never runs on the screen the app actually boots to.
 
 **Lanes** (specs committed under `.codex/`, one worktree each):
-- ⬜ **A — `imp13-a-automation-unpin.md`.** 68 files of `src/lib/automation` sit in entry because
+- ✅ **A — `imp13-a-automation-unpin.md`.** 68 files of `src/lib/automation` sat in entry because
   `AppShell` statically mounts `AutomationBridge` + `AutomationJobCoordinatorProvider`. The UI half
   already splits (`ProjectAutomationWorkspace` is its own 122 kB chunk); the library under it does
-  not follow. Targets the entry budget. Hard constraint: ~20 e2e sites read
-  `window.gimpshopAutomation` without polling, so publication must stay synchronous with first paint.
+  not follow. **Result: entry 463.67 → 361.82 kB gzip, from 43.66 kB over budget to 58 kB under it;
+  `src/lib/automation` in entry 1189.2 → 328.9 kB raw.** Both mounts moved into a lazy
+  `AutomationRoot`, so the coordinator's context object, publication channel, and hook moved to an
+  entry-safe `automationJobCoordinatorStore` (context for consumers inside the provider, channel for
+  those outside). Total rose 942.99 → 949.11 kB on splitting overhead — Lane B's target.
+
+  Two spec claims proved wrong in implementation and are corrected in the spec file: (1) e2e does
+  **not** read `window.gimpshopAutomation` without polling — every path is gated by an `expect.poll`,
+  and the eager-shim design the spec called for was impossible anyway because the API has a
+  synchronous surface; (2) the missing-coordinator hazard was not the lazily-published global but
+  `AutomationWorkspaceHost`, the one consumer that mounts at boot rather than on user action. It
+  raced `AutomationRoot`, threw, and took the tree down through `AppErrorBoundary` — which is *why*
+  the global never appeared. **Caught by `scripts/ai-treatment-run.test.ts`, not by either Playwright
+  project**: a CLI runner was the only caller exercising a cold boot without a UI wait. Worth
+  remembering that the e2e suites are not the whole caller surface.
 - ⬜ **B — `imp13-b-editor-behind-hub.md`.** Since IMP8 `hubOpen` initialises `true` and gates the
   entire editor out of the first paint, yet it is all statically imported. Targets the total budget.
   Offline cost is nil — the SW precache manifest lists every emitted asset.
-- ⬜ **C — `imp13-c-retinex-surround.md`.** Closes the PT-phase deferral at line ~3954 (Gaussian
-  surround still blurs transparent RGB) via normalised convolution with an opaque fast path.
-  Independent of A/B/D.
+- ✅ **C — `imp13-c-retinex-surround.md`.** Closed the PT-phase deferral at line ~3954 (Gaussian
+  surround blurred transparent RGB) via normalised convolution with an opaque fast path.
+  Independent of A/B/D. Opaque 4000×3000 stays 2868 ms vs 2877 ms baseline (noise) and byte-identical
+  under a pinned test; the alpha path costs 1.28× (3499 vs 2738 ms) for one extra blur per scale,
+  after hoisting the channel-independent weight blur out of the per-channel loop.
 - ⬜ **D — `imp13-d-budget-reconciliation.md`.** Serial closeout: re-measure, set the final
   constants with written justification, write this section up properly, and promote any new
   boundary to an `AGENTS.md` guardrail.
