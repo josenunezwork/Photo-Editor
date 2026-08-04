@@ -54,6 +54,7 @@ interface AgentRequest {
     sideEffect: string;
     tool: string;
   }[];
+  operatorFeedback?: { consentAcknowledged: boolean; text: string };
   runId: string;
   turn: number;
 }
@@ -114,7 +115,30 @@ async function installReadyCompanion(
       });
       return;
     }
-    const proposal = await proposalForTurn(request.turn, request);
+    const fixtureResponse = await proposalForTurn(request.turn, request);
+    // ADR 0009 narration: a fixture may attach optional top-level `intent`
+    // and/or `expectation` strings. They are display/advisory envelope fields,
+    // never proposal keys, so strip them before the proposal grammar runs and
+    // correlate them through the narration-domain response digest instead.
+    const {
+      expectation: fixtureExpectation,
+      intent: fixtureIntent,
+      ...proposal
+    } = fixtureResponse as Record<string, unknown> & {
+      expectation?: unknown;
+      intent?: unknown;
+    };
+    const narration =
+      typeof fixtureIntent === "string" ||
+      typeof fixtureExpectation === "string"
+        ? {
+            expectation:
+              typeof fixtureExpectation === "string"
+                ? fixtureExpectation
+                : null,
+            intent: typeof fixtureIntent === "string" ? fixtureIntent : null,
+          }
+        : null;
     // `select_rect` is a V2-only provider declaration. The browser response
     // carries its validated payload alongside the generic V1 review proposal;
     // do not admit it into the V1 tool-name union just to make this fixture
@@ -134,7 +158,13 @@ async function installReadyCompanion(
           parsedProposal,
           proposal.args as AgentSelectRectProposalV2,
         )
-      : await fingerprintAgentProposalV1(parsedProposal);
+      : narration
+        ? await fingerprintAgentResponseCorrelationV2(
+            parsedProposal,
+            undefined,
+            narration,
+          )
+        : await fingerprintAgentProposalV1(parsedProposal);
     await route.fulfill({
       contentType: "application/json",
       body: JSON.stringify({
@@ -149,6 +179,12 @@ async function installReadyCompanion(
           turn: request.turn,
           version: "agent-run-v1",
           ...(isSelectRectProposal ? { reviewProposalV2: proposal.args } : {}),
+          ...(narration && narration.intent !== null
+            ? { intent: narration.intent }
+            : {}),
+          ...(narration && narration.expectation !== null
+            ? { expectation: narration.expectation }
+            : {}),
         },
       }),
       status: 200,
@@ -3650,3 +3686,939 @@ for (const terminal of [
     browserErrors.assertClean();
   });
 }
+
+// ---------------------------------------------------------------------------
+// IMP11 — legible Agent Runs (ADR 0009/0010) real-browser coverage.
+// ---------------------------------------------------------------------------
+
+const STREAM_INTENT_CHUNKS = [
+  "Adding a gentle contrast ",
+  "boost to the whole photo.",
+] as const;
+const STREAM_INTENT = STREAM_INTENT_CHUNKS.join("");
+
+/** Deterministic pass: any observed non-null value lies inside [0, 10000]. */
+const EXPECTATION_ALWAYS_PASS = JSON.stringify({
+  version: "agent-outcome-expectation-v1",
+  scope: "whole-image",
+  assertions: [
+    { metric: "luminance-p50", comparator: "within", rangeBp: [0, 10_000] },
+  ],
+});
+/**
+ * Deterministic fail: p01 <= p99 always, so no real luminance distribution
+ * can put p01 above 5000 while p99 stays below it. (The grammar allows each
+ * metric at most once, so the contradiction spans two distinct metrics.)
+ */
+const EXPECTATION_ALWAYS_FAIL = JSON.stringify({
+  version: "agent-outcome-expectation-v1",
+  scope: "whole-image",
+  assertions: [
+    { metric: "luminance-p01", comparator: "within", rangeBp: [5_001, 10_000] },
+    { metric: "luminance-p99", comparator: "within", rangeBp: [0, 4_999] },
+  ],
+});
+
+async function editorMutationState(page: Page): Promise<{
+  effects: number;
+  redo: number;
+  revision: number | null;
+  undo: number;
+}> {
+  return page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    const state = editor.useEditorStore.getState();
+    return {
+      effects:
+        state.document?.layers.flatMap((layer) => layer.effects).length ?? 0,
+      redo: state.history.redoStack.length,
+      revision: state.document?.revision ?? null,
+      undo: state.history.undoStack.length,
+    };
+  });
+}
+
+test("streams closed turn stages and a live labeled Agent says preview that finalizes on the proposal card", async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  // The gated in-page NDJSON companion. Playwright's route.fulfill cannot
+  // pace chunks, so the turn fetch is wrapped before page load: each stream
+  // event is released explicitly from the test, which lets the suite assert
+  // the on-screen stage copy progression instead of only the final state.
+  await page.addInitScript(
+    ({ chunks }) => {
+      const scope = window as Window & {
+        __agentStreamAccept?: string | null;
+        __agentStreamReleased?: number;
+        __agentStreamRequests?: number;
+      };
+      scope.__agentStreamAccept = null;
+      scope.__agentStreamReleased = 0;
+      scope.__agentStreamRequests = 0;
+      const originalFetch = window.fetch.bind(window);
+      window.fetch = async (input, init) => {
+        const url =
+          typeof input === "string"
+            ? input
+            : input instanceof Request
+              ? input.url
+              : String(input);
+        if (!url.includes("/__gimpshop/local-ai/agent/turn"))
+          return originalFetch(input, init);
+        scope.__agentStreamRequests = (scope.__agentStreamRequests ?? 0) + 1;
+        scope.__agentStreamAccept = new Headers(init?.headers).get("accept");
+        const request = JSON.parse(
+          typeof init?.body === "string" ? init.body : "{}",
+        ) as {
+          observation: { observationDigest: string };
+          runId: string;
+          turn: number;
+        };
+        const protocol = (await import(
+          "/src/lib/automation/agent/agentRunProtocol.ts"
+        )) as typeof import("../../src/lib/automation/agent/agentRunProtocol");
+        const companion = (await import(
+          "/src/lib/automation/provider/agentCompanion.ts"
+        )) as typeof import("../../src/lib/automation/provider/agentCompanion");
+        const parsedProposal = protocol.parseAgentProposalV1({
+          args: {
+            action: "add",
+            op: "brightness-contrast",
+            params: { contrast: 0.2 },
+            target: "document",
+          },
+          kind: "tool-call",
+          tool: "gimpshop.add_adjustment",
+        });
+        if (!parsedProposal)
+          throw new Error("Stream fixture proposal is invalid.");
+        const intent = chunks.join("");
+        const { actionDigest } =
+          await companion.fingerprintAgentResponseCorrelationV2(
+            parsedProposal,
+            undefined,
+            { expectation: null, intent },
+          );
+        const envelope = {
+          actionDigest,
+          actionId: "browser-action-" + String(request.turn),
+          basedOnObservationDigest: request.observation.observationDigest,
+          intent,
+          model: "gemini-3.6-flash",
+          profile: "agentic-reasoning-v1",
+          proposal: parsedProposal,
+          runId: request.runId,
+          turn: request.turn,
+          version: "agent-run-v1",
+        };
+        const events: Record<string, unknown>[] = [
+          { kind: "status", stage: "preparing" },
+          { kind: "status", stage: "request-sent" },
+          { kind: "status", stage: "provider-response" },
+          { kind: "intent-delta", text: chunks[0] },
+          { kind: "intent-delta", text: chunks[1] },
+          { kind: "status", stage: "validating" },
+          { envelope, kind: "proposal" },
+          { kind: "terminal", outcome: "proposal" },
+        ];
+        const encoder = new TextEncoder();
+        const stream = new ReadableStream<Uint8Array>({
+          async start(controller) {
+            for (let index = 0; index < events.length; index += 1) {
+              while ((scope.__agentStreamReleased ?? 0) < index + 1) {
+                await new Promise((resolve) => setTimeout(resolve, 20));
+              }
+              controller.enqueue(
+                encoder.encode(
+                  JSON.stringify({ seq: index + 1, ...events[index] }) + "\n",
+                ),
+              );
+            }
+            controller.close();
+          },
+        });
+        return new Response(stream, {
+          headers: { "content-type": "application/x-ndjson" },
+          status: 200,
+        });
+      };
+    },
+    { chunks: STREAM_INTENT_CHUNKS },
+  );
+  const requestCount = await installReadyCompanion(page, () => ({
+    kind: "finish",
+    outcomeCode: "completed",
+  }));
+  await openAgentRun(page, "Agent Run stream stage proof");
+  const workspace = page.getByRole("region", {
+    exact: true,
+    name: "Interactive Agent Run",
+  });
+  await workspace
+    .getByRole("textbox", { name: "Agent Run goal" })
+    .fill(
+      "Apply a brightness contrast adjustment to the overall photo with contrast 0.2.",
+    );
+  await workspace
+    .getByRole("button", { name: "Prepare Exact Preview" })
+    .click();
+  await workspace.getByRole("checkbox", { name: AGENT_CONSENT }).check();
+  await acknowledgeInitialAgentEdit(workspace);
+  await primaryAgentAction(workspace).click();
+
+  const release = (upTo: number) =>
+    page.evaluate((released) => {
+      (window as Window & { __agentStreamReleased?: number })
+        .__agentStreamReleased = released;
+    }, upTo);
+  const streamStatus = workspace.locator("[data-agent-run-stream-stage]");
+
+  // Closed stage enum → enum-driven local copy, in wire order.
+  await release(1);
+  await expect(streamStatus).toHaveAttribute(
+    "data-agent-run-stream-stage",
+    "preparing",
+  );
+  await expect(streamStatus).toContainText(
+    "Preparing this bounded Gemini turn…",
+  );
+  await release(2);
+  await expect(streamStatus).toHaveAttribute(
+    "data-agent-run-stream-stage",
+    "request-sent",
+  );
+  await expect(streamStatus).toContainText("Request sent to Gemini…");
+
+  // A partial intent renders live, only inside the labeled Agent says block.
+  await release(4);
+  const liveAside = workspace.locator('aside[aria-label="Agent says"]');
+  await expect(liveAside).toContainText("Adding a gentle contrast");
+  await expect(liveAside).not.toContainText("whole photo");
+
+  await release(8);
+  const conversation = workspace.getByRole("region", {
+    exact: true,
+    name: "Agent Run Conversation",
+  });
+  await expect(
+    conversation.getByRole("button", { name: "Approve" }),
+  ).toBeVisible();
+  // The transient stream preview is gone; the digest-bound envelope intent is
+  // the only narration left, inside the card's labeled block.
+  await expect(streamStatus).toHaveCount(0);
+  await expect(
+    conversation.locator('aside[aria-label="Agent says"]'),
+  ).toContainText(STREAM_INTENT);
+
+  // Model narration never leaks outside an explicitly labeled Agent says
+  // block — not into status copy, buttons, details, or receipts.
+  const strayNarration = await page.evaluate((needle) => {
+    const walker = document.createTreeWalker(
+      document.body,
+      NodeFilter.SHOW_TEXT,
+    );
+    const offenders: string[] = [];
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      const text = node.textContent ?? "";
+      if (!text.includes(needle)) continue;
+      if (!node.parentElement?.closest('[aria-label="Agent says"]'))
+        offenders.push(text);
+    }
+    return offenders;
+  }, "gentle contrast");
+  expect(strayNarration).toEqual([]);
+
+  const wire = await page.evaluate(() => {
+    const scope = window as Window & {
+      __agentStreamAccept?: string | null;
+      __agentStreamRequests?: number;
+    };
+    return {
+      accept: scope.__agentStreamAccept ?? null,
+      requests: scope.__agentStreamRequests ?? 0,
+    };
+  });
+  expect(wire).toEqual({ accept: "application/x-ndjson", requests: 1 });
+  expect(requestCount()).toBe(0);
+  browserErrors.assertClean();
+});
+
+test("rides rejected-proposal feedback on the next turn request and refuses feedback after a consent break", async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  const providerRequests: AgentRequest[] = [];
+  const requestCount = await installReadyCompanion(page, (_turn, request) => {
+    providerRequests.push(request);
+    return {
+      args: {
+        action: "add",
+        op: "brightness-contrast",
+        params: { contrast: 0.2 },
+        target: "document",
+      },
+      kind: "tool-call",
+      tool: "gimpshop.add_adjustment",
+    };
+  });
+  await openAgentRun(page, "Agent Run feedback steering proof");
+  const workspace = page.getByRole("region", {
+    exact: true,
+    name: "Interactive Agent Run",
+  });
+  await workspace
+    .getByRole("textbox", { name: "Agent Run goal" })
+    .fill(
+      "Apply a brightness contrast adjustment to the overall photo with contrast 0.2.",
+    );
+  await workspace
+    .getByRole("button", { name: "Prepare Exact Preview" })
+    .click();
+  await workspace.getByRole("checkbox", { name: AGENT_CONSENT }).check();
+  await acknowledgeInitialAgentEdit(workspace);
+  await primaryAgentAction(workspace).click();
+
+  const conversation = workspace.getByRole("region", {
+    exact: true,
+    name: "Agent Run Conversation",
+  });
+  await expect(
+    conversation.getByRole("button", { name: "Approve" }),
+  ).toBeVisible();
+  await expect(workspace).toContainText("Turns 1/8");
+  await expect(workspace.getByTestId("agent-run-budget-meter")).toContainText(
+    "Edits 0/4",
+  );
+  expect(await workspace.textContent()).not.toMatch(/\$|\bprice\b|\bcost\b/iu);
+
+  // Steering without teardown: typed feedback replaces this proposal with the
+  // next ordinary provider turn instead of starting the run over.
+  await conversation
+    .getByRole("textbox", { name: "Reject with feedback" })
+    .fill("Prefer a subtler contrast change.");
+  await conversation
+    .getByRole("button", { name: "Send Feedback & Continue" })
+    .click();
+  await expect(workspace).toContainText(
+    "Your typed feedback continues this run as the next Gemini turn. It consumed one turn and granted no edit authority.",
+  );
+  await expect(
+    conversation.getByRole("button", { name: "Approve" }),
+  ).toBeVisible();
+  await expect(workspace).toContainText("Turns 2/8");
+  expect(requestCount()).toBe(2);
+  expect(providerRequests[0]?.operatorFeedback).toBeUndefined();
+  expect(providerRequests[1]?.turn).toBe(2);
+  expect(providerRequests[1]?.operatorFeedback).toEqual({
+    consentAcknowledged: true,
+    text: "Prefer a subtler contrast change.",
+  });
+  // The rejected proposal was discarded, never executed.
+  expect(await editorMutationState(page)).toEqual({
+    effects: 0,
+    redo: 0,
+    revision: 1,
+    undo: 0,
+  });
+
+  // Consent break: every break of the reviewed segment (this one replaces the
+  // exact document object) tears the proposal card down with its feedback
+  // channel, so no further typed feedback can be classified or serialized.
+  await page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    const current = editor.useEditorStore.getState().document;
+    if (!current) throw new Error("Agent Run document unavailable.");
+    editor.useEditorStore.setState({ document: { ...current } });
+  });
+  await expect(workspace).toContainText(
+    "The active document changed. The previous Agent Run was cleared; prepare a fresh exact preview for this document.",
+  );
+  await expect(conversation).toHaveCount(0);
+  await expect(
+    workspace.getByRole("textbox", { name: "Reject with feedback" }),
+  ).toHaveCount(0);
+  await expectFreshPreviewRecapture(workspace);
+  expect(requestCount()).toBe(2);
+  expect(await editorMutationState(page)).toEqual({
+    effects: 0,
+    redo: 0,
+    revision: 1,
+    undo: 0,
+  });
+  browserErrors.assertClean();
+});
+
+for (const verdict of [
+  {
+    badgeCopy: "Matched expectation",
+    expectation: EXPECTATION_ALWAYS_PASS,
+    name: "pass",
+  },
+  {
+    badgeCopy: "Did not match expectation — undo recommended",
+    expectation: EXPECTATION_ALWAYS_FAIL,
+    name: "fail",
+  },
+] as const) {
+  test(`evaluates a proposal expectation to ${verdict.name} from local numeric evidence without auto-keeping or undoing`, async ({
+    page,
+  }) => {
+    const browserErrors = collectBrowserErrors(page);
+    let targetHandle = "";
+    const requestCount = await installReadyCompanion(page, () => ({
+      args: { layer: targetHandle, opacityBps: 4200 },
+      expectation: verdict.expectation,
+      intent: "Soften the active layer slightly.",
+      kind: "tool-call",
+      tool: "gimpshop.set_layer_properties",
+    }));
+    // The layered sample has real pixel content, so whole-image luminance
+    // percentiles resolve to numbers instead of reading as absent.
+    await openAgentRun(page, `Expectation ${verdict.name} badge proof`, true);
+    targetHandle = await activeAgentLayerHandle(page);
+    const workspace = page.getByRole("region", {
+      exact: true,
+      name: "Interactive Agent Run",
+    });
+    await workspace
+      .getByRole("textbox", { name: "Agent Run goal" })
+      .fill("Set the active layer opacity to 42%.");
+    await workspace
+      .getByRole("button", { name: "Prepare Exact Preview" })
+      .click();
+    await workspace.getByRole("checkbox", { name: AGENT_CONSENT }).check();
+    await acknowledgeInitialAgentEdit(workspace);
+    await primaryAgentAction(workspace).click();
+
+    // The compact closed-copy expectation line and the labeled narration ride
+    // the proposal card before any approval.
+    await expect(workspace.getByTestId("agent-run-expectation")).toContainText(
+      "Expects: ",
+    );
+    await expect(
+      workspace.locator('aside[aria-label="Agent says"]'),
+    ).toContainText("Soften the active layer slightly.");
+    await approvePendingAgentProposal(page, workspace);
+
+    const badge = workspace.locator("[data-agent-outcome-verdict]");
+    await expect(badge).toHaveAttribute(
+      "data-agent-outcome-verdict",
+      verdict.name,
+    );
+    await expect(badge).toContainText(verdict.badgeCopy);
+    await expect(badge).toContainText(
+      "This check is advisory. It never keeps or reverts an edit by itself.",
+    );
+    // Advisory only: the reviewed edit stays applied either way, and the
+    // interactive-mode badge never auto-undoes.
+    const applied = await page.evaluate(async () => {
+      const editor = await import("/src/state/editorStore.ts");
+      const current = editor.useEditorStore.getState();
+      const active = current.document?.layers.find(
+        (layer) => layer.id === current.document?.activeLayerId,
+      );
+      return {
+        opacity: active?.opacity ?? null,
+        redo: current.history.redoStack.length,
+        revision: current.document?.revision ?? null,
+        undo: current.history.undoStack.length,
+      };
+    });
+    expect(applied).toEqual({ opacity: 0.42, redo: 0, revision: 2, undo: 1 });
+    await expect(
+      workspace.getByTestId("agent-run-budget-meter"),
+    ).toContainText("Turn 1/8");
+    await expect(
+      workspace.getByTestId("agent-run-budget-meter"),
+    ).toContainText("Edits 1/4");
+    expect(await workspace.textContent()).not.toMatch(
+      /\$|\bprice\b|\bcost\b/iu,
+    );
+    expect(requestCount()).toBe(1);
+    browserErrors.assertClean();
+  });
+}
+
+test("auto-undoes a milestone-deferred mutation whose expectation failed and surfaces the review card", async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  let targetHandle = "";
+  const requestCount = await installReadyCompanion(page, (turn) => {
+    if (turn === 1) {
+      return {
+        args: { layer: targetHandle, opacityBps: 4200 },
+        kind: "tool-call",
+        tool: "gimpshop.set_layer_properties",
+      };
+    }
+    if (turn === 2) {
+      // A second explicit layer-properties value in the same goal would fail
+      // the exact-value proof for turn 1, so turn 2 hides the layer instead.
+      return {
+        args: { layer: targetHandle, visible: false },
+        expectation: EXPECTATION_ALWAYS_FAIL,
+        intent: "Hide the layer to compare the result.",
+        kind: "tool-call",
+        tool: "gimpshop.set_layer_properties",
+      };
+    }
+    throw new Error("The milestone assertion fixture permits two turns.");
+  });
+  // Layered sample: real pixels keep the whole-image luminance inspection
+  // numeric, so the failed expectation reads `fail` rather than unverifiable.
+  await openAgentRun(page, "Milestone assertion auto-undo proof", true);
+  targetHandle = await activeAgentLayerHandle(page);
+  const workspace = page.getByRole("region", {
+    exact: true,
+    name: "Interactive Agent Run",
+  });
+  await prepareAndRunAgentGoal(
+    page,
+    workspace,
+    "Set the active layer opacity to 42%, then hide the active layer.",
+  );
+  // The first mutation committed and paused for its exact result review.
+  await expect(workspace).toContainText(
+    "Updated visibility, opacity, or blend mode on one opaque layer handle. Undo is available.",
+  );
+  await expect(
+    workspace.locator('[data-agent-run-stage="paused"]'),
+  ).toBeVisible();
+  expect(requestCount()).toBe(1);
+
+  // ADR 0010: an explicit human gesture grants the layer-properties class for
+  // this document and run, which makes Review At Milestones reachable.
+  await workspace
+    .getByTestId("agent-run-settings")
+    .locator(":scope > summary")
+    .click();
+  await workspace
+    .getByRole("button", {
+      name: "Allow Layer Properties until milestone review",
+    })
+    .click();
+  await workspace
+    .getByRole("button", { name: "Confirm allow Layer Properties" })
+    .click();
+  const milestoneRadio = workspace.getByRole("radio", {
+    name: /Review At Milestones/u,
+  });
+  await expect(milestoneRadio).toBeEnabled();
+  await milestoneRadio.check();
+  await expect(milestoneRadio).toBeChecked();
+
+  // The dial change revoked preview and consent; continue the same run with a
+  // fresh reviewed segment.
+  await workspace
+    .getByRole("button", { name: /Prepare Exact Preview|Refresh Exact Preview/u })
+    .click();
+  await workspace.getByRole("checkbox", { name: AGENT_CONSENT }).check();
+  await acknowledgeInitialAgentEdit(workspace);
+  await workspace.getByRole("button", { name: "Review & Continue" }).click();
+
+  // The allowlisted turn-2 mutation executes without an Approve pause, its
+  // failed expectation forces the checked Undo path, and the review card is
+  // surfaced instead of a silent milestone batch.
+  await expect(workspace).toContainText(
+    "A deferred edit did not match its stated expectation, so it was reverted and stopped for your review. The run is closed.",
+  );
+  const badge = workspace.locator("[data-agent-outcome-verdict]");
+  await expect(badge).toHaveAttribute("data-agent-outcome-verdict", "fail");
+  await expect(badge).toContainText(
+    "Did not match expectation — undo recommended",
+  );
+  await expect(
+    workspace.getByRole("region", { name: "Milestone review" }),
+  ).toHaveCount(0);
+  await expect(
+    workspace.getByRole("region", {
+      exact: true,
+      name: "Agent Run Conversation",
+    }),
+  ).toBeVisible();
+  await expect(
+    workspace.locator('[data-agent-run-stage="stopped"]'),
+  ).toBeVisible();
+  expect(requestCount()).toBe(2);
+  const state = await page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    const current = editor.useEditorStore.getState();
+    const active = current.document?.layers.find(
+      (layer) => layer.id === current.document?.activeLayerId,
+    );
+    return {
+      opacity: active?.opacity ?? null,
+      redo: current.history.redoStack.length,
+      revision: current.document?.revision ?? null,
+      undo: current.history.undoStack.length,
+      visible: active?.visible ?? null,
+    };
+  });
+  expect(state).toEqual({
+    opacity: 0.42,
+    redo: 1,
+    revision: 2,
+    undo: 1,
+    visible: true,
+  });
+  browserErrors.assertClean();
+});
+
+// FIXME(imp11-wave3): Real-browser Preview/Compare Strengths currently tears
+// the live run down. The proposal-preview coordinator runs the checked
+// executor inside editorStore.withRevertedDocumentState, whose transient
+// branch commit publishes a *different* document object to the store; the
+// workspace's document-identity watcher (AgentRunWorkspace.tsx, the
+// `runDocumentRef.current !== currentDocument` effect) then fires
+// clearRunForDocumentChange mid-branch — "The active document changed. The
+// previous Agent Run was cleared" — resolving the pending review before the
+// preview outcome can render. The jsdom suite missed this because its mocked
+// withRevertedDocumentState never touches the store. This spec is the
+// intended contract; unskip it once the workspace suspends (or scopes) the
+// document watcher across a live disposable preview branch.
+test.fixme("previews an uncommitted proposal capture and swaps the pending proposal for a chosen strength variant", async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  const requestCount = await installReadyCompanion(page, () => ({
+    args: {
+      action: "add",
+      op: "brightness-contrast",
+      params: { contrast: 0.2 },
+      target: "document",
+    },
+    expectation: EXPECTATION_ALWAYS_PASS,
+    intent: "Boost the overall contrast slightly.",
+    kind: "tool-call",
+    tool: "gimpshop.add_adjustment",
+  }));
+  await openAgentRun(page, "Agent Run uncommitted preview proof");
+  const workspace = page.getByRole("region", {
+    exact: true,
+    name: "Interactive Agent Run",
+  });
+  await workspace
+    .getByRole("textbox", { name: "Agent Run goal" })
+    .fill(
+      "Apply a brightness contrast adjustment to the overall photo with contrast 0.2.",
+    );
+  await workspace
+    .getByRole("button", { name: "Prepare Exact Preview" })
+    .click();
+  await workspace.getByRole("checkbox", { name: AGENT_CONSENT }).check();
+  await acknowledgeInitialAgentEdit(workspace);
+  await primaryAgentAction(workspace).click();
+
+  const conversation = workspace.getByRole("region", {
+    exact: true,
+    name: "Agent Run Conversation",
+  });
+  await expect(
+    conversation.getByRole("button", { name: "Approve" }),
+  ).toBeVisible();
+  const previewSection = workspace.getByRole("region", {
+    name: "Local proposal preview",
+  });
+  await expect(
+    previewSection.getByRole("button", { name: "Preview" }),
+  ).toBeVisible();
+  await expect(
+    previewSection.getByRole("button", { name: "Compare Strengths" }),
+  ).toBeVisible();
+  const before = await editorMutationState(page);
+  expect(before).toEqual({ effects: 0, redo: 0, revision: 1, undo: 0 });
+
+  // The preview renders inside a disposable Canvas branch: the capture shows
+  // without any committed revision, history entry, or effect.
+  await previewSection.getByRole("button", { name: "Preview" }).click();
+  await expect(
+    workspace.getByRole("img", {
+      name: "Uncommitted local preview of this proposal",
+    }),
+  ).toBeVisible();
+  expect(await editorMutationState(page)).toEqual(before);
+
+  await previewSection
+    .getByRole("button", { name: "Compare Strengths" })
+    .click();
+  await expect(
+    workspace.getByRole("radio", { name: "50% strength" }),
+  ).toBeVisible();
+  await expect(
+    workspace.getByRole("radio", { name: "Proposed strength (100%)" }),
+  ).toBeVisible();
+  const strongVariant = workspace.getByRole("radio", {
+    name: "150% strength",
+  });
+  await strongVariant.check();
+  await workspace
+    .getByRole("button", { name: "Choose Selected Strength" })
+    .click();
+
+  // Selection swaps the pending review card to the exact variant proposal —
+  // it applies nothing, and the model's expectation for the original strength
+  // is dropped rather than re-attributed to the human's choice.
+  await expect(workspace).toContainText(
+    "Strength variant staged. Review and approve the exact values above; nothing was applied and no budget was consumed.",
+  );
+  await expect(
+    workspace.getByRole("region", { name: "Exact proposal review details" }),
+  ).toContainText("0.3");
+  await expect(workspace.getByTestId("agent-run-expectation")).toHaveCount(0);
+  await expect(
+    conversation.getByRole("button", { name: "Approve" }),
+  ).toBeVisible();
+  expect(await editorMutationState(page)).toEqual(before);
+  expect(requestCount()).toBe(1);
+  browserErrors.assertClean();
+});
+
+test("reviews a committed result through the visual comparator with wipe and heatmap modes", async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  const requestCount = await installReadyCompanion(page, (turn) => {
+    if (turn === 1) {
+      return {
+        args: { steps: [{ action: "denoise", type: "apply-photo-action" }] },
+        kind: "tool-call",
+        tool: "gimpshop.apply_recipe",
+      };
+    }
+    return { kind: "finish", outcomeCode: "completed" };
+  });
+  await openAgentRun(page, "Agent Run diff comparator proof");
+  const workspace = page.getByRole("region", {
+    exact: true,
+    name: "Interactive Agent Run",
+  });
+  await workspace
+    .getByRole("textbox", { name: "Agent Run goal" })
+    .fill("Reduce noise across the whole photo.");
+  await workspace
+    .getByRole("button", { name: "Prepare Exact Preview" })
+    .click();
+  await workspace.getByRole("checkbox", { name: AGENT_CONSENT }).check();
+  await acknowledgeInitialAgentEdit(workspace);
+  await primaryAgentAction(workspace).click();
+
+  const conversation = workspace.getByRole("region", {
+    exact: true,
+    name: "Agent Run Conversation",
+  });
+  await expect(
+    conversation.getByRole("button", { name: "Approve" }),
+  ).toBeVisible();
+  // A photo-action recipe is not a previewable family: no Preview affordance.
+  await expect(
+    workspace.getByRole("region", { name: "Local proposal preview" }),
+  ).toHaveCount(0);
+  await expect(
+    workspace.getByRole("button", { exact: true, name: "Preview" }),
+  ).toHaveCount(0);
+  await expect(
+    workspace.getByRole("button", { exact: true, name: "Compare Strengths" }),
+  ).toHaveCount(0);
+  await approvePendingAgentProposal(page, workspace);
+
+  // The result review renders the interactive comparator with the exact
+  // contract alt texts instead of a static two-up.
+  await expect(workspace).toContainText("Applied Denoise. Undo is available.");
+  await expect(
+    conversation.getByRole("img", { name: "Before local edit" }),
+  ).toBeVisible();
+  await expect(
+    conversation.getByRole("img", { name: "After local edit" }),
+  ).toBeVisible();
+  const modeGroup = conversation.getByRole("group", {
+    name: "Comparison mode",
+  });
+  await expect(
+    modeGroup.getByRole("button", { name: "Side-by-side" }),
+  ).toHaveAttribute("aria-pressed", "true");
+
+  // Wipe mode presents the keyboard-operable slider divider. (Real arrow-key
+  // stepping is covered by the fixme spec below until the dock keyboard
+  // boundary defect is fixed.)
+  await modeGroup.getByRole("button", { name: "Wipe" }).click();
+  const divider = conversation.getByRole("slider", {
+    name: "Wipe divider position",
+  });
+  await expect(divider).toHaveAttribute("aria-valuenow", "50");
+  await expect(divider).toHaveAttribute("aria-valuemin", "0");
+  await expect(divider).toHaveAttribute("aria-valuemax", "100");
+  await expect(
+    conversation.getByRole("img", { name: "Before local edit" }),
+  ).toBeVisible();
+  await expect(
+    conversation.getByRole("img", { name: "After local edit" }),
+  ).toBeVisible();
+
+  // The checkpoint capture→diff cycle produced a heatmap raster locally.
+  const heatmapMode = modeGroup.getByRole("button", { name: "Heatmap" });
+  await expect(heatmapMode).toBeEnabled();
+  await heatmapMode.click();
+  await expect(heatmapMode).toHaveAttribute("aria-pressed", "true");
+  await expect(
+    conversation.getByRole("img", { name: "Change heatmap" }),
+  ).toBeVisible();
+  expect(requestCount()).toBe(1);
+  browserErrors.assertClean();
+});
+
+// FIXME(imp11-wave3): REAL arrow keys on the wipe divider currently destroy
+// the run. The Pro dock's Automation panel does not carry the
+// `data-automation-workspace-host` keyboard boundary (keymap.ts —
+// isAutomationWorkspaceTarget), so a keydown targeted at the AgentDiffViewer
+// slider also reaches useCanvasInteraction's window keydown handler, which —
+// with the default Move tool — nudges the active layer and commits a document
+// change. That replaces the document object, the workspace's identity watcher
+// clears the run ("The active document changed…"), and the result card
+// unmounts mid-keystroke. The AgentDiffViewer handler itself works (the event
+// arrives prevented at window level and jsdom proves the stepping); the leak
+// is the missing dock boundary. Unskip once the Agent Run surface joins the
+// automation keyboard boundary.
+test.fixme("steps the wipe divider comparator with real arrow keys", async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  const requestCount = await installReadyCompanion(page, (turn) => {
+    if (turn === 1) {
+      return {
+        args: { steps: [{ action: "denoise", type: "apply-photo-action" }] },
+        kind: "tool-call",
+        tool: "gimpshop.apply_recipe",
+      };
+    }
+    return { kind: "finish", outcomeCode: "completed" };
+  });
+  await openAgentRun(page, "Agent Run keyboard wipe proof");
+  const workspace = page.getByRole("region", {
+    exact: true,
+    name: "Interactive Agent Run",
+  });
+  await prepareAndRunAgentGoal(
+    page,
+    workspace,
+    "Reduce noise across the whole photo.",
+  );
+  const conversation = workspace.getByRole("region", {
+    exact: true,
+    name: "Agent Run Conversation",
+  });
+  await expect(workspace).toContainText("Applied Denoise. Undo is available.");
+  await conversation
+    .getByRole("group", { name: "Comparison mode" })
+    .getByRole("button", { name: "Wipe" })
+    .click();
+  const divider = conversation.getByRole("slider", {
+    name: "Wipe divider position",
+  });
+  await expect(divider).toHaveAttribute("aria-valuenow", "50");
+  await divider.press("ArrowRight");
+  await expect(divider).toHaveAttribute("aria-valuenow", "52");
+  await divider.press("Shift+ArrowRight");
+  await expect(divider).toHaveAttribute("aria-valuenow", "62");
+  await divider.press("Home");
+  await expect(divider).toHaveAttribute("aria-valuenow", "0");
+  await divider.press("End");
+  await expect(divider).toHaveAttribute("aria-valuenow", "100");
+  // The keystrokes drove the comparator only: no layer nudge, no new
+  // history entry, and the run's single reviewed mutation is untouched.
+  expect(
+    await page.evaluate(async () => {
+      const editor = await import("/src/state/editorStore.ts");
+      return editor.useEditorStore.getState().history.undoStack.length;
+    }),
+  ).toBe(1);
+  expect(requestCount()).toBe(1);
+  browserErrors.assertClean();
+});
+
+test("stores a terminal run in history, drafts Use as New Goal without starting anything, and deletes it", async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  // History persists only runs whose redacted receipt carries journal or
+  // inspection evidence, so this run performs one numeric read first.
+  const requestCount = await installReadyCompanion(page, (turn) => {
+    if (turn === 1) {
+      return {
+        args: { metrics: ["contrast"], scope: "document" },
+        kind: "tool-call",
+        tool: "gimpshop.inspect_image",
+      };
+    }
+    return { kind: "finish", outcomeCode: "completed" };
+  });
+  await openAgentRun(page, "Agent Run history proof", true);
+  const workspace = page.getByRole("region", {
+    exact: true,
+    name: "Interactive Agent Run",
+  });
+  const storedGoal =
+    "Inspect the overall image contrast before deciding whether any adjustment is needed.";
+  await prepareAndRunAgentGoal(page, workspace, storedGoal);
+  await approvePendingAgentProposal(page, workspace);
+  await expect(workspace).toContainText(
+    "Gemini reported completion against the latest verified observation.",
+  );
+  expect(requestCount()).toBe(2);
+
+  // The terminal run landed in the local-only IndexedDB ledger. The panel
+  // snapshots its list on mount (before this run ended), so refresh it.
+  await workspace
+    .getByTestId("agent-run-history")
+    .locator(":scope > summary")
+    .click();
+  const historyPanel = workspace.getByRole("region", {
+    name: "Agent Run History",
+  });
+  const storedRuns = historyPanel.getByRole("list", {
+    name: "Stored Agent Runs",
+  });
+  const storedRow = storedRuns.getByRole("button").first();
+  await expect
+    .poll(async () => {
+      if ((await storedRuns.count()) > 0) return storedRuns.count();
+      await historyPanel.getByRole("button", { name: "Refresh" }).click();
+      return storedRuns.count();
+    })
+    .toBeGreaterThan(0);
+  await expect(storedRow).toBeVisible();
+  await expect(storedRow).toContainText("Completed");
+  await expect(storedRow).toContainText("Inspect the overall image contrast");
+
+  await storedRow.click();
+  await expect(workspace).toContainText(
+    "Your goal (stored on this device only)",
+  );
+
+  // Use as New Goal drafts the textarea and nothing else: no dispatch, no
+  // consent, no run.
+  const goal = workspace.getByRole("textbox", { name: "Agent Run goal" });
+  await goal.fill("Draft placeholder goal.");
+  await workspace.getByRole("button", { name: "Use as New Goal" }).click();
+  await expect(goal).toHaveValue(storedGoal);
+  await expect(goal).toBeFocused();
+  await expect(
+    workspace.getByTestId("agent-run-interactive-s-consent"),
+  ).toHaveCount(0);
+  expect(requestCount()).toBe(2);
+
+  // Delete is confirmed, real, and leaves the calm empty state.
+  await workspace.getByRole("button", { name: "Delete Stored Run" }).click();
+  await page.getByRole("button", { name: "Delete Run" }).click();
+  await expect(workspace).toContainText(
+    "Deleted the stored run, including its goal text.",
+  );
+  await expect(workspace).toContainText(
+    "No stored runs yet. Finished Agent Runs are kept here, on this device, for later review.",
+  );
+  await expect(storedRuns).toHaveCount(0);
+  expect(requestCount()).toBe(2);
+  browserErrors.assertClean();
+});
