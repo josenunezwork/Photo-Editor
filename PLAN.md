@@ -5380,6 +5380,14 @@ a workspace-owned transient-branch suppression ref + fail-closed post-settle ide
 `data-automation-workspace-host` keyboard boundary to the Agent Run root section. Both former
 `test.fixme` contract specs now run.
 
+**Bundle budget (pre-existing, ⚠️ owner call needed):** `check-bundle-budget.ts` fails on main —
+but the overage predates this session: at `6b087f7` (pre-session baseline) entry was already
+457.87/420 kB and total 937.02/720 kB gzip. The inherited commit `0524193` added ~1.4 kB and the
+entire IMP11 round added ~1.0 kB (entry 460.14, total 939.42) — `__LOCAL_AGENT_RUNS__` flag-gating
+held; IMP11 is not the driver. The ~220 kB total overage comes from earlier feature commits
+(`4a7e6ec` era). Owner decision required: raise the budget constants with justification, or schedule
+a chunk-splitting round (the op-registry chunk split deferred in IMP5 is the standing candidate).
+
 **Known deliberate limits (owner calls for a later round):** diff-metric-only expectations read
 Not-verifiable on the immediate result card (result review does not consume the one-use
 checkpoint-diff wire capability); non-100% strength variants of goal-bound values are rejected at
