@@ -3,12 +3,15 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import {
   AGENT_RUN_HISTORY_DB_NAME,
+  AGENT_RUN_HISTORY_ENTRY_CANONICAL_BUDGET,
   AGENT_RUN_HISTORY_STORE,
   AgentRunHistoryStore,
   MAX_AGENT_RUN_HISTORY_ENTRIES,
   MAX_AGENT_RUN_HISTORY_ENTRY_BYTES,
+  defaultAgentRunHistoryStore,
   type AgentRunHistoryAppendInputV1,
 } from './agentRunHistoryStore';
+import { canonicalStableJson } from '../core/index';
 import { createAgentRunTelemetry } from './agentRunTelemetry';
 import type { AgentRunReceiptV1 } from './agentRunReceipt';
 
@@ -139,6 +142,38 @@ describe('agentRunHistoryStore', () => {
     expect(listed.entries).toHaveLength(0);
   });
 
+  it('enforces the entry byte cap inclusively on canonical UTF-8 bytes', async () => {
+    const paddedInput = (ordinal: number, padding: string) =>
+      makeInput(ordinal, { receipt: makeReceipt({ padding }) });
+    const canonicalBytes = (input: AgentRunHistoryAppendInputV1) =>
+      new TextEncoder().encode(
+        canonicalStableJson(
+          {
+            schemaVersion: 1,
+            id: input.id,
+            endedAt: input.endedAt,
+            terminalStatus: input.terminalStatus,
+            receipt: input.receipt,
+            goalText: input.goalText,
+            telemetry: input.telemetry,
+          },
+          AGENT_RUN_HISTORY_ENTRY_CANONICAL_BUDGET,
+        ),
+      ).byteLength;
+    const slack = MAX_AGENT_RUN_HISTORY_ENTRY_BYTES - canonicalBytes(paddedInput(1, ''));
+    const exact = paddedInput(1, 'x'.repeat(slack));
+    expect(canonicalBytes(exact)).toBe(MAX_AGENT_RUN_HISTORY_ENTRY_BYTES);
+    expect((await store.append(exact)).status).toBe('stored');
+    // One byte beyond the cap must be rejected, never truncated.
+    expect(await store.append(paddedInput(2, 'x'.repeat(slack + 1)))).toEqual({
+      status: 'rejected-oversized',
+      maxBytes: MAX_AGENT_RUN_HISTORY_ENTRY_BYTES,
+    });
+    const listed = await store.list();
+    if (listed.status !== 'listed') throw new Error('expected listed');
+    expect(listed.entries.map((entry) => entry.id)).toEqual(['run-1']);
+  });
+
   it('rejects invalid inputs with typed reasons', async () => {
     const badId = await store.append(makeInput(1, { id: ' bad id' }));
     expect(badId.status).toBe('invalid');
@@ -182,20 +217,41 @@ describe('agentRunHistoryStore', () => {
     expect(listed.entries).toHaveLength(0);
   });
 
-  it('counts undecodable rows on list and removes them during append', async () => {
+  it('counts undecodable rows on list and evicts them past the cap without decoding them', async () => {
     await store.append(makeInput(1));
-    await putRawRow(factory, { id: 'corrupt-row', junk: true });
+    await putRawRow(factory, { id: 'corrupt-row', endedAt: 0, junk: true });
     const listed = await store.list();
     if (listed.status !== 'listed') throw new Error('expected listed');
     expect(listed.corruptCount).toBe(1);
     expect(listed.entries).toHaveLength(1);
+    // Below the cap, appends leave the row alone; list keeps reporting it.
     const appended = await store.append(makeInput(2));
     if (appended.status !== 'stored') throw new Error('expected stored');
-    expect(appended.corruptRemoved).toBe(1);
+    expect(appended.evictedIds).toEqual([]);
     const relisted = await store.list();
     if (relisted.status !== 'listed') throw new Error('expected listed');
-    expect(relisted.corruptCount).toBe(0);
+    expect(relisted.corruptCount).toBe(1);
     expect(relisted.entries).toHaveLength(2);
+    for (let ordinal = 3; ordinal < MAX_AGENT_RUN_HISTORY_ENTRIES; ordinal += 1) {
+      const filled = await store.append(makeInput(ordinal));
+      if (filled.status !== 'stored') throw new Error('expected stored');
+      expect(filled.evictedIds).toEqual([]);
+    }
+    // 49 decodable entries plus the corrupt row hold the cap; the next append
+    // crosses it and the oldest row — the undecodable one — is deleted first.
+    const overflow = await store.append(makeInput(MAX_AGENT_RUN_HISTORY_ENTRIES));
+    if (overflow.status !== 'stored') throw new Error('expected stored');
+    expect(overflow.evictedIds).toEqual(['corrupt-row']);
+    const swept = await store.list();
+    if (swept.status !== 'listed') throw new Error('expected listed');
+    expect(swept.corruptCount).toBe(0);
+    expect(swept.entries).toHaveLength(MAX_AGENT_RUN_HISTORY_ENTRIES);
+  });
+
+  it('exposes one lazily created shared default store', () => {
+    const first = defaultAgentRunHistoryStore();
+    expect(first).toBeInstanceOf(AgentRunHistoryStore);
+    expect(defaultAgentRunHistoryStore()).toBe(first);
   });
 
   it('fails closed as unavailable when IndexedDB is missing entirely', async () => {
