@@ -269,7 +269,7 @@ function projectFileNameDraft(documentName: string): string {
 
 function exportFileNameDraft(documentName: string, format: ExportFormat): string {
   const trimmed = documentName.trim() || 'Untitled';
-  const withoutExtension = trimmed.replace(/\.(?:png|jpe?g|webp|avif|tiff?|bmp)$/i, '');
+  const withoutExtension = trimmed.replace(/\.(?:png|jpe?g|webp|avif|tiff?|bmp|pdf)$/i, '');
   return withoutExtension + '.' + exportExtension(format);
 }
 

@@ -67,7 +67,7 @@ export function exportTargetSizeText(sourceWidth: number | null, sourceHeight: n
 
 export function exportFileNamePreview(fileName: string, format: ExportFormat): ExportFileNamePreview {
   const trimmed = fileName.trim();
-  const withoutExtension = trimmed.replace(/\.(?:png|jpe?g|webp|avif|tiff?|bmp)$/i, '');
+  const withoutExtension = trimmed.replace(/\.(?:png|jpe?g|webp|avif|tiff?|bmp|pdf)$/i, '');
   const downloadName = sanitizeFileName(withoutExtension) + '.' + exportExtension(format);
 
   return {
@@ -86,6 +86,10 @@ export function exportSummary(input: ExportSummaryInput): ExportSummary {
       : 'Alpha flattens to ' + input.background;
   const encodingText = input.format === 'png'
     ? 'PNG lossless'
+    : input.format === 'pdf'
+      ? input.background === 'transparent'
+        ? 'PDF lossless'
+        : 'PDF JPEG ' + qualityPercent(input.quality).toString() + '%'
     : input.format === 'tiff' || input.format === 'bmp'
       ? input.format.toUpperCase() + ' lossless'
       : encodingFormatLabel(input.format) + qualityPercent(input.quality).toString() + '%';
