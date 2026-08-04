@@ -7,6 +7,7 @@ import {
   type RgbaPng,
 } from "./agent-run-live-fixtures";
 import { scoreLiveAgentReceipt } from "./agent-run-live-score";
+import { AGENT_RUN_DISPATCH_MIN_INTERVAL_MS } from "../../src/lib/automation/agent/agentRunBudget";
 
 const TURN_PATH = "/__gimpshop/local-ai/agent/turn";
 const STATUS_PATH = "/__gimpshop/local-ai/agent/status";
@@ -22,6 +23,8 @@ type ExactPreviewCapture = RgbaPng &
 type LiveRequestFuse = Readonly<{
   companionTurnPosts: () => number;
   blockedRemoteRequests: () => number;
+  /** `Date.now()` of the most recent companion turn POST, or null. */
+  lastCompanionTurnPostAt: () => number | null;
 }>;
 
 const LIVE_EVALUATION_ORIGIN = "http://127.0.0.1:4197";
@@ -37,6 +40,7 @@ async function installLiveRequestFuse(
 ): Promise<LiveRequestFuse> {
   let companionTurnPosts = 0;
   let blockedRemoteRequests = 0;
+  let lastCompanionTurnPostAt: number | null = null;
   await context.setExtraHTTPHeaders({
     "x-gimpshop-agent-eval-scenario": scenario,
   });
@@ -53,6 +57,7 @@ async function installLiveRequestFuse(
     }
     if (url.pathname === TURN_PATH && request.method() === "POST") {
       companionTurnPosts += 1;
+      lastCompanionTurnPostAt = Date.now();
       if (companionTurnPosts === 1) await route.continue();
       else await route.abort("blockedbyclient");
       return;
@@ -81,7 +86,30 @@ async function installLiveRequestFuse(
   return Object.freeze({
     companionTurnPosts: () => companionTurnPosts,
     blockedRemoteRequests: () => blockedRemoteRequests,
+    lastCompanionTurnPostAt: () => lastCompanionTurnPostAt,
   });
+}
+
+/**
+ * Waits out only the REMAINDER of the client-side companion admission interval,
+ * measured from the dispatch the fuse actually observed.
+ *
+ * `AGENT_RUN_DISPATCH_MIN_INTERVAL_MS` is imported from
+ * `src/lib/automation/agent/agentRunBudget.ts` — the module the app enforces it
+ * from — so the two can never drift. This replaces a hardcoded `1100`, which was
+ * an undocumented mirror of that constant. Work performed since the dispatch
+ * already counts against the interval, so in practice this waits far less than
+ * the full window, and nothing at all once the slot is open.
+ */
+async function awaitAgentRunDispatchSlot(
+  page: Page,
+  fuse: LiveRequestFuse,
+): Promise<void> {
+  const dispatchedAt = fuse.lastCompanionTurnPostAt();
+  if (dispatchedAt === null) return;
+  const remaining =
+    AGENT_RUN_DISPATCH_MIN_INTERVAL_MS - (Date.now() - dispatchedAt);
+  if (remaining > 0) await page.waitForTimeout(remaining);
 }
 
 function primary(workspace: ReturnType<Page["getByRole"]>) {
@@ -307,7 +335,7 @@ test("live Gemini applies the exact active-layer opacity request with a reviewed
     }),
     contentType: "application/json",
   });
-  await page.waitForTimeout(1100);
+  await awaitAgentRunDispatchSlot(page, fuse);
 });
 
 test("live Gemini flips the active raster layer horizontally with one checked revision", async ({

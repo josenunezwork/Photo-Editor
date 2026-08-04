@@ -58,6 +58,11 @@ import {
   validateAutomationJobSheetText,
   validateAutomationManifestContract,
 } from '../recipe/validation';
+import {
+  AUTOMATION_COMMAND_EVENT,
+  AUTOMATION_READY_ATTRIBUTE,
+  AUTOMATION_RESULT_EVENT,
+} from '../recipe/bridge';
 
 export interface AutomationManifestPayload {
   agentCapabilities: typeof AUTOMATION_AGENT_CAPABILITIES;
@@ -339,6 +344,173 @@ function browserSnippetBriefJson(): string {
   return prettyJson(automationCreativeBriefExample()).replace(/^/gm, '  ');
 }
 
+/**
+ * Emitted readiness helper shared by every browser snippet.
+ *
+ * The bridge installs `window.gimpshopAutomation` and only THEN marks the
+ * document root with {@link AUTOMATION_READY_ATTRIBUTE}, so that attribute is
+ * the last write of a successful installation and therefore the correct
+ * completion signal. Snippets used to race it (or a React render) with a fixed
+ * `setTimeout`; this waits on the real mutation instead, and fails with an
+ * actionable message when the bounded timeout expires.
+ *
+ * It also verifies the exact methods a snippet is about to call, so a partially
+ * installed or older bridge produces a named error rather than a
+ * `undefined is not a function` deep inside the snippet.
+ */
+export const AUTOMATION_READY_SNIPPET_HELPER = 'waitForGimpshopAutomation';
+
+/** Root-attribute readiness helper name; usable when page globals are hidden. */
+export const AUTOMATION_ROOT_READY_SNIPPET_HELPER = 'waitForAutomationBridgeRoot';
+
+/**
+ * DOM-only readiness. The bridge's command listener and its root marker are
+ * installed by the same effect, so this attribute is a sufficient signal for the
+ * CustomEvent transport even where `window.gimpshopAutomation` is not reachable.
+ */
+function automationRootReadyPreambleLines(): string[] {
+  return [
+    '// Wait for the bridge\'s DOM readiness marker instead of sleeping. It is the',
+    '// last write of a successful bridge installation, and it is observable even',
+    '// when page globals are hidden from the agent.',
+    'async function ' + AUTOMATION_ROOT_READY_SNIPPET_HELPER + '(timeoutMs) {',
+    '  const budgetMs = timeoutMs || 15000;',
+    '  const isReady = () => document.documentElement.getAttribute(\'' + AUTOMATION_READY_ATTRIBUTE + '\') === \'ready\';',
+    '',
+    '  if (isReady()) {',
+    '    return true;',
+    '  }',
+    '',
+    '  return new Promise((resolve, reject) => {',
+    '    const observer = new MutationObserver(() => {',
+    '      if (!isReady()) {',
+    '        return;',
+    '      }',
+    '',
+    '      window.clearTimeout(timer);',
+    '      observer.disconnect();',
+    '      resolve(true);',
+    '    });',
+    '    const timer = window.setTimeout(() => {',
+    '      observer.disconnect();',
+    '      reject(new Error(\'The GIMPshop automation bridge did not report ' + AUTOMATION_READY_ATTRIBUTE + '="ready" within \' + budgetMs + \'ms. Open GIMPshop Web and try again.\'));',
+    '    }, budgetMs);',
+    '',
+    '    observer.observe(document.documentElement, {',
+    '      attributeFilter: [\'' + AUTOMATION_READY_ATTRIBUTE + '\'],',
+    '      attributes: true,',
+    '    });',
+    '  });',
+    '}',
+    '',
+  ];
+}
+
+function automationReadyPreambleLines(): string[] {
+  return [
+    ...automationRootReadyPreambleLines(),
+    '// Wait for the automation bridge instead of sleeping. The bridge installs',
+    '// window.gimpshopAutomation first and marks the document root with',
+    '// ' + AUTOMATION_READY_ATTRIBUTE + '="ready" last, so that attribute mutation is the',
+    '// completion signal. Resolves immediately when the bridge is already up.',
+    'async function ' + AUTOMATION_READY_SNIPPET_HELPER + '(options) {',
+    '  const settings = options || {};',
+    '  const methods = settings.methods || [];',
+    '  const timeoutMs = settings.timeoutMs || 15000;',
+    '  const missingMethods = (api) => methods.filter((name) => typeof api[name] !== \'function\');',
+    '  const readyApi = () => {',
+    '    const api = window.gimpshopAutomation;',
+    '',
+    '    if (!api) {',
+    '      return null;',
+    '    }',
+    '',
+    '    if (document.documentElement.getAttribute(\'' + AUTOMATION_READY_ATTRIBUTE + '\') !== \'ready\') {',
+    '      return null;',
+    '    }',
+    '',
+    '    return missingMethods(api).length === 0 ? api : null;',
+    '  };',
+    '  const immediate = readyApi();',
+    '',
+    '  if (immediate) {',
+    '    return immediate;',
+    '  }',
+    '',
+    '  return new Promise((resolve, reject) => {',
+    '    const observer = new MutationObserver(() => {',
+    '      const api = readyApi();',
+    '',
+    '      if (!api) {',
+    '        return;',
+    '      }',
+    '',
+    '      window.clearTimeout(timer);',
+    '      observer.disconnect();',
+    '      resolve(api);',
+    '    });',
+    '    const timer = window.setTimeout(() => {',
+    '      observer.disconnect();',
+    '',
+    '      const api = window.gimpshopAutomation;',
+    '',
+    '      reject(new Error(api',
+    '        ? \'window.gimpshopAutomation is missing required methods after \' + timeoutMs + \'ms: \' + missingMethods(api).join(\', \') + \'. Refresh GIMPshop Web and try again.\'',
+    '        : \'window.gimpshopAutomation was not installed within \' + timeoutMs + \'ms. Open GIMPshop Web, or fall back to dom-event-plan-creative-brief.js.\'));',
+    '    }, timeoutMs);',
+    '',
+    '    observer.observe(document.documentElement, {',
+    '      attributeFilter: [\'' + AUTOMATION_READY_ATTRIBUTE + '\'],',
+    '      attributes: true,',
+    '    });',
+    '  });',
+    '}',
+    '',
+  ];
+}
+
+/**
+ * Readiness for the two snippets that drive the visible panel rather than the
+ * window API: waits for a specific `data-automation-*` host element to be in the
+ * DOM, using a subtree MutationObserver plus a bounded timeout.
+ */
+function automationPanelReadyPreambleLines(): string[] {
+  return [
+    '// Wait for the visible panel host element instead of sleeping. Subtree',
+    '// observation resolves on the render that inserts it; the timeout only',
+    '// bounds the wait and never becomes a fixed delay.',
+    'async function waitForAutomationElement(selector, timeoutMs) {',
+    '  const budgetMs = timeoutMs || 15000;',
+    '  const immediate = document.querySelector(selector);',
+    '',
+    '  if (immediate) {',
+    '    return immediate;',
+    '  }',
+    '',
+    '  return new Promise((resolve, reject) => {',
+    '    const observer = new MutationObserver(() => {',
+    '      const element = document.querySelector(selector);',
+    '',
+    '      if (!element) {',
+    '        return;',
+    '      }',
+    '',
+    '      window.clearTimeout(timer);',
+    '      observer.disconnect();',
+    '      resolve(element);',
+    '    });',
+    '    const timer = window.setTimeout(() => {',
+    '      observer.disconnect();',
+    '      reject(new Error(\'Timed out after \' + budgetMs + \'ms waiting for \' + selector + \'. Open the Automation panel in GIMPshop Web and try again.\'));',
+    '    }, budgetMs);',
+    '',
+    '    observer.observe(document.body, { childList: true, subtree: true });',
+    '  });',
+    '}',
+    '',
+  ];
+}
+
 function browserReadmeMarkdown(): string {
   return [
     '# Browser Transport Snippets',
@@ -353,18 +525,43 @@ function browserReadmeMarkdown(): string {
     '6. Use visible-fallback-plan-creative-brief.js when the agent can only interact with visible controls.',
     '',
     'The creative-brief snippets plan the same brief into a job sheet and first Agent Command without mutating pixels. The mock smoke calls window.gimpshopAutomation.runOpenAiMockSmoke(), creates a tiny document when needed, and runs the image-edit bridge path with a deterministic mocked Responses payload. The mock source-image smoke calls window.gimpshopAutomation.runOpenAiMockSourceImageSmoke(), opens an embedded PNG through the normal decoder, and proves the source-image report path without a provider key. The mock arbitrary edit snippet calls window.gimpshopAutomation.runOpenAiMockEdit(), routes instruction keywords to a deterministic photo action, opens an embedded PNG or payload.sourceImage before the mocked edit run, and mirrors sourceImageName in the visible report. Browser API mock runs emit gimpshop:openai-automation-run, which updates the visible report and verification badges. Use the external Node CLI handoff for provider-backed work.',
+    '',
+    '## Readiness',
+    '',
+    'No snippet sleeps. Every snippet opens with a readiness helper and waits on a real signal:',
+    '',
+    '- `' + AUTOMATION_READY_SNIPPET_HELPER + '({ methods })` resolves with `window.gimpshopAutomation` once the bridge is installed AND every listed method is callable. The bridge sets the global first and writes `' + AUTOMATION_READY_ATTRIBUTE + '="ready"` on the document root last, so the helper observes that attribute mutation and resolves on the same task the bridge finishes installing.',
+    '- `' + AUTOMATION_ROOT_READY_SNIPPET_HELPER + '()` is the DOM-only form used by dom-event-plan-creative-brief.js, for contexts where page globals are hidden but the CustomEvent transport is reachable.',
+    '- `waitForAutomationElement(selector)` observes the DOM for a visible panel host, used by visible-fallback-plan-creative-brief.js.',
+    '',
+    'Each helper takes a bounded timeout (15000 ms by default) and rejects with an actionable message on expiry. Those are timeouts, not delays: a ready bridge resolves immediately.',
+    '',
+    '## Return values are the contract',
+    '',
+    'Read results from the resolved value of the bridge call, never from panel DOM attributes. `runOpenAiMockSmoke()`, `runOpenAiMockSourceImageSmoke()`, and `runOpenAiMockEdit(payload)` resolve with the run result plus an additive `browserRun` block:',
+    '',
+    '```',
+    'result.browserRun = {',
+    '  imageContextLabel,     // e.g. "1080x1080 compositor snapshot", or null',
+    '  imageContextError,     // non-fatal snapshot capture error, or null',
+    '  imageContextSource,    // "canvas" | "compositor" | "disabled" | "none"',
+    '  instruction,           // the trimmed instruction the run executed',
+    '  mutationVerification,  // "verified" | "unverified" | "failed"',
+    '  source,                // "mock"',
+    '  sourceImageName,       // imported source image file name, or null',
+    '}',
+    '```',
+    '',
+    '`mutationVerification` is the same verdict the panel\'s Mock verification badge shows, and `sourceImageName` is the same value the panel mirrors. The panel remains a human surface; its `data-automation-openai-*` attributes are not an agent API.',
   ].join('\n');
 }
 
 function windowApiPlanCreativeBriefSnippet(): string {
   return [
+    ...automationReadyPreambleLines(),
     'const brief = ' + browserSnippetBriefJson() + ';',
     '',
-    'const api = window.gimpshopAutomation;',
-    '',
-    'if (!api) {',
-    '  throw new Error(\'window.gimpshopAutomation is not available. Try dom-event-plan-creative-brief.js next.\');',
-    '}',
+    'const api = await ' + AUTOMATION_READY_SNIPPET_HELPER + '({ methods: [\'planCreativeBrief\'] });',
     '',
     'const plan = api.planCreativeBrief(brief);',
     '',
@@ -379,32 +576,34 @@ function windowApiPlanCreativeBriefSnippet(): string {
 
 function openAiMockAiEditSmokeSnippet(): string {
   return [
-    'const api = window.gimpshopAutomation;',
+    ...automationReadyPreambleLines(),
+    'const api = await ' + AUTOMATION_READY_SNIPPET_HELPER + '({ methods: [\'getStatus\', \'runOpenAiMockSmoke\'] });',
     '',
-    'if (!api) {',
-    '  throw new Error(\'window.gimpshopAutomation is not available. Open GIMPshop Web and wait for the automation bridge.\');',
-    '}',
-    '',
-    'if (typeof api.runOpenAiMockSmoke !== \'function\') {',
-    '  throw new Error(\'window.gimpshopAutomation.runOpenAiMockSmoke is not available. Refresh the app and try again.\');',
-    '}',
-    '',
+    '// The resolved value is the whole contract: result.browserRun carries the',
+    '// run source, image-context source, and mock verification verdict that used',
+    '// to require scraping the Automation panel after a fixed delay.',
     'const result = await api.runOpenAiMockSmoke();',
-    'await new Promise((resolve) => window.setTimeout(resolve, 50));',
+    'const run = result.browserRun;',
     'const status = api.getStatus();',
     'const commandJson = result.executions[0]?.agentCommandJson ?? \'\';',
-    'const panelReportText = document.querySelector(\'[data-automation-openai-report-text="ready"]\')?.value ?? \'\';',
     'const toolNames = result.executions.map((execution) => execution.toolCall.name);',
+    '// The mocked provider answers through the generic gimpshop_invoke_tool',
+    '// dispatcher, so the executed CAPABILITY command plus the emitted Agent',
+    '// Command JSON are the meaningful proof, not the API-safe function name.',
+    'const capabilityCommands = result.executions.map((execution) => execution.capability?.command ?? execution.agentCommand?.command ?? null);',
     '',
     'console.log(JSON.stringify({',
+    '  capabilityCommands,',
     '  commandIncludesPhotoAction: commandJson.includes(\'apply-photo-action\') && commandJson.includes(\'denoise\'),',
     '  documentName: status.document?.name ?? null,',
     '  hasDocument: status.hasDocument,',
     '  imageContextIncluded: result.imageContextIncluded,',
-    '  ok: result.toolCallCount === 1 && toolNames.includes(\'gimpshop_apply_photo_action\') && commandJson.includes(\'apply-photo-action\'),',
-    '  panelReportUpdated: panelReportText.includes(\'Source: mock\') && panelReportText.includes(\'Mock verification: verified\'),',
+    '  imageContextSource: run.imageContextSource,',
+    '  mutationVerification: run.mutationVerification,',
+    '  ok: result.toolCallCount === 1 && capabilityCommands.includes(\'run-recipe-json\') && commandJson.includes(\'apply-photo-action\') && commandJson.includes(\'denoise\') && run.source === \'mock\' && run.mutationVerification === \'verified\',',
     '  responseIds: result.responseIds,',
     '  rounds: result.rounds,',
+    '  runSource: run.source,',
     '  toolCallCount: result.toolCallCount,',
     '  toolNames,',
     '}, null, 2));',
@@ -413,23 +612,17 @@ function openAiMockAiEditSmokeSnippet(): string {
 
 function openAiMockSourceImageAiEditSmokeSnippet(): string {
   return [
-    'const api = window.gimpshopAutomation;',
+    ...automationReadyPreambleLines(),
+    'const expectedSourceImageName = \'' + OPENAI_AUTOMATION_MOCK_SOURCE_IMAGE_NAME + '\';',
+    'const api = await ' + AUTOMATION_READY_SNIPPET_HELPER + '({ methods: [\'getStatus\', \'runOpenAiMockSourceImageSmoke\'] });',
     '',
-    'if (!api) {',
-    '  throw new Error(\'window.gimpshopAutomation is not available. Open GIMPshop Web and wait for the automation bridge.\');',
-    '}',
-    '',
-    'if (typeof api.runOpenAiMockSourceImageSmoke !== \'function\') {',
-    '  throw new Error(\'window.gimpshopAutomation.runOpenAiMockSourceImageSmoke is not available. Refresh the app and try again.\');',
-    '}',
-    '',
+    '// result.browserRun.sourceImageName is the bridge\'s own record of the image',
+    '// it imported. It replaces the panel attribute the snippet used to read',
+    '// after a 50ms sleep, which only ever proved that React had re-rendered.',
     'const result = await api.runOpenAiMockSourceImageSmoke();',
-    'await new Promise((resolve) => window.setTimeout(resolve, 50));',
+    'const run = result.browserRun;',
     'const status = api.getStatus();',
-    'const panel = document.querySelector(\'[data-automation-openai-harness="ready"]\');',
     'const commandJson = result.executions[0]?.agentCommandJson ?? \'\';',
-    'const panelReportText = document.querySelector(\'[data-automation-openai-report-text="ready"]\')?.value ?? \'\';',
-    'const panelRunSourceImageName = panel?.getAttribute(\'data-automation-openai-run-source-image-name\') ?? null;',
     'const toolNames = result.executions.map((execution) => execution.toolCall.name);',
     '',
     'console.log(JSON.stringify({',
@@ -437,12 +630,13 @@ function openAiMockSourceImageAiEditSmokeSnippet(): string {
     '  documentName: status.document?.name ?? null,',
     '  hasDocument: status.hasDocument,',
     '  imageContextIncluded: result.imageContextIncluded,',
-    '  ok: result.toolCallCount === 1 && panelRunSourceImageName === \'' + OPENAI_AUTOMATION_MOCK_SOURCE_IMAGE_NAME + '\' && panelReportText.includes(\'Source image: ' + OPENAI_AUTOMATION_MOCK_SOURCE_IMAGE_NAME + '\'),',
-    '  panelReportUpdated: panelReportText.includes(\'Source: mock\') && panelReportText.includes(\'Mock verification: verified\'),',
-    '  panelRunSourceImageName,',
+    '  imageContextSource: run.imageContextSource,',
+    '  mutationVerification: run.mutationVerification,',
+    '  ok: result.toolCallCount === 1 && run.sourceImageName === expectedSourceImageName && run.source === \'mock\' && run.mutationVerification === \'verified\',',
     '  responseIds: result.responseIds,',
     '  rounds: result.rounds,',
-    '  sourceImageName: \'' + OPENAI_AUTOMATION_MOCK_SOURCE_IMAGE_NAME + '\',',
+    '  runSource: run.source,',
+    '  sourceImageName: run.sourceImageName,',
     '  toolCallCount: result.toolCallCount,',
     '  toolNames,',
     '}, null, 2));',
@@ -451,15 +645,8 @@ function openAiMockSourceImageAiEditSmokeSnippet(): string {
 
 function openAiMockRunAiEditSnippet(): string {
   return [
-    'const api = window.gimpshopAutomation;',
-    '',
-    'if (!api) {',
-    '  throw new Error(\'window.gimpshopAutomation is not available. Open GIMPshop Web and wait for the automation bridge.\');',
-    '}',
-    '',
-    'if (typeof api.runOpenAiMockEdit !== \'function\') {',
-    '  throw new Error(\'window.gimpshopAutomation.runOpenAiMockEdit is not available. Refresh the app and try again.\');',
-    '}',
+    ...automationReadyPreambleLines(),
+    'const api = await ' + AUTOMATION_READY_SNIPPET_HELPER + '({ methods: [\'getStatus\', \'runOpenAiMockEdit\'] });',
     '',
     'const sourceImage = window.GIMPSHOP_OPENAI_EDIT_SOURCE_IMAGE || {',
     '  dataUrl: \'' + OPENAI_AUTOMATION_MOCK_SOURCE_IMAGE_DATA_URL + '\',',
@@ -474,28 +661,29 @@ function openAiMockRunAiEditSnippet(): string {
     '  ...(sourceImage ? { sourceImage } : {}),',
     '};',
     'const payload = window.GIMPSHOP_OPENAI_EDIT_PAYLOAD || defaultPayload;',
+    '// Everything below reads from the resolved value. result.browserRun mirrors',
+    '// the run facts the Automation panel renders, so no DOM scrape and no sleep.',
     'const result = await api.runOpenAiMockEdit(payload);',
-    'await new Promise((resolve) => window.setTimeout(resolve, 50));',
+    'const run = result.browserRun;',
     'const status = api.getStatus();',
-    'const panel = document.querySelector(\'[data-automation-openai-harness="ready"]\');',
-    'const panelReportText = document.querySelector(\'[data-automation-openai-report-text="ready"]\')?.value ?? \'\';',
-    'const panelRunSourceImageName = panel?.getAttribute(\'data-automation-openai-run-source-image-name\') ?? null;',
     'const commandJsons = result.executions.map((execution) => execution.agentCommandJson);',
     'const toolNames = result.executions.map((execution) => execution.toolCall.name);',
-    'const sourceImageName = payload.sourceImage?.name ?? null;',
+    'const requestedSourceImageName = payload.sourceImage?.name ?? null;',
     '',
     'console.log(JSON.stringify({',
     '  commandIncludesPhotoAction: commandJsons.some((commandJson) => commandJson.includes(\'apply-photo-action\')),',
     '  documentName: status.document?.name ?? null,',
     '  hasDocument: status.hasDocument,',
     '  imageContextIncluded: result.imageContextIncluded,',
-    '  instruction: payload.instruction,',
-    '  ok: result.toolCallCount >= 1 && panelRunSourceImageName === sourceImageName && panelReportText.includes(\'Source: mock\') && panelReportText.includes(\'Mock verification: verified\'),',
-    '  panelReportUpdated: panelReportText.includes(\'Source: mock\') && panelReportText.includes(\'Mock verification: verified\') && panelReportText.includes(\'Source image: \' + sourceImageName),',
-    '  panelRunSourceImageName,',
+    '  imageContextSource: run.imageContextSource,',
+    '  instruction: run.instruction,',
+    '  mutationVerification: run.mutationVerification,',
+    '  ok: result.toolCallCount >= 1 && run.source === \'mock\' && run.mutationVerification === \'verified\' && (requestedSourceImageName === null || run.sourceImageName === requestedSourceImageName),',
+    '  requestedSourceImageName,',
     '  responseIds: result.responseIds,',
     '  rounds: result.rounds,',
-    '  sourceImageName,',
+    '  runSource: run.source,',
+    '  sourceImageName: run.sourceImageName,',
     '  toolCallCount: result.toolCallCount,',
     '  toolNames,',
     '  commandJsons,',
@@ -505,13 +693,19 @@ function openAiMockRunAiEditSnippet(): string {
 
 function domEventPlanCreativeBriefSnippet(): string {
   return [
+    ...automationRootReadyPreambleLines(),
     'const brief = ' + browserSnippetBriefJson() + ';',
     'const commandId = \'creative-brief-plan-\' + Date.now().toString();',
     '',
+    '// The DOM command listener is installed by the same bridge effect that marks',
+    '// the document root ready, so this readiness wait guarantees a listener exists',
+    '// for the command dispatched below without touching page globals.',
+    'await ' + AUTOMATION_ROOT_READY_SNIPPET_HELPER + '();',
+    '',
     'const result = await new Promise((resolve, reject) => {',
     '  const timeout = window.setTimeout(() => {',
-    '    window.removeEventListener(\'gimpshop:automation-result\', handleResult);',
-    '    reject(new Error(\'Timed out waiting for gimpshop:automation-result.\'));',
+    '    window.removeEventListener(\'' + AUTOMATION_RESULT_EVENT + '\', handleResult);',
+    '    reject(new Error(\'Timed out waiting for ' + AUTOMATION_RESULT_EVENT + '.\'));',
     '  }, 5000);',
     '',
     '  function handleResult(event) {',
@@ -520,12 +714,12 @@ function domEventPlanCreativeBriefSnippet(): string {
     '    }',
     '',
     '    window.clearTimeout(timeout);',
-    '    window.removeEventListener(\'gimpshop:automation-result\', handleResult);',
+    '    window.removeEventListener(\'' + AUTOMATION_RESULT_EVENT + '\', handleResult);',
     '    resolve(event.detail);',
     '  }',
     '',
-    '  window.addEventListener(\'gimpshop:automation-result\', handleResult);',
-    '  window.dispatchEvent(new CustomEvent(\'gimpshop:automation-command\', {',
+    '  window.addEventListener(\'' + AUTOMATION_RESULT_EVENT + '\', handleResult);',
+    '  window.dispatchEvent(new CustomEvent(\'' + AUTOMATION_COMMAND_EVENT + '\', {',
     '    detail: {',
     '      id: commandId,',
     '      command: \'plan-creative-brief\',',
@@ -540,8 +734,11 @@ function domEventPlanCreativeBriefSnippet(): string {
 
 function visibleFallbackPlanCreativeBriefSnippet(): string {
   return [
+    ...automationPanelReadyPreambleLines(),
     'const command = ' + creativeBriefCommandJson().replace(/^/gm, '  ') + ';',
-    'const panel = document.querySelector(\'[data-automation-agent-command="ready"]\');',
+    '// Wait for the visible Agent Command host to exist rather than assuming the',
+    '// panel has already rendered.',
+    'const panel = await waitForAutomationElement(\'[data-automation-agent-command="ready"]\');',
     'const disclosure = panel?.closest(\'details\');',
     '',
     'if (disclosure instanceof HTMLDetailsElement) {',
@@ -564,8 +761,17 @@ function visibleFallbackPlanCreativeBriefSnippet(): string {
   ].join('\n');
 }
 
+/**
+ * A bare `setTimeout(resolve, n)` is a sleep: it guesses how long some other
+ * signal will take. Emitted snippets must wait on a real signal instead, so this
+ * pattern is rejected at generation time. Bounded rejection timeouts are fine —
+ * they call `reject`, never `resolve`.
+ */
+const BROWSER_SNIPPET_SLEEP_PATTERN = /setTimeout\(\s*resolve\b/u;
+
 function validateBrowserSnippets(snippets: AutomationAgentKitFile[]): { errors: string[]; ok: boolean; snippetCount: number } {
   const errors: string[] = [];
+  const javascriptSnippets = snippets.filter((file) => file.path.endsWith('.js'));
   const combined = snippets.map((file) => file.content).join('\n');
 
   [
@@ -573,14 +779,32 @@ function validateBrowserSnippets(snippets: AutomationAgentKitFile[]): { errors: 
     'runOpenAiMockEdit',
     'runOpenAiMockSmoke',
     'runOpenAiMockSourceImageSmoke',
-    'gimpshop_apply_photo_action',
-    'gimpshop:automation-command',
-    'gimpshop:automation-result',
+    // The mock responder dispatches through the generic gimpshop_invoke_tool
+    // function, so a snippet must prove the executed capability command, not an
+    // API-safe function name the mock never emits.
+    'gimpshop_invoke_tool',
+    'capabilityCommands',
+    AUTOMATION_COMMAND_EVENT,
+    AUTOMATION_RESULT_EVENT,
+    AUTOMATION_READY_ATTRIBUTE,
+    AUTOMATION_READY_SNIPPET_HELPER,
+    AUTOMATION_ROOT_READY_SNIPPET_HELPER,
+    'browserRun',
     'data-automation-agent-command',
     'plan-creative-brief',
   ].forEach((requiredText) => {
     if (!combined.includes(requiredText)) {
       errors.push('Browser snippets must include ' + requiredText + '.');
+    }
+  });
+
+  javascriptSnippets.forEach((file) => {
+    if (BROWSER_SNIPPET_SLEEP_PATTERN.test(file.content)) {
+      errors.push(file.path + ' must wait on a signal, not a fixed setTimeout sleep.');
+    }
+
+    if (!file.content.includes('waitForAutomation') && !file.content.includes(AUTOMATION_READY_SNIPPET_HELPER)) {
+      errors.push(file.path + ' must await a readiness helper before touching the bridge.');
     }
   });
 

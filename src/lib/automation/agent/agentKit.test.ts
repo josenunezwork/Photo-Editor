@@ -173,18 +173,20 @@ describe('automation agent kit', () => {
     expect(kitFile('browser/README.md')).not.toContain('openai-run-ai-edit.js');
     expect(kitFile('browser/window-api-plan-creative-brief.js')).toContain('window.gimpshopAutomation');
     expect(kitFile('browser/openai-mock-ai-edit-smoke.js')).toContain('runOpenAiMockSmoke');
-    expect(kitFile('browser/openai-mock-ai-edit-smoke.js')).toContain('gimpshop_apply_photo_action');
+    expect(kitFile('browser/openai-mock-ai-edit-smoke.js')).toContain('gimpshop_invoke_tool');
+    expect(kitFile('browser/openai-mock-ai-edit-smoke.js')).toContain("capabilityCommands.includes('run-recipe-json')");
     expect(kitFile('browser/openai-mock-ai-edit-smoke.js')).toContain('apply-photo-action');
-    expect(kitFile('browser/openai-mock-ai-edit-smoke.js')).toContain('panelReportUpdated');
+    expect(kitFile('browser/openai-mock-ai-edit-smoke.js')).toContain('result.browserRun');
+    expect(kitFile('browser/openai-mock-ai-edit-smoke.js')).toContain('mutationVerification');
     expect(kitFile('browser/openai-mock-source-image-ai-edit-smoke.js')).toContain('runOpenAiMockSourceImageSmoke');
     expect(kitFile('browser/openai-mock-source-image-ai-edit-smoke.js')).toContain('openai-mock-source.png');
-    expect(kitFile('browser/openai-mock-source-image-ai-edit-smoke.js')).toContain('data-automation-openai-run-source-image-name');
+    expect(kitFile('browser/openai-mock-source-image-ai-edit-smoke.js')).toContain('run.sourceImageName === expectedSourceImageName');
     expect(kitFile('browser/openai-mock-run-ai-edit.js')).toContain('runOpenAiMockEdit');
     expect(kitFile('browser/openai-mock-run-ai-edit.js')).toContain('GIMPSHOP_OPENAI_EDIT_INSTRUCTION');
     expect(kitFile('browser/openai-mock-run-ai-edit.js')).toContain('GIMPSHOP_OPENAI_EDIT_SOURCE_IMAGE');
     expect(kitFile('browser/openai-mock-run-ai-edit.js')).toContain('openai-mock-source.png');
-    expect(kitFile('browser/openai-mock-run-ai-edit.js')).toContain('panelRunSourceImageName === sourceImageName');
-    expect(kitFile('browser/openai-mock-run-ai-edit.js')).toContain('Source: mock');
+    expect(kitFile('browser/openai-mock-run-ai-edit.js')).toContain('run.sourceImageName === requestedSourceImageName');
+    expect(kitFile('browser/openai-mock-run-ai-edit.js')).toContain("run.source === 'mock'");
     expect(kitFile('browser/dom-event-plan-creative-brief.js')).toContain('gimpshop:automation-command');
     expect(kitFile('browser/visible-fallback-plan-creative-brief.js')).toContain('data-automation-agent-command');
     expect(kitFile('browser/visible-fallback-plan-creative-brief.js')).toContain("closest('details')");
@@ -201,6 +203,46 @@ describe('automation agent kit', () => {
     expect(kitFile('validation/commands.md')).toContain('npm run automation:validate -- --command ./openai-mock-edit-agent-command.json');
     expect(kitFile('validation/commands.md')).not.toContain('--browser-command-out ./browser-openai-edit-command.json');
     expect(kitFile('validation/commands.md')).toContain('npm run automation:validate -- --job-sheet');
+  });
+
+  it('emits event-driven browser snippets with no sleeps and no panel scraping', () => {
+    const snippets = automationAgentKit('2026-01-01T00:00:00.000Z').files
+      .filter((file) => file.path.startsWith('browser/') && file.path.endsWith('.js'));
+
+    expect(snippets).toHaveLength(6);
+
+    for (const snippet of snippets) {
+      // A bare `setTimeout(resolve, n)` is a sleep. Bounded rejection timeouts
+      // (`setTimeout(() => { ... reject(...) })`) stay allowed.
+      expect(snippet.content, snippet.path + ' must not sleep').not.toMatch(/setTimeout\(\s*resolve\b/u);
+      expect(snippet.content, snippet.path + ' must not sleep').not.toMatch(/setTimeout\(\s*\(\s*\)\s*=>\s*resolve\b/u);
+      // Panel DOM is a human surface, never the agent result contract.
+      expect(snippet.content, snippet.path + ' must not scrape the AI Edit panel')
+        .not.toContain('data-automation-openai');
+      expect(snippet.content, snippet.path + ' must await readiness').toMatch(/await waitFor(?:GimpshopAutomation|AutomationBridgeRoot|AutomationElement)\(/u);
+    }
+
+    const windowApiSnippets = [
+      'browser/window-api-plan-creative-brief.js',
+      'browser/openai-mock-ai-edit-smoke.js',
+      'browser/openai-mock-source-image-ai-edit-smoke.js',
+      'browser/openai-mock-run-ai-edit.js',
+    ];
+
+    for (const path of windowApiSnippets) {
+      expect(kitFile(path)).toContain('await waitForGimpshopAutomation({ methods: [');
+      expect(kitFile(path)).toContain("getAttribute('data-gimpshop-automation')");
+    }
+
+    // The globals-hidden transport waits on the DOM marker only.
+    expect(kitFile('browser/dom-event-plan-creative-brief.js')).toContain('await waitForAutomationBridgeRoot()');
+    expect(kitFile('browser/dom-event-plan-creative-brief.js')).not.toContain('window.gimpshopAutomation');
+    expect(kitFile('browser/visible-fallback-plan-creative-brief.js'))
+      .toContain("await waitForAutomationElement('[data-automation-agent-command=\"ready\"]')");
+
+    expect(kitFile('browser/README.md')).toContain('No snippet sleeps.');
+    expect(kitFile('browser/README.md')).toContain('Return values are the contract');
+    expect(kitFile('browser/README.md')).toContain('mutationVerification');
   });
 
   it('ships examples and preflight reports that validate offline', () => {

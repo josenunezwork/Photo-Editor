@@ -84,11 +84,77 @@ export function mainCanvas(page: Page): Locator {
   return page.locator('#canvas-workspace > canvas[data-effect-comparison-active]');
 }
 
+/** Bounds every condition-wait helper below. A timeout, never a delay. */
+const SETTLE_TIMEOUT_MS = 10_000;
+
+/**
+ * Waits for the page to actually be visually settled, rather than sleeping a
+ * guessed number of milliseconds.
+ *
+ * Three real signals, in order:
+ *  1. two animation frames — the compositor's render effect draws on rAF, so
+ *     two frames guarantee at least one full pass over the newest state;
+ *  2. `document.fonts.ready` — text metrics are final;
+ *  3. no *finite* CSS transition or animation is still running. Indefinite
+ *     animations (spinners, pulses) are excluded on purpose: they never finish,
+ *     and a screenshot helper must not block on them.
+ *
+ * Step 3 is polled through Playwright's retrying `expect.poll`, so a slow
+ * machine waits longer instead of racing a fixed delay, and a page that never
+ * settles fails with a named error instead of a silent flake downstream.
+ */
 export async function settleRender(page: Page): Promise<void> {
-  await page.evaluate(() => new Promise<void>((resolve) => {
-    window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve()));
-  }));
-  await page.waitForTimeout(350);
+  await page.evaluate(async () => {
+    await new Promise<void>((resolve) => {
+      window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve()));
+    });
+    await document.fonts.ready;
+  });
+
+  await expect
+    .poll(
+      () => page.evaluate(() => new Promise<number>((resolve) => {
+        // Sample on a frame boundary so a transition that starts on this
+        // commit is already registered when it is counted.
+        window.requestAnimationFrame(() => {
+          resolve(document.getAnimations().filter((animation) => animation.playState === 'running'
+            && animation.effect?.getComputedTiming().iterations !== Infinity).length);
+        });
+      })),
+      {
+        message: 'CSS transitions/animations never finished; the page is not visually settled.',
+        timeout: SETTLE_TIMEOUT_MS,
+      },
+    )
+    .toBe(0);
+}
+
+/**
+ * Proves a value does NOT change while the page keeps running.
+ *
+ * The absence of a future update cannot be awaited — there is no signal for
+ * "nothing else will happen". This samples across real animation frames instead
+ * of sleeping: it is clocked by the page's own render loop (a slow machine
+ * therefore observes a LONGER real window, the opposite of a fixed delay), and
+ * it fails on the first divergent sample rather than at the end of a guess.
+ */
+export async function expectStableAcrossFrames<T>(
+  page: Page,
+  sample: () => Promise<T>,
+  options: { frames?: number; message?: string } = {},
+): Promise<void> {
+  const frames = options.frames ?? 12;
+  const baseline = await sample();
+
+  for (let index = 0; index < frames; index += 1) {
+    await page.evaluate(() => new Promise<void>((resolve) => {
+      window.requestAnimationFrame(() => resolve());
+    }));
+    expect(
+      await sample(),
+      options.message ?? `Value changed on frame ${(index + 1).toString()} of ${frames.toString()}.`,
+    ).toEqual(baseline);
+  }
 }
 
 export async function openLayeredSample(page: Page): Promise<void> {
