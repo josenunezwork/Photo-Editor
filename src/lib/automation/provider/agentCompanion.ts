@@ -2,20 +2,17 @@ import {
   AGENT_RUN_PROFILE,
   AGENT_RUN_PROTOCOL_VERSION,
   AGENT_TURN_STREAM_MAX_EVENTS,
-  canonicalStableJson,
-  fingerprintAgentProposalV1,
+  fingerprintAgentResponseCorrelationV2,
   MAX_AGENT_INTENT_CHARS,
   MAX_AGENT_JSON_BYTES,
   MAX_AGENT_TURN_STREAM_EVENT_BYTES,
   parseAgentTurnRequestV1,
   parseAgentTurnResponseV1,
   parseAgentTurnStreamEventV1,
-  type AgentProposalV1,
   type AgentTurnRequestV1,
   type AgentTurnResponseV1,
   type AgentTurnStreamStageV1,
 } from '../agent/agentRunProtocol';
-import type { AgentSelectRectProposalV2 } from '../agent/agentObservationContractV2';
 import {
   LOCAL_AI_COMPANION_NONCE_HEADER,
   localAiCompanionNonce,
@@ -29,44 +26,18 @@ export const LOCAL_AGENT_COMPANION_TURN_PATH = '/__gimpshop/local-ai/agent/turn'
 export const LOCAL_AGENT_COMPANION_MODEL = 'gemini-3.6-flash' as const;
 const STATUS_TIMEOUT_MS = 4_000;
 const TURN_TIMEOUT_MS = 45_000;
-const AGENT_RESPONSE_REVIEW_ADVISORY_DIGEST_VERSION_V1 = 'agent-response-review-advisory-v1' as const;
-const AGENT_RESPONSE_NARRATION_DIGEST_VERSION_V1 = 'agent-response-narration-v1' as const;
 
-/** ADR 0009 display/advisory narration correlated into the response digest. */
-export interface AgentResponseNarrationV1 {
-  readonly expectation: string | null;
-  readonly intent: string | null;
-}
 // Cache this intrinsic at module initialization. The protocol boundary may run
 // after third-party code has modified global prototypes, so indexed array
 // writes must not dispatch an inherited numeric setter.
 const defineOwnProperty = Object.defineProperty;
 
 /**
- * Correlates the local-only rectangle advisory with the otherwise executable
- * proposal. The advisory remains non-authoritative: this only prevents a
- * different rectangle from being displayed as part of the same response.
+ * The response-correlation digest is owned by the shared protocol module;
+ * re-exported here for the browser-side callers and tests of this boundary.
  */
-export async function fingerprintAgentResponseCorrelationV2(
-  proposal: AgentProposalV1,
-  reviewProposalV2?: AgentSelectRectProposalV2,
-  narration?: AgentResponseNarrationV1,
-): Promise<Readonly<{ actionDigest: string }>> {
-  // Narration-free non-spatial responses keep the plain V1 proposal digest
-  // byte for byte; ADR 0009 narration uses a separated digest domain so the
-  // displayed “Agent says” text cannot be substituted within one response.
-  const intent = narration?.intent ?? null;
-  const expectation = narration?.expectation ?? null;
-  if (intent === null && expectation === null && !reviewProposalV2) return fingerprintAgentProposalV1(proposal);
-  const payload = intent === null && expectation === null
-    ? { proposal, reviewProposalV2, version: AGENT_RESPONSE_REVIEW_ADVISORY_DIGEST_VERSION_V1 }
-    : { expectation, intent, proposal, reviewProposalV2: reviewProposalV2 ?? null, version: AGENT_RESPONSE_NARRATION_DIGEST_VERSION_V1 };
-  const bytes = new TextEncoder().encode(canonicalStableJson(payload));
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
-  let actionDigest = '';
-  for (const byte of digest) actionDigest += byte.toString(16).padStart(2, '0');
-  return Object.freeze({ actionDigest });
-}
+export { fingerprintAgentResponseCorrelationV2 };
+export type { AgentResponseNarrationV1 } from '../agent/agentRunProtocol';
 
 /**
  * Readiness is deliberately all-or-nothing: a compatible planning companion
@@ -294,6 +265,26 @@ export type AgentCompanionStreamListener = (event: AgentCompanionStreamEvent) =>
 const NDJSON_CONTENT_TYPE = /^application\/x-ndjson(?:;|$)/i;
 const MAX_AGENT_TURN_STREAM_TOTAL_BYTES = MAX_AGENT_JSON_BYTES + AGENT_TURN_STREAM_MAX_EVENTS * MAX_AGENT_TURN_STREAM_EVENT_BYTES;
 
+/**
+ * Early-exit UTF-8 byte counter, equivalent to `TextEncoder` output length
+ * (a lone surrogate counts as the 3-byte replacement character) without
+ * materializing an encoded copy of every streamed line.
+ */
+function utf8ByteLengthExceeds(text: string, maximum: number): boolean {
+  let bytes = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    const unit = text.charCodeAt(index);
+    if (unit < 0x80) bytes += 1;
+    else if (unit < 0x800) bytes += 2;
+    else if (unit >= 0xd800 && unit <= 0xdbff && index + 1 < text.length && text.charCodeAt(index + 1) >= 0xdc00 && text.charCodeAt(index + 1) <= 0xdfff) {
+      bytes += 4;
+      index += 1;
+    } else bytes += 3;
+    if (bytes > maximum) return true;
+  }
+  return false;
+}
+
 type AgentTurnStreamOutcome =
   | Readonly<{ result: 'proposal'; envelope: unknown; intentFromDeltas: string | null }>
   | Readonly<{ result: 'failure'; code: string }>
@@ -320,7 +311,6 @@ async function consumeAgentTurnStream(
   const cancelReader = () => { void reader.cancel().catch(() => undefined); };
   signal.addEventListener('abort', cancelReader, { once: true });
   const decoder = new TextDecoder();
-  const encoder = new TextEncoder();
   let buffer = '';
   let totalBytes = 0;
   let seq = 0;
@@ -335,7 +325,7 @@ async function consumeAgentTurnStream(
     try { parsedLine = JSON.parse(line); } catch { return false; }
     const event = parseAgentTurnStreamEventV1(parsedLine);
     if (!event || event.seq !== seq + 1) return false;
-    if (event.kind !== 'proposal' && encoder.encode(line).byteLength > MAX_AGENT_TURN_STREAM_EVENT_BYTES) return false;
+    if (event.kind !== 'proposal' && utf8ByteLengthExceeds(line, MAX_AGENT_TURN_STREAM_EVENT_BYTES)) return false;
     seq = event.seq;
     if (event.kind === 'status') {
       if (sawProposal) return false;
@@ -371,12 +361,17 @@ async function consumeAgentTurnStream(
       totalBytes += next.value?.byteLength ?? 0;
       if (totalBytes > MAX_AGENT_TURN_STREAM_TOTAL_BYTES) return violation;
       buffer += decoder.decode(next.value ?? new Uint8Array(), { stream: !next.done });
+      // Walk complete lines with a cursor and compact the buffer once per
+      // chunk; re-slicing the whole buffer per line is quadratic while a large
+      // proposal envelope is still pending.
+      let start = 0;
       let index: number;
-      while ((index = buffer.indexOf('\n')) >= 0) {
-        const line = buffer.slice(0, index);
-        buffer = buffer.slice(index + 1);
+      while ((index = buffer.indexOf('\n', start)) >= 0) {
+        const line = buffer.slice(start, index);
+        start = index + 1;
         if (!consumeLine(line)) return violation;
       }
+      if (start > 0) buffer = buffer.slice(start);
       if (buffer.length > MAX_AGENT_JSON_BYTES) return violation;
       if (next.done) break;
     }

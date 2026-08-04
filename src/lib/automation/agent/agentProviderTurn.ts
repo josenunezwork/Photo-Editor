@@ -4,12 +4,13 @@ import {
   MAX_AGENT_EXPECTATION_BYTES,
   MAX_AGENT_INTENT_CHARS,
   canonicalStableJson,
-  fingerprintAgentProposalV1,
+  fingerprintAgentResponseCorrelationV2,
   parseAgentExpectationV1,
   parseAgentProposalV1,
   parseAgentTurnRequestV1,
   sanitizeAgentIntentV1,
   type AgentProposalV1,
+  type AgentResponseNarrationV1,
   type AgentTurnRequestV1,
   type AgentTurnResponseV1,
 } from './agentRunProtocol';
@@ -42,32 +43,8 @@ import {
 import { automationApiSafeToolName, automationCanonicalToolName } from '../recipe/recipes';
 import { parseAgentSelectRectProposalV2, type AgentSelectRectProposalV2 } from './agentObservationContractV2';
 
-const AGENT_RESPONSE_REVIEW_ADVISORY_DIGEST_VERSION_V1 = 'agent-response-review-advisory-v1' as const;
-const AGENT_RESPONSE_NARRATION_DIGEST_VERSION_V1 = 'agent-response-narration-v1' as const;
-
-interface AgentTurnNarrationV1 { readonly expectation: string | null; readonly intent: string | null; }
-
-async function fingerprintAgentResponseCorrelationV2(
-  proposal: AgentProposalV1,
-  reviewProposalV2: AgentSelectRectProposalV2 | null,
-  narration?: AgentTurnNarrationV1,
-): Promise<Readonly<{ actionDigest: string }>> {
-  // Existing non-spatial, narration-free responses retain their V1 proposal
-  // digest byte for byte. A rectangle advisory and ADR 0009 narration are
-  // display/review-only, but they are response-correlated so neither can be
-  // substituted between the local companion and the human review.
-  const intent = narration?.intent ?? null;
-  const expectation = narration?.expectation ?? null;
-  if (intent === null && expectation === null && !reviewProposalV2) return fingerprintAgentProposalV1(proposal);
-  const payload = intent === null && expectation === null
-    ? { proposal, reviewProposalV2, version: AGENT_RESPONSE_REVIEW_ADVISORY_DIGEST_VERSION_V1 }
-    : { expectation, intent, proposal, reviewProposalV2: reviewProposalV2 ?? null, version: AGENT_RESPONSE_NARRATION_DIGEST_VERSION_V1 };
-  const bytes = new TextEncoder().encode(canonicalStableJson(payload));
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
-  let actionDigest = '';
-  for (const byte of digest) actionDigest += byte.toString(16).padStart(2, '0');
-  return Object.freeze({ actionDigest });
-}
+/** ADR 0009 narration split from a provider call; alias of the shared protocol shape. */
+type AgentTurnNarrationV1 = AgentResponseNarrationV1;
 
 /**
  * Splits ADR 0009 narration out of a provider call before any argument
@@ -654,10 +631,9 @@ function proposalFromNamedArguments(callName: string, callArguments: Record<stri
   return parseAgentProposalV1({ kind: 'tool-call', tool: toolName, args: callArguments });
 }
 
-function proposalFromCall(call: OpenAiAutomationFunctionCall): AgentProposalV1 | null {
-  const extraction = extractCallNarrationV1(call.arguments);
-  if (!extraction) return null;
-  return proposalFromNamedArguments(call.name, extraction.args);
+interface AgentProviderCallAnalysisV1 {
+  readonly extraction: Readonly<{ args: Record<string, unknown>; narration: AgentTurnNarrationV1 }> | null;
+  readonly proposal: AgentProposalV1 | null;
 }
 
 function defaultId(): string {
@@ -677,6 +653,21 @@ export async function runAgentProviderTurnV1(options: AgentProviderTurnOptionsV1
     throw new AgentProviderTurnError('Agent Run route metadata is invalid.');
   }
   const definitions = agentProviderTurnToolDefinitionsForGoalV1(request.goal, request.journal.map((entry) => entry.tool));
+  // Narration extraction and the closed proposal grammar run once per provider
+  // call object; the terminal predicate and the decision callback both receive
+  // the same parsed call and share this cache.
+  const callAnalyses = new WeakMap<OpenAiAutomationFunctionCall, AgentProviderCallAnalysisV1>();
+  const analyzeCall = (call: OpenAiAutomationFunctionCall): AgentProviderCallAnalysisV1 => {
+    const cached = callAnalyses.get(call);
+    if (cached) return cached;
+    const extraction = extractCallNarrationV1(call.arguments);
+    const analysis = Object.freeze({
+      extraction,
+      proposal: extraction ? proposalFromNamedArguments(call.name, extraction.args) : null,
+    });
+    callAnalyses.set(call, analysis);
+    return analysis;
+  };
   let accepted: AgentProposalV1 | null = null;
   let acceptedNarration: AgentTurnNarrationV1 | null = null;
   let reviewProposalV2: AgentSelectRectProposalV2 | null = null;
@@ -685,7 +676,7 @@ export async function runAgentProviderTurnV1(options: AgentProviderTurnOptionsV1
     await runOpenAiAutomationInstruction({
       imageContexts: providerPreview(request),
       instruction: providerInstruction(request),
-      isTerminalFunctionCall: (call) => proposalFromCall(call) !== null,
+      isTerminalFunctionCall: (call) => analyzeCall(call).proposal !== null,
       maxOutputTokens: 4096,
       maxRepairAttempts: 1,
       maxRounds: 2,
@@ -698,26 +689,24 @@ export async function runAgentProviderTurnV1(options: AgentProviderTurnOptionsV1
       terminalFunctionCallDecision: (call) => {
         // Narration is envelope data. Split and validate it once before any
         // grammar (select-rect, Gaussian alias, ordinary proposal) runs.
-        const extraction = extractCallNarrationV1(call.arguments);
+        const { extraction, proposal } = analyzeCall(call);
         if (!extraction) return 'rejected';
-        const strippedCall = { ...call, arguments: extraction.args };
         if (call.name === automationApiSafeToolName('gimpshop.select_rect')) {
           const document = request.observation.summary.document;
-          const proposal = document ? (awaitableSelectRectProposal(extraction.args, document.width, document.height)) : null;
-          if (!proposal) return 'rejected';
-          reviewProposalV2 = proposal; accepted = { kind: 'local-region-review', reasonCode: 'human-choice-required' };
+          const rectProposal = document ? (awaitableSelectRectProposal(extraction.args, document.width, document.height)) : null;
+          if (!rectProposal) return 'rejected';
+          reviewProposalV2 = rectProposal; accepted = { kind: 'local-region-review', reasonCode: 'human-choice-required' };
           acceptedNarration = extraction.narration;
           return 'accepted';
         }
         if (gaussianRepairPending) {
           if (call.name !== automationApiSafeToolName('gimpshop.manage_effect') || !parseAgentManageEffectV1(extraction.args)) return 'rejected';
-          const proposal = proposalFromCall(strippedCall);
           if (!proposal) return 'rejected';
           accepted = proposal;
           acceptedNarration = extraction.narration;
           return 'accepted';
         }
-        if (isRepairableGaussianAlias(strippedCall, request)) {
+        if (isRepairableGaussianAlias({ ...call, arguments: extraction.args }, request)) {
           gaussianRepairPending = true;
           const rejection = classifyAgentProviderRejectionV1('gaussian-alias-mismatch');
           return { correctionInstruction: rejection.correctionInstruction!, retryableInvalidResult: Object.freeze({ code: rejection.code }), stateless: true };
@@ -725,7 +714,6 @@ export async function runAgentProviderTurnV1(options: AgentProviderTurnOptionsV1
         if (call.name === automationApiSafeToolName('gimpshop.manage_effect') && !parseAgentManageEffectV1(extraction.args)) {
           return 'rejected';
         }
-        const proposal = proposalFromCall(strippedCall);
         if (!proposal) return 'rejected';
         accepted = proposal;
         acceptedNarration = extraction.narration;

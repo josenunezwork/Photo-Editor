@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   AGENT_RUN_PROFILE, AGENT_RUN_PROTOCOL_VERSION, MAX_AGENT_EXPECTATION_BYTES, MAX_AGENT_INTENT_CHARS, MAX_AGENT_MUTATIONS, MAX_AGENT_OPERATOR_FEEDBACK_CHARS, MAX_AGENT_TURNS, MAX_AGENT_VISUAL_OBSERVATIONS, canonicalStableJson, fingerprintAgentObservationV1,
-  agentJournalHasPostMutationVisualEvidenceV1,
+  agentJournalHasPostMutationVisualEvidenceV1, fingerprintAgentResponseCorrelationV2,
   parseAgentExpectationV1, parseAgentImageInspectionResultV1, parseAgentOperatorFeedbackV1, parseAgentProposalV1, parseAgentTurnRequestV1, parseAgentTurnResponseV1, proposalConsumesMutationV1,
   proposalConsumesVisualBudgetV1, sanitizeAgentIntentV1,
 } from './agentRunProtocol';
@@ -9,6 +9,7 @@ import {
 const hash = 'a'.repeat(64);
 const observation = { localBinding: { documentId: 'local-doc-1', revision: 4, width: 640, height: 480 }, observationDigest: hash, commandCatalogGeneration: 'b'.repeat(64), summary: { document: { width: 640, height: 480, revision: 4 }, activeLayer: { type: 'raster', visible: true, locked: false, effectCount: 1, maskCount: 0, styleCount: 0 }, selection: null, structure: { layerCount: 2, groupCount: 0, visibleLayerCount: 2 } } };
 const request = { version: AGENT_RUN_PROTOCOL_VERSION, runId: 'run-1', turn: 1, goal: 'Improve contrast', budget: { maxTurns: MAX_AGENT_TURNS, maxMutations: MAX_AGENT_MUTATIONS, maxVisualObservations: MAX_AGENT_VISUAL_OBSERVATIONS }, observation, journal: [], allowRemoteContent: true };
+const turnResponse = (overrides: Record<string, unknown> = {}) => ({ version: AGENT_RUN_PROTOCOL_VERSION, runId: 'run-1', turn: 1, model: 'gemini', profile: AGENT_RUN_PROFILE, proposal: { kind: 'finish', outcomeCode: 'completed' }, actionId: 'action-1', actionDigest: hash, basedOnObservationDigest: 'b'.repeat(64), ...overrides });
 
 describe('agent run protocol', () => {
   it('allows one initial preview plus fresh review for each permitted mutation', () => {
@@ -118,7 +119,7 @@ describe('agent run protocol', () => {
       expect(parseAgentTurnRequestV1(request)).not.toBeNull();
       const mutation = { turn: 1, actionId: 'mutation', kind: 'execution', tool: 'gimpshop.apply_recipe', outcome: 'ok', sideEffect: 'mutation', revisionBefore: 4, revisionAfter: 5, summaryCode: 'executed', errorCode: null } as const;
       expect(agentJournalHasPostMutationVisualEvidenceV1([mutation])).toBe(false);
-      const nestedLocalId = { version: AGENT_RUN_PROTOCOL_VERSION, runId: 'run-1', turn: 1, model: 'gemini', profile: AGENT_RUN_PROFILE, proposal: { kind: 'tool-call', tool: 'gimpshop.set_layer_properties', args: { layer: 'local-doc-1', visible: false } }, actionId: 'action-1', actionDigest: hash, basedOnObservationDigest: 'b'.repeat(64) };
+      const nestedLocalId = turnResponse({ proposal: { kind: 'tool-call', tool: 'gimpshop.set_layer_properties', args: { layer: 'local-doc-1', visible: false } } });
       expect(parseAgentTurnResponseV1(nestedLocalId, 'local-doc-1')).toBeNull();
     } finally {
       for (let index = 0; index < arrayMethods.length; index += 1) { const original = originals[index]; if (original) Object.defineProperty(Array.prototype, arrayMethods[index]!, original); else Reflect.deleteProperty(Array.prototype, arrayMethods[index]!); }
@@ -266,7 +267,7 @@ describe('agent run protocol', () => {
     expect(parseAgentTurnRequestV1(request)?.operatorFeedback).toBeUndefined();
   });
   it('accepts only canonical sanitized narration on a turn response', () => {
-    const response = { version: AGENT_RUN_PROTOCOL_VERSION, runId: 'run-1', turn: 1, model: 'gemini', profile: AGENT_RUN_PROFILE, proposal: { kind: 'finish', outcomeCode: 'completed' }, actionId: 'action-1', actionDigest: hash, basedOnObservationDigest: 'b'.repeat(64) };
+    const response = turnResponse();
     expect(parseAgentTurnResponseV1({ ...response, intent: 'Check contrast before finishing' })?.intent).toBe('Check contrast before finishing');
     expect(parseAgentTurnResponseV1({ ...response, intent: ' padded ' })).toBeNull();
     expect(parseAgentTurnResponseV1({ ...response, intent: 'bidi\u202etext' })).toBeNull();
@@ -276,13 +277,24 @@ describe('agent run protocol', () => {
     expect(parseAgentTurnResponseV1({ ...response, intent: 'local-doc-1' }, 'local-doc-1')).toBeNull();
     expect(parseAgentTurnResponseV1(response)?.intent).toBeUndefined();
   });
+  it('pins every response-correlation digest domain byte for byte', async () => {
+    const finish = { kind: 'finish', outcomeCode: 'completed' } as const;
+    const review = { kind: 'local-region-review', reasonCode: 'human-choice-required' } as const;
+    const narration = { expectation: '{"revisionDelta":0}', intent: 'Finish: the requested edit is verified' };
+    const rect = { disposition: 'local-region-review-required' as const, rect: { height: 24, width: 32, x: 8, y: 8 }, version: 'agent-select-rect-v2' as const };
+    // Narration-free, non-spatial responses keep the plain V1 proposal digest.
+    expect((await fingerprintAgentResponseCorrelationV2(finish)).actionDigest).toBe('b6d2473d34318528667fd6c3ba8d63eb132244c657a5b6fd2f24a9ae89bc60c2');
+    expect((await fingerprintAgentResponseCorrelationV2(finish, undefined, narration)).actionDigest).toBe('10e3eb382187ac0e0639436b931562f7d8a6ad55f557ba0fcbcf1409037b8378');
+    expect((await fingerprintAgentResponseCorrelationV2(review, rect)).actionDigest).toBe('27177e8189adbc6317e89a87d3699535aa4a6353145aa6b66bed7a50809f798d');
+    expect((await fingerprintAgentResponseCorrelationV2(review, rect, narration)).actionDigest).toBe('29c60168ef8177aad8c5acedc4d12b0bfa79c680213c7919c3893d943730bfe2');
+  });
   it('rejects narration keys inside executable tool-call arguments', () => {
     expect(parseAgentProposalV1({ kind: 'tool-call', tool: 'gimpshop.manage_selection', args: { operation: 'select-all', intent: 'select everything' } })).toBeNull();
     expect(parseAgentProposalV1({ kind: 'tool-call', tool: 'gimpshop.get_status', args: { expectation: '{"ok":true}' } })).toBeNull();
     expect(parseAgentProposalV1({ kind: 'tool-call', tool: 'gimpshop.apply_recipe', args: { steps: [{ action: 'denoise', type: 'apply-photo-action', intent: 'smuggled' }] } })).toBeNull();
   });
   it('never accepts a response that echoes the local document id', () => {
-    const response = { version: AGENT_RUN_PROTOCOL_VERSION, runId: 'run-1', turn: 1, model: 'gemini', profile: AGENT_RUN_PROFILE, proposal: { kind: 'finish', outcomeCode: 'completed' }, actionId: 'action-1', actionDigest: hash, basedOnObservationDigest: 'b'.repeat(64) };
+    const response = turnResponse();
     expect(parseAgentTurnResponseV1(response, 'local-doc-1')).not.toBeNull();
     expect(parseAgentTurnResponseV1({ ...response, model: 'local-doc-1' }, 'local-doc-1')).toBeNull();
     expect(parseAgentTurnResponseV1(response, 'a')).not.toBeNull();

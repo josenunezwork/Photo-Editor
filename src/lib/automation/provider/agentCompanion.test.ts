@@ -207,7 +207,11 @@ describe('Agent Run local companion browser boundary', () => {
     });
     await expect(attempt(response({ actionDigest: hash('f') }))).rejects.toMatchObject({ code: 'invalid-response' });
     await expect(attempt(response({ model: 'gemini-3.5-flash-lite' }))).rejects.toMatchObject({ code: 'invalid-response' });
-    await expect(attempt(response())).resolves.toMatchObject({ actionDigest: FINISH_ACTION_DIGEST, model: 'gemini-3.6-flash' });
+    // A narration-free proposal stays on the established byte-identical V1 digest.
+    const received = await attempt(response());
+    expect(received).toMatchObject({ actionDigest: FINISH_ACTION_DIGEST, model: 'gemini-3.6-flash' });
+    expect('intent' in received).toBe(false);
+    expect('expectation' in received).toBe(false);
   });
 
   it('accepts canonical ADR 0009 narration only when the narration-domain digest binds it', async () => {
@@ -222,15 +226,6 @@ describe('Agent Run local companion browser boundary', () => {
     // The same narration atop the narration-free V1 digest is a substitution.
     await expect(attempt({ expectation: narration.expectation, intent: narration.intent })).rejects.toMatchObject({ code: 'invalid-response' });
     await expect(attempt({ actionDigest, intent: narration.intent })).rejects.toMatchObject({ code: 'invalid-response' });
-  });
-
-  it('keeps a narration-free proposal on the established byte-identical V1 digest', async () => {
-    const received = await requestAgentCompanionTurn(request, {
-      documentRef, fetcher: async () => new Response(JSON.stringify({ proposal: response() })), locationRef,
-    });
-    expect(received.actionDigest).toBe(FINISH_ACTION_DIGEST);
-    expect('intent' in received).toBe(false);
-    expect('expectation' in received).toBe(false);
   });
 
   it('rejects oversized, dirty, and non-canonical narration fail-closed at the browser boundary', async () => {
