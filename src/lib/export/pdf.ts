@@ -1,6 +1,7 @@
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 
 import type { PixelBuffer } from './encode';
+import type { NormalizedExportMetadata } from './metadata';
 
 export interface PdfJpegImage {
   kind: 'jpeg';
@@ -24,6 +25,8 @@ export interface EncodePdfOptions {
    * browser without CompressionStream and emits valid unfiltered raw streams.
    */
   compressor?: PdfStreamCompressor | null;
+  /** Optional, explicit document information; no dates or device data are inferred. */
+  metadata?: NormalizedExportMetadata | null;
 }
 
 interface PdfStream {
@@ -72,6 +75,22 @@ function jpegLooksValid(bytes: Uint8Array): boolean {
     && bytes[1] === 0xd8
     && bytes[bytes.byteLength - 2] === 0xff
     && bytes[bytes.byteLength - 1] === 0xd9;
+}
+
+function pdfUtf16Hex(value: string): string {
+  let hex = 'FEFF';
+  for (let index = 0; index < value.length; index += 1) {
+    hex += value.charCodeAt(index).toString(16).padStart(4, '0').toUpperCase();
+  }
+  return '<' + hex + '>';
+}
+
+function pdfInfoDictionary(metadata: NormalizedExportMetadata): string | null {
+  const entries: string[] = [];
+  if (metadata.author) entries.push('/Author ' + pdfUtf16Hex(metadata.author));
+  if (metadata.description) entries.push('/Subject ' + pdfUtf16Hex(metadata.description));
+  if (metadata.copyright) entries.push('/Copyright ' + pdfUtf16Hex(metadata.copyright));
+  return entries.length > 0 ? '<< ' + entries.join(' ') + ' >>' : null;
 }
 
 function splitRgba(pixels: PixelBuffer): { alpha: Uint8Array | null; rgb: Uint8Array } {
@@ -215,6 +234,12 @@ export async function encodePdf(image: PdfImage, options: EncodePdfOptions = {})
     ));
   }
 
+  const infoDictionary = options.metadata ? pdfInfoDictionary(options.metadata) : null;
+  const infoObjectNumber = infoDictionary ? objects.length + 1 : null;
+  if (infoDictionary && infoObjectNumber) {
+    objects.push(indirectObject(infoObjectNumber, [ascii(infoDictionary)]));
+  }
+
   const chunks: Uint8Array[] = [
     ascii('%PDF-1.7\n%'),
     Uint8Array.from([0xe2, 0xe3, 0xcf, 0xd3, 0x0a]),
@@ -241,7 +266,9 @@ export async function encodePdf(image: PdfImage, options: EncodePdfOptions = {})
   ].join('');
   const trailer = 'trailer\n<< /Size '
     + (objects.length + 1).toString()
-    + ' /Root 1 0 R >>\nstartxref\n'
+    + ' /Root 1 0 R'
+    + (infoObjectNumber ? ' /Info ' + infoObjectNumber.toString() + ' 0 R' : '')
+    + ' >>\nstartxref\n'
     + xrefOffset.toString()
     + '\n%%EOF\n';
 

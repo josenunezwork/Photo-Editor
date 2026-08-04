@@ -12,6 +12,7 @@ import { cropToSelectionSummary } from '@/lib/cropToSelection';
 import { canvasResizeSummary, imageScaleSummary } from '@/lib/dimensions';
 import { editorHandoffDownloadFilename, editorHandoffFallbackMeta, editorHandoffLauncherMeta, editorHandoffPayload } from '@/lib/editorHandoff';
 import { exportExtension, saveTextFile, type ExportFormat } from '@/lib/export/encode';
+import type { ExportMetadata } from '@/lib/export/metadata';
 import { type ExportDownloadTarget } from '@/lib/export/workspace';
 import { flattenImageSummary } from '@/lib/flattenImage';
 import { effectComparisonControlMeta } from '@/lib/effectComparison';
@@ -2949,7 +2950,11 @@ export function MenuBar() {
     setNewDialogOpen(false);
   };
 
-  const submitExport = async (targets: ExportDownloadTarget[], scope: ExportScope) => {
+  const submitExport = async (
+    targets: ExportDownloadTarget[],
+    scope: ExportScope,
+    metadata: ExportMetadata | undefined,
+  ) => {
     if (!actions) {
       throw new Error('The canvas export engine is still starting. Try again in a moment.');
     }
@@ -2959,10 +2964,11 @@ export function MenuBar() {
       : exportBackground;
 
     for (const target of targets) {
-      await actions.exportComposite({
+      await actions.exportCompositeWithMetadata({
         background,
         fileName: target.fileName,
         format: exportFormat,
+        ...(metadata ? { metadata } : {}),
         quality: exportQuality,
         scale: target.scale,
         scope,

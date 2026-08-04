@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { PixelBuffer } from './encode';
+import { exportMetadataXmp, normalizeExportMetadata } from './metadata';
 import { encodeTiff, packBitsEncodeRow } from './tiff';
 
 /** Minimal PackBits decoder used only to prove the encoder round-trips. */
@@ -95,6 +96,19 @@ function parseTiff(bytes: Uint8Array): ParsedTiff {
 function decodeStripToPixels(bytes: Uint8Array, parsed: ParsedTiff): Uint8Array {
   const strip = bytes.subarray(parsed.stripOffset, parsed.stripOffset + parsed.stripByteCount);
   return parsed.compression === 32773 ? packBitsDecode(strip) : Uint8Array.from(strip);
+}
+
+function tagBytes(bytes: Uint8Array, parsed: ParsedTiff, tagNumber: number): Uint8Array {
+  const tag = parsed.tags.get(tagNumber);
+  if (!tag) return new Uint8Array();
+  const bytesPerValue = tag.type === 3 ? 2 : tag.type === 4 ? 4 : 1;
+  const byteLength = tag.count * bytesPerValue;
+  if (byteLength <= 4) {
+    const entryIndex = [...parsed.tags.keys()].indexOf(tagNumber);
+    const entryOffset = parsed.ifdOffset + 2 + entryIndex * 12;
+    return bytes.slice(entryOffset + 8, entryOffset + 8 + byteLength);
+  }
+  return bytes.slice(tag.valueOffset, tag.valueOffset + byteLength);
 }
 
 function makePixels(width: number, height: number, fill: (index: number) => number): PixelBuffer {
@@ -215,6 +229,46 @@ describe('encodeTiff', () => {
 
     const decoded = decodeStripToPixels(packed, parseTiff(packed));
     expect(Array.from(decoded)).toEqual(Array.from(pixels.data));
+  });
+
+  it('writes baseline ASCII description, artist, copyright, and exact UTF-8 XMP tags', () => {
+    const pixels = makePixels(2, 1, (index) => index * 7);
+    const values = normalizeExportMetadata({
+      author: 'Jane Smith',
+      copyright: 'Copyright 2026 Jane Smith',
+      description: 'Blue and gold proof',
+    });
+    expect(values).not.toBeNull();
+    const xmp = new TextEncoder().encode(exportMetadataXmp(values!));
+    const bytes = encodeTiff(pixels, { compression: 'none', metadata: { values: values!, xmp } });
+    const parsed = parseTiff(bytes);
+
+    expect([...parsed.tags.keys()]).toEqual([256, 257, 258, 259, 262, 270, 273, 277, 278, 279, 315, 338, 700, 33_432]);
+    expect(new TextDecoder().decode(tagBytes(bytes, parsed, 270))).toBe('Blue and gold proof\0');
+    expect(new TextDecoder().decode(tagBytes(bytes, parsed, 315))).toBe('Jane Smith\0');
+    expect(new TextDecoder().decode(tagBytes(bytes, parsed, 33_432))).toBe('Copyright 2026 Jane Smith\0');
+    expect(Array.from(tagBytes(bytes, parsed, 700))).toEqual(Array.from(xmp));
+    expect(Array.from(decodeStripToPixels(bytes, parsed))).toEqual(Array.from(pixels.data));
+  });
+
+  it('keeps Unicode exact in XMP without mislabeling UTF-8 as baseline ASCII', () => {
+    const pixels = makePixels(1, 1, (index) => index * 5);
+    const values = normalizeExportMetadata({ author: 'José Núñez', description: 'Résumé proof' });
+    expect(values).not.toBeNull();
+    const xmp = new TextEncoder().encode(exportMetadataXmp(values!));
+    const bytes = encodeTiff(pixels, { metadata: { values: values!, xmp } });
+    const parsed = parseTiff(bytes);
+
+    expect(parsed.tags.has(315)).toBe(false);
+    expect(parsed.tags.has(270)).toBe(false);
+    expect(new TextDecoder().decode(tagBytes(bytes, parsed, 700))).toContain('José Núñez');
+    expect(new TextDecoder().decode(tagBytes(bytes, parsed, 700))).toContain('Résumé proof');
+  });
+
+  it('keeps metadata-free output byte-identical to the original ten-tag layout', () => {
+    const pixels = makePixels(3, 2, (index) => index * 11);
+    expect(Array.from(encodeTiff(pixels))).toEqual(Array.from(encodeTiff(pixels, { metadata: null })));
+    expect(parseTiff(encodeTiff(pixels)).tagCount).toBe(10);
   });
 
   it('rejects a pixel buffer whose length does not match its dimensions', () => {

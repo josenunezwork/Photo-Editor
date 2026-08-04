@@ -13,6 +13,14 @@ import {
 } from './encode';
 
 const TEST_JPEG = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x04, 0x01, 0x02, 0xff, 0xd9]);
+const TEST_PNG = Uint8Array.from([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+  0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+  0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+  0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4, 0x89,
+  0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44,
+  0xae, 0x42, 0x60, 0x82,
+]);
 
 function byteSequenceOffset(haystack: Uint8Array, needle: Uint8Array, start = 0): number {
   outer: for (let offset = start; offset <= haystack.byteLength - needle.byteLength; offset += 1) {
@@ -46,7 +54,7 @@ interface MockCanvasRecord {
   context: OffscreenCanvasRenderingContext2D;
 }
 
-function installPdfCanvasMocks(scaledPixels: Uint8ClampedArray): {
+function installCanvasMocks(scaledPixels: Uint8ClampedArray, encodedBytes = TEST_JPEG): {
   convertCalls: Array<{ quality: number | undefined; type: string | undefined }>;
   records: MockCanvasRecord[];
 } {
@@ -87,7 +95,7 @@ function installPdfCanvasMocks(scaledPixels: Uint8ClampedArray): {
 
     async convertToBlob(options?: ImageEncodeOptions): Promise<Blob> {
       convertCalls.push({ quality: options?.quality, type: options?.type });
-      return new Blob([TEST_JPEG], { type: options?.type ?? 'image/jpeg' });
+      return new Blob([encodedBytes], { type: options?.type ?? 'image/jpeg' });
     }
   }
 
@@ -161,7 +169,7 @@ describe('encodePixelsToBlob PDF browser integration', () => {
   });
 
   it('flattens, scales, and JPEG-encodes an opaque PDF exactly once at the chosen quality', async () => {
-    const mocks = installPdfCanvasMocks(new Uint8ClampedArray(4 * 2 * 4));
+    const mocks = installCanvasMocks(new Uint8ClampedArray(4 * 2 * 4));
     const blob = await encodePixelsToBlob({
       data: Uint8Array.from([
         200, 100, 50, 128,
@@ -196,7 +204,7 @@ describe('encodePixelsToBlob PDF browser integration', () => {
       1, 2, 3, 255, 4, 5, 6, 192, 7, 8, 9, 128, 10, 11, 12, 64,
       13, 14, 15, 32, 16, 17, 18, 16, 19, 20, 21, 8, 22, 23, 24, 0,
     ]);
-    const mocks = installPdfCanvasMocks(scaled);
+    const mocks = installCanvasMocks(scaled);
     const blob = await encodePixelsToBlob({
       data: Uint8Array.from([1, 2, 3, 255, 22, 23, 24, 0]),
       height: 1,
@@ -212,6 +220,56 @@ describe('encodePixelsToBlob PDF browser integration', () => {
     expect(mocks.convertCalls).toEqual([]);
     expect(mocks.records.map((record) => record.alpha)).toEqual([true, true]);
     expect(mocks.records.map((record) => [record.canvas.width, record.canvas.height])).toEqual([[2, 1], [4, 2]]);
+  });
+});
+
+describe('encodePixelsToBlob metadata integration', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('embeds PNG iTXt and JPEG XMP after the browser encoder returns', async () => {
+    installCanvasMocks(new Uint8ClampedArray(4), TEST_PNG);
+    const png = await encodePixelsToBlob({
+      data: Uint8Array.from([1, 2, 3, 255]),
+      height: 1,
+      width: 1,
+    }, { format: 'png', metadata: { author: 'José' } });
+    expect(await png.text()).toContain('Author\0\0\0\0\0José');
+
+    vi.unstubAllGlobals();
+    installCanvasMocks(new Uint8ClampedArray(4));
+    const jpeg = await encodePixelsToBlob({
+      data: Uint8Array.from([1, 2, 3, 255]),
+      height: 1,
+      width: 1,
+    }, { format: 'jpeg', metadata: { copyright: '© 2026' }, quality: 0.75 });
+    expect(await jpeg.text()).toContain('http://ns.adobe.com/xap/1.0/\0');
+    expect(await jpeg.text()).toContain('© 2026');
+  });
+
+  it('embeds TIFF XMP and PDF Info through their native writers', async () => {
+    const pixels = { data: Uint8Array.from([10, 20, 30, 255]), height: 1, width: 1 };
+    const tiff = await encodePixelsToBlob(pixels, { format: 'tiff', metadata: { author: 'José' } });
+    expect(await tiff.text()).toContain('José');
+
+    const pdf = await encodePixelsToBlob(pixels, { format: 'pdf', metadata: { author: 'José' } });
+    expect(await pdf.text()).toMatch(/\/Info 6 0 R/);
+    expect(await pdf.text()).toMatch(/\/Author <FEFF/);
+  });
+
+  it('fails before browser encoding for non-empty unsupported metadata but accepts blank fields', async () => {
+    const pixels = { data: Uint8Array.from([10, 20, 30, 255]), height: 1, width: 1 };
+    for (const format of ['webp', 'avif', 'bmp'] as const) {
+      await expect(encodePixelsToBlob(pixels, { format, metadata: { author: 'Jane' } }))
+        .rejects.toThrow(/does not carry copyright metadata/i);
+    }
+
+    const baseline = await encodePixelsToBlob(pixels, { format: 'bmp' });
+    const blank = await encodePixelsToBlob(pixels, { format: 'bmp', metadata: { author: ' ' } });
+    expect(Array.from(new Uint8Array(await blank.arrayBuffer()))).toEqual(
+      Array.from(new Uint8Array(await baseline.arrayBuffer())),
+    );
   });
 });
 

@@ -95,6 +95,22 @@ Per-format handling (byte-splicing; each needs its own test):
 The last point is the one that makes this chunk worth doing properly: silently discarding a
 copyright the user typed is worse than not offering the field.
 
+> **DEVIATION (implementation, 2026-08-04):** The encoder type is
+> `EncodeOptions`, not `ExportOptions`, and adding metadata there alone would not
+> reach a real download. A3 therefore adds a human-UI-only canvas export request
+> in `CanvasActionsContext.tsx` and the existing `CanvasView.tsx` export path,
+> while leaving automation's `ExportRequest`, format allowlists, receipts, and
+> reviewed authority unchanged; no clipboard path is touched. JPEG XMP is placed
+> after leading APP0/APP14/Exif segments so identification and Exif markers remain
+> first, rather than literally inserting immediately after SOI. TIFF's baseline ASCII tags
+> cannot losslessly hold arbitrary Unicode, so exact UTF-8 values are carried in
+> XMP tag 700 and legacy ImageDescription/Artist/Copyright tags are also emitted
+> when their respective value is 7-bit ASCII. Description maps to TIFF tag 270.
+> The preflight claim of no `exif|xmp` matches under `src/lib` was also too broad:
+> generated-reference validation recognizes metadata but no existing export path
+> writes it. These changes preserve byte-exact metadata and keep unsupported
+> formats fail-closed without broadening agent authority.
+
 ## File ownership
 
 `src/lib/export/**`, `src/ui/dialogs/ExportDialog.tsx`, and the export rows of

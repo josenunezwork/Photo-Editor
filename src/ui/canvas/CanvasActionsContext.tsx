@@ -1,6 +1,7 @@
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
 
 import type { EffectSoloTarget } from '@/lib/effectSoloPreview';
+import type { ExportMetadata } from '@/lib/export/metadata';
 import type { BlendMode } from '@/model/types';
 import type { LookPresetPreviewRequest } from '@/lib/lookPresetPreview';
 import type { DocumentTabSummary } from '@/lib/documentTabs';
@@ -66,6 +67,11 @@ export interface NewDocumentRequest {
   height: number;
   dpi: number;
   fill: NewDocumentFill;
+}
+
+/** Human-authored export content; intentionally absent from AutomationCanvasActions. */
+export interface InteractiveExportRequest extends ExportRequest {
+  metadata?: ExportMetadata;
 }
 
 /**
@@ -164,6 +170,7 @@ export interface CanvasActions extends AutomationCanvasActions {
   exportFlattenedOpenRaster: (fileName?: string) => Promise<void>;
   exportPhotoshop: (fileName?: string) => Promise<void>;
   exportComposite: (request: ExportRequest) => Promise<void>;
+  exportCompositeWithMetadata: (request: InteractiveExportRequest) => Promise<void>;
   prepareReviewedExport: (request: ReviewedExportPreparationRequest) => Promise<PreparedReviewedExport | null>;
   downloadPreparedExport: (handle: string, beforeDownload?: () => Promise<void>) => Promise<ReviewedExportDownloadResult>;
   discardPreparedExport: (handle: string) => void;

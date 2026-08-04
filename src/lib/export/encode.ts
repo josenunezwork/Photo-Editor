@@ -2,6 +2,7 @@ import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 
 import { encodeBmp } from './bmp';
 import { encodeTiff } from './tiff';
+import type { ExportMetadata, NormalizedExportMetadata } from './metadata';
 
 export type ExportFormat = 'png' | 'jpeg' | 'webp' | 'avif' | 'tiff' | 'bmp' | 'pdf';
 
@@ -13,6 +14,8 @@ export interface PixelBuffer {
 
 export interface EncodeOptions {
   format: ExportFormat;
+  /** Explicit authoring metadata. Empty fields emit no metadata container. */
+  metadata?: ExportMetadata;
   quality?: number;
   matte?: readonly [number, number, number];
   /** Output scale factor relative to the source pixels (1 = native). */
@@ -158,12 +161,70 @@ export async function isAvifExportSupported(): Promise<boolean> {
   return avifExportSupportProbe;
 }
 
+async function resolveExportMetadata(
+  format: ExportFormat,
+  metadata: ExportMetadata | undefined,
+): Promise<NormalizedExportMetadata | null> {
+  if (metadata === undefined) {
+    return null;
+  }
+
+  const metadataModule = await import('./metadata');
+  const normalized = metadataModule.normalizeExportMetadata(metadata);
+  if (normalized && !metadataModule.formatCarriesExportMetadata(format)) {
+    const label = format === 'jpeg' ? 'JPEG' : format.toUpperCase();
+    throw new Error(label + ' export does not carry copyright metadata.');
+  }
+  return normalized;
+}
+
+async function encodeTiffExport(
+  pixels: PixelBuffer,
+  metadata: NormalizedExportMetadata | null,
+): Promise<Uint8Array> {
+  if (!metadata) {
+    return encodeTiff(pixels);
+  }
+
+  const { exportMetadataXmp } = await import('./metadata');
+  return encodeTiff(pixels, {
+    metadata: {
+      values: metadata,
+      xmp: new TextEncoder().encode(exportMetadataXmp(metadata)),
+    },
+  });
+}
+
+async function embedBrowserExportMetadata(
+  blob: Blob,
+  format: ExportFormat,
+  metadata: NormalizedExportMetadata | null,
+): Promise<Blob> {
+  if (!metadata) {
+    return blob;
+  }
+
+  const metadataModule = await import('./metadata');
+  const source = new Uint8Array(await blob.arrayBuffer());
+  const bytes = format === 'png'
+    ? metadataModule.embedPngExportMetadata(source, metadata)
+    : format === 'jpeg'
+      ? metadataModule.embedJpegExportMetadata(source, metadata)
+      : null;
+  if (!bytes) {
+    throw new Error('The selected export format cannot embed copyright metadata.');
+  }
+  return new Blob([uint8ArrayToArrayBuffer(bytes)], { type: exportMimeType(format) });
+}
+
 export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOptions): Promise<Blob> {
   const expectedLength = checkedRgba8BufferByteLength(pixels.width, pixels.height, 'Export image');
 
   if (pixels.data.byteLength !== expectedLength) {
     throw new Error('Pixel buffer size does not match export dimensions.');
   }
+
+  const metadata = await resolveExportMetadata(options.format, options.metadata);
 
   const flatten = options.format === 'jpeg' || options.format === 'bmp' || options.flattenAlpha === true;
   const mimeType = exportMimeType(options.format);
@@ -195,7 +256,7 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
       height: targetHeight,
       kind: 'jpeg',
       width: targetWidth,
-    });
+    }, { metadata });
     return new Blob([uint8ArrayToArrayBuffer(bytes)], { type: mimeType });
   }
 
@@ -209,7 +270,7 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
       height: pixels.height,
       data: new Uint8Array(sourceData),
     };
-    const bytes = options.format === 'bmp' ? encodeBmp(writerPixels) : encodeTiff(writerPixels);
+    const bytes = options.format === 'bmp' ? encodeBmp(writerPixels) : await encodeTiffExport(writerPixels, metadata);
     return new Blob([uint8ArrayToArrayBuffer(bytes)], { type: mimeType });
   }
 
@@ -222,7 +283,7 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
         height: pixels.height,
         width: pixels.width,
       },
-    });
+    }, { metadata });
     return new Blob([uint8ArrayToArrayBuffer(bytes)], { type: mimeType });
   }
 
@@ -233,14 +294,14 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
     // The source pixels (already flattened onto the matte when required) are
     // scaled through a canvas so we hand the writer the final target buffer.
     const writerPixels = rasterizeScaledRgba8(imageData, targetWidth, targetHeight, alpha);
-    const bytes = options.format === 'bmp' ? encodeBmp(writerPixels) : encodeTiff(writerPixels);
+    const bytes = options.format === 'bmp' ? encodeBmp(writerPixels) : await encodeTiffExport(writerPixels, metadata);
     return new Blob([uint8ArrayToArrayBuffer(bytes)], { type: mimeType });
   }
 
   if (options.format === 'pdf') {
     const { encodePdf } = await import('./pdf');
     const writerPixels = rasterizeScaledRgba8(imageData, targetWidth, targetHeight, true);
-    const bytes = await encodePdf({ kind: 'rgba', pixels: writerPixels });
+    const bytes = await encodePdf({ kind: 'rgba', pixels: writerPixels }, { metadata });
     return new Blob([uint8ArrayToArrayBuffer(bytes)], { type: mimeType });
   }
 
@@ -255,7 +316,11 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
     sourceContext.putImageData(imageData, 0, 0);
 
     if (!scaling) {
-      return source.convertToBlob({ type: mimeType, quality });
+      return embedBrowserExportMetadata(
+        await source.convertToBlob({ type: mimeType, quality }),
+        options.format,
+        metadata,
+      );
     }
 
     const target = new OffscreenCanvas(targetWidth, targetHeight);
@@ -268,7 +333,11 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
     targetContext.imageSmoothingEnabled = true;
     targetContext.imageSmoothingQuality = 'high';
     targetContext.drawImage(source, 0, 0, targetWidth, targetHeight);
-    return target.convertToBlob({ type: mimeType, quality });
+    return embedBrowserExportMetadata(
+      await target.convertToBlob({ type: mimeType, quality }),
+      options.format,
+      metadata,
+    );
   }
 
   const source = document.createElement('canvas');
@@ -300,7 +369,7 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
     encodeCanvas = target;
   }
 
-  return new Promise<Blob>((resolve, reject) => {
+  const encoded = await new Promise<Blob>((resolve, reject) => {
     encodeCanvas.toBlob(
       (blob) => {
         if (blob) {
@@ -313,6 +382,7 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
       quality,
     );
   });
+  return embedBrowserExportMetadata(encoded, options.format, metadata);
 }
 
 /** Copy an image blob to the system clipboard. Throws if the browser lacks async-clipboard image support. */
