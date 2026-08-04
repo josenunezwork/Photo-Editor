@@ -2734,6 +2734,9 @@ export function MenuBar() {
       const automation = editorCommandAutomationMeta(menu.label, title, {
         id: item.commandId,
         requiresInput: menuItemRequiresInput(item.opensDialog, title, visibleDialogCommandTitles),
+        // Declared at the definition site above when the command is destructive
+        // or externally visible; undeclared items fall back to title inference.
+        ...(item.sideEffect ? { sideEffect: item.sideEffect } : {}),
       });
 
       paletteCommands.push({

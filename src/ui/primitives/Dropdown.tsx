@@ -3,6 +3,8 @@ import type { ReactNode } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Check, ChevronRight } from 'lucide-react';
 
+import type { EditorCommandSideEffect } from '@/lib/automation/recipe/editorCommands';
+
 import { Tooltip } from './Tooltip';
 import { dropdownItemDisabledMeta } from './dropdownMeta';
 
@@ -18,6 +20,14 @@ export interface DropdownItem {
   /** Marks a command that opens a dialog/input surface. Drives the palette's
    * requiresInput flag; the trailing '…' on the label is purely cosmetic. */
   opensDialog?: boolean;
+  /**
+   * The command's automation side-effect class, declared here rather than
+   * guessed from `label`. Required for anything destructive or externally
+   * visible: those classes drive `requiresConfirmation`, and a label rename
+   * must never be able to move a command out of one. Omit it only for the
+   * broad view/reversible-edit body of the menu, which falls back to inference.
+   */
+  sideEffect?: EditorCommandSideEffect;
   onSelect?: () => unknown | Promise<unknown>;
 }
 
