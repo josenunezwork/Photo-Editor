@@ -1,0 +1,278 @@
+// @vitest-environment jsdom
+//
+// The editor-command catalog's pin test.
+//
+// Command ids are a fingerprint: saved recipes, procedures, and agent
+// transcripts reference them by string, and `sideEffect` decides
+// `requiresConfirmation` — the only gate between an agent and a destructive or
+// externally-visible command. Both used to be *derived* from the English menu
+// title, so a label rename could silently re-key a command or downgrade its
+// danger class with nothing failing.
+//
+// This test renders the real `MenuBar` on a fixed baseline surface, reads the
+// commands it registers, and asserts they still match
+// `editorCommandCatalogPin.ts` byte for byte. Any refactor of the inference or
+// of the menu definitions must keep this green.
+import { cleanup, render } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import type { EditorCommandSource } from '@/lib/automation/recipe/editorCommands';
+
+type TestDropdownItem = {
+  children?: TestDropdownItem[];
+  commandId?: string;
+  disabled?: boolean;
+  disabledReason?: string;
+  label: string;
+  onSelect?: () => unknown;
+};
+
+// The real Radix dropdown only mounts its items while open, so the pin would
+// see an empty menu. This stand-in renders every leaf eagerly; the registration
+// the pin reads is built from the menu model, not from the rendered nodes.
+function TestDropdown({ items, trigger }: { items: TestDropdownItem[]; trigger: React.ReactNode }) {
+  const renderItems = (entries: TestDropdownItem[]): React.ReactNode => entries.map((item, index) => (
+    item.label === '-' ? null : (
+      <div key={`${item.label}-${index}`}>
+        <button data-command-id={item.commandId} disabled={item.disabled} type="button">{item.label}</button>
+        {item.children ? renderItems(item.children) : null}
+      </div>
+    )
+  ));
+
+  return <div>{trigger}{renderItems(items)}</div>;
+}
+
+const registrations: Array<readonly EditorCommandSource[]> = [];
+
+vi.mock('@/ui/primitives', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/ui/primitives')>()),
+  ConfirmDialog: () => null,
+  Dialog: () => null,
+  DialogButtons: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  Dropdown: TestDropdown,
+  Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}));
+vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useCanvasActions: () => null }));
+vi.mock('@/ui/automation/EditorCommandRegistry', () => ({
+  useEditorCommandRegistry: () => ({
+    clearCommands: vi.fn(),
+    getCommands: () => [],
+    getSnapshot: () => ({ commands: [], state: 'unpopulated', surfaceScope: null }),
+    registerCommands: vi.fn((commands: readonly EditorCommandSource[]) => {
+      registrations.push(commands);
+      return { release: vi.fn() };
+    }),
+  }),
+}));
+vi.mock('@/ui/layout/CommandPalette', () => ({ CommandPalette: () => null }));
+vi.mock('@/ui/hosted/HostedAccessGate', () => ({ HostedAccountButton: () => null }));
+vi.mock('@/ui/canvas/ContextualActionBar', () => ({ CONTEXTUAL_ACTION_BAR_PORTAL_ID: 'test-contextual-actions', ContextualActionBar: () => null }));
+vi.mock('@/ui/dialogs/DocumentSizeDialog', () => ({ DocumentSizeDialog: () => null }));
+vi.mock('@/ui/dialogs/ExportDialog', () => ({ ExportDialog: () => null }));
+vi.mock('@/ui/dialogs/NewLayerDialog', () => ({ NewLayerDialog: () => null }));
+vi.mock('@/ui/dialogs/NewGroupDialog', () => ({ NewGroupDialog: () => null }));
+vi.mock('@/ui/dialogs/DuplicateLayerDialog', () => ({ DuplicateLayerDialog: () => null }));
+vi.mock('@/ui/dialogs/RenameLayerDialog', () => ({ RenameLayerDialog: () => null }));
+vi.mock('@/ui/dialogs/TextLayerDialog', () => ({ TextLayerDialog: () => null }));
+vi.mock('@/ui/dialogs/SizeOnlyDialog', () => ({ SizeOnlyDialog: () => null }));
+vi.mock('@/ui/dialogs/NewGuideDialog', () => ({ NewGuideDialog: () => null }));
+vi.mock('@/ui/dialogs/RecentFilesDialog', () => ({ RecentFilesDialog: () => null }));
+vi.mock('@/ui/dialogs/SelectionAdjustDialog', () => ({ SelectionAdjustDialog: () => null }));
+
+import { MenuBar } from './MenuBar';
+import { editorCommandDescriptor } from '@/lib/automation/recipe/editorCommands';
+import { PINNED_EDITOR_COMMANDS, type PinnedEditorCommand } from '@/lib/automation/recipe/editorCommandCatalogPin';
+import { useEditorStore } from '@/state/editorStore';
+
+const PIN_MODULE = 'src/lib/automation/recipe/editorCommandCatalogPin.ts';
+const REGENERATE_ENV = 'UPDATE_EDITOR_COMMAND_PIN';
+const REGENERATE_HINT = REGENERATE_ENV + '=1 npx vitest run src/ui/layout/MenuBar.commandCatalogPin.test.tsx';
+
+/**
+ * The one formatter shared by the assertion and the regeneration writer, so a
+ * row printed in a failure message is byte-identical to the row that belongs in
+ * the pin module.
+ */
+function pinLine(command: PinnedEditorCommand): string {
+  return '  { group: ' + JSON.stringify(command.group)
+    + ', id: ' + JSON.stringify(command.id)
+    + ', requiresConfirmation: ' + String(command.requiresConfirmation)
+    + ', requiresInput: ' + String(command.requiresInput)
+    + ', sideEffect: ' + JSON.stringify(command.sideEffect)
+    + ', title: ' + JSON.stringify(command.title)
+    + ' },';
+}
+
+/**
+ * The baseline the pin describes: the default Essentials editor surface with no
+ * document open and the Project Hub closed.
+ *
+ * Titles are state-dependent (Hide vs Show Layer, Switch to Light vs Dark
+ * Theme, Disable vs Enable Snap to Guides, and the Pro-workspace panel labels),
+ * so the surface is fixed here rather than inherited from whatever ran before.
+ * Ids must NOT be state-dependent — the Pro-surface test below is the proof.
+ */
+function renderBaselineSurface(experienceMode: 'essentials' | 'pro' = 'essentials'): PinnedEditorCommand[] {
+  useEditorStore.setState({ document: null, experienceMode, hubOpen: false, showPanels: true });
+  registrations.length = 0;
+  render(<MenuBar />);
+
+  const registered = registrations[registrations.length - 1] ?? [];
+
+  return registered
+    .map((source) => {
+      const descriptor = editorCommandDescriptor(source);
+
+      return {
+        group: descriptor.group,
+        id: descriptor.id,
+        requiresConfirmation: descriptor.requiresConfirmation,
+        requiresInput: descriptor.requiresInput,
+        sideEffect: descriptor.sideEffect,
+        title: descriptor.title,
+      };
+    })
+    .sort((a, b) => a.id.localeCompare(b.id));
+}
+
+function describeDrift(live: readonly PinnedEditorCommand[]): string | null {
+  const pinnedById = new Map(PINNED_EDITOR_COMMANDS.map((command) => [command.id, command]));
+  const liveById = new Map(live.map((command) => [command.id, command]));
+
+  const added = live.filter((command) => !pinnedById.has(command.id));
+  const removed = PINNED_EDITOR_COMMANDS.filter((command) => !liveById.has(command.id));
+  const changed = live.flatMap((command) => {
+    const pinned = pinnedById.get(command.id);
+
+    return pinned && pinLine(pinned) !== pinLine(command) ? [{ live: command, pinned }] : [];
+  });
+
+  if (added.length === 0 && removed.length === 0 && changed.length === 0) {
+    return null;
+  }
+
+  const sections: string[] = [
+    'The registered editor-command catalog no longer matches ' + PIN_MODULE + '.',
+    '',
+    'Command ids are referenced by saved recipes and agent transcripts, and sideEffect',
+    'decides requiresConfirmation. Decide what each difference below means, then',
+    'regenerate the pin deliberately with:',
+    '  ' + REGENERATE_HINT,
+    '',
+  ];
+
+  if (removed.length > 0) {
+    sections.push(
+      'BREAKING — ' + removed.length.toString() + ' pinned command id(s) disappeared. Any saved recipe naming one',
+      'of these will now fail to resolve. Confirm the rename/removal is intended and',
+      'coordinated before regenerating:',
+      ...removed.map((command) => '  - ' + command.id + '  (' + command.group + ' / ' + command.title + ')'),
+      '',
+    );
+  }
+
+  if (added.length > 0) {
+    sections.push(
+      added.length.toString() + ' new command id(s). Check each one\'s sideEffect is right before pinning it —',
+      'a destructive or external command that lands here as reversible-edit/view/read is',
+      'an ungated command:',
+      ...added.map((command) => '  + ' + pinLine(command).trim()),
+      '',
+    );
+  }
+
+  if (changed.length > 0) {
+    const gateChanges = changed.filter((entry) => entry.live.requiresConfirmation !== entry.pinned.requiresConfirmation);
+
+    sections.push(
+      changed.length.toString() + ' pinned command(s) drifted:',
+      ...changed.flatMap((entry) => [
+        '  - was: ' + pinLine(entry.pinned).trim(),
+        '  + now: ' + pinLine(entry.live).trim(),
+      ]),
+      '',
+    );
+
+    if (gateChanges.length > 0) {
+      sections.push(
+        'SAFETY — ' + gateChanges.length.toString() + ' of those changed requiresConfirmation:',
+        ...gateChanges.map((entry) => (
+          '  ! ' + entry.live.id + ': ' + String(entry.pinned.requiresConfirmation) + ' -> ' + String(entry.live.requiresConfirmation)
+          + (entry.live.requiresConfirmation ? '  (now gated — may break existing recipes)' : '  (NO LONGER GATED — an agent can run it unconfirmed)')
+        )),
+        '',
+      );
+    }
+  }
+
+  return sections.join('\n');
+}
+
+async function regeneratePin(live: readonly PinnedEditorCommand[]): Promise<void> {
+  const { readFileSync, writeFileSync } = await import('node:fs');
+  // `import.meta.url` is root-relative under the jsdom environment, so resolve
+  // from the runner's cwd (the repository root) instead.
+  const path = process.cwd() + '/' + PIN_MODULE;
+  const source = readFileSync(path, 'utf8');
+  const marker = 'export const PINNED_EDITOR_COMMANDS: readonly PinnedEditorCommand[] = [\n';
+  const head = source.slice(0, source.indexOf(marker) + marker.length);
+
+  writeFileSync(path, head + live.map(pinLine).join('\n') + '\n];\n');
+}
+
+afterEach(() => {
+  cleanup();
+});
+
+describe('editor command catalog pin', () => {
+  it('registers exactly the pinned commands, with their pinned ids and side effects', async () => {
+    const live = renderBaselineSurface();
+
+    if (process.env[REGENERATE_ENV] === '1') {
+      await regeneratePin(live);
+      return;
+    }
+
+    const drift = describeDrift(live);
+
+    expect(drift ?? '').toBe('');
+    expect(live.map(pinLine)).toEqual(PINNED_EDITOR_COMMANDS.map(pinLine));
+  });
+
+  it('keeps every command id unique, since saved recipes address commands by id alone', () => {
+    const live = renderBaselineSurface();
+    const seen = new Map<string, PinnedEditorCommand[]>();
+
+    for (const command of live) {
+      seen.set(command.id, [...(seen.get(command.id) ?? []), command]);
+    }
+
+    const collisions = [...seen.entries()].filter(([, commands]) => commands.length > 1);
+
+    expect(collisions.map(([id, commands]) => id + ' <- ' + commands.map((command) => command.group + ' / ' + command.title).join(', '))).toEqual([]);
+  });
+
+  it('covers the whole registered surface rather than a sampled subset', () => {
+    const live = renderBaselineSurface();
+
+    expect(live.length).toBe(PINNED_EDITOR_COMMANDS.length);
+    expect(live.length).toBeGreaterThan(300);
+    expect(new Set(PINNED_EDITOR_COMMANDS.map((command) => command.group)).size).toBeGreaterThan(10);
+  });
+
+  it('keeps ids and gates identical on the Pro surface, where several labels differ', () => {
+    const essentials = renderBaselineSurface('essentials');
+    cleanup();
+    const pro = renderBaselineSurface('pro');
+
+    // Pro relabels the workspace panel commands ("Open Scopes Panel in Pro
+    // Workspace" -> "Show Scopes Panel") and the pin only captures Essentials
+    // titles, so this is the direct demonstration that a label swap does not
+    // move a command's identity or its confirmation gate.
+    expect(pro.some((command) => essentials.some((other) => other.id === command.id && other.title !== command.title))).toBe(true);
+    expect(pro.map((command) => command.id)).toEqual(essentials.map((command) => command.id));
+    expect(pro.map((command) => command.id + ' ' + command.sideEffect + ' ' + String(command.requiresConfirmation)))
+      .toEqual(essentials.map((command) => command.id + ' ' + command.sideEffect + ' ' + String(command.requiresConfirmation)));
+  });
+});
