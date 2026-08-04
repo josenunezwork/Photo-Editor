@@ -30,6 +30,23 @@ interface OrdinaryOpenRaceWindow extends AutomationApiWindow {
   __queuedDomOpenMutationSettled?: boolean;
 }
 
+/**
+ * Live view of the shared automation Web Lock, as the browser's own lock manager
+ * reports it. `pending` counts requests queued behind the current holder, which
+ * is the exact, event-driven proof that a mutation has been admitted to the
+ * queue but has NOT started — no sleep required to observe it.
+ */
+async function automationLockState(page: Page): Promise<{ held: boolean; pending: number }> {
+  return page.evaluate(async (lockName) => {
+    const state = await navigator.locks.query();
+
+    return {
+      held: (state.held ?? []).some((lock) => lock.name === lockName),
+      pending: (state.pending ?? []).filter((lock) => lock.name === lockName).length,
+    };
+  }, AUTOMATION_LOCK_NAME);
+}
+
 async function installHeldAutomationLock(page: Page): Promise<void> {
   await page.evaluate((lockName) => {
     const lockWindow = window as AutomationLockWindow;
@@ -103,21 +120,15 @@ test('holds the editor mutation gate across same-origin pages and releases one q
     });
 
     await expect.poll(() => pageB.evaluate(() => (window as AutomationLockWindow).__automationMutationCalls ?? 0)).toBe(1);
-    await expect.poll(async () => {
-      const lockState = await pageB.evaluate(async (lockName) => {
-        const state = await navigator.locks.query();
-        return {
-          held: state.held.some((lock) => lock.name === lockName),
-          pending: state.pending.some((lock) => lock.name === lockName),
-        };
-      }, AUTOMATION_LOCK_NAME);
-      return lockState;
-    }).toEqual({ held: true, pending: true });
+    await expect.poll(() => automationLockState(pageB)).toEqual({ held: true, pending: 1 });
 
     // The browser API invocation is queued behind Page A's lock; it must not
-    // create a document or revision while the other tab owns the gate.
-    await pageB.waitForTimeout(500);
+    // create a document or revision while the other tab owns the gate. Being
+    // `pending` on the lock manager IS that proof, so there is nothing to wait
+    // for. Re-reading the lock after the status read closes the window: the
+    // request stayed queued for the whole observation.
     const pendingStatus = await getStatus(pageB);
+    expect(await automationLockState(pageB)).toEqual({ held: true, pending: 1 });
     expect(pendingStatus.document).toBeNull();
     expect(pendingStatus.history.undoCount).toBe(0);
 
@@ -234,7 +245,11 @@ test('serializes direct and DOM automation mutations behind an ordinary delayed 
       }));
     });
 
-    await page.waitForTimeout(400);
+    // The ordinary open holds the same automation Web Lock (useDocumentIO wraps
+    // its transition in automationExecutionGate.runExclusive), so both queued
+    // mutations must show up as PENDING on that lock. Waiting for that is the
+    // real admission signal; neither can have run while it is queued.
+    await expect.poll(() => automationLockState(page)).toEqual({ held: true, pending: 2 });
     expect(await page.evaluate(() =>
       Boolean((window as OrdinaryOpenRaceWindow).__queuedDirectOpenMutationSettled),
     )).toBe(false);
@@ -623,7 +638,10 @@ test('serializes Place as Layer and refuses to publish a decoded layer when a dr
       .finally(() => {
         queuedCommandSettled = true;
       });
-    await page.waitForTimeout(400);
+    // The held "Place as Layer…" decode owns the automation Web Lock, so the
+    // editor command must be observable as queued behind it before we can claim
+    // it has not run. The lock manager reports that admission directly.
+    await expect.poll(() => automationLockState(page)).toEqual({ held: true, pending: 1 });
     expect(queuedCommandSettled).toBe(false);
 
     await page.evaluate(async () => {

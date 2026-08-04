@@ -12,6 +12,7 @@ import {
   canvasArtifact,
   collectBrowserErrors,
   expectCanvasArtifactsEqual,
+  expectStableAcrossFrames,
   openFreshEditor,
   openLayeredSample,
   settleRender,
@@ -3438,7 +3439,22 @@ test("creates a fresh consent checkpoint immediately after the first local mutat
   const journalBeforeCheckpointIdle = await fullJournal.textContent();
   expect(receiptBeforeCheckpointIdle).toContain("journal entries");
   expect(journalBeforeCheckpointIdle).toContain("revision 1 → 2");
-  await page.waitForTimeout(300);
+  // The "Recovery checkpoint updated in Jobs." assertion above is the signal
+  // that the asynchronous checkpoint write completed. What remains to prove is
+  // a negative — that no later commit swaps the raw in-tab receipt for the
+  // redacted projection — so sample it across real animation frames instead of
+  // sleeping, and fail on the first divergent frame.
+  await expectStableAcrossFrames(
+    page,
+    async () => ({
+      journal: await fullJournal.textContent(),
+      receipt: await receiptHandoff.textContent(),
+    }),
+    {
+      message:
+        "The redacted checkpoint projection consumed the in-tab raw handoff receipt or journal.",
+    },
+  );
   await expect(receiptHandoff).toHaveText(receiptBeforeCheckpointIdle ?? "");
   await expect(fullJournal).toHaveText(journalBeforeCheckpointIdle ?? "");
   const undoCountBeforeReview = await page.evaluate(async () => {

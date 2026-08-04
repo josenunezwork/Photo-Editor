@@ -1,20 +1,103 @@
-const api = window.gimpshopAutomation;
+// Wait for the bridge's DOM readiness marker instead of sleeping. It is the
+// last write of a successful bridge installation, and it is observable even
+// when page globals are hidden from the agent.
+async function waitForAutomationBridgeRoot(timeoutMs) {
+  const budgetMs = timeoutMs || 15000;
+  const isReady = () => document.documentElement.getAttribute('data-gimpshop-automation') === 'ready';
 
-if (!api) {
-  throw new Error('window.gimpshopAutomation is not available. Open GIMPshop Web and wait for the automation bridge.');
+  if (isReady()) {
+    return true;
+  }
+
+  return new Promise((resolve, reject) => {
+    const observer = new MutationObserver(() => {
+      if (!isReady()) {
+        return;
+      }
+
+      window.clearTimeout(timer);
+      observer.disconnect();
+      resolve(true);
+    });
+    const timer = window.setTimeout(() => {
+      observer.disconnect();
+      reject(new Error('The GIMPshop automation bridge did not report data-gimpshop-automation="ready" within ' + budgetMs + 'ms. Open GIMPshop Web and try again.'));
+    }, budgetMs);
+
+    observer.observe(document.documentElement, {
+      attributeFilter: ['data-gimpshop-automation'],
+      attributes: true,
+    });
+  });
 }
 
-if (typeof api.runOpenAiMockSourceImageSmoke !== 'function') {
-  throw new Error('window.gimpshopAutomation.runOpenAiMockSourceImageSmoke is not available. Refresh the app and try again.');
+// Wait for the automation bridge instead of sleeping. The bridge installs
+// window.gimpshopAutomation first and marks the document root with
+// data-gimpshop-automation="ready" last, so that attribute mutation is the
+// completion signal. Resolves immediately when the bridge is already up.
+async function waitForGimpshopAutomation(options) {
+  const settings = options || {};
+  const methods = settings.methods || [];
+  const timeoutMs = settings.timeoutMs || 15000;
+  const missingMethods = (api) => methods.filter((name) => typeof api[name] !== 'function');
+  const readyApi = () => {
+    const api = window.gimpshopAutomation;
+
+    if (!api) {
+      return null;
+    }
+
+    if (document.documentElement.getAttribute('data-gimpshop-automation') !== 'ready') {
+      return null;
+    }
+
+    return missingMethods(api).length === 0 ? api : null;
+  };
+  const immediate = readyApi();
+
+  if (immediate) {
+    return immediate;
+  }
+
+  return new Promise((resolve, reject) => {
+    const observer = new MutationObserver(() => {
+      const api = readyApi();
+
+      if (!api) {
+        return;
+      }
+
+      window.clearTimeout(timer);
+      observer.disconnect();
+      resolve(api);
+    });
+    const timer = window.setTimeout(() => {
+      observer.disconnect();
+
+      const api = window.gimpshopAutomation;
+
+      reject(new Error(api
+        ? 'window.gimpshopAutomation is missing required methods after ' + timeoutMs + 'ms: ' + missingMethods(api).join(', ') + '. Refresh GIMPshop Web and try again.'
+        : 'window.gimpshopAutomation was not installed within ' + timeoutMs + 'ms. Open GIMPshop Web, or fall back to dom-event-plan-creative-brief.js.'));
+    }, timeoutMs);
+
+    observer.observe(document.documentElement, {
+      attributeFilter: ['data-gimpshop-automation'],
+      attributes: true,
+    });
+  });
 }
 
+const expectedSourceImageName = 'openai-mock-source.png';
+const api = await waitForGimpshopAutomation({ methods: ['getStatus', 'runOpenAiMockSourceImageSmoke'] });
+
+// result.browserRun.sourceImageName is the bridge's own record of the image
+// it imported. It replaces the panel attribute the snippet used to read
+// after a 50ms sleep, which only ever proved that React had re-rendered.
 const result = await api.runOpenAiMockSourceImageSmoke();
-await new Promise((resolve) => window.setTimeout(resolve, 50));
+const run = result.browserRun;
 const status = api.getStatus();
-const panel = document.querySelector('[data-automation-openai-harness="ready"]');
 const commandJson = result.executions[0]?.agentCommandJson ?? '';
-const panelReportText = document.querySelector('[data-automation-openai-report-text="ready"]')?.value ?? '';
-const panelRunSourceImageName = panel?.getAttribute('data-automation-openai-run-source-image-name') ?? null;
 const toolNames = result.executions.map((execution) => execution.toolCall.name);
 
 console.log(JSON.stringify({
@@ -22,12 +105,13 @@ console.log(JSON.stringify({
   documentName: status.document?.name ?? null,
   hasDocument: status.hasDocument,
   imageContextIncluded: result.imageContextIncluded,
-  ok: result.toolCallCount === 1 && panelRunSourceImageName === 'openai-mock-source.png' && panelReportText.includes('Source image: openai-mock-source.png'),
-  panelReportUpdated: panelReportText.includes('Source: mock') && panelReportText.includes('Mock verification: verified'),
-  panelRunSourceImageName,
+  imageContextSource: run.imageContextSource,
+  mutationVerification: run.mutationVerification,
+  ok: result.toolCallCount === 1 && run.sourceImageName === expectedSourceImageName && run.source === 'mock' && run.mutationVerification === 'verified',
   responseIds: result.responseIds,
   rounds: result.rounds,
-  sourceImageName: 'openai-mock-source.png',
+  runSource: run.source,
+  sourceImageName: run.sourceImageName,
   toolCallCount: result.toolCallCount,
   toolNames,
 }, null, 2));
