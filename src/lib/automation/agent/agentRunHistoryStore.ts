@@ -21,9 +21,10 @@
  * ## Fail-closed behavior
  * History being unavailable is never a run failure: open/upgrade errors,
  * blocked upgrades, and timeouts surface as `{ status: 'unavailable' }`
- * results instead of exceptions, and undecodable rows are reported (and, on
- * write, removed) rather than silently trusted. Oversized entries are
- * rejected outright — never truncated.
+ * results instead of exceptions, and undecodable rows are counted by `list()`
+ * rather than silently trusted (they are deleted, undecoded, once they age
+ * past the LRU cap). Oversized entries are rejected outright — never
+ * truncated.
  */
 import {
   AutomationCoreValidationError,
@@ -31,6 +32,11 @@ import {
   readExactDataRecord,
   type CanonicalJsonBudget,
 } from '../core/index';
+import {
+  AGENT_RUN_ID_PATTERN,
+  AGENT_RUN_STATUS_CODE_PATTERN,
+  safeAgentRunGoalTextV1,
+} from './agentRunProtocol';
 import type { AgentRunReceiptV1 } from './agentRunReceipt';
 import {
   parseAgentRunTelemetrySummaryV1,
@@ -49,12 +55,11 @@ export const MAX_AGENT_RUN_HISTORY_GOAL_CHARS = 2_000;
 
 const DEFAULT_OPEN_TIMEOUT_MS = 8_000;
 const MAX_ENDED_AT_MS = 8.64e15; // ECMAScript maximum Date time value.
-const ENTRY_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,95}$/;
-const TERMINAL_STATUS = /^[a-z0-9][a-z0-9._-]{0,63}$/;
-// Mirrors the protocol's goal-text guard: control, bidi, zero-width, and
-// other invisible characters are forbidden in retained user goal text.
-const GOAL_FORBIDDEN =
-  /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/u;
+// Entry ids, status codes, and retained goal text reuse the protocol's own
+// closed grammars (control, bidi, zero-width, and other invisible characters
+// stay forbidden in goal text).
+const ENTRY_ID = AGENT_RUN_ID_PATTERN;
+const TERMINAL_STATUS = AGENT_RUN_STATUS_CODE_PATTERN;
 
 /**
  * Structural bound applied to a whole entry before it is persisted and again
@@ -98,8 +103,6 @@ export type AgentRunHistoryAppendResult =
       entry: AgentRunHistoryEntryV1;
       /** Ids evicted by the LRU cap, oldest first. */
       evictedIds: readonly string[];
-      /** Undecodable rows removed while enforcing the cap. */
-      corruptRemoved: number;
     }
   | { status: 'duplicate'; id: string }
   | { status: 'rejected-oversized'; maxBytes: number }
@@ -182,12 +185,7 @@ function validateScalarFields(
   ) {
     return 'terminalStatus must be a lowercase status code';
   }
-  if (
-    typeof input.goalText !== 'string' ||
-    input.goalText.length > MAX_AGENT_RUN_HISTORY_GOAL_CHARS ||
-    GOAL_FORBIDDEN.test(input.goalText) ||
-    input.goalText !== input.goalText.normalize('NFKC')
-  ) {
+  if (safeAgentRunGoalTextV1(input.goalText, 0, MAX_AGENT_RUN_HISTORY_GOAL_CHARS) === null) {
     return 'goalText must be bounded, NFKC-normalized text without control or invisible characters';
   }
   return null;
@@ -279,6 +277,40 @@ function decodeStoredEntry(value: unknown): AgentRunHistoryEntryV1 | null {
 
 function newestFirst(left: AgentRunHistoryEntryV1, right: AgentRunHistoryEntryV1): number {
   return right.endedAt - left.endedAt || left.id.localeCompare(right.id);
+}
+
+/**
+ * Enforces the LRU cap without decoding rows: only when the store holds more
+ * than {@link MAX_AGENT_RUN_HISTORY_ENTRIES} rows, the `byEndedAt` index is
+ * walked newest-first and everything past the cap is deleted in the same
+ * transaction. Returns the evicted ids, oldest first.
+ */
+async function evictBeyondCap(store: IDBObjectStore): Promise<string[]> {
+  const count = await requestResult(store.count());
+  if (count <= MAX_AGENT_RUN_HISTORY_ENTRIES) return [];
+  const evictedIds: string[] = [];
+  await new Promise<void>((resolve, reject) => {
+    const cursorRequest = store.index('byEndedAt').openCursor(null, 'prev');
+    let retainedNewest = false;
+    cursorRequest.onsuccess = () => {
+      const cursor = cursorRequest.result;
+      if (!cursor) {
+        resolve();
+        return;
+      }
+      if (!retainedNewest) {
+        retainedNewest = true;
+        cursor.advance(MAX_AGENT_RUN_HISTORY_ENTRIES);
+        return;
+      }
+      if (typeof cursor.primaryKey === 'string') evictedIds.push(cursor.primaryKey);
+      cursor.delete();
+      cursor.continue();
+    };
+    cursorRequest.onerror = () =>
+      reject(cursorRequest.error ?? new Error('Agent run history eviction failed.'));
+  });
+  return evictedIds.reverse();
 }
 
 export class AgentRunHistoryStore {
@@ -378,9 +410,9 @@ export class AgentRunHistoryStore {
 
   /**
    * Persists one finished run and enforces the LRU cap in the same
-   * transaction: the oldest entries (by `endedAt`, id tiebreak) beyond
-   * {@link MAX_AGENT_RUN_HISTORY_ENTRIES} are evicted, and undecodable rows
-   * encountered while enforcing the cap are removed.
+   * transaction: the oldest rows (by `endedAt`, key tiebreak) beyond
+   * {@link MAX_AGENT_RUN_HISTORY_ENTRIES} are evicted via the `byEndedAt`
+   * index without decoding any stored row.
    */
   async append(input: AgentRunHistoryAppendInputV1): Promise<AgentRunHistoryAppendResult> {
     const built = buildEntry(input);
@@ -393,35 +425,8 @@ export class AgentRunHistoryStore {
           return { status: 'duplicate', id: entry.id } satisfies AgentRunHistoryAppendResult;
         }
         await requestResult(store.add(entry));
-        const raw = await requestResult(store.getAll());
-        const decodable: AgentRunHistoryEntryV1[] = [];
-        let corruptRemoved = 0;
-        for (const row of raw) {
-          const decoded = decodeStoredEntry(row);
-          if (decoded) {
-            decodable.push(decoded);
-            continue;
-          }
-          const rowId = row && typeof row === 'object' ? (row as { id?: unknown }).id : undefined;
-          if (typeof rowId === 'string') {
-            await requestResult(store.delete(rowId));
-            corruptRemoved += 1;
-          }
-        }
-        decodable.sort(newestFirst);
-        const evicted = decodable.slice(MAX_AGENT_RUN_HISTORY_ENTRIES);
-        const evictedIds: string[] = [];
-        for (let index = evicted.length - 1; index >= 0; index -= 1) {
-          const victim = evicted[index]!;
-          await requestResult(store.delete(victim.id));
-          evictedIds.push(victim.id);
-        }
-        return {
-          status: 'stored',
-          entry,
-          evictedIds,
-          corruptRemoved,
-        } satisfies AgentRunHistoryAppendResult;
+        const evictedIds = await evictBeyondCap(store);
+        return { status: 'stored', entry, evictedIds } satisfies AgentRunHistoryAppendResult;
       });
     } catch (error) {
       return { status: 'unavailable', reason: unavailableReason(error) };
@@ -475,4 +480,15 @@ export class AgentRunHistoryStore {
       return { status: 'unavailable', reason: unavailableReason(error) };
     }
   }
+}
+
+let sharedDefaultStore: AgentRunHistoryStore | null = null;
+
+/**
+ * Lazy shared default-configuration store, so UI call sites reuse one
+ * instance instead of each constructing their own.
+ */
+export function defaultAgentRunHistoryStore(): AgentRunHistoryStore {
+  sharedDefaultStore ??= new AgentRunHistoryStore();
+  return sharedDefaultStore;
 }
