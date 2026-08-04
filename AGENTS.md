@@ -263,6 +263,11 @@ playbooks are authoritative; the wrappers add nothing but tool grants and a repo
   mid-suite, gate-on-quiet-ground) and the synthetic-input blind-spot catalog.
 - `docs/agents/spec-authoring.md` — how `.codex/` handoff specs are written and read
   (spec-then-falsify; deviations recorded in the spec file itself).
+- `docs/agents/gpu-op-recipe.md` — adding a GPU op: the six wiring spots, the three compile-time
+  guards + the catalog-pin test, GIMP_ALGORITHMS.md fidelity, alpha/GLSL runtime pitfalls.
+- `docs/agents/automation-contracts.md` — change recipes and a review checklist for
+  `src/lib/automation` and the command surface (manifest single-source, id/sideEffect integrity,
+  regenerate-never-hand-edit, ADR-first authority).
 
 When a round teaches a new durable rule, amend the playbook — that is the upgrade path for every
 future agent at once.
