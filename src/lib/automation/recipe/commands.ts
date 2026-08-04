@@ -41,6 +41,13 @@ export interface AutomationRunAiTreatmentArtifactPayload {
   artifact: AiTreatmentPlanArtifact;
 }
 
+export interface AutomationProjectMetadataPatchPayload {
+  /** `null` clears the color tag; the closed 8-value set is enforced at execution. */
+  colorTag?: string | null;
+  notes?: string;
+  projectId: string;
+}
+
 export type AutomationOpenImageMode = 'open' | 'place';
 
 export interface AutomationOpenImageDataUrlPayload {
@@ -66,6 +73,10 @@ export type AutomationPanelCommand =
   | { command: 'get-creative-brief-example' }
   | { command: 'get-task-pack-command'; id: string }
   | { command: 'get-manifest' }
+  | { command: 'get-project-analytics'; projectId: string }
+  | { command: 'list-projects' }
+  | { command: 'create-project'; name: string }
+  | { command: 'update-project-metadata'; colorTag?: string | null; notes?: string; projectId: string }
   | { command: 'get-openai-edit-status' }
   | { command: 'get-prompt' }
   | { command: 'get-status' }
@@ -460,6 +471,84 @@ function runAiTreatmentArtifactFromUnknown(value: unknown, errors: string[]): Au
   return { artifact: parsed.artifact };
 }
 
+/** Accepts a bare id string or `{ projectId }`, matching the id conventions above. */
+function projectIdFromUnknown(value: unknown, command: string, errors: string[]): string | null {
+  if (typeof value === 'string' && value.trim().length > 0) {
+    return value.trim();
+  }
+
+  if (isRecord(value) && typeof value.projectId === 'string' && value.projectId.trim().length > 0) {
+    return value.projectId.trim();
+  }
+
+  errors.push(command + ' requires a project id string or payload.projectId.');
+
+  return null;
+}
+
+/** Accepts a bare name string or `{ name }`. */
+function projectNameFromUnknown(value: unknown, command: string, errors: string[]): string | null {
+  if (typeof value === 'string' && value.trim().length > 0) {
+    return value.trim();
+  }
+
+  if (isRecord(value) && typeof value.name === 'string' && value.name.trim().length > 0) {
+    return value.name.trim();
+  }
+
+  errors.push(command + ' requires a project name string or payload.name.');
+
+  return null;
+}
+
+/**
+ * Shape-checks a project metadata patch. The color tag's closed 8-value set is
+ * deliberately not re-declared here: `src/lib/automation` is UI-neutral and the
+ * tag list lives with the Library summaries, so the execution path keeps
+ * enforcing it with its existing message. This parser rejects anything that is
+ * not a string or an explicit `null`.
+ */
+function projectMetadataPatchFromUnknown(value: unknown, command: string, errors: string[]): AutomationProjectMetadataPatchPayload | null {
+  if (!isRecord(value)) {
+    errors.push(command + ' requires a payload object with projectId.');
+    return null;
+  }
+
+  const projectId = projectIdFromUnknown(value, command, errors);
+  let colorTag: string | null | undefined;
+  let notes: string | undefined;
+
+  if (value.colorTag !== undefined) {
+    if (value.colorTag !== null && typeof value.colorTag !== 'string') {
+      errors.push(command + ' payload.colorTag must be a color tag string or null.');
+    } else {
+      colorTag = value.colorTag;
+    }
+  }
+
+  if (value.notes !== undefined) {
+    if (typeof value.notes !== 'string') {
+      errors.push(command + ' payload.notes must be a string.');
+    } else {
+      notes = value.notes;
+    }
+  }
+
+  if (colorTag === undefined && notes === undefined) {
+    errors.push(command + ' requires payload.notes or payload.colorTag.');
+  }
+
+  if (projectId === null || errors.length > 0) {
+    return null;
+  }
+
+  return {
+    ...(colorTag === undefined ? {} : { colorTag }),
+    ...(notes === undefined ? {} : { notes }),
+    projectId,
+  };
+}
+
 function creativeBriefFromUnknown(value: unknown, errors: string[]): AutomationCreativeBrief | null {
   let source = value;
 
@@ -760,6 +849,34 @@ export function parseAutomationCommand(value: unknown): { command: AutomationPan
             projectId: request.projectId,
             recipe: request.recipe,
             variables: request.variables,
+          }
+          : null,
+        errors,
+      };
+    }
+
+    case 'project-name': {
+      const name = projectNameFromUnknown(payload ?? parsed.name, command, errors);
+
+      return { command: name && errors.length === 0 ? { command: descriptor.command, name } : null, errors };
+    }
+
+    case 'project-id': {
+      const projectId = projectIdFromUnknown(payload ?? parsed.projectId, command, errors);
+
+      return { command: projectId && errors.length === 0 ? { command: descriptor.command, projectId } : null, errors };
+    }
+
+    case 'project-metadata-patch': {
+      const patch = projectMetadataPatchFromUnknown(payload ?? parsed, command, errors);
+
+      return {
+        command: patch && errors.length === 0
+          ? {
+            command: descriptor.command,
+            ...(patch.colorTag === undefined ? {} : { colorTag: patch.colorTag }),
+            ...(patch.notes === undefined ? {} : { notes: patch.notes }),
+            projectId: patch.projectId,
           }
           : null,
         errors,

@@ -473,6 +473,72 @@ describe('automation agent commands', () => {
     });
   });
 
+  // The Library project group was window-API-only until the command manifest
+  // gave it DOM-event and visible-fallback transports.
+  it('parses the durable Library project commands from either payload form', () => {
+    expect(parseAutomationCommand({ command: 'list-projects' })).toEqual({
+      command: { command: 'list-projects' },
+      errors: [],
+    });
+    expect(parseAutomationCommand({ command: 'create-project', payload: 'Autumn shoot' })).toEqual({
+      command: { command: 'create-project', name: 'Autumn shoot' },
+      errors: [],
+    });
+    expect(parseAutomationCommand({ command: 'create-project', payload: { name: '  Autumn shoot  ' } })).toEqual({
+      command: { command: 'create-project', name: 'Autumn shoot' },
+      errors: [],
+    });
+    expect(parseAutomationCommand({ command: 'get-project-analytics', payload: 'project-1' })).toEqual({
+      command: { command: 'get-project-analytics', projectId: 'project-1' },
+      errors: [],
+    });
+    expect(parseAutomationCommand({ command: 'get-project-analytics', payload: { projectId: 'project-1' } })).toEqual({
+      command: { command: 'get-project-analytics', projectId: 'project-1' },
+      errors: [],
+    });
+    expect(parseAutomationCommand({
+      command: 'update-project-metadata',
+      payload: { projectId: 'project-1', notes: 'Delivered', colorTag: 'blue' },
+    })).toEqual({
+      command: { command: 'update-project-metadata', colorTag: 'blue', notes: 'Delivered', projectId: 'project-1' },
+      errors: [],
+    });
+    // An explicit null clears the color tag and must survive the parser.
+    expect(parseAutomationCommand({
+      command: 'update-project-metadata',
+      payload: { projectId: 'project-1', colorTag: null },
+    })).toEqual({
+      command: { command: 'update-project-metadata', colorTag: null, projectId: 'project-1' },
+      errors: [],
+    });
+  });
+
+  it('fails closed on malformed Library project commands', () => {
+    expect(parseAutomationCommand({ command: 'create-project', payload: '   ' }).errors).toEqual([
+      'create-project requires a project name string or payload.name.',
+    ]);
+    expect(parseAutomationCommand({ command: 'get-project-analytics', payload: {} }).errors).toEqual([
+      'get-project-analytics requires a project id string or payload.projectId.',
+    ]);
+    expect(parseAutomationCommand({ command: 'update-project-metadata', payload: 'project-1' }).errors).toEqual([
+      'update-project-metadata requires a payload object with projectId.',
+    ]);
+    expect(parseAutomationCommand({
+      command: 'update-project-metadata',
+      payload: { projectId: 'project-1' },
+    }).errors).toEqual([
+      'update-project-metadata requires payload.notes or payload.colorTag.',
+    ]);
+    expect(parseAutomationCommand({
+      command: 'update-project-metadata',
+      payload: { projectId: 'project-1', colorTag: 7, notes: 9 },
+    }).errors).toEqual([
+      'update-project-metadata payload.colorTag must be a color tag string or null.',
+      'update-project-metadata payload.notes must be a string.',
+      'update-project-metadata requires payload.notes or payload.colorTag.',
+    ]);
+  });
+
   it('reports unsupported or malformed commands clearly', () => {
     expect(parseAutomationCommandJson('{nope').errors.length).toBeGreaterThan(0);
     expect(parseAutomationCommandJson(JSON.stringify({ command: 'delete-everything' })).errors).toEqual(['Unsupported agent command: delete-everything']);

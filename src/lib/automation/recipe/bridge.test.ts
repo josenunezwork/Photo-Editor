@@ -73,6 +73,12 @@ describe('automation bridge contract', () => {
       'runRecipeJsonVariants(json, jobs)',
       'runProjectBatch(payload)',
       'runTaskPackById(id)',
+      'listProjects()',
+      'createProject(name)',
+      'updateProjectMetadata(projectId, patch)',
+      'getProjectAnalytics(projectId)',
+      'listRecentFiles()',
+      'openProjectDocument(projectId, documentId)',
     ]);
   });
 
@@ -104,6 +110,10 @@ describe('automation bridge contract', () => {
       'run-recipe-json-variants',
       'run-project-batch',
       'run-task-pack-by-id',
+      'list-projects',
+      'create-project',
+      'update-project-metadata',
+      'get-project-analytics',
     ]);
   });
 

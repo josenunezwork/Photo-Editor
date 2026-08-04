@@ -32,6 +32,12 @@ import {
 } from '@/lib/automation/recipe/briefs';
 import { automationCommandExample, parseAutomationCommandJson, type AutomationCreateBlankDocumentPayload } from '@/lib/automation/recipe/commands';
 import {
+  automationCreateProject,
+  automationListProjects,
+  automationProjectAnalytics,
+  automationUpdateProjectMetadata,
+} from '@/ui/automation/automationProjectCommands';
+import {
   OPENAI_AUTOMATION_DEFAULT_MODEL,
   openAiAutomationRunVerificationState,
   openAiAutomationRunSummaryText,
@@ -1067,6 +1073,52 @@ export function AutomationPanel() {
     if (command.command === 'get-creative-brief-example') {
       setAgentCommandResult(agentCommandResultText(automationCreativeBriefExample()));
       actions?.showToast('Loaded creative brief example for Agent Command', 'success');
+      return;
+    }
+
+    // Durable Library project group. These run the same shared operations the
+    // window API and DOM-event transports use, so the manifest's three-transport
+    // declaration for them is real rather than aspirational. They need no open
+    // document, so they sit above the hasDocument gate below.
+    if (
+      command.command === 'list-projects'
+      || command.command === 'create-project'
+      || command.command === 'update-project-metadata'
+      || command.command === 'get-project-analytics'
+    ) {
+      try {
+        if (command.command === 'list-projects') {
+          setAgentCommandResult(agentCommandResultText(await automationListProjects()));
+          actions?.showToast('Listed Library projects for Agent Command', 'success');
+          return;
+        }
+
+        if (command.command === 'create-project') {
+          setAgentCommandResult(agentCommandResultText(await automationCreateProject(command.name)));
+          actions?.showToast('Created Library project from Agent Command', 'success');
+          return;
+        }
+
+        if (command.command === 'update-project-metadata') {
+          const summary = await automationUpdateProjectMetadata(command.projectId, {
+            ...(command.colorTag === undefined ? {} : { colorTag: command.colorTag }),
+            ...(command.notes === undefined ? {} : { notes: command.notes }),
+          });
+
+          setAgentCommandResult(agentCommandResultText(summary));
+          actions?.showToast('Updated Library project metadata from Agent Command', 'success');
+          return;
+        }
+
+        setAgentCommandResult(agentCommandResultText(await automationProjectAnalytics(command.projectId)));
+        actions?.showToast('Read Library project analytics for Agent Command', 'success');
+      } catch (error) {
+        const message = errorMessage(error, 'Library project command failed.');
+
+        setAgentCommandErrors([message]);
+        actions?.showToast(message, 'error');
+      }
+
       return;
     }
 
