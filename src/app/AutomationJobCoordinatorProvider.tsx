@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { ensureReadPermission } from '@/lib/fsAccess';
 import { getPreset } from '@/engine/ops/presets';
@@ -43,6 +43,15 @@ import {
 
 import { detachProjectAutomationSubmission, type ProjectAutomationJobReceipt, type ProjectAutomationSubmission } from '@/ui/automation/projectAutomationModel';
 import { useAutomationRuntime } from '@/app/useAutomationRuntime';
+import {
+  AutomationJobCoordinatorContext,
+  publishAutomationJobCoordinator,
+} from '@/app/automationJobCoordinatorStore';
+
+// Re-exported so every existing consumer keeps importing the hook from the
+// provider module. The hook's implementation lives in the entry-safe store so
+// that module can be reached without pulling this file's automation graph.
+export { useAutomationJobCoordinator } from '@/app/automationJobCoordinatorStore';
 
 export interface AutomationJobCoordinatorContextValue {
   submitProjectBatch: (submission: ProjectAutomationSubmission, options?: ProjectAutomationSubmitOptions) => Promise<ProjectAutomationJobReceipt>;
@@ -314,7 +323,6 @@ export async function persistJobControlWithResumeLock<T>(
   return executionGate.runExclusive(persist);
 }
 
-const AutomationJobCoordinatorContext = createContext<AutomationJobCoordinatorContextValue | null>(null);
 const JOBS_CHANNEL_NAME = 'gimpshop-automation-jobs-v1';
 const FALLBACK_POLL_MS = 8_000;
 const JOB_CHANGE_REFRESH_MS = 100;
@@ -632,11 +640,17 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
     markJobReviewed,
     runner,
   }), [markJobReviewed, requestJobControl, runProjectAiTreatmentCanary, runner, setJobPinned, submitProjectBatch]);
-  return <AutomationJobCoordinatorContext.Provider value={value}>{children}</AutomationJobCoordinatorContext.Provider>;
-}
 
-export function useAutomationJobCoordinator(): AutomationJobCoordinatorContextValue {
-  const context = useContext(AutomationJobCoordinatorContext);
-  if (!context) throw new Error('AutomationJobCoordinatorProvider is missing.');
-  return context;
+  // The provider no longer wraps the application tree — it mounts inside the
+  // lazily-loaded `AutomationRoot` — so consumers outside this subtree read the
+  // value from the module-level channel instead of context. Publishing in a
+  // layout effect makes it live before the browser paints this commit, and the
+  // cleanup retracts it so an unmounted provider can never serve a stale
+  // coordinator.
+  useLayoutEffect(() => {
+    publishAutomationJobCoordinator(value);
+    return () => publishAutomationJobCoordinator(null);
+  }, [value]);
+
+  return <AutomationJobCoordinatorContext.Provider value={value}>{children}</AutomationJobCoordinatorContext.Provider>;
 }

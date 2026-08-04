@@ -14,8 +14,6 @@ import {
 import { CanvasView } from "@/ui/canvas/CanvasView";
 import { CONTEXTUAL_ACTION_BAR_PORTAL_ID } from "@/ui/canvas/ContextualActionBar";
 import { CanvasActionsProvider } from "@/ui/canvas/CanvasActionsContext";
-import { AutomationBridge } from "@/app/AutomationBridge";
-import { AutomationJobCoordinatorProvider } from "@/app/AutomationJobCoordinatorProvider";
 import { EditorCommandRegistryProvider } from "@/ui/automation/EditorCommandRegistry";
 import { PanelDock } from "@/ui/layout/PanelDock";
 import { MenuBar } from "@/ui/layout/MenuBar";
@@ -50,6 +48,7 @@ import {
   useServiceWorkerUpdateStore,
 } from "@/lib/swUpdate";
 import { isAutomationWorkspaceTarget } from "@/lib/keymap";
+import { useAutomationJobCoordinatorPublished } from "@/app/automationJobCoordinatorStore";
 import {
   useEditorStore,
   type AutomationIsolationQuarantine,
@@ -58,6 +57,19 @@ import {
 const AutomationWorkspaceHost = lazy(async () => ({
   default: (await import("@/app/AutomationWorkspaceHost"))
     .AutomationWorkspaceHost,
+}));
+
+// The job coordinator and the automation bridge are invisible infrastructure —
+// neither renders UI. Importing them statically pinned the whole
+// `src/lib/automation` graph (recipes, jobs database, agent + responses
+// protocols, AI-treatment planner) into the entry chunk for every cold boot,
+// including boots that never touch automation. They mount unconditionally and
+// immediately, so `window.gimpshopAutomation` still appears and queued jobs
+// still resume without user interaction — the deferral is a chunk boundary, not
+// a behaviour change. Every e2e path already polls for the global before using
+// it (see `openFreshEditor` in tests/e2e/helpers.ts).
+const AutomationRoot = lazy(async () => ({
+  default: (await import("@/app/AutomationRoot")).AutomationRoot,
 }));
 
 // Keep the local-only Agent Run marker out of static builds as well as the
@@ -117,6 +129,7 @@ export function AppShell() {
   const zenMode = useEditorStore((state) => state.zenMode);
   const setZenMode = useEditorStore((state) => state.setZenMode);
   const hubOpen = useEditorStore((state) => state.hubOpen);
+  const automationCoordinatorPublished = useAutomationJobCoordinatorPublished();
   const activeEssentialPanel = useEditorStore(
     (state) => state.activeEssentialPanel,
   );
@@ -265,115 +278,122 @@ export function AppShell() {
   return (
     <CanvasActionsProvider>
       <EditorCommandRegistryProvider>
-        <AutomationJobCoordinatorProvider>
-          <AutomationBridge />
-          <TooltipProvider>
-            <div
-              className="app-chrome grid h-full w-full overflow-hidden bg-app text-primary"
-              data-hub-open={hubOpen ? "true" : "false"}
-              data-automation-isolated={
-                automationDocumentIsolationActive ? "true" : "false"
-              }
-              ref={appChromeRef}
+        <Suspense fallback={null}>
+          <AutomationRoot />
+        </Suspense>
+        <TooltipProvider>
+          <div
+            className="app-chrome grid h-full w-full overflow-hidden bg-app text-primary"
+            data-hub-open={hubOpen ? "true" : "false"}
+            data-automation-isolated={
+              automationDocumentIsolationActive ? "true" : "false"
+            }
+            ref={appChromeRef}
+            style={{
+              // Hub takes precedence over zen: MenuBar stays as the one global header
+              // (topbar row), everything else collapses to the full-bleed workspace.
+              gridTemplateRows: hubOpen
+                ? "var(--topbar-h) minmax(0, 1fr)"
+                : zenMode
+                  ? "minmax(0, 1fr)"
+                  : "var(--topbar-h) var(--optionsbar-h) minmax(0, 1fr) var(--statusbar-h)",
+            }}
+          >
+            <a
+              className="focus-ring absolute left-3 top-2 z-50 -translate-y-16 rounded border border-accent bg-panel px-3 py-1.5 text-[12px] font-medium text-primary shadow-xl shadow-black/30 transition-transform duration-150 ease-pro focus:translate-y-0"
+              href="#canvas-workspace"
+            >
+              Skip to canvas
+            </a>
+            {/* Keep MenuBar mounted in Zen mode so the shared command registry remains available to agents. In the hub it is the one persistent global header, so it renders even when zen is also set. */}
+            <div className={zenMode && !hubOpen ? "hidden" : "contents"}>
+              <MenuBar />
+            </div>
+            {zenMode || hubOpen ? null : <ToolOptionsBar />}
+            <main
+              className="relative grid min-h-0 min-w-0 w-full overflow-hidden border-y border-strong"
               style={{
-                // Hub takes precedence over zen: MenuBar stays as the one global header
-                // (topbar row), everything else collapses to the full-bleed workspace.
-                gridTemplateRows: hubOpen
-                  ? "var(--topbar-h) minmax(0, 1fr)"
-                  : zenMode
+                gridTemplateColumns:
+                  zenMode || hubOpen
                     ? "minmax(0, 1fr)"
-                    : "var(--topbar-h) var(--optionsbar-h) minmax(0, 1fr) var(--statusbar-h)",
+                    : narrowWorkspace
+                      ? "var(--toolbar-w) minmax(0, 1fr)"
+                      : showPanels
+                        ? "var(--toolbar-w) minmax(0, 1fr) 4px " +
+                          panelWidth.toString() +
+                          "px"
+                        : "var(--toolbar-w) minmax(0, 1fr) 0px",
               }}
             >
-              <a
-                className="focus-ring absolute left-3 top-2 z-50 -translate-y-16 rounded border border-accent bg-panel px-3 py-1.5 text-[12px] font-medium text-primary shadow-xl shadow-black/30 transition-transform duration-150 ease-pro focus:translate-y-0"
-                href="#canvas-workspace"
-              >
-                Skip to canvas
-              </a>
-              {/* Keep MenuBar mounted in Zen mode so the shared command registry remains available to agents. In the hub it is the one persistent global header, so it renders even when zen is also set. */}
-              <div className={zenMode && !hubOpen ? "hidden" : "contents"}>
-                <MenuBar />
+              {zenMode || hubOpen ? null : <Toolbar />}
+              <div className="flex min-h-0 min-w-0 flex-col overflow-hidden">
+                {zenMode || hubOpen ? null : <DocumentTabStrip />}
+                <CanvasView />
               </div>
-              {zenMode || hubOpen ? null : <ToolOptionsBar />}
-              <main
-                className="relative grid min-h-0 min-w-0 w-full overflow-hidden border-y border-strong"
-                style={{
-                  gridTemplateColumns:
-                    zenMode || hubOpen
-                      ? "minmax(0, 1fr)"
-                      : narrowWorkspace
-                        ? "var(--toolbar-w) minmax(0, 1fr)"
-                        : showPanels
-                          ? "var(--toolbar-w) minmax(0, 1fr) 4px " +
-                            panelWidth.toString() +
-                            "px"
-                          : "var(--toolbar-w) minmax(0, 1fr) 0px",
-                }}
-              >
-                {zenMode || hubOpen ? null : <Toolbar />}
-                <div className="flex min-h-0 min-w-0 flex-col overflow-hidden">
-                  {zenMode || hubOpen ? null : <DocumentTabStrip />}
-                  <CanvasView />
-                </div>
-                <div
-                  className="pointer-events-none absolute inset-0 z-20"
-                  id={CONTEXTUAL_ACTION_BAR_PORTAL_ID}
-                />
-                {hubOpen ? null : zenMode ? (
-                  <ZenModeChrome onExit={() => setZenMode(false)} />
-                ) : narrowWorkspace ? (
-                  showPanels ? (
-                    <>
-                      <NarrowPanelDockOpenButton
-                        buttonRef={narrowPanelTriggerRef}
-                        onClick={() => {
-                          setNarrowPanelSheetContext("inspector");
-                          setNarrowPanelSheetOpen(true);
-                        }}
-                        open={narrowPanelSheetOpen}
-                      />
-                      <NarrowPanelDockSheet
-                        context={narrowPanelSheetContext}
-                        onClose={closeNarrowPanelSheet}
-                        open={narrowPanelSheetOpen}
-                        triggerRef={narrowPanelTriggerRef}
-                      />
-                    </>
-                  ) : (
-                    <PanelDockRestoreButton onClick={togglePanels} />
-                  )
-                ) : showPanels ? (
+              <div
+                className="pointer-events-none absolute inset-0 z-20"
+                id={CONTEXTUAL_ACTION_BAR_PORTAL_ID}
+              />
+              {hubOpen ? null : zenMode ? (
+                <ZenModeChrome onExit={() => setZenMode(false)} />
+              ) : narrowWorkspace ? (
+                showPanels ? (
                   <>
-                    <PanelDockResizeHandle
-                      onWidthChange={setPanelWidth}
-                      panelWidth={panelWidth}
+                    <NarrowPanelDockOpenButton
+                      buttonRef={narrowPanelTriggerRef}
+                      onClick={() => {
+                        setNarrowPanelSheetContext("inspector");
+                        setNarrowPanelSheetOpen(true);
+                      }}
+                      open={narrowPanelSheetOpen}
                     />
-                    <PanelDock />
+                    <NarrowPanelDockSheet
+                      context={narrowPanelSheetContext}
+                      onClose={closeNarrowPanelSheet}
+                      open={narrowPanelSheetOpen}
+                      triggerRef={narrowPanelTriggerRef}
+                    />
                   </>
                 ) : (
                   <PanelDockRestoreButton onClick={togglePanels} />
-                )}
-              </main>
-              {zenMode || hubOpen ? null : <StatusBar />}
-              <ServiceWorkerUpdateBanner />
-            </div>
-            <AutomationIsolationGuard
-              active={
-                automationDocumentIsolationActive &&
-                !automationIsolationQuarantine
-              }
-            />
-            <AutomationRecoveryGuard
-              quarantine={automationIsolationQuarantine}
-            />
-          </TooltipProvider>
-          {automationIsolationQuarantine ? null : (
-            <Suspense fallback={null}>
-              <AutomationWorkspaceHost />
-            </Suspense>
-          )}
-        </AutomationJobCoordinatorProvider>
+                )
+              ) : showPanels ? (
+                <>
+                  <PanelDockResizeHandle
+                    onWidthChange={setPanelWidth}
+                    panelWidth={panelWidth}
+                  />
+                  <PanelDock />
+                </>
+              ) : (
+                <PanelDockRestoreButton onClick={togglePanels} />
+              )}
+            </main>
+            {zenMode || hubOpen ? null : <StatusBar />}
+            <ServiceWorkerUpdateBanner />
+          </div>
+          <AutomationIsolationGuard
+            active={
+              automationDocumentIsolationActive &&
+              !automationIsolationQuarantine
+            }
+          />
+          <AutomationRecoveryGuard
+            quarantine={automationIsolationQuarantine}
+          />
+        </TooltipProvider>
+        {/*
+          The host consumes the job coordinator, which now arrives with the lazy
+          `AutomationRoot` above rather than from an ancestor provider. Both are
+          mounted at boot, so without this gate the host can render first and
+          throw on a missing coordinator, taking the tree down through
+          `AppErrorBoundary`.
+        */}
+        {automationIsolationQuarantine || !automationCoordinatorPublished ? null : (
+          <Suspense fallback={null}>
+            <AutomationWorkspaceHost />
+          </Suspense>
+        )}
       </EditorCommandRegistryProvider>
     </CanvasActionsProvider>
   );
