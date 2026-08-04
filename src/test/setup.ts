@@ -1,4 +1,16 @@
+import { configure } from '@testing-library/dom';
 import { beforeEach } from 'vitest';
+
+// Testing-library's default 1 s `waitFor`/`findBy*` deadline is generous on an
+// idle machine but not under the full suite, where ~10 fork workers contend for
+// cores and a healthy wait can outlive it on a starved worker. Raising the
+// ceiling costs nothing when a test passes — `waitFor` resolves the moment its
+// condition holds — and only buys headroom under contention. Vitest's own
+// testTimeout (30 s) still bounds a genuinely hung test. Note this is only one
+// leg of the flake fix: clicks on still-`disabled` controls are silently
+// swallowed by userEvent at ANY timeout — wait for actionability (see the
+// `clickWhenEnabled` helpers) rather than reaching for a longer deadline.
+configure({ asyncUtilTimeout: 5_000 });
 
 function createMemoryStorage(): Storage {
   const entries = new Map<string, string>();

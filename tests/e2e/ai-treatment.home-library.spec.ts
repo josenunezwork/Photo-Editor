@@ -5287,7 +5287,7 @@ test("imports a strict text-treatment plan, reviews a real canary, and queues on
   await expect(
     planner.getByRole("heading", { name: "Batch Treatment Submitted" }),
   ).toBeVisible({ timeout: 30_000 });
-  await expect(planner).toContainText("approved selected target");
+  await expect(planner).toContainText("Approved AI treatment job queued.");
   await planner.getByRole("button", { name: "View Jobs" }).click();
 
   const download = await downloadPromise;
@@ -5334,7 +5334,7 @@ test("imports a strict text-treatment plan, reviews a real canary, and queues on
   await expect
     .poll(async () => (await job.textContent()) ?? "", { timeout: 60_000 })
     .toMatch(
-      /Outcome: 1 processed · 1 browser download requests initiated · 0 skipped\./,
+      /Succeeded: 1 processed · 1 browser download requests initiated · 0 skipped\./,
     );
   browserErrors.assertClean();
 });
@@ -5554,7 +5554,7 @@ test("imports a compound frozen-look plan, reviews ordered steps, and queues its
   await expect
     .poll(async () => (await job.textContent()) ?? "", { timeout: 60_000 })
     .toMatch(
-      /Outcome: 1 processed · 1 browser download requests initiated · 0 skipped\./,
+      /Succeeded: 1 processed · 1 browser download requests initiated · 0 skipped\./,
     );
   browserErrors.assertClean();
 });

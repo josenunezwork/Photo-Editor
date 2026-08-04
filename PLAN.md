@@ -5490,7 +5490,7 @@ failures had three unrelated causes, and the suspected `7f99406` IndexedDB-envel
   byte-identical across consecutive frames — the signal that actually covers presentation. Restoring
   a sleep would have reintroduced exactly the friction Plan D removed.
 
-**⚠️ Open owner calls:**
+**⚠️ Open owner calls (all three resolved same-day in IMP12.1 below):**
 - **`editor.window.reset-workspace` infers `view`** but calls `persistPanelDockWidth` /
   `persistPanelLayout` / `resetPanelDockAuxiliaryPrefs`, irreversibly discarding workspace
   customization across reloads. Its only agent gate is `requiresInput: true`, so `allowUi: true`
@@ -5528,6 +5528,48 @@ killing the app at boot with `Cannot read properties of null (reading 'useRef')`
 run at ~10 s per test. Clone instead: `cp -Rc` on APFS takes ~2 s; (5) replacing a sleep is only safe
 once you know **which** signal the sleep stood in for — the `canvasArtifact` regression above passed
 every DOM-level condition wait while the canvas itself was still a frame behind.
+
+## IMP12.1 — Closeout of the IMP12 owner calls (2026-08-04)  ✅
+
+**`editor.window.reset-workspace` → declared `sideEffect: 'destructive'`.** The class rule that
+resolves the inconsistency: **incremental** layout persistence (panel toggles, dock width — each
+trivially re-toggleable) stays `view`; **wholesale discard of persisted preferences** declares
+`destructive` at the definition site. Reset Workspace is the only command in the wholesale class
+(`reset-layer-transform` is undo-tracked and correctly `reversible-edit`). Automation gating now
+matches the confirm dialog the UI already showed; this is the round's only pin change
+(`requiresConfirmation: false → true`).
+
+**The two never-green `ai-treatment` specs were spec-invented copy, not a product decision.** The
+polls expected an `Outcome:` prefix where `automationJobsViewModel.ts` has always rendered
+`` `${statusLabel}:` `` (the unit suite even pins `Succeeded:`), and `"approved selected target"`
+where the workspace announces `"Approved AI treatment job queued."`. Both specs aligned to the real
+copy — asserting `Succeeded:` is *stronger* than the original intent (verdict + metrics). Spec
+`:5016` had both defects stacked, which is why it stayed red after the first fix. Default suite:
+**87/87** for the first time in the file's history.
+
+**The "order-dependent pollution" was neither order-dependent nor pollution.** Ten seeded shuffle
+runs of `src/ui/automation` showed exactly-one-file failures rotating across seeds — the signature of
+**worker-contention timing**, not shared state (the forks pool isolates files; nothing leaks). Three
+distinct mechanisms, all in tests, none in products:
+1. **Disabled-click swallow** (`LocalRegionSuggestionPanel`, `ReviewedProcedureWorkspaceV3.outcome`):
+   controls render `disabled={busy || …}` while an async flow's tail work settles; `findBy*` proves
+   presence, not actionability, and userEvent silently no-ops on disabled elements. On a starved
+   worker the click lands inside the busy window → "spy called 0 times" at any timeout. In V3 the
+   primary action's *label* flips to "Accept Final Result" one commit before `canRun` goes true.
+   Fix: `clickWhenEnabled` helpers — wait `disabled === false` before every busy-gated click (the
+   file's own `makePreparedRequest` already did this for one button; the discipline is now uniform).
+2. **aria-hidden spurious pass** (`ProcedureSkillLibraryPanel`): while the Radix confirm dialog is
+   open it aria-hides the panel, so `queryByRole("Load for Review") → null` passed *before* the
+   async delete landed, and the next synchronous assert raced it. Fix: wait on the terminal message
+   (ByText ignores `aria-hidden`), then assert the list state.
+3. **1 s `waitFor` ceiling**: testing-library's default `asyncUtilTimeout` expires under contention
+   even for healthy waits. Raised to 5 s in `src/test/setup.ts` — free when green (`waitFor` resolves
+   on condition), headroom when starved; vitest's 30 s testTimeout still bounds real hangs.
+
+Verified: 10/10 seeded shuffle runs green (previously 6/6 red with rotating victims). Learning for
+the flake catalog: **"passes alone, fails in the suite" does not imply shared state** — on an
+isolated pool the remaining suspects are deadlines and actionability windows, and a DOM dump showing
+a still-open dialog or a disabled control names the mechanism directly.
 
 ---
 ---

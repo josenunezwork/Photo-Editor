@@ -56,6 +56,20 @@ async function admitted() {
   return value;
 }
 
+/**
+ * The workspace's action buttons stay `disabled` while a run's tail work is
+ * still settling — notably the primary action, whose label flips to
+ * "Accept Final Result" one commit before `canRun` goes true. userEvent
+ * silently swallows clicks on disabled elements, so on a contended worker a
+ * find-then-click can no-op and the proof spy never fires. Wait for the
+ * control to be actionable before every click on a busy-gated button.
+ */
+async function clickWhenEnabled(user: ReturnType<typeof userEvent.setup>, name: string) {
+  const button = await screen.findByRole("button", { name });
+  await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+  await user.click(button);
+}
+
 async function mountReady(options: { readonly snapshot?: ReturnType<typeof vi.fn>; readonly onTerminalOutcomeProof?: ReturnType<typeof vi.fn> } = {}) {
   const admission = await admitted();
   const snapshot = options.snapshot ?? vi.fn(async () => ({
@@ -89,7 +103,7 @@ async function mountReady(options: { readonly snapshot?: ReturnType<typeof vi.fn
   await user.selectOptions(select, (select as HTMLSelectElement).options[1]!.value);
   await user.click(screen.getByRole("button", { name: "Bind Roles" }));
   await screen.findByText(/Roles bound to exact local layers/i);
-  await user.click(screen.getByRole("button", { name: "Prepare Exact Preview" }));
+  await clickWhenEnabled(user, "Prepare Exact Preview");
   await screen.findByRole("img", { name: "Exact local procedure preview" });
   return { ...mounted, user, snapshot, acquireExecutionLease };
 }
@@ -104,9 +118,8 @@ describe("Reviewed Procedure V3 terminal outcome proof", () => {
     const onTerminalOutcomeProof = vi.fn();
     const { user } = await mountReady({ onTerminalOutcomeProof });
 
-    await user.click(screen.getByRole("button", { name: "Run Until Next Review" }));
-    await screen.findByRole("button", { name: "Accept Final Result" });
-    await user.click(screen.getByRole("button", { name: "Accept Final Result" }));
+    await clickWhenEnabled(user, "Run Until Next Review");
+    await clickWhenEnabled(user, "Accept Final Result");
 
     await waitFor(() => expect(onTerminalOutcomeProof).toHaveBeenCalledTimes(1));
     expect(onTerminalOutcomeProof).toHaveBeenCalledWith({
@@ -128,7 +141,7 @@ describe("Reviewed Procedure V3 terminal outcome proof", () => {
     const onTerminalOutcomeProof = vi.fn();
     const { user } = await mountReady({ onTerminalOutcomeProof });
 
-    await user.click(screen.getByRole("button", { name: "Run Until Next Review" }));
+    await clickWhenEnabled(user, "Run Until Next Review");
     await screen.findByRole("button", { name: "Accept Final Result" });
     await user.click(screen.getByRole("button", { name: "Clear Procedure" }));
 
@@ -139,7 +152,7 @@ describe("Reviewed Procedure V3 terminal outcome proof", () => {
     const onTerminalOutcomeProof = vi.fn();
     const { user } = await mountReady({ onTerminalOutcomeProof });
 
-    await user.click(screen.getByRole("button", { name: "Run Until Next Review" }));
+    await clickWhenEnabled(user, "Run Until Next Review");
     await screen.findByRole("button", { name: "Accept Final Result" });
     useEditorStore.setState({ document: createBlankDocument(32, 24, "Replacement") });
 
@@ -161,7 +174,7 @@ describe("Reviewed Procedure V3 terminal outcome proof", () => {
       .mockResolvedValue(null);
     const { user } = await mountReady({ onTerminalOutcomeProof, snapshot });
 
-    await user.click(screen.getByRole("button", { name: "Run Until Next Review" }));
+    await clickWhenEnabled(user, "Run Until Next Review");
     await waitFor(() => expect(snapshot).toHaveBeenCalledTimes(2));
     expect((screen.getByRole("button", { name: "Accept Final Result" }) as HTMLButtonElement).disabled).toBe(true);
     expect(onTerminalOutcomeProof).not.toHaveBeenCalled();

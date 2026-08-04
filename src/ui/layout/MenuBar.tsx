@@ -2719,7 +2719,11 @@ export function MenuBar() {
         },
         { label: 'Copy Workspace Summary', sideEffect: 'external', onSelect: copyWorkspaceSummary },
         { label: '-' },
-        { label: 'Reset Workspace', disabled: !canResetWorkspace, onSelect: openResetWorkspaceDialog },
+        // Declared 'destructive': unlike the incremental panel toggles above
+        // (each trivially re-toggleable, so 'view'), this wholesale discards the
+        // user's persisted workspace customization with no way back. Automation
+        // gating now matches the confirm dialog the UI already shows.
+        { label: 'Reset Workspace', sideEffect: 'destructive', disabled: !canResetWorkspace, onSelect: openResetWorkspaceDialog },
       ],
     },
     {
