@@ -5383,7 +5383,7 @@ a workspace-owned transient-branch suppression ref + fail-closed post-settle ide
 `data-automation-workspace-host` keyboard boundary to the Agent Run root section. Both former
 `test.fixme` contract specs now run.
 
-**Bundle budget (pre-existing, ⚠️ owner call needed):** `check-bundle-budget.ts` fails on main —
+**Bundle budget (pre-existing, ⚠️ owner call — resolved by IMP13 below):** `check-bundle-budget.ts` fails on main —
 but the overage predates this session: at `6b087f7` (pre-session baseline) entry was already
 457.87/420 kB and total 937.02/720 kB gzip. The inherited commit `0524193` added ~1.4 kB and the
 entire IMP11 round added ~1.0 kB (entry 460.14, total 939.42) — `__LOCAL_AGENT_RUNS__` flag-gating
@@ -5574,7 +5574,7 @@ the flake catalog: **"passes alone, fails in the suite" does not imply shared st
 isolated pool the remaining suspects are deadlines and actionability windows, and a DOM dump showing
 a still-open dialog or a disabled control names the mechanism directly.
 
-## IMP13 — Bundle-budget round (2026-08-04)  🔵 (A ✅ · B ✅ · C ✅ · D ⬜)
+## IMP13 — Bundle-budget round (2026-08-04)  ✅ (A ✅ · B ✅ · C ✅ · D ✅)
 
 **Trigger:** the last remaining red gate on `main`. `check-bundle-budget.ts` fails at entry
 463.67/420.00 kB gzip and total 942.99/720.00 kB — the standing owner call recorded in the IMP12
@@ -5607,7 +5607,7 @@ occupants are code that never runs on the screen the app actually boots to.
   remembering that the e2e suites are not the whole caller surface.
 - ✅ **B — `imp13-b-editor-behind-hub.md`.** Since IMP8 `hubOpen` initialises `true` and gates the
   entire editor out of the first paint, yet it is all statically imported. **Result: entry
-  361.96 → 262.75 kB gzip (−99.2); total 949.26 → 953.51 kB on splitting overhead (31 chunks).**
+  361.96 → 269.05 kB gzip (−92.9); total 949.26 → 953.51 kB on splitting overhead (31 chunks).**
 
   **The spec's suggested boundary was infeasible and the deviation is recorded in the spec file:**
   `ProjectHub` renders *inside* `CanvasView` (a full-bleed sibling of the always-mounted canvas,
@@ -5638,9 +5638,32 @@ occupants are code that never runs on the screen the app actually boots to.
   Independent of A/B/D. Opaque 4000×3000 stays 2868 ms vs 2877 ms baseline (noise) and byte-identical
   under a pinned test; the alpha path costs 1.28× (3499 vs 2738 ms) for one extra blur per scale,
   after hoisting the channel-independent weight blur out of the per-channel loop.
-- ⬜ **D — `imp13-d-budget-reconciliation.md`.** Serial closeout: re-measure, set the final
-  constants with written justification, write this section up properly, and promote any new
-  boundary to an `AGENTS.md` guardrail.
+- ✅ **D — `imp13-d-budget-reconciliation.md`.** Serial closeout. Final measurement (script units,
+  kB = 1000): **entry 269.05 kB gzip · boot-critical 455.46 kB (entry + 4 modulepreloads:
+  vendor 67.10, editor-core 76.78, radix 32.33, icons 10.22) · total 953.51 kB across 31 chunks.**
+  Constants reconciled in `scripts/check-bundle-budget.ts`, each with an inline justification:
+  - **entry 420 → 340 kB** (~26% above measured). Lowered so the A+B win cannot silently erode —
+    the 420 fence was sized for the pre-split monolith.
+  - **boot 520 kB — new gate.** "Total JavaScript" stopped describing boot cost the moment the app
+    got real chunk boundaries; the figure a user actually waits for is the entry `<script>` plus
+    every `modulepreload`. Implemented as a real gate, not a comment (spec item 2c).
+  - **total 720 → 1050 kB — the honest raise.** A and B proved splitting moves bytes but cannot
+    shrink their sum (943 → 954 across both lanes). 953 kB is what the shipped feature set weighs;
+    the boot cost the 720 figure was really guarding is now guarded directly and more tightly.
+    TOTAL remains only to catch runaway dependency growth.
+  - **Shape guard** (spec item 6, implemented): the entry sourcemap must not contain sources under
+    `provider/`, `procedure/`, `project/`, `recipe/recipes.`, or `src/ui/panels/`. Byte budgets
+    can't see a single careless import re-pinning a split graph under the cap. First dry run
+    caught its own author: a blanket `src/lib/automation/` ban contradicted Lane A's shipped shape
+    (18 `agent/core/spatial` files legitimately serve canvas ops from entry) — the guard bans the
+    evicted graphs, not the directory.
+  **The round's verdict, stated plainly: solved for boot, relocated for total — deliberately.**
+  The user-facing problem (a 463 kB entry chunk for a screen that renders none of it) is solved,
+  −42% and fenced. The total overage was never a user-facing cost; it is now priced honestly
+  instead of standing as a permanently red gate nobody acted on. Gate green on `main` for the
+  first time since before IMP11. Verified: budget script green, 12/12 script tests (5,899 total),
+  typecheck/build, automation + docs checks; Playwright 87/87 + 69/69 ran green on this tree at
+  Lane B's commit and Lane D touches no served code.
 
 **Ordering:** A ∥ C, then B (rebased on A — both touch `AppShell.tsx`, A owns its import/provider
 region and `vite.config.ts`, B owns its render body), then D.
