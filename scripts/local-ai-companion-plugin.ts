@@ -1389,11 +1389,15 @@ async function regionSuggestionModules(server: {
 async function agentRunModules(server: {
   ssrLoadModule: (url: string) => Promise<Record<string, unknown>>;
 }) {
-  const [agentTurn, gemini] = await Promise.all([
+  const [agentTurn, agentProtocol, gemini] = await Promise.all([
     server.ssrLoadModule("/src/lib/automation/agent/agentProviderTurn.ts"),
+    server.ssrLoadModule("/src/lib/automation/agent/agentRunProtocol.ts"),
     server.ssrLoadModule("/src/lib/automation/provider/geminiNodeTransport.ts"),
   ]);
   return {
+    // The stream producer's event cap is the protocol's own bound, never a
+    // separately maintained literal.
+    maxStreamEvents: agentProtocol.AGENT_TURN_STREAM_MAX_EVENTS as number,
     resolveApiKey: gemini.resolveGeminiApiKey as (
       value: Record<string, string | undefined>,
     ) => string,
@@ -1988,7 +1992,7 @@ export function localAiCompanionPlugin(
             const agentStreamEvent = (
               event: Record<string, unknown>,
             ): void => {
-              if (!wantsAgentStream || agentStreamSeq >= 64) return;
+              if (!wantsAgentStream || agentStreamSeq >= agentModules.maxStreamEvents) return;
               agentStreamSeq += 1;
               ndjsonWrite(response, { ...event, seq: agentStreamSeq });
             };
