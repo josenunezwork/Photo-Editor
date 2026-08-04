@@ -39,6 +39,11 @@ intermediates are RGBA16F.
 
 Name shaders and ops after their GIMP/GEGL counterparts.
 
+Two registry details worth knowing before they surprise you: the op's **category decides which
+menu it lands in** (Tone/Color vs. the Filter categories), and an op that declares a `seed` param
+auto-randomizes per instance via `opUsesSeed()` — ops that consume a seed uniform *without*
+declaring the param must be added to the explicit `SEED_INJECTED_OPS` set in `registry.ts`.
+
 ## Step 3: what you do NOT wire (it's derived — don't add parallel lists)
 
 - **Menus**: `MenuBar` builds the Filter/Color menus from `opDefinitionsByCategory()`. Adding the
