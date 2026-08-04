@@ -158,6 +158,16 @@ export async function expectStableAcrossFrames<T>(
 }
 
 export async function openLayeredSample(page: Page): Promise<void> {
+  // The automation bridge arrives with a lazy chunk (IMP13 Lane A), and
+  // `getStatus` THROWS while the global is absent — `expect.poll` does not
+  // retry a thrown error, so an ungated first call turns a boot race into an
+  // instant failure. Specs that boot through `openFreshEditor` are already
+  // gated; hosted-access boots through its own route mocks and is not. Gate
+  // here so every caller inherits the wait — and gate BEFORE the click, while
+  // the page is idle: after the click the document-open work saturates the
+  // main thread, and an extra poll's evaluate round-trips + backoff there
+  // measurably slowed every serial agent spec (~2 min per file run).
+  await expect.poll(() => page.evaluate(() => Boolean((window as AutomationWindow).gimpshopAutomation))).toBe(true);
   await page.getByRole('button', { name: 'Open the layered sample document' }).click();
   await expect.poll(async () => (await getStatus(page)).structure.layerCount).toBe(7);
   await expect.poll(async () => (await getStatus(page)).structure.maskCount).toBe(1);

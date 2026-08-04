@@ -5,7 +5,6 @@ import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { AlertCircle, Box, Check, ClipboardList, Download, FileDown, LoaderCircle, Plus, Save, Search, SlidersHorizontal, Sparkles, Trash2, X } from 'lucide-react';
 import { clsx } from 'clsx';
 
-import { AUTOMATION_LLM_TOOL_MANIFEST, BUILT_IN_AUTOMATION_RECIPES, automationLlmPrompt, loadCustomAutomationRecipes } from '@/lib/automation/recipe/recipes';
 import { editorCommandAutomationMeta } from '@/lib/automation/recipe/editorCommands';
 import { errorMessage } from '@/lib/errors';
 import { clipboardErrorMessage, copyPaletteToClipboard, copyTextToClipboard, readPaletteFromClipboard } from '@/lib/clipboardText';
@@ -99,7 +98,6 @@ import { useEditorCommandRegistry } from '@/ui/automation/EditorCommandRegistry'
 import { ConfirmDialog, Dialog, DialogButtons, Dropdown, IconButton, Select, Tooltip, type DropdownItem } from '@/ui/primitives';
 import { DIALOG_SPLIT_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 import { DocumentSizeDialog } from '@/ui/dialogs/DocumentSizeDialog';
-import { ExportDialog } from '@/ui/dialogs/ExportDialog';
 import { NewLayerDialog } from '@/ui/dialogs/NewLayerDialog';
 import { NewGroupDialog } from '@/ui/dialogs/NewGroupDialog';
 import { DuplicateLayerDialog } from '@/ui/dialogs/DuplicateLayerDialog';
@@ -119,6 +117,20 @@ import { openProjectHub } from '@/lib/projectHub';
 const LocalAgentRunShortcut = __LOCAL_AGENT_RUNS__
   ? lazy(async () => ({ default: (await import('@/ui/layout/LocalAgentRunShortcut')).LocalAgentRunShortcut }))
   : null;
+
+// IMP13 Lane B — the export dialog mounts on first open instead of at boot, so
+// its module graph stays out of the entry chunk. Once mounted it stays mounted
+// (Radix keeps close animations and focus return intact that way).
+const ExportDialog = lazy(async () => ({ default: (await import('@/ui/dialogs/ExportDialog')).ExportDialog }));
+
+// The recipe catalog (~105 kB source) is menu-action data, not menu chrome:
+// only the copy/download recipe-pack and LLM-prompt actions read it. Loading
+// it inside those callbacks keeps `src/lib/automation/recipe/recipes` out of
+// the entry chunk (the automation workspace chunk still owns it at runtime).
+// The service worker precaches every chunk, so the awaited import resolves
+// from cache well inside the browser's transient-activation window for
+// clipboard writes.
+const importAutomationRecipes = () => import('@/lib/automation/recipe/recipes');
 
 const panelLabels: Record<PanelId, string> = {
   layers: 'Layers',
@@ -438,6 +450,9 @@ export function MenuBar() {
   const [contextualActionBarPortal, setContextualActionBarPortal] = useState<HTMLElement | null>(null);
   const [newDialogOpen, setNewDialogOpen] = useState(false);
   const [exportDialogOpen, setExportDialogOpen] = useState(false);
+  // Latches on first open so the lazy dialog module only loads on demand, then
+  // stays mounted for Radix close animations and focus return.
+  const [exportDialogMounted, setExportDialogMounted] = useState(false);
   const [canvasDialogOpen, setCanvasDialogOpen] = useState(false);
   const [scaleDialogOpen, setScaleDialogOpen] = useState(false);
   const [newGuideDialogOpen, setNewGuideDialogOpen] = useState(false);
@@ -680,6 +695,7 @@ export function MenuBar() {
     const currentDocument = useEditorStore.getState().document;
     if (currentDocument) {
       setExportFileName(exportFileNameDraft(currentDocument.name, exportFormat));
+      setExportDialogMounted(true);
       setExportDialogOpen(true);
     }
   }, [exportFormat]);
@@ -1322,31 +1338,43 @@ export function MenuBar() {
 
     copyEditorHandoffText(payload.text);
   }, [copyEditorHandoffText]);
-	  const automationRecipePackText = useCallback(() => JSON.stringify(
-	    {
-	      recipes: [...BUILT_IN_AUTOMATION_RECIPES, ...loadCustomAutomationRecipes()],
-	      toolManifest: AUTOMATION_LLM_TOOL_MANIFEST,
-	    },
-    null,
-    2,
-  ), []);
+	  const automationRecipePackText = useCallback(async () => {
+	    const { AUTOMATION_LLM_TOOL_MANIFEST, BUILT_IN_AUTOMATION_RECIPES, loadCustomAutomationRecipes } = await importAutomationRecipes();
+	    return JSON.stringify(
+	      {
+	        recipes: [...BUILT_IN_AUTOMATION_RECIPES, ...loadCustomAutomationRecipes()],
+	        toolManifest: AUTOMATION_LLM_TOOL_MANIFEST,
+	      },
+      null,
+      2,
+    );
+  }, []);
   const copyAutomationRecipePack = useCallback(() => {
-    void copyTextToClipboard(automationRecipePackText())
+    void automationRecipePackText()
+      .then((text) => copyTextToClipboard(text))
       .then(() => actions?.showToast('Copied automation recipe pack', 'success'))
       .catch((error: unknown) => {
         actions?.showToast(clipboardErrorMessage(error, 'Could not copy automation recipe pack.'), 'error');
       });
   }, [actions, automationRecipePackText]);
   const copyLlmAutomationPrompt = useCallback(() => {
-    void copyTextToClipboard(automationLlmPrompt() + '\n\n' + JSON.stringify(AUTOMATION_LLM_TOOL_MANIFEST, null, 2))
+    void importAutomationRecipes()
+      .then(({ AUTOMATION_LLM_TOOL_MANIFEST, automationLlmPrompt }) =>
+        copyTextToClipboard(automationLlmPrompt() + '\n\n' + JSON.stringify(AUTOMATION_LLM_TOOL_MANIFEST, null, 2)))
       .then(() => actions?.showToast('Copied LLM automation prompt', 'success'))
       .catch((error: unknown) => {
         actions?.showToast(clipboardErrorMessage(error, 'Could not copy LLM automation prompt.'), 'error');
       });
   }, [actions]);
   const downloadAutomationRecipePack = useCallback(() => {
-    saveTextFile('gimpshop-automation-recipes.json', automationRecipePackText());
-    actions?.showToast('Downloaded automation recipe pack', 'success');
+    void automationRecipePackText()
+      .then((text) => {
+        saveTextFile('gimpshop-automation-recipes.json', text);
+        actions?.showToast('Downloaded automation recipe pack', 'success');
+      })
+      .catch((error: unknown) => {
+        actions?.showToast(errorMessage(error, 'Could not download automation recipe pack.'), 'error');
+      });
   }, [actions, automationRecipePackText]);
   const copyActiveLayerStatus = useCallback(() => {
     const state = useEditorStore.getState();
@@ -3440,27 +3468,31 @@ export function MenuBar() {
           title={pendingFlattenImage.title}
         />
       ) : null}
-      <ExportDialog
-        activeLayerExportable={Boolean(activeLayer && activeLayer.type !== 'adjustment')}
-        activeLayerName={activeLayer?.name ?? null}
-        documentId={document?.id ?? null}
-        documentRevision={document?.revision ?? null}
-        documentName={document?.name ?? null}
-        documentWidth={document?.width ?? null}
-        documentHeight={document?.height ?? null}
-        exportBackground={exportBackground}
-        exportFileName={exportFileName}
-        exportFormat={exportFormat}
-        exportQuality={exportQuality}
-        hasSelection={hasSelection}
-        onBackgroundChange={setExportBackground}
-        onFileNameChange={setExportFileName}
-        onFormatChange={changeExportFormat}
-        onOpenChange={setExportDialogOpen}
-        onQualityChange={setExportQuality}
-        onSubmit={submitExport}
-        open={exportDialogOpen}
-      />
+      {exportDialogMounted ? (
+        <Suspense fallback={null}>
+          <ExportDialog
+            activeLayerExportable={Boolean(activeLayer && activeLayer.type !== 'adjustment')}
+            activeLayerName={activeLayer?.name ?? null}
+            documentId={document?.id ?? null}
+            documentRevision={document?.revision ?? null}
+            documentName={document?.name ?? null}
+            documentWidth={document?.width ?? null}
+            documentHeight={document?.height ?? null}
+            exportBackground={exportBackground}
+            exportFileName={exportFileName}
+            exportFormat={exportFormat}
+            exportQuality={exportQuality}
+            hasSelection={hasSelection}
+            onBackgroundChange={setExportBackground}
+            onFileNameChange={setExportFileName}
+            onFormatChange={changeExportFormat}
+            onOpenChange={setExportDialogOpen}
+            onQualityChange={setExportQuality}
+            onSubmit={submitExport}
+            open={exportDialogOpen}
+          />
+        </Suspense>
+      ) : null}
       <RecentFilesDialog
         entries={recentFiles}
         onClear={openClearRecentDialog}

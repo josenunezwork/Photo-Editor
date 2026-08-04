@@ -5574,7 +5574,7 @@ the flake catalog: **"passes alone, fails in the suite" does not imply shared st
 isolated pool the remaining suspects are deadlines and actionability windows, and a DOM dump showing
 a still-open dialog or a disabled control names the mechanism directly.
 
-## IMP13 — Bundle-budget round (2026-08-04)  🔵 (A ✅ · C ✅ · B ⬜ · D ⬜)
+## IMP13 — Bundle-budget round (2026-08-04)  🔵 (A ✅ · B ✅ · C ✅ · D ⬜)
 
 **Trigger:** the last remaining red gate on `main`. `check-bundle-budget.ts` fails at entry
 463.67/420.00 kB gzip and total 942.99/720.00 kB — the standing owner call recorded in the IMP12
@@ -5605,9 +5605,34 @@ occupants are code that never runs on the screen the app actually boots to.
   the global never appeared. **Caught by `scripts/ai-treatment-run.test.ts`, not by either Playwright
   project**: a CLI runner was the only caller exercising a cold boot without a UI wait. Worth
   remembering that the e2e suites are not the whole caller surface.
-- ⬜ **B — `imp13-b-editor-behind-hub.md`.** Since IMP8 `hubOpen` initialises `true` and gates the
-  entire editor out of the first paint, yet it is all statically imported. Targets the total budget.
-  Offline cost is nil — the SW precache manifest lists every emitted asset.
+- ✅ **B — `imp13-b-editor-behind-hub.md`.** Since IMP8 `hubOpen` initialises `true` and gates the
+  entire editor out of the first paint, yet it is all statically imported. **Result: entry
+  361.96 → 262.75 kB gzip (−99.2); total 949.26 → 953.51 kB on splitting overhead (31 chunks).**
+
+  **The spec's suggested boundary was infeasible and the deviation is recorded in the spec file:**
+  `ProjectHub` renders *inside* `CanvasView` (a full-bleed sibling of the always-mounted canvas,
+  wired to ~14 `useDocumentIO`/tab callbacks and a hidden file input that needs user activation), so
+  "one `EditorSurface` holding chrome + canvas" would have moved the hub's own host behind the
+  boundary it was meant to render without. The boundary drawn instead: an `EditorChrome` barrel
+  (`Toolbar`, `ToolOptionsBar`, `StatusBar`, `DocumentTabStrip`, `PanelDock` + the whole panel
+  graph — every component `AppShell` already gates on `!hubOpen`) as one lazy chunk with an idle
+  prefetch; `ExportDialog` mounts on first open; MenuBar's `recipes.ts` pull (105 kB, the pack-copy/
+  LLM-prompt callbacks' only data) became dynamic imports inside the callbacks. `CanvasView` and the
+  engine stay in entry deliberately — they host the hub and own the GL lifecycle (constraint #2).
+  Verified on the built output: chrome chunk fetched at t=161 ms via idle callback (entry t=14,
+  `AutomationRoot` t=29); doc → hub → doc and zen round-trips keep the same canvas element and the
+  same un-lost WebGL2 context; export chunk loads only on first open; console clean.
+
+  Two e2e findings, both instructive: (1) `hosted-access.spec.ts` failed **on clean main too** —
+  it boots outside `openFreshEditor`'s bridge gate and `getStatus` throws through `expect.poll`
+  (which does not retry throws), a latent Lane A race. Fixed by gating in `openLayeredSample`.
+  (2) The first version of that gate polled *after* the click and cost **1.4 m → 3.3 m per agent
+  file run** (~6 s × 17 serial specs: evaluate round-trips queueing behind document-open work plus
+  poll backoff) — and that load shift alone flaked the drift-sensitive `reviewed-procedure-v3:1115`.
+  Isolated by a three-way stash A/B (main / chrome-lazy only / chrome-lazy + gate). Gate moved
+  before the click, where the hub is idle: file run back to 1.4 m. Rule worth keeping: **in a
+  serial suite, a "cheap" poll inserted into a saturated window is not cheap — gate on quiet
+  ground, before the action that loads the main thread.**
 - ✅ **C — `imp13-c-retinex-surround.md`.** Closed the PT-phase deferral at line ~3954 (Gaussian
   surround blurred transparent RGB) via normalised convolution with an opaque fast path.
   Independent of A/B/D. Opaque 4000×3000 stays 2868 ms vs 2877 ms baseline (noise) and byte-identical

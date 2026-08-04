@@ -745,7 +745,11 @@ replaces the retired `#home-dashboard`/`data-home-section` and the `#projects-br
 `editor.window.projects-browser` command id is renamed to `editor.window.project-hub`. When `hubOpen`, AppShell hides
 the Toolbar, ToolOptionsBar, DocumentTabStrip, StatusBar, and PanelDock (extending the zenMode conditional), leaving
 MenuBar as the one persistent global header; the hub branch takes precedence over zenMode, which is restored intact
-when the editor is re-entered. The Pro **Projects** panel
+when the editor is re-entered. Since IMP13 Lane B those five chrome components (and the whole panel graph behind
+PanelDock) load as one lazy chunk through the `src/ui/layout/EditorChrome.tsx` barrel: AppShell `lazy()`-imports each
+from that module, warms the chunk with an idle prefetch at boot, and the service worker's precache keeps the split
+free for offline users. `CanvasView` stays on the eager entry path on purpose — it hosts the hub itself and owns the
+WebGL2 compositor lifecycle, so its mount timing must not depend on a chunk boundary. The Pro **Projects** panel
 (`src/ui/panels/ProjectPanel.tsx`) is added to the `PanelDockPanelId` union and the `PRO_ONLY` set, so the compiler
 enumerates every Record site and the Window-menu Toggle/Focus commands generate automatically; it is workspace-gated
 only (`experienceMode === 'pro'`), adds zero hosted/paywall/entitlement code, and — like the AutomationPanel — is
