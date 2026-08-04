@@ -83,6 +83,7 @@ vi.mock('@/ui/dialogs/SelectionAdjustDialog', () => ({ SelectionAdjustDialog: ()
 import { MenuBar } from './MenuBar';
 import { editorCommandDescriptor } from '@/lib/automation/recipe/editorCommands';
 import { PINNED_EDITOR_COMMANDS, type PinnedEditorCommand } from '@/lib/automation/recipe/editorCommandCatalogPin';
+import { resolveThemeMode } from '@/lib/appearance';
 import { useEditorStore } from '@/state/editorStore';
 
 const PIN_MODULE = 'src/lib/automation/recipe/editorCommandCatalogPin.ts';
@@ -223,8 +224,27 @@ async function regeneratePin(live: readonly PinnedEditorCommand[]): Promise<void
   writeFileSync(path, head + live.map(pinLine).join('\n') + '\n];\n');
 }
 
+// The label-flip test deliberately leaves the workspace in a non-default state,
+// so restore the surface the pin describes rather than leaving the next test to
+// inherit it.
+const BASELINE_WORKSPACE = {
+  compareEffectsEnabled: false,
+  showGuides: true,
+  showPanels: true,
+  showPerfHud: false,
+  showPixelGrid: false,
+  showRulers: true,
+  snapToGuides: true,
+  zenMode: false,
+} as const;
+
 afterEach(() => {
   cleanup();
+  useEditorStore.setState({ ...BASELINE_WORKSPACE });
+
+  if (resolveThemeMode(useEditorStore.getState().appearance.theme) === 'light') {
+    useEditorStore.getState().toggleAppearanceTheme();
+  }
 });
 
 describe('editor command catalog pin', () => {
@@ -278,6 +298,42 @@ describe('editor command catalog pin', () => {
       ));
 
     expect(undeclared).toEqual([]);
+  });
+
+  // The retirement of `stableCommandTitle`'s Show/Hide, Enable/Disable,
+  // Lock/Unlock, Zen Mode, theme, and Undo/Redo special cases rested on those
+  // commands declaring an explicit `commandId`. This is the proof: flip every
+  // piece of state that rewrites one of those labels and the ids must not move.
+  it('keeps ids stable when editor state flips the labels that used to drive them', () => {
+    const before = renderBaselineSurface();
+    cleanup();
+
+    useEditorStore.setState({
+      compareEffectsEnabled: true,
+      showGuides: false,
+      showPanels: false,
+      showPerfHud: true,
+      showPixelGrid: true,
+      showRulers: false,
+      snapToGuides: false,
+      zenMode: true,
+    });
+    useEditorStore.getState().toggleAppearanceTheme();
+    registrations.length = 0;
+    render(<MenuBar />);
+
+    const flipped = (registrations[registrations.length - 1] ?? [])
+      .map((source) => editorCommandDescriptor(source))
+      .sort((a, b) => a.id.localeCompare(b.id));
+
+    const relabelled = flipped.filter((command) => (
+      before.some((other) => other.id === command.id && other.title !== command.title)
+    ));
+
+    // Rulers, guides, guide snapping, the pixel grid, before/after compare,
+    // panels, the performance HUD, Zen Mode, and the theme switch all relabel.
+    expect(relabelled.length).toBeGreaterThanOrEqual(9);
+    expect(flipped.map((command) => command.id)).toEqual(before.map((command) => command.id));
   });
 
   it('keeps ids and gates identical on the Pro surface, where several labels differ', () => {
