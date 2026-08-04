@@ -282,6 +282,14 @@ supabase test db      # from a running local Supabase stack
 - Do NOT bake adjustments destructively into pixels (keep them as nodes) unless an op is
   inherently destructive (paint strokes, crop, flatten) — those go through history snapshots.
 - Do NOT commit secrets; there are none needed.
+- Do NOT re-pin a split subsystem into the entry chunk (IMP13 boundaries). The entry chunk must
+  not reach `src/lib/automation/{provider,procedure,project}`, the `recipe/recipes.ts` catalog, or
+  `src/ui/panels/**` — the automation library loads with the lazy `AutomationRoot`, the editor
+  chrome and panel graph with the lazy `src/ui/layout/EditorChrome.tsx` barrel (idle-prefetched;
+  free offline via the SW precache). `scripts/check-bundle-budget.ts` enforces this shape plus
+  three byte gates (entry / boot-critical / total) — change its constants only with written
+  justification. `CanvasView` stays on the eager entry path on purpose: it hosts the Project Hub
+  and owns the WebGL2 compositor lifecycle.
 - Do NOT reintroduce a GitHub Pages publisher: **Cloudflare Pages is the canonical hosted static
   target** for both the free/offline build (`deploy-static.yml`) and the hosted control plane
   (`deploy.yml`); the legacy GitHub Pages publisher is retired.

@@ -91,7 +91,7 @@ become a router.
 > `lazy()`-imported from the same module so Rollup emits one chunk; plus `ExportDialog` mounting
 > on first open, and MenuBar's `recipes.ts` imports moved into the three callbacks that read them.
 > `CanvasView`, `useCanvasInteraction`, `useDocumentIO`, and the engine remain in entry by design.
-> Result: entry 361.96 → 262.75 kB gzip; total 949.26 → 953.51 kB (splitting overhead). The
+> Result: entry 361.96 → 269.05 kB gzip; total 949.26 → 953.51 kB (splitting overhead). The
 > total ≤ 720 goal is **not reachable by splitting at all** — moving bytes between chunks cannot
 > shrink their sum. That reconciliation is Lane D's, as the Goal section already implied.
 
