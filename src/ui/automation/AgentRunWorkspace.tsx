@@ -10,23 +10,18 @@ import {
 import { Pause, Play, Square } from "lucide-react";
 
 import {
-  AgentCompanionFailureError,
   LOCAL_AGENT_COMPANION_MODEL,
   getAgentCompanionStatus,
-  isAgentCompanionFailureError,
   requestAgentCompanionTurn,
   type AgentCompanionStreamEvent,
 } from "@/lib/automation/provider/agentCompanion";
 import {
   buildAgentDocumentGraphV1,
-  type AgentDocumentGraphV1,
 } from "@/lib/automation/agent/agentDocumentGraph";
 import {
   agentGoalRequiresLocalRegionReview,
   classifyAgentExecutionCall,
   classifyAgentOperatorFeedbackTurnV1,
-  type AgentObservedEffectStateV1,
-  type AgentOperatorFeedbackPolicyCodeV1,
 } from "@/lib/automation/agent/agentExecutionPolicy";
 import {
   AGENT_OUTCOME_ASSERTION_COPY,
@@ -35,7 +30,6 @@ import {
   parseAgentOutcomeExpectationV1,
   type AgentOutcomeEvaluationV1,
   type AgentOutcomeExpectationParseV1,
-  type AgentOutcomeExpectationV1,
 } from "@/lib/automation/agent/agentOutcomeAssertion";
 import {
   evaluateAgentProposalReviewV1,
@@ -44,7 +38,6 @@ import {
 } from "@/lib/automation/agent/agentTrustPolicy";
 import type {
   AgentOperationAllowlistStateV1,
-  AgentOperationClassV1,
 } from "@/lib/automation/agent/agentOperationAllowlist";
 import type { AgentImageInspectionV1 } from "@/lib/automation/agent/agentImageInspection";
 import {
@@ -65,7 +58,6 @@ import {
   AGENT_RUN_PROTOCOL_VERSION,
   AGENT_RUN_PROFILE,
   AGENT_TOOL_NAMES,
-  MAX_AGENT_JOURNAL_ENTRIES,
   agentJournalHasPostMutationVisualEvidenceV1,
   parseAgentObservationV1,
   parseAgentTurnRequestV1,
@@ -93,7 +85,6 @@ import {
   copyTextToClipboard,
 } from "@/lib/clipboardText";
 import { downloadBlob } from "@/lib/export/encode";
-import { AUTOMATION_PHOTO_ACTIONS } from "@/lib/automation/recipe/recipes";
 import type { AutomationEditorStatus } from "@/lib/automation/recipe/status";
 import type { Document as EditorDocument } from "@/model/Document";
 import { useEditorStore } from "@/state/editorStore";
@@ -120,7 +111,6 @@ import { AgentConversationThread } from "./AgentConversationThread";
 import {
   AGENT_CONVERSATION_VERSION,
   type AgentConversationInputV1,
-  type AgentConversationStepV1,
 } from "@/lib/automation/agent/agentConversation";
 import { AgentTrustDial } from "./AgentTrustDial";
 import {
@@ -138,14 +128,11 @@ import {
   createProposalPreviewCoordinator,
   previewImageDataUrl,
   type ProposalPreviewCoordinator,
-  type ProposalPreviewOutcomeV1,
   type ProposalPreviewableRequestV1,
   type ProposalStrengthVariantEntryV1,
-  type ProposalStrengthVariantPreviewOutcomeV1,
 } from "@/app/proposalPreviewCoordinator";
 import {
   AgentDiffViewer,
-  type AgentDiffViewerParameterDelta,
 } from "./AgentDiffViewer";
 import {
   createAgentRunTelemetry,
@@ -171,9 +158,6 @@ import {
 } from "@/lib/automation/project/jobs";
 import {
   AutomationMemoryDatabase,
-  INTERACTIVE_ACTION_BY_CAPABILITY,
-  type OutcomeActionProjectionIdV1,
-  type OutcomeEffect,
 } from "@/lib/automation/project/memory";
 import {
   subscribeInteractiveAgentRunRecovery,
@@ -183,1068 +167,58 @@ import { digestCanonicalJson } from "@/lib/automation/core";
 import { agentRunDocumentGeneration } from "@/app/agentRunDocumentWitness";
 import { automationTransientBranchActive } from "@/ui/canvas/transientDocumentLifecycle";
 import {
-  PROPOSAL_TARGETING_KEYS,
-  agentProposalParameterLabel,
-  agentProposalScalarValue,
-  humanizeAgentCode as humanize,
-} from "./agentProposalHumanization";
-import {
   ReviewedProcedureWorkspace,
   type ReviewedProcedureExecutionLease,
 } from "./ReviewedProcedureWorkspace";
-
-type AgentRunStage =
-  | "idle"
-  | "preparing-preview"
-  | "awaiting-consent"
-  | "requesting"
-  | "executing"
-  | "paused"
-  | "finished"
-  | "stopped";
-type TimelineOutcome = "ok" | "rejected" | "failed" | "skipped";
-type CompanionState = "checking" | "ready" | "unavailable" | "incompatible";
-type PreviewTransferState =
-  "awaiting-consent" | "sent-or-may-have-been-sent" | "local-only";
-type AgentExecutionOwner = "gemini" | "procedure" | null;
-type AgentWorkspaceMode = "gemini" | "procedure";
-
-interface TimelineEntry {
-  readonly code: string;
-  readonly detail?: string;
-  readonly outcome: TimelineOutcome;
-  readonly turn: number;
-}
-
-interface PreparedPreview {
-  /** Monotonic local authority; never included in a provider request. */
-  readonly generation: number;
-  readonly input: AgentObservationSnapshotInput;
-  readonly dataUrl: string;
-  /** Local-only identity fence; this object is never included in provider requests. */
-  readonly document: EditorDocument;
-}
-
-type ProposalDecision = "approve" | "revise" | "stop" | "feedback";
-
-type AgentToolCallProposalV1 = Extract<AgentProposalV1, { kind: "tool-call" }>;
-
-interface PendingProposalReview {
-  readonly conversation: AgentConversationInputV1;
-  readonly details: ProposalReviewDetails | null;
-  /** Parsed ADR 0009 outcome expectation for this proposal, when one arrived. */
-  readonly expectation: AgentOutcomeExpectationParseV1 | null;
-  /** The exact proposal object under review (possibly a chosen strength variant). */
-  readonly proposal: AgentProposalV1;
-  /** Local-only identity fence for preview branches; never sent anywhere. */
-  readonly document: EditorDocument;
-  /**
-   * Present only for the closed non-destructive previewable families; its
-   * absence removes every Preview affordance from the review card.
-   */
-  readonly previewRequest: ProposalPreviewableRequestV1 | null;
-  readonly resolve: (decision: ProposalDecision) => void;
-}
-
-/**
- * Locally derived visual-diff evidence for one before/after result review:
- * the checkpoint heatmap raster (when the revision-fenced capture→diff cycle
- * succeeded) plus validated scalar parameter deltas for the caption.
- */
-interface ResultDiffPresentation {
-  readonly heatmapDataUrl: string | null;
-  readonly width: number | null;
-  readonly height: number | null;
-  readonly parameterDeltas: readonly AgentDiffViewerParameterDelta[];
-}
-
-const EMPTY_RESULT_DIFF: ResultDiffPresentation = Object.freeze({
-  heatmapDataUrl: null,
-  width: null,
-  height: null,
-  parameterDeltas: Object.freeze([]),
-});
-
-/**
- * One milestone-deferred, already-committed reversible mutation awaiting its
- * exact human review (ADR 0010). The card carries only local display evidence
- * plus the exact-object fences its Keep/Undo decision must re-verify.
- */
-interface DeferredMilestoneResult {
-  readonly key: string;
-  readonly turn: number;
-  readonly title: string;
-  readonly beforeDataUrl: string | null;
-  readonly afterDataUrl: string | null;
-  /** Locally derived checkpoint heatmap + caption deltas for the diff viewer. */
-  readonly diff: ResultDiffPresentation;
-  readonly verdict: AgentOutcomeEvaluationV1 | null;
-  readonly document: EditorDocument;
-  readonly revisionAfter: number;
-  readonly command: object;
-}
-
-interface ProposalReviewDetails {
-  readonly title: string;
-  readonly target: string;
-  readonly operation: string;
-  readonly values: readonly Readonly<{
-    readonly label: string;
-    readonly value: string;
-  }>[];
-}
-
-/** Closed local copy for the ADR 0009 stream stages; never model text. */
-const STREAM_STAGE_COPY: Readonly<Record<AgentTurnStreamStageV1, string>> =
-  Object.freeze({
-    preparing: "Preparing this bounded Gemini turn…",
-    "request-sent": "Request sent to Gemini…",
-    "provider-response": "Receiving the Gemini response…",
-    validating: "Validating the bounded proposal locally…",
-  });
-
-/** Enum-driven local copy for the closed operator-feedback policy codes. */
-const OPERATOR_FEEDBACK_COPY: Readonly<
-  Record<AgentOperatorFeedbackPolicyCodeV1, string>
-> = Object.freeze({
-  allowed_operator_feedback:
-    "Feedback accepted. The next Gemini turn continues this run with your typed feedback.",
-  feedback_consent_required:
-    "Typed feedback is new outbound content. Approve the segment consent, which names typed feedback, before it can be sent.",
-  feedback_invalid: "Feedback must be plain text of 1–500 characters.",
-  feedback_turn_budget_exhausted:
-    "No Gemini turns remain in this run for feedback.",
-});
-
-/**
- * Every non-success preview/variant outcome code the coordinator can return,
- * plus the one local "variant staged" notice. The closed union makes the copy
- * record exhaustive, so no lookup needs a fallback.
- */
-type ProposalPreviewCopyCodeV1 =
-  | Exclude<ProposalPreviewOutcomeV1["code"], "previewed">
-  | Exclude<
-      ProposalStrengthVariantPreviewOutcomeV1["code"],
-      "strength-variants-previewed"
-    >
-  | "variant-selected";
-
-/**
- * Enum-driven local copy for the closed proposal-preview outcome codes. A
- * preview failure never changes run state; it only surfaces one of these.
- */
-const PROPOSAL_PREVIEW_COPY: Readonly<
-  Record<ProposalPreviewCopyCodeV1, string>
-> = Object.freeze({
-  "family-not-previewable":
-    "This proposal family cannot be previewed locally.",
-  "unknown-family": "This proposal family cannot be previewed locally.",
-  "invalid-proposal": "This proposal is no longer valid to preview.",
-  "document-missing": "Open the document again before previewing.",
-  "branch-unavailable":
-    "The local disposable preview branch is unavailable in this editor state.",
-  "witness-unavailable":
-    "The local preview witness is unavailable in this editor state.",
-  "proposal-not-applicable":
-    "This proposal does not apply to the current document, so no preview was rendered.",
-  "capture-unavailable":
-    "The local preview could not be captured for the current document.",
-  "restore-mismatch":
-    "The document could not be proven restored after the preview branch. Review History before continuing.",
-  cancelled: "The local preview was cancelled.",
-  "no-scalable-delta":
-    "This proposal has no scalable strength to compare, so no variants were derived.",
-  "variant-preview-unavailable":
-    "Strength previews are unavailable for this proposal right now.",
-  "variant-selected":
-    "Strength variant staged. Review and approve the exact values above; nothing was applied and no budget was consumed.",
-});
-
-/** m:ss rendering for the live budget meter; input is already clamped ms. */
-function formatTelemetryElapsed(elapsedMs: number): string {
-  const totalSeconds = Math.max(0, Math.floor(elapsedMs / 1000));
-  const minutes = Math.floor(totalSeconds / 60);
-  const seconds = totalSeconds % 60;
-  return `${minutes}:${String(seconds).padStart(2, "0")}`;
-}
-
-/**
- * The budget meter's elapsed display, owning its own 1 Hz interval. Rendered
- * only while a run is live (the meter unmounts at terminal stages), so the
- * tick re-renders this one span instead of the whole workspace.
- */
-function ElapsedMeter({
-  readElapsedMs,
-}: {
-  readonly readElapsedMs: () => number;
-}) {
-  const [, setTick] = useState(0);
-  useEffect(() => {
-    const interval = window.setInterval(
-      () => setTick((tick) => (tick + 1) % 1_000_000),
-      1000,
-    );
-    return () => window.clearInterval(interval);
-  }, []);
-  return <span>Elapsed {formatTelemetryElapsed(readElapsedMs())}</span>;
-}
-
-/**
- * Streamed "Agent says" intent deltas for the in-flight turn. The host
- * publishes integrity-checked deltas through a ref-backed subscription, so
- * the ~64 deltas per turn re-render this one element rather than the whole
- * workspace. Model-authored display text renders only inside this labeled
- * block, exactly as before.
- */
-function AgentSaysLiveStream({
-  subscribe,
-}: {
-  readonly subscribe: (
-    listener: (text: string | null) => void,
-  ) => () => void;
-}) {
-  const [text, setText] = useState<string | null>(null);
-  useEffect(() => subscribe(setText), [subscribe]);
-  if (!text) return null;
-  return (
-    <aside
-      aria-label="Agent says"
-      className="mt-2 min-w-0 border-l-2 border-border pl-3"
-    >
-      <p className="text-[10px] font-medium uppercase tracking-wide text-muted">
-        Agent says
-      </p>
-      <p className="mt-1 break-words text-[11px] italic leading-4 text-muted">
-        {text}
-      </p>
-    </aside>
-  );
-}
-
-/** Compact closed-copy rendering of one parsed outcome assertion. */
-function expectationAssertionLine(
-  assertion: AgentOutcomeExpectationV1["assertions"][number],
-): string {
-  const metric = humanize(assertion.metric);
-  const lo = assertion.rangeBp[0];
-  const hi = assertion.rangeBp[1];
-  if (assertion.comparator === "increase") return `${metric} increases ${lo}–${hi} bp`;
-  if (assertion.comparator === "decrease") return `${metric} decreases ${lo}–${hi} bp`;
-  if (assertion.comparator === "within") return `${metric} within ${lo}–${hi} bp`;
-  return `${metric} unchanged within ${hi} bp`;
-}
-
-function expectationSummaryLine(
-  expectation: AgentOutcomeExpectationV1,
-): string {
-  return expectation.assertions.map(expectationAssertionLine).join("; ");
-}
-
-/**
- * Advisory verdict badge for one evaluated outcome expectation. Enum copy
- * only; the badge never keeps, reverts, or authorizes anything by itself.
- */
-function OutcomeVerdictBadge({
-  evaluation,
-}: {
-  readonly evaluation: AgentOutcomeEvaluationV1;
-}) {
-  const verdict = evaluation.verdict;
-  const label =
-    verdict === "pass"
-      ? "Matched expectation"
-      : verdict === "fail"
-        ? "Did not match expectation — undo recommended"
-        : "Not verifiable";
-  const tone =
-    verdict === "pass"
-      ? "border-emerald-400/40 bg-emerald-400/10 text-emerald-200"
-      : verdict === "fail"
-        ? "border-yellow-400/35 bg-yellow-400/10 text-yellow-100"
-        : "border-border bg-panel text-secondary";
-  return (
-    <p
-      className={"mt-2 rounded border px-2 py-1 text-[11px] leading-4 " + tone}
-      data-agent-outcome-verdict={verdict}
-      role="status"
-    >
-      <span className="font-medium">{label}</span>
-      <span className="mt-0.5 block text-[10px] leading-4 opacity-80">
-        This check is advisory. It never keeps or reverts an edit by itself.
-      </span>
-    </p>
-  );
-}
-
-/**
- * Provider proposals are parsed into bounded, own-data structures. Read their
- * arrays and records through descriptors anyway: proposal review must not rely
- * on an inherited method or invoke a value accessor while it is only rendering
- * an approval summary.
- */
-function reviewedOwnDataValue(record: object, key: string): unknown {
-  const descriptor = Object.getOwnPropertyDescriptor(record, key);
-  return descriptor && descriptor.enumerable && "value" in descriptor
-    ? descriptor.value
-    : undefined;
-}
-
-function reviewedArrayLength(value: readonly unknown[]): number {
-  const descriptor = Object.getOwnPropertyDescriptor(value, "length");
-  return descriptor &&
-    "value" in descriptor &&
-    typeof descriptor.value === "number"
-    ? Math.min(descriptor.value, 32)
-    : 0;
-}
-
-function reviewedValue(value: unknown): string {
-  if (value === null) return "none";
-  if (typeof value === "string") return value;
-  if (typeof value === "number" || typeof value === "boolean")
-    return String(value);
-  if (Array.isArray(value)) {
-    let rendered = "";
-    const length = reviewedArrayLength(value);
-    for (let index = 0; index < length; index += 1) {
-      if (index > 0) rendered += ", ";
-      rendered += reviewedValue(reviewedOwnDataValue(value, String(index)));
-    }
-    return `[${rendered}]`;
-  }
-  if (value && typeof value === "object") {
-    const record = value as Record<string, unknown>;
-    return `{ ${Object.keys(record)
-      .sort()
-      .map(
-        (key) => `${key}: ${reviewedValue(reviewedOwnDataValue(record, key))}`,
-      )
-      .join(", ")} }`;
-  }
-  return "unavailable";
-}
-
-function reviewedArgumentValue(key: string, value: unknown): string {
-  if (
-    value === null ||
-    typeof value === "string" ||
-    typeof value === "number" ||
-    typeof value === "boolean"
-  )
-    return agentProposalScalarValue(key, value);
-  if (
-    key === "params" &&
-    value &&
-    typeof value === "object" &&
-    !Array.isArray(value)
-  ) {
-    return Object.keys(value as Record<string, unknown>)
-      .sort()
-      .map(
-        (parameter) =>
-          `${humanize(parameter)}: ${reviewedValue(reviewedOwnDataValue(value, parameter))}`,
-      )
-      .join("; ");
-  }
-  if (key === "steps" && Array.isArray(value)) {
-    let rendered = "";
-    const length = reviewedArrayLength(value);
-    for (let index = 0; index < length; index += 1) {
-      const step = reviewedOwnDataValue(value, String(index));
-      const action =
-        step &&
-        typeof step === "object" &&
-        typeof reviewedOwnDataValue(step, "action") === "string"
-          ? humanize(reviewedOwnDataValue(step, "action") as string)
-          : "validated action";
-      if (index > 0) rendered += "; ";
-      rendered += `Step ${index + 1}: ${action}`;
-    }
-    return rendered;
-  }
-  return reviewedValue(value);
-}
-
-function proposalReviewDetails(
-  proposal: AgentProposalV1,
-  document: EditorDocument | null,
-): ProposalReviewDetails | null {
-  if (proposal.kind !== "tool-call" || !proposalConsumesMutationV1(proposal))
-    return null;
-  const args = proposal.args;
-  const layer = typeof args.layer === "string" ? args.layer : null;
-  const layerOrdinal = layer && /^layer-([1-9][0-9]{0,2})$/.exec(layer);
-  const targetLayer =
-    layerOrdinal && document
-      ? document.layers[Number(layerOrdinal[1]) - 1]
-      : null;
-  const target = targetLayer
-    ? `${document?.activeLayerId === targetLayer.id ? "Active layer" : `Layer ${layerOrdinal?.[1]}`} “${targetLayer.name}”`
-    : layer
-      ? `Observed layer ${layerOrdinal?.[1] ?? ""}`.trim()
-      : args.target === "layer"
-        ? "Active layer"
-        : proposal.tool === "gimpshop.manage_selection"
-          ? "Document selection"
-          : proposal.tool === "gimpshop.resize_canvas"
-            ? "Document canvas"
-            : proposal.tool === "gimpshop.add_text_layer"
-              ? "Document layer stack"
-              : "Current document";
-  const operationRaw =
-    typeof args.action === "string"
-      ? args.action
-      : typeof args.operation === "string"
-        ? args.operation
-        : typeof args.op === "string"
-          ? args.op
-          : proposal.tool === "gimpshop.apply_recipe"
-            ? "apply validated recipe"
-            : proposal.tool === "gimpshop.revert_last_agent_change"
-              ? "revert last Agent Run edit"
-              : humanize(proposal.tool);
-  const titleByTool: Partial<
-    Record<Extract<AgentProposalV1, { kind: "tool-call" }>["tool"], string>
-  > = {
-    "gimpshop.set_layer_properties": "Change Layer Properties",
-    "gimpshop.add_adjustment": "Add Non-destructive Adjustment",
-    "gimpshop.transform_layer": "Transform Active Layer",
-    "gimpshop.transform_raster_layer": "Flip Active Raster Layer",
-    "gimpshop.resize_canvas": "Resize Canvas",
-    "gimpshop.apply_portable_look": "Apply Portable Look",
-    "gimpshop.add_text_layer": "Add Text Layer",
-    "gimpshop.manage_effect": "Manage Non-destructive Effect",
-    "gimpshop.manage_selection": "Change Selection",
-    "gimpshop.manage_layer_stack": "Change Layer Stack",
-    "gimpshop.apply_recipe": "Apply Closed Recipe",
-    "gimpshop.revert_last_agent_change": "Revert Last Agent Run Edit",
-  };
-  const values = Object.keys(args)
-    .sort()
-    .filter((key) => !PROPOSAL_TARGETING_KEYS.has(key))
-    .map((key) =>
-      Object.freeze({
-        label: agentProposalParameterLabel(key),
-        value: reviewedArgumentValue(key, args[key]),
-      }),
-    );
-  return Object.freeze({
-    title: titleByTool[proposal.tool] ?? "Apply Reviewed Local Edit",
-    target,
-    operation: humanize(operationRaw),
-    values: Object.freeze(values),
-  });
-}
-
-/**
- * Validated scalar values from an already-parsed proposal, as the diff
- * viewer's caption model. The viewer humanizes each entry with the exact
- * proposal-review-card rules; targeting keys never become caption lines and
- * non-scalar values are dropped rather than rendered.
- */
-function proposalParameterDeltas(
-  proposal: AgentProposalV1,
-): readonly AgentDiffViewerParameterDelta[] {
-  if (proposal.kind !== "tool-call") return Object.freeze([]);
-  const args = proposal.args;
-  const deltas: AgentDiffViewerParameterDelta[] = [];
-  const pushScalar = (parameter: string, value: unknown) => {
-    if (
-      value === null ||
-      typeof value === "string" ||
-      typeof value === "number" ||
-      typeof value === "boolean"
-    )
-      deltas.push(Object.freeze({ parameter, afterValue: value }));
-  };
-  for (const key of Object.keys(args).sort()) {
-    if (PROPOSAL_TARGETING_KEYS.has(key)) continue;
-    const value = reviewedOwnDataValue(args, key);
-    if (
-      key === "params" &&
-      value &&
-      typeof value === "object" &&
-      !Array.isArray(value)
-    ) {
-      for (const parameter of Object.keys(
-        value as Record<string, unknown>,
-      ).sort())
-        pushScalar(parameter, reviewedOwnDataValue(value, parameter));
-      continue;
-    }
-    pushScalar(key, value);
-  }
-  return Object.freeze(deltas.slice(0, 16));
-}
-
-/**
- * Maps a reviewed proposal onto the preview coordinator's closed previewable
- * request families with the same local bindings the checked executors use.
- * Every other family returns null, which removes the Preview affordance.
- */
-function proposalPreviewableRequest(
-  proposal: AgentProposalV1,
-  document: EditorDocument,
-): ProposalPreviewableRequestV1 | null {
-  if (proposal.kind !== "tool-call") return null;
-  const revision = document.revision;
-  const layer =
-    typeof proposal.args.layer === "string" ? proposal.args.layer : "";
-  if (proposal.tool === "gimpshop.manage_effect")
-    return Object.freeze({
-      family: "manage-effect" as const,
-      documentBinding: { documentId: document.id, revision },
-      layerBinding: { documentId: document.id, handle: layer, revision },
-      proposal: proposal.args,
-    });
-  if (proposal.tool === "gimpshop.add_adjustment")
-    return Object.freeze({
-      family: "add-adjustment" as const,
-      documentBinding: { documentId: document.id, revision },
-      layerBinding: layer
-        ? { documentId: document.id, handle: layer, revision }
-        : null,
-      proposal: proposal.args,
-    });
-  if (proposal.tool === "gimpshop.set_layer_properties")
-    return Object.freeze({
-      family: "set-layer-properties" as const,
-      layerBinding: { documentId: document.id, handle: layer, revision },
-      proposal: proposal.args,
-    });
-  return null;
-}
-
-function proposalConversationStep(
-  proposal: AgentProposalV1,
-): AgentConversationStepV1 {
-  if (proposal.kind === "local-region-review")
-    return {
-      kind: "local-region-review",
-      predictedEffect: "open-local-region-review",
-      reviewReason: "human-region-choice-required",
-    };
-  if (proposal.kind !== "tool-call")
-    return {
-      kind: "inspect",
-      predictedEffect: "inspect-current-document",
-      reviewReason: "no-document-change",
-    };
-  if (
-    proposal.tool === "gimpshop.manage_effect" ||
-    proposal.tool === "gimpshop.apply_recipe"
-  )
-    return {
-      kind: "effect",
-      predictedEffect: "add-or-change-effect",
-      reviewReason: "one-reversible-local-edit",
-    };
-  if (proposal.tool === "gimpshop.transform_raster_layer")
-    return {
-      kind: "transform",
-      predictedEffect: "transform-active-layer",
-      reviewReason: "one-reversible-local-edit",
-    };
-  if (proposal.tool === "gimpshop.manage_selection")
-    return {
-      kind: "selection",
-      predictedEffect: "change-selection",
-      reviewReason: "one-reversible-local-edit",
-    };
-  if (proposal.tool === "gimpshop.manage_layer_stack")
-    return {
-      kind: "layer-stack",
-      predictedEffect: "change-layer-order",
-      reviewReason: "one-reversible-local-edit",
-    };
-  return proposalConsumesMutationV1(proposal)
-    ? {
-        kind: "adjust",
-        predictedEffect: "change-active-layer",
-        reviewReason: "one-reversible-local-edit",
-      }
-    : {
-        kind: "inspect",
-        predictedEffect: "inspect-current-document",
-        reviewReason: "no-document-change",
-      };
-}
-
-function proposalConversation(
-  goal: string,
-  proposal: AgentProposalV1,
-  agentIntent: string | null,
-): AgentConversationInputV1 {
-  const conversation: AgentConversationInputV1 = {
-    version: AGENT_CONVERSATION_VERSION,
-    goal: goal.slice(0, 800),
-    state: {
-      phase: "proposal-review",
-      hydrated: false,
-      actions: {
-        approve: true,
-        revise: true,
-        stop: true,
-        keepResult: false,
-        revert: false,
-        undo: false,
-        continueFreshSegment: false,
-      },
-    },
-    proposal: [proposalConversationStep(proposal)],
-    milestone: null,
-    receipt: { status: "pending", mutationCount: 0, undoAvailable: false },
-    capabilityGap: null,
-    lintHints: [],
-    agentIntent,
-  };
-  return Object.freeze(conversation);
-}
-
-/**
- * Binds a toggle to the current local effect state without giving the provider
- * local IDs, names, or an opportunity to choose the state it claims to alter.
- * The opaque graph is the sole source for handles; the document supplies only
- * the matching enabled bit. Any mismatch is an unavailable local witness.
- */
-function observedEffectStatesForPolicy(
-  document: EditorDocument,
-  graph: AgentDocumentGraphV1 | null | undefined,
-): readonly AgentObservedEffectStateV1[] | null {
-  if (
-    !graph ||
-    graph.document.revision !== document.revision ||
-    graph.layers.length !== document.layers.length
-  )
-    return null;
-  const states: AgentObservedEffectStateV1[] = [];
-  for (
-    let layerIndex = 0;
-    layerIndex < document.layers.length;
-    layerIndex += 1
-  ) {
-    const layer = document.layers[layerIndex];
-    const graphLayer = graph.layers[layerIndex];
-    if (
-      !layer ||
-      !graphLayer ||
-      graphLayer.handle !== `layer-${layerIndex + 1}` ||
-      graphLayer.effectTypes.length !== layer.effects.length
-    )
-      return null;
-    for (
-      let effectIndex = 0;
-      effectIndex < layer.effects.length;
-      effectIndex += 1
-    ) {
-      const effect = layer.effects[effectIndex];
-      if (
-        !effect ||
-        graphLayer.effectTypes[effectIndex] !== effect.type ||
-        typeof effect.enabled !== "boolean"
-      )
-        return null;
-      states.push(
-        Object.freeze({
-          documentId: document.id,
-          revision: document.revision,
-          layer: graphLayer.handle,
-          effectIndex,
-          op: effect.type as AgentObservedEffectStateV1["op"],
-          enabled: effect.enabled,
-        }),
-      );
-    }
-  }
-  return Object.freeze(states);
-}
-
-const ACTION_LABELS = new Map(
-  AUTOMATION_PHOTO_ACTIONS.map((action) => [action.id, action.label]),
-);
-const CAPABILITY_GAP_COPY: Readonly<Record<string, string>> = Object.freeze({
-  "unsupported-command":
-    "That request is not available in Agent Run. Rephrase it as a supported local edit or use the manual editor.",
-  "missing-observation":
-    "Prepare a new exact preview so Agent Run can inspect the current document before continuing.",
-  "local-companion-unavailable":
-    "Reconnect the local Gemini companion, then prepare a new exact preview.",
-  adjustment_target_unavailable:
-    "Select a compatible editable layer, then prepare a new exact preview.",
-  transform_target_unavailable:
-    "Select a compatible transform target, then prepare a new exact preview.",
-  recipe_action_target_unavailable:
-    "Select a compatible raster layer, then prepare a new exact preview.",
-  whole_image_scope_unavailable:
-    "This edit needs a whole-image scope. Review the document and prepare a new exact preview.",
-  capability_gap:
-    "That request is not available in this Agent Run. Rephrase it as a supported local edit or use the manual editor.",
-});
-const STATUS_COPY: Readonly<Record<string, string>> = Object.freeze({
-  "checking-companion": "Checking the local Gemini companion…",
-  "preparing-exact-preview": "Preparing exact preview…",
-  "companion-ready": "Local Gemini companion ready: Gemini 3.6 Flash.",
-  "companion-unavailable":
-    "Local Gemini companion is unavailable. Run ~/.config/ai-keys/run.zsh npm run automation:agent-companion, then check again.",
-  "companion-incompatible":
-    "The local companion is not exposing the required Gemini 3.6 Flash Agent Run profile.",
-  busy: "The local Gemini companion is busy. Wait for its current turn to finish, then prepare a new exact preview.",
-  cancelled:
-    "The companion request was cancelled. No new local edit started; prepare a new exact preview only if you want to begin again.",
-  "invalid-request":
-    "This Agent Run request could not be sent safely. Prepare a new exact preview and try again.",
-  "invalid-response":
-    "The companion response could not be validated. No new local edit was made; prepare a new exact preview before trying again.",
-  "invalid-plan":
-    "The companion could not produce a valid bounded plan. Rephrase the goal and prepare a new exact preview.",
-  "provider-request-failed":
-    "Gemini did not complete this request. No new local edit was made; check the companion connection and prepare a new exact preview.",
-  "provider-unavailable":
-    "Gemini is temporarily unavailable. No new local edit was made; wait, then prepare a new exact preview.",
-  "rate-limited":
-    "Gemini is rate-limited. No new local edit was made; wait before preparing a new exact preview.",
-  "stale-response":
-    "The companion response no longer matches this exact preview. No new local edit was made; prepare a new exact preview.",
-  timeout:
-    "The companion request timed out. No new local edit was made; check the companion, then prepare a new exact preview.",
-  "document-or-canvas-unavailable":
-    "Open or create a document before preparing an Agent Run preview.",
-  "exact-preview-prepared":
-    "Exact preview prepared locally. Review the disclosure and approve the next Gemini turn.",
-  "profile-changed-recapture-required":
-    "Profile changed. The prior exact preview and consent were revoked; prepare a new exact preview before the selected profile can continue.",
-  "exact-preview-unavailable":
-    "The exact preview could not be prepared. The preview was not sent.",
-  "provider-turn-requested":
-    "Waiting for Gemini to propose one bounded next action…",
-  "local-read-complete":
-    "Local editor state checked. No document edit was made.",
-  "local-mutation-applied":
-    "One reversible local edit was applied with a valid local receipt. Undo is available; visual result verification is still separate.",
-  "renderer-unavailable-after-commit":
-    "The local edit is committed but unverified because the renderer became unavailable. Prepare a recovery preview, then review it or use Undo.",
-  "visual-check-required":
-    "A fresh exact preview and new consent are required before verification continues.",
-  "local-region-review-required":
-    "This goal requires human-marked regions and an explicit local treatment choice. Nothing spatial was selected or executed by Gemini.",
-  "paused-after-bounded-action": "Paused after the current bounded action.",
-  "pause-requested":
-    "Pause requested. The current bounded action will finish first.",
-  "stop-requested":
-    "Stop requested. No new local action will start and late results are discarded, but content already sent to Google cannot be retracted. A local action already in progress may finish first.",
-  "run-stopped":
-    "Agent Run stopped. Any confirmed local edit remains available to Undo.",
-  "run-cleared": "Run cleared.",
-  "partial-mutation-needs-attention":
-    "A local action changed the document but did not return a complete receipt. Stop and review the document; Undo may be available.",
-  "commit-state-uncertain":
-    "The local action may have changed the document without a complete receipt. Agent Run stopped for local review; use Undo if needed.",
-  "rollback-integrity-failed":
-    "The raster action could not verify its local rollback. Agent Run stopped for local recovery review; use Undo if needed.",
-  "raster-transform-canvas-unavailable":
-    "The local raster canvas is unavailable. No raster action started; restore the canvas and prepare a new exact preview.",
-  "reentrant-mutation-needs-attention":
-    "More than one document revision occurred during one local action. The Agent Run consumed its remaining edit budget and stopped for local review.",
-  "pixel-action-unverified":
-    "The pixel action could not be verified. Inspect the canvas and reload the document if the editor looks incomplete; do not retry this Agent Run.",
-  "document-changed-during-action":
-    "The active document changed during the action. The run stopped.",
-  "local-action-failed":
-    "The bounded local action failed. No provider error details were retained.",
-  "agent-observation-failed":
-    "The current editor observation could not be validated. Nothing was sent or edited.",
-  "request-preflight-failed":
-    "The bounded Agent Run request failed its local preflight. Nothing was sent or edited.",
-  "provider-turn-failed":
-    "The local companion turn failed before a validated proposal was available.",
-  "proposal-execution-failed":
-    "The validated proposal could not be completed locally.",
-  "observation-fence-check-failed":
-    "The current document and command-catalog fence could not be verified. The run stopped.",
-  "execution-policy-check-failed":
-    "The proposal could not pass the local execution policy check. The run stopped.",
-  "repeated-rejected-proposal":
-    "The same unsupported or unproven action was proposed again. Rephrase the goal or use the manual editor before starting a new run.",
-  "layer-edit-session-failed":
-    "The bounded layer edit failed in the local execution session.",
-  "visual-budget-exhausted":
-    "The visual-observation budget is exhausted. Start a new run to continue.",
-  "mutation-budget-exhausted":
-    "The local-edit budget is exhausted. Review the result or start a new run.",
-  "turn-budget-exhausted":
-    "The Agent Run turn budget is exhausted. No further action will start; review the current result or prepare a new exact preview for a new run.",
-  "final-preview-prepared-locally":
-    "A final exact result preview was prepared locally. It was not sent to Google; review it and use Undo if you do not want to keep the local edit.",
-  "local-review-project-add-failed":
-    "The current document could not be added to that project. No local region review was opened.",
-  "local-review-handoff-failed":
-    "The local region review handoff could not be prepared.",
-  "local-region-review-opened":
-    "Opened human-owned Local Region Review for the selected project document.",
-  "result-undone":
-    "Reverted the exact reviewed local edit. The prior run is closed; prepare a fresh exact preview to start again.",
-  "operator-feedback-turn":
-    "Your typed feedback continues this run as the next Gemini turn. It consumed one turn and granted no edit authority.",
-  "trust-policy-changed-recapture-required":
-    "Review policy changed. The prior exact preview and consent were revoked; prepare a new exact preview before continuing.",
-  "milestone-review-deferred":
-    "Review of this allowlisted non-destructive edit was deferred to the milestone. Its checkpoint and journal receipt were kept; prepare a fresh preview and consent to continue.",
-  "milestone-assertion-auto-undo":
-    "A deferred edit did not match its stated expectation, so it was reverted and stopped for your review. The run is closed.",
-});
-
-function nowRunId(): string {
-  const entropy =
-    globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2);
-  return ("agent-run-" + entropy).replace(/[^A-Za-z0-9._:-]/g, "").slice(0, 96);
-}
-
-function fixedFailureCode(error: unknown): string {
-  if (
-    error instanceof AgentCompanionFailureError ||
-    isAgentCompanionFailureError(error)
-  )
-    return error.code;
-  return "local-action-failed";
-}
-
-function statusMessage(code: string): string {
-  if (STATUS_COPY[code]) return STATUS_COPY[code];
-  if (
-    code === "agent-completed" ||
-    code === "agent-needs-user-input" ||
-    code === "agent-budget-exhausted" ||
-    code === "agent-no-safe-action"
-  ) {
-    const outcome = code.slice("agent-".length);
-    if (outcome === "completed")
-      return "Gemini reported completion against the latest verified observation.";
-    if (outcome === "needs-user-input")
-      return "Gemini needs a clearer outcome or constraint. No additional local edit was made; update the goal and prepare a new exact preview. Content already sent to Google cannot be retracted.";
-    if (outcome === "budget-exhausted")
-      return "Gemini stopped because the bounded run budget is exhausted.";
-    return "Gemini found no safe next action.";
-  }
-  if (code.startsWith("capability-gap-")) {
-    return (
-      CAPABILITY_GAP_COPY[code.slice("capability-gap-".length)] ??
-      "That request is outside this Agent Run tool surface. Rephrase it as a supported local edit or use the manual editor."
-    );
-  }
-  if (code.startsWith("stale-") || code === "stale-local-document-object")
-    return "The document or command catalog changed. Start a new exact-preview turn.";
-  return code.replace(/[_-]/g, " ");
-}
-
-function localMutationDetail(
-  proposal: Extract<AgentProposalV1, { kind: "tool-call" }>,
-): string {
-  if (proposal.tool === "gimpshop.set_layer_properties")
-    return "Updated visibility, opacity, or blend mode on one opaque layer handle. Undo is available.";
-  if (proposal.tool === "gimpshop.manage_effect") {
-    const action =
-      typeof proposal.args.action === "string"
-        ? proposal.args.action
-        : "managed";
-    const op =
-      typeof proposal.args.op === "string"
-        ? proposal.args.op.replace(/-/g, " ")
-        : "effect";
-    return `${action.slice(0, 1).toUpperCase()}${action.slice(1)} ${op}. Undo is available.`;
-  }
-  if (proposal.tool === "gimpshop.manage_selection") {
-    const operation =
-      typeof proposal.args.operation === "string"
-        ? proposal.args.operation.replace(/-/g, " ")
-        : "selection";
-    return `Updated selection with ${operation}. Undo is available.`;
-  }
-  if (proposal.tool === "gimpshop.manage_layer_stack") {
-    const action =
-      typeof proposal.args.action === "string"
-        ? proposal.args.action.replace(/-/g, " ")
-        : "layer stack";
-    return `Updated layer stack: ${action}. Undo is available.`;
-  }
-  if (proposal.tool === "gimpshop.transform_raster_layer") {
-    const operation =
-      proposal.args.operation === "flip-horizontal"
-        ? "horizontally"
-        : "vertically";
-    return `Flipped the active raster layer ${operation}. Undo is available.`;
-  }
-  const steps = Array.isArray(proposal.args.steps) ? proposal.args.steps : [];
-  const step = steps[0];
-  const action =
-    step &&
-    typeof step === "object" &&
-    "action" in step &&
-    typeof step.action === "string"
-      ? ACTION_LABELS.get(step.action)
-      : null;
-  return action
-    ? `Applied ${action}. Undo is available.`
-    : "Applied one reversible local edit. Undo is available.";
-}
-
-function statusFenceMatches(
-  before: AutomationEditorStatus,
-  after: AutomationEditorStatus,
-): boolean {
-  return (
-    before.document?.id === after.document?.id &&
-    before.document?.revision === after.document?.revision
-  );
-}
-
-function appendJournal(
-  journal: readonly AgentJournalEntryV1[],
-  turn: number,
-  actionId: string,
-  kind: AgentJournalEntryV1["kind"],
-  tool: string,
-  outcome: AgentJournalEntryV1["outcome"],
-  sideEffect: AgentJournalEntryV1["sideEffect"],
-  revisionBefore: number,
-  revisionAfter: number,
-  summaryCode: AgentJournalEntryV1["summaryCode"],
-  errorCode: AgentJournalEntryV1["errorCode"],
-): readonly AgentJournalEntryV1[] {
-  return [
-    ...journal,
-    {
-      actionId,
-      errorCode,
-      kind,
-      outcome,
-      revisionAfter,
-      revisionBefore,
-      sideEffect,
-      summaryCode,
-      tool,
-      turn,
-    },
-  ].slice(-MAX_AGENT_JOURNAL_ENTRIES);
-}
-
-/**
- * The recovery checkpoint owns only its current raw segment. Keep the
- * already-checkpointed prefix in this tab-only bounded journal so handoff
- * receipts remain complete without rehydrating durable projections.
- */
-function combinedRawJournal(
-  cumulative: readonly AgentJournalEntryV1[],
-  current: readonly AgentJournalEntryV1[],
-): readonly AgentJournalEntryV1[] {
-  return [...cumulative, ...current].slice(-MAX_AGENT_JOURNAL_ENTRIES);
-}
-
-/**
- * Returns a confirmed mutation only when it is also the latest non-skipped
- * mutation attempt. A later failed/partial mutation makes exact visual review
- * untrustworthy even if an earlier mutation had a valid receipt.
- */
-function latestConfirmedMutation(
-  journal: readonly AgentJournalEntryV1[],
-): AgentJournalEntryV1 | null {
-  for (let index = journal.length - 1; index >= 0; index -= 1) {
-    const entry = journal[index];
-    if (entry.sideEffect !== "mutation" || entry.outcome === "skipped")
-      continue;
-    if (entry.outcome !== "ok") return null;
-    if (entry.tool === "gimpshop.revert_last_agent_change") {
-      const isImmutableUndo = entry.revisionAfter === entry.revisionBefore - 1;
-      const isResourceRestore =
-        entry.revisionAfter === entry.revisionBefore + 1;
-      return isImmutableUndo || isResourceRestore ? entry : null;
-    }
-    return entry.revisionAfter === entry.revisionBefore + 1 ? entry : null;
-  }
-  return null;
-}
-
-function documentMatchesConfirmedMutation(
-  document: EditorDocument,
-  mutation: AgentJournalEntryV1,
-  runDocumentId: string,
-): boolean {
-  return (
-    document.id === runDocumentId &&
-    document.revision === mutation.revisionAfter
-  );
-}
-
-function receiptHeading(entry: TimelineEntry): string {
-  if (entry.outcome === "failed") return "Needs Attention";
-  if (entry.outcome === "rejected") return "Stopped Safely";
-  if (entry.outcome === "skipped") return "Skipped";
-  if (entry.code === "exact-preview-prepared") return "Preview Ready";
-  if (entry.code === "local-mutation-applied") return "Applied — Review Result";
-  if (
-    entry.code === "visual-check-required" ||
-    entry.code === "final-preview-prepared-locally"
-  )
-    return "Review Required";
-  if (entry.code === "local-read-complete") return "Local Check Complete";
-  if (entry.code === "local-region-review-opened") return "Local Review Opened";
-  return "Run Update";
-}
-
-/**
- * One outcome-memory projection per mutation-capable tool. The capability id
- * is the closed ADR 0010 operation class; the interactive action projection
- * is derived from the memory layer's own capability→action map instead of
- * being restated per tool.
- */
-function outcomeToolProjection(
-  capabilityId: AgentOperationClassV1,
-  effect: OutcomeEffect,
-): Readonly<{
-  capabilityId: AgentOperationClassV1;
-  action: OutcomeActionProjectionIdV1;
-  effect: OutcomeEffect;
-}> {
-  return Object.freeze({
-    capabilityId,
-    action: INTERACTIVE_ACTION_BY_CAPABILITY[capabilityId],
-    effect,
-  });
-}
-
-const OUTCOME_TOOL_MAP: Readonly<
-  Record<string, ReturnType<typeof outcomeToolProjection>>
-> = Object.freeze({
-  "gimpshop.set_layer_properties": outcomeToolProjection(
-    "layer-properties",
-    "layer-properties",
-  ),
-  "gimpshop.manage_effect": outcomeToolProjection(
-    "non-destructive-effects",
-    "color",
-  ),
-  "gimpshop.add_adjustment": outcomeToolProjection(
-    "non-destructive-effects",
-    "color",
-  ),
-  "gimpshop.manage_selection": outcomeToolProjection(
-    "selection-algebra",
-    "composite",
-  ),
-  "gimpshop.manage_layer_stack": outcomeToolProjection(
-    "layer-stack",
-    "layer-properties",
-  ),
-  "gimpshop.transform_layer": outcomeToolProjection(
-    "layer-transform",
-    "composite",
-  ),
-  "gimpshop.resize_canvas": outcomeToolProjection("canvas-size", "composite"),
-  "gimpshop.apply_portable_look": outcomeToolProjection(
-    "portable-looks",
-    "color",
-  ),
-  "gimpshop.add_text_layer": outcomeToolProjection("text-creation", "composite"),
-});
+import { AgentSaysLiveStream } from "./runWorkspace/AgentSaysLiveStream";
+import { ElapsedMeter } from "./runWorkspace/ElapsedMeter";
+import {
+  OutcomeVerdictBadge,
+  expectationSummaryLine,
+} from "./runWorkspace/OutcomeVerdictBadge";
+import {
+  OPERATOR_FEEDBACK_COPY,
+  PROPOSAL_PREVIEW_COPY,
+  STREAM_STAGE_COPY,
+  fixedFailureCode,
+  localMutationDetail,
+  receiptHeading,
+  statusMessage,
+} from "./runWorkspace/copy";
+import { AgentRunSettingsDisclosure } from "./runWorkspace/AgentRunSettingsDisclosure";
+import { useFocusHandoffs } from "./runWorkspace/focusHandoff";
+import { observedEffectStatesForPolicy } from "./runWorkspace/observedEffectStates";
+import { OUTCOME_TOOL_MAP } from "./runWorkspace/outcomeProjection";
+import {
+  proposalConversation,
+  proposalParameterDeltas,
+  proposalPreviewableRequest,
+  proposalReviewDetails,
+} from "./runWorkspace/proposalReview";
+import {
+  appendJournal,
+  combinedRawJournal,
+  documentMatchesConfirmedMutation,
+  latestConfirmedMutation,
+  nowRunId,
+  statusFenceMatches,
+} from "./runWorkspace/runJournal";
+import type {
+  AgentExecutionOwner,
+  AgentRunStage,
+  AgentToolCallProposalV1,
+  AgentWorkspaceMode,
+  CompanionState,
+  DeferredMilestoneResult,
+  PendingProposalReview,
+  PreparedPreview,
+  PreviewTransferState,
+  ProposalDecision,
+  ProposalReviewDetails,
+  ResultDiffPresentation,
+  TimelineEntry,
+  TimelineOutcome,
+} from "./runWorkspace/types";
 
 /**
  * The read/append surface the workspace needs from the run-history ledger.
@@ -1255,6 +229,29 @@ export type AgentRunWorkspaceHistoryStore = Pick<
   AgentRunHistoryStore,
   "append" | "list" | "deleteEntry" | "clearAll"
 >;
+
+/**
+ * Every element this workspace hands focus to when a surface opens, closes,
+ * or swaps. Naming them keeps each handoff readable at its call site and puts
+ * the "focus the surface once it has settled" rule in one tested helper
+ * instead of a fleet of refs and hand-rolled animation frames.
+ */
+type AgentRunFocusTarget =
+  | "candidateGenerateButton"
+  | "capabilityBrowserButton"
+  | "checkpointStatus"
+  | "compareStrengthsButton"
+  | "geminiTab"
+  | "goalInput"
+  | "localRegionRecovery"
+  | "prepareButton"
+  | "procedureTab"
+  | "projectLProfile"
+  | "proposalDetailsHeading"
+  | "rendererWarning"
+  | "reviewConsent"
+  | "reviewRequiredHeading"
+  | "variantSheetContainer";
 
 /**
  * The visible controller for one active-document Agent Run. It stores no goal,
@@ -1364,8 +361,6 @@ export function AgentRunWorkspace({
   const proposalPreviewCoordinatorRef = useRef<ProposalPreviewCoordinator | null>(
     null,
   );
-  const compareStrengthsButtonRef = useRef<HTMLButtonElement | null>(null);
-  const variantSheetContainerRef = useRef<HTMLDivElement | null>(null);
   /** Per-run telemetry recorder (ADR-neutral: counters and latency only). */
   const telemetryRef = useRef<AgentRunTelemetryRecorder | null>(null);
   /** One history append per run key; failures never affect the run. */
@@ -1391,28 +386,16 @@ export function AgentRunWorkspace({
   /** Consent is valid only for this exact prepared-preview generation. */
   const consentGenerationRef = useRef<number | null>(null);
   const consentProfileRef = useRef<AgentAuthorityProfileId | null>(null);
-  const prepareButtonRef = useRef<HTMLButtonElement | null>(null);
-  const geminiTabRef = useRef<HTMLButtonElement | null>(null);
-  const procedureTabRef = useRef<HTMLButtonElement | null>(null);
-  const capabilityBrowserButtonRef = useRef<HTMLButtonElement | null>(null);
-  const goalInputRef = useRef<HTMLTextAreaElement | null>(null);
-  const candidateGenerateButtonRef = useRef<HTMLButtonElement | null>(null);
+  const focus = useFocusHandoffs<AgentRunFocusTarget>();
   const capabilityHandoffFocusRef = useRef<
     "candidate" | "goal" | "procedure" | "external" | null
   >(null);
-  const reviewConsentRef = useRef<HTMLInputElement | null>(null);
-  const projectLProfileRef = useRef<HTMLButtonElement | null>(null);
   /**
    * A Jobs visit is an explicit UI handoff, not execution authority.  Keep a
    * fresh, component-local token so only the Project L visit we opened can
    * return focus here when that dialog closes.
    */
   const projectLJobsOpenerTokenRef = useRef<string | null>(null);
-  const reviewRequiredHeadingRef = useRef<HTMLHeadingElement | null>(null);
-  const proposalDetailsHeadingRef = useRef<HTMLHeadingElement | null>(null);
-  const checkpointStatusRef = useRef<HTMLParagraphElement | null>(null);
-  const rendererWarningRef = useRef<HTMLDivElement | null>(null);
-  const localRegionRecoveryRef = useRef<HTMLDivElement | null>(null);
   const reviewFocusRequestedRef = useRef(false);
   const rendererRecoveryRequiredRef = useRef(false);
   const documentIdentityRef = useRef<EditorDocument | null>(currentDocument);
@@ -1502,8 +485,8 @@ export function AgentRunWorkspace({
 
   useEffect(() => {
     if (pendingProposalReview?.details)
-      proposalDetailsHeadingRef.current?.focus({ preventScroll: true });
-  }, [pendingProposalReview]);
+      focus.now({ preventScroll: true, target: "proposalDetailsHeading" });
+  }, [focus, pendingProposalReview]);
 
   const acquireProcedureExecutionLease =
     useCallback((): ReviewedProcedureExecutionLease | null => {
@@ -1904,17 +887,19 @@ export function AgentRunWorkspace({
       preview?.document !== currentDocument
     )
       return;
-    const target =
-      reviewRequiredHeadingRef.current ??
-      (previewPendingRef.current ? reviewConsentRef.current : null);
+    const target = focus.peek({
+      target: previewPendingRef.current
+        ? ["reviewRequiredHeading", "reviewConsent"]
+        : "reviewRequiredHeading",
+    });
     if (!target) return;
     reviewFocusRequestedRef.current = false;
     target.focus();
-  }, [currentDocument, preview, previewTransferState, stage, statusCode]);
+  }, [currentDocument, focus, preview, previewTransferState, stage, statusCode]);
 
   useEffect(() => {
-    if (rendererRecoveryRequired) rendererWarningRef.current?.focus();
-  }, [rendererRecoveryRequired]);
+    if (rendererRecoveryRequired) focus.now("rendererWarning");
+  }, [focus, rendererRecoveryRequired]);
 
   useEffect(() => {
     const newest = timeline[timeline.length - 1];
@@ -1922,9 +907,9 @@ export function AgentRunWorkspace({
       newest?.code === "local-review-project-add-failed" ||
       newest?.code === "local-review-handoff-failed"
     ) {
-      localRegionRecoveryRef.current?.focus();
+      focus.now("localRegionRecovery");
     }
-  }, [timeline]);
+  }, [focus, timeline]);
   useEffect(() => {
     const restoreProjectLFocus = (event: Event) => {
       if (!(event instanceof CustomEvent)) return;
@@ -1940,9 +925,7 @@ export function AgentRunWorkspace({
       // One closure signal consumes the token. A late duplicate must not steal
       // focus from the user's next action.
       projectLJobsOpenerTokenRef.current = null;
-      window.requestAnimationFrame(() =>
-        projectLProfileRef.current?.focus({ preventScroll: true }),
-      );
+      focus.afterFrame({ preventScroll: true, target: "projectLProfile" });
     };
     window.addEventListener(
       "gimpshop:automation-jobs-closed",
@@ -1953,7 +936,7 @@ export function AgentRunWorkspace({
         "gimpshop:automation-jobs-closed",
         restoreProjectLFocus,
       );
-  }, []);
+  }, [focus]);
 
   useEffect(
     () => () => {
@@ -4094,7 +3077,7 @@ export function AgentRunWorkspace({
         }
       })
       .finally(() => {
-        if (mountedRef.current) prepareButtonRef.current?.focus();
+        if (mountedRef.current) focus.now("prepareButton");
       });
   };
 
@@ -4441,11 +3424,9 @@ export function AgentRunWorkspace({
         setAuthorityProfile(profileForWorkspace);
       }
       setWorkspaceMode(next);
-      window.requestAnimationFrame(() =>
-        (next === "gemini" ? geminiTabRef : procedureTabRef).current?.focus(),
-      );
+      focus.afterFrame(next === "gemini" ? "geminiTab" : "procedureTab");
     },
-    [addTimeline, authorityProfile, invalidatePreviewAuthority],
+    [addTimeline, authorityProfile, focus, invalidatePreviewAuthority],
   );
   const openProcedureSetup = useCallback(
     () => selectWorkspaceTab("procedure"),
@@ -4833,9 +3814,10 @@ export function AgentRunWorkspace({
       (outcome) => {
         if (outcome.code === "strength-variants-previewed") {
           setStrengthVariants(outcome.variants);
-          window.requestAnimationFrame(() =>
-            variantSheetContainerRef.current?.focus({ preventScroll: true }),
-          );
+          focus.afterFrame({
+            preventScroll: true,
+            target: "variantSheetContainer",
+          });
         } else {
           setStrengthVariants(null);
           setProposalPreviewNotice(PROPOSAL_PREVIEW_COPY[outcome.code]);
@@ -4845,9 +3827,7 @@ export function AgentRunWorkspace({
 
   const discardStrengthVariants = () => {
     setStrengthVariants(null);
-    window.requestAnimationFrame(() =>
-      compareStrengthsButtonRef.current?.focus({ preventScroll: true }),
-    );
+    focus.afterFrame({ preventScroll: true, target: "compareStrengthsButton" });
   };
 
   /**
@@ -5306,15 +4286,14 @@ export function AgentRunWorkspace({
           setCheckpointStatus(
             "Interrupted run loaded as redacted recovery information only. Re-enter the matching goal and prepare a new exact source preview; no prior proposal or authority was restored.",
           );
-          window.requestAnimationFrame(() => {
-            (
-              reviewRequiredHeadingRef.current ?? checkpointStatusRef.current
-            )?.focus({ preventScroll: true });
+          focus.afterFrame({
+            preventScroll: true,
+            target: ["reviewRequiredHeading", "checkpointStatus"],
           });
         });
     };
     return subscribeInteractiveAgentRunRecovery(resume);
-  }, [invalidatePreviewAuthority, resolvePendingProposalReview]);
+  }, [focus, invalidatePreviewAuthority, resolvePendingProposalReview]);
 
   const authorityProfileLabel =
     authorityProfile === "interactive-s"
@@ -5323,215 +4302,36 @@ export function AgentRunWorkspace({
         ? "Procedure M"
         : "Project L";
   const agentRunSettings = (
-    <details
-      className="mt-2 overflow-hidden rounded border border-border bg-panel text-[11px] text-secondary"
-      data-testid="agent-run-settings"
-    >
-      <summary
-        aria-label="Run Settings & Privacy"
-        className="focus-ring flex min-h-11 cursor-pointer items-center justify-between gap-2 px-2 py-1.5 hover:bg-hover"
-      >
-        <span className="min-w-0">
-          <span className="block font-medium text-primary">
-            Run Settings &amp; Privacy
-          </span>
-          <span className="block truncate text-[10px] text-muted">
-            {authorityProfileLabel} · bounded local authority
-          </span>
-        </span>
-        {authorityProfile === "interactive-s" ? (
-          <span className="shrink-0 text-[10px] numeric text-muted">
-            {turns}/{AGENT_RUN_OPERATIONAL_BUDGET.maxTurns} turns
-          </span>
-        ) : null}
-      </summary>
-      <div className="border-t border-border p-2">
-        <fieldset className="rounded border border-border bg-input p-1">
-          <legend className="px-1 text-[10px] font-medium text-primary">
-            Automation Authority
-          </legend>
-          <div className="grid grid-cols-1 gap-1">
-            {(
-              [
-                [
-                  "interactive-s",
-                  "Interactive S",
-                  "Runs here · 8 turns, 4 edits, 5 views · review after every edit",
-                ],
-                [
-                  "procedure-m",
-                  "Procedure M",
-                  "Runs locally · up to 16 edits · review after every edit by default; separately approved checked-local spans may include up to four edits",
-                ],
-                [
-                  "project-l",
-                  "Project L",
-                  "Durable Batch Treatment · route to Jobs · no interactive mutation",
-                ],
-              ] as const
-            ).map(([id, label, detail]) => (
-              <button
-                aria-describedby={
-                  executionOwner !== null ||
-                  Boolean(controllerRef.current) ||
-                  procedureRecoveryBlocksAcquisition
-                    ? "agent-authority-profile-unavailable"
-                    : undefined
-                }
-                aria-pressed={authorityProfile === id}
-                className="focus-ring min-h-11 rounded border border-transparent px-2 py-1 text-left text-[11px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45 aria-pressed:border-accent aria-pressed:bg-active"
-                disabled={
-                  executionOwner !== null ||
-                  Boolean(controllerRef.current) ||
-                  procedureRecoveryBlocksAcquisition
-                }
-                key={id}
-                onClick={() => selectAuthorityProfile(id)}
-                ref={id === "project-l" ? projectLProfileRef : undefined}
-                type="button"
-              >
-                <span className="block font-medium">{label}</span>
-                <span
-                  className={
-                    authorityProfile === id
-                      ? "block text-[10px] leading-4 text-primary"
-                      : "block text-[10px] leading-4 text-secondary"
-                  }
-                >
-                  {detail}
-                </span>
-              </button>
-            ))}
-          </div>
-        </fieldset>
-        {executionOwner !== null ||
-        controllerRef.current ||
-        procedureRecoveryBlocksAcquisition ? (
-          <p
-            aria-live="polite"
-            className="mt-1 text-[10px] leading-4 text-secondary"
-            id="agent-authority-profile-unavailable"
-          >
-            Authority profiles are temporarily unavailable while a bounded
-            action or exact recovery holds the execution lease.
-          </p>
-        ) : null}
-        {authorityProfile === "interactive-s" ? (
-          <>
-            <div className="mt-2 grid grid-cols-3 gap-1 rounded border border-border bg-input p-2 text-[10px] numeric text-muted">
-              <span>
-                Turns {turns}/{AGENT_RUN_OPERATIONAL_BUDGET.maxTurns}
-              </span>
-              <span>
-                Edits {mutations}/{AGENT_RUN_OPERATIONAL_BUDGET.maxMutations}
-              </span>
-              <span>
-                Views {visuals}/
-                {AGENT_RUN_OPERATIONAL_BUDGET.maxVisualObservations}
-              </span>
-            </div>
-            {companionState === "ready" ? (
-              <div className="mt-2 flex min-h-11 items-center justify-between gap-2 rounded border border-border bg-input pl-2 text-[10px] text-muted">
-                <span>Connected · Gemini 3.6 Flash</span>
-                <button
-                  className="focus-ring min-h-11 rounded border-l border-border px-2 text-[11px] text-primary hover:bg-hover disabled:opacity-45"
-                  disabled={Boolean(controllerRef.current)}
-                  onClick={() => void checkCompanion()}
-                  type="button"
-                >
-                  Recheck Connection
-                </button>
-              </div>
-            ) : (
-              <details className="mt-2 rounded border border-border bg-input px-2 text-[10px] leading-4 text-muted">
-                <summary className="focus-ring flex min-h-11 cursor-pointer items-center text-primary">
-                  Connection Help
-                </summary>
-                <p className="pb-2">
-                  Start the local companion with{" "}
-                  <code>
-                    ~/.config/ai-keys/run.zsh npm run automation:agent-companion
-                  </code>
-                  , then choose Recheck Connection. Your provider key stays in
-                  the local wrapper.
-                </p>
-              </details>
-            )}
-            <button
-              className="focus-ring mt-2 min-h-11 w-full rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-45"
-              disabled={
-                !renderedPreview ||
-                Boolean(controllerRef.current) ||
-                Boolean(pendingProposalReview)
-              }
-              onClick={() => void saveInteractiveCheckpoint()}
-              type="button"
-            >
-              Save Checkpoint to Jobs
-            </button>
-            <AgentTrustDial
-              hasActiveLease={
-                executionOwner !== null || Boolean(controllerRef.current)
-              }
-              documentId={currentDocument?.id}
-              runId={runIdRef.current ?? undefined}
-              onAllowlistChange={handleAllowlistChange}
-              onOpenProcedureSetup={openProcedureSetup}
-              onTrustPolicyChange={handleTrustPolicyChange}
-            />
-            {!spatialGoal ? (
-              <details className="mt-2 text-[10px] leading-4 text-muted">
-                <summary className="focus-ring flex min-h-11 cursor-pointer items-center rounded">
-                  Google Gemini Transfer Details
-                </summary>
-                <p className="mt-1.5">
-                  The displayed goal, exact low-resolution preview,
-                  provider-safe editor observation, and bounded run-progress
-                  receipts are sent through your local Gemini API key. The app
-                  requests stateless turns (<code>store:false</code>) and does
-                  not persist raw provider output locally. After approval, this
-                  bounded run segment may send the displayed goal, later
-                  provider-safe observations, and sanitized progress receipts
-                  for up to {AGENT_RUN_OPERATIONAL_BUDGET.maxTurns} turns, until
-                  a new exact preview, a goal edit, Stop, or run end. One
-                  same-turn format repair may make a second Gemini request and
-                  may retransmit the exact preview on its preview-bearing turn.
-                  Stop can discard a late result and prevent new local actions,
-                  but it cannot retract content already sent to Google. Google
-                  project/account settings and paid or unpaid terms still apply;
-                  on unpaid quota, content may be used to improve Google
-                  products.
-                </p>
-                <p className="mt-1.5">
-                  Each turn sends a name-, text-, path-, and local-ID-free
-                  observation: canvas dimensions; exact selection bounds; layer
-                  counts; and an opaque graph for every layer’s order, nesting,
-                  transforms, mask/clipping state, effect/style types,
-                  visibility, read-only lock state, opacity, and blend mode. A
-                  local inspection can add up to four bounded numeric-only read
-                  results (for example luminance, channel means, clipping,
-                  contrast, noise, edge sharpness, and alpha coverage); it never
-                  sends pixels, coordinates, local IDs, names, paths, or
-                  inspection source imagery. Up to 24 sanitized run-progress
-                  receipts may also be resent; they contain only tool type,
-                  outcome, side-effect class, document revision numbers, and
-                  fixed summary/error codes—not local IDs, names, pixels,
-                  provider prose, or raw errors. Recognized spatial goals are
-                  forced into local review before provider dispatch. Maximum:{" "}
-                  {AGENT_RUN_OPERATIONAL_BUDGET.maxTurns} agent turns,{" "}
-                  {AGENT_RUN_OPERATIONAL_BUDGET.maxTurns * 2} Gemini requests,{" "}
-                  {AGENT_RUN_OPERATIONAL_BUDGET.maxMutations} local mutations,
-                  and {AGENT_RUN_OPERATIONAL_BUDGET.maxVisualObservations}{" "}
-                  visual observations. One same-turn format repair may occur;
-                  there is no automatic transport retry. Hidden reasoning and
-                  raw provider output are not shown or stored.
-                </p>
-              </details>
-            ) : null}
-          </>
-        ) : null}
-      </div>
-    </details>
+    <AgentRunSettingsDisclosure
+      authorityLocked={
+        executionOwner !== null ||
+        Boolean(controllerRef.current) ||
+        procedureRecoveryBlocksAcquisition
+      }
+      authorityProfile={authorityProfile}
+      authorityProfileLabel={authorityProfileLabel}
+      bindProjectLProfile={focus.bind("projectLProfile")}
+      checkpointDisabled={
+        !renderedPreview ||
+        Boolean(controllerRef.current) ||
+        Boolean(pendingProposalReview)
+      }
+      companionState={companionState}
+      documentId={currentDocument?.id}
+      hasActiveLease={executionOwner !== null || Boolean(controllerRef.current)}
+      mutations={mutations}
+      onAllowlistChange={handleAllowlistChange}
+      onOpenProcedureSetup={openProcedureSetup}
+      onRecheckCompanion={() => void checkCompanion()}
+      onSaveCheckpoint={() => void saveInteractiveCheckpoint()}
+      onSelectAuthorityProfile={selectAuthorityProfile}
+      onTrustPolicyChange={handleTrustPolicyChange}
+      recheckDisabled={Boolean(controllerRef.current)}
+      runId={runIdRef.current ?? undefined}
+      spatialGoal={spatialGoal}
+      turns={turns}
+      visuals={visuals}
+    />
   );
 
   return (
@@ -5556,7 +4356,7 @@ export function AgentRunWorkspace({
             aria-expanded={capabilityBrowserOpen}
             className="focus-ring min-h-11 rounded border border-border bg-panel px-2 py-1 text-left text-[11px] leading-4 text-primary hover:bg-hover"
             onClick={() => setCapabilityBrowserOpen(true)}
-            ref={capabilityBrowserButtonRef}
+            ref={focus.bind("capabilityBrowserButton")}
             type="button"
           >
             <span className="block font-medium">
@@ -5682,7 +4482,7 @@ export function AgentRunWorkspace({
             id="agent-run-gemini-tab"
             onClick={() => selectWorkspaceTab("gemini")}
             onKeyDown={onWorkspaceTabKeyDown}
-            ref={geminiTabRef}
+            ref={focus.bind("geminiTab")}
             role="tab"
             tabIndex={workspaceMode === "gemini" ? 0 : -1}
             type="button"
@@ -5702,7 +4502,7 @@ export function AgentRunWorkspace({
             id="agent-run-procedure-tab"
             onClick={() => selectWorkspaceTab("procedure")}
             onKeyDown={onWorkspaceTabKeyDown}
-            ref={procedureTabRef}
+            ref={focus.bind("procedureTab")}
             role="tab"
             tabIndex={workspaceMode === "procedure" ? 0 : -1}
             type="button"
@@ -5779,21 +4579,27 @@ export function AgentRunWorkspace({
             onOpenChange={(open) => {
               setCapabilityBrowserOpen(open);
               if (!open)
-                window.requestAnimationFrame(() => {
+                focus.afterFrame(() => {
                   const handoff = capabilityHandoffFocusRef.current;
                   capabilityHandoffFocusRef.current = null;
                   if (handoff === "goal")
-                    goalInputRef.current?.focus({ preventScroll: true });
-                  else if (handoff === "candidate") {
-                    const button = candidateGenerateButtonRef.current;
-                    button?.focus({ preventScroll: true });
-                    button?.scrollIntoView?.({ block: "nearest" });
-                  } else if (handoff === "procedure")
-                    procedureTabRef.current?.focus({ preventScroll: true });
-                  else if (!handoff)
-                    capabilityBrowserButtonRef.current?.focus({
+                    return { preventScroll: true, target: "goalInput" };
+                  if (handoff === "candidate")
+                    return {
                       preventScroll: true,
-                    });
+                      scrollIntoView: { block: "nearest" },
+                      target: "candidateGenerateButton",
+                    };
+                  if (handoff === "procedure")
+                    return { preventScroll: true, target: "procedureTab" };
+                  // A route that left this workspace ("external") keeps focus
+                  // where that route put it; only an unrouted close returns.
+                  if (!handoff)
+                    return {
+                      preventScroll: true,
+                      target: "capabilityBrowserButton",
+                    };
+                  return null;
                 });
             }}
             open={capabilityBrowserOpen}
@@ -5814,7 +4620,7 @@ export function AgentRunWorkspace({
                 className="focus-ring mt-2 min-h-11 rounded border border-border px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-45"
                 disabled={Boolean(candidateSession) || candidateGenerating}
                 onClick={() => void generateCandidates()}
-                ref={candidateGenerateButtonRef}
+                ref={focus.bind("candidateGenerateButton")}
                 type="button"
               >
                 {candidateGenerating
@@ -5878,13 +4684,13 @@ export function AgentRunWorkspace({
             onChange={(event) => updateGoal(event.currentTarget.value)}
             placeholder="Describe the outcome you want"
             readOnly={goalLocked}
-            ref={goalInputRef}
+            ref={focus.bind("goalInput")}
             value={goal}
           />
           {checkpointStatus ? (
             <p
               className="mt-1 text-[11px] leading-4 text-secondary"
-              ref={checkpointStatusRef}
+              ref={focus.bind("checkpointStatus")}
               role="status"
               tabIndex={-1}
             >
@@ -5920,7 +4726,7 @@ export function AgentRunWorkspace({
                 >
                   <h3
                     className="text-[12px] font-medium text-primary"
-                    ref={proposalDetailsHeadingRef}
+                    ref={focus.bind("proposalDetailsHeading")}
                     tabIndex={-1}
                   >
                     {pendingProposalReview.details.title}
@@ -5998,7 +4804,7 @@ export function AgentRunWorkspace({
                       className="focus-ring min-h-11 rounded border border-border bg-panel-raised px-3 text-[12px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
                       disabled={proposalPreviewBusy}
                       onClick={() => void compareStrengthVariants()}
-                      ref={compareStrengthsButtonRef}
+                      ref={focus.bind("compareStrengthsButton")}
                       type="button"
                     >
                       Compare Strengths
@@ -6044,7 +4850,7 @@ export function AgentRunWorkspace({
               {strengthVariants ? (
                 <div
                   className="focus-ring mt-2 rounded"
-                  ref={variantSheetContainerRef}
+                  ref={focus.bind("variantSheetContainer")}
                   tabIndex={-1}
                 >
                   <AgentProposalVariantContactSheet
@@ -6210,7 +5016,7 @@ export function AgentRunWorkspace({
                   }
                   disabled={!canPrepare}
                   onClick={prepareFromButton}
-                  ref={prepareButtonRef}
+                  ref={focus.bind("prepareButton")}
                   type="button"
                 >
                   <Play aria-hidden="true" className="h-3.5 w-3.5" />
@@ -6258,7 +5064,7 @@ export function AgentRunWorkspace({
               {rendererRecoveryRequired ? (
                 <div
                   className="mt-2 rounded border border-danger/60 bg-danger/10 p-2 text-[11px] leading-4 text-primary"
-                  ref={rendererWarningRef}
+                  ref={focus.bind("rendererWarning")}
                   role="alert"
                   tabIndex={-1}
                 >
@@ -6272,7 +5078,7 @@ export function AgentRunWorkspace({
                   statusCode === "final-preview-prepared-locally" ? (
                     <h3
                       className="mt-2 text-[12px] font-medium text-primary"
-                      ref={reviewRequiredHeadingRef}
+                      ref={focus.bind("reviewRequiredHeading")}
                       tabIndex={-1}
                     >
                       {mutations > 0
@@ -6317,7 +5123,7 @@ export function AgentRunWorkspace({
                               : null;
                             setConsented(approved);
                           }}
-                          ref={reviewConsentRef}
+                          ref={focus.bind("reviewConsent")}
                           type="checkbox"
                         />
                         I approve Interactive S sending this exact preview, the
@@ -6491,7 +5297,7 @@ export function AgentRunWorkspace({
               statusCode === "local-review-handoff-failed" ? (
                 <div
                   className="mt-2 rounded border border-danger/60 bg-danger/10 p-2 text-primary"
-                  ref={localRegionRecoveryRef}
+                  ref={focus.bind("localRegionRecovery")}
                   role="alert"
                   tabIndex={-1}
                 >
@@ -6745,9 +5551,7 @@ export function AgentRunWorkspace({
                 return;
               }
               updateGoal(goalText);
-              window.requestAnimationFrame(() =>
-                goalInputRef.current?.focus({ preventScroll: true }),
-              );
+              focus.afterFrame({ preventScroll: true, target: "goalInput" });
             }}
             store={historyStore ?? defaultAgentRunHistoryStore()}
           />
