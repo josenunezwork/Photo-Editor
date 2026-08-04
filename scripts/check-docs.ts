@@ -13,6 +13,10 @@ const markdownFiles = [
   'docs/HOSTED_COSTS.md',
   'docs/HOSTED_DEPLOYMENT.md',
   'docs/adr/0001-hosted-control-plane-database.md',
+  'docs/agents/verify-baseline.md',
+  'docs/agents/bundle-audit.md',
+  'docs/agents/e2e-discipline.md',
+  'docs/agents/spec-authoring.md',
 ] as const;
 const userFacingMarkdownFiles = markdownFiles.slice(0, 3);
 const expectedScreenshots = [

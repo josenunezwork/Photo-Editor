@@ -248,6 +248,25 @@ supabase test db      # from a running local Supabase stack
   pages a second React instance, killing the app at boot. Clone instead
   (`cp -Rc node_modules <worktree>/` — APFS copy-on-write, ~2 s).
 
+## Agent playbooks (shared method, written once)
+
+Recurring verification workflows live as tool-agnostic playbooks in `docs/agents/` and are
+**referenced, not re-derived**: Codex specs say "read `docs/agents/<x>.md` first"; Claude sessions
+expose the same playbooks as spawnable subagents via thin wrappers in `.claude/agents/`. The
+playbooks are authoritative; the wrappers add nothing but tool grants and a report format.
+
+- `docs/agents/verify-baseline.md` — failure triage: baseline reproduction before blame, three-way
+  A/B attribution, flake diagnosis (seeded shuffle, contention mechanics).
+- `docs/agents/bundle-audit.md` — bundle method: kB = 1000, the three budgets + shape guard,
+  sourcemap attribution, why splitting relocates bytes but never shrinks them.
+- `docs/agents/e2e-discipline.md` — Playwright ground rules (real project names, no tree edits
+  mid-suite, gate-on-quiet-ground) and the synthetic-input blind-spot catalog.
+- `docs/agents/spec-authoring.md` — how `.codex/` handoff specs are written and read
+  (spec-then-falsify; deviations recorded in the spec file itself).
+
+When a round teaches a new durable rule, amend the playbook — that is the upgrade path for every
+future agent at once.
+
 ## Guardrails (do NOT)
 - Do NOT introduce a general application backend, Electron, or native deps. The
   narrowly scoped Supabase control plane is allowed only for identity,
