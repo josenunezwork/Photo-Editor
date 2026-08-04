@@ -40,7 +40,10 @@ const companion = vi.hoisted(() => ({
 const localExecution = vi.hoisted(() => ({ execute: vi.fn() }));
 const previewCoordinator = vi.hoisted(() => ({ create: vi.fn() }));
 
-vi.mock("@/lib/automation/provider/agentCompanion", () => ({
+vi.mock("@/lib/automation/provider/agentCompanion", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/lib/automation/provider/agentCompanion")
+  >()),
   getAgentCompanionStatus: companion.getStatus,
   requestAgentCompanionTurn: companion.requestTurn,
   AgentCompanionFailureError: class AgentCompanionFailureError extends Error {},
@@ -381,8 +384,6 @@ function fakePreviewCoordinator(overrides: Record<string, unknown> = {}) {
     requestStrengthVariantPreviews: vi.fn(async () => ({
       code: "no-scalable-delta" as const,
     })),
-    isBusy: () => false,
-    pendingCount: () => 0,
     dispose: vi.fn(),
     ...overrides,
   };
@@ -1712,10 +1713,6 @@ describe("Agent Run operational authority", () => {
     const user = userEvent.setup();
     installDocument();
     installCommittedExecution();
-    Object.assign(URL, {
-      createObjectURL: () => "blob:variant",
-      revokeObjectURL: () => undefined,
-    });
     const fullStrengthVariant = strengthVariantEntry(100, 5000, "b".repeat(64));
     const fake = fakePreviewCoordinator({
       requestStrengthVariantPreviews: vi.fn(async () => ({
@@ -1791,10 +1788,6 @@ describe("Agent Run operational authority", () => {
     const user = userEvent.setup();
     installDocument();
     installCommittedExecution();
-    Object.assign(URL, {
-      createObjectURL: () => "blob:variant",
-      revokeObjectURL: () => undefined,
-    });
     const fake = fakePreviewCoordinator({
       requestStrengthVariantPreviews: vi.fn(async () => ({
         code: "strength-variants-previewed" as const,
