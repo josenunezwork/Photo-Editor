@@ -2104,8 +2104,8 @@ export function MenuBar() {
       items: [
         { label: 'Command Palette…', opensDialog: true, shortcut: SHORTCUTS.commandPalette, onSelect: () => setCommandPaletteOpen(true) },
         { label: '-' },
-        { label: undoLabel ? 'Undo ' + undoLabel : 'Undo', shortcut: SHORTCUTS.undo, disabled: history.undoStack.length === 0, onSelect: undo },
-        { label: redoLabel ? 'Redo ' + redoLabel : 'Redo', shortcut: SHORTCUTS.redo, disabled: history.redoStack.length === 0, onSelect: redo },
+        { commandId: 'editor.edit.undo', label: undoLabel ? 'Undo ' + undoLabel : 'Undo', shortcut: SHORTCUTS.undo, disabled: history.undoStack.length === 0, onSelect: undo },
+        { commandId: 'editor.edit.redo', label: redoLabel ? 'Redo ' + redoLabel : 'Redo', shortcut: SHORTCUTS.redo, disabled: history.redoStack.length === 0, onSelect: redo },
         { label: 'Step Backward', disabled: history.undoStack.length === 0, onSelect: undo },
         { label: 'Step Forward', shortcut: SHORTCUTS.redoAlt, disabled: history.redoStack.length === 0, onSelect: redo },
         { label: 'Clear History', sideEffect: 'destructive', disabled: history.undoStack.length === 0 && history.redoStack.length === 0, onSelect: () => setClearHistoryDialogOpen(true) },
@@ -2261,14 +2261,16 @@ export function MenuBar() {
         // Inference read the leading Show/Hide as a View-menu camera verb and
         // reported them to agents as 'view' — i.e. as changing nothing.
         {
+          commandId: 'editor.layer.toggle-layer',
           label: activeLayer?.visible === false ? 'Show Layer' : 'Hide Layer',
           sideEffect: 'reversible-edit',
           disabled: !hasActiveLayer,
           onSelect: () => activeLayer && setLayerVisibility(activeLayer.id, !activeLayer.visible),
         },
-        { label: 'Show Only This Layer', sideEffect: 'reversible-edit', disabled: !hasActiveLayer, onSelect: () => activeLayer && isolateLayerVisibility(activeLayer.id) },
-        { label: 'Show All Layers', sideEffect: 'reversible-edit', disabled: !hasDocument, onSelect: showAllLayers },
+        { commandId: 'editor.layer.toggle-only-this-layer', label: 'Show Only This Layer', sideEffect: 'reversible-edit', disabled: !hasActiveLayer, onSelect: () => activeLayer && isolateLayerVisibility(activeLayer.id) },
+        { commandId: 'editor.layer.toggle-all-layers', label: 'Show All Layers', sideEffect: 'reversible-edit', disabled: !hasDocument, onSelect: showAllLayers },
         {
+          commandId: 'editor.layer.toggle-layer-lock',
           label: activeLayer?.locked ? 'Unlock Layer' : 'Lock Layer',
           disabled: !hasActiveLayer,
           onSelect: () => activeLayer && setLayerLocked(activeLayer.id, !activeLayer.locked),
@@ -2576,6 +2578,7 @@ export function MenuBar() {
             maskItem('Add Mask from Selection', 'selection'),
             { label: '-' },
             {
+              commandId: 'editor.layer.toggle-layer-mask',
               label: activeLayer?.maskEnabled === false ? 'Enable Layer Mask' : 'Disable Layer Mask',
               disabled: !activeLayer?.hasMask,
               onSelect: () => activeLayer && toggleLayerMaskEnabled(activeLayer.id),
@@ -2624,9 +2627,9 @@ export function MenuBar() {
           onSelect: fitViewToActiveLayer,
         },
         { label: '-' },
-        { label: showRulers ? 'Hide Rulers' : 'Show Rulers', shortcut: SHORTCUTS.showRulers, onSelect: toggleRulers },
-        { label: showGuides ? 'Hide Guides' : 'Show Guides', shortcut: SHORTCUTS.showGuides, disabled: !hasDocument, onSelect: toggleGuides },
-        { label: snapToGuides ? 'Disable Snap to Guides' : 'Enable Snap to Guides', disabled: !hasDocument, onSelect: toggleGuideSnapping },
+        { commandId: 'editor.view.toggle-rulers', label: showRulers ? 'Hide Rulers' : 'Show Rulers', shortcut: SHORTCUTS.showRulers, onSelect: toggleRulers },
+        { commandId: 'editor.view.toggle-guides', label: showGuides ? 'Hide Guides' : 'Show Guides', shortcut: SHORTCUTS.showGuides, disabled: !hasDocument, onSelect: toggleGuides },
+        { commandId: 'editor.view.toggle-snap-to-guides', label: snapToGuides ? 'Disable Snap to Guides' : 'Enable Snap to Guides', disabled: !hasDocument, onSelect: toggleGuideSnapping },
         { label: 'New Guide…', opensDialog: true, disabled: !hasDocument, onSelect: openNewGuideDialog },
         {
           label: 'Clear Guides',
@@ -2634,7 +2637,7 @@ export function MenuBar() {
           disabledReason: !document ? 'Open or create a document first' : 'Add a guide before clearing guides',
           onSelect: clearGuides,
         },
-        { label: showPixelGrid ? 'Hide Pixel Grid' : 'Show Pixel Grid', shortcut: SHORTCUTS.showPixelGrid, disabled: !hasDocument, onSelect: togglePixelGrid },
+        { commandId: 'editor.view.toggle-pixel-grid', label: showPixelGrid ? 'Hide Pixel Grid' : 'Show Pixel Grid', shortcut: SHORTCUTS.showPixelGrid, disabled: !hasDocument, onSelect: togglePixelGrid },
         {
           commandAliasTitle: 'Compare Effects',
           commandId: 'editor.view.toggle-before-after-compare',
@@ -2644,9 +2647,9 @@ export function MenuBar() {
           disabledReason: effectComparisonMeta.disabledReason ?? undefined,
           onSelect: toggleCompareEffects,
         },
-        { label: showPanels ? 'Hide Panels' : 'Show Panels', onSelect: togglePanels },
-        { label: showPerfHud ? 'Hide Performance HUD' : 'Show Performance HUD', onSelect: togglePerfHud },
-        { label: zenMode ? 'Exit Zen Mode' : 'Zen Mode', shortcut: SHORTCUTS.zenMode, onSelect: () => useEditorStore.getState().toggleZenMode() },
+        { commandId: 'editor.view.toggle-panels', label: showPanels ? 'Hide Panels' : 'Show Panels', onSelect: togglePanels },
+        { commandId: 'editor.view.toggle-performance-hud', label: showPerfHud ? 'Hide Performance HUD' : 'Show Performance HUD', onSelect: togglePerfHud },
+        { commandId: 'editor.view.toggle-zen-mode', label: zenMode ? 'Exit Zen Mode' : 'Zen Mode', shortcut: SHORTCUTS.zenMode, onSelect: () => useEditorStore.getState().toggleZenMode() },
         { label: '-' },
         {
           checked: experienceMode === 'essentials',
@@ -2664,6 +2667,7 @@ export function MenuBar() {
         },
         { label: '-' },
         {
+          commandId: 'editor.view.toggle-theme',
           label: resolveThemeMode(appearance.theme) === 'light' ? 'Switch to Dark Theme' : 'Switch to Light Theme',
           onSelect: () => useEditorStore.getState().toggleAppearanceTheme(),
         },

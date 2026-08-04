@@ -138,34 +138,20 @@ function slug(value: string): string {
     .replace(/^-+|-+$/g, '') || 'command';
 }
 
+/**
+ * Normalize a menu label into the text an id is slugged from.
+ *
+ * This used to be an accumulating list of eight special cases \u2014 Undo/Redo,
+ * Show/Hide and Enable/Disable to Toggle, Lock/Unlock Layer, Enable/Disable
+ * Layer Mask, Zen Mode, theme switch \u2014 whose only job was to stop ids churning
+ * as a label flipped with editor state. Every command that needed one now
+ * declares an explicit `commandId` at its definition site, which is both
+ * stronger (it survives any rename, not just the flips someone anticipated) and
+ * legible at the point of use. All that remains is stripping the decorative
+ * check mark a checked menu item may carry.
+ */
 function stableCommandTitle(title: string): string {
-  const normalized = title.trim().replace(/^\u2713\s+/, '');
-
-  if (/^Undo(?:\s.+)?$/.test(normalized)) {
-    return 'Undo';
-  }
-  if (/^Redo(?:\s.+)?$/.test(normalized)) {
-    return 'Redo';
-  }
-  if (/^(?:Show|Hide)\s+/.test(normalized)) {
-    return normalized.replace(/^(?:Show|Hide)\s+/, 'Toggle ');
-  }
-  if (/^(?:Enable|Disable)\s+/.test(normalized)) {
-    return normalized.replace(/^(?:Enable|Disable)\s+/, 'Toggle ');
-  }
-  if (/^(?:Lock|Unlock) Layer$/.test(normalized)) {
-    return 'Toggle Layer Lock';
-  }
-  if (/^(?:Enable|Disable) Layer Mask$/.test(normalized)) {
-    return 'Toggle Layer Mask';
-  }
-  if (/^(?:Exit )?Zen Mode$/.test(normalized)) {
-    return 'Toggle Zen Mode';
-  }
-  if (/^Switch to (?:Dark|Light) Theme$/.test(normalized)) {
-    return 'Toggle Theme';
-  }
-  return normalized;
+  return title.trim().replace(/^\u2713\s+/, '');
 }
 
 /**
