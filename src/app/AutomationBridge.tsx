@@ -73,15 +73,17 @@ import {
 import { automationReportDetail, type AiTreatmentPlanReplayProvenance, type AutomationReportSource } from '@/lib/automation/recipe/reports';
 import { materializeProjectDocuments, type AutomationBatchRunResult, type AutomationRunResult, type AutomationVariantRunResult, type AutomationRuntimeSession, withAutomationRuntimeSession } from '@/lib/automation/recipe/runtime';
 import { loadRecentFiles, type RecentFileKind } from '@/lib/recent';
-import { projectRollup } from '@/lib/library/projectStats';
-import { snapshotBytesForRefs } from '@/lib/library/projectDocuments';
 import { useLibraryStore } from '@/state/libraryStore';
 import {
-  AUTOMATION_PROJECT_COLOR_TAGS,
-  isProjectColorTag,
-  toLibraryProjectSummary,
-  type AutomationLibraryDocumentSummary,
-  type AutomationLibraryProjectSummary,
+  automationCreateProject,
+  automationListProjects,
+  automationProjectAnalytics,
+  automationUpdateProjectMetadata,
+  ensureLibraryHydrated,
+} from '@/ui/automation/automationProjectCommands';
+import type {
+  AutomationLibraryDocumentSummary,
+  AutomationLibraryProjectSummary,
 } from '@/ui/automation/librarySummaries';
 import { createBlankDocument } from '@/model/Document';
 import { initializeBlankDocumentResources, useEditorStore } from '@/state/editorStore';
@@ -311,23 +313,6 @@ function planCreativeBriefOrThrow(briefOrJson: unknown): AutomationCreativeBrief
   return parsed.result;
 }
 
-/** Hydrate the Library cache from IndexedDB once (idempotent) before reading it. */
-async function ensureLibraryHydrated(): Promise<void> {
-  if (!useLibraryStore.getState().hydrated) {
-    await useLibraryStore.getState().hydrateLibrary();
-  }
-}
-
-/** Reads the ephemeral sync busy label for a project (drives the summary syncState). */
-function projectBusyLabel(projectId: string): string | undefined {
-  return useLibraryStore.getState().syncBusy[projectId];
-}
-
-/** Maps a project to its serializable summary, threading its current busy label. */
-function projectSummary(project: Parameters<typeof toLibraryProjectSummary>[0]): AutomationLibraryProjectSummary {
-  return toLibraryProjectSummary(project, projectBusyLabel(project.id));
-}
-
 function isAutomationCommandDetail(value: unknown): value is AutomationCommandDetail {
   return Boolean(value)
     && typeof value === 'object'
@@ -514,13 +499,7 @@ export function AutomationBridge() {
         return executor.createAndRunRecipeJsonVariants(payload);
       },
       createBlankDocument: (payload) => executor.createBlankDocument(payload),
-      createProject: async (name) => {
-        await ensureLibraryHydrated();
-
-        const project = await useLibraryStore.getState().createProject(name);
-
-        return projectSummary(project);
-      },
+      createProject: (name) => automationCreateProject(name),
       deleteCustomRecipe: (id) => {
         const customRecipes = loadCustomAutomationRecipes();
         const nextCustomRecipes = customRecipes.filter((recipe) => recipe.id !== id);
@@ -535,11 +514,7 @@ export function AutomationBridge() {
       },
       getManifest: () => AUTOMATION_LLM_TOOL_MANIFEST,
       listEditorCommands: (request = {}) => listAutomationEditorCommands(editorCommandRegistry.getCommands(), request),
-      listProjects: async () => {
-        await ensureLibraryHydrated();
-
-        return useLibraryStore.getState().projects.map(projectSummary);
-      },
+      listProjects: () => automationListProjects(),
       listRecentFiles: async () => {
         await ensureLibraryHydrated();
 
@@ -559,65 +534,8 @@ export function AutomationBridge() {
         });
       },
       openProjectDocument: (projectId, documentId) => executor.openProjectDocument(projectId, documentId),
-      // updateProjectMetadata / getProjectAnalytics follow the NARROW library-method
-      // pattern deliberately: like listProjects/createProject they are wired only here
-      // (no bridge.ts AUTOMATION_* command nor recipes.ts prose registration). TODO
-      // consolidate the library surface into a documented command group later.
-      updateProjectMetadata: async (projectId, patch) => {
-        await ensureLibraryHydrated();
-
-        const store = useLibraryStore.getState();
-        const project = store.projects.find((candidate) => candidate.id === projectId);
-
-        if (!project) {
-          throw new Error('Library project "' + projectId + '" was not found.');
-        }
-
-        if (patch.colorTag !== undefined) {
-          if (patch.colorTag !== null && !isProjectColorTag(patch.colorTag)) {
-            throw new Error(
-              'Invalid project color tag "' + patch.colorTag + '". Expected null or one of: '
-                + AUTOMATION_PROJECT_COLOR_TAGS.join(', ') + '.',
-            );
-          }
-
-          await store.setProjectColor(projectId, patch.colorTag);
-        }
-
-        if (patch.notes !== undefined) {
-          await store.setProjectNotes(projectId, patch.notes);
-        }
-
-        const updated = useLibraryStore.getState().projects.find((candidate) => candidate.id === projectId);
-
-        if (!updated) {
-          throw new Error('Library project "' + projectId + '" was not found after the metadata update.');
-        }
-
-        return projectSummary(updated);
-      },
-      getProjectAnalytics: async (projectId) => {
-        await ensureLibraryHydrated();
-
-        const project = useLibraryStore.getState().projects.find((candidate) => candidate.id === projectId);
-
-        if (!project) {
-          throw new Error('Library project "' + projectId + '" was not found.');
-        }
-
-        const rollup = projectRollup(project);
-        const snapshotBytes = await snapshotBytesForRefs(project.documents);
-
-        return {
-          documentCount: rollup.documentCount,
-          layerCount: rollup.layerCount,
-          totalPixels: rollup.totalPixels,
-          metadataBytes: rollup.metadataBytes,
-          snapshotBytes,
-          lastOpenedAt: rollup.lastOpenedAt,
-          openCount: rollup.openCount,
-        };
-      },
+      updateProjectMetadata: (projectId, patch) => automationUpdateProjectMetadata(projectId, patch),
+      getProjectAnalytics: (projectId) => automationProjectAnalytics(projectId),
       previewEditorCommand: (request) => {
         const found = findAutomationEditorCommand(editorCommandRegistry.getCommands(), request.id);
 
@@ -809,7 +727,14 @@ export function AutomationBridge() {
     // does not compile until it has a handler here, and a handler for a command
     // the manifest does not declare does not compile either.
     const bridgeHandlers: AutomationBridgeCommandHandlers = {
+      'create-project': (command) => api.createProject(command.name),
       'delete-custom-recipe': (command) => api.deleteCustomRecipe(command.id),
+      'get-project-analytics': (command) => api.getProjectAnalytics(command.projectId),
+      'list-projects': () => api.listProjects(),
+      'update-project-metadata': (command) => api.updateProjectMetadata(command.projectId, {
+        ...(command.colorTag === undefined ? {} : { colorTag: command.colorTag }),
+        ...(command.notes === undefined ? {} : { notes: command.notes }),
+      }),
       'get-creative-brief-example': () => api.getCreativeBriefExample(),
       'get-manifest': () => api.getManifest(),
       'get-prompt': () => api.getPrompt(),

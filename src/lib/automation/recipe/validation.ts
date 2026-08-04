@@ -27,6 +27,7 @@ import {
   type AutomationRecipe,
 } from './recipes';
 import { AUTOMATION_EVENT_COMMANDS } from './bridge';
+import { AUTOMATION_COMMAND_MANIFEST, type AutomationCommandDescriptorShape } from './commandManifest';
 import { automationTaskPackIndex } from './taskPacks';
 import { AUTOMATION_TOOL_CALL_CONVERTER_TOOL_NAMES } from './toolCalls';
 
@@ -276,6 +277,85 @@ export function validateAutomationCommandText(text: string): AutomationValidatio
   return validateEmbeddedRecipe(command, 'Agent command is valid.');
 }
 
+/**
+ * Cross-checks the prose capability registry against the command manifest by
+ * identity, in both directions. Pure and parameterised so an injected mismatch
+ * can be tested directly; `validateAutomationManifestContract` calls it with the
+ * shipped tables.
+ *
+ * Every rule here is a fail-closed identity rule, not a count: the registry must
+ * describe exactly the published DOM-event commands, must name each command's
+ * manifest browser method, and must not claim a transport the manifest withholds.
+ */
+export function automationCapabilityManifestErrors(
+  capabilities: readonly AutomationAgentCapability[],
+  manifest: readonly AutomationCommandDescriptorShape[],
+  publishedCommands: readonly string[],
+): string[] {
+  const errors: string[] = [];
+  const capabilityCommands = capabilities.map((capability) => capability.command);
+  const uniqueCapabilityCommands = new Set<string>(capabilityCommands);
+
+  if (uniqueCapabilityCommands.size !== capabilityCommands.length) {
+    errors.push('Agent capability map must not contain duplicate commands.');
+  }
+
+  for (const command of publishedCommands) {
+    if (!uniqueCapabilityCommands.has(command)) {
+      errors.push('Agent capability map must include ' + command + '.');
+    }
+  }
+
+  // Identity, not coverage: the registry must not describe a command the
+  // manifest does not publish on the DOM event transport either.
+  const publishedEventCommands = new Set<string>(publishedCommands);
+
+  for (const command of uniqueCapabilityCommands) {
+    if (!publishedEventCommands.has(command)) {
+      errors.push('Agent capability map must not describe unpublished command ' + command + '.');
+    }
+  }
+
+  const declaredByCommand = new Map<string, AutomationCommandDescriptorShape>(
+    manifest
+      .filter((descriptor): descriptor is AutomationCommandDescriptorShape & { command: string } => descriptor.command !== null)
+      .map((descriptor) => [descriptor.command, descriptor]),
+  );
+
+  for (const capability of capabilities) {
+    const descriptor = declaredByCommand.get(capability.command);
+
+    // The manifest pairs each command with its window API method. A capability
+    // that names a different method is drift the old count checks could not see.
+    if (descriptor?.browserMethod !== capability.browserMethod) {
+      errors.push(
+        'Agent capability ' + capability.command + ' must name the manifest browser method '
+          + (descriptor?.browserMethod ?? 'none') + '.',
+      );
+    }
+
+    if (!capability.transports.includes('dom-event') || !capability.transports.includes('visible-fallback')) {
+      errors.push('Agent capability ' + capability.command + ' must document DOM event and visible fallback transports.');
+    }
+
+    if (capability.producesRunReport && capability.sideEffect !== 'document') {
+      errors.push('Agent capability ' + capability.command + ' cannot produce a run report without a document side effect.');
+    }
+
+    // A capability must never advertise reach the manifest withholds.
+    for (const transport of capability.transports) {
+      if (descriptor && !(descriptor.transports as readonly string[]).includes(transport)) {
+        errors.push(
+          'Agent capability ' + capability.command + ' claims transport ' + transport
+            + ' the command manifest does not publish.',
+        );
+      }
+    }
+  }
+
+  return errors;
+}
+
 export function validateAutomationManifestContract(): AutomationValidationReport {
   const errors: string[] = [];
 
@@ -392,29 +472,11 @@ export function validateAutomationManifestContract(): AutomationValidationReport
     }
   }
 
-  const agentCapabilities: readonly AutomationAgentCapability[] = AUTOMATION_AGENT_CAPABILITIES;
-  const capabilityCommands = agentCapabilities.map((capability) => capability.command);
-  const uniqueCapabilityCommands = new Set(capabilityCommands);
-
-  if (uniqueCapabilityCommands.size !== capabilityCommands.length) {
-    errors.push('Agent capability map must not contain duplicate commands.');
-  }
-
-  for (const command of AUTOMATION_EVENT_COMMANDS) {
-    if (!uniqueCapabilityCommands.has(command)) {
-      errors.push('Agent capability map must include ' + command + '.');
-    }
-  }
-
-  for (const capability of agentCapabilities) {
-    if (!capability.transports.includes('dom-event') || !capability.transports.includes('visible-fallback')) {
-      errors.push('Agent capability ' + capability.command + ' must document DOM event and visible fallback transports.');
-    }
-
-    if (capability.producesRunReport && capability.sideEffect !== 'document') {
-      errors.push('Agent capability ' + capability.command + ' cannot produce a run report without a document side effect.');
-    }
-  }
+  errors.push(...automationCapabilityManifestErrors(
+    AUTOMATION_AGENT_CAPABILITIES,
+    AUTOMATION_COMMAND_MANIFEST,
+    AUTOMATION_EVENT_COMMANDS,
+  ));
 
   const taskPackIndex = automationTaskPackIndex();
   const jobSheetIndex = automationJobSheetIndex();

@@ -278,6 +278,62 @@ export const AUTOMATION_COMMAND_MANIFEST = [
     payload: 'task-pack-id',
     transports: ALL_TRANSPORTS,
   },
+  // Durable local Library project group. Before the manifest existed these were
+  // wired into the window API only (a standing TODO in AutomationBridge.tsx), so
+  // they were unreachable over DOM events and the visible Agent Command inbox and
+  // invisible to the capability registry. They are ordinary serializable
+  // read/metadata operations over IndexedDB with no transient-user-activation
+  // requirement, so they carry all three transports like their neighbours.
+  {
+    browserMethod: 'listProjects()',
+    command: 'list-projects',
+    dispatch: 'bridge-handler',
+    payload: 'none',
+    transports: ALL_TRANSPORTS,
+  },
+  {
+    browserMethod: 'createProject(name)',
+    command: 'create-project',
+    dispatch: 'bridge-handler',
+    payload: 'project-name',
+    transports: ALL_TRANSPORTS,
+  },
+  {
+    browserMethod: 'updateProjectMetadata(projectId, patch)',
+    command: 'update-project-metadata',
+    dispatch: 'bridge-handler',
+    payload: 'project-metadata-patch',
+    transports: ALL_TRANSPORTS,
+  },
+  {
+    browserMethod: 'getProjectAnalytics(projectId)',
+    command: 'get-project-analytics',
+    dispatch: 'bridge-handler',
+    payload: 'project-id',
+    transports: ALL_TRANSPORTS,
+  },
+  {
+    // Window API only, declared explicitly rather than left implicit: the result
+    // reports per-entry `FileSystemFileHandle` presence, which is only actionable
+    // by a caller holding live user activation. An async DOM-event or Agent
+    // Command inbox run cannot act on it, so it is not offered there.
+    browserMethod: 'listRecentFiles()',
+    command: null,
+    dispatch: 'window-api-only',
+    payload: 'not-parseable',
+    transports: ['window-api'],
+  },
+  {
+    // Window API only, declared explicitly rather than left implicit: re-granting
+    // a `FileSystemFileHandle` requires transient user activation, which an async
+    // DOM-event or Agent Command inbox run cannot supply. Exposing it on those
+    // transports would fail unpredictably rather than fail closed.
+    browserMethod: 'openProjectDocument(projectId, documentId)',
+    command: null,
+    dispatch: 'window-api-only',
+    payload: 'not-parseable',
+    transports: ['window-api'],
+  },
   // Retired browser provider commands. They stay parseable so callers keep
   // getting the stable "removed" error instead of a generic parse failure, but
   // they are on no transport and are absent from every derived list.
