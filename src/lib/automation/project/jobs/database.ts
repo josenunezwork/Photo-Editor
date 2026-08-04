@@ -36,6 +36,11 @@ import {
   upsertProjectBatchCancellationReport as upsertCancellationReportArtifact,
 } from './projectBatchReport';
 import { adaptiveDecisionMatchesEnvelope, adaptiveVerificationMatchesEnvelope } from './adaptiveResolver';
+import {
+  createAutomationIdbEnvelope,
+  idbRequestResult,
+  type AutomationIdbEnvelope,
+} from '../../core/index';
 
 export const AUTOMATION_JOBS_DB_NAME = 'gimpshop-automation-jobs';
 export const AUTOMATION_JOBS_DB_VERSION = 4;
@@ -44,7 +49,6 @@ export const AUTOMATION_JOB_EVENTS_STORE = 'events';
 export const AUTOMATION_JOB_ITEMS_STORE = 'jobItems';
 export const AUTOMATION_INTERACTIVE_RUN_CHECKPOINTS_STORE = 'interactiveRunCheckpoints';
 
-const DEFAULT_OPEN_TIMEOUT_MS = 8_000;
 const RUNNING_LEASE_CLOCK_AHEAD_TOLERANCE_MS = 1_000;
 // A durable wall-clock deadline can appear arbitrarily far in the future when
 // the system clock moves backward. Do not immediately fence the recorded
@@ -206,10 +210,7 @@ interface TransactionContext {
 }
 
 function requestResult<T>(request: IDBRequest<T>): Promise<T> {
-  return new Promise((resolve, reject) => {
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error ?? new Error('Automation jobs database request failed.'));
-  });
+  return idbRequestResult(request, 'Automation jobs database request failed.');
 }
 
 function createJobId(): string {
@@ -558,38 +559,17 @@ function quarantineCorruptRunning(value: unknown): Record<string, unknown> | nul
 export class AutomationJobsDatabase {
   readonly policy: AutomationJobsPolicy;
   private readonly options: AutomationJobsDatabaseOptions;
+  private readonly envelope: AutomationIdbEnvelope;
 
   constructor(options: AutomationJobsDatabaseOptions = {}) {
     this.options = options;
-    this.policy = { ...DEFAULT_AUTOMATION_JOBS_POLICY, ...options.policy };
-    if (!Number.isSafeInteger(this.policy.maxInteractiveRunJobs)
-      || this.policy.maxInteractiveRunJobs < 1
-      || this.policy.maxInteractiveRunJobs > 1_000) {
-      throw new Error('Interactive Agent Run Job limit must be an integer from 1 to 1,000.');
-    }
-  }
-
-  private get now(): number {
-    return (this.options.now ?? Date.now)();
-  }
-
-  private open(): Promise<IDBDatabase> {
-    return new Promise((resolve, reject) => {
-      const factory = this.options.indexedDb ?? globalThis.indexedDB;
-      if (!this.options.openDatabase && !factory) {
-        reject(new Error('IndexedDB is unavailable; automation jobs cannot be persisted.'));
-        return;
-      }
-      const open = this.options.openDatabase ?? ((name: string, version: number) => factory.open(name, version));
-      const request = open(this.options.databaseName ?? AUTOMATION_JOBS_DB_NAME, AUTOMATION_JOBS_DB_VERSION);
-      let settled = false;
-      let timeout: ReturnType<typeof setTimeout> | undefined;
-      const finish = (): void => {
-        settled = true;
-        if (timeout !== undefined) clearTimeout(timeout);
-      };
-      request.onupgradeneeded = () => {
-        const db = request.result;
+    this.envelope = createAutomationIdbEnvelope({
+      databaseName: options.databaseName ?? AUTOMATION_JOBS_DB_NAME,
+      version: AUTOMATION_JOBS_DB_VERSION,
+      indexedDb: options.indexedDb,
+      openDatabase: options.openDatabase,
+      openTimeoutMs: options.openTimeoutMs,
+      upgrade: (db) => {
         if (!db.objectStoreNames.contains(AUTOMATION_JOBS_STORE)) {
           const jobs = db.createObjectStore(AUTOMATION_JOBS_STORE, { keyPath: 'id' });
           jobs.createIndex('byDedupeKey', 'dedupeKey', { unique: true });
@@ -610,61 +590,36 @@ export class AutomationJobsDatabase {
           checkpoints.createIndex('byCheckpointDigest', 'checkpointDigest', { unique: true });
           checkpoints.createIndex('byUpdatedAt', 'updatedAt');
         }
-      };
-      request.onsuccess = () => {
-        if (settled) {
-          request.result.close();
-          return;
-        }
-        finish();
-        request.result.onversionchange = () => request.result.close();
-        resolve(request.result);
-      };
-      request.onerror = () => {
-        if (settled) return;
-        finish();
-        reject(request.error ?? new Error('Failed to open automation jobs database.'));
-      };
-      request.onblocked = () => {
-        if (settled) return;
-        finish();
-        reject(new Error('Automation jobs database upgrade blocked by another open connection.'));
-      };
-      timeout = setTimeout(() => {
-        if (settled) return;
-        finish();
-        reject(new Error('Timed out opening automation jobs database.'));
-      }, this.options.openTimeoutMs ?? DEFAULT_OPEN_TIMEOUT_MS);
+      },
+      messages: {
+        unavailable: 'IndexedDB is unavailable; automation jobs cannot be persisted.',
+        openFailed: 'Failed to open automation jobs database.',
+        blocked: 'Automation jobs database upgrade blocked by another open connection.',
+        timeout: 'Timed out opening automation jobs database.',
+        transactionAborted: 'Automation jobs transaction aborted.',
+        transactionFailed: 'Automation jobs transaction failed.',
+      },
     });
+    this.policy = { ...DEFAULT_AUTOMATION_JOBS_POLICY, ...options.policy };
+    if (!Number.isSafeInteger(this.policy.maxInteractiveRunJobs)
+      || this.policy.maxInteractiveRunJobs < 1
+      || this.policy.maxInteractiveRunJobs > 1_000) {
+      throw new Error('Interactive Agent Run Job limit must be an integer from 1 to 1,000.');
+    }
   }
 
-  private async transact<T>(
+  private get now(): number {
+    return (this.options.now ?? Date.now)();
+  }
+
+  private transact<T>(
     stores: string | string[],
     mode: IDBTransactionMode,
     work: (context: TransactionContext) => Promise<T>,
   ): Promise<T> {
-    const db = await this.open();
-    const tx = db.transaction(stores, mode);
-    const completion = new Promise<void>((resolve, reject) => {
-      tx.oncomplete = () => resolve();
-      tx.onabort = () => reject(tx.error ?? new Error('Automation jobs transaction aborted.'));
-      tx.onerror = () => reject(tx.error ?? new Error('Automation jobs transaction failed.'));
-    });
-    try {
-      const result = await work({ tx, store: (name) => tx.objectStore(name) });
-      await completion;
-      return result;
-    } catch (error) {
-      try {
-        tx.abort();
-      } catch {
-        // A request/transaction error may already have completed the abort.
-      }
-      void completion.catch(() => undefined);
-      throw error;
-    } finally {
-      db.close();
-    }
+    return this.envelope.transact(stores, mode, (tx) =>
+      work({ tx, store: (name) => tx.objectStore(name) }),
+    );
   }
 
   async submit(submission: AutomationJobSubmission): Promise<AutomationJobSubmitResult> {
