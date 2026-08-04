@@ -57,10 +57,15 @@ describe('editor automation commands', () => {
       requiresConfirmation: true,
       sideEffect: 'destructive',
     });
-    expect(editorCommandAutomationMeta('View', 'Show Rulers').id).toBe('editor.view.toggle-rulers');
-    expect(editorCommandAutomationMeta('View', 'Hide Rulers').id).toBe('editor.view.toggle-rulers');
-    expect(editorCommandAutomationMeta('View', 'Enable Snap to Guides').id).toBe('editor.view.toggle-snap-to-guides');
-    expect(editorCommandAutomationMeta('View', 'Disable Snap to Guides').id).toBe('editor.view.toggle-snap-to-guides');
+    // Labels that flip with editor state no longer get an id through a
+    // Show/Hide -> Toggle rewrite; they declare one. An explicit id holds
+    // across any rename, not only the flips the rewrite anticipated.
+    for (const title of ['Show Rulers', 'Hide Rulers']) {
+      expect(editorCommandAutomationMeta('View', title, { id: 'editor.view.toggle-rulers' }).id).toBe('editor.view.toggle-rulers');
+    }
+    for (const title of ['Enable Snap to Guides', 'Disable Snap to Guides']) {
+      expect(editorCommandAutomationMeta('View', title, { id: 'editor.view.toggle-snap-to-guides' }).id).toBe('editor.view.toggle-snap-to-guides');
+    }
     expect(editorCommandAutomationMeta('View', 'New Guide', { requiresInput: true })).toMatchObject({
       id: 'editor.view.new-guide',
       requiresInput: true,
@@ -94,8 +99,12 @@ describe('editor automation commands', () => {
       id: 'editor.window.toggle-scopes-panel',
       sideEffect: 'view',
     });
-    expect(editorCommandAutomationMeta('Edit', 'Undo Move Layer').id).toBe('editor.edit.undo');
-    expect(editorCommandAutomationMeta('Edit', 'Redo Paint Stroke').id).toBe('editor.edit.redo');
+    for (const title of ['Undo', 'Undo Move Layer']) {
+      expect(editorCommandAutomationMeta('Edit', title, { id: 'editor.edit.undo' }).id).toBe('editor.edit.undo');
+    }
+    for (const title of ['Redo', 'Redo Paint Stroke']) {
+      expect(editorCommandAutomationMeta('Edit', title, { id: 'editor.edit.redo' }).id).toBe('editor.edit.redo');
+    }
     expect(editorCommandAutomationMeta('Window', 'Collapse All Panels').id).toBe('editor.window.collapse-all-panels');
     expect(editorCommandAutomationMeta('Window', 'Expand All Panels').id).toBe('editor.window.expand-all-panels');
   });

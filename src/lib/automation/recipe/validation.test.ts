@@ -7,9 +7,38 @@ import {
   validateAutomationBriefText,
   validateAutomationCommandText,
   validateAutomationJobSheetText,
+  automationCapabilityManifestErrors,
   validateAutomationManifestContract,
   validateAutomationRecipeText,
 } from './validation';
+import { AUTOMATION_COMMAND_MANIFEST, type AutomationCommandDescriptorShape } from './commandManifest';
+import type { AutomationAgentCapability } from './recipes';
+
+/**
+ * A capability entry that matches the manifest, used as the mismatch baseline.
+ *
+ * `overrides` is deliberately widened: the manifest-derived literal unions make
+ * drift a compile error in real source, so a test that needs to inject drift has
+ * to opt out of that guarantee on purpose.
+ */
+function capability(overrides: Record<string, unknown> = {}): AutomationAgentCapability {
+  return {
+    browserMethod: 'getStatus()',
+    command: 'get-status',
+    description: 'Read editor status.',
+    input: 'none',
+    producesRunReport: false,
+    recommendedFor: ['preflight'],
+    requiresOpenDocument: false,
+    schemaRef: 'none',
+    sideEffect: 'none',
+    transports: ['window-api', 'dom-event', 'visible-fallback'],
+    validatesWith: 'not required; read-only command',
+    ...overrides,
+  } as AutomationAgentCapability;
+}
+
+const manifest: readonly AutomationCommandDescriptorShape[] = AUTOMATION_COMMAND_MANIFEST;
 
 describe('automation validation reports', () => {
   it('validates recipe JSON with a compact report', () => {
@@ -238,6 +267,48 @@ describe('automation validation reports', () => {
       ok: false,
       summary: 'Automation creative brief is invalid.',
     });
+  });
+
+  // These cases are the reason the capability cross-check compares identities
+  // rather than counts: each mismatch below keeps the count correct.
+  it('catches a capability that describes a command the manifest does not publish', () => {
+    expect(automationCapabilityManifestErrors(
+      [capability({ browserMethod: 'getStatusV2()', command: 'get-status-v2' })],
+      manifest,
+      ['get-status'],
+    )).toEqual([
+      'Agent capability map must include get-status.',
+      'Agent capability map must not describe unpublished command get-status-v2.',
+      'Agent capability get-status-v2 must name the manifest browser method none.',
+    ]);
+  });
+
+  it('catches a capability that names the wrong window API method', () => {
+    expect(automationCapabilityManifestErrors(
+      [capability({ browserMethod: 'listRecipes()' })],
+      manifest,
+      ['get-status'],
+    )).toEqual([
+      'Agent capability get-status must name the manifest browser method getStatus().',
+    ]);
+  });
+
+  it('catches a capability that claims a transport the manifest withholds', () => {
+    const withheld: readonly AutomationCommandDescriptorShape[] = [{
+      browserMethod: 'getStatus()',
+      command: 'get-status',
+      dispatch: 'bridge-handler',
+      payload: 'none',
+      transports: ['window-api', 'dom-event'],
+    }];
+
+    expect(automationCapabilityManifestErrors([capability()], withheld, ['get-status'])).toEqual([
+      'Agent capability get-status claims transport visible-fallback the command manifest does not publish.',
+    ]);
+  });
+
+  it('accepts a capability that matches its manifest descriptor exactly', () => {
+    expect(automationCapabilityManifestErrors([capability()], manifest, ['get-status'])).toEqual([]);
   });
 
   it('validates the generated automation manifest contract', () => {

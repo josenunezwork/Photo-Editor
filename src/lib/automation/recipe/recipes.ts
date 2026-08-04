@@ -1360,7 +1360,7 @@ export const AUTOMATION_AGENT_COMMAND_SCHEMA = {
       required: ['command'],
       additionalProperties: false,
       properties: {
-        command: { enum: ['list-recipes', 'list-task-packs', 'get-creative-brief-example', 'get-manifest', 'get-prompt', 'get-status'] },
+        command: { enum: ['list-recipes', 'list-task-packs', 'get-creative-brief-example', 'get-manifest', 'get-prompt', 'get-status', 'list-projects'] },
       },
     },
     {
@@ -1612,6 +1612,69 @@ export const AUTOMATION_AGENT_COMMAND_SCHEMA = {
       properties: {
         command: { const: 'run-task-pack-by-id' },
         payload: AUTOMATION_TASK_PACK_ID_VALUE_SCHEMA,
+      },
+    },
+    {
+      type: 'object',
+      required: ['command', 'payload'],
+      additionalProperties: false,
+      properties: {
+        command: { const: 'create-project' },
+        payload: {
+          oneOf: [
+            { type: 'string', minLength: 1 },
+            {
+              type: 'object',
+              required: ['name'],
+              additionalProperties: false,
+              properties: {
+                name: { type: 'string', minLength: 1 },
+              },
+            },
+          ],
+        },
+      },
+    },
+    {
+      type: 'object',
+      required: ['command', 'payload'],
+      additionalProperties: false,
+      properties: {
+        command: { const: 'get-project-analytics' },
+        payload: {
+          oneOf: [
+            { type: 'string', minLength: 1 },
+            {
+              type: 'object',
+              required: ['projectId'],
+              additionalProperties: false,
+              properties: {
+                projectId: { type: 'string', minLength: 1 },
+              },
+            },
+          ],
+        },
+      },
+    },
+    {
+      type: 'object',
+      required: ['command', 'payload'],
+      additionalProperties: false,
+      properties: {
+        command: { const: 'update-project-metadata' },
+        payload: {
+          type: 'object',
+          required: ['projectId'],
+          additionalProperties: false,
+          properties: {
+            colorTag: {
+              type: ['string', 'null'],
+              description: 'One of the eight project color tags (red, orange, yellow, green, blue, purple, pink, gray), or null to clear it. Validated at execution.',
+            },
+            notes: { type: 'string' },
+            projectId: { type: 'string', minLength: 1 },
+          },
+        },
       },
     },
   ],
@@ -2024,7 +2087,7 @@ export function automationAgentPlaybookMarkdown(): string {
 }
 
 type AutomationAgentTransport = 'window-api' | 'dom-event' | 'visible-fallback';
-type AutomationAgentSideEffect = 'none' | 'planning' | 'document' | 'editor' | 'recipe-library';
+type AutomationAgentSideEffect = 'none' | 'planning' | 'document' | 'editor' | 'recipe-library' | 'project-library';
 
 export interface AutomationAgentCapability {
   browserMethod: (typeof AUTOMATION_BROWSER_API_METHODS)[number];
@@ -2396,6 +2459,58 @@ export const AUTOMATION_AGENT_CAPABILITIES = [
     schemaRef: 'schemas/visible-agent-command.schema.json',
     sideEffect: 'document',
     toolName: 'gimpshop.run_task_pack',
+    transports: ALL_AGENT_TRANSPORTS,
+    validatesWith: 'npm run automation:validate -- --command ./agent-command.json',
+  },
+  {
+    command: 'list-projects',
+    browserMethod: 'listProjects()',
+    description: 'Read the saved local Library projects, newest-updated first, as serializable summaries with document counts, color tag, notes, and sync state.',
+    input: 'none',
+    producesRunReport: false,
+    recommendedFor: ['finding a projectId before run-project-batch', 'reporting on saved local work'],
+    requiresOpenDocument: false,
+    schemaRef: 'schemas/visible-agent-command.schema.json',
+    sideEffect: 'none',
+    transports: ALL_AGENT_TRANSPORTS,
+    validatesWith: 'npm run automation:validate -- --command ./agent-command.json',
+  },
+  {
+    command: 'create-project',
+    browserMethod: 'createProject(name)',
+    description: 'Create and persist a new empty local Library project, returning its serializable summary. Nothing is uploaded.',
+    input: 'project name string or { name }',
+    producesRunReport: false,
+    recommendedFor: ['starting a client or shoot folder before adding documents'],
+    requiresOpenDocument: false,
+    schemaRef: 'schemas/visible-agent-command.schema.json',
+    sideEffect: 'project-library',
+    transports: ALL_AGENT_TRANSPORTS,
+    validatesWith: 'npm run automation:validate -- --command ./agent-command.json',
+  },
+  {
+    command: 'update-project-metadata',
+    browserMethod: 'updateProjectMetadata(projectId, patch)',
+    description: 'Set a local Library project\'s notes and/or color tag. The color tag is validated against the closed eight-value set at execution; null clears it.',
+    input: '{ projectId, notes?, colorTag? }',
+    producesRunReport: false,
+    recommendedFor: ['labelling a project after a batch', 'recording operator notes on saved work'],
+    requiresOpenDocument: false,
+    schemaRef: 'schemas/visible-agent-command.schema.json',
+    sideEffect: 'project-library',
+    transports: ALL_AGENT_TRANSPORTS,
+    validatesWith: 'npm run automation:validate -- --command ./agent-command.json',
+  },
+  {
+    command: 'get-project-analytics',
+    browserMethod: 'getProjectAnalytics(projectId)',
+    description: 'Read honest device-local rollup analytics for one Library project: document, layer, pixel, metadata and snapshot totals plus open history. Never uploaded.',
+    input: 'project id string or { projectId }',
+    producesRunReport: false,
+    recommendedFor: ['sizing a project before queueing a batch', 'reporting local storage use'],
+    requiresOpenDocument: false,
+    schemaRef: 'schemas/visible-agent-command.schema.json',
+    sideEffect: 'none',
     transports: ALL_AGENT_TRANSPORTS,
     validatesWith: 'npm run automation:validate -- --command ./agent-command.json',
   },
