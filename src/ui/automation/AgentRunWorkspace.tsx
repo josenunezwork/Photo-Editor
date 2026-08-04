@@ -120,10 +120,7 @@ import {
 import { AGENT_CAPABILITY_CATALOG_SUMMARY_V1 } from "@/lib/automation/agent/agentCapabilityCatalog";
 import { AgentOutputWorkspace } from "./AgentOutputWorkspace";
 import type { AgentOutputCoordinatorRuntime } from "@/app/agentOutputCoordinator";
-import {
-  AgentCandidateContactSheet,
-  AgentProposalVariantContactSheet,
-} from "./AgentCandidateContactSheet";
+import { AgentCandidateContactSheet } from "./AgentCandidateContactSheet";
 import {
   createProposalPreviewCoordinator,
   previewImageDataUrl,
@@ -132,14 +129,10 @@ import {
   type ProposalStrengthVariantEntryV1,
 } from "@/app/proposalPreviewCoordinator";
 import {
-  AgentDiffViewer,
-} from "./AgentDiffViewer";
-import {
   createAgentRunTelemetry,
   type AgentRunTelemetryLiveViewV1,
   type AgentRunTelemetryRecorder,
 } from "@/lib/automation/agent/agentRunTelemetry";
-import { AgentRunHistoryPanel } from "./AgentRunHistoryPanel";
 import {
   defaultAgentRunHistoryStore,
   type AgentRunHistoryStore,
@@ -171,7 +164,14 @@ import {
   type ReviewedProcedureExecutionLease,
 } from "./ReviewedProcedureWorkspace";
 import { AgentSaysLiveStream } from "./runWorkspace/AgentSaysLiveStream";
+import { DeferredMilestoneReview } from "./runWorkspace/DeferredMilestoneReview";
 import { ElapsedMeter } from "./runWorkspace/ElapsedMeter";
+import {
+  ProposalPreviewControls,
+  StrengthVariantSheet,
+} from "./runWorkspace/ProposalPreviewControls";
+import { RunHistoryDisclosure } from "./runWorkspace/RunHistoryDisclosure";
+import { RunReceiptTail } from "./runWorkspace/RunReceiptTail";
 import {
   OutcomeVerdictBadge,
   expectationSummaryLine,
@@ -182,7 +182,6 @@ import {
   STREAM_STAGE_COPY,
   fixedFailureCode,
   localMutationDetail,
-  receiptHeading,
   statusMessage,
 } from "./runWorkspace/copy";
 import { AgentRunSettingsDisclosure } from "./runWorkspace/AgentRunSettingsDisclosure";
@@ -4787,78 +4786,22 @@ export function AgentRunWorkspace({
                 </p>
               ) : null}
               {pendingProposalReview.previewRequest ? (
-                <section
-                  aria-label="Local proposal preview"
-                  className="mt-2 rounded border border-border bg-panel p-2"
-                >
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      className="focus-ring min-h-11 rounded border border-border bg-panel-raised px-3 text-[12px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
-                      disabled={proposalPreviewBusy}
-                      onClick={() => void previewPendingProposal()}
-                      type="button"
-                    >
-                      Preview
-                    </button>
-                    <button
-                      className="focus-ring min-h-11 rounded border border-border bg-panel-raised px-3 text-[12px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
-                      disabled={proposalPreviewBusy}
-                      onClick={() => void compareStrengthVariants()}
-                      ref={focus.bind("compareStrengthsButton")}
-                      type="button"
-                    >
-                      Compare Strengths
-                    </button>
-                  </div>
-                  <p className="mt-1 text-[10px] leading-4 text-muted">
-                    Previews render locally in a disposable branch that is
-                    restored before anything else happens. They apply nothing
-                    and consume no run budget.
-                  </p>
-                  {proposalPreviewBusy ? (
-                    <p
-                      className="mt-1 text-[11px] text-secondary"
-                      role="status"
-                    >
-                      Rendering local preview…
-                    </p>
-                  ) : null}
-                  {proposalPreviewImage ? (
-                    <>
-                      <img
-                        alt="Uncommitted local preview of this proposal"
-                        className="mt-2 max-h-44 w-full rounded border border-border bg-canvas object-contain"
-                        src={proposalPreviewImage.dataUrl}
-                      />
-                      <p className="mt-1 text-[10px] leading-4 text-muted">
-                        Uncommitted preview: {proposalPreviewImage.width} ×{" "}
-                        {proposalPreviewImage.height} px. Approving above is
-                        still the only way to apply this edit.
-                      </p>
-                    </>
-                  ) : null}
-                  {proposalPreviewNotice ? (
-                    <p
-                      className="mt-1 text-[11px] leading-4 text-secondary"
-                      role="status"
-                    >
-                      {proposalPreviewNotice}
-                    </p>
-                  ) : null}
-                </section>
+                <ProposalPreviewControls
+                  busy={proposalPreviewBusy}
+                  compareStrengthsRef={focus.bind("compareStrengthsButton")}
+                  image={proposalPreviewImage}
+                  notice={proposalPreviewNotice}
+                  onCompareStrengths={compareStrengthVariants}
+                  onPreview={previewPendingProposal}
+                />
               ) : null}
               {strengthVariants ? (
-                <div
-                  className="focus-ring mt-2 rounded"
-                  ref={focus.bind("variantSheetContainer")}
-                  tabIndex={-1}
-                >
-                  <AgentProposalVariantContactSheet
-                    onDiscard={discardStrengthVariants}
-                    onSelectVariant={selectStrengthVariant}
-                    variants={strengthVariants}
-                  />
-                </div>
+                <StrengthVariantSheet
+                  containerRef={focus.bind("variantSheetContainer")}
+                  onDiscard={discardStrengthVariants}
+                  onSelectVariant={selectStrengthVariant}
+                  variants={strengthVariants}
+                />
               ) : null}
               <AgentConversationThread
                 conversation={pendingProposalReview.conversation}
@@ -4913,85 +4856,11 @@ export function AgentRunWorkspace({
             </label>
           ) : null}
           {deferredResults.length > 0 && !controllerRef.current ? (
-            <section
-              aria-label="Milestone review"
-              className="mt-2 rounded border border-accent/40 bg-panel p-3"
-            >
-              <h3 className="text-[12px] font-medium text-primary">
-                Milestone Review — Deferred Edits
-              </h3>
-              <p className="mt-1 text-[11px] leading-4 text-secondary">
-                These allowlisted non-destructive edits were applied with their
-                checkpoints and journal receipts, and their exact review was
-                deferred to this milestone. Keep or undo each edit before this
-                run can finish. Undo works newest first.
-              </p>
-              <ol className="mt-2 space-y-2">
-                {[...deferredResults].reverse().map((card) => (
-                  <li
-                    className="rounded border border-border bg-panel-raised p-3"
-                    key={card.key}
-                  >
-                    <p className="text-[12px] font-medium text-primary">
-                      Turn {card.turn} · {card.title}
-                    </p>
-                    {card.beforeDataUrl && card.afterDataUrl ? (
-                      <div className="mt-2 min-w-0">
-                        <AgentDiffViewer
-                          afterDataUrl={card.afterDataUrl}
-                          beforeDataUrl={card.beforeDataUrl}
-                          heatmapDataUrl={card.diff.heatmapDataUrl}
-                          parameterDeltas={card.diff.parameterDeltas}
-                          {...(typeof card.diff.width === "number" &&
-                          typeof card.diff.height === "number"
-                            ? {
-                                height: card.diff.height,
-                                width: card.diff.width,
-                              }
-                            : {})}
-                        />
-                      </div>
-                    ) : (
-                      <div className="mt-2 grid min-w-0 gap-2 sm:grid-cols-2">
-                        {card.beforeDataUrl ? (
-                          <img
-                            alt="Before local edit"
-                            className="aspect-video w-full rounded border border-border object-contain"
-                            src={card.beforeDataUrl}
-                          />
-                        ) : null}
-                        {card.afterDataUrl ? (
-                          <img
-                            alt="After local edit"
-                            className="aspect-video w-full rounded border border-border object-contain"
-                            src={card.afterDataUrl}
-                          />
-                        ) : null}
-                      </div>
-                    )}
-                    {card.verdict ? (
-                      <OutcomeVerdictBadge evaluation={card.verdict} />
-                    ) : null}
-                    <div className="mt-2 flex flex-wrap gap-2">
-                      <button
-                        className="focus-ring min-h-11 rounded bg-accent px-3 text-[12px] font-medium text-white hover:bg-accent-hover"
-                        onClick={() => keepDeferredResult(card)}
-                        type="button"
-                      >
-                        Keep Edit
-                      </button>
-                      <button
-                        className="focus-ring min-h-11 rounded border border-border bg-panel px-3 text-[12px] text-primary hover:bg-hover"
-                        onClick={() => undoDeferredResult(card)}
-                        type="button"
-                      >
-                        Undo Edit
-                      </button>
-                    </div>
-                  </li>
-                ))}
-              </ol>
-            </section>
+            <DeferredMilestoneReview
+              onKeep={keepDeferredResult}
+              onUndo={undoDeferredResult}
+              results={deferredResults}
+            />
           ) : null}
           {!spatialGoal &&
           statusCode !== "profile-changed-recapture-required" ? (
@@ -5421,142 +5290,36 @@ export function AgentRunWorkspace({
               ) : null}
             </>
           ) : null}
-          {runReceipt && hasRunReceipt ? (
-            <section
-              aria-label="Run receipt handoff"
-              className="mt-2 rounded border border-border bg-panel p-2"
-            >
-              <p className="text-[11px] text-secondary">
-                Local, bounded handoff: {runReceipt.journal.length} journal
-                entries and {runReceipt.inspections.length} numeric
-                inspections. It is not saved to Jobs.
-              </p>
-              <div className="mt-1 grid grid-cols-2 gap-1">
-                <button
-                  className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-[11px] text-primary hover:bg-hover disabled:opacity-45"
-                  disabled={receiptCopyBusy}
-                  onClick={() => void copyRunReceipt()}
-                  type="button"
-                >
-                  {receiptCopyBusy
-                    ? "Copying Run Receipt…"
-                    : "Copy Run Receipt"}
-                </button>
-                <button
-                  className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-[11px] text-primary hover:bg-hover"
-                  onClick={downloadRunReceipt}
-                  type="button"
-                >
-                  Download Run Receipt
-                </button>
-              </div>
-              {receiptFeedback ? (
-                <p className="mt-1 text-[10px] text-muted" role="status">
-                  {receiptFeedback}
-                </p>
-              ) : null}
-            </section>
-          ) : null}
-          {fullRawJournal.length > 0 ? (
-            <ol
-              aria-label="Full bounded Agent Run journal"
-              className="mt-2 space-y-1 border-t border-border pt-2 text-[10px] text-muted"
-            >
-              {fullRawJournal.map((entry, index) => (
-                <li
-                  className="rounded border border-border bg-panel px-2 py-1.5 text-secondary"
-                  key={`${entry.turn}-${entry.kind}-${index}`}
-                >
-                  <span className="font-medium text-primary">
-                    Turn {entry.turn} · {entry.kind} · {entry.tool}
-                  </span>
-                  <span className="mt-0.5 block">
-                    {entry.outcome} · {entry.sideEffect} · revision{" "}
-                    {entry.revisionBefore} → {entry.revisionAfter} ·{" "}
-                    {entry.summaryCode}
-                    {entry.errorCode ? ` · ${entry.errorCode}` : ""}
-                  </span>
-                </li>
-              ))}
-            </ol>
-          ) : null}
-          {fullRawJournal.length > 0 &&
-          telemetryLive &&
-          telemetryLive.provider.requestCount > 0 ? (
-            <p
-              className="numeric mt-1 text-[10px] text-muted"
-              data-testid="agent-run-provider-latency"
-            >
-              Provider requests {telemetryLive.provider.requestCount} · last{" "}
-              {telemetryLive.provider.lastLatencyMs ?? 0} ms · max{" "}
-              {telemetryLive.provider.maxLatencyMs} ms
-            </p>
-          ) : null}
-          {timeline.length > 0 ? (
-            <ol
-              aria-label="Agent Run receipts"
-              className="mt-2 space-y-1 border-t border-border pt-2 text-[10px] text-muted"
-            >
-              {timeline.map((entry, index) => (
-                <li
-                  className={
-                    "rounded border px-2 py-1.5 " +
-                    (entry.outcome === "failed"
-                      ? "border-danger/60 bg-danger/10 text-primary"
-                      : entry.outcome === "rejected"
-                        ? "border-yellow-400/30 bg-yellow-400/10 text-yellow-100"
-                        : "border-border bg-panel text-secondary")
-                  }
-                  key={index}
-                >
-                  <span className="font-medium text-primary">
-                    {entry.turn ? "Turn " + entry.turn + " · " : ""}
-                    {receiptHeading(entry)}
-                  </span>
-                  <span className="mt-0.5 block">
-                    {entry.detail ?? statusMessage(entry.code)}
-                  </span>
-                </li>
-              ))}
-            </ol>
-          ) : null}
+          <RunReceiptTail
+            copyBusy={receiptCopyBusy}
+            feedback={receiptFeedback}
+            hasReceipt={hasRunReceipt}
+            journal={fullRawJournal}
+            onCopy={copyRunReceipt}
+            onDownload={downloadRunReceipt}
+            receipt={runReceipt}
+            telemetry={telemetryLive}
+            timeline={timeline}
+          />
         </div>
       ) : null}
       {agentRunSettings}
-      <details
-        className="mt-2 overflow-hidden rounded border border-border bg-panel text-[11px] text-secondary"
-        data-testid="agent-run-history"
-      >
-        <summary
-          aria-label="Run History"
-          className="focus-ring flex min-h-11 cursor-pointer items-center justify-between gap-2 px-2 py-1.5 hover:bg-hover"
-        >
-          <span className="min-w-0">
-            <span className="block font-medium text-primary">Run History</span>
-            <span className="block truncate text-[10px] text-muted">
-              Recent run receipts · stored on this device only
-            </span>
-          </span>
-        </summary>
-        <div className="border-t border-border p-2">
-          <AgentRunHistoryPanel
-            now={now}
-            onUseAsGoal={(goalText) => {
-              // Drafting only: no run starts, no consent is granted, and a
-              // live run's locked goal is never replaced from history.
-              if (goalLocked) {
-                setCheckpointStatus(
-                  "Stop the active run before drafting a new goal from history.",
-                );
-                return;
-              }
-              updateGoal(goalText);
-              focus.afterFrame({ preventScroll: true, target: "goalInput" });
-            }}
-            store={historyStore ?? defaultAgentRunHistoryStore()}
-          />
-        </div>
-      </details>
+      <RunHistoryDisclosure
+        now={now}
+        onUseAsGoal={(goalText) => {
+          // Drafting only: no run starts, no consent is granted, and a
+          // live run's locked goal is never replaced from history.
+          if (goalLocked) {
+            setCheckpointStatus(
+              "Stop the active run before drafting a new goal from history.",
+            );
+            return;
+          }
+          updateGoal(goalText);
+          focus.afterFrame({ preventScroll: true, target: "goalInput" });
+        }}
+        store={historyStore ?? defaultAgentRunHistoryStore()}
+      />
     </section>
   );
 }
