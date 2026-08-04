@@ -29,7 +29,10 @@
 import {
   AutomationCoreValidationError,
   canonicalStableJson,
+  createAutomationIdbEnvelope,
+  idbRequestResult,
   readExactDataRecord,
+  type AutomationIdbEnvelope,
   type CanonicalJsonBudget,
 } from '../core/index';
 import {
@@ -53,7 +56,6 @@ export const MAX_AGENT_RUN_HISTORY_ENTRIES = 50;
 export const MAX_AGENT_RUN_HISTORY_ENTRY_BYTES = 64 * 1024;
 export const MAX_AGENT_RUN_HISTORY_GOAL_CHARS = 2_000;
 
-const DEFAULT_OPEN_TIMEOUT_MS = 8_000;
 const MAX_ENDED_AT_MS = 8.64e15; // ECMAScript maximum Date time value.
 // Entry ids, status codes, and retained goal text reuse the protocol's own
 // closed grammars (control, bidi, zero-width, and other invisible characters
@@ -136,11 +138,7 @@ export interface AgentRunHistoryStoreOptions {
 }
 
 function requestResult<T>(request: IDBRequest<T>): Promise<T> {
-  return new Promise((resolve, reject) => {
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () =>
-      reject(request.error ?? new Error('Agent run history request failed.'));
-  });
+  return idbRequestResult(request, 'Agent run history request failed.');
 }
 
 function unavailableReason(error: unknown): string {
@@ -314,98 +312,40 @@ async function evictBeyondCap(store: IDBObjectStore): Promise<string[]> {
 }
 
 export class AgentRunHistoryStore {
-  private readonly options: AgentRunHistoryStoreOptions;
+  private readonly envelope: AutomationIdbEnvelope;
 
   constructor(options: AgentRunHistoryStoreOptions = {}) {
-    this.options = options;
-  }
-
-  private open(): Promise<IDBDatabase> {
-    return new Promise((resolve, reject) => {
-      const factory = this.options.indexedDb ?? globalThis.indexedDB;
-      if (!this.options.openDatabase && !factory) {
-        reject(new Error('IndexedDB is unavailable; agent run history cannot be persisted.'));
-        return;
-      }
-      const open =
-        this.options.openDatabase ??
-        ((name: string, version: number) => factory.open(name, version));
-      let request: IDBOpenDBRequest;
-      try {
-        request = open(
-          this.options.databaseName ?? AGENT_RUN_HISTORY_DB_NAME,
-          AGENT_RUN_HISTORY_DB_VERSION,
-        );
-      } catch (error) {
-        reject(error instanceof Error ? error : new Error('Failed to open agent run history database.'));
-        return;
-      }
-      let settled = false;
-      let timeout: ReturnType<typeof setTimeout> | undefined;
-      const finish = (): void => {
-        settled = true;
-        if (timeout !== undefined) clearTimeout(timeout);
-      };
-      request.onupgradeneeded = () => {
-        const db = request.result;
+    this.envelope = createAutomationIdbEnvelope({
+      databaseName: options.databaseName ?? AGENT_RUN_HISTORY_DB_NAME,
+      version: AGENT_RUN_HISTORY_DB_VERSION,
+      indexedDb: options.indexedDb,
+      openDatabase: options.openDatabase,
+      openTimeoutMs: options.openTimeoutMs,
+      syncOpenFailureFallback: 'Failed to open agent run history database.',
+      upgrade: (db) => {
         if (!db.objectStoreNames.contains(AGENT_RUN_HISTORY_STORE)) {
           const runs = db.createObjectStore(AGENT_RUN_HISTORY_STORE, { keyPath: 'id' });
           runs.createIndex('byEndedAt', 'endedAt');
         }
-      };
-      request.onsuccess = () => {
-        if (settled) {
-          request.result.close();
-          return;
-        }
-        finish();
-        request.result.onversionchange = () => request.result.close();
-        resolve(request.result);
-      };
-      request.onerror = () => {
-        if (settled) return;
-        finish();
-        reject(request.error ?? new Error('Failed to open agent run history database.'));
-      };
-      request.onblocked = () => {
-        if (settled) return;
-        finish();
-        reject(new Error('Agent run history database upgrade blocked by another open connection.'));
-      };
-      timeout = setTimeout(() => {
-        if (settled) return;
-        finish();
-        reject(new Error('Timed out opening agent run history database.'));
-      }, this.options.openTimeoutMs ?? DEFAULT_OPEN_TIMEOUT_MS);
+      },
+      messages: {
+        unavailable: 'IndexedDB is unavailable; agent run history cannot be persisted.',
+        openFailed: 'Failed to open agent run history database.',
+        blocked: 'Agent run history database upgrade blocked by another open connection.',
+        timeout: 'Timed out opening agent run history database.',
+        transactionAborted: 'Agent run history transaction aborted.',
+        transactionFailed: 'Agent run history transaction failed.',
+      },
     });
   }
 
-  private async transact<T>(
+  private transact<T>(
     mode: IDBTransactionMode,
     work: (store: IDBObjectStore) => Promise<T>,
   ): Promise<T> {
-    const db = await this.open();
-    const tx = db.transaction(AGENT_RUN_HISTORY_STORE, mode);
-    const completion = new Promise<void>((resolve, reject) => {
-      tx.oncomplete = () => resolve();
-      tx.onabort = () => reject(tx.error ?? new Error('Agent run history transaction aborted.'));
-      tx.onerror = () => reject(tx.error ?? new Error('Agent run history transaction failed.'));
-    });
-    try {
-      const result = await work(tx.objectStore(AGENT_RUN_HISTORY_STORE));
-      await completion;
-      return result;
-    } catch (error) {
-      try {
-        tx.abort();
-      } catch {
-        // A request/transaction error may already have completed the abort.
-      }
-      void completion.catch(() => undefined);
-      throw error;
-    } finally {
-      db.close();
-    }
+    return this.envelope.transact(AGENT_RUN_HISTORY_STORE, mode, (tx) =>
+      work(tx.objectStore(AGENT_RUN_HISTORY_STORE)),
+    );
   }
 
   /**

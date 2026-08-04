@@ -20,6 +20,11 @@ import {
   type ProcedureSkillVersionV1,
 } from './types';
 import { rankOutcomeExemplarsV1, type RankedOutcomeExemplarV1 } from './ranking';
+import {
+  createAutomationIdbEnvelope,
+  idbRequestResult,
+  type AutomationIdbEnvelope,
+} from '../../core/index';
 
 export const AUTOMATION_MEMORY_DB_NAME = 'gimpshop-automation-memory';
 export const AUTOMATION_MEMORY_DB_VERSION = 1;
@@ -93,13 +98,8 @@ interface TransactionContext {
   readonly store: (name: string) => IDBObjectStore;
 }
 
-const DEFAULT_OPEN_TIMEOUT_MS = 8_000;
-
 function requestResult<T>(request: IDBRequest<T>): Promise<T> {
-  return new Promise((resolve, reject) => {
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error ?? new Error('Automation memory database request failed.'));
-  });
+  return idbRequestResult(request, 'Automation memory database request failed.');
 }
 
 function validatePolicy(policy: AutomationMemoryPolicy): AutomationMemoryPolicy {
@@ -137,34 +137,18 @@ async function deleteCursorMatches(request: IDBRequest<IDBCursorWithValue | null
 export class AutomationMemoryDatabase {
   readonly policy: AutomationMemoryPolicy;
   private readonly options: AutomationMemoryDatabaseOptions;
+  private readonly envelope: AutomationIdbEnvelope;
 
   constructor(options: AutomationMemoryDatabaseOptions = {}) {
     this.options = options;
     this.policy = validatePolicy({ ...DEFAULT_AUTOMATION_MEMORY_POLICY, ...options.policy });
-  }
-
-  private get now(): number {
-    return (this.options.now ?? Date.now)();
-  }
-
-  private open(): Promise<IDBDatabase> {
-    return new Promise((resolve, reject) => {
-      const factory = this.options.indexedDb ?? globalThis.indexedDB;
-      if (!factory && !this.options.openDatabase) {
-        reject(new Error('IndexedDB is unavailable; automation memory cannot be persisted.'));
-        return;
-      }
-      const open = this.options.openDatabase ?? ((name: string, version: number) => factory!.open(name, version));
-      const request = open(this.options.databaseName ?? AUTOMATION_MEMORY_DB_NAME, AUTOMATION_MEMORY_DB_VERSION);
-      let settled = false;
-      let timeout: ReturnType<typeof setTimeout> | undefined;
-      const finish = (): void => {
-        settled = true;
-        if (timeout !== undefined) clearTimeout(timeout);
-      };
-      request.onupgradeneeded = () => {
-        const db = request.result;
-        const tx = request.transaction;
+    this.envelope = createAutomationIdbEnvelope({
+      databaseName: options.databaseName ?? AUTOMATION_MEMORY_DB_NAME,
+      version: AUTOMATION_MEMORY_DB_VERSION,
+      indexedDb: options.indexedDb,
+      openDatabase: options.openDatabase,
+      openTimeoutMs: options.openTimeoutMs,
+      upgrade: (db, tx) => {
         if (!db.objectStoreNames.contains(PROCEDURE_SKILL_VERSIONS_STORE)) {
           const skills = db.createObjectStore(PROCEDURE_SKILL_VERSIONS_STORE, { keyPath: ['skillId', 'version'] });
           skills.createIndex('bySkillId', 'skillId');
@@ -196,57 +180,30 @@ export class AutomationMemoryDatabase {
             deletedCorruptExemplars: 0,
           } satisfies AutomationMemoryMetaV1);
         }
-      };
-      request.onsuccess = () => {
-        if (settled) {
-          request.result.close();
-          return;
-        }
-        finish();
-        request.result.onversionchange = () => request.result.close();
-        resolve(request.result);
-      };
-      request.onerror = () => {
-        if (settled) return;
-        finish();
-        reject(request.error ?? new Error('Failed to open automation memory database.'));
-      };
-      request.onblocked = () => {
-        if (settled) return;
-        finish();
-        reject(new Error('Automation memory database upgrade is blocked by another connection.'));
-      };
-      timeout = setTimeout(() => {
-        if (settled) return;
-        finish();
-        reject(new Error('Timed out opening automation memory database.'));
-      }, this.options.openTimeoutMs ?? DEFAULT_OPEN_TIMEOUT_MS);
+      },
+      messages: {
+        unavailable: 'IndexedDB is unavailable; automation memory cannot be persisted.',
+        openFailed: 'Failed to open automation memory database.',
+        blocked: 'Automation memory database upgrade is blocked by another connection.',
+        timeout: 'Timed out opening automation memory database.',
+        transactionAborted: 'Automation memory transaction aborted.',
+        transactionFailed: 'Automation memory transaction failed.',
+      },
     });
   }
 
-  private async transact<T>(
+  private get now(): number {
+    return (this.options.now ?? Date.now)();
+  }
+
+  private transact<T>(
     stores: string | readonly string[],
     mode: IDBTransactionMode,
     work: (context: TransactionContext) => Promise<T>,
   ): Promise<T> {
-    const db = await this.open();
-    const tx = db.transaction(stores as string | string[], mode);
-    const completion = new Promise<void>((resolve, reject) => {
-      tx.oncomplete = () => resolve();
-      tx.onabort = () => reject(tx.error ?? new Error('Automation memory transaction aborted.'));
-      tx.onerror = () => reject(tx.error ?? new Error('Automation memory transaction failed.'));
-    });
-    try {
-      const result = await work({ store: (name) => tx.objectStore(name) });
-      await completion;
-      return result;
-    } catch (error) {
-      try { tx.abort(); } catch { /* The failing request may already have aborted it. */ }
-      void completion.catch(() => undefined);
-      throw error;
-    } finally {
-      db.close();
-    }
+    return this.envelope.transact(stores, mode, (tx) =>
+      work({ store: (name) => tx.objectStore(name) }),
+    );
   }
 
   async saveProcedureSkillVersion(draft: ProcedureSkillVersionDraftV1): Promise<SaveProcedureSkillVersionResult> {
