@@ -5668,6 +5668,71 @@ occupants are code that never runs on the screen the app actually boots to.
 **Ordering:** A ∥ C, then B (rebased on A — both touch `AppShell.tsx`, A owns its import/provider
 region and `vite.config.ts`, B owns its render body), then D.
 
+## IMP14 — Feature-backlog round (planned 2026-08-04)  ⬜ (A ⬜ · B ⬜ · C ⬜ · D ⬜ · E ⬜)
+
+**Trigger:** owner asked to plan the whole standing feature backlog, and authorized amending the
+no-WASM guardrail "if it improves the project".
+
+**Re-verification before planning (the backlog is from IMP2/IMP3, six rounds old).** Every item
+was re-checked against `main` rather than trusted:
+- ❌ **Tile-based paint undo snapshots — already shipped, removed from the backlog.**
+  `useCanvasInteraction.ts:1069-1107` captures before/after tiles over the stroke's dirty rects
+  via `bridge.captureDrawableTiles` and restores through `restoreDrawableTilesChecked`. The
+  backlog entry outlived its implementation.
+- ⚠️ **Copy-clipboard scale is smaller than recorded.** `encode.ts` already carries a `scale`
+  option (used by the Export dialog's size targets); the two `CanvasView` clipboard paths simply
+  never pass it. Demoted from a feature to a wiring chunk inside Lane D.
+- ✅ Confirmed genuinely absent: wand tolerance preview (wand computes only on click), layers
+  multi-select (store has `activeLayerId` only), BMP + PDF (`ExportFormat` is
+  png/jpeg/webp/avif/tiff), export copyright metadata (no exif/iptc/xmp anywhere in `src/lib`),
+  radial-N symmetry (`symmetry.ts` says so in its own doc comment), Color erase (absent from the
+  64-entry `blendModes.ts`, though `GIMP_ALGORITHMS.md:325` already lists its composite spaces).
+
+**WASM decision (owner-authorized, deliberately narrow).** A general lift of the guardrail does
+not improve the project: the GPU owns compositing and filters, and the CPU ops are typed-array hot
+paths with no profile showing pain — porting them would buy little and tax every handoff with a
+second toolchain. One item is genuinely blocked by it: **RAW ingest**, which has no viable pure-JS
+path and directly serves the PM-first positioning. So the amendment is scoped to *decoding formats
+the browser cannot decode natively*, lazy-loaded, from a **prebuilt artifact** (no Rust/C toolchain
+in the repo's build). ADR 0011 lands before any of it. Rejected in the same breath, so the
+amendment is not read as an opening: porting existing CPU ops to WASM.
+
+**Lanes** (specs committed under `.codex/`, one worktree each):
+- ⬜ **A — `imp14-a-export-formats.md`.** BMP → PDF → copyright metadata, serial (all three touch
+  `encode.ts` + `ExportDialog.tsx`). All pure TS byte assembly on the `tiff.ts`/PackBits pattern —
+  **PDF needs no dependency and no WASM**. Metadata is scoped to author/copyright/description with
+  no location or camera data (privacy posture), and formats that cannot carry it must say so
+  rather than silently dropping typed input.
+- ⬜ **B — `imp14-b-tools.md`.** Wand tolerance preview → radial-N symmetry (both touch
+  `ToolOptionsBar.tsx`). The preview's risk is perf (flood fill on hover: trailing rAF, in-flight
+  skip, measured worst case at 4000×3000) and model purity (presentation only — never touches
+  `document.selection` or history).
+- ⬜ **C — `imp14-c-color-erase.md`.** Fully isolated. Writes the missing `GIMP_ALGORITHMS.md`
+  formula section **first**, then one family-independent registry entry + shader branch modelled
+  on `erase` (no legacy twin). Dropdown, `.gimpshop`, and interchange mapping derive from the
+  registry; the "exported as Normal" warning path must cover it.
+- ⬜ **D — `imp14-d-layer-multiselect.md`.** The round's largest. D2 (clipboard scale) first as an
+  early verified landing, then D1 multi-select. `activeLayerId` stays and remains a member of the
+  new selection set; the load-bearing requirement is **one undo step per user action**, which is
+  why this item sat in the backlog. Set normalization for groups/clipping runs, per-command
+  set-aware vs single-target table, automation-manifest + catalog-pin discipline.
+- ⬜ **E — `imp14-e-raw-ingest.md`.** E0 = ADR 0011 + the AGENTS.md amendment, committed alone.
+  Then a Worker-hosted lazy decode module (embedded-preview fast path first, full decode behind
+  it), then ingest wiring. Two things the spec calls out that are easy to under-plan: **colour
+  fidelity** (white balance + camera→sRGB matrix + levels into linear-light RGB is the bulk of the
+  work, not the decode) and **licence** (a GPL-only decoder is a stop-and-report, not an
+  implementation detail). Also: `check-bundle-budget.ts` gzips `*.js` only, so a multi-MB `.wasm`
+  is currently invisible to every gate — E2 must extend the budget script.
+
+**Ordering:** A ∥ B ∥ C in parallel worktrees (no file overlap). D alone (it owns `editorStore`,
+`LayersPanel`, `MenuBar`, and CanvasView's clipboard region). E last and independently gated —
+E0 must survive review before E1/E2 are worth starting, and a well-argued "not worth shipping"
+after E0 is an acceptable outcome.
+
+**Still owner-gated, deliberately not planned here:** perspective/skew transform (the layer model
+is offset/scale/rotation per AGENTS.md — extending it is a scope change on the same footing as the
+WASM one, and was not authorized).
+
 ---
 ---
 ### Algorithm portfolio (PT7–PT39 summary)
