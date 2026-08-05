@@ -87,13 +87,28 @@ export function Slider({
           onChange?.(next[0] ?? value);
         }
       }}
+      onKeyUp={(event) => {
+        if (
+          !disabled
+          && ['ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'End', 'Home'].includes(event.key)
+        ) {
+          // Radix can replace the controlled thumb after onValueChange. Commit
+          // from the surviving root's keyup so keyboard previews always close
+          // their host transaction even when that rerender detaches the thumb.
+          onCommit?.(value);
+        }
+      }}
       step={step}
       value={[value]}
     >
       <SliderPrimitive.Track className="relative h-1.5 grow overflow-hidden rounded-full border border-strong bg-input">
         <SliderPrimitive.Range className="absolute h-full rounded-full bg-accent" />
       </SliderPrimitive.Track>
-      <SliderPrimitive.Thumb className="focus-ring block h-3.5 w-3.5 rounded-full border border-border bg-primary shadow-sm transition-transform duration-150 ease-pro hover:scale-110 data-[disabled]:hover:scale-100" />
+      <SliderPrimitive.Thumb
+        aria-label={ariaLabel ?? label}
+        aria-valuetext={displayValue}
+        className="focus-ring block h-3.5 w-3.5 rounded-full border border-border bg-primary shadow-sm transition-transform duration-150 ease-pro hover:scale-110 data-[disabled]:hover:scale-100"
+      />
     </SliderPrimitive.Root>
   );
 

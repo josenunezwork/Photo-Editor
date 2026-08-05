@@ -16,6 +16,14 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Added
 
+- **Layers-panel multi-select** — layer rows now support Shift ranges, Cmd/Ctrl toggles, Shift+Arrow keyboard
+  extension, accessible multi-select state, and native multi-layer drag. Delete, duplicate, visibility, lock,
+  grouping, drag reorder, opacity, and compatible blend changes act on normalized layer sets as one History step;
+  Undo and Redo restore both the stack and the exact selection. Mixed opacity is announced before one edit
+  normalizes the selected set, batch row actions name their selected-layer scope, and a visible row remains
+  keyboard-reachable when filtering or a collapsed group hides the active layer. Group descendants and clipping
+  members are normalized before acting, while inherently single-layer commands continue to use the active layer
+  and preserve unrelated selected layers when Merge Down or Ungroup replaces the active layer.
 - **Scaled image clipboard copies** — File and Edit clipboard commands can now copy a flattened image or
   cut selected raster pixels at 75%, 50%, or 25% output size. Native size remains the default for the
   existing menu actions and keyboard shortcuts, and Cut Pixels scales only its clipboard PNG—not the edit.

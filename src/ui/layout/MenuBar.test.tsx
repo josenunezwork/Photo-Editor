@@ -17,6 +17,7 @@ type TestDropdownItem = {
   disabledReason?: string;
   label: string;
   onSelect?: () => unknown;
+  shortcut?: string;
 };
 
 function TestDropdown({ items, trigger }: { items: TestDropdownItem[]; trigger: React.ReactNode }) {
@@ -26,6 +27,7 @@ function TestDropdown({ items, trigger }: { items: TestDropdownItem[]; trigger: 
         <button
           aria-label={item.disabledReason ? `${item.label}. ${item.disabledReason}` : item.label}
           data-command-id={item.commandId}
+          data-shortcut={item.shortcut}
           disabled={item.disabled}
           onClick={() => item.onSelect?.()}
           type="button"
@@ -73,8 +75,10 @@ vi.mock('@/ui/dialogs/RecentFilesDialog', () => ({ RecentFilesDialog: () => null
 vi.mock('@/ui/dialogs/SelectionAdjustDialog', () => ({ SelectionAdjustDialog: () => null }));
 
 import { MenuBar } from './MenuBar';
+import { SHORTCUTS } from '@/lib/keymap';
 import { AUTOMATION_PANEL_COMMAND_EVENT } from '@/lib/panelDock';
-import { createBlankDocument } from '@/model/Document';
+import { createBlankDocument, createDocument } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 
 afterEach(() => {
@@ -110,6 +114,74 @@ describe('image clipboard scale commands', () => {
       [],
       [0.25],
     ]);
+  });
+});
+
+describe('layer multi-selection command compatibility', () => {
+  it('keeps pinned singular commands active-only and exposes explicit batch command IDs', async () => {
+    const bottom = createRasterLayer({ id: 'bottom', name: 'Bottom', width: 16, height: 12 });
+    const middle = createRasterLayer({ id: 'middle', name: 'Middle', width: 16, height: 12 });
+    const top = createRasterLayer({ id: 'top', name: 'Top', width: 16, height: 12 });
+    const document = createDocument({
+      name: 'Command selection', width: 16, height: 12, layers: [bottom, middle, top], activeLayerId: top.id,
+    });
+    useEditorStore.setState({
+      activeLayerId: top.id,
+      document,
+      hubOpen: false,
+      selectedLayerIds: [middle.id, top.id],
+    });
+    const user = userEvent.setup();
+    render(<MenuBar />);
+
+    const expectedBatchCommands = [
+      ['editor.layer.duplicate-selected-layers', 'Duplicate Selected Layers'],
+      ['editor.layer.delete-selected-layers', 'Delete Selected Layers'],
+      ['editor.layer.toggle-selected-layers', 'Hide Selected Layers'],
+      ['editor.layer.toggle-selected-layer-locks', 'Lock Selected Layers'],
+      ['editor.layer.group-selected-layers', 'Group Selected Layers'],
+    ] as const;
+    for (const [commandId, label] of expectedBatchCommands) {
+      const command = globalThis.document.querySelector<HTMLElement>(`[data-command-id="${commandId}"]`);
+      expect(command?.textContent).toBe(label);
+      if (commandId === 'editor.layer.group-selected-layers') {
+        expect(command?.getAttribute('data-shortcut')).toBe(SHORTCUTS.groupLayer);
+      }
+    }
+
+    const singularVisibility = screen.getByRole('button', { name: 'Hide Layer' });
+    expect(singularVisibility.getAttribute('data-command-id')).toBe('editor.layer.toggle-layer');
+    await user.click(singularVisibility);
+    expect(useEditorStore.getState().document?.layers.find((layer) => layer.id === top.id)?.visible).toBe(false);
+    expect(useEditorStore.getState().document?.layers.find((layer) => layer.id === middle.id)?.visible).toBe(true);
+  });
+
+  it('routes the explicit selected-layer visibility command to the whole set', async () => {
+    const bottom = createRasterLayer({ id: 'bottom', name: 'Bottom', width: 16, height: 12 });
+    const middle = createRasterLayer({ id: 'middle', name: 'Middle', width: 16, height: 12 });
+    const top = createRasterLayer({ id: 'top', name: 'Top', width: 16, height: 12 });
+    const document = createDocument({
+      name: 'Batch command selection', width: 16, height: 12, layers: [bottom, middle, top], activeLayerId: top.id,
+    });
+    useEditorStore.setState({
+      activeLayerId: top.id,
+      document,
+      hubOpen: false,
+      selectedLayerIds: [middle.id, top.id],
+    });
+    const user = userEvent.setup();
+    render(<MenuBar />);
+
+    const batchVisibility = globalThis.document.querySelector<HTMLElement>('[data-command-id="editor.layer.toggle-selected-layers"]');
+    expect(batchVisibility).not.toBeNull();
+    expect(batchVisibility?.textContent).toBe('Hide Selected Layers');
+    if (!batchVisibility) {
+      throw new Error('Expected the selected-layer visibility command.');
+    }
+    expect(batchVisibility.getAttribute('data-command-id')).toBe('editor.layer.toggle-selected-layers');
+    await user.click(batchVisibility);
+    expect(useEditorStore.getState().document?.layers.find((layer) => layer.id === top.id)?.visible).toBe(false);
+    expect(useEditorStore.getState().document?.layers.find((layer) => layer.id === middle.id)?.visible).toBe(false);
   });
 });
 

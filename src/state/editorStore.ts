@@ -58,7 +58,7 @@ import {
   type Document,
 } from '@/model/Document';
 import { createAdjustmentLayer, createGroupLayer, createId, createLayerStyle, createRasterLayer, createTextContent, layerSourceSize, layerStyleDefaultParams, type AdjustmentScope, type Layer, type LayerColorLabel, type LayerStyle, type LayerStyleType, type TextContent } from '@/model/Layer';
-import { canLayerClipToBelow } from '@/model/LayerClipping';
+import { canLayerClipToBelow, clippingBaseForLayer } from '@/model/LayerClipping';
 import { renderTextToPixels } from '@/lib/text';
 import { centeredTextPosition, fittedTextFontSize, fittedTextFontSizeForBounds, textPositionForBoundsCenter, textToSelection, type TextCenterAxis } from '@/lib/textSelection';
 import { documentSelectionToSource, layerDocumentCorners, sourceSelectionToDocument } from '@/lib/layerTransform';
@@ -297,8 +297,10 @@ export interface ScopeSourceData {
 }
 
 interface OpacityDraft {
-  layerId: string;
+  requestedLayerId: string;
+  layerIds: string[];
   before: Document;
+  beforeSelectedLayerIds: string[];
 }
 
 type EffectDraftKind = 'param' | 'opacity';
@@ -318,6 +320,7 @@ export interface EditorDocumentSession {
   savedProjectName: string | null;
   viewport: Viewport;
   activeLayerId: string | null;
+  selectedLayerIds: string[];
   history: HistoryState;
   layerThumbnails: Record<string, LayerThumbnail>;
   pendingInitialFit: boolean;
@@ -341,6 +344,7 @@ export function editorDocumentSessionsEqual(left: EditorDocumentSession, right: 
     && left.savedProjectName === right.savedProjectName
     && left.viewport === right.viewport
     && left.activeLayerId === right.activeLayerId
+    && stringListsEqual(left.selectedLayerIds, right.selectedLayerIds)
     && left.history === right.history
     && left.layerThumbnails === right.layerThumbnails
     && left.pendingInitialFit === right.pendingInitialFit
@@ -549,6 +553,19 @@ function activeLayer(document: Document): Layer | null {
   return document.layers.find((layer) => layer.id === document.activeLayerId) ?? null;
 }
 
+function documentWithActiveLayerInvariant(document: Document | null): Document | null {
+  if (!document || activeLayer(document)) {
+    return document;
+  }
+
+  if (document.layers.length === 0) {
+    return document.activeLayerId === null ? document : { ...document, activeLayerId: null };
+  }
+
+  const fallbackLayerId = document.layers[document.layers.length - 1]?.id;
+  return fallbackLayerId ? setDocumentActiveLayer(document, fallbackLayerId) : document;
+}
+
 function colorSamplerContext(
   document: Document | null,
   readout: PickedColorReadout,
@@ -703,8 +720,10 @@ function setDocumentForLayerMutation(
     | 'compareEffectsEnabled'
     | 'compareEffectsPeek'
     | 'effectSoloTarget'
+    | 'selectedLayerIds'
     | 'selectedEffectId'
   >,
+  selectedLayerIds: readonly string[] = state.selectedLayerIds,
 ): Pick<
   EditorState,
   | 'document'
@@ -714,6 +733,7 @@ function setDocumentForLayerMutation(
   | 'compareEffectsPeek'
   | 'effectSoloTarget'
   | 'pendingInitialFit'
+  | 'selectedLayerIds'
   | 'selectedEffectId'
 > {
   const targetLayer = state.activeEditTarget
@@ -747,6 +767,7 @@ function setDocumentForLayerMutation(
     compareEffectsPeek: comparisonAvailable && state.compareEffectsPeek,
     effectSoloTarget,
     pendingInitialFit: false,
+    selectedLayerIds: normalizeSelectedLayerIds(document, selectedLayerIds),
     selectedEffectId,
   };
 }
@@ -766,13 +787,33 @@ function insertionIndexAboveActive(document: Document): number {
   return activeIndex >= 0 ? activeIndex + 1 : document.layers.length;
 }
 
-function cloneLayerTree(document: Document, root: Layer, rootName?: string): { clones: Layer[]; resourcePairs: Array<{ sourceId: string; target: Layer }> } {
-  const ids = getLayerAndDescendantIds(document, root.id);
-  const sourceLayers = document.layers.filter((layer) => ids.has(layer.id));
+function cloneLayerForest(
+  document: Document,
+  rootIds: readonly string[],
+  renamedLayerId?: string,
+  requestedName?: string,
+): {
+  clones: Layer[];
+  idMap: Map<string, string>;
+  resourcePairs: Array<{ sourceId: string; target: Layer }>;
+} {
+  const rootIdSet = new Set(rootIds);
+  const sourceIds = expandedLayerTreeIds(document, rootIds);
+  const sourceLayers = document.layers.filter((layer) => sourceIds.has(layer.id));
   const idMap = new Map<string, string>();
+  const rootNames = new Map<string, string>();
+  const nameLayers = [...document.layers];
 
   for (const layer of sourceLayers) {
     idMap.set(layer.id, createId(layer.type === 'group' ? 'group' : 'layer'));
+
+    if (rootIdSet.has(layer.id)) {
+      const duplicateName = layer.id === renamedLayerId && requestedName?.trim()
+        ? requestedName.trim()
+        : duplicateLayerNameDraft(nameLayers, layer);
+      rootNames.set(layer.id, duplicateName);
+      nameLayers.push({ ...layer, name: duplicateName });
+    }
   }
 
   const clones = sourceLayers.map((layer) => {
@@ -788,12 +829,15 @@ function cloneLayerTree(document: Document, root: Layer, rootName?: string): { c
       ...layer,
       id: clonedId,
       parentId,
-      name: layer.id === root.id ? rootName?.trim() || `${layer.name} copy` : layer.name,
+      name: layer.id === renamedLayerId && requestedName?.trim()
+        ? requestedName.trim()
+        : rootNames.get(layer.id) ?? layer.name,
     };
   });
 
   return {
     clones,
+    idMap,
     resourcePairs: sourceLayers
       .map((layer, index) => ({ source: layer, target: clones[index] }))
       .filter((pair): pair is { source: Layer; target: Layer } => (
@@ -802,6 +846,55 @@ function cloneLayerTree(document: Document, root: Layer, rootName?: string): { c
       ))
       .map((pair) => ({ sourceId: pair.source.id, target: pair.target })),
   };
+}
+
+function insertClonesAfterSourceAnchors(
+  document: Document,
+  rootIds: readonly string[],
+  clones: readonly Layer[],
+  idMap: ReadonlyMap<string, string>,
+): Layer[] {
+  const cloneById = new Map(clones.map((clone) => [clone.id, clone]));
+  const insertionsByAnchor = new Map<number, Layer[]>();
+
+  for (const rootId of rootIds) {
+    const forestIds = expandedLayerTreeIds(document, [rootId]);
+    const anchorIds = new Set(forestIds);
+
+    for (const runId of clippingRunIdsForLayer(document, rootId)) {
+      anchorIds.add(runId);
+    }
+
+    const anchorIndex = document.layers.reduce(
+      (lastIndex, layer, index) => (anchorIds.has(layer.id) ? index : lastIndex),
+      -1,
+    );
+    if (anchorIndex < 0) {
+      continue;
+    }
+
+    const rootClones = document.layers.flatMap((layer) => {
+      if (!forestIds.has(layer.id)) {
+        return [];
+      }
+
+      const cloneId = idMap.get(layer.id);
+      const clone = cloneId ? cloneById.get(cloneId) : undefined;
+      return clone ? [clone] : [];
+    });
+    const existing = insertionsByAnchor.get(anchorIndex);
+
+    if (existing) {
+      existing.push(...rootClones);
+    } else {
+      insertionsByAnchor.set(anchorIndex, rootClones);
+    }
+  }
+
+  return document.layers.flatMap((layer, index) => [
+    layer,
+    ...(insertionsByAnchor.get(index) ?? []),
+  ]);
 }
 
 function getLayerAncestorIds(document: Document, layerId: string): Set<string> {
@@ -814,6 +907,154 @@ function getLayerAncestorIds(document: Document, layerId: string): Set<string> {
   }
 
   return ancestorIds;
+}
+
+/**
+ * Canonicalizes the editor's layer selection without changing its meaning.
+ * IDs are stored in document order so session equality and history snapshots
+ * remain deterministic. A non-empty document always retains one selected
+ * layer, and the document's active layer is always part of that selection.
+ */
+export function normalizeSelectedLayerIds(
+  document: Document,
+  selectedLayerIds: readonly string[],
+  activeLayerId: string | null = document.activeLayerId,
+): string[] {
+  if (document.layers.length === 0) {
+    return [];
+  }
+
+  const validIds = new Set(document.layers.map((layer) => layer.id));
+  const activeId = activeLayerId && validIds.has(activeLayerId)
+    ? activeLayerId
+    : document.activeLayerId && validIds.has(document.activeLayerId)
+      ? document.activeLayerId
+      : document.layers[document.layers.length - 1]?.id ?? null;
+  const requestedIds = new Set(selectedLayerIds.filter((layerId) => validIds.has(layerId)));
+
+  if (activeId) {
+    requestedIds.add(activeId);
+  }
+
+  return document.layers
+    .filter((layer) => requestedIds.has(layer.id))
+    .map((layer) => layer.id);
+}
+
+export type LayerSelectionOperationKind = 'property' | 'structural';
+
+function clippingRunIdsForLayer(document: Document, layerId: string): string[] {
+  const layer = document.layers.find((candidate) => candidate.id === layerId);
+
+  if (!layer) {
+    return [];
+  }
+
+  const base = layer.clipToBelow ? clippingBaseForLayer(document.layers, layer.id) : layer;
+
+  if (!base) {
+    return [layer.id];
+  }
+
+  const siblings = document.layers.filter((candidate) => candidate.parentId === base.parentId);
+  const baseIndex = siblings.findIndex((candidate) => candidate.id === base.id);
+
+  if (baseIndex < 0) {
+    return [layer.id];
+  }
+
+  const runIds = [base.id];
+
+  for (let index = baseIndex + 1; siblings[index]?.clipToBelow; index += 1) {
+    const clipped = siblings[index];
+
+    if (clipped) {
+      runIds.push(clipped.id);
+    }
+  }
+
+  return runIds.includes(layer.id) ? runIds : [layer.id];
+}
+
+/**
+ * Derives the non-overlapping targets for one set-aware command.
+ *
+ * - Property commands assign one absolute value to every explicitly selected
+ *   layer. Each valid id appears once, so the active member can never be
+ *   normalized out from underneath the Layers-panel control that describes it.
+ * - For structural commands, a selected ancestor group owns its descendants,
+ *   so descendants are removed from the operation set.
+ * - Structural commands preserve the explicitly selected same-parent clipping
+ *   members as one ordered block. Unselected dependents are never silently
+ *   added to the operation.
+ */
+export function normalizeLayerOperationIds(
+  document: Document,
+  selectedLayerIds: readonly string[],
+  kind: LayerSelectionOperationKind,
+): string[] {
+  const requestedIds = new Set(selectedLayerIds);
+  const selected = document.layers
+    .filter((layer) => requestedIds.has(layer.id))
+    .map((layer) => layer.id);
+
+  if (kind === 'property') {
+    return selected;
+  }
+
+  const selectedSet = new Set(selected);
+  const roots = selected.filter((layerId) => {
+    const ancestors = getLayerAncestorIds(document, layerId);
+    return ![...ancestors].some((ancestorId) => selectedSet.has(ancestorId));
+  });
+
+  return roots;
+}
+
+function operationLayerIdsForRequestedLayer(
+  document: Document,
+  selectedLayerIds: readonly string[],
+  requestedLayerId: string,
+  kind: LayerSelectionOperationKind,
+  includeSelection = true,
+): string[] {
+  return normalizeLayerOperationIds(
+    document,
+    includeSelection && selectedLayerIds.includes(requestedLayerId) ? selectedLayerIds : [requestedLayerId],
+    kind,
+  );
+}
+
+function updateLayerSet(
+  document: Document,
+  layerIds: readonly string[],
+  updater: (layer: Layer) => Layer,
+): Document {
+  const targetIds = new Set(layerIds);
+  let changed = false;
+  const layers = document.layers.map((layer) => {
+    if (!targetIds.has(layer.id)) {
+      return layer;
+    }
+
+    const updated = updater(layer);
+    changed ||= updated !== layer;
+    return updated;
+  });
+
+  return changed ? replaceLayers(document, layers, document.activeLayerId) : document;
+}
+
+function expandedLayerTreeIds(document: Document, rootIds: readonly string[]): Set<string> {
+  const expanded = new Set<string>();
+
+  for (const rootId of rootIds) {
+    for (const layerId of getLayerAndDescendantIds(document, rootId)) {
+      expanded.add(layerId);
+    }
+  }
+
+  return expanded;
 }
 
 function isolateLayerVisibilityInDocument(document: Document, layerId: string): Document {
@@ -842,39 +1083,55 @@ function isolateLayerVisibilityInDocument(document: Document, layerId: string): 
   return changed ? replaceLayers(document, layers, document.activeLayerId) : document;
 }
 
-function removeLayerTree(document: Document, layerId: string): Document {
-  const ids = getLayerAndDescendantIds(document, layerId);
+function removeLayerForest(document: Document, rootIds: readonly string[]): Document {
+  const ids = expandedLayerTreeIds(document, rootIds);
   const layers = document.layers.filter((layer) => !ids.has(layer.id));
-  const preferredIndex = Math.min(document.layers.findIndex((layer) => layer.id === layerId), layers.length - 1);
+  const firstRemovedIndex = document.layers.findIndex((layer) => ids.has(layer.id));
+  const preferredIndex = Math.min(Math.max(0, firstRemovedIndex), layers.length - 1);
   const activeLayerId = layers[preferredIndex]?.id ?? layers[layers.length - 1]?.id ?? null;
   return replaceLayers(document, layers, activeLayerId);
 }
 
-function reorderLayer(document: Document, layerId: string, targetId: string, position: LayerDropPosition): Document {
-  if (layerId === targetId) {
+function reorderLayerSet(
+  document: Document,
+  layerIds: readonly string[],
+  targetId: string,
+  position: LayerDropPosition,
+): Document {
+  const movingIds = normalizeLayerOperationIds(document, layerIds, 'structural');
+  const movingSet = new Set(movingIds);
+
+  if (movingSet.size === 0 || movingSet.has(targetId)) {
     return document;
   }
 
-  const moving = document.layers.find((layer) => layer.id === layerId);
   const target = document.layers.find((layer) => layer.id === targetId);
 
-  if (!moving || !target) {
+  if (!target || (position === 'inside' && target.type !== 'group')) {
     return document;
   }
 
-  const movingTree = getLayerAndDescendantIds(document, layerId);
-
-  if (movingTree.has(targetId)) {
-    return document;
+  for (const movingId of movingIds) {
+    if (getLayerAndDescendantIds(document, movingId).has(targetId)) {
+      return document;
+    }
   }
 
   const nextParentId = position === 'inside' && target.type === 'group' ? target.id : target.parentId;
-  const withoutMoving = document.layers.filter((layer) => layer.id !== layerId);
-  const updatedMoving = { ...moving, parentId: nextParentId };
+  const movingLayers = document.layers
+    .filter((layer) => movingSet.has(layer.id))
+    .map((layer) => (layer.parentId === nextParentId ? layer : { ...layer, parentId: nextParentId }));
+  const withoutMoving = document.layers.filter((layer) => !movingSet.has(layer.id));
   const targetIndex = withoutMoving.findIndex((layer) => layer.id === targetId);
-  const insertIndex = position === 'above' ? targetIndex : targetIndex + 1;
-  withoutMoving.splice(Math.max(0, insertIndex), 0, updatedMoving);
-  return replaceLayers(document, withoutMoving, layerId);
+
+  if (targetIndex < 0) {
+    return document;
+  }
+
+  const insertIndex = position === 'below' ? targetIndex : targetIndex + 1;
+  withoutMoving.splice(Math.max(0, insertIndex), 0, ...movingLayers);
+  const unchanged = withoutMoving.every((layer, index) => layer === document.layers[index]);
+  return unchanged ? document : replaceLayers(document, withoutMoving, document.activeLayerId);
 }
 
 function moveLayerOneStep(document: Document, layerId: string, direction: -1 | 1): Document {
@@ -1254,6 +1511,8 @@ export interface CompletedDocumentResourceCommandOptions extends DocumentMutatio
   readonly disposeRetainedSnapshots?: () => void;
   /** Compatibility alias for a retained-command retirement hook. */
   readonly onRetire?: () => void;
+  /** Exact layer selection published with the completed document and restored by Redo. */
+  readonly selectedLayerIdsAfter?: readonly string[];
 }
 
 /** Retained CPU data for resource-only commands (for example raster tile pairs). */
@@ -1373,6 +1632,7 @@ interface EditorState {
   viewport: Viewport;
   canvasSize: CanvasSize;
   activeLayerId: string | null;
+  selectedLayerIds: string[];
   cursor: CursorPosition | null;
   history: HistoryState;
   historyMemoryWarning: HistoryMemoryWarning | null;
@@ -1516,6 +1776,7 @@ interface EditorState {
   fitToWindow: () => void;
   actualSize: () => void;
   setActiveLayer: (layerId: string) => void;
+  setLayerSelection: (layerIds: readonly string[], activeLayerId?: string) => void;
   setCanvasSize: (canvasSize: CanvasSize) => void;
   setCursor: (cursor: CursorPosition | null) => void;
   setResourceBridge: (bridge: LayerResourceBridge | null) => void;
@@ -1537,15 +1798,15 @@ interface EditorState {
   dismissHistoryMemoryWarning: () => void;
   addLayer: (options?: NewLayerOptions) => void;
   addGroup: (options?: NewGroupOptions) => void;
-  duplicateActiveLayer: (options?: DuplicateLayerOptions) => void;
-  deleteActiveLayer: () => void;
+  duplicateActiveLayer: (options?: DuplicateLayerOptions, includeSelection?: boolean) => void;
+  deleteActiveLayer: (includeSelection?: boolean) => void;
   moveActiveLayer: (direction: -1 | 1) => void;
   moveActiveLayerToBoundary: (direction: -1 | 1) => void;
   reorderLayer: (layerId: string, targetId: string, position: LayerDropPosition) => void;
-  setLayerVisibility: (layerId: string, visible: boolean) => void;
+  setLayerVisibility: (layerId: string, visible: boolean, includeSelection?: boolean) => void;
   isolateLayerVisibility: (layerId: string) => void;
   showAllLayers: () => void;
-  setLayerLocked: (layerId: string, locked: boolean) => void;
+  setLayerLocked: (layerId: string, locked: boolean, includeSelection?: boolean) => void;
   setLayerName: (layerId: string, name: string) => void;
   setLayerColorLabel: (layerId: string, colorLabel: LayerColorLabel) => void;
   setLayerOffset: (layerId: string, offset: Point) => void;
@@ -1563,7 +1824,7 @@ interface EditorState {
   beginLayerOpacityChange: (layerId: string) => void;
   previewLayerOpacity: (layerId: string, opacity: number) => void;
   commitLayerOpacityChange: (layerId: string) => void;
-  setLayerBlendMode: (layerId: string, blendMode: BlendMode) => void;
+  setLayerBlendMode: (layerId: string, blendMode: BlendMode, includeSelection?: boolean) => void;
   setLayerClipToBelow: (layerId: string, clipToBelow: boolean) => void;
   setAdjustmentScope: (layerId: string, scope: AdjustmentScope) => void;
   selectEffect: (nodeId: string | null) => void;
@@ -1623,7 +1884,7 @@ interface EditorState {
   deleteLayerMask: (layerId: string) => void;
   toggleLayerMaskEnabled: (layerId: string) => void;
   applyLayerMask: (layerId: string) => void;
-  groupActiveLayer: () => void;
+  groupActiveLayer: (includeSelection?: boolean) => void;
   ungroupLayer: (layerId: string) => void;
 }
 
@@ -1793,36 +2054,45 @@ export const useEditorStore = create<EditorState>((set, get) => {
   ): void => {
     assertDocumentMutationAllowed(isolationToken, transitionToken);
     documentReplacementEpoch += 1;
+    const document = documentWithActiveLayerInvariant(session.document);
+    const normalizedLayerState = document
+      ? setDocumentForLayerMutation(document, session, session.selectedLayerIds)
+      : null;
     set({
-      document: session.document,
+      document,
       dirty: session.dirty,
       savedProjectName: session.savedProjectName,
       viewport: session.viewport,
-      activeLayerId: session.activeLayerId,
+      activeLayerId: normalizedLayerState?.activeLayerId ?? null,
+      selectedLayerIds: normalizedLayerState?.selectedLayerIds ?? [],
       history: session.history,
       layerThumbnails: session.layerThumbnails,
       pendingInitialFit: session.pendingInitialFit,
       opacityDraft: session.opacityDraft,
       effectDraft: session.effectDraft,
-      selectedEffectId: session.selectedEffectId,
-      activeEditTarget: session.activeEditTarget,
+      selectedEffectId: normalizedLayerState?.selectedEffectId ?? null,
+      activeEditTarget: normalizedLayerState?.activeEditTarget ?? null,
       lastPickedColor: session.lastPickedColor,
       lastPickedColorContext: session.lastPickedColorContext,
-      compareEffectsEnabled: session.compareEffectsEnabled,
+      compareEffectsEnabled: normalizedLayerState?.compareEffectsEnabled ?? false,
       compareEffectsSplit: session.compareEffectsSplit,
-      compareEffectsPeek: session.compareEffectsPeek,
-      effectSoloTarget: session.effectSoloTarget,
+      compareEffectsPeek: normalizedLayerState?.compareEffectsPeek ?? false,
+      effectSoloTarget: normalizedLayerState?.effectSoloTarget ?? null,
       documentStartContext: session.documentStartContext,
       cursor: null,
     });
   };
 
-  const setDocumentFromCommand = (document: Document, isolationToken?: DocumentIsolationToken) => {
+  const setDocumentFromCommand = (
+    document: Document,
+    isolationToken?: DocumentIsolationToken,
+    selectedLayerIds?: readonly string[],
+  ) => {
     assertDocumentMutationAllowed(isolationToken);
     try {
       set((state) => {
         recordIsolationDocument(state, isolationToken, document);
-        return setDocumentForLayerMutation(document, state);
+        return setDocumentForLayerMutation(document, state, selectedLayerIds);
       });
     } finally {
       // Zustand applies state before notifying subscribers. Run this in finally
@@ -2117,6 +2387,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     options?: DocumentMutationOptions,
     completedDocument?: Document,
     expectedPredecessor?: Document,
+    completedSelectedLayerIds?: readonly string[],
   ): DocumentCommitWitness | null => {
     assertHistoryTransactionIdle();
     assertDocumentMutationAllowed(options?.isolationToken);
@@ -2140,6 +2411,13 @@ export const useEditorStore = create<EditorState>((set, get) => {
         }
         const completed = completedDocument ?? state.document;
         const document = completed ? bumpRevision(completed) : completed;
+        const requestedSelection = completedSelectedLayerIds
+          ?? (document?.activeLayerId === state.document?.activeLayerId
+            ? state.selectedLayerIds
+            : document?.activeLayerId ? [document.activeLayerId] : []);
+        const layerMutationState = document
+          ? setDocumentForLayerMutation(document, state, requestedSelection)
+          : null;
         publishedDocumentRef.value = document;
 
         recordIsolationDocument(state, options?.isolationToken, document);
@@ -2153,6 +2431,13 @@ export const useEditorStore = create<EditorState>((set, get) => {
 
         return {
           document,
+          activeLayerId: layerMutationState?.activeLayerId ?? null,
+          selectedLayerIds: layerMutationState?.selectedLayerIds ?? [],
+          activeEditTarget: layerMutationState?.activeEditTarget ?? null,
+          compareEffectsEnabled: layerMutationState?.compareEffectsEnabled ?? false,
+          compareEffectsPeek: layerMutationState?.compareEffectsPeek ?? false,
+          effectSoloTarget: layerMutationState?.effectSoloTarget ?? null,
+          selectedEffectId: layerMutationState?.selectedEffectId ?? null,
           documentStartContext: contextual.consumesFreshCanvas ? null : state.documentStartContext,
           history: (() => {
             const plan = planPushCommand(state.history, contextual.command);
@@ -2296,12 +2581,20 @@ export const useEditorStore = create<EditorState>((set, get) => {
     backupIds?: string[],
     memoryBytes?: number,
     options?: DocumentMutationOptions,
+    selectAfter?: (
+      before: Document,
+      after: Document,
+      beforeSelectedLayerIds: readonly string[],
+    ) => readonly string[],
   ) => {
-    const before = get().document;
+    const beforeState = get();
+    const before = beforeState.document;
 
     if (!before) {
       return;
     }
+
+    const beforeSelectedLayerIds = normalizeSelectedLayerIds(before, beforeState.selectedLayerIds);
 
     const after = buildNext(before);
 
@@ -2309,16 +2602,22 @@ export const useEditorStore = create<EditorState>((set, get) => {
       return;
     }
 
+    const requestedAfterSelection = selectAfter?.(before, after, beforeSelectedLayerIds)
+      ?? (after.activeLayerId === before.activeLayerId
+        ? beforeSelectedLayerIds
+        : after.activeLayerId ? [after.activeLayerId] : []);
+    const afterSelectedLayerIds = normalizeSelectedLayerIds(after, requestedAfterSelection);
+
     executeCommand(
       {
         label,
         do: () => {
           resourceDo?.(before, after);
-          setDocumentFromCommand(after, options?.isolationToken);
+          setDocumentFromCommand(after, options?.isolationToken, afterSelectedLayerIds);
         },
         undo: () => {
           resourceUndo?.(before, after);
-          setDocumentFromCommand(before, options?.isolationToken);
+          setDocumentFromCommand(before, options?.isolationToken, beforeSelectedLayerIds);
         },
         memoryBytes,
         dispose: disposeCompletedDocumentResourceCommandRetainedData(backupIds, options),
@@ -2415,6 +2714,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     viewport: { zoom: 1, panX: 0, panY: 0 },
     canvasSize: { width: 1, height: 1, dpr: 1 },
     activeLayerId: null,
+    selectedLayerIds: [],
     cursor: null,
     history: createHistoryState(),
     historyMemoryWarning: null,
@@ -2536,6 +2836,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
         savedProjectName: state.savedProjectName,
         viewport: state.viewport,
         activeLayerId: state.activeLayerId,
+        selectedLayerIds: state.selectedLayerIds,
         history: state.history,
         layerThumbnails: state.layerThumbnails,
         pendingInitialFit: state.pendingInitialFit,
@@ -2819,6 +3120,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
                 && restored.savedProjectName === source.savedProjectName
                 && restored.viewport === source.viewport
                 && restored.activeLayerId === source.activeLayerId
+                && stringListsEqual(restored.selectedLayerIds, source.selectedLayerIds)
                 && restored.history === source.history
                 && restored.layerThumbnails === source.layerThumbnails
                 && restored.pendingInitialFit === source.pendingInitialFit
@@ -2929,16 +3231,18 @@ export const useEditorStore = create<EditorState>((set, get) => {
       assertHistoryTransactionIdle();
       assertDocumentReplacementAllowed(options?.isolationToken, options?.transitionToken);
       documentReplacementEpoch += 1;
+      const installedDocument = documentWithActiveLayerInvariant(document);
       activeHistoryTransaction = historyTransactionSentinel;
       try {
       set((state) => {
-        const canFit = document !== null && hasMeasuredCanvas(state.canvasSize);
+        const canFit = installedDocument !== null && hasMeasuredCanvas(state.canvasSize);
 
         return {
-          document,
+          document: installedDocument,
           dirty: options?.dirty ?? false,
           savedProjectName: options?.savedProjectName ?? null,
-          activeLayerId: document?.activeLayerId ?? null,
+          activeLayerId: installedDocument?.activeLayerId ?? null,
+          selectedLayerIds: installedDocument?.activeLayerId ? [installedDocument.activeLayerId] : [],
           cursor: null,
           history: createHistoryState(),
           historyMemoryWarning: null,
@@ -2946,16 +3250,16 @@ export const useEditorStore = create<EditorState>((set, get) => {
           opacityDraft: null,
           effectDraft: null,
           selectedEffectId: null,
-          activeEditTarget: document?.activeLayerId ? { kind: 'layer', layerId: document.activeLayerId } : null,
+          activeEditTarget: installedDocument?.activeLayerId ? { kind: 'layer', layerId: installedDocument.activeLayerId } : null,
           lastPickedColor: null,
           lastPickedColorContext: null,
           compareEffectsEnabled: false,
           compareEffectsSplit: 0.5,
           compareEffectsPeek: false,
           effectSoloTarget: null,
-          documentStartContext: document ? (options?.startContext ?? null) : null,
-          pendingInitialFit: document !== null && !canFit,
-          viewport: canFit ? fitViewport(document, state.canvasSize) : state.viewport,
+          documentStartContext: installedDocument ? (options?.startContext ?? null) : null,
+          pendingInitialFit: installedDocument !== null && !canFit,
+          viewport: canFit ? fitViewport(installedDocument, state.canvasSize) : state.viewport,
         };
       });
       } finally {
@@ -2979,26 +3283,41 @@ export const useEditorStore = create<EditorState>((set, get) => {
       // Later redo must publish the corresponding committed revision rather than
       // the pre-commit draft captured by the Agent transaction.
       const committedAfter = bumpRevision(after);
+      const beforeSelectedLayerIds = normalizeSelectedLayerIds(before, get().selectedLayerIds);
+      const afterSelectedLayerIds = normalizeSelectedLayerIds(
+        committedAfter,
+        committedAfter.activeLayerId === before.activeLayerId
+          ? beforeSelectedLayerIds
+          : committedAfter.activeLayerId ? [committedAfter.activeLayerId] : [],
+      );
       const command: Command = {
         label,
-        do: () => setDocumentFromCommand(committedAfter, options?.isolationToken),
-        undo: () => setDocumentFromCommand(before, options?.isolationToken),
+        do: () => setDocumentFromCommand(committedAfter, options?.isolationToken, afterSelectedLayerIds),
+        undo: () => setDocumentFromCommand(before, options?.isolationToken, beforeSelectedLayerIds),
       };
       completedDocumentCommandWitnesses.set(command, { before, after: committedAfter });
-      return pushCompletedCommand(command, options, after, before);
+      return pushCompletedCommand(command, options, after, before, afterSelectedLayerIds);
     },
     commitCompletedDocumentResourceCommand: (label, before, after, redo, undo, backupIds, memoryBytes, options) => {
       const committedAfter = bumpRevision(after);
+      const beforeSelectedLayerIds = normalizeSelectedLayerIds(before, get().selectedLayerIds);
+      const afterSelectedLayerIds = normalizeSelectedLayerIds(
+        committedAfter,
+        options?.selectedLayerIdsAfter
+          ?? (committedAfter.activeLayerId === before.activeLayerId
+            ? beforeSelectedLayerIds
+            : committedAfter.activeLayerId ? [committedAfter.activeLayerId] : []),
+      );
       const command: Command =
         {
           label,
           do: () => {
             redo();
-            setDocumentFromCommand(committedAfter, options?.isolationToken);
+            setDocumentFromCommand(committedAfter, options?.isolationToken, afterSelectedLayerIds);
           },
           undo: () => {
             undo();
-            setDocumentFromCommand(before, options?.isolationToken);
+            setDocumentFromCommand(before, options?.isolationToken, beforeSelectedLayerIds);
           },
           memoryBytes,
           dispose: disposeCompletedDocumentResourceCommandRetainedData(backupIds, options),
@@ -3008,7 +3327,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
       // Resource callers may already have performed a GPU mutation before
       // publication. Their established recovery/retirement path owns that
       // case, so the model-only exact-predecessor fence is not applicable.
-      const witness = pushCompletedCommand(command, options, after);
+      const witness = pushCompletedCommand(command, options, after, undefined, afterSelectedLayerIds);
       return witness;
     },
     commitCompletedResourceCommand: (label, redo, undo, backupIds, memoryBytes, options) => {
@@ -3064,6 +3383,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
           dirty: true,
           savedProjectName: null,
           activeLayerId: document.activeLayerId,
+          selectedLayerIds: document.activeLayerId ? [document.activeLayerId] : [],
           cursor: null,
           history: createHistoryState(),
           historyMemoryWarning: null,
@@ -3215,7 +3535,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
       assertDocumentMutationAllowed();
       set((state) => {
         if (!state.document) {
-          return { activeLayerId: null };
+          return { activeLayerId: null, selectedLayerIds: [] };
         }
 
         const document = setDocumentActiveLayer(state.document, layerId);
@@ -3225,7 +3545,44 @@ export const useEditorStore = create<EditorState>((set, get) => {
         return {
           document,
           activeLayerId: document.activeLayerId,
-          activeEditTarget: { kind: 'layer', layerId },
+          selectedLayerIds: document.activeLayerId ? [document.activeLayerId] : [],
+          activeEditTarget: document.activeLayerId ? { kind: 'layer' as const, layerId: document.activeLayerId } : null,
+          effectSoloTarget: activeLayerChanged ? null : state.effectSoloTarget,
+          selectedEffectId: activeLayerChanged ? null : state.selectedEffectId,
+        };
+      });
+    },
+    setLayerSelection: (layerIds, requestedActiveLayerId) => {
+      assertDocumentMutationAllowed();
+      set((state) => {
+        if (!state.document) {
+          return { activeLayerId: null, selectedLayerIds: [] };
+        }
+
+        const validIds = new Set(state.document.layers.map((layer) => layer.id));
+        const requestedIds = layerIds.filter((layerId) => validIds.has(layerId));
+        const activeLayerId = requestedActiveLayerId && validIds.has(requestedActiveLayerId)
+          ? requestedActiveLayerId
+          : state.activeLayerId && requestedIds.includes(state.activeLayerId)
+            ? state.activeLayerId
+            : requestedIds[requestedIds.length - 1]
+              ?? state.document.activeLayerId
+              ?? state.document.layers[state.document.layers.length - 1]?.id
+              ?? null;
+        const document = activeLayerId
+          ? setDocumentActiveLayer(state.document, activeLayerId)
+          : state.document;
+        const activeLayerChanged = document.activeLayerId !== state.document.activeLayerId;
+        const selectedLayerIds = normalizeSelectedLayerIds(document, requestedIds, document.activeLayerId);
+        recordIsolationDocument(state, undefined, document);
+
+        return {
+          document,
+          activeLayerId: document.activeLayerId,
+          selectedLayerIds,
+          activeEditTarget: document.activeLayerId
+            ? { kind: 'layer' as const, layerId: document.activeLayerId }
+            : null,
           effectSoloTarget: activeLayerChanged ? null : state.effectSoloTarget,
           selectedEffectId: activeLayerChanged ? null : state.selectedEffectId,
         };
@@ -3645,25 +4002,46 @@ export const useEditorStore = create<EditorState>((set, get) => {
 
       runDocumentCommand('Add group', (document) => insertLayer(document, group, index));
     },
-    duplicateActiveLayer: (options = {}) => {
-      const before = get().document;
+    duplicateActiveLayer: (options = {}, includeSelection = true) => {
+      const beforeState = get();
+      const before = beforeState.document;
       const active = before ? activeLayer(before) : null;
 
       if (!before || !active) {
         return;
       }
 
-      const rootName = options.name?.trim() || duplicateLayerNameDraft(before.layers, active);
-      const { clones, resourcePairs } = cloneLayerTree(before, active, rootName);
-      const subtreeIds = getLayerAndDescendantIds(before, active.id);
-      const lastSubtreeIndex = before.layers.reduce((lastIndex, layer, index) => (subtreeIds.has(layer.id) ? index : lastIndex), -1);
+      const rootIds = operationLayerIdsForRequestedLayer(
+        before,
+        beforeState.selectedLayerIds,
+        active.id,
+        'structural',
+        includeSelection,
+      );
+      const { clones, idMap, resourcePairs } = cloneLayerForest(
+        before,
+        rootIds,
+        active.id,
+        options.name,
+      );
+      const layersWithClones = insertClonesAfterSourceAnchors(before, rootIds, clones, idMap);
+      const activeCloneId = idMap.get(active.id) ?? clones[0]?.id ?? null;
+      const selectedCloneIds = normalizeSelectedLayerIds(
+        {
+          ...before,
+          layers: clones,
+          activeLayerId: activeCloneId,
+        },
+        beforeState.selectedLayerIds
+          .map((layerId) => idMap.get(layerId))
+          .filter((layerId): layerId is string => layerId !== undefined),
+        activeCloneId,
+      );
 
       runDocumentCommand(
         'Duplicate layer',
         (document) => {
-          const layers = [...document.layers];
-          layers.splice(lastSubtreeIndex + 1, 0, ...clones);
-          return replaceLayers(document, layers, clones[0]?.id ?? document.activeLayerId);
+          return replaceLayers(document, layersWithClones, activeCloneId ?? document.activeLayerId);
         },
         () => {
           const bridge = get().resourceBridge;
@@ -3689,17 +4067,28 @@ export const useEditorStore = create<EditorState>((set, get) => {
             get().resourceBridge?.disposeLayer(pair.target.id);
           }
         },
+        undefined,
+        undefined,
+        undefined,
+        () => selectedCloneIds,
       );
     },
-    deleteActiveLayer: () => {
-      const document = get().document;
+    deleteActiveLayer: (includeSelection = true) => {
+      const beforeState = get();
+      const document = beforeState.document;
 
       if (!document || !document.activeLayerId) {
         return;
       }
 
-      const deletedLayerId = document.activeLayerId;
-      const deletedIds = getLayerAndDescendantIds(document, deletedLayerId);
+      const rootIds = operationLayerIdsForRequestedLayer(
+        document,
+        beforeState.selectedLayerIds,
+        document.activeLayerId,
+        'structural',
+        includeSelection,
+      );
+      const deletedIds = expandedLayerTreeIds(document, rootIds);
       const deletedLayers = document.layers.filter((layer) => deletedIds.has(layer.id));
       const effectIds = deletedLayers.flatMap((layer) => layer.effects.map((effect) => effect.id));
       const resourceBackups = deletedLayers
@@ -3713,7 +4102,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
 
       runDocumentCommand(
         'Delete layer',
-        (current) => removeLayerTree(current, deletedLayerId),
+        (current) => removeLayerForest(current, rootIds),
         () => {
           if (!backupsCaptured) {
             for (const backup of resourceBackups) {
@@ -3756,6 +4145,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
           const retainedTextures = Number(backup.layerBackup !== null) + Number(backup.maskBackup !== null);
           return sum + sourceSize.w * sourceSize.h * 8 * retainedTextures;
         }, 0),
+        undefined,
+        (_before, _after, selectedLayerIds) => selectedLayerIds.filter((layerId) => !deletedIds.has(layerId)),
       );
     },
     moveActiveLayer: (direction) => {
@@ -3781,17 +4172,28 @@ export const useEditorStore = create<EditorState>((set, get) => {
       );
     },
     reorderLayer: (layerId, targetId, position) => {
-      runDocumentCommand('Reorder layer', (document) => reorderLayer(document, layerId, targetId, position));
+      runDocumentCommand('Reorder layer', (document) => {
+        const layerIds = operationLayerIdsForRequestedLayer(
+          document,
+          get().selectedLayerIds,
+          layerId,
+          'structural',
+        );
+        return reorderLayerSet(document, layerIds, targetId, position);
+      });
     },
-    setLayerVisibility: (layerId, visible) => {
+    setLayerVisibility: (layerId, visible, includeSelection = true) => {
       runDocumentCommand(visible ? 'Show layer' : 'Hide layer', (document) => {
-        const layer = document.layers.find((candidate) => candidate.id === layerId);
-
-        if (!layer || layer.visible === visible) {
-          return document;
-        }
-
-        return updateLayer(document, layerId, (current) => ({ ...current, visible }));
+        const layerIds = operationLayerIdsForRequestedLayer(
+          document,
+          get().selectedLayerIds,
+          layerId,
+          'property',
+          includeSelection,
+        );
+        return updateLayerSet(document, layerIds, (layer) => (
+          layer.visible === visible ? layer : { ...layer, visible }
+        ));
       });
     },
     isolateLayerVisibility: (layerId) => {
@@ -3808,15 +4210,18 @@ export const useEditorStore = create<EditorState>((set, get) => {
           ),
       );
     },
-    setLayerLocked: (layerId, locked) => {
+    setLayerLocked: (layerId, locked, includeSelection = true) => {
       runDocumentCommand(locked ? 'Lock layer' : 'Unlock layer', (document) => {
-        const layer = document.layers.find((candidate) => candidate.id === layerId);
-
-        if (!layer || layer.locked === locked) {
-          return document;
-        }
-
-        return updateLayer(document, layerId, (current) => ({ ...current, locked }));
+        const layerIds = operationLayerIdsForRequestedLayer(
+          document,
+          get().selectedLayerIds,
+          layerId,
+          'property',
+          includeSelection,
+        );
+        return updateLayerSet(document, layerIds, (layer) => (
+          layer.locked === locked ? layer : { ...layer, locked }
+        ));
       });
     },
     setLayerName: (layerId, name) => {
@@ -4164,33 +4569,70 @@ export const useEditorStore = create<EditorState>((set, get) => {
     setLayerOpacity: (layerId, opacity) => {
       const nextOpacity = Math.min(1, Math.max(0, opacity));
       runDocumentCommand('Change layer opacity', (document) => {
-        const layer = document.layers.find((candidate) => candidate.id === layerId);
-
-        if (!layer || layer.opacity === nextOpacity) {
-          return document;
-        }
-
-        return updateLayer(document, layerId, (current) => ({ ...current, opacity: nextOpacity }));
+        const layerIds = operationLayerIdsForRequestedLayer(
+          document,
+          get().selectedLayerIds,
+          layerId,
+          'property',
+        );
+        return updateLayerSet(document, layerIds, (layer) => (
+          layer.opacity === nextOpacity ? layer : { ...layer, opacity: nextOpacity }
+        ));
       });
     },
     beginLayerOpacityChange: (layerId) => {
       assertDocumentMutationAllowed();
-      const document = get().document;
+      const state = get();
+      const document = state.document;
 
       if (!document) {
         return;
       }
 
-      set({ opacityDraft: { layerId, before: document } });
+      const layerIds = operationLayerIdsForRequestedLayer(
+        document,
+        state.selectedLayerIds,
+        layerId,
+        'property',
+      );
+      set({
+        opacityDraft: {
+          requestedLayerId: layerId,
+          layerIds,
+          before: document,
+          beforeSelectedLayerIds: normalizeSelectedLayerIds(document, state.selectedLayerIds),
+        },
+      });
     },
     previewLayerOpacity: (layerId, opacity) => {
       assertDocumentMutationAllowed();
       const nextOpacity = Math.min(1, Math.max(0, opacity));
       set((state) => {
         if (!state.document) return state;
-        const preview = updateLayer(state.document, layerId, (layer) => ({ ...layer, opacity: nextOpacity }));
+        const matchingDraft = state.opacityDraft?.requestedLayerId === layerId
+          ? state.opacityDraft
+          : null;
+        const layerIds = matchingDraft?.layerIds
+          ?? operationLayerIdsForRequestedLayer(
+            state.document,
+            state.selectedLayerIds,
+            layerId,
+            'property',
+          );
+        const opacityDraft = matchingDraft ?? {
+          requestedLayerId: layerId,
+          layerIds,
+          before: state.document,
+          beforeSelectedLayerIds: normalizeSelectedLayerIds(state.document, state.selectedLayerIds),
+        };
+        const preview = updateLayerSet(state.document, layerIds, (layer) => (
+          layer.opacity === nextOpacity ? layer : { ...layer, opacity: nextOpacity }
+        ));
         recordIsolationDocument(state, undefined, preview);
-        return setDocumentForLayerMutation(preview, state);
+        return {
+          ...setDocumentForLayerMutation(preview, state),
+          opacityDraft,
+        };
       });
     },
     commitLayerOpacityChange: (layerId) => {
@@ -4198,42 +4640,55 @@ export const useEditorStore = create<EditorState>((set, get) => {
       const draft = get().opacityDraft;
       const after = get().document;
 
-      if (!draft || draft.layerId !== layerId || !after) {
+      if (!draft || draft.requestedLayerId !== layerId || !after) {
         set({ opacityDraft: null });
         return;
       }
 
-      const beforeOpacity = draft.before.layers.find((layer) => layer.id === layerId)?.opacity;
-      const afterOpacity = after.layers.find((layer) => layer.id === layerId)?.opacity;
+      const changed = draft.layerIds.some((targetId) => (
+        draft.before.layers.find((layer) => layer.id === targetId)?.opacity
+        !== after.layers.find((layer) => layer.id === targetId)?.opacity
+      ));
+      const afterSelectedLayerIds = normalizeSelectedLayerIds(after, get().selectedLayerIds);
       set((state) => {
         recordIsolationDocument(state, undefined, state.document);
         return { opacityDraft: null };
       });
 
-      if (beforeOpacity === afterOpacity || beforeOpacity === undefined || afterOpacity === undefined) {
+      if (!changed) {
         return;
       }
 
       executeCommand({
         label: 'Change layer opacity',
-        do: () => setDocumentFromCommand(after),
-        undo: () => setDocumentFromCommand(draft.before),
+        do: () => setDocumentFromCommand(after, undefined, afterSelectedLayerIds),
+        undo: () => setDocumentFromCommand(draft.before, undefined, draft.beforeSelectedLayerIds),
       });
     },
-    setLayerBlendMode: (layerId, blendMode) => {
+    setLayerBlendMode: (layerId, blendMode, includeSelection = true) => {
       runDocumentCommand('Change blend mode', (document) => {
-        const layer = document.layers.find((candidate) => candidate.id === layerId);
+        const layerIds = operationLayerIdsForRequestedLayer(
+          document,
+          get().selectedLayerIds,
+          layerId,
+          'property',
+          includeSelection,
+        );
+        const targets = document.layers.filter((layer) => layerIds.includes(layer.id));
 
         if (
-          !layer
-          || layer.type === 'adjustment'
-          || layer.blendMode === blendMode
-          || (blendMode === 'pass-through' && layer.type !== 'group')
+          targets.length === 0
+          || targets.some((layer) => layer.type === 'adjustment')
+          || (blendMode === 'pass-through' && targets.some((layer) => layer.type !== 'group'))
         ) {
           return document;
         }
 
-        return updateLayer(document, layerId, (current) => ({ ...current, blendMode }));
+        return updateLayerSet(document, layerIds, (layer) => (
+          layer.blendMode === blendMode
+            ? layer
+            : { ...layer, blendMode }
+        ));
       });
     },
     setLayerClipToBelow: (layerId, clipToBelow) => {
@@ -4602,7 +5057,12 @@ export const useEditorStore = create<EditorState>((set, get) => {
         { ...mutationOptions, consumesFreshCanvas: true },
       );
 
-      set({ activeLayerId: layer.id, effectSoloTarget: null, selectedEffectId: null });
+      set({
+        activeLayerId: layer.id,
+        selectedLayerIds: [layer.id],
+        effectSoloTarget: null,
+        selectedEffectId: null,
+      });
     },
     rasterizeTextLayer: (layerId) => {
       const document = get().document;
@@ -5139,43 +5599,68 @@ export const useEditorStore = create<EditorState>((set, get) => {
         layerSourceSize(layer).w * layerSourceSize(layer).h * 8,
       );
     },
-    groupActiveLayer: () => {
-      const before = get().document;
+    groupActiveLayer: (includeSelection = true) => {
+      const beforeState = get();
+      const before = beforeState.document;
       const layer = before ? activeLayer(before) : null;
 
       if (!before || !layer) {
         return;
       }
 
+      const rootIds = operationLayerIdsForRequestedLayer(
+        before,
+        beforeState.selectedLayerIds,
+        layer.id,
+        'structural',
+        includeSelection,
+      );
+      const activeRootId = rootIds.find((rootId) => (
+        getLayerAndDescendantIds(before, rootId).has(layer.id)
+      )) ?? rootIds[0];
+      const activeRoot = before.layers.find((candidate) => candidate.id === activeRootId) ?? layer;
+
       const group = createGroupLayer({
         name: layerName(before, 'Group'),
         width: before.width,
         height: before.height,
-        parentId: layer.parentId,
+        parentId: activeRoot.parentId,
       });
-      const layerIndex = before.layers.findIndex((candidate) => candidate.id === layer.id);
+      const rootIdSet = new Set(rootIds);
+      const layerIndex = before.layers.findIndex((candidate) => rootIdSet.has(candidate.id));
 
       runDocumentCommand('Group layer', (document) => {
         const layers = document.layers.map((candidate) =>
-          candidate.id === layer.id ? { ...candidate, parentId: group.id } : candidate,
+          rootIdSet.has(candidate.id) ? { ...candidate, parentId: group.id } : candidate,
         );
         layers.splice(Math.max(0, layerIndex), 0, group);
         return replaceLayers(document, layers, group.id);
-      });
+      }, undefined, undefined, undefined, undefined, undefined, () => [group.id]);
     },
     ungroupLayer: (layerId) => {
-      runDocumentCommand('Ungroup layer', (document) => {
-        const group = document.layers.find((layer) => layer.id === layerId);
+      runDocumentCommand(
+        'Ungroup layer',
+        (document) => {
+          const group = document.layers.find((layer) => layer.id === layerId);
 
-        if (!group || group.type !== 'group') {
-          return document;
-        }
+          if (!group || group.type !== 'group') {
+            return document;
+          }
 
-        const layers = document.layers
-          .filter((layer) => layer.id !== layerId)
-          .map((layer) => (layer.parentId === layerId ? { ...layer, parentId: group.parentId } : layer));
-        return replaceLayers(document, layers, group.parentId);
-      });
+          const layers = document.layers
+            .filter((layer) => layer.id !== layerId)
+            .map((layer) => (layer.parentId === layerId ? { ...layer, parentId: group.parentId } : layer));
+          return replaceLayers(document, layers, group.parentId);
+        },
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        (_before, after, selectedLayerIds) => selectedLayerIds.filter((selectedId) => (
+          after.layers.some((layer) => layer.id === selectedId)
+        )),
+      );
     },
   };
 

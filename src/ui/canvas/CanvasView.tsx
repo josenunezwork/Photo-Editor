@@ -5615,7 +5615,8 @@ export function CanvasView() {
 
   const mergeDown = useCallback(() => {
     const compositor = compositorRef.current;
-    const currentDocument = useEditorStore.getState().document;
+    const currentState = useEditorStore.getState();
+    const currentDocument = currentState.document;
 
     if (!compositor || !currentDocument?.activeLayerId) {
       return;
@@ -5657,6 +5658,10 @@ export function CanvasView() {
     const afterLayers = currentDocument.layers.filter((_, index) => index !== lowerIndex && index !== activeIndex);
     afterLayers.splice(lowerIndex, 0, mergedLayer);
     const after = replaceLayers(currentDocument, afterLayers, mergedLayer.id);
+    const selectedLayerIdsAfter = [
+      ...currentState.selectedLayerIds.filter((layerId) => layerId !== active.id && layerId !== lower.id),
+      mergedLayer.id,
+    ];
 
     commitCompletedDocumentResourceCommand(
       'Merge down',
@@ -5664,6 +5669,9 @@ export function CanvasView() {
       after,
       () => compositorRef.current?.uploadPixelsToLayer(mergedLayer.id, pixels.width, pixels.height, pixels.data),
       () => compositorRef.current?.invalidate(),
+      undefined,
+      undefined,
+      { selectedLayerIdsAfter },
     );
     showToast('Merged layer down', 'success');
   }, [commitCompletedDocumentResourceCommand, showToast]);

@@ -60,6 +60,7 @@ import {
 import {
   filterLayerTreeTopDown,
   getLayerChildren,
+  getLayerAndDescendantIds,
   getLayerDepth,
   type Document,
   type LayerColorFilter,
@@ -68,7 +69,7 @@ import type { AdjustmentScope, Layer, LayerColorLabel } from '@/model/Layer';
 import { canLayerClipToBelow, clippingBaseForLayer } from '@/model/LayerClipping';
 import { textLayerClipboardPayload, type TextLayerClipboardFormat } from '@/lib/textCss';
 import type { BlendMode } from '@/model/types';
-import { useEditorStore, type LayerAnchor } from '@/state/editorStore';
+import { normalizeLayerOperationIds, useEditorStore, type LayerAnchor } from '@/state/editorStore';
 import type { LayerDropPosition } from '@/model/EditorValueTypes';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ConfirmDialog, Dropdown, IconButton, ScrubValue, SearchInput, Select, Slider, Tooltip, TooltipIconButton, type SelectOptionGroup } from '@/ui/primitives';
@@ -80,6 +81,8 @@ interface DropIndicator {
 }
 
 const PHOTOSHOP_MIME_TYPE = 'image/vnd.adobe.photoshop';
+const LAYER_SELECTION_MIME_TYPE = 'application/x-gimpshop-layer-selection';
+const MIXED_BLEND_MODE_VALUE = '__mixed_blend_mode__';
 
 function isPhotoshopDropCandidate(file: Pick<File, 'name' | 'type'>): boolean {
   const name = file.name.toLowerCase();
@@ -98,6 +101,21 @@ function firstOpenableFile(fileList: FileList | File[]): File | null {
 
 function dataTransferHasFiles(dataTransfer: DataTransfer | null): boolean {
   return Boolean(dataTransfer) && Array.from(dataTransfer?.types ?? []).includes('Files');
+}
+
+function draggedLayerIds(dataTransfer: DataTransfer): string[] {
+  const payload = dataTransfer.getData(LAYER_SELECTION_MIME_TYPE);
+
+  if (!payload) {
+    return [];
+  }
+
+  try {
+    const parsed: unknown = JSON.parse(payload);
+    return Array.isArray(parsed) && parsed.every((value) => typeof value === 'string') ? parsed : [];
+  } catch {
+    return [];
+  }
 }
 
 interface LayerContextMenuItem {
@@ -192,7 +210,13 @@ function dropPosition(event: DragEvent<HTMLElement>, layer: Layer): LayerDropPos
   return y < rect.height / 2 ? 'above' : 'below';
 }
 
-function contextMenuItems(document: Document, layer: Layer, hasSelection: boolean): LayerContextMenuItem[] {
+function contextMenuItems(
+  document: Document,
+  layer: Layer,
+  hasSelection: boolean,
+  selected: boolean,
+  selectedLayerCount: number,
+): LayerContextMenuItem[] {
   const maskCreateOptions = layerMaskCreateOptions(layer, hasSelection);
   const mergeDownMeta = layerMergeDownActionMeta(document, layer);
   const stampVisibleMeta = stampVisibleActionMeta(document);
@@ -213,10 +237,12 @@ function contextMenuItems(document: Document, layer: Layer, hasSelection: boolea
     layer.parentId
     && document.layers.some((candidate) => candidate.id === layer.parentId && candidate.type === 'group'),
   );
+  const batchSelection = selected && selectedLayerCount > 1;
+  const selectedLayerCountLabel = selectedLayerCount.toString() + ' Selected Layers';
 
   const allItems: LayerContextMenuItem[] = [
     { label: 'Rename', action: 'rename' },
-    { label: 'Duplicate', action: 'duplicate' },
+    { label: batchSelection ? 'Duplicate ' + selectedLayerCountLabel : 'Duplicate', action: 'duplicate' },
     {
       action: 'merge-down',
       disabled: mergeDownMeta.disabled,
@@ -229,10 +255,20 @@ function contextMenuItems(document: Document, layer: Layer, hasSelection: boolea
       disabledReason: stampVisibleMeta.disabledReason,
       label: stampVisibleMeta.label,
     },
-    { label: 'Delete', action: 'delete' },
+    { label: batchSelection ? 'Delete ' + selectedLayerCountLabel : 'Delete', action: 'delete' },
     { label: '-' },
-    { label: layer.locked ? 'Unlock' : 'Lock', action: 'lock' },
-    { label: layer.visible ? 'Hide' : 'Show', action: 'visibility' },
+    {
+      label: batchSelection
+        ? (layer.locked ? 'Unlock ' : 'Lock ') + selectedLayerCountLabel
+        : layer.locked ? 'Unlock' : 'Lock',
+      action: 'lock',
+    },
+    {
+      label: batchSelection
+        ? (layer.visible ? 'Hide ' : 'Show ') + selectedLayerCountLabel
+        : layer.visible ? 'Hide' : 'Show',
+      action: 'visibility',
+    },
     { label: 'Show only this layer', action: 'solo' },
     { label: 'Show all layers', action: 'show-all' },
     { label: '-' },
@@ -262,7 +298,7 @@ function contextMenuItems(document: Document, layer: Layer, hasSelection: boolea
       label: layer.clipToBelow ? 'Release Clipping Mask' : 'Create Clipping Mask',
     }]),
     { label: '-' },
-    { label: 'Group layer', action: 'group' },
+    { label: batchSelection ? 'Group ' + selectedLayerCountLabel : 'Group layer', action: 'group' },
     {
       label: 'Ungroup',
       action: 'ungroup',
@@ -754,9 +790,11 @@ export function LayersPanel() {
   const actions = useCanvasActions();
   const document = useEditorStore((state) => state.document);
   const activeLayerId = useEditorStore((state) => state.activeLayerId);
+  const selectedLayerIds = useEditorStore((state) => state.selectedLayerIds);
   const activeEditTarget = useEditorStore((state) => state.activeEditTarget);
   const thumbnails = useEditorStore((state) => state.layerThumbnails);
   const setActiveLayer = useEditorStore((state) => state.setActiveLayer);
+  const setLayerSelection = useEditorStore((state) => state.setLayerSelection);
   const setActiveEditTarget = useEditorStore((state) => state.setActiveEditTarget);
   const addLayer = useEditorStore((state) => state.addLayer);
   const addGroup = useEditorStore((state) => state.addGroup);
@@ -806,15 +844,53 @@ export function LayersPanel() {
   const [deleteMaskLayerId, setDeleteMaskLayerId] = useState<string | null>(null);
   const [applyMaskLayerId, setApplyMaskLayerId] = useState<string | null>(null);
   const [mergeDownLayerId, setMergeDownLayerId] = useState<string | null>(null);
-  const [draggingLayerId, setDraggingLayerId] = useState<string | null>(null);
+  const [draggingLayerIds, setDraggingLayerIds] = useState<string[]>([]);
   const [dropIndicator, setDropIndicator] = useState<DropIndicator | null>(null);
   const [fileDragActive, setFileDragActive] = useState(false);
   const [layerSearch, setLayerSearch] = useState('');
   const [layerColorFilter, setLayerColorFilter] = useState<LayerColorFilter>('all');
+  const selectionAnchorRef = useRef<string | null>(null);
+  const layerListRef = useRef<HTMLDivElement | null>(null);
   const activeLayer = document?.layers.find((layer) => layer.id === activeLayerId) ?? null;
+  const blendTargetLayers = useMemo(() => {
+    if (!document || !activeLayer) {
+      return [];
+    }
+
+    const targetIds = normalizeLayerOperationIds(document, selectedLayerIds, 'property');
+    return document.layers.filter((layer) => targetIds.includes(layer.id));
+  }, [activeLayer, document, selectedLayerIds]);
+  const canEditSelectedBlendMode = blendTargetLayers.length > 0
+    && blendTargetLayers.every((layer) => layer.type !== 'adjustment');
+  const selectedBlendTargetsAreGroups = blendTargetLayers.length > 0
+    && blendTargetLayers.every((layer) => layer.type === 'group');
+  const selectedBlendModeMixed = blendTargetLayers.some((layer) => (
+    layer.blendMode !== blendTargetLayers[0]?.blendMode
+  ));
+  const selectedOpacityMixed = blendTargetLayers.some((layer) => (
+    layer.opacity !== blendTargetLayers[0]?.opacity
+  ));
+  const selectedLockMixed = blendTargetLayers.some((layer) => (
+    layer.locked !== blendTargetLayers[0]?.locked
+  ));
   const blendGroups = useMemo<SelectOptionGroup[]>(
-    () => blendModeOptionGroupsForLayerType(activeLayer?.type ?? null),
-    [activeLayer?.type],
+    () => [
+      ...(selectedBlendModeMixed
+        ? [{
+            label: 'Selection',
+            options: [{ disabled: true, label: 'Mixed', value: MIXED_BLEND_MODE_VALUE }],
+          }]
+        : []),
+      ...blendModeOptionGroupsForLayerType(activeLayer?.type ?? null)
+        .map((group) => ({
+          ...group,
+          options: selectedBlendTargetsAreGroups
+            ? group.options
+            : group.options.filter((option) => option.value !== 'pass-through'),
+        }))
+        .filter((group) => group.options.length > 0),
+    ],
+    [activeLayer?.type, selectedBlendModeMixed, selectedBlendTargetsAreGroups],
   );
   const adjustmentScopeOptions = useMemo(() => {
     if (!document || activeLayer?.type !== 'adjustment') {
@@ -849,6 +925,13 @@ export function LayersPanel() {
     [document, layerColorFilter, layerSearch],
   );
   const layers = layerSearchResult.layers;
+  const visibleLayerIds = layers.map((layer) => layer.id);
+  const selectedLayerIdSet = useMemo(() => new Set(selectedLayerIds), [selectedLayerIds]);
+  const focusableLayerId = activeLayerId && visibleLayerIds.includes(activeLayerId)
+    ? activeLayerId
+    : visibleLayerIds.find((layerId) => selectedLayerIdSet.has(layerId))
+      ?? visibleLayerIds[0]
+      ?? null;
   const layerFilterActive = layerSearchResult.query.length > 0 || layerSearchResult.colorLabel !== 'all';
   const matchedLayerCount = layerSearchResult.matchingLayerIds.size;
   const layerFilterCount = layerFilterActive
@@ -888,7 +971,9 @@ export function LayersPanel() {
   );
   const canCreateMask = maskCreateOptions.some((option) => !option.disabled);
   const opacity = opacityPercent(activeLayer);
-  const opacityDisplay = activeLayer ? opacity.toString() + '%' : '--';
+  const opacityDisplay = activeLayer
+    ? selectedOpacityMixed ? 'Mixed' : opacity.toString() + '%'
+    : '--';
   const activeLayerCanClip = Boolean(
     document
     && activeLayer
@@ -901,7 +986,33 @@ export function LayersPanel() {
       : activeLayerCanClip
         ? 'Clip ' + activeLayer.name + ' to the nearest raster or group below'
         : 'Move this layer above a raster or group in the same parent first';
-  const pendingDelete = useMemo(() => layerDeleteSummary(document, deleteLayerId), [deleteLayerId, document]);
+  const pendingDelete = useMemo(() => {
+    const summary = layerDeleteSummary(document, deleteLayerId);
+
+    if (!summary || !document || !deleteLayerId || !selectedLayerIdSet.has(deleteLayerId) || selectedLayerIds.length <= 1) {
+      return summary;
+    }
+
+    const rootIds = normalizeLayerOperationIds(document, selectedLayerIds, 'structural');
+    const affectedIds = new Set<string>();
+
+    for (const rootId of rootIds) {
+      for (const layerId of getLayerAndDescendantIds(document, rootId)) {
+        affectedIds.add(layerId);
+      }
+    }
+
+    const nestedCount = Math.max(0, affectedIds.size - selectedLayerIds.length);
+    return {
+      ...summary,
+      body: 'Delete ' + selectedLayerIds.length.toString() + ' selected layers'
+        + (nestedCount > 0 ? ' and ' + nestedCount.toString() + ' nested layers' : '')
+        + '? This can be undone from History.',
+      confirmLabel: 'Delete Layers',
+      title: 'Delete Selected Layers',
+      totalLayerCount: affectedIds.size,
+    };
+  }, [deleteLayerId, document, selectedLayerIdSet, selectedLayerIds]);
   const pendingMaskDelete = useMemo(() => layerMaskDeleteSummary(document, deleteMaskLayerId), [deleteMaskLayerId, document]);
   const pendingMaskApply = useMemo(() => layerMaskApplySummary(document, applyMaskLayerId), [applyMaskLayerId, document]);
   const pendingMergeDown = useMemo(() => layerMergeDownSummary(document, mergeDownLayerId), [document, mergeDownLayerId]);
@@ -909,18 +1020,182 @@ export function LayersPanel() {
   const blendControlMeta = layerPanelHeaderControlMeta('blend-mode', activeLayer);
   const opacityControlMeta = layerPanelHeaderControlMeta('opacity', activeLayer);
   const lockActionMeta = layerPanelLockActionMeta(activeLayer);
+  const selectionCount = selectedLayerIds.length;
+  const blendControlLabel = selectionCount > 1
+    ? 'Blend mode for ' + selectionCount.toString() + ' selected layers'
+    : blendControlMeta.ariaLabel;
+  const blendControlTooltip = selectionCount > 1
+    ? canEditSelectedBlendMode
+      ? 'Apply one blend mode to ' + selectionCount.toString() + ' selected layers'
+      : 'Remove adjustment layers from the selection before changing blend mode'
+    : blendControlMeta.tooltip;
+  const opacityControlLabel = selectionCount > 1
+    ? 'Opacity for ' + selectionCount.toString() + ' selected layers'
+    : opacityControlMeta.ariaLabel;
+  const opacityControlTooltip = selectionCount > 1
+    ? 'Set opacity for ' + selectionCount.toString() + ' selected layers'
+    : opacityControlMeta.tooltip;
+  const lockControlLabel = selectionCount > 1 && activeLayer
+    ? (activeLayer.locked ? 'Unlock ' : 'Lock ') + selectionCount.toString() + ' selected layers'
+    : lockActionMeta.ariaLabel;
+  const lockControlTooltip = selectionCount > 1
+    ? (selectedLockMixed ? 'Set one lock state for ' : activeLayer?.locked ? 'Unlock ' : 'Lock ')
+      + selectionCount.toString() + ' selected layers'
+    : lockActionMeta.tooltip;
   const layerSearchMeta = layerPanelSearchMeta(Boolean(document));
   const clearFiltersMeta = layerPanelClearFiltersMeta(Boolean(document), layerFilterActive);
   const layerStackCopyMeta = layerStackSummaryCopyMeta(Boolean(document), layerFilterActive);
   const addLayerMeta = layerPanelFooterActionMeta('add-layer', footerActionContext);
   const addGroupMeta = layerPanelFooterActionMeta('add-group', footerActionContext);
   const addMaskMeta = layerPanelFooterActionMeta('add-mask', footerActionContext);
-  const duplicateLayerMeta = layerPanelFooterActionMeta('duplicate', footerActionContext);
-  const deleteLayerMeta = layerPanelFooterActionMeta('delete', footerActionContext);
+  const duplicateLayerMeta = selectionCount > 1
+    ? {
+        ariaLabel: 'Duplicate ' + selectionCount.toString() + ' selected layers',
+        tooltip: 'Duplicate ' + selectionCount.toString() + ' selected layers in one step',
+      }
+    : layerPanelFooterActionMeta('duplicate', footerActionContext);
+  const deleteLayerMeta = selectionCount > 1
+    ? {
+        ariaLabel: 'Delete ' + selectionCount.toString() + ' selected layers',
+        tooltip: 'Delete ' + selectionCount.toString() + ' selected layers in one step',
+      }
+    : layerPanelFooterActionMeta('delete', footerActionContext);
   const moveLayerBottomMeta = layerPanelFooterActionMeta('move-bottom', footerActionContext);
   const moveLayerDownMeta = layerPanelFooterActionMeta('move-down', footerActionContext);
   const moveLayerUpMeta = layerPanelFooterActionMeta('move-up', footerActionContext);
   const moveLayerTopMeta = layerPanelFooterActionMeta('move-top', footerActionContext);
+
+  const visibleRange = (anchorId: string, endpointId: string): string[] => {
+    const anchorIndex = visibleLayerIds.indexOf(anchorId);
+    const endpointIndex = visibleLayerIds.indexOf(endpointId);
+
+    if (anchorIndex < 0 || endpointIndex < 0) {
+      return [endpointId];
+    }
+
+    const start = Math.min(anchorIndex, endpointIndex);
+    const end = Math.max(anchorIndex, endpointIndex);
+    return visibleLayerIds.slice(start, end + 1);
+  };
+
+  const promotedActiveLayerId = (removedLayerId: string, remainingIds: readonly string[]): string | undefined => {
+    if (activeLayerId && activeLayerId !== removedLayerId && remainingIds.includes(activeLayerId)) {
+      return activeLayerId;
+    }
+
+    const removedIndex = visibleLayerIds.indexOf(removedLayerId);
+    return [...remainingIds].sort((left, right) => {
+      const leftIndex = visibleLayerIds.indexOf(left);
+      const rightIndex = visibleLayerIds.indexOf(right);
+      const leftDistance = leftIndex < 0 || removedIndex < 0 ? Number.POSITIVE_INFINITY : Math.abs(leftIndex - removedIndex);
+      const rightDistance = rightIndex < 0 || removedIndex < 0 ? Number.POSITIVE_INFINITY : Math.abs(rightIndex - removedIndex);
+      return leftDistance - rightDistance || leftIndex - rightIndex;
+    })[0];
+  };
+
+  const toggleLayerSelection = (layerId: string) => {
+    if (!selectedLayerIdSet.has(layerId)) {
+      setLayerSelection([...selectedLayerIds, layerId], layerId);
+      selectionAnchorRef.current = layerId;
+      focusLayerRow(layerId);
+      return;
+    }
+
+    if (selectedLayerIds.length <= 1) {
+      focusLayerRow(layerId);
+      return;
+    }
+
+    const remainingIds = selectedLayerIds.filter((selectedId) => selectedId !== layerId);
+    setLayerSelection(remainingIds, promotedActiveLayerId(layerId, remainingIds));
+    selectionAnchorRef.current = layerId;
+    focusLayerRow(promotedActiveLayerId(layerId, remainingIds) ?? layerId);
+  };
+
+  const selectLayerFromPointer = (layerId: string, event: MouseEvent<HTMLElement>) => {
+    const toggle = event.metaKey || event.ctrlKey;
+
+    if (event.shiftKey) {
+      const anchorId = selectionAnchorRef.current && visibleLayerIds.includes(selectionAnchorRef.current)
+        ? selectionAnchorRef.current
+        : activeLayerId && visibleLayerIds.includes(activeLayerId)
+          ? activeLayerId
+          : layerId;
+      const rangeIds = visibleRange(anchorId, layerId);
+      const nextIds = toggle ? [...selectedLayerIds, ...rangeIds] : rangeIds;
+      setLayerSelection(nextIds, layerId);
+      focusLayerRow(layerId);
+      return;
+    }
+
+    if (toggle) {
+      toggleLayerSelection(layerId);
+      return;
+    }
+
+    selectionAnchorRef.current = layerId;
+    setActiveLayer(layerId);
+    focusLayerRow(layerId);
+  };
+
+  const focusLayerRow = (layerId: string) => {
+    window.requestAnimationFrame(() => {
+      const row = [...(layerListRef.current?.querySelectorAll<HTMLElement>('[data-layer-id]') ?? [])]
+        .find((candidate) => candidate.dataset.layerId === layerId);
+      row?.focus();
+    });
+  };
+
+  const handleLayerKeyDown = (layerId: string, event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.target !== event.currentTarget) {
+      return;
+    }
+
+    if ((event.metaKey || event.ctrlKey) && event.key === ' ') {
+      event.preventDefault();
+      toggleLayerSelection(layerId);
+      return;
+    }
+
+    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') {
+      return;
+    }
+
+    event.preventDefault();
+    const currentIndex = visibleLayerIds.indexOf(layerId);
+    const direction = event.key === 'ArrowUp' ? -1 : 1;
+    const nextLayerId = visibleLayerIds[Math.min(
+      visibleLayerIds.length - 1,
+      Math.max(0, currentIndex + direction),
+    )];
+
+    if (!nextLayerId || nextLayerId === layerId) {
+      return;
+    }
+
+    if (event.shiftKey) {
+      const anchorId = selectionAnchorRef.current && visibleLayerIds.includes(selectionAnchorRef.current)
+        ? selectionAnchorRef.current
+        : layerId;
+      selectionAnchorRef.current = anchorId;
+      setLayerSelection(visibleRange(anchorId, nextLayerId), nextLayerId);
+    } else {
+      selectionAnchorRef.current = nextLayerId;
+      setActiveLayer(nextLayerId);
+    }
+
+    focusLayerRow(nextLayerId);
+  };
+
+  const activateLayerForAction = (layerId: string) => {
+    if (selectedLayerIdSet.has(layerId)) {
+      setLayerSelection(selectedLayerIds, layerId);
+      return;
+    }
+
+    selectionAnchorRef.current = layerId;
+    setActiveLayer(layerId);
+  };
 
   const clearLayerFilters = () => {
     setLayerSearch('');
@@ -1011,28 +1286,28 @@ export function LayersPanel() {
     setRenameValue('');
   };
   const requestDeleteLayer = (layer: Layer) => {
-    setActiveLayer(layer.id);
+    activateLayerForAction(layer.id);
     setDeleteMaskLayerId(null);
     setApplyMaskLayerId(null);
     setMergeDownLayerId(null);
     setDeleteLayerId(layer.id);
   };
   const requestDeleteMask = (layer: Layer) => {
-    setActiveLayer(layer.id);
+    activateLayerForAction(layer.id);
     setDeleteLayerId(null);
     setApplyMaskLayerId(null);
     setMergeDownLayerId(null);
     setDeleteMaskLayerId(layer.id);
   };
   const requestApplyMask = (layer: Layer) => {
-    setActiveLayer(layer.id);
+    activateLayerForAction(layer.id);
     setDeleteLayerId(null);
     setDeleteMaskLayerId(null);
     setMergeDownLayerId(null);
     setApplyMaskLayerId(layer.id);
   };
   const requestMergeDown = (layer: Layer) => {
-    setActiveLayer(layer.id);
+    activateLayerForAction(layer.id);
     setDeleteLayerId(null);
     setDeleteMaskLayerId(null);
     setApplyMaskLayerId(null);
@@ -1049,7 +1324,6 @@ export function LayersPanel() {
       return;
     }
 
-    setActiveLayer(pendingDelete.layerId);
     deleteActiveLayer();
     setDeleteLayerId(null);
   };
@@ -1058,7 +1332,6 @@ export function LayersPanel() {
       return;
     }
 
-    setActiveLayer(pendingMaskDelete.layerId);
     deleteLayerMask(pendingMaskDelete.layerId);
     setDeleteMaskLayerId(null);
   };
@@ -1067,7 +1340,6 @@ export function LayersPanel() {
       return;
     }
 
-    setActiveLayer(pendingMaskApply.layerId);
     applyLayerMask(pendingMaskApply.layerId);
     setApplyMaskLayerId(null);
   };
@@ -1076,7 +1348,6 @@ export function LayersPanel() {
       return;
     }
 
-    setActiveLayer(pendingMergeDown.activeLayerId);
     actions?.mergeDown();
     setMergeDownLayerId(null);
   };
@@ -1135,7 +1406,7 @@ export function LayersPanel() {
   };
 
   const runContextAction = (layer: Layer, action: string) => {
-    setActiveLayer(layer.id);
+    activateLayerForAction(layer.id);
 
     if (action === 'rename') startRename(layer);
     if (action === 'duplicate') duplicateActiveLayer();
@@ -1198,8 +1469,8 @@ export function LayersPanel() {
     if (action === 'ungroup') ungroupLayer(layer.id);
     if (action === 'collapse-all-groups') setAllGroupsCollapsed(true);
     if (action === 'expand-all-groups') setAllGroupsCollapsed(false);
-    if (action === 'group-pass-through') setLayerBlendMode(layer.id, 'pass-through');
-    if (action === 'group-normal') setLayerBlendMode(layer.id, 'normal');
+    if (action === 'group-pass-through') setLayerBlendMode(layer.id, 'pass-through', false);
+    if (action === 'group-normal') setLayerBlendMode(layer.id, 'normal', false);
   };
 
   return (
@@ -1209,16 +1480,16 @@ export function LayersPanel() {
           <div className="min-w-0">
             <Select
               className="w-full"
-              disabled={!activeLayer || activeLayer.type === 'adjustment'}
+              disabled={!activeLayer || !canEditSelectedBlendMode}
               groups={blendGroups}
-              key={(document?.id ?? 'no-document') + ':' + (activeLayer?.id ?? 'no-active-layer')}
-              label={blendControlMeta.ariaLabel}
+              key={(document?.id ?? 'no-document') + ':' + (activeLayer?.id ?? 'no-active-layer') + ':' + selectedBlendTargetsAreGroups.toString() + ':' + selectedBlendModeMixed.toString()}
+              label={blendControlLabel}
               onChange={(value) => {
-                if (activeLayer && value !== activeLayer.blendMode) {
+                if (activeLayer && value !== MIXED_BLEND_MODE_VALUE) {
                   setLayerBlendMode(activeLayer.id, value as BlendMode);
                 }
               }}
-              preview={activeLayer && activeLayer.type !== 'adjustment' && actions
+              preview={activeLayer && selectedLayerIds.length === 1 && activeLayer.type !== 'adjustment' && actions
                 ? {
                     description: 'Open the menu, then hover or use the Up and Down Arrow keys to preview blend modes on the canvas. Press Enter or Space to apply. Press Escape to restore.',
                     onChange: (value) => actions.previewLayerBlendMode(
@@ -1227,8 +1498,8 @@ export function LayersPanel() {
                     ),
                   }
                 : undefined}
-              tooltip={blendControlMeta.tooltip}
-              value={activeLayer?.blendMode ?? 'normal'}
+              tooltip={blendControlTooltip}
+              value={selectedBlendModeMixed ? MIXED_BLEND_MODE_VALUE : activeLayer?.blendMode ?? 'normal'}
             />
           </div>
           <div
@@ -1244,9 +1515,9 @@ export function LayersPanel() {
             }}
           >
             <Slider
-              ariaLabel={opacityControlMeta.ariaLabel}
+              ariaLabel={opacityControlLabel}
               disabled={!activeLayer}
-              label="Layer opacity"
+              label={opacityControlLabel}
               onChange={(value) => {
                 if (activeLayer) {
                   previewLayerOpacity(activeLayer.id, value / 100);
@@ -1257,7 +1528,7 @@ export function LayersPanel() {
                   commitLayerOpacityChange(activeLayer.id);
                 }
               }}
-              tooltip={opacityControlMeta.tooltip}
+              tooltip={opacityControlTooltip}
               value={opacity}
               valueText={opacityDisplay}
             />
@@ -1265,15 +1536,15 @@ export function LayersPanel() {
               begin={() => activeLayer && beginLayerOpacityChange(activeLayer.id)}
               className="w-10 text-right text-[11px]"
               commit={() => activeLayer && commitLayerOpacityChange(activeLayer.id)}
-              defaultValue={100}
+              defaultValue={selectedOpacityMixed ? undefined : 100}
               disabled={!activeLayer}
-              format={(next) => (activeLayer ? Math.round(next).toString() : '--')}
-              label="Layer opacity"
+              format={(next) => (activeLayer ? selectedOpacityMixed ? 'Mixed' : Math.round(next).toString() : '--')}
+              label={opacityControlLabel}
               max={100}
               min={0}
               preview={(next) => activeLayer && previewLayerOpacity(activeLayer.id, next / 100)}
               step={1}
-              suffix={activeLayer ? '%' : ''}
+              suffix={activeLayer && !selectedOpacityMixed ? '%' : ''}
               value={opacity}
             />
           </div>
@@ -1283,16 +1554,20 @@ export function LayersPanel() {
           <TooltipIconButton
             active={activeLayer?.locked ?? false}
             disabled={!activeLayer}
-            label={lockActionMeta.ariaLabel}
+            label={lockControlLabel}
             onClick={() => activeLayer && setLayerLocked(activeLayer.id, !activeLayer.locked)}
             side="bottom"
             size="sm"
-            tooltip={lockActionMeta.tooltip}
+            tooltip={lockControlTooltip}
           >
             {activeLayer?.locked ? <Lock aria-hidden="true" className="h-3.5 w-3.5" /> : <Unlock aria-hidden="true" className="h-3.5 w-3.5" />}
           </TooltipIconButton>
           <span className="min-w-0 flex-1 truncate text-[11px] text-secondary">
-            {activeLayer ? activeLayer.name : 'No layer selected'}
+            {activeLayer
+              ? selectionCount > 1
+                ? selectionCount.toString() + ' layers selected · ' + activeLayer.name + ' active'
+                : activeLayer.name
+              : 'No layer selected'}
           </span>
           {activeLayer?.type === 'adjustment' ? (
             <div className="w-[142px] shrink-0">
@@ -1487,22 +1762,32 @@ export function LayersPanel() {
             ) : null}
           </div>
         ) : (
-          <div className="min-h-0">
+          <div
+            aria-colcount={5}
+            aria-label="Layers"
+            aria-multiselectable="true"
+            aria-rowcount={layers.length}
+            className="min-h-0"
+            ref={layerListRef}
+            role="treegrid"
+          >
             {layers.map((layer) => (
               <LayerRow
                 active={layer.id === activeLayerId}
                 canDrag={!layerFilterActive}
                 document={document}
-                dragging={draggingLayerId === layer.id}
+                dragging={draggingLayerIds.includes(layer.id)}
                 dropIndicator={dropIndicator?.layerId === layer.id ? dropIndicator.position : null}
+                focusable={layer.id === focusableLayerId}
                 forceExpanded={layerFilterActive}
                 hasSelection={hasSelection}
                 key={layer.id}
                 layer={layer}
                 matchedSearch={layerSearchResult.matchingLayerIds.has(layer.id)}
                 onContextAction={runContextAction}
+                onContextOpen={() => activateLayerForAction(layer.id)}
                 onDragEnd={() => {
-                  setDraggingLayerId(null);
+                  setDraggingLayerIds([]);
                   setDropIndicator(null);
                 }}
                 onDragOver={(event) => {
@@ -1520,9 +1805,13 @@ export function LayersPanel() {
                     return;
                   }
 
-                  setDraggingLayerId(layer.id);
+                  const layerIds = selectedLayerIdSet.has(layer.id) ? selectedLayerIds : [layer.id];
+                  selectionAnchorRef.current = layer.id;
+                  setLayerSelection(layerIds, layer.id);
+                  setDraggingLayerIds(layerIds);
                   event.dataTransfer.effectAllowed = 'move';
                   event.dataTransfer.setData('text/plain', layer.id);
+                  event.dataTransfer.setData(LAYER_SELECTION_MIME_TYPE, JSON.stringify(layerIds));
                 }}
                 onDrop={(event) => {
                   if (layerFilterActive || dataTransferHasFiles(event.dataTransfer)) {
@@ -1531,16 +1820,21 @@ export function LayersPanel() {
                   }
 
                   event.preventDefault();
-                  const sourceId = event.dataTransfer.getData('text/plain') || draggingLayerId;
+                  const transferredLayerIds = draggedLayerIds(event.dataTransfer);
+                  const sourceId = event.dataTransfer.getData('text/plain') || transferredLayerIds[0] || draggingLayerIds[0];
                   const position = dropIndicator?.layerId === layer.id ? dropIndicator.position : dropPosition(event, layer);
 
                   if (sourceId) {
+                    if (transferredLayerIds.length > 0) {
+                      setLayerSelection(transferredLayerIds, sourceId);
+                    }
                     reorderLayer(sourceId, layer.id, position);
                   }
 
-                  setDraggingLayerId(null);
+                  setDraggingLayerIds([]);
                   setDropIndicator(null);
                 }}
+                onKeyDown={(event) => handleLayerKeyDown(layer.id, event)}
                 onRenameCommit={commitRename}
                 onRenameKeyDown={(event) => {
                   if (event.key === 'Enter') {
@@ -1557,14 +1851,14 @@ export function LayersPanel() {
                 }}
                 onRenameStart={() => startRename(layer)}
                 onRenameValueChange={setRenameValue}
-                onSelect={() => setActiveLayer(layer.id)}
-                onSelectPixels={() => setActiveLayer(layer.id)}
+                onSelect={(event) => selectLayerFromPointer(layer.id, event)}
+                onSelectPixels={() => activateLayerForAction(layer.id)}
                 onSelectMask={() => {
-                  setActiveLayer(layer.id);
+                  activateLayerForAction(layer.id);
                   setActiveEditTarget({ kind: 'mask', layerId: layer.id });
                 }}
                 onToggleMaskEnabled={() => {
-                  setActiveLayer(layer.id);
+                  activateLayerForAction(layer.id);
                   toggleLayerMaskEnabled(layer.id);
                 }}
                 onToggleCollapse={() => toggleGroupCollapsed(layer.id)}
@@ -1580,6 +1874,8 @@ export function LayersPanel() {
                 }}
                 renaming={renamingLayerId === layer.id}
                 renameValue={renameValue}
+                selected={selectedLayerIdSet.has(layer.id)}
+                selectedLayerCount={selectionCount}
                 thumbnail={thumbnails[layer.id]}
               />
             ))}
@@ -1745,23 +2041,28 @@ interface LayerRowProps {
   document: Document;
   dragging: boolean;
   dropIndicator: LayerDropPosition | null;
+  focusable: boolean;
   forceExpanded: boolean;
   hasSelection: boolean;
   layer: Layer;
   matchedSearch: boolean;
   renaming: boolean;
   renameValue: string;
+  selected: boolean;
+  selectedLayerCount: number;
   thumbnail?: { layer?: string; mask?: string };
   onContextAction: (layer: Layer, action: string) => void;
+  onContextOpen: () => void;
   onDragEnd: () => void;
   onDragOver: (event: DragEvent<HTMLElement>) => void;
   onDragStart: (event: DragEvent<HTMLElement>) => void;
   onDrop: (event: DragEvent<HTMLElement>) => void;
+  onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
   onRenameCommit: (layerId: string) => void;
   onRenameKeyDown: (event: KeyboardEvent<HTMLInputElement>) => void;
   onRenameStart: () => void;
   onRenameValueChange: (value: string) => void;
-  onSelect: () => void;
+  onSelect: (event: MouseEvent<HTMLElement>) => void;
   onSelectPixels: () => void;
   onSelectMask: () => void;
   onToggleMaskEnabled: () => void;
@@ -1777,18 +2078,23 @@ function LayerRow({
   document,
   dragging,
   dropIndicator,
+  focusable,
   forceExpanded,
   hasSelection,
   layer,
   matchedSearch,
   renaming,
   renameValue,
+  selected,
+  selectedLayerCount,
   thumbnail,
   onContextAction,
+  onContextOpen,
   onDragEnd,
   onDragOver,
   onDragStart,
   onDrop,
+  onKeyDown,
   onRenameCommit,
   onRenameKeyDown,
   onRenameStart,
@@ -1812,6 +2118,12 @@ function LayerRow({
   const rowMeta = layerRowMetaText(layer, groupChildCount);
   const rowMetaTooltip = layerRowMetaTooltip(layer, groupChildCount);
   const visibilityMeta = layerVisibilityActionMeta(layer);
+  const batchVisibilityMeta = selected && selectedLayerCount > 1
+    ? {
+        ariaLabel: (layer.visible ? 'Hide ' : 'Show ') + selectedLayerCount.toString() + ' selected layers',
+        tooltip: (layer.visible ? 'Hide ' : 'Show ') + selectedLayerCount.toString() + ' selected layers in one step',
+      }
+    : visibilityMeta;
   const targetMeta = layerTargetActionMeta(layer, pixelActive);
   const maskMeta = layerMaskActionMeta(layer, maskActive);
   const clippingBase = layer.clipToBelow ? clippingBaseForLayer(document.layers, layer.id) : null;
@@ -1820,20 +2132,31 @@ function LayerRow({
     <ContextMenu.Root>
       <ContextMenu.Trigger asChild>
         <div
+          aria-label={layer.name}
+          aria-expanded={layer.type === 'group' ? groupVisuallyExpanded : undefined}
+          aria-level={depth + 1}
+          aria-selected={selected}
           className={clsx(
-            'relative grid min-h-[48px] grid-cols-[22px_34px_minmax(0,1fr)_34px_18px] items-center gap-2 border-b border-border px-2 py-1.5 text-left last:border-b-0',
+            'focus-ring relative grid min-h-[48px] grid-cols-[22px_34px_minmax(0,1fr)_34px_18px] items-center gap-2 border-b border-border px-2 py-1.5 text-left last:border-b-0',
             'transition-colors duration-150 ease-pro hover:bg-hover',
             active && 'bg-active text-primary shadow-[inset_2px_0_0_var(--accent)]',
-            matchedSearch && !active && 'bg-accent-muted/25',
+            selected && !active && 'bg-accent-muted/40 text-primary shadow-[inset_1px_0_0_var(--accent)]',
+            matchedSearch && !selected && 'bg-accent-muted/25',
             dragging && 'opacity-45',
           )}
+          data-layer-id={layer.id}
+          data-layer-name={layer.name}
           draggable={canDrag}
           onClick={onSelect}
+          onContextMenu={onContextOpen}
           onDragEnd={onDragEnd}
           onDragOver={onDragOver}
           onDragStart={onDragStart}
           onDrop={onDrop}
+          onKeyDown={onKeyDown}
+          role="row"
           style={{ paddingLeft: 8 + depth * 14 + (layer.clipToBelow ? 8 : 0) }}
+          tabIndex={focusable ? 0 : -1}
           title={canDrag ? undefined : 'Clear filters to reorder layers'}
         >
           {colorLabel?.color ? (
@@ -1854,42 +2177,48 @@ function LayerRow({
               )}
             />
           ) : null}
-          <Tooltip content={visibilityMeta.tooltip} side="left">
-            <button
-              className="focus-ring grid h-6 w-6 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-              aria-label={visibilityMeta.ariaLabel}
-              onClick={(event: MouseEvent<HTMLButtonElement>) => {
-                event.stopPropagation();
-                onToggleVisibility(event.altKey);
-              }}
-              type="button"
-            >
-              <VisibilityIcon aria-hidden="true" className="h-3.5 w-3.5" />
-            </button>
-          </Tooltip>
-          <Tooltip content={targetMeta.tooltip} side="left">
-            <button
-              aria-label={targetMeta.ariaLabel}
-              className={clsx(
-                'focus-ring grid h-8 w-8 place-items-center overflow-hidden rounded border checkerboard transition-colors duration-150 ease-pro hover:border-accent',
-                pixelActive ? 'border-accent shadow-[0_0_0_1px_var(--accent)]' : 'border-border',
-              )}
-              onClick={(event) => {
-                event.stopPropagation();
-                onSelectPixels();
-              }}
-              type="button"
-            >
-              {layer.type === 'group' ? (
-                <FolderIcon aria-hidden="true" className="h-4 w-4 text-accent-hover" />
-              ) : thumbnail?.layer ? (
-                <img alt="" className="h-full w-full object-cover" draggable={false} src={thumbnail.layer} />
-              ) : (
-                <ImagePlus aria-hidden="true" className="h-4 w-4 text-accent-muted" />
-              )}
-            </button>
-          </Tooltip>
-          <div className="min-w-0">
+          <span className="grid place-items-center" role="gridcell">
+            <Tooltip content={batchVisibilityMeta.tooltip} side="left">
+              <button
+                className="focus-ring grid h-6 w-6 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                aria-label={batchVisibilityMeta.ariaLabel}
+                onClick={(event: MouseEvent<HTMLButtonElement>) => {
+                  event.stopPropagation();
+                  onToggleVisibility(event.altKey);
+                }}
+                tabIndex={focusable ? 0 : -1}
+                type="button"
+              >
+                <VisibilityIcon aria-hidden="true" className="h-3.5 w-3.5" />
+              </button>
+            </Tooltip>
+          </span>
+          <span className="grid place-items-center" role="gridcell">
+            <Tooltip content={targetMeta.tooltip} side="left">
+              <button
+                aria-label={targetMeta.ariaLabel}
+                className={clsx(
+                  'focus-ring grid h-8 w-8 place-items-center overflow-hidden rounded border checkerboard transition-colors duration-150 ease-pro hover:border-accent',
+                  pixelActive ? 'border-accent shadow-[0_0_0_1px_var(--accent)]' : 'border-border',
+                )}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onSelectPixels();
+                }}
+                tabIndex={focusable ? 0 : -1}
+                type="button"
+              >
+                {layer.type === 'group' ? (
+                  <FolderIcon aria-hidden="true" className="h-4 w-4 text-accent-hover" />
+                ) : thumbnail?.layer ? (
+                  <img alt="" className="h-full w-full object-cover" draggable={false} src={thumbnail.layer} />
+                ) : (
+                  <ImagePlus aria-hidden="true" className="h-4 w-4 text-accent-muted" />
+                )}
+              </button>
+            </Tooltip>
+          </span>
+          <div className="min-w-0" role="gridcell">
             {renaming ? (
               <input
                 autoFocus
@@ -1924,6 +2253,7 @@ function LayerRow({
                         event.stopPropagation();
                         onToggleCollapse();
                       }}
+                      tabIndex={focusable ? 0 : -1}
                       type="button"
                     >
                       <Chevron aria-hidden="true" className="h-3.5 w-3.5" />
@@ -1939,7 +2269,7 @@ function LayerRow({
                     )}
                     onClick={(event) => {
                       event.stopPropagation();
-                      onSelect();
+                      onSelect(event);
                     }}
                     onDoubleClick={(event) => {
                       event.stopPropagation();
@@ -1952,6 +2282,7 @@ function LayerRow({
                         onRenameStart();
                       }
                     }}
+                    tabIndex={focusable ? 0 : -1}
                     type="button"
                   >
                     {layer.name}
@@ -1965,6 +2296,7 @@ function LayerRow({
                       event.stopPropagation();
                       onRenameStart();
                     }}
+                    tabIndex={focusable ? 0 : -1}
                     type="button"
                   >
                     <Pencil aria-hidden="true" className="h-3 w-3" />
@@ -1976,34 +2308,37 @@ function LayerRow({
               <div className="mt-0.5 truncate px-1 text-[10px] text-muted">{rowMeta}</div>
             </Tooltip>
           </div>
-          {layer.hasMask ? (
-            <Tooltip content={maskMeta.tooltip} side="left">
-              <button
-                aria-label={maskMeta.ariaLabel}
-                className={clsx(
-                  'focus-ring grid h-8 w-8 place-items-center overflow-hidden rounded border checkerboard',
-                  maskActive && 'border-accent shadow-[0_0_0_1px_var(--accent)]',
-                  !maskActive && layer.maskEnabled && 'border-border',
-                  !layer.maskEnabled && 'border-danger opacity-55',
-                )}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  if (event.shiftKey) {
-                    onToggleMaskEnabled();
-                    return;
-                  }
+          <span className="grid place-items-center" role="gridcell">
+            {layer.hasMask ? (
+              <Tooltip content={maskMeta.tooltip} side="left">
+                <button
+                  aria-label={maskMeta.ariaLabel}
+                  className={clsx(
+                    'focus-ring grid h-8 w-8 place-items-center overflow-hidden rounded border checkerboard',
+                    maskActive && 'border-accent shadow-[0_0_0_1px_var(--accent)]',
+                    !maskActive && layer.maskEnabled && 'border-border',
+                    !layer.maskEnabled && 'border-danger opacity-55',
+                  )}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    if (event.shiftKey) {
+                      onToggleMaskEnabled();
+                      return;
+                    }
 
-                  onSelectMask();
-                }}
-                type="button"
-              >
-                {thumbnail?.mask ? <img alt="" className="h-full w-full object-cover" draggable={false} src={thumbnail.mask} /> : <SquareDashed aria-hidden="true" className="h-4 w-4 text-secondary" />}
-              </button>
-            </Tooltip>
-          ) : (
-            <span />
-          )}
-          {layer.locked ? <Lock aria-hidden="true" className="h-3.5 w-3.5 text-muted" /> : <span />}
+                    onSelectMask();
+                  }}
+                  tabIndex={focusable ? 0 : -1}
+                  type="button"
+                >
+                  {thumbnail?.mask ? <img alt="" className="h-full w-full object-cover" draggable={false} src={thumbnail.mask} /> : <SquareDashed aria-hidden="true" className="h-4 w-4 text-secondary" />}
+                </button>
+              </Tooltip>
+            ) : null}
+          </span>
+          <span className="grid place-items-center" role="gridcell">
+            {layer.locked ? <Lock aria-hidden="true" className="h-3.5 w-3.5 text-muted" /> : null}
+          </span>
         </div>
       </ContextMenu.Trigger>
       <ContextMenu.Portal>
@@ -2012,7 +2347,7 @@ function LayerRow({
           data-gimpshop-focus-layer="true"
         >
           <LayerContextMenuEntries
-            items={contextMenuItems(document, layer, hasSelection)}
+            items={contextMenuItems(document, layer, hasSelection, selected, selectedLayerCount)}
             layer={layer}
             onContextAction={onContextAction}
           />
