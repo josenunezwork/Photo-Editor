@@ -1,5 +1,6 @@
 import type { AdjustmentNode } from './AdjustmentNode';
 import type { BlendMode, LayerType, Point, Size } from './types';
+import type { VectorContent } from './VectorContent';
 
 export interface TextContent {
   content: string;
@@ -100,6 +101,13 @@ export interface Layer {
   effects: AdjustmentNode[];
   styles: LayerStyle[];
   text?: TextContent;
+  /**
+   * Optional vector sidecar (shape / path layers). Like `text`, this is a
+   * live-editable description CPU-rasterized into the layer texture on every
+   * edit; `type` stays `'raster'` so the compositor and blend-mode groups are
+   * untouched. Clearing it is exactly "Rasterize Vector Layer".
+   */
+  vector?: VectorContent;
   parentId: string | null;
   /** Clips this layer to the alpha of the nearest unclipped sibling below it. */
   clipToBelow: boolean;
