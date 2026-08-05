@@ -6,6 +6,7 @@ import type { ClipboardImageScale } from '@/lib/clipboardImage';
 import type { BlendMode } from '@/model/types';
 import type { LookPresetPreviewRequest } from '@/lib/lookPresetPreview';
 import type { DocumentTabSummary } from '@/lib/documentTabs';
+import type { MultiLayerMergeKind } from '@/lib/multiLayerMerge';
 import type { Document } from '@/model/Document';
 import type { NewDocumentFill } from '@/model/EditorValueTypes';
 import type { AuthoritativeSavedProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
@@ -258,6 +259,8 @@ export interface CanvasActions extends AutomationCanvasActions {
   previewEffectSolo: (target: EffectSoloTarget | null) => boolean;
   cropToSelection: () => void;
   stampVisible: () => void;
+  /** Exposure Fusion / Focus Stacking over the 2-8 selected raster layers (GIMP_ALGORITHMS.md 8). */
+  runMultiLayerMerge: (kind: MultiLayerMergeKind) => Promise<void>;
   flattenImage: () => void;
   mergeDown: () => void;
   showToast: (message: string, tone?: ToastTone, action?: ToastAction) => void;

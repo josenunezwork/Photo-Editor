@@ -93,7 +93,7 @@ import {
 import { ProjectHub } from '@/ui/hub/ProjectHub';
 import { ProjectsSection } from '@/ui/hub/ProjectsSection';
 import { CloseDocumentDialog, type CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
-import { commandPublishedForDocument, useEditorStore, type DocumentCommitWitness, type DocumentIsolationToken, type DocumentTransitionToken, type LayerResourceBridge, type LayerThumbnail } from '@/state/editorStore';
+import { commandPublishedForDocument, normalizeLayerOperationIds, useEditorStore, type DocumentCommitWitness, type DocumentIsolationToken, type DocumentTransitionToken, type LayerResourceBridge, type LayerThumbnail } from '@/state/editorStore';
 import { activeTabSavepointMatches, useDocumentTabsStore } from '@/state/documentTabsStore';
 import type { PickedColorReadout } from '@/model/EditorValueTypes';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -126,7 +126,8 @@ import {
 import { normalizeRadialSymmetrySegments } from '@/tools/paint/symmetry';
 import { clonePreviewSourcePoint } from '@/tools/paint/clone';
 import { blobMatchesExportFormat, canonicalExportFileName, copyImageBlobToClipboard, downloadBlob, encodePixelsToBlob, uint8ArrayToArrayBuffer, type PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
-import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
+import { MAX_RGBA8_BUFFER_BYTES, checkedRgba8BufferByteLength, formatBytes } from '@/lib/dimensions';
+import { MULTI_LAYER_MERGE_MAX_WORKING_SET_BYTES, estimateMultiLayerMergeBytes, multiLayerMergeActionMeta, multiLayerMergeSummary, type MultiLayerMergeKind } from '@/lib/multiLayerMerge';
 import { sha256Blob, sha256Bytes } from '@/lib/automation/core/digest';
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import { resampleBilinear, seamCarve, type CarveImage } from '@/lib/seamCarving';
@@ -5676,6 +5677,140 @@ export function CanvasView() {
     showToast('Merged layer down', 'success');
   }, [commitCompletedDocumentResourceCommand, showToast]);
 
+  /**
+   * Exposure Fusion / Focus Stacking over the multi-select set (GIMP_ALGORITHMS.md §8).
+   *
+   * The two merges differ only in how they weight their inputs, so they share this whole
+   * callback: normalize the selection, read every input layer *rendered alone in document
+   * space* (so offsets, rotations, masks, and effect stacks are already baked in and every
+   * frame is document-sized), run the shared Laplacian-pyramid blend, and commit one new
+   * raster layer above the topmost input. Source layers are never mutated or reordered.
+   *
+   * The pyramid algorithms are dynamically imported here on purpose: `src/lib` is reachable
+   * from `CanvasView`, which is on the eager entry path, so a static import would pull
+   * hundreds of lines of float-pyramid code into the hub's cold boot for a command most
+   * sessions never run. `scripts/check-bundle-budget.ts` enforces that.
+   */
+  const runMultiLayerMerge = useCallback(async (kind: MultiLayerMergeKind): Promise<void> => {
+    const compositor = compositorRef.current;
+    const currentState = useEditorStore.getState();
+    const currentDocument = currentState.document;
+
+    if (!compositor || !currentDocument) {
+      return;
+    }
+
+    const normalizedIds = normalizeLayerOperationIds(currentDocument, currentState.selectedLayerIds, 'property');
+    const summary = multiLayerMergeSummary(currentDocument, normalizedIds, kind);
+
+    if (!summary) {
+      showToast(
+        multiLayerMergeActionMeta(currentDocument, normalizedIds, kind).disabledReason
+          ?? 'Select 2 to 8 visible raster layers to merge.',
+        'error',
+      );
+      return;
+    }
+
+    // Two fences, because the input count alone does not bound memory: every input is a
+    // document-sized RGBA readback and they are all resident at once, on top of the float
+    // pyramids. Refuse politely rather than letting the allocation take the tab down —
+    // there is no mid-flight cancel to escape a merge that was started too big.
+    const inputBytes = summary.layerIds.length * currentDocument.width * currentDocument.height * 4;
+    const workingSetBytes = estimateMultiLayerMergeBytes(
+      summary.layerIds.length,
+      currentDocument.width,
+      currentDocument.height,
+    );
+
+    if (inputBytes > MAX_RGBA8_BUFFER_BYTES || workingSetBytes > MULTI_LAYER_MERGE_MAX_WORKING_SET_BYTES) {
+      showToast(
+        'Merging ' + summary.layerIds.length.toString() + ' layers at '
+        + currentDocument.width.toString() + ' x ' + currentDocument.height.toString()
+        + 'px needs about ' + formatBytes(workingSetBytes)
+        + ' of memory. Select fewer layers or scale the image down.',
+        'error',
+      );
+      return;
+    }
+
+    const merge = kind === 'exposure-fusion'
+      ? (await import('@/lib/exposureFusion')).fuseExposures
+      : (await import('@/lib/focusStack')).focusStack;
+
+    try {
+      await deferHeavyWork(summary.busyLabel, () => {
+        const liveDocument = useEditorStore.getState().document;
+
+        // The dynamic import above yielded to the event loop; anything could have
+        // happened to the document while it resolved.
+        if (!liveDocument || liveDocument.id !== currentDocument.id || liveDocument.revision !== currentDocument.revision) {
+          showToast('The document changed before the merge could start.', 'error');
+          return;
+        }
+
+        compositor.invalidate();
+
+        const inputs = summary.layerIds.map((layerId, index) => {
+          const layer = currentDocument.layers.find((candidate) => candidate.id === layerId);
+
+          if (!layer) {
+            throw new Error('A selected merge input disappeared.');
+          }
+
+          const isolated: EditorDocument = {
+            ...currentDocument,
+            // Clipping against a base that is not in the synthetic document is dangling
+            // metadata, and the selection must not crop what the merge reads.
+            layers: [{ ...layer, clipToBelow: false }],
+            activeLayerId: layer.id,
+            selection: null,
+            // Distinct per input: the compositor caches by document id + revision.
+            revision: currentDocument.revision + 1000003 + index,
+          };
+          const readback = compositor.readCompositePixelsSrgb(isolated);
+
+          return {
+            width: readback.width,
+            height: readback.height,
+            data: new Uint8ClampedArray(readback.data.buffer, readback.data.byteOffset, readback.data.length),
+          };
+        });
+
+        const output = merge(inputs);
+        const outputPixels = new Uint8Array(output.data.buffer, output.data.byteOffset, output.data.length);
+        const mergedLayer = createRasterLayer({
+          name: summary.layerName,
+          width: output.width,
+          height: output.height,
+          parentId: summary.parentId,
+        });
+        compositor.uploadPixelsToLayer(mergedLayer.id, output.width, output.height, outputPixels);
+
+        const afterLayers = [...currentDocument.layers];
+        afterLayers.splice(summary.insertIndex, 0, mergedLayer);
+        const after = replaceLayers(currentDocument, afterLayers, mergedLayer.id);
+
+        commitCompletedDocumentResourceCommand(
+          summary.historyLabel,
+          currentDocument,
+          after,
+          () => compositorRef.current?.uploadPixelsToLayer(mergedLayer.id, output.width, output.height, outputPixels),
+          () => compositorRef.current?.invalidate(),
+          undefined,
+          outputPixels.byteLength,
+          { selectedLayerIdsAfter: [mergedLayer.id] },
+        );
+        showToast(
+          summary.historyLabel + ' of ' + summary.layerIds.length.toString() + ' layers',
+          'success',
+        );
+      });
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'The merge could not be completed.', 'error');
+    }
+  }, [commitCompletedDocumentResourceCommand, deferHeavyWork, showToast]);
+
   // Route a `.gimpshoproj` portable project into the Library as a fresh Local
   // project — NEVER a document tab and NEVER the compositor. Parsing +
   // materialization live in the dynamic `projectArchive` chunk (design brief: the
@@ -5853,6 +5988,7 @@ export function CanvasView() {
       stampVisible,
       flattenImage,
       mergeDown,
+      runMultiLayerMerge,
       showToast,
       fitToWindow,
       actualSize,

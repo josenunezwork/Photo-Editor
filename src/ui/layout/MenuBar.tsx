@@ -85,6 +85,7 @@ import { savedPaletteCssTokensText } from '@/lib/savedColors';
 import { type SelectionAdjustKind } from '@/lib/selectionAdjust';
 import { selectionStatusCopyText } from '@/lib/selectionHud';
 import { stampVisibleActionMeta } from '@/lib/stampVisible';
+import { multiLayerMergeActionMeta } from '@/lib/multiLayerMerge';
 import { textLayerClipboardPayload, type TextLayerClipboardFormat } from '@/lib/textCss';
 import { DEFAULT_TEXT_FONT_FAMILY } from '@/lib/textOptions';
 import { TEXT_STYLE_PRESETS } from '@/lib/textStylePresets';
@@ -573,6 +574,11 @@ export function MenuBar() {
   const canMergeDown = !mergeDownMeta.disabled;
   const stampVisibleMeta = stampVisibleActionMeta(document);
   const canStampVisible = !stampVisibleMeta.disabled;
+  // Both photographic merges read the same normalized multi-select set, so the two
+  // menu items agree on eligibility and differ only in label and algorithm.
+  const mergeSelectionIds = document ? normalizeLayerOperationIds(document, selectedLayerIds, 'property') : [];
+  const exposureFusionMeta = multiLayerMergeActionMeta(document, mergeSelectionIds, 'exposure-fusion');
+  const focusStackMeta = multiLayerMergeActionMeta(document, mergeSelectionIds, 'focus-stack');
   const canSetGroupPassThrough = activeGroup !== null && activeGroup.blendMode !== 'pass-through';
   const canSetGroupNormal = activeGroup !== null && activeGroup.blendMode !== 'normal';
   const collapseAllGroupsMeta = groupCollapseActionMeta(document, 'collapse');
@@ -2464,6 +2470,22 @@ export function MenuBar() {
           disabled: !canStampVisible,
           disabledReason: stampVisibleMeta.disabledReason,
           onSelect: () => actions?.stampVisible(),
+        },
+        {
+          commandId: 'editor.layer.merge-exposure-fusion',
+          label: exposureFusionMeta.label,
+          sideEffect: 'reversible-edit',
+          disabled: exposureFusionMeta.disabled,
+          disabledReason: exposureFusionMeta.disabledReason,
+          onSelect: () => void actions?.runMultiLayerMerge('exposure-fusion'),
+        },
+        {
+          commandId: 'editor.layer.focus-stack',
+          label: focusStackMeta.label,
+          sideEffect: 'reversible-edit',
+          disabled: focusStackMeta.disabled,
+          disabledReason: focusStackMeta.disabledReason,
+          onSelect: () => void actions?.runMultiLayerMerge('focus-stack'),
         },
         { label: '-' },
         {

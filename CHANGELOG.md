@@ -16,6 +16,12 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Added
 
+- **Exposure Fusion and Focus Stacking** — select 2–8 visible raster layers and merge them from the Layer menu.
+  Exposure Fusion (Mertens) combines an exposure bracket into one well-exposed frame without an HDR round trip;
+  Focus Stacking picks the sharpest frame per region and blends them into one all-in-focus frame. Both read each
+  input exactly as it renders, share a Laplacian-pyramid blend so the seams disappear, write one new raster layer
+  above the topmost input, leave every source layer untouched, and undo in a single step that also restores the
+  original layer selection. Inputs must already be aligned — neither command registers or de-ghosts a bracket.
 - **Lens Correction op** — a corrective counterpart to the creative Lens Distortion filter, ported from
   GEGL’s `lens-distortion`: barrel/pincushion correction with independent quadratic and quartic terms, a
   movable optical centre, zoom to crop the corners a correction opens up, radial brightness correction for

@@ -1733,6 +1733,7 @@ noisiest frame win everywhere.
 k*    = argmax_k M_k        over the images with A_k > 0; ties → lowest k
 w_k   = 1 if k = k*, else 0
 w_k  ← gaussian(w_k, σ = 4)                          per image, independently
+w_k  ← w_k · A_k                                     §8.4, re-applied after smoothing
 Ŵ_k   = w_k / Σ_j w_j       if Σ_j w_j > 0, else 0
 ```
 
