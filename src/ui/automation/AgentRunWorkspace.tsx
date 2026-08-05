@@ -218,6 +218,25 @@ import type {
   TimelineEntry,
   TimelineOutcome,
 } from "./runWorkspace/types";
+// IMP15 lane A — whole-run rollback (human gesture only).
+import {
+  planAgentRunRollbackV1,
+  settleAgentRunRollbackOutcomeV1,
+  type AgentRunRollbackOutcomeV1,
+} from "@/lib/automation/agent/agentRunRollback";
+import {
+  createAgentProcedureDocumentEpochTracker,
+  type AgentProcedureDocumentEpochTracker,
+} from "@/lib/automation/procedure/agentProcedureDocumentEpochV2";
+import {
+  buildRunRollbackPlanInput,
+  nextRunRollbackContext,
+  type RunRollbackWorkspaceContext,
+} from "./runWorkspace/runRollback";
+import {
+  RunRollbackControl,
+  type AvailableRunRollbackPlan,
+} from "./runWorkspace/RunRollbackControl";
 
 /**
  * The read/append surface the workspace needs from the run-history ledger.
@@ -4333,6 +4352,145 @@ export function AgentRunWorkspace({
     />
   );
 
+  // IMP15 lane A — whole-run rollback ("Undo this entire run"). A human
+  // gesture only: no proposal, recipe, procedure, provider response, or
+  // allowlist grant can reach this port. The run context is witnessed at each
+  // proven commit; the pure planner refuses on any identity, revision, or
+  // history drift; execution is native store undo, then a proven re-read.
+  const rollbackHistory = useEditorStore((state) => state.history);
+  const rollbackTrackerRef = useRef<AgentProcedureDocumentEpochTracker | null>(
+    null,
+  );
+  const rollbackContextRef = useRef<RunRollbackWorkspaceContext | null>(null);
+  const [rollbackContext, setRollbackContext] =
+    useState<RunRollbackWorkspaceContext | null>(null);
+  useEffect(() => {
+    const tracker = createAgentProcedureDocumentEpochTracker(useEditorStore);
+    rollbackTrackerRef.current = tracker;
+    return () => {
+      tracker.dispose();
+      if (rollbackTrackerRef.current === tracker)
+        rollbackTrackerRef.current = null;
+    };
+  }, []);
+  useEffect(() => {
+    const live = useEditorStore.getState();
+    const next = nextRunRollbackContext(rollbackContextRef.current, {
+      journal: fullRawJournal,
+      document: live.document,
+      runDocument: runDocumentRef.current,
+      epochSnapshot: rollbackTrackerRef.current?.snapshot() ?? null,
+      undoableCommandCount: live.history.undoStack.length,
+      readGeneration: () =>
+        live.document ? agentRunDocumentGeneration(live.document) : -1,
+    });
+    if (next !== rollbackContextRef.current) {
+      rollbackContextRef.current = next;
+      setRollbackContext(next);
+    }
+  }, [currentDocument, fullRawJournal]);
+  const rollbackPlan = useMemo(
+    () =>
+      planAgentRunRollbackV1(
+        buildRunRollbackPlanInput({
+          context: rollbackContext,
+          document: currentDocument,
+          epochSnapshot: rollbackTrackerRef.current?.snapshot() ?? null,
+          history: rollbackHistory,
+          journal: fullRawJournal,
+          stage,
+        }),
+      ),
+    [currentDocument, fullRawJournal, rollbackContext, rollbackHistory, stage],
+  );
+  const executeRunRollback = useCallback(
+    async (
+      plan: AvailableRunRollbackPlan,
+    ): Promise<AgentRunRollbackOutcomeV1> => {
+      if (controllerRef.current || executionOwnerRef.current !== null)
+        return Object.freeze({
+          status: "refused" as const,
+          reason: "execution-owner-active" as const,
+        });
+      // Re-prove the whole plan against the live store at press time; the
+      // rendered plan is display state, never execution authority.
+      const context = rollbackContextRef.current;
+      const before = useEditorStore.getState();
+      const replanned = planAgentRunRollbackV1(
+        buildRunRollbackPlanInput({
+          context,
+          document: before.document,
+          epochSnapshot: rollbackTrackerRef.current?.snapshot() ?? null,
+          history: before.history,
+          journal: combinedRawJournal(
+            cumulativeRawJournalRef.current,
+            journalRef.current,
+          ),
+          stage,
+        }),
+      );
+      if (replanned.status !== "available")
+        return Object.freeze({
+          status: "refused" as const,
+          reason: replanned.reason,
+        });
+      if (
+        !context ||
+        replanned.undoSteps !== plan.undoSteps ||
+        replanned.fromRevision !== plan.fromRevision ||
+        replanned.toRevision !== plan.toRevision
+      )
+        return Object.freeze({
+          status: "refused" as const,
+          reason: "plan-divergence" as const,
+        });
+      let undoStepsTaken = 0;
+      try {
+        for (let step = 0; step < plan.undoSteps; step += 1) {
+          const live = useEditorStore.getState();
+          if (
+            live.history.undoStack.length === 0 ||
+            !live.document ||
+            live.document.id !== context.fence.documentId
+          )
+            break;
+          live.undo();
+          undoStepsTaken += 1;
+          const after = useEditorStore.getState();
+          if (!after.document || after.document.id !== context.fence.documentId)
+            break;
+        }
+      } catch {
+        // A thrown undo leaves an uncertain step; the settle below reads the
+        // partial count as a needs-attention outcome. Never retried.
+      }
+      const settled = useEditorStore.getState();
+      const outcome = settleAgentRunRollbackOutcomeV1(plan, {
+        undoStepsTaken,
+        documentId: settled.document?.id ?? null,
+        revision: settled.document?.revision ?? null,
+        expectedDocumentId: context.fence.documentId,
+      });
+      // Whatever was observed, a rollback attempt is a hard human boundary,
+      // exactly like the checked human Undo above: detach every authority.
+      detachRunAuthority({ runDocument: null, resetInteractionFlags: true });
+      if (!mountedRef.current) return outcome;
+      setStage("stopped");
+      if (outcome.status === "rolled-back") {
+        // A proven whole-run rollback resolves the deferred milestone debt in
+        // the declining direction; the undone edits stay redoable in History.
+        commitDeferredResults([]);
+        setStatusCode("run-rolled-back");
+        addTimeline("run-rolled-back", "ok");
+      } else {
+        setStatusCode("run-rollback-unverified");
+        addTimeline("run-rollback-unverified", "failed");
+      }
+      return outcome;
+    },
+    [addTimeline, commitDeferredResults, detachRunAuthority, stage],
+  );
+
   return (
     <section
       aria-busy={busy}
@@ -5289,6 +5447,14 @@ export function AgentRunWorkspace({
                 <AgentSaysLiveStream subscribe={subscribeAgentSaysLive} />
               ) : null}
             </>
+          ) : null}
+          {/* IMP15 lane A — human-gesture whole-run rollback. */}
+          {hasRunReceipt ? (
+            <RunRollbackControl
+              key={rollbackContext?.firstMutationActionId ?? "no-proven-run"}
+              onRollback={executeRunRollback}
+              plan={rollbackPlan}
+            />
           ) : null}
           <RunReceiptTail
             copyBusy={receiptCopyBusy}
