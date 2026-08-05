@@ -16,6 +16,20 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Added
 
+- **Agent Run workbench tools** — the local-development Agent Run surface adds ten operator tools, each a
+  pure fail-closed projection with a thin UI shell and all behind the existing local-runs flag: whole-run
+  **rollback** that proves every committed mutation can be reverted through native Undo and refuses on any
+  document/identity drift; a **Run Replay** step-through scrubber built from the stored redacted receipt
+  (unknown journal codes refuse; auto-advance stays off by default and is withheld under reduced motion);
+  side-by-side **comparison** of two stored runs with deterministically aligned journals and an explicit
+  not-comparable verdict; a live **budget burndown HUD** with one accessible meter per budgeted resource;
+  a provider-free deterministic **local planner** as a second turn source that emits real turn envelopes
+  with zero network calls; a **Run-to-Procedure recorder** that exports an accepted Interactive run as a
+  literal reviewable procedure document; a **goal composer** with zero-network admissibility preflight,
+  starter chips, and recent-goal recall; a frozen **Agent Run keymap** with an Alt+K cheat sheet and a
+  polite narration live region; a derived **"Why this step?"** explanation card; and a local, collapsed-by-
+  default **insights dashboard** aggregating the run-history ledger without any charting dependency. None
+  of this adds mutation authority, provider claims, or receipt content.
 - **Layers-panel multi-select** — layer rows now support Shift ranges, Cmd/Ctrl toggles, Shift+Arrow keyboard
   extension, accessible multi-select state, and native multi-layer drag. Delete, duplicate, visibility, lock,
   grouping, drag reorder, opacity, and compatible blend changes act on normalized layer sets as one History step;

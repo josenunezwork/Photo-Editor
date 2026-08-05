@@ -1,0 +1,148 @@
+IMP16 LANE E — Pen tool, paths, and shape layers (vector sidecar)
+
+READ FIRST: `AGENTS.md`, then `PLAN.md` (the IMP16 section), then `docs/agents/spec-authoring.md`,
+then `docs/agents/e2e-discipline.md`, then `.codex/imp16-d-perspective-transform.md` (Lane D
+merged before this lane — rebase onto post-D `main`; vector layers are raster-family layers, so
+they inherit D's quad transform for free and must not break it).
+
+## Why this lane exists
+
+No vector capability exists: no pen/bezier, no shape layers, no path-to-selection. Text layers
+prove the economical pattern for a live-editable layer kind: a raster layer with a sidecar
+content field, CPU-rasterized to the layer texture on every edit (`Layer.text?: TextContent`,
+`renderTextToPixels` in `src/lib/text.ts:7-41` — offscreen canvas2d is allowed; the guardrail
+bans canvas2d COMPOSITING), zero compositor changes (`renderTextLayerPixels`,
+`editorStore.ts:2109-2124`).
+
+## Goal
+
+Two chunks, serial: **E1** — `VectorContent` model + rasterizer + Shape tool (rect/ellipse/line/
+polygon) + Properties editing + serialization/interchange; **E2** — Pen tool (bezier paths,
+anchor editing) + Path to Selection + Rasterize command. Or as close as honestly possible;
+report reality. A well-argued "E2 partially shipped" is acceptable if E1 is complete and green.
+
+## Ground truth (verified 2026-08-05)
+
+- New-layer-kind checklist derived from text (all verified spots): sidecar field on `Layer`
+  (`src/model/Layer.ts:88` precedent — do NOT add a new `LayerType`; `types.ts:64` stays
+  raster/group/adjustment), `add*Layer` store action (`addTextLayer`, `editorStore.ts:4985-5054`),
+  `render*LayerPixels` re-cache helper (:2109-2124) invoked on every content edit, `rasterize*`
+  detach command (`rasterizeTextLayer` :5067-5082 — just clears the sidecar), hit-test helper
+  (`textLayerContainsDocumentPoint`, `useCanvasInteraction.ts:578-593`), PropertiesPanel gated
+  section (`PropertiesPanel.tsx:723-731`, kind label :605-611, disabled-reason helpers
+  `propertiesPanelState.ts:70-97`), LayersPanel context-menu guards (~20 `layer.text` gates +
+  `layerMeta.ts:430`), gimpshop additive field (`parseLayerManifest`, `gimpshop.ts:414`
+  precedent — parse-with-defaults, NO version bump), ORA/PSD lossy warnings
+  (`'editable-text-rasterized'` `openRaster.ts:751`, `'text-rasterized-on-export'`
+  `photoshop.ts:1123` — add `'vector-rasterized-on-export'` siblings), automation catalog-pin
+  rows for new commands, `blendModeOptionGroupsForLayerType` untouched (type stays 'raster').
+- Text→selection precedent for path-to-selection: `textLayerToSelection`
+  (`editorStore.ts:5083-5101`) — local mask then `sourceSelectionToDocument` maps through the
+  layer transform (post-D: quad-aware). Same shape for vector.
+- New-ToolId wiring: the full checklist in `.codex/imp16-a-tonal-brushes.md` Ground truth
+  (compile-guarded ×5 incl. BOTH TOOL_LABELS records and BOTH DEFAULT_TOOL_OPTIONS literals;
+  keymap TOOL_IDS + countShortcutRows + toolForKey branch + shortcut-reference row; silent spots:
+  Toolbar arrays, hints/status/guide chips, pointer dispatch, cursorClass, overlay branches).
+  TWO new ToolIds: `pen`, `shape`.
+- Selection rasterization utilities: `rasterizePolygon` (`Selection.ts:214-313`) exists for
+  path→selection of flattened bezier polylines (decimate first — Lane C's O(W·H·N) warning).
+- Command palette auto-derives tools; menu commands flow through the generic contract; pin regen
+  command as in the other specs. sideEffect: rasterize-vector = `'reversible-edit'`
+  (undo restores the sidecar); path-to-selection = inferred-safe.
+
+## Suggested design (deviate with justification, recorded as dated DEVIATIONs)
+
+**Model (E1)**
+1. `VectorContent = { shapes: VectorShape[] }`;
+   `VectorShape = { id, path: VectorPath, fill: { color, alpha, enabled }, stroke: { color,
+   alpha, width, enabled } }`;
+   `VectorPath = { subpaths: Subpath[] }`; `Subpath = { closed, anchors: Anchor[] }`;
+   `Anchor = { x, y, hIn?: Point, hOut?: Point }` (absent handles = corner point). Coordinates in
+   LAYER-LOCAL source space (like TextContent x/y) so the layer transform (incl. D's quad)
+   applies untouched. New module `src/model/VectorContent.ts` (+ validation/clone helpers,
+   tested).
+2. Rasterizer `src/lib/vector.ts` (+test): `renderVectorToPixels(content, w, h)` via offscreen
+   canvas2d Path2D (bezierCurveTo/closePath; fill 'nonzero'; stroke: round join/cap, center
+   align only) → getImageData bytes (text.ts precedent). Deterministic output pin on fixtures
+   (tolerate AA variance by testing coverage bounds, not exact bytes, if cross-platform AA
+   differs — record the choice).
+3. Store: `addShapeLayer(kind, rect)` / `addVectorLayerFromPath`, `updateVectorContent` (single
+   History command per gesture via the existing command coalescing pattern used by text edits),
+   `renderVectorLayerPixels`, `rasterizeVectorLayer`, `vectorLayerToSelection`.
+
+**Shape tool (E1)**
+4. ToolId `shape`; options: shape kind (rect/ellipse/line/polygon-N), fill color/enabled, stroke
+   color/width/enabled, polygon sides 3-12. Drag creates the shape as a NEW vector layer sized
+   to the drag rect (Shift = square/circle constraint — the marquee aspect precedent); the
+   layer's sourceSize = document size (text precedent) with geometry in local coords. Guide chip
+   + status readout + fixed-behavior chips per the established patterns.
+5. Live drag preview via the existing overlay (draw the pending shape outline like marquee), one
+   History entry on release ('Add shape layer').
+
+**Pen tool (E2)**
+6. ToolId `pen`; click = corner anchor, click-drag = smooth anchor (symmetric handles),
+   click-near-first-anchor closes the subpath, Enter commits open path, Escape cancels,
+   Backspace removes last anchor (mirror Lane C's magnetic-lasso keys). Committing creates a new
+   vector layer ('Add path layer') or — when the active layer is a vector layer and a
+   `penAppend` option is on — appends a subpath (record if v1 ships create-only).
+7. Edit mode: with pen active over a vector layer, existing anchors render as handles;
+   drag moves an anchor; Alt-drag pulls handles (record exactly which editing affordances
+   shipped — anchor-move alone is an acceptable v1 floor, say so). Every committed edit is one
+   History command and re-rasterizes via `renderVectorLayerPixels`.
+8. Overlay drawing in CanvasView: path outline + anchor squares + handle lines, transformed
+   through the layer transform (quad-aware via layerTransform helpers).
+
+**Commands & panels (E1+E2)**
+9. Layer menu + LayersPanel context: 'Rasterize Vector Layer', 'Vector Path to Selection'
+   (+ combine variants deferred; record). Properties: VectorSection (shape count, fill/stroke
+   editors for the selected shape — v1 edits shape 0 / last shape; record the rule), kind label
+   "Shape layer" / "Path layer" via content flag.
+10. Interchange: ORA/PSD export warnings; gimpshop round-trip test; PSD vector import explicitly
+    out of scope (existing `'vector-mask-not-editable'` class stays as-is).
+11. Docs: CHANGELOG (two entries E1/E2), USER_GUIDE vector chapter + shortcuts (suggest `P` pen —
+    verify free; `Shift+P` or `R` shape — verify), ARCHITECTURE layer-kind paragraph.
+
+## Constraints
+
+1. `LayerType` union unchanged; compositor untouched; vector layers must pass through Lane D's
+   quad rendering unmodified (canary proves it).
+2. Rasterize-on-every-edit is the correctness anchor: pixels and sidecar may never disagree in a
+   committed document (pin: mutate → assert texture re-rendered; undo → both revert).
+3. Path flattening for selection/rasterization uses adaptive bezier subdivision (max error
+   ~0.25 px) then decimation before `rasterizePolygon` — no O(W·H·N) blowups.
+4. All editing is keyboard-cancelable and pointer-capture-safe (e2e blind-spot catalog — overlay
+   handles need real-click coverage).
+5. No new deps; no WASM; offscreen canvas2d for rasterization only (never compositing).
+6. Do not touch PLAN.md; regenerate pin/artifacts; never hand-edit.
+7. Bundle: model+rasterizer are entry-chunk (CanvasView graph) — keep lean; Properties additions
+   live in the panels chunk; report deltas.
+8. Locked layers refuse vector edits exactly like text edits do.
+
+## File ownership
+
+Owns: `VectorContent.ts(+test)`, `vector.ts(+test)`, editorStore vector actions(+tests),
+Layer.ts sidecar field, both ToolIds' wiring files (post-D state), ToolOptionsBar sections,
+CanvasView overlay branches + interaction branches, PropertiesPanel VectorSection,
+LayersPanel/layerMeta guards, gimpshop/openRaster/photoshop additive changes, MenuBar items,
+commandAliases rows, CHANGELOG/USER_GUIDE/ARCHITECTURE, regenerated pin.
+Does NOT touch: compositor, text layer code paths (mirror, don't modify), Lane A-D code, PLAN.md.
+
+## Acceptance
+
+- Full gate sweep green: typecheck · build · vitest (totals) · test:e2e (post-D baseline) ·
+  test:e2e:agent-run · automation:check · automation:artifacts:check · docs:check · bundle gate.
+- New real-input canaries (editor-canary.spec.ts): shape — real drag creates a shape layer,
+  artifact proves pixels, fill-color edit re-rasterizes, Undo chain restores; pen — real clicks
+  place 3+ anchors, close, layer exists, path-to-selection yields a selection, rasterize detaches
+  (Properties section disappears), full Undo chain restores each step; a quad-interop check:
+  apply a Lane-D corner drag to a shape layer, artifact proves the warped shape.
+- Unit tests: model validation/clone, rasterizer fixtures (fill rules, stroke width, open vs
+  closed), bezier flattening error bound, path→selection through a transform, store action
+  round-trips (apply/undo/redo for every new command), gimpshop round-trip, interchange warnings,
+  locked-layer refusals.
+
+## Report
+
+Totals; pin delta; bundle deltas; exactly which pen editing affordances shipped (the E2 floor
+line); DEVIATIONs; deliberately-not-done list (append-subpath, combine variants, PSD vector
+import, per-shape z-reorder UI).
