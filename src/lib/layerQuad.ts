@@ -35,6 +35,15 @@ interface ResolvedQuadTransform {
 
 const transformCache = new WeakMap<LayerQuad, ResolvedQuadTransform>();
 
+/** Copies four corners into a fresh tuple; the one place the tuple cast lives. */
+function corners4(source: readonly Point[], map: (corner: Point) => Point): LayerQuad['corners'] {
+  return [map(source[0] as Point), map(source[1] as Point), map(source[2] as Point), map(source[3] as Point)];
+}
+
+function samePoint(corner: Point): Point {
+  return { x: corner.x, y: corner.y };
+}
+
 /** Quads are a raster-family transform; group/adjustment layers never carry one. */
 export function layerTypeSupportsQuad(type: Layer['type']): boolean {
   return type === 'raster';
@@ -96,9 +105,7 @@ export function normalizeLayerQuad(value: unknown, layerType: Layer['type'], siz
     return undefined;
   }
 
-  const candidate: LayerQuad = {
-    corners: corners.map((corner) => ({ x: corner.x, y: corner.y })) as unknown as readonly [Point, Point, Point, Point],
-  };
+  const candidate: LayerQuad = { corners: corners4(corners, samePoint) };
 
   // A quad the solver cannot invert is as unusable as a malformed one.
   return quadTransform({ size, quad: candidate }) ? candidate : undefined;
@@ -112,17 +119,11 @@ export function normalizeLayerQuad(value: unknown, layerType: Layer['type'], siz
 export function normalizeLayerQuads(layers: Layer[]): Layer[] {
   let changed = false;
   const next = layers.map((layer) => {
-    if (layer.quad === undefined || layer.quad === null) {
-      if (layer.quad === null) {
-        changed = true;
-        const { quad: _null, ...rest } = layer;
-        return rest as Layer;
-      }
-
+    if (layer.quad === undefined) {
       return layer;
     }
 
-    if (layerTypeSupportsQuad(layer.type) && quadTransform(layer) !== null) {
+    if (layer.quad !== null && layerTypeSupportsQuad(layer.type) && quadTransform(layer) !== null) {
       return layer;
     }
 
@@ -137,18 +138,12 @@ export function normalizeLayerQuads(layers: Layer[]): Layer[] {
 
 /** Builds a quad object from four corners, or null when they are not renderable. */
 export function layerQuadFromCorners(corners: readonly Point[]): LayerQuad | null {
-  if (!isRenderableQuad(corners)) {
-    return null;
-  }
-
-  return { corners: corners.map((corner) => ({ x: corner.x, y: corner.y })) as unknown as readonly [Point, Point, Point, Point] };
+  return isRenderableQuad(corners) ? { corners: corners4(corners, samePoint) } : null;
 }
 
 /** Translates every corner by the same delta; translation commutes with the warp. */
 export function translateLayerQuad(quad: LayerQuad, dx: number, dy: number): LayerQuad {
-  return {
-    corners: quad.corners.map((corner) => ({ x: corner.x + dx, y: corner.y + dy })) as unknown as readonly [Point, Point, Point, Point],
-  };
+  return { corners: corners4(quad.corners, (corner) => ({ x: corner.x + dx, y: corner.y + dy })) };
 }
 
 /**

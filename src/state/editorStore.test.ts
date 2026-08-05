@@ -3756,6 +3756,48 @@ describe('editorStore layer properties', () => {
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 
+  it('clears a perspective quad as part of Reset Layer Transform, and undo restores it', () => {
+    const corners = [{ x: 5, y: 0 }, { x: 35, y: 2 }, { x: 40, y: 20 }, { x: 0, y: 20 }];
+    const layer = {
+      ...createRasterLayer({ id: 'quad-reset', name: 'Warped', width: 40, height: 20, sourceSize: { w: 40, h: 20 } }),
+      quad: { corners },
+    };
+    useEditorStore.getState().setDocument(createDocument({ name: 'Quad reset', width: 100, height: 50, layers: [layer as never], activeLayerId: layer.id }));
+
+    // The affine fields are already at their reset values: without the quad this
+    // would be a no-op, so the command must notice the quad to run at all.
+    useEditorStore.getState().resetLayerTransform(layer.id);
+
+    expect(activeLayer().quad).toBeUndefined();
+    const undoStack = useEditorStore.getState().history.undoStack;
+    expect(undoStack[undoStack.length - 1]?.label).toBe('Reset layer transform');
+
+    useEditorStore.getState().undo();
+    expect(activeLayer().quad?.corners).toEqual(corners);
+  });
+
+  it('carries the quad along when a command writes a new offset', () => {
+    const corners = [{ x: 5, y: 0 }, { x: 35, y: 2 }, { x: 40, y: 20 }, { x: 0, y: 20 }];
+    const layer = {
+      ...createRasterLayer({ id: 'quad-move', name: 'Warped', width: 40, height: 20, offset: { x: 0, y: 0 } }),
+      quad: { corners },
+    };
+    useEditorStore.getState().setDocument(createDocument({ name: 'Quad move', width: 100, height: 50, layers: [layer as never], activeLayerId: layer.id }));
+
+    useEditorStore.getState().setLayerOffset(layer.id, { x: 10, y: -4 });
+
+    expect(activeLayerOffset()).toEqual({ x: 10, y: -4 });
+    expect(activeLayer().quad?.corners).toEqual([
+      { x: 15, y: -4 }, { x: 45, y: -2 }, { x: 50, y: 16 }, { x: 10, y: 16 },
+    ]);
+
+    // Align uses the same raw-box math as before; only the delta reaches the quad.
+    const beforeAlign = activeLayerOffset();
+    useEditorStore.getState().alignLayer(layer.id, 'left');
+    const alignDelta = activeLayerOffset().x - beforeAlign.x;
+    expect(activeLayer().quad?.corners[0]).toEqual({ x: 15 + alignDelta, y: -4 });
+  });
+
   it('flips the active raster layer resources through undoable commands', () => {
     const calls: Array<{ layerId: string; horizontal: boolean; vertical: boolean }> = [];
     const layer = createRasterLayer({
