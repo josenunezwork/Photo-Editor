@@ -44,6 +44,8 @@ const TOOL_IDS = [
   'smudge',
   'liquify',
   'text',
+  'pen',
+  'shape',
   'picker',
   'zoom',
   'hand',
@@ -125,6 +127,8 @@ describe('TOOL_SHORTCUTS', () => {
     expect(TOOL_SHORTCUTS.blurSharpen).toBe('Shift+U');
     expect(TOOL_SHORTCUTS.smudge).toBe('U');
     expect(TOOL_SHORTCUTS.text).toBe('T');
+    expect(TOOL_SHORTCUTS.pen).toBe('P');
+    expect(TOOL_SHORTCUTS.shape).toBe('Shift+P');
   });
 
   it('dispatches every non-command tool shortcut through toolForKey', () => {
@@ -134,7 +138,7 @@ describe('TOOL_SHORTCUTS', () => {
       ['e', false, 'eraser'], ['g', false, 'gradient'], ['g', true, 'bucket'], ['s', false, 'clone'],
       ['j', false, 'heal'], ['o', false, 'dodgeBurn'], ['o', true, 'sponge'], ['u', true, 'blurSharpen'],
       ['u', false, 'smudge'], ['i', false, 'picker'], ['z', false, 'zoom'], ['h', false, 'hand'],
-      ['t', false, 'text'],
+      ['t', false, 'text'], ['p', false, 'pen'], ['p', true, 'shape'],
     ] as const;
     for (const [key, shift, tool] of expected) {
       expect(toolForKey(key, shift, 'move')).toBe(tool);
@@ -303,7 +307,7 @@ describe('shortcut search helpers', () => {
   it('counts visible shortcut rows', () => {
     const tools = filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, 'Tools');
 
-    expect(countShortcutRows(tools)).toBe(23);
+    expect(countShortcutRows(tools)).toBe(25);
     expect(countShortcutRows([])).toBe(0);
   });
 

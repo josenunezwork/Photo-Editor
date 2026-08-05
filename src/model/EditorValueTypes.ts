@@ -1,6 +1,7 @@
 import type { BlendMode, Point } from '@/model/types';
 import type { TextContent } from '@/model/Layer';
 import type { SelectionCombineMode } from '@/model/Selection';
+import type { VectorShapeKind } from '@/model/VectorContent';
 import type { GradientBlendSpace, GradientColorMode, GradientShape, GradientStop, LiquifyMode, SelectCriterion } from '@/model/ToolValueTypes';
 
 export type { GradientBlendSpace, GradientColorMode, GradientShape, GradientStop, LiquifyMode, SelectCriterion } from '@/model/ToolValueTypes';
@@ -26,6 +27,8 @@ export type ToolId =
   | 'smudge'
   | 'liquify'
   | 'text'
+  | 'pen'
+  | 'shape'
   | 'picker'
   | 'zoom'
   | 'hand';
@@ -75,6 +78,7 @@ export type DodgeBurnMode = 'dodge' | 'burn';
 export type DodgeBurnRange = 'shadows' | 'midtones' | 'highlights';
 export type SpongeMode = 'saturate' | 'desaturate';
 export type BlurSharpenMode = 'blur' | 'sharpen';
+export type ShapeKind = VectorShapeKind;
 
 export type PaintCoverageEffect =
   | { type: 'dodge-burn'; exposure: number; range: DodgeBurnRange }
@@ -191,5 +195,15 @@ export interface ToolOptionsState {
   textItalic: boolean;
   textLetterSpacing: number;
   textLineHeight: number;
+  /** Shape tool: which primitive one drag produces. */
+  shapeKind: ShapeKind;
+  /** Shape tool: regular-polygon side count, 3..12. Only read when `shapeKind` is 'polygon'. */
+  shapeSides: number;
+  /** Shape/Pen tools: fill the new vector layer with the foreground color at creation. */
+  vectorFillEnabled: boolean;
+  /** Shape/Pen tools: stroke the new vector layer with the background color at creation. */
+  vectorStrokeEnabled: boolean;
+  /** Shape/Pen tools: stroke width in document pixels. */
+  vectorStrokeWidth: number;
   cropAspectRatio: AspectRatioPreset;
 }
