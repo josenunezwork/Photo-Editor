@@ -5,6 +5,9 @@ playwright-report
 test-results
 ai-treatment-runs/
 .tmp/
+# Scratch artifacts a handoff run drops beside its spec (logs, vitest JSON).
+# Only the .md specs themselves are ever committed under .codex/.
+.codex/*.tmp.*
 *.local
 *.tsbuildinfo
 .DS_Store
