@@ -25,8 +25,25 @@ export interface GlobalKeymapActions {
   actualSize: () => void;
 }
 
-function currentPlatformLabel(): string {
-  if (typeof navigator === 'undefined') {
+/**
+ * The platform string the shortcut labels are derived from.
+ *
+ * Non-browser hosts (Vitest's `node` environment, `vite-node` scripts, generated
+ * artifacts) must resolve deterministically, or every published `Cmd+…` label
+ * would silently depend on the machine that ran the build. `navigator` alone can
+ * no longer answer "is this a browser?": Node 21+ ships a **global `navigator`**
+ * whose `platform` reports the host OS ('Win32' on Windows), so the old
+ * `typeof navigator === 'undefined'` guard stopped firing outside browsers the
+ * moment the toolchain moved past Node 20 — turning every asserted `Cmd` chord
+ * into `Ctrl` on a Windows/Linux runner. A real browser always exposes `window`
+ * too, so requiring **both** restores the intended "browser or bust" test on
+ * every Node version.
+ *
+ * Exported for the platform-pinned tests; prefer `shortcutPlatform` /
+ * `shortcutDisplayLabel` everywhere else.
+ */
+export function currentPlatformLabel(): string {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') {
     // Keep non-browser consumers (tests, scripts, generated artifacts) deterministic.
     return 'MacIntel';
   }
