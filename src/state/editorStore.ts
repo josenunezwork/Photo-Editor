@@ -2,6 +2,12 @@ import { create } from 'zustand';
 import { createWorkspaceSlice } from './slices/workspaceSlice';
 import { createLayerStylePresetSlice, createOperationPresetSlice, createTextStylePresetSlice } from './slices/presetSlices';
 import { createBrushTipLibrarySlice, type BrushTipLibrarySlice } from './slices/brushTipSlice';
+import {
+  createAlphaSelectionSlice,
+  createSavedSelectionSlice,
+  type AlphaSelectionSlice,
+  type SavedSelectionSlice,
+} from './slices/selectionSlices';
 
 import { autoColorMap, autoContrastMap, autoLevelsMap, autoWhiteBalanceGains } from '@/lib/autoEnhance';
 import { bumpResizedCanvasDocumentV1 } from '@/lib/automation/agent/agentRecipeDocumentBuilders';
@@ -1623,7 +1629,7 @@ class CleanupAggregateError extends Error {
   }
 }
 
-interface EditorState extends BrushTipLibrarySlice {
+interface EditorState extends AlphaSelectionSlice, BrushTipLibrarySlice, SavedSelectionSlice {
   /**
    * True while an automation variant owns a disposable document/history branch.
    * The app shell uses this as a global UI mutation lease: automation may keep
@@ -5933,7 +5939,33 @@ export const useEditorStore = create<EditorState>((set, get) => {
     },
   };
 
-  return Object.assign(state, createWorkspaceSlice({ set, get, assertWorkspaceMutationAllowed: assertIsolationWorkspaceAllowed }), createBrushTipLibrarySlice({ set, get }), createOperationPresetSlice({
+  return Object.assign(state, createWorkspaceSlice({ set, get, assertWorkspaceMutationAllowed: assertIsolationWorkspaceAllowed }), createBrushTipLibrarySlice({ set, get }), createSavedSelectionSlice({
+      set,
+      get,
+      createId,
+      applySelection: (selection, mode, label) => get().applySelection(selection, mode, label),
+    }), createAlphaSelectionSlice({
+      get,
+      applySelection: (selection, mode, label) => get().applySelection(selection, mode, label),
+      // The only GPU dependency of Select ▸ Alpha to Selection. Reading through
+      // the existing raster-history tile port keeps the slice free of WebGL and
+      // needs no new `LayerResourceBridge` method; a missing compositor or a
+      // disposed resource degrades to `null`, which the slice reports as
+      // 'unavailable' instead of throwing at the menu.
+      captureLayerTiles: (layerId, rects) => {
+        const bridge = get().resourceBridge;
+
+        if (!bridge?.captureDrawableTiles) {
+          return null;
+        }
+
+        try {
+          return bridge.captureDrawableTiles(layerId, 'layer', layerId, rects);
+        } catch {
+          return null;
+        }
+      },
+    }), createOperationPresetSlice({
       set,
       get,
       createId,
