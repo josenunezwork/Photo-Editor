@@ -10,9 +10,12 @@ import {
   ERROR_LOG_CAPACITY,
   getDiagnostics,
   installGlobalErrorHandlers,
+  isModulePreloadError,
+  isQuotaExceededError,
   recordDiagnostic,
   serializeDiagnostics,
   type ErrorEventLike,
+  type PreloadErrorEventLike,
   type PromiseRejectionEventLike,
 } from './errorLog';
 
@@ -195,28 +198,84 @@ describe('installGlobalErrorHandlers', () => {
     };
   }
 
-  it('records error and unhandledrejection events, and uninstalls cleanly', () => {
+  it('records error, rejection, and chunk-preload events, and uninstalls cleanly', () => {
     const target = createMockTarget();
     const uninstall = installGlobalErrorHandlers(target as never);
-    expect(target.listenerCount()).toBe(2);
+    expect(target.listenerCount()).toBe(3);
 
     target.emit('error', { error: new Error('render throw') } satisfies ErrorEventLike);
     target.emit('unhandledrejection', { reason: new Error('async throw') } satisfies PromiseRejectionEventLike);
+    target.emit('vite:preloadError', {
+      payload: new TypeError('Failed to fetch dynamically imported module: /assets/x.js'),
+    } satisfies PreloadErrorEventLike);
 
     const messages = getDiagnostics().map((entry) => entry.message);
     expect(messages).toEqual([
       'Error: render throw',
       'Unhandled promise rejection: Error: async throw',
+      'Module preload failed: TypeError: Failed to fetch dynamically imported module: /assets/x.js',
     ]);
+    expect(getDiagnostics()[2]?.kind).toBe('preload');
 
     uninstall();
     expect(target.listenerCount()).toBe(0);
     // No further events are captured after uninstall.
     target.emit('error', { message: 'ignored' });
-    expect(diagnosticCount()).toBe(2);
+    target.emit('vite:preloadError', { payload: new Error('ignored') });
+    expect(diagnosticCount()).toBe(3);
   });
 
   it('returns a no-op uninstall when no target is available', () => {
     expect(() => installGlobalErrorHandlers(undefined)()).not.toThrow();
+  });
+});
+
+describe('isModulePreloadError', () => {
+  it('recognises every engine wording for a missing chunk', () => {
+    const wordings = [
+      'Failed to fetch dynamically imported module: /assets/EditorChrome-a1b2c3.js',
+      'error loading dynamically imported module',
+      'Importing a module script failed.',
+      'Unable to preload CSS for /assets/index-d4e5f6.css',
+      'Failed to load module script: Expected a JavaScript module',
+    ];
+
+    for (const message of wordings) {
+      expect(isModulePreloadError(new TypeError(message)), message).toBe(true);
+    }
+
+    const named = new Error('loading chunk 42 failed');
+    named.name = 'ChunkLoadError';
+    expect(isModulePreloadError(named)).toBe(true);
+  });
+
+  it('does not claim ordinary application faults', () => {
+    expect(isModulePreloadError(new Error('layer id collision'))).toBe(false);
+    expect(isModulePreloadError(new Error('WebGL context lost'))).toBe(false);
+    expect(isModulePreloadError(null)).toBe(false);
+  });
+});
+
+describe('isQuotaExceededError', () => {
+  it('recognises the browser signal by name', () => {
+    expect(isQuotaExceededError({ name: 'QuotaExceededError' })).toBe(true);
+    const error = new Error('out of room');
+    error.name = 'QuotaExceededError';
+    expect(isQuotaExceededError(error)).toBe(true);
+  });
+
+  it('rejects every other failure', () => {
+    expect(isQuotaExceededError(new Error('boom'))).toBe(false);
+    expect(isQuotaExceededError({ name: 'AbortError' })).toBe(false);
+    expect(isQuotaExceededError('QuotaExceededError')).toBe(false);
+    expect(isQuotaExceededError(null)).toBe(false);
+    expect(isQuotaExceededError(undefined)).toBe(false);
+  });
+
+  it('survives a value whose property access throws', () => {
+    const hostile = Object.defineProperty({}, 'name', {
+      get() { throw new Error('hostile getter'); },
+    });
+    expect(isQuotaExceededError(hostile)).toBe(false);
   });
 });

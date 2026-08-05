@@ -607,7 +607,7 @@ export function CullMode() {
             ) : null}
 
             {handleError ? (
-              <span className="text-[11px] text-danger" data-cull-preview-error="true" role="alert">
+              <span className="rounded border border-danger/40 bg-danger/10 px-2 py-1 text-[11px] leading-4 text-primary" data-cull-preview-error="true" role="alert">
                 {handleError}
               </span>
             ) : null}

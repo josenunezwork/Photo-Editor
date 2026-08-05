@@ -1,0 +1,109 @@
+import { Component, type ErrorInfo, type ReactNode } from 'react';
+
+import { isModulePreloadError, recordDiagnostic } from '@/lib/errorLog';
+
+/*
+ * The boundary for lazily loaded chunks.
+ *
+ * AppShell splits roughly twenty components behind `lazy()` — the automation
+ * root and workspace host, the whole editor-chrome barrel (tool options,
+ * toolbar, tab strip, status bar, and the panel graph), and MenuBar's dialogs.
+ * Every one of those imports can fail for a reason that has nothing to do with
+ * the application: a deploy replaced the hashed chunk this tab was told to
+ * fetch, or the network dropped mid-navigation. A Suspense fallback does not
+ * cover that — the import promise rejects, the throw escapes to the top-level
+ * `AppErrorBoundary`, and the user sees the whole editor replaced by
+ * "Something went wrong", which is both alarming and wrong about what to do.
+ *
+ * This boundary claims exactly that failure class and nothing else. Anything it
+ * catches that is not a module-load failure is re-thrown during render so the
+ * outer `AppErrorBoundary` still owns genuine application throws (and still
+ * records them once — this boundary only records the ones it keeps).
+ *
+ * Like `AppErrorBoundary`, the fallback is deliberately dependency-light: no
+ * store reads, no Radix, no app primitives. The thing that just failed to load
+ * may well be the module those would come from.
+ */
+
+interface LazyBoundaryProps {
+  children: ReactNode;
+}
+
+interface LazyBoundaryState {
+  error: Error | null;
+}
+
+export class LazyBoundary extends Component<LazyBoundaryProps, LazyBoundaryState> {
+  constructor(props: LazyBoundaryProps) {
+    super(props);
+    this.state = { error: null };
+  }
+
+  static getDerivedStateFromError(error: Error): LazyBoundaryState {
+    return { error };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo): void {
+    if (!isModulePreloadError(error)) {
+      // Re-thrown from render(); AppErrorBoundary records it.
+      return;
+    }
+
+    const componentStack = info.componentStack ? info.componentStack.trim() : '';
+    const stack = [error.stack ?? '', componentStack ? 'Component stack:' + componentStack : '']
+      .filter(Boolean)
+      .join('\n\n');
+    recordDiagnostic({
+      kind: 'preload',
+      message: error.name + ': ' + error.message,
+      ...(stack ? { stack } : {}),
+    });
+  }
+
+  private handleReload = (): void => {
+    if (typeof window !== 'undefined') {
+      window.location.reload();
+    }
+  };
+
+  render(): ReactNode {
+    const { error } = this.state;
+
+    if (!error) {
+      return this.props.children;
+    }
+
+    if (!isModulePreloadError(error)) {
+      // Not ours. Throwing here propagates to the next boundary up rather than
+      // swallowing an application fault behind a "reload" affordance that
+      // cannot fix it.
+      throw error;
+    }
+
+    return (
+      <div
+        className="fixed inset-0 z-50 flex items-center justify-center bg-app p-6 text-primary"
+        data-lazy-boundary="preload-failed"
+        role="alert"
+      >
+        <div className="w-[min(440px,100%)] rounded border border-border bg-panel-raised p-5 shadow-xl shadow-black/40">
+          <h1 className="text-[14px] font-semibold text-primary">Part of GIMPshop Web Could Not Load</h1>
+          <p className="mt-2 text-[12px] leading-5 text-secondary">
+            A piece of the editor failed to download. This usually means a new version was published
+            while this tab was open, or the connection dropped. Reloading fetches the current version;
+            unsaved work in an open document may be lost.
+          </p>
+          <div className="mt-4 flex items-center justify-end">
+            <button
+              className="focus-ring h-8 rounded border border-accent-muted bg-accent px-3 text-[12px] font-semibold text-white transition-colors duration-150 ease-pro hover:bg-accent-hover"
+              onClick={this.handleReload}
+              type="button"
+            >
+              Reload
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+}

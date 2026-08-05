@@ -511,7 +511,7 @@ export default function HostedAccessGateImpl({ children }: { children: ReactNode
           const eraseResult = await eraseLocalWorkspaceData();
           volatileClientInstanceId = null;
           if (!eraseResult.complete) {
-            setBillingNoticeText('Signed out, but this browser could not erase every recovery database. Close other GIMPshop tabs and clear this site’s browser data before sharing the device.');
+            setBillingNoticeText('Signed out, but this browser could not erase every local database. Close other GIMPshop tabs and clear this site’s browser data before sharing the device.');
           }
         }
         setSignOutPromptOpen(false);
@@ -583,7 +583,7 @@ export default function HostedAccessGateImpl({ children }: { children: ReactNode
       try {
         await clearLocalAuthSession(client);
       } finally {
-        setBillingNoticeText('Hosted account deleted. Local documents remain in this browser until you erase or export them.');
+        setBillingNoticeText('Hosted account deleted. Saved Library projects stay in this browser; erasing the local workspace clears session data but keeps them, so delete them from the Library if you want them gone.');
       }
       return true;
     } catch (error) {
@@ -781,7 +781,7 @@ function SignOutChoiceDialog({ busy, onCancel, onConfirm, open }: {
         </button>
       </div>
       <p className="mt-3 text-[10px] leading-4 text-muted">
-        Erase removes the in-memory editor, recovery snapshots, presets, recents, and GIMPshop preferences from this browser. Export anything you need first; this cannot be undone.
+        Erase removes the in-memory editor, recovery snapshots, automation history, presets, recents (including their thumbnails and remembered file access), and GIMPshop preferences from this browser. Saved Library projects are kept — delete those from the Library if you also want them gone. Export anything you need first; this cannot be undone.
       </p>
     </Dialog>
   );
@@ -901,7 +901,7 @@ function HostedSignIn({ client, notice, privacyUrl, supportEmail, termsUrl, turn
               type="email"
               value={email}
             />
-            {error ? <p className="mt-2 text-[11px] text-danger" role="alert">{error}</p> : null}
+            {error ? <p className="mt-2 rounded border border-danger/40 bg-danger/10 px-2 py-1.5 text-[11px] leading-4 text-primary" role="alert">{error}</p> : null}
             <div className="mt-3 min-h-[65px] overflow-hidden rounded border border-border bg-input p-2">
               <TurnstileChallenge key={captchaReset} onTokenChange={setCaptchaToken} siteKey={turnstileSiteKey} />
             </div>
@@ -975,7 +975,7 @@ function HostedCapacityScreen({
         </ul>
       </div>
       {notice ? <p aria-live="polite" className="mt-3 rounded border border-accent-muted bg-accent-muted/10 px-3 py-2 text-[11px] text-secondary" role="status">{notice}</p> : null}
-      {error ? <p className="mt-3 rounded border border-danger/50 bg-danger/10 px-3 py-2 text-[11px] text-danger" role="alert">{error}</p> : null}
+      {error ? <p className="mt-3 rounded border border-danger/50 bg-danger/10 px-3 py-2 text-[11px] leading-4 text-primary" role="alert">{error}</p> : null}
       <button
         className="focus-ring mt-4 inline-flex h-10 w-full items-center justify-center gap-2 rounded bg-accent px-4 text-[12px] font-semibold text-white hover:bg-accent-hover disabled:cursor-wait disabled:opacity-60"
         disabled={billingBusy}
@@ -1145,7 +1145,7 @@ function TurnstileChallenge({ onTokenChange, siteKey }: {
       <div aria-label="Security verification" ref={containerRef} />
       {loadError ? (
         <div className="px-1 py-2 text-center">
-          <p className="text-[10px] text-danger" role="alert">{loadError}</p>
+          <p className="rounded border border-danger/40 bg-danger/10 px-2 py-1 text-[10px] leading-4 text-primary" role="alert">{loadError}</p>
           <button className="focus-ring mt-1 rounded px-2 py-1 text-[10px] text-accent-hover hover:bg-hover" onClick={() => setRetryGeneration((value) => value + 1)} type="button">Retry security check</button>
         </div>
       ) : null}
