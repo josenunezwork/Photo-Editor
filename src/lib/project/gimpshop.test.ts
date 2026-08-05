@@ -345,6 +345,77 @@ describe('project clipping and adjustment scope', () => {
   });
 });
 
+describe('project layer perspective quad', () => {
+  const CORNERS = [{ x: 2, y: 0 }, { x: 8, y: 1 }, { x: 10, y: 5 }, { x: 0, y: 5 }];
+
+  async function roundTrip(quad: unknown) {
+    const layer = { ...createRasterLayer({ id: 'warped', name: 'Warped', width: 10, height: 5 }), quad };
+    const document = createDocument({ name: 'Warped project', width: 20, height: 10, layers: [layer as never] });
+    const archive = await createGimpshopArchive({
+      document,
+      encodePixels: async (pixels) => new Uint8Array(pixels.data),
+      readLayerPixels: () => ({ width: 10, height: 5, data: new Uint8Array([1, 2, 3, 255]) }),
+      readMaskPixels: () => null,
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+    });
+    const file = projectFile(archive);
+    return parseGimpshopProject(file);
+  }
+
+  it('round-trips an additive quad without a version bump', async () => {
+    const parsed = await roundTrip({ corners: CORNERS });
+
+    expect(parsed.manifest.version).toBe(1);
+    expect(parsed.manifest.layers[0]?.quad?.corners).toEqual(CORNERS);
+    expect(parsed.document.layers[0]?.quad?.corners).toEqual(CORNERS);
+  });
+
+  it('omits the field entirely for a layer with no quad', async () => {
+    const parsed = await roundTrip(undefined);
+
+    expect(parsed.manifest.layers[0]?.quad).toBeUndefined();
+    expect('quad' in (parsed.document.layers[0] as object)).toBe(false);
+  });
+
+  it('drops a malformed or degenerate persisted quad instead of rendering it', async () => {
+    for (const hostile of [
+      { corners: 'nope' },
+      { corners: [] },
+      { corners: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 5 }] },
+      // Bowtie: distinct corners, self-intersecting.
+      { corners: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 0, y: 5 }, { x: 10, y: 5 }] },
+      { corners: [{ x: Number.NaN, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 5 }, { x: 0, y: 5 }] },
+      { corners: CORNERS, extra: true, __proto__: { evil: true } },
+      'not-an-object',
+      42,
+    ]) {
+      const parsed = await roundTrip(hostile);
+      const quad = parsed.document.layers[0]?.quad;
+
+      if (quad) {
+        // The only shape that may survive is the well-formed one carrying junk siblings.
+        expect(quad.corners).toEqual(CORNERS);
+      } else {
+        expect(quad).toBeUndefined();
+      }
+    }
+  });
+
+  it('drops a quad persisted onto a group, which the compositor cannot warp', async () => {
+    const group = { ...createGroupLayer({ id: 'group', name: 'Group', width: 10, height: 5 }), quad: { corners: CORNERS } };
+    const document = createDocument({ name: 'Grouped', width: 20, height: 10, layers: [group as never] });
+    const archive = await createGimpshopArchive({
+      document,
+      readLayerPixels: () => null,
+      readMaskPixels: () => null,
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+    });
+    const parsed = await parseGimpshopProject(projectFile(archive));
+
+    expect(parsed.document.layers[0]?.quad).toBeUndefined();
+  });
+});
+
 describe('project raster source geometry', () => {
   it('round-trips canonical source dimensions independently from display size', async () => {
     const layer = createRasterLayer({

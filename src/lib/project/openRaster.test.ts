@@ -255,6 +255,28 @@ describe('OpenRaster export', () => {
     ]);
   });
 
+  it('warns that a perspective quad is not exported, while mergedimage.png stays correct', async () => {
+    const plain = createRasterLayer({ id: 'plain', name: 'Plain', width: 20, height: 10 });
+    const warped = {
+      ...createRasterLayer({ id: 'warped', name: 'Warped', width: 20, height: 10 }),
+      quad: { corners: [{ x: 4, y: 0 }, { x: 16, y: 0 }, { x: 20, y: 10 }, { x: 0, y: 10 }] },
+    };
+    const document = createDocument({ height: 10, layers: [plain, warped as never], name: 'Perspective source', width: 20 });
+    const result = await createOpenRasterArchive({
+      document,
+      encodePng: encoder,
+      readLayerPixels: () => pixels(20, 10),
+      readMergedPixels: () => pixels(20, 10),
+    });
+    const perspective = result.warnings.filter((warning) => warning.code === 'perspective-not-exported');
+
+    expect(result.fidelity).toBe('lossy');
+    // Exactly one warning: the quad-less layer must not raise it.
+    expect(perspective).toHaveLength(1);
+    expect(perspective[0]).toMatchObject({ severity: 'lossy', path: 'warped' });
+    expect(unzipSync(result.archive)['mergedimage.png']).toBeDefined();
+  });
+
   it('returns explicit loss warnings for semantics the baseline cannot preserve', async () => {
     const base = createRasterLayer({ id: 'base', name: 'Base', width: 20, height: 10 });
     const styled = createRasterLayer({

@@ -3,6 +3,7 @@ import { normalizeLayerClipping, normalizeLayerParentage } from './LayerClipping
 import type { Guide } from './Guide';
 import type { Selection } from './Selection';
 import { createDocumentColorSettings, type DocumentColorSettings } from '@/lib/image/colorProfile';
+import { normalizeLayerQuads } from '@/lib/layerQuad';
 
 export interface Document {
   id: string;
@@ -44,7 +45,7 @@ export function createDocument({
   layers = [],
   activeLayerId = layers.length > 0 ? layers[layers.length - 1].id : null,
 }: CreateDocumentOptions): Document {
-  const normalizedLayers = normalizeLayerClipping(normalizeLayerParentage(normalizeLayerSourceSizes(layers)));
+  const normalizedLayers = normalizeLayerQuads(normalizeLayerClipping(normalizeLayerParentage(normalizeLayerSourceSizes(layers))));
 
   return {
     id,
@@ -91,7 +92,7 @@ export function replaceLayers(
   layers: Layer[],
   activeLayerId = document.activeLayerId,
 ): Document {
-  const normalizedLayers = normalizeLayerClipping(normalizeLayerParentage(normalizeLayerSourceSizes(layers)));
+  const normalizedLayers = normalizeLayerQuads(normalizeLayerClipping(normalizeLayerParentage(normalizeLayerSourceSizes(layers))));
 
   return bumpRevision({
     ...document,

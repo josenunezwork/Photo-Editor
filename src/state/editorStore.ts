@@ -63,6 +63,7 @@ import { canLayerClipToBelow, clippingBaseForLayer } from '@/model/LayerClipping
 import { renderTextToPixels } from '@/lib/text';
 import { centeredTextPosition, fittedTextFontSize, fittedTextFontSizeForBounds, textPositionForBoundsCenter, textToSelection, type TextCenterAxis } from '@/lib/textSelection';
 import { documentSelectionToSource, layerDocumentCorners, sourceSelectionToDocument } from '@/lib/layerTransform';
+import { layerMovedToOffset } from '@/lib/layerQuad';
 import {
   alignedLayerOffset,
   anchoredLayerOffset,
@@ -4285,7 +4286,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
           return document;
         }
 
-        return updateLayer(document, layerId, (current) => ({ ...current, offset: nextOffset }));
+        return updateLayer(document, layerId, (current) => layerMovedToOffset(current, nextOffset));
       });
     },
     alignLayer: (layerId, kind, target = 'canvas') => {
@@ -4305,7 +4306,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
           return document;
         }
 
-        return updateLayer(document, layer.id, (current) => ({ ...current, offset: nextOffset }));
+        return updateLayer(document, layer.id, (current) => layerMovedToOffset(current, nextOffset));
       });
     },
     snapLayerToAnchor: (layerId, anchor, target = 'canvas') => {
@@ -4323,7 +4324,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
           return document;
         }
 
-        return updateLayer(document, layer.id, (current) => ({ ...current, offset: nextOffset }));
+        return updateLayer(document, layer.id, (current) => layerMovedToOffset(current, nextOffset));
       });
     },
     centerLayer: (layerId, target = 'canvas') => {
@@ -4341,7 +4342,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
           return document;
         }
 
-        return updateLayer(document, layer.id, (current) => ({ ...current, offset: nextOffset }));
+        return updateLayer(document, layer.id, (current) => layerMovedToOffset(current, nextOffset));
       });
     },
     resetLayerTransform: (layerId) => {
@@ -4356,6 +4357,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
         const sourceSize = layerSourceSize(layer);
 
         if (
+          layer.quad === undefined &&
           layer.offset.x === 0 &&
           layer.offset.y === 0 &&
           Math.abs(layer.rotation) < 1e-6 &&
@@ -4365,12 +4367,18 @@ export const useEditorStore = create<EditorState>((set, get) => {
           return document;
         }
 
-        return updateLayer(document, layer.id, (current) => ({
-          ...current,
-          offset: { x: 0, y: 0 },
-          rotation: 0,
-          size: { ...layerSourceSize(current) },
-        }));
+        return updateLayer(document, layer.id, (current) => {
+          // Reset clears the perspective quad too (ADR 0012): it is part of the
+          // layer's transform, and leaving it would make Reset a partial no-op.
+          const { quad: _quad, ...rest } = current;
+
+          return {
+            ...rest,
+            offset: { x: 0, y: 0 },
+            rotation: 0,
+            size: { ...layerSourceSize(current) },
+          };
+        });
       });
     },
     flipLayer: (layerId, axis) => {
@@ -4427,8 +4435,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
       }
 
       runDocumentCommand(LAYER_FIT_LABELS[target], (current) => updateLayer(current, layer.id, (candidate) => ({
-        ...candidate,
-        offset: fitted.offset,
+        ...layerMovedToOffset(candidate, fitted.offset),
         size: fitted.size,
       })));
     },
@@ -4458,8 +4465,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
       }
 
       runDocumentCommand(LAYER_FILL_LABELS[target], (current) => updateLayer(current, layer.id, (candidate) => ({
-        ...candidate,
-        offset: filled.offset,
+        ...layerMovedToOffset(candidate, filled.offset),
         size: filled.size,
       })));
     },

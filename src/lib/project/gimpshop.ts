@@ -21,6 +21,7 @@ import {
   type DocumentColorSettings,
 } from '@/lib/image/colorProfile';
 import { parseRasterSourceProvenance } from '@/lib/image/sourceProvenance';
+import { normalizeLayerQuad } from '@/lib/layerQuad';
 
 const PROJECT_FORMAT = 'gimpshop-web';
 const PROJECT_VERSION = 1;
@@ -392,6 +393,10 @@ function parseLayerManifest(value: unknown): GimpshopLayerManifest {
   const sourceProvenance = type === 'raster'
     ? parseRasterSourceProvenance(record.sourceProvenance)
     : undefined;
+  // Additive optional field (ADR 0012), parsed with a default of "absent". A
+  // malformed or degenerate persisted quad is dropped, never repaired, so the
+  // layer falls back to its retained offset/size/rotation instead of rendering NaN.
+  const quad = normalizeLayerQuad(record.quad, type, size);
 
   return {
     id: requiredString(record.id, 'layer.id'),
@@ -405,6 +410,7 @@ function parseLayerManifest(value: unknown): GimpshopLayerManifest {
     rotation: numberValue(record.rotation, 0),
     sourceSize,
     size,
+    ...(quad ? { quad } : {}),
     ...(sourceProvenance ? { sourceProvenance } : {}),
     hasMask: booleanValue(record.hasMask, false),
     maskEnabled: booleanValue(record.maskEnabled, true),

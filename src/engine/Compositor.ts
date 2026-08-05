@@ -6,6 +6,8 @@ import type { BlendMode } from '@/model/types';
 import type { CanvasSize, PaintCoverageEffect, Viewport } from '@/model/EditorValueTypes';
 import type { RgbaColor } from '@/lib/color';
 import { effectComparisonCaptureKey } from '@/lib/effectComparison';
+import { homographyFromRect, homographyToColumnMajor } from '@/lib/homography';
+import { quadCorners, quadTransform } from '@/lib/layerQuad';
 import {
   createPerfAccumulator,
   pushPerfSample,
@@ -152,6 +154,11 @@ uniform vec2 uDocumentSize;
 uniform vec2 uLayerOffset;
 uniform vec2 uLayerSize;
 uniform float uLayerRotation;
+// Optional perspective quad (docs/adr/0012-layer-quad-transform.md): document px →
+// layer px. Read only when uUseHomography is 1; rotation-only layers keep the
+// cheaper branch below untouched.
+uniform mat3 uInverseHomography;
+uniform int uUseHomography;
 uniform float uOpacity;
 uniform int uHasMask;
 uniform int uHasClipBase;
@@ -180,8 +187,22 @@ void main() {
   if (uLayerIsDocument == 1) {
     layerUv = vUv;
   } else {
-    vec2 layerCenter = uLayerOffset + uLayerSize * 0.5;
-    vec2 layerPx = rotatePoint(docPx - layerCenter, -uLayerRotation) + uLayerSize * 0.5;
+    vec2 layerPx;
+
+    if (uUseHomography == 1) {
+      vec3 h = uInverseHomography * vec3(docPx, 1.0);
+
+      if (h.z <= 1e-6) {
+        // On or beyond the w = 0 horizon: this document pixel is not on the layer.
+        outColor = base;
+        return;
+      }
+
+      layerPx = h.xy / h.z;
+    } else {
+      vec2 layerCenter = uLayerOffset + uLayerSize * 0.5;
+      layerPx = rotatePoint(docPx - layerCenter, -uLayerRotation) + uLayerSize * 0.5;
+    }
 
     if (layerPx.x < 0.0 || layerPx.y < 0.0 || layerPx.x >= uLayerSize.x || layerPx.y >= uLayerSize.y) {
       outColor = base;
@@ -526,6 +547,8 @@ export class Compositor {
   private contentGeneration = 0;
   private backdropGeneration = 0;
   private readonly sourceRevisions = new Map<string, number>();
+  /** Reused column-major upload buffer for the optional per-layer quad homography. */
+  private readonly homographyScratch = new Float32Array(9);
   private syncedSelectionId: string | null = null;
   private readonly perf = createPerfAccumulator(120);
   private liquifyTexture: Texture | null = null;
@@ -1970,7 +1993,11 @@ export class Compositor {
     const mode = getBlendModeDefinition(layer.blendMode === 'pass-through' ? 'normal' : layer.blendMode);
     target.bind();
     this.compositeProgram.use();
+    // Groups and adjustment layers take the layerIsDocument short-circuit and never
+    // carry a quad (ADR 0012); resolving it here keeps that exclusion in one place.
+    const inverseHomography = layerIsDocument ? null : quadTransform(layer)?.inverse ?? null;
     const transformed = !layerIsDocument && (
+      inverseHomography !== null ||
       Math.abs(layer.rotation) > 1e-6 ||
       Math.abs(layer.size.w - layerTexture.width) > 1e-6 ||
       Math.abs(layer.size.h - layerTexture.height) > 1e-6
@@ -1984,6 +2011,12 @@ export class Compositor {
     this.compositeProgram.setUniform('uLayerOffset', [layer.offset.x, layer.offset.y]);
     this.compositeProgram.setUniform('uLayerSize', [layer.size.w, layer.size.h]);
     this.compositeProgram.setUniform('uLayerRotation', layer.rotation);
+    this.compositeProgram.setUniform('uUseHomography', { kind: 'int', value: inverseHomography ? 1 : 0 });
+
+    if (inverseHomography) {
+      this.compositeProgram.setUniform('uInverseHomography', homographyToColumnMajor(inverseHomography, this.homographyScratch));
+    }
+
     this.compositeProgram.setUniform('uOpacity', layer.opacity);
     this.compositeProgram.setUniform('uLayerIsDocument', { kind: 'int', value: layerIsDocument ? 1 : 0 });
     this.compositeProgram.setUniform('uFIndex', { kind: 'int', value: mode.fIndex });
@@ -2227,6 +2260,13 @@ export class Compositor {
     const rotation = layerIsDocument ? 0 : layer.rotation;
     const offset: readonly [number, number] = layerIsDocument ? [0, 0] : [layer.offset.x, layer.offset.y];
     const size: readonly [number, number] = layerIsDocument ? [document.width, document.height] : [layer.size.w, layer.size.h];
+    // The clip shader samples in the effect source's own texture grid, so the quad's
+    // forward map is normalized by the source-pixel rect rather than the display rect.
+    const corners = layerIsDocument ? null : quadCorners(layer);
+    const sourceSize = corners ? layerSourceSize(layer) : null;
+    const layerHomography = corners && sourceSize
+      ? homographyFromRect(sourceSize.w, sourceSize.h, corners)
+      : null;
 
     return {
       texture,
@@ -2235,6 +2275,7 @@ export class Compositor {
       layerSize: size,
       layerRotation: rotation,
       layerIsDocument,
+      layerHomography,
       cacheKey: [
         selection.id,
         layerIsDocument ? 'document' : 'layer',
@@ -2243,6 +2284,7 @@ export class Compositor {
         size[0].toFixed(3),
         size[1].toFixed(3),
         rotation.toFixed(6),
+        layerHomography ? layerHomography.map((value) => value.toFixed(9)).join(',') : 'affine',
       ].join(':'),
     };
   }

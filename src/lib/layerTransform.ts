@@ -1,13 +1,30 @@
 import type { Document } from '@/model/Document';
-import type { Layer } from '@/model/Layer';
+import type { Layer, LayerQuad } from '@/model/Layer';
 import { createSelectionFromMask, type Selection } from '@/model/Selection';
 import type { Point, Size } from '@/model/types';
+
+import { HOMOGRAPHY_MIN_W, applyHomography } from './homography';
+import { quadTransform } from './layerQuad';
 
 export interface LayerGeometry {
   offset: Point;
   rotation: number;
   size: Size;
+  /**
+   * Optional perspective quad. When present and renderable it supersedes
+   * offset/rotation/size for every mapping below; when absent every function
+   * here takes the pre-existing affine path unchanged, arithmetic included.
+   * See `docs/adr/0012-layer-quad-transform.md`.
+   */
+  quad?: LayerQuad | null;
 }
+
+/**
+ * Where a point beyond a quad's w = 0 horizon lands. Finite (so downstream
+ * arithmetic never produces NaN) and far outside any document or layer (so every
+ * bounds test rejects it), which is exactly what "not on this layer" means.
+ */
+const OFF_QUAD_COORDINATE = -1e9;
 
 /** Raster geometry with canonical pixel dimensions distinct from display size. */
 export interface RasterLayerGeometry extends LayerGeometry {
@@ -52,6 +69,12 @@ export function rotatePointAround(point: Point, center: Point, angle: number): P
 
 /** Maps a point in displayed layer coordinates into document coordinates. */
 export function layerToDocumentPoint(layer: LayerGeometry, point: Point): Point {
+  const transform = quadTransform(layer);
+
+  if (transform) {
+    return applyHomography(transform.forward, point) ?? { x: OFF_QUAD_COORDINATE, y: OFF_QUAD_COORDINATE };
+  }
+
   const unrotated = {
     x: finiteOr(layer.offset.x, 0) + point.x,
     y: finiteOr(layer.offset.y, 0) + point.y,
@@ -62,6 +85,12 @@ export function layerToDocumentPoint(layer: LayerGeometry, point: Point): Point 
 
 /** Maps a document point back into displayed layer coordinates. */
 export function documentToLayerPoint(layer: LayerGeometry, point: Point): Point {
+  const transform = quadTransform(layer);
+
+  if (transform) {
+    return applyHomography(transform.inverse, point) ?? { x: OFF_QUAD_COORDINATE, y: OFF_QUAD_COORDINATE };
+  }
+
   const unrotated = rotatePointAround(point, layerRotationCenter(layer), -finiteOr(layer.rotation, 0));
 
   return {
@@ -143,6 +172,18 @@ export function layerContainsDocumentPoint(layer: LayerGeometry, point: Point, p
 }
 
 export function layerDocumentCorners(layer: LayerGeometry): [Point, Point, Point, Point] {
+  const corners = quadTransform(layer) ? layer.quad?.corners : undefined;
+
+  if (corners) {
+    // The quad IS the answer by definition; re-projecting would only add float drift.
+    return [
+      { x: corners[0].x, y: corners[0].y },
+      { x: corners[1].x, y: corners[1].y },
+      { x: corners[2].x, y: corners[2].y },
+      { x: corners[3].x, y: corners[3].y },
+    ];
+  }
+
   const width = Math.max(0, finiteOr(layer.size.w, 0));
   const height = Math.max(0, finiteOr(layer.size.h, 0));
 
@@ -214,6 +255,33 @@ export function layerSelectionToDocument(
   const minY = Math.max(0, Math.floor(Math.min(...localCorners.map((point) => point.y)) - 1));
   const maxX = Math.min(width, Math.ceil(Math.max(...localCorners.map((point) => point.x)) + 1));
   const maxY = Math.min(height, Math.ceil(Math.max(...localCorners.map((point) => point.y)) + 1));
+  const transform = quadTransform(layer);
+
+  if (transform) {
+    // Projective branch: one solve outside the loop, three multiply-adds and a
+    // divide inside it. Fragments past the horizon stay zero.
+    const m = transform.inverse;
+
+    for (let y = minY; y < maxY; y += 1) {
+      const documentY = y + 0.5;
+
+      for (let x = minX; x < maxX; x += 1) {
+        const documentX = x + 0.5;
+        const w = m[6] * documentX + m[7] * documentY + m[8];
+
+        if (w <= HOMOGRAPHY_MIN_W) {
+          continue;
+        }
+
+        const localX = (m[0] * documentX + m[1] * documentY + m[2]) / w;
+        const localY = (m[3] * documentX + m[4] * documentY + m[5]) / w;
+        data[y * width + x] = bilinearSelectionValue(selection, localX, localY);
+      }
+    }
+
+    return createSelectionFromMask(width, height, data, selection.feather);
+  }
+
   const center = layerRotationCenter(layer);
   const angle = -finiteOr(layer.rotation, 0);
   const cosine = Math.cos(angle);
@@ -267,6 +335,31 @@ export function sourceSelectionToDocument(
   const displayHeight = Math.max(0, finiteOr(layer.size.h, 0));
   const sourceScaleX = displayWidth > 0 ? sourceSize.w / displayWidth : 0;
   const sourceScaleY = displayHeight > 0 ? sourceSize.h / displayHeight : 0;
+  const transform = quadTransform(layer);
+
+  if (transform) {
+    const m = transform.inverse;
+
+    for (let y = minY; y < maxY; y += 1) {
+      const documentY = y + 0.5;
+
+      for (let x = minX; x < maxX; x += 1) {
+        const documentX = x + 0.5;
+        const w = m[6] * documentX + m[7] * documentY + m[8];
+
+        if (w <= HOMOGRAPHY_MIN_W) {
+          continue;
+        }
+
+        const localX = (m[0] * documentX + m[1] * documentY + m[2]) / w;
+        const localY = (m[3] * documentX + m[4] * documentY + m[5]) / w;
+        data[y * width + x] = bilinearSelectionValue(selection, localX * sourceScaleX, localY * sourceScaleY);
+      }
+    }
+
+    return createSelectionFromMask(width, height, data, selection.feather);
+  }
+
   const center = layerRotationCenter(layer);
   const angle = -finiteOr(layer.rotation, 0);
   const cosine = Math.cos(angle);
@@ -309,6 +402,34 @@ export function documentSelectionToSource(selection: Selection, layer: RasterLay
   const displayHeight = Math.max(0, finiteOr(layer.size.h, 0));
   const displayScaleX = sourceSize.w > 0 ? displayWidth / sourceSize.w : 0;
   const displayScaleY = sourceSize.h > 0 ? displayHeight / sourceSize.h : 0;
+  const transform = quadTransform(layer);
+
+  if (transform) {
+    // Forward map here: each source texel asks where it lands in the document.
+    const m = transform.forward;
+
+    for (let y = 0; y < height; y += 1) {
+      const localY = (y + 0.5) * displayScaleY;
+
+      for (let x = 0; x < width; x += 1) {
+        const localX = (x + 0.5) * displayScaleX;
+        const w = m[6] * localX + m[7] * localY + m[8];
+
+        if (w <= HOMOGRAPHY_MIN_W) {
+          continue;
+        }
+
+        data[y * width + x] = bilinearSelectionValue(
+          selection,
+          (m[0] * localX + m[1] * localY + m[2]) / w,
+          (m[3] * localX + m[4] * localY + m[5]) / w,
+        );
+      }
+    }
+
+    return createSelectionFromMask(width, height, data, selection.feather);
+  }
+
   const center = layerRotationCenter(layer);
   const angle = finiteOr(layer.rotation, 0);
   const cosine = Math.cos(angle);
