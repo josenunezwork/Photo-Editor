@@ -6167,7 +6167,18 @@ CHANGELOG/PLAN closeout. Owner verification (full vitest, Playwright, builds, ca
 recording with a live key) happens after close.
 
 **Lanes** (work orders in `.codex/`):
-- ⬜ **A — agent-parity gate** (S): `agentCommandParityDecisions.ts` (every one of the 407
+- ✅ **A — agent-parity gate** (S; landed 2026-08-05, merge `7646e9e`, Opus implementor):
+  407 decisions shipped — **138 agent-run / 185 reviewed-local / 84 manual-only, zero
+  unclassified** — over 138 hand-audited reachability rows validated by a bidirectional
+  registry-closure rule the implementer added beyond the spec's three (recorded deviation);
+  that reverse direction caught two of its own initial misclassifications (`hue-saturation`
+  and `selective-color` default params via `numberArray(...)`, so `AGENT_EFFECT_OPS_V1` holds
+  49 ops not 51 — both now `reviewed-local`). `lens-correction` resolved to an explicit
+  `agent-run` decision with a named regression test. Optional `docs/generated/agent-parity.md`
+  dropped (a generated doc unprovable under the waiver would land in `check-docs`' link walk);
+  counts live in the gate's stdout. Both test files ship UNRUN. Lane E's four `editor.select.*`
+  flip rows sit at `agentCommandParityDecisions.ts:630-639`. Original work order follows:
+  `agentCommandParityDecisions.ts` (every one of the 407
   pinned command ids → tier + rationale; mechanical sideEffect-derived defaults, hand-audited
   reversible-edit remainder), `scripts/check-agent-parity.ts` (three rules: no undecided id, no
   agent-run without a typed reachability row, no reachable id tiered below agent-run — the
