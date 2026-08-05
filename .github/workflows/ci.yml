@@ -45,6 +45,9 @@ jobs:
       - name: Validate UI copy/token contract
         run: npm run ui:contract:check
 
+      - name: Validate agent-command parity
+        run: npm run agent:parity:check
+
       - name: Validate hosted control-plane wiring
         run: npm run hosted:check
 
