@@ -170,6 +170,12 @@ project's snapshot documents and metadata are uploaded, never your recents, anal
 
 ### Opening files and folders
 
+- Direct image open, place, and folder ingest currently support browser-decoded PNG, JPEG, and WebP.
+  Camera RAW containers such as CR2, NEF, ARW, and DNG remain unsupported. A decoder was technically
+  qualified, but it is not included in the app until its modified LibRaw binary has a
+  distribution-cleared corresponding-source build. Direct **Open** or **Place as Layer…** cannot import
+  these files; project file and folder controls reject or ignore them before ingest. The app does not
+  silently open an embedded JPEG while claiming the RAW itself was decoded.
 - **Open File** accepts more than one file at once. Selecting several supported images opens each in its
   own tab (bounded by the live-tab limit described under **Document Tabs**).
 - **Open Folder…** (also in the **File** menu, command id `editor.file.open-folder`) imports every
@@ -254,6 +260,9 @@ analytics counters are **never uploaded**, even for a project you have opted int
 You can fill a project with a whole shoot at once, and doing so **never opens a document tab** — every file
 lands as a project document, the editor stays where it is, and the GPU compositor is not touched. There are
 three ways to add:
+
+PNG, JPEG, and WebP are accepted; project pickers and folder scans do not admit camera RAW until a
+distribution-cleared decoder ships.
 
 - **Add files…** (project detail header) opens the file picker; select one or many supported images.
 - **Add folder…** (project detail header) adds every supported image in a folder. Like **Open Folder…**,

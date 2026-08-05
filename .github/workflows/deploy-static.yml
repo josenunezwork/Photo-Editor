@@ -53,6 +53,9 @@ jobs:
       - name: Build the offline-first client
         run: npm run build
 
+      - name: Enforce JavaScript and approved-WASM artifact budgets
+        run: npx vite-node scripts/check-bundle-budget.ts
+
       - name: Inspect standalone client privacy boundary
         run: npm run privacy:inspect:dist
 

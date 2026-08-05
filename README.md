@@ -342,6 +342,9 @@ estimated working-set size, so regressions are visible while you edit.
 - **Import / export** — open/place/paste PNG/JPEG/WebP; round-trip the native `.gimpshop` archive with source geometry,
   profiles, provenance, and editor-only state; exchange layered OpenRaster and common-subset PSD with visible warnings;
   or use appearance-first flattened OpenRaster and queued PNG/JPEG/WebP web exports when exact rendering matters most.
+  Camera RAW containers such as CR2, NEF, ARW, and DNG are not currently shipped as supported formats: a technically
+  qualified decoder candidate is not included until its modified LibRaw binary has a distribution-cleared
+  corresponding-source build.
 - **Installable PWA** — add it to your dock/home screen and it runs **fully offline**.
 
 ## Install as an app (PWA)

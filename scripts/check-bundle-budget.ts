@@ -1,5 +1,6 @@
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { basename, resolve } from 'node:path';
+import { basename, relative, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 
 // Bundle-size budget over the STANDALONE production build's JavaScript.
@@ -41,6 +42,32 @@ const KB = 1000;
 export const ENTRY_GZIP_BUDGET_BYTES = 340 * KB;
 export const BOOT_GZIP_BUDGET_BYTES = 520 * KB;
 export const TOTAL_JS_GZIP_BUDGET_BYTES = 1050 * KB;
+// WASM is measured separately from JavaScript so a binary cannot hide outside
+// every gate. The current standalone baseline is LiteRT's four browser-selected
+// runtimes: 37,765,995 bytes raw / 11,458,499 bytes gzip. These fences leave
+// roughly 2% / 3% routine packaging headroom without pretending that splitting
+// or lazy loading makes the bytes disappear.
+export const TOTAL_WASM_RAW_BUDGET_BYTES = 38_500 * KB;
+export const TOTAL_WASM_GZIP_BUDGET_BYTES = 11_800 * KB;
+// ADR 0011's qualification candidate is not distribution-cleared. Any emitted
+// decoder artifact under raw-wasm/ therefore fails closed until a separately
+// reviewed, notice-corrected prebuilt artifact justifies non-zero budgets.
+export const RAW_WASM_RAW_BUDGET_BYTES = 0;
+export const RAW_WASM_GZIP_BUDGET_BYTES = 0;
+// Path + digest allowlist for every WASM binary the product is permitted to
+// distribute today. Size budgets catch growth; this manifest catches a small,
+// renamed, or path-unclassified binary that would otherwise fit beneath them.
+// Update only with the licence/provenance review for that exact prebuilt file.
+export const APPROVED_WASM_ARTIFACTS = {
+  'litert-wasm/litert_wasm_compat_internal.wasm':
+    '5255c8ad06eabdbd2522cdebf6b22fc10faf74625c23a49b9e072570cd1fa41c',
+  'litert-wasm/litert_wasm_internal.wasm':
+    '7280cf4471774867e385e6c3cd53e2b45e2975b80fea338fff4ef359b0865614',
+  'litert-wasm/litert_wasm_jspi_internal.wasm':
+    'a103e14db26cdbda9ba1a93633e59f3bf604d082fa7ab0c30ca730838e3faa69',
+  'litert-wasm/litert_wasm_threaded_internal.wasm':
+    'b5e54eca10f043497edf9a02186332707cae260c550d7ea22b2cae55669596cf',
+} as const satisfies Readonly<Record<string, string>>;
 // NOT the whole of src/lib/automation: canvas pixel ops and the command
 // manifest legitimately keep `agent/`, `core/`, `spatial/`, and the two small
 // recipe plumbing files (`executionGate`, `editorCommands`) in entry — that is
@@ -85,7 +112,96 @@ export interface BundleBudget {
   forbiddenEntrySourcePrefixes: readonly string[];
 }
 
+export interface WasmArtifactSize {
+  rawBytes: number;
+  gzipBytes: number;
+  sha256: string;
+}
+
+export interface WasmReport {
+  /** Paths relative to dist/, using forward slashes. */
+  files: Record<string, WasmArtifactSize>;
+}
+
+export interface WasmBudget {
+  totalRawBytes: number;
+  totalGzipBytes: number;
+  rawDecoderRawBytes: number;
+  rawDecoderGzipBytes: number;
+  approvedArtifacts: Readonly<Record<string, string>>;
+}
+
 const kb = (bytes: number): string => `${(bytes / KB).toFixed(2)} kB`;
+
+/** RAW decoder artifacts use a dedicated root so precache and budget policy do not depend on hashes. */
+export function isRawDecoderWasmPath(path: string): boolean {
+  const normalized = path.replace(/\\/g, '/').replace(/^\.\//, '');
+  return normalized.startsWith('raw-wasm/') || normalized.includes('/raw-wasm/');
+}
+
+/** Pure WASM budget evaluation, independent from the JavaScript chunk graph. */
+export function evaluateWasmBudget(report: WasmReport, budget: WasmBudget): string[] {
+  const entries = Object.entries(report.files);
+  if (entries.length === 0) {
+    return ['No WebAssembly artifacts were found in dist — did the complete production build run?'];
+  }
+
+  const totalRaw = entries.reduce((sum, [, size]) => sum + size.rawBytes, 0);
+  const totalGzip = entries.reduce((sum, [, size]) => sum + size.gzipBytes, 0);
+  const rawDecoderEntries = entries.filter(([path]) => isRawDecoderWasmPath(path));
+  const rawDecoderRaw = rawDecoderEntries.reduce((sum, [, size]) => sum + size.rawBytes, 0);
+  const rawDecoderGzip = rawDecoderEntries.reduce((sum, [, size]) => sum + size.gzipBytes, 0);
+  const errors: string[] = [];
+
+  for (const [path, size] of entries) {
+    const expectedDigest = budget.approvedArtifacts[path];
+    if (expectedDigest === undefined) {
+      errors.push(
+        `Unapproved WebAssembly artifact ${path} (${kb(size.rawBytes)} raw, SHA-256 ${size.sha256}).`,
+      );
+    } else if (size.sha256 !== expectedDigest) {
+      errors.push(
+        `Approved WebAssembly path ${path} has SHA-256 ${size.sha256}, expected ${expectedDigest}.`,
+      );
+    }
+  }
+  for (const path of Object.keys(budget.approvedArtifacts)) {
+    if (report.files[path] === undefined) {
+      errors.push(`Approved WebAssembly artifact ${path} is missing from dist.`);
+    }
+  }
+
+  if (totalRaw > budget.totalRawBytes) {
+    errors.push(
+      `Total WebAssembly is ${kb(totalRaw)} raw across ${entries.length.toString()} files, over the ${kb(
+        budget.totalRawBytes,
+      )} budget by ${kb(totalRaw - budget.totalRawBytes)}.`,
+    );
+  }
+  if (totalGzip > budget.totalGzipBytes) {
+    errors.push(
+      `Total WebAssembly is ${kb(totalGzip)} gzip across ${entries.length.toString()} files, over the ${kb(
+        budget.totalGzipBytes,
+      )} budget by ${kb(totalGzip - budget.totalGzipBytes)}.`,
+    );
+  }
+  if (rawDecoderRaw > budget.rawDecoderRawBytes) {
+    errors.push(
+      `RAW decoder WebAssembly is ${kb(rawDecoderRaw)} raw across ${rawDecoderEntries.length.toString()} files, over the ${kb(
+        budget.rawDecoderRawBytes,
+      )} budget. First: ${rawDecoderEntries[0]?.[0] ?? 'unknown'}.`,
+    );
+  }
+  if (rawDecoderGzip > budget.rawDecoderGzipBytes) {
+    errors.push(
+      `RAW decoder WebAssembly is ${kb(rawDecoderGzip)} gzip across ${rawDecoderEntries.length.toString()} files, over the ${kb(
+        budget.rawDecoderGzipBytes,
+      )} budget.`,
+    );
+  }
+
+  return errors;
+}
 
 /**
  * Pure budget evaluation: given the gzip sizes of each JS chunk and which one
@@ -188,6 +304,27 @@ function readBundleReport(dist: string): BundleReport {
   return { entryChunk, chunkGzipBytes, bootChunks, entrySources };
 }
 
+function readWasmReport(dist: string): WasmReport {
+  const files: Record<string, WasmArtifactSize> = {};
+  const visit = (directory: string): void => {
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      const absolute = resolve(directory, entry.name);
+      if (entry.isDirectory()) {
+        visit(absolute);
+      } else if (entry.isFile() && entry.name.endsWith('.wasm')) {
+        const bytes = readFileSync(absolute);
+        files[relative(dist, absolute).replace(/\\/g, '/')] = {
+          rawBytes: bytes.byteLength,
+          gzipBytes: gzipSync(bytes).byteLength,
+          sha256: createHash('sha256').update(bytes).digest('hex'),
+        };
+      }
+    }
+  };
+  visit(dist);
+  return { files };
+}
+
 function run(): void {
   const dist = resolve(import.meta.dirname, '..', 'dist');
   if (!existsSync(dist)) {
@@ -201,12 +338,26 @@ function run(): void {
       totalGzipBytes: TOTAL_JS_GZIP_BUDGET_BYTES,
       forbiddenEntrySourcePrefixes: ENTRY_FORBIDDEN_SOURCE_PREFIXES,
     };
-    const errors = evaluateBundleBudget(report, budget);
+    const wasmReport = readWasmReport(dist);
+    const wasmBudget: WasmBudget = {
+      totalRawBytes: TOTAL_WASM_RAW_BUDGET_BYTES,
+      totalGzipBytes: TOTAL_WASM_GZIP_BUDGET_BYTES,
+      rawDecoderRawBytes: RAW_WASM_RAW_BUDGET_BYTES,
+      rawDecoderGzipBytes: RAW_WASM_GZIP_BUDGET_BYTES,
+      approvedArtifacts: APPROVED_WASM_ARTIFACTS,
+    };
+    const errors = [
+      ...evaluateBundleBudget(report, budget),
+      ...evaluateWasmBudget(wasmReport, wasmBudget),
+    ];
     const total = Object.values(report.chunkGzipBytes).reduce((sum, bytes) => sum + bytes, 0);
     const boot = report.bootChunks.reduce(
       (sum, name) => sum + (report.chunkGzipBytes[name] ?? 0),
       0,
     );
+    const wasmEntries = Object.entries(wasmReport.files);
+    const wasmRaw = wasmEntries.reduce((sum, [, size]) => sum + size.rawBytes, 0);
+    const wasmGzip = wasmEntries.reduce((sum, [, size]) => sum + size.gzipBytes, 0);
 
     if (errors.length > 0) {
       console.error('Bundle-size budget exceeded:');
@@ -220,6 +371,13 @@ function run(): void {
           ' or ',
         )}. Split code or, if intentional, change the constants in scripts/check-bundle-budget.ts with justification.`,
       );
+      console.error(
+        `WASM budgets: total <= ${kb(TOTAL_WASM_RAW_BUDGET_BYTES)} raw / ${kb(
+          TOTAL_WASM_GZIP_BUDGET_BYTES,
+        )} gzip; raw-wasm <= ${kb(RAW_WASM_RAW_BUDGET_BYTES)} raw / ${kb(
+          RAW_WASM_GZIP_BUDGET_BYTES,
+        )} gzip; every WASM path and SHA-256 must match APPROVED_WASM_ARTIFACTS.`,
+      );
       process.exitCode = 1;
     } else {
       console.log(
@@ -228,6 +386,11 @@ function run(): void {
         )}, boot ${kb(boot)}, total ${kb(total)} gzip (budgets ${kb(ENTRY_GZIP_BUDGET_BYTES)} / ${kb(
           BOOT_GZIP_BUDGET_BYTES,
         )} / ${kb(TOTAL_JS_GZIP_BUDGET_BYTES)}); shape guard clean.`,
+      );
+      console.log(
+        `WASM budget OK: ${kb(wasmRaw)} raw / ${kb(wasmGzip)} gzip across ${wasmEntries.length.toString()} files (budgets ${kb(
+          TOTAL_WASM_RAW_BUDGET_BYTES,
+        )} raw / ${kb(TOTAL_WASM_GZIP_BUDGET_BYTES)} gzip); approved path/hash allowlist clean; raw-wasm 0 files / 0.00 kB.`,
       );
     }
   }

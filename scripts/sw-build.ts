@@ -68,10 +68,20 @@ export function buildPrecacheManifest(assetPaths: readonly string[]): string {
     // The shell entries are added explicitly below; skip any stray copies so
     // they are never duplicated or double-sorted into the asset tail.
     if (!normalized || normalized === 'index.html') continue;
+    // ADR 0011 reserves raw-wasm/ for a specialist decoder fetched only when
+    // a person opens RAW. Do not charge every offline install for it. The
+    // service worker's existing same-origin GET path runtime-caches it after
+    // first use. The dedicated segment keeps the policy stable across hashes.
+    if (isOnDemandRawDecoderAssetPath(normalized)) continue;
     assets.add(`./${normalized}`);
   }
   const list = ['./', './index.html', ...[...assets].sort()];
   return `${JSON.stringify(list, null, 2)}\n`;
+}
+
+export function isOnDemandRawDecoderAssetPath(path: string): boolean {
+  const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
+  return normalized.startsWith('raw-wasm/') || normalized.includes('/raw-wasm/');
 }
 
 /**
@@ -80,7 +90,8 @@ export function buildPrecacheManifest(assetPaths: readonly string[]): string {
  * `assets/`; LiteRT's browser-selected WASM runtime is deliberately copied to
  * the stable same-origin `litert-wasm/` directory. Keeping both roots explicit
  * prevents an unrelated public file from silently becoming install-time cache
- * surface.
+ * surface. Any future `raw-wasm/` decoder path is filtered by
+ * `buildPrecacheManifest` and remains on-demand per ADR 0011.
  */
 export function standalonePrecachePaths(
   assetPaths: readonly string[],

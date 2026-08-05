@@ -1,11 +1,12 @@
 # ADR 0011: RAW Ingest Through Decoder-Only Prebuilt WASM
 
-- **Status:** Accepted (decoder distribution gate open)
+- **Status:** Accepted for qualification; distribution blocked
 - **Date:** 2026-08-04
 - **Decision owners:** GIMPshop Web maintainers (owner-authorized guardrail amendment)
 - **Scope:** Local, client-side decoding of image formats that browsers cannot decode natively.
-  This ADR does not authorize WASM for existing editor operations, a native dependency, a backend,
-  or a Rust/C toolchain in the repository build.
+  This ADR does not expand the existing reviewed, prebuilt LiteRT local-segmentation runtime or
+  authorize another non-decoder WASM use, a native dependency, a backend, or a Rust/C toolchain in
+  the repository build.
 
 ## Context
 
@@ -26,10 +27,12 @@ is lazy, Worker-hosted, prebuilt, measured, and licence-compatible.
 
 ### Amend the guardrail narrowly
 
-WASM is permitted only when it decodes an image format unavailable through the browser's native
-codecs. The decoder must be loaded behind the RAW branch, run in a dedicated Web Worker, and enter the
-application as a prebuilt artefact. The normal `npm run build` and CI path must not install or invoke
-Emscripten, Rust, Cargo, `wasm-pack`, a C/C++ compiler, or another native toolchain.
+The already-reviewed, prebuilt LiteRT local-segmentation runtime is grandfathered as the sole existing
+non-decoder exception; this ADR neither expands nor changes it. Beyond that exact runtime, new WASM is
+permitted only when it decodes an image format unavailable through the browser's native codecs. The
+decoder must be loaded behind the RAW branch, run in a dedicated Web Worker, and enter the application
+as a prebuilt artefact. The normal `npm run build` and CI path must not install or invoke Emscripten,
+Rust, Cargo, `wasm-pack`, a C/C++ compiler, or another native toolchain.
 
 This is not authority to port flood fill, histogram work, PackBits, compositing, adjustments, filters,
 or other existing code to WASM. Any other WASM use requires a separate owner decision and ADR. The
@@ -41,7 +44,8 @@ The selected candidate is the exact npm release `@colorhythm/libraw-wasm@1.1.1`,
 Emscripten build of LibRaw 0.22.1. Its source is upstream tag `v1.1.1` at commit
 `9b0f59a5e0f6d3d12a8f6fa594015ef4f30a6e95`; the published npm integrity is
 `sha512-OxqXLhDurX/sM4KL/rR71zjuH0VHBUWCOJ71tLiIxy3ATbIS2KM/8RixT0Gc3RygcsS1T8SXnzdipPqWYSjt9A==`.
-The sole runtime dependency resolves to the exact MIT-licensed `typed-cstruct@0.10.2` in the lockfile.
+The sole runtime dependency resolved to the exact MIT-licensed `typed-cstruct@0.10.2` in the ignored
+qualification spike's lockfile.
 The package exposes the inputs needed by this lane: embedded
 thumbnails, processed 16-bit output, as-shot multipliers, black/white-level data, camera matrices,
 orientation, and active/stored geometry. Its single-threaded runtime is suitable for ownership by the
@@ -59,8 +63,8 @@ The package omits optional zlib, external libjpeg, and LCMS integrations. That k
 and the licence surface narrow, but some compressed DNG variants or profile-driven paths may be
 unsupported. The implementation must feature-detect by actually opening each input, surface the
 specific decode failure, and retain an embedded JPEG preview as the visible fallback when one exists.
-The committed DNG and proprietary fixtures are an admission test, not a claim that every RAW variant
-works.
+Future committed DNG and proprietary fixtures would be admission tests, not a claim that every RAW
+variant works.
 
 ### Licence gate
 
@@ -77,13 +81,20 @@ source to remain obtainable under CDDL, the licence and existing notices to be p
 modification's contributor to be identified.
 
 The npm tarball includes the wrapper's MIT licence plus `LibRaw/COPYRIGHT`, `LibRaw/LICENSE.CDDL`, and
-`LibRaw/LICENSE.LGPL`, and the exact source/build script is available at the pinned upstream commit.
-However, the appended source does not itself contain the contributor-identification notice required
-by CDDL 3.3. The GPL gate is clear, but **this artefact is not cleared for project distribution until
-that notice/source obligation is resolved with the package author or qualified distribution review**.
-E1 may qualify the decoder without shipping it; E2 must either record the resolved notice/source path
-and ship it in the third-party inventory, or conclude that RAW ingest should not ship. This is a
-distribution gate, not a relicensing of LibRaw.
+`LibRaw/LICENSE.LGPL`, but excludes the build script, modified source form, and LibRaw source tree.
+The exact source is available at the pinned wrapper commit and LibRaw submodule commit
+`b860248a89d9082b8e0a1e202e516f46af9adb29`, but the appended source does not itself contain the
+contributor-identification notice required by CDDL 3.3. The GPL gate is clear, but **this artefact is
+not cleared for project distribution**.
+
+Technical qualification may occur only outside a deployed build. No package dependency, import, or
+emitted decoder artefact may merge to `main` while this gate is open because a green main build is
+automatically published by `.github/workflows/deploy.yml`. Shipping requires either a corrected
+upstream release or a fresh downstream prebuilt binary produced outside this repository's normal build
+from a notice-corrected corresponding-source bundle. That bundle must preserve the wrapper MIT and
+LibRaw notices, identify the downstream contributor and change date, pin both source commits and the
+external toolchain, and publish immutable source and binary hashes plus a retrievable source URL. This
+is a distribution gate, not a relicensing of LibRaw.
 
 If a later required format can only be supported by a GPL decoder or GPL demosaic pack, implementation
 stops for an owner decision. It must not be added under this ADR.
@@ -155,22 +166,23 @@ ordinary JavaScript build less reproducible, and widens CI and contributor prere
 decision may document a manual reproducible rebuild of a vendored artefact, but it must remain outside
 the normal build and requires its own review.
 
-## Consequences
+## Conditional Consequences After the Gate Closes
 
 ### Positive
 
-- Camera RAW ingest can remain fully client-side and work offline after the decoder's first use.
-- Decode CPU and WASM memory stay off the UI thread.
-- The application gets a small, explicit LibRaw surface without exposing decoder-specific types beyond
+- Camera RAW ingest would remain fully client-side and work offline after the decoder's first use.
+- Decode CPU and WASM memory would stay off the UI thread.
+- The planned module would expose a small, explicit LibRaw surface without decoder-specific types beyond
   `src/lib/image/raw/`.
-- A pinned artefact, pinned fixture samples, and explicit WASM budget make decoder drift visible.
+- A pinned artefact, required fixture samples, and an explicit WASM budget would make decoder drift visible.
 - The selected distribution clears the GPL stop condition, while retaining an explicit CDDL
   notice/source gate that must close before shipment.
 
 ### Negative and risks
 
-- `@colorhythm/libraw-wasm` is new and has limited browser-specific regression history. E1 must prove
-  production Vite/Worker loading and may still conclude that shipping is unjustified.
+- `@colorhythm/libraw-wasm` is new and has limited browser-specific regression history. The isolated
+  qualification is not real-project integration proof; a compliant replacement would need the complete
+  Vite/Worker, editor, Library, and browser gates rerun.
 - The compact build deliberately lacks some optional codecs and ICC machinery. Unsupported variants
   fail clearly and may fall back to their embedded preview; they must never render an invented image.
 - Full-resolution 16-bit processing is CPU- and memory-intensive. Existing GPU, RGBA8, Library tile,
@@ -182,14 +194,59 @@ the normal build and requires its own review.
 - A decoder upgrade is not a routine dependency bump. It reopens licence, format, colour, fixture, and
   bundle review.
 
-## Rollback
+## Rollback After a Future Implementation
 
-Remove the RAW extension dispatch and dynamic import, stop emitting the decoder artefact, and retain the
-clear unsupported-format message. No project or document schema migration is required: decoded RAWs are
-ordinary local raster documents, and handle-backed Library references retain their original files.
+If a later implementation ships, rollback removes the RAW extension dispatch and dynamic import, stops
+emitting the decoder artefact, and restores the clear unsupported-format message. No project or document
+schema migration would be required: decoded RAWs would be ordinary local raster documents, and
+handle-backed Library references would retain their original files.
+
+## Qualification Outcome (2026-08-04)
+
+The exact candidate was technically viable in an ignored, non-product spike but failed the distribution
+gate, so E1/E2 application work stopped and no decoder dependency, WASM, RAW dispatch, fixture, or format
+claim was committed.
+
+- Node and a production-style Vite Worker initialized LibRaw 0.22.1 from the exact prebuilt binary.
+  Chromium ran with `crossOriginIsolated === false`, emitted no console error, and needed no pthread,
+  `SharedArrayBuffer`, Node shim, or COOP/COEP change.
+- A CC0 Canon EOS-1D X DNG produced a 255 × 255 RGB8 bitmap preview before a 644 × 644 RGB16 full
+  render. With camera white balance, linear sRGB primaries, identity gamma, auto-bright disabled, and
+  maximum adjustment disabled, the full output SHA-256 was
+  `9368ec7192d6425e0cdccac2d977bc623fd6acf87650ff65f9132eae46189753`.
+- A CC0 Canon EOS 40D sRAW2 CR2 produced a valid 367,825-byte JPEG preview before a 1944 × 1296 RGB16
+  full render. Its full output SHA-256 was
+  `7651c6a942e2f3d145de975be4c4b0c2b8f9a50f09b2948c938ad35f8ed75d65`.
+- Fixture inputs came from raw.pixls.us under its CC0 submission terms: [Canon EOS-1D X DNG, ID
+  6584](https://raw.pixls.us/getfile.php/6584/nice/Canon%20-%20EOS-1D%20X%20-%201:1.dng), input
+  SHA-256 `0c07c60ceda8e724534ed24ae56ec73f6040a3c9040127fcba7dc3305e59396b`; and [Canon EOS
+  40D sRAW2 CR2, ID
+  2102](https://raw.pixls.us/getfile.php/2102/nice/Canon%20-%20EOS%2040D%20-%20sRAW2%20(sRAW)%20(3:2).CR2),
+  input SHA-256 `ba644e7dd2abe74eca260e67f0206ff113bf0f62e710f8130611e964d6be5bf1`. The ignored spike
+  is not durable fixture evidence; a future implementation must commit provenance beside admitted fixtures.
+- The spike proved two adapter requirements: construct `LibRaw` only after the custom WASM payload has
+  initialized, and decode JPEG preview dimensions from the JPEG itself because LibRaw reports zeroes in
+  that descriptor. Bitmap previews need their own RGB8 path. Setting `no_auto_bright = 0` changed the
+  DNG output by roughly 2.86×, confirming that the explicit neutral colour policy is material.
+- Licence review then traced the binary to wrapper functions appended into LibRaw source without the
+  required contributor notice and confirmed that the npm tarball omits the corresponding modified
+  source/build script. Adding a notice beside the already-built binary would not provide clean build
+  provenance. A notice-corrected source bundle and fresh external rebuild are therefore prerequisites.
+
+No GIMPshop Web open/place flow, Library folder ingest, committed decoder fixture, side-by-side camera-JPEG
+colour acceptance, or deployed behavior was tested or claimed. Those acceptance gates remain future work
+after distribution clearance.
+
+The independent safe part of E2 remains useful: the bundle gate now measures every emitted `.wasm`
+recursively, allows only the exact reviewed LiteRT paths and SHA-256 digests, and holds the `raw-wasm/`
+budget at zero. Both deployment workflows rerun that gate. The service-worker manifest excludes the
+dedicated future decoder path from install-time precache; after a future compliant artifact is approved,
+its build must emit under that path so the existing same-origin GET handler caches it only on first use.
 
 ## Evidence Required Before Shipment
 
+- A corrected upstream release or notice-corrected external rebuild with immutable corresponding source,
+  contributor/change notice, toolchain provenance, retrievable source URL, and reviewed binary hash.
 - Exact-package licence and notice verification.
 - Worker decode of committed CC0 DNG and proprietary RAW fixtures with pinned dimensions and sampled
   16-bit linear pixel values.

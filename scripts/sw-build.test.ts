@@ -1,7 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { buildPrecacheManifest, deriveCacheVersion, rewriteServiceWorkerVersion, standalonePrecachePaths } from './sw-build';
+import {
+  buildPrecacheManifest,
+  deriveCacheVersion,
+  isOnDemandRawDecoderAssetPath,
+  rewriteServiceWorkerVersion,
+  standalonePrecachePaths,
+} from './sw-build';
 
 const SAMPLE = [
   '/* header comment */',
@@ -116,6 +122,24 @@ describe('buildPrecacheManifest', () => {
 
   it('handles an empty asset list (shell only)', () => {
     expect(JSON.parse(buildPrecacheManifest([]))).toEqual(['./', './index.html']);
+  });
+
+  it('keeps a future RAW decoder on demand while retaining unrelated WASM', () => {
+    const list = JSON.parse(
+      buildPrecacheManifest([
+        'assets/app.js',
+        'assets/raw-wasm/libraw-hash.wasm',
+        'litert-wasm/litert_wasm_internal.wasm',
+      ]),
+    ) as string[];
+    expect(list).not.toContain('./assets/raw-wasm/libraw-hash.wasm');
+    expect(list).toContain('./litert-wasm/litert_wasm_internal.wasm');
+  });
+
+  it('matches only the dedicated RAW decoder path segment', () => {
+    expect(isOnDemandRawDecoderAssetPath('raw-wasm/libraw.wasm')).toBe(true);
+    expect(isOnDemandRawDecoderAssetPath('assets/raw-wasm/libraw.wasm')).toBe(true);
+    expect(isOnDemandRawDecoderAssetPath('assets/raw-wasm-compat.wasm')).toBe(false);
   });
 });
 
