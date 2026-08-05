@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { relative, resolve } from 'node:path';
+import { relative, resolve, sep } from 'node:path';
 
 import { automationAgentKit, automationManifestPayload } from '../src/lib/automation/agent/agentKit';
 
@@ -55,7 +55,14 @@ try {
   // module graph as its explicit regeneration command.
   const planningContractRelativePath = 'validation/planning-contract-report.json';
   expectedPaths.add(planningContractRelativePath);
-  const planningContractCheck = spawnSync('npm', ['run', 'automation:planning-contracts', '--', '--check'], { cwd: root, encoding: 'utf8' });
+  // Invoke vite-node directly with the env var set programmatically: the npm
+  // script's POSIX env-prefix (and a shell-less `npm` spawn) cannot run on
+  // Windows, while this form is behavior-identical on POSIX CI.
+  const planningContractCheck = spawnSync(
+    'npx',
+    ['vite-node', 'scripts/evaluate-planning-contracts.ts', '--check'],
+    { cwd: root, encoding: 'utf8', shell: true, env: { ...process.env, PLANNING_CONTRACT_CLI: '1' } },
+  );
   if (planningContractCheck.status !== 0) {
     errors.push((planningContractCheck.stderr || planningContractCheck.stdout || 'Planning contract report parity check failed.').trim());
   }
@@ -72,7 +79,7 @@ try {
   }
 
   for (const path of filesBelow(agentKitRoot)) {
-    const child = relative(agentKitRoot, path);
+    const child = relative(agentKitRoot, path).split(sep).join('/');
     if (!expectedPaths.has(child)) {
       errors.push('automation-agent-kit/' + child + ' is retired or unexpected.');
     }
