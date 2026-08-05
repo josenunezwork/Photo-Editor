@@ -95,6 +95,26 @@ export const ENTRY_FORBIDDEN_SOURCE_PREFIXES = [
   'src/lib/imagePyramid.',
 ] as const;
 
+// Install-precache membership guard for the standalone/PWA artifact.
+//
+// Byte budgets above measure what the build *emits*; they cannot see what the
+// service worker warms into Cache Storage at install time, which is a separate
+// and much larger cost. `CACHE_VERSION` is per-deploy and sw.js requests every
+// manifest URL with `{cache:'reload'}`, so anything listed in
+// dist/precache-manifest.json is re-downloaded by every client on every deploy
+// whether or not that client ever uses the feature.
+//
+// Two asset classes are therefore on-demand by decision, not by accident:
+//   • `raw-wasm/` — the specialist RAW decoder (ADR 0011).
+//   • `litert-wasm/` + the `.tflite` model — the LiteRT local-segmentation
+//     payload, ~54 MB raw / ~28 MB gzip behind the lazy Automation panel, which
+//     the shipped docs already describe as downloaded on first use.
+// The worker's stale-while-revalidate fetch handler still caches both after
+// their first real use, so offline-after-first-use is preserved.
+// `scripts/sw-build.ts` does the filtering; this gate proves it stayed done.
+export const PRECACHE_ON_DEMAND_PATH_SEGMENTS = ['raw-wasm/', 'litert-wasm/'] as const;
+export const PRECACHE_ON_DEMAND_EXTENSIONS = ['.tflite'] as const;
+
 export interface BundleReport {
   /** File name of the entry chunk referenced by index.html's module `<script>`. */
   entryChunk: string;
@@ -138,6 +158,27 @@ export interface WasmBudget {
   rawDecoderRawBytes: number;
   rawDecoderGzipBytes: number;
   approvedArtifacts: Readonly<Record<string, string>>;
+}
+
+export interface PrecacheReport {
+  /**
+   * True when this dist is the standalone/PWA artifact. The hosted build
+   * deletes `manifest.webmanifest` and replaces sw.js with a self-unregistering
+   * kill switch, so it has no install precache to guard.
+   */
+  offlineArtifact: boolean;
+  /**
+   * Scope-relative URLs parsed from dist/precache-manifest.json, or null when
+   * the file is absent or unreadable.
+   */
+  urls: string[] | null;
+}
+
+export interface PrecachePolicy {
+  /** Path segments whose assets must be fetched on first use, never warmed. */
+  onDemandPathSegments: readonly string[];
+  /** File extensions (lower-case, dot-prefixed) held to the same rule. */
+  onDemandExtensions: readonly string[];
 }
 
 const kb = (bytes: number): string => `${(bytes / KB).toFixed(2)} kB`;
@@ -207,6 +248,59 @@ export function evaluateWasmBudget(report: WasmReport, budget: WasmBudget): stri
         budget.rawDecoderGzipBytes,
       )} budget.`,
     );
+  }
+
+  return errors;
+}
+
+/**
+ * Pure install-precache membership evaluation. Returns human-readable
+ * violations (empty when the manifest is clean, or when this artifact has no
+ * offline worker at all).
+ */
+export function evaluatePrecacheManifest(
+  report: PrecacheReport,
+  policy: PrecachePolicy,
+): string[] {
+  // Hosted artifacts ship the cache-clearing kill switch instead of the offline
+  // worker; there is no install precache to police.
+  if (!report.offlineArtifact) return [];
+
+  if (report.urls === null) {
+    return [
+      'The standalone build emitted no readable dist/precache-manifest.json — the install-precache guard cannot run. Did vite.config.ts stop writing it?',
+    ];
+  }
+  if (report.urls.length === 0) {
+    return ['dist/precache-manifest.json is empty — the offline shell would not be cached at all.'];
+  }
+
+  const errors: string[] = [];
+  for (const shell of ['./', './index.html']) {
+    if (!report.urls.includes(shell)) {
+      errors.push(`dist/precache-manifest.json is missing the shell entry "${shell}".`);
+    }
+  }
+
+  for (const url of report.urls) {
+    const normalized = url.replace(/\\/g, '/').replace(/^\.?\/+/, '');
+    const segment = policy.onDemandPathSegments.find(
+      (candidate) => normalized.startsWith(candidate) || normalized.includes(`/${candidate}`),
+    );
+    if (segment !== undefined) {
+      errors.push(
+        `Install precache lists ${url}, but ${segment} is fetched on first use (every client re-downloads the whole manifest on every deploy). Filter it in scripts/sw-build.ts.`,
+      );
+      continue;
+    }
+    const extension = policy.onDemandExtensions.find((candidate) =>
+      normalized.toLowerCase().endsWith(candidate),
+    );
+    if (extension !== undefined) {
+      errors.push(
+        `Install precache lists ${url}, but ${extension} assets are fetched on first use (every client re-downloads the whole manifest on every deploy). Filter it in scripts/sw-build.ts.`,
+      );
+    }
   }
 
   return errors;
@@ -313,6 +407,25 @@ function readBundleReport(dist: string): BundleReport {
   return { entryChunk, chunkGzipBytes, bootChunks, entrySources };
 }
 
+function readPrecacheReport(dist: string): PrecacheReport {
+  // The hosted build deletes the web manifest and overwrites sw.js with the
+  // kill switch, so its presence is the artifact-kind discriminator.
+  const offlineArtifact = existsSync(resolve(dist, 'manifest.webmanifest'));
+  let urls: string[] | null = null;
+  const manifestPath = resolve(dist, 'precache-manifest.json');
+  if (existsSync(manifestPath)) {
+    try {
+      const parsed: unknown = JSON.parse(readFileSync(manifestPath, 'utf8'));
+      if (Array.isArray(parsed)) {
+        urls = parsed.filter((entry): entry is string => typeof entry === 'string');
+      }
+    } catch {
+      urls = null;
+    }
+  }
+  return { offlineArtifact, urls };
+}
+
 function readWasmReport(dist: string): WasmReport {
   const files: Record<string, WasmArtifactSize> = {};
   const visit = (directory: string): void => {
@@ -355,9 +468,14 @@ function run(): void {
       rawDecoderGzipBytes: RAW_WASM_GZIP_BUDGET_BYTES,
       approvedArtifacts: APPROVED_WASM_ARTIFACTS,
     };
+    const precacheReport = readPrecacheReport(dist);
     const errors = [
       ...evaluateBundleBudget(report, budget),
       ...evaluateWasmBudget(wasmReport, wasmBudget),
+      ...evaluatePrecacheManifest(precacheReport, {
+        onDemandPathSegments: PRECACHE_ON_DEMAND_PATH_SEGMENTS,
+        onDemandExtensions: PRECACHE_ON_DEMAND_EXTENSIONS,
+      }),
     ];
     const total = Object.values(report.chunkGzipBytes).reduce((sum, bytes) => sum + bytes, 0);
     const boot = report.bootChunks.reduce(
@@ -387,6 +505,14 @@ function run(): void {
           RAW_WASM_GZIP_BUDGET_BYTES,
         )} gzip; every WASM path and SHA-256 must match APPROVED_WASM_ARTIFACTS.`,
       );
+      console.error(
+        `Install precache: dist/precache-manifest.json must not list ${[
+          ...PRECACHE_ON_DEMAND_PATH_SEGMENTS,
+          ...PRECACHE_ON_DEMAND_EXTENSIONS,
+        ].join(
+          ' or ',
+        )} assets — they are fetched on first use and runtime-cached by sw.js.`,
+      );
       process.exitCode = 1;
     } else {
       console.log(
@@ -400,6 +526,14 @@ function run(): void {
         `WASM budget OK: ${kb(wasmRaw)} raw / ${kb(wasmGzip)} gzip across ${wasmEntries.length.toString()} files (budgets ${kb(
           TOTAL_WASM_RAW_BUDGET_BYTES,
         )} raw / ${kb(TOTAL_WASM_GZIP_BUDGET_BYTES)} gzip); approved path/hash allowlist clean; raw-wasm 0 files / 0.00 kB.`,
+      );
+      console.log(
+        precacheReport.offlineArtifact
+          ? `Install precache OK: ${(precacheReport.urls ?? []).length.toString()} URLs, no ${[
+              ...PRECACHE_ON_DEMAND_PATH_SEGMENTS,
+              ...PRECACHE_ON_DEMAND_EXTENSIONS,
+            ].join(' / ')} assets warmed at install.`
+          : 'Install precache: not applicable — hosted artifact ships the service-worker kill switch.',
       );
     }
   }

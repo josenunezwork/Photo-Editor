@@ -73,6 +73,10 @@ export function buildPrecacheManifest(assetPaths: readonly string[]): string {
     // service worker's existing same-origin GET path runtime-caches it after
     // first use. The dedicated segment keeps the policy stable across hashes.
     if (isOnDemandRawDecoderAssetPath(normalized)) continue;
+    // Same policy, same reason, far more bytes: the LiteRT local-segmentation
+    // runtime and its model live behind the lazy Automation panel and are what
+    // the shipped docs already describe as "downloaded on first use".
+    if (isOnDemandLocalSegmentationAssetPath(normalized)) continue;
     assets.add(`./${normalized}`);
   }
   const list = ['./', './index.html', ...[...assets].sort()];
@@ -85,13 +89,46 @@ export function isOnDemandRawDecoderAssetPath(path: string): boolean {
 }
 
 /**
+ * The local-segmentation payload: LiteRT's browser-selected WASM runtimes under
+ * the stable `litert-wasm/` root, plus the hashed `.tflite` model Vite emits
+ * into `assets/`.
+ *
+ * These are on-demand for the same reason `raw-wasm/` is, only much larger.
+ * Together they are ~54 MB raw / ~28 MB gzip — including the ~16.4 MB model and
+ * three runtime variants any given browser can never execute — behind a feature
+ * that only loads with the lazy Automation panel. Because `CACHE_VERSION` is
+ * per-deploy and the install handler requests every manifest URL with
+ * `{cache:'reload'}`, precaching them re-downloaded the whole set for every
+ * client on every deploy, whether or not that client ever ran segmentation.
+ *
+ * Dropping them from the install manifest makes behaviour match the shipped
+ * documentation (`docs/USER_GUIDE.md`, `docs/AUTOMATION.md` both promise "on
+ * first use"); the worker's stale-while-revalidate fetch handler still caches
+ * them on that first use, so segmentation keeps working offline afterwards.
+ * Matching on the path segment and the extension — never on a hash — keeps the
+ * policy stable across builds.
+ */
+export function isOnDemandLocalSegmentationAssetPath(path: string): boolean {
+  const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
+  return (
+    normalized.startsWith('litert-wasm/') ||
+    normalized.includes('/litert-wasm/') ||
+    normalized.toLowerCase().endsWith('.tflite')
+  );
+}
+
+/**
  * Return a deterministic precache manifest source list for the standalone
  * worker. Vite emits hashed imports (including the local .tflite model) under
  * `assets/`; LiteRT's browser-selected WASM runtime is deliberately copied to
  * the stable same-origin `litert-wasm/` directory. Keeping both roots explicit
  * prevents an unrelated public file from silently becoming install-time cache
- * surface. Any future `raw-wasm/` decoder path is filtered by
- * `buildPrecacheManifest` and remains on-demand per ADR 0011.
+ * surface — the caller still enumerates them so the on-demand classification
+ * happens in one place rather than at each call site.
+ *
+ * `buildPrecacheManifest` then filters the two on-demand classes back out: any
+ * future `raw-wasm/` decoder path (ADR 0011) and the LiteRT runtime + `.tflite`
+ * model. Everything else in `assets/` is install-time cache surface.
  */
 export function standalonePrecachePaths(
   assetPaths: readonly string[],
