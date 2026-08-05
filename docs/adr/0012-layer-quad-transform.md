@@ -114,6 +114,15 @@ blind to `rotation`. Quad layers inherit exactly those semantics — this ADR do
 math. The one exception is `layerBoundsToSelection`, which is *already* transform-correct via
 `layerDocumentCorners`; it becomes quad-correct for the same reason.
 
+Inheriting those semantics has to mean something visible, though, or every repositioning command
+becomes a no-op on the layers this feature exists for. The rule is: **an offset write translates the
+quad by the same delta; a size write does not touch it.** Translation commutes with a homography, so
+carrying the delta is exact rather than approximate, and it applies uniformly to Move, arrow-key
+nudge, `setLayerOffset`, align, center, anchor, fit, fill, and the agent `set-position`. The
+consequence to accept is that Fit and Fill *reposition* a warped layer without resizing it — the
+honest reading of "the quad supersedes size". Resizing a warped layer is what its corner handles are
+for, and Reset restores the affine box.
+
 ### 6. The agent surface is deliberately not extended
 
 `agentLayerTransform.ts` exposes a closed six-operation geometry DTO (`set-position`, `rotate`,
