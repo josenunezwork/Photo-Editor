@@ -1162,8 +1162,8 @@ The Inspector edits the selected layer's effect stack. Its dock badge summarizes
 effects and layer styles. Effects are non-destructive AdjustmentNode entries, so changing a parameter re-renders the
 layer without baking the result into pixels.
 
-There are **59** operations across eight categories: Tone (11), Color (13), Blur (5), Sharpen (3), Noise (4),
-Pixel (1), Stylize (14), and Distort (8). Use the registry-driven Filter and Image menus to browse the current
+There are **60** operations across eight categories: Tone (11), Color (13), Blur (5), Sharpen (3), Noise (4),
+Pixel (1), Stylize (14), and Distort (9). Use the registry-driven Filter and Image menus to browse the current
 operation labels and parameters; the count can be regenerated with `npm run stats`.
 
 Each effect has an Effect Opacity (Fade) control that blends its result with the layer beneath it, so any filter can be dialed back. The Filter and Image menus are registry-driven, so newly registered operations appear automatically.

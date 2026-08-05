@@ -165,6 +165,10 @@ const OP_SEARCH_METADATA = {
     description: 'Correct or add barrel and pincushion lens curvature with main, edge, and zoom controls.',
     keywords: ['lens', 'barrel', 'pincushion', 'distortion', 'fisheye', 'geometry', 'warp'],
   },
+  'lens-correction': {
+    description: 'Fix barrel or pincushion curvature, vignette fall-off, and colour fringing from a real lens profile.',
+    keywords: ['lens', 'correction', 'fix', 'barrel', 'pincushion', 'profile', 'de-fringe', 'defringe', 'purple fringing', 'chromatic aberration', 'vignette', 'fall-off', 'optical centre', 'photography'],
+  },
   'polar-coords': {
     description: 'Convert rectangular coordinates to polar space or unwrap polar imagery back.',
     keywords: ['wrap', 'unwrap', 'panorama', 'circle', 'distort'],
