@@ -1,0 +1,215 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  FOCUS_DECISION_SIGMA,
+  FOCUS_SHARPNESS_SIGMA,
+  focusSharpness,
+  focusStack,
+  focusStackWeights,
+} from './focusStack';
+import { MergeInputError, gaussianBlurPlane, laplacian3x3, lumaPlane } from './imagePyramid';
+import type { CarveImage } from './seamCarving';
+
+const WIDTH = 64;
+const HEIGHT = 64;
+
+function makeImage(
+  fill: (x: number, y: number) => readonly [number, number, number, number],
+  width = WIDTH,
+  height = HEIGHT,
+): CarveImage {
+  const data = new Uint8ClampedArray(width * height * 4);
+
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const [r, g, b, a] = fill(x, y);
+      const i = (y * width + x) * 4;
+      data[i] = r;
+      data[i + 1] = g;
+      data[i + 2] = b;
+      data[i + 3] = a;
+    }
+  }
+
+  return { width, height, data };
+}
+
+/** A 4px checker — fine detail that a defocus blur destroys. */
+function checker(x: number, y: number): number {
+  return (Math.floor(x / 4) + Math.floor(y / 4)) % 2 === 0 ? 40 : 210;
+}
+
+/** The same pattern seen through a defocused lens: a soft, low-contrast ramp. */
+function defocused(x: number, y: number): number {
+  return 125 + 8 * Math.sin(x / 9) * Math.cos(y / 11);
+}
+
+// Two frames of one focus bracket: FRONT is sharp on the left, BACK is sharp on the right.
+const FRONT = makeImage((x, y) => {
+  const value = x < 32 ? checker(x, y) : defocused(x, y);
+  return [value, value, value, 255];
+});
+const BACK = makeImage((x, y) => {
+  const value = x < 32 ? defocused(x, y) : checker(x, y);
+  return [value, value, value, 255];
+});
+
+/** Mean |Laplacian| over a window — a scalar stand-in for "how sharp is this region". */
+function regionSharpness(image: CarveImage, x0: number, x1: number): number {
+  const response = laplacian3x3(lumaPlane(image)).data;
+  let total = 0;
+  let count = 0;
+
+  for (let y = 8; y < image.height - 8; y += 1) {
+    for (let x = x0; x < x1; x += 1) {
+      total += Math.abs(response[y * image.width + x]);
+      count += 1;
+    }
+  }
+
+  return total / count;
+}
+
+describe('focusSharpness', () => {
+  it('scores a sharp frame far above its defocused counterpart', () => {
+    const sharp = focusSharpness(makeImage((x, y) => {
+      const value = checker(x, y);
+      return [value, value, value, 255];
+    }));
+    const soft = focusSharpness(makeImage((x, y) => {
+      const value = defocused(x, y);
+      return [value, value, value, 255];
+    }));
+
+    const mean = (values: Float32Array): number => values.reduce((sum, v) => sum + v, 0) / values.length;
+
+    expect(FOCUS_SHARPNESS_SIGMA).toBe(2);
+    expect(mean(sharp)).toBeGreaterThan(mean(soft) * 5);
+  });
+
+  it('rejects noise the way a raw Laplacian would not', () => {
+    // Single-pixel salt-and-pepper on a flat field: a raw Laplacian lights up on every
+    // speck; the sigma-2 pre-blur is what keeps it from beating real structure.
+    const noisy = makeImage((x, y) => {
+      const value = (x * 7 + y * 13) % 29 === 0 ? 255 : 128;
+      return [value, value, value, 255];
+    });
+    const rawResponse = laplacian3x3(lumaPlane(noisy)).data;
+    const logResponse = focusSharpness(noisy);
+    const peak = (values: Float32Array): number => values.reduce((max, v) => Math.max(max, Math.abs(v)), 0);
+
+    expect(peak(logResponse)).toBeLessThan(peak(rawResponse) / 4);
+  });
+});
+
+describe('focusStackWeights', () => {
+  const weights = focusStackWeights([FRONT, BACK]);
+
+  it('hands each half to the frame that is in focus there', () => {
+    expect(FOCUS_DECISION_SIGMA).toBe(4);
+
+    const at = (k: number, x: number, y: number): number => weights[k][y * WIDTH + x];
+
+    expect(at(0, 12, 32)).toBeGreaterThan(at(1, 12, 32));
+    expect(at(1, 52, 32)).toBeGreaterThan(at(0, 52, 32));
+    // The decision map is a soft selection after the sigma-4 smoothing, not a hard mask.
+    expect(at(0, 12, 32)).toBeLessThanOrEqual(1);
+    expect(at(0, 12, 32)).toBeGreaterThan(0.5);
+  });
+
+  it('breaks ties toward the lowest image index', () => {
+    const identical = focusStackWeights([FRONT, FRONT]);
+
+    expect(identical[0][32 * WIDTH + 12]).toBeGreaterThan(0.9);
+    expect(identical[1][32 * WIDTH + 12]).toBeLessThan(0.1);
+  });
+
+  it('excludes transparent pixels from the argmax and zeroes their weight', () => {
+    const holed: CarveImage = { width: WIDTH, height: HEIGHT, data: new Uint8ClampedArray(FRONT.data) };
+    for (let y = 0; y < HEIGHT; y += 1) {
+      for (let x = 0; x < 16; x += 1) {
+        holed.data[(y * WIDTH + x) * 4 + 3] = 0;
+      }
+    }
+
+    const holedWeights = focusStackWeights([holed, BACK]);
+
+    expect(holedWeights[0][32 * WIDTH + 8]).toBe(0);
+    // The other frame is the only candidate left there, so it must carry the region.
+    expect(holedWeights[1][32 * WIDTH + 8]).toBeGreaterThan(0);
+  });
+
+  it('enforces the 2..8 input bound', () => {
+    expect(() => focusStackWeights([FRONT])).toThrow(MergeInputError);
+    expect(() => focusStackWeights(Array.from({ length: 9 }, () => FRONT))).toThrow(MergeInputError);
+  });
+});
+
+describe('focusStack', () => {
+  const stacked = focusStack([FRONT, BACK]);
+
+  it('is sharp on both halves, where neither input was', () => {
+    const leftStacked = regionSharpness(stacked, 8, 28);
+    const rightStacked = regionSharpness(stacked, 36, 56);
+
+    // Each input is soft in exactly the half the other resolves.
+    expect(leftStacked).toBeGreaterThan(regionSharpness(BACK, 8, 28) * 5);
+    expect(rightStacked).toBeGreaterThan(regionSharpness(FRONT, 36, 56) * 5);
+
+    // And the recovered detail is comparable to the in-focus source, not a washed average.
+    expect(leftStacked).toBeGreaterThan(regionSharpness(FRONT, 8, 28) * 0.5);
+    expect(rightStacked).toBeGreaterThan(regionSharpness(BACK, 36, 56) * 0.5);
+  });
+
+  it('keeps opaque inputs opaque and preserves a shared transparent hole', () => {
+    expect(stacked.data[3]).toBe(255);
+
+    const hole = (base: CarveImage): CarveImage => {
+      const copy: CarveImage = { width: base.width, height: base.height, data: new Uint8ClampedArray(base.data) };
+      for (let y = 0; y < 8; y += 1) {
+        for (let x = 0; x < 8; x += 1) {
+          copy.data[(y * copy.width + x) * 4 + 3] = 0;
+        }
+      }
+      return copy;
+    };
+
+    const holed = focusStack([hole(FRONT), hole(BACK)]);
+    expect(Array.from(holed.data.slice(0, 4))).toEqual([0, 0, 0, 0]);
+    expect(holed.data[(32 * WIDTH + 32) * 4 + 3]).toBe(255);
+  });
+
+  it('is deterministic', () => {
+    const again = focusStack([FRONT, BACK]);
+    expect(Array.from(again.data)).toEqual(Array.from(stacked.data));
+  });
+
+  it('shares the blend path with exposure fusion (identical weights ⇒ plain average)', () => {
+    // Two identical frames must come back as themselves, not as a softened copy.
+    const same = focusStack([FRONT, FRONT]);
+
+    for (let p = 0; p < 12; p += 1) {
+      const i = (32 * WIDTH + 20 + p) * 4;
+      expect(Math.abs(same.data[i] - FRONT.data[i])).toBeLessThanOrEqual(2);
+    }
+  });
+
+  it('enforces the 2..8 input bound', () => {
+    expect(() => focusStack([FRONT])).toThrow(MergeInputError);
+    expect(() => focusStack(Array.from({ length: 9 }, () => FRONT))).toThrow(MergeInputError);
+  });
+});
+
+describe('gaussianBlurPlane sanity for the focus pipeline', () => {
+  it('the sigma-2 pre-blur measurably softens the checker the sharpness metric keys on', () => {
+    const luma = lumaPlane(makeImage((x, y) => {
+      const value = checker(x, y);
+      return [value, value, value, 255];
+    }));
+    const blurred = gaussianBlurPlane(luma, FOCUS_SHARPNESS_SIGMA);
+    const spread = (plane: Float32Array): number => Math.max(...plane) - Math.min(...plane);
+
+    expect(spread(blurred.data)).toBeLessThan(spread(luma.data));
+    expect(spread(blurred.data)).toBeGreaterThan(0);
+  });
+});
