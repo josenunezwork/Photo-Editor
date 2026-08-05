@@ -481,6 +481,8 @@ const DEFAULT_TOOL_OPTIONS: ToolOptionsState = {
   brushSpacing: 10,
   brushSmoothing: 0,
   symmetryMode: 'off',
+  symmetrySegments: 6,
+  symmetryMirror: false,
   cloneAligned: false,
   cloneSampleMerged: false,
   liquifyMode: 'push',

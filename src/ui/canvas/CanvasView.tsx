@@ -118,6 +118,7 @@ import { formatZoomPercent, nextZoomPercent, parseZoomPercentInput, type ZoomSte
 import {
   coverageToTextureBytes,
 } from '@/tools/paint/brush';
+import { normalizeRadialSymmetrySegments } from '@/tools/paint/symmetry';
 import { clonePreviewSourcePoint } from '@/tools/paint/clone';
 import { blobMatchesExportFormat, canonicalExportFileName, copyImageBlobToClipboard, downloadBlob, encodePixelsToBlob, uint8ArrayToArrayBuffer, type PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
@@ -2619,7 +2620,6 @@ export function CanvasView() {
     const drawSymmetryAxes = () => {
       if (
         !document ||
-        toolOptions.symmetryMode === 'off' ||
         (activeTool !== 'brush' && activeTool !== 'pencil' && activeTool !== 'eraser')
       ) {
         return;
@@ -2629,27 +2629,83 @@ export function CanvasView() {
       const documentTop = viewport.panY;
       const documentWidth = document.width * viewport.zoom;
       const documentHeight = document.height * viewport.zoom;
-      const centreX = Math.round(documentLeft + documentWidth / 2) + 0.5;
-      const centreY = Math.round(documentTop + documentHeight / 2) + 0.5;
+      const centreX = documentLeft + documentWidth / 2;
+      const centreY = documentTop + documentHeight / 2;
       const mode = toolOptions.symmetryMode;
 
       context.save();
-      context.setLineDash([6, 4]);
-      context.lineWidth = 1;
-      context.strokeStyle = 'rgba(122,168,255,0.9)';
+      context.beginPath();
+      context.rect(documentLeft, documentTop, documentWidth, documentHeight);
+      context.clip();
 
-      if (mode === 'vertical' || mode === 'both') {
+      const strokeGuide = (
+        startX: number,
+        startY: number,
+        endX: number,
+        endY: number,
+        accentAlpha = 0.72,
+        dash: readonly number[] = [6, 4],
+      ) => {
         context.beginPath();
-        context.moveTo(centreX, documentTop);
-        context.lineTo(centreX, documentTop + documentHeight);
+        context.moveTo(startX, startY);
+        context.lineTo(endX, endY);
+        context.setLineDash([...dash]);
+        context.lineWidth = 3;
+        context.strokeStyle = 'rgba(14,14,16,0.58)';
         context.stroke();
-      }
+        context.lineWidth = 1;
+        context.strokeStyle = `rgba(122,168,255,${accentAlpha.toString()})`;
+        context.stroke();
+      };
 
-      if (mode === 'horizontal' || mode === 'both') {
-        context.beginPath();
-        context.moveTo(documentLeft, centreY);
-        context.lineTo(documentLeft + documentWidth, centreY);
-        context.stroke();
+      switch (mode) {
+        case 'off':
+          break;
+        case 'vertical':
+          strokeGuide(centreX, documentTop, centreX, documentTop + documentHeight, 0.9);
+          break;
+        case 'horizontal':
+          strokeGuide(documentLeft, centreY, documentLeft + documentWidth, centreY, 0.9);
+          break;
+        case 'both':
+          strokeGuide(centreX, documentTop, centreX, documentTop + documentHeight, 0.9);
+          strokeGuide(documentLeft, centreY, documentLeft + documentWidth, centreY, 0.9);
+          break;
+        case 'radial': {
+          const segments = normalizeRadialSymmetrySegments(toolOptions.symmetrySegments);
+          if (segments <= 1) break;
+
+          const guideCount = toolOptions.symmetryMirror ? segments * 2 : segments;
+          const radius = Math.hypot(documentWidth, documentHeight);
+          for (let index = 0; index < guideCount; index += 1) {
+            const angle = -Math.PI / 2 + Math.PI * 2 * index / guideCount;
+            const secondary = toolOptions.symmetryMirror && index % 2 === 1;
+            strokeGuide(
+              centreX,
+              centreY,
+              centreX + Math.cos(angle) * radius,
+              centreY + Math.sin(angle) * radius,
+              index === 0 ? 0.9 : secondary ? 0.36 : 0.56,
+              secondary ? [2, 5] : [6, 4],
+            );
+          }
+
+          context.setLineDash([]);
+          context.beginPath();
+          context.arc(centreX, centreY, 4, 0, Math.PI * 2);
+          context.lineWidth = 3;
+          context.strokeStyle = 'rgba(14,14,16,0.7)';
+          context.stroke();
+          context.lineWidth = 1;
+          context.strokeStyle = 'rgba(122,168,255,0.9)';
+          context.stroke();
+          break;
+        }
+        default: {
+          const exhaustive: never = mode;
+          context.restore();
+          return exhaustive;
+        }
       }
 
       context.restore();
@@ -3048,7 +3104,7 @@ export function CanvasView() {
 
     frame = window.requestAnimationFrame(draw);
     return () => window.cancelAnimationFrame(frame);
-  }, [activeTool, canvasSize.dpr, canvasSize.height, canvasSize.width, document, guideDraft, interaction, lastPickedColor, selectedGuideId, showGuides, showPixelGrid, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.symmetryMode, viewport, wandPreviewSelection]);
+  }, [activeTool, canvasSize.dpr, canvasSize.height, canvasSize.width, document, guideDraft, interaction, lastPickedColor, selectedGuideId, showGuides, showPixelGrid, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, viewport, wandPreviewSelection]);
 
   const thumbnailDocumentId = document?.id ?? null;
   const thumbnailDocumentRevision = document?.revision ?? null;

@@ -73,7 +73,7 @@ import { createGradientPixels, type GradientLine } from '@/tools/paint/gradient'
 import { healRegion } from '@/tools/paint/heal';
 import { applyLiquifyDab, createLiquifyField, liquifyGridSize, type LiquifyField } from '@/tools/paint/liquify';
 import { createSmoother, flushSmoother, smoothSample } from '@/tools/paint/strokeSmoothing';
-import { mirrorSourceSamples } from '@/tools/paint/symmetry';
+import { mirrorSourceSamples, normalizeRadialSymmetrySegments } from '@/tools/paint/symmetry';
 import {
   computeWandSelection,
   createWandPreviewScheduler,
@@ -935,12 +935,17 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         target.layer,
       );
       const symmetryMode = toolOptions.symmetryMode;
+      const radialSymmetry = {
+        mirror: toolOptions.symmetryMirror,
+        segments: normalizeRadialSymmetrySegments(toolOptions.symmetrySegments),
+      };
       const mirrorStrokes = mirrorSourceSamples(
         target.layer,
         document?.width ?? target.width,
         document?.height ?? target.height,
         initialSample,
         symmetryMode,
+        radialSymmetry,
       ).map((mirrorSample) => forkBrushStroke(stroke, mirrorSample, paintOptions, document?.selection ?? null));
       strokeRef.current = {
         pointerId: event.pointerId,
@@ -951,6 +956,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         backupId,
         stroke,
         symmetryMode,
+        radialSymmetry,
         mirrorStrokes,
         smoother: createSmoother(initialSample),
         lastRaw: initialSample,
@@ -1000,6 +1006,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         document?.height ?? session.height,
         smoothed,
         session.symmetryMode,
+        session.radialSymmetry,
       );
       for (let index = 0; index < session.mirrorStrokes.length; index += 1) {
         const mirrorStroke = session.mirrorStrokes[index];
@@ -1055,6 +1062,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           document?.height ?? session.height,
           flushSample,
           session.symmetryMode,
+          session.radialSymmetry,
         );
         for (let index = 0; index < session.mirrorStrokes.length; index += 1) {
           const mirrorStroke = session.mirrorStrokes[index];

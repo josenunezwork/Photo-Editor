@@ -16,6 +16,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Added
 
+- **Radial-N symmetry painting** — Brush, Pencil, and Eraser can now repeat one stroke through 2–16
+  rotations around the document center, with an optional mirrored mandala style. The options bar
+  keeps the segment/style setup, the canvas shows a bounded radial guide, and the complete radial
+  stroke remains one History command with spacing preserved in document space.
 - **Live magic wand tolerance preview** — moving the pointer over the canvas now shows a provisional,
   lower-emphasis selection outline using the current tolerance, contiguous/global scope, connectivity,
   merged/layer source, antialiasing, and feather settings. The default-on Tool Options toggle can hide

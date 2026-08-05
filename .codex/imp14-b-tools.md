@@ -73,6 +73,24 @@ Design notes:
   every caller, and extend `symmetry.test.ts` with rotational cases including odd/even N,
   N=2 (which must equal the existing 180° case), and centre-pixel behavior at odd document sizes.
 
+> **DEVIATION (implementation, 2026-08-04):** B2 keeps the string `SymmetryMode` and adds separate
+> `symmetrySegments`/`symmetryMirror` fields, but the repository's tool options are session-only
+> Zustand state, not project-serialized or reload-persisted; radial settings follow that existing
+> contract, as B1 already recorded. The four nominal ownership files also cannot carry the canonical
+> type/defaults, fixed pointer-session snapshot, or existing symmetry guide, so B2 necessarily adds
+> supporting edits in `EditorValueTypes.ts`, the tool-option defaults/tests in `editorStore.ts` and
+> `workspaceSlice.ts`, `interactionTypes.ts`, and `CanvasView.tsx` without touching Lane D layer
+> selection. Finally, “excluding the original” means excluding the identity transform slot, not
+> coordinate-deduplicating symmetry fixed points: the pre-B2 centre-axis tests retained coincident
+> reflection slots, and `useCanvasInteraction` advances the sibling strokes by stable array index.
+> Dropping coincident coordinates would change cardinality when a drag crosses the centre or an axis
+> and misroute later samples, so radial retains deterministic transform slots for the whole stroke.
+> Full acceptance also exposed a pre-existing race in the hosted lease-expiry Playwright fixture:
+> Supabase can replace its auth generation while the first mocked claim is in flight, so an aborted
+> short claim used to make the replacement startup claim receive the long recovery lease. B2 changes
+> only that test fixture to keep all startup claims short and reserve the long lease for the explicit
+> Retry action; hosted product code and admission behavior are unchanged.
+
 ## File ownership
 
 Lane B owns `src/tools/paint/symmetry.ts`, `src/tools/select/fuzzy.ts`,

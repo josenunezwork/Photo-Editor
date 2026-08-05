@@ -2926,6 +2926,21 @@ describe('editorStore tool options', () => {
     expect(useEditorStore.getState().toolOptions.wandPreview).toBe(false);
   });
 
+  it('keeps a reusable six-segment rotations-only radial symmetry setup by default', () => {
+    const options = useEditorStore.getState().toolOptions;
+    expect(options.symmetryMode).toBe('off');
+    expect(options.symmetrySegments).toBe(6);
+    expect(options.symmetryMirror).toBe(false);
+
+    useEditorStore.getState().updateToolOptions({ symmetryMode: 'radial', symmetrySegments: 9, symmetryMirror: true });
+
+    expect(useEditorStore.getState().toolOptions).toMatchObject({
+      symmetryMirror: true,
+      symmetryMode: 'radial',
+      symmetrySegments: 9,
+    });
+  });
+
   it('keeps wand and bucket diagonal connectivity off by default and independently editable', () => {
     expect(useEditorStore.getState().toolOptions.wandDiagonal).toBe(false);
     expect(useEditorStore.getState().toolOptions.bucketDiagonal).toBe(false);

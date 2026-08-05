@@ -1218,6 +1218,10 @@ Layer masks can be added from white, black, or the current selection. Mask edit 
 Paint tools operate on the active raster layer or mask edit target.
 
 - Brush and pencil support size, hardness, opacity, flow, spacing, and paint blend mode options.
+- Brush, Pencil, and Eraser offer **Off**, **Vertical**, **Horizontal**, **Both Axes**, and **Radial**
+  symmetry. Radial repeats the stroke through **2–16** segments around the document center; choose
+  **Rotations** for one copy per segment or **Mirrored** for a reflected mandala. The default radial
+  setup is six rotations, the guide updates with the controls, and one drag remains one History step.
 - Eraser removes alpha.
 - Bucket fill uses threshold and sample settings.
 - Gradient supports shape, color mode, working color space, dithering, and reverse direction.
