@@ -138,7 +138,8 @@ import { inpaint } from '@/lib/patchMatch';
 import { solveLaplaceFill } from '@/lib/poisson';
 import { matchColor } from '@/lib/matchColor';
 import { medianCut } from '@/lib/medianCut';
-import { createWholeLayerFilterActions } from './pixelOps/wholeLayerFilterActions';
+import { applyWholeLayerFilter, createWholeLayerFilterActions } from './pixelOps/wholeLayerFilterActions';
+import type { WholeLayerFilterSpec } from './pixelOps/wholeLayerFilterRegistry';
 import { useAgentCanvasGateway } from './hooks/useAgentCanvasGateway';
 import { useCanvasInteraction, useCanvasInteractionState } from './hooks/useCanvasInteraction';
 import type {
@@ -5313,12 +5314,10 @@ export function CanvasView() {
 
   const runWholeLayerPixelOp = useCallback(
     async (
-      process: (img: CarveImage) => CarveImage,
-      label: string,
-      successMsg: string,
-      noLayerMsg: string,
+      spec: WholeLayerFilterSpec,
       options?: CanvasMutationOptions,
     ): Promise<CanvasActionOutcome> => {
+      const { label, noLayerMsg, successMsg } = spec;
       const compositor = compositorRef.current;
       const { document: currentDocument, resourceBridge } = useEditorStore.getState();
       const layer = activeRasterLayer(currentDocument);
@@ -5363,7 +5362,10 @@ export function CanvasView() {
           noOpReason = 'Could not read the active layer.';
           return;
         }
-        const result = process({
+        // Bounded by the spec's `workingEdge` (if it declares one) so an
+        // O(N·window) CPU filter cannot freeze the tab on a large layer. Still
+        // fully synchronous — the fences below depend on it.
+        const result = applyWholeLayerFilter(spec, {
           width: sourcePixels.width,
           height: sourcePixels.height,
           data: new Uint8ClampedArray(sourcePixels.data.buffer.slice(0)),
