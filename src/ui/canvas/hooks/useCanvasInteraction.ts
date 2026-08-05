@@ -80,7 +80,7 @@ import { createGradientPixels, type GradientLine } from '@/tools/paint/gradient'
 import { healRegion } from '@/tools/paint/heal';
 import { applyLiquifyDab, createLiquifyField, liquifyGridSize, type LiquifyField } from '@/tools/paint/liquify';
 import { createSmoother, flushSmoother, smoothSample } from '@/tools/paint/strokeSmoothing';
-import { beginSmudgeStroke, extendSmudgeStroke, type SmudgeOptions } from '@/tools/paint/smudge';
+import { beginSmudgeStroke, extendSmudgeStroke, smudgeStrokeDirtyRect, type SmudgeOptions } from '@/tools/paint/smudge';
 import { mirrorSourceSamples, normalizeRadialSymmetrySegments } from '@/tools/paint/symmetry';
 import { getStarterBrushTips } from '@/tools/paint/brushTip';
 import {
@@ -1721,6 +1721,25 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     rate: toolOptions.smudgeRate,
   }), [toolOptions]);
 
+  /**
+   * Replace-mode apply for the image-buffer tools (blur/sharpen, smudge), scoped
+   * to the gesture's dirty rect whenever the compositor seam allows it. Returns
+   * false when the whole drawable had to be rewritten from the 8-bit buffer —
+   * the caller must then keep full-layer history, because out-of-stroke texels
+   * were requantised.
+   */
+  const applyImageReplaceScoped = useCallback(
+    (target: DrawableTarget, sourceId: string, rect: PixelRegionRect | null, pixels: Uint8Array): boolean => {
+      if (rect && applyImageRegion(target, sourceId, rect, pixels, 1, true)) {
+        return true;
+      }
+
+      applyImage(target, pixels, 1, true);
+      return false;
+    },
+    [applyImage, applyImageRegion],
+  );
+
   const beginConvolve = useCallback((event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => {
     const compositor = compositorRef.current;
     const currentDocument = useEditorStore.getState().document;
@@ -1744,7 +1763,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       toolOptions.blurSharpenMode,
       toolOptions.blurSharpenRate,
     );
-    convolveRef.current = {
+    const session: ConvolveSession = {
       pointerId: event.pointerId,
       layerId: target.layer.id,
       width: target.width,
@@ -1756,9 +1775,14 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       smoother: createSmoother(initial),
       lastRaw: initial,
     };
-    applyImage(target, outputPixels, 1, true);
+    convolveRef.current = session;
+
+    if (!applyImageReplaceScoped(target, backupId, strokeDirtyRect(stroke), outputPixels)) {
+      session.wholeDrawableRewrite = true;
+    }
+
     return true;
-  }, [applyImage, brushOptionsForEffect, copyTarget, getDrawableTarget, toolOptions.blurSharpenMode, toolOptions.blurSharpenRate]);
+  }, [applyImageReplaceScoped, brushOptionsForEffect, copyTarget, getDrawableTarget, toolOptions.blurSharpenMode, toolOptions.blurSharpenRate]);
 
   const continueConvolve = useCallback((event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => {
     const session = convolveRef.current;
@@ -1769,9 +1793,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     session.lastRaw = raw;
     extendBrushStroke(session.stroke, smoothSample(session.smoother, raw, toolOptions.brushSmoothing), brushOptionsForEffect(), document?.selection ?? null);
     session.outputPixels = convolveStroke(session.sourcePixels.data, session.width, session.height, session.stroke.coverage, strokeDirtyRect(session.stroke), toolOptions.blurSharpenMode, toolOptions.blurSharpenRate);
-    applyImage(target, session.outputPixels, 1, true);
+
+    if (!applyImageReplaceScoped(target, session.backupId, strokeDirtyRect(session.stroke), session.outputPixels)) {
+      session.wholeDrawableRewrite = true;
+    }
+
     return true;
-  }, [applyImage, brushOptionsForEffect, document, getDrawableTarget, toolOptions.blurSharpenMode, toolOptions.blurSharpenRate, toolOptions.brushSmoothing]);
+  }, [applyImageReplaceScoped, brushOptionsForEffect, document, getDrawableTarget, toolOptions.blurSharpenMode, toolOptions.blurSharpenRate, toolOptions.brushSmoothing]);
 
   const finishConvolve = useCallback((pointerId: number) => {
     const session = convolveRef.current;
@@ -1781,25 +1809,54 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (trailing) {
       extendBrushStroke(session.stroke, trailing, brushOptionsForEffect(), document?.selection ?? null);
       session.outputPixels = convolveStroke(session.sourcePixels.data, session.width, session.height, session.stroke.coverage, strokeDirtyRect(session.stroke), toolOptions.blurSharpenMode, toolOptions.blurSharpenRate);
-      applyImage(target, session.outputPixels, 1, true);
+
+      if (!applyImageReplaceScoped(target, session.backupId, strokeDirtyRect(session.stroke), session.outputPixels)) {
+        session.wholeDrawableRewrite = true;
+      }
     }
     if (!session.stroke.coverage.some((value) => value > 0)) {
       useEditorStore.getState().resourceBridge?.disposeBackup(session.backupId);
       convolveRef.current = null;
       return;
     }
+    const label = toolOptions.blurSharpenMode === 'blur' ? 'Blur stroke' : 'Sharpen stroke';
+    // Only a fully region-scoped gesture can be described by a stroke-scoped tile
+    // pair: a whole-drawable rewrite requantised texels outside the stroke, and a
+    // tile diff would leave them 8-bit on undo.
+    const dirtyRect = session.wholeDrawableRewrite ? null : strokeDirtyRect(session.stroke);
+    const plan = dirtyRect
+      ? planTileHistory(
+          target,
+          session.backupId,
+          filterTileRectsByCoverage(tileRectsForDirtyRect(dirtyRect, target.width, target.height), session.stroke.coverage, target.width),
+        )
+      : ({ status: 'unavailable' } as const);
+
+    if (plan.status === 'no-op') {
+      useEditorStore.getState().resourceBridge?.disposeBackup(session.backupId);
+      convolveRef.current = null;
+      return;
+    }
+
+    if (plan.status === 'tiles') {
+      convolveRef.current = null;
+      commitRegionTileCommand(label, target, plan.diff, { consumesFreshCanvas: true });
+      useEditorStore.getState().resourceBridge?.disposeBackup(session.backupId);
+      return;
+    }
+
     const finalId = createId('convolve-final');
     copyTarget(target, finalId);
     commitCompletedResourceCommand(
-      toolOptions.blurSharpenMode === 'blur' ? 'Blur stroke' : 'Sharpen stroke',
+      label,
       () => restoreTarget(target, finalId),
       () => restoreTarget(target, session.backupId),
       [finalId, session.backupId],
-      target.width * target.height * 8 * 2,
+      fullLayerHistoryBytes(target.width, target.height),
       { consumesFreshCanvas: true },
     );
     convolveRef.current = null;
-  }, [applyImage, brushOptionsForEffect, commitCompletedResourceCommand, copyTarget, document, getDrawableTarget, restoreTarget, toolOptions.blurSharpenMode, toolOptions.blurSharpenRate]);
+  }, [applyImageReplaceScoped, brushOptionsForEffect, commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, document, getDrawableTarget, planTileHistory, restoreTarget, toolOptions.blurSharpenMode, toolOptions.blurSharpenRate]);
 
   const beginSmudge = useCallback((event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => {
     const compositor = compositorRef.current;
@@ -1814,7 +1871,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     copyTarget(target, backupId);
     const initial: BrushSample = { x: point.x, y: point.y, pressure: event.pressure || 1 };
     const stroke = beginSmudgeStroke(sourcePixels.data, target.width, target.height, target.layer, initial, smudgeOptions(), currentDocument.selection);
-    smudgeRef.current = {
+    const session: SmudgeSession = {
       pointerId: event.pointerId,
       layerId: target.layer.id,
       width: target.width,
@@ -1824,9 +1881,14 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       smoother: createSmoother(initial),
       lastRaw: initial,
     };
-    applyImage(target, stroke.pixels, 1, true);
+    smudgeRef.current = session;
+
+    if (!applyImageReplaceScoped(target, backupId, smudgeStrokeDirtyRect(stroke), stroke.pixels)) {
+      session.wholeDrawableRewrite = true;
+    }
+
     return true;
-  }, [applyImage, copyTarget, getDrawableTarget, smudgeOptions]);
+  }, [applyImageReplaceScoped, copyTarget, getDrawableTarget, smudgeOptions]);
 
   const continueSmudge = useCallback((event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => {
     const session = smudgeRef.current;
@@ -1836,9 +1898,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const raw: BrushSample = { x: point.x, y: point.y, pressure: event.pressure || 1 };
     session.lastRaw = raw;
     extendSmudgeStroke(session.stroke, smoothSample(session.smoother, raw, toolOptions.brushSmoothing), smudgeOptions());
-    applyImage(target, session.stroke.pixels, 1, true);
+
+    if (!applyImageReplaceScoped(target, session.backupId, smudgeStrokeDirtyRect(session.stroke), session.stroke.pixels)) {
+      session.wholeDrawableRewrite = true;
+    }
+
     return true;
-  }, [applyImage, getDrawableTarget, smudgeOptions, toolOptions.brushSmoothing]);
+  }, [applyImageReplaceScoped, getDrawableTarget, smudgeOptions, toolOptions.brushSmoothing]);
 
   const finishSmudge = useCallback((pointerId: number) => {
     const session = smudgeRef.current;
@@ -1847,8 +1913,27 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const trailing = flushSmoother(session.smoother, session.lastRaw);
     if (trailing) {
       extendSmudgeStroke(session.stroke, trailing, smudgeOptions());
-      applyImage(target, session.stroke.pixels, 1, true);
+
+      if (!applyImageReplaceScoped(target, session.backupId, smudgeStrokeDirtyRect(session.stroke), session.stroke.pixels)) {
+        session.wholeDrawableRewrite = true;
+      }
     }
+    const dirtyRect = session.wholeDrawableRewrite ? null : smudgeStrokeDirtyRect(session.stroke);
+    const plan = planTileHistory(target, session.backupId, dirtyRect ? regionTileRects(dirtyRect, target.width, target.height) : []);
+
+    if (plan.status === 'no-op') {
+      useEditorStore.getState().resourceBridge?.disposeBackup(session.backupId);
+      smudgeRef.current = null;
+      return;
+    }
+
+    if (plan.status === 'tiles') {
+      smudgeRef.current = null;
+      commitRegionTileCommand('Smudge stroke', target, plan.diff, { consumesFreshCanvas: true });
+      useEditorStore.getState().resourceBridge?.disposeBackup(session.backupId);
+      return;
+    }
+
     const finalId = createId('smudge-final');
     copyTarget(target, finalId);
     commitCompletedResourceCommand(
@@ -1856,11 +1941,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       () => restoreTarget(target, finalId),
       () => restoreTarget(target, session.backupId),
       [finalId, session.backupId],
-      target.width * target.height * 8 * 2,
+      fullLayerHistoryBytes(target.width, target.height),
       { consumesFreshCanvas: true },
     );
     smudgeRef.current = null;
-  }, [applyImage, commitCompletedResourceCommand, copyTarget, getDrawableTarget, restoreTarget, smudgeOptions]);
+  }, [applyImageReplaceScoped, commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, getDrawableTarget, planTileHistory, restoreTarget, smudgeOptions]);
 
   const applyLiquifyPath = useCallback(
     (field: LiquifyField, from: LocalPoint, to: LocalPoint, gridScale: number) => {
