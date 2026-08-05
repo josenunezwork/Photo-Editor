@@ -223,6 +223,15 @@ export function planRegionTileHistoryFromRects(
       return { status: 'unavailable' };
     }
 
+    // A "before" snapshot read from a backup resource and an "after" snapshot
+    // read from the live drawable can disagree on storage — a mask is RGBA8
+    // while its backup is allocated at the RGBA16F working precision. A restore
+    // then rejects the retained tiles as incompatible with their target, so the
+    // pair must never be published: fall back to the full-drawable snapshot.
+    if (before.some((tile, index) => tile.storage !== after[index]?.storage || tile.role !== after[index]?.role)) {
+      return { status: 'unavailable' };
+    }
+
     const pruned = pruneIdenticalRawTextureTilePairs(before, after);
 
     if (pruned.before.length === 0) {

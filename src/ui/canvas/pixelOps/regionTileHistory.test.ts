@@ -206,6 +206,26 @@ describe('region tile history — fail-closed capture', () => {
     ).status).toBe('unavailable');
   });
 
+  it('refuses a pair whose before/after snapshots disagree on storage', () => {
+    // A mask drawable is RGBA8 while its backup is allocated at the RGBA16F
+    // working precision, so the retained tiles would be rejected on restore.
+    const drawable = new FakeDrawable(1024, 1024, (x) => x / 1024);
+    const plan = planRegionTileHistory(
+      {
+        captureTiles: (sourceId, rects) => drawable.capture(rects).map((tile) => (
+          sourceId === 'backup' ? tile : { ...tile, storage: 'rgba8' as const }
+        )),
+      },
+      'backup',
+      'layer',
+      { x: 10, y: 10, w: 20, h: 20 },
+      1024,
+      1024,
+    );
+
+    expect(plan.status).toBe('unavailable');
+  });
+
   it('rejects a rect that lies entirely outside the drawable', () => {
     expect(clampRegionRect({ x: 70, y: 0, w: 10, h: 10 }, 64, 64)).toBeNull();
     expect(clampRegionRect({ x: -20, y: -20, w: 10, h: 10 }, 64, 64)).toBeNull();
