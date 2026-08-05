@@ -564,6 +564,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           },
         );
         setViewport(project.viewport);
+        // Keyed on the *runtime* id: `remapImportedProjectIds` rewrites the
+        // archive's ids so two copies of one project can be open at once.
+        useEditorStore.getState().hydrateSavedSelections(runtimeProject.document.id, project.savedSelections);
 
         if (runtimeOptions.rememberRecent !== false) {
           rememberRecentFile(file.name, 'project');
@@ -1688,6 +1691,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         viewport: savingSession.viewport,
         readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
         readMaskPixels: (layer) => compositor.readMaskPixelsSrgb(layer),
+        savedSelections: useEditorStore.getState().savedSelectionsForDocument(currentDocument.id),
       });
       const fileName = requestedFileName
         ? normalizeProjectFileName(requestedFileName)

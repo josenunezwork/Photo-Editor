@@ -122,6 +122,7 @@ import { NewGuideDialog } from '@/ui/dialogs/NewGuideDialog';
 import { RecentFilesDialog } from '@/ui/dialogs/RecentFilesDialog';
 import { SelectionAdjustDialog } from '@/ui/dialogs/SelectionAdjustDialog';
 import { ColorRangeDialog } from '@/ui/dialogs/ColorRangeDialog';
+import { SavedSelectionDialog } from '@/ui/dialogs/SavedSelectionDialog';
 import { normalizeLayerOperationIds, useEditorStore, type LayerAlignKind, type LayerAlignTarget, type LayerAnchor, type PanelId } from '@/state/editorStore';
 import type { CanvasAnchor, LayerFill, MaskFill, NewDocumentFill, ToolId } from '@/model/EditorValueTypes';
 import { openProjectHub } from '@/lib/projectHub';
@@ -2966,6 +2967,65 @@ export function MenuBar() {
           { label: 'Grow…', opensDialog: true, disabled: !hasSelection, onSelect: () => openSelectionAdjustDialog('grow') },
           { label: 'Shrink…', opensDialog: true, disabled: !hasSelection, onSelect: () => openSelectionAdjustDialog('shrink') },
           { label: 'Border…', opensDialog: true, disabled: !hasSelection, onSelect: () => openSelectionAdjustDialog('border') },
+          { label: '-' },
+          {
+            label: 'Alpha to Selection',
+            commandId: 'editor.select.alpha-to-selection',
+            disabled: activeLayer?.type !== 'raster',
+            disabledReason: !hasDocument
+              ? 'Open or create a document before selecting layer alpha'
+              : 'Select a pixel layer before selecting its alpha',
+            // The store reports why it could not build a selection; without this
+            // an empty layer or a torn-down compositor would look like a menu
+            // item that simply does nothing.
+            onSelect: () => {
+              const result = useEditorStore.getState().alphaToSelection();
+
+              if (result === 'empty') {
+                actions?.showToast('The active layer has no opaque pixels to select.', 'info');
+              } else if (result !== 'applied') {
+                actions?.showToast('Alpha to Selection is unavailable for this layer.', 'error');
+              }
+            },
+          },
+          { label: '-' },
+          // 'reversible-edit' is DECLARED, not inferred: the title inference rule
+          // matches /\bsave\b/ and would class these as 'external', which is
+          // wrong — a stored selection never leaves the device. It lives beside
+          // the document in memory and, once saved, inside the .gimpshop archive.
+          // Declaring the honest class here is what keeps the confirmation ladder
+          // meaningful instead of noisy.
+          {
+            label: 'Save Selection…',
+            commandId: 'editor.select.save-selection',
+            sideEffect: 'reversible-edit',
+            opensDialog: true,
+            disabled: !hasSelection,
+            disabledReason: !hasDocument
+              ? 'Open or create a document before saving a selection'
+              : 'Make a selection before saving it',
+            onSelect: () => useEditorStore.getState().openSavedSelectionDialog('save'),
+          },
+          {
+            label: 'Load Selection…',
+            commandId: 'editor.select.load-selection',
+            sideEffect: 'reversible-edit',
+            opensDialog: true,
+            disabled: !hasDocument,
+            disabledReason: 'Open or create a document before loading a stored selection',
+            onSelect: () => useEditorStore.getState().openSavedSelectionDialog('load'),
+          },
+          // Destroys the stored bytes with no undo entry (stored selections sit
+          // beside History, not inside it), so this one really is 'destructive'.
+          {
+            label: 'Delete Saved Selection…',
+            commandId: 'editor.select.delete-saved-selection',
+            sideEffect: 'destructive',
+            opensDialog: true,
+            disabled: !hasDocument,
+            disabledReason: 'Open or create a document before deleting a stored selection',
+            onSelect: () => useEditorStore.getState().openSavedSelectionDialog('delete'),
+          },
         ],
       },
       {
@@ -3777,6 +3837,7 @@ export function MenuBar() {
         previewBounds={colorRangePreviewBounds}
         settings={colorRangeSettings}
       />
+      <SavedSelectionDialog />
       <SelectionAdjustDialog
         documentHeight={document?.height ?? null}
         documentWidth={document?.width ?? null}
