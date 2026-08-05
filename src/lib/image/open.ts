@@ -4,6 +4,7 @@ import type { Point } from '@/model/types';
 
 import type { ResourceManager } from '@/engine/ResourceManager';
 import { createDocumentColorSettings, extractColorProfileFromBytes, type ColorProfileSummary } from './colorProfile';
+import { extractImageDensityFromBytes } from './density';
 import { createRasterSourceProvenance } from './sourceProvenance';
 
 export interface OpenedImage {
@@ -16,6 +17,8 @@ export interface OpenedImage {
   resized: boolean;
   colorProfile: ColorProfileSummary;
   embeddedColorProfile: Uint8Array | null;
+  /** Density the file declares, in dots per inch, or null when it declares none. */
+  dpi: number | null;
   sourceProvenance: RasterSourceProvenance;
 }
 
@@ -51,7 +54,12 @@ export async function openImageFile(
     probeImageDimensions(file),
     file.arrayBuffer(),
   ]);
-  const extractedProfile = extractColorProfileFromBytes(new Uint8Array(content));
+  const sourceBytes = new Uint8Array(content);
+  const extractedProfile = extractColorProfileFromBytes(sourceBytes);
+  // The declared density is kept as authored even when the pixels are downscaled
+  // to fit the GPU texture limit: the file's stated dpi is what the user set, and
+  // the resize is already surfaced as its own warning.
+  const dpi = extractImageDensityFromBytes(sourceBytes);
   const sourceProvenancePromise = createRasterSourceProvenance(file, sourceImportMode, content);
   const target = fitWithinTextureLimit(dimensions.width, dimensions.height, options.maxTextureSize);
 
@@ -79,11 +87,12 @@ export async function openImageFile(
       resized: target.resized,
       colorProfile: extractedProfile.summary,
       embeddedColorProfile: extractedProfile.data,
+      dpi,
       sourceProvenance,
     };
   }
 
-  return loadWithImageElement(file, target, extractedProfile, await sourceProvenancePromise);
+  return loadWithImageElement(file, target, extractedProfile, dpi, await sourceProvenancePromise);
 }
 
 /**
@@ -162,6 +171,7 @@ export async function decodeToDocument(
     name: opened.name,
     width: opened.width,
     height: opened.height,
+    dpi: opened.dpi ?? undefined,
     colorSettings: createDocumentColorSettings(opened.colorProfile),
     embeddedColorProfile: opened.embeddedColorProfile,
     layers: [layer],
@@ -250,6 +260,7 @@ async function loadWithImageElement(
   file: File,
   target: { width: number; height: number; resized: boolean },
   extractedProfile: ReturnType<typeof extractColorProfileFromBytes>,
+  dpi: number | null,
   sourceProvenance: RasterSourceProvenance,
 ): Promise<OpenedImage> {
   const url = URL.createObjectURL(file);
@@ -283,6 +294,7 @@ async function loadWithImageElement(
       resized: target.resized,
       colorProfile: extractedProfile.summary,
       embeddedColorProfile: extractedProfile.data,
+      dpi,
       sourceProvenance,
     };
   } finally {
