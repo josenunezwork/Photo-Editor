@@ -1174,6 +1174,14 @@ opacity (straight-alpha compositing in the working space).
 **reference color** (not a seed *location*); `mask = sel(pixel_difference(refColor, pixel))`. Same metric,
 threshold, criterion, AA; no connectivity constraint.
 
+**Reference color vs. reference index (GIMPshop implementation note).** GIMP's signature takes a `GimpRGB color`, so
+the reference is a *color*, and the seed *location* is only ever a convenience for the wand. `selectByColor` in
+`src/tools/select/fuzzy.ts` therefore accepts either: a pixel index (the wand's non-contiguous mode reads the clicked
+pixel) **or** an explicit `{ r, g, b, a }` reference in 8-bit sRGB (the `Select ▸ Color Range…` dialog passes a
+swatch). Both forms feed the identical `pixel_difference` / `selectValue` path — nothing else about the metric,
+threshold, criterion, `EPSILON`, or AA changes. Alpha of an explicit reference defaults to fully opaque, which is
+what the `alpha` criterion compares against.
+
 ## 5.5 Feather
 
 A **Gaussian blur of the selection mask** via `gimp_gegl_apply_feather` → `gegl:gaussian-blur`. Exact mapping:
@@ -1227,6 +1235,112 @@ Purely a UI rendering of the mask's iso-contour (not stored):
 
 For antialiased/feathered selections the ants still follow the 0.5 contour (the soft transition is not shown by the
 ants, only applied when the mask is used).
+
+## 5.9 Intelligent Scissors — livewire / magnetic lasso (`app/tools/gimpiscissorstool.c`)
+
+GIMP's Intelligent Scissors is a **livewire**: the boundary between two user anchors is the *least-cost path* through
+a per-pixel cost field that is cheap on strong edges and expensive on flat regions. Pinned from GIMP master
+`app/tools/gimpiscissorstool.c` (2026-08-05).
+
+### 5.9.1 The gradient map
+
+Two 8-bit planes per pixel, built once per region:
+
+1. **Luminance** of the sRGB-encoded source (the same non-linear domain as §5.1 — edges are judged perceptually).
+2. **Gaussian smooth** the luminance (σ ≈ 1) to suppress noise; separable, clamp-to-edge (§4.1).
+3. **Sobel** (§4.3 kernels) → `gx`, `gy`.
+4. `magnitude = hypot(gx, gy)`, normalized to `0..255` (see *contrast* below).
+5. `direction` = the gradient **orientation**, i.e. `atan2(gy, gx) mod π`, quantized to `0..254`.
+   **`255` is the reserved "undefined direction" sentinel** (zero gradient, or a pixel outside the region).
+
+> **Orientation, not signed direction.** The LUT below is symmetric about a half turn: `dv[127][…]` must land on a
+> gradient at exactly 90°. GIMPshop therefore maps `θ ∈ [0, π)` onto `0..254` with `i = round(θ / π · 254)`, so
+> `i = 0 → 0°`, `i = 63 → 44.6°`, `i = 127 → 90°`, `i = 191 → 135.4°`. Reserving 255 keeps the sentinel unreachable
+> from a real orientation.
+
+### 5.9.2 Cost of one 8-connected link
+
+Weights (GIMP constants): **`OMEGA_G = 0.8`** (gradient term), **`OMEGA_D = 0.2`** (direction term). GIMP's
+scissors has **no** Laplacian zero-crossing term — it is a two-term cost, not the three-term cost of the original
+Mortensen–Barrett paper.
+
+**The gradient is inverted into a cost — a strong edge is cheap:**
+```
+grad_cost = 255 - magnitude          // 0 on the strongest edge, 255 on flat ground
+```
+
+Link geometry: the 8 neighbours collapse into **four link classes** (a link and its opposite share a class):
+
+| class `k` | link offsets | ideal gradient orientation (edge ⟂ gradient) |
+|---|---|---|
+| 0 | `(0,±1)` vertical | 90° (`i = 127`) is the **worst**; 0° is free |
+| 1 | `(±1,0)` horizontal | 0° is the worst; 90° (`i = 127`) is free |
+| 2 | `(±1,∓1)` "/" diagonal | 135° (`i = 191`) is free |
+| 3 | `(±1,±1)` "\" diagonal | 45° (`i = 63`) is free |
+
+**Direction penalty LUT** `dv[256][4]` (higher = worse alignment between the local edge and the travel direction):
+```
+dv[i][0] = (127 - |127 - i|) * 2
+dv[i][1] =        |127 - i|  * 2
+dv[i][2] =        |191 - i|  * 2
+dv[i][3] =        | 63 - i|  * 2
+dv[255][k] = 255                     // undefined direction: flat max penalty, all four classes
+```
+
+**Link cost** from pixel `p` to 8-neighbour `q` in class `k`, with `dir1 = direction[p]`, `dir2 = direction[q]`:
+```
+base = cardinal ? grad_cost(q)
+                : floor(grad_cost(q) * sqrt(2))          // diagonal steps pay for their extra length
+cost = base * OMEGA_G + (dv[dir1][k] + dv[dir2][k]) * OMEGA_D
+```
+`grad_cost` is read at the **entered** pixel `q` (the cost of arriving), while the direction term reads both
+endpoints, so a link is penalized when *either* end's edge orientation disagrees with the direction of travel.
+Costs are non-negative, which is what makes Dijkstra admissible.
+
+### 5.9.3 Shortest path
+
+Single-source **Dijkstra** wavefront from the seed anchor over the region; the live boundary to the cursor is a
+**backtrace** of parent links from the cursor pixel. GIMP packs the wavefront into one 32-bit plane as
+`(cum_cost << 8) | link`, capping cumulative cost at 24 bits.
+
+> **Representation difference (GIMPshop).** We keep the two fields apart — a `Float32Array` of cumulative cost plus an
+> `Int8Array` of the incoming link index (`-1` at the seed) — and drive the frontier with a **typed-array binary
+> heap** (`Int32Array` node slots + `Float32Array` keys, no per-pop allocation). This removes GIMP's 24-bit cost cap
+> and its packing/unpacking arithmetic, and is exactly equivalent otherwise: same costs, same admissible order. Ties
+> are broken by insertion order, which makes the traced path deterministic for a given cost map.
+
+### 5.9.4 Windowing (GIMPshop implementation note)
+
+A full-document Dijkstra per pointer move is not viable (the wand's measured precedent: 589.7 ms cold at 4000×3000
+for a *cheaper* op). GIMPshop bounds every livewire computation to a **region of interest**:
+
+- The ROI is the bounding box of `(last committed anchor, cursor)` padded by **64 px** and clamped to the document.
+- The cost map **and** the Dijkstra field are built once per ROI, from the seed = last anchor.
+- Each pointer move only **backtraces** inside the existing field — `O(path length)`, no re-solve.
+- The ROI is rebuilt when a new anchor lands, or when the cursor leaves the current ROI (checked against the ROI
+  rect, so a cursor circling inside a big ROI never triggers a rebuild).
+- A cursor outside the document, or a ROI whose seed/target degenerates, yields a straight segment — the tool never
+  blocks on pathfinding.
+
+Because the ROI always contains both endpoints plus padding, the windowed path equals the full-document path whenever
+the optimal path stays inside the window; the padding is what buys that in practice. This is an approximation by
+construction and is documented as such rather than claimed exact.
+
+### 5.9.5 Contrast, anchoring and commit
+
+- **Contrast** (0–100 UI) scales magnitude normalization before inversion: `magnitude = clamp255(raw * gain)` with
+  `gain = 2^((contrast - 50) / 25)`. Higher contrast makes weak edges register as edges; the default 50 is unity gain.
+- Anchors are user clicks. Closing the boundary (double-click, click within 4 px of the first anchor, or Enter)
+  appends the final anchor→first-anchor livewire segment and rasterizes the accumulated polyline.
+- The committed boundary is **decimated** (Douglas–Peucker, tolerance 0.75 px) before `rasterizePolygon`, which is
+  `O(W·H·N)` point-in-polygon: a raw livewire trace is one vertex per pixel and would make the commit quadratic in
+  the document size. Decimation is lossless at the 0.75 px scale of a pixel-stepping trace.
+- Feather and the Add/Subtract/Intersect combine mode then flow through the shared `applyFeatherRadius` /
+  `applySelection` helpers — identical to marquee, lasso, and wand (§5.5, §5.7).
+
+**Sources (Intelligent Scissors):** GIMP `app/tools/gimpiscissorstool.c` (`OMEGA_G`, `OMEGA_D`, `direction_value`,
+`calculate_link`, `find_max_gradient`); Mortensen & Barrett, "Intelligent Scissors for Image Composition"
+(SIGGRAPH 1995).
 
 > **Cross-version (Selections):** 2.10/3.0 compare in perceptual sRGB; AA ramp `1.5 - max/thr`; feather `σ=radius/3.5`;
 > ADD/SUBTRACT clamped sum/diff; LCH criteria + `diagonal_neighbors` (8-connectivity) are 2.10+. 2.8: 8-bit int
