@@ -1,0 +1,123 @@
+import { Dialog, DialogButtons, NumberInput, Select, ToggleGroup } from '@/ui/primitives';
+import {
+  COLOR_RANGE_CRITERION_OPTIONS,
+  COLOR_RANGE_MODE_OPTIONS,
+  colorRangeSummary,
+  type ColorRangeSettings,
+} from '@/lib/colorRange';
+import type { SelectCriterion } from '@/model/ToolValueTypes';
+import type { SelectionBounds, SelectionCombineMode } from '@/model/Selection';
+
+/**
+ * Select ▸ Color Range. Presentational only: MenuBar owns the open state, the
+ * live preview channel, and the submit that turns these settings into a
+ * committed selection.
+ */
+export function ColorRangeDialog({
+  documentHeight,
+  documentWidth,
+  onOpenChange,
+  onSettingsChange,
+  onSubmit,
+  open,
+  previewBounds,
+  settings,
+}: {
+  documentHeight: number | null;
+  documentWidth: number | null;
+  onOpenChange: (open: boolean) => void;
+  onSettingsChange: (patch: Partial<ColorRangeSettings>) => void;
+  onSubmit: () => void;
+  open: boolean;
+  previewBounds: SelectionBounds | null;
+  settings: ColorRangeSettings;
+}) {
+  const summary = colorRangeSummary({ documentHeight, documentWidth, previewBounds, settings });
+
+  return (
+    <Dialog
+      description="Selects every pixel in the merged image within the threshold of the reference color."
+      onOpenChange={onOpenChange}
+      open={open}
+      title="Color Range"
+    >
+      <form
+        className="space-y-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          onSubmit();
+        }}
+      >
+        <div className="grid grid-cols-[88px_1fr] items-center gap-2">
+          <label className="text-[11px] text-muted" htmlFor="color-range-reference">
+            Reference
+          </label>
+          <div className="flex items-center gap-2">
+            <input
+              aria-label="Color range reference color"
+              className="h-7 w-12 cursor-pointer rounded border border-border bg-transparent p-0"
+              id="color-range-reference"
+              onChange={(event) => onSettingsChange({ color: event.currentTarget.value })}
+              type="color"
+              value={settings.color}
+            />
+            <span className="numeric text-[11px] uppercase text-secondary">{settings.color}</span>
+          </div>
+        </div>
+        <div className="grid grid-cols-[88px_1fr] items-center gap-2">
+          <span className="text-[11px] text-muted">Select by</span>
+          <Select
+            label="Color range criterion"
+            onChange={(value) => onSettingsChange({ criterion: value as SelectCriterion })}
+            options={COLOR_RANGE_CRITERION_OPTIONS.map((option) => ({ ...option }))}
+            value={settings.criterion}
+          />
+        </div>
+        <div className="grid grid-cols-[88px_1fr] items-center gap-2">
+          <span className="text-[11px] text-muted">Combine</span>
+          <ToggleGroup
+            items={COLOR_RANGE_MODE_OPTIONS.map((option) => ({
+              ariaLabel: option.label + ' color range selection',
+              label: option.label,
+              value: option.value,
+            }))}
+            label="Color range combine mode"
+            onValueChange={(value) => onSettingsChange({ mode: value as SelectionCombineMode })}
+            value={settings.mode}
+          />
+        </div>
+        <NumberInput
+          label="Threshold"
+          max={255}
+          min={0}
+          onChange={(event) => onSettingsChange({ threshold: Number(event.currentTarget.value) })}
+          value={settings.threshold}
+        />
+        <NumberInput
+          label="Feather"
+          max={256}
+          min={0}
+          onChange={(event) => onSettingsChange({ feather: Number(event.currentTarget.value) })}
+          value={settings.feather}
+        />
+        <div className="grid grid-cols-[88px_1fr] items-center gap-2">
+          <span className="text-[11px] text-muted">Edge</span>
+          <ToggleGroup
+            items={[
+              { ariaLabel: 'Smooth color range edge', label: 'Smooth', value: 'on' },
+              { ariaLabel: 'Hard color range edge', label: 'Hard', value: 'off' },
+            ]}
+            label="Color range edge antialiasing"
+            onValueChange={(value) => onSettingsChange({ antialias: value === 'on' })}
+            value={settings.antialias ? 'on' : 'off'}
+          />
+        </div>
+        <div className="rounded border border-border bg-input px-3 py-2 text-[11px] leading-5 text-secondary">
+          <div className="text-muted">Color range result guide</div>
+          <div className="numeric break-words text-primary" data-color-range-summary="">{summary}</div>
+        </div>
+        <DialogButtons actionLabel="Select" disabled={documentWidth === null} onCancel={() => onOpenChange(false)} />
+      </form>
+    </Dialog>
+  );
+}

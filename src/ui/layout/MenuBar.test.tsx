@@ -7,6 +7,7 @@ const canvasActionsMock = vi.hoisted(() => ({
   current: null as null | {
     copyCompositeToClipboard: (scale?: number) => Promise<void>;
     cutPixelsToClipboard: (scale?: number) => Promise<void>;
+    previewSelectionOverlay: (selection: unknown) => void;
   },
 }));
 
@@ -73,6 +74,7 @@ vi.mock('@/ui/dialogs/SizeOnlyDialog', () => ({ SizeOnlyDialog: () => null }));
 vi.mock('@/ui/dialogs/NewGuideDialog', () => ({ NewGuideDialog: () => null }));
 vi.mock('@/ui/dialogs/RecentFilesDialog', () => ({ RecentFilesDialog: () => null }));
 vi.mock('@/ui/dialogs/SelectionAdjustDialog', () => ({ SelectionAdjustDialog: () => null }));
+vi.mock('@/ui/dialogs/ColorRangeDialog', () => ({ ColorRangeDialog: () => null }));
 
 import { MenuBar } from './MenuBar';
 import { SHORTCUTS } from '@/lib/keymap';
@@ -91,7 +93,7 @@ describe('image clipboard scale commands', () => {
   it('keeps native copy and cut as the defaults and routes each scale to both clipboard paths', async () => {
     const copyCompositeToClipboard = vi.fn(async (_scale?: number) => undefined);
     const cutPixelsToClipboard = vi.fn(async (_scale?: number) => undefined);
-    canvasActionsMock.current = { copyCompositeToClipboard, cutPixelsToClipboard };
+    canvasActionsMock.current = { copyCompositeToClipboard, cutPixelsToClipboard, previewSelectionOverlay: vi.fn() };
     useEditorStore.setState({
       document: createBlankDocument(64, 48, 'Clipboard scale'),
       hubOpen: false,

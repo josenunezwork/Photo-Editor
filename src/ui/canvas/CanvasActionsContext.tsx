@@ -8,6 +8,8 @@ import type { LookPresetPreviewRequest } from '@/lib/lookPresetPreview';
 import type { DocumentTabSummary } from '@/lib/documentTabs';
 import type { Document } from '@/model/Document';
 import type { NewDocumentFill } from '@/model/EditorValueTypes';
+import type { Selection } from '@/model/Selection';
+import type { PixelBuffer } from '@/lib/export/encode';
 import type { AuthoritativeSavedProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
 import type { SnapshotFidelity } from '@/lib/library/types';
 import type { SpatialContentAwareFillRequest } from './spatialContentAwareFill';
@@ -256,6 +258,18 @@ export interface CanvasActions extends AutomationCanvasActions {
   previewLayerBlendMode: (layerId: string, blendMode: BlendMode | null) => void;
   previewLookPreset: (request: LookPresetPreviewRequest) => boolean;
   previewEffectSolo: (target: EffectSoloTarget | null) => boolean;
+  /**
+   * One scoped composite readback in 8-bit sRGB, for dialogs that need pixels
+   * but have no compositor (Select > Color Range). Human/UI only: the bytes
+   * never leave the device and this is deliberately absent from
+   * AutomationCanvasActions.
+   */
+  sampleMergedPixels: () => PixelBuffer | null;
+  /**
+   * Presentation-only selection overlay used by dialog previews. It renders as
+   * provisional marching ants and never touches document.selection or History.
+   */
+  previewSelectionOverlay: (selection: Selection | null) => void;
   cropToSelection: () => void;
   stampVisible: () => void;
   flattenImage: () => void;

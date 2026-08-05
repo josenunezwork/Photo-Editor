@@ -249,6 +249,7 @@ const COMMAND_ALIASES: Record<string, string> = {
   grow: 'expand enlarge selection',
   shrink: 'contract reduce selection',
   border: 'outline ring selection edge',
+  'color range': 'select by color similar sample range fuzziness tolerance threshold hue swatch global by colour',
 
   // View
   'zoom in': 'magnify enlarge closer',
@@ -288,6 +289,7 @@ const COMMAND_ALIASES: Record<string, string> = {
   move: 'arrange position select',
   marquee: 'rectangle select region box marquee',
   lasso: 'freehand select draw remove object remove selected object select object first isolate unwanted object',
+  'magnetic lasso': 'intelligent scissors edge snap magnetic livewire trace outline subject cut out select object',
   'magic wand': 'select similar contiguous wand auto',
   crop: 'trim cut frame crop photo reframe straighten composition',
   brush: 'paint draw stroke',

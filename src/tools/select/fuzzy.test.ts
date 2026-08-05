@@ -422,6 +422,98 @@ describe('selectByColor — global by-color selection', () => {
   });
 });
 
+// The Color Range dialog has a swatch, not a pixel location. GIMP's own
+// by-color path takes a colour (GIMP_ALGORITHMS.md §5.4), so the reference is
+// additive: every existing index caller must keep behaving identically.
+describe('selectByColor — explicit reference colour', () => {
+  it('matches the index form exactly when the colour is the referenced pixel', () => {
+    const buf = splitBuffer();
+    const opts = { threshold: 30, criterion: 'composite' as const, antialias: true };
+    const byIndex = selectByColor(buf, 0, opts);
+    const byColor = selectByColor(buf, { r: 0, g: 0, b: 0 }, opts);
+
+    expect(Array.from(byColor.data)).toEqual(Array.from(byIndex.data));
+    expect(byColor.bounds).toEqual(byIndex.bounds);
+  });
+
+  it('selects around a colour that appears in no pixel of the image', () => {
+    const NEAR_BLACK: RGBA = [12, 12, 12, 255];
+    const buf = makeBuffer([
+      [NEAR_BLACK, WHITE],
+      [WHITE, NEAR_BLACK],
+    ]);
+    // 40 is nowhere in the image but is within threshold of the near-black pair.
+    const sel = selectByColor(buf, { r: 40, g: 40, b: 40 }, {
+      antialias: false,
+      criterion: 'composite',
+      threshold: 40,
+    });
+
+    expect(at(sel, 0, 0)).toBe(1);
+    expect(at(sel, 1, 1)).toBe(1);
+    expect(at(sel, 1, 0)).toBe(0);
+    expect(at(sel, 0, 1)).toBe(0);
+  });
+
+  it('defaults an explicit reference to fully opaque under the alpha criterion', () => {
+    const OPAQUE: RGBA = [10, 20, 30, 255];
+    const CLEAR: RGBA = [10, 20, 30, 0];
+    const buf = makeBuffer([[OPAQUE, CLEAR]]);
+    const opts = { threshold: 0, criterion: 'alpha' as const, antialias: false };
+
+    expect(at(selectByColor(buf, { r: 0, g: 0, b: 0 }, opts), 0, 0)).toBe(1);
+    expect(at(selectByColor(buf, { r: 0, g: 0, b: 0 }, opts), 1, 0)).toBe(0);
+    expect(at(selectByColor(buf, { r: 0, g: 0, b: 0, a: 0 }, opts), 1, 0)).toBe(1);
+  });
+
+  it('honours every criterion through the explicit reference', () => {
+    const buf = makeBuffer([
+      [[255, 0, 0, 255], [255, 128, 64, 255]],
+      [[0, 200, 50, 255], [0, 0, 0, 255]],
+    ]);
+    const red = selectByColor(buf, { r: 255, g: 0, b: 0 }, {
+      antialias: false,
+      criterion: 'red',
+      threshold: 0,
+    });
+
+    expect(at(red, 0, 0)).toBe(1);
+    expect(at(red, 1, 0)).toBe(1);
+    expect(at(red, 0, 1)).toBe(0);
+
+    const hue = selectByColor(buf, { r: 255, g: 0, b: 0 }, {
+      antialias: false,
+      criterion: 'hue',
+      threshold: 10,
+    });
+
+    expect(at(hue, 0, 0)).toBe(1);
+    expect(at(hue, 0, 1)).toBe(0);
+  });
+
+  it('clamps and rounds out-of-range or non-finite reference channels', () => {
+    const buf = makeBuffer([[WHITE, BLACK]]);
+    const opts = { threshold: 0, criterion: 'composite' as const, antialias: false };
+
+    expect(at(selectByColor(buf, { r: 900, g: 900, b: 900 }, opts), 0, 0)).toBe(1);
+    expect(at(selectByColor(buf, { r: -50, g: -50, b: -50 }, opts), 1, 0)).toBe(1);
+    expect(at(selectByColor(buf, { r: Number.NaN, g: Number.NaN, b: Number.NaN }, opts), 1, 0)).toBe(1);
+  });
+
+  it('leaves the pixel source untouched', () => {
+    const buf = splitBuffer();
+    const before = buf.data.slice();
+
+    selectByColor(buf, { r: 128, g: 128, b: 128 }, {
+      antialias: true,
+      criterion: 'composite',
+      threshold: 200,
+    });
+
+    expect(buf.data).toEqual(before);
+  });
+});
+
 describe('wand preview computation seam', () => {
   it('resolves merged and active-layer sampling coordinates without editor state', () => {
     expect(wandSamplePoint(true, { x: 7.9, y: 4.2 }, { x: 1.4, y: 9.8 })).toEqual({

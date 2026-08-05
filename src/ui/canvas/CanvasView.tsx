@@ -1472,6 +1472,10 @@ export function CanvasView() {
     touchPointersRef,
     wandPreviewSelection,
   } = canvasInteractionState;
+  // Dialog-owned provisional selection (Select ▸ Color Range). Kept private to
+  // the canvas exactly like the wand's hover preview: it renders as provisional
+  // marching ants and never becomes document.selection until the dialog submits.
+  const [overlayPreviewSelection, setOverlayPreviewSelection] = useState<Selection | null>(null);
   const skipZoomCommitRef = useRef(false);
   const zoomReadoutTimeoutRef = useRef<number | null>(null);
   const toastIdRef = useRef(0);
@@ -2395,6 +2399,9 @@ export function CanvasView() {
     const wandPreviewBoundary = wandPreviewSelection?.bounds
       ? selectionBoundary(wandPreviewSelection, viewport, canvasSize, 'preview')
       : null;
+    const overlayPreviewBoundary = overlayPreviewSelection?.bounds
+      ? selectionBoundary(overlayPreviewSelection, viewport, canvasSize, 'preview')
+      : null;
 
     const drawRect = (rect: RectShape, accent = '#3b82f6') => {
       const a = toScreen({ x: rect.x, y: rect.y });
@@ -2886,6 +2893,10 @@ export function CanvasView() {
         drawMarchingAnts(context, wandPreviewBoundary, performance.now() / 120, 'preview');
       }
 
+      if (overlayPreviewBoundary) {
+        drawMarchingAnts(context, overlayPreviewBoundary, performance.now() / 120, 'preview');
+      }
+
       if (interaction?.type === 'marquee') {
         drawRect(interaction.rect);
         drawRectMeasurement(interaction.rect);
@@ -3157,7 +3168,7 @@ export function CanvasView() {
 
     frame = window.requestAnimationFrame(draw);
     return () => window.cancelAnimationFrame(frame);
-  }, [activeTool, canvasSize.dpr, canvasSize.height, canvasSize.width, document, guideDraft, interaction, lastPickedColor, selectedGuideId, showGuides, showPixelGrid, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, viewport, wandPreviewSelection]);
+  }, [activeTool, canvasSize.dpr, canvasSize.height, canvasSize.width, document, guideDraft, interaction, lastPickedColor, overlayPreviewSelection, selectedGuideId, showGuides, showPixelGrid, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, viewport, wandPreviewSelection]);
 
   const thumbnailDocumentId = document?.id ?? null;
   const thumbnailDocumentRevision = document?.revision ?? null;
@@ -5582,6 +5593,18 @@ export function CanvasView() {
       : canvasActionApplied('Extract palette', revisionBefore, 'workspace');
   }, [deferHeavyWork, showToast]);
 
+  const sampleMergedPixels = useCallback(() => {
+    const compositor = compositorRef.current;
+    const currentDocument = useEditorStore.getState().document;
+
+    return compositor && currentDocument ? compositor.readCompositePixelsSrgb(currentDocument) : null;
+  }, []);
+
+  const previewSelectionOverlay = useCallback((selection: Selection | null) => {
+    setOverlayPreviewSelection(selection);
+    dirtyRef.current = true;
+  }, []);
+
   const cropToSelection = useCallback(() => {
     const currentDocument = useEditorStore.getState().document;
     const bounds = currentDocument?.selection?.bounds;
@@ -5897,6 +5920,8 @@ export function CanvasView() {
       previewLayerBlendMode,
       previewLookPreset,
       previewEffectSolo,
+      sampleMergedPixels,
+      previewSelectionOverlay,
       cropToSelection,
       stampVisible,
       flattenImage,
