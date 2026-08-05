@@ -31,7 +31,7 @@ export const ERROR_LOG_CAPACITY = 50;
  * literal here and a dedicated recorder (e.g. `recordPerfSample`) when that
  * lands; `recordDiagnostic` and the export envelope already accommodate it.
  */
-export type DiagnosticKind = 'error' | 'unhandledrejection' | 'boundary' | 'notification';
+export type DiagnosticKind = 'error' | 'unhandledrejection' | 'boundary' | 'notification' | 'preload';
 
 export interface DiagnosticEntry {
   readonly kind: DiagnosticKind;
@@ -211,19 +211,75 @@ export function diagnosticFromRejectionEvent(event: PromiseRejectionEventLike): 
 }
 
 /**
+ * Vite fires `vite:preloadError` on `window` when a `<link rel=modulepreload>`
+ * or a dynamic `import()` cannot fetch its chunk; the original error rides on
+ * the event's `payload`.
+ */
+export interface PreloadErrorEventLike {
+  readonly payload?: unknown;
+}
+
+/** Build a diagnostic input from a 'vite:preloadError' event. */
+export function diagnosticFromPreloadErrorEvent(event: PreloadErrorEventLike): DiagnosticInput {
+  return {
+    kind: 'preload',
+    message: 'Module preload failed: ' + describeError(event.payload),
+    ...(stackOf(event.payload) ? { stack: stackOf(event.payload) } : {}),
+  };
+}
+
+/*
+ * Substrings every engine uses for "a dynamically imported chunk did not
+ * arrive". There is no shared error type to test against: Chromium, Firefox,
+ * Safari, and Vite's own preload helper each throw a plain `TypeError` with
+ * their own wording, and webpack-era tooling used a `ChunkLoadError` name that
+ * still shows up in embedders. Matching text is unlovely but it is the only
+ * signal available, and the consequence of a miss is merely the generic
+ * boundary the app already had.
+ */
+const MODULE_LOAD_ERROR_PATTERNS = [
+  'failed to fetch dynamically imported module',
+  'error loading dynamically imported module',
+  'importing a module script failed',
+  'unable to preload css',
+  'failed to load module script',
+  'chunkloaderror',
+] as const;
+
+/**
+ * Whether a thrown value is a lazy chunk that failed to download, as opposed to
+ * application code that threw. The distinction is the whole point of
+ * `LazyBoundary`: a chunk 404 after a deploy is fixed by reloading, and telling
+ * the user "something went wrong" instead is a misframing that hides the fix.
+ */
+export function isModulePreloadError(value: unknown): boolean {
+  const haystack = (describeError(value) + ' ' + (stackOf(value) ?? '')).toLowerCase();
+  return MODULE_LOAD_ERROR_PATTERNS.some((pattern) => haystack.includes(pattern));
+}
+
+/**
  * Minimal EventTarget surface so this can register against `window` in the
  * browser or a mock target in tests.
  */
 export interface ErrorEventTarget {
   addEventListener(type: 'error', listener: (event: ErrorEventLike) => void): void;
   addEventListener(type: 'unhandledrejection', listener: (event: PromiseRejectionEventLike) => void): void;
+  addEventListener(type: 'vite:preloadError', listener: (event: PreloadErrorEventLike) => void): void;
   removeEventListener(type: 'error', listener: (event: ErrorEventLike) => void): void;
   removeEventListener(type: 'unhandledrejection', listener: (event: PromiseRejectionEventLike) => void): void;
+  removeEventListener(type: 'vite:preloadError', listener: (event: PreloadErrorEventLike) => void): void;
 }
 
 /**
- * Register window-level 'error' and 'unhandledrejection' listeners that funnel
- * into the ring buffer. Returns an uninstall function that removes them again.
+ * Register window-level 'error', 'unhandledrejection', and 'vite:preloadError'
+ * listeners that funnel into the ring buffer. Returns an uninstall function
+ * that removes them again.
+ *
+ * The preload listener matters because a failed chunk fetch is otherwise
+ * completely invisible: Vite's own handler only re-throws, and the resulting
+ * rejection surfaces as an opaque `TypeError` far from its cause. Capturing it
+ * here means a bug report from "the editor went blank after a deploy" carries
+ * the actual reason.
  *
  * Defaults to the global `window`; passing an explicit target keeps this
  * testable without a DOM. A no-op uninstall is returned when no target exists
@@ -244,12 +300,17 @@ export function installGlobalErrorHandlers(
   const onRejection = (event: PromiseRejectionEventLike) => {
     recordDiagnostic(diagnosticFromRejectionEvent(event));
   };
+  const onPreloadError = (event: PreloadErrorEventLike) => {
+    recordDiagnostic(diagnosticFromPreloadErrorEvent(event));
+  };
 
   target.addEventListener('error', onError);
   target.addEventListener('unhandledrejection', onRejection);
+  target.addEventListener('vite:preloadError', onPreloadError);
 
   return () => {
     target.removeEventListener('error', onError);
     target.removeEventListener('unhandledrejection', onRejection);
+    target.removeEventListener('vite:preloadError', onPreloadError);
   };
 }
