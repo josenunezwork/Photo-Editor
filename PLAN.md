@@ -6030,51 +6030,51 @@ the integration-only **G-sweep** (~47-site non-icon `text-accent` normalization,
 closeout, commit, push.
 
 **Lanes** (work orders in `.codex/`; sweep mapping in each):
-- ⬜ **A — green-loop & gates** (S/M): keymap Node ≥21 `navigator` guard + platform-pinned
+- ✅ **A — green-loop & gates** (S/M): keymap Node ≥21 `navigator` guard + platform-pinned
   tests; CI `node-version` 20→24 + AGENTS.md Node-line truth; vitest-serializer ×
   poisoned-prototype interaction fix attempted harness-side only; LiteRT precache removal
   (54.1 MB raw / 27.9 MB gzip per client per deploy) + precache-membership gate + ADR 0011
   note; Playwright `webServer.env` + three additive `:win` companion siblings; check-docs
   derived op/blend counts + globbed allowlist; README badge/coverage truth + `stats -- --check`
   in ci.yml; AGENTS.md "Lint" line; `.gitignore` `.codex/*.tmp.*`.
-- ⬜ **B — interaction hot-path** (M/L): markLayerStale stale≠free (~96 MB FBO alloc+free per
+- ✅ **B — interaction hot-path** (M/L): markLayerStale stale≠free (~96 MB FBO alloc+free per
   pointermove frame at 4000×3000); eyedropper tile readback via `captureCompositeRectSample`
   (kills the ≥11,585 px hard-fail); MenuBar/ToolOptionsBar `.zoom`-only selectors; MenuBar
   menus/paletteCommands memoization (full dep audit); merging rAF `previewDocument` scheduler
   with synchronous flush before `commitEffectParamChange`; ResizeObserver rect cache;
   LayersPanel lazy context menu + childrenByParent maps; HistoryPanel/effectsHash riders;
   redoCommand retired-command disposal.
-- ⬜ **C — byte-bounded undo & GPU caches** (L, flagship): tile-diff undo in verified order —
+- ✅ **C — byte-bounded undo & GPU caches** (L, flagship): tile-diff undo in verified order —
   clone/heal drop-in, then `applyImageRegion` seam before blur/sharpen/smudge (8-bit
   quantization hazard), then bucket/selection fills; gradient + liquify skipped, documented;
   `OpExecutor.layerCache` byte/LRU cap + `cacheUnits` into `estimateDocumentSessionBytes`;
   checkpoint riders (indexed `tileFingerprint`, `sourceRevisionFor` change filter,
   revision-gated `captureResourceSnapshot`).
-- ⬜ **D — CPU filter bounds** (M): `workingEdge` on `WholeLayerFilterSpec` + shared-runner
+- ✅ **D — CPU filter bounds** (M): `workingEdge` on `WholeLayerFilterSpec` + shared-runner
   downsample/resample (CARVE_CAP pattern) for NLM/oilPaint/surfaceBlur/tvDenoise/anisotropic/
   superpixel; NLM Float32 accumulators (disclosed); byte-identical Kuwahara hoist. Workers
   explicitly out (synchronous transaction contract; brief §D4).
-- ⬜ **E — print/metadata exit** (M): `resolution` through `EncodeOptions` — PDF page geometry
+- ✅ **E — print/metadata exit** (M): `resolution` through `EncodeOptions` — PDF page geometry
   from dpi (Print preset currently exports 35×46 in), TIFF 282/283/296 + `TYPE_RATIONAL`, BMP
   real pelsPerMeter, PNG pHYs; import density read; TIFF ICC 34675 + PDF ICCBased sRGB tags;
   import-side ICC stays out (documented boundary).
-- ⬜ **F — saved selections** (M): Save/Load named selections + composition (add/subtract/
+- ✅ **F — saved selections** (M): Save/Load named selections + composition (add/subtract/
   intersect, inverted application) via `combineSelections`; Alpha to Selection; bounds-cropped
   RLE-or-8-bit storage + count cap (binding — a Float32 full-doc mask is 33.7 MB at the Print
   preset); new state slice on the presetSlices pattern, not inline editorStore; catalog pin +
   sideEffect at definition site + regenerated artifacts; additive `.gimpshop` field.
-- ⬜ **G — protection & feedback** (M): theme-aware `--danger` + 4.5:1/3:1 appearance clamps +
+- ✅ **G — protection & feedback** (M): theme-aware `--danger` + 4.5:1/3:1 appearance clamps +
   contrast test grid + token-mirror sync (base `:root` scope only); localPrivacy three missing
   DBs + dead `clearRecentAssets()` wired into erase and Clear Recent Files + strengthened
   pinned test + copy reconciliation (erase keeps saved projects — default above); autosave
   failure surfacing (once-per-transition + persistent indicator + quota narrowing, catch stays
   non-blocking); root LazyBoundary + `vite:preloadError` → errorLog + AppShell comment fix;
   reduced-motion frozen marching ants via promoted `usePrefersReducedMotion`.
-- ⬜ **H — test truth** (M): `src/engine|tools|app` into `coverage.include` (floors deferred —
+- ✅ **H — test truth** (M): `src/engine|tools|app` into `coverage.include` (floors deferred —
   TODO(owner) markers, no invented numbers, nothing lowered); CPU blend references promoted to
   `blendReference.ts` + GPU↔CPU parity canary for multiply/screen/darken/lighten with
   documented epsilon design.
-- ⬜ **I — EXIF capture metadata** (M): bounded untrusted-input parser (JPEG APP1/TIFF IFD;
+- ✅ **I — EXIF capture metadata** (M): bounded untrusted-input parser (JPEG APP1/TIFF IFD;
   capture time, make/model, orientation only) in the lazy ingest chunk; local-only
   display/sort; library capture-time sort/filter; additive DB field.
 
@@ -6087,3 +6087,44 @@ with reasons in the brief §D: PLAN.md era-split, further CanvasView splitting, 
 filters, autosave max-wait cap, index.html skeleton, TOTAL-budget re-litigation, pixelSort
 rewrite as specified, Kuwahara GC framing, AgentRunWorkspace regression lane, standalone
 16-bit export.
+
+**IMP17 closeout (2026-08-05, same day).** All nine lanes landed via nine parallel Opus worktree
+agents (junction-shared read-only `node_modules`, no dev servers) and an orchestrated merge train
+on main: D `39be7e0` → H `3da7789` → A `7fbd6ec` → I `bbe1030` (+ orchestrator shape-guard
+follow-up for the EXIF parser prefix) → E `4655fc8` → C `751601d` → G `7447e6b` → B `9faedb9` →
+F `d280759`. The B∥C shared-file ownership contract held: one textual conflict in the whole round
+(an import block in `useCanvasInteraction.ts`), plus one planned structural graft (F's Select-menu
+block re-applied inside B's memoized `menus` literal — F's handlers read `getState()` at click
+time, so B's 192-name memo dep array needed no additions; `MenuBar.memoDeps.test.ts` verifies
+mechanically). Integration G-sweep: `rounded-md` normalized to `rounded` (10 sites → 0) and the
+new `scripts/check-ui-contract.ts` gate (4 exact-match rules) added as `ui:contract:check` + a
+ci.yml step, validated clean against the merged tree; the planned ~47-site `text-accent` sweep
+was **OBE** — Lane G's `appearance.ts` clamps floor accent contrast at the token level.
+
+**Verification posture (owner directive):** suite verification was waived for the round.
+Green at close: `npm run typecheck` (run at every merge and after the sweep), `npm run
+docs:check` (28 files, 16 derived counts), `npm run automation:check`, `ui:contract:check`.
+**Unrun:** all new/extended unit tests (~15 files across the nine lanes) ship written-but-unrun;
+no vitest/Playwright/build was executed. **Owner first-run checklist:** (1) full
+`npx vitest run --no-file-parallelism` on Node 24 — watch the keymap platform tests,
+`MenuBar.memoDeps`, the 407-row catalog pin, and whether the serializer×poisoned-prototype crash
+class reproduces in CI (Lane A could not reproduce it statically; every sampled poison site
+already uninstalls in `finally`); (2) coverage run → set Lane H's TODO(owner) floors and refresh
+the README badge; (3) `npm run build` → bundle gates, including the new precache-membership gate
+(LiteRT must be absent from the install set) and Lane E's ~2 kB eager addition; (4) Playwright —
+the agent suite now starts natively on Windows via `webServer.env`.
+
+**Recorded drops/deviations of note** (full detail in each spec's DEVIATIONS): A-8a Color Range
+gate prefix unlandable (the dialog is a static MenuBar import in the entry chunk by IMP16-C
+design — pairs with the IMP18 lazy-MenuBar-dialogs item); C dropped the `sourceRevisionFor`
+retention rider with proof the signal is unsound (delete/recreate, snapshot-restore, and dispose
+paths break monotonicity — needs a monotone counter + `sessionRecovery` work, IMP18); B dropped
+the `effectsHash` half of its rider (only keyable off Lane C's cache entry — now mergeable,
+IMP18) and left the single-layer eyedropper path for a layer-scoped Compositor sample method; D
+declined a "reduced working resolution" disclosure toast (no existing bounded path discloses —
+owner call); G left `--danger`-fill vs `--danger-text` splitting to IMP18 with a joint-optimum
+proof (3.88:1) that one dark value cannot serve both. **Pre-existing defect discovered** (Lane C
+re-verification, not introduced this round): undo of a brush stroke on a layer mask throws on the
+shipped tile-diff paint path (RGBA8 mask vs RGBA16F `copyMask` backup); recorded in
+`.codex/imp17-c-undo-bytes.md` §D9, surfaced as a follow-up task. Worktrees `imp17-{a..i}` remain
+under `C:\Users\jnunez\.gimpshop-worktrees` with their branches for archaeology; safe to delete.
