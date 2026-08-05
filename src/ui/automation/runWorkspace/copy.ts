@@ -226,6 +226,11 @@ export const STATUS_COPY: Readonly<Record<string, string>> = Object.freeze({
     "The local planner stopped because the bounded run budget is exhausted. Nothing left the browser.",
   "local-agent-no-safe-action":
     "The local planner found no safe next action. Nothing left the browser.",
+  // IMP15 lane A — whole-run rollback receipts.
+  "run-rolled-back":
+    "This entire run was rolled back with native Undo. Every undone change remains available to Redo in History, and the run is closed.",
+  "run-rollback-unverified":
+    "The whole-run rollback could not be verified. Review History and settle the document with Undo or Redo before continuing.",
 });
 
 export function fixedFailureCode(error: unknown): string {
