@@ -57,6 +57,19 @@ op — the wiring differs):
 - GLSL passes `tsc` and `vite build` and fails only at runtime. This lane is **not done** without
   in-browser verification.
 
+> **DEVIATION (implementation, 2026-08-04):** Three premises were falsified before C1. Current
+> `main` has 60 registry modes (39 default + 21 legacy), not 64, so this lane updates every current
+> count to 61 (40 + 21). The strict `BlendMode` union in `src/model/types.ts` is not derived from the
+> registry and must gain `color-erase`; dropdown and serialization/interchange surfaces remain
+> registry/fallback-derived and receive no hand-added mapping. Finally, `document.selection` clips
+> effect execution, not layer compositing (`Compositor.ts`'s blend opacity folds layer opacity,
+> layer mask, and clipping-base alpha only). Browser acceptance therefore converts a live selection
+> into the layer mask and verifies selected/masked versus unmasked regions; changing selection
+> semantics would be a broader compositor behavior change and would diverge from ordinary editor
+> layer-mode behavior. The historical standalone source named by C0 was also refactored in current
+> GIMP into `gimp_operation_layer_mode_blend_color_erase` plus subtractive
+> `CLIP_TO_BACKDROP`; §1.5.1 cites both generations and implements the current algebra.
+
 ## Acceptance
 
 - `npm run typecheck`, `npm run build` clean; full `npx vitest run` green.

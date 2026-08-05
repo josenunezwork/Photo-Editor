@@ -352,6 +352,73 @@ Hard mix, Exclusion, or Luma darken/lighten.
   erase:** erase by color similarity (turns matching backdrop pixels transparent — "Color to Alpha"). **Merge/Split:**
   internal flatten/mask ops; Merge = src-over union, Split = alpha-difference. Mostly layer-stack semantics, not `f`.
 
+### 1.5.1 Color erase (`gimp_operation_layer_mode_blend_color_erase`)
+
+Color erase is GIMP's **subtractive** blend followed by subtractive `CLIP_TO_BACKDROP` compositing. The two stages
+are fused below because the shader dispatcher handles family-independent structural modes before ordinary blend-space
+and composite-space mixing. GIMP's source names the accumulated image `in` and the color-erasing layer `layer`; here:
+
+- `B`, `A_b` = base RGB and alpha;
+- `E`, `A_e` = erasing-layer RGB and alpha;
+- `p` = the shared opacity factor (layer opacity × layer mask × clipping-base coverage);
+- `w = clamp(A_e * p, 0, 1)` = effective erasing coverage.
+
+Inputs and output are **non-premultiplied (straight-alpha), linear RGB**. For each channel, first clamp only for the
+retained-alpha calculation:
+
+```text
+b_c = clamp(B_c, 0, 1)
+e_c = clamp(E_c, 0, 1)
+d_c = b_c - e_c
+
+q_c = 0                                      when abs(d_c) <= epsilon
+      d_c / (1 - e_c)                        when d_c > epsilon
+      (-d_c) / e_c                           when d_c < -epsilon
+
+q = max(q_r, q_g, q_b)                       // retained fraction, 0..1
+U = (B - E) / q + E                          when q > epsilon
+    (0, 0, 0)                                otherwise
+```
+
+`epsilon = 1e-6`, matching GIMP. `q` is the smallest retained alpha that keeps every reconstructed channel in gamut:
+`B = q*U + (1-q)*E`. A matching erase color therefore gives `q=0` (remove all covered base alpha), while a color that
+cannot be removed without leaving the RGB gamut drives `q` toward `1` (retain the base). Like GIMP, the calculation
+uses the clamped `b_c`/`e_c` only to derive `q`; `U` is reconstructed from the original linear `B` and `E` values.
+
+The subtractive `CLIP_TO_BACKDROP` stage is:
+
+```text
+r       = q * w
+s       = 1 - w + r                           // == 1 - w*(1-q)
+result.a = A_b * s
+
+if A_b == 0 or r == 0:
+  result.rgb = B
+else:
+  t = r / s
+  result.rgb = mix(B, U, t)
+```
+
+Degenerate cases are deliberate and fail finite:
+
+- `A_e == 0`, `p == 0`, or mask/clipping coverage `== 0` makes `w=0`, so the base is unchanged.
+- `B == E` exactly (or within `epsilon` in every clamped channel) makes `q=0`; at full erasing coverage the matching
+  base becomes fully transparent, and at partial coverage its alpha is scaled by `1-w`.
+- Per-channel division cannot approach zero after the clamps and epsilon branch: for `d_c > epsilon`,
+  `1-e_c >= d_c > epsilon`; for `d_c < -epsilon`, `e_c >= -d_c > epsilon`. Thus the implemented clamp is GIMP's
+  `[0,1]` channel clamp plus the `abs(d_c) <= 1e-6` no-division case, rather than an arbitrary denominator bias.
+- `A_b == 0` stays transparent and preserves `B` as its straight RGB payload. When `q=0` and `w=1`, `s=0`, but the
+  `r==0` branch runs before `r/s`, so exact matches never produce `NaN`.
+
+Lineage: the historical standalone
+[`gimp_operation_color_erase`](https://github.com/GNOME/gimp/blob/398a7b023c996e5f7b77db5419197424841/app/operations/layer-modes/gimpoperationcolorerase.c#L61-L166)
+named in this milestone fused the same retained-alpha and compositing algebra in one operation. Current GIMP split
+that operation into the following blend and subtractive-composite stages, tightened the equality guard to `1e-6`,
+and derives the alpha from `[0,1]`-clamped channels. Current source: GIMP's
+[`gimp_operation_layer_mode_blend_color_erase`](https://github.com/GNOME/gimp/blob/480d008f5f19e6171ccedc711b5eed59eb10ba4f/app/operations/layer-modes/gimpoperationlayermode-blend.c#L1265-L1321)
+and subtractive
+[`CLIP_TO_BACKDROP` compositor](https://github.com/GNOME/gimp/blob/480d008f5f19e6171ccedc711b5eed59eb10ba4f/app/operations/layer-modes/gimpoperationlayermode-composite.c#L299-L341).
+
 ## 1.6 Canonical GLSL `blend()` dispatcher
 
 Inputs are **linear-light straight-alpha** RGBA. Per-mode: convert into the blend space, run `f`, composite in
