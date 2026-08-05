@@ -9,9 +9,19 @@ export interface SmudgeOptions {
   rate: number;
 }
 
+/** Inclusive pixel bounds of everything a smudge stroke has written. */
+export interface SmudgeStrokeBounds {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
 export interface SmudgeStroke {
   width: number;
   height: number;
+  /** Null until the first dab actually writes a pixel. */
+  bounds: SmudgeStrokeBounds | null;
   pixels: Uint8Array;
   accumulator: Float32Array;
   accumulatorSet: Uint8Array;
@@ -37,6 +47,7 @@ export function beginSmudgeStroke(
   const stroke: SmudgeStroke = {
     width,
     height,
+    bounds: null,
     pixels: output,
     accumulator: new Float32Array(accumulatorSize * accumulatorSize * 4),
     accumulatorSet: new Uint8Array(accumulatorSize * accumulatorSize),
@@ -123,6 +134,37 @@ export function applySmudgeDab(stroke: SmudgeStroke, sample: BrushSample, option
         stroke.pixels[target + channel] = Math.round(canvas + (picked - canvas) * coverage);
       }
       stroke.accumulatorSet[accumulatorPixel] = 1;
+      const bounds = stroke.bounds;
+
+      if (!bounds) {
+        stroke.bounds = { x0: x, y0: y, x1: x, y1: y };
+      } else {
+        if (x < bounds.x0) bounds.x0 = x;
+        if (x > bounds.x1) bounds.x1 = x;
+        if (y < bounds.y0) bounds.y0 = y;
+        if (y > bounds.y1) bounds.y1 = y;
+      }
     }
   }
+}
+
+/**
+ * Dirty sub-rectangle of everything the stroke has smudged so far (inclusive
+ * bounds → x/y/w/h), or `null` when no pixel has been touched. Region-scoped
+ * compositing and byte-bounded history both read this instead of assuming the
+ * whole drawable changed.
+ */
+export function smudgeStrokeDirtyRect(stroke: SmudgeStroke): { x: number; y: number; w: number; h: number } | null {
+  const bounds = stroke.bounds;
+
+  if (!bounds || stroke.width <= 0 || stroke.height <= 0) {
+    return null;
+  }
+
+  const x0 = Math.max(0, bounds.x0);
+  const y0 = Math.max(0, bounds.y0);
+  const x1 = Math.min(stroke.width - 1, bounds.x1);
+  const y1 = Math.min(stroke.height - 1, bounds.y1);
+
+  return x1 < x0 || y1 < y0 ? null : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
 }
