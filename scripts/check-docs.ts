@@ -15,7 +15,7 @@ const root = fileURLToPath(new URL('../', import.meta.url));
  *
  * This used to be a hand-maintained list of 15 paths, which silently excluded
  * whatever nobody remembered to add — AUTOMATION.md, CAPABILITY_MATRIX.md, and
- * ADRs 0002-0011 among them (ADR 0011 had zero inbound links and nothing
+ * ADRs 0002-0012 among them (ADR 0011 had zero inbound links and nothing
  * noticed). A directory walk cannot forget: a new doc is covered the moment it
  * lands.
  */
