@@ -558,6 +558,11 @@ const DEFAULT_TOOL_OPTIONS: ToolOptionsState = {
   textItalic: false,
   textLetterSpacing: 0,
   textLineHeight: 1.25,
+  shapeKind: 'rect',
+  shapeSides: 5,
+  vectorFillEnabled: true,
+  vectorStrokeEnabled: false,
+  vectorStrokeWidth: 4,
   cropAspectRatio: 'free',
 };
 

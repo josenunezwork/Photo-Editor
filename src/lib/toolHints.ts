@@ -128,6 +128,14 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext): stri
     return 'Click the canvas to place editable text with the current typography settings.';
   }
 
+  if (activeTool === 'shape') {
+    return 'Drag to draw a shape layer; Shift constrains to a square or circle.';
+  }
+
+  if (activeTool === 'pen') {
+    return 'Click to add corner anchors, drag for smooth ones; Enter commits, Backspace removes the last, Esc cancels.';
+  }
+
   if (activeTool === 'picker') {
     return 'Click to sample the active color target; Alt-click samples the opposite target.';
   }

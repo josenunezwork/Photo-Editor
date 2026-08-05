@@ -3,6 +3,7 @@ import { selectionBoundsFootprintPercent } from '@/lib/selectionHud';
 import type { Selection } from '@/model/Selection';
 import type { Layer } from '@/model/Layer';
 import { TOOL_SHORTCUTS } from '@/lib/keymap';
+import { vectorLayerKindLabel } from '@/lib/vectorLayer';
 import { normalizeEffectComparisonSplit } from '@/lib/effectComparison';
 import type { PickedColorReadout, ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
 import { colorSettingsSummary, type DocumentColorSettings } from '@/lib/image/colorProfile';
@@ -46,6 +47,8 @@ const TOOL_LABELS: Record<ToolId, string> = {
   smudge: 'Smudge',
   liquify: 'Liquify',
   text: 'Text',
+  pen: 'Pen',
+  shape: 'Shape',
   picker: 'Color Picker',
   zoom: 'Zoom',
   hand: 'Hand',
@@ -65,6 +68,10 @@ function zoomPercentLabel(zoom: number): string {
 function layerKindLabel(layer: Layer): string {
   if (layer.text) {
     return 'Text layer';
+  }
+
+  if (layer.vector) {
+    return vectorLayerKindLabel(layer.vector);
   }
 
   if (layer.type === 'adjustment') {
