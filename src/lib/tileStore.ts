@@ -187,8 +187,11 @@ export function blitRgbaTiles(tiles: readonly RasterTile[], width: number, heigh
 export function tileFingerprint(data: Uint8Array): string {
   let hash = 0x811c9dc5;
 
-  for (const byte of data) {
-    hash ^= byte;
+  // Indexed, not `for…of`: this runs over every byte of every tile of every
+  // dirty layer on each crash checkpoint, and the iterator protocol's per-byte
+  // result object is pure overhead on that path. Byte-identical output.
+  for (let index = 0; index < data.length; index += 1) {
+    hash ^= data[index] as number;
     hash = Math.imul(hash, 0x01000193);
   }
 

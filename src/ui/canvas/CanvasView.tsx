@@ -3736,20 +3736,30 @@ export function CanvasView() {
 
     const signatureBeforeCapture = resourceCheckpointSignature(documentTabsRef.current);
 
-    try {
-      const snapshot = compositor.captureResourceSnapshot(CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES);
+    // The raw GPU checkpoint is by far the most expensive part of an autosave —
+    // a float32 readback of every live resource *and* every retained history
+    // backup, 16 B/px. The context-restore path refuses any checkpoint whose
+    // signature no longer matches the live tabs, so a checkpoint already held
+    // under this exact signature is precisely as restorable as a fresh one:
+    // re-reading it would burn the readback to produce an interchangeable
+    // snapshot. Skip the capture and keep the one we have; the per-tab tiled
+    // checkpoints below still run.
+    if (resourceCheckpointRef.current?.signature !== signatureBeforeCapture) {
+      try {
+        const snapshot = compositor.captureResourceSnapshot(CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES);
 
-      if (signatureBeforeCapture === resourceCheckpointSignature(documentTabsRef.current)) {
-        resourceCheckpointRef.current = {
-          capturedAt: Date.now(),
-          signature: signatureBeforeCapture,
-          snapshot,
-        };
+        if (signatureBeforeCapture === resourceCheckpointSignature(documentTabsRef.current)) {
+          resourceCheckpointRef.current = {
+            capturedAt: Date.now(),
+            signature: signatureBeforeCapture,
+            snapshot,
+          };
+        }
+      } catch {
+        // Release a stale checkpoint rather than implying an oversized or changed
+        // resource map can be restored exactly.
+        resourceCheckpointRef.current = null;
       }
-    } catch {
-      // Release a stale checkpoint rather than implying an oversized or changed
-      // resource map can be restored exactly.
-      resourceCheckpointRef.current = null;
     }
 
     for (const tab of documentTabsRef.current) {

@@ -23,6 +23,7 @@ import {
   tuple3Param,
 } from './curveMath';
 import { gaussianPyramidPlan } from './gaussianPyramid';
+import { LAYER_EFFECT_CACHE_BUDGET_BYTES, layerEffectCacheEntryBytes } from './layerEffectCacheBudget';
 import { effectsHash, stableParamHash } from './registry';
 import { boxBlurFragmentShader, clarityFragmentShader, gaussianFragmentShader, highPassFragmentShader, motionBlurFragmentShader, radialBlurFragmentShader, tiltShiftCompositeFragmentShader, unsharpFragmentShader } from '../shaders/ops/blur';
 import { blackWhiteFragmentShader, channelMixerFragmentShader, colorBalanceFragmentShader, colorFillFragmentShader, colorTemperatureFragmentShader, gradientMapFragmentShader, hueSaturationFragmentShader, photoFilterFragmentShader, selectiveColorFragmentShader, sepiaFragmentShader, splitToningFragmentShader, tritoneFragmentShader, vibranceFragmentShader } from '../shaders/ops/color';
@@ -37,7 +38,10 @@ import { curvesFragmentShader, levelsFragmentShader, pointFragmentShader } from 
 interface CachedLayerEffects {
   key: string;
   framebuffer: Framebuffer;
+  /** Retained VRAM for this entry's framebuffer texture, in bytes. */
+  bytes: number;
 }
+
 
 interface LutCacheEntry {
   key: string;
@@ -67,6 +71,7 @@ export class OpExecutor {
   private readonly pool: FboPool;
   private readonly quad: FullscreenQuad;
   private readonly programs = new Map<string, Program>();
+  /** Insertion order is LRU order: a cache hit re-inserts to mark recency. */
   private readonly layerCache = new Map<string, CachedLayerEffects>();
   private readonly lutCache = new Map<string, LutCacheEntry>();
   /** Reused column-major upload buffer for the optional quad clip homography. */
@@ -92,6 +97,9 @@ export class OpExecutor {
     const cached = this.layerCache.get(layerId);
 
     if (cached && cached.key === key) {
+      // Re-insert so the Map's insertion order stays LRU order.
+      this.layerCache.delete(layerId);
+      this.layerCache.set(layerId, cached);
       return cached.framebuffer.texture;
     }
 
@@ -104,9 +112,58 @@ export class OpExecutor {
 
     this.copyInto(result.texture, framebuffer);
     this.release(result);
-    this.layerCache.set(layerId, { key, framebuffer });
+    this.layerCache.delete(layerId);
+    this.layerCache.set(layerId, {
+      key,
+      framebuffer,
+      bytes: layerEffectCacheEntryBytes(source.width, source.height, this.formats.type !== this.gl.UNSIGNED_BYTE),
+    });
+    this.evictLayerCache(layerId);
 
     return framebuffer.texture;
+  }
+
+  /**
+   * Retained VRAM currently held by the effected-layer cache, in bytes. Summed
+   * on demand rather than tracked incrementally so every existing invalidation
+   * path stays correct without bookkeeping of its own.
+   */
+  layerCacheRetainedBytes(): number {
+    let bytes = 0;
+
+    for (const entry of this.layerCache.values()) {
+      bytes += entry.bytes;
+    }
+
+    return bytes;
+  }
+
+  /**
+   * Frees least-recently-used entries until the cache is inside its byte budget.
+   * `keepLayerId` is the entry whose texture the caller is about to return, so
+   * it is never freed; every other entry's texture was already consumed by the
+   * layer that produced it earlier in this frame.
+   */
+  private evictLayerCache(keepLayerId: string): void {
+    let bytes = this.layerCacheRetainedBytes();
+
+    if (bytes <= LAYER_EFFECT_CACHE_BUDGET_BYTES) {
+      return;
+    }
+
+    for (const [layerId, entry] of [...this.layerCache]) {
+      if (bytes <= LAYER_EFFECT_CACHE_BUDGET_BYTES) {
+        return;
+      }
+
+      if (layerId === keepLayerId) {
+        continue;
+      }
+
+      entry.framebuffer.destroy();
+      this.layerCache.delete(layerId);
+      bytes -= entry.bytes;
+    }
   }
 
   applyEffects(source: Texture, effects: AdjustmentNode[], width: number, height: number, selectionClip: SelectionClip | null = null): EffectResult {
