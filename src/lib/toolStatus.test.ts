@@ -42,6 +42,13 @@ import {
   wandEdgeToggleItems,
   wandSampleSourceToggleItems,
   wandScopeToggleItems,
+  shapeKindToggleItems,
+  shapeToolGuideText,
+  penToolGuideText,
+  vectorFillToggleItems,
+  vectorStrokeToggleItems,
+  vectorStyleGuideText,
+  vectorToolGuideText,
   wandToolGuideText,
 } from './toolStatus';
 
@@ -1179,5 +1186,84 @@ describe('cropToolGuideText', () => {
 
   it('summarizes fixed-ratio crop workflow gestures', () => {
     expect(cropToolGuideText({ cropAspectRatio: '16:9' })).toBe('Draw crop · 16:9 · Resize handles/fields · Enter apply · Esc cancel');
+  });
+});
+
+const vectorOptions: Pick<
+  ToolOptionsState,
+  'shapeKind' | 'shapeSides' | 'vectorFillEnabled' | 'vectorStrokeEnabled' | 'vectorStrokeWidth'
+> = {
+  shapeKind: 'rect',
+  shapeSides: 5,
+  vectorFillEnabled: true,
+  vectorStrokeEnabled: false,
+  vectorStrokeWidth: 4,
+};
+
+describe('vector tool option toggles', () => {
+  it('offers the four shape primitives in drawing order', () => {
+    expect(shapeKindToggleItems().map((item) => item.value)).toEqual(['rect', 'ellipse', 'line', 'polygon']);
+  });
+
+  it('gives every vector toggle a label, aria label, and tooltip', () => {
+    for (const item of [...shapeKindToggleItems(), ...vectorFillToggleItems(), ...vectorStrokeToggleItems()]) {
+      expect(item.label.length, item.value).toBeGreaterThan(0);
+      expect(item.ariaLabel.length, item.value).toBeGreaterThan(0);
+      expect(item.tooltip.length, item.value).toBeGreaterThan(0);
+    }
+  });
+
+  it('names the fill and stroke swatch sources rather than the values', () => {
+    expect(vectorFillToggleItems()[0]?.tooltip).toContain('foreground');
+    expect(vectorStrokeToggleItems()[0]?.tooltip).toContain('background');
+  });
+});
+
+describe('vectorStyleGuideText', () => {
+  it('calls the default state fill-only, because stroke ships disabled', () => {
+    expect(vectorStyleGuideText(vectorOptions)).toBe('Fill-only: foreground');
+  });
+
+  it('names both swatch sources and the stroke width once stroke is on', () => {
+    expect(vectorStyleGuideText({ ...vectorOptions, vectorStrokeEnabled: true })).toBe(
+      'Fill: foreground · Stroke: background 4 px',
+    );
+  });
+
+  it('is explicit when neither is enabled', () => {
+    expect(vectorStyleGuideText({ ...vectorOptions, vectorFillEnabled: false })).toBe('No fill · No stroke');
+  });
+});
+
+describe('shapeToolGuideText', () => {
+  it('names the primitive and the constrain modifier', () => {
+    expect(shapeToolGuideText(vectorOptions)).toBe('Rectangle · Fill-only: foreground · Shift constrains');
+    expect(shapeToolGuideText({ ...vectorOptions, shapeKind: 'ellipse' })).toContain('Ellipse');
+    expect(shapeToolGuideText({ ...vectorOptions, shapeKind: 'line' })).toContain('Line');
+  });
+
+  it('reports the side count for polygons', () => {
+    expect(shapeToolGuideText({ ...vectorOptions, shapeKind: 'polygon', shapeSides: 7 })).toContain('Polygon 7-gon');
+  });
+});
+
+describe('penToolGuideText', () => {
+  it('states the click, close, and commit affordances', () => {
+    const text = penToolGuideText(vectorOptions);
+
+    expect(text).toContain('Click corner');
+    expect(text).toContain('drag smooth');
+    expect(text).toContain('Click first anchor closes');
+    expect(text).toContain('Enter commits');
+    expect(text).toContain('Esc cancels');
+  });
+});
+
+describe('vectorToolGuideText', () => {
+  it('routes each vector tool to its own guide and ignores the rest', () => {
+    expect(vectorToolGuideText('shape', vectorOptions)).toBe(shapeToolGuideText(vectorOptions));
+    expect(vectorToolGuideText('pen', vectorOptions)).toBe(penToolGuideText(vectorOptions));
+    expect(vectorToolGuideText('brush', vectorOptions)).toBeNull();
+    expect(vectorToolGuideText('text', vectorOptions)).toBeNull();
   });
 });
