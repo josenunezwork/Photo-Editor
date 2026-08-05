@@ -5791,7 +5791,102 @@ after E0 is an acceptable outcome.
 
 **Still owner-gated, deliberately not planned here:** perspective/skew transform (the layer model
 is offset/scale/rotation per AGENTS.md — extending it is a scope change on the same footing as the
-WASM one, and was not authorized).
+WASM one, and was not authorized). *(Authorization granted 2026-08-05 — see IMP16 Lane D.)*
+
+## IMP15 — Agent Run workbench round (landed 2026-08-04; section backfilled 2026-08-05)  ✅
+
+**Goal:** deepen the Agent Run harness from "legible" (IMP11) to "workbench-grade": rollback,
+replay, comparison, budgeting, a provider-free turn source, procedure capture, goal preflight,
+keyboard operation, per-step explanations, and local analytics. Ten parallel lanes A–J in
+`.claude`-managed worktrees, shared contract in `.codex/imp15-common.md` (specs committed first,
+`660cce4`), merged serially into `imp15-agent-harness` and fast-forwarded onto `main` (`dad63e4`;
+post-merge layout fix `b91f46c`). All behind `__LOCAL_AGENT_RUNS__`; every lane pairs a pure,
+fail-closed projection module with a thin UI shell.
+
+- ✅ **A — Run rollback** (`1bacf3b`): `agentRunRollback` proves a terminal run's committed
+  mutations revert exactly via one native Undo per proven mutation, refusing on any
+  identity/epoch/generation/revision/journal/history drift; two-step confirm control.
+- ✅ **B — Run replay** (`67f2cb5`): `agentRunReplay` projects a stored receipt into a frozen
+  film (one frame per journal entry, unknown codes refuse); scrubber dialog with keyboard nav,
+  auto-advance off by default and withheld under reduced-motion.
+- ✅ **C — Run compare** (`077e781`): `agentRunComparison` builds a direction-encoded A/B axis
+  table over two history entries with deterministic LCS journal alignment and a `not-comparable`
+  refusal path; sticky-axis compare dialog.
+- ✅ **D — Budget HUD** (`f8429bf`): `agentRunBurndown` projects bounded burndown axes
+  (integer basis-point math, closed pressure enum, pessimistic clamping); progressbar-role HUD
+  replaces the text meter row.
+- ✅ **E — Local planner** (`ef3d536`): deterministic observe→act→verify→complete turn source
+  emitting real `AgentTurnResponseV1` envelopes with zero network calls, over a closed
+  5-adjustment + 3-layer-property lexicon; run-source selector (50 new tests).
+- ✅ **F — Procedure recorder** (`a5a1613`): accepted Interactive runs export as literal
+  `agent-procedure-v3` documents (symbolic role-N targets only, closed 8-code refusal
+  vocabulary); Download/Copy terminal card.
+- ✅ **G — Goal composer** (`403bc13`): zero-network goal preflight classifier against the
+  capability catalog; debounced admissibility badge, starter chips, recent-goals recall.
+- ✅ **H — Keyboard a11y** (`b63af6f`): frozen Agent Run keymap + resolver (fails closed for
+  text-entry/modal/IME/auto-repeat targets), Alt+K cheat sheet, always-mounted polite
+  narration live region.
+- ✅ **I — Step explanation** (`fe35846`): derived "Why this step?" card.
+- ✅ **J — Insights dashboard** (`ed16e32`): DOM-free aggregation of the local history ledger
+  (status distribution, per-tool outcomes, stop reasons, effort/latency stats, sparklines;
+  refused entries counted, never repaired); collapsed-by-default panel in its own lazy chunk,
+  hand-written SVG, no charting dependency.
+
+**Closeout note:** the `imp15-common.md` rule that lanes leave `PLAN.md`/`CHANGELOG.md`/`README.md`
+to the orchestrator was honored, but the orchestrator pass itself never ran — this section, the
+CHANGELOG entry, and the README test-count refresh were backfilled at IMP16 planning time. The
+README count regenerates from the next full-suite run (IMP16 Lane A gate).
+
+## IMP16 — Editor feature round: brushes, selection, transform, vector, photo merges (planned 2026-08-05)
+
+**Trigger:** owner asked for a plan covering all six recommended feature families and authorized
+implementation — including the perspective/skew layer-model scope change IMP14 had left owner-gated
+(authorization 2026-08-05; ADR 0012 lands first inside Lane D as chunk D0).
+
+**Re-verification before planning** (six parallel research agents over the live tree; full reports
+informed the specs): the originally-scoped "stroke stabilizer" **already shipped**
+(`src/tools/paint/strokeSmoothing.ts` + `brushSmoothing`, wired into brush/pencil/eraser/clone/heal)
+— Lane B re-scoped to custom image brush tips only. Also found and folded in: three declared tool
+shortcuts that never fire (Clone `S`, Heal `J`, Liquify `Shift+L` — `TOOL_SHORTCUTS` and the Help
+dialog document them but `toolForKey()` has no branches; Lane A fixes this), and creative
+`lens-distortion`/`vignette`/`chromatic-aberration` ops that force the corrective op in Lane F to
+take a distinct name and disambiguated synonyms.
+
+**Lanes** (specs committed under `.codex/`, serial Codex handoffs in the main checkout, verify
+between lanes; order A → B → C → F → D → E):
+- ⬜ **A — `imp16-a-tonal-brushes.md`.** Four paint tools: Dodge/Burn + Sponge as new GPU
+  coverage-shader modes (replace-canvas semantics ride the restore-from-backup recomposite; keeps
+  tile-diff undo), Blur/Sharpen on the clone/heal CPU model, Smudge with a new persistent-buffer
+  session. GIMP formulas pinned from source (gimp-gegl-loops.cc, gimpsmudge.c, gimpconvolve.c) land
+  in `GIMP_ALGORITHMS.md` §6.x first. Includes the dead-shortcut fix.
+- ⬜ **B — `imp16-b-brush-engine.md`.** Custom image brush tips for Brush/Eraser: import → local
+  library (presetSlices pattern), `stampDab` tip-sampling branch (the single seam, `brush.ts:271`),
+  angle + follow-direction, deterministic procedural starter tips. Analytic path pinned
+  byte-identical.
+- ⬜ **C — `imp16-c-smart-selection.md`.** Magnetic Lasso (GIMP Intelligent Scissors: OMEGA_G 0.8 /
+  OMEGA_D 0.2, inverted-gradient cost, direction LUT, windowed Dijkstra with trailing-rAF preview on
+  the wand-preview seam) + `Select ▸ Color Range…` dialog over a generalized `selectByColor` with a
+  new `CanvasActions` sample-merged readback bridge.
+- ⬜ **F — `imp16-f-photo-merge-lens.md`.** `GIMP_ALGORITHMS.md` §7/§8 first; corrective
+  **Lens Correction** GPU op (GEGL lens-distortion math + vignette brighten + per-channel CA
+  extension; op count 59→60 with all doc pins); **Exposure Fusion** (Mertens) and **Focus Stacking**
+  as Layer-menu commands over 2–8 selected raster layers (per-layer synthetic-document composite
+  reads, Laplacian-pyramid blend, new layer output, dynamically imported to stay out of entry).
+- ⬜ **D — `imp16-d-perspective-transform.md`.** D0: ADR 0012 + AGENTS.md layer-model amendment,
+  alone. Then: optional non-destructive `Layer.quad` (4 document-space corners) superseding
+  offset/size/rotation; inverse-homography branch in the one fragment-shader seam (masks/styles/
+  clipping follow for free); `layerTransform.ts` generalized; transform tool rewritten with
+  corner/edge handles (perspective/skew); additive serialization; ORA/PSD
+  `perspective-not-exported` lossy warnings; agent surface deliberately not extended (typed
+  refusals).
+- ⬜ **E — `imp16-e-vector-paths.md`.** Vector sidecar on raster layers (text-layer pattern; no new
+  LayerType, compositor untouched): E1 model + Path2D rasterizer + Shape tool (rect/ellipse/line/
+  polygon) + Properties/serialization/interchange; E2 Pen tool (bezier anchors, close/commit/edit) +
+  Path to Selection + Rasterize Vector Layer. Inherits D's quad transform.
+
+**Ordering rationale:** A→B→C share the paint/keymap/toolbar surface (each rebases on the last);
+F is independent but serialized to honor the one-checkout rule; D rewrites the transform
+interaction layer; E depends on D's quad math and is the largest lane, so it goes last.
 
 ---
 ---
