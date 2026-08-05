@@ -166,6 +166,62 @@ PLAN.md, budget constants.
 - In-browser GPU-op verification per gpu-op-recipe Step 5 (report what you looked at).
 - Measured worst-case: fusion of 3 layers at 4000×3000 (wall-clock, methodology stated).
 
+## Implementation record (2026-08-05)
+
+> **DEVIATION (implementation, 2026-08-05): `src/engine/ops/gaussianPyramid.ts` cannot be reused.**
+> The spec said to "check `src/engine/ops/gaussianPyramid.ts` first — reuse it if its shape fits CPU
+> CarveImage work". It does not: that module is pure *planning* math for the GPU large-sigma blur
+> (`gaussianAxisLevels`, `gaussianPyramidPlan` — level counts, residual sigmas, and per-level
+> dimensions). It never touches a pixel and has no reduce/expand/collapse. `src/lib/imagePyramid.ts`
+> was written fresh, and its header says so, so the next reader does not re-open the question.
+
+> **DEVIATION (implementation, 2026-08-05): the merges require *visible* raster layers, not merely
+> raster layers.** The spec said the input set is `selectedLayerIds` "filtered to raster layers". But
+> every input is read by rendering that layer alone in a synthetic document, and a hidden layer renders
+> as nothing — it would silently contribute a fully transparent frame and drag the result toward
+> transparency. `multiLayerMergeInputs()` therefore also requires `layer.visible`, and the
+> disabledReason says "visible raster layers" so the rule is legible from the menu.
+
+> **DEVIATION (implementation, 2026-08-05): the isolated per-layer read clears `clipToBelow`.** The
+> spec pointed at mergeDown (`CanvasView.tsx:5638-5649`) as the precedent for the synthetic document.
+> mergeDown reads TWO layers, so a clipping child still has its base present; a one-layer synthetic
+> document leaves `clipToBelow` dangling against nothing. The isolated copy sets `clipToBelow: false`
+> (and `selection: null`, as mergeDown does) so each input renders as its own pixels.
+
+> **DEVIATION (implementation, 2026-08-05): the input-count cap is not a sufficient memory fence.** The
+> spec asked for "2 <= N <= 8 layers" plus the existing `MAX_RGBA8_BUFFER_BYTES` guard, and said to
+> "state the worst case in the report". Measuring it showed the guard is the wrong shape: eight
+> readbacks of a 12-megapixel document are 384 MB and pass `MAX_RGBA8_BUFFER_BYTES` (512 MB), while the
+> measured peak working set for only THREE such inputs was 870 MB RSS. A second fence was added —
+> `estimateMultiLayerMergeBytes()` (`pixels x (8N + 31)`, derived per allocation and calibrated against
+> that measurement) against `MULTI_LAYER_MERGE_MAX_WORKING_SET_BYTES` (1.5 GiB). Both fences run; the
+> toast quotes the working-set estimate. No existing budget constant was changed.
+
+> **DEVIATION (implementation, 2026-08-05): §8.2 gained an explicit alpha step the spec did not
+> specify.** The spec fixed the focus-stack pipeline as argmax -> smooth -> renormalize, and separately
+> required that "alpha multiplies the weight". Those two rules under-specify the order: smoothing a
+> binary winner map with sigma = 4 bleeds weight into neighbouring pixels, including pixels where that
+> frame has no coverage at all. The implementation re-applies `w_k <- w_k * A_k` AFTER the smoothing,
+> and GIMP_ALGORITHMS.md §8.2 was amended to list that step explicitly.
+
+> **DEVIATION (implementation, 2026-08-05): op-count pins live in `scripts/check-docs.ts` too.** The
+> spec listed `index.html`, `public/og-image.svg`, README, and USER_GUIDE. `check-docs.ts:199-205`
+> holds the *expected* literals, so leaving it alone turned `npm run docs:check` red. Both literals
+> there were updated to 60 alongside the documents they guard.
+
+> **DEVIATION (implementation, 2026-08-05): the entry-chunk shape guard was extended, deliberately.**
+> Constraint 4 required proving the fusion modules stay out of the entry chunk and invited a shape-guard
+> prefix "if you add one, justify it". Three prefixes were added to
+> `ENTRY_FORBIDDEN_SOURCE_PREFIXES` in `scripts/check-bundle-budget.ts` with a comment in the gate's
+> own style. No byte budget was touched. Verified directly as well: the entry sourcemap contains none
+> of the three sources, and each lands in its own lazy chunk.
+
+**Notes that are not deviations.** The `^2.4` exponent the spec pinned for `brighten` is unexplained in
+GEGL because GIMP applies that multiplier in sRGB-encoded space while this pipeline composites in
+linear light; §7.1 now records that derivation rather than presenting 2.4 as a magic number. The spec
+left the alpha rule for §8 open ("state the rule"); §8.4 defines it in full, including that output alpha
+is a flat weighted average rather than a pyramid-blended one, because band-limiting a matte rings it.
+
 ## Report
 
 Totals; pin delta; bundle deltas + proof fusion modules are outside entry; stats output; fusion/

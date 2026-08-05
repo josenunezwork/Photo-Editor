@@ -1138,6 +1138,16 @@ and Cmd+E shortcut; unavailable rows, Layer menu entries, and command-palette re
 lower layer, or lower group is blocking it. Use Layer > Stamp Visible, or Stamp Visible from a layer-row context menu,
 to create a new raster layer from the current visible composite while keeping every source layer, live effect, mask,
 style, and hidden layer intact.
+
+**Photographic merges.** Select 2–8 visible raster layers, then use Layer > Merge Selected as HDR (Exposure Fusion) to
+combine an exposure bracket into one well-exposed frame, or Layer > Focus Stack Selected Layers to combine a focus
+bracket into one frame that is sharp throughout. Each reads its inputs exactly as they render — offsets, rotations,
+masks, and live effects included — and writes one new raster layer above the topmost input; the source layers are never
+changed or reordered, and a single Undo removes the result and restores the selection. Both assume the inputs are
+already aligned: they do not register, scale-correct, or de-ghost a hand-held bracket. The menu entries explain the 2–8
+bound whenever the current selection does not meet it, and a very large document with many inputs is refused with a
+memory estimate rather than being attempted.
+
 Layer > Collapse All Groups and Layer > Expand All Groups, also available from layer-row context menus, fold or reveal
 every group in the stack without changing visibility or compositing.
 The layer search field matches those metadata chips too, including terms like 4 children, 2 styles, styles off,
@@ -1162,8 +1172,8 @@ The Inspector edits the selected layer's effect stack. Its dock badge summarizes
 effects and layer styles. Effects are non-destructive AdjustmentNode entries, so changing a parameter re-renders the
 layer without baking the result into pixels.
 
-There are **59** operations across eight categories: Tone (11), Color (13), Blur (5), Sharpen (3), Noise (4),
-Pixel (1), Stylize (14), and Distort (8). Use the registry-driven Filter and Image menus to browse the current
+There are **60** operations across eight categories: Tone (11), Color (13), Blur (5), Sharpen (3), Noise (4),
+Pixel (1), Stylize (14), and Distort (9). Use the registry-driven Filter and Image menus to browse the current
 operation labels and parameters; the count can be regenerated with `npm run stats`.
 
 Each effect has an Effect Opacity (Fade) control that blends its result with the layer beneath it, so any filter can be dialed back. The Filter and Image menus are registry-driven, so newly registered operations appear automatically.

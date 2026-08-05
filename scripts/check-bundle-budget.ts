@@ -84,6 +84,15 @@ export const ENTRY_FORBIDDEN_SOURCE_PREFIXES = [
   'src/lib/automation/recipe/recipes.',
   // IMP13 Lane B: the panel graph loads with the lazy EditorChrome barrel.
   'src/ui/panels/',
+  // IMP16 Lane F: the photographic merges (Exposure Fusion / Focus Stacking) are
+  // hundreds of lines of float-pyramid math behind two Layer-menu commands. They live
+  // under src/lib, which CanvasView makes reachable from the eager entry path, so only
+  // the `await import()` at the call site keeps them out of the hub cold boot. Without
+  // a shape guard, one absent-minded static import silently undoes that for every user
+  // who never runs a merge.
+  'src/lib/exposureFusion.',
+  'src/lib/focusStack.',
+  'src/lib/imagePyramid.',
 ] as const;
 
 export interface BundleReport {

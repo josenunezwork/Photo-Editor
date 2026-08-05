@@ -515,6 +515,23 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
       { name: 'zoom', label: 'Zoom', kind: 'slider', min: -1, max: 1, step: 0.01, defaultValue: 0 },
     ],
   },
+  // GEGL lens-distortion, faithfully ported (GIMP_ALGORITHMS.md 7.1/7.2). Distinct from the
+  // creative 'lens-distortion' above: pixel-space remap, movable optical centre, vignette
+  // correction, and the per-channel chromatic-aberration extension. Ranges are GEGL's.
+  'lens-correction': {
+    label: 'Lens Correction',
+    category: 'Distort',
+    params: [
+      { name: 'main', label: 'Main', kind: 'slider', min: -100, max: 100, step: 0.1, defaultValue: 0 },
+      { name: 'edge', label: 'Edge', kind: 'slider', min: -100, max: 100, step: 0.1, defaultValue: 0 },
+      { name: 'zoom', label: 'Zoom', kind: 'slider', min: -100, max: 100, step: 0.1, defaultValue: 0 },
+      { name: 'xShift', label: 'X Shift', kind: 'slider', min: -100, max: 100, step: 0.1, defaultValue: 0 },
+      { name: 'yShift', label: 'Y Shift', kind: 'slider', min: -100, max: 100, step: 0.1, defaultValue: 0 },
+      { name: 'brighten', label: 'Brighten', kind: 'slider', min: -100, max: 100, step: 0.1, defaultValue: 0 },
+      { name: 'caRed', label: 'Red Fringe', kind: 'slider', min: -10, max: 10, step: 0.01, defaultValue: 0 },
+      { name: 'caBlue', label: 'Blue Fringe', kind: 'slider', min: -10, max: 10, step: 0.01, defaultValue: 0 },
+    ],
+  },
   'polar-coords': {
     label: 'Polar Coordinates',
     category: 'Distort',
