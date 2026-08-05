@@ -9,7 +9,7 @@ import type { LiquifyField } from '@/tools/paint/liquify';
 import type { SmudgeStroke } from '@/tools/paint/smudge';
 import type { PixelBuffer } from '@/lib/export/encode';
 
-import type { LocalPoint, RectDragKind } from '../geometry/rectTransform';
+import type { LocalPoint, RectDragKind, TransformCorners } from '../geometry/rectTransform';
 
 /** Session state is owned by the interaction hooks, not the CanvasView shell. */
 export interface PanState {
@@ -55,7 +55,7 @@ export interface CloneSession {
   outputPixels: Uint8Array;
   sampleOffset: LocalPoint;
   sampleSpace: 'document' | 'layer';
-  layerGeometry: Pick<Layer, 'offset' | 'rotation' | 'size' | 'sourceSize'>;
+  layerGeometry: Pick<Layer, 'offset' | 'rotation' | 'size' | 'sourceSize' | 'quad'>;
   smoother: StrokeSmoother;
   lastRaw: BrushSample;
 }
@@ -142,7 +142,7 @@ interface RectInteraction {
 
 export interface TransformInteraction {
   type: 'transform';
-  mode: 'scale' | 'rotate';
+  mode: 'scale' | 'rotate' | 'corner' | 'edge' | 'quad-move';
   layerId: string;
   before: EditorDocument;
   start: LocalPoint;
@@ -150,6 +150,12 @@ export interface TransformInteraction {
   rect: RectShape;
   startRotation: number;
   rotation: number;
+  /** Quad drags only: the corners this drag started from (ADR 0012). */
+  startCorners?: TransformCorners;
+  /** Quad drags only: the live corners, previewed and then committed. */
+  corners?: TransformCorners;
+  /** Which corner or edge the drag grabbed. */
+  handleIndex?: number;
 }
 
 interface LassoInteraction {

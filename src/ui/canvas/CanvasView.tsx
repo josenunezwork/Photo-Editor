@@ -225,9 +225,11 @@ import {
   CropGeometryInput,
   layerRect,
   rectHasArea,
-  rotatedRectCorners,
-  rotateHandlePoints,
+  transformCorners,
+  transformEdgeMidpoints,
+  transformRotateHandles,
   type LocalPoint,
+  type TransformCorners,
 } from './geometry/rectTransform';
 import {
   fillSelectionRegion,
@@ -2489,8 +2491,11 @@ export function CanvasView() {
       context.restore();
     };
 
-    const drawTransformedRect = (rect: RectShape, rotation: number, accent = '#5a98ff') => {
-      const corners = rotatedRectCorners(rect, rotation).map(toScreen);
+    // Draws the general transform quad: a rotated box and a perspective quad are
+    // the same four document-space corners (ADR 0012). Square handles mark the
+    // corners (perspective), diamonds the edge midpoints (skew), circles rotate.
+    const drawTransformQuad = (quadCorners: TransformCorners, accent = '#5a98ff') => {
+      const corners = quadCorners.map(toScreen);
       const first = corners[0];
 
       if (!first) {
@@ -2514,6 +2519,17 @@ export function CanvasView() {
       context.closePath();
       context.stroke();
 
+      for (const midpoint of transformEdgeMidpoints(quadCorners).map(toScreen)) {
+        context.save();
+        context.translate(midpoint.x, midpoint.y);
+        context.rotate(Math.PI / 4);
+        context.fillStyle = '#1f1f22';
+        context.strokeStyle = accent;
+        context.fillRect(-3, -3, 6, 6);
+        context.strokeRect(-3, -3, 6, 6);
+        context.restore();
+      }
+
       for (const corner of corners) {
         context.fillStyle = '#1f1f22';
         context.strokeStyle = accent;
@@ -2521,7 +2537,7 @@ export function CanvasView() {
         context.strokeRect(corner.x - 4, corner.y - 4, 8, 8);
       }
 
-      for (const handle of rotateHandlePoints(rect, rotation, viewport.zoom).map(toScreen)) {
+      for (const handle of transformRotateHandles(quadCorners, viewport.zoom).map(toScreen)) {
         context.beginPath();
         context.arc(handle.x, handle.y, 4.5, 0, Math.PI * 2);
         context.fillStyle = '#1f1f22';
@@ -2954,13 +2970,21 @@ export function CanvasView() {
           context.stroke();
         }
       } else if (interaction?.type === 'transform') {
-        drawTransformedRect(interaction.rect, interaction.rotation, '#5a98ff');
+        const corners = interaction.corners ?? null;
+
+        // Live quad drags carry their corners; a legacy box-scale or rotate drag
+        // is described by its rect plus the scalar angle.
+        drawTransformQuad(corners ?? transformCorners({
+          offset: { x: interaction.rect.x, y: interaction.rect.y },
+          rotation: interaction.rotation,
+          size: { w: interaction.rect.w, h: interaction.rect.h },
+        }), '#5a98ff');
         drawRectMeasurement(interaction.rect);
       } else if (activeTool === 'transform' && document) {
         const layer = activeRasterLayer(document);
 
         if (layer) {
-          drawTransformedRect(layerRect(layer), layer.rotation, '#5a98ff');
+          drawTransformQuad(transformCorners(layer), '#5a98ff');
           drawRectMeasurement(layerRect(layer));
         }
       }

@@ -63,6 +63,7 @@ import { canLayerClipToBelow, clippingBaseForLayer } from '@/model/LayerClipping
 import { renderTextToPixels } from '@/lib/text';
 import { centeredTextPosition, fittedTextFontSize, fittedTextFontSizeForBounds, textPositionForBoundsCenter, textToSelection, type TextCenterAxis } from '@/lib/textSelection';
 import { documentSelectionToSource, layerDocumentCorners, sourceSelectionToDocument } from '@/lib/layerTransform';
+import { layerMovedToOffset } from '@/lib/layerQuad';
 import {
   alignedLayerOffset,
   anchoredLayerOffset,
@@ -4283,7 +4284,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
           return document;
         }
 
-        return updateLayer(document, layerId, (current) => ({ ...current, offset: nextOffset }));
+        return updateLayer(document, layerId, (current) => layerMovedToOffset(current, nextOffset));
       });
     },
     alignLayer: (layerId, kind, target = 'canvas') => {
@@ -4303,7 +4304,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
           return document;
         }
 
-        return updateLayer(document, layer.id, (current) => ({ ...current, offset: nextOffset }));
+        return updateLayer(document, layer.id, (current) => layerMovedToOffset(current, nextOffset));
       });
     },
     snapLayerToAnchor: (layerId, anchor, target = 'canvas') => {
@@ -4321,7 +4322,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
           return document;
         }
 
-        return updateLayer(document, layer.id, (current) => ({ ...current, offset: nextOffset }));
+        return updateLayer(document, layer.id, (current) => layerMovedToOffset(current, nextOffset));
       });
     },
     centerLayer: (layerId, target = 'canvas') => {
@@ -4339,7 +4340,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
           return document;
         }
 
-        return updateLayer(document, layer.id, (current) => ({ ...current, offset: nextOffset }));
+        return updateLayer(document, layer.id, (current) => layerMovedToOffset(current, nextOffset));
       });
     },
     resetLayerTransform: (layerId) => {
@@ -4432,8 +4433,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
       }
 
       runDocumentCommand(LAYER_FIT_LABELS[target], (current) => updateLayer(current, layer.id, (candidate) => ({
-        ...candidate,
-        offset: fitted.offset,
+        ...layerMovedToOffset(candidate, fitted.offset),
         size: fitted.size,
       })));
     },
@@ -4463,8 +4463,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
       }
 
       runDocumentCommand(LAYER_FILL_LABELS[target], (current) => updateLayer(current, layer.id, (candidate) => ({
-        ...candidate,
-        offset: filled.offset,
+        ...layerMovedToOffset(candidate, filled.offset),
         size: filled.size,
       })));
     },
