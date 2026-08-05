@@ -5985,3 +5985,105 @@ unit-tested / in-browser-verified / adversarially audited: **seam carving** (con
 equalization**. Shared, tested integration helpers:
 `fillSelectionRegion`/`runSelectionFill` (selection fills) and `runWholeLayerPixelOp` (whole-layer
 pixel ops). All on branch `pt7-pt8-content-aware`.
+
+## IMP17 — Sweep-remediation round: loop trust, byte discipline, hot-path waste, output fidelity (planned + opened 2026-08-05)
+
+**Trigger:** 12-dimension adversarially-verified improvement sweep (2026-08-05; 25 read-only
+agents — 12 finders, 12 adversarial verifiers, 1 synthesis. Workflow accounting: 52 raw
+findings → 2 refuted and dropped in verification, 50 survived, roughly half narrowed to
+PARTIAL; synthesis then declined ten more with reasons in the brief's §D). Owner folded the
+sweep's DO-NOW tier into this round, directed **parallel execution by as many agents as
+possible**, and **waived suite verification for the round** (owner runs tests/builds after
+close; `npm run typecheck` is the only in-round gate). Source artifact:
+`.codex/imp17-sweep-brief.md`; per-lane work orders `.codex/imp17-{a..i}-*.md` +
+`imp17-common.md` (shared contract).
+
+**Superseded planning notes:** the round was first planned mid-IMP16 with "land before Lane
+C/F/E" carry-forwards (keymap guard, bundle-gate prefixes, check-docs literal, vectorSlice spec
+amendment). IMP16 closed before any could apply — all are OBE: the keymap guard is Lane A
+item 1; gate/count work is Lane A items 3/5; the Color Range entry-delta check moved into Lane
+A's re-verification; editorStore leaf-slice hygiene (including any Lane-E inline growth)
+remains IMP18 backlog.
+
+**Standing rule:** brief anchors were verified against the pre-IMP16-Lane-C tree (`b320c21`);
+IMP16 C/F/D/E have since rewritten several cited files. Every lane's first task is
+re-verification of its anchors against the current tree (spec-then-falsify), with drift
+recorded in the spec's DEVIATIONS section.
+
+**Owner-call defaults taken at open (each overridable later):** erase-local-data does NOT
+destroy `gimpshop-library`/`-tiles` (Lane G reconciles the contradictory copy to match); the
+history depth/memory preference rider is skipped; optional EXIF lane runs (Lane I); Lane H
+ships coverage *visibility* but defers numeric floors to the owner's first measured run
+(verification waived ⇒ no coverage numbers exist to pin).
+
+**Execution model (as run):** with suite verification waived, Lane A lost its serial-preflight
+rationale — **all nine lanes fan out concurrently**, one Opus agent per git worktree under
+`C:\Users\jnunez\.gimpshop-worktrees\imp17-*` (outside OneDrive; `node_modules` junction-shared
+read-only — no dev servers or vitest run in worktrees, consistent with the waiver; AGENTS.md's
+no-symlink-share rule is scoped to concurrent dev servers). B∥C run in parallel under a
+function-level ownership contract in their shared files (the IMP16-E two-agent precedent),
+recorded in both specs. No lane touches PLAN.md/CHANGELOG.md — each reports its entry text;
+the orchestrator applies both at merge. Merge train on main, one conflict surface at a time:
+**A → B → C → D → F → E → I → H → G**, typecheck after the risky merges and at the end; then
+the integration-only **G-sweep** (~47-site non-icon `text-accent` normalization, 10 surviving
+`rounded-md` → `rounded`, new `check-ui-contract.ts` landing after the sweep it checks); then
+closeout, commit, push.
+
+**Lanes** (work orders in `.codex/`; sweep mapping in each):
+- ⬜ **A — green-loop & gates** (S/M): keymap Node ≥21 `navigator` guard + platform-pinned
+  tests; CI `node-version` 20→24 + AGENTS.md Node-line truth; vitest-serializer ×
+  poisoned-prototype interaction fix attempted harness-side only; LiteRT precache removal
+  (54.1 MB raw / 27.9 MB gzip per client per deploy) + precache-membership gate + ADR 0011
+  note; Playwright `webServer.env` + three additive `:win` companion siblings; check-docs
+  derived op/blend counts + globbed allowlist; README badge/coverage truth + `stats -- --check`
+  in ci.yml; AGENTS.md "Lint" line; `.gitignore` `.codex/*.tmp.*`.
+- ⬜ **B — interaction hot-path** (M/L): markLayerStale stale≠free (~96 MB FBO alloc+free per
+  pointermove frame at 4000×3000); eyedropper tile readback via `captureCompositeRectSample`
+  (kills the ≥11,585 px hard-fail); MenuBar/ToolOptionsBar `.zoom`-only selectors; MenuBar
+  menus/paletteCommands memoization (full dep audit); merging rAF `previewDocument` scheduler
+  with synchronous flush before `commitEffectParamChange`; ResizeObserver rect cache;
+  LayersPanel lazy context menu + childrenByParent maps; HistoryPanel/effectsHash riders;
+  redoCommand retired-command disposal.
+- ⬜ **C — byte-bounded undo & GPU caches** (L, flagship): tile-diff undo in verified order —
+  clone/heal drop-in, then `applyImageRegion` seam before blur/sharpen/smudge (8-bit
+  quantization hazard), then bucket/selection fills; gradient + liquify skipped, documented;
+  `OpExecutor.layerCache` byte/LRU cap + `cacheUnits` into `estimateDocumentSessionBytes`;
+  checkpoint riders (indexed `tileFingerprint`, `sourceRevisionFor` change filter,
+  revision-gated `captureResourceSnapshot`).
+- ⬜ **D — CPU filter bounds** (M): `workingEdge` on `WholeLayerFilterSpec` + shared-runner
+  downsample/resample (CARVE_CAP pattern) for NLM/oilPaint/surfaceBlur/tvDenoise/anisotropic/
+  superpixel; NLM Float32 accumulators (disclosed); byte-identical Kuwahara hoist. Workers
+  explicitly out (synchronous transaction contract; brief §D4).
+- ⬜ **E — print/metadata exit** (M): `resolution` through `EncodeOptions` — PDF page geometry
+  from dpi (Print preset currently exports 35×46 in), TIFF 282/283/296 + `TYPE_RATIONAL`, BMP
+  real pelsPerMeter, PNG pHYs; import density read; TIFF ICC 34675 + PDF ICCBased sRGB tags;
+  import-side ICC stays out (documented boundary).
+- ⬜ **F — saved selections** (M): Save/Load named selections + composition (add/subtract/
+  intersect, inverted application) via `combineSelections`; Alpha to Selection; bounds-cropped
+  RLE-or-8-bit storage + count cap (binding — a Float32 full-doc mask is 33.7 MB at the Print
+  preset); new state slice on the presetSlices pattern, not inline editorStore; catalog pin +
+  sideEffect at definition site + regenerated artifacts; additive `.gimpshop` field.
+- ⬜ **G — protection & feedback** (M): theme-aware `--danger` + 4.5:1/3:1 appearance clamps +
+  contrast test grid + token-mirror sync (base `:root` scope only); localPrivacy three missing
+  DBs + dead `clearRecentAssets()` wired into erase and Clear Recent Files + strengthened
+  pinned test + copy reconciliation (erase keeps saved projects — default above); autosave
+  failure surfacing (once-per-transition + persistent indicator + quota narrowing, catch stays
+  non-blocking); root LazyBoundary + `vite:preloadError` → errorLog + AppShell comment fix;
+  reduced-motion frozen marching ants via promoted `usePrefersReducedMotion`.
+- ⬜ **H — test truth** (M): `src/engine|tools|app` into `coverage.include` (floors deferred —
+  TODO(owner) markers, no invented numbers, nothing lowered); CPU blend references promoted to
+  `blendReference.ts` + GPU↔CPU parity canary for multiply/screen/darken/lighten with
+  documented epsilon design.
+- ⬜ **I — EXIF capture metadata** (M): bounded untrusted-input parser (JPEG APP1/TIFF IFD;
+  capture time, make/model, orientation only) in the lazy ingest chunk; local-only
+  display/sort; library capture-time sort/filter; additive DB field.
+
+**Deferred to IMP18+ (from the same sweep):** human-path GPU byte admission → incremental
+compositing ADR → color-managed output ADR (16-bit TIFF first deliverable); boot-set tuning;
+structure/hygiene lane (editorStore leaf-slices incl. any Lane-E inline growth,
+AiTreatment/FullProject model extraction ~2,200 lines, 4 dead exports, `useAgentCanvasCommands`
+factory); quick mask; numeric coverage floors (owner's first measured run). Declined outright
+with reasons in the brief §D: PLAN.md era-split, further CanvasView splitting, worker-ized
+filters, autosave max-wait cap, index.html skeleton, TOTAL-budget re-litigation, pixelSort
+rewrite as specified, Kuwahara GC framing, AgentRunWorkspace regression lane, standalone
+16-bit export.
