@@ -5733,8 +5733,8 @@ amendment is not read as an opening: porting existing CPU ops to WASM.
   formula section **first**, then one family-independent registry entry + shader branch modelled
   on `erase` (no legacy twin). Dropdown, `.gimpshop`, and interchange mapping derive from the
   registry; the "exported as Normal" warning path must cover it.
-- ✅ **D — `imp14-d-layer-multiselect.md`** (2026-08-04; D2 commit `a61a1ff`, D1 closeout in the
-  following implementation commit). D2 landed first and preserves the native clipboard commands
+- ✅ **D — `imp14-d-layer-multiselect.md`** (2026-08-04; D2 commit `a61a1ff`, D1 commit
+  `ec03d03`). D2 landed first and preserves the native clipboard commands
   while adding consistent 75%/50%/25% subcommands for both flattened composite and Cut Pixels
   PNGs. Each action validates the exact rounded scaled target and names a non-native scale in its
   success toast. The dated spec DEVIATION records the remaining producer constraint honestly:
