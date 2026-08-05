@@ -1,6 +1,7 @@
 import type { Document as EditorDocument } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import type { RectShape } from '@/model/Selection';
+import { layerDocumentCorners, type LayerGeometry } from '@/lib/layerTransform';
 import { constrainedRectFromPoints, type RectResizeHandle } from '@/lib/rect';
 
 export interface LocalPoint {
@@ -42,50 +43,196 @@ export function rotateAround(point: LocalPoint, center: LocalPoint, angle: numbe
   };
 }
 
-export function rotatedRectCorners(rect: RectShape, rotation: number): LocalPoint[] {
-  const center = rectCenter(rect);
-  return [
-    rotateAround({ x: rect.x, y: rect.y }, center, rotation),
-    rotateAround({ x: rect.x + rect.w, y: rect.y }, center, rotation),
-    rotateAround({ x: rect.x + rect.w, y: rect.y + rect.h }, center, rotation),
-    rotateAround({ x: rect.x, y: rect.y + rect.h }, center, rotation),
-  ];
+/**
+ * Transform-tool handle model. Everything below works on the layer's four
+ * document-space corners rather than an axis-aligned rect, so a rotated layer, a
+ * perspective quad, and a plain box are all the same case
+ * (`docs/adr/0012-layer-quad-transform.md`).
+ */
+
+/** Document-space corners in TL, TR, BR, BL order. */
+export type TransformCorners = readonly [LocalPoint, LocalPoint, LocalPoint, LocalPoint];
+
+export type TransformHandleKind = 'corner' | 'edge' | 'rotate' | 'body';
+
+export interface TransformHandle {
+  kind: TransformHandleKind;
+  /** Corner index, or edge index where edge `i` runs from corner `i` to corner `i + 1`. */
+  index: number;
 }
 
-export function pointInTransformedRect(point: LocalPoint, rect: RectShape, rotation: number): boolean {
-  const center = rectCenter(rect);
-  const local = rotateAround(point, center, -rotation);
-  return local.x >= rect.x && local.y >= rect.y && local.x <= rect.x + rect.w && local.y <= rect.y + rect.h;
+const CORNER_HIT_RADIUS = 9;
+const EDGE_HIT_RADIUS = 8;
+const ROTATE_HIT_RADIUS = 12;
+const ROTATE_HANDLE_DISTANCE = 24;
+const ROTATE_FALLBACK_RADIUS = 44;
+
+function scaled(value: number, zoom: number): number {
+  return value / Math.max(zoom, 0.001);
 }
 
-export function rotateHandlePoints(rect: RectShape, rotation: number, zoom: number): LocalPoint[] {
-  const center = rectCenter(rect);
-  const distance = 24 / Math.max(zoom, 0.001);
+export function transformCorners(layer: LayerGeometry): TransformCorners {
+  return layerDocumentCorners(layer) as TransformCorners;
+}
 
-  return rotatedRectCorners(rect, rotation).map((corner) => {
+export function quadCentroid(corners: TransformCorners): LocalPoint {
+  return {
+    x: (corners[0].x + corners[1].x + corners[2].x + corners[3].x) * 0.25,
+    y: (corners[0].y + corners[1].y + corners[2].y + corners[3].y) * 0.25,
+  };
+}
+
+export function transformEdgeMidpoints(corners: TransformCorners): LocalPoint[] {
+  return corners.map((corner, index) => {
+    const next = corners[(index + 1) % 4] as LocalPoint;
+    return { x: (corner.x + next.x) * 0.5, y: (corner.y + next.y) * 0.5 };
+  });
+}
+
+export function transformRotateHandles(corners: TransformCorners, zoom: number): LocalPoint[] {
+  const center = quadCentroid(corners);
+  const distance = scaled(ROTATE_HANDLE_DISTANCE, zoom);
+
+  return corners.map((corner) => {
     const dx = corner.x - center.x;
     const dy = corner.y - center.y;
     const length = Math.max(1e-6, Math.hypot(dx, dy));
 
-    return {
-      x: corner.x + (dx / length) * distance,
-      y: corner.y + (dy / length) * distance,
-    };
+    return { x: corner.x + (dx / length) * distance, y: corner.y + (dy / length) * distance };
   });
 }
 
-export function shouldRotateTransform(layer: Layer, point: LocalPoint, zoom: number): boolean {
-  const rect = layerRect(layer);
-  const rotation = layer.rotation;
-  const hitRadius = 12 / Math.max(zoom, 0.001);
-  const cornerRadius = 44 / Math.max(zoom, 0.001);
+/** Convex-quad containment: every edge must keep the point on the same side. */
+export function pointInQuad(point: LocalPoint, corners: TransformCorners): boolean {
+  let sign = 0;
 
-  if (rotateHandlePoints(rect, rotation, zoom).some((handle) => Math.hypot(point.x - handle.x, point.y - handle.y) <= hitRadius)) {
-    return true;
+  for (let index = 0; index < 4; index += 1) {
+    const a = corners[index] as LocalPoint;
+    const b = corners[(index + 1) % 4] as LocalPoint;
+    const cross = (b.x - a.x) * (point.y - a.y) - (b.y - a.y) * (point.x - a.x);
+
+    if (cross === 0) {
+      continue;
+    }
+
+    const currentSign = cross > 0 ? 1 : -1;
+
+    if (sign === 0) {
+      sign = currentSign;
+    } else if (sign !== currentSign) {
+      return false;
+    }
   }
 
-  return !pointInTransformedRect(point, rect, rotation) &&
-    rotatedRectCorners(rect, rotation).some((corner) => Math.hypot(point.x - corner.x, point.y - corner.y) <= cornerRadius);
+  return true;
+}
+
+/**
+ * Handle priority: corners first (perspective is the headline gesture), then edge
+ * midpoints (skew), then the rotate arcs, then the body. The outside-the-quad
+ * rotate fallback is the pre-quad behavior, preserved.
+ */
+export function hitTransformHandle(corners: TransformCorners, point: LocalPoint, zoom: number): TransformHandle | null {
+  const cornerRadius = scaled(CORNER_HIT_RADIUS, zoom);
+
+  for (let index = 0; index < 4; index += 1) {
+    const corner = corners[index] as LocalPoint;
+
+    if (Math.hypot(point.x - corner.x, point.y - corner.y) <= cornerRadius) {
+      return { kind: 'corner', index };
+    }
+  }
+
+  const edgeRadius = scaled(EDGE_HIT_RADIUS, zoom);
+  const midpoints = transformEdgeMidpoints(corners);
+
+  for (let index = 0; index < 4; index += 1) {
+    const midpoint = midpoints[index] as LocalPoint;
+
+    if (Math.hypot(point.x - midpoint.x, point.y - midpoint.y) <= edgeRadius) {
+      return { kind: 'edge', index };
+    }
+  }
+
+  const rotateRadius = scaled(ROTATE_HIT_RADIUS, zoom);
+  const rotateHandles = transformRotateHandles(corners, zoom);
+
+  for (let index = 0; index < 4; index += 1) {
+    const handle = rotateHandles[index] as LocalPoint;
+
+    if (Math.hypot(point.x - handle.x, point.y - handle.y) <= rotateRadius) {
+      return { kind: 'rotate', index };
+    }
+  }
+
+  const inside = pointInQuad(point, corners);
+
+  if (!inside) {
+    const fallbackRadius = scaled(ROTATE_FALLBACK_RADIUS, zoom);
+    const nearCorner = corners.findIndex((corner) => Math.hypot(point.x - corner.x, point.y - corner.y) <= fallbackRadius);
+
+    return nearCorner >= 0 ? { kind: 'rotate', index: nearCorner } : null;
+  }
+
+  return { kind: 'body', index: 0 };
+}
+
+/** Replaces one corner. Callers validate the result before committing it. */
+export function cornersWithMovedCorner(corners: TransformCorners, index: number, point: LocalPoint): TransformCorners {
+  return corners.map((corner, position) => (position === index ? { x: point.x, y: point.y } : { x: corner.x, y: corner.y })) as unknown as TransformCorners;
+}
+
+/**
+ * Skew: drag an edge and its two corners slide *along* the edge, so the opposite
+ * edge stays put and the layer shears rather than stretching. The pointer delta
+ * is projected onto the edge direction, which is what makes the gesture feel
+ * locked to the edge no matter where the pointer wanders.
+ */
+export function cornersWithSkewedEdge(corners: TransformCorners, index: number, dx: number, dy: number): TransformCorners {
+  const start = corners[index] as LocalPoint;
+  const end = corners[(index + 1) % 4] as LocalPoint;
+  const edgeX = end.x - start.x;
+  const edgeY = end.y - start.y;
+  const length = Math.hypot(edgeX, edgeY);
+
+  if (length <= 1e-6) {
+    return corners;
+  }
+
+  const unitX = edgeX / length;
+  const unitY = edgeY / length;
+  const projection = dx * unitX + dy * unitY;
+  const shiftX = unitX * projection;
+  const shiftY = unitY * projection;
+  const moved = new Set([index, (index + 1) % 4]);
+
+  return corners.map((corner, position) => (
+    moved.has(position)
+      ? { x: corner.x + shiftX, y: corner.y + shiftY }
+      : { x: corner.x, y: corner.y }
+  )) as unknown as TransformCorners;
+}
+
+export function cornersTranslated(corners: TransformCorners, dx: number, dy: number): TransformCorners {
+  return corners.map((corner) => ({ x: corner.x + dx, y: corner.y + dy })) as unknown as TransformCorners;
+}
+
+/** Rotates every corner about a point. Used when a quad layer's rotate arc is dragged. */
+export function cornersRotated(corners: TransformCorners, center: LocalPoint, angle: number): TransformCorners {
+  return corners.map((corner) => rotateAround(corner, center, angle)) as unknown as TransformCorners;
+}
+
+export function cursorClassForTransformHandle(handle: TransformHandle | null): string | null {
+  switch (handle?.kind) {
+    case 'corner':
+      return handle.index === 0 || handle.index === 2 ? 'cursor-crop-nwse' : 'cursor-crop-nesw';
+    case 'edge':
+      return handle.index === 0 || handle.index === 2 ? 'cursor-crop-ns' : 'cursor-crop-ew';
+    case 'body':
+      return 'cursor-crop-move';
+    default:
+      return null;
+  }
 }
 
 export function snappedRotation(angle: number, shiftKey: boolean): number {

@@ -151,6 +151,24 @@ export function translateLayerQuad(quad: LayerQuad, dx: number, dy: number): Lay
   };
 }
 
+/**
+ * Moves a layer to a new offset, carrying any quad along by the same delta.
+ *
+ * Every offset-writing command (move, nudge, align, center, anchor, fit, fill,
+ * the agent `set-position`) routes through here so that a quad layer responds to
+ * repositioning instead of silently ignoring it. The raw-box math that produced
+ * `offset` is untouched — ADR 0012 keeps those operations AABB-naive — and any
+ * *size* change the caller also applies is deliberately not carried into the
+ * quad, because the quad supersedes size.
+ */
+export function layerMovedToOffset<T extends { offset: Point; quad?: LayerQuad }>(layer: T, offset: Point): T {
+  const moved = { ...layer, offset };
+
+  return layer.quad
+    ? { ...moved, quad: translateLayerQuad(layer.quad, offset.x - layer.offset.x, offset.y - layer.offset.y) }
+    : moved;
+}
+
 /** Replaces one corner, returning null when the result would be degenerate. */
 export function withQuadCorner(quad: LayerQuad, index: number, point: Point): LayerQuad | null {
   if (!Number.isInteger(index) || index < 0 || index > 3) {

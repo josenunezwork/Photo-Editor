@@ -1600,6 +1600,20 @@ function LayerPositionSection({
 
   return (
     <div className="space-y-2 p-3">
+      {layer.quad ? (
+        <div className="flex items-center justify-between gap-2 rounded border border-border bg-panel-raised px-2 py-1.5 text-[11px] text-secondary">
+          <span>Perspective active — drag the corners on canvas to adjust</span>
+          <TooltipButton
+            className="focus-ring inline-flex h-6 shrink-0 items-center justify-center rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            disabled={canvasDisabled}
+            label="Reset layer transform"
+            onClick={() => resetLayerTransform(layer.id)}
+            tooltip={canvasDisabledReason ?? 'Clear the perspective and reset the layer transform'}
+          >
+            Reset
+          </TooltipButton>
+        </div>
+      ) : null}
       <div className="grid grid-cols-3 gap-2">
         <DraftNumberInput
           disabled={canvasDisabled}
