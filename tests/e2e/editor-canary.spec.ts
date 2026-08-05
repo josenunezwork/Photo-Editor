@@ -1078,3 +1078,179 @@ test('PSD opens as a layered document tab and exports the truthful common subset
   await sampleExportDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   browserErrors.assertClean();
 });
+
+/**
+ * White field with one high-contrast black rectangle at [16,48) x [12,36).
+ * Anchors placed strictly INSIDE that rectangle let the committed boundary
+ * prove edge snapping: a straight-line polygon can never reach past its own
+ * anchors, so bounds wider than the anchor box mean the livewire pulled the
+ * path out onto the real edge.
+ */
+function magneticSubjectPsdPixels(width: number, height: number) {
+  const data = new Uint8Array(width * height * 4);
+
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const inside = x >= 16 && x < 48 && y >= 12 && y < 36;
+      const value = inside ? 0 : 255;
+      data.set([value, value, value, 255], (y * width + x) * 4);
+    }
+  }
+
+  return { data, height, width };
+}
+
+/** Left half saturated red, right half saturated blue. */
+function colorRangeHalvesPsdPixels(width: number, height: number) {
+  const data = new Uint8Array(width * height * 4);
+
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const color = x < width / 2 ? [220, 40, 30, 255] : [40, 60, 230, 255];
+      data.set(color, (y * width + x) * 4);
+    }
+  }
+
+  return { data, height, width };
+}
+
+async function openPsdDocument(
+  page: Page,
+  testInfo: Parameters<Parameters<typeof test>[1]>[1],
+  fileName: string,
+  pixels: { data: Uint8Array; height: number; width: number },
+  layerName: string,
+): Promise<void> {
+  const psd: Psd = {
+    children: [{ imageData: pixels, name: layerName }],
+    height: pixels.height,
+    imageData: pixels,
+    width: pixels.width,
+  };
+  const psdPath = testInfo.outputPath(fileName + '.psd');
+  await writeFile(psdPath, writePsdUint8Array(psd, { noBackground: true }));
+  await page.locator('input[type="file"][accept*=".psd"]').setInputFiles(psdPath);
+  await expect.poll(async () => (await getStatus(page)).document?.name).toBe(fileName);
+  await settleRender(page);
+}
+
+test('magnetic lasso snaps real anchor clicks onto the subject edge and commits once', async ({ page }, testInfo) => {
+  const browserErrors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  await openPsdDocument(page, testInfo, 'magnetic-subject', magneticSubjectPsdPixels(64, 48), 'Magnetic subject');
+
+  // Real keyboard dispatch through toolForKey, not a store write.
+  await page.keyboard.press('Shift+W');
+  await expect.poll(async () => (await getStatus(page)).activeTool).toBe('magneticLasso');
+  expect((await getStatus(page)).selection).toBeNull();
+  expect((await getStatus(page)).history.undoCount).toBe(0);
+
+  // Every anchor sits INSIDE the black rectangle, four pixels clear of its edges.
+  const anchors = [
+    await documentPointOnScreen(page, 20, 16),
+    await documentPointOnScreen(page, 43, 16),
+    await documentPointOnScreen(page, 43, 31),
+    await documentPointOnScreen(page, 20, 31),
+  ];
+
+  await page.mouse.click(anchors[0]!.x, anchors[0]!.y);
+  await expect.poll(() => overlayInkPixels(page)).toBeGreaterThan(0);
+  expect((await getStatus(page)).selection).toBeNull();
+  expect((await getStatus(page)).history.undoCount).toBe(0);
+
+  // A live path is drawn on pointer move and stays presentation-only.
+  await page.mouse.move(anchors[1]!.x, anchors[1]!.y, { steps: 6 });
+  await expect.poll(() => overlayInkPixels(page)).toBeGreaterThan(0);
+  expect((await getStatus(page)).selection).toBeNull();
+  expect((await getStatus(page)).history.undoCount).toBe(0);
+
+  await page.mouse.click(anchors[1]!.x, anchors[1]!.y);
+  await page.mouse.click(anchors[2]!.x, anchors[2]!.y);
+
+  // Backspace drops the last anchor without touching the document.
+  await page.keyboard.press('Backspace');
+  expect((await getStatus(page)).selection).toBeNull();
+  expect((await getStatus(page)).history.undoCount).toBe(0);
+
+  await page.mouse.click(anchors[2]!.x, anchors[2]!.y);
+  await page.mouse.click(anchors[3]!.x, anchors[3]!.y);
+  await page.mouse.move(anchors[0]!.x, anchors[0]!.y, { steps: 6 });
+  expect((await getStatus(page)).selection).toBeNull();
+
+  await page.keyboard.press('Enter');
+  await expect.poll(async () => (await getStatus(page)).selection?.active).toBe(true);
+  await settleRender(page);
+
+  const committed = await getStatus(page);
+  const bounds = committed.selection?.bounds;
+  if (!bounds) throw new Error('The magnetic lasso committed no selection bounds.');
+  // Anchor box is x 20..43, y 16..31. Anything outside it can only come from
+  // the livewire snapping onto the rectangle at x 16/47 and y 12/35.
+  expect(bounds.x).toBeLessThan(20);
+  expect(bounds.y).toBeLessThan(16);
+  expect(bounds.x + bounds.w).toBeGreaterThan(44);
+  expect(bounds.y + bounds.h).toBeGreaterThan(32);
+  expect(bounds.x).toBeGreaterThanOrEqual(10);
+  expect(bounds.y).toBeGreaterThanOrEqual(6);
+  expect(bounds.w).toBeLessThanOrEqual(42);
+  expect(bounds.h).toBeLessThanOrEqual(34);
+  expect(committed.selection).toMatchObject({ feather: 0, height: 48, width: 64 });
+  expect(committed.history.undoCount).toBe(1);
+  // Marching ants render for the committed boundary.
+  await expect.poll(() => overlayInkPixels(page)).toBeGreaterThan(0);
+
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await getStatus(page)).selection).toBeNull();
+  expect((await getStatus(page)).history.undoCount).toBe(0);
+  browserErrors.assertClean();
+});
+
+test('Select ▸ Color Range previews live, commits once, and one Undo clears it', async ({ page }, testInfo) => {
+  const browserErrors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  await page.getByRole('button', { name: /Switch to Pro workspace/ }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-experience', 'pro');
+  await openPsdDocument(page, testInfo, 'color-range-halves', colorRangeHalvesPsdPixels(64, 48), 'Color halves');
+
+  // Real eyedropper click seeds the dialog's reference swatch from the canvas.
+  await page.keyboard.press('i');
+  await expect.poll(async () => (await getStatus(page)).activeTool).toBe('picker');
+  const redSample = await documentPointOnScreen(page, 10, 24);
+  await page.mouse.click(redSample.x, redSample.y);
+  await expect.poll(() => page.evaluate(async () => {
+    const editor = await import('/src/state/editorStore.ts');
+    return editor.useEditorStore.getState().foregroundColor;
+  })).toMatch(/^#d/i);
+
+  const beforeUndoCount = (await getStatus(page)).history.undoCount;
+  await page.getByRole('button', { name: 'Select', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Color Range…', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Color Range', exact: true });
+  await expect(dialog).toBeVisible();
+
+  // The live preview is presentation-only: ants render, the document does not move.
+  await expect(dialog.locator('[data-color-range-summary]')).toContainText('Matches 32 × 48 px');
+  await expect.poll(() => overlayInkPixels(page)).toBeGreaterThan(0);
+  expect((await getStatus(page)).selection).toBeNull();
+  expect((await getStatus(page)).history.undoCount).toBe(beforeUndoCount);
+
+  // Real typing into the threshold field widens the match to the whole canvas.
+  await dialog.getByLabel('Threshold', { exact: true }).fill('255');
+  await expect(dialog.locator('[data-color-range-summary]')).toContainText('Matches 64 × 48 px');
+  expect((await getStatus(page)).selection).toBeNull();
+
+  await dialog.getByLabel('Threshold', { exact: true }).fill('40');
+  await expect(dialog.locator('[data-color-range-summary]')).toContainText('Matches 32 × 48 px');
+  await dialog.getByRole('button', { name: 'Select', exact: true }).click();
+  await expect(dialog).toBeHidden();
+
+  await expect.poll(async () => (await getStatus(page)).selection?.active).toBe(true);
+  const committed = await getStatus(page);
+  expect(committed.selection?.bounds).toEqual({ x: 0, y: 0, w: 32, h: 48 });
+  expect(committed.history.undoCount).toBe(beforeUndoCount + 1);
+
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await getStatus(page)).selection).toBeNull();
+  expect((await getStatus(page)).history.undoCount).toBe(beforeUndoCount);
+  browserErrors.assertClean();
+});
