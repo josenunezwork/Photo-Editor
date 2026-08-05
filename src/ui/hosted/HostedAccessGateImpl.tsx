@@ -511,7 +511,7 @@ export default function HostedAccessGateImpl({ children }: { children: ReactNode
           const eraseResult = await eraseLocalWorkspaceData();
           volatileClientInstanceId = null;
           if (!eraseResult.complete) {
-            setBillingNoticeText('Signed out, but this browser could not erase every recovery database. Close other GIMPshop tabs and clear this site’s browser data before sharing the device.');
+            setBillingNoticeText('Signed out, but this browser could not erase every local database. Close other GIMPshop tabs and clear this site’s browser data before sharing the device.');
           }
         }
         setSignOutPromptOpen(false);
@@ -583,7 +583,7 @@ export default function HostedAccessGateImpl({ children }: { children: ReactNode
       try {
         await clearLocalAuthSession(client);
       } finally {
-        setBillingNoticeText('Hosted account deleted. Local documents remain in this browser until you erase or export them.');
+        setBillingNoticeText('Hosted account deleted. Saved Library projects stay in this browser; erasing the local workspace clears session data but keeps them, so delete them from the Library if you want them gone.');
       }
       return true;
     } catch (error) {
@@ -781,7 +781,7 @@ function SignOutChoiceDialog({ busy, onCancel, onConfirm, open }: {
         </button>
       </div>
       <p className="mt-3 text-[10px] leading-4 text-muted">
-        Erase removes the in-memory editor, recovery snapshots, presets, recents, and GIMPshop preferences from this browser. Export anything you need first; this cannot be undone.
+        Erase removes the in-memory editor, recovery snapshots, automation history, presets, recents (including their thumbnails and remembered file access), and GIMPshop preferences from this browser. Saved Library projects are kept — delete those from the Library if you also want them gone. Export anything you need first; this cannot be undone.
       </p>
     </Dialog>
   );

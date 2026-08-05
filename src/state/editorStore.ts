@@ -132,6 +132,7 @@ import {
 import type { DrawableKind } from '@/engine/Compositor';
 import { DEFAULT_GRADIENT_STOPS } from '@/tools/paint/gradient';
 import { clearRecentFiles as clearStoredRecentFiles, loadRecentFiles, rememberRecentFile, type RecentFileEntry, type RecentFileKind } from '@/lib/recent';
+import { clearRecentAssets } from '@/lib/library/libraryDb';
 import { MAX_RECENT_COLORS } from '@/lib/recentColors';
 import {
   loadSavedColors,
@@ -3493,7 +3494,16 @@ export const useEditorStore = create<EditorState>((set, get) => {
       }));
     },
     rememberRecentFile: (name, kind) => set({ recentFiles: rememberRecentFile({ name, kind }) }),
-    clearRecentFiles: () => set({ recentFiles: clearStoredRecentFiles() }),
+    clearRecentFiles: () => {
+      // The localStorage MRU and the `recentAssets` side table are two halves of
+      // one list: clearing only the former leaves each entry's thumbnail and its
+      // re-grantable FileSystemFileHandle behind, so "Clear Recent Files" would
+      // silently keep a pointer to every file the user had opened. Fire and
+      // forget — the side table is a cache keyed by MRU id, never the source of
+      // truth, so the command stays synchronous.
+      void clearRecentAssets();
+      set({ recentFiles: clearStoredRecentFiles() });
+    },
     newDocument: (width, height) => {
       assertHistoryTransactionIdle();
       assertDocumentReplacementAllowed();
