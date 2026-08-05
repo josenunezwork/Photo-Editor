@@ -1,0 +1,230 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { createPortal } from "react-dom";
+
+import {
+  useAgentRunKeyboard,
+  type AgentRunKeyboardHandlersV1,
+  type AgentRunKeyboardStateV1,
+} from "./useAgentRunKeyboard";
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const OPEN_STATE: AgentRunKeyboardStateV1 = Object.freeze({
+  canPreparePreview: true,
+  canStopRun: true,
+  dismissableSheetOpen: true,
+  feedbackAvailable: true,
+  proposalPending: true,
+  stage: "paused",
+});
+
+function handlerSpies(): AgentRunKeyboardHandlersV1 & {
+  readonly calls: () => readonly string[];
+} {
+  const calls: string[] = [];
+  return {
+    calls: () => calls,
+    onApproveProposal: () => calls.push("approve"),
+    onDismissSheet: () => calls.push("dismiss"),
+    onOpenFeedback: () => calls.push("feedback"),
+    onPreparePreview: () => calls.push("prepare"),
+    onRequestRevision: () => calls.push("revise"),
+    onStopRun: () => calls.push("stop"),
+  };
+}
+
+function Harness({
+  handlers,
+  state = OPEN_STATE,
+}: {
+  readonly handlers: AgentRunKeyboardHandlersV1;
+  readonly state?: AgentRunKeyboardStateV1;
+}) {
+  const keyboard = useAgentRunKeyboard(state, handlers);
+  return (
+    <section
+      aria-label="Interactive Agent Run"
+      data-automation-workspace-host="true"
+      onKeyDown={keyboard.onKeyDown}
+    >
+      <button data-testid="surface" type="button">
+        Approve
+      </button>
+      <input data-testid="goal" />
+      <textarea data-testid="feedback" />
+      <select data-testid="picker">
+        <option>one</option>
+      </select>
+      <div contentEditable data-testid="rich" suppressContentEditableWarning>
+        <span data-testid="rich-inner">rich</span>
+      </div>
+      <span data-testid="sheet-state">
+        {keyboard.shortcutsOpen ? "open" : "closed"}
+      </span>
+      {createPortal(
+        <div data-testid="portal-dialog" role="dialog">
+          <button data-testid="portal-button" type="button">
+            Close
+          </button>
+        </div>,
+        document.body,
+      )}
+    </section>
+  );
+}
+
+/** Alt chords are keyed on `code`; macOS rewrites `key` to a composed glyph. */
+const REVISE_CHORD = { altKey: true, code: "KeyR", key: "®" };
+const APPROVE_CHORD = { code: "Enter", key: "Enter", metaKey: true };
+
+beforeEach(() => {
+  vi.stubGlobal("navigator", { ...navigator, platform: "MacIntel" });
+});
+
+describe("useAgentRunKeyboard", () => {
+  it("runs each bound action from the surface", () => {
+    const handlers = handlerSpies();
+    render(<Harness handlers={handlers} />);
+    const surface = screen.getByTestId("surface");
+    fireEvent.keyDown(surface, APPROVE_CHORD);
+    fireEvent.keyDown(surface, REVISE_CHORD);
+    fireEvent.keyDown(surface, { altKey: true, code: "KeyF", key: "ƒ" });
+    fireEvent.keyDown(surface, { altKey: true, code: "KeyP", key: "π" });
+    fireEvent.keyDown(surface, { altKey: true, code: "KeyS", key: "ß" });
+    fireEvent.keyDown(surface, { code: "Escape", key: "Escape" });
+    expect(handlers.calls()).toEqual([
+      "approve",
+      "revise",
+      "feedback",
+      "prepare",
+      "stop",
+      "dismiss",
+    ]);
+  });
+
+  it("opens the cheat sheet without touching any run handler", () => {
+    const handlers = handlerSpies();
+    render(<Harness handlers={handlers} />);
+    expect(screen.getByTestId("sheet-state").textContent).toBe("closed");
+    fireEvent.keyDown(screen.getByTestId("surface"), {
+      altKey: true,
+      code: "KeyK",
+      key: "˚",
+    });
+    expect(screen.getByTestId("sheet-state").textContent).toBe("open");
+    expect(handlers.calls()).toEqual([]);
+  });
+
+  it("fires nothing while an input, textarea, or select has focus", () => {
+    const handlers = handlerSpies();
+    render(<Harness handlers={handlers} />);
+    for (const id of ["goal", "feedback", "picker"]) {
+      fireEvent.keyDown(screen.getByTestId(id), APPROVE_CHORD);
+      fireEvent.keyDown(screen.getByTestId(id), REVISE_CHORD);
+    }
+    expect(handlers.calls()).toEqual([]);
+  });
+
+  it("fires nothing inside a contenteditable host or its descendants", () => {
+    const handlers = handlerSpies();
+    render(<Harness handlers={handlers} />);
+    fireEvent.keyDown(screen.getByTestId("rich"), REVISE_CHORD);
+    fireEvent.keyDown(screen.getByTestId("rich-inner"), REVISE_CHORD);
+    expect(handlers.calls()).toEqual([]);
+  });
+
+  it("fires nothing for a portaled dialog target that bubbles through the React tree", () => {
+    const handlers = handlerSpies();
+    render(<Harness handlers={handlers} />);
+    // React portals bubble to the React parent, so this event really does reach
+    // the surface handler; the resolver is what refuses it.
+    fireEvent.keyDown(screen.getByTestId("portal-button"), APPROVE_CHORD);
+    fireEvent.keyDown(screen.getByTestId("portal-dialog"), {
+      code: "Escape",
+      key: "Escape",
+    });
+    expect(handlers.calls()).toEqual([]);
+  });
+
+  it("fires nothing while an IME composition is in progress", () => {
+    const handlers = handlerSpies();
+    render(<Harness handlers={handlers} />);
+    fireEvent.keyDown(screen.getByTestId("surface"), {
+      ...REVISE_CHORD,
+      isComposing: true,
+    });
+    expect(handlers.calls()).toEqual([]);
+  });
+
+  it("fires nothing on an auto-repeated keystroke", () => {
+    const handlers = handlerSpies();
+    render(<Harness handlers={handlers} />);
+    fireEvent.keyDown(screen.getByTestId("surface"), {
+      ...APPROVE_CHORD,
+      repeat: true,
+    });
+    expect(handlers.calls()).toEqual([]);
+  });
+
+  it("fires nothing when every gate is closed", () => {
+    const handlers = handlerSpies();
+    render(
+      <Harness
+        handlers={handlers}
+        state={{
+          canPreparePreview: false,
+          canStopRun: false,
+          dismissableSheetOpen: false,
+          feedbackAvailable: false,
+          proposalPending: false,
+          stage: "idle",
+        }}
+      />,
+    );
+    const surface = screen.getByTestId("surface");
+    fireEvent.keyDown(surface, APPROVE_CHORD);
+    fireEvent.keyDown(surface, REVISE_CHORD);
+    fireEvent.keyDown(surface, { altKey: true, code: "KeyS", key: "ß" });
+    fireEvent.keyDown(surface, { altKey: true, code: "KeyP", key: "π" });
+    fireEvent.keyDown(surface, { code: "Escape", key: "Escape" });
+    expect(handlers.calls()).toEqual([]);
+  });
+
+  it("prevents the default only for a keystroke it actually claims", () => {
+    const handlers = handlerSpies();
+    render(<Harness handlers={handlers} />);
+    const surface = screen.getByTestId("surface");
+    expect(fireEvent.keyDown(surface, REVISE_CHORD)).toBe(false);
+    // Unclaimed: the browser keeps its normal behaviour.
+    expect(fireEvent.keyDown(surface, { code: "KeyZ", key: "z" })).toBe(true);
+    expect(
+      fireEvent.keyDown(screen.getByTestId("goal"), REVISE_CHORD),
+    ).toBe(true);
+  });
+
+  it("reports the mac platform from the shared editor helper", () => {
+    const handlers = handlerSpies();
+    function PlatformProbe() {
+      const keyboard = useAgentRunKeyboard(OPEN_STATE, handlers);
+      return <span data-testid="platform">{keyboard.platform}</span>;
+    }
+    render(<PlatformProbe />);
+    expect(screen.getByTestId("platform").textContent).toBe("mac");
+  });
+
+  it("matches the Control chord instead of Meta off mac", () => {
+    vi.stubGlobal("navigator", { ...navigator, platform: "Win32" });
+    const handlers = handlerSpies();
+    render(<Harness handlers={handlers} />);
+    const surface = screen.getByTestId("surface");
+    fireEvent.keyDown(surface, { code: "Enter", key: "Enter", metaKey: true });
+    expect(handlers.calls()).toEqual([]);
+    fireEvent.keyDown(surface, { code: "Enter", ctrlKey: true, key: "Enter" });
+    expect(handlers.calls()).toEqual(["approve"]);
+  });
+});
