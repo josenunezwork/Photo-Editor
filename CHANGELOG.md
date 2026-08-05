@@ -16,6 +16,11 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Added
 
+- **Lens Correction op** — a corrective counterpart to the creative Lens Distortion filter, ported from
+  GEGL’s `lens-distortion`: barrel/pincushion correction with independent quadratic and quartic terms, a
+  movable optical centre, zoom to crop the corners a correction opens up, radial brightness correction for
+  vignette fall-off, and per-channel red/blue controls that remove lateral colour fringing. Lives in the
+  Distort category alongside the creative op, which is unchanged.
 - **Custom image brush tips** — Brush and Eraser can now stamp imported grayscale PNG tips or four
   deterministic starter tips, with independent per-tool selection, fixed-angle or follow-stroke rotation,
   pressure-scaled size, and a local 24-tip library. Imported images are safely capped and downscaled,
