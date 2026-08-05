@@ -5872,10 +5872,23 @@ between lanes; order A → B → C → F → D → E):
   Undo). Agent-run Playwright not run on this machine (known Windows webServer limitation).
   The Codex MCP session outlived a client-side 1800s abort and committed autonomously —
   timeout raised to 2 h for later lanes.
-- ⬜ **B — `imp16-b-brush-engine.md`.** Custom image brush tips for Brush/Eraser: import → local
-  library (presetSlices pattern), `stampDab` tip-sampling branch (the single seam, `brush.ts:271`),
-  angle + follow-direction, deterministic procedural starter tips. Analytic path pinned
-  byte-identical.
+- ✅ **B — `imp16-b-brush-engine.md`** (2026-08-05, commits `365ffe9` core / `893c0a1` library+UI;
+  the round's last Codex lane — owner directed mid-round that remaining lanes be implemented by
+  Claude directly). Shipped: `brushTip.ts` pure stamping core (bilinear sampled grayscale tips,
+  aspect-preserving footprint, UV rotation + follow-direction, pencil excluded), `stampDab` branch
+  with a byte-identical analytic-path pin, persisted tip library (`brushTipLibrary.ts` +
+  `brushTipSlice.ts` — two recorded DEVIATIONs: preset-slice separation matches reality, and Brush/
+  Eraser carry independent tip/angle/follow fields), Tool Options picker with deterministic
+  procedural starter tips, real-input canary (picker click → stroke → pixels → exact Undo).
+  Verified: typecheck/build green; targeted vitest 113/113; automation/artifacts/docs gates green;
+  bundle entry +0.50 kB (276.80/340). Playwright verification uncovered an infrastructure trap,
+  not a code defect: killed e2e runs orphan their webServer processes, later runs silently reuse
+  the stale servers (`reuseExistingServer`), and after checkouts churn under them a stable set of
+  8 specs fails identically on every commit — defeating A/B attribution (both sides hit the same
+  server). With fresh servers all 8 pass (16/16 in the affected files; 85/93 had already passed in
+  the stale-server run, so the union covers the suite). On Windows the hosted webServer cannot be
+  spawned by Playwright at all (POSIX env prefix) — resident manually-started servers on
+  4179/4187 are load-bearing infrastructure on this machine.
 - ⬜ **C — `imp16-c-smart-selection.md`.** Magnetic Lasso (GIMP Intelligent Scissors: OMEGA_G 0.8 /
   OMEGA_D 0.2, inverted-gradient cost, direction LUT, windowed Dijkstra with trailing-rAF preview on
   the wand-preview seam) + `Select ▸ Color Range…` dialog over a generalized `selectByColor` with a
