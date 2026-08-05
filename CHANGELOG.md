@@ -16,6 +16,34 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Added
 
+- **Saved selections** — Select ▸ Save Selection… stores the current selection under a name;
+  Load Selection… brings one back on its own or combined with the live selection (Replace / Add /
+  Subtract / Intersect, optionally inverted); Delete Saved Selection… removes one. Stored
+  selections are bounds-cropped, 8-bit, and run-length encoded when that is smaller, and they
+  travel inside `.gimpshop` projects — archives saved before this release load unchanged.
+- **Select ▸ Alpha to Selection** turns the active pixel layer's alpha into a selection, matching
+  GIMP's Layer ▸ Transparency ▸ Alpha to Selection.
+- **Capture metadata in the Library** — Library documents now read capture time, camera
+  make/model, and orientation from an ingested photo's EXIF block, and the Projects browser can
+  sort a project's documents by **Captured** (oldest first, so a shoot reads in the order it was
+  taken). The capture date and camera appear on each document tile. Metadata is read on-device by
+  a bounded parser and stays local — it is never uploaded to Cloud backup or written into a
+  portable project archive.
+- **Exports carry the document's DPI.** PDF page size is derived from it (a 2550×3300 px document
+  at 300 dpi exports as an 8.5×11 in page instead of 35×46 in), TIFF writes
+  XResolution/YResolution/ResolutionUnit, BMP writes real pels-per-meter, and PNG and JPEG gain a
+  pHYs chunk and JFIF density. Opening an image adopts the density it declares (PNG pHYs, JFIF,
+  EXIF, BMP) as the document's DPI instead of always starting at 72, and TIFF and PDF exports are
+  tagged as sRGB (TIFF ICC tag 34675, PDF ICCBased color space) rather than leaving their samples
+  device-dependent.
+- **Crash-recovery protection is now visible** — when a checkpoint cannot be written (no local
+  database, storage full, or a document past the checkpoint budget), the status bar shows a
+  persistent indicator naming the consequence and the one action that helps. Autosave failures
+  were previously silent.
+- **Failed chunk downloads recover legibly** — a chunk that fails to load (typically a deploy
+  landing while a tab is open) now shows a targeted "Part of GIMPshop Web could not load" notice
+  with a Reload action instead of blanking the editor behind a generic error, and is recorded in
+  the exportable diagnostics.
 - **Shape tool** — a new tool on **Shift+P** that draws rectangles, ellipses, lines, and regular
   polygons (3–12 sides) as **live vector layers**. One drag creates the layer; **Shift** constrains
   to a square or circle and **Alt** draws from the centre, matching the Marquee. A new shape is
@@ -128,6 +156,39 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Changed
 
+- **Undo is byte-bounded for region edits.** Undo for clone, healing, blur, sharpen, smudge,
+  bucket fill, Cut pixels, and the selection fills now retains only the 256 px tiles the edit
+  touched instead of two full-layer GPU snapshots. A large document keeps a usable undo depth for
+  these tools, and a single gesture no longer produces a command big enough to block a document
+  tab switch. Blur, sharpen, smudge, and the selection fills also no longer rewrite the whole
+  layer from 8-bit pixels: they composite only the region they touch, so precision outside the
+  stroke or selection is preserved.
+- **Heavy CPU filters are bounded.** Denoise (Non-Local Means), Painterly, Surface Blur, Total
+  Variation Denoise, Edge-Preserving Smooth, and Superpixel Mosaic now run at a bounded working
+  resolution on large layers and resample back, so they complete in seconds instead of freezing
+  the tab for minutes. Layers at or under each filter's cap are unaffected; above it the effect
+  is coarser relative to the output, and Non-Local Means output can differ by at most 1 per
+  channel from previous releases (its accumulators are now single-precision).
+- **The Color Picker samples a bounded region** of the composite instead of reading the whole
+  document back. Sampling on documents wider than ~11,585 px used to fail with a misleading
+  message; it now works up to the 16,384 px maximum, and is dramatically faster on large
+  documents. Picked colors are unchanged.
+- **Interaction hot paths do less work.** Painting, cloning, smudging, and liquifying on a layer
+  with an active effect no longer reallocates that layer's full-size effect cache on every stroke
+  frame. Panning, dragging layers, and free/perspective transforms are smoother: the menu bar and
+  tool options bar no longer rebuild on every pan frame, drag previews are coalesced to one per
+  display frame, and the Layers and History panels do far less work per update.
+- **Installing the PWA no longer downloads the local-segmentation model and LiteRT runtime up
+  front.** That ~54 MB payload (~28 MB over the wire) was re-fetched by every client on every
+  deploy for a feature behind the Automation panel; it is now fetched on first use, as the User
+  Guide and Automation docs already described, and cached from then on. One consequence, stated
+  plainly: a client that installs the app, goes offline, and *then* runs local segmentation for
+  the first time must be online once for it to work. Every other offline path is unchanged.
+- **Erasing the local workspace is more complete.** It now also clears agent run history, spatial
+  masks, generated references, and the recent-file thumbnails and remembered file access. Saved
+  Library projects are deliberately kept; the sign-out and account-deletion copy now says so
+  consistently. "Clear Recent Files" now clears the recent thumbnails and remembered file access
+  along with the list.
 - **RAW decoder shipment gate** — the architecture now permits lazy, Worker-hosted, prebuilt WASM only for
   formats browsers cannot decode, while grandfathering only the existing reviewed, prebuilt LiteRT
   segmentation runtime. Camera RAW remains unsupported. A pinned LibRaw candidate passed
@@ -140,6 +201,23 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Fixed
 
+- **Error text meets AA contrast.** The light theme has its own danger colour, and error messages
+  render as primary text inside a danger-tinted card instead of low-contrast red on the panel.
+  Accent colours on the light theme are floored at AA — the Amber focus ring measured 2.71:1
+  against a claimed 3:1, and accent body text as low as 1.93:1. Custom accents from the colour
+  picker are floored too.
+- **The compositor's effect cache is now bounded.** Layer effects previously kept one full-size
+  GPU buffer per effected layer, for every open document, with no limit; documents also
+  under-reported their memory when deciding whether a tab could be opened.
+- **Crash-recovery autosaves no longer re-read the whole GPU state** when nothing has changed
+  since the last checkpoint.
+- **BMP exports no longer claim a fixed 72 DPI** regardless of the document's actual resolution.
+- **The marching-ants selection outline no longer animates** when the system asks for reduced
+  motion.
+- **Documentation feature counts are derived, not frozen.** Operation, blend-mode, look-preset,
+  and layer-style counts in the README, landing page, and social card are now derived from the
+  shipped registries and fail the build on drift. README's front-door test and coverage figures
+  were stale and have been replaced with claims that can be verified without running the suite.
 - **Documented tool shortcuts now dispatch** — Clone (`S`), Healing Brush (`J`), and Liquify (`Shift+L`) now
   select their tools from the real global keydown path instead of appearing only in shortcut help.
 
