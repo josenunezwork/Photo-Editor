@@ -229,7 +229,10 @@ import {
 } from "@/lib/automation/agent/agentLocalPlanner";
 import { AgentRunSourceSelector } from "./runWorkspace/AgentRunSourceSelector";
 // IMP15 lane G
-import { GoalComposer } from "./runWorkspace/GoalComposer";
+import {
+  GoalComposer,
+  GoalComposerHelpers,
+} from "./runWorkspace/GoalComposer";
 // IMP15 lane I
 import { StepExplanationCard } from "./runWorkspace/StepExplanationCard";
 // IMP15 lane A — whole-run rollback (human gesture only).
@@ -5100,8 +5103,6 @@ export function AgentRunWorkspace({
                 ? "agent-run-local-region-review-announcement"
                 : undefined
             }
-            historyStore={historyStore ?? defaultAgentRunHistoryStore()}
-            now={now}
             onChange={updateGoal}
             onSubmit={() => {
               if (rendererRecoveryRequired) prepareFromButton();
@@ -5289,16 +5290,11 @@ export function AgentRunWorkspace({
           {!spatialGoal &&
           statusCode !== "profile-changed-recapture-required" ? (
             <>
-              {/* IMP15 lane E — run source selector + local-planner blocks.
-                  The local-intent block is deliberately distinct from, and
-                  never inside, the ADR 0009 "Agent says" model block. */}
-              <AgentRunSourceSelector
-                choice={runSourceChoice}
-                companionReady={companionReady}
-                disabled={goalLocked || Boolean(controllerRef.current)}
-                effective={activeRunSource}
-                onChoose={setRunSourceChoice}
-              />
+              {/* IMP15 lane E — local-planner blocks. The local-intent block
+                  is deliberately distinct from, and never inside, the ADR 0009
+                  "Agent says" model block. The run-source selector itself is
+                  rendered below the primary action: nothing may sit between
+                  the goal and the current next action (see below). */}
               {localPlannerNotice && runSourceLive === "local-planner" ? (
                 <p
                   className="mt-2 rounded border border-border bg-panel p-2 text-[11px] leading-4 text-secondary"
@@ -5361,6 +5357,33 @@ export function AgentRunWorkspace({
                   {prepareReason}
                 </p>
               ) : null}
+              {/*
+                Secondary chrome sits AFTER the primary action on purpose. The
+                goal input and the current next action have to reach the first
+                screen together — the browser canary asserts it at 390 × 720,
+                the narrow drawer — so neither the run-source selector (lane E)
+                nor the drafting helpers (lane G) may come between them. Both
+                are collapsed disclosures; changing the source still tears down
+                preview and consent exactly as changing the goal does.
+              */}
+              <AgentRunSourceSelector
+                choice={runSourceChoice}
+                companionReady={companionReady}
+                disabled={goalLocked || Boolean(controllerRef.current)}
+                effective={activeRunSource}
+                onChoose={setRunSourceChoice}
+              />
+              <GoalComposerHelpers
+                historyStore={historyStore ?? defaultAgentRunHistoryStore()}
+                now={now}
+                onChange={updateGoal}
+                readOnly={goalLocked}
+              />
+            </>
+          ) : null}
+          {!spatialGoal &&
+          statusCode !== "profile-changed-recapture-required" ? (
+            <>
               {companionState !== "ready" ? (
                 <div
                   className="mt-0 flex min-h-11 min-w-0 items-center justify-between gap-2 rounded border border-yellow-400/30 bg-yellow-400/10 pl-2 text-[11px] text-yellow-100"
