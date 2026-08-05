@@ -1,10 +1,26 @@
+import { clearRecentAssets } from '@/lib/library/libraryDb';
+
 // Exact GIMPshop-owned names only. Do not enumerate origin databases here:
 // account cleanup must not gain authority over other apps sharing an origin.
+//
+// Every database listed here is a byproduct of a session — recovery
+// checkpoints, automation memory and jobs, agent run history (which retains the
+// user's own typed goal text), reviewed spatial masks, and generated reference
+// objects (up to 256 MiB). None of them has another cleanup path.
+//
+// `gimpshop-library` and `gimpshop-library-tiles` are deliberately NOT here:
+// they hold the user's durable saved projects, and an account-level erase is
+// not a project-deletion command. The recents *side table* inside the library
+// database is a session byproduct, though — thumbnails plus re-grantable
+// `FileSystemFileHandle`s — so it is emptied in place below.
 const PRIVATE_DATABASES = [
   'gimpshop-recovery',
   'gimpshop-tile-checkpoints',
   'gimpshop-automation-memory',
   'gimpshop-automation-jobs',
+  'gimpshop-agent-run-history',
+  'gimpshop-spatial-masks',
+  'gimpshop-generated-references',
 ] as const;
 
 function isGimpshopKey(key: string): boolean {
@@ -46,7 +62,8 @@ export interface LocalWorkspaceEraseResult {
 /**
  * Best-effort privacy cleanup used only after the editor has been unmounted.
  * It deliberately targets GIMPshop-owned keys/databases and leaves unrelated
- * origin data alone.
+ * origin data alone. Saved Library projects survive by design; see the note on
+ * `PRIVATE_DATABASES`.
  */
 export async function eraseLocalWorkspaceData(): Promise<LocalWorkspaceEraseResult> {
   let storageCleared = true;
@@ -60,6 +77,9 @@ export async function eraseLocalWorkspaceData(): Promise<LocalWorkspaceEraseResu
   } catch {
     storageCleared = false;
   }
-  const deletedDatabases = await Promise.all(PRIVATE_DATABASES.map(deleteDatabase));
-  return { complete: storageCleared && deletedDatabases.every(Boolean) };
+  const [deletedDatabases, recentAssetsCleared] = await Promise.all([
+    Promise.all(PRIVATE_DATABASES.map(deleteDatabase)),
+    clearRecentAssets(),
+  ]);
+  return { complete: storageCleared && recentAssetsCleared && deletedDatabases.every(Boolean) };
 }

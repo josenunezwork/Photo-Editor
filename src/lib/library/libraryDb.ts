@@ -1129,15 +1129,25 @@ export async function deleteRecentAsset(id: string): Promise<void> {
   }
 }
 
-export async function clearRecentAssets(): Promise<void> {
+/**
+ * Empties the recent-asset side table: the thumbnails and the re-grantable
+ * `FileSystemFileHandle`s captured alongside the localStorage MRU list. Saved
+ * projects live in a different store and are untouched.
+ *
+ * Returns whether the store is now known-empty. A privacy erase reports an
+ * incomplete wipe rather than implying handles are gone when they may not be;
+ * "no IndexedDB at all" counts as clear, because nothing was ever written.
+ */
+export async function clearRecentAssets(): Promise<boolean> {
   if (!idbAvailable()) {
-    return;
+    return true;
   }
 
   try {
     await enqueueLibraryMutation(() => runStore(RECENT_ASSETS_STORE, 'readwrite', (store) => store.clear()));
+    return true;
   } catch {
-    /* best-effort cleanup */
+    return false;
   }
 }
 

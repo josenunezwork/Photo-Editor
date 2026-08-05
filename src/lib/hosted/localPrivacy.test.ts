@@ -1,6 +1,21 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { eraseLocalWorkspaceData } from '@/lib/hosted/localPrivacy';
+import { clearRecentAssets } from '@/lib/library/libraryDb';
+
+// The recents side table lives inside `gimpshop-library`, which the erase must
+// keep. Mocking the one exported clear lets these tests pin both halves of that
+// split without standing up the whole Library database.
+vi.mock('@/lib/library/libraryDb', () => ({
+  clearRecentAssets: vi.fn(async () => true),
+}));
+
+const clearRecentAssetsMock = vi.mocked(clearRecentAssets);
+
+beforeEach(() => {
+  clearRecentAssetsMock.mockReset();
+  clearRecentAssetsMock.mockResolvedValue(true);
+});
 
 function memoryStorage(entries: Record<string, string>): Storage {
   const values = new Map(Object.entries(entries));
@@ -48,7 +63,7 @@ describe('hosted local privacy cleanup', () => {
     await expect(eraseLocalWorkspaceData()).resolves.toEqual({ complete: false });
   });
 
-  it('deletes the exact local automation memory and durable Jobs databases', async () => {
+  it('deletes the exact list of session-byproduct databases', async () => {
     const deleted: string[] = [];
     const indexedDb = {
       deleteDatabase(name: string) {
@@ -67,6 +82,54 @@ describe('hosted local privacy cleanup', () => {
       'gimpshop-tile-checkpoints',
       'gimpshop-automation-memory',
       'gimpshop-automation-jobs',
+      'gimpshop-agent-run-history',
+      'gimpshop-spatial-masks',
+      'gimpshop-generated-references',
     ]);
+  });
+
+  it('never destroys the durable Library databases', async () => {
+    const deleted: string[] = [];
+    vi.stubGlobal('window', { localStorage: memoryStorage({}), sessionStorage: memoryStorage({}) });
+    vi.stubGlobal('indexedDB', {
+      deleteDatabase(name: string) {
+        deleted.push(name);
+        const request = {} as IDBOpenDBRequest;
+        queueMicrotask(() => request.onsuccess?.call(request, new Event('success')));
+        return request;
+      },
+    });
+
+    await eraseLocalWorkspaceData();
+    expect(deleted).not.toContain('gimpshop-library');
+    expect(deleted).not.toContain('gimpshop-library-tiles');
+  });
+
+  it('empties the recents side table so thumbnails and file handles do not survive', async () => {
+    vi.stubGlobal('window', { localStorage: memoryStorage({}), sessionStorage: memoryStorage({}) });
+    vi.stubGlobal('indexedDB', {
+      deleteDatabase() {
+        const request = {} as IDBOpenDBRequest;
+        queueMicrotask(() => request.onsuccess?.call(request, new Event('success')));
+        return request;
+      },
+    });
+
+    await eraseLocalWorkspaceData();
+    expect(clearRecentAssetsMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports incomplete cleanup when the recents side table cannot be emptied', async () => {
+    clearRecentAssetsMock.mockResolvedValue(false);
+    vi.stubGlobal('window', { localStorage: memoryStorage({}), sessionStorage: memoryStorage({}) });
+    vi.stubGlobal('indexedDB', {
+      deleteDatabase() {
+        const request = {} as IDBOpenDBRequest;
+        queueMicrotask(() => request.onsuccess?.call(request, new Event('success')));
+        return request;
+      },
+    });
+
+    await expect(eraseLocalWorkspaceData()).resolves.toEqual({ complete: false });
   });
 });
