@@ -2,6 +2,9 @@
 
 - **Status:** Accepted for qualification; distribution blocked
 - **Date:** 2026-08-04
+- **Amended:** 2026-08-05 (IMP17 Lane A) — the on-demand (not install-precached) rule is extended from
+  the future RAW decoder to the LiteRT local-segmentation runtime and `.tflite` model; see
+  "Loading, budgets, and offline behaviour".
 - **Decision owners:** GIMPshop Web maintainers (owner-authorized guardrail amendment)
 - **Scope:** Local, client-side decoding of image formats that browsers cannot decode natively.
   This ADR does not expand the existing reviewed, prebuilt LiteRT local-segmentation runtime or
@@ -124,7 +127,29 @@ the existing JavaScript totals.
 The RAW decoder is fetched on first RAW use instead of being placed in the service worker's install-time
 precache. This avoids charging every offline-first installation for a specialist decoder. The existing
 same-origin runtime cache retains the fetched asset, so RAW decoding is available offline after its
-first successful load. Existing LiteRT precache behaviour is unchanged.
+first successful load.
+
+**Amendment (2026-08-05, IMP17 Lane A): the same rule now covers the LiteRT local-segmentation payload.**
+The original text left LiteRT precache behaviour unchanged, which was the larger cost by an order of
+magnitude. The `litert-wasm/` runtime set and the ~16.4 MB `.tflite` model total roughly 54 MB raw /
+28 MB gzip, include three browser-selected runtime variants any given client can never execute, and sit
+behind the lazy Automation panel that most sessions never open. Because `CACHE_VERSION` is stamped per
+deploy and `public/sw.js`'s install handler requests every manifest URL with `{cache:'reload'}`, every
+client re-downloaded the whole set on **every** deploy regardless of whether it ever ran segmentation.
+
+`scripts/sw-build.ts` therefore extends the existing `raw-wasm/` skip to `litert-wasm/**` and any
+`.tflite` asset, and `scripts/check-bundle-budget.ts` gains an install-precache **membership** gate
+(`evaluatePrecacheManifest`) so a future build cannot quietly re-add either class. The emitted-WASM byte
+budgets are unchanged and are not duplicated by this gate — the bytes still ship, they are simply no
+longer warmed at install.
+
+The offline tradeoff, stated honestly: a client that installs the PWA, goes offline, and *then* runs
+local segmentation for the first time will not have the runtime or model cached, and that first
+segmentation fails until the client is online once. Every other offline path is unaffected — the shell,
+every JavaScript/CSS chunk, and every other asset are still precached — and the shipped documentation
+already described this payload as downloaded on first use (`docs/USER_GUIDE.md`, `docs/AUTOMATION.md`),
+so behaviour now matches what users were told. After that first successful load the worker's
+stale-while-revalidate fetch handler retains both, and offline segmentation works as before.
 
 ## Alternatives Considered
 
@@ -240,8 +265,10 @@ after distribution clearance.
 The independent safe part of E2 remains useful: the bundle gate now measures every emitted `.wasm`
 recursively, allows only the exact reviewed LiteRT paths and SHA-256 digests, and holds the `raw-wasm/`
 budget at zero. Both deployment workflows rerun that gate. The service-worker manifest excludes the
-dedicated future decoder path from install-time precache; after a future compliant artifact is approved,
-its build must emit under that path so the existing same-origin GET handler caches it only on first use.
+dedicated future decoder path from install-time precache — and, per the 2026-08-05 amendment above, the
+`litert-wasm/` runtime and `.tflite` model as well, with a membership gate proving it stays that way.
+After a future compliant decoder artifact is approved, its build must emit under the `raw-wasm/` path so
+the existing same-origin GET handler caches it only on first use.
 
 ## Evidence Required Before Shipment
 
