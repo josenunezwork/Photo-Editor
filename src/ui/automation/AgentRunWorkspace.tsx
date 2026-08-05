@@ -228,6 +228,8 @@ import {
   type AgentRunSourceV1,
 } from "@/lib/automation/agent/agentLocalPlanner";
 import { AgentRunSourceSelector } from "./runWorkspace/AgentRunSourceSelector";
+// IMP15 lane G
+import { GoalComposer } from "./runWorkspace/GoalComposer";
 
 /**
  * The read/append surface the workspace needs from the run-history ledger.
@@ -4818,24 +4820,29 @@ export function AgentRunWorkspace({
               />
             </div>
           ) : null}
-          <label className="sr-only" htmlFor="agent-run-goal">
-            Agent Run goal
-          </label>
-          <textarea
-            aria-describedby={
+          {/*
+            IMP15 lane G: the same textarea (id, label, describedby, locked
+            state, focus target, and `updateGoal` teardown) wrapped in local
+            preflight, starter, and recent-goal chrome. The composer holds no
+            run state and grants nothing; submitting still goes through the
+            primary action's own gate below.
+          */}
+          <GoalComposer
+            canSubmit={rendererRecoveryRequired ? canPrepare : canRun}
+            describedById={
               spatialGoal
                 ? "agent-run-local-region-review-announcement"
                 : undefined
             }
-            aria-readonly={goalLocked}
-            id="agent-run-goal"
-            aria-label="Agent Run goal"
-            className="mt-1 h-20 w-full resize-none rounded border border-border bg-panel p-2 text-[12px] leading-4 text-primary outline-none focus-ring placeholder:text-muted read-only:cursor-text read-only:opacity-75"
-            maxLength={2000}
-            onChange={(event) => updateGoal(event.currentTarget.value)}
-            placeholder="Describe the outcome you want"
+            historyStore={historyStore ?? defaultAgentRunHistoryStore()}
+            now={now}
+            onChange={updateGoal}
+            onSubmit={() => {
+              if (rendererRecoveryRequired) prepareFromButton();
+              else void run();
+            }}
             readOnly={goalLocked}
-            ref={focus.bind("goalInput")}
+            textareaRef={focus.bind<HTMLTextAreaElement>("goalInput")}
             value={goal}
           />
           {checkpointStatus ? (

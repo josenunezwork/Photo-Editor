@@ -1,0 +1,367 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useState } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import type { AgentRunHistoryEntryV1 } from "@/lib/automation/agent/agentRunHistoryStore";
+
+import { GoalComposer, type GoalComposerHistoryStore } from "./GoalComposer";
+
+afterEach(cleanup);
+
+const NOW = 1_750_000_000_000;
+
+function entry(
+  overrides: Partial<AgentRunHistoryEntryV1> = {},
+): AgentRunHistoryEntryV1 {
+  return {
+    endedAt: NOW - 60_000,
+    goalText: "Improve tone and color.",
+    id: "run-1",
+    receipt: { version: "agent-run-receipt-v1" } as AgentRunHistoryEntryV1["receipt"],
+    schemaVersion: 1,
+    telemetry: {} as AgentRunHistoryEntryV1["telemetry"],
+    terminalStatus: "agent-completed",
+    ...overrides,
+  };
+}
+
+function listingStore(
+  entries: readonly AgentRunHistoryEntryV1[],
+): GoalComposerHistoryStore {
+  return {
+    list: async () => ({ corruptCount: 0, entries, status: "listed" as const }),
+  };
+}
+
+const unavailableStore: GoalComposerHistoryStore = {
+  list: async () => ({ reason: "closed", status: "unavailable" as const }),
+};
+
+interface HarnessOptions {
+  readonly canSubmit?: boolean;
+  readonly describedById?: string;
+  readonly historyStore?: GoalComposerHistoryStore;
+  readonly initialValue?: string;
+  readonly onSubmit?: () => void;
+  readonly preflightDebounceMs?: number;
+  readonly readOnly?: boolean;
+  readonly onChangeSpy?: (next: string) => void;
+}
+
+function Harness({
+  canSubmit = true,
+  describedById,
+  historyStore,
+  initialValue = "",
+  onChangeSpy,
+  onSubmit = () => undefined,
+  preflightDebounceMs = 0,
+  readOnly = false,
+}: HarnessOptions) {
+  const [value, setValue] = useState(initialValue);
+  return (
+    <GoalComposer
+      canSubmit={canSubmit}
+      describedById={describedById}
+      historyStore={historyStore}
+      now={() => NOW}
+      onChange={(next) => {
+        onChangeSpy?.(next);
+        setValue(next);
+      }}
+      onSubmit={onSubmit}
+      preflightDebounceMs={preflightDebounceMs}
+      readOnly={readOnly}
+      value={value}
+    />
+  );
+}
+
+function goalInput(): HTMLTextAreaElement {
+  return screen.getByLabelText("Agent Run goal") as HTMLTextAreaElement;
+}
+
+describe("Goal composer — textarea contract the workspace relies on", () => {
+  it("keeps the id, label, placeholder, and cap the workspace and focus handoff use", () => {
+    render(<Harness />);
+    const textarea = goalInput();
+    expect(textarea.id).toBe("agent-run-goal");
+    expect(textarea.tagName).toBe("TEXTAREA");
+    expect(textarea.placeholder).toBe("Describe the outcome you want");
+    expect(textarea.maxLength).toBe(2000);
+    // AppShell's `agentRunFocusSelector` resolves this exact selector.
+    expect(document.querySelector("#agent-run-goal")).toBe(textarea);
+    expect(screen.getByText("Agent Run goal").className).toContain("sr-only");
+  });
+
+  it("passes the workspace's aria-describedby through untouched", () => {
+    const { rerender } = render(<Harness />);
+    expect(goalInput().getAttribute("aria-describedby")).toBeNull();
+    rerender(
+      <Harness describedById="agent-run-local-region-review-announcement" />,
+    );
+    expect(goalInput().getAttribute("aria-describedby")).toBe(
+      "agent-run-local-region-review-announcement",
+    );
+  });
+
+  it("mirrors the locked-run read-only state", () => {
+    render(<Harness initialValue="Improve tone and color." readOnly />);
+    const textarea = goalInput();
+    expect(textarea.readOnly).toBe(true);
+    expect(textarea.getAttribute("aria-readonly")).toBe("true");
+  });
+
+  it("hands the mounted node to the workspace's focus target ref", () => {
+    const nodes: (HTMLTextAreaElement | null)[] = [];
+    const { unmount } = render(
+      <GoalComposer
+        canSubmit
+        onChange={() => undefined}
+        onSubmit={() => undefined}
+        preflightDebounceMs={0}
+        readOnly={false}
+        textareaRef={(node) => nodes.push(node)}
+        value=""
+      />,
+    );
+    expect(nodes[0]).toBeInstanceOf(HTMLTextAreaElement);
+    unmount();
+    expect(nodes[nodes.length - 1]).toBeNull();
+  });
+});
+
+describe("Goal composer — preflight badge", () => {
+  it("shows the local verdict and the matched capability rows once typing settles", async () => {
+    render(<Harness />);
+    await userEvent.type(goalInput(), "Merge the layers and flatten everything.");
+    const badge = await screen.findByTestId("agent-run-goal-preflight");
+    await waitFor(() =>
+      expect(
+        badge.querySelector("[data-preflight-verdict]")?.getAttribute(
+          "data-preflight-verdict",
+        ),
+      ).toBe("outside-agent-run"),
+    );
+    expect(within(badge).getByText("Outside Agent Run")).toBeTruthy();
+    expect(within(badge).getByText(/Masks, Merge, and Flatten/u)).toBeTruthy();
+  });
+
+  it("announces politely and stays empty until the debounce elapses", () => {
+    vi.useFakeTimers();
+    try {
+      render(<Harness preflightDebounceMs={250} />);
+      const region = screen.getByTestId("agent-run-goal-preflight");
+      expect(region.getAttribute("aria-live")).toBe("polite");
+      fireEvent.change(goalInput(), {
+        target: { value: "Merge the layers and flatten everything." },
+      });
+      // Mid-typing the region is still silent, which is what makes a polite
+      // live region tolerable here.
+      act(() => {
+        vi.advanceTimersByTime(240);
+      });
+      expect(region.textContent).toBe("");
+      act(() => {
+        vi.advanceTimersByTime(20);
+      });
+      expect(region.textContent).toContain("Outside Agent Run");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("never steals focus when the verdict changes", async () => {
+    render(<Harness />);
+    const textarea = goalInput();
+    await userEvent.click(textarea);
+    await userEvent.type(textarea, "Paint a gradient over the layer.");
+    await screen.findByText("Needs A Step From You");
+    expect(document.activeElement).toBe(textarea);
+  });
+
+  it("never blocks typing while a verdict is showing", async () => {
+    const onChangeSpy = vi.fn();
+    render(<Harness onChangeSpy={onChangeSpy} />);
+    await userEvent.type(goalInput(), "flatten");
+    await screen.findByText("Outside Agent Run");
+    await userEvent.type(goalInput(), " it");
+    expect(goalInput().value).toBe("flatten it");
+    expect(onChangeSpy).toHaveBeenCalledTimes("flatten it".length);
+  });
+
+  it("shows no badge for an empty or whitespace-only goal", async () => {
+    render(<Harness />);
+    expect(screen.getByTestId("agent-run-goal-preflight").textContent).toBe("");
+    await userEvent.type(goalInput(), "   ");
+    expect(screen.getByTestId("agent-run-goal-preflight").textContent).toBe("");
+  });
+});
+
+describe("Goal composer — starter chips", () => {
+  it("renders keyboard-reachable buttons that insert the catalog's own draft", async () => {
+    render(<Harness />);
+    const chip = screen.getByRole("button", { name: "Improve Tone and Color" });
+    expect(chip.getAttribute("type")).toBe("button");
+    expect(chip.className).toContain("focus-ring");
+    chip.focus();
+    expect(document.activeElement).toBe(chip);
+    await userEvent.keyboard("{Enter}");
+    expect(goalInput().value).toBe(
+      "Improve tone and color while keeping the edit non-destructive.",
+    );
+  });
+
+  it("disables the chips while the run's goal is locked", () => {
+    render(<Harness readOnly />);
+    expect(
+      (screen.getByRole("button", { name: "Improve Tone and Color" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+  });
+});
+
+describe("Goal composer — recent goals", () => {
+  it("lists recent local goals newest first, deduped and capped", async () => {
+    const store = listingStore([
+      entry({ endedAt: NOW - 60_000, goalText: "Newest goal.", id: "run-1" }),
+      entry({ endedAt: NOW - 120_000, goalText: "Newest goal.", id: "run-2" }),
+      entry({ endedAt: NOW - 180_000, goalText: "Second goal.", id: "run-3" }),
+      entry({ endedAt: NOW - 240_000, goalText: "Third goal.", id: "run-4" }),
+      entry({ endedAt: NOW - 300_000, goalText: "Fourth goal.", id: "run-5" }),
+      entry({ endedAt: NOW - 360_000, goalText: "Fifth goal.", id: "run-6" }),
+      entry({ endedAt: NOW - 420_000, goalText: "   ", id: "run-7" }),
+    ]);
+    render(<Harness historyStore={store} />);
+    const list = await screen.findByText("Recent Goals");
+    const buttons = within(list.parentElement!).getAllByRole("button");
+    expect(
+      buttons.map((button) => button.querySelector("span")?.textContent),
+    ).toEqual([
+      "Newest goal.",
+      "Second goal.",
+      "Third goal.",
+      "Fourth goal.",
+    ]);
+  });
+
+  it("carries the run's terminal-status tone so a failed attempt is recognizable", async () => {
+    const store = listingStore([
+      entry({ goalText: "Completed goal.", id: "run-1" }),
+      entry({
+        endedAt: NOW - 120_000,
+        goalText: "Failed goal.",
+        id: "run-2",
+        terminalStatus: "provider-turn-failed",
+      }),
+      entry({
+        endedAt: NOW - 180_000,
+        goalText: "Stopped goal.",
+        id: "run-3",
+        terminalStatus: "run-stopped",
+      }),
+    ]);
+    render(<Harness historyStore={store} />);
+    const completed = await screen.findByRole("button", { name: /Completed goal\./u });
+    expect(completed.getAttribute("data-run-tone")).toBe("completed");
+    expect(
+      screen.getByRole("button", { name: /Failed goal\./u }).getAttribute("data-run-tone"),
+    ).toBe("attention");
+    expect(
+      screen.getByRole("button", { name: /Stopped goal\./u }).getAttribute("data-run-tone"),
+    ).toBe("stopped");
+  });
+
+  it("recalls the full stored goal text, not the truncated prefix", async () => {
+    const long = `Improve the tone ${"and color ".repeat(20)}everywhere.`;
+    render(<Harness historyStore={listingStore([entry({ goalText: long })])} />);
+    const recent = await screen.findByRole("button", { name: /Improve the tone/u });
+    expect(recent.textContent).toContain("…");
+    await userEvent.click(recent);
+    expect(goalInput().value).toBe(long);
+  });
+
+  it("points at Run History for deletion instead of adding a second delete path", async () => {
+    render(<Harness historyStore={listingStore([entry()])} />);
+    expect(
+      await screen.findByText(
+        /Goals are stored on this device only\. Delete them in Run History/u,
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /delete/iu })).toBeNull();
+  });
+
+  it("renders nothing when history is unavailable, and never throws", async () => {
+    render(<Harness historyStore={unavailableStore} />);
+    await waitFor(() => expect(goalInput()).toBeTruthy());
+    expect(screen.queryByText("Recent Goals")).toBeNull();
+  });
+
+  it("renders nothing when no store is supplied", async () => {
+    render(<Harness />);
+    await waitFor(() => expect(goalInput()).toBeTruthy());
+    expect(screen.queryByText("Recent Goals")).toBeNull();
+  });
+
+  it("disables recall while the run's goal is locked", async () => {
+    render(<Harness historyStore={listingStore([entry()])} readOnly />);
+    const recent = await screen.findByRole("button", { name: /Improve tone and color\./u });
+    expect((recent as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe("Goal composer — character counter", () => {
+  it("counts against the existing goal cap", async () => {
+    render(<Harness />);
+    expect(screen.getByTestId("agent-run-goal-counter").textContent).toBe("0/2000");
+    await userEvent.type(goalInput(), "abc");
+    expect(screen.getByTestId("agent-run-goal-counter").textContent).toBe("3/2000");
+  });
+
+  it("warns at the cap without rewriting or truncating anything", () => {
+    const atCap = "a".repeat(2000);
+    render(<Harness initialValue={atCap} />);
+    expect(screen.getByTestId("agent-run-goal-counter").textContent).toBe(
+      "2000/2000",
+    );
+    expect(screen.getByText(/reached the 2000-character limit/u)).toBeTruthy();
+    expect(goalInput().value).toBe(atCap);
+  });
+
+  it("shows no warning one character below the cap", () => {
+    render(<Harness initialValue={"a".repeat(1999)} />);
+    expect(screen.queryByText(/character limit/u)).toBeNull();
+  });
+});
+
+describe("Goal composer — submit shortcut", () => {
+  it("submits on Cmd+Enter and on Ctrl+Enter", () => {
+    const onSubmit = vi.fn();
+    render(<Harness initialValue="Improve tone and color." onSubmit={onSubmit} />);
+    fireEvent.keyDown(goalInput(), { key: "Enter", metaKey: true });
+    fireEvent.keyDown(goalInput(), { ctrlKey: true, key: "Enter" });
+    expect(onSubmit).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not submit when the workspace's primary action is unavailable", () => {
+    const onSubmit = vi.fn();
+    render(
+      <Harness
+        canSubmit={false}
+        initialValue="Improve tone and color."
+        onSubmit={onSubmit}
+      />,
+    );
+    fireEvent.keyDown(goalInput(), { key: "Enter", metaKey: true });
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it("leaves a plain Enter as an ordinary newline", () => {
+    const onSubmit = vi.fn();
+    render(<Harness initialValue="Improve tone and color." onSubmit={onSubmit} />);
+    fireEvent.keyDown(goalInput(), { key: "Enter" });
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+});
