@@ -43,15 +43,40 @@ export function AgentRunSourceSelector({
         : "Needs the local Gemini companion, which is not connected.",
     },
   ];
+  const effectiveLabel =
+    options.find((option) => option.value === effective)?.label ?? "";
   return (
+    <details
+      className="mt-2 overflow-hidden rounded border border-border bg-panel"
+      data-testid="agent-run-source-disclosure"
+    >
+      {/*
+        Collapsed by default so the primary action stays on the first screen at
+        narrow widths (the drawer is 390 CSS px). The summary keeps the
+        effective source glanceable without costing the fold; opening it is one
+        click or Enter.
+      */}
+      <summary
+        aria-label="Run source"
+        className="focus-ring flex min-h-11 cursor-pointer items-center justify-between gap-2 px-2 py-1.5 text-[11px] text-secondary hover:bg-hover"
+      >
+        <span className="min-w-0">
+          <span className="block font-medium text-primary">Run source</span>
+          <span
+            className="block truncate text-[10px] text-muted"
+            data-testid="agent-run-source-summary"
+          >
+            {effectiveLabel}
+            {choice === "auto" ? " · chosen automatically" : ""}
+          </span>
+        </span>
+      </summary>
     <fieldset
-      className="mt-2 rounded border border-border bg-panel p-2"
+      className="border-t border-border p-2"
       data-testid="agent-run-source-selector"
       disabled={disabled}
     >
-      <legend className="px-1 text-[11px] font-medium text-primary">
-        Run source
-      </legend>
+      <legend className="sr-only">Run source</legend>
       {choice === "auto" ? (
         <p className="mb-1 text-[10px] leading-4 text-muted">
           Chosen automatically: the local planner is used while the Gemini
@@ -80,5 +105,6 @@ export function AgentRunSourceSelector({
         </label>
       ))}
     </fieldset>
+    </details>
   );
 }

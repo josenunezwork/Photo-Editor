@@ -6,7 +6,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { AgentRunHistoryEntryV1 } from "@/lib/automation/agent/agentRunHistoryStore";
 
-import { GoalComposer, type GoalComposerHistoryStore } from "./GoalComposer";
+import {
+  GoalComposer,
+  GoalComposerHelpers,
+  type GoalComposerHistoryStore,
+} from "./GoalComposer";
 
 afterEach(cleanup);
 
@@ -61,21 +65,31 @@ function Harness({
   readOnly = false,
 }: HarnessOptions) {
   const [value, setValue] = useState(initialValue);
+  const change = (next: string) => {
+    onChangeSpy?.(next);
+    setValue(next);
+  };
+  // Mirrors the workspace's own layout: the composer renders above the primary
+  // action, its drafting helpers below it. The two are asserted together here
+  // because they share one draft handler.
   return (
-    <GoalComposer
-      canSubmit={canSubmit}
-      describedById={describedById}
-      historyStore={historyStore}
-      now={() => NOW}
-      onChange={(next) => {
-        onChangeSpy?.(next);
-        setValue(next);
-      }}
-      onSubmit={onSubmit}
-      preflightDebounceMs={preflightDebounceMs}
-      readOnly={readOnly}
-      value={value}
-    />
+    <>
+      <GoalComposer
+        canSubmit={canSubmit}
+        describedById={describedById}
+        onChange={change}
+        onSubmit={onSubmit}
+        preflightDebounceMs={preflightDebounceMs}
+        readOnly={readOnly}
+        value={value}
+      />
+      <GoalComposerHelpers
+        historyStore={historyStore}
+        now={() => NOW}
+        onChange={change}
+        readOnly={readOnly}
+      />
+    </>
   );
 }
 

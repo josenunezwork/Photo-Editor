@@ -58,10 +58,6 @@ export interface GoalComposerProps {
   /** Preserved verbatim from the workspace's existing textarea. */
   readonly describedById?: string;
   readonly textareaRef?: Ref<HTMLTextAreaElement>;
-  /** Omitted in tests that do not exercise the recent-goal list. */
-  readonly historyStore?: GoalComposerHistoryStore;
-  /** Injectable clock for relative "when" labels. */
-  readonly now?: () => number;
   /** Quiet period before the preflight badge re-reads the goal. */
   readonly preflightDebounceMs?: number;
 }
@@ -114,8 +110,6 @@ function goalPrefix(goalText: string): string {
 export function GoalComposer({
   canSubmit,
   describedById,
-  historyStore,
-  now = Date.now,
   onChange,
   onSubmit,
   preflightDebounceMs = DEFAULT_PREFLIGHT_DEBOUNCE_MS,
@@ -127,7 +121,6 @@ export function GoalComposer({
   // polite live region honest here: it speaks once typing settles, not once
   // per keystroke.
   const [settledGoal, setSettledGoal] = useState(value);
-  const [recentGoals, setRecentGoals] = useState<readonly RecentGoal[]>([]);
 
   useEffect(() => {
     const timer = window.setTimeout(
@@ -136,38 +129,6 @@ export function GoalComposer({
     );
     return () => window.clearTimeout(timer);
   }, [preflightDebounceMs, value]);
-
-  useEffect(() => {
-    if (!historyStore) return undefined;
-    let cancelled = false;
-    void historyStore
-      .list()
-      .then((result) => {
-        // History being unavailable is never an error here: the composer just
-        // shows no recent goals.
-        if (cancelled || result.status !== "listed") return;
-        const seen = new Set<string>();
-        const recent: RecentGoal[] = [];
-        for (const entry of result.entries) {
-          const trimmed = entry.goalText.trim();
-          if (trimmed.length === 0 || seen.has(trimmed)) continue;
-          seen.add(trimmed);
-          recent.push({
-            endedAt: entry.endedAt,
-            goalText: entry.goalText,
-            id: entry.id,
-            prefix: goalPrefix(entry.goalText),
-            terminalStatus: entry.terminalStatus,
-          });
-          if (recent.length === MAX_RECENT_GOALS) break;
-        }
-        setRecentGoals(Object.freeze(recent));
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, [historyStore]);
 
   const preflight = useMemo(
     () => inspectAgentGoalPreflightV1(settledGoal),
@@ -262,7 +223,95 @@ export function GoalComposer({
           </div>
         ) : null}
       </div>
-      <div className="mt-2">
+    </div>
+  );
+}
+
+/**
+ * The composer's drafting helpers — starter chips and locally stored recent
+ * goals — as a collapsed disclosure the workspace renders **after** the
+ * primary action.
+ *
+ * Placement is a product rule, not a style preference: the goal input and the
+ * current next action have to reach the first screen together (the browser
+ * canary asserts it at 390 × 720, the narrow drawer). Anything between them
+ * pushes "Prepare Exact Preview" below the fold, so these lists sit after the
+ * action and stay one click — or Enter — away.
+ *
+ * Nothing here grants anything: both lists only ever write draft text back
+ * through `onChange`.
+ */
+export function GoalComposerHelpers({
+  historyStore,
+  now = Date.now,
+  onChange,
+  readOnly,
+}: {
+  /** Omitted in tests that do not exercise the recent-goal list. */
+  readonly historyStore?: GoalComposerHistoryStore;
+  /** Injectable clock for relative "when" labels. */
+  readonly now?: () => number;
+  readonly onChange: (next: string) => void;
+  readonly readOnly: boolean;
+}) {
+  const [recentGoals, setRecentGoals] = useState<readonly RecentGoal[]>([]);
+
+  useEffect(() => {
+    if (!historyStore) return undefined;
+    let cancelled = false;
+    void historyStore
+      .list()
+      .then((result) => {
+        // History being unavailable is never an error here: the helpers just
+        // show no recent goals.
+        if (cancelled || result.status !== "listed") return;
+        const seen = new Set<string>();
+        const recent: RecentGoal[] = [];
+        for (const entry of result.entries) {
+          const trimmed = entry.goalText.trim();
+          if (trimmed.length === 0 || seen.has(trimmed)) continue;
+          seen.add(trimmed);
+          recent.push({
+            endedAt: entry.endedAt,
+            goalText: entry.goalText,
+            id: entry.id,
+            prefix: goalPrefix(entry.goalText),
+            terminalStatus: entry.terminalStatus,
+          });
+          if (recent.length === MAX_RECENT_GOALS) break;
+        }
+        setRecentGoals(Object.freeze(recent));
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [historyStore]);
+
+  return (
+      <details
+        className="mt-2 overflow-hidden rounded border border-border bg-panel"
+        data-testid="agent-run-goal-help"
+      >
+        <summary
+          aria-label="Goal starters and recent goals"
+          className="focus-ring flex min-h-11 cursor-pointer items-center justify-between gap-2 px-2 py-1.5 text-[11px] text-secondary hover:bg-hover"
+        >
+          <span className="min-w-0">
+            <span className="block font-medium text-primary">
+              Starters &amp; Recent Goals
+            </span>
+            <span className="block truncate text-[10px] text-muted">
+              {DRAFT_STARTERS.length} starters
+              {recentGoals.length > 0
+                ? ` · ${recentGoals.length} recent`
+                : ""}{" "}
+              · drafting only
+            </span>
+          </span>
+        </summary>
+        <div className="border-t border-border p-2">
+      <div>
         <p className="text-[10px] uppercase tracking-wide text-muted">
           Starters
         </p>
@@ -324,6 +373,7 @@ export function GoalComposer({
           </p>
         </div>
       ) : null}
-    </div>
+        </div>
+      </details>
   );
 }
