@@ -42,13 +42,27 @@ export default defineConfig({
         'src/engine/ops/presets.ts',
         'src/model/**',
         'src/ui/**',
+        // The rendering engine, the tool layer, and the app coordinators were
+        // invisible to the report until now — roughly 18k lines, including the
+        // 2.4k-line Compositor. That was *unmeasured*, not unguarded: the
+        // engine already ships 19 unit files plus real-browser WebGL canaries,
+        // and the tools/app layers have 23 more between them. Instrumenting
+        // them makes the gap a number instead of an assumption.
+        //
+        // `src/engine/**` subsumes the two `src/engine/ops/*` entries above,
+        // which are kept verbatim (as `src/lib/hosted/**` is) so the existing
+        // core threshold glob keeps exactly the file set it gates today.
+        'src/engine/**',
+        'src/tools/**',
+        'src/app/**',
       ],
       reporter: ['text-summary', 'html'],
       // Keep the established core gate independent from the UI's deliberately
       // newly-instrumented surface. A global threshold would average the two,
       // letting UI coverage dilute the core contract (or making the initial UI
-      // rollout impossible to land). Every included source file belongs to one
-      // of these aggregate glob gates.
+      // rollout impossible to land). Each gated glob below is an aggregate over
+      // its own surface; the newly included engine/tools/app globs are
+      // deliberately ungated this round (see the TODO block).
       processingConcurrency: 1,
       thresholds: {
         '{src/lib/**,src/state/**,src/model/**,src/engine/ops/{registry,presets}.ts}': {
@@ -66,6 +80,33 @@ export default defineConfig({
           functions: 40,
           lines: 15,
         },
+        // TODO(owner): set measured floors after the next coverage run.
+        // These three globs are reported but ungated on purpose: no coverage
+        // run has ever measured them, and inventing a floor would either be a
+        // rubber stamp (too low to ratchet) or an instant red build (too high).
+        // Run `npm run test:coverage`, read the per-glob numbers, then
+        // uncomment each block with the measured value rounded DOWN — the same
+        // way the `src/ui/**` floor above was established. Nothing here lowers
+        // an existing threshold.
+        //
+        // 'src/engine/**': {
+        //   statements: 0, // TODO(owner): measured floor
+        //   branches: 0,   // TODO(owner): measured floor
+        //   functions: 0,  // TODO(owner): measured floor
+        //   lines: 0,      // TODO(owner): measured floor
+        // },
+        // 'src/tools/**': {
+        //   statements: 0, // TODO(owner): measured floor
+        //   branches: 0,   // TODO(owner): measured floor
+        //   functions: 0,  // TODO(owner): measured floor
+        //   lines: 0,      // TODO(owner): measured floor
+        // },
+        // 'src/app/**': {
+        //   statements: 0, // TODO(owner): measured floor
+        //   branches: 0,   // TODO(owner): measured floor
+        //   functions: 0,  // TODO(owner): measured floor
+        //   lines: 0,      // TODO(owner): measured floor
+        // },
       },
     },
   },
