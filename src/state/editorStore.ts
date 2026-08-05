@@ -3998,6 +3998,17 @@ export const useEditorStore = create<EditorState>((set, get) => {
             publishHistoryCleanupWarning();
           }
         }
+        // Redo can push the far end of the undo stack past the depth/memory
+        // bound. Those commands were previously discarded without their
+        // disposers running; release them here, after publication, so the
+        // helper's re-check sees the timeline they were detached from.
+        if (result.retiredCommands.length > 0) {
+          try {
+            disposeCommandsThatRemainDetached(result.retiredCommands);
+          } catch {
+            publishHistoryCleanupWarning();
+          }
+        }
         activeHistoryTransaction = null;
       }
     },

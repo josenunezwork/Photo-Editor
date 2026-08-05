@@ -416,6 +416,54 @@ describe('dispose fires only on permanent drop', () => {
     expect(disposeCoalesced).toHaveBeenCalledOnce();
   });
 
+  it('returns the commands redo trims off the far end instead of dropping them', () => {
+    // Redo re-pushes onto the undo stack, which can push the oldest entry past
+    // the depth bound. Those commands used to be discarded with their disposers
+    // never running — the documented dispose contract, unmet.
+    const disposeOldest = vi.fn();
+    const oldest = cmd('oldest', disposeOldest);
+    const redone = cmd('redone');
+    const result = redoCommand({
+      ...createHistoryState(1),
+      undoStack: [oldest],
+      redoStack: [redone],
+    });
+
+    expect(result.command).toBe(redone);
+    expect(result.history.undoStack).toEqual([redone]);
+    expect(result.history.redoStack).toEqual([]);
+    expect(result.retiredCommands).toEqual([oldest]);
+    // Publication and release stay separate phases, exactly as planPushCommand
+    // documents: a GPU disposer that throws must not run while the old
+    // timeline is still reachable.
+    expect(disposeOldest).not.toHaveBeenCalled();
+
+    disposeHistoryCommands(result.retiredCommands);
+    expect(disposeOldest).toHaveBeenCalledOnce();
+  });
+
+  it('never retires a command redo leaves reachable', () => {
+    const disposeShared = vi.fn();
+    // A malformed external caller can reuse one command identity in both
+    // stacks; trimming one copy must not free a command still in the timeline.
+    const shared = cmd('shared', disposeShared);
+    const result = redoCommand({
+      ...createHistoryState(1),
+      undoStack: [shared],
+      redoStack: [shared],
+    });
+
+    expect(result.history.undoStack).toContain(shared);
+    expect(result.retiredCommands).toEqual([]);
+    expect(disposeShared).not.toHaveBeenCalled();
+
+    // And an ordinary redo with room to spare retires nothing at all.
+    let history = createHistoryState();
+    history = pushCommand(history, cmd('a'));
+    history = undoCommand(history).history;
+    expect(redoCommand(history).retiredCommands).toEqual([]);
+  });
+
   it('continues disposing owned commands after one disposer fails', () => {
     const first = vi.fn(() => { throw new Error('first failed'); });
     const second = vi.fn();
