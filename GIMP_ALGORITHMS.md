@@ -1275,8 +1275,8 @@ Link geometry: the 8 neighbours collapse into **four link classes** (a link and 
 |---|---|---|
 | 0 | `(0,±1)` vertical | 90° (`i = 127`) is the **worst**; 0° is free |
 | 1 | `(±1,0)` horizontal | 0° is the worst; 90° (`i = 127`) is free |
-| 2 | `(±1,∓1)` "/" diagonal | 135° (`i = 191`) is free |
-| 3 | `(±1,±1)` "\" diagonal | 45° (`i = 63`) is free |
+| 2 | `(±1,±1)` "\" diagonal | 135° (`i = 191`) is free |
+| 3 | `(±1,∓1)` "/" diagonal | 45° (`i = 63`) is free |
 
 **Direction penalty LUT** `dv[256][4]` (higher = worse alignment between the local edge and the travel direction):
 ```

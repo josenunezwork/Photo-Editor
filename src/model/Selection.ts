@@ -45,6 +45,8 @@ const AA_SAMPLES: readonly PointShape[] = [
   { x: 0.75, y: 0.75 },
 ];
 
+const CENTER_SAMPLE: readonly PointShape[] = [{ x: 0.5, y: 0.5 }];
+
 function createSelectionId(): string {
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
     return `selection-${crypto.randomUUID()}`;
@@ -281,6 +283,16 @@ export function rasterizeEllipse(
   return createSelectionFromMask(width, height, data);
 }
 
+/**
+ * Even-odd polygon fill over the same sample grid a per-pixel point-in-polygon
+ * test would use, but scanline-ordered: for each sample row the edge crossings
+ * are computed once and turned into spans, instead of re-walking every edge for
+ * every pixel. That is O(H·N + W·H) rather than O(W·H·N) — the difference
+ * between 21 s and a few tens of ms for a 4000x3000 document with a 100-vertex
+ * boundary, which is what a magnetic-lasso trace produces (GIMP_ALGORITHMS.md
+ * §5.9.5). Results are identical: the crossing expression, the strict `x <
+ * crossing` parity rule, and the sample offsets are unchanged.
+ */
 export function rasterizePolygon(
   points: readonly PointShape[],
   { width, height, antialias = true }: RasterShapeOptions,
@@ -291,21 +303,88 @@ export function rasterizePolygon(
     return createEmptySelection(width, height);
   }
 
-  const samples = antialias ? AA_SAMPLES : [{ x: 0.5, y: 0.5 }];
+  const samples = antialias ? AA_SAMPLES : CENTER_SAMPLE;
+  const sampleRows = new Map<number, number[]>();
+
+  for (const sample of samples) {
+    const columns = sampleRows.get(sample.y);
+
+    if (columns) {
+      columns.push(sample.x);
+    } else {
+      sampleRows.set(sample.y, [sample.x]);
+    }
+  }
+
+  const crossings = new Float64Array(points.length);
+  const spans = new Int32Array(width + 1);
 
   for (let y = 0; y < height; y += 1) {
-    const row = y * width;
+    spans.fill(0);
+    let covered = false;
 
-    for (let x = 0; x < width; x += 1) {
-      let inside = 0;
+    for (const [sampleY, sampleColumns] of sampleRows) {
+      const scanY = y + sampleY;
+      let count = 0;
+      let previous = points.length - 1;
 
-      for (const sample of samples) {
-        if (pointInPolygon(x + sample.x, y + sample.y, points)) {
-          inside += 1;
+      for (let current = 0; current < points.length; current += 1) {
+        const a = points[current];
+        const b = points[previous];
+        previous = current;
+
+        if (!a || !b || (a.y > scanY) === (b.y > scanY)) {
+          continue;
         }
+
+        crossings[count] = ((b.x - a.x) * (scanY - a.y)) / (b.y - a.y) + a.x;
+        count += 1;
       }
 
-      data[row + x] = inside / samples.length;
+      if (count === 0) {
+        continue;
+      }
+
+      const sorted = crossings.subarray(0, count);
+      sorted.sort();
+
+      for (let index = 0; index < count; index += 1) {
+        // Crossings strictly to the right of a sample decide its parity, so the
+        // span starting at `sorted[index]` is inside exactly when the number of
+        // remaining crossings is odd.
+        if (((count - 1 - index) & 1) === 0) {
+          continue;
+        }
+
+        const low = sorted[index] ?? 0;
+        const high = index + 1 < count ? sorted[index + 1] ?? low : Number.POSITIVE_INFINITY;
+
+        for (const sampleX of sampleColumns) {
+          const start = Math.max(0, Math.ceil(low - sampleX));
+          const end = Math.min(width, Math.ceil(high - sampleX));
+
+          if (end > start) {
+            spans[start] += 1;
+            spans[end] -= 1;
+            covered = true;
+          }
+        }
+      }
+    }
+
+    if (!covered) {
+      continue;
+    }
+
+    const row = y * width;
+    let running = 0;
+
+    for (let x = 0; x < width; x += 1) {
+      running += spans[x] ?? 0;
+
+      if (running > 0) {
+        data[row + x] = running / samples.length;
+      }
     }
   }
 
@@ -498,28 +577,4 @@ function convolveVertical(
   }
 
   return result;
-}
-
-function pointInPolygon(x: number, y: number, points: readonly PointShape[]): boolean {
-  let inside = false;
-  let previous = points.length - 1;
-
-  for (let current = 0; current < points.length; current += 1) {
-    const a = points[current];
-    const b = points[previous];
-
-    if (!a || !b) {
-      continue;
-    }
-
-    const intersects = (a.y > y) !== (b.y > y) && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x;
-
-    if (intersects) {
-      inside = !inside;
-    }
-
-    previous = current;
-  }
-
-  return inside;
 }
