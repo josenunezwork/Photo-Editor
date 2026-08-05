@@ -17,8 +17,10 @@ import {
   Move,
   PaintBucket,
   Pencil,
+  PenTool,
   Pipette,
   RotateCcw,
+  Shapes,
   Shuffle,
   SquareDashed,
   Stamp,
@@ -70,6 +72,8 @@ const toolIcons: Record<ToolId, LucideIcon> = {
   smudge: Brush,
   liquify: Waves,
   text: Type,
+  pen: PenTool,
+  shape: Shapes,
   picker: Pipette,
   zoom: ZoomIn,
   hand: Hand,
@@ -96,6 +100,8 @@ const toolOrder: ToolId[] = [
   'smudge',
   'liquify',
   'text',
+  'pen',
+  'shape',
   'picker',
   'zoom',
   'hand',
@@ -121,7 +127,7 @@ const essentialsToolIds: ToolId[] = [
   'hand',
 ];
 
-const moreToolIds: ToolId[] = ['lasso', 'magneticLasso', 'wand', 'pencil', 'clone', 'heal', 'dodgeBurn', 'sponge', 'blurSharpen', 'smudge', 'liquify'];
+const moreToolIds: ToolId[] = ['lasso', 'magneticLasso', 'wand', 'pencil', 'clone', 'heal', 'dodgeBurn', 'sponge', 'blurSharpen', 'smudge', 'liquify', 'pen', 'shape'];
 const essentialsTools = essentialsToolIds.map((id) => ({ id, icon: toolIcons[id] }));
 const moreTools = moreToolIds.map((id) => ({ id, icon: toolIcons[id] }));
 

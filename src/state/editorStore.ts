@@ -396,6 +396,7 @@ const TEXT_SELECTION_LABELS: Record<SelectionCombineMode, string> = {
   subtract: 'Subtract text from selection',
 };
 
+
 const LAYER_BOUNDS_SELECTION_LABELS: Record<SelectionCombineMode, string> = {
   add: 'Add layer bounds to selection',
   intersect: 'Intersect layer bounds with selection',
@@ -549,6 +550,11 @@ const DEFAULT_TOOL_OPTIONS: ToolOptionsState = {
   textItalic: false,
   textLetterSpacing: 0,
   textLineHeight: 1.25,
+  shapeKind: 'rect',
+  shapeSides: 5,
+  vectorFillEnabled: true,
+  vectorStrokeEnabled: false,
+  vectorStrokeWidth: 4,
   cropAspectRatio: 'free',
 };
 
@@ -1904,8 +1910,8 @@ interface EditorState extends BrushTipLibrarySlice {
   ) => void;
   addPathLayer: (path: VectorPath, style: { fill: VectorFill; stroke: VectorStroke }) => void;
   updateVectorContent: (layerId: string, content: VectorContent, label: string) => void;
-  rasterizeVectorLayer: (layerId: string) => void;
-  vectorLayerToSelection: (layerId: string) => void;
+  rasterizeVectorLayer: (layerId?: string) => void;
+  vectorLayerToSelection: (layerId?: string) => void;
   addAdjustmentLayer: (type: AdjustmentOpType) => void;
   toggleEffect: (layerId: string, nodeId: string) => void;
   duplicateEffect: (layerId: string, nodeId: string) => void;
@@ -2163,7 +2169,6 @@ export const useEditorStore = create<EditorState>((set, get) => {
       1,
     );
   };
-
   // Rasterize-on-every-edit is the correctness anchor for vector layers: the
   // sidecar and the layer texture may never disagree in a committed document,
   // so every action that writes `layer.vector` re-runs this in its resource do
@@ -5490,9 +5495,10 @@ export const useEditorStore = create<EditorState>((set, get) => {
     },
     rasterizeVectorLayer: (layerId) => {
       const document = get().document;
-      const layer = document?.layers.find((entry) => entry.id === layerId) ?? null;
+      const targetId = layerId ?? document?.activeLayerId ?? null;
+      const layer = document?.layers.find((entry) => entry.id === targetId) ?? null;
 
-      if (!document || !layer?.vector || layer.locked) {
+      if (!document || !targetId || !layer?.vector || layer.locked) {
         return;
       }
 
@@ -5501,16 +5507,17 @@ export const useEditorStore = create<EditorState>((set, get) => {
       // re-render — which is why this is a 'reversible-edit', not destructive.
       runDocumentCommand(
         'Rasterize vector layer',
-        (currentDocument) => updateLayer(currentDocument, layerId, (current) => (
+        (currentDocument) => updateLayer(currentDocument, targetId, (current) => (
           current.vector && !current.locked ? { ...current, vector: undefined } : current
         )),
       );
     },
     vectorLayerToSelection: (layerId) => {
       const document = get().document;
-      const layer = document?.layers.find((entry) => entry.id === layerId) ?? null;
+      const targetId = layerId ?? document?.activeLayerId ?? null;
+      const layer = document?.layers.find((entry) => entry.id === targetId) ?? null;
 
-      if (!document || !layer?.vector) {
+      if (!document || !targetId || !layer?.vector) {
         return;
       }
 

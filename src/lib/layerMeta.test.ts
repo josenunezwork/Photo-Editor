@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { createAdjustmentLayer, createGroupLayer, createLayerStyle, createRasterLayer, createTextContent } from '@/model/Layer';
+import { createVectorFill, createVectorStroke, shapePathFromRect } from '@/model/VectorContent';
 import {
   activeLayerStatusCopyText,
   duplicateLayerSetupSummary,
@@ -453,6 +454,51 @@ describe('activeLayerStatusCopyText', () => {
         'Details: 42% · Screen · Mask · 1 fx · 1 style · Purple',
       ].join('\n'),
     );
+  });
+});
+
+describe('activeLayerStatusCopyText vector kinds', () => {
+  it('names a closed-primitive vector layer a Shape layer', () => {
+    const layer = createRasterLayer({ height: 40, name: 'Badge', width: 40 });
+    layer.vector = {
+      shapes: [{
+        id: 'shape-1',
+        path: shapePathFromRect('ellipse', { x: 0, y: 0, w: 40, h: 40 }),
+        fill: createVectorFill(),
+        stroke: createVectorStroke(),
+      }],
+    };
+
+    expect(activeLayerStatusCopyText(layer)).toContain('Type: Shape layer');
+  });
+
+  it('names an all-open vector layer a Path layer', () => {
+    const layer = createRasterLayer({ height: 40, name: 'Outline', width: 40 });
+    layer.vector = {
+      shapes: [{
+        id: 'shape-1',
+        path: shapePathFromRect('line', { x: 0, y: 0, w: 40, h: 40 }),
+        fill: createVectorFill(),
+        stroke: createVectorStroke({ enabled: true }),
+      }],
+    };
+
+    expect(activeLayerStatusCopyText(layer)).toContain('Type: Path layer');
+  });
+
+  it('keeps text winning over vector when a layer somehow carries both', () => {
+    const layer = createRasterLayer({ height: 40, name: 'Both', width: 40 });
+    layer.text = createTextContent(40, 40);
+    layer.vector = {
+      shapes: [{
+        id: 'shape-1',
+        path: shapePathFromRect('rect', { x: 0, y: 0, w: 40, h: 40 }),
+        fill: createVectorFill(),
+        stroke: createVectorStroke(),
+      }],
+    };
+
+    expect(activeLayerStatusCopyText(layer)).toContain('Type: Text layer');
   });
 });
 

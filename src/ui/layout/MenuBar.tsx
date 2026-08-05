@@ -53,6 +53,7 @@ import { layerMergeDownActionMeta, layerMergeDownSummary } from '@/lib/layerMerg
 import { layerStackSummaryPayload } from '@/lib/layerStackSummary';
 import { duplicateLayerNameDraft } from '@/lib/layerNames';
 import { activeLayerStatusCopyText } from '@/lib/layerMeta';
+import { rasterizeVectorLayerDisabledReason, vectorPathToSelectionDisabledReason } from '@/lib/propertiesPanelState';
 import { opDefinitionsByCategory, type OpCategory } from '@/engine/ops/registry';
 import type { AdjustmentOpType } from '@/model/AdjustmentNode';
 import { getLayerAndDescendantIds } from '@/model/Document';
@@ -418,6 +419,8 @@ export function MenuBar() {
   const customTextStylePresets = useEditorStore((state) => state.customTextStylePresets);
   const rasterizeTextLayer = useEditorStore((state) => state.rasterizeTextLayer);
   const textLayerToSelection = useEditorStore((state) => state.textLayerToSelection);
+  const rasterizeVectorLayer = useEditorStore((state) => state.rasterizeVectorLayer);
+  const vectorLayerToSelection = useEditorStore((state) => state.vectorLayerToSelection);
   const centerTextLayer = useEditorStore((state) => state.centerTextLayer);
   const fitTextLayerToWidth = useEditorStore((state) => state.fitTextLayerToWidth);
   const fitTextLayerToBounds = useEditorStore((state) => state.fitTextLayerToBounds);
@@ -613,6 +616,8 @@ export function MenuBar() {
   const canRasterizeText = Boolean(activeLayer?.text) && activeLayer?.locked !== true;
   const canCopyText = Boolean(activeLayer?.text);
   const canTextToSelection = Boolean(activeLayer?.text);
+  const canRasterizeVector = rasterizeVectorLayerDisabledReason(activeLayer) === null;
+  const canVectorPathToSelection = vectorPathToSelectionDisabledReason(activeLayer) === null;
   const canLayerBoundsToSelection = activeLayer !== null && activeLayer.type !== 'group';
   const canCenterText = Boolean(activeLayer?.text) && activeLayer?.locked !== true;
   const canFitText = canCenterText;
@@ -2802,6 +2807,27 @@ export function MenuBar() {
             { label: 'Intersect Text with Selection', disabled: !canCombineTextWithSelection, onSelect: () => activeLayer && textLayerToSelection(activeLayer.id, 'intersect') },
             { label: '-' },
             { label: 'Rasterize Text Layer', sideEffect: 'destructive', disabled: !canRasterizeText, onSelect: () => activeLayer && rasterizeTextLayer(activeLayer.id) },
+          ],
+        },
+        {
+          label: 'Vector',
+          children: [
+            {
+              label: 'Vector Path to Selection',
+              sideEffect: 'reversible-edit',
+              disabled: !canVectorPathToSelection,
+              disabledReason: vectorPathToSelectionDisabledReason(activeLayer) ?? undefined,
+              onSelect: () => activeLayer && vectorLayerToSelection(activeLayer.id),
+            },
+            {
+              // Undo restores the sidecar, so this is reversible rather than
+              // destructive — the classification is declared here, not inferred.
+              label: 'Rasterize Vector Layer',
+              sideEffect: 'reversible-edit',
+              disabled: !canRasterizeVector,
+              disabledReason: rasterizeVectorLayerDisabledReason(activeLayer) ?? undefined,
+              onSelect: () => activeLayer && rasterizeVectorLayer(activeLayer.id),
+            },
           ],
         },
         {

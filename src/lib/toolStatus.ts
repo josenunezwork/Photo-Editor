@@ -27,6 +27,10 @@ type GradientToolOptions = Pick<
 >;
 type TextToolOptions = Pick<ToolOptionsState, 'textAlign' | 'textBold' | 'textFontFamily' | 'textFontSize' | 'textItalic' | 'textLetterSpacing' | 'textLineHeight'>;
 type CropToolOptions = Pick<ToolOptionsState, 'cropAspectRatio'>;
+type VectorToolOptions = Pick<
+  ToolOptionsState,
+  'shapeKind' | 'shapeSides' | 'vectorFillEnabled' | 'vectorStrokeEnabled' | 'vectorStrokeWidth'
+>;
 type GeometryGuideLayer = {
   locked: boolean;
   name: string;
@@ -1247,6 +1251,93 @@ export function geometryControlMeta(field: GeometryControlField, layer: Geometry
     ariaLabel: 'Set ' + target + ' for ' + layer.name,
     tooltip: 'Set ' + target + ' for ' + layer.name + '.',
   };
+}
+
+const SHAPE_KIND_STATUS_LABELS: Record<VectorToolOptions['shapeKind'], string> = {
+  ellipse: 'Ellipse',
+  line: 'Line',
+  polygon: 'Polygon',
+  rect: 'Rectangle',
+};
+
+export function shapeKindToggleItems(): ToolToggleOptionMeta[] {
+  return [
+    { value: 'rect', label: 'Rect', ariaLabel: 'Draw rectangle shapes', tooltip: 'Drag a rectangle; Shift constrains it to a square.' },
+    { value: 'ellipse', label: 'Ellipse', ariaLabel: 'Draw ellipse shapes', tooltip: 'Drag an ellipse; Shift constrains it to a circle.' },
+    { value: 'line', label: 'Line', ariaLabel: 'Draw line shapes', tooltip: 'Drag a straight line from corner to corner of the drag box.' },
+    { value: 'polygon', label: 'Polygon', ariaLabel: 'Draw regular polygon shapes', tooltip: 'Drag a regular polygon with the chosen side count.' },
+  ];
+}
+
+export function vectorFillToggleItems(): ToolToggleOptionMeta[] {
+  return [
+    { value: 'fill', label: 'Fill', ariaLabel: 'Fill new vector layers with the foreground color', tooltip: 'Fill the new shape or path with the current foreground color.' },
+    { value: 'none', label: 'No fill', ariaLabel: 'Leave new vector layers unfilled', tooltip: 'Leave the interior transparent.' },
+  ];
+}
+
+export function vectorStrokeToggleItems(): ToolToggleOptionMeta[] {
+  return [
+    { value: 'stroke', label: 'Stroke', ariaLabel: 'Stroke new vector layers with the background color', tooltip: 'Stroke the outline with the current background color.' },
+    { value: 'none', label: 'No stroke', ariaLabel: 'Leave new vector layers unstroked', tooltip: 'Draw no outline.' },
+  ];
+}
+
+/**
+ * Honest naming: new vector layers take their fill from the **foreground** swatch
+ * and their stroke from the **background** swatch at creation time. Stroke is off
+ * by default, so the default layer is fill-only — the chip says that rather than
+ * leaving the user to discover it. Editing an existing layer's colors happens in
+ * Properties, not here.
+ */
+export function vectorStyleGuideText(options: VectorToolOptions): string {
+  if (options.vectorFillEnabled && !options.vectorStrokeEnabled) {
+    return 'Fill-only: foreground';
+  }
+
+  const parts: string[] = [];
+
+  parts.push(options.vectorFillEnabled ? 'Fill: foreground' : 'No fill');
+  parts.push(
+    options.vectorStrokeEnabled
+      ? 'Stroke: background ' + roundedInteger(options.vectorStrokeWidth) + ' px'
+      : 'No stroke',
+  );
+
+  return parts.join(' · ');
+}
+
+export function shapeToolGuideText(options: VectorToolOptions): string {
+  const shape = options.shapeKind === 'polygon'
+    ? SHAPE_KIND_STATUS_LABELS.polygon + ' ' + roundedInteger(options.shapeSides) + '-gon'
+    : SHAPE_KIND_STATUS_LABELS[options.shapeKind];
+
+  return [
+    shape,
+    vectorStyleGuideText(options),
+    'Shift constrains',
+  ].join(' · ');
+}
+
+export function penToolGuideText(options: VectorToolOptions): string {
+  return [
+    'Click corner · drag smooth',
+    'Click first anchor closes',
+    vectorStyleGuideText(options),
+    'Enter commits · Esc cancels',
+  ].join(' · ');
+}
+
+export function vectorToolGuideText(activeTool: ToolId, options: VectorToolOptions): string | null {
+  if (activeTool === 'shape') {
+    return shapeToolGuideText(options);
+  }
+
+  if (activeTool === 'pen') {
+    return penToolGuideText(options);
+  }
+
+  return null;
 }
 
 export function cropToolGuideText(options: CropToolOptions): string {
