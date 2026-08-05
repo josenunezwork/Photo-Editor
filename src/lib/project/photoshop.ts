@@ -1139,6 +1139,10 @@ function exportSiblings(parentId: string | null, context: ExportContext): PsdLay
       addWarning(context.warnings, 'display-transform-not-exported', 'Non-destructive scale or rotation has no common raster-layer PSD representation; source pixels and position were exported without that transform.', 'lossy', layer);
     }
 
+    if (layer.quad) {
+      addWarning(context.warnings, 'perspective-not-exported', 'A non-destructive perspective transform has no raster-layer PSD representation; the flattened composite stays correct but the warp is no longer editable.', 'lossy', layer);
+    }
+
     output.push(exported);
     context.exportedLayerIds.add(layer.id);
   }

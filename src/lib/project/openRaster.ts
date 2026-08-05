@@ -773,6 +773,10 @@ function warnUnsupportedLayerSemantics(layer: Layer, warnings: OpenRasterWarning
     addWarning(warnings, 'rotation-not-exported', `Layer "${layer.name}" has a ${layer.rotation.toString()}° transform; OpenRaster baseline only preserves integer x/y offsets.`, 'lossy', layer.id);
   }
 
+  if (layer.quad) {
+    addWarning(warnings, 'perspective-not-exported', `Layer "${layer.name}" has a perspective transform; OpenRaster baseline only preserves integer x/y offsets, so mergedimage.png stays correct but the warp is no longer editable.`, 'lossy', layer.id);
+  }
+
   const sourceSize = layerSourceSize(layer);
 
   if (layer.type === 'raster' && (sourceSize.w !== layer.size.w || sourceSize.h !== layer.size.h)) {
