@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { createWorkspaceSlice } from './slices/workspaceSlice';
 import { createLayerStylePresetSlice, createOperationPresetSlice, createTextStylePresetSlice } from './slices/presetSlices';
+import { createBrushTipLibrarySlice, type BrushTipLibrarySlice } from './slices/brushTipSlice';
 
 import { autoColorMap, autoContrastMap, autoLevelsMap, autoWhiteBalanceGains } from '@/lib/autoEnhance';
 import { bumpResizedCanvasDocumentV1 } from '@/lib/automation/agent/agentRecipeDocumentBuilders';
@@ -487,6 +488,12 @@ const DEFAULT_TOOL_OPTIONS: ToolOptionsState = {
   brushFlow: 35,
   brushSpacing: 10,
   brushSmoothing: 0,
+  brushTipId: null,
+  brushTipAngle: 0,
+  brushTipFollowDirection: false,
+  eraserTipId: null,
+  eraserTipAngle: 0,
+  eraserTipFollowDirection: false,
   symmetryMode: 'off',
   symmetrySegments: 6,
   symmetryMirror: false,
@@ -1596,7 +1603,7 @@ class CleanupAggregateError extends Error {
   }
 }
 
-interface EditorState {
+interface EditorState extends BrushTipLibrarySlice {
   /**
    * True while an automation variant owns a disposable document/history branch.
    * The app shell uses this as a global UI mutation lease: automation may keep
@@ -5675,7 +5682,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     },
   };
 
-  return Object.assign(state, createWorkspaceSlice({ set, get, assertWorkspaceMutationAllowed: assertIsolationWorkspaceAllowed }), createOperationPresetSlice({
+  return Object.assign(state, createWorkspaceSlice({ set, get, assertWorkspaceMutationAllowed: assertIsolationWorkspaceAllowed }), createBrushTipLibrarySlice({ set, get }), createOperationPresetSlice({
       set,
       get,
       createId,

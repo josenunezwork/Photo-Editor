@@ -5,7 +5,7 @@ type PaintToolOptions = Pick<
   'brushFlow' | 'brushHardness' | 'brushOpacity' | 'brushSize' | 'brushSpacing' | 'cloneAligned' | 'cloneSampleMerged' | 'paintBlendMode'
 > & Partial<Pick<
   ToolOptionsState,
-  'blurSharpenMode' | 'blurSharpenRate' | 'dodgeBurnExposure' | 'dodgeBurnMode' | 'dodgeBurnRange' | 'smudgeRate' | 'spongeMode' | 'spongeRate'
+  'blurSharpenMode' | 'blurSharpenRate' | 'brushTipAngle' | 'brushTipFollowDirection' | 'brushTipId' | 'dodgeBurnExposure' | 'dodgeBurnMode' | 'dodgeBurnRange' | 'eraserTipAngle' | 'eraserTipFollowDirection' | 'eraserTipId' | 'smudgeRate' | 'spongeMode' | 'spongeRate'
 >>;
 
 type PickerToolOptions = Pick<ToolOptionsState, 'pickerSampleMerged' | 'pickerSampleSize' | 'pickerTarget'>;
@@ -847,7 +847,7 @@ export function paintToolStatusText(activeTool: ToolId, options: PaintToolOption
   const hardness = activeTool === 'pencil' ? 100 : Math.round(options.brushHardness);
   const parts = [
     'Size ' + Math.round(options.brushSize).toString() + ' px',
-    'Hard ' + hardness.toString() + '%',
+    (activeTool === 'brush' && options.brushTipId) || (activeTool === 'eraser' && options.eraserTipId) ? 'Image tip' : 'Hard ' + hardness.toString() + '%',
     'Opac ' + roundedPercent(options.brushOpacity),
     'Flow ' + roundedPercent(options.brushFlow),
     'Spc ' + Math.round(options.brushSpacing).toString() + '%',
@@ -931,7 +931,7 @@ export function paintToolGuideText(activeTool: ToolId, options: PaintToolOptions
       'Brush pixels',
       blendModeLabel(options.paintBlendMode) + ' mode',
       roundedInteger(options.brushSize) + ' px',
-      'Hard ' + roundedPercent(options.brushHardness),
+      options.brushTipId ? 'Image tip · ' + (options.brushTipFollowDirection ? 'Follows stroke' : 'Angle ' + roundedInteger(options.brushTipAngle ?? 0) + '°') : 'Hard ' + roundedPercent(options.brushHardness),
       'Opac ' + roundedPercent(options.brushOpacity),
       'Flow ' + roundedPercent(options.brushFlow),
       'Spc ' + roundedPercent(options.brushSpacing),
@@ -954,7 +954,7 @@ export function paintToolGuideText(activeTool: ToolId, options: PaintToolOptions
     return [
       'Erase alpha',
       roundedInteger(options.brushSize) + ' px',
-      'Hard ' + roundedPercent(options.brushHardness),
+      options.eraserTipId ? 'Image tip · ' + (options.eraserTipFollowDirection ? 'Follows stroke' : 'Angle ' + roundedInteger(options.eraserTipAngle ?? 0) + '°') : 'Hard ' + roundedPercent(options.brushHardness),
       'Opac ' + roundedPercent(options.brushOpacity),
       'Flow ' + roundedPercent(options.brushFlow),
       'Spc ' + roundedPercent(options.brushSpacing),

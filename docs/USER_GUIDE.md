@@ -1271,6 +1271,14 @@ Layer masks can be added from white, black, or the current selection. Mask edit 
 Paint tools operate on the active raster layer or mask edit target.
 
 - Brush and pencil support size, hardness, opacity, flow, spacing, and paint blend mode options.
+- Brush and Eraser can use image tips from the **Brush Tips** picker in Tool Options. Choose one of four
+  deterministic starter tips or **Import Tip…** to add a grayscale PNG to the local library (up to 24 custom
+  tips). Black supplies full coverage, white is transparent, and PNG alpha also limits coverage. Images larger
+  than 512 px are downscaled; images over 4096 px on either edge are rejected. Set a fixed angle or choose
+  **Follow** to rotate the tip with the stroke direction. Brush and Eraser remember separate tip choices for the
+  current session. Hardness applies only to **Round (default)** because image tips define their own edges.
+  Custom tips stay in this browser's local storage: they are not embedded in `.gimpshop` projects, included in
+  exports, or exposed to automation. Delete a custom tip from the picker to remove its locally stored image.
 - Brush, Pencil, and Eraser offer **Off**, **Vertical**, **Horizontal**, **Both Axes**, and **Radial**
   symmetry. Radial repeats the stroke through **2–16** segments around the document center; choose
   **Rotations** for one copy per segment or **Mirrored** for a reflected mandala. The default radial

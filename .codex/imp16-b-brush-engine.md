@@ -34,7 +34,18 @@ what shipped.
 - Custom-preset persistence precedent: `src/state/slices/presetSlices.ts` (named custom looks,
   layer-effect presets, type styles — localStorage-backed, capacity-capped, confirmed deletion
   I50 pattern). Follow the same shape for a tip library.
+
+> **DEVIATION (implementation, 2026-08-05):** `presetSlices.ts` does not itself own localStorage,
+> capacity, or confirmation behavior; it delegates persistence to domain helpers and confirmation to
+> the calling UI. Lane B therefore follows the actual separation with `lib/brushTipLibrary.ts`, a
+> dedicated `brushTipSlice.ts`, and the Tool Options confirmation surface rather than extending the
+> unrelated preset slice.
 - Tool options are session state; the tip LIBRARY persists, the current selection may be session.
+
+> **DEVIATION (implementation, 2026-08-05):** the suggested single session `activeTipId` cannot
+> satisfy the stated requirement that Brush and Eraser select independently because Tool Options is
+> one shared object. The implementation adds separate Brush/Eraser tip id, angle, and follow-direction
+> fields to `ToolOptionsState`; only the custom library records persist.
 - Decoding a PNG to grayscale happens off the paint hot path: decode once at import via an
   offscreen canvas (allowed — the guardrail bans canvas2d COMPOSITING; `src/lib/text.ts:7-41` is
   the precedent), store a `Float32Array` alpha mask + dims, cap tip size (suggest 512×512 max,

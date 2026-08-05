@@ -16,6 +16,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Added
 
+- **Custom image brush tips** — Brush and Eraser can now stamp imported grayscale PNG tips or four
+  deterministic starter tips, with independent per-tool selection, fixed-angle or follow-stroke rotation,
+  pressure-scaled size, and a local 24-tip library. Imported images are safely capped and downscaled,
+  while the procedural round brush and Pencil retain their existing behavior.
 - **Tonal and effect brushes** — Dodge / Burn, Sponge, Blur / Sharpen, and Smudge join the paint toolbox with
   GIMP-pinned tonal and Convolve formulas, selection-aware brush coverage, smoothing, keyboard shortcuts,
   and single-step Undo. Dodge / Burn and Sponge preserve native GPU precision and non-compounding stroke
