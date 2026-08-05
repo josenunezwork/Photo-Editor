@@ -16,6 +16,19 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Added
 
+- **Magnetic Lasso (Intelligent Scissors)** — a new selection tool on **Shift+W** that snaps its boundary to
+  image edges. Click to drop anchors and the segment between them follows the least-cost path through a
+  GIMP-pinned edge-cost field (gradient weight 0.8, direction weight 0.2, inverted gradient magnitude);
+  Backspace removes the last anchor, Enter or a click on the first anchor closes the boundary, and Escape
+  cancels. Tool Options add **Edge contrast** and a merged/active-layer edge source, and share the existing
+  combine-mode and feather controls. The live boundary is a preview only — the selection and History change
+  once, when the boundary closes. Pathfinding is windowed around the working anchor; a very long anchor hop
+  falls back to a dashed straight segment rather than solving the whole document.
+- **Select ▸ Color Range…** — selects every pixel in the merged image within a threshold of a reference color,
+  anywhere in the document rather than only where you clicked. Pick the reference swatch, a criterion
+  (composite, R/G/B/alpha, or hue/saturation/value), threshold, feather, antialiasing, and the combine mode;
+  the canvas shows a live provisional outline while the dialog is open and commits in a single undoable step.
+
 - **Custom image brush tips** — Brush and Eraser can now stamp imported grayscale PNG tips or four
   deterministic starter tips, with independent per-tool selection, fixed-angle or follow-stroke rotation,
   pressure-scaled size, and a local 24-tip library. Imported images are safely capped and downscaled,
