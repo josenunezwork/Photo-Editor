@@ -213,6 +213,11 @@ export const STATUS_COPY: Readonly<Record<string, string>> = Object.freeze({
     "Review of this allowlisted non-destructive edit was deferred to the milestone. Its checkpoint and journal receipt were kept; prepare a fresh preview and consent to continue.",
   "milestone-assertion-auto-undo":
     "A deferred edit did not match its stated expectation, so it was reverted and stopped for your review. The run is closed.",
+  // IMP15 lane A — whole-run rollback receipts.
+  "run-rolled-back":
+    "This entire run was rolled back with native Undo. Every undone change remains available to Redo in History, and the run is closed.",
+  "run-rollback-unverified":
+    "The whole-run rollback could not be verified. Review History and settle the document with Undo or Redo before continuing.",
 });
 
 export function fixedFailureCode(error: unknown): string {
