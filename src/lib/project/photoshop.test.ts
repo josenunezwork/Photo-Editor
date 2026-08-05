@@ -623,6 +623,28 @@ describe('Photoshop PSD common-subset export', () => {
     ]);
   });
 
+  it('warns that a perspective quad is not exported, but still writes the pixels', () => {
+    const warped = {
+      ...createRasterLayer({ height: 4, id: 'warped', name: 'Warped', width: 4 }),
+      quad: { corners: [{ x: 1, y: 0 }, { x: 3, y: 0 }, { x: 4, y: 4 }, { x: 0, y: 4 }] },
+    };
+    const plain = createRasterLayer({ height: 4, id: 'plain', name: 'Plain', width: 4 });
+    const document = createDocument({ height: 4, layers: [plain, warped as never], name: 'Perspective export', width: 4 });
+    const result = createPhotoshopDocument({
+      document,
+      readLayerPixels: () => pixels(4, 4),
+      readMergedPixels: () => pixels(4, 4),
+    });
+    const perspective = result.warnings.filter((warning) => warning.code === 'perspective-not-exported');
+
+    expect(result.fidelity).toBe('lossy');
+    // Exactly one warning: the quad-less layer must not raise it.
+    expect(perspective).toHaveLength(1);
+    expect(perspective[0]?.severity).toBe('lossy');
+    expect(readPsd(result.data, { skipThumbnail: true, useImageData: true }).children?.map((layer) => layer.name))
+      .toEqual(['Warped', 'Plain']);
+  });
+
   it('writes nested raster groups, masks, clipping, positions, active layer, guides, and a composite', () => {
     const bottom = createRasterLayer({
       colorLabel: 'purple',

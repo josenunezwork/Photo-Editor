@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
 import { createDocument } from '@/model/Document';
-import { createRasterLayer } from '@/model/Layer';
+import { createRasterLayer, type Layer } from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
 
 import {
+  AGENT_LAYER_TRANSFORM_OPERATIONS_V1,
   agentLayerTransformAfterDocumentV1,
+  agentLayerTransformAllowedOnQuadV1,
   buildAgentLayerTransformMutationPlanV1,
   parseAgentLayerTransformV1,
 } from './agentLayerTransform';
@@ -104,5 +106,59 @@ describe('agent layer transform DTO', () => {
     const inheritedPlan = buildAgentLayerTransformMutationPlanV1(inheritedInvalid, binding(inheritedInvalid), { layer: 'layer-1', operation: 'set-position', x: 8, y: 9 });
     if (!inheritedPlan || 'ok' in inheritedPlan) throw new Error('Expected inherited transform plan.');
     expect(agentLayerTransformAfterDocumentV1(inheritedInvalid, inheritedPlan)).toBeNull();
+  });
+});
+
+describe('agent layer transform on a perspective quad layer', () => {
+  const QUAD = { corners: [{ x: 7, y: 9 }, { x: 27, y: 11 }, { x: 27, y: 19 }, { x: 7, y: 19 }] } as const;
+
+  function quadFixture() {
+    const document = fixture();
+    document.layers[0] = { ...document.layers[0]!, quad: { corners: QUAD.corners.map((corner) => ({ ...corner })) as unknown as typeof QUAD.corners } };
+    return document;
+  }
+
+  it('refuses rotate, center, align, fit, and fill through the closed refusal vocabulary', () => {
+    for (const input of [
+      { layer: 'layer-1', operation: 'rotate', milliDegrees: 45_000 },
+      { layer: 'layer-1', operation: 'center', target: 'canvas' },
+      { layer: 'layer-1', operation: 'align', edge: 'left', target: 'canvas' },
+      { layer: 'layer-1', operation: 'fit', target: 'canvas' },
+      { layer: 'layer-1', operation: 'fill', target: 'canvas' },
+    ]) {
+      const document = quadFixture();
+      expect(buildAgentLayerTransformMutationPlanV1(document, binding(document), input))
+        .toEqual({ ok: false, reason: 'handle-invalid' });
+    }
+  });
+
+  it('admits set-position and translates the quad by the same delta', () => {
+    const document = quadFixture();
+    const plan = buildAgentLayerTransformMutationPlanV1(document, binding(document), { layer: 'layer-1', operation: 'set-position', x: 17, y: 4 });
+    if (!plan || 'ok' in plan) throw new Error('Expected a set-position plan on a quad layer.');
+
+    const after = agentLayerTransformAfterDocumentV1(document, plan);
+    const moved = after?.layers[0];
+    expect(moved?.offset).toEqual({ x: 17, y: 4 });
+    // Offset moved by (+10, -5); every corner must move by exactly that.
+    expect(moved?.quad?.corners).toEqual([
+      { x: 17, y: 4 }, { x: 37, y: 6 }, { x: 37, y: 14 }, { x: 17, y: 14 },
+    ]);
+  });
+
+  it('re-checks the rule at apply time, so a quad added after planning still refuses', () => {
+    const plain = fixture();
+    const plan = buildAgentLayerTransformMutationPlanV1(plain, binding(plain), { layer: 'layer-1', operation: 'center', target: 'canvas' });
+    if (!plan || 'ok' in plan) throw new Error('Expected a center plan on a quad-less layer.');
+
+    expect(agentLayerTransformAfterDocumentV1(plain, plan)).not.toBeNull();
+    expect(agentLayerTransformAfterDocumentV1(quadFixture(), plan)).toBeNull();
+  });
+
+  it('states the rule once: only set-position survives a quad', () => {
+    const withQuad = { quad: QUAD as unknown as NonNullable<Layer['quad']> };
+    expect(AGENT_LAYER_TRANSFORM_OPERATIONS_V1.filter((operation) => agentLayerTransformAllowedOnQuadV1(withQuad, operation)))
+      .toEqual(['set-position']);
+    expect(AGENT_LAYER_TRANSFORM_OPERATIONS_V1.every((operation) => agentLayerTransformAllowedOnQuadV1({}, operation))).toBe(true);
   });
 });

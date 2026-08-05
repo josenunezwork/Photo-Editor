@@ -9,6 +9,7 @@ import {
   type LayerAlignKind,
   type LayerAlignTarget,
 } from '@/lib/layerAlign';
+import { layerMovedToOffset } from '@/lib/layerQuad';
 
 import {
   AGENT_DOCUMENT_GRAPH_MAX_EDGE,
@@ -116,6 +117,18 @@ export function parseAgentLayerTransformV1(value: unknown): AgentLayerTransformV
   }
 }
 
+/**
+ * The quad refusal rule (ADR 0012), stated once so the planner and the applier
+ * cannot drift: `set-position` is admitted on a quad layer, every other operation
+ * in the closed six is refused. A layer without a quad is unaffected.
+ */
+export function agentLayerTransformAllowedOnQuadV1(
+  layer: Pick<Layer, 'quad'>,
+  operation: AgentLayerTransformOperationIdV1,
+): boolean {
+  return !layer.quad || operation === 'set-position';
+}
+
 function transformableActiveRaster(document: Document, layerId: string): Layer | null {
   const layer = document.layers.find((candidate) => candidate.id === layerId) ?? null;
   if (!layer || document.activeLayerId !== layerId || layer.type !== 'raster' || layer.text || layer.locked) return null;
@@ -156,7 +169,14 @@ export function buildAgentLayerTransformMutationPlanV1(
   if (bindingHandle !== transform.layer) return freeze({ ok: false as const, reason: 'handle-invalid' as const });
   const resolution = resolveAgentLayerHandleV1(document, binding);
   if (!resolution.ok) return resolution;
-  if (!transformableActiveRaster(document, resolution.layerId)) return freeze({ ok: false as const, reason: 'handle-invalid' as const });
+  const layer = transformableActiveRaster(document, resolution.layerId);
+  if (!layer) return freeze({ ok: false as const, reason: 'handle-invalid' as const });
+  // ADR 0012: the agent geometry surface is not extended to perspective. On a
+  // layer that already carries a quad, only set-position stays honest (translation
+  // commutes with the homography); rotate/center/align/fit/fill would either be
+  // ignored or would silently destroy a transform the operator built by hand, so
+  // they refuse through the closed vocabulary rather than growing a new reason code.
+  if (!agentLayerTransformAllowedOnQuadV1(layer, transform.operation)) return freeze({ ok: false as const, reason: 'handle-invalid' as const });
   if ('target' in transform && transform.target === 'selection' && !document.selection?.bounds) return freeze({ ok: false as const, reason: 'handle-invalid' as const });
   return freeze({ layerId: resolution.layerId, operation: transform.operation, transform });
 }
@@ -164,6 +184,8 @@ export function buildAgentLayerTransformMutationPlanV1(
 export function agentLayerTransformAfterDocumentV1(before: Document, plan: AgentLayerTransformMutationPlanV1): Document | null {
   const layer = transformableActiveRaster(before, plan.layerId);
   if (!layer) return null;
+  // Re-checked at apply time: the document may have gained a quad since planning.
+  if (!agentLayerTransformAllowedOnQuadV1(layer, plan.operation)) return null;
   const transform = plan.transform;
   const bounds = transform.operation === 'set-position' || transform.operation === 'rotate'
     ? null
@@ -171,7 +193,8 @@ export function agentLayerTransformAfterDocumentV1(before: Document, plan: Agent
   if ((transform.operation !== 'set-position' && transform.operation !== 'rotate') && !bounds) return null;
   let next: Layer;
   if (transform.operation === 'set-position') {
-    next = { ...layer, offset: { x: transform.x, y: transform.y } };
+    // The quad rides along, so the observed position changes exactly as requested.
+    next = layerMovedToOffset(layer, { x: transform.x, y: transform.y });
   } else if (transform.operation === 'rotate') {
     next = { ...layer, rotation: transform.milliDegrees * Math.PI / 180_000 };
   } else if (transform.operation === 'center') {

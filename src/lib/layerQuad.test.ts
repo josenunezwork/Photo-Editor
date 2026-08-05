@@ -1,0 +1,131 @@
+import { describe, expect, it } from 'vitest';
+
+import { createAdjustmentLayer, createGroupLayer, createRasterLayer, type LayerQuad } from '@/model/Layer';
+
+import {
+  layerQuadFromCorners,
+  layerTypeSupportsQuad,
+  normalizeLayerQuad,
+  normalizeLayerQuads,
+  quadCorners,
+  quadTransform,
+  translateLayerQuad,
+  withQuadCorner,
+} from './layerQuad';
+
+const SIZE = { w: 100, h: 40 };
+const VALID = { corners: [{ x: 25, y: 0 }, { x: 75, y: 0 }, { x: 100, y: 40 }, { x: 0, y: 40 }] } as const;
+
+describe('layerTypeSupportsQuad', () => {
+  it('admits raster layers only', () => {
+    expect(layerTypeSupportsQuad('raster')).toBe(true);
+    expect(layerTypeSupportsQuad('group')).toBe(false);
+    expect(layerTypeSupportsQuad('adjustment')).toBe(false);
+  });
+});
+
+describe('normalizeLayerQuad', () => {
+  it('accepts a well-formed quad on a raster layer and copies its corners', () => {
+    const normalized = normalizeLayerQuad(VALID, 'raster', SIZE);
+    expect(normalized?.corners).toEqual(VALID.corners);
+    expect(normalized?.corners[0]).not.toBe(VALID.corners[0]);
+  });
+
+  it('drops a quad on a layer type the compositor cannot warp', () => {
+    expect(normalizeLayerQuad(VALID, 'group', SIZE)).toBeUndefined();
+    expect(normalizeLayerQuad(VALID, 'adjustment', SIZE)).toBeUndefined();
+  });
+
+  it('drops absent, malformed, and degenerate persisted values rather than repairing them', () => {
+    expect(normalizeLayerQuad(undefined, 'raster', SIZE)).toBeUndefined();
+    expect(normalizeLayerQuad(null, 'raster', SIZE)).toBeUndefined();
+    expect(normalizeLayerQuad({}, 'raster', SIZE)).toBeUndefined();
+    expect(normalizeLayerQuad({ corners: 'nope' }, 'raster', SIZE)).toBeUndefined();
+    expect(normalizeLayerQuad({ corners: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }] }, 'raster', SIZE)).toBeUndefined();
+    // Bowtie.
+    expect(normalizeLayerQuad({ corners: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 0, y: 40 }, { x: 100, y: 40 }] }, 'raster', SIZE)).toBeUndefined();
+    // NaN corner.
+    expect(normalizeLayerQuad({ corners: [{ x: Number.NaN, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 40 }, { x: 0, y: 40 }] }, 'raster', SIZE)).toBeUndefined();
+  });
+
+  it('drops an otherwise valid quad when the source rect cannot carry a homography', () => {
+    expect(normalizeLayerQuad(VALID, 'raster', { w: 0, h: 40 })).toBeUndefined();
+    expect(normalizeLayerQuad(VALID, 'raster', { w: Number.NaN, h: 40 })).toBeUndefined();
+  });
+
+  it('ignores inherited properties: only own corner data is read', () => {
+    const hostile = Object.create({ corners: VALID.corners }) as object;
+    expect(normalizeLayerQuad(hostile, 'raster', SIZE)?.corners).toEqual(VALID.corners);
+  });
+});
+
+describe('normalizeLayerQuads', () => {
+  it('returns the same array identity when no layer carries a quad', () => {
+    const layers = [createRasterLayer({ name: 'A', width: 10, height: 10 }), createGroupLayer({ name: 'G', width: 10, height: 10 })];
+    expect(normalizeLayerQuads(layers)).toBe(layers);
+  });
+
+  it('strips a quad from a group and a degenerate quad from a raster layer', () => {
+    const raster = { ...createRasterLayer({ name: 'A', width: 100, height: 40 }), quad: VALID as LayerQuad };
+    const bowtie = {
+      ...createRasterLayer({ name: 'B', width: 100, height: 40 }),
+      quad: { corners: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 0, y: 40 }, { x: 100, y: 40 }] } as LayerQuad,
+    };
+    const group = { ...createGroupLayer({ name: 'G', width: 100, height: 40 }), quad: VALID as LayerQuad };
+    const adjustment = { ...createAdjustmentLayer({ name: 'Adj', width: 100, height: 40, effects: [] }), quad: VALID as LayerQuad };
+
+    const normalized = normalizeLayerQuads([raster, bowtie, group, adjustment]);
+
+    expect(normalized[0]).toBe(raster);
+    expect('quad' in (normalized[1] as object)).toBe(false);
+    expect('quad' in (normalized[2] as object)).toBe(false);
+    expect('quad' in (normalized[3] as object)).toBe(false);
+  });
+});
+
+describe('quadTransform', () => {
+  it('memoizes on the quad object and re-solves when the source rect changes', () => {
+    const quad = { corners: VALID.corners } as LayerQuad;
+    const first = quadTransform({ size: SIZE, quad });
+    expect(first).not.toBeNull();
+    expect(quadTransform({ size: SIZE, quad })).toBe(first);
+    expect(quadTransform({ size: { w: 200, h: 40 }, quad })).not.toBe(first);
+  });
+
+  it('returns null for absent, degenerate, and unusable geometry', () => {
+    expect(quadTransform(null)).toBeNull();
+    expect(quadTransform({ size: SIZE })).toBeNull();
+    expect(quadTransform({ size: SIZE, quad: null })).toBeNull();
+    expect(quadTransform({ size: { w: 0, h: 0 }, quad: VALID as LayerQuad })).toBeNull();
+  });
+
+  it('exposes the corners only when they are renderable', () => {
+    expect(quadCorners({ size: SIZE, quad: VALID as LayerQuad })).toEqual(VALID.corners);
+    expect(quadCorners({ size: SIZE })).toBeNull();
+  });
+});
+
+describe('quad editing helpers', () => {
+  it('translates every corner by the same delta', () => {
+    expect(translateLayerQuad(VALID as LayerQuad, 10, -5).corners).toEqual([
+      { x: 35, y: -5 }, { x: 85, y: -5 }, { x: 110, y: 35 }, { x: 10, y: 35 },
+    ]);
+  });
+
+  it('replaces a single corner and refuses a move that degenerates the quad', () => {
+    const moved = withQuadCorner(VALID as LayerQuad, 1, { x: 90, y: 5 });
+    expect(moved?.corners[1]).toEqual({ x: 90, y: 5 });
+    expect(moved?.corners[0]).toEqual({ x: 25, y: 0 });
+
+    // Dragging TR across BL folds the quad: refuse, so the caller keeps the last valid one.
+    expect(withQuadCorner(VALID as LayerQuad, 1, { x: -50, y: 60 })).toBeNull();
+    expect(withQuadCorner(VALID as LayerQuad, 4, { x: 0, y: 0 })).toBeNull();
+    expect(withQuadCorner(VALID as LayerQuad, -1, { x: 0, y: 0 })).toBeNull();
+    expect(withQuadCorner(VALID as LayerQuad, 1.5, { x: 0, y: 0 })).toBeNull();
+  });
+
+  it('builds a quad from corners only when they are renderable', () => {
+    expect(layerQuadFromCorners(VALID.corners)?.corners).toEqual(VALID.corners);
+    expect(layerQuadFromCorners([{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 2, y: 0 }, { x: 3, y: 0 }])).toBeNull();
+  });
+});

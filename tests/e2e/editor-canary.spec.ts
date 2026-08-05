@@ -528,6 +528,133 @@ test('radial symmetry paints one real brush drag into deterministic rotational c
   browserErrors.assertClean();
 });
 
+test('transform corner and edge drags warp a layer non-destructively and undo exactly', async ({ page }, testInfo) => {
+  const browserErrors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  // A controlled fixture: one 96x48 layer at the origin, so its four transform
+  // handles sit at exactly (0,0), (96,0), (96,48), and (0,48) in document space.
+  const pixels = tonalBrushPsdPixels(96, 48);
+  const psd: Psd = {
+    children: [{ imageData: pixels, name: 'Perspective bands' }],
+    height: pixels.height,
+    imageData: pixels,
+    width: pixels.width,
+  };
+  const psdPath = testInfo.outputPath('perspective-bands.psd');
+  await writeFile(psdPath, writePsdUint8Array(psd, { noBackground: true }));
+  await page.locator('input[type="file"][accept*=".psd"]').setInputFiles(psdPath);
+  await expect.poll(async () => (await getStatus(page)).document?.name).toBe('perspective-bands');
+
+  await page.keyboard.press('t');
+  await expect.poll(async () => (await getStatus(page)).activeTool).toBe('transform');
+
+  const perspectiveRow = page.getByText('Perspective active — drag the corners on canvas to adjust');
+  await expect(perspectiveRow).toHaveCount(0);
+
+  await page.mouse.move(2, 2);
+  await settleRender(page);
+  const before = await canvasArtifact(page, testInfo, 'perspective-before');
+  const undoBefore = (await getStatus(page)).history.undoCount;
+
+  // Real CDP drag of the top-left corner handle inward: perspective, not scale.
+  const topLeft = await documentPointOnScreen(page, 0, 0);
+  const warpTarget = await documentPointOnScreen(page, 26, 10);
+  await page.mouse.move(topLeft.x, topLeft.y);
+  await page.mouse.down();
+  await page.mouse.move(warpTarget.x, warpTarget.y, { steps: 12 });
+  await page.mouse.up();
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(undoBefore + 1);
+
+  await page.mouse.move(2, 2);
+  await settleRender(page);
+  const warped = await canvasArtifact(page, testInfo, 'perspective-after');
+  expect(warped.hash, 'a corner drag should change rendered pixels').not.toBe(before.hash);
+  await expect(perspectiveRow).toHaveCount(1);
+
+  // Skew: the top edge midpoint slides along its own direction.
+  const edgeStart = await documentPointOnScreen(page, 61, 5);
+  const edgeEnd = await documentPointOnScreen(page, 81, 5);
+  await page.mouse.move(edgeStart.x, edgeStart.y);
+  await page.mouse.down();
+  await page.mouse.move(edgeEnd.x, edgeEnd.y, { steps: 10 });
+  await page.mouse.up();
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(undoBefore + 2);
+  await page.mouse.move(2, 2);
+  await settleRender(page);
+  const skewed = await canvasArtifact(page, testInfo, 'perspective-skewed');
+  expect(skewed.hash, 'an edge drag should change rendered pixels again').not.toBe(warped.hash);
+
+  // Both edits are non-destructive: two Undos restore the original frame exactly.
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(undoBefore + 1);
+  await settleRender(page);
+  expectCanvasArtifactsEqual(await canvasArtifact(page, testInfo, 'perspective-undone-once'), warped);
+
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(undoBefore);
+  await settleRender(page);
+  expectCanvasArtifactsEqual(await canvasArtifact(page, testInfo, 'perspective-undone'), before);
+  await expect(perspectiveRow).toHaveCount(0);
+
+  browserErrors.assertClean();
+});
+
+test('a warped layer carries its mask and layer styles, and Reset clears the perspective', async ({ page }, testInfo) => {
+  const browserErrors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  await openLayeredSample(page);
+
+  const list = page.getByRole('treegrid', { name: 'Layers' });
+  const perspectiveRow = page.getByText('Perspective active — drag the corners on canvas to adjust');
+
+  // "Hero glass card" is a 640x360 layer at (170,150) carrying a drop shadow and a
+  // stroke; "Screen light blooms" is a full-document layer carrying a mask. Both
+  // sample through the one inverse mapping the quad replaces, so both must follow.
+  const cases = [
+    { corner: { x: 170, y: 150 }, name: 'Hero glass card', target: { x: 250, y: 205 } },
+    { corner: { x: 0, y: 0 }, name: 'Screen light blooms', target: { x: 150, y: 90 } },
+  ] as const;
+
+  for (const { corner, name, target } of cases) {
+    await list.getByRole('row', { name, exact: true }).click();
+    await page.keyboard.press('t');
+    await expect.poll(async () => (await getStatus(page)).activeTool).toBe('transform');
+    await page.mouse.move(2, 2);
+    await settleRender(page);
+
+    const before = await canvasArtifact(page, testInfo, name + '-before');
+    const undoBefore = (await getStatus(page)).history.undoCount;
+    const from = await documentPointOnScreen(page, corner.x, corner.y);
+    const to = await documentPointOnScreen(page, target.x, target.y);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 12 });
+    await page.mouse.up();
+    await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(undoBefore + 1);
+    await page.mouse.move(2, 2);
+    await settleRender(page);
+
+    const warped = await canvasArtifact(page, testInfo, name + '-warped');
+    expect(warped.hash, name + ' should render through the warp').not.toBe(before.hash);
+    await expect(perspectiveRow).toHaveCount(1);
+
+    // Reset clears the perspective as part of the layer transform, in one step.
+    await page.getByRole('button', { name: 'Reset layer transform' }).first().click();
+    await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(undoBefore + 2);
+    await settleRender(page);
+    await expect(perspectiveRow).toHaveCount(0);
+
+    // Undo the reset, then undo the warp: the original frame returns byte-identically.
+    await page.keyboard.press('Control+z');
+    await page.keyboard.press('Control+z');
+    await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(undoBefore);
+    await settleRender(page);
+    expectCanvasArtifactsEqual(await canvasArtifact(page, testInfo, name + '-undone'), before);
+  }
+
+  browserErrors.assertClean();
+});
+
 test('sample, comparison, mode toggle, and project roundtrip preserve the rendered document', async ({ page }, testInfo) => {
   const browserErrors = collectBrowserErrors(page);
   await openFreshEditor(page);

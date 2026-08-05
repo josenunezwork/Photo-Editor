@@ -29,6 +29,8 @@ import {
   snapLayerOffsetToGuides,
 } from '@/lib/guides';
 import { isAutomationWorkspaceTarget, isEditableTarget } from '@/lib/keymap';
+import { isRenderableQuad } from '@/lib/homography';
+import { translateLayerQuad } from '@/lib/layerQuad';
 import {
   documentToSourcePoint,
   layerContainsDocumentPoint,
@@ -103,17 +105,25 @@ import {
 import type { OpenImageFileOptions, ToastAction, ToastTone } from '../CanvasActionsContext';
 import {
   clampRectToDocument,
+  cornersRotated,
+  cornersTranslated,
+  cornersWithMovedCorner,
+  cornersWithSkewedEdge,
   cropCursorClass,
+  cursorClassForTransformHandle,
   hitCropTarget,
+  hitTransformHandle,
   isCropResizeHandle,
   layerRect,
   normalizedRect,
+  quadCentroid,
   rectCenter,
   rectHasArea,
-  shouldRotateTransform,
   snappedRotation,
+  transformCorners,
   type LocalPoint,
   type RectDragKind,
+  type TransformCorners,
 } from '../geometry/rectTransform';
 import {
   coverageFromSelection,
@@ -739,9 +749,14 @@ function updateMovedLayerOffsets(
   if (Math.abs(dx) <= 1e-9 && Math.abs(dy) <= 1e-9) return document;
   return replaceLayers(
     document,
+    // `offsets` was captured from this same document, so `layer.quad` here is the
+    // drag-start quad and translating it by the same delta keeps a warped layer
+    // under the pointer (ADR 0012: translation commutes with the homography).
     document.layers.map((layer) => {
       const offset = offsets[layer.id];
-      return offset ? { ...layer, offset: { x: offset.x + dx, y: offset.y + dy } } : layer;
+      if (!offset) return layer;
+      const moved = { ...layer, offset: { x: offset.x + dx, y: offset.y + dy } };
+      return layer.quad ? { ...moved, quad: translateLayerQuad(layer.quad, dx, dy) } : moved;
     }),
     document.activeLayerId,
   );
@@ -2535,6 +2550,79 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     [commitDocumentChange],
   );
 
+  /**
+   * Quad drags (ADR 0012). Corner drags move one corner, edge drags slide the
+   * edge's two corners along the edge (skew), body drags translate all four.
+   * Returns null when the candidate is degenerate, so the caller keeps the last
+   * valid quad instead of committing something the compositor cannot render.
+   */
+  const nextTransformCorners = useCallback(
+    (draft: TransformInteraction, docPoint: LocalPoint, shiftKey: boolean): TransformCorners | null => {
+      const startCorners = draft.startCorners;
+
+      if (!startCorners) {
+        return null;
+      }
+
+      const dx = docPoint.x - draft.start.x;
+      const dy = docPoint.y - draft.start.y;
+      const index = draft.handleIndex ?? 0;
+      let candidate: TransformCorners;
+
+      if (draft.mode === 'corner') {
+        candidate = cornersWithMovedCorner(startCorners, index, docPoint);
+      } else if (draft.mode === 'edge') {
+        candidate = cornersWithSkewedEdge(startCorners, index, dx, dy);
+      } else if (draft.mode === 'rotate') {
+        // A quad has no scalar rotation to write, so its rotate arc spins the four
+        // corners about their centroid. Shift snaps the drag delta, not an absolute angle.
+        const center = quadCentroid(startCorners);
+        const startAngle = Math.atan2(draft.start.y - center.y, draft.start.x - center.x);
+        const currentAngle = Math.atan2(docPoint.y - center.y, docPoint.x - center.x);
+        candidate = cornersRotated(startCorners, center, snappedRotation(currentAngle - startAngle, shiftKey));
+      } else {
+        candidate = cornersTranslated(startCorners, dx, dy);
+      }
+
+      return isRenderableQuad(candidate) ? candidate : null;
+    },
+    [],
+  );
+
+  const quadPreviewDocument = useCallback(
+    (draft: TransformInteraction, corners: TransformCorners) => updateLayer(
+      draft.before,
+      draft.layerId,
+      (layer) => ({ ...layer, quad: { corners } }),
+    ),
+    [],
+  );
+
+  const commitQuadTransform = useCallback(
+    (draft: TransformInteraction) => {
+      const corners = draft.corners;
+      const startCorners = draft.startCorners;
+      const unchanged = !corners || !startCorners || corners.every(
+        (corner, index) => corner.x === startCorners[index]?.x && corner.y === startCorners[index]?.y,
+      );
+
+      if (unchanged) {
+        previewDocument(draft.before);
+        setInteraction(null);
+        return;
+      }
+
+      const label = draft.mode === 'corner'
+        ? 'Perspective transform'
+        : draft.mode === 'edge' ? 'Skew transform' : 'Free transform';
+
+
+      commitDocumentChange(label, draft.before, quadPreviewDocument(draft, corners));
+      setInteraction(null);
+    },
+    [commitDocumentChange, previewDocument, quadPreviewDocument],
+  );
+
   const commitRotation = useCallback(
     (draft: TransformInteraction) => {
       if (Math.abs(draft.rotation - draft.startRotation) < 1e-6) {
@@ -3087,8 +3175,43 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
 
-      const rotate = shouldRotateTransform(layer, docPoint, viewport.zoom);
+      const corners = transformCorners(layer);
+      const handle = hitTransformHandle(corners, docPoint, viewport.zoom);
+
+      // No handle under the pointer: keep the pre-quad behavior of rubber-banding
+      // the layer box from a click anywhere. On a quad layer the box is superseded,
+      // so that drag would be a silent no-op — do nothing instead.
+      if (!handle && layer.quad) {
+        event.preventDefault();
+        return;
+      }
+
       const rect = layerRect(layer);
+
+      // Corner and edge handles drive the non-destructive quad (ADR 0012). On a
+      // layer that already has one, body drags translate it and the rotate arcs
+      // spin it, because offset/size/rotation are superseded while a quad exists.
+      if (handle && (handle.kind === 'corner' || handle.kind === 'edge' || (layer.quad && handle.kind !== 'rotate'))) {
+        setInteraction({
+          type: 'transform',
+          mode: handle.kind === 'body' ? 'quad-move' : handle.kind,
+          layerId: layer.id,
+          before: document,
+          start: docPoint,
+          current: docPoint,
+          rect,
+          startRotation: layer.rotation,
+          rotation: layer.rotation,
+          startCorners: corners,
+          corners,
+          handleIndex: handle.index,
+        });
+        event.currentTarget.setPointerCapture(event.pointerId);
+        event.preventDefault();
+        return;
+      }
+
+      const rotate = handle?.kind === 'rotate';
       const start = rotate ? docPoint : { x: layer.offset.x, y: layer.offset.y };
 
       setInteraction({
@@ -3098,6 +3221,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         before: document,
         start,
         current: docPoint,
+        // A quad layer's rotate arc spins its corners instead of the scalar angle.
+        ...(rotate && layer.quad ? { startCorners: corners, corners, handleIndex: handle?.index ?? 0 } : {}),
         rect: rotate
           ? rect
           : {
@@ -3320,6 +3445,22 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     if (interaction?.type === 'transform') {
+      // startCorners is set exactly when this drag edits the quad (ADR 0012):
+      // corner, edge, body-translate, and rotate-on-a-quad-layer all land here.
+      if (interaction.startCorners) {
+        const next = nextTransformCorners(interaction, docPoint, event.shiftKey);
+
+        // A degenerate candidate is refused outright: the drag simply does not
+        // move, and the last valid quad stays on screen.
+        if (next) {
+          setInteraction({ ...interaction, current: docPoint, corners: next });
+          previewDocument(quadPreviewDocument(interaction, next));
+        }
+
+        event.preventDefault();
+        return;
+      }
+
       if (interaction.mode === 'rotate') {
         const center = rectCenter(interaction.rect);
         const startAngle = Math.atan2(interaction.start.y - center.y, interaction.start.x - center.x);
@@ -3536,6 +3677,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         previewDocument(interaction.before);
       }
       setInteraction(null);
+    } else if (interaction?.type === 'transform' && interaction.startCorners) {
+      commitQuadTransform(interaction);
     } else if (interaction?.type === 'transform' && interaction.mode === 'rotate') {
       commitRotation(interaction);
     } else if (interaction?.type === 'transform' && interaction.mode === 'scale') {
@@ -3678,7 +3821,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       if (event.key === 'Escape' && (interaction?.type === 'crop' || interaction?.type === 'transform' || interaction?.type === 'lasso')) {
-        if (interaction.type === 'transform' && interaction.mode === 'rotate') {
+        if (interaction.type === 'transform' && interaction.mode !== 'scale') {
+          // Rotate and every quad drag preview live, so cancelling must replay the
+          // pre-drag document; a box-scale drag never published a preview.
           previewDocument(interaction.before);
         }
 
@@ -3722,7 +3867,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       if (event.key === 'Enter' && interaction?.type === 'transform') {
-        if (interaction.mode === 'rotate') {
+        if (interaction.startCorners) {
+          commitQuadTransform(interaction);
+        } else if (interaction.mode === 'rotate') {
           commitRotation(interaction);
         } else {
           commitTransform(interaction.rect);
@@ -3768,7 +3915,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTool, applySelection, clearWandPreview, commitCrop, commitDocumentChange, commitMagneticLasso, commitRotation, commitTransform, deleteGuide, interaction, layerPicker, moveGuide, previewDocument, releaseMagneticSession, selectedGuideId, setInteraction, toolOptions.featherRadius, toolOptions.selectionMode]);
+  }, [activeTool, applySelection, clearWandPreview, commitCrop, commitDocumentChange, commitMagneticLasso, commitQuadTransform, commitRotation, commitTransform, deleteGuide, interaction, layerPicker, moveGuide, previewDocument, releaseMagneticSession, selectedGuideId, setInteraction, toolOptions.featherRadius, toolOptions.selectionMode]);
 
   const onWheel = (event: WheelEvent<HTMLElement>) => {
     if (!document) {
@@ -3785,14 +3932,23 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
   const activeCropCursorTarget = interaction?.type === 'crop' ? interaction.drag?.kind ?? cropHoverTarget : null;
   const activeCropCursorClass = cropCursorClass(activeCropCursorTarget);
+  // Quad drags say which handle is held, so the cursor can name the gesture.
+  const activeTransformCursorClass = interaction?.type === 'transform' && interaction.startCorners
+    ? cursorClassForTransformHandle(
+        interaction.mode === 'corner' || interaction.mode === 'edge'
+          ? { kind: interaction.mode, index: interaction.handleIndex ?? 0 }
+          : interaction.mode === 'quad-move' ? { kind: 'body', index: 0 } : null,
+      )
+    : null;
+  const activeHandleCursorClass = activeCropCursorClass ?? activeTransformCursorClass;
   const cursorClass = guideDraft
     ? guideDraft.orientation === 'vertical' ? 'cursor-ew-resize' : 'cursor-ns-resize'
     : isPanning
       ? 'cursor-grabbing'
       : activeTool === 'hand' || spacePanning
         ? 'cursor-grab'
-        : activeCropCursorClass
-          ? activeCropCursorClass
+        : activeHandleCursorClass
+          ? activeHandleCursorClass
           : activeTool === 'move' || activeTool === 'transform'
             ? 'cursor-move'
             : activeTool === 'zoom'

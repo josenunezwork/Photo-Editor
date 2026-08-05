@@ -537,6 +537,18 @@ using the base blend mode and opacity. A `group`-scoped adjustment forces its ne
 the isolated path and therefore cannot leak into content below that group; a `backdrop` adjustment preserves
 the traditional accumulated-backdrop behavior.
 
+There is no vertex-stage layer transform. Every layer draw is a fullscreen triangle whose fragment shader maps each
+document pixel *backwards* into layer space, rejects anything outside the layer rect, and samples. That single inverse
+mapping has two branches. The default one un-rotates about the layer center from `uLayerOffset`/`uLayerSize`/
+`uLayerRotation`. When a raster layer carries the optional perspective `quad`
+([ADR 0012](./adr/0012-layer-quad-transform.md)), `drawTextureLayer` instead solves the 4-point homography on the CPU,
+uploads its inverse as `uInverseHomography`, and the shader takes a projective branch that divides by w and rejects
+`w <= 1e-6` as beyond the horizon. Because masks sample the same `layerUv`, layer styles render their source *through*
+`drawTextureLayer`, and clipping runs sample in document space, all three follow the warp with no code of their own; a
+present quad also forces bilinear filtering. Groups and adjustment layers draw with `layerIsDocument = true`, skip the
+mapping entirely, and therefore never carry a quad. The effect selection-clip shader carries the matching forward map,
+normalized by the source-pixel rect.
+
 In effects-comparison mode, the same traversal first runs its internal bypass variant to refresh the retained Before
 screen only when its capture key changes, then ends on the normal full variant so the compositor cache and every
 downstream readback remain canonical.

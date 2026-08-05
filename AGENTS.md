@@ -52,7 +52,11 @@ Non-destructive editing modeled on GIMP 2.10+/3.0's GEGL pipeline.
 - `Document` → ordered `Layer[]` (+ groups). Each `Layer` has: pixel source (RGBA16F texture),
   optional **mask** (single-channel texture), `opacity`, `blendMode`, `visible`, `locked`,
   a **non-destructive effect stack** (`AdjustmentNode[]` = the GEGL-style op graph), and a
-  transform (offset/scale/rotation for the layer within the doc). Same-parent clipping runs are
+  transform (offset/scale/rotation for the layer within the doc, **plus an optional perspective
+  quad** — four document-space corners on raster-family layers that supersede offset/scale/rotation
+  when present; groups and adjustment layers are excluded by design, and no destructive bake exists.
+  See [`docs/adr/0012-layer-quad-transform.md`](docs/adr/0012-layer-quad-transform.md)).
+  Same-parent clipping runs are
   persisted with `clipToBelow`; adjustment layers explicitly scope to the backdrop, parent group,
   or clipping base. Structural edits must normalize invalid/dangling clipping metadata.
 - **Compositor**: bottom→top. For each visible layer: render source → apply its effect-stack

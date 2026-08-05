@@ -1,0 +1,224 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import { homographyFromRect, invertHomography, type QuadCorners } from '@/lib/homography';
+import { createGroupLayer, createRasterLayer, type Layer, type LayerQuad } from '@/model/Layer';
+
+import { Compositor } from './Compositor';
+import type { Texture } from './gl/texture';
+
+const GL_NEAREST = 0x2600;
+const GL_LINEAR = 0x2601;
+
+const KEYSTONE = {
+  corners: [{ x: 60, y: 0 }, { x: 140, y: 0 }, { x: 200, y: 80 }, { x: 0, y: 80 }],
+} as unknown as LayerQuad;
+
+function texture(width: number, height: number) {
+  return {
+    bind: vi.fn(),
+    setFilter: vi.fn(),
+    width,
+    height,
+  } as unknown as Texture & { setFilter: ReturnType<typeof vi.fn> };
+}
+
+interface DrawHarness {
+  gl: { LINEAR: number; NEAREST: number };
+  compositeProgram: { setUniform: ReturnType<typeof vi.fn>; use: ReturnType<typeof vi.fn> };
+  quad: { drawFullscreen: ReturnType<typeof vi.fn> };
+  resources: { getMask: ReturnType<typeof vi.fn> };
+  homographyScratch: Float32Array;
+  drawTextureLayer: (
+    base: unknown,
+    target: unknown,
+    layerTexture: Texture,
+    layer: Layer,
+    document: unknown,
+    layerIsDocument: boolean,
+    clipBase: Texture | null,
+  ) => boolean;
+}
+
+function drawHarness(): DrawHarness {
+  const compositor = Object.create(Compositor.prototype) as DrawHarness;
+  compositor.gl = { LINEAR: GL_LINEAR, NEAREST: GL_NEAREST };
+  compositor.compositeProgram = { setUniform: vi.fn(), use: vi.fn() };
+  compositor.quad = { drawFullscreen: vi.fn() };
+  compositor.resources = { getMask: vi.fn(() => null) };
+  compositor.homographyScratch = new Float32Array(9);
+  return compositor;
+}
+
+function draw(compositor: DrawHarness, layer: Layer, layerTexture: Texture, layerIsDocument = false): void {
+  const base = { texture: { bind: vi.fn() }, bind: vi.fn() };
+  const target = { bind: vi.fn() };
+  compositor.drawTextureLayer(base, target, layerTexture, layer, { width: 200, height: 120 }, layerIsDocument, null);
+}
+
+function uniform(compositor: DrawHarness, name: string): unknown {
+  const call = compositor.compositeProgram.setUniform.mock.calls.filter(([key]) => key === name).pop();
+  return call ? call[1] : undefined;
+}
+
+function uniformNames(compositor: DrawHarness): string[] {
+  return compositor.compositeProgram.setUniform.mock.calls.map(([name]) => name as string);
+}
+
+describe('Compositor.drawTextureLayer without a quad', () => {
+  /**
+   * The ADR 0012 fast-path pin. A quad-less layer must reach the GPU through the
+   * pre-quad branch: the flag off, no matrix uploaded, and the filtering choice
+   * decided by rotation/scale exactly as before. This is the unit-level stand-in
+   * for the visual byte-identity check.
+   */
+  it('leaves the homography off and uploads no matrix', () => {
+    const compositor = drawHarness();
+    const layer = createRasterLayer({ name: 'Plain', width: 200, height: 80 });
+
+    draw(compositor, layer, texture(200, 80));
+
+    expect(uniform(compositor, 'uUseHomography')).toEqual({ kind: 'int', value: 0 });
+    expect(uniformNames(compositor)).not.toContain('uInverseHomography');
+    expect(uniform(compositor, 'uLayerOffset')).toEqual([0, 0]);
+    expect(uniform(compositor, 'uLayerSize')).toEqual([200, 80]);
+    expect(uniform(compositor, 'uLayerRotation')).toBe(0);
+  });
+
+  it('adds exactly one uniform to the pre-quad sequence and nothing else', () => {
+    const compositor = drawHarness();
+    draw(compositor, createRasterLayer({ name: 'Plain', width: 200, height: 80 }), texture(200, 80));
+
+    expect(uniformNames(compositor)).toEqual([
+      'uBase', 'uLayer', 'uDocumentSize', 'uLayerOffset', 'uLayerSize', 'uLayerRotation',
+      'uUseHomography',
+      'uOpacity', 'uLayerIsDocument', 'uFIndex', 'uBlendSpace', 'uCompositeAtop',
+      'uLegacyComposite', 'uClampBlend', 'uHasMask', 'uHasClipBase',
+    ]);
+  });
+
+  it('keeps the filtering switch driven by rotation and scale alone', () => {
+    const untransformed = drawHarness();
+    const nearest = texture(200, 80);
+    draw(untransformed, createRasterLayer({ name: 'Plain', width: 200, height: 80 }), nearest);
+    expect(nearest.setFilter).toHaveBeenCalledWith(GL_NEAREST);
+
+    const rotated = drawHarness();
+    const linear = texture(200, 80);
+    draw(rotated, createRasterLayer({ name: 'Rotated', width: 200, height: 80, rotation: 0.4 }), linear);
+    expect(linear.setFilter).toHaveBeenCalledWith(GL_LINEAR);
+
+    const scaled = drawHarness();
+    const scaledTexture = texture(400, 160);
+    draw(scaled, createRasterLayer({ name: 'Scaled', width: 200, height: 80 }), scaledTexture);
+    expect(scaledTexture.setFilter).toHaveBeenCalledWith(GL_LINEAR);
+  });
+});
+
+describe('Compositor.drawTextureLayer with a quad', () => {
+  it('uploads the inverse homography in column-major order and takes the projective branch', () => {
+    const compositor = drawHarness();
+    const layer = { ...createRasterLayer({ name: 'Warped', width: 200, height: 80 }), quad: KEYSTONE };
+    const layerTexture = texture(200, 80);
+
+    draw(compositor, layer, layerTexture);
+
+    expect(uniform(compositor, 'uUseHomography')).toEqual({ kind: 'int', value: 1 });
+    const uploaded = uniform(compositor, 'uInverseHomography');
+    expect(uploaded).toBeInstanceOf(Float32Array);
+
+    const forward = homographyFromRect(200, 80, KEYSTONE.corners as QuadCorners);
+    const inverse = invertHomography(forward!)!;
+    const expected = new Float32Array([
+      inverse[0], inverse[3], inverse[6],
+      inverse[1], inverse[4], inverse[7],
+      inverse[2], inverse[5], inverse[8],
+    ]);
+    expect(Array.from(uploaded as Float32Array)).toEqual(Array.from(expected));
+
+    // A projective warp always resamples, so it must force bilinear.
+    expect(layerTexture.setFilter).toHaveBeenCalledWith(GL_LINEAR);
+  });
+
+  it('reuses one scratch buffer instead of allocating per draw', () => {
+    const compositor = drawHarness();
+    const layer = { ...createRasterLayer({ name: 'Warped', width: 200, height: 80 }), quad: KEYSTONE };
+
+    draw(compositor, layer, texture(200, 80));
+    draw(compositor, layer, texture(200, 80));
+
+    const uploads = compositor.compositeProgram.setUniform.mock.calls
+      .filter(([name]) => name === 'uInverseHomography')
+      .map(([, value]) => value);
+    expect(uploads).toHaveLength(2);
+    expect(uploads[0]).toBe(compositor.homographyScratch);
+    expect(uploads[1]).toBe(compositor.homographyScratch);
+  });
+
+  it('ignores a degenerate quad and falls back to the affine branch', () => {
+    const compositor = drawHarness();
+    const bowtie = { corners: [{ x: 0, y: 0 }, { x: 200, y: 0 }, { x: 0, y: 80 }, { x: 200, y: 80 }] } as unknown as LayerQuad;
+    const layer = { ...createRasterLayer({ name: 'Broken', width: 200, height: 80 }), quad: bowtie };
+
+    draw(compositor, layer, texture(200, 80));
+
+    expect(uniform(compositor, 'uUseHomography')).toEqual({ kind: 'int', value: 0 });
+    expect(uniformNames(compositor)).not.toContain('uInverseHomography');
+  });
+
+  it('never takes the projective branch on a document-space draw, quad or not', () => {
+    const compositor = drawHarness();
+    const group = { ...createGroupLayer({ name: 'Group', width: 200, height: 80 }), quad: KEYSTONE };
+
+    draw(compositor, group as Layer, texture(200, 120), true);
+
+    expect(uniform(compositor, 'uUseHomography')).toEqual({ kind: 'int', value: 0 });
+    expect(uniform(compositor, 'uLayerIsDocument')).toEqual({ kind: 'int', value: 1 });
+    expect(uniformNames(compositor)).not.toContain('uInverseHomography');
+  });
+});
+
+describe('Compositor.selectionClip', () => {
+  interface ClipHarness {
+    resources: { getSelectionTexture: ReturnType<typeof vi.fn> };
+    selectionClip: (document: unknown, layer: Layer, layerIsDocument: boolean) => {
+      layerHomography: readonly number[] | null;
+      cacheKey: string;
+    } | null;
+  }
+
+  function clipHarness(): ClipHarness {
+    const compositor = Object.create(Compositor.prototype) as ClipHarness;
+    compositor.resources = { getSelectionTexture: vi.fn(() => ({ bind: vi.fn() })) };
+    return compositor;
+  }
+
+  const document = { width: 200, height: 120, selection: { id: 'sel-1' } };
+
+  it('carries no homography for a quad-less layer and keeps its cache key affine', () => {
+    const compositor = clipHarness();
+    const clip = compositor.selectionClip(document, createRasterLayer({ name: 'Plain', width: 200, height: 80 }), false);
+
+    expect(clip?.layerHomography).toBeNull();
+    expect(clip?.cacheKey.endsWith(':affine')).toBe(true);
+  });
+
+  it('normalizes the quad map by the source-pixel rect, not the display rect', () => {
+    const compositor = clipHarness();
+    const layer = {
+      ...createRasterLayer({ name: 'Warped', width: 200, height: 80, sourceSize: { w: 400, h: 160 } }),
+      quad: KEYSTONE,
+    };
+
+    const clip = compositor.selectionClip(document, layer, false);
+
+    expect(clip?.layerHomography).toEqual(homographyFromRect(400, 160, KEYSTONE.corners as QuadCorners));
+    expect(clip?.cacheKey.endsWith(':affine')).toBe(false);
+  });
+
+  it('drops the quad on a document-space draw', () => {
+    const compositor = clipHarness();
+    const group = { ...createGroupLayer({ name: 'Group', width: 200, height: 80 }), quad: KEYSTONE };
+
+    expect(compositor.selectionClip(document, group as Layer, true)?.layerHomography).toBeNull();
+  });
+});
