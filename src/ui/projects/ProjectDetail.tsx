@@ -1577,7 +1577,7 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
             Also delete the cloud backup. Leave unchecked to keep an “In cloud” copy in your account.
           </label>
           {deleteError ? (
-            <p className="mt-3 text-[11px] text-danger" data-project-delete-error="true" role="alert">
+            <p className="mt-3 rounded border border-danger/40 bg-danger/10 px-2 py-1.5 text-[11px] leading-4 text-primary" data-project-delete-error="true" role="alert">
               {deleteError}
             </p>
           ) : null}

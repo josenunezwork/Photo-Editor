@@ -594,7 +594,7 @@ export function ProjectsSection() {
               value={createName}
             />
           </div>
-          {createError ? <p className="text-[12px] text-danger" role="alert">{createError}</p> : null}
+          {createError ? <p className="rounded border border-danger/40 bg-danger/10 px-2 py-1.5 text-[12px] leading-4 text-primary" role="alert">{createError}</p> : null}
           <DialogButtons actionLabel={creatingProject ? 'Creating…' : 'Create'} disabled={!canCreate || creatingProject} onCancel={() => setCreateOpen(false)} />
         </form>
       </Dialog>

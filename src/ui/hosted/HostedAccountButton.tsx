@@ -54,7 +54,7 @@ export function HostedAccountButton() {
           </div>
           <span className="rounded-full bg-accent-muted px-2 py-1 text-[10px] font-semibold text-accent-hover">{paid ? 'PAID' : 'FREE'}</span>
         </div>
-        {hosted.error ? <p className="mt-3 text-[11px] text-danger" role="alert">{hosted.error}</p> : null}
+        {hosted.error ? <p className="mt-3 rounded border border-danger/40 bg-danger/10 px-2 py-1.5 text-[11px] leading-4 text-primary" role="alert">{hosted.error}</p> : null}
         <button
           className="focus-ring mt-4 inline-flex h-9 w-full items-center justify-center gap-2 rounded bg-accent px-3 text-[11px] font-semibold text-white hover:bg-accent-hover disabled:opacity-60"
           disabled={hosted.billingBusy !== null}
@@ -123,7 +123,7 @@ export function HostedAccountButton() {
           />
           I understand local-only documents are not deleted automatically and will remain on this browser.
         </label>
-        {hosted.error ? <p className="mt-3 text-[11px] text-danger" role="alert">{hosted.error}</p> : null}
+        {hosted.error ? <p className="mt-3 rounded border border-danger/40 bg-danger/10 px-2 py-1.5 text-[11px] leading-4 text-primary" role="alert">{hosted.error}</p> : null}
         <button
           className="focus-ring mt-4 inline-flex h-10 w-full items-center justify-center gap-2 rounded-md bg-danger px-3 text-[11px] font-semibold text-white hover:bg-red-500 disabled:cursor-not-allowed disabled:opacity-50"
           disabled={hosted.deleteBusy || !emailMatches || !understandsLocalFiles}
