@@ -36,8 +36,8 @@ document becomes a transparent 476 × 152 output cropped to the editable text la
 GIMPshop Web has two workspace experiences over the same editor:
 
 - **Essentials** keeps Move, Transform, Marquee, Crop, Brush, Eraser, Bucket, Gradient, Text, Color Picker,
-  Zoom, and Hand directly on the toolbar. Lasso, Magic Wand, Pencil, Clone, Healing Brush, Dodge / Burn,
-  Sponge, Blur / Sharpen, Smudge, and Liquify remain available
+  Zoom, and Hand directly on the toolbar. Lasso, Magnetic Lasso, Magic Wand, Pencil, Clone, Healing Brush,
+  Dodge / Burn, Sponge, Blur / Sharpen, Smudge, and Liquify remain available
   from **More tools** with their normal shortcuts. Its compact **Focus Dock** keeps Layers, Inspector,
   History, and Color visible as four tabs while giving the selected panel the full dock height; the
   status bar keeps a concise **Hint** line; a contextual action bar exposes the best live next steps over
@@ -1252,6 +1252,14 @@ Selection tools edit a document-wide selection mask. Supported selection workflo
 
 - Rectangular and elliptical marquee.
 - Freehand and polygon lasso.
+- **Magnetic lasso (Intelligent Scissors)** on **Shift+W**. Click to drop an anchor; the boundary between
+  anchors follows the strongest edge instead of a straight line. **Backspace** removes the last anchor,
+  **Enter** or a click on the first anchor closes the boundary, and **Esc** cancels it. Tool Options add
+  **Edge contrast** (raise it to make faint edges attract the path) and a **Merged / Layer** edge source,
+  and share the combine-mode and feather controls with the other selection tools. The dotted live segment is
+  a preview only: nothing enters the selection or History until the boundary closes. If you move very far
+  from the last anchor, the preview turns into a dashed grey straight line — drop an anchor closer in and
+  edge snapping resumes.
 - Wand/fuzzy select. With **Preview** enabled in Tool Options (the default), moving the pointer over
   the canvas shows a lower-emphasis marching-ants preview of the current tolerance without changing
   the selection or History. The preview follows **Contiguous**, diagonal connectivity, **Sample
@@ -1261,6 +1269,11 @@ Selection tools edit a document-wide selection mask. Supported selection workflo
   Preview off when the live outline is distracting. It also clears when the pointer leaves the
   canvas, the tool changes, or you press Escape.
 - Select all, none, invert, feather, grow, shrink, and border.
+- **Select ▸ Color Range…** selects every matching pixel in the merged image, not just the region you
+  clicked. Choose the reference color, what to compare (composite, a single channel, alpha, or hue,
+  saturation, value), the threshold, feather, edge smoothing, and how it combines with the current
+  selection. The canvas previews the match live while the dialog is open; **Select** commits it as one
+  undoable step.
 
 Selections can replace, add, subtract, or intersect. Paint/fill and adjustment/filter clipping respect the active selection where the operation supports it.
 
@@ -1532,6 +1545,7 @@ Tools:
 - Cmd+T: Transform.
 - M: Marquee, repeated press cycles shape.
 - L: Lasso.
+- Shift+W: Magnetic Lasso.
 - W: Wand.
 - C: Crop.
 - B: Brush.
