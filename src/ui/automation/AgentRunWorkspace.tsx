@@ -219,6 +219,15 @@ import type {
 } from "./runWorkspace/types";
 // IMP15 lane D
 import { AgentRunBudgetHud } from "./runWorkspace/AgentRunBudgetHud";
+// IMP15 lane E — provider-free local planner: run source + turn-source dispatch.
+import {
+  AGENT_LOCAL_PLANNER_VERSION,
+  planLocalTurn,
+  resolveAgentRunSourceV1,
+  type AgentRunSourceChoiceV1,
+  type AgentRunSourceV1,
+} from "@/lib/automation/agent/agentLocalPlanner";
+import { AgentRunSourceSelector } from "./runWorkspace/AgentRunSourceSelector";
 
 /**
  * The read/append surface the workspace needs from the run-history ledger.
@@ -287,6 +296,26 @@ export function AgentRunWorkspace({
   const [previewTransferState, setPreviewTransferState] =
     useState<PreviewTransferState>("awaiting-consent");
   const [consented, setConsented] = useState(false);
+  // IMP15 lane E — run source. The identical pipeline (validation, review,
+  // preview, execution, checkpoint, witness, telemetry, receipt, history)
+  // runs either from the Gemini companion or from the deterministic local
+  // planner; the source is locked per run and never switches mid-run.
+  const [runSourceChoice, setRunSourceChoice] =
+    useState<AgentRunSourceChoiceV1>("auto");
+  const [runSourceLive, setRunSourceLive] =
+    useState<AgentRunSourceV1>("gemini");
+  const [localPlannerIntent, setLocalPlannerIntent] = useState<string | null>(
+    null,
+  );
+  const [localPlannerNotice, setLocalPlannerNotice] = useState<string | null>(
+    null,
+  );
+  const runSourceRef = useRef<AgentRunSourceV1>("gemini");
+  const effectiveRunSource = resolveAgentRunSourceV1(
+    runSourceChoice,
+    companionState === "ready",
+  );
+  const runSourceInvalidationRef = useRef(effectiveRunSource);
   const [authorityProfile, setAuthorityProfile] =
     useState<AgentAuthorityProfileId>("interactive-s");
   const [pendingProposalReview, setPendingProposalReview] =
@@ -687,6 +716,20 @@ export function AgentRunWorkspace({
     },
     [],
   );
+
+  // IMP15 lane E — a changed run source (an explicit choice, or the `auto`
+  // default flipping with companion availability) invalidates the prepared
+  // preview and consent exactly like a goal edit: consent given under one
+  // source's copy can never be spent under the other's. A live run is
+  // unaffected — it keeps the source captured at its start.
+  useEffect(() => {
+    if (runSourceInvalidationRef.current === effectiveRunSource) return;
+    runSourceInvalidationRef.current = effectiveRunSource;
+    if (controllerRef.current) return;
+    invalidatePreviewAuthority();
+    setLocalPlannerIntent(null);
+    setLocalPlannerNotice(null);
+  }, [effectiveRunSource, invalidatePreviewAuthority]);
 
   /**
    * Detaches every provider/checkpoint authority at a hard run boundary — a
@@ -1229,7 +1272,14 @@ export function AgentRunWorkspace({
           )
         )
           return requireVisualReview("none");
-        addTimeline("agent-" + proposal.outcomeCode, "ok", turn);
+        // IMP15 lane E — local finishes get local status copy; the Gemini
+        // wording would misattribute a provider that was never involved.
+        addTimeline(
+          (runSourceRef.current === "local-planner" ? "local-agent-" : "agent-") +
+            proposal.outcomeCode,
+          "ok",
+          turn,
+        );
         setStage("finished");
         return "finish";
       }
@@ -1709,9 +1759,13 @@ export function AgentRunWorkspace({
     const api = window.gimpshopAutomation;
     const reviewedPreview = preview;
     const needsConsent = previewPendingRef.current;
+    // IMP15 lane E — a continuing run keeps its locked source; a fresh run
+    // resolves the selector. Only the Gemini source needs a ready companion.
+    const sourceForRun =
+      runIdRef.current !== null ? runSourceRef.current : effectiveRunSource;
     if (
       !api ||
-      companionState !== "ready" ||
+      (sourceForRun === "gemini" && companionState !== "ready") ||
       !executionAvailable ||
       !goal.trim() ||
       !reviewedPreview ||
@@ -1720,6 +1774,10 @@ export function AgentRunWorkspace({
       !previewAuthorityMatches(reviewedPreview, needsConsent)
     )
       return;
+    // IMP15 lane E — lock the source for this run before anything dispatches.
+    runSourceRef.current = sourceForRun;
+    setRunSourceLive(sourceForRun);
+    setLocalPlannerNotice(null);
     const continuingRun = runIdRef.current !== null;
     if (continuingRun && runDocumentRef.current !== reviewedPreview.document) {
       invalidatePreviewAuthority();
@@ -2082,7 +2140,12 @@ export function AgentRunWorkspace({
         setTurns(turn);
         setStage("requesting");
         // This is progress, not a confirmed local/provider receipt.
-        setStatusCode("provider-turn-requested");
+        // IMP15 lane E — honest per-source progress copy.
+        setStatusCode(
+          runSourceRef.current === "local-planner"
+            ? "local-planner-turn-requested"
+            : "provider-turn-requested",
+        );
         const checkpointTransitionProven =
           verifyAgentMutationCheckpointTransition(
             mutationCheckpointRef.current,
@@ -2131,31 +2194,40 @@ export function AgentRunWorkspace({
         }
         const outgoingOperatorFeedback = operatorFeedbackForNextTurn;
         operatorFeedbackForNextTurn = null;
-        const outgoingRequest = {
-          allowRemoteContent: true,
-          budget: AGENT_RUN_OPERATIONAL_BUDGET,
-          goal: runGoal,
-          journal: combinedRawJournal(
-            cumulativeRawJournalRef.current,
-            journalRef.current,
-          ),
-          observation,
-          readResults: readResultsRef.current,
-          checkpointDiffResults: checkpointDiffResultsRef.current,
-          runId: runIdRef.current,
-          turn,
-          version: AGENT_RUN_PROTOCOL_VERSION,
-          ...(outgoingOperatorFeedback
-            ? { operatorFeedback: outgoingOperatorFeedback }
-            : {}),
-        };
-        runPhase = "request-preflight";
-        const parsedOutgoingRequest = parseAgentTurnRequestV1(
-          outgoingRequest,
-          includePreview,
-        );
-        if (!parsedOutgoingRequest)
-          throw new Error("agent-turn-request-self-invalid");
+        // IMP15 lane E — a local-planner run never constructs the outbound
+        // request envelope: there is nothing to send, and its literal
+        // `allowRemoteContent: true` consent claim must never exist for a
+        // run that makes no network request.
+        let parsedOutgoingRequest: ReturnType<
+          typeof parseAgentTurnRequestV1
+        > = null;
+        if (runSourceRef.current !== "local-planner") {
+          const outgoingRequest = {
+            allowRemoteContent: true,
+            budget: AGENT_RUN_OPERATIONAL_BUDGET,
+            goal: runGoal,
+            journal: combinedRawJournal(
+              cumulativeRawJournalRef.current,
+              journalRef.current,
+            ),
+            observation,
+            readResults: readResultsRef.current,
+            checkpointDiffResults: checkpointDiffResultsRef.current,
+            runId: runIdRef.current,
+            turn,
+            version: AGENT_RUN_PROTOCOL_VERSION,
+            ...(outgoingOperatorFeedback
+              ? { operatorFeedback: outgoingOperatorFeedback }
+              : {}),
+          };
+          runPhase = "request-preflight";
+          parsedOutgoingRequest = parseAgentTurnRequestV1(
+            outgoingRequest,
+            includePreview,
+          );
+          if (!parsedOutgoingRequest)
+            throw new Error("agent-turn-request-self-invalid");
+        }
         if (
           actions?.checkpointDiff &&
           observedDocument &&
@@ -2189,7 +2261,13 @@ export function AgentRunWorkspace({
         if (includePreview) {
           previewPendingRef.current = false;
           consentGenerationRef.current = null;
-          setPreviewTransferState("sent-or-may-have-been-sent");
+          // IMP15 lane E — a local run's reviewed preview never leaves the
+          // browser, so its transfer state is honestly local-only.
+          setPreviewTransferState(
+            runSourceRef.current === "local-planner"
+              ? "local-only"
+              : "sent-or-may-have-been-sent",
+          );
           setConsented(false);
         }
         // Keep a second fence directly beside the side effect. This covers a
@@ -2198,41 +2276,90 @@ export function AgentRunWorkspace({
           throw new Error("agent-preview-authority-lost");
         }
         runPhase = "provider-turn";
-        lastProviderDispatchStartedAtRef.current = Date.now();
-        // Telemetry observes only that a provider request is in flight and how
-        // long it took; it never sees request or response content.
-        telemetryRef.current?.providerRequestStarted();
         let response: Awaited<ReturnType<typeof requestAgentCompanionTurn>>;
-        try {
-          response = await requestAgentCompanionTurn(parsedOutgoingRequest, {
-            signal: controller.signal,
-            // ADR 0009 stream subscription. Stages map to closed local copy;
-            // intent deltas are model-authored display text that renders only
-            // in the labeled "Agent says" block. A malformed stream throws
-            // through the existing fail-closed recovery states below.
-            onStreamEvent: (event: AgentCompanionStreamEvent) => {
-              if (
-                controller.signal.aborted ||
-                !mountedRef.current ||
-                controllerRef.current !== controller
-              )
-                return;
-              if (event.kind === "status") setStreamStage(event.stage);
-              else publishAgentSaysLive(event.intentSoFar);
-            },
+        // IMP15 lane E — turn-source dispatch. The deterministic local
+        // planner plays the provider's role from the same local facts; every
+        // downstream step (validation, review, preview, execution,
+        // checkpoint, witness, receipt, history) is the identical path. A
+        // local turn records no provider telemetry and no latency sample.
+        if (runSourceRef.current === "local-planner") {
+          const planned = await planLocalTurn({
+            goal: runGoal,
+            runId: runIdRef.current ?? nowRunId(),
+            turn,
+            budget: AGENT_RUN_OPERATIONAL_BUDGET,
+            observation,
+            journal: combinedRawJournal(
+              cumulativeRawJournalRef.current,
+              journalRef.current,
+            ),
+            readResults: readResultsRef.current,
           });
-          telemetryRef.current?.providerRequestSettled();
-        } catch (error) {
-          // A failed or aborted dispatch records no latency sample.
-          telemetryRef.current?.providerRequestAbandoned();
-          throw error;
-        } finally {
-          // The turn settled (or failed closed). The finalized narration, if
-          // any, now travels on the digest-bound envelope; never leave a
-          // partial streamed preview on screen.
-          if (mountedRef.current) {
-            setStreamStage(null);
-            publishAgentSaysLive(null);
+          if (controller.signal.aborted || stopRequestedRef.current) return;
+          if (planned.kind === "refusal") {
+            // A coded refusal from the closed set: journal it and finish
+            // safely instead of guessing an intent.
+            journalRef.current = appendJournal(
+              journalRef.current,
+              turn,
+              "local-planner-refusal-" + turn.toString(),
+              "validation",
+              "none",
+              "rejected",
+              "none",
+              status.document?.revision ?? 0,
+              status.document?.revision ?? 0,
+              "no-safe-action",
+              null,
+            );
+            setLocalPlannerIntent(null);
+            setLocalPlannerNotice(planned.copy);
+            addTimeline("local-planner-refused", "rejected", turn);
+            setStage("finished");
+            return;
+          }
+          // The turn's local display copy renders only in the clearly
+          // labeled local-planner block, never in "Agent says": the local
+          // envelope structurally carries no `intent` narration field.
+          setLocalPlannerIntent(planned.localIntent);
+          response = planned.envelope;
+        } else {
+          lastProviderDispatchStartedAtRef.current = Date.now();
+          // Telemetry observes only that a provider request is in flight and
+          // how long it took; it never sees request or response content.
+          telemetryRef.current?.providerRequestStarted();
+          try {
+            response = await requestAgentCompanionTurn(parsedOutgoingRequest, {
+              signal: controller.signal,
+              // ADR 0009 stream subscription. Stages map to closed local
+              // copy; intent deltas are model-authored display text that
+              // renders only in the labeled "Agent says" block. A malformed
+              // stream throws through the existing fail-closed recovery
+              // states below.
+              onStreamEvent: (event: AgentCompanionStreamEvent) => {
+                if (
+                  controller.signal.aborted ||
+                  !mountedRef.current ||
+                  controllerRef.current !== controller
+                )
+                  return;
+                if (event.kind === "status") setStreamStage(event.stage);
+                else publishAgentSaysLive(event.intentSoFar);
+              },
+            });
+            telemetryRef.current?.providerRequestSettled();
+          } catch (error) {
+            // A failed or aborted dispatch records no latency sample.
+            telemetryRef.current?.providerRequestAbandoned();
+            throw error;
+          } finally {
+            // The turn settled (or failed closed). The finalized narration,
+            // if any, now travels on the digest-bound envelope; never leave
+            // a partial streamed preview on screen.
+            if (mountedRef.current) {
+              setStreamStage(null);
+              publishAgentSaysLive(null);
+            }
           }
         }
         if (controller.signal.aborted || stopRequestedRef.current) return;
@@ -2900,6 +3027,7 @@ export function AgentRunWorkspace({
     companionState,
     consented,
     detachRunAuthority,
+    effectiveRunSource,
     executionAvailable,
     executeProposal,
     awaitProposalReview,
@@ -3171,6 +3299,14 @@ export function AgentRunWorkspace({
       ? "paused"
       : "active";
   const companionReady = companionState === "ready";
+  // IMP15 lane E — the local planner needs no companion; readiness is per
+  // source. `activeRunSource` shows the locked source while a run is live.
+  const runSourceReady =
+    effectiveRunSource === "local-planner" || companionReady;
+  const activeRunSource: AgentRunSourceV1 =
+    runIdRef.current !== null || controllerRef.current
+      ? runSourceRef.current
+      : effectiveRunSource;
   const goalLocked =
     runIdRef.current !== null &&
     stage !== "idle" &&
@@ -3254,7 +3390,12 @@ export function AgentRunWorkspace({
   const runReceipt = useMemo(
     () =>
       buildAgentRunReceiptV1({
-        model: LOCAL_AGENT_COMPANION_MODEL,
+        // IMP15 lane E — the receipt names the planner that actually ran:
+        // the stable local id for local runs, never a Gemini model id.
+        model:
+          runSourceLive === "local-planner"
+            ? AGENT_LOCAL_PLANNER_VERSION
+            : LOCAL_AGENT_COMPANION_MODEL,
         profile: AGENT_RUN_PROFILE,
         budget: AGENT_RUN_OPERATIONAL_BUDGET,
         counts: { turns, mutations, visualObservations: visuals },
@@ -3267,6 +3408,7 @@ export function AgentRunWorkspace({
       mutations,
       readResults,
       receiptStage,
+      runSourceLive,
       statusCode,
       turns,
       visuals,
@@ -3303,7 +3445,7 @@ export function AgentRunWorkspace({
   const canPrepare =
     !spatialGoal &&
     !milestoneReviewBlocking &&
-    companionReady &&
+    runSourceReady &&
     executionAvailable &&
     !procedureRecoveryBlocksAcquisition &&
     hasGoal &&
@@ -3316,7 +3458,7 @@ export function AgentRunWorkspace({
       visuals < AGENT_RUN_OPERATIONAL_BUDGET.maxVisualObservations);
   const canRun =
     !rendererRecoveryRequired &&
-    companionReady &&
+    runSourceReady &&
     executionAvailable &&
     !procedureRecoveryBlocksAcquisition &&
     previewAuthorityMatches(renderedPreview, previewPendingRef.current) &&
@@ -3366,8 +3508,8 @@ export function AgentRunWorkspace({
   };
   const prepareReason = milestoneReviewBlocking
     ? "Keep or undo each deferred edit in the milestone review before starting a new run."
-    : !companionReady
-      ? "Connect Gemini before preparing a preview."
+    : !runSourceReady
+      ? "Connect Gemini before preparing a preview, or switch the run source to the local planner."
       : !executionAvailable
         ? "Local automation is not ready yet."
         : !hasGoal
@@ -3393,14 +3535,18 @@ export function AgentRunWorkspace({
         : stage === "preparing-preview"
           ? "Preview Is Preparing…"
           : stage === "requesting"
-            ? "Waiting for Gemini…"
+            ? activeRunSource === "local-planner"
+              ? "Planning Locally…"
+              : "Waiting for Gemini…"
             : stage === "executing"
               ? "Applying Local Action…"
               : stage === "paused"
                 ? "Review & Continue"
                 : runIdRef.current && stage !== "finished"
                   ? "Review & Continue"
-                  : "Ask Gemini For A Proposal";
+                  : activeRunSource === "local-planner"
+                    ? "Ask Local Planner For A Proposal"
+                    : "Ask Gemini For A Proposal";
   // Stable so the trust dial's callback effects never churn on unrelated
   // workspace re-renders (its allowlist grants would otherwise re-register).
   const selectWorkspaceTab = useCallback(
@@ -4182,7 +4328,11 @@ export function AgentRunWorkspace({
     let receipt: ReturnType<typeof buildAgentRunReceiptV1> = null;
     try {
       receipt = buildAgentRunReceiptV1({
-        model: LOCAL_AGENT_COMPANION_MODEL,
+        // IMP15 lane E — honest model identity for local-planner runs.
+        model:
+          runSourceLive === "local-planner"
+            ? AGENT_LOCAL_PLANNER_VERSION
+            : LOCAL_AGENT_COMPANION_MODEL,
         profile: AGENT_RUN_PROFILE,
         budget: AGENT_RUN_OPERATIONAL_BUDGET,
         counts: { turns, mutations, visualObservations: visuals },
@@ -4221,6 +4371,7 @@ export function AgentRunWorkspace({
     historyStore,
     mutations,
     now,
+    runSourceLive,
     stage,
     statusCode,
     turns,
@@ -4854,10 +5005,43 @@ export function AgentRunWorkspace({
           {!spatialGoal &&
           statusCode !== "profile-changed-recapture-required" ? (
             <>
+              {/* IMP15 lane E — run source selector + local-planner blocks.
+                  The local-intent block is deliberately distinct from, and
+                  never inside, the ADR 0009 "Agent says" model block. */}
+              <AgentRunSourceSelector
+                choice={runSourceChoice}
+                companionReady={companionReady}
+                disabled={goalLocked || Boolean(controllerRef.current)}
+                effective={activeRunSource}
+                onChoose={setRunSourceChoice}
+              />
+              {localPlannerNotice && runSourceLive === "local-planner" ? (
+                <p
+                  className="mt-2 rounded border border-border bg-panel p-2 text-[11px] leading-4 text-secondary"
+                  data-testid="agent-run-local-planner-notice"
+                  role="status"
+                >
+                  {localPlannerNotice}
+                </p>
+              ) : null}
+              {localPlannerIntent && runSourceLive === "local-planner" ? (
+                <section
+                  aria-label="Local planner status, generated on this device"
+                  className="mt-2 rounded border border-dashed border-border bg-panel p-2"
+                  data-testid="agent-run-local-planner-intent"
+                >
+                  <span className="text-[10px] font-medium uppercase tracking-wide text-muted">
+                    Local planner · generated on this device
+                  </span>
+                  <p className="mt-1 text-[11px] leading-4 text-secondary">
+                    {localPlannerIntent}
+                  </p>
+                </section>
+              ) : null}
               {!rendererRecoveryRequired ? (
                 <button
                   aria-describedby={
-                    !companionReady
+                    !companionReady && activeRunSource === "gemini"
                       ? "agent-run-connection-status"
                       : prepareReason
                         ? "agent-run-prepare-reason"
@@ -4885,7 +5069,7 @@ export function AgentRunWorkspace({
                       : "Prepare Exact Preview"}
                 </button>
               ) : null}
-              {prepareReason && companionReady ? (
+              {prepareReason && runSourceReady ? (
                 <p
                   className="mt-1 text-[11px] leading-4 text-muted"
                   id="agent-run-prepare-reason"
@@ -4956,12 +5140,25 @@ export function AgentRunWorkspace({
                   </p>
                   {previewTransferState === "awaiting-consent" ? (
                     <>
-                      <p className="mt-2 rounded border border-accent/30 bg-accent/10 p-2 text-[11px] leading-4 text-secondary">
-                        Interactive S sends Google Gemini this exact preview,
-                        your displayed goal, provider-safe observations, and
-                        bounded progress receipts for this reviewed segment. Do
-                        not send sensitive imagery.
-                      </p>
+                      {/* IMP15 lane E — consent copy is per run source. A
+                          local run must never reuse remote-content consent
+                          text: it states plainly that nothing leaves the
+                          browser, and it never sets `allowRemoteContent`. */}
+                      {activeRunSource === "local-planner" ? (
+                        <p className="mt-2 rounded border border-accent/30 bg-accent/10 p-2 text-[11px] leading-4 text-secondary">
+                          The local planner runs entirely in this browser: this
+                          exact preview, your goal, and observations are used
+                          only on this device. No network request is made and
+                          nothing is sent to any provider.
+                        </p>
+                      ) : (
+                        <p className="mt-2 rounded border border-accent/30 bg-accent/10 p-2 text-[11px] leading-4 text-secondary">
+                          Interactive S sends Google Gemini this exact preview,
+                          your displayed goal, provider-safe observations, and
+                          bounded progress receipts for this reviewed segment.
+                          Do not send sensitive imagery.
+                        </p>
+                      )}
                       <label className="mt-2 flex min-h-11 items-center gap-2 rounded border border-border bg-panel p-2 text-[11px] leading-4 text-primary">
                         <input
                           aria-describedby="agent-run-provider-consent-detail"
@@ -4984,26 +5181,53 @@ export function AgentRunWorkspace({
                           ref={focus.bind("reviewConsent")}
                           type="checkbox"
                         />
-                        I approve Interactive S sending this exact preview, the
-                        displayed goal, provider-safe observations, and bounded
-                        run progress to Google Gemini for this segment of up to{" "}
-                        {AGENT_RUN_OPERATIONAL_BUDGET.maxTurns} turns and{" "}
-                        {AGENT_RUN_OPERATIONAL_BUDGET.maxMutations} edits.
-                        Review is required after every edit.
+                        {activeRunSource === "local-planner" ? (
+                          <>
+                            I approve running the deterministic local planner
+                            against this reviewed exact preview for a segment
+                            of up to {AGENT_RUN_OPERATIONAL_BUDGET.maxTurns}{" "}
+                            turns and {AGENT_RUN_OPERATIONAL_BUDGET.maxMutations}{" "}
+                            edits. Nothing leaves the browser, and review is
+                            required after every edit.
+                          </>
+                        ) : (
+                          <>
+                            I approve Interactive S sending this exact preview,
+                            the displayed goal, provider-safe observations, and
+                            bounded run progress to Google Gemini for this
+                            segment of up to{" "}
+                            {AGENT_RUN_OPERATIONAL_BUDGET.maxTurns} turns and{" "}
+                            {AGENT_RUN_OPERATIONAL_BUDGET.maxMutations} edits.
+                            Review is required after every edit.
+                          </>
+                        )}
                       </label>
                       <p
                         className="mt-1 text-[10px] leading-4 text-muted"
                         id="agent-run-provider-consent-detail"
                       >
-                        Until a new exact preview is prepared, the goal is
-                        edited, you Stop, or this run ends, later turns may send
-                        the displayed goal, provider-safe observations, and
-                        sanitized progress receipts. If you type mid-run
-                        feedback on a proposal, your typed feedback text leaves
-                        the device to Gemini within this consented segment and
-                        consumes one turn. A fresh visual preview always
-                        requires fresh consent. This does not grant edit,
-                        region, treatment, or UI authority.
+                        {activeRunSource === "local-planner" ? (
+                          <>
+                            This run makes no network request: the goal,
+                            preview, observations, and progress stay on this
+                            device. A fresh visual preview always requires
+                            fresh review. This does not grant edit, region,
+                            treatment, or UI authority.
+                          </>
+                        ) : (
+                          <>
+                            Until a new exact preview is prepared, the goal is
+                            edited, you Stop, or this run ends, later turns may
+                            send the displayed goal, provider-safe
+                            observations, and sanitized progress receipts. If
+                            you type mid-run feedback on a proposal, your typed
+                            feedback text leaves the device to Gemini within
+                            this consented segment and consumes one turn. A
+                            fresh visual preview always requires fresh consent.
+                            This does not grant edit, region, treatment, or UI
+                            authority.
+                          </>
+                        )}
                       </p>
                     </>
                   ) : (
@@ -5050,8 +5274,12 @@ export function AgentRunWorkspace({
                       id="agent-run-run-detail"
                     >
                       {pendingProposalReview
-                        ? "Review the exact proposal above. Approve or revise it there before this Gemini turn can continue."
-                        : "After preview-transfer consent, Agent Run presents each proposed mutation for explicit local approval. An approved reversible edit then pauses at Applied — Review Result."}
+                        ? activeRunSource === "local-planner"
+                          ? "Review the exact proposal above. Approve or revise it there before this local planner turn can continue."
+                          : "Review the exact proposal above. Approve or revise it there before this Gemini turn can continue."
+                        : activeRunSource === "local-planner"
+                          ? "After the local review above, Agent Run presents each proposed mutation for explicit local approval. An approved reversible edit then pauses at Applied — Review Result."
+                          : "After preview-transfer consent, Agent Run presents each proposed mutation for explicit local approval. An approved reversible edit then pauses at Applied — Review Result."}
                     </p>
                   ) : null}
                   <div
