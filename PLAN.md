@@ -5837,7 +5837,7 @@ to the orchestrator was honored, but the orchestrator pass itself never ran — 
 CHANGELOG entry, and the README test-count refresh were backfilled at IMP16 planning time. The
 README count regenerates from the next full-suite run (IMP16 Lane A gate).
 
-## IMP16 — Editor feature round: brushes, selection, transform, vector, photo merges (2026-08-05)  ✅ A–D, F · ⏸️ E deferred
+## IMP16 — Editor feature round: brushes, selection, transform, vector, photo merges (2026-08-05)  ✅ ALL SIX LANES
 
 **Round closeout note:** mid-round owner directives reshaped execution — Codex was retired after
 Lane B (Opus agents implemented C/F/D), Lanes C∥F∥D ran in parallel (F/D in worktrees, merged
@@ -5946,11 +5946,23 @@ between lanes; order A → B → C → F → D → E):
   byte-identity pinned via exact uniform-sequence + exact-equality math tests. **Homography GLSL
   browser-unverified** (owner directive) — the owner's visual pass covers quad + mask + style +
   clipping + selection.
-- ⏸️ **E — `imp16-e-vector-paths.md` — DEFERRED, not started.** The owner ended the round after
-  C/F/D merged ("end all tasks"). The spec is complete, committed, and current against post-D
-  `main`; it remains the next lane whenever the owner resumes. Vector sidecar on raster layers
-  (text-layer pattern; no new LayerType, compositor untouched): E1 model + Path2D rasterizer +
-  Shape tool; E2 Pen tool + Path to Selection + Rasterize. Inherits D's quad transform.
+- ✅ **E — `imp16-e-vector-paths.md`** (2026-08-05, resumed by owner request and fast-tracked as
+  TWO PARALLEL Opus agents against a pinned interface contract — core half in worktree `imp16-e1`
+  (model/rasterizer/store/serialization, 22 min), UI half in `imp16-e2` (both tools + panels/
+  menus/docs/canaries) with compile-sufficient stubs; merged `92a9995` under the ownership rule
+  "core files: core wins wholesale; UI files: UI wins", with a hand-combined `editorStore.ts`
+  (core's five validated actions + UI's tool-option defaults; optional-layerId adapted; duplicate
+  stub helpers excised). Shipped: `Layer.vector` sidecar, `VectorContent` model with
+  all-or-nothing validation, Path2D rasterizer + adaptive bezier flattening, Shape tool
+  (`Shift+P`: rect/ellipse/line/polygon 3-12, Shift-constrain, fill-only default) and Pen tool
+  (`P`: corner/smooth anchors, close-at-first-anchor, Enter/Escape/Backspace), Properties
+  VectorSection, Rasterize Vector Layer + Vector Path to Selection commands, additive `.gimpshop`
+  field, ORA/PSD `vector-rasterized-on-export` warnings, +4 pin rows (catalog 401). Recorded
+  E2-floor deviation: committed-path anchor EDITING (move/Alt-drag) and append-subpath did not
+  ship — pen creates, overlays render read-only. All lane tests + 2 canaries written but
+  NEVER EXECUTED and both GLSL-free halves never browser-run (owner no-test/no-server
+  directives); typecheck-only verification at every step. The owner's end-of-day checklist
+  above now also covers the two vector canaries and the vector unit suites.
 
 **Ordering rationale:** A→B→C share the paint/keymap/toolbar surface (each rebases on the last);
 F is independent but serialized to honor the one-checkout rule; D rewrites the transform
