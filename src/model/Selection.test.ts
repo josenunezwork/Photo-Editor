@@ -413,6 +413,102 @@ describe('rasterizePolygon', () => {
     const sel = rasterizePolygon(poly, { width: 5, height: 5, antialias: false });
     expect(sel.bounds).toEqual({ x: 1, y: 1, w: 2, h: 2 });
   });
+
+  // The scanline fill replaced a per-pixel point-in-polygon sweep (O(W·H·N)).
+  // This pins the two as bit-identical so the rewrite can never drift.
+  describe('scanline fill equals the per-sample point-in-polygon rule', () => {
+    const AA_SAMPLES = [
+      { x: 0.25, y: 0.25 },
+      { x: 0.75, y: 0.25 },
+      { x: 0.25, y: 0.75 },
+      { x: 0.75, y: 0.75 },
+    ];
+
+    const pointInPolygon = (x: number, y: number, points: readonly { x: number; y: number }[]): boolean => {
+      let inside = false;
+      let previous = points.length - 1;
+
+      for (let current = 0; current < points.length; current += 1) {
+        const a = points[current]!;
+        const b = points[previous]!;
+
+        if ((a.y > y) !== (b.y > y) && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) {
+          inside = !inside;
+        }
+
+        previous = current;
+      }
+
+      return inside;
+    };
+
+    const reference = (
+      points: readonly { x: number; y: number }[],
+      width: number,
+      height: number,
+      antialias: boolean,
+    ): Float32Array => {
+      const data = new Float32Array(width * height);
+      const samples = antialias ? AA_SAMPLES : [{ x: 0.5, y: 0.5 }];
+
+      for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < width; x += 1) {
+          let inside = 0;
+
+          for (const sample of samples) {
+            if (pointInPolygon(x + sample.x, y + sample.y, points)) {
+              inside += 1;
+            }
+          }
+
+          data[y * width + x] = inside / samples.length;
+        }
+      }
+
+      return data;
+    };
+
+    const cases: Array<[string, { x: number; y: number }[]]> = [
+      ['triangle', [{ x: 1.3, y: 0.7 }, { x: 14.2, y: 3.4 }, { x: 5.5, y: 15.1 }]],
+      ['concave "C"', [
+        { x: 1, y: 1 }, { x: 15, y: 1 }, { x: 15, y: 4 }, { x: 4, y: 4 },
+        { x: 4, y: 12 }, { x: 15, y: 12 }, { x: 15, y: 15 }, { x: 1, y: 15 },
+      ]],
+      ['self-intersecting bowtie', [{ x: 1, y: 1 }, { x: 15, y: 15 }, { x: 15, y: 1 }, { x: 1, y: 15 }]],
+      ['clipped past the canvas edges', [{ x: -8, y: -3 }, { x: 22, y: 2 }, { x: 9, y: 24 }]],
+      ['axis-aligned integer rect', [{ x: 3, y: 2 }, { x: 11, y: 2 }, { x: 11, y: 13 }, { x: 3, y: 13 }]],
+      ['degenerate horizontal edges', [
+        { x: 2, y: 5 }, { x: 12, y: 5 }, { x: 12, y: 5 }, { x: 12, y: 9 }, { x: 2, y: 9 },
+      ]],
+    ];
+
+    for (const [name, polygon] of cases) {
+      for (const antialias of [false, true]) {
+        it(`${name} (antialias ${antialias ? 'on' : 'off'})`, () => {
+          const actual = rasterizePolygon(polygon, { width: 16, height: 16, antialias });
+          expect(Array.from(actual.data)).toEqual(Array.from(reference(polygon, 16, 16, antialias)));
+        });
+      }
+    }
+
+    it('agrees on 20 pseudo-random polygons', () => {
+      let seed = 987654321;
+      const random = () => {
+        seed = (seed * 1103515245 + 12345) % 2147483648;
+        return seed / 2147483648;
+      };
+
+      for (let round = 0; round < 20; round += 1) {
+        const vertices = 3 + Math.floor(random() * 8);
+        const polygon = Array.from({ length: vertices }, () => ({
+          x: random() * 24 - 4,
+          y: random() * 24 - 4,
+        }));
+        const actual = rasterizePolygon(polygon, { width: 16, height: 16, antialias: true });
+        expect(Array.from(actual.data), `round ${round}`).toEqual(Array.from(reference(polygon, 16, 16, true)));
+      }
+    });
+  });
 });
 
 describe('featherSelection', () => {
