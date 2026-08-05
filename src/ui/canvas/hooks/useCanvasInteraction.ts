@@ -2834,7 +2834,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const corners = transformCorners(layer);
       const handle = hitTransformHandle(corners, docPoint, viewport.zoom);
 
-      if (!handle) {
+      // No handle under the pointer: keep the pre-quad behavior of rubber-banding
+      // the layer box from a click anywhere. On a quad layer the box is superseded,
+      // so that drag would be a silent no-op — do nothing instead.
+      if (!handle && layer.quad) {
         event.preventDefault();
         return;
       }
@@ -2844,7 +2847,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       // Corner and edge handles drive the non-destructive quad (ADR 0012). On a
       // layer that already has one, body drags translate it and the rotate arcs
       // spin it, because offset/size/rotation are superseded while a quad exists.
-      if (handle.kind === 'corner' || handle.kind === 'edge' || (layer.quad && handle.kind !== 'rotate')) {
+      if (handle && (handle.kind === 'corner' || handle.kind === 'edge' || (layer.quad && handle.kind !== 'rotate'))) {
         setInteraction({
           type: 'transform',
           mode: handle.kind === 'body' ? 'quad-move' : handle.kind,
@@ -2864,7 +2867,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
 
-      const rotate = handle.kind === 'rotate';
+      const rotate = handle?.kind === 'rotate';
       const start = rotate ? docPoint : { x: layer.offset.x, y: layer.offset.y };
 
       setInteraction({
@@ -2875,7 +2878,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         start,
         current: docPoint,
         // A quad layer's rotate arc spins its corners instead of the scalar angle.
-        ...(rotate && layer.quad ? { startCorners: corners, corners, handleIndex: handle.index } : {}),
+        ...(rotate && layer.quad ? { startCorners: corners, corners, handleIndex: handle?.index ?? 0 } : {}),
         rect: rotate
           ? rect
           : {
