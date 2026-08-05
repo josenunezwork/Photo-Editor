@@ -10,6 +10,7 @@ export type ToolId =
   | 'transform'
   | 'marquee'
   | 'lasso'
+  | 'magneticLasso'
   | 'wand'
   | 'crop'
   | 'brush'
@@ -126,6 +127,8 @@ export interface ToolOptionsState {
   marqueeFixedWidth: number;
   marqueeFixedHeight: number;
   lassoMode: LassoMode;
+  magneticContrast: number;
+  magneticSampleMerged: boolean;
   featherRadius: number;
   wandThreshold: number;
   wandCriterion: SelectCriterion;

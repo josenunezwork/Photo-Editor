@@ -159,10 +159,34 @@ interface LassoInteraction {
   preview?: PointShape;
 }
 
+/**
+ * Magnetic lasso (Intelligent Scissors). `segments[i]` is the committed
+ * least-cost boundary from `anchors[i]` to `anchors[i + 1]`, so removing the
+ * last anchor is a pop of both arrays. `livePath` is the presentation-only
+ * preview from the last anchor to the cursor — it becomes a segment only when
+ * an anchor lands, and `document.selection` is untouched until the boundary
+ * closes.
+ */
+export interface MagneticLassoInteraction {
+  type: 'magneticLasso';
+  anchors: PointShape[];
+  segments: PointShape[][];
+  livePath: PointShape[];
+  /** True while the live path is the straight-line fallback for an over-budget region. */
+  livePathFallback: boolean;
+  cursor: PointShape | null;
+}
+
 interface GradientInteraction {
   type: 'gradient';
   start: LocalPoint;
   current: LocalPoint;
 }
 
-export type CanvasInteraction = RectInteraction | TransformInteraction | LassoInteraction | GradientInteraction | null;
+export type CanvasInteraction =
+  | RectInteraction
+  | TransformInteraction
+  | LassoInteraction
+  | MagneticLassoInteraction
+  | GradientInteraction
+  | null;

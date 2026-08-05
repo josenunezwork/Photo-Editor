@@ -28,6 +28,7 @@ const TOOL_IDS = [
   'transform',
   'marquee',
   'lasso',
+  'magneticLasso',
   'wand',
   'crop',
   'brush',
@@ -113,6 +114,7 @@ describe('TOOL_SHORTCUTS', () => {
     expect(TOOL_SHORTCUTS.transform).toBe('Cmd+T');
     expect(TOOL_SHORTCUTS.marquee).toBe('M');
     expect(TOOL_SHORTCUTS.lasso).toBe('L');
+    expect(TOOL_SHORTCUTS.magneticLasso).toBe('Shift+W');
     expect(TOOL_SHORTCUTS.gradient).toBe('G');
     expect(TOOL_SHORTCUTS.bucket).toBe('Shift+G');
     expect(TOOL_SHORTCUTS.clone).toBe('S');
@@ -128,7 +130,7 @@ describe('TOOL_SHORTCUTS', () => {
   it('dispatches every non-command tool shortcut through toolForKey', () => {
     const expected = [
       ['v', false, 'move'], ['m', false, 'marquee'], ['l', false, 'lasso'], ['l', true, 'liquify'],
-      ['w', false, 'wand'], ['c', false, 'crop'], ['b', false, 'brush'], ['n', false, 'pencil'],
+      ['w', false, 'wand'], ['w', true, 'magneticLasso'], ['c', false, 'crop'], ['b', false, 'brush'], ['n', false, 'pencil'],
       ['e', false, 'eraser'], ['g', false, 'gradient'], ['g', true, 'bucket'], ['s', false, 'clone'],
       ['j', false, 'heal'], ['o', false, 'dodgeBurn'], ['o', true, 'sponge'], ['u', true, 'blurSharpen'],
       ['u', false, 'smudge'], ['i', false, 'picker'], ['z', false, 'zoom'], ['h', false, 'hand'],
@@ -301,7 +303,7 @@ describe('shortcut search helpers', () => {
   it('counts visible shortcut rows', () => {
     const tools = filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, 'Tools');
 
-    expect(countShortcutRows(tools)).toBe(22);
+    expect(countShortcutRows(tools)).toBe(23);
     expect(countShortcutRows([])).toBe(0);
   });
 

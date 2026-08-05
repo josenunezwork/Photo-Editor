@@ -473,6 +473,8 @@ const DEFAULT_TOOL_OPTIONS: ToolOptionsState = {
   marqueeFixedWidth: 200,
   marqueeFixedHeight: 200,
   lassoMode: 'freehand',
+  magneticContrast: 50,
+  magneticSampleMerged: true,
   featherRadius: 0,
   wandThreshold: 15,
   wandCriterion: 'composite',

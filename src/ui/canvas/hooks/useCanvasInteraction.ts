@@ -51,6 +51,7 @@ import {
   rasterizeEllipse,
   rasterizePolygon,
   rasterizeRectangle,
+  type PointShape,
   type Selection,
   type RectShape,
 } from '@/model/Selection';
@@ -86,6 +87,18 @@ import {
   type WandPreviewRequest,
   type WandPreviewScheduler,
 } from '@/tools/select/fuzzy';
+import {
+  DEFAULT_DECIMATION_TOLERANCE,
+  buildCostMap,
+  computeLivewireField,
+  decimatePath,
+  livewireRegion,
+  regionContainsPoint,
+  regionExceedsBudget,
+  traceLivewirePath,
+  type LivewireField,
+  type LivewireRegion,
+} from '@/tools/select/livewire';
 
 import type { OpenImageFileOptions, ToastAction, ToastTone } from '../CanvasActionsContext';
 import {
@@ -118,6 +131,7 @@ import type {
   InlineTextEditState,
   LayerPickerState,
   LiquifySession,
+  MagneticLassoInteraction,
   MoveSession,
   PanState,
   PinchGesture,
@@ -128,6 +142,8 @@ import type {
 
 type EditorState = ReturnType<typeof useEditorStore.getState>;
 const RULER_TOP_HEIGHT = 24;
+/** Click radius (document px) that closes a magnetic-lasso boundary on its first anchor. */
+const MAGNETIC_CLOSE_RADIUS = 4;
 const RULER_LEFT_WIDTH = 28;
 
 export interface CanvasKeyboardInteractionPorts {
@@ -406,6 +422,59 @@ interface CachedWandPreview {
   readonly dedupePoint: LocalPoint;
   readonly key: string;
   readonly selection: Selection;
+}
+
+/**
+ * One magnetic-lasso gesture's cached pixel source and livewire wavefront.
+ * The pixels are read once per gesture (not per anchor), and the wavefront is
+ * rebuilt only when a new anchor lands or the cursor leaves the solved region
+ * — see GIMP_ALGORITHMS.md §5.9.4.
+ */
+interface MagneticLivewireSession {
+  /** Document revision + sampling options the cached pixels belong to. */
+  readonly key: string;
+  readonly pixels: ExportPixelBuffer;
+  readonly space: 'document' | 'layer';
+  readonly layer: Layer | null;
+  anchor: LocalPoint | null;
+  region: LivewireRegion | null;
+  field: LivewireField | null;
+  /** Set when the last region exceeded the solver budget. */
+  overBudget: boolean;
+}
+
+interface MagneticPathRequest extends WandPreviewRequest {
+  /** Anchor the live path is traced from; part of the scheduler dedupe key. */
+  readonly anchor: LocalPoint;
+}
+
+interface MagneticPathResult {
+  readonly cursor: LocalPoint;
+  readonly fallback: boolean;
+  readonly path: PointShape[];
+}
+
+function magneticSegmentEndsClose(a: PointShape | undefined, b: PointShape | undefined): boolean {
+  return Boolean(a && b && Math.hypot(a.x - b.x, a.y - b.y) <= MAGNETIC_CLOSE_RADIUS);
+}
+
+/** Drops the duplicate joint vertices where consecutive traced segments meet. */
+function joinMagneticSegments(segments: readonly PointShape[][]): PointShape[] {
+  const joined: PointShape[] = [];
+
+  for (const segment of segments) {
+    for (const point of segment) {
+      const previous = joined[joined.length - 1];
+
+      if (previous && previous.x === point.x && previous.y === point.y) {
+        continue;
+      }
+
+      joined.push(point);
+    }
+  }
+
+  return joined;
 }
 
 function coverageEffectForTool(tool: EditorState['activeTool'], options: EditorState['toolOptions']): PaintCoverageEffect | undefined {
@@ -2031,6 +2100,229 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     [applySelection, clearWandPreview, computeWandSelectionAt, toolOptions.selectionMode],
   );
 
+  // --- Magnetic lasso (Intelligent Scissors, GIMP_ALGORITHMS.md 5.9) -------
+
+  const magneticSessionRef = useRef<MagneticLivewireSession | null>(null);
+  const magneticSchedulerRef = useRef<WandPreviewScheduler<MagneticPathRequest> | null>(null);
+  const magneticSourceKey = useMemo(() => [
+    document?.id ?? 'no-document',
+    document?.revision ?? -1,
+    document?.activeLayerId ?? 'no-layer',
+    toolOptions.magneticSampleMerged,
+    toolOptions.magneticContrast,
+  ].join(':'), [
+    document?.activeLayerId,
+    document?.id,
+    document?.revision,
+    toolOptions.magneticContrast,
+    toolOptions.magneticSampleMerged,
+  ]);
+
+  const releaseMagneticSession = useCallback(() => {
+    magneticSessionRef.current = null;
+    magneticSchedulerRef.current?.clear();
+  }, []);
+
+  /**
+   * Reads (and caches for the gesture) the pixels the cost map is built from.
+   * A readback is expensive, so it happens once per gesture rather than once
+   * per anchor; the key covers every input that could invalidate it.
+   */
+  const magneticSession = useCallback((): MagneticLivewireSession | null => {
+    const existing = magneticSessionRef.current;
+
+    if (existing && existing.key === magneticSourceKey) {
+      return existing;
+    }
+
+    const compositor = compositorRef.current;
+    const currentDocument = useEditorStore.getState().document;
+
+    if (!compositor || !currentDocument) {
+      return null;
+    }
+
+    if (toolOptions.magneticSampleMerged) {
+      const pixels = compositor.readCompositePixelsSrgb(currentDocument);
+
+      if (!pixels) {
+        return null;
+      }
+
+      const session: MagneticLivewireSession = {
+        anchor: null,
+        field: null,
+        key: magneticSourceKey,
+        layer: null,
+        overBudget: false,
+        pixels,
+        region: null,
+        space: 'document',
+      };
+      magneticSessionRef.current = session;
+      return session;
+    }
+
+    const layer = activeRasterLayer(currentDocument);
+    const pixels = layer ? compositor.readLayerPixelsSrgb(layer) : null;
+
+    if (!layer || !pixels) {
+      return null;
+    }
+
+    const session: MagneticLivewireSession = {
+      anchor: null,
+      field: null,
+      key: magneticSourceKey,
+      layer,
+      overBudget: false,
+      pixels,
+      region: null,
+      space: 'layer',
+    };
+    magneticSessionRef.current = session;
+    return session;
+  }, [activeRasterLayer, compositorRef, magneticSourceKey, toolOptions.magneticSampleMerged]);
+
+  /**
+   * Least-cost boundary from `anchor` to `target`, both in document space.
+   * Returns `null` when no magnetic path is available (no pixel source, the
+   * region exceeds the solver budget, or the wavefront never reached the
+   * cursor); the caller then draws a straight segment.
+   */
+  const solveMagneticPath = useCallback((anchor: LocalPoint, target: LocalPoint): PointShape[] | null => {
+    const session = magneticSession();
+
+    if (!session) {
+      return null;
+    }
+
+    const bounds = { height: session.pixels.height, width: session.pixels.width };
+    const toSource = (point: LocalPoint): LocalPoint => (
+      session.space === 'layer' && session.layer ? documentToSourcePoint(session.layer, point) : point
+    );
+    const toDocument = (point: PointShape): PointShape => (
+      session.space === 'layer' && session.layer ? sourceToDocumentPoint(session.layer, point) : point
+    );
+    const seedSource = toSource(anchor);
+    const targetSource = toSource(target);
+    const insideSource = (point: LocalPoint) => (
+      point.x >= 0 && point.y >= 0 && point.x < bounds.width && point.y < bounds.height
+    );
+
+    if (!insideSource(seedSource) || !insideSource(targetSource)) {
+      return null;
+    }
+
+    const anchorMoved = !session.anchor || session.anchor.x !== anchor.x || session.anchor.y !== anchor.y;
+    const outsideRegion = !session.region || !regionContainsPoint(session.region, targetSource);
+
+    if (anchorMoved || outsideRegion || (!session.field && !session.overBudget)) {
+      const region = livewireRegion(seedSource, targetSource, bounds);
+      session.anchor = anchor;
+      session.region = region;
+
+      if (regionExceedsBudget(region)) {
+        session.field = null;
+        session.overBudget = true;
+        return null;
+      }
+
+      session.overBudget = false;
+      session.field = computeLivewireField(
+        buildCostMap(session.pixels, region, { contrast: toolOptions.magneticContrast }),
+        seedSource,
+      );
+    }
+
+    if (!session.field) {
+      return null;
+    }
+
+    const traced = traceLivewirePath(session.field, targetSource);
+    return traced.length > 0 ? traced.map(toDocument) : null;
+  }, [magneticSession, toolOptions.magneticContrast]);
+  const solveMagneticPathRef = useRef(solveMagneticPath);
+  solveMagneticPathRef.current = solveMagneticPath;
+
+  useEffect(() => {
+    const scheduler = createWandPreviewScheduler<MagneticPathRequest, MagneticPathResult>({
+      cancelFrame: (frame) => window.cancelAnimationFrame(frame),
+      compute: (request) => {
+        const path = solveMagneticPathRef.current(request.anchor, request.point);
+        return {
+          cursor: request.point,
+          fallback: path === null,
+          path: path ?? [request.anchor, request.point],
+        };
+      },
+      publish: (result) => {
+        setInteraction((current) => current?.type === 'magneticLasso'
+          ? { ...current, cursor: result.cursor, livePath: result.path, livePathFallback: result.fallback }
+          : current);
+      },
+      requestFrame: (callback) => window.requestAnimationFrame(callback),
+    });
+    magneticSchedulerRef.current = scheduler;
+
+    return () => {
+      scheduler.dispose();
+      if (magneticSchedulerRef.current === scheduler) {
+        magneticSchedulerRef.current = null;
+      }
+    };
+  }, [setInteraction]);
+
+  // Switching tools or documents abandons an unfinished boundary rather than
+  // leaving stale anchors floating over unrelated pixels.
+  useEffect(() => {
+    if (activeTool === 'magneticLasso' && document) {
+      return;
+    }
+
+    releaseMagneticSession();
+    setInteraction((current) => (current?.type === 'magneticLasso' ? null : current));
+  }, [activeTool, document?.id, releaseMagneticSession, setInteraction]);
+
+  const requestMagneticPath = useCallback((anchor: LocalPoint, cursor: LocalPoint) => {
+    magneticSchedulerRef.current?.request({
+      anchor,
+      dedupePoint: cursor,
+      key: magneticSourceKey + '@' + anchor.x.toString() + '@' + anchor.y.toString(),
+      point: cursor,
+    });
+  }, [magneticSourceKey]);
+
+  const commitMagneticLasso = useCallback((session: MagneticLassoInteraction) => {
+    const currentDocument = useEditorStore.getState().document;
+    const first = session.anchors[0];
+    const last = session.anchors[session.anchors.length - 1];
+
+    if (currentDocument && first && last) {
+      const closing = magneticSegmentEndsClose(first, last)
+        ? [last, first]
+        : solveMagneticPathRef.current(last, first) ?? [last, first];
+      const boundary = joinMagneticSegments([...session.segments, closing]);
+      const points = decimatePath(boundary, DEFAULT_DECIMATION_TOLERANCE);
+
+      if (points.length >= 3) {
+        const selection = rasterizePolygon(points, {
+          width: currentDocument.width,
+          height: currentDocument.height,
+          antialias: true,
+        });
+        applySelection(
+          applyFeatherRadius(selection, toolOptions.featherRadius, true),
+          toolOptions.selectionMode,
+          'Magnetic lasso select',
+        );
+      }
+    }
+
+    setInteraction(null);
+    releaseMagneticSession();
+  }, [applySelection, releaseMagneticSession, setInteraction, toolOptions.featherRadius, toolOptions.selectionMode]);
+
   const runPicker = useCallback(
     (docPoint: LocalPoint, background: boolean) => {
       const compositor = compositorRef.current;
@@ -2729,6 +3021,58 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
 
+    if (activeTool === 'magneticLasso') {
+      const anchor = {
+        x: Math.min(document.width - 1, Math.max(0, docPoint.x)),
+        y: Math.min(document.height - 1, Math.max(0, docPoint.y)),
+      };
+      const existing = interaction?.type === 'magneticLasso' ? interaction : null;
+
+      if (!existing) {
+        releaseMagneticSession();
+        setInteraction({
+          anchors: [anchor],
+          cursor: anchor,
+          livePath: [],
+          livePathFallback: false,
+          segments: [],
+          type: 'magneticLasso',
+        });
+      } else {
+        const first = existing.anchors[0];
+        const closesLoop = existing.anchors.length >= 2
+          && (event.detail >= 2 || magneticSegmentEndsClose(first, anchor));
+
+        if (closesLoop) {
+          commitMagneticLasso(existing);
+        } else {
+          const last = existing.anchors[existing.anchors.length - 1];
+          // The frozen segment is the live path when it already ends on this
+          // click, so a committed boundary always matches what was previewed.
+          const previewed = existing.livePath;
+          const previewMatches = !existing.livePathFallback
+            && magneticSegmentEndsClose(previewed[0], last)
+            && magneticSegmentEndsClose(previewed[previewed.length - 1], anchor);
+          const segment = previewMatches
+            ? previewed
+            : last ? solveMagneticPath(last, anchor) ?? [last, anchor] : [anchor];
+
+          setInteraction({
+            ...existing,
+            anchors: [...existing.anchors, anchor],
+            cursor: anchor,
+            livePath: [],
+            livePathFallback: false,
+            segments: [...existing.segments, segment],
+          });
+        }
+      }
+
+      event.currentTarget.setPointerCapture(event.pointerId);
+      event.preventDefault();
+      return;
+    }
+
     if (activeTool === 'gradient') {
       setInteraction({ type: 'gradient', start: docPoint, current: docPoint });
       event.currentTarget.setPointerCapture(event.pointerId);
@@ -3000,6 +3344,23 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         current: docPoint,
         rect: normalizedRect(interaction.start, docPoint, event.shiftKey, false),
       });
+      event.preventDefault();
+      return;
+    }
+
+    if (interaction?.type === 'magneticLasso') {
+      const anchor = interaction.anchors[interaction.anchors.length - 1];
+
+      if (anchor && document) {
+        // Presentation only: the scheduler publishes a new live path on a
+        // trailing frame, so no state churns per move and document.selection
+        // is untouched until the boundary closes.
+        requestMagneticPath(anchor, {
+          x: Math.min(document.width - 1, Math.max(0, docPoint.x)),
+          y: Math.min(document.height - 1, Math.max(0, docPoint.y)),
+        });
+      }
+
       event.preventDefault();
       return;
     }
@@ -3283,6 +3644,39 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         }
       }
 
+      if (interaction?.type === 'magneticLasso') {
+        if (event.key === 'Escape') {
+          setInteraction(null);
+          releaseMagneticSession();
+          event.preventDefault();
+          return;
+        }
+
+        if (event.key === 'Enter') {
+          commitMagneticLasso(interaction);
+          event.preventDefault();
+          return;
+        }
+
+        if (event.key === 'Backspace' || event.key === 'Delete') {
+          if (interaction.anchors.length <= 1) {
+            setInteraction(null);
+            releaseMagneticSession();
+          } else {
+            setInteraction({
+              ...interaction,
+              anchors: interaction.anchors.slice(0, -1),
+              livePath: [],
+              livePathFallback: false,
+              segments: interaction.segments.slice(0, -1),
+            });
+          }
+
+          event.preventDefault();
+          return;
+        }
+      }
+
       if (event.key === 'Escape' && (interaction?.type === 'crop' || interaction?.type === 'transform' || interaction?.type === 'lasso')) {
         if (interaction.type === 'transform' && interaction.mode === 'rotate') {
           previewDocument(interaction.before);
@@ -3374,7 +3768,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTool, applySelection, clearWandPreview, commitCrop, commitDocumentChange, commitRotation, commitTransform, deleteGuide, interaction, layerPicker, moveGuide, previewDocument, selectedGuideId, toolOptions.featherRadius, toolOptions.selectionMode]);
+  }, [activeTool, applySelection, clearWandPreview, commitCrop, commitDocumentChange, commitMagneticLasso, commitRotation, commitTransform, deleteGuide, interaction, layerPicker, moveGuide, previewDocument, releaseMagneticSession, selectedGuideId, setInteraction, toolOptions.featherRadius, toolOptions.selectionMode]);
 
   const onWheel = (event: WheelEvent<HTMLElement>) => {
     if (!document) {
@@ -3405,7 +3799,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
               ? 'cursor-zoom-tool'
               : activeTool === 'picker'
                 ? 'cursor-picker-tool'
-                : activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' || activeTool === 'clone' || activeTool === 'heal' || activeTool === 'dodgeBurn' || activeTool === 'sponge' || activeTool === 'blurSharpen' || activeTool === 'smudge' || activeTool === 'liquify' || activeTool === 'marquee' || activeTool === 'lasso' || activeTool === 'wand' || activeTool === 'crop' || activeTool === 'gradient' || activeTool === 'bucket'
+                : activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' || activeTool === 'clone' || activeTool === 'heal' || activeTool === 'dodgeBurn' || activeTool === 'sponge' || activeTool === 'blurSharpen' || activeTool === 'smudge' || activeTool === 'liquify' || activeTool === 'marquee' || activeTool === 'lasso' || activeTool === 'magneticLasso' || activeTool === 'wand' || activeTool === 'crop' || activeTool === 'gradient' || activeTool === 'bucket'
                   ? 'cursor-crosshair'
                   : 'cursor-default';
   const clearPointerCursor = useCallback(() => {
