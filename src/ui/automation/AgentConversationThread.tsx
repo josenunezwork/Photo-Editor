@@ -34,6 +34,11 @@ export interface AgentConversationThreadActions {
 }
 export interface AgentConversationThreadProps extends AgentConversationThreadActions {
   readonly conversation: AgentConversationInputV1;
+  /**
+   * Optional focus-registry binder for the reject-with-feedback field, so a
+   * host can hand keyboard focus to it. Presentation only.
+   */
+  readonly feedbackFieldRef?: (node: HTMLTextAreaElement | null) => void;
   readonly focusInitialAction?: boolean;
   /** Enum-driven local rejection copy from the host's feedback policy check. */
   readonly feedbackNotice?: string | null;
@@ -46,7 +51,7 @@ export interface AgentConversationThreadProps extends AgentConversationThreadAct
 }
 
 /** A responsive transcript of local, reviewable facts; no provider transcript enters this component. */
-export function AgentConversationThread({ conversation, focusInitialAction = false, onApprove, onRevise, onStop, onKeepResult, onRevert, onUndo, onContinueFreshSegment, onSendFeedback, feedbackNotice = null, milestoneDiff = null }: AgentConversationThreadProps) {
+export function AgentConversationThread({ conversation, feedbackFieldRef, focusInitialAction = false, onApprove, onRevise, onStop, onKeepResult, onRevert, onUndo, onContinueFreshSegment, onSendFeedback, feedbackNotice = null, milestoneDiff = null }: AgentConversationThreadProps) {
   const titleId = useId();
   const feedbackId = useId();
   const approveRef = useRef<HTMLButtonElement | null>(null);
@@ -72,7 +77,7 @@ export function AgentConversationThread({ conversation, focusInitialAction = fal
     {view.actions.approve && onSendFeedback ? <div className="mt-3 rounded border border-border bg-input p-2">
       <label className="block text-[11px] font-medium text-primary" htmlFor={feedbackId}>Reject with feedback</label>
       <p className="mt-0.5 text-[10px] leading-4 text-muted">Steers the next Gemini turn instead of starting over. Your typed feedback text leaves the device to Gemini within this consented segment. It consumes one turn and grants no edit authority.</p>
-      <textarea className="focus-ring mt-1 h-16 w-full resize-none rounded border border-border bg-panel p-2 text-[12px] leading-4 text-primary outline-none placeholder:text-muted" id={feedbackId} maxLength={MAX_AGENT_OPERATOR_FEEDBACK_CHARS} onChange={(event) => setFeedbackText(event.currentTarget.value)} placeholder="Describe what to change about this proposal" value={feedbackText} />
+      <textarea className="focus-ring mt-1 h-16 w-full resize-none rounded border border-border bg-panel p-2 text-[12px] leading-4 text-primary outline-none placeholder:text-muted" id={feedbackId} maxLength={MAX_AGENT_OPERATOR_FEEDBACK_CHARS} onChange={(event) => setFeedbackText(event.currentTarget.value)} placeholder="Describe what to change about this proposal" ref={feedbackFieldRef} value={feedbackText} />
       <button className="focus-ring mt-1 min-h-11 rounded border border-border bg-panel-raised px-3 text-[12px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45" disabled={!feedbackText.trim()} onClick={() => onSendFeedback(feedbackText)} type="button">Send Feedback &amp; Continue</button>
       {feedbackNotice ? <p className="mt-1 text-[11px] leading-4 text-yellow-100" role="status">{feedbackNotice}</p> : null}
     </div> : null}
