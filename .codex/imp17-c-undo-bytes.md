@@ -129,4 +129,21 @@ full-size framebuffer per layer with an enabled effect — raster at source size
 size), clamped to the cache budget, because the estimator is a pure function of a captured session
 and background tabs have no compositor handle.
 
-### D9. Work item 5 (history depth/memory preference) — skipped, per the spec.
+### D9. Pre-existing defect found while re-verifying the reference implementation — NOT fixed here
+The shipped tile-diff **paint** path (`useCanvasInteraction` ~1252-1312, the drop-in template for
+this lane) captures its "before" tiles from the gesture backup and its "after" tiles from the live
+drawable. For a **mask** target those two resources have different storage: `createMaskTexture`
+allocates `RGBA8` (ResourceManager:133-149) while `copyMask` → `copyMaskTexture` → `createLayerTexture`
+allocates at `formats.internalFormat`, i.e. `RGBA16F` (ResourceManager:73-89). The pair therefore
+never prunes (`rawTextureTilesEqual` compares `storage` first), and undo calls
+`restoreDrawableTilesChecked` with `rgba16f-float32` tiles against an `rgba8` mask, where
+`assertValidRawTextureTiles` throws *"Raster tile history is incompatible with its restore target."*
+So **undoing a brush stroke made on a layer mask appears to throw** on the shipped path.
+
+Not fixed here: the paint commit site is outside this lane's owned surface, the real fix is in the
+mask-backup allocation (ResourceManager/Compositor), and it needs an executable regression test this
+round cannot run. This lane's new module is **fail-closed** against it — `planRegionTileHistoryFromRects`
+refuses any pair whose before/after storage or role disagree and falls back to the full-drawable
+snapshot — so bucket fill on a mask is safe. Flagged for the orchestrator as its own item.
+
+### D10. Work item 5 (history depth/memory preference) — skipped, per the spec.
