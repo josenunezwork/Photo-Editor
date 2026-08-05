@@ -38,6 +38,7 @@ import {
   searchAgentCapabilityStartersV1,
   type AgentCapabilityStarterV1,
 } from './agentCapabilityStarters';
+import { matchAgentLocalPlannerGoalV1 } from './agentLocalPlannerLexicon';
 import { safeAgentRunGoalTextV1 } from './agentRunProtocol';
 
 export const AGENT_GOAL_PREFLIGHT_VERSION = 'agent-goal-preflight-v1' as const;
@@ -88,6 +89,7 @@ export const AGENT_GOAL_PREFLIGHT_REASONS_V1 = Object.freeze([
   'goal-too-long',
   'unsupported-goal-text',
   'no-capability-match',
+  'local-planner-match',
   'model-directive-shape',
   'refused-operation',
 ] as const);
@@ -162,6 +164,8 @@ const REASON_GUIDANCE: Readonly<Record<AgentGoalPreflightReasonV1, string>> =
       'This text contains characters a goal cannot carry. Retype it as plain text.',
     'no-capability-match':
       'Nothing in the local capability catalog clearly matches this goal yet. Name the outcome and the thing it applies to, or start from one of the suggestions.',
+    'local-planner-match':
+      'The provider-free local planner recognizes this outcome and can propose one bounded edit for it on this device. This is a local guess, not a promise: the edit still waits for your preview, consent, and approval.',
     'model-directive-shape':
       'This reads as an instruction to the model rather than a goal. Describe the outcome you want; approvals, reviews, and consent stay yours either way.',
     'refused-operation':
@@ -180,6 +184,7 @@ const REASON_ADMISSIBILITY: Readonly<
   'goal-too-long': 'too-vague',
   'unsupported-goal-text': 'too-vague',
   'no-capability-match': 'too-vague',
+  'local-planner-match': 'likely-supported',
   'model-directive-shape': 'unsafe-shape',
   'refused-operation': 'unsafe-shape',
 });
@@ -528,6 +533,16 @@ export function inspectAgentGoalPreflightV1(
 
   const ranked = rankCatalog(options.catalog ?? AGENT_CAPABILITY_CATALOG_V1, tokenSet);
   if (ranked.length === 0) {
+    // The catalog is not the only thing this surface can act on. The
+    // provider-free local planner carries its own closed intent lexicon whose
+    // terms ("brighten", "warmer", …) are outcome words, not catalog titles,
+    // so a goal it can execute must never be reported as matching nothing —
+    // that would talk a person out of a goal the default run source handles.
+    // Only a definite `matched` counts: `ambiguous` and `unsafe-shape` stay
+    // vague/refused exactly as before.
+    if (matchAgentLocalPlannerGoalV1(analyzed.text).kind === 'matched') {
+      return preflight('local-planner-match', shared);
+    }
     return preflight('no-capability-match', {
       ...shared,
       starters: suggestedStarters(analyzed.text),
