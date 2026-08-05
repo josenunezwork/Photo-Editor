@@ -887,6 +887,8 @@ describe('selectionToolGuideText', () => {
     expect(selectionToolGuideText('marquee', {
       featherRadius: 12,
       lassoMode: 'freehand',
+      magneticContrast: 50,
+      magneticSampleMerged: true,
       marqueeAspectRatio: '16:9',
       marqueeFixedHeight: 200,
       marqueeFixedWidth: 200,
@@ -900,6 +902,8 @@ describe('selectionToolGuideText', () => {
     expect(selectionToolGuideText('marquee', {
       featherRadius: 0,
       lassoMode: 'freehand',
+      magneticContrast: 50,
+      magneticSampleMerged: true,
       marqueeAspectRatio: '16:9',
       marqueeFixedHeight: 320,
       marqueeFixedWidth: 480,
@@ -913,6 +917,8 @@ describe('selectionToolGuideText', () => {
     expect(selectionToolGuideText('lasso', {
       featherRadius: 0,
       lassoMode: 'polygon',
+      magneticContrast: 50,
+      magneticSampleMerged: true,
       marqueeAspectRatio: 'free',
       marqueeFixedHeight: 200,
       marqueeFixedWidth: 200,
@@ -922,10 +928,42 @@ describe('selectionToolGuideText', () => {
     })).toBe('Subtract · Polygon lasso · Hard edge');
   });
 
+  it('summarizes magnetic lasso edge contrast, edge source, and feathering', () => {
+    expect(selectionToolGuideText('magneticLasso', {
+      featherRadius: 3,
+      lassoMode: 'freehand',
+      magneticContrast: 65,
+      magneticSampleMerged: true,
+      marqueeAspectRatio: 'free',
+      marqueeFixedHeight: 200,
+      marqueeFixedWidth: 200,
+      marqueeShape: 'rectangle',
+      marqueeStyle: 'normal',
+      selectionMode: 'add',
+    })).toBe('Add · Edge contrast 65 · Merged · Feather 3 px');
+  });
+
+  it('names the active layer as the magnetic lasso edge source when sample-merged is off', () => {
+    expect(selectionToolGuideText('magneticLasso', {
+      featherRadius: 0,
+      lassoMode: 'freehand',
+      magneticContrast: 50,
+      magneticSampleMerged: false,
+      marqueeAspectRatio: 'free',
+      marqueeFixedHeight: 200,
+      marqueeFixedWidth: 200,
+      marqueeShape: 'rectangle',
+      marqueeStyle: 'normal',
+      selectionMode: 'replace',
+    })).toBe('New · Edge contrast 50 · Layer · Hard edge');
+  });
+
   it('returns null for selection tools with dedicated guidance', () => {
     expect(selectionToolGuideText('wand', {
       featherRadius: 0,
       lassoMode: 'freehand',
+      magneticContrast: 50,
+      magneticSampleMerged: true,
       marqueeAspectRatio: 'free',
       marqueeFixedHeight: 200,
       marqueeFixedWidth: 200,

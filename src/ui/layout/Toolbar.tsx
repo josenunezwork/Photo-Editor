@@ -12,6 +12,7 @@ import {
   Frame,
   Hand,
   Lasso,
+  Magnet,
   MousePointer2,
   Move,
   PaintBucket,
@@ -53,6 +54,7 @@ const toolIcons: Record<ToolId, LucideIcon> = {
   transform: Frame,
   marquee: SquareDashed,
   lasso: Lasso,
+  magneticLasso: Magnet,
   wand: WandSparkles,
   crop: Crop,
   brush: Brush,
@@ -78,6 +80,7 @@ const toolOrder: ToolId[] = [
   'transform',
   'marquee',
   'lasso',
+  'magneticLasso',
   'wand',
   'crop',
   'brush',
@@ -118,7 +121,7 @@ const essentialsToolIds: ToolId[] = [
   'hand',
 ];
 
-const moreToolIds: ToolId[] = ['lasso', 'wand', 'pencil', 'clone', 'heal', 'dodgeBurn', 'sponge', 'blurSharpen', 'smudge', 'liquify'];
+const moreToolIds: ToolId[] = ['lasso', 'magneticLasso', 'wand', 'pencil', 'clone', 'heal', 'dodgeBurn', 'sponge', 'blurSharpen', 'smudge', 'liquify'];
 const essentialsTools = essentialsToolIds.map((id) => ({ id, icon: toolIcons[id] }));
 const moreTools = moreToolIds.map((id) => ({ id, icon: toolIcons[id] }));
 

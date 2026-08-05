@@ -104,6 +104,10 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext): stri
     return 'Drag handles to scale, drag outside to rotate, Enter applies, Esc cancels.';
   }
 
+  if (activeTool === 'magneticLasso') {
+    return 'Click to drop anchors that snap to edges; Backspace removes the last, Enter closes.' + selectionClearHint(context);
+  }
+
   if (SELECTION_TOOLS.has(activeTool)) {
     return 'Drag to define the selection; use the options bar for New/Add/Subtract/Intersect.' + selectionClearHint(context);
   }

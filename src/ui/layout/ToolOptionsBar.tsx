@@ -48,6 +48,7 @@ import {
   pickerToolGuideText,
   pickerTargetToggleItems,
   selectionModeToggleItems,
+  magneticSampleSourceToggleItems,
   selectionToolGuideText,
   textAlignToggleItems,
   textStyleToggleMeta,
@@ -114,7 +115,7 @@ export function ToolOptionsBar() {
     ? activeLayer.locked ? 'locked' : 'available'
     : 'missing';
   const canPositionLayer = activeLayer?.type === 'raster' && !activeLayer.locked;
-  const isSelectionTool = activeTool === 'marquee' || activeTool === 'lasso' || activeTool === 'wand';
+  const isSelectionTool = activeTool === 'marquee' || activeTool === 'lasso' || activeTool === 'magneticLasso' || activeTool === 'wand';
   const isPaintTool = activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' || activeTool === 'clone' || activeTool === 'heal' || activeTool === 'dodgeBurn' || activeTool === 'sponge' || activeTool === 'blurSharpen' || activeTool === 'smudge';
   const showsPaintBlendMode = activeTool === 'brush' || activeTool === 'pencil';
   const showsSymmetry = activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser';
@@ -326,7 +327,24 @@ export function ToolOptionsBar() {
               value={options.lassoMode}
             />
           ) : null}
-          {activeTool === 'marquee' || activeTool === 'lasso' ? (
+          {activeTool === 'magneticLasso' ? (
+            <>
+              <CompactNumber
+                {...compactToolNumberMeta('magnetic-contrast')}
+                max={100}
+                min={0}
+                onValue={(magneticContrast) => updateToolOptions({ magneticContrast })}
+                value={options.magneticContrast}
+              />
+              <ToggleGroup
+                items={magneticSampleSourceToggleItems()}
+                label="Magnetic lasso edge source"
+                onValueChange={(value) => updateToolOptions({ magneticSampleMerged: value === 'on' })}
+                value={options.magneticSampleMerged ? 'on' : 'off'}
+              />
+            </>
+          ) : null}
+          {activeTool === 'marquee' || activeTool === 'lasso' || activeTool === 'magneticLasso' ? (
             <CompactNumber
               {...compactToolNumberMeta('selection-feather')}
               max={256}
@@ -337,7 +355,9 @@ export function ToolOptionsBar() {
           ) : null}
           {selectionGuideText ? (
             <ToolGuidePill
-              content="Current combine mode, selection shape, ratio, and feather edge."
+              content={activeTool === 'magneticLasso'
+                ? 'Click to drop an anchor, Backspace removes the last one, Enter or a click on the first anchor closes the boundary.'
+                : 'Current combine mode, selection shape, ratio, and feather edge.'}
               text={selectionGuideText}
             />
           ) : null}

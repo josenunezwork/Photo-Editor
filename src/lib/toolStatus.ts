@@ -11,7 +11,7 @@ type PaintToolOptions = Pick<
 type PickerToolOptions = Pick<ToolOptionsState, 'pickerSampleMerged' | 'pickerSampleSize' | 'pickerTarget'>;
 type SelectionToolOptions = Pick<
   ToolOptionsState,
-  'featherRadius' | 'lassoMode' | 'marqueeAspectRatio' | 'marqueeFixedHeight' | 'marqueeFixedWidth' | 'marqueeShape' | 'marqueeStyle' | 'selectionMode'
+  'featherRadius' | 'lassoMode' | 'magneticContrast' | 'magneticSampleMerged' | 'marqueeAspectRatio' | 'marqueeFixedHeight' | 'marqueeFixedWidth' | 'marqueeShape' | 'marqueeStyle' | 'selectionMode'
 >;
 type WandToolOptions = Pick<
   ToolOptionsState,
@@ -47,6 +47,7 @@ export type CompactToolNumberField =
   | 'marquee-fixed-height'
   | 'marquee-fixed-width'
   | 'paint-spacing'
+  | 'magnetic-contrast'
   | 'selection-feather'
   | 'text-font-size'
   | 'text-letter-spacing'
@@ -237,6 +238,12 @@ const COMPACT_TOOL_NUMBER_META: Record<CompactToolNumberField, CompactToolNumber
     defaultValue: 10,
     label: 'Spc',
     tooltip: 'Brush spacing sets the distance between paint dabs as a percentage of brush size.',
+  },
+  'magnetic-contrast': {
+    ariaLabel: 'Magnetic lasso edge contrast',
+    defaultValue: 50,
+    label: 'Edge',
+    tooltip: 'Edge contrast scales how strongly faint edges attract the magnetic path.',
   },
   'selection-feather': {
     ariaLabel: 'Selection feather radius',
@@ -505,6 +512,23 @@ export function wandSampleSourceToggleItems(): ToolToggleOptionMeta[] {
       ariaLabel: 'Sample only the active layer',
       label: 'Layer',
       tooltip: 'Compare against pixels from the active layer only.',
+      value: 'off',
+    },
+  ];
+}
+
+export function magneticSampleSourceToggleItems(): ToolToggleOptionMeta[] {
+  return [
+    {
+      ariaLabel: 'Find edges in the merged visible image',
+      label: 'Merged',
+      tooltip: 'Find edges in the visible merged composite.',
+      value: 'on',
+    },
+    {
+      ariaLabel: 'Find edges in the active layer only',
+      label: 'Layer',
+      tooltip: 'Find edges in the active layer only, ignoring layers above and below.',
       value: 'off',
     },
   ];
@@ -1106,6 +1130,15 @@ export function selectionToolGuideText(activeTool: ToolId, options: SelectionToo
     return [
       selectionModeLabel(options.selectionMode),
       LASSO_MODE_STATUS_LABELS[options.lassoMode],
+      featherLabel(options.featherRadius),
+    ].join(' · ');
+  }
+
+  if (activeTool === 'magneticLasso') {
+    return [
+      selectionModeLabel(options.selectionMode),
+      'Edge contrast ' + roundedInteger(options.magneticContrast),
+      sampleSourceLabel(options.magneticSampleMerged),
       featherLabel(options.featherRadius),
     ].join(' · ');
   }

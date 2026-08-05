@@ -2918,6 +2918,54 @@ export function CanvasView() {
             context.strokeRect(screen.x - 3, screen.y - 3, 6, 6);
           }
         }
+      } else if (interaction?.type === 'magneticLasso') {
+        const strokePolyline = (points: readonly { x: number; y: number }[]) => {
+          if (points.length < 2) {
+            return;
+          }
+
+          context.beginPath();
+          points.forEach((point, index) => {
+            const screen = toScreen(point);
+
+            if (index === 0) {
+              context.moveTo(screen.x, screen.y);
+            } else {
+              context.lineTo(screen.x, screen.y);
+            }
+          });
+          context.stroke();
+        };
+
+        context.lineWidth = 1;
+        context.setLineDash([]);
+        context.strokeStyle = '#5a98ff';
+
+        for (const segment of interaction.segments) {
+          strokePolyline(segment);
+        }
+
+        // The live path is provisional: dashed while it is the straight-line
+        // fallback for an over-budget region, solid once it is a real trace.
+        context.setLineDash(interaction.livePathFallback ? [4, 4] : []);
+        context.strokeStyle = interaction.livePathFallback ? '#a6a6b0' : '#7aa8ff';
+        strokePolyline(interaction.livePath);
+        context.setLineDash([]);
+
+        const firstAnchor = interaction.anchors[0];
+        const canClose = interaction.anchors.length >= 2
+          && interaction.cursor
+          && firstAnchor
+          && Math.hypot(interaction.cursor.x - firstAnchor.x, interaction.cursor.y - firstAnchor.y) <= 4;
+
+        interaction.anchors.forEach((point, index) => {
+          const screen = toScreen(point);
+          const isClosingTarget = index === 0 && canClose;
+          context.fillStyle = isClosingTarget ? '#3b82f6' : '#1f1f22';
+          context.strokeStyle = '#5a98ff';
+          context.fillRect(screen.x - 3, screen.y - 3, 6, 6);
+          context.strokeRect(screen.x - 3, screen.y - 3, 6, 6);
+        });
       } else if (interaction?.type === 'gradient') {
         const start = toScreen(interaction.start);
         const end = toScreen(interaction.current);

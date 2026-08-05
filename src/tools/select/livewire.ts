@@ -538,9 +538,9 @@ function perpendicularDistance(point: PointShape, start: PointShape, end: PointS
 
 /**
  * Douglas–Peucker simplification. A raw livewire trace has one vertex per
- * pixel; `rasterizePolygon` is O(W·H·N), so the commit path must decimate
- * first (§5.9.5). Iterative — a 12 000-vertex trace would blow a recursive
- * stack.
+ * pixel; decimation shrinks a committed boundary by roughly 9x at a tolerance
+ * below the quantization of a pixel-stepping trace (§5.9.5). Iterative — a
+ * 12 000-vertex trace would blow a recursive stack.
  */
 export function decimatePath(points: readonly PointShape[], tolerance = DEFAULT_DECIMATION_TOLERANCE): PointShape[] {
   if (points.length <= 2 || tolerance <= 0) {

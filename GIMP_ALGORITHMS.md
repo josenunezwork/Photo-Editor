@@ -1332,9 +1332,12 @@ construction and is documented as such rather than claimed exact.
   `gain = 2^((contrast - 50) / 25)`. Higher contrast makes weak edges register as edges; the default 50 is unity gain.
 - Anchors are user clicks. Closing the boundary (double-click, click within 4 px of the first anchor, or Enter)
   appends the final anchor→first-anchor livewire segment and rasterizes the accumulated polyline.
-- The committed boundary is **decimated** (Douglas–Peucker, tolerance 0.75 px) before `rasterizePolygon`, which is
-  `O(W·H·N)` point-in-polygon: a raw livewire trace is one vertex per pixel and would make the commit quadratic in
-  the document size. Decimation is lossless at the 0.75 px scale of a pixel-stepping trace.
+- The committed boundary is **decimated** (Douglas–Peucker, tolerance 0.75 px) before `rasterizePolygon`. A raw
+  livewire trace is one vertex per pixel — an ordinary anchor hop produces ~1 000 vertices — and the old per-pixel
+  point-in-polygon fill was `O(W·H·N)`: **21.4 s** for a 116-vertex boundary on a 4000×3000 document. `rasterizePolygon`
+  is now an even-odd **scanline** fill (`O(H·N + W·H)`, **133 ms** for the same case, bit-identical output), so
+  decimation is no longer load-bearing for the commit — it still runs because it shrinks the stored boundary by ~9×
+  at a 0.75 px tolerance, which is below the quantization of a pixel-stepping trace and therefore visually lossless.
 - Feather and the Add/Subtract/Intersect combine mode then flow through the shared `applyFeatherRadius` /
   `applySelection` helpers — identical to marquee, lasso, and wand (§5.5, §5.7).
 

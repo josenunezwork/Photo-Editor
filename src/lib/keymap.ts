@@ -92,6 +92,7 @@ export const TOOL_SHORTCUTS: Record<ToolId, string> = {
   transform: displayShortcut('Cmd+T'),
   marquee: 'M',
   lasso: 'L',
+  magneticLasso: 'Shift+W',
   wand: 'W',
   crop: 'C',
   brush: 'B',
@@ -151,6 +152,7 @@ export const TOOL_LABELS: Record<ToolId, string> = {
   transform: 'Free Transform',
   marquee: 'Marquee',
   lasso: 'Lasso',
+  magneticLasso: 'Magnetic Lasso',
   wand: 'Magic Wand',
   crop: 'Crop',
   brush: 'Brush',
@@ -281,6 +283,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Free transform', shortcut: TOOL_SHORTCUTS.transform },
       { action: 'Marquee', shortcut: TOOL_SHORTCUTS.marquee },
       { action: 'Lasso', shortcut: TOOL_SHORTCUTS.lasso },
+      { action: 'Magnetic lasso', shortcut: TOOL_SHORTCUTS.magneticLasso },
       { action: 'Magic wand', shortcut: TOOL_SHORTCUTS.wand },
       { action: 'Crop', shortcut: TOOL_SHORTCUTS.crop },
       { action: 'Brush', shortcut: TOOL_SHORTCUTS.brush },
@@ -891,7 +894,7 @@ export function toolForKey(key: string, shiftKey: boolean, activeTool: ToolId): 
   if (key === 'v') return 'move';
   if (key === 'm') return activeTool === 'marquee' ? cycleMarqueeShape() : 'marquee';
   if (key === 'l') return shiftKey ? 'liquify' : 'lasso';
-  if (key === 'w') return 'wand';
+  if (key === 'w') return shiftKey ? 'magneticLasso' : 'wand';
   if (key === 'c') return 'crop';
   if (key === 'b') return 'brush';
   if (key === 'n') return 'pencil';

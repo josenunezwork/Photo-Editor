@@ -51,6 +51,27 @@ Pinned from GIMP master `app/tools/gimpiscissorstool.c` 2026-08-05:
   trace (thousands of vertices) must be DECIMATED before rasterizing (suggest Douglas–Peucker,
   tolerance ~0.75 px) or rasterized via the Path2D+readback trick the marching-ants raster
   fallback uses. Measure and pick; record the choice.
+
+> **DEVIATION (implementation, 2026-08-05):** Both offered options were wrong, in opposite
+> directions. (a) **There is no Path2D+readback marching-ants raster fallback.** The only `Path2D`
+> in the tree is `CanvasView.tsx:1074/1135/1187`, and it builds the *spatial region draft* overlay;
+> marching ants are stroked polylines (`drawMarchingAnts`), never rasterized back into a mask. A
+> canvas readback would also have been unusable in unit tests (no canvas in the vitest env) and
+> would have put canvas2d in the selection commit path.
+> (b) **Decimation alone does not save it.** Measured on this machine (Node 24.13, 4000×3000
+> synthetic subject): `rasterizePolygon` with a decimated 116-vertex boundary took **21 405 ms**, and
+> 9 143 ms for the raw 1 007-vertex trace at only 1000×1000. Every existing lasso commit was already
+> paying this.
+> **Built instead:** `rasterizePolygon` is now an even-odd **scanline** fill (`Selection.ts`) —
+> crossings computed once per sample row, spans accumulated through a difference array. Same sample
+> grid, same crossing expression, same strict `x < crossing` parity rule, so the output is
+> bit-identical; 13 new equivalence tests (concave / self-intersecting / clipped / degenerate-edge /
+> 20 random polygons, AA on and off) pin that. Measured after: **133 ms** at 4000×3000 (116 verts,
+> 161×), **27.9 ms** at 1000×1000 (1 007 verts, 328×). Decimation is kept — it is no longer
+> load-bearing for speed, but it shrinks the committed boundary ~9× at a tolerance below the
+> quantization of a pixel-stepping trace. `Selection.ts` is outside this lane's declared ownership;
+> the change is additive-in-behavior (a pure O(W·H·N) → O(H·N + W·H) rewrite of one function plus
+> deletion of the now-dead `pointInPolygon`) and benefits freehand/polygon lasso identically.
 - Wand preview seam to copy for any expensive hover recompute: trailing-rAF + in-flight-skip +
   epoch (`createWandPreviewScheduler`), preview state PRIVATE to CanvasView (never
   previewDocument — model purity, PLAN.md:5713-5723).
