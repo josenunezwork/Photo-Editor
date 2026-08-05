@@ -2371,9 +2371,14 @@ export class Compositor {
     this.cachedHeight = height;
   }
 
+  /**
+   * A content edit, not a resource teardown: the revision-bearing effect-cache
+   * key already forces a recompute, so the cached framebuffer is marked stale
+   * and reused rather than destroyed. `disposeLayerResource` still frees it.
+   */
   private bumpLayerSourceRevision(layerId: string): void {
     this.sourceRevisions.set(layerId, (this.sourceRevisions.get(layerId) ?? 0) + 1);
-    this.ops.invalidateLayer(layerId);
+    this.ops.markLayerStale(layerId);
     this.invalidate();
   }
 }
