@@ -1579,10 +1579,13 @@ src_x = centre_x + rm * ox
 src_y = centre_y + rm * oy
 ```
 
-`main > 0` pushes the sample outward (correcting **pincushion**, producing a barrel-shaped frame);
-`main < 0` pulls it inward (correcting **barrel**). `edge` adds the same sign of correction weighted
-towards the corners. `zoom > 0` samples closer to the centre, i.e. it magnifies — which is how the
-transparent corners a correction opens up are cropped away.
+Mind the direction, because it inverts twice. This is a *backward* map, so `main > 0` reads the
+source at a **larger** radius than the destination, which pulls content **inward** — a pincushion
+effect on the output, and therefore the setting that **corrects barrel** distortion (the bulging
+edges of a wide-angle lens). `main < 0` does the reverse: it corrects **pincushion**. `edge` applies
+the same sign of correction weighted towards the corners, for the residual `main` alone cannot fit.
+`zoom > 0` samples closer to the centre, i.e. it magnifies — which is how the transparent corners a
+correction opens up are cropped away.
 
 **Vignette term (`brighten`).** GEGL scales the interpolated pixel by `1 + mag * brighten_factor`,
 where `mag` is the *same* magnitude the remap computed at that pixel — so the correction is radial
