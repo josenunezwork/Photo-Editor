@@ -37,7 +37,7 @@ GIMPshop Web has two workspace experiences over the same editor:
 
 - **Essentials** keeps Move, Transform, Marquee, Crop, Brush, Eraser, Bucket, Gradient, Text, Color Picker,
   Zoom, and Hand directly on the toolbar. Lasso, Magnetic Lasso, Magic Wand, Pencil, Clone, Healing Brush,
-  Dodge / Burn, Sponge, Blur / Sharpen, Smudge, and Liquify remain available
+  Dodge / Burn, Sponge, Blur / Sharpen, Smudge, Liquify, Pen, and Shape remain available
   from **More tools** with their normal shortcuts. Its compact **Focus Dock** keeps Layers, Inspector,
   History, and Color visible as four tabs while giving the selected panel the full dock height; the
   status bar keeps a concise **Hint** line; a contextual action bar exposes the best live next steps over
@@ -1365,6 +1365,48 @@ chooses black or white for the foreground, whichever gives stronger contrast aga
 Readable Foreground and Edit > Set Readable Background can fix either side of the pair, and command-palette searches
 such as wcag contrast fix, readable text color, and readable background color route to the matching action.
 
+## Vector Layers
+
+The Shape and Pen tools create **vector layers** — normal raster layers that carry an editable geometry
+sidecar. The pixels are re-rendered from the geometry every time you change it, so what you see and what
+the document stores can never disagree. Because the layer type is unchanged, a vector layer composites,
+masks, clips, takes adjustments and layer styles, and warps through the perspective transform exactly like
+any other layer.
+
+Drawing shapes:
+
+- Pick the **Shape** tool (Shift+P) and choose Rect, Ellipse, Line, or Polygon in the options bar; Polygon
+  adds a **Sides** slider for 3–12 sides.
+- Drag on the canvas to create the layer. **Shift** constrains to a square or circle and **Alt** draws from
+  the centre, the same as the Marquee.
+- New shapes are **fill-only** by default. Fill takes the current **foreground** swatch; turning **Stroke**
+  on takes the current **background** swatch and shows a **Width** slider. The FG/BG chip in the options bar
+  shows exactly which colors the next shape will use. A Line is always stroked, because an open path has no
+  interior to fill.
+
+Drawing paths:
+
+- Pick the **Pen** tool (P). Click to drop a corner anchor; click and drag to pull symmetric handles and
+  make a smooth anchor. The anchors, handle arms, and the pending segment are drawn on the canvas as you go.
+- Click the first anchor again (within about 4 px) to close the subpath and commit it.
+- **Enter** commits an open path, **Backspace** removes the last anchor, and **Escape** cancels the whole
+  path — the same keys the Magnetic Lasso uses. Switching tools or documents also abandons an unfinished path.
+- An open path is always stroked so the committed layer is visible.
+- With the Pen selected over an existing shape or path layer, that layer's outline and anchors are drawn for
+  orientation. Editing committed anchors is not available in this version — adjust fill, stroke, and width in
+  the Inspector, or rasterize and paint.
+
+Editing and converting:
+
+- The Inspector shows a **Shape layer** or **Path layer** section with the shape and anchor counts, fill and
+  stroke toggles, colour swatches, and stroke width. These controls edit the layer's first shape.
+- **Layer ▸ Vector ▸ Vector Path to Selection** turns the layer's rendered coverage into a live selection.
+  It works on locked layers, like Text to Selection.
+- **Layer ▸ Vector ▸ Rasterize Vector Layer** drops the geometry and keeps the pixels. It is reversible —
+  Undo restores the editable geometry. Locked layers refuse it.
+- Both commands are also on the Layers panel context menu and in the Inspector's vector section, and each is
+  a single History step.
+
 ## Transform, Crop, And Image Operations
 
 Available transform/image operations include:
@@ -1582,6 +1624,8 @@ Tools:
 - Shift+U: Blur / Sharpen.
 - Shift+L: Liquify.
 - T: Text.
+- P: Pen.
+- Shift+P: Shape.
 - I: Color picker.
 - Z: Zoom.
 - H: Hand.
