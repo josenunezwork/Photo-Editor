@@ -253,6 +253,10 @@ const COMMAND_ALIASES: Record<string, string> = {
   shrink: 'contract reduce selection',
   border: 'outline ring selection edge',
   'color range': 'select by color similar sample range fuzziness tolerance threshold hue swatch global by colour',
+  'alpha to selection': 'alpha transparency opaque pixels layer to selection cut out silhouette outline marching ants opacity mask non transparent',
+  'save selection': 'store keep remember named selection channel park stash reuse selection library save to channel',
+  'load selection': 'restore recall reuse stored saved selection channel replace add subtract intersect invert combine from channel',
+  'delete saved selection': 'remove discard drop stored saved selection channel free slot purge selection library',
 
   // View
   'zoom in': 'magnify enlarge closer',

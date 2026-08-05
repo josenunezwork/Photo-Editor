@@ -10,6 +10,14 @@ import { ADJUSTMENT_SCOPES, LAYER_COLOR_LABELS, createId, type AdjustmentScope, 
 import { normalizeLayerClipping } from '@/model/LayerClipping';
 import { validateVectorContent } from '@/model/VectorContent';
 import type { SelectionBounds } from '@/model/Selection';
+import {
+  isSavedSelectionEncoding,
+  validateSavedSelection,
+  MAX_SAVED_SELECTION_BYTES,
+  MAX_SAVED_SELECTIONS_PER_DOCUMENT,
+  type SavedSelection,
+  type SavedSelectionEncoding,
+} from '@/model/SavedSelection';
 import type { BlendMode, LayerType, Point, Size } from '@/model/types';
 import type { Viewport } from '@/model/EditorValueTypes';
 import { blobToUint8Array, encodePixelsToBlob, maskDataToPixels, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
@@ -29,6 +37,7 @@ const PROJECT_VERSION = 1;
 const MANIFEST_PATH = 'manifest.json';
 const MAX_PROJECT_MANIFEST_BYTES = 16 * 1024 * 1024;
 const PROJECT_BLEND_MODE_IDS = new Set<BlendMode>(BLEND_MODES.map((mode) => mode.id));
+const SAVED_SELECTION_ASSET_PREFIX = 'selections/';
 
 export interface GimpshopLayerManifest extends Layer {
   rasterAsset: string | null;
@@ -40,6 +49,23 @@ export interface GimpshopSelectionManifest {
   height: number;
   feather: number;
   bounds: SelectionBounds | null;
+  asset: string;
+}
+
+/**
+ * One stored (named) selection. The coverage bytes live in their own archive
+ * entry rather than a PNG: they are already bounds-cropped 8-bit (or RLE), so
+ * a PNG round trip would only re-encode what is deliberately compact, and
+ * DEFLATE inside the ZIP compresses the raw form well.
+ */
+export interface GimpshopSavedSelectionManifest {
+  id: string;
+  name: string;
+  width: number;
+  height: number;
+  feather: number;
+  bounds: SelectionBounds;
+  encoding: SavedSelectionEncoding;
   asset: string;
 }
 
@@ -57,6 +83,12 @@ export interface GimpshopManifest {
     activeLayerId: string | null;
     revision: number;
     selection: GimpshopSelectionManifest | null;
+    /**
+     * Additive optional field (the `quad` / `vector` precedent), written as an
+     * array and parsed with a default of `[]`, so archives saved before saved
+     * selections existed load byte-identically with no version bump.
+     */
+    savedSelections: GimpshopSavedSelectionManifest[];
     colorSettings: DocumentColorSettings;
     embeddedColorProfileAsset: string | null;
     /**
@@ -83,6 +115,12 @@ export interface CreateProjectArchiveOptions {
    * archives byte-identical.
    */
   compositePixels?: ReadbackPixels;
+  /**
+   * Named selections stored for this document. Omitted by callers that have
+   * none, which keeps their archives byte-identical to pre-IMP17 saves apart
+   * from the empty `savedSelections` manifest array.
+   */
+  savedSelections?: readonly SavedSelection[];
   /** Test/host seam; browser saves use the production PNG encoder by default. */
   encodePixels?: (pixels: ReadbackPixels) => Promise<Uint8Array>;
 }
@@ -97,6 +135,13 @@ export interface ParsedGimpshopProject {
    * for convenience. `null` for archives saved without a composite (the norm).
    */
   compositeAsset: string | null;
+  /**
+   * Decoded stored selections, `[]` for an archive saved before they existed or
+   * one whose rows failed validation. Malformed rows are dropped individually
+   * (the `parseEffects`/`parseLayerStyles` rule) rather than failing the load:
+   * losing one parked selection is strictly better than losing the document.
+   */
+  savedSelections: SavedSelection[];
 }
 
 export async function createGimpshopArchive({
@@ -105,6 +150,7 @@ export async function createGimpshopArchive({
   readLayerPixels,
   readMaskPixels,
   compositePixels,
+  savedSelections = [],
   encodePixels = encodeProjectPixels,
 }: CreateProjectArchiveOptions): Promise<Uint8Array> {
   const files: Record<string, Uint8Array> = {};
@@ -157,6 +203,23 @@ export async function createGimpshopArchive({
     );
   }
 
+  const savedSelectionManifests: GimpshopSavedSelectionManifest[] = [];
+
+  for (const record of savedSelections.slice(0, MAX_SAVED_SELECTIONS_PER_DOCUMENT)) {
+    const asset = SAVED_SELECTION_ASSET_PREFIX + record.id + '.bin';
+    files[asset] = record.data.slice();
+    savedSelectionManifests.push({
+      id: record.id,
+      name: record.name,
+      width: record.width,
+      height: record.height,
+      feather: record.feather,
+      bounds: record.bounds,
+      encoding: record.encoding,
+      asset,
+    });
+  }
+
   const compositeAsset = compositePixels ? 'composite.png' : null;
 
   if (compositePixels && compositeAsset) {
@@ -188,6 +251,7 @@ export async function createGimpshopArchive({
       activeLayerId: document.activeLayerId,
       revision: document.revision,
       selection,
+      savedSelections: savedSelectionManifests,
       colorSettings,
       embeddedColorProfileAsset,
       compositeAsset,
@@ -229,7 +293,12 @@ export async function parseGimpshopProject(file: File): Promise<ParsedGimpshopPr
       ? MAX_PROJECT_MANIFEST_BYTES
       : entryName === profileAsset
         ? MAX_EMBEDDED_ICC_PROFILE_BYTES
-        : undefined,
+        // A stored selection is bounds-cropped 8-bit by construction, so its
+        // entry gets the codec's own ceiling rather than the generic 512 MB
+        // archive-entry limit.
+        : entryName.startsWith(SAVED_SELECTION_ASSET_PREFIX)
+          ? MAX_SAVED_SELECTION_BYTES
+          : undefined,
   });
   validateManifestAssets(manifest, files);
   const embeddedColorProfile = profileAsset ? files[profileAsset] ?? null : null;
@@ -260,7 +329,33 @@ export async function parseGimpshopProject(file: File): Promise<ParsedGimpshopPr
     viewport: manifest.viewport,
     files,
     compositeAsset: manifest.document.compositeAsset,
+    savedSelections: decodeSavedSelections(manifest.document.savedSelections, files),
   };
+}
+
+function decodeSavedSelections(
+  manifests: readonly GimpshopSavedSelectionManifest[],
+  files: Record<string, Uint8Array>,
+): SavedSelection[] {
+  const decoded: SavedSelection[] = [];
+  const seen = new Set<string>();
+
+  for (const entry of manifests) {
+    const data = files[entry.asset];
+
+    if (!data || seen.has(entry.id) || decoded.length >= MAX_SAVED_SELECTIONS_PER_DOCUMENT) {
+      continue;
+    }
+
+    const record = validateSavedSelection({ ...entry, data });
+
+    if (record) {
+      seen.add(entry.id);
+      decoded.push(record);
+    }
+  }
+
+  return decoded;
 }
 
 export function projectAssetBlob(project: ParsedGimpshopProject, path: string, type = 'image/png'): Blob {
@@ -341,6 +436,7 @@ function parseManifest(value: unknown): GimpshopManifest {
       activeLayerId: nullableString(documentRecord.activeLayerId),
       revision: positiveInteger(documentRecord.revision, 'document.revision'),
       selection: parseSelectionManifest(documentRecord.selection),
+      savedSelections: parseSavedSelectionManifests(documentRecord.savedSelections),
       colorSettings: normalizeDocumentColorSettings(documentRecord.colorSettings),
       embeddedColorProfileAsset: nullableString(documentRecord.embeddedColorProfileAsset),
       compositeAsset: nullableString(documentRecord.compositeAsset),
@@ -472,6 +568,75 @@ function parseSelectionManifest(value: unknown): GimpshopSelectionManifest | nul
     bounds: parseBounds(record.bounds),
     asset: requiredString(record.asset, 'selection.asset'),
   };
+}
+
+/**
+ * Reads the additive `savedSelections` array. Absent (legacy archive) and
+ * malformed both degrade to "no stored selections" — the bytes themselves are
+ * validated later against these rows by `validateSavedSelection`, so anything
+ * that survives here still has to agree with its asset.
+ */
+function parseSavedSelectionManifests(value: unknown): GimpshopSavedSelectionManifest[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  const parsed: GimpshopSavedSelectionManifest[] = [];
+
+  for (const entry of value) {
+    if (!isRecord(entry) || typeof entry.id !== 'string' || entry.id.length === 0) {
+      continue;
+    }
+
+    const asset = entry.asset;
+    const bounds = parseSavedSelectionBounds(entry.bounds);
+
+    if (
+      typeof asset !== 'string'
+      || !asset.startsWith(SAVED_SELECTION_ASSET_PREFIX)
+      || typeof entry.name !== 'string'
+      || typeof entry.width !== 'number'
+      || typeof entry.height !== 'number'
+      || !isSavedSelectionEncoding(entry.encoding)
+      || !bounds
+    ) {
+      continue;
+    }
+
+    parsed.push({
+      id: entry.id,
+      name: entry.name,
+      width: entry.width,
+      height: entry.height,
+      feather: numberValue(entry.feather, 0),
+      bounds,
+      encoding: entry.encoding,
+      asset,
+    });
+  }
+
+  return parsed;
+}
+
+/**
+ * Non-throwing sibling of {@link parseBounds}. The document's own selection
+ * bounds are load-bearing (a bad one is a corrupt archive), but a stored
+ * selection's are not, so this reports "unusable row" instead of aborting the
+ * project load. Range/integrality is re-checked by `validateSavedSelection`
+ * against the actual asset bytes.
+ */
+function parseSavedSelectionBounds(value: unknown): SelectionBounds | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const { x, y, w, h } = value;
+
+  if (typeof x !== 'number' || typeof y !== 'number' || typeof w !== 'number' || typeof h !== 'number') {
+    return null;
+  }
+
+  return { x, y, w, h };
 }
 
 function parseViewport(value: unknown): Viewport {
