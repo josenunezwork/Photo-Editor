@@ -238,10 +238,83 @@ export function useCanvasPointerCoordinates(ports: CanvasPointerCoordinatePorts)
   screenToDocument: (point: LocalPoint) => LocalPoint;
   updateCursor: (point: LocalPoint) => void;
 }> {
+  // `getLocalPoint` runs on every pointermove (often several times per event
+  // once cursor publication and tool handlers are counted), and each call used
+  // to force a layout read. The container's origin is cached instead, with
+  // three independent invalidations so it can never be meaningfully stale:
+  //  - a ResizeObserver on the container itself (panel dock, zen mode, window
+  //    chrome — every layout change that moves the canvas resizes its host),
+  //  - window `resize` and capture-phase `scroll` (an ancestor scrolling moves
+  //    the container without resizing it),
+  //  - a one-frame expiry, so the cache is a per-frame coalescer and nothing
+  //    more; anything the first two miss self-corrects on the next frame.
+  const containerOriginRef = useRef<{ left: number; top: number } | null>(null);
+  const observedContainerRef = useRef<HTMLElement | null>(null);
+  const containerObserverRef = useRef<ResizeObserver | null>(null);
+  const originExpiryFrameRef = useRef<number | null>(null);
+
+  const invalidateContainerOrigin = useCallback(() => {
+    containerOriginRef.current = null;
+
+    if (originExpiryFrameRef.current !== null) {
+      cancelAnimationFrame(originExpiryFrameRef.current);
+      originExpiryFrameRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    window.addEventListener('resize', invalidateContainerOrigin);
+    window.addEventListener('scroll', invalidateContainerOrigin, true);
+
+    return () => {
+      window.removeEventListener('resize', invalidateContainerOrigin);
+      window.removeEventListener('scroll', invalidateContainerOrigin, true);
+      containerObserverRef.current?.disconnect();
+      containerObserverRef.current = null;
+      observedContainerRef.current = null;
+      invalidateContainerOrigin();
+    };
+  }, [invalidateContainerOrigin]);
+
+  const containerOrigin = useCallback((): { left: number; top: number } | null => {
+    const container = ports.container.current;
+
+    if (!container) {
+      invalidateContainerOrigin();
+      return null;
+    }
+
+    if (observedContainerRef.current !== container) {
+      containerObserverRef.current?.disconnect();
+      containerObserverRef.current = typeof ResizeObserver === 'function'
+        ? new ResizeObserver(invalidateContainerOrigin)
+        : null;
+      containerObserverRef.current?.observe(container);
+      observedContainerRef.current = container;
+      invalidateContainerOrigin();
+    }
+
+    const cached = containerOriginRef.current;
+
+    if (cached) {
+      return cached;
+    }
+
+    const rect = container.getBoundingClientRect();
+    const origin = { left: rect.left, top: rect.top };
+    containerOriginRef.current = origin;
+    originExpiryFrameRef.current = requestAnimationFrame(() => {
+      originExpiryFrameRef.current = null;
+      containerOriginRef.current = null;
+    });
+
+    return origin;
+  }, [invalidateContainerOrigin, ports]);
+
   const getLocalPoint = useCallback((clientX: number, clientY: number): LocalPoint => {
-    const rect = ports.container.current?.getBoundingClientRect();
-    return rect ? { x: clientX - rect.left, y: clientY - rect.top } : { x: 0, y: 0 };
-  }, [ports]);
+    const origin = containerOrigin();
+    return origin ? { x: clientX - origin.left, y: clientY - origin.top } : { x: 0, y: 0 };
+  }, [containerOrigin]);
 
   const screenToDocument = useCallback((point: LocalPoint): LocalPoint => ({
     x: (point.x - ports.viewport.panX) / ports.viewport.zoom,
@@ -899,6 +972,67 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     activeEditTarget,
     document,
   }), [activeEditTarget, document]));
+
+  // Move and transform drags publish a preview document per pointermove, and
+  // each publish re-renders every document subscriber. Pointer events outrun
+  // the display — a high-rate pointer delivers well past 60 events/s — so the
+  // per-move publishes merge onto a single trailing animation frame.
+  //
+  // Three entry points, and the distinction is load-bearing:
+  //  - `schedulePreviewDocument` is for per-pointermove previews only.
+  //  - `publishPreviewDocument` is for terminal publishes (cancel, restore,
+  //    escape). It drops any pending frame so a stale drag preview can never
+  //    land on top of the restored document.
+  //  - `flushPreviewDocument` settles the store synchronously; `endPointer`
+  //    calls it before the move commit reads the document back out.
+  const pendingPreviewRef = useRef<EditorDocument | null>(null);
+  const previewFrameRef = useRef<number | null>(null);
+
+  const cancelPreviewFrame = useCallback(() => {
+    if (previewFrameRef.current !== null) {
+      cancelAnimationFrame(previewFrameRef.current);
+      previewFrameRef.current = null;
+    }
+  }, []);
+
+  const publishPreviewDocument = useCallback((next: EditorDocument) => {
+    cancelPreviewFrame();
+    pendingPreviewRef.current = null;
+    previewDocument(next);
+  }, [cancelPreviewFrame, previewDocument]);
+
+  const flushPreviewDocument = useCallback(() => {
+    cancelPreviewFrame();
+    const pending = pendingPreviewRef.current;
+    pendingPreviewRef.current = null;
+
+    if (pending) {
+      previewDocument(pending);
+    }
+  }, [cancelPreviewFrame, previewDocument]);
+
+  const schedulePreviewDocument = useCallback((next: EditorDocument) => {
+    pendingPreviewRef.current = next;
+
+    if (previewFrameRef.current !== null) {
+      return;
+    }
+
+    previewFrameRef.current = requestAnimationFrame(() => {
+      previewFrameRef.current = null;
+      const pending = pendingPreviewRef.current;
+      pendingPreviewRef.current = null;
+
+      if (pending) {
+        previewDocument(pending);
+      }
+    });
+  }, [previewDocument]);
+
+  useEffect(() => () => {
+    cancelPreviewFrame();
+    pendingPreviewRef.current = null;
+  }, [cancelPreviewFrame]);
 
   const copyTarget = useCallback(
     (target: DrawableTarget, backupId: string) => {
@@ -2722,7 +2856,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       );
 
       if (unchanged) {
-        previewDocument(draft.before);
+        publishPreviewDocument(draft.before);
         setInteraction(null);
         return;
       }
@@ -2735,13 +2869,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       commitDocumentChange(label, draft.before, quadPreviewDocument(draft, corners));
       setInteraction(null);
     },
-    [commitDocumentChange, previewDocument, quadPreviewDocument],
+    [commitDocumentChange, publishPreviewDocument, quadPreviewDocument],
   );
 
   const commitRotation = useCallback(
     (draft: TransformInteraction) => {
       if (Math.abs(draft.rotation - draft.startRotation) < 1e-6) {
-        previewDocument(draft.before);
+        publishPreviewDocument(draft.before);
         setInteraction(null);
         return;
       }
@@ -2754,7 +2888,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       commitDocumentChange('Free transform', draft.before, after);
       setInteraction(null);
     },
-    [commitDocumentChange, previewDocument],
+    [commitDocumentChange, publishPreviewDocument],
   );
 
   const startGuideDrag = (
@@ -2819,12 +2953,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     if (move) {
-      previewDocument(move.before);
+      publishPreviewDocument(move.before);
       moveRef.current = null;
     }
 
     if (interaction?.type === 'transform') {
-      previewDocument(interaction.before);
+      publishPreviewDocument(interaction.before);
     }
 
     guideDragRef.current = null;
@@ -2869,7 +3003,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     if (layer && beginInlineTextEdit(layer)) {
       moveRef.current = null;
-      previewDocument(document);
+      publishPreviewDocument(document);
       event.preventDefault();
     }
   };
@@ -3557,7 +3691,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         };
       }
 
-      previewDocument(updateMovedLayerOffsets(
+      schedulePreviewDocument(updateMovedLayerOffsets(
         move.before,
         move.offsets,
         nextOffset.x - move.offset.x,
@@ -3608,7 +3742,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         // move, and the last valid quad stays on screen.
         if (next) {
           setInteraction({ ...interaction, current: docPoint, corners: next });
-          previewDocument(quadPreviewDocument(interaction, next));
+          schedulePreviewDocument(quadPreviewDocument(interaction, next));
         }
 
         event.preventDefault();
@@ -3626,7 +3760,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           current: docPoint,
           rotation,
         });
-        previewDocument(updateLayer(interaction.before, interaction.layerId, (layer) => ({
+        schedulePreviewDocument(updateLayer(interaction.before, interaction.layerId, (layer) => ({
           ...layer,
           rotation,
         })));
@@ -3721,6 +3855,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       event.preventDefault();
       return;
     }
+
+    // Settle any coalesced drag preview before this handler commits. The move
+    // commit reads `document` back out of the store, and a frame still pending
+    // here would otherwise either be missed by that read or land *after* the
+    // commit and overwrite it.
+    flushPreviewDocument();
     if (event.pointerType === 'touch') {
       const wasGesturePointer = touchGesturePointerIdsRef.current.has(event.pointerId);
       touchPointersRef.current.delete(event.pointerId);
@@ -3851,7 +3991,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       moveRef.current = null;
 
       if (cancelled) {
-        previewDocument(move.before);
+        publishPreviewDocument(move.before);
       } else if (after && after !== move.before) {
         const movedLayer = move.before.layers.find((layer) => layer.id === move.layerId);
         commitDocumentChange(movedLayer?.type === 'group' ? 'Move group' : 'Move layer', move.before, after);
@@ -3860,7 +4000,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     if (cancelled && interaction) {
       if (interaction.type === 'transform') {
-        previewDocument(interaction.before);
+        publishPreviewDocument(interaction.before);
       }
       setInteraction(null);
     } else if (interaction?.type === 'transform' && interaction.startCorners) {
@@ -4053,7 +4193,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         if (interaction.type === 'transform' && interaction.mode !== 'scale') {
           // Rotate and every quad drag preview live, so cancelling must replay the
           // pre-drag document; a box-scale drag never published a preview.
-          previewDocument(interaction.before);
+          publishPreviewDocument(interaction.before);
         }
 
         setInteraction(null);
@@ -4144,7 +4284,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTool, applySelection, clearWandPreview, commitCrop, commitDocumentChange, commitMagneticLasso, commitQuadTransform, commitRotation, commitTransform, deleteGuide, interaction, layerPicker, moveGuide, previewDocument, releaseMagneticSession, selectedGuideId, setInteraction, toolOptions.featherRadius, toolOptions.selectionMode]);
+  }, [activeTool, applySelection, clearWandPreview, commitCrop, commitDocumentChange, commitMagneticLasso, commitQuadTransform, commitRotation, commitTransform, deleteGuide, interaction, layerPicker, moveGuide, publishPreviewDocument, releaseMagneticSession, selectedGuideId, setInteraction, toolOptions.featherRadius, toolOptions.selectionMode]);
 
   const onWheel = (event: WheelEvent<HTMLElement>) => {
     if (!document) {
