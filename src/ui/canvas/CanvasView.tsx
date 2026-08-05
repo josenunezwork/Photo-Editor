@@ -61,6 +61,9 @@ import {
   sourceToDocumentPoint,
 } from '@/lib/layerTransform';
 import { textToSelection } from '@/lib/textSelection';
+import { penAnchorsClose, penDraftToVectorPath } from '@/lib/penDraft';
+import { flattenVectorPath } from '@/lib/vector';
+import { shapePathFromRect } from '@/model/VectorContent';
 import { shouldPublishCanvasSizeDuringRecovery } from './transientDocumentLifecycle';
 import { isSupportedImageFile } from '@/lib/image/open';
 import {
@@ -141,6 +144,7 @@ import { useCanvasInteraction, useCanvasInteractionState } from './hooks/useCanv
 import type {
   GuideDragSession,
   InlineTextEditState,
+  PenDraftAnchor,
 } from './hooks/interactionTypes';
 import { useDocumentIO, useDocumentLifecycle } from './hooks/useDocumentIO';
 import {
@@ -790,6 +794,132 @@ function assertSnapshotResourcePixels(
 function activeRasterLayer(document: EditorDocument | null): Layer | null {
   const layer = document?.layers.find((candidate) => candidate.id === document.activeLayerId) ?? null;
   return layer?.type === 'raster' && !layer.locked ? layer : null;
+}
+
+/** The active layer when it carries a vector sidecar (shape or path layer). */
+function activeVectorLayer(document: EditorDocument | null): Layer | null {
+  const layer = document?.layers.find((candidate) => candidate.id === document.activeLayerId) ?? null;
+  return layer?.vector ? layer : null;
+}
+
+interface OverlayPolyline {
+  points: readonly LocalPoint[];
+  closed: boolean;
+}
+
+function strokeDocumentPolylines(
+  context: CanvasRenderingContext2D,
+  toScreen: (point: LocalPoint) => LocalPoint,
+  polylines: readonly OverlayPolyline[],
+): void {
+  for (const polyline of polylines) {
+    if (polyline.points.length < 2) {
+      continue;
+    }
+
+    context.beginPath();
+    polyline.points.forEach((point, index) => {
+      const screen = toScreen(point);
+
+      if (index === 0) {
+        context.moveTo(screen.x, screen.y);
+      } else {
+        context.lineTo(screen.x, screen.y);
+      }
+    });
+
+    if (polyline.closed) {
+      context.closePath();
+    }
+
+    context.stroke();
+  }
+}
+
+/**
+ * Anchor squares plus handle arms. `cursor` is the live pointer position; when it
+ * is within the close radius of the first anchor that anchor lights up as the
+ * closing target, the magnetic-lasso affordance.
+ */
+function drawPenAnchors(
+  context: CanvasRenderingContext2D,
+  toScreen: (point: LocalPoint) => LocalPoint,
+  anchors: readonly PenDraftAnchor[],
+  cursor: LocalPoint | null,
+): void {
+  const first = anchors[0];
+  const canClose = anchors.length >= 2 && Boolean(first) && cursor !== null && penAnchorsClose(first as PenDraftAnchor, cursor);
+
+  for (const anchor of anchors) {
+    const screen = toScreen(anchor);
+
+    for (const handle of [anchor.hIn, anchor.hOut]) {
+      if (!handle) {
+        continue;
+      }
+
+      const handleScreen = toScreen(handle);
+      context.setLineDash([]);
+      context.lineWidth = 1;
+      context.strokeStyle = 'rgba(122,168,255,0.8)';
+      context.beginPath();
+      context.moveTo(screen.x, screen.y);
+      context.lineTo(handleScreen.x, handleScreen.y);
+      context.stroke();
+      context.fillStyle = '#7aa8ff';
+      context.beginPath();
+      context.arc(handleScreen.x, handleScreen.y, 2.5, 0, Math.PI * 2);
+      context.fill();
+    }
+  }
+
+  anchors.forEach((anchor, index) => {
+    const screen = toScreen(anchor);
+    const isClosingTarget = index === 0 && canClose;
+    context.fillStyle = isClosingTarget ? '#3b82f6' : '#1f1f22';
+    context.strokeStyle = '#5a98ff';
+    context.fillRect(screen.x - 3, screen.y - 3, 6, 6);
+    context.strokeRect(screen.x - 3, screen.y - 3, 6, 6);
+  });
+}
+
+/**
+ * Maps a committed layer's anchors from layer-local source pixels into document
+ * space through the quad-aware layer transform (ADR 0012), so a warped shape
+ * layer shows its anchors on the warped outline.
+ */
+function vectorLayerAnchorsInDocumentSpace(layer: Layer): PenDraftAnchor[] {
+  if (!layer.vector) {
+    return [];
+  }
+
+  const mapHandle = (handle: LocalPoint | null | undefined): LocalPoint | null => (
+    handle ? sourceToDocumentPoint(layer, handle) : null
+  );
+
+  return layer.vector.shapes.flatMap((shape) => shape.path.subpaths.flatMap((subpath) => subpath.anchors.map((anchor) => {
+    const point = sourceToDocumentPoint(layer, anchor);
+    const hIn = mapHandle(anchor.hIn);
+    const hOut = mapHandle(anchor.hOut);
+
+    return {
+      x: point.x,
+      y: point.y,
+      ...(hIn ? { hIn } : {}),
+      ...(hOut ? { hOut } : {}),
+    };
+  })));
+}
+
+function vectorLayerPolylinesInDocumentSpace(layer: Layer): OverlayPolyline[] {
+  if (!layer.vector) {
+    return [];
+  }
+
+  return layer.vector.shapes.flatMap((shape) => flattenVectorPath(shape.path).map((subpath) => ({
+    closed: subpath.closed,
+    points: subpath.points.map((point) => sourceToDocumentPoint(layer, point)),
+  })));
 }
 
 function pickerTargetShortLabel(target: PickedColorReadout['target']): string {
@@ -2994,6 +3124,43 @@ export function CanvasView() {
           context.fillRect(screen.x - 3, screen.y - 3, 6, 6);
           context.strokeRect(screen.x - 3, screen.y - 3, 6, 6);
         });
+      } else if (interaction?.type === 'shape') {
+        // Preview the primitive the tool will actually commit, not a generic
+        // rubber band: the same `shapePathFromRect` the store calls, flattened.
+        const preview = shapePathFromRect(toolOptions.shapeKind, interaction.rect, toolOptions.shapeSides);
+        context.setLineDash([]);
+        context.lineWidth = 1;
+        context.strokeStyle = '#5a98ff';
+        strokeDocumentPolylines(context, toScreen, flattenVectorPath(preview));
+        drawRectMeasurement(interaction.rect);
+      } else if (interaction?.type === 'pen') {
+        const draft = penDraftToVectorPath(interaction.anchors, interaction.closed);
+
+        context.setLineDash([]);
+        context.lineWidth = 1;
+        context.strokeStyle = '#5a98ff';
+
+        if (draft) {
+          strokeDocumentPolylines(context, toScreen, flattenVectorPath(draft));
+        }
+
+        // Rubber band from the last anchor to the cursor so the next segment is visible
+        // before it is committed.
+        const last = interaction.anchors[interaction.anchors.length - 1];
+
+        if (last && interaction.cursor && !interaction.drag) {
+          const from = toScreen(last);
+          const to = toScreen(interaction.cursor);
+          context.setLineDash([4, 4]);
+          context.strokeStyle = '#7aa8ff';
+          context.beginPath();
+          context.moveTo(from.x, from.y);
+          context.lineTo(to.x, to.y);
+          context.stroke();
+          context.setLineDash([]);
+        }
+
+        drawPenAnchors(context, toScreen, interaction.anchors, interaction.cursor);
       } else if (interaction?.type === 'gradient') {
         const start = toScreen(interaction.start);
         const end = toScreen(interaction.current);
@@ -3046,6 +3213,21 @@ export function CanvasView() {
         if (layer) {
           drawTransformQuad(transformCorners(layer), '#5a98ff');
           drawRectMeasurement(layerRect(layer));
+        }
+      }
+
+      // With the Pen tool over a committed vector layer, show its outline and
+      // anchors read-only. v1 does not edit them (see the Lane E implementation
+      // record); this is orientation, not a handle affordance.
+      if (activeTool === 'pen' && interaction?.type !== 'pen') {
+        const vectorLayer = activeVectorLayer(document);
+
+        if (vectorLayer) {
+          context.setLineDash([]);
+          context.lineWidth = 1;
+          context.strokeStyle = 'rgba(90,152,255,0.65)';
+          strokeDocumentPolylines(context, toScreen, vectorLayerPolylinesInDocumentSpace(vectorLayer));
+          drawPenAnchors(context, toScreen, vectorLayerAnchorsInDocumentSpace(vectorLayer), null);
         }
       }
 
@@ -3193,7 +3375,7 @@ export function CanvasView() {
 
     frame = window.requestAnimationFrame(draw);
     return () => window.cancelAnimationFrame(frame);
-  }, [activeTool, canvasSize.dpr, canvasSize.height, canvasSize.width, document, guideDraft, interaction, lastPickedColor, overlayPreviewSelection, selectedGuideId, showGuides, showPixelGrid, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, viewport, wandPreviewSelection]);
+  }, [activeTool, canvasSize.dpr, canvasSize.height, canvasSize.width, document, guideDraft, interaction, lastPickedColor, overlayPreviewSelection, selectedGuideId, showGuides, showPixelGrid, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, viewport, wandPreviewSelection]);
 
   const thumbnailDocumentId = document?.id ?? null;
   const thumbnailDocumentRevision = document?.revision ?? null;
