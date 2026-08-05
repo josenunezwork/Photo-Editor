@@ -234,3 +234,10 @@ is expected and not recorded individually below.
 Per-corner numeric fields in the Properties panel (presence + Reset only); group and adjustment-layer
 quads; a destructive bake command; any new agent capability; Shift-constrained corner drags; a hover
 cursor for transform handles when no drag is active (the cursor changes during a drag only).
+
+> **DEVIATION (owner directive, 2026-08-05): verification stopped mid-lane.** The owner directed that
+> no suite be run from that point on — vitest, Playwright, `npm run build`, the bundle gate, and
+> `docs:check` all became off-limits, leaving `npm run typecheck` as the only permitted check. Every
+> gate figure in the closing report was measured *before* the directive; the final two commits
+> (`0d08c32` refactor, `c9d4c35` far-click box-scale restoration) carry a clean typecheck and nothing
+> else. The tests specced for this lane are written and committed but, for those two commits, unrun.
