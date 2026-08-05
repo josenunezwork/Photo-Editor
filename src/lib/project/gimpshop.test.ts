@@ -1143,3 +1143,93 @@ describe('projectFileNamePreview', () => {
     });
   });
 });
+
+describe('project vector layer sidecar', () => {
+  const VECTOR = {
+    shapes: [{
+      id: 'shape-1',
+      path: {
+        subpaths: [{
+          closed: true,
+          anchors: [
+            { x: 0, y: 0, hOut: { x: 3, y: 0 } },
+            { x: 10, y: 5, hIn: { x: 7, y: 5 } },
+            { x: 0, y: 5 },
+          ],
+        }],
+      },
+      fill: { color: '#3b82f6', alpha: 1, enabled: true },
+      stroke: { color: '#ececf0', alpha: 0.5, width: 2, enabled: true },
+    }],
+  };
+
+  async function roundTrip(vector: unknown) {
+    const layer = { ...createRasterLayer({ id: 'shape', name: 'Shape', width: 10, height: 5 }), vector };
+    const document = createDocument({ name: 'Vector project', width: 20, height: 10, layers: [layer as never] });
+    const archive = await createGimpshopArchive({
+      document,
+      encodePixels: async (pixels) => new Uint8Array(pixels.data),
+      readLayerPixels: () => ({ width: 10, height: 5, data: new Uint8Array([1, 2, 3, 255]) }),
+      readMaskPixels: () => null,
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+    });
+
+    return parseGimpshopProject(projectFile(archive));
+  }
+
+  it('round-trips vector content additively, without a version bump', async () => {
+    const parsed = await roundTrip(VECTOR);
+
+    expect(parsed.manifest.version).toBe(1);
+    expect(parsed.manifest.layers[0]?.vector).toEqual(VECTOR);
+    expect(parsed.document.layers[0]?.vector).toEqual(VECTOR);
+  });
+
+  it('omits the field entirely for a layer with no vector content', async () => {
+    const parsed = await roundTrip(undefined);
+
+    expect(parsed.manifest.layers[0]?.vector).toBeUndefined();
+    expect(parsed.document.layers[0]?.vector).toBeUndefined();
+  });
+
+  it('normalizes colors, clamps alpha and width, and collapses null handles on read', async () => {
+    const parsed = await roundTrip({
+      shapes: [{
+        id: 'shape-1',
+        path: { subpaths: [{ closed: false, anchors: [{ x: 1, y: 2, hIn: null }] }] },
+        fill: { color: '#ABC', alpha: 9, enabled: true },
+        stroke: { color: 'ffee00', alpha: -1, width: -4, enabled: false },
+      }],
+    });
+
+    expect(parsed.document.layers[0]?.vector).toEqual({
+      shapes: [{
+        id: 'shape-1',
+        path: { subpaths: [{ closed: false, anchors: [{ x: 1, y: 2 }] }] },
+        fill: { color: '#aabbcc', alpha: 1, enabled: true },
+        stroke: { color: '#ffee00', alpha: 0, width: 0, enabled: false },
+      }],
+    });
+  });
+
+  it('drops malformed persisted vector content instead of repairing it', async () => {
+    for (const hostile of [
+      'not-an-object',
+      42,
+      { shapes: 'nope' },
+      { shapes: [{ id: '', path: { subpaths: [] }, fill: VECTOR.shapes[0]?.fill, stroke: VECTOR.shapes[0]?.stroke }] },
+      { shapes: [{ id: 'a', path: { subpaths: [{ closed: true, anchors: [{ x: Number.NaN, y: 0 }] }] }, fill: VECTOR.shapes[0]?.fill, stroke: VECTOR.shapes[0]?.stroke }] },
+      { shapes: [{ id: 'a', path: { subpaths: [] }, fill: { color: 'rebeccapurple', alpha: 1, enabled: true }, stroke: VECTOR.shapes[0]?.stroke }] },
+    ]) {
+      const parsed = await roundTrip(hostile);
+
+      expect(parsed.document.layers[0]?.vector).toBeUndefined();
+    }
+  });
+
+  it('keeps an empty shape list, which is a legitimate editing state', async () => {
+    const parsed = await roundTrip({ shapes: [] });
+
+    expect(parsed.document.layers[0]?.vector).toEqual({ shapes: [] });
+  });
+});

@@ -1037,3 +1037,46 @@ describe('OpenRaster file handoff helpers', () => {
     expect(file.arrayBuffer).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('OpenRaster vector layer export', () => {
+  async function exportWithVectorLayer(vector: unknown) {
+    const layer = {
+      ...createRasterLayer({ id: 'shape', name: 'Blue shape', width: 20, height: 10 }),
+      vector,
+    };
+    const document = createDocument({ height: 10, layers: [layer as never], name: 'Vector source', width: 20 });
+
+    return createOpenRasterArchive({
+      document,
+      encodePng: encoder,
+      readLayerPixels: () => pixels(20, 10),
+      readMergedPixels: () => pixels(20, 10),
+    });
+  }
+
+  const VECTOR = {
+    shapes: [{
+      id: 'shape-1',
+      path: { subpaths: [{ closed: true, anchors: [{ x: 0, y: 0 }, { x: 8, y: 0 }, { x: 8, y: 6 }] }] },
+      fill: { color: '#3b82f6', alpha: 1, enabled: true },
+      stroke: { color: '#ffffff', alpha: 1, width: 2, enabled: false },
+    }],
+  };
+
+  it('warns that a vector layer is exported as raster pixels, naming the layer', async () => {
+    const result = await exportWithVectorLayer(VECTOR);
+    const warning = result.warnings.find((entry) => entry.code === 'vector-rasterized-on-export');
+
+    expect(warning).toMatchObject({ severity: 'lossy', path: 'shape' });
+    expect(warning?.message).toContain('Blue shape');
+    expect(result.fidelity).toBe('lossy');
+    // Rasterized vector geometry is a fidelity loss, not a baseline violation.
+    expect(result.baselineCompatible).toBe(true);
+  });
+
+  it('does not warn for a plain raster layer', async () => {
+    const result = await exportWithVectorLayer(undefined);
+
+    expect(warningCodes(result.warnings)).not.toContain('vector-rasterized-on-export');
+  });
+});

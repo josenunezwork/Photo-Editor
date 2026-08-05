@@ -956,3 +956,39 @@ describe('Photoshop adapter discovery and capability contract', () => {
     expect(photoshopWarningSummary([])).toBeNull();
   });
 });
+
+describe('Photoshop vector layer export', () => {
+  const VECTOR = {
+    shapes: [{
+      id: 'shape-1',
+      path: { subpaths: [{ closed: true, anchors: [{ x: 0, y: 0 }, { x: 3, y: 0 }, { x: 3, y: 2 }] }] },
+      fill: { color: '#3b82f6', alpha: 1, enabled: true },
+      stroke: { color: '#ffffff', alpha: 1, width: 2, enabled: false },
+    }],
+  };
+
+  function exportWithVectorLayer(vector: unknown) {
+    const layer = { ...createRasterLayer({ id: 'shape', name: 'Shape', width: 4, height: 3 }), vector };
+    const document = createDocument({ height: 3, layers: [layer as never], name: 'Vector export', width: 4 });
+
+    return createPhotoshopDocument({
+      document,
+      readLayerPixels: () => pixels(4, 3, 10),
+      readMaskPixels: () => null,
+      readMergedPixels: () => pixels(4, 3, 20),
+    });
+  }
+
+  it('warns that editable vector shapes are exported only through their raster source', () => {
+    const result = exportWithVectorLayer(VECTOR);
+    const warning = result.warnings.find((entry) => entry.code === 'vector-rasterized-on-export');
+
+    expect(warning).toMatchObject({ severity: 'lossy', layerId: 'shape', layerName: 'Shape' });
+    expect(result.fidelity).toBe('lossy');
+    expect(readPsd(result.data, { skipThumbnail: true, useImageData: true }).children?.[0]?.name).toBe('Shape');
+  });
+
+  it('does not warn for a plain raster layer', () => {
+    expect(warningCodes(exportWithVectorLayer(undefined).warnings)).not.toContain('vector-rasterized-on-export');
+  });
+});

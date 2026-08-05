@@ -2173,10 +2173,16 @@ export const useEditorStore = create<EditorState>((set, get) => {
       return;
     }
 
+    const bridge = get().resourceBridge;
+
+    if (!bridge) {
+      return;
+    }
+
     const sourceSize = layerSourceSize(layer);
     const pixels = renderVectorToPixels(layer.vector, sourceSize.w, sourceSize.h);
-    get().resourceBridge?.clearLayer(layer.id);
-    get().resourceBridge?.applyImage(
+    bridge.clearLayer(layer.id);
+    bridge.applyImage(
       layer.id,
       'layer',
       sourceSize.w,
