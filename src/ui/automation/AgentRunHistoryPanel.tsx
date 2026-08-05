@@ -45,7 +45,9 @@ export interface AgentRunHistoryPanelProps {
  * and their row classes mirror the existing Agent Run receipts timeline
  * (failed → danger, rejected/stopped → yellow, everything else → neutral).
  */
-type TerminalStatusTone = "completed" | "stopped" | "attention" | "update";
+// IMP15 lane G: exported (keyword only) so the goal composer's recent-goal
+// list shows the same tone for the same status instead of a second mapping.
+export type TerminalStatusTone = "completed" | "stopped" | "attention" | "update";
 
 const COMPLETED_TERMINAL_STATUSES: ReadonlySet<string> = new Set([
   "agent-completed",
@@ -92,7 +94,7 @@ const ATTENTION_TERMINAL_STATUSES: ReadonlySet<string> = new Set([
   "rate-limited",
 ]);
 
-function terminalStatusTone(status: string): TerminalStatusTone {
+export function terminalStatusTone(status: string): TerminalStatusTone {
   if (COMPLETED_TERMINAL_STATUSES.has(status)) return "completed";
   if (
     STOPPED_TERMINAL_STATUSES.has(status) ||
@@ -103,7 +105,7 @@ function terminalStatusTone(status: string): TerminalStatusTone {
   return "update";
 }
 
-const TONE_HEADINGS: Readonly<Record<TerminalStatusTone, string>> =
+export const TONE_HEADINGS: Readonly<Record<TerminalStatusTone, string>> =
   Object.freeze({
     completed: "Completed",
     stopped: "Stopped Safely",
@@ -112,7 +114,7 @@ const TONE_HEADINGS: Readonly<Record<TerminalStatusTone, string>> =
   });
 
 /** Row classes copied from the existing receipts timeline color coding. */
-const TONE_ROW_CLASSES: Readonly<Record<TerminalStatusTone, string>> =
+export const TONE_ROW_CLASSES: Readonly<Record<TerminalStatusTone, string>> =
   Object.freeze({
     completed: "border-border bg-panel text-secondary",
     stopped: "border-yellow-400/30 bg-yellow-400/10 text-yellow-100",
