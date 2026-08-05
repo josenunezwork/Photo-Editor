@@ -1,0 +1,445 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  AGENT_LOCAL_PLANNER_INTENT_COPY,
+  AGENT_LOCAL_PLANNER_REFUSAL_CODES,
+  AGENT_LOCAL_PLANNER_REFUSAL_COPY,
+  AGENT_LOCAL_PLANNER_SOURCE,
+  AGENT_LOCAL_PLANNER_VERSION,
+  planLocalTurn,
+  resolveAgentRunSourceV1,
+  type AgentLocalPlannerInputV1,
+} from './agentLocalPlanner';
+import {
+  fingerprintAgentResponseCorrelationV2,
+  parseAgentTurnResponseV1,
+  type AgentJournalEntryV1,
+  type AgentObservationV1,
+  type AgentReadResultV1,
+} from './agentRunProtocol';
+import {
+  evaluateAgentOutcomeExpectationV1,
+  parseAgentOutcomeExpectationV1,
+} from './agentOutcomeAssertion';
+import { classifyAgentExecutionCall } from './agentExecutionPolicy';
+import { createAgentRunTelemetry } from './agentRunTelemetry';
+import type { AgentImageInspectionV1 } from './agentImageInspection';
+import type { AutomationEditorStatus } from '../recipe/status';
+
+const OBSERVATION_DIGEST = 'a'.repeat(64);
+const CATALOG_GENERATION = 'b'.repeat(64);
+const BUDGET = Object.freeze({ maxTurns: 8, maxMutations: 4, maxVisualObservations: 5 });
+
+function graphLayer(overrides: Record<string, unknown> = {}) {
+  return {
+    handle: 'layer-1',
+    parentHandle: null,
+    type: 'raster',
+    visible: true,
+    locked: false,
+    opacityBps: 8000,
+    blendMode: 'normal',
+    hasMask: false,
+    maskEnabled: false,
+    clipToBelow: false,
+    adjustmentScope: 'backdrop',
+    effectTypes: [],
+    styleTypes: [],
+    transform: { offsetX: 0, offsetY: 0, width: 64, height: 48, rotationMilliDegrees: 0 },
+    ...overrides,
+  };
+}
+
+function observation(overrides: Record<string, unknown> = {}): AgentObservationV1 {
+  return {
+    localBinding: { documentId: 'doc-1', revision: 3, width: 64, height: 48 },
+    observationDigest: OBSERVATION_DIGEST,
+    commandCatalogGeneration: CATALOG_GENERATION,
+    documentGraph: {
+      version: 'agent-document-graph-v1',
+      document: { width: 64, height: 48, revision: 3 },
+      activeHandle: 'layer-1',
+      layers: [graphLayer()],
+      graphDigest: 'c'.repeat(64),
+    },
+    summary: {
+      document: { width: 64, height: 48, revision: 3 },
+      activeLayer: { type: 'raster', visible: true, locked: false, effectCount: 0, maskCount: 0, styleCount: 0 },
+      selection: null,
+      structure: { layerCount: 1, groupCount: 0, visibleLayerCount: 1 },
+    },
+    ...overrides,
+  } as AgentObservationV1;
+}
+
+function inspection(p50: number): AgentImageInspectionV1 {
+  return {
+    version: 'agent-image-inspection-v1',
+    scope: 'document',
+    sampleCount: 1024,
+    metrics: { 'luminance-percentiles': { p01: 100, p50, p99: 9500 } },
+    digest: 'd'.repeat(64),
+  };
+}
+
+function luminanceRead(p50 = 4000): AgentReadResultV1 {
+  return {
+    actionId: 'read-1',
+    observationDigest: OBSERVATION_DIGEST,
+    documentRevision: 3,
+    result: inspection(p50),
+  };
+}
+
+function input(overrides: Partial<AgentLocalPlannerInputV1> = {}): AgentLocalPlannerInputV1 {
+  return {
+    goal: 'Add an exposure adjustment to the whole image with exposure 0.5.',
+    runId: 'agent-run-local-test',
+    turn: 1,
+    budget: BUDGET,
+    observation: observation(),
+    journal: [],
+    readResults: [],
+    ...overrides,
+  };
+}
+
+function journalEntry(overrides: Partial<AgentJournalEntryV1>): AgentJournalEntryV1 {
+  return {
+    turn: 1,
+    actionId: 'entry-' + Math.random().toString(36).slice(2),
+    kind: 'execution',
+    tool: 'gimpshop.add_adjustment',
+    outcome: 'ok',
+    sideEffect: 'mutation',
+    revisionBefore: 3,
+    revisionAfter: 4,
+    summaryCode: 'executed',
+    errorCode: null,
+    ...overrides,
+  };
+}
+
+function editorStatus(id = 'doc-1', revision = 3): AutomationEditorStatus {
+  return {
+    activeLayer: { blendMode: 'normal', effectCount: 0, hasMask: false, id: 'local-layer-id', locked: false, name: 'Photo', opacity: 0.8, parentId: null, styleCount: 0, type: 'raster', visible: true },
+    activeTool: 'move',
+    automationExecution: { available: true, mode: 'test-fifo' },
+    canRunRecipes: true,
+    colors: { background: '#ffffff', foreground: '#000000' },
+    document: { dpi: 72, height: 48, id, name: 'Photo', revision, width: 64 },
+    effectComparison: { active: false, enabled: false, peek: false, split: 0.5 },
+    experienceMode: 'essentials',
+    hasDocument: true,
+    guides: { count: 0, snapping: false, visible: false },
+    history: { redoCount: 0, undoCount: 1 },
+    memory: { bytes: 0, label: '0 B' },
+    recipes: { builtIn: 0, custom: 0, total: 0 },
+    saveStatus: 'Saved',
+    selection: null,
+    structure: { effectCount: 0, groupCount: 0, hiddenLayerCount: 0, layerCount: 1, lockedLayerCount: 0, maskCount: 0, statusText: '1 layer', styleCount: 0, visibleLayerCount: 1 },
+    viewport: { panX: 0, panY: 0, zoom: 1 },
+  };
+}
+
+describe('planLocalTurn — machine order', () => {
+  it('observes first: proposes one bounded whole-image inspection before acting', async () => {
+    const turn = await planLocalTurn(input());
+    expect(turn.kind).toBe('turn');
+    if (turn.kind !== 'turn') return;
+    expect(turn.phase).toBe('observe');
+    expect(turn.envelope.proposal).toEqual({
+      kind: 'tool-call',
+      tool: 'gimpshop.inspect_image',
+      args: { scope: 'document', metrics: ['luminance-percentiles'] },
+    });
+    expect(turn.envelope.model).toBe(AGENT_LOCAL_PLANNER_VERSION);
+    expect(turn.envelope.runId).toBe('agent-run-local-test');
+    expect(turn.envelope.turn).toBe(1);
+    expect(turn.envelope.basedOnObservationDigest).toBe(OBSERVATION_DIGEST);
+    expect(turn.localIntent).toBe(AGENT_LOCAL_PLANNER_INTENT_COPY.observe);
+  });
+
+  it('acts once metrics exist: one bounded mutation with a metric-derived expectation', async () => {
+    const turn = await planLocalTurn(input({ readResults: [luminanceRead(4000)] }));
+    expect(turn.kind).toBe('turn');
+    if (turn.kind !== 'turn') return;
+    expect(turn.phase).toBe('act');
+    expect(turn.envelope.proposal).toEqual({
+      kind: 'tool-call',
+      tool: 'gimpshop.add_adjustment',
+      args: { action: 'add', target: 'document', op: 'exposure', params: { exposure: 0.5 } },
+    });
+    // The expectation is derived from the measured baseline headroom.
+    const parsed = parseAgentOutcomeExpectationV1(turn.envelope.expectation);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.expectation.assertions).toEqual([
+      { metric: 'luminance-p50', comparator: 'increase', rangeBp: [1, 6000] },
+    ]);
+  });
+
+  it('verifies after a committed mutation without visual evidence', async () => {
+    const turn = await planLocalTurn(
+      input({ readResults: [luminanceRead()], journal: [journalEntry({ actionId: 'mutation-1' })] }),
+    );
+    expect(turn.kind).toBe('turn');
+    if (turn.kind !== 'turn') return;
+    expect(turn.phase).toBe('verify');
+    expect(turn.envelope.proposal).toEqual({ kind: 'visual-check', reasonCode: 'verify-result' });
+  });
+
+  it('completes after a committed mutation with later visual evidence', async () => {
+    const turn = await planLocalTurn(
+      input({
+        readResults: [luminanceRead()],
+        journal: [
+          journalEntry({ actionId: 'mutation-1' }),
+          journalEntry({
+            actionId: 'review-1',
+            kind: 'validation',
+            tool: 'none',
+            sideEffect: 'visual-observation',
+            outcome: 'ok',
+            revisionBefore: 4,
+            revisionAfter: 4,
+            summaryCode: 'review-required',
+          }),
+        ],
+      }),
+    );
+    expect(turn.kind).toBe('turn');
+    if (turn.kind !== 'turn') return;
+    expect(turn.phase).toBe('complete');
+    expect(turn.envelope.proposal).toEqual({ kind: 'finish', outcomeCode: 'completed' });
+  });
+
+  it('finishes with budget-exhausted instead of starting a mutation on the final turn', async () => {
+    const turn = await planLocalTurn(input({ turn: 8, readResults: [luminanceRead()] }));
+    expect(turn.kind).toBe('turn');
+    if (turn.kind !== 'turn') return;
+    expect(turn.phase).toBe('budget-complete');
+    expect(turn.envelope.proposal).toEqual({ kind: 'finish', outcomeCode: 'budget-exhausted' });
+  });
+
+  it('finishes with budget-exhausted when the mutation budget is consumed', async () => {
+    const journal = [1, 2, 3, 4].map((index) =>
+      journalEntry({ actionId: `other-${index}`, tool: 'gimpshop.manage_effect', turn: index }),
+    );
+    const turn = await planLocalTurn(input({ turn: 5, journal, readResults: [luminanceRead()] }));
+    expect(turn.kind).toBe('turn');
+    if (turn.kind !== 'turn') return;
+    expect(turn.envelope.proposal).toEqual({ kind: 'finish', outcomeCode: 'budget-exhausted' });
+  });
+});
+
+describe('planLocalTurn — emitted turns are first-class protocol citizens', () => {
+  it('emits envelopes that re-parse at the trust boundary with a matching correlation digest', async () => {
+    const turn = await planLocalTurn(input({ readResults: [luminanceRead()] }));
+    expect(turn.kind).toBe('turn');
+    if (turn.kind !== 'turn') return;
+    const reparsed = parseAgentTurnResponseV1({ ...turn.envelope }, 'doc-1');
+    expect(reparsed).not.toBeNull();
+    const fingerprint = await fingerprintAgentResponseCorrelationV2(turn.envelope.proposal, null, {
+      expectation: turn.envelope.expectation ?? null,
+      intent: null,
+    });
+    expect(fingerprint.actionDigest).toBe(turn.envelope.actionDigest);
+  });
+
+  it('emits proposals the unchanged execution policy accepts against the same goal', async () => {
+    const goal = 'Add an exposure adjustment to the whole image with exposure 0.5.';
+    const turn = await planLocalTurn(input({ goal, readResults: [luminanceRead()] }));
+    expect(turn.kind).toBe('turn');
+    if (turn.kind !== 'turn' || turn.envelope.proposal.kind !== 'tool-call') return;
+    const status = editorStatus();
+    const policy = classifyAgentExecutionCall(
+      { name: turn.envelope.proposal.tool, arguments: { ...turn.envelope.proposal.args } },
+      { activeLayerHandle: 'layer-1', basedOnStatus: status, goal, status },
+    );
+    expect(policy).toMatchObject({ code: 'allowed_adjustment', disposition: 'reversible-recipe-auto-executable' });
+  });
+
+  it('scores its emitted expectation to a definite verdict with the real evaluator', async () => {
+    const turn = await planLocalTurn(input({ readResults: [luminanceRead(4000)] }));
+    expect(turn.kind).toBe('turn');
+    if (turn.kind !== 'turn') return;
+    const parsed = parseAgentOutcomeExpectationV1(turn.envelope.expectation);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    const brightened = evaluateAgentOutcomeExpectationV1(inspection(4000), inspection(5000), null, parsed.expectation);
+    expect(brightened.verdict).toBe('pass');
+    const darkened = evaluateAgentOutcomeExpectationV1(inspection(4000), inspection(3000), null, parsed.expectation);
+    expect(darkened.verdict).toBe('fail');
+    const unobserved = evaluateAgentOutcomeExpectationV1(inspection(4000), null, null, parsed.expectation);
+    expect(unobserved.verdict).toBe('unverifiable');
+  });
+
+  it('is deterministic: identical inputs yield identical turns, ids, and digests', async () => {
+    const first = await planLocalTurn(input({ readResults: [luminanceRead()] }));
+    const second = await planLocalTurn(input({ readResults: [luminanceRead()] }));
+    expect(JSON.parse(JSON.stringify(second))).toEqual(JSON.parse(JSON.stringify(first)));
+  });
+});
+
+describe('planLocalTurn — provenance', () => {
+  it('never sets the ADR 0009 model-narration field on its envelope', async () => {
+    for (const planned of [
+      await planLocalTurn(input()),
+      await planLocalTurn(input({ readResults: [luminanceRead()] })),
+      await planLocalTurn(input({ turn: 8, readResults: [luminanceRead()] })),
+    ]) {
+      expect(planned.kind).toBe('turn');
+      if (planned.kind !== 'turn') continue;
+      expect(Object.prototype.hasOwnProperty.call(planned.envelope, 'intent')).toBe(false);
+      expect(planned.envelope.intent).toBeUndefined();
+      // The display copy travels beside the envelope and is clearly local.
+      expect(planned.localIntent.startsWith('Local planner:')).toBe(true);
+      expect(planned.localIntent).toContain('Nothing leaves the browser.');
+    }
+  });
+
+  it('identifies itself with the stable local model id, never a Gemini id', async () => {
+    const turn = await planLocalTurn(input());
+    expect(turn.kind).toBe('turn');
+    if (turn.kind !== 'turn') return;
+    expect(turn.envelope.model).toBe('agent-local-planner-v1');
+    expect(turn.envelope.model).not.toContain('gemini');
+  });
+
+  it('keeps every enum copy table local-sounding and closed', () => {
+    for (const code of AGENT_LOCAL_PLANNER_REFUSAL_CODES) {
+      expect(typeof AGENT_LOCAL_PLANNER_REFUSAL_COPY[code]).toBe('string');
+      expect(AGENT_LOCAL_PLANNER_REFUSAL_COPY[code].length).toBeGreaterThan(0);
+    }
+    expect(Object.isFrozen(AGENT_LOCAL_PLANNER_REFUSAL_COPY)).toBe(true);
+    expect(Object.isFrozen(AGENT_LOCAL_PLANNER_INTENT_COPY)).toBe(true);
+  });
+});
+
+describe('planLocalTurn — coded refusals', () => {
+  it('refuses an unmatched goal', async () => {
+    const turn = await planLocalTurn(input({ goal: 'Make it look nicer somehow.' }));
+    expect(turn).toEqual({
+      kind: 'refusal',
+      reasonCode: 'goal-unmatched',
+      copy: AGENT_LOCAL_PLANNER_REFUSAL_COPY['goal-unmatched'],
+    });
+  });
+
+  it('refuses an ambiguous goal instead of picking an intent', async () => {
+    const turn = await planLocalTurn(input({ goal: 'make it warm and sharpen it' }));
+    expect(turn.kind).toBe('refusal');
+    if (turn.kind === 'refusal') expect(turn.reasonCode).toBe('goal-ambiguous');
+  });
+
+  it('refuses goals naming work it will never serve', async () => {
+    const turn = await planLocalTurn(input({ goal: 'Delete the watermark text.' }));
+    expect(turn.kind).toBe('refusal');
+    if (turn.kind === 'refusal') expect(turn.reasonCode).toBe('goal-unsafe-for-local-planner');
+  });
+
+  it('refuses a malformed observation', async () => {
+    const broken = observation({ observationDigest: 'not-a-digest' });
+    const turn = await planLocalTurn(input({ observation: broken }));
+    expect(turn.kind).toBe('refusal');
+    if (turn.kind === 'refusal') expect(turn.reasonCode).toBe('observation-unavailable');
+  });
+
+  it('refuses a turn beyond the closed turn budget', async () => {
+    const turn = await planLocalTurn(input({ turn: 9 }));
+    expect(turn.kind).toBe('refusal');
+    if (turn.kind === 'refusal') expect(turn.reasonCode).toBe('budget-exhausted');
+  });
+
+  it('refuses when repeated inspections never produce a usable baseline', async () => {
+    const inspects = [1, 2, 3].map((index) =>
+      journalEntry({
+        actionId: `inspect-${index}`,
+        kind: 'tool-call',
+        tool: 'gimpshop.inspect_image',
+        sideEffect: 'none',
+        outcome: 'ok',
+        revisionBefore: 3,
+        revisionAfter: 3,
+        summaryCode: 'proposed',
+        turn: index,
+      }),
+    );
+    const turn = await planLocalTurn(input({ turn: 4, journal: inspects }));
+    expect(turn.kind).toBe('refusal');
+    if (turn.kind === 'refusal') expect(turn.reasonCode).toBe('observation-unavailable');
+  });
+
+  it('refuses a matched goal whose values cannot be derived, instead of guessing', async () => {
+    const turn = await planLocalTurn(
+      input({ goal: 'Add an exposure adjustment to the whole image.', readResults: [luminanceRead()] }),
+    );
+    expect(turn.kind).toBe('refusal');
+    if (turn.kind === 'refusal') expect(turn.reasonCode).toBe('no-safe-action');
+  });
+
+  it('refuses a layer intent when no unlocked active layer is observed', async () => {
+    const withoutGraph = observation();
+    const stripped = { ...withoutGraph } as Record<string, unknown>;
+    delete stripped.documentGraph;
+    const rewritten = {
+      ...stripped,
+      summary: {
+        ...(withoutGraph.summary as object),
+      },
+    } as AgentObservationV1;
+    const turn = await planLocalTurn(
+      input({ goal: 'Set the active layer opacity to 60%.', observation: rewritten, readResults: [alphaRead()] }),
+    );
+    expect(turn.kind).toBe('refusal');
+    if (turn.kind === 'refusal') expect(turn.reasonCode).toBe('capability-unavailable');
+  });
+
+  it('refuses when every measured prediction is already at its bound', async () => {
+    const turn = await planLocalTurn(input({ readResults: [luminanceRead(10_000)] }));
+    expect(turn.kind).toBe('refusal');
+    if (turn.kind === 'refusal') expect(turn.reasonCode).toBe('no-safe-action');
+  });
+});
+
+function alphaRead(): AgentReadResultV1 {
+  return {
+    actionId: 'read-alpha',
+    observationDigest: OBSERVATION_DIGEST,
+    documentRevision: 3,
+    result: {
+      version: 'agent-image-inspection-v1',
+      scope: 'document',
+      sampleCount: 1024,
+      metrics: { 'alpha-coverage': { meanOpacity: 9000, nonTransparent: 9800 } },
+      digest: 'e'.repeat(64),
+    },
+  };
+}
+
+describe('run source resolution and telemetry facts', () => {
+  it('defaults to the local planner only when the companion is unavailable', () => {
+    expect(resolveAgentRunSourceV1('auto', true)).toBe('gemini');
+    expect(resolveAgentRunSourceV1('auto', false)).toBe(AGENT_LOCAL_PLANNER_SOURCE);
+    expect(resolveAgentRunSourceV1('gemini', false)).toBe('gemini');
+    expect(resolveAgentRunSourceV1(AGENT_LOCAL_PLANNER_SOURCE, true)).toBe(AGENT_LOCAL_PLANNER_SOURCE);
+  });
+
+  it('records zero provider requests and zero latency samples for a run that never dispatches', () => {
+    // The workspace only calls providerRequestStarted/Settled on the Gemini
+    // dispatch path; a local-planner run never does, so its telemetry summary
+    // must show zero provider requests and no latency samples.
+    const recorder = createAgentRunTelemetry({ now: () => 1_000 });
+    recorder.observeJournal([
+      { turn: 1, outcome: 'ok', sideEffect: 'none' },
+      { turn: 2, outcome: 'ok', sideEffect: 'mutation' },
+      { turn: 3, outcome: 'ok', sideEffect: 'visual-observation' },
+    ]);
+    const summary = recorder.summary();
+    expect(summary.provider.requestCount).toBe(0);
+    expect(summary.provider.recentLatenciesMs).toEqual([]);
+    expect(summary.provider.lastLatencyMs).toBeNull();
+    expect(summary.provider.totalLatencyMs).toBe(0);
+  });
+});
