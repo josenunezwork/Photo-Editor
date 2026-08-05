@@ -98,7 +98,9 @@ export function ToolOptionsBar() {
   const activeTool = useEditorStore((state) => state.activeTool);
   const activeEditTarget = useEditorStore((state) => state.activeEditTarget);
   const options = useEditorStore((state) => state.toolOptions);
-  const viewport = useEditorStore((state) => state.viewport);
+  // Narrowed to `.zoom`: the pan path replaces the viewport object on every
+  // pointermove, and this bar only ever reads the zoom factor.
+  const zoom = useEditorStore((state) => state.viewport.zoom);
   const updateToolOptions = useEditorStore((state) => state.updateToolOptions);
   const customTextStylePresets = useEditorStore((state) => state.customTextStylePresets);
   const foregroundColor = useEditorStore((state) => state.foregroundColor);
@@ -867,7 +869,7 @@ export function ToolOptionsBar() {
           onActualSize={actualSize}
           onFit={fitToWindow}
           onZoomChange={updateZoomPercent}
-          zoom={viewport.zoom}
+          zoom={zoom}
         />
       ) : null}
 
