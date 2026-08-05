@@ -1,0 +1,307 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render, screen } from "@testing-library/react";
+
+import { AgentRunBudgetHud, burndownBarWidth } from "./AgentRunBudgetHud";
+import { AGENT_RUN_OPERATIONAL_BUDGET } from "@/lib/automation/agent/agentRunBudget";
+import { AGENT_RUN_BURNDOWN_BP_MAX } from "@/lib/automation/agent/agentRunBurndown";
+import {
+  MAX_AGENT_MUTATIONS,
+  MAX_AGENT_TURNS,
+  MAX_AGENT_VISUAL_OBSERVATIONS,
+  type AgentRunBudgetV1,
+} from "@/lib/automation/agent/agentRunProtocol";
+import type { AgentRunTelemetryLiveViewV1 } from "@/lib/automation/agent/agentRunTelemetry";
+
+afterEach(() => {
+  cleanup();
+  Reflect.deleteProperty(window, "matchMedia");
+});
+
+function liveView(
+  used: Partial<{ mutations: number; turns: number; visuals: number }> = {},
+): AgentRunTelemetryLiveViewV1 {
+  return {
+    version: "agent-run-telemetry-summary-v1",
+    elapsedMs: 65_000,
+    provider: {
+      requestCount: 1,
+      totalLatencyMs: 800,
+      maxLatencyMs: 800,
+      lastLatencyMs: 800,
+      recentLatenciesMs: [800],
+    },
+    turns: { used: used.turns ?? 1, cap: MAX_AGENT_TURNS },
+    mutationAuthority: { used: used.mutations ?? 1, cap: MAX_AGENT_MUTATIONS },
+    provenMutations: used.mutations ?? 1,
+    visualObservations: {
+      used: used.visuals ?? 1,
+      cap: MAX_AGENT_VISUAL_OBSERVATIONS,
+    },
+    providerRequestInFlightMs: null,
+  };
+}
+
+/** Installs a reduced-motion media query with the given match result. */
+function stubReducedMotion(matches: boolean): void {
+  Object.defineProperty(window, "matchMedia", {
+    configurable: true,
+    value: (query: string) => ({
+      matches: query.includes("prefers-reduced-motion") ? matches : false,
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }),
+    writable: true,
+  });
+}
+
+function renderHud(
+  telemetry: AgentRunTelemetryLiveViewV1 | null,
+  budget: AgentRunBudgetV1 = AGENT_RUN_OPERATIONAL_BUDGET,
+) {
+  return render(
+    <AgentRunBudgetHud
+      budget={budget}
+      readElapsedMs={() => telemetry?.elapsedMs ?? 0}
+      telemetry={telemetry}
+    />,
+  );
+}
+
+function fillRect(axisId: string): Element {
+  const rect = document.querySelector(`[data-agent-burndown-fill="${axisId}"]`);
+  if (rect === null) throw new Error(`no fill rect for ${axisId}`);
+  return rect;
+}
+
+describe("AgentRunBudgetHud mounting", () => {
+  it("renders nothing when there is no live run", () => {
+    const { container } = renderHud(null);
+    expect(container.firstChild).toBeNull();
+    expect(screen.queryByTestId("agent-run-budget-meter")).toBeNull();
+  });
+
+  it("keeps the meter row's test id and accessible name", () => {
+    renderHud(liveView());
+    const meter = screen.getByTestId("agent-run-budget-meter");
+    expect(meter.getAttribute("role")).toBe("group");
+    expect(screen.getByRole("group", { name: "Run budget meter" })).toBe(meter);
+  });
+
+  it("preserves every count the previous meter row displayed", () => {
+    renderHud(liveView());
+    const meter = screen.getByTestId("agent-run-budget-meter");
+    expect(meter.textContent).toContain("Turn 1/8");
+    expect(meter.textContent).toContain("Edits 1/4");
+    expect(meter.textContent).toContain("Observations 1/5");
+    expect(meter.textContent).toContain("Elapsed 1:05");
+  });
+
+  it("shows no cost, price, or token figure", () => {
+    renderHud(liveView({ mutations: 4, turns: 8, visuals: 5 }));
+    expect(screen.getByTestId("agent-run-budget-meter").textContent).not.toMatch(
+      /cost|price|token|quota|\$/i,
+    );
+  });
+});
+
+describe("AgentRunBudgetHud meter semantics", () => {
+  it("exposes one progressbar per axis with truthful value attributes", () => {
+    renderHud(liveView({ mutations: 2, turns: 3, visuals: 1 }));
+    const meters = screen.getAllByRole("progressbar");
+    expect(meters).toHaveLength(3);
+
+    const turns = screen.getByRole("progressbar", { name: "Turn budget" });
+    expect(turns.getAttribute("aria-valuenow")).toBe("3");
+    expect(turns.getAttribute("aria-valuemin")).toBe("0");
+    expect(turns.getAttribute("aria-valuemax")).toBe(String(MAX_AGENT_TURNS));
+    expect(turns.getAttribute("aria-valuetext")).toBe("3 of 8 turns used — Ample");
+
+    expect(
+      screen
+        .getByRole("progressbar", { name: "Edits budget" })
+        .getAttribute("aria-valuetext"),
+    ).toBe("2 of 4 edits used — Tightening");
+    expect(
+      screen
+        .getByRole("progressbar", { name: "Observations budget" })
+        .getAttribute("aria-valuetext"),
+    ).toBe("1 of 5 observations used — Ample");
+  });
+
+  it("speaks a zero-cap axis truthfully instead of inventing a denominator", () => {
+    renderHud(liveView({ mutations: 0 }), {
+      maxTurns: MAX_AGENT_TURNS,
+      maxMutations: 0,
+      maxVisualObservations: MAX_AGENT_VISUAL_OBSERVATIONS,
+    });
+    const edits = screen.getByRole("progressbar", { name: "Edits budget" });
+    expect(edits.getAttribute("aria-valuetext")).toBe(
+      "0 of 0 edits used — Exhausted",
+    );
+    expect(edits.getAttribute("aria-valuemax")).toBe("0");
+    expect(screen.getByTestId("agent-run-budget-meter").textContent).toContain(
+      "Edits 0/0 Exhausted",
+    );
+  });
+
+  it("hides the decorative bar from assistive technology", () => {
+    renderHud(liveView());
+    for (const meter of screen.getAllByRole("progressbar")) {
+      const svg = meter.querySelector("svg");
+      expect(svg?.getAttribute("aria-hidden")).toBe("true");
+    }
+  });
+});
+
+describe("AgentRunBudgetHud pressure is never colour alone", () => {
+  it("adds no pressure word while an axis is ample", () => {
+    renderHud(liveView({ turns: 1 }));
+    const meter = screen.getByTestId("agent-run-budget-meter");
+    expect(meter.textContent).toContain("Turn 1/8");
+    expect(meter.textContent).not.toContain("Ample");
+    expect(meter.getAttribute("data-agent-burndown-pressure")).toBe("ample");
+  });
+
+  it("spells out every tinted level beside the counts", () => {
+    for (const [turns, word] of [
+      [4, "Tightening"],
+      [6, "Critical"],
+      [8, "Exhausted"],
+    ] as const) {
+      renderHud(liveView({ turns }));
+      expect(screen.getByTestId("agent-run-budget-meter").textContent).toContain(
+        `Turn ${turns}/8 ${word}`,
+      );
+      cleanup();
+    }
+  });
+
+  it("tags the row and each axis with its pressure level", () => {
+    renderHud(liveView({ mutations: 4, turns: 1, visuals: 1 }));
+    expect(
+      screen
+        .getByTestId("agent-run-budget-meter")
+        .getAttribute("data-agent-burndown-pressure"),
+    ).toBe("exhausted");
+    expect(
+      screen
+        .getByRole("progressbar", { name: "Turn budget" })
+        .getAttribute("data-agent-burndown-pressure"),
+    ).toBe("ample");
+    expect(
+      screen
+        .getByRole("progressbar", { name: "Edits budget" })
+        .getAttribute("data-agent-burndown-pressure"),
+    ).toBe("exhausted");
+  });
+
+  it("uses a danger token, not a raw colour, once an axis is critical", () => {
+    renderHud(liveView({ turns: 6 }));
+    expect(fillRect("turns").getAttribute("class")).toContain("fill-danger");
+    expect(fillRect("visual-observations").getAttribute("class")).toContain(
+      "fill-accent-muted",
+    );
+  });
+});
+
+describe("AgentRunBudgetHud bar geometry", () => {
+  it("scales the fill to an integer share of the track", () => {
+    expect(burndownBarWidth(0)).toBe(0);
+    expect(burndownBarWidth(AGENT_RUN_BURNDOWN_BP_MAX)).toBe(34);
+    expect(burndownBarWidth(5_000)).toBe(17);
+    for (let bp = 0; bp <= AGENT_RUN_BURNDOWN_BP_MAX; bp += 137) {
+      const width = burndownBarWidth(bp);
+      expect(Number.isInteger(width)).toBe(true);
+      expect(width).toBeGreaterThanOrEqual(0);
+      expect(width).toBeLessThanOrEqual(34);
+    }
+  });
+
+  it("is deterministic for a repeated fraction", () => {
+    expect(burndownBarWidth(3_333)).toBe(burndownBarWidth(3_333));
+  });
+
+  it("omits the fill rect entirely at zero usage", () => {
+    renderHud(liveView({ mutations: 0, turns: 0, visuals: 0 }));
+    expect(document.querySelector('[data-agent-burndown-fill="turns"]')).toBeNull();
+  });
+
+  it("draws a wider fill for a fuller axis", () => {
+    renderHud(liveView({ mutations: 1, turns: 6, visuals: 1 }));
+    const turns = Number(fillRect("turns").getAttribute("width"));
+    const visuals = Number(fillRect("visual-observations").getAttribute("width"));
+    expect(turns).toBeGreaterThan(visuals);
+  });
+});
+
+describe("AgentRunBudgetHud motion preference", () => {
+  it("applies a short transition when motion is not reduced", () => {
+    stubReducedMotion(false);
+    renderHud(liveView({ turns: 3 }));
+    expect(fillRect("turns").getAttribute("class")).toContain(
+      "transition-[width]",
+    );
+  });
+
+  it("applies no transition class under prefers-reduced-motion: reduce", () => {
+    stubReducedMotion(true);
+    renderHud(liveView({ turns: 3 }));
+    const className = fillRect("turns").getAttribute("class") ?? "";
+    expect(className).not.toContain("transition");
+    expect(className).not.toContain("duration");
+  });
+
+  it("subscribes to and unsubscribes from the media query", () => {
+    const addEventListener = vi.fn();
+    const removeEventListener = vi.fn();
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      value: () => ({ addEventListener, matches: false, removeEventListener }),
+      writable: true,
+    });
+    const { unmount } = renderHud(liveView());
+    expect(addEventListener).toHaveBeenCalledWith("change", expect.any(Function));
+    unmount();
+    expect(removeEventListener).toHaveBeenCalledWith(
+      "change",
+      expect.any(Function),
+    );
+  });
+
+  it("renders without motion detection when matchMedia is unavailable", () => {
+    expect(window.matchMedia).toBeUndefined();
+    renderHud(liveView({ turns: 3 }));
+    expect(fillRect("turns").getAttribute("class")).toContain(
+      "transition-[width]",
+    );
+  });
+});
+
+describe("AgentRunBudgetHud announcements", () => {
+  it("stays silent while the run has room", () => {
+    const { container } = renderHud(liveView({ turns: 1 }));
+    const live = container.querySelector("[aria-live]");
+    expect(live?.textContent).toBe("");
+  });
+
+  it("announces only once the run is critical or exhausted", () => {
+    for (const [turns, expected] of [
+      [4, ""],
+      [6, "Run budget Critical."],
+      [8, "Run budget Exhausted."],
+    ] as const) {
+      const { container } = renderHud(liveView({ turns }));
+      expect(container.querySelector("[aria-live]")?.textContent).toBe(expected);
+      cleanup();
+    }
+  });
+
+  it("keeps the announcement polite and off-screen", () => {
+    const { container } = renderHud(liveView({ turns: 8 }));
+    const live = container.querySelector("[aria-live]");
+    expect(live?.getAttribute("aria-live")).toBe("polite");
+    expect(live?.getAttribute("class")).toContain("sr-only");
+  });
+});
