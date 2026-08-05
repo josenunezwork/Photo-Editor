@@ -148,6 +148,18 @@ export function anisotropicKuwahara(img: KuwaharaImage, options: KuwaharaOptions
 
   const r2 = radius * radius;
 
+  // 8 oriented sectors: colour sums + luma sum/sumSq + count. Allocated once and
+  // cleared per pixel rather than re-allocated: `new Float64Array(8)` is
+  // zero-filled, so a hoisted buffer plus `fill(0)` produces byte-identical
+  // output while dropping six typed-array allocations per pixel (AGENTS.md
+  // "never allocate per-pixel in JS hot paths").
+  const sumR = new Float64Array(8);
+  const sumG = new Float64Array(8);
+  const sumB = new Float64Array(8);
+  const sumL = new Float64Array(8);
+  const sumL2 = new Float64Array(8);
+  const cnt = new Int32Array(8);
+
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
       const p = y * width + x;
@@ -156,13 +168,12 @@ export function anisotropicKuwahara(img: KuwaharaImage, options: KuwaharaOptions
       // Compress the across-edge (gradient) axis → ellipse elongated along the edge.
       const gScale = 1 + elong * aniso[p];
 
-      // 8 oriented sectors: accumulate colour sums + luma sum/sumSq + count.
-      const sumR = new Float64Array(8);
-      const sumG = new Float64Array(8);
-      const sumB = new Float64Array(8);
-      const sumL = new Float64Array(8);
-      const sumL2 = new Float64Array(8);
-      const cnt = new Int32Array(8);
+      sumR.fill(0);
+      sumG.fill(0);
+      sumB.fill(0);
+      sumL.fill(0);
+      sumL2.fill(0);
+      cnt.fill(0);
 
       for (let dy = -radius; dy <= radius; dy += 1) {
         const sy0 = y + dy;
