@@ -253,6 +253,11 @@ export class OpExecutor {
     }
   }
 
+  /**
+   * Frees a layer's cached effect result. Use only when the layer's GPU
+   * resources are genuinely going away (layer disposed, effect stack emptied,
+   * context teardown) — a plain content edit wants `markLayerStale`.
+   */
   invalidateLayer(layerId: string): void {
     const cached = this.layerCache.get(layerId);
 
@@ -262,6 +267,29 @@ export class OpExecutor {
 
     cached.framebuffer.destroy();
     this.layerCache.delete(layerId);
+  }
+
+  /**
+   * Marks a layer's cached effect result stale *without* freeing its
+   * framebuffer. Every paint/clone/smudge/liquify dab bumps the layer's source
+   * revision, and freeing here made each pointermove destroy and reallocate a
+   * full-layer RGBA16F FBO (~96 MB of alloc+free per frame at 4000x3000) for a
+   * texture `applyLayerEffects` immediately reallocates at the same size.
+   *
+   * `''` is a safe miss sentinel: every real key is
+   * `<revision>:<w>x<h>:<effectsHash><selectionKey>` and therefore always
+   * contains at least one `:`, so it can never compare equal to `''`. The next
+   * `applyLayerEffects` misses, reuses the retained framebuffer (resizing it via
+   * `setSize` if the source dimensions moved), and overwrites it in place.
+   */
+  markLayerStale(layerId: string): void {
+    const cached = this.layerCache.get(layerId);
+
+    if (!cached) {
+      return;
+    }
+
+    cached.key = '';
   }
 
   invalidateEffectCache(nodeId: string): void {

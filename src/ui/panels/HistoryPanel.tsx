@@ -19,7 +19,7 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { clsx } from 'clsx';
 
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboardText';
@@ -86,7 +86,10 @@ export function HistoryPanel() {
   const document = useEditorStore((state) => state.document);
   const actions = useCanvasActions();
   const hasDocument = Boolean(document);
-  const entries = document ? historyTimelineEntries(history) : [];
+  // The panel re-renders on every document revision — including every coalesced
+  // drag-preview frame — so the timeline walks below are memoized on the state
+  // they actually read rather than rebuilt per render.
+  const entries = useMemo(() => (document ? historyTimelineEntries(history) : []), [document, history]);
   const hasHistoryCommands = history.undoStack.length > 0 || history.redoStack.length > 0;
   const currentIndex = currentHistoryIndex(history);
   const [clearDialogOpen, setClearDialogOpen] = useState(false);
@@ -99,13 +102,24 @@ export function HistoryPanel() {
   const [bookmarkDialog, setBookmarkDialog] = useState<HistoryBookmarkDialogState>(null);
   const [bookmarkDraftName, setBookmarkDraftName] = useState('');
   const [bookmarkNotice, setBookmarkNotice] = useState<string | null>(null);
-  const activeBookmarks = document && bookmarkState.documentId === document.id ? bookmarkState.bookmarks : [];
-  const resolvedBookmarks = document
-    ? reconcileHistoryBookmarks(activeBookmarks, history).resolved
-    : [];
-  const filteredEntries = filterHistoryTimelineEntries(entries, historySearch, historyKindFilter);
+  const activeBookmarks = useMemo(
+    () => (document && bookmarkState.documentId === document.id ? bookmarkState.bookmarks : []),
+    [bookmarkState, document],
+  );
+  const resolvedBookmarks = useMemo(
+    () => (document ? reconcileHistoryBookmarks(activeBookmarks, history).resolved : []),
+    [activeBookmarks, document, history],
+  );
+  const filteredEntries = useMemo(
+    () => filterHistoryTimelineEntries(entries, historySearch, historyKindFilter),
+    [entries, historyKindFilter, historySearch],
+  );
   const filtering = historySearch.trim().length > 0 || historyKindFilter !== null;
-  const stats = historyTimelineStats(history);
+  const stats = useMemo(() => historyTimelineStats(history), [history]);
+  const kindFilterCounts = useMemo(
+    () => new Map(HISTORY_KIND_FILTERS.map((filter) => [filter.icon, historyKindFilterCount(entries, filter.icon)])),
+    [entries],
+  );
   const memoryMeta = historyMemoryUsageMeta(history);
   const undoMeta = historyPanelActionMeta('undo', history, hasDocument);
   const redoMeta = historyPanelActionMeta('redo', history, hasDocument);
@@ -308,7 +322,7 @@ export function HistoryPanel() {
             {HISTORY_KIND_FILTERS.map((filter) => {
               const active = historyKindFilter === filter.icon;
               const Icon = iconComponentForHistoryIcon(filter.icon);
-              const count = historyKindFilterCount(entries, filter.icon);
+              const count = kindFilterCounts.get(filter.icon) ?? 0;
               const countLabel = count.toString();
 
               return (

@@ -63,9 +63,7 @@ import {
 } from '@/lib/propertiesPanelState';
 import {
   filterLayerTreeTopDown,
-  getLayerChildren,
   getLayerAndDescendantIds,
-  getLayerDepth,
   type Document,
   type LayerColorFilter,
 } from '@/model/Document';
@@ -78,6 +76,7 @@ import type { LayerDropPosition } from '@/model/EditorValueTypes';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ConfirmDialog, Dropdown, IconButton, ScrubValue, SearchInput, Select, Slider, Tooltip, TooltipIconButton, type SelectOptionGroup } from '@/ui/primitives';
 import { dropdownItemDisabledMeta } from '@/ui/primitives/dropdownMeta';
+import { layerRowChildCount, layerRowDepth, layerTreeRowIndex, type LayerTreeRowIndex } from './layerTreeIndex';
 
 interface DropIndicator {
   layerId: string;
@@ -946,6 +945,10 @@ export function LayersPanel() {
     [document, layerColorFilter, layerSearch],
   );
   const layers = layerSearchResult.layers;
+  // One pass over the stack instead of a `find`-per-ancestor walk and an
+  // O(n) `filter` inside every row: `getLayerDepth` and `getLayerChildren`
+  // together made panel render O(n²) in the layer count.
+  const layerTreeIndex = useMemo(() => layerTreeRowIndex(document), [document]);
   const visibleLayerIds = layers.map((layer) => layer.id);
   const selectedLayerIdSet = useMemo(() => new Set(selectedLayerIds), [selectedLayerIds]);
   const focusableLayerId = activeLayerId && visibleLayerIds.includes(activeLayerId)
@@ -1900,6 +1903,7 @@ export function LayersPanel() {
                 selected={selectedLayerIdSet.has(layer.id)}
                 selectedLayerCount={selectionCount}
                 thumbnail={thumbnails[layer.id]}
+                treeIndex={layerTreeIndex}
               />
             ))}
           </div>
@@ -1997,6 +2001,40 @@ export function LayersPanel() {
   );
 }
 
+/**
+ * Builds the 78-item context menu only once Radix mounts the content.
+ *
+ * `contextMenuItems` used to be called inline as a prop of the entries element,
+ * which meant every layer row built (and threw away) the whole menu on every
+ * render of the panel — an unopened menu per row, per keystroke in the layer
+ * search box. Moving the call into a component that lives *inside*
+ * `ContextMenu.Content` makes it lazy: the JSX element is created cheaply, but
+ * the function body runs only when the menu actually opens.
+ */
+function LayerContextMenuBody({
+  document,
+  hasSelection,
+  layer,
+  onContextAction,
+  selected,
+  selectedLayerCount,
+}: {
+  document: Document;
+  hasSelection: boolean;
+  layer: Layer;
+  onContextAction: (layer: Layer, action: string) => void;
+  selected: boolean;
+  selectedLayerCount: number;
+}) {
+  return (
+    <LayerContextMenuEntries
+      items={contextMenuItems(document, layer, hasSelection, selected, selectedLayerCount)}
+      layer={layer}
+      onContextAction={onContextAction}
+    />
+  );
+}
+
 function LayerContextMenuEntries({
   items,
   layer,
@@ -2074,6 +2112,7 @@ interface LayerRowProps {
   selected: boolean;
   selectedLayerCount: number;
   thumbnail?: { layer?: string; mask?: string };
+  treeIndex: LayerTreeRowIndex;
   onContextAction: (layer: Layer, action: string) => void;
   onContextOpen: () => void;
   onDragEnd: () => void;
@@ -2111,6 +2150,7 @@ function LayerRow({
   selected,
   selectedLayerCount,
   thumbnail,
+  treeIndex,
   onContextAction,
   onContextOpen,
   onDragEnd,
@@ -2131,13 +2171,13 @@ function LayerRow({
   maskActive,
   pixelActive,
 }: LayerRowProps) {
-  const depth = getLayerDepth(document, layer);
+  const depth = layerRowDepth(treeIndex, layer.id);
   const VisibilityIcon = layer.visible ? Eye : EyeOff;
   const groupVisuallyExpanded = forceExpanded || !layer.collapsed;
   const FolderIcon = groupVisuallyExpanded ? FolderOpen : Folder;
   const Chevron = groupVisuallyExpanded ? ChevronDown : ChevronRight;
   const colorLabel = layerColorByValue.get(layer.colorLabel);
-  const groupChildCount = layer.type === 'group' ? getLayerChildren(document, layer.id).length : undefined;
+  const groupChildCount = layer.type === 'group' ? layerRowChildCount(treeIndex, layer.id) : undefined;
   const rowMeta = layerRowMetaText(layer, groupChildCount);
   const rowMetaTooltip = layerRowMetaTooltip(layer, groupChildCount);
   const visibilityMeta = layerVisibilityActionMeta(layer);
@@ -2369,10 +2409,13 @@ function LayerRow({
           className="z-50 max-h-[calc(100vh-24px)] min-w-[190px] overflow-y-auto rounded border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl shadow-black/30"
           data-gimpshop-focus-layer="true"
         >
-          <LayerContextMenuEntries
-            items={contextMenuItems(document, layer, hasSelection, selected, selectedLayerCount)}
+          <LayerContextMenuBody
+            document={document}
+            hasSelection={hasSelection}
             layer={layer}
             onContextAction={onContextAction}
+            selected={selected}
+            selectedLayerCount={selectedLayerCount}
           />
         </ContextMenu.Content>
       </ContextMenu.Portal>
