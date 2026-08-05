@@ -391,6 +391,43 @@ test('tonal and effect brushes dispatch from real shortcuts, change pixels, and 
   browserErrors.assertClean();
 });
 
+test('built-in image brush tip paints through the real picker and undo restores exactly', async ({ page }, testInfo) => {
+  const browserErrors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  await page.getByRole('button', { name: 'Create a quick 1600 by 1000 pixel transparent canvas' }).click();
+  await expect.poll(async () => (await getStatus(page)).document?.name).toBe('Untitled');
+  await page.keyboard.press('b');
+  await expect.poll(async () => (await getStatus(page)).activeTool).toBe('brush');
+
+  await page.getByRole('button', { name: 'Brush tip' }).click();
+  await page.getByRole('button', { name: 'Rough Round', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Brush tip' })).toContainText('Rough Round');
+  const size = page.getByRole('slider', { name: 'Brush size value' });
+  await size.focus();
+  await page.keyboard.press('End');
+
+  await page.mouse.move(2, 2);
+  await settleRender(page);
+  const before = await canvasArtifact(page, testInfo, 'image-tip-before');
+  const undoBefore = (await getStatus(page)).history.undoCount;
+  const start = await documentPointOnScreen(page, 620, 500);
+  const end = await documentPointOnScreen(page, 980, 500);
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(end.x, end.y, { steps: 12 });
+  await page.mouse.up();
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(undoBefore + 1);
+  await page.mouse.move(2, 2);
+  await settleRender(page);
+  const after = await canvasArtifact(page, testInfo, 'image-tip-after');
+  expect(after.hash).not.toBe(before.hash);
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(undoBefore);
+  await settleRender(page);
+  expectCanvasArtifactsEqual(await canvasArtifact(page, testInfo, 'image-tip-undone'), before);
+  browserErrors.assertClean();
+});
+
 test('radial symmetry paints one real brush drag into deterministic rotational copies', async ({ page }, testInfo) => {
   const browserErrors = collectBrowserErrors(page);
   await openFreshEditor(page);

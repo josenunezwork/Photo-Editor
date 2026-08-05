@@ -76,6 +76,7 @@ import { applyLiquifyDab, createLiquifyField, liquifyGridSize, type LiquifyField
 import { createSmoother, flushSmoother, smoothSample } from '@/tools/paint/strokeSmoothing';
 import { beginSmudgeStroke, extendSmudgeStroke, type SmudgeOptions } from '@/tools/paint/smudge';
 import { mirrorSourceSamples, normalizeRadialSymmetrySegments } from '@/tools/paint/symmetry';
+import { getStarterBrushTips } from '@/tools/paint/brushTip';
 import {
   computeWandSelection,
   createWandPreviewScheduler,
@@ -416,6 +417,18 @@ function coverageEffectForTool(tool: EditorState['activeTool'], options: EditorS
     return { type: 'sponge', mode: options.spongeMode, rate: options.spongeRate / 100 };
   }
   return undefined;
+}
+
+function brushTipStampOptions(tool: EditorState['activeTool'], options: EditorState['toolOptions']): Pick<BrushOptions, 'tip' | 'tipAngle' | 'tipFollowDirection'> {
+  if (tool !== 'brush' && tool !== 'eraser') return { tip: null, tipAngle: 0, tipFollowDirection: false };
+  const id = tool === 'eraser' ? options.eraserTipId : options.brushTipId;
+  const decoded = id ? useEditorStore.getState().decodedBrushTips[id] : undefined;
+  const tip = id ? getStarterBrushTips().find((entry) => entry.id === id) ?? decoded ?? null : null;
+  return {
+    tip,
+    tipAngle: tool === 'eraser' ? options.eraserTipAngle : options.brushTipAngle,
+    tipFollowDirection: tool === 'eraser' ? options.eraserTipFollowDirection : options.brushTipFollowDirection,
+  };
 }
 
 /**
@@ -956,6 +969,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         flow: toolOptions.brushFlow,
         spacing: toolOptions.brushSpacing,
         kind: activeTool === 'eraser' ? 'eraser' : activeTool === 'pencil' ? 'pencil' : 'brush',
+        ...brushTipStampOptions(activeTool, toolOptions),
       };
       const initialSample: BrushSample = { x: layerPoint.x, y: layerPoint.y, pressure: event.pressure || 1 };
       const stroke = beginBrushStroke(
@@ -1028,6 +1042,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         flow: toolOptions.brushFlow,
         spacing: toolOptions.brushSpacing,
         kind: activeTool === 'eraser' ? 'eraser' : activeTool === 'pencil' ? 'pencil' : 'brush',
+        ...brushTipStampOptions(activeTool, toolOptions),
       };
       const selection = document?.selection ?? null;
       extendBrushStroke(session.stroke, smoothed, paintOptions, selection);
@@ -1087,6 +1102,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           flow: toolOptions.brushFlow,
           spacing: toolOptions.brushSpacing,
           kind: activeTool === 'eraser' ? 'eraser' : activeTool === 'pencil' ? 'pencil' : 'brush',
+          ...brushTipStampOptions(activeTool, toolOptions),
         };
         const selection = document?.selection ?? null;
         extendBrushStroke(session.stroke, flushSample, paintOptions, selection);

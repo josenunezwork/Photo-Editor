@@ -141,6 +141,12 @@ export interface ToolOptionsState {
   brushFlow: number;
   brushSpacing: number;
   brushSmoothing: number;
+  brushTipId: string | null;
+  brushTipAngle: number;
+  brushTipFollowDirection: boolean;
+  eraserTipId: string | null;
+  eraserTipAngle: number;
+  eraserTipFollowDirection: boolean;
   symmetryMode: SymmetryMode;
   symmetrySegments: number;
   symmetryMirror: boolean;

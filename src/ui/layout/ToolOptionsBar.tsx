@@ -1,7 +1,7 @@
-import type { ReactNode } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
-import { AlignCenter, AlignLeft, AlignRight, ArrowRightLeft, Bold, Copy, GripVertical, Italic, Maximize2, Plus, RotateCcw, SlidersHorizontal, Trash2, ZoomIn, ZoomOut } from 'lucide-react';
+import { AlignCenter, AlignLeft, AlignRight, ArrowRightLeft, Bold, Copy, GripVertical, Image, Italic, Maximize2, Plus, RotateCcw, SlidersHorizontal, Trash2, Upload, ZoomIn, ZoomOut } from 'lucide-react';
 import { clsx } from 'clsx';
 
 import type { BlendMode } from '@/model/types';
@@ -10,6 +10,8 @@ import type { TextContent } from '@/model/Layer';
 import { DEFAULT_GRADIENT_STOPS, GRADIENT_PRESETS, instantiateGradientPreset, normalizeGradientStops } from '@/tools/paint/gradient';
 import type { GradientBlendSpace, GradientColorMode, GradientShape, GradientStop, LiquifyMode, SelectCriterion } from '@/model/ToolValueTypes';
 import { clipboardErrorMessage, copyHexColorToClipboard } from '@/lib/clipboardText';
+import { decodeBrushTipPngFile, decodeStoredBrushTip, MAX_CUSTOM_BRUSH_TIPS } from '@/lib/brushTipLibrary';
+import { errorMessage } from '@/lib/errors';
 import { ariaKeyShortcut } from '@/lib/keymap';
 import { TEXT_FONT_OPTIONS } from '@/lib/textOptions';
 import { TEXT_STYLE_PRESETS, textStylePatchMatchesToolOptions, textStylePatchToToolOptions, type TextStylePreset } from '@/lib/textStylePresets';
@@ -58,9 +60,10 @@ import {
   wandToolGuideText,
 } from '@/lib/toolStatus';
 import { useEditorStore } from '@/state/editorStore';
-import type { AspectRatioPreset, BlurSharpenMode, DodgeBurnMode, DodgeBurnRange, LassoMode, MarqueeShape, MarqueeStyle, MoveAutoSelect, PickerSampleSize, PickerTarget, SpongeMode, SymmetryMode, ToolId } from '@/model/EditorValueTypes';
+import type { AspectRatioPreset, BlurSharpenMode, DodgeBurnMode, DodgeBurnRange, LassoMode, MarqueeShape, MarqueeStyle, MoveAutoSelect, PickerSampleSize, PickerTarget, SpongeMode, SymmetryMode, ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
+import { getStarterBrushTips, type BrushTip } from '@/tools/paint/brushTip';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { NumberInput, ScrubValue, Select, Separator, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
+import { ConfirmDialog, NumberInput, ScrubValue, Select, Separator, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
 
 const criteria = [
   { value: 'composite', label: 'Composite' },
@@ -439,6 +442,9 @@ export function ToolOptionsBar() {
           {activeTool === 'eraser' && paintFixedBehavior ? (
             <FixedBehaviorPill behavior={paintFixedBehavior} />
           ) : null}
+          {activeTool === 'brush' || activeTool === 'eraser' ? (
+            <BrushTipPicker activeTool={activeTool} options={options} updateToolOptions={updateToolOptions} />
+          ) : null}
           {activeTool === 'dodgeBurn' ? (
             <>
               <ToggleGroup
@@ -575,6 +581,8 @@ export function ToolOptionsBar() {
           <SliderField {...toolSliderMeta('brush-size')} value={options.brushSize} min={1} max={256} onChange={(brushSize) => updateToolOptions({ brushSize })} />
           {activeTool === 'pencil' && paintFixedBehavior ? (
             <FixedBehaviorPill behavior={paintFixedBehavior} />
+          ) : (activeTool === 'brush' && options.brushTipId) || (activeTool === 'eraser' && options.eraserTipId) ? (
+            <FixedBehaviorPill behavior={{ label: 'Tip-defined edge', tooltip: 'Image brush tips define their own edge; hardness applies only to the procedural round tip.' }} />
           ) : (
             <SliderField {...toolSliderMeta('brush-hardness')} value={options.brushHardness} onChange={(brushHardness) => updateToolOptions({ brushHardness })} />
           )}
@@ -1455,6 +1463,172 @@ function AspectRatioSelect({
         />
       </div>
     </div>
+  );
+}
+
+function BrushTipThumbnail({ dataUrl, tip }: { dataUrl?: string; tip?: BrushTip }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    if (!tip || !ref.current) return;
+    const canvas = ref.current;
+    canvas.width = tip.width;
+    canvas.height = tip.height;
+    const context = canvas.getContext('2d');
+    if (!context) return;
+    const image = context.createImageData(tip.width, tip.height);
+    for (let index = 0; index < tip.mask.length; index += 1) {
+      const offset = index * 4;
+      image.data[offset] = 236;
+      image.data[offset + 1] = 236;
+      image.data[offset + 2] = 240;
+      image.data[offset + 3] = Math.round((tip.mask[index] ?? 0) * 255);
+    }
+    context.putImageData(image, 0, 0);
+  }, [tip]);
+  return dataUrl && !tip
+    ? <img alt="" className="h-8 w-8 rounded object-contain" src={dataUrl} />
+    : <canvas aria-hidden="true" className="h-8 w-8 rounded object-contain" ref={ref} />;
+}
+
+function BrushTipPicker({
+  activeTool,
+  options,
+  updateToolOptions,
+}: {
+  activeTool: 'brush' | 'eraser';
+  options: ToolOptionsState;
+  updateToolOptions: (options: Partial<ToolOptionsState>) => void;
+}) {
+  const actions = useCanvasActions();
+  const customTips = useEditorStore((state) => state.customBrushTips);
+  const decodedTips = useEditorStore((state) => state.decodedBrushTips);
+  const addCustomBrushTip = useEditorStore((state) => state.addCustomBrushTip);
+  const cacheDecodedBrushTip = useEditorStore((state) => state.cacheDecodedBrushTip);
+  const deleteCustomBrushTip = useEditorStore((state) => state.deleteCustomBrushTip);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+  const starters = getStarterBrushTips();
+  const activeId = activeTool === 'eraser' ? options.eraserTipId : options.brushTipId;
+  const angle = activeTool === 'eraser' ? options.eraserTipAngle : options.brushTipAngle;
+  const followsDirection = activeTool === 'eraser' ? options.eraserTipFollowDirection : options.brushTipFollowDirection;
+  const activeTip = activeId ? starters.find((tip) => tip.id === activeId) ?? decodedTips[activeId] : undefined;
+  const activeStored = customTips.find((tip) => tip.id === activeId);
+  const activeName = activeTip?.name ?? activeStored?.name ?? 'Round';
+  const pendingDelete = customTips.find((tip) => tip.id === pendingDeleteId) ?? null;
+
+  const setTipId = (id: string | null) => updateToolOptions(activeTool === 'eraser' ? { eraserTipId: id } : { brushTipId: id });
+  const selectTip = async (id: string | null) => {
+    if (!id) {
+      setTipId(null);
+      return;
+    }
+    if (starters.some((tip) => tip.id === id) || decodedTips[id]) {
+      setTipId(id);
+      return;
+    }
+    const stored = customTips.find((tip) => tip.id === id);
+    if (!stored) return;
+    try {
+      const tip = await decodeStoredBrushTip(stored);
+      cacheDecodedBrushTip(tip);
+      setTipId(id);
+    } catch (error) {
+      actions?.showToast(errorMessage(error, 'Could not decode that brush tip.'), 'error');
+    }
+  };
+
+  const importTip = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = '';
+    if (!file) return;
+    if (customTips.length >= MAX_CUSTOM_BRUSH_TIPS) {
+      actions?.showToast('Brush tip library is full. Delete a custom tip before importing another.', 'info');
+      return;
+    }
+    const baseName = file.name.replace(/\.png$/i, '').trim() || 'Imported Tip';
+    const randomId = typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : Date.now().toString(36) + '-' + file.lastModified.toString(36);
+    try {
+      const decoded = await decodeBrushTipPngFile(file, 'custom:' + randomId, baseName);
+      const result = addCustomBrushTip(decoded.stored, decoded.tip);
+      if (result === 'storage-error') {
+        actions?.showToast('Could not save the brush tip. Local storage may be full or disabled.', 'error');
+        return;
+      }
+      if (result === 'full') {
+        actions?.showToast('Brush tip library is full. Delete a custom tip before importing another.', 'info');
+        return;
+      }
+      setTipId(decoded.tip.id);
+      actions?.showToast('Imported brush tip “' + decoded.tip.name + '”.', 'success');
+    } catch (error) {
+      actions?.showToast(errorMessage(error, 'Could not import that brush tip.'), 'error');
+    }
+  };
+
+  const confirmDelete = () => {
+    if (!pendingDeleteId) return;
+    const result = deleteCustomBrushTip(pendingDeleteId);
+    if (result === 'storage-error') {
+      actions?.showToast('Could not delete the brush tip from local storage.', 'error');
+      return;
+    }
+    if (options.brushTipId === pendingDeleteId) updateToolOptions({ brushTipId: null });
+    if (options.eraserTipId === pendingDeleteId) updateToolOptions({ eraserTipId: null });
+    setPendingDeleteId(null);
+    actions?.showToast('Deleted the custom brush tip.', 'success');
+  };
+
+  return (
+    <>
+      <Popover.Root>
+        <Popover.Trigger asChild>
+          <button aria-label="Brush tip" className="focus-ring flex h-7 w-[138px] items-center gap-2 rounded border border-border bg-input px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary" type="button">
+            <Image aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">{activeName}</span>
+          </button>
+        </Popover.Trigger>
+        <Popover.Portal>
+          <Popover.Content align="start" className="z-50 w-[286px] rounded border border-border bg-panel p-2 shadow-xl shadow-black/30" sideOffset={6}>
+            <div className="mb-2 flex items-center justify-between px-1">
+              <span className="text-[11px] font-medium text-primary">Brush Tips</span>
+              <span className="text-[10px] text-muted">{customTips.length}/{MAX_CUSTOM_BRUSH_TIPS} custom</span>
+            </div>
+            <div className="max-h-72 space-y-1 overflow-y-auto">
+              <button className={clsx('focus-ring flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] hover:bg-hover', activeId === null ? 'bg-active text-primary' : 'text-secondary')} onClick={() => void selectTip(null)} type="button">
+                <span className="h-8 w-8 rounded-full border border-border bg-white" /> Round (default)
+              </button>
+              {starters.map((tip) => (
+                <button className={clsx('focus-ring flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] hover:bg-hover', activeId === tip.id ? 'bg-active text-primary' : 'text-secondary')} key={tip.id} onClick={() => void selectTip(tip.id)} type="button">
+                  <span className="grid h-8 w-8 place-items-center rounded bg-canvas"><BrushTipThumbnail tip={tip} /></span>
+                  {tip.name}
+                </button>
+              ))}
+              {customTips.map((stored) => (
+                <div className={clsx('flex items-center rounded pr-1 hover:bg-hover', activeId === stored.id && 'bg-active')} key={stored.id}>
+                  <button className="focus-ring flex min-w-0 flex-1 items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] text-secondary" onClick={() => void selectTip(stored.id)} type="button">
+                    <span className="grid h-8 w-8 shrink-0 place-items-center rounded bg-canvas"><BrushTipThumbnail dataUrl={stored.dataUrl} tip={decodedTips[stored.id]} /></span>
+                    <span className="truncate">{stored.name}</span>
+                  </button>
+                  <button aria-label={'Delete brush tip “' + stored.name + '”'} className="focus-ring rounded p-1 text-muted hover:bg-danger/10 hover:text-danger" onClick={() => setPendingDeleteId(stored.id)} type="button"><Trash2 aria-hidden="true" className="h-3.5 w-3.5" /></button>
+                </div>
+              ))}
+            </div>
+            <button className="focus-ring mt-2 flex h-7 w-full items-center justify-center gap-1.5 rounded border border-border bg-input text-[11px] text-secondary hover:bg-hover hover:text-primary" disabled={customTips.length >= MAX_CUSTOM_BRUSH_TIPS} onClick={() => fileInput.current?.click()} type="button">
+              <Upload aria-hidden="true" className="h-3.5 w-3.5" /> Import Tip…
+            </button>
+            <input accept="image/png,.png" aria-label="Import brush tip PNG" className="hidden" onChange={(event) => void importTip(event)} ref={fileInput} type="file" />
+            <Popover.Arrow className="fill-border" />
+          </Popover.Content>
+        </Popover.Portal>
+      </Popover.Root>
+      {activeId ? (
+        <>
+          <SliderField ariaLabel="Brush tip angle" defaultValue={0} label="Angle" max={360} min={0} onChange={(value) => updateToolOptions(activeTool === 'eraser' ? { eraserTipAngle: value } : { brushTipAngle: value })} tooltip="Rotate the image tip around its center" value={angle} />
+          <ToggleGroup items={[{ value: 'fixed', label: 'Fixed', tooltip: 'Keep the selected brush tip angle fixed' }, { value: 'follow', label: 'Follow', tooltip: 'Rotate the brush tip to follow stroke direction' }]} label="Brush tip rotation" onValueChange={(value) => updateToolOptions(activeTool === 'eraser' ? { eraserTipFollowDirection: value === 'follow' } : { brushTipFollowDirection: value === 'follow' })} value={followsDirection ? 'follow' : 'fixed'} />
+        </>
+      ) : null}
+      <ConfirmDialog body={pendingDelete ? 'Delete the custom brush tip “' + pendingDelete.name + '”? This removes its locally stored image.' : 'Delete this custom brush tip?'} confirmLabel="Delete Tip" onConfirm={confirmDelete} onOpenChange={(open) => { if (!open) setPendingDeleteId(null); }} open={pendingDeleteId !== null} title="Delete Custom Brush Tip" />
+    </>
   );
 }
 
