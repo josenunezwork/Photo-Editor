@@ -1429,7 +1429,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         () => restoreTarget(target, finalId),
         () => restoreTarget(target, backupId),
         [finalId, backupId],
-        target.width * target.height * 8 * 2,
+        fullLayerHistoryBytes(target.width, target.height),
         // A stroke owns its first backup.  Its key is gesture-scoped, so it
         // proves the command plumbing without allowing history to replace a
         // prior stroke and dispose the only valid undo snapshot.
@@ -2064,7 +2064,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         () => restoreTarget(target, finalId),
         () => restoreTarget(target, backupId),
         [finalId, backupId],
-        target.width * target.height * 8 * 2,
+        fullLayerHistoryBytes(target.width, target.height),
       );
       liquifyRef.current = null;
     },
@@ -2116,20 +2116,37 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       const backupId = createId('bucket-backup');
-      const finalId = createId('bucket-final');
       copyTarget(target, backupId);
       applyCoverage(target, coverage, false, 'normal', toolOptions.fillOpacity / 100);
+      // The coverage composite is a float pass over the live RGBA16F drawable,
+      // so texels the fill did not cover keep their exact values and the filled
+      // region's tile pair fully describes the edit.
+      const fillRect = coverageBytesDirtyRect(coverage, target.width, target.height);
+      const plan = planTileHistory(target, backupId, fillRect ? regionTileRects(fillRect, target.width, target.height) : []);
+
+      if (plan.status === 'no-op') {
+        useEditorStore.getState().resourceBridge?.disposeBackup(backupId);
+        return;
+      }
+
+      if (plan.status === 'tiles') {
+        commitRegionTileCommand('Bucket fill', target, plan.diff, { consumesFreshCanvas: target.kind === 'layer' });
+        useEditorStore.getState().resourceBridge?.disposeBackup(backupId);
+        return;
+      }
+
+      const finalId = createId('bucket-final');
       copyTarget(target, finalId);
       commitCompletedResourceCommand(
         'Bucket fill',
         () => restoreTarget(target, finalId),
         () => restoreTarget(target, backupId),
         [finalId, backupId],
-        target.width * target.height * 8 * 2,
+        fullLayerHistoryBytes(target.width, target.height),
         { consumesFreshCanvas: target.kind === 'layer' },
       );
     },
-    [applyCoverage, commitCompletedResourceCommand, copyTarget, getDrawableTarget, restoreTarget, toolOptions],
+    [applyCoverage, commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, getDrawableTarget, planTileHistory, restoreTarget, toolOptions],
   );
 
   const computeWandSelectionAt = useCallback(
@@ -2767,7 +2784,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         () => restoreTarget(target, finalId),
         () => restoreTarget(target, backupId),
         [finalId, backupId],
-        target.width * target.height * 8 * 2,
+        fullLayerHistoryBytes(target.width, target.height),
         { consumesFreshCanvas: target.kind === 'layer' },
       );
     },
