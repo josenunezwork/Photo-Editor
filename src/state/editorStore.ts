@@ -61,6 +61,16 @@ import {
 import { createAdjustmentLayer, createGroupLayer, createId, createLayerStyle, createRasterLayer, createTextContent, layerSourceSize, layerStyleDefaultParams, type AdjustmentScope, type Layer, type LayerColorLabel, type LayerStyle, type LayerStyleType, type TextContent } from '@/model/Layer';
 import { canLayerClipToBelow, clippingBaseForLayer } from '@/model/LayerClipping';
 import { renderTextToPixels } from '@/lib/text';
+import { decimatePolyline, flattenVectorPath, renderVectorToPixels } from '@/lib/vector';
+import {
+  shapePathFromRect,
+  validateVectorContent,
+  type VectorContent,
+  type VectorFill,
+  type VectorPath,
+  type VectorShapeKind,
+  type VectorStroke,
+} from '@/model/VectorContent';
 import { centeredTextPosition, fittedTextFontSize, fittedTextFontSizeForBounds, textPositionForBoundsCenter, textToSelection, type TextCenterAxis } from '@/lib/textSelection';
 import { documentSelectionToSource, layerDocumentCorners, sourceSelectionToDocument } from '@/lib/layerTransform';
 import { layerMovedToOffset } from '@/lib/layerQuad';
@@ -109,6 +119,7 @@ import {
   borderSelection,
   combineSelections,
   createFullSelection,
+  createSelectionFromMask,
   featherSelection,
   growSelection,
   invertSelection as invertSelectionMask,
@@ -1886,6 +1897,15 @@ interface EditorState extends BrushTipLibrarySlice {
   fitTextLayerToWidth: (layerId?: string, target?: TextFitTarget) => void;
   fitTextLayerToBounds: (layerId?: string, target?: TextFitTarget) => void;
   setTextContent: (layerId: string, partial: Partial<TextContent>) => void;
+  addShapeLayer: (
+    kind: VectorShapeKind,
+    rect: { x: number; y: number; w: number; h: number },
+    options: { sides?: number; fill: VectorFill; stroke: VectorStroke },
+  ) => void;
+  addPathLayer: (path: VectorPath, style: { fill: VectorFill; stroke: VectorStroke }) => void;
+  updateVectorContent: (layerId: string, content: VectorContent, label: string) => void;
+  rasterizeVectorLayer: (layerId: string) => void;
+  vectorLayerToSelection: (layerId: string) => void;
   addAdjustmentLayer: (type: AdjustmentOpType) => void;
   toggleEffect: (layerId: string, nodeId: string) => void;
   duplicateEffect: (layerId: string, nodeId: string) => void;
@@ -2140,6 +2160,28 @@ export const useEditorStore = create<EditorState>((set, get) => {
       sourceSize.w,
       sourceSize.h,
       renderTextToPixels(layer.text, sourceSize.w, sourceSize.h),
+      1,
+    );
+  };
+
+  // Rasterize-on-every-edit is the correctness anchor for vector layers: the
+  // sidecar and the layer texture may never disagree in a committed document,
+  // so every action that writes `layer.vector` re-runs this in its resource do
+  // *and* undo phase (mirrors renderTextLayerPixels).
+  const renderVectorLayerPixels = (layer: Layer): void => {
+    if (!layer.vector) {
+      return;
+    }
+
+    const sourceSize = layerSourceSize(layer);
+    const pixels = renderVectorToPixels(layer.vector, sourceSize.w, sourceSize.h);
+    get().resourceBridge?.clearLayer(layer.id);
+    get().resourceBridge?.applyImage(
+      layer.id,
+      'layer',
+      sourceSize.w,
+      sourceSize.h,
+      new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength),
       1,
     );
   };
@@ -2645,6 +2687,58 @@ export const useEditorStore = create<EditorState>((set, get) => {
       },
       options,
     );
+  };
+
+  /**
+   * Shared body for addShapeLayer/addPathLayer: a document-sized raster layer
+   * carrying a vector sidecar, rasterized once inside the same history
+   * transaction (mirrors addTextLayer's two-stage allocation guard).
+   */
+  const insertVectorLayer = (content: VectorContent, baseName: string, label: string) => {
+    const before = get().document;
+
+    if (!before) {
+      return;
+    }
+
+    const layer = createRasterLayer({
+      name: layerName(before, baseName),
+      width: before.width,
+      height: before.height,
+      parentId: parentForNewLayer(before),
+    });
+    layer.vector = content;
+    const index = insertionIndexAboveActive(before);
+
+    runDocumentCommand(
+      label,
+      (document) => insertLayer(document, layer, index),
+      () => {
+        const bridge = get().resourceBridge;
+
+        try {
+          bridge?.createLayer(layer);
+          renderVectorLayerPixels(layer);
+        } catch (error) {
+          // Texture creation and the initial rasterized upload are two
+          // allocations; either can fail after the layer id is resident. Keep
+          // the document/history transaction all-or-nothing, like Add Layer.
+          bridge?.disposeLayer(layer.id);
+          throw error;
+        }
+      },
+      () => get().resourceBridge?.disposeLayer(layer.id),
+      undefined,
+      undefined,
+      { consumesFreshCanvas: true },
+    );
+
+    set({
+      activeLayerId: layer.id,
+      selectedLayerIds: [layer.id],
+      effectSoloTarget: null,
+      selectedEffectId: null,
+    });
   };
 
   const appendConfiguredNode = (node: AdjustmentNode, label: string) => {
@@ -5327,6 +5421,142 @@ export const useEditorStore = create<EditorState>((set, get) => {
           }
         },
       );
+    },
+    addShapeLayer: (kind, rect, options) => {
+      const content = validateVectorContent({
+        shapes: [{
+          id: createId('shape'),
+          path: shapePathFromRect(kind, rect, options.sides),
+          fill: options.fill,
+          stroke: options.stroke,
+        }],
+      });
+
+      if (!content) {
+        return;
+      }
+
+      insertVectorLayer(content, 'Shape', 'Add shape layer');
+    },
+    addPathLayer: (path, style) => {
+      const content = validateVectorContent({
+        shapes: [{ id: createId('shape'), path, fill: style.fill, stroke: style.stroke }],
+      });
+
+      if (!content) {
+        return;
+      }
+
+      insertVectorLayer(content, 'Path', 'Add path layer');
+    },
+    updateVectorContent: (layerId, content, label) => {
+      const document = get().document;
+      const layer = document?.layers.find((entry) => entry.id === layerId) ?? null;
+
+      if (!document || !layer?.vector || layer.locked) {
+        return;
+      }
+
+      const next = validateVectorContent(content);
+
+      if (!next) {
+        return;
+      }
+
+      runDocumentCommand(
+        label.trim() || 'Edit vector shape',
+        (currentDocument) => updateLayer(currentDocument, layerId, (current) => (
+          current.vector && !current.locked ? { ...current, vector: next } : current
+        )),
+        (_before, after) => {
+          const nextLayer = after.layers.find((entry) => entry.id === layerId);
+          if (nextLayer?.vector) {
+            renderVectorLayerPixels(nextLayer);
+          }
+        },
+        (beforeDoc) => {
+          const previousLayer = beforeDoc.layers.find((entry) => entry.id === layerId);
+          if (previousLayer?.vector) {
+            renderVectorLayerPixels(previousLayer);
+          }
+        },
+      );
+    },
+    rasterizeVectorLayer: (layerId) => {
+      const document = get().document;
+      const layer = document?.layers.find((entry) => entry.id === layerId) ?? null;
+
+      if (!document || !layer?.vector || layer.locked) {
+        return;
+      }
+
+      // Detach the geometry only. The pixels already on the texture are the
+      // rasterization of that geometry, so undo restoring the sidecar needs no
+      // re-render — which is why this is a 'reversible-edit', not destructive.
+      runDocumentCommand(
+        'Rasterize vector layer',
+        (currentDocument) => updateLayer(currentDocument, layerId, (current) => (
+          current.vector && !current.locked ? { ...current, vector: undefined } : current
+        )),
+      );
+    },
+    vectorLayerToSelection: (layerId) => {
+      const document = get().document;
+      const layer = document?.layers.find((entry) => entry.id === layerId) ?? null;
+
+      if (!document || !layer?.vector) {
+        return;
+      }
+
+      const sourceSize = layerSourceSize(layer);
+
+      if (sourceSize.w <= 0 || sourceSize.h <= 0) {
+        return;
+      }
+
+      const mask = new Float32Array(sourceSize.w * sourceSize.h);
+      let covered = false;
+
+      for (const shape of layer.vector.shapes) {
+        for (const subpath of flattenVectorPath(shape.path)) {
+          if (!subpath.closed) {
+            continue;
+          }
+
+          // Decimate before rasterizing: adaptive flattening emits far more
+          // vertices than a selection scanline needs (Lane C's O(W·H·N) note).
+          const points = decimatePolyline(subpath.points);
+
+          if (points.length < 3) {
+            continue;
+          }
+
+          const partial = rasterizePolygon(points, { width: sourceSize.w, height: sourceSize.h, antialias: true });
+
+          for (let index = 0; index < mask.length; index += 1) {
+            const value = partial.data[index] ?? 0;
+
+            if (value > (mask[index] ?? 0)) {
+              mask[index] = value;
+            }
+          }
+
+          covered = true;
+        }
+      }
+
+      if (!covered) {
+        return;
+      }
+
+      const localSelection = createSelectionFromMask(sourceSize.w, sourceSize.h, mask);
+      const selection = sourceSelectionToDocument(localSelection, layer, document);
+
+      if (!selection.bounds) {
+        return;
+      }
+
+      get().applySelection(selection, 'replace', 'Vector path to selection');
     },
     addAdjustmentLayer: (type) => {
       const before = get().document;

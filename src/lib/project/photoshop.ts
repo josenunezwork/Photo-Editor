@@ -1123,6 +1123,10 @@ function exportSiblings(parentId: string | null, context: ExportContext): PsdLay
       addWarning(context.warnings, 'text-rasterized-on-export', 'Editable editor text is exported only through its raster source; PSD text metadata is intentionally omitted.', 'lossy', layer);
     }
 
+    if (layer.vector) {
+      addWarning(context.warnings, 'vector-rasterized-on-export', 'Editable editor vector shapes are exported only through their raster source; PSD path metadata is intentionally omitted.', 'lossy', layer);
+    }
+
     if (layer.effects.some((effect) => effect.enabled)) {
       addWarning(context.warnings, 'adjustments-not-exported', 'Non-destructive editor effects are not written as Photoshop adjustments.', 'lossy', layer);
     }
