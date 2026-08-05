@@ -363,7 +363,10 @@ export function MenuBar() {
   const recentFiles = useEditorStore((state) => state.recentFiles);
   const recentColors = useEditorStore((state) => state.recentColors);
   const savedColors = useEditorStore((state) => state.savedColors);
-  const viewport = useEditorStore((state) => state.viewport);
+  // Narrowed to `.zoom` on purpose: `setViewport` allocates a fresh object per
+  // pan pointermove, so subscribing the whole viewport re-rendered the entire
+  // menu bar on every pan frame. StatusBar still needs panX/panY.
+  const zoom = useEditorStore((state) => state.viewport.zoom);
   const history = useEditorStore((state) => state.history);
   const activeEssentialPanel = useEditorStore((state) => state.activeEssentialPanel);
   const collapsedPanels = useEditorStore((state) => state.collapsedPanels);
@@ -2950,8 +2953,11 @@ export function MenuBar() {
     {
       label: 'View',
       items: [
-        { label: 'Zoom In', shortcut: SHORTCUTS.zoomIn, disabled: !hasDocument, onSelect: () => useEditorStore.getState().zoomTo(nextZoomPercent(viewport.zoom, 'in') / 100) },
-        { label: 'Zoom Out', shortcut: SHORTCUTS.zoomOut, disabled: !hasDocument, onSelect: () => useEditorStore.getState().zoomTo(nextZoomPercent(viewport.zoom, 'out') / 100) },
+        // Read the live zoom at click time rather than closing over it: the
+        // menu literal is memoized below, and a stale closure would step from
+        // whatever zoom the menu was last built at.
+        { label: 'Zoom In', shortcut: SHORTCUTS.zoomIn, disabled: !hasDocument, onSelect: () => { const state = useEditorStore.getState(); state.zoomTo(nextZoomPercent(state.viewport.zoom, 'in') / 100); } },
+        { label: 'Zoom Out', shortcut: SHORTCUTS.zoomOut, disabled: !hasDocument, onSelect: () => { const state = useEditorStore.getState(); state.zoomTo(nextZoomPercent(state.viewport.zoom, 'out') / 100); } },
         { label: 'Fit on Screen', shortcut: SHORTCUTS.fit, disabled: !hasDocument, onSelect: () => actions?.fitToWindow() },
         { label: 'Actual Size', shortcut: SHORTCUTS.actualSize, disabled: !hasDocument, onSelect: () => actions?.actualSize() },
         { label: 'Copy Navigator View Summary', sideEffect: 'external', disabled: !hasDocument, disabledReason: 'Open or create a document before copying Navigator view summary', onSelect: copyNavigatorViewSummary },
@@ -3254,7 +3260,7 @@ export function MenuBar() {
 
   const paletteLauncher = commandPaletteLauncherMeta(hubScopedPaletteCommands.length, SHORTCUTS.commandPalette, experienceMode);
   const experienceToggle = experienceModeToggleMeta(experienceMode);
-  const topbarStatus = documentTopbarStatusMeta(document, dirty, savedProjectName, viewport.zoom);
+  const topbarStatus = documentTopbarStatusMeta(document, dirty, savedProjectName, zoom);
   const handoffLauncher = editorHandoffLauncherMeta(hasDocument);
 
   const submitNewDocument = () => {
