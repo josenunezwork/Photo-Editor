@@ -61,7 +61,7 @@ import {
 import type { BlendMode } from '@/model/types';
 import { createVectorFill, createVectorStroke, type VectorFill, type VectorStroke } from '@/model/VectorContent';
 import { normalizeVectorHexColor } from '@/lib/vectorLayer';
-import { useEditorStore } from '@/state/editorStore';
+import { useEditorStore, type CompletedResourceCommandOptions } from '@/state/editorStore';
 import {
   beginBrushStroke,
   combinedStrokeDirtyRect,
@@ -135,6 +135,18 @@ import {
   selectionValue,
   type DrawableTarget,
 } from '../pixelOps/coverage';
+import {
+  coverageBytesDirtyRect,
+  fullLayerHistoryBytes,
+  imagePixelsRegion,
+  planRegionTileHistory,
+  planRegionTileHistoryFromRects,
+  regionTileRects,
+  type PixelRegionRect,
+  type RegionTileDiff,
+  type RegionTileHistoryPlan,
+  type TileCaptureRect,
+} from '../pixelOps/regionTileHistory';
 import { copyDrawableTarget, restoreDrawableTarget, useDrawableTarget } from './useDrawableTarget';
 import type {
   CanvasInteraction,
@@ -1031,6 +1043,104 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     [],
   );
 
+  /**
+   * Region-scoped variant of {@link applyImage}. `pixels` is the full-drawable
+   * buffer; only `rect` is uploaded and composited, sampling the pre-gesture
+   * `sourceId` snapshot so texels outside the rect keep their exact RGBA16F
+   * values instead of being rewritten from the 8-bit buffer. Returns false when
+   * the seam is unavailable, so callers fall back to the whole-drawable path.
+   */
+  const applyImageRegion = useCallback(
+    (target: DrawableTarget, sourceId: string, rect: PixelRegionRect, pixels: Uint8Array, opacity: number, replace = false) => {
+      const bridge = useEditorStore.getState().resourceBridge;
+
+      if (!bridge?.applyImageRegion) {
+        return false;
+      }
+
+      const applied = bridge.applyImageRegion(
+        target.layer.id,
+        target.kind,
+        sourceId,
+        target.width,
+        target.height,
+        rect,
+        imagePixelsRegion(pixels, target.width, rect),
+        opacity,
+        replace,
+      );
+
+      if (applied) {
+        dirtyRef.current = true;
+      }
+
+      return applied;
+    },
+    [],
+  );
+
+  /**
+   * Builds the retained tile pair for a completed region edit against the live
+   * resource bridge. `unavailable` means the caller must publish its existing
+   * full-drawable snapshot command instead.
+   */
+  const planTileHistory = useCallback(
+    (target: DrawableTarget, beforeSourceId: string, rects: readonly TileCaptureRect[]): RegionTileHistoryPlan => {
+      const bridge = useEditorStore.getState().resourceBridge;
+      const capture = bridge?.captureDrawableTiles;
+
+      if (!capture || !bridge?.restoreDrawableTilesChecked) {
+        return { status: 'unavailable' };
+      }
+
+      return planRegionTileHistoryFromRects(
+        { captureTiles: (sourceId, tileRects) => capture(target.layer.id, target.kind, sourceId, tileRects) },
+        beforeSourceId,
+        target.layer.id,
+        rects,
+        target.width,
+        target.height,
+      );
+    },
+    [],
+  );
+
+  /**
+   * Publishes a completed raster gesture as a checked tile-pair command. No GPU
+   * snapshot is retained: undo/redo re-upload the exact 256 px tiles the edit
+   * touched, and the retained typed arrays are released when the command leaves
+   * history permanently.
+   */
+  const commitRegionTileCommand = useCallback(
+    (label: string, target: DrawableTarget, diff: RegionTileDiff, options?: CompletedResourceCommandOptions) => {
+      let retainedBefore = diff.before;
+      let retainedAfter = diff.after;
+      const restoreChecked = (desired: typeof retainedBefore, expectedCurrent: typeof retainedBefore) => {
+        const liveBridge = useEditorStore.getState().resourceBridge;
+        if (!liveBridge?.restoreDrawableTilesChecked) throw new Error('Checked raster tile restore is unavailable.');
+        liveBridge.restoreDrawableTilesChecked(target.layer.id, target.kind, desired, expectedCurrent);
+      };
+
+      commitCompletedResourceCommand(
+        label,
+        () => restoreChecked(retainedAfter, retainedBefore),
+        () => restoreChecked(retainedBefore, retainedAfter),
+        undefined,
+        diff.bytes,
+        {
+          ...options,
+          disposeRetainedSnapshots: () => {
+            // Idempotent by contract; dropping the references lets the typed
+            // array backing stores be reclaimed.
+            retainedBefore = [];
+            retainedAfter = [];
+          },
+        },
+      );
+    },
+    [commitCompletedResourceCommand],
+  );
+
   const beginPaint = useCallback(
     (event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => {
       const target = getDrawableTarget();
@@ -1549,20 +1659,50 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
 
+      const label = session.mode === 'heal' ? 'Healing brush' : 'Clone stamp';
+      const backupId = session.backupId;
+      // Clone/heal composites a full-canvas buffer whose out-of-stroke texels
+      // are transparent, so the drawable outside the stroke is untouched and the
+      // stroke's tile pair is a complete description of the edit.
+      const dirtyRect = strokeDirtyRect(session.stroke);
+      const plan = dirtyRect
+        ? planTileHistory(
+            target,
+            backupId,
+            filterTileRectsByCoverage(
+              tileRectsForDirtyRect(dirtyRect, target.width, target.height),
+              session.stroke.coverage,
+              target.width,
+            ),
+          )
+        : ({ status: 'unavailable' } as const);
+
+      if (plan.status === 'no-op') {
+        useEditorStore.getState().resourceBridge?.disposeBackup(backupId);
+        cloneRef.current = null;
+        return;
+      }
+
+      if (plan.status === 'tiles') {
+        cloneRef.current = null;
+        commitRegionTileCommand(label, target, plan.diff, { consumesFreshCanvas: true });
+        useEditorStore.getState().resourceBridge?.disposeBackup(backupId);
+        return;
+      }
+
       const finalId = createId('clone-final');
       copyTarget(target, finalId);
-      const backupId = session.backupId;
       commitCompletedResourceCommand(
-        session.mode === 'heal' ? 'Healing brush' : 'Clone stamp',
+        label,
         () => restoreTarget(target, finalId),
         () => restoreTarget(target, backupId),
         [finalId, backupId],
-        target.width * target.height * 8 * 2,
+        fullLayerHistoryBytes(target.width, target.height),
         { consumesFreshCanvas: true },
       );
       cloneRef.current = null;
     },
-    [applyImage, commitCompletedResourceCommand, copyTarget, document, getDrawableTarget, restoreTarget, toolOptions],
+    [applyImage, commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, document, getDrawableTarget, planTileHistory, restoreTarget, toolOptions],
   );
 
   const brushOptionsForEffect = useCallback((): BrushOptions => ({

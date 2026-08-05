@@ -2356,6 +2356,8 @@ export function CanvasView() {
           compositor.applyCoverageRegionToDrawable(layerId, kind, backupId, width, height, rect, coverage, color, opacity, erase, blendMode, effect),
         applyImage: (layerId, kind, width, height, pixels, opacity, replace) =>
           compositor.applyImageToDrawable(layerId, kind, width, height, pixels, opacity, replace),
+        applyImageRegion: (layerId, kind, sourceId, width, height, rect, pixels, opacity, replace) =>
+          compositor.applyImageRegionToDrawable(layerId, kind, sourceId, width, height, rect, pixels, opacity, replace),
         applyDisplacementWarp: (layerId, backupId, gridWidth, gridHeight, displacement) =>
           compositor.applyDisplacementWarp(layerId, backupId, gridWidth, gridHeight, displacement),
         resampleDrawable: (layerId, kind, sourceRect, nextWidth, nextHeight) =>
