@@ -2044,7 +2044,9 @@ describe("Agent Run operational authority", () => {
     const history = screen.getByTestId("agent-run-history") as HTMLDetailsElement;
     expect(history.open).toBe(false);
     await user.click(screen.getByText("Run History"));
-    const row = await screen.findByText(
+    // IMP15 lane G: the goal composer's own recall list shows the same stored
+    // goal, so this query is scoped to the Run History disclosure.
+    const row = await within(history).findByText(
       "Soften the highlights by a small amount.",
     );
     await user.click(row.closest("button") as HTMLButtonElement);
