@@ -109,7 +109,7 @@ export function normalizeLayerQuad(value: unknown, layerType: Layer['type'], siz
  * solver cannot use. This only ever *removes*; a valid quad keeps its object
  * identity, and so does the whole array when nothing needed dropping.
  */
-export function normalizeLayerQuads(layers: readonly Layer[]): readonly Layer[] {
+export function normalizeLayerQuads(layers: Layer[]): Layer[] {
   let changed = false;
   const next = layers.map((layer) => {
     if (layer.quad === undefined || layer.quad === null) {

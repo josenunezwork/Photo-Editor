@@ -16,6 +16,16 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Added
 
+- **Perspective and skew transform** — the Transform tool gains per-corner and per-edge handles. Dragging a
+  corner warps the selected raster or text layer in perspective; dragging an edge midpoint skews it; the
+  existing rotate arcs and box scale are unchanged. The warp is **non-destructive** — pixels are never
+  resampled into the layer source — and masks, layer styles, clipping runs, painting, selections, and
+  hit-testing all follow it. Degenerate drags that would fold the layer are refused mid-gesture. A perspective
+  is cleared by Layer ▸ Reset Layer Transform or the new **Perspective active** row in the Inspector's Layer
+  Position section. Perspective round-trips through `.gimpshop` (additive field, no format version bump);
+  PSD and OpenRaster export now warn `perspective-not-exported` — their flattened output still looks correct,
+  but the warp is no longer editable there. Groups, adjustment layers, and the local agent geometry surface
+  are deliberately excluded; see [ADR 0012](docs/adr/0012-layer-quad-transform.md).
 - **Custom image brush tips** — Brush and Eraser can now stamp imported grayscale PNG tips or four
   deterministic starter tips, with independent per-tool selection, fixed-angle or follow-stroke rotation,
   pressure-scaled size, and a local 24-tip library. Imported images are safely capped and downscaled,

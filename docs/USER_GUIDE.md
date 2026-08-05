@@ -1347,7 +1347,18 @@ such as wcag contrast fix, readable text color, and readable background color ro
 Available transform/image operations include:
 
 - Move and arrow-key style nudge workflows.
-- Free transform for active layer edits.
+- Free transform for active layer edits. With the Transform tool active, the selected raster or text layer
+  shows eight handles plus four rotate arcs. Drag a **corner** to warp the layer in perspective; drag an
+  **edge midpoint** to skew it (the edge slides along its own direction, so the opposite edge stays put);
+  drag outside a corner, or on a rotate arc, to rotate, holding Shift to snap to 15° steps. Dragging inside
+  the box scales it, and once a perspective is active, dragging inside moves the whole warped layer. The
+  edit is non-destructive — the pixels are untouched — and previews live while you drag. Press Enter to
+  commit, Esc to cancel. A drag that would fold the layer onto itself is refused: the handle simply stops.
+  While a perspective is active, the Inspector's Layer Position section shows a **Perspective active** row;
+  its Reset button, Layer ▸ Reset Layer Transform, and the layer-row context menu all clear the perspective
+  along with position, rotation, and scale. Perspective survives `.gimpshop` save/open, but PSD and
+  OpenRaster export warn that it cannot be preserved — the exported picture still looks right, the warp just
+  stops being editable there.
 - Crop and crop-to-selection.
 - Canvas size and image size dialogs.
 - Content-Aware Scale (Image menu): seam-carving resize that preserves the subject while flat areas

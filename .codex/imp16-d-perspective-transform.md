@@ -151,3 +151,86 @@ PLAN.md.
 Totals; pin delta; bundle deltas; null-quad byte-identity proof method; the exact agent-surface
 rule shipped; DEVIATIONs; deliberately-not-done (numeric corner fields, group quads, bake
 command, agent capability).
+
+---
+
+## Implementation record (2026-08-05, Claude in worktree `imp16-d`)
+
+Every file:line in "Ground truth" was re-verified against the post-Lane-B tree. The structural claims
+all held; the line numbers had drifted (Lanes A/B added four paint tools and brush-tip fields), which
+is expected and not recorded individually below.
+
+> **DEVIATION (implementation, 2026-08-05): "a homography inside drawTextureLayer propagates to
+> masks/styles/clipping runs FOR FREE" is true, but it does NOT cover the effect selection clip.**
+> The spec treats `blendCompositeFragmentShader` as the single per-fragment seam. It is the single
+> seam for *compositing* — masks sample the same `layerUv`, `LayerStyleRenderer` renders its source
+> through `drawTextureLayer`, and clipping runs sample in document space, so all three did follow for
+> free and needed no code. But selection-scoped **effects** run through a second, independent shader:
+> `OpExecutor.applySelectionClip` → `selectionClipFragmentShader`, which carries its own
+> `uLayerOffset`/`uLayerSize`/`uLayerRotation` *forward* map (layer texture px → document px). Left
+> alone, an adjustment on a quad layer would have been clipped by a selection projected through the
+> superseded affine transform. Shipped: `SelectionClip` gains an optional `layerHomography`, the
+> shader gains a matching `uLayerHomography`/`uUseHomography` projective branch, and the clip cache
+> key includes the matrix. Constraint 4's browser checklist therefore has a fifth item ("under
+> selection") that exercises a *different* shader from the other four.
+>
+> Noted in passing, not fixed (out of ownership): that shader's affine branch computes `localPx` from
+> `uSourceSize` (the effect texture's real pixel size) but then centers it on `uLayerSize` (display
+> size). For a non-destructively scaled layer those differ, so the existing affine selection clip is
+> already misaligned. The new quad branch normalizes by the source-pixel rect and is correct in
+> exactly the case the affine branch is not.
+
+> **DEVIATION (implementation, 2026-08-05): `TransformInteraction` needed more than
+> `mode:'corner'|'edge'` + a corner index, and drags are routed by state, not by mode name.**
+> Suggested design 4 assumes rotate and box-scale can be "preserved" untouched alongside two new
+> modes. They can — but only on quad-*less* layers. Once a quad exists, `rotation` and `size` are
+> superseded, so the rotate arcs and the whole-box drag would have written fields the compositor
+> ignores: both would have been silent no-ops on exactly the layers the tool is for. Shipped:
+> `mode: 'scale' | 'rotate' | 'corner' | 'edge' | 'quad-move'` plus `startCorners` / `corners` /
+> `handleIndex`. On a quad layer the rotate arcs spin the four corners about their centroid (Shift
+> snaps the drag *delta*, since there is no absolute angle to snap), and a body drag translates the
+> quad. Every quad drag — including rotate — is routed by the presence of `startCorners` rather than
+> by mode, which keeps pointer-move, pointer-up, Enter, and Esc to one branch each. Quad-less layers
+> take the pre-lane code path verbatim.
+
+> **DEVIATION (implementation, 2026-08-05): the offset-writing commands could not be left alone.**
+> Ground truth is right that `layerAlign.ts` is rotation-blind and that only `layerBoundsToSelection`
+> needed to become quad-correct (it did, for free, via `layerDocumentCorners`). But the *store's*
+> offset writers — `setLayerOffset`, `alignLayer`, `snapLayerToAnchor`, `centerLayer`,
+> `fitLayerToBounds`, `fillLayerToBounds`, the Move tool, and arrow-key nudge — would have become
+> visual no-ops on a quad layer, which is worse than naive. Shipped `layerMovedToOffset` in
+> `layerQuad.ts`: the raw-box math that produces the new offset is **unchanged**, and the resulting
+> offset *delta* is applied to the quad as a translation (translation commutes with a homography, so
+> this is exact). Size changes are deliberately **not** carried into the quad, so Fit/Fill reposition
+> a warped layer without resizing it — recorded as a known limitation rather than a silent partial
+> edit. Snapping still snaps the raw box, not the quad, consistent with the rotation precedent.
+
+> **DEVIATION (implementation, 2026-08-05): the agent refusal rule needs an apply-time re-check.**
+> Ground truth specifies the rule but places it implicitly at plan time.
+> `buildAgentLayerTransformMutationPlanV1` and `agentLayerTransformAfterDocumentV1` are separate
+> entry points, and the document can gain a quad between them. Shipped
+> `agentLayerTransformAllowedOnQuadV1` as one exported predicate consulted by both, so the two cannot
+> drift; the refusal reuses the existing `handle-invalid` reason rather than growing the closed
+> vocabulary that saved recipes and the run journal pin.
+
+> **DEVIATION (worktree rule, 2026-08-05): the null-quad byte-identity proof is a unit pin, not a
+> canary artifact comparison.** Constraint 2 asks for a stable-frame capture comparison. This
+> worktree does not run Playwright (orchestrator instruction), so the proof shipped as
+> `Compositor.layerQuad.test.ts` — which asserts the exact uniform *sequence* a quad-less draw
+> emits (one added int, `uUseHomography = 0`, no matrix uploaded) and that the bilinear/nearest
+> switch is still driven by rotation and scale alone — plus exact-equality tests in
+> `layerTransform.test.ts` pinning the affine branch down to floating-point association order. The
+> visual byte-identity check remains for the orchestrator post-merge.
+
+> **DEVIATION (worktree rule, 2026-08-05): the catalog pin was not regenerated.** Constraint 7 asks
+> for it; the orchestrator owns pin regeneration post-merge. Nothing in this lane adds, removes, or
+> renames a command id — `editor.layer.reset-layer-transform` keeps its id and its title; only its
+> *behavior* widened (it now also clears the quad) and its tooltip copy in the Inspector changed for
+> the perspective row. `MenuBar.commandCatalogPin.test.tsx` and `automation:artifacts:check` were not
+> run here.
+
+### Deliberately not done (all ADR-recorded)
+
+Per-corner numeric fields in the Properties panel (presence + Reset only); group and adjustment-layer
+quads; a destructive bake command; any new agent capability; Shift-constrained corner drags; a hover
+cursor for transform handles when no drag is active (the cursor changes during a drag only).
