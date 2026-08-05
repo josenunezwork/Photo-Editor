@@ -61,6 +61,18 @@ import {
 import { createAdjustmentLayer, createGroupLayer, createId, createLayerStyle, createRasterLayer, createTextContent, layerSourceSize, layerStyleDefaultParams, type AdjustmentScope, type Layer, type LayerColorLabel, type LayerStyle, type LayerStyleType, type TextContent } from '@/model/Layer';
 import { canLayerClipToBelow, clippingBaseForLayer } from '@/model/LayerClipping';
 import { renderTextToPixels } from '@/lib/text';
+import { renderVectorToPixels } from '@/lib/vector';
+import {
+  cloneVectorContent,
+  cloneVectorPath,
+  shapePathFromRect,
+  type VectorContent,
+  type VectorFill,
+  type VectorPath,
+  type VectorRect,
+  type VectorShapeKind,
+  type VectorStroke,
+} from '@/model/VectorContent';
 import { centeredTextPosition, fittedTextFontSize, fittedTextFontSizeForBounds, textPositionForBoundsCenter, textToSelection, type TextCenterAxis } from '@/lib/textSelection';
 import { documentSelectionToSource, layerDocumentCorners, sourceSelectionToDocument } from '@/lib/layerTransform';
 import { layerMovedToOffset } from '@/lib/layerQuad';
@@ -112,6 +124,7 @@ import {
   featherSelection,
   growSelection,
   invertSelection as invertSelectionMask,
+  createSelectionFromMask,
   rasterizePolygon,
   rasterizeRectangle,
   shrinkSelection,
@@ -383,6 +396,13 @@ const TEXT_SELECTION_LABELS: Record<SelectionCombineMode, string> = {
   intersect: 'Intersect text with selection',
   replace: 'Text to selection',
   subtract: 'Subtract text from selection',
+};
+
+const VECTOR_SHAPE_LAYER_NAMES: Record<VectorShapeKind, string> = {
+  ellipse: 'Ellipse',
+  line: 'Line',
+  polygon: 'Polygon',
+  rect: 'Rectangle',
 };
 
 const LAYER_BOUNDS_SELECTION_LABELS: Record<SelectionCombineMode, string> = {
@@ -1886,6 +1906,15 @@ interface EditorState extends BrushTipLibrarySlice {
   fitTextLayerToWidth: (layerId?: string, target?: TextFitTarget) => void;
   fitTextLayerToBounds: (layerId?: string, target?: TextFitTarget) => void;
   setTextContent: (layerId: string, partial: Partial<TextContent>) => void;
+  addShapeLayer: (
+    kind: VectorShapeKind,
+    rect: VectorRect,
+    options: { sides?: number; fill: VectorFill; stroke: VectorStroke },
+  ) => void;
+  addPathLayer: (path: VectorPath, style: { fill: VectorFill; stroke: VectorStroke }) => void;
+  updateVectorContent: (layerId: string, content: VectorContent, label: string) => void;
+  rasterizeVectorLayer: (layerId?: string) => void;
+  vectorLayerToSelection: (layerId?: string) => void;
   addAdjustmentLayer: (type: AdjustmentOpType) => void;
   toggleEffect: (layerId: string, nodeId: string) => void;
   duplicateEffect: (layerId: string, nodeId: string) => void;
@@ -2142,6 +2171,71 @@ export const useEditorStore = create<EditorState>((set, get) => {
       renderTextToPixels(layer.text, sourceSize.w, sourceSize.h),
       1,
     );
+  };
+  const renderVectorLayerPixels = (layer: Layer): void => {
+    if (!layer.vector) {
+      return;
+    }
+
+    const sourceSize = layerSourceSize(layer);
+    const pixels = renderVectorToPixels(layer.vector, sourceSize.w, sourceSize.h);
+    get().resourceBridge?.clearLayer(layer.id);
+    get().resourceBridge?.applyImage(
+      layer.id,
+      'layer',
+      sourceSize.w,
+      sourceSize.h,
+      new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength),
+      1,
+    );
+  };
+  /**
+   * Shared insert path for both vector layer kinds. Mirrors `addTextLayer`: a
+   * raster layer sized to the document, sidecar attached, pixels rendered inside
+   * the command's resource phase so document/history stays all-or-nothing.
+   */
+  const addVectorLayer = (content: VectorContent, nameBase: string, label: string): void => {
+    const before = get().document;
+
+    if (!before) {
+      return;
+    }
+
+    const layer = createRasterLayer({
+      name: layerName(before, nameBase),
+      width: before.width,
+      height: before.height,
+      parentId: parentForNewLayer(before),
+    });
+    layer.vector = cloneVectorContent(content);
+    const index = insertionIndexAboveActive(before);
+
+    runDocumentCommand(
+      label,
+      (document) => insertLayer(document, layer, index),
+      () => {
+        const bridge = get().resourceBridge;
+
+        try {
+          bridge?.createLayer(layer);
+          renderVectorLayerPixels(layer);
+        } catch (error) {
+          bridge?.disposeLayer(layer.id);
+          throw error;
+        }
+      },
+      () => get().resourceBridge?.disposeLayer(layer.id),
+      undefined,
+      undefined,
+      { consumesFreshCanvas: true },
+    );
+
+    set({
+      activeLayerId: layer.id,
+      selectedLayerIds: [layer.id],
+      effectSoloTarget: null,
+      selectedEffectId: null,
+    });
   };
 
   const commandWithFreshCanvasLifecycle = (
@@ -5124,6 +5218,94 @@ export const useEditorStore = create<EditorState>((set, get) => {
       }
 
       get().applySelection(selection, mode, TEXT_SELECTION_LABELS[mode]);
+    },
+    addShapeLayer: (kind, rect, options) => {
+      const content: VectorContent = {
+        shapes: [{
+          id: createId('shape'),
+          path: shapePathFromRect(kind, rect, options.sides),
+          fill: { ...options.fill },
+          stroke: { ...options.stroke },
+        }],
+      };
+
+      addVectorLayer(content, VECTOR_SHAPE_LAYER_NAMES[kind], 'Add shape layer');
+    },
+    addPathLayer: (path, style) => {
+      const content: VectorContent = {
+        shapes: [{
+          id: createId('shape'),
+          path: cloneVectorPath(path),
+          fill: { ...style.fill },
+          stroke: { ...style.stroke },
+        }],
+      };
+
+      addVectorLayer(content, 'Path', 'Add path layer');
+    },
+    updateVectorContent: (layerId, content, label) => {
+      const next = cloneVectorContent(content);
+
+      runDocumentCommand(
+        label,
+        (document) => updateLayer(document, layerId, (current) => (
+          current.vector && !current.locked ? { ...current, vector: cloneVectorContent(next) } : current
+        )),
+        (_before, after) => {
+          const layer = after.layers.find((entry) => entry.id === layerId);
+          if (layer?.vector) {
+            renderVectorLayerPixels(layer);
+          }
+        },
+        (beforeDoc) => {
+          const layer = beforeDoc.layers.find((entry) => entry.id === layerId);
+          if (layer?.vector) {
+            renderVectorLayerPixels(layer);
+          }
+        },
+      );
+    },
+    rasterizeVectorLayer: (layerId) => {
+      const document = get().document;
+      const targetId = layerId ?? document?.activeLayerId ?? null;
+      const layer = document?.layers.find((entry) => entry.id === targetId) ?? null;
+
+      if (!document || !targetId || !layer?.vector || layer.locked) {
+        return;
+      }
+
+      runDocumentCommand(
+        'Rasterize vector layer',
+        (currentDocument) => updateLayer(currentDocument, targetId, (current) => (
+          current.vector && !current.locked ? { ...current, vector: undefined } : current
+        )),
+      );
+    },
+    vectorLayerToSelection: (layerId) => {
+      const document = get().document;
+      const targetId = layerId ?? document?.activeLayerId ?? null;
+      const layer = document?.layers.find((entry) => entry.id === targetId) ?? null;
+
+      if (!document || !targetId || !layer?.vector) {
+        return;
+      }
+
+      const sourceSize = layerSourceSize(layer);
+      const pixels = renderVectorToPixels(layer.vector, sourceSize.w, sourceSize.h);
+      const mask = new Float32Array(sourceSize.w * sourceSize.h);
+
+      for (let index = 0; index < mask.length; index += 1) {
+        mask[index] = (pixels[index * 4 + 3] ?? 0) / 255;
+      }
+
+      const localSelection = createSelectionFromMask(sourceSize.w, sourceSize.h, mask);
+      const selection = sourceSelectionToDocument(localSelection, layer, document);
+
+      if (!selection.bounds) {
+        return;
+      }
+
+      get().applySelection(selection, 'replace', 'Vector path to selection');
     },
     layerBoundsToSelection: (layerId, mode = 'replace') => {
       const document = get().document;
