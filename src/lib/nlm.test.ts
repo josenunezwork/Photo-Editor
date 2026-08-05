@@ -56,6 +56,20 @@ describe('nonLocalMeans', () => {
     }
   });
 
+  it('is exact on a flat opaque field despite Float32 accumulators', () => {
+    // Every neighbour weight is exactly 1 here, so the accumulated sums are small
+    // integers that Float32 represents exactly. This pins the narrowing: if an
+    // accumulator ever drifted on the trivial case, the whole precision argument
+    // (bounded terms, ≤1 LSB of rounding on hard pixels) would be wrong.
+    const img = makeImage(24, 24, () => [130, 90, 200, 255]);
+    const out = nonLocalMeans(img, { searchRadius: 4 });
+    for (let p = 0; p < out.width * out.height; p += 1) {
+      expect(out.data[p * 4]).toBe(130);
+      expect(out.data[p * 4 + 1]).toBe(90);
+      expect(out.data[p * 4 + 2]).toBe(200);
+    }
+  });
+
   it('reduces additive noise on a flat region', () => {
     const rnd = mulberry32(12345);
     const base = 128;
