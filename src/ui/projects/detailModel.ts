@@ -12,7 +12,13 @@ import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
 import { MAX_LIBRARY_PROJECT_NOTES_CHARS } from '@/lib/library/libraryDb';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 
-import { documentFlag, documentRating, type DocumentCullFilter } from './browserModel';
+import {
+  documentCamera,
+  documentCapturedAt,
+  documentFlag,
+  documentRating,
+  type DocumentCullFilter,
+} from './browserModel';
 
 /**
  * The notes counter appears only once the user is within this many characters of
@@ -106,6 +112,39 @@ export function flagBadge(ref: LibraryDocumentRef): 'Pick' | 'Reject' | null {
     case null:
       return null;
   }
+}
+
+/** A document tile's EXIF capture facts, already formatted for display. */
+export interface CaptureLine {
+  /** Short local capture date, e.g. “5/17/2024”. */
+  value: string;
+  /** The capturing camera, or `null` when neither make nor model was readable. */
+  camera: string | null;
+}
+
+/**
+ * The EXIF capture facts for a document tile (IMP17), or `null` when the file
+ * carried no readable capture time — the tile then renders no capture row at
+ * all rather than an em-dash placeholder, keeping mixed grids quiet.
+ *
+ * Deliberately plain text with no tooltip: the tile's existing metadata rows
+ * ("Opened …", "N edits since added") are muted static lines, and wrapping this
+ * one in a Radix tooltip would add a focusable tab stop to every tile in the
+ * grid — a real cost in the culling flow for a decorative detail. The date is
+ * shown rather than the full timestamp because a shoot's tiles would otherwise
+ * all read the same minute; ordering is what the capture sort is for.
+ */
+export function captureLine(ref: LibraryDocumentRef): CaptureLine | null {
+  const capturedAt = documentCapturedAt(ref);
+
+  if (capturedAt === null) {
+    return null;
+  }
+
+  return {
+    value: new Date(capturedAt).toLocaleDateString(),
+    camera: documentCamera(ref),
+  };
 }
 
 /**
