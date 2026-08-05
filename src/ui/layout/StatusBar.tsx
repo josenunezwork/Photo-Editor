@@ -20,6 +20,7 @@ import {
 import { toolHintStatusMeta } from '@/lib/toolHints';
 import { paintToolStatusLabel, paintToolStatusText } from '@/lib/toolStatus';
 import { Tooltip } from '@/ui/primitives';
+import { AutosaveProtectionIndicator } from '@/ui/layout/AutosaveProtectionIndicator';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
 function StatusValue({ className, meta }: { className?: string; meta: StatusBarMeta }) {
@@ -144,6 +145,7 @@ export function StatusBar() {
           <span className="shrink-0">
             <StatusValue className="text-muted" meta={saveStatusMeta} />
           </span>
+          <AutosaveProtectionIndicator />
         </div>
         <span className="hidden shrink-0 min-[540px]:inline">
           Tool: <StatusValue className="text-secondary" meta={toolMeta} />
@@ -179,6 +181,7 @@ export function StatusBar() {
       <div className="flex min-w-0 flex-1 items-center gap-2">
         <span className="min-w-0 flex-1 truncate text-secondary">{document.name + (dirty ? '*' : '')}</span>
         <span className="shrink-0">State: <StatusValue className="text-secondary" meta={saveStatusMeta} /></span>
+        <AutosaveProtectionIndicator />
         <span className="hidden shrink-0 xl:inline">{document.width.toString() + ' x ' + document.height.toString() + ' px'}</span>
         <span className="hidden shrink-0 xl:inline">{document.dpi.toString() + ' dpi'}</span>
         <span className="hidden max-w-[280px] shrink truncate 2xl:inline"><StatusValue meta={documentStructureMeta} /></span>

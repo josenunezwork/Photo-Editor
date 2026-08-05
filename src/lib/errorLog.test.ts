@@ -10,6 +10,7 @@ import {
   ERROR_LOG_CAPACITY,
   getDiagnostics,
   installGlobalErrorHandlers,
+  isQuotaExceededError,
   recordDiagnostic,
   serializeDiagnostics,
   type ErrorEventLike,
@@ -218,5 +219,29 @@ describe('installGlobalErrorHandlers', () => {
 
   it('returns a no-op uninstall when no target is available', () => {
     expect(() => installGlobalErrorHandlers(undefined)()).not.toThrow();
+  });
+});
+
+describe('isQuotaExceededError', () => {
+  it('recognises the browser signal by name', () => {
+    expect(isQuotaExceededError({ name: 'QuotaExceededError' })).toBe(true);
+    const error = new Error('out of room');
+    error.name = 'QuotaExceededError';
+    expect(isQuotaExceededError(error)).toBe(true);
+  });
+
+  it('rejects every other failure', () => {
+    expect(isQuotaExceededError(new Error('boom'))).toBe(false);
+    expect(isQuotaExceededError({ name: 'AbortError' })).toBe(false);
+    expect(isQuotaExceededError('QuotaExceededError')).toBe(false);
+    expect(isQuotaExceededError(null)).toBe(false);
+    expect(isQuotaExceededError(undefined)).toBe(false);
+  });
+
+  it('survives a value whose property access throws', () => {
+    const hostile = Object.defineProperty({}, 'name', {
+      get() { throw new Error('hostile getter'); },
+    });
+    expect(isQuotaExceededError(hostile)).toBe(false);
   });
 });
