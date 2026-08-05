@@ -5668,7 +5668,7 @@ occupants are code that never runs on the screen the app actually boots to.
 **Ordering:** A ∥ C, then B (rebased on A — both touch `AppShell.tsx`, A owns its import/provider
 region and `vite.config.ts`, B owns its render body), then D.
 
-## IMP14 — Feature-backlog round (planned 2026-08-04)  🔵 (A ✅ · B 🔵 · C ⬜ · D ⬜ · E ⬜)
+## IMP14 — Feature-backlog round (planned 2026-08-04)  🔵 (A ✅ · B ✅ · C 🔵 · D ⬜ · E ⬜)
 
 **Trigger:** owner asked to plan the whole standing feature backlog, and authorized amending the
 no-WASM guardrail "if it improves the project".
@@ -5710,11 +5710,18 @@ amendment is not read as an opening: porting existing CPU ops to WASM.
   **PDF needs no dependency and no WASM**. Metadata is scoped to author/copyright/description with
   no location or camera data (privacy posture), and formats that cannot carry it must say so
   rather than silently dropping typed input.
-- 🔵 **B — `imp14-b-tools.md`.** Wand tolerance preview → radial-N symmetry (both touch
+- ✅ **B — `imp14-b-tools.md`** (2026-08-04, commits `eee9127`/`05d5b68`). Wand preview:
+  trailing-rAF + in-flight skip, presentation-only seam in `CanvasView` (marching-ants renderer is
+  private there — recorded DEVIATION), honors sample-merged/contiguous/feather, measured worst
+  case 589.7 ms cold at 4000×3000 (8-way checkerboard); toggle is session-state like every other
+  tool option. Radial symmetry: 2–16 segments, rotations-only or mirrored mandala, one History
+  command per stroke, 21 new math tests + real-pointer raster/undo verification. Codex gates:
+  5,960 vitest, 89/89 e2e, 69/69 agent-run; orchestrator re-verified
+  typecheck/build/tools-suite/docs. Wand tolerance preview → radial-N symmetry (both touch
   `ToolOptionsBar.tsx`). The preview's risk is perf (flood fill on hover: trailing rAF, in-flight
   skip, measured worst case at 4000×3000) and model purity (presentation only — never touches
   `document.selection` or history).
-- ⬜ **C — `imp14-c-color-erase.md`.** Fully isolated. Writes the missing `GIMP_ALGORITHMS.md`
+- 🔵 **C — `imp14-c-color-erase.md`.** Fully isolated. Writes the missing `GIMP_ALGORITHMS.md`
   formula section **first**, then one family-independent registry entry + shader branch modelled
   on `erase` (no legacy twin). Dropdown, `.gimpshop`, and interchange mapping derive from the
   registry; the "exported as Normal" warning path must cover it.
