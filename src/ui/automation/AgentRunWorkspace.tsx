@@ -258,6 +258,10 @@ import {
   type AgentAcceptedMutationLedgerV1,
 } from "@/lib/automation/agent/agentRunProcedureRecorder";
 import { SaveRunAsProcedure } from "./runWorkspace/SaveRunAsProcedure";
+// IMP15 lane H
+import { AgentRunShortcutsDialog } from "./runWorkspace/AgentRunShortcutsDialog";
+import { RunNarrationLiveRegion } from "./runWorkspace/RunNarrationLiveRegion";
+import { useAgentRunKeyboard } from "./runWorkspace/useAgentRunKeyboard";
 
 /**
  * The read/append surface the workspace needs from the run-history ledger.
@@ -280,6 +284,8 @@ type AgentRunFocusTarget =
   | "capabilityBrowserButton"
   | "checkpointStatus"
   | "compareStrengthsButton"
+  // IMP15 lane H
+  | "feedbackField"
   | "geminiTab"
   | "goalInput"
   | "localRegionRecovery"
@@ -4713,6 +4719,39 @@ export function AgentRunWorkspace({
     [addTimeline, commitDeferredResults, detachRunAuthority, stage],
   );
 
+  // IMP15 lane H — surface keymap. Every flag below mirrors the enabled
+  // condition of the control the shortcut stands for, so a binding can never
+  // resolve to an action this panel would then refuse. `canStopRun` is
+  // deliberately the in-flight controller alone: the Stop control's other face
+  // is "Clear Run & Receipts", which no keystroke may reach.
+  const keyboard = useAgentRunKeyboard(
+    {
+      canPreparePreview:
+        canPrepare &&
+        !spatialGoal &&
+        !rendererRecoveryRequired &&
+        statusCode !== "profile-changed-recapture-required",
+      canStopRun: Boolean(controllerRef.current),
+      dismissableSheetOpen: Boolean(strengthVariants),
+      // A pending review always projects approve/revise/stop plus the
+      // reject-with-feedback field (`proposalConversation`), so both flags read
+      // from the same pending review.
+      feedbackAvailable: pendingProposalReview !== null,
+      proposalPending: pendingProposalReview !== null,
+      stage,
+    },
+    {
+      onApproveProposal: () => resolvePendingProposalReview("approve"),
+      onDismissSheet: discardStrengthVariants,
+      onOpenFeedback: () => {
+        focus.now({ target: "feedbackField" });
+      },
+      onPreparePreview: prepareFromButton,
+      onRequestRevision: () => resolvePendingProposalReview("revise"),
+      onStopRun: stopOrClear,
+    },
+  );
+
   return (
     <section
       aria-busy={busy}
@@ -4720,6 +4759,7 @@ export function AgentRunWorkspace({
       className="min-w-0 w-full overflow-hidden rounded border border-border bg-input p-2"
       data-agent-run={companionState}
       data-automation-workspace-host="true"
+      onKeyDown={keyboard.onKeyDown}
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
@@ -5188,6 +5228,7 @@ export function AgentRunWorkspace({
               ) : null}
               <AgentConversationThread
                 conversation={pendingProposalReview.conversation}
+                feedbackFieldRef={focus.bind("feedbackField")}
                 feedbackNotice={feedbackNotice}
                 onApprove={() => resolvePendingProposalReview("approve")}
                 onRevise={() => resolvePendingProposalReview("revise")}
@@ -5795,6 +5836,17 @@ export function AgentRunWorkspace({
           focus.afterFrame({ preventScroll: true, target: "goalInput" });
         }}
         store={historyStore ?? defaultAgentRunHistoryStore()}
+      />
+      {/* IMP15 lane H */}
+      <AgentRunShortcutsDialog
+        onOpenChange={keyboard.setShortcutsOpen}
+        open={keyboard.shortcutsOpen}
+        platform={keyboard.platform}
+      />
+      <RunNarrationLiveRegion
+        proposalPending={pendingProposalReview !== null}
+        stage={stage}
+        verdict={resultVerdict?.verdict ?? null}
       />
     </section>
   );
