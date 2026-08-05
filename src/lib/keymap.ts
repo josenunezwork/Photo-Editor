@@ -101,6 +101,10 @@ export const TOOL_SHORTCUTS: Record<ToolId, string> = {
   gradient: 'G',
   clone: 'S',
   heal: 'J',
+  dodgeBurn: 'O',
+  sponge: 'Shift+O',
+  blurSharpen: 'Shift+U',
+  smudge: 'U',
   liquify: 'Shift+L',
   text: 'T',
   picker: 'I',
@@ -156,6 +160,10 @@ export const TOOL_LABELS: Record<ToolId, string> = {
   gradient: 'Gradient',
   clone: 'Clone',
   heal: 'Healing Brush',
+  dodgeBurn: 'Dodge / Burn',
+  sponge: 'Sponge',
+  blurSharpen: 'Blur / Sharpen',
+  smudge: 'Smudge',
   liquify: 'Liquify',
   text: 'Text',
   picker: 'Color Picker',
@@ -282,6 +290,10 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Bucket fill', shortcut: TOOL_SHORTCUTS.bucket },
       { action: 'Clone stamp', shortcut: TOOL_SHORTCUTS.clone },
       { action: 'Healing brush', shortcut: TOOL_SHORTCUTS.heal },
+      { action: 'Dodge / Burn', shortcut: TOOL_SHORTCUTS.dodgeBurn },
+      { action: 'Sponge', shortcut: TOOL_SHORTCUTS.sponge },
+      { action: 'Blur / Sharpen', shortcut: TOOL_SHORTCUTS.blurSharpen },
+      { action: 'Smudge', shortcut: TOOL_SHORTCUTS.smudge },
       { action: 'Liquify', shortcut: TOOL_SHORTCUTS.liquify },
       { action: 'Text', shortcut: TOOL_SHORTCUTS.text },
       { action: 'Color picker', shortcut: TOOL_SHORTCUTS.picker },
@@ -875,16 +887,20 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
   }, [actions, dialogs]);
 }
 
-function toolForKey(key: string, shiftKey: boolean, activeTool: ToolId): ToolId | null {
+export function toolForKey(key: string, shiftKey: boolean, activeTool: ToolId): ToolId | null {
   if (key === 'v') return 'move';
   if (key === 'm') return activeTool === 'marquee' ? cycleMarqueeShape() : 'marquee';
-  if (key === 'l') return 'lasso';
+  if (key === 'l') return shiftKey ? 'liquify' : 'lasso';
   if (key === 'w') return 'wand';
   if (key === 'c') return 'crop';
   if (key === 'b') return 'brush';
   if (key === 'n') return 'pencil';
   if (key === 'e') return 'eraser';
   if (key === 'g') return shiftKey ? 'bucket' : 'gradient';
+  if (key === 's' && !shiftKey) return 'clone';
+  if (key === 'j' && !shiftKey) return 'heal';
+  if (key === 'o') return shiftKey ? 'sponge' : 'dodgeBurn';
+  if (key === 'u') return shiftKey ? 'blurSharpen' : 'smudge';
   if (key === 'i') return 'picker';
   if (key === 'z') return 'zoom';
   if (key === 'h') return 'hand';

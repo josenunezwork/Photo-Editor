@@ -62,6 +62,10 @@ const toolIcons: Record<ToolId, LucideIcon> = {
   gradient: Droplets,
   clone: Stamp,
   heal: Bandage,
+  dodgeBurn: RotateCcw,
+  sponge: Droplets,
+  blurSharpen: WandSparkles,
+  smudge: Brush,
   liquify: Waves,
   text: Type,
   picker: Pipette,
@@ -83,6 +87,10 @@ const toolOrder: ToolId[] = [
   'gradient',
   'clone',
   'heal',
+  'dodgeBurn',
+  'sponge',
+  'blurSharpen',
+  'smudge',
   'liquify',
   'text',
   'picker',
@@ -110,7 +118,7 @@ const essentialsToolIds: ToolId[] = [
   'hand',
 ];
 
-const moreToolIds: ToolId[] = ['lasso', 'wand', 'pencil', 'clone', 'heal', 'liquify'];
+const moreToolIds: ToolId[] = ['lasso', 'wand', 'pencil', 'clone', 'heal', 'dodgeBurn', 'sponge', 'blurSharpen', 'smudge', 'liquify'];
 const essentialsTools = essentialsToolIds.map((id) => ({ id, icon: toolIcons[id] }));
 const moreTools = moreToolIds.map((id) => ({ id, icon: toolIcons[id] }));
 

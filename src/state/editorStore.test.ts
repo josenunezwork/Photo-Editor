@@ -3005,6 +3005,31 @@ describe('editorStore tool options', () => {
     expect(useEditorStore.getState().toolOptions.cloneAligned).toBe(true);
   });
 
+  it('keeps tonal and effect brush defaults independent and editable', () => {
+    expect(useEditorStore.getState().toolOptions).toMatchObject({
+      dodgeBurnMode: 'dodge',
+      dodgeBurnRange: 'midtones',
+      dodgeBurnExposure: 50,
+      spongeMode: 'saturate',
+      spongeRate: 50,
+      blurSharpenMode: 'blur',
+      blurSharpenRate: 50,
+      smudgeRate: 50,
+    });
+    useEditorStore.getState().updateToolOptions({
+      dodgeBurnMode: 'burn',
+      spongeMode: 'desaturate',
+      blurSharpenMode: 'sharpen',
+      smudgeRate: 75,
+    });
+    expect(useEditorStore.getState().toolOptions).toMatchObject({
+      dodgeBurnMode: 'burn',
+      spongeMode: 'desaturate',
+      blurSharpenMode: 'sharpen',
+      smudgeRate: 75,
+    });
+  });
+
   it('keeps clone sampling on the active layer by default and editable', () => {
     expect(useEditorStore.getState().toolOptions.cloneSampleMerged).toBe(false);
 

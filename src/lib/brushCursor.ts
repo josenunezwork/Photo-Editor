@@ -2,7 +2,9 @@ import type { ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
 
 type BrushCursorOptions = Pick<ToolOptionsState, 'brushHardness' | 'brushSize' | 'liquifySize'>;
 
-const BRUSH_CURSOR_TOOLS = new Set<ToolId>(['brush', 'pencil', 'eraser', 'clone', 'heal', 'liquify']);
+const BRUSH_CURSOR_TOOLS = new Set<ToolId>([
+  'brush', 'pencil', 'eraser', 'clone', 'heal', 'dodgeBurn', 'sponge', 'blurSharpen', 'smudge', 'liquify',
+]);
 
 export interface BrushCursorMetrics {
   innerRadius: number | null;

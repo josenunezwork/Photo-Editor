@@ -218,8 +218,13 @@ async function regeneratePin(live: readonly PinnedEditorCommand[]): Promise<void
   // from the runner's cwd (the repository root) instead.
   const path = process.cwd() + '/' + PIN_MODULE;
   const source = readFileSync(path, 'utf8');
-  const marker = 'export const PINNED_EDITOR_COMMANDS: readonly PinnedEditorCommand[] = [\n';
-  const head = source.slice(0, source.indexOf(marker) + marker.length);
+  const marker = 'export const PINNED_EDITOR_COMMANDS: readonly PinnedEditorCommand[] = [';
+  const markerIndex = source.indexOf(marker);
+  const markerLineEnd = source.indexOf('\n', markerIndex);
+  if (markerIndex < 0 || markerLineEnd < 0) {
+    throw new Error('Unable to locate the editor-command pin array marker.');
+  }
+  const head = source.slice(0, markerLineEnd + 1);
 
   writeFileSync(path, head + live.map(pinLine).join('\n') + '\n];\n');
 }

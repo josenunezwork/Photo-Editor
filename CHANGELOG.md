@@ -16,6 +16,11 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Added
 
+- **Tonal and effect brushes** — Dodge / Burn, Sponge, Blur / Sharpen, and Smudge join the paint toolbox with
+  GIMP-pinned tonal and Convolve formulas, selection-aware brush coverage, smoothing, keyboard shortcuts,
+  and single-step Undo. Dodge / Burn and Sponge preserve native GPU precision and non-compounding stroke
+  semantics; Blur / Sharpen recomputes from pristine 8-bit sRGB stroke-start pixels; Smudge alone carries an
+  iterative pickup buffer across dabs.
 - **Agent Run workbench tools** — the local-development Agent Run surface adds ten operator tools, each a
   pure fail-closed projection with a thin UI shell and all behind the existing local-runs flag: whole-run
   **rollback** that proves every committed mutation can be reverted through native Undo and refuses on any
@@ -77,6 +82,9 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - **Agent Run teardown action renamed Start Over** — the proposal-review action formerly labeled **Revise** is now **Start Over**, keeping run teardown (which breaks the consent segment and requires a fresh reviewed segment) visibly distinct from the new mid-run **Reject with feedback** steering. The action's behavior and boundaries are unchanged; this is a label rename only.
 
 ### Fixed
+
+- **Documented tool shortcuts now dispatch** — Clone (`S`), Healing Brush (`J`), and Liquify (`Shift+L`) now
+  select their tools from the real global keydown path instead of appearing only in shortcut help.
 
 - **Agent Run capability discovery** — the first screen now announces the breadth of the canonical capability catalog and guided starters instead of hiding it behind a generic control. The browser opens on a compact **Guided Starters** view, keeps the full catalog behind filterable Agent Run / Local Review / Manual views, and uses one dialog scroll surface with a 44 px close target. Every supported Agent Run family has a **Use Example** action that only drafts and focuses an editable goal—even while Gemini is offline; it sends no provider request, prepares no preview, grants no authority, and makes no local edit. Jobs and approved-background starters now reach their real local destinations, locked active layers block the opacity comparison before generation, and export versus masks/merge show their exact human-gesture versus human-target authority. Reviewed-local and manual work remain separately labeled with their existing human-owned handoffs and boundaries.
 - **Agent Run first-screen hierarchy** — opening Agent Run now gives Automation most of the Pro dock, keeps the goal and the one current next action together, shows a compact Gemini connection state, and collapses authority tiers, review policy, budgets, checkpoints, and full transfer details under **Run Settings & Privacy**. At narrow widths the modal drawer is named **Agent Run** when that shortcut opens it, cycles keyboard focus in both directions, yields focus to nested capability and confirmation dialogs as well as portaled Select, Dropdown, Popover, and layer context-menu surfaces, and resets stale drawer names on ordinary Inspector reopen. Capability search, starter actions, Procedure setup, and dialog close controls use unclipped 44 px interaction targets. A verified Conversation **Undo** now closes the prior provider run, preserves its bounded terminal receipt until the next preview, and requires a fresh run ID, exact preview, and consent so the reverted edit journal cannot be resent. The safety controls stay mounted and unchanged; this is a presentation and focus improvement, not broader provider, mutation, Procedure, Project, or export authority.

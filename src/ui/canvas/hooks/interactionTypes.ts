@@ -6,6 +6,7 @@ import type { BrushSample, BrushStroke } from '@/tools/paint/brush';
 import type { StrokeSmoother } from '@/tools/paint/strokeSmoothing';
 import type { RadialSymmetryOptions, SymmetryMode } from '@/tools/paint/symmetry';
 import type { LiquifyField } from '@/tools/paint/liquify';
+import type { SmudgeStroke } from '@/tools/paint/smudge';
 import type { PixelBuffer } from '@/lib/export/encode';
 
 import type { LocalPoint, RectDragKind } from '../geometry/rectTransform';
@@ -55,6 +56,30 @@ export interface CloneSession {
   sampleOffset: LocalPoint;
   sampleSpace: 'document' | 'layer';
   layerGeometry: Pick<Layer, 'offset' | 'rotation' | 'size' | 'sourceSize'>;
+  smoother: StrokeSmoother;
+  lastRaw: BrushSample;
+}
+
+export interface ConvolveSession {
+  pointerId: number;
+  layerId: string;
+  width: number;
+  height: number;
+  backupId: string;
+  stroke: BrushStroke;
+  sourcePixels: PixelBuffer;
+  outputPixels: Uint8Array;
+  smoother: StrokeSmoother;
+  lastRaw: BrushSample;
+}
+
+export interface SmudgeSession {
+  pointerId: number;
+  layerId: string;
+  width: number;
+  height: number;
+  backupId: string;
+  stroke: SmudgeStroke;
   smoother: StrokeSmoother;
   lastRaw: BrushSample;
 }

@@ -907,11 +907,14 @@ All pure cores are deterministic and unit-tested (`*.test.ts` next to them).
 
 When adding a tool:
 
-1. Extend ToolId and default tool options.
-2. Add toolbar/menu/keymap affordances.
-3. Implement pointer behavior in the canvas path.
-4. Route destructive pixel writes through bridge methods and history commands.
-5. Respect active layer lock state, masks, selections, and active edit target.
+1. Extend `ToolId`, both typed default-option objects, both tool-label records, and the icon record.
+2. Add toolbar order plus Essentials/More placement, `TOOL_SHORTCUTS`, the real `toolForKey()` dispatch,
+   shortcut-help rows/tests, tool hints/status copy, brush-cursor membership, and Tool Options controls.
+3. Implement pointer down/move/up/cancel behavior and the canvas `cursorClass` branch.
+4. Route destructive pixel writes through bridge methods and history commands; regenerate the editor-command
+   catalog pin when auto-derived `tool:*` commands change.
+5. Respect active layer lock state, masks, selections, active edit target, smoothing, and the tool's declared
+   symmetry policy. Add a real-input browser canary because synthetic dispatch cannot prove canvas gestures.
 
 ## Verification Checklist
 

@@ -2213,12 +2213,12 @@ export function CanvasView() {
         replaceMask: (sourceId, layerId) => compositor.replaceMaskTexture(sourceId, layerId),
         uploadMask: (layerId, width, height, data) => compositor.resources.uploadMaskData(layerId, width, height, data),
         applyMask: (layerId) => compositor.applyMaskToLayer(layerId),
-        applyCoverage: (layerId, kind, width, height, coverage, color, opacity, erase, blendMode) =>
-          compositor.applyCoverageToDrawable(layerId, kind, width, height, coverage, color, opacity, erase, blendMode),
-        applyCoverageRegion: (layerId, kind, backupId, width, height, rect, coverage, color, opacity, erase, blendMode) =>
-          compositor.applyCoverageRegionToDrawable(layerId, kind, backupId, width, height, rect, coverage, color, opacity, erase, blendMode),
-        applyImage: (layerId, kind, width, height, pixels, opacity) =>
-          compositor.applyImageToDrawable(layerId, kind, width, height, pixels, opacity),
+        applyCoverage: (layerId, kind, width, height, coverage, color, opacity, erase, blendMode, effect) =>
+          compositor.applyCoverageToDrawable(layerId, kind, width, height, coverage, color, opacity, erase, blendMode, effect),
+        applyCoverageRegion: (layerId, kind, backupId, width, height, rect, coverage, color, opacity, erase, blendMode, effect) =>
+          compositor.applyCoverageRegionToDrawable(layerId, kind, backupId, width, height, rect, coverage, color, opacity, erase, blendMode, effect),
+        applyImage: (layerId, kind, width, height, pixels, opacity, replace) =>
+          compositor.applyImageToDrawable(layerId, kind, width, height, pixels, opacity, replace),
         applyDisplacementWarp: (layerId, backupId, gridWidth, gridHeight, displacement) =>
           compositor.applyDisplacementWarp(layerId, backupId, gridWidth, gridHeight, displacement),
         resampleDrawable: (layerId, kind, sourceRect, nextWidth, nextHeight) =>

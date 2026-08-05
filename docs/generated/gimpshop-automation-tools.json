@@ -5461,7 +5461,7 @@
       }
     }
   },
-  "generatedAt": "2026-08-04T16:41:15.085Z",
+  "generatedAt": "2026-08-05T17:09:26.590Z",
   "localAgentKit": {
     "command": "npm run automation:agent-kit -- --out-dir ./automation-agent-kit",
     "files": [

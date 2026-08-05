@@ -58,7 +58,7 @@ import {
   wandToolGuideText,
 } from '@/lib/toolStatus';
 import { useEditorStore } from '@/state/editorStore';
-import type { AspectRatioPreset, LassoMode, MarqueeShape, MarqueeStyle, MoveAutoSelect, PickerSampleSize, PickerTarget, SymmetryMode, ToolId } from '@/model/EditorValueTypes';
+import type { AspectRatioPreset, BlurSharpenMode, DodgeBurnMode, DodgeBurnRange, LassoMode, MarqueeShape, MarqueeStyle, MoveAutoSelect, PickerSampleSize, PickerTarget, SpongeMode, SymmetryMode, ToolId } from '@/model/EditorValueTypes';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { NumberInput, ScrubValue, Select, Separator, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
 
@@ -112,7 +112,7 @@ export function ToolOptionsBar() {
     : 'missing';
   const canPositionLayer = activeLayer?.type === 'raster' && !activeLayer.locked;
   const isSelectionTool = activeTool === 'marquee' || activeTool === 'lasso' || activeTool === 'wand';
-  const isPaintTool = activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' || activeTool === 'clone' || activeTool === 'heal';
+  const isPaintTool = activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' || activeTool === 'clone' || activeTool === 'heal' || activeTool === 'dodgeBurn' || activeTool === 'sponge' || activeTool === 'blurSharpen' || activeTool === 'smudge';
   const showsPaintBlendMode = activeTool === 'brush' || activeTool === 'pencil';
   const showsSymmetry = activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser';
   const geometryGuideText = geometryToolGuideText(activeTool, activeLayer);
@@ -439,6 +439,64 @@ export function ToolOptionsBar() {
           {activeTool === 'eraser' && paintFixedBehavior ? (
             <FixedBehaviorPill behavior={paintFixedBehavior} />
           ) : null}
+          {activeTool === 'dodgeBurn' ? (
+            <>
+              <ToggleGroup
+                items={[
+                  { value: 'dodge', label: 'Dodge', tooltip: 'Lighten pixels in the selected tonal range' },
+                  { value: 'burn', label: 'Burn', tooltip: 'Darken pixels in the selected tonal range' },
+                ]}
+                label="Dodge or burn mode"
+                onValueChange={(value) => updateToolOptions({ dodgeBurnMode: value as DodgeBurnMode })}
+                value={options.dodgeBurnMode}
+              />
+              <ToggleGroup
+                items={[
+                  { value: 'shadows', label: 'Shadows', tooltip: 'Concentrate the effect in dark tones' },
+                  { value: 'midtones', label: 'Midtones', tooltip: 'Concentrate the effect in middle tones' },
+                  { value: 'highlights', label: 'Highlights', tooltip: 'Concentrate the effect in bright tones' },
+                ]}
+                label="Dodge and burn tonal range"
+                onValueChange={(value) => updateToolOptions({ dodgeBurnRange: value as DodgeBurnRange })}
+                value={options.dodgeBurnRange}
+              />
+              <SliderField ariaLabel="Dodge and burn exposure" defaultValue={50} label="Exposure" max={100} min={0} onChange={(dodgeBurnExposure) => updateToolOptions({ dodgeBurnExposure })} tooltip="Strength of the dodge or burn transform" value={options.dodgeBurnExposure} />
+            </>
+          ) : null}
+          {activeTool === 'sponge' ? (
+            <>
+              <ToggleGroup
+                items={[
+                  { value: 'saturate', label: 'Saturate', tooltip: 'Increase HSL saturation' },
+                  { value: 'desaturate', label: 'Desaturate', tooltip: 'Decrease HSL saturation' },
+                ]}
+                label="Sponge mode"
+                onValueChange={(value) => updateToolOptions({ spongeMode: value as SpongeMode })}
+                value={options.spongeMode}
+              />
+              <SliderField ariaLabel="Sponge rate" defaultValue={50} label="Rate" max={100} min={0} onChange={(spongeRate) => updateToolOptions({ spongeRate })} tooltip="Strength of the saturation change" value={options.spongeRate} />
+            </>
+          ) : null}
+          {activeTool === 'blurSharpen' ? (
+            <>
+              <ToggleGroup
+                items={[
+                  { value: 'blur', label: 'Blur', tooltip: 'Smooth pixels with the GIMP Convolve blur matrix' },
+                  { value: 'sharpen', label: 'Sharpen', tooltip: 'Enhance local contrast with the GIMP Convolve sharpen matrix' },
+                ]}
+                label="Blur or sharpen mode"
+                onValueChange={(value) => updateToolOptions({ blurSharpenMode: value as BlurSharpenMode })}
+                value={options.blurSharpenMode}
+              />
+              <SliderField ariaLabel="Blur and sharpen rate" defaultValue={50} label="Rate" max={100} min={0} onChange={(blurSharpenRate) => updateToolOptions({ blurSharpenRate })} tooltip="Interpolates the GIMP Convolve brush matrix" value={options.blurSharpenRate} />
+            </>
+          ) : null}
+          {activeTool === 'smudge' ? (
+            <>
+              <SliderField ariaLabel="Smudge rate" defaultValue={50} label="Rate" max={100} min={0} onChange={(smudgeRate) => updateToolOptions({ smudgeRate })} tooltip="How strongly the persistent pickup buffer carries earlier pixels" value={options.smudgeRate} />
+              {paintFixedBehavior ? <FixedBehaviorPill behavior={paintFixedBehavior} /> : null}
+            </>
+          ) : null}
           {showsPaintBlendMode ? (
             <div className="flex w-[154px] items-center gap-2">
               <span className="text-[11px] text-muted">Mode</span>
@@ -520,8 +578,8 @@ export function ToolOptionsBar() {
           ) : (
             <SliderField {...toolSliderMeta('brush-hardness')} value={options.brushHardness} onChange={(brushHardness) => updateToolOptions({ brushHardness })} />
           )}
-          <SliderField {...toolSliderMeta('brush-opacity')} value={options.brushOpacity} onChange={(brushOpacity) => updateToolOptions({ brushOpacity })} />
-          <SliderField {...toolSliderMeta('brush-flow')} value={options.brushFlow} onChange={(brushFlow) => updateToolOptions({ brushFlow })} />
+          {activeTool !== 'smudge' ? <SliderField {...toolSliderMeta('brush-opacity')} value={options.brushOpacity} onChange={(brushOpacity) => updateToolOptions({ brushOpacity })} /> : null}
+          {activeTool !== 'smudge' ? <SliderField {...toolSliderMeta('brush-flow')} value={options.brushFlow} onChange={(brushFlow) => updateToolOptions({ brushFlow })} /> : null}
           <CompactNumber
             {...compactToolNumberMeta('paint-spacing')}
             max={200}

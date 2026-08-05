@@ -179,6 +179,7 @@ import type {
   TextLayerOptions,
   DuplicateLayerOptions,
   PickedColorReadout,
+  PaintCoverageEffect,
   ToolOptionsState,
 } from '@/model/EditorValueTypes';
 
@@ -237,6 +238,7 @@ export interface LayerResourceBridge {
     opacity: number,
     erase?: boolean,
     blendMode?: BlendMode,
+    effect?: PaintCoverageEffect,
   ) => void;
   /**
    * Dirty-rect brush composite: recomposite only `rect` (source pixel space) from the
@@ -255,8 +257,9 @@ export interface LayerResourceBridge {
     opacity: number,
     erase?: boolean,
     blendMode?: BlendMode,
+    effect?: PaintCoverageEffect,
   ) => void;
-  applyImage: (layerId: string, kind: DrawableKind, width: number, height: number, pixels: Uint8Array, opacity: number) => void;
+  applyImage: (layerId: string, kind: DrawableKind, width: number, height: number, pixels: Uint8Array, opacity: number, replace?: boolean) => void;
   applyDisplacementWarp: (layerId: string, backupId: string, gridWidth: number, gridHeight: number, displacement: Float32Array) => void;
   resampleDrawable: (
     layerId: string,
@@ -489,6 +492,14 @@ const DEFAULT_TOOL_OPTIONS: ToolOptionsState = {
   symmetryMirror: false,
   cloneAligned: false,
   cloneSampleMerged: false,
+  dodgeBurnMode: 'dodge',
+  dodgeBurnRange: 'midtones',
+  dodgeBurnExposure: 50,
+  spongeMode: 'saturate',
+  spongeRate: 50,
+  blurSharpenMode: 'blur',
+  blurSharpenRate: 50,
+  smudgeRate: 50,
   liquifyMode: 'push',
   liquifySize: 120,
   liquifyStrength: 50,
