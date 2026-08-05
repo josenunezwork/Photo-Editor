@@ -273,6 +273,24 @@ export interface LayerResourceBridge {
     effect?: PaintCoverageEffect,
   ) => void;
   applyImage: (layerId: string, kind: DrawableKind, width: number, height: number, pixels: Uint8Array, opacity: number, replace?: boolean) => void;
+  /**
+   * Dirty-rect image composite: writes only `rect` (drawable pixel space) while
+   * sampling the pre-gesture `sourceId` snapshot, so texels outside the rect are
+   * never rewritten from an 8-bit buffer. `pixels` holds only the rect
+   * sub-region bytes. Returns false when the seam is unavailable (missing or
+   * mismatched resources), in which case the caller keeps `applyImage`.
+   */
+  applyImageRegion?: (
+    layerId: string,
+    kind: DrawableKind,
+    sourceId: string,
+    width: number,
+    height: number,
+    rect: { x: number; y: number; w: number; h: number },
+    pixels: Uint8Array,
+    opacity: number,
+    replace?: boolean,
+  ) => boolean;
   applyDisplacementWarp: (layerId: string, backupId: string, gridWidth: number, gridHeight: number, displacement: Float32Array) => void;
   resampleDrawable: (
     layerId: string,

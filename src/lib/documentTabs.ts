@@ -1,3 +1,5 @@
+import { LAYER_EFFECT_CACHE_BUDGET_BYTES, layerEffectCacheEntryBytes } from '@/engine/ops/layerEffectCacheBudget';
+import type { Document } from '@/model/Document';
 import { layerSourceSize } from '@/model/Layer';
 import type { EditorDocumentSession } from '@/state/editorStore';
 
@@ -33,8 +35,36 @@ export function documentTabTitle(documentName: string | null | undefined, savedP
   return savedProjectName?.trim().replace(/(?:\.gimpshop)+$/i, '') || 'Untitled';
 }
 
+/**
+ * Effected-layer framebuffers the compositor's op cache retains for this
+ * document. Every layer with at least one enabled effect gets one persistent
+ * full-size framebuffer (raster layers at their source size, groups at document
+ * size), and those entries survive a tab switch — so a session estimate that
+ * omitted them under-counted exactly the documents most likely to be near the
+ * gate. Clamped to the cache's own budget, which the executor now enforces.
+ */
+export function estimateLayerEffectCacheBytes(document: Document): number {
+  let bytes = 0;
+
+  for (const layer of document.layers) {
+    if (!layer.effects.some((effect) => effect.enabled)) {
+      continue;
+    }
+
+    if (layer.type === 'raster') {
+      const size = layerSourceSize(layer);
+      bytes += layerEffectCacheEntryBytes(size.w, size.h, true);
+    } else if (layer.type === 'group') {
+      bytes += layerEffectCacheEntryBytes(document.width, document.height, true);
+    }
+  }
+
+  return Math.min(bytes, LAYER_EFFECT_CACHE_BUDGET_BYTES);
+}
+
 /** Conservative retained-memory estimate: float16 RGBA source textures, RGBA8
- * masks, float32 CPU selection, plus history's tracked GPU snapshots. */
+ * masks, float32 CPU selection, the compositor's effected-layer cache units,
+ * plus history's tracked GPU snapshots. */
 export function estimateDocumentSessionBytes(session: EditorDocumentSession): number {
   const document = session.document;
 
@@ -42,7 +72,7 @@ export function estimateDocumentSessionBytes(session: EditorDocumentSession): nu
     return 0;
   }
 
-  let bytes = session.history.estimatedMemoryBytes;
+  let bytes = session.history.estimatedMemoryBytes + estimateLayerEffectCacheBytes(document);
 
   for (const layer of document.layers) {
     // Raster layers always own a source texture. Group/adjustment layers only

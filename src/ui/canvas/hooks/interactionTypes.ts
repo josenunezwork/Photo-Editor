@@ -71,6 +71,13 @@ export interface ConvolveSession {
   outputPixels: Uint8Array;
   smoother: StrokeSmoother;
   lastRaw: BrushSample;
+  /**
+   * True once any frame of this gesture had to rewrite the whole drawable from
+   * its 8-bit buffer because the region seam was unavailable. Out-of-stroke
+   * texels are requantised in that case, so history must retain the full-layer
+   * snapshot pair rather than a stroke-scoped tile diff.
+   */
+  wholeDrawableRewrite?: boolean;
 }
 
 export interface SmudgeSession {
@@ -82,6 +89,8 @@ export interface SmudgeSession {
   stroke: SmudgeStroke;
   smoother: StrokeSmoother;
   lastRaw: BrushSample;
+  /** See {@link ConvolveSession.wholeDrawableRewrite}. */
+  wholeDrawableRewrite?: boolean;
 }
 
 export interface LiquifySession {
