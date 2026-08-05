@@ -1,4 +1,5 @@
 import type { ExportFormat } from './encode';
+import { normalizeImageDpi, pixelsPerMeterFromDpi } from './resolution';
 
 export interface ExportMetadata {
   author?: string;
@@ -194,6 +195,86 @@ function pngTextChunk(keyword: 'Author' | 'Copyright' | 'Description', value: st
   return pngChunk('iTXt', data);
 }
 
+/**
+ * A valid PNG opens with its 8-byte signature and a 13-byte IHDR chunk, so the
+ * first splice point for an ancillary chunk is always byte 33.
+ */
+const PNG_HEADER_BYTES = 33;
+/** Bound on chunk-table walks so a malformed file cannot spin. */
+const MAX_PNG_CHUNK_SCAN = 256;
+
+function assertPngHeader(source: Uint8Array, purpose: string): void {
+  if (source.byteLength < PNG_HEADER_BYTES || !bytesStartWith(source, PNG_SIGNATURE)
+    || new DataView(source.buffer, source.byteOffset, source.byteLength).getUint32(8, false) !== 13
+    || !bytesStartWith(source, [0x49, 0x48, 0x44, 0x52], 12)) {
+    throw new Error('Cannot embed ' + purpose + ' because the PNG header is invalid.');
+  }
+}
+
+/**
+ * Locate an existing ancillary chunk before the first IDAT. Browser PNG encoders
+ * do not emit `pHYs`, but a duplicate would be a spec violation rather than a
+ * harmless extra, so density is written by replacement when one is present.
+ */
+function findPngChunk(source: Uint8Array, type: string): { end: number; start: number } | null {
+  const view = new DataView(source.buffer, source.byteOffset, source.byteLength);
+  let offset = 8;
+
+  for (let scanned = 0; scanned < MAX_PNG_CHUNK_SCAN; scanned += 1) {
+    if (offset + 12 > source.byteLength) {
+      return null;
+    }
+
+    const length = view.getUint32(offset, false);
+    const end = offset + 12 + length;
+    if (!Number.isSafeInteger(end) || end > source.byteLength) {
+      return null;
+    }
+
+    let name = '';
+    for (let index = 0; index < 4; index += 1) {
+      name += String.fromCharCode(source[offset + 4 + index] ?? 0);
+    }
+    if (name === type) {
+      return { end, start: offset };
+    }
+    if (name === 'IDAT' || name === 'IEND') {
+      return null;
+    }
+
+    offset = end;
+  }
+
+  return null;
+}
+
+/**
+ * Write the physical pixel density into a `pHYs` chunk (unit 1 = metre, the only
+ * unit PNG defines). An unusable density leaves the file untouched rather than
+ * declaring a density the document does not have.
+ */
+export function embedPngPixelDensity(source: Uint8Array, resolution: number | undefined): Uint8Array {
+  const dpi = normalizeImageDpi(resolution);
+
+  if (dpi === null) {
+    return source;
+  }
+
+  assertPngHeader(source, 'the pixel density');
+  const pixelsPerMeter = pixelsPerMeterFromDpi(dpi);
+  const data = new Uint8Array(9);
+  const view = new DataView(data.buffer);
+  view.setUint32(0, pixelsPerMeter, false);
+  view.setUint32(4, pixelsPerMeter, false);
+  data[8] = 1;
+
+  const chunk = pngChunk('pHYs', data);
+  const existing = findPngChunk(source, 'pHYs');
+  return existing
+    ? concatenate([source.subarray(0, existing.start), chunk, source.subarray(existing.end)])
+    : concatenate([source.subarray(0, PNG_HEADER_BYTES), chunk, source.subarray(PNG_HEADER_BYTES)]);
+}
+
 /** Splice uncompressed UTF-8 iTXt chunks immediately after a valid PNG IHDR. */
 export function embedPngExportMetadata(
   source: Uint8Array,
@@ -202,17 +283,96 @@ export function embedPngExportMetadata(
   if (!metadata) {
     return source;
   }
-  if (source.byteLength < 33 || !bytesStartWith(source, PNG_SIGNATURE)
-    || new DataView(source.buffer, source.byteOffset, source.byteLength).getUint32(8, false) !== 13
-    || !bytesStartWith(source, [0x49, 0x48, 0x44, 0x52], 12)) {
-    throw new Error('Cannot embed metadata because the PNG header is invalid.');
-  }
+  assertPngHeader(source, 'metadata');
 
   const chunks: Uint8Array[] = [];
   if (metadata.author) chunks.push(pngTextChunk('Author', metadata.author));
   if (metadata.copyright) chunks.push(pngTextChunk('Copyright', metadata.copyright));
   if (metadata.description) chunks.push(pngTextChunk('Description', metadata.description));
-  return concatenate([source.subarray(0, 33), ...chunks, source.subarray(33)]);
+  return concatenate([source.subarray(0, PNG_HEADER_BYTES), ...chunks, source.subarray(PNG_HEADER_BYTES)]);
+}
+
+/** JFIF APP0 density unit 1: dots per inch. */
+const JFIF_DENSITY_UNIT_INCH = 1;
+const JFIF_IDENTIFIER = [0x4a, 0x46, 0x49, 0x46, 0x00] as const;
+/** Identifier, version, unit, two densities, and the two thumbnail dimensions. */
+const JFIF_PAYLOAD_BYTES = 14;
+const MAX_JFIF_DENSITY = 0xffff;
+
+/**
+ * Record the physical pixel density in the JFIF APP0 segment, patching the one
+ * the browser encoder already wrote or inserting a minimal segment after SOI.
+ *
+ * JFIF densities are 16-bit integers, so a fractional authoring density is
+ * rounded to the nearest whole dot per inch; TIFF/PDF carry the exact value.
+ */
+export function embedJpegPixelDensity(source: Uint8Array, resolution: number | undefined): Uint8Array {
+  const dpi = normalizeImageDpi(resolution);
+  const density = dpi === null ? 0 : Math.round(dpi);
+
+  if (dpi === null || density < 1 || density > MAX_JFIF_DENSITY) {
+    return source;
+  }
+  if (source.byteLength < 4 || !bytesStartWith(source, [0xff, 0xd8])) {
+    throw new Error('Cannot embed the pixel density because the JPEG data is incomplete.');
+  }
+
+  const existing = findJfifApp0(source);
+
+  if (existing !== null) {
+    const patched = new Uint8Array(source);
+    const view = new DataView(patched.buffer);
+    patched[existing + 7] = JFIF_DENSITY_UNIT_INCH;
+    view.setUint16(existing + 8, density, false);
+    view.setUint16(existing + 10, density, false);
+    return patched;
+  }
+
+  const segment = new Uint8Array(JFIF_PAYLOAD_BYTES + 4);
+  const view = new DataView(segment.buffer);
+  segment[0] = 0xff;
+  segment[1] = 0xe0;
+  view.setUint16(2, JFIF_PAYLOAD_BYTES + 2, false);
+  segment.set(JFIF_IDENTIFIER, 4);
+  segment[9] = 1; // JFIF major version.
+  segment[10] = 1; // JFIF minor version.
+  segment[11] = JFIF_DENSITY_UNIT_INCH;
+  view.setUint16(12, density, false);
+  view.setUint16(14, density, false);
+  return concatenate([source.subarray(0, 2), segment, source.subarray(2)]);
+}
+
+/** Offset of the JFIF APP0 payload (its `JFIF\0` identifier), or null. */
+function findJfifApp0(source: Uint8Array): number | null {
+  const view = new DataView(source.buffer, source.byteOffset, source.byteLength);
+  let offset = 2;
+
+  while (offset + 4 <= source.byteLength) {
+    if (source[offset] !== 0xff) {
+      return null;
+    }
+
+    const marker = source[offset + 1] ?? 0;
+    if (marker === 0xd9 || marker === 0xda) {
+      return null;
+    }
+
+    const segmentLength = view.getUint16(offset + 2, false);
+    const segmentEnd = offset + 2 + segmentLength;
+    if (segmentLength < 2 || segmentEnd > source.byteLength) {
+      return null;
+    }
+
+    if (marker === 0xe0
+      && segmentLength >= JFIF_PAYLOAD_BYTES + 2
+      && bytesStartWith(source, JFIF_IDENTIFIER, offset + 4)) {
+      return offset + 4;
+    }
+
+    offset = segmentEnd;
+  }
+
+  return null;
 }
 
 /**

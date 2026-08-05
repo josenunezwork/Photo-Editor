@@ -2,6 +2,7 @@ import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 
 import type { PixelBuffer } from './encode';
 import type { NormalizedExportMetadata } from './metadata';
+import { DEFAULT_EXPORT_DPI, normalizeImageDpi } from './resolution';
 
 export interface PdfJpegImage {
   kind: 'jpeg';
@@ -20,6 +21,8 @@ export type PdfImage = PdfJpegImage | PdfRgbaImage;
 export type PdfStreamCompressor = (bytes: Uint8Array) => Promise<Uint8Array | null>;
 
 export interface EncodePdfOptions {
+  /** Embedded ICC profile bytes. Present ⇒ `/ICCBased`; absent ⇒ `/DeviceRGB`. */
+  colorProfile?: Uint8Array | null;
   /**
    * Override stream compression for deterministic tests. `null` represents a
    * browser without CompressionStream and emits valid unfiltered raw streams.
@@ -27,6 +30,8 @@ export interface EncodePdfOptions {
   compressor?: PdfStreamCompressor | null;
   /** Optional, explicit document information; no dates or device data are inferred. */
   metadata?: NormalizedExportMetadata | null;
+  /** Authoring density in dots per inch, which fixes the page size. Defaults to 72. */
+  resolution?: number;
 }
 
 interface PdfStream {
@@ -75,6 +80,21 @@ function jpegLooksValid(bytes: Uint8Array): boolean {
     && bytes[1] === 0xd8
     && bytes[bytes.byteLength - 2] === 0xff
     && bytes[bytes.byteLength - 1] === 0xd9;
+}
+
+/**
+ * PDF real numbers have no exponent form, so page geometry is emitted in plain
+ * fixed notation trimmed of trailing zeros. Four decimal places resolve better
+ * than a thousandth of a point at any density this writer accepts.
+ */
+function pdfNumber(value: number): string {
+  const rounded = Math.round(value * 10_000) / 10_000;
+
+  if (!Number.isFinite(rounded) || rounded <= 0) {
+    throw new Error('PDF page geometry must be a positive number of points.');
+  }
+
+  return Number.isInteger(rounded) ? rounded.toString() : rounded.toFixed(4).replace(/0+$/, '');
 }
 
 function pdfUtf16Hex(value: string): string {
@@ -158,11 +178,14 @@ async function encodeLosslessStream(
 }
 
 /**
- * Assemble a dependency-free, single-page PDF 1.7 document. Page geometry is
- * fixed at 72 DPI: one exported pixel equals one PDF point. JPEG sources are
- * embedded byte-for-byte with DCTDecode. RGBA sources use lossless RGB data and
- * an 8-bit DeviceGray SMask when any pixel is translucent; browser deflate is
- * feature-detected and raw streams remain the valid fallback.
+ * Assemble a dependency-free, single-page PDF 1.7 document. Page geometry comes
+ * from the requested density — a 2550x3300 px image at 300 dpi is an 8.5x11 in
+ * MediaBox — and defaults to 72 dpi, where one exported pixel is one PDF point.
+ * JPEG sources are embedded byte-for-byte with DCTDecode. RGBA sources use
+ * lossless RGB data and an 8-bit DeviceGray SMask when any pixel is translucent;
+ * browser deflate is feature-detected and raw streams remain the valid fallback.
+ * A supplied ICC profile tags the image (and any transparency group) as
+ * `/ICCBased` instead of leaving the samples device-dependent.
  */
 export async function encodePdf(image: PdfImage, options: EncodePdfOptions = {}): Promise<Uint8Array> {
   const width = image.kind === 'jpeg' ? image.width : image.pixels.width;
@@ -190,19 +213,33 @@ export async function encodePdf(image: PdfImage, options: EncodePdfOptions = {})
     }
   }
 
+  const profileBytes = options.colorProfile && options.colorProfile.byteLength > 0 ? options.colorProfile : null;
+  const profileStream = profileBytes ? await encodeLosslessStream(profileBytes, compressor) : null;
+
   const softMaskObjectNumber = softMaskStream ? 6 : null;
-  const pageGroup = softMaskStream ? ' /Group << /S /Transparency /CS /DeviceRGB >>' : '';
+  const profileObjectNumber = profileStream ? (softMaskStream ? 7 : 6) : null;
+  // An ICCBased colour space is a direct array whose only indirect member is the
+  // profile stream, so no extra object is needed to name it.
+  const colorSpace = profileObjectNumber
+    ? '[/ICCBased ' + profileObjectNumber.toString() + ' 0 R]'
+    : '/DeviceRGB';
+  const pageGroup = softMaskStream ? ' /Group << /S /Transparency /CS ' + colorSpace + ' >>' : '';
+  // Points per pixel: the image XObject always fills the page, so the page box
+  // and the content matrix carry the density and the samples stay untouched.
+  const pointsPerPixel = 72 / (normalizeImageDpi(options.resolution) ?? DEFAULT_EXPORT_DPI);
+  const pageWidth = pdfNumber(width * pointsPerPixel);
+  const pageHeight = pdfNumber(height * pointsPerPixel);
   const content = ascii(
     'q\n'
-      + width.toString()
+      + pageWidth
       + ' 0 0 '
-      + height.toString()
+      + pageHeight
       + ' 0 0 cm\n/Im0 Do\nQ\n',
   );
   const imageDictionary = '/Type /XObject /Subtype /Image'
     + ' /Width ' + width.toString()
     + ' /Height ' + height.toString()
-    + ' /ColorSpace /DeviceRGB /BitsPerComponent 8'
+    + ' /ColorSpace ' + colorSpace + ' /BitsPerComponent 8'
     + imageFilterEntry
     + (softMaskObjectNumber ? ' /SMask ' + softMaskObjectNumber.toString() + ' 0 R' : '');
 
@@ -211,9 +248,9 @@ export async function encodePdf(image: PdfImage, options: EncodePdfOptions = {})
     indirectObject(2, [ascii('<< /Type /Pages /Kids [3 0 R] /Count 1 >>')]),
     indirectObject(3, [ascii(
       '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 '
-        + width.toString()
+        + pageWidth
         + ' '
-        + height.toString()
+        + pageHeight
         + '] /Resources << /XObject << /Im0 5 0 R >> >> /Contents 4 0 R'
         + pageGroup
         + ' >>',
@@ -232,6 +269,10 @@ export async function encodePdf(image: PdfImage, options: EncodePdfOptions = {})
         + softMaskStream.filterEntry,
       softMaskStream.bytes,
     ));
+  }
+
+  if (profileStream && profileObjectNumber) {
+    objects.push(streamObject(profileObjectNumber, '/N 3' + profileStream.filterEntry, profileStream.bytes));
   }
 
   const infoDictionary = options.metadata ? pdfInfoDictionary(options.metadata) : null;

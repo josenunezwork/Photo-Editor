@@ -83,8 +83,25 @@ describe('encodeBmp', () => {
     });
     expect(view.getUint32(14, true)).toBe(40);
     expect(view.getUint16(26, true)).toBe(1);
+    // Without a caller density the header still spells out 72 dpi.
     expect(view.getInt32(38, true)).toBe(2_835);
     expect(view.getInt32(42, true)).toBe(2_835);
+  });
+
+  it('writes the requested density as real pels-per-meter', () => {
+    const pelsPerMeter = (bytes: Uint8Array) => {
+      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      return [view.getInt32(38, true), view.getInt32(42, true)];
+    };
+    const pixels = makePixels(2, 2, () => [10, 20, 30, 255]);
+
+    // 300 dpi / 0.0254 m and 96 dpi / 0.0254 m, rounded to whole pixels.
+    expect(pelsPerMeter(encodeBmp(pixels, { resolution: 300 }))).toEqual([11_811, 11_811]);
+    expect(pelsPerMeter(encodeBmp(pixels, { resolution: 96 }))).toEqual([3_780, 3_780]);
+
+    // An unusable density falls back to the documented default.
+    expect(pelsPerMeter(encodeBmp(pixels, { resolution: 0 }))).toEqual([2_835, 2_835]);
+    expect(pelsPerMeter(encodeBmp(pixels, { resolution: Number.POSITIVE_INFINITY }))).toEqual([2_835, 2_835]);
   });
 
   it.each([

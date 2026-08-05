@@ -1,13 +1,18 @@
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 
 import type { PixelBuffer } from './encode';
+import { DEFAULT_EXPORT_DPI, normalizeImageDpi, pixelsPerMeterFromDpi } from './resolution';
 
 const BITMAP_FILE_HEADER_BYTES = 14;
 const BITMAP_INFO_HEADER_BYTES = 40;
 const PIXEL_ARRAY_OFFSET = BITMAP_FILE_HEADER_BYTES + BITMAP_INFO_HEADER_BYTES;
 const BITS_PER_PIXEL = 24;
 const BI_RGB = 0;
-const PIXELS_PER_METER_72_DPI = 2_835;
+
+export interface EncodeBmpOptions {
+  /** Authoring density in dots per inch. Defaults to 72. */
+  resolution?: number;
+}
 
 /**
  * Encode an RGBA8 pixel buffer as a Windows BMP with BITMAPFILEHEADER and the
@@ -16,14 +21,18 @@ const PIXELS_PER_METER_72_DPI = 2_835;
  * readers. Callers must therefore provide pixels already flattened onto the
  * selected export matte. Rows are emitted bottom-up in BGR order and padded to
  * a four-byte boundary, as required by the BMP raster layout.
+ *
+ * `biXPelsPerMeter`/`biYPelsPerMeter` carry the requested density; the default
+ * reproduces the 2835 px/m (72 dpi) value earlier revisions hardcoded.
  */
-export function encodeBmp(pixels: PixelBuffer): Uint8Array {
+export function encodeBmp(pixels: PixelBuffer, options: EncodeBmpOptions = {}): Uint8Array {
   const expectedLength = checkedRgba8BufferByteLength(pixels.width, pixels.height, 'BMP image');
 
   if (pixels.data.byteLength !== expectedLength) {
     throw new Error('Pixel buffer size does not match BMP dimensions.');
   }
 
+  const pixelsPerMeter = pixelsPerMeterFromDpi(normalizeImageDpi(options.resolution) ?? DEFAULT_EXPORT_DPI);
   const unpaddedRowBytes = pixels.width * 3;
   const rowStride = Math.ceil(unpaddedRowBytes / 4) * 4;
   const pixelArrayBytes = rowStride * pixels.height;
@@ -48,8 +57,8 @@ export function encodeBmp(pixels: PixelBuffer): Uint8Array {
   view.setUint16(28, BITS_PER_PIXEL, true);
   view.setUint32(30, BI_RGB, true);
   view.setUint32(34, pixelArrayBytes, true);
-  view.setInt32(38, PIXELS_PER_METER_72_DPI, true);
-  view.setInt32(42, PIXELS_PER_METER_72_DPI, true);
+  view.setInt32(38, pixelsPerMeter, true);
+  view.setInt32(42, pixelsPerMeter, true);
   view.setUint32(46, 0, true);
   view.setUint32(50, 0, true);
 
