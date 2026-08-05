@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createEmptySelection, createSelectionFromMask } from '@/model/Selection';
+import type { BrushTip } from './brushTip';
 
 import {
   beginBrushStroke,
@@ -153,6 +154,39 @@ describe('coverageToTextureBytesRegion', () => {
 });
 
 describe('beginBrushStroke', () => {
+  it('keeps the no-tip analytic coverage byte-identical', () => {
+    const pinned = options({ size: 10, hardness: 80, flow: 35, spacing: 25 });
+    const stroke = beginBrushStroke(24, 24, { x: 0, y: 0 }, { x: 6, y: 8, pressure: 0.7 }, pinned, null);
+    extendBrushStroke(stroke, { x: 17, y: 15, pressure: 1 }, pinned, null);
+    let hash = 2166136261;
+    for (const byte of new Uint8Array(stroke.coverage.buffer)) {
+      hash ^= byte;
+      hash = Math.imul(hash, 16777619);
+    }
+    expect((hash >>> 0).toString(16)).toBe('ad733a1e');
+  });
+
+  it('stamps an image tip through the unchanged monotonic flow ceiling', () => {
+    const tip: BrushTip = { id: 'solid', name: 'Solid', width: 2, height: 2, mask: new Float32Array([1, 1, 1, 1]) };
+    const lowFlow = options({ size: 10, flow: 30, tip });
+    const stroke = beginBrushStroke(21, 21, { x: 0, y: 0 }, { x: 10, y: 10, pressure: 1 }, lowFlow, null);
+    const first = at(stroke, 10, 10);
+    extendBrushStroke(stroke, { x: 11, y: 10, pressure: 1 }, lowFlow, null);
+    expect(first).toBeCloseTo(0.3, 7);
+    expect(at(stroke, 10, 10)).toBe(first);
+  });
+
+  it('rotates image tips and can follow the stroke direction', () => {
+    const tip: BrushTip = { id: 'bar', name: 'Bar', width: 3, height: 1, mask: new Float32Array([1, 1, 1]) };
+    const fixed = beginBrushStroke(31, 31, { x: 0, y: 0 }, { x: 15, y: 15, pressure: 1 }, options({ size: 16, tip }), null);
+    expect(at(fixed, 20, 15)).toBeGreaterThan(0);
+    expect(at(fixed, 15, 20)).toBe(0);
+
+    const following = beginBrushStroke(31, 31, { x: 0, y: 0 }, { x: 15, y: 8, pressure: 1 }, options({ size: 16, spacing: 100, tip, tipFollowDirection: true }), null);
+    extendBrushStroke(following, { x: 15, y: 24, pressure: 1 }, options({ size: 16, spacing: 100, tip, tipFollowDirection: true }), null);
+    expect(at(following, 15, 19)).toBeGreaterThan(0);
+  });
+
   it('stamps a soft dab: strong at the center, fading outward, zero beyond the radius', () => {
     const stroke = beginBrushStroke(21, 21, { x: 0, y: 0 }, { x: 10, y: 10, pressure: 1 }, options(), null);
 

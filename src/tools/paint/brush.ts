@@ -1,5 +1,6 @@
 import { selectionValueAt, type Selection } from '@/model/Selection';
 import { sourceToDocumentPoint, type RasterLayerGeometry } from '@/lib/layerTransform';
+import { followDirectionAngle, sampleTip, type BrushTip } from './brushTip';
 
 export type PaintToolKind = 'brush' | 'pencil' | 'eraser';
 
@@ -10,6 +11,9 @@ export interface BrushOptions {
   flow: number;
   spacing: number;
   kind: PaintToolKind;
+  tip?: BrushTip | null;
+  tipAngle?: number;
+  tipFollowDirection?: boolean;
 }
 
 export interface BrushSample {
@@ -66,7 +70,7 @@ export function beginBrushStroke(
     distanceSinceLastDab: 0,
     bounds: null,
   };
-  stampDab(stroke, sample, options, selection);
+  stampDab(stroke, sample, options, selection, 0);
   return stroke;
 }
 
@@ -94,7 +98,7 @@ export function forkBrushStroke(
     distanceSinceLastDab: 0,
     bounds: null,
   };
-  stampDab(stroke, sample, options, selection);
+  stampDab(stroke, sample, options, selection, 0);
   return stroke;
 }
 
@@ -104,6 +108,7 @@ export function extendBrushStroke(stroke: BrushStroke, sample: BrushSample, opti
   const displayDx = dx * stroke.displaySize.w / Math.max(1, stroke.width);
   const displayDy = dy * stroke.displaySize.h / Math.max(1, stroke.height);
   const distance = Math.hypot(displayDx, displayDy);
+  const directionAngle = followDirectionAngle(displayDx, displayDy);
   const pitch = Math.max(0.5, options.size * Math.max(1, options.spacing) / 100);
 
   if (distance <= 0.0001) {
@@ -123,6 +128,7 @@ export function extendBrushStroke(stroke: BrushStroke, sample: BrushSample, opti
       },
       options,
       selection,
+      directionAngle,
     );
     next += pitch;
   }
@@ -245,16 +251,27 @@ export function coverageToTextureBytesRegion(
   return pixels;
 }
 
-function stampDab(stroke: BrushStroke, sample: BrushSample, options: BrushOptions, selection: Selection | null): void {
+function stampDab(stroke: BrushStroke, sample: BrushSample, options: BrushOptions, selection: Selection | null, directionAngle: number): void {
   const pressure = Math.min(1, Math.max(0.05, sample.pressure || 1));
   const radius = Math.max(0.5, options.size * pressure * 0.5);
-  const radiusX = Math.max(0.5, radius * stroke.width / Math.max(1, stroke.displaySize.w));
-  const radiusY = Math.max(0.5, radius * stroke.height / Math.max(1, stroke.displaySize.h));
+  let radiusX = Math.max(0.5, radius * stroke.width / Math.max(1, stroke.displaySize.w));
+  let radiusY = Math.max(0.5, radius * stroke.height / Math.max(1, stroke.displaySize.h));
   const flow = Math.min(1, Math.max(0, options.flow / 100)) * pressure;
-  const minX = Math.max(0, Math.floor(sample.x - radiusX - 1));
-  const minY = Math.max(0, Math.floor(sample.y - radiusY - 1));
-  const maxX = Math.min(stroke.width - 1, Math.ceil(sample.x + radiusX + 1));
-  const maxY = Math.min(stroke.height - 1, Math.ceil(sample.y + radiusY + 1));
+  const tip = options.kind === 'pencil' ? null : options.tip;
+  if (tip) {
+    const largestTipEdge = Math.max(tip.width, tip.height);
+    radiusX *= tip.width / largestTipEdge;
+    radiusY *= tip.height / largestTipEdge;
+  }
+  const tipAngle = ((options.tipAngle ?? 0) * Math.PI / 180) + (options.tipFollowDirection ? directionAngle : 0);
+  const tipCosine = Math.cos(-tipAngle);
+  const tipSine = Math.sin(-tipAngle);
+  const extentX = tip ? Math.abs(tipCosine) * radiusX + Math.abs(tipSine) * radiusY : radiusX;
+  const extentY = tip ? Math.abs(tipSine) * radiusX + Math.abs(tipCosine) * radiusY : radiusY;
+  const minX = Math.max(0, Math.floor(sample.x - extentX - 1));
+  const minY = Math.max(0, Math.floor(sample.y - extentY - 1));
+  const maxX = Math.min(stroke.width - 1, Math.ceil(sample.x + extentX + 1));
+  const maxY = Math.min(stroke.height - 1, Math.ceil(sample.y + extentY + 1));
   const hardness = options.kind === 'pencil' ? 1 : Math.min(1, Math.max(0, options.hardness / 100));
   const exponent = 1 - hardness < 4e-7 ? 1e6 : 0.4 / (1 - hardness);
 
@@ -266,9 +283,18 @@ function stampDab(stroke: BrushStroke, sample: BrushSample, options: BrushOption
       const dy = y + 0.5 - sample.y;
       const distance = Math.hypot(dx / radiusX, dy / radiusY);
       const edge = 1 / Math.max(0.5, Math.min(radiusX, radiusY));
-      const mask = options.kind === 'pencil'
-        ? distance <= 1 ? 1 : 0
-        : brushValue(distance, edge, exponent);
+      let mask: number;
+      if (tip) {
+        const localX = dx * tipCosine - dy * tipSine;
+        const localY = dx * tipSine + dy * tipCosine;
+        const u = 0.5 + localX / (radiusX * 2);
+        const v = 0.5 + localY / (radiusY * 2);
+        mask = sampleTip(tip, u, v);
+      } else {
+        mask = options.kind === 'pencil'
+          ? distance <= 1 ? 1 : 0
+          : brushValue(distance, edge, exponent);
+      }
 
       if (mask <= 0) {
         continue;
