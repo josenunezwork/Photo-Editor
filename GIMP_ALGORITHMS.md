@@ -1407,6 +1407,104 @@ linear/perceptual/Lab on CPU, store as linear-light RGBA). Per fragment: compute
 > **Fidelity caveat:** GIMP 2.8 always interpolated gradients in perceptual sRGB; the linear/Lab options and explicit
 > `blend_color_space` arrived with the 2.10 GEGL port. Pick the right default (perceptual) or strokes won't match.
 
+## 6.7 Dodge / Burn (`gimp_gegl_dodgeburn`)
+
+GIMP applies Dodge/Burn to non-linear, perceptual `R'G'B'` values. Let `v` be one encoded channel in `[0,1]` and
+`e = exposure / 100`, where the UI exposure is `[-100,100]`. Dodge uses positive `e`; Burn is the same operation
+with a negated exposure. Alpha is copied unchanged and the result is clamped to `[0,1]`.
+
+```text
+HIGHLIGHTS:
+    factor = 1 + e * 0.333333
+    v'     = v * factor
+
+MIDTONES:
+    factor = e < 0 ? 1 - e * 0.333333 : 1 / (1 + e)
+    v'     = odd_powf(v, factor)
+
+SHADOWS, e >= 0:
+    factor = 0.333333 * e
+    v'     = factor + v - factor * v
+
+SHADOWS, e < 0:
+    factor = -0.333333 * e
+    v'     = v < factor ? 0 : (v - factor) / (1 - factor)
+```
+
+`odd_powf` is GIMP's sign-preserving power helper. Inputs here are clamped non-negative values, so ordinary
+`pow(v, factor)` is equivalent. At `e = 0`, every branch is the identity. The shadows divisor cannot be zero for
+the admitted `e ∈ [-1,1]`: its minimum is `1 - 0.333333`. Source: GIMP master (consulted 2026-08-05),
+`app/gegl/gimp-gegl-loops.cc`, `gimp_gegl_dodgeburn()`.
+
+GIMPshop Web evaluates this transform in the GPU coverage pass, in the drawable's native texture precision. The
+stroke-start drawable is restored before the accumulated coverage is reapplied, so overlapping dabs in one stroke
+blend once from the original value rather than compounding.
+
+## 6.8 Sponge (GIMPshop Web extension)
+
+GIMP has no Sponge paint tool. This extension uses the same perceptual RGB↔HSL primitives as this repository's
+Hue-Saturation operation (§3.1–3.2). Convert the non-linear `R'G'B'` pixel to HSL, change saturation only, convert
+back, and preserve alpha, hue, and lightness:
+
+```text
+r = rate / 100                                      // UI rate [0,100], r in [0,1]
+SATURATE:   S' = clamp01(S * (1 + 0.333333 * r))
+DESATURATE: S' = S * (1 - 0.333333 * r)
+```
+
+At `r = 0` the operation is the identity. Achromatic pixels (`S = 0`) remain achromatic; the HSL hue convention at
+that degenerate point therefore cannot affect the result. GIMPshop Web evaluates the transform in the GPU coverage
+pass at native texture precision and, like Dodge/Burn, reapplies accumulated stroke coverage to the restored
+stroke-start drawable (non-compounding within one stroke).
+
+## 6.9 Blur / Sharpen paint (`gimpconvolve.c`)
+
+GIMP's Convolve paint core constructs a normalized 3×3 kernel whose eight neighbors (edges and corners) are `1.0`.
+For UI `rate ∈ [0,100]`:
+
+```text
+percent = min(rate / 100, 1)
+
+BLUR:    center =  64 + percent * (0.25 - 64)
+SHARPEN: center = -512 + percent * (-64 - -512)
+
+sum      = center + 8
+weight_i = kernel_i / sum
+```
+
+Sample coordinates clamp at drawable edges. GIMP's paint core convolves premultiplied components; GIMPshop Web's
+V1 CPU path deliberately convolves only 8-bit sRGB RGB and copies alpha unchanged, matching the existing
+Clone/Heal readback boundary and preventing the brush from changing transparency. The kernel is evaluated from a
+pristine stroke-start snapshot, then mixed with that same snapshot by accumulated brush coverage. Consequently,
+overlapping dabs in a gesture do not recursively convolve already-filtered pixels. `rate = 0` is not an identity:
+the pinned GIMP kernel still has a finite center and eight unit neighbors. Both admitted center ranges keep
+`sum != 0` (`72` down to `8.25` for Blur; `-504` up to `-56` for Sharpen).
+
+Source: GIMP master (consulted 2026-08-05), `app/paint/gimpconvolve.c`, matrix calculation in the Convolve paint
+core. Working-space note: this CPU tool necessarily quantizes through the existing `readLayerPixelsSrgb()` 8-bit
+sRGB boundary even when the document uses RGBA16F.
+
+## 6.10 Smudge paint (`gimpsmudge.c`)
+
+Smudge is iterative and is the exception to the replace-canvas rule. For each dab, `I` is the current evolving
+canvas beneath the dab and `Accum` is a persistent per-stroke pickup buffer:
+
+```text
+r     = rate / 100                                  // UI rate [0,100], r in [0,1]
+Accum = r * Accum + (1 - r) * I
+Paint = Accum
+out   = mix(I, Paint, dabCoverage)
+```
+
+Initialize `Accum` from the pixels under the first dab. Each later dab consumes the output left by earlier dabs;
+the drawable is never restored between pointer moves. At `r = 0`, Accum immediately becomes the current canvas;
+at `r = 1`, the initially picked-up pixels persist. Zero coverage leaves the canvas unchanged. V1 implements
+GIMP's `flow = 0` case only (no mixing with the foreground brush color) and does not implement GIMP's no-erasing
+option. It works through an evolving 8-bit sRGB CPU buffer and preserves the sampled alpha through the same
+coverage interpolation.
+
+Source: GIMP master (consulted 2026-08-05), `app/paint/gimpsmudge.c`, accumulator update and paint-buffer blend.
+
 **Sources (Paint/Gradient):** GIMP `app/paint`, `app/core`, `app/gegl`, `app/operations`; GEGL operations reference;
 babl color management; GIMP 3.0 Gradient tool docs.
 
