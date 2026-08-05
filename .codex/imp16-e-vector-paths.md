@@ -146,3 +146,60 @@ Does NOT touch: compositor, text layer code paths (mirror, don't modify), Lane A
 Totals; pin delta; bundle deltas; exactly which pen editing affordances shipped (the E2 floor
 line); DEVIATIONs; deliberately-not-done list (append-subpath, combine variants, PSD vector
 import, per-shape z-reorder UI).
+
+## Implementation record (E-core)
+
+> **DEVIATION (implementation, 2026-08-05): `validateVectorContent` rejects a whole
+> content rather than dropping the malformed shape.** The spec asked for "validation
+> helpers" without saying what partial malformation means. The chosen rule follows the
+> additive-quad precedent in `gimpshop.ts:399-402` ("dropped, never repaired"): any
+> type error, non-finite number, blank shape id, or unparseable color makes
+> `validateVectorContent` return `null`, so the sidecar is dropped whole and the layer
+> keeps its persisted pixels as an ordinary raster. What *is* normalized, because it
+> cannot mean anything else: hex colors canonicalize to lowercase `#rrggbb` (`#rgb`
+> accepted), `alpha` clamps to 0..1, `width` clamps to `>= 0`, and `null` handles
+> collapse to absent. Empty `shapes`/`subpaths`/`anchors` arrays are legal — an empty
+> vector layer is a real editing state, not corruption.
+
+> **DEVIATION (implementation, 2026-08-05): path→selection unions closed subpaths
+> instead of applying the nonzero winding rule the rasterizer uses.** The spec said
+> "flatten closed subpaths → decimate → `rasterizePolygon`", but `rasterizePolygon`
+> (`Selection.ts:296`) is an even-odd fill over a *single* polygon and has no
+> multi-contour winding mode. `vectorLayerToSelection` therefore rasterizes each closed
+> subpath independently and takes the per-pixel maximum. For every shape E1 can create
+> (rect/ellipse/line/polygon — one subpath each) this is identical to nonzero fill. It
+> differs only for a hand-authored donut: the pixels show a hole, the selection does
+> not. Subtracting inner contours needs a real winding-aware scanline and is deliberately
+> not done here — recorded rather than half-landed.
+
+> **DEVIATION (implementation, 2026-08-05): `renderVectorToPixels` returns
+> `Uint8ClampedArray` and guards a missing `document`.** `renderTextToPixels`
+> (`text.ts:7`) returns `Uint8Array`; the E1 contract specified `Uint8ClampedArray`, which
+> is what `getImageData().data` already is, so the store wraps it in a zero-copy
+> `Uint8Array` view for `resourceBridge.applyImage`. Unlike `text.ts` the rasterizer also
+> returns a transparent buffer when `document` is undefined, so the Node-environment unit
+> suite (`vitest.config.ts` uses `environment: 'node'`) can exercise the model and
+> flattening halves without a DOM stub. A browser always has both.
+
+> **DEVIATION (implementation, 2026-08-05): rasterizer tests assert coverage bounds and
+> the drawing protocol, never bytes.** The spec allowed "coverage bounds if cross-platform
+> AA differs"; here AA is not merely different but absent — the Node test environment has
+> no canvas2d and no `Path2D`. `src/lib/vector.test.ts` installs a software stand-in that
+> records the emitted `Path2D` commands and fills them with the project's own
+> `rasterizePolygon`, so the assertions measure the code under test (path construction,
+> fill/stroke gating, shape order) against analytic areas — rect ≈ w·h, ellipse ≈ π·rx·ry,
+> 4-gon ≈ 2r² — plus protocol facts (`'nonzero'`, round join/cap, `lineWidth`).
+
+> **DEVIATION (implementation, 2026-08-05): `vectorLayerToSelection(layerId)` ships
+> without a `SelectionCombineMode` parameter,** unlike `textLayerToSelection(layerId,
+> mode)` (`editorStore.ts:5109`). The E1 contract fixed the signature to a single
+> argument, so combine variants (add/subtract/intersect) are deferred to E2 along with the
+> menu items that would call them. The action always applies `'replace'` under the label
+> `'Vector path to selection'`.
+
+> **NOTE (implementation, 2026-08-05): decimation is a floor, not a reduction.** Adaptive
+> flattening at 0.25 px already spaces a large ellipse ~20 px apart, so
+> `decimatePolyline`'s 0.75 px filter is a no-op on typical shape geometry; it exists to
+> bound pathological dense input (near-cusp handles, pen-traced paths) before
+> `rasterizePolygon`. The test asserts both halves of that truth rather than pretending
+> decimation always shrinks the polyline.
