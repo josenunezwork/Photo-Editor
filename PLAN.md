@@ -5832,9 +5832,62 @@ fail-closed projection module with a thin UI shell.
   refused entries counted, never repaired); collapsed-by-default panel in its own lazy chunk,
   hand-written SVG, no charting dependency.
 
+**Working-agreement deviation, recorded deliberately:** the owner asked for parallel
+implementation, so this round was implemented by a **Claude fleet** rather than by the serial Codex
+handoffs `CLAUDE.md` prescribes. The specs are committed in the usual `.codex/` place, so any lane
+remains Codex-handoffable.
+
+**Verified absent before building** (this codebase is far more complete than it looks): whole-run
+rollback, run replay, run comparison, budget burndown, a provider-free planner, a run→procedure
+recorder, goal preflight, a surface keymap, a derived step explanation, and history aggregation.
+The ADR 0009 expectation *grammar* was checked and found **already shipped**
+(`agentOutcomeAssertion.ts`) — no lane was spent on it.
+
+**Integration issues found and fixed after the merge** (both real, neither fixed by weakening a
+test):
+1. **First-screen regression** — the `b91f46c` layout fix above. Lanes E and G both inserted chrome
+   between the goal box and "Prepare Exact Preview", pushing the primary action below the fold in
+   the 390 × 720 drawer; the `agent-run.browser.spec.ts` first-screen canary caught it. The product
+   rule is that nothing sits between the goal and the current next action, so both moved below it as
+   collapsed disclosures, and `GoalComposerHelpers` was split out of `GoalComposer` to allow that.
+2. **Cross-lane contradiction** (`6629e36`), found only by driving the merged tree in a browser.
+   With no Gemini credential the run source correctly auto-selected the local planner, but typing
+   "Brighten the photo" showed *"Not Specific Enough Yet"* while the planner's lexicon returned
+   `matched`. The preflight (lane G) ranks capability **titles**; the planner (lane E) matches
+   outcome **words**. The badge was talking people out of goals the default run source executes.
+   `agentGoalPreflight.ts` now consults the lexicon before reporting `no-capability-match`, under a
+   new `local-planner-match` reason mapped to `likely-supported`. The bridge is narrow — only a
+   definite `matched` counts, so ambiguous and unsafe-shape goals refuse exactly as before — and two
+   tests pin the cross-lane invariant.
+
+**Verification.** 519 Vitest files / **6,616 tests** green (6,018 at IMP14 → **+598**); Playwright
+**91/91** and agent-run **69/69** green; typecheck, build, `docs:check`, `automation:check`,
+`automation:artifacts:check`, and `privacy:inspect:dist` green. Bundle gate green and
+**byte-identical to baseline** — entry 272.19 / boot 462.32 / total 967.63 kB gzip — because Agent
+Run is `serve`-only (`__LOCAL_AGENT_RUNS__` is `command === 'serve'`), so ~21.9k added lines ship
+**zero bytes** to production.
+
+**Live in-browser evidence (local planner, no credential).** With `automation:agent-companion` and
+no Gemini key: the source auto-resolved to `Local planner (no provider, offline) · chosen
+automatically`; the primary action read **"Ask Local Planner For A Proposal"**; consent copy was
+local-specific; a proposal was produced with a **patched `window.fetch` recording zero calls**; and
+the budget HUD, step-explanation disclosure, and the distinct local-planner block all rendered.
+**Not established this way:** a complete multi-turn local run with a committed mutation — the
+browser pane tore run state down under scripted input (the repo's recorded synthetic-input blind
+spot). That path is covered by the 69/69 agent-run canaries and lane E's mounted end-to-end offline
+test, not by a live operator demonstration.
+
+**Merge ordering used:** J, B, C (history panel) → D (net deletion at the meter row) → E → G → I →
+A → F → H. Conflicts were confined to the shared import block, one additive copy record, and one
+hook-block adjacency; a targeted auto-resolver handled the import hunks and the rest were resolved
+by hand with typecheck green at each step.
+
 **Closeout note:** the `imp15-common.md` rule that lanes leave `PLAN.md`/`CHANGELOG.md`/`README.md`
-to the orchestrator was honored, but the orchestrator pass itself never ran — this section, the
-CHANGELOG entry, and the README test-count refresh were backfilled at IMP16 planning time. The
+to the orchestrator was honored, but the orchestrator pass did not run before IMP16 planning — the
+lane list, the CHANGELOG entry, and the README test-count refresh were backfilled then. The
+orchestrator's own notes (the deviation, verification, evidence, and integration-issue blocks above)
+arrived afterwards on a stale branch and were folded into this section when that branch was rebased
+onto IMP18; its duplicate IMP15 section and CHANGELOG bullet were dropped in favor of these. The
 README count regenerates from the next full-suite run (IMP16 Lane A gate).
 
 ## IMP16 — Editor feature round: brushes, selection, transform, vector, photo merges (2026-08-05)  ✅ ALL SIX LANES

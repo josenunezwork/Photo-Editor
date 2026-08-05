@@ -651,11 +651,88 @@ Each terminal run makes one best-effort append to a local **Run History**: a sep
 
 #### Provider-Free Local Planner
 
-Agent Run has a second turn source: a deterministic **local planner** (`agentLocalPlanner.ts` / `agentLocalPlannerLexicon.ts`) selected with the **Run source** control beside the goal form. It is the default whenever the Gemini companion is unavailable; otherwise Gemini remains the default. Changing the source invalidates the prepared preview and its review exactly like a goal edit, and a live run never switches sources.
+Agent Run has a second turn source: a deterministic **local planner** (`agentLocalPlanner.ts` / `agentLocalPlannerLexicon.ts`) selected with the **Run source** disclosure, which sits directly below the primary action (nothing may come between the goal box and the current next action, so the selector and the goal helpers are collapsed disclosures beneath it; the summary keeps the effective source readable at a glance). It is the default whenever the Gemini companion is unavailable; otherwise Gemini remains the default. Changing the source invalidates the prepared preview and its review exactly like a goal edit, and a live run never switches sources.
 
 A local run makes **no network request**: the goal, exact preview, observations, journal, and receipts stay in this browser, no `allowRemoteContent` consent claim is ever constructed for it, and its review copy states that nothing leaves the device. It consumes the same budgets as the provider path — eight turns, four mutations, five visual observations — and every safety boundary is unchanged: each proposal passes the identical protocol grammar, execution policy, consent, exact preview, human review, checkpoint, and witness machinery, and nothing is auto-approved.
 
 The planner is deliberately narrow. It matches the goal against a closed, whole-word lexicon covering only non-destructive adjustments (exposure, brightness/contrast, vibrance, colour temperature, sharpen) and reversible layer properties (opacity, visibility, blend mode), and plays a fixed observe → act → verify → complete machine: one bounded numeric inspection, one bounded mutation whose every value is read from the goal text (the unchanged execution policy proves numeric parameters against the reviewed goal, so a value the operator never typed can never execute), a fresh visual check, then a terminal proposal. Measured metrics derive its machine-checkable expectations (for example, a brighten request predicts a `luminance-p50` increase bounded by the measured headroom) and its no-op refusals. Anything ambiguous, unmatched, destructive, spatial, selection-based, export-related, textual, or cross-document is refused with a coded reason from a closed set — the planner never guesses. Local turns carry no ADR 0009 `intent` narration; their fixed status copy renders only in the distinctly labelled local-planner block, never in the “Agent says” model block. Receipts and Run History identify local runs with the stable `agent-local-planner-v1` model id, and their telemetry records zero provider requests and zero latency samples.
+
+#### Run Legibility, Reversal, And Reuse
+
+These surfaces are local, provider-free, and carry **zero authority**: none of them approves a
+proposal, grants consent, mints or extends a budget, skips a checkpoint, or moves the trust dial.
+They make a run easier to steer, to read afterwards, and to undo.
+
+**Undo this entire run.** After a run reaches a terminal stage, a confirmed one-gesture revert
+returns the document to the revision it had before the run's first edit. A pure planner
+(`agentRunRollback.ts`) decides whether that is offered at all, and refuses with a stated reason
+from a closed set when the document identity, object epoch, generation, or revision has drifted;
+when the run's mutation revisions are not a contiguous ascending chain; when History is shallower
+than the run; and — most importantly — when **any command was committed after the run's last
+edit**, because rolling back would otherwise silently eat an edit of your own. A run that used
+`gimpshop.revert_last_agent_change` also refuses, since an in-run revert consumed a native command
+instead of pushing one and undo-step counting no longer maps one-to-one. The revert itself is
+native Undo, once per proven mutation, so every undone change stays redoable in History. The result
+is proven, not assumed: the document is re-read, and a revision that is not exactly the plan's
+target renders as **needs attention**, never as success, and is never retried automatically. It is
+a human gesture only — no proposal, recipe, procedure, provider response, or allowlist grant can
+reach it.
+
+**Save a run as a Procedure.** An accepted run's edits export as a literal `agent-procedure-v3`
+document, ready to re-import into the Reviewed Procedure tab and run under its normal audit,
+binding, preview, and per-mutation review. Targets become symbolic roles — no layer id, name,
+index, or handle appears in the output — and scalar arguments are copied verbatim and revalidated
+before emission. The title comes from a closed local template: **the goal text is never exported**.
+The export is all-or-nothing; if any accepted step cannot be expressed exactly in the V3 language,
+the whole export refuses with a coded reason rather than emit a procedure that silently drops a
+step. Downloading or copying the JSON is the end of this feature's authority — nothing is
+auto-imported and nothing is auto-run.
+
+**Why this step?** Each proposal under review can expand a derived explanation: what the step does,
+what it targets, its ADR 0010 operation class, its catalog authority and availability, whether it
+is destructive, how it is reversible, whether review will be deferred under the active dial and
+allowlist **and why**, and — when the proposal carries an expectation — which metrics will score it.
+Every field is read from an authoritative source (the capability catalog, the trust policy's own
+`evaluateAgentProposalReviewV1`, the outcome-assertion metric vocabulary) rather than restated, so
+it cannot drift. It contains **no model text**: the proposal's `intent` and `expectation` prose
+never enter it, only the structured expectation's metric names.
+
+**Goal preflight.** Before consent and a turn are spent, the goal box reports whether the goal
+looks like Agent Run work, needs a step from you, is manual-only, is too vague, or reads as an
+instruction to the model rather than a goal — naming the capabilities it matched with their
+availability and authority straight from the catalog. It also consults the local planner's own
+lexicon, so a goal the provider-free planner can execute is never reported as matching nothing.
+The verdict is **advisory only**: it cannot block a run, alter consent, or change what is sent, and
+`likely-supported` is worded as a guess rather than a promise. Starter drafts and locally stored
+recent goals sit in a collapsed disclosure below the primary action; both only ever write draft
+text into the goal box.
+
+**Budget burndown.** The run meter reports each budgeted resource — turns, edits, visual
+observations — as a meter with an `ample → tightening → critical → exhausted` reading derived from
+named exported thresholds, alongside provider request count and latency. Pressure is always spelled
+out in words, not signalled by colour alone, and every meter carries an accessible value text.
+Clamping is pessimistic: corrupt or out-of-range input renders as no headroom rather than room to
+spend. It deliberately reports **no token, cost, or quota estimate** — the client never observes
+provider token usage, and a fabricated number on a screen people trust is worse than none.
+
+**Replay, compare, and insights.** A stored run can be stepped through frame by frame from Run
+History (keyboard: ←/→, Home/End, PageUp/PageDown across turn boundaries). Because receipts carry
+no pixels, this is a metric-and-event replay, not an image replay. Two stored runs can be compared
+on aligned axes — terminal status, turns, edits, mutation authority, observations, elapsed,
+provider requests and latency — plus a bounded alignment of their journals; each axis carries its
+own direction, and anything that would be misleading to rank reports `not-comparable`. Because
+receipts carry no document identity, a comparison is of **run shape, not of the same image**, and
+says so. The history ledger also aggregates into per-tool accept/reject/fail counts, stop-reason
+distribution, an effort histogram, and latency computed only over runs that actually dispatched a
+provider request, so provider-free local runs cannot skew it. All of this is read from the existing
+device-only history database and **never leaves the browser**.
+
+**Keyboard and narration.** The run surface has a documented keymap for approve, revise, stop,
+prepare preview, feedback, and the cheat sheet itself, opened with `?`. The cheat sheet is rendered
+from the keymap table, so a shortcut that exists but is undocumented is impossible by construction.
+Shortcuts never fire while focus is in a text input, textarea, select, or contenteditable, while a
+modal owns focus, or during IME composition. One polite live region announces enum-driven stage and
+verdict transitions; it never announces model text.
 
 ### Local Review Additions And Bounded Handoffs
 
