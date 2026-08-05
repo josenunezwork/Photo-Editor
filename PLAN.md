@@ -6128,3 +6128,116 @@ re-verification, not introduced this round): undo of a brush stroke on a layer m
 shipped tile-diff paint path (RGBA8 mask vs RGBA16F `copyMask` backup); recorded in
 `.codex/imp17-c-undo-bytes.md` §D9, surfaced as a follow-up task. Worktrees `imp17-{a..i}` remain
 under `C:\Users\jnunez\.gimpshop-worktrees` with their branches for archaeology; safe to delete.
+
+## IMP18 — Agent-harness parity round: plan mode, policy, structured params, MCP, trust gates (opened 2026-08-05)
+
+**Trigger:** owner asked what to add to the agentic harness after IMP16/17 and approved the
+vetted candidate list for parallel multi-agent execution ("implementation only — I'll run
+tests/servers later"). Candidates came from two workflow passes: a 3-lens proposal sweep with
+adversarial vetting (24 proposals → 16 keeps; 1 killed as already-shipped — Optional Local
+Outcome Memory — 5 duplicates folded, 2 low-value), then an 8-verifier re-check of every kept
+gap against the post-IMP16/17 tree (HEAD `6853b11`). Headline evidence: **10 of the 11 catalog
+ids added by IMP16-D/E/F + IMP17-F are agent-unreachable by omission** (the eleventh,
+`lens-correction`, is reachable only incidentally via the registry-derived effect filter);
+the Agent Run wire protocol still has no plan kind; rollback is all-or-nothing and unpersisted;
+`run-editor-command` cannot carry parameters; no persisted permission policy; zero MCP surface;
+zero provider-response cassettes; ~61 scattered `gemini-3.6-flash` literals against a
+one-consumer route registry. Work orders: `.codex/imp18-{a..g}-*.md` + `imp18-common.md`
+(shared contract, owns the cross-lane rules: parity-decisions module contract, predicted
+conflicts, subsystem boundaries).
+
+**Standing rule:** spec anchors were re-verified at authoring time (7 spec-writer agents, each
+falsifying its own brief — Lane D's "reload-surviving rewind" premise was falsified and
+redesigned around persisted identity fences with explicitly weaker rehydrated proofs; Lane A
+discovered the Automation-bridge `run-editor-command` reachability trap and pinned reachability
+to the 16-tool Agent Run surface). Every implementing lane's first task is nonetheless
+re-verification against its branch point (spec-then-falsify), drift recorded in the spec's
+DEVIATIONS section.
+
+**Execution model:** six parallel tracks, one Opus agent per git worktree under
+`C:\Users\jnunez\.gimpshop-worktrees\imp18-*` (outside OneDrive; `node_modules`
+junction-shared read-only; no dev servers, no vitest — suite verification waived by owner
+directive, `npm run typecheck` is the only in-worktree gate). T1=A, T2=B, T3=F→C serial on one
+branch (shared execution-policy seam + `AgentRunWorkspace.tsx`; C branches from F's tip),
+T4=D, T5=E, T6=G. No lane touches PLAN.md/CHANGELOG.md or Lane A's parity-decisions module —
+lanes report entry text and parity deltas; the orchestrator applies both at merge. Merge train
+into `imp18-integration`: **A → B → E → D → T3(F+C) → G**, orchestrator runs
+typecheck + docs:check + automation:check + ui:contract:check after each merge, then
+CHANGELOG/PLAN closeout. Owner verification (full vitest, Playwright, builds, cassette
+recording with a live key) happens after close.
+
+**Lanes** (work orders in `.codex/`):
+- ⬜ **A — agent-parity gate** (S): `agentCommandParityDecisions.ts` (every one of the 407
+  pinned command ids → tier + rationale; mechanical sideEffect-derived defaults, hand-audited
+  reversible-edit remainder), `scripts/check-agent-parity.ts` (three rules: no undecided id, no
+  agent-run without a typed reachability row, no reachable id tiered below agent-run — the
+  lens-correction incidental mapping becomes an explicit decision), `agent:parity:check` in
+  package.json + ci.yml beside `ui:contract:check`, required "Agent parity" section in
+  `docs/agents/spec-authoring.md`. Reachability = the 16-tool Agent Run surface, explicitly
+  NOT the Automation-panel bridge (else all 407 ids are vacuously "reachable").
+- ⬜ **B — cassette corpus + evidence ladder + literal consolidation** (M): `--record`/
+  `--replay` at the **fetcher seam** (so replay exercises the full transport normalizer) for
+  the five Gemini canaries; committed redacted cassettes with a loud skip-when-empty state
+  (recording needs the owner's live key — the lane ships mechanism only, no faked cassettes);
+  wire the mounted-evidence correlator (its parser already accepts `mountedArtifact` /
+  `mountedCorrelation`; `main()` never passes them) into package.json + CI; consolidate all
+  non-test `gemini-3.6-flash` literals (9 sites) onto `providerDefaults.ts` + a bare-string
+  ban test scoped to non-test files.
+- ⬜ **C — Agent Run Plan Mode** (L, flagship; T3 after F): ADR 0013 first; sixth closed
+  proposal kind `plan-proposal` (2–4 fully closed-enum steps: tool + operation class +
+  predicted-effect + target kind — no free text); one new API-safe function
+  `gimpshop_propose_plan` declared only on the operator-armed plan turn so every other turn's
+  declaration math stays byte-identical; approve-once is review-*timing* relief strictly inside
+  ADR 0010's envelope (only inspection/allowlistable-intersection classes + Lane F policy pass
+  are deferrable; everything else refuses at plan review before any mutation turn); drift =
+  coded teardown to review-every-change, never auto-abort/auto-undo; plan mints no budget.
+- ⬜ **D — checkpoint rewind** (M): every proven mutation is a checkpoint (≤5 per run);
+  `planAgentRunRewindV1(input, index)` generalizes the whole-run planner (rollback =
+  rewind-to-0, one code path); persisted checkpoint ledger as an optional field on
+  `AgentRunHistoryEntryV1` (page-session nonce fenced first; document identity as generation
+  NUMBER; undo-command identity minted via WeakMap, empty-after-reload → coded refusal;
+  rehydrated contexts carry `origin: 'rehydrated'` and are strictly weaker than witnessed).
+  Module doc's "deliberately out of scope" list updated to match the new truth.
+- ⬜ **E — structured parameters + selection agent ops** (M): closed scalar-only `parameters`
+  descriptor on editor commands (undeclared commands byte-identical to today); validated
+  `params` completes the command without UI, input-gate only — never the confirmation gate;
+  `editor.select.color-range` first participant (declared commandId proven slug-identical so
+  the pin row doesn't move); typed `manage_selection` saved-selection ops with ORDINAL SLOT
+  addressing (1…8, never names/ids — saved-selection names never travel to a provider);
+  `delete` deliberately omitted; parity deltas reported for the orchestrator to apply to Lane
+  A's module. Flagged risk: agent-side `color-range` needs a new injected composite-pixel port
+  — the spec's escape hatch allows shipping the local params path without the provider op.
+- ⬜ **F — tighten-only agent policy** (M; T3 before C): ADR 0014 first; per-class
+  allow/ask/block over the 21-class vocabulary, strictly monotone-tightening ("allow" = no
+  opinion, never a grant); `localStorage` under `gimpshop:agentOperationPolicy` (auto-covered
+  by the existing `localPrivacy` erase path); malformed policy → `policy-unreadable-forces-review`
+  (nothing blocked, deferral suppressed, stored value untouched); ask-beats-grant by
+  composition order at the one call site; zero edits to `agentOperationAllowlist.ts`; receipt
+  gets NOTHING (policy digest declined — 3^21 preimages are brute-forceable, and a stable
+  digest is a tracking surface).
+- ⬜ **G — MCP companion endpoint** (L, merges last): ADR 0015 first (threat model: loopback
+  socket + loopback Host + reject-any-Origin; browser remains sole executor); hand-rolled
+  JSON-RPC 2.0 subset (initialize/tools-list/tools-call/ping, MCP 2025-03-26) at
+  `/__gimpshop/mcp` behind `GIMPSHOP_MCP=1` + `GIMPSHOP_LOCAL_AI=1`, serve-only; tool list
+  generated mechanically from the command manifest (33 rows incl. 2 transport rows) with a
+  staleness check in the `automation:artifacts:check` family; tools/call only bound-checks,
+  parses, and enqueues into a bounded companion queue that the browser polls into the EXISTING
+  visible Agent Command inbox — every external command needs the same human gesture as a
+  pasted one; consent-class calls return structured pending-review results.
+
+**Owner-level calls left open at round open** (each spec flags rather than decides; resolve at
+merge or after): C — whether the two static content-free provider-request additions (function
+declaration + fixed instruction sentences) pass the "no new outbound content" rule (ADR 0013
+must argue it; refuse-and-report if it can't); C — plan `{digest, drift}` receipt block vs
+nothing; E — whether widening the provider-visible selection-operation enum counts as new
+outbound content (spec argues vocabulary-widening ≠ content and requires the ADR-quality note
+in the module doc); E — saved-selection count in the status observation; G — poll-only-while-
+panel-mounted arrival semantics (external commands expire unseen if the panel never opens);
+A — any ids left "unclassified pending owner call" must be individually listed in the lane
+report.
+
+**Verification posture:** waived by owner directive at open ("no tests or servers —
+implementation only"). Lanes write their unit tests; they ship unrun and labeled. The owner's
+post-round checklist: full vitest, both Playwright suites, bundle gates, cassette recording
+(`--record` with a live key) to seed Lane B's corpus, and the still-outstanding IMP17
+first-run checklist above — run it once for both rounds.
