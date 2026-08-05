@@ -68,6 +68,7 @@ import type { ArchiveResultItem } from './projectArchiveResultModel';
 import {
   batchExportLabel,
   buildMetadataRows,
+  captureLine,
   CULL_FILTER_OPTIONS,
   cullFilterEmptyMessage,
   cycleDocumentFlag,
@@ -113,9 +114,14 @@ const PROJECT_COLOR_TAGS = Object.keys(PROJECT_COLOR_HEX) as ProjectColorTag[];
 /** Debounce window for the notes autosave, per the brief (~600 ms). */
 const NOTES_SAVE_DELAY_MS = 600;
 
-/** Documents-grid sort options (`data-doc-sort`) in brief order (Added default). */
+/**
+ * Documents-grid sort options (`data-doc-sort`) in brief order (Added default).
+ * "Captured" orders by EXIF capture time oldest-first, so a shoot reads in the
+ * order it was taken; documents with no capture metadata fall to the end.
+ */
 const DOCUMENT_SORT_OPTIONS: { value: DocumentSortOrder; label: string }[] = [
   { value: 'added', label: 'Added' },
+  { value: 'capture', label: 'Captured' },
   { value: 'rating', label: 'Rating' },
   { value: 'title', label: 'Title' },
 ];
@@ -1176,6 +1182,9 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
             const rating = documentRating(ref);
             const flag = documentFlag(ref);
             const flagLabel = flagBadge(ref);
+            // EXIF capture facts, read locally at ingest; null for non-photos and
+            // every record written before the parser existed.
+            const captured = captureLine(ref);
             // Versions require a snapshot-backed head (handle/placeholder refs have
             // no tile to copy). Rendered newest-first in the popover.
             const isSnapshot = ref.source.kind === 'snapshot';
@@ -1256,6 +1265,16 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
                     {ref.width.toString()}×{ref.height.toString()} ·{' '}
                     {ref.layerCount === 1 ? '1 layer' : `${ref.layerCount.toString()} layers`}
                   </span>
+                  {captured ? (
+                    <span className="numeric truncate text-[10px] text-muted" data-project-doc-captured={ref.id}>
+                      Captured {captured.value}
+                    </span>
+                  ) : null}
+                  {captured?.camera ? (
+                    <span className="truncate text-[10px] text-muted" data-project-doc-camera={ref.id}>
+                      {captured.camera}
+                    </span>
+                  ) : null}
                   {typeof ref.lastOpenedAt === 'number' ? (
                     <span className="text-[10px] text-muted">Opened {formatRecentRelativeTime(ref.lastOpenedAt)}</span>
                   ) : null}

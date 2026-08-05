@@ -11,8 +11,8 @@ import type { LibraryDocumentRef, LibraryProject, ProjectColorTag } from '@/lib/
 /** The IMP9 hub sort orders for the project grid (`data-project-sort`). */
 export type ProjectSortOrder = 'updated' | 'name' | 'created' | 'size';
 
-/** The IMP9 document-grid sort orders (`data-doc-sort`). */
-export type DocumentSortOrder = 'added' | 'rating' | 'title';
+/** The document-grid sort orders (`data-doc-sort`); `capture` is IMP17. */
+export type DocumentSortOrder = 'added' | 'rating' | 'title' | 'capture';
 
 /** The IMP9 cull filter buttons (`data-doc-cull-filter`); numbers are star ratings. */
 export type DocumentCullFilter = 'all' | 'picks' | 'rejects' | 1 | 2 | 3 | 4 | 5;
@@ -47,6 +47,50 @@ export function documentRating(ref: LibraryDocumentRef): number | null {
 export function documentFlag(ref: LibraryDocumentRef): 'pick' | 'reject' | null {
   const value = (ref as LibraryDocumentRef & DocumentCullFields).flag;
   return value === 'pick' || value === 'reject' ? value : null;
+}
+
+/**
+ * The document's EXIF capture time as epoch ms, or `null` when the file carried
+ * no readable `DateTimeOriginal` (every pre-IMP17 record, every non-photo, and
+ * every camera that wrote junk). Validated on read like {@link documentRating}:
+ * the storage guard already rejects malformed records, and this second check
+ * keeps the view engine honest for callers holding an unvalidated ref.
+ */
+export function documentCapturedAt(ref: LibraryDocumentRef): number | null {
+  const value = ref.capture?.capturedAt;
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+/**
+ * A single human label for the capturing camera — “FUJIFILM X-T5” — or `null`
+ * when neither make nor model was readable. Many cameras write a model that
+ * already repeats the make (“NIKON CORPORATION” + “NIKON D750”), so a repeated
+ * leading word is dropped rather than rendered twice.
+ */
+export function documentCamera(ref: LibraryDocumentRef): string | null {
+  const make = typeof ref.capture?.make === 'string' ? ref.capture.make.trim() : '';
+  const model = typeof ref.capture?.model === 'string' ? ref.capture.model.trim() : '';
+
+  if (model.length === 0) {
+    return make.length > 0 ? make : null;
+  }
+
+  if (make.length === 0) {
+    return model;
+  }
+
+  const firstMakeWord = make.split(/\s+/)[0] ?? make;
+  return model.toLowerCase().startsWith(firstMakeWord.toLowerCase()) ? model : `${make} ${model}`;
+}
+
+/**
+ * The document's EXIF orientation (1–8), or `null` when unknown/invalid. Exposed
+ * for display and diagnostics only — decoders already apply orientation when
+ * rasterizing, so nothing in the render path may consume this.
+ */
+export function documentOrientation(ref: LibraryDocumentRef): number | null {
+  const value = ref.capture?.orientation;
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 8 ? value : null;
 }
 
 /**
@@ -113,11 +157,19 @@ export function filterProjectsByColor(
 }
 
 /**
- * IMP9 document-grid sort (`data-doc-sort`):
+ * Document-grid sort (`data-doc-sort`):
  * - `added` — most-recently-added first (newest `addedAt` first);
  * - `rating` — highest rating first, unrated documents last, ties by newest
  *   `addedAt` (the "tie by addedAt" rule from the design brief);
- * - `title` — case-insensitive locale ascending, ties by newest `addedAt`.
+ * - `title` — case-insensitive locale ascending, ties by newest `addedAt`;
+ * - `capture` — EXIF capture time ASCENDING (oldest first), undated documents
+ *   last, ties by newest `addedAt`.
+ *
+ * The capture direction deliberately opposes the other three. They answer
+ * "what did I touch most recently"; capture time answers "walk me through this
+ * shoot", which is a chronological question — and it is the direction Lightroom
+ * uses for the same sort. Undated documents sort last for the same reason
+ * unrated ones do: absence is not "oldest".
  *
  * Pure and stable: equal keys preserve input order. Returns a copy.
  */
@@ -149,6 +201,19 @@ export function sortDocuments(
       return copy.sort((a, b) => {
         const byTitle = a.title.localeCompare(b.title, undefined, { sensitivity: 'base' });
         return byTitle !== 0 ? byTitle : b.addedAt - a.addedAt;
+      });
+    case 'capture':
+      return copy.sort((a, b) => {
+        const capturedA = documentCapturedAt(a);
+        const capturedB = documentCapturedAt(b);
+        if (capturedA === null || capturedB === null) {
+          // Undated (null) sorts after every dated document, in either direction.
+          if (capturedA === capturedB) {
+            return b.addedAt - a.addedAt;
+          }
+          return capturedA === null ? 1 : -1;
+        }
+        return capturedA !== capturedB ? capturedA - capturedB : b.addedAt - a.addedAt;
       });
   }
 }

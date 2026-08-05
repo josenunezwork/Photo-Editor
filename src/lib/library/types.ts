@@ -75,6 +75,45 @@ export interface LibraryDocumentRef {
    * the device, so — unlike `rating`/`flag` — this is never uploaded to the cloud.
    */
   versions?: readonly LibraryDocumentVersion[];
+  /**
+   * Camera capture facts read off the ingested file's EXIF block (IMP17). Present
+   * only for photos that carried readable metadata; absent for every record
+   * written before this field existed, which is why it is additive/optional.
+   * LOCAL-ONLY — see {@link LibraryCaptureMetadata}.
+   */
+  capture?: LibraryCaptureMetadata;
+}
+
+/**
+ * The four capture facts the Library reads from an ingested photo, and nothing
+ * else: no GPS, no lens data, no maker notes. Produced by the bounded parser in
+ * `bulkIngest`'s lazy chunk (`captureMetadata.ts`); every field is optional
+ * because a file may carry any subset.
+ *
+ * LOCAL-ONLY. These values are display/sort metadata for the Projects browser.
+ * They stay in the client-only `gimpshop-library` IndexedDB database: the cloud
+ * projection (`toSyncableProject`) and the portable-archive writer both copy an
+ * explicit allowlist of ref fields, so `capture` cannot ride along by omission.
+ * That is the INPUT side of the same privacy posture the OUTPUT side enforces by
+ * stripping EXIF from generated references.
+ */
+export interface LibraryCaptureMetadata {
+  /**
+   * Epoch ms parsed from EXIF `DateTimeOriginal` (falling back to
+   * `DateTimeDigitized`, then TIFF `DateTime`). EXIF carries no timezone, so the
+   * camera's wall clock is interpreted in the viewer's local zone.
+   */
+  capturedAt?: number;
+  /** EXIF `Make`, e.g. “FUJIFILM”. Printable ASCII, trimmed and length-capped. */
+  make?: string;
+  /** EXIF `Model`, e.g. “X-T5”. Printable ASCII, trimmed and length-capped. */
+  model?: string;
+  /**
+   * EXIF orientation, an integer 1–8. Recorded for display and diagnostics only:
+   * browser decoders already honour orientation when rasterizing, so applying it
+   * again to a stored thumbnail would double-rotate it.
+   */
+  orientation?: number;
 }
 
 /**

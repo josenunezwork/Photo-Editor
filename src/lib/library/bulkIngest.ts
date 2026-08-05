@@ -38,10 +38,11 @@ import { parsePhotoshopBuffer } from '@/lib/project/photoshop';
 import { parseGimpshopProject } from '@/lib/project/gimpshop';
 import { parseOpenRasterArchive } from '@/lib/project/openRaster';
 
+import { readCaptureMetadata } from './captureMetadata';
 import { saveProjectDocumentSnapshotDetailed } from './projectDocuments';
 import { decodePngToPixels } from './syncArchive';
 import { firstFittingLibraryThumbnail } from './thumbnailSizing';
-import type { LibraryDocumentRef } from './types';
+import type { LibraryCaptureMetadata, LibraryDocumentRef } from './types';
 
 /** One file to ingest, optionally paired with its re-grantable handle. */
 export interface IngestSource {
@@ -178,6 +179,7 @@ async function ingestAsHandle(
   deps: IngestDeps,
 ): Promise<IngestOutcome> {
   const meta = await readHandleMeta(file, kind);
+  const capture = await readCaptureForKind(file, kind);
   const ref: LibraryDocumentRef = {
     id: createId('library-doc-ref'),
     title: meta.title,
@@ -187,6 +189,7 @@ async function ingestAsHandle(
     thumbnail: pixelsToThumbnail(meta.thumbnailSource),
     source: { kind: 'handle', handle },
     addedAt: Date.now(),
+    ...(capture ? { capture } : {}),
   };
 
   await deps.addDocumentToProject(projectId, ref);
@@ -211,6 +214,7 @@ async function ingestAsSnapshot(
     return 'no composite preview';
   }
 
+  const capture = await readCaptureForKind(file, kind);
   const { tileDocumentId, estimatedBytes } = await saveProjectDocumentSnapshotDetailed({
     document: snap.document,
     composite: snap.composite,
@@ -230,10 +234,26 @@ async function ingestAsSnapshot(
     // v2 analytics inputs, exactly like `addCurrentDocument`.
     revisionAtAdd: snap.document.revision,
     storageBytes: estimatedBytes,
+    ...(capture ? { capture } : {}),
   };
 
   await deps.addDocumentToProject(projectId, ref);
   return true;
+}
+
+/**
+ * Reads EXIF capture facts for the flat-raster kinds only. PSD/`.ora`/`.gimpshop`
+ * are project containers, not camera files — probing them would spend a bounded
+ * read per file for a guaranteed miss. The parser itself never throws, so this is
+ * additive metadata that can only be absent, never a reason to skip a file.
+ *
+ * This is the INPUT side of the app's EXIF posture: the values stay on this
+ * device for Library display and capture-time sort. The OUTPUT side lives
+ * elsewhere — `generatedReferences/encodedImage.ts` strips EXIF from outbound
+ * artifacts, and `export/metadata.ts` writes only what the user opted into.
+ */
+async function readCaptureForKind(file: File, kind: IngestKind): Promise<LibraryCaptureMetadata | null> {
+  return kind === 'raster' ? readCaptureMetadata(file) : null;
 }
 
 /** Cheap metadata + optional preview pixels for the handle path (no per-layer decode). */
