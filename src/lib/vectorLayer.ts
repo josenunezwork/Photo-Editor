@@ -9,11 +9,6 @@ import { countVectorAnchors, isVectorPathContent } from '@/model/VectorContent';
 
 export type VectorLayerKind = 'shape' | 'path';
 
-export interface VectorLayerMetaTarget {
-  locked: boolean;
-  vector?: VectorContent;
-}
-
 /**
  * A "path layer" is one whose every subpath is open — the Pen tool's product.
  * Anything with a closed subpath reads as a shape layer, which is what the Shape
@@ -43,30 +38,8 @@ export function primaryVectorShape(content: VectorContent): VectorShape | null {
   return content.shapes[0] ?? null;
 }
 
-export function rasterizeVectorLayerDisabledReason(layer: VectorLayerMetaTarget | null): string | null {
-  if (!layer?.vector) {
-    return 'Select a shape or path layer first';
-  }
-
-  if (layer.locked) {
-    return 'Unlock the active vector layer first';
-  }
-
-  return null;
-}
-
-export function vectorPathToSelectionDisabledReason(layer: VectorLayerMetaTarget | null): string | null {
-  return layer?.vector ? null : 'Select a shape or path layer first';
-}
-
-export function vectorStyleEditDisabledReason(layer: VectorLayerMetaTarget | null): string | null {
-  if (!layer?.vector) {
-    return 'Select a shape or path layer first';
-  }
-
-  if (layer.locked) {
-    return 'Unlock the vector layer to edit its fill and stroke';
-  }
-
-  return null;
-}
+/**
+ * The disabled-reason helpers live in `propertiesPanelState.ts`, beside the text
+ * gates they are parallel to — see `vectorSectionDisabledReason`,
+ * `rasterizeVectorLayerDisabledReason`, and `vectorPathToSelectionDisabledReason`.
+ */

@@ -96,6 +96,42 @@ export function pixelLayerFitDisabledReason(
   return null;
 }
 
+/**
+ * Vector-layer gating, kept beside the text gates above so the two live-editable
+ * layer kinds refuse for parallel reasons and with parallel copy. A locked vector
+ * layer refuses edits exactly where a locked text layer does; converting to a
+ * selection is read-only and stays available while locked, like Text to Selection.
+ */
+type VectorLayerGateTarget = Pick<Layer, 'locked' | 'vector'>;
+
+export function vectorSectionDisabledReason(layer: VectorLayerGateTarget | null): string | null {
+  if (!layer?.vector) {
+    return 'Select a shape or path layer first';
+  }
+
+  if (layer.locked) {
+    return 'Unlock the vector layer to edit its fill and stroke';
+  }
+
+  return null;
+}
+
+export function rasterizeVectorLayerDisabledReason(layer: VectorLayerGateTarget | null): string | null {
+  if (!layer?.vector) {
+    return 'Select a shape or path layer first';
+  }
+
+  if (layer.locked) {
+    return 'Unlock the active vector layer first';
+  }
+
+  return null;
+}
+
+export function vectorPathToSelectionDisabledReason(layer: VectorLayerGateTarget | null): string | null {
+  return layer?.vector ? null : 'Select a shape or path layer first';
+}
+
 export function layerRotationDegrees(rotation: number): number {
   if (!Number.isFinite(rotation)) {
     return 0;

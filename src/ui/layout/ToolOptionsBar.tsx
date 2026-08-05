@@ -66,7 +66,7 @@ import {
 } from '@/lib/toolStatus';
 import { useEditorStore } from '@/state/editorStore';
 import type { AspectRatioPreset, BlurSharpenMode, DodgeBurnMode, DodgeBurnRange, LassoMode, MarqueeShape, MarqueeStyle, MoveAutoSelect, PickerSampleSize, PickerTarget, ShapeKind, SpongeMode, SymmetryMode, ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
-import { MAX_VECTOR_POLYGON_SIDES, MIN_VECTOR_POLYGON_SIDES } from '@/model/VectorContent';
+import { VECTOR_POLYGON_DEFAULT_SIDES, VECTOR_POLYGON_MAX_SIDES, VECTOR_POLYGON_MIN_SIDES } from '@/model/VectorContent';
 import { getStarterBrushTips, type BrushTip } from '@/tools/paint/brushTip';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ConfirmDialog, NumberInput, ScrubValue, Select, Separator, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
@@ -938,10 +938,10 @@ export function ToolOptionsBar() {
           {activeTool === 'shape' && options.shapeKind === 'polygon' ? (
             <SliderField
               ariaLabel="Polygon sides"
-              defaultValue={5}
+              defaultValue={VECTOR_POLYGON_DEFAULT_SIDES}
               label="Sides"
-              max={MAX_VECTOR_POLYGON_SIDES}
-              min={MIN_VECTOR_POLYGON_SIDES}
+              max={VECTOR_POLYGON_MAX_SIDES}
+              min={VECTOR_POLYGON_MIN_SIDES}
               onChange={(shapeSides) => updateToolOptions({ shapeSides })}
               tooltip="How many sides the regular polygon gets."
               value={options.shapeSides}
@@ -979,8 +979,8 @@ export function ToolOptionsBar() {
           />
           <ToolGuidePill
             content={activeTool === 'shape'
-              ? 'Drag on the canvas to add a shape layer. Fill uses the foreground swatch and stroke the background swatch at creation; edit them afterwards in Properties.'
-              : 'Click to drop corner anchors, drag to pull symmetric handles, and click the first anchor to close. Enter commits the path as a new layer, Backspace removes the last anchor, Esc cancels.'}
+              ? 'Drag on the canvas to add a shape layer. New shapes are fill-only by default: fill uses the foreground swatch, and turning stroke on uses the background swatch. Both are captured at creation and editable afterwards in Properties.'
+              : 'Click to drop corner anchors, drag to pull symmetric handles, and click the first anchor to close. An open path is always stroked so it is visible. Enter commits the path as a new layer, Backspace removes the last anchor, Esc cancels.'}
             text={vectorToolGuideText(activeTool, options) ?? ''}
           />
         </>

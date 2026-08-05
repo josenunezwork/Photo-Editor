@@ -69,15 +69,32 @@ export interface VectorRect {
 }
 
 export const VECTOR_SHAPE_KINDS: readonly VectorShapeKind[] = ['rect', 'ellipse', 'line', 'polygon'];
-export const MIN_VECTOR_POLYGON_SIDES = 3;
-export const MAX_VECTOR_POLYGON_SIDES = 12;
-export const DEFAULT_VECTOR_FILL: VectorFill = { color: '#ffffff', alpha: 1, enabled: true };
-export const DEFAULT_VECTOR_STROKE: VectorStroke = { color: '#000000', alpha: 1, width: 0, enabled: false };
+export const VECTOR_POLYGON_MIN_SIDES = 3;
+export const VECTOR_POLYGON_MAX_SIDES = 12;
+export const VECTOR_POLYGON_DEFAULT_SIDES = 5;
 
 /** Circle-to-bezier control-point ratio (4/3 · tan(π/8)). */
-const KAPPA = 0.5522847498307936;
+export const VECTOR_ELLIPSE_KAPPA = 0.5522847498307936;
+
+const KAPPA = VECTOR_ELLIPSE_KAPPA;
 const LONG_HEX = /^#[0-9a-f]{6}$/;
 const SHORT_HEX = /^#[0-9a-f]{3}$/;
+
+/** Fresh fill with the accent blue, matching the core lane's `createVectorFill`. */
+export function createVectorFill(overrides?: Partial<VectorFill>): VectorFill {
+  return { color: '#3b82f6', alpha: 1, enabled: true, ...overrides };
+}
+
+/**
+ * Fresh stroke — **disabled by default**, so a bare-default shape is fill-only.
+ * Matches the core lane's `createVectorStroke`.
+ */
+export function createVectorStroke(overrides?: Partial<VectorStroke>): VectorStroke {
+  return { color: '#ececf0', alpha: 1, width: 2, enabled: false, ...overrides };
+}
+
+const DEFAULT_VECTOR_FILL: VectorFill = createVectorFill();
+const DEFAULT_VECTOR_STROKE: VectorStroke = createVectorStroke();
 
 function finite(value: unknown, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
@@ -110,8 +127,8 @@ export function isVectorShapeKind(value: unknown): value is VectorShapeKind {
 }
 
 export function clampVectorPolygonSides(value: unknown): number {
-  const sides = Math.round(finite(value, MIN_VECTOR_POLYGON_SIDES));
-  return Math.min(MAX_VECTOR_POLYGON_SIDES, Math.max(MIN_VECTOR_POLYGON_SIDES, sides));
+  const sides = Math.round(finite(value, VECTOR_POLYGON_DEFAULT_SIDES));
+  return Math.min(VECTOR_POLYGON_MAX_SIDES, Math.max(VECTOR_POLYGON_MIN_SIDES, sides));
 }
 
 function clonePoint(point: Point | null | undefined): Point | null {
@@ -188,7 +205,7 @@ function parseAnchor(value: unknown): VectorAnchor | null {
 }
 
 function parseSubpath(value: unknown): VectorSubpath | null {
-  if (!isRecord(value) || !Array.isArray(value.anchors)) {
+  if (!isRecord(value) || !Array.isArray(value.anchors) || value.anchors.length === 0) {
     return null;
   }
 
@@ -197,20 +214,20 @@ function parseSubpath(value: unknown): VectorSubpath | null {
   for (const entry of value.anchors) {
     const anchor = parseAnchor(entry);
 
-    if (anchor) {
-      anchors.push(anchor);
+    // All-or-nothing: one malformed anchor rejects the whole payload rather than
+    // silently dropping geometry the caller believed it supplied.
+    if (!anchor) {
+      return null;
     }
-  }
 
-  if (anchors.length === 0) {
-    return null;
+    anchors.push(anchor);
   }
 
   return { closed: value.closed === true, anchors };
 }
 
 export function parseVectorPath(value: unknown): VectorPath | null {
-  if (!isRecord(value) || !Array.isArray(value.subpaths)) {
+  if (!isRecord(value) || !Array.isArray(value.subpaths) || value.subpaths.length === 0) {
     return null;
   }
 
@@ -219,12 +236,14 @@ export function parseVectorPath(value: unknown): VectorPath | null {
   for (const entry of value.subpaths) {
     const subpath = parseSubpath(entry);
 
-    if (subpath) {
-      subpaths.push(subpath);
+    if (!subpath) {
+      return null;
     }
+
+    subpaths.push(subpath);
   }
 
-  return subpaths.length > 0 ? { subpaths } : null;
+  return { subpaths };
 }
 
 function parseFill(value: unknown): VectorFill {
@@ -253,11 +272,15 @@ function parseStroke(value: unknown): VectorStroke {
 }
 
 /**
- * Parse-with-defaults for hand-authored / interchange payloads. Returns `null`
- * when nothing usable is present so callers can treat the layer as plain raster.
+ * Validate an unknown payload as vector content. **All-or-nothing**: any malformed
+ * shape rejects the whole value (returns `null`) rather than silently dropping
+ * geometry. Styles are parse-with-defaults within an otherwise valid shape, but a
+ * color that is not `#rgb`/`#rrggbb` falls back rather than being invented — the
+ * store actions that consume this no-op silently on `null`, so callers must
+ * normalize colors before handing them over.
  */
 export function validateVectorContent(value: unknown): VectorContent | null {
-  if (!isRecord(value) || !Array.isArray(value.shapes)) {
+  if (!isRecord(value) || !Array.isArray(value.shapes) || value.shapes.length === 0) {
     return null;
   }
 
@@ -265,13 +288,13 @@ export function validateVectorContent(value: unknown): VectorContent | null {
 
   for (const entry of value.shapes) {
     if (!isRecord(entry)) {
-      continue;
+      return null;
     }
 
     const path = parseVectorPath(entry.path);
 
     if (!path) {
-      continue;
+      return null;
     }
 
     shapes.push({
@@ -282,7 +305,7 @@ export function validateVectorContent(value: unknown): VectorContent | null {
     });
   }
 
-  return shapes.length > 0 ? { shapes } : null;
+  return { shapes };
 }
 
 function normalizedRect(rect: VectorRect): VectorRect {
