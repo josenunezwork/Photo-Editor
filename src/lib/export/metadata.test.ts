@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 
 import {
   embedJpegExportMetadata,
+  embedJpegPixelDensity,
   embedPngExportMetadata,
+  embedPngPixelDensity,
   exportMetadataXmp,
   formatCarriesExportMetadata,
   normalizeExportMetadata,
@@ -128,6 +130,92 @@ describe('PNG export metadata', () => {
   it('keeps source bytes identical when metadata is empty', () => {
     const source = fakePng();
     expect(embedPngExportMetadata(source, normalizeExportMetadata({ author: ' ' }))).toBe(source);
+  });
+});
+
+describe('PNG pixel density', () => {
+  it('splices one pHYs chunk after IHDR with metre units and a valid CRC', () => {
+    const chunks = pngChunks(embedPngPixelDensity(fakePng(), 300));
+    expect(chunks.map((chunk) => chunk.type)).toEqual(['IHDR', 'pHYs', 'IEND']);
+
+    const density = chunks[1]!;
+    const view = new DataView(density.data.buffer, density.data.byteOffset, density.data.byteLength);
+    // 300 dpi / 0.0254 m, rounded, on both axes, with unit specifier 1 (metre).
+    expect(view.getUint32(0, false)).toBe(11_811);
+    expect(view.getUint32(4, false)).toBe(11_811);
+    expect(density.data[8]).toBe(1);
+    expect(density.crc).toBe(independentCrc32(new Uint8Array([
+      ...encoder.encode('pHYs'),
+      ...density.data,
+    ])));
+  });
+
+  it('replaces an existing pHYs rather than writing an illegal duplicate', () => {
+    const stamped = embedPngPixelDensity(fakePng(), 72);
+    const restamped = embedPngPixelDensity(stamped, 600);
+    const chunks = pngChunks(restamped);
+
+    expect(chunks.map((chunk) => chunk.type)).toEqual(['IHDR', 'pHYs', 'IEND']);
+    expect(restamped.byteLength).toBe(stamped.byteLength);
+    const view = new DataView(chunks[1]!.data.buffer, chunks[1]!.data.byteOffset, 9);
+    expect(view.getUint32(0, false)).toBe(23_622);
+  });
+
+  it('leaves the file untouched for an absent or unusable density', () => {
+    const source = fakePng();
+    expect(embedPngPixelDensity(source, undefined)).toBe(source);
+    expect(embedPngPixelDensity(source, 0)).toBe(source);
+    expect(embedPngPixelDensity(source, Number.NaN)).toBe(source);
+    expect(() => embedPngPixelDensity(Uint8Array.from([1, 2, 3]), 300)).toThrow(/PNG header is invalid/i);
+  });
+
+  it('composes with metadata so both chunks land before the image data', () => {
+    const metadata = normalizeExportMetadata({ author: 'Jane' });
+    const chunks = pngChunks(embedPngExportMetadata(embedPngPixelDensity(fakePng(), 300), metadata));
+    expect(chunks.map((chunk) => chunk.type)).toEqual(['IHDR', 'iTXt', 'pHYs', 'IEND']);
+  });
+});
+
+describe('JPEG pixel density', () => {
+  it('patches the density in a JFIF APP0 the encoder already wrote', () => {
+    const source = Uint8Array.from([
+      0xff, 0xd8,
+      0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00,
+      0xff, 0xdb, 0x00, 0x04, 0x55, 0x66,
+      0xff, 0xd9,
+    ]);
+    const output = embedJpegPixelDensity(source, 300);
+
+    expect(output.byteLength).toBe(source.byteLength);
+    expect(output[13]).toBe(1); // Units: dots per inch.
+    expect((output[14]! << 8) | output[15]!).toBe(300);
+    expect((output[16]! << 8) | output[17]!).toBe(300);
+    // Everything outside the five patched bytes is untouched.
+    expect(Array.from(output.subarray(0, 13))).toEqual(Array.from(source.subarray(0, 13)));
+    expect(Array.from(output.subarray(18))).toEqual(Array.from(source.subarray(18)));
+  });
+
+  it('inserts a minimal JFIF APP0 after SOI when the encoder wrote none', () => {
+    const source = Uint8Array.from([0xff, 0xd8, 0xff, 0xdb, 0x00, 0x04, 0x55, 0x66, 0xff, 0xd9]);
+    const output = embedJpegPixelDensity(source, 96);
+
+    expect(output.byteLength).toBe(source.byteLength + 18);
+    expect(Array.from(output.subarray(0, 4))).toEqual([0xff, 0xd8, 0xff, 0xe0]);
+    expect((output[4]! << 8) | output[5]!).toBe(16);
+    expect(decoder.decode(output.subarray(6, 10))).toBe('JFIF');
+    expect(output[13]).toBe(1);
+    expect((output[14]! << 8) | output[15]!).toBe(96);
+    expect(Array.from(output.subarray(20))).toEqual(Array.from(source.subarray(2)));
+  });
+
+  it('rounds a fractional density to whole dots per inch and skips unusable ones', () => {
+    const source = Uint8Array.from([0xff, 0xd8, 0xff, 0xd9]);
+    const rounded = embedJpegPixelDensity(source, 96.25);
+    expect((rounded[14]! << 8) | rounded[15]!).toBe(96);
+
+    expect(embedJpegPixelDensity(source, undefined)).toBe(source);
+    expect(embedJpegPixelDensity(source, 0)).toBe(source);
+    expect(() => embedJpegPixelDensity(Uint8Array.from([1, 2, 3, 4]), 300)).toThrow(/JPEG data is incomplete/i);
   });
 });
 
