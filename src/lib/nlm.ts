@@ -16,6 +16,12 @@
  * difference image, so every patch SSD becomes an O(1) box query — dropping the
  * patch factor to O(N · |search|). The centre pixel takes the max neighbour weight
  * (Buades' standard trick) to avoid self-domination. Pure, deterministic, no GPU.
+ *
+ * Working precision: the per-pixel accumulators are Float32 (they scale with the
+ * image, so they set this filter's memory ceiling); the summed-area table stays
+ * Float64 because its magnitudes exceed Float32's exact-integer range. See the
+ * comments at the allocations. This filter is additionally bounded by a
+ * `workingEdge` cap at its call site — see `pixelOps/wholeLayerFilterRegistry.ts`.
  */
 
 export interface NlmImage {
@@ -53,15 +59,28 @@ export function nonLocalMeans(img: NlmImage, options: NlmOptions = {}): NlmImage
   const n = width * height;
 
   // Per-pixel accumulators (RGB weighted sums, total weight, and the max neighbour
-  // weight so the centre pixel can take it).
-  const accR = new Float64Array(n);
-  const accG = new Float64Array(n);
-  const accB = new Float64Array(n);
-  const wsum = new Float64Array(n);
-  const wmax = new Float64Array(n);
+  // weight so the centre pixel can take it). Float32 rather than Float64: the
+  // scratch set dominates this filter's footprint (it is proportional to the whole
+  // image, and reachable from the Image menu on any document the app will open), and
+  // halving these five buffers is the cheapest way to bound it. The accumulated sums
+  // stay far inside Float32 range — at most |search| ≈ 120 terms of weight·byte, so
+  // ≤ ~3.1e4 for RGB and ≤ 120 for the weight — but each accumulation step now rounds
+  // to 24-bit mantissa, so a value sitting within ~0.003 of a rounding boundary can
+  // land on the other integer. Output is therefore NOT byte-identical to the Float64
+  // version; it differs by at most 1 on rare pixels.
+  const accR = new Float32Array(n);
+  const accG = new Float32Array(n);
+  const accB = new Float32Array(n);
+  const wsum = new Float32Array(n);
+  const wmax = new Float32Array(n);
 
-  // Reused per-displacement scratch buffers.
-  const diff = new Float64Array(n); // squared difference image S
+  // Reused per-displacement scratch buffers. `diff` holds integers ≤ 3·255² = 195075,
+  // which Float32 represents exactly, so narrowing it is byte-identical. `integral`
+  // deliberately stays Float64: the summed-area table reaches n·3·255² (~2.8e11 on a
+  // large layer), far past Float32's 2^24 exact-integer range, and the box query
+  // subtracts two such values — narrowing it would be a correctness bug, not a
+  // rounding change.
+  const diff = new Float32Array(n); // squared difference image S
   const iw = width + 1;
   const ih = height + 1;
   const integral = new Float64Array(iw * ih); // summed-area table of S

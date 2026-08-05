@@ -122,4 +122,29 @@ describe('anisotropicKuwahara', () => {
     const b = anisotropicKuwahara(build(), { radius: 5 });
     expect(Array.from(a.data)).toEqual(Array.from(b.data));
   });
+
+  it('stays strictly local (no sector state carries between pixels)', () => {
+    // The sector accumulators are allocated once and cleared per pixel. If any
+    // clear were dropped, every pixel would inherit the row-major-previous
+    // pixel's sums and the filter would stop being local — a far-away edit would
+    // shift output everywhere downstream of it. Influence here is bounded by
+    // max(radius, tensorRadius + 1) = 5, so column 20 onward must be untouched.
+    const rnd = mulberry32(77);
+    const noise = () => Math.round(rnd() * 255);
+    const base: [number, number, number, number][] = [];
+    for (let i = 0; i < 40 * 40; i += 1) base.push([noise(), noise(), noise(), 255]);
+
+    const original = makeImage(40, 40, (x, y) => base[y * 40 + x]);
+    const perturbed = makeImage(40, 40, (x, y) => (x < 10 && y < 10 ? [12, 200, 40, 255] : base[y * 40 + x]));
+
+    const a = anisotropicKuwahara(original, { radius: 5, tensorRadius: 2 });
+    const b = anisotropicKuwahara(perturbed, { radius: 5, tensorRadius: 2 });
+
+    for (let y = 0; y < 40; y += 1) {
+      for (let x = 20; x < 40; x += 1) {
+        const i = (y * 40 + x) * 4;
+        expect([a.data[i], a.data[i + 1], a.data[i + 2]]).toEqual([b.data[i], b.data[i + 1], b.data[i + 2]]);
+      }
+    }
+  });
 });
