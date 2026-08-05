@@ -189,10 +189,51 @@ interface GradientInteraction {
   current: LocalPoint;
 }
 
+/**
+ * One Shape-tool drag. Geometry is document-space (a fresh vector layer is
+ * document-sized with an identity transform, the `addTextLayer` precedent), so
+ * `rect` is both the on-screen preview and the committed shape box.
+ */
+export interface ShapeInteraction {
+  type: 'shape';
+  pointerId: number;
+  start: LocalPoint;
+  current: LocalPoint;
+  rect: RectShape;
+}
+
+/**
+ * One in-progress Pen path. Anchors are document-space during the gesture and
+ * become layer-local at commit (identity transform on the new layer). Handles are
+ * absolute control points, matching `VectorAnchor`. `drag` is live only while the
+ * pointer is still down on the anchor just placed — that is what turns a corner
+ * anchor into a smooth one with symmetric handles.
+ */
+export interface PenDraftAnchor {
+  x: number;
+  y: number;
+  hIn?: PointShape | null;
+  hOut?: PointShape | null;
+}
+
+export interface PenInteraction {
+  type: 'pen';
+  anchors: PenDraftAnchor[];
+  /** Set when the user clicked back onto the first anchor; the commit closes the subpath. */
+  closed: boolean;
+  cursor: PointShape | null;
+  drag?: {
+    pointerId: number;
+    anchorIndex: number;
+  };
+}
+
 export type CanvasInteraction =
   | RectInteraction
   | TransformInteraction
   | LassoInteraction
   | MagneticLassoInteraction
   | GradientInteraction
+  | ShapeInteraction
+  | PenInteraction
   | null;

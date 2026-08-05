@@ -102,8 +102,13 @@ import {
   layerRotationRadians,
   pixelLayerFitDisabledReason,
   propertiesPanelEmptyState,
+  rasterizeVectorLayerDisabledReason,
+  vectorPathToSelectionDisabledReason,
+  vectorSectionDisabledReason,
   type PropertiesPanelEmptyAction,
 } from '@/lib/propertiesPanelState';
+import { normalizeVectorHexColor, primaryVectorShape, vectorContentSummary, vectorLayerKindLabel } from '@/lib/vectorLayer';
+import { cloneVectorContent, type VectorContent } from '@/model/VectorContent';
 import { textLayerClipboardPayload, textLayerHandoffDetail, type TextLayerClipboardFormat } from '@/lib/textCss';
 import {
   TEXT_STYLE_PRESETS,
@@ -604,11 +609,13 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
   };
   const layerKindLabel = activeLayer.text
     ? 'Text layer'
-    : activeLayer.type === 'adjustment'
-      ? 'Adjustment layer'
-      : activeLayer.type === 'group'
-        ? 'Group layer'
-        : 'Raster layer';
+    : activeLayer.vector
+      ? vectorLayerKindLabel(activeLayer.vector)
+      : activeLayer.type === 'adjustment'
+        ? 'Adjustment layer'
+        : activeLayer.type === 'group'
+          ? 'Group layer'
+          : 'Raster layer';
   const effectCount = activeLayer.effects.length;
   const enabledEffectCount = activeLayer.effects.filter((effect) => effect.enabled).length;
   const effectStackToggle = effectStackToggleMeta(activeLayer.name, effectCount, enabledEffectCount);
@@ -729,6 +736,8 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
           textStylesOpen={inspectorDisclosures['text-styles']}
         />
       ) : null}
+
+      {activeLayer.vector ? <VectorSection layer={activeLayer} /> : null}
 
       {activeLayer.type === 'raster' ? (
         <InspectorDisclosure
@@ -2377,6 +2386,207 @@ function TextEditorSection({
         title="Delete Type Style"
       />
     </>
+  );
+}
+
+/**
+ * Live fill/stroke editing for a shape or path layer.
+ *
+ * v1 edits **shape 0** — the only shape either creation path produces today. The
+ * header says so rather than pretending the controls are per-shape; multi-shape
+ * layers can only arrive through interchange, and their extra shapes are listed
+ * but not editable here.
+ */
+function VectorSection({ layer }: { layer: Layer }) {
+  const rasterizeVectorLayer = useEditorStore((state) => state.rasterizeVectorLayer);
+  const updateVectorContent = useEditorStore((state) => state.updateVectorContent);
+  const vectorLayerToSelection = useEditorStore((state) => state.vectorLayerToSelection);
+  const content = layer.vector;
+
+  if (!content) {
+    return null;
+  }
+
+  const shape = primaryVectorShape(content);
+  const editDisabledReason = vectorSectionDisabledReason(layer);
+  const rasterizeDisabledReason = rasterizeVectorLayerDisabledReason(layer);
+  const toSelectionDisabledReason = vectorPathToSelectionDisabledReason(layer);
+  const editDisabled = editDisabledReason !== null || shape === null;
+
+  const applyToPrimaryShape = (
+    patch: (current: NonNullable<ReturnType<typeof primaryVectorShape>>) => void,
+    label: string,
+  ) => {
+    if (editDisabled) {
+      return;
+    }
+
+    const next: VectorContent = cloneVectorContent(content);
+    const target = next.shapes[0];
+
+    if (!target) {
+      return;
+    }
+
+    patch(target);
+    updateVectorContent(layer.id, next, label);
+  };
+
+  return (
+    <div className="space-y-2 rounded border border-border bg-input p-3" data-inspector-primary="vector">
+      <div className="flex items-center justify-between">
+        <span className="text-[10px] uppercase tracking-normal text-muted">{vectorLayerKindLabel(content)}</span>
+        <span className="numeric text-[10px] text-muted">{vectorContentSummary(content)}</span>
+      </div>
+
+      {content.shapes.length > 1 ? (
+        <p className="text-[11px] leading-4 text-muted">
+          These controls edit the first shape only. Rasterize the layer to bake the rest.
+        </p>
+      ) : null}
+
+      <div className="grid grid-cols-2 gap-2">
+        <VectorStyleToggle
+          checked={shape?.fill.enabled ?? false}
+          disabled={editDisabled}
+          disabledReason={editDisabledReason}
+          label="Fill"
+          onChange={(enabled) => applyToPrimaryShape((target) => { target.fill.enabled = enabled; }, enabled ? 'Enable vector fill' : 'Disable vector fill')}
+        />
+        <VectorStyleToggle
+          checked={shape?.stroke.enabled ?? false}
+          disabled={editDisabled}
+          disabledReason={editDisabledReason}
+          label="Stroke"
+          onChange={(enabled) => applyToPrimaryShape((target) => { target.stroke.enabled = enabled; }, enabled ? 'Enable vector stroke' : 'Disable vector stroke')}
+        />
+      </div>
+
+      <div className="grid grid-cols-2 gap-2">
+        <VectorColorField
+          color={shape?.fill.color ?? '#3b82f6'}
+          disabled={editDisabled}
+          label="Fill color"
+          // The store validates all-or-nothing and silently no-ops on a color it
+          // cannot parse, so every value is normalized to #rrggbb on the way in.
+          onChange={(color) => applyToPrimaryShape(
+            (target) => { target.fill.color = normalizeVectorHexColor(color, target.fill.color); },
+            'Edit vector fill color',
+          )}
+        />
+        <VectorColorField
+          color={shape?.stroke.color ?? '#ececf0'}
+          disabled={editDisabled}
+          label="Stroke color"
+          onChange={(color) => applyToPrimaryShape(
+            (target) => { target.stroke.color = normalizeVectorHexColor(color, target.stroke.color); },
+            'Edit vector stroke color',
+          )}
+        />
+      </div>
+
+      <div className="grid grid-cols-[64px_1fr] items-center gap-2">
+        <span className="text-[11px] text-muted">Width</span>
+        <NumberInput
+          disabled={editDisabled}
+          label="Stroke width"
+          max={512}
+          min={0}
+          onChange={(event) => applyToPrimaryShape(
+            (target) => { target.stroke.width = Math.max(0, event.currentTarget.valueAsNumber || 0); },
+            'Edit vector stroke width',
+          )}
+          step={1}
+          value={Math.round(shape?.stroke.width ?? 0)}
+        />
+      </div>
+
+      <div className="grid grid-cols-2 gap-1">
+        <TextActionButton
+          disabled={toSelectionDisabledReason !== null}
+          icon={<Search aria-hidden="true" className="h-3.5 w-3.5" />}
+          label="Vector path to selection"
+          onClick={() => vectorLayerToSelection(layer.id)}
+          tooltip={toSelectionDisabledReason ?? 'Convert the rendered vector alpha into a live selection'}
+        />
+        <TextActionButton
+          disabled={rasterizeDisabledReason !== null}
+          icon={<Layers aria-hidden="true" className="h-3.5 w-3.5" />}
+          label="Rasterize vector layer"
+          onClick={() => rasterizeVectorLayer(layer.id)}
+          tooltip={rasterizeDisabledReason ?? 'Keep the pixels and stop editing this as vector geometry'}
+        />
+      </div>
+    </div>
+  );
+}
+
+function VectorStyleToggle({
+  checked,
+  disabled,
+  disabledReason,
+  label,
+  onChange,
+}: {
+  checked: boolean;
+  disabled: boolean;
+  disabledReason: string | null;
+  label: string;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <Tooltip content={disabledReason ?? (checked ? 'Turn ' + label.toLowerCase() + ' off' : 'Turn ' + label.toLowerCase() + ' on')} side="bottom">
+      <button
+        aria-label={label + (checked ? ' enabled' : ' disabled')}
+        aria-pressed={checked}
+        className={clsx(
+          'focus-ring flex h-7 items-center justify-between rounded border px-2 text-[11px] transition-colors duration-150 ease-pro',
+          checked ? 'border-accent bg-active text-primary' : 'border-border bg-panel text-secondary hover:bg-hover hover:text-primary',
+          disabled && 'cursor-not-allowed opacity-40 hover:bg-panel hover:text-secondary',
+        )}
+        disabled={disabled}
+        onClick={() => onChange(!checked)}
+        type="button"
+      >
+        <span>{label}</span>
+        <span className="numeric text-[10px] text-muted">{checked ? 'On' : 'Off'}</span>
+      </button>
+    </Tooltip>
+  );
+}
+
+function VectorColorField({
+  color,
+  disabled,
+  label,
+  onChange,
+}: {
+  color: string;
+  disabled: boolean;
+  label: string;
+  onChange: (color: string) => void;
+}) {
+  return (
+    <Tooltip content={label + ' — ' + color.toUpperCase()} side="bottom">
+      <label
+        aria-label={label + ' ' + color.toUpperCase()}
+        className={clsx(
+          'flex h-7 items-center gap-2 rounded border border-border bg-panel px-2 text-[11px] text-secondary',
+          disabled && 'cursor-not-allowed opacity-40',
+        )}
+      >
+        <span aria-hidden="true" className="h-4 w-4 shrink-0 rounded-sm border border-strong" style={{ backgroundColor: color }} />
+        <span className="numeric truncate">{color.toUpperCase()}</span>
+        <input
+          aria-label={label}
+          className="h-full w-0 min-w-0 flex-1 cursor-pointer opacity-0"
+          disabled={disabled}
+          onChange={(event) => onChange(event.currentTarget.value)}
+          type="color"
+          value={color}
+        />
+      </label>
+    </Tooltip>
   );
 }
 

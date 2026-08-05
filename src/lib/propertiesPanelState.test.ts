@@ -6,7 +6,48 @@ import {
   layerRotationRadians,
   pixelLayerFitDisabledReason,
   propertiesPanelEmptyState,
+  rasterizeVectorLayerDisabledReason,
+  vectorPathToSelectionDisabledReason,
+  vectorSectionDisabledReason,
 } from './propertiesPanelState';
+import { createVectorFill, createVectorStroke, shapePathFromRect, type VectorContent } from '@/model/VectorContent';
+
+const VECTOR_CONTENT: VectorContent = {
+  shapes: [{
+    id: 'shape-1',
+    path: shapePathFromRect('rect', { x: 0, y: 0, w: 10, h: 10 }),
+    fill: createVectorFill(),
+    stroke: createVectorStroke(),
+  }],
+};
+
+describe('vector layer gating', () => {
+  it('asks for a vector layer when there is none', () => {
+    expect(vectorSectionDisabledReason(null)).toBe('Select a shape or path layer first');
+    expect(vectorSectionDisabledReason({ locked: false })).toBe('Select a shape or path layer first');
+    expect(rasterizeVectorLayerDisabledReason({ locked: false })).toBe('Select a shape or path layer first');
+    expect(vectorPathToSelectionDisabledReason({ locked: false })).toBe('Select a shape or path layer first');
+  });
+
+  it('refuses geometry and style edits on a locked vector layer', () => {
+    const locked = { locked: true, vector: VECTOR_CONTENT };
+
+    expect(vectorSectionDisabledReason(locked)).toBe('Unlock the vector layer to edit its fill and stroke');
+    expect(rasterizeVectorLayerDisabledReason(locked)).toBe('Unlock the active vector layer first');
+  });
+
+  it('still converts a locked vector layer to a selection, like Text to Selection', () => {
+    expect(vectorPathToSelectionDisabledReason({ locked: true, vector: VECTOR_CONTENT })).toBeNull();
+  });
+
+  it('allows everything on an unlocked vector layer', () => {
+    const unlocked = { locked: false, vector: VECTOR_CONTENT };
+
+    expect(vectorSectionDisabledReason(unlocked)).toBeNull();
+    expect(rasterizeVectorLayerDisabledReason(unlocked)).toBeNull();
+    expect(vectorPathToSelectionDisabledReason(unlocked)).toBeNull();
+  });
+});
 
 describe('propertiesPanelEmptyState', () => {
   it('offers document-start actions before anything is open', () => {

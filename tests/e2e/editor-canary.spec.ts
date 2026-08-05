@@ -1508,3 +1508,174 @@ test('exposure fusion merges the multi-selected raster layers into one new layer
 
   browserErrors.assertClean();
 });
+
+test('the shape tool turns one real drag into a live vector layer that re-renders on edit', async ({ page }, testInfo) => {
+  const browserErrors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  // Pro keeps the Inspector docked, so the vector section is reachable by real click.
+  await page.getByRole('button', { name: /Switch to Pro workspace/ }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-experience', 'pro');
+  await openPsdDocument(page, testInfo, 'shape-canvas', solidPsdPixels(64, 48, [40, 40, 48, 255]), 'Backdrop');
+
+  // Real keyboard dispatch through toolForKey, not a store write.
+  await page.keyboard.press('Shift+P');
+  await expect.poll(async () => (await getStatus(page)).activeTool).toBe('shape');
+
+  const before = await getStatus(page);
+  const emptyCanvas = await canvasArtifact(page, testInfo, 'shape-before');
+
+  const start = await documentPointOnScreen(page, 12, 10);
+  const end = await documentPointOnScreen(page, 51, 37);
+
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(end.x, end.y, { steps: 8 });
+
+  // The pending outline is presentation-only: it inks the overlay canvas while
+  // leaving the document and History untouched.
+  await expect.poll(() => overlayInkPixels(page)).toBeGreaterThan(0);
+  expect((await getStatus(page)).structure.layerCount).toBe(before.structure.layerCount);
+  expect((await getStatus(page)).history.undoCount).toBe(before.history.undoCount);
+
+  await page.mouse.up();
+
+  await expect
+    .poll(async () => (await getStatus(page)).structure.layerCount)
+    .toBe(before.structure.layerCount + 1);
+  await expect
+    .poll(async () => (await getStatus(page)).history.undoCount)
+    .toBe(before.history.undoCount + 1);
+  await settleRender(page);
+
+  // Artifact proof: the rasterized geometry actually reached the layer texture.
+  const withShape = await canvasArtifact(page, testInfo, 'shape-drawn');
+  expect(withShape.hash, 'the committed shape must change composited pixels').not.toBe(emptyCanvas.hash);
+
+  // The Inspector shows the live sidecar, not a generic raster layer.
+  const fillToggle = page.getByRole('button', { name: 'Fill enabled', exact: true });
+  await expect(fillToggle).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Rasterize vector layer', exact: true })).toBeVisible();
+
+  // Turning fill off must re-rasterize from the geometry - pixels and sidecar can
+  // never disagree in a committed document.
+  await fillToggle.click();
+  await expect
+    .poll(async () => (await getStatus(page)).history.undoCount)
+    .toBe(before.history.undoCount + 2);
+  await settleRender(page);
+
+  const withoutFill = await canvasArtifact(page, testInfo, 'shape-fill-off');
+  expect(withoutFill.hash, 'disabling fill must re-render the layer').not.toBe(withShape.hash);
+  await expect(page.getByRole('button', { name: 'Fill disabled', exact: true })).toBeVisible();
+
+  // Undo chain: the style edit, then the layer itself.
+  await page.keyboard.press('Control+z');
+  await expect
+    .poll(async () => (await getStatus(page)).history.undoCount)
+    .toBe(before.history.undoCount + 1);
+  await settleRender(page);
+  expectCanvasArtifactsEqual(await canvasArtifact(page, testInfo, 'shape-fill-restored'), withShape);
+  await expect(page.getByRole('button', { name: 'Fill enabled', exact: true })).toBeVisible();
+
+  await page.keyboard.press('Control+z');
+  await expect
+    .poll(async () => (await getStatus(page)).structure.layerCount)
+    .toBe(before.structure.layerCount);
+  expect((await getStatus(page)).history.undoCount).toBe(before.history.undoCount);
+  await settleRender(page);
+  expectCanvasArtifactsEqual(await canvasArtifact(page, testInfo, 'shape-undone'), emptyCanvas);
+  await expect(page.getByRole('button', { name: 'Rasterize vector layer', exact: true })).toHaveCount(0);
+
+  browserErrors.assertClean();
+});
+
+test('the pen tool commits real anchor clicks, converts to a selection, and rasterizes reversibly', async ({ page }, testInfo) => {
+  const browserErrors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  await page.getByRole('button', { name: /Switch to Pro workspace/ }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-experience', 'pro');
+  await openPsdDocument(page, testInfo, 'pen-canvas', solidPsdPixels(64, 48, [40, 40, 48, 255]), 'Backdrop');
+
+  await page.keyboard.press('p');
+  await expect.poll(async () => (await getStatus(page)).activeTool).toBe('pen');
+
+  const before = await getStatus(page);
+  const emptyCanvas = await canvasArtifact(page, testInfo, 'pen-before');
+
+  const anchors = [
+    await documentPointOnScreen(page, 16, 12),
+    await documentPointOnScreen(page, 48, 14),
+    await documentPointOnScreen(page, 40, 36),
+  ];
+
+  for (const anchor of anchors) {
+    await page.mouse.click(anchor.x, anchor.y);
+  }
+
+  // Anchors and the pending segment are overlay-only until the path is committed.
+  await expect.poll(() => overlayInkPixels(page)).toBeGreaterThan(0);
+  expect((await getStatus(page)).structure.layerCount).toBe(before.structure.layerCount);
+  expect((await getStatus(page)).history.undoCount).toBe(before.history.undoCount);
+
+  // Clicking back on the first anchor closes the subpath and commits it.
+  await page.mouse.click(anchors[0]!.x, anchors[0]!.y);
+
+  await expect
+    .poll(async () => (await getStatus(page)).structure.layerCount)
+    .toBe(before.structure.layerCount + 1);
+  await expect
+    .poll(async () => (await getStatus(page)).history.undoCount)
+    .toBe(before.history.undoCount + 1);
+  await settleRender(page);
+
+  const withPath = await canvasArtifact(page, testInfo, 'pen-committed');
+  expect(withPath.hash, 'the committed path must change composited pixels').not.toBe(emptyCanvas.hash);
+  await expect(page.getByRole('button', { name: 'Vector path to selection', exact: true })).toBeVisible();
+
+  // Path to selection: real click on a docked panel control, not a store call.
+  expect((await getStatus(page)).selection).toBeNull();
+  await page.getByRole('button', { name: 'Vector path to selection', exact: true }).click();
+  await expect.poll(async () => (await getStatus(page)).selection?.active).toBe(true);
+  await expect
+    .poll(async () => (await getStatus(page)).history.undoCount)
+    .toBe(before.history.undoCount + 2);
+
+  const selected = await getStatus(page);
+  const bounds = selected.selection?.bounds;
+  if (!bounds) throw new Error('Vector path to selection produced no selection bounds.');
+  // The anchor triangle spans x 16..48, y 12..36; the selection must land on it.
+  expect(bounds.x).toBeGreaterThanOrEqual(10);
+  expect(bounds.y).toBeGreaterThanOrEqual(6);
+  expect(bounds.x + bounds.w).toBeLessThanOrEqual(56);
+  expect(bounds.y + bounds.h).toBeLessThanOrEqual(44);
+
+  // Rasterize detaches the geometry: the vector section disappears, the pixels stay.
+  await page.getByRole('button', { name: 'Rasterize vector layer', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Rasterize vector layer', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Vector path to selection', exact: true })).toHaveCount(0);
+  await expect
+    .poll(async () => (await getStatus(page)).history.undoCount)
+    .toBe(before.history.undoCount + 3);
+  await settleRender(page);
+  expectCanvasArtifactsEqual(await canvasArtifact(page, testInfo, 'pen-rasterized'), withPath);
+
+  // Full Undo chain: rasterize is reversible and restores the editable sidecar.
+  await page.keyboard.press('Control+z');
+  await expect(page.getByRole('button', { name: 'Rasterize vector layer', exact: true })).toBeVisible();
+  await expect
+    .poll(async () => (await getStatus(page)).history.undoCount)
+    .toBe(before.history.undoCount + 2);
+
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await getStatus(page)).selection).toBeNull();
+
+  await page.keyboard.press('Control+z');
+  await expect
+    .poll(async () => (await getStatus(page)).structure.layerCount)
+    .toBe(before.structure.layerCount);
+  expect((await getStatus(page)).history.undoCount).toBe(before.history.undoCount);
+  await settleRender(page);
+  expectCanvasArtifactsEqual(await canvasArtifact(page, testInfo, 'pen-undone'), emptyCanvas);
+
+  browserErrors.assertClean();
+});

@@ -203,3 +203,81 @@ import, per-shape z-reorder UI).
 > bound pathological dense input (near-cusp handles, pen-traced paths) before
 > `rasterizePolygon`. The test asserts both halves of that truth rather than pretending
 > decimation always shrinks the polyline.
+
+## Implementation record (E-ui)
+
+The UI half of this lane (tools, interaction, panels, menus, docs, canaries) was built in an
+isolated worktree against a stubbed core contract; the core half shipped separately. Only the
+deviations below are UI-side decisions — the model/rasterizer/store record belongs to the core
+lane's own heading.
+
+> **DEVIATION (implementation, 2026-08-05): pen editing affordances — the E2 floor line.**
+> The spec offers "anchor-move alone is an acceptable v1 floor, say so". What shipped is
+> **creation-only editing plus read-only anchor display**, which is one notch below that floor:
+> - Shipped: click = corner anchor; click-drag = smooth anchor with symmetric handles
+>   (`penAnchorWithSymmetricHandles`, `src/lib/penDraft.ts`); click within 4 px of the first anchor
+>   closes and commits; Enter commits an open path; Backspace pops the last anchor and abandons at
+>   the last one; Escape cancels; switching tool or document abandons the draft. With the Pen
+>   selected over a committed vector layer, that layer's outline and anchors render read-only,
+>   mapped through `sourceToDocumentPoint` so a Lane D quad warps them correctly.
+> - **Not shipped: moving a committed anchor, Alt-dragging its handles, and appending a subpath to
+>   an existing layer.** Editing a committed path requires a hit-test over anchors, a drag session
+>   that rewrites the sidecar mid-gesture, and coalesced history — a second interaction surface
+>   rather than an extension of the creation gesture. Existing layers are edited through the
+>   Inspector (fill, stroke, width) or rasterized. Recorded rather than half-landed.
+
+> **DEVIATION (implementation, 2026-08-05): bezier handles are absolute control points, not deltas.**
+> The contract types `hIn`/`hOut` as `{x;y}` without fixing the frame. They are stored as
+> **absolute layer-local control points**, which is the form both consumers already want:
+> `CanvasRenderingContext2D.bezierCurveTo` and the overlay's handle-arm drawing. A delta encoding
+> would need converting at every one of those sites and at every flatten step.
+
+> **DEVIATION (implementation, 2026-08-05): pen drafts live in document space, layer-local only at commit.**
+> `PenInteraction.anchors` are document-space for the duration of the gesture, and become
+> layer-local coordinates when `addPathLayer` runs. This is exact rather than approximate: a newly
+> created vector layer is document-sized with an identity transform (`addTextLayer` precedent), so
+> the two frames coincide at commit time. The consequence is that the draft overlay needs no layer
+> transform at all, while a **committed** layer's anchors do go through the quad-aware helpers.
+
+> **DEVIATION (implementation, 2026-08-05): two invisible-layer cases force a stroke rather than refusing.**
+> A fill only paints inside a closed subpath, so (a) a `line` shape with stroke disabled and (b) a
+> committed open pen path with stroke disabled would both write a fully transparent layer and a
+> history entry for nothing. Both force `stroke.enabled` with a minimum width of 1 instead. A shape
+> drag with *neither* fill nor stroke is refused outright with a toast, because there the user
+> turned both off deliberately. The Pen's guide-chip tooltip states that an open path is always
+> stroked.
+
+> **DEVIATION (implementation, 2026-08-05): `Shift+P` is free; `Cmd/Ctrl+Shift+P` is not a conflict.**
+> The spec suggested verifying `P`/`Shift+P`. Both are free against the 22 existing tool chords.
+> `keymap.ts:657` claims `Cmd/Ctrl+Shift+P` for the Project Hub, but that branch is inside
+> `if (command)` and returns before `toolForKey` is reached, so the unmodified chords never collide.
+> `countShortcutRows` for the Tools section moves 23 → 25.
+
+> **DEVIATION (implementation, 2026-08-05): vector disabled-reason helpers live in `propertiesPanelState.ts`.**
+> They sit beside the text gates they are parallel to, and are imported from there by the Layers
+> panel context menu and the MenuBar rather than being restated at each site. `src/lib/vectorLayer.ts`
+> keeps only the presentation helpers (kind label, content summary, primary shape). The gate split
+> matches the core's semantics exactly: a locked layer refuses style edits and Rasterize, but
+> **Vector Path to Selection deliberately still works on a locked layer**, like Text to Selection.
+
+> **DEVIATION (implementation, 2026-08-05): no React-component test was added.**
+> The owner directive limits verification to `npm run typecheck` — no vitest, no Playwright. A
+> jsdom component test for the Inspector's `VectorSection` could be written but never validated, and
+> an unvalidated render test is more likely to encode a wrong assumption than to catch one. The
+> silent wiring spots are covered instead by a pure test (`src/lib/vectorToolWiring.test.ts`) that
+> exercises the real `toolForKey` dispatch, both label records, the hint branches, and the
+> shortcut-reference rows without a renderer.
+
+> **DEVIATION (implementation, 2026-08-05): the Layer ▸ Vector menu carries no combine variants.**
+> `vectorLayerToSelection` takes no combine mode, so Add / Subtract / Intersect siblings of
+> "Vector Path to Selection" are deliberately absent from the menu, the Layers context menu, the
+> Inspector, and the palette aliases — unlike the four Text-to-Selection variants. Both vector
+> commands declare `sideEffect: 'reversible-edit'` at their menu-item definition site; Rasterize is
+> reversible because Undo restores the sidecar, so it is **not** classified `destructive` the way
+> Rasterize Text Layer is.
+
+> **DEVIATION (implementation, 2026-08-05): the Inspector edits shape 0, and says so on screen.**
+> Both creation paths produce exactly one shape, so "first shape" and "the shape" coincide today.
+> A multi-shape layer can only arrive through interchange; when one does, the section renders an
+> explicit line — "These controls edit the first shape only. Rasterize the layer to bake the rest."
+> — rather than silently editing an arbitrary shape.

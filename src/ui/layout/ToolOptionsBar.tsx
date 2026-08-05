@@ -50,10 +50,14 @@ import {
   selectionModeToggleItems,
   magneticSampleSourceToggleItems,
   selectionToolGuideText,
+  shapeKindToggleItems,
   textAlignToggleItems,
   textStyleToggleMeta,
   textToolGuideText,
   toolSliderMeta,
+  vectorFillToggleItems,
+  vectorStrokeToggleItems,
+  vectorToolGuideText,
   wandConnectivityToggleItems,
   wandEdgeToggleItems,
   wandSampleSourceToggleItems,
@@ -61,7 +65,8 @@ import {
   wandToolGuideText,
 } from '@/lib/toolStatus';
 import { useEditorStore } from '@/state/editorStore';
-import type { AspectRatioPreset, BlurSharpenMode, DodgeBurnMode, DodgeBurnRange, LassoMode, MarqueeShape, MarqueeStyle, MoveAutoSelect, PickerSampleSize, PickerTarget, SpongeMode, SymmetryMode, ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
+import type { AspectRatioPreset, BlurSharpenMode, DodgeBurnMode, DodgeBurnRange, LassoMode, MarqueeShape, MarqueeStyle, MoveAutoSelect, PickerSampleSize, PickerTarget, ShapeKind, SpongeMode, SymmetryMode, ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
+import { VECTOR_POLYGON_DEFAULT_SIDES, VECTOR_POLYGON_MAX_SIDES, VECTOR_POLYGON_MIN_SIDES } from '@/model/VectorContent';
 import { getStarterBrushTips, type BrushTip } from '@/tools/paint/brushTip';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ConfirmDialog, NumberInput, ScrubValue, Select, Separator, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
@@ -920,7 +925,68 @@ export function ToolOptionsBar() {
         </>
       ) : null}
 
-      {!isSelectionTool && !isPaintTool && activeTool !== 'bucket' && activeTool !== 'gradient' && activeTool !== 'move' && activeTool !== 'transform' && activeTool !== 'text' && activeTool !== 'zoom' && activeTool !== 'hand' && activeTool !== 'picker' && activeTool !== 'crop' ? (
+      {activeTool === 'shape' || activeTool === 'pen' ? (
+        <>
+          {activeTool === 'shape' ? (
+            <ToggleGroup
+              items={shapeKindToggleItems()}
+              label="Shape kind"
+              onValueChange={(value) => updateToolOptions({ shapeKind: value as ShapeKind })}
+              value={options.shapeKind}
+            />
+          ) : null}
+          {activeTool === 'shape' && options.shapeKind === 'polygon' ? (
+            <SliderField
+              ariaLabel="Polygon sides"
+              defaultValue={VECTOR_POLYGON_DEFAULT_SIDES}
+              label="Sides"
+              max={VECTOR_POLYGON_MAX_SIDES}
+              min={VECTOR_POLYGON_MIN_SIDES}
+              onChange={(shapeSides) => updateToolOptions({ shapeSides })}
+              tooltip="How many sides the regular polygon gets."
+              value={options.shapeSides}
+            />
+          ) : null}
+          <ToggleGroup
+            items={vectorFillToggleItems()}
+            label="Vector fill"
+            onValueChange={(value) => updateToolOptions({ vectorFillEnabled: value === 'fill' })}
+            value={options.vectorFillEnabled ? 'fill' : 'none'}
+          />
+          <ToggleGroup
+            items={vectorStrokeToggleItems()}
+            label="Vector stroke"
+            onValueChange={(value) => updateToolOptions({ vectorStrokeEnabled: value === 'stroke' })}
+            value={options.vectorStrokeEnabled ? 'stroke' : 'none'}
+          />
+          {options.vectorStrokeEnabled ? (
+            <SliderField
+              ariaLabel="Vector stroke width"
+              defaultValue={4}
+              label="Width"
+              max={128}
+              min={1}
+              onChange={(vectorStrokeWidth) => updateToolOptions({ vectorStrokeWidth })}
+              tooltip="Stroke width in document pixels, centered on the path."
+              value={options.vectorStrokeWidth}
+            />
+          ) : null}
+          <VectorColorPill
+            backgroundColor={backgroundColor}
+            fillEnabled={options.vectorFillEnabled}
+            foregroundColor={foregroundColor}
+            strokeEnabled={options.vectorStrokeEnabled}
+          />
+          <ToolGuidePill
+            content={activeTool === 'shape'
+              ? 'Drag on the canvas to add a shape layer. New shapes are fill-only by default: fill uses the foreground swatch, and turning stroke on uses the background swatch. Both are captured at creation and editable afterwards in Properties.'
+              : 'Click to drop corner anchors, drag to pull symmetric handles, and click the first anchor to close. An open path is always stroked so it is visible. Enter commits the path as a new layer, Backspace removes the last anchor, Esc cancels.'}
+            text={vectorToolGuideText(activeTool, options) ?? ''}
+          />
+        </>
+      ) : null}
+
+      {!isSelectionTool && !isPaintTool && activeTool !== 'bucket' && activeTool !== 'gradient' && activeTool !== 'move' && activeTool !== 'transform' && activeTool !== 'text' && activeTool !== 'zoom' && activeTool !== 'hand' && activeTool !== 'picker' && activeTool !== 'crop' && activeTool !== 'shape' && activeTool !== 'pen' ? (
         <div className="text-[11px] text-muted">Ready</div>
       ) : null}
     </section>
@@ -1789,6 +1855,57 @@ function ToolGuidePill({ content, text }: { content: string; text: string }) {
     <Tooltip content={content} side="bottom">
       <div className="max-w-[360px] truncate rounded border border-border bg-input px-2 py-1 text-[11px] text-secondary">
         {text}
+      </div>
+    </Tooltip>
+  );
+}
+
+/**
+ * Names the two swatches a new vector layer actually samples, so the options bar
+ * never implies the tool owns its own colors: fill = foreground, stroke = background,
+ * captured at creation time and editable afterwards in Properties.
+ */
+function VectorColorPill({
+  backgroundColor,
+  fillEnabled,
+  foregroundColor,
+  strokeEnabled,
+}: {
+  backgroundColor: string;
+  fillEnabled: boolean;
+  foregroundColor: string;
+  strokeEnabled: boolean;
+}) {
+  if (!fillEnabled && !strokeEnabled) {
+    return null;
+  }
+
+  const detail = [
+    fillEnabled ? 'fill ' + foregroundColor.toUpperCase() + ' (foreground)' : null,
+    strokeEnabled ? 'stroke ' + backgroundColor.toUpperCase() + ' (background)' : null,
+  ].filter((part): part is string => part !== null).join(' · ');
+
+  return (
+    <Tooltip content={'New vector layers take ' + detail + ' at creation. Change them later in Properties.'} side="bottom">
+      <div
+        aria-label={'New vector layer colors: ' + detail}
+        className="flex items-center gap-1.5 rounded border border-border bg-input px-2 py-1 text-[11px] text-secondary"
+      >
+        {fillEnabled ? (
+          <span
+            aria-hidden="true"
+            className="h-3 w-3 rounded-sm border border-strong"
+            style={{ backgroundColor: foregroundColor }}
+          />
+        ) : null}
+        {strokeEnabled ? (
+          <span
+            aria-hidden="true"
+            className="h-3 w-3 rounded-sm border-2 border-strong"
+            style={{ borderColor: backgroundColor }}
+          />
+        ) : null}
+        <span className="numeric">FG/BG</span>
       </div>
     </Tooltip>
   );

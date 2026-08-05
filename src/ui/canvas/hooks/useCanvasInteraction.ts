@@ -41,6 +41,7 @@ import {
 } from '@/lib/layerTransform';
 import { textToSelection } from '@/lib/textSelection';
 import { hexToRgba, lumaSrgb, rgbaToHex, rgbaToLinearTuple, type RgbaColor } from '@/lib/color';
+import { penAnchorWithSymmetricHandles, penAnchorsClose, penDraftToVectorPath } from '@/lib/penDraft';
 import { viewportForPinch } from '@/lib/touchGesture';
 import { clampSizedRectWithinBounds, fixedSizeRect, moveRectWithinBounds, resizeRectFromHandle } from '@/lib/rect';
 import type { PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
@@ -58,6 +59,8 @@ import {
   type RectShape,
 } from '@/model/Selection';
 import type { BlendMode } from '@/model/types';
+import { createVectorFill, createVectorStroke, type VectorFill, type VectorStroke } from '@/model/VectorContent';
+import { normalizeVectorHexColor } from '@/lib/vectorLayer';
 import { useEditorStore } from '@/state/editorStore';
 import {
   beginBrushStroke,
@@ -144,6 +147,8 @@ import type {
   MagneticLassoInteraction,
   MoveSession,
   PanState,
+  PenDraftAnchor,
+  PenInteraction,
   PinchGesture,
   StrokeSession,
   SmudgeSession,
@@ -2338,6 +2343,94 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     releaseMagneticSession();
   }, [applySelection, releaseMagneticSession, setInteraction, toolOptions.featherRadius, toolOptions.selectionMode]);
 
+  // Fill takes the foreground swatch and stroke the background swatch, captured
+  // once at creation; the layer owns its own colors from then on (Properties edits
+  // them). The options bar says exactly this, so nothing here is a hidden rule.
+  // The swatches are normalized to #rrggbb here, not trusted: the store validates
+  // vector content all-or-nothing and SILENTLY no-ops on a color it cannot parse,
+  // so an unparseable swatch would drop the whole gesture with no feedback.
+  const vectorStyleFromToolOptions = useCallback((): { fill: VectorFill; stroke: VectorStroke } => ({
+    fill: createVectorFill({
+      color: normalizeVectorHexColor(foregroundColor, createVectorFill().color),
+      enabled: toolOptions.vectorFillEnabled,
+    }),
+    stroke: createVectorStroke({
+      color: normalizeVectorHexColor(backgroundColor, createVectorStroke().color),
+      width: Math.max(0, toolOptions.vectorStrokeWidth),
+      enabled: toolOptions.vectorStrokeEnabled,
+    }),
+  }), [backgroundColor, foregroundColor, toolOptions.vectorFillEnabled, toolOptions.vectorStrokeEnabled, toolOptions.vectorStrokeWidth]);
+
+  const commitShapeLayer = useCallback((rect: RectShape) => {
+    const style = vectorStyleFromToolOptions();
+
+    // A click with no drag is not a shape; refuse rather than dropping an
+    // invisible zero-area layer into the stack.
+    if (!rectHasArea(rect)) {
+      return;
+    }
+
+    if (!style.fill.enabled && !style.stroke.enabled) {
+      showToast('Enable fill or stroke before drawing a shape.', 'error');
+      return;
+    }
+
+    // A line is an open subpath, so a fill alone paints nothing. Turn the stroke on
+    // rather than committing an invisible layer; the guide chip already says the
+    // stroke comes from the background swatch.
+    const stroke = toolOptions.shapeKind === 'line' && !style.stroke.enabled
+      ? { ...style.stroke, enabled: true, width: Math.max(1, style.stroke.width) }
+      : style.stroke;
+
+    useEditorStore.getState().addShapeLayer(
+      toolOptions.shapeKind,
+      { x: rect.x, y: rect.y, w: rect.w, h: rect.h },
+      { sides: toolOptions.shapeSides, fill: style.fill, stroke },
+    );
+    showToast('Shape layer added', 'success');
+  }, [showToast, toolOptions.shapeKind, toolOptions.shapeSides, vectorStyleFromToolOptions]);
+
+  const commitPenPath = useCallback((session: PenInteraction) => {
+    const path = penDraftToVectorPath(session.anchors, session.closed);
+
+    if (!path) {
+      setInteraction(null);
+      return;
+    }
+
+    const style = vectorStyleFromToolOptions();
+
+    // A fill only shows on a closed path, so an open path needs a stroke, and a
+    // closed path needs at least one of the two. Force a visible stroke rather
+    // than committing a layer that paints nothing.
+    const rendersSomething = style.stroke.enabled || (session.closed && style.fill.enabled);
+    const stroke = rendersSomething
+      ? style.stroke
+      : { ...style.stroke, enabled: true, width: Math.max(1, style.stroke.width) };
+
+    useEditorStore.getState().addPathLayer(path, { fill: style.fill, stroke });
+    setInteraction(null);
+    showToast('Path layer added', 'success');
+  }, [setInteraction, showToast, vectorStyleFromToolOptions]);
+
+  // Switching tools or documents abandons an unfinished path rather than leaving
+  // stale anchors floating over unrelated pixels (the magnetic-lasso precedent).
+  useEffect(() => {
+    if (activeTool === 'pen' && document) {
+      return;
+    }
+
+    setInteraction((current) => (current?.type === 'pen' ? null : current));
+  }, [activeTool, document?.id, setInteraction]);
+
+  useEffect(() => {
+    if (activeTool === 'shape' && document) {
+      return;
+    }
+
+    setInteraction((current) => (current?.type === 'shape' ? null : current));
+  }, [activeTool, document?.id, setInteraction]);
+
   const runPicker = useCallback(
     (docPoint: LocalPoint, background: boolean) => {
       const compositor = compositorRef.current;
@@ -3005,6 +3098,45 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
 
+    if (activeTool === 'shape') {
+      const rect = normalizedRect(docPoint, docPoint, event.shiftKey, event.altKey);
+      setInteraction({
+        type: 'shape',
+        pointerId: event.pointerId,
+        start: docPoint,
+        current: docPoint,
+        rect,
+      });
+      event.currentTarget.setPointerCapture(event.pointerId);
+      event.preventDefault();
+      return;
+    }
+
+    if (activeTool === 'pen') {
+      const existing = interaction?.type === 'pen' ? interaction : null;
+      const first = existing?.anchors[0] ?? null;
+
+      // Clicking back onto the first anchor closes the subpath and commits it,
+      // the magnetic-lasso closing-target precedent (4 px in document space).
+      if (existing && first && existing.anchors.length >= 2 && penAnchorsClose(first, docPoint)) {
+        commitPenPath({ ...existing, closed: true });
+        event.preventDefault();
+        return;
+      }
+
+      const anchors: PenDraftAnchor[] = [...(existing?.anchors ?? []), { x: docPoint.x, y: docPoint.y }];
+      setInteraction({
+        type: 'pen',
+        anchors,
+        closed: false,
+        cursor: docPoint,
+        drag: { pointerId: event.pointerId, anchorIndex: anchors.length - 1 },
+      });
+      event.currentTarget.setPointerCapture(event.pointerId);
+      event.preventDefault();
+      return;
+    }
+
     if (activeTool === 'zoom') {
       const nextZoom = viewport.zoom * (event.altKey ? 1 / 1.25 : 1.25);
       zoomAtPoint(point.x, point.y, nextZoom);
@@ -3523,6 +3655,38 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
 
+    if (interaction?.type === 'shape' && interaction.pointerId === event.pointerId) {
+      setInteraction({
+        ...interaction,
+        current: docPoint,
+        rect: normalizedRect(interaction.start, docPoint, event.shiftKey, event.altKey),
+      });
+      event.preventDefault();
+      return;
+    }
+
+    if (interaction?.type === 'pen') {
+      // Dragging off the anchor just placed pulls symmetric handles through it,
+      // turning a corner point into a smooth one. Releasing without moving leaves
+      // the corner alone.
+      if (interaction.drag?.pointerId === event.pointerId) {
+        const index = interaction.drag.anchorIndex;
+        const anchor = interaction.anchors[index];
+
+        if (anchor) {
+          const anchors = [...interaction.anchors];
+          anchors[index] = penAnchorWithSymmetricHandles(anchor, docPoint);
+          setInteraction({ ...interaction, anchors, cursor: docPoint });
+          event.preventDefault();
+          return;
+        }
+      }
+
+      setInteraction({ ...interaction, cursor: docPoint });
+      event.preventDefault();
+      return;
+    }
+
     if (interaction?.type === 'gradient') {
       setInteraction({ ...interaction, current: docPoint });
       event.preventDefault();
@@ -3713,6 +3877,16 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       setInteraction(null);
+    } else if (interaction?.type === 'shape') {
+      if (!cancelled) {
+        commitShapeLayer(interaction.rect);
+      }
+
+      setInteraction(null);
+    } else if (interaction?.type === 'pen') {
+      // The pen gesture survives pointerup: only the handle drag ends here, so the
+      // next click keeps extending the same path.
+      setInteraction(cancelled ? null : { ...interaction, drag: undefined });
     } else if (interaction?.type === 'gradient') {
       commitGradient({ start: interaction.start, end: interaction.current });
       setInteraction(null);
@@ -3818,6 +3992,39 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           event.preventDefault();
           return;
         }
+      }
+
+      // Pen keys mirror the magnetic lasso: Escape abandons, Enter commits what is
+      // there, Backspace pops the last anchor (and abandons at the last one).
+      if (interaction?.type === 'pen') {
+        if (event.key === 'Escape') {
+          setInteraction(null);
+          event.preventDefault();
+          return;
+        }
+
+        if (event.key === 'Enter') {
+          commitPenPath(interaction);
+          event.preventDefault();
+          return;
+        }
+
+        if (event.key === 'Backspace' || event.key === 'Delete') {
+          if (interaction.anchors.length <= 1) {
+            setInteraction(null);
+          } else {
+            setInteraction({ ...interaction, anchors: interaction.anchors.slice(0, -1), drag: undefined });
+          }
+
+          event.preventDefault();
+          return;
+        }
+      }
+
+      if (event.key === 'Escape' && interaction?.type === 'shape') {
+        setInteraction(null);
+        event.preventDefault();
+        return;
       }
 
       if (event.key === 'Escape' && (interaction?.type === 'crop' || interaction?.type === 'transform' || interaction?.type === 'lasso')) {
@@ -3955,7 +4162,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
               ? 'cursor-zoom-tool'
               : activeTool === 'picker'
                 ? 'cursor-picker-tool'
-                : activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' || activeTool === 'clone' || activeTool === 'heal' || activeTool === 'dodgeBurn' || activeTool === 'sponge' || activeTool === 'blurSharpen' || activeTool === 'smudge' || activeTool === 'liquify' || activeTool === 'marquee' || activeTool === 'lasso' || activeTool === 'magneticLasso' || activeTool === 'wand' || activeTool === 'crop' || activeTool === 'gradient' || activeTool === 'bucket'
+                : activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' || activeTool === 'clone' || activeTool === 'heal' || activeTool === 'dodgeBurn' || activeTool === 'sponge' || activeTool === 'blurSharpen' || activeTool === 'smudge' || activeTool === 'liquify' || activeTool === 'marquee' || activeTool === 'lasso' || activeTool === 'magneticLasso' || activeTool === 'wand' || activeTool === 'crop' || activeTool === 'gradient' || activeTool === 'bucket' || activeTool === 'pen' || activeTool === 'shape'
                   ? 'cursor-crosshair'
                   : 'cursor-default';
   const clearPointerCursor = useCallback(() => {

@@ -16,6 +16,26 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Added
 
+- **Shape tool** — a new tool on **Shift+P** that draws rectangles, ellipses, lines, and regular
+  polygons (3–12 sides) as **live vector layers**. One drag creates the layer; **Shift** constrains
+  to a square or circle and **Alt** draws from the centre, matching the Marquee. A new shape is
+  fill-only by default — the fill takes the **foreground** swatch and, when you turn stroke on, the
+  outline takes the **background** swatch, both captured at creation and editable afterwards. The
+  geometry stays editable: the layer is a normal raster layer with a vector sidecar, so it composites,
+  masks, clips, and warps through the perspective transform exactly like any other layer, and it is
+  re-rendered from the geometry on every edit rather than baked. The Inspector gains a **Shape layer**
+  section with fill and stroke toggles, colour swatches, and stroke width.
+- **Pen tool** — a new tool on **P** that draws bezier paths. Click to drop a corner anchor, drag to
+  pull symmetric handles for a smooth one, and click the first anchor again to close the subpath.
+  **Enter** commits the path as a new **Path layer**, **Backspace** removes the last anchor, and
+  **Escape** cancels — the same keys the Magnetic Lasso uses. The path preview shows anchors and
+  handle arms as you work; with the Pen selected over an existing shape or path layer, that layer's
+  outline and anchors are shown for orientation. An open path is always stroked so it is visible.
+- **Vector layer commands** — **Layer ▸ Vector ▸ Vector Path to Selection** converts a shape or path
+  layer's rendered coverage into a live selection (it works on locked layers, like Text to Selection),
+  and **Rasterize Vector Layer** drops the geometry and keeps the pixels. Both are also on the Layers
+  panel context menu and in the Inspector's vector section, and both are one undoable step —
+  rasterizing is reversible, and Undo restores the editable geometry.
 - **Magnetic Lasso (Intelligent Scissors)** — a new selection tool on **Shift+W** that snaps its boundary to
   image edges. Click to drop anchors and the segment between them follows the least-cost path through a
   GIMP-pinned edge-cost field (gradient weight 0.8, direction weight 0.2, inverted gradient magnitude);

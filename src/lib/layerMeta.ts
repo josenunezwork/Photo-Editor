@@ -5,6 +5,7 @@ import {
   type PassThroughGroupIsolationReason,
 } from '@/engine/groupCompositing';
 import type { Layer, LayerColorLabel } from '@/model/Layer';
+import { vectorLayerKindLabel } from '@/lib/vectorLayer';
 
 const colorLabelNames: Record<LayerColorLabel, string> = {
   none: 'None',
@@ -27,7 +28,7 @@ const passThroughIsolationReasonText: Record<PassThroughGroupIsolationReason, st
 type LayerMeta = Pick<Layer, 'adjustmentScope' | 'blendMode' | 'clipToBelow' | 'colorLabel' | 'effects' | 'hasMask' | 'maskEnabled' | 'offset' | 'opacity' | 'rotation' | 'styles' | 'type'>;
 type LayerStatusMeta = Pick<
   Layer,
-  'adjustmentScope' | 'blendMode' | 'clipToBelow' | 'colorLabel' | 'effects' | 'hasMask' | 'maskEnabled' | 'name' | 'offset' | 'opacity' | 'rotation' | 'size' | 'styles' | 'text' | 'type' | 'visible' | 'locked'
+  'adjustmentScope' | 'blendMode' | 'clipToBelow' | 'colorLabel' | 'effects' | 'hasMask' | 'maskEnabled' | 'name' | 'offset' | 'opacity' | 'rotation' | 'size' | 'styles' | 'text' | 'type' | 'vector' | 'visible' | 'locked'
 >;
 type NamedLayerMeta = Pick<Layer, 'name'> & LayerMeta;
 type LayerTargetMeta = Pick<Layer, 'name' | 'type'>;
@@ -426,9 +427,13 @@ export function layerRowMetaText(layer: LayerMeta, groupChildCount?: number): st
   return parts.join(' · ');
 }
 
-function layerTypeLabel(layer: Pick<LayerStatusMeta, 'text' | 'type'>): string {
+function layerTypeLabel(layer: Pick<LayerStatusMeta, 'text' | 'type' | 'vector'>): string {
   if (layer.text) {
     return 'Text layer';
+  }
+
+  if (layer.vector) {
+    return vectorLayerKindLabel(layer.vector);
   }
 
   if (layer.type === 'group') {

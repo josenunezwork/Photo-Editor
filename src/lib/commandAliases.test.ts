@@ -523,3 +523,25 @@ describe('whole-layer algorithm op aliases', () => {
     expect(titles).toContain('Edge-Preserving Smooth (Anisotropic)');
   });
 });
+
+describe('vector command aliases', () => {
+  it('routes pen and bezier vocabulary to both vector tools', () => {
+    for (const title of ['Pen', 'Shape']) {
+      const keywords = commandAliasKeywords(title);
+      expect(keywords, title).toContain('bezier');
+      expect(keywords, title).toContain('vector');
+      expect(keywords, title).toContain('path');
+    }
+
+    expect(commandAliasKeywords('Shape')).toContain('rectangle');
+    expect(commandAliasKeywords('Shape')).toContain('ellipse');
+    expect(commandAliasKeywords('Shape')).toContain('polygon');
+  });
+
+  it('routes the vector layer commands to the same vocabulary', () => {
+    expect(commandAliasKeywords('Rasterize Vector Layer')).toContain('vector');
+    expect(commandAliasKeywords('Rasterize Vector Layer')).toContain('bake');
+    expect(commandAliasKeywords('Vector Path to Selection')).toContain('bezier');
+    expect(commandAliasKeywords('Vector Path to Selection')).toContain('selection');
+  });
+});

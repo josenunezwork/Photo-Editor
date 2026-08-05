@@ -108,6 +108,8 @@ export const TOOL_SHORTCUTS: Record<ToolId, string> = {
   smudge: 'U',
   liquify: 'Shift+L',
   text: 'T',
+  pen: 'P',
+  shape: 'Shift+P',
   picker: 'I',
   zoom: 'Z',
   hand: 'H',
@@ -168,6 +170,8 @@ export const TOOL_LABELS: Record<ToolId, string> = {
   smudge: 'Smudge',
   liquify: 'Liquify',
   text: 'Text',
+  pen: 'Pen',
+  shape: 'Shape',
   picker: 'Color Picker',
   zoom: 'Zoom',
   hand: 'Hand',
@@ -299,6 +303,8 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Smudge', shortcut: TOOL_SHORTCUTS.smudge },
       { action: 'Liquify', shortcut: TOOL_SHORTCUTS.liquify },
       { action: 'Text', shortcut: TOOL_SHORTCUTS.text },
+      { action: 'Pen', shortcut: TOOL_SHORTCUTS.pen },
+      { action: 'Shape', shortcut: TOOL_SHORTCUTS.shape },
       { action: 'Color picker', shortcut: TOOL_SHORTCUTS.picker },
       { action: 'Zoom', shortcut: TOOL_SHORTCUTS.zoom },
       { action: 'Hand', shortcut: TOOL_SHORTCUTS.hand },
@@ -904,6 +910,9 @@ export function toolForKey(key: string, shiftKey: boolean, activeTool: ToolId): 
   if (key === 'j' && !shiftKey) return 'heal';
   if (key === 'o') return shiftKey ? 'sponge' : 'dodgeBurn';
   if (key === 'u') return shiftKey ? 'blurSharpen' : 'smudge';
+  // Cmd/Ctrl+Shift+P (Project Hub) is claimed by the command branch above, so
+  // the bare and Shift chords are free for the vector pair.
+  if (key === 'p') return shiftKey ? 'shape' : 'pen';
   if (key === 'i') return 'picker';
   if (key === 'z') return 'zoom';
   if (key === 'h') return 'hand';
