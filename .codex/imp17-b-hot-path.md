@@ -43,4 +43,82 @@ broadly; additive edits in shared files only.
    path is blocked by `assertHistoryTransactionIdle`).
 
 ## DEVIATIONS
-(record here)
+
+> **DEVIATION (implementation, 2026-08-05): every brief anchor drifted; all findings still
+> hold.** Re-verified against `4bf55bf`. Line drift only, no semantic drift:
+> `Compositor.bumpLayerSourceRevision` 2332 → 2374; `OpExecutor.invalidateLayer` 194-203 → 199-208;
+> `runPicker` `useCanvasInteraction.ts:2046` → `src/ui/canvas/hooks/useCanvasInteraction.ts:2434`
+> (the file moved to `hooks/` at some point before this round — the brief's path is stale);
+> `MenuBar.tsx:342` → `:366`; `ToolOptionsBar.tsx:95` → `:101`; `previewDocument` move-drag
+> `:2937` → `:3538`; `getBoundingClientRect` `:209-212` → `:241`; LayersPanel eager context-menu
+> prop `:2350` → `:2373`; `Document.ts:394` `childrenByParent` → `:399`; `history.ts:293-297` →
+> `:288-311`. Menu-leaf and palette-command counts were not re-counted; the brief's ~254/~330 are
+> quoted as approximations throughout.
+
+> **DEVIATION (implementation, 2026-08-05): the MenuBar memo dependency list is 192 names, and
+> it was derived mechanically, not by reading.** A hand audit over ~40 pieces of local state was
+> the wrong frame — the menu literal captures 192 distinct component-scope bindings, including 20
+> helper closures. Rather than hand-list them, the entire helper block (`addEffectItem` through
+> `paletteDisabledReason`) moved *inside* the memo callback, so the only free variables the body
+> can capture are component-scope bindings; those were extracted by parsing the file, then
+> cross-checked against a naive word-boundary grep (a strict superset). The grep found exactly
+> three extra names — `fill`, `setExperienceMode`, `zoom` — each verified a false positive (a
+> string literal and two property accesses on `getState()`).
+>
+> A first pass **missed one dependency**, `sampleTourItems`: the extractor treated the `.` of a
+> `...spread` as property access. This is precisely the failure mode the work order flagged, and
+> it is why the audit now ships as a test — `src/ui/layout/MenuBar.memoDeps.test.ts` re-derives
+> the captured bindings from the source and fails if any is absent from the dependency array,
+> with a negative control proving it fails closed.
+>
+> Eight derived `…ActionMeta` values had to be memoized first (`effectComparisonMeta`,
+> `mergeDownMeta`, `stampVisibleMeta`, `mergeSelectionIds`, `exposureFusionMeta`,
+> `focusStackMeta`, `collapseAllGroupsMeta`, `expandAllGroupsMeta`): each returned a fresh object
+> per render and would have defeated the memo outright. `changeExperienceMode` and
+> `openAutomationPanel` are also called from the JSX, so they stayed outside as `useCallback`s.
+> The two View-menu zoom steps were changed to read the live zoom from the store at click time
+> rather than closing over the render-time value — otherwise item 3's narrowing would have put
+> `zoom` in the dep list and rebuilt 254 leaves per zoom step.
+
+> **DEVIATION (implementation, 2026-08-05): `previewDocument` coalescing needed three entry
+> points, not one, and one edit lands next to Lane C's surface.** A single rAF wrapper is unsafe:
+> `endPointer` reads `useEditorStore.getState().document` back out to build the move commit, and
+> the terminal restore publishes (cancel, escape, unchanged-drag exits) must drop any pending
+> frame or a stale preview lands on top of the restored document. Shipped
+> `schedulePreviewDocument` (merging, per-pointermove only, 3 sites),
+> `publishPreviewDocument` (immediate + cancels pending, 8 sites), and `flushPreviewDocument`
+> (synchronous settle), with the flush called at the top of `endPointer`. That flush call sits in
+> the same function as Lane C's move commit site, though it touches none of the `8 * 2` estimator
+> expressions — flagged for merge.
+>
+> **IMP16 D's transform corner/edge submodes are INCLUDED**: they publish through the same
+> `quadPreviewDocument` path per pointermove (`:3672`), so scheduling them was a drop-in.
+
+> **DEVIATION (implementation, 2026-08-05): the rect cache has a one-frame expiry on top of the
+> ResizeObserver.** A ResizeObserver fires after layout, asynchronously, so an event-driven cache
+> can serve a stale origin for the events in the frame a layout change lands. The cache
+> invalidates on the container's ResizeObserver, on window `resize`, and on capture-phase
+> `scroll`, and additionally expires after one animation frame — which makes it a per-frame
+> coalescer of `getBoundingClientRect` and nothing more, so anything the first three miss
+> self-corrects on the next frame.
+
+> **DEVIATION (implementation, 2026-08-05): the `effectsHash` half of rider 7 was dropped.**
+> `effectsHash` is called from `OpExecutor.applyLayerEffects` on the *filtered* `enabled` array,
+> which is freshly allocated per call, so a reference-keyed memo cannot hit; the only guards that
+> work key off the `layerCache` entry itself, which the shared-file contract assigns to Lane C.
+> Not worth a boundary crossing for a `stableParamHash` over a handful of nodes. The
+> `groupEffectSourceKey` half shipped (parent-index map, replacing a `find`-per-ancestor walk).
+
+> **DEVIATION (implementation, 2026-08-05): `redoCommand` returns its retired commands rather
+> than disposing them, and the release is one addition in `editorStore.ts`.** Disposing inline
+> would contradict `HistoryPushPlan`'s documented contract (`history.ts:134-139`): a resource
+> disposer can free a GPU snapshot and then throw, so it must never run while the old timeline is
+> still publicly reachable. `redoCommand` now returns `retiredCommands` (additive field, filtered
+> through `uniqueDetachedCommands`), and the store's `redo` releases them in its `finally` after
+> publication via the existing `disposeCommandsThatRemainDetached`, which re-checks reachability
+> before each disposer. `src/state/editorStore.ts` is outside the owned surface — flagged.
+
+> **DEVIATION (implementation, 2026-08-05): the eyedropper's non-merged (single-layer) path was
+> left alone.** `readLayerPixelsSrgb` has the same full-readback shape, but there is no
+> layer-scoped equivalent of `captureCompositeRectSample` to switch it to; adding one is a
+> Compositor change outside this lane's scope. Follow-up, not half-landed here.
