@@ -83,6 +83,15 @@ import { projectFileNamePreview } from '@/lib/project/gimpshop';
 import { recentFilesClearSummary } from '@/lib/recent';
 import { savedPaletteCssTokensText } from '@/lib/savedColors';
 import { type SelectionAdjustKind } from '@/lib/selectionAdjust';
+import {
+  clampColorRangeFeather,
+  clampColorRangeThreshold,
+  colorRangeReference,
+  type ColorRangeSettings,
+} from '@/lib/colorRange';
+import { selectByColor } from '@/tools/select/fuzzy';
+import { applyFeatherRadius, type Selection, type SelectionBounds } from '@/model/Selection';
+import type { PixelBuffer } from '@/lib/export/encode';
 import { selectionStatusCopyText } from '@/lib/selectionHud';
 import { stampVisibleActionMeta } from '@/lib/stampVisible';
 import { textLayerClipboardPayload, type TextLayerClipboardFormat } from '@/lib/textCss';
@@ -110,6 +119,7 @@ import { SizeOnlyDialog } from '@/ui/dialogs/SizeOnlyDialog';
 import { NewGuideDialog } from '@/ui/dialogs/NewGuideDialog';
 import { RecentFilesDialog } from '@/ui/dialogs/RecentFilesDialog';
 import { SelectionAdjustDialog } from '@/ui/dialogs/SelectionAdjustDialog';
+import { ColorRangeDialog } from '@/ui/dialogs/ColorRangeDialog';
 import { normalizeLayerOperationIds, useEditorStore, type LayerAlignKind, type LayerAlignTarget, type LayerAnchor, type PanelId } from '@/state/editorStore';
 import type { CanvasAnchor, LayerFill, MaskFill, NewDocumentFill, ToolId } from '@/model/EditorValueTypes';
 import { openProjectHub } from '@/lib/projectHub';
@@ -176,6 +186,15 @@ const layerAnchorItems: Array<{ anchor: LayerAnchor; label: string }> = [
   { anchor: 'bottom-right', label: 'Bottom Right' },
 ];
 
+const DEFAULT_COLOR_RANGE_SETTINGS: ColorRangeSettings = {
+  antialias: true,
+  color: '#808080',
+  criterion: 'composite',
+  feather: 0,
+  mode: 'replace',
+  threshold: 15,
+};
+
 const selectionAdjustDefaults: Record<SelectionAdjustKind, number> = {
   feather: 12,
   grow: 8,
@@ -185,6 +204,9 @@ const selectionAdjustDefaults: Record<SelectionAdjustKind, number> = {
 
 // Content-Aware Fill / Smooth Fill have a dedicated paletteDisabledReason branch
 // (they also require a raster layer), so they are intentionally not in this set.
+/** Live-preview debounce; a full-document by-colour scan is CPU work. */
+const COLOR_RANGE_PREVIEW_DEBOUNCE_MS = 150;
+
 const selectionRequiredPaletteCommands = new Set(['Crop to Selection', 'Feather', 'Grow', 'Shrink', 'Border']);
 const visibleDialogCommandTitles = new Set([
   'About GIMPshop Web',
@@ -519,6 +541,11 @@ export function MenuBar() {
   const [textLayerLineHeight, setTextLayerLineHeight] = useState(1.25);
   const [textLayerColor, setTextLayerColor] = useState('#f2f2f4');
   const [saveAsName, setSaveAsName] = useState('Untitled.gimpshop');
+  const [colorRangeDialogOpen, setColorRangeDialogOpen] = useState(false);
+  const [colorRangeSettings, setColorRangeSettings] = useState<ColorRangeSettings>(DEFAULT_COLOR_RANGE_SETTINGS);
+  const [colorRangePreviewBounds, setColorRangePreviewBounds] = useState<SelectionBounds | null>(null);
+  // One composite readback per dialog session; parameter tweaks reuse it.
+  const colorRangePixelsRef = useRef<PixelBuffer | null>(null);
   const [selectionAdjustDialogOpen, setSelectionAdjustDialogOpen] = useState(false);
   const [selectionAdjustKind, setSelectionAdjustKind] = useState<SelectionAdjustKind>('feather');
   const [selectionAdjustRadius, setSelectionAdjustRadius] = useState(12);
@@ -1039,6 +1066,90 @@ export function MenuBar() {
       setCasWidth(Math.max(1, Math.round(nextHeight * casAspectRatio)));
     }
   }, [casAspectLocked, casAspectRatio]);
+
+  const openColorRangeDialog = useCallback(() => {
+    const state = useEditorStore.getState();
+
+    if (!state.document) {
+      return;
+    }
+
+    colorRangePixelsRef.current = null;
+    setColorRangePreviewBounds(null);
+    setColorRangeSettings({
+      antialias: state.toolOptions.wandAntialias,
+      color: state.foregroundColor,
+      criterion: state.toolOptions.wandCriterion,
+      feather: state.toolOptions.featherRadius,
+      mode: state.toolOptions.selectionMode,
+      threshold: state.toolOptions.wandThreshold,
+    });
+    setColorRangeDialogOpen(true);
+  }, []);
+
+  /**
+   * Runs the same `selectByColor` the wand's global mode uses, against an
+   * explicit reference colour rather than a clicked pixel (GIMP_ALGORITHMS.md
+   * §5.4). Pure: it produces a Selection and touches neither the document nor
+   * History.
+   */
+  const computeColorRangeSelection = useCallback((settings: ColorRangeSettings): Selection | null => {
+    if (!useEditorStore.getState().document) {
+      return null;
+    }
+
+    const pixels = colorRangePixelsRef.current ?? actions?.sampleMergedPixels() ?? null;
+
+    if (!pixels) {
+      return null;
+    }
+
+    colorRangePixelsRef.current = pixels;
+    const selection = selectByColor(pixels, colorRangeReference(settings.color), {
+      antialias: settings.antialias,
+      criterion: settings.criterion,
+      threshold: clampColorRangeThreshold(settings.threshold),
+    });
+
+    return applyFeatherRadius(selection, clampColorRangeFeather(settings.feather), true);
+  }, [actions]);
+
+  // Live preview on the canvas' private overlay channel. Presentation only —
+  // document.selection and History move exactly once, at submit.
+  useEffect(() => {
+    if (!colorRangeDialogOpen) {
+      actions?.previewSelectionOverlay(null);
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      const selection = computeColorRangeSelection(colorRangeSettings);
+      actions?.previewSelectionOverlay(selection);
+      setColorRangePreviewBounds(selection?.bounds ?? null);
+    }, COLOR_RANGE_PREVIEW_DEBOUNCE_MS);
+
+    return () => window.clearTimeout(timer);
+  }, [actions, colorRangeDialogOpen, colorRangeSettings, computeColorRangeSelection]);
+
+  useEffect(() => () => {
+    colorRangePixelsRef.current = null;
+  }, []);
+
+  const updateColorRangeSettings = useCallback((patch: Partial<ColorRangeSettings>) => {
+    setColorRangeSettings((current) => ({ ...current, ...patch }));
+  }, []);
+
+  const submitColorRange = useCallback(() => {
+    const selection = computeColorRangeSelection(colorRangeSettings);
+
+    if (selection) {
+      useEditorStore.getState().applySelection(selection, colorRangeSettings.mode, 'Color range select');
+    } else {
+      actions?.showToast('Color Range needs a rendered document to sample.', 'error');
+    }
+
+    setColorRangeDialogOpen(false);
+  }, [actions, colorRangeSettings, computeColorRangeSelection]);
 
   const openSelectionAdjustDialog = useCallback((kind: SelectionAdjustKind) => {
     if (!useEditorStore.getState().document?.selection?.bounds) {
@@ -2770,6 +2881,13 @@ export function MenuBar() {
         { label: 'All', shortcut: SHORTCUTS.selectAll, disabled: !hasDocument, onSelect: selectAll },
         { label: 'None', shortcut: SHORTCUTS.selectNone, disabled: !hasDocument, onSelect: selectNone },
         { label: 'Invert', shortcut: SHORTCUTS.selectInvert, disabled: !hasDocument, onSelect: invertSelection },
+        {
+          label: 'Color Range…',
+          opensDialog: true,
+          disabled: !hasDocument,
+          disabledReason: 'Open or create a document before selecting a color range',
+          onSelect: openColorRangeDialog,
+        },
         { label: '-' },
         { label: 'Feather…', opensDialog: true, disabled: !hasSelection, onSelect: () => openSelectionAdjustDialog('feather') },
         { label: 'Grow…', opensDialog: true, disabled: !hasSelection, onSelect: () => openSelectionAdjustDialog('grow') },
@@ -3518,6 +3636,16 @@ export function MenuBar() {
         open={newGuideDialogOpen}
         orientation={newGuideOrientation}
         position={newGuidePosition}
+      />
+      <ColorRangeDialog
+        documentHeight={document?.height ?? null}
+        documentWidth={document?.width ?? null}
+        onOpenChange={setColorRangeDialogOpen}
+        onSettingsChange={updateColorRangeSettings}
+        onSubmit={submitColorRange}
+        open={colorRangeDialogOpen}
+        previewBounds={colorRangePreviewBounds}
+        settings={colorRangeSettings}
       />
       <SelectionAdjustDialog
         documentHeight={document?.height ?? null}

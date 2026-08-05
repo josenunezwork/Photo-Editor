@@ -213,7 +213,7 @@ export function fuzzySelect(
     // but were never marked seen, so they re-enqueue their own neighbours unboundedly until the queue
     // overflows. Marking on rejection bounds every pixel to a single visit.
     const seedValue = selectValue(
-      pixelDifference(source.data, seedBase, point * 4, options.criterion),
+      pixelDifference(source.data, seedBase, source.data, point * 4, options.criterion),
       threshold,
       options.antialias,
     );
@@ -234,7 +234,7 @@ export function fuzzySelect(
         break;
       }
 
-      const value = selectValue(pixelDifference(source.data, seedBase, index * 4, options.criterion), threshold, options.antialias);
+      const value = selectValue(pixelDifference(source.data, seedBase, source.data, index * 4, options.criterion), threshold, options.antialias);
 
       if (value <= 0) {
         break;
@@ -256,7 +256,7 @@ export function fuzzySelect(
         break;
       }
 
-      const value = selectValue(pixelDifference(source.data, seedBase, index * 4, options.criterion), threshold, options.antialias);
+      const value = selectValue(pixelDifference(source.data, seedBase, source.data, index * 4, options.criterion), threshold, options.antialias);
 
       if (value <= 0) {
         break;
@@ -290,13 +290,46 @@ export function fuzzySelect(
   return createSelectionFromMask(width, height, mask);
 }
 
-export function selectByColor(source: PixelBuffer, referenceIndex: number, options: Omit<FuzzySelectOptions, 'diagonal'>): Selection {
+/** Explicit 8-bit sRGB reference for Select by Color; alpha defaults to opaque. */
+export interface ReferenceColor {
+  r: number;
+  g: number;
+  b: number;
+  a?: number;
+}
+
+/**
+ * A reference *pixel index* (what the wand's non-contiguous mode has) or a
+ * reference *color* (what a Color Range dialog has). GIMP's own
+ * `gimp_pickable_contiguous_region_by_color` takes a colour — the seed location
+ * is only ever a convenience. See GIMP_ALGORITHMS.md §5.4.
+ */
+export type SelectByColorReference = number | ReferenceColor;
+
+function referenceBytes(color: ReferenceColor): Uint8Array {
+  const byte = (value: number) => Math.min(255, Math.max(0, Math.round(Number.isFinite(value) ? value : 0)));
+  return Uint8Array.of(byte(color.r), byte(color.g), byte(color.b), byte(color.a ?? 255));
+}
+
+export function selectByColor(
+  source: PixelBuffer,
+  reference: SelectByColorReference,
+  options: Omit<FuzzySelectOptions, 'diagonal'>,
+): Selection {
   const threshold = Math.min(1, Math.max(0, options.threshold / 255)) + 0.0001;
   const mask = new Float32Array(source.width * source.height);
-  const ref = Math.min(source.width * source.height - 1, Math.max(0, referenceIndex)) * 4;
+  const explicit = typeof reference === 'number' ? null : referenceBytes(reference);
+  const referenceData = explicit ?? source.data;
+  const referenceBase = explicit
+    ? 0
+    : Math.min(source.width * source.height - 1, Math.max(0, reference as number)) * 4;
 
   for (let index = 0; index < mask.length; index += 1) {
-    mask[index] = selectValue(pixelDifference(source.data, ref, index * 4, options.criterion), threshold, options.antialias);
+    mask[index] = selectValue(
+      pixelDifference(referenceData, referenceBase, source.data, index * 4, options.criterion),
+      threshold,
+      options.antialias,
+    );
   }
 
   return createSelectionFromMask(source.width, source.height, mask);
@@ -316,25 +349,36 @@ function selectValue(diff: number, threshold: number, antialias: boolean): numbe
   return diff > threshold ? 0 : 1;
 }
 
-function pixelDifference(data: Uint8Array | Uint8ClampedArray, a: number, b: number, criterion: SelectCriterion): number {
+/**
+ * Chebyshev difference between a reference sample and a candidate sample. The
+ * two buffers are separate so an explicit reference colour and a reference
+ * pixel index run through exactly the same metric (GIMP_ALGORITHMS.md §5.1).
+ */
+function pixelDifference(
+  referenceData: Uint8Array | Uint8ClampedArray,
+  a: number,
+  data: Uint8Array | Uint8ClampedArray,
+  b: number,
+  criterion: SelectCriterion,
+): number {
   if (criterion === 'red') {
-    return Math.abs(channel(data, a) - channel(data, b));
+    return Math.abs(channel(referenceData, a) - channel(data, b));
   }
 
   if (criterion === 'green') {
-    return Math.abs(channel(data, a + 1) - channel(data, b + 1));
+    return Math.abs(channel(referenceData, a + 1) - channel(data, b + 1));
   }
 
   if (criterion === 'blue') {
-    return Math.abs(channel(data, a + 2) - channel(data, b + 2));
+    return Math.abs(channel(referenceData, a + 2) - channel(data, b + 2));
   }
 
   if (criterion === 'alpha') {
-    return Math.abs(channel(data, a + 3) - channel(data, b + 3));
+    return Math.abs(channel(referenceData, a + 3) - channel(data, b + 3));
   }
 
   if (criterion === 'hue' || criterion === 'saturation' || criterion === 'value') {
-    const hsvA = rgbToHsv(channel(data, a), channel(data, a + 1), channel(data, a + 2));
+    const hsvA = rgbToHsv(channel(referenceData, a), channel(referenceData, a + 1), channel(referenceData, a + 2));
     const hsvB = rgbToHsv(channel(data, b), channel(data, b + 1), channel(data, b + 2));
 
     if (criterion === 'hue') {
@@ -354,9 +398,9 @@ function pixelDifference(data: Uint8Array | Uint8ClampedArray, a: number, b: num
   }
 
   return Math.max(
-    Math.abs(channel(data, a) - channel(data, b)),
-    Math.abs(channel(data, a + 1) - channel(data, b + 1)),
-    Math.abs(channel(data, a + 2) - channel(data, b + 2)),
+    Math.abs(channel(referenceData, a) - channel(data, b)),
+    Math.abs(channel(referenceData, a + 1) - channel(data, b + 1)),
+    Math.abs(channel(referenceData, a + 2) - channel(data, b + 2)),
   );
 }
 
