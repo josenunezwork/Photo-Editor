@@ -53,17 +53,21 @@ export default defineConfig({
       url: `http://127.0.0.1:${port.toString()}`,
     },
     {
-      command: [
-        'VITE_HOSTED_ACCESS_ENABLED=true',
-        'VITE_SUPABASE_URL=https://abcdefghijklmnopqrst.supabase.co',
-        'VITE_SUPABASE_ANON_KEY=hosted-browser-test-public-key',
-        'VITE_TURNSTILE_SITE_KEY=1x00000000000000000000AA',
-        'VITE_SUPPORT_EMAIL=support@example.com',
-        'VITE_PRIVACY_URL=https://example.com/privacy',
-        'VITE_TERMS_URL=https://example.com/terms',
-        'npm run dev -- --host 127.0.0.1',
-        `--port ${hostedPort.toString()} --strictPort`,
-      ].join(' '),
+      // Keep the command a plain `npm run dev -- …` line: the POSIX `VAR=x cmd`
+      // prefix this used to carry is shell syntax cmd.exe does not understand,
+      // so the hosted server never started on Windows. Playwright's first-class
+      // `env` is shell-agnostic and merges over process.env, and the args after
+      // `--` still forward through npm to vite.
+      command: `npm run dev -- --host 127.0.0.1 --port ${hostedPort.toString()} --strictPort`,
+      env: {
+        VITE_HOSTED_ACCESS_ENABLED: 'true',
+        VITE_SUPABASE_URL: 'https://abcdefghijklmnopqrst.supabase.co',
+        VITE_SUPABASE_ANON_KEY: 'hosted-browser-test-public-key',
+        VITE_TURNSTILE_SITE_KEY: '1x00000000000000000000AA',
+        VITE_SUPPORT_EMAIL: 'support@example.com',
+        VITE_PRIVACY_URL: 'https://example.com/privacy',
+        VITE_TERMS_URL: 'https://example.com/terms',
+      },
       reuseExistingServer: !process.env.CI,
       timeout: 120_000,
       url: `http://127.0.0.1:${hostedPort.toString()}`,

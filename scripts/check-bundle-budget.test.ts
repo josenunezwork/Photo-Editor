@@ -7,14 +7,18 @@ import {
   BOOT_GZIP_BUDGET_BYTES,
   ENTRY_FORBIDDEN_SOURCE_PREFIXES,
   ENTRY_GZIP_BUDGET_BYTES,
+  PRECACHE_ON_DEMAND_EXTENSIONS,
+  PRECACHE_ON_DEMAND_PATH_SEGMENTS,
   RAW_WASM_GZIP_BUDGET_BYTES,
   RAW_WASM_RAW_BUDGET_BYTES,
   TOTAL_JS_GZIP_BUDGET_BYTES,
   TOTAL_WASM_GZIP_BUDGET_BYTES,
   TOTAL_WASM_RAW_BUDGET_BYTES,
   evaluateBundleBudget,
+  evaluatePrecacheManifest,
   evaluateWasmBudget,
   isRawDecoderWasmPath,
+  type PrecachePolicy,
   type WasmBudget,
   type WasmReport,
 } from './check-bundle-budget';
@@ -297,5 +301,97 @@ describe('evaluateWasmBudget', () => {
       'litert-wasm/litert_wasm_jspi_internal.wasm',
       'litert-wasm/litert_wasm_threaded_internal.wasm',
     ]);
+  });
+});
+
+const precachePolicy: PrecachePolicy = {
+  onDemandPathSegments: PRECACHE_ON_DEMAND_PATH_SEGMENTS,
+  onDemandExtensions: PRECACHE_ON_DEMAND_EXTENSIONS,
+};
+
+const cleanPrecache = ['./', './index.html', './assets/index-abc.js', './assets/index-abc.css'];
+
+describe('evaluatePrecacheManifest', () => {
+  it('passes a standalone manifest that warms only the shell and app assets', () => {
+    expect(
+      evaluatePrecacheManifest({ offlineArtifact: true, urls: cleanPrecache }, precachePolicy),
+    ).toEqual([]);
+  });
+
+  it('fails when the LiteRT runtime is warmed at install time', () => {
+    const errors = evaluatePrecacheManifest(
+      {
+        offlineArtifact: true,
+        urls: [...cleanPrecache, './litert-wasm/litert_wasm_internal.wasm'],
+      },
+      precachePolicy,
+    );
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain('litert-wasm/');
+    expect(errors[0]).toContain('first use');
+  });
+
+  it('fails when the .tflite model is warmed at install time', () => {
+    const errors = evaluatePrecacheManifest(
+      { offlineArtifact: true, urls: [...cleanPrecache, './assets/selfie-abc123.tflite'] },
+      precachePolicy,
+    );
+    expect(errors).toEqual([expect.stringContaining('.tflite')]);
+  });
+
+  it('still fails closed on a future RAW decoder path', () => {
+    const errors = evaluatePrecacheManifest(
+      { offlineArtifact: true, urls: [...cleanPrecache, './assets/raw-wasm/libraw-hash.wasm'] },
+      precachePolicy,
+    );
+    expect(errors).toEqual([expect.stringContaining('raw-wasm/')]);
+  });
+
+  it('reports every offending entry rather than only the first', () => {
+    const errors = evaluatePrecacheManifest(
+      {
+        offlineArtifact: true,
+        urls: [
+          ...cleanPrecache,
+          './litert-wasm/litert_wasm_internal.wasm',
+          './litert-wasm/litert_wasm_internal.js',
+          './assets/selfie-abc123.tflite',
+        ],
+      },
+      precachePolicy,
+    );
+    expect(errors).toHaveLength(3);
+  });
+
+  it('fails loudly when a standalone build emitted no manifest instead of skipping the guard', () => {
+    const errors = evaluatePrecacheManifest({ offlineArtifact: true, urls: null }, precachePolicy);
+    expect(errors).toEqual([expect.stringContaining('no readable dist/precache-manifest.json')]);
+  });
+
+  it('fails when the offline shell entries are missing', () => {
+    const errors = evaluatePrecacheManifest(
+      { offlineArtifact: true, urls: ['./assets/index-abc.js'] },
+      precachePolicy,
+    );
+    expect(errors).toHaveLength(2);
+    expect(errors.join('\n')).toContain('"./"');
+    expect(errors.join('\n')).toContain('"./index.html"');
+  });
+
+  it('fails on an empty manifest', () => {
+    expect(evaluatePrecacheManifest({ offlineArtifact: true, urls: [] }, precachePolicy)).toEqual([
+      'dist/precache-manifest.json is empty — the offline shell would not be cached at all.',
+    ]);
+  });
+
+  it('does not police the hosted artifact, which ships the kill switch instead', () => {
+    expect(evaluatePrecacheManifest({ offlineArtifact: false, urls: null }, precachePolicy)).toEqual(
+      [],
+    );
+  });
+
+  it('keeps both on-demand classes in the shipped policy', () => {
+    expect([...PRECACHE_ON_DEMAND_PATH_SEGMENTS]).toEqual(['raw-wasm/', 'litert-wasm/']);
+    expect([...PRECACHE_ON_DEMAND_EXTENSIONS]).toEqual(['.tflite']);
   });
 });

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildPrecacheManifest,
   deriveCacheVersion,
+  isOnDemandLocalSegmentationAssetPath,
   isOnDemandRawDecoderAssetPath,
   rewriteServiceWorkerVersion,
   standalonePrecachePaths,
@@ -124,16 +125,24 @@ describe('buildPrecacheManifest', () => {
     expect(JSON.parse(buildPrecacheManifest([]))).toEqual(['./', './index.html']);
   });
 
-  it('keeps a future RAW decoder on demand while retaining unrelated WASM', () => {
+  it('keeps both on-demand classes out of the install precache', () => {
     const list = JSON.parse(
       buildPrecacheManifest([
         'assets/app.js',
         'assets/raw-wasm/libraw-hash.wasm',
+        'assets/selfie_multiclass_256x256-abc123.tflite',
         'litert-wasm/litert_wasm_internal.wasm',
+        'litert-wasm/litert_wasm_internal.js',
       ]),
     ) as string[];
+    // The specialist RAW decoder (ADR 0011) and the ~54 MB LiteRT
+    // runtime + model are fetched on first use, not warmed per deploy.
     expect(list).not.toContain('./assets/raw-wasm/libraw-hash.wasm');
-    expect(list).toContain('./litert-wasm/litert_wasm_internal.wasm');
+    expect(list).not.toContain('./assets/selfie_multiclass_256x256-abc123.tflite');
+    expect(list).not.toContain('./litert-wasm/litert_wasm_internal.wasm');
+    expect(list).not.toContain('./litert-wasm/litert_wasm_internal.js');
+    // Ordinary application code is still install-time cache surface.
+    expect(list).toContain('./assets/app.js');
   });
 
   it('matches only the dedicated RAW decoder path segment', () => {
@@ -141,26 +150,39 @@ describe('buildPrecacheManifest', () => {
     expect(isOnDemandRawDecoderAssetPath('assets/raw-wasm/libraw.wasm')).toBe(true);
     expect(isOnDemandRawDecoderAssetPath('assets/raw-wasm-compat.wasm')).toBe(false);
   });
+
+  it('matches the LiteRT runtime root and the model extension, never a hash', () => {
+    expect(isOnDemandLocalSegmentationAssetPath('litert-wasm/litert_wasm_internal.wasm')).toBe(true);
+    expect(isOnDemandLocalSegmentationAssetPath('./litert-wasm/litert_wasm_internal.js')).toBe(true);
+    expect(isOnDemandLocalSegmentationAssetPath('assets/litert-wasm/anything.js')).toBe(true);
+    expect(isOnDemandLocalSegmentationAssetPath('assets/selfie-abc123.tflite')).toBe(true);
+    expect(isOnDemandLocalSegmentationAssetPath('assets/SELFIE-ABC123.TFLITE')).toBe(true);
+    // Neighbouring names must stay cacheable.
+    expect(isOnDemandLocalSegmentationAssetPath('assets/litert-wasm-shim.js')).toBe(false);
+    expect(isOnDemandLocalSegmentationAssetPath('assets/tflite-loader.js')).toBe(false);
+    expect(isOnDemandLocalSegmentationAssetPath('assets/index-abc123.js')).toBe(false);
+  });
 });
 
 describe('standalonePrecachePaths', () => {
-  it('includes hashed model assets and every same-origin LiteRT runtime file deterministically', () => {
+  it('warms the app deterministically while leaving the segmentation payload on demand', () => {
     const a = standalonePrecachePaths(
-      ['selfie-abc123.tflite', 'app-def456.js'],
+      ['selfie-abc123.tflite', 'app-def456.js', 'index-ghi789.css'],
       ['litert_wasm_internal.wasm', 'litert_wasm_internal.js'],
     );
     const b = standalonePrecachePaths(
-      ['app-def456.js', 'selfie-abc123.tflite'],
+      ['index-ghi789.css', 'app-def456.js', 'selfie-abc123.tflite'],
       ['litert_wasm_internal.js', 'litert_wasm_internal.wasm'],
     );
     expect(a).toBe(b);
+    // The ~16.4 MB model and the ~37 MiB LiteRT runtime set are deliberately
+    // absent: the fetch handler caches them on first use instead of every
+    // client re-downloading them on every deploy.
     expect(JSON.parse(a)).toEqual([
       './',
       './index.html',
       './assets/app-def456.js',
-      './assets/selfie-abc123.tflite',
-      './litert-wasm/litert_wasm_internal.js',
-      './litert-wasm/litert_wasm_internal.wasm',
+      './assets/index-ghi789.css',
     ]);
   });
 });

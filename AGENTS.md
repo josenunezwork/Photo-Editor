@@ -32,7 +32,7 @@ Non-destructive editing modeled on GIMP 2.10+/3.0's GEGL pipeline.
   prebuilt artifact. No Rust/C toolchain enters the repo's build. All other CPU ops (flood fill,
   histogram, and similar work) remain TypeScript, written to be hot-path efficient (typed arrays,
   no per-pixel allocs).
-- Package manager: **npm**. Requires Node 20+ (see `engines`); the dev environment runs Node 26.
+- Package manager: **npm**. Requires Node 20+ (see `engines`); CI and the dev environment run Node 24.x.
 - **Optional hosted control plane:** Supabase Auth + PostgreSQL + Edge Functions,
   Stripe Checkout/Billing/Portal, and Cloudflare Pages. Hosted mode is build-time
   opt-in; local/default builds retain the offline PWA.
@@ -221,7 +221,8 @@ npm install
 npm run build        # must pass tsc + vite build with no errors
 npm run dev          # app boots at the printed localhost URL
 ```
-Lint/typecheck must be clean. Manual smoke test per milestone acceptance criteria in PLAN.md.
+There is no linter in this repo — `npm run typecheck` (and the `tsc -b` inside `npm run build`) is the
+static gate, and it must be clean. Manual smoke test per milestone acceptance criteria in PLAN.md.
 
 Hosted-control-plane changes additionally require:
 ```
