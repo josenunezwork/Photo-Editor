@@ -30,18 +30,18 @@ export function penAnchorsClose(anchor: PenDraftAnchorLike, point: Point, distan
  * pointer and the incoming handle is its mirror through the anchor, which is the
  * standard "drag to curve" behavior of every bezier pen.
  */
-export function penAnchorWithSymmetricHandles<T extends PenDraftAnchorLike>(anchor: T, drag: Point): T {
+export function penAnchorWithSymmetricHandles(anchor: PenDraftAnchorLike, drag: Point): PenDraftAnchorLike {
   const dx = drag.x - anchor.x;
   const dy = drag.y - anchor.y;
 
   // A pointer that never left the anchor is a corner click, not a curve.
   if (Math.hypot(dx, dy) < 1) {
-    const { hIn: _hIn, hOut: _hOut, ...corner } = anchor;
-    return { ...(corner as T) };
+    return { x: anchor.x, y: anchor.y };
   }
 
   return {
-    ...anchor,
+    x: anchor.x,
+    y: anchor.y,
     hIn: { x: anchor.x - dx, y: anchor.y - dy },
     hOut: { x: anchor.x + dx, y: anchor.y + dy },
   };
