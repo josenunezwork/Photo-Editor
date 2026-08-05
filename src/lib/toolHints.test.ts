@@ -27,6 +27,11 @@ describe('toolHintText', () => {
     expect(toolHintText('clone', rasterContext)).toBe('Alt-click to set the clone source, then drag to paint pixels.');
   });
 
+  it('guides effect brushes to raster-layer pixels', () => {
+    expect(toolHintText('dodgeBurn', rasterContext)).toBe('Drag over layer pixels to apply the effect; [/] changes brush size.');
+    expect(toolHintText('smudge', { ...rasterContext, editingMask: true })).toBe('Select unlocked raster-layer pixels to use this brush.');
+  });
+
   it('summarizes move and transform gestures for editable raster layers', () => {
     expect(toolHintText('move', rasterContext)).toBe('Drag the layer, or use Arrows to nudge and Shift+Arrows for 10 px.');
     expect(toolHintText('transform', rasterContext)).toBe('Drag handles to scale, drag outside to rotate, Enter applies, Esc cancels.');

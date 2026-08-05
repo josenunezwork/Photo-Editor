@@ -31,6 +31,10 @@ describe('brushCursorMetrics', () => {
     });
   });
 
+  it.each(['dodgeBurn', 'sponge', 'blurSharpen', 'smudge'] as const)('uses the shared brush footprint for %s', (tool) => {
+    expect(brushCursorMetrics(tool, options, 1)).toEqual({ innerRadius: 16, outerRadius: 20 });
+  });
+
   it('sizes the liquify cursor from its own brush size with no inner ring', () => {
     expect(brushCursorMetrics('liquify', { ...options, liquifySize: 120 }, 1)).toEqual({
       innerRadius: null,

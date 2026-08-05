@@ -3,7 +3,10 @@ import type { PickedColorReadout, ToolId, ToolOptionsState } from '@/model/Edito
 type PaintToolOptions = Pick<
   ToolOptionsState,
   'brushFlow' | 'brushHardness' | 'brushOpacity' | 'brushSize' | 'brushSpacing' | 'cloneAligned' | 'cloneSampleMerged' | 'paintBlendMode'
->;
+> & Partial<Pick<
+  ToolOptionsState,
+  'blurSharpenMode' | 'blurSharpenRate' | 'dodgeBurnExposure' | 'dodgeBurnMode' | 'dodgeBurnRange' | 'smudgeRate' | 'spongeMode' | 'spongeRate'
+>>;
 
 type PickerToolOptions = Pick<ToolOptionsState, 'pickerSampleMerged' | 'pickerSampleSize' | 'pickerTarget'>;
 type SelectionToolOptions = Pick<
@@ -137,13 +140,17 @@ export interface TextStyleToggleMeta {
 }
 
 const RAD_TO_DEG = 180 / Math.PI;
-const PAINT_TOOLS = new Set<ToolId>(['brush', 'pencil', 'eraser', 'clone', 'heal']);
+const PAINT_TOOLS = new Set<ToolId>(['brush', 'pencil', 'eraser', 'clone', 'heal', 'dodgeBurn', 'sponge', 'blurSharpen', 'smudge']);
 const PAINT_TOOL_STATUS_LABELS: Partial<Record<ToolId, string>> = {
   brush: 'Brush',
   pencil: 'Pencil',
   eraser: 'Eraser',
   clone: 'Clone',
   heal: 'Heal',
+  dodgeBurn: 'Dodge / Burn',
+  sponge: 'Sponge',
+  blurSharpen: 'Blur / Sharpen',
+  smudge: 'Smudge',
 };
 const CRITERION_STATUS_LABELS: Record<SelectCriterion, string> = {
   alpha: 'Alpha',
@@ -846,6 +853,14 @@ export function paintToolStatusText(activeTool: ToolId, options: PaintToolOption
     'Spc ' + Math.round(options.brushSpacing).toString() + '%',
   ];
 
+  if (activeTool === 'dodgeBurn') parts.unshift(options.dodgeBurnMode === 'burn' ? 'Burn' : 'Dodge', options.dodgeBurnRange ?? 'midtones', 'Exp ' + roundedPercent(options.dodgeBurnExposure ?? 50));
+  if (activeTool === 'sponge') parts.unshift(options.spongeMode === 'desaturate' ? 'Desaturate' : 'Saturate', 'Rate ' + roundedPercent(options.spongeRate ?? 50));
+  if (activeTool === 'blurSharpen') parts.unshift(options.blurSharpenMode === 'sharpen' ? 'Sharpen' : 'Blur', 'Rate ' + roundedPercent(options.blurSharpenRate ?? 50));
+  if (activeTool === 'smudge') {
+    parts.splice(2, 2);
+    parts.unshift('Smudge', 'Rate ' + roundedPercent(options.smudgeRate ?? 50));
+  }
+
   if (activeTool === 'clone' || activeTool === 'heal') {
     parts.push(options.cloneAligned ? 'Aligned' : 'Fixed');
     parts.push(options.cloneSampleMerged ? 'Merged' : 'Layer');
@@ -870,6 +885,13 @@ export function paintToolFixedBehavior(activeTool: ToolId): PaintToolFixedBehavi
     return {
       label: 'Erases alpha',
       tooltip: 'Eraser removes layer alpha instead of applying a paint blend mode.',
+    };
+  }
+
+  if (activeTool === 'smudge') {
+    return {
+      label: 'Iterative pickup',
+      tooltip: 'Smudge uses a persistent pickup buffer; opacity and paint flow do not apply.',
     };
   }
 
@@ -937,6 +959,22 @@ export function paintToolGuideText(activeTool: ToolId, options: PaintToolOptions
       'Flow ' + roundedPercent(options.brushFlow),
       'Spc ' + roundedPercent(options.brushSpacing),
     ].join(' · ');
+  }
+
+  if (activeTool === 'dodgeBurn') {
+    return [options.dodgeBurnMode === 'burn' ? 'Burn' : 'Dodge', options.dodgeBurnRange ?? 'midtones', 'Exp ' + roundedPercent(options.dodgeBurnExposure ?? 50), roundedInteger(options.brushSize) + ' px', 'Hard ' + roundedPercent(options.brushHardness), 'Opac ' + roundedPercent(options.brushOpacity), 'Flow ' + roundedPercent(options.brushFlow), 'Spc ' + roundedPercent(options.brushSpacing)].join(' · ');
+  }
+
+  if (activeTool === 'sponge') {
+    return [options.spongeMode === 'desaturate' ? 'Desaturate' : 'Saturate', 'Rate ' + roundedPercent(options.spongeRate ?? 50), roundedInteger(options.brushSize) + ' px', 'Hard ' + roundedPercent(options.brushHardness), 'Opac ' + roundedPercent(options.brushOpacity), 'Flow ' + roundedPercent(options.brushFlow), 'Spc ' + roundedPercent(options.brushSpacing)].join(' · ');
+  }
+
+  if (activeTool === 'blurSharpen') {
+    return [options.blurSharpenMode === 'sharpen' ? 'Sharpen' : 'Blur', 'Rate ' + roundedPercent(options.blurSharpenRate ?? 50), roundedInteger(options.brushSize) + ' px', 'Hard ' + roundedPercent(options.brushHardness), 'Opac ' + roundedPercent(options.brushOpacity), 'Flow ' + roundedPercent(options.brushFlow), 'Spc ' + roundedPercent(options.brushSpacing)].join(' · ');
+  }
+
+  if (activeTool === 'smudge') {
+    return ['Smudge', 'Rate ' + roundedPercent(options.smudgeRate ?? 50), roundedInteger(options.brushSize) + ' px', 'Hard ' + roundedPercent(options.brushHardness), 'Spc ' + roundedPercent(options.brushSpacing), 'Iterative pickup'].join(' · ');
   }
 
   return null;

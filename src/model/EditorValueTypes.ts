@@ -19,6 +19,10 @@ export type ToolId =
   | 'gradient'
   | 'clone'
   | 'heal'
+  | 'dodgeBurn'
+  | 'sponge'
+  | 'blurSharpen'
+  | 'smudge'
   | 'liquify'
   | 'text'
   | 'picker'
@@ -66,6 +70,14 @@ export type PickerTarget = 'foreground' | 'background';
 export type MoveAutoSelect = 'off' | 'layer' | 'group';
 export type PickerSampleSource = 'merged' | 'layer';
 export type PickerSampleSize = 1 | 3 | 5;
+export type DodgeBurnMode = 'dodge' | 'burn';
+export type DodgeBurnRange = 'shadows' | 'midtones' | 'highlights';
+export type SpongeMode = 'saturate' | 'desaturate';
+export type BlurSharpenMode = 'blur' | 'sharpen';
+
+export type PaintCoverageEffect =
+  | { type: 'dodge-burn'; exposure: number; range: DodgeBurnRange }
+  | { type: 'sponge'; mode: SpongeMode; rate: number };
 
 export interface NewLayerOptions {
   name?: string;
@@ -134,6 +146,14 @@ export interface ToolOptionsState {
   symmetryMirror: boolean;
   cloneAligned: boolean;
   cloneSampleMerged: boolean;
+  dodgeBurnMode: DodgeBurnMode;
+  dodgeBurnRange: DodgeBurnRange;
+  dodgeBurnExposure: number;
+  spongeMode: SpongeMode;
+  spongeRate: number;
+  blurSharpenMode: BlurSharpenMode;
+  blurSharpenRate: number;
+  smudgeRate: number;
   liquifyMode: LiquifyMode;
   liquifySize: number;
   liquifyStrength: number;

@@ -42,7 +42,7 @@ import { hexToRgba, lumaSrgb, rgbaToHex, rgbaToLinearTuple, type RgbaColor } fro
 import { viewportForPinch } from '@/lib/touchGesture';
 import { clampSizedRectWithinBounds, fixedSizeRect, moveRectWithinBounds, resizeRectFromHandle } from '@/lib/rect';
 import type { PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
-import type { AspectRatioPreset, CursorPosition, Viewport } from '@/model/EditorValueTypes';
+import type { AspectRatioPreset, CursorPosition, PaintCoverageEffect, Viewport } from '@/model/EditorValueTypes';
 import { getLayerAndDescendantIds, replaceLayers, updateLayer, type Document as EditorDocument } from '@/model/Document';
 import type { Guide, GuideOrientation } from '@/model/Guide';
 import { createId, layerSourceSize, type Layer } from '@/model/Layer';
@@ -69,10 +69,12 @@ import {
   type BrushStroke,
 } from '@/tools/paint/brush';
 import { cloneSampleOffset } from '@/tools/paint/clone';
+import { convolveStroke } from '@/tools/paint/convolve';
 import { createGradientPixels, type GradientLine } from '@/tools/paint/gradient';
 import { healRegion } from '@/tools/paint/heal';
 import { applyLiquifyDab, createLiquifyField, liquifyGridSize, type LiquifyField } from '@/tools/paint/liquify';
 import { createSmoother, flushSmoother, smoothSample } from '@/tools/paint/strokeSmoothing';
+import { beginSmudgeStroke, extendSmudgeStroke, type SmudgeOptions } from '@/tools/paint/smudge';
 import { mirrorSourceSamples, normalizeRadialSymmetrySegments } from '@/tools/paint/symmetry';
 import {
   computeWandSelection,
@@ -110,6 +112,7 @@ import { copyDrawableTarget, restoreDrawableTarget, useDrawableTarget } from './
 import type {
   CanvasInteraction,
   CloneSession,
+  ConvolveSession,
   GuideDragSession,
   InlineTextEditState,
   LayerPickerState,
@@ -118,6 +121,7 @@ import type {
   PanState,
   PinchGesture,
   StrokeSession,
+  SmudgeSession,
   TransformInteraction,
 } from './interactionTypes';
 
@@ -261,6 +265,8 @@ export interface CanvasInteractionState {
   readonly touchGesturePointerIdsRef: MutableRefObject<Set<number>>;
   readonly strokeRef: MutableRefObject<StrokeSession | null>;
   readonly cloneRef: MutableRefObject<CloneSession | null>;
+  readonly convolveRef: MutableRefObject<ConvolveSession | null>;
+  readonly smudgeRef: MutableRefObject<SmudgeSession | null>;
   readonly liquifyRef: MutableRefObject<LiquifySession | null>;
   readonly cloneSourceRef: MutableRefObject<LocalPoint | null>;
   readonly cloneAlignedOffsetRef: MutableRefObject<LocalPoint | null>;
@@ -282,6 +288,8 @@ export function useCanvasInteractionState(): CanvasInteractionState {
   const touchGesturePointerIdsRef = useRef(new Set<number>());
   const strokeRef = useRef<StrokeSession | null>(null);
   const cloneRef = useRef<CloneSession | null>(null);
+  const convolveRef = useRef<ConvolveSession | null>(null);
+  const smudgeRef = useRef<SmudgeSession | null>(null);
   const liquifyRef = useRef<LiquifySession | null>(null);
   const cloneSourceRef = useRef<LocalPoint | null>(null);
   const cloneAlignedOffsetRef = useRef<LocalPoint | null>(null);
@@ -305,6 +313,7 @@ export function useCanvasInteractionState(): CanvasInteractionState {
     brushCursorRef,
     cloneAlignedOffsetRef,
     cloneRef,
+    convolveRef,
     cloneSourceRef,
     commitCropRef,
     cropHoverTarget,
@@ -330,6 +339,7 @@ export function useCanvasInteractionState(): CanvasInteractionState {
     setWandPreviewSelection,
     spacePanning,
     spacePressedRef,
+    smudgeRef,
     strokeRef,
     touchGesturePointerIdsRef,
     touchPointersRef,
@@ -395,6 +405,17 @@ interface CachedWandPreview {
   readonly dedupePoint: LocalPoint;
   readonly key: string;
   readonly selection: Selection;
+}
+
+function coverageEffectForTool(tool: EditorState['activeTool'], options: EditorState['toolOptions']): PaintCoverageEffect | undefined {
+  if (tool === 'dodgeBurn') {
+    const signedExposure = options.dodgeBurnExposure / 100 * (options.dodgeBurnMode === 'burn' ? -1 : 1);
+    return { type: 'dodge-burn', exposure: signedExposure, range: options.dodgeBurnRange };
+  }
+  if (tool === 'sponge') {
+    return { type: 'sponge', mode: options.spongeMode, rate: options.spongeRate / 100 };
+  }
+  return undefined;
 }
 
 /**
@@ -716,6 +737,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     brushCursorRef,
     cloneAlignedOffsetRef,
     cloneRef,
+    convolveRef,
     cloneSourceRef,
     commitCropRef,
     cropHoverTarget,
@@ -740,6 +762,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     setWandPreviewSelection,
     spacePanning,
     spacePressedRef,
+    smudgeRef,
     strokeRef,
     touchGesturePointerIdsRef,
     touchPointersRef,
@@ -793,7 +816,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   );
 
   const applyCoverage = useCallback(
-    (target: DrawableTarget, coverage: Uint8Array, erase: boolean, blendMode: BlendMode = 'normal', opacity = toolOptions.brushOpacity / 100) => {
+    (target: DrawableTarget, coverage: Uint8Array, erase: boolean, blendMode: BlendMode = 'normal', opacity = toolOptions.brushOpacity / 100, effect?: PaintCoverageEffect) => {
       const fg = hexToRgba(foregroundColor);
       const maskValue = lumaSrgb(fg);
       const color = target.kind === 'mask'
@@ -809,6 +832,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         opacity,
         erase,
         blendMode,
+        effect,
       );
       dirtyRef.current = true;
     },
@@ -824,6 +848,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       erase: boolean,
       blendMode: BlendMode = 'normal',
       opacity = toolOptions.brushOpacity / 100,
+      effect?: PaintCoverageEffect,
     ) => {
       const fg = hexToRgba(foregroundColor);
       const maskValue = lumaSrgb(fg);
@@ -842,6 +867,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         opacity,
         erase,
         blendMode,
+        effect,
       );
       dirtyRef.current = true;
     },
@@ -860,6 +886,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       erase: boolean,
       blendMode: BlendMode,
       restoreForFallback: boolean,
+      effect?: PaintCoverageEffect,
     ) => {
       // Every stroke (primary + symmetry mirrors) shares one coverage buffer; upload the
       // union of their dirty rects so mirrored dabs are always inside the refreshed region.
@@ -879,6 +906,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           coverageToTextureBytesRegion(primary.coverage, primary.width, rect),
           erase,
           blendMode,
+          undefined,
+          effect,
         );
         return;
       }
@@ -887,14 +916,14 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         restoreTarget(target, backupId);
       }
 
-      applyCoverage(target, coverageToTextureBytes(primary.coverage), erase, blendMode);
+      applyCoverage(target, coverageToTextureBytes(primary.coverage), erase, blendMode, undefined, effect);
     },
     [applyCoverage, applyCoverageRegion, restoreTarget],
   );
 
   const applyImage = useCallback(
-    (target: DrawableTarget, pixels: Uint8Array, opacity: number) => {
-      useEditorStore.getState().resourceBridge?.applyImage(target.layer.id, target.kind, target.width, target.height, pixels, opacity);
+    (target: DrawableTarget, pixels: Uint8Array, opacity: number, replace = false) => {
+      useEditorStore.getState().resourceBridge?.applyImage(target.layer.id, target.kind, target.width, target.height, pixels, opacity, replace);
       dirtyRef.current = true;
     },
     [],
@@ -905,6 +934,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const target = getDrawableTarget();
 
       if (!target) {
+        return false;
+      }
+
+      if ((activeTool === 'dodgeBurn' || activeTool === 'sponge') && target.kind !== 'layer') {
         return false;
       }
 
@@ -934,7 +967,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         document?.selection ?? null,
         target.layer,
       );
-      const symmetryMode = toolOptions.symmetryMode;
+      const symmetryMode = activeTool === 'dodgeBurn' || activeTool === 'sponge' ? 'off' : toolOptions.symmetryMode;
       const radialSymmetry = {
         mirror: toolOptions.symmetryMirror,
         segments: normalizeRadialSymmetrySegments(toolOptions.symmetrySegments),
@@ -968,6 +1001,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         activeTool === 'eraser',
         activeTool === 'eraser' ? 'normal' : toolOptions.paintBlendMode,
         false,
+        coverageEffectForTool(activeTool, toolOptions),
       );
       return true;
     },
@@ -1024,6 +1058,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         activeTool === 'eraser',
         activeTool === 'eraser' ? 'normal' : toolOptions.paintBlendMode,
         true,
+        coverageEffectForTool(activeTool, toolOptions),
       );
       return true;
     },
@@ -1080,6 +1115,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           activeTool === 'eraser',
           activeTool === 'eraser' ? 'normal' : toolOptions.paintBlendMode,
           true,
+          coverageEffectForTool(activeTool, toolOptions),
         );
       }
 
@@ -1090,7 +1126,15 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       const backupId = session.backupId;
-      const label = activeTool === 'eraser' ? 'Erase stroke' : activeTool === 'pencil' ? 'Pencil stroke' : 'Brush stroke';
+      const label = activeTool === 'eraser'
+        ? 'Erase stroke'
+        : activeTool === 'pencil'
+          ? 'Pencil stroke'
+          : activeTool === 'dodgeBurn'
+            ? `${toolOptions.dodgeBurnMode === 'dodge' ? 'Dodge' : 'Burn'} stroke`
+            : activeTool === 'sponge'
+              ? 'Sponge stroke'
+              : 'Brush stroke';
       const eraserLeavesVisibleContent = activeTool !== 'eraser'
         || (useEditorStore.getState().resourceBridge?.captureHistogram(target.layer)?.sampleCount ?? 0) > 0;
       const bridge = useEditorStore.getState().resourceBridge;
@@ -1415,6 +1459,163 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     },
     [applyImage, commitCompletedResourceCommand, copyTarget, document, getDrawableTarget, restoreTarget, toolOptions],
   );
+
+  const brushOptionsForEffect = useCallback((): BrushOptions => ({
+    size: toolOptions.brushSize,
+    hardness: toolOptions.brushHardness,
+    opacity: toolOptions.brushOpacity,
+    flow: toolOptions.brushFlow,
+    spacing: toolOptions.brushSpacing,
+    kind: 'brush',
+  }), [toolOptions]);
+
+  const smudgeOptions = useCallback((): SmudgeOptions => ({
+    size: toolOptions.brushSize,
+    hardness: toolOptions.brushHardness,
+    spacing: toolOptions.brushSpacing,
+    rate: toolOptions.smudgeRate,
+  }), [toolOptions]);
+
+  const beginConvolve = useCallback((event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => {
+    const compositor = compositorRef.current;
+    const currentDocument = useEditorStore.getState().document;
+    const target = getDrawableTarget();
+    if (!compositor || !currentDocument || !target || target.kind !== 'layer') return false;
+    const point = documentToSourcePoint(target.layer, docPoint);
+    if (point.x < 0 || point.y < 0 || point.x >= target.width || point.y >= target.height) return false;
+    const sourcePixels = compositor.readLayerPixelsSrgb(target.layer);
+    if (!sourcePixels || sourcePixels.width !== target.width || sourcePixels.height !== target.height) return false;
+
+    const backupId = createId('convolve-backup');
+    copyTarget(target, backupId);
+    const initial: BrushSample = { x: point.x, y: point.y, pressure: event.pressure || 1 };
+    const stroke = beginBrushStroke(target.width, target.height, target.offset, initial, brushOptionsForEffect(), currentDocument.selection, target.layer);
+    const outputPixels = convolveStroke(
+      sourcePixels.data,
+      target.width,
+      target.height,
+      stroke.coverage,
+      strokeDirtyRect(stroke),
+      toolOptions.blurSharpenMode,
+      toolOptions.blurSharpenRate,
+    );
+    convolveRef.current = {
+      pointerId: event.pointerId,
+      layerId: target.layer.id,
+      width: target.width,
+      height: target.height,
+      backupId,
+      stroke,
+      sourcePixels,
+      outputPixels,
+      smoother: createSmoother(initial),
+      lastRaw: initial,
+    };
+    applyImage(target, outputPixels, 1, true);
+    return true;
+  }, [applyImage, brushOptionsForEffect, copyTarget, getDrawableTarget, toolOptions.blurSharpenMode, toolOptions.blurSharpenRate]);
+
+  const continueConvolve = useCallback((event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => {
+    const session = convolveRef.current;
+    const target = getDrawableTarget();
+    if (!session || !target || target.kind !== 'layer' || session.pointerId !== event.pointerId || session.layerId !== target.layer.id) return false;
+    const point = documentToSourcePoint(target.layer, docPoint);
+    const raw: BrushSample = { x: point.x, y: point.y, pressure: event.pressure || 1 };
+    session.lastRaw = raw;
+    extendBrushStroke(session.stroke, smoothSample(session.smoother, raw, toolOptions.brushSmoothing), brushOptionsForEffect(), document?.selection ?? null);
+    session.outputPixels = convolveStroke(session.sourcePixels.data, session.width, session.height, session.stroke.coverage, strokeDirtyRect(session.stroke), toolOptions.blurSharpenMode, toolOptions.blurSharpenRate);
+    applyImage(target, session.outputPixels, 1, true);
+    return true;
+  }, [applyImage, brushOptionsForEffect, document, getDrawableTarget, toolOptions.blurSharpenMode, toolOptions.blurSharpenRate, toolOptions.brushSmoothing]);
+
+  const finishConvolve = useCallback((pointerId: number) => {
+    const session = convolveRef.current;
+    const target = getDrawableTarget();
+    if (!session || !target || target.kind !== 'layer' || session.pointerId !== pointerId || session.layerId !== target.layer.id) return;
+    const trailing = flushSmoother(session.smoother, session.lastRaw);
+    if (trailing) {
+      extendBrushStroke(session.stroke, trailing, brushOptionsForEffect(), document?.selection ?? null);
+      session.outputPixels = convolveStroke(session.sourcePixels.data, session.width, session.height, session.stroke.coverage, strokeDirtyRect(session.stroke), toolOptions.blurSharpenMode, toolOptions.blurSharpenRate);
+      applyImage(target, session.outputPixels, 1, true);
+    }
+    if (!session.stroke.coverage.some((value) => value > 0)) {
+      useEditorStore.getState().resourceBridge?.disposeBackup(session.backupId);
+      convolveRef.current = null;
+      return;
+    }
+    const finalId = createId('convolve-final');
+    copyTarget(target, finalId);
+    commitCompletedResourceCommand(
+      toolOptions.blurSharpenMode === 'blur' ? 'Blur stroke' : 'Sharpen stroke',
+      () => restoreTarget(target, finalId),
+      () => restoreTarget(target, session.backupId),
+      [finalId, session.backupId],
+      target.width * target.height * 8 * 2,
+      { consumesFreshCanvas: true },
+    );
+    convolveRef.current = null;
+  }, [applyImage, brushOptionsForEffect, commitCompletedResourceCommand, copyTarget, document, getDrawableTarget, restoreTarget, toolOptions.blurSharpenMode, toolOptions.blurSharpenRate]);
+
+  const beginSmudge = useCallback((event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => {
+    const compositor = compositorRef.current;
+    const currentDocument = useEditorStore.getState().document;
+    const target = getDrawableTarget();
+    if (!compositor || !currentDocument || !target || target.kind !== 'layer') return false;
+    const point = documentToSourcePoint(target.layer, docPoint);
+    if (point.x < 0 || point.y < 0 || point.x >= target.width || point.y >= target.height) return false;
+    const sourcePixels = compositor.readLayerPixelsSrgb(target.layer);
+    if (!sourcePixels || sourcePixels.width !== target.width || sourcePixels.height !== target.height) return false;
+    const backupId = createId('smudge-backup');
+    copyTarget(target, backupId);
+    const initial: BrushSample = { x: point.x, y: point.y, pressure: event.pressure || 1 };
+    const stroke = beginSmudgeStroke(sourcePixels.data, target.width, target.height, target.layer, initial, smudgeOptions(), currentDocument.selection);
+    smudgeRef.current = {
+      pointerId: event.pointerId,
+      layerId: target.layer.id,
+      width: target.width,
+      height: target.height,
+      backupId,
+      stroke,
+      smoother: createSmoother(initial),
+      lastRaw: initial,
+    };
+    applyImage(target, stroke.pixels, 1, true);
+    return true;
+  }, [applyImage, copyTarget, getDrawableTarget, smudgeOptions]);
+
+  const continueSmudge = useCallback((event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => {
+    const session = smudgeRef.current;
+    const target = getDrawableTarget();
+    if (!session || !target || target.kind !== 'layer' || session.pointerId !== event.pointerId || session.layerId !== target.layer.id) return false;
+    const point = documentToSourcePoint(target.layer, docPoint);
+    const raw: BrushSample = { x: point.x, y: point.y, pressure: event.pressure || 1 };
+    session.lastRaw = raw;
+    extendSmudgeStroke(session.stroke, smoothSample(session.smoother, raw, toolOptions.brushSmoothing), smudgeOptions());
+    applyImage(target, session.stroke.pixels, 1, true);
+    return true;
+  }, [applyImage, getDrawableTarget, smudgeOptions, toolOptions.brushSmoothing]);
+
+  const finishSmudge = useCallback((pointerId: number) => {
+    const session = smudgeRef.current;
+    const target = getDrawableTarget();
+    if (!session || !target || target.kind !== 'layer' || session.pointerId !== pointerId || session.layerId !== target.layer.id) return;
+    const trailing = flushSmoother(session.smoother, session.lastRaw);
+    if (trailing) {
+      extendSmudgeStroke(session.stroke, trailing, smudgeOptions());
+      applyImage(target, session.stroke.pixels, 1, true);
+    }
+    const finalId = createId('smudge-final');
+    copyTarget(target, finalId);
+    commitCompletedResourceCommand(
+      'Smudge stroke',
+      () => restoreTarget(target, finalId),
+      () => restoreTarget(target, session.backupId),
+      [finalId, session.backupId],
+      target.width * target.height * 8 * 2,
+      { consumesFreshCanvas: true },
+    );
+    smudgeRef.current = null;
+  }, [applyImage, commitCompletedResourceCommand, copyTarget, getDrawableTarget, restoreTarget, smudgeOptions]);
 
   const applyLiquifyPath = useCallback(
     (field: LiquifyField, from: LocalPoint, to: LocalPoint, gridScale: number) => {
@@ -2067,6 +2268,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const bridge = useEditorStore.getState().resourceBridge;
     const stroke = strokeRef.current;
     const clone = cloneRef.current;
+    const convolve = convolveRef.current;
+    const smudge = smudgeRef.current;
     const liquify = liquifyRef.current;
     const move = moveRef.current;
 
@@ -2084,6 +2287,18 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       bridge?.restoreLayer(clone.backupId, clone.layerId);
       bridge?.disposeBackup(clone.backupId);
       cloneRef.current = null;
+    }
+
+    if (convolve) {
+      bridge?.restoreLayer(convolve.backupId, convolve.layerId);
+      bridge?.disposeBackup(convolve.backupId);
+      convolveRef.current = null;
+    }
+
+    if (smudge) {
+      bridge?.restoreLayer(smudge.backupId, smudge.layerId);
+      bridge?.disposeBackup(smudge.backupId);
+      smudgeRef.current = null;
     }
 
     if (liquify) {
@@ -2297,8 +2512,24 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
 
-    if (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser') {
+    if (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' || activeTool === 'dodgeBurn' || activeTool === 'sponge') {
       if (beginPaint(event, docPoint)) {
+        event.currentTarget.setPointerCapture(event.pointerId);
+        event.preventDefault();
+      }
+      return;
+    }
+
+    if (activeTool === 'blurSharpen') {
+      if (beginConvolve(event, docPoint)) {
+        event.currentTarget.setPointerCapture(event.pointerId);
+        event.preventDefault();
+      }
+      return;
+    }
+
+    if (activeTool === 'smudge') {
+      if (beginSmudge(event, docPoint)) {
         event.currentTarget.setPointerCapture(event.pointerId);
         event.preventDefault();
       }
@@ -2635,6 +2866,16 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
 
+    if (continueConvolve(event, docPoint)) {
+      event.preventDefault();
+      return;
+    }
+
+    if (continueSmudge(event, docPoint)) {
+      event.preventDefault();
+      return;
+    }
+
     if (continueLiquify(event, docPoint)) {
       event.preventDefault();
       return;
@@ -2852,6 +3093,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const bridge = useEditorStore.getState().resourceBridge;
       const stroke = strokeRef.current;
       const clone = cloneRef.current;
+      const convolve = convolveRef.current;
+      const smudge = smudgeRef.current;
       const liquify = liquifyRef.current;
 
       if (stroke?.pointerId === event.pointerId) {
@@ -2870,6 +3113,18 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         cloneRef.current = null;
       }
 
+      if (convolve?.pointerId === event.pointerId) {
+        bridge?.restoreLayer(convolve.backupId, convolve.layerId);
+        bridge?.disposeBackup(convolve.backupId);
+        convolveRef.current = null;
+      }
+
+      if (smudge?.pointerId === event.pointerId) {
+        bridge?.restoreLayer(smudge.backupId, smudge.layerId);
+        bridge?.disposeBackup(smudge.backupId);
+        smudgeRef.current = null;
+      }
+
       if (liquify?.pointerId === event.pointerId) {
         bridge?.restoreLayer(liquify.backupId, liquify.layerId);
         bridge?.disposeBackup(liquify.backupId);
@@ -2880,6 +3135,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     } else {
       finishPaint(event.pointerId);
       finishClone(event.pointerId);
+      finishConvolve(event.pointerId);
+      finishSmudge(event.pointerId);
       finishLiquify(event.pointerId);
     }
 
@@ -3132,7 +3389,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
               ? 'cursor-zoom-tool'
               : activeTool === 'picker'
                 ? 'cursor-picker-tool'
-                : activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' || activeTool === 'clone' || activeTool === 'heal' || activeTool === 'liquify' || activeTool === 'marquee' || activeTool === 'lasso' || activeTool === 'wand' || activeTool === 'crop' || activeTool === 'gradient' || activeTool === 'bucket'
+                : activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' || activeTool === 'clone' || activeTool === 'heal' || activeTool === 'dodgeBurn' || activeTool === 'sponge' || activeTool === 'blurSharpen' || activeTool === 'smudge' || activeTool === 'liquify' || activeTool === 'marquee' || activeTool === 'lasso' || activeTool === 'wand' || activeTool === 'crop' || activeTool === 'gradient' || activeTool === 'bucket'
                   ? 'cursor-crosshair'
                   : 'cursor-default';
   const clearPointerCursor = useCallback(() => {

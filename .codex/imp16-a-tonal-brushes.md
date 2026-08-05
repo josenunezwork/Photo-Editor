@@ -56,6 +56,13 @@ allows; report exactly what shipped and what didn't.
   `UPDATE_EDITOR_COMMAND_PIN=1 npx vitest run src/ui/layout/MenuBar.commandCatalogPin.test.tsx` —
   never hand-edit `editorCommandCatalogPin.ts`.
 
+> **DEVIATION (implementation, 2026-08-05):** The pinned regeneration command was correct, but the
+> updater in `MenuBar.commandCatalogPin.test.tsx:221` searched for an LF-only marker. The tracked pin
+> uses CRLF on this Windows checkout, so `indexOf()` returned `-1` and the updater corrupted the
+> module before its in-process stale import reported the expected 394→390 mismatch. The invalid
+> generated output was discarded, the updater now finds the array marker independently of line
+> endings and fails closed when absent, and the pin was regenerated through the same mandated test.
+
 ## Formulas (land in GIMP_ALGORITHMS.md FIRST, as new §6.x subsections, before implementing)
 
 Pinned from GIMP master source 2026-08-05 (gimp-gegl-loops.cc `gimp_gegl_dodgeburn`,

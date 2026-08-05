@@ -3,7 +3,7 @@ import type { HistogramData } from '@/model/Histogram';
 import { layerSourceSize, type Layer } from '@/model/Layer';
 import { buildLayerSequence } from '@/model/LayerClipping';
 import type { BlendMode } from '@/model/types';
-import type { CanvasSize, Viewport } from '@/model/EditorValueTypes';
+import type { CanvasSize, PaintCoverageEffect, Viewport } from '@/model/EditorValueTypes';
 import type { RgbaColor } from '@/lib/color';
 import { effectComparisonCaptureKey } from '@/lib/effectComparison';
 import {
@@ -356,7 +356,13 @@ const paintCoverageFragmentShader = [
   'uniform float uOpacity;',
   'uniform int uMode;',
   'uniform int uBlendMode;',
+  'uniform float uExposure;',
+  'uniform int uTransferRange;',
+  'uniform int uSpongeMode;',
+  'uniform float uSpongeRate;',
   'out vec4 outColor;',
+  colorManagementGLSL,
+  'const float EPSILON = 1e-6;',
   'vec4 srcOver(vec4 dst, vec4 src, float alpha) {',
   '  float srcA = clamp(src.a * alpha, 0.0, 1.0);',
   '  float outA = srcA + dst.a * (1.0 - srcA);',
@@ -370,6 +376,39 @@ const paintCoverageFragmentShader = [
   '  if (uBlendMode == 2) return 1.0 - (1.0 - dst.rgb) * (1.0 - src.rgb);',
   '  return src.rgb;',
   '}',
+  'vec3 rgb2hsl(vec3 c) {',
+  '  float mx = max(c.r, max(c.g, c.b)); float mn = min(c.r, min(c.g, c.b));',
+  '  float lightness = (mx + mn) * 0.5; float hue = 0.0; float saturation = 0.0; float delta = mx - mn;',
+  '  if (delta > EPSILON) {',
+  '    float sum = mx + mn; saturation = lightness > 0.5 ? delta / (2.0 - sum) : delta / sum;',
+  '    if (mx == c.r) hue = (c.g - c.b) / delta + (c.g < c.b ? 6.0 : 0.0);',
+  '    else if (mx == c.g) hue = (c.b - c.r) / delta + 2.0;',
+  '    else hue = (c.r - c.g) / delta + 4.0;',
+  '    hue /= 6.0;',
+  '  }',
+  '  return vec3(hue, saturation, lightness);',
+  '}',
+  'float hue2cpn(float p, float q, float hue) {',
+  '  if (hue < 0.0) hue += 1.0; if (hue > 1.0) hue -= 1.0;',
+  '  if (hue < 1.0 / 6.0) return p + (q - p) * 6.0 * hue;',
+  '  if (hue < 0.5) return q;',
+  '  if (hue < 2.0 / 3.0) return p + (q - p) * (2.0 / 3.0 - hue) * 6.0;',
+  '  return p;',
+  '}',
+  'vec3 hsl2rgb(vec3 hsl) {',
+  '  if (hsl.y < 1e-7) return vec3(hsl.z);',
+  '  float q = hsl.z < 0.5 ? hsl.z * (1.0 + hsl.y) : hsl.z + hsl.y - hsl.z * hsl.y;',
+  '  float p = 2.0 * hsl.z - q;',
+  '  return vec3(hue2cpn(p, q, hsl.x + 1.0 / 3.0), hue2cpn(p, q, hsl.x), hue2cpn(p, q, hsl.x - 1.0 / 3.0));',
+  '}',
+  'vec3 dodgeBurn(vec3 value) {',
+  '  float factor;',
+  '  if (uTransferRange == 2) { factor = 1.0 + uExposure * 0.333333; return value * factor; }',
+  '  if (uTransferRange == 1) { factor = uExposure < 0.0 ? 1.0 - uExposure * 0.333333 : 1.0 / (1.0 + uExposure); return pow(value, vec3(factor)); }',
+  '  if (uExposure >= 0.0) { factor = 0.333333 * uExposure; return vec3(factor) + value - factor * value; }',
+  '  factor = -0.333333 * uExposure;',
+  '  return vec3(value.r < factor ? 0.0 : (value.r - factor) / (1.0 - factor), value.g < factor ? 0.0 : (value.g - factor) / (1.0 - factor), value.b < factor ? 0.0 : (value.b - factor) / (1.0 - factor));',
+  '}',
   'void main() {',
   '  vec4 dst = texture(uSource, vUv);',
   '  float cov = texture(uCoverage, vec2(vUv.x, 1.0 - vUv.y)).r * clamp(uOpacity, 0.0, 1.0);',
@@ -378,6 +417,15 @@ const paintCoverageFragmentShader = [
   '  } else if (uMode == 2) {',
   '    float value = mix(dst.r, uColor.r, cov);',
   '    outColor = vec4(vec3(value), 1.0);',
+  '  } else if (uMode == 3) {',
+  '    vec3 encoded = linear_to_srgb(clamp(dst.rgb, 0.0, 1.0));',
+  '    vec3 adjusted = clamp(dodgeBurn(encoded), 0.0, 1.0);',
+  '    outColor = vec4(mix(dst.rgb, srgb_to_linear(adjusted), cov), dst.a);',
+  '  } else if (uMode == 4) {',
+  '    vec3 encoded = linear_to_srgb(clamp(dst.rgb, 0.0, 1.0));',
+  '    vec3 hsl = rgb2hsl(encoded);',
+  '    hsl.y = uSpongeMode == 0 ? clamp(hsl.y * (1.0 + 0.333333 * uSpongeRate), 0.0, 1.0) : hsl.y * (1.0 - 0.333333 * uSpongeRate);',
+  '    outColor = vec4(mix(dst.rgb, srgb_to_linear(clamp(hsl2rgb(hsl), 0.0, 1.0)), cov), dst.a);',
   '  } else {',
   '    outColor = srcOver(dst, vec4(paintBlend(dst, uColor), uColor.a), cov);',
   '  }',
@@ -394,6 +442,7 @@ const paintImageFragmentShader = [
   'uniform float uOpacity;',
   'uniform int uMode;',
   'out vec4 outColor;',
+  colorManagementGLSL,
   'vec4 srcOver(vec4 dst, vec4 src, float alpha) {',
   '  float srcA = clamp(src.a * alpha, 0.0, 1.0);',
   '  float outA = srcA + dst.a * (1.0 - srcA);',
@@ -404,7 +453,9 @@ const paintImageFragmentShader = [
   'void main() {',
   '  vec4 dst = texture(uSource, vUv);',
   '  vec4 paint = texture(uPaint, vec2(vUv.x, 1.0 - vUv.y));',
-  '  if (uMode == 2) {',
+  '  if (uMode == 3) {',
+  '    outColor = vec4(srgb_to_linear(clamp(paint.rgb, 0.0, 1.0)), paint.a);',
+  '  } else if (uMode == 2) {',
   '    float value = mix(dst.r, dot(paint.rgb, vec3(0.2126, 0.7152, 0.0722)), paint.a * clamp(uOpacity, 0.0, 1.0));',
   '    outColor = vec4(vec3(value), 1.0);',
   '  } else {',
@@ -1188,6 +1239,18 @@ export class Compositor {
     this.bumpLayerSourceRevision(layerId);
   }
 
+  private setPaintCoverageUniforms(kind: DrawableKind, erase: boolean, effect?: PaintCoverageEffect): void {
+    const mode = effect?.type === 'dodge-burn' ? 3 : effect?.type === 'sponge' ? 4 : kind === 'mask' ? 2 : erase ? 1 : 0;
+    const transferRange = effect?.type === 'dodge-burn'
+      ? effect.range === 'shadows' ? 0 : effect.range === 'midtones' ? 1 : 2
+      : 1;
+    this.paintCoverageProgram.setUniform('uMode', { kind: 'int', value: mode });
+    this.paintCoverageProgram.setUniform('uExposure', effect?.type === 'dodge-burn' ? effect.exposure : 0);
+    this.paintCoverageProgram.setUniform('uTransferRange', { kind: 'int', value: transferRange });
+    this.paintCoverageProgram.setUniform('uSpongeMode', { kind: 'int', value: effect?.type === 'sponge' && effect.mode === 'desaturate' ? 1 : 0 });
+    this.paintCoverageProgram.setUniform('uSpongeRate', effect?.type === 'sponge' ? effect.rate : 0);
+  }
+
   applyCoverageToDrawable(
     layerId: string,
     kind: DrawableKind,
@@ -1198,6 +1261,7 @@ export class Compositor {
     opacity: number,
     erase = false,
     blendMode: BlendMode = 'normal',
+    effect?: PaintCoverageEffect,
   ): void {
     const destination = this.drawableTexture(layerId, kind);
 
@@ -1225,7 +1289,7 @@ export class Compositor {
     this.paintCoverageProgram.setUniform('uCoverage', { kind: 'sampler2D', value: 1 });
     this.paintCoverageProgram.setUniform('uColor', color);
     this.paintCoverageProgram.setUniform('uOpacity', opacity);
-    this.paintCoverageProgram.setUniform('uMode', { kind: 'int', value: kind === 'mask' ? 2 : erase ? 1 : 0 });
+    this.setPaintCoverageUniforms(kind, erase, effect);
     this.paintCoverageProgram.setUniform('uBlendMode', { kind: 'int', value: paintBlendModeIndex(blendMode) });
     this.quad.drawFullscreen(this.paintCoverageProgram);
     this.copyTexture(temp.texture, destination);
@@ -1256,6 +1320,7 @@ export class Compositor {
     opacity: number,
     erase = false,
     blendMode: BlendMode = 'normal',
+    effect?: PaintCoverageEffect,
   ): void {
     const destination = this.drawableTexture(layerId, kind);
     const backup = this.resources.getTexture(backupId);
@@ -1310,7 +1375,7 @@ export class Compositor {
         this.paintCoverageProgram.setUniform('uCoverage', { kind: 'sampler2D', value: 1 });
         this.paintCoverageProgram.setUniform('uColor', color);
         this.paintCoverageProgram.setUniform('uOpacity', opacity);
-        this.paintCoverageProgram.setUniform('uMode', { kind: 'int', value: kind === 'mask' ? 2 : erase ? 1 : 0 });
+        this.setPaintCoverageUniforms(kind, erase, effect);
         this.paintCoverageProgram.setUniform('uBlendMode', { kind: 'int', value: paintBlendModeIndex(blendMode) });
         this.quad.drawFullscreen(this.paintCoverageProgram);
       } finally {
@@ -1327,6 +1392,7 @@ export class Compositor {
     height: number,
     pixels: Uint8Array,
     opacity: number,
+    replace = false,
   ): void {
     const destination = this.drawableTexture(layerId, kind);
 
@@ -1353,7 +1419,7 @@ export class Compositor {
     this.paintImageProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
     this.paintImageProgram.setUniform('uPaint', { kind: 'sampler2D', value: 1 });
     this.paintImageProgram.setUniform('uOpacity', opacity);
-    this.paintImageProgram.setUniform('uMode', { kind: 'int', value: kind === 'mask' ? 2 : 0 });
+    this.paintImageProgram.setUniform('uMode', { kind: 'int', value: replace ? 3 : kind === 'mask' ? 2 : 0 });
     this.quad.drawFullscreen(this.paintImageProgram);
     this.copyTexture(temp.texture, destination);
     this.pool.release(temp);

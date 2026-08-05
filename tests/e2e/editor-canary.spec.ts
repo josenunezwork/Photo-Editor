@@ -69,6 +69,27 @@ function wandBandsPsdPixels(width: number, height: number) {
   return { data, height, width };
 }
 
+function tonalBrushPsdPixels(width: number, height: number) {
+  const data = new Uint8Array(width * height * 4);
+  const colors = [
+    [220, 40, 30],
+    [30, 210, 80],
+    [40, 60, 230],
+    [230, 190, 30],
+  ] as const;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const color = colors[(Math.floor(x / 12) + Math.floor(y / 12)) % colors.length] ?? colors[0];
+      const base = (y * width + x) * 4;
+      data[base] = color[0];
+      data[base + 1] = color[1];
+      data[base + 2] = color[2];
+      data[base + 3] = x < 12 ? 0 : x < 24 ? 96 : 255;
+    }
+  }
+  return { data, height, width };
+}
+
 function psbHeader(): Uint8Array {
   const bytes = new Uint8Array(26);
   bytes.set([0x38, 0x42, 0x50, 0x53], 0);
@@ -301,6 +322,72 @@ test('wand hover preview stays presentation-only and real click keeps the select
   expect(after.selection).toMatchObject({ feather: 0, height: 32, width: 40 });
   expect(after.history.undoCount).toBe(1);
   await expect(workspace).toHaveAttribute('data-wand-preview-active', 'false');
+  browserErrors.assertClean();
+});
+
+test('tonal and effect brushes dispatch from real shortcuts, change pixels, and undo exactly', async ({ page }, testInfo) => {
+  const browserErrors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  const pixels = tonalBrushPsdPixels(96, 48);
+  const psd: Psd = {
+    children: [{ imageData: pixels, name: 'Tonal brush bands' }],
+    height: pixels.height,
+    imageData: pixels,
+    width: pixels.width,
+  };
+  const psdPath = testInfo.outputPath('tonal-brush-bands.psd');
+  await writeFile(psdPath, writePsdUint8Array(psd, { noBackground: true }));
+  await page.locator('input[type="file"][accept*=".psd"]').setInputFiles(psdPath);
+  await expect.poll(async () => (await getStatus(page)).document?.name).toBe('tonal-brush-bands');
+
+  await page.keyboard.press('m');
+  await expect.poll(async () => (await getStatus(page)).activeTool).toBe('marquee');
+  const selectionStart = await documentPointOnScreen(page, 8, 6);
+  const selectionEnd = await documentPointOnScreen(page, 88, 42);
+  await page.mouse.move(selectionStart.x, selectionStart.y);
+  await page.mouse.down();
+  await page.mouse.move(selectionEnd.x, selectionEnd.y, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(async () => (await getStatus(page)).selection?.active).toBe(true);
+
+  const tools = [
+    { rateLabel: 'Dodge and burn exposure', shortcut: 'o', tool: 'dodgeBurn' },
+    { rateLabel: 'Sponge rate', shortcut: 'Shift+o', tool: 'sponge' },
+    { rateLabel: 'Blur and sharpen rate', shortcut: 'Shift+u', tool: 'blurSharpen' },
+    { rateLabel: 'Smudge rate', shortcut: 'u', tool: 'smudge' },
+  ] as const;
+  const start = await documentPointOnScreen(page, 20, 24);
+  const end = await documentPointOnScreen(page, 76, 24);
+
+  for (const { rateLabel, shortcut, tool } of tools) {
+    await page.mouse.move(2, 2);
+    await settleRender(page);
+    const before = await canvasArtifact(page, testInfo, tool + '-before');
+    const undoBefore = (await getStatus(page)).history.undoCount;
+    await page.keyboard.press(shortcut);
+    await expect.poll(async () => (await getStatus(page)).activeTool).toBe(tool);
+    const size = page.getByRole('slider', { name: 'Brush size value' });
+    await size.focus();
+    await page.keyboard.press('End');
+    const rate = page.getByRole('slider', { exact: true, name: rateLabel });
+    await rate.focus();
+    await page.keyboard.press('End');
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(end.x, end.y, { steps: 12 });
+    await page.mouse.up();
+    await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(undoBefore + 1);
+    await page.mouse.move(2, 2);
+    await settleRender(page);
+    const after = await canvasArtifact(page, testInfo, tool + '-after');
+    expect(after.hash, tool + ' should change rendered pixels').not.toBe(before.hash);
+    await page.keyboard.press('Control+z');
+    await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(undoBefore);
+    await settleRender(page);
+    const undone = await canvasArtifact(page, testInfo, tool + '-undone');
+    expectCanvasArtifactsEqual(undone, before);
+  }
+
   browserErrors.assertClean();
 });
 

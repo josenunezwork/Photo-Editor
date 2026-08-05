@@ -619,6 +619,13 @@ describe('paintToolStatusText', () => {
     );
   });
 
+  it('summarizes tonal modes and keeps smudge controls honest', () => {
+    expect(paintToolStatusText('dodgeBurn', { ...paintOptions, dodgeBurnMode: 'burn', dodgeBurnRange: 'shadows', dodgeBurnExposure: 60 })).toContain('Burn · shadows · Exp 60%');
+    expect(paintToolStatusText('sponge', { ...paintOptions, spongeMode: 'desaturate', spongeRate: 40 })).toContain('Desaturate · Rate 40%');
+    expect(paintToolStatusText('blurSharpen', { ...paintOptions, blurSharpenMode: 'sharpen', blurSharpenRate: 70 })).toContain('Sharpen · Rate 70%');
+    expect(paintToolStatusText('smudge', { ...paintOptions, smudgeRate: 80 })).toBe('Smudge · Rate 80% · Size 48 px · Hard 80% · Spc 10%');
+  });
+
   it('returns null for tools that do not use brush settings', () => {
     expect(paintToolStatusText('crop', paintOptions)).toBeNull();
   });
@@ -630,6 +637,8 @@ describe('paintToolStatusLabel', () => {
     expect(paintToolStatusLabel('pencil')).toBe('Pencil');
     expect(paintToolStatusLabel('eraser')).toBe('Eraser');
     expect(paintToolStatusLabel('clone')).toBe('Clone');
+    expect(paintToolStatusLabel('dodgeBurn')).toBe('Dodge / Burn');
+    expect(paintToolStatusLabel('smudge')).toBe('Smudge');
   });
 
   it('returns null for tools that do not use paint status settings', () => {
@@ -655,6 +664,13 @@ describe('paintToolFixedBehavior', () => {
   it('does not add fixed-behavior copy to ordinary paint controls', () => {
     expect(paintToolFixedBehavior('brush')).toBeNull();
     expect(paintToolFixedBehavior('clone')).toBeNull();
+  });
+
+  it('explains the smudge pickup model', () => {
+    expect(paintToolFixedBehavior('smudge')).toEqual({
+      label: 'Iterative pickup',
+      tooltip: 'Smudge uses a persistent pickup buffer; opacity and paint flow do not apply.',
+    });
   });
 });
 
@@ -701,6 +717,13 @@ describe('paintToolGuideText', () => {
   it('leaves clone and non-paint guide copy to their dedicated helpers', () => {
     expect(paintToolGuideText('clone', paintOptions)).toBeNull();
     expect(paintToolGuideText('crop', paintOptions)).toBeNull();
+  });
+
+  it('summarizes each tonal and effect brush recipe', () => {
+    expect(paintToolGuideText('dodgeBurn', { ...paintOptions, dodgeBurnMode: 'dodge', dodgeBurnRange: 'midtones', dodgeBurnExposure: 50 })).toContain('Dodge · midtones · Exp 50%');
+    expect(paintToolGuideText('sponge', { ...paintOptions, spongeMode: 'saturate', spongeRate: 50 })).toContain('Saturate · Rate 50%');
+    expect(paintToolGuideText('blurSharpen', { ...paintOptions, blurSharpenMode: 'blur', blurSharpenRate: 50 })).toContain('Blur · Rate 50%');
+    expect(paintToolGuideText('smudge', { ...paintOptions, smudgeRate: 50 })).toContain('Smudge · Rate 50%');
   });
 });
 

@@ -36,7 +36,8 @@ document becomes a transparent 476 × 152 output cropped to the editable text la
 GIMPshop Web has two workspace experiences over the same editor:
 
 - **Essentials** keeps Move, Transform, Marquee, Crop, Brush, Eraser, Bucket, Gradient, Text, Color Picker,
-  Zoom, and Hand directly on the toolbar. Lasso, Magic Wand, Pencil, Clone, and Liquify remain available
+  Zoom, and Hand directly on the toolbar. Lasso, Magic Wand, Pencil, Clone, Healing Brush, Dodge / Burn,
+  Sponge, Blur / Sharpen, Smudge, and Liquify remain available
   from **More tools** with their normal shortcuts. Its compact **Focus Dock** keeps Layers, Inspector,
   History, and Color visible as four tabs while giving the selected panel the full dock height; the
   status bar keeps a concise **Hint** line; a contextual action bar exposes the best live next steps over
@@ -1278,6 +1279,14 @@ Paint tools operate on the active raster layer or mask edit target.
 - Bucket fill uses threshold and sample settings.
 - Gradient supports shape, color mode, working color space, dithering, and reverse direction.
 - Clone stamp paints sampled pixels (Alt-click to set the source).
+- Healing Brush paints sampled texture while blending it into the destination tone (Alt-click to set the source).
+- Dodge / Burn lightens or darkens Shadows, Midtones, or Highlights with GIMP's exposure curves. Sponge
+  saturates or desaturates in perceptual HSL. Both preserve alpha, honor the current selection, and keep
+  overlapping dabs in one stroke non-compounding.
+- Blur / Sharpen paints GIMP's normalized 3×3 Convolve matrices from the pristine stroke-start pixels, so
+  repeated passes within one drag do not recursively filter the result.
+- Smudge carries a persistent pixel pickup buffer along the stroke. It is intentionally iterative, uses no
+  paint-color flow or no-erasing option in this version, and retains full-layer snapshots for Undo.
 - Liquify warps the active raster layer with Push, Grow, Shrink, and Twirl modes plus size and
   force controls (Shift+L); the whole drag is a single undo step.
 - Color picker samples colors for foreground/background workflows; the options bar shows Click and Alt-click swatch
@@ -1523,6 +1532,11 @@ Tools:
 - G: Gradient.
 - Shift+G: Bucket.
 - S: Clone.
+- J: Healing Brush.
+- O: Dodge / Burn.
+- Shift+O: Sponge.
+- U: Smudge.
+- Shift+U: Blur / Sharpen.
 - Shift+L: Liquify.
 - T: Text.
 - I: Color picker.

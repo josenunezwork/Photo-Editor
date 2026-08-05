@@ -29,6 +29,7 @@ export interface ToolHintStatusMeta {
 }
 
 const PAINT_TOOLS = new Set<ToolId>(['brush', 'pencil', 'eraser']);
+const EFFECT_BRUSH_TOOLS = new Set<ToolId>(['dodgeBurn', 'sponge', 'blurSharpen', 'smudge']);
 const SELECTION_TOOLS = new Set<ToolId>(['marquee', 'lasso', 'wand']);
 
 function canEditRasterLayer(context: ToolHintContext): boolean {
@@ -54,6 +55,13 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext): stri
     }
 
     return 'Drag to paint ' + targetName(context) + '; ' + SHORTCUTS.brushSizeDown + '/' + SHORTCUTS.brushSizeUp + ' changes brush size.';
+  }
+
+  if (EFFECT_BRUSH_TOOLS.has(activeTool)) {
+    if (!canEditRasterLayer(context) || context.editingMask) {
+      return 'Select unlocked raster-layer pixels to use this brush.';
+    }
+    return 'Drag over layer pixels to apply the effect; ' + SHORTCUTS.brushSizeDown + '/' + SHORTCUTS.brushSizeUp + ' changes brush size.';
   }
 
   if (activeTool === 'clone') {
