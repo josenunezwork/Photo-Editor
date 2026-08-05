@@ -1,0 +1,92 @@
+// @vitest-environment jsdom
+import { Component, type ReactNode } from 'react';
+
+import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { clearDiagnostics, getDiagnostics } from '@/lib/errorLog';
+import { LazyBoundary } from '@/ui/LazyBoundary';
+
+/** Stands in for the outer AppErrorBoundary so a re-throw has somewhere to land. */
+class CatchAll extends Component<{ children: ReactNode }, { caught: Error | null }> {
+  constructor(props: { children: ReactNode }) {
+    super(props);
+    this.state = { caught: null };
+  }
+
+  static getDerivedStateFromError(error: Error) {
+    return { caught: error };
+  }
+
+  render() {
+    return this.state.caught
+      ? <div data-testid="outer-boundary">{this.state.caught.message}</div>
+      : this.props.children;
+  }
+}
+
+function Thrower({ error }: { error: Error }): never {
+  throw error;
+}
+
+function chunkError(): Error {
+  return new TypeError('Failed to fetch dynamically imported module: /assets/EditorChrome-a1b2c3.js');
+}
+
+beforeEach(() => {
+  clearDiagnostics();
+  // React logs every boundary-caught throw; these cases throw on purpose.
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+});
+
+afterEach(() => {
+  cleanup();
+  clearDiagnostics();
+  vi.restoreAllMocks();
+});
+
+describe('LazyBoundary', () => {
+  it('renders its children when nothing throws', () => {
+    render(<LazyBoundary><div data-testid="child" /></LazyBoundary>);
+    expect(screen.getByTestId('child')).toBeTruthy();
+  });
+
+  it('claims a failed chunk fetch and offers a reload', () => {
+    render(
+      <CatchAll>
+        <LazyBoundary><Thrower error={chunkError()} /></LazyBoundary>
+      </CatchAll>,
+    );
+
+    expect(screen.getByRole('alert').dataset.lazyBoundary).toBe('preload-failed');
+    expect(screen.getByRole('button', { name: 'Reload' })).toBeTruthy();
+    expect(screen.queryByTestId('outer-boundary')).toBeNull();
+  });
+
+  it('records the chunk failure as a preload diagnostic', () => {
+    render(
+      <CatchAll>
+        <LazyBoundary><Thrower error={chunkError()} /></LazyBoundary>
+      </CatchAll>,
+    );
+
+    const entries = getDiagnostics();
+    expect(entries).toHaveLength(1);
+    expect(entries[0]?.kind).toBe('preload');
+    expect(entries[0]?.message).toContain('dynamically imported module');
+  });
+
+  it('re-throws an ordinary application fault to the boundary above', () => {
+    render(
+      <CatchAll>
+        <LazyBoundary><Thrower error={new Error('layer id collision')} /></LazyBoundary>
+      </CatchAll>,
+    );
+
+    expect(screen.getByTestId('outer-boundary').textContent).toBe('layer id collision');
+    expect(screen.queryByRole('alert')).toBeNull();
+    // The outer boundary owns that error, including recording it — this one
+    // must not double-record.
+    expect(getDiagnostics()).toHaveLength(0);
+  });
+});
