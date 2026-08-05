@@ -4354,6 +4354,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
         const sourceSize = layerSourceSize(layer);
 
         if (
+          layer.quad === undefined &&
           layer.offset.x === 0 &&
           layer.offset.y === 0 &&
           Math.abs(layer.rotation) < 1e-6 &&
@@ -4363,12 +4364,18 @@ export const useEditorStore = create<EditorState>((set, get) => {
           return document;
         }
 
-        return updateLayer(document, layer.id, (current) => ({
-          ...current,
-          offset: { x: 0, y: 0 },
-          rotation: 0,
-          size: { ...layerSourceSize(current) },
-        }));
+        return updateLayer(document, layer.id, (current) => {
+          // Reset clears the perspective quad too (ADR 0012): it is part of the
+          // layer's transform, and leaving it would make Reset a partial no-op.
+          const { quad: _quad, ...rest } = current;
+
+          return {
+            ...rest,
+            offset: { x: 0, y: 0 },
+            rotation: 0,
+            size: { ...layerSourceSize(current) },
+          };
+        });
       });
     },
     flipLayer: (layerId, axis) => {

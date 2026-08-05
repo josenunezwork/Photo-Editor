@@ -19,6 +19,18 @@ export interface TextContent {
   y: number;
 }
 
+/**
+ * Optional non-destructive perspective transform: the four document-space corners
+ * that the layer's un-transformed display rect (`0,0 → size.w,size.h`) lands on,
+ * in TL, TR, BR, BL order. Present only on raster-family layers; supersedes
+ * `offset`/`size`/`rotation` for rendering and hit-testing, which are retained so
+ * that clearing the quad restores the previous affine transform.
+ * See `docs/adr/0012-layer-quad-transform.md`.
+ */
+export interface LayerQuad {
+  corners: readonly [Point, Point, Point, Point];
+}
+
 export type LayerStyleType = 'drop-shadow' | 'inner-shadow' | 'outer-glow' | 'inner-glow' | 'bevel-emboss' | 'stroke' | 'color-overlay' | 'gradient-overlay';
 export const LAYER_COLOR_LABELS = ['none', 'red', 'orange', 'yellow', 'green', 'blue', 'purple', 'gray'] as const;
 export type LayerColorLabel = (typeof LAYER_COLOR_LABELS)[number];
@@ -78,6 +90,8 @@ export interface Layer {
   sourceSize: Size;
   /** Displayed document-space dimensions after non-destructive scaling. */
   size: Size;
+  /** Optional 4-corner perspective transform; supersedes offset/size/rotation when set. */
+  quad?: LayerQuad;
   /** Present only when a raster was created from a user-supplied file. */
   sourceProvenance?: RasterSourceProvenance;
   hasMask: boolean;

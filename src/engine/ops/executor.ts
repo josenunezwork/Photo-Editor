@@ -1,4 +1,5 @@
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
+import { homographyToColumnMajor, type Homography } from '@/lib/homography';
 
 import type { GLTextureFormats } from '../gl/context';
 import { FboPool } from '../gl/fboPool';
@@ -55,6 +56,8 @@ export interface SelectionClip {
   layerSize: readonly [number, number];
   layerRotation: number;
   layerIsDocument: boolean;
+  /** Optional quad forward map (source texture px → document px); null keeps the affine path. */
+  layerHomography: Homography | null;
   cacheKey: string;
 }
 
@@ -66,6 +69,8 @@ export class OpExecutor {
   private readonly programs = new Map<string, Program>();
   private readonly layerCache = new Map<string, CachedLayerEffects>();
   private readonly lutCache = new Map<string, LutCacheEntry>();
+  /** Reused column-major upload buffer for the optional quad clip homography. */
+  private readonly homographyScratch = new Float32Array(9);
 
   constructor(gl: WebGL2RenderingContext, formats: GLTextureFormats, pool: FboPool, quad: FullscreenQuad) {
     this.gl = gl;
@@ -1412,6 +1417,12 @@ export class OpExecutor {
     program.setUniform('uLayerSize', selectionClip.layerSize);
     program.setUniform('uLayerRotation', selectionClip.layerRotation);
     program.setUniform('uLayerIsDocument', { kind: 'int', value: selectionClip.layerIsDocument ? 1 : 0 });
+    program.setUniform('uUseHomography', { kind: 'int', value: selectionClip.layerHomography ? 1 : 0 });
+
+    if (selectionClip.layerHomography) {
+      program.setUniform('uLayerHomography', homographyToColumnMajor(selectionClip.layerHomography, this.homographyScratch));
+    }
+
     this.quad.drawFullscreen(program);
     return target;
   }
