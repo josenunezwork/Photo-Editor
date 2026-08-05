@@ -602,6 +602,27 @@ describe('Photoshop PSD import', () => {
 });
 
 describe('Photoshop PSD common-subset export', () => {
+  it('exports Color Erase as Normal with an explicit lossy warning', () => {
+    const layer = createRasterLayer({ blendMode: 'color-erase', height: 1, id: 'color-erase', name: 'Color Erase', width: 1 });
+    const document = createDocument({ height: 1, layers: [layer], name: 'Color Erase fallback', width: 1 });
+    const result = createPhotoshopDocument({
+      document,
+      readLayerPixels: () => pixels(1, 1),
+      readMergedPixels: () => pixels(1, 1),
+    });
+    const psd = readPsd(result.data, { skipThumbnail: true, useImageData: true });
+
+    expect(psd.children?.[0]).toMatchObject({ blendMode: 'normal', name: 'Color Erase' });
+    expect(result.fidelity).toBe('lossy');
+    expect(result.warnings).toEqual([
+      expect.objectContaining({
+        code: 'unsupported-blend-mode-exported-normal',
+        message: expect.stringContaining('color-erase'),
+        severity: 'lossy',
+      }),
+    ]);
+  });
+
   it('writes nested raster groups, masks, clipping, positions, active layer, guides, and a composite', () => {
     const bottom = createRasterLayer({
       colorLabel: 'purple',

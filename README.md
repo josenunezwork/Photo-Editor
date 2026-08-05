@@ -35,7 +35,7 @@ color operations, spatial filters, selections, and color management all follow d
 
 | | |
 |---|---|
-| **59** non-destructive operations across 8 categories | **60** GIMP/GEGL blend modes (39 default-linear + 21 legacy) |
+| **59** non-destructive operations across 8 categories | **61** GIMP/GEGL blend modes (40 default-linear + 21 legacy) |
 | **8** Photoshop-parity layer styles + **11** style presets | Text Type Styles + Text/HTML/CSS/SVG handoff preview |
 | **24** live-preview look presets + histogram auto-enhance | Automation recipes + LLM/browser-agent command inbox |
 | **100%** client-side · installable PWA · works offline | Native `.gimpshop` + layered OpenRaster/PSD interchange |
@@ -186,7 +186,7 @@ estimated working-set size, so regressions are visible while you edit.
 
 ## Highlights
 
-- **WebGL2 engine** — linear-light RGBA16F compositor, 60 blend modes, ping-pong filter passes, FBO pool.
+- **WebGL2 engine** — linear-light RGBA16F compositor, 61 blend modes, ping-pong filter passes, FBO pool.
 - **Source-preserving geometry and compositing** — raster `sourceSize` remains the canonical texture grid while
   display size, offset, scale, and rotation stay metadata. Free Transform and canvas Crop preserve hidden pixels;
   Image Size is the explicit resampling boundary. Same-parent clipping runs, adjustment scopes, and transformed
@@ -662,7 +662,7 @@ registries the app ships:
 $ npm run stats
 Non-destructive operations     59
 Operation categories           8
-Blend modes                    60 (39 default, 21 legacy)
+Blend modes                    61 (40 default, 21 legacy)
 One-click look presets         24
 Layer styles                   8
 Layer-style presets            11

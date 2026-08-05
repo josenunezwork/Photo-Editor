@@ -379,8 +379,8 @@ describe('OpenRaster export', () => {
     expect(warningCodes(parsed.warnings)).not.toContain('unsupported-composite-op');
   });
 
-  it.each(['merge', 'split', 'anti-erase'] as const)(
-    'exports the %s structural mode via the normal-with-warning fallback (no faithful ORA op)',
+  it.each(['color-erase', 'merge', 'split', 'anti-erase'] as const)(
+    'exports the unsupported %s mode via the normal-with-warning fallback (no faithful ORA op)',
     async (blendMode) => {
       const layer = createRasterLayer({ name: 'Structural', width: 2, height: 2, blendMode });
       const document = createDocument({ name: 'Structural', width: 2, height: 2, layers: [layer] });

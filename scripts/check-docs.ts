@@ -196,11 +196,11 @@ await assertJpeg('public/og-image.jpg', { height: 630, width: 1200 }, 500_000);
 const indexHtml = await readFile(resolve(root, 'index.html'), 'utf8');
 const ogSource = await readFile(resolve(root, 'public/og-image.svg'), 'utf8');
 
-if (!indexHtml.includes('54 non-destructive ops, 54 blend modes')) {
+if (!indexHtml.includes('59 non-destructive ops, 61 blend modes')) {
   throw new Error('index.html social metadata is out of sync with the runtime feature counts.');
 }
 
-if (!ogSource.includes('54 operations') || !ogSource.includes('54 blend modes')) {
+if (!ogSource.includes('59 operations') || !ogSource.includes('61 blend modes')) {
   throw new Error('public/og-image.svg is out of sync with the runtime feature counts.');
 }
 
