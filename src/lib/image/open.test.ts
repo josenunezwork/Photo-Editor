@@ -1,7 +1,21 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { ResourceManager } from '@/engine/ResourceManager';
+import { uint8ArrayToArrayBuffer } from '@/lib/export/encode';
+import { embedPngPixelDensity } from '@/lib/export/metadata';
 import { decodeBlobToSrgbBitmap, decodeToDocument, decodeToLayer } from './open';
+
+/** A structurally valid 1x1 PNG: signature, IHDR, IEND. No image data needed. */
+function minimalPng(): Uint8Array {
+  return Uint8Array.from([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+    0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+    0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4, 0x89,
+    0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44,
+    0xae, 0x42, 0x60, 0x82,
+  ]);
+}
 
 class FakeImageElement {
   decoding = '';
@@ -134,6 +148,31 @@ describe('file-open raster provenance', () => {
       original: { name: 'texture.webp', type: 'image/webp' },
       capabilities: { linkedFile: 'not-linked', refresh: 'reimport-required' },
     });
+  });
+
+  it('adopts the density an opened file declares and keeps the default when it declares none', async () => {
+    const stubDecoders = () => {
+      vi.stubGlobal('Image', FakeImageElement);
+      vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ height: 2, width: 3 })));
+      vi.stubGlobal('URL', { createObjectURL: () => 'blob:test', revokeObjectURL: vi.fn() });
+    };
+
+    stubDecoders();
+    const scan = await decodeToDocument(
+      new File([uint8ArrayToArrayBuffer(embedPngPixelDensity(minimalPng(), 300))], 'scan.png', { type: 'image/png' }),
+      resourcesStub(),
+      vi.fn(),
+    );
+    expect(scan.document.dpi).toBe(300);
+
+    vi.unstubAllGlobals();
+    stubDecoders();
+    const untagged = await decodeToDocument(
+      new File([uint8ArrayToArrayBuffer(minimalPng())], 'screenshot.png', { type: 'image/png' }),
+      resourcesStub(),
+      vi.fn(),
+    );
+    expect(untagged.document.dpi).toBe(72);
   });
 
   it('releases a newly allocated layer resource when upload fails', async () => {
