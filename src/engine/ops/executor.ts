@@ -26,7 +26,7 @@ import { effectsHash, stableParamHash } from './registry';
 import { boxBlurFragmentShader, clarityFragmentShader, gaussianFragmentShader, highPassFragmentShader, motionBlurFragmentShader, radialBlurFragmentShader, tiltShiftCompositeFragmentShader, unsharpFragmentShader } from '../shaders/ops/blur';
 import { blackWhiteFragmentShader, channelMixerFragmentShader, colorBalanceFragmentShader, colorFillFragmentShader, colorTemperatureFragmentShader, gradientMapFragmentShader, hueSaturationFragmentShader, photoFilterFragmentShader, selectiveColorFragmentShader, sepiaFragmentShader, splitToningFragmentShader, tritoneFragmentShader, vibranceFragmentShader } from '../shaders/ops/color';
 import { copyFragmentShader, downsampleFragmentShader, effectFadeFragmentShader, glowCompositeFragmentShader, selectionClipFragmentShader, upsampleFragmentShader } from '../shaders/ops/composite';
-import { chromaticAberrationFragmentShader, kaleidoscopeFragmentShader, lensDistortionFragmentShader, pinchFragmentShader, polarFragmentShader, rippleFragmentShader, twirlFragmentShader, wavesFragmentShader } from '../shaders/ops/distort';
+import { chromaticAberrationFragmentShader, kaleidoscopeFragmentShader, lensCorrectionFragmentShader, lensDistortionFragmentShader, pinchFragmentShader, polarFragmentShader, rippleFragmentShader, twirlFragmentShader, wavesFragmentShader } from '../shaders/ops/distort';
 import { cloudsFragmentShader, filmGrainFragmentShader, spreadFragmentShader } from '../shaders/ops/noise';
 import { oilPaintFragmentShader, pixelizeFragmentShader } from '../shaders/ops/pixel';
 import { regionalGaussianBlurMixFragmentShader } from '../shaders/ops/regionalGaussianBlur';
@@ -319,6 +319,8 @@ export class OpExecutor {
         return this.applyDistort(node, source, width, height, 'pinch', pinchFragmentShader);
       case 'lens-distortion':
         return this.applyDistort(node, source, width, height, 'lens-distortion', lensDistortionFragmentShader);
+      case 'lens-correction':
+        return this.applyLensCorrection(node, source, width, height);
       case 'polar-coords':
         return this.applyDistort(node, source, width, height, 'polar-coords', polarFragmentShader);
       case 'gradient-map':
@@ -1036,6 +1038,46 @@ export class OpExecutor {
     program.setUniform('uEdge', numberParam(node, 'edge', 0));
     program.setUniform('uZoom', numberParam(node, 'zoom', 0));
     program.setUniform('uMode', { kind: 'int', value: stringParam(node, 'mode', 'rect-to-polar') === 'polar-to-rect' ? 1 : 0 });
+    this.quad.drawFullscreen(program);
+    return target;
+  }
+
+  /**
+   * Lens Correction (GIMP_ALGORITHMS.md §7) — deliberately NOT routed through
+   * applyDistort. The corrective op reuses the names `main`/`edge`/`zoom` with GEGL's
+   * −100..100 ranges rather than the creative op's −1..1, adds five more uniforms, and
+   * needs the all-zero identity flag that keeps a freshly-added node byte-stable
+   * (a same-grid resample is not bit-identical to its source).
+   */
+  private applyLensCorrection(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
+    const main = numberParam(node, 'main', 0);
+    const edge = numberParam(node, 'edge', 0);
+    const zoom = numberParam(node, 'zoom', 0);
+    const xShift = numberParam(node, 'xShift', 0);
+    const yShift = numberParam(node, 'yShift', 0);
+    const brighten = numberParam(node, 'brighten', 0);
+    const caRed = numberParam(node, 'caRed', 0);
+    const caBlue = numberParam(node, 'caBlue', 0);
+    const identity = main === 0 && edge === 0 && zoom === 0 && xShift === 0
+      && yShift === 0 && brighten === 0 && caRed === 0 && caBlue === 0;
+
+    const target = this.pool.acquire(width, height);
+    const program = this.program('lens-correction', lensCorrectionFragmentShader);
+    target.bind();
+    program.use();
+    source.bind(0);
+    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    program.setUniform('uResolution', [width, height]);
+    program.setUniform('uTexel', [1 / width, 1 / height]);
+    program.setUniform('uMain', main);
+    program.setUniform('uEdge', edge);
+    program.setUniform('uZoom', zoom);
+    program.setUniform('uXShift', xShift);
+    program.setUniform('uYShift', yShift);
+    program.setUniform('uBrighten', brighten);
+    program.setUniform('uCaRed', caRed);
+    program.setUniform('uCaBlue', caBlue);
+    program.setUniform('uIdentity', { kind: 'int', value: identity ? 1 : 0 });
     this.quad.drawFullscreen(program);
     return target;
   }

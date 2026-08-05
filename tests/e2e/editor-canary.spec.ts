@@ -1254,3 +1254,130 @@ test('Select ▸ Color Range previews live, commits once, and one Undo clears it
   expect((await getStatus(page)).history.undoCount).toBe(beforeUndoCount);
   browserErrors.assertClean();
 });
+
+test('lens correction resamples the layer from real menu and slider input, and resets exactly', async ({ page }, testInfo) => {
+  const browserErrors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  await openLayeredSample(page);
+
+  const layers = page.getByRole('treegrid', { name: 'Layers' });
+  await layers.getByRole('row', { name: 'Hero glass card', exact: true }).click();
+  await settleRender(page);
+
+  const effectCountBefore = (await getStatus(page)).structure.effectCount;
+  const before = await canvasArtifact(page, testInfo, 'lens-correction-before');
+
+  await page.getByRole('button', { name: 'Filter', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Lens Correction', exact: true }).click();
+  await expect
+    .poll(async () => (await getStatus(page)).structure.effectCount)
+    .toBe(effectCountBefore + 1);
+  await settleRender(page);
+
+  // Every parameter defaults to zero, and the shader short-circuits that case to a
+  // straight copy rather than a same-grid resample — so simply adding the op must not
+  // move a single pixel.
+  expectCanvasArtifactsEqual(
+    await canvasArtifact(page, testInfo, 'lens-correction-identity'),
+    before,
+  );
+
+  // Crank Main to its maximum. A subtle setting viewed below 100% zoom minifies into
+  // plausible-looking noise; an extreme is the only reading a screenshot can trust.
+  const main = page.getByRole('slider', { name: 'Main', exact: true });
+  await main.focus();
+  await main.press('End');
+  await expect(main).toHaveAttribute('aria-valuenow', '100');
+  await settleRender(page);
+
+  const distorted = await canvasArtifact(page, testInfo, 'lens-correction-extreme');
+  expect({ width: distorted.width, height: distorted.height })
+    .toEqual({ width: before.width, height: before.height });
+
+  let changedPixels = 0;
+  for (let offset = 0; offset < distorted.pixels.length; offset += 4) {
+    const moved = Math.max(
+      Math.abs((distorted.pixels[offset] ?? 0) - (before.pixels[offset] ?? 0)),
+      Math.abs((distorted.pixels[offset + 1] ?? 0) - (before.pixels[offset + 1] ?? 0)),
+      Math.abs((distorted.pixels[offset + 2] ?? 0) - (before.pixels[offset + 2] ?? 0)),
+      Math.abs((distorted.pixels[offset + 3] ?? 0) - (before.pixels[offset + 3] ?? 0)),
+    );
+
+    if (moved > 8) {
+      changedPixels += 1;
+    }
+  }
+
+  const totalPixels = distorted.pixels.length / 4;
+  expect(changedPixels / totalPixels, 'lens correction must visibly move pixels at main = 100')
+    .toBeGreaterThan(0.02);
+
+  await page.getByRole('button', { name: 'Reset Lens Correction to defaults' }).click();
+  await expect(main).toHaveAttribute('aria-valuenow', '0');
+  await settleRender(page);
+
+  expectCanvasArtifactsEqual(
+    await canvasArtifact(page, testInfo, 'lens-correction-reset'),
+    before,
+  );
+
+  browserErrors.assertClean();
+});
+
+test('exposure fusion merges the multi-selected raster layers into one new layer and undoes exactly', async ({ page }) => {
+  const browserErrors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  await openLayeredSample(page);
+
+  const layers = page.getByRole('treegrid', { name: 'Layers' });
+  const hero = layers.getByRole('row', { name: 'Hero glass card', exact: true });
+  const blooms = layers.getByRole('row', { name: 'Screen light blooms', exact: true });
+  const merged = layers.getByRole('row', { name: 'HDR Merge', exact: true });
+  const layerLabels = async (): Promise<Array<string | null>> => (
+    page.locator('[role="row"][data-layer-id]').evaluateAll((rows) => (
+      rows.map((row) => row.getAttribute('aria-label'))
+    ))
+  );
+
+  // Real CDP-backed modifier input, not a synthesized DOM event.
+  await hero.click();
+  await blooms.click({ modifiers: ['Shift'] });
+  await expect(hero).toHaveAttribute('aria-selected', 'true');
+  await expect(blooms).toHaveAttribute('aria-selected', 'true');
+
+  const before = await getStatus(page);
+  const labelsBefore = await layerLabels();
+
+  await page.getByRole('button', { name: 'Layer', exact: true }).click();
+  const fusionItem = page.getByRole('menuitem', { name: 'Merge Selected as HDR (Exposure Fusion)', exact: true });
+  // Enabled is itself the assertion that two eligible raster layers are selected.
+  await expect(fusionItem).toBeEnabled();
+  await fusionItem.click();
+
+  await expect
+    .poll(async () => (await getStatus(page)).structure.layerCount, { timeout: 30_000 })
+    .toBe(before.structure.layerCount + 1);
+  await expect(merged).toBeVisible();
+  await expect(merged).toHaveAttribute('aria-selected', 'true');
+  await expect
+    .poll(async () => (await getStatus(page)).history.undoCount)
+    .toBe(before.history.undoCount + 1);
+
+  // A merge reads its sources; it never consumes them.
+  await expect(hero).toBeVisible();
+  await expect(blooms).toBeVisible();
+
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Undo Exposure fusion merge/ }).click();
+
+  await expect
+    .poll(async () => (await getStatus(page)).structure.layerCount)
+    .toBe(before.structure.layerCount);
+  await expect(merged).toHaveCount(0);
+  expect(await layerLabels()).toEqual(labelsBefore);
+  // Undo restores the exact selection set the merge was invoked on.
+  await expect(hero).toHaveAttribute('aria-selected', 'true');
+  await expect(blooms).toHaveAttribute('aria-selected', 'true');
+
+  browserErrors.assertClean();
+});

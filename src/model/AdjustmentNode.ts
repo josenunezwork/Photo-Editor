@@ -36,6 +36,7 @@ export type AdjustmentOpType =
   | 'waves'
   | 'pinch'
   | 'lens-distortion'
+  | 'lens-correction'
   | 'polar-coords'
   | 'gradient-map'
   | 'tritone'

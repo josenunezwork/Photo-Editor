@@ -134,6 +134,66 @@ void main() {
   outColor = sampleBilinear(uSource, uv, uTexel);
 }`;
 
+// Lens Correction — the CORRECTIVE counterpart to lensDistortionFragmentShader above.
+// Faithful port of GEGL `lens-distortion` (GIMP_ALGORITHMS.md §7.1): the remap runs in
+// PIXEL coordinates against GEGL's `norm = 4 / (w² + h²)`, the optical centre is
+// movable, `brighten` corrects/applies radial fall-off, and the GIMPshop CA extension
+// (§7.2) evaluates the same polynomial once per channel with a per-channel r² term.
+// The creative op above is untouched and shares nothing with this one but the file.
+export const lensCorrectionFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec2 uResolution;
+uniform vec2 uTexel;
+uniform float uMain;
+uniform float uEdge;
+uniform float uZoom;
+uniform float uXShift;
+uniform float uYShift;
+uniform float uBrighten;
+uniform float uCaRed;
+uniform float uCaBlue;
+uniform int uIdentity;
+out vec4 outColor;
+${bilinearGLSL}
+// GIMP_ALGORITHMS.md §7.1: backward remap, destination pixel -> source pixel.
+// multSq is the only per-channel term (§7.2); everything else is shared.
+vec4 lensCorrectionSample(vec2 dest, vec2 centre, float norm, float multSq, float multQd, float rescale, float brightenFactor) {
+  vec2 off = dest - centre;
+  float r2 = dot(off, off) * norm;
+  float mag = r2 * multSq + r2 * r2 * multQd;
+  vec2 src = centre + (rescale * (1.0 + mag)) * off;
+  vec2 uv = src / uResolution;
+  // Distort-family edge policy: outside the source is transparent black, never clamped.
+  if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) { return vec4(0.0); }
+  vec4 texel = sampleBilinear(uSource, uv, uTexel);
+  if (brightenFactor != 0.0) {
+    // GIMP defines the multiplier in sRGB-encoded space; this pass is linear-light,
+    // so the equivalent factor is the perceptual one raised to the sRGB TRC exponent.
+    float b = max(0.0, 1.0 + mag * brightenFactor);
+    texel.rgb *= pow(b, 2.4);
+  }
+  return texel;
+}
+void main() {
+  // All-zero params must be a byte-stable identity, not a resample of the same grid.
+  if (uIdentity == 1) { outColor = texture(uSource, vUv); return; }
+  vec2 dest = vUv * uResolution;
+  float norm = 4.0 / (uResolution.x * uResolution.x + uResolution.y * uResolution.y);
+  vec2 centre = vec2(uResolution.x * (100.0 + uXShift) / 200.0, uResolution.y * (100.0 + uYShift) / 200.0);
+  float multQd = uEdge / 200.0;
+  float rescale = pow(2.0, -uZoom / 100.0);
+  float brightenFactor = -uBrighten / 10.0;
+  vec4 green = lensCorrectionSample(dest, centre, norm, uMain / 200.0, multQd, rescale, brightenFactor);
+  if (uCaRed == 0.0 && uCaBlue == 0.0) { outColor = green; return; }
+  vec4 red = lensCorrectionSample(dest, centre, norm, (uMain + uCaRed) / 200.0, multQd, rescale, brightenFactor);
+  vec4 blue = lensCorrectionSample(dest, centre, norm, (uMain + uCaBlue) / 200.0, multQd, rescale, brightenFactor);
+  // Alpha follows the unshifted green evaluation (§7.2) so CA cannot move the matte.
+  outColor = vec4(red.r, green.g, blue.b, green.a);
+}`;
+
 export const polarFragmentShader = `#version 300 es
 precision highp float;
 precision highp sampler2D;

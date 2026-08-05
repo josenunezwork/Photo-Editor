@@ -28,7 +28,17 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
   anywhere in the document rather than only where you clicked. Pick the reference swatch, a criterion
   (composite, R/G/B/alpha, or hue/saturation/value), threshold, feather, antialiasing, and the combine mode;
   the canvas shows a live provisional outline while the dialog is open and commits in a single undoable step.
-
+- **Exposure Fusion and Focus Stacking** — select 2–8 visible raster layers and merge them from the Layer menu.
+  Exposure Fusion (Mertens) combines an exposure bracket into one well-exposed frame without an HDR round trip;
+  Focus Stacking picks the sharpest frame per region and blends them into one all-in-focus frame. Both read each
+  input exactly as it renders, share a Laplacian-pyramid blend so the seams disappear, write one new raster layer
+  above the topmost input, leave every source layer untouched, and undo in a single step that also restores the
+  original layer selection. Inputs must already be aligned — neither command registers or de-ghosts a bracket.
+- **Lens Correction op** — a corrective counterpart to the creative Lens Distortion filter, ported from
+  GEGL’s `lens-distortion`: barrel/pincushion correction with independent quadratic and quartic terms, a
+  movable optical centre, zoom to crop the corners a correction opens up, radial brightness correction for
+  vignette fall-off, and per-channel red/blue controls that remove lateral colour fringing. Lives in the
+  Distort category alongside the creative op, which is unchanged.
 - **Custom image brush tips** — Brush and Eraser can now stamp imported grayscale PNG tips or four
   deterministic starter tips, with independent per-tool selection, fixed-angle or follow-stroke rotation,
   pressure-scaled size, and a local 24-tip library. Imported images are safely capped and downscaled,
