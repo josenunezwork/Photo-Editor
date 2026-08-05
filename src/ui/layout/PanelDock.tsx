@@ -656,7 +656,7 @@ function EssentialsFocusDock({
           </div>
           <Tabs.List
             aria-label="Essentials panels"
-            className="grid grid-cols-4 gap-1 rounded-md border border-border bg-input p-1"
+            className="grid grid-cols-4 gap-1 rounded border border-border bg-input p-1"
           >
             {ESSENTIAL_PANEL_DOCK_PANEL_IDS.map((panel) => (
               <EssentialPanelTab

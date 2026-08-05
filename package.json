@@ -67,7 +67,8 @@
     "automation:agent-gemini-browser-eval:live": "\"$HOME/.config/ai-keys/run.zsh\" npm run automation:agent-gemini-browser-eval -- --live --allow-remote-content",
     "automation:gemini-edit:live": "\"$HOME/.config/ai-keys/run.zsh\" npm run automation:gemini-edit --",
     "automation:ai-companion:live": "\"$HOME/.config/ai-keys/run.zsh\" npm run automation:ai-companion",
-    "automation:agent-companion:live": "\"$HOME/.config/ai-keys/run.zsh\" npm run automation:agent-companion"
+    "automation:agent-companion:live": "\"$HOME/.config/ai-keys/run.zsh\" npm run automation:agent-companion",
+    "ui:contract:check": "vite-node scripts/check-ui-contract.ts"
   },
   "dependencies": {
     "@litertjs/core": "2.5.3",

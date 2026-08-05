@@ -6749,7 +6749,7 @@ export function CanvasView() {
       {lookPresetPreviewVisible && lookPresetPreviewState ? (
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute left-1/2 top-3 z-20 flex max-w-[calc(100%_-_24px)] -translate-x-1/2 items-center gap-1.5 rounded-md border border-accent-muted bg-panel/95 px-2.5 py-1.5 text-[11px] text-primary shadow-sm"
+          className="pointer-events-none absolute left-1/2 top-3 z-20 flex max-w-[calc(100%_-_24px)] -translate-x-1/2 items-center gap-1.5 rounded border border-accent-muted bg-panel/95 px-2.5 py-1.5 text-[11px] text-primary shadow-sm"
           data-look-preview-hud="true"
         >
           <Sparkles className="h-3.5 w-3.5 shrink-0 text-accent-hover" />
@@ -6761,7 +6761,7 @@ export function CanvasView() {
       {effectSoloPreviewVisible && effectSoloPreviewState ? (
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute left-1/2 top-3 z-20 flex max-w-[calc(100%_-_24px)] -translate-x-1/2 items-center gap-1.5 rounded-md border border-accent-muted bg-panel/95 px-2.5 py-1.5 text-[11px] text-primary shadow-sm"
+          className="pointer-events-none absolute left-1/2 top-3 z-20 flex max-w-[calc(100%_-_24px)] -translate-x-1/2 items-center gap-1.5 rounded border border-accent-muted bg-panel/95 px-2.5 py-1.5 text-[11px] text-primary shadow-sm"
           data-effect-solo-hud="true"
         >
           <Scan className="h-3.5 w-3.5 shrink-0 text-accent-hover" />

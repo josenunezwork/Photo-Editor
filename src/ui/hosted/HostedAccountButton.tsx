@@ -105,7 +105,7 @@ export function HostedAccountButton() {
         </label>
         <input
           autoComplete="off"
-          className="focus-ring mt-1.5 h-10 w-full rounded-md border border-border bg-input px-3 text-[13px] text-primary placeholder:text-muted"
+          className="focus-ring mt-1.5 h-10 w-full rounded border border-border bg-input px-3 text-[13px] text-primary placeholder:text-muted"
           disabled={hosted.deleteBusy}
           id="hosted-delete-confirmation-email"
           onChange={(event) => setConfirmationEmail(event.target.value)}
@@ -125,7 +125,7 @@ export function HostedAccountButton() {
         </label>
         {hosted.error ? <p className="mt-3 rounded border border-danger/40 bg-danger/10 px-2 py-1.5 text-[11px] leading-4 text-primary" role="alert">{hosted.error}</p> : null}
         <button
-          className="focus-ring mt-4 inline-flex h-10 w-full items-center justify-center gap-2 rounded-md bg-danger px-3 text-[11px] font-semibold text-white hover:bg-red-500 disabled:cursor-not-allowed disabled:opacity-50"
+          className="focus-ring mt-4 inline-flex h-10 w-full items-center justify-center gap-2 rounded bg-danger px-3 text-[11px] font-semibold text-white hover:bg-red-500 disabled:cursor-not-allowed disabled:opacity-50"
           disabled={hosted.deleteBusy || !emailMatches || !understandsLocalFiles}
           onClick={() => void confirmDeletion()}
           type="button"

@@ -42,6 +42,9 @@ jobs:
       - name: Validate documentation assets and published feature counts
         run: npm run docs:check
 
+      - name: Validate UI copy/token contract
+        run: npm run ui:contract:check
+
       - name: Validate hosted control-plane wiring
         run: npm run hosted:check
 
