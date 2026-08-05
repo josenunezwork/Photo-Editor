@@ -59,7 +59,8 @@ import {
   type RectShape,
 } from '@/model/Selection';
 import type { BlendMode } from '@/model/types';
-import { createVectorFill, createVectorStroke, normalizeVectorColor, type VectorFill, type VectorStroke } from '@/model/VectorContent';
+import { createVectorFill, createVectorStroke, type VectorFill, type VectorStroke } from '@/model/VectorContent';
+import { normalizeVectorHexColor } from '@/lib/vectorLayer';
 import { useEditorStore } from '@/state/editorStore';
 import {
   beginBrushStroke,
@@ -2350,11 +2351,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   // so an unparseable swatch would drop the whole gesture with no feedback.
   const vectorStyleFromToolOptions = useCallback((): { fill: VectorFill; stroke: VectorStroke } => ({
     fill: createVectorFill({
-      color: normalizeVectorColor(foregroundColor, createVectorFill().color),
+      color: normalizeVectorHexColor(foregroundColor, createVectorFill().color),
       enabled: toolOptions.vectorFillEnabled,
     }),
     stroke: createVectorStroke({
-      color: normalizeVectorColor(backgroundColor, createVectorStroke().color),
+      color: normalizeVectorHexColor(backgroundColor, createVectorStroke().color),
       width: Math.max(0, toolOptions.vectorStrokeWidth),
       enabled: toolOptions.vectorStrokeEnabled,
     }),
