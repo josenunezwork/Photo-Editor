@@ -85,6 +85,14 @@ Pinned from GIMP master `app/tools/gimpiscissorstool.c` 2026-08-05:
   applies verbatim (compile-guarded records ×5, keymap tests + `countShortcutRows` bump +
   `toolForKey()` branch — Lane A fixed the dead-shortcut class; don't reintroduce it), Toolbar
   arrays, hints/status/guide chips, pointer dispatch, cursorClass crosshair.
+
+> **DEVIATION (implementation, 2026-08-05):** The Lane A checklist is accurate but its *numbers* had
+> already moved twice. Post-A/B the union is 22 tools, `keymap.test.ts` `TOOL_IDS` lists 22 entries,
+> and the Tools shortcut-reference section holds 22 rows (`countShortcutRows` pinned at 22, not the
+> 18 Lane A's spec recorded). This lane takes all three to 23. `brushCursor.ts`'s
+> `BRUSH_CURSOR_TOOLS` is deliberately **not** extended — the magnetic lasso has no dab footprint, so
+> a brush ring would be a lie; it takes the crosshair like the other selection tools.
+> Shortcut: `Shift+W` was free (`toolForKey` ignored shift on `w`), so `w` now branches on shift.
 - `isSelectionTool` (`ToolOptionsBar.tsx:114`) must include the new tool so it inherits the
   selectionMode + feather controls; wand options block (:341-416) is the template for extras.
 - Status readouts (I441/I442) derive from `document.selection` — zero extra wiring.
@@ -115,6 +123,31 @@ Pinned from GIMP master `app/tools/gimpiscissorstool.c` 2026-08-05:
    Escape cancels; Backspace removes the last anchor (GIMP behavior). Commit: decimate →
    `rasterizePolygon` → `applyFeatherRadius` → `applySelection(sel, mode, 'Magnetic lasso
    select')`.
+
+> **DEVIATION (implementation, 2026-08-05):** Built as a **separate `MagneticLassoInteraction`
+> variant** of `CanvasInteraction`, not a third `mode` on `LassoInteraction`. Every existing
+> `interaction?.type === 'lasso'` site (pointerdown, pointermove, endPointer, Escape) assumes the
+> freehand/polygon shape — a third mode would have had to be excluded at each of them, which is the
+> same edit count with none of the type safety. The variant also carries what the freehand shape has
+> no room for: `segments[i]` (the frozen least-cost path from `anchors[i]` to `anchors[i+1]`, so
+> Backspace is a paired pop) and `livePathFallback`. The commit path is exactly as specced.
+>
+> **DEVIATION (implementation, 2026-08-05):** Added a **solver budget** the spec did not ask for:
+> `MAX_LIVEWIRE_REGION_PIXELS = 1_500_000`. "Windowed" alone does not bound anything — one anchor
+> and a cursor at the opposite corner of a 4000×3000 document makes the padded window the *whole
+> document*, measured here at **5.2 s** (1.0 s cost map + 4.2 s Dijkstra). At the 1.5 MP cap the same
+> rebuild is **389 ms**, and a typical 200 px anchor hop is **13.5 ms**. Past the cap the live path
+> becomes a dashed grey straight segment rather than a multi-second freeze; the guide copy and
+> USER_GUIDE say so. Per-move cost is a backtrace only: **0.008–0.017 ms**.
+>
+> **DEVIATION (implementation, 2026-08-05):** `magneticSampleMerged` defaults to **true** (the wand's
+> `wandSampleMerged` defaults to false). Edge finding wants the visible composite: on a layered
+> document the active layer alone usually has no edge where the user sees one.
+>
+> **Not done (deliberate):** the GIMP `GRADIENT_SEARCH`-style **edge-snap radius** for the anchor
+> click itself. Anchors land exactly where clicked. The livewire already pulls the *path* onto the
+> edge from an anchor placed several pixels off it (proved by the e2e canary), so snapping the anchor
+> is polish rather than correctness; it would need its own local-maximum search and UI feedback.
 5. Options: `magneticContrast` (0-100, scales the magnitude normalization), snap radius for
    anchor clicks (GRADIENT_SEARCH=32-style edge snap — optional v1, record if skipped), shared
    selectionMode/feather. Guide chip explaining anchor/close/Backspace keys.
@@ -122,6 +155,19 @@ Pinned from GIMP master `app/tools/gimpiscissorstool.c` 2026-08-05:
    uniqueness); Toolbar next to lasso in Pro order and Essentials `moreToolIds`.
 
 **Color Range**
+> **DEVIATION (implementation, 2026-08-05):** The dialog seeds from the foreground colour as
+> specced **and** exposes the swatch as an editable colour input, so the reference is changeable
+> without closing the dialog. The real product flow the canary exercises is better than "FG only":
+> pick the Color Picker (`I`), click the canvas, open `Select ▸ Color Range…` — the swatch arrives
+> already sampled. Threshold/feather/criterion/antialias/combine-mode also seed from the shared
+> `toolOptions` (wand threshold/criterion/antialias, `featherRadius`, `selectionMode`) so the dialog
+> opens where the tools left off. **Not done (deliberate):** an in-dialog canvas eyedropper.
+>
+> **DEVIATION (implementation, 2026-08-05):** The dialog's combine mode is **dialog-local** — it
+> seeds from `toolOptions.selectionMode` but does not write back. Reaching into a menu command and
+> silently repointing the toolbar's persistent segmented control is a surprise; GIMP's own dialogs
+> behave the same way.
+
 7. `src/ui/dialogs/ColorRangeDialog.tsx`: reference swatch (seeded from the foreground color,
    with an in-dialog "sample from canvas" note deferred — v1 uses FG color; record as deliberate),
    criterion select (composite/red/green/blue/alpha/hue/saturation/value), threshold slider
@@ -136,6 +182,22 @@ Pinned from GIMP master `app/tools/gimpiscissorstool.c` 2026-08-05:
 9. Live preview: on parameter change (debounced ~150 ms), compute and show via the SAME
    private-preview channel as the wand preview (a second consumer of the marching-ants 'preview'
    appearance) — never through document.selection; clear on cancel.
+
+> **DEVIATION (implementation, 2026-08-05):** It reuses the marching-ants `'preview'` **appearance**
+> but not the wand's **state channel**. `wandPreviewSelection` lives in `useCanvasInteractionState`
+> and is cleared aggressively by `hideWandPreview` on pointer-leave, tool change, and Escape — all of
+> which fire the moment the pointer moves off the canvas onto a dialog, so a dialog preview on that
+> channel would blink out as soon as the user reached for a control. The dialog therefore drives a
+> second CanvasView-private state (`overlayPreviewSelection`) through a new
+> `CanvasActions.previewSelectionOverlay(selection | null)` member, drawn by the same
+> `selectionBoundary(..., 'preview')` + `drawMarchingAnts(..., 'preview')` pair. Model purity is
+> unchanged and pinned by tests: `document.selection` and History move exactly once, at submit.
+>
+> **DEVIATION (implementation, 2026-08-05):** `MenuBar.test.tsx`'s canvas-actions double is a
+> deliberately narrow partial (two clipboard methods) and MenuBar now calls
+> `previewSelectionOverlay` from an effect on every mount. The double was widened rather than
+> softening the call site to `?.()` — the live gateway proxy is always complete, and an optional call
+> would hide a real wiring break.
 10. Menu: `Select ▸ Color Range…` after Invert; palette aliases in `commandAliases.ts`
     ("select by color similar sample range fuzziness"); optional starter chip skipped.
 
