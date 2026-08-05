@@ -16,6 +16,18 @@ import { downloadBlob } from "@/lib/export/encode";
 import { formatRecentRelativeTime } from "@/lib/library/recentAssetView";
 import { ConfirmDialog } from "@/ui/primitives/ConfirmDialog";
 
+// IMP15 lane B
+import { Suspense, lazy } from "react";
+
+/**
+ * The replay dialog is only ever needed once a stored run's Replay action is
+ * used, so it stays out of this panel's chunk until then — the same deferral
+ * the rest of the app applies to heavy surfaces.
+ */
+const AgentRunReplayDialog = lazy(async () => ({
+  default: (await import("./AgentRunReplayDialog")).AgentRunReplayDialog,
+}));
+
 /**
  * The read/delete surface this panel needs. `AgentRunHistoryStore` satisfies it;
  * tests inject a deterministic fake.
@@ -210,6 +222,10 @@ export function AgentRunHistoryPanel({
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm | null>(
     null,
   );
+  // IMP15 lane B — the one stored run whose replay dialog is open, if any.
+  // Keying on the entry id (not a boolean) means selecting a different run
+  // closes the dialog without touching the panel's existing handlers.
+  const [replayEntryId, setReplayEntryId] = useState<string | null>(null);
   const mountedRef = useRef(true);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const backButtonRef = useRef<HTMLButtonElement>(null);
@@ -623,6 +639,14 @@ export function AgentRunHistoryPanel({
                 Use as New Goal
               </button>
             ) : null}
+            {/* IMP15 lane B */}
+            <button
+              className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-[11px] text-primary hover:bg-hover"
+              onClick={() => setReplayEntryId(selectedEntry.id)}
+              type="button"
+            >
+              Replay Stored Run
+            </button>
             <button
               className="focus-ring min-h-11 rounded border border-danger px-2 text-[11px] text-danger hover:bg-hover"
               onClick={() =>
@@ -633,6 +657,19 @@ export function AgentRunHistoryPanel({
               Delete Stored Run
             </button>
           </div>
+          {/* IMP15 lane B */}
+          {replayEntryId === selectedEntry.id ? (
+            <Suspense fallback={null}>
+              <AgentRunReplayDialog
+                onOpenChange={(open) => {
+                  if (!open) setReplayEntryId(null);
+                }}
+                open
+                receipt={selectedEntry.receipt}
+                telemetry={selectedEntry.telemetry}
+              />
+            </Suspense>
+          ) : null}
         </div>
       ) : null}
 
