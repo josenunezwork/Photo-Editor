@@ -473,6 +473,7 @@ const DEFAULT_TOOL_OPTIONS: ToolOptionsState = {
   wandSampleMerged: false,
   wandAntialias: true,
   wandFeather: 0,
+  wandPreview: true,
   brushSize: 48,
   brushHardness: 80,
   brushOpacity: 100,

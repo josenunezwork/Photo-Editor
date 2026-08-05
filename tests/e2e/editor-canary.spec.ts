@@ -1,7 +1,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { writePsdUint8Array, type Psd } from 'ag-psd';
 import { strFromU8, unzipSync } from 'fflate';
 
@@ -36,6 +36,24 @@ function solidPsdPixels(width: number, height: number, color: readonly [number, 
   return { data, height, width };
 }
 
+function wandBandsPsdPixels(width: number, height: number) {
+  const data = new Uint8Array(width * height * 4);
+
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const value = x < 8 || (x >= 24 && x < 32)
+        ? 0
+        : x < 16
+          ? 20
+          : 255;
+      const base = (y * width + x) * 4;
+      data.set([value, value, value, 255], base);
+    }
+  }
+
+  return { data, height, width };
+}
+
 function psbHeader(): Uint8Array {
   const bytes = new Uint8Array(26);
   bytes.set([0x38, 0x42, 0x50, 0x53], 0);
@@ -48,6 +66,155 @@ function psbHeader(): Uint8Array {
   view.setUint16(24, 3, false);
   return bytes;
 }
+
+async function overlayInkPixels(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const canvas = document.querySelector<HTMLCanvasElement>('#canvas-workspace > canvas.pointer-events-none');
+    const pixels = canvas?.getContext('2d')?.getImageData(0, 0, canvas.width, canvas.height).data;
+    let ink = 0;
+
+    for (let index = 3; index < (pixels?.length ?? 0); index += 4) {
+      if ((pixels?.[index] ?? 0) > 8) {
+        ink += 1;
+      }
+    }
+
+    return ink;
+  });
+}
+
+async function documentPointOnScreen(page: Page, x: number, y: number): Promise<{ x: number; y: number }> {
+  const workspace = page.locator('#canvas-workspace');
+  const box = await workspace.boundingBox();
+  const status = await getStatus(page);
+
+  if (!box) {
+    throw new Error('Canvas workspace bounds are unavailable.');
+  }
+
+  return {
+    x: box.x + status.viewport.panX + (x + 0.5) * status.viewport.zoom,
+    y: box.y + status.viewport.panY + (y + 0.5) * status.viewport.zoom,
+  };
+}
+
+test('wand hover preview stays presentation-only and real click keeps the selection behavior', async ({ page }, testInfo) => {
+  const browserErrors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  const pixels = wandBandsPsdPixels(40, 32);
+  const psd: Psd = {
+    children: [{ imageData: pixels, name: 'Wand bands' }],
+    height: pixels.height,
+    imageData: pixels,
+    width: pixels.width,
+  };
+  const psdPath = testInfo.outputPath('wand-preview-bands.psd');
+  await writeFile(psdPath, writePsdUint8Array(psd, { noBackground: true }));
+  await page.locator('input[type="file"][accept*=".psd"]').setInputFiles(psdPath);
+  await expect.poll(async () => (await getStatus(page)).document?.name).toBe('wand-preview-bands');
+  await settleRender(page);
+
+  await page.keyboard.press('w');
+  await expect.poll(async () => (await getStatus(page)).activeTool).toBe('wand');
+  const workspace = page.locator('#canvas-workspace');
+  const showPreview = page.getByRole('radio', { name: 'Show magic wand tolerance preview' });
+  const hidePreview = page.getByRole('radio', { name: 'Hide magic wand tolerance preview' });
+  const hardEdges = page.getByRole('radio', { name: 'Use hard magic wand selection edge' });
+  const threshold = page.getByRole('slider', { name: 'Magic wand threshold value' });
+  await expect(showPreview).toBeChecked();
+  await hardEdges.click();
+  await expect(workspace).toHaveAttribute('data-wand-preview-active', 'false');
+
+  let seed = await documentPointOnScreen(page, 3, 16);
+  const before = await getStatus(page);
+  expect(before.selection).toBeNull();
+  expect(before.history.undoCount).toBe(0);
+
+  // CDP-backed mouse input exercises the actual pointermove path; no event is
+  // dispatched through page.evaluate or element.dispatchEvent.
+  await page.mouse.move(seed.x, seed.y);
+  await expect(workspace).toHaveAttribute('data-wand-preview-active', 'true');
+  await expect(workspace).toHaveAttribute('data-wand-preview-bounds', '0,0,8,32');
+  await expect.poll(() => overlayInkPixels(page)).toBeGreaterThan(0);
+  expect((await getStatus(page)).selection).toBeNull();
+  expect((await getStatus(page)).history.undoCount).toBe(0);
+
+  await hidePreview.click();
+  await expect(workspace).toHaveAttribute('data-wand-preview-active', 'false');
+  await page.mouse.move(seed.x + 4, seed.y);
+  await expect(workspace).toHaveAttribute('data-wand-preview-active', 'false');
+  expect((await getStatus(page)).selection).toBeNull();
+  expect((await getStatus(page)).history.undoCount).toBe(0);
+
+  await showPreview.click();
+  await page.mouse.move(seed.x + 8, seed.y);
+  await expect(workspace).toHaveAttribute('data-wand-preview-active', 'true');
+  await page.keyboard.press('Escape');
+  await expect(workspace).toHaveAttribute('data-wand-preview-active', 'false');
+  expect((await getStatus(page)).selection).toBeNull();
+  expect((await getStatus(page)).history.undoCount).toBe(0);
+
+  // Real scrub input changes 15 -> 25 while pointer-leave keeps the overlay
+  // hidden. Returning to the same seed reveals the recomputed wider region.
+  await page.mouse.move(seed.x, seed.y);
+  await expect(workspace).toHaveAttribute('data-wand-preview-active', 'true');
+  const thresholdBox = await threshold.boundingBox();
+  if (!thresholdBox) throw new Error('Magic wand threshold scrubber bounds are unavailable.');
+  await page.mouse.move(thresholdBox.x + thresholdBox.width / 2, thresholdBox.y + thresholdBox.height / 2);
+  await expect(workspace).toHaveAttribute('data-wand-preview-active', 'false');
+  await page.mouse.down();
+  await expect(workspace).toHaveAttribute('data-wand-preview-active', 'true');
+  await expect(workspace).toHaveAttribute('data-wand-preview-bounds', '0,0,8,32');
+  await page.mouse.move(
+    thresholdBox.x + thresholdBox.width / 2 + 40,
+    thresholdBox.y + thresholdBox.height / 2,
+    { steps: 8 },
+  );
+  await expect(threshold).toHaveAttribute('aria-valuenow', '25');
+  await expect(workspace).toHaveAttribute('data-wand-preview-bounds', '0,0,16,32');
+  expect((await getStatus(page)).selection).toBeNull();
+  expect((await getStatus(page)).history.undoCount).toBe(0);
+  await page.mouse.up();
+  await expect(workspace).toHaveAttribute('data-wand-preview-active', 'false');
+
+  seed = await documentPointOnScreen(page, 3, 16);
+  await page.mouse.move(seed.x, seed.y);
+  await expect(workspace).toHaveAttribute('data-wand-preview-active', 'true');
+  await expect(workspace).toHaveAttribute('data-wand-preview-bounds', '0,0,16,32');
+
+  await page.getByRole('radio', { name: 'Select all matching pixels' }).click();
+  await expect(workspace).toHaveAttribute('data-wand-preview-active', 'false');
+  seed = await documentPointOnScreen(page, 3, 16);
+  await page.mouse.move(seed.x, seed.y);
+  await expect(workspace).toHaveAttribute('data-wand-preview-bounds', '0,0,32,32');
+
+  // A captured Space-pan cannot retain the pre-pan preview outside the canvas.
+  await page.keyboard.down('Space');
+  await page.mouse.down();
+  await expect(workspace).toHaveAttribute('data-wand-preview-active', 'false');
+  await page.mouse.move(seed.x + 20, seed.y + 10);
+  await page.mouse.up();
+  await page.keyboard.up('Space');
+
+  await page.keyboard.press('b');
+  await expect.poll(async () => (await getStatus(page)).activeTool).toBe('brush');
+  await expect(workspace).toHaveAttribute('data-wand-preview-active', 'false');
+  await page.keyboard.press('w');
+  await expect.poll(async () => (await getStatus(page)).activeTool).toBe('wand');
+
+  seed = await documentPointOnScreen(page, 3, 16);
+  await page.mouse.move(seed.x, seed.y);
+  await expect(workspace).toHaveAttribute('data-wand-preview-active', 'true');
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect.poll(async () => (await getStatus(page)).selection?.active).toBe(true);
+  const after = await getStatus(page);
+  expect(after.selection?.bounds).toEqual({ x: 0, y: 0, w: 32, h: 32 });
+  expect(after.selection).toMatchObject({ feather: 0, height: 32, width: 40 });
+  expect(after.history.undoCount).toBe(1);
+  await expect(workspace).toHaveAttribute('data-wand-preview-active', 'false');
+  browserErrors.assertClean();
+});
 
 test('sample, comparison, mode toggle, and project roundtrip preserve the rendered document', async ({ page }, testInfo) => {
   const browserErrors = collectBrowserErrors(page);

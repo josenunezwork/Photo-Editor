@@ -1061,48 +1061,209 @@ function RulerOverlay({
   );
 }
 
-function drawMarchingAnts(
-  context: CanvasRenderingContext2D,
+const MAX_SELECTION_BOUNDARY_SEGMENTS = 200_000;
+const MAX_SELECTION_BOUNDARY_RASTER_PIXELS = 4_000_000;
+
+type SelectionBoundary =
+  | { readonly kind: 'path'; readonly path: Path2D }
+  | {
+    readonly canvas: HTMLCanvasElement;
+    readonly drawHeight: number;
+    readonly drawWidth: number;
+    readonly kind: 'raster';
+  };
+
+function rasterSelectionBoundary(
   selection: Selection,
   viewport: { zoom: number; panX: number; panY: number },
+  canvasSize: { width: number; height: number },
+  appearance: 'committed' | 'preview',
+): SelectionBoundary {
+  const drawWidth = Math.max(1, Math.ceil(canvasSize.width));
+  const drawHeight = Math.max(1, Math.ceil(canvasSize.height));
+  const rasterScale = Math.min(
+    1,
+    Math.sqrt(MAX_SELECTION_BOUNDARY_RASTER_PIXELS / (drawWidth * drawHeight)),
+  );
+  const width = Math.max(1, Math.ceil(drawWidth * rasterScale));
+  const height = Math.max(1, Math.ceil(drawHeight * rasterScale));
+  const coverage = new Uint8Array(width * height);
+
+  // Collapse the exact mask only to the visible overlay resolution. At zooms
+  // below 100%, a raster pixel represents a document-pixel range and stays on
+  // when any selected source pixel contributes, so sparse/non-contiguous masks
+  // are not replaced by a misleading bounding rectangle.
+  for (let y = 0; y < height; y += 1) {
+    const screenTop = y / rasterScale;
+    const screenBottom = (y + 1) / rasterScale;
+    const minY = Math.max(0, Math.floor((screenTop - viewport.panY) / viewport.zoom));
+    const maxY = Math.min(selection.height - 1, Math.ceil((screenBottom - viewport.panY) / viewport.zoom) - 1);
+    if (maxY < minY) continue;
+
+    for (let x = 0; x < width; x += 1) {
+      const screenLeft = x / rasterScale;
+      const screenRight = (x + 1) / rasterScale;
+      const minX = Math.max(0, Math.floor((screenLeft - viewport.panX) / viewport.zoom));
+      const maxX = Math.min(selection.width - 1, Math.ceil((screenRight - viewport.panX) / viewport.zoom) - 1);
+      if (maxX < minX) continue;
+
+      let selected = false;
+      for (let sourceY = minY; sourceY <= maxY && !selected; sourceY += 1) {
+        const row = sourceY * selection.width;
+        for (let sourceX = minX; sourceX <= maxX; sourceX += 1) {
+          if ((selection.data[row + sourceX] ?? 0) >= 0.5) {
+            selected = true;
+            break;
+          }
+        }
+      }
+      coverage[y * width + x] = selected ? 1 : 0;
+    }
+  }
+
+  const raster = globalThis.document.createElement('canvas');
+  raster.width = width;
+  raster.height = height;
+  const rasterContext = raster.getContext('2d');
+  if (!rasterContext) {
+    return { kind: 'path', path: new Path2D() };
+  }
+
+  const image = rasterContext.createImageData(width, height);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const index = y * width + x;
+      if (!coverage[index]) continue;
+
+      const boundary = x === 0
+        || y === 0
+        || x === width - 1
+        || y === height - 1
+        || !coverage[index - 1]
+        || !coverage[index + 1]
+        || !coverage[index - width]
+        || !coverage[index + width];
+      if (!boundary) continue;
+
+      const pixel = index * 4;
+      if (appearance === 'preview') {
+        image.data[pixel] = 122;
+        image.data[pixel + 1] = 168;
+        image.data[pixel + 2] = 255;
+        image.data[pixel + 3] = 174;
+      } else {
+        const light = (x + y) % 8 < 4;
+        image.data[pixel] = light ? 255 : 0;
+        image.data[pixel + 1] = light ? 255 : 0;
+        image.data[pixel + 2] = light ? 255 : 0;
+        image.data[pixel + 3] = light ? 242 : 230;
+      }
+    }
+  }
+  rasterContext.putImageData(image, 0, 0);
+
+  return { canvas: raster, drawHeight, drawWidth, kind: 'raster' };
+}
+
+/**
+ * Extracts the selection edge once per mask/viewport change. The animation loop
+ * then only strokes this cached result instead of rescanning every mask pixel
+ * on every frame. Pathological pixel-noise masks switch after a fixed segment
+ * budget to a faithful, visible-resolution raster boundary so a hover preview
+ * cannot create an unbounded Path2D or misrepresent the mask as its bounds.
+ */
+function selectionBoundary(
+  selection: Selection,
+  viewport: { zoom: number; panX: number; panY: number },
+  canvasSize: { width: number; height: number },
+  appearance: 'committed' | 'preview',
+): SelectionBoundary {
+  const path = new Path2D();
+  const bounds = selection.bounds;
+  if (!bounds) {
+    return { kind: 'path', path };
+  }
+
+  const minX = Math.max(0, bounds.x - 1);
+  const minY = Math.max(0, bounds.y - 1);
+  const maxX = Math.min(selection.width - 1, bounds.x + bounds.w - 1);
+  const maxY = Math.min(selection.height - 1, bounds.y + bounds.h - 1);
+  let segments = 0;
+
+  for (let y = minY; y <= maxY; y += 1) {
+    for (let x = minX; x <= maxX; x += 1) {
+      const value = (selection.data[y * selection.width + x] ?? 0) >= 0.5;
+      const right = x + 1 < selection.width ? (selection.data[y * selection.width + x + 1] ?? 0) >= 0.5 : false;
+      const down = y + 1 < selection.height ? (selection.data[(y + 1) * selection.width + x] ?? 0) >= 0.5 : false;
+      const sx = viewport.panX + x * viewport.zoom;
+      const sy = viewport.panY + y * viewport.zoom;
+
+      if (value && x === 0) {
+        path.moveTo(sx, sy);
+        path.lineTo(sx, sy + viewport.zoom);
+        segments += 1;
+      }
+
+      if (value && y === 0) {
+        path.moveTo(sx, sy);
+        path.lineTo(sx + viewport.zoom, sy);
+        segments += 1;
+      }
+
+      if (value !== right) {
+        const px = sx + viewport.zoom;
+        path.moveTo(px, sy);
+        path.lineTo(px, sy + viewport.zoom);
+        segments += 1;
+      }
+
+      if (value !== down) {
+        const py = sy + viewport.zoom;
+        path.moveTo(sx, py);
+        path.lineTo(sx + viewport.zoom, py);
+        segments += 1;
+      }
+
+      if (segments > MAX_SELECTION_BOUNDARY_SEGMENTS) {
+        return rasterSelectionBoundary(selection, viewport, canvasSize, appearance);
+      }
+    }
+  }
+
+  return { kind: 'path', path };
+}
+
+function drawMarchingAnts(
+  context: CanvasRenderingContext2D,
+  boundary: SelectionBoundary,
   phase: number,
+  appearance: 'committed' | 'preview' = 'committed',
 ): void {
-  const drawSegments = (strokeStyle: string, offset: number) => {
+  if (boundary.kind === 'raster') {
+    context.save();
+    context.imageSmoothingEnabled = false;
+    context.drawImage(boundary.canvas, 0, 0, boundary.drawWidth, boundary.drawHeight);
+    context.restore();
+    return;
+  }
+
+  const drawSegments = (strokeStyle: string, offset: number, dash: readonly [number, number]) => {
     context.save();
     context.strokeStyle = strokeStyle;
     context.lineWidth = 1;
-    context.setLineDash([4, 4]);
+    context.setLineDash([...dash]);
     context.lineDashOffset = -phase + offset;
-    context.beginPath();
-
-    for (let y = 0; y < selection.height; y += 1) {
-      for (let x = 0; x < selection.width; x += 1) {
-        const value = (selection.data[y * selection.width + x] ?? 0) >= 0.5;
-        const right = x + 1 < selection.width ? (selection.data[y * selection.width + x + 1] ?? 0) >= 0.5 : false;
-        const down = y + 1 < selection.height ? (selection.data[(y + 1) * selection.width + x] ?? 0) >= 0.5 : false;
-        const sx = viewport.panX + x * viewport.zoom;
-        const sy = viewport.panY + y * viewport.zoom;
-
-        if (value !== right) {
-          const px = sx + viewport.zoom;
-          context.moveTo(px, sy);
-          context.lineTo(px, sy + viewport.zoom);
-        }
-
-        if (value !== down) {
-          const py = sy + viewport.zoom;
-          context.moveTo(sx, py);
-          context.lineTo(sx + viewport.zoom, py);
-        }
-      }
-    }
-
-    context.stroke();
+    context.stroke(boundary.path);
     context.restore();
   };
 
-  drawSegments('rgba(0,0,0,0.9)', 0);
-  drawSegments('rgba(255,255,255,0.95)', 4);
+  if (appearance === 'preview') {
+    drawSegments('rgba(14,14,16,0.35)', 0, [3, 5]);
+    drawSegments('rgba(122,168,255,0.68)', 4, [3, 5]);
+  } else {
+    drawSegments('rgba(0,0,0,0.9)', 0, [4, 4]);
+    drawSegments('rgba(255,255,255,0.95)', 4, [4, 4]);
+  }
 }
 
 function publishDocumentTabsBusyToEditorChrome(busy: boolean): void {
@@ -1303,6 +1464,7 @@ export function CanvasView() {
     strokeRef,
     touchGesturePointerIdsRef,
     touchPointersRef,
+    wandPreviewSelection,
   } = canvasInteractionState;
   const skipZoomCommitRef = useRef(false);
   const zoomReadoutTimeoutRef = useRef<number | null>(null);
@@ -2221,6 +2383,12 @@ export function CanvasView() {
       x: viewport.panX + point.x * viewport.zoom,
       y: viewport.panY + point.y * viewport.zoom,
     });
+    const committedSelectionBoundary = document?.selection?.bounds
+      ? selectionBoundary(document.selection, viewport, canvasSize, 'committed')
+      : null;
+    const wandPreviewBoundary = wandPreviewSelection?.bounds
+      ? selectionBoundary(wandPreviewSelection, viewport, canvasSize, 'preview')
+      : null;
 
     const drawRect = (rect: RectShape, accent = '#3b82f6') => {
       const a = toScreen({ x: rect.x, y: rect.y });
@@ -2649,8 +2817,12 @@ export function CanvasView() {
       drawSymmetryAxes();
       drawPickerSampleFootprint();
 
-      if (document?.selection?.bounds) {
-        drawMarchingAnts(context, document.selection, viewport, performance.now() / 80);
+      if (committedSelectionBoundary) {
+        drawMarchingAnts(context, committedSelectionBoundary, performance.now() / 80);
+      }
+
+      if (wandPreviewBoundary) {
+        drawMarchingAnts(context, wandPreviewBoundary, performance.now() / 120, 'preview');
       }
 
       if (interaction?.type === 'marquee') {
@@ -2876,7 +3048,7 @@ export function CanvasView() {
 
     frame = window.requestAnimationFrame(draw);
     return () => window.cancelAnimationFrame(frame);
-  }, [activeTool, canvasSize.dpr, canvasSize.height, canvasSize.width, document, guideDraft, interaction, lastPickedColor, selectedGuideId, showGuides, showPixelGrid, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.symmetryMode, viewport]);
+  }, [activeTool, canvasSize.dpr, canvasSize.height, canvasSize.width, document, guideDraft, interaction, lastPickedColor, selectedGuideId, showGuides, showPixelGrid, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.symmetryMode, viewport, wandPreviewSelection]);
 
   const thumbnailDocumentId = document?.id ?? null;
   const thumbnailDocumentRevision = document?.revision ?? null;
@@ -5779,6 +5951,10 @@ export function CanvasView() {
       data-effect-solo-active={effectSoloPreviewState ? 'true' : 'false'}
       data-effect-solo-layer={effectSoloPreviewState?.layerId}
       data-effect-solo-node={effectSoloPreviewState?.nodeId}
+      data-wand-preview-active={wandPreviewSelection?.bounds ? 'true' : 'false'}
+      data-wand-preview-bounds={wandPreviewSelection?.bounds
+        ? [wandPreviewSelection.bounds.x, wandPreviewSelection.bounds.y, wandPreviewSelection.bounds.w, wandPreviewSelection.bounds.h].join(',')
+        : undefined}
       id="canvas-workspace"
       tabIndex={-1}
       onDragEnter={(event) => {

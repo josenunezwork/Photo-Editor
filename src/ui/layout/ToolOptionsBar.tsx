@@ -340,13 +340,15 @@ export function ToolOptionsBar() {
           ) : null}
           {activeTool === 'wand' ? (
             <>
-              <CompactNumber
-                {...compactToolNumberMeta('wand-threshold')}
-                max={255}
-                min={0}
-                onValue={(wandThreshold) => updateToolOptions({ wandThreshold })}
-                value={options.wandThreshold}
-              />
+              <div data-wand-preview-control="threshold">
+                <CompactNumber
+                  {...compactToolNumberMeta('wand-threshold')}
+                  max={255}
+                  min={0}
+                  onValue={(wandThreshold) => updateToolOptions({ wandThreshold })}
+                  value={options.wandThreshold}
+                />
+              </div>
               <div className="w-[124px]">
                 <Select
                   label="Select by"
@@ -387,6 +389,25 @@ export function ToolOptionsBar() {
                 min={0}
                 onValue={(wandFeather) => updateToolOptions({ wandFeather })}
                 value={options.wandFeather}
+              />
+              <ToggleGroup
+                items={[
+                  {
+                    ariaLabel: 'Show magic wand tolerance preview',
+                    label: 'Preview',
+                    tooltip: 'Show a provisional selection while the pointer is over the canvas',
+                    value: 'on',
+                  },
+                  {
+                    ariaLabel: 'Hide magic wand tolerance preview',
+                    label: 'Hidden',
+                    tooltip: 'Hide the provisional selection until the wand is clicked',
+                    value: 'off',
+                  },
+                ]}
+                label="Magic wand tolerance preview"
+                onValueChange={(value) => updateToolOptions({ wandPreview: value === 'on' })}
+                value={options.wandPreview ? 'on' : 'off'}
               />
               <ToolGuidePill
                 content="Threshold compares the clicked pixel with candidate pixels; Merged samples the visible composite."
