@@ -5668,7 +5668,7 @@ occupants are code that never runs on the screen the app actually boots to.
 **Ordering:** A ∥ C, then B (rebased on A — both touch `AppShell.tsx`, A owns its import/provider
 region and `vite.config.ts`, B owns its render body), then D.
 
-## IMP14 — Feature-backlog round (planned 2026-08-04)  ⬜ (A ⬜ · B ⬜ · C ⬜ · D ⬜ · E ⬜)
+## IMP14 — Feature-backlog round (planned 2026-08-04)  🔵 (A ✅ · B 🔵 · C ⬜ · D ⬜ · E ⬜)
 
 **Trigger:** owner asked to plan the whole standing feature backlog, and authorized amending the
 no-WASM guardrail "if it improves the project".
@@ -5698,12 +5698,19 @@ in the repo's build). ADR 0011 lands before any of it. Rejected in the same brea
 amendment is not read as an opening: porting existing CPU ops to WASM.
 
 **Lanes** (specs committed under `.codex/`, one worktree each):
-- ⬜ **A — `imp14-a-export-formats.md`.** BMP → PDF → copyright metadata, serial (all three touch
+- ✅ **A — `imp14-a-export-formats.md`** (2026-08-04, commits `8fcab92`/`476021b`/`4ba9c41`).
+  BMP 24-bit matte-flattened; dependency-free PDF 1.7 with `/SMask` alpha + single-pass
+  `/DCTDecode` matte path (qpdf + Ghostscript clean); metadata as PNG `iTXt` / JPEG XMP APP1 /
+  TIFF 315+33432+XMP-700 / PDF `/Info`, fail-closed limits, human-export-only (automation's
+  `ExportRequest` unchanged). Three dated DEVIATIONs in the spec (preset/summary/filename seams,
+  no pre-encoded JPEG source exists, `EncodeOptions` naming). Codex ran the full gate set (5,940
+  vitest + 87 e2e green); orchestrator re-verified typecheck/build/export-suite/docs/automation.
+  BMP → PDF → copyright metadata, serial (all three touch
   `encode.ts` + `ExportDialog.tsx`). All pure TS byte assembly on the `tiff.ts`/PackBits pattern —
   **PDF needs no dependency and no WASM**. Metadata is scoped to author/copyright/description with
   no location or camera data (privacy posture), and formats that cannot carry it must say so
   rather than silently dropping typed input.
-- ⬜ **B — `imp14-b-tools.md`.** Wand tolerance preview → radial-N symmetry (both touch
+- 🔵 **B — `imp14-b-tools.md`.** Wand tolerance preview → radial-N symmetry (both touch
   `ToolOptionsBar.tsx`). The preview's risk is perf (flood fill on hover: trailing rAF, in-flight
   skip, measured worst case at 4000×3000) and model purity (presentation only — never touches
   `document.selection` or history).
