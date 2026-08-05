@@ -3,6 +3,7 @@ import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import { encodeBmp } from './bmp';
 import { encodeTiff } from './tiff';
 import type { ExportMetadata, NormalizedExportMetadata } from './metadata';
+import { normalizeImageDpi } from './resolution';
 
 export type ExportFormat = 'png' | 'jpeg' | 'webp' | 'avif' | 'tiff' | 'bmp' | 'pdf';
 
@@ -22,6 +23,15 @@ export interface EncodeOptions {
   scale?: number;
   /** Flatten alpha onto the matte color even for alpha-capable formats. JPEG/BMP always flatten. */
   flattenAlpha?: boolean;
+  /**
+   * Authoring density in dots per inch (`Document.dpi`), written into every
+   * container that can carry one and used for PDF page geometry.
+   *
+   * `scale` resamples the pixel grid without touching the density, matching how
+   * resampling works elsewhere in the editor: a 2550x3300 px document at 300 dpi
+   * exported at 50% becomes 1275x1650 px on a 4.25x5.5 in page.
+   */
+  resolution?: number;
 }
 
 const DOWNLOAD_URL_REVOKE_DELAY_MS = 60_000;
@@ -178,42 +188,69 @@ async function resolveExportMetadata(
   return normalized;
 }
 
+/**
+ * The editor's documented output boundary is sRGB, so every writer that can
+ * carry a profile tags its output with the same generated one. Loaded lazily so
+ * the builder stays off the eager entry path.
+ */
+async function exportColorProfile(): Promise<Uint8Array> {
+  const { srgbIccProfile } = await import('./srgbProfile');
+  return srgbIccProfile();
+}
+
 async function encodeTiffExport(
   pixels: PixelBuffer,
   metadata: NormalizedExportMetadata | null,
+  resolution: number | undefined,
 ): Promise<Uint8Array> {
+  const colorProfile = await exportColorProfile();
+
   if (!metadata) {
-    return encodeTiff(pixels);
+    return encodeTiff(pixels, { colorProfile, resolution });
   }
 
   const { exportMetadataXmp } = await import('./metadata');
   return encodeTiff(pixels, {
+    colorProfile,
     metadata: {
       values: metadata,
       xmp: new TextEncoder().encode(exportMetadataXmp(metadata)),
     },
+    resolution,
   });
 }
 
-async function embedBrowserExportMetadata(
+/**
+ * Stamp the density and any authoring metadata into a blob the browser encoder
+ * produced. Density is written first so the metadata splice sees the final
+ * container (in particular a JFIF APP0 this may have had to insert).
+ */
+async function finalizeBrowserExport(
   blob: Blob,
   format: ExportFormat,
   metadata: NormalizedExportMetadata | null,
+  resolution: number | undefined,
 ): Promise<Blob> {
-  if (!metadata) {
+  const carriesDensity = format === 'png' || format === 'jpeg';
+  const density = carriesDensity && normalizeImageDpi(resolution) !== null;
+
+  if (!metadata && !density) {
     return blob;
+  }
+  if (!carriesDensity) {
+    throw new Error('The selected export format cannot embed copyright metadata.');
   }
 
   const metadataModule = await import('./metadata');
   const source = new Uint8Array(await blob.arrayBuffer());
-  const bytes = format === 'png'
-    ? metadataModule.embedPngExportMetadata(source, metadata)
-    : format === 'jpeg'
-      ? metadataModule.embedJpegExportMetadata(source, metadata)
-      : null;
-  if (!bytes) {
-    throw new Error('The selected export format cannot embed copyright metadata.');
-  }
+  const withDensity = format === 'png'
+    ? metadataModule.embedPngPixelDensity(source, resolution)
+    : metadataModule.embedJpegPixelDensity(source, resolution);
+  const bytes = !metadata
+    ? withDensity
+    : format === 'png'
+      ? metadataModule.embedPngExportMetadata(withDensity, metadata)
+      : metadataModule.embedJpegExportMetadata(withDensity, metadata);
   return new Blob([uint8ArrayToArrayBuffer(bytes)], { type: exportMimeType(format) });
 }
 
@@ -238,6 +275,8 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
   if (options.format === 'pdf' && flatten) {
     // The browser JPEG encoder prepares the final scaled, opaque raster once;
     // the PDF writer embeds those exact returned bytes without re-encoding.
+    // No `resolution` is passed: the PDF page box is the authoritative physical
+    // size, and a JFIF density inside the embedded stream would be ignored.
     const jpeg = await encodePixelsToBlob(pixels, {
       flattenAlpha: true,
       format: 'jpeg',
@@ -256,7 +295,7 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
       height: targetHeight,
       kind: 'jpeg',
       width: targetWidth,
-    }, { metadata });
+    }, { colorProfile: await exportColorProfile(), metadata, resolution: options.resolution });
     return new Blob([uint8ArrayToArrayBuffer(bytes)], { type: mimeType });
   }
 
@@ -270,7 +309,9 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
       height: pixels.height,
       data: new Uint8Array(sourceData),
     };
-    const bytes = options.format === 'bmp' ? encodeBmp(writerPixels) : await encodeTiffExport(writerPixels, metadata);
+    const bytes = options.format === 'bmp'
+      ? encodeBmp(writerPixels, { resolution: options.resolution })
+      : await encodeTiffExport(writerPixels, metadata, options.resolution);
     return new Blob([uint8ArrayToArrayBuffer(bytes)], { type: mimeType });
   }
 
@@ -283,7 +324,7 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
         height: pixels.height,
         width: pixels.width,
       },
-    }, { metadata });
+    }, { colorProfile: await exportColorProfile(), metadata, resolution: options.resolution });
     return new Blob([uint8ArrayToArrayBuffer(bytes)], { type: mimeType });
   }
 
@@ -294,14 +335,19 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
     // The source pixels (already flattened onto the matte when required) are
     // scaled through a canvas so we hand the writer the final target buffer.
     const writerPixels = rasterizeScaledRgba8(imageData, targetWidth, targetHeight, alpha);
-    const bytes = options.format === 'bmp' ? encodeBmp(writerPixels) : await encodeTiffExport(writerPixels, metadata);
+    const bytes = options.format === 'bmp'
+      ? encodeBmp(writerPixels, { resolution: options.resolution })
+      : await encodeTiffExport(writerPixels, metadata, options.resolution);
     return new Blob([uint8ArrayToArrayBuffer(bytes)], { type: mimeType });
   }
 
   if (options.format === 'pdf') {
     const { encodePdf } = await import('./pdf');
     const writerPixels = rasterizeScaledRgba8(imageData, targetWidth, targetHeight, true);
-    const bytes = await encodePdf({ kind: 'rgba', pixels: writerPixels }, { metadata });
+    const bytes = await encodePdf(
+      { kind: 'rgba', pixels: writerPixels },
+      { colorProfile: await exportColorProfile(), metadata, resolution: options.resolution },
+    );
     return new Blob([uint8ArrayToArrayBuffer(bytes)], { type: mimeType });
   }
 
@@ -316,10 +362,11 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
     sourceContext.putImageData(imageData, 0, 0);
 
     if (!scaling) {
-      return embedBrowserExportMetadata(
+      return finalizeBrowserExport(
         await source.convertToBlob({ type: mimeType, quality }),
         options.format,
         metadata,
+        options.resolution,
       );
     }
 
@@ -333,10 +380,11 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
     targetContext.imageSmoothingEnabled = true;
     targetContext.imageSmoothingQuality = 'high';
     targetContext.drawImage(source, 0, 0, targetWidth, targetHeight);
-    return embedBrowserExportMetadata(
+    return finalizeBrowserExport(
       await target.convertToBlob({ type: mimeType, quality }),
       options.format,
       metadata,
+      options.resolution,
     );
   }
 
@@ -382,7 +430,7 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
       quality,
     );
   });
-  return embedBrowserExportMetadata(encoded, options.format, metadata);
+  return finalizeBrowserExport(encoded, options.format, metadata, options.resolution);
 }
 
 /** Copy an image blob to the system clipboard. Throws if the browser lacks async-clipboard image support. */

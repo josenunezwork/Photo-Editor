@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { extractImageDensityFromBytes } from '@/lib/image/density';
+
 import {
   blobMatchesExportFormat,
   canonicalExportFileName,
@@ -253,8 +255,9 @@ describe('encodePixelsToBlob metadata integration', () => {
     const tiff = await encodePixelsToBlob(pixels, { format: 'tiff', metadata: { author: 'José' } });
     expect(await tiff.text()).toContain('José');
 
+    // Object 6 is the embedded sRGB profile, so the Info dictionary is object 7.
     const pdf = await encodePixelsToBlob(pixels, { format: 'pdf', metadata: { author: 'José' } });
-    expect(await pdf.text()).toMatch(/\/Info 6 0 R/);
+    expect(await pdf.text()).toMatch(/\/Info 7 0 R/);
     expect(await pdf.text()).toMatch(/\/Author <FEFF/);
   });
 
@@ -270,6 +273,56 @@ describe('encodePixelsToBlob metadata integration', () => {
     expect(Array.from(new Uint8Array(await blank.arrayBuffer()))).toEqual(
       Array.from(new Uint8Array(await baseline.arrayBuffer())),
     );
+  });
+});
+
+describe('encodePixelsToBlob density integration', () => {
+  const pixels = { data: Uint8Array.from([10, 20, 30, 255]), height: 1, width: 1 };
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('reaches every flat writer that can carry a density', async () => {
+    const bmp = new Uint8Array(await (await encodePixelsToBlob(pixels, { format: 'bmp', resolution: 300 })).arrayBuffer());
+    expect(new DataView(bmp.buffer).getInt32(38, true)).toBe(11_811);
+
+    const tiff = new Uint8Array(await (await encodePixelsToBlob(pixels, { format: 'tiff', resolution: 300 })).arrayBuffer());
+    expect(extractImageDensityFromBytes(tiff)).toBe(300);
+
+    const pdf = await (await encodePixelsToBlob(pixels, { format: 'pdf', resolution: 300 })).text();
+    expect(pdf).toContain('/MediaBox [0 0 0.24 0.24]');
+    expect(pdf).toContain('/ICCBased');
+  });
+
+  it('stamps PNG and JPEG after the browser encoder returns', async () => {
+    installCanvasMocks(new Uint8ClampedArray(4), TEST_PNG);
+    const png = new Uint8Array(await (await encodePixelsToBlob(pixels, { format: 'png', resolution: 300 })).arrayBuffer());
+    expect(extractImageDensityFromBytes(png)).toBe(300);
+
+    vi.unstubAllGlobals();
+    installCanvasMocks(new Uint8ClampedArray(4));
+    const jpeg = new Uint8Array(await (await encodePixelsToBlob(pixels, { format: 'jpeg', resolution: 300 })).arrayBuffer());
+    expect(extractImageDensityFromBytes(jpeg)).toBe(300);
+  });
+
+  it('leaves formats that cannot carry a density byte-identical', async () => {
+    installCanvasMocks(new Uint8ClampedArray(4), TEST_PNG);
+    const baseline = await encodePixelsToBlob(pixels, { format: 'webp' });
+    const withDensity = await encodePixelsToBlob(pixels, { format: 'webp', resolution: 300 });
+    expect(Array.from(new Uint8Array(await withDensity.arrayBuffer())))
+      .toEqual(Array.from(new Uint8Array(await baseline.arrayBuffer())));
+  });
+
+  it('keeps the pixel grid and the density independent when scaling', async () => {
+    // Halving the pixels halves the printed page; the density is unchanged,
+    // matching how resampling behaves elsewhere in the editor.
+    const wide = { data: new Uint8Array(4 * 4 * 4).fill(0xff), height: 4, width: 4 };
+    const full = await (await encodePixelsToBlob(wide, { format: 'pdf', resolution: 288 })).text();
+    expect(full).toContain('/MediaBox [0 0 1 1]');
+
+    const tiff = new Uint8Array(await (await encodePixelsToBlob(wide, { format: 'tiff', resolution: 288 })).arrayBuffer());
+    expect(extractImageDensityFromBytes(tiff)).toBe(288);
   });
 });
 

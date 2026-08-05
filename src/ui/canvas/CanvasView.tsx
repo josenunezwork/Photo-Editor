@@ -3937,7 +3937,9 @@ export function CanvasView() {
         checkedRgba8BufferByteLength(pixels.width, pixels.height, 'Export image');
         const matte: [number, number, number] = background === 'black' ? [0, 0, 0] : [255, 255, 255];
         const flattenAlpha = background === 'white' || background === 'black';
-        const blob = await encodePixelsToBlob(pixels, { format, metadata, quality, matte, scale, flattenAlpha });
+        // The document's authoring density reaches the flat writers here: PDF
+        // page geometry, TIFF 282/283/296, BMP pels-per-meter, PNG pHYs, JFIF.
+        const blob = await encodePixelsToBlob(pixels, { format, metadata, quality, matte, resolution: currentDocument.dpi, scale, flattenAlpha });
         const fileName = requestedFileName
           ? normalizeExportFileName(requestedFileName, format)
           : normalizeExportFileName(currentDocument.name, format);
@@ -4019,7 +4021,7 @@ export function CanvasView() {
         if (!Number.isSafeInteger(outputWidth) || !Number.isSafeInteger(outputHeight) || outputWidth * outputHeight > maxPixels || outputWidth * outputHeight > 268_435_456) return null;
         const matte: [number, number, number] = background === 'black' ? [0, 0, 0] : [255, 255, 255];
         const flattenAlpha = background === 'white' || background === 'black';
-        const blob = await encodePixelsToBlob(pixels, { format, quality, matte, scale, flattenAlpha });
+        const blob = await encodePixelsToBlob(pixels, { format, quality, matte, resolution: currentDocument.dpi, scale, flattenAlpha });
         if (blob.size > maxBytes || !await blobMatchesExportFormat(blob, format) || !compositeSnapshotIdentityMatches(useEditorStore.getState().document, expectedDocument, expectedDocument.id, expectedRevision)) return null;
         const digest = await sha256Blob(blob, { domain: 'gimpshop-reviewed-export-v1' });
         if (!compositeSnapshotIdentityMatches(useEditorStore.getState().document, expectedDocument, expectedDocument.id, expectedRevision)) return null;

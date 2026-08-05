@@ -194,6 +194,93 @@ describe('encodePdf', () => {
     expect(Array.from(objectStream(blank, 5).stream)).toEqual(Array.from(image.data));
   });
 
+  it('derives the page box and content matrix from the export density', async () => {
+    const jpeg = Uint8Array.from([0xff, 0xd8, 0xff, 0xd9]);
+    // The "Print" preset at 300 dpi is a US Letter page, not a 35x46-inch one.
+    const letter = await encodePdf(
+      { kind: 'jpeg', data: jpeg, width: 2550, height: 3300 },
+      { resolution: 300 },
+    );
+    const letterText = latin1.decode(letter);
+    expect(letterText).toContain('/MediaBox [0 0 612 792]');
+    expect(letterText).toContain('612 0 0 792 0 0 cm');
+
+    // A density that does not divide evenly stays exact in fixed notation with
+    // no trailing zeros and never an exponent.
+    const fractional = await encodePdf(
+      { kind: 'jpeg', data: jpeg, width: 101, height: 1 },
+      { resolution: 96 },
+    );
+    expect(latin1.decode(fractional)).toContain('/MediaBox [0 0 75.75 0.75]');
+
+    // Absent or unusable densities keep the historical 1 px = 1 pt geometry.
+    for (const resolution of [undefined, 0, -300, Number.NaN]) {
+      const fallback = await encodePdf({ kind: 'jpeg', data: jpeg, width: 40, height: 30 }, { resolution });
+      expect(latin1.decode(fallback)).toContain('/MediaBox [0 0 40 30]');
+    }
+    const explicit72 = await encodePdf({ kind: 'jpeg', data: jpeg, width: 40, height: 30 }, { resolution: 72 });
+    const implicit = await encodePdf({ kind: 'jpeg', data: jpeg, width: 40, height: 30 });
+    expect(Array.from(explicit72)).toEqual(Array.from(implicit));
+  });
+
+  it('tags the image as ICCBased when a profile is supplied and DeviceRGB when it is not', async () => {
+    const profile = Uint8Array.from({ length: 24 }, (_unused, index) => index * 7);
+    const opaque = await encodePdf(
+      { kind: 'rgba', pixels: pixels(1, 1, [10, 20, 30, 255]) },
+      { colorProfile: profile, compressor: null },
+    );
+    const opaqueText = latin1.decode(opaque);
+
+    // No soft mask: the profile stream is object 6 and the last object.
+    expect(opaqueText).toContain('/ColorSpace [/ICCBased 6 0 R]');
+    expect(opaqueText).toContain('/N 3');
+    expect(Array.from(objectStream(opaque, 6).stream)).toEqual(Array.from(profile));
+    assertClassicXref(opaque, 6);
+
+    // With a soft mask the profile moves to 7 and the transparency group's
+    // blending space must name the same colour space as the image.
+    const translucent = await encodePdf(
+      { kind: 'rgba', pixels: pixels(1, 1, [10, 20, 30, 128]) },
+      { colorProfile: profile, compressor: null },
+    );
+    const translucentText = latin1.decode(translucent);
+    expect(translucentText).toContain('/SMask 6 0 R');
+    expect(translucentText).toContain('/ColorSpace [/ICCBased 7 0 R]');
+    expect(translucentText).toContain('/Group << /S /Transparency /CS [/ICCBased 7 0 R] >>');
+    expect(Array.from(objectStream(translucent, 7).stream)).toEqual(Array.from(profile));
+    assertClassicXref(translucent, 7);
+
+    // Metadata still numbers last, after both the soft mask and the profile.
+    const documented = await encodePdf(
+      { kind: 'rgba', pixels: pixels(1, 1, [10, 20, 30, 128]) },
+      { colorProfile: profile, compressor: null, metadata: normalizeExportMetadata({ author: 'José' }) },
+    );
+    expect(latin1.decode(documented)).toContain('/Info 8 0 R');
+    assertClassicXref(documented, 8);
+
+    // An absent or empty profile leaves the device colour space untouched.
+    for (const colorProfile of [undefined, null, new Uint8Array()]) {
+      const untagged = await encodePdf(
+        { kind: 'rgba', pixels: pixels(1, 1, [10, 20, 30, 255]) },
+        { colorProfile, compressor: null },
+      );
+      expect(latin1.decode(untagged)).toContain('/ColorSpace /DeviceRGB');
+      assertClassicXref(untagged, 5);
+    }
+  });
+
+  it('compresses the profile stream with the same filter as the image data', async () => {
+    const profile = new Uint8Array(512).fill(0x41);
+    const bytes = await encodePdf(
+      { kind: 'rgba', pixels: pixels(1, 1, [10, 20, 30, 255]) },
+      { colorProfile: profile, compressor: zlibCompressor },
+    );
+    const stream = objectStream(bytes, 6);
+
+    expect(stream.dictionary).toContain('/Filter /FlateDecode');
+    expect(Array.from(inflateSync(stream.stream))).toEqual(Array.from(profile));
+  });
+
   it('rejects malformed JPEG data and mismatched RGBA buffers', async () => {
     await expect(encodePdf({ kind: 'jpeg', data: Uint8Array.from([0xff, 0xd8, 0x00, 0x00]), width: 1, height: 1 }))
       .rejects.toThrow(/complete JPEG/i);

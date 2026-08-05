@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { PixelBuffer } from './encode';
 import { exportMetadataXmp, normalizeExportMetadata } from './metadata';
+import { srgbIccProfile } from './srgbProfile';
 import { encodeTiff, packBitsEncodeRow } from './tiff';
 
 /** Minimal PackBits decoder used only to prove the encoder round-trips. */
@@ -111,6 +112,27 @@ function tagBytes(bytes: Uint8Array, parsed: ParsedTiff, tagNumber: number): Uin
   return bytes.slice(tag.valueOffset, tag.valueOffset + byteLength);
 }
 
+/** Read a one-value RATIONAL tag, which is always stored outside the IFD entry. */
+function readRational(bytes: Uint8Array, tagNumber: number): { denominator: number; numerator: number } | null {
+  const tag = parseTiff(bytes).tags.get(tagNumber);
+  if (!tag || tag.type !== 5 || tag.count !== 1) return null;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  return {
+    denominator: view.getUint32(tag.valueOffset + 4, true),
+    numerator: view.getUint32(tag.valueOffset, true),
+  };
+}
+
+/** Read a one-value SHORT tag, which lives inline in the IFD entry. */
+function readScalarTag(bytes: Uint8Array, tagNumber: number): number | null {
+  const parsed = parseTiff(bytes);
+  const tag = parsed.tags.get(tagNumber);
+  if (!tag || tag.type !== 3 || tag.count !== 1) return null;
+  const entryIndex = [...parsed.tags.keys()].indexOf(tagNumber);
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  return view.getUint16(parsed.ifdOffset + 2 + entryIndex * 12 + 8, true);
+}
+
 function makePixels(width: number, height: number, fill: (index: number) => number): PixelBuffer {
   const data = new Uint8Array(width * height * 4);
   for (let i = 0; i < data.length; i += 1) {
@@ -165,8 +187,8 @@ describe('encodeTiff', () => {
     expect(parsed.magic).toBe(42);
 
     expect(parsed.ifdOffset).toBe(8);
-    expect(parsed.tagCount).toBe(10);
-    expect([...parsed.tags.keys()]).toEqual([256, 257, 258, 259, 262, 273, 277, 278, 279, 338]);
+    expect(parsed.tagCount).toBe(13);
+    expect([...parsed.tags.keys()]).toEqual([256, 257, 258, 259, 262, 273, 277, 278, 279, 282, 283, 296, 338]);
 
     expect(parsed.width).toBe(4);
     expect(parsed.height).toBe(3);
@@ -174,9 +196,10 @@ describe('encodeTiff', () => {
     expect(parsed.rowsPerStrip).toBe(3);
     expect(parsed.compression).toBe(1);
 
-    // IFD (126 bytes) + BitsPerSample array (8 bytes) precede the strip.
-    const ifdSize = 2 + 10 * 12 + 4;
-    expect(parsed.stripOffset).toBe(8 + ifdSize + 8);
+    // IFD (162 bytes) then the three external values that precede the strip:
+    // the BitsPerSample array and the two resolution RATIONALs, 8 bytes each.
+    const ifdSize = 2 + 13 * 12 + 4;
+    expect(parsed.stripOffset).toBe(8 + ifdSize + 24);
     // Uncompressed strip is exactly the RGBA payload length.
     expect(parsed.stripByteCount).toBe(4 * 3 * 4);
     expect(parsed.stripOffset + parsed.stripByteCount).toBe(bytes.length);
@@ -243,7 +266,7 @@ describe('encodeTiff', () => {
     const bytes = encodeTiff(pixels, { compression: 'none', metadata: { values: values!, xmp } });
     const parsed = parseTiff(bytes);
 
-    expect([...parsed.tags.keys()]).toEqual([256, 257, 258, 259, 262, 270, 273, 277, 278, 279, 315, 338, 700, 33_432]);
+    expect([...parsed.tags.keys()]).toEqual([256, 257, 258, 259, 262, 270, 273, 277, 278, 279, 282, 283, 296, 315, 338, 700, 33_432]);
     expect(new TextDecoder().decode(tagBytes(bytes, parsed, 270))).toBe('Blue and gold proof\0');
     expect(new TextDecoder().decode(tagBytes(bytes, parsed, 315))).toBe('Jane Smith\0');
     expect(new TextDecoder().decode(tagBytes(bytes, parsed, 33_432))).toBe('Copyright 2026 Jane Smith\0');
@@ -265,10 +288,47 @@ describe('encodeTiff', () => {
     expect(new TextDecoder().decode(tagBytes(bytes, parsed, 700))).toContain('Résumé proof');
   });
 
-  it('keeps metadata-free output byte-identical to the original ten-tag layout', () => {
+  it('keeps metadata-free output byte-identical to the baseline thirteen-tag layout', () => {
     const pixels = makePixels(3, 2, (index) => index * 11);
     expect(Array.from(encodeTiff(pixels))).toEqual(Array.from(encodeTiff(pixels, { metadata: null })));
-    expect(parseTiff(encodeTiff(pixels)).tagCount).toBe(10);
+    expect(parseTiff(encodeTiff(pixels)).tagCount).toBe(13);
+  });
+
+  it('writes XResolution, YResolution, and an inch ResolutionUnit for every file', () => {
+    const pixels = makePixels(2, 2, (index) => index);
+
+    // No caller density: the baseline tags still spell out the 72 dpi default.
+    expect(readRational(encodeTiff(pixels), 282)).toEqual({ denominator: 1, numerator: 72 });
+    expect(readRational(encodeTiff(pixels), 283)).toEqual({ denominator: 1, numerator: 72 });
+    expect(readScalarTag(encodeTiff(pixels), 296)).toBe(2);
+
+    const print = encodeTiff(pixels, { resolution: 300 });
+    expect(readRational(print, 282)).toEqual({ denominator: 1, numerator: 300 });
+    expect(readRational(print, 283)).toEqual({ denominator: 1, numerator: 300 });
+
+    // A fractional density stays exact through the RATIONAL denominator.
+    const scanned = encodeTiff(pixels, { resolution: 96.25 });
+    expect(readRational(scanned, 282)).toEqual({ denominator: 10_000, numerator: 962_500 });
+
+    // Out-of-range or absent densities fall back rather than writing nonsense.
+    expect(readRational(encodeTiff(pixels, { resolution: 0 }), 282)).toEqual({ denominator: 1, numerator: 72 });
+    expect(readRational(encodeTiff(pixels, { resolution: Number.NaN }), 282)).toEqual({ denominator: 1, numerator: 72 });
+  });
+
+  it('embeds the exact ICC profile bytes in tag 34675 only when one is supplied', () => {
+    const pixels = makePixels(2, 2, (index) => index);
+    const profile = srgbIccProfile();
+    const tagged = encodeTiff(pixels, { colorProfile: profile });
+    const parsed = parseTiff(tagged);
+    const tag = parsed.tags.get(34_675);
+
+    expect(tag?.type).toBe(7);
+    expect(tag?.count).toBe(profile.byteLength);
+    expect(Array.from(tagged.slice(tag?.valueOffset ?? 0, (tag?.valueOffset ?? 0) + profile.byteLength)))
+      .toEqual(Array.from(profile));
+
+    expect(parseTiff(encodeTiff(pixels)).tags.has(34_675)).toBe(false);
+    expect(parseTiff(encodeTiff(pixels, { colorProfile: new Uint8Array() })).tags.has(34_675)).toBe(false);
   });
 
   it('rejects a pixel buffer whose length does not match its dimensions', () => {

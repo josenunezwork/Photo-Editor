@@ -1,14 +1,16 @@
 import type { PixelBuffer } from './encode';
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import type { NormalizedExportMetadata } from './metadata';
+import { DEFAULT_EXPORT_DPI, imageDpiRational, normalizeImageDpi } from './resolution';
 
 /**
  * Minimal, dependency-free baseline TIFF (revision 6.0) writer for RGBA8
  * pixels. Browsers cannot encode TIFF via `canvas.toBlob`/`convertToBlob`
  * (they silently fall back to PNG for unknown MIME types), so we hand-roll a
- * little-endian, single-strip baseline file: one IFD with the ten baseline tags
- * a conformant reader needs plus optional metadata tags, and either
- * uncompressed or PackBits-compressed RGBA strip bytes.
+ * little-endian, single-strip baseline file: one IFD with the thirteen baseline
+ * tags a conformant reader needs — including XResolution/YResolution and their
+ * unit — plus optional ICC and metadata tags, and either uncompressed or
+ * PackBits-compressed RGBA strip bytes.
  *
  * The output is intentionally simple — a single strip holding every row — but
  * fully spec-conformant and round-trips through common readers (Preview, GIMP,
@@ -25,8 +27,12 @@ export interface TiffExportMetadata {
 export interface EncodeTiffOptions {
   /** Strip compression. Defaults to PackBits (lossless run-length). */
   compression?: TiffCompression;
+  /** Embedded ICC profile bytes for tag 34675. Omit to leave the file untagged. */
+  colorProfile?: Uint8Array | null;
   /** Normalized values plus their exact UTF-8 XMP packet. */
   metadata?: TiffExportMetadata | null;
+  /** Authoring density in dots per inch. Defaults to 72. */
+  resolution?: number;
 }
 
 const BYTE_ORDER_LITTLE_ENDIAN = 0x4949; // 'II'
@@ -37,6 +43,10 @@ const TYPE_BYTE = 1;
 const TYPE_ASCII = 2;
 const TYPE_SHORT = 3;
 const TYPE_LONG = 4;
+/** Two uint32 (numerator, denominator). Always stored outside the IFD entry. */
+const TYPE_RATIONAL = 5;
+/** Opaque bytes whose meaning is defined by the tag, used for the ICC profile. */
+const TYPE_UNDEFINED = 7;
 
 // Compression tag values.
 const COMPRESSION_NONE = 1;
@@ -47,6 +57,9 @@ const PHOTOMETRIC_RGB = 2;
 
 // ExtraSamples: unassociated (non-premultiplied) alpha.
 const EXTRA_SAMPLE_UNASSOCIATED_ALPHA = 2;
+
+// ResolutionUnit: inch. XResolution/YResolution are then dots per inch.
+const RESOLUTION_UNIT_INCH = 2;
 
 const SAMPLES_PER_PIXEL = 4;
 const BITS_PER_SAMPLE = 8;
@@ -147,6 +160,40 @@ function metadataTags(metadata: TiffExportMetadata | null | undefined): TiffTag[
   return tags;
 }
 
+/** One RATIONAL value: numerator then denominator, little-endian. */
+function rationalBytes(numerator: number, denominator: number): Uint8Array {
+  const bytes = new Uint8Array(8);
+  const view = new DataView(bytes.buffer);
+  view.setUint32(0, numerator, true);
+  view.setUint32(4, denominator, true);
+  return bytes;
+}
+
+/**
+ * XResolution/YResolution plus ResolutionUnit. These are baseline-required tags
+ * a conformant reader may rely on, so they are written for every file: without a
+ * caller-supplied density they simply spell out the 72 dpi default.
+ */
+function resolutionTags(resolution: number | undefined): TiffTag[] {
+  const dpi = normalizeImageDpi(resolution) ?? DEFAULT_EXPORT_DPI;
+  const { denominator, numerator } = imageDpiRational(dpi);
+
+  return [
+    { count: 1, data: rationalBytes(numerator, denominator), tag: 282, type: TYPE_RATIONAL },
+    { count: 1, data: rationalBytes(numerator, denominator), tag: 283, type: TYPE_RATIONAL },
+    { count: 1, scalar: RESOLUTION_UNIT_INCH, tag: 296, type: TYPE_SHORT },
+  ];
+}
+
+/** InterColorProfile (34675): the exact ICC bytes the caller wants embedded. */
+function colorProfileTags(profile: Uint8Array | null | undefined): TiffTag[] {
+  if (!profile || profile.byteLength === 0) {
+    return [];
+  }
+
+  return [{ count: profile.byteLength, data: profile, tag: 34_675, type: TYPE_UNDEFINED }];
+}
+
 function buildStrip(pixels: PixelBuffer, compression: TiffCompression): StripData {
   const rowBytes = pixels.width * SAMPLES_PER_PIXEL;
 
@@ -205,6 +252,8 @@ export function encodeTiff(pixels: PixelBuffer, options: EncodeTiffOptions = {})
     { count: 1, scalar: pixels.height, tag: 278, type: TYPE_LONG },
     { count: 1, scalar: strip.bytes.length, tag: 279, type: TYPE_LONG },
     { count: 1, scalar: EXTRA_SAMPLE_UNASSOCIATED_ALPHA, tag: 338, type: TYPE_SHORT },
+    ...resolutionTags(options.resolution),
+    ...colorProfileTags(options.colorProfile),
     ...metadataTags(options.metadata),
   ].sort((left, right) => left.tag - right.tag);
 
