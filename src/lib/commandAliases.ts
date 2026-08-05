@@ -223,7 +223,7 @@ const COMMAND_ALIASES: Record<string, string> = {
   twirl: 'swirl rotate distort spin',
   ripple: 'wave distort water',
   'pinch / bulge': 'distort warp spherize punch',
-  'lens distortion': 'distort lens barrel pincushion fisheye geometry warp creative warp see also lens correction',
+  'lens distortion': 'distort lens barrel pincushion fisheye geometry warp',
   'lens correction': 'fix correct barrel pincushion profile de-fringe defringe purple fringing chromatic aberration vignette fall-off optical centre photography lens',
   'polar coordinates': 'distort warp polar wrap',
   'chromatic aberration': 'rgb shift fringe lens dispersion',

@@ -140,6 +140,9 @@ describe('lens correction remap (CPU mirror of GIMP_ALGORITHMS.md §7.1)', () =>
   });
 
   it('samples outward for positive main and inward for negative main', () => {
+    // Backward map: reading the source at a LARGER radius pulls content inward, which is a
+    // pincushion effect on the output and therefore the barrel CORRECTION. The direction
+    // inverts twice, so it is worth pinning rather than reasoning about at each edit.
     const dest = [700, 450] as const;
     const outward = lensCorrectionConstants(WIDTH, HEIGHT, { ...NEUTRAL, main: 40 });
     const inward = lensCorrectionConstants(WIDTH, HEIGHT, { ...NEUTRAL, main: -40 });
