@@ -342,7 +342,7 @@ export function CommandPalette({
                     {contextualSuggestions.map((suggestion) => (
                       <button
                         aria-label={'Run suggested action ' + suggestion.command.title + '. ' + suggestion.rationale}
-                        className="focus-ring group flex min-h-[92px] min-w-0 flex-col rounded-md border border-border bg-input p-2.5 text-left transition-[background,border-color,transform] duration-150 ease-pro hover:-translate-y-0.5 hover:border-accent-muted hover:bg-hover"
+                        className="focus-ring group flex min-h-[92px] min-w-0 flex-col rounded border border-border bg-input p-2.5 text-left transition-[background,border-color,transform] duration-150 ease-pro hover:-translate-y-0.5 hover:border-accent-muted hover:bg-hover"
                         data-contextual-command={suggestion.command.id}
                         key={suggestion.command.id}
                         onClick={() => runCommand(suggestion.command)}

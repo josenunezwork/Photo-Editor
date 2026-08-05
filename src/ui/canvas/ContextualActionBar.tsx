@@ -91,7 +91,7 @@ export function ContextualActionBar({
         className="pointer-events-auto flex min-w-0 max-w-[760px] flex-1 items-stretch gap-1 rounded-lg border border-border bg-panel/95 p-1.5 shadow-xl shadow-black/25 backdrop-blur-md"
         data-contextual-action-bar="true"
       >
-        <div className="hidden w-[54px] shrink-0 flex-col items-center justify-center rounded-md border border-accent-muted bg-accent-muted/20 text-accent-hover lg:flex">
+        <div className="hidden w-[54px] shrink-0 flex-col items-center justify-center rounded border border-accent-muted bg-accent-muted/20 text-accent-hover lg:flex">
           <Sparkles aria-hidden="true" className="h-4 w-4" />
           <span className="mt-0.5 text-[9px] font-semibold uppercase tracking-wide">Next</span>
         </div>
@@ -104,7 +104,7 @@ export function ContextualActionBar({
                 // Truncation floor: min-w keeps a chip from collapsing below a legible
                 // width, so two suggestions degrade evenly (both truncate) instead of
                 // one shrinking mid-word.
-                'focus-ring group min-w-[96px] rounded-md border px-2.5 py-1.5 text-left transition-[background,border-color,transform] duration-150 ease-pro hover:-translate-y-0.5',
+                'focus-ring group min-w-[96px] rounded border px-2.5 py-1.5 text-left transition-[background,border-color,transform] duration-150 ease-pro hover:-translate-y-0.5',
                 action.emphasis === 'primary'
                   ? 'flex flex-[1.35] border-accent-muted bg-accent-muted/25 text-primary hover:bg-accent-muted/40'
                   : 'hidden flex-1 border-border bg-input text-secondary hover:border-accent-muted hover:bg-hover hover:text-primary md:flex',
@@ -136,7 +136,7 @@ export function ContextualActionBar({
         <Tooltip content={moreActionsMeta.tooltip} side="top">
           <button
             aria-label={moreActionsMeta.ariaLabel}
-            className="focus-ring flex h-auto shrink-0 items-center gap-1 rounded-md border border-border bg-input px-2 text-[10px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            className="focus-ring flex h-auto shrink-0 items-center gap-1 rounded border border-border bg-input px-2 text-[10px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
             onClick={onMoreActions}
             type="button"
           >
@@ -149,7 +149,7 @@ export function ContextualActionBar({
           <button
             aria-expanded={disclosureMeta.ariaExpanded}
             aria-label={disclosureMeta.ariaLabel}
-            className="focus-ring inline-flex shrink-0 items-center justify-center gap-1 rounded-md border border-transparent px-2 text-[10px] text-muted transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary"
+            className="focus-ring inline-flex shrink-0 items-center justify-center gap-1 rounded border border-transparent px-2 text-[10px] text-muted transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary"
             onClick={() => onCollapsedChange(disclosureMeta.nextCollapsed)}
             ref={expandedDisclosureRef}
             type="button"
