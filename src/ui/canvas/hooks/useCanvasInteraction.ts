@@ -135,6 +135,7 @@ import {
   selectionValue,
   type DrawableTarget,
 } from '../pixelOps/coverage';
+import { pickerSampleWindow } from '../pixelOps/pickerSample';
 import { copyDrawableTarget, restoreDrawableTarget, useDrawableTarget } from './useDrawableTarget';
 import type {
   CanvasInteraction,
@@ -2444,7 +2445,28 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       try {
         if (toolOptions.pickerSampleMerged) {
-          color = samplePixels(compositor.readCompositePixelsSrgb(currentDocument), docPoint.x, docPoint.y, toolOptions.pickerSampleSize);
+          // Read back only the clamped sample box. A full-composite readback
+          // costs 256 MB at 8k² and hard-fails past ~11,585 px, for at most 25
+          // texels; `captureCompositeRectSample` is texel-exact at this size
+          // (25 <= its 65,536-pixel cap, so it never downscales).
+          const sampleWindow = pickerSampleWindow(
+            currentDocument.width,
+            currentDocument.height,
+            docPoint.x,
+            docPoint.y,
+            toolOptions.pickerSampleSize,
+          );
+
+          if (!sampleWindow) {
+            return;
+          }
+
+          color = samplePixels(
+            compositor.captureCompositeRectSample(currentDocument, sampleWindow.rect),
+            sampleWindow.x,
+            sampleWindow.y,
+            toolOptions.pickerSampleSize,
+          );
         } else {
           const layer = activeRasterLayer(currentDocument);
 
