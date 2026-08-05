@@ -165,7 +165,6 @@ import {
 } from "./ReviewedProcedureWorkspace";
 import { AgentSaysLiveStream } from "./runWorkspace/AgentSaysLiveStream";
 import { DeferredMilestoneReview } from "./runWorkspace/DeferredMilestoneReview";
-import { ElapsedMeter } from "./runWorkspace/ElapsedMeter";
 import {
   ProposalPreviewControls,
   StrengthVariantSheet,
@@ -218,6 +217,8 @@ import type {
   TimelineEntry,
   TimelineOutcome,
 } from "./runWorkspace/types";
+// IMP15 lane D
+import { AgentRunBudgetHud } from "./runWorkspace/AgentRunBudgetHud";
 
 /**
  * The read/append surface the workspace needs from the run-history ledger.
@@ -4696,25 +4697,13 @@ export function AgentRunWorkspace({
               {checkpointStatus}
             </p>
           ) : null}
+          {/* IMP15 lane D — burndown HUD replaces the plain meter row. */}
           {budgetMeterVisible && telemetryLive ? (
-            <p
-              aria-label="Run budget meter"
-              className="numeric mt-2 flex flex-wrap gap-x-3 gap-y-0.5 rounded border border-border bg-panel px-2 py-1.5 text-[10px] text-muted"
-              data-testid="agent-run-budget-meter"
-            >
-              <span>
-                Turn {telemetryLive.turns.used}/{telemetryLive.turns.cap}
-              </span>
-              <span>
-                Edits {telemetryLive.mutationAuthority.used}/
-                {telemetryLive.mutationAuthority.cap}
-              </span>
-              <span>
-                Observations {telemetryLive.visualObservations.used}/
-                {telemetryLive.visualObservations.cap}
-              </span>
-              <ElapsedMeter readElapsedMs={readTelemetryElapsedMs} />
-            </p>
+            <AgentRunBudgetHud
+              budget={AGENT_RUN_OPERATIONAL_BUDGET}
+              readElapsedMs={readTelemetryElapsedMs}
+              telemetry={telemetryLive}
+            />
           ) : null}
           {pendingProposalReview ? (
             <>
