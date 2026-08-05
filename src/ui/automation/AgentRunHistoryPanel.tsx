@@ -15,6 +15,13 @@ import {
 import { downloadBlob } from "@/lib/export/encode";
 import { formatRecentRelativeTime } from "@/lib/library/recentAssetView";
 import { ConfirmDialog } from "@/ui/primitives/ConfirmDialog";
+// IMP15 lane J
+import {
+  AGENT_RUN_TERMINAL_TONE_LABELS,
+  agentRunTerminalTone as terminalStatusTone,
+  type AgentRunTerminalToneV1 as TerminalStatusTone,
+} from "@/lib/automation/agent/agentRunInsights";
+import { AgentRunInsightsDisclosure } from "./AgentRunInsightsDisclosure";
 
 /**
  * The read/delete surface this panel needs. `AgentRunHistoryStore` satisfies it;
@@ -44,72 +51,13 @@ export interface AgentRunHistoryPanelProps {
  * the status code is a validated lowercase code, never model text. The tones
  * and their row classes mirror the existing Agent Run receipts timeline
  * (failed → danger, rejected/stopped → yellow, everything else → neutral).
+ *
+ * IMP15 lane J: the classification and its headings moved to
+ * `agentRunInsights.ts` so this panel and the insight aggregates share one
+ * source. Only the row classes below remain panel presentation.
  */
-type TerminalStatusTone = "completed" | "stopped" | "attention" | "update";
-
-const COMPLETED_TERMINAL_STATUSES: ReadonlySet<string> = new Set([
-  "agent-completed",
-]);
-
-const STOPPED_TERMINAL_STATUSES: ReadonlySet<string> = new Set([
-  "agent-needs-user-input",
-  "agent-budget-exhausted",
-  "agent-no-safe-action",
-  "turn-budget-exhausted",
-  "visual-budget-exhausted",
-  "mutation-budget-exhausted",
-  "repeated-rejected-proposal",
-  "run-stopped",
-  "run-cleared",
-  "stop-requested",
-  "result-undone",
-  "cancelled",
-]);
-
-const ATTENTION_TERMINAL_STATUSES: ReadonlySet<string> = new Set([
-  "partial-mutation-needs-attention",
-  "commit-state-uncertain",
-  "rollback-integrity-failed",
-  "reentrant-mutation-needs-attention",
-  "pixel-action-unverified",
-  "renderer-unavailable-after-commit",
-  "document-changed-during-action",
-  "local-action-failed",
-  "layer-edit-session-failed",
-  "proposal-execution-failed",
-  "provider-turn-failed",
-  "provider-request-failed",
-  "provider-unavailable",
-  "observation-fence-check-failed",
-  "execution-policy-check-failed",
-  "agent-observation-failed",
-  "request-preflight-failed",
-  "invalid-request",
-  "invalid-response",
-  "invalid-plan",
-  "stale-response",
-  "timeout",
-  "rate-limited",
-]);
-
-function terminalStatusTone(status: string): TerminalStatusTone {
-  if (COMPLETED_TERMINAL_STATUSES.has(status)) return "completed";
-  if (
-    STOPPED_TERMINAL_STATUSES.has(status) ||
-    status.startsWith("capability-gap-")
-  )
-    return "stopped";
-  if (ATTENTION_TERMINAL_STATUSES.has(status)) return "attention";
-  return "update";
-}
-
 const TONE_HEADINGS: Readonly<Record<TerminalStatusTone, string>> =
-  Object.freeze({
-    completed: "Completed",
-    stopped: "Stopped Safely",
-    attention: "Needs Attention",
-    update: "Run Update",
-  });
+  AGENT_RUN_TERMINAL_TONE_LABELS;
 
 /** Row classes copied from the existing receipts timeline color coding. */
 const TONE_ROW_CLASSES: Readonly<Record<TerminalStatusTone, string>> =
@@ -433,6 +381,8 @@ export function AgentRunHistoryPanel({
             </p>
           ) : (
             <>
+              {/* IMP15 lane J */}
+              <AgentRunInsightsDisclosure entries={view.entries} />
               <ul
                 aria-label="Stored Agent Runs"
                 className="mt-2 space-y-1 text-[10px] text-muted"
