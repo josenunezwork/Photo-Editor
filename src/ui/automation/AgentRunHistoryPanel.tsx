@@ -16,6 +16,21 @@ import { downloadBlob } from "@/lib/export/encode";
 import { formatRecentRelativeTime } from "@/lib/library/recentAssetView";
 import { ConfirmDialog } from "@/ui/primitives/ConfirmDialog";
 
+// IMP15 lane C — Run Compare (A/B two stored runs).
+import { Suspense, lazy } from "react";
+import { compareAgentRuns } from "@/lib/automation/agent/agentRunComparison";
+
+/** The compare dialog is only ever needed once Compare mode is used. */
+const AgentRunCompareDialog = lazy(async () => ({
+  default: (await import("./AgentRunCompareDialog")).AgentRunCompareDialog,
+}));
+
+/** Exactly two runs compare at a time; a third choice replaces the oldest. */
+const MAX_COMPARE_SELECTION = 2;
+
+const COMPARE_LEFT_TITLE = "Earlier run";
+const COMPARE_RIGHT_TITLE = "Later run";
+
 /**
  * The read/delete surface this panel needs. `AgentRunHistoryStore` satisfies it;
  * tests inject a deterministic fake.
@@ -213,6 +228,11 @@ export function AgentRunHistoryPanel({
   const mountedRef = useRef(true);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const backButtonRef = useRef<HTMLButtonElement>(null);
+  // IMP15 lane C — Compare mode. Selection lives only in this component: it is
+  // never persisted, never leaves the device, and grants no authority.
+  const [compareMode, setCompareMode] = useState(false);
+  const [compareSelection, setCompareSelection] = useState<readonly string[]>([]);
+  const [compareOpen, setCompareOpen] = useState(false);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -356,6 +376,48 @@ export function AgentRunHistoryPanel({
     [selectedEntry],
   );
 
+  // IMP15 lane C — the two chosen runs, oldest first, and their comparison.
+  const compareEntries = useMemo(() => {
+    if (view.kind !== "ready") return null;
+    const chosen: AgentRunHistoryEntryV1[] = [];
+    for (const id of compareSelection) {
+      const found = view.entries.find((candidate) => candidate.id === id);
+      if (found) chosen.push(found);
+    }
+    if (chosen.length !== MAX_COMPARE_SELECTION) return null;
+    const [first, second] = chosen as [
+      AgentRunHistoryEntryV1,
+      AgentRunHistoryEntryV1,
+    ];
+    return first.endedAt <= second.endedAt
+      ? ([first, second] as const)
+      : ([second, first] as const);
+  }, [compareSelection, view]);
+
+  const compareResult = useMemo(
+    () =>
+      compareEntries ? compareAgentRuns(compareEntries[0], compareEntries[1]) : null,
+    [compareEntries],
+  );
+
+  const toggleCompareMode = () => {
+    setFeedback(null);
+    setCompareSelection([]);
+    setCompareOpen(false);
+    setCompareMode((current) => !current);
+  };
+
+  const toggleCompareSelection = (entryId: string) => {
+    setCompareSelection((current) => {
+      if (current.includes(entryId))
+        return current.filter((candidate) => candidate !== entryId);
+      // A third choice replaces the oldest selection rather than being refused.
+      return current.length < MAX_COMPARE_SELECTION
+        ? [...current, entryId]
+        : [...current.slice(1), entryId];
+    });
+  };
+
   const confirmCopy = CONFIRM_COPY[pendingConfirm?.kind ?? "delete"];
   /** One clock read per render; every relative time label shares it. */
   const renderedAt = now();
@@ -380,17 +442,50 @@ export function AgentRunHistoryPanel({
             browser and can be deleted at any time.
           </p>
         </div>
-        <button
-          className="focus-ring min-h-11 shrink-0 rounded border border-border bg-input px-2 text-[11px] text-primary hover:bg-hover"
-          onClick={() => {
-            setFeedback(null);
-            void load();
-          }}
-          type="button"
-        >
-          Refresh
-        </button>
+        <div className="flex shrink-0 items-start gap-1">
+          {/* IMP15 lane C — Compare mode toggle. */}
+          <button
+            aria-pressed={compareMode}
+            className="focus-ring min-h-11 shrink-0 rounded border border-border bg-input px-2 text-[11px] text-primary hover:bg-hover aria-pressed:bg-active"
+            onClick={toggleCompareMode}
+            type="button"
+          >
+            {compareMode ? "Exit Compare" : "Compare Runs"}
+          </button>
+          <button
+            className="focus-ring min-h-11 shrink-0 rounded border border-border bg-input px-2 text-[11px] text-primary hover:bg-hover"
+            onClick={() => {
+              setFeedback(null);
+              void load();
+            }}
+            type="button"
+          >
+            Refresh
+          </button>
+        </div>
       </div>
+
+      {/* IMP15 lane C — Compare toolbar. Opening the dialog is a read-only,
+          on-device projection: no run starts and no authority changes. */}
+      {compareMode ? (
+        <div className="mt-2 flex flex-wrap items-center gap-2 rounded border border-border bg-input p-2">
+          <p className="text-[10px] text-muted">
+            Choose two stored runs to compare. Receipts carry no document
+            identity, so this compares run shape, not the same image.
+          </p>
+          <button
+            className="focus-ring min-h-11 rounded border border-border bg-panel px-2 text-[11px] text-primary hover:bg-hover disabled:opacity-45"
+            disabled={compareResult === null}
+            onClick={() => setCompareOpen(true)}
+            type="button"
+          >
+            Compare Selected Runs
+          </button>
+          <span className="text-[10px] text-muted" role="status">
+            {compareSelection.length} of {MAX_COMPARE_SELECTION} selected
+          </span>
+        </div>
+      ) : null}
 
       {view.kind === "loading" ? (
         <p className="mt-2 text-[11px] text-secondary" role="status">
@@ -441,7 +536,22 @@ export function AgentRunHistoryPanel({
                   const tone = terminalStatusTone(entry.terminalStatus);
                   const prefix = goalPrefix(entry.goalText);
                   return (
-                    <li key={entry.id}>
+                    <li
+                      className={compareMode ? "flex items-stretch gap-1" : undefined}
+                      key={entry.id}
+                    >
+                      {/* IMP15 lane C — per-row selection affordance. */}
+                      {compareMode ? (
+                        <label className="flex min-h-11 shrink-0 items-center rounded border border-border bg-input px-2">
+                          <input
+                            aria-label={`Compare the run that ended ${formatRecentRelativeTime(entry.endedAt, renderedAt)}`}
+                            checked={compareSelection.includes(entry.id)}
+                            className="focus-ring h-4 w-4 accent-accent"
+                            onChange={() => toggleCompareSelection(entry.id)}
+                            type="checkbox"
+                          />
+                        </label>
+                      ) : null}
                       <button
                         className={
                           "focus-ring min-h-11 w-full rounded border px-2 py-1.5 text-left " +
@@ -653,6 +763,20 @@ export function AgentRunHistoryPanel({
         open={pendingConfirm !== null}
         title={confirmCopy.title}
       />
+
+      {/* IMP15 lane C — lazily loaded so the comparison code only arrives when
+          somebody actually compares two runs. */}
+      {compareOpen && compareResult ? (
+        <Suspense fallback={null}>
+          <AgentRunCompareDialog
+            leftTitle={COMPARE_LEFT_TITLE}
+            onOpenChange={(next) => setCompareOpen(next)}
+            open={compareOpen}
+            result={compareResult}
+            rightTitle={COMPARE_RIGHT_TITLE}
+          />
+        </Suspense>
+      ) : null}
     </section>
   );
 }
