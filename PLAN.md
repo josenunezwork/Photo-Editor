@@ -5837,7 +5837,24 @@ to the orchestrator was honored, but the orchestrator pass itself never ran — 
 CHANGELOG entry, and the README test-count refresh were backfilled at IMP16 planning time. The
 README count regenerates from the next full-suite run (IMP16 Lane A gate).
 
-## IMP16 — Editor feature round: brushes, selection, transform, vector, photo merges (planned 2026-08-05)
+## IMP16 — Editor feature round: brushes, selection, transform, vector, photo merges (2026-08-05)  ✅ A–D, F · ⏸️ E deferred
+
+**Round closeout note:** mid-round owner directives reshaped execution — Codex was retired after
+Lane B (Opus agents implemented C/F/D), Lanes C∥F∥D ran in parallel (F/D in worktrees, merged
+serially with two trivial append conflicts and one dependency-array union), and test/server runs
+were halted mid-Lane-C ("dont test anymore", "dont start servers either"; owner runs suites and
+browser checks end-of-day). Final tree: typecheck + build green, pin/artifacts regenerated
+(catalog 397 commands), bundle green at last measurement. **Owner's end-of-day checklist:**
+(1) `npx vitest run` — expect the known-environmental set only (keymap ×4 / toolHints ×2 Cmd-vs-
+Ctrl, presets `Storage`, Compositor.agentTextResource CRLF, sw-build, the prototype-pollution
+serializer worker crash, agent-eval VITEST-set tests); (2) `npm run test:e2e` with fresh servers —
+91-passing pre-round baseline plus ~7 new canaries (tonal brushes, brush tips, magnetic lasso,
+Color Range, lens correction, exposure fusion, 2 perspective) — canaries from C/F/D were written
+but have NEVER executed; selector drift is possible and fixable; (3) in-browser checks: Lens
+Correction extremes + transparent layer + under selection (gpu-op-recipe Step 5), perspective
+quad + mask + drop-shadow + clipping run + selection clip, null-quad visual byte-identity;
+(4) `npm run docs:og-image` to refresh the stale social-card render; (5) `npm run test:e2e:agent-run`
+needs the documented Windows workaround.
 
 **Trigger:** owner asked for a plan covering all six recommended feature families and authorized
 implementation — including the perspective/skew layer-model scope change IMP14 had left owner-gated
@@ -5889,26 +5906,51 @@ between lanes; order A → B → C → F → D → E):
   the stale-server run, so the union covers the suite). On Windows the hosted webServer cannot be
   spawned by Playwright at all (POSIX env prefix) — resident manually-started servers on
   4179/4187 are load-bearing infrastructure on this machine.
-- ⬜ **C — `imp16-c-smart-selection.md`.** Magnetic Lasso (GIMP Intelligent Scissors: OMEGA_G 0.8 /
-  OMEGA_D 0.2, inverted-gradient cost, direction LUT, windowed Dijkstra with trailing-rAF preview on
-  the wand-preview seam) + `Select ▸ Color Range…` dialog over a generalized `selectByColor` with a
-  new `CanvasActions` sample-merged readback bridge.
-- ⬜ **F — `imp16-f-photo-merge-lens.md`.** `GIMP_ALGORITHMS.md` §7/§8 first; corrective
-  **Lens Correction** GPU op (GEGL lens-distortion math + vignette brighten + per-channel CA
-  extension; op count 59→60 with all doc pins); **Exposure Fusion** (Mertens) and **Focus Stacking**
-  as Layer-menu commands over 2–8 selected raster layers (per-layer synthetic-document composite
-  reads, Laplacian-pyramid blend, new layer output, dynamically imported to stay out of entry).
-- ⬜ **D — `imp16-d-perspective-transform.md`.** D0: ADR 0012 + AGENTS.md layer-model amendment,
-  alone. Then: optional non-destructive `Layer.quad` (4 document-space corners) superseding
-  offset/size/rotation; inverse-homography branch in the one fragment-shader seam (masks/styles/
-  clipping follow for free); `layerTransform.ts` generalized; transform tool rewritten with
-  corner/edge handles (perspective/skew); additive serialization; ORA/PSD
-  `perspective-not-exported` lossy warnings; agent surface deliberately not extended (typed
-  refusals).
-- ⬜ **E — `imp16-e-vector-paths.md`.** Vector sidecar on raster layers (text-layer pattern; no new
-  LayerType, compositor untouched): E1 model + Path2D rasterizer + Shape tool (rect/ellipse/line/
-  polygon) + Properties/serialization/interchange; E2 Pen tool (bezier anchors, close/commit/edit) +
-  Path to Selection + Rasterize Vector Layer. Inherits D's quad transform.
+- ✅ **C — `imp16-c-smart-selection.md`** (2026-08-05, Opus-implemented — first post-Codex lane;
+  commits `c2358ff` §5.9 formulas / `208ce2b` livewire core / `021e8f0` Magnetic Lasso on Shift+W /
+  `751ba80` Color Range dialog / `eed60bd`+`70f6e42`+`797cf86`+`5529a2f` docs, canaries,
+  deviations). Landmark recorded DEVIATION: both specced rasterization options were wrong —
+  measured `rasterizePolygon` at **21.4 s** for a decimated 116-vertex boundary at 4000×3000, so
+  it was rewritten as an even-odd scanline fill, bit-identical (13 equivalence tests), **133 ms**
+  (161×) — every existing lasso/polygon commit inherits the speedup. Windowed Dijkstra with a
+  straight-segment fallback for very long anchor hops; Color Range generalizes `selectByColor` to
+  an explicit reference color with a live provisional outline. Lane-time targeted tests were green
+  during implementation; the final verification sweep was **waived by owner directive** ("dont
+  test anymore") — the agent was stopped as it began full suites, after all work was committed.
+- ✅ **F — `imp16-f-photo-merge-lens.md`** (2026-08-05, Opus-implemented in worktree `imp16-f`,
+  merged `25ee34c`; commits `e785d1f` §7/§8 formulas / `69caf96` Lens Correction op /
+  `e1c4f73` fusion+stacking / `c1a0b32` doc correction). The round's most-verified lane (its
+  verification predated the owner's stop-testing directive): 70 new tests green, broad sweeps
+  green with all failures baseline-reproduced, bundle gate green with the fusion modules proven
+  OUT of entry (own 0.4–1.9 kB chunks, now shape-guard-enforced), op count 59→60 pinned in six
+  locations including `check-docs.ts` (a pin the spec missed). Seven DEVIATIONs incl. a real
+  memory fence (`MULTI_LAYER_MERGE_MAX_WORKING_SET_BYTES` 1.5 GiB — the N≤8 cap alone passes the
+  RGBA8 check while 3×12 MP inputs already peak 870 MB RSS) and alpha-after-smoothing ordering in
+  §8.2. Measured: fusion 3×4000×3000 ≈ 2.7–3.2 s; focus stack ≈ 8.6–9.9 s. **Browser-unverified**
+  (owner directive — no servers): lens-correction GLSL has never linked; CPU-mirror tests + GLSL
+  source pins substitute until the owner's gpu-op-recipe Step 5 pass. `public/og-image.jpg`
+  render still says 59 (regen needs Chromium). Owner call recorded: an 8-input 12 MP stack is a
+  ~25 s uninterruptible freeze — cancel/progress or a harder cap is a future-round decision.
+- ✅ **D — `imp16-d-perspective-transform.md`** (2026-08-05, Opus-implemented in worktree
+  `imp16-d`, merged `c30c7ac`; 7 commits, `9e5e076` ADR 0012 + AGENTS.md amendment first).
+  Shipped: `Layer.quad`, closed-form DLT homography (`homography.ts`, 22 solver tests incl.
+  degeneracy/winding/horizon cases), inverse-homography branches in **both** transform shaders —
+  the spec's "masks/styles/clipping follow for free" held, but the adjustment-effect
+  `selectionClipFragmentShader` is a second independent shader that needed its own branch
+  (DEVIATION; its pre-existing affine misalignment for scaled layers is noted, untouched) —
+  quad-aware transform tool (corner=perspective, edge=skew, rotate-about-centroid, quad-move),
+  offset-writing commands translate the quad (`layerMovedToOffset`), additive `.gimpshop` field,
+  ORA/PSD lossy warnings, agent rule `set-position translates / everything else refuses with the
+  existing handle-invalid code` enforced at plan AND apply time. 770 targeted tests green and
+  bundle green at its main commits (pre-directive); last three commits typecheck-only; null-quad
+  byte-identity pinned via exact uniform-sequence + exact-equality math tests. **Homography GLSL
+  browser-unverified** (owner directive) — the owner's visual pass covers quad + mask + style +
+  clipping + selection.
+- ⏸️ **E — `imp16-e-vector-paths.md` — DEFERRED, not started.** The owner ended the round after
+  C/F/D merged ("end all tasks"). The spec is complete, committed, and current against post-D
+  `main`; it remains the next lane whenever the owner resumes. Vector sidecar on raster layers
+  (text-layer pattern; no new LayerType, compositor untouched): E1 model + Path2D rasterizer +
+  Shape tool; E2 Pen tool + Path to Selection + Rasterize. Inherits D's quad transform.
 
 **Ordering rationale:** A→B→C share the paint/keymap/toolbar surface (each rebases on the last);
 F is independent but serialized to honor the one-checkout rule; D rewrites the transform
