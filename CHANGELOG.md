@@ -16,6 +16,11 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Added
 
+- **Agent-command parity gate** — every one of the 407 pinned editor commands now carries a
+  recorded exposure tier (`agent-run`, `reviewed-local`, or `manual-only`) with a one-line
+  rationale, and `npm run agent:parity:check` fails CI when a command becomes reachable or
+  unreachable without that decision being written down. Reachability is scoped to the 16-tool
+  Agent Run surface, so the Automation panel's generic command bridge cannot inflate it.
 - **Saved selections** — Select ▸ Save Selection… stores the current selection under a name;
   Load Selection… brings one back on its own or combined with the live selection (Replace / Add /
   Subtract / Intersect, optionally inverted); Delete Saved Selection… removes one. Stored
