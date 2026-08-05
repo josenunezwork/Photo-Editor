@@ -93,6 +93,11 @@ export const ENTRY_FORBIDDEN_SOURCE_PREFIXES = [
   'src/lib/exposureFusion.',
   'src/lib/focusStack.',
   'src/lib/imagePyramid.',
+  // IMP17 Lane I: the EXIF capture-metadata parser rides the lazy bulkIngest chunk
+  // (its only import site). The entry-reachable libraryDb.ts deliberately declares its
+  // own string cap locally instead of importing this module — a static edge from
+  // libraryDb would re-pin the parser into the entry chunk.
+  'src/lib/library/captureMetadata.',
 ] as const;
 
 // Install-precache membership guard for the standalone/PWA artifact.
