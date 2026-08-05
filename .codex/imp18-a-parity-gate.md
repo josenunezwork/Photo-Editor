@@ -376,3 +376,95 @@ against the round-open tree; verify them again before building on them.)*
   (`noise-rgb`/`rgb-noise`, `polar-coords`/`polar-coordinates`, `pinch`/`pinch-bulge`,
   `scanlines`/`scanlines-crt`, `invert-perceptual`/`invert`, …) that suffix-derived reachability
   would systematically under-report. Constraint 5 and the §2 design follow from this.
+
+### Implementation deviations (2026-08-05)
+
+> **DEVIATION (implementation, 2026-08-05): `AGENT_EFFECT_OPS_V1` holds 49 ops, not 51 — and the
+> gate caught the error, not the audit.** The registry defines 60 ops. Excluding the four
+> seed-injected ops (`film-grain`, `clouds`, `glitch`, `spread`), the two with explicit `seed`
+> params (`noise-rgb`, `noise-hsv`), and the two non-scalar param kinds (`levels`, `curves`)
+> leaves 52. Two more are excluded that neither the spec nor the first implementation pass
+> noticed: `hue-saturation` (`registry.ts:222–231`) and `selective-color` (`registry.ts:242–260`)
+> default their params with `numberArray(7, 0)` / `numberArray(9, 0)`, so they fail
+> `!Array.isArray(spec.defaultValue)` in `agentEffect.ts:26–30` exactly as `color-balance`'s
+> literal `[0, 0, 0]` does. A grep for `defaultValue: [` finds `color-balance` and misses both
+> helper-call forms. Both ids were first written `agent-run` and are now `reviewed-local`. This is
+> the lane's own thesis demonstrated: a hand audit under-reports, and only a mechanical claim check
+> notices.
+
+> **DEVIATION (implementation, 2026-08-05): the gate ships five rule families, not three.** §3
+> specifies R1/R2/R3 plus the §2 closure sweep. Implemented as R1 (undecided id · orphan decision ·
+> unparseable tier · blank rationale), R2, R3 (plus orphan reachability row), and R4 — where R4
+> closes the registry in **both** directions: every member claimed or excused, *and* every claim on
+> a swept surface must name a member that surface actually exposes, *and* no excuse may be stale
+> (naming a non-member, or a member that is in fact claimed). The reverse direction is not in the
+> spec; it is what found the deviation above. Without it a row could tier an id `agent-run` against
+> an op the surface does not expose, and closure alone would never notice.
+
+> **DEVIATION (implementation, 2026-08-05): two of the twelve reachability surfaces carry no
+> rows, by design.** `add-adjustment` exposes `AGENT_ADJUSTMENT_OPS_V1`
+> (`agentAdjustment.ts:9–15`: `brightness-contrast`, `exposure`, `vibrance`, `color-temperature`,
+> `sharpen`), a strict subset of `AGENT_EFFECT_OPS_V1`, so every id it could claim is already
+> claimed on the broader `manage-effect` surface; `inspect` reads state and matches no pinned menu
+> command. Both stay in the union (the spec lists twelve) with the reason recorded in
+> `AGENT_UNUSED_REACHABILITY_SURFACES_V1`, rather than being silently dropped.
+
+> **DEVIATION (implementation, 2026-08-05): the Select group has twelve rows, not eleven, and the
+> spec's eleven-id IMP16 list predates one of them.** `editor.select.color-range` (pin :364,
+> `requiresInput: true`) landed after the spec's anchor list was written. It needs a human-picked
+> sample color and tolerance, so it is tiered `reviewed-local`. The four non-reachable,
+> non-destructive `editor.select.*` rows Lane E may flip are therefore
+> `alpha-to-selection`, `color-range`, `load-selection`, and `save-selection`;
+> `delete-saved-selection` stays `manual-only` on its `destructive` class.
+
+> **DEVIATION (implementation, 2026-08-05): three photo-action ↔ command mappings are
+> counter-intuitive and are NOT the same-named Filter command.** Verified through
+> `AUTOMATION_PHOTO_ACTIONS` (`recipes.ts:62–88`, whose third field is `method`, not `opType`) and
+> the Image menu group (`MenuBar.tsx:2483–2526`): photo action `oil-paint` is
+> `editor.image.painterly-anisotropic-kuwahara`, `halftone` is `editor.image.cmyk-halftone`, and
+> `dither` is `editor.image.dither-floyd-steinberg`. The identically-named `editor.filter.oil-paint`,
+> `editor.filter.halftone`, and `editor.filter.dither` are separate registry ops reached through
+> `manage_effect`. Two of the 25 photo actions have no `editor.image.*` row at all:
+> `content-aware-fill` is in the **Edit** group and `extract-palette` has no menu command (it lives
+> in `ColorPanel.tsx`); both are provider-unsafe, so neither needs a claim.
+
+> **DEVIATION (implementation, 2026-08-05): two reachability claims are judgment calls, made in
+> the over-claiming direction on purpose.** `editor.layer.rotate-layer-90-cw` / `-ccw` are claimed
+> on `transform-layer` `rotate`, although the tool sets **absolute** rotation
+> (`agentLayerTransform.ts:198–199`) where the menu adds a **relative** delta
+> (`editorStore.ts:4726–4727`) — the tool can produce the same result, and the rationale says so.
+> `editor.layer.snap-layer-to-canvas-center` / `-selection-center` are claimed on `center` because
+> `anchoredLayerOffset(..., 'center')` and `centeredLayerOffset` are arithmetically identical
+> (`layerAlign.ts:103–127`); the other sixteen anchor snaps are not claimed. Rationale for the
+> direction: tiering a reachable command below `agent-run` is the exact bug this lane exists to
+> catch, while over-claiming produces a visible, arguable row.
+
+> **DEVIATION (implementation, 2026-08-05): §6 `docs/generated/agent-parity.md` DROPPED.** The
+> item is explicitly droppable and the round waives verification, so `npm run docs:check` cannot be
+> run from this lane to prove the generated file passes. `check-docs.ts:22–30` walks every
+> Markdown file under `docs/` the moment it lands, and shipping an unverifiable generated doc into
+> a link-checked tree risks turning the orchestrator's `docs:check` red for no measurement gain.
+> The coverage numbers live in the check script's stdout summary instead. Nothing was added to
+> `check-automation-artifacts.ts`.
+
+> **DEVIATION (implementation, 2026-08-05): `scripts/*.ts` is outside the typecheck gate.**
+> `tsconfig.json:24` is `"include": ["src", "vite.config.ts"]` and there is no second tsconfig, so
+> `npm run typecheck` never sees `scripts/check-agent-parity.ts` — the same blind spot every
+> existing `check-*` script sits in. Widening the include is out of this lane's owned surface, so
+> the script was type-checked out of band against a scratch tsconfig carrying the repo's real
+> `@/*` path mapping (zero errors in both new script files). Flagged as a standing gap, not fixed.
+
+> **DEVIATION (implementation, 2026-08-05): `node_modules/.bin` is empty in this checkout.** The
+> packages are present (`vite-node`, `typescript`, `vite`) but the shim directory has zero entries,
+> so `npx vite-node` and `npm run typecheck` cannot resolve their binaries. The gate and the
+> typecheck were run through the package entry points directly
+> (`node node_modules/vite-node/vite-node.mjs scripts/check-agent-parity.ts`,
+> `node node_modules/typescript/bin/tsc --noEmit -p tsconfig.json`). No install was attempted, per
+> the round's read-only `node_modules` rule. The orchestrator should expect `npm run
+> agent:parity:check` to work normally in an environment with intact shims.
+
+> **CONFIRMED (implementation, 2026-08-05):** the spec's §5 side-effect census is exact against the
+> tree — 19 `destructive`, 58 `external`, 71 `view`, 259 `reversible-edit` = 407, and
+> `requiresConfirmation: true` holds on exactly the 19 + 58. All eleven suggested tiers in §4 held
+> unchanged after audit, including `editor.filter.lens-correction` as the one `agent-run`. The pin
+> file is 448 lines rather than the noted 447 (407 rows at :40–:446); no row drift.

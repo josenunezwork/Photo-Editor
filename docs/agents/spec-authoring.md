@@ -51,3 +51,38 @@ When a claim falsifies:
 - If the lane surfaced work it deliberately did not do (an owner-level call, a follow-up
   boundary), the report must say so; a spec's "treat X as follow-up only if needed — and say so
   rather than half-landing it" clause is binding.
+
+## 4. Agent parity
+
+Every spec that **adds, removes, or re-keys an editor command** must name the parity tier for
+each affected id and cite
+[`src/lib/automation/agent/agentCommandParityDecisions.ts`](../../src/lib/automation/agent/agentCommandParityDecisions.ts).
+A tier is one of `agent-run`, `reviewed-local`, or `manual-only` — the capability catalog's
+`availability` vocabulary verbatim — and each id carries a one-line rationale.
+
+**"The harness cannot reach it" is a decision that gets written down, never a default.** IMP16
+shipped eleven pinned commands: ten were unreachable and nobody decided that, while the eleventh
+became provider-callable the moment it was registered. Exposure-by-omission and
+reachability-by-accident are the same bug, and a blank entry is how both hide.
+
+The rules a spec author should assume:
+
+- **Reachability means the Agent Run typed tool surface can cause the command's effect** —
+  `AGENT_TOOL_NAMES` in `agentRunProtocol.ts`. The Automation panel's generic
+  `run-editor-command` bridge does not count; it is a human-visible inbox, and counting it would
+  make every pinned id "reachable".
+- **Never derive reachability from id spelling.** The op `noise-rgb` is `editor.filter.rgb-noise`,
+  `polar-coords` is `editor.filter.polar-coordinates`, `invert-perceptual` is
+  `editor.image.invert`, and the selection op `clear` is `editor.select.none`. Claims are
+  hand-audited rows naming the surface and the exact registry member.
+- **A new agent op cannot land unclaimed.** The gate sweeps every agent registry: each member is
+  either claimed by a reachability row or excused with a reason, and each claim must name a member
+  the surface actually exposes.
+- **The tier is a decision record, not an authority grant.** Nothing on an execution path may
+  import the decisions module.
+
+`npm run agent:parity:check` is the gate ([`scripts/check-agent-parity.ts`](../../scripts/check-agent-parity.ts)),
+wired into CI beside the UI copy/token contract. When a decision and the code disagree, the
+decision is wrong until an owner says otherwise — fix the data, never the rules. A promotion is a
+one-line change to the decisions table plus, where the command becomes reachable, one line in the
+reachability table.
