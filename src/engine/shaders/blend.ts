@@ -18,6 +18,23 @@ vec3 safe_div(vec3 a, vec3 b) {
   );
 }
 
+// GIMP's color-erase subtractive blend derives the minimum retained alpha for one channel.
+// Clamping plus the epsilon branch guarantees the selected denominator is > EPSILON, so this
+// deliberately does not use safe_div() or bias the denominator (GIMP_ALGORITHMS.md §1.5.1).
+float color_erase_channel_retention(float base, float eraseColor) {
+  float color = clamp(base, 0.0, 1.0);
+  float background = clamp(eraseColor, 0.0, 1.0);
+  float delta = color - background;
+
+  if (abs(delta) <= EPSILON) {
+    return 0.0;
+  }
+
+  return (delta > 0.0)
+    ? delta / (1.0 - background)
+    : (-delta) / background;
+}
+
 float channel_overlay(float base, float layer) {
   return (base < 0.5) ? 2.0 * base * layer : 1.0 - 2.0 * (1.0 - layer) * (1.0 - base);
 }
@@ -395,6 +412,36 @@ vec4 blend_rgba(
     float visible = (hash01(pixelCoord) <= clamp(layer.a * opacity, 0.0, 1.0)) ? 1.0 : 0.0;
     vec4 dissolvedLayer = vec4(layer.rgb, visible);
     return composite_union(base.rgb, dissolvedLayer.rgb, dissolvedLayer.rgb, base.a, dissolvedLayer.a, 1.0);
+  }
+
+  // Color erase (subtractive, Default-only): fuse GIMP's color-erase blend and subtractive
+  // CLIP_TO_BACKDROP composite. opacity already folds layer opacity * mask * clip-base coverage.
+  // Return before ordinary blend-space / legacy mixing; RGB stays straight and unclamped.
+  if (fIndex == 38) {
+    float eraseCoverage = clamp(layer.a * opacity, 0.0, 1.0);
+
+    if (base.a == 0.0 || eraseCoverage == 0.0) {
+      return base;
+    }
+
+    vec3 channelRetention = vec3(
+      color_erase_channel_retention(base.r, layer.r),
+      color_erase_channel_retention(base.g, layer.g),
+      color_erase_channel_retention(base.b, layer.b)
+    );
+    float retainedAlpha = max(max(channelRetention.r, channelRetention.g), channelRetention.b);
+    vec3 unmixed = (retainedAlpha > EPSILON)
+      ? (base.rgb - layer.rgb) / retainedAlpha + layer.rgb
+      : vec3(0.0);
+    float retainedCoverage = retainedAlpha * eraseCoverage;
+    float alphaScale = 1.0 - eraseCoverage + retainedCoverage;
+    vec3 resultRgb = base.rgb;
+
+    if (retainedCoverage != 0.0) {
+      resultRgb = mix(base.rgb, unmixed, retainedCoverage / alphaScale);
+    }
+
+    return vec4(resultRgb, base.a * alphaScale);
   }
 
   // Erase (structural): the upper layer's coverage subtracts backdrop alpha instead of painting

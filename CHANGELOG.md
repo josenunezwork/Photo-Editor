@@ -16,6 +16,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Added
 
+- **Color Erase blend mode** — layers can now remove matching colors with GIMP-faithful linear-RGB
+  subtractive compositing while retaining other hues. The mode honors layer opacity, masks, and
+  clipping coverage, persists in native `.gimpshop` projects, and exports to OpenRaster or PSD as
+  Normal with an explicit lossy warning because those interchange baselines have no faithful equivalent.
 - **Radial-N symmetry painting** — Brush, Pencil, and Eraser can now repeat one stroke through 2–16
   rotations around the document center, with an optional mirrored mandala style. The options bar
   keeps the segment/style setup, the canvas shows a bounded radial guide, and the complete radial

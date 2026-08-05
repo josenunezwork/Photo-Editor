@@ -1,6 +1,7 @@
 export type BlendMode =
   | 'normal'
   | 'dissolve'
+  | 'color-erase'
   | 'erase'
   | 'merge'
   | 'split'

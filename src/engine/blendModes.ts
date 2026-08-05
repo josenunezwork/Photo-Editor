@@ -52,6 +52,7 @@ export const BLEND_F = {
   MERGE: 35,
   SPLIT: 36,
   ANTI_ERASE: 37,
+  COLOR_ERASE: 38,
 } as const;
 
 export interface BlendModeDefinition {
@@ -70,6 +71,10 @@ type ModeSeed = Omit<BlendModeDefinition, 'family'>;
 const defaultModes: ModeSeed[] = [
   { id: 'normal', label: 'Normal', group: 'normal', blendSpace: 0, compositeAtop: false, fIndex: BLEND_F.NORMAL, clampBlend: false },
   { id: 'dissolve', label: 'Dissolve', group: 'normal', blendSpace: 0, compositeAtop: false, fIndex: BLEND_F.DISSOLVE, clampBlend: false },
+  // Color erase is GIMP's subtractive color-removal mode. It is Default-only in this registry;
+  // the shader fuses its blend + subtractive CLIP_TO_BACKDROP stages before ordinary family /
+  // blend-space mixing, so blendSpace/compositeAtop/clampBlend are inert and there is no legacy twin.
+  { id: 'color-erase', label: 'Color Erase', group: 'normal', blendSpace: 0, compositeAtop: false, fIndex: BLEND_F.COLOR_ERASE, clampBlend: false },
   // Erase is a structural mode: the layer's coverage removes backdrop alpha (color passes through).
   // It is family-independent in GIMP, so it has no legacy twin; the shader intercepts fIndex ERASE
   // before any blend-space / composite mixing, making blendSpace/compositeAtop/clampBlend inert here.

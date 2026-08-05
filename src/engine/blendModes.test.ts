@@ -10,6 +10,57 @@ import {
 
 const VALID_GROUPS = new Set<string>(Object.keys(BLEND_MODE_GROUP_LABELS));
 const VALID_F_INDICES = new Set<number>(Object.values(BLEND_F));
+const COLOR_ERASE_EPSILON = 1e-6;
+
+type Rgba = readonly [number, number, number, number];
+
+function clamp01(value: number): number {
+  return Math.min(1, Math.max(0, value));
+}
+
+/** CPU reference for GIMP_ALGORITHMS.md §1.5.1 (linear, straight-alpha Color erase). */
+function colorEraseReference(base: Rgba, erase: Rgba, opacity = 1): Rgba {
+  const eraseCoverage = clamp01(erase[3] * opacity);
+
+  if (base[3] === 0 || eraseCoverage === 0) {
+    return [...base];
+  }
+
+  let retainedAlpha = 0;
+
+  for (let channel = 0; channel < 3; channel += 1) {
+    const color = clamp01(base[channel]!);
+    const background = clamp01(erase[channel]!);
+    const delta = color - background;
+    let candidate = 0;
+
+    if (Math.abs(delta) > COLOR_ERASE_EPSILON) {
+      candidate = delta > 0
+        ? delta / (1 - background)
+        : (-delta) / background;
+    }
+
+    retainedAlpha = Math.max(retainedAlpha, candidate);
+  }
+
+  const unmixed: [number, number, number] = retainedAlpha > COLOR_ERASE_EPSILON
+    ? [
+        (base[0] - erase[0]) / retainedAlpha + erase[0],
+        (base[1] - erase[1]) / retainedAlpha + erase[1],
+        (base[2] - erase[2]) / retainedAlpha + erase[2],
+      ]
+    : [0, 0, 0];
+  const retainedCoverage = retainedAlpha * eraseCoverage;
+  const alphaScale = 1 - eraseCoverage + retainedCoverage;
+  const ratio = retainedCoverage === 0 ? 0 : retainedCoverage / alphaScale;
+
+  return [
+    base[0] + (unmixed[0] - base[0]) * ratio,
+    base[1] + (unmixed[1] - base[1]) * ratio,
+    base[2] + (unmixed[2] - base[2]) * ratio,
+    base[3] * alphaScale,
+  ];
+}
 
 describe('BLEND_MODES table integrity', () => {
   it('has unique ids', () => {
@@ -66,6 +117,75 @@ describe('Erase structural blend mode', () => {
   it('surfaces in the default Normal dropdown group', () => {
     const normalGroup = BLEND_MODE_GROUPS.find((g) => g.group === 'normal');
     expect(normalGroup?.modes.some((m) => m.id === 'erase')).toBe(true);
+  });
+});
+
+describe('Color erase subtractive blend mode', () => {
+  it('is registered once as a Default-only mode with no legacy twin', () => {
+    const colorErasers = BLEND_MODES.filter((mode) => mode.id === 'color-erase');
+    expect(colorErasers).toHaveLength(1);
+    expect(colorErasers[0]!.family).toBe('default');
+    expect(BLEND_MODES.some((mode) => (mode.id as string) === 'legacy-color-erase')).toBe(false);
+    expect(BLEND_MODES).toHaveLength(61);
+    expect(BLEND_MODES.filter((mode) => mode.family === 'default')).toHaveLength(40);
+    expect(BLEND_MODES.filter((mode) => mode.family === 'legacy')).toHaveLength(21);
+  });
+
+  it('carries the Color erase structural index and surfaces in the Normal dropdown group', () => {
+    const colorErase = getBlendModeDefinition('color-erase');
+    expect(colorErase).toMatchObject({
+      blendSpace: 0,
+      clampBlend: false,
+      compositeAtop: false,
+      fIndex: BLEND_F.COLOR_ERASE,
+      group: 'normal',
+      id: 'color-erase',
+    });
+    const normalGroup = BLEND_MODE_GROUPS.find((group) => group.group === 'normal');
+    expect(normalGroup?.modes.some((mode) => mode.id === 'color-erase')).toBe(true);
+  });
+
+  it('unmixes known linear RGB triples and scales the result through partial coverage', () => {
+    expect(colorEraseReference([0.5, 0, 0.5, 1], [1, 0, 0, 1])).toEqual([0, 0, 1, 0.5]);
+    expect(colorEraseReference([0, 1, 0, 1], [1, 0, 0, 1])).toEqual([0, 1, 0, 1]);
+
+    const partial = colorEraseReference([0.5, 0, 0.5, 0.8], [1, 0, 0, 0.5], 0.5);
+    expect(partial[0]).toBeCloseTo(3 / 7, 12);
+    expect(partial[1]).toBeCloseTo(0, 12);
+    expect(partial[2]).toBeCloseTo(4 / 7, 12);
+    expect(partial[3]).toBeCloseTo(0.7, 12);
+  });
+
+  it('handles zero eraser alpha and a transparent base without changing the straight RGBA payload', () => {
+    expect(colorEraseReference([0.2, 0.4, 0.8, 0.75], [0.9, 0.1, 0.3, 0])).toEqual([0.2, 0.4, 0.8, 0.75]);
+    expect(colorEraseReference([0.2, 0.4, 0.8, 0], [0.9, 0.1, 0.3, 1])).toEqual([0.2, 0.4, 0.8, 0]);
+    expect(colorEraseReference([0.2, 0.4, 0.8, 0.75], [0.9, 0.1, 0.3, 1], 0)).toEqual([0.2, 0.4, 0.8, 0.75]);
+  });
+
+  it('fully erases exact and epsilon-equal colors without dividing zero or producing NaN', () => {
+    expect(colorEraseReference([0.2, 0.4, 0.8, 1], [0.2, 0.4, 0.8, 1])).toEqual([0.2, 0.4, 0.8, 0]);
+    const exactPartial = colorEraseReference([0.2, 0.4, 0.8, 0.6], [0.2, 0.4, 0.8, 1], 0.25);
+    expect(exactPartial.slice(0, 3)).toEqual([0.2, 0.4, 0.8]);
+    expect(exactPartial[3]).toBeCloseTo(0.45, 12);
+    const epsilonEqual = colorEraseReference([0, 1, 0.4, 1], [5e-7, 1 - 5e-7, 0.4, 1]);
+    expect(epsilonEqual).toEqual([0, 1, 0.4, 0]);
+    expect(epsilonEqual.every(Number.isFinite)).toBe(true);
+  });
+
+  it('keeps near-black and near-white division branches finite through GIMP\'s clamp and epsilon geometry', () => {
+    const nearEndpoints = colorEraseReference(
+      [1, 0, 0.5, 1],
+      [1 - 2e-6, 2e-6, 0.5, 1],
+    );
+    expect(nearEndpoints[0]).toBeCloseTo(1, 12);
+    expect(nearEndpoints[1]).toBeCloseTo(0, 12);
+    expect(nearEndpoints[2]).toBeCloseTo(0.5, 12);
+    expect(nearEndpoints[3]).toBeCloseTo(1, 12);
+    expect(nearEndpoints.every(Number.isFinite)).toBe(true);
+  });
+
+  it('derives retained alpha from clamped channels while preserving original float RGB payloads', () => {
+    expect(colorEraseReference([-0.2, 1.2, 0.5, 0.6], [0, 1, 0.5, 1])).toEqual([-0.2, 1.2, 0.5, 0]);
   });
 });
 

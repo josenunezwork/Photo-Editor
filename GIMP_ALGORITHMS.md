@@ -355,8 +355,9 @@ Hard mix, Exclusion, or Luma darken/lighten.
 ### 1.5.1 Color erase (`gimp_operation_layer_mode_blend_color_erase`)
 
 Color erase is GIMP's **subtractive** blend followed by subtractive `CLIP_TO_BACKDROP` compositing. The two stages
-are fused below because the shader dispatcher handles family-independent structural modes before ordinary blend-space
-and composite-space mixing. GIMP's source names the accumulated image `in` and the color-erasing layer `layer`; here:
+are fused below because this project's committed Default-only mode is intercepted with the structural modes before
+ordinary blend-space and composite-space mixing. GIMP's source names the accumulated image `in` and the color-erasing
+layer `layer`; here:
 
 - `B`, `A_b` = base RGB and alpha;
 - `E`, `A_e` = erasing-layer RGB and alpha;
@@ -383,7 +384,9 @@ U = (B - E) / q + E                          when q > epsilon
 `epsilon = 1e-6`, matching GIMP. `q` is the smallest retained alpha that keeps every reconstructed channel in gamut:
 `B = q*U + (1-q)*E`. A matching erase color therefore gives `q=0` (remove all covered base alpha), while a color that
 cannot be removed without leaving the RGB gamut drives `q` toward `1` (retain the base). Like GIMP, the calculation
-uses the clamped `b_c`/`e_c` only to derive `q`; `U` is reconstructed from the original linear `B` and `E` values.
+uses the clamped `b_c`/`e_c` only to derive `q`; `U` is reconstructed from the original linear `B` and `E` values,
+and neither `U` nor the final straight RGB is clamped. GIMP skips the `q`/`U` work when either input alpha is zero;
+the fused branch returns early in the equivalent output cases.
 
 The subtractive `CLIP_TO_BACKDROP` stage is:
 
@@ -411,13 +414,13 @@ Degenerate cases are deliberate and fail finite:
   `r==0` branch runs before `r/s`, so exact matches never produce `NaN`.
 
 Lineage: the historical standalone
-[`gimp_operation_color_erase`](https://github.com/GNOME/gimp/blob/398a7b023c996e5f7b77db5419197424841/app/operations/layer-modes/gimpoperationcolorerase.c#L61-L166)
+[`gimp_operation_color_erase`](https://gitlab.gnome.org/GNOME/gimp/-/blob/398a7b023c996e5f7b77db5419197424841b42c1/app/operations/layer-modes/gimpoperationcolorerase.c#L61-166)
 named in this milestone fused the same retained-alpha and compositing algebra in one operation. Current GIMP split
 that operation into the following blend and subtractive-composite stages, tightened the equality guard to `1e-6`,
-and derives the alpha from `[0,1]`-clamped channels. Current source: GIMP's
-[`gimp_operation_layer_mode_blend_color_erase`](https://github.com/GNOME/gimp/blob/480d008f5f19e6171ccedc711b5eed59eb10ba4f/app/operations/layer-modes/gimpoperationlayermode-blend.c#L1265-L1321)
+and derives the alpha from `[0,1]`-clamped channels. Current stable source: GIMP's
+[`gimp_operation_layer_mode_blend_color_erase`](https://gitlab.gnome.org/GNOME/gimp/-/blob/6987b3853c10517eb581deeb20572fb5f99a7086/app/operations/layer-modes/gimpoperationlayermode-blend.c#L1179-1235)
 and subtractive
-[`CLIP_TO_BACKDROP` compositor](https://github.com/GNOME/gimp/blob/480d008f5f19e6171ccedc711b5eed59eb10ba4f/app/operations/layer-modes/gimpoperationlayermode-composite.c#L299-L341).
+[`CLIP_TO_BACKDROP` compositor](https://gitlab.gnome.org/GNOME/gimp/-/blob/6987b3853c10517eb581deeb20572fb5f99a7086/app/operations/layer-modes/gimpoperationlayermode-composite.c#L286-335).
 
 ## 1.6 Canonical GLSL `blend()` dispatcher
 
