@@ -1510,6 +1510,303 @@ babl color management; GIMP 3.0 Gradient tool docs.
 
 ---
 
+# 7. Lens & Geometric Corrections
+
+Sections 1–6 cover per-pixel and neighbourhood operations that leave geometry alone. This section
+covers the first **geometric** correction: a backward coordinate remap that undoes (or applies) the
+radial distortion a real lens imprints on a frame.
+
+## 7.0 Corrective vs. creative (naming, and why both exist)
+
+GIMPshop Web ships two radially-distorting ops and they are deliberately different products:
+
+| | `lens-distortion` ("Lens Distortion") | `lens-correction` ("Lens Correction") |
+|---|---|---|
+| Intent | creative warp | photographic correction |
+| Coordinate space | normalized UV, aspect-compensated | **pixel** coordinates, GEGL's `norm` |
+| Params | `main`, `edge`, `zoom` in −1..1 | GEGL's six in −100..100 + two CA |
+| Optical centre | fixed at the frame centre | movable (`x_shift` / `y_shift`) |
+| Vignette | none | `brighten` (correct or apply fall-off) |
+| Chromatic aberration | none | per-channel `ca_red` / `ca_blue` |
+
+The creative op is a hand-tuned polynomial with no GEGL ancestry; it is **not** a faithful port and
+is left untouched. Everything below describes only `lens-correction`.
+
+## 7.1 Lens Correction (`gegl:lens-distortion`)
+
+Source: GEGL master (consulted 2026-08-05), `operations/common-gpl3+/lens-distortion.c`, itself the
+port of GIMP's `plug-ins/common/lens-distortion.c`. Working domain: **linear-light RGBA**, straight
+(non-premultiplied) alpha, matching every other pass in `engine/ops/executor.ts`.
+
+**Parameters.** Six GEGL parameters, all in `−100..100` with default `0`, plus the two GIMPshop
+chromatic-aberration parameters of §7.2:
+
+| Param | Meaning |
+|---|---|
+| `main` | quadratic (r²) distortion term — the barrel / pincushion control |
+| `edge` | quartic (r⁴) term — corner-weighted residual after `main` |
+| `zoom` | rescale about the optical centre, to crop the black corners a correction opens up |
+| `x_shift` | optical-centre offset along x, as a percentage of width |
+| `y_shift` | optical-centre offset along y, as a percentage of height |
+| `brighten` | radial brightness correction (vignette removal at negative values) |
+
+**Derived constants** (computed once per pass, `width`/`height` in pixels):
+
+```
+norm            = 4 / (width² + height²)
+centre_x        = width  * (100 + x_shift) / 200
+centre_y        = height * (100 + y_shift) / 200
+mult_sq         = main / 200
+mult_qd         = edge / 200
+rescale         = 2^(-zoom / 100)
+brighten_factor = -brighten / 10
+```
+
+`norm` normalizes the squared radius so that `r2 = 1` at half the frame diagonal — this is what makes
+`main`/`edge` resolution-independent, and it is why the remap runs in **pixel** coordinates rather
+than UV.
+
+**Backward remap.** For each *destination* pixel centre `(x, y)` in pixel coordinates, find the
+source coordinate to sample (this is `lens_get_source_coord()` in GEGL):
+
+```
+ox    = x - centre_x
+oy    = y - centre_y
+r2    = (ox² + oy²) * norm
+mag   = r2 * mult_sq + r2² * mult_qd
+rm    = rescale * (1 + mag)
+src_x = centre_x + rm * ox
+src_y = centre_y + rm * oy
+```
+
+`main > 0` pushes the sample outward (correcting **pincushion**, producing a barrel-shaped frame);
+`main < 0` pulls it inward (correcting **barrel**). `edge` adds the same sign of correction weighted
+towards the corners. `zoom > 0` samples closer to the centre, i.e. it magnifies — which is how the
+transparent corners a correction opens up are cropped away.
+
+**Vignette term (`brighten`).** GEGL scales the interpolated pixel by `1 + mag * brighten_factor`,
+where `mag` is the *same* magnitude the remap computed at that pixel — so the correction is radial
+and free. That multiplier is defined against GIMP's 8-bit, sRGB-encoded pipeline, while this pass
+runs in linear-light (§ Global conventions), so the equivalent linear-light factor is the perceptual
+factor raised to the sRGB TRC exponent:
+
+```
+b       = max(0, 1 + mag * brighten_factor)
+RGB    *= b^2.4          # linear-light; alpha untouched
+```
+
+The exponent is 2.4 — the sRGB transfer function's exponent, not a tunable. When `brighten = 0`,
+`brighten_factor = 0`, `b = 1`, and the term must be **skipped entirely** rather than computed, so
+the default op is a pure resample.
+
+## 7.2 Per-channel chromatic-aberration correction (GIMPshop Web extension)
+
+**This is a GIMPshop Web extension, not GEGL.** GEGL's `lens-distortion` has no chromatic-aberration
+parameter; lateral CA is a lens defect that appears as a tiny per-channel difference in radial
+magnification, so it is corrected by evaluating §7.1's remap three times with a per-channel
+quadratic term:
+
+```
+mult_sq_red   = (main + ca_red)  / 200
+mult_sq_green =  main            / 200          # green is the reference channel
+mult_sq_blue  = (main + ca_blue) / 200
+```
+
+`ca_red`, `ca_blue` ∈ `−10..10`, default `0`. Every other constant (`mult_qd`, `rescale`, `norm`,
+the centre) is shared, so the three evaluations differ only in the r² coefficient — a pure
+differential radial scale, which is exactly the shape of lateral CA. The output pixel is:
+
+```
+R = red_sample.r    from the red   remap, brightened by its own mag
+G = green_sample.g  from the green remap, brightened by its own mag
+B = blue_sample.b   from the blue  remap, brightened by its own mag
+A = green_sample.a                                  # alpha follows the reference channel
+```
+
+Alpha follows **green** because green is the unshifted reference evaluation; taking alpha from a
+CA-shifted channel would move the frame's edge by the CA amount. With `ca_red = ca_blue = 0` all
+three evaluations collapse to the identical remap and the op is exactly §7.1.
+
+## 7.3 Sampling and edge policy
+
+- **Sampling** is bilinear, from the same `sampleBilinear()` helper every Distort op uses.
+- **Out-of-bounds source coordinates produce transparent black** (`vec4(0)`), not a clamped edge
+  pixel and not a mirrored one. This matches the existing Distort family (`twirl`, `ripple`,
+  `waves`, `pinch`, `lens-distortion`, `polar-coords` all return `vec4(0.0)` outside `0..1` UV), so
+  the corners a barrel correction opens up read as transparency the user can crop or `zoom` away.
+- The op is a single fragment pass; it never allocates per pixel on the CPU.
+
+## 7.4 Fidelity caveats (Lens correction)
+
+- **Interpolation.** GEGL resamples with a 4×4 Catmull-Rom cubic (`lens_cubic_interpolate`); this
+  port uses bilinear. The deviation is deliberate and consistent — every Distort op in this repo
+  samples bilinearly — and is visible only as slightly softer detail at large magnifications.
+- **Abyss policy.** GEGL pads the source buffer with a pseudo-mirror before interpolating; this port
+  returns transparent black instead, matching the repo-wide Distort edge policy above.
+- **Brighten domain.** GEGL multiplies in its own working format; this port multiplies in
+  linear-light with the `^2.4` conversion of §7.1. Values agree at `brighten = 0` exactly.
+- **Alpha.** GEGL interpolates all four bands per channel-remap. This port takes RGB from the three
+  per-channel remaps and alpha from the green remap only (§7.2).
+
+---
+
+# 8. Multi-Image Operations
+
+Sections 1–7 all consume a single source image. This section covers the first operations that
+consume **N images at once** and emit one: the two canonical photographic merges. Both are CPU
+algorithms over document-space 8-bit sRGB buffers, both share one Laplacian-pyramid blend, and both
+are deterministic.
+
+## 8.0 Conventions for this section
+
+- **Domain.** Unlike the GPU passes, these run in the **gamma domain**: channel values are the
+  sRGB-encoded bytes of a composite readback, mapped to `0..1` by `/255`. Both algorithms are
+  defined in the literature over display-referred values, and the well-exposedness term in
+  particular is meaningless in linear light because it is centred on mid-*grey*, not mid-luminance.
+- **Inputs.** `N` images, `2 ≤ N ≤ 8`, all exactly document-sized and pixel-aligned. Each is one
+  source layer rendered alone in document space, so its offset, rotation, mask, and effect stack are
+  already baked in.
+- **Alignment.** The inputs are assumed to be **already aligned**. Neither algorithm registers,
+  warps, or de-ghosts; a hand-held bracket that was not stabilised will ghost.
+- **Grayscale.** Where a scalar image is needed, it is Rec. 709 luma of the gamma-domain values:
+  `gray = 0.2126·R + 0.7152·G + 0.0722·B`.
+- **Determinism.** Fixed kernels, fixed epsilons, fixed tie-breaks, no RNG, no parallel reduction
+  order. The same inputs always produce byte-identical output.
+
+## 8.1 Exposure fusion (Mertens–Kautz–Van Reeth, 2007)
+
+Reference: Mertens, Kautz & Van Reeth, *"Exposure Fusion"*, Pacific Graphics 2007. Exposure fusion
+skips the HDR detour entirely: rather than recovering a radiance map and tone-mapping it back down,
+it blends the bracket directly in the display domain, weighting each pixel of each exposure by how
+*good* that pixel looks.
+
+**Per-image quality measures**, evaluated per pixel `p` of image `k` with `R,G,B ∈ 0..1`:
+
+```
+contrast          C = |laplacian3x3(gray)|          kernel [[0,1,0],[1,-4,1],[0,1,0]]
+saturation        S = stddev(R, G, B)
+                    = sqrt( ((R-μ)² + (G-μ)² + (B-μ)²) / 3 ),  μ = (R+G+B)/3
+well-exposedness  E = exp( -((R-0.5)² + (G-0.5)² + (B-0.5)²) / (2·σ²) ),  σ = 0.2
+```
+
+`C` favours the exposure that resolves local detail, `S` the one that has not desaturated into
+clipping, and `E` the one whose channels sit near mid-grey — `E` is the product of the paper's three
+per-channel Gaussians, which collapses to the single exponential above.
+
+**Weight** (the paper's exponents `w_C = w_S = w_E = 1`, fixed in v1) and normalization across the
+stack:
+
+```
+w_k = (C + ε) · (S + ε) · (E + ε) · A_k ,   ε = 1e-12
+Σ   = Σ_k w_k
+Ŵ_k = w_k / Σ           if Σ > 0
+Ŵ_k = 0 for all k       if Σ = 0    → the output pixel is fully transparent
+```
+
+`ε` keeps a pixel that scores zero on one measure from annihilating the whole product, and
+guarantees a non-zero total for any opaque input. `A_k` is §8.4's alpha rule.
+
+**Fusion.** Averaging with `Ŵ` directly produces seams and halos, because the weights vary faster
+than the image content in places. The paper's fix is to do the blend once per spatial frequency
+band: blend the Laplacian pyramid of each image using the *Gaussian* pyramid of its weight map, then
+collapse (§8.3).
+
+## 8.2 Focus stacking
+
+Focus stacking answers the opposite question from a focus bracket: not "which exposure is best
+exposed here" but "which frame is *in focus* here".
+
+**Per-image sharpness**, per pixel of image `k`:
+
+```
+blur  = gaussian(gray, σ = 2)                       separable, radius = ceil(3σ) = 6
+M     = | laplacian3x3(blur) |                      same kernel as §8.1
+```
+
+The Gaussian pre-blur is what makes this a Laplacian-of-Gaussian rather than a raw Laplacian: it
+suppresses sensor noise, which is otherwise indistinguishable from fine detail and would let the
+noisiest frame win everywhere.
+
+**Winner-take-all decision map**, then smoothing:
+
+```
+k*    = argmax_k M_k        over the images with A_k > 0; ties → lowest k
+w_k   = 1 if k = k*, else 0
+w_k  ← gaussian(w_k, σ = 4)                          per image, independently
+Ŵ_k   = w_k / Σ_j w_j       if Σ_j w_j > 0, else 0
+```
+
+The raw decision map is binary and therefore noisy at the pixel level; the σ = 4 Gaussian turns it
+into a soft selection so the pyramid blend has smooth weights to work with. Ties break to the lowest
+image index so a synthetic or flat-region tie is deterministic rather than dependent on iteration
+order.
+
+**Blending** is then *exactly* §8.3 — the same code path as exposure fusion, differing only in how
+`Ŵ` was produced.
+
+## 8.3 Laplacian-pyramid blend (shared by §8.1 and §8.2)
+
+Reference: Burt & Adelson, *"A Multiresolution Spline With Application to Image Mosaics"* (1983).
+
+```
+kernel  = [1, 4, 6, 4, 1] / 16                       separable 5-tap, replicate-edge
+depth   = clamp( floor(log2(min(width, height))) - 1, 1, 8 )
+```
+
+- `reduce(I)` — separable 5-tap blur, then drop every other sample. Dimensions go
+  `ceil(w / 2) × ceil(h / 2)`, floored at 1.
+- `expand(I, w, h)` — bilinear upsample to `w × h`. (Burt & Adelson's zero-insert-then-blur expand
+  and a bilinear expand differ only below the blend's noise floor here, and bilinear is what the
+  collapse of a smoothly-varying residual needs.)
+- Gaussian pyramid `G_0 = I`, `G_{l+1} = reduce(G_l)`, for `l < depth`.
+- Laplacian pyramid `L_l = G_l − expand(G_{l+1}, size(G_l))` for `l < depth − 1`, and
+  `L_{depth-1} = G_{depth-1}` (the residual, kept in full so the collapse is exact).
+
+Blend and collapse, per colour channel, over the `N` images:
+
+```
+Blend_l = Σ_k  G_l(Ŵ_k) · L_l(I_k)                   for every level l
+Out     = Blend_{depth-1}
+Out     = Blend_{l} + expand(Out, size(Blend_l))      for l = depth-2 … 0
+```
+
+**Round-trip identity.** With `N = 1` and `Ŵ_0 ≡ 1`, `collapse(build(I)) = I` to within float error;
+this is the property the unit tests pin, because it is what proves `reduce`/`expand`/residual
+handling are mutually consistent.
+
+Intermediates are `Float32Array` planes; the final result is clamped to `0..1` and quantized back to
+8-bit sRGB bytes.
+
+## 8.4 Alpha rule (GIMPshop Web)
+
+The literature assumes fully-opaque inputs. Layers are not, so GIMPshop Web defines:
+
+- **Alpha multiplies the weight.** A transparent pixel contributes nothing:
+  `w_k ← w_k · A_k`, with `A_k ∈ 0..1` the input's straight alpha at that pixel. In focus stacking,
+  images with `A_k = 0` are excluded from the `argmax` outright.
+- **A fully-transparent column is transparent out.** If `Σ_k w_k = 0` at a pixel — every input
+  transparent, or every quality measure zero on a transparent pixel — the output pixel is fully
+  transparent (RGBA = 0) rather than an arbitrary average.
+- **Output alpha is a flat weighted average**, `A_out = Σ_k Ŵ_k · A_k`, computed at full resolution
+  and *not* pyramid-blended. Band-limiting an alpha edge would ring it; a straight weighted average
+  keeps the matte crisp. With all inputs opaque, `A_out = 1` exactly.
+- **RGB is blended straight (non-premultiplied)**, consistent with the layer model.
+
+## 8.5 Fidelity caveats (Multi-image operations)
+
+- **No registration.** Neither op aligns, scales, rotates, or de-ghosts its inputs (§8.0).
+- **No de-ghosting.** Moving subjects in an exposure bracket produce a blended ghost, not a
+  consistency-checked pick. The paper's optional consistency terms are not implemented.
+- **Fixed exponents / parameters.** `w_C = w_S = w_E = 1`, `σ_E = 0.2`, `σ_LoG = 2`, `σ_decision = 4`
+  and the pyramid depth cap are literature defaults, not exposed as UI parameters in v1.
+- **Gamma-domain blend.** The blend is performed on sRGB-encoded values as the paper specifies, not
+  in the linear-light domain the GPU compositor uses. This is intentional; it is also why the merge
+  output is committed as a plain raster layer rather than as a node in the effect graph.
+- **8-bit round trip.** Inputs come from an 8-bit sRGB composite readback and the result is written
+  back as 8-bit, so the merge is not a 16-bit-float path even though the intermediates are float.
+
+---
+
 ## Implementation priority & mapping
 
 `Pass` column: **GPU** = fragment-shader pass; **CPU** = TypeScript / compute (branchy, stateful, or topological);
@@ -1555,3 +1852,6 @@ babl color management; GIMP 3.0 Gradient tool docs.
 | Flow/Opacity accumulation (CONSTANT) | engine/paint (ping-pong coverage tex) | GPU | **P1** | RMW ceiling; image_opacity outer envelope. |
 | Pencil / Eraser variants | tools/paint + `blend.frag` | GPU | **P2** | Hard-threshold mask / ERASE layer mode. |
 | Gradient/Blend tool | tools/gradient (TS LUT bake) + ops/gradient shader | Hybrid | **P1** | Shape factor on GPU; LUT in chosen blend space; dither. |
+| Lens Correction (§7) | engine/shaders/ops/distort.ts `lens-correction` | GPU | **P1** | Backward remap in pixel space; three per-channel evaluations; brighten in linear-light. |
+| Exposure fusion (§8.1) | lib/exposureFusion.ts + lib/imagePyramid.ts | CPU | **P1** | 2–8 document-space reads; dynamic import only. |
+| Focus stacking (§8.2) | lib/focusStack.ts + lib/imagePyramid.ts | CPU | **P1** | LoG sharpness → smoothed winner-take-all → the §8.3 blend. |
