@@ -5668,7 +5668,7 @@ occupants are code that never runs on the screen the app actually boots to.
 **Ordering:** A ∥ C, then B (rebased on A — both touch `AppShell.tsx`, A owns its import/provider
 region and `vite.config.ts`, B owns its render body), then D.
 
-## IMP14 — Feature-backlog round (planned 2026-08-04)  🔵 (A ✅ · B ✅ · C ✅ · D 🔵 · E ⬜)
+## IMP14 — Feature-backlog round (planned 2026-08-04)  🔵 (A ✅ · B ✅ · C ✅ · D ✅ · E ⬜)
 
 **Trigger:** owner asked to plan the whole standing feature backlog, and authorized amending the
 no-WASM guardrail "if it improves the project".
@@ -5733,11 +5733,40 @@ amendment is not read as an opening: porting existing CPU ops to WASM.
   formula section **first**, then one family-independent registry entry + shader branch modelled
   on `erase` (no legacy twin). Dropdown, `.gimpshop`, and interchange mapping derive from the
   registry; the "exported as Normal" warning path must cover it.
-- 🔵 **D — `imp14-d-layer-multiselect.md`.** The round's largest. D2 (clipboard scale) first as an
-  early verified landing, then D1 multi-select. `activeLayerId` stays and remains a member of the
-  new selection set; the load-bearing requirement is **one undo step per user action**, which is
-  why this item sat in the backlog. Set normalization for groups/clipping runs, per-command
-  set-aware vs single-target table, automation-manifest + catalog-pin discipline.
+- ✅ **D — `imp14-d-layer-multiselect.md`** (2026-08-04; D2 commit `a61a1ff`, D1 closeout in the
+  following implementation commit). D2 landed first and preserves the native clipboard commands
+  while adding consistent 75%/50%/25% subcommands for both flattened composite and Cut Pixels
+  PNGs. Each action validates the exact rounded scaled target and names a non-native scale in its
+  success toast. The dated spec DEVIATION records the remaining producer constraint honestly:
+  both compositor paths and the shared encoder still require a source-sized CPU readback, so a
+  source above the RGBA8 cap cannot yet succeed merely because its target would fit.
+
+  D1 keeps `activeLayerId` and adds a canonical selected-ID set beside it; every nonempty document
+  has an active selected member. One aggregate document/resource command owns each batch action,
+  and direct tests prove exact apply/Undo/Redo document, active-layer, and selection round trips.
+  Delete, duplicate, visibility, lock, Group Selected Layers, native drag reorder, opacity, and
+  compatible blend changes are set-aware. Rename, Merge Down, Ungroup, Move
+  Up/Down/Top/Bottom, clipping/scope/masks/effects/styles/text/transforms/color labels, collapse,
+  handoff, and Show Only This Layer remain explicitly single-target; Merge Down and Ungroup map a
+  replaced active layer without dropping unrelated selected members. Property normalization
+  writes every explicitly selected valid layer once. Structural normalization drops descendants
+  already owned by a selected ancestor, preserves explicit clipping-run membership, and duplicates
+  each root after its own subtree/full clipping-run anchor.
+
+  The stable singular editor-command IDs retain active-only recipe behavior; additive plural IDs
+  are pinned for the batch surface. The command manifest's existing generic
+  `list/preview/run-editor-command` contract remains the single transport authority—no new
+  selection or mutation verb was added—and both manifest and catalog-pin checks are green. The
+  mounted canary uses real Shift-click, Meta-click, Ctrl+Space, Shift+Arrow, Radix-thumb keyboard
+  opacity, and native multi-layer drag input; it also checks plural batch copy, mixed opacity,
+  context preservation, and collapsed/filtered roving focus. The root integration necessarily
+  touched the existing keymap boundary, Slider thumb semantics, completed-resource selection
+  publication, Merge Down mapping, and session-isolation tests in addition to the lane-owned files.
+  Touch/coarse-pointer selection, a non-drag batch-reorder UI, and a complete APG cell-navigation
+  model were not part of the committed D1 scope; the existing Move buttons intentionally remain
+  active-layer-only as the published command table states. Final tree: typecheck/build,
+  automation + generated artifacts, docs, and catalog pin green; 490 Vitest files / 6,007 tests
+  and 91/91 Playwright tests green, including the 14.8 s real-input D1 canary.
 - ⬜ **E — `imp14-e-raw-ingest.md`.** E0 = ADR 0011 + the AGENTS.md amendment, committed alone.
   Then a Worker-hosted lazy decode module (embedded-preview fast path first, full decode behind
   it), then ingest wiring. Two things the spec calls out that are easy to under-plan: **colour

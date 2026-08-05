@@ -3,16 +3,25 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PANEL_DOCK_DEFAULT_WIDTH, PANEL_DOCK_MAX_WIDTH, PANEL_DOCK_MIN_WIDTH } from '@/lib/panelDock';
 import { getPreset, instantiateOpPresetNodes, opPresetInstanceKey } from '@/engine/ops/presets';
 import { getTextStylePreset } from '@/lib/textStylePresets';
-import { createBlankDocument, createDocument } from '@/model/Document';
+import { createBlankDocument, createDocument, replaceLayers } from '@/model/Document';
 import { createAdjustmentLayer, createGroupLayer, createRasterLayer, createTextContent } from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
 import { isTransientRenderRevision } from '@/lib/layerBlendPreview';
 
-import { commandPublishedForDocument, editorDocumentSessionsEqual, initializeBlankDocumentResources, useEditorStore, type EditorDocumentSession, type LayerResourceBridge } from './editorStore';
+import {
+  commandPublishedForDocument,
+  editorDocumentSessionsEqual,
+  initializeBlankDocumentResources,
+  normalizeLayerOperationIds,
+  normalizeSelectedLayerIds,
+  useEditorStore,
+  type EditorDocumentSession,
+  type LayerResourceBridge,
+} from './editorStore';
 import { createHistoryState } from './history';
 
 const EDITOR_DOCUMENT_SESSION_KEYS = [
-  'document', 'dirty', 'savedProjectName', 'viewport', 'activeLayerId', 'history', 'layerThumbnails',
+  'document', 'dirty', 'savedProjectName', 'viewport', 'activeLayerId', 'selectedLayerIds', 'history', 'layerThumbnails',
   'pendingInitialFit', 'opacityDraft', 'effectDraft', 'selectedEffectId', 'activeEditTarget',
   'lastPickedColor', 'lastPickedColorContext', 'compareEffectsEnabled', 'compareEffectsSplit',
   'compareEffectsPeek', 'effectSoloTarget', 'documentStartContext',
@@ -882,6 +891,8 @@ describe('editorStore live document sessions', () => {
   it('restores the exact document, viewport, undo and redo timeline without serialization', () => {
     useEditorStore.getState().setDocument(createBlankDocument(100, 50, 'First'), { dirty: true, savedProjectName: 'first.gimpshop' });
     useEditorStore.getState().addLayer({ name: 'Retained layer' });
+    const retainedLayerIds = useEditorStore.getState().document?.layers.map((layer) => layer.id) ?? [];
+    useEditorStore.getState().setLayerSelection(retainedLayerIds, retainedLayerIds[retainedLayerIds.length - 1]);
     useEditorStore.getState().setViewport({ zoom: 2, panX: 12, panY: -7 });
     const retained = useEditorStore.getState().captureDocumentSession();
 
@@ -891,6 +902,7 @@ describe('editorStore live document sessions', () => {
     expect(useEditorStore.getState().document).toBe(retained.document);
     expect(useEditorStore.getState().history).toBe(retained.history);
     expect(useEditorStore.getState().viewport).toEqual({ zoom: 2, panX: 12, panY: -7 });
+    expect(useEditorStore.getState().selectedLayerIds).toEqual(retainedLayerIds);
     expect(useEditorStore.getState().savedProjectName).toBe('first.gimpshop');
     const undoStack = useEditorStore.getState().history.undoStack;
     expect(undoStack[undoStack.length - 1]?.label).toBe('Add layer');
@@ -934,6 +946,26 @@ describe('editorStore live document sessions', () => {
     // One disposal belongs to the pre-existing source undo; the second is the
     // variant-only layer, proving it did not remain resident after rollback.
     expect(disposeLayer).toHaveBeenCalledTimes(2);
+  });
+
+  it('restores the exact multi-layer selection after an automation variant', async () => {
+    useEditorStore.getState().setDocument(createBlankDocument(32, 32, 'Selection source'));
+    useEditorStore.getState().addLayer({ name: 'Retained selection member' });
+    const sourceLayerIds = useEditorStore.getState().document?.layers.map((layer) => layer.id) ?? [];
+    useEditorStore.getState().setLayerSelection(sourceLayerIds, sourceLayerIds[sourceLayerIds.length - 1]);
+    const source = useEditorStore.getState().captureDocumentSession();
+
+    await useEditorStore.getState().withRevertedDocumentState(async () => {
+      useEditorStore.getState().setActiveLayer(sourceLayerIds[0]);
+      expect(useEditorStore.getState().selectedLayerIds).toEqual([sourceLayerIds[0]]);
+    });
+
+    expect(useEditorStore.getState().captureDocumentSession()).toMatchObject({
+      document: source.document,
+      activeLayerId: source.activeLayerId,
+      selectedLayerIds: source.selectedLayerIds,
+    });
+    expect(useEditorStore.getState().selectedLayerIds).toEqual(sourceLayerIds);
   });
 
   it('blocks document replacement while an automation variant branch is active', async () => {
@@ -5106,6 +5138,663 @@ describe('editorStore.customTextStylePresets', () => {
     useEditorStore.getState().saveCurrentTextStyleAsPreset('Nothing');
 
     expect(useEditorStore.getState().customTextStylePresets).toEqual([]);
+  });
+});
+
+describe('editorStore layer multi-selection', () => {
+  function installFlatDocument() {
+    const bottom = createRasterLayer({ id: 'bottom', name: 'Bottom', width: 10, height: 10 });
+    const middle = createRasterLayer({ id: 'middle', name: 'Middle', width: 10, height: 10 });
+    const top = createRasterLayer({ id: 'top', name: 'Top', width: 10, height: 10 });
+    const document = createDocument({
+      name: 'Layer selection',
+      width: 10,
+      height: 10,
+      layers: [bottom, middle, top],
+      activeLayerId: top.id,
+    });
+    useEditorStore.getState().setDocument(document);
+    useEditorStore.getState().setLayerSelection([middle.id, top.id], top.id);
+    return { bottom, middle, top };
+  }
+
+  function expectOneCommandRoundTrip(
+    before: NonNullable<ReturnType<typeof useEditorStore.getState>['document']>,
+    beforeSelection: readonly string[],
+    after: NonNullable<ReturnType<typeof useEditorStore.getState>['document']>,
+    afterSelection: readonly string[],
+  ): void {
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    expect(useEditorStore.getState().activeLayerId).toBe(after.activeLayerId);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toBe(before);
+    expect(useEditorStore.getState().activeLayerId).toBe(before.activeLayerId);
+    expect(useEditorStore.getState().selectedLayerIds).toEqual(beforeSelection);
+    useEditorStore.getState().redo();
+    expect(useEditorStore.getState().document).toBe(after);
+    expect(useEditorStore.getState().activeLayerId).toBe(after.activeLayerId);
+    expect(useEditorStore.getState().selectedLayerIds).toEqual(afterSelection);
+  }
+
+  it('keeps the active layer inside a deterministic non-empty selection', () => {
+    const { bottom, middle, top } = installFlatDocument();
+
+    expect(useEditorStore.getState().selectedLayerIds).toEqual([middle.id, top.id]);
+    expect(useEditorStore.getState().activeLayerId).toBe(top.id);
+
+    useEditorStore.getState().setLayerSelection([bottom.id, middle.id, middle.id, 'missing'], middle.id);
+    expect(useEditorStore.getState()).toMatchObject({
+      activeLayerId: middle.id,
+      selectedLayerIds: [bottom.id, middle.id],
+    });
+
+    useEditorStore.getState().setLayerSelection([], middle.id);
+    expect(useEditorStore.getState()).toMatchObject({
+      activeLayerId: middle.id,
+      selectedLayerIds: [middle.id],
+    });
+
+    useEditorStore.getState().setActiveLayer(top.id);
+    expect(useEditorStore.getState()).toMatchObject({
+      activeLayerId: top.id,
+      selectedLayerIds: [top.id],
+    });
+
+    const incomingWithoutActive = createDocument({
+      name: 'Missing active', width: 10, height: 10, layers: [bottom, middle], activeLayerId: null,
+    });
+    expect(incomingWithoutActive.activeLayerId).toBeNull();
+    useEditorStore.getState().setDocument(incomingWithoutActive);
+    expect(useEditorStore.getState()).toMatchObject({
+      activeLayerId: middle.id,
+      selectedLayerIds: [middle.id],
+    });
+
+    const staleEmptyDocument = {
+      ...incomingWithoutActive,
+      layers: [],
+      activeLayerId: 'missing',
+    };
+    useEditorStore.getState().setDocument(staleEmptyDocument);
+    expect(useEditorStore.getState()).toMatchObject({
+      activeLayerId: null,
+      selectedLayerIds: [],
+    });
+    expect(useEditorStore.getState().document?.activeLayerId).toBeNull();
+  });
+
+  it('repairs a stale restored session before publishing its layer selection', () => {
+    const { middle, top } = installFlatDocument();
+    const session = useEditorStore.getState().captureDocumentSession();
+    const staleDocument = session.document ? { ...session.document, activeLayerId: null } : null;
+
+    useEditorStore.getState().restoreDocumentSession({
+      ...session,
+      document: staleDocument,
+      activeLayerId: 'missing',
+      selectedLayerIds: ['missing', middle.id],
+    });
+
+    expect(useEditorStore.getState()).toMatchObject({
+      activeLayerId: top.id,
+      selectedLayerIds: [middle.id, top.id],
+    });
+    expect(useEditorStore.getState().document?.activeLayerId).toBe(top.id);
+  });
+
+  it('clears stale active and selected IDs when restoring an empty document session', () => {
+    const { top } = installFlatDocument();
+    const session = useEditorStore.getState().captureDocumentSession();
+    const staleEmptyDocument = session.document
+      ? { ...session.document, layers: [], activeLayerId: top.id }
+      : null;
+
+    useEditorStore.getState().restoreDocumentSession({
+      ...session,
+      document: staleEmptyDocument,
+      activeLayerId: top.id,
+      selectedLayerIds: [top.id],
+    });
+
+    expect(useEditorStore.getState()).toMatchObject({
+      activeLayerId: null,
+      selectedLayerIds: [],
+    });
+    expect(useEditorStore.getState().document?.activeLayerId).toBeNull();
+  });
+
+  it('publishes and round-trips completed documents with exact layer selection state', () => {
+    const { middle, top } = installFlatDocument();
+    const before = useEditorStore.getState().document!;
+    const beforeSelection = [middle.id, top.id];
+    const placed = createRasterLayer({ id: 'placed', name: 'Placed', width: 10, height: 10 });
+    const after = { ...before, layers: [...before.layers, placed], activeLayerId: placed.id };
+
+    useEditorStore.getState().commitDocumentChange('Place image', before, after);
+
+    expect(useEditorStore.getState()).toMatchObject({
+      activeLayerId: placed.id,
+      selectedLayerIds: [placed.id],
+    });
+    expect(useEditorStore.getState().document?.activeLayerId).toBe(placed.id);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState()).toMatchObject({
+      document: before,
+      activeLayerId: top.id,
+      selectedLayerIds: beforeSelection,
+    });
+    useEditorStore.getState().redo();
+    expect(useEditorStore.getState()).toMatchObject({
+      activeLayerId: placed.id,
+      selectedLayerIds: [placed.id],
+    });
+    expect(useEditorStore.getState().document?.activeLayerId).toBe(placed.id);
+  });
+
+  it('publishes and round-trips completed resource documents with exact layer selection state', () => {
+    const { middle, top } = installFlatDocument();
+    const before = useEditorStore.getState().document!;
+    const beforeSelection = [middle.id, top.id];
+    const generated = createRasterLayer({ id: 'generated', name: 'Generated', width: 10, height: 10 });
+    const after = { ...before, layers: [...before.layers, generated], activeLayerId: generated.id };
+
+    useEditorStore.getState().commitCompletedDocumentResourceCommand(
+      'Add generated layer',
+      before,
+      after,
+      () => undefined,
+      () => undefined,
+    );
+
+    expect(useEditorStore.getState()).toMatchObject({
+      activeLayerId: generated.id,
+      selectedLayerIds: [generated.id],
+    });
+    expect(useEditorStore.getState().document?.activeLayerId).toBe(generated.id);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState()).toMatchObject({
+      document: before,
+      activeLayerId: top.id,
+      selectedLayerIds: beforeSelection,
+    });
+    useEditorStore.getState().redo();
+    expect(useEditorStore.getState()).toMatchObject({
+      activeLayerId: generated.id,
+      selectedLayerIds: [generated.id],
+    });
+    expect(useEditorStore.getState().document?.activeLayerId).toBe(generated.id);
+  });
+
+  it('publishes and round-trips an explicit completed-resource selection mapping', () => {
+    const { bottom, top } = installFlatDocument();
+    useEditorStore.getState().setLayerSelection([bottom.id, top.id], top.id);
+    const before = useEditorStore.getState().document!;
+    const beforeSelection = [...useEditorStore.getState().selectedLayerIds];
+    const merged = createRasterLayer({ id: 'merged', name: 'Merged', width: 10, height: 10 });
+    const afterDraft = replaceLayers(before, [bottom, merged], merged.id);
+
+    useEditorStore.getState().commitCompletedDocumentResourceCommand(
+      'Merge selected source',
+      before,
+      afterDraft,
+      () => undefined,
+      () => undefined,
+      undefined,
+      undefined,
+      { selectedLayerIdsAfter: [bottom.id, merged.id] },
+    );
+
+    expect(useEditorStore.getState().selectedLayerIds).toEqual([bottom.id, merged.id]);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState()).toMatchObject({
+      activeLayerId: before.activeLayerId,
+      document: before,
+      selectedLayerIds: beforeSelection,
+    });
+    useEditorStore.getState().redo();
+    expect(useEditorStore.getState()).toMatchObject({
+      activeLayerId: merged.id,
+      selectedLayerIds: [bottom.id, merged.id],
+    });
+    expect(useEditorStore.getState().document?.layers.map((layer) => layer.id)).toEqual([bottom.id, merged.id]);
+  });
+
+  it('normalizes invalid IDs, duplicates, and a missing active member in document order', () => {
+    const bottom = createRasterLayer({ id: 'bottom', name: 'Bottom', width: 10, height: 10 });
+    const middle = createRasterLayer({ id: 'middle', name: 'Middle', width: 10, height: 10 });
+    const top = createRasterLayer({ id: 'top', name: 'Top', width: 10, height: 10 });
+    const document = createDocument({
+      name: 'Canonical selection', width: 10, height: 10, layers: [bottom, middle, top], activeLayerId: top.id,
+    });
+
+    expect(normalizeSelectedLayerIds(document, [middle.id, 'missing', middle.id], top.id)).toEqual([
+      middle.id,
+      top.id,
+    ]);
+    expect(normalizeSelectedLayerIds(document, [], top.id)).toEqual([top.id]);
+    expect(normalizeSelectedLayerIds({ ...document, layers: [], activeLayerId: null }, [], null)).toEqual([]);
+  });
+
+  it('drops selected descendants when their ancestor group already owns the operation', () => {
+    const group = createGroupLayer({ id: 'group', name: 'Group', width: 10, height: 10 });
+    const child = createRasterLayer({ id: 'child', name: 'Child', width: 10, height: 10, parentId: group.id });
+    const sibling = createRasterLayer({ id: 'sibling', name: 'Sibling', width: 10, height: 10 });
+    const document = createDocument({
+      name: 'Group normalization', width: 10, height: 10, layers: [group, child, sibling], activeLayerId: child.id,
+    });
+
+    expect(normalizeLayerOperationIds(document, [group.id, child.id, sibling.id], 'property')).toEqual([
+      group.id,
+      child.id,
+      sibling.id,
+    ]);
+    expect(normalizeLayerOperationIds(document, [group.id, child.id, sibling.id], 'structural')).toEqual([
+      group.id,
+      sibling.id,
+    ]);
+  });
+
+  it('collapses nested selected descendants to the outermost structural roots', () => {
+    const outer = createGroupLayer({ id: 'outer', name: 'Outer', width: 10, height: 10 });
+    const inner = createGroupLayer({ id: 'inner', name: 'Inner', width: 10, height: 10, parentId: outer.id });
+    const leaf = createRasterLayer({ id: 'leaf', name: 'Leaf', width: 10, height: 10, parentId: inner.id });
+    const sibling = createRasterLayer({ id: 'sibling', name: 'Sibling', width: 10, height: 10 });
+    const document = createDocument({
+      name: 'Nested group normalization',
+      width: 10,
+      height: 10,
+      layers: [outer, inner, leaf, sibling],
+      activeLayerId: leaf.id,
+    });
+
+    expect(normalizeLayerOperationIds(
+      document,
+      [outer.id, inner.id, leaf.id, sibling.id, 'missing', leaf.id],
+      'structural',
+    )).toEqual([outer.id, sibling.id]);
+  });
+
+  it('normalizes an explicitly co-selected clipping base and dependent without changing lone targets', () => {
+    const base = createRasterLayer({ id: 'base', name: 'Base', width: 10, height: 10 });
+    const first = createRasterLayer({ id: 'first', name: 'First clip', width: 10, height: 10, clipToBelow: true });
+    const second = createRasterLayer({ id: 'second', name: 'Second clip', width: 10, height: 10, clipToBelow: true });
+    const document = createDocument({
+      name: 'Clipping normalization', width: 10, height: 10, layers: [base, first, second], activeLayerId: first.id,
+    });
+
+    expect(normalizeLayerOperationIds(document, [base.id], 'structural')).toEqual([base.id]);
+    expect(normalizeLayerOperationIds(document, [first.id], 'structural')).toEqual([first.id]);
+    expect(normalizeLayerOperationIds(document, [base.id, first.id], 'property')).toEqual([
+      base.id,
+      first.id,
+    ]);
+    expect(normalizeLayerOperationIds(document, [base.id, first.id], 'structural')).toEqual([
+      base.id,
+      first.id,
+    ]);
+  });
+
+  it('deletes the normalized set in one undoable round trip', () => {
+    const { bottom, middle, top } = installFlatDocument();
+    const before = useEditorStore.getState().document!;
+    const beforeSelection = [...useEditorStore.getState().selectedLayerIds];
+
+    useEditorStore.getState().deleteActiveLayer();
+
+    const after = useEditorStore.getState().document!;
+    expect(after.layers.map((layer) => layer.id)).toEqual([bottom.id]);
+    expectOneCommandRoundTrip(before, beforeSelection, after, [bottom.id]);
+    expect(after.layers.some((layer) => layer.id === middle.id || layer.id === top.id)).toBe(false);
+  });
+
+  it('duplicates the normalized set in one undoable round trip and selects the copies', () => {
+    const { middle, top } = installFlatDocument();
+    const before = useEditorStore.getState().document!;
+    const beforeSelection = [...useEditorStore.getState().selectedLayerIds];
+
+    useEditorStore.getState().duplicateActiveLayer();
+
+    const after = useEditorStore.getState().document!;
+    const afterSelection = [...useEditorStore.getState().selectedLayerIds];
+    expect(after.layers).toHaveLength(5);
+    expect(afterSelection).toHaveLength(2);
+    expect(afterSelection.every((layerId) => layerId !== middle.id && layerId !== top.id)).toBe(true);
+    expectOneCommandRoundTrip(before, beforeSelection, after, afterSelection);
+  });
+
+  it('duplicates selected clipping members after the complete original run', () => {
+    const base = createRasterLayer({ id: 'base', name: 'Base', width: 10, height: 10 });
+    const first = createRasterLayer({ id: 'first', name: 'First clip', width: 10, height: 10, clipToBelow: true });
+    const second = createRasterLayer({ id: 'second', name: 'Second clip', width: 10, height: 10, clipToBelow: true });
+    useEditorStore.getState().setDocument(createDocument({
+      name: 'Clipping duplicate', width: 10, height: 10, layers: [base, first, second], activeLayerId: first.id,
+    }));
+    useEditorStore.getState().setLayerSelection([base.id, first.id], first.id);
+
+    useEditorStore.getState().duplicateActiveLayer();
+
+    const after = useEditorStore.getState().document!;
+    expect(after.layers.map((layer) => layer.name)).toEqual([
+      'Base',
+      'First clip',
+      'Second clip',
+      'Base copy',
+      'First clip copy',
+    ]);
+    expect(after.layers.find((layer) => layer.id === second.id)?.clipToBelow).toBe(true);
+    expect(after.layers.find((layer) => layer.name === 'Base copy')?.clipToBelow).toBe(false);
+    expect(after.layers.find((layer) => layer.name === 'First clip copy')?.clipToBelow).toBe(true);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+  });
+
+  it('duplicates separate clipping and independent roots at their own source anchors', () => {
+    const base = createRasterLayer({ id: 'base', name: 'Base', width: 10, height: 10 });
+    const clipped = createRasterLayer({ id: 'clipped', name: 'Clipped', width: 10, height: 10, clipToBelow: true });
+    const independent = createRasterLayer({ id: 'independent', name: 'Independent', width: 10, height: 10 });
+    useEditorStore.getState().setDocument(createDocument({
+      name: 'Separate duplicate anchors',
+      width: 10,
+      height: 10,
+      layers: [base, clipped, independent],
+      activeLayerId: independent.id,
+    }));
+    useEditorStore.getState().setLayerSelection([clipped.id, independent.id], independent.id);
+    const before = useEditorStore.getState().document!;
+    const beforeSelection = [...useEditorStore.getState().selectedLayerIds];
+
+    useEditorStore.getState().duplicateActiveLayer();
+
+    const after = useEditorStore.getState().document!;
+    const clippedCopy = after.layers.find((layer) => layer.name === 'Clipped copy');
+    const independentCopy = after.layers.find((layer) => layer.name === 'Independent copy');
+    expect(after.layers.map((layer) => layer.name)).toEqual([
+      'Base',
+      'Clipped',
+      'Clipped copy',
+      'Independent',
+      'Independent copy',
+    ]);
+    expect(clippedCopy?.clipToBelow).toBe(true);
+    expect(independentCopy?.clipToBelow).toBe(false);
+    expectOneCommandRoundTrip(
+      before,
+      beforeSelection,
+      after,
+      [clippedCopy?.id, independentCopy?.id].filter((layerId): layerId is string => Boolean(layerId)),
+    );
+  });
+
+  it('changes selected visibility in one undoable round trip', () => {
+    const { middle, top } = installFlatDocument();
+    const before = useEditorStore.getState().document!;
+    const beforeSelection = [...useEditorStore.getState().selectedLayerIds];
+
+    useEditorStore.getState().setLayerVisibility(top.id, false);
+
+    const after = useEditorStore.getState().document!;
+    expect(after.layers.filter((layer) => [middle.id, top.id].includes(layer.id)).every((layer) => !layer.visible)).toBe(true);
+    expectOneCommandRoundTrip(before, beforeSelection, after, beforeSelection);
+  });
+
+  it('keeps a row-only visibility request single when the row is outside the set', () => {
+    const { bottom, middle, top } = installFlatDocument();
+
+    useEditorStore.getState().setLayerVisibility(bottom.id, false);
+
+    expect(useEditorStore.getState().document?.layers.find((layer) => layer.id === bottom.id)?.visible).toBe(false);
+    expect(useEditorStore.getState().document?.layers.find((layer) => layer.id === middle.id)?.visible).toBe(true);
+    expect(useEditorStore.getState().document?.layers.find((layer) => layer.id === top.id)?.visible).toBe(true);
+    expect(useEditorStore.getState().selectedLayerIds).toEqual([middle.id, top.id]);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+  });
+
+  it('retains explicit active-only scope for pinned legacy editor commands', () => {
+    const { middle, top } = installFlatDocument();
+
+    useEditorStore.getState().setLayerVisibility(top.id, false, false);
+    expect(useEditorStore.getState().document?.layers.find((layer) => layer.id === top.id)?.visible).toBe(false);
+    expect(useEditorStore.getState().document?.layers.find((layer) => layer.id === middle.id)?.visible).toBe(true);
+    useEditorStore.getState().undo();
+
+    useEditorStore.getState().setLayerLocked(top.id, true, false);
+    expect(useEditorStore.getState().document?.layers.find((layer) => layer.id === top.id)?.locked).toBe(true);
+    expect(useEditorStore.getState().document?.layers.find((layer) => layer.id === middle.id)?.locked).toBe(false);
+    useEditorStore.getState().undo();
+
+    useEditorStore.getState().setLayerBlendMode(top.id, 'multiply', false);
+    expect(useEditorStore.getState().document?.layers.find((layer) => layer.id === top.id)?.blendMode).toBe('multiply');
+    expect(useEditorStore.getState().document?.layers.find((layer) => layer.id === middle.id)?.blendMode).toBe('normal');
+    useEditorStore.getState().undo();
+
+    useEditorStore.getState().duplicateActiveLayer({}, false);
+    expect(useEditorStore.getState().document?.layers).toHaveLength(4);
+    useEditorStore.getState().undo();
+
+    useEditorStore.getState().deleteActiveLayer(false);
+    expect(useEditorStore.getState().document?.layers.some((layer) => layer.id === top.id)).toBe(false);
+    expect(useEditorStore.getState().document?.layers.some((layer) => layer.id === middle.id)).toBe(true);
+    useEditorStore.getState().undo();
+
+    useEditorStore.getState().groupActiveLayer(false);
+    const grouped = useEditorStore.getState().document!;
+    const group = grouped.layers.find((layer) => layer.type === 'group');
+    expect(group).toBeDefined();
+    expect(grouped.layers.find((layer) => layer.id === top.id)?.parentId).toBe(group?.id);
+    expect(grouped.layers.find((layer) => layer.id === middle.id)?.parentId).toBeNull();
+  });
+
+  it('changes selected locks in one undoable round trip', () => {
+    const { middle, top } = installFlatDocument();
+    const before = useEditorStore.getState().document!;
+    const beforeSelection = [...useEditorStore.getState().selectedLayerIds];
+
+    useEditorStore.getState().setLayerLocked(top.id, true);
+
+    const after = useEditorStore.getState().document!;
+    expect(after.layers.filter((layer) => [middle.id, top.id].includes(layer.id)).every((layer) => layer.locked)).toBe(true);
+    expectOneCommandRoundTrip(before, beforeSelection, after, beforeSelection);
+  });
+
+  it('groups the normalized set in one undoable round trip', () => {
+    const { middle, top } = installFlatDocument();
+    const before = useEditorStore.getState().document!;
+    const beforeSelection = [...useEditorStore.getState().selectedLayerIds];
+
+    useEditorStore.getState().groupActiveLayer();
+
+    const after = useEditorStore.getState().document!;
+    const group = after.layers.find((layer) => layer.type === 'group');
+    expect(group).toBeDefined();
+    expect(after.layers.filter((layer) => [middle.id, top.id].includes(layer.id)).every((layer) => layer.parentId === group?.id)).toBe(true);
+    expectOneCommandRoundTrip(before, beforeSelection, after, group ? [group.id] : []);
+  });
+
+  it('groups selected clipping members without reparenting an unselected dependent', () => {
+    const base = createRasterLayer({ id: 'base', name: 'Base', width: 10, height: 10 });
+    const first = createRasterLayer({ id: 'first', name: 'First clip', width: 10, height: 10, clipToBelow: true });
+    const second = createRasterLayer({ id: 'second', name: 'Second clip', width: 10, height: 10, clipToBelow: true });
+    useEditorStore.getState().setDocument(createDocument({
+      name: 'Partial clipping group',
+      width: 10,
+      height: 10,
+      layers: [base, first, second],
+      activeLayerId: first.id,
+    }));
+    useEditorStore.getState().setLayerSelection([base.id, first.id], first.id);
+    const before = useEditorStore.getState().document!;
+    const beforeSelection = [...useEditorStore.getState().selectedLayerIds];
+
+    useEditorStore.getState().groupActiveLayer();
+
+    const after = useEditorStore.getState().document!;
+    const group = after.layers.find((layer) => layer.type === 'group');
+    expect(group).toBeDefined();
+    expect(after.layers.find((layer) => layer.id === base.id)?.parentId).toBe(group?.id);
+    expect(after.layers.find((layer) => layer.id === first.id)?.parentId).toBe(group?.id);
+    expect(after.layers.find((layer) => layer.id === second.id)).toMatchObject({
+      clipToBelow: true,
+      parentId: null,
+    });
+    expectOneCommandRoundTrip(before, beforeSelection, after, group ? [group.id] : []);
+  });
+
+  it('ungroups only the active group while preserving every surviving selected layer', () => {
+    const sibling = createRasterLayer({ id: 'sibling', name: 'Sibling', width: 10, height: 10 });
+    const group = createGroupLayer({ id: 'group', name: 'Group', width: 10, height: 10 });
+    const first = createRasterLayer({ id: 'first', name: 'First', width: 10, height: 10, parentId: group.id });
+    const second = createRasterLayer({ id: 'second', name: 'Second', width: 10, height: 10, parentId: group.id });
+    useEditorStore.getState().setDocument(createDocument({
+      name: 'Ungroup selection',
+      width: 10,
+      height: 10,
+      layers: [sibling, group, first, second],
+      activeLayerId: group.id,
+    }));
+    useEditorStore.getState().setLayerSelection([sibling.id, group.id], group.id);
+    const before = useEditorStore.getState().document!;
+    const beforeSelection = [...useEditorStore.getState().selectedLayerIds];
+
+    useEditorStore.getState().ungroupLayer(group.id);
+
+    const after = useEditorStore.getState().document!;
+    expect(after.layers.some((layer) => layer.id === group.id)).toBe(false);
+    expect(after.layers.filter((layer) => [first.id, second.id].includes(layer.id)).every((layer) => layer.parentId === null)).toBe(true);
+    expect(after.activeLayerId).toBe(second.id);
+    expect(useEditorStore.getState().selectedLayerIds).toEqual([sibling.id, second.id]);
+    expectOneCommandRoundTrip(before, beforeSelection, after, [sibling.id, second.id]);
+  });
+
+  it('reorders the normalized drag set in one undoable round trip', () => {
+    const { bottom, middle, top } = installFlatDocument();
+    const target = createRasterLayer({ id: 'target', name: 'Target', width: 10, height: 10 });
+    useEditorStore.getState().setDocument(createDocument({
+      name: 'Multi drag', width: 10, height: 10, layers: [bottom, middle, top, target], activeLayerId: top.id,
+    }));
+    useEditorStore.getState().setLayerSelection([middle.id, top.id], top.id);
+    const before = useEditorStore.getState().document!;
+    const beforeSelection = [...useEditorStore.getState().selectedLayerIds];
+
+    useEditorStore.getState().reorderLayer(top.id, target.id, 'above');
+
+    const after = useEditorStore.getState().document!;
+    expect(after.layers.map((layer) => layer.id)).toEqual([bottom.id, target.id, middle.id, top.id]);
+    expectOneCommandRoundTrip(before, beforeSelection, after, beforeSelection);
+  });
+
+  it('changes selected opacity in one undoable round trip', () => {
+    const { middle, top } = installFlatDocument();
+    const before = useEditorStore.getState().document!;
+    const beforeSelection = [...useEditorStore.getState().selectedLayerIds];
+
+    useEditorStore.getState().setLayerOpacity(top.id, 0.35);
+
+    const after = useEditorStore.getState().document!;
+    expect(after.layers.filter((layer) => [middle.id, top.id].includes(layer.id)).every((layer) => layer.opacity === 0.35)).toBe(true);
+    expectOneCommandRoundTrip(before, beforeSelection, after, beforeSelection);
+  });
+
+  it('keeps an active clipped layer inside the property write set', () => {
+    const base = createRasterLayer({ id: 'base', name: 'Base', width: 10, height: 10 });
+    const clipped = createRasterLayer({ id: 'clipped', name: 'Clipped', width: 10, height: 10, clipToBelow: true });
+    useEditorStore.getState().setDocument(createDocument({
+      name: 'Clipping properties', width: 10, height: 10, layers: [base, clipped], activeLayerId: clipped.id,
+    }));
+    useEditorStore.getState().setLayerSelection([base.id, clipped.id], clipped.id);
+
+    useEditorStore.getState().setLayerOpacity(clipped.id, 0.4);
+
+    expect(useEditorStore.getState().activeLayerId).toBe(clipped.id);
+    expect(useEditorStore.getState().selectedLayerIds).toEqual([base.id, clipped.id]);
+    expect(useEditorStore.getState().document?.layers.map((layer) => layer.opacity)).toEqual([0.4, 0.4]);
+  });
+
+  it('commits a selected opacity gesture as one undoable round trip', () => {
+    const { middle, top } = installFlatDocument();
+    const before = useEditorStore.getState().document!;
+    const beforeSelection = [...useEditorStore.getState().selectedLayerIds];
+
+    useEditorStore.getState().beginLayerOpacityChange(top.id);
+    useEditorStore.getState().previewLayerOpacity(top.id, 0.4);
+    useEditorStore.getState().previewLayerOpacity(top.id, 0.25);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    useEditorStore.getState().commitLayerOpacityChange(top.id);
+
+    const after = useEditorStore.getState().document!;
+    expect(after.layers.filter((layer) => [middle.id, top.id].includes(layer.id)).every((layer) => layer.opacity === 0.25)).toBe(true);
+    expectOneCommandRoundTrip(before, beforeSelection, after, beforeSelection);
+  });
+
+  it('lazily begins and commits a keyboard-style opacity preview as one command', () => {
+    const { middle, top } = installFlatDocument();
+    const before = useEditorStore.getState().document!;
+    const beforeSelection = [...useEditorStore.getState().selectedLayerIds];
+
+    useEditorStore.getState().previewLayerOpacity(top.id, 0.99);
+    expect(useEditorStore.getState().opacityDraft).not.toBeNull();
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    useEditorStore.getState().commitLayerOpacityChange(top.id);
+
+    const after = useEditorStore.getState().document!;
+    expect(after.layers.filter((layer) => [middle.id, top.id].includes(layer.id)).every((layer) => layer.opacity === 0.99)).toBe(true);
+    expectOneCommandRoundTrip(before, beforeSelection, after, beforeSelection);
+  });
+
+  it('changes selected blend modes in one undoable round trip', () => {
+    const { middle, top } = installFlatDocument();
+    const before = useEditorStore.getState().document!;
+    const beforeSelection = [...useEditorStore.getState().selectedLayerIds];
+
+    useEditorStore.getState().setLayerBlendMode(top.id, 'multiply');
+
+    const after = useEditorStore.getState().document!;
+    expect(after.layers.filter((layer) => [middle.id, top.id].includes(layer.id)).every((layer) => layer.blendMode === 'multiply')).toBe(true);
+    expectOneCommandRoundTrip(before, beforeSelection, after, beforeSelection);
+  });
+
+  it('can normalize a mixed selected blend set to the active mode in one command', () => {
+    const middle = createRasterLayer({ id: 'middle', name: 'Middle', width: 10, height: 10, blendMode: 'multiply' });
+    const top = createRasterLayer({ id: 'top', name: 'Top', width: 10, height: 10, blendMode: 'normal' });
+    useEditorStore.getState().setDocument(createDocument({
+      name: 'Normalize mixed blend',
+      width: 10,
+      height: 10,
+      layers: [middle, top],
+      activeLayerId: top.id,
+    }));
+    useEditorStore.getState().setLayerSelection([middle.id, top.id], top.id);
+    const before = useEditorStore.getState().document!;
+    const beforeSelection = [...useEditorStore.getState().selectedLayerIds];
+
+    useEditorStore.getState().setLayerBlendMode(top.id, 'normal');
+
+    const after = useEditorStore.getState().document!;
+    expect(after.layers.every((layer) => layer.blendMode === 'normal')).toBe(true);
+    expectOneCommandRoundTrip(before, beforeSelection, after, beforeSelection);
+  });
+
+  it('rejects a mixed adjustment selection instead of partially changing blend modes', () => {
+    const raster = createRasterLayer({ id: 'raster', name: 'Raster', width: 10, height: 10 });
+    const adjustment = createAdjustmentLayer({ id: 'adjustment', name: 'Adjustment', width: 10, height: 10, effects: [] });
+    useEditorStore.getState().setDocument(createDocument({
+      name: 'Mixed blend', width: 10, height: 10, layers: [raster, adjustment], activeLayerId: raster.id,
+    }));
+    useEditorStore.getState().setLayerSelection([raster.id, adjustment.id], raster.id);
+
+    useEditorStore.getState().setLayerBlendMode(raster.id, 'multiply');
+
+    expect(useEditorStore.getState().document?.layers.find((layer) => layer.id === raster.id)?.blendMode).toBe('normal');
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
+  it('keeps rename single-target and applies it only to the active layer', () => {
+    const { middle, top } = installFlatDocument();
+
+    useEditorStore.getState().setLayerName(top.id, 'Active only');
+
+    expect(useEditorStore.getState().document?.layers.find((layer) => layer.id === top.id)?.name).toBe('Active only');
+    expect(useEditorStore.getState().document?.layers.find((layer) => layer.id === middle.id)?.name).toBe('Middle');
+    expect(useEditorStore.getState().selectedLayerIds).toEqual([middle.id, top.id]);
   });
 });
 

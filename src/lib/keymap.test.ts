@@ -383,6 +383,8 @@ describe('isEditableTarget', () => {
     expect(el.closestSelector).toContain('[role="combobox"]');
     expect(el.closestSelector).toContain('[role="dialog"]');
     expect(el.closestSelector).toContain('[role="menuitem"]');
+    expect(el.closestSelector).toContain('[role="treegrid"]');
+    expect(el.closestSelector).toContain('[role="row"]');
     expect(isLocalShortcutBoundary(el as unknown as EventTarget)).toBe(true);
 
     const combobox = new StubHTMLElement();

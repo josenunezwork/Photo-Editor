@@ -12,7 +12,8 @@ function tab(id: string, revision = 0): DocumentTabSession {
     ...createEmptyDocumentTab(id), kind: 'document', title: id, dirty: true,
     session: {
       document, dirty: true, savedProjectName: null, viewport: { zoom: 1, panX: 0, panY: 0 },
-      activeLayerId: document.activeLayerId, history: createHistoryState(), layerThumbnails: {}, pendingInitialFit: false,
+      activeLayerId: document.activeLayerId, selectedLayerIds: document.activeLayerId ? [document.activeLayerId] : [],
+      history: createHistoryState(), layerThumbnails: {}, pendingInitialFit: false,
       opacityDraft: null, effectDraft: null, selectedEffectId: null, activeEditTarget: null,
       lastPickedColor: null, lastPickedColorContext: null, compareEffectsEnabled: false, compareEffectsSplit: .5,
       compareEffectsPeek: false, effectSoloTarget: null, documentStartContext: null,

@@ -28,6 +28,7 @@ function session(history: HistoryState = createHistoryState()): EditorDocumentSe
     savedProjectName: null,
     viewport: { zoom: 2, panX: 3, panY: 4 },
     activeLayerId: layer.id,
+    selectedLayerIds: [layer.id],
     history,
     layerThumbnails: {},
     pendingInitialFit: false,

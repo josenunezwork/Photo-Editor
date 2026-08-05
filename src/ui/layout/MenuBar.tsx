@@ -55,6 +55,7 @@ import { duplicateLayerNameDraft } from '@/lib/layerNames';
 import { activeLayerStatusCopyText } from '@/lib/layerMeta';
 import { opDefinitionsByCategory, type OpCategory } from '@/engine/ops/registry';
 import type { AdjustmentOpType } from '@/model/AdjustmentNode';
+import { getLayerAndDescendantIds } from '@/model/Document';
 import type { GuideOrientation } from '@/model/Guide';
 import type { Layer, LayerColorLabel, TextContent } from '@/model/Layer';
 import { preferencesSummary } from '@/lib/preferences';
@@ -109,7 +110,7 @@ import { SizeOnlyDialog } from '@/ui/dialogs/SizeOnlyDialog';
 import { NewGuideDialog } from '@/ui/dialogs/NewGuideDialog';
 import { RecentFilesDialog } from '@/ui/dialogs/RecentFilesDialog';
 import { SelectionAdjustDialog } from '@/ui/dialogs/SelectionAdjustDialog';
-import { useEditorStore, type LayerAlignKind, type LayerAlignTarget, type LayerAnchor, type PanelId } from '@/state/editorStore';
+import { normalizeLayerOperationIds, useEditorStore, type LayerAlignKind, type LayerAlignTarget, type LayerAnchor, type PanelId } from '@/state/editorStore';
 import type { CanvasAnchor, LayerFill, MaskFill, NewDocumentFill, ToolId } from '@/model/EditorValueTypes';
 import { openProjectHub } from '@/lib/projectHub';
 
@@ -331,6 +332,7 @@ export function MenuBar() {
   const actions = useCanvasActions();
   const commandRegistry = useEditorCommandRegistry();
   const document = useEditorStore((state) => state.document);
+  const selectedLayerIds = useEditorStore((state) => state.selectedLayerIds);
   const activeTool = useEditorStore((state) => state.activeTool);
   const dirty = useEditorStore((state) => state.dirty);
   const documentStartContext = useEditorStore((state) => state.documentStartContext);
@@ -477,6 +479,7 @@ export function MenuBar() {
   const [pendingResetWorkspace, setPendingResetWorkspace] = useState<WorkspaceResetSummary | null>(null);
   const [handoffFallbackText, setHandoffFallbackText] = useState<string | null>(null);
   const [deleteLayerId, setDeleteLayerId] = useState<string | null>(null);
+  const [deleteLayerUsesSelection, setDeleteLayerUsesSelection] = useState(false);
   const [deleteMaskLayerId, setDeleteMaskLayerId] = useState<string | null>(null);
   const [applyMaskLayerId, setApplyMaskLayerId] = useState<string | null>(null);
   const [mergeDownLayerId, setMergeDownLayerId] = useState<string | null>(null);
@@ -614,7 +617,33 @@ export function MenuBar() {
     () => (clearRecentDialogOpen ? recentFilesClearSummary(recentFiles) : null),
     [clearRecentDialogOpen, recentFiles],
   );
-  const pendingDeleteLayer = useMemo(() => layerDeleteSummary(document, deleteLayerId), [deleteLayerId, document]);
+  const pendingDeleteLayer = useMemo(() => {
+    const summary = layerDeleteSummary(document, deleteLayerId);
+
+    if (!deleteLayerUsesSelection || !summary || !document || !deleteLayerId || !selectedLayerIds.includes(deleteLayerId) || selectedLayerIds.length <= 1) {
+      return summary;
+    }
+
+    const rootIds = normalizeLayerOperationIds(document, selectedLayerIds, 'structural');
+    const affectedIds = new Set<string>();
+
+    for (const rootId of rootIds) {
+      for (const layerId of getLayerAndDescendantIds(document, rootId)) {
+        affectedIds.add(layerId);
+      }
+    }
+
+    const nestedCount = Math.max(0, affectedIds.size - selectedLayerIds.length);
+    return {
+      ...summary,
+      body: 'Delete ' + selectedLayerIds.length.toString() + ' selected layers'
+        + (nestedCount > 0 ? ' and ' + nestedCount.toString() + ' nested layers' : '')
+        + '? This can be undone from History.',
+      confirmLabel: 'Delete Layers',
+      title: 'Delete Selected Layers',
+      totalLayerCount: affectedIds.size,
+    };
+  }, [deleteLayerId, deleteLayerUsesSelection, document, selectedLayerIds]);
   const pendingDeleteMask = useMemo(() => layerMaskDeleteSummary(document, deleteMaskLayerId), [deleteMaskLayerId, document]);
   const pendingApplyMask = useMemo(() => layerMaskApplySummary(document, applyMaskLayerId), [applyMaskLayerId, document]);
   const pendingMergeDown = useMemo(() => layerMergeDownSummary(document, mergeDownLayerId), [document, mergeDownLayerId]);
@@ -758,7 +787,23 @@ export function MenuBar() {
     setDeleteMaskLayerId(null);
     setApplyMaskLayerId(null);
     setMergeDownLayerId(null);
+    setDeleteLayerUsesSelection(false);
     setDeleteLayerId(layer.id);
+  }, []);
+
+  const openDeleteSelectedLayersDialog = useCallback(() => {
+    const current = useEditorStore.getState();
+    const layerId = current.document?.activeLayerId ?? null;
+
+    if (!layerId || current.selectedLayerIds.length <= 1) {
+      return;
+    }
+
+    setDeleteMaskLayerId(null);
+    setApplyMaskLayerId(null);
+    setMergeDownLayerId(null);
+    setDeleteLayerUsesSelection(true);
+    setDeleteLayerId(layerId);
   }, []);
 
   const openApplyLayerMaskDialog = useCallback(() => {
@@ -858,8 +903,8 @@ export function MenuBar() {
       return;
     }
 
-    setActiveLayer(pendingDeleteLayer.layerId);
-    deleteActiveLayer();
+    deleteActiveLayer(deleteLayerUsesSelection);
+    setDeleteLayerUsesSelection(false);
     setDeleteLayerId(null);
   };
 
@@ -2346,7 +2391,22 @@ export function MenuBar() {
         },
         { label: '-' },
         { label: 'Duplicate Layer…', opensDialog: true, disabled: !hasActiveLayer, onSelect: openDuplicateLayerDialog },
+        {
+          commandId: 'editor.layer.duplicate-selected-layers',
+          label: 'Duplicate Selected Layers',
+          disabled: selectedLayerIds.length <= 1,
+          disabledReason: 'Select multiple layers before duplicating the selection',
+          onSelect: () => duplicateActiveLayer(),
+        },
         { label: 'Delete Layer', sideEffect: 'destructive', disabled: !hasActiveLayer, onSelect: openDeleteLayerDialog },
+        {
+          commandId: 'editor.layer.delete-selected-layers',
+          label: 'Delete Selected Layers',
+          sideEffect: 'destructive',
+          disabled: selectedLayerIds.length <= 1,
+          disabledReason: 'Select multiple layers before deleting the selection',
+          onSelect: openDeleteSelectedLayersDialog,
+        },
         { label: 'Rename Layer…', opensDialog: true, disabled: !hasActiveLayer, onSelect: openRenameLayerDialog },
         // Layer visibility is document state: these run through
         // runDocumentCommand, land on the undo stack, and change what exports.
@@ -2357,6 +2417,14 @@ export function MenuBar() {
           label: activeLayer?.visible === false ? 'Show Layer' : 'Hide Layer',
           sideEffect: 'reversible-edit',
           disabled: !hasActiveLayer,
+          onSelect: () => activeLayer && setLayerVisibility(activeLayer.id, !activeLayer.visible, false),
+        },
+        {
+          commandId: 'editor.layer.toggle-selected-layers',
+          label: activeLayer?.visible === false ? 'Show Selected Layers' : 'Hide Selected Layers',
+          sideEffect: 'reversible-edit',
+          disabled: selectedLayerIds.length <= 1,
+          disabledReason: 'Select multiple layers before changing selection visibility',
           onSelect: () => activeLayer && setLayerVisibility(activeLayer.id, !activeLayer.visible),
         },
         { commandId: 'editor.layer.toggle-only-this-layer', label: 'Show Only This Layer', sideEffect: 'reversible-edit', disabled: !hasActiveLayer, onSelect: () => activeLayer && isolateLayerVisibility(activeLayer.id) },
@@ -2365,6 +2433,13 @@ export function MenuBar() {
           commandId: 'editor.layer.toggle-layer-lock',
           label: activeLayer?.locked ? 'Unlock Layer' : 'Lock Layer',
           disabled: !hasActiveLayer,
+          onSelect: () => activeLayer && setLayerLocked(activeLayer.id, !activeLayer.locked, false),
+        },
+        {
+          commandId: 'editor.layer.toggle-selected-layer-locks',
+          label: activeLayer?.locked ? 'Unlock Selected Layers' : 'Lock Selected Layers',
+          disabled: selectedLayerIds.length <= 1,
+          disabledReason: 'Select multiple layers before changing selection locks',
           onSelect: () => activeLayer && setLayerLocked(activeLayer.id, !activeLayer.locked),
         },
         { label: 'Move Layer Up', disabled: !hasActiveLayer, onSelect: () => moveActiveLayer(1) },
@@ -2632,7 +2707,15 @@ export function MenuBar() {
         {
           label: 'Groups',
           children: [
-            { label: 'Group Layer', shortcut: SHORTCUTS.groupLayer, disabled: !hasActiveLayer, onSelect: groupActiveLayer },
+            { label: 'Group Layer', disabled: !hasActiveLayer, onSelect: () => groupActiveLayer(false) },
+            {
+              commandId: 'editor.layer.group-selected-layers',
+              label: 'Group Selected Layers',
+              shortcut: SHORTCUTS.groupLayer,
+              disabled: selectedLayerIds.length <= 1,
+              disabledReason: 'Select multiple layers before grouping the selection',
+              onSelect: () => groupActiveLayer(),
+            },
             { label: 'Ungroup Layer', disabled: activeLayer?.type !== 'group', onSelect: () => activeLayer && ungroupLayer(activeLayer.id) },
             {
               label: collapseAllGroupsMeta.label,
@@ -2649,12 +2732,12 @@ export function MenuBar() {
             {
               label: 'Set Group Pass-through',
               disabled: !canSetGroupPassThrough,
-              onSelect: () => activeGroup && setLayerBlendMode(activeGroup.id, 'pass-through'),
+              onSelect: () => activeGroup && setLayerBlendMode(activeGroup.id, 'pass-through', false),
             },
             {
               label: 'Set Group Normal',
               disabled: !canSetGroupNormal,
-              onSelect: () => activeGroup && setLayerBlendMode(activeGroup.id, 'normal'),
+              onSelect: () => activeGroup && setLayerBlendMode(activeGroup.id, 'normal', false),
             },
           ],
         },
@@ -3318,7 +3401,7 @@ export function MenuBar() {
         onNameChange={setDuplicateLayerName}
         onOpenChange={setDuplicateLayerDialogOpen}
         onSubmit={() => {
-          duplicateActiveLayer({ name: duplicateLayerName });
+          duplicateActiveLayer({ name: duplicateLayerName }, false);
           setDuplicateLayerDialogOpen(false);
         }}
         open={duplicateLayerDialogOpen}
@@ -3462,6 +3545,7 @@ export function MenuBar() {
           onConfirm={confirmDeleteLayer}
           onOpenChange={(open) => {
             if (!open) {
+              setDeleteLayerUsesSelection(false);
               setDeleteLayerId(null);
             }
           }}

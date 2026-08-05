@@ -487,6 +487,193 @@ test('sample, comparison, mode toggle, and project roundtrip preserve the render
   browserErrors.assertClean();
 });
 
+test('layer panel multi-select uses real modifiers, keyboard extension, and one native batch drag', async ({ page }) => {
+  const browserErrors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  await openLayeredSample(page);
+
+  const list = page.getByRole('treegrid', { name: 'Layers' });
+  const headline = list.getByRole('row', { name: 'Editable headline text', exact: true });
+  const hero = list.getByRole('row', { name: 'Hero glass card', exact: true });
+  const blooms = list.getByRole('row', { name: 'Screen light blooms', exact: true });
+  const annotation = list.getByRole('row', { name: 'Annotation dots', exact: true });
+  const layerRows = page.locator('[role="row"][data-layer-id]');
+  const headlineRow = page.locator('[role="row"][data-layer-name="Editable headline text"]');
+  const annotationRow = page.locator('[role="row"][data-layer-name="Annotation dots"]');
+  const selectedNames = async () => layerRows.evaluateAll((rows) => (
+    rows
+      .filter((row) => row.getAttribute('aria-selected') === 'true')
+      .map((row) => row.getAttribute('aria-label'))
+  ));
+
+  await expect(list).toHaveAttribute('aria-multiselectable', 'true');
+  await headline.click();
+  await expect(headline).toHaveAttribute('aria-selected', 'true');
+  expect(await selectedNames()).toEqual(['Editable headline text']);
+
+  // These are Playwright/CDP-backed modifier inputs. No DOM click or drag
+  // event is synthesized from page.evaluate.
+  await hero.click({ modifiers: ['Shift'] });
+  await expect(headline).toHaveAttribute('aria-selected', 'true');
+  await expect(hero).toHaveAttribute('aria-selected', 'true');
+  expect(await selectedNames()).toEqual(['Editable headline text', 'Hero glass card']);
+
+  await hero.focus();
+  await hero.press('Shift+ArrowDown');
+  await expect(blooms).toHaveAttribute('aria-selected', 'true');
+  await expect(blooms).toHaveAttribute('tabindex', '0');
+  expect(await selectedNames()).toEqual([
+    'Editable headline text',
+    'Hero glass card',
+    'Screen light blooms',
+  ]);
+
+  await hero.click({ modifiers: ['Meta'] });
+  await expect(hero).toHaveAttribute('aria-selected', 'false');
+  await expect(headline).toHaveAttribute('aria-selected', 'true');
+  await expect(blooms).toHaveAttribute('aria-selected', 'true');
+  expect(await selectedNames()).toEqual(['Editable headline text', 'Screen light blooms']);
+
+  await hero.focus();
+  await hero.press('Control+Space');
+  expect(await selectedNames()).toEqual([
+    'Editable headline text',
+    'Hero glass card',
+    'Screen light blooms',
+  ]);
+  await hero.press('Control+Space');
+  expect(await selectedNames()).toEqual(['Editable headline text', 'Screen light blooms']);
+
+  const opacitySlider = page.getByRole('slider', { name: 'Opacity for 2 selected layers', exact: true });
+  const opacityReadout = page.getByRole('slider', { name: 'Opacity for 2 selected layers value', exact: true });
+  await expect(opacitySlider).toHaveAttribute('aria-valuetext', 'Mixed');
+  await expect(opacityReadout).toHaveAttribute('aria-valuetext', 'Mixed');
+  await expect(opacityReadout).toHaveText('Mixed');
+  await opacitySlider.focus();
+  const beforeOpacity = Number(await opacitySlider.getAttribute('aria-valuenow'));
+  await opacitySlider.press('ArrowLeft');
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(1);
+  await expect(opacitySlider).toHaveAttribute('aria-valuenow', (beforeOpacity - 1).toString());
+  await expect(opacitySlider).toHaveAttribute('aria-valuetext', (beforeOpacity - 1).toString() + '%');
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Undo Change layer opacity/ }).click();
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(0);
+  await expect(opacitySlider).toHaveAttribute('aria-valuenow', beforeOpacity.toString());
+  await expect(opacitySlider).toHaveAttribute('aria-valuetext', 'Mixed');
+  await expect(opacityReadout).toHaveText('Mixed');
+  expect(await selectedNames()).toEqual(['Editable headline text', 'Screen light blooms']);
+
+  const order = async () => layerRows.evaluateAll((rows) => (
+    rows.map((row) => row.getAttribute('aria-label'))
+  ));
+  expect(await order()).toEqual([
+    'Cinematic grade',
+    'Live design stack',
+    'Annotation dots',
+    'Editable headline text',
+    'Hero glass card',
+    'Screen light blooms',
+    'Base gradient plate',
+  ]);
+  expect((await getStatus(page)).history.undoCount).toBe(0);
+
+  const sourceBox = await headline.boundingBox();
+  const targetBox = await annotation.boundingBox();
+  if (!sourceBox || !targetBox) {
+    throw new Error('Layer rows must have mounted bounds before native drag input.');
+  }
+
+  await headline.dragTo(annotation, {
+    sourcePosition: { x: Math.min(80, sourceBox.width - 4), y: sourceBox.height / 2 },
+    targetPosition: { x: Math.min(80, targetBox.width - 4), y: 2 },
+  });
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(1);
+  await expect.poll(order).toEqual([
+    'Cinematic grade',
+    'Live design stack',
+    'Editable headline text',
+    'Screen light blooms',
+    'Annotation dots',
+    'Hero glass card',
+    'Base gradient plate',
+  ]);
+  await expect(headline).toHaveAttribute('aria-selected', 'true');
+  await expect(blooms).toHaveAttribute('aria-selected', 'true');
+  expect(await selectedNames()).toEqual(['Editable headline text', 'Screen light blooms']);
+
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Undo Reorder layer/ }).click();
+  await expect.poll(async () => (await getStatus(page)).history.redoCount).toBe(1);
+  await expect.poll(order).toEqual([
+    'Cinematic grade',
+    'Live design stack',
+    'Annotation dots',
+    'Editable headline text',
+    'Hero glass card',
+    'Screen light blooms',
+    'Base gradient plate',
+  ]);
+  await expect(headline).toHaveAttribute('aria-selected', 'true');
+  await expect(blooms).toHaveAttribute('aria-selected', 'true');
+  expect(await selectedNames()).toEqual(['Editable headline text', 'Screen light blooms']);
+
+  await expect(headline.getByRole('button', { name: 'Hide 2 selected layers' })).toBeVisible();
+  await headline.click({ button: 'right' });
+  expect(await selectedNames()).toEqual(['Editable headline text', 'Screen light blooms']);
+  await expect(headlineRow).toHaveAttribute('tabindex', '0');
+  await expect(page.getByRole('menuitem', { name: 'Rename', exact: true })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Duplicate 2 Selected Layers', exact: true })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Delete 2 Selected Layers', exact: true })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Hide 2 Selected Layers', exact: true })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Lock 2 Selected Layers', exact: true })).toBeVisible();
+  await page.getByRole('menuitem', { name: 'Groups', exact: true }).hover();
+  await expect(page.getByRole('menuitem', { name: 'Group 2 Selected Layers', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await headline.click({ button: 'right' });
+  await expect.poll(() => page.evaluate(() => document.activeElement?.closest('[role="menu"]') !== null)).toBe(true);
+  await page.getByRole('menuitem', { name: 'Hide 2 Selected Layers', exact: true }).click();
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(1);
+  expect(await selectedNames()).toEqual(['Editable headline text', 'Screen light blooms']);
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Undo Hide layer/ }).click();
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(0);
+
+  await annotation.click({ button: 'right' });
+  expect(await selectedNames()).toEqual(['Annotation dots']);
+  await expect(annotationRow).toHaveAttribute('tabindex', '0');
+  await expect(page.getByRole('menuitem', { name: 'Rename', exact: true })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Duplicate', exact: true })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Delete', exact: true })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Hide', exact: true })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Lock', exact: true })).toBeVisible();
+  await page.getByRole('menuitem', { name: 'Groups', exact: true }).hover();
+  await expect(page.getByRole('menuitem', { name: 'Group layer', exact: true })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.activeElement?.closest('[role="menu"]') !== null)).toBe(true);
+  await page.keyboard.press('Escape');
+
+  const group = list.getByRole('row', { name: 'Live design stack', exact: true });
+  await group.getByRole('button', { name: 'Collapse group' }).click();
+  await expect(annotation).toHaveCount(0);
+  const visibleTabStops = page.locator('[role="row"][data-layer-id][tabindex="0"]');
+  await expect(visibleTabStops).toHaveCount(1);
+  await visibleTabStops.first().focus();
+  await expect(visibleTabStops.first()).toBeFocused();
+  await group.getByRole('button', { name: 'Expand group' }).click();
+  await expect(annotation).toBeVisible();
+  await expect(annotation).toHaveAttribute('tabindex', '0');
+
+  const layerSearch = page.getByRole('searchbox', { name: 'Search layers' });
+  await layerSearch.fill('Hero glass card');
+  await expect(annotation).toHaveCount(0);
+  await expect(visibleTabStops).toHaveCount(1);
+  await visibleTabStops.first().focus();
+  await expect(visibleTabStops.first()).toBeFocused();
+  await layerSearch.fill('');
+  await expect(annotation).toBeVisible();
+  await expect(annotation).toHaveAttribute('tabindex', '0');
+  browserErrors.assertClean();
+});
+
 test('document tabs preserve layered pixels and require confirmation before closing dirty work', async ({ page }, testInfo) => {
   const browserErrors = collectBrowserErrors(page);
   await openFreshEditor(page);

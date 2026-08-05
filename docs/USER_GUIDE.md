@@ -1059,6 +1059,49 @@ Layer controls include:
 - Text layers.
 - Layer styles such as shadows, glows, strokes, color overlays, and gradient overlays.
 
+The layer list supports a real multi-selection alongside the active layer. Click a row to select only that layer,
+Shift-click to select the visible range from the stable anchor, and Cmd-click on macOS or Ctrl-click on other
+platforms to add or remove one row. With a row focused, Shift+Up/Down Arrow extends or contracts the range, while
+Cmd/Ctrl+Space toggles that row. The active row remains part of the set and carries the stronger accent/focus marker;
+every selected row exposes `aria-selected` inside the Layers multi-select treegrid, whose grid cells keep row actions
+such as visibility, target, rename, and mask controls independently accessible. If filtering or a collapsed group
+hides the active row, one visible row remains the keyboard tab stop without changing the active layer or selection.
+Starting a drag on a selected row moves the normalized selected block. Starting on an unselected row first makes it
+the sole selection. Row and context actions name the selected-layer count whenever they will apply to a batch.
+
+Every set-aware action below is one History command for the whole user action. Undo and Redo restore the exact
+document, active layer, and layer selection together. Before a batch acts, invalid or duplicate IDs are removed in
+document order. Structural actions treat a selected ancestor group as the owner of its selected descendants, so a
+subtree is never moved, duplicated, grouped, or deleted twice. Absolute property changes—visibility, lock, opacity,
+and blend mode—apply once to every explicitly selected layer, including selected children and clipping dependents, so
+the active layer always remains inside the control's write set. Structural actions preserve only the explicitly
+selected members of a clipping run as one ordered block; they never pull an unselected dependent into the action.
+Each duplicated root is inserted after its own source subtree and complete clipping run; roots from separate runs are
+not collapsed behind one global anchor. Every structural result passes through the normal parent/clipping repair.
+
+| Layer command | Multi-selection behavior |
+|---|---|
+| Delete Selected Layers (panel or explicit plural command) | Set-aware; deletes the normalized roots and group descendants in one confirmed History step |
+| Duplicate Selected Layers (panel, Cmd/Ctrl+J, or explicit plural command) | Set-aware; duplicates each normalized root once at its own source anchor and maps the selection to the copies |
+| Show/Hide Selected Layers | Set-aware; assigns the initiating row's requested visibility to the normalized property set |
+| Lock/Unlock Selected Layers | Set-aware; assigns the initiating row's requested lock state to the normalized property set |
+| Group Selected Layers (panel, Cmd/Ctrl+G, or explicit plural command) | Set-aware; moves the normalized roots under one new group at the active root's parent and selects that group; noncontiguous or mixed-parent roots therefore move together deliberately |
+| Layer-row drag/reorder | Set-aware; moves the normalized roots as one ordered block and keeps the exact selection |
+| Opacity | Set-aware for direct edits and scrub/slider gestures; a mixed set reads Mixed until editing normalizes it, every preview covers the fixed target set, and the commit is one History step |
+| Blend mode | Set-aware and all-or-nothing; adjustment layers make a mixed batch ineligible, and Pass-through requires only groups |
+| Rename, Merge Down, Ungroup | Single-target; Rename keeps the exact set, Merge Down maps selected participants to the merged result, and Ungroup drops the removed group while both preserve unrelated selected layers and include the replacement active layer |
+| Move Up/Down/Top/Bottom | Single-target; moves only the active layer |
+| Clipping, adjustment scope, masks, effects/styles, text, rasterize, transform/crop/align/snap/flip/rotate, color label, collapse/expand, layer handoff | Single-target; operates only on the active layer or explicitly named row |
+| Show Only This Layer | Single-target visibility isolation; Show All Layers remains document-wide |
+
+The stable singular editor-command IDs—Delete Layer, Duplicate Layer…, Show/Hide Layer, Lock/Unlock Layer, and
+Group Layer—remain active-layer-only so saved recipes keep their original meaning. The additive plural commands above
+are the automation-visible batch surface; panel controls use the current selection directly.
+
+Because the current canvas blend-preview seam can truthfully preview only one layer, hover/keyboard blend preview is
+available for a singleton selection and disabled for a multi-selection. Applying a compatible mode to multiple layers
+remains one exact, undoable command.
+
 For a raster or group layer, open the blend-mode menu and hover a mode or move with the Up and Down Arrow keys to
 preview the result directly on the canvas. The trigger, checkmark, layer metadata, history, save state, and project
 data continue to show the applied mode while the menu footer says which mode is only being previewed. Click a mode or
@@ -1439,8 +1482,8 @@ Selection:
 Layer:
 
 - Shift+Cmd+N: new layer.
-- Cmd+J: duplicate layer.
-- Cmd+G: group layer.
+- Cmd+J: duplicate the selected layers (or the active layer when it is the only selection).
+- Cmd+G: group the selected layers (or the active layer when it is the only selection).
 - Cmd+E: merge down.
 - 1 through 9 set the active layer's opacity to 10-90 percent; 0 sets 100 percent.
 
