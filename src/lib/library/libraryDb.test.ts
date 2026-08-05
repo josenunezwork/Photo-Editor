@@ -421,6 +421,46 @@ describe('libraryDb projects', () => {
     expect(await loadProject('bad-flag')).toBeNull();
   });
 
+  it('round-trips optional EXIF capture metadata and keeps pre-IMP17 records loadable', async () => {
+    const project = makeProject({
+      id: 'capture',
+      documents: [
+        {
+          ...(makeProject().documents[0] as LibraryProject['documents'][number]),
+          id: 'shot',
+          capture: { capturedAt: 1_715_930_000_000, make: 'FUJIFILM', model: 'X-T5', orientation: 6 },
+        },
+      ],
+    });
+    await saveProject(project);
+
+    expect(await loadProject('capture')).toEqual(project);
+    // The field is additive: a record written before it existed still loads.
+    expect((await loadProject('capture'))?.documents[0]?.capture?.model).toBe('X-T5');
+    await saveProject(makeProject({ id: 'legacy' }));
+    expect((await loadProject('legacy'))?.documents[0]?.capture).toBeUndefined();
+  });
+
+  it('drops a record whose capture metadata is malformed on load', async () => {
+    const cases: Record<string, unknown> = {
+      'bad-capture-shape': 'yesterday',
+      'bad-capture-array': [],
+      'bad-capture-time': { capturedAt: Number.POSITIVE_INFINITY },
+      'bad-capture-make': { make: '' },
+      'bad-capture-long-model': { model: 'M'.repeat(129) },
+      'bad-capture-orientation': { orientation: 9 },
+      'bad-capture-orientation-frac': { orientation: 1.5 },
+    };
+
+    for (const [id, capture] of Object.entries(cases)) {
+      await putRaw('projects', {
+        ...makeProject({ id }),
+        documents: [{ ...makeProject().documents[0], capture }],
+      });
+      expect(await loadProject(id)).toBeNull();
+    }
+  });
+
   it('drops a project whose sync meta is malformed', async () => {
     await putRaw('projects', {
       ...makeProject({ id: 'bad-sync' }),
