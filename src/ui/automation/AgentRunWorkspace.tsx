@@ -218,6 +218,8 @@ import type {
   TimelineEntry,
   TimelineOutcome,
 } from "./runWorkspace/types";
+// IMP15 lane I
+import { StepExplanationCard } from "./runWorkspace/StepExplanationCard";
 
 /**
  * The read/append surface the workspace needs from the run-history ledger.
@@ -4795,6 +4797,16 @@ export function AgentRunWorkspace({
                   onPreview={previewPendingProposal}
                 />
               ) : null}
+              {/* IMP15 lane I: derived, local, zero-authority "Why this step?"
+                  disclosure. Collapsed by default; it approves nothing. */}
+              <StepExplanationCard
+                allowlist={allowlistStateRef.current}
+                documentId={pendingProposalReview.document.id}
+                expectation={pendingProposalReview.expectation}
+                proposal={pendingProposalReview.proposal}
+                runId={runIdRef.current ?? ""}
+                trustMode={trustDialModeRef.current}
+              />
               {strengthVariants ? (
                 <StrengthVariantSheet
                   containerRef={focus.bind("variantSheetContainer")}
