@@ -1527,6 +1527,11 @@ Use Export for flattened output formats:
 
 Use Quick Export PNG when you want the fastest flattened PNG output.
 
+**Clipboard image scale.** File > Copy to Clipboard and Edit > Copy Composite keep their existing
+native-size action and add a **Copy at Scale** submenu for 75%, 50%, or 25% PNG copies. Edit > Cut Pixels
+offers the same scales for the clipboard image while erasing the exact original-resolution selection from
+the active raster layer. Cmd+C and Cmd+X continue to use native size.
+
 Save, Export, Quick Export, Copy Composite, Stamp Visible, Flatten, and recovery snapshots always use the canonical
 **After** result. The temporary Before-effects side and divider are never written into a project or flattened output.
 

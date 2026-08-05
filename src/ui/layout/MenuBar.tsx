@@ -8,6 +8,7 @@ import { clsx } from 'clsx';
 import { editorCommandAutomationMeta } from '@/lib/automation/recipe/editorCommands';
 import { errorMessage } from '@/lib/errors';
 import { clipboardErrorMessage, copyPaletteToClipboard, copyTextToClipboard, readPaletteFromClipboard } from '@/lib/clipboardText';
+import { CLIPBOARD_IMAGE_DOWNSCALES, clipboardImageScalePercent } from '@/lib/clipboardImage';
 import { cropToSelectionSummary } from '@/lib/cropToSelection';
 import { canvasResizeSummary, imageScaleSummary } from '@/lib/dimensions';
 import { editorHandoffDownloadFilename, editorHandoffFallbackMeta, editorHandoffLauncherMeta, editorHandoffPayload } from '@/lib/editorHandoff';
@@ -2125,7 +2126,27 @@ export function MenuBar() {
           disabled: !hasDocument,
           onSelect: openExportDialog,
         },
-        { label: 'Copy to Clipboard', sideEffect: 'external', disabled: !hasDocument, onSelect: () => actions?.copyCompositeToClipboard() },
+        {
+          commandId: 'editor.file.copy-to-clipboard',
+          label: 'Copy to Clipboard',
+          sideEffect: 'external',
+          disabled: !hasDocument,
+          onSelect: () => actions?.copyCompositeToClipboard(),
+        },
+        {
+          label: 'Copy to Clipboard at Scale',
+          disabled: !hasDocument,
+          children: CLIPBOARD_IMAGE_DOWNSCALES.map((scale) => {
+            const percent = clipboardImageScalePercent(scale);
+            return {
+              commandId: 'editor.file.copy-to-clipboard-at-' + percent.toString() + '-percent',
+              label: 'Copy to Clipboard at ' + percent.toString() + '%',
+              sideEffect: 'external' as const,
+              disabled: !hasDocument,
+              onSelect: () => actions?.copyCompositeToClipboard(scale),
+            };
+          }),
+        },
       ],
     },
     {
@@ -2139,8 +2160,50 @@ export function MenuBar() {
         { label: 'Step Forward', shortcut: SHORTCUTS.redoAlt, disabled: history.redoStack.length === 0, onSelect: redo },
         { label: 'Clear History', sideEffect: 'destructive', disabled: history.undoStack.length === 0 && history.redoStack.length === 0, onSelect: () => setClearHistoryDialogOpen(true) },
         { label: '-' },
-        { label: 'Cut Pixels', sideEffect: 'destructive', shortcut: SHORTCUTS.cut, disabled: !canCutPixels, onSelect: () => actions?.cutPixelsToClipboard() },
-        { label: 'Copy Composite', sideEffect: 'external', shortcut: SHORTCUTS.copy, disabled: !hasDocument, onSelect: () => actions?.copyCompositeToClipboard() },
+        {
+          commandId: 'editor.edit.cut-pixels',
+          label: 'Cut Pixels',
+          sideEffect: 'destructive',
+          shortcut: SHORTCUTS.cut,
+          disabled: !canCutPixels,
+          onSelect: () => actions?.cutPixelsToClipboard(),
+        },
+        {
+          label: 'Cut Pixels at Scale',
+          disabled: !canCutPixels,
+          children: CLIPBOARD_IMAGE_DOWNSCALES.map((scale) => {
+            const percent = clipboardImageScalePercent(scale);
+            return {
+              commandId: 'editor.edit.cut-pixels-at-' + percent.toString() + '-percent',
+              label: 'Cut Pixels at ' + percent.toString() + '%',
+              sideEffect: 'destructive' as const,
+              disabled: !canCutPixels,
+              onSelect: () => actions?.cutPixelsToClipboard(scale),
+            };
+          }),
+        },
+        {
+          commandId: 'editor.edit.copy-composite',
+          label: 'Copy Composite',
+          sideEffect: 'external',
+          shortcut: SHORTCUTS.copy,
+          disabled: !hasDocument,
+          onSelect: () => actions?.copyCompositeToClipboard(),
+        },
+        {
+          label: 'Copy Composite at Scale',
+          disabled: !hasDocument,
+          children: CLIPBOARD_IMAGE_DOWNSCALES.map((scale) => {
+            const percent = clipboardImageScalePercent(scale);
+            return {
+              commandId: 'editor.edit.copy-composite-at-' + percent.toString() + '-percent',
+              label: 'Copy Composite at ' + percent.toString() + '%',
+              sideEffect: 'external' as const,
+              disabled: !hasDocument,
+              onSelect: () => actions?.copyCompositeToClipboard(scale),
+            };
+          }),
+        },
         { label: 'Paste / Place Image', sideEffect: 'external', shortcut: 'Cmd+V', onSelect: () => actions?.pasteImageFromClipboard() },
         { label: 'Copy Editor Handoff Pack', sideEffect: 'external', shortcut: SHORTCUTS.copyEditorHandoffPack, onSelect: copyEditorHandoffPack },
         { label: 'Copy Automation Recipe Pack', sideEffect: 'external', onSelect: copyAutomationRecipePack },

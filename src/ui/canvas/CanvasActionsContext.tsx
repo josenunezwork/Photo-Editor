@@ -2,6 +2,7 @@ import { createContext, useContext, useMemo, useState, type ReactNode } from 're
 
 import type { EffectSoloTarget } from '@/lib/effectSoloPreview';
 import type { ExportMetadata } from '@/lib/export/metadata';
+import type { ClipboardImageScale } from '@/lib/clipboardImage';
 import type { BlendMode } from '@/model/types';
 import type { LookPresetPreviewRequest } from '@/lib/lookPresetPreview';
 import type { DocumentTabSummary } from '@/lib/documentTabs';
@@ -213,8 +214,8 @@ export interface CanvasActions extends AutomationCanvasActions {
     expectedDocument: Document,
   ) => 'ok' | 'capability-unavailable' | 'unsafe';
   quickExportPng: () => Promise<void>;
-  copyCompositeToClipboard: () => Promise<void>;
-  cutPixelsToClipboard: () => Promise<void>;
+  copyCompositeToClipboard: (scale?: ClipboardImageScale) => Promise<void>;
+  cutPixelsToClipboard: (scale?: ClipboardImageScale) => Promise<void>;
   pasteImageFromClipboard: () => Promise<void>;
   resizeCanvas: (request: SizeRequest, options?: CanvasMutationOptions) => void;
   scaleImage: (request: SizeRequest) => void;

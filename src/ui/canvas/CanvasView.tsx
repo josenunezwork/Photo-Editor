@@ -77,6 +77,11 @@ import type { RecentFileKind } from '@/lib/recent';
 import { assertDocumentFitsTextureLimit } from '@/lib/gpuTextureLimits';
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboardText';
 import {
+  checkedClipboardImageTargetDimensions,
+  clipboardImageSuccessMessage,
+  type ClipboardImageScale,
+} from '@/lib/clipboardImage';
+import {
   emptyCanvasActionMeta,
   emptyCanvasDropOverlayMeta,
   emptyCanvasSampleTourItems,
@@ -4298,7 +4303,7 @@ export function CanvasView() {
     }
   }, [exportComposite]);
 
-  const copyCompositeToClipboard = useCallback(async () => {
+  const copyCompositeToClipboard = useCallback(async (requestedScale?: ClipboardImageScale) => {
     const compositor = compositorRef.current;
     const currentDocument = useEditorStore.getState().document;
 
@@ -4307,11 +4312,15 @@ export function CanvasView() {
     }
 
     try {
-      checkedRgba8BufferByteLength(currentDocument.width, currentDocument.height, 'Copy image');
+      const { scale } = checkedClipboardImageTargetDimensions(
+        currentDocument.width,
+        currentDocument.height,
+        requestedScale,
+      );
       const pixels = compositor.readCompositePixelsSrgb(currentDocument);
-      const blob = await encodePixelsToBlob(pixels, { format: 'png' });
+      const blob = await encodePixelsToBlob(pixels, { format: 'png', scale });
       await copyImageBlobToClipboard(blob);
-      showToast('Copied image to clipboard', 'success');
+      showToast(clipboardImageSuccessMessage('copy-image', scale), 'success');
     } catch (error) {
       showToast(errorMessage(error, 'Copy to clipboard failed.'), 'error');
     }
@@ -4357,7 +4366,7 @@ export function CanvasView() {
     setViewport(nextViewport);
   }, [canvasSize.height, canvasSize.width, document, setViewport, showToast]);
 
-  const cutPixelsToClipboard = useCallback(async () => {
+  const cutPixelsToClipboard = useCallback(async (requestedScale?: ClipboardImageScale) => {
     const compositor = compositorRef.current;
     const { document: currentDocument, resourceBridge } = useEditorStore.getState();
     const layer = activeRasterLayer(currentDocument);
@@ -4378,7 +4387,12 @@ export function CanvasView() {
         return;
       }
 
-      const blob = await encodePixelsToBlob(clipboardPixels, { format: 'png' });
+      const { scale } = checkedClipboardImageTargetDimensions(
+        clipboardPixels.width,
+        clipboardPixels.height,
+        requestedScale,
+      );
+      const blob = await encodePixelsToBlob(clipboardPixels, { format: 'png', scale });
       await copyImageBlobToClipboard(blob);
 
       const backupId = createId('cut-backup');
@@ -4410,7 +4424,7 @@ export function CanvasView() {
         [finalId, backupId],
         sourceSize.w * sourceSize.h * 8 * 2,
       );
-      showToast('Cut pixels to clipboard', 'success');
+      showToast(clipboardImageSuccessMessage('cut-pixels', scale), 'success');
     } catch (error) {
       showToast(errorMessage(error, 'Cut failed.'), 'error');
     }
