@@ -35,8 +35,8 @@ const AgentRunReplayDialog = lazy(async () => ({
   default: (await import("./AgentRunReplayDialog")).AgentRunReplayDialog,
 }));
 
-// IMP15 lane C — Run Compare (A/B two stored runs).
-import { Suspense, lazy } from "react";
+// IMP15 lane C — Run Compare (A/B two stored runs). `Suspense`/`lazy` are
+// already imported above for lane B's replay dialog.
 import { compareAgentRuns } from "@/lib/automation/agent/agentRunComparison";
 
 /** The compare dialog is only ever needed once Compare mode is used. */
@@ -83,11 +83,19 @@ export interface AgentRunHistoryPanelProps {
  * `agentRunInsights.ts` so this panel and the insight aggregates share one
  * source. Only the row classes below remain panel presentation.
  */
-const TONE_HEADINGS: Readonly<Record<TerminalStatusTone, string>> =
+// IMP15 lane J owns the classification itself (it moved to
+// `agentRunInsights.ts` so the panel and the insight aggregates share one
+// source). IMP15 lane G re-exports it here — keyword only, no second mapping —
+// so the goal composer's recent-goal list shows the same tone for the same
+// status.
+export type { TerminalStatusTone };
+export { terminalStatusTone };
+
+export const TONE_HEADINGS: Readonly<Record<TerminalStatusTone, string>> =
   AGENT_RUN_TERMINAL_TONE_LABELS;
 
 /** Row classes copied from the existing receipts timeline color coding. */
-const TONE_ROW_CLASSES: Readonly<Record<TerminalStatusTone, string>> =
+export const TONE_ROW_CLASSES: Readonly<Record<TerminalStatusTone, string>> =
   Object.freeze({
     completed: "border-border bg-panel text-secondary",
     stopped: "border-yellow-400/30 bg-yellow-400/10 text-yellow-100",
