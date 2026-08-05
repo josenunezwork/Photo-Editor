@@ -1,0 +1,413 @@
+// @vitest-environment jsdom
+/**
+ * IMP15 lane E — workspace wiring for the provider-free local planner: the
+ * run-source selector, the local turn dispatch through the identical review
+ * pipeline, honest consent copy, provenance separation from "Agent says",
+ * zero provider traffic, and the local model id on receipts/history.
+ */
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useEffect, type ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  automationEditorStatus,
+  type AutomationEditorStatus,
+} from "@/lib/automation/recipe/status";
+import { createBlankDocument, type Document } from "@/model/Document";
+import { useEditorStore } from "@/state/editorStore";
+import {
+  CanvasActionsProvider,
+  useCanvasActionsRegistry,
+  type CanvasActions,
+} from "@/ui/canvas/CanvasActionsContext";
+import { TooltipProvider } from "@/ui/primitives/Tooltip";
+
+const companion = vi.hoisted(() => ({
+  getStatus: vi.fn(),
+  requestTurn: vi.fn(),
+}));
+const localExecution = vi.hoisted(() => ({ execute: vi.fn() }));
+const previewCoordinator = vi.hoisted(() => ({ create: vi.fn() }));
+
+vi.mock("@/lib/automation/provider/agentCompanion", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/lib/automation/provider/agentCompanion")
+  >()),
+  getAgentCompanionStatus: companion.getStatus,
+  requestAgentCompanionTurn: companion.requestTurn,
+  AgentCompanionFailureError: class AgentCompanionFailureError extends Error {},
+  isAgentCompanionFailureError: () => false,
+}));
+
+vi.mock("@/lib/automation/agent/agentLocalToolExecution", () => ({
+  executeAgentLocalToolV1: localExecution.execute,
+}));
+
+vi.mock("@/app/proposalPreviewCoordinator", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/app/proposalPreviewCoordinator")
+  >()),
+  createProposalPreviewCoordinator: previewCoordinator.create,
+}));
+
+vi.mock("@/lib/automation/core/index", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/automation/core/index")>()),
+  sha256Blob: vi
+    .fn()
+    .mockResolvedValue(
+      "8528211eaeb93d00621370ff4a5cd90e0e64b3af40c544b7de293fa8cd4c3fb6",
+    ),
+}));
+
+import { AgentRunWorkspace } from "./AgentRunWorkspace";
+
+function currentStatus(): AutomationEditorStatus {
+  const state = useEditorStore.getState();
+  return automationEditorStatus({
+    activeTool: state.activeTool,
+    backgroundColor: state.backgroundColor,
+    builtInRecipeCount: 0,
+    compareEffectsEnabled: state.compareEffectsEnabled,
+    compareEffectsPeek: state.compareEffectsPeek,
+    compareEffectsSplit: state.compareEffectsSplit,
+    customRecipeCount: 0,
+    dirty: state.dirty,
+    document: state.document,
+    experienceMode: state.experienceMode,
+    foregroundColor: state.foregroundColor,
+    history: state.history,
+    savedProjectName: state.savedProjectName,
+    showGuides: state.showGuides,
+    snapToGuides: state.snapToGuides,
+    viewport: state.viewport,
+  });
+}
+
+const PNG_DATA_URL =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL5HgAAAABJRU5ErkJggg==";
+const PNG_BYTES = Uint8Array.from(
+  atob(PNG_DATA_URL.slice("data:image/png;base64,".length)),
+  (character) => character.charCodeAt(0),
+);
+
+function canvasActions(): CanvasActions {
+  return {
+    renderPrecision: "uint8",
+    snapshotComposite: vi.fn(async () => ({
+      blob: new Blob([PNG_BYTES], { type: "image/png" }),
+      dataUrl: PNG_DATA_URL,
+      height: 1,
+      width: 1,
+    })),
+    withRevertedDocumentState: vi.fn(
+      async (run: (lease: unknown) => Promise<unknown>) => run({}),
+    ),
+  } as unknown as CanvasActions;
+}
+
+function CanvasHarness({
+  actions,
+  children,
+}: {
+  readonly actions: CanvasActions;
+  readonly children: ReactNode;
+}) {
+  const { setActions } = useCanvasActionsRegistry();
+  useEffect(() => {
+    setActions(actions);
+    return () => setActions(null);
+  }, [actions, setActions]);
+  return <>{children}</>;
+}
+
+function installDocument(): Document {
+  const document = createBlankDocument(32, 32, "Local Planner Run");
+  useEditorStore.getState().setDocument(document);
+  return document;
+}
+
+function renderWorkspace(
+  props: {
+    readonly historyStore?: Parameters<
+      typeof AgentRunWorkspace
+    >[0]["historyStore"];
+  } = {},
+) {
+  return render(
+    <TooltipProvider>
+      <CanvasActionsProvider>
+        <CanvasHarness actions={canvasActions()}>
+          <AgentRunWorkspace executionAvailable {...props} />
+        </CanvasHarness>
+      </CanvasActionsProvider>
+    </TooltipProvider>,
+  );
+}
+
+/**
+ * Local-tool executor double: bounded numeric reads answer the planner's
+ * observe step, and layer-property mutations commit a checked successor
+ * document exactly like the real executor contract.
+ */
+function installLocalToolExecution() {
+  localExecution.execute.mockImplementation(
+    async (input: {
+      readonly tool: string;
+      readonly onCheckedDocumentSuccessor: (successor: Document) => void;
+    }) => {
+      const state = useEditorStore.getState();
+      const document = state.document as Document;
+      if (input.tool === "gimpshop.inspect_image") {
+        return {
+          kind: "read",
+          revision: document.revision,
+          inspection: {
+            version: "agent-image-inspection-v1" as const,
+            scope: "document" as const,
+            sampleCount: 4096,
+            metrics: {
+              "alpha-coverage": { meanOpacity: 9000, nonTransparent: 9800 },
+            },
+            digest: "b".repeat(64),
+          },
+        };
+      }
+      const successor = { ...document, revision: document.revision + 1 };
+      const command = {
+        label: "Agent edit",
+        do: () => {
+          useEditorStore.setState({ document: successor });
+        },
+        undo: () => {
+          useEditorStore.setState({ document });
+        },
+      };
+      useEditorStore.setState({
+        document: successor,
+        history: {
+          ...state.history,
+          undoStack: [...state.history.undoStack, command],
+          redoStack: [],
+        },
+      });
+      input.onCheckedDocumentSuccessor(successor);
+      return {
+        checkpoint: {},
+        kind: "committed",
+        priorCheckpointConsumed: false,
+        rendererAvailable: true,
+        revisionAfter: successor.revision,
+        revisionBefore: document.revision,
+      };
+    },
+  );
+}
+
+async function typeGoalAndPrepare(
+  user: ReturnType<typeof userEvent.setup>,
+  goal: string,
+) {
+  await user.type(
+    screen.getByRole("textbox", { name: "Agent Run goal" }),
+    goal,
+  );
+  const prepare = screen.getByRole("button", {
+    name: "Prepare Exact Preview",
+  }) as HTMLButtonElement;
+  await waitFor(() => expect(prepare.disabled).toBe(false));
+  await user.click(prepare);
+  await user.click(
+    await screen.findByTestId("agent-run-interactive-s-consent"),
+  );
+}
+
+describe("Agent Run local planner wiring", () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  beforeEach(() => {
+    companion.getStatus.mockReset();
+    companion.requestTurn.mockReset();
+    localExecution.execute.mockReset();
+    previewCoordinator.create.mockReset();
+    companion.getStatus.mockResolvedValue({ ready: false });
+    useEditorStore.getState().setDocument(null);
+    window.gimpshopAutomation = { getStatus: currentStatus } as never;
+  });
+
+  it("defaults to the local planner when the companion is unavailable", async () => {
+    installDocument();
+    renderWorkspace();
+    const local = (await screen.findByTestId(
+      "agent-run-source-local-planner",
+    )) as HTMLInputElement;
+    await waitFor(() => expect(local.checked).toBe(true));
+    // The run affordances work with no companion connected.
+    expect(
+      screen.getByRole("button", { name: "Prepare Exact Preview" }),
+    ).toBeTruthy();
+  });
+
+  it("runs observe → act → review → complete entirely locally with honest consent, provenance, and receipts", async () => {
+    installDocument();
+    installLocalToolExecution();
+    const appended: unknown[] = [];
+    renderWorkspace({
+      historyStore: {
+        append: vi.fn(async (entry: unknown) => {
+          appended.push(entry);
+        }),
+        list: vi.fn(async () => []),
+        deleteEntry: vi.fn(async () => undefined),
+        clearAll: vi.fn(async () => undefined),
+      } as never,
+    });
+    const user = userEvent.setup();
+    await typeGoalAndPrepare(user, "Set the active layer opacity to 50%.");
+    // Local consent copy: nothing leaves the browser, no remote-content claim.
+    expect(
+      screen.getByText(/No network request is made and nothing is sent/),
+    ).toBeTruthy();
+    expect(screen.queryByText(/sends Google Gemini/)).toBeNull();
+    await user.click(
+      screen.getByRole("button", { name: /Ask Local Planner For A Proposal/ }),
+    );
+    // Turn 1 observes (bounded numeric read) and pauses at the identical
+    // review surface like any other proposal.
+    const approveObserve = await screen.findByRole(
+      "button",
+      { name: "Approve" },
+      { timeout: 4000 },
+    );
+    // Provenance: the local planner block is present and clearly labeled;
+    // the ADR 0009 "Agent says" model block never renders for a local turn.
+    const localBlock = screen.getByTestId("agent-run-local-planner-intent");
+    expect(localBlock.textContent).toContain(
+      "Local planner · generated on this device",
+    );
+    expect(localBlock.textContent).toContain("Nothing leaves the browser.");
+    expect(screen.queryByText("Agent says")).toBeNull();
+    await user.click(approveObserve);
+    await waitFor(() =>
+      expect(
+        localExecution.execute.mock.calls.some(
+          (call) =>
+            (call[0] as { tool: string }).tool === "gimpshop.inspect_image",
+        ),
+      ).toBe(true),
+    );
+    // Turn 2 proposes the one bounded mutation and pauses for review again.
+    const approveAct = await screen.findByRole(
+      "button",
+      { name: "Approve" },
+      { timeout: 4000 },
+    );
+    expect(
+      screen.getByTestId("agent-run-local-planner-intent").textContent,
+    ).toContain("proposing the one bounded edit");
+    expect(screen.queryByText("Agent says")).toBeNull();
+    await user.click(approveAct);
+    await waitFor(() =>
+      expect(
+        localExecution.execute.mock.calls.some(
+          (call) =>
+            (call[0] as { tool: string }).tool ===
+            "gimpshop.set_layer_properties",
+        ),
+      ).toBe(true),
+    );
+    await screen.findByRole("heading", { name: "Applied — Review Result" });
+    // Continue the paused run: fresh preview, fresh local review, then the
+    // planner verifies and completes.
+    if (!screen.queryByTestId("agent-run-interactive-s-consent")) {
+      const refresh = screen.getByRole("button", {
+        name: /Prepare Exact Preview|Refresh Exact Preview/,
+      }) as HTMLButtonElement;
+      await waitFor(() => expect(refresh.disabled).toBe(false));
+      await user.click(refresh);
+    }
+    await user.click(
+      await screen.findByTestId("agent-run-interactive-s-consent"),
+    );
+    const continueRun = screen.getByRole("button", {
+      name: /Review & Continue/,
+    }) as HTMLButtonElement;
+    await waitFor(() => expect(continueRun.disabled).toBe(false));
+    await user.click(continueRun);
+    // The planner's terminal `finish` proposal is reviewed like any other.
+    await user.click(
+      await screen.findByRole("button", { name: "Approve" }, { timeout: 4000 }),
+    );
+    // The run finishes with local completion copy and appends one history
+    // entry whose receipt names the local planner model and whose telemetry
+    // recorded zero provider requests and zero latency samples.
+    await waitFor(() => expect(appended.length).toBe(1), { timeout: 4000 });
+    const entry = appended[0] as {
+      readonly terminalStatus: string;
+      readonly receipt: { readonly model: string };
+      readonly telemetry: {
+        readonly provider: {
+          readonly requestCount: number;
+          readonly recentLatenciesMs: readonly number[];
+        };
+      };
+    };
+    expect(entry.terminalStatus).toBe("local-agent-completed");
+    expect(entry.receipt.model).toBe("agent-local-planner-v1");
+    expect(entry.telemetry.provider.requestCount).toBe(0);
+    expect(entry.telemetry.provider.recentLatenciesMs).toEqual([]);
+    // No provider dispatch of any kind happened.
+    expect(companion.requestTurn).not.toHaveBeenCalled();
+  });
+
+  it("finishes safely with coded local copy when the planner refuses a goal", async () => {
+    installDocument();
+    installLocalToolExecution();
+    renderWorkspace();
+    const user = userEvent.setup();
+    await typeGoalAndPrepare(user, "Make it pop somehow.");
+    await user.click(
+      screen.getByRole("button", { name: /Ask Local Planner For A Proposal/ }),
+    );
+    const notice = await screen.findByTestId(
+      "agent-run-local-planner-notice",
+      undefined,
+      { timeout: 4000 },
+    );
+    expect(notice.textContent).toContain(
+      "closed set of explicit non-destructive commands",
+    );
+    expect(localExecution.execute).not.toHaveBeenCalled();
+    expect(companion.requestTurn).not.toHaveBeenCalled();
+  });
+
+  it("invalidates the prepared preview and consent when the run source changes", async () => {
+    companion.getStatus.mockResolvedValue({ ready: true });
+    installDocument();
+    renderWorkspace();
+    const user = userEvent.setup();
+    const gemini = (await screen.findByTestId(
+      "agent-run-source-gemini",
+    )) as HTMLInputElement;
+    await waitFor(() => expect(gemini.checked).toBe(true));
+    await typeGoalAndPrepare(user, "Set the active layer opacity to 50%.");
+    // Remote copy is shown for the Gemini source.
+    expect(screen.getByText(/sends Google Gemini/)).toBeTruthy();
+    await user.click(screen.getByTestId("agent-run-source-local-planner"));
+    // The preview and consent from the Gemini segment are revoked; a fresh
+    // exact preview must be prepared under the local source's copy.
+    await waitFor(() =>
+      expect(
+        screen.queryByTestId("agent-run-interactive-s-consent"),
+      ).toBeNull(),
+    );
+    expect(
+      screen.queryByAltText("Exact reviewed Agent Run preview"),
+    ).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Prepare Exact Preview" }),
+    ).toBeTruthy();
+  });
+});
