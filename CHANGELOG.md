@@ -16,6 +16,9 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Added
 
+- **Scaled image clipboard copies** — File and Edit clipboard commands can now copy a flattened image or
+  cut selected raster pixels at 75%, 50%, or 25% output size. Native size remains the default for the
+  existing menu actions and keyboard shortcuts, and Cut Pixels scales only its clipboard PNG—not the edit.
 - **Color Erase blend mode** — layers can now remove matching colors with GIMP-faithful linear-RGB
   subtractive compositing while retaining other hues. The mode honors layer opacity, masks, and
   clipping coverage, persists in native `.gimpshop` projects, and exports to OpenRaster or PSD as

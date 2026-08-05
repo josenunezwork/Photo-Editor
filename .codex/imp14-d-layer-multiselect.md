@@ -25,6 +25,18 @@ Add a scale to both copy paths. Keep it small:
   AGENTS.md copy conventions (sentence case, standalone toast ends with a period — match the
   surrounding strings rather than inventing a style).
 
+> **DEVIATION (implementation, 2026-08-04):** The scaled-target preflight can replace the
+> clipboard action's source-sized guard, but it cannot make a source that exceeds the existing
+> RGBA8 safety cap succeed end to end as the planning premise implied. Both current compositor
+> paths first allocate a full-source CPU readback (`Compositor.readCompositePixelsSrgb` and
+> `readLayerPixelsSrgb` through `CompositorReadback.readTextureSrgb`), and `encodePixelsToBlob`
+> then validates and constructs a source-sized `ImageData`/canvas before applying its scale.
+> Lane D therefore validates the exact rounded clipboard target and passes the requested scale
+> for every supported source readback, while over-cap sources continue to fail safely. Removing
+> that source limit would require new export-quality bounded GPU readback APIs for both the
+> composite and raw selected-layer semantics, crossing Lane D's file ownership; it is reported
+> rather than silently approximated with the existing scopes-sampling path.
+
 ## Chunk D1 — Layers-panel multi-select
 
 **Today:** selection is a single `activeLayerId` in `editorStore` (`LayersPanel.tsx:756, 814,

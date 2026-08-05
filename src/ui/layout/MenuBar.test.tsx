@@ -3,6 +3,13 @@ import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+const canvasActionsMock = vi.hoisted(() => ({
+  current: null as null | {
+    copyCompositeToClipboard: (scale?: number) => Promise<void>;
+    cutPixelsToClipboard: (scale?: number) => Promise<void>;
+  },
+}));
+
 type TestDropdownItem = {
   children?: TestDropdownItem[];
   commandId?: string;
@@ -41,7 +48,7 @@ vi.mock('@/ui/primitives', async (importOriginal) => ({
   Dropdown: TestDropdown,
   Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
-vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useCanvasActions: () => null }));
+vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useCanvasActions: () => canvasActionsMock.current }));
 vi.mock('@/ui/automation/EditorCommandRegistry', () => ({
   useEditorCommandRegistry: () => ({
     clearCommands: vi.fn(),
@@ -67,10 +74,43 @@ vi.mock('@/ui/dialogs/SelectionAdjustDialog', () => ({ SelectionAdjustDialog: ()
 
 import { MenuBar } from './MenuBar';
 import { AUTOMATION_PANEL_COMMAND_EVENT } from '@/lib/panelDock';
+import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 
 afterEach(() => {
+  canvasActionsMock.current = null;
   cleanup();
+  vi.clearAllMocks();
+});
+
+describe('image clipboard scale commands', () => {
+  it('keeps native copy and cut as the defaults and routes each scale to both clipboard paths', async () => {
+    const copyCompositeToClipboard = vi.fn(async (_scale?: number) => undefined);
+    const cutPixelsToClipboard = vi.fn(async (_scale?: number) => undefined);
+    canvasActionsMock.current = { copyCompositeToClipboard, cutPixelsToClipboard };
+    useEditorStore.setState({
+      document: createBlankDocument(64, 48, 'Clipboard scale'),
+      hubOpen: false,
+    });
+    const user = userEvent.setup();
+    render(<MenuBar />);
+
+    await user.click(screen.getByRole('button', { name: 'Copy to Clipboard' }));
+    await user.click(screen.getByRole('button', { name: 'Copy to Clipboard at 75%' }));
+    await user.click(screen.getByRole('button', { name: 'Copy Composite at 50%' }));
+    await user.click(screen.getByRole('button', { name: 'Cut Pixels' }));
+    await user.click(screen.getByRole('button', { name: 'Cut Pixels at 25%' }));
+
+    expect(copyCompositeToClipboard.mock.calls).toEqual([
+      [],
+      [0.75],
+      [0.5],
+    ]);
+    expect(cutPixelsToClipboard.mock.calls).toEqual([
+      [],
+      [0.25],
+    ]);
+  });
 });
 
 describe('Agent Run menu behavior', () => {
