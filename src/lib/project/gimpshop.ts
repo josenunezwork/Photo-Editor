@@ -8,6 +8,7 @@ import type { Guide } from '@/model/Guide';
 import type { AdjustmentNode, AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
 import { ADJUSTMENT_SCOPES, LAYER_COLOR_LABELS, createId, type AdjustmentScope, type Layer, type LayerColorLabel, type LayerStyle, type LayerStyleType, type TextContent } from '@/model/Layer';
 import { normalizeLayerClipping } from '@/model/LayerClipping';
+import { validateVectorContent } from '@/model/VectorContent';
 import type { SelectionBounds } from '@/model/Selection';
 import type { BlendMode, LayerType, Point, Size } from '@/model/types';
 import type { Viewport } from '@/model/EditorValueTypes';
@@ -418,6 +419,11 @@ function parseLayerManifest(value: unknown): GimpshopLayerManifest {
     effects: parseEffects(record.effects),
     styles: parseLayerStyles(record.styles),
     text: parseTextContent(record.text),
+    // Additive optional field, parsed with a default of "absent" and NO version
+    // bump (the `quad` precedent above). Malformed vector content is dropped
+    // whole rather than repaired, so the layer keeps its persisted pixels and
+    // simply stops being live-editable.
+    vector: validateVectorContent(record.vector) ?? undefined,
     parentId: nullableString(record.parentId),
     clipToBelow: booleanValue(record.clipToBelow, false),
     adjustmentScope: parseAdjustmentScope(record.adjustmentScope),

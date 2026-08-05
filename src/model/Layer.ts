@@ -1,5 +1,6 @@
 import type { AdjustmentNode } from './AdjustmentNode';
 import type { BlendMode, LayerType, Point, Size } from './types';
+import type { VectorContent } from './VectorContent';
 
 export interface TextContent {
   content: string;
@@ -100,6 +101,13 @@ export interface Layer {
   effects: AdjustmentNode[];
   styles: LayerStyle[];
   text?: TextContent;
+  /**
+   * Live vector geometry for a shape/path layer. Present only on raster-family
+   * layers, exactly like `text`: the layer stays `type: 'raster'` and its pixels
+   * are re-rasterized from this sidecar on every committed edit. Clearing it
+   * ("rasterize") detaches the geometry and keeps the pixels.
+   */
+  vector?: VectorContent;
   parentId: string | null;
   /** Clips this layer to the alpha of the nearest unclipped sibling below it. */
   clipToBelow: boolean;

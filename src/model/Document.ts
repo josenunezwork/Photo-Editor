@@ -232,6 +232,10 @@ function layerTypeSearchText(layer: Layer): string {
     return 'text type typography font';
   }
 
+  if (layer.vector) {
+    return 'vector shape path bezier';
+  }
+
   if (layer.type === 'group') {
     return 'group folder stack container';
   }

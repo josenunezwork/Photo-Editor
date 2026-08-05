@@ -751,6 +751,10 @@ async function serializeExportLayer(
     addWarning(context.warnings, 'editable-text-rasterized', `Editable text layer "${layer.name}" is exported as raster pixels.`, 'lossy', layer.id);
   }
 
+  if (layer.vector) {
+    addWarning(context.warnings, 'vector-rasterized-on-export', `Vector layer "${layer.name}" is exported as raster pixels; its editable paths are omitted.`, 'lossy', layer.id);
+  }
+
   return [
     `${indent}<layer name="${escapeXml(layer.name)}" src="${path}" x="${x.toString()}" y="${y.toString()}" opacity="${formatNumber(opacity)}" visibility="${visibility}" composite-op="${compositeOp}" />`,
   ];
