@@ -166,7 +166,8 @@ describe('Select ▸ Color Range', () => {
     });
 
     expect(sampleMergedPixels).toHaveBeenCalledTimes(1);
-    const previewed = previewSelectionOverlay.mock.calls.at(-1)?.[0] as { bounds: unknown } | null;
+    const previewCalls = previewSelectionOverlay.mock.calls;
+    const previewed = previewCalls[previewCalls.length - 1]?.[0] as { bounds: unknown } | null;
     expect(previewed).not.toBeNull();
     expect(previewed?.bounds).toEqual({ h: 8, w: 8, x: 0, y: 0 });
     expect(useEditorStore.getState().document?.selection).toBeNull();
@@ -204,8 +205,10 @@ describe('Select ▸ Color Range', () => {
 
     const selection = useEditorStore.getState().document?.selection;
     expect(selection?.bounds).toEqual({ h: 8, w: 8, x: 0, y: 0 });
-    expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe('Color range select');
-    expect(previewSelectionOverlay.mock.calls.at(-1)?.[0]).toBeNull();
+    const undoStack = useEditorStore.getState().history.undoStack;
+    expect(undoStack[undoStack.length - 1]?.label).toBe('Color range select');
+    const clearCalls = previewSelectionOverlay.mock.calls;
+    expect(clearCalls[clearCalls.length - 1]?.[0]).toBeNull();
 
     await act(async () => {
       useEditorStore.getState().undo();
