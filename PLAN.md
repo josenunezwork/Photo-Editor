@@ -5668,7 +5668,7 @@ occupants are code that never runs on the screen the app actually boots to.
 **Ordering:** A ∥ C, then B (rebased on A — both touch `AppShell.tsx`, A owns its import/provider
 region and `vite.config.ts`, B owns its render body), then D.
 
-## IMP14 — Feature-backlog round (planned 2026-08-04)  🔵 (A ✅ · B ✅ · C 🔵 · D ⬜ · E ⬜)
+## IMP14 — Feature-backlog round (planned 2026-08-04)  🔵 (A ✅ · B ✅ · C ✅ · D 🔵 · E ⬜)
 
 **Trigger:** owner asked to plan the whole standing feature backlog, and authorized amending the
 no-WASM guardrail "if it improves the project".
@@ -5721,11 +5721,19 @@ amendment is not read as an opening: porting existing CPU ops to WASM.
   `ToolOptionsBar.tsx`). The preview's risk is perf (flood fill on hover: trailing rAF, in-flight
   skip, measured worst case at 4000×3000) and model purity (presentation only — never touches
   `document.selection` or history).
-- 🔵 **C — `imp14-c-color-erase.md`.** Fully isolated. Writes the missing `GIMP_ALGORITHMS.md`
+- ✅ **C — `imp14-c-color-erase.md`** (2026-08-04, commits `365d18e`/`12b70ad`). Formula section
+  landed first (linear straight-alpha, ε=1e-6 clamp, all degenerate cases, sourced from GIMP's
+  colorerase blend + subtractive compositor); one Default-only `BLEND_F.COLOR_ERASE` entry, early
+  family-independent shader branch; interchange verified lossy-with-warning (ORA
+  `blend-mode-fallback`, PSD exported-Normal) with regression tests; counts synced to 61 modes
+  (40+21) everywhere `check-docs` asserts. Permanent WebGL canary
+  (`color-erase.editor-canary.spec.ts`) proves color/transparency/mask/opacity in-browser —
+  re-run green by the orchestrator alongside typecheck/build/82 blend+interchange tests/docs.
+  Fully isolated. Writes the missing `GIMP_ALGORITHMS.md`
   formula section **first**, then one family-independent registry entry + shader branch modelled
   on `erase` (no legacy twin). Dropdown, `.gimpshop`, and interchange mapping derive from the
   registry; the "exported as Normal" warning path must cover it.
-- ⬜ **D — `imp14-d-layer-multiselect.md`.** The round's largest. D2 (clipboard scale) first as an
+- 🔵 **D — `imp14-d-layer-multiselect.md`.** The round's largest. D2 (clipboard scale) first as an
   early verified landing, then D1 multi-select. `activeLayerId` stays and remains a member of the
   new selection set; the load-bearing requirement is **one undo step per user action**, which is
   why this item sat in the backlog. Set normalization for groups/clipping runs, per-command
