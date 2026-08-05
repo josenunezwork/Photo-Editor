@@ -3804,6 +3804,7 @@ export function MenuBar() {
           <ExportDialog
             activeLayerExportable={Boolean(activeLayer && activeLayer.type !== 'adjustment')}
             activeLayerName={activeLayer?.name ?? null}
+            documentDpi={document?.dpi ?? null}
             documentId={document?.id ?? null}
             documentRevision={document?.revision ?? null}
             documentName={document?.name ?? null}

@@ -107,6 +107,7 @@ function availableExportScope(
 interface ExportDialogProps {
   activeLayerExportable: boolean;
   activeLayerName: string | null;
+  documentDpi: number | null;
   documentId: string | null;
   documentRevision: number | null;
   documentName: string | null;
@@ -163,6 +164,7 @@ const INITIAL_EXPORT_PREVIEW_STATE: ExportPreviewState = {
 export function ExportDialog({
   activeLayerExportable,
   activeLayerName,
+  documentDpi,
   documentId,
   documentRevision,
   documentName,
@@ -411,6 +413,10 @@ export function ExportDialog({
                   matte: backgroundForFormat === 'black' ? [0, 0, 0] : [255, 255, 255],
                   ...(metadataForFormat ? { metadata: metadataForFormat } : {}),
                   quality: exportQuality,
+                  // Density changes the encoded size (PDF page box, TIFF tags,
+                  // the embedded profile), so the estimate must use the same
+                  // value the real export will write.
+                  resolution: documentDpi ?? undefined,
                   scale: activeTarget.scale,
                 });
                 byteSize = encoded.size;
@@ -458,6 +464,7 @@ export function ExportDialog({
     actions,
     activeTarget.scale,
     backgroundForFormat,
+    documentDpi,
     documentHeight,
     documentId,
     documentRevision,
