@@ -64,7 +64,14 @@ interface RegionFillConfig {
   cap: number;
 }
 
-type RegionFillResult = { output: Uint8Array } | { skip: { message: string; tone: ToastTone } };
+type RegionFillResult =
+  /**
+   * `rect` is the exact bounding box (layer pixel space) of the selected pixels
+   * the fill may have rewritten; every texel outside it is byte-identical to
+   * `sourcePixels`. Callers use it to scope the upload and the retained history.
+   */
+  | { output: Uint8Array; rect: { x: number; y: number; w: number; h: number } }
+  | { skip: { message: string; tone: ToastTone } };
 
 /**
  * Shared selection-fill core for Content-Aware Fill (PatchMatch) and Smooth Fill
@@ -201,7 +208,10 @@ export function fillSelectionRegion(
       output[di + 2] = filledRegion.data[si + 2];
     }
   }
-  return { output };
+  return {
+    output,
+    rect: { x: selectedX0, y: selectedY0, w: selectedWidth, h: selectedHeight },
+  };
 }
 
 export function samplePixels(pixels: ReadbackPixels, x: number, y: number, sampleSize: number): RgbaColor | null {

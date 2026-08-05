@@ -96,7 +96,7 @@ import {
 import { ProjectHub } from '@/ui/hub/ProjectHub';
 import { ProjectsSection } from '@/ui/hub/ProjectsSection';
 import { CloseDocumentDialog, type CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
-import { commandPublishedForDocument, normalizeLayerOperationIds, useEditorStore, type DocumentCommitWitness, type DocumentIsolationToken, type DocumentTransitionToken, type LayerResourceBridge, type LayerThumbnail } from '@/state/editorStore';
+import { commandPublishedForDocument, normalizeLayerOperationIds, useEditorStore, type CompletedResourceCommandOptions, type DocumentCommitWitness, type DocumentIsolationToken, type DocumentTransitionToken, type LayerResourceBridge, type LayerThumbnail } from '@/state/editorStore';
 import { activeTabSavepointMatches, useDocumentTabsStore } from '@/state/documentTabsStore';
 import type { PickedColorReadout } from '@/model/EditorValueTypes';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -244,6 +244,15 @@ import {
   type RegionFillConfig,
   type RegionFillFn,
 } from './pixelOps/coverage';
+import {
+  coverageBytesDirtyRect,
+  fullLayerHistoryBytes,
+  imagePixelsRegion,
+  planRegionTileHistory,
+  type PixelRegionRect,
+  type RegionTileDiff,
+  type RegionTileHistoryPlan,
+} from './pixelOps/regionTileHistory';
 
 // The immersive cull lightbox is a full-bleed sibling of ProjectHub (gated on
 // `hubOpen && cullRequest`), NOT a child of ProjectDetail. It pulls in the
@@ -1705,6 +1714,62 @@ export function CanvasView() {
   const commitDocumentChange = useEditorStore((state) => state.commitDocumentChange);
   const commitCompletedResourceCommand = useEditorStore((state) => state.commitCompletedResourceCommand);
   const commitCompletedDocumentResourceCommand = useEditorStore((state) => state.commitCompletedDocumentResourceCommand);
+  /**
+   * Builds the retained tile pair for a completed region edit on a raster layer.
+   * `unavailable` means the caller keeps its full-layer snapshot command.
+   */
+  const planLayerTileHistory = useCallback(
+    (layerId: string, backupId: string, rect: PixelRegionRect | null, width: number, height: number): RegionTileHistoryPlan => {
+      const bridge = useEditorStore.getState().resourceBridge;
+      const capture = bridge?.captureDrawableTiles;
+
+      if (!capture || !bridge?.restoreDrawableTilesChecked) {
+        return { status: 'unavailable' };
+      }
+
+      return planRegionTileHistory(
+        { captureTiles: (sourceId, rects) => capture(layerId, 'layer', sourceId, rects) },
+        backupId,
+        layerId,
+        rect,
+        width,
+        height,
+      );
+    },
+    [],
+  );
+  /**
+   * Publishes a completed raster edit as a checked tile-pair command — no GPU
+   * snapshot is retained, and the typed arrays are released when the command
+   * permanently leaves history.
+   */
+  const commitLayerTileCommand = useCallback(
+    (label: string, layerId: string, diff: RegionTileDiff, options?: CompletedResourceCommandOptions) => {
+      let retainedBefore = diff.before;
+      let retainedAfter = diff.after;
+      const restoreChecked = (desired: typeof retainedBefore, expectedCurrent: typeof retainedBefore) => {
+        const liveBridge = useEditorStore.getState().resourceBridge;
+        if (!liveBridge?.restoreDrawableTilesChecked) throw new Error('Checked raster tile restore is unavailable.');
+        liveBridge.restoreDrawableTilesChecked(layerId, 'layer', desired, expectedCurrent);
+      };
+
+      return commitCompletedResourceCommand(
+        label,
+        () => restoreChecked(retainedAfter, retainedBefore),
+        () => restoreChecked(retainedBefore, retainedAfter),
+        undefined,
+        diff.bytes,
+        {
+          ...options,
+          disposeRetainedSnapshots: () => {
+            retainedBefore = [];
+            retainedAfter = [];
+          },
+        },
+      );
+    },
+    [commitCompletedResourceCommand],
+  );
   const [dragActive, setDragActive] = useState(false);
   const [zoomDraft, setZoomDraft] = useState<string | null>(null);
   const [zoomReadout, setZoomReadout] = useState<number | null>(null);
@@ -4664,39 +4729,45 @@ export function CanvasView() {
       await copyImageBlobToClipboard(blob);
 
       const backupId = createId('cut-backup');
-      const finalId = createId('cut-final');
       const sourceSize = layerSourceSize(layer);
+      const eraseCoverage = eraseCoverageForTarget({
+        layer,
+        kind: 'layer',
+        width: sourceSize.w,
+        height: sourceSize.h,
+        offset: layer.offset,
+      }, currentDocument.selection);
       resourceBridge.copyLayer(layer.id, backupId);
-      resourceBridge.applyCoverage(
-        layer.id,
-        'layer',
-        sourceSize.w,
-        sourceSize.h,
-        eraseCoverageForTarget({
-          layer,
-          kind: 'layer',
-          width: sourceSize.w,
-          height: sourceSize.h,
-          offset: layer.offset,
-        }, currentDocument.selection),
-        [0, 0, 0, 0],
-        1,
-        true,
-      );
+      resourceBridge.applyCoverage(layer.id, 'layer', sourceSize.w, sourceSize.h, eraseCoverage, [0, 0, 0, 0], 1, true);
       dirtyRef.current = true;
-      resourceBridge.copyLayer(layer.id, finalId);
-      commitCompletedResourceCommand(
-        'Cut pixels',
-        () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, layer.id),
-        () => useEditorStore.getState().resourceBridge?.restoreLayer(backupId, layer.id),
-        [finalId, backupId],
-        sourceSize.w * sourceSize.h * 8 * 2,
-      );
+      // Erasing is a float coverage pass over the live RGBA16F layer, so texels
+      // outside the selection are untouched and the selection's tile pair fully
+      // describes the edit.
+      const erasedRect = coverageBytesDirtyRect(eraseCoverage, sourceSize.w, sourceSize.h);
+      const plan = planLayerTileHistory(layer.id, backupId, erasedRect, sourceSize.w, sourceSize.h);
+
+      if (plan.status === 'tiles') {
+        commitLayerTileCommand('Cut pixels', layer.id, plan.diff);
+        resourceBridge.disposeBackup(backupId);
+      } else {
+        // A byte-identical erase keeps the existing full-layer command so the
+        // cut still publishes exactly one history state.
+        const finalId = createId('cut-final');
+        resourceBridge.copyLayer(layer.id, finalId);
+        commitCompletedResourceCommand(
+          'Cut pixels',
+          () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, layer.id),
+          () => useEditorStore.getState().resourceBridge?.restoreLayer(backupId, layer.id),
+          [finalId, backupId],
+          fullLayerHistoryBytes(sourceSize.w, sourceSize.h),
+        );
+      }
+
       showToast(clipboardImageSuccessMessage('cut-pixels', scale), 'success');
     } catch (error) {
       showToast(errorMessage(error, 'Cut failed.'), 'error');
     }
-  }, [commitCompletedResourceCommand, showToast]);
+  }, [commitCompletedResourceCommand, commitLayerTileCommand, planLayerTileHistory, showToast]);
 
   // Heavy CPU ops (seam-carve, inpaint, dehaze, CLAHE, …) block the main thread,
   // so a spinner shown right before them would never paint. deferHeavyWork sets the
@@ -4823,19 +4894,50 @@ export function CanvasView() {
         }
 
         const backupId = createId('fill-backup');
-        const finalId = createId('fill-final');
+        const isolation = options?.mutationAuthority ? { isolationToken: options.mutationAuthority.isolationToken } : undefined;
         resourceBridge.copyLayer(layer.id, backupId);
-        compositor.uploadPixelsToLayer(layer.id, sourcePixels.width, sourcePixels.height, result.output);
+        // Prefer the scissored region upload: rewriting the whole layer from an
+        // 8-bit buffer requantises every texel outside the selection, which both
+        // loses precision and would make a selection-scoped tile diff wrong.
+        const regionUploaded = resourceBridge.applyImageRegion?.(
+          layer.id,
+          'layer',
+          backupId,
+          sourcePixels.width,
+          sourcePixels.height,
+          result.rect,
+          imagePixelsRegion(result.output, sourcePixels.width, result.rect),
+          1,
+          true,
+        ) === true;
+
+        if (!regionUploaded) {
+          compositor.uploadPixelsToLayer(layer.id, sourcePixels.width, sourcePixels.height, result.output);
+        }
+
         dirtyRef.current = true;
-        resourceBridge.copyLayer(layer.id, finalId);
-        commitCompletedResourceCommand(
-          label,
-          () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, layer.id),
-          () => useEditorStore.getState().resourceBridge?.restoreLayer(backupId, layer.id),
-          [finalId, backupId],
-          sourcePixels.width * sourcePixels.height * 8 * 2,
-          options?.mutationAuthority ? { isolationToken: options.mutationAuthority.isolationToken } : undefined,
-        );
+        const plan = regionUploaded
+          ? planLayerTileHistory(layer.id, backupId, result.rect, sourcePixels.width, sourcePixels.height)
+          : ({ status: 'unavailable' } as const);
+
+        if (plan.status === 'tiles') {
+          commitLayerTileCommand(label, layer.id, plan.diff, isolation);
+          resourceBridge.disposeBackup(backupId);
+        } else {
+          // A byte-identical result keeps the existing full-layer command so the
+          // action still publishes exactly one history state and commit witness.
+          const finalId = createId('fill-final');
+          resourceBridge.copyLayer(layer.id, finalId);
+          commitCompletedResourceCommand(
+            label,
+            () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, layer.id),
+            () => useEditorStore.getState().resourceBridge?.restoreLayer(backupId, layer.id),
+            [finalId, backupId],
+            fullLayerHistoryBytes(sourcePixels.width, sourcePixels.height),
+            isolation,
+          );
+        }
+
         showToast(messages.success, 'success');
       });
 
@@ -4843,7 +4945,7 @@ export function CanvasView() {
         ? canvasActionNoOp(noOpReason, revisionBefore)
         : canvasActionApplied(label, revisionBefore);
     },
-    [commitCompletedResourceCommand, deferHeavyWork, showToast],
+    [commitCompletedResourceCommand, commitLayerTileCommand, deferHeavyWork, planLayerTileHistory, showToast],
   );
 
   const contentAwareFill = useCallback((options?: CanvasMutationOptions) => {
@@ -4992,7 +5094,7 @@ export function CanvasView() {
               () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, currentLayer.id),
               () => useEditorStore.getState().resourceBridge?.restoreLayer(backupId, currentLayer.id),
               [finalId, backupId],
-              sourcePixels.width * sourcePixels.height * 8 * 2,
+              fullLayerHistoryBytes(sourcePixels.width, sourcePixels.height),
               isolation?.lease === snapshot.lease ? { isolationToken: isolation.token } : undefined,
             );
           },
@@ -5138,7 +5240,7 @@ export function CanvasView() {
               () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, currentLayer.id),
               () => useEditorStore.getState().resourceBridge?.restoreLayer(backupId, currentLayer.id),
               [finalId, backupId],
-              sourcePixels.width * sourcePixels.height * 8 * 2,
+              fullLayerHistoryBytes(sourcePixels.width, sourcePixels.height),
               isolation?.lease === snapshot.lease ? { isolationToken: isolation.token } : undefined,
             );
           },
@@ -5268,7 +5370,7 @@ export function CanvasView() {
               'Regional Blur',
               () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, currentLayer.id),
               () => useEditorStore.getState().resourceBridge?.restoreLayer(backupId, currentLayer.id),
-              [finalId, backupId], sourcePixels.width * sourcePixels.height * 8 * 2,
+              [finalId, backupId], fullLayerHistoryBytes(sourcePixels.width, sourcePixels.height),
               isolation?.lease === snapshot.lease ? { isolationToken: isolation.token } : undefined,
             );
           },
@@ -5415,7 +5517,7 @@ export function CanvasView() {
               () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, layer.id),
               () => useEditorStore.getState().resourceBridge?.restoreLayer(backupId, layer.id),
               [finalId, backupId],
-              sourcePixels.width * sourcePixels.height * 8 * 2,
+              fullLayerHistoryBytes(sourcePixels.width, sourcePixels.height),
               options?.mutationAuthority ? { isolationToken: options.mutationAuthority.isolationToken } : undefined,
             ),
           });
@@ -5520,7 +5622,7 @@ export function CanvasView() {
       () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, layer.id),
       () => useEditorStore.getState().resourceBridge?.restoreLayer(backupId, layer.id),
       [finalId, backupId],
-      targetPixels.width * targetPixels.height * 8 * 2,
+      fullLayerHistoryBytes(targetPixels.width, targetPixels.height),
       options?.mutationAuthority ? { isolationToken: options.mutationAuthority.isolationToken } : undefined,
     );
     showToast(`Matched colour to ${reference.name}`, 'success');
