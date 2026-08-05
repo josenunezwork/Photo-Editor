@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { PixelBuffer } from '@/lib/export/encode';
+import { uint8ArrayToArrayBuffer, type PixelBuffer } from '@/lib/export/encode';
 
 import type { LibraryDocumentRef } from './types';
 import { MAX_LIBRARY_THUMBNAIL_BYTES } from './libraryDb';
@@ -352,5 +352,52 @@ describe('ingestSummaryToast', () => {
     );
     // Three files skipped, one distinct reason → no ellipsis tail.
     expect(result).toBe('Added 0 · Skipped 3 (unsupported file type)');
+  });
+});
+
+describe('EXIF capture metadata', () => {
+  /**
+   * The smallest possible JPEG carrying a readable EXIF block: a big-endian
+   * (`MM`) TIFF stream whose IFD0 holds one inline ASCII `Make` entry. Hand-rolled
+   * here rather than imported so this test exercises the real parser through the
+   * real ingest path — `captureMetadata.test.ts` owns the exhaustive fixtures.
+   */
+  function jpegWithMake(): Uint8Array {
+    const tiff = [
+      0x4d, 0x4d, 0x00, 0x2a, 0x00, 0x00, 0x00, 0x08, // MM, magic 42, IFD0 @ 8
+      0x00, 0x01, //                                     one entry
+      0x01, 0x0f, 0x00, 0x02, 0x00, 0x00, 0x00, 0x02, // tag Make, ASCII, count 2
+      0x58, 0x00, 0x00, 0x00, //                         inline value "X\0"
+      0x00, 0x00, 0x00, 0x00, //                         no IFD1
+    ];
+    const length = 2 + 6 + tiff.length;
+    return Uint8Array.from([
+      0xff, 0xd8,
+      0xff, 0xe1, (length >> 8) & 0xff, length & 0xff,
+      0x45, 0x78, 0x69, 0x66, 0x00, 0x00,
+      ...tiff,
+      0xff, 0xd9,
+    ]);
+  }
+
+  it('attaches capture metadata read from an ingested photo', async () => {
+    openImageFileMock.mockResolvedValue({ width: 192, height: 128, originalWidth: 1920, originalHeight: 1280 } as never);
+    const { deps, refs } = captureRefs();
+    const file = new File([uint8ArrayToArrayBuffer(jpegWithMake())], 'shoot-001.jpg', { type: 'image/jpeg' });
+
+    await ingestFilesToProject([{ file, handle: fakeHandle }], 'p1', deps);
+
+    expect(refs).toHaveLength(1);
+    expect(refs[0]?.capture).toEqual({ make: 'X' });
+  });
+
+  it('omits the field entirely when the photo carries no readable EXIF', async () => {
+    openImageFileMock.mockResolvedValue({ width: 192, height: 128, originalWidth: 1920, originalHeight: 1280 } as never);
+    const { deps, refs } = captureRefs();
+
+    await ingestFilesToProject([{ file: makeFile('plain.png'), handle: fakeHandle }], 'p1', deps);
+
+    expect(refs).toHaveLength(1);
+    expect(refs[0]).not.toHaveProperty('capture');
   });
 });
