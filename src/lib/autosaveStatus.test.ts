@@ -1,0 +1,148 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import {
+  autosaveProtectionMeta,
+  autosaveProtectionSnapshot,
+  forgetAutosaveTab,
+  protectionCodeForSaveStatus,
+  reportAutosaveOutcome,
+  resetAutosaveProtection,
+  subscribeAutosaveProtection,
+} from '@/lib/autosaveStatus';
+import { clearDiagnostics, getDiagnostics } from '@/lib/errorLog';
+
+beforeEach(() => {
+  resetAutosaveProtection();
+  clearDiagnostics();
+});
+
+afterEach(() => {
+  resetAutosaveProtection();
+  clearDiagnostics();
+});
+
+describe('protectionCodeForSaveStatus', () => {
+  it('maps a landed checkpoint to protected', () => {
+    expect(protectionCodeForSaveStatus('saved')).toBe('protected');
+    expect(protectionCodeForSaveStatus('unchanged')).toBe('protected');
+  });
+
+  it('passes the four failure codes straight through', () => {
+    expect(protectionCodeForSaveStatus('failed')).toBe('failed');
+    expect(protectionCodeForSaveStatus('limit')).toBe('limit');
+    expect(protectionCodeForSaveStatus('quota')).toBe('quota');
+    expect(protectionCodeForSaveStatus('unavailable')).toBe('unavailable');
+  });
+
+  it('treats a superseded write as no information', () => {
+    expect(protectionCodeForSaveStatus('superseded')).toBeNull();
+  });
+});
+
+describe('autosave protection store', () => {
+  it('starts protected', () => {
+    expect(autosaveProtectionSnapshot()).toEqual({ code: 'protected', tabCount: 0 });
+    expect(autosaveProtectionMeta(autosaveProtectionSnapshot())).toBeNull();
+  });
+
+  it('surfaces a failure and recovers when the next checkpoint lands', () => {
+    reportAutosaveOutcome('tab-1', 'quota');
+    expect(autosaveProtectionSnapshot()).toEqual({ code: 'quota', tabCount: 1 });
+
+    reportAutosaveOutcome('tab-1', 'saved');
+    expect(autosaveProtectionSnapshot()).toEqual({ code: 'protected', tabCount: 0 });
+  });
+
+  it('does not let a superseded write clear a live failure', () => {
+    reportAutosaveOutcome('tab-1', 'failed');
+    reportAutosaveOutcome('tab-1', 'superseded');
+    expect(autosaveProtectionSnapshot().code).toBe('failed');
+  });
+
+  it('reports the worst code across tabs', () => {
+    reportAutosaveOutcome('tab-1', 'failed');
+    reportAutosaveOutcome('tab-2', 'limit');
+    reportAutosaveOutcome('tab-3', 'unavailable');
+    expect(autosaveProtectionSnapshot()).toEqual({ code: 'unavailable', tabCount: 1 });
+
+    reportAutosaveOutcome('tab-3', 'saved');
+    expect(autosaveProtectionSnapshot()).toEqual({ code: 'limit', tabCount: 1 });
+  });
+
+  it('counts every tab sharing the worst code', () => {
+    reportAutosaveOutcome('tab-1', 'quota');
+    reportAutosaveOutcome('tab-2', 'quota');
+    expect(autosaveProtectionSnapshot()).toEqual({ code: 'quota', tabCount: 2 });
+  });
+
+  it('forgets a tab that went clean or closed', () => {
+    reportAutosaveOutcome('tab-1', 'limit');
+    forgetAutosaveTab('tab-1');
+    expect(autosaveProtectionSnapshot().code).toBe('protected');
+  });
+
+  it('returns a stable snapshot object while nothing changes', () => {
+    reportAutosaveOutcome('tab-1', 'failed');
+    const first = autosaveProtectionSnapshot();
+    reportAutosaveOutcome('tab-1', 'failed');
+    // useSyncExternalStore re-renders forever if the getter allocates per call.
+    expect(autosaveProtectionSnapshot()).toBe(first);
+  });
+
+  it('notifies subscribers only on a real transition', () => {
+    let notifications = 0;
+    const unsubscribe = subscribeAutosaveProtection(() => { notifications += 1; });
+
+    reportAutosaveOutcome('tab-1', 'failed');
+    reportAutosaveOutcome('tab-1', 'failed');
+    reportAutosaveOutcome('tab-1', 'failed');
+    expect(notifications).toBe(1);
+
+    reportAutosaveOutcome('tab-1', 'saved');
+    expect(notifications).toBe(2);
+
+    unsubscribe();
+    reportAutosaveOutcome('tab-1', 'quota');
+    expect(notifications).toBe(2);
+  });
+
+  it('records one diagnostic per transition, never per checkpoint', () => {
+    reportAutosaveOutcome('tab-1', 'quota');
+    reportAutosaveOutcome('tab-1', 'quota');
+    reportAutosaveOutcome('tab-1', 'quota');
+    expect(getDiagnostics()).toHaveLength(1);
+
+    reportAutosaveOutcome('tab-1', 'saved');
+    expect(getDiagnostics()).toHaveLength(2);
+  });
+
+  it('does not record a diagnostic for a first-ever healthy checkpoint', () => {
+    reportAutosaveOutcome('tab-1', 'saved');
+    expect(getDiagnostics()).toHaveLength(0);
+  });
+
+  it('keeps document identity out of the diagnostic ring buffer', () => {
+    reportAutosaveOutcome('tab-with-a-revealing-id', 'limit');
+    const [entry] = getDiagnostics();
+    expect(entry?.message).not.toContain('tab-with-a-revealing-id');
+    expect(entry?.kind).toBe('notification');
+  });
+});
+
+describe('autosaveProtectionMeta', () => {
+  it('names the consequence and an action for every failure code', () => {
+    for (const code of ['failed', 'limit', 'quota', 'unavailable'] as const) {
+      const meta = autosaveProtectionMeta({ code, tabCount: 1 });
+      expect(meta, code).not.toBeNull();
+      expect(meta?.label.length).toBeGreaterThan(0);
+      expect(meta?.ariaLabel.length).toBeGreaterThan(0);
+      // House copy convention: a single-sentence tooltip takes no trailing period.
+      expect(meta?.tooltip.endsWith('.')).toBe(false);
+    }
+  });
+
+  it('pluralizes the tab scope', () => {
+    expect(autosaveProtectionMeta({ code: 'quota', tabCount: 1 })?.ariaLabel).toContain('1 tab');
+    expect(autosaveProtectionMeta({ code: 'quota', tabCount: 3 })?.ariaLabel).toContain('3 tabs');
+  });
+});

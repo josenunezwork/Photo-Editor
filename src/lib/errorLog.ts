@@ -145,6 +145,31 @@ function stackOf(value: unknown): string | undefined {
 }
 
 /**
+ * Whether a thrown value is the browser's out-of-storage signal.
+ *
+ * Storage exhaustion is the one IndexedDB failure a user can actually act on,
+ * so callers that collapse everything into a generic "failed" lose the only
+ * message worth showing. Structural rather than `instanceof`-only: some
+ * embedders and test doubles surface a plain object carrying the same `name`,
+ * and `instanceof DOMException` is unavailable in a Node test environment.
+ */
+export function isQuotaExceededError(value: unknown): boolean {
+  try {
+    if (typeof value !== 'object' || value === null) {
+      return false;
+    }
+
+    if (typeof DOMException !== 'undefined' && value instanceof DOMException) {
+      return value.name === 'QuotaExceededError';
+    }
+
+    return (value as { name?: unknown }).name === 'QuotaExceededError';
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Structural shape of the pieces of an ErrorEvent we read. Kept minimal so the
  * pure describe helpers can be unit-tested with hand-rolled objects in a Node
  * environment (no DOM lib required).

@@ -1,0 +1,215 @@
+/*
+ * Crash-recovery ("autosave") protection state, made observable.
+ *
+ * `saveTiledRecoverySession` has always been able to report `failed`, `limit`,
+ * `quota`, and `unavailable`, and nothing ever read them: the call site's catch
+ * is deliberately empty so one tab's storage failure cannot block the others,
+ * and the result was dropped on the floor. The consequence is that a browser
+ * with no IndexedDB (private browsing), a full disk, or a document past the
+ * checkpoint budget looks exactly like a healthy session right up until a crash
+ * takes the work with it.
+ *
+ * This module keeps the recovery writer non-blocking while making the outcome
+ * visible. It is a plain external store rather than a slice of the editor store
+ * so `sessionRecovery.ts` can publish into it without importing the editor (and
+ * so a UI-less caller — tests, automation — sees the same truth):
+ *
+ * - Per tab, because "too large" is a property of one document while "no
+ *   storage at all" is a property of the browser.
+ * - Once per transition: a diagnostic is recorded only when a tab's protection
+ *   actually changes, so a checkpoint firing every few seconds cannot flood the
+ *   ring buffer, and the indicator's live region announces once rather than on
+ *   every tick.
+ * - Never with document identity. The diagnostic ring buffer's privacy contract
+ *   forbids user data, so only codes and counts are recorded here.
+ */
+
+import { recordDiagnostic } from './errorLog';
+import type { TiledRecoverySaveStatus } from './sessionRecovery';
+
+/**
+ * What the last checkpoint attempt for a tab established about its protection.
+ *
+ * - `protected` — a checkpoint exists and is current.
+ * - `failed` — the write threw for an unclassified reason.
+ * - `limit` — the document exceeds the per-record / aggregate checkpoint budget.
+ * - `quota` — the browser is out of storage.
+ * - `unavailable` — this browser exposes no IndexedDB at all.
+ */
+export type AutosaveProtectionCode = 'protected' | 'failed' | 'limit' | 'quota' | 'unavailable';
+
+/**
+ * Worst-first. `unavailable` and `quota` are permanent until the environment
+ * changes; `limit` is a property of one document the user can still act on by
+ * saving; `failed` is the residual unknown.
+ */
+const SEVERITY: readonly AutosaveProtectionCode[] = ['unavailable', 'quota', 'limit', 'failed'];
+
+export interface AutosaveProtectionSnapshot {
+  /** The worst code across every tracked tab, or `protected` when all are healthy. */
+  readonly code: AutosaveProtectionCode;
+  /** How many tabs currently carry that code. */
+  readonly tabCount: number;
+}
+
+const PROTECTED_SNAPSHOT: AutosaveProtectionSnapshot = Object.freeze({ code: 'protected', tabCount: 0 });
+
+const codeByTab = new Map<string, AutosaveProtectionCode>();
+const listeners = new Set<() => void>();
+let snapshot: AutosaveProtectionSnapshot = PROTECTED_SNAPSHOT;
+
+function computeSnapshot(): AutosaveProtectionSnapshot {
+  for (const code of SEVERITY) {
+    let tabCount = 0;
+
+    for (const value of codeByTab.values()) {
+      if (value === code) {
+        tabCount += 1;
+      }
+    }
+
+    if (tabCount > 0) {
+      return Object.freeze({ code, tabCount });
+    }
+  }
+
+  return PROTECTED_SNAPSHOT;
+}
+
+function publish(): void {
+  const next = computeSnapshot();
+
+  if (next.code === snapshot.code && next.tabCount === snapshot.tabCount) {
+    return;
+  }
+
+  snapshot = next;
+  listeners.forEach((listener) => listener());
+}
+
+/** Maps a writer result onto a protection code; `null` means "tells us nothing". */
+export function protectionCodeForSaveStatus(status: TiledRecoverySaveStatus): AutosaveProtectionCode | null {
+  switch (status) {
+    case 'saved':
+    case 'unchanged':
+      return 'protected';
+    case 'failed':
+    case 'limit':
+    case 'quota':
+    case 'unavailable':
+      return status;
+    // A superseded write means the document moved on mid-save, not that the tab
+    // is unprotected — the next checkpoint decides.
+    case 'superseded':
+    default:
+      return null;
+  }
+}
+
+/**
+ * Publish one tab's checkpoint outcome. Called from the recovery writer itself
+ * rather than its consumer, so the load-bearing empty catch at the call site
+ * stays empty and every future caller is covered by construction.
+ */
+export function reportAutosaveOutcome(tabId: string, status: TiledRecoverySaveStatus): void {
+  const code = protectionCodeForSaveStatus(status);
+
+  if (!code) {
+    return;
+  }
+
+  const previous = codeByTab.get(tabId);
+
+  if (previous === code) {
+    return;
+  }
+
+  codeByTab.set(tabId, code);
+
+  if (code !== 'protected') {
+    recordDiagnostic({
+      kind: 'notification',
+      message: 'Crash-recovery checkpoint unprotected: ' + code + '.',
+    });
+  } else if (previous !== undefined) {
+    recordDiagnostic({ kind: 'notification', message: 'Crash-recovery checkpoint protected again.' });
+  }
+
+  publish();
+}
+
+/** Drop a tab that is clean or closed; its last outcome no longer describes anything. */
+export function forgetAutosaveTab(tabId: string): void {
+  if (codeByTab.delete(tabId)) {
+    publish();
+  }
+}
+
+/** Test seam: reset the module between cases. */
+export function resetAutosaveProtection(): void {
+  codeByTab.clear();
+  snapshot = PROTECTED_SNAPSHOT;
+  listeners.forEach((listener) => listener());
+}
+
+/** Stable snapshot, safe as a `useSyncExternalStore` getter. */
+export function autosaveProtectionSnapshot(): AutosaveProtectionSnapshot {
+  return snapshot;
+}
+
+export function subscribeAutosaveProtection(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+export interface AutosaveProtectionMeta {
+  readonly ariaLabel: string;
+  readonly label: string;
+  readonly tooltip: string;
+}
+
+/**
+ * Status-bar copy for an unprotected session, or `null` while everything is
+ * healthy. Every string names the consequence ("unsaved work may not survive a
+ * crash") and the one action that helps, because the condition is otherwise
+ * indistinguishable from a working session.
+ */
+export function autosaveProtectionMeta(state: AutosaveProtectionSnapshot): AutosaveProtectionMeta | null {
+  if (state.code === 'protected') {
+    return null;
+  }
+
+  const scope = state.tabCount === 1 ? '1 tab' : state.tabCount.toString() + ' tabs';
+
+  if (state.code === 'unavailable') {
+    return {
+      ariaLabel: 'Crash recovery is unavailable in this browser',
+      label: 'Not protected',
+      tooltip: 'This browser exposes no local database, so no crash-recovery checkpoint can be written — save the project to keep your work',
+    };
+  }
+
+  if (state.code === 'quota') {
+    return {
+      ariaLabel: 'Crash recovery is out of storage in ' + scope,
+      label: 'Storage full',
+      tooltip: 'This browser is out of storage, so the crash-recovery checkpoint could not be written — free space or clear site data, then edit again to retry',
+    };
+  }
+
+  if (state.code === 'limit') {
+    return {
+      ariaLabel: 'Crash recovery skipped ' + scope + ' — too large',
+      label: 'Too large',
+      tooltip: 'This document is larger than the crash-recovery budget, so no checkpoint was written — save the project to keep your work',
+    };
+  }
+
+  return {
+    ariaLabel: 'Crash recovery failed in ' + scope,
+    label: 'Autosave failed',
+    tooltip: 'The crash-recovery checkpoint could not be written, so unsaved work may not survive a crash — save the project to keep your work',
+  };
+}

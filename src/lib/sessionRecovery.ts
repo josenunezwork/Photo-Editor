@@ -10,6 +10,9 @@ import { layerSourceSize, type Layer } from '@/model/Layer';
 import type { SelectionBounds } from '@/model/Selection';
 import type { Viewport } from '@/model/EditorValueTypes';
 
+import { forgetAutosaveTab, reportAutosaveOutcome } from './autosaveStatus';
+import { isQuotaExceededError } from './errorLog';
+
 import {
   DEFAULT_TILE_SIZE,
   IndexedDbTileStore,
@@ -84,7 +87,14 @@ export interface SaveTiledRecoverySessionOptions {
   viewport: Viewport;
 }
 
-export type TiledRecoverySaveStatus = 'failed' | 'limit' | 'saved' | 'superseded' | 'unchanged' | 'unavailable';
+export type TiledRecoverySaveStatus =
+  | 'failed'
+  | 'limit'
+  | 'quota'
+  | 'saved'
+  | 'superseded'
+  | 'unchanged'
+  | 'unavailable';
 
 export interface TiledRecoverySaveResult {
   estimatedBytes: number;
@@ -274,8 +284,21 @@ export async function saveRecoverySession(archive: Uint8Array, meta: SessionReco
  * Saves one complete dirty-tab checkpoint. GPU readbacks are deferred until
  * after object-identity and storage-budget checks, then every tile/document mutation
  * commits atomically in the tile database.
+ *
+ * The outcome is published to `autosaveStatus` here rather than at the call
+ * site: that caller's per-tab catch is deliberately empty so one tab's storage
+ * failure cannot block the others, and reporting from inside keeps every future
+ * caller covered without reopening that decision.
  */
-export async function saveTiledRecoverySession({
+export async function saveTiledRecoverySession(
+  options: SaveTiledRecoverySessionOptions,
+): Promise<TiledRecoverySaveResult> {
+  const result = await runTiledRecoverySave(options);
+  reportAutosaveOutcome(options.tabId, result.status);
+  return result;
+}
+
+async function runTiledRecoverySave({
   document,
   isCurrent,
   readLayerPixels,
@@ -371,8 +394,10 @@ export async function saveTiledRecoverySession({
         writtenTiles: result.written,
       };
     });
-  } catch {
-    return emptySaveResult('failed');
+  } catch (error) {
+    // Storage exhaustion is the one failure a user can act on, so it must not
+    // collapse into the generic code alongside genuinely unknown faults.
+    return emptySaveResult(isQuotaExceededError(error) ? 'quota' : 'failed');
   }
 }
 
@@ -467,6 +492,10 @@ export async function loadTiledRecoveryPixels(
 }
 
 export async function clearRecoverySession(tabId = KEY): Promise<void> {
+  // A clean or closed tab has nothing left to protect, so its last checkpoint
+  // outcome stops describing anything the user needs to see.
+  forgetAutosaveTab(tabId);
+
   if (!idbAvailable()) {
     return;
   }
