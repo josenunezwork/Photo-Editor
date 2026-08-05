@@ -1199,7 +1199,14 @@ Selection tools edit a document-wide selection mask. Supported selection workflo
 
 - Rectangular and elliptical marquee.
 - Freehand and polygon lasso.
-- Wand/fuzzy select.
+- Wand/fuzzy select. With **Preview** enabled in Tool Options (the default), moving the pointer over
+  the canvas shows a lower-emphasis marching-ants preview of the current tolerance without changing
+  the selection or History. The preview follows **Contiguous**, diagonal connectivity, **Sample
+  merged**, antialiasing, and feather settings; changing those controls recomputes the same hovered
+  point. After hovering a seed, dragging the **Threshold** readout temporarily shows that seed's live
+  outline during the scrub, then hides it on release until the pointer returns to the canvas. Turn
+  Preview off when the live outline is distracting. It also clears when the pointer leaves the
+  canvas, the tool changes, or you press Escape.
 - Select all, none, invert, feather, grow, shrink, and border.
 
 Selections can replace, add, subtract, or intersect. Paint/fill and adjustment/filter clipping respect the active selection where the operation supports it.

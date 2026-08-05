@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { fuzzySelect, selectByColor, type FuzzySelectOptions, type PixelBuffer } from './fuzzy';
+import {
+  computeWandSelection,
+  createWandPreviewScheduler,
+  fuzzySelect,
+  selectByColor,
+  wandSamplePoint,
+  type FuzzySelectOptions,
+  type PixelBuffer,
+} from './fuzzy';
 
 // --- helpers -----------------------------------------------------------------
 
@@ -411,5 +419,197 @@ describe('selectByColor — global by-color selection', () => {
     expect(at(sel, 0, 1)).toBe(1);
     expect(at(sel, 1, 0)).toBe(0);
     expect(at(sel, 1, 1)).toBe(0);
+  });
+});
+
+describe('wand preview computation seam', () => {
+  it('resolves merged and active-layer sampling coordinates without editor state', () => {
+    expect(wandSamplePoint(true, { x: 7.9, y: 4.2 }, { x: 1.4, y: 9.8 })).toEqual({
+      source: 'document',
+      x: 7,
+      y: 4,
+    });
+    expect(wandSamplePoint(false, { x: 7.9, y: 4.2 }, { x: 1.4, y: 9.8 })).toEqual({
+      source: 'layer',
+      x: 1,
+      y: 9,
+    });
+  });
+
+  it('honors contiguous versus global-by-color matching from the same pure input', () => {
+    const buf = makeBuffer([
+      [BLACK, WHITE, WHITE, BLACK],
+      [BLACK, WHITE, WHITE, BLACK],
+    ]);
+    const contiguous = computeWandSelection(buf, 0, 0, {
+      ...baseOptions,
+      contiguous: true,
+    });
+    const global = computeWandSelection(buf, 0, 0, {
+      ...baseOptions,
+      contiguous: false,
+    });
+
+    expect(at(contiguous, 0, 0)).toBe(1);
+    expect(at(contiguous, 3, 0)).toBe(0);
+    expect(at(global, 0, 0)).toBe(1);
+    expect(at(global, 3, 0)).toBe(1);
+  });
+
+  it('does not mutate its pixel source while producing a detached selection mask', () => {
+    const buf = splitBuffer();
+    const before = buf.data.slice();
+    const selection = computeWandSelection(buf, 0, 0, {
+      ...baseOptions,
+      contiguous: true,
+      threshold: 20,
+    });
+
+    expect(buf.data).toEqual(before);
+    expect(selection.data).not.toBe(buf.data);
+  });
+});
+
+describe('wand preview trailing-frame scheduler', () => {
+  interface Request {
+    dedupePoint: { x: number; y: number };
+    key: string;
+    point: { x: number; y: number };
+    value: number;
+  }
+
+  function frameHarness() {
+    let nextId = 1;
+    const frames = new Map<number, () => void>();
+    return {
+      cancelFrame: (id: number) => frames.delete(id),
+      flush: () => {
+        const callbacks = [...frames.values()];
+        frames.clear();
+        callbacks.forEach((callback) => callback());
+      },
+      pending: () => frames.size,
+      requestFrame: (callback: () => void) => {
+        const id = nextId;
+        nextId += 1;
+        frames.set(id, callback);
+        return id;
+      },
+    };
+  }
+
+  async function flushPromises(): Promise<void> {
+    for (let index = 0; index < 8; index += 1) {
+      await Promise.resolve();
+    }
+  }
+
+  it('coalesces pointer moves into one trailing frame and skips movement of one pixel or less', async () => {
+    const frames = frameHarness();
+    const computed: number[] = [];
+    const published: number[] = [];
+    const scheduler = createWandPreviewScheduler<Request, number>({
+      cancelFrame: frames.cancelFrame,
+      compute: (request) => {
+        computed.push(request.value);
+        return request.value;
+      },
+      publish: (result) => published.push(result),
+      requestFrame: frames.requestFrame,
+    });
+
+    scheduler.request({ dedupePoint: { x: 10, y: 10 }, key: 'same', point: { x: 10, y: 10 }, value: 1 });
+    scheduler.request({ dedupePoint: { x: 10.8, y: 10 }, key: 'same', point: { x: 10.8, y: 10 }, value: 2 });
+    scheduler.request({ dedupePoint: { x: 12, y: 10 }, key: 'same', point: { x: 12, y: 10 }, value: 3 });
+    expect(frames.pending()).toBe(1);
+
+    frames.flush();
+    await flushPromises();
+    expect(computed).toEqual([3]);
+    expect(published).toEqual([3]);
+
+    scheduler.request({ dedupePoint: { x: 12.5, y: 10.5 }, key: 'same', point: { x: 12.5, y: 10.5 }, value: 4 });
+    expect(frames.pending()).toBe(0);
+    scheduler.request({ dedupePoint: { x: 12.5, y: 10.5 }, key: 'changed-options', point: { x: 12.5, y: 10.5 }, value: 5 });
+    expect(frames.pending()).toBe(1);
+  });
+
+  it('deduplicates in resolved sample space rather than document space', async () => {
+    const frames = frameHarness();
+    const computed: number[] = [];
+    const scheduler = createWandPreviewScheduler<Request, number>({
+      cancelFrame: frames.cancelFrame,
+      compute: (request) => {
+        computed.push(request.value);
+        return request.value;
+      },
+      publish: () => undefined,
+      requestFrame: frames.requestFrame,
+    });
+
+    scheduler.request({ dedupePoint: { x: 11, y: 20 }, key: 'layer', point: { x: 1.1, y: 2 }, value: 1 });
+    frames.flush();
+    await flushPromises();
+    scheduler.request({ dedupePoint: { x: 19, y: 20 }, key: 'layer', point: { x: 1.9, y: 2 }, value: 2 });
+    expect(frames.pending()).toBe(1);
+    frames.flush();
+    await flushPromises();
+
+    expect(computed).toEqual([1, 2]);
+  });
+
+  it('skips scheduling during in-flight work and publishes only the newest request', async () => {
+    const frames = frameHarness();
+    const published: number[] = [];
+    let resolveFirst: ((value: number) => void) | null = null;
+    const scheduler = createWandPreviewScheduler<Request, number>({
+      cancelFrame: frames.cancelFrame,
+      compute: (request) => request.value === 1
+        ? new Promise<number>((resolve) => {
+            resolveFirst = resolve;
+          })
+        : request.value,
+      publish: (result) => published.push(result),
+      requestFrame: frames.requestFrame,
+    });
+
+    scheduler.request({ dedupePoint: { x: 1, y: 1 }, key: 'first', point: { x: 1, y: 1 }, value: 1 });
+    frames.flush();
+    await Promise.resolve();
+    scheduler.request({ dedupePoint: { x: 4, y: 1 }, key: 'second', point: { x: 4, y: 1 }, value: 2 });
+    expect(frames.pending()).toBe(0);
+
+    (resolveFirst as ((value: number) => void) | null)?.(1);
+    await flushPromises();
+    expect(published).toEqual([]);
+    expect(frames.pending()).toBe(1);
+
+    frames.flush();
+    await flushPromises();
+    expect(published).toEqual([2]);
+  });
+
+  it('invalidates an in-flight result when the preview is cleared', async () => {
+    const frames = frameHarness();
+    const published: number[] = [];
+    let resolveCompute: ((value: number) => void) | null = null;
+    const scheduler = createWandPreviewScheduler<Request, number>({
+      cancelFrame: frames.cancelFrame,
+      compute: () => new Promise<number>((resolve) => {
+        resolveCompute = resolve;
+      }),
+      publish: (result) => published.push(result),
+      requestFrame: frames.requestFrame,
+    });
+
+    scheduler.request({ dedupePoint: { x: 2, y: 2 }, key: 'preview', point: { x: 2, y: 2 }, value: 1 });
+    frames.flush();
+    await Promise.resolve();
+    scheduler.clear();
+    (resolveCompute as ((value: number) => void) | null)?.(1);
+    await flushPromises();
+
+    expect(published).toEqual([]);
+    expect(frames.pending()).toBe(0);
   });
 });

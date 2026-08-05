@@ -2918,6 +2918,14 @@ describe('editorStore tool options', () => {
     expect(useEditorStore.getState().toolOptions.bucketAntialias).toBe(false);
   });
 
+  it('keeps the magic wand tolerance preview on by default and remembers the session toggle', () => {
+    expect(useEditorStore.getState().toolOptions.wandPreview).toBe(true);
+
+    useEditorStore.getState().updateToolOptions({ wandPreview: false });
+
+    expect(useEditorStore.getState().toolOptions.wandPreview).toBe(false);
+  });
+
   it('keeps wand and bucket diagonal connectivity off by default and independently editable', () => {
     expect(useEditorStore.getState().toolOptions.wandDiagonal).toBe(false);
     expect(useEditorStore.getState().toolOptions.bucketDiagonal).toBe(false);

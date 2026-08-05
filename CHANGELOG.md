@@ -16,6 +16,11 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Added
 
+- **Live magic wand tolerance preview** — moving the pointer over the canvas now shows a provisional,
+  lower-emphasis selection outline using the current tolerance, contiguous/global scope, connectivity,
+  merged/layer source, antialiasing, and feather settings. The default-on Tool Options toggle can hide
+  it, and the preview clears on pointer leave, tool change, or Escape without changing the document
+  selection or History.
 - **Copyright and authorship metadata** — Export for Web can now optionally embed Author, Copyright, and Description in PNG (UTF-8 iTXt), JPEG (XMP), TIFF (baseline ASCII tags plus Unicode XMP), and PDF (UTF-16BE document information). WebP, AVIF, and BMP clearly retain but do not carry entered metadata, and GIMPshop Web never infers location, camera data, or timestamps.
 - **PDF export** — Export for Web can now create dependency-free, single-page PDF 1.7 files at a fixed 72 DPI. Transparent output uses a lossless RGB image plus a soft mask; white or black matte output embeds the browser's JPEG bytes exactly once at the selected quality.
 - **BMP export** — Export for Web can now write dependency-free 24-bit BMP files with standards-compliant bottom-up BGR rows and four-byte padding. Because BMP alpha support is inconsistent across readers, transparent pixels are explicitly flattened onto the selected white or black output matte instead of being silently discarded.

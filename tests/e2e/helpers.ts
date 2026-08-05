@@ -4,12 +4,14 @@ import { expect, type Locator, type Page, type TestInfo } from '@playwright/test
 import { PNG } from 'pngjs';
 
 export interface CanaryStatus {
-  document: { height: number; name: string; width: number } | null;
+  activeTool: string;
+  document: { height: number; name: string; revision: number; width: number } | null;
   effectComparison: { active: boolean };
   experienceMode: 'essentials' | 'pro';
   history: { redoCount: number; undoCount: number };
-  selection: { active: boolean; height: number; width: number } | null;
+  selection: { active: boolean; bounds: { h: number; w: number; x: number; y: number } | null; feather: number; height: number; width: number } | null;
   structure: { effectCount: number; layerCount: number; maskCount: number };
+  viewport: { panX: number; panY: number; zoom: number };
 }
 
 interface AutomationWindow extends Window {
@@ -200,6 +202,9 @@ export async function canvasArtifact(
   // Capture a stable center crop through the page compositor. A direct WebGL
   // element screenshot can observe a discarded default framebuffer, while the
   // outer quarters contain timing-dependent toasts, rulers, and action HUDs.
+  // Hide presentation-only overlays just for the screenshot so selections,
+  // guides, cursors, and a tall stack of transient notification toasts do not
+  // become false document-pixel differences.
   const box = await mainCanvas(page).boundingBox();
 
   if (!box) {
@@ -213,7 +218,15 @@ export async function canvasArtifact(
     height: Math.max(1, Math.floor(box.height * 0.5)),
   };
   const capture = async (): Promise<{ bytes: Buffer; hash: string }> => {
-    const bytes = await page.screenshot({ animations: 'disabled', clip });
+    const bytes = await page.screenshot({
+      animations: 'disabled',
+      clip,
+      style: [
+        '#canvas-workspace > canvas.pointer-events-none',
+        '#canvas-workspace > div > [aria-live="assertive"][role="alert"]',
+        '#canvas-workspace > div > [aria-live="polite"][role="status"]',
+      ].join(', ') + ' { visibility: hidden !important; }',
+    });
     return { bytes, hash: sha256(bytes) };
   };
 

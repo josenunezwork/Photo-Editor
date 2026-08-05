@@ -36,6 +36,18 @@ Constraints — this is the risky one, treat the perf budget as part of the cont
 Add a Tool Options affordance to turn the preview off (some users will find it noisy); default it
 **on**, and persist it with the other tool options.
 
+> **DEVIATION (implementation, 2026-08-04):** The existing marching-ants renderer is private to
+> `CanvasView.tsx` (`drawMarchingAnts` and its overlay loop), and the four listed Lane B files have
+> no transient-selection presentation port. Reusing `editorStore.previewDocument` would publish a
+> replacement document whose `selection` is the preview, violating the model-purity requirement and
+> the identity-watcher warning in the E2E playbook. B1 therefore adds the smallest presentation-only
+> seam in `CanvasView.tsx` and the required `ToolOptionsState`/default entries in
+> `EditorValueTypes.ts`, `editorStore.ts`, and `workspaceSlice.ts`; the `editorStore.ts` edit is only
+> the tool-option default and does not touch Lane D layer selection. The repository does not persist
+> any tool options across reload (`updateToolOptions` is a shallow in-memory Zustand merge), so
+> `wandPreview` deliberately follows that existing session-state behavior rather than inventing a
+> one-off storage contract.
+
 ## Chunk B2 — Radial-N symmetry
 
 **Today:** `src/tools/paint/symmetry.ts` supports `off | vertical | horizontal | both`, and its

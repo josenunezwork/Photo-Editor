@@ -122,6 +122,7 @@ export interface ToolOptionsState {
   wandSampleMerged: boolean;
   wandAntialias: boolean;
   wandFeather: number;
+  wandPreview: boolean;
   brushSize: number;
   brushHardness: number;
   brushOpacity: number;
