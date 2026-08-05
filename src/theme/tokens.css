@@ -31,6 +31,16 @@
  * inline by lib/appearance.ts (theme-aware tints), so it is intentionally
  * omitted here. Canvas backdrop stays a mid gray so image edges and
  * transparency read clearly against it.
+ *
+ * `--danger` is the one hue that cannot be shared across themes. The dark
+ * value (#ef4444) measures only 3.39:1 as text on this palette's panel, below
+ * the AA floor on exactly the copy a user cannot afford to miss. The darker red
+ * below clears 4.5:1 against every light surface (5.83:1 on --bg-panel, 4.53:1
+ * on the --bg-active pressed state) and, because it is dark rather than light,
+ * simultaneously raises white-on-`bg-danger` destructive buttons from 3.76:1 to
+ * 6.47:1. Only the base `:root` token list is mirrored in AGENTS.md; this
+ * theme override is out of that mirror's scope by the same convention that
+ * keeps the surface palette above out of it.
  */
 :root[data-theme='light'] {
   --bg-canvas: #aeb2b9;
@@ -45,5 +55,6 @@
   --text-primary: #1b1c20;
   --text-secondary: #52555d;
   --text-muted: #63666e;
+  --danger: #b91c1c;
   --checker-tint: rgba(0, 0, 0, 0.06);
 }

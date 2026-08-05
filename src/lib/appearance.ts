@@ -1,4 +1,4 @@
-import { hexToRgba, normalizeHexColor, rgbaToHex } from './color';
+import { hexToRgba, normalizeHexColor, rgbaToHex, srgbToLinearChannel } from './color';
 
 /**
  * Appearance = the two theme knobs a user can turn: light/dark surface palette
@@ -54,6 +54,66 @@ function mixHex(a: string, b: string, t: number): string {
   });
 }
 
+/**
+ * The panel surface every derived accent value is measured against. `--bg-panel`
+ * is the surface accent text and focus rings sit on most often, and it is the
+ * lightest common backdrop on the dark theme / darkest common backdrop on the
+ * light one — so clearing a floor here clears it on the app chrome and raised
+ * panels too. Kept in sync with `tokens.css` by `appearance.contrast.test.ts`.
+ */
+const PANEL_SURFACE: Readonly<Record<ResolvedThemeMode, string>> = {
+  dark: '#26262b',
+  light: '#f2f3f5',
+};
+
+/** WCAG 2.1 AA floor for body text (1.4.3). */
+export const TEXT_CONTRAST_FLOOR = 4.5;
+/** WCAG 2.1 AA floor for focus rings and other non-text UI (1.4.11). */
+export const NON_TEXT_CONTRAST_FLOOR = 3;
+
+/** Steps the clamp walks toward black/white; 1/100 is finer than an 8-bit channel step. */
+const CONTRAST_CLAMP_STEPS = 100;
+
+/** WCAG relative luminance of an opaque `#rrggbb` colour. */
+export function relativeLuminance(hex: string): number {
+  const color = hexToRgba(hex);
+
+  return 0.2126 * srgbToLinearChannel(color.r)
+    + 0.7152 * srgbToLinearChannel(color.g)
+    + 0.0722 * srgbToLinearChannel(color.b);
+}
+
+/** WCAG contrast ratio between two opaque colours; order-independent, 1..21. */
+export function contrastRatio(a: string, b: string): number {
+  const la = relativeLuminance(a);
+  const lb = relativeLuminance(b);
+
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+
+/**
+ * Walks `color` toward `toward` (black on light surfaces, white on dark ones)
+ * until it clears `ratio` against `background`, and returns the first step that
+ * does. Contrast is monotonic along that mix, so the first hit is also the
+ * closest colour to the user's chosen hue that satisfies the floor — the point
+ * is to keep the accent recognisable, not to snap it to a safe palette.
+ */
+function clampToContrast(color: string, background: string, ratio: number, toward: string): string {
+  if (contrastRatio(color, background) >= ratio) {
+    return color;
+  }
+
+  for (let step = 1; step <= CONTRAST_CLAMP_STEPS; step += 1) {
+    const candidate = mixHex(color, toward, step / CONTRAST_CLAMP_STEPS);
+
+    if (contrastRatio(candidate, background) >= ratio) {
+      return candidate;
+    }
+  }
+
+  return toward;
+}
+
 export function isThemeMode(value: unknown): value is ThemeMode {
   return value === 'dark' || value === 'light' || value === 'system';
 }
@@ -95,15 +155,50 @@ export interface AccentVars {
  * surfaces / deepens on light surfaces so it always reads as "brighter than
  * rest"; muted is a soft fill used for selection backgrounds and glows, so it
  * leans dark on the dark theme and pale on the light theme.
+ *
+ * Both derivations are contrast-clamped, so a preset *or* a hue from the custom
+ * colour picker lands legible instead of decorative:
+ *
+ * - On the light theme the raw hue is simultaneously body text (`text-accent`),
+ *   a focus ring, and the fill under white button labels — and the untouched
+ *   presets fail all three (Amber measured 1.93:1 as text, 2.71:1 as a ring
+ *   against its own 3:1 comment, 2.15:1 under white). Darkening to the 4.5:1
+ *   text floor fixes every one of them at once, because a colour dark enough to
+ *   read on `--bg-panel` is by construction dark enough to carry white text.
+ * - On the dark theme the accent stays exactly as chosen: it is the fill under
+ *   white labels there, so lightening it to a text floor would trade one AA
+ *   failure for a worse one. Only the ring is floored (a no-op for all eight
+ *   presets — the worst measures 5.58:1 — but it rescues near-black custom hues).
  */
 export function accentVarsFor(accent: string, theme: ThemeMode): AccentVars {
   const base = normalizeHexColor(accent) ?? DEFAULT_ACCENT;
   const resolvedTheme = resolveThemeMode(theme);
 
+  if (resolvedTheme === 'light') {
+    const surface = PANEL_SURFACE.light;
+    const clamped = clampToContrast(base, surface, TEXT_CONTRAST_FLOOR, '#000000');
+
+    return {
+      accent: clamped,
+      accentHover: clampToContrast(
+        mixHex(clamped, '#000000', 0.16),
+        surface,
+        NON_TEXT_CONTRAST_FLOOR,
+        '#000000',
+      ),
+      accentMuted: mixHex(clamped, '#ffffff', 0.82),
+    };
+  }
+
   return {
     accent: base,
-    accentHover: resolvedTheme === 'light' ? mixHex(base, '#000000', 0.16) : mixHex(base, '#ffffff', 0.3),
-    accentMuted: resolvedTheme === 'light' ? mixHex(base, '#ffffff', 0.82) : mixHex(base, '#101015', 0.55),
+    accentHover: clampToContrast(
+      mixHex(base, '#ffffff', 0.3),
+      PANEL_SURFACE.dark,
+      NON_TEXT_CONTRAST_FLOOR,
+      '#ffffff',
+    ),
+    accentMuted: mixHex(base, '#101015', 0.55),
   };
 }
 
