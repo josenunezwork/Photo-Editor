@@ -1,10 +1,11 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   KEYBOARD_SHORTCUT_SECTIONS,
   SHORTCUTS,
   TOOL_SHORTCUTS,
   ariaKeyShortcut,
   countShortcutRows,
+  currentPlatformLabel,
   editorKeymapAllowedInHub,
   filterShortcutSections,
   isCommandPaletteShortcut,
@@ -324,6 +325,51 @@ describe('shortcut search helpers', () => {
     expect(shortcutSearchEmptyState('  no-match  ')?.body).toBe(
       'No shortcut actions or key chords match “no-match”. Clear search to show the full shortcut map.',
     );
+  });
+});
+
+// Two platform-pinned cases for `currentPlatformLabel`, the only place the
+// published Cmd/Ctrl labels are decided. Node 21+ ships a *global* `navigator`
+// (platform 'Win32' on a Windows host, 'Linux x86_64' on the CI runner), so a
+// bare `typeof navigator === 'undefined'` check silently stopped identifying
+// non-browser hosts and flipped every asserted `Cmd+…` chord to `Ctrl+…`.
+// These pin both legs so a future refactor cannot reintroduce that coupling.
+describe('currentPlatformLabel', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('stays deterministic on a node-like host even when a global navigator reports Win32', () => {
+    // Exactly the Node >= 21 shape: `navigator` exists, `window` does not.
+    vi.stubGlobal('navigator', { platform: 'Win32', userAgent: 'Node.js' });
+
+    expect(typeof window).toBe('undefined');
+    expect(currentPlatformLabel()).toBe('MacIntel');
+    expect(shortcutPlatform()).toBe('mac');
+    expect(shortcutDisplayLabel('Shift+Cmd+E')).toBe('Shift+Cmd+E');
+  });
+
+  it('reads the real navigator on a browser-like host', () => {
+    vi.stubGlobal('window', {});
+    vi.stubGlobal('navigator', { platform: 'Win32', userAgent: 'Mozilla/5.0 (Windows NT 10.0)' });
+
+    expect(currentPlatformLabel()).toBe('Win32');
+    expect(shortcutPlatform()).toBe('other');
+    expect(shortcutDisplayLabel('Shift+Cmd+E')).toBe('Shift+Ctrl+E');
+
+    vi.stubGlobal('navigator', { platform: 'MacIntel', userAgent: 'Mozilla/5.0 (Macintosh)' });
+
+    expect(currentPlatformLabel()).toBe('MacIntel');
+    expect(shortcutPlatform()).toBe('mac');
+    expect(shortcutDisplayLabel('Shift+Cmd+E')).toBe('Shift+Cmd+E');
+  });
+
+  it('falls back to the user agent when a browser reports an empty platform', () => {
+    vi.stubGlobal('window', {});
+    vi.stubGlobal('navigator', { platform: '', userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0)' });
+
+    expect(currentPlatformLabel()).toBe('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0)');
+    expect(shortcutPlatform()).toBe('mac');
   });
 });
 
