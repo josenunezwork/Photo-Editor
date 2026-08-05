@@ -1855,8 +1855,17 @@ export class Compositor {
    * identity and raster source generations to prevent stale group effects.
    */
   private groupEffectSourceKey(document: Document, group: Layer): string {
+    // Built once per call instead of a `layers.find` per ancestor per layer:
+    // this runs on every composite of a group with effects, so the ancestor
+    // walk was O(layers x depth x layers).
+    const parentById = new Map<string, string | null>();
+
+    for (const layer of document.layers) {
+      parentById.set(layer.id, layer.parentId ?? null);
+    }
+
     const descendants = document.layers
-      .filter((layer) => layer.id === group.id || this.isGroupDescendant(layer, group.id, document.layers))
+      .filter((layer) => layer.id === group.id || this.isGroupDescendant(layer, group.id, parentById))
       .map((layer) => [
         layer.id, layer.parentId ?? '', layer.type, layer.visible ? 1 : 0,
         layer.opacity, layer.blendMode, layer.clipToBelow ? 1 : 0,
@@ -1870,11 +1879,16 @@ export class Compositor {
     return `${document.id}:${document.revision}:${descendants.join('|')}`;
   }
 
-  private isGroupDescendant(layer: Layer, groupId: string, layers: readonly Layer[]): boolean {
+  private isGroupDescendant(layer: Layer, groupId: string, parentById: ReadonlyMap<string, string | null>): boolean {
     let parentId = layer.parentId;
+    // A cyclic parentId from an untrusted project file would otherwise spin
+    // here exactly as it would have with the previous `find` walk.
+    const seen = new Set<string>([layer.id]);
     while (parentId !== null) {
       if (parentId === groupId) return true;
-      parentId = layers.find((candidate) => candidate.id === parentId)?.parentId ?? null;
+      if (seen.has(parentId)) return false;
+      seen.add(parentId);
+      parentId = parentById.get(parentId) ?? null;
     }
     return false;
   }

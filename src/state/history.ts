@@ -285,19 +285,34 @@ export function undoCommand(history: HistoryState): { history: HistoryState; com
   };
 }
 
-export function redoCommand(history: HistoryState): { history: HistoryState; command: Command | null } {
+/**
+ * Redo can trim the far end of the undo stack, and those commands used to be
+ * dropped on the floor — a documented dispose-contract gap. They are returned
+ * rather than disposed here, for the same reason `planPushCommand` separates
+ * the two phases: a resource disposer can free a GPU snapshot and then throw,
+ * so it must never run while the old timeline is still publicly reachable. The
+ * caller publishes first, then releases.
+ */
+export function redoCommand(history: HistoryState): {
+  history: HistoryState;
+  command: Command | null;
+  retiredCommands: readonly Command[];
+} {
   const command = history.redoStack[history.redoStack.length - 1] ?? null;
 
   if (!command) {
-    return { history, command };
+    return { history, command, retiredCommands: [] };
   }
 
-  const { commands: undoStack } = trimUndoStack(
+  const { commands: undoStack, retiredCommands: trimmedCommands } = trimUndoStack(
     [...history.undoStack, command],
     history.maxDepth,
     history.maxMemoryBytes,
   );
   const redoStack = history.redoStack.slice(0, -1);
+  // Never hand back a command that is still reachable in the new timeline:
+  // a malformed external caller can reuse command identities.
+  const retained = new Set<Command>([...undoStack, ...redoStack]);
 
   return {
     command,
@@ -307,6 +322,7 @@ export function redoCommand(history: HistoryState): { history: HistoryState; com
       redoStack,
       estimatedMemoryBytes: estimateRetainedMemory(undoStack, redoStack),
     },
+    retiredCommands: uniqueDetachedCommands(trimmedCommands, retained),
   };
 }
 
