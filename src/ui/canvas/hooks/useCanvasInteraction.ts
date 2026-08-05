@@ -40,7 +40,7 @@ import {
   sourceToDocumentPoint,
 } from '@/lib/layerTransform';
 import { textToSelection } from '@/lib/textSelection';
-import { hexToRgba, lumaSrgb, normalizeHexColor, rgbaToHex, rgbaToLinearTuple, type RgbaColor } from '@/lib/color';
+import { hexToRgba, lumaSrgb, rgbaToHex, rgbaToLinearTuple, type RgbaColor } from '@/lib/color';
 import { penAnchorWithSymmetricHandles, penAnchorsClose, penDraftToVectorPath } from '@/lib/penDraft';
 import { viewportForPinch } from '@/lib/touchGesture';
 import { clampSizedRectWithinBounds, fixedSizeRect, moveRectWithinBounds, resizeRectFromHandle } from '@/lib/rect';
@@ -59,7 +59,7 @@ import {
   type RectShape,
 } from '@/model/Selection';
 import type { BlendMode } from '@/model/types';
-import type { VectorFill, VectorStroke } from '@/model/VectorContent';
+import { createVectorFill, createVectorStroke, normalizeVectorColor, type VectorFill, type VectorStroke } from '@/model/VectorContent';
 import { useEditorStore } from '@/state/editorStore';
 import {
   beginBrushStroke,
@@ -2345,18 +2345,19 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   // Fill takes the foreground swatch and stroke the background swatch, captured
   // once at creation; the layer owns its own colors from then on (Properties edits
   // them). The options bar says exactly this, so nothing here is a hidden rule.
+  // The swatches are normalized to #rrggbb here, not trusted: the store validates
+  // vector content all-or-nothing and SILENTLY no-ops on a color it cannot parse,
+  // so an unparseable swatch would drop the whole gesture with no feedback.
   const vectorStyleFromToolOptions = useCallback((): { fill: VectorFill; stroke: VectorStroke } => ({
-    fill: {
-      color: normalizeHexColor(foregroundColor) ?? '#ffffff',
-      alpha: 1,
+    fill: createVectorFill({
+      color: normalizeVectorColor(foregroundColor, createVectorFill().color),
       enabled: toolOptions.vectorFillEnabled,
-    },
-    stroke: {
-      color: normalizeHexColor(backgroundColor) ?? '#000000',
-      alpha: 1,
+    }),
+    stroke: createVectorStroke({
+      color: normalizeVectorColor(backgroundColor, createVectorStroke().color),
       width: Math.max(0, toolOptions.vectorStrokeWidth),
       enabled: toolOptions.vectorStrokeEnabled,
-    },
+    }),
   }), [backgroundColor, foregroundColor, toolOptions.vectorFillEnabled, toolOptions.vectorStrokeEnabled, toolOptions.vectorStrokeWidth]);
 
   const commitShapeLayer = useCallback((rect: RectShape) => {
@@ -2373,10 +2374,17 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
 
+    // A line is an open subpath, so a fill alone paints nothing. Turn the stroke on
+    // rather than committing an invisible layer; the guide chip already says the
+    // stroke comes from the background swatch.
+    const stroke = toolOptions.shapeKind === 'line' && !style.stroke.enabled
+      ? { ...style.stroke, enabled: true, width: Math.max(1, style.stroke.width) }
+      : style.stroke;
+
     useEditorStore.getState().addShapeLayer(
       toolOptions.shapeKind,
       { x: rect.x, y: rect.y, w: rect.w, h: rect.h },
-      { sides: toolOptions.shapeSides, ...style },
+      { sides: toolOptions.shapeSides, fill: style.fill, stroke },
     );
     showToast('Shape layer added', 'success');
   }, [showToast, toolOptions.shapeKind, toolOptions.shapeSides, vectorStyleFromToolOptions]);
@@ -2391,9 +2399,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     const style = vectorStyleFromToolOptions();
 
-    // An open path with no stroke renders nothing; a fill alone only shows on a
-    // closed path. Force a visible stroke rather than committing empty pixels.
-    const stroke = style.stroke.enabled || session.closed
+    // A fill only shows on a closed path, so an open path needs a stroke, and a
+    // closed path needs at least one of the two. Force a visible stroke rather
+    // than committing a layer that paints nothing.
+    const rendersSomething = style.stroke.enabled || (session.closed && style.fill.enabled);
+    const stroke = rendersSomething
       ? style.stroke
       : { ...style.stroke, enabled: true, width: Math.max(1, style.stroke.width) };
 

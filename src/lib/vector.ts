@@ -9,7 +9,10 @@ import type { VectorContent, VectorPath, VectorSubpath } from '@/model/VectorCon
  * then uploaded to a WebGL2 layer texture.
  */
 
-const DEFAULT_FLATTEN_MAX_ERROR = 0.25;
+/** Tolerated deviation, in layer-local pixels, of a flattened bezier from the curve. */
+export const DEFAULT_FLATTEN_MAX_ERROR = 0.25;
+/** Minimum spacing kept by `decimatePolyline` before a polygon reaches the rasterizer. */
+export const DEFAULT_DECIMATE_MIN_DISTANCE = 0.75;
 const MAX_FLATTEN_DEPTH = 16;
 
 export interface FlattenedSubpath {
@@ -127,6 +130,48 @@ export function flattenVectorPath(path: VectorPath, maxError: number = DEFAULT_F
   }
 
   return result;
+}
+
+/**
+ * Drop points closer together than `minDistance`, keeping the first and last.
+ * Flattening is deliberately dense; `rasterizePolygon` is O(W·H·N), so the
+ * polyline is thinned before it gets there (Lane C's warning).
+ */
+export function decimatePolyline(points: readonly Point[], minDistance: number = DEFAULT_DECIMATE_MIN_DISTANCE): Point[] {
+  if (points.length <= 2) {
+    return points.map((point) => ({ x: point.x, y: point.y }));
+  }
+
+  const threshold = Number.isFinite(minDistance) && minDistance > 0 ? minDistance : DEFAULT_DECIMATE_MIN_DISTANCE;
+  const first = points[0];
+
+  if (!first) {
+    return [];
+  }
+
+  const kept: Point[] = [{ x: first.x, y: first.y }];
+  let anchor = first;
+
+  for (let index = 1; index < points.length - 1; index += 1) {
+    const point = points[index];
+
+    if (!point) {
+      continue;
+    }
+
+    if (Math.hypot(point.x - anchor.x, point.y - anchor.y) >= threshold) {
+      kept.push({ x: point.x, y: point.y });
+      anchor = point;
+    }
+  }
+
+  const last = points[points.length - 1];
+
+  if (last) {
+    kept.push({ x: last.x, y: last.y });
+  }
+
+  return kept;
 }
 
 function appendSubpath(target: Path2D, subpath: VectorSubpath): void {

@@ -1285,10 +1285,16 @@ export function vectorStrokeToggleItems(): ToolToggleOptionMeta[] {
 
 /**
  * Honest naming: new vector layers take their fill from the **foreground** swatch
- * and their stroke from the **background** swatch at creation time. Editing an
- * existing layer's colors happens in Properties, not here.
+ * and their stroke from the **background** swatch at creation time. Stroke is off
+ * by default, so the default layer is fill-only — the chip says that rather than
+ * leaving the user to discover it. Editing an existing layer's colors happens in
+ * Properties, not here.
  */
 export function vectorStyleGuideText(options: VectorToolOptions): string {
+  if (options.vectorFillEnabled && !options.vectorStrokeEnabled) {
+    return 'Fill-only: foreground';
+  }
+
   const parts: string[] = [];
 
   parts.push(options.vectorFillEnabled ? 'Fill: foreground' : 'No fill');

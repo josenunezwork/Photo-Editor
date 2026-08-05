@@ -58,6 +58,10 @@ import {
   layerVisibilityActionMeta,
 } from '@/lib/layerMeta';
 import {
+  rasterizeVectorLayerDisabledReason,
+  vectorPathToSelectionDisabledReason,
+} from '@/lib/propertiesPanelState';
+import {
   filterLayerTreeTopDown,
   getLayerChildren,
   getLayerAndDescendantIds,
@@ -371,6 +375,18 @@ function contextMenuItems(
         : !hasSelection
           ? 'Make a selection first'
           : undefined,
+    },
+    {
+      label: 'Rasterize vector layer',
+      action: 'rasterize-vector',
+      disabled: rasterizeVectorLayerDisabledReason(layer) !== null,
+      disabledReason: rasterizeVectorLayerDisabledReason(layer) ?? undefined,
+    },
+    {
+      label: 'Vector path to selection',
+      action: 'vector-to-selection',
+      disabled: vectorPathToSelectionDisabledReason(layer) !== null,
+      disabledReason: vectorPathToSelectionDisabledReason(layer) ?? undefined,
     },
     {
       label: 'Layer bounds to selection',
@@ -753,10 +769,12 @@ function contextMenuItems(
               'text-to-selection-intersect',
             )
           : []),
+        ...(layer.vector ? take('vector-to-selection') : []),
       ];
   const textItems = layer.text
     ? take('center-text', 'fit-text-canvas', 'fit-text-bounds', 'rasterize-text')
     : [];
+  const vectorItems = layer.vector ? take('rasterize-vector') : [];
   const handoff = [
     ...take('copy-layer-css', 'copy-layer-html', 'copy-layer-html-css'),
     ...(layer.text
@@ -779,6 +797,7 @@ function contextMenuItems(
     ...(alignAndSnap.length > 0 ? [{ label: 'Align & Snap', children: alignAndSnap }] : []),
     ...(selection.length > 0 ? [{ label: 'Selection', children: selection }] : []),
     ...(textItems.length > 0 ? [{ label: 'Text', children: textItems }] : []),
+    ...(vectorItems.length > 0 ? [{ label: 'Vector', children: vectorItems }] : []),
     { label: 'Handoff', children: handoff },
     { label: 'Groups', children: groups },
     { label: 'Labels', children: takePrefix('label:') },
@@ -823,6 +842,8 @@ export function LayersPanel() {
   const applyLayerMask = useEditorStore((state) => state.applyLayerMask);
   const rasterizeTextLayer = useEditorStore((state) => state.rasterizeTextLayer);
   const textLayerToSelection = useEditorStore((state) => state.textLayerToSelection);
+  const rasterizeVectorLayer = useEditorStore((state) => state.rasterizeVectorLayer);
+  const vectorLayerToSelection = useEditorStore((state) => state.vectorLayerToSelection);
   const layerBoundsToSelection = useEditorStore((state) => state.layerBoundsToSelection);
   const centerTextLayer = useEditorStore((state) => state.centerTextLayer);
   const fitTextLayerToWidth = useEditorStore((state) => state.fitTextLayerToWidth);
@@ -1422,6 +1443,8 @@ export function LayersPanel() {
     if (action === 'adjustment-scope-group') setAdjustmentScope(layer.id, 'group');
     if (action === 'adjustment-scope-clipping-base') setAdjustmentScope(layer.id, 'clipping-base');
     if (action === 'rasterize-text') rasterizeTextLayer(layer.id);
+    if (action === 'rasterize-vector') rasterizeVectorLayer(layer.id);
+    if (action === 'vector-to-selection') vectorLayerToSelection(layer.id);
     if (action === 'text-to-selection') textLayerToSelection(layer.id);
     if (action === 'text-to-selection-add') textLayerToSelection(layer.id, 'add');
     if (action === 'text-to-selection-subtract') textLayerToSelection(layer.id, 'subtract');
