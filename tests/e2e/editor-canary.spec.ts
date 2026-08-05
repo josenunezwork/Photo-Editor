@@ -4,6 +4,7 @@ import { basename } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { writePsdUint8Array, type Psd } from 'ag-psd';
 import { strFromU8, unzipSync } from 'fflate';
+import { PNG } from 'pngjs';
 
 import {
   canvasArtifact,
@@ -22,6 +23,20 @@ interface ProjectManifest {
     selection: { asset: string; feather: number; height: number; width: number } | null;
   };
   layers: Array<{ maskAsset: string | null; rasterAsset: string | null }>;
+}
+
+interface WorkspaceClip {
+  height: number;
+  width: number;
+  x: number;
+  y: number;
+}
+
+interface WorkspaceRaster {
+  bytes: Buffer;
+  height: number;
+  pixels: Uint8Array;
+  width: number;
 }
 
 const PNG_SIGNATURE = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
@@ -96,6 +111,79 @@ async function documentPointOnScreen(page: Page, x: number, y: number): Promise<
     x: box.x + status.viewport.panX + (x + 0.5) * status.viewport.zoom,
     y: box.y + status.viewport.panY + (y + 0.5) * status.viewport.zoom,
   };
+}
+
+async function workspaceScreenshotClip(page: Page): Promise<WorkspaceClip> {
+  const workspaceBox = await page.locator('#canvas-workspace').boundingBox();
+  const viewport = page.viewportSize();
+
+  if (!workspaceBox || !viewport) {
+    throw new Error('Canvas workspace or viewport bounds are unavailable.');
+  }
+
+  const x = Math.max(0, Math.floor(workspaceBox.x));
+  const y = Math.max(0, Math.floor(workspaceBox.y));
+
+  return {
+    height: Math.max(1, Math.min(viewport.height - y, Math.ceil(workspaceBox.y + workspaceBox.height) - y)),
+    width: Math.max(1, Math.min(viewport.width - x, Math.ceil(workspaceBox.x + workspaceBox.width) - x)),
+    x,
+    y,
+  };
+}
+
+async function captureWorkspaceRaster(page: Page, clip: WorkspaceClip): Promise<WorkspaceRaster> {
+  const bytes = await page.screenshot({ animations: 'disabled', clip });
+  const decoded = PNG.sync.read(bytes);
+
+  return {
+    bytes,
+    height: decoded.height,
+    pixels: new Uint8Array(decoded.data),
+    width: decoded.width,
+  };
+}
+
+function changedPixelsNear(
+  before: WorkspaceRaster,
+  after: WorkspaceRaster,
+  clip: WorkspaceClip,
+  screenPoint: { x: number; y: number },
+  radiusCssPixels = 12,
+  minimumChannelDelta = 12,
+): number {
+  expect({ height: after.height, width: after.width }).toEqual({ height: before.height, width: before.width });
+  const scaleX = after.width / clip.width;
+  const scaleY = after.height / clip.height;
+  const centerX = (screenPoint.x - clip.x) * scaleX;
+  const centerY = (screenPoint.y - clip.y) * scaleY;
+  const radiusX = Math.max(1, radiusCssPixels * scaleX);
+  const radiusY = Math.max(1, radiusCssPixels * scaleY);
+  const left = Math.max(0, Math.floor(centerX - radiusX));
+  const right = Math.min(after.width - 1, Math.ceil(centerX + radiusX));
+  const top = Math.max(0, Math.floor(centerY - radiusY));
+  const bottom = Math.min(after.height - 1, Math.ceil(centerY + radiusY));
+  let changed = 0;
+
+  for (let y = top; y <= bottom; y += 1) {
+    for (let x = left; x <= right; x += 1) {
+      const normalizedX = (x - centerX) / radiusX;
+      const normalizedY = (y - centerY) / radiusY;
+      if (normalizedX * normalizedX + normalizedY * normalizedY > 1) continue;
+
+      const offset = (y * after.width + x) * 4;
+      const delta = Math.max(
+        Math.abs((after.pixels[offset] ?? 0) - (before.pixels[offset] ?? 0)),
+        Math.abs((after.pixels[offset + 1] ?? 0) - (before.pixels[offset + 1] ?? 0)),
+        Math.abs((after.pixels[offset + 2] ?? 0) - (before.pixels[offset + 2] ?? 0)),
+        Math.abs((after.pixels[offset + 3] ?? 0) - (before.pixels[offset + 3] ?? 0)),
+      );
+
+      if (delta >= minimumChannelDelta) changed += 1;
+    }
+  }
+
+  return changed;
 }
 
 test('wand hover preview stays presentation-only and real click keeps the selection behavior', async ({ page }, testInfo) => {
@@ -213,6 +301,106 @@ test('wand hover preview stays presentation-only and real click keeps the select
   expect(after.selection).toMatchObject({ feather: 0, height: 32, width: 40 });
   expect(after.history.undoCount).toBe(1);
   await expect(workspace).toHaveAttribute('data-wand-preview-active', 'false');
+  browserErrors.assertClean();
+});
+
+test('radial symmetry paints one real brush drag into deterministic rotational copies', async ({ page }, testInfo) => {
+  const browserErrors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  await page.getByRole('button', { name: 'Create a quick 1600 by 1000 pixel transparent canvas' }).click();
+  await expect.poll(async () => (await getStatus(page)).document?.name).toBe('Untitled');
+  await expect.poll(async () => (await getStatus(page)).document?.width).toBe(1600);
+
+  await page.keyboard.press('b');
+  await expect.poll(async () => (await getStatus(page)).activeTool).toBe('brush');
+  const symmetryMode = page.getByRole('combobox', { name: 'Symmetry painting mode' });
+  await expect(page.getByRole('spinbutton', { name: 'Radial symmetry segments' })).toHaveCount(0);
+  await symmetryMode.click();
+  await page.getByRole('option', { name: 'Radial', exact: true }).click();
+
+  const segments = page.getByRole('spinbutton', { name: 'Radial symmetry segments' });
+  await expect(segments).toHaveAttribute('min', '2');
+  await expect(segments).toHaveAttribute('max', '16');
+  await segments.fill('4');
+  await page.keyboard.press('Enter');
+  await expect(segments).toHaveValue('4');
+  await expect(segments).toBeInViewport();
+  await segments.focus();
+  await page.keyboard.press('ArrowUp');
+  await expect(segments).toHaveValue('5');
+  await page.keyboard.press('ArrowDown');
+  await expect(segments).toHaveValue('4');
+
+  const rotationsOnly = page.getByRole('radio', { name: 'Use rotations only' });
+  const mirrored = page.getByRole('radio', { name: 'Mirror each radial symmetry segment' });
+  await expect(rotationsOnly).toBeChecked();
+  await rotationsOnly.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(mirrored).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(mirrored).toBeChecked();
+  await page.keyboard.press('ArrowLeft');
+  await expect(rotationsOnly).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(rotationsOnly).toBeChecked();
+
+  const flow = page.getByRole('slider', { name: 'Brush flow value' });
+  await flow.focus();
+  await page.keyboard.press('End');
+  await expect(flow).toHaveAttribute('aria-valuenow', '100');
+
+  // Capture through the page compositor: this includes the WebGL document and
+  // the unchanged radial guide, so only actual paint should differ afterward.
+  await page.mouse.move(2, 2);
+  await settleRender(page);
+  const clip = await workspaceScreenshotClip(page);
+  const before = await captureWorkspaceRaster(page, clip);
+  const statusBefore = await getStatus(page);
+  expect(statusBefore.history.undoCount).toBe(0);
+
+  const dragStart = await documentPointOnScreen(page, 1040, 360);
+  const dragEnd = await documentPointOnScreen(page, 1120, 360);
+  const expectedDocumentPoints = [
+    { x: 1080, y: 360 },
+    { x: 940, y: 780 },
+    { x: 520, y: 640 },
+    { x: 660, y: 220 },
+  ];
+  const expectedScreenPoints = await Promise.all(
+    expectedDocumentPoints.map((point) => documentPointOnScreen(page, point.x, point.y)),
+  );
+  const untouchedCenter = await documentPointOnScreen(page, 800, 500);
+
+  // CDP-backed mouse input reaches the real pointer pipeline; this test never
+  // dispatches an event from page.evaluate or calls an automation paint API.
+  await page.mouse.move(dragStart.x, dragStart.y);
+  await page.mouse.down();
+  await page.mouse.move(dragEnd.x, dragEnd.y, { steps: 8 });
+  await page.mouse.up();
+  await page.mouse.move(2, 2);
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(1);
+  await expect.poll(async () => (await getStatus(page)).document?.revision).toBeGreaterThan(statusBefore.document?.revision ?? 0);
+  await settleRender(page);
+
+  let painted = await captureWorkspaceRaster(page, clip);
+  await expect.poll(async () => {
+    painted = await captureWorkspaceRaster(page, clip);
+    return Math.min(...expectedScreenPoints.map((point) => changedPixelsNear(before, painted, clip, point)));
+  }, { message: 'Each N=4 radial transform should present visible brush pixels.' }).toBeGreaterThan(20);
+  expect(changedPixelsNear(before, painted, clip, untouchedCenter, 10)).toBe(0);
+  expect((await getStatus(page)).history.undoCount).toBe(1);
+
+  await testInfo.attach('radial-symmetry-before.png', { body: before.bytes, contentType: 'image/png' });
+  await testInfo.attach('radial-symmetry-painted.png', { body: painted.bytes, contentType: 'image/png' });
+
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await getStatus(page)).history.redoCount).toBe(1);
+  await settleRender(page);
+  const undone = await captureWorkspaceRaster(page, clip);
+  for (const point of expectedScreenPoints) {
+    expect(changedPixelsNear(before, undone, clip, point)).toBeLessThanOrEqual(2);
+  }
+  await testInfo.attach('radial-symmetry-undone.png', { body: undone.bytes, contentType: 'image/png' });
   browserErrors.assertClean();
 });
 

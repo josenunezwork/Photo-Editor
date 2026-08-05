@@ -456,6 +456,64 @@ export function ToolOptionsBar() {
               </div>
             </div>
           ) : null}
+          {showsSymmetry ? (
+            <>
+              <div className="flex w-[168px] shrink-0 items-center gap-2">
+                <span className="text-[11px] text-muted">Symmetry</span>
+                <div className="min-w-0 flex-1">
+                  <Select
+                    label="Symmetry painting mode"
+                    onChange={(value) => updateToolOptions({ symmetryMode: value as SymmetryMode })}
+                    options={[
+                      { value: 'off', label: 'Off' },
+                      { value: 'vertical', label: 'Vertical' },
+                      { value: 'horizontal', label: 'Horizontal' },
+                      { value: 'both', label: 'Both Axes' },
+                      { value: 'radial', label: 'Radial' },
+                    ]}
+                    value={options.symmetryMode}
+                  />
+                </div>
+              </div>
+              {options.symmetryMode === 'radial' ? (
+                <div className="shrink-0">
+                  <CompactNumber
+                    ariaLabel="Radial symmetry segments"
+                    defaultValue={6}
+                    label="Seg"
+                    max={16}
+                    min={2}
+                    onValue={(symmetrySegments) => updateToolOptions({ symmetrySegments })}
+                    tooltip="Number of rotational copies around the canvas center, from 2 to 16"
+                    value={options.symmetrySegments}
+                  />
+                </div>
+              ) : null}
+              {options.symmetryMode === 'radial' ? (
+                <div className="shrink-0">
+                  <ToggleGroup
+                    items={[
+                      {
+                        ariaLabel: 'Use rotations only',
+                        label: 'Rotations',
+                        tooltip: 'Paint one copy in each radial segment',
+                        value: 'rotations',
+                      },
+                      {
+                        ariaLabel: 'Mirror each radial symmetry segment',
+                        label: 'Mirrored',
+                        tooltip: 'Reflect each radial segment for a classic mandala',
+                        value: 'mirrored',
+                      },
+                    ]}
+                    label="Radial symmetry style"
+                    onValueChange={(value) => updateToolOptions({ symmetryMirror: value === 'mirrored' })}
+                    value={options.symmetryMirror ? 'mirrored' : 'rotations'}
+                  />
+                </div>
+              ) : null}
+            </>
+          ) : null}
           <SliderField {...toolSliderMeta('brush-size')} value={options.brushSize} min={1} max={256} onChange={(brushSize) => updateToolOptions({ brushSize })} />
           {activeTool === 'pencil' && paintFixedBehavior ? (
             <FixedBehaviorPill behavior={paintFixedBehavior} />
@@ -476,24 +534,6 @@ export function ToolOptionsBar() {
             value={options.brushSmoothing}
             onChange={(brushSmoothing) => updateToolOptions({ brushSmoothing })}
           />
-          {showsSymmetry ? (
-            <div className="flex w-[168px] items-center gap-2">
-              <span className="text-[11px] text-muted">Symmetry</span>
-              <div className="min-w-0 flex-1">
-                <Select
-                  label="Symmetry painting mode"
-                  onChange={(value) => updateToolOptions({ symmetryMode: value as SymmetryMode })}
-                  options={[
-                    { value: 'off', label: 'Off' },
-                    { value: 'vertical', label: 'Vertical' },
-                    { value: 'horizontal', label: 'Horizontal' },
-                    { value: 'both', label: 'Both' },
-                  ]}
-                  value={options.symmetryMode}
-                />
-              </div>
-            </div>
-          ) : null}
           {activeTool === 'clone' ? (
             <ToolGuidePill
               content="Clone recipe: Alt-click sets the source; Fixed repeats from the original point, Aligned follows brush movement."

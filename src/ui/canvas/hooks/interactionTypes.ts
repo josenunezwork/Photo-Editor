@@ -4,7 +4,7 @@ import type { GuideOrientation } from '@/model/Guide';
 import type { PointShape, RectShape, SelectionBounds } from '@/model/Selection';
 import type { BrushSample, BrushStroke } from '@/tools/paint/brush';
 import type { StrokeSmoother } from '@/tools/paint/strokeSmoothing';
-import type { SymmetryMode } from '@/tools/paint/symmetry';
+import type { RadialSymmetryOptions, SymmetryMode } from '@/tools/paint/symmetry';
 import type { LiquifyField } from '@/tools/paint/liquify';
 import type { PixelBuffer } from '@/lib/export/encode';
 
@@ -35,6 +35,7 @@ export interface StrokeSession {
   backupId: string;
   stroke: BrushStroke;
   symmetryMode: SymmetryMode;
+  radialSymmetry: RadialSymmetryOptions;
   mirrorStrokes: BrushStroke[];
   smoother: StrokeSmoother;
   lastRaw: BrushSample;

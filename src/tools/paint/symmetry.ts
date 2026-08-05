@@ -1,17 +1,41 @@
-import { documentToSourcePoint, sourceToDocumentPoint, type RasterLayerGeometry } from '@/lib/layerTransform';
+import {
+  documentToSourcePoint,
+  rotatePointAround,
+  sourceToDocumentPoint,
+  type RasterLayerGeometry,
+} from '@/lib/layerTransform';
+import type { SymmetryMode } from '@/model/EditorValueTypes';
 import type { Point } from '@/model/types';
 
 import type { BrushSample } from './brush';
+
+export type { SymmetryMode } from '@/model/EditorValueTypes';
 
 /**
  * Symmetry painting mode. The axes pass through the document centre:
  *  - `vertical`   → one vertical mirror line (reflects left ↔ right),
  *  - `horizontal` → one horizontal mirror line (reflects top ↔ bottom),
  *  - `both`       → both lines (a dab plus its 3 mirror images = 4-way kaleidoscope).
- * `radial-N` is intentionally omitted for now; it does not fall out of the two
- * reflection axes cleanly (it needs rotational copies), so it is deferred.
+ *  - `radial`     → N rotational copies, optionally with a reflected N-copy orbit.
+ *
+ * Reflections and rotations are isometries in document space, so every sibling
+ * stroke preserves the primary stroke's dab spacing exactly. Radial reflection
+ * uses the vertical line through the document centre as the base mirror, then
+ * rotates that reflected point through the same N positions (classic mandala).
  */
-export type SymmetryMode = 'off' | 'vertical' | 'horizontal' | 'both';
+export const MIN_RADIAL_SYMMETRY_SEGMENTS = 2;
+export const MAX_RADIAL_SYMMETRY_SEGMENTS = 16;
+export const DEFAULT_RADIAL_SYMMETRY_SEGMENTS = 6;
+
+export interface RadialSymmetryOptions {
+  readonly mirror: boolean;
+  readonly segments: number;
+}
+
+const DEFAULT_RADIAL_OPTIONS: RadialSymmetryOptions = {
+  mirror: false,
+  segments: DEFAULT_RADIAL_SYMMETRY_SEGMENTS,
+};
 
 /** The reflection centre, in the space of the points being mirrored (document space). */
 export interface SymmetryAxis {
@@ -24,14 +48,65 @@ function reflectAcross(value: number, centre: number): number {
   return 2 * centre - value;
 }
 
+/** Clamp a UI/session segment count; normalized values ≤1 disable radial copies. */
+export function normalizeRadialSymmetrySegments(segments: number): number {
+  if (!Number.isFinite(segments)) {
+    return 1;
+  }
+
+  const rounded = Math.round(segments);
+  if (rounded <= 1) {
+    return 1;
+  }
+
+  return Math.min(MAX_RADIAL_SYMMETRY_SEGMENTS, Math.max(MIN_RADIAL_SYMMETRY_SEGMENTS, rounded));
+}
+
+function radialImages(
+  point: Point,
+  axis: SymmetryAxis,
+  options: RadialSymmetryOptions,
+): Point[] {
+  const segments = normalizeRadialSymmetrySegments(options.segments);
+  if (segments <= 1) {
+    return [];
+  }
+
+  const candidates: Point[] = [];
+  const turn = Math.PI * 2 / segments;
+  const centre = { x: axis.cx, y: axis.cy };
+
+  // Rotational siblings first, in increasing positive canvas-space angle.
+  for (let index = 1; index < segments; index += 1) {
+    candidates.push(rotatePointAround(point, centre, turn * index));
+  }
+
+  if (options.mirror) {
+    const reflected = { x: reflectAcross(point.x, axis.cx), y: point.y };
+    for (let index = 0; index < segments; index += 1) {
+      candidates.push(rotatePointAround(reflected, centre, turn * index));
+    }
+  }
+
+  return candidates;
+}
+
 /**
- * Every mirror image of `point` for `mode`, EXCLUDING the original point.
+ * Every transformed image of `point` for `mode`, EXCLUDING the identity
+ * transform. Fixed points can coincide geometrically with the original; their
+ * stable transform slots are retained so sibling stroke indexing cannot change
+ * while a drag crosses the centre or a symmetry axis.
  * Reflection is an isometry, so mirrored strokes preserve dab spacing exactly.
  * Works for even and odd document sizes because the centre is a real coordinate
  * (`size / 2`), not a pixel index — the reflection formula `2·c − v` is exact at
  * and around the centre regardless of parity.
  */
-export function mirrorPoints(point: Point, mode: SymmetryMode, axis: SymmetryAxis): Point[] {
+export function mirrorPoints(
+  point: Point,
+  mode: SymmetryMode,
+  axis: SymmetryAxis,
+  radial: RadialSymmetryOptions = DEFAULT_RADIAL_OPTIONS,
+): Point[] {
   const mx = reflectAcross(point.x, axis.cx);
   const my = reflectAcross(point.y, axis.cy);
 
@@ -48,6 +123,8 @@ export function mirrorPoints(point: Point, mode: SymmetryMode, axis: SymmetryAxi
         { x: point.x, y: my },
         { x: mx, y: my },
       ];
+    case 'radial':
+      return radialImages(point, axis, radial);
     default: {
       const exhaustive: never = mode;
       return exhaustive;
@@ -55,8 +132,11 @@ export function mirrorPoints(point: Point, mode: SymmetryMode, axis: SymmetryAxi
   }
 }
 
-/** The number of mirror images (excluding the original) a mode produces. */
-export function mirrorImageCount(mode: SymmetryMode): number {
+/** Maximum image count for a generic off-axis point, excluding the original. */
+export function mirrorImageCount(
+  mode: SymmetryMode,
+  radial: RadialSymmetryOptions = DEFAULT_RADIAL_OPTIONS,
+): number {
   switch (mode) {
     case 'off':
       return 0;
@@ -65,6 +145,10 @@ export function mirrorImageCount(mode: SymmetryMode): number {
       return 1;
     case 'both':
       return 3;
+    case 'radial': {
+      const segments = normalizeRadialSymmetrySegments(radial.segments);
+      return segments <= 1 ? 0 : segments - 1 + (radial.mirror ? segments : 0);
+    }
     default: {
       const exhaustive: never = mode;
       return exhaustive;
@@ -85,15 +169,12 @@ export function mirrorSourceSamples(
   documentHeight: number,
   sample: BrushSample,
   mode: SymmetryMode,
+  radial: RadialSymmetryOptions = DEFAULT_RADIAL_OPTIONS,
 ): BrushSample[] {
-  if (mode === 'off') {
-    return [];
-  }
-
   const docPoint = sourceToDocumentPoint(layer, { x: sample.x, y: sample.y });
   const axis: SymmetryAxis = { cx: documentWidth / 2, cy: documentHeight / 2 };
 
-  return mirrorPoints(docPoint, mode, axis).map((mirror) => {
+  return mirrorPoints(docPoint, mode, axis, radial).map((mirror) => {
     const source = documentToSourcePoint(layer, mirror);
     return { x: source.x, y: source.y, pressure: sample.pressure };
   });

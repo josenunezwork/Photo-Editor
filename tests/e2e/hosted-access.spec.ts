@@ -121,11 +121,16 @@ test('the eleventh free user gets a truthful payment choice and no editor access
 test('lease expiry locks without disposing pixels, then retry restores the same live document', async ({ page }, testInfo) => {
   await seedHostedSession(page);
   let claims = 0;
+  let recoveryRequested = false;
   await page.route(`${SUPABASE_ORIGIN}/functions/v1/access-session`, async (route) => {
     const request = route.request().postDataJSON() as { action?: unknown };
     if (request.action === 'claim') {
       claims += 1;
-      await fulfillJson(route, accessGrant(claims === 1 ? 8_000 : 90_000));
+      // Supabase can publish an auth generation while the first startup claim
+      // is in flight. Keep every startup-generation response short so an
+      // aborted first request cannot accidentally turn the replacement claim
+      // into the long recovery lease this test has not requested yet.
+      await fulfillJson(route, accessGrant(recoveryRequested ? 90_000 : 8_000));
       return;
     }
     await fulfillJson(route, { released: true, requestId: 'hosted-release-request' });
@@ -140,10 +145,13 @@ test('lease expiry locks without disposing pixels, then retry restores the same 
   await expect(mainCanvas(page)).toBeAttached();
   expect(await getStatus(page)).toEqual(beforeStatus);
 
+  const claimsBeforeRetry = claims;
+  expect(claimsBeforeRetry).toBeGreaterThanOrEqual(1);
+  recoveryRequested = true;
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(page.locator('#canvas-workspace')).toBeVisible();
   const after = await canvasArtifact(page, testInfo, 'hosted-after-retry');
   expectCanvasArtifactsEqual(after, before, { maxChangedPixelRatio: 0.002, maxChannelDelta: 3 });
   expect(await getStatus(page)).toEqual(beforeStatus);
-  expect(claims).toBe(2);
+  expect(claims).toBe(claimsBeforeRetry + 1);
 });
