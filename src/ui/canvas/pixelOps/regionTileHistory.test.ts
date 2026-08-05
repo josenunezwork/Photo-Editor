@@ -1,0 +1,253 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import { rawTileGlY, type RawTextureTileSnapshot } from '@/engine/gl/rawTextureTileSnapshot';
+
+import {
+  clampRegionRect,
+  coverageBytesDirtyRect,
+  fullLayerHistoryBytes,
+  imagePixelsRegion,
+  planRegionTileHistory,
+  planRegionTileHistoryFromRects,
+  regionTileRects,
+  regionTilesAreCheaper,
+  tileRectsArea,
+  type PixelRegionRect,
+} from './regionTileHistory';
+
+/**
+ * A drawable standing in for one RGBA16F layer texture: float32 RGBA, top-left
+ * origin, with the same capture/restore geometry the compositor uses. It lets
+ * the tile-diff contract be proved on exact pixel values without a GL context.
+ */
+class FakeDrawable {
+  readonly data: Float32Array;
+
+  constructor(readonly width: number, readonly height: number, fill: (x: number, y: number) => number) {
+    this.data = new Float32Array(width * height * 4);
+
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const offset = (y * width + x) * 4;
+        const value = fill(x, y);
+        this.data[offset] = value;
+        this.data[offset + 1] = value;
+        this.data[offset + 2] = value;
+        this.data[offset + 3] = 1;
+      }
+    }
+  }
+
+  capture(rects: readonly { x: number; y: number; width: number; height: number }[]): RawTextureTileSnapshot[] {
+    return rects.map((rect) => {
+      const data = new Float32Array(rect.width * rect.height * 4);
+
+      for (let row = 0; row < rect.height; row += 1) {
+        const start = ((rect.y + row) * this.width + rect.x) * 4;
+        data.set(this.data.subarray(start, start + rect.width * 4), row * rect.width * 4);
+      }
+
+      return {
+        role: 'resource-color' as const,
+        storage: 'rgba16f-float32' as const,
+        x: rect.x,
+        y: rect.y,
+        width: rect.width,
+        height: rect.height,
+        glY: rawTileGlY(this.height, rect.y, rect.height),
+        data,
+      };
+    });
+  }
+
+  restore(tiles: readonly RawTextureTileSnapshot[]): void {
+    for (const tile of tiles) {
+      for (let row = 0; row < tile.height; row += 1) {
+        const start = ((tile.y + row) * this.width + tile.x) * 4;
+        this.data.set((tile.data as Float32Array).subarray(row * tile.width * 4, (row + 1) * tile.width * 4), start);
+      }
+    }
+  }
+}
+
+function grayCoverage(width: number, height: number, rect: PixelRegionRect): Uint8Array {
+  const coverage = new Uint8Array(width * height * 4);
+
+  for (let y = rect.y; y < rect.y + rect.h; y += 1) {
+    for (let x = rect.x; x < rect.x + rect.w; x += 1) {
+      const offset = (y * width + x) * 4;
+      coverage[offset] = 255;
+      coverage[offset + 1] = 255;
+      coverage[offset + 2] = 255;
+      coverage[offset + 3] = 255;
+    }
+  }
+
+  return coverage;
+}
+
+describe('region tile history — byte accounting', () => {
+  it('states the full-layer commit-site estimate as two RGBA16F snapshots', () => {
+    // The pre-IMP17 estimate every non-paint commit site inlined.
+    expect(fullLayerHistoryBytes(10, 5)).toBe(10 * 5 * 8 * 2);
+    // 24 MP: the 384 MB command that tripped the 512 MiB per-tab gate.
+    expect(fullLayerHistoryBytes(6000, 4000)).toBe(384_000_000);
+  });
+
+  it('retains only the touched tiles, far below the full-layer pair', () => {
+    const before = new FakeDrawable(1024, 1024, (x, y) => (x + y) / 2048);
+    const after = new FakeDrawable(1024, 1024, (x, y) => (x + y) / 2048);
+    after.data[(300 * 1024 + 300) * 4] = 0.5;
+
+    const plan = planRegionTileHistory(
+      { captureTiles: (sourceId) => (sourceId === 'backup' ? before : after).capture(regionTileRects({ x: 300, y: 300, w: 4, h: 4 }, 1024, 1024)) },
+      'backup',
+      'layer',
+      { x: 300, y: 300, w: 4, h: 4 },
+      1024,
+      1024,
+    );
+
+    expect(plan.status).toBe('tiles');
+
+    if (plan.status !== 'tiles') return;
+
+    // One 256px tile pair at 16 B/px each way, against 16 MB of full-layer pair.
+    expect(plan.diff.bytes).toBe(256 * 256 * 16 * 2);
+    expect(plan.diff.bytes).toBeLessThan(fullLayerHistoryBytes(1024, 1024) / 4);
+  });
+
+  it('keeps the full-layer pair when the touched area is at least half the drawable', () => {
+    // Tile rects snap outward to the 256px grid, so 640 rows cover three bands.
+    const rects = regionTileRects({ x: 0, y: 0, w: 1024, h: 640 }, 1024, 1024);
+    expect(tileRectsArea(rects)).toBe(1024 * 768);
+    expect(regionTilesAreCheaper(rects, 1024, 1024)).toBe(false);
+    expect(regionTilesAreCheaper(regionTileRects({ x: 0, y: 0, w: 1024, h: 256 }, 1024, 1024), 1024, 1024)).toBe(true);
+    expect(regionTilesAreCheaper([], 1024, 1024)).toBe(false);
+  });
+});
+
+describe('region tile history — pixel exactness', () => {
+  it('restores bit-exact pixels inside and outside the stroke bounds', () => {
+    const width = 600;
+    const height = 400;
+    const original = new FakeDrawable(width, height, (x, y) => (x * 7 + y * 13) / 10_000);
+    const live = new FakeDrawable(width, height, (x, y) => (x * 7 + y * 13) / 10_000);
+    const untouchedProbe = { x: 12, y: 340 };
+    const strokeRect: PixelRegionRect = { x: 260, y: 130, w: 40, h: 30 };
+
+    // Mutate only inside the stroke rect, exactly as a region-scoped composite does.
+    for (let y = strokeRect.y; y < strokeRect.y + strokeRect.h; y += 1) {
+      for (let x = strokeRect.x; x < strokeRect.x + strokeRect.w; x += 1) {
+        live.data[(y * width + x) * 4] = 0.125 + x / 100_000;
+      }
+    }
+
+    const afterEdit = live.data.slice();
+    const plan = planRegionTileHistory(
+      { captureTiles: (sourceId, rects) => (sourceId === 'backup' ? original : live).capture(rects) },
+      'backup',
+      'layer',
+      strokeRect,
+      width,
+      height,
+    );
+
+    expect(plan.status).toBe('tiles');
+
+    if (plan.status !== 'tiles') return;
+
+    live.restore(plan.diff.before);
+    expect(Array.from(live.data)).toEqual(Array.from(original.data));
+    // The probe outside the stroke is a float value an 8-bit round trip could
+    // not have reproduced, so this also proves undo did not requantise it.
+    expect(live.data[(untouchedProbe.y * width + untouchedProbe.x) * 4])
+      .toBe(original.data[(untouchedProbe.y * width + untouchedProbe.x) * 4]);
+
+    live.restore(plan.diff.after);
+    expect(Array.from(live.data)).toEqual(Array.from(afterEdit));
+  });
+
+  it('reports a byte-identical gesture as a no-op instead of retaining it', () => {
+    const drawable = new FakeDrawable(1024, 1024, (x) => x / 1024);
+    const plan = planRegionTileHistory(
+      { captureTiles: (_sourceId, rects) => drawable.capture(rects) },
+      'backup',
+      'layer',
+      { x: 10, y: 10, w: 20, h: 20 },
+      1024,
+      1024,
+    );
+
+    expect(plan.status).toBe('no-op');
+  });
+});
+
+describe('region tile history — fail-closed capture', () => {
+  it('falls back to the full-layer path when the ports are missing', () => {
+    expect(planRegionTileHistory(null, 'backup', 'layer', { x: 0, y: 0, w: 4, h: 4 }, 64, 64).status).toBe('unavailable');
+    expect(planRegionTileHistory({ captureTiles: () => [] }, 'backup', 'layer', null, 64, 64).status).toBe('unavailable');
+  });
+
+  it('falls back when a capture throws or returns an incomplete grid', () => {
+    const throwing = vi.fn(() => {
+      throw new Error('context lost');
+    });
+    expect(planRegionTileHistory({ captureTiles: throwing }, 'backup', 'layer', { x: 0, y: 0, w: 8, h: 8 }, 1024, 1024).status).toBe('unavailable');
+    expect(throwing).toHaveBeenCalledTimes(1);
+
+    expect(planRegionTileHistoryFromRects(
+      { captureTiles: () => [] },
+      'backup',
+      'layer',
+      [{ x: 0, y: 0, width: 8, height: 8 }],
+      64,
+      64,
+    ).status).toBe('unavailable');
+  });
+
+  it('refuses a pair whose before/after snapshots disagree on storage', () => {
+    // A mask drawable is RGBA8 while its backup is allocated at the RGBA16F
+    // working precision, so the retained tiles would be rejected on restore.
+    const drawable = new FakeDrawable(1024, 1024, (x) => x / 1024);
+    const plan = planRegionTileHistory(
+      {
+        captureTiles: (sourceId, rects) => drawable.capture(rects).map((tile) => (
+          sourceId === 'backup' ? tile : { ...tile, storage: 'rgba8' as const }
+        )),
+      },
+      'backup',
+      'layer',
+      { x: 10, y: 10, w: 20, h: 20 },
+      1024,
+      1024,
+    );
+
+    expect(plan.status).toBe('unavailable');
+  });
+
+  it('rejects a rect that lies entirely outside the drawable', () => {
+    expect(clampRegionRect({ x: 70, y: 0, w: 10, h: 10 }, 64, 64)).toBeNull();
+    expect(clampRegionRect({ x: -20, y: -20, w: 10, h: 10 }, 64, 64)).toBeNull();
+    expect(clampRegionRect({ x: 60, y: 60, w: 20, h: 20 }, 64, 64)).toEqual({ x: 60, y: 60, w: 4, h: 4 });
+  });
+});
+
+describe('region geometry helpers', () => {
+  it('derives a dirty rect from coverage bytes', () => {
+    expect(coverageBytesDirtyRect(grayCoverage(16, 16, { x: 3, y: 5, w: 4, h: 2 }), 16, 16)).toEqual({ x: 3, y: 5, w: 4, h: 2 });
+    expect(coverageBytesDirtyRect(new Uint8Array(16 * 16 * 4), 16, 16)).toBeNull();
+    expect(coverageBytesDirtyRect(new Uint8Array(4), 16, 16)).toBeNull();
+  });
+
+  it('extracts a tightly packed sub-region of a full-drawable buffer', () => {
+    const width = 4;
+    const pixels = new Uint8Array(width * 3 * 4);
+    for (let index = 0; index < pixels.length; index += 1) pixels[index] = index;
+
+    expect(Array.from(imagePixelsRegion(pixels, width, { x: 1, y: 1, w: 2, h: 2 }))).toEqual([
+      20, 21, 22, 23, 24, 25, 26, 27,
+      36, 37, 38, 39, 40, 41, 42, 43,
+    ]);
+  });
+});

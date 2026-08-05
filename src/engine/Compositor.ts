@@ -554,6 +554,8 @@ export class Compositor {
   private liquifyTexture: Texture | null = null;
   // Reused per-stroke coverage texture for dirty-rect brush uploads (texSubImage2D per move).
   private coverageStrokeTexture: Texture | null = null;
+  /** Reused full-drawable staging texture for {@link applyImageRegionToDrawable}. */
+  private imageRegionTexture: Texture | null = null;
   // sRGB backdrop for the area around the document; theme-driven (see setBackdrop).
   private backdrop: readonly [number, number, number] = [0.094, 0.094, 0.094];
 
@@ -920,6 +922,7 @@ export class Compositor {
     this.warpProgram.destroy();
     this.liquifyTexture?.destroy();
     this.coverageStrokeTexture?.destroy();
+    this.imageRegionTexture?.destroy();
     this.flipProgram.destroy();
     this.rotateProgram.destroy();
     this.compositeProgram.destroy();
@@ -1448,6 +1451,98 @@ export class Compositor {
     this.pool.release(temp);
     paintTexture.destroy();
     this.bumpLayerSourceRevision(layerId);
+  }
+
+  /**
+   * Dirty-rect variant of {@link applyImageToDrawable}, and the prerequisite for
+   * byte-bounded undo on the image-buffer tools (blur/sharpen, smudge, region
+   * fills). The fullscreen variant rewrites **every** texel of an RGBA16F layer
+   * from an 8-bit buffer, so a stroke that touched 300 px silently requantised
+   * the rest of the layer; a tile-diff undo would then leave those out-of-stroke
+   * texels 8-bit forever. Scissoring the draw to `rect` means texels outside it
+   * are never written at all, which is both the fidelity fix and what makes the
+   * tile pair a complete description of the edit.
+   *
+   * `pixels` holds only the `rect.w * rect.h * 4` sub-region bytes and is
+   * uploaded via texSubImage2D into a reused per-gesture paint texture. Like
+   * {@link applyCoverageRegionToDrawable}, the shader samples the caller's
+   * pre-gesture `sourceId` snapshot rather than the destination, so there is no
+   * read/write feedback on the live texture and the caller does not restore
+   * first. A missing/mismatched source or rect is a no-op: callers keep their
+   * full-drawable fallback.
+   */
+  applyImageRegionToDrawable(
+    layerId: string,
+    kind: DrawableKind,
+    sourceId: string,
+    width: number,
+    height: number,
+    rect: { x: number; y: number; w: number; h: number },
+    pixels: Uint8Array,
+    opacity: number,
+    replace = false,
+  ): boolean {
+    const destination = this.drawableTexture(layerId, kind);
+    const source = this.resources.getTexture(sourceId);
+
+    if (!destination || !source || destination.width !== width || destination.height !== height
+      || source.width !== width || source.height !== height) {
+      return false;
+    }
+
+    const rx = Math.max(0, Math.min(Math.floor(rect.x), width - 1));
+    const ry = Math.max(0, Math.min(Math.floor(rect.y), height - 1));
+    const rw = Math.max(0, Math.min(Math.ceil(rect.w), width - rx));
+    const rh = Math.max(0, Math.min(Math.ceil(rect.h), height - ry));
+
+    if (rw <= 0 || rh <= 0 || pixels.length < rw * rh * 4) {
+      return false;
+    }
+
+    let paintTexture = this.imageRegionTexture;
+
+    if (!paintTexture) {
+      paintTexture = new Texture(this.gl, {
+        width,
+        height,
+        internalFormat: this.gl.RGBA8,
+        format: this.gl.RGBA,
+        type: this.gl.UNSIGNED_BYTE,
+        filter: this.gl.LINEAR,
+        wrap: this.gl.CLAMP_TO_EDGE,
+      });
+      this.imageRegionTexture = paintTexture;
+    } else if (paintTexture.width !== width || paintTexture.height !== height) {
+      paintTexture.resize(width, height);
+    }
+
+    paintTexture.uploadSubPixels(rx, ry, rw, rh, pixels, this.gl.RGBA, this.gl.UNSIGNED_BYTE);
+
+    // The paint shader samples the paint texture flipped vertically
+    // (1.0 - vUv.y), so a row uploaded at top-left `ry` lands at framebuffer
+    // rows measured from the top → the scissor origin (bottom-left) flips Y.
+    const scissorY = height - (ry + rh);
+
+    this.withGlState(() => {
+      const target = new Framebuffer(this.gl, destination, false);
+      try {
+        target.bind();
+        this.gl.enable(this.gl.SCISSOR_TEST);
+        this.gl.scissor(rx, scissorY, rw, rh);
+        this.paintImageProgram.use();
+        source.bind(0);
+        paintTexture.bind(1);
+        this.paintImageProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+        this.paintImageProgram.setUniform('uPaint', { kind: 'sampler2D', value: 1 });
+        this.paintImageProgram.setUniform('uOpacity', opacity);
+        this.paintImageProgram.setUniform('uMode', { kind: 'int', value: replace ? 3 : kind === 'mask' ? 2 : 0 });
+        this.quad.drawFullscreen(this.paintImageProgram);
+      } finally {
+        target.destroy();
+      }
+    });
+    this.bumpLayerSourceRevision(layerId);
+    return true;
   }
 
   readLayerPixelsSrgb(layer: Layer): ReadbackPixels | null {
