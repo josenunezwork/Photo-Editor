@@ -5,8 +5,8 @@
 **A Photoshop/GIMP-class photo editor that runs entirely in your browser.**
 WebGL2 compositor · non-destructive GEGL-style pipeline · layers, masks, selections · installable & offline.
 
-[![Tests](https://img.shields.io/badge/tests-3013_passing-22c55e)](#testing--quality)
-[![Coverage](https://img.shields.io/badge/coverage-89.72%25_statements-22c55e)](#testing--quality)
+[![Tests](https://img.shields.io/badge/tests-543_Vitest_files-22c55e)](#testing--quality)
+[![Coverage](https://img.shields.io/badge/coverage-threshold_gated-22c55e)](#testing--quality)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6)](./tsconfig.json)
 [![PWA](https://img.shields.io/badge/PWA-installable_·_offline-7c3aed)](#install-as-an-app-pwa)
 [![Hosted](https://img.shields.io/badge/hosted_control_plane-optional-6366f1)](#hosted-production--10-free-concurrent-users)
@@ -40,7 +40,7 @@ color operations, spatial filters, selections, and color management all follow d
 | **24** live-preview look presets + histogram auto-enhance | Automation recipes + LLM/browser-agent command inbox |
 | **100%** client-side · installable PWA · works offline | Native `.gimpshop` + layered OpenRaster/PSD interchange |
 
-<sub>Feature counts above are generated from the runtime registries by [`npm run stats`](#feature-stats); the test badge tracks the current full 234-file Vitest suite.</sub>
+<sub>Feature counts above are generated from the runtime registries by [`npm run stats`](#feature-stats) and gated in CI by `npm run docs:check`; the test badge counts the Vitest files the runner collects, not individual assertions.</sub>
 
 The same editor can be presented as an **Essentials** workspace for a calmer first run or a **Pro**
 workspace with every precision and automation surface visible. This is progressive disclosure, not
@@ -351,8 +351,11 @@ estimated working-set size, so regressions are visible while you edit.
 
 The editor ships a web manifest and a service worker, so supporting browsers offer an **Install**
 action. Once installed it launches in its own window and works **with no network connection** — the
-app shell and all assets are cached on first visit (stale-while-revalidate). Fitting, since the
-editor never needed a server in the first place.
+app shell and every code and asset chunk are cached on first visit (stale-while-revalidate). Fitting,
+since the editor never needed a server in the first place. Two specialist payloads are deliberately
+fetched on first use rather than at install: the local-segmentation model and its LiteRT runtime
+(~54 MB, behind the Automation panel) and any future RAW decoder. The worker caches each on that first
+load, so they too keep working offline afterwards.
 
 The optional commercial hosted build deliberately removes the manifest and replaces the offline
 worker with a cache-clearing, self-unregistering kill switch because it must maintain a current
@@ -442,7 +445,7 @@ npm install
 npm run dev        # start the Vite dev server
 npm run build      # tsc -b + the default offline production build
 npm test           # run the Vitest suite once
-npm run test:e2e   # run 34 Playwright checks across desktop, narrow, and hosted profiles
+npm run test:e2e   # run the Playwright canaries across desktop, narrow, and hosted profiles
 ```
 
 To publish, `npm run build` and serve `dist/` as static files — see
@@ -647,7 +650,8 @@ separate evidence.
 | `npm test` | Run the unit suite once |
 | `npm run test:watch` | Vitest watch mode |
 | `npm run test:coverage` | Run with a V8 coverage report |
-| `npm run test:e2e` | Run 34 Chromium checks across desktop, narrow, and hosted profiles |
+| `npm run test:e2e` | Run the Chromium canaries across desktop, narrow, and hosted profiles |
+| `npm run test:e2e:agent-run` | Run the separate Agent Run browser project (`playwright.agent.config.ts`) |
 | `npm run stats` | Print live feature counts from the registries (`-- --json` for JSON) |
 | `npm run automation:check` | Validate the generated automation manifest contract |
 | `npm run automation:agent-companion` | Start the separately enabled loopback Agent Run companion; run through the Keychain wrapper above |
@@ -656,10 +660,16 @@ separate evidence.
 | `~/.config/ai-keys/run.zsh npm run automation:agent-invariant-gemini-canary -- --live --allow-remote-content --max-provider-dispatches=1 --scenario=layer-opacity` | Run the one-dispatch, proposal-only layer-opacity transport canary |
 | `~/.config/ai-keys/run.zsh npm run automation:agent-invariant-gemini-canary -- --live --allow-remote-content --max-provider-dispatches=1 --scenario=effect-disable` | Run the one-dispatch, proposal-only effect-disable transport canary |
 
+A few scripts set environment variables with POSIX `VAR=1 cmd` syntax, which `cmd.exe` does not
+understand. Each has an additive `:win` sibling using the Windows `set VAR=1&&` form —
+`automation:planning-contracts:win`, `automation:ai-companion:win`, and
+`automation:agent-companion:win`. The originals are unchanged; use whichever matches your shell.
+
 ### Feature stats
 
 The headline numbers in this README are not hand-maintained — they are computed from the same
-registries the app ships:
+registries the app ships, and `npm run docs:check` (a CI step) fails the build if this file,
+`index.html`, or the social card drifts from them:
 
 ```bash
 $ npm run stats
@@ -673,7 +683,7 @@ Layer-style presets            11
 
 ## Testing & quality
 
-- **3,013 tests across 234 Vitest files** cover the pure-function core and integration contracts: color management
+- **543 Vitest files** cover the pure-function core and integration contracts: color management
   (sRGB↔linear, ICC container inspection and bounded iCCP decode), source/display transforms, clipping/scopes,
   layered `.gimpshop`/OpenRaster/PSD interchange, archive/GPU preflight limits, multi-document state, recovery,
   raw texture checkpoints, touch gestures, export sizing, custom gradients, font catalogs, history bookmarks, and
@@ -686,9 +696,12 @@ Layer-style presets            11
   harmonic solver, the **Dark Channel Prior** dehaze pipeline, the **Reinhard lαβ** colour transfer,
   the **bilateral** edge-preserving filter, the **pixel-sort** span logic, the **median-cut**
   quantizer, **Floyd–Steinberg** error diffusion, the **SLIC** superpixel clustering, and the
-  **Bowyer–Watson Delaunay** triangulation. Current coverage is **89.72% statements / 85.48% branches /
-  93.29% functions** on that core.
-- **34 Playwright checks** across desktop, narrow, and hosted Chromium profiles exercise intuitive entry flows,
+  **Bowyer–Watson Delaunay** triangulation. Coverage is enforced by measured per-area floors in
+  `vitest.config.ts` — a core gate over `src/lib`, `src/state`, `src/model`, and the op registry/presets,
+  plus a separate, deliberately lower gate for the more recently instrumented `src/ui`. Run
+  `npm run test:coverage` for the current figures; a single headline percentage is no longer meaningful
+  now that those two very different surfaces are measured together.
+- **Playwright browser canaries** across desktop, narrow, and hosted Chromium profiles exercise intuitive entry flows,
   responsive workspaces, rendered project round-trip, multi-document pixel/history continuity and close confirmation,
   exact WebGL context restoration, lazy PSD layered import/export, the Projects hub and detail, culling at 320/375/480
   px, durable Jobs, cross-tab locking, hosted sign-in, the 11th-user upgrade boundary, lease-expiry recovery, and the

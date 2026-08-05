@@ -2,25 +2,34 @@ import { readFile, readdir, stat } from 'node:fs/promises';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { BLEND_MODES, type BlendModeDefinition } from '../src/engine/blendModes';
+import { LAYER_STYLE_PRESETS } from '../src/engine/layerStylePresets';
+import { OP_DEFINITIONS, opDefinitionsByCategory } from '../src/engine/ops/registry';
+import { OP_PRESETS } from '../src/engine/ops/presets';
+import { LAYER_STYLE_LABELS } from '../src/lib/layerStyleMeta';
+
 const root = fileURLToPath(new URL('../', import.meta.url));
-const markdownFiles = [
-  'README.md',
-  'docs/ARCHITECTURE.md',
-  'docs/USER_GUIDE.md',
-  'docs/screenshots/README.md',
-  'docs/DATABASE_ARCHITECTURE.md',
-  'docs/DEPLOYMENT.md',
-  'docs/HOSTED_COSTS.md',
-  'docs/HOSTED_DEPLOYMENT.md',
-  'docs/adr/0001-hosted-control-plane-database.md',
-  'docs/agents/verify-baseline.md',
-  'docs/agents/bundle-audit.md',
-  'docs/agents/e2e-discipline.md',
-  'docs/agents/spec-authoring.md',
-  'docs/agents/gpu-op-recipe.md',
-  'docs/agents/automation-contracts.md',
-] as const;
-const userFacingMarkdownFiles = markdownFiles.slice(0, 3);
+
+/**
+ * Every Markdown file under docs/, plus the front-door README, is link-checked.
+ *
+ * This used to be a hand-maintained list of 15 paths, which silently excluded
+ * whatever nobody remembered to add — AUTOMATION.md, CAPABILITY_MATRIX.md, and
+ * ADRs 0002-0011 among them (ADR 0011 had zero inbound links and nothing
+ * noticed). A directory walk cannot forget: a new doc is covered the moment it
+ * lands.
+ */
+async function docsMarkdownFiles(): Promise<string[]> {
+  const entries = await readdir(resolve(root, 'docs'), { encoding: 'utf8', recursive: true });
+  return entries
+    .map((entry) => `docs/${entry.split(sep).join('/')}`)
+    .filter((entry) => entry.endsWith('.md'))
+    .sort();
+}
+
+const markdownFiles: readonly string[] = ['README.md', ...(await docsMarkdownFiles())];
+// The three surfaces a reader actually lands on; only these may claim a screenshot.
+const userFacingMarkdownFiles = ['README.md', 'docs/ARCHITECTURE.md', 'docs/USER_GUIDE.md'] as const;
 const expectedScreenshots = [
   'essentials-workspace.jpg',
   'export-for-web.jpg',
@@ -193,15 +202,103 @@ for (const screenshot of expectedScreenshots) {
 
 await assertJpeg('public/og-image.jpg', { height: 630, width: 1200 }, 500_000);
 
-const indexHtml = await readFile(resolve(root, 'index.html'), 'utf8');
-const ogSource = await readFile(resolve(root, 'public/og-image.svg'), 'utf8');
+// ---------------------------------------------------------------------------
+// Published feature counts, derived from the shipped registries.
+//
+// These numbers used to be hardcoded literals here, which inverted the failure
+// direction: the gate compared one piece of prose against another piece of
+// prose, so adding an operation left index.html, the social card, and the
+// README all stale while the check stayed green (it only failed if someone
+// edited the docs *away* from the frozen literal). Deriving them from the same
+// arrays `npm run stats` prints means a registry change is what fails the gate,
+// and the fix is to update the docs — never the other way round.
+// ---------------------------------------------------------------------------
+const blendFamilyCounts = BLEND_MODES.reduce<Record<string, number>>(
+  (acc, mode: BlendModeDefinition) => {
+    acc[mode.family] = (acc[mode.family] ?? 0) + 1;
+    return acc;
+  },
+  {},
+);
+const featureCounts = {
+  operations: OP_DEFINITIONS.length,
+  operationCategories: opDefinitionsByCategory().length,
+  blendModes: BLEND_MODES.length,
+  defaultBlendModes: blendFamilyCounts['default'] ?? 0,
+  legacyBlendModes: blendFamilyCounts['legacy'] ?? 0,
+  lookPresets: OP_PRESETS.length,
+  layerStyles: Object.keys(LAYER_STYLE_LABELS).length,
+  layerStylePresets: LAYER_STYLE_PRESETS.length,
+};
+const n = (value: number): string => value.toString();
+// Byte-identical to scripts/stats.ts's human-readable table, so the README's
+// transcript of `npm run stats` is gated against the registries verbatim.
+const statsRow = (label: string, value: string): string => `${label.padEnd(30)} ${value}`;
 
-if (!indexHtml.includes('60 non-destructive ops, 61 blend modes')) {
-  throw new Error('index.html social metadata is out of sync with the runtime feature counts.');
+const derivedClaims: Array<{ file: string; claim: string }> = [
+  // README front door: the summary table, the two headline bullets, and the
+  // verbatim `npm run stats` transcript.
+  {
+    file: 'README.md',
+    claim: `**${n(featureCounts.operations)}** non-destructive operations across ${n(featureCounts.operationCategories)} categories`,
+  },
+  {
+    file: 'README.md',
+    claim: `**${n(featureCounts.blendModes)}** GIMP/GEGL blend modes (${n(featureCounts.defaultBlendModes)} default-linear + ${n(featureCounts.legacyBlendModes)} legacy)`,
+  },
+  {
+    file: 'README.md',
+    claim: `**${n(featureCounts.layerStyles)}** Photoshop-parity layer styles + **${n(featureCounts.layerStylePresets)}** style presets`,
+  },
+  { file: 'README.md', claim: `**${n(featureCounts.lookPresets)}** live-preview look presets` },
+  { file: 'README.md', claim: `compositor, ${n(featureCounts.blendModes)} blend modes,` },
+  { file: 'README.md', claim: `- **${n(featureCounts.operations)} operations** —` },
+  { file: 'README.md', claim: `- **${n(featureCounts.layerStyles)} layer styles** —` },
+  {
+    file: 'README.md',
+    claim: statsRow('Non-destructive operations', n(featureCounts.operations)),
+  },
+  { file: 'README.md', claim: statsRow('Operation categories', n(featureCounts.operationCategories)) },
+  {
+    file: 'README.md',
+    claim: statsRow(
+      'Blend modes',
+      `${n(featureCounts.blendModes)} (${n(featureCounts.defaultBlendModes)} default, ${n(featureCounts.legacyBlendModes)} legacy)`,
+    ),
+  },
+  { file: 'README.md', claim: statsRow('One-click look presets', n(featureCounts.lookPresets)) },
+  { file: 'README.md', claim: statsRow('Layer styles', n(featureCounts.layerStyles)) },
+  {
+    file: 'README.md',
+    claim: statsRow('Layer-style presets', n(featureCounts.layerStylePresets)),
+  },
+  // Social metadata: the <meta> description and the rendered OG card.
+  {
+    file: 'index.html',
+    claim: `${n(featureCounts.operations)} non-destructive ops, ${n(featureCounts.blendModes)} blend modes, ${n(featureCounts.layerStyles)} layer styles`,
+  },
+  { file: 'public/og-image.svg', claim: `${n(featureCounts.operations)} operations` },
+  { file: 'public/og-image.svg', claim: `${n(featureCounts.blendModes)} blend modes` },
+];
+
+const sourceByFile = new Map<string, string>();
+for (const { file } of derivedClaims) {
+  if (sourceByFile.has(file)) continue;
+  sourceByFile.set(file, markdownByFile.get(file) ?? (await readFile(resolve(root, file), 'utf8')));
 }
 
-if (!ogSource.includes('60 operations') || !ogSource.includes('61 blend modes')) {
-  throw new Error('public/og-image.svg is out of sync with the runtime feature counts.');
+const staleClaims = derivedClaims.filter(({ claim, file }) => !sourceByFile.get(file)?.includes(claim));
+
+if (staleClaims.length > 0) {
+  throw new Error(
+    [
+      'Published feature counts are out of sync with the runtime registries.',
+      'Run `npm run stats` and update the documentation to match. Missing:',
+      ...staleClaims.map(({ claim, file }) => `  - ${file}: ${JSON.stringify(claim)}`),
+    ].join('\n'),
+  );
 }
 
-console.log(`Documentation checks passed: ${markdownFiles.length.toString()} Markdown files, ${expectedScreenshots.length.toString()} screenshots, and the social card.`);
+console.log(
+  `Documentation checks passed: ${markdownFiles.length.toString()} Markdown files, ${expectedScreenshots.length.toString()} screenshots, the social card, and ${derivedClaims.length.toString()} registry-derived feature counts (${featureCounts.operations.toString()} ops / ${featureCounts.blendModes.toString()} blend modes).`,
+);
