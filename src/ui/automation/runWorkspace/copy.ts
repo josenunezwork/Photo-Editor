@@ -213,6 +213,19 @@ export const STATUS_COPY: Readonly<Record<string, string>> = Object.freeze({
     "Review of this allowlisted non-destructive edit was deferred to the milestone. Its checkpoint and journal receipt were kept; prepare a fresh preview and consent to continue.",
   "milestone-assertion-auto-undo":
     "A deferred edit did not match its stated expectation, so it was reverted and stopped for your review. The run is closed.",
+  // IMP15 lane E — provider-free local planner status copy.
+  "local-planner-turn-requested":
+    "The local planner is choosing one bounded next action on this device. Nothing leaves the browser.",
+  "local-planner-refused":
+    "The local planner declined this goal and stopped safely. Nothing left the browser and no edit was made.",
+  "local-agent-completed":
+    "The local planner reported completion against the latest verified observation. Nothing left the browser.",
+  "local-agent-needs-user-input":
+    "The local planner needs a clearer outcome or constraint. No edit was made and nothing left the browser; update the goal and prepare a new exact preview.",
+  "local-agent-budget-exhausted":
+    "The local planner stopped because the bounded run budget is exhausted. Nothing left the browser.",
+  "local-agent-no-safe-action":
+    "The local planner found no safe next action. Nothing left the browser.",
 });
 
 export function fixedFailureCode(error: unknown): string {
