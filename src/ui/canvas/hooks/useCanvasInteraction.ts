@@ -139,7 +139,6 @@ import {
   coverageBytesDirtyRect,
   fullLayerHistoryBytes,
   imagePixelsRegion,
-  planRegionTileHistory,
   planRegionTileHistoryFromRects,
   regionTileRects,
   type PixelRegionRect,
