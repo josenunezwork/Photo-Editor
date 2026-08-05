@@ -26,12 +26,16 @@ export default defineConfig({
     trace: "retain-on-failure",
   },
   webServer: {
-    command: [
-      "GIMPSHOP_LOCAL_AI=1",
-      "GIMPSHOP_AGENT_RUNS=1",
-      "npm run dev -- --host 127.0.0.1",
-      `--port ${port.toString()} --strictPort`,
-    ].join(" "),
+    // The POSIX `VAR=1 cmd` prefix this used to carry is shell syntax cmd.exe
+    // does not understand, so the agent server could not start natively on
+    // Windows — the one suite the only dev machine could never run. Playwright's
+    // first-class `env` is shell-agnostic and merges over process.env, while the
+    // args after `--` still forward through npm to vite.
+    command: `npm run dev -- --host 127.0.0.1 --port ${port.toString()} --strictPort`,
+    env: {
+      GIMPSHOP_LOCAL_AI: "1",
+      GIMPSHOP_AGENT_RUNS: "1",
+    },
     reuseExistingServer: false,
     timeout: 120_000,
     url: `http://127.0.0.1:${port.toString()}`,
