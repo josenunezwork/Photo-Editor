@@ -1061,7 +1061,7 @@ export function ExportDialog({
                       </div>
                     ))}
                   </div>
-                  {queueError ? <div className="text-[10px] leading-4 text-danger" role="alert">{queueError}</div> : null}
+                  {queueError ? <div className="rounded border border-danger/40 bg-danger/10 px-2 py-1.5 text-[10px] leading-4 text-primary" role="alert">{queueError}</div> : null}
                 </section>
 
                 <section className="space-y-2 rounded border border-border bg-input p-3">
@@ -1119,7 +1119,7 @@ export function ExportDialog({
                     ? '1 file · ' + (downloadTargets[0]?.fileName ?? fileNamePreview.downloadName)
                     : downloadTargets.length.toString() + ' files with responsive suffixes'}
                 </div>
-                {exportError ? <div className="mt-0.5 truncate text-[10px] text-danger" role="alert">{exportError}</div> : null}
+                {exportError ? <div className="mt-0.5 truncate rounded border border-danger/40 bg-danger/10 px-1.5 py-0.5 text-[10px] leading-4 text-primary" role="alert">{exportError}</div> : null}
               </div>
               <div className="flex shrink-0 gap-2">
                 <button

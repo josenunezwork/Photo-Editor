@@ -224,6 +224,7 @@ import {
   wholeLayerPixelOpPublicationIsExact,
   WholeLayerPixelOpIntegrityError,
 } from './wholeLayerPixelOpTransaction';
+import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { NotificationCenter } from './NotificationCenter';
 import { PerfHud } from './PerfHud';
 import {
@@ -2581,6 +2582,14 @@ export function CanvasView() {
     return () => window.cancelAnimationFrame(frame);
   }, []);
 
+  // Marching-ants motion is a preference, not information: the dashed outline
+  // delimits the selection identically whether or not the dashes crawl. Held in
+  // a ref so the overlay's own rAF loop picks a preference change up on the next
+  // frame, rather than tearing down and re-subscribing the whole overlay effect.
+  const prefersReducedMotion = usePrefersReducedMotion();
+  const prefersReducedMotionRef = useRef(prefersReducedMotion);
+  prefersReducedMotionRef.current = prefersReducedMotion;
+
   useEffect(() => {
     let frame = 0;
     const overlay = overlayRef.current;
@@ -2589,6 +2598,11 @@ export function CanvasView() {
     if (!overlay || !context) {
       return undefined;
     }
+
+    /** Dash offset for the ants; pinned rather than animated under reduced motion. */
+    const antsPhase = (periodMs: number): number => (
+      prefersReducedMotionRef.current ? 0 : performance.now() / periodMs
+    );
 
     const toScreen = (point: LocalPoint): LocalPoint => ({
       x: viewport.panX + point.x * viewport.zoom,
@@ -3101,15 +3115,15 @@ export function CanvasView() {
       drawPickerSampleFootprint();
 
       if (committedSelectionBoundary) {
-        drawMarchingAnts(context, committedSelectionBoundary, performance.now() / 80);
+        drawMarchingAnts(context, committedSelectionBoundary, antsPhase(80));
       }
 
       if (wandPreviewBoundary) {
-        drawMarchingAnts(context, wandPreviewBoundary, performance.now() / 120, 'preview');
+        drawMarchingAnts(context, wandPreviewBoundary, antsPhase(120), 'preview');
       }
 
       if (overlayPreviewBoundary) {
-        drawMarchingAnts(context, overlayPreviewBoundary, performance.now() / 120, 'preview');
+        drawMarchingAnts(context, overlayPreviewBoundary, antsPhase(120), 'preview');
       }
 
       if (interaction?.type === 'marquee') {
