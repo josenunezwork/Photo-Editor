@@ -5668,7 +5668,7 @@ occupants are code that never runs on the screen the app actually boots to.
 **Ordering:** A ∥ C, then B (rebased on A — both touch `AppShell.tsx`, A owns its import/provider
 region and `vite.config.ts`, B owns its render body), then D.
 
-## IMP14 — Feature-backlog round (planned 2026-08-04)  🔵 (A ✅ · B ✅ · C ✅ · D ✅ · E ⬜)
+## IMP14 — Feature-backlog round (planned 2026-08-04, landed 2026-08-04)  ✅ (A ✅ · B ✅ · C ✅ · D ✅ · E ✅ no-ship)
 
 **Trigger:** owner asked to plan the whole standing feature backlog, and authorized amending the
 no-WASM guardrail "if it improves the project".
@@ -5767,13 +5767,22 @@ amendment is not read as an opening: porting existing CPU ops to WASM.
   active-layer-only as the published command table states. Final tree: typecheck/build,
   automation + generated artifacts, docs, and catalog pin green; 490 Vitest files / 6,007 tests
   and 91/91 Playwright tests green, including the 14.8 s real-input D1 canary.
-- ⬜ **E — `imp14-e-raw-ingest.md`.** E0 = ADR 0011 + the AGENTS.md amendment, committed alone.
-  Then a Worker-hosted lazy decode module (embedded-preview fast path first, full decode behind
-  it), then ingest wiring. Two things the spec calls out that are easy to under-plan: **colour
-  fidelity** (white balance + camera→sRGB matrix + levels into linear-light RGB is the bulk of the
-  work, not the decode) and **licence** (a GPL-only decoder is a stop-and-report, not an
-  implementation detail). Also: `check-bundle-budget.ts` gzips `*.js` only, so a multi-MB `.wasm`
-  is currently invisible to every gate — E2 must extend the budget script.
+- ✅ **E — `imp14-e-raw-ingest.md`** (2026-08-04, commits `1a91c5d`/`91a482e`) — closed as the
+  spec's explicitly permitted **licence-gated no-ship**. E0 (ADR 0011 + narrow AGENTS.md
+  amendment: decoder-only WASM, lazy, prebuilt, no toolchain) landed first and alone. The
+  candidate `@colorhythm/libraw-wasm@1.1.1` (MIT wrapper over LibRaw 0.22.1 under its CDDL-1.0
+  option) **passed technical qualification** in an isolated spike — 325 kB gzip WASM, real
+  Chromium Worker without COOP/COEP, DNG + CR2 preview-then-full RGB16 decode — but **failed
+  distribution clearance**: its build appends substantive functions to LibRaw source without the
+  CDDL §3.3 contributor notice, and the npm tarball omits that modified source form. Resumption
+  gates (corrected upstream release or notice-corrected external rebuild with immutable
+  source/binary provenance) are recorded in ADR 0011 — **owner call when a compliant artifact
+  exists**. The independently safe E2 guard shipped anyway: `check-bundle-budget.ts` now measures
+  every emitted `.wasm` raw+gzip against an exact path+SHA-256 allowlist (unknown/changed WASM
+  fails regardless of size; `raw-wasm/` budget zero), the SW precache excludes any future
+  `raw-wasm/` artifact (on-demand per ADR), and README/USER_GUIDE/CHANGELOG say plainly that RAW
+  remains unsupported. Codex: 6,018 vitest green, both deploy workflows re-gate WASM;
+  orchestrator re-verified typecheck/build/bundle+WASM gate/docs/341 scripts tests.
 
 **Ordering:** A ∥ B ∥ C in parallel worktrees (no file overlap). D alone (it owns `editorStore`,
 `LayersPanel`, `MenuBar`, and CanvasView's clipboard region). E last and independently gated —
