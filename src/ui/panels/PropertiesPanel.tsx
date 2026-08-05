@@ -107,8 +107,8 @@ import {
   vectorSectionDisabledReason,
   type PropertiesPanelEmptyAction,
 } from '@/lib/propertiesPanelState';
-import { primaryVectorShape, vectorContentSummary, vectorLayerKindLabel } from '@/lib/vectorLayer';
-import { cloneVectorContent, normalizeVectorColor, type VectorContent } from '@/model/VectorContent';
+import { normalizeVectorHexColor, primaryVectorShape, vectorContentSummary, vectorLayerKindLabel } from '@/lib/vectorLayer';
+import { cloneVectorContent, type VectorContent } from '@/model/VectorContent';
 import { textLayerClipboardPayload, textLayerHandoffDetail, type TextLayerClipboardFormat } from '@/lib/textCss';
 import {
   TEXT_STYLE_PRESETS,
@@ -2470,7 +2470,7 @@ function VectorSection({ layer }: { layer: Layer }) {
           // The store validates all-or-nothing and silently no-ops on a color it
           // cannot parse, so every value is normalized to #rrggbb on the way in.
           onChange={(color) => applyToPrimaryShape(
-            (target) => { target.fill.color = normalizeVectorColor(color, target.fill.color); },
+            (target) => { target.fill.color = normalizeVectorHexColor(color, target.fill.color); },
             'Edit vector fill color',
           )}
         />
@@ -2479,7 +2479,7 @@ function VectorSection({ layer }: { layer: Layer }) {
           disabled={editDisabled}
           label="Stroke color"
           onChange={(color) => applyToPrimaryShape(
-            (target) => { target.stroke.color = normalizeVectorColor(color, target.stroke.color); },
+            (target) => { target.stroke.color = normalizeVectorHexColor(color, target.stroke.color); },
             'Edit vector stroke color',
           )}
         />
