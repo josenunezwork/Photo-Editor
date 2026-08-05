@@ -251,6 +251,13 @@ import {
   RunRollbackControl,
   type AvailableRunRollbackPlan,
 } from "./runWorkspace/RunRollbackControl";
+// IMP15 lane F
+import {
+  EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1,
+  recordAcceptedAgentMutationV1,
+  type AgentAcceptedMutationLedgerV1,
+} from "@/lib/automation/agent/agentRunProcedureRecorder";
+import { SaveRunAsProcedure } from "./runWorkspace/SaveRunAsProcedure";
 
 /**
  * The read/append surface the workspace needs from the run-history ledger.
@@ -532,6 +539,17 @@ export function AgentRunWorkspace({
     null,
   );
   const candidateGenerationRef = useRef(0);
+  // IMP15 lane F — bounded, in-tab, memory-only accepted-mutation ledger for
+  // the Run → Procedure recorder (retention documented in that module). The
+  // ref is the synchronous run-loop authority; the state mirror only renders
+  // the terminal Save Run as Procedure card. Both reset with the run identity.
+  const acceptedMutationLedgerRef = useRef<AgentAcceptedMutationLedgerV1>(
+    EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1,
+  );
+  const [acceptedMutationLedger, setAcceptedMutationLedger] =
+    useState<AgentAcceptedMutationLedgerV1>(
+      EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1,
+    );
   if (!outcomeMemoryDatabaseRef.current)
     outcomeMemoryDatabaseRef.current = new AutomationMemoryDatabase();
 
@@ -786,6 +804,10 @@ export function AgentRunWorkspace({
       localReviewRecoveryRef.current = null;
       rejectedProposalRef.current = null;
       resultEligibilityRef.current = null;
+      // IMP15 lane F: run identity cleared — drop the accepted-mutation ledger.
+      acceptedMutationLedgerRef.current =
+        EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1;
+      setAcceptedMutationLedger(EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1);
       if (options.resetInteractionFlags) {
         rendererRecoveryRequiredRef.current = false;
         pauseRequestedRef.current = false;
@@ -892,6 +914,9 @@ export function AgentRunWorkspace({
     rendererRecoveryRequiredRef.current = false;
     setRendererRecoveryRequired(false);
     mutationsRef.current = 0;
+    // IMP15 lane F: run identity cleared — drop the accepted-mutation ledger.
+    acceptedMutationLedgerRef.current = EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1;
+    setAcceptedMutationLedger(EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1);
     invalidatePreviewAuthority();
     setResultConversation(null);
     setResultVerdict(null);
@@ -1638,6 +1663,19 @@ export function AgentRunWorkspace({
         pendingCheckpointDiffRef.current = false;
         recordOneMutation();
         mutationCounted = true;
+        // IMP15 lane F: retain the accepted, proven proposal in the in-tab
+        // accepted-mutation ledger for the Run → Procedure recorder.
+        acceptedMutationLedgerRef.current = recordAcceptedAgentMutationV1(
+          acceptedMutationLedgerRef.current,
+          {
+            args: proposal.args,
+            document: observedDocument,
+            revisionBefore: result.revisionBefore,
+            revisionAfter: result.revisionAfter,
+            tool: proposal.tool,
+          },
+        );
+        setAcceptedMutationLedger(acceptedMutationLedgerRef.current);
         pendingCheckpointDiffRef.current = true;
         rejectedProposalRef.current = null;
         journalRef.current = appendJournal(
@@ -1925,6 +1963,13 @@ export function AgentRunWorkspace({
         setTurns(0);
         setMutations(0);
       }
+      // IMP15 lane F: a new run identity starts an empty accepted-mutation
+      // ledger. A hydrated resume also starts empty: its pre-reload mutations
+      // are unrecoverable in-tab, so the recorder's mutations-used check
+      // refuses a partial export for the resumed run.
+      acceptedMutationLedgerRef.current =
+        EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1;
+      setAcceptedMutationLedger(EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1);
       // A freshly minted run identity gets fresh telemetry (counters and
       // provider latency only — never text) and a fresh history-append key.
       telemetryRef.current = createAgentRunTelemetry({ now });
@@ -2567,6 +2612,10 @@ export function AgentRunWorkspace({
             rejectedProposalRef.current = null;
             resultEligibilityRef.current = null;
             mutationsRef.current = 0;
+            // IMP15 lane F: run identity cleared — drop the ledger.
+            acceptedMutationLedgerRef.current =
+              EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1;
+            setAcceptedMutationLedger(EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1);
             pauseRequestedRef.current = false;
             setResultConversation(null);
             setRememberKeptResult(false);
@@ -3114,6 +3163,9 @@ export function AgentRunWorkspace({
     rendererRecoveryRequiredRef.current = false;
     setRendererRecoveryRequired(false);
     mutationsRef.current = 0;
+    // IMP15 lane F: run identity cleared — drop the accepted-mutation ledger.
+    acceptedMutationLedgerRef.current = EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1;
+    setAcceptedMutationLedger(EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1);
     pauseRequestedRef.current = false;
     stopRequestedRef.current = false;
     invalidatePreviewAuthority();
@@ -3162,6 +3214,10 @@ export function AgentRunWorkspace({
       rendererRecoveryRequiredRef.current = false;
       setRendererRecoveryRequired(false);
       mutationsRef.current = 0;
+      // IMP15 lane F: run identity cleared — drop the accepted-mutation ledger.
+      acceptedMutationLedgerRef.current =
+        EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1;
+      setAcceptedMutationLedger(EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1);
       pauseRequestedRef.current = false;
       stopRequestedRef.current = false;
       invalidatePreviewAuthority();
@@ -3515,6 +3571,10 @@ export function AgentRunWorkspace({
       rendererRecoveryRequiredRef.current = false;
       setRendererRecoveryRequired(false);
       mutationsRef.current = 0;
+      // IMP15 lane F: run identity cleared — drop the accepted-mutation ledger.
+      acceptedMutationLedgerRef.current =
+        EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1;
+      setAcceptedMutationLedger(EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1);
       pauseRequestedRef.current = false;
       stopRequestedRef.current = false;
       setTurns(0);
@@ -4443,6 +4503,12 @@ export function AgentRunWorkspace({
           checkpointEpochRef.current += 1;
           journalRef.current = [];
           cumulativeRawJournalRef.current = [];
+          // IMP15 lane F: hydration restores redacted counters only; the
+          // accepted-mutation ledger stays empty so a resumed run can never
+          // export a partial procedure.
+          acceptedMutationLedgerRef.current =
+            EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1;
+          setAcceptedMutationLedger(EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1);
           setTurns(loaded.run.checkpoint.counters.turns);
           mutationsRef.current =
             loaded.run.checkpoint.counters.mutationAuthorityConsumed;
@@ -5702,6 +5768,14 @@ export function AgentRunWorkspace({
             receipt={runReceipt}
             telemetry={telemetryLive}
             timeline={timeline}
+          />
+          {/* IMP15 lane F */}
+          <SaveRunAsProcedure
+            ledger={acceptedMutationLedger}
+            mutationsUsed={mutations}
+            visible={
+              terminalStage && hasRunReceipt && deferredResults.length === 0
+            }
           />
         </div>
       ) : null}
