@@ -5854,11 +5854,24 @@ take a distinct name and disambiguated synonyms.
 
 **Lanes** (specs committed under `.codex/`, serial Codex handoffs in the main checkout, verify
 between lanes; order A → B → C → F → D → E):
-- ⬜ **A — `imp16-a-tonal-brushes.md`.** Four paint tools: Dodge/Burn + Sponge as new GPU
-  coverage-shader modes (replace-canvas semantics ride the restore-from-backup recomposite; keeps
-  tile-diff undo), Blur/Sharpen on the clone/heal CPU model, Smudge with a new persistent-buffer
-  session. GIMP formulas pinned from source (gimp-gegl-loops.cc, gimpsmudge.c, gimpconvolve.c) land
-  in `GIMP_ALGORITHMS.md` §6.x first. Includes the dead-shortcut fix.
+- ✅ **A — `imp16-a-tonal-brushes.md`** (2026-08-05, commits `48ea988` formulas-first /
+  `7bb93de` implementation / `4376c00` gate fix). Shipped as specced: Dodge/Burn + Sponge as GPU
+  coverage modes 3/4 (formulas applied in non-linear R'G'B' with linear↔sRGB conversion in-shader,
+  native-precision, tile-diff undo preserved), Blur/Sharpen from pristine stroke-start pixels
+  (`convolve.ts`), Smudge with a per-stroke pickup accumulator (`smudge.ts`), four ToolIds on
+  O/Shift+O/U/Shift+U with the full silent-spot wiring, and the dead-shortcut fix (Clone S,
+  Heal J, Liquify Shift+L now dispatch; keymap test extended to cover all 22 tools). One recorded
+  DEVIATION: the pin-regeneration updater assumed LF and corrupted the CRLF pin on Windows —
+  fixed to be line-ending-independent and fail-closed. Orchestrator found and fixed two more
+  Windows-only gate bugs in `check-automation-artifacts.ts` (backslash sweep, unspawnable npm).
+  Verified: typecheck/build green; targeted vitest green (only the known macOS-assuming Cmd/Ctrl
+  platform failures on this Windows machine); automation:check, artifacts:check, docs:check
+  green; bundle gate green (entry 276.30 / boot 466.87 / total 974.07 kB gzip); default
+  Playwright **91 passed + 1 hosted-lease flake that passes in isolation**, including the new
+  real-input tonal-brush canary (PSD fixture, real shortcuts, per-tool pixel assertions, exact
+  Undo). Agent-run Playwright not run on this machine (known Windows webServer limitation).
+  The Codex MCP session outlived a client-side 1800s abort and committed autonomously —
+  timeout raised to 2 h for later lanes.
 - ⬜ **B — `imp16-b-brush-engine.md`.** Custom image brush tips for Brush/Eraser: import → local
   library (presetSlices pattern), `stampDab` tip-sampling branch (the single seam, `brush.ts:271`),
   angle + follow-direction, deterministic procedural starter tips. Analytic path pinned
