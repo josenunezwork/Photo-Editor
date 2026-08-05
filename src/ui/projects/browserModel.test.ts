@@ -3,7 +3,10 @@ import { describe, expect, it } from 'vitest';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 
 import {
+  documentCamera,
+  documentCapturedAt,
   documentFlag,
+  documentOrientation,
   documentRating,
   filterDocumentsByCull,
   filterProjects,
@@ -201,6 +204,39 @@ describe('documentFlag', () => {
   });
 });
 
+describe('documentCapturedAt', () => {
+  it('returns the stored capture time and null for absent / invalid values', () => {
+    expect(documentCapturedAt(makeDoc({ capture: { capturedAt: 1_700_000_000_000 } }))).toBe(1_700_000_000_000);
+    expect(documentCapturedAt(makeDoc())).toBeNull();
+    expect(documentCapturedAt(makeDoc({ capture: {} }))).toBeNull();
+    expect(documentCapturedAt(makeDoc({ capture: { capturedAt: Number.NaN } }))).toBeNull();
+  });
+});
+
+describe('documentCamera', () => {
+  it('joins make and model, and drops a make the model already repeats', () => {
+    expect(documentCamera(makeDoc({ capture: { make: 'FUJIFILM', model: 'X-T5' } }))).toBe('FUJIFILM X-T5');
+    expect(documentCamera(makeDoc({ capture: { make: 'NIKON CORPORATION', model: 'NIKON D750' } }))).toBe('NIKON D750');
+  });
+
+  it('falls back to whichever half is present and returns null for neither', () => {
+    expect(documentCamera(makeDoc({ capture: { make: 'Canon' } }))).toBe('Canon');
+    expect(documentCamera(makeDoc({ capture: { model: 'EOS R6' } }))).toBe('EOS R6');
+    expect(documentCamera(makeDoc({ capture: {} }))).toBeNull();
+    expect(documentCamera(makeDoc())).toBeNull();
+  });
+});
+
+describe('documentOrientation', () => {
+  it('accepts 1–8 and rejects everything else', () => {
+    expect(documentOrientation(makeDoc({ capture: { orientation: 6 } }))).toBe(6);
+    expect(documentOrientation(makeDoc({ capture: { orientation: 0 } }))).toBeNull();
+    expect(documentOrientation(makeDoc({ capture: { orientation: 9 } }))).toBeNull();
+    expect(documentOrientation(makeDoc({ capture: { orientation: 2.5 } }))).toBeNull();
+    expect(documentOrientation(makeDoc())).toBeNull();
+  });
+});
+
 describe('sortDocuments', () => {
   it('orders most-recently-added first for the added order', () => {
     const docs = [
@@ -239,10 +275,32 @@ describe('sortDocuments', () => {
     expect(sortDocuments(docs, 'title').map((doc) => doc.id)).toEqual(['b', 'a', 'c2', 'c1']);
   });
 
+  it('orders oldest-capture-first with undated documents last for the capture order', () => {
+    const docs = [
+      makeDoc({ id: 'undated', addedAt: 100 }),
+      makeDoc({ id: 'noon', addedAt: 10, capture: { capturedAt: 1_200 } }),
+      makeDoc({ id: 'dawn', addedAt: 20, capture: { capturedAt: 600 } }),
+      makeDoc({ id: 'dusk', addedAt: 30, capture: { capturedAt: 1_800 } }),
+    ];
+    expect(sortDocuments(docs, 'capture').map((doc) => doc.id)).toEqual(['dawn', 'noon', 'dusk', 'undated']);
+  });
+
+  it('breaks capture ties by newest addedAt, including among undated documents', () => {
+    const sameSecond = [
+      makeDoc({ id: 'older', addedAt: 5, capture: { capturedAt: 900 } }),
+      makeDoc({ id: 'newer', addedAt: 50, capture: { capturedAt: 900 } }),
+    ];
+    expect(sortDocuments(sameSecond, 'capture').map((doc) => doc.id)).toEqual(['newer', 'older']);
+
+    const undated = [makeDoc({ id: 'first', addedAt: 5 }), makeDoc({ id: 'second', addedAt: 50 })];
+    expect(sortDocuments(undated, 'capture').map((doc) => doc.id)).toEqual(['second', 'first']);
+  });
+
   it('does not mutate its input', () => {
     const input = [makeDoc({ id: 'a', addedAt: 1 }), makeDoc({ id: 'b', addedAt: 2 })];
     const before = input.map((doc) => doc.id);
     sortDocuments(input, 'rating');
+    sortDocuments(input, 'capture');
     expect(input.map((doc) => doc.id)).toEqual(before);
   });
 });

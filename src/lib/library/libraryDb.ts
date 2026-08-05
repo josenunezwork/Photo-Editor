@@ -18,6 +18,7 @@
 import type { RecentFileKind } from '@/lib/recent';
 
 import type {
+  LibraryCaptureMetadata,
   LibraryDocumentRef,
   LibraryDocumentSource,
   LibraryDocumentVersion,
@@ -65,6 +66,15 @@ export const MAX_LIBRARY_PROJECT_NOTES_CHARS = 10_000;
 export const MAX_RECENT_ASSETS = 24;
 /** Hard cap on retained per-document versions (oldest-`savedAt` LRU evicted). */
 export const MAX_DOCUMENT_VERSIONS = 5;
+/**
+ * Load-guard cap on a stored EXIF `make`/`model` string (IMP17). Deliberately
+ * looser than the parser's own 64-byte write cap, and deliberately declared here
+ * rather than imported from `captureMetadata.ts`: this module is reachable from
+ * the eager entry chunk, and a runtime import would drag the parser out of the
+ * lazy ingest chunk it is required to stay in. Looser also means a future parser
+ * tweak can never retroactively invalidate records already on disk.
+ */
+const MAX_CAPTURE_STRING_CHARS = 128;
 
 /** The eight valid project color-tag values (see {@link ProjectColorTag}). */
 const PROJECT_COLOR_TAGS: ReadonlySet<ProjectColorTag> = new Set<ProjectColorTag>([
@@ -1203,6 +1213,38 @@ function isLibraryDocumentVersion(value: unknown): value is LibraryDocumentVersi
     && isOptionalLayerCount(version.layerCount);
 }
 
+/** Optional bounded capture string: absent, or a non-empty, length-capped string. */
+function isOptionalCaptureString(value: unknown): value is string | undefined {
+  return value === undefined
+    || (typeof value === 'string' && value.length > 0 && value.length <= MAX_CAPTURE_STRING_CHARS);
+}
+
+/**
+ * Optional EXIF capture metadata (IMP17): absent, or an object whose four
+ * optional fields each validate. Follows the house drop-invalid rule — a record
+ * carrying a malformed `capture` object is skipped on load rather than silently
+ * normalized, exactly as an out-of-range `rating` behaves.
+ */
+function isOptionalCaptureMetadata(value: unknown): value is LibraryCaptureMetadata | undefined {
+  if (value === undefined) {
+    return true;
+  }
+
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return false;
+  }
+
+  const capture = value as Partial<LibraryCaptureMetadata>;
+  return isOptionalFiniteNumber(capture.capturedAt)
+    && isOptionalCaptureString(capture.make)
+    && isOptionalCaptureString(capture.model)
+    && (capture.orientation === undefined
+      || (typeof capture.orientation === 'number'
+        && Number.isInteger(capture.orientation)
+        && capture.orientation >= 1
+        && capture.orientation <= 8));
+}
+
 /** Optional version history: absent, or an array of well-shaped entries. */
 function isOptionalVersions(value: unknown): value is readonly LibraryDocumentVersion[] | undefined {
   return value === undefined || (Array.isArray(value) && value.every(isLibraryDocumentVersion));
@@ -1262,7 +1304,9 @@ function isLibraryDocumentRef(value: unknown): value is LibraryDocumentRef {
     && isOptionalRating(ref.rating)
     && isOptionalFlag(ref.flag)
     // Optional IMP9 version history: an array of well-shaped entries when present.
-    && isOptionalVersions(ref.versions);
+    && isOptionalVersions(ref.versions)
+    // Optional IMP17 EXIF capture metadata: absent on every pre-IMP17 record.
+    && isOptionalCaptureMetadata(ref.capture);
 }
 
 /** Optional cloud-backup bookkeeping: absent, or a well-shaped meta object. */

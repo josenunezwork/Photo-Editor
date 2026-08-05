@@ -5,6 +5,7 @@ import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import {
   batchExportLabel,
   buildMetadataRows,
+  captureLine,
   CULL_FILTER_OPTIONS,
   cullFilterEmptyMessage,
   cycleDocumentFlag,
@@ -229,5 +230,24 @@ describe('buildMetadataRows', () => {
     expect(lastOpened?.value).toBe('1 minute ago');
     expect(lastOpened?.tooltip.length).toBeGreaterThan(0);
     expect(rows.find((row) => row.key === 'timesOpened')?.value).toBe('3 times');
+  });
+});
+
+describe('captureLine', () => {
+  const captured = new Date(2024, 4, 17, 9, 31, 2).getTime();
+
+  it('renders the local capture date alongside the camera', () => {
+    const line = captureLine(makeRef({ capture: { capturedAt: captured, make: 'FUJIFILM', model: 'X-T5' } }));
+    expect(line?.value).toBe(new Date(captured).toLocaleDateString());
+    expect(line?.camera).toBe('FUJIFILM X-T5');
+  });
+
+  it('reports a null camera when none was recorded', () => {
+    expect(captureLine(makeRef({ capture: { capturedAt: captured } }))?.camera).toBeNull();
+  });
+
+  it('returns null when the document carries no capture time', () => {
+    expect(captureLine(makeRef())).toBeNull();
+    expect(captureLine(makeRef({ capture: { make: 'Canon' } }))).toBeNull();
   });
 });
