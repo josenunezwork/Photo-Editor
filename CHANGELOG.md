@@ -52,6 +52,14 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Changed
 
+- **RAW decoder shipment gate** — the architecture now permits lazy, Worker-hosted, prebuilt WASM only for
+  formats browsers cannot decode, while grandfathering only the existing reviewed, prebuilt LiteRT
+  segmentation runtime. Camera RAW remains unsupported. A pinned LibRaw candidate passed
+  isolated DNG/CR2 preview and linear-render qualification, then stopped before product integration because
+  its published binary lacks a distribution-cleared modified-source build. No decoder dependency or RAW
+  WASM ships. The bundle gate now measures all emitted WASM, exact-allowlists the reviewed LiteRT paths
+  and hashes, and fails on any other artifact; deployment workflows rerun it. The future `raw-wasm/` path
+  is also excluded from install-time precache.
 - **Agent Run teardown action renamed Start Over** — the proposal-review action formerly labeled **Revise** is now **Start Over**, keeping run teardown (which breaks the consent segment and requires a fresh reviewed segment) visibly distinct from the new mid-run **Reject with feedback** steering. The action's behavior and boundaries are unchanged; this is a label rename only.
 
 ### Fixed

@@ -99,3 +99,20 @@ worker/preview behaviour, the measured WASM footprint and its budget treatment, 
 decision, and the side-by-side colour evidence. If licensing or size made this not worth shipping,
 say that plainly — a well-argued "we should not do this" is an acceptable outcome for E1/E2, but
 only after E0 has established the ground rules.
+
+> **DEVIATION — 2026-08-04:** E0 landed first and alone as commit `1a91c5d`. The exact
+> `@colorhythm/libraw-wasm@1.1.1` candidate then passed isolated Node and real-Chromium Worker
+> qualification against CC0 DNG and CR2 samples, including bitmap/JPEG preview-before-full ordering
+> and deterministic neutral-policy RGB16 output. E1/E2 product implementation was deliberately
+> stopped, however, because the published binary is not distribution-cleared under the selected
+> CDDL-1.0 path: its build appends substantive wrapper functions to LibRaw source without the CDDL
+> 3.3 contributor notice, while the npm tarball excludes that modified source form and build script.
+> This repo's green `main` automatically deploys, so no decoder dependency, emitted WASM, RAW
+> dispatch, fixture, or user-facing format claim may merge until a corrected upstream release or a
+> notice-corrected external rebuild supplies immutable corresponding source and reviewed binary
+> provenance. The safe independent E2 guard did land: every emitted `.wasm` is now measured, the
+> exact reviewed LiteRT paths/hashes are allowlisted, the `raw-wasm/` budget is zero, and that future
+> path is excluded from install-time precache. E0's wording was also corrected to grandfather only the
+> already-shipped reviewed LiteRT segmentation runtime; it authorizes no new non-decoder WASM use. ADR 0011
+> records the exact technical evidence and the resumption gate. This is the spec's expressly allowed
+> “we should not ship this” outcome, not an assertion that RAW ingest was implemented.

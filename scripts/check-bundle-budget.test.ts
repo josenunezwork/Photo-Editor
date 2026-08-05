@@ -3,11 +3,20 @@ import { describe, expect, it } from 'vitest';
 import {
   type BundleBudget,
   type BundleReport,
+  APPROVED_WASM_ARTIFACTS,
   BOOT_GZIP_BUDGET_BYTES,
   ENTRY_FORBIDDEN_SOURCE_PREFIXES,
   ENTRY_GZIP_BUDGET_BYTES,
+  RAW_WASM_GZIP_BUDGET_BYTES,
+  RAW_WASM_RAW_BUDGET_BYTES,
   TOTAL_JS_GZIP_BUDGET_BYTES,
+  TOTAL_WASM_GZIP_BUDGET_BYTES,
+  TOTAL_WASM_RAW_BUDGET_BYTES,
   evaluateBundleBudget,
+  evaluateWasmBudget,
+  isRawDecoderWasmPath,
+  type WasmBudget,
+  type WasmReport,
 } from './check-bundle-budget';
 
 const KB = 1000;
@@ -168,5 +177,125 @@ describe('evaluateBundleBudget', () => {
     // monolith fence, with the shape guard's prefixes still in force.
     expect(ENTRY_GZIP_BUDGET_BYTES).toBeLessThan(420 * KB);
     expect(ENTRY_FORBIDDEN_SOURCE_PREFIXES.length).toBeGreaterThan(0);
+  });
+});
+
+const wasmBudget: WasmBudget = {
+  totalRawBytes: 1000,
+  totalGzipBytes: 500,
+  rawDecoderRawBytes: 0,
+  rawDecoderGzipBytes: 0,
+  approvedArtifacts: {
+    'litert-wasm/a.wasm': 'a'.repeat(64),
+    'litert-wasm/b.wasm': 'b'.repeat(64),
+  },
+};
+
+function wasmArtifact(rawBytes: number, gzipBytes: number, sha256: string): WasmReport['files'][string] {
+  return { rawBytes, gzipBytes, sha256 };
+}
+
+function wasmReport(files: WasmReport['files']): WasmReport {
+  return { files };
+}
+
+describe('evaluateWasmBudget', () => {
+  it('passes when all WASM totals sit exactly at their inclusive budgets', () => {
+    expect(
+      evaluateWasmBudget(
+        wasmReport({
+          'litert-wasm/a.wasm': wasmArtifact(600, 300, 'a'.repeat(64)),
+          'litert-wasm/b.wasm': wasmArtifact(400, 200, 'b'.repeat(64)),
+        }),
+        wasmBudget,
+      ),
+    ).toEqual([]);
+  });
+
+  it('reports raw and gzip aggregate overages independently', () => {
+    const errors = evaluateWasmBudget(
+      wasmReport({
+        'litert-wasm/a.wasm': wasmArtifact(1001, 501, 'a'.repeat(64)),
+        'litert-wasm/b.wasm': wasmArtifact(0, 0, 'b'.repeat(64)),
+      }),
+      wasmBudget,
+    );
+    expect(errors).toHaveLength(2);
+    expect(errors[0]).toContain('raw');
+    expect(errors[1]).toContain('gzip');
+  });
+
+  it('fails closed when any RAW decoder WASM appears under the dedicated root', () => {
+    const errors = evaluateWasmBudget(
+      wasmReport({
+        'litert-wasm/a.wasm': wasmArtifact(100, 50, 'a'.repeat(64)),
+        'litert-wasm/b.wasm': wasmArtifact(100, 50, 'b'.repeat(64)),
+        'raw-wasm/libraw-hash.wasm': wasmArtifact(200, 100, 'c'.repeat(64)),
+      }),
+      wasmBudget,
+    );
+    expect(errors).toHaveLength(3);
+    expect(errors.join('\n')).toContain('RAW decoder');
+    expect(errors.join('\n')).toContain('raw-wasm/libraw-hash.wasm');
+  });
+
+  it('rejects the candidate\'s observed Vite assets path even when it fits aggregate budgets', () => {
+    const errors = evaluateWasmBudget(
+      wasmReport({
+        'litert-wasm/a.wasm': wasmArtifact(100, 50, 'a'.repeat(64)),
+        'litert-wasm/b.wasm': wasmArtifact(100, 50, 'b'.repeat(64)),
+        'assets/libraw-IP__XGtL.wasm': wasmArtifact(200, 100, 'c'.repeat(64)),
+      }),
+      wasmBudget,
+    );
+    expect(errors).toEqual([
+      expect.stringContaining('Unapproved WebAssembly artifact assets/libraw-IP__XGtL.wasm'),
+    ]);
+  });
+
+  it('rejects digest drift at an approved path', () => {
+    const errors = evaluateWasmBudget(
+      wasmReport({
+        'litert-wasm/a.wasm': wasmArtifact(100, 50, 'c'.repeat(64)),
+        'litert-wasm/b.wasm': wasmArtifact(100, 50, 'b'.repeat(64)),
+      }),
+      wasmBudget,
+    );
+    expect(errors).toEqual([expect.stringContaining('expected')]);
+  });
+
+  it('rejects a missing approved runtime artifact', () => {
+    const errors = evaluateWasmBudget(
+      wasmReport({ 'litert-wasm/a.wasm': wasmArtifact(100, 50, 'a'.repeat(64)) }),
+      wasmBudget,
+    );
+    expect(errors).toEqual([
+      'Approved WebAssembly artifact litert-wasm/b.wasm is missing from dist.',
+    ]);
+  });
+
+  it('does not classify a filename containing raw-wasm outside that path segment', () => {
+    expect(isRawDecoderWasmPath('litert-wasm/raw-wasm-compat.wasm')).toBe(false);
+    expect(isRawDecoderWasmPath('assets/raw-wasm/libraw.wasm')).toBe(true);
+    expect(isRawDecoderWasmPath('raw-wasm/libraw.wasm')).toBe(true);
+  });
+
+  it('fails loudly when the build contains no WASM artifacts', () => {
+    expect(evaluateWasmBudget(wasmReport({}), wasmBudget)).toEqual([
+      'No WebAssembly artifacts were found in dist — did the complete production build run?',
+    ]);
+  });
+
+  it('keeps shipped WASM budgets above the measured LiteRT baseline and RAW at zero', () => {
+    expect(TOTAL_WASM_RAW_BUDGET_BYTES).toBeGreaterThan(37_765_995);
+    expect(TOTAL_WASM_GZIP_BUDGET_BYTES).toBeGreaterThan(11_458_499);
+    expect(RAW_WASM_RAW_BUDGET_BYTES).toBe(0);
+    expect(RAW_WASM_GZIP_BUDGET_BYTES).toBe(0);
+    expect(Object.keys(APPROVED_WASM_ARTIFACTS)).toEqual([
+      'litert-wasm/litert_wasm_compat_internal.wasm',
+      'litert-wasm/litert_wasm_internal.wasm',
+      'litert-wasm/litert_wasm_jspi_internal.wasm',
+      'litert-wasm/litert_wasm_threaded_internal.wasm',
+    ]);
   });
 });

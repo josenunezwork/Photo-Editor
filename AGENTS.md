@@ -26,10 +26,12 @@ Non-destructive editing modeled on GIMP 2.10+/3.0's GEGL pipeline.
   `lucide-react` for icons.
 - **Rendering engine:** **WebGL2** compositor + GPU shader filters. No canvas2d for compositing
   (canvas2d only for incidental UI like marching-ants overlay if convenient).
-- **WASM is decoder-only:** it is permitted only for decoding formats the browser cannot decode
-  natively, must be lazy-loaded, and must come from a prebuilt artifact. No Rust/C toolchain enters
-  the repo's build. All other CPU ops (flood fill, histogram, and similar work) remain TypeScript,
-  written to be hot-path efficient (typed arrays, no per-pixel allocs).
+- **WASM remains closed:** the already-reviewed, prebuilt LiteRT local-segmentation runtime is the
+  sole existing non-decoder exception and remains unchanged. Any new WASM use is permitted only for
+  decoding formats the browser cannot decode natively, must be lazy-loaded, and must come from a
+  prebuilt artifact. No Rust/C toolchain enters the repo's build. All other CPU ops (flood fill,
+  histogram, and similar work) remain TypeScript, written to be hot-path efficient (typed arrays,
+  no per-pixel allocs).
 - Package manager: **npm**. Requires Node 20+ (see `engines`); the dev environment runs Node 26.
 - **Optional hosted control plane:** Supabase Auth + PostgreSQL + Edge Functions,
   Stripe Checkout/Billing/Portal, and Cloudflare Pages. Hosted mode is build-time
