@@ -395,3 +395,35 @@ nothing) with the redaction argument's location in ADR 0013.
 > contradicting ADR 0013's "before it changes anything". Both codes are local
 > timeline vocabulary only; the journal still uses the existing closed codes, so
 > no provider-visible vocabulary grew.
+
+> **DEVIATION (implementation, 2026-08-06): the arming gesture is wired through a
+> local companion request HEADER, superseding both earlier arrival deviations.**
+> ASSUMED (by the two prior passes): constraint 2's "no new outbound content"
+> reaches the local companion POST, so the operator's gesture has no channel and
+> the declaration must either ride turn 1 of every run or ride no turn at all.
+> ACTUALLY: those were the only two options *without* a wire, and both are
+> unshippable — the first breaks constraint 6 for every operator who never
+> enables the feature, and the second leaves the sixth proposal kind,
+> `admitAgentRunPlanV1`, the review card, approve/decline, the journal entries,
+> and the drift teardown as unreachable code while `PlanModeToggle` still
+> promises the operator a plan. BUILT: `LOCAL_AGENT_PLAN_ARMED_HEADER`
+> (`x-gimpshop-agent-plan-armed`) carries one content-free bit on an armed turn
+> only — the shape `LOCAL_AGENT_LIVE_EVAL_SCENARIO_HEADER` already established
+> for handing the local companion a turn-local selector. The POST **body** gains
+> no field (constraint 2 holds literally), nothing about Plan Mode reaches the
+> provider, and `runAgentProviderTurnV1` takes the gesture as a `planArmed`
+> option beside `route`. Eligibility is `planArmed === true && turn === 1 &&
+> journal.length === 0`, so constraint 6 holds in its intended narrow form: an
+> un-armed run is byte-identical to the pre-ADR tree on every turn, an armed run
+> on every turn after the first, and the one armed first turn appends the
+> declaration into spare capacity after a byte-identical prefix. Admission still
+> re-checks the gesture, the first turn, and zero mutations independently, so a
+> forged header grants nothing.
+>
+> **Outside the OWNED SURFACE, flagged:** `scripts/local-ai-companion-plugin.ts`
+> (+ its test) needed the minimal edit the spec anticipated — the turn route reads
+> the header and passes `planArmed` to `runTurn` — and
+> `src/lib/automation/provider/agentCompanion.ts` (+ its test) gained the
+> `planArmed` option and the header. Lane G also edits the plugin; its round
+> merges after T3, so the orchestrator should expect a small textual overlap in
+> the turn route.

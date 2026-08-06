@@ -36,6 +36,8 @@ import {
 import {
   AGENT_PLAN_MAX_STEPS_V1,
   AGENT_PLAN_MIN_STEPS_V1,
+  AGENT_RUN_PROFILE,
+  AGENT_RUN_PROTOCOL_VERSION,
   MAX_AGENT_MUTATIONS,
   MAX_AGENT_TURNS,
   MAX_AGENT_VISUAL_OBSERVATIONS,
@@ -44,6 +46,10 @@ import {
   type AgentPlanStepV1,
   type AgentProposalV1,
 } from './agentRunProtocol';
+import {
+  AgentProviderTurnError,
+  runAgentProviderTurnV1,
+} from './agentProviderTurn';
 
 const DOCUMENT_ID = 'doc-1';
 const RUN_ID = 'run-1';
@@ -544,6 +550,99 @@ describe('agent run plan — matcher', () => {
     };
     expect(evaluateAgentRunPlanProposalV1(plan, documentTargeted, scope))
       .toMatchObject({ outcome: 'plan-torn-down', teardownCode: 'plan-drift' });
+  });
+});
+
+// Reachability, not behaviour: the plan subsystem is only worth anything if an
+// armed run can actually arrive at it. This walks the real path end to end —
+// the armed first turn declares the plan function, a provider call collapses
+// into the sixth proposal kind, admission accepts those exact steps, approval
+// arms the matcher, and a matching mutation is re-timed. Every one of these
+// links is dead code if the arming wire is missing, so this test fails loudly
+// rather than the subsystem going quietly unreachable again.
+describe('agent run plan — reachability from an armed provider turn', () => {
+  const providerRequest = {
+    allowRemoteContent: true,
+    budget: {
+      maxMutations: MAX_AGENT_MUTATIONS,
+      maxTurns: MAX_AGENT_TURNS,
+      maxVisualObservations: MAX_AGENT_VISUAL_OBSERVATIONS,
+    },
+    goal: 'Measure the contrast, then soften the active layer.',
+    journal: [],
+    observation: {
+      commandCatalogGeneration: 'b'.repeat(64),
+      localBinding: { documentId: DOCUMENT_ID, height: 480, revision: 4, width: 640 },
+      observationDigest: 'a'.repeat(64),
+      summary: {
+        activeLayer: { effectCount: 1, locked: false, maskCount: 0, styleCount: 0, type: 'raster', visible: true },
+        document: { height: 480, revision: 4, width: 640 },
+        selection: null,
+        structure: { groupCount: 0, layerCount: 2, visibleLayerCount: 2 },
+      },
+    },
+    runId: RUN_ID,
+    turn: 1,
+    version: AGENT_RUN_PROTOCOL_VERSION,
+  };
+  const planCall = {
+    output: [{
+      arguments: JSON.stringify({
+        steps: [
+          { targetKind: 'none', tool: 'gimpshop_inspect_image' },
+          { targetKind: 'active-layer', tool: 'gimpshop_manage_effect' },
+        ],
+      }),
+      call_id: 'provider-call',
+      name: 'gimpshop_propose_plan',
+      type: 'function_call',
+    }],
+  };
+
+  it('carries an armed first turn all the way to an approved, matching plan', async () => {
+    const response = await runAgentProviderTurnV1({
+      idFactory: () => 'action-local',
+      planArmed: true,
+      request: providerRequest,
+      responder: async () => planCall,
+      route: { model: 'gemini-3.5-flash-lite', profile: AGENT_RUN_PROFILE },
+    });
+    expect(response.proposal.kind).toBe('plan-proposal');
+    if (response.proposal.kind !== 'plan-proposal') return;
+
+    const admission = admitAgentRunPlanV1({
+      steps: response.proposal.steps,
+      armed: true,
+      alreadyProposed: false,
+      trustMode: 'review-at-milestones',
+      policy: readyPolicy,
+      budget: { ...freshBudget, planTurn: providerRequest.turn },
+      documentId: DOCUMENT_ID,
+      runId: RUN_ID,
+      now: () => APPROVED_AT,
+    });
+    expect(admission.ok).toBe(true);
+    if (!admission.ok) return;
+
+    const approved = approveAgentRunPlanV1(admission.state, () => APPROVED_AT);
+    expect(approved.status).toBe('approved');
+    // The read step matches first and is never re-timed; the effect step then
+    // matches and is the one an approved plan may defer.
+    const afterRead = evaluateAgentRunPlanProposalV1(approved, readProposal, scope);
+    expect(afterRead).toMatchObject({ outcome: 'plan-step-matched', timing: 'review-now' });
+    const afterEffect = evaluateAgentRunPlanProposalV1(afterRead.state, effectProposal, scope);
+    expect(afterEffect).toMatchObject({ outcome: 'plan-completed', timing: 'defer-to-milestone' });
+  });
+
+  it('never reaches admission for the same run un-armed', async () => {
+    // Same request, same provider reply, arming withheld: the plan function is
+    // not declared, so the turn fails closed before a plan proposal exists.
+    await expect(runAgentProviderTurnV1({
+      idFactory: () => 'action-local',
+      request: providerRequest,
+      responder: async () => planCall,
+      route: { model: 'gemini-3.5-flash-lite', profile: AGENT_RUN_PROFILE },
+    })).rejects.toBeInstanceOf(AgentProviderTurnError);
   });
 });
 
