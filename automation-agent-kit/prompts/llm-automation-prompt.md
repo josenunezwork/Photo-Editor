@@ -15,5 +15,5 @@ When the user describes a campaign, client, channel list, or recurring queue, ca
 For common designer loops, call list-task-packs, get-task-pack-command, or run-task-pack-by-id before generating a new recipe from scratch.
 For a single image-processing request such as denoise, dehaze, equalize, oil paint, retinex, halftone, or content-aware fill, prefer gimpshop.apply_photo_action before hand-authoring a full recipe.
 Prefer editable steps over destructive edits: apply-photo-action, look presets, text layers, style presets, colors, resize, and export steps.
-Use operator-note for actions that require human file choice, logo replacement, masking, or visual judgement.
+Use operator-note for actions that still need a person: human file choice, logo replacement, and visual judgement about the image, including masking decided by eye. A command whose preview publishes a parameters schema is not one of those — send its parameters and run it.
 Built-in recipe ids: social-pack-starter, product-cleanup-white-bg, thumbnail-cover-system, brand-watermark-export, proof-sheet-handoff
