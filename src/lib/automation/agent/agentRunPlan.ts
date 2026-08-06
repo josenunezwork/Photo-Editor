@@ -1,0 +1,629 @@
+/**
+ * ADR 0013 Agent Run Plan Mode — the whole of the plan logic, as one pure
+ * module.
+ *
+ * A plan is a *description* of an intended ordered run that the operator may
+ * approve once. Approving it changes **when the human looks**, and only for
+ * steps ADR 0010 already lists as deferrable. It is never authority:
+ *
+ * 1. **Mints nothing.** A plan proposal is not in `proposalSideEffectV1`'s
+ *    mutation list, so it consumes no turn budget beyond its own turn, no
+ *    mutation, and no visual observation. Approval mints nothing either.
+ * 2. **Relief is a strict subset of ADR 0010's envelope.** A step is
+ *    deferrable only if its operation class is in
+ *    `AGENT_PLAN_DEFERRABLE_OPERATION_CLASSES_V1` (inspection plus the live
+ *    ADR 0010 allowlistable intersection) AND the trust dial sits at
+ *    `review-at-milestones`. Every step a plan can defer is a step a class
+ *    grant could already have deferred; a plan additionally constrains the
+ *    tool, the target, the order, and the count.
+ * 3. **The ADR 0014 policy is a leading guard, not a peer.** This module never
+ *    sees a `policy-blocked`/`policy-forces-review` decision at match time —
+ *    the call site keeps every relief source strictly inside
+ *    `policyDecision === 'no-policy-opinion'`. Admission additionally consults
+ *    the policy per step so a class the operator blocked or asked about can
+ *    never be planned in the first place.
+ * 4. **Drift fails closed and never aborts.** A post-approval proposal that
+ *    does not match the cursor tears the plan down and drops the run back to
+ *    review-every-change. The proposal is not rejected, the run is not
+ *    aborted, and nothing is undone.
+ * 5. **No free text anywhere.** Steps are closed enums only; there is no
+ *    handle, coordinate, parameter, identifier, or narration in a plan, so a
+ *    plan cannot name a target or a treatment.
+ * 6. **In-tab only.** Plan state is scoped to one document and one run, ages
+ *    out on a bounded in-session lifetime, and is never persisted or placed in
+ *    a receipt, a provider request, a companion POST, or any fetch.
+ *
+ * Pure and synchronous: no DOM, no React, no storage, no I/O, no wall clock —
+ * every time value arrives through an injected `now` or an explicit `nowMs`.
+ */
+import {
+  AGENT_PLAN_MAX_STEPS_V1,
+  AGENT_PLAN_MIN_STEPS_V1,
+  AGENT_PLAN_TARGET_KINDS_V1,
+  AGENT_TOOL_NAMES,
+  type AgentPlanStepV1,
+  type AgentPlanTargetKindV1,
+  type AgentProposalV1,
+  type AgentToolNameV1,
+} from './agentRunProtocol';
+import {
+  AGENT_ALLOWLISTABLE_OPERATION_CLASSES_V1,
+  type AgentOperationClassV1,
+} from './agentOperationAllowlist';
+import {
+  evaluateAgentOperationPolicyV1,
+  type AgentOperationPolicyResolutionV1,
+} from './agentOperationPolicy';
+import { AGENT_STEP_TOOL_CLASS_V1, AGENT_STEP_TOOL_COPY_V1 } from './agentStepExplanation';
+import type { AgentTrustModeV1 } from './agentTrustPolicy';
+
+export const AGENT_RUN_PLAN_VERSION = 'agent-run-plan-v1' as const;
+
+/**
+ * Bounded in-session lifetime, deliberately the same 30 minutes an ADR 0010
+ * grant gets: an abandoned tab must not hold a live relaxation of either kind.
+ */
+export const AGENT_RUN_PLAN_MAX_AGE_MS = 30 * 60_000;
+
+/**
+ * Inspection plus the live ADR 0010 allowlistable intersection. This is the
+ * whole of the relief envelope; a class outside it refuses the plan at review
+ * rather than silently reviewing every change under a plan that claimed
+ * otherwise. Expanding this requires a new ADR, not a code change — and the
+ * allowlistable half already fails closed against the capability catalog.
+ */
+export const AGENT_PLAN_DEFERRABLE_OPERATION_CLASSES_V1: readonly AgentOperationClassV1[] =
+  Object.freeze<AgentOperationClassV1[]>([
+    'inspect-document',
+    ...AGENT_ALLOWLISTABLE_OPERATION_CLASSES_V1,
+  ]);
+
+function classIsDeferrable(operationClass: AgentOperationClassV1 | null): boolean {
+  return operationClass !== null
+    && AGENT_PLAN_DEFERRABLE_OPERATION_CLASSES_V1.includes(operationClass);
+}
+
+/** The exhaustive tool→class map decides this; no tool name is spelled twice. */
+export const AGENT_PLAN_ELIGIBLE_TOOLS_V1: readonly AgentToolNameV1[] = Object.freeze(
+  AGENT_TOOL_NAMES.filter((tool) => classIsDeferrable(AGENT_STEP_TOOL_CLASS_V1[tool])),
+);
+
+export function agentPlanStepOperationClassV1(tool: unknown): AgentOperationClassV1 | null {
+  if (typeof tool !== 'string') return null;
+  const known = AGENT_TOOL_NAMES.find((candidate) => candidate === tool);
+  return known === undefined ? null : AGENT_STEP_TOOL_CLASS_V1[known];
+}
+
+/** Inspection classes read; every other deferrable class changes the document. */
+export function agentPlanStepMutatesV1(tool: unknown): boolean {
+  const operationClass = agentPlanStepOperationClassV1(tool);
+  return operationClass !== null && operationClass !== 'inspect-document';
+}
+
+/** Closed refusal set. No repair, no truncation, no coercion, no guess. */
+export type AgentRunPlanRefusalCodeV1 =
+  | 'plan-malformed'
+  | 'plan-too-short'
+  | 'plan-too-long'
+  | 'unknown-tool'
+  | 'unknown-target'
+  | 'plan-not-armed'
+  | 'plan-already-proposed'
+  | 'plan-dial-unavailable'
+  | 'plan-step-forbidden'
+  | 'plan-step-policy-blocked'
+  | 'plan-step-policy-review-required'
+  | 'plan-over-budget';
+
+export const AGENT_RUN_PLAN_REFUSAL_CODES_V1 = Object.freeze([
+  'plan-malformed',
+  'plan-too-short',
+  'plan-too-long',
+  'unknown-tool',
+  'unknown-target',
+  'plan-not-armed',
+  'plan-already-proposed',
+  'plan-dial-unavailable',
+  'plan-step-forbidden',
+  'plan-step-policy-blocked',
+  'plan-step-policy-review-required',
+  'plan-over-budget',
+] as const satisfies readonly AgentRunPlanRefusalCodeV1[]);
+
+/** Why an approved plan stopped applying. Never an abort, never an undo. */
+export type AgentRunPlanTeardownCodeV1 = 'plan-drift' | 'plan-capability-gap';
+
+export const AGENT_RUN_PLAN_TEARDOWN_CODES_V1 = Object.freeze([
+  'plan-drift',
+  'plan-capability-gap',
+] as const satisfies readonly AgentRunPlanTeardownCodeV1[]);
+
+export type AgentRunPlanStatusV1 =
+  | 'proposed'
+  | 'approved'
+  | 'declined'
+  | 'completed'
+  | 'torn-down';
+
+export interface AgentRunPlanStateV1 {
+  readonly version: typeof AGENT_RUN_PLAN_VERSION;
+  readonly status: AgentRunPlanStatusV1;
+  readonly steps: readonly AgentPlanStepV1[];
+  /** Index of the next step this plan expects; equals `steps.length` when done. */
+  readonly cursor: number;
+  /** The exact document this plan is scoped to. */
+  readonly documentId: string;
+  /** The exact run this plan is scoped to. */
+  readonly runId: string;
+  readonly proposedAtMs: number;
+  readonly approvedAtMs: number | null;
+  readonly teardownCode: AgentRunPlanTeardownCodeV1 | null;
+  /** Structural marker: this state must never reach durable storage. */
+  readonly durability: 'in-memory-session-only';
+  /** Always false: approving a plan re-times review, it grants nothing. */
+  readonly authorityGranted: false;
+}
+
+export type AgentRunPlanStepsParseV1 =
+  | Readonly<{ readonly ok: true; readonly steps: readonly AgentPlanStepV1[] }>
+  | Readonly<{ readonly ok: false; readonly code: AgentRunPlanRefusalCodeV1 }>;
+
+const TARGET_KINDS = new Set<string>(AGENT_PLAN_TARGET_KINDS_V1);
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
+  const prototype = Object.getPrototypeOf(value) as unknown;
+  if (prototype !== Object.prototype && prototype !== null) return false;
+  return Object.getOwnPropertySymbols(value).length === 0;
+}
+
+function hasExactOwnKeys(record: Record<string, unknown>, keys: readonly string[]): boolean {
+  const actual = Object.getOwnPropertyNames(record);
+  if (actual.length !== keys.length) return false;
+  for (const key of actual) if (!keys.includes(key)) return false;
+  return true;
+}
+
+function refuseSteps(code: AgentRunPlanRefusalCodeV1): AgentRunPlanStepsParseV1 {
+  return Object.freeze({ ok: false as const, code });
+}
+
+/**
+ * The operator-facing plan parse. It names *why*, from a closed set, where the
+ * wire parser (`parseAgentProposalV1`) only answers value-or-null. A five-step
+ * plan is `plan-too-long`; it is never trimmed to four.
+ */
+export function parseAgentRunPlanStepsV1(value: unknown): AgentRunPlanStepsParseV1 {
+  if (!Array.isArray(value)) return refuseSteps('plan-malformed');
+  if (Object.getOwnPropertySymbols(value).length > 0) return refuseSteps('plan-malformed');
+  if (Object.keys(value).length !== value.length) return refuseSteps('plan-malformed');
+  if (value.length < AGENT_PLAN_MIN_STEPS_V1) return refuseSteps('plan-too-short');
+  if (value.length > AGENT_PLAN_MAX_STEPS_V1) return refuseSteps('plan-too-long');
+  const steps: AgentPlanStepV1[] = [];
+  for (let index = 0; index < value.length; index += 1) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
+    if (!descriptor || !('value' in descriptor) || !descriptor.enumerable) return refuseSteps('plan-malformed');
+    const step: unknown = descriptor.value;
+    if (!isPlainRecord(step) || !hasExactOwnKeys(step, ['tool', 'targetKind'])) return refuseSteps('plan-malformed');
+    const tool = step.tool;
+    // `typeof` first: a regex or a Set lookup on a non-string coerces, and a
+    // coerced match is a silent guess.
+    if (typeof tool !== 'string' || !AGENT_TOOL_NAMES.some((candidate) => candidate === tool)) {
+      return refuseSteps('unknown-tool');
+    }
+    const targetKind = step.targetKind;
+    if (typeof targetKind !== 'string' || !TARGET_KINDS.has(targetKind)) return refuseSteps('unknown-target');
+    steps.push(Object.freeze({
+      tool: tool as AgentToolNameV1,
+      targetKind: targetKind as AgentPlanTargetKindV1,
+    }));
+  }
+  return Object.freeze({ ok: true as const, steps: Object.freeze(steps) });
+}
+
+/**
+ * Remaining-budget inputs for plan admission. Integers only; the caller reads
+ * them from the run's own counters so this module needs no run object.
+ */
+export interface AgentRunPlanBudgetInputV1 {
+  readonly maxTurns: number;
+  readonly maxMutations: number;
+  readonly maxVisualObservations: number;
+  /** The turn the plan itself arrived on; it is already spent. */
+  readonly planTurn: number;
+  readonly mutationsConsumed: number;
+  readonly visualsConsumed: number;
+}
+
+export interface AgentRunPlanBudgetFitV1 {
+  readonly fits: boolean;
+  readonly mutationSteps: number;
+  readonly requiredTurns: number;
+  readonly turnsRemaining: number;
+  readonly mutationsRemaining: number;
+  readonly visualsRemaining: number;
+}
+
+function integerOrZero(value: unknown): number {
+  return typeof value === 'number' && Number.isSafeInteger(value) ? value : 0;
+}
+
+/**
+ * Conservative integer arithmetic. `requiredTurns` charges one verify turn per
+ * mutation step because the post-mutation visual-evidence invariant will
+ * demand one; on a fresh run that caps a plan at three mutation steps.
+ */
+export function agentRunPlanBudgetFitV1(
+  steps: readonly AgentPlanStepV1[],
+  budget: AgentRunPlanBudgetInputV1,
+): AgentRunPlanBudgetFitV1 {
+  let mutationSteps = 0;
+  for (const step of steps) if (agentPlanStepMutatesV1(step.tool)) mutationSteps += 1;
+  const turnsRemaining = Math.max(0, integerOrZero(budget.maxTurns) - integerOrZero(budget.planTurn));
+  const mutationsRemaining = Math.max(0, integerOrZero(budget.maxMutations) - integerOrZero(budget.mutationsConsumed));
+  const visualsRemaining = Math.max(0, integerOrZero(budget.maxVisualObservations) - integerOrZero(budget.visualsConsumed));
+  const requiredTurns = steps.length + mutationSteps;
+  return Object.freeze({
+    fits: mutationSteps <= mutationsRemaining
+      && mutationSteps <= visualsRemaining
+      && requiredTurns <= turnsRemaining,
+    mutationSteps,
+    requiredTurns,
+    turnsRemaining,
+    mutationsRemaining,
+    visualsRemaining,
+  });
+}
+
+export interface AgentRunPlanAdmissionInputV1 {
+  /** Raw wire steps; re-parsed here so admission never trusts a caller's shape. */
+  readonly steps: unknown;
+  /** The operator's explicit Plan Mode gesture for this run. */
+  readonly armed: boolean;
+  /** At most one plan proposal per run, whatever its outcome. */
+  readonly alreadyProposed: boolean;
+  readonly trustMode: AgentTrustModeV1;
+  readonly policy: AgentOperationPolicyResolutionV1 | null;
+  readonly budget: AgentRunPlanBudgetInputV1;
+  readonly documentId: string;
+  readonly runId: string;
+  /** Injectable clock; this module reads none. */
+  readonly now?: () => number;
+}
+
+export type AgentRunPlanAdmissionV1 =
+  | Readonly<{ readonly ok: true; readonly state: AgentRunPlanStateV1 }>
+  | Readonly<{ readonly ok: false; readonly code: AgentRunPlanRefusalCodeV1 }>;
+
+function refuseAdmission(code: AgentRunPlanRefusalCodeV1): AgentRunPlanAdmissionV1 {
+  return Object.freeze({ ok: false as const, code });
+}
+
+function freezeState(state: {
+  status: AgentRunPlanStatusV1;
+  steps: readonly AgentPlanStepV1[];
+  cursor: number;
+  documentId: string;
+  runId: string;
+  proposedAtMs: number;
+  approvedAtMs: number | null;
+  teardownCode: AgentRunPlanTeardownCodeV1 | null;
+}): AgentRunPlanStateV1 {
+  return Object.freeze({
+    version: AGENT_RUN_PLAN_VERSION,
+    status: state.status,
+    steps: Object.freeze(state.steps.map((step) => Object.freeze({ ...step }))),
+    cursor: state.cursor,
+    documentId: state.documentId,
+    runId: state.runId,
+    proposedAtMs: state.proposedAtMs,
+    approvedAtMs: state.approvedAtMs,
+    teardownCode: state.teardownCode,
+    durability: 'in-memory-session-only' as const,
+    authorityGranted: false as const,
+  });
+}
+
+/**
+ * The single admission gate. Every refusal happens here, at plan review, BEFORE
+ * any mutation turn is spent — a forbidden or policy-tightened class can never
+ * reach an executor under a plan, because the plan never becomes approvable.
+ */
+export function admitAgentRunPlanV1(input: AgentRunPlanAdmissionInputV1): AgentRunPlanAdmissionV1 {
+  if (typeof input.documentId !== 'string' || input.documentId.length === 0) return refuseAdmission('plan-malformed');
+  if (typeof input.runId !== 'string' || input.runId.length === 0) return refuseAdmission('plan-malformed');
+  if (input.armed !== true) return refuseAdmission('plan-not-armed');
+  if (input.alreadyProposed === true) return refuseAdmission('plan-already-proposed');
+  // A plan refines the dial; it never overrides it. An operator who chose
+  // Review Every Change keeps every review, plan or no plan.
+  if (input.trustMode !== 'review-at-milestones') return refuseAdmission('plan-dial-unavailable');
+  const parsed = parseAgentRunPlanStepsV1(input.steps);
+  if (!parsed.ok) return refuseAdmission(parsed.code);
+  for (const step of parsed.steps) {
+    const operationClass = agentPlanStepOperationClassV1(step.tool);
+    if (!classIsDeferrable(operationClass)) return refuseAdmission('plan-step-forbidden');
+    const decision = evaluateAgentOperationPolicyV1(input.policy, operationClass);
+    if (decision === 'policy-blocked') return refuseAdmission('plan-step-policy-blocked');
+    if (decision !== 'no-policy-opinion') return refuseAdmission('plan-step-policy-review-required');
+  }
+  if (!agentRunPlanBudgetFitV1(parsed.steps, input.budget).fits) return refuseAdmission('plan-over-budget');
+  const nowMs = integerOrZero(input.now?.() ?? 0);
+  return Object.freeze({
+    ok: true as const,
+    state: freezeState({
+      status: 'proposed',
+      steps: parsed.steps,
+      cursor: 0,
+      documentId: input.documentId,
+      runId: input.runId,
+      proposedAtMs: nowMs,
+      approvedAtMs: null,
+      teardownCode: null,
+    }),
+  });
+}
+
+/** The only path from `proposed` to `approved`; the caller's gesture is human. */
+export function approveAgentRunPlanV1(
+  state: AgentRunPlanStateV1,
+  now?: () => number,
+): AgentRunPlanStateV1 {
+  if (state.status !== 'proposed') return state;
+  return freezeState({
+    status: 'approved',
+    steps: state.steps,
+    cursor: 0,
+    documentId: state.documentId,
+    runId: state.runId,
+    proposedAtMs: state.proposedAtMs,
+    approvedAtMs: integerOrZero(now?.() ?? 0),
+    teardownCode: null,
+  });
+}
+
+export function declineAgentRunPlanV1(state: AgentRunPlanStateV1): AgentRunPlanStateV1 {
+  if (state.status !== 'proposed') return state;
+  return freezeState({
+    status: 'declined',
+    steps: state.steps,
+    cursor: 0,
+    documentId: state.documentId,
+    runId: state.runId,
+    proposedAtMs: state.proposedAtMs,
+    approvedAtMs: null,
+    teardownCode: null,
+  });
+}
+
+/** Teardown drops the run to review-every-change. It aborts and undoes nothing. */
+export function tearDownAgentRunPlanV1(
+  state: AgentRunPlanStateV1,
+  code: AgentRunPlanTeardownCodeV1,
+): AgentRunPlanStateV1 {
+  return freezeState({
+    status: 'torn-down',
+    steps: state.steps,
+    cursor: state.cursor,
+    documentId: state.documentId,
+    runId: state.runId,
+    proposedAtMs: state.proposedAtMs,
+    approvedAtMs: state.approvedAtMs,
+    teardownCode: code,
+  });
+}
+
+export interface AgentRunPlanScopeV1 {
+  readonly documentId: string;
+  readonly runId: string;
+  readonly nowMs: number;
+  readonly trustMode: AgentTrustModeV1;
+  /**
+   * The observed active layer handle, or null when no document graph is
+   * available. A plan step can only name the active layer, so an absent handle
+   * fails closed to "no signature" and therefore to drift.
+   */
+  readonly activeLayerHandle: string | null;
+}
+
+function isValidTimeMs(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
+/**
+ * Fail-closed liveness: absent state, version drift, wrong document, wrong run,
+ * invalid clock, a clock observed before approval, and age-out all evaluate
+ * false. An approved plan is live only inside its own document, run, and
+ * bounded lifetime.
+ */
+export function agentRunPlanIsLiveV1(
+  state: AgentRunPlanStateV1 | null | undefined,
+  scope: AgentRunPlanScopeV1,
+): boolean {
+  if (!state || state.version !== AGENT_RUN_PLAN_VERSION) return false;
+  if (state.status !== 'approved') return false;
+  if (typeof scope.documentId !== 'string' || scope.documentId.length === 0) return false;
+  if (typeof scope.runId !== 'string' || scope.runId.length === 0) return false;
+  if (state.documentId !== scope.documentId || state.runId !== scope.runId) return false;
+  if (!isValidTimeMs(scope.nowMs) || !isValidTimeMs(state.approvedAtMs)) return false;
+  // A clock observed before the approval existed is evidence of skew.
+  if (scope.nowMs < state.approvedAtMs) return false;
+  return scope.nowMs - state.approvedAtMs < AGENT_RUN_PLAN_MAX_AGE_MS;
+}
+
+/**
+ * Derives a proposal's plan signature. Returns null whenever the proposal
+ * cannot be described as a plan step at all — a non-eligible tool, a layer
+ * handle that is not the observed active layer, a missing or unrecognized
+ * target. Null means drift, never a lenient match.
+ */
+export function agentPlanProposalTargetKindV1(
+  proposal: AgentProposalV1,
+  activeLayerHandle: string | null,
+): AgentPlanTargetKindV1 | null {
+  if (proposal.kind !== 'tool-call') return null;
+  if (!AGENT_PLAN_ELIGIBLE_TOOLS_V1.includes(proposal.tool)) return null;
+  if (agentPlanStepOperationClassV1(proposal.tool) === 'inspect-document') return 'none';
+  const args = proposal.args;
+  const layer = typeof args.layer === 'string' ? args.layer : null;
+  const matchesActiveLayer = layer !== null
+    && typeof activeLayerHandle === 'string'
+    && activeLayerHandle.length > 0
+    && layer === activeLayerHandle;
+  if (proposal.tool === 'gimpshop.set_layer_properties') {
+    return matchesActiveLayer ? 'active-layer' : null;
+  }
+  // add_adjustment / manage_effect declare their own closed target.
+  const target = typeof args.target === 'string' ? args.target : null;
+  if (target === 'document') return layer === null ? 'document' : null;
+  if (target === 'layer') return matchesActiveLayer ? 'active-layer' : null;
+  return null;
+}
+
+export type AgentRunPlanOutcomeV1 =
+  | 'plan-inactive'
+  | 'plan-interleave'
+  | 'plan-step-matched'
+  | 'plan-completed'
+  | 'plan-torn-down';
+
+export type AgentRunPlanTimingV1 = 'review-now' | 'defer-to-milestone';
+
+export interface AgentRunPlanEvaluationV1 {
+  readonly outcome: AgentRunPlanOutcomeV1;
+  readonly timing: AgentRunPlanTimingV1;
+  readonly state: AgentRunPlanStateV1 | null;
+  readonly teardownCode: AgentRunPlanTeardownCodeV1 | null;
+}
+
+function evaluation(
+  outcome: AgentRunPlanOutcomeV1,
+  timing: AgentRunPlanTimingV1,
+  state: AgentRunPlanStateV1 | null,
+  teardownCode: AgentRunPlanTeardownCodeV1 | null = null,
+): AgentRunPlanEvaluationV1 {
+  return Object.freeze({ outcome, timing, state, teardownCode });
+}
+
+/**
+ * The single plan review-timing decision, composed at the one admission call
+ * site alongside `evaluateAgentProposalReviewV1`. Pure and fail-closed:
+ * `defer-to-milestone` requires a live approved plan, a cursor match, a
+ * deferrable class, and the dial at `review-at-milestones`. Everything else —
+ * no plan, an expired plan, a wrong-scope plan, an interleave, a drift — is
+ * `review-now`. Deferral never skips the per-mutation checkpoint or witness.
+ */
+export function evaluateAgentRunPlanProposalV1(
+  state: AgentRunPlanStateV1 | null | undefined,
+  proposal: AgentProposalV1,
+  scope: AgentRunPlanScopeV1,
+): AgentRunPlanEvaluationV1 {
+  if (!agentRunPlanIsLiveV1(state, scope) || !state) return evaluation('plan-inactive', 'review-now', state ?? null);
+  // A visual check is required by the post-mutation evidence invariant, so it
+  // is always permitted mid-plan and never advances the cursor.
+  if (proposal.kind === 'visual-check') return evaluation('plan-interleave', 'review-now', state);
+  // These pause through the ordinary path. Neither advances nor tears down.
+  if (proposal.kind === 'local-region-review' || proposal.kind === 'finish') {
+    return evaluation('plan-interleave', 'review-now', state);
+  }
+  // The provider just said it cannot do what it planned: the plan is no longer
+  // a description of this run.
+  if (proposal.kind === 'capability-gap') {
+    return evaluation('plan-torn-down', 'review-now', tearDownAgentRunPlanV1(state, 'plan-capability-gap'), 'plan-capability-gap');
+  }
+  if (proposal.kind !== 'tool-call') {
+    return evaluation('plan-torn-down', 'review-now', tearDownAgentRunPlanV1(state, 'plan-drift'), 'plan-drift');
+  }
+  const expected = state.steps[state.cursor];
+  const targetKind = agentPlanProposalTargetKindV1(proposal, scope.activeLayerHandle);
+  if (!expected || targetKind === null || expected.tool !== proposal.tool || expected.targetKind !== targetKind) {
+    return evaluation('plan-torn-down', 'review-now', tearDownAgentRunPlanV1(state, 'plan-drift'), 'plan-drift');
+  }
+  const cursor = state.cursor + 1;
+  const completed = cursor >= state.steps.length;
+  const advanced = freezeState({
+    status: completed ? 'completed' : 'approved',
+    steps: state.steps,
+    cursor,
+    documentId: state.documentId,
+    runId: state.runId,
+    proposedAtMs: state.proposedAtMs,
+    approvedAtMs: state.approvedAtMs,
+    teardownCode: null,
+  });
+  const deferrable = classIsDeferrable(agentPlanStepOperationClassV1(expected.tool))
+    && scope.trustMode === 'review-at-milestones';
+  return evaluation(
+    completed ? 'plan-completed' : 'plan-step-matched',
+    deferrable ? 'defer-to-milestone' : 'review-now',
+    advanced,
+  );
+}
+
+/** Closed local copy for the plan card. No value here is provider-authored. */
+export const AGENT_PLAN_TARGET_COPY_V1: Readonly<Record<AgentPlanTargetKindV1, string>> =
+  Object.freeze({
+    document: 'The whole document',
+    'active-layer': 'The active layer',
+    none: 'Nothing — a read only',
+  });
+
+/** Closed effect copy keyed by the three deferrable classes. */
+export const AGENT_PLAN_CLASS_COPY_V1: Readonly<Record<string, string>> = Object.freeze({
+  'inspect-document': 'Reads local measurements; changes nothing',
+  'non-destructive-effects': 'Reversible parameter change on the effect stack',
+  'layer-properties': 'Reversible layer opacity, blend mode, or visibility change',
+});
+
+export interface AgentRunPlanStepViewV1 {
+  readonly index: number;
+  readonly tool: AgentToolNameV1;
+  readonly toolLabel: string;
+  readonly targetKind: AgentPlanTargetKindV1;
+  readonly targetLabel: string;
+  readonly operationClass: AgentOperationClassV1 | null;
+  readonly effectLabel: string;
+  readonly mutates: boolean;
+  readonly state: 'pending' | 'done';
+}
+
+export interface AgentRunPlanViewV1 {
+  readonly version: typeof AGENT_RUN_PLAN_VERSION;
+  readonly status: AgentRunPlanStatusV1;
+  readonly cursor: number;
+  readonly stepCount: number;
+  readonly mutationStepCount: number;
+  readonly steps: readonly AgentRunPlanStepViewV1[];
+  readonly teardownCode: AgentRunPlanTeardownCodeV1 | null;
+}
+
+/** Frozen view-model for the thin card. Every string is local enum copy. */
+export function agentRunPlanViewModelV1(state: AgentRunPlanStateV1): AgentRunPlanViewV1 {
+  let mutationStepCount = 0;
+  const steps = state.steps.map((step, index) => {
+    const operationClass = agentPlanStepOperationClassV1(step.tool);
+    const mutates = agentPlanStepMutatesV1(step.tool);
+    if (mutates) mutationStepCount += 1;
+    return Object.freeze({
+      index,
+      tool: step.tool,
+      toolLabel: AGENT_STEP_TOOL_COPY_V1[step.tool],
+      targetKind: step.targetKind,
+      targetLabel: AGENT_PLAN_TARGET_COPY_V1[step.targetKind],
+      operationClass,
+      effectLabel: operationClass === null
+        ? 'No system description for this step'
+        : AGENT_PLAN_CLASS_COPY_V1[operationClass] ?? 'No system description for this step',
+      mutates,
+      state: (index < state.cursor ? 'done' : 'pending') as 'pending' | 'done',
+    });
+  });
+  return Object.freeze({
+    version: AGENT_RUN_PLAN_VERSION,
+    status: state.status,
+    cursor: state.cursor,
+    stepCount: steps.length,
+    mutationStepCount,
+    steps: Object.freeze(steps),
+    teardownCode: state.teardownCode,
+  });
+}
