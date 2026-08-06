@@ -678,6 +678,11 @@ describe('human-gesture isolation', () => {
       'src/ui/automation/runWorkspace/RunRollbackControl.tsx',
       'src/ui/automation/runWorkspace/RunRollbackControl.test.tsx',
       'src/ui/automation/AgentRunWorkspace.tsx',
+      // The workspace's own rewind-wiring suite: it renders the workspace and
+      // presses the same two human gestures a person would. It adds no port,
+      // no export, and no second entry path — it only asserts the one that
+      // exists behaves.
+      'src/ui/automation/AgentRunWorkspace.rewind.test.tsx',
       // IMP18 lane D — step-level rewind rides the same isolated surface.
       'src/lib/automation/agent/agentRunRewindLedger.ts',
       'src/lib/automation/agent/agentRunRewindLedger.test.ts',

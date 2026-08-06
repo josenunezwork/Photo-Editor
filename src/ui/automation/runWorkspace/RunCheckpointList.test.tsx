@@ -85,6 +85,26 @@ describe("RunCheckpointList", () => {
     expect(onRewind).toHaveBeenCalledWith(rows[1]!.plan, 2);
   });
 
+  it("agrees the confirmation's noun with the run's total, not the removal count", async () => {
+    const user = userEvent.setup();
+    // A three-mutation run rewound to checkpoint 2 removes exactly one change,
+    // but the run itself has three; "of this run's change" would be wrong.
+    render(
+      <RunCheckpointList
+        offers={[Object.freeze({ index: 2, plan: plan(1, 7) })]}
+        onRewind={vi.fn()}
+      />,
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Rewind to Checkpoint 2…" }),
+    );
+    const confirmation = screen.getByText(/Rewinding will press native Undo/);
+    expect(confirmation.textContent).toContain(
+      "to remove the last 1 of this run's changes, keeping the first 2",
+    );
+    expect(confirmation.textContent).not.toContain("this run's change,");
+  });
+
   it("never auto-confirms: the confirmation waits indefinitely with no timer", () => {
     vi.useFakeTimers();
     try {

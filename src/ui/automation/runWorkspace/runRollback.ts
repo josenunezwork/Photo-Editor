@@ -184,6 +184,29 @@ export function nextRunRollbackContext(
   });
 }
 
+/**
+ * The stage a plan is proven against.
+ *
+ * A witnessed context always uses this workspace instance's real stage: the
+ * `run-not-terminal` refusal is a fail-closed guard against pressing native
+ * Undo underneath a live run, and nothing may weaken it.
+ *
+ * A rehydrated context belongs to a run that ended in an *earlier* mount, so
+ * this instance's own `idle` — no run started here — is that run's terminal
+ * state and reads as `stopped`. Every other stage is passed through unchanged:
+ * the moment this workspace prepares, dispatches, executes, or pauses a run of
+ * its own, a stale rehydrated offer must refuse with `run-not-terminal` like
+ * any other non-terminal offer, rather than staying pressable across the start
+ * of a run whose authority it would silently detach.
+ */
+export function runRollbackPlanStage(
+  context: RunRollbackWorkspaceContext | null,
+  stage: AgentRunStage,
+): AgentRunStage {
+  if (context?.origin !== "rehydrated") return stage;
+  return stage === "idle" ? "stopped" : stage;
+}
+
 export interface RunRollbackPlanView {
   readonly context: RunRollbackWorkspaceContext | null;
   readonly document: RunRollbackDocumentWitness | null;
@@ -211,6 +234,9 @@ export interface RunRollbackPlanView {
  * context itself for a rehydrated one — a remounted workspace has no journal,
  * and deriving an empty ledger from it would read as `no-proven-mutations`
  * rather than as the proven ledger the persisted row carries.
+ *
+ * The stage is translated by {@link runRollbackPlanStage}; see its own note for
+ * why a rehydrated offer may not simply declare itself terminal.
  */
 export function buildRunRollbackPlanInput(
   view: RunRollbackPlanView,
@@ -249,7 +275,7 @@ export function buildRunRollbackPlanInput(
       }),
       revision: document?.revision ?? -1,
     }),
-    runStage: view.stage,
+    runStage: runRollbackPlanStage(context, view.stage),
     history: Object.freeze({
       totalDepth: view.history.undoStack.length + view.history.redoStack.length,
       undoableCommandCount: view.history.undoStack.length,

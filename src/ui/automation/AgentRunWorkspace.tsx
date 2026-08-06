@@ -240,12 +240,14 @@ import {
 import { StepExplanationCard } from "./runWorkspace/StepExplanationCard";
 // IMP15 lane A — whole-run rollback (human gesture only).
 import {
+  AGENT_RUN_ROLLBACK_REFUSAL_COPY,
   deriveAgentRunRollbackLedgerV1,
   planAgentRunRewindV1,
   planAgentRunRollbackV1,
   settleAgentRunRollbackOutcomeV1,
   type AgentRunRollbackMutationV1,
   type AgentRunRollbackOutcomeV1,
+  type AgentRunRollbackRefusalCodeV1,
 } from "@/lib/automation/agent/agentRunRollback";
 import {
   createAgentProcedureDocumentEpochTracker,
@@ -4428,13 +4430,26 @@ export function AgentRunWorkspace({
   ]);
 
   // IMP18 lane D — the bounded checkpoint ledger this run's history row will
-  // carry, built at the terminal stage from the witnessed rollback context.
-  // Null whenever the run has no provable checkpoints; the row then omits the
-  // optional field entirely.
-  const rewindPersistRef = useRef<AgentRunRewindLedgerV1 | null>(null);
-  /** The history row id and stored ledger a proven rewind must truncate. */
-  const rewindRowIdRef = useRef<string | null>(null);
-  const rewindLedgerRef = useRef<AgentRunRewindLedgerV1 | null>(null);
+  // carry, built as the run commits from the witnessed rollback context. Null
+  // whenever the run has no provable checkpoints; the row then omits the
+  // optional field entirely. The run key travels WITH the ledger: a ledger is
+  // only ever persisted onto the row of the run it was witnessed for, so no
+  // reset site can be forgotten and one run's checkpoints can never land on
+  // another run's row.
+  const rewindPersistRef = useRef<{
+    readonly runKey: string;
+    readonly ledger: AgentRunRewindLedgerV1;
+  } | null>(null);
+  /**
+   * The history row a proven rewind must truncate, and the ledger that row
+   * actually holds. One ref, so the id and the ledger can never disagree —
+   * writing a truncation of some other run's ledger onto this row would delete
+   * checkpoints that are still provably undoable.
+   */
+  const rewindRowRef = useRef<{
+    readonly rowId: string;
+    readonly ledger: AgentRunRewindLedgerV1;
+  } | null>(null);
 
   // Durable run history (best-effort, local-only). One append per run key at
   // its first terminal stage: the privacy-redacted receipt, the enum terminal
@@ -4478,9 +4493,15 @@ export function AgentRunWorkspace({
     telemetry.observeJournal(journal);
     const store = historyStore ?? defaultAgentRunHistoryStore();
     // Conditionally spread: an `undefined`-valued own name would break the
-    // exact-record round trip the history store depends on.
-    const rewind = rewindPersistRef.current;
-    rewindRowIdRef.current = pending.runKey;
+    // exact-record round trip the history store depends on. A ledger witnessed
+    // for a different run key is not this run's evidence and is dropped.
+    const runKey = pending.runKey;
+    const captured = rewindPersistRef.current;
+    const rewind =
+      captured && captured.runKey === runKey ? captured.ledger : null;
+    // What this row holds, so a later proven rewind truncates to the remaining
+    // checkpoints instead of writing `null` over them.
+    rewindRowRef.current = rewind ? { rowId: runKey, ledger: rewind } : null;
     const entry = {
       id: pending.runKey,
       endedAt: now(),
@@ -4639,6 +4660,15 @@ export function AgentRunWorkspace({
   const rollbackWitnessedRef = useRef<RunRollbackWitnessedContext | null>(null);
   const [rollbackContext, setRollbackContext] =
     useState<RunRollbackWorkspaceContext | null>(null);
+  /**
+   * IMP18 lane D — why a stored rewind offer could not be proven here. A
+   * refused rehydration renders its coded reason instead of rendering nothing;
+   * `checkpoint-ledger-foreign-session` (a page reload) and
+   * `checkpoint-ledger-unproven` (History no longer ends in the run's own
+   * commands) are reachable only through this line.
+   */
+  const [rewindRehydrationRefusal, setRewindRehydrationRefusal] =
+    useState<AgentRunRollbackRefusalCodeV1 | null>(null);
   useEffect(() => {
     const tracker = createAgentProcedureDocumentEpochTracker(useEditorStore);
     rollbackTrackerRef.current = tracker;
@@ -4671,7 +4701,8 @@ export function AgentRunWorkspace({
     // while the run's own commands are exactly the top of the undo stack, so
     // no foreign command's id is ever minted into it.
     rewindPersistRef.current = null;
-    if (next) {
+    const runKey = historyPersistRef.current.runKey;
+    if (next && runKey) {
       const ledger = deriveAgentRunRollbackLedgerV1(fullRawJournal);
       const depth = live.history.undoStack.length;
       if (
@@ -4679,7 +4710,7 @@ export function AgentRunWorkspace({
         depth >= ledger.length &&
         depth - next.undoDepthAfterFirstMutation === ledger.length - 1
       ) {
-        rewindPersistRef.current = buildAgentRunRewindLedgerV1({
+        const built = buildAgentRunRewindLedgerV1({
           pageSessionId: agentRunRewindPageSessionIdV1(),
           documentId: next.fence.documentId,
           generation: next.fence.generation,
@@ -4694,6 +4725,7 @@ export function AgentRunWorkspace({
           })),
           undoDepthAfterFirstMutation: next.undoDepthAfterFirstMutation,
         });
+        rewindPersistRef.current = built ? { runKey, ledger: built } : null;
       }
     }
   }, [currentDocument, fullRawJournal]);
@@ -4722,22 +4754,26 @@ export function AgentRunWorkspace({
         if (!snapshot || snapshot.document !== document) return;
         const undoStack = live.history.undoStack;
         const depth = stored.checkpoints.length;
-        const rehydrated = rehydratedRunRollbackContext(
-          proveAgentRunRewindLedgerV1(stored, {
-            pageSessionId: agentRunRewindPageSessionIdV1(),
-            documentId: document.id,
-            // Publishing a generation is a write; called exactly once here.
-            generation: agentRunDocumentGeneration(document),
-            epoch: snapshot.epoch,
-            topUndoCommandIds: undoStack
-              .slice(Math.max(0, undoStack.length - depth))
-              .map(agentRunHistoryCommandId),
-          }),
-          document,
-        );
-        if (!rehydrated || rollbackWitnessedRef.current) return;
-        rewindRowIdRef.current = row.id;
-        rewindLedgerRef.current = stored;
+        const proof = proveAgentRunRewindLedgerV1(stored, {
+          pageSessionId: agentRunRewindPageSessionIdV1(),
+          documentId: document.id,
+          // Publishing a generation is a write; called exactly once here.
+          generation: agentRunDocumentGeneration(document),
+          epoch: snapshot.epoch,
+          topUndoCommandIds: undoStack
+            .slice(Math.max(0, undoStack.length - depth))
+            .map(agentRunHistoryCommandId),
+        });
+        const rehydrated = rehydratedRunRollbackContext(proof, document);
+        if (!rehydrated || rollbackWitnessedRef.current) {
+          // A refused proof keeps its coded reason: a stored offer that cannot
+          // be proven here says so as a quiet line rather than disappearing
+          // silently, which is the outcome this lane promised not to ship.
+          if (!proof.ok) setRewindRehydrationRefusal(proof.reason);
+          return;
+        }
+        setRewindRehydrationRefusal(null);
+        rewindRowRef.current = { rowId: row.id, ledger: stored };
         rollbackContextRef.current = rehydrated;
         setRollbackContext(rehydrated);
       })
@@ -4754,7 +4790,10 @@ export function AgentRunWorkspace({
         epochSnapshot: rollbackTrackerRef.current?.snapshot() ?? null,
         history: rollbackHistory,
         journal: fullRawJournal,
-        stage: rollbackContext?.origin === "rehydrated" ? "stopped" : stage,
+        // `buildRunRollbackPlanInput` translates the stage: a rehydrated offer
+        // reads an idle workspace as terminal, and every other stage passes
+        // through so a live run keeps its `run-not-terminal` guard.
+        stage,
       }),
     [currentDocument, fullRawJournal, rollbackContext, rollbackHistory, stage],
   );
@@ -4802,7 +4841,7 @@ export function AgentRunWorkspace({
             cumulativeRawJournalRef.current,
             journalRef.current,
           ),
-          stage: context?.origin === "rehydrated" ? "stopped" : stage,
+          stage,
         }),
         targetCheckpointIndex,
       );
@@ -4854,18 +4893,25 @@ export function AgentRunWorkspace({
       // The remaining checkpoint prefix is what a later remount may offer. A
       // rewind to 0 leaves nothing, so the row's ledger is removed outright.
       if (outcome.status === "rolled-back") {
-        const stored = rewindLedgerRef.current;
-        const rowId = rewindRowIdRef.current;
-        const truncated = stored
-          ? truncateAgentRunRewindLedgerV1(stored, targetCheckpointIndex)
+        // The row this rewind belongs to, whether it was written by this
+        // workspace instance's own persist or read back at rehydration. Both
+        // paths populate `rewindRowRef`, so the truncation lands on the row's
+        // real ledger instead of writing `null` over checkpoints that are
+        // still provably undoable.
+        const row = rewindRowRef.current;
+        const truncated = row
+          ? truncateAgentRunRewindLedgerV1(row.ledger, targetCheckpointIndex)
           : null;
-        rewindLedgerRef.current = truncated;
-        rewindPersistRef.current = truncated;
-        if (rowId) {
+        rewindRowRef.current =
+          row && truncated ? { rowId: row.rowId, ledger: truncated } : null;
+        // This run's row is already written; a leftover capture could only
+        // reach a LATER run's row, which is never this run's evidence.
+        rewindPersistRef.current = null;
+        if (row) {
           const store = historyStore ?? defaultAgentRunHistoryStore();
           try {
             void Promise.resolve()
-              .then(() => store.setRewindLedger?.(rowId, truncated))
+              .then(() => store.setRewindLedger?.(row.rowId, truncated))
               .catch(() => undefined);
           } catch {
             // History unavailable; the rewind outcome is unaffected.
@@ -6035,6 +6081,19 @@ export function AgentRunWorkspace({
                 onRewind={executeRunRewind}
               />
             </>
+          ) : null}
+          {/* IMP18 lane D — a stored rewind offer that cannot be proven in this
+              page session says why, as a quiet line. Without it the two codes
+              below would be unreachable and the offer would simply vanish. */}
+          {!hasRunReceipt &&
+          rollbackContext === null &&
+          rewindRehydrationRefusal !== null ? (
+            <p
+              className="mt-2 text-[10px] leading-4 text-muted"
+              data-testid="agent-run-rewind-rehydration-refusal"
+            >
+              {`Rewind unavailable: ${AGENT_RUN_ROLLBACK_REFUSAL_COPY[rewindRehydrationRefusal]}`}
+            </p>
           ) : null}
           <RunReceiptTail
             copyBusy={receiptCopyBusy}
