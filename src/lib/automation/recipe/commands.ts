@@ -275,6 +275,16 @@ function editorCommandRunRequestFromUnknown(value: unknown, errors: string[]): A
     } else if (typeof value.confirmed === 'boolean') {
       request.confirmed = value.confirmed;
     }
+    // Carried through unvalidated on purpose: only the resolved command knows
+    // its declared schema, so `prepareEditorCommandExecution` is the one place
+    // that may accept or refuse a value. Transport checks only the container.
+    if (value.parameters !== undefined) {
+      if (!isRecord(value.parameters) || Array.isArray(value.parameters)) {
+        errors.push('run-editor-command payload.parameters must be an object.');
+      } else {
+        request.parameters = value.parameters;
+      }
+    }
   }
 
   return errors.length === 0 ? request : null;

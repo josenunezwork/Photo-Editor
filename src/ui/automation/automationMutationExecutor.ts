@@ -129,7 +129,11 @@ export class AutomationMutationExecutor {
     if (!prepared.command || !prepared.descriptor) throw new Error(prepared.errors.join('\n'));
     const statusBefore = this.deps.getStatus();
     const execution = await executePreparedEditorCommand(prepared);
-    return { command: prepared.descriptor, outcome: prepared.descriptor.requiresInput ? 'opened-ui' : execution.awaited ? 'completed' : 'invoked', receipt: execution.result, status: this.deps.getStatus(), statusBefore };
+    // A dialog command completed from validated parameters really ran, so it
+    // reports as a run rather than as an opened dialog — which is what makes it
+    // count as an executed step downstream instead of a guaranteed no-progress call.
+    const openedUi = prepared.descriptor.requiresInput && prepared.parameters === null;
+    return { command: prepared.descriptor, outcome: openedUi ? 'opened-ui' : execution.awaited ? 'completed' : 'invoked', receipt: execution.result, status: this.deps.getStatus(), statusBefore };
   }
 
   async runRecipeInSession(

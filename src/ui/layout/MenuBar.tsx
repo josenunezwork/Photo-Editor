@@ -5,7 +5,7 @@ import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { AlertCircle, Box, Check, ClipboardList, Download, FileDown, LoaderCircle, Plus, Save, Search, SlidersHorizontal, Sparkles, Trash2, X } from 'lucide-react';
 import { clsx } from 'clsx';
 
-import { editorCommandAutomationMeta } from '@/lib/automation/recipe/editorCommands';
+import { editorCommandAutomationMeta, isEditorCommandParameters, type EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import { errorMessage } from '@/lib/errors';
 import { clipboardErrorMessage, copyPaletteToClipboard, copyTextToClipboard, readPaletteFromClipboard } from '@/lib/clipboardText';
 import { CLIPBOARD_IMAGE_DOWNSCALES, clipboardImageScalePercent } from '@/lib/clipboardImage';
@@ -91,7 +91,8 @@ import {
   type ColorRangeSettings,
 } from '@/lib/colorRange';
 import { selectByColor } from '@/tools/select/fuzzy';
-import { applyFeatherRadius, type Selection, type SelectionBounds } from '@/model/Selection';
+import { applyFeatherRadius, type Selection, type SelectionBounds, type SelectionCombineMode } from '@/model/Selection';
+import type { SelectCriterion } from '@/model/ToolValueTypes';
 import type { PixelBuffer } from '@/lib/export/encode';
 import { selectionStatusCopyText } from '@/lib/selectionHud';
 import { stampVisibleActionMeta } from '@/lib/stampVisible';
@@ -1118,6 +1119,16 @@ export function MenuBar() {
    * §5.4). Pure: it produces a Selection and touches neither the document nor
    * History.
    */
+  const colorRangeSelectionFromPixels = useCallback((pixels: PixelBuffer, settings: ColorRangeSettings): Selection => {
+    const selection = selectByColor(pixels, colorRangeReference(settings.color), {
+      antialias: settings.antialias,
+      criterion: settings.criterion,
+      threshold: clampColorRangeThreshold(settings.threshold),
+    });
+
+    return applyFeatherRadius(selection, clampColorRangeFeather(settings.feather), true);
+  }, []);
+
   const computeColorRangeSelection = useCallback((settings: ColorRangeSettings): Selection | null => {
     if (!useEditorStore.getState().document) {
       return null;
@@ -1130,14 +1141,8 @@ export function MenuBar() {
     }
 
     colorRangePixelsRef.current = pixels;
-    const selection = selectByColor(pixels, colorRangeReference(settings.color), {
-      antialias: settings.antialias,
-      criterion: settings.criterion,
-      threshold: clampColorRangeThreshold(settings.threshold),
-    });
-
-    return applyFeatherRadius(selection, clampColorRangeFeather(settings.feather), true);
-  }, [actions]);
+    return colorRangeSelectionFromPixels(pixels, settings);
+  }, [actions, colorRangeSelectionFromPixels]);
 
   // Live preview on the canvas' private overlay channel. Presentation only —
   // document.selection and History move exactly once, at submit.
@@ -1175,6 +1180,76 @@ export function MenuBar() {
 
     setColorRangeDialogOpen(false);
   }, [actions, colorRangeSettings, computeColorRangeSelection]);
+
+  /**
+   * The headless sibling of `submitColorRange`, for a `run-editor-command` call
+   * that supplied the full `editor.select.color-range` parameters schema
+   * (`EDITOR_COMMAND_PARAMETERS_V1`).
+   *
+   * It commits through the same `applySelection` and the same math, so the
+   * dialog and the parameterized run cannot drift. Two deliberate differences:
+   * the reference colour is the caller's rather than the current foreground,
+   * and the composite is sampled locally and dropped instead of being parked in
+   * `colorRangePixelsRef` — that cache is document-scoped and belongs to the
+   * open dialog's live preview, so a headless run must never leave it warm.
+   *
+   * The parser upstream already proved every value is in range, so nothing here
+   * clamps or defaults.
+   */
+  const runColorRangeWithParameters = useCallback((parameters: EditorCommandParameters) => {
+    const before = useEditorStore.getState().document;
+
+    if (!before) {
+      return { reason: 'Color Range needs an open document.', status: 'no-op' } as const;
+    }
+
+    const pixels = actions?.sampleMergedPixels() ?? null;
+
+    if (!pixels) {
+      return { reason: 'Color Range needs a rendered document to sample.', status: 'no-op' } as const;
+    }
+
+    const settings: ColorRangeSettings = {
+      antialias: parameters.antialias as boolean,
+      color: parameters.color as string,
+      criterion: parameters.criterion as SelectCriterion,
+      feather: parameters.feather as number,
+      mode: parameters.mode as SelectionCombineMode,
+      threshold: parameters.threshold as number,
+    };
+    const selection = colorRangeSelectionFromPixels(pixels, settings);
+
+    if (!selection.bounds) {
+      return { reason: 'Color Range matched no pixels at that reference color and tolerance.', status: 'no-op' } as const;
+    }
+
+    useEditorStore.getState().applySelection(selection, settings.mode, 'Color range select');
+
+    return {
+      documentRevisionAfter: useEditorStore.getState().document?.revision ?? before.revision,
+      documentRevisionBefore: before.revision,
+      sideEffect: 'document',
+    } as const;
+  }, [actions, colorRangeSelectionFromPixels]);
+
+  /**
+   * One command, two entry points. A human picks it from the Select menu and
+   * gets the dialog; an automation caller that supplied every declared
+   * parameter gets the headless run. The zero-argument shape is what the menu,
+   * the palette, and every other `run-editor-command` call still take.
+   */
+  const colorRangeCommand = useCallback((parameters?: unknown) => {
+    // The menu primitive hands `onSelect` a DOM Event and the command palette
+    // calls `run()` with nothing, so an argument alone proves nothing. Only the
+    // frozen, prototype-less record minted by `parseEditorCommandParameters`
+    // takes the headless path; everything else opens the dialog, as today.
+    if (!isEditorCommandParameters(parameters)) {
+      openColorRangeDialog();
+      return undefined;
+    }
+
+    return runColorRangeWithParameters(parameters);
+  }, [openColorRangeDialog, runColorRangeWithParameters]);
 
   const openSelectionAdjustDialog = useCallback((kind: SelectionAdjustKind) => {
     if (!useEditorStore.getState().document?.selection?.bounds) {
@@ -2957,10 +3032,14 @@ export function MenuBar() {
           { label: 'Invert', shortcut: SHORTCUTS.selectInvert, disabled: !hasDocument, onSelect: invertSelection },
           {
             label: 'Color Range…',
+            // Declared rather than inferred: the id keys this command's
+            // automation parameters schema, and slug('Color Range…') already
+            // produces exactly this, so the pinned catalog row does not move.
+            commandId: 'editor.select.color-range',
             opensDialog: true,
             disabled: !hasDocument,
             disabledReason: 'Open or create a document before selecting a color range',
-            onSelect: openColorRangeDialog,
+            onSelect: colorRangeCommand,
           },
           { label: '-' },
           { label: 'Feather…', opensDialog: true, disabled: !hasSelection, onSelect: () => openSelectionAdjustDialog('feather') },
@@ -3200,7 +3279,7 @@ export function MenuBar() {
     flipLayer, focusStackMeta, groupActiveLayer, hasActiveLayer, hasDocument, hasRasterBelow, hasSelection,
     history, invertSelection, isolateLayerVisibility, lastPickDisabledReason, lastPickedColor,
     layerBoundsToSelection, mergeDownMeta, moveActiveLayer, moveActiveLayerToBoundary,
-    openApplyLayerMaskDialog, openAutomationPanel, openColorRangeDialog, openCropToSelectionDialog,
+    colorRangeCommand, openApplyLayerMaskDialog, openAutomationPanel, openCropToSelectionDialog,
     openDeleteLayerDialog, openDeleteLayerMaskDialog, openDeleteSelectedLayersDialog, openDuplicateLayerDialog,
     openExportDialog, openFlattenImageDialog, openMergeDownDialog, openNewDialog, openNewGroupDialog,
     openNewGuideDialog, openNewLayerDialog, openRenameLayerDialog, openResetWorkspaceDialog,
