@@ -7,7 +7,7 @@ import {
   AgentProviderTurnError,
   MAX_AGENT_PROVIDER_TOOL_DECLARATIONS_V1,
   agentProviderSystemInstructionsV1,
-  agentProviderTurnPlanEligibleV1,
+  agentProviderPlanProposalFromArgumentsV1,
   agentProviderTurnPlanToolDefinitionV1,
   agentProviderTurnToolDefinitionsV1,
   agentProviderTurnToolDefinitionsForGoalV1,
@@ -687,14 +687,13 @@ describe('agent provider turn v1 — ADR 0013 plan declaration', () => {
     revisionAfter: 4, revisionBefore: 4, sideEffect: 'none' as const, summaryCode: 'proposed',
     tool: 'none', turn: 1,
   };
+  const mutationEntry = {
+    actionId: 'action-mutation', errorCode: null, kind: 'execution' as const, outcome: 'ok' as const,
+    revisionAfter: 6, revisionBefore: 5, sideEffect: 'mutation' as const, summaryCode: 'executed',
+    tool: 'gimpshop.manage_effect', turn: 2,
+  };
 
-  it('derives eligibility from the first turn of a run only', () => {
-    expect(agentProviderTurnPlanEligibleV1({ turn: 1, journal: [] })).toBe(true);
-    expect(agentProviderTurnPlanEligibleV1({ turn: 2, journal: [] })).toBe(false);
-    expect(agentProviderTurnPlanEligibleV1({ turn: 1, journal: [journalEntry] })).toBe(false);
-  });
-
-  it('leaves the committed catalog untouched and keeps the declaration turn-conditional', () => {
+  it('leaves the committed catalog untouched and keeps the declaration opt-in', () => {
     const catalogNames = agentProviderTurnToolDefinitionsV1().map((definition) => definition.name);
     expect(catalogNames).not.toContain(PLAN_FUNCTION);
     expect(agentProviderTurnPlanToolDefinitionV1().name).toBe(PLAN_FUNCTION);
@@ -740,31 +739,55 @@ describe('agent provider turn v1 — ADR 0013 plan declaration', () => {
     expect(withPlan.length).toBeGreaterThan(AGENT_PROVIDER_SYSTEM_INSTRUCTIONS.length);
   });
 
-  it('declares the plan function and its instructions on turn one, and neither on turn two', async () => {
-    const first: OpenAiResponsesRequest[] = [];
-    await run(call('gimpshop_get_status'), {
-      responder: async (providerRequest) => { first.push(structuredClone(providerRequest)); return call('gimpshop_get_status'); },
-    });
-    expect((first[0]?.tools ?? []).map((tool) => tool.name)).toContain(PLAN_FUNCTION);
-    expect(JSON.stringify(first[0]?.instructions ?? '')).toContain('propose_plan');
-
-    const later: OpenAiResponsesRequest[] = [];
-    await run(call('gimpshop_get_status'), {
-      request: { ...request, turn: 2, journal: [journalEntry] },
-      responder: async (providerRequest) => { later.push(structuredClone(providerRequest)); return call('gimpshop_get_status'); },
-    });
-    expect((later[0]?.tools ?? []).map((tool) => tool.name)).not.toContain(PLAN_FUNCTION);
-    expect(JSON.stringify(later[0]?.instructions ?? '')).not.toContain('propose_plan');
+  // IMP18 lane C review fix. The operator's Plan Mode gesture has no wire into
+  // this module, and the round contract forbids adding one (nothing new may
+  // join a provider request or a companion POST). Approximating eligibility as
+  // "turn 1 of any run" put the extra declaration and its two instruction
+  // sentences on turn 1 of EVERY run, armed or not. The byte-identical rule
+  // wins, so the declaration now rides no turn at all.
+  it('declares the plan function on NO turn, and sends no plan instruction bytes', async () => {
+    for (const overrides of [
+      {},
+      { request: { ...request, turn: 2, journal: [journalEntry] } },
+      { request: { ...request, goal: 'Brighten the photo and add a little contrast.' } },
+    ]) {
+      const seen: OpenAiResponsesRequest[] = [];
+      await run(call('gimpshop_get_status'), {
+        ...overrides,
+        responder: async (providerRequest) => { seen.push(structuredClone(providerRequest)); return call('gimpshop_get_status'); },
+      });
+      expect((seen[0]?.tools ?? []).map((tool) => tool.name)).not.toContain(PLAN_FUNCTION);
+      expect(JSON.stringify(seen[0]?.tools ?? [])).not.toContain('propose_plan');
+      expect(String(seen[0]?.instructions ?? '')).toBe(AGENT_PROVIDER_SYSTEM_INSTRUCTIONS);
+    }
   });
 
-  it('collapses a declared plan call into the sixth proposal kind', async () => {
-    const result = await run(call(PLAN_FUNCTION, {
+  // IMP18 lane C review fix. A returned call name was previously matched on its
+  // own, so `propose_plan` collapsed into a plan proposal on any turn — even
+  // turn 4 of a run that had already mutated the document twice.
+  it('refuses a propose_plan call on every turn, because no turn declares it', async () => {
+    const planCall = call(PLAN_FUNCTION, {
       steps: [
         { targetKind: 'none', tool: 'gimpshop_inspect_image' },
         { targetKind: 'active-layer', tool: 'gimpshop_manage_effect' },
       ],
-    }));
-    expect(result.proposal).toEqual({
+    });
+    const midRun = { ...request, turn: 4, journal: [journalEntry, mutationEntry] };
+    // Positive control: this mid-run request is well formed, so a rejection
+    // below is about the undeclared plan call and not about the fixture.
+    expect((await run(call('gimpshop_get_status'), { request: midRun })).proposal)
+      .toEqual({ kind: 'tool-call', tool: 'gimpshop.get_status', args: {} });
+    await expect(run(planCall)).rejects.toBeInstanceOf(AgentProviderTurnError);
+    await expect(run(planCall, { request: midRun })).rejects.toBeInstanceOf(AgentProviderTurnError);
+  });
+
+  it('collapses a plan call into the sixth proposal kind when one is declared', () => {
+    expect(agentProviderPlanProposalFromArgumentsV1({
+      steps: [
+        { targetKind: 'none', tool: 'gimpshop_inspect_image' },
+        { targetKind: 'active-layer', tool: 'gimpshop_manage_effect' },
+      ],
+    })).toEqual({
       kind: 'plan-proposal',
       steps: [
         { targetKind: 'none', tool: 'gimpshop.inspect_image' },
@@ -773,33 +796,26 @@ describe('agent provider turn v1 — ADR 0013 plan declaration', () => {
     });
   });
 
-  it('splits narration out of a plan call and keeps it display-only', async () => {
-    const result = await run(call(PLAN_FUNCTION, {
+  it('refuses a plan naming a tool outside the eligible set, or a wrong arity', () => {
+    expect(agentProviderPlanProposalFromArgumentsV1({
+      steps: [
+        { targetKind: 'document', tool: 'gimpshop_manage_selection' },
+        { targetKind: 'active-layer', tool: 'gimpshop_manage_effect' },
+      ],
+    })).toBeNull();
+    expect(agentProviderPlanProposalFromArgumentsV1({
+      steps: [{ targetKind: 'none', tool: 'gimpshop_inspect_image' }],
+    })).toBeNull();
+    // Narration is split off before the collapse runs, so an extra key here is
+    // an unknown key and refuses.
+    expect(agentProviderPlanProposalFromArgumentsV1({
       intent: 'Measure first, then soften the layer.',
       steps: [
         { targetKind: 'none', tool: 'gimpshop_inspect_image' },
         { targetKind: 'active-layer', tool: 'gimpshop_manage_effect' },
       ],
-    }));
-    expect(result.intent).toBe('Measure first, then soften the layer.');
-    expect(JSON.stringify(result.proposal)).not.toContain('Measure first');
-  });
-
-  it('refuses a plan naming a tool outside the eligible set, or carrying authority', async () => {
-    await expect(run(call(PLAN_FUNCTION, {
-      steps: [
-        { targetKind: 'document', tool: 'gimpshop_manage_selection' },
-        { targetKind: 'active-layer', tool: 'gimpshop_manage_effect' },
-      ],
-    }))).rejects.toBeInstanceOf(AgentProviderTurnError);
-    await expect(run(call(PLAN_FUNCTION, {
-      confirmed: true,
-      steps: [
-        { targetKind: 'none', tool: 'gimpshop_inspect_image' },
-        { targetKind: 'active-layer', tool: 'gimpshop_manage_effect' },
-      ],
-    }))).rejects.toBeInstanceOf(AgentProviderTurnError);
-    await expect(run(call(PLAN_FUNCTION, { steps: [{ targetKind: 'none', tool: 'gimpshop_inspect_image' }] })))
-      .rejects.toBeInstanceOf(AgentProviderTurnError);
+    })).toBeNull();
+    expect(agentProviderPlanProposalFromArgumentsV1({ steps: 'two steps' })).toBeNull();
+    expect(agentProviderPlanProposalFromArgumentsV1(null)).toBeNull();
   });
 });

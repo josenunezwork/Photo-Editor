@@ -18,6 +18,12 @@ import {
   MAX_AGENT_VISUAL_OBSERVATIONS,
 } from "@/lib/automation/agent/agentRunProtocol";
 
+import {
+  AGENT_RUN_PLAN_REFUSAL_CODES_V1,
+  AGENT_RUN_PLAN_TEARDOWN_CODES_V1,
+} from "@/lib/automation/agent/agentRunPlan";
+
+import { statusMessage } from "./copy";
 import { PlanModeToggle, PlanReviewCard } from "./PlanReviewCard";
 
 afterEach(cleanup);
@@ -113,6 +119,37 @@ describe("PlanReviewCard", () => {
     expect(region).toBeTruthy();
     const heading = screen.getByRole("heading", { name: "Review This Plan" });
     expect(heading.getAttribute("tabindex")).toBe("-1");
+  });
+});
+
+// IMP18 lane C review fix. Every Plan Mode outcome used to fall through
+// `statusMessage`'s humanizing fallback, so a drift teardown — the whole safety
+// story of the feature — read as the three lowercase words "agent plan drift".
+describe("Plan Mode status copy", () => {
+  const codes: readonly string[] = [
+    ...AGENT_RUN_PLAN_REFUSAL_CODES_V1.map((code) => "agent-" + code),
+    ...AGENT_RUN_PLAN_TEARDOWN_CODES_V1.map((code) => "agent-" + code),
+    "agent-plan-approved",
+    "agent-plan-declined",
+    "repeated-refused-plan-proposal",
+  ];
+
+  it("gives every plan outcome real copy instead of the kebab-flattened code", () => {
+    for (const code of codes) {
+      const message = statusMessage(code);
+      expect(message).not.toBe(code.replace(/[_-]/g, " "));
+      expect(message.length).toBeGreaterThan(code.length);
+      expect(message.trim().endsWith(".")).toBe(true);
+      // Real prose, not the machine code with its separators swapped for spaces.
+      expect(message).not.toContain(code);
+      expect(message.trim().split(/\s+/u).length).toBeGreaterThan(8);
+    }
+  });
+
+  it("says plainly what a drift teardown does and does not do", () => {
+    const drift = statusMessage("agent-plan-drift");
+    expect(drift).toContain("reviewed one at a time");
+    expect(drift).toContain("Nothing was undone");
   });
 });
 

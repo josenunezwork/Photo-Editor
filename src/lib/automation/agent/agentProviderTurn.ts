@@ -593,24 +593,40 @@ function providerFamilyForPriorTool(tool: string): string {
 }
 
 /**
- * ADR 0013 plan eligibility, derived entirely from the parsed request.
+ * ADR 0013 §Arrival — **the plan declaration is deliberately never sent.**
  *
- * There is no wire for the operator's Plan Mode gesture and this lane may not
- * add one: `AgentProviderTurnOptionsV1` has no flag slot, `parseAgentTurnRequestV1`
- * fails closed on an added request key, and a companion request header would be
- * a new addition to a companion POST. So eligibility is the narrowest thing the
- * request itself can prove — the first turn of a run, before any journal entry
- * exists. The operator's toggle gates *acceptance* of a plan in the browser,
- * not its declaration. See ADR 0013 §Arrival.
+ * The spec binds two rules that cannot both hold at once here:
+ *
+ * 1. The declaration and its instruction sentences may ride only the
+ *    plan-eligible turn — turn 1 of a run *whose operator armed Plan Mode* —
+ *    so that every other turn's outbound bytes are identical to what they were
+ *    before ADR 0013.
+ * 2. Nothing new may be added to a provider request or to a companion POST.
+ *
+ * The arming gesture lives in the browser. The only channel from the browser to
+ * this module is the companion POST body parsed by `parseAgentTurnRequestV1`,
+ * which fails closed on any key outside its allowlist — so carrying the gesture
+ * means adding a field to that POST, which rule 2 forbids outright.
+ *
+ * An earlier revision resolved this by approximating eligibility as "turn 1 of
+ * *any* run". That approximation puts an extra declaration and two instruction
+ * sentences on turn 1 of every run, armed or not, which breaks rule 1 for every
+ * operator who never enables the feature, and lets an un-armed run burn a turn
+ * on a plan that admission will always refuse.
+ *
+ * Rule 1 is binding, so the honest outcome is to decline the feature's outbound
+ * half rather than approximate it: **no turn declares the plan function.** The
+ * declaration below and the `planEligible` option are kept, unwired and
+ * covered, because they are the exact shape a future round would enable once an
+ * owner decides whether a `planArmed` boolean may join the local companion POST.
+ * Enabling them is a one-line change at the single call site in
+ * `runAgentProviderTurnV1` — and it must not happen before that decision.
  */
-export function agentProviderTurnPlanEligibleV1(
-  request: Readonly<{ turn: number; journal: readonly unknown[] }>,
-): boolean {
-  return request.turn === 1 && request.journal.length === 0;
-}
-
 export interface AgentProviderTurnDefinitionOptionsV1 {
-  /** When true, the plan declaration may be appended if the cap has room. */
+  /**
+   * When true, the plan declaration may be appended if the cap has room. No
+   * production call site passes this: see the note above.
+   */
   readonly planEligible?: boolean;
 }
 
@@ -714,7 +730,34 @@ function providerPreview(request: AgentTurnRequestV1) {
   return request.observation.preview ? [{ detail: 'low' as const, imageUrl: request.observation.preview.dataUrl, role: 'target' as const }] : [];
 }
 
-function proposalFromNamedArguments(callName: string, callArguments: Record<string, unknown>): AgentProposalV1 | null {
+/**
+ * ADR 0013. Collapses a `propose_plan` call's arguments into the sixth proposal
+ * kind, mapping each API-safe step tool back to its canonical name through the
+ * plan-eligible set only. `automationCanonicalToolName` cannot be used here:
+ * agent tool names are absent from the editor automation manifest, so it would
+ * return the underscored spelling unchanged.
+ *
+ * Exported so the collapse grammar stays directly testable: the caller reaches
+ * it only when the plan function was declared on this turn, and no turn
+ * currently declares it (see `AgentProviderTurnDefinitionOptionsV1`).
+ */
+export function agentProviderPlanProposalFromArgumentsV1(callArguments: unknown): AgentProposalV1 | null {
+  const args = plainRecord(callArguments);
+  const rawSteps = args ? args.steps : null;
+  if (!args || Object.keys(args).length !== 1 || !Array.isArray(rawSteps)) return null;
+  const steps: unknown[] = [];
+  for (const rawStep of rawSteps) {
+    const step = plainRecord(rawStep);
+    if (!step || typeof step.tool !== 'string') return null;
+    const canonical = AGENT_PLAN_ELIGIBLE_TOOLS_V1
+      .find((candidate) => candidate === step.tool || automationApiSafeToolName(candidate) === step.tool);
+    if (canonical === undefined) return null;
+    steps.push({ targetKind: step.targetKind, tool: canonical });
+  }
+  return parseAgentProposalV1({ kind: 'plan-proposal', steps });
+}
+
+function proposalFromNamedArguments(callName: string, callArguments: Record<string, unknown>, planDeclared: boolean): AgentProposalV1 | null {
   const customName = Object.values(TERMINAL_TOOL_NAMES).find((name) => automationApiSafeToolName(name) === callName);
   const semanticName = [
     'gimpshop.set_layer_properties', 'gimpshop.inspect_image', 'gimpshop.inspect_rect', 'gimpshop.select_rect', 'gimpshop.add_adjustment', 'gimpshop.transform_layer', AGENT_RASTER_TRANSFORM_TOOL_V1, 'gimpshop.revert_last_agent_change', 'gimpshop.resize_canvas', 'gimpshop.apply_portable_look', 'gimpshop.add_text_layer', 'gimpshop.manage_effect', 'gimpshop.manage_selection', 'gimpshop.manage_layer_stack', AGENT_PLAN_PROPOSAL_TOOL_V1,
@@ -744,24 +787,13 @@ function proposalFromNamedArguments(callName: string, callArguments: Record<stri
     });
   }
   if (toolName === AGENT_PLAN_PROPOSAL_TOOL_V1) {
-    // ADR 0013. Collapse the declared plan call into the sixth proposal kind,
-    // mapping each API-safe step tool back to its canonical name through the
-    // plan-eligible set only. `automationCanonicalToolName` cannot be used
-    // here: agent tool names are absent from the editor automation manifest,
-    // so it would return the underscored spelling unchanged.
-    const args = plainRecord(callArguments);
-    const rawSteps = args ? args.steps : null;
-    if (!args || Object.keys(args).length !== 1 || !Array.isArray(rawSteps)) return null;
-    const steps: unknown[] = [];
-    for (const rawStep of rawSteps) {
-      const step = plainRecord(rawStep);
-      if (!step || typeof step.tool !== 'string') return null;
-      const canonical = AGENT_PLAN_ELIGIBLE_TOOLS_V1
-        .find((candidate) => candidate === step.tool || automationApiSafeToolName(candidate) === step.tool);
-      if (canonical === undefined) return null;
-      steps.push({ targetKind: step.targetKind, tool: canonical });
-    }
-    return parseAgentProposalV1({ kind: 'plan-proposal', steps });
+    // A call the request never declared is not a proposal. Without this gate a
+    // model can emit `propose_plan` on any turn — after mutations have already
+    // landed — and the collapse would build a plan proposal from a function
+    // this turn never offered, contradicting ADR 0013's "before it changes
+    // anything". Matching on the call name alone is not enough.
+    if (!planDeclared) return null;
+    return agentProviderPlanProposalFromArgumentsV1(callArguments);
   }
   if (!['gimpshop.get_status', 'gimpshop.inspect_image', 'gimpshop.inspect_rect', 'gimpshop.set_layer_properties', 'gimpshop.add_adjustment', 'gimpshop.transform_layer', AGENT_RASTER_TRANSFORM_TOOL_V1, 'gimpshop.revert_last_agent_change', 'gimpshop.resize_canvas', 'gimpshop.apply_portable_look', 'gimpshop.add_text_layer', 'gimpshop.manage_effect', 'gimpshop.manage_selection', 'gimpshop.manage_layer_stack'].includes(toolName)) return null;
   return parseAgentProposalV1({ kind: 'tool-call', tool: toolName, args: callArguments });
@@ -788,14 +820,16 @@ export async function runAgentProviderTurnV1(options: AgentProviderTurnOptionsV1
   if (options.route.profile !== AGENT_RUN_PROFILE || typeof options.route.model !== 'string' || options.route.model.trim().length === 0 || options.route.model.length > 100) {
     throw new AgentProviderTurnError('Agent Run route metadata is invalid.');
   }
+  // ADR 0013: no `planEligible` is passed, so the plan declaration rides no
+  // turn at all — see the note on `AgentProviderTurnDefinitionOptionsV1`. This
+  // call is byte-identical to what it was before ADR 0013.
   const definitions = agentProviderTurnToolDefinitionsForGoalV1(
     request.goal,
     request.journal.map((entry) => entry.tool),
-    { planEligible: agentProviderTurnPlanEligibleV1(request) },
   );
   // ADR 0013: the plan instructions ride the declaration, never the request.
   // Every turn whose definition list has no plan declaration sends exactly the
-  // instruction bytes it sent before ADR 0013.
+  // instruction bytes it sent before ADR 0013 — today that is every turn.
   const planDeclared = definitions.some(
     (definition) => definition.name === automationApiSafeToolName(AGENT_PLAN_PROPOSAL_TOOL_V1),
   );
@@ -809,7 +843,7 @@ export async function runAgentProviderTurnV1(options: AgentProviderTurnOptionsV1
     const extraction = extractCallNarrationV1(call.arguments);
     const analysis = Object.freeze({
       extraction,
-      proposal: extraction ? proposalFromNamedArguments(call.name, extraction.args) : null,
+      proposal: extraction ? proposalFromNamedArguments(call.name, extraction.args, planDeclared) : null,
     });
     callAnalyses.set(call, analysis);
     return analysis;

@@ -225,84 +225,82 @@ per mutation step because the post-mutation visual-evidence invariant will
 demand one. On a fresh run that caps a plan at **three** mutation steps
 (3 + 3 = 6 ≤ 7), which is the intended bound.
 
-### Arrival: one turn-conditional declaration, and why turn 1 of every run
+### Arrival: the plan declaration is never sent, and why
 
-`gimpshop.propose_plan` (API-safe `gimpshop_propose_plan`) is declared to the
-provider with a fully closed schema whose `tool` enum is *derived* from the
-plan-eligible six, so a catalog change cannot silently widen it.
+`gimpshop.propose_plan` (API-safe `gimpshop_propose_plan`) is defined with a
+fully closed schema whose `tool` enum is *derived* from the plan-eligible six,
+so a catalog change cannot silently widen it. It is **not declared on any turn**.
 
 **The open question this ADR had to answer:** the spec assumed the declaration
 could be limited to "turn 1 of a run whose operator armed Plan Mode". It cannot
 be. The declaration set is chosen entirely server-side —
 `runAgentProviderTurnV1` calls
 `agentProviderTurnToolDefinitionsForGoalV1(request.goal, request.journal.map(…))`
-(`agentProviderTurn.ts:655`) and its only inputs are the goal and journal tool
-names. `AgentProviderTurnOptionsV1` (`:344-349`) has no flag slot, and
-`parseAgentTurnRequestV1`'s exact allowed-key list (`agentRunProtocol.ts:517`)
-fails closed on any added request field. The alternative — a companion request
-header, precedent `LOCAL_AGENT_LIVE_EVAL_SCENARIO_HEADER` — is a **new addition
-to a companion POST**, which the round's outbound rule forbids outright.
+and its only inputs are the goal and journal tool names.
+`AgentProviderTurnOptionsV1` has no flag slot, and `parseAgentTurnRequestV1`'s
+exact allowed-key list (`agentRunProtocol.ts:517`) fails closed on any added
+request field. The alternative — a companion request header, precedent
+`LOCAL_AGENT_LIVE_EVAL_SCENARIO_HEADER` — is a **new addition to a companion
+POST**, which the round's outbound rule forbids outright.
 
-So there is no wire for the operator's arming gesture, and the only
-constraint-clean derivation of plan eligibility is
+So there is no wire for the operator's arming gesture, and two binding rules
+collide:
 
-```
-planEligible = request.turn === 1 && request.journal.length === 0
-```
+1. Declare the plan function only on the plan-eligible turn, so every other
+   turn's outbound bytes are identical to before this ADR.
+2. Add nothing to a provider request or a companion POST.
 
-**Consequences of that, stated rather than hidden:**
+An earlier revision of this lane resolved the collision by approximating
+eligibility as `request.turn === 1 && request.journal.length === 0` — turn 1 of
+*any* run. That was the wrong trade, and it is reverted:
 
-1. The declaration is offered on turn 1 of **every** run, not only armed ones.
-   The byte-identity claim therefore narrows to: **every turn ≥ 2 of every run
-   is byte-identical to before this ADR**, and turn 1 gains at most one
-   declaration.
-2. To keep even turn 1 from *losing* anything, the plan declaration is
-   **appended only when there is spare capacity** under the 14-declaration cap:
-   `[...core, ...actions].slice(0, 14)` is computed exactly as before, and the
-   plan declaration is appended only if that result is shorter than 14. No
-   existing declaration is ever removed, reordered, or crowded out on any turn,
-   and a goal that fires nine action families simply does not get a plan
-   declaration.
-3. The plan declaration is deliberately **not** added to
-   `agentProviderTurnToolDefinitionsV1()`. That function is the committed agent
-   kit's `providerFunctionCatalogNames` source
-   (`agentKit.ts:168` → `automation-agent-kit/manifest/agent-run-capabilities.json`);
-   keeping it at 19 keeps the generated artifacts a provable no-op for this
-   lane. The catalog's doc comment now says so explicitly.
-4. The operator's **Plan Mode** toggle therefore gates *acceptance*, not
-   declaration. With Plan Mode off, a plan proposal is refused with
-   `plan-not-armed`, journalled with existing closed codes, and the run
-   continues normally on the next turn. This is fail-closed and costs at most
-   one turn, and only for a multi-operation goal inside the eligible six.
+- It breaks rule 1 for every operator who never enables the feature. Turn 1 of
+  every run gained one declaration and two instruction sentences.
+- It let an un-armed run spend a turn on a plan that admission will always
+  refuse with `plan-not-armed`, leaving the operator a status line about a
+  feature they never turned on and a rejected proposal in turn 2's context.
 
-Whether the residual "turn 1 of every run carries one extra static declaration"
-is acceptable is an **owner-level call**; it is recorded here rather than
-decided silently, and the lane report flags it.
+Rule 1 is binding, so **the honest resolution is to decline the feature's
+outbound half rather than approximate it.** `runAgentProviderTurnV1` passes no
+`planEligible` option, `agentProviderSystemInstructionsV1(planDeclared)` is
+therefore always called with `false`, and **every turn of every run sends
+byte-identical tools and instructions to what it sent before this ADR.** The
+declaration builder and the `planEligible` option remain, unwired and covered by
+unit tests, because they are the exact shape a future round would enable — but
+enabling them is an owner decision about whether a `planArmed` boolean may join
+the local companion POST, and it must not be taken silently in code.
+
+**What this costs, stated rather than hidden:** the provider path of Plan Mode
+is inert. No provider will emit `gimpshop_propose_plan` because no request
+offers it, and a model that emits it anyway is refused — the collapse checks
+that the call was actually declared on this turn, so a call name alone can never
+become a proposal. Everything else in this ADR — the sixth proposal kind, the
+closed parse, admission, the drift matcher, the review card, the composition
+order — is implemented, tested, and reachable the moment an arming wire exists
+or a provider-free planner emits a plan through the same object.
+
+The operator's **Plan Mode** toggle therefore still gates *acceptance*: with it
+off, a plan is refused with `plan-not-armed` before any review surface exists.
 
 ### The instruction sentences are conditional on the declaration
 
-`AGENT_PROVIDER_SYSTEM_INSTRUCTIONS` (`agentProviderTurn.ts:80-107`) is a joined
-module constant passed unconditionally on every turn (`:688`). Appending plan
-sentences to it would change the outbound bytes of **every turn of every run**,
-including runs that never see a plan declaration — a direct contradiction of
-this lane's own byte-identity constraint.
+`AGENT_PROVIDER_SYSTEM_INSTRUCTIONS` is a joined module constant passed
+unconditionally on every turn. Appending plan sentences to it would change the
+outbound bytes of **every turn of every run**, including runs that never see a
+plan declaration — a direct contradiction of this lane's own byte-identity
+constraint.
 
-So the constant is left byte-unchanged and still exported, and the run now calls
+So the constant is left byte-unchanged and still exported, and the run calls
 `agentProviderSystemInstructionsV1(planDeclared)`, which appends two fixed
 sentences **exactly when the plan declaration is present in this request's
-definition list**. The rule is coupling, not coincidence: the instructions
-teach a call iff the call exists. Every turn without the declaration sends the
-identical bytes it sent before this ADR.
+definition list**. The rule is coupling, not coincidence: the instructions teach
+a call iff the call exists. Because §Arrival declares the call on no turn,
+`planDeclared` is always `false` today and the appended sentences are never
+sent; the coupling is what makes that guarantee structural rather than
+incidental.
 
-Both outbound additions — the one function declaration and the two instruction
-sentences — are **static and content-free**: the same bytes for every user,
-every document, every goal, and every run. They contain no document data, no
-goal text, no identifiers, and no local state. This ADR takes the position that
-static, content-free schema and instruction bytes are not "content" under the
-round's no-new-outbound-content rule. If the owner reads that rule strictly
-enough to exclude them, the correct rollback is §Rollback below, and Plan Mode
-becomes unreachable for the provider path while everything else in this ADR
-still holds for a future provider-free planner.
+The result is that this lane makes **no outbound addition at all**: not one byte
+of any provider request or companion POST differs from the pre-ADR tree.
 
 ### The plan carries no free text, and no narration
 
@@ -371,22 +369,22 @@ and ADR 0014's tighten-only policy are all unchanged in behaviour. ADR 0014's
 call-site monotonicity sentence is amended as stated above; its evaluator, its
 return type, its storage, and its receipt posture are untouched.
 
-Runs that never arm Plan Mode behave exactly as before, except that turn 1 may
-carry one additional static declaration and two additional static instruction
-sentences. No existing declaration is removed or reordered on any turn, and no
-turn ≥ 2 changes at all. The `AGENT_TOOL_NAMES` list is unchanged at 16, so the
-provider-visible journal tool enum does not grow; the plan function follows the
-`gimpshop.select_rect` precedent of being declared to the provider without being
-a browser-executable tool.
+Every run behaves exactly as before on the wire: no turn of any run declares the
+plan function, and no turn's instruction bytes changed, armed or not (§Arrival).
+The `AGENT_TOOL_NAMES` list is unchanged at 16, so the provider-visible journal
+tool enum does not grow; the plan function follows the `gimpshop.select_rect`
+precedent of not being a browser-executable tool.
 
 ## Rollback
 
-Stop arming Plan Mode and stop declaring `gimpshop.propose_plan`: pass
-`planEligible: false` unconditionally at the one call site. The plan evaluation
-then returns `plan-inactive` for every proposal, the composed deferral term
-collapses back to the ADR 0010 disjunct alone, and the harness is behaviourally
-identical to the pre-ADR tree. Nothing durable was written, so rollback has no
-migration and no data to clean up.
+The outbound half is already rolled back by construction: no call site passes
+`planEligible`, so `gimpshop.propose_plan` is declared on no turn (§Arrival). To
+roll back the browser half as well, remove the Plan Mode toggle. `admitAgentRunPlanV1`
+then refuses every plan with `plan-not-armed`, the plan evaluation returns
+`plan-inactive` for every proposal, the composed deferral term collapses back to
+the ADR 0010 disjunct alone, and the harness is behaviourally identical to the
+pre-ADR tree. Nothing durable was written, so rollback has no migration and no
+data to clean up.
 
 ## Evidence
 
@@ -398,11 +396,14 @@ the new kind and byte-identical digests for the existing five; the closed
 refusal set with every code reachable; the budget arithmetic edges (three
 mutation steps fit a fresh run, four do not); the matcher's match / advance /
 complete / interleave / drift / teardown transitions; expiry and scope mismatch
-under an injected clock; the declaration appearing only on a plan-eligible turn
-and only with spare capacity, with the 14-cap held; the collapse of
-`gimpshop_propose_plan` into the sixth kind; the instruction bytes being
-identical whenever the declaration is absent; and the card rendering no provider
-narration.
+under an injected clock; admission refusing a plan that arrives after turn 1 or
+after a mutation has landed; the budget arithmetic failing closed on any count
+that is not a non-negative safe integer; the plan declaration appearing on no
+turn of any run and the instruction bytes being byte-identical on every turn; a
+`propose_plan` call being refused on every turn because no turn declares it,
+including mid-run after two journalled mutations; the collapse grammar itself,
+exercised directly; the plan-outcome status copy being real prose rather than
+the humanized code; and the card rendering no provider narration.
 
 ### Evidence Limitations
 

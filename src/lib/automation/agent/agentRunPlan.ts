@@ -72,15 +72,41 @@ export const AGENT_RUN_PLAN_MAX_AGE_MS = 30 * 60_000;
  * otherwise. Expanding this requires a new ADR, not a code change — and the
  * allowlistable half already fails closed against the capability catalog.
  */
-export const AGENT_PLAN_DEFERRABLE_OPERATION_CLASSES_V1: readonly AgentOperationClassV1[] =
-  Object.freeze<AgentOperationClassV1[]>([
-    'inspect-document',
-    ...AGENT_ALLOWLISTABLE_OPERATION_CLASSES_V1,
-  ]);
+/**
+ * The literal deferrable vocabulary. It is spelled out rather than derived so
+ * the class set is a *closed union* at compile time: `AGENT_PLAN_CLASS_COPY_V1`
+ * is keyed off it, so a class cannot join the plan surface without copy, and
+ * `agentRunPlanViewModelV1` needs no "no description" fallback branch. Widening
+ * the live ADR 0010 intersection beyond this literal set therefore does not
+ * silently degrade the card — the new class simply is not plan-deferrable, and
+ * `agentRunPlan.test.ts` fails loudly so the widening is a deliberate edit here.
+ */
+const AGENT_PLAN_DEFERRABLE_CLASS_IDS_V1 = Object.freeze([
+  'inspect-document',
+  'non-destructive-effects',
+  'layer-properties',
+] as const satisfies readonly AgentOperationClassV1[]);
+
+export type AgentPlanDeferrableClassV1 = (typeof AGENT_PLAN_DEFERRABLE_CLASS_IDS_V1)[number];
+
+export const AGENT_PLAN_DEFERRABLE_OPERATION_CLASSES_V1: readonly AgentPlanDeferrableClassV1[] =
+  Object.freeze(
+    AGENT_PLAN_DEFERRABLE_CLASS_IDS_V1.filter(
+      (id) => id === 'inspect-document' || AGENT_ALLOWLISTABLE_OPERATION_CLASSES_V1.includes(id),
+    ),
+  );
+
+/** Narrows an operation class to the closed deferrable union, or null. */
+export function agentPlanDeferrableClassV1(
+  operationClass: AgentOperationClassV1 | null,
+): AgentPlanDeferrableClassV1 | null {
+  if (operationClass === null) return null;
+  return AGENT_PLAN_DEFERRABLE_OPERATION_CLASSES_V1
+    .find((candidate) => candidate === operationClass) ?? null;
+}
 
 function classIsDeferrable(operationClass: AgentOperationClassV1 | null): boolean {
-  return operationClass !== null
-    && AGENT_PLAN_DEFERRABLE_OPERATION_CLASSES_V1.includes(operationClass);
+  return agentPlanDeferrableClassV1(operationClass) !== null;
 }
 
 /** The exhaustive tool→class map decides this; no tool name is spelled twice. */
@@ -109,6 +135,8 @@ export type AgentRunPlanRefusalCodeV1 =
   | 'unknown-target'
   | 'plan-not-armed'
   | 'plan-already-proposed'
+  | 'plan-not-first-turn'
+  | 'plan-after-mutation'
   | 'plan-dial-unavailable'
   | 'plan-step-forbidden'
   | 'plan-step-policy-blocked'
@@ -123,6 +151,8 @@ export const AGENT_RUN_PLAN_REFUSAL_CODES_V1 = Object.freeze([
   'unknown-target',
   'plan-not-armed',
   'plan-already-proposed',
+  'plan-not-first-turn',
+  'plan-after-mutation',
   'plan-dial-unavailable',
   'plan-step-forbidden',
   'plan-step-policy-blocked',
@@ -249,9 +279,24 @@ function integerOrZero(value: unknown): number {
 }
 
 /**
+ * A budget count is a non-negative safe integer or it is nothing. Substituting
+ * zero for an unreadable count would make the *remaining* budget larger for
+ * `planTurn`/`mutationsConsumed`/`visualsConsumed` — a guess in the permissive
+ * direction, which this module never makes.
+ */
+function budgetCountOrNull(value: unknown): number | null {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+/**
  * Conservative integer arithmetic. `requiredTurns` charges one verify turn per
  * mutation step because the post-mutation visual-evidence invariant will
  * demand one; on a fresh run that caps a plan at three mutation steps.
+ *
+ * Fail closed: any budget field that is not a non-negative safe integer makes
+ * the whole fit `false` with every remainder reported as zero. Admission turns
+ * that into a `plan-over-budget` refusal, so an unreadable counter can never
+ * widen what a plan is allowed to cover.
  */
 export function agentRunPlanBudgetFitV1(
   steps: readonly AgentPlanStepV1[],
@@ -259,10 +304,29 @@ export function agentRunPlanBudgetFitV1(
 ): AgentRunPlanBudgetFitV1 {
   let mutationSteps = 0;
   for (const step of steps) if (agentPlanStepMutatesV1(step.tool)) mutationSteps += 1;
-  const turnsRemaining = Math.max(0, integerOrZero(budget.maxTurns) - integerOrZero(budget.planTurn));
-  const mutationsRemaining = Math.max(0, integerOrZero(budget.maxMutations) - integerOrZero(budget.mutationsConsumed));
-  const visualsRemaining = Math.max(0, integerOrZero(budget.maxVisualObservations) - integerOrZero(budget.visualsConsumed));
   const requiredTurns = steps.length + mutationSteps;
+  const maxTurns = budgetCountOrNull(budget.maxTurns);
+  const maxMutations = budgetCountOrNull(budget.maxMutations);
+  const maxVisualObservations = budgetCountOrNull(budget.maxVisualObservations);
+  const planTurn = budgetCountOrNull(budget.planTurn);
+  const mutationsConsumed = budgetCountOrNull(budget.mutationsConsumed);
+  const visualsConsumed = budgetCountOrNull(budget.visualsConsumed);
+  if (
+    maxTurns === null || maxMutations === null || maxVisualObservations === null
+    || planTurn === null || mutationsConsumed === null || visualsConsumed === null
+  ) {
+    return Object.freeze({
+      fits: false,
+      mutationSteps,
+      requiredTurns,
+      turnsRemaining: 0,
+      mutationsRemaining: 0,
+      visualsRemaining: 0,
+    });
+  }
+  const turnsRemaining = Math.max(0, maxTurns - planTurn);
+  const mutationsRemaining = Math.max(0, maxMutations - mutationsConsumed);
+  const visualsRemaining = Math.max(0, maxVisualObservations - visualsConsumed);
   return Object.freeze({
     fits: mutationSteps <= mutationsRemaining
       && mutationSteps <= visualsRemaining
@@ -334,6 +398,17 @@ export function admitAgentRunPlanV1(input: AgentRunPlanAdmissionInputV1): AgentR
   if (typeof input.runId !== 'string' || input.runId.length === 0) return refuseAdmission('plan-malformed');
   if (input.armed !== true) return refuseAdmission('plan-not-armed');
   if (input.alreadyProposed === true) return refuseAdmission('plan-already-proposed');
+  // ADR 0013 §Arrival, enforced here rather than assumed from the call site: a
+  // plan describes a run *before it changes anything*. A plan that arrives on
+  // any turn but the first, or after a mutation has already landed, is not a
+  // description of this run and is refused with a coded reason — it is never
+  // admitted, and no review card is ever built for it. `budget.planTurn` is
+  // 1-based and the arriving plan's own turn is already spent.
+  const budget: unknown = input.budget;
+  if (budget === null || typeof budget !== 'object') return refuseAdmission('plan-malformed');
+  const budgetRecord = budget as AgentRunPlanBudgetInputV1;
+  if (budgetCountOrNull(budgetRecord.planTurn) !== 1) return refuseAdmission('plan-not-first-turn');
+  if (budgetCountOrNull(budgetRecord.mutationsConsumed) !== 0) return refuseAdmission('plan-after-mutation');
   // A plan refines the dial; it never overrides it. An operator who chose
   // Review Every Change keeps every review, plan or no plan.
   if (input.trustMode !== 'review-at-milestones') return refuseAdmission('plan-dial-unavailable');
@@ -571,8 +646,13 @@ export const AGENT_PLAN_TARGET_COPY_V1: Readonly<Record<AgentPlanTargetKindV1, s
     none: 'Nothing — a read only',
   });
 
-/** Closed effect copy keyed by the three deferrable classes. */
-export const AGENT_PLAN_CLASS_COPY_V1: Readonly<Record<string, string>> = Object.freeze({
+/**
+ * Closed effect copy keyed by the deferrable class union. Because the key type
+ * is the union and not `string`, a class added to
+ * `AGENT_PLAN_DEFERRABLE_CLASS_IDS_V1` cannot compile without copy — the
+ * pattern `agentStepExplanation.ts` uses for tool copy.
+ */
+export const AGENT_PLAN_CLASS_COPY_V1: Readonly<Record<AgentPlanDeferrableClassV1, string>> = Object.freeze({
   'inspect-document': 'Reads local measurements; changes nothing',
   'non-destructive-effects': 'Reversible parameter change on the effect stack',
   'layer-properties': 'Reversible layer opacity, blend mode, or visibility change',
@@ -605,6 +685,7 @@ export function agentRunPlanViewModelV1(state: AgentRunPlanStateV1): AgentRunPla
   let mutationStepCount = 0;
   const steps = state.steps.map((step, index) => {
     const operationClass = agentPlanStepOperationClassV1(step.tool);
+    const deferrableClass = agentPlanDeferrableClassV1(operationClass);
     const mutates = agentPlanStepMutatesV1(step.tool);
     if (mutates) mutationStepCount += 1;
     return Object.freeze({
@@ -614,9 +695,12 @@ export function agentRunPlanViewModelV1(state: AgentRunPlanStateV1): AgentRunPla
       targetKind: step.targetKind,
       targetLabel: AGENT_PLAN_TARGET_COPY_V1[step.targetKind],
       operationClass,
-      effectLabel: operationClass === null
+      // Every admitted step is deferrable, so this lookup is total. The null
+      // arm exists only because the view model is exported and could be handed
+      // a state that admission would have refused.
+      effectLabel: deferrableClass === null
         ? 'No system description for this step'
-        : AGENT_PLAN_CLASS_COPY_V1[operationClass] ?? 'No system description for this step',
+        : AGENT_PLAN_CLASS_COPY_V1[deferrableClass],
       mutates,
       state: (index < state.cursor ? 'done' : 'pending') as 'pending' | 'done',
     });
