@@ -464,3 +464,77 @@ Plus these lane-specific numbers:
 > (`:216-223`). Note that `hasProviderAuthority` does NOT match a key named `parameters`; what keeps a
 > provider-sent `parameters` harmless is the fall-through, not the authority matcher. Neither test was
 > touched.
+
+### Review-round fixes (adversarial review of the lane diff)
+
+> **REVIEW FIX (2026-08-06, finding 1 — MAJOR): the option proof for `load-saved-selection` is now
+> scoped to the load clause.**
+> WAS: `agentExecutionPolicy.ts:1142-1144` proved `invert` with `/\binvert(?:ed)?\b/` and a non-replace
+> `mode` with `/\b<mode>\b/` — a bare word match **anywhere** in the goal. "Load saved selection 2, then
+> add a drop shadow to the active layer." therefore granted `mode: "add"`, and `combineSelections`
+> unioned the parked coverage with whatever was live, silently widening every later edit in the run.
+> NOW: a new `SELECTION_CLAUSE_WINDOW` bounds the span an option word may occupy — it stops at clause
+> punctuation (`, ; : . ! ? … – —`) and at a sequencing conjunction (`then`, `next`, `after`,
+> `afterwards`, `also`) — and the option word must itself be followed by wording that names the
+> selection (`it`, `that selection`, `to/from/with/into … selection`) or by `mode`. This is the standard
+> the radius operations already held themselves to one screen below: a value must be syntactically
+> attached to its own key. PROVED BY `agentExecutionPolicy.savedSelection.test.ts` →
+> "refuses an option word that belongs to a different clause of the goal" (8 goals, including the
+> reviewer's verbatim scenario in comma, `then`, and `and` forms) and "still admits an option the goal
+> attaches to the loaded selection" (7 goals). Both fail on the pre-fix code.
+
+> **REVIEW FIX (2026-08-06, finding 2 — MAJOR): the slot ordinal is now shown where the user picks a
+> stored selection.**
+> WAS: nothing in the product ever displayed an ordinal, so "Load saved selection 2" was a number the
+> person had to guess and the goal proof then treated as authoritative.
+> NOW: `SavedSelectionDialog` labels every entry `Slot N · <name> — <summary>`, repeats the slot in the
+> stored-selection readout, and — in Load mode — states that the number is what automation and Agent Run
+> goals address and that deleting an earlier entry renumbers the ones after it. The number is derived
+> from the same array (`savedSelectionsForDocument`) that the executor indexes, so it is always current.
+> **This is an edit OUTSIDE the lane's owned surface** (`src/ui/dialogs/SavedSelectionDialog.tsx`,
+> which the review filed the finding against); it is additive, ~10 lines, and touches no store action.
+> PROVED BY `src/ui/dialogs/SavedSelectionDialog.slots.test.tsx` (3 cases; all three fail on the pre-fix
+> dialog). **RESIDUAL KNOWN LIMITATION, now documented in `docs/AUTOMATION.md`:** slots are positional,
+> so an ordinal remembered across sessions can still be stale, and `saved-selection-empty-slot` cannot
+> catch that case — it fires only for an *unoccupied* slot, which is the safe one. Making slots stable
+> would mean stable ids the model addresses by, which the round contract forbids (user-authored text /
+> document-derived identifiers travelling provider-ward).
+
+> **REVIEW FIX (2026-08-06, finding 3 — MINOR): run-time refusals are coded too.**
+> WAS: the three run-time no-op paths in `runColorRangeWithParameters` returned `{ status: 'no-op',
+> reason }`, which `executePreparedEditorCommand` turned into a bare `throw new Error(reason)` —
+> indistinguishable from an internal crash, contradicting the sentence this lane added to
+> `docs/AUTOMATION.md`. NOW: `EDITOR_COMMAND_REFUSAL_CODES_V1` gains `run-document-missing`,
+> `run-canvas-unavailable`, `run-empty-result`, and `run-no-op`; a participant names its code next to
+> its reason; `executePreparedEditorCommand` throws `EditorCommandRefusalError` (still an `Error`, so
+> every existing `catch` and message surface is unchanged) carrying that code, and an unrecognized
+> self-reported code collapses to `run-no-op` rather than being repaired into the nearest match. The
+> prepare-time throw now carries `refusals[0]` for the same reason. PROVED BY
+> `editorCommands.parameters.test.ts` → the four cases under "run-time refusals carry a code from the
+> closed union".
+
+> **REVIEW FIX (2026-08-06, finding 4 — MINOR): the Color Range enums are derived, not hand-copied.**
+> `EDITOR_COMMAND_PARAMETERS_V1` now reads `COLOR_RANGE_CRITERION_OPTIONS` / `COLOR_RANGE_MODE_OPTIONS`
+> from `src/lib/colorRange.ts` (a pure module — it imports only model types), so the automation enum and
+> the dialog cannot drift in either direction. Values and order are byte-identical, so no generated
+> artifact moved. GUARDED BY `editorCommands.parameters.test.ts` → "derives the Color Range enums from
+> the dialog option lists". Honest note: this test cannot fail on the pre-fix code, because the copied
+> literals happened to be correct; it is a drift guard, not a bug reproduction.
+
+> **REVIEW FIX (2026-08-06, finding 5 — MINOR): the operator-note guidance line no longer contradicts
+> the new capability.** `recipes.ts` (`automationLlmPrompt`) previously told the model to hand masking
+> and visual judgement to a human via `operator-note` while the same lane made a colour-keyed selection
+> directly executable. Rewritten narrower, not vaguer: operator-note is for what still needs a person
+> (file choice, logo replacement, visual judgement about the image, masking decided by eye), and
+> explicitly not for a command whose preview publishes a parameters schema. Regenerated with
+> `automation:manifest` + `automation:agent-kit`; `promptBytes` 3151 → 3314.
+
+> **TEST FIX (2026-08-06): `agentSelectionExecution.savedSelections.test.ts` was wrong, not the code.**
+> The empty-slot case failed (35/36) because the store's `savedSelections` record is keyed by document
+> id and survives `setDocument(null)`, and every case in the file reuses one id — so by the third case
+> three entries were parked and slot 2 was *genuinely occupied*. `committed` was the correct behaviour;
+> the assertion's precondition had been destroyed by the earlier cases. FIXED THE TEST: `beforeEach` now
+> resets `savedSelections` to `{}`, and `parkOneSelection` asserts the parking lot holds exactly one
+> entry so the leak cannot silently return. No assertion was weakened — the `saved-selection-empty-slot`
+> expectation is byte-identical and now actually runs against an empty slot. Confirmed by running the
+> case in isolation (`-t "refuses an empty slot"`), where it passed on the unmodified code.
