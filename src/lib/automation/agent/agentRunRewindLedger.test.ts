@@ -11,7 +11,6 @@ import {
   MAX_AGENT_RUN_REWIND_CHECKPOINTS,
   agentRunRewindPageSessionIdV1,
   buildAgentRunRewindLedgerV1,
-  looksLikeAgentRunRewindLedgerV1,
   parseAgentRunRewindLedgerV1,
   proveAgentRunRewindLedgerV1,
   truncateAgentRunRewindLedgerV1,
@@ -164,7 +163,9 @@ describe('parseAgentRunRewindLedgerV1', () => {
     const decoded = parseAgentRunRewindLedgerV1(JSON.parse(canonicalStableJson(original, AGENT_RUN_HISTORY_ENTRY_CANONICAL_BUDGET)));
     expect(decoded).toEqual(original);
     expect(canonicalStableJson(decoded!, AGENT_RUN_HISTORY_ENTRY_CANONICAL_BUDGET)).toBe(canonicalStableJson(original, AGENT_RUN_HISTORY_ENTRY_CANONICAL_BUDGET));
-    expect(looksLikeAgentRunRewindLedgerV1(JSON.parse(canonicalStableJson(original, AGENT_RUN_HISTORY_ENTRY_CANONICAL_BUDGET)))).toBe(true);
+    expect(
+      parseAgentRunRewindLedgerV1(JSON.parse(canonicalStableJson(original, AGENT_RUN_HISTORY_ENTRY_CANONICAL_BUDGET))),
+    ).not.toBeNull();
   });
 
   it('round-trips a truncated ledger, keeping the depth base unchanged', () => {
@@ -196,7 +197,17 @@ describe('parseAgentRunRewindLedgerV1', () => {
     expect(parseAgentRunRewindLedgerV1({ ...good, rewoundToIndex: 9 })).toBeNull();
     expect(parseAgentRunRewindLedgerV1({ ...good, checkpoints: 'nope' })).toBeNull();
     expect(parseAgentRunRewindLedgerV1({ ...good, checkpoints: [{ actionId: 'action-0' }] })).toBeNull();
-    expect(looksLikeAgentRunRewindLedgerV1({ version: 1 })).toBe(false);
+    expect(parseAgentRunRewindLedgerV1({ version: 1 })).toBeNull();
+    // `rewoundToIndex` is load-bearing: it must equal the number of checkpoints
+    // that remain, so a row claiming a rewind to 2 while offering four
+    // checkpoints refuses instead of being offered as a full four-step rewind.
+    const rewound = JSON.parse(
+      canonicalStableJson(ledger(4), AGENT_RUN_HISTORY_ENTRY_CANONICAL_BUDGET),
+    ) as Record<string, unknown>;
+    expect(parseAgentRunRewindLedgerV1({ ...rewound, rewoundToIndex: 2 })).toBeNull();
+    expect(parseAgentRunRewindLedgerV1({ ...rewound, rewoundToIndex: 4 })).not.toBeNull();
+    expect(parseAgentRunRewindLedgerV1({ ...good, rewoundToIndex: 1 })).toBeNull();
+    expect(parseAgentRunRewindLedgerV1({ ...good, rewoundToIndex: 2 })).not.toBeNull();
   });
 });
 

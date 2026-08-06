@@ -158,7 +158,10 @@ function RunCheckpointRow({
           {`Rewinding will press native Undo ${plan.undoSteps} ${
             plan.undoSteps === 1 ? "time" : "times"
           } to remove the last ${plan.mutationCount} of this run's ${changeWord(
-            plan.mutationCount,
+            // The noun agrees with the run's own total — the checkpoint kept
+            // plus the suffix removed — not with the removal count, or a
+            // single-step rewind would read "the last 1 of this run's change".
+            index + plan.mutationCount,
           )}, keeping the first ${index}, and returning the document from revision ${plan.fromRevision} to revision ${plan.toRevision}. Each undone change stays available to native Redo in History.`}
         </p>
         <div className="mt-1 grid grid-cols-2 gap-1">

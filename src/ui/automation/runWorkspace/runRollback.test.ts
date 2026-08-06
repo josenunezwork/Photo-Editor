@@ -15,10 +15,12 @@ import {
   buildRunRollbackPlanInput,
   nextRunRollbackContext,
   rehydratedRunRollbackContext,
+  runRollbackPlanStage,
   type RunRollbackContextView,
   type RunRollbackDocumentWitness,
   type RunRollbackWorkspaceContext,
 } from "./runRollback";
+import type { AgentRunStage } from "./types";
 
 function mutationEntry(
   actionId: string,
@@ -504,6 +506,45 @@ describe("rehydratedRunRollbackContext", () => {
       status: "unavailable",
       reason: "document-generation-changed",
     });
+  });
+
+  it("reads an idle workspace as terminal, but never a workspace running its own run", () => {
+    const document = witness(7);
+    const context = proven(document, 0)!;
+    const inputAt = (stage: AgentRunStage) =>
+      buildRunRollbackPlanInput({
+        context,
+        document,
+        epochSnapshot: { document, epoch: 0 },
+        history: { undoStack: ["a", "b", "c", "d"], redoStack: [] },
+        journal: [],
+        stage,
+      });
+    // The rehydrated run ended in an earlier mount, so this instance's `idle`
+    // is that run's terminal state.
+    expect(runRollbackPlanStage(context, "idle")).toBe("stopped");
+    expect(inputAt("idle").runStage).toBe("stopped");
+    expect(planAgentRunRewindV1(inputAt("idle"), 1).status).toBe("available");
+    // Every non-terminal stage passes through, so a stale offer cannot stay
+    // pressable across the start of a NEW run and detach its authority.
+    for (const stage of [
+      "preparing-preview",
+      "awaiting-consent",
+      "requesting",
+      "executing",
+      "paused",
+    ] as const) {
+      expect(runRollbackPlanStage(context, stage)).toBe(stage);
+      expect(inputAt(stage).runStage).toBe(stage);
+      expect(planAgentRunRewindV1(inputAt(stage), 1)).toEqual({
+        status: "unavailable",
+        reason: "run-not-terminal",
+      });
+    }
+    // A witnessed context is never translated at all.
+    const witnessed = nextRunRollbackContext(null, view({}))!;
+    expect(runRollbackPlanStage(witnessed, "idle")).toBe("idle");
+    expect(runRollbackPlanStage(null, "idle")).toBe("idle");
   });
 
   it("is never constructed from a refused proof, and is never upgraded", () => {

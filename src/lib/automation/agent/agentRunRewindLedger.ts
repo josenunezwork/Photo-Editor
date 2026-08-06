@@ -92,7 +92,14 @@ export interface AgentRunRewindLedgerV1 {
   readonly generation: number;
   readonly checkpoints: readonly AgentRunRewindCheckpointV1[];
   readonly undoDepthAfterFirstMutation: number;
-  /** `null` until a rewind is proven; then the index it settled at. */
+  /**
+   * `null` until a rewind is proven; then the index it settled at, which is by
+   * construction the number of checkpoints that remain
+   * ({@link truncateAgentRunRewindLedgerV1} keeps exactly `m[0…index-1]`). The
+   * decoder enforces that equality, so a row edited out of band — or a
+   * `setRewindLedger` write that raced a second truncation — cannot claim a
+   * rewind to 2 while offering four checkpoints.
+   */
   readonly rewoundToIndex: number | null;
 }
 
@@ -269,16 +276,15 @@ export function parseAgentRunRewindLedgerV1(value: unknown): AgentRunRewindLedge
       undoDepthAfterFirstMutation: record.undoDepthAfterFirstMutation as number,
     });
     if (!built) return null;
-    if (rewoundToIndex !== null && rewoundToIndex > built.checkpoints.length) return null;
+    // A rewound ledger holds exactly the checkpoints that remain, so the index
+    // it settled at IS their count. Any other pair is a row that was edited out
+    // of band or a truncation that raced another; it refuses rather than being
+    // offered as the full ledger it no longer is.
+    if (rewoundToIndex !== null && rewoundToIndex !== built.checkpoints.length) return null;
     return Object.freeze({ ...built, rewoundToIndex: rewoundToIndex as number | null });
   } catch {
     return null;
   }
-}
-
-/** Opaque shape guard for the history store, which owns no deep validation. */
-export function looksLikeAgentRunRewindLedgerV1(value: unknown): value is AgentRunRewindLedgerV1 {
-  return parseAgentRunRewindLedgerV1(value) !== null;
 }
 
 /**
