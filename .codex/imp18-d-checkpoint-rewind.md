@@ -364,3 +364,154 @@ Lane-specific numbers:
 *(Implementer: record every falsified claim here as a dated blockquote before building the
 alternative. Anchors in this spec were verified 2026-08-05 against the post-IMP17 tree; the owner's
 full-suite run has not happened, so re-verify each one and note drift here first.)*
+
+> **DEVIATION (implementation, 2026-08-05): §5 doc target moved — `docs/AUTOMATION.md` gained a
+> section after this spec was written.** §5 sends the new subsection to the end of
+> `#### Budget Meter, Latency, And Local Run History`, cited at `~:646`. Two things drifted.
+> (a) That heading is now at `:704` (body `:704-709`) — Lane B's `#### Recorded Provider Cassettes`
+> (`:563`) pushed it down 58 lines, so a blind append at `:646` would have landed inside
+> `#### Consent, Request, And Recovery Boundary`. (b) Commit `69ea1f0` (2026-08-05, after this spec
+> was written) added `#### Run Legibility, Reversal, And Reuse` (`:718-794`), whose
+> `**Undo this entire run.**` paragraph (`:724-737`) is now the canonical user-facing description of
+> the rollback offer. A rewind subsection belongs *there*, not in the run-history section. **Taken:**
+> append the new `**Rewind to a checkpoint.**` paragraph at the end of
+> `#### Run Legibility, Reversal, And Reuse` (before `### Local Review Additions And Bounded
+> Handoffs`), and make one surgical sentence-level amendment to `**Undo this entire run.**` so it no
+> longer reads as whole-run-only. Both edits stay append/insert-shaped, so the imp18-common
+> append-only merge rule for `docs/AUTOMATION.md` still holds.
+
+> **DEVIATION (implementation, 2026-08-05): constraint 3 undercounts the doc claims — there are
+> THREE, not two.** Constraint 3 and §1.4 assert "there are two doc claims, not one"
+> (`agentRunRollback.ts:21-26` and `:27-30`). Commit `69ea1f0` added a third:
+> `docs/AUTOMATION.md:724-737` asserts the same three facts this lane changes ("returns the document
+> to the revision it had before the run's first edit", the closed refusal list, "a human gesture
+> only"). Verified absent at `6853b11`. **Taken:** all three prose homes are reconciled in this lane;
+> the report names all three.
+
+> **DEVIATION (implementation, 2026-08-05): §1.1 line anchors are off by one.**
+> `agentRunRollback.ts:315` is `const mutationCount = ledger.length;` (correct), but `:332` is
+> `status: 'available' as const,` — `undoSteps: mutationCount` is `:333` — and `:334` is
+> `fromRevision: last.revisionAfter,` — `toRevision: first.revisionBefore,` is `:335`. The frozen
+> return object spans `:331-338`. The *claim* (all-or-nothing by construction) is confirmed verbatim;
+> only the anchors drifted. Recorded so nobody patches by line number.
+
+> **DEVIATION (implementation, 2026-08-05): §READ FIRST item 2 is stale — PLAN.md now carries the
+> IMP18 record.** The spec says "PLAN.md carried no IMP18 heading yet … `.codex/imp18-common.md` is
+> the authority". `PLAN.md:6185` now holds `## IMP18 — Agent-harness parity round`, with this lane at
+> `:6255-6262` and the merge train / verification posture at `:6207-6221`. It was read and it binds;
+> it adds one gate the lane spec never names (`npm run ui:contract:check` runs after every merge), so
+> this lane writes to `scripts/check-ui-contract.ts`'s four rules even though §6 asks only for
+> typecheck.
+
+> **DEVIATION (implementation, 2026-08-05): the persisted checkpoint carries `tool`, which
+> constraint 6's enumeration omits.** Constraint 6 lists "revision integers, bounded action ids,
+> minted command ids, a document id, and a page-session id — nothing else". A rehydrated rewind must
+> reconstruct a real `AgentRunRollbackInputV1` so that rollback and rewind stay **one** planner
+> (§4.2's binding requirement); `isValidLedgerEntry` (`agentRunRollback.ts:210-221`) requires
+> `tool ∈ AGENT_TOOL_NAMES`, and inventing a placeholder would be exactly the "guess" the round
+> forbids. `tool` is a member of a closed 16-entry identifier vocabulary
+> (`agentRunProtocol.ts:91`), carries no user content, and — decisively — **the same history row
+> already stores it**: `agentRunReceipt.ts:291` writes `tool` into every journal receipt inside
+> `AgentRunHistoryEntryV1.receipt`. Persisting it in the rewind ledger therefore adds **zero** new
+> information to the row. No goal text, pixels, paths, labels, provider output, `intent`, or
+> `expectation` is persisted. Recorded rather than silently taken.
+
+> **DEVIATION (implementation, 2026-08-05): unit tests were RUN, against imp18-common's
+> "verification is waived" rule.** `.codex/imp18-common.md` and §6 forbid vitest. The orchestrator's
+> lane brief for this run instead requires `npx vitest run <the test files you wrote>` green before
+> the final commit. Running vitest on this lane's own files reads `node_modules` and never writes it,
+> so the junction rule is intact. The later, more specific instruction was followed: the five test
+> files below ship **run and green**, not unrun. No Playwright, no dev server, no build, no
+> `npm install`.
+
+> **DEVIATION (implementation, 2026-08-05): §4.2's "successive rewinds" is reached through the
+> REHYDRATED path, not within one mounted workspace.** §4.2 says a proven rewind truncates the
+> effective ledger "and the persisted row is updated to match; a later rewind to `j < i` re-proves
+> through the same path". The persisted half shipped exactly as written (a new, narrowly scoped
+> `AgentRunHistoryStore.setRewindLedger` writes the truncated ledger and nothing else). The in-memory
+> half did **not**, and deliberately: the live ledger is derived from the run journal, which a rewind
+> does not change, so truncating it in place would mean overriding the witnessed
+> `lastMutationActionId` anchor — the exact guard that catches a bounded journal evicting entries.
+> Faking that anchor to enable a second press is precisely the kind of quiet weakening the round
+> forbids. **Taken:** after a proven rewind the run authority detaches exactly as the whole-run
+> rollback already does, and the live plan then refuses with `revision-mismatch` — fail closed, and
+> the behaviour the pre-lane code already had. The truncated ledger is persisted, so the *next*
+> mount (panel collapse and re-expand, a tab switch) rehydrates it and offers the remaining, deeper
+> checkpoints, re-proved through the same single planner. Successive rewinds therefore work; they
+> just cost a remount rather than being available back-to-back in one mounted instance.
+
+> **DEVIATION (implementation, 2026-08-05): §4.5's third bullet — the Run History rewind offer — was
+> DROPPED, not deferred silently.** §4.5 suggests `AgentRunHistoryPanel` render an offer that calls
+> back into the workspace's single port. It is not built, and `AgentRunHistoryPanel.tsx` is
+> untouched. Reasons, in order: (1) the lane's measured motivation (§1.3) is panel collapse and
+> workspace remount, and the workspace-side rehydration covers that completely — the offer returns on
+> its own when the panel re-expands, with no second surface; (2) a history-panel offer means a second
+> UI entry into the rollback port, which is exactly the surface the `human-gesture isolation` test
+> exists to keep at one; (3) the history panel lists rows from *any* session, so most of its rows
+> would render a coded refusal, which is noise rather than legibility. Nothing was lost from the
+> user-visible goal; one suggested surface was not built. The allowlist consequently grew by four
+> lane files plus the history store (which holds the codec's type and no execution port), not six.
+
+> **DEVIATION (implementation, 2026-08-05): the new list renders at most THREE rows, not five.** §4.5
+> says "the ≤5 checkpoints newest-first". Five checkpoints exist for a four-mutation run (`0…4`), but
+> checkpoint `N` is where the document already is and refuses by construction, and checkpoint `0` is
+> the whole run, already owned by `RunRollbackControl` directly above. Rendering `0` twice would be a
+> duplicate control for one action. `RunCheckpointList` therefore renders the strictly partial
+> checkpoints `1…N-1`, newest first — at most three rows — and `RunRollbackControl` keeps checkpoint
+> `0`. Both are wired to the same single port. The control's render condition was widened from
+> `hasRunReceipt` to `hasRunReceipt || rollbackContext !== null` so a rehydrated offer (which has no
+> receipt in the remounted instance) does not lose checkpoint `0` entirely.
+
+> **DEVIATION (implementation, 2026-08-05): `mutationCount` and `actionIds` in an available plan now
+> describe the ledger SUFFIX the plan removes, not the whole run.** They were identical concepts
+> before this lane (`undoSteps === mutationCount === ledger.length`), and at checkpoint `0` they
+> still are, so the whole-run plan is byte-for-byte unchanged. At `i > 0` reporting the whole run
+> would make the confirmation copy overstate what a press does ("press Undo 2 times to remove this
+> run's 4 changes"). The plan type carries **no** checkpoint index: the caller holds the index it
+> asked for and the port re-plans with that same index, so a reviewed plan can never execute at a
+> different granularity — adding an index field would also have broken the byte-identity property.
+
+> **DEVIATION (implementation, 2026-08-05): the spec's filename `RunCheckpointList.tsx` was kept
+> knowingly, against the word-collision advice.** Constraint 13 warns that "checkpoint" is already
+> `agentMutationCheckpoint.ts`, `checkpointStatus` state in `AgentRunWorkspace.tsx`, and
+> `buildInteractiveRunCheckpointV1`. The file keeps §5's exact path so the orchestrator's merge train
+> matches the owned-surface list byte-for-byte, but **every exported symbol, type, refusal code, and
+> user-facing string uses "rewind"** (`AgentRunRewind*`, `planAgentRunRewindV1`,
+> `agentRunRewindLedger.ts`, `run-rewound-to-checkpoint`). The only "checkpoint" survivors are the
+> file name and the two refusal codes §4.4 named literally.
+
+> **REVIEW REMEDIATION (adversarial review, 2026-08-05): four wiring defects in
+> `AgentRunWorkspace.tsx`, one decode gap, one copy bug.** The lane's pure modules were sound; the
+> workspace wiring was not, and the first implementer's manual check #3 reported a data-loss path as
+> working. Corrected here, each with a test that fails before the change and passes after.
+> (1) **BLOCKER — the live path deleted checkpoints instead of truncating to them.** The stored
+> ledger was recorded only inside the rehydration effect, so on a witnessed, never-remounted run a
+> proven partial rewind wrote `null` to the row and destroyed the checkpoints that were still
+> provably undoable; `truncateAgentRunRewindLedgerV1` was unreachable from the primary path. The row
+> id and the ledger it holds are now ONE ref (`rewindRowRef`), populated by both the persist effect
+> and the rehydration effect, so they can never disagree.
+> (2) **MAJOR — a refused rehydration rendered nothing.** `checkpoint-ledger-foreign-session` and
+> `checkpoint-ledger-unproven` had copy no code path could display, and the offer vanished silently —
+> the outcome §2's escape hatch and the new `docs/AUTOMATION.md` prose both promised not to ship. The
+> coded reason is now held in state and rendered as a quiet line.
+> (3) **MAJOR — the hardcoded `stage: "stopped"` override for rehydrated contexts defeated the
+> `run-not-terminal` gate**, leaving a stale offer pressable across the start of a NEW run whose
+> authority pressing it would then detach with no stage, status, or timeline change. The translation
+> moved into `buildRunRollbackPlanInput` as `runRollbackPlanStage`: a rehydrated offer reads an
+> **idle** workspace as terminal and every other stage passes through unchanged, so both call sites
+> get it and neither can forget it.
+> (4) **MAJOR — one run's ledger could be persisted onto another run's row.** `rewindPersistRef` had
+> no reset at run start or on clear. It now carries its run key with it and the persist effect drops
+> a capture whose key is not this run's, so no reset site can be forgotten.
+> (5) **MINOR — `rewoundToIndex` bounded nothing.** A truncated ledger holds exactly the checkpoints
+> that remain, so the decoder now requires `rewoundToIndex === checkpoints.length`; a row claiming a
+> rewind to 2 while offering four checkpoints refuses instead of being offered as a full four-step
+> rewind. The dead `looksLikeAgentRunRewindLedgerV1` export was removed — its doc comment named the
+> history store as its consumer, which calls `parseAgentRunRewindLedgerV1` directly — and its two
+> assertions were preserved verbatim against `parseAgentRunRewindLedgerV1`.
+> (6) **MINOR — the confirmation pluralized the run's total against the removal count** ("the last 1
+> of this run's change"). The noun now agrees with `index + plan.mutationCount`, the run's own total.
+> **Declined:** `MAX_AGENT_RUN_REWIND_CHECKPOINTS` stays exported and consumed only by its own test.
+> It is a documented public bound (`MAX_AGENT_MUTATIONS + 1`) whose test pins the arithmetic; wiring
+> a synthetic consumer to make it "load-bearing" would add a redundant clamp the planner already
+> enforces.

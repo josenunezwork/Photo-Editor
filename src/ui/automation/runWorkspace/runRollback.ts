@@ -1,21 +1,35 @@
 import type { AgentJournalEntryV1 } from "@/lib/automation/agent/agentRunProtocol";
+import type { AgentRunRewindRehydrationV1 } from "@/lib/automation/agent/agentRunRewindLedger";
 import {
   deriveAgentRunRollbackLedgerV1,
   type AgentRunRollbackDocumentFenceV1,
   type AgentRunRollbackInputV1,
+  type AgentRunRollbackMutationV1,
 } from "@/lib/automation/agent/agentRunRollback";
 import type { AgentRunStage } from "./types";
 
 /**
- * Workspace plumbing for the whole-run rollback plan (IMP15 lane A): the
- * in-tab captured run context and the pure translations from live workspace
- * state into the planner's plain-data input. Everything here is store-free
- * and deterministic over its arguments; the workspace passes snapshots.
+ * Workspace plumbing for the run rollback/rewind plan (IMP15 lane A, extended
+ * by IMP18 lane D): the captured run context and the pure translations from
+ * live workspace state into the planner's plain-data input. Everything here is
+ * store-free and deterministic over its arguments; the workspace passes
+ * snapshots.
  *
- * The captured context is in-tab component memory only — never persisted,
- * never placed in a receipt, history row, or provider payload. The exact
- * document object it retains is a local identity fence in the same spirit as
- * `PreparedPreview.document` and is never serialized.
+ * A context has one of two origins, and the discriminator is load-bearing:
+ *
+ * - **witnessed** — captured live, at each proven commit, in in-tab component
+ *   memory only. The exact document object it retains is a local identity fence
+ *   in the same spirit as `PreparedPreview.document` and is never serialized.
+ *   Only a witnessed context may be *advanced*: `nextRunRollbackContext` takes
+ *   and returns witnessed contexts alone, so a rehydrated one cannot reach the
+ *   reference-equality comparisons that advance a fence.
+ * - **rehydrated** — reconstructed after the workspace remounted, from the
+ *   persisted checkpoint ledger a page-session nonce, a document id, an integer
+ *   generation, and the minted undo-command ids already proved
+ *   (`agentRunRewindLedger.ts`). It is **strictly weaker**: it never watched a
+ *   commit, so it carries its ledger with it instead of deriving one from a
+ *   journal the remounted workspace no longer has, and its epoch is re-anchored
+ *   from the live tracker rather than restored. It is never silently upgraded.
  */
 
 /** Minimal exact-object identity witness; compared by reference only. */
@@ -37,12 +51,54 @@ export interface RunRollbackEpochSnapshot {
  * first proven mutation (the sound base for counting foreign commands —
  * depth arithmetic reconstructed later would silently absorb history trims).
  */
-export interface RunRollbackWorkspaceContext {
+export interface RunRollbackWitnessedContext {
+  readonly origin: "witnessed";
   readonly runDocument: RunRollbackDocumentWitness;
   readonly fence: AgentRunRollbackDocumentFenceV1;
   readonly firstMutationActionId: string;
   readonly lastMutationActionId: string;
   readonly undoDepthAfterFirstMutation: number;
+}
+
+/**
+ * A context proven from the persisted ledger after a remount. It carries the
+ * exact document object it was proven against — generation equality already
+ * established that this object IS the one the run edited — plus the ledger the
+ * remounted workspace has no journal for.
+ */
+export interface RunRollbackRehydratedContext {
+  readonly origin: "rehydrated";
+  readonly runDocument: RunRollbackDocumentWitness;
+  readonly fence: AgentRunRollbackDocumentFenceV1;
+  readonly firstMutationActionId: string;
+  readonly lastMutationActionId: string;
+  readonly undoDepthAfterFirstMutation: number;
+  readonly ledger: readonly AgentRunRollbackMutationV1[];
+}
+
+export type RunRollbackWorkspaceContext =
+  | RunRollbackWitnessedContext
+  | RunRollbackRehydratedContext;
+
+/**
+ * Lifts a proven rehydration into a workspace context, pinned to the exact
+ * document object the proof was taken against. Returns `null` for a refused
+ * proof: a rehydrated offer is never constructed from an unproven ledger.
+ */
+export function rehydratedRunRollbackContext(
+  proof: AgentRunRewindRehydrationV1,
+  document: RunRollbackDocumentWitness,
+): RunRollbackRehydratedContext | null {
+  if (!proof.ok) return null;
+  return Object.freeze({
+    origin: "rehydrated" as const,
+    runDocument: document,
+    fence: proof.run.fence,
+    firstMutationActionId: proof.run.firstMutationActionId,
+    lastMutationActionId: proof.run.lastMutationActionId,
+    undoDepthAfterFirstMutation: proof.undoDepthAfterFirstMutation,
+    ledger: proof.ledger,
+  });
 }
 
 export interface RunRollbackContextView {
@@ -73,9 +129,9 @@ export interface RunRollbackContextView {
  *   divergent recommit — a different object — keeps the stale, refusing fence).
  */
 export function nextRunRollbackContext(
-  prior: RunRollbackWorkspaceContext | null,
+  prior: RunRollbackWitnessedContext | null,
   view: RunRollbackContextView,
-): RunRollbackWorkspaceContext | null {
+): RunRollbackWitnessedContext | null {
   const ledger = deriveAgentRunRollbackLedgerV1(view.journal);
   if (ledger.length === 0) return null;
   const first = ledger[0]!;
@@ -97,6 +153,7 @@ export function nextRunRollbackContext(
     if (ledger.length !== 1) return null;
     if (view.runDocument !== document) return null;
     return Object.freeze({
+      origin: "witnessed" as const,
       runDocument: document,
       fence: capturedFence(),
       firstMutationActionId: first.actionId,
@@ -107,6 +164,7 @@ export function nextRunRollbackContext(
   if (prior.lastMutationActionId !== last.actionId) {
     if (view.runDocument !== document) return prior;
     return Object.freeze({
+      origin: "witnessed" as const,
       runDocument: document,
       fence: capturedFence(),
       firstMutationActionId: prior.firstMutationActionId,
@@ -117,12 +175,36 @@ export function nextRunRollbackContext(
   if (prior.runDocument !== document) return prior;
   if (prior.fence.epoch === snapshot.epoch) return prior;
   return Object.freeze({
+    origin: "witnessed" as const,
     runDocument: prior.runDocument,
     fence: capturedFence(),
     firstMutationActionId: prior.firstMutationActionId,
     lastMutationActionId: prior.lastMutationActionId,
     undoDepthAfterFirstMutation: prior.undoDepthAfterFirstMutation,
   });
+}
+
+/**
+ * The stage a plan is proven against.
+ *
+ * A witnessed context always uses this workspace instance's real stage: the
+ * `run-not-terminal` refusal is a fail-closed guard against pressing native
+ * Undo underneath a live run, and nothing may weaken it.
+ *
+ * A rehydrated context belongs to a run that ended in an *earlier* mount, so
+ * this instance's own `idle` — no run started here — is that run's terminal
+ * state and reads as `stopped`. Every other stage is passed through unchanged:
+ * the moment this workspace prepares, dispatches, executes, or pauses a run of
+ * its own, a stale rehydrated offer must refuse with `run-not-terminal` like
+ * any other non-terminal offer, rather than staying pressable across the start
+ * of a run whose authority it would silently detach.
+ */
+export function runRollbackPlanStage(
+  context: RunRollbackWorkspaceContext | null,
+  stage: AgentRunStage,
+): AgentRunStage {
+  if (context?.origin !== "rehydrated") return stage;
+  return stage === "idle" ? "stopped" : stage;
 }
 
 export interface RunRollbackPlanView {
@@ -147,6 +229,14 @@ export interface RunRollbackPlanView {
  * - the current generation equals the captured fence generation exactly when
  *   the current document IS the captured successor object (identity is the
  *   generation authority); any other object reads as a later generation.
+ *
+ * The ledger comes from the live journal for a witnessed context and from the
+ * context itself for a rehydrated one — a remounted workspace has no journal,
+ * and deriving an empty ledger from it would read as `no-proven-mutations`
+ * rather than as the proven ledger the persisted row carries.
+ *
+ * The stage is translated by {@link runRollbackPlanStage}; see its own note for
+ * why a rehydrated offer may not simply declare itself terminal.
  */
 export function buildRunRollbackPlanInput(
   view: RunRollbackPlanView,
@@ -166,7 +256,10 @@ export function buildRunRollbackPlanInput(
         ? runFence.generation + 1
         : 0;
   return Object.freeze({
-    ledger: deriveAgentRunRollbackLedgerV1(view.journal),
+    ledger:
+      context?.origin === "rehydrated"
+        ? context.ledger
+        : deriveAgentRunRollbackLedgerV1(view.journal),
     run: context
       ? Object.freeze({
           fence: context.fence,
@@ -182,7 +275,7 @@ export function buildRunRollbackPlanInput(
       }),
       revision: document?.revision ?? -1,
     }),
-    runStage: view.stage,
+    runStage: runRollbackPlanStage(context, view.stage),
     history: Object.freeze({
       totalDepth: view.history.undoStack.length + view.history.redoStack.length,
       undoableCommandCount: view.history.undoStack.length,
