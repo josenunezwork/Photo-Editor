@@ -34,7 +34,9 @@ import { automationCommandExample, parseAutomationCommandJson, type AutomationCr
 import {
   MCP_INBOX_POLL_INTERVAL_MS,
   mcpInboxArrivalViewsV1,
+  mcpInboxRunAttributionV1,
   mergeMcpInboxSnapshotV1,
+  type McpInboxLoadedArrivalV1,
   type McpInboxOutcomeV1,
   type McpInboxSnapshotEntryV1,
 } from '@/lib/automation/agent/mcpInboxProtocol';
@@ -121,7 +123,7 @@ const AgentRunWorkspace = __LOCAL_AGENT_RUNS__
  * (docs/adr/0015-mcp-companion-endpoint.md).
  */
 const loadMcpInboxCompanion = __LOCAL_MCP_INBOX__
-  ? () => import('@/lib/automation/provider/agentCompanion')
+  ? () => import('@/lib/automation/agent/mcpInboxClient')
   : null;
 
 interface AutomationReportView {
@@ -315,11 +317,32 @@ export function AutomationPanel() {
   const [creativeBriefResult, setCreativeBriefResult] = useState('');
   const [creativeBriefSummary, setCreativeBriefSummary] = useState('');
   const [agentCommandText, setAgentCommandText] = useState(() => automationCommandExample());
-  const [agentCommandErrors, setAgentCommandErrors] = useState<string[]>([]);
-  const [agentCommandResult, setAgentCommandResult] = useState('');
+  const [agentCommandErrors, setAgentCommandErrorsState] = useState<string[]>([]);
+  const [agentCommandResult, setAgentCommandResultState] = useState('');
+  // Mirror the result pane synchronously. A run has to read back the outcome it
+  // just produced — reading React state after an `await` would read whatever
+  // the last render happened to hold, which is exactly how another feature's
+  // text gets attributed to an external arrival.
+  const agentCommandErrorsRef = useRef<string[]>([]);
+  const agentCommandResultRef = useRef('');
+  const setAgentCommandErrors = useCallback((next: string[]) => {
+    agentCommandErrorsRef.current = next;
+    setAgentCommandErrorsState(next);
+  }, []);
+  const setAgentCommandResult = useCallback((next: string) => {
+    agentCommandResultRef.current = next;
+    setAgentCommandResultState(next);
+  }, []);
   const [mcpArrivals, setMcpArrivals] = useState<readonly McpInboxSnapshotEntryV1[]>([]);
-  const [mcpLoadedId, setMcpLoadedId] = useState<string | null>(null);
+  const [mcpLoadedArrival, setMcpLoadedArrival] = useState<McpInboxLoadedArrivalV1 | null>(null);
   const mcpDismissedRef = useRef<string[]>([]);
+  /**
+   * Bumped by every gesture that may write the Agent Command result pane. A run
+   * reports its outcome to the external inbox only while its own token is still
+   * current, so a result produced by a different feature mid-run is never
+   * attributed to an arrival.
+   */
+  const agentCommandGestureRef = useRef(0);
   const [aiInstructionText, setAiInstructionText] = useState(() => defaultAiEditInstruction());
   const [aiHarnessErrors, setAiHarnessErrors] = useState<string[]>([]);
   const [aiHarnessMetadata, setAiHarnessMetadata] = useState<OpenAiAutomationPanelReportMetadata | null>(null);
@@ -436,22 +459,15 @@ export function AutomationPanel() {
   }, []);
 
   /**
-   * Report the outcome of an arrival the operator actually ran. This observes
-   * the existing result pane rather than wrapping the Run button, so the run
-   * path itself is untouched: no gesture is synthesized and none is skipped.
+   * Forget a loaded arrival the moment it leaves the inbox — expired, cancelled
+   * by the external client, or dropped from the snapshot. Nothing may be
+   * reported against work that is no longer parked.
    */
   useEffect(() => {
-    if (!__LOCAL_MCP_INBOX__ || mcpLoadedId === null || running) return;
-    if (agentCommandResult.length === 0 && agentCommandErrors.length === 0) return;
-
-    const id = mcpLoadedId;
-    setMcpLoadedId(null);
-    reportMcpArrival(
-      id,
-      'completed',
-      agentCommandResult.length > 0 ? agentCommandResult : agentCommandErrors.join('\n'),
-    );
-  }, [agentCommandErrors, agentCommandResult, mcpLoadedId, reportMcpArrival, running]);
+    if (!__LOCAL_MCP_INBOX__ || mcpLoadedArrival === null) return;
+    if (mcpArrivals.some((entry) => entry.id === mcpLoadedArrival.id)) return;
+    setMcpLoadedArrival(null);
+  }, [mcpArrivals, mcpLoadedArrival]);
 
   const liveVerificationState: AiVerificationBadgeState = 'key-needed';
   const aiHarnessReportStatus = aiHarnessErrors.length > 0 ? 'failed' : aiHarnessResult.trim().length > 0 ? 'succeeded' : 'empty';
@@ -629,6 +645,11 @@ export function AutomationPanel() {
         return;
       }
 
+      // A separate feature is about to write the Agent Command result pane. Bump
+      // the gesture token so no in-flight run mistakes that summary — which
+      // carries provider response ids, the model name, and document names — for
+      // its own outcome and posts it to the external inbox.
+      agentCommandGestureRef.current += 1;
       applyAiHarnessRunDetail(event.detail);
     };
 
@@ -1612,6 +1633,43 @@ export function AutomationPanel() {
     } finally {
       setRunning(false);
     }
+  };
+
+  /**
+   * The Run gesture, plus the one place an external arrival's outcome may be
+   * reported back to the dev companion.
+   *
+   * Attribution is decided *before* the run, from the arrival that is loaded,
+   * still parked, and still verbatim in the textarea — never from a lingering
+   * "an arrival was loaded once" flag. It is re-checked after the run: if any
+   * other gesture touched the result pane meanwhile, or the run produced no
+   * outcome of its own, nothing is reported. The run path itself is untouched:
+   * no gesture is synthesized and none is skipped.
+   */
+  const runAgentCommandGesture = async () => {
+    const gesture = (agentCommandGestureRef.current += 1);
+    const attribution = __LOCAL_MCP_INBOX__
+      ? mcpInboxRunAttributionV1({
+        arrivals: mcpArrivals,
+        commandText: agentCommandText,
+        loaded: mcpLoadedArrival,
+      })
+      : null;
+
+    await runAgentCommand();
+
+    if (attribution === null || agentCommandGestureRef.current !== gesture) return;
+
+    const resultText = agentCommandResultRef.current.length > 0
+      ? agentCommandResultRef.current
+      : agentCommandErrorsRef.current.join('\n');
+    // A run that produced neither a result nor an error reported nothing to the
+    // operator either. Leave the arrival parked rather than inventing an
+    // outcome for it.
+    if (resultText.length === 0) return;
+
+    setMcpLoadedArrival(null);
+    reportMcpArrival(attribution.id, 'completed', resultText);
   };
 
   const copyRecipeJson = () => {
@@ -2642,10 +2700,11 @@ export function AutomationPanel() {
                     <button
                       className="focus-ring inline-flex h-7 min-w-0 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
                       onClick={() => {
+                        agentCommandGestureRef.current += 1;
                         setAgentCommandText(arrival.commandJson);
                         setAgentCommandErrors([]);
                         setAgentCommandResult('');
-                        setMcpLoadedId(arrival.id);
+                        setMcpLoadedArrival({ commandJson: arrival.commandJson, id: arrival.id });
                       }}
                       type="button"
                     >
@@ -2655,7 +2714,8 @@ export function AutomationPanel() {
                     <button
                       className="focus-ring inline-flex h-7 min-w-0 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
                       onClick={() => {
-                        if (mcpLoadedId === arrival.id) setMcpLoadedId(null);
+                        agentCommandGestureRef.current += 1;
+                        if (mcpLoadedArrival?.id === arrival.id) setMcpLoadedArrival(null);
                         reportMcpArrival(arrival.id, 'dismissed');
                       }}
                       type="button"
@@ -2673,9 +2733,16 @@ export function AutomationPanel() {
           aria-label="Automation agent command"
           className="h-32 w-full resize-none rounded border border-border bg-panel p-2 text-[11px] leading-4 focus-ring text-secondary outline-none placeholder:text-muted"
           onChange={(event) => {
-            setAgentCommandText(event.currentTarget.value);
+            const nextText = event.currentTarget.value;
+
+            setAgentCommandText(nextText);
             setAgentCommandErrors([]);
             setAgentCommandResult('');
+            // An edited command is no longer the arrival that was loaded, so it
+            // can never be reported as that arrival's result.
+            if (__LOCAL_MCP_INBOX__ && mcpLoadedArrival !== null && nextText !== mcpLoadedArrival.commandJson) {
+              setMcpLoadedArrival(null);
+            }
           }}
           value={agentCommandText}
         />
@@ -2694,7 +2761,7 @@ export function AutomationPanel() {
         <button
           className="focus-ring mt-1.5 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45"
           disabled={running}
-          onClick={() => void runAgentCommand()}
+          onClick={() => void runAgentCommandGesture()}
           type="button"
         >
           <Play aria-hidden="true" className="h-3.5 w-3.5" />

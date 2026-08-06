@@ -118,9 +118,19 @@ SSE).
   `docs/generated/gimpshop-automation-tools.json`. It contains no document
   state, no file paths, no pixels, and no provider configuration.
 - **Results** are the text the operator already sees in the Agent Command result
-  pane, posted back by the browser *after a human ran the command*. Nothing is
+  pane, posted back by the browser *after a human ran that command*. Nothing is
   returned before that; a `tools/call` result before then is only
   `pending-human-review` plus an opaque request id.
+- **Attribution is decided by the run, never by a lingering flag.** The panel
+  reports a result only when the run it just performed belongs to the arrival:
+  the arrival is loaded, still parked in the poll snapshot, and still verbatim
+  in the textarea, and no other gesture wrote the result pane meanwhile. The
+  result pane has several other writers — most notably the AI-edit harness,
+  whose summary carries provider response ids, the model name, and document
+  names — and none of them may ever be reported to a client that did not cause
+  them. A run that produces no outcome of its own reports nothing and leaves the
+  arrival parked until it expires. This is an outbound-content boundary, so it
+  fails closed in every direction: when in doubt, report nothing.
 - Rows without the `visible-fallback` transport are **omitted** from the tool
   list. Four are window-API-only (two fixed-instruction smoke helpers that take
   no payload, and two that need live user activation for a
@@ -159,8 +169,16 @@ prefix.
 | Queue depth (per companion) | 8 |
 | Pending TTL | 10 minutes |
 | Parked results | 16 × ≤ 256 KiB × 10 minutes |
+| Retained terminal entries | 16, oldest-first eviction |
 | Live sessions | 4, 30-minute idle TTL |
 | Statuses | `queued` `delivered` `completed` `dismissed` `cancelled` `expired` |
+
+Every terminal state gets the same bounded retention window, expiry included,
+and the retention cap counts every terminal entry rather than only the ones
+carrying result text. A cancelled or expired request still holds its command
+JSON, so a ceiling that counted only results would never bind on the paths a
+scripted client can drive fastest, and the queue would grow for the life of the
+dev server.
 
 `tools/call` on `gimpshop-request-cancel` only ever removes not-yet-run work.
 Removing work is the one always-safe direction: it can waste an external
