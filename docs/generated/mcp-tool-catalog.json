@@ -1,0 +1,1047 @@
+{
+  "generatedAt": "2026-08-06T04:16:52.782Z",
+  "instructions": "GIMPshop Web is a browser photo editor. This endpoint is a relay, not an executor.\n\nCalling a command tool does not run it. The command is parked in a bounded queue and appears in the visible Agent Command inbox of the AI & Automation panel, labeled as external. A person loads and runs it there, through the same preview, confirmation, allowlist, and policy gates a hand-pasted command passes. There is no auto-run, not even for read-only commands.\n\nEvery call returns immediately with a request id. Poll it with gimpshop-request-status; withdraw not-yet-run work with gimpshop-request-cancel. Arrival is poll-only and the browser polls only while the AI & Automation panel is open, so a command submitted to an unattended tab expires unseen. Treat “expired” as “nobody was looking”, not as a failure to retry blindly.\n\nOmitted commands. 4 automation methods are reachable only from the in-page browser API and cannot ride this transport (runOpenAiMockSmoke(), runOpenAiMockSourceImageSmoke(), listRecentFiles(), openProjectDocument(projectId, documentId)); 2 retired provider commands remain parseable only so callers get a stable removal error (get-openai-edit-status, run-openai-edit). Omission is transport truth, not policy.\n\nTool annotations describe whether a command reads or changes state. They are not permissions. Which editor commands an agent may reach, and which are destructive or manual-only, is decided in the browser by the capability catalog, the parity decisions, and the execution gates — see docs/CAPABILITY_MATRIX.md. A refusal from those gates is the authoritative answer.",
+  "omittedCommands": [
+    {
+      "label": "runOpenAiMockSmoke()",
+      "reason": "window-api-only"
+    },
+    {
+      "label": "runOpenAiMockSourceImageSmoke()",
+      "reason": "window-api-only"
+    },
+    {
+      "label": "listRecentFiles()",
+      "reason": "window-api-only"
+    },
+    {
+      "label": "openProjectDocument(projectId, documentId)",
+      "reason": "window-api-only"
+    },
+    {
+      "label": "get-openai-edit-status",
+      "reason": "removed-provider"
+    },
+    {
+      "label": "run-openai-edit",
+      "reason": "removed-provider"
+    }
+  ],
+  "protocolVersion": "2025-03-26",
+  "serverName": "gimpshop-web-companion",
+  "serverVersion": "1",
+  "tools": [
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "command": "list-recipes",
+      "description": "GIMPshop Web automation command “list-recipes”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: listRecipes().",
+      "inputSchema": {
+        "additionalProperties": false,
+        "description": "This command takes no payload.",
+        "properties": {},
+        "type": "object"
+      },
+      "name": "list-recipes"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "command": "get-manifest",
+      "description": "GIMPshop Web automation command “get-manifest”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: getManifest().",
+      "inputSchema": {
+        "additionalProperties": false,
+        "description": "This command takes no payload.",
+        "properties": {},
+        "type": "object"
+      },
+      "name": "get-manifest"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "command": "get-prompt",
+      "description": "GIMPshop Web automation command “get-prompt”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: getPrompt().",
+      "inputSchema": {
+        "additionalProperties": false,
+        "description": "This command takes no payload.",
+        "properties": {},
+        "type": "object"
+      },
+      "name": "get-prompt"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "command": "get-status",
+      "description": "GIMPshop Web automation command “get-status”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: getStatus().",
+      "inputSchema": {
+        "additionalProperties": false,
+        "description": "This command takes no payload.",
+        "properties": {},
+        "type": "object"
+      },
+      "name": "get-status"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "command": "list-editor-commands",
+      "description": "GIMPshop Web automation command “list-editor-commands”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: listEditorCommands(request?).",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "group": {
+            "description": "Restrict results to one menu group.",
+            "type": "string"
+          },
+          "includeDisabled": {
+            "type": "boolean"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "query": {
+            "description": "Free-text filter over command titles.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "name": "list-editor-commands"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "command": "preview-editor-command",
+      "description": "GIMPshop Web automation command “preview-editor-command”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: previewEditorCommand(request).",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "A pinned editor command id.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "preview-editor-command"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "command": "run-editor-command",
+      "description": "GIMPshop Web automation command “run-editor-command”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: runEditorCommand(request).",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "allowUi": {
+            "description": "Permit a command that opens a dialog.",
+            "type": "boolean"
+          },
+          "confirmed": {
+            "description": "Operator confirmation for a gated command; the browser still decides.",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "A pinned editor command id.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "run-editor-command"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "command": "run-openai-mock-edit",
+      "description": "GIMPshop Web automation command “run-openai-mock-edit”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: runOpenAiMockEdit(payload).",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "document": {
+            "additionalProperties": false,
+            "properties": {
+              "dpi": {
+                "description": "Optional dots per inch.",
+                "type": "number"
+              },
+              "height": {
+                "description": "Document height in pixels.",
+                "type": "integer"
+              },
+              "name": {
+                "description": "Optional document name.",
+                "type": "string"
+              },
+              "width": {
+                "description": "Document width in pixels.",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "height",
+              "width"
+            ],
+            "type": "object"
+          },
+          "includeImageContext": {
+            "type": "boolean"
+          },
+          "instruction": {
+            "description": "The edit instruction to plan against.",
+            "type": "string"
+          },
+          "maxRounds": {
+            "type": "integer"
+          },
+          "model": {
+            "type": "string"
+          },
+          "sourceImage": {
+            "additionalProperties": false,
+            "properties": {
+              "dataUrl": {
+                "description": "A PNG, JPEG, or WebP data URL.",
+                "type": "string"
+              },
+              "mode": {
+                "description": "Either “open” for a new document or “place” for a layer.",
+                "type": "string"
+              },
+              "name": {
+                "description": "Optional layer or document name.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "dataUrl"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "instruction"
+        ],
+        "type": "object"
+      },
+      "name": "run-openai-mock-edit"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "command": "get-creative-brief-example",
+      "description": "GIMPshop Web automation command “get-creative-brief-example”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: getCreativeBriefExample().",
+      "inputSchema": {
+        "additionalProperties": false,
+        "description": "This command takes no payload.",
+        "properties": {},
+        "type": "object"
+      },
+      "name": "get-creative-brief-example"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "command": "plan-creative-brief",
+      "description": "GIMPshop Web automation command “plan-creative-brief”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: planCreativeBrief(briefOrJson).",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "accent": {
+            "type": "string"
+          },
+          "brand": {
+            "type": "string"
+          },
+          "campaign": {
+            "type": "string"
+          },
+          "client": {
+            "type": "string"
+          },
+          "deliverables": {
+            "items": {
+              "additionalProperties": true,
+              "properties": {},
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "description": {
+            "type": "string"
+          },
+          "headline": {
+            "type": "string"
+          },
+          "headlines": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "outputDir": {
+            "type": "string"
+          },
+          "proofLabel": {
+            "type": "string"
+          },
+          "thumbnailTitle": {
+            "type": "string"
+          },
+          "title": {
+            "description": "The only required brief field.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "type": "object"
+      },
+      "name": "plan-creative-brief"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "command": "list-task-packs",
+      "description": "GIMPshop Web automation command “list-task-packs”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: listTaskPacks().",
+      "inputSchema": {
+        "additionalProperties": false,
+        "description": "This command takes no payload.",
+        "properties": {},
+        "type": "object"
+      },
+      "name": "list-task-packs"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "command": "get-task-pack-command",
+      "description": "GIMPshop Web automation command “get-task-pack-command”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: getTaskPackCommand(id).",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "A designer-loop task pack id.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "get-task-pack-command"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "command": "create-blank-document",
+      "description": "GIMPshop Web automation command “create-blank-document”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: createBlankDocument(payload).",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "dpi": {
+            "description": "Optional dots per inch.",
+            "type": "number"
+          },
+          "height": {
+            "description": "Document height in pixels.",
+            "type": "integer"
+          },
+          "name": {
+            "description": "Optional document name.",
+            "type": "string"
+          },
+          "width": {
+            "description": "Document width in pixels.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "height",
+          "width"
+        ],
+        "type": "object"
+      },
+      "name": "create-blank-document"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "command": "open-image-data-url",
+      "description": "GIMPshop Web automation command “open-image-data-url”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: openImageDataUrl(payload).",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "dataUrl": {
+            "description": "A PNG, JPEG, or WebP data URL.",
+            "type": "string"
+          },
+          "mode": {
+            "description": "Either “open” for a new document or “place” for a layer.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Optional layer or document name.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "dataUrl"
+        ],
+        "type": "object"
+      },
+      "name": "open-image-data-url"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "command": "create-and-run-recipe-json",
+      "description": "GIMPshop Web automation command “create-and-run-recipe-json”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: createAndRunRecipeJson(payload).",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "document": {
+            "additionalProperties": false,
+            "properties": {
+              "dpi": {
+                "description": "Optional dots per inch.",
+                "type": "number"
+              },
+              "height": {
+                "description": "Document height in pixels.",
+                "type": "integer"
+              },
+              "name": {
+                "description": "Optional document name.",
+                "type": "string"
+              },
+              "width": {
+                "description": "Document width in pixels.",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "height",
+              "width"
+            ],
+            "type": "object"
+          },
+          "json": {
+            "description": "Recipe JSON, as a string.",
+            "type": "string"
+          },
+          "variables": {
+            "additionalProperties": true,
+            "description": "Recipe variables. Every value must be a string, number, or boolean.",
+            "properties": {},
+            "type": "object"
+          }
+        },
+        "required": [
+          "document",
+          "json"
+        ],
+        "type": "object"
+      },
+      "name": "create-and-run-recipe-json"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "command": "create-and-run-recipe-json-variants",
+      "description": "GIMPshop Web automation command “create-and-run-recipe-json-variants”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: createAndRunRecipeJsonVariants(payload).",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "document": {
+            "additionalProperties": false,
+            "properties": {
+              "dpi": {
+                "description": "Optional dots per inch.",
+                "type": "number"
+              },
+              "height": {
+                "description": "Document height in pixels.",
+                "type": "integer"
+              },
+              "name": {
+                "description": "Optional document name.",
+                "type": "string"
+              },
+              "width": {
+                "description": "Document width in pixels.",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "height",
+              "width"
+            ],
+            "type": "object"
+          },
+          "jobs": {
+            "description": "One entry per variant run.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "variables": {
+                  "additionalProperties": true,
+                  "description": "Recipe variables. Every value must be a string, number, or boolean.",
+                  "properties": {},
+                  "type": "object"
+                }
+              },
+              "required": [
+                "variables"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "json": {
+            "description": "Recipe JSON, as a string.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "document",
+          "jobs",
+          "json"
+        ],
+        "type": "object"
+      },
+      "name": "create-and-run-recipe-json-variants"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "command": "validate-recipe",
+      "description": "GIMPshop Web automation command “validate-recipe”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: validateRecipe(recipeOrJson).",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "json": {
+            "description": "Recipe JSON, as a string.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "json"
+        ],
+        "type": "object"
+      },
+      "name": "validate-recipe"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "command": "import-recipe-json",
+      "description": "GIMPshop Web automation command “import-recipe-json”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: importRecipeJson(json).",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "json": {
+            "description": "Recipe JSON, as a string.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "json"
+        ],
+        "type": "object"
+      },
+      "name": "import-recipe-json"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "command": "delete-custom-recipe",
+      "description": "GIMPshop Web automation command “delete-custom-recipe”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: deleteCustomRecipe(id).",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "A custom recipe id.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "delete-custom-recipe"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "command": "run-recipe-by-id",
+      "description": "GIMPshop Web automation command “run-recipe-by-id”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: runRecipeById(id, variables?).",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "variables": {
+            "additionalProperties": true,
+            "description": "Recipe variables. Every value must be a string, number, or boolean.",
+            "properties": {},
+            "type": "object"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "run-recipe-by-id"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "command": "run-recipe-json",
+      "description": "GIMPshop Web automation command “run-recipe-json”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: runRecipeJson(json, variables?).",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "json": {
+            "description": "Recipe JSON, as a string.",
+            "type": "string"
+          },
+          "variables": {
+            "additionalProperties": true,
+            "description": "Recipe variables. Every value must be a string, number, or boolean.",
+            "properties": {},
+            "type": "object"
+          }
+        },
+        "required": [
+          "json"
+        ],
+        "type": "object"
+      },
+      "name": "run-recipe-json"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "command": "run-ai-treatment-artifact",
+      "description": "GIMPshop Web automation command “run-ai-treatment-artifact”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: runAiTreatmentArtifact(artifactJson).",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "artifact": {
+            "additionalProperties": true,
+            "description": "A reviewed AI treatment plan artifact.",
+            "properties": {},
+            "type": "object"
+          }
+        },
+        "required": [
+          "artifact"
+        ],
+        "type": "object"
+      },
+      "name": "run-ai-treatment-artifact"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "command": "run-recipe-variants-by-id",
+      "description": "GIMPshop Web automation command “run-recipe-variants-by-id”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: runRecipeVariantsById(id, jobs).",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "jobs": {
+            "description": "One entry per variant run.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "variables": {
+                  "additionalProperties": true,
+                  "description": "Recipe variables. Every value must be a string, number, or boolean.",
+                  "properties": {},
+                  "type": "object"
+                }
+              },
+              "required": [
+                "variables"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "jobs"
+        ],
+        "type": "object"
+      },
+      "name": "run-recipe-variants-by-id"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "command": "run-recipe-json-variants",
+      "description": "GIMPshop Web automation command “run-recipe-json-variants”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: runRecipeJsonVariants(json, jobs).",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "jobs": {
+            "description": "One entry per variant run.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "variables": {
+                  "additionalProperties": true,
+                  "description": "Recipe variables. Every value must be a string, number, or boolean.",
+                  "properties": {},
+                  "type": "object"
+                }
+              },
+              "required": [
+                "variables"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "json": {
+            "description": "Recipe JSON, as a string.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "jobs",
+          "json"
+        ],
+        "type": "object"
+      },
+      "name": "run-recipe-json-variants"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "command": "run-project-batch",
+      "description": "GIMPshop Web automation command “run-project-batch”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: runProjectBatch(payload).",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "idempotencyKey": {
+            "type": "string"
+          },
+          "projectId": {
+            "type": "string"
+          },
+          "recipe": {
+            "description": "Recipe id or recipe JSON.",
+            "type": "string"
+          },
+          "variables": {
+            "additionalProperties": true,
+            "description": "Recipe variables. Every value must be a string, number, or boolean.",
+            "properties": {},
+            "type": "object"
+          }
+        },
+        "required": [
+          "projectId",
+          "recipe"
+        ],
+        "type": "object"
+      },
+      "name": "run-project-batch"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "command": "run-task-pack-by-id",
+      "description": "GIMPshop Web automation command “run-task-pack-by-id”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: runTaskPackById(id).",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "A designer-loop task pack id.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "run-task-pack-by-id"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "command": "list-projects",
+      "description": "GIMPshop Web automation command “list-projects”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: listProjects().",
+      "inputSchema": {
+        "additionalProperties": false,
+        "description": "This command takes no payload.",
+        "properties": {},
+        "type": "object"
+      },
+      "name": "list-projects"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "command": "create-project",
+      "description": "GIMPshop Web automation command “create-project”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: createProject(name).",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "A new Library project name.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "name": "create-project"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "command": "update-project-metadata",
+      "description": "GIMPshop Web automation command “update-project-metadata”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: updateProjectMetadata(projectId, patch).",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "colorTag": {
+            "description": "One of the eight color tags; omit to leave unchanged.",
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          },
+          "projectId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "projectId"
+        ],
+        "type": "object"
+      },
+      "name": "update-project-metadata"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "command": "get-project-analytics",
+      "description": "GIMPshop Web automation command “get-project-analytics”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: getProjectAnalytics(projectId).",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "projectId": {
+            "description": "A Library project id.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "projectId"
+        ],
+        "type": "object"
+      },
+      "name": "get-project-analytics"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "command": null,
+      "description": "Poll one previously submitted command for its terminal state. It runs nothing and returns the result text only after an operator ran the command in the browser tab.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "requestId": {
+            "description": "The opaque id returned when the command was submitted.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "requestId"
+        ],
+        "type": "object"
+      },
+      "name": "gimpshop-request-status"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "command": null,
+      "description": "Withdraw a submitted command that an operator has not run yet. A command that already ran, was dismissed, or expired cannot be withdrawn.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "requestId": {
+            "description": "The opaque id returned when the command was submitted.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "requestId"
+        ],
+        "type": "object"
+      },
+      "name": "gimpshop-request-cancel"
+    }
+  ]
+}

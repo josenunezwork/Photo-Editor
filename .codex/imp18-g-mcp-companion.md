@@ -274,3 +274,197 @@ and an explicit line confirming zero provider-request changes and zero receipt c
 plugin measured at 2,972 lines, routes at :48/:49, turn handler at :1927–2163, manifest at 37
 rows/31 visible-fallback, zero MCP hits repo-wide. Implementer: record your own re-verification
 drift and any design deviations here as dated blockquotes.)*
+
+> **2026-08-05 — D1. The manifest holds 36 rows, not 37; 30 carry `visible-fallback`, not 31.
+> The generated tool total is 32, not 33.** Re-counted three ways against
+> `src/lib/automation/recipe/commandManifest.ts:82–354` at branch base `a3b2df7`: 36
+> `browserMethod:` keys; dispatch tally 20 `bridge-handler` + 11 `runtime-session` +
+> 4 `window-api-only` + 2 `removed-provider` = 36; transport tally 30 `ALL_TRANSPORTS` +
+> 4 `['window-api']` + 2 `[]` = 36. Independently confirmed by the committed artifact
+> `docs/generated/gimpshop-automation-tools.json` (`toolManifest.browserApi.domEvents.commands`
+> has 30 entries) and by `commandManifest.test.ts:116`, which asserts the visible-fallback list
+> equals the dom-event list. `commandManifest.ts` was last touched at `1dd1731` (pre-IMP18), so
+> this was already wrong when the spec was authored — it is not Lane A/B drift. **Shipped: 30
+> command tools + 2 fixed transport tools = 32.** The omitted-row count (6 = 4 window-api-only +
+> 2 removed-provider) and the four omitted names in the spec are verbatim correct. The
+> acceptance test asserts 32, and PLAN.md's Lane G line ("33 rows incl. 2 transport rows") needs
+> the same correction at merge.
+
+> **2026-08-05 — D2. Every `scripts/local-ai-companion-plugin.ts` anchor below line 50 shifts
+> by +6.** Lane B (`72b9f3f`) inserted a six-line comment block above `LOCAL_AGENT_RUN_MODEL`;
+> the file is 2,978 lines, not 2,972. Verified: `apply: "serve"` :1671; the single
+> `server.middlewares.use` + 403 gate :1673–1682; `GIMPSHOP_AGENT_LIVE_BROWSER_EVAL` fuse
+> :1683–1701; `GIMPSHOP_AGENT_RUNS` re-checks :1922 / :1937; turn handler :1933–2169;
+> `isLoopbackAddress` :353–359; `isSameOriginCompanionRequest` :362–372; loopback-Host regex
+> :344; `ssrLoadModule` seam :1093+; nonce injection :2967–2976. `LOCAL_AI_COMPANION_MAX_BODY_BYTES`
+> (:24) and the two agent route constants (:48/:49) sit above the insertion and are unshifted.
+> Mechanical only; every cited mechanism still behaves as the spec describes.
+
+> **2026-08-05 — D3. The `docs/AUTOMATION.md` insertion point is line 1293, not ~1158.**
+> `## Browser Boundaries` is now at :1293 (file is 1,297 lines) after main's drift plus Lane B's
+> 58 added lines. Line 1158 currently sits inside a fenced recipe JSON example; writing there
+> would corrupt it. The new subsection is appended immediately before :1293, at the end of
+> `## AI Treatment And Provider Boundary`, as the spec intends.
+
+> **2026-08-05 — D4. `scripts/check-docs.ts` has no derived counts over `docs/AUTOMATION.md`.**
+> Its `derivedClaims` array (:238–282) targets only `README.md`, `index.html`, and
+> `public/og-image.svg`. What does bind this lane is the directory walk (:22–30, every
+> `docs/**/*.md`) with exact-case local-target resolution (`assertExactPath`, :84–107): the new
+> `docs/adr/0015-mcp-companion-endpoint.md` is covered the moment it lands, so every relative
+> link inside it must resolve with exact filename case. Prose counts in AUTOMATION.md are
+> ungated; link targets are the real risk.
+
+> **2026-08-05 — D5. The new compile-time define is a three-conjunct gate, and it must be
+> mirrored in `vitest.config.ts`.** `vite.config.ts:165` reads
+> `command === 'serve' && localAgentRunsEnabled`, where `localAgentRunsEnabled` (:30) already
+> requires `GIMPSHOP_LOCAL_AI === '1'` *and* `GIMPSHOP_AGENT_RUNS === '1'`. `__LOCAL_MCP_INBOX__`
+> therefore ships as `command === 'serve' && GIMPSHOP_LOCAL_AI === '1' && GIMPSHOP_MCP === '1'`.
+> Because `vitest.config.ts:9–13` mirrors the define block, a define that exists only in
+> `vite.config.ts` makes every unit test that transitively imports the gated module die with a
+> `ReferenceError`. **`vitest.config.ts` is outside this lane's OWNED SURFACE**; the one-line
+> addition beside `__LOCAL_AGENT_RUNS__` was made anyway as the minimal unavoidable change and is
+> flagged in the lane report.
+
+> **2026-08-05 — D6. `isSameOriginCompanionRequest` is NOT reused for `/__gimpshop/mcp`.**
+> Read at :362–372, it accepts a request only when a matching `Origin` is present *or*
+> `sec-fetch-site` is `same-origin`/`none`. A real MCP client (Node `fetch`,
+> `claude mcp add --transport http`) sends neither, so the helper returns `false` and would
+> reject every legitimate client. The MCP gate is a separate composition — loopback socket
+> (reusing the exported `isLoopbackAddress`) + loopback `Host` + **`Origin` header absent** —
+> which is also strictly stronger for this route, since a present `Origin` proves a browser
+> context the HTML nonce cannot protect here. A small exported `isLoopbackHostHeader()` helper
+> was added next to `expectedOrigin` rather than widening `expectedOrigin` itself (it is on the
+> existing gate's hot path). Recorded as the reject-any-Origin argument in ADR 0015.
+
+> **2026-08-05 — D7. The `/__gimpshop/mcp` middleware registers conditionally and FIRST.**
+> Every server double in `scripts/local-ai-companion-plugin.test.ts` (:123, :1569, :1727, :1866,
+> :2040, :2359) fakes `middlewares.use` as a single-slot assignment, so last registration wins.
+> Registration is therefore guarded on `environment.GIMPSHOP_MCP === '1'` (which no existing
+> test sets) *and* placed before the existing `use()` call, so even an unguarded future double
+> still captures the local-ai handler.
+
+> **2026-08-05 — D8. Per-row MCP annotations are keyed on a locally derived closed union of the
+> visible-fallback command names, not on the payload binding.** The spec's per-binding table
+> owns the JSON schemas (shipped as `Record<AutomationCommandPayloadBinding, …>`, so a 24th
+> binding is a compile error). Effect classification cannot ride that key: `task-pack-id` covers
+> both `get-task-pack-command` (read) and `run-task-pack-by-id` (mutating), and `recipe-json`
+> covers both `validate-recipe` and `import-recipe-json`. The catalog therefore derives
+> `McpToolCommandName` from the manifest's own transport tuples and keys a
+> `Record<McpToolCommandName, McpToolEffectClass>` on it — still compile-locked to the manifest
+> (a new visible-fallback row is a compile error until classified), still zero hand-written
+> tools. Runtime lookup falls back to the conservative `mutating` class, so a row that somehow
+> escapes the type is advertised as destructive rather than as safe.
+
+> **2026-08-05 — D9. The inbox routes are handled before the companion's provider-transport
+> resolution.** The existing middleware resolves `resolveLocalAiGeminiTransport(environment)`
+> (and later an API key) before any route dispatch, answering `503` when no Gemini credential is
+> configured. Placing the inbox routes after that would make the MCP inbox require a provider
+> credential it never uses. They are therefore handled immediately after the
+> `GIMPSHOP_AGENT_LIVE_BROWSER_EVAL` fuse and before the transport resolution — still inside the
+> nonce + same-origin gate, still 404'd by the live-eval fuse, and no existing route changes
+> position or behavior.
+
+> **2026-08-05 — D11. `mcpToolCatalog.ts` does not import the capability catalog.**
+> The spec asks for "description enrichment derived from manifest + capability catalog", but
+> `agentCapabilityCatalog.ts` transitively imports `@/engine/ops/registry` and
+> `@/engine/layerStylePresets`. This module is an `ssrLoadModule` target for the dev companion,
+> and dragging the engine registry into a Vite config-time module graph for the sake of a prose
+> count is a bad trade. Descriptions are derived from the manifest row (command name, effect
+> class, browser API signature); the capability catalog and `docs/CAPABILITY_MATRIX.md` are named
+> in the `instructions` text as where tier truth actually lives, which is the honest content
+> either way. No tier claim is made by the MCP layer.
+
+> **2026-08-05 — D12. `gimpshop-request-cancel` withdraws from `delivered`, not only `queued`.**
+> The spec's own phrase is "cancel only ever removes not-yet-run work". A delivered command has
+> been shown to the operator but not run, so it is still not-yet-run; refusing to withdraw it
+> would leave a mistaken submission un-retractable for the full 10-minute TTL the instant the
+> panel polled. Terminal states still refuse with `request-not-cancellable`. Removing work
+> remains the one always-safe direction — cancellation never stops a run in progress, because the
+> browser runs from its own textarea.
+
+> **2026-08-05 — D13. Only `docs/generated/mcp-tool-catalog.json` was generated, not the shared
+> artifact.** The spec says not to run `npm run automation:manifest` because the orchestrator
+> regenerates `docs/generated/*` once per merge (Lane E also writes there). Leaving the new file
+> absent, however, leaves `npm run automation:artifacts:check` red, which the lane brief forbids.
+> The new file was therefore minted by a one-off call to the same `mcpToolCatalogPayloadV1()` the
+> writer uses — mechanically identical output — while `gimpshop-automation-tools.json` was left
+> byte-untouched, so the orchestrator's single regeneration stays conflict-free.
+> `automation:artifacts:check`, `automation:check`, `docs:check`, `ui:contract:check`, and
+> `agent:parity:check` are all green as shipped.
+
+> **2026-08-05 — D14. The inbox snapshot is nested under a `snapshot` key.** Every existing
+> companion route answers with a `ready` flag in the envelope, but the browser's snapshot parser
+> refuses unknown fields by design. `GET /agent/inbox` therefore answers
+> `{ ready: true, snapshot: { entries, generatedAt } }` and the browser parses `body.snapshot`,
+> so the envelope convention and the fail-closed parser both stay intact.
+
+> **2026-08-05 — D15. The MCP gate is an independent copy of the loopback checks.**
+> `isLoopbackSocketAddress` / `isLoopbackHostHeader` live in `scripts/mcp-companion.ts` rather
+> than being imported from the plugin, which would make the plugin and its companion module
+> mutually importable from a Vite config context. The plugin's own helpers are untouched, and
+> `mcp-companion.test.ts` asserts the two implementations agree on every address they classify —
+> an independent gate on a security boundary is a feature, not duplication, as long as parity is
+> proven.
+
+> **2026-08-05 — D10. Verification posture.** `.codex/imp18-common.md` waives verification and
+> forbids vitest; the orchestrator's launch brief for this lane instead requires
+> `npx vitest run <the tests you wrote>` to be green. The later, lane-specific directive was
+> followed: `npm run typecheck` plus vitest limited to this lane's four test files. No dev
+> server, no Playwright, no `npm install`, no `automation:manifest` regen.
+
+> **2026-08-05 — D16 (review round). The browser-side inbox client moved OUT of
+> `src/lib/automation/provider/agentCompanion.ts` into a new in-surface module,
+> `src/lib/automation/agent/mcpInboxClient.ts`.** The first pass added 129 lines (two route
+> constants plus `inboxRequestContext` / `inboxFetch` / `fetchAgentCompanionInbox` /
+> `reportAgentCompanionInboxResult`) to a provider-directory module that is on none of this
+> lane's OWNED SURFACE lists, and disclosed it nowhere. That directory is exactly the one the
+> round's no-new-outbound-content rule is written to police, and Lane C — "the agent wire
+> protocol" — merges immediately before G, so a textual or semantic overlap there would have
+> landed unreviewed. It is not unavoidable: the only cross-module needs are
+> `LOCAL_AI_COMPANION_NONCE_HEADER` / `localAiCompanionNonce` (already exported from
+> `provider/aiTreatmentCompanion`) and `readBoundedJsonResponseText` (already exported from
+> `provider/boundedJsonResponse`); the three private helpers it also used (`localUrl`,
+> `browserDocument`, `browserLocation`) total twelve lines and are re-declared locally.
+> `agentCompanion.ts` is now **byte-identical to branch base `a3b2df7`**. The new module sits
+> beside `mcpInboxProtocol.ts` and `mcpToolCatalog.ts`, adds no file to any sibling's territory,
+> and is a new file, so it cannot conflict textually with anything. Route strings, bounds, and
+> parsers are unchanged — this is a relocation, not a redesign.
+
+> **2026-08-05 — D17 (review round). MCP result reporting is armed by the run, not by a
+> lingering "an arrival was loaded once" flag.** The first pass armed a `useEffect` on
+> `mcpLoadedId` and fired it on ANY later change to `agentCommandResult`. Because `mcpLoadedId`
+> was never cleared on a textarea edit, on expiry, or when the arrival left the snapshot, a
+> result produced by a completely different feature — the OpenAI AI-edit harness, reachable from
+> any in-page `window.gimpshopAutomation` script — was POSTed to the external MCP client and the
+> arrival was falsely marked `completed`, exporting provider response ids, the model name, and
+> the operator's document name to a process that never asked for them. The effect is gone.
+> Reporting now happens inside a single `runAgentCommandGesture` wrapper around the unchanged
+> `runAgentCommand`, and only when the pure `mcpInboxRunAttributionV1` (in `mcpInboxProtocol.ts`)
+> says the run belongs to the arrival: loaded, still parked in the snapshot, and still verbatim
+> in the textarea. It is re-checked after the run against a gesture token that every competing
+> result-pane writer bumps, and a run that produced no outcome of its own reports nothing and
+> leaves the arrival parked. The run path itself is still untouched — no gesture is synthesized
+> and none is skipped. Proven by `src/ui/panels/AutomationPanel.mcpInbox.test.tsx`, which did
+> not exist before; three of its seven cases fail against the first pass.
+
+> **2026-08-05 — D18 (review round). Expired entries now carry a retention stamp, and the
+> retention cap counts every terminal entry.** `sweep()` moved an entry to `expired` without
+> assigning `resultExpiresAt`, while the eviction pass evicts only entries that have one — so
+> expired work was retained for the dev server's lifetime and `entries` grew without bound. The
+> expire branch now sets `resultExpiresAt = stamp + resultTtlMs`, the same window every other
+> terminal path already got. The parked-results cap additionally counts every terminal entry
+> rather than only those carrying result text, because a cancelled or expired request retains
+> its command JSON exactly as a completed one retains its result; the previous count could never
+> bind on the cancel path. `isTerminalEntry` is now one predicate shared by the sweep and the
+> queue-depth counter so the two can never disagree. No cap constant changed and no bound was
+> loosened.
+
+> **2026-08-05 — D19 (review round). Tool-name generation fails closed, and cancel dispatch
+> compares identity.** `MCP_TOOL_NAME_PATTERN` was documented as enforced but nothing checked
+> `descriptor.command`. `mcpToolCatalogV1()` now runs every name it is about to return through
+> the exported `isMcpToolNameV1` (type checked before the regex) and throws rather than emitting
+> a name a strict client would reject — which would cost the whole `tools/list`, not one tool.
+> Separately, `transportTool` dispatched cancel on `name.endsWith('-cancel')`; it now compares
+> against `loaded.cancelToolName`, a new injected field on `McpCompanionModulesV1` fed from
+> `MCP_REQUEST_CANCEL_TOOL_NAME` (the transport may take only `import type` from `src/`, so the
+> constant arrives through the same `ssrLoadModule` injection as every other bound).

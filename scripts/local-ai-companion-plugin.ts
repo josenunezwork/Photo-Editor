@@ -14,6 +14,16 @@ import type {
 import type { OpenAiAutomationImageContext } from "../src/lib/automation/provider/responsesProtocol";
 import type { OpenAiAutomationVisionGrid } from "../src/lib/automation/provider/visionGrid";
 import { createProjectIntentPlannerHarnessOptions } from "./local-planning-harness-contract";
+import {
+  createMcpCompanion,
+  MCP_COMPANION_FLAG,
+  MCP_COMPANION_ROUTE,
+  MCP_INBOX_RESULT_ROUTE,
+  MCP_INBOX_SNAPSHOT_ROUTE,
+  readMcpCompanionBody,
+  type McpCompanionModulesV1,
+  type McpCompanionV1,
+} from "./mcp-companion";
 
 /**
  * Client validation permits up to 1,000,000 image data-url characters,
@@ -1388,6 +1398,48 @@ async function regionSuggestionModules(server: {
 }
 
 /**
+ * Load the MCP endpoint's pure contracts. Every bound, tool, and parser the
+ * transport uses comes from here rather than from a literal in `scripts/`, so
+ * no cap or schema is maintained twice. Nothing in this graph touches a
+ * provider, a credential, or the engine registry.
+ */
+async function mcpCompanionModules(server: {
+  ssrLoadModule: (url: string) => Promise<Record<string, unknown>>;
+}): Promise<McpCompanionModulesV1> {
+  const [catalog, inbox, commands] = await Promise.all([
+    server.ssrLoadModule("/src/lib/automation/agent/mcpToolCatalog.ts"),
+    server.ssrLoadModule("/src/lib/automation/agent/mcpInboxProtocol.ts"),
+    server.ssrLoadModule("/src/lib/automation/recipe/commands.ts"),
+  ]);
+
+  return {
+    bounds: {
+      maxCommandBytes: inbox.MCP_INBOX_MAX_COMMAND_BYTES as number,
+      maxParkedResults: inbox.MCP_INBOX_MAX_PARKED_RESULTS as number,
+      maxResultBytes: inbox.MCP_INBOX_MAX_RESULT_BYTES as number,
+      maxSessions: inbox.MCP_INBOX_MAX_SESSIONS as number,
+      pendingTtlMs: inbox.MCP_INBOX_PENDING_TTL_MS as number,
+      queueDepth: inbox.MCP_INBOX_QUEUE_DEPTH as number,
+      resultTtlMs: inbox.MCP_INBOX_RESULT_TTL_MS as number,
+      sessionIdleTtlMs: inbox.MCP_INBOX_SESSION_IDLE_TTL_MS as number,
+    },
+    // The transport dispatches the two fixed poll tools by identity against
+    // these names, never by matching a substring of whatever a caller sent.
+    cancelToolName: catalog.MCP_REQUEST_CANCEL_TOOL_NAME as string,
+    instructions: (catalog.mcpInstructionsTextV1 as () => string)(),
+    nextStatus: inbox.nextMcpInboxStatusV1 as McpCompanionModulesV1["nextStatus"],
+    // The browser's own parser: a payload that cannot parse is refused before
+    // it is ever parked for an operator.
+    parseCommand: commands.parseAutomationCommand as McpCompanionModulesV1["parseCommand"],
+    parseResultReport: inbox.parseMcpInboxResultReportV1 as McpCompanionModulesV1["parseResultReport"],
+    protocolVersion: catalog.MCP_PROTOCOL_VERSION as string,
+    serverName: catalog.MCP_SERVER_NAME as string,
+    serverVersion: catalog.MCP_SERVER_VERSION as string,
+    tools: (catalog.mcpToolCatalogV1 as () => McpCompanionModulesV1["tools"])(),
+  };
+}
+
+/**
  * Keep the Agent Run contract out of the normal planner module load. The
  * companion is available only to a local Vite server, and this import stays
  * server-side so no provider adapter or credential boundary reaches a build.
@@ -1667,9 +1719,26 @@ export function localAiCompanionPlugin(
   // Avoid loading provider code during config/build evaluation. The credential
   // is resolved only inside the local route, and never reaches Vite's client.
 
+  const mcpEnabled = environment[MCP_COMPANION_FLAG] === "1";
+  let mcpCompanion: McpCompanionV1 | null = null;
+
   return {
     apply: "serve",
     configureServer(server) {
+      // Registered before the local-AI middleware and only under its own
+      // Node-only flag: an inbound MCP client is not a browser and must never
+      // fall through to the nonce-gated companion routes.
+      if (mcpEnabled) {
+        mcpCompanion = createMcpCompanion({
+          loadModules: () => mcpCompanionModules(server),
+        });
+        const companion = mcpCompanion;
+        server.middlewares.use(MCP_COMPANION_ROUTE, async (request, response) => {
+          await companion.handle(request, response, () =>
+            readMcpCompanionBody(request, LOCAL_AI_COMPANION_MAX_BODY_BYTES),
+          );
+        });
+      }
       server.middlewares.use(
         LOCAL_AI_COMPANION_PATH,
         async (request, response) => {
@@ -1697,6 +1766,43 @@ export function localAiCompanionPlugin(
             )
           ) {
             json(response, 404, { ready: false });
+            return;
+          }
+          // The external-command inbox is answered before provider transport
+          // resolution: it relays operator-visible commands and never needs a
+          // provider credential. It inherits the nonce + same-origin gate above,
+          // and the live-eval fuse 404s it, both deliberately.
+          if (mcpCompanion !== null && request.url === MCP_INBOX_SNAPSHOT_ROUTE) {
+            if (request.method !== "GET") {
+              json(response, 405, { ready: false });
+              return;
+            }
+            // Nested under `snapshot` so the browser's fail-closed parser, which
+            // refuses unknown fields, never sees this envelope's `ready` flag.
+            json(response, 200, {
+              ready: true,
+              snapshot: mcpCompanion.inboxSnapshot(),
+            });
+            return;
+          }
+          if (mcpCompanion !== null && request.url === MCP_INBOX_RESULT_ROUTE) {
+            if (request.method !== "POST") {
+              json(response, 405, { ready: false });
+              return;
+            }
+            let inboxBody: unknown;
+            try {
+              inboxBody = await readLocalAiCompanionJsonBody(request);
+            } catch {
+              json(response, 400, { ready: false });
+              return;
+            }
+            const reported = await mcpCompanion.reportInboxResult(inboxBody);
+            if (reported.code !== null) {
+              json(response, 400, { code: reported.code, ready: false });
+              return;
+            }
+            json(response, 200, { ready: true });
             return;
           }
           let transport: LocalAiGeminiTransport;
