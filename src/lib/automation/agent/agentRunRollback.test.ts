@@ -11,6 +11,7 @@ import {
   AGENT_RUN_ROLLBACK_UNVERIFIED_COPY,
   AGENT_RUN_ROLLBACK_VERSION,
   deriveAgentRunRollbackLedgerV1,
+  planAgentRunRewindV1,
   planAgentRunRollbackV1,
   settleAgentRunRollbackOutcomeV1,
   type AgentRunRollbackInputV1,
@@ -326,6 +327,186 @@ describe('planAgentRunRollbackV1', () => {
   });
 });
 
+// IMP18 lane D — step-level rewind. Checkpoint `i` is "the document after the
+// first `i` proven mutations"; checkpoint 0 is the whole-run rollback.
+describe('planAgentRunRewindV1', () => {
+  const rewindFromUnknown = planAgentRunRewindV1 as (
+    value: unknown,
+    index: unknown,
+  ) => AgentRunRollbackPlanV1;
+
+  it('is the same code path as the whole-run rollback at checkpoint 0', () => {
+    for (const count of [1, 2, 3, 4]) {
+      const input = baseInput(count);
+      expect(planAgentRunRewindV1(input, 0)).toEqual(planAgentRunRollbackV1(input));
+    }
+  });
+
+  it('produces byte-identical output to the pre-lane whole-run plan at checkpoint 0', () => {
+    // The IMP15 lane A plan for `baseInput()`, transcribed literally.
+    expect(planAgentRunRewindV1(baseInput(), 0)).toEqual({
+      status: 'available',
+      undoSteps: 3,
+      fromRevision: 8,
+      toRevision: 5,
+      mutationCount: 3,
+      actionIds: ['action-0', 'action-1', 'action-2'],
+    });
+  });
+
+  it('plans every intermediate checkpoint of a four-mutation run', () => {
+    const input = {
+      ...baseInput(4),
+      history: { totalDepth: 8, undoableCommandCount: 8, commandsAboveFirstRunMutation: 3 },
+    };
+    // Ledger revisions: 5→6, 6→7, 7→8, 8→9.
+    expect(planAgentRunRewindV1(input, 1)).toEqual({
+      status: 'available',
+      undoSteps: 3,
+      fromRevision: 9,
+      toRevision: 6,
+      mutationCount: 3,
+      actionIds: ['action-1', 'action-2', 'action-3'],
+    });
+    expect(planAgentRunRewindV1(input, 2)).toEqual({
+      status: 'available',
+      undoSteps: 2,
+      fromRevision: 9,
+      toRevision: 7,
+      mutationCount: 2,
+      actionIds: ['action-2', 'action-3'],
+    });
+    expect(planAgentRunRewindV1(input, 3)).toEqual({
+      status: 'available',
+      undoSteps: 1,
+      fromRevision: 9,
+      toRevision: 8,
+      mutationCount: 1,
+      actionIds: ['action-3'],
+    });
+  });
+
+  it('offers at most five checkpoints for the four-mutation budget cap', () => {
+    const input = {
+      ...baseInput(4),
+      history: { totalDepth: 8, undoableCommandCount: 8, commandsAboveFirstRunMutation: 3 },
+    };
+    const planned = [0, 1, 2, 3, 4].map((index) => planAgentRunRewindV1(input, index));
+    expect(planned.filter((plan) => plan.status === 'available')).toHaveLength(4);
+    expectRefusal(planned[4]!, 'rewind-target-is-current');
+    expectRefusal(planAgentRunRewindV1(input, 5), 'checkpoint-index-out-of-range');
+  });
+
+  it('refuses the current state rather than planning a zero-step no-op', () => {
+    expectRefusal(planAgentRunRewindV1(baseInput(3), 3), 'rewind-target-is-current');
+    expectRefusal(planAgentRunRewindV1(baseInput(1), 1), 'rewind-target-is-current');
+  });
+
+  it('refuses an out-of-range, negative, fractional, or type-lying index', () => {
+    const input = baseInput(3);
+    expectRefusal(planAgentRunRewindV1(input, 4), 'checkpoint-index-out-of-range');
+    expectRefusal(planAgentRunRewindV1(input, -1), 'checkpoint-index-out-of-range');
+    expectRefusal(planAgentRunRewindV1(input, 1.5), 'checkpoint-index-out-of-range');
+    expectRefusal(planAgentRunRewindV1(input, Number.NaN), 'checkpoint-index-out-of-range');
+    for (const lie of ['1', null, undefined, {}, [], true]) {
+      expectRefusal(rewindFromUnknown(input, lie), 'checkpoint-index-out-of-range');
+    }
+  });
+
+  it('keeps the run-level refusals ahead of the index refusals at every index', () => {
+    const empty = { ...baseInput(0), run: null };
+    for (const index of [0, 1, 2]) {
+      expectRefusal(planAgentRunRewindV1(empty, index), 'no-proven-mutations');
+    }
+    expectRefusal(planAgentRunRewindV1({ ...baseInput(3), runStage: 'executing' }, 2), 'run-not-terminal');
+    expectRefusal(planAgentRunRewindV1({ ...baseInput(3), run: null }, 2), 'run-fence-unproven');
+  });
+
+  it('counts presses as N-i while foreign commands are still counted against N-1', () => {
+    const input = baseInput(3);
+    // One human edit committed after the run: the whole offer refuses at EVERY
+    // index, partial ones included. A suffix rewind must never eat it.
+    const foreign = {
+      ...input,
+      history: { totalDepth: 7, undoableCommandCount: 7, commandsAboveFirstRunMutation: 3 },
+    };
+    for (const index of [0, 1, 2]) {
+      expectRefusal(planAgentRunRewindV1(foreign, index), 'foreign-commands-after-run');
+    }
+    // Relaxing the run-own-command check to `N - i` would have made index 2
+    // available here; it must not.
+    const trimmed = {
+      ...input,
+      history: { totalDepth: 6, undoableCommandCount: 2, commandsAboveFirstRunMutation: 1 },
+    };
+    for (const index of [0, 1, 2]) {
+      expectRefusal(planAgentRunRewindV1(trimmed, index), 'history-shallower-than-run');
+    }
+  });
+
+  it('keeps identity and revision fences at every index', () => {
+    const input = baseInput(3);
+    for (const index of [0, 1, 2]) {
+      expectRefusal(
+        planAgentRunRewindV1(
+          { ...input, current: { ...input.current, fence: { ...input.current.fence, documentId: 'doc-2' } } },
+          index,
+        ),
+        'document-identity-changed',
+      );
+      expectRefusal(
+        planAgentRunRewindV1({ ...input, current: { ...input.current, revision: 9 } }, index),
+        'revision-mismatch',
+      );
+      expectRefusal(
+        planAgentRunRewindV1(
+          { ...input, current: { ...input.current, fence: { ...input.current.fence, epoch: 8 } } },
+          index,
+        ),
+        'document-epoch-changed',
+      );
+      expectRefusal(
+        planAgentRunRewindV1(
+          { ...input, current: { ...input.current, fence: { ...input.current.fence, generation: 4 } } },
+          index,
+        ),
+        'document-generation-changed',
+      );
+    }
+  });
+
+  it('never throws and returns frozen plans for every index', () => {
+    expectRefusal(rewindFromUnknown(null, 0), 'ledger-malformed');
+    expectRefusal(rewindFromUnknown({ ledger: 'nope' }, 1), 'ledger-malformed');
+    const plan = planAgentRunRewindV1(baseInput(3), 2);
+    expect(Object.isFrozen(plan)).toBe(true);
+    if (plan.status !== 'available') throw new Error('expected available');
+    expect(Object.isFrozen(plan.actionIds)).toBe(true);
+    expect(planAgentRunRewindV1(baseInput(3), 2)).toEqual(plan);
+  });
+
+  it('settles a partial rewind against its own target revision', () => {
+    const plan = planAgentRunRewindV1(baseInput(3), 2);
+    if (plan.status !== 'available') throw new Error('expected available');
+    expect(
+      settleAgentRunRollbackOutcomeV1(plan, {
+        undoStepsTaken: 1,
+        documentId: 'doc-1',
+        revision: 7,
+        expectedDocumentId: 'doc-1',
+      }),
+    ).toEqual({ status: 'rolled-back', undoSteps: 1, toRevision: 7 });
+    expect(
+      settleAgentRunRollbackOutcomeV1(plan, {
+        undoStepsTaken: 1,
+        documentId: 'doc-1',
+        revision: 5,
+        expectedDocumentId: 'doc-1',
+      }),
+    ).toMatchObject({ status: 'rollback-unverified', code: 'revision-not-restored' });
+  });
+});
+
 describe('rollback copy records', () => {
   it('covers every refusal code exhaustively with non-empty copy', () => {
     const codes: readonly AgentRunRollbackRefusalCodeV1[] = [
@@ -340,6 +521,11 @@ describe('rollback copy records', () => {
       'run-not-terminal',
       'run-fence-unproven',
       'ledger-malformed',
+      // IMP18 lane D — step-level rewind.
+      'checkpoint-index-out-of-range',
+      'rewind-target-is-current',
+      'checkpoint-ledger-foreign-session',
+      'checkpoint-ledger-unproven',
     ];
     expect(Object.keys(AGENT_RUN_ROLLBACK_REFUSAL_COPY).sort()).toEqual([...codes].sort());
     for (const code of codes) {
@@ -492,9 +678,23 @@ describe('human-gesture isolation', () => {
       'src/ui/automation/runWorkspace/RunRollbackControl.tsx',
       'src/ui/automation/runWorkspace/RunRollbackControl.test.tsx',
       'src/ui/automation/AgentRunWorkspace.tsx',
+      // IMP18 lane D — step-level rewind rides the same isolated surface.
+      'src/lib/automation/agent/agentRunRewindLedger.ts',
+      'src/lib/automation/agent/agentRunRewindLedger.test.ts',
+      'src/ui/automation/runWorkspace/RunCheckpointList.tsx',
+      'src/ui/automation/runWorkspace/RunCheckpointList.test.tsx',
+      // The local-only history DB persists the rewind ledger. It imports the
+      // codec's TYPE and its opaque-shape guard; it holds no execution port,
+      // presses nothing, and cannot reach the workspace's single rewind port.
+      'src/lib/automation/agent/agentRunHistoryStore.ts',
+      'src/lib/automation/agent/agentRunHistoryStore.test.ts',
     ]);
     const referencing = sourceFiles(SRC_ROOT)
-      .filter((path) => /agentRunRollback|RunRollbackControl|runWorkspace\/runRollback/.test(readFileSync(path, 'utf8')))
+      .filter((path) =>
+        /agentRunRollback|agentRunRewindLedger|RunRollbackControl|RunCheckpointList|runWorkspace\/runRollback|planAgentRunRewindV1|executeRunRewind/.test(
+          readFileSync(path, 'utf8'),
+        ),
+      )
       .map((path) => relative(process.cwd(), path).split(sep).join('/'));
     for (const path of referencing) {
       expect(allowed.has(path), `unexpected rollback reference in ${path}`).toBe(true);
@@ -505,13 +705,24 @@ describe('human-gesture isolation', () => {
     expect(AGENT_TOOL_NAMES.some((tool) => /rollback/i.test(tool))).toBe(false);
   });
 
+  // IMP18 lane D — the rewind port is human-gesture-only on the same terms.
+  it('exposes no rewind tool to the provider proposal grammar', () => {
+    expect(AGENT_TOOL_NAMES.some((tool) => /rewind/i.test(tool))).toBe(false);
+  });
+
   it('wires the port to the control alone inside the workspace', () => {
     const workspace = readFileSync(
       join(SRC_ROOT, 'ui/automation/AgentRunWorkspace.tsx'),
       'utf8',
     );
-    const occurrences = workspace.match(/executeRunRollback/g) ?? [];
-    expect(occurrences).toHaveLength(2);
+    // One definition, one wiring site — the same meaning the IMP15 lane A
+    // count carried. `executeRunRollback` is the checkpoint-0 adapter over the
+    // single `executeRunRewind` port, so both keep an exact count.
+    const rollbackOccurrences = workspace.match(/executeRunRollback/g) ?? [];
+    expect(rollbackOccurrences).toHaveLength(2);
     expect(workspace).toContain('onRollback={executeRunRollback}');
+    const rewindOccurrences = workspace.match(/executeRunRewind/g) ?? [];
+    expect(rewindOccurrences).toHaveLength(3);
+    expect(workspace).toContain('onRewind={executeRunRewind}');
   });
 });
