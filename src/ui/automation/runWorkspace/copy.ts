@@ -213,6 +213,15 @@ export const STATUS_COPY: Readonly<Record<string, string>> = Object.freeze({
     "Review of this allowlisted non-destructive edit was deferred to the milestone. Its checkpoint and journal receipt were kept; prepare a fresh preview and consent to continue.",
   "milestone-assertion-auto-undo":
     "A deferred edit did not match its stated expectation, so it was reverted and stopped for your review. The run is closed.",
+  // IMP18 lane F — ADR 0014 tighten-only Agent Operation Policy status copy.
+  "agent-operation-policy-review-required":
+    "Your Agent Operation Policy asks you to review this kind of operation, so it is being reviewed now even though a session grant would have deferred it.",
+  "agent-operation-policy-unreadable":
+    "The stored Agent Operation Policy could not be read, so every operation is reviewed before it runs and nothing is blocked. The stored value was left untouched; repair it or choose Reset to Catalog Defaults.",
+  "agent-operation-policy-blocked":
+    "Your Agent Operation Policy blocks this kind of operation, so it was refused before any review card, preview, or Approve control existed. No local edit was made and no budget was used.",
+  "repeated-policy-blocked-proposal":
+    "The same policy-blocked kind of operation was proposed again, so the run stopped. Rephrase the goal, or set that operation to Allow or Ask in Agent Operation Policy.",
   // IMP15 lane E — provider-free local planner status copy.
   "local-planner-turn-requested":
     "The local planner is choosing one bounded next action on this device. Nothing leaves the browser.",
