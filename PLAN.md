@@ -6306,6 +6306,50 @@ post-round checklist: full vitest, both Playwright suites, bundle gates, cassett
 (`--record` with a live key) to seed Lane B's corpus, and the still-outstanding IMP17
 first-run checklist above — run it once for both rounds.
 
+## IMP19 — Engine/color + harness-dogfood round: incremental compositing, managed 16-bit output, byte admission, quick mask, hygiene, boot set, cassette tier (opened 2026-08-06)
+
+**Trigger:** owner combined the two post-remediation candidates (the IMP17 sweep's "Deferred to
+IMP18+" engine/color list + IMP18-surface dogfood) into one round after closing IMP18 and
+remediating. Spec-then-falsify authoring: one workflow, 7 spec agents + 1 cross-lane contract
+agent (2026-08-06); falsification overturned premises in five of seven lanes — headline: TIFF
+export already ships (8-bit + generated sRGB ICC, IMP17-E) and profile pass-through is unsound
+(import normalizes pixels to sRGB before the GPU sees them), so Lane B became a lazy 16-bit
+variant + ADR 0017 arguing sRGB tagging as the *correct* policy; Lane E dropped 3 of 5 items as
+rewrites-not-moves (useAgentCanvasCommands factory, IndexedDB envelope, uniform-table dispatch)
+and grew the audited dead-export list 4 → 28; Lane G's sixth ladder rung would break the pinned
+closed-set assertions → opt-in `cassetteEvidence` report block (mountedEvidence precedent)
+instead. Work orders: `.codex/imp19-{a..g}-*.md` + `imp19-common.md` (ownership map, graft
+rules, ADR registry 0016=A / 0017=B, 18 consolidated owner calls — every one carries a spec
+default; none block launch).
+
+**Lanes:** ⬜ **A** incremental compositing (L, flagship; ADR 0016; region-carrying invalidation
+beside `invalidate()` + scissored replay into the cached FBO, zero new persistent GPU memory,
+256-px undo tile grid shared) · ⬜ **B** color-managed 16-bit TIFF (M; ADR 0017; lazy `tiff16.ts`
+behind an `ENTRY_FORBIDDEN_SOURCE_PREFIXES` fence) · ⬜ **C** human-path byte admission (M;
+extends the documentTabs byte policy to the 8 unguarded creation/geometry entry points; T1 after
+A) · ⬜ **D** quick mask (M; Shift+Q; selection-is-the-mask identity round trip; brush/pencil/
+eraser routed, others refuse-before-side-effect; parity delta `editor.select.toggle-quick-mask`
+→ reviewed-local) · ⬜ **E1** hygiene moves (M; ~2,300-line AiTreatment/FullProject prelude
+extraction + 28 audited-dead deletions; **E2** editorStore leaf-slice extraction runs as an
+orchestrator-executed serial tail) · ⬜ **F** boot-set tuning (M; lazy MenuBar dialog barrel,
+dynamic codec imports, reachability-aware chunk membership; boot headroom ~20 kB is the binding
+constraint — F owns the 15 kB boot / 10 kB total reserve contract that B/D must fit at CP1) ·
+⬜ **G** cassette evidence tier (M; opt-in report block, loud-skip while `tests/cassettes/` is
+empty; zero cassettes committed).
+
+**Execution:** six parallel worktrees `~/.gimpshop-worktrees/imp19-*` (macOS; symlink-shared
+read-only `node_modules`; scoped vitest on own tests allowed, `npm run typecheck` mandatory, no
+dev servers, no `npm install`; Lane F may build for measurement), T1 = A→C serial (C branches
+from A's tip). Merge train **G → F → B → D → CP1 → A → C → CP2 → E1 → E2 → CP3**; five-gate set
+at every stop (typecheck, docs:check, automation:check, ui:contract:check, agent:parity:check);
+parity deltas + catalog-pin regeneration applied atomically with the owning lane's merge (no
+red windows — supersedes the IMP18 precedent); full vitest + build + bundle gate at the three
+checkpoints. Concurrent dogfood on main: **H** MCP companion driven by the orchestrator as a
+real external agent (loopback JSON-RPC probes incl. reject-any-Origin and fail-closed tool
+names, then inbox-gesture semantics); **I** plan-mode/policy → parity-promotion candidates.
+**Verification NOT waived this round** — the round closes green. Owner-gated: one cassette
+`--record` run with a live key.
+
 **IMP18 closeout (2026-08-06).** All seven lanes landed on `imp18-integration` in the planned
 train order **A → B → E → D → F → C → G**. A was implemented and merged first (`7646e9e`); B
 serially by the orchestrator (`a3b2df7`); C/D/E/F/G by a five-agent Claude fleet in parallel git
