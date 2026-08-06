@@ -165,8 +165,9 @@ describe('nextMcpInboxStatusV1', () => {
     expect(nextMcpInboxStatusV1('delivered', 'deliver')).toBe('delivered');
   });
 
-  it('refuses to withdraw work already shown to the operator', () => {
-    expect(nextMcpInboxStatusV1('delivered', 'cancel')).toBeNull();
+  it('withdraws not-yet-run work whether or not the operator has seen it', () => {
+    expect(nextMcpInboxStatusV1('delivered', 'cancel')).toBe('cancelled');
+    expect(nextMcpInboxStatusV1('completed', 'cancel')).toBeNull();
   });
 
   it('never moves a terminal status again', () => {
