@@ -18,7 +18,10 @@ import {
 } from '../src/lib/automation/provider/responsesProtocol';
 import { createProviderDeadline } from './provider-deadline';
 import { GEMINI_AGENT_RUN_MODEL } from '../src/lib/automation/provider/providerDefaults';
+import { ProviderCassetteError } from '../src/lib/automation/provider/providerCassette';
+import { createCassetteTransport, parseCassetteModeArgs } from './provider-cassette-io';
 
+const CANARY_ID = 'agent-run-gemini-replay-canary';
 const MODEL = GEMINI_AGENT_RUN_MODEL;
 const EXACT_FLAGS = new Set(['--live', '--allow-remote-content', '--max-provider-requests=3']);
 const STATUS_TOOL = 'gimpshop_get_status';
@@ -26,6 +29,8 @@ const VALIDATE_TOOL = 'gimpshop_validate_replay_canary';
 const FINISH_TOOL = 'gimpshop_finish_replay_canary';
 
 type SafeClassification =
+  | 'cassette-corpus-empty'
+  | 'cassette-miss'
   | 'invalid-cli-arguments'
   | 'provider-unavailable'
   | 'provider-timeout'
@@ -264,9 +269,11 @@ export async function runGeminiReplayCanary(options: RunGeminiReplayCanaryOption
       ? 'upstream-call-cap-exceeded'
       : error instanceof DOMException && error.name === 'AbortError'
         ? 'provider-timeout'
-        : error instanceof Error && /terminal planning outcome|ambiguous terminal planning outcome/i.test(error.message)
-          ? 'terminal-rejected'
-          : 'provider-error';
+        : error instanceof ProviderCassetteError
+          ? 'cassette-miss'
+          : error instanceof Error && /terminal planning outcome|ambiguous terminal planning outcome/i.test(error.message)
+            ? 'terminal-rejected'
+            : 'provider-error';
   } finally {
     // Promptly discard thought-bearing continuation metadata after either a
     // successful terminal call or any rejected/aborted path.
@@ -284,22 +291,40 @@ export async function main(
   env = process.env,
   write: (line: string) => void = console.log,
 ): Promise<number> {
-  if (!parseCli(args)) {
+  const cassetteArgs = parseCassetteModeArgs(args);
+  if (!cassetteArgs || !parseCli(cassetteArgs.rest)) {
     write(JSON.stringify({ classification: 'invalid-cli-arguments', status: 'failed' }));
     return 2;
   }
-  let apiKey: string;
-  try { apiKey = resolveGeminiApiKey(env); } catch {
-    write(JSON.stringify({ classification: 'provider-unavailable', status: 'failed' }));
-    return 1;
+  // This canary makes three ordered, deliberately different requests, so its
+  // corpus is ordinal-indexed; the scenario name keeps it in one directory.
+  const cassette = await createCassetteTransport({
+    mode: cassetteArgs.mode,
+    ref: { canaryId: CANARY_ID, scenario: 'replay-vault' },
+  });
+  if (cassetteArgs.mode === 'replay' && cassette.cassetteCount === 0) {
+    write(JSON.stringify({ classification: 'cassette-corpus-empty', status: 'failed' }));
+    return 2;
   }
-  if (!apiKey) {
-    write(JSON.stringify({ classification: 'provider-unavailable', status: 'failed' }));
-    return 1;
+  let apiKey: string;
+  if (cassette.apiKeyOverride !== null) {
+    apiKey = cassette.apiKeyOverride;
+  } else {
+    try { apiKey = resolveGeminiApiKey(env); } catch {
+      write(JSON.stringify({ classification: 'provider-unavailable', status: 'failed' }));
+      return 1;
+    }
+    if (!apiKey) {
+      write(JSON.stringify({ classification: 'provider-unavailable', status: 'failed' }));
+      return 1;
+    }
   }
   const deadline = createProviderDeadline();
   try {
-    const result = await deadline.race(runGeminiReplayCanary({ apiKey, signal: deadline.signal }));
+    const result = await deadline.race(runGeminiReplayCanary({
+      apiKey, fetcher: cassette.transport, signal: deadline.signal,
+    }));
+    if (result.status === 'passed') await cassette.flush();
     write(JSON.stringify(result));
     return result.status === 'passed' ? 0 : 1;
   } catch {

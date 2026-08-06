@@ -124,4 +124,44 @@ describe('legacy Agent Run Gemini canary', () => {
     expect(output).toEqual([JSON.stringify({ classification: 'proposal-rejected', providerDispatches: 0, status: 'failed' })]);
     expect(spies.disposeResponder).toHaveBeenCalledTimes(1);
   });
+
+  it('refuses --record and --replay together before key or responder setup', async () => {
+    for (const args of [
+      [...LIVE_ARGS, '--record', '--replay'],
+      [...LIVE_ARGS, '--record', '--record'],
+      [...LIVE_ARGS, '--replay', '--replay'],
+    ]) {
+      const { dependencies, spies } = testDependencies();
+      const output: string[] = [];
+      expect(await main(args, { GEMINI_API_KEY: 'must-not-appear' }, (line) => output.push(line), dependencies)).toBe(2);
+      expect(output).toEqual([JSON.stringify({ classification: 'invalid-cli-arguments', providerDispatches: 0, status: 'failed' })]);
+      expect(spies.resolveApiKey).not.toHaveBeenCalled();
+      expect(spies.createResponder).not.toHaveBeenCalled();
+    }
+  });
+
+  it('leaves the closed grammar as strict as it was once cassette flags are split off', async () => {
+    // The cassette flag must not become a way to smuggle a bad grammar through.
+    const { dependencies, spies } = testDependencies();
+    const output: string[] = [];
+    expect(await main(['--live', '--replay'], {}, (line) => output.push(line), dependencies)).toBe(2);
+    expect(output).toEqual([JSON.stringify({ classification: 'invalid-cli-arguments', providerDispatches: 0, status: 'failed' })]);
+    expect(spies.createResponder).not.toHaveBeenCalled();
+  });
+
+  it('skips a replay with an empty corpus instead of reaching the network', async () => {
+    const fetch = vi.fn(async () => new Response('{}'));
+    vi.stubGlobal('fetch', fetch);
+    try {
+      const { dependencies, spies } = testDependencies();
+      const output: string[] = [];
+      expect(await main([...LIVE_ARGS, '--replay'], {}, (line) => output.push(line), dependencies)).toBe(2);
+      expect(output).toEqual([JSON.stringify({ classification: 'cassette-corpus-empty', providerDispatches: 0, status: 'failed' })]);
+      expect(spies.resolveApiKey).not.toHaveBeenCalled();
+      expect(spies.createResponder).not.toHaveBeenCalled();
+      expect(fetch).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

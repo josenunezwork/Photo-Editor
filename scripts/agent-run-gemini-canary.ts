@@ -8,14 +8,19 @@ import { runAgentProviderTurnV1 } from '../src/lib/automation/agent/agentProvide
 import { AGENT_RUN_PROFILE, AGENT_RUN_PROTOCOL_VERSION, type AgentTurnResponseV1 } from '../src/lib/automation/agent/agentRunProtocol';
 import { disposeGeminiNodeResponder, geminiNodeResponder, resolveGeminiApiKey } from '../src/lib/automation/provider/geminiNodeTransport';
 import { GEMINI_AGENT_RUN_MODEL } from '../src/lib/automation/provider/providerDefaults';
+import { ProviderCassetteError } from '../src/lib/automation/provider/providerCassette';
+import { createCassetteTransport, parseCassetteModeArgs } from './provider-cassette-io';
 import { createProviderDeadline } from './provider-deadline';
 
 const HASH = 'a'.repeat(64);
+const CANARY_ID = 'agent-run-gemini-canary';
 const EXACT_FLAGS = new Set(['--live', '--allow-remote-content', '--max-provider-dispatches=2']);
 const MAX_PROVIDER_DISPATCHES = 2;
 
 type CanaryClassification =
   | 'accepted-exact-proposal'
+  | 'cassette-corpus-empty'
+  | 'cassette-miss'
   | 'invalid-cli-arguments'
   | 'provider-call-cap-exceeded'
   | 'provider-error'
@@ -97,6 +102,10 @@ function fixedOutput(classification: CanaryClassification, providerDispatches: n
 function failureClassification(error: unknown): CanaryClassification {
   if (error instanceof ProviderDispatchCapError) return 'provider-call-cap-exceeded';
   if (error instanceof DOMException && error.name === 'AbortError') return 'provider-timeout';
+  // A replay miss is its own signal: the recorded shape no longer matches what
+  // the transport builds. Folding it into 'provider-error' would hide exactly
+  // the drift this mode exists to catch.
+  if (error instanceof ProviderCassetteError) return 'cassette-miss';
   return 'provider-error';
 }
 
@@ -110,18 +119,35 @@ export async function main(
   write: (line: string) => void = console.log,
   dependencies: GeminiCanaryDependencies = productionDependencies,
 ): Promise<number> {
-  if (!parseCli(args)) {
+  // The cassette flags are split off before the canary's own closed grammar
+  // sees argv, so that grammar stays exactly as strict as it was.
+  const cassetteArgs = parseCassetteModeArgs(args);
+  if (!cassetteArgs || !parseCli(cassetteArgs.rest)) {
     write(JSON.stringify(fixedOutput('invalid-cli-arguments', 0)));
     return 2;
   }
-  let apiKey: string;
-  try { apiKey = dependencies.resolveApiKey(env); } catch {
-    write(JSON.stringify(fixedOutput('provider-unavailable', 0)));
-    return 1;
+  const cassette = await createCassetteTransport({
+    mode: cassetteArgs.mode,
+    ref: { canaryId: CANARY_ID, scenario: 'flip-horizontal' },
+  });
+  if (cassetteArgs.mode === 'replay' && cassette.cassetteCount === 0) {
+    write(JSON.stringify(fixedOutput('cassette-corpus-empty', 0)));
+    return 2;
   }
-  if (!apiKey) {
-    write(JSON.stringify(fixedOutput('provider-unavailable', 0)));
-    return 1;
+  // Replay needs no credential because it never reaches the network; live and
+  // record keep the real provider-unavailable path ahead of any construction.
+  let apiKey: string;
+  if (cassette.apiKeyOverride !== null) {
+    apiKey = cassette.apiKeyOverride;
+  } else {
+    try { apiKey = dependencies.resolveApiKey(env); } catch {
+      write(JSON.stringify(fixedOutput('provider-unavailable', 0)));
+      return 1;
+    }
+    if (!apiKey) {
+      write(JSON.stringify(fixedOutput('provider-unavailable', 0)));
+      return 1;
+    }
   }
 
   const deadline = dependencies.createDeadline();
@@ -133,7 +159,7 @@ export async function main(
       fetcher: async (input, init) => {
         providerDispatches += 1;
         if (providerDispatches > MAX_PROVIDER_DISPATCHES) throw new ProviderDispatchCapError();
-        return fetch(input, init);
+        return cassette.transport(input, init);
       },
       signal: deadline.signal,
       thinkingLevel: 'medium',
@@ -144,6 +170,9 @@ export async function main(
       route: { model: GEMINI_AGENT_RUN_MODEL, profile: AGENT_RUN_PROFILE },
     }));
     const classification = exactAcceptedProposal(result) ? 'accepted-exact-proposal' : 'proposal-rejected';
+    // Record only a run that actually passed. Flushing a failed exchange would
+    // seed the corpus with a shape that then "replays green" forever.
+    if (classification === 'accepted-exact-proposal') await cassette.flush();
     write(JSON.stringify(fixedOutput(classification, providerDispatches)));
     return classification === 'accepted-exact-proposal' ? 0 : 1;
   } catch (error) {

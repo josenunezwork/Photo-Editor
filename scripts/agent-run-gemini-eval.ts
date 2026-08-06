@@ -8,6 +8,8 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { agentGoalRequiresLocalRegionReview } from '../src/lib/automation/agent/agentExecutionPolicy';
 import { GEMINI_AGENT_RUN_MODEL } from '../src/lib/automation/provider/providerDefaults';
+import { ProviderCassetteError } from '../src/lib/automation/provider/providerCassette';
+import { createCassetteTransport, parseCassetteModeArgs } from './provider-cassette-io';
 import {
   AGENT_RUN_PROFILE,
   AGENT_RUN_PROTOCOL_VERSION,
@@ -19,6 +21,7 @@ import { disposeGeminiNodeResponder, GeminiProviderTerminalError, geminiNodeResp
 import type { OpenAiResponsesRequest } from '../src/lib/automation/provider/responsesProtocol';
 
 const HASH = 'a'.repeat(64);
+const CANARY_ID = 'agent-run-gemini-eval';
 const MODEL = GEMINI_AGENT_RUN_MODEL;
 const DEFAULT_EVAL_TIMEOUT_MS = 120_000;
 type Responder = (request: OpenAiResponsesRequest) => Promise<unknown>;
@@ -235,13 +238,23 @@ function parseEvaluationCliArguments(args: readonly string[]): EvaluationCliPars
   return { kind: 'ok', live, remoteContent, scenario };
 }
 export async function main(args = process.argv.slice(2), env = process.env, write: (line: string) => void = console.log): Promise<number> {
-  const parsed = parseEvaluationCliArguments(args);
+  const cassetteArgs = parseCassetteModeArgs(args);
+  if (!cassetteArgs) { write(JSON.stringify({ status: 'skipped', classification: 'invalid-cli-arguments' })); return 2; }
+  const parsed = parseEvaluationCliArguments(cassetteArgs.rest);
   if (parsed.kind !== 'ok') { write(JSON.stringify({ status: 'skipped', classification: parsed.kind })); return 2; }
   if (!parsed.live || !parsed.remoteContent) { write(JSON.stringify({ status: 'skipped', classification: 'remote-content-not-explicitly-authorized' })); return 2; }
+  // This eval was the one sibling building its responder with no `fetcher`
+  // (a documented asymmetry). Adding one matches the other four canaries and
+  // keeps the cassette seam identical everywhere rather than special-casing
+  // this script at the responder level.
+  // The scenario selector is optional here, unlike the other canaries; an
+  // unselected run gets its own corpus directory rather than borrowing one.
+  const cassette = await createCassetteTransport({ mode: cassetteArgs.mode, ref: { canaryId: CANARY_ID, scenario: parsed.scenario ?? 'default' } });
+  if (cassetteArgs.mode === 'replay' && cassette.cassetteCount === 0) { write(JSON.stringify({ status: 'skipped', classification: 'cassette-corpus-empty' })); return 2; }
   const providerController = new AbortController();
   let responder: ReturnType<typeof geminiNodeResponder>;
-  try { responder = geminiNodeResponder({ apiKey: resolveGeminiApiKey(env), signal: providerController.signal, thinkingLevel: 'medium' }); } catch { write(JSON.stringify({ status: 'failed', classification: 'provider-unavailable' })); return 1; }
-  try { const result = await evaluateAgentRunGemini({ responder, onDeadline: () => providerController.abort(), scenario: parsed.scenario }); write(JSON.stringify(result)); return result.status === 'passed' ? 0 : 1; } catch { write(JSON.stringify({ status: 'failed', classification: 'provider-error' })); return 1; } finally { disposeGeminiNodeResponder(responder); }
+  try { responder = geminiNodeResponder({ apiKey: cassette.apiKeyOverride ?? resolveGeminiApiKey(env), fetcher: cassette.transport, signal: providerController.signal, thinkingLevel: 'medium' }); } catch { write(JSON.stringify({ status: 'failed', classification: 'provider-unavailable' })); return 1; }
+  try { const result = await evaluateAgentRunGemini({ responder, onDeadline: () => providerController.abort(), scenario: parsed.scenario }); if (result.status === 'passed') await cassette.flush(); write(JSON.stringify(result)); return result.status === 'passed' ? 0 : 1; } catch (error) { write(JSON.stringify({ status: 'failed', classification: error instanceof ProviderCassetteError ? 'cassette-miss' : 'provider-error' })); return 1; } finally { disposeGeminiNodeResponder(responder); }
 }
 
 /**
