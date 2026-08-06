@@ -576,12 +576,16 @@
             "allowUi": {
               "type": "boolean",
               "default": false,
-              "description": "Allow a command that opens a visible dialog for human completion."
+              "description": "Allow a command that opens a visible dialog for human completion. Not needed when the command declares parameters and every one of them is supplied."
             },
             "confirmed": {
               "type": "boolean",
               "default": false,
-              "description": "Required for destructive or external side effects."
+              "description": "Required for destructive or external side effects. Parameters never substitute for it."
+            },
+            "parameters": {
+              "type": "object",
+              "description": "Scalar values for a command whose preview reports a parameters schema. Every declared parameter is required, and an out-of-range value is refused rather than clamped."
             }
           }
         }

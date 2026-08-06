@@ -125,8 +125,8 @@
   {
     "command": "run-editor-command",
     "browserMethod": "runEditorCommand(request)",
-    "description": "Guard and invoke one live editor command by semantic id. Dialog commands require allowUi; destructive and external commands require confirmed.",
-    "input": "{ id, allowUi?, confirmed? } after list and preview",
+    "description": "Guard and invoke one live editor command by semantic id. Dialog commands require allowUi unless they declare a parameters schema and every declared parameter is supplied; destructive and external commands always require confirmed.",
+    "input": "{ id, allowUi?, confirmed?, parameters? } after list and preview",
     "producesRunReport": false,
     "recommendedFor": [
       "running immediate menu/tool/preset commands",

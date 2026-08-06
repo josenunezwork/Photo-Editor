@@ -1128,8 +1128,22 @@ function goalExplicitlyAllowsSelection(goal: unknown, selection: AgentManageSele
   const operation = selection.operation.replace(/-/gu, ' ');
   const verbs: Record<AgentManageSelectionV1['operation'], readonly string[]> = {
     'select-all': ['select'], clear: ['clear', 'deselect'], invert: ['invert'], feather: ['feather'], grow: ['grow'], shrink: ['shrink'], border: ['border'],
+    'load-saved-selection': ['load', 'restore'],
   };
   if (!hasDirectCommandClause(normalized, verbs[selection.operation])) return false;
+  // The person must name the slot. The model never discovers which slots hold
+  // anything — it can only repeat an ordinal the goal already contains — and an
+  // unrequested invert or combine mode is an invented parameter, not a choice.
+  if (selection.operation === 'load-saved-selection') {
+    if (selection.slot === undefined) return false;
+    const slotLiteral = numericLiteralPattern(selection.slot);
+    if (slotLiteral === null) return false;
+    if (!new RegExp(`\\b(?:load|restore)\\s+(?:the\\s+)?(?:saved\\s+)?selection\\s+(?:(?:in\\s+)?slot\\s+|#)?${slotLiteral}`, 'u').test(normalized)) return false;
+    if (selection.invert === true && !/\binvert(?:ed)?\b/u.test(normalized)) return false;
+    if (selection.mode !== undefined && selection.mode !== 'replace'
+      && !new RegExp(`\\b${phrasePattern(selection.mode)}\\b`, 'u').test(normalized)) return false;
+    return true;
+  }
   if (selection.operation === 'select-all') {
     return /\bselect\s+(?:all|the\s+whole\s+(?:image|canvas|document))\b/u.test(normalized);
   }
@@ -1254,7 +1268,10 @@ export function classifyAgentExecutionCall(value: unknown, options: AgentExecuti
     if (!selection) return result('rejected', 'malformed_call', call);
     const fence = checkDocumentFence(options, call);
     if (fence) return fence;
-    if (selection.operation !== 'select-all' && selection.operation !== 'clear' && !options.status.selection?.active) {
+    // Loading a parked selection needs no live selection to refine; every other
+    // refinement operates on one.
+    if (selection.operation !== 'select-all' && selection.operation !== 'clear'
+      && selection.operation !== 'load-saved-selection' && !options.status.selection?.active) {
       return result('capability-gap', 'selection_target_unavailable', call);
     }
     return goalExplicitlyAllowsSelection(options.goal, selection)

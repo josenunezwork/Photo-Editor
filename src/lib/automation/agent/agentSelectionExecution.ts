@@ -1,5 +1,6 @@
 import type { Document } from '@/model/Document';
-import { borderSelection, boundsFromMask, createFullSelection, featherSelection, growSelection, invertSelection, shrinkSelection, type Selection } from '@/model/Selection';
+import { borderSelection, boundsFromMask, combineSelections, createFullSelection, featherSelection, growSelection, invertSelection, shrinkSelection, type Selection } from '@/model/Selection';
+import { savedSelectionToSelection, type SavedSelection } from '@/model/SavedSelection';
 import { useEditorStore } from '@/state/editorStore';
 
 import { parseAgentManageSelectionV1, type AgentManageSelectionV1, type AgentSelectionDocumentBindingV1 } from './agentSelection';
@@ -14,6 +15,7 @@ const MAX_SELECTION_SAMPLE_OPERATIONS = 150 * 1024 * 1024;
 export const AGENT_SELECTION_EXECUTION_CODES_V1 = [
   'committed', 'invalid-selection', 'document-missing', 'document-changed', 'revision-changed', 'selection-missing',
   'selection-corrupt', 'no-op', 'over-budget', 'cancelled', 'lock-unavailable', 'commit-failed', 'commit-state-uncertain',
+  'saved-selection-empty-slot',
 ] as const;
 export type AgentSelectionExecutionCodeV1 = typeof AGENT_SELECTION_EXECUTION_CODES_V1[number];
 
@@ -35,6 +37,10 @@ export interface ExecuteAgentManageSelectionOptionsV1 {
 }
 
 function frozen<T extends object>(value: T): Readonly<T> { return Object.freeze(Object.assign(Object.create(null), value)) as Readonly<T>; }
+/** Ordinal lookup into one document's parking lot. Returns the entry or nothing; never a name, id, or count. */
+function savedSelectionAtSlot(documentId: string, slot: number): SavedSelection | null {
+  try { return useEditorStore.getState().savedSelectionsForDocument(documentId)[slot - 1] ?? null; } catch { return null; }
+}
 function result(code: AgentSelectionExecutionCodeV1, receipt?: AgentSelectionExecutionReceiptV1): AgentSelectionExecutionResultV1 { return frozen({ code, ...(receipt ? { receipt } : {}) }); }
 function active(options: ExecuteAgentManageSelectionOptionsV1): boolean { try { return !options.signal?.aborted && (options.assertActive?.() ?? true); } catch { return false; } }
 
@@ -62,6 +68,9 @@ function allocationMultiplier(operation: AgentManageSelectionV1['operation']): n
     case 'select-all': return 3;
     case 'invert': return 3;
     case 'feather': case 'grow': case 'shrink': return 4;
+    // Decoded coverage, an optional inverted copy, the combine result, a
+    // reachable prior selection, and constructor copies.
+    case 'load-saved-selection': return 6;
     case 'border': return 8;
   }
 }
@@ -83,6 +92,8 @@ function estimatedSampleOperations(document: Document, action: AgentManageSelect
   switch (action.operation) {
     case 'clear': case 'select-all': return 0;
     case 'invert': return pixels;
+    // Decode, optional inversion, combine, and the bounds scan.
+    case 'load-saved-selection': return pixels * 4;
     case 'feather': return pixels * 2 * featherKernelWidth(action.radius!);
     case 'grow': case 'shrink': return pixels * (4 * action.radius! + 2);
     case 'border': return pixels * (8 * action.radius! + 4);
@@ -117,12 +128,31 @@ function sameSelection(a: Selection | null, b: Selection | null): boolean {
   return true;
 }
 
-function nextSelection(document: Document, action: AgentManageSelectionV1): Selection | null | AgentSelectionExecutionCodeV1 {
+/**
+ * Restore one parked selection into the current document, then combine it.
+ *
+ * The record is captured before the lock is taken (the builder must stay a pure
+ * model transformation) so the entry applied is the entry the caller addressed,
+ * not whatever later slid into that slot. A stored record is untrusted project
+ * state: anything that fails to decode into a bounded mask is `selection-corrupt`.
+ */
+function loadedSelection(document: Document, action: AgentManageSelectionV1, record: SavedSelection): Selection | null | AgentSelectionExecutionCodeV1 {
+  const restored = savedSelectionToSelection(record, document.width, document.height);
+  if (!restored) return 'selection-corrupt';
+  const oriented = action.invert === true ? invertSelection(restored, document.width, document.height) : restored;
+  // An inversion that covers nothing is not a selection to apply; the local
+  // Load Selection path refuses the same case rather than deselecting.
+  if (!oriented.bounds) return 'no-op';
+  return combineSelections(document.selection, oriented, action.mode ?? 'replace', document.width, document.height);
+}
+
+function nextSelection(document: Document, action: AgentManageSelectionV1, record: SavedSelection | null): Selection | null | AgentSelectionExecutionCodeV1 {
   const current = document.selection;
   if (action.operation === 'select-all') return createFullSelection(document.width, document.height);
   if (action.operation === 'clear') return null;
   if (current && !hasValidSelectionModel(current, document)) return 'selection-corrupt';
   if (action.operation === 'invert') return invertSelection(current, document.width, document.height);
+  if (action.operation === 'load-saved-selection') return record ? loadedSelection(document, action, record) : 'saved-selection-empty-slot';
   if (!current) return 'selection-missing';
   const radius = action.radius!;
   if (action.operation === 'feather') return featherSelection(current, radius, true);
@@ -142,6 +172,14 @@ export async function executeAgentManageSelectionV1(binding: AgentSelectionDocum
   const initialBindingFailure = bindingFailure(observed, binding); if (initialBindingFailure) return result(initialBindingFailure);
   if (!withinOperationBudget(observed, action.operation)) return result('over-budget');
   if (!withinComplexityBudget(observed, action)) return result('over-budget');
+  // Resolved before the lock because the builder must stay a pure model
+  // transformation. Nothing about the entry — not its name, its id, its bounds,
+  // nor how many entries exist — leaves this function.
+  let record: SavedSelection | null = null;
+  if (action.operation === 'load-saved-selection') {
+    record = savedSelectionAtSlot(observed.id, action.slot!);
+    if (!record) return result('saved-selection-empty-slot');
+  }
   const exact = await executeExactAgentDocumentCommand<AgentSelectionExecutionReceiptV1, AgentSelectionExecutionCodeV1>({
     expectedDocument: observed,
     label: 'Manage Agent Selection',
@@ -149,13 +187,13 @@ export async function executeAgentManageSelectionV1(binding: AgentSelectionDocum
     signal: options.signal,
     assertActive: options.assertActive,
     onExactPublication: options.onExactPublication,
-    rejectionCodes: ['revision-changed', 'selection-missing', 'selection-corrupt', 'over-budget', 'no-op'] as const,
+    rejectionCodes: ['revision-changed', 'selection-missing', 'selection-corrupt', 'over-budget', 'no-op', 'saved-selection-empty-slot'] as const,
     build: (before) => {
       const lockedBindingFailure = bindingFailure(before, binding);
       if (lockedBindingFailure) return { ok: false, code: lockedBindingFailure };
       if (!withinOperationBudget(before, action.operation)) return { ok: false, code: 'over-budget' };
       if (!withinComplexityBudget(before, action)) return { ok: false, code: 'over-budget' };
-      const selection = nextSelection(before, action); if (typeof selection === 'string') return { ok: false, code: selection };
+      const selection = nextSelection(before, action, record); if (typeof selection === 'string') return { ok: false, code: selection };
       if (sameSelection(before.selection, selection)) return { ok: false, code: 'no-op' };
       const after: Document = { ...before, selection };
       return { ok: true, after, receipt: { operation: action.operation, revisionBefore: before.revision, revisionAfter: before.revision + 1, hasSelection: selection !== null, hasBounds: selection === null ? false : selection.bounds !== null } };
