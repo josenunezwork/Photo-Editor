@@ -22,6 +22,17 @@ export function agentRunDocumentGeneration(document: Document): number {
   return generation;
 }
 
+/**
+ * Mints a stable local id for one native history command. The map is a
+ * WeakMap, so it is empty after a page reload and no restored command can be
+ * matched — a fail-closed property IMP18 lane D's persisted rewind ledger
+ * depends on. The id is local and opaque; command *labels* are never used, as
+ * they are user-facing copy that can carry a document or snapshot name.
+ */
+export function agentRunHistoryCommandId(command: Command): string {
+  return commandId(command);
+}
+
 function commandId(command: Command): string {
   const known = commandIds.get(command);
   if (known) return known;
