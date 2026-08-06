@@ -6,9 +6,18 @@ import {
 } from './agentRunProtocol';
 
 /**
- * Whole-run rollback planner: the pure proof that one terminal Interactive
- * Agent Run can be reverted exactly, by pressing native Undo once per proven
- * mutation, without eating a single human edit.
+ * Run rewind planner: the pure proof that one terminal Interactive Agent Run
+ * can be returned exactly to any checkpoint in its own proven mutation ledger,
+ * by pressing native Undo once per mutation after that checkpoint, without
+ * eating a single human edit.
+ *
+ * Checkpoints are indices into the existing ledger, not new snapshots: for a
+ * proven ledger `m[0…N-1]`, checkpoint `i ∈ [0…N-1]` is "the document after the
+ * first `i` mutations" and costs `N - i` presses. `i = 0` is the whole-run
+ * rollback this module shipped in IMP15 lane A, and it is literally the same
+ * code path — `planAgentRunRollbackV1(input)` is `planAgentRunRewindV1(input, 0)`
+ * and its output is unchanged. `i = N` is the current state and refuses rather
+ * than plan a zero-step no-op.
  *
  * This module is DOM-free, React-free, store-free, and I/O-free. It consumes
  * only plain data the workspace derives from the same bounded journal the run
@@ -18,16 +27,44 @@ import {
  * `agentMutationCheckpoint.ts`). Every uncertain state resolves to a coded
  * refusal from the closed vocabulary below — never a guess, never a repair.
  *
- * All rollback state lives in in-tab component memory only. Nothing here is
- * persisted, nothing reaches the local-only IndexedDB history DB, nothing is
- * placed in a provider request or receipt, and no plan or outcome carries goal
- * text, identifiers beyond the journal's existing bounded fields, paths,
- * pixels, or model narration.
+ * ## What is persisted, and what is not (IMP18 lane D)
+ * The live rewind proof still lives in in-tab component memory: the exact
+ * document object, the epoch snapshot, and the native History stack are never
+ * serializable. What IS persisted, in the local-only IndexedDB run-history row
+ * and nowhere else (`agentRunRewindLedger.ts` owns the codec), is exactly:
+ * a per-page-session nonce; the run's bounded document id; the integer
+ * publication generation returned by `agentRunDocumentGeneration`; per
+ * checkpoint an action id, a closed-vocabulary tool name, two revision
+ * integers, and a locally minted `agent-history-<n>` command id; the undo-stack
+ * depth observed after the run's first proven mutation; and the index this run
+ * has already been rewound to.
  *
- * Deliberately out of scope (refuse rather than approximate): partial rollback
- * of only some of a run's mutations, cross-document rollback, rollback of a
- * run loaded from history in a different session, and any persistence of
- * rollback state.
+ * Nothing else. **Not** persisted: goal text, pixels, layer or file paths,
+ * command labels, provider output, `intent`, `expectation`, receipts, or any
+ * document object. Nothing here is placed in a provider request, a companion
+ * POST, any fetch, or `AgentRunReceiptV1` — receipt redaction is untouched, and
+ * no plan or outcome carries goal text, identifiers beyond the journal's
+ * existing bounded fields, paths, pixels, or model narration.
+ *
+ * A rehydrated proof is deliberately WEAKER than a witnessed one and is typed
+ * as such: it cannot compare object identity, so it stands on page-session
+ * equality, generation equality, revision equality, and minted-command-id
+ * equality instead. It is never silently upgraded to a witnessed proof.
+ *
+ * Deliberately out of scope (refuse rather than approximate):
+ * - **cross-document rewind** — a different document id refuses outright;
+ * - **rewind across a page reload** — `Command` is a closure over GPU
+ *   resources and is never serialized, so a reloaded page has an empty undo
+ *   stack and an empty command-id map; the persisted ledger refuses with
+ *   `checkpoint-ledger-foreign-session` (new page session) or
+ *   `checkpoint-ledger-unproven` (no live command matches), never acts;
+ * - **rewind of a run whose native commands have left History** —
+ *   `history-shallower-than-run`, unchanged;
+ * - **rewind that would eat a foreign command** — anything committed after the
+ *   run's last proven mutation still refuses the whole offer with
+ *   `foreign-commands-after-run`, at every index including partial ones;
+ * - **any capture, snapshot, or copy of pixels** — rewind adds no new bytes to
+ *   the document model; it only presses native Undo.
  */
 
 export const AGENT_RUN_ROLLBACK_VERSION = 'agent-run-rollback-v1' as const;
@@ -47,7 +84,12 @@ export type AgentRunRollbackRefusalCodeV1 =
   | 'journal-not-contiguous'
   | 'run-not-terminal'
   | 'run-fence-unproven'
-  | 'ledger-malformed';
+  | 'ledger-malformed'
+  // IMP18 lane D — step-level rewind.
+  | 'checkpoint-index-out-of-range'
+  | 'rewind-target-is-current'
+  | 'checkpoint-ledger-foreign-session'
+  | 'checkpoint-ledger-unproven';
 
 /** Exhaustive local copy for every refusal; no fallback branch exists. */
 export const AGENT_RUN_ROLLBACK_REFUSAL_COPY: Readonly<
@@ -74,6 +116,15 @@ export const AGENT_RUN_ROLLBACK_REFUSAL_COPY: Readonly<
     'This run’s document fence was never proven, so an exact rollback cannot be offered.',
   'ledger-malformed':
     'The rollback evidence for this run could not be read. Nothing was undone.',
+  // IMP18 lane D — step-level rewind.
+  'checkpoint-index-out-of-range':
+    'That checkpoint is not one of this run’s proven changes, so nothing can be rewound to it. Use History to review changes.',
+  'rewind-target-is-current':
+    'The document is already at this checkpoint, so there is nothing to undo.',
+  'checkpoint-ledger-foreign-session':
+    'This run’s rewind evidence belongs to an earlier page session, so it cannot be proven here. Use History to review changes.',
+  'checkpoint-ledger-unproven':
+    'This run’s changes are no longer the ones History would undo, so a rewind cannot be proven. Use History to review changes.',
 });
 
 /** One proven committed mutation, derived from the bounded run journal. */
@@ -147,6 +198,16 @@ export interface AgentRunRollbackInputV1 {
   readonly history: AgentRunRollbackHistoryViewV1;
 }
 
+/**
+ * `mutationCount` and `actionIds` describe exactly the proven mutations this
+ * plan would remove — the ledger suffix above the target checkpoint — so the
+ * confirmation copy can never overstate what a press does. At checkpoint `0`
+ * that suffix is the whole run, so the whole-run rollback plan is byte-for-byte
+ * what it was before IMP18 lane D. The plan carries no checkpoint index: the
+ * caller holds the index it asked for and the executing port re-plans with that
+ * same index, so a plan can never be executed at a different granularity than
+ * the one it was reviewed at.
+ */
 export type AgentRunRollbackPlanV1 =
   | Readonly<{
       status: 'available';
@@ -260,27 +321,53 @@ function validateInputShape(input: AgentRunRollbackInputV1): boolean {
 }
 
 /**
- * Plans one whole-run rollback, or refuses with a coded reason.
+ * Plans one rewind of a terminal run to `targetCheckpointIndex`, or refuses
+ * with a coded reason. Checkpoint `i` is "the document after the first `i`
+ * proven mutations"; the plan presses native Undo `N - i` times.
  *
  * Deterministic and total: identical inputs produce identical frozen outputs,
  * and malformed input of any kind — including values that lie about their
- * static types — returns `ledger-malformed` instead of throwing.
+ * static types, and an index that is not a bounded integer — returns a coded
+ * refusal instead of throwing.
  */
-export function planAgentRunRollbackV1(
+export function planAgentRunRewindV1(
   input: AgentRunRollbackInputV1,
+  targetCheckpointIndex: number,
 ): AgentRunRollbackPlanV1 {
   try {
-    return planValidated(input);
+    return planValidated(input, targetCheckpointIndex);
   } catch {
     return refuse('ledger-malformed');
   }
 }
 
-function planValidated(input: AgentRunRollbackInputV1): AgentRunRollbackPlanV1 {
+/**
+ * Plans one whole-run rollback, or refuses with a coded reason. This is
+ * literally {@link planAgentRunRewindV1} at checkpoint `0` — one planner, one
+ * port, one control — retained as the named whole-run entry point.
+ */
+export function planAgentRunRollbackV1(
+  input: AgentRunRollbackInputV1,
+): AgentRunRollbackPlanV1 {
+  return planAgentRunRewindV1(input, 0);
+}
+
+function planValidated(
+  input: AgentRunRollbackInputV1,
+  targetCheckpointIndex: number,
+): AgentRunRollbackPlanV1 {
   if (!validateInputShape(input)) return refuse('ledger-malformed');
   const { ledger, run, current, runStage, history } = input;
 
+  // An index that is not a bounded integer is out of range, never coerced.
+  if (!isBoundedInt(targetCheckpointIndex, 0, MAX_AGENT_MUTATIONS))
+    return refuse('checkpoint-index-out-of-range');
+
   if (ledger.length === 0) return refuse('no-proven-mutations');
+  if (targetCheckpointIndex > ledger.length) return refuse('checkpoint-index-out-of-range');
+  // Checkpoint N is where the document already is; a zero-step "rewind" would
+  // be an offer that does nothing, so it refuses with its own code instead.
+  if (targetCheckpointIndex === ledger.length) return refuse('rewind-target-is-current');
 
   // The proven mutations must form one contiguous ascending revision chain,
   // each committing exactly one revision. An in-run revert consumed a native
@@ -312,29 +399,44 @@ function planValidated(input: AgentRunRollbackInputV1): AgentRunRollbackPlanV1 {
     return refuse('document-identity-changed');
   if (current.revision !== last.revisionAfter) return refuse('revision-mismatch');
 
-  const mutationCount = ledger.length;
-  if (history.undoableCommandCount < mutationCount)
+  // Two different depth numbers, deliberately NOT collapsed into one:
+  //
+  // - the run's own commands must ALL still be on the undo stack, and nothing
+  //   foreign may sit above them, or the anchor/identity proof means nothing.
+  //   Those checks stay against the full `runMutationCount` at every index,
+  //   including partial ones. A rewind that reaches only part of the run still
+  //   needs the whole run's commands accounted for to know what it is undoing.
+  // - only the PRESS count is index-dependent: `undoSteps = N - i`.
+  const runMutationCount = ledger.length;
+  if (history.undoableCommandCount < runMutationCount)
     return refuse('history-shallower-than-run');
   if (history.commandsAboveFirstRunMutation > history.undoableCommandCount - 1)
     return refuse('history-shallower-than-run');
-  if (history.commandsAboveFirstRunMutation < mutationCount - 1)
+  if (history.commandsAboveFirstRunMutation < runMutationCount - 1)
     return refuse('history-shallower-than-run');
   // The single most important refusal: anything committed after the run's
-  // last proven mutation would be silently eaten by a whole-run undo.
-  if (history.commandsAboveFirstRunMutation > mutationCount - 1)
+  // last proven mutation would be silently eaten by an undo of any depth.
+  if (history.commandsAboveFirstRunMutation > runMutationCount - 1)
     return refuse('foreign-commands-after-run');
 
   if (current.fence.epoch !== run.fence.epoch) return refuse('document-epoch-changed');
   if (current.fence.generation !== run.fence.generation)
     return refuse('document-generation-changed');
 
+  const removed = ledger.slice(targetCheckpointIndex);
+  const undoSteps = removed.length;
+  const toRevision =
+    targetCheckpointIndex === 0
+      ? first.revisionBefore
+      : ledger[targetCheckpointIndex - 1]!.revisionAfter;
+
   return Object.freeze({
     status: 'available' as const,
-    undoSteps: mutationCount,
+    undoSteps,
     fromRevision: last.revisionAfter,
-    toRevision: first.revisionBefore,
-    mutationCount,
-    actionIds: Object.freeze(ledger.map((entry) => entry.actionId)),
+    toRevision,
+    mutationCount: undoSteps,
+    actionIds: Object.freeze(removed.map((entry) => entry.actionId)),
   });
 }
 
