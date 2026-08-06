@@ -18,8 +18,21 @@ import {
 } from "@/lib/automation/agent/agentOperationPolicy";
 import type { AgentOperationPolicyWriteResultV1 } from "@/lib/automation/agent/agentOperationPolicyStore";
 
+import { TooltipProvider } from "@/ui/primitives";
+
 import { agentOperationPolicyBadgeV1 } from "./AgentCapabilityBrowser";
 import { AgentOperationPolicyEditor } from "./AgentOperationPolicyEditor";
+
+// Radix's tooltipped controls measure themselves; jsdom has no
+// ResizeObserver. Matches the stub the primitives' own suites use.
+vi.stubGlobal(
+  "ResizeObserver",
+  class {
+    disconnect() {}
+    observe() {}
+    unobserve() {}
+  },
+);
 
 afterEach(cleanup);
 
@@ -44,14 +57,18 @@ function renderEditor(resolution: AgentOperationPolicyResolutionV1) {
     () => ({ ok: true }),
   );
   const onReset = vi.fn<() => AgentOperationPolicyWriteResultV1>(() => ({ ok: true }));
+  // Mirrors the real tree: AppShell wraps everything in TooltipProvider, and a
+  // Radix portal still inherits React context from its owner.
   render(
-    <AgentOperationPolicyEditor
-      onChange={onChange}
-      onOpenChange={() => undefined}
-      onReset={onReset}
-      open
-      resolution={resolution}
-    />,
+    <TooltipProvider>
+      <AgentOperationPolicyEditor
+        onChange={onChange}
+        onOpenChange={() => undefined}
+        onReset={onReset}
+        open
+        resolution={resolution}
+      />
+    </TooltipProvider>,
   );
   return { onChange, onReset };
 }
