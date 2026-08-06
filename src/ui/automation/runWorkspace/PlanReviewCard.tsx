@@ -109,6 +109,12 @@ export function PlanReviewCard({
  * only: arming grants nothing, starts nothing, and changes no policy. With it
  * off, a plan the agent proposes anyway is refused with a coded local reason
  * before any review surface exists.
+ *
+ * The change handler re-checks `disabled` before reporting anything. The
+ * attribute alone is a rendering hint: a change event can still reach a
+ * disabled control through synthetic dispatch, and arming is a safety-relevant
+ * gesture that must be impossible while the control is locked (mid-run), so the
+ * guard is in the handler rather than only in the markup.
  */
 export function PlanModeToggle({
   armed,
@@ -127,7 +133,10 @@ export function PlanModeToggle({
           className="focus-ring mt-0.5 h-4 w-4 shrink-0 accent-accent"
           data-testid="agent-run-plan-mode-toggle"
           disabled={disabled}
-          onChange={(event) => onChange(event.currentTarget.checked)}
+          onChange={(event) => {
+            if (disabled) return;
+            onChange(event.currentTarget.checked);
+          }}
           type="checkbox"
         />
         <span className="min-w-0">

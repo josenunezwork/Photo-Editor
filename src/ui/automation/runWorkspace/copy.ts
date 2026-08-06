@@ -222,6 +222,47 @@ export const STATUS_COPY: Readonly<Record<string, string>> = Object.freeze({
     "Your Agent Operation Policy blocks this kind of operation, so it was refused before any review card, preview, or Approve control existed. No local edit was made and no budget was used.",
   "repeated-policy-blocked-proposal":
     "The same policy-blocked kind of operation was proposed again, so the run stopped. Rephrase the goal, or set that operation to Allow or Ask in Agent Operation Policy.",
+  // IMP18 lane C — ADR 0013 Plan Mode status copy. Every one of these is a
+  // primary outcome of the feature, so none may fall through to the
+  // kebab-flattening humanizer at the bottom of `statusMessage`.
+  "agent-plan-approved":
+    "You approved this plan. It granted nothing: the listed non-destructive steps are now reviewed at the milestone instead of one at a time, and every change still takes its own checkpoint and an exact review.",
+  "agent-plan-declined":
+    "You declined this plan. The run continues with every change reviewed one at a time, exactly as before.",
+  "agent-plan-drift":
+    "The agent departed from the approved plan, so the plan was dropped and every remaining change is reviewed one at a time. Nothing was undone and the run was not stopped.",
+  "agent-plan-capability-gap":
+    "The agent reported it cannot do what it planned, so the plan was dropped and every remaining change is reviewed one at a time. Nothing was undone.",
+  "agent-plan-not-armed":
+    "A plan arrived but Plan Mode is off, so it was refused before any review card existed. No local edit was made.",
+  "agent-plan-already-proposed":
+    "A plan was already proposed in this run, so this one was refused. A run reviews at most one plan.",
+  "agent-plan-not-first-turn":
+    "A plan may only describe a run before it changes anything, so this one arrived too late and was refused. No local edit was made.",
+  "agent-plan-after-mutation":
+    "This run has already changed the document, so a plan describing it can no longer be approved and was refused. Nothing was undone.",
+  "agent-plan-dial-unavailable":
+    "A plan can only re-time review while review timing is set to review at milestones, so it was refused. Change the review timing before arming Plan Mode.",
+  "agent-plan-over-budget":
+    "This plan does not fit the remaining turns of this run, changes, or visual checks, so it was refused before any change was made. A plan mints no budget.",
+  "agent-plan-step-forbidden":
+    "This plan names a kind of operation that a plan may never re-time, so it was refused before any change was made.",
+  "agent-plan-step-policy-blocked":
+    "Your Agent Operation Policy blocks a kind of operation named in this plan, so the plan was refused before any review card existed.",
+  "agent-plan-step-policy-review-required":
+    "Your Agent Operation Policy asks you to review a kind of operation named in this plan, so the plan was refused and those changes stay reviewed one at a time.",
+  "agent-plan-malformed":
+    "The plan did not match the closed plan grammar, so it was refused rather than repaired. No local edit was made.",
+  "agent-plan-too-short":
+    "A plan must describe at least two ordered steps, so this one was refused.",
+  "agent-plan-too-long":
+    "A plan may describe at most four ordered steps, so this one was refused rather than trimmed.",
+  "agent-unknown-tool":
+    "The plan named an operation outside the plan surface, so it was refused. No local edit was made.",
+  "agent-unknown-target":
+    "The plan named a target outside the closed set of the whole document, the active layer, or nothing, so it was refused.",
+  "repeated-refused-plan-proposal":
+    "The same plan was refused for the same reason again, so the run stopped. Adjust the goal, the review timing, or Plan Mode before running again.",
   // IMP15 lane E — provider-free local planner status copy.
   "local-planner-turn-requested":
     "The local planner is choosing one bounded next action on this device. Nothing leaves the browser.",

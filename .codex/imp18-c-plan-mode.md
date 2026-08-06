@@ -367,3 +367,31 @@ nothing) with the redaction argument's location in ADR 0013.
 > `proposal.tool` off the sixth kind. The guard stops the run with
 > `agent-plan-not-executable` rather than falling through — the only edit outside the plan-card
 > region, and it is additive.
+
+> **DEVIATION (implementation, 2026-08-05): the plan function is declared on no
+> turn — the feature's outbound half is refused, not approximated.** Constraint 6
+> requires the declaration to ride only "turn 1 of a run whose operator armed
+> Plan Mode"; constraint 2 forbids any new field on `AgentTurnRequestV1` (and the
+> round contract forbids any addition to a companion POST). The operator's arming
+> gesture lives in the browser and the companion POST body is the only channel to
+> the turn builder, so the two constraints cannot both hold. The first
+> implementation resolved this by approximating eligibility as
+> `turn === 1 && journal.length === 0`, which put the extra declaration and its
+> two instruction sentences on turn 1 of *every* run and let an un-armed run burn
+> a turn on a plan admission would always refuse. Constraint 6 is binding, so
+> `runAgentProviderTurnV1` now passes no `planEligible` and every turn of every
+> run is byte-identical to the pre-ADR tree. The declaration builder, its closed
+> schema, and the `planEligible` option remain, unwired and unit-tested, as the
+> exact shape a future round would enable once an owner decides whether a
+> `planArmed` boolean may join the local companion POST. Consequence, stated
+> plainly: the provider path of Plan Mode is inert this round. See ADR 0013
+> §Arrival.
+
+> **DEVIATION (implementation, 2026-08-05): admission gained two arrival
+> refusal codes.** `admitAgentRunPlanV1` now refuses `plan-not-first-turn` and
+> `plan-after-mutation`, and `proposalFromNamedArguments` refuses to collapse a
+> `propose_plan` call that this turn did not declare. Without both, a plan could
+> be admitted on turn 4 of a run that had already mutated the document twice,
+> contradicting ADR 0013's "before it changes anything". Both codes are local
+> timeline vocabulary only; the journal still uses the existing closed codes, so
+> no provider-visible vocabulary grew.

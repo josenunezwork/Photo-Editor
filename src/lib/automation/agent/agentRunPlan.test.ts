@@ -11,12 +11,14 @@ import {
   type AgentOperationPolicyResolutionV1,
 } from './agentOperationPolicy';
 import {
+  AGENT_PLAN_CLASS_COPY_V1,
   AGENT_PLAN_DEFERRABLE_OPERATION_CLASSES_V1,
   AGENT_PLAN_ELIGIBLE_TOOLS_V1,
   AGENT_RUN_PLAN_MAX_AGE_MS,
   AGENT_RUN_PLAN_REFUSAL_CODES_V1,
   AGENT_RUN_PLAN_TEARDOWN_CODES_V1,
   admitAgentRunPlanV1,
+  agentPlanDeferrableClassV1,
   agentPlanProposalTargetKindV1,
   agentPlanStepMutatesV1,
   agentPlanStepOperationClassV1,
@@ -116,6 +118,36 @@ describe('agent run plan — vocabulary and envelope', () => {
     ]);
     // Today that is exactly three classes; widening it needs a new ADR.
     expect(AGENT_PLAN_DEFERRABLE_OPERATION_CLASSES_V1).toHaveLength(3);
+  });
+
+  // IMP18 lane C review fix. The copy table used to be keyed by `string`, so a
+  // later widening of the ADR 0010 intersection would have compiled and then
+  // rendered "No system description for this step" on a mutating step of a plan
+  // the operator is being asked to approve.
+  it('keys effect copy off the closed deferrable union, exhaustively', () => {
+    expect(Object.keys(AGENT_PLAN_CLASS_COPY_V1).sort())
+      .toEqual([...AGENT_PLAN_DEFERRABLE_OPERATION_CLASSES_V1].sort());
+    for (const operationClass of AGENT_PLAN_DEFERRABLE_OPERATION_CLASSES_V1) {
+      expect(AGENT_PLAN_CLASS_COPY_V1[operationClass].length).toBeGreaterThan(0);
+      expect(agentPlanDeferrableClassV1(operationClass)).toBe(operationClass);
+    }
+    // A class outside the closed union narrows to null rather than reaching a
+    // `string`-keyed lookup that would miss.
+    expect(agentPlanDeferrableClassV1('layer-stack')).toBeNull();
+    expect(agentPlanDeferrableClassV1(null)).toBeNull();
+    // If ADR 0010's live intersection ever admits a class this literal set does
+    // not name, the class stops being plan-deferrable (fail closed) and this
+    // assertion fires so the widening has to be a deliberate edit with copy.
+    for (const operationClass of AGENT_ALLOWLISTABLE_OPERATION_CLASSES_V1) {
+      expect(AGENT_PLAN_DEFERRABLE_OPERATION_CLASSES_V1).toContain(operationClass);
+    }
+  });
+
+  it('never renders a plan step without a system description', () => {
+    const view = agentRunPlanViewModelV1(approvedPlan([readStep, effectStep, propertiesStep]));
+    for (const step of view.steps) {
+      expect(step.effectLabel).not.toBe('No system description for this step');
+    }
   });
 
   it('derives the eligible tool set from the exhaustive tool-class map, not a literal', () => {
@@ -236,6 +268,37 @@ describe('agent run plan — budget arithmetic', () => {
     }).fits).toBe(false);
   });
 
+  // IMP18 lane C review fix. `integerOrZero` used to substitute 0 for an
+  // unreadable count, which for planTurn/mutationsConsumed/visualsConsumed makes
+  // the REMAINING budget larger — a guess in the permissive direction inside a
+  // fail-closed module.
+  it('fails closed on any budget field that is not a non-negative safe integer', () => {
+    const unreadable: readonly Partial<AgentRunPlanBudgetInputV1>[] = [
+      { mutationsConsumed: Number.NaN },
+      { visualsConsumed: Number.NaN },
+      { planTurn: Number.NaN },
+      { planTurn: 1.5 },
+      { planTurn: -1 },
+      { mutationsConsumed: Number.POSITIVE_INFINITY },
+      { maxTurns: Number.NaN },
+      { maxMutations: undefined as unknown as number },
+      { maxVisualObservations: '5' as unknown as number },
+    ];
+    for (const override of unreadable) {
+      const fit = agentRunPlanBudgetFitV1(
+        [effectStep, propertiesStep, documentAdjustmentStep],
+        { ...freshBudget, ...override },
+      );
+      expect(fit.fits).toBe(false);
+      expect(fit.turnsRemaining).toBe(0);
+      expect(fit.mutationsRemaining).toBe(0);
+      expect(fit.visualsRemaining).toBe(0);
+    }
+    // And the refusal reaches admission as a code, never as a silent admit.
+    expect(admit({ budget: { ...freshBudget, visualsConsumed: Number.NaN } }))
+      .toEqual({ ok: false, code: 'plan-over-budget' });
+  });
+
   it('never reports a negative remaining budget', () => {
     const fit = agentRunPlanBudgetFitV1([readStep, readStep], {
       ...freshBudget,
@@ -262,6 +325,30 @@ describe('agent run plan — admission', () => {
       approvedAtMs: null,
     });
     expect(Object.isFrozen(admission.state)).toBe(true);
+  });
+
+  // IMP18 lane C review fix. Admission had no arrival precondition at all, so a
+  // plan emitted on turn 4 of a run that had already mutated the document twice
+  // was admitted and given a review card — after the document had changed,
+  // which is exactly what ADR 0013 and docs/AUTOMATION.md say cannot happen.
+  it('refuses a plan that arrives after turn one or after a mutation has landed', () => {
+    expect(admit({ budget: { ...freshBudget, planTurn: 4, mutationsConsumed: 2 } }))
+      .toEqual({ ok: false, code: 'plan-not-first-turn' });
+    expect(admit({ budget: { ...freshBudget, planTurn: 2 } }))
+      .toEqual({ ok: false, code: 'plan-not-first-turn' });
+    expect(admit({ budget: { ...freshBudget, planTurn: 0 } }))
+      .toEqual({ ok: false, code: 'plan-not-first-turn' });
+    expect(admit({ budget: { ...freshBudget, planTurn: Number.NaN } }))
+      .toEqual({ ok: false, code: 'plan-not-first-turn' });
+    expect(admit({ budget: { ...freshBudget, mutationsConsumed: 1 } }))
+      .toEqual({ ok: false, code: 'plan-after-mutation' });
+    expect(admit({ budget: { ...freshBudget, mutationsConsumed: Number.NaN } }))
+      .toEqual({ ok: false, code: 'plan-after-mutation' });
+    expect(admit({ budget: undefined as unknown as AgentRunPlanBudgetInputV1 }))
+      .toEqual({ ok: false, code: 'plan-malformed' });
+    // The gesture still outranks arrival: an un-armed run refuses first.
+    expect(admit({ armed: false, budget: { ...freshBudget, planTurn: 4 } }))
+      .toEqual({ ok: false, code: 'plan-not-armed' });
   });
 
   it('refuses an unarmed run, a second plan, and a dial that is not at milestones', () => {

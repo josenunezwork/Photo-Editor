@@ -468,6 +468,17 @@ export function AgentRunWorkspace({
     documentId: string;
     runId: string;
   }> | null>(null);
+  /**
+   * The plan branch keeps its OWN no-progress fence. Writing the shared
+   * `rejectedProposalRef` here would reset the ordinary proposal fence's count
+   * and signature, so an ordinary proposal rejected before a plan refusal and
+   * repeated after it would restart at one and never reach the two that ends
+   * the run.
+   */
+  const rejectedPlanProposalRef = useRef<{
+    count: number;
+    signature: string;
+  } | null>(null);
   const [pendingPlanReview, setPendingPlanReview] = useState<Readonly<{
     view: AgentRunPlanViewV1;
     resolve: (decision: "approve" | "decline") => void;
@@ -2643,18 +2654,22 @@ export function AgentRunWorkspace({
               "proposed",
               "validation-failed",
             );
-            // Reuse the existing no-progress fence so a provider that keeps
-            // proposing plans terminates instead of looping.
-            const planSignature = "agent-plan-refused:" + admission.code;
-            const previousPlanRejection = rejectedProposalRef.current;
-            rejectedProposalRef.current =
+            // A no-progress fence of the plan branch's OWN, so a provider that
+            // keeps proposing plans terminates instead of looping without
+            // disturbing the ordinary proposal fence's count.
+            // Run-scoped, so a refusal in one run can never count toward the
+            // fence of the next.
+            const planSignature =
+              planRunId + ":agent-plan-refused:" + admission.code;
+            const previousPlanRejection = rejectedPlanProposalRef.current;
+            rejectedPlanProposalRef.current =
               previousPlanRejection?.signature === planSignature
                 ? {
                     count: previousPlanRejection.count + 1,
                     signature: planSignature,
                   }
                 : { count: 1, signature: planSignature };
-            if (rejectedProposalRef.current.count >= 2) {
+            if (rejectedPlanProposalRef.current.count >= 2) {
               addTimeline("repeated-refused-plan-proposal", "rejected", turn);
               setStage("finished");
               return;
