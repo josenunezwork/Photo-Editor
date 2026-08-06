@@ -406,4 +406,21 @@ HEAD `2df78bf`; verify them again at your branch point before building on them.)
 
 ### Implementation deviations
 
-*(empty — implementor records here)*
+> **F1 — measured baseline at branch point (implementation, 2026-08-06):** branch `imp19-f` at
+> `c5e7ff4`, fresh `npm run build` + `npx vite-node scripts/check-bundle-budget.ts`, quoted
+> verbatim:
+>
+> ```
+> Bundle-size budget OK: entry index-Bi4LBxww.js 296.18 kB, boot 499.64 kB, total 1017.11 kB gzip (budgets 340.00 kB / 520.00 kB / 1050.00 kB); shape guard clean.
+> WASM budget OK: 37766.00 kB raw / 11458.50 kB gzip across 4 files (budgets 38500.00 kB raw / 11800.00 kB gzip); approved path/hash allowlist clean; raw-wasm 0 files / 0.00 kB.
+> Install precache OK: 40 URLs, no raw-wasm/ / litert-wasm/ / .tflite assets warmed at install.
+> ```
+>
+> Matches the spec's HEAD-`2df78bf` numbers within +0.01 kB total (1017.10 → 1017.11; entry and
+> boot byte-identical) — inside the ±1 kB tolerance, so no resequencing needed. Anchor re-checks
+> at this branch point: twelve dialog imports at `MenuBar.tsx:115–126` (confirmed), all twelve
+> MenuBar-exclusive by non-test import grep (confirmed; `SizeOnlyDialog`'s secondary export
+> `SizeFields` is imported only by `DocumentSizeDialog.tsx`, itself in the group — no eager
+> leak); `encode.ts` statics `:3–4` with async call sites `:209/:213/:313–314/:339–340`
+> (confirmed); `manualChunks` radix/icons rules at `vite.config.ts:208–209` (confirmed); gate
+> constants/WASM/precache at `check-bundle-budget.ts:42–44/:61–70/:120–121` (confirmed).
