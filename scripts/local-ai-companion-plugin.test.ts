@@ -57,6 +57,7 @@ import {
   geminiInteractionsNodeResponder,
   normalizeGeminiInteractionsAutomationResponse,
 } from "../src/lib/automation/provider/geminiNodeTransport";
+import { MCP_COMPANION_ROUTE } from "./mcp-companion";
 import {
   isLocalAiTreatmentCanaryRecipe,
   createLocalAiCompanionPlanningGate,
@@ -5526,6 +5527,249 @@ describe("Project Intent outcome-memory transport", () => {
     const wire = projectIntentOutcomeExamplesInstruction(request);
     expect(wire).toContain('"taskPack":"product-cleanup"');
     expect(wire.slice(wire.indexOf("["))).not.toMatch(/"(?:skillId|documentId|projectId|digest|sourceDigest|title|goal)"/);
+  });
+});
+
+describe("MCP companion registration and the external-command inbox", () => {
+  interface Registration {
+    handler: (request: unknown, response: unknown) => Promise<void>;
+    path: string;
+  }
+
+  async function ssrLoadModule(url: string): Promise<Record<string, unknown>> {
+    if (url.endsWith("mcpToolCatalog.ts")) {
+      return (await import("../src/lib/automation/agent/mcpToolCatalog")) as unknown as Record<string, unknown>;
+    }
+    if (url.endsWith("mcpInboxProtocol.ts")) {
+      return (await import("../src/lib/automation/agent/mcpInboxProtocol")) as unknown as Record<string, unknown>;
+    }
+    if (url.endsWith("recipe/commands.ts")) {
+      return (await import("../src/lib/automation/recipe/commands")) as unknown as Record<string, unknown>;
+    }
+    return {};
+  }
+
+  function registrations(environment: Record<string, string | undefined>): Registration[] {
+    const captured: Registration[] = [];
+    const plugin = localAiCompanionPlugin({ environment, nonce: "test-nonce" });
+    plugin.configureServer?.({
+      middlewares: {
+        use: (
+          path: string,
+          handler: (request: unknown, response: unknown) => Promise<void>,
+        ) => {
+          captured.push({ handler, path });
+        },
+      },
+      ssrLoadModule,
+    } as never);
+    return captured;
+  }
+
+  function companionRequest(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+    return {
+      headers: {
+        host: "127.0.0.1:5173",
+        origin: "http://127.0.0.1:5173",
+        "x-gimpshop-local-ai-nonce": "test-nonce",
+      },
+      method: "GET",
+      socket: { remoteAddress: "127.0.0.1" },
+      url: "/agent/inbox",
+      ...overrides,
+    };
+  }
+
+  it("registers no /__gimpshop/mcp route unless GIMPSHOP_MCP is set", () => {
+    const captured = registrations({});
+
+    expect(captured).toHaveLength(1);
+    expect(captured[0]?.path).toBe("/__gimpshop/local-ai");
+    expect(captured.some((entry) => entry.path === MCP_COMPANION_ROUTE)).toBe(false);
+  });
+
+  it("registers the MCP route first so no existing middleware double is displaced", () => {
+    const captured = registrations({ GIMPSHOP_MCP: "1" });
+
+    expect(captured.map((entry) => entry.path)).toEqual([
+      MCP_COMPANION_ROUTE,
+      "/__gimpshop/local-ai",
+    ]);
+  });
+
+  it("refuses an MCP request that carries an Origin, even from loopback", async () => {
+    const [mcp] = registrations({ GIMPSHOP_MCP: "1" });
+    const writeHead = vi.fn();
+    const end = vi.fn();
+
+    await mcp?.handler(
+      {
+        headers: { "content-type": "application/json", host: "127.0.0.1:5173", origin: "http://127.0.0.1:5173" },
+        method: "POST",
+        socket: { remoteAddress: "127.0.0.1" },
+        url: "/",
+      },
+      { destroyed: false, end, writableEnded: false, writeHead },
+    );
+
+    expect(writeHead).toHaveBeenCalledWith(403, expect.any(Object));
+    expect(JSON.parse(end.mock.calls[0]?.[0] as string)).toEqual({ code: "browser-origin-present" });
+  });
+
+  it("gates the inbox routes behind the existing nonce and same-origin checks", async () => {
+    const captured = registrations({ GIMPSHOP_MCP: "1" });
+    const writeHead = vi.fn();
+    const end = vi.fn();
+
+    await captured[1]?.handler(
+      companionRequest({ headers: { host: "127.0.0.1:5173", origin: "http://127.0.0.1:5173" } }),
+      { destroyed: false, end, writableEnded: false, writeHead },
+    );
+
+    expect(writeHead).toHaveBeenCalledWith(403, expect.any(Object));
+  });
+
+  it("404s the inbox routes while the live browser evaluation fuse is armed", async () => {
+    const captured = registrations({ GIMPSHOP_AGENT_LIVE_BROWSER_EVAL: "1", GIMPSHOP_MCP: "1" });
+    const writeHead = vi.fn();
+    const end = vi.fn();
+
+    await captured[1]?.handler(companionRequest(), { destroyed: false, end, writableEnded: false, writeHead });
+
+    expect(writeHead).toHaveBeenCalledWith(404, expect.any(Object));
+  });
+
+  it("answers an empty inbox snapshot without any provider credential", async () => {
+    const captured = registrations({ GIMPSHOP_MCP: "1" });
+    const writeHead = vi.fn();
+    const end = vi.fn();
+
+    await captured[1]?.handler(companionRequest(), { destroyed: false, end, writableEnded: false, writeHead });
+
+    expect(writeHead).toHaveBeenCalledWith(200, expect.any(Object));
+    const payload = JSON.parse(end.mock.calls[0]?.[0] as string) as {
+      ready: boolean;
+      snapshot: { entries: unknown[] };
+    };
+    expect(payload.ready).toBe(true);
+    expect(payload.snapshot.entries).toEqual([]);
+  });
+
+  it("carries a submitted command through to the browser snapshot and back", async () => {
+    const captured = registrations({ GIMPSHOP_MCP: "1" });
+    const mcp = captured[0];
+    const localAi = captured[1];
+
+    async function mcpPost(body: unknown, headers: Record<string, string> = {}) {
+      const writeHead = vi.fn();
+      const end = vi.fn();
+      await mcp?.handler(
+        {
+          headers: { "content-type": "application/json", host: "127.0.0.1:5173", ...headers },
+          method: "POST",
+          socket: { remoteAddress: "127.0.0.1" },
+          url: "/",
+          async *[Symbol.asyncIterator]() {
+            yield Buffer.from(JSON.stringify(body), "utf8");
+          },
+        },
+        { destroyed: false, end, writableEnded: false, writeHead },
+      );
+      return {
+        body: JSON.parse((end.mock.calls[0]?.[0] as string) || "{}") as Record<string, unknown>,
+        headers: writeHead.mock.calls[0]?.[1] as Record<string, string>,
+        status: writeHead.mock.calls[0]?.[0] as number,
+      };
+    }
+
+    const initialized = await mcpPost({ id: 1, jsonrpc: "2.0", method: "initialize" });
+    const session = initialized.headers["Mcp-Session-Id"] ?? "";
+    expect(session.length).toBeGreaterThan(0);
+
+    const call = await mcpPost(
+      { id: 2, jsonrpc: "2.0", method: "tools/call", params: { arguments: {}, name: "get-status" } },
+      { "mcp-session-id": session },
+    );
+    const structured = (call.body.result as { structuredContent: Record<string, unknown> }).structuredContent;
+    expect(structured.outcome).toBe("pending-human-review");
+
+    const snapshotWriteHead = vi.fn();
+    const snapshotEnd = vi.fn();
+    await localAi?.handler(companionRequest(), {
+      destroyed: false,
+      end: snapshotEnd,
+      writableEnded: false,
+      writeHead: snapshotWriteHead,
+    });
+    const snapshot = (JSON.parse(snapshotEnd.mock.calls[0]?.[0] as string) as {
+      snapshot: { entries: { command: string; id: string }[] };
+    }).snapshot;
+    expect(snapshot.entries).toHaveLength(1);
+    expect(snapshot.entries[0]?.command).toBe("get-status");
+
+    const resultWriteHead = vi.fn();
+    const resultEnd = vi.fn();
+    const report = JSON.stringify({
+      id: snapshot.entries[0]?.id,
+      outcome: "completed",
+      resultText: '{"ok":true}',
+    });
+    await localAi?.handler(
+      companionRequest({
+        headers: {
+          "content-type": "application/json",
+          host: "127.0.0.1:5173",
+          origin: "http://127.0.0.1:5173",
+          "x-gimpshop-local-ai-nonce": "test-nonce",
+        },
+        method: "POST",
+        url: "/agent/inbox/result",
+        async *[Symbol.asyncIterator]() {
+          yield Buffer.from(report, "utf8");
+        },
+      }),
+      { destroyed: false, end: resultEnd, writableEnded: false, writeHead: resultWriteHead },
+    );
+    expect(resultWriteHead).toHaveBeenCalledWith(200, expect.any(Object));
+
+    const polled = await mcpPost(
+      {
+        id: 3,
+        jsonrpc: "2.0",
+        method: "tools/call",
+        params: { arguments: { requestId: structured.requestId }, name: "gimpshop-request-status" },
+      },
+      { "mcp-session-id": session },
+    );
+    const status = (polled.body.result as { structuredContent: Record<string, unknown> }).structuredContent;
+    expect(status.status).toBe("completed");
+    expect(status.resultText).toBe('{"ok":true}');
+  });
+
+  it("refuses a malformed inbox result report with a closed code", async () => {
+    const captured = registrations({ GIMPSHOP_MCP: "1" });
+    const writeHead = vi.fn();
+    const end = vi.fn();
+
+    await captured[1]?.handler(
+      companionRequest({
+        headers: {
+          "content-type": "application/json",
+          host: "127.0.0.1:5173",
+          origin: "http://127.0.0.1:5173",
+          "x-gimpshop-local-ai-nonce": "test-nonce",
+        },
+        method: "POST",
+        url: "/agent/inbox/result",
+        async *[Symbol.asyncIterator]() {
+          yield Buffer.from(JSON.stringify({ id: "abcdefgh", outcome: "approved" }), "utf8");
+        },
+      }),
+      { destroyed: false, end, writableEnded: false, writeHead },
+    );
+
+    expect(writeHead).toHaveBeenCalledWith(400, expect.any(Object));
+    expect(JSON.parse(end.mock.calls[0]?.[0] as string)).toEqual({ code: "invalid-request", ready: false });
   });
 });
 

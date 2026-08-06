@@ -13,7 +13,7 @@ const LITERT_TELEMETRY_OR_PROVIDER = /(?:https?:)?\/\/(?:play\.google\.com\/log|
 // Credential-name strings pre-date this dev seam in legacy browser validation.
 // This guard is intentionally scoped to companion-only route/session markers;
 // the provider transport guard above covers actual provider network exposure.
-const LOCAL_COMPANION_BROWSER_SEAM = /__gimpshop\/local-ai|gimpshop-local-ai-nonce/;
+const LOCAL_COMPANION_BROWSER_SEAM = /__gimpshop\/local-ai|__gimpshop\/mcp|gimpshop-local-ai-nonce/;
 // Agent Run is a local-companion-only workspace. Its stable root marker catches
 // accidental static-build reachability even if no provider hostname is emitted.
 const AGENT_RUN_WORKSPACE_MARKER = /\bdata-agent-run\b(?=\s*(?:=|:|["']))/;
