@@ -147,6 +147,32 @@ async function r5(): Promise<EvidenceLadderRungResult> {
 }
 function deterministicFailure(rung: 'R3' | 'R4' | 'R5'): EvidenceLadderRungResult { return productResult(rung, 'deterministic-product-module', rung === 'R3' ? 'product-module-synthetic-adapter' : rung === 'R4' ? 'deterministic-local-planner' : 'deterministic-planning-contract', false, { rung }, { hardFailures: ['deterministic-evaluation-failed'], profile: rung === 'R3' ? 'procedure-m' : rung === 'R4' ? 'project-l' : 'planning-contract-non-executing' }); }
 export async function evaluateAgentRunEvidenceLadder(options: EvidenceLadderOptions = {}): Promise<EvidenceLadderReport> { const parsed = parseEvidenceLadderOptions(options); const mounted = parsed?.mountedArtifact === undefined ? null : parseMountedEvidenceArtifactV1(parsed.mountedArtifact, parsed.mountedCorrelation!); if (!parsed || parsed.mountedArtifact !== undefined && !mounted) throw new TypeError('Agent Run evidence ladder options are invalid.'); const selected = parsed.rung ? [parsed.rung] : RUNGS; const results = await Promise.all(selected.map(async rung => { if (rung === 'R1' || rung === 'R2') return closedRung(rung, parsed); const evaluator = rung === 'R3' ? r3 : rung === 'R4' ? r4 : r5; try { return await evaluator(); } catch { return deterministicFailure(rung); } })); return { version: 'agent-run-evidence-ladder-v3', evidenceClass: parsed.responder ? 'mixed-untrusted-responder' : 'deterministic-product-modules', results, status: results.some(result => result.status === 'failed') ? 'failed' : 'completed', ...(mounted ? { mountedEvidence: { digest: mounted.digest, sourceDigest: mounted.sourceDigest, specDigest: mounted.specDigest } } : {}) }; }
-export async function main(args = process.argv.slice(2), write: (line: string) => void = console.log): Promise<number> { const live = args.includes('--live'); const remote = args.includes('--allow-remote-content'); if (live !== remote || args.some(arg => !['--live', '--allow-remote-content'].includes(arg))) { write(JSON.stringify({ status: 'skipped', classification: 'remote-content-not-explicitly-authorized' })); return 2; } if (live) { write(JSON.stringify({ status: 'skipped', classification: 'live-ladder-not-enabled' })); return 2; } try { const report = await evaluateAgentRunEvidenceLadder(); write(canonicalStableJson(report)); return report.status === 'failed' ? 1 : 0; } catch { write(JSON.stringify({ status: 'failed', classification: 'deterministic-evaluation-failed' })); return 1; } }
+const MOUNTED_EVIDENCE_FLAG = '--mounted-evidence=';
+
+/**
+ * Reads the correlator's artifact into the `mountedArtifact` /
+ * `mountedCorrelation` options this module has always parsed but never had a
+ * CLI path into.
+ *
+ * The correlation is taken from the artifact's own `sourceDigest` /
+ * `specDigest`, which makes `parseMountedEvidenceArtifactV1`'s cross-check
+ * self-satisfied here. Be clear about what that does and does not buy: the
+ * artifact's self-digest is still verified, so an edited artifact is refused —
+ * but freshness against the working tree is NOT proven by this flag. That
+ * remains `run-agent-ladder-mounted-evidence.ts`'s job, which snapshots the
+ * source before and after its Playwright run and fails on drift. This flag
+ * reports evidence the correlator already produced; it does not re-earn it.
+ */
+async function readMountedEvidence(path: string): Promise<{ mountedArtifact: unknown; mountedCorrelation: Readonly<{ sourceDigest: string; specDigest: string }> } | null> {
+  const { readFile } = await import('node:fs/promises');
+  let parsed: unknown;
+  try { parsed = JSON.parse(await readFile(path, 'utf8')); } catch { return null; }
+  if (typeof parsed !== 'object' || parsed === null) return null;
+  const { sourceDigest, specDigest } = parsed as Record<string, unknown>;
+  if (typeof sourceDigest !== 'string' || typeof specDigest !== 'string') return null;
+  return { mountedArtifact: parsed, mountedCorrelation: { sourceDigest, specDigest } };
+}
+
+export async function main(args = process.argv.slice(2), write: (line: string) => void = console.log): Promise<number> { const live = args.includes('--live'); const remote = args.includes('--allow-remote-content'); const mountedFlags = args.filter(arg => arg.startsWith(MOUNTED_EVIDENCE_FLAG)); if (mountedFlags.length > 1) { write(JSON.stringify({ status: 'skipped', classification: 'invalid-mounted-evidence-arguments' })); return 2; } const rest = args.filter(arg => !arg.startsWith(MOUNTED_EVIDENCE_FLAG)); if (live !== remote || rest.some(arg => !['--live', '--allow-remote-content'].includes(arg))) { write(JSON.stringify({ status: 'skipped', classification: 'remote-content-not-explicitly-authorized' })); return 2; } if (live) { write(JSON.stringify({ status: 'skipped', classification: 'live-ladder-not-enabled' })); return 2; } let mounted: Awaited<ReturnType<typeof readMountedEvidence>> = null; if (mountedFlags.length === 1) { const path = mountedFlags[0]!.slice(MOUNTED_EVIDENCE_FLAG.length); mounted = path ? await readMountedEvidence(path) : null; if (!mounted) { write(JSON.stringify({ status: 'failed', classification: 'missing-mounted-evidence-artifact' })); return 1; } } try { const report = await evaluateAgentRunEvidenceLadder(mounted ?? {}); write(canonicalStableJson(report)); return report.status === 'failed' ? 1 : 0; } catch { write(JSON.stringify({ status: 'failed', classification: 'deterministic-evaluation-failed' })); return 1; } }
 export function isDirectAgentRunEvidenceLadderEntry(entryPath: string | undefined = process.argv[1], moduleUrl: string = import.meta.url): boolean { return Boolean(entryPath && (resolve(entryPath) === fileURLToPath(moduleUrl) || /(?:^|[\\/])vite-node(?:\.m?js)?$/u.test(entryPath))); }
 if (isDirectAgentRunEvidenceLadderEntry()) void main().then(code => { process.exitCode = code; });

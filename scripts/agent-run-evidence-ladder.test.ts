@@ -14,4 +14,41 @@ describe('Agent Run evidence ladder', () => {
   it('strictly ingests a correlated R3/R4 mounted artifact without changing synthetic credit', async () => { const correlation = { sourceDigest: 'a'.repeat(64), specDigest: 'b'.repeat(64) }; const artifact = createMountedEvidenceArtifactV1({ version: 'agent-run-mounted-evidence-v2', ...correlation, rungs: [{ rung: 'R3', evidenceClass: 'native-mounted-browser', terminal: 'complete', nativeHistoryTransitions: 2, exactPreviewBoundaries: 4, previewEvidenceDigest: 'c'.repeat(64), undoBaseline: true, remoteRequestCount: 0, companionRequestsForwarded: 0 }, { rung: 'R4', evidenceClass: 'native-mounted-browser', terminal: 'succeeded', targetCount: 2, exportCount: 2, decisionAndVerificationPresent: true, libraryAnalyticsUnchanged: true, remoteRequestCount: 0, companionRequestsForwarded: 0 }] }); const report = await evaluateAgentRunEvidenceLadder({ mountedArtifact: artifact, mountedCorrelation: correlation }); expect(report.mountedEvidence).toEqual({ digest: artifact.digest, ...correlation }); expect(report.results.slice(2).every(result => result.evidenceClass !== 'native-mounted-browser' && result.mutationCount === 0)).toBe(true); await expect(evaluateAgentRunEvidenceLadder({ mountedArtifact: { ...artifact, digest: 'c'.repeat(64) }, mountedCorrelation: correlation })).rejects.toThrow(/invalid/i); });
   it('rejects caller-supplied deterministic evaluators before they can forge trusted R3/R4/R5 evidence or perform I/O', async () => { const forgedEvaluator = vi.fn(async () => ({ status: 'passed' })); const fetchSpy = vi.fn(() => { throw new Error('network'); }); vi.stubGlobal('fetch', fetchSpy); try { for (const rung of ['R3', 'R4', 'R5'] as const) { const forgedOptions = { rung, deterministicRungs: { [rung]: forgedEvaluator } }; expect(parseEvidenceLadderOptions(forgedOptions)).toBeNull(); await expect(evaluateAgentRunEvidenceLadder(forgedOptions as never)).rejects.toThrow('options are invalid'); } expect(forgedEvaluator).not.toHaveBeenCalled(); expect(fetchSpy).not.toHaveBeenCalled(); } finally { vi.unstubAllGlobals(); } });
   it('converts an unexpected deterministic evaluation throw into closed CLI JSON without a public evaluator seam', async () => { vi.resetModules(); vi.doMock('../src/lib/automation/agent/agentRunProtocol', async importOriginal => { const actual = await importOriginal<typeof import('../src/lib/automation/agent/agentRunProtocol')>(); return { ...actual, canonicalStableJson: () => { throw new Error('raw stack must not leak'); } }; }); try { const isolated = await import('./agent-run-evidence-ladder'); const lines: string[] = []; expect(await isolated.main([], line => lines.push(line))).toBe(1); expect(lines).toEqual([JSON.stringify({ status: 'failed', classification: 'deterministic-evaluation-failed' })]); } finally { vi.doUnmock('../src/lib/automation/agent/agentRunProtocol'); vi.resetModules(); } });
+
+  it('reads a correlated mounted artifact through the CLI flag and reports it', async () => {
+    const { mkdtemp, writeFile } = await import('node:fs/promises');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const correlation = { sourceDigest: 'a'.repeat(64), specDigest: 'b'.repeat(64) };
+    const artifact = createMountedEvidenceArtifactV1({ version: 'agent-run-mounted-evidence-v2', ...correlation, rungs: [{ rung: 'R3', evidenceClass: 'native-mounted-browser', terminal: 'complete', nativeHistoryTransitions: 2, exactPreviewBoundaries: 4, previewEvidenceDigest: 'c'.repeat(64), undoBaseline: true, remoteRequestCount: 0, companionRequestsForwarded: 0 }, { rung: 'R4', evidenceClass: 'native-mounted-browser', terminal: 'succeeded', targetCount: 2, exportCount: 2, decisionAndVerificationPresent: true, libraryAnalyticsUnchanged: true, remoteRequestCount: 0, companionRequestsForwarded: 0 }] });
+    const directory = await mkdtemp(join(tmpdir(), 'ladder-mounted-'));
+    const path = join(directory, 'artifact.json');
+    await writeFile(path, JSON.stringify(artifact), 'utf8');
+    const lines: string[] = [];
+    expect(await main([`--mounted-evidence=${path}`], line => lines.push(line))).toBe(0);
+    const report = JSON.parse(lines[0]!) as { mountedEvidence?: unknown; version: string };
+    expect(report.mountedEvidence).toEqual({ digest: artifact.digest, ...correlation });
+    // The flag must not change the report contract it feeds.
+    expect(report.version).toBe('agent-run-evidence-ladder-v3');
+  });
+
+  it('fails closed on an absent, unreadable, or duplicated mounted artifact', async () => {
+    for (const args of [
+      ['--mounted-evidence=/nonexistent/never-written.json'],
+      ['--mounted-evidence='],
+    ]) {
+      const lines: string[] = [];
+      expect(await main(args, line => lines.push(line))).toBe(1);
+      expect(lines).toEqual([JSON.stringify({ status: 'failed', classification: 'missing-mounted-evidence-artifact' })]);
+    }
+    const duplicated: string[] = [];
+    expect(await main(['--mounted-evidence=a.json', '--mounted-evidence=b.json'], line => duplicated.push(line))).toBe(2);
+    expect(duplicated).toEqual([JSON.stringify({ status: 'skipped', classification: 'invalid-mounted-evidence-arguments' })]);
+  });
+
+  it('keeps the closed argument set strict once the mounted flag is split off', async () => {
+    const lines: string[] = [];
+    expect(await main(['--mounted-evidence=a.json', '--unknown'], line => lines.push(line))).toBe(2);
+    expect(lines).toEqual([JSON.stringify({ status: 'skipped', classification: 'remote-content-not-explicitly-authorized' })]);
+  });
 });

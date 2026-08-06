@@ -549,6 +549,64 @@ separately evidenced. The deterministic ladder has no browser credit, and neithe
 lane proves a provider result or broad model or image quality, cost, quota,
 retention, availability, compatibility, or hosted/deployment behavior.
 
+The mounted-evidence correlator now has a command of its own,
+`npm run automation:agent-eval-ladder:mounted`, and the ladder can ingest the
+artifact it produces via `automation:agent-eval-ladder -- --mounted-evidence=<path>`.
+The flag verifies the artifact's self-digest, so an edited artifact is refused,
+and reports its digests in the ladder's existing `mountedEvidence` block; it
+changes no rung, score, exclusion, or report version. It does **not** re-prove
+freshness against the working tree — the correlator does that by snapshotting
+the source before and after its own run and failing on drift. The correlator
+stays out of CI deliberately: it spawns a full Playwright run, which is an
+owner-level cost decision.
+
+#### Recorded Provider Cassettes
+
+CI has never exercised the Gemini transport. Every provider canary is key-gated,
+so a changed `finishReason` enum, part shape, or `functionCall` field reached the
+~1,070-line normalizer through a human rather than a build. Cassettes close that
+gap without a credential.
+
+All five Gemini canaries accept `--record` and `--replay`. The seam is each
+canary's injectable `fetcher`, **not** its responder, so a replay re-runs the
+whole normalizer — part shapes, finish reasons, function calls, the replay
+vault, the bounded JSON reader. Recording an already-normalized response would
+skip all of that and prove almost nothing.
+
+`--record` needs a live key, bills a real request, and adds nothing to it: it
+observes a clone of the response and writes to disk. A canary flushes only when
+it passes, since a recorded failure would replay green forever. `--replay` sends
+nothing at all and needs no credential — that is what lets it run in CI. That is
+not a weakened `provider-unavailable` path: replay installs the corpus responder,
+which ignores headers and cannot reach the network, so there is no provider call
+to be unavailable for. Live and record keep the real key resolution ahead of any
+responder construction. Both flags together, or either repeated, is
+`invalid-cli-arguments`; every dispatch cap still wraps the cassette transport.
+
+Redaction is structural rather than best-effort. The recorder never accepts
+request headers at all, so the `x-goog-api-key` header carrying the credential
+has no path to disk, and only the endpoint *path* is stored — never host or
+origin. A credential-shaped body or an oversize payload is refused outright
+rather than scrubbed or truncated: a scrub that quietly succeeds is
+indistinguishable from one that quietly missed a second copy, and a trimmed
+cassette would replay as a parser bug.
+
+`npm run automation:cassette-replay` is the CI entry point. With an empty corpus
+it warns on stderr, prints `cassette-corpus-empty`, and exits 0 — failing a build
+for evidence nobody has recorded only teaches people to ignore red builds. With a
+corpus it replays each recorded canary and fails on a `cassette-miss`, which is
+reported as its own classification rather than folded into `provider-error`,
+because a miss is exactly the drift signal the mode exists to catch.
+
+**The corpus ships empty and is never fabricated.** A cassette may only come from
+`--record` against a live key; see [`tests/cassettes/README.md`](../tests/cassettes/README.md).
+Each cassette carries a self-digest that replay verifies. Described honestly, and
+the same way this repo describes its FNV fingerprints: it is a deterministic
+accidental-change check that catches hand edits and drift, **not** cryptographic
+authentication — it cannot prove a byte came from Google. A replay proves the
+parser still accepts the recorded shape and nothing more; a cassette cannot
+approve a proposal, grant consent, widen an allowlist, or make a canary pass.
+
 #### Proposal-Only Invariant Canaries
 
 These development-only, Keychain-wrapped canaries test whether one Gemini
