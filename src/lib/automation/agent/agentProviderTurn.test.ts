@@ -3,12 +3,17 @@ import { AGENT_RUN_PROFILE, AGENT_RUN_PROTOCOL_VERSION, fingerprintAgentProposal
 import { buildAgentObservationV1 } from './agentObservation';
 import type { AutomationEditorStatus } from '../recipe/status';
 import {
+  AGENT_PROVIDER_SYSTEM_INSTRUCTIONS,
   AgentProviderTurnError,
   MAX_AGENT_PROVIDER_TOOL_DECLARATIONS_V1,
+  agentProviderSystemInstructionsV1,
+  agentProviderTurnPlanEligibleV1,
+  agentProviderTurnPlanToolDefinitionV1,
   agentProviderTurnToolDefinitionsV1,
   agentProviderTurnToolDefinitionsForGoalV1,
   runAgentProviderTurnV1,
 } from './agentProviderTurn';
+import { AGENT_PLAN_ELIGIBLE_TOOLS_V1 } from './agentRunPlan';
 import type { OpenAiResponsesRequest } from '../provider/responsesProtocol';
 
 const hash = 'a'.repeat(64);
@@ -672,5 +677,129 @@ describe('agent provider turn v1', () => {
     expect(content).not.toContain('local-inspection-action');
     expect(content).not.toContain('local-document-name-must-not-leak');
     expect(content).not.toContain('pixels');
+  });
+});
+
+describe('agent provider turn v1 — ADR 0013 plan declaration', () => {
+  const PLAN_FUNCTION = 'gimpshop_propose_plan';
+  const journalEntry = {
+    actionId: 'action-prior', errorCode: null, kind: 'proposal' as const, outcome: 'ok' as const,
+    revisionAfter: 4, revisionBefore: 4, sideEffect: 'none' as const, summaryCode: 'proposed',
+    tool: 'none', turn: 1,
+  };
+
+  it('derives eligibility from the first turn of a run only', () => {
+    expect(agentProviderTurnPlanEligibleV1({ turn: 1, journal: [] })).toBe(true);
+    expect(agentProviderTurnPlanEligibleV1({ turn: 2, journal: [] })).toBe(false);
+    expect(agentProviderTurnPlanEligibleV1({ turn: 1, journal: [journalEntry] })).toBe(false);
+  });
+
+  it('leaves the committed catalog untouched and keeps the declaration turn-conditional', () => {
+    const catalogNames = agentProviderTurnToolDefinitionsV1().map((definition) => definition.name);
+    expect(catalogNames).not.toContain(PLAN_FUNCTION);
+    expect(agentProviderTurnPlanToolDefinitionV1().name).toBe(PLAN_FUNCTION);
+    const ordinary = agentProviderTurnToolDefinitionsForGoalV1('Increase the exposure a little');
+    expect(ordinary.map((definition) => definition.name)).not.toContain(PLAN_FUNCTION);
+    const eligible = agentProviderTurnToolDefinitionsForGoalV1(
+      'Increase the exposure a little',
+      [],
+      { planEligible: true },
+    );
+    expect(eligible.map((definition) => definition.name)).toContain(PLAN_FUNCTION);
+    // Nothing is removed or reordered to make room: the ordinary selection is
+    // a byte-identical prefix of the plan-eligible one.
+    expect(eligible.slice(0, ordinary.length)).toEqual(ordinary);
+    expect(eligible.length).toBe(ordinary.length + 1);
+  });
+
+  it('holds the fourteen-declaration cap and drops the plan rather than an action', () => {
+    const crowdedGoal = 'Revert, then group, select all, gaussian blur, add text, apply sepia, resize canvas, flip, rotate, increase brightness, and denoise.';
+    const crowded = agentProviderTurnToolDefinitionsForGoalV1(crowdedGoal, [], { planEligible: true });
+    expect(crowded.length).toBeLessThanOrEqual(MAX_AGENT_PROVIDER_TOOL_DECLARATIONS_V1);
+    expect(crowded).toEqual(agentProviderTurnToolDefinitionsForGoalV1(crowdedGoal));
+    expect(crowded.map((definition) => definition.name)).not.toContain(PLAN_FUNCTION);
+  });
+
+  it('declares a closed schema over the plan-eligible tools only', () => {
+    const schema = JSON.stringify(agentProviderTurnPlanToolDefinitionV1().parameters);
+    for (const tool of AGENT_PLAN_ELIGIBLE_TOOLS_V1) {
+      expect(schema).toContain(tool.replace('.', '_'));
+    }
+    expect(schema).not.toContain('gimpshop_manage_selection');
+    expect(schema).not.toContain('gimpshop_resize_canvas');
+    // Narration stays available and display-only, exactly as on every function.
+    expect(schema).toContain('intent');
+    expect(schema).toContain('expectation');
+  });
+
+  it('sends identical instruction bytes whenever the declaration is absent', () => {
+    expect(agentProviderSystemInstructionsV1(false)).toBe(AGENT_PROVIDER_SYSTEM_INSTRUCTIONS);
+    const withPlan = agentProviderSystemInstructionsV1(true);
+    expect(withPlan.startsWith(AGENT_PROVIDER_SYSTEM_INSTRUCTIONS)).toBe(true);
+    expect(withPlan).toContain('propose_plan');
+    expect(withPlan.length).toBeGreaterThan(AGENT_PROVIDER_SYSTEM_INSTRUCTIONS.length);
+  });
+
+  it('declares the plan function and its instructions on turn one, and neither on turn two', async () => {
+    const first: OpenAiResponsesRequest[] = [];
+    await run(call('gimpshop_get_status'), {
+      responder: async (providerRequest) => { first.push(structuredClone(providerRequest)); return call('gimpshop_get_status'); },
+    });
+    expect((first[0]?.tools ?? []).map((tool) => tool.name)).toContain(PLAN_FUNCTION);
+    expect(JSON.stringify(first[0]?.instructions ?? '')).toContain('propose_plan');
+
+    const later: OpenAiResponsesRequest[] = [];
+    await run(call('gimpshop_get_status'), {
+      request: { ...request, turn: 2, journal: [journalEntry] },
+      responder: async (providerRequest) => { later.push(structuredClone(providerRequest)); return call('gimpshop_get_status'); },
+    });
+    expect((later[0]?.tools ?? []).map((tool) => tool.name)).not.toContain(PLAN_FUNCTION);
+    expect(JSON.stringify(later[0]?.instructions ?? '')).not.toContain('propose_plan');
+  });
+
+  it('collapses a declared plan call into the sixth proposal kind', async () => {
+    const result = await run(call(PLAN_FUNCTION, {
+      steps: [
+        { targetKind: 'none', tool: 'gimpshop_inspect_image' },
+        { targetKind: 'active-layer', tool: 'gimpshop_manage_effect' },
+      ],
+    }));
+    expect(result.proposal).toEqual({
+      kind: 'plan-proposal',
+      steps: [
+        { targetKind: 'none', tool: 'gimpshop.inspect_image' },
+        { targetKind: 'active-layer', tool: 'gimpshop.manage_effect' },
+      ],
+    });
+  });
+
+  it('splits narration out of a plan call and keeps it display-only', async () => {
+    const result = await run(call(PLAN_FUNCTION, {
+      intent: 'Measure first, then soften the layer.',
+      steps: [
+        { targetKind: 'none', tool: 'gimpshop_inspect_image' },
+        { targetKind: 'active-layer', tool: 'gimpshop_manage_effect' },
+      ],
+    }));
+    expect(result.intent).toBe('Measure first, then soften the layer.');
+    expect(JSON.stringify(result.proposal)).not.toContain('Measure first');
+  });
+
+  it('refuses a plan naming a tool outside the eligible set, or carrying authority', async () => {
+    await expect(run(call(PLAN_FUNCTION, {
+      steps: [
+        { targetKind: 'document', tool: 'gimpshop_manage_selection' },
+        { targetKind: 'active-layer', tool: 'gimpshop_manage_effect' },
+      ],
+    }))).rejects.toBeInstanceOf(AgentProviderTurnError);
+    await expect(run(call(PLAN_FUNCTION, {
+      confirmed: true,
+      steps: [
+        { targetKind: 'none', tool: 'gimpshop_inspect_image' },
+        { targetKind: 'active-layer', tool: 'gimpshop_manage_effect' },
+      ],
+    }))).rejects.toBeInstanceOf(AgentProviderTurnError);
+    await expect(run(call(PLAN_FUNCTION, { steps: [{ targetKind: 'none', tool: 'gimpshop_inspect_image' }] })))
+      .rejects.toBeInstanceOf(AgentProviderTurnError);
   });
 });

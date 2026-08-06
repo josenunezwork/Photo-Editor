@@ -550,7 +550,11 @@ export function evaluateAgentRunPlanProposalV1(
     approvedAtMs: state.approvedAtMs,
     teardownCode: null,
   });
-  const deferrable = classIsDeferrable(agentPlanStepOperationClassV1(expected.tool))
+  // Only a mutating step can be re-timed. A read is never deferred here, and
+  // the call site's own `proposalConsumesMutationV1` gate says the same thing
+  // independently, so the two can never disagree about a non-mutating step.
+  const deferrable = agentPlanStepMutatesV1(expected.tool)
+    && classIsDeferrable(agentPlanStepOperationClassV1(expected.tool))
     && scope.trustMode === 'review-at-milestones';
   return evaluation(
     completed ? 'plan-completed' : 'plan-step-matched',
