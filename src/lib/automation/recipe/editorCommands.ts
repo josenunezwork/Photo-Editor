@@ -40,6 +40,48 @@ export function editorCommandSideEffectRequiresConfirmation(sideEffect: EditorCo
   }
 }
 
+/**
+ * The closed scalar vocabulary a command may accept through automation.
+ *
+ * Deliberately narrow: bounded numbers, closed enums, booleans, and canonical
+ * `#rrggbb`. No arrays, no free text, no seeds, no paths, and no identifiers —
+ * a parameter answers *what*, never *may I*, and never *where*.
+ */
+export type EditorCommandParamSpec =
+  | { readonly kind: 'boolean'; readonly name: string }
+  /** Canonical lowercase `#rrggbb`. Shorthand and uppercase are refused, not repaired. */
+  | { readonly kind: 'color'; readonly name: string }
+  | { readonly kind: 'enum'; readonly name: string; readonly options: readonly string[] }
+  | { readonly kind: 'number'; readonly integer: boolean; readonly max: number; readonly min: number; readonly name: string };
+
+export type EditorCommandParamValue = boolean | number | string;
+export type EditorCommandParameters = Readonly<Record<string, EditorCommandParamValue>>;
+
+/**
+ * Every prepare-time refusal, as a closed union.
+ *
+ * `errors` keeps its human-readable strings for the existing callers; this is
+ * the machine-readable half, so an automation caller never has to pattern-match
+ * English to learn why a run was refused.
+ */
+export const EDITOR_COMMAND_REFUSAL_CODES_V1 = [
+  'command-not-found',
+  'command-disabled',
+  'input-required',
+  'confirmation-required',
+  'params-not-declared',
+  'params-not-an-object',
+  'params-unknown-key',
+  'params-missing',
+  'params-invalid',
+  'params-out-of-bounds',
+] as const;
+export type EditorCommandRefusalCodeV1 = typeof EDITOR_COMMAND_REFUSAL_CODES_V1[number];
+
+export type EditorCommandParameterParseResult =
+  | { readonly ok: true; readonly value: EditorCommandParameters }
+  | { readonly ok: false; readonly code: EditorCommandRefusalCodeV1 };
+
 export interface EditorCommandSource {
   automation?: EditorCommandAutomationMeta;
   disabledReason?: string;
@@ -47,7 +89,12 @@ export interface EditorCommandSource {
   group: string;
   id: string;
   keywords?: string;
-  run: () => unknown | Promise<unknown>;
+  /**
+   * Invoked with zero arguments for every command that does not declare a
+   * parameters schema — which is all but a handful — and with a frozen,
+   * fully validated record only for a parameter-completed run.
+   */
+  run: (parameters?: EditorCommandParameters) => unknown | Promise<unknown>;
   shortcut?: string;
   title: string;
 }
@@ -58,6 +105,8 @@ export interface AutomationEditorCommand {
   group: string;
   id: string;
   keywords?: string;
+  /** Present only for a command that can be completed without opening its dialog. */
+  parameters?: readonly EditorCommandParamSpec[];
   requiresConfirmation: boolean;
   requiresInput: boolean;
   shortcut?: string;
@@ -86,12 +135,20 @@ export interface AutomationEditorCommandRequest {
 export interface AutomationEditorCommandRunRequest extends AutomationEditorCommandRequest {
   allowUi?: boolean;
   confirmed?: boolean;
+  parameters?: unknown;
 }
 
 export interface PreparedEditorCommandExecution {
   command: EditorCommandSource | null;
   descriptor: AutomationEditorCommand | null;
   errors: string[];
+  /**
+   * Non-null only when the command declared a schema and the caller supplied a
+   * fully valid record for it. It satisfies the *input* gate; confirmation is
+   * untouched.
+   */
+  parameters: EditorCommandParameters | null;
+  refusals: readonly EditorCommandRefusalCodeV1[];
 }
 
 export interface ExecutedEditorCommand {
@@ -125,10 +182,164 @@ export const AUTOMATION_EDITOR_COMMAND_RUN_SCHEMA = {
   additionalProperties: false,
   properties: {
     id: { type: 'string', minLength: 1 },
-    allowUi: { type: 'boolean', default: false, description: 'Allow a command that opens a visible dialog for human completion.' },
-    confirmed: { type: 'boolean', default: false, description: 'Required for destructive or external side effects.' },
+    allowUi: { type: 'boolean', default: false, description: 'Allow a command that opens a visible dialog for human completion. Not needed when the command declares parameters and every one of them is supplied.' },
+    confirmed: { type: 'boolean', default: false, description: 'Required for destructive or external side effects. Parameters never substitute for it.' },
+    parameters: { type: 'object', description: 'Scalar values for a command whose preview reports a parameters schema. Every declared parameter is required, and an out-of-range value is refused rather than clamped.' },
   },
 } as const;
+
+/**
+ * Commands that can be completed without opening their dialog, keyed by the
+ * pinned command id.
+ *
+ * Keyed by id rather than declared at the menu-item definition site because the
+ * id is itself pinned (`editorCommandCatalogPin.ts`): a menu label can be
+ * renamed, an id cannot. One closed table also means the whole set of commands
+ * an automation caller may drive headlessly is auditable in one place, and the
+ * default — for every other command in the catalog — remains "no".
+ */
+export const EDITOR_COMMAND_PARAMETERS_V1: Readonly<Record<string, readonly EditorCommandParamSpec[]>> = Object.freeze({
+  // Select ▸ Color Range. Bounds mirror `clampColorRangeThreshold` /
+  // `clampColorRangeFeather` and the two closed option lists in
+  // `src/lib/colorRange.ts`; here they refuse instead of clamping.
+  'editor.select.color-range': Object.freeze([
+    Object.freeze({ kind: 'boolean', name: 'antialias' }),
+    Object.freeze({ kind: 'color', name: 'color' }),
+    Object.freeze({
+      kind: 'enum',
+      name: 'criterion',
+      options: Object.freeze(['composite', 'red', 'green', 'blue', 'alpha', 'hue', 'saturation', 'value']),
+    }),
+    Object.freeze({ kind: 'number', integer: true, max: 256, min: 0, name: 'feather' }),
+    Object.freeze({ kind: 'enum', name: 'mode', options: Object.freeze(['replace', 'add', 'subtract', 'intersect']) }),
+    Object.freeze({ kind: 'number', integer: true, max: 255, min: 0, name: 'threshold' }),
+  ]),
+} as const) as Readonly<Record<string, readonly EditorCommandParamSpec[]>>;
+
+const OWN_PROPERTY = Object.prototype.hasOwnProperty;
+const CANONICAL_HEX_COLOR = /^#[0-9a-f]{6}$/;
+
+/** Own enumerable data properties only — never a getter, never inherited input. */
+function ownDataRecord(source: unknown): Record<string, unknown> | null {
+  if (source === null || typeof source !== 'object' || Array.isArray(source)) {
+    return null;
+  }
+
+  const prototype = Object.getPrototypeOf(source);
+
+  if (prototype !== Object.prototype && prototype !== null) {
+    return null;
+  }
+  if (Object.getOwnPropertySymbols(source).length !== 0) {
+    return null;
+  }
+
+  for (const key of Object.keys(source)) {
+    const descriptor = Object.getOwnPropertyDescriptor(source, key);
+
+    if (!descriptor || !descriptor.enumerable || !OWN_PROPERTY.call(descriptor, 'value')) {
+      return null;
+    }
+  }
+
+  return source as Record<string, unknown>;
+}
+
+function ownDataValue(source: Record<string, unknown>, key: string): unknown {
+  const descriptor = Object.getOwnPropertyDescriptor(source, key);
+  return descriptor && OWN_PROPERTY.call(descriptor, 'value') ? descriptor.value : undefined;
+}
+
+/**
+ * Validate a caller-supplied record against a command's declared specs.
+ *
+ * Every declared parameter is required and every value is checked exactly:
+ * an out-of-range number is `params-out-of-bounds`, never a clamp. Clamping is
+ * the dialog's job — at an automation boundary it is a silent lie about what
+ * ran.
+ */
+export function parseEditorCommandParameters(
+  specs: readonly EditorCommandParamSpec[],
+  source: unknown,
+): EditorCommandParameterParseResult {
+  const candidate = ownDataRecord(source);
+
+  if (!candidate) {
+    return { code: 'params-not-an-object', ok: false };
+  }
+
+  const declared = new Set(specs.map((spec) => spec.name));
+
+  for (const key of Object.keys(candidate)) {
+    if (!declared.has(key)) {
+      return { code: 'params-unknown-key', ok: false };
+    }
+  }
+
+  const parsed: Record<string, EditorCommandParamValue> = Object.create(null) as Record<string, EditorCommandParamValue>;
+
+  for (const spec of specs) {
+    if (!OWN_PROPERTY.call(candidate, spec.name)) {
+      return { code: 'params-missing', ok: false };
+    }
+
+    const raw = ownDataValue(candidate, spec.name);
+
+    if (spec.kind === 'boolean') {
+      if (typeof raw !== 'boolean') {
+        return { code: 'params-invalid', ok: false };
+      }
+
+      parsed[spec.name] = raw;
+      continue;
+    }
+
+    if (spec.kind === 'color') {
+      if (typeof raw !== 'string' || !CANONICAL_HEX_COLOR.test(raw)) {
+        return { code: 'params-invalid', ok: false };
+      }
+
+      parsed[spec.name] = raw;
+      continue;
+    }
+
+    if (spec.kind === 'enum') {
+      if (typeof raw !== 'string' || !spec.options.includes(raw)) {
+        return { code: 'params-invalid', ok: false };
+      }
+
+      parsed[spec.name] = raw;
+      continue;
+    }
+
+    if (typeof raw !== 'number' || !Number.isFinite(raw) || (spec.integer && !Number.isSafeInteger(raw))) {
+      return { code: 'params-invalid', ok: false };
+    }
+    if (raw < spec.min || raw > spec.max) {
+      return { code: 'params-out-of-bounds', ok: false };
+    }
+
+    parsed[spec.name] = raw;
+  }
+
+  return { ok: true, value: Object.freeze(parsed) };
+}
+
+/**
+ * True only for a record minted by `parseEditorCommandParameters`.
+ *
+ * A participating command's `run` is usually also its menu item's `onSelect`,
+ * and the menu primitive invokes that with a DOM `Event`. "Did I receive an
+ * argument?" is therefore not a safe question for a participant to ask; "did I
+ * receive a frozen, prototype-less record?" is, because nothing else in the app
+ * mints one. Every participant must gate on this before reading a parameter.
+ */
+export function isEditorCommandParameters(value: unknown): value is EditorCommandParameters {
+  return typeof value === 'object'
+    && value !== null
+    && Object.getPrototypeOf(value) === null
+    && Object.isFrozen(value);
+}
 
 function slug(value: string): string {
   return value
@@ -232,7 +443,11 @@ export async function executePreparedEditorCommand(prepared: PreparedEditorComma
     throw new Error(prepared.errors.join('\n') || 'Editor command cannot run.');
   }
 
-  const pending = prepared.command.run();
+  // Zero arguments unless the caller completed a declared parameters schema.
+  // Every other command is invoked exactly as it always was: `run` is populated
+  // from a concrete menu callback, and one that happens to accept a first
+  // argument must never start receiving one.
+  const pending = prepared.parameters === null ? prepared.command.run() : prepared.command.run(prepared.parameters);
   const awaited = isRecord(pending) && typeof pending.then === 'function';
   const result = await pending;
 
@@ -257,12 +472,17 @@ export function editorCommandDescriptor(source: EditorCommandSource): Automation
     id: 'editor.' + source.id.split(':').map(slug).join('.'),
   });
 
+  const parameters = OWN_PROPERTY.call(EDITOR_COMMAND_PARAMETERS_V1, automation.id)
+    ? EDITOR_COMMAND_PARAMETERS_V1[automation.id]
+    : undefined;
+
   return {
     ...(source.disabledReason ? { disabledReason: source.disabledReason } : {}),
     enabled: source.enabled,
     group: source.group,
     id: automation.id,
     ...(source.keywords ? { keywords: source.keywords } : {}),
+    ...(parameters ? { parameters } : {}),
     requiresConfirmation: automation.requiresConfirmation,
     requiresInput: automation.requiresInput,
     ...(source.shortcut ? { shortcut: source.shortcut } : {}),
@@ -329,24 +549,61 @@ export function prepareEditorCommandExecution(
   const found = findAutomationEditorCommand(sources, request.id);
 
   if (!found) {
-    return { command: null, descriptor: null, errors: ['Editor command "' + request.id + '" was not found. List commands before executing.'] };
+    return {
+      command: null,
+      descriptor: null,
+      errors: ['Editor command "' + request.id + '" was not found. List commands before executing.'],
+      parameters: null,
+      refusals: ['command-not-found'],
+    };
   }
 
   const errors: string[] = [];
+  const refusals: EditorCommandRefusalCodeV1[] = [];
 
   if (!found.descriptor.enabled) {
     errors.push(found.descriptor.disabledReason ?? (found.descriptor.title + ' is unavailable in the current editor state.'));
+    refusals.push('command-disabled');
   }
-  if (found.descriptor.requiresInput && request.allowUi !== true) {
+
+  // Parameters resolve the *input* gate and nothing else. The ladder order is
+  // unchanged: availability, then input, then confirmation.
+  let parameters: EditorCommandParameters | null = null;
+
+  if (request.parameters !== undefined) {
+    const specs = found.descriptor.parameters;
+
+    if (!specs) {
+      errors.push(found.descriptor.title + ' does not accept parameters. Run it with allowUi so a human can complete it.');
+      refusals.push('params-not-declared');
+    } else {
+      const parsed = parseEditorCommandParameters(specs, request.parameters);
+
+      if (parsed.ok) {
+        parameters = parsed.value;
+      } else {
+        errors.push(found.descriptor.title + ' refused the supplied parameters (' + parsed.code + '). Preview the command to read its parameters schema; values are never clamped.');
+        refusals.push(parsed.code);
+      }
+    }
+  }
+
+  if (found.descriptor.requiresInput && parameters === null && request.allowUi !== true) {
     errors.push(found.descriptor.title + ' opens a visible dialog. Set allowUi to true only when a human can complete it.');
+    refusals.push('input-required');
   }
+  // Deliberately independent of `parameters`: knowing *what* to run has never
+  // been permission to run it.
   if (found.descriptor.requiresConfirmation && request.confirmed !== true) {
     errors.push(found.descriptor.title + ' has a ' + found.descriptor.sideEffect + ' side effect. Preview it, then set confirmed to true.');
+    refusals.push('confirmation-required');
   }
 
   return {
     command: errors.length === 0 ? found.source : null,
     descriptor: found.descriptor,
     errors,
+    parameters: errors.length === 0 ? parameters : null,
+    refusals,
   };
 }
