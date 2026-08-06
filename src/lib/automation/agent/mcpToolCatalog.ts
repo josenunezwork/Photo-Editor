@@ -44,7 +44,11 @@ export const MCP_PROTOCOL_VERSION = '2025-03-26';
 export const MCP_SERVER_NAME = 'gimpshop-web-companion';
 export const MCP_SERVER_VERSION = '1';
 
-/** MCP tool names must match this; every generated name is checked against it. */
+/**
+ * MCP tool names must match this. `mcpToolCatalogV1` checks every name it is
+ * about to return — generated or fixed — and throws rather than emitting one
+ * outside the charset (see `isMcpToolNameV1`).
+ */
 export const MCP_TOOL_NAME_PATTERN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 export const MCP_TOOL_NAME_MAX_CHARS = 64;
 
@@ -381,11 +385,28 @@ function annotationsFor(effect: McpToolEffectClass): McpToolAnnotationsV1 {
 /** Widened view for runtime iteration; the literal tuple rejects `includes` probes. */
 const MANIFEST_ENTRIES: readonly AutomationCommandDescriptorShape[] = AUTOMATION_COMMAND_MANIFEST;
 
+/** True only for a name a strict MCP client will accept. Type first, then regex. */
+export function isMcpToolNameV1(value: unknown): value is string {
+  // A regex coerces its argument; a coerced match is a silent guess about a
+  // value whose type was never established.
+  if (typeof value !== 'string') return false;
+  if (value.length === 0 || value.length > MCP_TOOL_NAME_MAX_CHARS) return false;
+  return MCP_TOOL_NAME_PATTERN.test(value);
+}
+
 function commandTools(): McpToolV1[] {
   const tools: McpToolV1[] = [];
 
   for (const descriptor of MANIFEST_ENTRIES) {
     if (!descriptor.transports.includes('visible-fallback') || descriptor.command === null) continue;
+    // Fail closed at generation. A manifest row whose name is outside the MCP
+    // charset would make `tools/list` unparseable to a strict client — a total
+    // loss of the surface, not a per-tool failure — so the generator refuses
+    // rather than emitting it. This throws in the writer and in
+    // `automation:artifacts:check`, where a human sees it.
+    if (!isMcpToolNameV1(descriptor.command)) {
+      throw new Error('Automation command "' + descriptor.command + '" is not a valid MCP tool name.');
+    }
 
     tools.push({
       annotations: annotationsFor(effectClass(descriptor.command)),
@@ -492,6 +513,12 @@ export function mcpToolCatalogV1(): readonly McpToolV1[] {
   const tools = [...commandTools(), ...transportTools()];
 
   for (const tool of tools) {
+    // The transport rows are literals here, but they go through the same gate:
+    // the invariant is "no catalog this function returns can advertise a name a
+    // strict client rejects", not "the manifest rows were checked".
+    if (!isMcpToolNameV1(tool.name)) {
+      throw new Error('MCP tool "' + tool.name + '" is not a valid MCP tool name.');
+    }
     deepFreezeSchema(tool.inputSchema);
     Object.freeze(tool.annotations);
     Object.freeze(tool);

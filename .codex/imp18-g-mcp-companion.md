@@ -411,3 +411,60 @@ drift and any design deviations here as dated blockquotes.)*
 > `npx vitest run <the tests you wrote>` to be green. The later, lane-specific directive was
 > followed: `npm run typecheck` plus vitest limited to this lane's four test files. No dev
 > server, no Playwright, no `npm install`, no `automation:manifest` regen.
+
+> **2026-08-05 — D16 (review round). The browser-side inbox client moved OUT of
+> `src/lib/automation/provider/agentCompanion.ts` into a new in-surface module,
+> `src/lib/automation/agent/mcpInboxClient.ts`.** The first pass added 129 lines (two route
+> constants plus `inboxRequestContext` / `inboxFetch` / `fetchAgentCompanionInbox` /
+> `reportAgentCompanionInboxResult`) to a provider-directory module that is on none of this
+> lane's OWNED SURFACE lists, and disclosed it nowhere. That directory is exactly the one the
+> round's no-new-outbound-content rule is written to police, and Lane C — "the agent wire
+> protocol" — merges immediately before G, so a textual or semantic overlap there would have
+> landed unreviewed. It is not unavoidable: the only cross-module needs are
+> `LOCAL_AI_COMPANION_NONCE_HEADER` / `localAiCompanionNonce` (already exported from
+> `provider/aiTreatmentCompanion`) and `readBoundedJsonResponseText` (already exported from
+> `provider/boundedJsonResponse`); the three private helpers it also used (`localUrl`,
+> `browserDocument`, `browserLocation`) total twelve lines and are re-declared locally.
+> `agentCompanion.ts` is now **byte-identical to branch base `a3b2df7`**. The new module sits
+> beside `mcpInboxProtocol.ts` and `mcpToolCatalog.ts`, adds no file to any sibling's territory,
+> and is a new file, so it cannot conflict textually with anything. Route strings, bounds, and
+> parsers are unchanged — this is a relocation, not a redesign.
+
+> **2026-08-05 — D17 (review round). MCP result reporting is armed by the run, not by a
+> lingering "an arrival was loaded once" flag.** The first pass armed a `useEffect` on
+> `mcpLoadedId` and fired it on ANY later change to `agentCommandResult`. Because `mcpLoadedId`
+> was never cleared on a textarea edit, on expiry, or when the arrival left the snapshot, a
+> result produced by a completely different feature — the OpenAI AI-edit harness, reachable from
+> any in-page `window.gimpshopAutomation` script — was POSTed to the external MCP client and the
+> arrival was falsely marked `completed`, exporting provider response ids, the model name, and
+> the operator's document name to a process that never asked for them. The effect is gone.
+> Reporting now happens inside a single `runAgentCommandGesture` wrapper around the unchanged
+> `runAgentCommand`, and only when the pure `mcpInboxRunAttributionV1` (in `mcpInboxProtocol.ts`)
+> says the run belongs to the arrival: loaded, still parked in the snapshot, and still verbatim
+> in the textarea. It is re-checked after the run against a gesture token that every competing
+> result-pane writer bumps, and a run that produced no outcome of its own reports nothing and
+> leaves the arrival parked. The run path itself is still untouched — no gesture is synthesized
+> and none is skipped. Proven by `src/ui/panels/AutomationPanel.mcpInbox.test.tsx`, which did
+> not exist before; three of its seven cases fail against the first pass.
+
+> **2026-08-05 — D18 (review round). Expired entries now carry a retention stamp, and the
+> retention cap counts every terminal entry.** `sweep()` moved an entry to `expired` without
+> assigning `resultExpiresAt`, while the eviction pass evicts only entries that have one — so
+> expired work was retained for the dev server's lifetime and `entries` grew without bound. The
+> expire branch now sets `resultExpiresAt = stamp + resultTtlMs`, the same window every other
+> terminal path already got. The parked-results cap additionally counts every terminal entry
+> rather than only those carrying result text, because a cancelled or expired request retains
+> its command JSON exactly as a completed one retains its result; the previous count could never
+> bind on the cancel path. `isTerminalEntry` is now one predicate shared by the sweep and the
+> queue-depth counter so the two can never disagree. No cap constant changed and no bound was
+> loosened.
+
+> **2026-08-05 — D19 (review round). Tool-name generation fails closed, and cancel dispatch
+> compares identity.** `MCP_TOOL_NAME_PATTERN` was documented as enforced but nothing checked
+> `descriptor.command`. `mcpToolCatalogV1()` now runs every name it is about to return through
+> the exported `isMcpToolNameV1` (type checked before the regex) and throws rather than emitting
+> a name a strict client would reject — which would cost the whole `tools/list`, not one tool.
+> Separately, `transportTool` dispatched cancel on `name.endsWith('-cancel')`; it now compares
+> against `loaded.cancelToolName`, a new injected field on `McpCompanionModulesV1` fed from
+> `MCP_REQUEST_CANCEL_TOOL_NAME` (the transport may take only `import type` from `src/`, so the
+> constant arrives through the same `ssrLoadModule` injection as every other bound).
