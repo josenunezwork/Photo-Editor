@@ -419,8 +419,8 @@ function transportTools(): McpToolV1[] {
         readOnlyHint: false,
       }),
       command: null,
-      description: 'Withdraw a submitted command that an operator has not run yet. A command already loaded into the '
-        + 'Agent Command inbox or already run cannot be withdrawn.',
+      description: 'Withdraw a submitted command that an operator has not run yet. A command that already ran, was '
+        + 'dismissed, or expired cannot be withdrawn.',
       inputSchema: REQUEST_ID_SCHEMA,
       name: MCP_REQUEST_CANCEL_TOOL_NAME,
     },

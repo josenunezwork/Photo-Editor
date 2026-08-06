@@ -253,8 +253,10 @@ export function nextMcpInboxStatusV1(
     case 'dismiss':
       return current === 'delivered' ? 'dismissed' : null;
     case 'cancel':
-      // Withdrawal is only ever for not-yet-run work.
-      return current === 'queued' ? 'cancelled' : null;
+      // Withdrawal is only ever for not-yet-run work. Delivered-but-not-run
+      // counts: the operator has seen the card but has not pressed Run, and
+      // removing work is the one always-safe direction.
+      return current === 'queued' || current === 'delivered' ? 'cancelled' : null;
     case 'expire':
       return 'expired';
     default: {
