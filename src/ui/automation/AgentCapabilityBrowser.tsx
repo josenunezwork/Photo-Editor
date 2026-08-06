@@ -17,6 +17,7 @@ import {
   type AgentCapabilityStarterSelectionV1,
   type AgentCapabilityStarterV1,
 } from "@/lib/automation/agent/agentCapabilityStarters";
+import type { AgentOperationPolicyStateV1 } from "@/lib/automation/agent/agentOperationPolicy";
 import { Dialog, SearchInput } from "@/ui/primitives";
 
 export interface AgentCapabilityBrowserContext {
@@ -42,6 +43,11 @@ export interface AgentCapabilityBrowserContext {
 
 export interface AgentCapabilityBrowserProps {
   readonly context?: AgentCapabilityBrowserContext;
+  /**
+   * ADR 0014 per-class review policy, already resolved by the host. Omitted
+   * (or `allow`) renders no badge, because allow means no policy opinion.
+   */
+  readonly policyStates?: Readonly<Partial<Record<string, AgentOperationPolicyStateV1>>>;
   /** Receives a bounded draft or typed local handoff; it is never execution authority. */
   readonly onSelection: (selection: AgentCapabilityBrowserSelectionV1) => void;
   readonly onOpenChange: (open: boolean) => void;
@@ -149,7 +155,7 @@ interface CapabilityPresentation {
   readonly icon: typeof CheckCircle2;
 }
 
-const INTENT_LABELS: Readonly<Record<AgentCapabilityIntent, string>> =
+export const INTENT_LABELS: Readonly<Record<AgentCapabilityIntent, string>> =
   Object.freeze({
     inspect: "Inspect and Plan",
     adjust: "Adjustments and Effects",
@@ -161,7 +167,7 @@ const INTENT_LABELS: Readonly<Record<AgentCapabilityIntent, string>> =
     "canvas-and-output": "Canvas and Output",
   });
 
-const INTENT_ORDER: readonly AgentCapabilityIntent[] = Object.freeze([
+export const INTENT_ORDER: readonly AgentCapabilityIntent[] = Object.freeze([
   "inspect",
   "adjust",
   "layers",
@@ -348,15 +354,41 @@ function Badge({
   );
 }
 
+/**
+ * ADR 0014 gallery label. `allow` (and an absent policy) deliberately renders
+ * nothing: allow means *no policy opinion*, so a badge would overstate it.
+ */
+export function agentOperationPolicyBadgeV1(
+  state: AgentOperationPolicyStateV1 | undefined,
+): Readonly<{ label: string; className: string }> | null {
+  if (state === "block") {
+    return Object.freeze({
+      className: "border-yellow-400/35 bg-yellow-400/10 text-yellow-100",
+      label: "Blocked by Your Policy",
+    });
+  }
+  if (state === "ask") {
+    return Object.freeze({
+      className: "border-border bg-panel text-secondary",
+      label: "Always Ask",
+    });
+  }
+  return null;
+}
+
 function CapabilityCard({
   context,
   item,
   onSelect,
+  policyState,
 }: {
   readonly context: AgentCapabilityBrowserContext | undefined;
   readonly item: AgentCapabilityItem;
   readonly onSelect?: (selection: AgentCapabilityExampleSelectionV1) => void;
+  /** Pure prop; the card never reads the policy store. */
+  readonly policyState?: AgentOperationPolicyStateV1;
 }) {
+  const policyBadge = agentOperationPolicyBadgeV1(policyState);
   const presentation = agentCapabilityPresentation(item);
   const unavailableReason = agentCapabilityUnavailableReason(item, context);
   const runNeedsConnection =
@@ -410,6 +442,9 @@ function CapabilityCard({
             <Badge className={presentation.authorityClassName}>
               {presentation.authorityBadge}
             </Badge>
+            {policyBadge ? (
+              <Badge className={policyBadge.className}>{policyBadge.label}</Badge>
+            ) : null}
           </div>
           <p
             className="mt-1 text-[11px] leading-4 text-secondary"
@@ -545,6 +580,8 @@ export interface AgentCapabilityBrowserContentsProps {
   readonly initialView?: AgentCapabilityBrowserViewV1;
   readonly onSelection?: (selection: AgentCapabilityBrowserSelectionV1) => void;
   readonly onQueryChange: (query: string) => void;
+  /** ADR 0014 per-class review policy, already resolved by the host. */
+  readonly policyStates?: Readonly<Partial<Record<string, AgentOperationPolicyStateV1>>>;
   readonly query: string;
   readonly searchContainerRef?: Ref<HTMLDivElement>;
 }
@@ -556,6 +593,7 @@ export function AgentCapabilityBrowserContents({
   initialView = "starters",
   onQueryChange,
   onSelection,
+  policyStates,
   query,
   searchContainerRef,
 }: AgentCapabilityBrowserContentsProps) {
@@ -757,6 +795,7 @@ export function AgentCapabilityBrowserContents({
                           item={item}
                           key={item.id}
                           onSelect={onSelection}
+                          policyState={policyStates?.[item.id]}
                         />
                       ))}
                     </div>
@@ -811,6 +850,7 @@ export function AgentCapabilityBrowserContents({
                         context={context}
                         item={item}
                         key={item.id}
+                        policyState={policyStates?.[item.id]}
                       />
                     ))}
                   </div>
@@ -841,6 +881,7 @@ export function AgentCapabilityBrowser({
   onOpenChange,
   onSelection,
   open,
+  policyStates,
 }: AgentCapabilityBrowserProps) {
   const searchContainerRef = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState("");
@@ -880,6 +921,7 @@ export function AgentCapabilityBrowser({
         context={context}
         onQueryChange={setQuery}
         onSelection={handleSelection}
+        policyStates={policyStates}
         query={query}
         searchContainerRef={searchContainerRef}
       />

@@ -42,12 +42,15 @@ import type {
 import { AGENT_STEP_TOOL_CLASS_V1 } from "@/lib/automation/agent/agentStepExplanation";
 import {
   agentOperationPolicySummaryV1,
+  createDefaultAgentOperationPolicyV1,
+  defaultAgentOperationPolicyResolutionV1,
   evaluateAgentOperationPolicyV1,
   type AgentOperationPolicyClassMapV1,
   type AgentOperationPolicyResolutionV1,
   type AgentOperationPolicyV1,
 } from "@/lib/automation/agent/agentOperationPolicy";
 import {
+  clearAgentOperationPolicyV1,
   loadAgentOperationPolicyV1,
   saveAgentOperationPolicyV1,
 } from "@/lib/automation/agent/agentOperationPolicyStore";
@@ -119,6 +122,7 @@ import {
   AgentCapabilityBrowser,
   type AgentCapabilityBrowserSelectionV1,
 } from "./AgentCapabilityBrowser";
+import { AgentOperationPolicyEditor } from "./AgentOperationPolicyEditor";
 import { AgentConversationThread } from "./AgentConversationThread";
 import {
   AGENT_CONVERSATION_VERSION,
@@ -394,6 +398,7 @@ export function AgentRunWorkspace({
   const [receiptFeedback, setReceiptFeedback] = useState<string | null>(null);
   const [receiptCopyBusy, setReceiptCopyBusy] = useState(false);
   const [capabilityBrowserOpen, setCapabilityBrowserOpen] = useState(false);
+  const [operationPolicyOpen, setOperationPolicyOpen] = useState(false);
   const [workspaceMode, setWorkspaceMode] =
     useState<AgentWorkspaceMode>("gemini");
   const [executionOwner, setExecutionOwner] =
@@ -3488,6 +3493,17 @@ export function AgentRunWorkspace({
     currentDocument?.layers.find(
       (layer) => layer.id === currentDocument.activeLayerId,
     ) ?? null;
+  /**
+   * ADR 0014 display projections. Both are content-free: counts and closed
+   * enum values only, and neither is ever sent anywhere.
+   */
+  const operationPolicySummary = agentOperationPolicySummaryV1(
+    operationPolicy.status === "ready"
+      ? operationPolicy.policy
+      : createDefaultAgentOperationPolicyV1(),
+  );
+  const operationPolicyStates: AgentOperationPolicyClassMapV1 | undefined =
+    operationPolicy.status === "ready" ? operationPolicy.policy.classes : undefined;
   const capabilityBrowserContext = {
     hasDocument: Boolean(currentDocument),
     hasEditableLayer:
@@ -3782,6 +3798,17 @@ export function AgentRunWorkspace({
     },
     [],
   );
+  /**
+   * ADR 0014 Reset to Catalog Defaults: the one path that overwrites an
+   * unreadable stored document, and it removes the key rather than writing an
+   * all-`allow` one, so "no policy" stays literally absent.
+   */
+  const handleOperationPolicyReset = useCallback(() => {
+    const resolution = defaultAgentOperationPolicyResolutionV1();
+    operationPolicyRef.current = resolution;
+    setOperationPolicy(resolution);
+    return clearAgentOperationPolicyV1();
+  }, []);
   const handleTrustPolicyChange = useCallback(
     (change: AgentTrustPolicyChangeV1) => {
       trustDialModeRef.current = change.availability.available
@@ -4679,6 +4706,10 @@ export function AgentRunWorkspace({
       onSaveCheckpoint={() => void saveInteractiveCheckpoint()}
       onSelectAuthorityProfile={selectAuthorityProfile}
       onTrustPolicyChange={handleTrustPolicyChange}
+      operationPolicyDegradedCode={
+        operationPolicy.status === "unreadable" ? operationPolicy.code : undefined
+      }
+      operationPolicySummary={operationPolicySummary}
       recheckDisabled={Boolean(controllerRef.current)}
       runId={runIdRef.current ?? undefined}
       spatialGoal={spatialGoal}
@@ -4891,6 +4922,23 @@ export function AgentRunWorkspace({
             <span className="block text-[10px] text-muted">
               {AGENT_CAPABILITY_CATALOG_SUMMARY_V1.agentRun} ready ·{" "}
               {AGENT_CAPABILITY_STARTERS_V1.length} guided starters
+            </span>
+          </button>
+          <button
+            aria-expanded={operationPolicyOpen}
+            aria-haspopup="dialog"
+            aria-label={`Agent Operation Policy: ${operationPolicySummary.tightenedCount} of ${operationPolicySummary.totalCount} classes tightened`}
+            className="focus-ring min-h-11 rounded border border-border bg-panel px-2 py-1 text-left text-[11px] leading-4 text-primary hover:bg-hover"
+            onClick={() => setOperationPolicyOpen(true)}
+            type="button"
+          >
+            <span className="block font-medium">Agent Operation Policy</span>
+            <span className="block text-[10px] text-muted">
+              {operationPolicy.status === "unreadable"
+                ? "Unreadable \u00b7 reviewing everything"
+                : operationPolicySummary.tightenedCount === 0
+                  ? "No classes tightened"
+                  : `${operationPolicySummary.tightenedCount} of ${operationPolicySummary.totalCount} tightened`}
             </span>
           </button>
           <span
@@ -5129,6 +5177,14 @@ export function AgentRunWorkspace({
                 });
             }}
             open={capabilityBrowserOpen}
+            policyStates={operationPolicyStates}
+          />
+          <AgentOperationPolicyEditor
+            onChange={handleOperationPolicyChange}
+            onOpenChange={setOperationPolicyOpen}
+            onReset={handleOperationPolicyReset}
+            open={operationPolicyOpen}
+            resolution={operationPolicy}
           />
           {starterRoute === "candidate-comparison" ? (
             <section
