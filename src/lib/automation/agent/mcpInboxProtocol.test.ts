@@ -11,6 +11,7 @@ import {
   isMcpInboxTerminalStatusV1,
   mcpInboxArrivalViewsV1,
   mcpInboxByteLength,
+  mcpInboxRunAttributionV1,
   mergeMcpInboxSnapshotV1,
   nextMcpInboxStatusV1,
   parseMcpInboxResultReportV1,
@@ -257,5 +258,48 @@ describe('mcpInboxArrivalViewsV1', () => {
     expect(one[0].expiresInLabel).toBe('Expires in 1 minute');
     expect(seconds[0].expiresInLabel).toBe('Expires in 30 seconds');
     expect(done[0].expiresInLabel).toBe('Expiring now');
+  });
+});
+
+describe('mcpInboxRunAttributionV1', () => {
+  const loaded = { commandJson: '{"command":"get-status"}', id: 'abcdefgh' };
+  const arrivals = [entry('abcdefgh')];
+
+  it('attributes a run to the arrival that is loaded, parked, and verbatim in the textarea', () => {
+    const attribution = mcpInboxRunAttributionV1({
+      arrivals,
+      commandText: loaded.commandJson,
+      loaded,
+    });
+
+    expect(attribution).toEqual(loaded);
+    expect(Object.isFrozen(attribution)).toBe(true);
+  });
+
+  it('attributes nothing when no arrival is loaded', () => {
+    expect(mcpInboxRunAttributionV1({ arrivals, commandText: loaded.commandJson, loaded: null })).toBeNull();
+  });
+
+  it('attributes nothing once the textarea no longer holds the arrival verbatim', () => {
+    expect(mcpInboxRunAttributionV1({ arrivals, commandText: '{"command":"list-projects"}', loaded })).toBeNull();
+    expect(mcpInboxRunAttributionV1({ arrivals, commandText: loaded.commandJson + ' ', loaded })).toBeNull();
+    expect(mcpInboxRunAttributionV1({ arrivals, commandText: '', loaded })).toBeNull();
+  });
+
+  it('attributes nothing once the arrival has left the inbox', () => {
+    expect(mcpInboxRunAttributionV1({ arrivals: [], commandText: loaded.commandJson, loaded })).toBeNull();
+    expect(mcpInboxRunAttributionV1({
+      arrivals: [entry('ijklmnop')],
+      commandText: loaded.commandJson,
+      loaded,
+    })).toBeNull();
+  });
+
+  it('checks the command text type before comparing, so nothing is coerced into a match', () => {
+    expect(mcpInboxRunAttributionV1({
+      arrivals,
+      commandText: { toString: () => loaded.commandJson } as unknown as string,
+      loaded,
+    })).toBeNull();
   });
 });

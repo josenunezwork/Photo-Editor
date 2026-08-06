@@ -305,6 +305,41 @@ export function mergeMcpInboxSnapshotV1(
   return Object.freeze(merged);
 }
 
+/** The arrival an operator loaded into the visible Agent Command textarea. */
+export interface McpInboxLoadedArrivalV1 {
+  readonly commandJson: string;
+  readonly id: string;
+}
+
+/**
+ * Decide whether an Agent Command run may be attributed to a loaded arrival.
+ *
+ * Fail-closed by construction, because the answer decides what leaves the tab:
+ * a result reported for the wrong arrival tells an external client that a
+ * command it submitted ran when it never did, and posts whatever unrelated
+ * feature produced that text to a process that never asked for it. Attribution
+ * therefore requires all three of: an arrival is loaded, it is still on screen
+ * (not expired, not dismissed, not gone from the snapshot), and the textarea
+ * still holds its exact command JSON byte for byte. An edited textarea, a
+ * stale load, or a result produced by anything other than this run attributes
+ * to nothing at all.
+ */
+export function mcpInboxRunAttributionV1(input: {
+  readonly arrivals: readonly { readonly id: string }[];
+  readonly commandText: string;
+  readonly loaded: McpInboxLoadedArrivalV1 | null;
+}): McpInboxLoadedArrivalV1 | null {
+  const loaded = input.loaded;
+  if (loaded === null) return null;
+  // Check the type before comparing: an unknown value must never be coerced
+  // into a match.
+  if (typeof input.commandText !== 'string') return null;
+  if (input.commandText !== loaded.commandJson) return null;
+  if (!input.arrivals.some((entry) => entry.id === loaded.id)) return null;
+
+  return Object.freeze({ commandJson: loaded.commandJson, id: loaded.id });
+}
+
 /** A frozen view-model row; the panel renders it and computes nothing itself. */
 export interface McpInboxArrivalViewV1 {
   readonly command: string;
