@@ -12,6 +12,12 @@ import {
   type AgentRunHistoryAppendInputV1,
 } from './agentRunHistoryStore';
 import { canonicalStableJson } from '../core/index';
+import {
+  buildAgentRunRewindLedgerV1,
+  truncateAgentRunRewindLedgerV1,
+  type AgentRunRewindCheckpointV1,
+  type AgentRunRewindLedgerV1,
+} from './agentRunRewindLedger';
 import { createAgentRunTelemetry } from './agentRunTelemetry';
 import type { AgentRunReceiptV1 } from './agentRunReceipt';
 
@@ -281,5 +287,140 @@ describe('agentRunHistoryStore', () => {
     const listed = await hanging.list();
     if (listed.status !== 'unavailable') throw new Error('expected unavailable');
     expect(listed.reason).toContain('Timed out');
+  });
+});
+
+// IMP18 lane D — the optional checkpoint rewind ledger.
+describe('agentRunHistoryStore rewind ledger', () => {
+  let factory: IDBFactory;
+  let store: AgentRunHistoryStore;
+
+  const SESSION = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+
+  function makeLedger(count = 3): AgentRunRewindLedgerV1 {
+    const checkpoints: AgentRunRewindCheckpointV1[] = [];
+    for (let index = 0; index < count; index += 1) {
+      checkpoints.push({
+        actionId: `action-${index}`,
+        tool: 'gimpshop.add_adjustment',
+        revisionBefore: 5 + index,
+        revisionAfter: 6 + index,
+        undoCommandId: `agent-history-${index + 1}`,
+      });
+    }
+    const built = buildAgentRunRewindLedgerV1({
+      pageSessionId: SESSION,
+      documentId: 'doc-1',
+      generation: 0,
+      checkpoints,
+      undoDepthAfterFirstMutation: 4,
+    });
+    if (!built) throw new Error('expected a ledger');
+    return built;
+  }
+
+  beforeEach(() => {
+    factory = new IDBFactory();
+    store = new AgentRunHistoryStore({ indexedDb: factory });
+  });
+
+  it('decodes a row written without a rewind ledger, unchanged', async () => {
+    expect((await store.append(makeInput(1))).status).toBe('stored');
+    const listed = await store.list();
+    if (listed.status !== 'listed') throw new Error('expected listed');
+    expect(listed.corruptCount).toBe(0);
+    const entry = listed.entries[0]!;
+    expect(entry.rewind).toBeUndefined();
+    expect(Object.prototype.hasOwnProperty.call(entry, 'rewind')).toBe(false);
+  });
+
+  it('round-trips a row that carries one', async () => {
+    const rewind = makeLedger(4);
+    expect((await store.append(makeInput(1, { rewind }))).status).toBe('stored');
+    const listed = await store.list();
+    if (listed.status !== 'listed') throw new Error('expected listed');
+    expect(listed.corruptCount).toBe(0);
+    expect(listed.entries[0]!.rewind).toEqual(rewind);
+    expect(listed.entries[0]!.goalText).toBe(makeInput(1).goalText);
+  });
+
+  it('drops an unparseable ledger at append rather than storing it', async () => {
+    const appended = await store.append(
+      makeInput(1, { rewind: { version: 'nope' } as unknown as AgentRunRewindLedgerV1 }),
+    );
+    expect(appended.status).toBe('stored');
+    const listed = await store.list();
+    if (listed.status !== 'listed') throw new Error('expected listed');
+    expect(listed.entries[0]!.rewind).toBeUndefined();
+  });
+
+  it('reads a row whose stored ledger was edited out-of-band as corrupt, never repaired', async () => {
+    expect((await store.append(makeInput(1, { rewind: makeLedger(2) }))).status).toBe('stored');
+    const listed = await store.list();
+    if (listed.status !== 'listed') throw new Error('expected listed');
+    const good = listed.entries[0]!;
+    await putRawRow(factory, { ...good, rewind: { ...good.rewind, generation: -1 } });
+    const after = await store.list();
+    if (after.status !== 'listed') throw new Error('expected listed');
+    expect(after.entries).toHaveLength(0);
+    expect(after.corruptCount).toBe(1);
+  });
+
+  it('rejects an oversized row carrying a ledger, never truncating it', async () => {
+    const oversized = await store.append(
+      makeInput(1, {
+        rewind: makeLedger(4),
+        receipt: makeReceipt({ journal: ['x'.repeat(MAX_AGENT_RUN_HISTORY_ENTRY_BYTES)] }),
+      }),
+    );
+    expect(oversized).toEqual({
+      status: 'rejected-oversized',
+      maxBytes: MAX_AGENT_RUN_HISTORY_ENTRY_BYTES,
+    });
+    const listed = await store.list();
+    if (listed.status !== 'listed') throw new Error('expected listed');
+    expect(listed.entries).toHaveLength(0);
+  });
+
+  it('replaces and removes only the ledger, and refuses a missing or invalid one', async () => {
+    expect((await store.append(makeInput(1, { rewind: makeLedger(3) }))).status).toBe('stored');
+    const truncated = truncateAgentRunRewindLedgerV1(makeLedger(3), 2)!;
+    expect(await store.setRewindLedger('run-1', truncated)).toEqual({ status: 'updated' });
+    let listed = await store.list();
+    if (listed.status !== 'listed') throw new Error('expected listed');
+    expect(listed.entries[0]!.rewind).toEqual(truncated);
+    expect(listed.entries[0]!.goalText).toBe(makeInput(1).goalText);
+    expect(listed.entries[0]!.receipt).toEqual(makeReceipt());
+
+    expect(await store.setRewindLedger('run-1', null)).toEqual({ status: 'updated' });
+    listed = await store.list();
+    if (listed.status !== 'listed') throw new Error('expected listed');
+    expect(listed.entries[0]!.rewind).toBeUndefined();
+
+    expect(await store.setRewindLedger('run-404', truncated)).toEqual({ status: 'missing' });
+    expect(await store.setRewindLedger('not a valid id', truncated)).toEqual({ status: 'missing' });
+    const invalid = await store.setRewindLedger('run-1', {
+      version: 'nope',
+    } as unknown as AgentRunRewindLedgerV1);
+    expect(invalid.status).toBe('invalid');
+  });
+
+  it('never rewrites a row it could not already read', async () => {
+    expect((await store.append(makeInput(1))).status).toBe('stored');
+    await putRawRow(factory, { id: 'run-9', schemaVersion: 1, endedAt: 9 });
+    const result = await store.setRewindLedger('run-9', makeLedger(1));
+    expect(result).toEqual({ status: 'invalid', reason: 'stored entry is undecodable' });
+  });
+
+  it('surfaces an unavailable database instead of throwing', async () => {
+    const throwing = new AgentRunHistoryStore({
+      openDatabase: () => {
+        throw new Error('open exploded');
+      },
+    });
+    expect(await throwing.setRewindLedger('run-1', makeLedger(1))).toEqual({
+      status: 'unavailable',
+      reason: 'open exploded',
+    });
   });
 });

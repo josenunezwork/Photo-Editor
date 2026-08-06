@@ -18,6 +18,16 @@
  * - **deletable** — `deleteEntry` and `clearAll` remove it permanently, and
  *   LRU eviction removes it automatically once the cap is reached.
  *
+ * ## Optional checkpoint rewind ledger (IMP18 lane D)
+ * A row may additionally carry a bounded `rewind` ledger so a finished run's
+ * step-level rewind offer survives the Automation panel being collapsed and the
+ * workspace unmounted. It is **optional** in the exact-record sense: rows
+ * written before that lane carry seven own names and decode unchanged, and
+ * `AGENT_RUN_HISTORY_DB_VERSION` stays at 1. The ledger holds no goal text,
+ * pixels, paths, command labels, or provider output — see
+ * `agentRunRewindLedger.ts`. A row whose `rewind` field cannot be proven reads
+ * as corrupt rather than being repaired by dropping the field.
+ *
  * ## Fail-closed behavior
  * History being unavailable is never a run failure: open/upgrade errors,
  * blocked upgrades, and timeouts surface as `{ status: 'unavailable' }`
@@ -41,6 +51,10 @@ import {
   safeAgentRunGoalTextV1,
 } from './agentRunProtocol';
 import type { AgentRunReceiptV1 } from './agentRunReceipt';
+import {
+  parseAgentRunRewindLedgerV1,
+  type AgentRunRewindLedgerV1,
+} from './agentRunRewindLedger';
 import {
   parseAgentRunTelemetrySummaryV1,
   type AgentRunTelemetrySummaryV1,
@@ -88,6 +102,16 @@ export interface AgentRunHistoryEntryV1 {
   /** LOCAL-ONLY user-authored goal text; see the module docs. May be empty. */
   readonly goalText: string;
   readonly telemetry: AgentRunTelemetrySummaryV1;
+  /**
+   * OPTIONAL (IMP18 lane D) — the run's persisted checkpoint rewind ledger.
+   * Absent on every row written before that lane, and absent whenever the run
+   * had no provable checkpoints; such rows decode unchanged and simply offer no
+   * rewind. It holds only bounded local identity (a page-session nonce, a
+   * document id, an integer generation, and per checkpoint an action id, a
+   * closed-vocabulary tool name, two revision integers, and a minted command
+   * id) — `agentRunRewindLedger.ts` owns the codec and its privacy argument.
+   */
+  readonly rewind?: AgentRunRewindLedgerV1;
 }
 
 export interface AgentRunHistoryAppendInputV1 {
@@ -97,6 +121,8 @@ export interface AgentRunHistoryAppendInputV1 {
   readonly receipt: AgentRunReceiptV1;
   readonly goalText: string;
   readonly telemetry: AgentRunTelemetrySummaryV1;
+  /** Optional; an unparseable ledger is dropped rather than stored. */
+  readonly rewind?: AgentRunRewindLedgerV1;
 }
 
 export type AgentRunHistoryAppendResult =
@@ -118,6 +144,12 @@ export type AgentRunHistoryListResult =
       entries: readonly AgentRunHistoryEntryV1[];
       corruptCount: number;
     }
+  | { status: 'unavailable'; reason: string };
+
+export type AgentRunHistoryRewindUpdateResult =
+  | { status: 'updated' }
+  | { status: 'missing' }
+  | { status: 'invalid'; reason: string }
   | { status: 'unavailable'; reason: string };
 
 export type AgentRunHistoryDeleteResult =
@@ -203,6 +235,10 @@ function buildEntry(input: AgentRunHistoryAppendInputV1): EntryBuildResult {
   if (!telemetry) {
     return { ok: false, result: { status: 'invalid', reason: 'telemetry summary is invalid' } };
   }
+  // Conditionally spread: `{ ..., rewind: undefined }` would create an eighth
+  // own name whose value is `undefined`, which canonicalization and the
+  // exact-record reader must never have to reason about.
+  const rewind = input.rewind === undefined ? null : parseAgentRunRewindLedgerV1(input.rewind);
   const entry: AgentRunHistoryEntryV1 = {
     schemaVersion: 1,
     id: input.id,
@@ -211,6 +247,7 @@ function buildEntry(input: AgentRunHistoryAppendInputV1): EntryBuildResult {
     receipt: input.receipt,
     goalText: input.goalText,
     telemetry,
+    ...(rewind ? { rewind } : {}),
   };
   try {
     canonicalStableJson(entry, AGENT_RUN_HISTORY_ENTRY_CANONICAL_BUDGET);
@@ -241,6 +278,9 @@ function decodeStoredEntry(value: unknown): AgentRunHistoryEntryV1 | null {
         'goalText',
         'telemetry',
       ],
+      // Backward compatible by construction: rows written before IMP18 lane D
+      // carry seven own names and decode unchanged.
+      optional: ['rewind'],
     });
     if (!record || record.schemaVersion !== 1) return null;
     if (
@@ -255,6 +295,12 @@ function decodeStoredEntry(value: unknown): AgentRunHistoryEntryV1 | null {
     if (!looksLikeOpaqueReceipt(record.receipt)) return null;
     const telemetry = parseAgentRunTelemetrySummaryV1(record.telemetry);
     if (!telemetry) return null;
+    // A row that carries a `rewind` field it cannot prove was edited
+    // out-of-band; the whole row reads as corrupt rather than being repaired
+    // by dropping the field.
+    const hasRewind = Object.prototype.hasOwnProperty.call(record, 'rewind');
+    const rewind = hasRewind ? parseAgentRunRewindLedgerV1(record.rewind) : null;
+    if (hasRewind && !rewind) return null;
     const entry: AgentRunHistoryEntryV1 = {
       schemaVersion: 1,
       id: record.id as string,
@@ -263,6 +309,7 @@ function decodeStoredEntry(value: unknown): AgentRunHistoryEntryV1 | null {
       receipt: record.receipt,
       goalText: record.goalText as string,
       telemetry,
+      ...(rewind ? { rewind } : {}),
     };
     // Re-apply the byte bound on read so a row edited out-of-band cannot
     // smuggle unbounded data back into the UI.
@@ -387,6 +434,39 @@ export class AgentRunHistoryStore {
         }
         entries.sort(newestFirst);
         return { status: 'listed', entries, corruptCount } satisfies AgentRunHistoryListResult;
+      });
+    } catch (error) {
+      return { status: 'unavailable', reason: unavailableReason(error) };
+    }
+  }
+
+  /**
+   * Replaces (or removes, with `null`) one row's optional rewind ledger and
+   * nothing else — the narrow write a proven rewind needs so the remaining
+   * checkpoint prefix is what a later remount can offer.
+   *
+   * It grants nothing and presses nothing: the stored row is decoded first, so
+   * a row this store could not already read is never rewritten, and the
+   * replacement is re-decoded under the same byte bound before it is put back.
+   */
+  async setRewindLedger(
+    id: string,
+    rewind: AgentRunRewindLedgerV1 | null,
+  ): Promise<AgentRunHistoryRewindUpdateResult> {
+    if (typeof id !== 'string' || !ENTRY_ID.test(id)) return { status: 'missing' };
+    const parsed = rewind === null ? null : parseAgentRunRewindLedgerV1(rewind);
+    if (rewind !== null && !parsed) return { status: 'invalid', reason: 'rewind ledger is invalid' };
+    try {
+      return await this.transact('readwrite', async (store) => {
+        const existing = await requestResult(store.get(id));
+        if (existing === undefined) return { status: 'missing' } satisfies AgentRunHistoryRewindUpdateResult;
+        const decoded = decodeStoredEntry(existing);
+        if (!decoded) return { status: 'invalid', reason: 'stored entry is undecodable' } satisfies AgentRunHistoryRewindUpdateResult;
+        const { rewind: _dropped, ...rest } = decoded;
+        const next = decodeStoredEntry({ ...rest, ...(parsed ? { rewind: parsed } : {}) });
+        if (!next) return { status: 'invalid', reason: 'updated entry is not bounded plain data' } satisfies AgentRunHistoryRewindUpdateResult;
+        await requestResult(store.put(next));
+        return { status: 'updated' } satisfies AgentRunHistoryRewindUpdateResult;
       });
     } catch (error) {
       return { status: 'unavailable', reason: unavailableReason(error) };
