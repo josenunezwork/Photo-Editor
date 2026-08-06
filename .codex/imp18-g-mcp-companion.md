@@ -364,6 +364,48 @@ drift and any design deviations here as dated blockquotes.)*
 > nonce + same-origin gate, still 404'd by the live-eval fuse, and no existing route changes
 > position or behavior.
 
+> **2026-08-05 — D11. `mcpToolCatalog.ts` does not import the capability catalog.**
+> The spec asks for "description enrichment derived from manifest + capability catalog", but
+> `agentCapabilityCatalog.ts` transitively imports `@/engine/ops/registry` and
+> `@/engine/layerStylePresets`. This module is an `ssrLoadModule` target for the dev companion,
+> and dragging the engine registry into a Vite config-time module graph for the sake of a prose
+> count is a bad trade. Descriptions are derived from the manifest row (command name, effect
+> class, browser API signature); the capability catalog and `docs/CAPABILITY_MATRIX.md` are named
+> in the `instructions` text as where tier truth actually lives, which is the honest content
+> either way. No tier claim is made by the MCP layer.
+
+> **2026-08-05 — D12. `gimpshop-request-cancel` withdraws from `delivered`, not only `queued`.**
+> The spec's own phrase is "cancel only ever removes not-yet-run work". A delivered command has
+> been shown to the operator but not run, so it is still not-yet-run; refusing to withdraw it
+> would leave a mistaken submission un-retractable for the full 10-minute TTL the instant the
+> panel polled. Terminal states still refuse with `request-not-cancellable`. Removing work
+> remains the one always-safe direction — cancellation never stops a run in progress, because the
+> browser runs from its own textarea.
+
+> **2026-08-05 — D13. Only `docs/generated/mcp-tool-catalog.json` was generated, not the shared
+> artifact.** The spec says not to run `npm run automation:manifest` because the orchestrator
+> regenerates `docs/generated/*` once per merge (Lane E also writes there). Leaving the new file
+> absent, however, leaves `npm run automation:artifacts:check` red, which the lane brief forbids.
+> The new file was therefore minted by a one-off call to the same `mcpToolCatalogPayloadV1()` the
+> writer uses — mechanically identical output — while `gimpshop-automation-tools.json` was left
+> byte-untouched, so the orchestrator's single regeneration stays conflict-free.
+> `automation:artifacts:check`, `automation:check`, `docs:check`, `ui:contract:check`, and
+> `agent:parity:check` are all green as shipped.
+
+> **2026-08-05 — D14. The inbox snapshot is nested under a `snapshot` key.** Every existing
+> companion route answers with a `ready` flag in the envelope, but the browser's snapshot parser
+> refuses unknown fields by design. `GET /agent/inbox` therefore answers
+> `{ ready: true, snapshot: { entries, generatedAt } }` and the browser parses `body.snapshot`,
+> so the envelope convention and the fail-closed parser both stay intact.
+
+> **2026-08-05 — D15. The MCP gate is an independent copy of the loopback checks.**
+> `isLoopbackSocketAddress` / `isLoopbackHostHeader` live in `scripts/mcp-companion.ts` rather
+> than being imported from the plugin, which would make the plugin and its companion module
+> mutually importable from a Vite config context. The plugin's own helpers are untouched, and
+> `mcp-companion.test.ts` asserts the two implementations agree on every address they classify —
+> an independent gate on a security boundary is a feature, not duplication, as long as parity is
+> proven.
+
 > **2026-08-05 — D10. Verification posture.** `.codex/imp18-common.md` waives verification and
 > forbids vitest; the orchestrator's launch brief for this lane instead requires
 > `npx vitest run <the tests you wrote>` to be green. The later, lane-specific directive was
