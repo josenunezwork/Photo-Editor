@@ -58,6 +58,16 @@ export const LOCAL_AGENT_RUN_PROFILE = "agentic-reasoning-v1";
 /** Evaluation-only, identity-free canary selector. Never use a user or project identifier. */
 export const LOCAL_AGENT_LIVE_EVAL_SCENARIO_HEADER =
   "x-gimpshop-agent-eval-scenario";
+/**
+ * ADR 0013 Plan Mode arming. One content-free bit the browser sets only when
+ * the operator armed the toggle; the turn builder uses it to decide whether
+ * turn one may offer `gimpshop_propose_plan`. The deliberate copy of
+ * LOCAL_AGENT_PLAN_ARMED_HEADER
+ * (src/lib/automation/provider/agentCompanion.ts) — this module stays
+ * dependency-free from application code, exactly like the nonce header below.
+ * Anything but the literal "1" is un-armed.
+ */
+export const LOCAL_AGENT_PLAN_ARMED_HEADER = "x-gimpshop-agent-plan-armed";
 const LOCAL_AGENT_LIVE_EVAL_SCENARIOS = new Set([
   "opacity-42",
   "flip-horizontal",
@@ -1415,6 +1425,7 @@ async function agentRunModules(server: {
     disposeResponder: gemini.disposeGeminiNodeResponder as
       ((responder: (request: unknown) => Promise<unknown>) => void) | undefined,
     runTurn: agentTurn.runAgentProviderTurnV1 as (value: {
+      planArmed?: boolean;
       request: unknown;
       responder: (request: unknown) => Promise<unknown>;
       route: { model: string; profile: string };
@@ -2060,6 +2071,15 @@ export function localAiCompanionPlugin(
                     return providerResponse;
                   };
                   return agentModules.runTurn({
+                    // ADR 0013. The operator's Plan Mode arming gesture, read
+                    // from the request header and never from the body. It only
+                    // decides whether turn one may OFFER the plan function;
+                    // the browser re-checks the same gesture before any plan
+                    // review card exists, so a forged header grants nothing.
+                    planArmed:
+                      String(
+                        request.headers[LOCAL_AGENT_PLAN_ARMED_HEADER] ?? "",
+                      ) === "1",
                     request: body,
                     responder:
                       liveEvalScenario === null

@@ -373,6 +373,13 @@ export interface AgentProviderRouteV1 {
 
 export interface AgentProviderTurnOptionsV1 {
   readonly idFactory?: () => string;
+  /**
+   * ADR 0013. The operator's Plan Mode arming gesture for this run, carried as
+   * a local turn option beside `route` — deliberately NOT a field of
+   * `AgentTurnRequestV1`, so nothing about Plan Mode is ever serialized toward
+   * the provider or into the journal. Absent means un-armed.
+   */
+  readonly planArmed?: boolean;
   readonly request: unknown;
   readonly responder: (request: OpenAiResponsesRequest) => Promise<unknown>;
   readonly route: AgentProviderRouteV1;
@@ -593,40 +600,36 @@ function providerFamilyForPriorTool(tool: string): string {
 }
 
 /**
- * ADR 0013 §Arrival — **the plan declaration is deliberately never sent.**
+ * ADR 0013 §Arrival — the plan declaration rides exactly one turn.
  *
- * The spec binds two rules that cannot both hold at once here:
+ * Eligibility is the conjunction of three facts, and every one of them must be
+ * true or the declaration is absent:
  *
- * 1. The declaration and its instruction sentences may ride only the
- *    plan-eligible turn — turn 1 of a run *whose operator armed Plan Mode* —
- *    so that every other turn's outbound bytes are identical to what they were
- *    before ADR 0013.
- * 2. Nothing new may be added to a provider request or to a companion POST.
+ * 1. The operator armed Plan Mode for this run. That gesture lives in the
+ *    browser and reaches this module as the local `planArmed` turn option, so
+ *    an operator who never enables the feature sends byte-identical requests to
+ *    the pre-ADR-0013 tree on every turn of every run.
+ * 2. It is turn 1. A plan describes a run *before it changes anything*.
+ * 3. The journal is empty, so nothing has happened yet that the plan would be
+ *    describing after the fact.
  *
- * The arming gesture lives in the browser. The only channel from the browser to
- * this module is the companion POST body parsed by `parseAgentTurnRequestV1`,
- * which fails closed on any key outside its allowlist — so carrying the gesture
- * means adding a field to that POST, which rule 2 forbids outright.
- *
- * An earlier revision resolved this by approximating eligibility as "turn 1 of
- * *any* run". That approximation puts an extra declaration and two instruction
- * sentences on turn 1 of every run, armed or not, which breaks rule 1 for every
- * operator who never enables the feature, and lets an un-armed run burn a turn
- * on a plan that admission will always refuse.
- *
- * Rule 1 is binding, so the honest outcome is to decline the feature's outbound
- * half rather than approximate it: **no turn declares the plan function.** The
- * declaration below and the `planEligible` option are kept, unwired and
- * covered, because they are the exact shape a future round would enable once an
- * owner decides whether a `planArmed` boolean may join the local companion POST.
- * Enabling them is a one-line change at the single call site in
- * `runAgentProviderTurnV1` — and it must not happen before that decision.
+ * `planArmed` is compared with `=== true`: an absent, non-boolean, or truthy
+ * non-`true` value is un-armed, never armed. The gesture is a one-bit local
+ * signal — it never enters the provider request, the journal, a receipt, or the
+ * companion POST body, and it carries no authority of its own. Arming decides
+ * only whether the provider is *offered* a way to describe a plan; admission
+ * (`admitAgentRunPlanV1`) independently re-checks the same gesture, the first
+ * turn, and the zero-mutation precondition before any review card exists.
  */
+export function agentProviderTurnPlanEligibleV1(
+  request: Readonly<{ turn: number; journal: readonly unknown[] }>,
+  planArmed: boolean | undefined,
+): boolean {
+  return planArmed === true && request.turn === 1 && request.journal.length === 0;
+}
+
 export interface AgentProviderTurnDefinitionOptionsV1 {
-  /**
-   * When true, the plan declaration may be appended if the cap has room. No
-   * production call site passes this: see the note above.
-   */
+  /** When true, the plan declaration may be appended if the cap has room. */
   readonly planEligible?: boolean;
 }
 
@@ -737,9 +740,9 @@ function providerPreview(request: AgentTurnRequestV1) {
  * agent tool names are absent from the editor automation manifest, so it would
  * return the underscored spelling unchanged.
  *
- * Exported so the collapse grammar stays directly testable: the caller reaches
- * it only when the plan function was declared on this turn, and no turn
- * currently declares it (see `AgentProviderTurnDefinitionOptionsV1`).
+ * Exported so the collapse grammar stays directly testable in isolation. The
+ * production caller reaches it only when the plan function was actually
+ * declared on this turn (see `agentProviderTurnPlanEligibleV1`).
  */
 export function agentProviderPlanProposalFromArgumentsV1(callArguments: unknown): AgentProposalV1 | null {
   const args = plainRecord(callArguments);
@@ -820,16 +823,22 @@ export async function runAgentProviderTurnV1(options: AgentProviderTurnOptionsV1
   if (options.route.profile !== AGENT_RUN_PROFILE || typeof options.route.model !== 'string' || options.route.model.trim().length === 0 || options.route.model.length > 100) {
     throw new AgentProviderTurnError('Agent Run route metadata is invalid.');
   }
-  // ADR 0013: no `planEligible` is passed, so the plan declaration rides no
-  // turn at all — see the note on `AgentProviderTurnDefinitionOptionsV1`. This
-  // call is byte-identical to what it was before ADR 0013.
+  // ADR 0013: the plan declaration rides only turn 1 of a run the operator
+  // armed. An un-armed run passes `planEligible: false`, which takes the
+  // identical early return the no-options call took before ADR 0013, so its
+  // definition list is byte-identical to the pre-ADR tree on every turn.
+  const planEligible = agentProviderTurnPlanEligibleV1(
+    { journal: request.journal, turn: request.turn },
+    options.planArmed,
+  );
   const definitions = agentProviderTurnToolDefinitionsForGoalV1(
     request.goal,
     request.journal.map((entry) => entry.tool),
+    { planEligible },
   );
   // ADR 0013: the plan instructions ride the declaration, never the request.
   // Every turn whose definition list has no plan declaration sends exactly the
-  // instruction bytes it sent before ADR 0013 — today that is every turn.
+  // instruction bytes it sent before ADR 0013.
   const planDeclared = definitions.some(
     (definition) => definition.name === automationApiSafeToolName(AGENT_PLAN_PROPOSAL_TOOL_V1),
   );

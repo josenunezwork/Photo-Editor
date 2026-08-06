@@ -2540,6 +2540,13 @@ export function AgentRunWorkspace({
           try {
             response = await requestAgentCompanionTurn(parsedOutgoingRequest, {
               signal: controller.signal,
+              // ADR 0013 Plan Mode arming. The operator's toggle is the only
+              // thing that can set this, it rides a local header rather than
+              // the request body, and it grants nothing on its own: it decides
+              // only whether turn one is OFFERED the plan function. Admission
+              // below re-checks the same gesture, the first turn, and the
+              // zero-mutation precondition before any review card exists.
+              planArmed: planModeArmedRef.current === true,
               // ADR 0009 stream subscription. Stages map to closed local
               // copy; intent deltas are model-authored display text that
               // renders only in the labeled "Agent says" block. A malformed

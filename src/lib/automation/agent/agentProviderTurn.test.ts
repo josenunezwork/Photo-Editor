@@ -8,6 +8,7 @@ import {
   MAX_AGENT_PROVIDER_TOOL_DECLARATIONS_V1,
   agentProviderSystemInstructionsV1,
   agentProviderPlanProposalFromArgumentsV1,
+  agentProviderTurnPlanEligibleV1,
   agentProviderTurnPlanToolDefinitionV1,
   agentProviderTurnToolDefinitionsV1,
   agentProviderTurnToolDefinitionsForGoalV1,
@@ -739,33 +740,124 @@ describe('agent provider turn v1 — ADR 0013 plan declaration', () => {
     expect(withPlan.length).toBeGreaterThan(AGENT_PROVIDER_SYSTEM_INSTRUCTIONS.length);
   });
 
-  // IMP18 lane C review fix. The operator's Plan Mode gesture has no wire into
-  // this module, and the round contract forbids adding one (nothing new may
-  // join a provider request or a companion POST). Approximating eligibility as
-  // "turn 1 of any run" put the extra declaration and its two instruction
-  // sentences on turn 1 of EVERY run, armed or not. The byte-identical rule
-  // wins, so the declaration now rides no turn at all.
-  it('declares the plan function on NO turn, and sends no plan instruction bytes', async () => {
-    for (const overrides of [
-      {},
-      { request: { ...request, turn: 2, journal: [journalEntry] } },
-      { request: { ...request, goal: 'Brighten the photo and add a little contrast.' } },
-    ]) {
-      const seen: OpenAiResponsesRequest[] = [];
-      await run(call('gimpshop_get_status'), {
-        ...overrides,
-        responder: async (providerRequest) => { seen.push(structuredClone(providerRequest)); return call('gimpshop_get_status'); },
-      });
-      expect((seen[0]?.tools ?? []).map((tool) => tool.name)).not.toContain(PLAN_FUNCTION);
-      expect(JSON.stringify(seen[0]?.tools ?? [])).not.toContain('propose_plan');
-      expect(String(seen[0]?.instructions ?? '')).toBe(AGENT_PROVIDER_SYSTEM_INSTRUCTIONS);
+  // The operator's Plan Mode gesture is the FIRST conjunct of eligibility, so
+  // a run nobody armed can never reach the declaration however its turn and
+  // journal look. Anything but a literal `true` is un-armed.
+  it('derives eligibility from the arming gesture and the first turn together', () => {
+    expect(agentProviderTurnPlanEligibleV1({ turn: 1, journal: [] }, true)).toBe(true);
+    expect(agentProviderTurnPlanEligibleV1({ turn: 1, journal: [] }, false)).toBe(false);
+    expect(agentProviderTurnPlanEligibleV1({ turn: 1, journal: [] }, undefined)).toBe(false);
+    expect(agentProviderTurnPlanEligibleV1({ turn: 2, journal: [] }, true)).toBe(false);
+    expect(agentProviderTurnPlanEligibleV1({ turn: 1, journal: [journalEntry] }, true)).toBe(false);
+    // A truthy non-boolean is a malformed gesture, never an armed one.
+    expect(agentProviderTurnPlanEligibleV1({ turn: 1, journal: [] }, '1' as unknown as boolean)).toBe(false);
+    expect(agentProviderTurnPlanEligibleV1({ turn: 1, journal: [] }, 1 as unknown as boolean)).toBe(false);
+  });
+
+  // THE binding rule of this lane: a run the operator did not arm sends the
+  // pre-ADR-0013 request. This asserts the whole outbound shape — declaration
+  // list, count, order, and instruction bytes — against the untouched
+  // selector and the untouched instruction constant, not just the absence of
+  // one name.
+  it('sends the pre-ADR-0013 request on every turn of an un-armed run', async () => {
+    const cases = [
+      { priorTools: [] as readonly string[], request },
+      { priorTools: ['none'] as readonly string[], request: { ...request, turn: 2, journal: [journalEntry] } },
+      { priorTools: [] as readonly string[], request: { ...request, goal: 'Brighten the photo and add a little contrast.' } },
+      {
+        priorTools: ['none', 'gimpshop.manage_effect'] as readonly string[],
+        request: { ...request, turn: 4, journal: [journalEntry, mutationEntry] },
+      },
+    ];
+    for (const testCase of cases) {
+      for (const planArmed of [undefined, false] as const) {
+        const seen: OpenAiResponsesRequest[] = [];
+        await run(call('gimpshop_get_status'), {
+          planArmed,
+          request: testCase.request,
+          responder: async (providerRequest) => { seen.push(structuredClone(providerRequest)); return call('gimpshop_get_status'); },
+        });
+        expect(seen[0]?.tools).toEqual(
+          agentProviderTurnToolDefinitionsForGoalV1(testCase.request.goal, testCase.priorTools),
+        );
+        expect((seen[0]?.tools ?? []).map((tool) => tool.name)).not.toContain(PLAN_FUNCTION);
+        expect(JSON.stringify(seen[0]?.tools ?? [])).not.toContain('propose_plan');
+        expect(seen[0]?.instructions).toBe(AGENT_PROVIDER_SYSTEM_INSTRUCTIONS);
+      }
     }
   });
 
-  // IMP18 lane C review fix. A returned call name was previously matched on its
-  // own, so `propose_plan` collapsed into a plan proposal on any turn — even
-  // turn 4 of a run that had already mutated the document twice.
-  it('refuses a propose_plan call on every turn, because no turn declares it', async () => {
+  it('declares exactly the plan function and its instructions on turn one of an armed run', async () => {
+    const seen: OpenAiResponsesRequest[] = [];
+    await run(call('gimpshop_get_status'), {
+      planArmed: true,
+      responder: async (providerRequest) => { seen.push(structuredClone(providerRequest)); return call('gimpshop_get_status'); },
+    });
+    const baseline = agentProviderTurnToolDefinitionsForGoalV1(request.goal, []);
+    // Appended into spare capacity only: the un-armed selection is a
+    // byte-identical prefix, and exactly one declaration joins it.
+    expect(seen[0]?.tools).toEqual([...baseline, agentProviderTurnPlanToolDefinitionV1()]);
+    expect(seen[0]?.instructions).toBe(agentProviderSystemInstructionsV1(true));
+    expect(String(seen[0]?.instructions ?? '')).toContain('propose_plan');
+  });
+
+  it('declares nothing after turn one, even while Plan Mode stays armed', async () => {
+    const cases = [
+      { priorTools: ['none'] as readonly string[], request: { ...request, turn: 2, journal: [journalEntry] } },
+      {
+        priorTools: ['none', 'gimpshop.manage_effect'] as readonly string[],
+        request: { ...request, turn: 4, journal: [journalEntry, mutationEntry] },
+      },
+    ];
+    for (const testCase of cases) {
+      const seen: OpenAiResponsesRequest[] = [];
+      await run(call('gimpshop_get_status'), {
+        planArmed: true,
+        request: testCase.request,
+        responder: async (providerRequest) => { seen.push(structuredClone(providerRequest)); return call('gimpshop_get_status'); },
+      });
+      expect(seen[0]?.tools).toEqual(
+        agentProviderTurnToolDefinitionsForGoalV1(testCase.request.goal, testCase.priorTools),
+      );
+      expect(seen[0]?.instructions).toBe(AGENT_PROVIDER_SYSTEM_INSTRUCTIONS);
+    }
+  });
+
+  // Reachability, asserted rather than assumed: an armed first turn actually
+  // produces the sixth proposal kind, so the plan subsystem behind it is live
+  // code and not a dead branch.
+  it('reaches the sixth proposal kind through an armed first turn', async () => {
+    const result = await run(call(PLAN_FUNCTION, {
+      steps: [
+        { targetKind: 'none', tool: 'gimpshop_inspect_image' },
+        { targetKind: 'active-layer', tool: 'gimpshop_manage_effect' },
+      ],
+    }), { planArmed: true });
+    expect(result.proposal).toEqual({
+      kind: 'plan-proposal',
+      steps: [
+        { targetKind: 'none', tool: 'gimpshop.inspect_image' },
+        { targetKind: 'active-layer', tool: 'gimpshop.manage_effect' },
+      ],
+    });
+  });
+
+  it('splits narration out of a plan call and keeps it display-only', async () => {
+    const result = await run(call(PLAN_FUNCTION, {
+      intent: 'Measure first, then soften the layer.',
+      steps: [
+        { targetKind: 'none', tool: 'gimpshop_inspect_image' },
+        { targetKind: 'active-layer', tool: 'gimpshop_manage_effect' },
+      ],
+    }), { planArmed: true });
+    expect(result.intent).toBe('Measure first, then soften the layer.');
+    expect(JSON.stringify(result.proposal)).not.toContain('Measure first');
+  });
+
+  // A returned call name is not by itself a proposal: `propose_plan` collapses
+  // only on a turn that actually declared it, so it can never arrive on turn 4
+  // of a run that has already mutated the document twice.
+  it('refuses a propose_plan call on any turn that did not declare it', async () => {
     const planCall = call(PLAN_FUNCTION, {
       steps: [
         { targetKind: 'none', tool: 'gimpshop_inspect_image' },
@@ -775,10 +867,27 @@ describe('agent provider turn v1 — ADR 0013 plan declaration', () => {
     const midRun = { ...request, turn: 4, journal: [journalEntry, mutationEntry] };
     // Positive control: this mid-run request is well formed, so a rejection
     // below is about the undeclared plan call and not about the fixture.
-    expect((await run(call('gimpshop_get_status'), { request: midRun })).proposal)
+    expect((await run(call('gimpshop_get_status'), { planArmed: true, request: midRun })).proposal)
       .toEqual({ kind: 'tool-call', tool: 'gimpshop.get_status', args: {} });
     await expect(run(planCall)).rejects.toBeInstanceOf(AgentProviderTurnError);
-    await expect(run(planCall, { request: midRun })).rejects.toBeInstanceOf(AgentProviderTurnError);
+    await expect(run(planCall, { planArmed: false })).rejects.toBeInstanceOf(AgentProviderTurnError);
+    await expect(run(planCall, { planArmed: true, request: midRun })).rejects.toBeInstanceOf(AgentProviderTurnError);
+  });
+
+  it('refuses an armed plan call that carries authority or an ineligible tool', async () => {
+    await expect(run(call(PLAN_FUNCTION, {
+      confirmed: true,
+      steps: [
+        { targetKind: 'none', tool: 'gimpshop_inspect_image' },
+        { targetKind: 'active-layer', tool: 'gimpshop_manage_effect' },
+      ],
+    }), { planArmed: true })).rejects.toBeInstanceOf(AgentProviderTurnError);
+    await expect(run(call(PLAN_FUNCTION, {
+      steps: [
+        { targetKind: 'document', tool: 'gimpshop_manage_selection' },
+        { targetKind: 'active-layer', tool: 'gimpshop_manage_effect' },
+      ],
+    }), { planArmed: true })).rejects.toBeInstanceOf(AgentProviderTurnError);
   });
 
   it('collapses a plan call into the sixth proposal kind when one is declared', () => {

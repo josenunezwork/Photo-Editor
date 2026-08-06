@@ -24,6 +24,20 @@ import { GEMINI_AGENT_RUN_MODEL } from './providerDefaults';
 export const LOCAL_AGENT_COMPANION_STATUS_PATH = '/__gimpshop/local-ai/agent/status';
 export const LOCAL_AGENT_COMPANION_TURN_PATH = '/__gimpshop/local-ai/agent/turn';
 
+/**
+ * ADR 0013. The operator's Plan Mode arming gesture, carried as a single
+ * request header rather than a request field — the same shape
+ * `x-gimpshop-agent-eval-scenario` already uses to hand the local companion a
+ * turn-local, content-free selector.
+ *
+ * It is one bit, it names nothing, and it is consumed entirely by the local
+ * companion: the turn builder uses it to decide whether turn 1 may *offer* the
+ * plan function, and it is never placed in the request body, the journal, a
+ * receipt, or anything the provider sees. An un-armed turn omits the header
+ * outright, so its POST is byte-identical to the pre-ADR-0013 tree.
+ */
+export const LOCAL_AGENT_PLAN_ARMED_HEADER = 'x-gimpshop-agent-plan-armed';
+
 export const LOCAL_AGENT_COMPANION_MODEL = GEMINI_AGENT_RUN_MODEL;
 const STATUS_TIMEOUT_MS = 4_000;
 const TURN_TIMEOUT_MS = 45_000;
@@ -446,6 +460,8 @@ export async function requestAgentCompanionTurn(requestValue: unknown | AgentTur
   fetcher?: typeof fetch;
   locationRef?: Pick<Location, 'origin'>;
   onStreamEvent?: AgentCompanionStreamListener;
+  /** ADR 0013 Plan Mode arming. Anything but `true` is un-armed. */
+  planArmed?: boolean;
   signal?: AbortSignal;
   timeoutMs?: number;
 } = {}): Promise<AgentTurnResponseV1> {
@@ -469,7 +485,14 @@ export async function requestAgentCompanionTurn(requestValue: unknown | AgentTur
       body: serializeAgentCompanionRequest(request), credentials: 'same-origin',
       // The established companion idiom advertises exactly one streamed media
       // type; a companion that does not stream ignores it and replies JSON.
-      headers: { Accept: streamingRequested ? 'application/x-ndjson' : 'application/json', 'Content-Type': 'application/json', [LOCAL_AI_COMPANION_NONCE_HEADER]: nonce },
+      // ADR 0013: the arming header exists only on an armed turn. An un-armed
+      // turn's header set is exactly what it was before Plan Mode existed.
+      headers: {
+        Accept: streamingRequested ? 'application/x-ndjson' : 'application/json',
+        'Content-Type': 'application/json',
+        [LOCAL_AI_COMPANION_NONCE_HEADER]: nonce,
+        ...(options.planArmed === true ? { [LOCAL_AGENT_PLAN_ARMED_HEADER]: '1' } : {}),
+      },
       method: 'POST',
     }, options.timeoutMs ?? TURN_TIMEOUT_MS, options.signal, async (wire, signal): Promise<AgentTurnWire> => {
       if (streamingRequested && wire.ok && NDJSON_CONTENT_TYPE.test(wire.headers.get('content-type') ?? '')) {

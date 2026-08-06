@@ -225,62 +225,77 @@ per mutation step because the post-mutation visual-evidence invariant will
 demand one. On a fresh run that caps a plan at **three** mutation steps
 (3 + 3 = 6 ≤ 7), which is the intended bound.
 
-### Arrival: the plan declaration is never sent, and why
+### Arrival: the declaration rides one armed turn, and how the gesture gets there
 
 `gimpshop.propose_plan` (API-safe `gimpshop_propose_plan`) is defined with a
 fully closed schema whose `tool` enum is *derived* from the plan-eligible six,
-so a catalog change cannot silently widen it. It is **not declared on any turn**.
+so a catalog change cannot silently widen it. It is declared on **exactly one
+turn**: turn 1 of a run whose operator armed Plan Mode.
 
-**The open question this ADR had to answer:** the spec assumed the declaration
-could be limited to "turn 1 of a run whose operator armed Plan Mode". It cannot
-be. The declaration set is chosen entirely server-side —
-`runAgentProviderTurnV1` calls
-`agentProviderTurnToolDefinitionsForGoalV1(request.goal, request.journal.map(…))`
-and its only inputs are the goal and journal tool names.
-`AgentProviderTurnOptionsV1` has no flag slot, and `parseAgentTurnRequestV1`'s
-exact allowed-key list (`agentRunProtocol.ts:517`) fails closed on any added
-request field. The alternative — a companion request header, precedent
-`LOCAL_AGENT_LIVE_EVAL_SCENARIO_HEADER` — is a **new addition to a companion
-POST**, which the round's outbound rule forbids outright.
+Eligibility is `agentProviderTurnPlanEligibleV1`, a three-term conjunction, and
+every term must hold:
 
-So there is no wire for the operator's arming gesture, and two binding rules
-collide:
+1. `planArmed === true` — the operator's gesture. Strict identity, so an absent,
+   non-boolean, or truthy-but-not-`true` value is un-armed.
+2. `request.turn === 1` — a plan describes a run *before it changes anything*.
+3. `request.journal.length === 0` — nothing has happened for the plan to be
+   describing after the fact.
 
-1. Declare the plan function only on the plan-eligible turn, so every other
-   turn's outbound bytes are identical to before this ADR.
-2. Add nothing to a provider request or a companion POST.
+**How the gesture reaches the turn builder.** The declaration set is chosen
+inside `runAgentProviderTurnV1`, which runs in the local companion, while the
+toggle lives in the browser. Two channels were available:
 
-An earlier revision of this lane resolved the collision by approximating
-eligibility as `request.turn === 1 && request.journal.length === 0` — turn 1 of
-*any* run. That was the wrong trade, and it is reverted:
+- A field on `AgentTurnRequestV1`. **Rejected.** The request body is what gets
+  serialized toward the provider, `parseAgentTurnRequestV1`'s exact allowed-key
+  list fails closed on an added key, and this lane's own constraint says the
+  request gains no field. Plan state must never be outbound content.
+- A local request header on the companion POST, the shape
+  `LOCAL_AGENT_LIVE_EVAL_SCENARIO_HEADER` already uses to hand the local
+  companion a turn-local, content-free selector. **Chosen.**
 
-- It breaks rule 1 for every operator who never enables the feature. Turn 1 of
-  every run gained one declaration and two instruction sentences.
-- It let an un-armed run spend a turn on a plan that admission will always
-  refuse with `plan-not-armed`, leaving the operator a status line about a
-  feature they never turned on and a rejected proposal in turn 2's context.
+So `LOCAL_AGENT_PLAN_ARMED_HEADER` (`x-gimpshop-agent-plan-armed`) carries one
+bit, set only when the operator armed the toggle, present only on an armed turn,
+and read only by the local companion's turn route, which passes it to
+`runAgentProviderTurnV1` as the `planArmed` **option** — beside `route`, not
+inside `request`. It names nothing, is never serialized into the request body,
+the journal, a receipt, or anything the provider sees, and it is dropped the
+moment the turn ends.
 
-Rule 1 is binding, so **the honest resolution is to decline the feature's
-outbound half rather than approximate it.** `runAgentProviderTurnV1` passes no
-`planEligible` option, `agentProviderSystemInstructionsV1(planDeclared)` is
-therefore always called with `false`, and **every turn of every run sends
-byte-identical tools and instructions to what it sent before this ADR.** The
-declaration builder and the `planEligible` option remain, unwired and covered by
-unit tests, because they are the exact shape a future round would enable — but
-enabling them is an owner decision about whether a `planArmed` boolean may join
-the local companion POST, and it must not be taken silently in code.
+**What the byte-identity rule now guarantees.** An un-armed run — every run of
+every operator who never enables the feature — sends the pre-ADR-0013 request on
+**every** turn: the same declarations in the same order, the same count, and
+`AGENT_PROVIDER_SYSTEM_INSTRUCTIONS` byte for byte. So does an armed run on
+every turn after the first. `agentProviderTurn.test.ts` asserts that shape
+against the untouched selector and the untouched instruction constant rather
+than merely checking that one name is absent, and
+`agentCompanion.test.ts` asserts that an un-armed POST's header set and body are
+identical to the pre-Plan-Mode POST.
 
-**What this costs, stated rather than hidden:** the provider path of Plan Mode
-is inert. No provider will emit `gimpshop_propose_plan` because no request
-offers it, and a model that emits it anyway is refused — the collapse checks
-that the call was actually declared on this turn, so a call name alone can never
-become a proposal. Everything else in this ADR — the sixth proposal kind, the
-closed parse, admission, the drift matcher, the review card, the composition
-order — is implemented, tested, and reachable the moment an arming wire exists
-or a provider-free planner emits a plan through the same object.
+On the one armed first turn, the declaration is appended **only into spare
+capacity** under the 14-declaration cap: the un-armed selection is computed
+first, unchanged, and is a byte-identical prefix of the armed one. Nothing is
+removed, reordered, or crowded out, and a goal that already fills all fourteen
+slots simply gets no plan declaration.
 
-The operator's **Plan Mode** toggle therefore still gates *acceptance*: with it
-off, a plan is refused with `plan-not-armed` before any review surface exists.
+**The gesture grants nothing.** Arming decides only whether the provider is
+*offered* a way to describe a plan. Admission (`admitAgentRunPlanV1`)
+independently re-checks the same gesture from browser state, the first turn, and
+the zero-mutation precondition before any review card exists, so a forged header
+buys a provider one refused proposal and nothing else. And a `propose_plan` call
+returned on a turn that did not declare it never collapses into a plan at all:
+the collapse checks the declaration, so a call name alone can never become a
+proposal.
+
+**An earlier revision of this lane got this wrong twice, recorded here so it is
+not re-litigated.** It first approximated eligibility as
+`request.turn === 1 && request.journal.length === 0` — turn 1 of *any* run —
+which put an extra declaration and two instruction sentences on runs whose
+operator never enabled the feature, and let an un-armed run spend a turn on a
+plan admission would always refuse with `plan-not-armed`. The remediation then
+removed the declaration from every turn, which held the byte-identity rule but
+left the whole plan subsystem unreachable while the toggle still promised the
+operator a plan. Neither was shippable. The header is the wire that makes the
+narrow, correct version of rule 1 true.
 
 ### The instruction sentences are conditional on the declaration
 
@@ -294,13 +309,16 @@ So the constant is left byte-unchanged and still exported, and the run calls
 `agentProviderSystemInstructionsV1(planDeclared)`, which appends two fixed
 sentences **exactly when the plan declaration is present in this request's
 definition list**. The rule is coupling, not coincidence: the instructions teach
-a call iff the call exists. Because §Arrival declares the call on no turn,
-`planDeclared` is always `false` today and the appended sentences are never
-sent; the coupling is what makes that guarantee structural rather than
-incidental.
+a call iff the call exists, so a turn without the declaration cannot send a plan
+sentence even by accident.
 
-The result is that this lane makes **no outbound addition at all**: not one byte
-of any provider request or companion POST differs from the pre-ADR tree.
+The two sentences are fixed bytes — identical for every user, document, goal,
+and run — and contain no local state. They are the **only** outbound addition
+this lane makes, and they ride the single armed first turn along with the single
+declaration they teach. Every other turn of every run, and every turn of every
+un-armed run, is byte-identical to the pre-ADR tree. The companion POST gains
+one local header on an armed turn and nothing else: no body field, and nothing
+that reaches the provider.
 
 ### The plan carries no free text, and no narration
 
@@ -369,22 +387,27 @@ and ADR 0014's tighten-only policy are all unchanged in behaviour. ADR 0014's
 call-site monotonicity sentence is amended as stated above; its evaluator, its
 return type, its storage, and its receipt posture are untouched.
 
-Every run behaves exactly as before on the wire: no turn of any run declares the
-plan function, and no turn's instruction bytes changed, armed or not (§Arrival).
-The `AGENT_TOOL_NAMES` list is unchanged at 16, so the provider-visible journal
-tool enum does not grow; the plan function follows the `gimpshop.select_rect`
-precedent of not being a browser-executable tool.
+An un-armed run behaves exactly as before on the wire: no turn declares the plan
+function, no turn's instruction bytes changed, and the companion POST carries no
+extra header. An armed run differs on exactly one turn — its first — by one
+declaration and two fixed sentences (§Arrival). The `AGENT_TOOL_NAMES` list is
+unchanged at 16, so the provider-visible journal tool enum does not grow; the
+plan function follows the `gimpshop.select_rect` precedent of not being a
+browser-executable tool.
 
 ## Rollback
 
-The outbound half is already rolled back by construction: no call site passes
-`planEligible`, so `gimpshop.propose_plan` is declared on no turn (§Arrival). To
-roll back the browser half as well, remove the Plan Mode toggle. `admitAgentRunPlanV1`
-then refuses every plan with `plan-not-armed`, the plan evaluation returns
-`plan-inactive` for every proposal, the composed deferral term collapses back to
-the ADR 0010 disjunct alone, and the harness is behaviourally identical to the
-pre-ADR tree. Nothing durable was written, so rollback has no migration and no
-data to clean up.
+Rollback is the toggle. With Plan Mode off — its default, and the state of every
+operator who never touches it — `planArmed` is `false`, the arming header is
+absent, `gimpshop.propose_plan` is declared on no turn, no plan instruction byte
+is sent, `admitAgentRunPlanV1` refuses every plan with `plan-not-armed`, the plan
+evaluation returns `plan-inactive` for every proposal, and the composed deferral
+term collapses back to the ADR 0010 disjunct alone. That is already the
+behaviour of the pre-ADR tree, reached without a code change.
+
+To roll the feature back permanently, remove the toggle and the `planArmed`
+option; nothing durable was written, so there is no migration and no data to
+clean up.
 
 ## Evidence
 
@@ -398,24 +421,35 @@ mutation steps fit a fresh run, four do not); the matcher's match / advance /
 complete / interleave / drift / teardown transitions; expiry and scope mismatch
 under an injected clock; admission refusing a plan that arrives after turn 1 or
 after a mutation has landed; the budget arithmetic failing closed on any count
-that is not a non-negative safe integer; the plan declaration appearing on no
-turn of any run and the instruction bytes being byte-identical on every turn; a
-`propose_plan` call being refused on every turn because no turn declares it,
-including mid-run after two journalled mutations; the collapse grammar itself,
-exercised directly; the plan-outcome status copy being real prose rather than
-the humanized code; and the card rendering no provider narration.
+that is not a non-negative safe integer; the eligibility conjunction, including
+truthy-but-not-`true` arming values; an un-armed run's whole request shape —
+declaration list, order, count, and instruction bytes — matching the untouched
+selector and instruction constant on turn 1, turn 2, and turn 4; an armed first
+turn declaring exactly the plan function plus its two sentences, appended after
+a byte-identical prefix; an armed run declaring nothing after turn 1; a
+`propose_plan` call being refused on any turn that did not declare it, including
+mid-run after two journalled mutations; the arming gesture riding a header with
+an identical POST body either way; the companion route threading that header end
+to end through the real turn module; a full reachability walk from an armed
+first turn through collapse, admission, approval, and a deferred matching step;
+narration splitting out of an armed plan call and staying display-only; the
+collapse grammar itself, exercised directly; the plan-outcome status copy being
+real prose rather than the humanized code; and the card rendering no provider
+narration.
 
 ### Evidence Limitations
 
-**The tests described above ship UNRUN.** IMP18 was executed under an explicit
-owner directive waiving suite verification: lanes write their tests, run only
-`npm run typecheck`, and the owner runs vitest, Playwright, and the builds after
-the round closes. Nothing in this document is runtime execution evidence, and
-the coverage list above is a description of what was written, not a report of
-what has passed.
+The lane's original commits shipped their tests UNRUN, under an explicit owner
+directive waiving suite verification for IMP18. The arming-wire pass that
+followed **did** run them: `npx tsc --noEmit`, the three plan suites, the
+`src/lib/automation/agent` and `src/ui/automation` suites, the companion-boundary
+suite, and the Vite companion-plugin suite all pass. Playwright and the
+production build remain unrun in this lane, so no browser-level or bundle-level
+claim is made here.
 
 This ADR makes no claim about provider quality: whether a given model produces
 useful plans, or stays on an approved plan, is unmeasured. It makes no claim
 about hostile-input coverage beyond the parsers' closed grammars. The
-"static and content-free" characterization of the two outbound additions is an
-argument recorded for owner review, not a settled ruling.
+"static and content-free" characterization of the outbound additions — one
+declaration, two fixed sentences, one local header, all on an armed turn only —
+is an argument recorded for owner review, not a settled ruling.
