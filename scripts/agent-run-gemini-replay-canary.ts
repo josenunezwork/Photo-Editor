@@ -17,8 +17,9 @@ import {
   type OpenAiResponsesRequest,
 } from '../src/lib/automation/provider/responsesProtocol';
 import { createProviderDeadline } from './provider-deadline';
+import { GEMINI_AGENT_RUN_MODEL } from '../src/lib/automation/provider/providerDefaults';
 
-const MODEL = 'gemini-3.6-flash';
+const MODEL = GEMINI_AGENT_RUN_MODEL;
 const EXACT_FLAGS = new Set(['--live', '--allow-remote-content', '--max-provider-requests=3']);
 const STATUS_TOOL = 'gimpshop_get_status';
 const VALIDATE_TOOL = 'gimpshop_validate_replay_canary';

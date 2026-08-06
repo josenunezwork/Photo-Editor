@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { runAgentProviderTurnV1 } from '../src/lib/automation/agent/agentProviderTurn';
 import { AGENT_RUN_PROFILE, AGENT_RUN_PROTOCOL_VERSION, type AgentTurnResponseV1 } from '../src/lib/automation/agent/agentRunProtocol';
 import { disposeGeminiNodeResponder, geminiNodeResponder, resolveGeminiApiKey } from '../src/lib/automation/provider/geminiNodeTransport';
+import { GEMINI_AGENT_RUN_MODEL } from '../src/lib/automation/provider/providerDefaults';
 import { createProviderDeadline } from './provider-deadline';
 
 const HASH = 'a'.repeat(64);
@@ -140,7 +141,7 @@ export async function main(
     const result = await deadline.race(dependencies.runTurn({
       request,
       responder: responder as Responder,
-      route: { model: 'gemini-3.6-flash', profile: AGENT_RUN_PROFILE },
+      route: { model: GEMINI_AGENT_RUN_MODEL, profile: AGENT_RUN_PROFILE },
     }));
     const classification = exactAcceptedProposal(result) ? 'accepted-exact-proposal' : 'proposal-rejected';
     write(JSON.stringify(fixedOutput(classification, providerDispatches)));

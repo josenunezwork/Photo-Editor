@@ -18,12 +18,13 @@ import {
   localAiCompanionNonce,
 } from './aiTreatmentCompanion';
 import { readBoundedJsonResponseText } from './boundedJsonResponse';
+import { GEMINI_AGENT_RUN_MODEL } from './providerDefaults';
 
 /** Browser-only paths for the separately enabled, local Agent Run companion. */
 export const LOCAL_AGENT_COMPANION_STATUS_PATH = '/__gimpshop/local-ai/agent/status';
 export const LOCAL_AGENT_COMPANION_TURN_PATH = '/__gimpshop/local-ai/agent/turn';
 
-export const LOCAL_AGENT_COMPANION_MODEL = 'gemini-3.6-flash' as const;
+export const LOCAL_AGENT_COMPANION_MODEL = GEMINI_AGENT_RUN_MODEL;
 const STATUS_TIMEOUT_MS = 4_000;
 const TURN_TIMEOUT_MS = 45_000;
 

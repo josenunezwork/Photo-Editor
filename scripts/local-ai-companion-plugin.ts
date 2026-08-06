@@ -47,6 +47,12 @@ const PROJECT_TARGET_CRITERIA_MAX_REQUESTS = 2;
 /** Agent Runs are an explicitly local, opt-in companion capability. */
 export const LOCAL_AGENT_RUN_STATUS_ROUTE = "/agent/status";
 export const LOCAL_AGENT_RUN_TURN_ROUTE = "/agent/turn";
+// The one deliberate copy of GEMINI_AGENT_RUN_MODEL
+// (src/lib/automation/provider/providerDefaults.ts). A value import would pull
+// application code into the Vite config bundle, breaking the dependency-free
+// rule stated above; this module may only take `import type` from that file.
+// Keep the two in step by hand — scripts/gemini-model-literal.test.ts names
+// this line as the single allowed exception and fails if a third copy appears.
 export const LOCAL_AGENT_RUN_MODEL = "gemini-3.6-flash";
 export const LOCAL_AGENT_RUN_PROFILE = "agentic-reasoning-v1";
 /** Evaluation-only, identity-free canary selector. Never use a user or project identifier. */

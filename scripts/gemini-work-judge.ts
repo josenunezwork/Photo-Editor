@@ -15,8 +15,9 @@ import type {
   OpenAiResponsesRequest,
 } from "../src/lib/automation/provider/responsesProtocol";
 import { createProviderDeadline } from "./provider-deadline";
+import { GEMINI_AGENT_RUN_MODEL } from "../src/lib/automation/provider/providerDefaults";
 
-const MODEL = "gemini-3.6-flash";
+const MODEL = GEMINI_AGENT_RUN_MODEL;
 const DEADLINE_MS = 120_000;
 const TOOL_NAME = "submit_codex_work_verdict";
 const REQUIRED_FLAGS = new Set([
