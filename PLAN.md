@@ -6239,7 +6239,7 @@ recording with a live key) happens after close.
   package.json + ci.yml beside `ui:contract:check`, required "Agent parity" section in
   `docs/agents/spec-authoring.md`. Reachability = the 16-tool Agent Run surface, explicitly
   NOT the Automation-panel bridge (else all 407 ids are vacuously "reachable").
-- ⬜ **B — cassette corpus + evidence ladder + literal consolidation** (M): `--record`/
+- ✅ **B — cassette corpus + evidence ladder + literal consolidation** (M; landed 2026-08-05, merge `a3b2df7`): `--record`/
   `--replay` at the **fetcher seam** (so replay exercises the full transport normalizer) for
   the five Gemini canaries; committed redacted cassettes with a loud skip-when-empty state
   (recording needs the owner's live key — the lane ships mechanism only, no faked cassettes);
@@ -6247,7 +6247,7 @@ recording with a live key) happens after close.
   `mountedCorrelation`; `main()` never passes them) into package.json + CI; consolidate all
   non-test `gemini-3.6-flash` literals (9 sites) onto `providerDefaults.ts` + a bare-string
   ban test scoped to non-test files.
-- ⬜ **C — Agent Run Plan Mode** (L, flagship; T3 after F): ADR 0013 first; sixth closed
+- ✅ **C — Agent Run Plan Mode** (L, flagship; T3 after F; landed 2026-08-06, merge `f73a4b9`): ADR 0013 first; sixth closed
   proposal kind `plan-proposal` (2–4 fully closed-enum steps: tool + operation class +
   predicted-effect + target kind — no free text); one new API-safe function
   `gimpshop_propose_plan` declared only on the operator-armed plan turn so every other turn's
@@ -6255,14 +6255,14 @@ recording with a live key) happens after close.
   ADR 0010's envelope (only inspection/allowlistable-intersection classes + Lane F policy pass
   are deferrable; everything else refuses at plan review before any mutation turn); drift =
   coded teardown to review-every-change, never auto-abort/auto-undo; plan mints no budget.
-- ⬜ **D — checkpoint rewind** (M): every proven mutation is a checkpoint (≤5 per run);
+- ✅ **D — checkpoint rewind** (M; landed 2026-08-06, merge `8d5802a`): every proven mutation is a checkpoint (≤5 per run);
   `planAgentRunRewindV1(input, index)` generalizes the whole-run planner (rollback =
   rewind-to-0, one code path); persisted checkpoint ledger as an optional field on
   `AgentRunHistoryEntryV1` (page-session nonce fenced first; document identity as generation
   NUMBER; undo-command identity minted via WeakMap, empty-after-reload → coded refusal;
   rehydrated contexts carry `origin: 'rehydrated'` and are strictly weaker than witnessed).
   Module doc's "deliberately out of scope" list updated to match the new truth.
-- ⬜ **E — structured parameters + selection agent ops** (M): closed scalar-only `parameters`
+- ✅ **E — structured parameters + selection agent ops** (M; landed 2026-08-06, merge `98540c5`): closed scalar-only `parameters`
   descriptor on editor commands (undeclared commands byte-identical to today); validated
   `params` completes the command without UI, input-gate only — never the confirmation gate;
   `editor.select.color-range` first participant (declared commandId proven slug-identical so
@@ -6271,7 +6271,7 @@ recording with a live key) happens after close.
   `delete` deliberately omitted; parity deltas reported for the orchestrator to apply to Lane
   A's module. Flagged risk: agent-side `color-range` needs a new injected composite-pixel port
   — the spec's escape hatch allows shipping the local params path without the provider op.
-- ⬜ **F — tighten-only agent policy** (M; T3 before C): ADR 0014 first; per-class
+- ✅ **F — tighten-only agent policy** (M; T3 before C; landed 2026-08-06, merge `77834f3`): ADR 0014 first; per-class
   allow/ask/block over the 21-class vocabulary, strictly monotone-tightening ("allow" = no
   opinion, never a grant); `localStorage` under `gimpshop:agentOperationPolicy` (auto-covered
   by the existing `localPrivacy` erase path); malformed policy → `policy-unreadable-forces-review`
@@ -6279,7 +6279,7 @@ recording with a live key) happens after close.
   composition order at the one call site; zero edits to `agentOperationAllowlist.ts`; receipt
   gets NOTHING (policy digest declined — 3^21 preimages are brute-forceable, and a stable
   digest is a tracking surface).
-- ⬜ **G — MCP companion endpoint** (L, merges last): ADR 0015 first (threat model: loopback
+- ✅ **G — MCP companion endpoint** (L, merges last; landed 2026-08-06, merge `35552ca`): ADR 0015 first (threat model: loopback
   socket + loopback Host + reject-any-Origin; browser remains sole executor); hand-rolled
   JSON-RPC 2.0 subset (initialize/tools-list/tools-call/ping, MCP 2025-03-26) at
   `/__gimpshop/mcp` behind `GIMPSHOP_MCP=1` + `GIMPSHOP_LOCAL_AI=1`, serve-only; tool list
@@ -6305,3 +6305,57 @@ implementation only"). Lanes write their unit tests; they ship unrun and labeled
 post-round checklist: full vitest, both Playwright suites, bundle gates, cassette recording
 (`--record` with a live key) to seed Lane B's corpus, and the still-outstanding IMP17
 first-run checklist above — run it once for both rounds.
+
+**IMP18 closeout (2026-08-06).** All seven lanes landed on `imp18-integration` in the planned
+train order **A → B → E → D → F → C → G**. A was implemented and merged first (`7646e9e`); B
+serially by the orchestrator (`a3b2df7`); C/D/E/F/G by a five-agent Claude fleet in parallel git
+worktrees, each with a read-only recon agent ahead of it and an adversarial reviewer behind it.
+
+**The waiver was partly reversed, deliberately.** Lanes still shipped their tests unrun — the
+directive bound them and they were right to follow it — but the orchestrator ran every suite
+afterwards rather than deferring to the owner, because two lanes' tests turned out to be red and
+neither lane could have known. Final state on the integration branch: **7,674 tests / 587 of 588
+files green**, all six gates (`typecheck`, `docs:check`, `automation:check`,
+`automation:artifacts:check`, `ui:contract:check`, `agent:parity:check`) green after every merge.
+The single red file, `src/lib/vectorToolWiring.test.ts`, is **pre-existing and unrelated**: it
+asserts `toContain('drag')` against a hint reading "Drag to draw…", was reproduced failing at the
+round base `a3b2df7` in a clean worktree, and is untouched by every IMP18 branch. It most likely
+dates to IMP16, whose suite verification was also waived — this was the first full-suite run since.
+One `ERR_INVALID_ARG_TYPE` appeared in a single full run and did not reproduce across three
+subsequent ones; recorded here as observed-once and unattributed rather than dismissed as a flake.
+
+**Adversarial review earned its cost.** Fifteen agents produced two blocker findings that the
+implementers' own manual checks had reported as working. D's live rewind path wrote `null` over the
+checkpoint ledger instead of truncating it — deleting checkpoints that were still provably undoable,
+with `truncateAgentRunRewindLedgerV1` unreachable from the primary path. G's MCP result effect was
+armed by `mcpLoadedId` and fired on any later result, POSTing an unrelated feature's output — with
+provider response ids, model name, and the operator's document name — back to an external client and
+marking it `completed`. Both were fixed and independently re-verified against their original failure
+scenarios. Standing lesson, consistent with the repo's synthetic-input blind-spot catalog: a lane's
+own manual check is not evidence, and "this function is unreachable from the live path" is never
+proven by a unit test of that function.
+
+**Two deviations worth carrying forward.** (1) Lane E could not land green alone: adding an eighth
+member to `AGENT_SELECTION_OPERATIONS_V1` trips Lane A's R4 registry-closure rule, and the fix lives
+in a module no lane but A may edit. E reported the deltas; the orchestrator applied them at merge
+(`da952fc`), moving tier and reachability row together because R3 fires in reverse if only one does.
+Any future lane that widens an op registry inherits this: the parity module is an orchestrator
+surface. (2) Lane C's arming gesture reaches the turn builder as a loopback request header
+(`x-gimpshop-agent-plan-armed`), not a request field. `AgentTurnRequestV1` gained nothing, the header
+terminates at the local companion and appears nowhere in `geminiNodeTransport.ts`, and an un-armed
+POST is byte-identical — but it is a widening of the companion POST and is recorded as an
+owner-visible call in ADR 0013 and the lane spec.
+
+**Deferred, explicitly.** Lane E dropped the agent-side `color-range` operation through its own
+escape hatch — `AutomationCanvasActions` has no composite-pixel read, and inventing that port was out
+of scope; the local params path shipped without it. Saved-selection slots remain positional, so a
+delete renumbers later entries and an ordinal remembered across sessions can be stale; the dialog now
+states this next to the number. Lane C's Plan Mode is inert on a local-planner run (the toggle is not
+disabled there), and no workspace-level test fences the `planArmed` wire itself — if a future edit
+drops it, Plan Mode goes silently dead again with every suite still green. Lane F's capability
+gallery still shows an unqualified "Blocked by Your Policy" badge for the ten classes no agent tool
+can propose; only the editor carries the qualifier.
+
+**Still outstanding for the owner:** both Playwright suites, the production build and bundle gates,
+and cassette recording (`npm run automation:agent-gemini-canary -- --record` with a live key) to seed
+Lane B's corpus — until then the new `automation:cassette-replay` CI step skips loudly by design.
