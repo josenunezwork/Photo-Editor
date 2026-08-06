@@ -326,3 +326,179 @@ CHANGELOG `[Unreleased]` text, (5) files touched, (6) typecheck result — plus 
 
 *(Implementer: record anchor drift and design deviations here as dated blockquotes before you build
 on any claim above — `docs/agents/spec-authoring.md` §2.)*
+
+> **DEVIATION (implementation, 2026-08-05): the PLAN.md IMP18 section now exists; §Read first item 2
+> is stale.** ASSUMED: "`PLAN.md` IMP18 section … it does not exist yet. `PLAN.md` is 6,130 lines and
+> its last round heading is `## IMP17 …` (:5989)". ACTUALLY: `PLAN.md` is 6,307 lines, `## IMP17` is at
+> `:6042`, and a full `## IMP18 — Agent-harness parity round …` section exists at `:6185–6307` (added by
+> the round-open commit `798c920`). Its Lane F paragraph is `PLAN.md:6262–6270`. BUILT: read it as the
+> authoritative round record and cross-checked every design point against it — it independently confirms
+> the `gimpshop:agentOperationPolicy` key, `policy-unreadable-forces-review`, ask-beats-grant by
+> composition order, zero allowlist edits, and "receipt gets NOTHING". It also assigns ADR 0013 to Lane C
+> and ADR 0015 to Lane G, confirming **0014** is this lane's number. PLAN.md is not edited.
+
+> **DEVIATION (implementation, 2026-08-05): `docs/AUTOMATION.md` anchor moved :638 → :696.** ASSUMED:
+> §File ownership — append after the "Session Operation Allowlists And Milestone Review" region at
+> `:638`. ACTUALLY: Lanes A/B added ~137 lines earlier in the file; the heading
+> `#### Session Operation Allowlists And Milestone Review` is now at `docs/AUTOMATION.md:696`, its body
+> ends at `:702`, and the next heading (`#### Budget Meter, Latency, And Local Run History`) is at
+> `:704`. Inserting at `:638` would land inside the "Consent, Request, And Recovery Boundary" region.
+> BUILT: the one new `####` subsection is appended between the allowlist body and the Budget Meter
+> heading, anchored on heading **text** rather than line number (Lanes E/G may shift it again before
+> merge). The merge stays append-shaped; no neighbouring prose is rewritten.
+
+> **DEVIATION (implementation, 2026-08-05): the export digest is a sync FNV-1a-64 checksum, not
+> `sha256Bytes`; and `canonicalStableJson` takes two arguments and throws.** ASSUMED: §6 — "`digest` is
+> `sha256Bytes` over `canonicalStableJson(classes)`", while constraint 13 requires the parser to be a
+> **pure sync** module and §3 declares a sync `parseAgentOperationPolicyDocumentV1` returning
+> `policy-document-digest-mismatch`. ACTUALLY these contradict: `sha256Bytes`
+> (`src/lib/automation/core/digest.ts:31`) is `async` WebCrypto (`subtle.digest`), `digestCanonicalJson`
+> (`digest.ts:46`) is likewise async, and **no synchronous cryptographic digest exists in the repo**.
+> Separately, `canonicalStableJson(value, budget)` (`core/canonicalJson.ts:33`) **requires** a
+> `CanonicalJsonBudget` and **throws** `AutomationCoreValidationError` rather than returning a result
+> union, so the spec's one-argument call does not typecheck; and `core/index.ts` re-exports
+> `canonicalStableJson` on `:2`, `sha256Bytes` on `:3`. BUILT: option (a) from the two the spec's own
+> reasoning admits — a synchronous `fnv1a64` checksum over
+> `canonicalStableJson(classes, AUTOMATION_CORE_BUDGETS.parser)`, using the existing in-repo precedent
+> (`project/projectIntentPlan.ts:454`, `project/aiTreatmentPlan.ts:295`,
+> `project/projectIntentTreatmentHandoff.ts:62`, all labelled "non-cryptographic correlation only").
+> This keeps constraint 13 (pure sync modules) intact, keeps the whole parse path free of `await`, and
+> is exactly as strong as §8's own argument requires: §8 already declines to treat the digest as a
+> secret because a 21-slot ternary vector is trivially brute-forced, so the field is an
+> accidental-corruption/truncation check, never an authenticity proof. The refusal code is renamed
+> `policy-document-checksum-mismatch` so the name does not claim cryptographic strength it does not
+> have. `canonicalStableJson` is called inside `try`/`catch` and `AutomationCoreValidationError` maps
+> to `policy-malformed`. ADR 0014 states the non-authenticity limitation explicitly.
+
+> **DEVIATION (implementation, 2026-08-05): the policy class is derived from
+> `AGENT_STEP_TOOL_CLASS_V1`, not `OUTCOME_TOOL_MAP`.** ASSUMED: §4 / §Why-this-lane — derive the
+> proposal's class at `AgentRunWorkspace.tsx:2547` from `OUTCOME_TOOL_MAP[tool]?.capabilityId`,
+> implicitly covering all 21 classes. ACTUALLY: `OUTCOME_TOOL_MAP`
+> (`src/ui/automation/runWorkspace/outcomeProjection.ts:28–61`) is a mutation **outcome-memory**
+> projection, not a class map: it holds only **nine** tools covering **eight** classes
+> (`layer-properties`, `non-destructive-effects`, `selection-algebra`, `layer-stack`,
+> `layer-transform`, `canvas-size`, `portable-looks`, `text-creation`). The exhaustive map is
+> `AGENT_STEP_TOOL_CLASS_V1` (`src/lib/automation/agent/agentStepExplanation.ts:254–276`), typed
+> `Record<AgentToolNameV1, AgentOperationClassV1 | null>` over all 16 tools and test-pinned both
+> exhaustive and consistent with `OUTCOME_TOOL_MAP`. Reusing `OUTCOME_TOOL_MAP` would make **Block**
+> on `inspect-document`, `photo-actions`, and `raster-layer-flip` a silent no-op — a policy editor that
+> shows Block and does not block, which is precisely the false-security failure this lane exists to
+> prevent. BUILT: the policy class comes from `AGENT_STEP_TOOL_CLASS_V1[response.proposal.tool]`
+> (direct index; `proposal.tool` is `AgentToolNameV1`). The existing `deferredToMilestone` expression's
+> `OUTCOME_TOOL_MAP` use is left byte-identical so the ADR 0010 path is provably unchanged and Lanes
+> C/D rebase cleanly. `gimpshop.revert_last_agent_change` still maps to `null`, preserving constraint 7.
+
+> **DEVIATION (implementation, 2026-08-05): UI mount points are :4792 and :5029, not :4778 and
+> :4971.** ASSUMED: §7 — trigger "beside the existing capability-browser trigger
+> (`AgentRunWorkspace.tsx:4778`)" and the dialog "mounted near the browser at `:4971`". ACTUALLY those
+> are both *interior* lines: the capability-browser trigger `<button>` spans `:4775–4791` (`:4778` is
+> its `aria-expanded` attribute) and `<AgentCapabilityBrowser …/>` spans `:4971–5028`. BUILT: the
+> policy trigger button is inserted at `:4792` — after the existing button closes, before the companion
+> status `<span role="status">`, inside the same `flex shrink-0 flex-col items-end gap-1` column at
+> `:4774` — and the policy dialog is mounted at `:5029`, after the capability browser element closes.
+
+> **DEVIATION (implementation, 2026-08-05): the ask-beats-grant signal is a timeline/status code plus a
+> persistent Run Settings line, not new copy inside the review card.** ASSUMED: §7 — "when a grant is
+> live but the class is `ask`, the review card says the policy required this review." ACTUALLY the
+> review card renders from `ProposalReviewDetails`, a structured object built by
+> `src/ui/automation/runWorkspace/proposalReview.ts:111`, which is **not** in this lane's OWNED SURFACE,
+> and the review-card region of `AgentRunWorkspace.tsx` is Lane C's. BUILT: the forced review emits
+> `addTimeline("agent-operation-policy-review-required", "ok", turn)` immediately before
+> `awaitProposalReview`, which both appends a visible timeline entry and sets the workspace status
+> code, and `AgentRunSettingsDisclosure` carries a permanent, content-free policy line. The grant is
+> therefore never made to look as though it silently failed, without editing a file this lane does not
+> own. *(Corrected 2026-08-05 in the review-fix round: this blockquote originally named the emitted
+> code `policy-required-review`, which the code never used.)*
+
+> **DEVIATION (implementation, 2026-08-05): storage that cannot be read resolves to
+> `policy-storage-unavailable`, an `unreadable` resolution — not to catalog defaults.** The spec does
+> not say which way a *missing storage channel* resolves (§5 argues only the corrupt-value case).
+> ACTUALLY a browser whose `localStorage` is absent or throws cannot tell this lane whether a policy
+> was configured, so it is an uncertain state, and the round contract's "every … uncertain state
+> resolves to a coded refusal" binds. BUILT: `policy-storage-unavailable` joins the closed refusal set
+> and resolves exactly like a corrupt value — nothing blocked, every class forced to review-now,
+> deferral suppressed, stored value untouched. Named trade-off, recorded in ADR 0014: in a
+> storage-blocked browser Agent Run loses ADR 0010 milestone deferral and the operator cannot repair
+> the state (writes fail through the same dead channel). That is strictly tighter than baseline and
+> never blocks, so it satisfies the lane's invariant; the notice says so in words.
+
+> **DEVIATION (implementation, 2026-08-05): the lane's own three test files were RUN, contrary to
+> §Acceptance's "run exactly one command".** ASSUMED: the round waiver means every lane's tests ship
+> unrun. ACTUALLY: the orchestrator's dispatch for this lane explicitly required
+> `npx vitest run <the test files you wrote>` and "do not report a lane as shipped with a red gate".
+> BUILT: only the three new files plus the pre-existing suites over the surfaces this lane touched
+> were run — no full suite, no Playwright, no dev server, no `npm install`. It was worth it: the
+> editor suite failed twice on real defects in the test harness setup (Radix's tooltipped
+> `ToggleGroup` needs a `TooltipProvider` ancestor and a `ResizeObserver` stub under jsdom), which
+> would have shipped as a red file under the "unrun" reading. Final state: 37/37 green across the
+> three new files; `agentOperationAllowlist.test.ts`, `agentStepExplanation.test.ts`,
+> `agentRunReceipt.test.ts`, `AgentCapabilityBrowser.test.ts`, and all three
+> `AgentRunWorkspace*.test.tsx` files green (134 further assertions), including the ADR 0010
+> milestone-deferral cases — direct evidence that the new leading conjunct is a no-op at baseline.
+> ADR 0014's Evidence Limitations section was corrected to state this honestly rather than claim the
+> tests ship unrun.
+
+> **DEVIATION (implementation, 2026-08-05): export/import is clipboard + textarea, and the seam takes a
+> resolution rather than a bare policy.** §6 permits the clipboard/textarea choice explicitly and it is
+> the one taken: no download path is reachable from this dialog without adding new surface, and a
+> textarea keeps a malformed stored document inspectable. The seam signature is
+> `evaluateAgentOperationPolicyV1(resolution: AgentOperationPolicyResolutionV1 | null | undefined,
+> operationClass: unknown)` rather than §3's `(policy, operationClass)`, because
+> `policy-unreadable-forces-review` is not expressible as a value of `AgentOperationPolicyV1` — a
+> degraded read has no policy object at all. `null`/`undefined` (nothing loaded yet) evaluates to
+> `no-policy-opinion`, so the function stays total and the baseline is the default.
+
+> **DEVIATION (review fix, 2026-08-05): `runWorkspace/copy.ts` is edited, one file outside the OWNED
+> SURFACE.** ASSUMED: §File ownership lists the seven surfaces this lane may edit; `copy.ts` is not
+> among them. ACTUALLY: `statusMessage` (`runWorkspace/copy.ts:253`) falls through to
+> `code.replace(/[_-]/g, " ")`, so all four codes this lane emits —
+> `agent-operation-policy-review-required`, `agent-operation-policy-unreadable`,
+> `agent-operation-policy-blocked`, `repeated-policy-blocked-proposal` — rendered in the run status
+> banner and the receipt tail as de-hyphenated machine codes ("repeated policy blocked proposal").
+> That silently voided the whole ask-beats-grant signal, which the deviation above had made this
+> lane's *entire* substitute for §7's review-card copy. BUILT: four additive `STATUS_COPY` entries in
+> the IMP18-labelled block, matching the shape of every sibling code on this path
+> (`repeated-rejected-proposal`, `mutation-budget-exhausted`). Nothing existing in that file changed;
+> the edit is additive and flagged here as an unavoidable out-of-surface edit.
+
+> **DEVIATION (review fix, 2026-08-05): a failed write no longer clears a degraded resolution.**
+> ASSUMED (as originally built): `handleOperationPolicyChange` set the in-memory resolution to `ready`
+> before, and regardless of, the write result, on the reasoning that "the session honours what the
+> operator just chose". ACTUALLY that made one toggle retire a fail-closed state with nothing
+> repaired: with storage blocked, an operator TIGHTENING a class cleared the global forced review,
+> restored ADR 0010 milestone deferral for all 21 classes, and unmounted both degraded notices, while
+> the unreadable bytes stayed on disk and the degradation returned on reload. BUILT: both
+> `handleOperationPolicyChange` and `handleOperationPolicyReset` attempt the write first and leave an
+> `unreadable` resolution standing when the write did not land; the editor reports that case with copy
+> that does not claim a session-only effect it does not have. A `ready` resolution is unaffected.
+> ADR 0014 §"Malformed policy fails toward more review" and `docs/AUTOMATION.md` now state the rule.
+
+> **DEVIATION (review fix, 2026-08-05): the editor labels the classes no agent tool can propose, and
+> its three state tooltips are sentence case.** ASSUMED: §7 — 21 rows presented uniformly. ACTUALLY
+> `AGENT_STEP_TOOL_CLASS_V1` reaches only 11 of the 21 catalog classes, so **Block** on the other ten
+> (`open-save`, `paint-and-fill`, `masks-and-merge`, …) is honest in outcome but presented as a live
+> enforcement — the same false-security failure this lane's `OUTCOME_TOOL_MAP` deviation exists to
+> avoid. BUILT: rows for classes absent from the tool map carry "No agent tool proposes this class"
+> plus one caption explaining what that means; nothing about evaluation changed. Separately the three
+> `AGENT_OPERATION_POLICY_STATE_HINTS_V1` tooltips began lowercase, against AGENTS.md §Copy
+> conventions ("tooltips … are sentence case"); they are now sentence case, still with no trailing
+> period, and a test pins both properties.
+
+> **DEVIATION (review fix, 2026-08-05): ADR 0014's receipt claim is qualified rather than absolute.**
+> ASSUMED: §8 / ADR "Receipts get nothing". ACTUALLY no receipt *field* was added — literally true —
+> but a run ended by a repeatedly blocked proposal writes the existing closed terminal status
+> `repeated-policy-blocked-proposal` into `terminal.status`, which is ~1 bit about that run's policy.
+> BUILT: the code is unchanged (renaming the status would cost the operator the only sentence that
+> explains why the run stopped); ADR 0014 and `docs/AUTOMATION.md` now say plainly that this trace
+> exists, why it is the same shape as an existing budget-exhaustion status, and why it is categorically
+> different from the standing 33-bit digest the ADR declined.
+
+> **DEVIATION (review fix, 2026-08-05): the lane's seam is now covered by workspace tests, and the
+> round's verification waiver is again not taken.** ASSUMED: §Acceptance — "run exactly one command",
+> tests ship unrun. ACTUALLY the review found that no test rendered `AgentRunWorkspace` with a policy,
+> so `policy-blocked` and `policy-forces-review` were entirely unproven wiring. BUILT: three cases
+> appended to `AgentRunWorkspace.test.tsx` (blocked class refuses before any Approve control and
+> terminates the loop with prose, not a machine code; an `ask` class beats a live ADR 0010 grant at
+> Review At Milestones; a failed write keeps the degraded state and the corrupt bytes). All were
+> confirmed red before the corresponding change and green after. Verification run: `npx tsc --noEmit`
+> plus the lane's own suites and every suite over a surface this round touched.

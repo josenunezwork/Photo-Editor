@@ -1,6 +1,10 @@
 import { AGENT_RUN_OPERATIONAL_BUDGET } from "@/lib/automation/agent/agentRunBudget";
 import type { AgentAuthorityProfileId } from "@/lib/automation/agent/agentAuthorityProfile";
 import type { AgentOperationAllowlistStateV1 } from "@/lib/automation/agent/agentOperationAllowlist";
+import type {
+  AgentOperationPolicyRefusalCodeV1,
+  AgentOperationPolicySummaryV1,
+} from "@/lib/automation/agent/agentOperationPolicy";
 import type { AgentTrustPolicyChangeV1 } from "@/lib/automation/agent/agentTrustPolicy";
 import { AgentTrustDial } from "../AgentTrustDial";
 
@@ -32,6 +36,8 @@ export function AgentRunSettingsDisclosure({
   onSaveCheckpoint,
   onSelectAuthorityProfile,
   onTrustPolicyChange,
+  operationPolicyDegradedCode,
+  operationPolicySummary,
   recheckDisabled,
   runId,
   spatialGoal,
@@ -54,6 +60,10 @@ export function AgentRunSettingsDisclosure({
   readonly onSaveCheckpoint: () => void;
   readonly onSelectAuthorityProfile: (next: AgentAuthorityProfileId) => void;
   readonly onTrustPolicyChange: (change: AgentTrustPolicyChangeV1) => void;
+  /** ADR 0014 degraded read; present means the stored policy could not be used. */
+  readonly operationPolicyDegradedCode?: AgentOperationPolicyRefusalCodeV1;
+  /** ADR 0014 content-free counts only; never a class list. */
+  readonly operationPolicySummary: AgentOperationPolicySummaryV1;
   readonly recheckDisabled: boolean;
   readonly runId: string | undefined;
   readonly spatialGoal: boolean;
@@ -195,6 +205,23 @@ export function AgentRunSettingsDisclosure({
               >
                 Save Checkpoint to Jobs
               </button>
+              {operationPolicyDegradedCode ? (
+                <p
+                  className="mt-2 rounded border border-yellow-400/35 bg-yellow-400/10 px-2 py-1 text-[10px] leading-4 text-primary"
+                  data-testid="agent-run-settings-policy-degraded"
+                  role="alert"
+                >
+                  Your saved agent operation policy could not be read
+                  ({operationPolicyDegradedCode}), so every operation is reviewed
+                  before it runs and nothing is blocked. Open Agent Operation
+                  Policy to repair or reset it.
+                </p>
+              ) : (
+                <p className="mt-2 text-[10px] leading-4 text-muted">
+                  Your policy tightens {operationPolicySummary.tightenedCount} of{" "}
+                  {operationPolicySummary.totalCount} classes.
+                </p>
+              )}
               <AgentTrustDial
                 hasActiveLease={hasActiveLease}
                 documentId={documentId}

@@ -39,6 +39,21 @@ import {
 import type {
   AgentOperationAllowlistStateV1,
 } from "@/lib/automation/agent/agentOperationAllowlist";
+import { AGENT_STEP_TOOL_CLASS_V1 } from "@/lib/automation/agent/agentStepExplanation";
+import {
+  agentOperationPolicySummaryV1,
+  createDefaultAgentOperationPolicyV1,
+  defaultAgentOperationPolicyResolutionV1,
+  evaluateAgentOperationPolicyV1,
+  type AgentOperationPolicyClassMapV1,
+  type AgentOperationPolicyResolutionV1,
+  type AgentOperationPolicyV1,
+} from "@/lib/automation/agent/agentOperationPolicy";
+import {
+  clearAgentOperationPolicyV1,
+  loadAgentOperationPolicyV1,
+  saveAgentOperationPolicyV1,
+} from "@/lib/automation/agent/agentOperationPolicyStore";
 import type { AgentImageInspectionV1 } from "@/lib/automation/agent/agentImageInspection";
 import {
   stageAgentLocalRegionHandoffV1,
@@ -107,6 +122,7 @@ import {
   AgentCapabilityBrowser,
   type AgentCapabilityBrowserSelectionV1,
 } from "./AgentCapabilityBrowser";
+import { AgentOperationPolicyEditor } from "./AgentOperationPolicyEditor";
 import { AgentConversationThread } from "./AgentConversationThread";
 import {
   AGENT_CONVERSATION_VERSION,
@@ -408,6 +424,7 @@ export function AgentRunWorkspace({
   const [receiptFeedback, setReceiptFeedback] = useState<string | null>(null);
   const [receiptCopyBusy, setReceiptCopyBusy] = useState(false);
   const [capabilityBrowserOpen, setCapabilityBrowserOpen] = useState(false);
+  const [operationPolicyOpen, setOperationPolicyOpen] = useState(false);
   const [workspaceMode, setWorkspaceMode] =
     useState<AgentWorkspaceMode>("gemini");
   const [executionOwner, setExecutionOwner] =
@@ -446,6 +463,14 @@ export function AgentRunWorkspace({
   const allowlistStateRef = useRef<AgentOperationAllowlistStateV1 | null>(null);
   /** The trust dial position last confirmed through its host boundary. */
   const trustDialModeRef = useRef<AgentTrustModeV1>("review-every-change");
+  /**
+   * ADR 0014 tighten-only operation policy, read once from local storage. It
+   * only ever removes a deferral or refuses a class; it never grants anything,
+   * and it is never placed in a provider request.
+   */
+  const [operationPolicy, setOperationPolicy] =
+    useState<AgentOperationPolicyResolutionV1>(loadAgentOperationPolicyV1);
+  const operationPolicyRef = useRef(operationPolicy);
   /** A classified, consent-proven feedback turn staged by the review surface. */
   /** One-shot swap staged by an explicit strength-variant choice (this review only). */
   const approvedProposalOverrideRef = useRef<AgentToolCallProposalV1 | null>(
@@ -2574,7 +2599,71 @@ export function AgentRunWorkspace({
           response.proposal.kind === "tool-call"
             ? (OUTCOME_TOOL_MAP[response.proposal.tool]?.capabilityId ?? null)
             : null;
+        // ADR 0014 tighten-only policy. The class comes from the EXHAUSTIVE
+        // tool→class map, not the nine-tool outcome-memory projection above:
+        // a Block the operator can see must never be a silent no-op for
+        // inspect-document, photo-actions, or raster-layer-flip. Native undo
+        // still maps to `null`, so it keeps its no-policy-opinion baseline.
+        const policyOperationClass =
+          response.proposal.kind === "tool-call"
+            ? AGENT_STEP_TOOL_CLASS_V1[response.proposal.tool]
+            : null;
+        const policyDecision = evaluateAgentOperationPolicyV1(
+          operationPolicyRef.current,
+          policyOperationClass,
+        );
+        if (policyDecision === "policy-blocked") {
+          // A block is not a mutation: no budget spend, no checkpoint, no
+          // consent claim, no card, no Approve. It refuses here, before
+          // awaitProposalReview can render a review surface at all.
+          journalRef.current = appendJournal(
+            journalRef.current,
+            turn,
+            response.actionId,
+            "validation",
+            response.proposal.kind === "tool-call"
+              ? response.proposal.tool
+              : "none",
+            "rejected",
+            "none",
+            status.document?.revision ?? 0,
+            status.document?.revision ?? 0,
+            "no-safe-action",
+            "validation-failed",
+          );
+          // Reuse the existing no-progress fence so a provider that keeps
+          // proposing a blocked class terminates instead of looping.
+          const blockedSignature =
+            "agent-operation-policy-blocked:" + (policyOperationClass ?? "none");
+          const previousRejection = rejectedProposalRef.current;
+          rejectedProposalRef.current =
+            previousRejection?.signature === blockedSignature
+              ? { count: previousRejection.count + 1, signature: blockedSignature }
+              : { count: 1, signature: blockedSignature };
+          if (rejectedProposalRef.current.count >= 2) {
+            addTimeline("repeated-policy-blocked-proposal", "rejected", turn);
+            setStage("finished");
+            return;
+          }
+          addTimeline("agent-operation-policy-blocked", "rejected", turn);
+          continue;
+        }
+        if (policyDecision !== "no-policy-opinion") {
+          // `ask` and the degraded read both force review now. Announce it so
+          // a live ADR 0010 grant never reads as though it silently failed.
+          addTimeline(
+            policyDecision === "policy-unreadable-forces-review"
+              ? "agent-operation-policy-unreadable"
+              : "agent-operation-policy-review-required",
+            "ok",
+            turn,
+          );
+        }
         const deferredToMilestone =
+          // The whole ADR 0014 mechanism, and its monotonicity proof at the
+          // call site: the policy can only REMOVE a defer-to-milestone the
+          // ADR 0010 evaluation would have produced, never introduce one.
+          policyDecision === "no-policy-opinion" &&
           proposalConsumesMutationV1(response.proposal) &&
           evaluateAgentProposalReviewV1(
             proposalOperationClass,
@@ -3430,6 +3519,17 @@ export function AgentRunWorkspace({
     currentDocument?.layers.find(
       (layer) => layer.id === currentDocument.activeLayerId,
     ) ?? null;
+  /**
+   * ADR 0014 display projections. Both are content-free: counts and closed
+   * enum values only, and neither is ever sent anywhere.
+   */
+  const operationPolicySummary = agentOperationPolicySummaryV1(
+    operationPolicy.status === "ready"
+      ? operationPolicy.policy
+      : createDefaultAgentOperationPolicyV1(),
+  );
+  const operationPolicyStates: AgentOperationPolicyClassMapV1 | undefined =
+    operationPolicy.status === "ready" ? operationPolicy.policy.classes : undefined;
   const capabilityBrowserContext = {
     hasDocument: Boolean(currentDocument),
     hasEditableLayer:
@@ -3704,6 +3804,50 @@ export function AgentRunWorkspace({
     },
     [],
   );
+  /**
+   * ADR 0014: the operation policy changes only through an explicit human
+   * gesture in the policy editor. Persisting is best-effort — a failed write
+   * returns a code to the editor and never throws into a render.
+   *
+   * An `unreadable` resolution is a fail-closed state, so it survives a write
+   * that did not land: the write is attempted FIRST and the degraded resolution
+   * is only cleared once the stored document was actually replaced. Flipping to
+   * `ready` on a failed write would hand back ADR 0010 milestone deferral for
+   * all 21 classes, and retire the forced-review notice, on the strength of an
+   * operator gesture that repaired nothing.
+   */
+  const handleOperationPolicyChange = useCallback(
+    (policy: AgentOperationPolicyV1) => {
+      const write = saveAgentOperationPolicyV1(policy);
+      if (!write.ok && operationPolicyRef.current.status === "unreadable")
+        return write;
+      const resolution: AgentOperationPolicyResolutionV1 = Object.freeze({
+        origin: "stored" as const,
+        policy,
+        status: "ready" as const,
+      });
+      operationPolicyRef.current = resolution;
+      setOperationPolicy(resolution);
+      return write;
+    },
+    [],
+  );
+  /**
+   * ADR 0014 Reset to Catalog Defaults: the one path that overwrites an
+   * unreadable stored document, and it removes the key rather than writing an
+   * all-`allow` one, so "no policy" stays literally absent. A removal that
+   * failed left the unreadable document on disk, so it leaves the degraded
+   * resolution standing for the same reason as above.
+   */
+  const handleOperationPolicyReset = useCallback(() => {
+    const write = clearAgentOperationPolicyV1();
+    if (!write.ok && operationPolicyRef.current.status === "unreadable")
+      return write;
+    const resolution = defaultAgentOperationPolicyResolutionV1();
+    operationPolicyRef.current = resolution;
+    setOperationPolicy(resolution);
+    return write;
+  }, []);
   const handleTrustPolicyChange = useCallback(
     (change: AgentTrustPolicyChangeV1) => {
       trustDialModeRef.current = change.availability.available
@@ -4635,6 +4779,10 @@ export function AgentRunWorkspace({
       onSaveCheckpoint={() => void saveInteractiveCheckpoint()}
       onSelectAuthorityProfile={selectAuthorityProfile}
       onTrustPolicyChange={handleTrustPolicyChange}
+      operationPolicyDegradedCode={
+        operationPolicy.status === "unreadable" ? operationPolicy.code : undefined
+      }
+      operationPolicySummary={operationPolicySummary}
       recheckDisabled={Boolean(controllerRef.current)}
       runId={runIdRef.current ?? undefined}
       spatialGoal={spatialGoal}
@@ -5039,6 +5187,23 @@ export function AgentRunWorkspace({
               {AGENT_CAPABILITY_STARTERS_V1.length} guided starters
             </span>
           </button>
+          <button
+            aria-expanded={operationPolicyOpen}
+            aria-haspopup="dialog"
+            aria-label={`Agent Operation Policy: ${operationPolicySummary.tightenedCount} of ${operationPolicySummary.totalCount} classes tightened`}
+            className="focus-ring min-h-11 rounded border border-border bg-panel px-2 py-1 text-left text-[11px] leading-4 text-primary hover:bg-hover"
+            onClick={() => setOperationPolicyOpen(true)}
+            type="button"
+          >
+            <span className="block font-medium">Agent Operation Policy</span>
+            <span className="block text-[10px] text-muted">
+              {operationPolicy.status === "unreadable"
+                ? "Unreadable \u00b7 reviewing everything"
+                : operationPolicySummary.tightenedCount === 0
+                  ? "No classes tightened"
+                  : `${operationPolicySummary.tightenedCount} of ${operationPolicySummary.totalCount} tightened`}
+            </span>
+          </button>
           <span
             aria-label={
               companionState === "ready"
@@ -5275,6 +5440,14 @@ export function AgentRunWorkspace({
                 });
             }}
             open={capabilityBrowserOpen}
+            policyStates={operationPolicyStates}
+          />
+          <AgentOperationPolicyEditor
+            onChange={handleOperationPolicyChange}
+            onOpenChange={setOperationPolicyOpen}
+            onReset={handleOperationPolicyReset}
+            open={operationPolicyOpen}
+            resolution={operationPolicy}
           />
           {starterRoute === "candidate-comparison" ? (
             <section
