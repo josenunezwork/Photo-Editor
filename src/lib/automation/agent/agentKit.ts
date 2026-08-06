@@ -47,7 +47,7 @@ import {
   MAX_AGENT_VISUAL_OBSERVATIONS,
 } from './agentRunProtocol';
 import { OPENAI_AUTOMATION_DEFAULT_MODEL } from '../provider/responsesProtocol';
-import { GEMINI_AUTOMATION_DEFAULT_MODEL } from '../provider/providerDefaults';
+import { GEMINI_AGENT_RUN_MODEL, GEMINI_AUTOMATION_DEFAULT_MODEL } from '../provider/providerDefaults';
 import {
   OPENAI_AUTOMATION_MOCK_SOURCE_IMAGE_DATA_URL,
   OPENAI_AUTOMATION_MOCK_SOURCE_IMAGE_NAME,
@@ -198,7 +198,7 @@ export function agentRunCapabilityManifestV1() {
     /** @deprecated Use protocolToolNames. Retained for v1 artifact consumers. */
     toolNames: Object.freeze([...AGENT_TOOL_NAMES]),
     remoteProvider: Object.freeze({
-      model: 'gemini-3.6-flash',
+      model: GEMINI_AGENT_RUN_MODEL,
       thinking: 'medium',
       maxProviderRequestsPerUiTurn: 2,
       maxProviderRequestsPerRun: 16,

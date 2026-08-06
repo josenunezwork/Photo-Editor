@@ -7,6 +7,7 @@ import { AgentProviderTurnError, runAgentProviderTurnV1 } from '../src/lib/autom
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { agentGoalRequiresLocalRegionReview } from '../src/lib/automation/agent/agentExecutionPolicy';
+import { GEMINI_AGENT_RUN_MODEL } from '../src/lib/automation/provider/providerDefaults';
 import {
   AGENT_RUN_PROFILE,
   AGENT_RUN_PROTOCOL_VERSION,
@@ -18,7 +19,7 @@ import { disposeGeminiNodeResponder, GeminiProviderTerminalError, geminiNodeResp
 import type { OpenAiResponsesRequest } from '../src/lib/automation/provider/responsesProtocol';
 
 const HASH = 'a'.repeat(64);
-const MODEL = 'gemini-3.6-flash';
+const MODEL = GEMINI_AGENT_RUN_MODEL;
 const DEFAULT_EVAL_TIMEOUT_MS = 120_000;
 type Responder = (request: OpenAiResponsesRequest) => Promise<unknown>;
 export const AGENT_RUN_GEMINI_EVALUATION_SCENARIOS = [

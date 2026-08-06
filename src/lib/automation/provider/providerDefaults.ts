@@ -6,6 +6,14 @@
 export const GEMINI_AUTOMATION_DEFAULT_MODEL = 'gemini-3.5-flash-lite';
 
 /**
+ * The Agent Run / reasoning-profile model. Single-sourced here so the browser
+ * manifest, the local companion, and the Node canaries cannot drift apart on a
+ * model rename; `scripts/gemini-model-literal.test.ts` proves this file is the
+ * only non-test home for the bare string.
+ */
+export const GEMINI_AGENT_RUN_MODEL = 'gemini-3.6-flash';
+
+/**
  * Local AI Treatment deliberately exposes intent-level profiles rather than
  * provider model identifiers. Keeping this data-only lets the browser describe
  * local companion capability without importing credentials or transport code.
@@ -28,7 +36,7 @@ export const GEMINI_PLANNING_PROFILE_ROUTES: Readonly<Record<GeminiPlanningProfi
   // Fast gets one correction after its initial proposal; reasoning gets two.
   // These are explicit product budgets, never a response-driven escalation.
   fast: { maxOutputTokens: 1024, maxRounds: 2, model: GEMINI_AUTOMATION_DEFAULT_MODEL, thinkingLevel: 'minimal' },
-  reasoning: { maxOutputTokens: 4096, maxRounds: 3, model: 'gemini-3.6-flash', thinkingLevel: 'medium' },
+  reasoning: { maxOutputTokens: 4096, maxRounds: 3, model: GEMINI_AGENT_RUN_MODEL, thinkingLevel: 'medium' },
 };
 
 /** Normalize absent profile input before it can influence routing. */
