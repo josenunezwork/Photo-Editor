@@ -231,6 +231,11 @@ export const STATUS_COPY: Readonly<Record<string, string>> = Object.freeze({
     "This entire run was rolled back with native Undo. Every undone change remains available to Redo in History, and the run is closed.",
   "run-rollback-unverified":
     "The whole-run rollback could not be verified. Review History and settle the document with Undo or Redo before continuing.",
+  // IMP18 lane D — step-level rewind receipts.
+  "run-rewound-to-checkpoint":
+    "This run was rewound to one of its own checkpoints with native Undo. The earlier changes were kept, every undone change remains available to Redo in History, and the run is closed.",
+  "run-rewind-unverified":
+    "The rewind could not be verified. Review History and settle the document with Undo or Redo before continuing.",
 });
 
 export function fixedFailureCode(error: unknown): string {
