@@ -1,7 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { COLOR_RANGE_CRITERION_OPTIONS, COLOR_RANGE_MODE_OPTIONS } from '@/lib/colorRange';
+
 import {
   EDITOR_COMMAND_PARAMETERS_V1,
+  EDITOR_COMMAND_REFUSAL_CODES_V1,
+  EditorCommandRefusalError,
   editorCommandAutomationMeta,
   editorCommandDescriptor,
   executePreparedEditorCommand,
@@ -246,6 +250,70 @@ describe('parseEditorCommandParameters — every refusal is coded and nothing is
   });
 });
 
+/**
+ * Review fix: a parameter-completed run can still fail on editor state the
+ * parameters could not describe — no document, no renderer, an empty match. Those
+ * used to arrive as a bare `Error` carrying an English sentence, indistinguishable
+ * from an internal crash, which is exactly what the coded-refusal contract exists
+ * to remove.
+ */
+describe('run-time refusals carry a code from the closed union', () => {
+  async function refusalFrom(run: EditorCommandSource['run']): Promise<unknown> {
+    const prepared = prepareEditorCommandExecution([colorRangeSource({ run })], {
+      id: COLOR_RANGE_ID,
+      parameters: { ...VALID_COLOR_RANGE },
+    });
+
+    expect(prepared.refusals).toEqual([]);
+
+    return executePreparedEditorCommand(prepared).then(() => null, (error: unknown) => error);
+  }
+
+  it('codes each no-op the participant names', async () => {
+    for (const [code, reason] of [
+      ['run-document-missing', 'Color Range needs an open document.'],
+      ['run-canvas-unavailable', 'Color Range needs a rendered document to sample.'],
+      ['run-empty-result', 'Color Range matched no pixels at that reference color and tolerance.'],
+    ] as const) {
+      const error = await refusalFrom(() => ({ code, reason, status: 'no-op' }));
+
+      expect(error).toBeInstanceOf(EditorCommandRefusalError);
+      expect((error as EditorCommandRefusalError).code).toBe(code);
+      expect(EDITOR_COMMAND_REFUSAL_CODES_V1).toContain((error as EditorCommandRefusalError).code);
+      expect((error as Error).message).toContain(reason);
+    }
+  });
+
+  it('collapses an unnamed or unrecognized cause to run-no-op rather than guessing', async () => {
+    for (const result of [
+      { reason: 'Something went sideways.', status: 'no-op' },
+      { code: 'params-invented', reason: 'Something went sideways.', status: 'no-op' },
+      { code: 7, reason: 'Something went sideways.', status: 'no-op' },
+    ]) {
+      const error = await refusalFrom(() => result);
+
+      expect((error as EditorCommandRefusalError).code).toBe('run-no-op');
+    }
+  });
+
+  it('codes an unchanged document even when the participant reports nothing', async () => {
+    const error = await refusalFrom(() => ({
+      documentRevisionAfter: 4,
+      documentRevisionBefore: 4,
+      sideEffect: 'document',
+    }));
+
+    expect((error as EditorCommandRefusalError).code).toBe('run-empty-result');
+  });
+
+  it('carries the prepare-time code on the throw as well', async () => {
+    const prepared = prepareEditorCommandExecution([colorRangeSource()], { id: COLOR_RANGE_ID });
+    const error = await executePreparedEditorCommand(prepared).then(() => null, (thrown: unknown) => thrown);
+
+    expect((error as EditorCommandRefusalError).code).toBe('input-required');
+  });
+});
+
 describe('isEditorCommandParameters — a DOM event is not a parameter record', () => {
   it('is true only for a minted record', () => {
     const parsed = parseEditorCommandParameters(
@@ -269,6 +337,24 @@ describe('the declared-parameters table stays closed', () => {
   it('declares exactly one command today', () => {
     expect(Object.keys(EDITOR_COMMAND_PARAMETERS_V1)).toEqual([COLOR_RANGE_ID]);
     expect(Object.isFrozen(EDITOR_COMMAND_PARAMETERS_V1)).toBe(true);
+  });
+
+  /**
+   * Review fix: the criterion and mode enums used to be hand-copied literals,
+   * so the automation surface and the dialog could drift in either direction
+   * without a compile error or a red test. They are now read from the dialog's
+   * own option lists; this is the assertion that keeps them read from there.
+   */
+  it('derives the Color Range enums from the dialog option lists', () => {
+    const specs = EDITOR_COMMAND_PARAMETERS_V1[COLOR_RANGE_ID] as readonly EditorCommandParamSpec[];
+    const enumOptions = (name: string) => {
+      const spec = specs.find((candidate) => candidate.name === name);
+
+      return spec?.kind === 'enum' ? spec.options : null;
+    };
+
+    expect(enumOptions('criterion')).toEqual(COLOR_RANGE_CRITERION_OPTIONS.map((option) => option.value));
+    expect(enumOptions('mode')).toEqual(COLOR_RANGE_MODE_OPTIONS.map((option) => option.value));
   });
 
   it('admits only scalar kinds, with explicit bounds on every number', () => {
