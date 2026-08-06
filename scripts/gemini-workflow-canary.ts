@@ -66,7 +66,11 @@ import {
 } from '../src/lib/automation/provider/responsesProtocol';
 import { createOpenAiAutomationVisionGrid } from '../src/lib/automation/provider/visionGrid';
 import { projectIntentDescribeToolResult } from '../src/lib/automation/project/projectIntentPlanningContract';
+import { ProviderCassetteError } from '../src/lib/automation/provider/providerCassette';
 import { ProviderDeadlineError, createProviderDeadline } from './provider-deadline';
+import { createCassetteTransport, parseCassetteModeArgs } from './provider-cassette-io';
+
+const CANARY_ID = 'gemini-workflow-canary';
 
 const MODEL = 'gemini-3.5-flash-lite';
 const MAX_PROVIDER_REQUESTS = 4;
@@ -90,6 +94,8 @@ export const GEMINI_WORKFLOW_CANARY_SCENARIOS = [
 export type GeminiWorkflowCanaryScenario = typeof GEMINI_WORKFLOW_CANARY_SCENARIOS[number];
 export type GeminiWorkflowCanaryClassification =
   | 'accepted'
+  | 'cassette-corpus-empty'
+  | 'cassette-miss'
   | 'invalid-cli-arguments'
   | 'invalid-fixture'
   | 'provider-call-cap-exceeded'
@@ -168,6 +174,7 @@ function output(classification: GeminiWorkflowCanaryClassification, dispatches: 
 function failure(error: unknown): GeminiWorkflowCanaryClassification {
   if (error instanceof ProviderRequestCapError) return 'provider-call-cap-exceeded';
   if (error instanceof ProviderDeadlineError || (error instanceof DOMException && error.name === 'AbortError')) return 'provider-timeout';
+  if (error instanceof ProviderCassetteError) return 'cassette-miss';
   // Gemini transports expose only this bounded status prefix. Do not inspect
   // arbitrary provider error bodies, which could contain request content.
   const status = error instanceof Error
@@ -288,19 +295,33 @@ export async function main(
   dependencies: GeminiWorkflowCanaryDependencies = productionDependencies,
 ): Promise<number> {
   const scenarios = scenarioState();
-  if (!exactCli(args)) { write(JSON.stringify(output('invalid-cli-arguments', 0, scenarios))); return 2; }
+  const cassetteArgs = parseCassetteModeArgs(args);
+  if (!cassetteArgs || !exactCli(cassetteArgs.rest)) { write(JSON.stringify(output('invalid-cli-arguments', 0, scenarios))); return 2; }
   if (!await dependencies.validateFixtures()) { write(JSON.stringify(output('invalid-fixture', 0, scenarios))); return 1; }
   const regionFixture = await createFixedRegionSuggestionCanaryFixture();
   if (!regionFixture) { write(JSON.stringify(output('invalid-fixture', 0, scenarios))); return 1; }
+  // One corpus for the whole canary: it spans four scenarios across both the
+  // generateContent and Interactions transports, and the cassette key already
+  // separates them by endpoint path.
+  const cassette = await createCassetteTransport({
+    mode: cassetteArgs.mode,
+    ref: { canaryId: CANARY_ID, scenario: 'workflow' },
+  });
+  if (cassetteArgs.mode === 'replay' && cassette.cassetteCount === 0) {
+    write(JSON.stringify(output('cassette-corpus-empty', 0, scenarios)));
+    return 2;
+  }
   let apiKey: string;
-  try { apiKey = dependencies.resolveApiKey(env); } catch { write(JSON.stringify(output('provider-unavailable', 0, scenarios))); return 1; }
-  if (!apiKey) { write(JSON.stringify(output('provider-unavailable', 0, scenarios))); return 1; }
+  if (cassette.apiKeyOverride !== null) { apiKey = cassette.apiKeyOverride; } else {
+    try { apiKey = dependencies.resolveApiKey(env); } catch { write(JSON.stringify(output('provider-unavailable', 0, scenarios))); return 1; }
+    if (!apiKey) { write(JSON.stringify(output('provider-unavailable', 0, scenarios))); return 1; }
+  }
 
   let dispatches = 0;
   const fetcher: typeof fetch = async (input, init) => {
     if (dispatches >= MAX_PROVIDER_REQUESTS) throw new ProviderRequestCapError();
     dispatches += 1;
-    return fetch(input, init);
+    return cassette.transport(input, init);
   };
   const totalDeadline = dependencies.createDeadline({ timeoutMs: TOTAL_DEADLINE_MS });
   const run = async (scenario: GeminiWorkflowCanaryScenario, interaction: boolean, attempt: (responder: GeminiNodeResponder) => boolean | Promise<boolean>): Promise<boolean> => {
@@ -360,6 +381,7 @@ export async function main(
         return await verifyRegionSuggestionArtifactV1(JSON.parse(JSON.stringify(artifact))) !== null;
       } catch { return false; }
     })) throw new Error('Rejected proposal.');
+    await cassette.flush();
     write(JSON.stringify(output('accepted', dispatches, scenarios)));
     return 0;
   } catch (error) {
