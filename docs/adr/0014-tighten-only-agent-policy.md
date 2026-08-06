@@ -282,11 +282,17 @@ classes that move toward less review.
 
 ### Evidence Limitations
 
-The tests described above were **written but not executed** in the change that
-introduced this ADR: the IMP18 round shipped under an explicit
-verification waiver, with `npm run typecheck` as the only gate run in-lane.
-Until the owner's suite run, the evidence section above states intent, not a
-passing result. This ADR additionally makes no claim about provider quality or
-about hostile-input coverage beyond the tests that have actually passed, and
-no contract in this document is runtime execution evidence. The export
-checksum is explicitly not an authenticity or tamper-resistance claim.
+The tests described above were executed in the lane that introduced this ADR
+and passed (37 assertions across the three files, plus the pre-existing
+allowlist, step-explanation, receipt, capability-browser, and Agent Run
+workspace suites over the same surfaces — notably the ADR 0010
+milestone-deferral cases, which pass unchanged and are therefore evidence that
+the new leading conjunct is a literal no-op when the policy holds no opinion).
+The **full** suite, both Playwright suites, and the bundle gates were NOT run:
+IMP18 shipped under an explicit owner verification waiver, and cross-lane
+integration is verified after the merge train, not in-lane. This ADR makes no
+claim about provider quality or about hostile-input coverage beyond the tests
+that have actually passed, and no contract in this document is runtime
+execution evidence — in particular, nothing here has been exercised against a
+real browser's storage under quota pressure or with storage blocked. The
+export checksum is explicitly not an authenticity or tamper-resistance claim.
