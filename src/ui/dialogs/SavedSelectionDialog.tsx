@@ -71,11 +71,17 @@ export function SavedSelectionDialog() {
     return null;
   }
 
-  const options = savedSelections.map((entry) => ({
-    label: entry.name + ' — ' + savedSelectionSummary(entry),
+  // The stored order is the slot order, and the slot number is the only handle
+  // automation and Agent Run goals have on a stored selection — they never see
+  // its name. Showing it here is what makes the number something a person can
+  // read off rather than guess, and it is always the current one: deleting an
+  // earlier entry renumbers the list, and this label renumbers with it.
+  const options = savedSelections.map((entry, index) => ({
+    label: 'Slot ' + (index + 1).toString() + ' · ' + entry.name + ' — ' + savedSelectionSummary(entry),
     value: entry.id,
   }));
-  const selected = savedSelections.find((entry) => entry.id === selectedId) ?? null;
+  const selectedIndex = savedSelections.findIndex((entry) => entry.id === selectedId);
+  const selected = selectedIndex === -1 ? null : savedSelections[selectedIndex];
   const title = mode === 'save'
     ? 'Save Selection'
     : mode === 'load' ? 'Load Selection' : 'Delete Saved Selection';
@@ -209,8 +215,14 @@ export function SavedSelectionDialog() {
           <div className="rounded border border-border bg-input px-3 py-2 text-[11px] leading-5 text-secondary">
             <div className="text-muted">Stored selection</div>
             <div className="numeric break-words text-primary">
-              {'“' + selected.name + '” · ' + savedSelectionSummary(selected)}
+              {'Slot ' + (selectedIndex + 1).toString() + ' · “' + selected.name + '” · ' + savedSelectionSummary(selected)}
             </div>
+            {mode === 'load' ? (
+              <div className="mt-1 text-muted">
+                {'Automation and Agent Run goals address this as slot ' + (selectedIndex + 1).toString()
+                  + '. Deleting an earlier stored selection renumbers the ones after it.'}
+              </div>
+            ) : null}
           </div>
         ) : null}
         {message ? (
