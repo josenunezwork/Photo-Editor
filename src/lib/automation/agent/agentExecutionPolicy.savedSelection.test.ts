@@ -74,6 +74,43 @@ describe('load-saved-selection goal proof', () => {
       .toMatchObject({ code: 'allowed_selection' });
   });
 
+  /**
+   * The proof for an option must be scoped to the selection clause. A verb that
+   * belongs to a *later* instruction in the same goal is not consent for a
+   * different combine mode, and a word used for an unrelated subject is not
+   * consent to invert. Both of these read naturally and both used to pass.
+   */
+  it('refuses an option word that belongs to a different clause of the goal', () => {
+    for (const [args, goal] of [
+      [{ mode: 'add', operation: 'load-saved-selection', slot: 2 }, 'Load saved selection 2, then add a drop shadow to the active layer.'],
+      [{ mode: 'add', operation: 'load-saved-selection', slot: 2 }, 'Load saved selection 2 then add a drop shadow to the active layer.'],
+      [{ mode: 'add', operation: 'load-saved-selection', slot: 2 }, 'Load saved selection 2 and add a drop shadow to the active layer.'],
+      [{ mode: 'subtract', operation: 'load-saved-selection', slot: 2 }, 'Load saved selection 2. Subtract 10 from the exposure.'],
+      [{ mode: 'intersect', operation: 'load-saved-selection', slot: 2 }, 'Load saved selection 2, then intersect the guides.'],
+      [{ invert: true, operation: 'load-saved-selection', slot: 1 }, 'Load saved selection 1, then invert the layer colors.'],
+      [{ invert: true, operation: 'load-saved-selection', slot: 1 }, 'Load saved selection 1 then invert the layer colors.'],
+      [{ invert: true, operation: 'load-saved-selection', slot: 1 }, 'Load saved selection 1 and invert the layer colors.'],
+    ] as const) {
+      expect(classifyAgentExecutionCall(load(args), options({ goal })))
+        .toMatchObject({ code: 'selection_goal_unproven' });
+    }
+  });
+
+  it('still admits an option the goal attaches to the loaded selection', () => {
+    for (const [args, goal] of [
+      [{ mode: 'add', operation: 'load-saved-selection', slot: 2 }, 'Load saved selection 2 and add it to the current selection.'],
+      [{ mode: 'add', operation: 'load-saved-selection', slot: 2 }, 'Load saved selection 2 in add mode.'],
+      [{ mode: 'subtract', operation: 'load-saved-selection', slot: 2 }, 'Load saved selection 2 and subtract it from the selection.'],
+      [{ mode: 'intersect', operation: 'load-saved-selection', slot: 2 }, 'Load saved selection 2 and intersect it with the selection.'],
+      [{ invert: true, operation: 'load-saved-selection', slot: 1 }, 'Load saved selection 1 inverted.'],
+      [{ invert: true, operation: 'load-saved-selection', slot: 1 }, 'Load the inverted saved selection 1.'],
+      [{ invert: true, operation: 'load-saved-selection', slot: 1 }, 'Load saved selection 1 and invert it.'],
+    ] as const) {
+      expect(classifyAgentExecutionCall(load(args), options({ goal })))
+        .toMatchObject({ code: 'allowed_selection' });
+    }
+  });
+
   it('needs no live selection, unlike every refinement operation', () => {
     const withoutSelection = options({ goal: 'Load saved selection 1.' });
 
