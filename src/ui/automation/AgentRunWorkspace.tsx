@@ -157,7 +157,10 @@ import {
   type InteractiveAgentRunRecoveryLocator,
 } from "@/app/interactiveAgentRunRecoveryBridge";
 import { digestCanonicalJson } from "@/lib/automation/core";
-import { agentRunDocumentGeneration } from "@/app/agentRunDocumentWitness";
+import {
+  agentRunDocumentGeneration,
+  agentRunHistoryCommandId,
+} from "@/app/agentRunDocumentWitness";
 import { automationTransientBranchActive } from "@/ui/canvas/transientDocumentLifecycle";
 import {
   ReviewedProcedureWorkspace,
@@ -237,8 +240,11 @@ import {
 import { StepExplanationCard } from "./runWorkspace/StepExplanationCard";
 // IMP15 lane A — whole-run rollback (human gesture only).
 import {
+  deriveAgentRunRollbackLedgerV1,
+  planAgentRunRewindV1,
   planAgentRunRollbackV1,
   settleAgentRunRollbackOutcomeV1,
+  type AgentRunRollbackMutationV1,
   type AgentRunRollbackOutcomeV1,
 } from "@/lib/automation/agent/agentRunRollback";
 import {
@@ -248,12 +254,26 @@ import {
 import {
   buildRunRollbackPlanInput,
   nextRunRollbackContext,
+  rehydratedRunRollbackContext,
+  type RunRollbackWitnessedContext,
   type RunRollbackWorkspaceContext,
 } from "./runWorkspace/runRollback";
 import {
   RunRollbackControl,
   type AvailableRunRollbackPlan,
 } from "./runWorkspace/RunRollbackControl";
+// IMP18 lane D — step-level rewind.
+import {
+  RunCheckpointList,
+  type RunCheckpointOfferV1,
+} from "./runWorkspace/RunCheckpointList";
+import {
+  agentRunRewindPageSessionIdV1,
+  buildAgentRunRewindLedgerV1,
+  proveAgentRunRewindLedgerV1,
+  truncateAgentRunRewindLedgerV1,
+  type AgentRunRewindLedgerV1,
+} from "@/lib/automation/agent/agentRunRewindLedger";
 // IMP15 lane F
 import {
   EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1,
@@ -274,7 +294,11 @@ import { useAgentRunKeyboard } from "./runWorkspace/useAgentRunKeyboard";
 export type AgentRunWorkspaceHistoryStore = Pick<
   AgentRunHistoryStore,
   "append" | "list" | "deleteEntry" | "clearAll"
->;
+> &
+  // IMP18 lane D — optional so every existing injected fake stays valid; a
+  // store without it simply keeps a stale ledger, which then fails its own
+  // proof and refuses rather than acting.
+  Partial<Pick<AgentRunHistoryStore, "setRewindLedger">>;
 
 /**
  * Every element this workspace hands focus to when a surface opens, closes,
@@ -4403,9 +4427,19 @@ export function AgentRunWorkspace({
     timeline.length,
   ]);
 
+  // IMP18 lane D — the bounded checkpoint ledger this run's history row will
+  // carry, built at the terminal stage from the witnessed rollback context.
+  // Null whenever the run has no provable checkpoints; the row then omits the
+  // optional field entirely.
+  const rewindPersistRef = useRef<AgentRunRewindLedgerV1 | null>(null);
+  /** The history row id and stored ledger a proven rewind must truncate. */
+  const rewindRowIdRef = useRef<string | null>(null);
+  const rewindLedgerRef = useRef<AgentRunRewindLedgerV1 | null>(null);
+
   // Durable run history (best-effort, local-only). One append per run key at
   // its first terminal stage: the privacy-redacted receipt, the enum terminal
-  // status code, the user's own goal text, and the bounded telemetry summary.
+  // status code, the user's own goal text, the bounded telemetry summary, and
+  // (IMP18 lane D) the optional bounded checkpoint rewind ledger.
   // A history-store failure is swallowed entirely — it can NEVER affect the
   // run outcome; the history panel itself reads as "History unavailable".
   useEffect(() => {
@@ -4443,6 +4477,10 @@ export function AgentRunWorkspace({
     pending.persisted = true;
     telemetry.observeJournal(journal);
     const store = historyStore ?? defaultAgentRunHistoryStore();
+    // Conditionally spread: an `undefined`-valued own name would break the
+    // exact-record round trip the history store depends on.
+    const rewind = rewindPersistRef.current;
+    rewindRowIdRef.current = pending.runKey;
     const entry = {
       id: pending.runKey,
       endedAt: now(),
@@ -4450,6 +4488,7 @@ export function AgentRunWorkspace({
       receipt,
       goalText: goal,
       telemetry: telemetry.summary(),
+      ...(rewind ? { rewind } : {}),
     };
     try {
       void Promise.resolve()
@@ -4583,16 +4622,21 @@ export function AgentRunWorkspace({
     />
   );
 
-  // IMP15 lane A — whole-run rollback ("Undo this entire run"). A human
-  // gesture only: no proposal, recipe, procedure, provider response, or
-  // allowlist grant can reach this port. The run context is witnessed at each
-  // proven commit; the pure planner refuses on any identity, revision, or
-  // history drift; execution is native store undo, then a proven re-read.
+  // IMP15 lane A — whole-run rollback ("Undo this entire run"), generalized by
+  // IMP18 lane D into a step-level rewind whose checkpoint 0 IS the whole-run
+  // rollback. A human gesture only: no proposal, recipe, procedure, provider
+  // response, or allowlist grant can reach this port. The run context is
+  // witnessed at each proven commit (or proven from the persisted ledger after
+  // a remount); the pure planner refuses on any identity, revision, or history
+  // drift; execution is native store undo, then a proven re-read.
   const rollbackHistory = useEditorStore((state) => state.history);
   const rollbackTrackerRef = useRef<AgentProcedureDocumentEpochTracker | null>(
     null,
   );
   const rollbackContextRef = useRef<RunRollbackWorkspaceContext | null>(null);
+  // Only a witnessed context may be advanced; the type of
+  // `nextRunRollbackContext` makes a rehydrated one unrepresentable there.
+  const rollbackWitnessedRef = useRef<RunRollbackWitnessedContext | null>(null);
   const [rollbackContext, setRollbackContext] =
     useState<RunRollbackWorkspaceContext | null>(null);
   useEffect(() => {
@@ -4606,7 +4650,7 @@ export function AgentRunWorkspace({
   }, []);
   useEffect(() => {
     const live = useEditorStore.getState();
-    const next = nextRunRollbackContext(rollbackContextRef.current, {
+    const next = nextRunRollbackContext(rollbackWitnessedRef.current, {
       journal: fullRawJournal,
       document: live.document,
       runDocument: runDocumentRef.current,
@@ -4615,28 +4659,129 @@ export function AgentRunWorkspace({
       readGeneration: () =>
         live.document ? agentRunDocumentGeneration(live.document) : -1,
     });
-    if (next !== rollbackContextRef.current) {
+    if (next === rollbackWitnessedRef.current) return;
+    rollbackWitnessedRef.current = next;
+    // A live capture replaces any rehydrated offer; losing the live capture
+    // clears only a witnessed offer, never a proven rehydrated one.
+    if (next !== null || rollbackContextRef.current?.origin === "witnessed") {
       rollbackContextRef.current = next;
       setRollbackContext(next);
     }
+    // IMP18 lane D — the ledger this run's history row will carry. Built only
+    // while the run's own commands are exactly the top of the undo stack, so
+    // no foreign command's id is ever minted into it.
+    rewindPersistRef.current = null;
+    if (next) {
+      const ledger = deriveAgentRunRollbackLedgerV1(fullRawJournal);
+      const depth = live.history.undoStack.length;
+      if (
+        ledger.length > 0 &&
+        depth >= ledger.length &&
+        depth - next.undoDepthAfterFirstMutation === ledger.length - 1
+      ) {
+        rewindPersistRef.current = buildAgentRunRewindLedgerV1({
+          pageSessionId: agentRunRewindPageSessionIdV1(),
+          documentId: next.fence.documentId,
+          generation: next.fence.generation,
+          checkpoints: ledger.map((entry: AgentRunRollbackMutationV1, index: number) => ({
+            actionId: entry.actionId,
+            tool: entry.tool,
+            revisionBefore: entry.revisionBefore,
+            revisionAfter: entry.revisionAfter,
+            undoCommandId: agentRunHistoryCommandId(
+              live.history.undoStack[depth - ledger.length + index]!,
+            ),
+          })),
+          undoDepthAfterFirstMutation: next.undoDepthAfterFirstMutation,
+        });
+      }
+    }
   }, [currentDocument, fullRawJournal]);
-  const rollbackPlan = useMemo(
+  // IMP18 lane D — restore the offer after a workspace remount (the Automation
+  // panel defaults to collapsed and unmounts its children, which is what
+  // actually destroys a rollback offer today). The persisted ledger proves
+  // itself against the live document; a foreign page session, a different
+  // document, a different generation, or commands History would no longer undo
+  // all refuse. Nothing here presses anything.
+  useEffect(() => {
+    let cancelled = false;
+    const store = historyStore ?? defaultAgentRunHistoryStore();
+    void Promise.resolve()
+      .then(() => store.list())
+      .then((listed) => {
+        if (cancelled || !mountedRef.current) return;
+        if (listed.status !== "listed") return;
+        if (rollbackWitnessedRef.current || rollbackContextRef.current) return;
+        const row = listed.entries.find((entry) => entry.rewind !== undefined);
+        const stored = row?.rewind;
+        if (!row || !stored) return;
+        const live = useEditorStore.getState();
+        const document = live.document;
+        if (!document) return;
+        const snapshot = rollbackTrackerRef.current?.snapshot() ?? null;
+        if (!snapshot || snapshot.document !== document) return;
+        const undoStack = live.history.undoStack;
+        const depth = stored.checkpoints.length;
+        const rehydrated = rehydratedRunRollbackContext(
+          proveAgentRunRewindLedgerV1(stored, {
+            pageSessionId: agentRunRewindPageSessionIdV1(),
+            documentId: document.id,
+            // Publishing a generation is a write; called exactly once here.
+            generation: agentRunDocumentGeneration(document),
+            epoch: snapshot.epoch,
+            topUndoCommandIds: undoStack
+              .slice(Math.max(0, undoStack.length - depth))
+              .map(agentRunHistoryCommandId),
+          }),
+          document,
+        );
+        if (!rehydrated || rollbackWitnessedRef.current) return;
+        rewindRowIdRef.current = row.id;
+        rewindLedgerRef.current = stored;
+        rollbackContextRef.current = rehydrated;
+        setRollbackContext(rehydrated);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [historyStore]);
+  const rollbackPlanInput = useMemo(
     () =>
-      planAgentRunRollbackV1(
-        buildRunRollbackPlanInput({
-          context: rollbackContext,
-          document: currentDocument,
-          epochSnapshot: rollbackTrackerRef.current?.snapshot() ?? null,
-          history: rollbackHistory,
-          journal: fullRawJournal,
-          stage,
-        }),
-      ),
+      buildRunRollbackPlanInput({
+        context: rollbackContext,
+        document: currentDocument,
+        epochSnapshot: rollbackTrackerRef.current?.snapshot() ?? null,
+        history: rollbackHistory,
+        journal: fullRawJournal,
+        stage: rollbackContext?.origin === "rehydrated" ? "stopped" : stage,
+      }),
     [currentDocument, fullRawJournal, rollbackContext, rollbackHistory, stage],
   );
-  const executeRunRollback = useCallback(
+  const rollbackPlan = useMemo(
+    () => planAgentRunRollbackV1(rollbackPlanInput),
+    [rollbackPlanInput],
+  );
+  // The strictly partial checkpoints, newest first. Checkpoint 0 is the whole
+  // run and belongs to `RunRollbackControl`; checkpoint N is where the document
+  // already is and refuses by construction.
+  const rewindOffers = useMemo<readonly RunCheckpointOfferV1[]>(() => {
+    const count = rollbackPlanInput.ledger.length;
+    const offers: RunCheckpointOfferV1[] = [];
+    for (let index = count - 1; index >= 1; index -= 1) {
+      offers.push(
+        Object.freeze({
+          index,
+          plan: planAgentRunRewindV1(rollbackPlanInput, index),
+        }),
+      );
+    }
+    return Object.freeze(offers);
+  }, [rollbackPlanInput]);
+  const executeRunRewind = useCallback(
     async (
       plan: AvailableRunRollbackPlan,
+      targetCheckpointIndex: number,
     ): Promise<AgentRunRollbackOutcomeV1> => {
       if (controllerRef.current || executionOwnerRef.current !== null)
         return Object.freeze({
@@ -4647,7 +4792,7 @@ export function AgentRunWorkspace({
       // rendered plan is display state, never execution authority.
       const context = rollbackContextRef.current;
       const before = useEditorStore.getState();
-      const replanned = planAgentRunRollbackV1(
+      const replanned = planAgentRunRewindV1(
         buildRunRollbackPlanInput({
           context,
           document: before.document,
@@ -4657,8 +4802,9 @@ export function AgentRunWorkspace({
             cumulativeRawJournalRef.current,
             journalRef.current,
           ),
-          stage,
+          stage: context?.origin === "rehydrated" ? "stopped" : stage,
         }),
+        targetCheckpointIndex,
       );
       if (replanned.status !== "available")
         return Object.freeze({
@@ -4702,24 +4848,82 @@ export function AgentRunWorkspace({
         revision: settled.document?.revision ?? null,
         expectedDocumentId: context.fence.documentId,
       });
-      // Whatever was observed, a rollback attempt is a hard human boundary,
+      // Whatever was observed, a rewind attempt is a hard human boundary,
       // exactly like the checked human Undo above: detach every authority.
       detachRunAuthority({ runDocument: null, resetInteractionFlags: true });
-      if (!mountedRef.current) return outcome;
-      setStage("stopped");
+      // The remaining checkpoint prefix is what a later remount may offer. A
+      // rewind to 0 leaves nothing, so the row's ledger is removed outright.
       if (outcome.status === "rolled-back") {
-        // A proven whole-run rollback resolves the deferred milestone debt in
-        // the declining direction; the undone edits stay redoable in History.
-        commitDeferredResults([]);
-        setStatusCode("run-rolled-back");
-        addTimeline("run-rolled-back", "ok");
-      } else {
-        setStatusCode("run-rollback-unverified");
-        addTimeline("run-rollback-unverified", "failed");
+        const stored = rewindLedgerRef.current;
+        const rowId = rewindRowIdRef.current;
+        const truncated = stored
+          ? truncateAgentRunRewindLedgerV1(stored, targetCheckpointIndex)
+          : null;
+        rewindLedgerRef.current = truncated;
+        rewindPersistRef.current = truncated;
+        if (rowId) {
+          const store = historyStore ?? defaultAgentRunHistoryStore();
+          try {
+            void Promise.resolve()
+              .then(() => store.setRewindLedger?.(rowId, truncated))
+              .catch(() => undefined);
+          } catch {
+            // History unavailable; the rewind outcome is unaffected.
+          }
+        }
+        rollbackContextRef.current = null;
+        rollbackWitnessedRef.current = null;
+      }
+      if (!mountedRef.current) return outcome;
+      if (outcome.status === "rolled-back") setRollbackContext(null);
+      // A rehydrated offer belongs to a run this workspace instance never ran,
+      // so it must not rewrite this instance's stage, status, or timeline.
+      if (context?.origin !== "rehydrated") {
+        setStage("stopped");
+        if (outcome.status === "rolled-back") {
+          // A proven rewind resolves the deferred milestone debt in the
+          // declining direction; the undone edits stay redoable in History.
+          commitDeferredResults([]);
+          setStatusCode(
+            targetCheckpointIndex === 0
+              ? "run-rolled-back"
+              : "run-rewound-to-checkpoint",
+          );
+          addTimeline(
+            targetCheckpointIndex === 0
+              ? "run-rolled-back"
+              : "run-rewound-to-checkpoint",
+            "ok",
+          );
+        } else {
+          setStatusCode(
+            targetCheckpointIndex === 0
+              ? "run-rollback-unverified"
+              : "run-rewind-unverified",
+          );
+          addTimeline(
+            targetCheckpointIndex === 0
+              ? "run-rollback-unverified"
+              : "run-rewind-unverified",
+            "failed",
+          );
+        }
       }
       return outcome;
     },
-    [addTimeline, commitDeferredResults, detachRunAuthority, stage],
+    [
+      addTimeline,
+      commitDeferredResults,
+      detachRunAuthority,
+      historyStore,
+      stage,
+    ],
+  );
+  /** Checkpoint 0 — the whole-run rollback, over the same single port. */
+  const executeRunRollback = useCallback(
+    (plan: AvailableRunRollbackPlan): Promise<AgentRunRollbackOutcomeV1> =>
+      executeRunRewind(plan, 0),
+    [executeRunRewind],
   );
 
   // IMP15 lane H — surface keymap. Every flag below mirrors the enabled
@@ -5814,13 +6018,23 @@ export function AgentRunWorkspace({
               ) : null}
             </>
           ) : null}
-          {/* IMP15 lane A — human-gesture whole-run rollback. */}
-          {hasRunReceipt ? (
-            <RunRollbackControl
-              key={rollbackContext?.firstMutationActionId ?? "no-proven-run"}
-              onRollback={executeRunRollback}
-              plan={rollbackPlan}
-            />
+          {/* IMP15 lane A — human-gesture whole-run rollback.
+              IMP18 lane D — plus the strictly partial checkpoints beneath it.
+              A rehydrated offer has no receipt in this workspace instance, so
+              the control also renders whenever a proven context exists. */}
+          {hasRunReceipt || rollbackContext !== null ? (
+            <>
+              <RunRollbackControl
+                key={rollbackContext?.firstMutationActionId ?? "no-proven-run"}
+                onRollback={executeRunRollback}
+                plan={rollbackPlan}
+              />
+              <RunCheckpointList
+                key={`${rollbackContext?.firstMutationActionId ?? "no-proven-run"}-checkpoints`}
+                offers={rewindOffers}
+                onRewind={executeRunRewind}
+              />
+            </>
           ) : null}
           <RunReceiptTail
             copyBusy={receiptCopyBusy}

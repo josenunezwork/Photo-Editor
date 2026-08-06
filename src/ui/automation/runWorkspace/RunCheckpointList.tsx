@@ -1,0 +1,225 @@
+import { useEffect, useRef, useState } from "react";
+
+import {
+  AGENT_RUN_ROLLBACK_EXECUTION_REFUSAL_COPY,
+  AGENT_RUN_ROLLBACK_REFUSAL_COPY,
+  AGENT_RUN_ROLLBACK_UNVERIFIED_COPY,
+  type AgentRunRollbackOutcomeV1,
+  type AgentRunRollbackPlanV1,
+} from "@/lib/automation/agent/agentRunRollback";
+
+import type { AvailableRunRollbackPlan } from "./RunRollbackControl";
+
+/**
+ * "Rewind to a checkpoint" — a thin renderer over the pure rewind plans
+ * (IMP18 lane D). It owns no store access: execution goes through the injected
+ * `onRewind` port, which is the same single port the whole-run rollback uses,
+ * and every string below is local enum copy.
+ *
+ * Each row is a human gesture only, on exactly the terms
+ * `RunRollbackControl` established: two explicit presses (a reveal, then a
+ * confirmation that names exactly what will happen), no timers, no
+ * auto-confirm, no retry of an unverified outcome, and an open confirmation
+ * withdrawn the moment its plan flips to unavailable. An unavailable plan
+ * renders its coded reason as a quiet line, never a disabled mystery button.
+ *
+ * Scope of the list: a run has at most `MAX_AGENT_MUTATIONS` proven mutations,
+ * so checkpoints `0…N` — at most five. Checkpoint `N` is where the document
+ * already is and refuses; checkpoint `0` is the whole run and is owned by
+ * `RunRollbackControl` directly above. This list therefore renders the strictly
+ * partial checkpoints `1…N-1`, newest first, at most three rows.
+ */
+
+export interface RunCheckpointOfferV1 {
+  /** Checkpoint index: the document after the first `index` proven changes. */
+  readonly index: number;
+  readonly plan: AgentRunRollbackPlanV1;
+}
+
+function changeWord(count: number): string {
+  return count === 1 ? "change" : "changes";
+}
+
+function RunCheckpointRow({
+  offer,
+  onRewind,
+}: {
+  readonly offer: RunCheckpointOfferV1;
+  readonly onRewind: (
+    plan: AvailableRunRollbackPlan,
+    index: number,
+  ) => Promise<AgentRunRollbackOutcomeV1>;
+}) {
+  const { index, plan } = offer;
+  const [phase, setPhase] = useState<"idle" | "confirming" | "executing">(
+    "idle",
+  );
+  const [outcome, setOutcome] = useState<AgentRunRollbackOutcomeV1 | null>(
+    null,
+  );
+  const mountedRef = useRef(true);
+  const resultRef = useRef<HTMLParagraphElement | null>(null);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  // If the world moves while the confirmation is open, the plan flips to
+  // unavailable and the confirmation is withdrawn rather than left actionable.
+  useEffect(() => {
+    if (plan.status !== "available" && phase === "confirming") setPhase("idle");
+  }, [phase, plan]);
+  useEffect(() => {
+    if (outcome) resultRef.current?.focus();
+  }, [outcome]);
+
+  const confirmRewind = () => {
+    if (plan.status !== "available" || phase === "executing") return;
+    setPhase("executing");
+    void onRewind(plan, index).then(
+      (settled) => {
+        if (!mountedRef.current) return;
+        setOutcome(settled);
+        setPhase("idle");
+      },
+      () => {
+        // A rejected port means the attempt's effect is unknown. Classify
+        // conservatively as needs-attention; never as success, never retried.
+        if (!mountedRef.current) return;
+        setOutcome(
+          Object.freeze({
+            status: "rollback-unverified" as const,
+            code: "undo-interrupted" as const,
+            undoStepsTaken: 0,
+            observedRevision: null,
+          }),
+        );
+        setPhase("idle");
+      },
+    );
+  };
+
+  if (outcome) {
+    if (outcome.status === "rollback-unverified") {
+      return (
+        <p
+          className="rounded border border-danger/60 bg-danger/10 px-2 py-1.5 text-[11px] leading-4 text-primary"
+          ref={resultRef}
+          role="alert"
+          tabIndex={-1}
+        >
+          Rewind needs attention:{" "}
+          {AGENT_RUN_ROLLBACK_UNVERIFIED_COPY[outcome.code]}
+        </p>
+      );
+    }
+    return (
+      <p
+        className="rounded border border-border bg-panel px-2 py-1.5 text-[11px] leading-4 text-secondary"
+        ref={resultRef}
+        role="status"
+        tabIndex={-1}
+      >
+        {outcome.status === "rolled-back"
+          ? `Rewound this run to checkpoint ${index}: ${outcome.undoSteps} ${changeWord(
+              outcome.undoSteps,
+            )} undone with native Undo; the document returned to revision ${outcome.toRevision}. Redo remains available in History.`
+          : `Rewind did not run. ${AGENT_RUN_ROLLBACK_EXECUTION_REFUSAL_COPY[outcome.reason]}`}
+      </p>
+    );
+  }
+
+  if (plan.status !== "available") {
+    return (
+      <p className="text-[10px] leading-4 text-muted">
+        {`Checkpoint ${index}: `}
+        {AGENT_RUN_ROLLBACK_REFUSAL_COPY[plan.reason]}
+      </p>
+    );
+  }
+
+  if (phase === "executing") {
+    return (
+      <button
+        className="focus-ring min-h-11 w-full rounded border border-border bg-panel px-2 text-[12px] text-primary disabled:opacity-45"
+        disabled
+        type="button"
+      >
+        {`Rewinding to Checkpoint ${index}…`}
+      </button>
+    );
+  }
+
+  if (phase === "confirming") {
+    return (
+      <div className="rounded border border-border bg-panel p-2">
+        <p className="text-[11px] leading-4 text-secondary">
+          {`Rewinding will press native Undo ${plan.undoSteps} ${
+            plan.undoSteps === 1 ? "time" : "times"
+          } to remove the last ${plan.mutationCount} of this run's ${changeWord(
+            plan.mutationCount,
+          )}, keeping the first ${index}, and returning the document from revision ${plan.fromRevision} to revision ${plan.toRevision}. Each undone change stays available to native Redo in History.`}
+        </p>
+        <div className="mt-1 grid grid-cols-2 gap-1">
+          <button
+            className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-[11px] text-primary hover:bg-hover"
+            onClick={confirmRewind}
+            type="button"
+          >
+            {`Confirm: Rewind to Checkpoint ${index}`}
+          </button>
+          <button
+            className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-[11px] text-primary hover:bg-hover"
+            onClick={() => setPhase("idle")}
+            type="button"
+          >
+            Cancel
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <button
+        className="focus-ring min-h-11 w-full rounded border border-border bg-panel px-2 text-[12px] text-primary hover:bg-hover"
+        onClick={() => setPhase("confirming")}
+        type="button"
+      >
+        {`Rewind to Checkpoint ${index}…`}
+      </button>
+      <p className="mt-1 text-[10px] leading-4 text-muted">
+        {`Provably returns the document to revision ${plan.toRevision}, keeping the first ${index} of this run's changes and undoing the last ${plan.mutationCount}.`}
+      </p>
+    </div>
+  );
+}
+
+export function RunCheckpointList({
+  offers,
+  onRewind,
+}: {
+  readonly offers: readonly RunCheckpointOfferV1[];
+  readonly onRewind: (
+    plan: AvailableRunRollbackPlan,
+    index: number,
+  ) => Promise<AgentRunRollbackOutcomeV1>;
+}) {
+  if (offers.length === 0) return null;
+  return (
+    <section aria-label="Run checkpoints" className="mt-2">
+      <p className="text-[10px] leading-4 text-muted">
+        Or return to a point inside this run, keeping the earlier changes
+      </p>
+      <ul className="mt-1 space-y-1">
+        {offers.map((offer) => (
+          <li key={offer.index}>
+            <RunCheckpointRow offer={offer} onRewind={onRewind} />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}

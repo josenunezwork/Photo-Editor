@@ -424,6 +424,53 @@ full-suite run has not happened, so re-verify each one and note drift here first
 > files below ship **run and green**, not unrun. No Playwright, no dev server, no build, no
 > `npm install`.
 
+> **DEVIATION (implementation, 2026-08-05): §4.2's "successive rewinds" is reached through the
+> REHYDRATED path, not within one mounted workspace.** §4.2 says a proven rewind truncates the
+> effective ledger "and the persisted row is updated to match; a later rewind to `j < i` re-proves
+> through the same path". The persisted half shipped exactly as written (a new, narrowly scoped
+> `AgentRunHistoryStore.setRewindLedger` writes the truncated ledger and nothing else). The in-memory
+> half did **not**, and deliberately: the live ledger is derived from the run journal, which a rewind
+> does not change, so truncating it in place would mean overriding the witnessed
+> `lastMutationActionId` anchor — the exact guard that catches a bounded journal evicting entries.
+> Faking that anchor to enable a second press is precisely the kind of quiet weakening the round
+> forbids. **Taken:** after a proven rewind the run authority detaches exactly as the whole-run
+> rollback already does, and the live plan then refuses with `revision-mismatch` — fail closed, and
+> the behaviour the pre-lane code already had. The truncated ledger is persisted, so the *next*
+> mount (panel collapse and re-expand, a tab switch) rehydrates it and offers the remaining, deeper
+> checkpoints, re-proved through the same single planner. Successive rewinds therefore work; they
+> just cost a remount rather than being available back-to-back in one mounted instance.
+
+> **DEVIATION (implementation, 2026-08-05): §4.5's third bullet — the Run History rewind offer — was
+> DROPPED, not deferred silently.** §4.5 suggests `AgentRunHistoryPanel` render an offer that calls
+> back into the workspace's single port. It is not built, and `AgentRunHistoryPanel.tsx` is
+> untouched. Reasons, in order: (1) the lane's measured motivation (§1.3) is panel collapse and
+> workspace remount, and the workspace-side rehydration covers that completely — the offer returns on
+> its own when the panel re-expands, with no second surface; (2) a history-panel offer means a second
+> UI entry into the rollback port, which is exactly the surface the `human-gesture isolation` test
+> exists to keep at one; (3) the history panel lists rows from *any* session, so most of its rows
+> would render a coded refusal, which is noise rather than legibility. Nothing was lost from the
+> user-visible goal; one suggested surface was not built. The allowlist consequently grew by four
+> lane files plus the history store (which holds the codec's type and no execution port), not six.
+
+> **DEVIATION (implementation, 2026-08-05): the new list renders at most THREE rows, not five.** §4.5
+> says "the ≤5 checkpoints newest-first". Five checkpoints exist for a four-mutation run (`0…4`), but
+> checkpoint `N` is where the document already is and refuses by construction, and checkpoint `0` is
+> the whole run, already owned by `RunRollbackControl` directly above. Rendering `0` twice would be a
+> duplicate control for one action. `RunCheckpointList` therefore renders the strictly partial
+> checkpoints `1…N-1`, newest first — at most three rows — and `RunRollbackControl` keeps checkpoint
+> `0`. Both are wired to the same single port. The control's render condition was widened from
+> `hasRunReceipt` to `hasRunReceipt || rollbackContext !== null` so a rehydrated offer (which has no
+> receipt in the remounted instance) does not lose checkpoint `0` entirely.
+
+> **DEVIATION (implementation, 2026-08-05): `mutationCount` and `actionIds` in an available plan now
+> describe the ledger SUFFIX the plan removes, not the whole run.** They were identical concepts
+> before this lane (`undoSteps === mutationCount === ledger.length`), and at checkpoint `0` they
+> still are, so the whole-run plan is byte-for-byte unchanged. At `i > 0` reporting the whole run
+> would make the confirmation copy overstate what a press does ("press Undo 2 times to remove this
+> run's 4 changes"). The plan type carries **no** checkpoint index: the caller holds the index it
+> asked for and the port re-plans with that same index, so a reviewed plan can never execute at a
+> different granularity — adding an index field would also have broken the byte-identity property.
+
 > **DEVIATION (implementation, 2026-08-05): the spec's filename `RunCheckpointList.tsx` was kept
 > knowingly, against the word-collision advice.** Constraint 13 warns that "checkpoint" is already
 > `agentMutationCheckpoint.ts`, `checkpointStatus` state in `AgentRunWorkspace.tsx`, and
