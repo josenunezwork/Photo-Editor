@@ -721,8 +721,12 @@ describe('human-gesture isolation', () => {
     const rollbackOccurrences = workspace.match(/executeRunRollback/g) ?? [];
     expect(rollbackOccurrences).toHaveLength(2);
     expect(workspace).toContain('onRollback={executeRunRollback}');
+    // Four, with the same meaning: one definition, one checkpoint-0 adapter
+    // body plus its dependency entry, and one wiring site. No second entry
+    // path into the port exists.
     const rewindOccurrences = workspace.match(/executeRunRewind/g) ?? [];
-    expect(rewindOccurrences).toHaveLength(3);
+    expect(rewindOccurrences).toHaveLength(4);
     expect(workspace).toContain('onRewind={executeRunRewind}');
+    expect(workspace).toContain('executeRunRewind(plan, 0)');
   });
 });

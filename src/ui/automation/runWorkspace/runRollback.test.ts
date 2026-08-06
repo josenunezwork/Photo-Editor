@@ -1,10 +1,20 @@
 import { describe, expect, it } from "vitest";
 
-import { planAgentRunRollbackV1 } from "@/lib/automation/agent/agentRunRollback";
+import {
+  planAgentRunRewindV1,
+  planAgentRunRollbackV1,
+} from "@/lib/automation/agent/agentRunRollback";
 import type { AgentJournalEntryV1 } from "@/lib/automation/agent/agentRunProtocol";
+import {
+  buildAgentRunRewindLedgerV1,
+  proveAgentRunRewindLedgerV1,
+  type AgentRunRewindCheckpointV1,
+  type AgentRunRewindLedgerV1,
+} from "@/lib/automation/agent/agentRunRewindLedger";
 import {
   buildRunRollbackPlanInput,
   nextRunRollbackContext,
+  rehydratedRunRollbackContext,
   type RunRollbackContextView,
   type RunRollbackDocumentWitness,
   type RunRollbackWorkspaceContext,
@@ -57,6 +67,7 @@ describe("nextRunRollbackContext", () => {
       view({ document, runDocument: document, epochSnapshot: { document, epoch: 7 } }),
     );
     expect(context).toEqual({
+      origin: "witnessed",
       runDocument: document,
       fence: { documentId: "doc-1", epoch: 7, generation: 11 },
       firstMutationActionId: "mutation-1",
@@ -135,6 +146,7 @@ describe("nextRunRollbackContext", () => {
       readGeneration: () => 12,
     });
     expect(advanced).toEqual({
+      origin: "witnessed",
       runDocument: second,
       fence: { documentId: "doc-1", epoch: 9, generation: 12 },
       firstMutationActionId: "mutation-1",
@@ -191,6 +203,7 @@ describe("nextRunRollbackContext", () => {
       readGeneration: () => 11,
     });
     expect(refreshed).toEqual({
+      origin: "witnessed",
       runDocument: document,
       fence: { documentId: "doc-1", epoch: 9, generation: 11 },
       firstMutationActionId: "mutation-1",
@@ -386,5 +399,138 @@ describe("buildRunRollbackPlanInput", () => {
       undoableCommandCount: 3,
       commandsAboveFirstRunMutation: 0,
     });
+  });
+});
+
+// IMP18 lane D — witnessed and rehydrated contexts stay distinguishable.
+describe("rehydratedRunRollbackContext", () => {
+  const SESSION = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+
+  function storedLedger(count = 2): AgentRunRewindLedgerV1 {
+    const checkpoints: AgentRunRewindCheckpointV1[] = [];
+    for (let index = 0; index < count; index += 1) {
+      checkpoints.push({
+        actionId: `mutation-${index + 1}`,
+        tool: "gimpshop.add_adjustment",
+        revisionBefore: 5 + index,
+        revisionAfter: 6 + index,
+        undoCommandId: `agent-history-${index + 1}`,
+      });
+    }
+    const built = buildAgentRunRewindLedgerV1({
+      pageSessionId: SESSION,
+      documentId: "doc-1",
+      generation: 11,
+      checkpoints,
+      undoDepthAfterFirstMutation: 3,
+    });
+    if (!built) throw new Error("expected a ledger");
+    return built;
+  }
+
+  function proven(document: RunRollbackDocumentWitness, epoch = 0) {
+    return rehydratedRunRollbackContext(
+      proveAgentRunRewindLedgerV1(storedLedger(), {
+        pageSessionId: SESSION,
+        documentId: "doc-1",
+        generation: 11,
+        epoch,
+        topUndoCommandIds: ["agent-history-1", "agent-history-2"],
+      }),
+      document,
+    );
+  }
+
+  it("marks its origin, carries its own ledger, and re-anchors the epoch", () => {
+    const document = witness(7);
+    // The persisted row holds NO epoch: a fresh tracker restarts at 0, so the
+    // rehydrated fence takes the live tracker's count instead.
+    const context = proven(document, 0);
+    expect(context).not.toBeNull();
+    expect(context!.origin).toBe("rehydrated");
+    expect(context!.fence).toEqual({ documentId: "doc-1", epoch: 0, generation: 11 });
+    expect(context!.runDocument).toBe(document);
+    expect(context!.ledger).toHaveLength(2);
+    expect(Object.isFrozen(context)).toBe(true);
+    expect(proven(document, 4)!.fence.epoch).toBe(4);
+  });
+
+  it("plans from its own ledger when the remounted workspace has no journal", () => {
+    const document = witness(7);
+    const context = proven(document, 0)!;
+    const input = buildRunRollbackPlanInput({
+      context,
+      document,
+      epochSnapshot: { document, epoch: 0 },
+      history: { undoStack: ["a", "b", "c", "d"], redoStack: [] },
+      journal: [],
+      stage: "stopped",
+    });
+    expect(input.ledger).toHaveLength(2);
+    expect(planAgentRunRollbackV1(input)).toEqual({
+      status: "available",
+      undoSteps: 2,
+      fromRevision: 7,
+      toRevision: 5,
+      mutationCount: 2,
+      actionIds: ["mutation-1", "mutation-2"],
+    });
+    expect(planAgentRunRewindV1(input, 1)).toEqual({
+      status: "available",
+      undoSteps: 1,
+      fromRevision: 7,
+      toRevision: 6,
+      mutationCount: 1,
+      actionIds: ["mutation-2"],
+    });
+  });
+
+  it("stands on generation equality where a witnessed context stands on object identity", () => {
+    const document = witness(7);
+    const context = proven(document, 0)!;
+    // A different object with the same id and revision is a NEW publication,
+    // so the plan-time generation translation reads one generation later.
+    const clone = witness(7);
+    const input = buildRunRollbackPlanInput({
+      context,
+      document: clone,
+      epochSnapshot: { document: clone, epoch: 0 },
+      history: { undoStack: ["a", "b", "c", "d"], redoStack: [] },
+      journal: [],
+      stage: "stopped",
+    });
+    expect(input.current.fence.generation).toBe(12);
+    expect(planAgentRunRollbackV1(input)).toEqual({
+      status: "unavailable",
+      reason: "document-generation-changed",
+    });
+  });
+
+  it("is never constructed from a refused proof, and is never upgraded", () => {
+    const document = witness(7);
+    for (const observed of [
+      { pageSessionId: "ffffffff-bbbb-cccc-dddd-eeeeeeeeeeee" },
+      { generation: 12 },
+      { documentId: "doc-2" },
+      { topUndoCommandIds: ["agent-history-8", "agent-history-9"] },
+    ]) {
+      expect(
+        rehydratedRunRollbackContext(
+          proveAgentRunRewindLedgerV1(storedLedger(), {
+            pageSessionId: SESSION,
+            documentId: "doc-1",
+            generation: 11,
+            epoch: 0,
+            topUndoCommandIds: ["agent-history-1", "agent-history-2"],
+            ...observed,
+          }),
+          document,
+        ),
+      ).toBeNull();
+    }
+    // The advance path is typed to witnessed contexts alone; a rehydrated one
+    // has no route into it, and a witnessed capture never claims the other tag.
+    const witnessed = nextRunRollbackContext(null, view({}));
+    expect(witnessed?.origin).toBe("witnessed");
   });
 });

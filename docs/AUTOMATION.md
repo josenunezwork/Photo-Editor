@@ -722,7 +722,9 @@ proposal, grants consent, mints or extends a budget, skips a checkpoint, or move
 They make a run easier to steer, to read afterwards, and to undo.
 
 **Undo this entire run.** After a run reaches a terminal stage, a confirmed one-gesture revert
-returns the document to the revision it had before the run's first edit. A pure planner
+returns the document to the revision it had before the run's first edit. That whole-run revert is
+checkpoint `0` of the step-level rewind described below — one planner, one port, one control — and
+everything this paragraph states about it holds identically at every checkpoint. A pure planner
 (`agentRunRollback.ts`) decides whether that is offered at all, and refuses with a stated reason
 from a closed set when the document identity, object epoch, generation, or revision has drifted;
 when the run's mutation revisions are not a contiguous ascending chain; when History is shallower
@@ -791,6 +793,39 @@ from the keymap table, so a shortcut that exists but is undocumented is impossib
 Shortcuts never fire while focus is in a text input, textarea, select, or contenteditable, while a
 modal owns focus, or during IME composition. One polite live region announces enum-driven stage and
 verdict transitions; it never announces model text.
+
+**Rewind to a checkpoint.** A finished run's proven edits also form checkpoints you can return to
+individually. A run commits at most four edits, so it has at most five checkpoints — checkpoint `i`
+is "the document after the first `i` edits". Choosing one presses native Undo exactly `N - i` times;
+the earlier edits are kept and every undone edit stays redoable in History. Checkpoint `0` is the
+whole-run revert above and is literally the same code path; the checkpoint the document is already
+at refuses rather than offering a press that would do nothing. **Every fence in the previous
+paragraph still applies at every checkpoint, unchanged** — in particular, one edit of your own
+committed after the run withdraws the offer at *every* index, partial ones included: a partial
+rewind may never eat a foreign command. Each rewind is still two explicit presses, a reveal and a
+confirmation that names the exact step count and target revision, with no timers, no auto-confirm,
+and no retry of an unverified outcome. No proposal, recipe, procedure, provider response, or
+allowlist grant can reach it, and no rewind tool exists in the proposal grammar.
+
+The offer also survives the Automation panel being collapsed and re-expanded, which unmounts the
+run workspace and is what silently destroys the offer otherwise. A bounded **checkpoint ledger** is
+stored on the run's existing local-only history row: a per-page-session random id, the document id,
+an integer publication generation, and per checkpoint an action id, a tool name from the closed tool
+vocabulary, two revision integers, and a locally minted history-command id. Nothing else — **no goal
+text, pixels, layer or file paths, command labels, provider output, `intent`, or `expectation`** —
+and nothing from it enters a receipt, a provider request, or any network call. Rows written before
+this feature decode unchanged and simply offer no rewind.
+
+A restored offer is proven, not assumed, and its proof is deliberately **weaker** than the live one,
+which compares the exact document object: it cannot, so it stands on the page-session id, the
+document id, the publication generation, and the minted ids of the commands History would actually
+undo. Any mismatch refuses with a stated reason instead of acting. The scope is therefore honest:
+what survives is panel collapse, workspace unmount, and document-tab switches **within one page
+session**. A **page reload does not**, and does not pretend to — history commands are closures over
+GPU resources and are never serialized, so a reloaded page has an empty undo stack, and the stored
+ledger refuses as a foreign page session (or as commands History no longer holds) rather than
+disappearing silently or acting on the wrong ones. After a proven rewind the stored ledger is
+truncated to the checkpoints that remain, so a later, deeper rewind re-proves through the same path.
 
 ### Local Review Additions And Bounded Handoffs
 
