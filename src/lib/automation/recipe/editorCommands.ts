@@ -1,4 +1,6 @@
+import { COLOR_RANGE_CRITERION_OPTIONS, COLOR_RANGE_MODE_OPTIONS } from '@/lib/colorRange';
 import { isRecord } from '@/lib/guards';
+
 export type EditorCommandSideEffect = 'destructive' | 'external' | 'read' | 'reversible-edit' | 'view';
 
 /**
@@ -58,11 +60,16 @@ export type EditorCommandParamValue = boolean | number | string;
 export type EditorCommandParameters = Readonly<Record<string, EditorCommandParamValue>>;
 
 /**
- * Every prepare-time refusal, as a closed union.
+ * Every refusal an editor-command run can produce, as a closed union.
  *
  * `errors` keeps its human-readable strings for the existing callers; this is
  * the machine-readable half, so an automation caller never has to pattern-match
  * English to learn why a run was refused.
+ *
+ * The `run-` members are the ones a *parameter-completed* command can still hit
+ * after the prepare ladder has passed — the editor state the parameters could
+ * not describe. They exist because a caller that sent a fully valid record and
+ * got back an English sentence could not tell a refusal from a crash.
  */
 export const EDITOR_COMMAND_REFUSAL_CODES_V1 = [
   'command-not-found',
@@ -75,8 +82,54 @@ export const EDITOR_COMMAND_REFUSAL_CODES_V1 = [
   'params-missing',
   'params-invalid',
   'params-out-of-bounds',
+  /** No document is open, so the command had nothing to act on. */
+  'run-document-missing',
+  /** The renderer could not be read — hidden pane, lost context, nothing composited yet. */
+  'run-canvas-unavailable',
+  /** The command ran and produced an empty result; the editor is unchanged. */
+  'run-empty-result',
+  /** The command reported a no-op without naming a more specific cause. */
+  'run-no-op',
 ] as const;
 export type EditorCommandRefusalCodeV1 = typeof EDITOR_COMMAND_REFUSAL_CODES_V1[number];
+
+const REFUSAL_CODES = new Set<string>(EDITOR_COMMAND_REFUSAL_CODES_V1);
+
+/**
+ * A refusal raised while the command was running rather than while it was being
+ * prepared.
+ *
+ * It is still an `Error`, so every existing `catch` and every message surface
+ * behaves exactly as before; the `code` is additive, and it is the only reason
+ * this subclass exists.
+ */
+export class EditorCommandRefusalError extends Error {
+  readonly code: EditorCommandRefusalCodeV1;
+
+  constructor(code: EditorCommandRefusalCodeV1, message: string) {
+    super(message + ' (' + code + ')');
+    this.code = code;
+    this.name = 'EditorCommandRefusalError';
+  }
+}
+
+/**
+ * Reads a participant's self-reported refusal code, accepting only a member of
+ * the closed union. An unknown string is not repaired into the nearest match —
+ * it collapses to `run-no-op`, which claims nothing.
+ */
+function runRefusalCode(result: unknown): EditorCommandRefusalCodeV1 {
+  if (!isRecord(result)) {
+    return 'run-no-op';
+  }
+
+  const descriptor = Object.getOwnPropertyDescriptor(result, 'code');
+  const code = descriptor && OWN_PROPERTY.call(descriptor, 'value') ? descriptor.value : undefined;
+
+  return typeof code === 'string' && REFUSAL_CODES.has(code)
+    ? code as EditorCommandRefusalCodeV1
+    : 'run-no-op';
+}
 
 export type EditorCommandParameterParseResult =
   | { readonly ok: true; readonly value: EditorCommandParameters }
@@ -198,6 +251,22 @@ export const AUTOMATION_EDITOR_COMMAND_RUN_SCHEMA = {
  * an automation caller may drive headlessly is auditable in one place, and the
  * default — for every other command in the catalog — remains "no".
  */
+/**
+ * Derived, never hand-copied: the automation enum for a dialog-backed parameter
+ * is the dialog's own option list.
+ *
+ * A hand-transcribed copy drifts silently in both directions — a criterion added
+ * to the dialog would be refused here forever, and one removed from the dialog
+ * would keep being advertised to callers while the consuming cast suppressed the
+ * type error. Reading the same array makes both impossible.
+ */
+const COLOR_RANGE_CRITERION_VALUES: readonly string[] = Object.freeze(
+  COLOR_RANGE_CRITERION_OPTIONS.map((option) => option.value),
+);
+const COLOR_RANGE_MODE_VALUES: readonly string[] = Object.freeze(
+  COLOR_RANGE_MODE_OPTIONS.map((option) => option.value),
+);
+
 export const EDITOR_COMMAND_PARAMETERS_V1: Readonly<Record<string, readonly EditorCommandParamSpec[]>> = Object.freeze({
   // Select ▸ Color Range. Bounds mirror `clampColorRangeThreshold` /
   // `clampColorRangeFeather` and the two closed option lists in
@@ -205,13 +274,9 @@ export const EDITOR_COMMAND_PARAMETERS_V1: Readonly<Record<string, readonly Edit
   'editor.select.color-range': Object.freeze([
     Object.freeze({ kind: 'boolean', name: 'antialias' }),
     Object.freeze({ kind: 'color', name: 'color' }),
-    Object.freeze({
-      kind: 'enum',
-      name: 'criterion',
-      options: Object.freeze(['composite', 'red', 'green', 'blue', 'alpha', 'hue', 'saturation', 'value']),
-    }),
+    Object.freeze({ kind: 'enum', name: 'criterion', options: COLOR_RANGE_CRITERION_VALUES }),
     Object.freeze({ kind: 'number', integer: true, max: 256, min: 0, name: 'feather' }),
-    Object.freeze({ kind: 'enum', name: 'mode', options: Object.freeze(['replace', 'add', 'subtract', 'intersect']) }),
+    Object.freeze({ kind: 'enum', name: 'mode', options: COLOR_RANGE_MODE_VALUES }),
     Object.freeze({ kind: 'number', integer: true, max: 255, min: 0, name: 'threshold' }),
   ]),
 } as const) as Readonly<Record<string, readonly EditorCommandParamSpec[]>>;
@@ -440,7 +505,13 @@ export function editorCommandAutomationMeta(
 
 export async function executePreparedEditorCommand(prepared: PreparedEditorCommandExecution): Promise<ExecutedEditorCommand> {
   if (!prepared.command || !prepared.descriptor) {
-    throw new Error(prepared.errors.join('\n') || 'Editor command cannot run.');
+    // The prepare ladder already named the reason; carry its first code so the
+    // throw is as machine-readable as the record it came from.
+    const code = prepared.refusals[0];
+
+    throw code
+      ? new EditorCommandRefusalError(code, prepared.errors.join('\n') || 'Editor command cannot run.')
+      : new Error(prepared.errors.join('\n') || 'Editor command cannot run.');
   }
 
   // Zero arguments unless the caller completed a declared parameters schema.
@@ -459,9 +530,12 @@ export async function executePreparedEditorCommand(prepared: PreparedEditorComma
     && result.documentRevisionBefore === result.documentRevisionAfter;
 
   if (explicitNoOp || unchangedDocument) {
-    throw new Error(isRecord(result) && typeof result.reason === 'string' && result.reason.trim().length > 0
-      ? result.reason
-      : prepared.descriptor.title + ' did not change the editor.');
+    throw new EditorCommandRefusalError(
+      explicitNoOp ? runRefusalCode(result) : 'run-empty-result',
+      isRecord(result) && typeof result.reason === 'string' && result.reason.trim().length > 0
+        ? result.reason
+        : prepared.descriptor.title + ' did not change the editor.',
+    );
   }
 
   return { awaited, result };

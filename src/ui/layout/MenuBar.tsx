@@ -1195,18 +1195,22 @@ export function MenuBar() {
    *
    * The parser upstream already proved every value is in range, so nothing here
    * clamps or defaults.
+   *
+   * Each refusal carries a code from `EDITOR_COMMAND_REFUSAL_CODES_V1` next to
+   * its sentence, so a caller that sent a fully valid record can tell a refusal
+   * from an internal crash without pattern-matching English.
    */
   const runColorRangeWithParameters = useCallback((parameters: EditorCommandParameters) => {
     const before = useEditorStore.getState().document;
 
     if (!before) {
-      return { reason: 'Color Range needs an open document.', status: 'no-op' } as const;
+      return { code: 'run-document-missing', reason: 'Color Range needs an open document.', status: 'no-op' } as const;
     }
 
     const pixels = actions?.sampleMergedPixels() ?? null;
 
     if (!pixels) {
-      return { reason: 'Color Range needs a rendered document to sample.', status: 'no-op' } as const;
+      return { code: 'run-canvas-unavailable', reason: 'Color Range needs a rendered document to sample.', status: 'no-op' } as const;
     }
 
     const settings: ColorRangeSettings = {
@@ -1220,7 +1224,7 @@ export function MenuBar() {
     const selection = colorRangeSelectionFromPixels(pixels, settings);
 
     if (!selection.bounds) {
-      return { reason: 'Color Range matched no pixels at that reference color and tolerance.', status: 'no-op' } as const;
+      return { code: 'run-empty-result', reason: 'Color Range matched no pixels at that reference color and tolerance.', status: 'no-op' } as const;
     }
 
     useEditorStore.getState().applySelection(selection, settings.mode, 'Color range select');
