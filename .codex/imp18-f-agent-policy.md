@@ -403,10 +403,12 @@ on any claim above — `docs/agents/spec-authoring.md` §2.)*
 > review card renders from `ProposalReviewDetails`, a structured object built by
 > `src/ui/automation/runWorkspace/proposalReview.ts:111`, which is **not** in this lane's OWNED SURFACE,
 > and the review-card region of `AgentRunWorkspace.tsx` is Lane C's. BUILT: the forced review emits
-> `addTimeline("policy-required-review", "ok", turn)` immediately before `awaitProposalReview`, which
-> both appends a visible timeline entry and sets the workspace status code, and
-> `AgentRunSettingsDisclosure` carries a permanent, content-free policy line. The grant is therefore
-> never made to look as though it silently failed, without editing a file this lane does not own.
+> `addTimeline("agent-operation-policy-review-required", "ok", turn)` immediately before
+> `awaitProposalReview`, which both appends a visible timeline entry and sets the workspace status
+> code, and `AgentRunSettingsDisclosure` carries a permanent, content-free policy line. The grant is
+> therefore never made to look as though it silently failed, without editing a file this lane does not
+> own. *(Corrected 2026-08-05 in the review-fix round: this blockquote originally named the emitted
+> code `policy-required-review`, which the code never used.)*
 
 > **DEVIATION (implementation, 2026-08-05): storage that cannot be read resolves to
 > `policy-storage-unavailable`, an `unreadable` resolution — not to catalog defaults.** The spec does
@@ -445,3 +447,58 @@ on any claim above — `docs/agents/spec-authoring.md` §2.)*
 > `policy-unreadable-forces-review` is not expressible as a value of `AgentOperationPolicyV1` — a
 > degraded read has no policy object at all. `null`/`undefined` (nothing loaded yet) evaluates to
 > `no-policy-opinion`, so the function stays total and the baseline is the default.
+
+> **DEVIATION (review fix, 2026-08-05): `runWorkspace/copy.ts` is edited, one file outside the OWNED
+> SURFACE.** ASSUMED: §File ownership lists the seven surfaces this lane may edit; `copy.ts` is not
+> among them. ACTUALLY: `statusMessage` (`runWorkspace/copy.ts:253`) falls through to
+> `code.replace(/[_-]/g, " ")`, so all four codes this lane emits —
+> `agent-operation-policy-review-required`, `agent-operation-policy-unreadable`,
+> `agent-operation-policy-blocked`, `repeated-policy-blocked-proposal` — rendered in the run status
+> banner and the receipt tail as de-hyphenated machine codes ("repeated policy blocked proposal").
+> That silently voided the whole ask-beats-grant signal, which the deviation above had made this
+> lane's *entire* substitute for §7's review-card copy. BUILT: four additive `STATUS_COPY` entries in
+> the IMP18-labelled block, matching the shape of every sibling code on this path
+> (`repeated-rejected-proposal`, `mutation-budget-exhausted`). Nothing existing in that file changed;
+> the edit is additive and flagged here as an unavoidable out-of-surface edit.
+
+> **DEVIATION (review fix, 2026-08-05): a failed write no longer clears a degraded resolution.**
+> ASSUMED (as originally built): `handleOperationPolicyChange` set the in-memory resolution to `ready`
+> before, and regardless of, the write result, on the reasoning that "the session honours what the
+> operator just chose". ACTUALLY that made one toggle retire a fail-closed state with nothing
+> repaired: with storage blocked, an operator TIGHTENING a class cleared the global forced review,
+> restored ADR 0010 milestone deferral for all 21 classes, and unmounted both degraded notices, while
+> the unreadable bytes stayed on disk and the degradation returned on reload. BUILT: both
+> `handleOperationPolicyChange` and `handleOperationPolicyReset` attempt the write first and leave an
+> `unreadable` resolution standing when the write did not land; the editor reports that case with copy
+> that does not claim a session-only effect it does not have. A `ready` resolution is unaffected.
+> ADR 0014 §"Malformed policy fails toward more review" and `docs/AUTOMATION.md` now state the rule.
+
+> **DEVIATION (review fix, 2026-08-05): the editor labels the classes no agent tool can propose, and
+> its three state tooltips are sentence case.** ASSUMED: §7 — 21 rows presented uniformly. ACTUALLY
+> `AGENT_STEP_TOOL_CLASS_V1` reaches only 11 of the 21 catalog classes, so **Block** on the other ten
+> (`open-save`, `paint-and-fill`, `masks-and-merge`, …) is honest in outcome but presented as a live
+> enforcement — the same false-security failure this lane's `OUTCOME_TOOL_MAP` deviation exists to
+> avoid. BUILT: rows for classes absent from the tool map carry "No agent tool proposes this class"
+> plus one caption explaining what that means; nothing about evaluation changed. Separately the three
+> `AGENT_OPERATION_POLICY_STATE_HINTS_V1` tooltips began lowercase, against AGENTS.md §Copy
+> conventions ("tooltips … are sentence case"); they are now sentence case, still with no trailing
+> period, and a test pins both properties.
+
+> **DEVIATION (review fix, 2026-08-05): ADR 0014's receipt claim is qualified rather than absolute.**
+> ASSUMED: §8 / ADR "Receipts get nothing". ACTUALLY no receipt *field* was added — literally true —
+> but a run ended by a repeatedly blocked proposal writes the existing closed terminal status
+> `repeated-policy-blocked-proposal` into `terminal.status`, which is ~1 bit about that run's policy.
+> BUILT: the code is unchanged (renaming the status would cost the operator the only sentence that
+> explains why the run stopped); ADR 0014 and `docs/AUTOMATION.md` now say plainly that this trace
+> exists, why it is the same shape as an existing budget-exhaustion status, and why it is categorically
+> different from the standing 33-bit digest the ADR declined.
+
+> **DEVIATION (review fix, 2026-08-05): the lane's seam is now covered by workspace tests, and the
+> round's verification waiver is again not taken.** ASSUMED: §Acceptance — "run exactly one command",
+> tests ship unrun. ACTUALLY the review found that no test rendered `AgentRunWorkspace` with a policy,
+> so `policy-blocked` and `policy-forces-review` were entirely unproven wiring. BUILT: three cases
+> appended to `AgentRunWorkspace.test.tsx` (blocked class refuses before any Approve control and
+> terminates the loop with prose, not a machine code; an `ask` class beats a live ADR 0010 grant at
+> Review At Milestones; a failed write keeps the degraded state and the corrupt bytes). All were
+> confirmed red before the corresponding change and green after. Verification run: `npx tsc --noEmit`
+> plus the lane's own suites and every suite over a surface this round touched.

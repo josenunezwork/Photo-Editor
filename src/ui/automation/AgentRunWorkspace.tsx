@@ -3781,12 +3781,20 @@ export function AgentRunWorkspace({
   /**
    * ADR 0014: the operation policy changes only through an explicit human
    * gesture in the policy editor. Persisting is best-effort — a failed write
-   * returns a code to the editor and never throws into a render — and the
-   * in-memory resolution is updated either way so the session honours what the
-   * operator just chose.
+   * returns a code to the editor and never throws into a render.
+   *
+   * An `unreadable` resolution is a fail-closed state, so it survives a write
+   * that did not land: the write is attempted FIRST and the degraded resolution
+   * is only cleared once the stored document was actually replaced. Flipping to
+   * `ready` on a failed write would hand back ADR 0010 milestone deferral for
+   * all 21 classes, and retire the forced-review notice, on the strength of an
+   * operator gesture that repaired nothing.
    */
   const handleOperationPolicyChange = useCallback(
     (policy: AgentOperationPolicyV1) => {
+      const write = saveAgentOperationPolicyV1(policy);
+      if (!write.ok && operationPolicyRef.current.status === "unreadable")
+        return write;
       const resolution: AgentOperationPolicyResolutionV1 = Object.freeze({
         origin: "stored" as const,
         policy,
@@ -3794,20 +3802,25 @@ export function AgentRunWorkspace({
       });
       operationPolicyRef.current = resolution;
       setOperationPolicy(resolution);
-      return saveAgentOperationPolicyV1(policy);
+      return write;
     },
     [],
   );
   /**
    * ADR 0014 Reset to Catalog Defaults: the one path that overwrites an
    * unreadable stored document, and it removes the key rather than writing an
-   * all-`allow` one, so "no policy" stays literally absent.
+   * all-`allow` one, so "no policy" stays literally absent. A removal that
+   * failed left the unreadable document on disk, so it leaves the degraded
+   * resolution standing for the same reason as above.
    */
   const handleOperationPolicyReset = useCallback(() => {
+    const write = clearAgentOperationPolicyV1();
+    if (!write.ok && operationPolicyRef.current.status === "unreadable")
+      return write;
     const resolution = defaultAgentOperationPolicyResolutionV1();
     operationPolicyRef.current = resolution;
     setOperationPolicy(resolution);
-    return clearAgentOperationPolicyV1();
+    return write;
   }, []);
   const handleTrustPolicyChange = useCallback(
     (change: AgentTrustPolicyChangeV1) => {

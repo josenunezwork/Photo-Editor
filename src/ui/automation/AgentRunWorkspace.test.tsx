@@ -22,6 +22,13 @@ import {
   automationEditorStatus,
   type AutomationEditorStatus,
 } from "@/lib/automation/recipe/status";
+import {
+  createDefaultAgentOperationPolicyV1,
+  serializeAgentOperationPolicyDocumentV1,
+  setAgentOperationPolicyClassV1,
+  type AgentOperationPolicyStateV1,
+} from "@/lib/automation/agent/agentOperationPolicy";
+import { AGENT_OPERATION_POLICY_STORAGE_KEY } from "@/lib/automation/agent/agentOperationPolicyStore";
 import { buildAgentRunReceiptV1 } from "@/lib/automation/agent/agentRunReceipt";
 import { createAgentRunTelemetry } from "@/lib/automation/agent/agentRunTelemetry";
 import { createBlankDocument, type Document } from "@/model/Document";
@@ -2064,4 +2071,158 @@ describe("Agent Run operational authority", () => {
     expect(localExecution.execute).not.toHaveBeenCalled();
     expect(screen.queryByTestId("agent-run-interactive-s-consent")).toBeNull();
   }, 15000);
+});
+
+/**
+ * IMP18 lane F. The three suites shipped with the policy covered the pure
+ * evaluator, the store, and the dialog; none rendered the workspace, so the
+ * load-bearing wiring — that Block refuses BEFORE `awaitProposalReview`, that
+ * Ask suppresses an otherwise-live ADR 0010 deferral, and that a failed write
+ * cannot clear a degraded policy — was unproven.
+ */
+describe("ADR 0014 tighten-only operation policy seam", () => {
+  beforeEach(() => {
+    companion.getStatus.mockReset();
+    companion.requestTurn.mockReset();
+    localExecution.execute.mockReset();
+    previewCoordinator.create.mockReset();
+    companion.getStatus.mockResolvedValue({ ready: true });
+    useEditorStore.getState().setDocument(null);
+    window.gimpshopAutomation = { getStatus: currentStatus } as never;
+    localStorage.clear();
+    // The policy editor's tooltipped ToggleGroup measures itself; jsdom has no
+    // ResizeObserver. Same stub the primitives' own suites use, scoped to this
+    // describe so the rest of the file keeps its current environment.
+    (globalThis as { ResizeObserver?: unknown }).ResizeObserver = class {
+      disconnect() {}
+      observe() {}
+      unobserve() {}
+    };
+  });
+
+  afterEach(() => {
+    cleanup();
+    localStorage.clear();
+    delete (globalThis as { ResizeObserver?: unknown }).ResizeObserver;
+  });
+
+  function seedPolicy(
+    entries: ReadonlyArray<
+      readonly [
+        Parameters<typeof setAgentOperationPolicyClassV1>[1],
+        AgentOperationPolicyStateV1,
+      ]
+    >,
+  ) {
+    let policy = createDefaultAgentOperationPolicyV1();
+    for (const [operationClass, state] of entries) {
+      const edited = setAgentOperationPolicyClassV1(policy, operationClass, state);
+      if (!edited.ok) throw new Error("expected a legal policy edit");
+      policy = edited.policy;
+    }
+    localStorage.setItem(
+      AGENT_OPERATION_POLICY_STORAGE_KEY,
+      serializeAgentOperationPolicyDocumentV1(policy),
+    );
+  }
+
+  it("keeps the degraded policy state when the repairing write does not land", async () => {
+    const user = userEvent.setup();
+    const corrupt = "{ not a policy";
+    localStorage.setItem(AGENT_OPERATION_POLICY_STORAGE_KEY, corrupt);
+    installDocument();
+    renderWorkspace();
+
+    await user.click(screen.getByText("Run Settings & Privacy"));
+    expect(screen.getByTestId("agent-run-settings-policy-degraded")).toBeTruthy();
+    await user.click(
+      screen.getByRole("button", { name: /^Agent Operation Policy:/ }),
+    );
+    const editor = await screen.findByTestId("agent-operation-policy-editor");
+    expect(within(editor).getByTestId("agent-operation-policy-degraded")).toBeTruthy();
+
+    // The browser refuses the write, so nothing on disk was repaired.
+    const setItem = vi
+      .spyOn(window.localStorage, "setItem")
+      .mockImplementation(() => {
+        throw new Error("quota exceeded");
+      });
+    try {
+      const row = editor.querySelector(
+        '[data-agent-operation-policy-class="canvas-size"]',
+      ) as HTMLElement;
+      await user.click(within(row).getByRole("radio", { name: /Canvas Size: Ask/i }));
+      expect(setItem).toHaveBeenCalled();
+    } finally {
+      setItem.mockRestore();
+    }
+
+    // A tightening gesture that failed must not retire the fail-closed state:
+    // clearing it here would silently restore milestone deferral for all 21
+    // classes and drop the notice, with nothing repaired.
+    expect(screen.getByTestId("agent-operation-policy-degraded")).toBeTruthy();
+    expect(screen.getByTestId("agent-run-settings-policy-degraded")).toBeTruthy();
+    expect(localStorage.getItem(AGENT_OPERATION_POLICY_STORAGE_KEY)).toBe(corrupt);
+  }, 15000);
+
+  it("refuses a blocked class before any review card exists and terminates a looping provider", async () => {
+    const user = userEvent.setup();
+    seedPolicy([["layer-properties", "block"]]);
+    installDocument();
+    installCommittedExecution();
+    companion.requestTurn.mockImplementation(
+      (request: Parameters<typeof responseFor>[0]) =>
+        Promise.resolve(responseFor(request, LAYER_OPACITY_PROPOSAL)),
+    );
+    renderWorkspace();
+
+    await prepareAndApprove(user);
+    const revisionBefore = useEditorStore.getState().document?.revision ?? -1;
+    await user.click(
+      screen.getByRole("button", { name: /Ask Gemini For A Proposal/i }),
+    );
+
+    const banner = await waitFor(
+      () => {
+        const node = document.querySelector(
+          '[data-agent-run-status-code="repeated-policy-blocked-proposal"]',
+        );
+        expect(node).not.toBeNull();
+        return node as HTMLElement;
+      },
+      { timeout: 10_000 },
+    );
+    // Every user-facing sentence this lane produces must be prose, not the
+    // de-hyphenated fallback `code.replace(/[_-]/g, " ")`.
+    expect(banner.textContent).not.toBe("repeated policy blocked proposal");
+    expect(banner.textContent).toContain("Agent Operation Policy");
+    // No card, no Approve, no preview details, and no local edit.
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+    expect(localExecution.execute).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().document?.revision).toBe(revisionBefore);
+  }, 20000);
+
+  it("forces review for an ask class even while a live grant defers that same class", async () => {
+    const user = userEvent.setup();
+    seedPolicy([["layer-properties", "ask"]]);
+    installDocument();
+    installCommittedExecution();
+    companion.requestTurn.mockImplementation(
+      (request: Parameters<typeof responseFor>[0]) =>
+        Promise.resolve(responseFor(request, LAYER_OPACITY_PROPOSAL)),
+    );
+    renderWorkspace();
+
+    await runOneReviewedMutation(user);
+    await grantLayerPropertiesAndSelectMilestones(user);
+    await consentAndContinue(user);
+
+    // ADR 0010 would have deferred this exact class to the milestone; the
+    // policy removed the deferral, so the exact review card is back.
+    expect(
+      await screen.findByRole("button", { name: "Approve" }, { timeout: 8000 }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Milestone review" })).toBeNull();
+    expect(localExecution.execute).toHaveBeenCalledTimes(1);
+  }, 25000);
 });

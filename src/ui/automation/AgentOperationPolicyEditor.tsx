@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { AGENT_CAPABILITY_CATALOG_V1 } from "@/lib/automation/agent/agentCapabilityCatalog";
 import {
@@ -18,6 +18,7 @@ import {
   type AgentOperationPolicyV1,
 } from "@/lib/automation/agent/agentOperationPolicy";
 import type { AgentOperationPolicyWriteResultV1 } from "@/lib/automation/agent/agentOperationPolicyStore";
+import { AGENT_STEP_TOOL_CLASS_V1 } from "@/lib/automation/agent/agentStepExplanation";
 import { Dialog, ToggleGroup } from "@/ui/primitives";
 
 import { INTENT_LABELS, INTENT_ORDER } from "./AgentCapabilityBrowser";
@@ -50,9 +51,9 @@ const STATE_ITEMS = Object.freeze([
 export const AGENT_OPERATION_POLICY_STATE_HINTS_V1: Readonly<
   Record<AgentOperationPolicyStateV1, string>
 > = Object.freeze({
-  allow: "no policy opinion — this class is reviewed exactly as it would be with no policy",
-  ask: "always review this class before it runs, even when a session grant would defer it",
-  block: "refuse this class before a review card is ever created",
+  allow: "No policy opinion — this class is reviewed exactly as it would be with no policy",
+  ask: "Always review this class before it runs, even when a session grant would defer it",
+  block: "Refuse this class before a review card is ever created",
 });
 
 export const AGENT_OPERATION_POLICY_REFUSAL_COPY_V1: Readonly<
@@ -75,6 +76,33 @@ const WRITE_FAILURE_COPY_V1: Readonly<
   "policy-storage-write-failed":
     "The policy could not be saved, so this change applies to the current session only.",
 });
+
+/**
+ * The same two failures reported while the stored document is unreadable. A
+ * write that did not land repaired nothing, so the degraded forced-review state
+ * stands and this change does not even apply to the current session; saying
+ * "this session only" there would claim an effect the policy does not have.
+ */
+const DEGRADED_WRITE_FAILURE_COPY_V1: Readonly<
+  Record<"policy-storage-unavailable" | "policy-storage-write-failed", string>
+> = Object.freeze({
+  "policy-storage-unavailable":
+    "This browser is not letting GIMPshop Web store a policy, so the stored policy is still unreadable and every operation is still reviewed before it runs.",
+  "policy-storage-write-failed":
+    "The policy could not be saved, so the stored policy is still unreadable and every operation is still reviewed before it runs.",
+});
+
+/**
+ * The classes an agent tool can actually produce, read from the exhaustive
+ * tool→class map the run loop itself indexes. The catalog vocabulary is 21
+ * classes; the tool surface reaches fewer, and a row that says Block on a class
+ * nothing can propose must not read as an enforcement that is doing work.
+ */
+const AGENT_PROPOSABLE_CLASSES_V1: ReadonlySet<AgentOperationClassV1> = new Set(
+  Object.values(AGENT_STEP_TOOL_CLASS_V1).filter(
+    (value): value is AgentOperationClassV1 => value !== null,
+  ),
+);
 
 const CLASS_TITLES: Readonly<Record<string, string>> = Object.freeze(
   Object.fromEntries(AGENT_CAPABILITY_CATALOG_V1.map((item) => [item.id, item.title])),
@@ -108,11 +136,19 @@ export function AgentOperationPolicyEditor({
   const [transferText, setTransferText] = useState("");
   const [transferNotice, setTransferNotice] = useState<string | null>(null);
   const [pendingImport, setPendingImport] = useState<AgentOperationPolicyV1 | null>(null);
+  /** The exact policy object this dialog last handed to the host. */
+  const selfAppliedRef = useRef<AgentOperationPolicyV1 | null>(null);
 
   // A degraded read has no policy object, so the editor opens on catalog
   // defaults; the operator's next explicit save is what replaces the
   // unreadable value on disk. Reading never rewrites it.
+  //
+  // The host republishes a new policy identity on every edit this dialog makes,
+  // so the resync must skip the resolutions it caused itself — otherwise it
+  // wipes its own "the import landed" line on the same commit that renders it.
   useEffect(() => {
+    if (stored !== null && stored === selfAppliedRef.current) return;
+    selfAppliedRef.current = null;
     setDraft(stored ?? createDefaultAgentOperationPolicyV1());
     setPendingImport(null);
     setTransferNotice(null);
@@ -125,9 +161,20 @@ export function AgentOperationPolicyEditor({
   );
 
   const apply = (next: AgentOperationPolicyV1) => {
+    selfAppliedRef.current = next;
     setDraft(next);
     const result = onChange(next);
-    setNotice(result.ok ? null : WRITE_FAILURE_COPY_V1[result.code]);
+    if (result.ok) {
+      setNotice(null);
+      return;
+    }
+    // The write did not land, so the host kept whatever resolution it had. If
+    // that resolution is degraded, nothing about this gesture took effect.
+    setNotice(
+      (resolution.status === "unreadable"
+        ? DEGRADED_WRITE_FAILURE_COPY_V1
+        : WRITE_FAILURE_COPY_V1)[result.code],
+    );
   };
 
   const setClass = (operationClass: AgentOperationClassV1, value: string) => {
@@ -145,7 +192,13 @@ export function AgentOperationPolicyEditor({
     setPendingImport(null);
     setTransferNotice(null);
     const result = onReset();
-    setNotice(result.ok ? null : WRITE_FAILURE_COPY_V1[result.code]);
+    setNotice(
+      result.ok
+        ? null
+        : (resolution.status === "unreadable"
+            ? DEGRADED_WRITE_FAILURE_COPY_V1
+            : WRITE_FAILURE_COPY_V1)[result.code],
+    );
   };
 
   const exportPolicy = () => {
@@ -215,6 +268,11 @@ export function AgentOperationPolicyEditor({
           Your policy tightens {summary.tightenedCount} of {summary.totalCount} classes ·{" "}
           {summary.askCount} always ask · {summary.blockCount} blocked.
         </p>
+        <p className="text-[10px] leading-4 text-muted">
+          Every class is listed. Some are marked “No agent tool proposes this class” — an agent
+          cannot reach those at all today, so a setting on one is a standing preference rather than
+          something this run will act on.
+        </p>
         <div className="max-h-96 space-y-3 overflow-y-auto pr-1">
           {CLASSES_BY_INTENT.map((group) =>
             group.ids.length === 0 ? null : (
@@ -237,6 +295,14 @@ export function AgentOperationPolicyEditor({
                     >
                       <span className="min-w-0 text-[11px] leading-4 text-primary">
                         {CLASS_TITLES[id] ?? id}
+                        {AGENT_PROPOSABLE_CLASSES_V1.has(id) ? null : (
+                          <span
+                            className="block text-[10px] leading-4 text-muted"
+                            data-agent-operation-policy-unproposable={id}
+                          >
+                            No agent tool proposes this class
+                          </span>
+                        )}
                       </span>
                       <ToggleGroup
                         items={STATE_ITEMS.map((item) => ({
