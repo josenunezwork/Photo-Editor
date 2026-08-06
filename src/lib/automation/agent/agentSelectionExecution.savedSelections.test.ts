@@ -36,12 +36,21 @@ function parkOneSelection(document: ReturnType<typeof fixture>) {
   document.selection = mask(0, 1, 1, 0, 0, 1, 1, 0, 0, 0, 0, 0);
   useEditorStore.getState().setDocument(document);
   expect(useEditorStore.getState().saveActiveSelection()).toBe('saved');
+  // Slot 1 occupied, slots 2…8 empty — the precondition every case below reads.
+  expect(useEditorStore.getState().savedSelectionsForDocument(document.id)).toHaveLength(1);
   const parked = { ...useEditorStore.getState().document!, revision: 8, selection: null };
   useEditorStore.getState().setDocument(parked);
   return parked;
 }
 
-beforeEach(() => useEditorStore.getState().setDocument(null));
+beforeEach(() => {
+  // The parking lot is keyed by document id and survives `setDocument(null)`,
+  // and every case here reuses one id — so without this reset the entries pile
+  // up and slots the case believes are empty are genuinely occupied by the
+  // previous case's save.
+  useEditorStore.setState({ savedSelections: {} });
+  useEditorStore.getState().setDocument(null);
+});
 
 describe('agent load-saved-selection execution', () => {
   it('commits slot 1 with an undoable revision bump', async () => {
