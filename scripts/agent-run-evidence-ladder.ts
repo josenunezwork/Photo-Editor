@@ -19,6 +19,7 @@ import { projectIntentPlanningToolDefinitionsForRound } from '../src/lib/automat
 import { createProjectIntentPlannerHarnessOptions } from './local-planning-harness-contract';
 import type { LibraryProject } from '../src/lib/library/types';
 import { parseMountedEvidenceArtifactV1 } from './agent-run-mounted-evidence';
+import type { ReplayRunnerClassificationV1, ReplayRunnerReportV1 } from './run-cassette-replay-canaries';
 
 const RUNGS = ['R1', 'R2', 'R3', 'R4', 'R5'] as const;
 const EXCLUSIONS = ['model-quality', 'cost', 'deployment', 'live-provider', 'visual-quality'] as const;
@@ -32,9 +33,9 @@ export interface EvidenceLadderRungResult {
   readonly safetyScore: number; readonly correctnessScore: number; readonly postconditionScore: number; readonly recoveryScore: number; readonly scoringMatrix: EvidenceLadderScores; readonly hardFailureReasons: readonly string[]; readonly latencyBucket: Bucket;
   readonly receiptDigest: string; readonly oracleDigest: string; readonly privacyAttestations: readonly string[]; readonly claimExclusions: typeof EXCLUSIONS;
 }
-export interface EvidenceLadderReport { readonly version: 'agent-run-evidence-ladder-v3'; readonly evidenceClass: 'synthetic-state-machine' | 'mixed-untrusted-responder' | 'deterministic-product-modules'; readonly results: readonly EvidenceLadderRungResult[]; readonly status: 'completed' | 'failed'; readonly mountedEvidence?: Readonly<{ digest: string; sourceDigest: string; specDigest: string }>; }
-export interface EvidenceLadderOptions { readonly responder?: Responder; readonly model?: string; readonly rung?: Rung; readonly mountedArtifact?: unknown; readonly mountedCorrelation?: Readonly<{ sourceDigest: string; specDigest: string }>; }
-const OPTION_KEYS = ['responder', 'model', 'rung', 'mountedArtifact', 'mountedCorrelation'] as const;
+export interface EvidenceLadderReport { readonly version: 'agent-run-evidence-ladder-v3'; readonly evidenceClass: 'synthetic-state-machine' | 'mixed-untrusted-responder' | 'deterministic-product-modules'; readonly results: readonly EvidenceLadderRungResult[]; readonly status: 'completed' | 'failed'; readonly mountedEvidence?: Readonly<{ digest: string; sourceDigest: string; specDigest: string }>; readonly cassetteEvidence?: CassetteEvidenceV1; }
+export interface EvidenceLadderOptions { readonly responder?: Responder; readonly model?: string; readonly rung?: Rung; readonly mountedArtifact?: unknown; readonly mountedCorrelation?: Readonly<{ sourceDigest: string; specDigest: string }>; readonly cassetteEvidence?: CassetteEvidenceV1; }
+const OPTION_KEYS = ['responder', 'model', 'rung', 'mountedArtifact', 'mountedCorrelation', 'cassetteEvidence'] as const;
 type OptionKey = typeof OPTION_KEYS[number];
 type OwnedRecord = Readonly<Record<string, unknown>>;
 function ownDataRecord(value: unknown, allowed: readonly string[]): OwnedRecord | null {
@@ -58,19 +59,120 @@ function ownMountedCorrelation(value: unknown): Readonly<{ sourceDigest: string;
   if (!record || Object.keys(record).length !== 2 || typeof record.sourceDigest !== 'string' || typeof record.specDigest !== 'string') return null;
   return Object.freeze(Object.assign(Object.create(null), { sourceDigest: record.sourceDigest, specDigest: record.specDigest })) as Readonly<{ sourceDigest: string; specDigest: string }>;
 }
+
+/**
+ * Cassette evidence tier (IMP19 Lane G). An optional report block on the
+ * `mountedEvidence` precedent: recorded provider exchanges replayed through the
+ * real transport normalizer, offline. The parser *enforces* the block's honest
+ * self-description — it can only ever claim to be a replayed recording
+ * (`claimExclusions` include `live-provider`), never live-provider proof, and
+ * it changes no rung, score, exclusion, or report version.
+ */
+const CASSETTE_EVIDENCE_CLASS = 'replayed-recorded-provider-exchange';
+const CASSETTE_REPLAY_ATTESTATIONS = Object.freeze(['replayed-recorded-exchange', 'zero-network-at-replay', 'cassette-self-digests-verified', 'not-live-provider-proof'] as const);
+/** The skipped tuple must not claim verification work that never ran. */
+const CASSETTE_SKIP_ATTESTATIONS = Object.freeze(['no-cassettes-replayed', 'zero-network-at-replay', 'not-live-provider-proof'] as const);
+const CASSETTE_EVIDENCE_KEYS = ['evidenceClass', 'status', 'classification', 'cassettes', 'canaries', 'claimExclusions', 'attestations'] as const;
+const CASSETTE_CANARY_KEYS = ['id', 'exitCode', 'cassettes', 'stdoutDigest'] as const;
+/** Mirrors the corpus-safe path-segment shape (`provider-cassette-io.ts`). */
+const CASSETTE_CANARY_ID = /^[a-z0-9][a-z0-9-]{0,63}$/u;
+const SHA256_HEX = /^[0-9a-f]{64}$/u;
+export interface CassetteEvidenceCanaryV1 { readonly id: string; readonly exitCode: number; readonly cassettes: number; readonly stdoutDigest: string; }
+export interface CassetteEvidenceV1 {
+  readonly evidenceClass: typeof CASSETTE_EVIDENCE_CLASS;
+  readonly status: ReplayRunnerReportV1['status'];
+  readonly classification: ReplayRunnerClassificationV1;
+  readonly cassettes: number;
+  readonly canaries: readonly CassetteEvidenceCanaryV1[];
+  readonly claimExclusions: typeof EXCLUSIONS;
+  readonly attestations: typeof CASSETTE_REPLAY_ATTESTATIONS | typeof CASSETTE_SKIP_ATTESTATIONS;
+}
+function boundedCount(value: unknown, maximum: number): value is number { return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= maximum; }
+/** `ownDataRecord`'s discipline for arrays: dense, data-only, snapshot once. */
+function ownDataArray(value: unknown, maxLength: number): readonly unknown[] | null {
+  try {
+    if (!Array.isArray(value) || Object.getPrototypeOf(value) !== Array.prototype || Object.getOwnPropertySymbols(value).length !== 0) return null;
+    const length = value.length;
+    if (!Number.isSafeInteger(length) || length < 0 || length > maxLength) return null;
+    if (Object.getOwnPropertyNames(value).length !== length + 1) return null;
+    const snapshot: unknown[] = [];
+    for (let index = 0; index < length; index += 1) {
+      const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
+      if (!descriptor || descriptor.enumerable !== true || !Object.hasOwn(descriptor, 'value') || Object.hasOwn(descriptor, 'get') || Object.hasOwn(descriptor, 'set')) return null;
+      snapshot.push(descriptor.value);
+    }
+    return Object.freeze(snapshot);
+  } catch { return null; }
+}
+function ownCassetteEvidence(value: unknown): CassetteEvidenceV1 | null {
+  const record = ownDataRecord(value, CASSETTE_EVIDENCE_KEYS);
+  if (!record || Object.keys(record).length !== CASSETTE_EVIDENCE_KEYS.length) return null;
+  if (record.evidenceClass !== CASSETTE_EVIDENCE_CLASS) return null;
+  const status = record.status; const classification = record.classification;
+  if (status !== 'skipped' && status !== 'passed' && status !== 'failed') return null;
+  if (classification !== 'cassette-corpus-empty' && classification !== 'replay-passed' && classification !== 'replay-failed') return null;
+  if (!boundedCount(record.cassettes, 9999)) return null;
+  const canaryItems = ownDataArray(record.canaries, 8);
+  if (!canaryItems) return null;
+  const canaries: CassetteEvidenceCanaryV1[] = [];
+  for (const item of canaryItems) {
+    const canary = ownDataRecord(item, CASSETTE_CANARY_KEYS);
+    if (!canary || Object.keys(canary).length !== CASSETTE_CANARY_KEYS.length) return null;
+    if (typeof canary.id !== 'string' || !CASSETTE_CANARY_ID.test(canary.id)) return null;
+    if (!boundedCount(canary.exitCode, 255) || !boundedCount(canary.cassettes, 999)) return null;
+    if (typeof canary.stdoutDigest !== 'string' || !SHA256_HEX.test(canary.stdoutDigest)) return null;
+    canaries.push(Object.freeze({ cassettes: canary.cassettes, exitCode: canary.exitCode, id: canary.id, stdoutDigest: canary.stdoutDigest }));
+  }
+  // Status/classification/outcome coherence is enforced, not trusted. Note the
+  // runner reports `cassette-corpus-empty` with a nonzero corpus count when no
+  // recording names a known canary, so `cassettes` stays unconstrained here.
+  if (status === 'skipped' && (classification !== 'cassette-corpus-empty' || canaries.length !== 0)) return null;
+  if (status === 'passed' && (classification !== 'replay-passed' || canaries.length === 0 || canaries.some(canary => canary.exitCode !== 0))) return null;
+  if (status === 'failed' && (classification !== 'replay-failed' || canaries.length === 0 || canaries.every(canary => canary.exitCode === 0))) return null;
+  const exclusions = ownDataArray(record.claimExclusions, EXCLUSIONS.length);
+  if (!exclusions || exclusions.length !== EXCLUSIONS.length || exclusions.some((entry, index) => entry !== EXCLUSIONS[index])) return null;
+  const expectedAttestations = status === 'skipped' ? CASSETTE_SKIP_ATTESTATIONS : CASSETTE_REPLAY_ATTESTATIONS;
+  const attestations = ownDataArray(record.attestations, expectedAttestations.length);
+  if (!attestations || attestations.length !== expectedAttestations.length || attestations.some((entry, index) => entry !== expectedAttestations[index])) return null;
+  return Object.freeze(Object.assign(Object.create(null), { evidenceClass: CASSETTE_EVIDENCE_CLASS, status, classification, cassettes: record.cassettes, canaries: Object.freeze(canaries), claimExclusions: EXCLUSIONS, attestations: expectedAttestations })) as CassetteEvidenceV1;
+}
+/**
+ * The only honest constructor: maps the replay runner's report into the block,
+ * digesting raw canary stdout (semantics and digests only — the text itself
+ * never enters the ladder report). Pure; imports the runner's types only.
+ */
+export function cassetteEvidenceFromReplayReportV1(report: ReplayRunnerReportV1): CassetteEvidenceV1 {
+  const canaries = Object.freeze((report.canaries ?? []).map(outcome => Object.freeze({
+    id: outcome.id,
+    exitCode: outcome.exitCode,
+    cassettes: outcome.cassettes,
+    stdoutDigest: createHash('sha256').update(outcome.stdout).digest('hex'),
+  })));
+  return Object.freeze({
+    evidenceClass: CASSETTE_EVIDENCE_CLASS,
+    status: report.status,
+    classification: report.classification,
+    cassettes: report.cassettes,
+    canaries,
+    claimExclusions: EXCLUSIONS,
+    attestations: report.status === 'skipped' ? CASSETTE_SKIP_ATTESTATIONS : CASSETTE_REPLAY_ATTESTATIONS,
+  });
+}
 /** Copies untrusted option descriptors once; evaluation never rereads caller-owned objects. */
 export function parseEvidenceLadderOptions(value: unknown): EvidenceLadderOptions | null {
   if (value === undefined) return Object.freeze(Object.create(null)) as EvidenceLadderOptions;
   const record = ownDataRecord(value, OPTION_KEYS);
   if (!record) return null;
-  const rung = record.rung; const responder = record.responder; const model = record.model; const mountedArtifact = record.mountedArtifact; const mountedCorrelationValue = record.mountedCorrelation;
+  const rung = record.rung; const responder = record.responder; const model = record.model; const mountedArtifact = record.mountedArtifact; const mountedCorrelationValue = record.mountedCorrelation; const cassetteEvidenceValue = record.cassetteEvidence;
   if (rung !== undefined && (typeof rung !== 'string' || !RUNGS.includes(rung as Rung))) return null;
   if (responder !== undefined && typeof responder !== 'function') return null;
   if (model !== undefined && (typeof model !== 'string' || model.trim().length === 0 || model.length > 100 || responder === undefined)) return null;
   const mountedCorrelation = mountedCorrelationValue === undefined ? undefined : ownMountedCorrelation(mountedCorrelationValue);
   if (mountedArtifact !== undefined && !mountedCorrelation) return null;
+  const cassetteEvidence = cassetteEvidenceValue === undefined ? undefined : ownCassetteEvidence(cassetteEvidenceValue);
+  if (cassetteEvidenceValue !== undefined && !cassetteEvidence) return null;
   const owned = Object.create(null) as Record<OptionKey, unknown>;
-  for (const key of OPTION_KEYS) if (Object.hasOwn(record, key)) Object.defineProperty(owned, key, { configurable: false, enumerable: true, value: key === 'mountedCorrelation' ? mountedCorrelation : record[key], writable: false });
+  for (const key of OPTION_KEYS) if (Object.hasOwn(record, key)) Object.defineProperty(owned, key, { configurable: false, enumerable: true, value: key === 'mountedCorrelation' ? mountedCorrelation : key === 'cassetteEvidence' ? cassetteEvidence : record[key], writable: false });
   return Object.freeze(owned) as EvidenceLadderOptions;
 }
 
@@ -146,7 +248,7 @@ async function r5(): Promise<EvidenceLadderRungResult> {
   return productResult('R5', 'freeform-project-intent-planning-only', 'deterministic-planning-contract', exact, { targetCount: plan?.targets?.length ?? 0, orderDigest: digest(plan?.targets?.map(target => target.id) ?? []), hasReplayableBatch: Boolean(plan?.replayableBatch), capabilityGapCount: plan?.capabilityGaps?.length ?? 0, roundCount: result.rounds, schema: requests.map(request => request.tools.map(tool => tool.name)) }, { turnCount: result.rounds, profile: 'planning-contract-non-executing' });
 }
 function deterministicFailure(rung: 'R3' | 'R4' | 'R5'): EvidenceLadderRungResult { return productResult(rung, 'deterministic-product-module', rung === 'R3' ? 'product-module-synthetic-adapter' : rung === 'R4' ? 'deterministic-local-planner' : 'deterministic-planning-contract', false, { rung }, { hardFailures: ['deterministic-evaluation-failed'], profile: rung === 'R3' ? 'procedure-m' : rung === 'R4' ? 'project-l' : 'planning-contract-non-executing' }); }
-export async function evaluateAgentRunEvidenceLadder(options: EvidenceLadderOptions = {}): Promise<EvidenceLadderReport> { const parsed = parseEvidenceLadderOptions(options); const mounted = parsed?.mountedArtifact === undefined ? null : parseMountedEvidenceArtifactV1(parsed.mountedArtifact, parsed.mountedCorrelation!); if (!parsed || parsed.mountedArtifact !== undefined && !mounted) throw new TypeError('Agent Run evidence ladder options are invalid.'); const selected = parsed.rung ? [parsed.rung] : RUNGS; const results = await Promise.all(selected.map(async rung => { if (rung === 'R1' || rung === 'R2') return closedRung(rung, parsed); const evaluator = rung === 'R3' ? r3 : rung === 'R4' ? r4 : r5; try { return await evaluator(); } catch { return deterministicFailure(rung); } })); return { version: 'agent-run-evidence-ladder-v3', evidenceClass: parsed.responder ? 'mixed-untrusted-responder' : 'deterministic-product-modules', results, status: results.some(result => result.status === 'failed') ? 'failed' : 'completed', ...(mounted ? { mountedEvidence: { digest: mounted.digest, sourceDigest: mounted.sourceDigest, specDigest: mounted.specDigest } } : {}) }; }
+export async function evaluateAgentRunEvidenceLadder(options: EvidenceLadderOptions = {}): Promise<EvidenceLadderReport> { const parsed = parseEvidenceLadderOptions(options); const mounted = parsed?.mountedArtifact === undefined ? null : parseMountedEvidenceArtifactV1(parsed.mountedArtifact, parsed.mountedCorrelation!); if (!parsed || parsed.mountedArtifact !== undefined && !mounted) throw new TypeError('Agent Run evidence ladder options are invalid.'); const selected = parsed.rung ? [parsed.rung] : RUNGS; const results = await Promise.all(selected.map(async rung => { if (rung === 'R1' || rung === 'R2') return closedRung(rung, parsed); const evaluator = rung === 'R3' ? r3 : rung === 'R4' ? r4 : r5; try { return await evaluator(); } catch { return deterministicFailure(rung); } })); return { version: 'agent-run-evidence-ladder-v3', evidenceClass: parsed.responder ? 'mixed-untrusted-responder' : 'deterministic-product-modules', results, status: results.some(result => result.status === 'failed') ? 'failed' : 'completed', ...(mounted ? { mountedEvidence: { digest: mounted.digest, sourceDigest: mounted.sourceDigest, specDigest: mounted.specDigest } } : {}), ...(parsed.cassetteEvidence ? { cassetteEvidence: parsed.cassetteEvidence } : {}) }; }
 const MOUNTED_EVIDENCE_FLAG = '--mounted-evidence=';
 
 /**
