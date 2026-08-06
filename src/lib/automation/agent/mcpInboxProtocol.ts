@@ -61,6 +61,8 @@ export const MCP_INBOX_SESSION_IDLE_TTL_MS = 1_800_000;
 export const MCP_INBOX_POLL_INTERVAL_MS = 3_000;
 /** Entries one snapshot may carry; the queue depth is the natural ceiling. */
 export const MCP_INBOX_MAX_SNAPSHOT_ENTRIES = MCP_INBOX_QUEUE_DEPTH;
+/** Wire ceiling for one poll: a full queue plus envelope slack. */
+export const MCP_INBOX_MAX_SNAPSHOT_BYTES = MCP_INBOX_QUEUE_DEPTH * MCP_INBOX_MAX_COMMAND_BYTES + 65_536;
 /** Characters of an opaque request id. */
 export const MCP_INBOX_REQUEST_ID_CHARS = 32;
 

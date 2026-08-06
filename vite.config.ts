@@ -28,6 +28,9 @@ const hostedBuild = process.env.VITE_HOSTED_ACCESS_ENABLED?.trim().toLowerCase()
 // through import.meta.env. A production build never installs the local route.
 const localAiCompanionEnabled = process.env.GIMPSHOP_LOCAL_AI === '1';
 const localAgentRunsEnabled = localAiCompanionEnabled && process.env.GIMPSHOP_AGENT_RUNS === '1';
+// Same posture for the MCP external-command inbox: a Node-only switch that
+// gates the browser-side poll, so the inbox client tree-shakes out of builds.
+const localMcpInboxEnabled = localAiCompanionEnabled && process.env.GIMPSHOP_MCP === '1';
 const cspBuildMode: CspBuildMode = hostedBuild ? 'hosted' : 'standalone';
 // Verification may direct a build to an isolated artifact directory. Keep all
 // post-build rewriting on that same directory instead of silently inspecting
@@ -163,6 +166,7 @@ export default defineConfig(({ command }) => ({
     // This is a capability-presence flag only; credentials, routes, and model
     // configuration remain exclusively in the Node companion.
     __LOCAL_AGENT_RUNS__: JSON.stringify(command === 'serve' && localAgentRunsEnabled),
+    __LOCAL_MCP_INBOX__: JSON.stringify(command === 'serve' && localMcpInboxEnabled),
   },
   server: {
     ...(localAiCompanionEnabled ? { host: '127.0.0.1' } : {}),
