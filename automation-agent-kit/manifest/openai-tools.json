@@ -62,7 +62,7 @@
   {
     "type": "function",
     "name": "gimpshop_run_editor_command",
-    "description": "Invoke one reviewed semantic editor command. Set allowUi only for commands that should open a visible dialog, and confirmed only after reviewing destructive or external side effects.",
+    "description": "Invoke one reviewed semantic editor command. Set allowUi only for commands that should open a visible dialog, supply parameters to complete a declared dialog command without one, and set confirmed only after reviewing destructive or external side effects.",
     "parameters": {
       "type": "object",
       "required": [
@@ -77,12 +77,16 @@
         "allowUi": {
           "type": "boolean",
           "default": false,
-          "description": "Allow a command that opens a visible dialog for human completion."
+          "description": "Allow a command that opens a visible dialog for human completion. Not needed when the command declares parameters and every one of them is supplied."
         },
         "confirmed": {
           "type": "boolean",
           "default": false,
-          "description": "Required for destructive or external side effects."
+          "description": "Required for destructive or external side effects. Parameters never substitute for it."
+        },
+        "parameters": {
+          "type": "object",
+          "description": "Scalar values for a command whose preview reports a parameters schema. Every declared parameter is required, and an out-of-range value is refused rather than clamped."
         }
       }
     },

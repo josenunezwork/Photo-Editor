@@ -16,7 +16,7 @@ Use this playbook when an LLM or browser agent needs to run repeatable designer 
 - Prefer editable steps: apply-photo-action for real image edits, look presets, text layers, style presets, foreground/background colors, canvas resize, fit-to-window, and export.
 - In OpenAI/tool-calling sessions, use gimpshop.apply_photo_action for one-step image cleanup or stylization before generating a full custom recipe.
 - For the broader live editor surface, call list-editor-commands, preview-editor-command, then run-editor-command. Semantic ids stay stable across dynamic Show/Hide and Undo/Redo labels; disabled reasons reflect current state.
-- Do not set confirmed unless the user approved the destructive or external side effect. Set allowUi only when a human is present to finish the visible dialog.
+- Do not set confirmed unless the user approved the destructive or external side effect. Set allowUi only when a human is present to finish the visible dialog. When preview-editor-command reports a parameters schema, send every declared parameter instead and the command completes without a dialog; parameters never replace confirmed.
 - Use operator-note for human-only work such as file choice, logo replacement, masking judgement, or client approval.
 - Use recipe.parameters and {{parameterId}} placeholders for loops across headlines, colors, suffixes, client names, and proof copy.
 - For campaign or client intake, prefer get-creative-brief-example and plan-creative-brief before hand-authoring a job sheet.

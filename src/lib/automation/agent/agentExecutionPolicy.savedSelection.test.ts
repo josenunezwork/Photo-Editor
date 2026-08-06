@@ -1,0 +1,92 @@
+import { describe, expect, it } from 'vitest';
+
+import { classifyAgentExecutionCall, type AgentExecutionPolicyOptions } from './agentExecutionPolicy';
+import type { AutomationEditorStatus } from '../recipe/status';
+
+/**
+ * IMP18-E: the model may name a saved-selection slot only because the person
+ * already named it in the run goal. The harness never tells it which slots hold
+ * anything, so a proof that does not quote the slot back is not a proof.
+ */
+
+function status(id = 'document-1', revision = 4): AutomationEditorStatus {
+  return {
+    activeLayer: { blendMode: 'normal', effectCount: 0, hasMask: false, id: 'layer-1', locked: false, name: 'Photo', opacity: 1, parentId: null, styleCount: 0, type: 'raster', visible: true },
+    activeTool: 'move',
+    automationExecution: { available: true, mode: 'test-fifo' },
+    canRunRecipes: true,
+    colors: { background: '#fff', foreground: '#000' },
+    document: { dpi: 72, height: 100, id, name: 'Photo', revision, width: 100 },
+    effectComparison: { active: false, enabled: false, peek: false, split: 0.5 },
+    experienceMode: 'essentials',
+    hasDocument: true,
+    guides: { count: 0, snapping: false, visible: false },
+    history: { redoCount: 0, undoCount: 1 },
+    memory: { bytes: 0, label: '0 B' },
+    recipes: { builtIn: 0, custom: 0, total: 0 },
+    saveStatus: 'Saved',
+    selection: null,
+    structure: { effectCount: 0, groupCount: 0, hiddenLayerCount: 0, layerCount: 1, lockedLayerCount: 0, maskCount: 0, statusText: '1 layer', styleCount: 0, visibleLayerCount: 1 },
+    viewport: { panX: 0, panY: 0, zoom: 1 },
+  };
+}
+
+function options(overrides: Partial<AgentExecutionPolicyOptions> = {}): AgentExecutionPolicyOptions {
+  const current = status();
+  return { basedOnStatus: current, goal: 'Improve this photo.', status: current, ...overrides };
+}
+
+function load(args: Record<string, unknown>) {
+  return { arguments: args, name: 'gimpshop.manage_selection' };
+}
+
+describe('load-saved-selection goal proof', () => {
+  it('admits a call whose slot the goal states', () => {
+    for (const goal of [
+      'Load saved selection 2.',
+      'Load the saved selection in slot 2.',
+      'Restore selection #2.',
+    ]) {
+      expect(classifyAgentExecutionCall(load({ operation: 'load-saved-selection', slot: 2 }), options({ goal })))
+        .toMatchObject({ code: 'allowed_selection', disposition: 'reversible-recipe-auto-executable' });
+    }
+  });
+
+  it('refuses a near-miss slot, a missing verb, and an interrogative goal', () => {
+    for (const [args, goal] of [
+      [{ operation: 'load-saved-selection', slot: 3 }, 'Load saved selection 2.'],
+      [{ operation: 'load-saved-selection', slot: 2 }, 'Use saved selection 2.'],
+      [{ operation: 'load-saved-selection', slot: 2 }, 'Can you load saved selection 2?'],
+      [{ operation: 'load-saved-selection', slot: 2 }, 'Improve this photo.'],
+    ] as const) {
+      expect(classifyAgentExecutionCall(load(args), options({ goal }))).toMatchObject({ code: 'selection_goal_unproven' });
+    }
+  });
+
+  it('refuses an unrequested invert or combine mode', () => {
+    expect(classifyAgentExecutionCall(load({ invert: true, operation: 'load-saved-selection', slot: 2 }), options({ goal: 'Load saved selection 2.' })))
+      .toMatchObject({ code: 'selection_goal_unproven' });
+    expect(classifyAgentExecutionCall(load({ invert: true, operation: 'load-saved-selection', slot: 2 }), options({ goal: 'Load saved selection 2 inverted.' })))
+      .toMatchObject({ code: 'allowed_selection' });
+    expect(classifyAgentExecutionCall(load({ mode: 'subtract', operation: 'load-saved-selection', slot: 2 }), options({ goal: 'Load saved selection 2.' })))
+      .toMatchObject({ code: 'selection_goal_unproven' });
+    expect(classifyAgentExecutionCall(load({ mode: 'subtract', operation: 'load-saved-selection', slot: 2 }), options({ goal: 'Load saved selection 2 and subtract it.' })))
+      .toMatchObject({ code: 'allowed_selection' });
+  });
+
+  it('needs no live selection, unlike every refinement operation', () => {
+    const withoutSelection = options({ goal: 'Load saved selection 1.' });
+
+    expect(classifyAgentExecutionCall(load({ operation: 'load-saved-selection', slot: 1 }), withoutSelection))
+      .toMatchObject({ code: 'allowed_selection' });
+    expect(classifyAgentExecutionCall(load({ operation: 'feather', radius: 8 }), options({ goal: 'Feather the selection by 8 pixels.' })))
+      .toMatchObject({ code: 'selection_target_unavailable' });
+  });
+
+  it('still rejects provider authority and a name-shaped argument', () => {
+    expect(classifyAgentExecutionCall(load({ confirmed: true, operation: 'load-saved-selection', slot: 1 }), options({ goal: 'Load saved selection 1.' })))
+      .toMatchObject({ code: 'provider_authority_forbidden' });
+    expect(classifyAgentExecutionCall(load({ name: 'Sky', operation: 'load-saved-selection' }), options({ goal: 'Load saved selection 1.' })))
+      .toMatchObject({ code: 'malformed_call' });
+  });
+});
