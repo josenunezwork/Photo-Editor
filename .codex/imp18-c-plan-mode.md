@@ -253,4 +253,177 @@ nothing) with the redaction argument's location in ADR 0013.
   (`AgentRunWorkspace.tsx:2542-2577`, `agentTrustPolicy.ts:238`).
 
 ### Implementation deviations
-*(recorded by the implementing agent as dated blockquotes; none yet)*
+
+> **DEVIATION (implementation, 2026-08-05): every `AgentRunWorkspace.tsx` anchor in this spec is
+> pre-Lane-F and stale.** ASSUMED: `:2542-2562` is the ADR 0010 allowlist evaluation and
+> `:2563-2577` the `awaitProposalReview` pause; `:2398-2413` is the "Agent says" render site;
+> `:5127` mounts the budget HUD; `:5190-5199` is the expectation line. ACTUALLY: Lane F added +160
+> lines across ten hunks and rewrote the review-timing block outright. On the `imp18-f` tip
+> (`6a50ce3`) the block is `:2567-2651`, the pause is `:2652-2666`, `:2423-2440` is a pair of
+> invariant *comments* rather than a render site (narration renders at
+> `<AgentSaysLiveStream>`, `:5973`, and through `agentConversation.ts:161`), the HUD is at `:5287`,
+> and the expectation block is `:5347-5361`. BUILT: this lane branched from `6a50ce3` per the
+> spec's own instruction, verified each anchor before touching it, and confined its edits to the
+> region after `<GoalComposer>` plus the dispatch loop.
+
+> **DEVIATION (implementation, 2026-08-05): there is no wire for the operator's Plan Mode arming,
+> so plan eligibility is `turn === 1 && journal.length === 0`.** ASSUMED: the declaration can be
+> limited to "turn 1 of a run whose operator armed Plan Mode", leaving every other turn
+> byte-identical. ACTUALLY: `runAgentProviderTurnV1` calls
+> `agentProviderTurnToolDefinitionsForGoalV1(request.goal, request.journal.map(…))`
+> (`agentProviderTurn.ts:655`) and those are its only inputs; `AgentProviderTurnOptionsV1`
+> (`:344-349`) has no flag slot; `parseAgentTurnRequestV1`'s exact allowed-key list
+> (`agentRunProtocol.ts:517`) fails closed on an added request field (constraint 2 forbids one
+> anyway); and a companion request header is a **new addition to a companion POST**, which the
+> round's outbound rule forbids outright. BUILT: eligibility derived from the request, so the
+> declaration rides turn 1 of *every* run. The byte-identity claim of constraint 6 narrows to
+> "every turn ≥ 2 of every run is byte-identical", stated in ADR 0013 §Arrival and flagged as an
+> owner-level call. Two mitigations: the declaration is appended **only into spare capacity** under
+> the 14-cap (nothing is ever removed, reordered, or crowded out on any turn), and the operator's
+> toggle gates *acceptance* — an unarmed plan is refused `plan-not-armed`, journalled with existing
+> closed codes, and the run continues.
+
+> **DEVIATION (implementation, 2026-08-05): the system-prompt sentences are turn-conditional, not
+> appended to the constant.** ASSUMED: "one or two fixed system-prompt sentences teach the call" is
+> compatible with constraint 6. ACTUALLY: `AGENT_PROVIDER_SYSTEM_INSTRUCTIONS`
+> (`agentProviderTurn.ts:80-107`) is a joined module constant passed unconditionally at `:688`, so
+> appending to it changes the outbound bytes of every turn of every run — a direct contradiction of
+> the spec's own constraint. BUILT: the constant is byte-unchanged and still exported;
+> `agentProviderSystemInstructionsV1(planDeclared)` appends two fixed sentences exactly when the
+> plan declaration is present in this request's definition list. Teaching is coupled to the
+> declaration, so a turn without the declaration sends identical bytes.
+
+> **DEVIATION (implementation, 2026-08-05): the tool→class map is `AGENT_STEP_TOOL_CLASS_V1`, not
+> `OUTCOME_TOOL_MAP`.** ASSUMED: `operationClass` is cross-checked against
+> `OUTCOME_TOOL_MAP[tool].capabilityId` (`runWorkspace/outcomeProjection.ts:29`). ACTUALLY: that
+> map covers only nine of the sixteen tools and lives in `src/ui/**`, so importing it into a pure
+> `src/lib/automation/agent` module would violate the AGENTS.md purity split *and* falsely refuse
+> seven tools. The exhaustive map is `AGENT_STEP_TOOL_CLASS_V1` (`agentStepExplanation.ts:254`),
+> which Lane F had already chosen for the same reason. BUILT: `agentRunPlan.ts` derives every
+> class from `AGENT_STEP_TOOL_CLASS_V1`, and `AGENT_PLAN_ELIGIBLE_TOOLS_V1` is computed from it
+> rather than written as a literal.
+
+> **DEVIATION (implementation, 2026-08-05): the wire step is `{ tool, targetKind }` — no
+> `operationClass`, no `predictedEffect`, and no `duplicate-step` refusal.** ASSUMED: a step is
+> `{ tool, operationClass, predictedEffect, targetKind }` with `unknown-class`, `unknown-effect`,
+> `class-tool-mismatch`, and `duplicate-step` refusals. ACTUALLY: (a) `operationClass` is fully
+> determined locally by the tool, so carrying it on the wire only widens the provider-visible
+> vocabulary by 21 class ids and adds a way to be wrong — and `agentRunProtocol.ts` cannot import
+> `agentOperationAllowlist` anyway without pulling the recipe catalog toward the entry chunk
+> (AGENTS.md IMP13 guardrail; `recipes.` is on `ENTRY_FORBIDDEN_SOURCE_PREFIXES`); (b)
+> `predictedEffect` is derivable from the class inside the six-tool eligible set; (c) with
+> tool-level steps, two adjacent `manage_effect` steps are a *legitimate* plan ("raise exposure,
+> then add contrast"), so `duplicate-step` would refuse correct plans. BUILT: two closed enums per
+> step; `targetKind` narrowed to `document | active-layer | none` (the spec's `layer-handle` is
+> unusable — handles are revision-bound and unknowable at plan time); `unknown-class`,
+> `unknown-effect`, `class-tool-mismatch`, and `duplicate-step` dropped; `unknown-target`,
+> `plan-malformed`, `plan-not-armed`, `plan-dial-unavailable`, `plan-step-policy-blocked`, and
+> `plan-step-policy-review-required` added. Full shipped set in ADR 0013 §The plan grammar.
+
+> **DEVIATION (implementation, 2026-08-05): plan relief additionally requires the trust dial at
+> `review-at-milestones`.** The spec's design left the dial unstated. An operator who has
+> explicitly chosen **Review Every Change** must keep every review, so a plan refines the dial and
+> never overrides it; `admitAgentRunPlanV1` refuses `plan-dial-unavailable` at any other position
+> and the matcher never returns `defer-to-milestone` outside it. This is strictly tighter than the
+> spec and keeps plan relief inside ADR 0010's envelope by construction.
+
+> **DEVIATION (implementation, 2026-08-05): the plan declaration is NOT a member of
+> `agentProviderTurnToolDefinitionsV1()`.** That function is the committed agent kit's
+> `providerFunctionCatalogNames` source (`agentKit.ts:168` →
+> `automation-agent-kit/manifest/agent-run-capabilities.json`, pinned by `agentKit.test.ts:408-410`).
+> Adding a nineteenth-plus member would have made `automation:agent-kit` regeneration mandatory,
+> which the spec's acceptance section expects to be a provable no-op. BUILT:
+> `agentProviderTurnPlanToolDefinitionV1()` is a separate turn-conditional declaration appended by
+> the for-goal selector, and the catalog function's doc comment now says so.
+
+> **DEVIATION (implementation, 2026-08-05): the receipt gets NOTHING, and Lane F's monotonicity
+> comment is amended.** (a) The spec permitted an optional `plan: { digest, drift }` block "only if
+> you can hold the redaction argument cleanly". A plan digest's preimage space is at most four
+> steps over six tools × three target kinds — fewer than ~10⁵ plans — so the digest is a reversible
+> encoding of the exact approved plan *including steps that never executed*, which is strictly more
+> than the receipt's journal discloses today. It is declined, matching Lane F's own policy-digest
+> reasoning; `agentRunReceipt.ts` is untouched. (b) Lane F's call-site comment
+> (`AgentRunWorkspace.tsx:2637-2639` pre-C) asserted the composed evaluation "can only REMOVE a
+> defer-to-milestone … never introduce one". A plan structurally does introduce one, so the comment
+> is amended in place to the correct invariant: the ADR 0014 policy term is a **leading guard** on
+> the whole disjunction, every relief source sits strictly inside
+> `policyDecision === 'no-policy-opinion'`, and a Block or Ask therefore always wins over an
+> approved plan. ADR 0013 §Composition order records the amendment.
+
+> **DEVIATION (implementation, 2026-08-05): drift and every plan refusal are timeline-only, with a
+> single journal entry per plan using existing codes.** The journal is provider-visible
+> (`sanitizedJournal`, `agentProviderTurn.ts:548-560`), and constraint 2 bans a new journal code.
+> Following Lane F's precedent exactly: local codes (`agent-plan-approved`, `agent-plan-declined`,
+> `agent-plan-drift`, `agent-plan-capability-gap`, `agent-plan-*` refusals,
+> `repeated-refused-plan-proposal`, `agent-plan-not-executable`) go through `addTimeline`, which is
+> pure React state and never serialized; the one journal entry a plan writes uses
+> `kind: 'proposal'`, `tool: 'none'`, `summaryCode: 'proposed'`, and — on refusal only — the
+> existing `errorCode: 'validation-failed'`. `copy.ts` is deliberately not edited: unknown status
+> codes fall through `statusMessage`'s humanizing default, which is what Lane F's four new codes do.
+
+> **DEVIATION (implementation, 2026-08-05): the local planner is unchanged, as the spec directed,
+> and `executeProposal` gained a fail-closed guard.** A `plan-proposal` never reaches an executor
+> (the dispatch loop resolves it and `continue`s), but the tool-call tail would otherwise read
+> `proposal.tool` off the sixth kind. The guard stops the run with
+> `agent-plan-not-executable` rather than falling through — the only edit outside the plan-card
+> region, and it is additive.
+
+> **DEVIATION (implementation, 2026-08-05): the plan function is declared on no
+> turn — the feature's outbound half is refused, not approximated.** Constraint 6
+> requires the declaration to ride only "turn 1 of a run whose operator armed
+> Plan Mode"; constraint 2 forbids any new field on `AgentTurnRequestV1` (and the
+> round contract forbids any addition to a companion POST). The operator's arming
+> gesture lives in the browser and the companion POST body is the only channel to
+> the turn builder, so the two constraints cannot both hold. The first
+> implementation resolved this by approximating eligibility as
+> `turn === 1 && journal.length === 0`, which put the extra declaration and its
+> two instruction sentences on turn 1 of *every* run and let an un-armed run burn
+> a turn on a plan admission would always refuse. Constraint 6 is binding, so
+> `runAgentProviderTurnV1` now passes no `planEligible` and every turn of every
+> run is byte-identical to the pre-ADR tree. The declaration builder, its closed
+> schema, and the `planEligible` option remain, unwired and unit-tested, as the
+> exact shape a future round would enable once an owner decides whether a
+> `planArmed` boolean may join the local companion POST. Consequence, stated
+> plainly: the provider path of Plan Mode is inert this round. See ADR 0013
+> §Arrival.
+
+> **DEVIATION (implementation, 2026-08-05): admission gained two arrival
+> refusal codes.** `admitAgentRunPlanV1` now refuses `plan-not-first-turn` and
+> `plan-after-mutation`, and `proposalFromNamedArguments` refuses to collapse a
+> `propose_plan` call that this turn did not declare. Without both, a plan could
+> be admitted on turn 4 of a run that had already mutated the document twice,
+> contradicting ADR 0013's "before it changes anything". Both codes are local
+> timeline vocabulary only; the journal still uses the existing closed codes, so
+> no provider-visible vocabulary grew.
+
+> **DEVIATION (implementation, 2026-08-06): the arming gesture is wired through a
+> local companion request HEADER, superseding both earlier arrival deviations.**
+> ASSUMED (by the two prior passes): constraint 2's "no new outbound content"
+> reaches the local companion POST, so the operator's gesture has no channel and
+> the declaration must either ride turn 1 of every run or ride no turn at all.
+> ACTUALLY: those were the only two options *without* a wire, and both are
+> unshippable — the first breaks constraint 6 for every operator who never
+> enables the feature, and the second leaves the sixth proposal kind,
+> `admitAgentRunPlanV1`, the review card, approve/decline, the journal entries,
+> and the drift teardown as unreachable code while `PlanModeToggle` still
+> promises the operator a plan. BUILT: `LOCAL_AGENT_PLAN_ARMED_HEADER`
+> (`x-gimpshop-agent-plan-armed`) carries one content-free bit on an armed turn
+> only — the shape `LOCAL_AGENT_LIVE_EVAL_SCENARIO_HEADER` already established
+> for handing the local companion a turn-local selector. The POST **body** gains
+> no field (constraint 2 holds literally), nothing about Plan Mode reaches the
+> provider, and `runAgentProviderTurnV1` takes the gesture as a `planArmed`
+> option beside `route`. Eligibility is `planArmed === true && turn === 1 &&
+> journal.length === 0`, so constraint 6 holds in its intended narrow form: an
+> un-armed run is byte-identical to the pre-ADR tree on every turn, an armed run
+> on every turn after the first, and the one armed first turn appends the
+> declaration into spare capacity after a byte-identical prefix. Admission still
+> re-checks the gesture, the first turn, and zero mutations independently, so a
+> forged header grants nothing.
+>
+> **Outside the OWNED SURFACE, flagged:** `scripts/local-ai-companion-plugin.ts`
+> (+ its test) needed the minimal edit the spec anticipated — the turn route reads
+> the header and passes `planArmed` to `runTurn` — and
+> `src/lib/automation/provider/agentCompanion.ts` (+ its test) gained the
+> `planArmed` option and the header. Lane G also edits the plugin; its round
+> merges after T3, so the orchestrator should expect a small textual overlap in
+> the turn route.

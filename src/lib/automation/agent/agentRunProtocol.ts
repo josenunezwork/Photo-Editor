@@ -90,12 +90,35 @@ export interface AgentTurnRequestV1 { version: typeof AGENT_RUN_PROTOCOL_VERSION
 
 export const AGENT_TOOL_NAMES = ['gimpshop.get_status', 'gimpshop.inspect_image', 'gimpshop.inspect_rect', 'gimpshop.validate_recipe', 'gimpshop.apply_recipe', 'gimpshop.set_layer_properties', 'gimpshop.add_adjustment', 'gimpshop.transform_layer', 'gimpshop.revert_last_agent_change', 'gimpshop.resize_canvas', 'gimpshop.apply_portable_look', 'gimpshop.add_text_layer', 'gimpshop.manage_effect', 'gimpshop.manage_selection', 'gimpshop.manage_layer_stack', AGENT_RASTER_TRANSFORM_TOOL_V1] as const;
 export type AgentToolNameV1 = typeof AGENT_TOOL_NAMES[number];
+
+/**
+ * ADR 0013 plan-mode bounds and step vocabulary.
+ *
+ * A plan step is deliberately the smallest thing a drift matcher can use: a
+ * canonical tool plus the kind of thing it will touch. It carries no handle
+ * (handles are revision-bound and would be stale by the time a later step
+ * runs), no parameter, no coordinate, and no free text, so a plan is
+ * structurally incapable of naming a target or a treatment.
+ */
+export const AGENT_PLAN_MIN_STEPS_V1 = 2;
+export const AGENT_PLAN_MAX_STEPS_V1 = 4;
+export const AGENT_PLAN_TARGET_KINDS_V1 = ['document', 'active-layer', 'none'] as const;
+export type AgentPlanTargetKindV1 = typeof AGENT_PLAN_TARGET_KINDS_V1[number];
+export interface AgentPlanStepV1 { readonly tool: AgentToolNameV1; readonly targetKind: AgentPlanTargetKindV1 }
+
 export type AgentProposalV1 =
   | { kind: 'tool-call'; tool: AgentToolNameV1; args: Record<string, unknown> }
   | { kind: 'visual-check'; reasonCode: 'verify-preview' | 'verify-result' | 'inspect-state' }
   | { kind: 'local-region-review'; reasonCode: 'sensitive-location' | 'ambiguous-region' | 'human-choice-required' }
   | { kind: 'finish'; outcomeCode: 'completed' | 'no-safe-action' | 'needs-user-input' | 'budget-exhausted' }
-  | { kind: 'capability-gap'; reasonCode: 'unsupported-command' | 'missing-observation' | 'local-companion-unavailable' };
+  | { kind: 'capability-gap'; reasonCode: 'unsupported-command' | 'missing-observation' | 'local-companion-unavailable' }
+  /**
+   * ADR 0013. A description of an intended ordered run, never an
+   * authorization: it consumes no budget (`proposalSideEffectV1` falls through
+   * to `'none'`), executes nothing, and only becomes review-*timing* relief
+   * after an explicit human approval on the plan card.
+   */
+  | { kind: 'plan-proposal'; steps: readonly AgentPlanStepV1[] };
 export interface AgentTurnResponseV1 { version: typeof AGENT_RUN_PROTOCOL_VERSION; runId: string; turn: number; model: string; profile: typeof AGENT_RUN_PROFILE; proposal: AgentProposalV1; actionId: string; actionDigest: string; basedOnObservationDigest: string; /** Display-only sanitized model narration (ADR 0009); zero authority. */ intent?: string; /** Opaque bounded plain-JSON outcome prediction (ADR 0009); zero authority. */ expectation?: string; reviewProposalV2?: AgentSelectRectProposalV2; }
 
 const HASH = /^[a-f0-9]{64}$/;
@@ -493,6 +516,25 @@ export function parseAgentProposalV1(value: unknown): AgentProposalV1 | null {
   if (r.kind === 'local-region-review') { const x = exact(r, ['kind','reasonCode']); const reasonCode = x && enumValue(x.reasonCode, ['sensitive-location','ambiguous-region','human-choice-required'] as const); return reasonCode ? freeze({ kind: 'local-region-review', reasonCode }) : null; }
   if (r.kind === 'finish') { const x = exact(r, ['kind','outcomeCode']); const outcomeCode = x && enumValue(x.outcomeCode, ['completed','no-safe-action','needs-user-input','budget-exhausted'] as const); return outcomeCode ? freeze({ kind: 'finish', outcomeCode }) : null; }
   if (r.kind === 'capability-gap') { const x = exact(r, ['kind','reasonCode']); const reasonCode = x && enumValue(x.reasonCode, ['unsupported-command','missing-observation','local-companion-unavailable'] as const); return reasonCode ? freeze({ kind: 'capability-gap', reasonCode }) : null; }
+  // ADR 0013 sixth kind. This is the WIRE parse: like every other kind it
+  // answers value-or-null. The operator-facing parse that names *why* a plan
+  // was refused lives in `agentRunPlan.ts`, which may not be imported here —
+  // the operation-class vocabulary reaches the recipe catalog, and this module
+  // must not pull that graph toward the entry chunk (AGENTS.md IMP13
+  // guardrail). `agentRunPlan.test.ts` pins the two parsers to agree.
+  if (r.kind === 'plan-proposal') {
+    const x = exact(r, ['kind', 'steps']);
+    if (!x || !denseDataArray(x.steps, AGENT_PLAN_MAX_STEPS_V1) || x.steps.length < AGENT_PLAN_MIN_STEPS_V1) return null;
+    const steps: AgentPlanStepV1[] = [];
+    for (let index = 0; index < x.steps.length; index += 1) {
+      const step = exact(x.steps[index], ['tool', 'targetKind']);
+      const tool = step ? enumValue(step.tool, AGENT_TOOL_NAMES) : null;
+      const targetKind = step ? enumValue(step.targetKind, AGENT_PLAN_TARGET_KINDS_V1) : null;
+      if (!step || !tool || !targetKind) return null;
+      appendArrayItem(steps, freeze({ tool, targetKind }));
+    }
+    return freeze({ kind: 'plan-proposal', steps: freeze(steps) });
+  }
   return null;
 }
 export function proposalSideEffectV1(proposal: AgentProposalV1): AgentSideEffectV1 { if (proposal.kind === 'visual-check' || proposal.kind === 'local-region-review') return proposal.kind === 'visual-check' ? 'visual-observation' : 'local-region-review'; return proposal.kind === 'tool-call' && (proposal.tool === 'gimpshop.apply_recipe' || proposal.tool === 'gimpshop.set_layer_properties' || proposal.tool === 'gimpshop.add_adjustment' || proposal.tool === 'gimpshop.transform_layer' || proposal.tool === AGENT_RASTER_TRANSFORM_TOOL_V1 || proposal.tool === 'gimpshop.revert_last_agent_change' || proposal.tool === 'gimpshop.resize_canvas' || proposal.tool === 'gimpshop.apply_portable_look' || proposal.tool === 'gimpshop.add_text_layer' || proposal.tool === 'gimpshop.manage_effect' || proposal.tool === 'gimpshop.manage_selection' || proposal.tool === 'gimpshop.manage_layer_stack') ? 'mutation' : 'none'; }

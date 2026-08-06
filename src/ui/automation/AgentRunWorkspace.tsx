@@ -41,6 +41,15 @@ import type {
 } from "@/lib/automation/agent/agentOperationAllowlist";
 import { AGENT_STEP_TOOL_CLASS_V1 } from "@/lib/automation/agent/agentStepExplanation";
 import {
+  admitAgentRunPlanV1,
+  agentRunPlanViewModelV1,
+  approveAgentRunPlanV1,
+  declineAgentRunPlanV1,
+  evaluateAgentRunPlanProposalV1,
+  type AgentRunPlanStateV1,
+  type AgentRunPlanViewV1,
+} from "@/lib/automation/agent/agentRunPlan";
+import {
   agentOperationPolicySummaryV1,
   createDefaultAgentOperationPolicyV1,
   defaultAgentOperationPolicyResolutionV1,
@@ -203,6 +212,10 @@ import {
   statusMessage,
 } from "./runWorkspace/copy";
 import { AgentRunSettingsDisclosure } from "./runWorkspace/AgentRunSettingsDisclosure";
+import {
+  PlanModeToggle,
+  PlanReviewCard,
+} from "./runWorkspace/PlanReviewCard";
 import { useFocusHandoffs } from "./runWorkspace/focusHandoff";
 import { observedEffectStatesForPolicy } from "./runWorkspace/observedEffectStates";
 import { OUTCOME_TOOL_MAP } from "./runWorkspace/outcomeProjection";
@@ -335,6 +348,8 @@ type AgentRunFocusTarget =
   | "goalInput"
   | "localRegionRecovery"
   | "prepareButton"
+  // IMP18 lane C
+  | "planReviewHeading"
   | "procedureTab"
   | "projectLProfile"
   | "proposalDetailsHeading"
@@ -463,6 +478,41 @@ export function AgentRunWorkspace({
   const allowlistStateRef = useRef<AgentOperationAllowlistStateV1 | null>(null);
   /** The trust dial position last confirmed through its host boundary. */
   const trustDialModeRef = useRef<AgentTrustModeV1>("review-every-change");
+  /**
+   * ADR 0013 Plan Mode. `planModeArmed` is the operator's explicit gesture and
+   * grants nothing on its own; with it off, a plan proposal is refused with a
+   * coded reason before any review surface exists. The plan state itself is
+   * in-tab only and scoped to one document and one run, so a stale plan fails
+   * `agentRunPlanIsLiveV1` the moment the run identity is re-minted — there is
+   * deliberately no separate teardown path to keep in sync.
+   */
+  const [planModeArmed, setPlanModeArmed] = useState(false);
+  const planModeArmedRef = useRef(false);
+  const planStateRef = useRef<AgentRunPlanStateV1 | null>(null);
+  /** At most one plan proposal per run, whatever its outcome. */
+  const planProposedRef = useRef<Readonly<{
+    documentId: string;
+    runId: string;
+  }> | null>(null);
+  /**
+   * The plan branch keeps its OWN no-progress fence. Writing the shared
+   * `rejectedProposalRef` here would reset the ordinary proposal fence's count
+   * and signature, so an ordinary proposal rejected before a plan refusal and
+   * repeated after it would restart at one and never reach the two that ends
+   * the run.
+   */
+  const rejectedPlanProposalRef = useRef<{
+    count: number;
+    signature: string;
+  } | null>(null);
+  const [pendingPlanReview, setPendingPlanReview] = useState<Readonly<{
+    view: AgentRunPlanViewV1;
+    resolve: (decision: "approve" | "decline") => void;
+  }> | null>(null);
+  const pendingPlanReviewRef = useRef<Readonly<{
+    view: AgentRunPlanViewV1;
+    resolve: (decision: "approve" | "decline") => void;
+  }> | null>(null);
   /**
    * ADR 0014 tighten-only operation policy, read once from local storage. It
    * only ever removes a deferral or refuses a class; it never grants anything,
@@ -617,6 +667,13 @@ export function AgentRunWorkspace({
     if (pendingProposalReview?.details)
       focus.now({ preventScroll: true, target: "proposalDetailsHeading" });
   }, [focus, pendingProposalReview]);
+
+  // IMP18 lane C — the plan card is a decision surface, so hand focus to its
+  // heading the frame it mounts, exactly like the proposal review card above.
+  useEffect(() => {
+    if (pendingPlanReview)
+      focus.now({ preventScroll: true, target: "planReviewHeading" });
+  }, [focus, pendingPlanReview]);
 
   const acquireProcedureExecutionLease =
     useCallback((): ReviewedProcedureExecutionLease | null => {
@@ -896,8 +953,49 @@ export function AgentRunWorkspace({
     setStrengthVariants(null);
   }, []);
 
+  /**
+   * ADR 0013. Declining is the fail-closed outcome for a plan card that is
+   * torn down rather than answered, so every Stop, abort, document switch, and
+   * trust-dial change resolves it the safe way.
+   */
+  const resolvePendingPlanReview = useCallback(
+    (decision: "approve" | "decline") => {
+      const pending = pendingPlanReviewRef.current;
+      if (!pending) return;
+      pendingPlanReviewRef.current = null;
+      setPendingPlanReview(null);
+      pending.resolve(decision);
+    },
+    [],
+  );
+
+  const awaitPlanReview = useCallback(
+    (view: AgentRunPlanViewV1, signal: AbortSignal): Promise<"approve" | "decline"> =>
+      new Promise((resolve) => {
+        let settled = false;
+        const finish = (decision: "approve" | "decline") => {
+          if (settled) return;
+          settled = true;
+          signal.removeEventListener("abort", abort);
+          resolve(decision);
+        };
+        const abort = () => finish("decline");
+        // Installed before the actionable card renders: Stop wins even if a
+        // click and a late abort land in the same tick.
+        signal.addEventListener("abort", abort, { once: true });
+        if (signal.aborted) return abort();
+        const pending = Object.freeze({ view, resolve: finish });
+        pendingPlanReviewRef.current = pending;
+        setPendingPlanReview(pending);
+      }),
+    [],
+  );
+
   const resolvePendingProposalReview = useCallback(
     (decision: ProposalDecision) => {
+      // A pending plan card is a review surface too, and the two are never
+      // pending at once, so this runs before the early return below.
+      resolvePendingPlanReview("decline");
       const pending = pendingProposalReviewRef.current;
       if (!pending) return;
       pendingProposalReviewRef.current = null;
@@ -908,7 +1006,7 @@ export function AgentRunWorkspace({
       setFeedbackNotice(null);
       pending.resolve(decision);
     },
-    [teardownProposalPreview],
+    [resolvePendingPlanReview, teardownProposalPreview],
   );
 
   const awaitProposalReview = useCallback(
@@ -1404,6 +1502,15 @@ export function AgentRunWorkspace({
         addTimeline("capability-gap-" + proposal.reasonCode, "rejected", turn);
         setStage("finished");
         return "finish";
+      }
+      // ADR 0013 plan proposals are described, reviewed, and resolved entirely
+      // in the dispatch loop's plan-review branch, which never reaches an
+      // executor. A plan arriving here would mean a local routing error, so
+      // fail closed rather than fall through into the tool-call path.
+      if (proposal.kind === "plan-proposal") {
+        addTimeline("agent-plan-not-executable", "rejected", turn);
+        setStage("stopped");
+        return "stop";
       }
 
       // A receipt-confirmed edit is not evidence that its visual result is
@@ -2459,6 +2566,13 @@ export function AgentRunWorkspace({
           try {
             response = await requestAgentCompanionTurn(parsedOutgoingRequest, {
               signal: controller.signal,
+              // ADR 0013 Plan Mode arming. The operator's toggle is the only
+              // thing that can set this, it rides a local header rather than
+              // the request body, and it grants nothing on its own: it decides
+              // only whether turn one is OFFERED the plan function. Admission
+              // below re-checks the same gesture, the first turn, and the
+              // zero-mutation precondition before any review card exists.
+              planArmed: planModeArmedRef.current === true,
               // ADR 0009 stream subscription. Stages map to closed local
               // copy; intent deltas are model-authored display text that
               // renders only in the labeled "Agent says" block. A malformed
@@ -2524,6 +2638,108 @@ export function AgentRunWorkspace({
           selectRectReviewLiveRef.current = null;
         }
         runPhase = "proposal-execution";
+        // ADR 0013 plan review. A plan executes nothing and mints nothing: it
+        // is admitted, described, approved or declined once, and the run then
+        // continues on its ordinary path. Every refusal is a closed code that
+        // renders only in the local timeline, and the journal entry uses the
+        // EXISTING closed vocabulary — a new summary or error code would be
+        // new provider-visible vocabulary.
+        if (response.proposal.kind === "plan-proposal") {
+          const planDocumentId = observedDocument.id;
+          const planRunId = runIdRef.current ?? "";
+          const previouslyProposed =
+            planProposedRef.current?.runId === planRunId &&
+            planProposedRef.current.documentId === planDocumentId;
+          const admission = admitAgentRunPlanV1({
+            steps: response.proposal.steps,
+            armed: planModeArmedRef.current,
+            alreadyProposed: previouslyProposed,
+            trustMode: trustDialModeRef.current,
+            policy: operationPolicyRef.current,
+            budget: {
+              maxTurns: AGENT_RUN_OPERATIONAL_BUDGET.maxTurns,
+              maxMutations: AGENT_RUN_OPERATIONAL_BUDGET.maxMutations,
+              maxVisualObservations:
+                AGENT_RUN_OPERATIONAL_BUDGET.maxVisualObservations,
+              planTurn: turn,
+              mutationsConsumed: mutationsRef.current,
+              visualsConsumed: visuals,
+            },
+            documentId: planDocumentId,
+            runId: planRunId,
+            now: Date.now,
+          });
+          planProposedRef.current = Object.freeze({
+            documentId: planDocumentId,
+            runId: planRunId,
+          });
+          if (!admission.ok) {
+            journalRef.current = appendJournal(
+              journalRef.current,
+              turn,
+              response.actionId,
+              "proposal",
+              "none",
+              "rejected",
+              "none",
+              status.document?.revision ?? 0,
+              status.document?.revision ?? 0,
+              "proposed",
+              "validation-failed",
+            );
+            // A no-progress fence of the plan branch's OWN, so a provider that
+            // keeps proposing plans terminates instead of looping without
+            // disturbing the ordinary proposal fence's count.
+            // Run-scoped, so a refusal in one run can never count toward the
+            // fence of the next.
+            const planSignature =
+              planRunId + ":agent-plan-refused:" + admission.code;
+            const previousPlanRejection = rejectedPlanProposalRef.current;
+            rejectedPlanProposalRef.current =
+              previousPlanRejection?.signature === planSignature
+                ? {
+                    count: previousPlanRejection.count + 1,
+                    signature: planSignature,
+                  }
+                : { count: 1, signature: planSignature };
+            if (rejectedPlanProposalRef.current.count >= 2) {
+              addTimeline("repeated-refused-plan-proposal", "rejected", turn);
+              setStage("finished");
+              return;
+            }
+            addTimeline("agent-" + admission.code, "rejected", turn);
+            continue;
+          }
+          setStage("paused");
+          const planDecision = await awaitPlanReview(
+            agentRunPlanViewModelV1(admission.state),
+            controller.signal,
+          );
+          if (controller.signal.aborted || stopRequestedRef.current) return;
+          const approved = planDecision === "approve";
+          planStateRef.current = approved
+            ? approveAgentRunPlanV1(admission.state, Date.now)
+            : declineAgentRunPlanV1(admission.state);
+          journalRef.current = appendJournal(
+            journalRef.current,
+            turn,
+            response.actionId,
+            "proposal",
+            "none",
+            approved ? "ok" : "rejected",
+            "none",
+            status.document?.revision ?? 0,
+            status.document?.revision ?? 0,
+            "proposed",
+            null,
+          );
+          addTimeline(
+            approved ? "agent-plan-approved" : "agent-plan-declined",
+            approved ? "ok" : "rejected",
+            turn,
+          );
+          continue;
+        }
         if (
           proposalConsumesMutationV1(response.proposal) &&
           (mutationsRef.current >= AGENT_RUN_OPERATIONAL_BUDGET.maxMutations ||
@@ -2659,13 +2875,43 @@ export function AgentRunWorkspace({
             turn,
           );
         }
+        // ADR 0013 plan matching. This runs for EVERY proposal that got past
+        // the policy guard, because the cursor must advance (or the plan must
+        // tear down) whether or not this particular step is relieved. A
+        // teardown never rejects the proposal, never aborts the run, and never
+        // undoes anything: it only drops the run back to review-every-change.
+        const planEvaluation = evaluateAgentRunPlanProposalV1(
+          planStateRef.current,
+          response.proposal,
+          {
+            documentId: observedDocument.id,
+            runId: runIdRef.current ?? "",
+            nowMs: Date.now(),
+            trustMode: trustDialModeRef.current,
+            activeLayerHandle:
+              observation.documentGraph?.activeHandle ?? null,
+          },
+        );
+        if (planEvaluation.state !== planStateRef.current) {
+          planStateRef.current = planEvaluation.state;
+        }
+        if (planEvaluation.teardownCode) {
+          // Local timeline only. Drift is a review-timing fact about this
+          // browser; journalling it would be new provider-visible content.
+          addTimeline("agent-" + planEvaluation.teardownCode, "rejected", turn);
+        }
         const deferredToMilestone =
-          // The whole ADR 0014 mechanism, and its monotonicity proof at the
-          // call site: the policy can only REMOVE a defer-to-milestone the
-          // ADR 0010 evaluation would have produced, never introduce one.
+          // The ADR 0014 policy term is a LEADING GUARD on the whole
+          // disjunction below, and that is the composed monotonicity proof
+          // (ADR 0013 §Composition order amends ADR 0014's original wording):
+          // the policy alone can only REMOVE a deferral, an ADR 0013 plan can
+          // introduce one, and because every relief source sits strictly
+          // INSIDE this guard, a Block or an Ask the operator can see always
+          // wins over an approved plan. Add relief sources inside it, never
+          // beside it.
           policyDecision === "no-policy-opinion" &&
           proposalConsumesMutationV1(response.proposal) &&
-          evaluateAgentProposalReviewV1(
+          (evaluateAgentProposalReviewV1(
             proposalOperationClass,
             allowlistStateRef.current,
             trustDialModeRef.current,
@@ -2674,7 +2920,8 @@ export function AgentRunWorkspace({
               runId: runIdRef.current ?? "",
               nowMs: Date.now(),
             },
-          ) === "defer-to-milestone";
+          ) === "defer-to-milestone" ||
+            planEvaluation.timing === "defer-to-milestone");
         // Transport has settled.  The proposal stays only in component
         // memory; pause here so a redacted, metadata-only recovery checkpoint
         // may be written before any local execution begins.
@@ -5535,6 +5782,27 @@ export function AgentRunWorkspace({
             textareaRef={focus.bind<HTMLTextAreaElement>("goalInput")}
             value={goal}
           />
+          {/*
+            IMP18 lane C — the ADR 0013 Plan Mode arming gesture. It sits with
+            the goal because it describes how this run will be reviewed, not
+            what it will do. Arming grants nothing and starts nothing.
+          */}
+          <PlanModeToggle
+            armed={planModeArmed}
+            disabled={goalLocked}
+            onChange={(next) => {
+              planModeArmedRef.current = next;
+              setPlanModeArmed(next);
+            }}
+          />
+          {pendingPlanReview ? (
+            <PlanReviewCard
+              headingRef={focus.bind("planReviewHeading")}
+              onApprove={() => resolvePendingPlanReview("approve")}
+              onDecline={() => resolvePendingPlanReview("decline")}
+              view={pendingPlanReview.view}
+            />
+          ) : null}
           {checkpointStatus ? (
             <p
               className="mt-1 text-[11px] leading-4 text-secondary"

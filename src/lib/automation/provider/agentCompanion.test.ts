@@ -9,6 +9,7 @@ import {
   isAgentCompanionFailureError,
   LOCAL_AGENT_COMPANION_STATUS_PATH,
   LOCAL_AGENT_COMPANION_TURN_PATH,
+  LOCAL_AGENT_PLAN_ARMED_HEADER,
   requestAgentCompanionTurn,
   type AgentCompanionStreamEvent,
 } from './agentCompanion';
@@ -127,6 +128,30 @@ describe('Agent Run local companion browser boundary', () => {
     expect((calls[0]?.init?.headers as Record<string, string>)[LOCAL_AI_COMPANION_NONCE_HEADER]).toBe('nonce-local');
     expect(JSON.parse(String(calls[0]?.init?.body))).toMatchObject({ runId: 'run-local', observation: { observationDigest: hash('b') } });
     expect(LOCAL_AGENT_COMPANION_STATUS_PATH).toBe('/__gimpshop/local-ai/agent/status');
+  });
+
+  // ADR 0013. The arming gesture rides one local header and nothing else: the
+  // POST body is identical either way, and an un-armed turn does not carry the
+  // header at all.
+  it('carries the Plan Mode arming gesture as a header only, and only when armed', async () => {
+    const calls: Array<{ init?: RequestInit }> = [];
+    const fetcher: typeof fetch = async (_input, init) => {
+      calls.push({ init });
+      return new Response(JSON.stringify({ proposal: response() }), { headers: { 'Content-Type': 'application/json' } });
+    };
+    const headersOf = (index: number) => calls[index]?.init?.headers as Record<string, string>;
+    for (const planArmed of [undefined, false, true] as const) {
+      await requestAgentCompanionTurn(request, { documentRef, fetcher, locationRef, planArmed });
+    }
+    expect(LOCAL_AGENT_PLAN_ARMED_HEADER).toBe('x-gimpshop-agent-plan-armed');
+    expect(headersOf(0)).not.toHaveProperty(LOCAL_AGENT_PLAN_ARMED_HEADER);
+    expect(headersOf(1)).not.toHaveProperty(LOCAL_AGENT_PLAN_ARMED_HEADER);
+    expect(headersOf(2)[LOCAL_AGENT_PLAN_ARMED_HEADER]).toBe('1');
+    // An un-armed request is byte-identical to the pre-Plan-Mode request, and
+    // arming changes the header set only — never one byte of the body.
+    expect(headersOf(1)).toEqual(headersOf(0));
+    expect(String(calls[2]?.init?.body)).toBe(String(calls[0]?.init?.body));
+    expect(String(calls[2]?.init?.body)).not.toContain('plan');
   });
 
   it('reaches fetch and preserves layered graph arrays that protocol parsing hardens to null prototypes', async () => {
