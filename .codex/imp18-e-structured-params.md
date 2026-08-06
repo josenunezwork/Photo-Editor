@@ -341,4 +341,200 @@ Plus these lane-specific numbers:
 
 ### Implementation deviations
 
-_(The implementing agent appends dated blockquotes here.)_
+> **DEVIATION (implementation, 2026-08-05): PLAN.md already carries the IMP18 record.**
+> ASSUMED (`Read first` §2, DEVIATIONS §6): the last section at round-open is `## IMP17 …` at
+> `PLAN.md:5989` and the orchestrator appends IMP18 later. ACTUALLY: PLAN.md is 6307 lines;
+> `## IMP17 …` is at `PLAN.md:6042` and `## IMP18 — Agent-harness parity round …` already exists at
+> `PLAN.md:6185-6307`, with Lane E's paragraph at `:6238-6247` and Lane A marked ✅ landed (merge
+> `7646e9e`) at `:6199`. BUILT: read it, edited nothing. The record restates the ordinal-slot rule,
+> the `delete` omission, and the params-never-satisfy-confirmation rule, and it names two owner-level
+> open calls for this lane (provider-visible enum widening; saved-selection count in the status
+> observation). Both are answered in the report.
+
+> **DEVIATION (implementation, 2026-08-05): Lane A's parity gate adds a third automatic consequence
+> to widening `AGENT_SELECTION_OPERATIONS_V1`.**
+> ASSUMED (constraint 6): widening the array widens exactly two provider-visible strings
+> (`agentProviderTurn.ts:312-320`, `agentCapabilityCatalog.ts:85`) and breaks four exhaustive
+> switches. ACTUALLY: `agentCommandParityDecisions.ts:150` now registers
+> `AGENT_SELECTION_OPERATIONS_V1` in `AGENT_PARITY_REGISTRY_CLOSURE_V1` under surface
+> `manage-selection`, and rule R4 in `scripts/check-agent-parity.ts:117-131` requires every registry
+> member to be claimed by an `AGENT_COMMAND_REACHABILITY_V1` row
+> (`agentCommandParityDecisions.ts:294-300`) or excused in `AGENT_OPS_WITHOUT_MENU_COMMANDS_V1`
+> (`:135-138`); `agent:parity:check` runs in CI at `.github/workflows/ci.yml:49`. Rule R3 fires in
+> reverse too, so a reachability row and a tier flip must land together. BUILT: implemented the new
+> op anyway, touched neither Lane A file, and made the report's delta block machine-pasteable (tier
+> flip **and** reachability row, one line each). `npm run agent:parity:check` is expected RED between
+> the Lane E merge and the orchestrator applying those deltas; the orchestrator's post-merge sweep
+> does not include that gate.
+
+> **DEVIATION (implementation, 2026-08-05): the parameters schema is declared in an id-keyed table in
+> `editorCommands.ts`, not on the menu item.**
+> ASSUMED (suggested design (c)): "declare `commandId` on the menu item plus a `parameters` schema",
+> implying both live inside the owned MenuBar sub-region. ACTUALLY: `DropdownItem`
+> (`src/ui/primitives/Dropdown.tsx:11-30`) has no `parameters` field, and the only place a menu item's
+> automation metadata is built is the `paletteCommands` memo at `MenuBar.tsx:3244-3340` — both outside
+> this lane's owned surface, and the second is separately audited by `MenuBar.memoDeps.test.ts:145-149`.
+> BUILT: `EDITOR_COMMAND_PARAMETERS_V1`, a frozen id-keyed table in `editorCommands.ts` (fully owned),
+> read by `editorCommandDescriptor` after the id is resolved. Zero edits to `Dropdown.tsx` and zero
+> edits to the palette memo or its dependency array. This is also stronger than a definition-site
+> field: it is keyed by the **pinned** id, so it survives any menu-label rename, and it is a single
+> closed list an auditor reads in one place. `commandId: 'editor.select.color-range'` is still declared
+> at the menu item (`MenuBar.tsx:2958-2965`), which is byte-identical to today's inferred slug.
+
+> **DEVIATION (implementation, 2026-08-05): the parameter channel is a second argument passed ONLY to
+> a parameter-completed run.**
+> ASSUMED (suggested design (b)): `run(context?)` with a frozen record, "so every existing zero-arg
+> registration keeps working unchanged". ACTUALLY: widening the signature is type-safe, but *calling*
+> `run(context)` unconditionally is not behaviour-safe — `run` is populated from
+> `run: onSelect` (`MenuBar.tsx:3277`) where `onSelect` is a concrete component callback, and a
+> callback that happens to accept a first argument would silently start receiving one. BUILT:
+> `executePreparedEditorCommand` calls `prepared.command.run()` with zero arguments exactly as today
+> unless `prepared.parameters !== null`, which can only happen for an id in
+> `EDITOR_COMMAND_PARAMETERS_V1` whose caller supplied a fully valid record. Constraint 1 is therefore
+> enforced by control flow, not just by types.
+
+> **DEVIATION (implementation, 2026-08-05): every declared parameter is REQUIRED; there are no
+> defaults.**
+> ASSUMED: nothing explicit; the dialog's clamps suggested optional knobs. BUILT: a declared command
+> must receive every declared parameter. Supplying a default at an automation boundary is the same
+> silent lie as clamping — it substitutes a value the caller did not choose. A missing key refuses with
+> `params-missing`.
+
+> **DEVIATION (implementation, 2026-08-05): the new operation is named `load-saved-selection`, not
+> `saved-selection-load`.**
+> ASSUMED (suggested design (d)): operation ids `saved-selection-save` / `saved-selection-load`.
+> ACTUALLY: `AGENT_SELECTION_LABELS_V1` (`agentCapabilityCatalog.ts:85`) is derived by
+> `titleCaseOperation`, so `saved-selection-load` renders provider-ward and in Browse Capabilities as
+> "Saved Selection Load", which is not English. BUILT: `load-saved-selection` → "Load Saved Selection",
+> which also matches the existing menu command `editor.select.load-selection` ("Load Selection…") and
+> puts the goal-proof verb first.
+
+> **DEVIATION (implementation, 2026-08-05): `saved-selection-save` is DROPPED, not deferred — it has
+> no place in the harness's mutation model.**
+> ASSUMED (suggested design (d)): add `saved-selection-save` taking no name. ACTUALLY: writing a saved
+> selection changes `savedSelections` in the store (`selectionSlices.ts:183-186`) and never touches
+> `document`, so it bumps no revision and creates no History entry. `receiptProvesCommit`
+> (`agentLocalToolExecution.ts:128-159`) proves a commit only via
+> `validateAgentExecutionReceipt({ mutation: true, revisionBefore, revisionAfter })`, so a successful
+> save would be reported as a failure; and Lane D's checkpoint rewind, the run rollback path, and the
+> user's own Undo can none of them reverse it. A durable, non-undoable local write is an authority
+> shape this round has no rollback model for. BUILT: nothing. `load-saved-selection` — a genuine
+> document mutation with a revision bump, a History entry, and working rollback — ships alone, and the
+> save half is reported as refused-with-reason rather than half-landed. `deleteSavedSelection` stays
+> omitted as the spec directs.
+
+> **DEVIATION (implementation, 2026-08-05): the agent-side `color-range` operation is DEFERRED via the
+> spec's own escape hatch.**
+> ASSUMED (suggested design (d)): add a `color-range` operation to `manage_selection`. ACTUALLY:
+> confirmed constraint 10 — `AutomationCanvasActions` (`src/lib/automation/agent/canvasPort.ts:215-243`)
+> has no composite read, and `sampleMergedPixels` exists only on `CanvasActionsContext.tsx:268` /
+> `CanvasView.tsx:5935-5940`. BUILT: nothing agent-side. The local parameter path needs no port
+> (the MenuBar callback already holds the canvas actions), so Color Range lands in full on the
+> automation surface while `manage_selection` still "never accepts a coordinate, region, color pick, or
+> mask" — the three shipped safety sentences at `agentProviderTurn.ts:93, :101, :439` keep that clause
+> verbatim and only their **operation enumeration** is amended.
+
+> **DEVIATION (implementation, 2026-08-05): the saved-selection COUNT in `AutomationEditorStatus` is
+> declined, not merely verified.**
+> ASSUMED (suggested design (d)): add `savedSelections: { count }` if the model needs it to aim, after
+> proving it does not widen `providerSummary`. ACTUALLY: it provably would not widen it —
+> `providerSummary` (`agentObservation.ts:155-189`) is an explicit named pick-list, not a spread. BUILT:
+> nothing, because the count is not needed. `goalExplicitlyAllowsLoadSavedSelection` requires the human's
+> goal text to name the slot literally, so the model never discovers a slot; it only repeats one the
+> user already wrote. Adding an unread field would widen the local status surface for no caller. This
+> answers PLAN.md:6304's open owner call for Lane E.
+
+> **DEVIATION (implementation, 2026-08-05): refusal codes cover the whole prepare-time ladder, not only
+> the parameter branches.**
+> ASSUMED (constraint 12): "`params-not-declared`, `params-invalid`, `params-out-of-bounds`, plus
+> whatever the selection ops need". ACTUALLY: `PreparedEditorCommandExecution` carried only free-text
+> `errors: string[]`, so a caller reading a new `refusals: []` next to a non-empty `errors` would be
+> misled. BUILT: one exported closed union `EDITOR_COMMAND_REFUSAL_CODES_V1` covering every prepare-time
+> refusal (`command-not-found`, `command-disabled`, `input-required`, `confirmation-required`, plus six
+> parameter codes). `errors` stays byte-identical so `automationMutationExecutor.ts:129`'s
+> `errors.join('\n')` and every existing message assertion are unchanged.
+
+> **DEVIATION (implementation, 2026-08-05): path corrections.**
+> `canvasPort.ts` is `src/lib/automation/agent/canvasPort.ts` (not `src/lib/automation/canvasPort.ts`);
+> `responsesProtocol.ts` is `src/lib/automation/provider/responsesProtocol.ts`. Cited ranges are exact.
+> Also: `agentExecutionPolicy.test.ts:947` is a *different* test from `:943` — `:943` pins
+> `gimpshop.run_editor_command` → `capability_gap` (the fall-through at `agentExecutionPolicy.ts:1423`,
+> reached because `run_editor_command` is not in `AGENT_TOOL_NAMES` at all), while `:947` pins
+> `{ allowUi: true, … }` → `provider_authority_forbidden` via `hasProviderAuthority`
+> (`:216-223`). Note that `hasProviderAuthority` does NOT match a key named `parameters`; what keeps a
+> provider-sent `parameters` harmless is the fall-through, not the authority matcher. Neither test was
+> touched.
+
+### Review-round fixes (adversarial review of the lane diff)
+
+> **REVIEW FIX (2026-08-06, finding 1 — MAJOR): the option proof for `load-saved-selection` is now
+> scoped to the load clause.**
+> WAS: `agentExecutionPolicy.ts:1142-1144` proved `invert` with `/\binvert(?:ed)?\b/` and a non-replace
+> `mode` with `/\b<mode>\b/` — a bare word match **anywhere** in the goal. "Load saved selection 2, then
+> add a drop shadow to the active layer." therefore granted `mode: "add"`, and `combineSelections`
+> unioned the parked coverage with whatever was live, silently widening every later edit in the run.
+> NOW: a new `SELECTION_CLAUSE_WINDOW` bounds the span an option word may occupy — it stops at clause
+> punctuation (`, ; : . ! ? … – —`) and at a sequencing conjunction (`then`, `next`, `after`,
+> `afterwards`, `also`) — and the option word must itself be followed by wording that names the
+> selection (`it`, `that selection`, `to/from/with/into … selection`) or by `mode`. This is the standard
+> the radius operations already held themselves to one screen below: a value must be syntactically
+> attached to its own key. PROVED BY `agentExecutionPolicy.savedSelection.test.ts` →
+> "refuses an option word that belongs to a different clause of the goal" (8 goals, including the
+> reviewer's verbatim scenario in comma, `then`, and `and` forms) and "still admits an option the goal
+> attaches to the loaded selection" (7 goals). Both fail on the pre-fix code.
+
+> **REVIEW FIX (2026-08-06, finding 2 — MAJOR): the slot ordinal is now shown where the user picks a
+> stored selection.**
+> WAS: nothing in the product ever displayed an ordinal, so "Load saved selection 2" was a number the
+> person had to guess and the goal proof then treated as authoritative.
+> NOW: `SavedSelectionDialog` labels every entry `Slot N · <name> — <summary>`, repeats the slot in the
+> stored-selection readout, and — in Load mode — states that the number is what automation and Agent Run
+> goals address and that deleting an earlier entry renumbers the ones after it. The number is derived
+> from the same array (`savedSelectionsForDocument`) that the executor indexes, so it is always current.
+> **This is an edit OUTSIDE the lane's owned surface** (`src/ui/dialogs/SavedSelectionDialog.tsx`,
+> which the review filed the finding against); it is additive, ~10 lines, and touches no store action.
+> PROVED BY `src/ui/dialogs/SavedSelectionDialog.slots.test.tsx` (3 cases; all three fail on the pre-fix
+> dialog). **RESIDUAL KNOWN LIMITATION, now documented in `docs/AUTOMATION.md`:** slots are positional,
+> so an ordinal remembered across sessions can still be stale, and `saved-selection-empty-slot` cannot
+> catch that case — it fires only for an *unoccupied* slot, which is the safe one. Making slots stable
+> would mean stable ids the model addresses by, which the round contract forbids (user-authored text /
+> document-derived identifiers travelling provider-ward).
+
+> **REVIEW FIX (2026-08-06, finding 3 — MINOR): run-time refusals are coded too.**
+> WAS: the three run-time no-op paths in `runColorRangeWithParameters` returned `{ status: 'no-op',
+> reason }`, which `executePreparedEditorCommand` turned into a bare `throw new Error(reason)` —
+> indistinguishable from an internal crash, contradicting the sentence this lane added to
+> `docs/AUTOMATION.md`. NOW: `EDITOR_COMMAND_REFUSAL_CODES_V1` gains `run-document-missing`,
+> `run-canvas-unavailable`, `run-empty-result`, and `run-no-op`; a participant names its code next to
+> its reason; `executePreparedEditorCommand` throws `EditorCommandRefusalError` (still an `Error`, so
+> every existing `catch` and message surface is unchanged) carrying that code, and an unrecognized
+> self-reported code collapses to `run-no-op` rather than being repaired into the nearest match. The
+> prepare-time throw now carries `refusals[0]` for the same reason. PROVED BY
+> `editorCommands.parameters.test.ts` → the four cases under "run-time refusals carry a code from the
+> closed union".
+
+> **REVIEW FIX (2026-08-06, finding 4 — MINOR): the Color Range enums are derived, not hand-copied.**
+> `EDITOR_COMMAND_PARAMETERS_V1` now reads `COLOR_RANGE_CRITERION_OPTIONS` / `COLOR_RANGE_MODE_OPTIONS`
+> from `src/lib/colorRange.ts` (a pure module — it imports only model types), so the automation enum and
+> the dialog cannot drift in either direction. Values and order are byte-identical, so no generated
+> artifact moved. GUARDED BY `editorCommands.parameters.test.ts` → "derives the Color Range enums from
+> the dialog option lists". Honest note: this test cannot fail on the pre-fix code, because the copied
+> literals happened to be correct; it is a drift guard, not a bug reproduction.
+
+> **REVIEW FIX (2026-08-06, finding 5 — MINOR): the operator-note guidance line no longer contradicts
+> the new capability.** `recipes.ts` (`automationLlmPrompt`) previously told the model to hand masking
+> and visual judgement to a human via `operator-note` while the same lane made a colour-keyed selection
+> directly executable. Rewritten narrower, not vaguer: operator-note is for what still needs a person
+> (file choice, logo replacement, visual judgement about the image, masking decided by eye), and
+> explicitly not for a command whose preview publishes a parameters schema. Regenerated with
+> `automation:manifest` + `automation:agent-kit`; `promptBytes` 3151 → 3314.
+
+> **TEST FIX (2026-08-06): `agentSelectionExecution.savedSelections.test.ts` was wrong, not the code.**
+> The empty-slot case failed (35/36) because the store's `savedSelections` record is keyed by document
+> id and survives `setDocument(null)`, and every case in the file reuses one id — so by the third case
+> three entries were parked and slot 2 was *genuinely occupied*. `committed` was the correct behaviour;
+> the assertion's precondition had been destroyed by the earlier cases. FIXED THE TEST: `beforeEach` now
+> resets `savedSelections` to `{}`, and `parkOneSelection` asserts the parking lot holds exactly one
+> entry so the leak cannot silently return. No assertion was weakened — the `saved-selection-empty-slot`
+> expectation is byte-identical and now actually runs against an empty slot. Confirmed by running the
+> case in isolation (`-t "refuses an empty slot"`), where it passed on the unmodified code.

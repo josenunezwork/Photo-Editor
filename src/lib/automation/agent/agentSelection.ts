@@ -1,9 +1,29 @@
-/** Strict, non-spatial wire contract for the Agent selection algebra tool. */
+import type { SelectionCombineMode } from '@/model/Selection';
+import { MAX_SAVED_SELECTIONS_PER_DOCUMENT } from '@/model/SavedSelection';
+
+/**
+ * Strict, non-spatial wire contract for the Agent selection algebra tool.
+ *
+ * `load-saved-selection` re-applies coverage the *person* already parked with
+ * Select ▸ Save Selection. It is addressed by ordinal slot, never by name or
+ * id: a name is user-authored text, and no user-authored text may travel
+ * provider-ward. The model cannot author a region through it — it can only
+ * repeat one the human made and then named in the run goal.
+ */
 export const AGENT_SELECTION_OPERATIONS_V1 = [
-  'select-all', 'clear', 'invert', 'feather', 'grow', 'shrink', 'border',
+  'select-all', 'clear', 'invert', 'feather', 'grow', 'shrink', 'border', 'load-saved-selection',
 ] as const;
 
 export type AgentSelectionOperationV1 = typeof AGENT_SELECTION_OPERATIONS_V1[number];
+
+/** Saved-selection slots are 1-based ordinals into the document's parking lot. */
+export const AGENT_SAVED_SELECTION_MIN_SLOT_V1 = 1;
+export const AGENT_SAVED_SELECTION_MAX_SLOT_V1 = MAX_SAVED_SELECTIONS_PER_DOCUMENT;
+
+export const AGENT_SELECTION_COMBINE_MODES_V1 = [
+  'replace', 'add', 'subtract', 'intersect',
+] as const satisfies readonly SelectionCombineMode[];
+export type AgentSelectionCombineModeV1 = typeof AGENT_SELECTION_COMBINE_MODES_V1[number];
 
 export interface AgentSelectionDocumentBindingV1 {
   readonly documentId: string;
@@ -13,11 +33,18 @@ export interface AgentSelectionDocumentBindingV1 {
 export interface AgentManageSelectionV1 {
   readonly operation: AgentSelectionOperationV1;
   readonly radius?: number;
+  /** `load-saved-selection` only. 1-based ordinal, never a name or an id. */
+  readonly slot?: number;
+  /** `load-saved-selection` only. */
+  readonly invert?: boolean;
+  /** `load-saved-selection` only. */
+  readonly mode?: AgentSelectionCombineModeV1;
 }
 
 const own = Object.prototype.hasOwnProperty;
 const radiusOperations = new Set<AgentSelectionOperationV1>(['feather', 'grow', 'shrink', 'border']);
 const operations = new Set<string>(AGENT_SELECTION_OPERATIONS_V1);
+const combineModes = new Set<string>(AGENT_SELECTION_COMBINE_MODES_V1);
 type UnknownRecord = Record<string, unknown>;
 
 function exactRecord(source: unknown, allowed: readonly string[], min: number, max: number): UnknownRecord | null {
@@ -41,12 +68,31 @@ function data(source: UnknownRecord, key: string): unknown {
 /** Parses only own enumerable data properties, never getters or inherited input. */
 export function parseAgentManageSelectionV1(source: unknown): AgentManageSelectionV1 | null {
   try {
-    const candidate = exactRecord(source, ['operation', 'radius'], 1, 2);
+    const candidate = exactRecord(source, ['operation', 'radius', 'slot', 'invert', 'mode'], 1, 4);
     if (!candidate) return null;
     const rawOperation = data(candidate, 'operation');
     if (typeof rawOperation !== 'string' || !operations.has(rawOperation)) return null;
     const operation = rawOperation as AgentSelectionOperationV1;
     const rawRadius = data(candidate, 'radius');
+    const rawSlot = data(candidate, 'slot');
+    const rawInvert = data(candidate, 'invert');
+    const rawMode = data(candidate, 'mode');
+    if (operation === 'load-saved-selection') {
+      // Ordinal only. The slot the model may name is the slot the person named
+      // in the goal; nothing about the stored entry is readable from here.
+      if (rawRadius !== undefined) return null;
+      if (typeof rawSlot !== 'number' || !Number.isSafeInteger(rawSlot)
+        || rawSlot < AGENT_SAVED_SELECTION_MIN_SLOT_V1 || rawSlot > AGENT_SAVED_SELECTION_MAX_SLOT_V1) return null;
+      if (rawInvert !== undefined && typeof rawInvert !== 'boolean') return null;
+      if (rawMode !== undefined && (typeof rawMode !== 'string' || !combineModes.has(rawMode))) return null;
+      return Object.freeze(Object.assign(Object.create(null), {
+        operation,
+        slot: rawSlot,
+        ...(rawInvert === undefined ? {} : { invert: rawInvert }),
+        ...(rawMode === undefined ? {} : { mode: rawMode as AgentSelectionCombineModeV1 }),
+      }));
+    }
+    if (rawSlot !== undefined || rawInvert !== undefined || rawMode !== undefined) return null;
     if (radiusOperations.has(operation)) {
       // The browser Selection implementation is deliberately CPU-only today;
       // this keeps even accepted requests within a Photoshop-useful, bounded

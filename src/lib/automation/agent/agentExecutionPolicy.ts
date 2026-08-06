@@ -1122,14 +1122,55 @@ function goalRequestsVisualTreatmentReview(goal: unknown, label: string, verbs: 
       || /\b(?:for|at|throughout|onto|toward|beneath|above|beside|around|within|inside|over|across|to|on|in)\s+(?!(?:the\s+)?(?:active|selected|current)\s+layer\b)(?:the\s+)?[\p{L}\p{N}][^.!?\u2026\u2013\u2014]{0,96}\b(?:active|selected|current)\s+layer\b/u.test(normalized)));
 }
 
+/**
+ * The span an option word may occupy and still belong to the selection clause
+ * that precedes it.
+ *
+ * A bare word match anywhere in the goal is a coercive proof: “Load saved
+ * selection 2, then add a drop shadow” contains `add`, but that `add` belongs
+ * to a different instruction, and reading it as a combine mode would union the
+ * parked coverage with whatever is live and silently widen every later edit.
+ * The window therefore stops at any clause punctuation and at a sequencing
+ * conjunction, and the option word itself must still be followed by wording
+ * that names the selection (or `mode`). This mirrors the standard the radius
+ * operations already hold themselves to a screen below: a value must be
+ * syntactically attached to its own key.
+ */
+const SELECTION_CLAUSE_WINDOW = '(?:(?!\\b(?:then|next|after|afterwards|also)\\b)[^,;:.!?\\u2026\\u2013\\u2014]){0,24}?';
+
 function goalExplicitlyAllowsSelection(goal: unknown, selection: AgentManageSelectionV1): boolean {
   const normalized = normalizedPositiveGoal(goal);
   if (!normalized) return false;
   const operation = selection.operation.replace(/-/gu, ' ');
   const verbs: Record<AgentManageSelectionV1['operation'], readonly string[]> = {
     'select-all': ['select'], clear: ['clear', 'deselect'], invert: ['invert'], feather: ['feather'], grow: ['grow'], shrink: ['shrink'], border: ['border'],
+    'load-saved-selection': ['load', 'restore'],
   };
   if (!hasDirectCommandClause(normalized, verbs[selection.operation])) return false;
+  // The person must name the slot. The model never discovers which slots hold
+  // anything — it can only repeat an ordinal the goal already contains — and an
+  // unrequested invert or combine mode is an invented parameter, not a choice.
+  if (selection.operation === 'load-saved-selection') {
+    if (selection.slot === undefined) return false;
+    const slotLiteral = numericLiteralPattern(selection.slot);
+    if (slotLiteral === null) return false;
+    const address = `(?:(?:in\\s+)?slot\\s+|#)?${slotLiteral}`;
+    // The optional `inverted` qualifier is part of the address form the person
+    // may write; on its own it grants nothing — the invert proof below is what
+    // authorizes the flag.
+    const loadClause = `\\b(?:load|restore)\\s+(?:the\\s+)?(?:inverted\\s+)?(?:saved\\s+)?selection\\s+${address}`;
+    if (!new RegExp(loadClause, 'u').test(normalized)) return false;
+    if (selection.invert === true && !new RegExp([
+      `${loadClause}\\s+inverted\\b`,
+      `\\b(?:load|restore)\\s+(?:the\\s+)?inverted\\s+(?:saved\\s+)?selection\\s+${address}`,
+      `${loadClause}${SELECTION_CLAUSE_WINDOW}\\binvert(?:ed)?\\s+(?:it\\b|that\\s+selection\\b|the\\s+(?:saved\\s+|stored\\s+|loaded\\s+)?selection\\b)`,
+    ].join('|'), 'u').test(normalized)) return false;
+    if (selection.mode !== undefined && selection.mode !== 'replace' && !new RegExp(
+      `${loadClause}${SELECTION_CLAUSE_WINDOW}\\b${phrasePattern(selection.mode)}\\s+(?:mode\\b|it\\b|that\\s+selection\\b|(?:to|from|with|into)\\s+(?:the\\s+)?(?:current\\s+|live\\s+|existing\\s+|active\\s+)?selection\\b)`,
+      'u',
+    ).test(normalized)) return false;
+    return true;
+  }
   if (selection.operation === 'select-all') {
     return /\bselect\s+(?:all|the\s+whole\s+(?:image|canvas|document))\b/u.test(normalized);
   }
@@ -1254,7 +1295,10 @@ export function classifyAgentExecutionCall(value: unknown, options: AgentExecuti
     if (!selection) return result('rejected', 'malformed_call', call);
     const fence = checkDocumentFence(options, call);
     if (fence) return fence;
-    if (selection.operation !== 'select-all' && selection.operation !== 'clear' && !options.status.selection?.active) {
+    // Loading a parked selection needs no live selection to refine; every other
+    // refinement operates on one.
+    if (selection.operation !== 'select-all' && selection.operation !== 'clear'
+      && selection.operation !== 'load-saved-selection' && !options.status.selection?.active) {
       return result('capability-gap', 'selection_target_unavailable', call);
     }
     return goalExplicitlyAllowsSelection(options.goal, selection)
