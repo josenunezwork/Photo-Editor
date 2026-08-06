@@ -145,6 +145,15 @@ single resolution, `policy-unreadable-forces-review`:
   the policy editor and in Run Settings & Privacy until the operator repairs or
   resets.
 
+"Until the operator repairs or resets" means *until the stored document was
+actually replaced*, not until the operator tried. The host attempts the write
+first and clears the degraded resolution only on `ok`, because a failed write —
+quota, private mode, a dead channel — repaired nothing. Flipping to `ready`
+regardless would let one toggle, made in order to *add* review, silently retire
+the notice and hand milestone deferral back to all 21 classes while the
+unreadable bytes are still on disk and return on the next reload. A fail-closed
+state is cleared by repair, never by a gesture.
+
 Strictly tighter than baseline on the one axis the policy controls; never
 looser; never silent.
 
@@ -220,6 +229,20 @@ A field that cannot be argued safe in either direction does not ship. The
 policy is likewise never placed in a provider request, a companion POST, a
 fetch body, or a URL: it is a local review preference, not a planner input, and
 this change adds no new outbound content of any kind.
+
+**One honest qualification.** "No new field" is exact, but it is not the same
+claim as "a receipt carries no trace of the policy". A run that a looping
+blocked proposal terminates writes the existing closed terminal status
+`repeated-policy-blocked-proposal` into `terminal.status`, and the run's
+journal already records the refused tool. So an exported receipt for *that
+particular run* asserts roughly one bit — "this operator's policy blocks the
+class behind this tool" — rather than the 33-bit standing vector this section
+declined. That is the same shape as the terminal statuses the harness already
+publishes for a budget exhaustion or a repeated rejection: it describes what
+happened in this run, it is absent from every run the policy did not stop, and
+it does not accumulate into a stable cross-run identity. It is accepted on that
+basis; a digest, which would ride on every receipt whether or not the policy
+did anything, is not.
 
 ## Consequences
 
