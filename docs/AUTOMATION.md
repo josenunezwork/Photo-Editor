@@ -26,6 +26,29 @@ The live editor command registry extends that compact recipe surface to menus, t
 
 Recipes can also declare parameters and use `{{parameterId}}` placeholders in string fields such as text content, text layer names, colors, export suffixes, and operator notes. The Automation panel shows a Job Parameters JSON editor for templated recipes, and the runtime records the resolved values in the Run Report. For social, thumbnail, product, and client-proof loops, the Variant Queue editor can run the same templated recipe across multiple parameter sets and produce one multi-variant report.
 
+### Structured Command Parameters
+
+`runEditorCommand` used to be able to open a dialog and never finish one. A command marked `requiresInput` needed `allowUi`, its `run` was invoked with no arguments, and the result was always `opened-ui` — a guaranteed no-progress call for any caller without a human at the keyboard.
+
+A small, closed set of commands now declares a **parameters schema**. `previewEditorCommand({ id })` reports it under `parameters`, and `runEditorCommand({ id, parameters })` completes the command headlessly. Only four scalar kinds are admitted: a `number` with an explicit `min`/`max`, an `enum` over a frozen option list, a `boolean`, and a `color` in canonical lowercase `#rrggbb`. There are no arrays, no free text, no seeds, no paths, and no identifiers.
+
+Four rules bind the channel:
+
+- **Every declared parameter is required.** A missing one is refused rather than defaulted, because supplying a default at an automation boundary substitutes a value the caller never chose.
+- **Out-of-range is refused, never clamped.** Clamping is the dialog's job; at this boundary it is a silent lie about what ran.
+- **Parameters answer *what*, never *may I*.** They satisfy the input gate only. A `destructive` or `external` command still requires `confirmed`, exactly as before.
+- **Undeclared commands are unchanged.** No schema means `run()` is still called with zero arguments, `requiresInput` still forces `allowUi`, and the outcome is still `opened-ui`.
+
+Every refusal carries a code from a closed union alongside the human-readable message: `command-not-found`, `command-disabled`, `input-required`, `confirmation-required`, `params-not-declared`, `params-not-an-object`, `params-unknown-key`, `params-missing`, `params-invalid`, and `params-out-of-bounds`.
+
+`editor.select.color-range` is the first participant. It accepts `antialias` (boolean), `color` (`#rrggbb`), `criterion` (composite, red, green, blue, alpha, hue, saturation, value), `feather` (0…256), `mode` (replace, add, subtract, intersect), and `threshold` (0…255), and commits through the same selection math and the same history entry as the dialog:
+
+    { "command": "run-editor-command", "payload": { "id": "editor.select.color-range",
+      "parameters": { "antialias": true, "color": "#3a7fd5", "criterion": "composite",
+                      "feather": 0, "mode": "replace", "threshold": 32 } } }
+
+A parameter-completed run reports `completed` rather than `opened-ui`, so it counts as an executed step.
+
 ## Recipe Contract
 
 The TypeScript source of truth is `src/lib/automation/recipe/recipes.ts`.
@@ -1289,6 +1312,16 @@ Example recipe:
         { "type": "operator-note", "note": "Check final headline: {{headline}}" }
       ]
     }
+
+### Agent Saved-Selection Loads
+
+`gimpshop.manage_selection` gained one operation, `load-saved-selection`, taking the tool's vocabulary from seven whole-document algebra operations to eight. It re-applies coverage the person already parked with Select ▸ Save Selection, with the existing `invert` and combine-`mode` options.
+
+Addressing is an **ordinal slot**, 1 through 8, matching the model's own per-document cap. Never a name, never an id. A saved-selection name is user-authored text, and no user-authored text travels provider-ward; the tool also reports nothing back about the stored entry — not its name, not its bounds, and not how many entries exist. The provider therefore cannot discover a slot, only repeat one the person wrote in the run goal, and the goal proof refuses any call whose slot the goal does not state. An `invert` or a non-`replace` mode the goal never asked for is refused as an invented parameter.
+
+This is a real document mutation: it takes the same exact-execution path as the rest of the algebra, bumps the revision, writes one History entry, and undoes normally. Its receipt keeps the same five redacted fields as every other selection receipt — operation, the two revisions, and two booleans — with no slot, no colour, and no bounds. An unoccupied slot refuses with `saved-selection-empty-slot`.
+
+Saving and deleting a selection are deliberately **not** agent operations. Both are durable writes to local storage with no document revision to prove, no History entry, and no rollback path, so neither an agent run's own rewind nor the user's Undo could reverse one. They remain human menu commands.
 
 ## Browser Boundaries
 
