@@ -3,10 +3,12 @@ import { spawnSync } from 'node:child_process';
 import { relative, resolve, sep } from 'node:path';
 
 import { automationAgentKit, automationManifestPayload } from '../src/lib/automation/agent/agentKit';
+import { mcpToolCatalogPayloadV1 } from '../src/lib/automation/agent/mcpToolCatalog';
 
 const root = resolve(import.meta.dirname, '..');
 const agentKitRoot = resolve(root, 'automation-agent-kit');
 const manifestPath = resolve(root, 'docs/generated/gimpshop-automation-tools.json');
+const mcpCatalogPath = resolve(root, 'docs/generated/mcp-tool-catalog.json');
 
 function expectedText(text: string): string {
   return text + (text.endsWith('\n') ? '' : '\n');
@@ -44,6 +46,20 @@ try {
   const expectedManifest = JSON.stringify(automationManifestPayload(manifestGeneratedAt), null, 2) + '\n';
   if (actualManifest !== expectedManifest) {
     errors.push('docs/generated/gimpshop-automation-tools.json is stale.');
+  }
+
+  // The MCP tool list is generated from the same command manifest by the same
+  // command. Compared through its own generatedAt round-trip so a stale commit
+  // is a failure while a fresh regeneration is byte-identical.
+  if (!existsSync(mcpCatalogPath)) {
+    errors.push('docs/generated/mcp-tool-catalog.json is missing.');
+  } else {
+    const mcpGeneratedAt = generatedAt(mcpCatalogPath);
+    const actualMcpCatalog = readFileSync(mcpCatalogPath, 'utf8');
+    const expectedMcpCatalog = JSON.stringify(mcpToolCatalogPayloadV1(mcpGeneratedAt), null, 2) + '\n';
+    if (actualMcpCatalog !== expectedMcpCatalog) {
+      errors.push('docs/generated/mcp-tool-catalog.json is stale.');
+    }
   }
 
   const summaryPath = resolve(agentKitRoot, 'agent-kit-summary.json');
