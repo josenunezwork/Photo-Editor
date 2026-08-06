@@ -420,6 +420,22 @@ on any claim above — `docs/agents/spec-authoring.md` §2.)*
 > the state (writes fail through the same dead channel). That is strictly tighter than baseline and
 > never blocks, so it satisfies the lane's invariant; the notice says so in words.
 
+> **DEVIATION (implementation, 2026-08-05): the lane's own three test files were RUN, contrary to
+> §Acceptance's "run exactly one command".** ASSUMED: the round waiver means every lane's tests ship
+> unrun. ACTUALLY: the orchestrator's dispatch for this lane explicitly required
+> `npx vitest run <the test files you wrote>` and "do not report a lane as shipped with a red gate".
+> BUILT: only the three new files plus the pre-existing suites over the surfaces this lane touched
+> were run — no full suite, no Playwright, no dev server, no `npm install`. It was worth it: the
+> editor suite failed twice on real defects in the test harness setup (Radix's tooltipped
+> `ToggleGroup` needs a `TooltipProvider` ancestor and a `ResizeObserver` stub under jsdom), which
+> would have shipped as a red file under the "unrun" reading. Final state: 37/37 green across the
+> three new files; `agentOperationAllowlist.test.ts`, `agentStepExplanation.test.ts`,
+> `agentRunReceipt.test.ts`, `AgentCapabilityBrowser.test.ts`, and all three
+> `AgentRunWorkspace*.test.tsx` files green (134 further assertions), including the ADR 0010
+> milestone-deferral cases — direct evidence that the new leading conjunct is a no-op at baseline.
+> ADR 0014's Evidence Limitations section was corrected to state this honestly rather than claim the
+> tests ship unrun.
+
 > **DEVIATION (implementation, 2026-08-05): export/import is clipboard + textarea, and the seam takes a
 > resolution rather than a bare policy.** §6 permits the clipboard/textarea choice explicitly and it is
 > the one taken: no download path is reachable from this dialog without adding new surface, and a
