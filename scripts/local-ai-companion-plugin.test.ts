@@ -68,6 +68,7 @@ import {
   LOCAL_AI_TREATMENT_MAX_OUTPUT_TOKENS,
   LOCAL_AI_COMPANION_MAX_BODY_BYTES,
   LOCAL_AGENT_LIVE_EVAL_SCENARIO_HEADER,
+  LOCAL_AGENT_PLAN_ARMED_HEADER,
   localAiCompanionStatusPayload,
   localAiTreatmentPlanningInstruction,
   localAiTreatmentMissingFunctionCallRetryInstruction,
@@ -2850,6 +2851,7 @@ describe("local Project Intent route", () => {
     nonce = "nonce",
     scenario?: string,
     accept?: string,
+    planArmed?: string,
   ) {
     return Object.assign(
       (async function* () {
@@ -2865,6 +2867,9 @@ describe("local Project Intent route", () => {
           ...(scenario === undefined
             ? {}
             : { [LOCAL_AGENT_LIVE_EVAL_SCENARIO_HEADER]: scenario }),
+          ...(planArmed === undefined
+            ? {}
+            : { [LOCAL_AGENT_PLAN_ARMED_HEADER]: planArmed }),
         },
         method: "POST",
         socket: { remoteAddress: "127.0.0.1" },
@@ -3215,6 +3220,67 @@ describe("local Project Intent route", () => {
         maxLength: 1024,
         type: "string",
       });
+    }
+  });
+
+  // ADR 0013. The operator's Plan Mode arming gesture reaches the turn builder
+  // through this header and nothing else, so this is the one place the whole
+  // wire is provable: header present → turn one offers `gimpshop_propose_plan`
+  // and a plan proposal comes back; header absent → the request is exactly the
+  // pre-Plan-Mode request and the same provider reply fails closed.
+  it("offers the plan function on an armed first turn and on no other request", async () => {
+    const planCall = agentProviderCall("gimpshop_propose_plan", {
+      steps: [
+        { targetKind: "none", tool: "gimpshop_inspect_image" },
+        { targetKind: "active-layer", tool: "gimpshop_manage_effect" },
+      ],
+    });
+    const armedRequests: unknown[] = [];
+    const armed = agentTurnState();
+    await agentTurnRoute({
+      providerRequests: armedRequests,
+      providerResponses: [planCall],
+    })(
+      agentRouteRequest(agentTurnBody, "nonce", undefined, undefined, "1"),
+      armed.response(),
+    );
+    expect(armed.head).toHaveBeenCalledWith(200, expect.any(Object));
+    expect(envelopeFrom(armed).proposal).toMatchObject({
+      kind: "plan-proposal",
+      steps: [
+        { targetKind: "none", tool: "gimpshop.inspect_image" },
+        { targetKind: "active-layer", tool: "gimpshop.manage_effect" },
+      ],
+    });
+    const armedSent = armedRequests[0] as {
+      instructions: string;
+      tools: Array<{ name: string }>;
+    };
+    expect(armedSent.tools.map((tool) => tool.name)).toContain(
+      "gimpshop_propose_plan",
+    );
+    expect(armedSent.instructions).toContain("propose_plan");
+
+    // Anything but the literal "1" is un-armed, and so is an absent header.
+    for (const header of [undefined, "0", "true", "yes"]) {
+      const unarmedRequests: unknown[] = [];
+      const unarmed = agentTurnState();
+      await agentTurnRoute({
+        providerRequests: unarmedRequests,
+        providerResponses: [planCall],
+      })(
+        agentRouteRequest(agentTurnBody, "nonce", undefined, undefined, header),
+        unarmed.response(),
+      );
+      expect(unarmed.head).toHaveBeenCalledWith(422, expect.any(Object));
+      const unarmedSent = unarmedRequests[0] as {
+        instructions: string;
+        tools: Array<{ name: string }>;
+      };
+      expect(unarmedSent.tools.map((tool) => tool.name)).not.toContain(
+        "gimpshop_propose_plan",
+      );
+      expect(unarmedSent.instructions).not.toContain("propose_plan");
     }
   });
 

@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  AGENT_PLAN_MAX_STEPS_V1, AGENT_PLAN_MIN_STEPS_V1, AGENT_TOOL_NAMES,
   AGENT_RUN_PROFILE, AGENT_RUN_PROTOCOL_VERSION, MAX_AGENT_EXPECTATION_BYTES, MAX_AGENT_INTENT_CHARS, MAX_AGENT_MUTATIONS, MAX_AGENT_OPERATOR_FEEDBACK_CHARS, MAX_AGENT_TURNS, MAX_AGENT_VISUAL_OBSERVATIONS, canonicalStableJson, fingerprintAgentObservationV1,
-  agentJournalHasPostMutationVisualEvidenceV1, fingerprintAgentResponseCorrelationV2,
+  agentJournalHasPostMutationVisualEvidenceV1, fingerprintAgentProposalV1, fingerprintAgentResponseCorrelationV2,
   parseAgentExpectationV1, parseAgentImageInspectionResultV1, parseAgentOperatorFeedbackV1, parseAgentProposalV1, parseAgentTurnRequestV1, parseAgentTurnResponseV1, proposalConsumesMutationV1,
-  proposalConsumesVisualBudgetV1, sanitizeAgentIntentV1,
+  proposalConsumesVisualBudgetV1, proposalSideEffectV1, sanitizeAgentIntentV1,
 } from './agentRunProtocol';
 
 const hash = 'a'.repeat(64);
@@ -300,5 +301,76 @@ describe('agent run protocol', () => {
     expect(parseAgentTurnResponseV1(response, 'a')).not.toBeNull();
     const nested = { ...response, proposal: { kind: 'tool-call', tool: 'gimpshop.set_layer_properties', args: { layer: 'local-doc-1', visible: false } } };
     expect(parseAgentTurnResponseV1(nested, 'local-doc-1')).toBeNull();
+  });
+});
+
+describe('agent run protocol — ADR 0013 plan proposals', () => {
+  const readStep = { targetKind: 'none', tool: 'gimpshop.inspect_image' } as const;
+  const effectStep = { targetKind: 'active-layer', tool: 'gimpshop.manage_effect' } as const;
+  const plan = (steps: unknown) => parseAgentProposalV1({ kind: 'plan-proposal', steps });
+
+  it('accepts a bounded closed-enum plan and freezes it', () => {
+    const parsed = plan([readStep, effectStep]);
+    expect(parsed).toEqual({ kind: 'plan-proposal', steps: [readStep, effectStep] });
+    expect(Object.isFrozen(parsed)).toBe(true);
+    expect(Object.isFrozen((parsed as { steps: readonly unknown[] }).steps)).toBe(true);
+  });
+
+  it('refuses a too-short or too-long plan rather than truncating it', () => {
+    expect(plan([])).toBeNull();
+    expect(plan([readStep])).toBeNull();
+    expect(plan([readStep, effectStep, readStep, effectStep])).not.toBeNull();
+    expect(plan([readStep, effectStep, readStep, effectStep, readStep])).toBeNull();
+    expect(AGENT_PLAN_MIN_STEPS_V1).toBe(2);
+    expect(AGENT_PLAN_MAX_STEPS_V1).toBe(4);
+  });
+
+  it('refuses an unknown tool, an unknown target, extra keys, and a non-array', () => {
+    expect(plan([{ targetKind: 'none', tool: 'gimpshop.propose_plan' }, effectStep])).toBeNull();
+    expect(plan([{ targetKind: 'layer-handle', tool: 'gimpshop.manage_effect' }, effectStep])).toBeNull();
+    expect(plan([{ ...readStep, note: 'why' }, effectStep])).toBeNull();
+    expect(plan('two steps')).toBeNull();
+    expect(plan({ 0: readStep, 1: effectStep, length: 2 })).toBeNull();
+    expect(parseAgentProposalV1({ kind: 'plan-proposal', steps: [readStep, effectStep], cursor: 0 })).toBeNull();
+  });
+
+  it('rejects hostile step shapes without invoking an accessor', () => {
+    const accessor = Object.create(null) as Record<string, unknown>;
+    Object.defineProperty(accessor, 'tool', { enumerable: true, get: () => 'gimpshop.inspect_image' });
+    accessor.targetKind = 'none';
+    expect(plan([accessor, effectStep])).toBeNull();
+    expect(plan([{ ...readStep, [Symbol('x')]: 1 }, effectStep])).toBeNull();
+  });
+
+  it('mints no budget for any plan, and leaves the tool vocabulary at sixteen', () => {
+    const parsed = plan([readStep, effectStep])!;
+    expect(proposalSideEffectV1(parsed)).toBe('none');
+    expect(proposalConsumesMutationV1(parsed)).toBe(false);
+    expect(proposalConsumesVisualBudgetV1(parsed)).toBe(false);
+    // The plan function is declared to the provider without being a
+    // browser-executable tool, so the provider-visible journal enum is unchanged.
+    expect(AGENT_TOOL_NAMES).toHaveLength(16);
+    expect([...AGENT_TOOL_NAMES] as readonly string[]).not.toContain('gimpshop.propose_plan');
+  });
+
+  it('rides the existing digest domains and distinguishes different plans', async () => {
+    const first = plan([readStep, effectStep])!;
+    const second = plan([effectStep, readStep])!;
+    const firstDigest = (await fingerprintAgentProposalV1(first)).actionDigest;
+    expect(firstDigest).toMatch(/^[a-f0-9]{64}$/);
+    expect((await fingerprintAgentProposalV1(second)).actionDigest).not.toBe(firstDigest);
+    // A narration-free response keeps the plain V1 proposal digest, exactly as
+    // every pre-existing kind does (ADR 0009 invariant 5 is untouched).
+    expect((await fingerprintAgentResponseCorrelationV2(first)).actionDigest).toBe(firstDigest);
+    const finish = parseAgentProposalV1({ kind: 'finish', outcomeCode: 'completed' })!;
+    expect((await fingerprintAgentResponseCorrelationV2(finish)).actionDigest)
+      .toBe((await fingerprintAgentProposalV1(finish)).actionDigest);
+  });
+
+  it('carries a plan through the full response envelope', () => {
+    const response = turnResponse({ proposal: { kind: 'plan-proposal', steps: [readStep, effectStep] } });
+    expect(parseAgentTurnResponseV1(response)?.proposal.kind).toBe('plan-proposal');
+    const malformed = turnResponse({ proposal: { kind: 'plan-proposal', steps: [readStep] } });
+    expect(parseAgentTurnResponseV1(malformed)).toBeNull();
   });
 });
