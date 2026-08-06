@@ -1379,6 +1379,15 @@ export function AgentRunWorkspace({
         setStage("finished");
         return "finish";
       }
+      // ADR 0013 plan proposals are described, reviewed, and resolved entirely
+      // in the dispatch loop's plan-review branch, which never reaches an
+      // executor. A plan arriving here would mean a local routing error, so
+      // fail closed rather than fall through into the tool-call path.
+      if (proposal.kind === "plan-proposal") {
+        addTimeline("agent-plan-not-executable", "rejected", turn);
+        setStage("stopped");
+        return "stop";
+      }
 
       // A receipt-confirmed edit is not evidence that its visual result is
       // suitable for another edit. A provider can still repeat a proposal, so
