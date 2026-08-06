@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   AUTOMATION_COMMAND_MANIFEST,
@@ -11,6 +11,7 @@ import {
   MCP_TOOL_NAME_MAX_CHARS,
   MCP_TOOL_NAME_PATTERN,
   MCP_TRANSPORT_TOOL_NAMES,
+  isMcpToolNameV1,
   mcpInstructionsTextV1,
   mcpOmittedCommandRowsV1,
   mcpPayloadSchemaBindingsV1,
@@ -120,6 +121,45 @@ describe('mcpToolCatalogV1', () => {
     for (const tool of mcpToolCatalogV1()) {
       expect(tool.name.length).toBeLessThanOrEqual(MCP_TOOL_NAME_MAX_CHARS);
       expect(MCP_TOOL_NAME_PATTERN.test(tool.name)).toBe(true);
+    }
+  });
+
+  it('checks the type before the pattern so nothing is coerced into a valid name', () => {
+    expect(isMcpToolNameV1('get-status')).toBe(true);
+    expect(isMcpToolNameV1('run_Editor_Command')).toBe(false);
+    expect(isMcpToolNameV1('-leading-dash')).toBe(false);
+    expect(isMcpToolNameV1('')).toBe(false);
+    expect(isMcpToolNameV1('a'.repeat(MCP_TOOL_NAME_MAX_CHARS + 1))).toBe(false);
+    // A regex coerces; these must not be read as their string forms.
+    expect(isMcpToolNameV1(['get-status'])).toBe(false);
+    expect(isMcpToolNameV1(null)).toBe(false);
+    expect(isMcpToolNameV1(undefined)).toBe(false);
+    expect(isMcpToolNameV1({ toString: () => 'get-status' })).toBe(false);
+  });
+
+  it('refuses to emit a catalog when a manifest row carries an illegal tool name', async () => {
+    vi.resetModules();
+    vi.doMock('../recipe/commandManifest', async (importOriginal) => {
+      const actual = await importOriginal<typeof import('../recipe/commandManifest')>();
+      const rows: readonly AutomationCommandDescriptorShape[] = actual.AUTOMATION_COMMAND_MANIFEST;
+
+      return {
+        ...actual,
+        AUTOMATION_COMMAND_MANIFEST: rows.map((row) => (row.command === 'get-status'
+          ? { ...row, command: 'run_Editor_Command' }
+          : row)),
+      };
+    });
+
+    try {
+      const reloaded = await import('./mcpToolCatalog');
+
+      // Fail closed and loud: a name a strict client rejects would cost the
+      // whole tool list, so generation stops instead of shipping it.
+      expect(() => reloaded.mcpToolCatalogV1()).toThrow(/not a valid MCP tool name/);
+    } finally {
+      vi.doUnmock('../recipe/commandManifest');
+      vi.resetModules();
     }
   });
 

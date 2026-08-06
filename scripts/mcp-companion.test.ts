@@ -52,6 +52,7 @@ function modules(): McpCompanionModulesV1 {
       resultTtlMs: MCP_INBOX_RESULT_TTL_MS,
       sessionIdleTtlMs: MCP_INBOX_SESSION_IDLE_TTL_MS,
     },
+    cancelToolName: MCP_REQUEST_CANCEL_TOOL_NAME,
     instructions: mcpInstructionsTextV1(),
     nextStatus: nextMcpInboxStatusV1,
     parseCommand: parseAutomationCommand,
@@ -632,6 +633,89 @@ describe("inbox lifecycle", () => {
 
     expect((res.json().result as { structuredContent: Record<string, unknown> }).structuredContent.status)
       .toBe("expired");
+  });
+
+  it("evicts expired work once its retention window closes, so entries stay bounded", async () => {
+    let clock = 1_000;
+    const kit = harness({ now: () => clock });
+    const session = await kit.initialize();
+
+    /** Drive one sweep without enqueueing anything of its own. */
+    const sweep = () => kit.post(
+      {
+        id: 9,
+        jsonrpc: "2.0",
+        method: "tools/call",
+        params: { arguments: { requestId: "testrequestidnone" }, name: MCP_REQUEST_STATUS_TOOL_NAME },
+      },
+      { headers: kit.withSession(session) },
+    );
+
+    // A full queue submitted to a tab whose panel is never opened. Every entry
+    // expires unseen; nothing is ever delivered, completed, or cancelled.
+    for (let index = 0; index < MCP_INBOX_QUEUE_DEPTH; index += 1) {
+      const res = await kit.post(
+        { id: 1, jsonrpc: "2.0", method: "tools/call", params: { arguments: {}, name: "get-status" } },
+        { headers: kit.withSession(session) },
+      );
+      expect((res.json().result as { structuredContent: Record<string, unknown> }).structuredContent.outcome)
+        .toBe("pending-human-review");
+    }
+
+    // Inside the retention window: expired work stays queryable, exactly as the
+    // lifecycle case above asserts. The queue-depth counter is already free.
+    clock += MCP_INBOX_PENDING_TTL_MS;
+    await sweep();
+    expect(kit.companion.entriesForTest().length).toBe(MCP_INBOX_QUEUE_DEPTH);
+    expect(kit.companion.entriesForTest().every((entry) => entry.status === "expired")).toBe(true);
+
+    // The window has now closed. Without a retention stamp on the expire path
+    // these entries were retained forever, because the eviction pass only ever
+    // evicts an entry that has one — so a scripted client cycling a full queue
+    // every TTL grew `entries` without limit for the dev server's lifetime.
+    clock += MCP_INBOX_RESULT_TTL_MS;
+    await sweep();
+    expect(kit.companion.entriesForTest()).toHaveLength(0);
+  });
+
+  it("caps retained terminal entries whichever terminal path a client drives", async () => {
+    let clock = 1_000;
+    const kit = harness({ now: () => clock });
+    const session = await kit.initialize();
+    const submissions = MCP_INBOX_MAX_PARKED_RESULTS + MCP_INBOX_QUEUE_DEPTH;
+
+    // Cancel, not complete: a cancelled entry carries no result text, so a cap
+    // that counted only parked results would never bind on this path.
+    for (let index = 0; index < submissions; index += 1) {
+      const call = await kit.post(
+        { id: 1, jsonrpc: "2.0", method: "tools/call", params: { arguments: {}, name: "get-status" } },
+        { headers: kit.withSession(session) },
+      );
+      const requestId = ((call.json().result as { structuredContent: Record<string, unknown> }).structuredContent
+        .requestId) as string;
+      await kit.post(
+        {
+          id: 2,
+          jsonrpc: "2.0",
+          method: "tools/call",
+          params: { arguments: { requestId }, name: MCP_REQUEST_CANCEL_TOOL_NAME },
+        },
+        { headers: kit.withSession(session) },
+      );
+      clock += 1;
+    }
+
+    await kit.post(
+      {
+        id: 9,
+        jsonrpc: "2.0",
+        method: "tools/call",
+        params: { arguments: { requestId: "testrequestidnone" }, name: MCP_REQUEST_STATUS_TOOL_NAME },
+      },
+      { headers: kit.withSession(session) },
+    );
+
+    expect(kit.companion.entriesForTest().length).toBeLessThanOrEqual(MCP_INBOX_MAX_PARKED_RESULTS);
   });
 
   it("drops a terminal request once its result window closes", async () => {

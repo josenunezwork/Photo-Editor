@@ -119,6 +119,13 @@ export interface McpInboxParseOutcomeV1 {
  */
 export interface McpCompanionModulesV1 {
   readonly bounds: McpCompanionBoundsV1;
+  /**
+   * The generated cancel tool's exact name. Dispatch compares against this
+   * rather than testing a suffix of the caller-supplied name: a suffix test is
+   * a guess about what a name means, and a guess is how a future generated tool
+   * ending in the same characters silently acquires cancel semantics.
+   */
+  readonly cancelToolName: string;
   readonly instructions: string;
   readonly nextStatus: (
     current: McpInboxStatusV1,
@@ -150,6 +157,15 @@ interface McpQueueEntry {
   resultText: string | null;
   sessionId: string;
   status: McpInboxStatusV1;
+}
+
+/**
+ * Terminal entries are done moving and only occupy retention budget. Kept as
+ * one predicate so the sweep's eviction pass and the queue-depth counter can
+ * never disagree about which entries are still live.
+ */
+function isTerminalEntry(entry: McpQueueEntry): boolean {
+  return entry.status !== "queued" && entry.status !== "delivered";
 }
 
 interface McpSession {
@@ -287,23 +303,32 @@ export function createMcpCompanion(options: McpCompanionOptionsV1): McpCompanion
       if (entry.status !== "queued" && entry.status !== "delivered") continue;
       if (stamp < entry.expiresAt) continue;
       const moved = nextStatus(entry.status, "expire");
-      if (moved) entry.status = moved;
+      if (!moved) continue;
+      entry.status = moved;
+      // Expiry is a terminal state like any other, so it gets the same bounded
+      // result window. Without this the retention pass below — which only ever
+      // evicts an entry that has one — could never reclaim it, and a scripted
+      // client submitting to an unattended tab would grow `entries` without
+      // limit for the life of the dev server.
+      entry.resultExpiresAt = stamp + bounds.resultTtlMs;
     }
 
     for (let index = entries.length - 1; index >= 0; index -= 1) {
       const entry = entries[index]!;
-      const terminal = entry.status !== "queued" && entry.status !== "delivered";
-      if (terminal && entry.resultExpiresAt !== null && stamp >= entry.resultExpiresAt) {
+      if (isTerminalEntry(entry) && entry.resultExpiresAt !== null && stamp >= entry.resultExpiresAt) {
         entries.splice(index, 1);
       }
     }
 
     // Bounded retention, not truncation: a terminal entry that has already had
     // its full result window is evicted oldest-first once the parked cap binds.
-    let parked = entries.filter((entry) => entry.resultText !== null).length;
+    // Every terminal entry counts, not only the ones carrying result text — a
+    // cancelled or expired request retains its command JSON exactly as a
+    // completed one retains its result, so the ceiling has to hold whichever
+    // terminal path a client drives.
+    let parked = entries.filter(isTerminalEntry).length;
     for (let index = 0; index < entries.length && parked > bounds.maxParkedResults; index += 1) {
-      const entry = entries[index]!;
-      if (entry.resultText === null) continue;
+      if (!isTerminalEntry(entries[index]!)) continue;
       entries.splice(index, 1);
       index -= 1;
       parked -= 1;
@@ -315,7 +340,7 @@ export function createMcpCompanion(options: McpCompanionOptionsV1): McpCompanion
   }
 
   function pendingCount(): number {
-    return entries.filter((entry) => entry.status === "queued" || entry.status === "delivered").length;
+    return entries.filter((entry) => !isTerminalEntry(entry)).length;
   }
 
   function findEntry(id: unknown, sessionId: string): McpQueueEntry | null {
@@ -404,7 +429,7 @@ export function createMcpCompanion(options: McpCompanionOptionsV1): McpCompanion
     const entry = findEntry(args.requestId, sessionId);
     if (!entry) return toolResult({ code: "unknown-request", outcome: "refused", tool: name }, true);
 
-    if (name.endsWith("-cancel")) {
+    if (name === loaded.cancelToolName) {
       const moved = loaded.nextStatus(entry.status, "cancel");
       if (!moved) {
         return toolResult(

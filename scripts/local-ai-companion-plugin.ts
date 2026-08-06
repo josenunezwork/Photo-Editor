@@ -1423,6 +1423,9 @@ async function mcpCompanionModules(server: {
       resultTtlMs: inbox.MCP_INBOX_RESULT_TTL_MS as number,
       sessionIdleTtlMs: inbox.MCP_INBOX_SESSION_IDLE_TTL_MS as number,
     },
+    // The transport dispatches the two fixed poll tools by identity against
+    // these names, never by matching a substring of whatever a caller sent.
+    cancelToolName: catalog.MCP_REQUEST_CANCEL_TOOL_NAME as string,
     instructions: (catalog.mcpInstructionsTextV1 as () => string)(),
     nextStatus: inbox.nextMcpInboxStatusV1 as McpCompanionModulesV1["nextStatus"],
     // The browser's own parser: a payload that cannot parse is refused before
