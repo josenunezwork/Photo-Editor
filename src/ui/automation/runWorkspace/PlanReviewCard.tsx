@@ -1,0 +1,145 @@
+import type { RefObject } from "react";
+
+import type { AgentRunPlanViewV1 } from "@/lib/automation/agent/agentRunPlan";
+
+/**
+ * The ADR 0013 plan review card.
+ *
+ * A thin renderer over `agentRunPlanViewModelV1`'s frozen view-model. Every
+ * string it shows is local enum copy or a capability-catalog label; the model's
+ * `intent` narration never reaches it, because ADR 0009 gives narration exactly
+ * one home — the labelled "Agent says" block — and this card is deliberately
+ * not a second one. A plan carries no free text at all, so there is nothing
+ * provider-authored here to render even by accident.
+ *
+ * **Approve** and **Decline** are the only gestures, and they are the only way
+ * a plan is ever approved: nothing else in the harness may approve one.
+ * Approving re-times review for the listed steps and grants nothing — every
+ * mutation still takes its checkpoint, its witness, and an exact human review,
+ * either now or at the milestone.
+ *
+ * Accessibility: the card is a labelled `<section>` with an ordered list, the
+ * heading takes focus when the card appears (bound by the workspace's focus
+ * handoffs), and both controls meet the 44px target height used across the run
+ * surface. Nothing here animates or auto-advances.
+ */
+export function PlanReviewCard({
+  headingRef,
+  onApprove,
+  onDecline,
+  view,
+}: {
+  readonly headingRef?: RefObject<HTMLHeadingElement> | ((node: HTMLHeadingElement | null) => void);
+  readonly onApprove: () => void;
+  readonly onDecline: () => void;
+  readonly view: AgentRunPlanViewV1;
+}) {
+  return (
+    <section
+      aria-label="Agent Run plan review"
+      className="mt-2 rounded border border-accent/40 bg-accent/10 p-3"
+      data-testid="agent-run-plan-review"
+    >
+      <h3
+        className="text-[12px] font-medium text-primary"
+        ref={headingRef}
+        tabIndex={-1}
+      >
+        Review This Plan
+      </h3>
+      <p className="mt-1 text-[11px] leading-4 text-secondary">
+        The agent described {view.stepCount} ordered steps before changing
+        anything. Approving re-times review for these steps only; it grants no
+        new authority, and every change still takes its own checkpoint and an
+        exact review — now or at the milestone.
+      </p>
+      <ol
+        className="mt-2 grid gap-1"
+        data-agent-plan-step-count={String(view.stepCount)}
+      >
+        {view.steps.map((step) => (
+          <li
+            className="rounded border border-border bg-panel px-2 py-1.5 text-[11px] leading-4 text-secondary"
+            data-agent-plan-step-class={step.operationClass ?? "none"}
+            data-agent-plan-step-mutates={step.mutates ? "true" : "false"}
+            data-agent-plan-step-tool={step.tool}
+            key={step.tool + ":" + step.targetKind + ":" + String(step.index)}
+          >
+            <span className="block font-medium text-primary">
+              {String(step.index + 1)}. {step.toolLabel}
+            </span>
+            <span className="mt-0.5 block text-[10px] opacity-85">
+              {step.targetLabel} · {step.effectLabel}
+            </span>
+          </li>
+        ))}
+      </ol>
+      <p className="mt-2 text-[11px] leading-4 text-secondary">
+        {view.mutationStepCount === 0
+          ? "None of these steps changes the document."
+          : view.mutationStepCount === 1
+            ? "One of these steps changes the document, and it is reversible."
+            : String(view.mutationStepCount) +
+              " of these steps change the document, and each is reversible."}{" "}
+        If the agent departs from this order, the plan is dropped and every
+        remaining change is reviewed one at a time.
+      </p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button
+          className="focus-ring min-h-11 rounded bg-accent px-3 text-[12px] font-medium text-white hover:bg-accent-hover"
+          onClick={onApprove}
+          type="button"
+        >
+          Approve Plan
+        </button>
+        <button
+          className="focus-ring min-h-11 rounded border border-border bg-panel-raised px-3 text-[12px] text-primary hover:bg-hover"
+          onClick={onDecline}
+          type="button"
+        >
+          Decline Plan
+        </button>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * The Plan Mode arming control. It is an ordinary checkbox and it is chrome
+ * only: arming grants nothing, starts nothing, and changes no policy. With it
+ * off, a plan the agent proposes anyway is refused with a coded local reason
+ * before any review surface exists.
+ */
+export function PlanModeToggle({
+  armed,
+  disabled,
+  onChange,
+}: {
+  readonly armed: boolean;
+  readonly disabled: boolean;
+  readonly onChange: (next: boolean) => void;
+}) {
+  return (
+    <div className="mt-1 rounded border border-border bg-panel px-2 py-1.5">
+      <label className="flex items-start gap-2 text-[11px] leading-4 text-primary">
+        <input
+          checked={armed}
+          className="focus-ring mt-0.5 h-4 w-4 shrink-0 accent-accent"
+          data-testid="agent-run-plan-mode-toggle"
+          disabled={disabled}
+          onChange={(event) => onChange(event.currentTarget.checked)}
+          type="checkbox"
+        />
+        <span className="min-w-0">
+          <span className="block font-medium">Plan Mode</span>
+          <span className="mt-0.5 block text-[10px] text-muted">
+            Let the agent describe two to four ordered steps first, and approve
+            them once. Plans only re-time review for reads, non-destructive
+            effects, and layer properties, and only while review timing is set
+            to review at milestones
+          </span>
+        </span>
+      </label>
+    </div>
+  );
+}
