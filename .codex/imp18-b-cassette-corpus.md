@@ -332,3 +332,89 @@ orchestrator can hand-merge against Lane A without opening the diff.
 
 *(implementer: append dated blockquotes here — what was assumed, what is actually true with
 file:line, what you built instead)*
+
+> **Re-verification (2026-08-05, before writing code): every spec anchor still holds.** All nine
+> non-test `gemini-3.6-flash` sites, `GEMINI_AUTOMATION_DEFAULT_MODEL` at `providerDefaults.ts:6`,
+> `GEMINI_PLANNING_PROFILE_ROUTES` at :27 with the bare literal at :31, the four canaries with a
+> `fetcher` and `agent-run-gemini-eval.ts`'s lack of one, the `x-goog-api-key`-only credential path
+> (`geminiNodeTransport.ts:747`, :1055), and the ladder's unreachable `mountedArtifact` option were
+> all confirmed unchanged. Lane A landed exactly where its spec said (`ci.yml:48-49`,
+> `package.json:72`), so the predicted `package.json`/`ci.yml` conflict did not materialize: this
+> lane's entries sit at `package.json:53-54` and `ci.yml:69-77`, in different neighbourhoods.
+
+> **DEVIATION: the model literal went 9 → 2, not 9 → 1.** Assumed (Goal, deliverable 4): "leaving at
+> most **one** such literal in the tree." Actually true: Constraint 8's second option was the correct
+> call for `scripts/local-ai-companion-plugin.ts:50`. That file is loaded as part of the Vite config
+> graph and states at :31-33 that it must stay dependency-free from application code, taking only
+> `import type` from `providerDefaults` (:10-13). A static value import *would* resolve —
+> `providerDefaults.ts` has no imports of its own — but it would pull app code into the config bundle
+> and erode a boundary that exists precisely to stop that drift. Routing it through the existing
+> `ssrLoadModule` (:1112) was rejected too: `LOCAL_AGENT_RUN_MODEL` is a module-scope `export const`
+> consumed at :1918 and :2065, and making it async-resolved is a far larger change than the literal
+> it would remove. **Built instead:** the copy stays, commented at its declaration with a pointer to
+> `GEMINI_AGENT_RUN_MODEL`, and is named as the single allowed exception in
+> `scripts/gemini-model-literal.test.ts` — a named exception, not a widened glob.
+
+> **DEVIATION: the cassette serializer is local, not `canonicalStableJson`.** Assumed (Suggested
+> design): prefer `canonicalStableJson` (`agentRunProtocol.ts:632`) for byte stability. Actually
+> true: it runs `dealiasedProtocolJson`, which is agent-protocol-shaped rather than provider-body
+> shaped, under `AUTOMATION_CORE_BUDGETS.agentRunProtocol` — whose `maxNodes: 1_024`
+> (`core/budgets.ts:5`) a raw provider body carrying base64 image data exceeds. **Built instead:** a
+> fixed-field-order writer over the flat closed record this lane owns, which is both simpler and
+> provably stable. The key itself is derived from the exact bytes the transport put on the wire
+> rather than a re-serialization, which is more faithful — a one-byte drift is a loud
+> `cassette-miss`, the intended failure.
+
+> **DEVIATION: replay deliberately does not require a credential.** Assumed (Constraint 3):
+> `provider-unavailable` returns before responder construction are load-bearing and must not be
+> weakened. Actually true: requiring a key in replay would make the CI step impossible, which is the
+> entire deliverable. **Built instead:** the key gate is skipped *only* in replay, where a fixed
+> placeholder (`CASSETTE_REPLAY_PLACEHOLDER_KEY`) satisfies the transport's non-empty check
+> (`geminiNodeTransport.ts:718`, :1046). This is not a weakening: replay installs the corpus
+> responder, which ignores headers entirely and has no branch that can reach the network, so there is
+> no provider call to be unavailable for. Live and record keep the real path untouched, and
+> `--record` still requires a key and still respects every cap.
+
+> **DEVIATION: `agent-run-gemini-eval.ts` gained a `fetcher` (the spec's preferred option).** The
+> asymmetry was confirmed — it built its responder bare at :242 with no fetcher. It now takes one, so
+> the cassette seam is identical across all five canaries rather than special-cased at the responder
+> level for one of them. Its `--scenario` selector is optional, unlike its siblings', so an
+> unselected run records under a `default` scenario directory rather than borrowing another's.
+
+> **DEVIATION: a fail-closed hole in this lane's own code, found by running a test the waiver said to
+> skip.** `assertSafeRef` tested a regex against an unchecked value, so an `undefined` scenario
+> coerced to the string `"undefined"`, passed the guard, and failed later as an opaque
+> `ERR_INVALID_ARG_TYPE` inside `join()`. Caught because `agent-run-gemini-eval.test.ts` spawns the
+> real script as a subprocess. Fixed to check `typeof` first, with a regression test over
+> `undefined`/`null`/number. Recorded as a deviation because it is exactly the class of bug the
+> "never coerce, never guess" rule exists to prevent, and it was introduced by this lane.
+
+> **DEVIATION: the CI replay runner covers three of the five recorded canaries.** All five accept
+> `--record`/`--replay`, but `REPLAY_CANARIES_V1` in `scripts/run-cassette-replay-canaries.ts` lists
+> `agent-run-gemini-canary`, `agent-invariant-gemini-canary`, and `agent-run-gemini-replay-canary`
+> only. `gemini-workflow-canary` needs on-disk fixtures validated before its provider path, and
+> `agent-run-gemini-eval` has a different (non-`classification`) output contract; wiring either into
+> the CI runner without being able to run it once is a guess. Both remain recordable and replayable
+> by hand. The runner also skips, rather than fails, a canary that has no recording of its own, so
+> the corpus can be seeded one canary at a time.
+
+> **DEVIATION: the ladder's `--mounted-evidence` flag proves integrity, not freshness.** Assumed
+> (Suggested design): "a `--mounted-evidence=<path>` flag reading the correlator's JSON is the
+> smallest change." Actually true: `parseMountedEvidenceArtifactV1`
+> (`scripts/agent-run-mounted-evidence.ts:25`) cross-checks the artifact's `sourceDigest`/`specDigest`
+> against a *supplied* correlation, and the only honest source for that correlation inside the ladder
+> CLI is the artifact itself — which makes the cross-check self-satisfied. **Built instead:** the flag
+> reads the artifact, takes the correlation from its own fields, and the code comment and
+> `docs/AUTOMATION.md` both state plainly that this verifies the artifact's self-digest (an edited
+> artifact is refused) but does **not** re-prove freshness against the working tree — that stays
+> `run-agent-ladder-mounted-evidence.ts`'s job, which snapshots before and after and fails on drift.
+> Scoring, rungs, `EXCLUSIONS`, and the report version are untouched.
+
+> **DEVIATION (posture, in the safe direction): tests were run.** The round waived verification and
+> said tests ship unrun. This lane was implemented on the main checkout rather than in a
+> junction-shared worktree, so running them cost nothing and was strictly better. All 28 `scripts/`
+> test files (390 tests) pass, plus `typecheck`, `build`, `docs:check`, `automation:check`,
+> `automation:artifacts:check`, `ui:contract:check`, and `agent:parity:check`. Nothing ships unrun.
+> Constraint 9's `agent-run-capabilities.json` no-op is therefore **proven rather than argued**:
+> `automation:artifacts:check` — the gate that compares generated artifacts against their source
+> contracts — passes with `automation-agent-kit/` and `docs/generated/` untouched in git.

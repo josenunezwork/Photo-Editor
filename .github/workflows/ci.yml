@@ -66,6 +66,14 @@ jobs:
       - name: Check generated automation artifacts
         run: npm run automation:artifacts:check
 
+      # Replays recorded provider exchanges through the real Gemini transport
+      # normalizer, so a changed finishReason enum, part shape, or functionCall
+      # field fails a build instead of waiting for a human. Makes zero network
+      # calls and needs no credential. Skips (exit 0) with a loud stderr notice
+      # while the corpus is empty; the owner seeds it with `--record`.
+      - name: Replay provider cassettes
+        run: npm run automation:cassette-replay
+
       # Cache the downloaded Playwright browser binaries across runs, keyed by
       # the lockfile (the resolved @playwright/test version lives there). The
       # OS-level shared libraries `--with-deps` installs are NOT part of this
