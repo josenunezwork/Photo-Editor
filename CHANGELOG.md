@@ -16,6 +16,66 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Added
 
+- **Agent Run Plan Mode** — the agent can describe an ordered plan of two to four steps *before* it
+  changes anything, and you approve that description once ([ADR 0013](docs/adr/0013-agent-plan-mode.md)).
+  A **Plan Mode** toggle beside the goal box arms it, default off. A plan carries only closed enums — a
+  tool, and whether it acts on the whole document, the active layer, or nothing — never free text,
+  handles, coordinates, or parameters. Approving one grants nothing: it mints no turns, edits, or
+  observations, satisfies no consent, and skips no checkpoint, witness, or exact review. It changes only
+  *when* you look, and only for steps the session allowlist already permits to be looked at later, while
+  the trust dial sits at Review At Milestones. Anything else refuses the whole plan before a single edit
+  turn is spent. If the agent departs from the approved order the plan is dropped and every change is
+  reviewed again — the departing proposal is still reviewed normally, nothing is aborted, and nothing is
+  undone. An un-armed run's requests are byte-identical to before Plan Mode existed.
+- **Agent Run — rewind to a checkpoint** — a finished run's proven edits are individually reversible.
+  Checkpoint `i` is "the document after the first `i` edits"; choosing one presses native Undo exactly
+  `N - i` times, keeps the earlier edits, and leaves every undone edit redoable in History. "Undo this
+  entire run" is checkpoint `0` and is literally the same code path — one pure planner, one execution
+  port, one set of fences. Every existing refusal applies at every index: one edit of your own committed
+  after the run withdraws the offer at *every* checkpoint, so a partial rewind can never eat a foreign
+  command. The offer also survives the Automation panel being collapsed, and a stored offer that cannot
+  be proven says why instead of disappearing.
+- **Agent Operation Policy** — a local, persisted, tighten-only review preference
+  ([ADR 0014](docs/adr/0014-tighten-only-agent-policy.md)). Each of the 21 operation classes can be set
+  to Allow, Ask, or Block. **Allow** is the default and means *no policy opinion* — it never grants
+  anything. **Ask** forces an exact review even where a session allowlist grant would have deferred it.
+  **Block** refuses the class before a proposal card, preview, or Approve control exists, spending no
+  budget and claiming no consent. Policies move between browsers as text with a corruption checksum and
+  no goal text, file names, timestamps, ids, or run data; an imported policy lands only after a confirm
+  naming exactly which classes would move toward *less* review. A policy that cannot be read forces
+  review everywhere and stays degraded until a write actually succeeds.
+- **Structured parameters for editor commands** — `run-editor-command` can now *complete* a dialog
+  command instead of only opening one. A small closed set of commands declares a scalar-only
+  `parameters` schema — a bounded number, a closed enum, a boolean, or a canonical `#rrggbb` color —
+  which `preview-editor-command` reports so a caller discovers it rather than guessing.
+  `editor.select.color-range` is the first participant and commits through the same selection math and
+  history entry as its dialog. Parameters satisfy the *input* gate only: a destructive or external
+  command still requires `confirmed`, an out-of-range value is refused rather than clamped, and a
+  missing one is refused rather than defaulted. Commands declaring no schema are unchanged.
+- **Agent runs can re-apply a saved selection** — `manage_selection` gained `load-saved-selection`,
+  taking its vocabulary from seven whole-document operations to eight. It is addressed by **ordinal
+  slot** (1–8), never by name or id, so no user-authored selection name travels provider-ward, and the
+  tool reports nothing back about the stored entry. An option the goal never asked for is refused as an
+  invented parameter, scoped to the load clause — "Load saved selection 2, then add a drop shadow" does
+  not authorize `mode: "add"`. Select ▸ Load Selection… now labels each entry with the slot number that
+  addresses it. Saving and deleting a selection stay human-only: both are durable writes with no
+  document revision, History entry, or rollback path.
+- **MCP endpoint on the local dev companion** — an external agent process on the same machine can
+  discover the automation command surface and submit commands over a hand-rolled Model Context Protocol
+  subset (JSON-RPC 2.0, revision 2025-03-26) at `POST /__gimpshop/mcp`
+  ([ADR 0015](docs/adr/0015-mcp-companion-endpoint.md)). It requires `GIMPSHOP_MCP=1` alongside
+  `GIMPSHOP_LOCAL_AI=1`, runs only under `vite` in serve mode, and is structurally absent from every
+  build. **The companion executes nothing**: a `tools/call` bound-checks, parses, and parks the command
+  in a bounded queue, returning `pending-human-review`. It then appears in the visible Agent Command
+  inbox labeled **External · MCP**, and running it passes the same preview, confirmation, allowlist, and
+  policy gates a hand-pasted command passes. There is no auto-run, not even for read-only commands.
+  Admission is loopback socket, loopback `Host`, and no `Origin` header at all.
+- **Recorded provider cassettes** — the five Gemini canaries accept `--record` and `--replay` at the
+  transport's `fetcher` seam, so a replay re-runs the whole response normalizer without a credential or
+  a network call. `npm run automation:cassette-replay` is a new CI step that gives the build its first
+  provider-contract signal; with no corpus it warns and skips rather than failing. The recorder never
+  accepts request headers, so the credential header has no path to disk, and only the endpoint path is
+  stored. The corpus ships empty and is never fabricated.
 - **Agent-command parity gate** — every one of the 407 pinned editor commands now carries a
   recorded exposure tier (`agent-run`, `reviewed-local`, or `manual-only`) with a one-line
   rationale, and `npm run agent:parity:check` fails CI when a command becomes reachable or
