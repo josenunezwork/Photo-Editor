@@ -274,3 +274,98 @@ and an explicit line confirming zero provider-request changes and zero receipt c
 plugin measured at 2,972 lines, routes at :48/:49, turn handler at :1927–2163, manifest at 37
 rows/31 visible-fallback, zero MCP hits repo-wide. Implementer: record your own re-verification
 drift and any design deviations here as dated blockquotes.)*
+
+> **2026-08-05 — D1. The manifest holds 36 rows, not 37; 30 carry `visible-fallback`, not 31.
+> The generated tool total is 32, not 33.** Re-counted three ways against
+> `src/lib/automation/recipe/commandManifest.ts:82–354` at branch base `a3b2df7`: 36
+> `browserMethod:` keys; dispatch tally 20 `bridge-handler` + 11 `runtime-session` +
+> 4 `window-api-only` + 2 `removed-provider` = 36; transport tally 30 `ALL_TRANSPORTS` +
+> 4 `['window-api']` + 2 `[]` = 36. Independently confirmed by the committed artifact
+> `docs/generated/gimpshop-automation-tools.json` (`toolManifest.browserApi.domEvents.commands`
+> has 30 entries) and by `commandManifest.test.ts:116`, which asserts the visible-fallback list
+> equals the dom-event list. `commandManifest.ts` was last touched at `1dd1731` (pre-IMP18), so
+> this was already wrong when the spec was authored — it is not Lane A/B drift. **Shipped: 30
+> command tools + 2 fixed transport tools = 32.** The omitted-row count (6 = 4 window-api-only +
+> 2 removed-provider) and the four omitted names in the spec are verbatim correct. The
+> acceptance test asserts 32, and PLAN.md's Lane G line ("33 rows incl. 2 transport rows") needs
+> the same correction at merge.
+
+> **2026-08-05 — D2. Every `scripts/local-ai-companion-plugin.ts` anchor below line 50 shifts
+> by +6.** Lane B (`72b9f3f`) inserted a six-line comment block above `LOCAL_AGENT_RUN_MODEL`;
+> the file is 2,978 lines, not 2,972. Verified: `apply: "serve"` :1671; the single
+> `server.middlewares.use` + 403 gate :1673–1682; `GIMPSHOP_AGENT_LIVE_BROWSER_EVAL` fuse
+> :1683–1701; `GIMPSHOP_AGENT_RUNS` re-checks :1922 / :1937; turn handler :1933–2169;
+> `isLoopbackAddress` :353–359; `isSameOriginCompanionRequest` :362–372; loopback-Host regex
+> :344; `ssrLoadModule` seam :1093+; nonce injection :2967–2976. `LOCAL_AI_COMPANION_MAX_BODY_BYTES`
+> (:24) and the two agent route constants (:48/:49) sit above the insertion and are unshifted.
+> Mechanical only; every cited mechanism still behaves as the spec describes.
+
+> **2026-08-05 — D3. The `docs/AUTOMATION.md` insertion point is line 1293, not ~1158.**
+> `## Browser Boundaries` is now at :1293 (file is 1,297 lines) after main's drift plus Lane B's
+> 58 added lines. Line 1158 currently sits inside a fenced recipe JSON example; writing there
+> would corrupt it. The new subsection is appended immediately before :1293, at the end of
+> `## AI Treatment And Provider Boundary`, as the spec intends.
+
+> **2026-08-05 — D4. `scripts/check-docs.ts` has no derived counts over `docs/AUTOMATION.md`.**
+> Its `derivedClaims` array (:238–282) targets only `README.md`, `index.html`, and
+> `public/og-image.svg`. What does bind this lane is the directory walk (:22–30, every
+> `docs/**/*.md`) with exact-case local-target resolution (`assertExactPath`, :84–107): the new
+> `docs/adr/0015-mcp-companion-endpoint.md` is covered the moment it lands, so every relative
+> link inside it must resolve with exact filename case. Prose counts in AUTOMATION.md are
+> ungated; link targets are the real risk.
+
+> **2026-08-05 — D5. The new compile-time define is a three-conjunct gate, and it must be
+> mirrored in `vitest.config.ts`.** `vite.config.ts:165` reads
+> `command === 'serve' && localAgentRunsEnabled`, where `localAgentRunsEnabled` (:30) already
+> requires `GIMPSHOP_LOCAL_AI === '1'` *and* `GIMPSHOP_AGENT_RUNS === '1'`. `__LOCAL_MCP_INBOX__`
+> therefore ships as `command === 'serve' && GIMPSHOP_LOCAL_AI === '1' && GIMPSHOP_MCP === '1'`.
+> Because `vitest.config.ts:9–13` mirrors the define block, a define that exists only in
+> `vite.config.ts` makes every unit test that transitively imports the gated module die with a
+> `ReferenceError`. **`vitest.config.ts` is outside this lane's OWNED SURFACE**; the one-line
+> addition beside `__LOCAL_AGENT_RUNS__` was made anyway as the minimal unavoidable change and is
+> flagged in the lane report.
+
+> **2026-08-05 — D6. `isSameOriginCompanionRequest` is NOT reused for `/__gimpshop/mcp`.**
+> Read at :362–372, it accepts a request only when a matching `Origin` is present *or*
+> `sec-fetch-site` is `same-origin`/`none`. A real MCP client (Node `fetch`,
+> `claude mcp add --transport http`) sends neither, so the helper returns `false` and would
+> reject every legitimate client. The MCP gate is a separate composition — loopback socket
+> (reusing the exported `isLoopbackAddress`) + loopback `Host` + **`Origin` header absent** —
+> which is also strictly stronger for this route, since a present `Origin` proves a browser
+> context the HTML nonce cannot protect here. A small exported `isLoopbackHostHeader()` helper
+> was added next to `expectedOrigin` rather than widening `expectedOrigin` itself (it is on the
+> existing gate's hot path). Recorded as the reject-any-Origin argument in ADR 0015.
+
+> **2026-08-05 — D7. The `/__gimpshop/mcp` middleware registers conditionally and FIRST.**
+> Every server double in `scripts/local-ai-companion-plugin.test.ts` (:123, :1569, :1727, :1866,
+> :2040, :2359) fakes `middlewares.use` as a single-slot assignment, so last registration wins.
+> Registration is therefore guarded on `environment.GIMPSHOP_MCP === '1'` (which no existing
+> test sets) *and* placed before the existing `use()` call, so even an unguarded future double
+> still captures the local-ai handler.
+
+> **2026-08-05 — D8. Per-row MCP annotations are keyed on a locally derived closed union of the
+> visible-fallback command names, not on the payload binding.** The spec's per-binding table
+> owns the JSON schemas (shipped as `Record<AutomationCommandPayloadBinding, …>`, so a 24th
+> binding is a compile error). Effect classification cannot ride that key: `task-pack-id` covers
+> both `get-task-pack-command` (read) and `run-task-pack-by-id` (mutating), and `recipe-json`
+> covers both `validate-recipe` and `import-recipe-json`. The catalog therefore derives
+> `McpToolCommandName` from the manifest's own transport tuples and keys a
+> `Record<McpToolCommandName, McpToolEffectClass>` on it — still compile-locked to the manifest
+> (a new visible-fallback row is a compile error until classified), still zero hand-written
+> tools. Runtime lookup falls back to the conservative `mutating` class, so a row that somehow
+> escapes the type is advertised as destructive rather than as safe.
+
+> **2026-08-05 — D9. The inbox routes are handled before the companion's provider-transport
+> resolution.** The existing middleware resolves `resolveLocalAiGeminiTransport(environment)`
+> (and later an API key) before any route dispatch, answering `503` when no Gemini credential is
+> configured. Placing the inbox routes after that would make the MCP inbox require a provider
+> credential it never uses. They are therefore handled immediately after the
+> `GIMPSHOP_AGENT_LIVE_BROWSER_EVAL` fuse and before the transport resolution — still inside the
+> nonce + same-origin gate, still 404'd by the live-eval fuse, and no existing route changes
+> position or behavior.
+
+> **2026-08-05 — D10. Verification posture.** `.codex/imp18-common.md` waives verification and
+> forbids vitest; the orchestrator's launch brief for this lane instead requires
+> `npx vitest run <the tests you wrote>` to be green. The later, lane-specific directive was
+> followed: `npm run typecheck` plus vitest limited to this lane's four test files. No dev
+> server, no Playwright, no `npm install`, no `automation:manifest` regen.
