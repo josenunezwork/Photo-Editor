@@ -6,6 +6,8 @@ import { createLayerStyle, createTextContent } from '@/model/Layer';
 
 import { createWorkspaceSlice, type WorkspaceSliceState } from './workspaceSlice';
 import { createLayerStylePresetSlice, createOperationPresetSlice, createTextStylePresetSlice, type PresetSliceState } from './presetSlices';
+import { createColorSamplerSlice, type ColorSamplerSliceState } from './colorSamplerSlice';
+import type { PickedColorReadout } from '@/model/EditorValueTypes';
 
 function workspaceHarness() {
   let state = { document: null, selectedEffectId: null } as WorkspaceSliceState;
@@ -38,6 +40,62 @@ describe('workspace slice', () => {
     expect(get()).toMatchObject({ activeTool: 'brush', foregroundColor: '#123456', showPixelGrid: true, zenMode: true });
     slice.resetWorkspace();
     expect(get()).toMatchObject({ showPixelGrid: false, zenMode: false, showRulers: true, showPanels: true });
+  });
+});
+
+function colorSamplerHarness() {
+  let state = { document: null } as ColorSamplerSliceState;
+  const set = (partial: Partial<ColorSamplerSliceState> | ((current: ColorSamplerSliceState) => Partial<ColorSamplerSliceState>)) => {
+    state = { ...state, ...(typeof partial === 'function' ? partial(state) : partial) };
+  };
+  const assertWorkspaceMutationAllowed = vi.fn();
+  const colorSamplerContext = vi.fn(() => ({ documentId: null, documentName: null, documentRevision: null, layerId: null, layerName: null }));
+  const slice = createColorSamplerSlice({ set, get: () => state, assertWorkspaceMutationAllowed, colorSamplerContext });
+  state = { ...state, ...slice };
+  return { get: () => state, slice, assertWorkspaceMutationAllowed, colorSamplerContext };
+}
+
+describe('color sampler slice', () => {
+  it('records, pins, renames, refreshes, deletes, and clears through injected ports', () => {
+    const { get, slice, assertWorkspaceMutationAllowed, colorSamplerContext } = colorSamplerHarness();
+    expect(get().lastPickedColor).toBeNull();
+    expect(get().pinnedColorSamplers).toEqual([]);
+
+    const readout: PickedColorReadout = { hex: '#AbCdEf', target: 'foreground', source: 'merged', sampleSize: 1, x: 4, y: 5 };
+    slice.recordPickedColor(readout);
+    expect(assertWorkspaceMutationAllowed).toHaveBeenCalledOnce();
+    expect(colorSamplerContext).toHaveBeenCalledOnce();
+    expect(get().lastPickedColor?.hex).toBe('#abcdef');
+    expect(get().lastPickedColorContext).toEqual({ documentId: null, documentName: null, documentRevision: null, layerId: null, layerName: null });
+
+    const pinnedId = slice.pinLastPickedColor();
+    expect(pinnedId).not.toBeNull();
+    expect(get().pinnedColorSamplers).toHaveLength(1);
+    expect(get().pinnedColorSamplers[0]!.name).toBe('Pinned readout 1');
+
+    slice.renamePinnedColorSampler(pinnedId!, '  Sky tone  ');
+    expect(get().pinnedColorSamplers[0]!.name).toBe('Sky tone');
+    slice.renamePinnedColorSampler(pinnedId!, '   ');
+    expect(get().pinnedColorSamplers[0]!.name).toBe('Sky tone');
+
+    slice.recordPickedColor({ ...readout, hex: '#001122' });
+    expect(slice.refreshPinnedColorSampler(pinnedId!)).toBe(true);
+    expect(get().pinnedColorSamplers[0]!.hex).toBe('#001122');
+    expect(slice.refreshPinnedColorSampler('missing')).toBe(false);
+
+    slice.deletePinnedColorSampler(pinnedId!);
+    expect(get().pinnedColorSamplers).toEqual([]);
+    expect(slice.pinLastPickedColor('Named pin')).not.toBeNull();
+    slice.clearPinnedColorSamplers();
+    expect(get().pinnedColorSamplers).toEqual([]);
+  });
+
+  it('ignores unparseable readouts and pinning without a readout', () => {
+    const { get, slice } = colorSamplerHarness();
+    slice.recordPickedColor({ hex: 'not-a-color', target: 'foreground', source: 'merged', sampleSize: 1, x: 0, y: 0 });
+    expect(get().lastPickedColor).toBeNull();
+    expect(slice.pinLastPickedColor()).toBeNull();
+    expect(get().pinnedColorSamplers).toEqual([]);
   });
 });
 
