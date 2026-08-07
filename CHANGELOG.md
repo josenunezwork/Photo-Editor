@@ -16,6 +16,20 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Added
 
+- **Quick Mask** (Select ▸ Toggle Quick Mask, `Shift+Q`) — paint the selection as an image,
+  GIMP-style. The unselected area tints red at 50% (feather reads as a soft ramp) while Brush,
+  Pencil, and Eraser edit the selection mask itself — white selects, black deselects, grays
+  select partially, the eraser always removes. Entering and leaving converts nothing (float
+  coverage is preserved exactly); every stroke is one undoable step. Other paint and fill tools
+  pause while it is on, and Filter-menu operations keep targeting the layer.
+- **16-bit TIFF export** — Export for Web offers a deep-color TIFF option on float-capable
+  engines: native size, embedded sRGB profile, metadata parity with the 8-bit TIFF
+  ([ADR 0017](docs/adr/0017-color-managed-output.md)).
+- **Cassette evidence tier** — `npm run automation:agent-eval-ladder:cassettes` replays the
+  recorded provider-cassette corpus offline and feeds it into the evidence ladder as an opt-in
+  report block that self-describes as replayed-recorded evidence, never live-provider proof;
+  it loud-skips while the corpus is empty, and CI runs it beside the existing replay step.
+
 - **Agent Run Plan Mode** — the agent can describe an ordered plan of two to four steps *before* it
   changes anything, and you approve that description once ([ADR 0013](docs/adr/0013-agent-plan-mode.md)).
   A **Plan Mode** toggle beside the goal box arms it, default off. A plan carries only closed enums — a
@@ -220,6 +234,23 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - **Adaptive Project Analysis and Procedure V3 audit foundation** — **Full Project Request** now changes its local planning preview for a selection with 13 or more previewable targets: the selected representative is pinned first, then a deterministic sample of at most 72 bounded local thumbnails is painted into one or two low-resolution contact sheets. The review states the included, selected, and omitted counts and the exact displayed sheets are the only overview image bytes sent after one-attempt consent. Gemini may either accept that overview or request one to six opaque position tokens. A valid detail request ends that attempt; GIMPshop Web renders only those exact bounded local thumbnail derivatives and requires fresh human consent for a new stateless reviewed-details request. It never reads an original, opens a file-permission prompt, auto-fetches details, sends a title, ID, path, EXIF, watched-folder contents, or a whole project. This remains planning only: it neither edits the editor nor transfers AI Treatment, canary, approval, or **Jobs** authority. This release also introduced literal `agent-procedure-v3` imports as an audit-only foundation: its closed parser/compiler admits bounded inspection, assertion, conditional, and static target-set iteration forms through the existing V2 primitive validator. At that foundation stage V3 bound no roles, prepared no preview, contacted no provider, created no **Jobs** record or receipt, changed no editor state, and exposed no Run control; the separate **Reviewed Procedure V3 native execution** entry documents the later interpreter boundary.
 
 ### Changed
+
+- **Incremental compositing** — brush and image-tool strokes now recomposite only the affected
+  256-px tiles' region instead of the whole document whenever the layer graph provably admits
+  it; unsupported constructs (layer styles, group effects, spatial adjustment layers, warp ops)
+  keep the previous full recomposite, so rendering stays byte-identical
+  ([ADR 0016](docs/adr/0016-incremental-compositing.md)). The Performance HUD gains a
+  "Composites" line counting full vs region recomposites.
+- **Color-managed output policy** — every raster export is tagged sRGB (matching the pixels the
+  engine actually holds); the retained source profile stays provenance-only (ADR 0017).
+- **Retained-memory admission on geometry and creation gestures** — Scale Image, Content-Aware
+  Scale, Canvas Size, New Document, Add Layer, Duplicate Layer, Add Layer Mask, and placing an
+  image now check their after-state against the existing 1 GiB in-session safety limit and
+  refuse with an error toast before allocating anything; shrinking changes always apply.
+- **Faster cold boot** — the twelve MenuBar dialogs, the TIFF/BMP export writers, and the
+  lazy-only Radix packages now load on demand instead of with the app shell: boot-critical
+  JavaScript drops ~13 kB gzip, dialogs idle-prefetch so nothing feels lazy, and the bundle
+  gate now guards the whole preloaded boot set against re-pinned lazy graphs.
 
 - **Undo is byte-bounded for region edits.** Undo for clone, healing, blur, sharpen, smudge,
   bucket fill, Cut pixels, and the selection fills now retains only the 256 px tiles the edit
