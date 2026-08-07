@@ -98,6 +98,12 @@ export const ENTRY_FORBIDDEN_SOURCE_PREFIXES = [
   // own string cap locally instead of importing this module — a static edge from
   // libraryDb would re-pin the parser into the entry chunk.
   'src/lib/library/captureMetadata.',
+  // IMP19 Lane B (2026-08-07): the 16-bit deep-color TIFF codec (ADR 0017) is
+  // reached only through `await import()` inside encode.ts's deep dispatch. A
+  // static edge would drag the deep writer into every boot that never exports
+  // 16-bit, so the module is fenced out of the entry chunk by prefix, following
+  // the exposureFusion/captureMetadata precedent.
+  'src/lib/export/tiff16.',
 ] as const;
 
 // Install-precache membership guard for the standalone/PWA artifact.

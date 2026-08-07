@@ -1,4 +1,4 @@
-import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
+import { checkedRgba16BufferByteLength, checkedRgba8BufferByteLength } from '@/lib/dimensions';
 
 import { encodeBmp } from './bmp';
 import { encodeTiff } from './tiff';
@@ -431,6 +431,57 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
     );
   });
   return finalizeBrowserExport(encoded, options.format, metadata, options.resolution);
+}
+
+/** 16-bit-per-channel export pixels (deep color, ADR 0017). */
+export interface PixelBuffer16 {
+  width: number;
+  height: number;
+  data: Uint16Array;
+}
+
+export interface DeepEncodeOptions {
+  /** Explicit authoring metadata. Empty fields emit no metadata container. */
+  metadata?: ExportMetadata;
+  /** Flatten alpha onto the matte even though TIFF carries alpha. */
+  flattenAlpha?: boolean;
+  /** Output matte in the u16 domain (0–65535 per channel); defaults to white. */
+  matte16?: readonly [number, number, number];
+  /** Authoring density in dots per inch (`Document.dpi`). */
+  resolution?: number;
+}
+
+/**
+ * Deep-color (16-bit) dispatch — TIFF only, native scale only (ADR 0017).
+ * Deliberately separate from {@link encodePixelsToBlob}, whose contract is
+ * 8-bit `Uint8Array` pixels: the deep path must never pass through canvas2d
+ * or any 8-bit intermediate, so there is no scaling, no browser encoder, and
+ * no quality knob here. The codec loads via `await import()` so its module
+ * graph stays out of the eager entry chunk (fenced by
+ * `ENTRY_FORBIDDEN_SOURCE_PREFIXES` in `scripts/check-bundle-budget.ts`).
+ */
+export async function encodeDeepPixelsToBlob(
+  pixels: PixelBuffer16,
+  options: DeepEncodeOptions = {},
+): Promise<Blob> {
+  const expectedLength = checkedRgba16BufferByteLength(pixels.width, pixels.height, 'Export image');
+
+  if (pixels.data.byteLength !== expectedLength) {
+    throw new Error('Pixel buffer size does not match export dimensions.');
+  }
+
+  const tiff16 = await import('./tiff16');
+  const data = options.flattenAlpha === true
+    ? tiff16.flattenU16AlphaForOpaqueMatte(pixels.data, options.matte16 ?? [65_535, 65_535, 65_535])
+    : pixels.data;
+
+  return tiff16.encodeDeepTiffToBlob(
+    { width: pixels.width, height: pixels.height, data },
+    {
+      ...(options.metadata !== undefined ? { metadata: options.metadata } : {}),
+      ...(options.resolution !== undefined ? { resolution: options.resolution } : {}),
+    },
+  );
 }
 
 /** Copy an image blob to the system clipboard. Throws if the browser lacks async-clipboard image support. */
