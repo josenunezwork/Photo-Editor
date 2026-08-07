@@ -21,7 +21,6 @@ export const AI_TREATMENT_PLAN_ARTIFACT_VERSION = 3 as const;
 export const AI_TREATMENT_LEGACY_PLAN_ARTIFACT_VERSION = 2 as const;
 export const AI_TREATMENT_PORTABLE_LOOK_IDS = ['vivid', 'matte-fade', 'sepia'] as const;
 type AiTreatmentPortableLookId = typeof AI_TREATMENT_PORTABLE_LOOK_IDS[number];
-export const AI_TREATMENT_PORTABLE_LOOK_POLICY_VERSION = 1 as const;
 export const AI_TREATMENT_MAX_PROJECT_DIMENSION = 16_384;
 /** RGBA8 allocation/replay ceiling; dimensions are checked with safe integer arithmetic. */
 export const AI_TREATMENT_MAX_RGBA8_BYTES = 512 * 1024 * 1024;
@@ -35,8 +34,6 @@ const PORTABLE_LOOK_POLICY_SNAPSHOTS: readonly LookPresetSnapshotV1[] = [
   { schemaVersion: 1, opEngineVersion: 'op-registry-v1', id: 'sepia', label: 'Sepia', nodes: [{ type: 'black-white', params: { red: 0.4, yellow: 0.6, green: 0.4, cyan: 0.5, blue: 0.2, magenta: 0.6 }, opacity: 1, enabled: true }, { type: 'photo-filter', params: { color: '#a06a2c', density: 0.55, preserveLuminosity: true }, opacity: 1, enabled: true }] },
 ];
 const PORTABLE_LOOK_POLICY_BY_ID = new Map(assertValidLookPresetSnapshots(PORTABLE_LOOK_POLICY_SNAPSHOTS).map((snapshot) => [snapshot.id, serializeLookPresetSnapshotsCanonical([snapshot])]));
-/** Canonical snapshot fingerprints for audit/reporting; values derive only from the static policy above. */
-export const AI_TREATMENT_PORTABLE_LOOK_POLICY_FINGERPRINTS: Readonly<Record<AiTreatmentPortableLookId, string>> = Object.freeze(Object.fromEntries(PORTABLE_LOOK_POLICY_BY_ID) as Record<AiTreatmentPortableLookId, string>);
 
 /** Validates against the closed, versioned audit policy without registry lookup. */
 export function validateAiTreatmentPortableLookSnapshots(value: unknown): LookPresetSnapshotV1[] {

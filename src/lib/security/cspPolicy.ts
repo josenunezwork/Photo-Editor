@@ -65,10 +65,6 @@ export function cspDirectives(mode: CspBuildMode): readonly CspDirective[] {
   return directives;
 }
 
-// Compatibility export for consumers which inspect the standalone static
-// template. Build callers must select a mode through the serializer below.
-export const CSP_DIRECTIVES = cspDirectives('standalone');
-
 function serialize(directives: readonly CspDirective[]): string {
   return directives.map((directive) => [directive.name, ...directive.values].join(' ')).join('; ');
 }

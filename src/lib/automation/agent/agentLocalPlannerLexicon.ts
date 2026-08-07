@@ -33,8 +33,6 @@ import type { AgentAdjustmentOpV1 } from './agentAdjustment';
 import type { AgentImageInspectionMetric } from './agentImageInspection';
 import type { AgentOutcomeMetricV1 } from './agentOutcomeAssertion';
 
-export const AGENT_LOCAL_PLANNER_LEXICON_VERSION = 'agent-local-planner-lexicon-v1' as const;
-
 const MAX_GOAL_LENGTH = 2_000;
 const freeze = <T,>(value: T): T => Object.freeze(value);
 
