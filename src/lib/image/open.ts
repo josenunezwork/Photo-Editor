@@ -96,6 +96,23 @@ export async function openImageFile(
 }
 
 /**
+ * Header-level probe of the layer source size a `decodeToLayer` call for this
+ * file would allocate (after the texture-limit fit), for byte-admission checks
+ * that must run before any raster decode upload or texture exists. Reuses the
+ * exact probe and fit arithmetic `openImageFile` runs, so the prediction
+ * cannot drift from the eventual allocation. Performs no GPU work.
+ */
+export async function probePlacedImageSourceSize(
+  file: File,
+  maxTextureSize: number | undefined,
+): Promise<{ width: number; height: number }> {
+  const dimensions = await probeImageDimensions(file);
+  const target = fitWithinTextureLimit(dimensions.width, dimensions.height, maxTextureSize);
+
+  return { width: target.width, height: target.height };
+}
+
+/**
  * Decode an archive-owned image through the same browser-managed color path as
  * a directly opened raster, then freeze the normalized sRGB surface into an
  * ImageBitmap that can be retained and explicitly closed by project importers.
