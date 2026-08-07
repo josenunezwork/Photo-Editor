@@ -7,6 +7,7 @@ import { createLayerStyle, createTextContent } from '@/model/Layer';
 import { createWorkspaceSlice, type WorkspaceSliceState } from './workspaceSlice';
 import { createLayerStylePresetSlice, createOperationPresetSlice, createTextStylePresetSlice, type PresetSliceState } from './presetSlices';
 import { createColorSamplerSlice, type ColorSamplerSliceState } from './colorSamplerSlice';
+import { createRecentFilesSlice, type RecentFilesSliceState } from './recentFilesSlice';
 import type { PickedColorReadout } from '@/model/EditorValueTypes';
 
 function workspaceHarness() {
@@ -96,6 +97,22 @@ describe('color sampler slice', () => {
     expect(get().lastPickedColor).toBeNull();
     expect(slice.pinLastPickedColor()).toBeNull();
     expect(get().pinnedColorSamplers).toEqual([]);
+  });
+});
+
+describe('recent files slice', () => {
+  it('remembers the newest entry at the head and clears the stored list', () => {
+    let state = {} as RecentFilesSliceState;
+    const set = (partial: Partial<RecentFilesSliceState>) => { state = { ...state, ...partial }; };
+    const slice = createRecentFilesSlice({ set });
+    state = { ...state, ...slice };
+    expect(state.recentFiles).toEqual([]);
+
+    slice.rememberRecentFile('portrait.gimpshop', 'project');
+    expect(state.recentFiles[0]).toMatchObject({ name: 'portrait.gimpshop', kind: 'project' });
+
+    slice.clearRecentFiles();
+    expect(state.recentFiles).toEqual([]);
   });
 });
 
