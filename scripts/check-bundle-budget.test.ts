@@ -323,6 +323,7 @@ describe('evaluateBundleBudget', () => {
       'src/ui/dialogs/TextLayerDialog.',
       'src/lib/export/bmp.',
       'src/lib/export/tiff.',
+      'src/lib/export/tiff16.',
     ]);
     expect([...BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES]).toEqual(['icons-lazy', 'radix-lazy']);
   });
