@@ -8,6 +8,7 @@ import { createWorkspaceSlice, type WorkspaceSliceState } from './workspaceSlice
 import { createLayerStylePresetSlice, createOperationPresetSlice, createTextStylePresetSlice, type PresetSliceState } from './presetSlices';
 import { createColorSamplerSlice, type ColorSamplerSliceState } from './colorSamplerSlice';
 import { createRecentFilesSlice, type RecentFilesSliceState } from './recentFilesSlice';
+import { createGuideSlice, type GuideSliceState } from './guideSlice';
 import type { PickedColorReadout } from '@/model/EditorValueTypes';
 
 function workspaceHarness() {
@@ -113,6 +114,49 @@ describe('recent files slice', () => {
 
     slice.clearRecentFiles();
     expect(state.recentFiles).toEqual([]);
+  });
+});
+
+describe('guide slice', () => {
+  it('adds, dedupes, moves, deletes, and clears guides through the commit port', () => {
+    let state: GuideSliceState = { document: createBlankDocument(100, 80, 'Guides') };
+    const labels: string[] = [];
+    const slice = createGuideSlice({
+      get: () => state,
+      commitDocumentChange: (label, buildNext) => {
+        labels.push(label);
+        state = { ...state, document: buildNext(state.document!) };
+      },
+    });
+
+    const guideId = slice.addGuide('horizontal', 40.0000001);
+    expect(guideId).not.toBeNull();
+    expect(state.document!.guides).toHaveLength(1);
+    expect(labels).toEqual(['Add horizontal guide']);
+    expect(slice.addGuide('horizontal', 40)).toBe(guideId);
+    expect(state.document!.guides).toHaveLength(1);
+
+    slice.moveGuide(guideId!, 12);
+    expect(state.document!.guides[0]!.position).toBe(12);
+    slice.moveGuide('missing', 50);
+    expect(state.document!.guides[0]!.position).toBe(12);
+
+    slice.addGuide('vertical', 30);
+    slice.deleteGuide(guideId!);
+    expect(state.document!.guides.map((guide) => guide.orientation)).toEqual(['vertical']);
+    slice.clearGuides();
+    expect(state.document!.guides).toEqual([]);
+  });
+
+  it('refuses to add a guide without a document or with a non-finite position', () => {
+    let state: GuideSliceState = { document: null };
+    const commitDocumentChange = vi.fn();
+    const slice = createGuideSlice({ get: () => state, commitDocumentChange });
+    expect(slice.addGuide('horizontal', 10)).toBeNull();
+
+    state = { document: createBlankDocument(100, 80, 'Guides') };
+    expect(slice.addGuide('horizontal', Number.NaN)).toBeNull();
+    expect(commitDocumentChange).not.toHaveBeenCalled();
   });
 });
 
