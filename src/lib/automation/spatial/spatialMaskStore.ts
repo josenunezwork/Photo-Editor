@@ -21,7 +21,6 @@ export const SPATIAL_MASK_MAX_COVERAGE = 0.5;
 export const SPATIAL_MASK_MAX_STORED_BYTES = 256 * 1024 * 1024;
 export const SPATIAL_MASK_UNREFERENCED_RETENTION_MS = 24 * 60 * 60 * 1_000;
 export const SPATIAL_MASK_HASH_DOMAIN = 'gimpshop-web:spatial-mask-content:v1\0';
-export const SPATIAL_MASK_HASH_DIMENSION_ENDIANNESS = 'uint32be' as const;
 
 const DEFAULT_OPEN_TIMEOUT_MS = 8_000;
 const DEFAULT_TRANSACTION_TIMEOUT_MS = 15_000;

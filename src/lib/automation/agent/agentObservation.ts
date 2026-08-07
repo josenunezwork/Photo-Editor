@@ -2,7 +2,6 @@ import { parseAgentDocumentGraphV1, type AgentDocumentGraphV1 } from './agentDoc
 import type { AgentObservationV1 } from './agentRunProtocol';
 import type { AutomationEditorStatus } from '../recipe/status';
 
-export const AGENT_OBSERVATION_V1 = 'agent-observation-v1';
 const MAX_PREVIEW_BYTES = 1024 * 1024;
 const MAX_PREVIEW_EDGE = 768;
 const SHA256 = /^[a-f0-9]{64}$/;

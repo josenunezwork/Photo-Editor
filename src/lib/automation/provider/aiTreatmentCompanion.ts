@@ -17,7 +17,6 @@ import {
 } from './visionGrid';
 import type { OpenAiAutomationActivity, OpenAiAutomationActivityStage } from './responsesProtocol';
 import {
-  LOCAL_PLANNING_FAILURE_CODES,
   LocalPlanningFailureError,
   isLocalPlanningFailureCode,
   localPlanningFailureFromJsonWire,
@@ -119,8 +118,6 @@ export function isAiTreatmentCapabilityGapError(value: unknown): value is AiTrea
  * codes intentionally describe the route state, never provider prose or the
  * submitted goal/images.
  */
-/** @deprecated Use the provider-neutral local planning failure symbols. */
-export const AI_TREATMENT_COMPANION_FAILURE_CODES = LOCAL_PLANNING_FAILURE_CODES;
 /** @deprecated Use LocalPlanningFailureCode. */
 export type AiTreatmentCompanionFailureCode = LocalPlanningFailureCode;
 

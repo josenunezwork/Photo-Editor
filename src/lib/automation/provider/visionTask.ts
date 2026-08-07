@@ -55,50 +55,6 @@ function rejectUnknownKeys(
   }
 }
 
-export const VISION_TASK_SCHEMA = {
-  $schema: 'https://json-schema.org/draft/2020-12/schema',
-  title: 'GIMPshop Vision Task',
-  type: 'object',
-  additionalProperties: false,
-  required: ['version', 'kind', 'goal', 'targetSelector'],
-  properties: {
-    version: { const: VISION_TASK_SCHEMA_VERSION },
-    kind: { enum: ['example-transfer', 'project-goal'] },
-    goal: { type: 'string', minLength: 1 },
-    examples: {
-      type: 'array',
-      items: {
-        type: 'object',
-        additionalProperties: false,
-        required: ['before', 'desiredAfter'],
-        properties: {
-          before: { type: 'string', minLength: 1 },
-          desiredAfter: { type: 'string', minLength: 1 },
-        },
-      },
-    },
-    targetSelector: {
-      type: 'object',
-      additionalProperties: false,
-      required: ['paths'],
-      properties: { paths: { type: 'array', minItems: 1, items: { type: 'string', minLength: 1 } } },
-    },
-    output: {
-      type: 'object',
-      additionalProperties: false,
-      properties: { policy: { const: 'new-export' } },
-    },
-    execution: {
-      type: 'object',
-      additionalProperties: false,
-      properties: {
-        policy: { const: 'canary' },
-        canary: { type: 'integer', minimum: 1 },
-      },
-    },
-  },
-} as const;
-
 function requiredText(value: unknown, path: string, errors: string[]): string | null {
   if (typeof value !== 'string' || value.trim().length === 0) {
     errors.push(path + ' must be a non-empty string.');

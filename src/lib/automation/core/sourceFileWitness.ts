@@ -25,10 +25,6 @@ export type SourceFileWitness = SourceFileMetadataWitness | SourceFileContentWit
 type FileMetadata = Pick<File, 'size' | 'lastModified'>;
 type FileBytes = FileMetadata & Pick<Blob, 'arrayBuffer'>;
 
-export function captureSourceFileWitness(file: FileMetadata): SourceFileMetadataWitness {
-  return { kind: 'file-metadata-v1', byteLength: file.size, lastModified: file.lastModified };
-}
-
 function metadataMatches(file: FileMetadata, witness: Pick<SourceFileWitness, 'byteLength' | 'lastModified'>): boolean {
   return file.size === witness.byteLength && file.lastModified === witness.lastModified;
 }
