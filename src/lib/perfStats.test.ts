@@ -8,13 +8,47 @@ import {
   formatFps,
   formatMs,
   pushPerfSample,
+  recordCompositeMode,
   summarizePerf,
 } from './perfStats';
 
 describe('perf accumulator', () => {
   it('summarizes an empty accumulator as zeros', () => {
     const stats = summarizePerf(createPerfAccumulator());
-    expect(stats).toEqual({ samples: 0, lastMs: 0, avgMs: 0, minMs: 0, maxMs: 0, fps: 0 });
+    expect(stats).toEqual({
+      samples: 0,
+      lastMs: 0,
+      avgMs: 0,
+      minMs: 0,
+      maxMs: 0,
+      fps: 0,
+      fullComposites: 0,
+      incrementalComposites: 0,
+    });
+  });
+
+  it('accumulates composite-mode counters independently of frame samples', () => {
+    const acc = createPerfAccumulator(4);
+    recordCompositeMode(acc, 'full');
+    recordCompositeMode(acc, 'incremental');
+    recordCompositeMode(acc, 'incremental');
+
+    const empty = summarizePerf(acc);
+    expect(empty.samples).toBe(0);
+    expect(empty.fullComposites).toBe(1);
+    expect(empty.incrementalComposites).toBe(2);
+
+    pushPerfSample(acc, 16);
+    const withSamples = summarizePerf(acc);
+    expect(withSamples.samples).toBe(1);
+    expect(withSamples.fullComposites).toBe(1);
+    expect(withSamples.incrementalComposites).toBe(2);
+  });
+
+  it('starts composite counters at zero on a fresh accumulator', () => {
+    const acc = createPerfAccumulator(2);
+    expect(acc.fullComposites).toBe(0);
+    expect(acc.incrementalComposites).toBe(0);
   });
 
   it('computes average, min, max, last, and fps over the window', () => {
