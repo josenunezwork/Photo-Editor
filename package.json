@@ -53,6 +53,7 @@
     "automation:agent-gemini-eval": "vite-node scripts/agent-run-gemini-eval.ts",
     "automation:agent-eval-ladder": "vite-node scripts/agent-run-evidence-ladder.ts",
     "automation:agent-eval-ladder:mounted": "vite-node scripts/run-agent-ladder-mounted-evidence.ts",
+    "automation:agent-eval-ladder:cassettes": "vite-node scripts/run-agent-ladder-cassette-evidence.ts",
     "automation:cassette-replay": "vite-node scripts/run-cassette-replay-canaries.ts",
     "automation:agent-invariant-gemini-canary": "vite-node scripts/agent-invariant-gemini-canary.ts",
     "automation:agent-gemini-replay-canary": "vite-node scripts/agent-run-gemini-replay-canary.ts",
