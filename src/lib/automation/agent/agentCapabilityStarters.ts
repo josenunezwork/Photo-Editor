@@ -1,8 +1,5 @@
 /** Human-facing, non-executing discovery starters for the automation composer. */
 
-export const AGENT_CAPABILITY_STARTERS_VERSION =
-  "agent-capability-starters-v1" as const;
-
 export type AgentCapabilityStarterGroupV1 =
   "available-now" | "needs-your-input" | "not-yet-automated";
 

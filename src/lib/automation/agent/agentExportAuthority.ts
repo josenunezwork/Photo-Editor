@@ -185,5 +185,3 @@ export function createAgentExportReceiptV1(reservation: object | null | undefine
   secret.finalized = true;
   return Object.freeze({ kind: 'agent-export-receipt', version: 1, runId: secret.descriptor.runId, status, exports: Object.freeze(exports), retry: 'never-automatic-after-browser-io' });
 }
-
-export function revokeAgentExportGrantV1(grant: object | null | undefined): void { if (!isObject(grant)) return; const secret = grants.get(grant); if (secret) secret.revoked = true; }

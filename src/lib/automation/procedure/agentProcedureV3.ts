@@ -33,9 +33,6 @@ export const MAX_AGENT_PROCEDURE_V3_MUTATIONS = 16;
 export const MAX_AGENT_PROCEDURE_V3_INSPECTIONS = 16;
 export const MAX_AGENT_PROCEDURE_V3_ASSERTIONS = 16;
 export const MAX_AGENT_PROCEDURE_V3_INSTRUCTIONS = 64;
-/** Frozen IR vocabulary only. V3 remains audit-only and cannot inspect rects. */
-export const AGENT_PROCEDURE_V3_OBSERVATION_SCOPES = ["document", "active-layer", "selection", "rect"] as const;
-export const AGENT_PROCEDURE_V3_CHECKPOINT_DIFF_METRICS = ["changed-pixel-coverage", "mean-absolute-rgba-delta", "max-absolute-rgba-delta"] as const;
 
 const OWN = Object.prototype.hasOwnProperty;
 const KEY = /^[a-z][a-z0-9-]{0,31}$/;

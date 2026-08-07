@@ -382,9 +382,3 @@ export function lookPresetSnapshotsCorrelationFingerprint(value: unknown): strin
   return 'look-preset-correlation-v1:' + hash.toString(16).padStart(16, '0');
 }
 
-/** SHA-256 correlation fingerprint when WebCrypto exists; no non-cryptographic fallback is presented as authentic. */
-export async function sha256LookPresetSnapshotsFingerprint(value: unknown): Promise<string | null> {
-  if (!globalThis.crypto?.subtle) return null;
-  const digest = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(serializeLookPresetSnapshotsCanonical(value)));
-  return 'sha256:' + Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
-}
