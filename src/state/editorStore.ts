@@ -12,6 +12,7 @@ import { createQuickMaskSlice, type QuickMaskSlice } from './slices/quickMaskSli
 import { createColorSamplerSlice, type ColorSamplerSlice } from './slices/colorSamplerSlice';
 import { createRecentFilesSlice, type RecentFilesSlice } from './slices/recentFilesSlice';
 import { createGuideSlice, type GuideSlice } from './slices/guideSlice';
+import { createViewportSlice, fitViewport, hasMeasuredCanvas, type ViewportSlice } from './slices/viewportSlice';
 
 import { autoColorMap, autoContrastMap, autoLevelsMap, autoWhiteBalanceGains } from '@/lib/autoEnhance';
 import { bumpResizedCanvasDocumentV1 } from '@/lib/automation/agent/agentRecipeDocumentBuilders';
@@ -394,10 +395,6 @@ export function editorDocumentSessionsEqual(left: EditorDocumentSession, right: 
     && left.documentStartContext === right.documentStartContext;
 }
 
-const MIN_ZOOM = 0.02;
-const MAX_ZOOM = 64;
-const FIT_MARGIN = 56;
-const MIN_MEASURED_CANVAS_EDGE = 32;
 export const DEFAULT_FOREGROUND_COLOR = '#f2f2f4';
 export const DEFAULT_BACKGROUND_COLOR = '#17171a';
 const MIN_TEXT_FONT_SIZE = 6;
@@ -574,35 +571,6 @@ const DEFAULT_TOOL_OPTIONS: ToolOptionsState = {
   vectorStrokeWidth: 4,
   cropAspectRatio: 'free',
 };
-
-function clampZoom(zoom: number): number {
-  return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
-}
-
-function hasMeasuredCanvas(canvasSize: CanvasSize): boolean {
-  return (
-    Number.isFinite(canvasSize.width) &&
-    Number.isFinite(canvasSize.height) &&
-    canvasSize.width >= MIN_MEASURED_CANVAS_EDGE &&
-    canvasSize.height >= MIN_MEASURED_CANVAS_EDGE
-  );
-}
-
-function fitViewport(document: Document | null, canvasSize: CanvasSize): Viewport {
-  if (!document || !hasMeasuredCanvas(canvasSize) || document.width <= 0 || document.height <= 0) {
-    return { zoom: 1, panX: 0, panY: 0 };
-  }
-
-  const availableWidth = Math.max(1, canvasSize.width - FIT_MARGIN * 2);
-  const availableHeight = Math.max(1, canvasSize.height - FIT_MARGIN * 2);
-  const zoom = clampZoom(Math.min(availableWidth / document.width, availableHeight / document.height));
-
-  return {
-    zoom,
-    panX: Math.round((canvasSize.width - document.width * zoom) / 2),
-    panY: Math.round((canvasSize.height - document.height * zoom) / 2),
-  };
-}
 
 function activeLayer(document: Document): Layer | null {
   return document.layers.find((layer) => layer.id === document.activeLayerId) ?? null;
@@ -1638,7 +1606,7 @@ class CleanupAggregateError extends Error {
   }
 }
 
-interface EditorState extends AlphaSelectionSlice, BrushTipLibrarySlice, ColorSamplerSlice, GuideSlice, QuickMaskSlice, RecentFilesSlice, SavedSelectionSlice {
+interface EditorState extends AlphaSelectionSlice, BrushTipLibrarySlice, ColorSamplerSlice, GuideSlice, QuickMaskSlice, RecentFilesSlice, SavedSelectionSlice, ViewportSlice {
   /**
    * True while an automation variant owns a disposable document/history branch.
    * The app shell uses this as a global UI mutation lease: automation may keep
@@ -1681,8 +1649,6 @@ interface EditorState extends AlphaSelectionSlice, BrushTipLibrarySlice, ColorSa
   document: Document | null;
   dirty: boolean;
   savedProjectName: string | null;
-  viewport: Viewport;
-  canvasSize: CanvasSize;
   activeLayerId: string | null;
   selectedLayerIds: string[];
   cursor: CursorPosition | null;
@@ -1690,7 +1656,6 @@ interface EditorState extends AlphaSelectionSlice, BrushTipLibrarySlice, ColorSa
   historyMemoryWarning: HistoryMemoryWarning | null;
   documentByteAdmissionWarning: DocumentByteAdmissionWarning | null;
   layerThumbnails: Record<string, LayerThumbnail>;
-  pendingInitialFit: boolean;
   opacityDraft: OpacityDraft | null;
   effectDraft: EffectDraft | null;
   selectedEffectId: string | null;
@@ -1808,14 +1773,8 @@ interface EditorState extends AlphaSelectionSlice, BrushTipLibrarySlice, ColorSa
   markDocumentSaved: (projectName?: string | null) => void;
   newDocument: (width: number, height: number, fill: NewDocumentFill) => void;
   resizeCanvas: (width: number, height: number, anchor?: CanvasAnchor, options?: DocumentMutationOptions) => void;
-  setViewport: (viewport: Partial<Viewport>) => void;
-  zoomTo: (zoom: number) => void;
-  zoomAtPoint: (pointX: number, pointY: number, zoom: number) => void;
-  fitToWindow: () => void;
-  actualSize: () => void;
   setActiveLayer: (layerId: string) => void;
   setLayerSelection: (layerIds: readonly string[], activeLayerId?: string) => void;
-  setCanvasSize: (canvasSize: CanvasSize) => void;
   setCursor: (cursor: CursorPosition | null) => void;
   setResourceBridge: (bridge: LayerResourceBridge | null) => void;
   setLayerThumbnails: (thumbnails: Record<string, LayerThumbnail>) => void;
@@ -2863,8 +2822,6 @@ export const useEditorStore = create<EditorState>((set, get) => {
     document: null,
     dirty: false,
     savedProjectName: null,
-    viewport: { zoom: 1, panX: 0, panY: 0 },
-    canvasSize: { width: 1, height: 1, dpr: 1 },
     activeLayerId: null,
     selectedLayerIds: [],
     cursor: null,
@@ -2872,7 +2829,6 @@ export const useEditorStore = create<EditorState>((set, get) => {
     historyMemoryWarning: null,
     documentByteAdmissionWarning: null,
     layerThumbnails: {},
-    pendingInitialFit: false,
     opacityDraft: null,
     effectDraft: null,
     selectedEffectId: null,
@@ -3495,56 +3451,6 @@ export const useEditorStore = create<EditorState>((set, get) => {
 
       runDocumentCommand('Canvas size', (document) => bumpResizedCanvasDocumentV1(document, safeWidth, safeHeight, anchor), undefined, undefined, undefined, undefined, options);
     },
-    setViewport: (viewport) => {
-      assertIsolationWorkspaceAllowed();
-      set((state) => ({
-        viewport: {
-          ...state.viewport,
-          ...viewport,
-          zoom: viewport.zoom === undefined ? state.viewport.zoom : clampZoom(viewport.zoom),
-        },
-        pendingInitialFit: false,
-      }));
-    },
-    zoomTo: (zoom) => { assertIsolationWorkspaceAllowed(); return set((state) => ({
-        viewport: {
-          ...state.viewport,
-          zoom: clampZoom(zoom),
-        },
-        pendingInitialFit: false,
-      })); },
-    zoomAtPoint: (pointX, pointY, zoom) => { assertIsolationWorkspaceAllowed(); return set((state) => {
-        const nextZoom = clampZoom(zoom);
-        const imageX = (pointX - state.viewport.panX) / state.viewport.zoom;
-        const imageY = (pointY - state.viewport.panY) / state.viewport.zoom;
-
-        return {
-          viewport: {
-            zoom: nextZoom,
-            panX: pointX - imageX * nextZoom,
-            panY: pointY - imageY * nextZoom,
-          },
-          pendingInitialFit: false,
-        };
-      }); },
-    fitToWindow: () => { assertIsolationWorkspaceAllowed(); return set((state) => ({
-        viewport: fitViewport(state.document, state.canvasSize),
-        pendingInitialFit: false,
-      })); },
-    actualSize: () => { assertIsolationWorkspaceAllowed(); return set((state) => {
-        if (!state.document) {
-          return { viewport: { ...state.viewport, zoom: 1 }, pendingInitialFit: false };
-        }
-
-        return {
-          viewport: {
-            zoom: 1,
-            panX: Math.round((state.canvasSize.width - state.document.width) / 2),
-            panY: Math.round((state.canvasSize.height - state.document.height) / 2),
-          },
-          pendingInitialFit: false,
-        };
-      }); },
     setActiveLayer: (layerId) => {
       assertDocumentMutationAllowed();
       set((state) => {
@@ -3599,18 +3505,6 @@ export const useEditorStore = create<EditorState>((set, get) => {
             : null,
           effectSoloTarget: activeLayerChanged ? null : state.effectSoloTarget,
           selectedEffectId: activeLayerChanged ? null : state.selectedEffectId,
-        };
-      });
-    },
-    setCanvasSize: (canvasSize) => {
-      assertIsolationWorkspaceAllowed();
-      set((state) => {
-        const shouldFit = state.pendingInitialFit && state.document !== null && hasMeasuredCanvas(canvasSize);
-
-        return {
-          canvasSize,
-          viewport: shouldFit ? fitViewport(state.document, canvasSize) : state.viewport,
-          pendingInitialFit: shouldFit ? false : state.pendingInitialFit,
         };
       });
     },
@@ -5862,7 +5756,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     }), createRecentFilesSlice({ set }), createGuideSlice({
       get,
       commitDocumentChange: (label, buildNext) => runDocumentCommand(label, buildNext),
-    }), createSavedSelectionSlice({
+    }), createViewportSlice({ set, assertWorkspaceMutationAllowed: assertIsolationWorkspaceAllowed }), createSavedSelectionSlice({
       set,
       get,
       createId,
