@@ -330,4 +330,90 @@ the pointwise/spatial/unbounded counts over the 61 ops, the area-bail ratio, and
   Confirmed.
 
 ### Implementation deviations
-(record dated blockquotes here)
+
+> **DEVIATION (implementation, 2026-08-06): the op union has 60 members, not 61.**
+> `src/model/AdjustmentNode.ts` lines 2–61 hold 60 union members (line 1 is the type header);
+> `grep -c "^  | '"` = 60. `OP_SPATIAL_CLASS` is exhaustive over 60 ops, and the report's
+> pointwise/spatial/unbounded counts sum to 60.
+
+> **DEVIATION (implementation, 2026-08-06): effect-stack pads are applied in SOURCE space,
+> before the doc-space mapping — not after, as the spec's step order (map, then pad) implies.**
+> Effects run in layer texture space (`applyLayerEffects` passes `source.width/height`), so a
+> 10-px gaussian on a layer displayed at 4× reach 40 document px. Padding the mapped doc AABB
+> by the raw param value under-covers scaled layers. `planIncrementalComposite` expands the
+> source rect by (stack pad + 1 texel LINEAR bleed), maps the expanded corners, then adds 1
+> doc px of rasterization slack — strictly conservative for every scale/rotation/quad.
+
+> **DEVIATION (implementation, 2026-08-06): admission scan is broader than the spec's (b)/(c).**
+> (b) ANY drawn isolated group with an enabled effect bails (`'ancestor-group-effects'`), not
+> only ancestor groups of the edit: `groupEffectSourceKey` may be unchanged for a non-ancestor
+> group, but the byte-budgeted LRU (`executor.ts` `evictLayerCache`) can have evicted its
+> entry, and a cold recompute would then run on the group's region-only accumulator and CACHE
+> the poisoned result (constraint 6). Cache-hit-ness is not decidable in the pure planner, so
+> the closed rule bails. Groups with zero enabled effects are admissible (`applyLayerEffects`
+> returns the source uncached for an empty enabled list — verified at `executor.ts:87-93`).
+> (c) ANY drawn adjustment layer with a non-pointwise op bails
+> (`'backdrop-spatial-adjustment'`), not only ones that "can see the edit": during a replay
+> the out-of-region texels of the read accumulator hold the PREVIOUS FINAL composite (or
+> stale ping-pong garbage), not the backdrop-at-that-stack-position, so a spatial op below
+> the edit would still convolve wrong neighbours into in-region output.
+
+> **DEVIATION (implementation, 2026-08-06): op classification follows shader truth where the
+> spec's suggested lists disagreed.** Every fragment shader was read. Reclassified
+> pointwise (sample only their own texel; procedural terms deterministic in
+> position/seed/resolution): `halftone` (own-luma dot mask, no neighbour reads), `clouds`,
+> `film-grain`, `dither`, `lens-flare`, `light-leak` (procedural overlays reading only vUv).
+> Reclassified spatial with finite, param-derived pads: `ripple`/`waves` (displacement <=
+> `amplitude` px per axis), `tilt-shift` (gaussian(blur) + pointwise positional mix — bounded
+> by the blur kernel, not whole-image), `chromatic-aberration` (<= `amount` px),
+> `scanlines` (<= `rgbOffset` px), `emboss` (<= `depth` px), `pixelize`
+> (<= max block edge), `spread` (<= max amount), `oil-paint` (<= radius). Kept unbounded:
+> `glitch` (band offset is 0.15 x image WIDTH — image-proportional), `radial-blur`
+> (displacement proportional to distance from centre), `twirl`, `pinch`, `polar-coords`,
+> `kaleidoscope`, `lens-distortion`, `lens-correction`.
+
+> **DEVIATION (implementation, 2026-08-06): `copyTexture` gains a replay-conditional scissor
+> gate.** The pre-existing `copyTexture` unconditionally disables SCISSOR_TEST ("a dirty-rect
+> scissor must never turn it into a partial history snapshot", `Compositor.ts:2237-2259`).
+> But constraint 5 sanctions gating the sequence-internal doc-space pool copies (pass-through
+> group entry/exit `copyTexture` calls, the clipping-run clip-base copy), and WITHOUT gating
+> them the pass-through exit copy (`copyTexture(result.texture, target.texture)`) would write
+> pool-garbage out-of-region texels into an accumulator, destroying the out-of-region
+> invariant the copy-back depends on. A private `regionReplayActive` flag keeps the scissor
+> only while `compositeRegion` runs; every other copy still force-disables it. During a
+> replay, `copyTexture` is reachable only from the sequence's doc-space pool copies (verified:
+> layer styles bail; the executor uses its own copy; readbacks never run inside
+> `compositeVariant`).
+
+> **DEVIATION (implementation, 2026-08-06): admission additionally requires
+> `document.revision >= 0`.** Preview documents (layer-blend / effect-solo / look-preset
+> hovers) render with transient NEGATIVE revisions (`layerBlendPreview.ts`; `-1` is reserved
+> for `invalidate()`). A negative-revision doc could match the cache key while pending region
+> edits exist; the planner refuses (`'unsupported-construct'`) so previews always take the
+> full path.
+
+> **DEVIATION (implementation, 2026-08-06): `perfStats.test.ts` empty-summary expectation
+> updated.** The existing test asserts the empty `summarizePerf` shape with exact `toEqual`;
+> the two additive counters (`fullComposites`/`incrementalComposites`) necessarily appear in
+> that shape. The expectation gains the two zero fields — a shape-completion, not an
+> assertion weakening; all other existing expectations are untouched.
+
+> **DEVIATION (implementation, 2026-08-07): stretch A-3 (undo-path regional invalidation)
+> does not engage under the current store contract — dropped with the honest boundary.**
+> `commitCompletedResourceCommand` (`src/state/editorStore.ts:3484+`) wraps BOTH undo and redo
+> of a raster tile command as `restoreDrawableTilesChecked(...)` followed by
+> `bumpCurrentDocument(...)`: every undo/redo advances `document.revision`. The incremental
+> admission requires `cachedRevision === document.revision`, so a region recorded by the tile
+> restore would be consumed unused by the guaranteed cache-miss full composite. Making undo
+> regional needs a store-visible seam proving "this revision bump carries exactly these tile
+> rects and nothing else" — the same seam the spec's stroke-commit stretch bullet says to skip
+> unless trivial (it is not: `bumpCurrentDocument` is shared by every resource command).
+> Routing `restoreDrawableTiles`/`restoreDrawableTilesChecked` through the region seam anyway
+> would be dead bookkeeping on the undo path and an UNPROVEN admission on any non-bumping
+> caller (agent transactional restores), so both keep full `bumpLayerSourceRevision`.
+
+> **DEVIATION (implementation, 2026-08-06): degenerate/off-document mapped edits bail rather
+> than no-op.** An edit whose padded doc rect misses the document entirely (fully off-canvas
+> layer) technically changes nothing visible; the plan vocabulary has no no-op mode, so it
+> returns full (`'unsupported-construct'`). Rare and merely conservative.
+
