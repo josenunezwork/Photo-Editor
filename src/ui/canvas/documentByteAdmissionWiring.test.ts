@@ -1,0 +1,90 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+import { describe, expect, it } from 'vitest';
+
+/**
+ * Byte admission is only honest if it runs before the first allocation
+ * (IMP19 lane C, constraint 3): a guard that fires after a texture, backup
+ * copy, or upload exists is admission theater. Runtime tests cannot see that
+ * ordering — the refused path performs no observable work either way — so this
+ * suite pins it at the source level for every UI-shaped guarded callback,
+ * following the source-scanning precedent of `MenuBar.memoDeps.test.ts` and
+ * `agentRunRollback.test.ts`.
+ */
+
+const CANVAS_VIEW = readFileSync(fileURLToPath(new URL('./CanvasView.tsx', import.meta.url)), 'utf8');
+const DOCUMENT_IO = readFileSync(fileURLToPath(new URL('./hooks/useDocumentIO.ts', import.meta.url)), 'utf8');
+
+function callbackSlice(source: string, sourceLabel: string, startAnchor: string, endAnchor: string): string {
+  const start = source.indexOf(startAnchor);
+  expect(start, `${sourceLabel} declares ${startAnchor}`).toBeGreaterThanOrEqual(0);
+  const end = source.indexOf(endAnchor, start + startAnchor.length);
+  expect(end, `${sourceLabel} bounds ${startAnchor} with ${endAnchor}`).toBeGreaterThan(start);
+
+  return source.slice(start, end);
+}
+
+function expectAdmissionPrecedes(slice: string, label: string, firstEffects: readonly string[]): void {
+  const admissionIndex = slice.indexOf('admitDocumentByteGrowth(');
+  expect(admissionIndex, `${label} asks admitDocumentByteGrowth`).toBeGreaterThanOrEqual(0);
+  expect(slice.indexOf('admitDocumentByteGrowth(', admissionIndex + 1), `${label} asks exactly once`).toBe(-1);
+
+  for (const effect of firstEffects) {
+    const effectIndex = slice.indexOf(effect);
+    expect(effectIndex, `${label} still performs ${effect}`).toBeGreaterThanOrEqual(0);
+    expect(admissionIndex, `${label}: admission must precede ${effect}`).toBeLessThan(effectIndex);
+  }
+}
+
+describe('byte admission precedes the first allocation in every UI-shaped guarded callback', () => {
+  it('scaleImage admits before the backup copies and the resample', () => {
+    const slice = callbackSlice(CANVAS_VIEW, 'CanvasView', 'const scaleImage = useCallback', 'const contentAwareScale = useCallback');
+
+    expectAdmissionPrecedes(slice, 'scaleImage', [
+      '.copyLayer(',
+      '.copyMask(',
+      'resample()',
+      'commitCompletedDocumentResourceCommand(',
+    ]);
+  });
+
+  it('contentAwareScale admits before the deferred readback/carve/upload work', () => {
+    const slice = callbackSlice(CANVAS_VIEW, 'CanvasView', 'const contentAwareScale = useCallback', 'const extractImagePalette = useCallback');
+
+    expectAdmissionPrecedes(slice, 'contentAwareScale', [
+      'deferHeavyWork(',
+      'readCompositePixelsSrgb(',
+      'uploadPixelsToLayer(',
+      'commitCompletedDocumentResourceCommand(',
+    ]);
+  });
+
+  it('createNewDocument admits before the background layer texture exists', () => {
+    const slice = callbackSlice(DOCUMENT_IO, 'useDocumentIO', 'const createNewDocument = useCallback', 'const createSample = useCallback');
+
+    expectAdmissionPrecedes(slice, 'createNewDocument', [
+      'disposeAll()',
+      'createLayerTexture(',
+      'setLoadedDocument(',
+    ]);
+  });
+
+  it('the place path admits before decodeToLayer creates the placed texture', () => {
+    const slice = callbackSlice(DOCUMENT_IO, 'useDocumentIO', 'const currentDocument = useEditorStore.getState().document;', 'const openProject = useCallback');
+
+    expectAdmissionPrecedes(slice, 'openImage place branch', [
+      'decodeToLayer(',
+      'commitDocumentChange(',
+    ]);
+  });
+
+  it('keeps the open-existing-content path unguarded by design (owner call C-2)', () => {
+    const openBranch = callbackSlice(DOCUMENT_IO, 'useDocumentIO', 'const openImage = useCallback', 'const currentDocument = useEditorStore.getState().document;');
+
+    // The `'open'` branch replaces the session with the user's own existing
+    // file; refusing it is an owner decision this round does not take.
+    expect(openBranch).toContain('decodeToDocument(');
+    expect(openBranch).not.toContain('admitDocumentByteGrowth(');
+  });
+});
