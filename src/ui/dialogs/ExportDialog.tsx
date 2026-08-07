@@ -127,6 +127,7 @@ interface ExportDialogProps {
     targets: ExportDownloadTarget[],
     scope: ExportScope,
     metadata: ExportMetadata | undefined,
+    bitDepth: 8 | 16,
   ) => Promise<void>;
   open: boolean;
 }
@@ -147,6 +148,8 @@ interface ExportPreviewState {
 const EXPORT_PREVIEW_MAX_EDGE = 960;
 const EXPORT_PRESET_NONE = '__none__';
 const EXPORT_QUICK_SCALES = [0.5, 1, 2, 3] as const;
+/** 16-bit output never passes the 8-bit resampler, so its queue is one native-size target. */
+const DEEP_SIZE_TARGETS: ExportSizeTarget[] = [{ scale: 1, suffix: '' }];
 const EMPTY_EXPORT_METADATA: ExportMetadata = Object.freeze({});
 const INITIAL_EXPORT_PREVIEW_STATE: ExportPreviewState = {
   byteSize: null,
@@ -187,6 +190,9 @@ export function ExportDialog({
   const [sizeTargets, setSizeTargets] = useState<ExportSizeTarget[]>([{ scale: 1, suffix: '' }]);
   const [activeSizeIndex, setActiveSizeIndex] = useState(0);
   const [previewBackdrop, setPreviewBackdrop] = useState<ExportPreviewBackdrop>('transparent');
+  // Dialog-local by design (IMP19 owner call B-2): resets to 8-bit on every
+  // open and is deliberately absent from the stored preset schema.
+  const [bitDepth, setBitDepth] = useState<8 | 16>(8);
   const [preview, setPreview] = useState<ExportPreviewState>(INITIAL_EXPORT_PREVIEW_STATE);
   const [presets, setPresets] = useState<ScopedExportWorkspacePreset[]>(loadScopedExportWorkspacePresets);
   const [selectedPresetName, setSelectedPresetName] = useState(EXPORT_PRESET_NONE);
@@ -204,7 +210,11 @@ export function ExportDialog({
   const metadataDocumentIdRef = useRef(documentId);
   const previewRequestRef = useRef(0);
   const snapshotCacheRef = useRef<{ key: string; snapshot: CompositeSnapshot } | null>(null);
-  const activeTarget = sizeTargets[activeSizeIndex] ?? sizeTargets[0] ?? { scale: 1, suffix: '' };
+  const deepColorAvailable = actions?.deepColorExportAvailable() ?? false;
+  // 16-bit is TIFF-only (ADR 0017); on other formats the stored choice is inert.
+  const deepColor = exportFormat === 'tiff' && bitDepth === 16;
+  const effectiveSizeTargets = deepColor ? DEEP_SIZE_TARGETS : sizeTargets;
+  const activeTarget = effectiveSizeTargets[activeSizeIndex] ?? effectiveSizeTargets[0] ?? { scale: 1, suffix: '' };
   const opaqueMatteRequired = exportFormat === 'jpeg' || exportFormat === 'bmp';
   const backgroundForFormat: ExportBackground = opaqueMatteRequired && exportBackground === 'transparent' ? 'white' : exportBackground;
   const metadataSupported = formatCarriesExportMetadata(exportFormat);
@@ -243,16 +253,20 @@ export function ExportDialog({
     sourceWidth: scopedSourceWidth,
   });
   const estimateEligibility = exportEstimateEligibility(scopedSourceWidth, scopedSourceHeight, activeTarget.scale);
+  // The preview snapshot is 8-bit; measuring a 16-bit encode from it would lie.
+  const deepMeasurementNote = deepColor
+    ? 'Encoded size is not measured for 16-bit TIFF: the live preview snapshot is 8-bit.'
+    : null;
   const downloadTargets = useMemo(() => (
     scopedSourceWidth && scopedSourceHeight
-      ? buildExportDownloadTargets(exportFileName, exportFormat, sizeTargets, scopedSourceWidth, scopedSourceHeight)
+      ? buildExportDownloadTargets(exportFileName, exportFormat, effectiveSizeTargets, scopedSourceWidth, scopedSourceHeight)
       : []
-  ), [exportFileName, exportFormat, scopedSourceHeight, scopedSourceWidth, sizeTargets]);
-  const targetValidationError = sizeTargets
+  ), [exportFileName, exportFormat, scopedSourceHeight, scopedSourceWidth, effectiveSizeTargets]);
+  const targetValidationError = effectiveSizeTargets
     .map((target) => exportTargetValidationError(scopedSourceWidth, scopedSourceHeight, target.scale))
     .find((error): error is string => error !== null) ?? null;
-  const duplicateScale = sizeTargets.some((target, index) => (
-    sizeTargets.findIndex((candidate) => Math.abs(candidate.scale - target.scale) < 0.0001) !== index
+  const duplicateScale = effectiveSizeTargets.some((target, index) => (
+    effectiveSizeTargets.findIndex((candidate) => Math.abs(candidate.scale - target.scale) < 0.0001) !== index
   ));
   const duplicateFileName = downloadTargets.some((target, index) => (
     downloadTargets.findIndex((candidate) => candidate.fileName.toLocaleLowerCase() === target.fileName.toLocaleLowerCase()) !== index
@@ -309,6 +323,7 @@ export function ExportDialog({
       const resolution = availableExportScope(exportScope, hasSelection, activeLayerExportable);
       setPresetStatus('');
       setExportError(null);
+      setBitDepth(8);
       setScopeFallbackNotice(resolution.notice);
       if (resolution.scope !== exportScope) {
         setExportScope(resolution.scope);
@@ -353,7 +368,7 @@ export function ExportDialog({
       ...current,
       byteSize: null,
       error: null,
-      measurementNote: estimateEligibility.reason,
+      measurementNote: deepMeasurementNote ?? estimateEligibility.reason,
       scope: exportScope,
       status: 'loading',
     }));
@@ -395,9 +410,9 @@ export function ExportDialog({
           }
 
           let byteSize: number | null = null;
-          let measurementNote = estimateEligibility.reason;
+          let measurementNote = deepMeasurementNote ?? estimateEligibility.reason;
 
-          if (estimateEligibility.eligible) {
+          if (estimateEligibility.eligible && deepMeasurementNote === null) {
             try {
               if (exportFormat === 'png' && !metadataForFormat && Math.abs(activeTarget.scale - 1) < 0.0001) {
                 byteSize = snapshot.blob.size;
@@ -464,6 +479,7 @@ export function ExportDialog({
     actions,
     activeTarget.scale,
     backgroundForFormat,
+    deepMeasurementNote,
     documentDpi,
     documentHeight,
     documentId,
@@ -607,7 +623,7 @@ export function ExportDialog({
     setExportError(null);
 
     try {
-      await onSubmit(downloadTargets, exportScope, metadataForFormat);
+      await onSubmit(downloadTargets, exportScope, metadataForFormat, deepColor ? 16 : 8);
       onOpenChange(false);
     } catch (error) {
       setExportError(errorMessage(error, 'Export could not start.'));
@@ -851,6 +867,27 @@ export function ExportDialog({
                       />
                     </div>
                   </div>
+                  {exportFormat === 'tiff' ? (
+                    <div className="pt-1">
+                      <span className="mb-1 block text-[10px] text-muted">Bit depth</span>
+                      <ToggleGroup
+                        items={[
+                          { value: '8', label: '8-bit', tooltip: 'Standard 8 bits per channel' },
+                          {
+                            disabled: !deepColorAvailable,
+                            value: '16',
+                            label: '16-bit',
+                            tooltip: deepColorAvailable
+                              ? 'Deep color: 16 bits per channel with the embedded sRGB profile, at native size'
+                              : "16-bit output needs the float compositing pipeline, which this device's WebGL2 lacks",
+                          },
+                        ]}
+                        label="TIFF bit depth"
+                        onValueChange={(value) => setBitDepth(value === '16' ? 16 : 8)}
+                        value={bitDepth === 16 ? '16' : '8'}
+                      />
+                    </div>
+                  ) : null}
                   {exportFormat !== 'png' && exportFormat !== 'tiff' && exportFormat !== 'bmp'
                     && !(exportFormat === 'pdf' && backgroundForFormat === 'transparent') ? (
                     <div className="grid grid-cols-[54px_1fr_36px] items-center gap-2 pt-1">
@@ -966,6 +1003,8 @@ export function ExportDialog({
                   </div>
                   <div className="grid grid-cols-3 gap-1">
                     <NumberInput
+                      disabled={deepColor}
+                      disabledTooltip="16-bit TIFF exports at the native document size"
                       label="Scale %"
                       max={800}
                       min={1}
@@ -974,6 +1013,8 @@ export function ExportDialog({
                       value={Math.round(activeTarget.scale * 10_000) / 100}
                     />
                     <NumberInput
+                      disabled={deepColor}
+                      disabledTooltip="16-bit TIFF exports at the native document size"
                       label="Width"
                       max={MAX_IMAGE_DATA_DIMENSION}
                       min={1}
@@ -982,6 +1023,8 @@ export function ExportDialog({
                       value={activeDimensions.width ?? 1}
                     />
                     <NumberInput
+                      disabled={deepColor}
+                      disabledTooltip="16-bit TIFF exports at the native document size"
                       label="Height"
                       max={MAX_IMAGE_DATA_DIMENSION}
                       min={1}
@@ -990,7 +1033,11 @@ export function ExportDialog({
                       value={activeDimensions.height ?? 1}
                     />
                   </div>
-                  <div className="text-[10px] leading-4 text-muted">Width and height stay linked to the selected export scope.</div>
+                  <div className="text-[10px] leading-4 text-muted">
+                    {deepColor
+                      ? '16-bit TIFF locks the queue to one native-size file — the resampling path is 8-bit only.'
+                      : 'Width and height stay linked to the selected export scope.'}
+                  </div>
                   <div className="flex flex-wrap gap-1">
                     {EXPORT_QUICK_SCALES.map((scale) => {
                       const exists = sizeTargets.some((target) => Math.abs(target.scale - scale) < 0.0001);
@@ -998,7 +1045,7 @@ export function ExportDialog({
                       return (
                         <button
                           className="focus-ring inline-flex h-6 items-center gap-1 rounded border border-border bg-panel px-2 text-[10px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
-                          disabled={exists || sizeTargets.length >= MAX_EXPORT_QUEUE_ITEMS}
+                          disabled={deepColor || exists || sizeTargets.length >= MAX_EXPORT_QUEUE_ITEMS}
                           key={scale}
                           onClick={() => addSizeTarget(scale)}
                           type="button"
@@ -1036,7 +1083,8 @@ export function ExportDialog({
                         </button>
                         <input
                           aria-label={'File suffix for export size ' + (index + 1).toString()}
-                          className="focus-ring h-6 min-w-0 rounded border border-border bg-input px-1.5 font-mono text-[10px] text-secondary placeholder:text-muted"
+                          className="focus-ring h-6 min-w-0 rounded border border-border bg-input px-1.5 font-mono text-[10px] text-secondary placeholder:text-muted disabled:cursor-not-allowed disabled:opacity-40"
+                          disabled={deepColor}
                           maxLength={32}
                           onChange={(event) => {
                             const suffix = event.currentTarget.value.slice(0, 32);
@@ -1046,11 +1094,11 @@ export function ExportDialog({
                             )));
                           }}
                           placeholder={suggestedExportSuffix(target.scale)}
-                          value={sizeTargets[index]?.suffix ?? ''}
+                          value={effectiveSizeTargets[index]?.suffix ?? ''}
                         />
-                        <Tooltip content={sizeTargets.length === 1 ? 'Keep at least one export size' : 'Remove this export size'} side="left">
+                        <Tooltip content={deepColor ? '16-bit TIFF locks the size queue' : sizeTargets.length === 1 ? 'Keep at least one export size' : 'Remove this export size'} side="left">
                           <IconButton
-                            disabled={sizeTargets.length === 1}
+                            disabled={deepColor || sizeTargets.length === 1}
                             label={'Remove export size ' + (index + 1).toString()}
                             onClick={() => deleteSizeTarget(index)}
                             size="sm"

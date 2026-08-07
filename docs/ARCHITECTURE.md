@@ -116,6 +116,11 @@ fingerprint/description are retained in the native project under `profiles/sourc
 explicit sRGB defaults. This is an honest normalized-sRGB import and metadata boundary, not a claim that arbitrary
 working-space transforms or profile-preserving PSD conversion are already implemented.
 
+On the way out, every raster export is tagged truthfully as sRGB: TIFF and PDF embed the generated sRGB profile,
+and the 16-bit TIFF deep path reads the composite back through the same sRGB-encoding shader into a float target
+before quantizing to Uint16 — the retained source profile is provenance and is never embedded in a raster export.
+The full output policy is [ADR 0017](./adr/0017-color-managed-output.md).
+
 ## State And Commands
 
 src/state/editorStore.ts is the central Zustand store. It owns:
