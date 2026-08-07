@@ -1,7 +1,5 @@
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 
-import { encodeBmp } from './bmp';
-import { encodeTiff } from './tiff';
 import type { ExportMetadata, NormalizedExportMetadata } from './metadata';
 import { normalizeImageDpi } from './resolution';
 
@@ -203,6 +201,9 @@ async function encodeTiffExport(
   metadata: NormalizedExportMetadata | null,
   resolution: number | undefined,
 ): Promise<Uint8Array> {
+  // Loaded on demand so the TIFF writer stays out of the preloaded boot set
+  // (IMP19 Lane F; the `./pdf` pattern below).
+  const { encodeTiff } = await import('./tiff');
   const colorProfile = await exportColorProfile();
 
   if (!metadata) {
@@ -310,7 +311,7 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
       data: new Uint8Array(sourceData),
     };
     const bytes = options.format === 'bmp'
-      ? encodeBmp(writerPixels, { resolution: options.resolution })
+      ? (await import('./bmp')).encodeBmp(writerPixels, { resolution: options.resolution })
       : await encodeTiffExport(writerPixels, metadata, options.resolution);
     return new Blob([uint8ArrayToArrayBuffer(bytes)], { type: mimeType });
   }
@@ -336,7 +337,7 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
     // scaled through a canvas so we hand the writer the final target buffer.
     const writerPixels = rasterizeScaledRgba8(imageData, targetWidth, targetHeight, alpha);
     const bytes = options.format === 'bmp'
-      ? encodeBmp(writerPixels, { resolution: options.resolution })
+      ? (await import('./bmp')).encodeBmp(writerPixels, { resolution: options.resolution })
       : await encodeTiffExport(writerPixels, metadata, options.resolution);
     return new Blob([uint8ArrayToArrayBuffer(bytes)], { type: mimeType });
   }
