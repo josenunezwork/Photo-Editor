@@ -29,7 +29,9 @@ automation, scopes, and navigator controls.
 <sub>Layer-scope PNG · transparent 476 × 152 crop · click for full resolution</sub>
 
 **File > Export for Web** opens the live export workspace. This example uses **Layer** scope, so the 1600 × 1000
-document becomes a transparent 476 × 152 output cropped to the editable text layer.
+document becomes a transparent 476 × 152 output cropped to the editable text layer. For TIFF output the workspace
+also offers a **Bit depth** choice: 16-bit deep color is available when the editor runs on the float compositing
+pipeline, and it exports at the native document size.
 
 ## Essentials And Pro Workspaces
 
@@ -1677,6 +1679,10 @@ Use Export for flattened output formats:
 - PNG for lossless transparency.
 - JPEG for smaller photographic output with a matte.
 - WebP for modern compressed output.
+- TIFF for print handoff — 8-bit, or 16-bit deep color on devices with the float compositing
+  pipeline. Both embed the generated sRGB profile and follow the
+  [color-managed output policy](adr/0017-color-managed-output.md); 16-bit exports at the
+  native document size.
 
 Use Quick Export PNG when you want the fastest flattened PNG output.
 

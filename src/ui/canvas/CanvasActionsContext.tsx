@@ -76,6 +76,12 @@ export interface NewDocumentRequest {
 /** Human-authored export content; intentionally absent from AutomationCanvasActions. */
 export interface InteractiveExportRequest extends ExportRequest {
   metadata?: ExportMetadata;
+  /**
+   * Output bit depth (ADR 0017). 16 is honored for TIFF at native scale on a
+   * float-capable engine only; human-only — the automation `ExportRequest`
+   * deliberately stays 8-bit.
+   */
+  bitDepth?: 8 | 16;
 }
 
 /**
@@ -175,6 +181,8 @@ export interface CanvasActions extends AutomationCanvasActions {
   exportPhotoshop: (fileName?: string) => Promise<void>;
   exportComposite: (request: ExportRequest) => Promise<void>;
   exportCompositeWithMetadata: (request: InteractiveExportRequest) => Promise<void>;
+  /** True when the engine can produce the 16-bit deep-color export (ADR 0017). */
+  deepColorExportAvailable: () => boolean;
   prepareReviewedExport: (request: ReviewedExportPreparationRequest) => Promise<PreparedReviewedExport | null>;
   downloadPreparedExport: (handle: string, beforeDownload?: () => Promise<void>) => Promise<ReviewedExportDownloadResult>;
   discardPreparedExport: (handle: string) => void;
