@@ -61,6 +61,38 @@ export function checkedRgba8BufferByteLength(width: number, height: number, labe
   return bytes;
 }
 
+/**
+ * Deep-color (16-bit) sibling of {@link checkedRgba8BufferByteLength}: the same
+ * dimension caps at 8 bytes per pixel, so any document that passes the 8-bit
+ * guard passes this one with exactly double the byte ceiling. Returns the
+ * byte length of the RGBA16 buffer (`Uint16Array` value count × 2).
+ */
+export const MAX_RGBA16_BUFFER_BYTES = 2 * MAX_RGBA8_BUFFER_BYTES;
+const RGBA16_BYTES_PER_PIXEL = 8;
+
+export function checkedRgba16BufferByteLength(width: number, height: number, label = 'Image'): number {
+  validateImageDataDimensions(width, height, label);
+
+  const bytes = width * height * RGBA16_BYTES_PER_PIXEL;
+
+  if (!Number.isSafeInteger(bytes) || bytes > MAX_RGBA16_BUFFER_BYTES) {
+    throw new Error(
+      label
+        + ' dimensions ('
+        + width
+        + 'x'
+        + height
+        + ') require '
+        + formatBytes(bytes)
+        + ' of 16-bit RGBA memory. Maximum supported is '
+        + formatBytes(MAX_RGBA16_BUFFER_BYTES)
+        + '.',
+    );
+  }
+
+  return bytes;
+}
+
 export function formatBytes(bytes: number): string {
   if (bytes >= 1024 * 1024 * 1024) {
     return (bytes / (1024 * 1024 * 1024)).toFixed(1) + 'GB';

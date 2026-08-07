@@ -17,7 +17,7 @@ import {
 } from '@/lib/perfStats';
 
 import { getBlendModeDefinition } from './blendModes';
-import { CompositorReadback, type ReadbackPixels } from './CompositorReadback';
+import { CompositorReadback, type ReadbackPixels, type ReadbackPixels16 } from './CompositorReadback';
 import { LayerStyleRenderer } from './LayerStyleRenderer';
 import { passThroughGroupEligibility, passThroughGroupIsolationReasons } from './groupCompositing';
 import { histogramFromPixels, paintBlendModeIndex } from './histogram';
@@ -38,7 +38,7 @@ import { OpExecutor, type SelectionClip } from './ops/executor';
 import { blendModeGLSL } from './shaders/blend';
 import { colorManagementGLSL, fullscreenVertexShader, utilityGLSL } from './shaders/common';
 
-export type { ReadbackPixels } from './CompositorReadback';
+export type { ReadbackPixels, ReadbackPixels16 } from './CompositorReadback';
 
 const convertFragmentShader = `#version 300 es
 precision highp float;
@@ -1626,6 +1626,22 @@ export class Compositor {
   readCompositePixelsSrgb(document: Document): ReadbackPixels {
     const composite = this.composite(document);
     return this.readTextureSrgb(composite.texture, document.width, document.height, false);
+  }
+
+  /**
+   * True when this engine can render and read back a float composite
+   * (`EXT_color_buffer_float`), i.e. when the 16-bit export path is available
+   * (ADR 0017). On the RGBA8 fallback engine callers must disable deep-color
+   * options with a reason instead of silently degrading.
+   */
+  deepColorReadbackSupported(): boolean {
+    return this.caps.colorBufferFloat;
+  }
+
+  /** Deep-color sibling of {@link readCompositePixelsSrgb} (ADR 0017). */
+  readCompositePixelsSrgb16(document: Document): ReadbackPixels16 {
+    const composite = this.composite(document);
+    return this.readback.readTextureSrgb16(composite.texture, document.width, document.height);
   }
 
   /**

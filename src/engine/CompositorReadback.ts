@@ -1,4 +1,4 @@
-import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
+import { checkedRgba16BufferByteLength, checkedRgba8BufferByteLength } from '@/lib/dimensions';
 
 import { Framebuffer } from './gl/framebuffer';
 import { Program } from './gl/program';
@@ -10,6 +10,13 @@ export interface ReadbackPixels {
   width: number;
   height: number;
   data: Uint8Array;
+}
+
+/** Deep-color readback: sRGB-encoded 16-bit RGBA (IMP19 Lane B, ADR 0017). */
+export interface ReadbackPixels16 {
+  width: number;
+  height: number;
+  data: Uint16Array;
 }
 
 const thumbnailFragmentShader = `#version 300 es
@@ -57,6 +64,52 @@ export class CompositorReadback {
         this.renderThumbnail(texture, maskOnly);
         this.gl.readPixels(0, 0, width, height, this.gl.RGBA, this.gl.UNSIGNED_BYTE, data);
         this.assertNoGlError('during texture readback');
+      } finally {
+        target.destroy();
+      }
+    });
+    return { width, height, data };
+  }
+
+  /**
+   * Deep-color sibling of {@link readTextureSrgb} (ADR 0017). The same
+   * sRGB-encoding thumbnail shader renders into a float (RGBA16F) target, and
+   * the result is read back with `readPixels(RGBA, FLOAT)` a band at a time
+   * into one reused scratch buffer, then quantized to Uint16
+   * (`round(clamp01(v) × 65535)`, alpha treated identically — alpha is never
+   * gamma-encoded). Requires a float-renderable context
+   * (`EXT_color_buffer_float`); callers gate on the compositor caps, and this
+   * method throws rather than degrade if the float target cannot be built.
+   */
+  readTextureSrgb16(texture: Texture, width: number, height: number): ReadbackPixels16 {
+    const byteLength = checkedRgba16BufferByteLength(width, height, 'Deep readback image');
+    const data = new Uint16Array(byteLength / 2);
+    const bandRows = deepReadbackBandRows(width);
+    const scratch = new Float32Array(bandRows * width * 4);
+    this.withGlState(() => {
+      this.assertNoGlError('before deep texture readback');
+      this.gl.disable(this.gl.SCISSOR_TEST);
+      let target: Framebuffer;
+      try {
+        target = Framebuffer.create(this.gl, {
+          width, height, internalFormat: this.gl.RGBA16F, format: this.gl.RGBA,
+          type: this.gl.HALF_FLOAT, filter: this.gl.NEAREST, wrap: this.gl.CLAMP_TO_EDGE,
+        });
+      } catch (error) {
+        throw new Error(
+          '16-bit readback needs a float-renderable framebuffer, which this WebGL2 context refused'
+            + (error instanceof Error ? ' (' + error.message + ').' : '.'),
+        );
+      }
+      try {
+        target.bind();
+        this.renderThumbnail(texture, false);
+        for (let y = 0; y < height; y += bandRows) {
+          const bandHeight = Math.min(bandRows, height - y);
+          this.gl.readPixels(0, y, width, bandHeight, this.gl.RGBA, this.gl.FLOAT, scratch);
+          quantizeFloatRgbaToU16(scratch, bandHeight * width * 4, data, y * width * 4);
+        }
+        this.assertNoGlError('during deep texture readback');
       } finally {
         target.destroy();
       }
@@ -121,5 +174,59 @@ export class CompositorReadback {
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texture0);
       gl.activeTexture(activeTexture); gl.bindTexture(gl.TEXTURE_2D, activeTextureBinding);
     }
+  }
+}
+
+/**
+ * Pure helpers for the deep-color readback (ADR 0017). GL-free on purpose so
+ * the quantizer and band mathematics are unit-testable in the Node lanes; the
+ * GPU half above is exercised only in a real browser context.
+ */
+
+/** Band scratch ceiling for {@link CompositorReadback.readTextureSrgb16}: 32 MB of Float32 RGBA. */
+export const DEEP_READBACK_BAND_SCRATCH_BYTES = 32 * 1024 * 1024;
+
+const FLOAT32_RGBA_ROW_BYTES_PER_PIXEL = 16;
+
+/**
+ * Rows per `readPixels` band so one reused `Float32Array` scratch stays at or
+ * under `maxBandBytes`. Always at least one row: a single row wider than the
+ * cap is read whole rather than split (readPixels has no sub-row granularity),
+ * which at the 16,384 px dimension cap is ~256 KB — far inside the ceiling.
+ */
+export function deepReadbackBandRows(width: number, maxBandBytes = DEEP_READBACK_BAND_SCRATCH_BYTES): number {
+  if (!Number.isInteger(width) || width < 1) {
+    throw new Error('Deep readback band width must be a positive integer.');
+  }
+
+  return Math.max(1, Math.floor(maxBandBytes / (width * FLOAT32_RGBA_ROW_BYTES_PER_PIXEL)));
+}
+
+/** `round(clamp01(v) × 65535)` — the only float→u16 step in the deep path (no transfer math). */
+export function quantizeUnitFloatToU16(value: number): number {
+  const clamped = value <= 0 ? 0 : value >= 1 ? 1 : value;
+  return Math.round(clamped * 65535);
+}
+
+/**
+ * Quantize `valueCount` leading values of `source` into `target` starting at
+ * `targetOffset`. Color and alpha channels are treated identically (alpha is
+ * never gamma-encoded; the shader already applied `linear_to_srgb` to RGB).
+ * Hot path: no allocation, plain indexed loop.
+ */
+export function quantizeFloatRgbaToU16(
+  source: Float32Array,
+  valueCount: number,
+  target: Uint16Array,
+  targetOffset: number,
+): void {
+  if (valueCount > source.length || targetOffset + valueCount > target.length) {
+    throw new Error('Deep readback quantization range exceeds its buffers.');
+  }
+
+  for (let index = 0; index < valueCount; index += 1) {
+    const value = source[index] ?? 0;
+    const clamped = value <= 0 ? 0 : value >= 1 ? 1 : value;
+    target[targetOffset + index] = Math.round(clamped * 65535);
   }
 }
