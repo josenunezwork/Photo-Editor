@@ -4,22 +4,44 @@
     {
       "name": "dev",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev"],
+      "runtimeArgs": [
+        "run",
+        "dev"
+      ],
       "port": 5173,
       "autoPort": true
     },
     {
       "name": "agent",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "automation:agent-companion"],
+      "runtimeArgs": [
+        "run",
+        "automation:agent-companion"
+      ],
       "port": 5173,
       "autoPort": true
     },
     {
       "name": "preview",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "preview"],
+      "runtimeArgs": [
+        "run",
+        "preview"
+      ],
       "port": 4173,
+      "autoPort": true
+    },
+    {
+      "name": "dev-mcp",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "GIMPSHOP_LOCAL_AI=1",
+        "GIMPSHOP_MCP=1",
+        "npm",
+        "run",
+        "dev"
+      ],
+      "port": 5173,
       "autoPort": true
     }
   ]
