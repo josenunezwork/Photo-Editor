@@ -11,6 +11,7 @@ import {
 import { createQuickMaskSlice, type QuickMaskSlice } from './slices/quickMaskSlice';
 import { createColorSamplerSlice, type ColorSamplerSlice } from './slices/colorSamplerSlice';
 import { createRecentFilesSlice, type RecentFilesSlice } from './slices/recentFilesSlice';
+import { createGuideSlice, type GuideSlice } from './slices/guideSlice';
 
 import { autoColorMap, autoContrastMap, autoLevelsMap, autoWhiteBalanceGains } from '@/lib/autoEnhance';
 import { bumpResizedCanvasDocumentV1 } from '@/lib/automation/agent/agentRecipeDocumentBuilders';
@@ -38,7 +39,7 @@ import {
   isTransientRenderRevision,
   nextTransientRenderRevision,
 } from '@/lib/layerBlendPreview';
-import { flipGuides, normalizeGuidePosition, rotateGuides90 } from '@/lib/guides';
+import { flipGuides, rotateGuides90 } from '@/lib/guides';
 import { LAYER_STYLE_LABELS } from '@/lib/layerStyleMeta';
 import {
   DEFAULT_ACTIVE_ESSENTIAL_PANEL,
@@ -56,7 +57,6 @@ import {
   type PanelDockPanelId,
 } from '@/lib/panelDock';
 import type { AdjustmentNode, AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
-import type { Guide, GuideOrientation } from '@/model/Guide';
 import {
   bumpRevision,
   createBlankDocument,
@@ -1638,7 +1638,7 @@ class CleanupAggregateError extends Error {
   }
 }
 
-interface EditorState extends AlphaSelectionSlice, BrushTipLibrarySlice, ColorSamplerSlice, QuickMaskSlice, RecentFilesSlice, SavedSelectionSlice {
+interface EditorState extends AlphaSelectionSlice, BrushTipLibrarySlice, ColorSamplerSlice, GuideSlice, QuickMaskSlice, RecentFilesSlice, SavedSelectionSlice {
   /**
    * True while an automation variant owns a disposable document/history branch.
    * The app shell uses this as a global UI mutation lease: automation may keep
@@ -1808,10 +1808,6 @@ interface EditorState extends AlphaSelectionSlice, BrushTipLibrarySlice, ColorSa
   markDocumentSaved: (projectName?: string | null) => void;
   newDocument: (width: number, height: number, fill: NewDocumentFill) => void;
   resizeCanvas: (width: number, height: number, anchor?: CanvasAnchor, options?: DocumentMutationOptions) => void;
-  addGuide: (orientation: GuideOrientation, position: number) => string | null;
-  moveGuide: (guideId: string, position: number) => void;
-  deleteGuide: (guideId: string) => void;
-  clearGuides: () => void;
   setViewport: (viewport: Partial<Viewport>) => void;
   zoomTo: (zoom: number) => void;
   zoomAtPoint: (pointX: number, pointY: number, zoom: number) => void;
@@ -3498,75 +3494,6 @@ export const useEditorStore = create<EditorState>((set, get) => {
       }
 
       runDocumentCommand('Canvas size', (document) => bumpResizedCanvasDocumentV1(document, safeWidth, safeHeight, anchor), undefined, undefined, undefined, undefined, options);
-    },
-    addGuide: (orientation, position) => {
-      const document = get().document;
-
-      if (!document) {
-        return null;
-      }
-
-      const normalizedPosition = normalizeGuidePosition(orientation, position, document);
-
-      if (normalizedPosition === null) {
-        return null;
-      }
-
-      const existing = document.guides.find((guide) => (
-        guide.orientation === orientation && Math.abs(guide.position - normalizedPosition) < 1e-6
-      ));
-
-      if (existing) {
-        return existing.id;
-      }
-
-      const guide: Guide = {
-        id: createId('guide'),
-        orientation,
-        position: normalizedPosition,
-      };
-      runDocumentCommand('Add ' + orientation + ' guide', (current) => bumpRevision({
-        ...current,
-        guides: [...current.guides, guide],
-      }));
-
-      return guide.id;
-    },
-    moveGuide: (guideId, position) => {
-      runDocumentCommand('Move guide', (document) => {
-        const guide = document.guides.find((candidate) => candidate.id === guideId);
-
-        if (!guide) {
-          return document;
-        }
-
-        const normalizedPosition = normalizeGuidePosition(guide.orientation, position, document);
-
-        if (normalizedPosition === null || Math.abs(guide.position - normalizedPosition) < 1e-6) {
-          return document;
-        }
-
-        return bumpRevision({
-          ...document,
-          guides: document.guides.map((candidate) => (
-            candidate.id === guideId ? { ...candidate, position: normalizedPosition } : candidate
-          )),
-        });
-      });
-    },
-    deleteGuide: (guideId) => {
-      runDocumentCommand('Delete guide', (document) => {
-        const guides = document.guides.filter((guide) => guide.id !== guideId);
-
-        return guides.length === document.guides.length
-          ? document
-          : bumpRevision({ ...document, guides });
-      });
-    },
-    clearGuides: () => {
-      runDocumentCommand('Clear guides', (document) => (
-        document.guides.length === 0 ? document : bumpRevision({ ...document, guides: [] })
-      ));
     },
     setViewport: (viewport) => {
       assertIsolationWorkspaceAllowed();
@@ -5932,7 +5859,10 @@ export const useEditorStore = create<EditorState>((set, get) => {
       get,
       assertWorkspaceMutationAllowed: assertIsolationWorkspaceAllowed,
       colorSamplerContext,
-    }), createRecentFilesSlice({ set }), createSavedSelectionSlice({
+    }), createRecentFilesSlice({ set }), createGuideSlice({
+      get,
+      commitDocumentChange: (label, buildNext) => runDocumentCommand(label, buildNext),
+    }), createSavedSelectionSlice({
       set,
       get,
       createId,
