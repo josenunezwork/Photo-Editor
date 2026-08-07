@@ -1,0 +1,102 @@
+// Reachability-aware manualChunks policy (IMP19 Lane F, F4).
+//
+// The blanket `@radix-ui` → 'radix' / `lucide-react` → 'icons' rules in
+// vite.config.ts force EVERY member of those packages into the two preloaded
+// cache chunks, including members imported only by lazy surfaces (panels, the
+// Slider primitive chunk, automation workspaces). This helper answers the one
+// question the policy needs: is a module linked to an entry module by a chain
+// of STATIC imports? If yes it belongs in the preloaded chunk; if it is only
+// ever reached through a dynamic-import boundary it can live in a `-lazy`
+// sibling chunk that Vite never emits a `<link rel="modulepreload">` for —
+// the bytes leave the boot set without leaving the offline precache.
+//
+// Pure and injectable (the `scripts/sw-build.ts` precedent): no DOM, no I/O,
+// no Rollup import — the caller passes a lookup, so tests drive the walk with
+// hand-built graphs. Rollup's `ModuleInfo` satisfies `ChunkPolicyModuleInfo`
+// structurally, so vite.config.ts passes its `getModuleInfo` straight in.
+
+export interface ChunkPolicyModuleInfo {
+  readonly isEntry: boolean;
+  /** Modules that STATICALLY import this one — the edges the walk follows. */
+  readonly importers: readonly string[];
+  /** Modules that only dynamic-import this one — deliberately NOT traversed. */
+  readonly dynamicImporters: readonly string[];
+}
+
+export type GetChunkPolicyModuleInfo = (id: string) => ChunkPolicyModuleInfo | null;
+
+interface WalkResult {
+  eager: boolean;
+  /**
+   * False when this result leaned on a truncated back-edge of the walk in
+   * progress. A non-definitive `false` is path-dependent and must never be
+   * memoized: with the cycle A ⇄ B where the entry also imports A, walking B
+   * first visits A with B on the path, truncates the B edge, and would cache
+   * a wrong `false` for intermediate nodes. `true` is always definitive — a
+   * found entry chain does not depend on where the walk started.
+   */
+  definitive: boolean;
+}
+
+/**
+ * True when a static-import chain links `id` to an entry module. Cycle-safe
+ * (per-walk path set), memoized via the caller's `cache` (one Map per build),
+ * and fail-safe: an unresolvable module counts as EAGER — the conservative
+ * direction that preserves today's preloaded byte shape rather than silently
+ * unpreloading something the boot path needs.
+ */
+export function isEagerReachable(
+  id: string,
+  getInfo: GetChunkPolicyModuleInfo,
+  cache: Map<string, boolean>,
+): boolean {
+  return walk(id, getInfo, cache, new Set()).eager;
+}
+
+function walk(
+  id: string,
+  getInfo: GetChunkPolicyModuleInfo,
+  cache: Map<string, boolean>,
+  path: Set<string>,
+): WalkResult {
+  const cached = cache.get(id);
+  if (cached !== undefined) {
+    return { eager: cached, definitive: true };
+  }
+  if (path.has(id)) {
+    // Back-edge of the walk in progress: this path cannot decide the module.
+    return { eager: false, definitive: false };
+  }
+
+  path.add(id);
+  try {
+    const info = getInfo(id);
+
+    if (info === null) {
+      // Fail-safe direction (spec constraint 8): unknown counts as eager.
+      cache.set(id, true);
+      return { eager: true, definitive: true };
+    }
+    if (info.isEntry) {
+      cache.set(id, true);
+      return { eager: true, definitive: true };
+    }
+
+    let definitive = true;
+    for (const importer of info.importers) {
+      const result = walk(importer, getInfo, cache, path);
+      if (result.eager) {
+        cache.set(id, true);
+        return { eager: true, definitive: true };
+      }
+      definitive &&= result.definitive;
+    }
+
+    if (definitive) {
+      cache.set(id, false);
+    }
+    return { eager: false, definitive };
+  } finally {
+    path.delete(id);
+  }
+}
