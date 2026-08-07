@@ -11,12 +11,19 @@ import { quadCorners, quadTransform } from '@/lib/layerQuad';
 import {
   createPerfAccumulator,
   pushPerfSample,
+  recordCompositeMode,
   summarizePerf,
   type BenchmarkResult,
   type PerfStats,
 } from '@/lib/perfStats';
 
 import { getBlendModeDefinition } from './blendModes';
+import {
+  planIncrementalComposite,
+  unionDirtyState,
+  type DocDirtyState,
+  type RegionRect,
+} from './compositeDirtyRegion';
 import { CompositorReadback, type ReadbackPixels } from './CompositorReadback';
 import { LayerStyleRenderer } from './LayerStyleRenderer';
 import { passThroughGroupEligibility, passThroughGroupIsolationReasons } from './groupCompositing';
@@ -546,6 +553,14 @@ export class Compositor {
   private comparisonCaptureKey: string | null = null;
   private contentGeneration = 0;
   private backdropGeneration = 0;
+  /**
+   * Union of drawable region edits since the last composite (ADR 0016).
+   * 'full' mirrors invalidate(); null means "nothing pending". Consumed
+   * (nulled) by every composite, full or regional.
+   */
+  private pendingDirty: DocDirtyState | 'full' | null = null;
+  /** True only while compositeRegion() replays under the document-space scissor. */
+  private regionReplayActive = false;
   private readonly sourceRevisions = new Map<string, number>();
   /** Reused column-major upload buffer for the optional per-layer quad homography. */
   private readonly homographyScratch = new Float32Array(9);
@@ -817,8 +832,28 @@ export class Compositor {
       this.cachedWidth === document.width &&
       this.cachedHeight === document.height
     ) {
-      return this.cachedComposite;
+      const pending = this.pendingDirty;
+
+      if (pending === null) {
+        return this.cachedComposite;
+      }
+
+      // A matching cache key with pending region edits is the incremental
+      // seam (ADR 0016): replay only the affected tiles when the pure planner
+      // admits the graph; every bail falls through to the full path below.
+      if (pending !== 'full' && variant === 'full') {
+        const plan = planIncrementalComposite(document, pending.edits);
+
+        if (plan.mode === 'region') {
+          this.pendingDirty = null;
+          this.compositeRegion(document, variant, plan.docRect);
+          recordCompositeMode(this.perf, 'incremental');
+          return this.cachedComposite;
+        }
+      }
     }
+
+    this.pendingDirty = null;
 
     if (!this.accumulatorA || !this.accumulatorB) {
       throw new Error('Composite targets were not initialized.');
@@ -839,8 +874,103 @@ export class Compositor {
     this.cachedVariant = variant;
     this.cachedWidth = document.width;
     this.cachedHeight = document.height;
+    recordCompositeMode(this.perf, 'full');
 
     return read;
+  }
+
+  /**
+   * Scissored replay of the whole layer sequence over one tile-snapped
+   * document rect (ADR 0016 §4). Reuses the existing accumulator ping-pong —
+   * zero new persistent GPU memory: `read` starts as the cached composite, so
+   * out-of-region texels are preserved by the scissor throughout, and the
+   * presented/readback texture stays full-document correct.
+   *
+   * Space discipline: the scissor gates document-space accumulator work only.
+   * `withScissorDisabled` carves out every `applyLayerEffects` call (layer
+   * texture space + the cross-frame layerCache), and `copyTexture` keeps the
+   * scissor only while `regionReplayActive` (its doc-space pool copies are
+   * confined to the replayed rect by design; everywhere else it still
+   * force-disables so history snapshots can never be partial).
+   */
+  private compositeRegion(document: Document, variant: CompositeVariant, docRect: RegionRect): void {
+    const cached = this.cachedComposite;
+    const a = this.accumulatorA;
+    const b = this.accumulatorB;
+
+    if (!cached || !a || !b || (cached !== a && cached !== b)) {
+      throw new Error('Region composite requires initialized accumulator targets.');
+    }
+
+    const other = cached === a ? b : a;
+    // docRect is top-left-origin document space; the GL scissor origin is bottom-left.
+    const scissorY = document.height - (docRect.y + docRect.h);
+
+    try {
+      this.withGlState(() => {
+        this.regionReplayActive = true;
+
+        try {
+          this.gl.enable(this.gl.SCISSOR_TEST);
+          this.gl.scissor(docRect.x, scissorY, docRect.w, docRect.h);
+          let read: Framebuffer = cached;
+          const write: Framebuffer = other;
+          read.bind();
+          this.gl.clearColor(0, 0, 0, 0);
+          this.gl.clear(this.gl.COLOR_BUFFER_BIT);
+
+          const roots = document.layers.filter((layer) => layer.parentId === null);
+          read = this.renderLayerSequence(roots, document, read, write, variant);
+
+          if (read !== cached) {
+            // Odd number of ping-pong swaps: land the replayed rect back in
+            // the cached target. The scissor is still active, so texels
+            // outside docRect keep their previous (still-correct) values.
+            this.copyTextureRegion(read.texture, cached);
+          }
+        } finally {
+          this.regionReplayActive = false;
+        }
+      });
+    } catch (error) {
+      // A failed replay may have left partial region writes in the cached
+      // composite; never serve it — force the next composite to full.
+      this.invalidate();
+      throw error;
+    }
+  }
+
+  /** Scissor-respecting copy draw used only by the region replay's copy-back. */
+  private copyTextureRegion(source: Texture, destination: Framebuffer): void {
+    destination.bind();
+    this.copyProgram.use();
+    source.bind(0);
+    this.copyProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    this.quad.drawFullscreen(this.copyProgram);
+  }
+
+  /**
+   * Runs `operation` with SCISSOR_TEST disabled, restoring it afterwards
+   * (including the throw path). Wraps every `applyLayerEffects` call: effect
+   * passes run in layer texture space and write the cross-frame layerCache,
+   * so they must never be gated by the document-space replay scissor
+   * (ADR 0016 §5 — the cache-poisoning invariant). Outside a replay the
+   * scissor is already disabled and this is a passthrough.
+   */
+  private withScissorDisabled<T>(operation: () => T): T {
+    const gl = this.gl;
+
+    if (!gl.isEnabled(gl.SCISSOR_TEST)) {
+      return operation();
+    }
+
+    gl.disable(gl.SCISSOR_TEST);
+
+    try {
+      return operation();
+    } finally {
+      gl.enable(gl.SCISSOR_TEST);
+    }
   }
 
   /** Set the sRGB backdrop color drawn around the document (theme-aware). */
@@ -909,6 +1039,7 @@ export class Compositor {
     this.cachedRevision = -1;
     this.cachedDocumentId = null;
     this.comparisonCaptureKey = null;
+    this.pendingDirty = 'full';
   }
 
   dispose(): void {
@@ -1408,7 +1539,7 @@ export class Compositor {
         target.destroy();
       }
     });
-    this.bumpLayerSourceRevision(layerId);
+    this.bumpLayerSourceRevisionRegion(layerId, kind, { x: rx, y: ry, w: rw, h: rh });
   }
 
   applyImageToDrawable(
@@ -1541,7 +1672,7 @@ export class Compositor {
         target.destroy();
       }
     });
-    this.bumpLayerSourceRevision(layerId);
+    this.bumpLayerSourceRevisionRegion(layerId, kind, { x: rx, y: ry, w: rw, h: rh });
     return true;
   }
 
@@ -1929,13 +2060,13 @@ export class Compositor {
       this.gl.clear(this.gl.COLOR_BUFFER_BIT);
       const result = this.renderLayerSequence(children, document, groupRead, groupWrite, variant);
       const effectedTexture = variant === 'full'
-        ? this.ops.applyLayerEffects(
+        ? this.withScissorDisabled(() => this.ops.applyLayerEffects(
             group.id,
             result.texture,
             group.effects,
             this.groupEffectSourceKey(document, group),
             this.selectionClip(document, group, true),
-          )
+          ))
         : result.texture;
       return this.drawTextureLayer(base, target, effectedTexture, group, document, true, clipBase);
     } finally {
@@ -2065,13 +2196,13 @@ export class Compositor {
     }
 
     const effectedTexture = variant === 'full'
-      ? this.ops.applyLayerEffects(
+      ? this.withScissorDisabled(() => this.ops.applyLayerEffects(
           layer.id,
           layerTexture,
           layer.effects,
           this.sourceRevisions.get(layer.id) ?? 0,
           this.selectionClip(document, layer, false),
-        )
+        ))
       : layerTexture;
 
     if (variant === 'full' && this.hasActiveStyles(layer)) {
@@ -2242,8 +2373,13 @@ export class Compositor {
     this.withGlState(() => {
       this.assertNoGlError('before texture copy');
       // Copy is a whole-texture primitive. An inherited dirty-rect scissor
-      // must never turn it into a partial history snapshot.
-      this.gl.disable(this.gl.SCISSOR_TEST);
+      // must never turn it into a partial history snapshot. The one exception
+      // is the incremental region replay, whose document-space pool copies
+      // (pass-through groups, clipping-run bases) are deliberately confined to
+      // the replayed rect — see compositeRegion (ADR 0016 §4).
+      if (!this.regionReplayActive) {
+        this.gl.disable(this.gl.SCISSOR_TEST);
+      }
       const target = new Framebuffer(this.gl, destination, false);
       try {
         target.bind();
@@ -2478,6 +2614,9 @@ export class Compositor {
     this.cachedVariant = 'full';
     this.cachedWidth = width;
     this.cachedHeight = height;
+    // Fresh targets carry no valid content — a pending region from the old
+    // targets must never be trusted against them (ADR 0016 bail ladder).
+    this.pendingDirty = null;
   }
 
   /**
@@ -2489,5 +2628,23 @@ export class Compositor {
     this.sourceRevisions.set(layerId, (this.sourceRevisions.get(layerId) ?? 0) + 1);
     this.ops.markLayerStale(layerId);
     this.invalidate();
+  }
+
+  /**
+   * Region-carrying variant of {@link bumpLayerSourceRevision} for the two
+   * scissored drawable seams (ADR 0016 §1). Advances the same revision and
+   * effect-cache staleness bookkeeping and bumps `contentGeneration` (the
+   * comparison capture key reads it), but records the edit's geometry in
+   * `pendingDirty` instead of resetting the whole-frame cache key — that is
+   * what lets `compositeVariant` replay only the affected tiles.
+   */
+  private bumpLayerSourceRevisionRegion(layerId: string, kind: DrawableKind, rect: RegionRect): void {
+    this.sourceRevisions.set(layerId, (this.sourceRevisions.get(layerId) ?? 0) + 1);
+    this.ops.markLayerStale(layerId);
+    this.contentGeneration += 1;
+
+    if (this.pendingDirty !== 'full') {
+      this.pendingDirty = unionDirtyState(this.pendingDirty, { layerId, kind, rect });
+    }
   }
 }
