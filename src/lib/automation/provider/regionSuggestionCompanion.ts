@@ -16,7 +16,6 @@ export const LOCAL_REGION_SUGGESTION_COMPANION_PATH = '/__gimpshop/local-ai/regi
 export const LOCAL_REGION_SUGGESTION_COMPANION_REQUEST_VERSION = 1 as const;
 export const LOCAL_REGION_SUGGESTION_MAX_QUERY_CHARS = 512;
 export const LOCAL_REGION_SUGGESTION_MAX_PREVIEW_BYTES = 1024 * 1024;
-export const LOCAL_REGION_SUGGESTION_MAX_PREVIEW_EDGE = 512;
 const NONCE_META_NAME = 'gimpshop-local-ai-nonce';
 const NONCE_HEADER = 'x-gimpshop-local-ai-nonce';
 const DATA_URL = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/;

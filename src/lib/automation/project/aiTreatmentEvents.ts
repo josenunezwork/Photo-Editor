@@ -61,12 +61,3 @@ export function isAiTreatmentProgressEventDetail(value: unknown): value is AiTre
     && (value.afterDataUrl === undefined || isSafeImageDataUrl(value.afterDataUrl));
 }
 
-export function dispatchAiTreatmentProgress(
-  detail: AiTreatmentProgressEventDetail,
-  windowRef: Pick<Window, 'dispatchEvent'> = window,
-): void {
-  if (!isAiTreatmentProgressEventDetail(detail)) {
-    throw new Error('AI treatment progress must use the version 1 JSON-safe event shape.');
-  }
-  windowRef.dispatchEvent(new CustomEvent(AI_TREATMENT_PROGRESS_EVENT, { detail }));
-}

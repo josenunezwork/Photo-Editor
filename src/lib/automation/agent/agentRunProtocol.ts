@@ -672,7 +672,6 @@ function dealiasedProtocolJson(value: unknown): unknown {
 }
 /** Compatibility export for the Agent Run wire digest contract. */
 export function canonicalStableJson(value: unknown): string { return canonicalCore(dealiasedProtocolJson(value), AUTOMATION_CORE_BUDGETS.agentRunProtocol); }
-export function parseAgentRunJsonV1(text: string): unknown | null { if (typeof text !== 'string' || !encodedWithin(text, MAX_AGENT_JSON_BYTES)) return null; try { const parsed: unknown = JSON.parse(text); canonicalStableJson(parsed); return parsed; } catch { return null; } }
 async function sha256Json(value: unknown): Promise<string> {
   const copy = canonicalStableJson(value);
   const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(copy)));

@@ -220,7 +220,6 @@ export async function fingerprintSpatialCleanupV1(value: unknown): Promise<strin
   if (value === null || typeof value !== 'object' || Array.isArray(value)) fail('fingerprint expected plain object');
   return sha256Text(canonicalStableJson(value, AUTOMATION_CORE_BUDGETS.parser));
 }
-export const fingerprintSpatialCleanupOperationV1 = async (value: unknown): Promise<string> => fingerprintSpatialCleanupV1(parseSpatialCleanupOperationV1(value));
 
 export async function createSpatialCleanupApprovalV1(value: { operation: unknown; reviewedResultDigest: string; approvedAt: string }): Promise<SpatialCleanupApprovalV1> {
   const input = strictObject(value, ['operation', 'reviewedResultDigest', 'approvedAt']);

@@ -445,5 +445,55 @@ and its link sites.
 
 ### Implementation deviations
 
-*(implementer: append dated blockquotes here — what was assumed, what is actually true with
-file:line, what you built instead)*
+> **2026-08-07 — encode.ts carries the deep dispatch (imp19-common.md override).** This spec's
+> File-ownership note said "prefer zero edits" to `encode.ts`; `.codex/imp19-common.md` (which did
+> not exist at authoring) assigns Lane B a "16-bit dispatch" there, landing AFTER Lane F's
+> static→dynamic codec-import flip. Built: one contiguous additive block after
+> `encodePixelsToBlob`'s closing brace (`PixelBuffer16`, `DeepEncodeOptions`,
+> `encodeDeepPixelsToBlob` — the only import site of `tiff16.ts`, via `await import()`), plus a
+> one-line extension of the existing `@/lib/dimensions` import on line 1. F's hunks (the line 3–4
+> static imports and the two codec call sites inside `encodePixelsToBlob`) are untouched, so the
+> graft is order-independent in practice. CanvasView calls the dispatch instead of importing the
+> codec, which keeps the lazy boundary in exactly one file.
+
+> **2026-08-07 — MenuBar footprint shrank to `submitExport` only.** Assumed: edits to
+> `submitExport` (:3490–3514) plus the ExportDialog prop block (:4028–4063). Actually true:
+> `ExportDialog` has been lazy since IMP13 Lane B (`MenuBar.tsx:141`) and the prop block passes
+> `onSubmit={submitExport}` by reference, so widening `submitExport`'s signature (4th `bitDepth`
+> parameter, one `bitDepth,` line in the request literal) carries through with ZERO prop-block
+> edits. No new captured binding; `MenuBar.memoDeps.test.ts` passes unmodified.
+
+> **2026-08-07 — USER_GUIDE.md had no TIFF mention at all.** The spec's ":1675 export-formats
+> passage" is a three-bullet list (PNG/JPEG/WebP) that predates the IMP14 codec additions —
+> grep finds zero TIFF/AVIF/BMP/PDF mentions in the whole guide. Appended a TIFF bullet
+> (bit depth + sRGB tagging + ADR link) rather than extending prose that did not exist, and one
+> sentence in the Export for Web section (:31).
+
+> **2026-08-07 — `scopedExportPixels` tail restructured per the spec's own suggestion.** The
+> isolated-document construction moved verbatim into a local `isolatedActiveLayerDocument`
+> helper shared by both depths ("extract the isolated-doc builder into a small local helper both
+> paths call"); `opaquePixelBounds` widened in place to
+> `{ width; height; data: Uint8Array | Uint16Array }` (the sanctioned "small generic" option —
+> one signature line, body untouched); `cropReadbackPixels16` added as the duplicated u16 crop.
+
+> **2026-08-07 — engine type plumbing beyond "two appended methods".** `Compositor.ts` needed
+> `ReadbackPixels16` added to its existing import (line 20) and type re-export (line 41) —
+> two one-line extensions flagged for the Lane A merge graft; the methods themselves are
+> appended beside `readCompositePixelsSrgb` as specified.
+
+> **2026-08-07 — quantization-formula tests live with the quantizer.** The spec's test list
+> grouped the quantization table under `tiff16.test.ts`; the quantizer lives in
+> `CompositorReadback.ts` (pure exports), so those cases live in
+> `src/engine/CompositorReadback.deepColor.test.ts` beside the band mathematics. `tiff16.test.ts`
+> covers the codec, LE order, PackBits round-trip, guards, matte flatten, and blob-helper
+> profile/metadata parity against the public 8-bit path.
+
+> **2026-08-07 — trivial anchor drift, no consequence.** `checkedRgba8BufferByteLength` ends at
+> `dimensions.ts:62` (spec said :41–63); the ExportDialog matte ToggleGroup spans :837–851
+> (spec said :838–847). `compositeVariant` already exists at `Compositor.ts:808` with variants
+> `'full' | 'effects-bypassed'` — pre-existing, not Lane A drift.
+
+> **2026-08-07 — infra note (tooling, not tree).** The Edit/Write tools' PreToolUse hook timed
+> out repeatedly across two session windows; per the orchestrator's sanctioned workaround the
+> remaining edits were applied as exact-match python3 replacements through Bash (every hunk
+> asserted unique before replace, verified by git diff + scoped vitest + typecheck).

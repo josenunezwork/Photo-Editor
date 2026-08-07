@@ -370,6 +370,7 @@ export const PINNED_EDITOR_COMMANDS: readonly PinnedEditorCommand[] = [
   { group: "Select", id: "editor.select.none", requiresConfirmation: false, requiresInput: false, sideEffect: "reversible-edit", title: "None" },
   { group: "Select", id: "editor.select.save-selection", requiresConfirmation: false, requiresInput: true, sideEffect: "reversible-edit", title: "Save Selection" },
   { group: "Select", id: "editor.select.shrink", requiresConfirmation: false, requiresInput: true, sideEffect: "reversible-edit", title: "Shrink" },
+  { group: "Select", id: "editor.select.toggle-quick-mask", requiresConfirmation: false, requiresInput: false, sideEffect: "reversible-edit", title: "Toggle Quick Mask" },
   { group: "Tool Options", id: "editor.tool-options.picker.sample-3x3", requiresConfirmation: false, requiresInput: false, sideEffect: "view", title: "Color Picker: 3x3 Average" },
   { group: "Tool Options", id: "editor.tool-options.picker.sample-5x5", requiresConfirmation: false, requiresInput: false, sideEffect: "view", title: "Color Picker: 5x5 Average" },
   { group: "Tool Options", id: "editor.tool-options.picker.sample-point", requiresConfirmation: false, requiresInput: false, sideEffect: "view", title: "Color Picker: Point Sample" },

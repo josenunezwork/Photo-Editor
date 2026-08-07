@@ -11,7 +11,6 @@ import type { AgentCheckedLocalInvariantKindV1 } from './agentCheckedLocalInvari
  * capability token, document handle, or permission grant. A caller must still
  * reach a separately-reviewed checked-local execution boundary.
  */
-export const AGENT_CAPABILITY_REGISTRY_V2_VERSION = 'agent-capability-registry-v2' as const;
 
 export type AgentCapabilityRolloutStatusV2 = 'ready' | 'rollout' | 'not-yet';
 export type AgentCapabilityProviderExposureV2 = 'proposal-only' | 'summary-only' | 'none';

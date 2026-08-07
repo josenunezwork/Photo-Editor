@@ -1,6 +1,5 @@
 import { freezeDto, readExactDataRecord } from "./agentAuthorityProfile";
 import { MAX_PROJECT_DIMENSION, MAX_RGBA8_BUFFER_BYTES } from "../../dimensions";
-export const AGENT_OBSERVATION_CONTRACT_V2 = "agent-observation-contract-v2" as const;
 export const MAX_AGENT_OBSERVATION_PROJECT_PIXELS = MAX_RGBA8_BUFFER_BYTES / 4;
 export const MAX_AGENT_OBSERVATION_SAMPLER_VERSION_LENGTH = 96;
 const DIGEST = /^[a-f0-9]{64}$/;

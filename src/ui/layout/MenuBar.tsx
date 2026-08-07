@@ -112,18 +112,6 @@ import { HostedAccountButton } from '@/ui/hosted/HostedAccessGate';
 import { useEditorCommandRegistry } from '@/ui/automation/EditorCommandRegistry';
 import { ConfirmDialog, Dialog, DialogButtons, Dropdown, IconButton, Select, Tooltip, type DropdownItem } from '@/ui/primitives';
 import { DIALOG_SPLIT_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
-import { DocumentSizeDialog } from '@/ui/dialogs/DocumentSizeDialog';
-import { NewLayerDialog } from '@/ui/dialogs/NewLayerDialog';
-import { NewGroupDialog } from '@/ui/dialogs/NewGroupDialog';
-import { DuplicateLayerDialog } from '@/ui/dialogs/DuplicateLayerDialog';
-import { RenameLayerDialog } from '@/ui/dialogs/RenameLayerDialog';
-import { TextLayerDialog } from '@/ui/dialogs/TextLayerDialog';
-import { SizeOnlyDialog } from '@/ui/dialogs/SizeOnlyDialog';
-import { NewGuideDialog } from '@/ui/dialogs/NewGuideDialog';
-import { RecentFilesDialog } from '@/ui/dialogs/RecentFilesDialog';
-import { SelectionAdjustDialog } from '@/ui/dialogs/SelectionAdjustDialog';
-import { ColorRangeDialog } from '@/ui/dialogs/ColorRangeDialog';
-import { SavedSelectionDialog } from '@/ui/dialogs/SavedSelectionDialog';
 import { normalizeLayerOperationIds, useEditorStore, type LayerAlignKind, type LayerAlignTarget, type LayerAnchor, type PanelId } from '@/state/editorStore';
 import type { CanvasAnchor, LayerFill, MaskFill, NewDocumentFill, ToolId } from '@/model/EditorValueTypes';
 import { openProjectHub } from '@/lib/projectHub';
@@ -139,6 +127,38 @@ const LocalAgentRunShortcut = __LOCAL_AGENT_RUNS__
 // its module graph stays out of the entry chunk. Once mounted it stays mounted
 // (Radix keeps close animations and focus return intact that way).
 const ExportDialog = lazy(async () => ({ default: (await import('@/ui/dialogs/ExportDialog')).ExportDialog }));
+
+// IMP19 Lane F — the twelve MenuBar-owned dialogs resolve from one lazy barrel
+// (`menuBarDialogs.ts`), so Rollup emits a single chunk for the group instead
+// of pinning ~55 kB of dialog source into the entry chunk of every cold boot.
+// Like ExportDialog above, the group mounts on first open and then stays
+// mounted; unlike ExportDialog, four open paths flip their open flags inline
+// in the `menus` literal and one dialog (SavedSelectionDialog) is
+// store-driven, so the render gate unions the mount latch with every open
+// flag rather than trusting open callbacks alone.
+const importMenuBarDialogs = () => import('@/ui/dialogs/menuBarDialogs');
+// Warm the dialog chunk once the browser is idle so the first open resolves
+// from cache (AppShell's `prefetchEditorChrome` precedent).
+const prefetchMenuBarDialogs = (): void => {
+  const warm = () => void importMenuBarDialogs().catch(() => undefined);
+  if (typeof window.requestIdleCallback === 'function') {
+    window.requestIdleCallback(warm, { timeout: 2000 });
+  } else {
+    window.setTimeout(warm, 300);
+  }
+};
+const DocumentSizeDialog = lazy(async () => ({ default: (await importMenuBarDialogs()).DocumentSizeDialog }));
+const NewLayerDialog = lazy(async () => ({ default: (await importMenuBarDialogs()).NewLayerDialog }));
+const NewGroupDialog = lazy(async () => ({ default: (await importMenuBarDialogs()).NewGroupDialog }));
+const DuplicateLayerDialog = lazy(async () => ({ default: (await importMenuBarDialogs()).DuplicateLayerDialog }));
+const RenameLayerDialog = lazy(async () => ({ default: (await importMenuBarDialogs()).RenameLayerDialog }));
+const TextLayerDialog = lazy(async () => ({ default: (await importMenuBarDialogs()).TextLayerDialog }));
+const SizeOnlyDialog = lazy(async () => ({ default: (await importMenuBarDialogs()).SizeOnlyDialog }));
+const NewGuideDialog = lazy(async () => ({ default: (await importMenuBarDialogs()).NewGuideDialog }));
+const RecentFilesDialog = lazy(async () => ({ default: (await importMenuBarDialogs()).RecentFilesDialog }));
+const SelectionAdjustDialog = lazy(async () => ({ default: (await importMenuBarDialogs()).SelectionAdjustDialog }));
+const ColorRangeDialog = lazy(async () => ({ default: (await importMenuBarDialogs()).ColorRangeDialog }));
+const SavedSelectionDialog = lazy(async () => ({ default: (await importMenuBarDialogs()).SavedSelectionDialog }));
 
 // The recipe catalog (~105 kB source) is menu-action data, not menu chrome:
 // only the copy/download recipe-pack and LLM-prompt actions read it. Loading
@@ -377,6 +397,7 @@ export function MenuBar() {
   const showGuides = useEditorStore((state) => state.showGuides);
   const snapToGuides = useEditorStore((state) => state.snapToGuides);
   const showPixelGrid = useEditorStore((state) => state.showPixelGrid);
+  const quickMaskActive = useEditorStore((state) => state.quickMaskActive);
   const showPanels = useEditorStore((state) => state.showPanels);
   const narrowWorkspace = useNarrowPanelDockWorkspace();
   const showPerfHud = useEditorStore((state) => state.showPerfHud);
@@ -478,6 +499,9 @@ export function MenuBar() {
   const compareEffectsSplit = useEditorStore((state) => state.compareEffectsSplit);
   const compareEffectsPeek = useEditorStore((state) => state.compareEffectsPeek);
   const toggleCompareEffects = useEditorStore((state) => state.toggleCompareEffects);
+  // SavedSelectionDialog owns its open state in the store; the lazy dialog
+  // group's mount gate must see it open even though no MenuBar callback runs.
+  const savedSelectionDialogMode = useEditorStore((state) => state.savedSelectionDialog);
 
   const [automationPanelCollapsed, setAutomationPanelCollapsed] = useState(loadAutomationPanelCollapsed);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
@@ -488,6 +512,8 @@ export function MenuBar() {
   // Latches on first open so the lazy dialog module only loads on demand, then
   // stays mounted for Radix close animations and focus return.
   const [exportDialogMounted, setExportDialogMounted] = useState(false);
+  // Same latch for the twelve-dialog `menuBarDialogs` group (IMP19 Lane F).
+  const [menuDialogsMounted, setMenuDialogsMounted] = useState(false);
   const [canvasDialogOpen, setCanvasDialogOpen] = useState(false);
   const [scaleDialogOpen, setScaleDialogOpen] = useState(false);
   const [newGuideDialogOpen, setNewGuideDialogOpen] = useState(false);
@@ -560,6 +586,31 @@ export function MenuBar() {
   const [selectionAdjustRadius, setSelectionAdjustRadius] = useState(12);
   const compactCommandPaletteLauncherRef = useRef<HTMLButtonElement>(null);
   const wideCommandPaletteLauncherRef = useRef<HTMLButtonElement>(null);
+
+  // IMP19 Lane F — mount gate for the lazy `menuBarDialogs` group. The union
+  // covers every open path that never runs a MenuBar open callback (the
+  // `menus` literal's inline setters for Open Recent… / Image Size… /
+  // Content-Aware Scale… / Canvas Size… and the store-driven saved-selection
+  // flag); the latch effect then keeps the group mounted after close so Radix
+  // close animations and focus return stay intact (the ExportDialog contract).
+  const menuDialogOpenRequested = newDialogOpen || newLayerDialogOpen || newGroupDialogOpen
+    || duplicateLayerDialogOpen || renameLayerDialogOpen || textLayerDialogOpen
+    || canvasDialogOpen || scaleDialogOpen || casDialogOpen || newGuideDialogOpen
+    || colorRangeDialogOpen || selectionAdjustDialogOpen || recentDialogOpen
+    || savedSelectionDialogMode !== null;
+  const menuDialogsVisible = menuDialogsMounted || menuDialogOpenRequested;
+
+  useEffect(() => {
+    if (menuDialogOpenRequested) {
+      setMenuDialogsMounted(true);
+    }
+  }, [menuDialogOpenRequested]);
+
+  // Warm the dialog chunk once per MenuBar lifetime; the callbacks and the
+  // mount gate never wait on this — it only fills the HTTP/SW cache.
+  useEffect(() => {
+    prefetchMenuBarDialogs();
+  }, []);
 
   useEffect(() => {
     setContextualActionBarPortal(globalThis.document.getElementById(CONTEXTUAL_ACTION_BAR_PORTAL_ID));
@@ -763,7 +814,10 @@ export function MenuBar() {
     setCasAspectRatio(document.height > 0 ? document.width / document.height : 1);
   }, [document]);
 
-  const openNewDialog = useCallback(() => setNewDialogOpen(true), []);
+  const openNewDialog = useCallback(() => {
+    setMenuDialogsMounted(true);
+    setNewDialogOpen(true);
+  }, []);
   const openNewGuideDialog = useCallback(() => {
     const currentDocument = useEditorStore.getState().document;
 
@@ -773,6 +827,7 @@ export function MenuBar() {
 
     setNewGuideOrientation('vertical');
     setNewGuidePosition(Math.round(currentDocument.width / 2));
+    setMenuDialogsMounted(true);
     setNewGuideDialogOpen(true);
   }, []);
   const openExportDialog = useCallback(() => {
@@ -792,6 +847,7 @@ export function MenuBar() {
 
     setNewLayerName(layerNameDraft(currentDocument.layers.map((layer) => layer.name), 'Layer'));
     setNewLayerFill('transparent');
+    setMenuDialogsMounted(true);
     setNewLayerDialogOpen(true);
   }, []);
 
@@ -802,6 +858,7 @@ export function MenuBar() {
     }
 
     setNewGroupName(layerNameDraft(currentDocument.layers.map((layer) => layer.name), 'Group'));
+    setMenuDialogsMounted(true);
     setNewGroupDialogOpen(true);
   }, []);
 
@@ -814,6 +871,7 @@ export function MenuBar() {
     }
 
     setRenameLayerName(layer.name);
+    setMenuDialogsMounted(true);
     setRenameLayerDialogOpen(true);
   }, []);
 
@@ -826,6 +884,7 @@ export function MenuBar() {
     }
 
     setDuplicateLayerName(duplicateLayerNameDraft(currentDocument.layers, layer));
+    setMenuDialogsMounted(true);
     setDuplicateLayerDialogOpen(true);
   }, []);
 
@@ -1028,6 +1087,7 @@ export function MenuBar() {
     setTextLayerLetterSpacing(editorState.toolOptions.textLetterSpacing);
     setTextLayerLineHeight(editorState.toolOptions.textLineHeight);
     setTextLayerColor(editorState.foregroundColor);
+    setMenuDialogsMounted(true);
     setTextLayerDialogOpen(true);
   }, []);
 
@@ -1110,6 +1170,7 @@ export function MenuBar() {
       mode: state.toolOptions.selectionMode,
       threshold: state.toolOptions.wandThreshold,
     });
+    setMenuDialogsMounted(true);
     setColorRangeDialogOpen(true);
   }, []);
 
@@ -1262,6 +1323,7 @@ export function MenuBar() {
 
     setSelectionAdjustKind(kind);
     setSelectionAdjustRadius(selectionAdjustDefaults[kind]);
+    setMenuDialogsMounted(true);
     setSelectionAdjustDialogOpen(true);
   }, []);
 
@@ -3071,6 +3133,18 @@ export function MenuBar() {
               }
             },
           },
+          {
+            label: 'Toggle Quick Mask',
+            // Declared rather than inferred: a toggle's pinned id must never
+            // re-key when its label changes (slug inference happens to produce
+            // exactly this string today).
+            commandId: 'editor.select.toggle-quick-mask',
+            shortcut: SHORTCUTS.quickMask,
+            checked: quickMaskActive,
+            disabled: !hasDocument,
+            disabledReason: 'Open or create a document before toggling the quick mask',
+            onSelect: () => useEditorStore.getState().toggleQuickMask(),
+          },
           { label: '-' },
           // 'reversible-edit' is DECLARED, not inferred: the title inference rule
           // matches /\bsave\b/ and would class these as 'external', which is
@@ -3288,6 +3362,7 @@ export function MenuBar() {
     openExportDialog, openFlattenImageDialog, openMergeDownDialog, openNewDialog, openNewGroupDialog,
     openNewGuideDialog, openNewLayerDialog, openRenameLayerDialog, openResetWorkspaceDialog,
     openSampleTourCommand, openSaveAsDialog, openSelectionAdjustDialog, openTextLayerDialog, pasteSavedPalette,
+    quickMaskActive,
     rasterizeTextLayer, rasterizeVectorLayer, recentColors, redo, redoLabel, resetLayerTransform,
     rotateDocument, rotateLayerByDegrees, sampleTourItems, saveContrastPair, saveLastPickedColor,
     saveRecentColors, savedColors, selectAll, selectNone, selectedLayerIds,
@@ -3491,6 +3566,7 @@ export function MenuBar() {
     targets: ExportDownloadTarget[],
     scope: ExportScope,
     metadata: ExportMetadata | undefined,
+    bitDepth: 8 | 16,
   ) => {
     if (!actions) {
       throw new Error('The canvas export engine is still starting. Try again in a moment.');
@@ -3503,6 +3579,7 @@ export function MenuBar() {
     for (const target of targets) {
       await actions.exportCompositeWithMetadata({
         background,
+        bitDepth,
         fileName: target.fileName,
         format: exportFormat,
         ...(metadata ? { metadata } : {}),
@@ -3745,193 +3822,225 @@ export function MenuBar() {
         </div>
       </header>
 
-      <DocumentSizeDialog
-        actionLabel="Create"
-        fill={fill}
-        height={newHeight}
-        includeDpi
-        onFillChange={setFill}
-        onHeightChange={setNewHeight}
-        onOpenChange={setNewDialogOpen}
-        onSubmit={submitNewDocument}
-        onWidthChange={setNewWidth}
-        open={newDialogOpen}
-        setDpi={setNewDpi}
-        title="New Document"
-        width={newWidth}
-        dpi={newDpi}
-      />
-      <NewLayerDialog
-        documentHeight={document?.height ?? null}
-        documentWidth={document?.width ?? null}
-        fill={newLayerFill}
-        name={newLayerName}
-        onFillChange={setNewLayerFill}
-        onNameChange={setNewLayerName}
-        onOpenChange={setNewLayerDialogOpen}
-        onSubmit={() => {
-          addLayer({ fill: newLayerFill, name: newLayerName });
-          setNewLayerDialogOpen(false);
-        }}
-        open={newLayerDialogOpen}
-      />
-      <NewGroupDialog
-        documentHeight={document?.height ?? null}
-        documentWidth={document?.width ?? null}
-        name={newGroupName}
-        onNameChange={setNewGroupName}
-        onOpenChange={setNewGroupDialogOpen}
-        onSubmit={() => {
-          addGroup({ name: newGroupName });
-          setNewGroupDialogOpen(false);
-        }}
-        open={newGroupDialogOpen}
-      />
-      <DuplicateLayerDialog
-        name={duplicateLayerName}
-        onNameChange={setDuplicateLayerName}
-        onOpenChange={setDuplicateLayerDialogOpen}
-        onSubmit={() => {
-          duplicateActiveLayer({ name: duplicateLayerName }, false);
-          setDuplicateLayerDialogOpen(false);
-        }}
-        open={duplicateLayerDialogOpen}
-        sourceLayer={activeLayer}
-      />
-      <RenameLayerDialog
-        name={renameLayerName}
-        onNameChange={setRenameLayerName}
-        onOpenChange={setRenameLayerDialogOpen}
-        onSubmit={() => {
-          if (activeLayer) {
-            setLayerName(activeLayer.id, renameLayerName);
-          }
+      {/* IMP19 Lane F — the twelve MenuBar dialogs resolve from the lazy
+          `menuBarDialogs` chunk. The group mounts on first open (any open
+          flag, or the store-driven saved-selection mode) and then stays
+          mounted via the `menuDialogsMounted` latch. */}
+      {menuDialogsVisible ? (
+        <Suspense fallback={null}>
+          <DocumentSizeDialog
+            actionLabel="Create"
+            fill={fill}
+            height={newHeight}
+            includeDpi
+            onFillChange={setFill}
+            onHeightChange={setNewHeight}
+            onOpenChange={setNewDialogOpen}
+            onSubmit={submitNewDocument}
+            onWidthChange={setNewWidth}
+            open={newDialogOpen}
+            setDpi={setNewDpi}
+            title="New Document"
+            width={newWidth}
+            dpi={newDpi}
+          />
+          <NewLayerDialog
+            documentHeight={document?.height ?? null}
+            documentWidth={document?.width ?? null}
+            fill={newLayerFill}
+            name={newLayerName}
+            onFillChange={setNewLayerFill}
+            onNameChange={setNewLayerName}
+            onOpenChange={setNewLayerDialogOpen}
+            onSubmit={() => {
+              addLayer({ fill: newLayerFill, name: newLayerName });
+              setNewLayerDialogOpen(false);
+            }}
+            open={newLayerDialogOpen}
+          />
+          <NewGroupDialog
+            documentHeight={document?.height ?? null}
+            documentWidth={document?.width ?? null}
+            name={newGroupName}
+            onNameChange={setNewGroupName}
+            onOpenChange={setNewGroupDialogOpen}
+            onSubmit={() => {
+              addGroup({ name: newGroupName });
+              setNewGroupDialogOpen(false);
+            }}
+            open={newGroupDialogOpen}
+          />
+          <DuplicateLayerDialog
+            name={duplicateLayerName}
+            onNameChange={setDuplicateLayerName}
+            onOpenChange={setDuplicateLayerDialogOpen}
+            onSubmit={() => {
+              duplicateActiveLayer({ name: duplicateLayerName }, false);
+              setDuplicateLayerDialogOpen(false);
+            }}
+            open={duplicateLayerDialogOpen}
+            sourceLayer={activeLayer}
+          />
+          <RenameLayerDialog
+            name={renameLayerName}
+            onNameChange={setRenameLayerName}
+            onOpenChange={setRenameLayerDialogOpen}
+            onSubmit={() => {
+              if (activeLayer) {
+                setLayerName(activeLayer.id, renameLayerName);
+              }
 
-          setRenameLayerDialogOpen(false);
-        }}
-        open={renameLayerDialogOpen}
-        sourceLayer={activeLayer}
-      />
-      <TextLayerDialog
-        align={textLayerAlign}
-        bold={textLayerBold}
-        color={textLayerColor}
-        content={textLayerContent}
-        fontFamily={textLayerFontFamily}
-        fontSize={textLayerFontSize}
-        italic={textLayerItalic}
-        letterSpacing={textLayerLetterSpacing}
-        lineHeight={textLayerLineHeight}
-        name={textLayerName}
-        onAlignChange={setTextLayerAlign}
-        onBoldChange={setTextLayerBold}
-        onColorChange={setTextLayerColor}
-        onContentChange={setTextLayerContent}
-        onFontFamilyChange={setTextLayerFontFamily}
-        onFontSizeChange={setTextLayerFontSize}
-        onItalicChange={setTextLayerItalic}
-        onLetterSpacingChange={setTextLayerLetterSpacing}
-        onLineHeightChange={setTextLayerLineHeight}
-        onNameChange={setTextLayerName}
-        onOpenChange={setTextLayerDialogOpen}
-        onSubmit={() => {
-          addTextLayer({
-            align: textLayerAlign,
-            bold: textLayerBold,
-            color: textLayerColor,
-            content: textLayerContent,
-            fontFamily: textLayerFontFamily,
-            fontSize: textLayerFontSize,
-            italic: textLayerItalic,
-            letterSpacing: textLayerLetterSpacing,
-            lineHeight: textLayerLineHeight,
-            name: textLayerName,
-          });
-          setTextLayerDialogOpen(false);
-        }}
-        open={textLayerDialogOpen}
-      />
-      <SizeOnlyDialog
-        actionLabel="Apply"
-        anchor={canvasAnchor}
-        height={canvasHeight}
-        onAnchorChange={setCanvasAnchor}
-        onHeightChange={setCanvasHeight}
-        onOpenChange={setCanvasDialogOpen}
-        onSubmit={submitCanvasSize}
-        onWidthChange={setCanvasWidth}
-        open={canvasDialogOpen}
-        sizeHint={canvasSizeHint}
-        summaryLabel="Canvas change"
-        title="Canvas Size"
-        width={canvasWidth}
-      />
-      <SizeOnlyDialog
-        actionLabel="Scale"
-        aspectLocked={scaleAspectLocked}
-        height={scaleHeight}
-        onAspectLockedChange={setScaleAspectLock}
-        onHeightChange={setLinkedScaleHeight}
-        onOpenChange={setScaleDialogOpen}
-        onSubmit={submitScaleImage}
-        onWidthChange={setLinkedScaleWidth}
-        open={scaleDialogOpen}
-        sizeHint={scaleSizeHint}
-        summaryLabel="Scale output"
-        title="Image Size"
-        width={scaleWidth}
-      />
-      <SizeOnlyDialog
-        actionLabel="Scale"
-        aspectLocked={casAspectLocked}
-        height={casHeight}
-        onAspectLockedChange={setCasAspectLock}
-        onHeightChange={setLinkedCasHeight}
-        onOpenChange={setCasDialogOpen}
-        onSubmit={submitContentAwareScale}
-        onWidthChange={setLinkedCasWidth}
-        open={casDialogOpen}
-        sizeHint={casSizeHint}
-        summaryLabel="Carved output"
-        title="Content-Aware Scale"
-        width={casWidth}
-      />
-      <NewGuideDialog
-        documentHeight={document?.height ?? null}
-        documentWidth={document?.width ?? null}
-        onOpenChange={setNewGuideDialogOpen}
-        onOrientationChange={(orientation) => {
-          setNewGuideOrientation(orientation);
-          setNewGuidePosition(Math.round(((orientation === 'vertical' ? document?.width : document?.height) ?? 0) / 2));
-        }}
-        onPositionChange={setNewGuidePosition}
-        onSubmit={submitNewGuide}
-        open={newGuideDialogOpen}
-        orientation={newGuideOrientation}
-        position={newGuidePosition}
-      />
-      <ColorRangeDialog
-        documentHeight={document?.height ?? null}
-        documentWidth={document?.width ?? null}
-        onOpenChange={setColorRangeDialogOpen}
-        onSettingsChange={updateColorRangeSettings}
-        onSubmit={submitColorRange}
-        open={colorRangeDialogOpen}
-        previewBounds={colorRangePreviewBounds}
-        settings={colorRangeSettings}
-      />
-      <SavedSelectionDialog />
-      <SelectionAdjustDialog
-        documentHeight={document?.height ?? null}
-        documentWidth={document?.width ?? null}
-        kind={selectionAdjustKind}
-        onOpenChange={setSelectionAdjustDialogOpen}
-        onRadiusChange={setSelectionAdjustRadius}
-        onSubmit={submitSelectionAdjust}
-        open={selectionAdjustDialogOpen}
-        radius={selectionAdjustRadius}
-        selectionBounds={document?.selection?.bounds ?? null}
-      />
+              setRenameLayerDialogOpen(false);
+            }}
+            open={renameLayerDialogOpen}
+            sourceLayer={activeLayer}
+          />
+          <TextLayerDialog
+            align={textLayerAlign}
+            bold={textLayerBold}
+            color={textLayerColor}
+            content={textLayerContent}
+            fontFamily={textLayerFontFamily}
+            fontSize={textLayerFontSize}
+            italic={textLayerItalic}
+            letterSpacing={textLayerLetterSpacing}
+            lineHeight={textLayerLineHeight}
+            name={textLayerName}
+            onAlignChange={setTextLayerAlign}
+            onBoldChange={setTextLayerBold}
+            onColorChange={setTextLayerColor}
+            onContentChange={setTextLayerContent}
+            onFontFamilyChange={setTextLayerFontFamily}
+            onFontSizeChange={setTextLayerFontSize}
+            onItalicChange={setTextLayerItalic}
+            onLetterSpacingChange={setTextLayerLetterSpacing}
+            onLineHeightChange={setTextLayerLineHeight}
+            onNameChange={setTextLayerName}
+            onOpenChange={setTextLayerDialogOpen}
+            onSubmit={() => {
+              addTextLayer({
+                align: textLayerAlign,
+                bold: textLayerBold,
+                color: textLayerColor,
+                content: textLayerContent,
+                fontFamily: textLayerFontFamily,
+                fontSize: textLayerFontSize,
+                italic: textLayerItalic,
+                letterSpacing: textLayerLetterSpacing,
+                lineHeight: textLayerLineHeight,
+                name: textLayerName,
+              });
+              setTextLayerDialogOpen(false);
+            }}
+            open={textLayerDialogOpen}
+          />
+          <SizeOnlyDialog
+            actionLabel="Apply"
+            anchor={canvasAnchor}
+            height={canvasHeight}
+            onAnchorChange={setCanvasAnchor}
+            onHeightChange={setCanvasHeight}
+            onOpenChange={setCanvasDialogOpen}
+            onSubmit={submitCanvasSize}
+            onWidthChange={setCanvasWidth}
+            open={canvasDialogOpen}
+            sizeHint={canvasSizeHint}
+            summaryLabel="Canvas change"
+            title="Canvas Size"
+            width={canvasWidth}
+          />
+          <SizeOnlyDialog
+            actionLabel="Scale"
+            aspectLocked={scaleAspectLocked}
+            height={scaleHeight}
+            onAspectLockedChange={setScaleAspectLock}
+            onHeightChange={setLinkedScaleHeight}
+            onOpenChange={setScaleDialogOpen}
+            onSubmit={submitScaleImage}
+            onWidthChange={setLinkedScaleWidth}
+            open={scaleDialogOpen}
+            sizeHint={scaleSizeHint}
+            summaryLabel="Scale output"
+            title="Image Size"
+            width={scaleWidth}
+          />
+          <SizeOnlyDialog
+            actionLabel="Scale"
+            aspectLocked={casAspectLocked}
+            height={casHeight}
+            onAspectLockedChange={setCasAspectLock}
+            onHeightChange={setLinkedCasHeight}
+            onOpenChange={setCasDialogOpen}
+            onSubmit={submitContentAwareScale}
+            onWidthChange={setLinkedCasWidth}
+            open={casDialogOpen}
+            sizeHint={casSizeHint}
+            summaryLabel="Carved output"
+            title="Content-Aware Scale"
+            width={casWidth}
+          />
+          <NewGuideDialog
+            documentHeight={document?.height ?? null}
+            documentWidth={document?.width ?? null}
+            onOpenChange={setNewGuideDialogOpen}
+            onOrientationChange={(orientation) => {
+              setNewGuideOrientation(orientation);
+              setNewGuidePosition(Math.round(((orientation === 'vertical' ? document?.width : document?.height) ?? 0) / 2));
+            }}
+            onPositionChange={setNewGuidePosition}
+            onSubmit={submitNewGuide}
+            open={newGuideDialogOpen}
+            orientation={newGuideOrientation}
+            position={newGuidePosition}
+          />
+          <ColorRangeDialog
+            documentHeight={document?.height ?? null}
+            documentWidth={document?.width ?? null}
+            onOpenChange={setColorRangeDialogOpen}
+            onSettingsChange={updateColorRangeSettings}
+            onSubmit={submitColorRange}
+            open={colorRangeDialogOpen}
+            previewBounds={colorRangePreviewBounds}
+            settings={colorRangeSettings}
+          />
+          <SavedSelectionDialog />
+          <SelectionAdjustDialog
+            documentHeight={document?.height ?? null}
+            documentWidth={document?.width ?? null}
+            kind={selectionAdjustKind}
+            onOpenChange={setSelectionAdjustDialogOpen}
+            onRadiusChange={setSelectionAdjustRadius}
+            onSubmit={submitSelectionAdjust}
+            open={selectionAdjustDialogOpen}
+            radius={selectionAdjustRadius}
+            selectionBounds={document?.selection?.bounds ?? null}
+          />
+          <RecentFilesDialog
+            entries={recentFiles}
+            onClear={openClearRecentDialog}
+            onOpenChange={setRecentDialogOpen}
+            onOpenFile={async (file) => {
+              setRecentDialogOpen(false);
+
+              if (!actions) {
+                return;
+              }
+
+              if (!actions.canAddDocumentTab) {
+                actions.showToast('Document tab limit reached — close a tab before opening another.', 'error');
+                return;
+              }
+
+              await actions.openFileByMode(file, 'open');
+            }}
+            onPickFile={() => {
+              setRecentDialogOpen(false);
+              void actions?.openFilePicker();
+            }}
+            open={recentDialogOpen}
+          />
+        </Suspense>
+      ) : null}
       <ConfirmDialog
         body="This permanently removes the undo and redo history for the current document. The current canvas stays unchanged."
         confirmLabel="Clear History"
@@ -4051,30 +4160,6 @@ export function MenuBar() {
           />
         </Suspense>
       ) : null}
-      <RecentFilesDialog
-        entries={recentFiles}
-        onClear={openClearRecentDialog}
-        onOpenChange={setRecentDialogOpen}
-        onOpenFile={async (file) => {
-          setRecentDialogOpen(false);
-
-          if (!actions) {
-            return;
-          }
-
-          if (!actions.canAddDocumentTab) {
-            actions.showToast('Document tab limit reached — close a tab before opening another.', 'error');
-            return;
-          }
-
-          await actions.openFileByMode(file, 'open');
-        }}
-        onPickFile={() => {
-          setRecentDialogOpen(false);
-          void actions?.openFilePicker();
-        }}
-        open={recentDialogOpen}
-      />
       {pendingClearRecent ? (
         <ConfirmDialog
           body={pendingClearRecent.body}

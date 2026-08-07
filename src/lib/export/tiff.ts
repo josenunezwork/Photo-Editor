@@ -41,22 +41,22 @@ const TIFF_MAGIC = 42;
 // Field types (baseline subset).
 const TYPE_BYTE = 1;
 const TYPE_ASCII = 2;
-const TYPE_SHORT = 3;
-const TYPE_LONG = 4;
+export const TYPE_SHORT = 3;
+export const TYPE_LONG = 4;
 /** Two uint32 (numerator, denominator). Always stored outside the IFD entry. */
 const TYPE_RATIONAL = 5;
 /** Opaque bytes whose meaning is defined by the tag, used for the ICC profile. */
 const TYPE_UNDEFINED = 7;
 
 // Compression tag values.
-const COMPRESSION_NONE = 1;
-const COMPRESSION_PACKBITS = 32773;
+export const COMPRESSION_NONE = 1;
+export const COMPRESSION_PACKBITS = 32773;
 
 // PhotometricInterpretation: RGB.
-const PHOTOMETRIC_RGB = 2;
+export const PHOTOMETRIC_RGB = 2;
 
 // ExtraSamples: unassociated (non-premultiplied) alpha.
-const EXTRA_SAMPLE_UNASSOCIATED_ALPHA = 2;
+export const EXTRA_SAMPLE_UNASSOCIATED_ALPHA = 2;
 
 // ResolutionUnit: inch. XResolution/YResolution are then dots per inch.
 const RESOLUTION_UNIT_INCH = 2;
@@ -116,7 +116,7 @@ interface StripData {
   compression: number;
 }
 
-interface TiffTag {
+export interface TiffTag {
   count: number;
   data?: Uint8Array;
   externalOffset?: number;
@@ -141,7 +141,7 @@ function baselineAscii(value: string): Uint8Array | null {
   return terminated;
 }
 
-function metadataTags(metadata: TiffExportMetadata | null | undefined): TiffTag[] {
+export function metadataTags(metadata: TiffExportMetadata | null | undefined): TiffTag[] {
   if (!metadata) {
     return [];
   }
@@ -174,7 +174,7 @@ function rationalBytes(numerator: number, denominator: number): Uint8Array {
  * a conformant reader may rely on, so they are written for every file: without a
  * caller-supplied density they simply spell out the 72 dpi default.
  */
-function resolutionTags(resolution: number | undefined): TiffTag[] {
+export function resolutionTags(resolution: number | undefined): TiffTag[] {
   const dpi = normalizeImageDpi(resolution) ?? DEFAULT_EXPORT_DPI;
   const { denominator, numerator } = imageDpiRational(dpi);
 
@@ -186,7 +186,7 @@ function resolutionTags(resolution: number | undefined): TiffTag[] {
 }
 
 /** InterColorProfile (34675): the exact ICC bytes the caller wants embedded. */
-function colorProfileTags(profile: Uint8Array | null | undefined): TiffTag[] {
+export function colorProfileTags(profile: Uint8Array | null | undefined): TiffTag[] {
   if (!profile || profile.byteLength === 0) {
     return [];
   }
@@ -257,6 +257,17 @@ export function encodeTiff(pixels: PixelBuffer, options: EncodeTiffOptions = {})
     ...metadataTags(options.metadata),
   ].sort((left, right) => left.tag - right.tag);
 
+  return assembleTiff(tags, strip.bytes);
+}
+
+/**
+ * Assemble a complete little-endian baseline TIFF file from a sorted tag list
+ * and the raw strip bytes. Shared verbatim by the 8-bit writer above and the
+ * 16-bit deep-color writer (`tiff16.ts`, ADR 0017): callers pass tags sorted
+ * ascending by id and include a `273` StripOffsets placeholder, which is
+ * patched here once the layout is known.
+ */
+export function assembleTiff(tags: TiffTag[], stripBytes: Uint8Array): Uint8Array {
   // File layout (offsets, little-endian): header, dynamic IFD, external values,
   // two-byte alignment, then one strip containing every row.
   const tagCount = tags.length;
@@ -276,7 +287,7 @@ export function encodeTiff(pixels: PixelBuffer, options: EncodeTiffOptions = {})
     throw new Error('TIFF strip offset tag is unavailable.');
   }
   stripOffsetTag.scalar = stripOffset;
-  const totalSize = stripOffset + strip.bytes.length;
+  const totalSize = stripOffset + stripBytes.length;
 
   const buffer = new ArrayBuffer(totalSize);
   const view = new DataView(buffer);
@@ -315,7 +326,7 @@ export function encodeTiff(pixels: PixelBuffer, options: EncodeTiffOptions = {})
   view.setUint32(entry, 0, true);
 
   // Strip data.
-  bytes.set(strip.bytes, stripOffset);
+  bytes.set(stripBytes, stripOffset);
 
   return bytes;
 }

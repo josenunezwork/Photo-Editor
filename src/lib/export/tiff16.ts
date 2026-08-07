@@ -1,0 +1,209 @@
+import { checkedRgba16BufferByteLength } from '@/lib/dimensions';
+
+import type { PixelBuffer16 } from './encode';
+import type { ExportMetadata } from './metadata';
+import {
+  assembleTiff,
+  colorProfileTags,
+  COMPRESSION_NONE,
+  COMPRESSION_PACKBITS,
+  EXTRA_SAMPLE_UNASSOCIATED_ALPHA,
+  metadataTags,
+  packBitsEncodeRow,
+  PHOTOMETRIC_RGB,
+  resolutionTags,
+  TYPE_LONG,
+  TYPE_SHORT,
+  type EncodeTiffOptions,
+  type TiffCompression,
+  type TiffExportMetadata,
+  type TiffTag,
+} from './tiff';
+
+/**
+ * 16-bit deep-color variant of the baseline TIFF writer (ADR 0017). Same
+ * little-endian single-strip layout and shared IFD machinery as `tiff.ts`,
+ * with BitsPerSample = [16, 16, 16, 16], an explicit SampleFormat (339) of
+ * unsigned integer, and unassociated alpha. Sample bytes are written
+ * little-endian to match the `II` header.
+ *
+ * This module is LAZY by contract: it is reached only through `await import()`
+ * (the deep dispatch in `encode.ts`) and is fenced out of the entry chunk by
+ * an `ENTRY_FORBIDDEN_SOURCE_PREFIXES` entry in
+ * `scripts/check-bundle-budget.ts`.
+ *
+ * PackBits over 16-bit little-endian photographic data rarely finds byte runs
+ * (high/low bytes interleave), so compressed output may exceed the raw strip
+ * by up to 1/128 ≈ 0.8 %. That worst case is accepted for parity with the
+ * 8-bit writer's default; callers can pass `compression: 'none'`.
+ */
+
+const SAMPLES_PER_PIXEL = 4;
+const BITS_PER_SAMPLE_16 = 16;
+/** SampleFormat (339): unsigned integer samples, spelled explicitly per channel. */
+const SAMPLE_FORMAT_UINT = 1;
+const U16_MAX = 65_535;
+
+/** Little-endian SHORT-array tag payload (BitsPerSample / SampleFormat). */
+function shortArrayData(values: readonly number[]): Uint8Array {
+  const bytes = new Uint8Array(values.length * 2);
+  const view = new DataView(bytes.buffer);
+  values.forEach((value, index) => view.setUint16(index * 2, value, true));
+  return bytes;
+}
+
+/** Serialize one row of u16 samples into little-endian bytes, reusing `out`. */
+function writeRowLittleEndian(
+  data: Uint16Array,
+  rowStartValue: number,
+  rowValues: number,
+  out: Uint8Array,
+): void {
+  for (let index = 0; index < rowValues; index += 1) {
+    const value = data[rowStartValue + index] ?? 0;
+    out[index * 2] = value & 0xff;
+    out[index * 2 + 1] = (value >> 8) & 0xff;
+  }
+}
+
+interface Strip16 {
+  bytes: Uint8Array;
+  compression: number;
+}
+
+function buildStrip16(pixels: PixelBuffer16, compression: TiffCompression): Strip16 {
+  const rowValues = pixels.width * SAMPLES_PER_PIXEL;
+  const rowBytes = rowValues * 2;
+  const rowScratch = new Uint8Array(rowBytes);
+
+  if (compression === 'none') {
+    const bytes = new Uint8Array(pixels.height * rowBytes);
+
+    for (let y = 0; y < pixels.height; y += 1) {
+      writeRowLittleEndian(pixels.data, y * rowValues, rowValues, rowScratch);
+      bytes.set(rowScratch, y * rowBytes);
+    }
+
+    return { bytes, compression: COMPRESSION_NONE };
+  }
+
+  // PackBits packing restarts at each row, matching the 8-bit writer.
+  const rows: Uint8Array[] = [];
+  let total = 0;
+
+  for (let y = 0; y < pixels.height; y += 1) {
+    writeRowLittleEndian(pixels.data, y * rowValues, rowValues, rowScratch);
+    const packed = packBitsEncodeRow(rowScratch);
+    rows.push(packed);
+    total += packed.length;
+  }
+
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const row of rows) {
+    bytes.set(row, offset);
+    offset += row.length;
+  }
+
+  return { bytes, compression: COMPRESSION_PACKBITS };
+}
+
+/**
+ * Encode a 16-bit RGBA pixel buffer as a baseline little-endian TIFF file.
+ * The returned bytes form a complete, standalone `.tif` document.
+ */
+export function encodeTiff16(pixels: PixelBuffer16, options: EncodeTiffOptions = {}): Uint8Array {
+  const expectedByteLength = checkedRgba16BufferByteLength(pixels.width, pixels.height, 'TIFF image');
+
+  if (pixels.data.byteLength !== expectedByteLength) {
+    throw new Error('Pixel buffer size does not match TIFF dimensions.');
+  }
+
+  const strip = buildStrip16(pixels, options.compression ?? 'packbits');
+
+  const tags: TiffTag[] = [
+    { count: 1, scalar: pixels.width, tag: 256, type: TYPE_LONG },
+    { count: 1, scalar: pixels.height, tag: 257, type: TYPE_LONG },
+    { count: SAMPLES_PER_PIXEL, data: shortArrayData([BITS_PER_SAMPLE_16, BITS_PER_SAMPLE_16, BITS_PER_SAMPLE_16, BITS_PER_SAMPLE_16]), tag: 258, type: TYPE_SHORT },
+    { count: 1, scalar: strip.compression, tag: 259, type: TYPE_SHORT },
+    { count: 1, scalar: PHOTOMETRIC_RGB, tag: 262, type: TYPE_SHORT },
+    { count: 1, scalar: 0, tag: 273, type: TYPE_LONG },
+    { count: 1, scalar: SAMPLES_PER_PIXEL, tag: 277, type: TYPE_SHORT },
+    { count: 1, scalar: pixels.height, tag: 278, type: TYPE_LONG },
+    { count: 1, scalar: strip.bytes.length, tag: 279, type: TYPE_LONG },
+    { count: 1, scalar: EXTRA_SAMPLE_UNASSOCIATED_ALPHA, tag: 338, type: TYPE_SHORT },
+    { count: SAMPLES_PER_PIXEL, data: shortArrayData([SAMPLE_FORMAT_UINT, SAMPLE_FORMAT_UINT, SAMPLE_FORMAT_UINT, SAMPLE_FORMAT_UINT]), tag: 339, type: TYPE_SHORT },
+    ...resolutionTags(options.resolution),
+    ...colorProfileTags(options.colorProfile),
+    ...metadataTags(options.metadata),
+  ].sort((left, right) => left.tag - right.tag);
+
+  return assembleTiff(tags, strip.bytes);
+}
+
+/**
+ * Flatten unassociated alpha onto an opaque matte in the u16 domain — the same
+ * formula as `encode.ts`'s 8-bit `flattenAlphaForOpaqueFormat`, run on the
+ * already-quantized Uint16 values against a 0/65535-range matte.
+ */
+export function flattenU16AlphaForOpaqueMatte(
+  source: Uint16Array,
+  matte: readonly [number, number, number],
+): Uint16Array {
+  const flattened = new Uint16Array(source.length);
+
+  for (let index = 0; index < source.length; index += 4) {
+    const alpha = (source[index + 3] ?? U16_MAX) / U16_MAX;
+    flattened[index] = Math.round((source[index] ?? 0) * alpha + matte[0] * (1 - alpha));
+    flattened[index + 1] = Math.round((source[index + 1] ?? 0) * alpha + matte[1] * (1 - alpha));
+    flattened[index + 2] = Math.round((source[index + 2] ?? 0) * alpha + matte[2] * (1 - alpha));
+    flattened[index + 3] = U16_MAX;
+  }
+
+  return flattened;
+}
+
+export interface DeepTiffBlobOptions {
+  /** Explicit authoring metadata. Empty fields emit no metadata container. */
+  metadata?: ExportMetadata;
+  /** Authoring density in dots per inch (`Document.dpi`). */
+  resolution?: number;
+}
+
+/** Local copy of `encode.ts`'s helper so this lazy module's runtime graph stays codec-only. */
+function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  const buffer = new ArrayBuffer(bytes.byteLength);
+  new Uint8Array(buffer).set(bytes);
+  return buffer;
+}
+
+/**
+ * Encode a 16-bit TIFF blob with the same profile/metadata behavior as the
+ * 8-bit path (`encode.ts`'s `encodeTiffExport`): the generated sRGB profile is
+ * always embedded (ADR 0017 — sRGB is the only truthful output tag), and
+ * authoring metadata becomes the same baseline ASCII tags plus XMP packet.
+ */
+export async function encodeDeepTiffToBlob(
+  pixels: PixelBuffer16,
+  options: DeepTiffBlobOptions = {},
+): Promise<Blob> {
+  const { srgbIccProfile } = await import('./srgbProfile');
+  const colorProfile = srgbIccProfile();
+
+  let metadata: TiffExportMetadata | null = null;
+
+  if (options.metadata !== undefined) {
+    const metadataModule = await import('./metadata');
+    const normalized = metadataModule.normalizeExportMetadata(options.metadata);
+
+    if (normalized) {
+      metadata = {
+        values: normalized,
+        xmp: new TextEncoder().encode(metadataModule.exportMetadataXmp(normalized)),
+      };
+    }
+  }
+
+  const bytes = encodeTiff16(pixels, { colorProfile, metadata, resolution: options.resolution });
+  return new Blob([toArrayBuffer(bytes)], { type: 'image/tiff' });
+}

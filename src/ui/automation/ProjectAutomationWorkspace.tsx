@@ -30,10 +30,8 @@ import {
   peekAgentLocalRegionHandoffV1,
 } from "@/lib/automation/agent/agentLocalRegionHandoff";
 
-import {
-  AiTreatmentWorkspace,
-  type ProjectAiTreatmentCanaryRequest,
-} from "./AiTreatmentWorkspace";
+import { AiTreatmentWorkspace } from "./AiTreatmentWorkspace";
+import type { ProjectAiTreatmentCanaryRequest } from "./aiTreatmentWorkspaceModel";
 import type { LocalRegionCleanupWorkspaceState } from "./LocalRegionCleanupWorkspace";
 import { FullProjectRequestWorkspace } from "./FullProjectRequestWorkspace";
 import { AutomationCurrentRun } from "./AutomationCurrentRun";

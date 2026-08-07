@@ -9,6 +9,10 @@ export interface PerfAccumulator {
   count: number;
   /** Next write index into the ring buffer. */
   head: number;
+  /** Whole-document recomposites executed (cache hits count as neither mode). */
+  fullComposites: number;
+  /** Tile-scoped region replays executed (ADR 0016 incremental compositing). */
+  incrementalComposites: number;
 }
 
 export interface PerfStats {
@@ -20,6 +24,10 @@ export interface PerfStats {
   maxMs: number;
   /** Throughput implied by the average frame time (1000 / avgMs). */
   fps: number;
+  /** Whole-document recomposites executed since the accumulator was created. */
+  fullComposites: number;
+  /** Tile-scoped region replays executed since the accumulator was created (ADR 0016). */
+  incrementalComposites: number;
 }
 
 export interface BenchmarkResult {
@@ -39,6 +47,8 @@ export function createPerfAccumulator(capacity = 120): PerfAccumulator {
     capacity: safeCapacity,
     count: 0,
     head: 0,
+    fullComposites: 0,
+    incrementalComposites: 0,
   };
 }
 
@@ -52,11 +62,31 @@ export function pushPerfSample(accumulator: PerfAccumulator, ms: number): void {
   accumulator.count += 1;
 }
 
+export type CompositeMode = 'full' | 'incremental';
+
+/** Counts one executed composite by mode. Pure counter; the Compositor feeds it. */
+export function recordCompositeMode(accumulator: PerfAccumulator, mode: CompositeMode): void {
+  if (mode === 'incremental') {
+    accumulator.incrementalComposites += 1;
+  } else {
+    accumulator.fullComposites += 1;
+  }
+}
+
 export function summarizePerf(accumulator: PerfAccumulator): PerfStats {
   const window = Math.min(accumulator.count, accumulator.capacity);
 
   if (window === 0) {
-    return { samples: 0, lastMs: 0, avgMs: 0, minMs: 0, maxMs: 0, fps: 0 };
+    return {
+      samples: 0,
+      lastMs: 0,
+      avgMs: 0,
+      minMs: 0,
+      maxMs: 0,
+      fps: 0,
+      fullComposites: accumulator.fullComposites,
+      incrementalComposites: accumulator.incrementalComposites,
+    };
   }
 
   let sum = 0;
@@ -80,6 +110,8 @@ export function summarizePerf(accumulator: PerfAccumulator): PerfStats {
     minMs: min,
     maxMs: max,
     fps: avg > 0 ? 1000 / avg : 0,
+    fullComposites: accumulator.fullComposites,
+    incrementalComposites: accumulator.incrementalComposites,
   };
 }
 

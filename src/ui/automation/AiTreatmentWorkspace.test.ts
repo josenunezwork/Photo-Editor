@@ -8,7 +8,7 @@ import {
   aiTreatmentTargetListPage,
   aiTreatmentTargetListPageStatus,
   resetAiTreatmentImportInput,
-} from './AiTreatmentWorkspace';
+} from './aiTreatmentWorkspaceModel';
 
 describe('AiTreatmentWorkspace view-model guards', () => {
   it('bounds large target lists and clamps stale pages', () => {

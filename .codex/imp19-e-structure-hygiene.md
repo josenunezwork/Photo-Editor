@@ -340,6 +340,64 @@ deletions per file; confirmation the export-name pin lists match the pre-move fi
 (record dated blockquotes here — `> **DEVIATION (implementation, YYYY-MM-DD): …**` — naming what
 was assumed, what is actually true with file:line, and what you did instead)
 
+> **DEVIATION (implementation, 2026-08-08): P1's purity premise was partially false — 17 prelude
+> declarations stayed in `AiTreatmentWorkspace.tsx`.** The spec assumed `:101-:1704` was entirely
+> pure and that the component consumed only exported names. Actually: (a) three non-exported JSX
+> helpers sit in that range (`portableLookDisclosure` `:1535`, `orderedRecipeSteps` `:1552`,
+> `AiTreatmentPlanningReceiptCard` `:1631`); (b) four exported declarations are .tsx-type-coupled —
+> `aiTreatmentProjectMissionScopeIsFrozen`/`…ScopeForHandoff`/`…HasMaterialChange` reference
+> `ProjectMissionHandoff` from `./ProjectMissionWorkspace` (ScopeForHandoff also calls the runtime
+> value `normalizeProjectMissionGoal` from that .tsx) and `AiTreatmentWorkspaceProps` references
+> `LocalRegionCleanupWorkspaceState` from `./LocalRegionCleanupWorkspace` — Constraint 2 (no .tsx
+> imports in the model) beats completeness, so they stayed; (c) ten non-exported component-only
+> helpers (`ProjectMissionReturnTarget`, `AiTreatmentCompanionState`, `MAX_EXAMPLE_BYTES`,
+> `MAX_PLAN_BYTES`, `EXAMPLE_TYPES`, `scrollAiTreatmentRecoveryTargetIntoView`, `readPreview`,
+> `isImage`, `FRESH_PLAN_GUIDANCE`, `downloadPlan`) stayed private to the component file rather
+> than being minted as new exports. The model received 117 declarations; its export surface is
+> 112 of the 116 pre-move names + 2 promotions (below). The workspace file therefore keeps 4
+> exported prelude declarations + the component — not "the component as the file's sole export".
+
+> **DEVIATION (implementation, 2026-08-08): five private type aliases were promoted to exports.**
+> Types referenced by BOTH moved code and the staying component had to move and become importable:
+> `AiTreatmentPreviewTransferState`, `AiTreatmentGoalBuildingBlockFragment`
+> (aiTreatmentWorkspaceModel); `ProcedureSkillCompanionResponseV1`, `TreatmentHandoffPendingKind`,
+> `TransferState` (fullProjectRequestModel). Adding `export ` is the only in-block text change of
+> the whole move (Constraint 1 allows export plumbing); all five are erased type aliases — zero
+> runtime surface. The pin tests list them separately as PROMOTED_EXPORTS.
+
+> **DEVIATION (implementation, 2026-08-08): FullProject prelude kept 4 declarations.** Two JSX
+> helpers (`actionList` `:633`, `modelActivityPanel` `:687`) and two component-only privates
+> (`ReviewSummaryPendingKind` `:188`, `eligible` `:627`) stayed in
+> `FullProjectRequestWorkspace.tsx`; the model received 63 declarations (60 exported + 3 promoted).
+
+> **DEVIATION (implementation, 2026-08-08): `fullProjectRequestModel` has no
+> `aiTreatmentWorkspaceModel` edge.** The spec permitted that import for
+> `AI_TREATMENT_REMOTE_DATA_DISCLOSURE`, but the symbol is consumed only by the FullProject
+> COMPONENT, so the .tsx now imports it from `./aiTreatmentWorkspaceModel` directly and the model
+> needs no edge. The reverse-direction ban is still pinned by the fullProjectRequestModel test.
+
+> **DEVIATION (implementation, 2026-08-08): `FullProjectRequestWorkspace.skillReuse.test.tsx`
+> needed zero edits.** It imports only the component, which stayed. (Run green regardless.)
+
+> **DEVIATION (implementation, 2026-08-08): E1-B table spans 24 files, not the "19 files" the
+> ownership section counted.** All 28 deletions executed (0 skipped, 3 HOLDs honored); 117 deleted
+> lines, 0 insertions. One cascade: the orphaned `LOCAL_PLANNING_FAILURE_CODES` import specifier
+> was removed from `aiTreatmentCompanion.ts` (#16). No private helper was orphaned (checked alive:
+> `parseV2`, `fingerprintSpatialCleanupV1`, `PYRAMID_KERNEL_SUM`, `isAiTreatmentProgressEventDetail`,
+> `AiTreatmentPortableLookId`, `AutomationProjectTargetExecutionOptions`,
+> `VISION_TASK_SCHEMA_VERSION`). Comment-fate judgment calls: #1's capability-contract comment,
+> #16's family block comment, and #27's Burt & Adelson kernel comment were RETAINED (each still
+> documents surviving code: the registry record types, the deprecated failure-code type alias, and
+> `PYRAMID_KERNEL_SUM` + the inlined kernel at `imagePyramid.ts:90/:112`); #28's compatibility
+> comment was deleted per its explicit caution; #9/#10's shared "Frozen IR vocabulary" comment was
+> deleted with its two consts.
+
+> **INFRA NOTE (2026-08-08):** the harness's Write/Edit tools intermittently failed on a
+> PreToolUse hook timeout across this lane's session windows; file mutations were applied via
+> bash heredoc/perl/python3 with pre-edit content assertions instead. Two session-window resets
+> occurred mid-lane; the worktree survived clean both times. No vite-cache/optimizer contention
+> was observed in any scoped vitest run despite the shared cache.
+
 ---
 
 # E2 — editorStore leaf-slice extraction (SERIAL TAIL — orchestrator executes AFTER the full IMP19 merge train; not part of E1's worktree)
@@ -397,3 +455,44 @@ stay inline — they are the store's essential complexity, not leaves.
 **E2 acceptance:** `npm run typecheck` clean; scoped vitest on new slice tests + the untouched
 `editorStore.test.ts`, `editorStore.vector.test.ts`, `slices.test.ts` files green; zero changes
 to any test assertion; final `editorStore.ts` line count reported against the 6,039 baseline.
+
+## E2 DEVIATIONS (serial-tail execution, 2026-08-07)
+
+> **DEVIATION (E2 execution, 2026-08-07): guides-cluster boundary adapted around Lane C.** The
+> spec's baseline anchors put guides at `:3575-:3644`, contiguous with recent-files. On the merged
+> tree, `newDocument` (with the reset literal carrying Lane D's `quickMaskActive: false` and Lane
+> C's `documentByteAdmissionWarning: null`) and Lane C's byte-admission-guarded `resizeCanvas` sit
+> between the two clusters. Both stayed inline and untouched; the recent-files and guides clusters
+> moved as two non-adjacent blocks. No C/D addition was relocated or reordered by any cluster.
+
+> **DEVIATION (E2 execution, 2026-08-07): cluster 1 needs no `createId` port.** Pin ids come from
+> lib `createPinnedColorSampler`; the slice's ports are set/get + the isolation workspace guard +
+> `colorSamplerContext` (injected because it resolves the store's active layer). The spec's port
+> list guessed `createId`.
+
+> **DEVIATION (E2 execution, 2026-08-07): cluster 5's compare/solo half was already extracted
+> before the spec was written.** `setCompareEffectsEnabled`…`setEffectSoloTarget` implementations
+> live in `workspaceSlice.ts` (verified at the spec-era baseline `2df78bf`); the spec's
+> `:1754-:1758` anchors point at EditorState's re-declaration block, which is workspaceSlice's
+> established typing pattern (EditorState re-declares workspace members rather than extending the
+> slice). Converting that pattern is interface surgery across 40+ members and the
+> PanelId/PanelDockPanelId seam — not a leaf move. Cluster 5 therefore shipped as the
+> layer-thumbnail leaf (state + action + the `LayerThumbnail` type moved; editorStore re-exports
+> the type so `CanvasView`'s import path is unchanged).
+
+> **DEVIATION (E2 execution, 2026-08-07): cluster 6 DECLINED — ports condition fails.** A faithful
+> `vectorSlice` (addShapeLayer/addPathLayer + `insertVectorLayer`) needs seven injected functions:
+> `runDocumentCommand` (full resourceDo/resourceUndo/options form), `layerName`,
+> `parentForNewLayer`, `insertionIndexAboveActive` (all module helpers shared with staying inline
+> actions), `renderVectorLayerPixels` (creator-local closure shared with `updateVectorContent`,
+> which stays), and — because no slice may import editorStore's `LayerResourceBridge` type (every
+> existing slice is editorStore-import-free; selectionSlices' precedent injects GPU ops instead) —
+> `createLayer` + `disposeLayer` bridge ports. Seven > the spec's ~6 ceiling, and the move would
+> split the vector-action family across two files. Recorded as the next round's candidate, per the
+> spec's stated alternative.
+
+> **E2 numbers (2026-08-07):** editorStore.ts 6,121 → 5,811 lines (−310 against the merge-train
+> tree; the spec's 6,039 baseline predates C/D's +82). New slices: colorSamplerSlice 156, recentFilesSlice 37,
+> guideSlice 100, viewportSlice 138, layerThumbnailSlice 29. slices.test.ts 85 → 275 (five new
+> harness describes; zero existing assertions changed). Commits: c431b87, b547e5e, 772708e,
+> 0273770, b5e447c — typecheck green at every one.

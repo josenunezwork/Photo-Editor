@@ -16,7 +16,8 @@ import {
   supportsDirectoryPicker,
   supportsFileSystemAccess,
 } from '@/lib/fsAccess';
-import { decodeBlobToSrgbBitmap, decodeToDocument, decodeToLayer, isSupportedImageFile } from '@/lib/image/open';
+import { decodeBlobToSrgbBitmap, decodeToDocument, decodeToLayer, isSupportedImageFile, probePlacedImageSourceSize } from '@/lib/image/open';
+import { admitDocumentByteGrowth } from '@/lib/documentByteAdmission';
 import { createSampleDocument } from '@/lib/image/sample';
 import { createRasterSourceProvenance } from '@/lib/image/sourceProvenance';
 import { assertDocumentFitsTextureLimit, assertLayerAssetFitsTextureLimit, textureLimitError } from '@/lib/gpuTextureLimits';
@@ -360,6 +361,27 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         id: currentDocument.id,
         revision: currentDocument.revision,
       };
+
+      // Byte admission before decode/upload: probe the fitted source size the
+      // placed layer would retain and refuse before any texture exists. The
+      // refusal throws like the neighbouring place guards, and every caller
+      // surfaces the message as an error toast.
+      const placedSourceSize = await probePlacedImageSourceSize(file, compositor.caps.maxTextureSize);
+      const placeAdmission = admitDocumentByteGrowth({
+        beforeDocument: currentDocument,
+        afterDocument: {
+          ...currentDocument,
+          layers: [
+            ...currentDocument.layers,
+            createRasterLayer({ name: 'Placed image', width: placedSourceSize.width, height: placedSourceSize.height }),
+          ],
+        },
+        historyBytes: useEditorStore.getState().history.estimatedMemoryBytes,
+      });
+
+      if (!placeAdmission.admitted) {
+        throw new Error(placeAdmission.refusal.message);
+      }
 
       const { layer, warning } = await decodeToLayer(
         file,
@@ -827,6 +849,21 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         layers: [layer],
         activeLayerId: layer.id,
       });
+
+      // Byte admission before the first allocation: a New Document starts a
+      // fresh session (no prior document bytes, history resets), so the
+      // after-model is the new document alone.
+      const admission = admitDocumentByteGrowth({
+        beforeDocument: null,
+        afterDocument: nextDocument,
+        historyBytes: 0,
+      });
+
+      if (!admission.admitted) {
+        showToast(admission.refusal.message, 'error');
+        return;
+      }
+
       const fillColor = fill === 'white'
         ? [1, 1, 1, 1] as const
         : fill === 'foreground'

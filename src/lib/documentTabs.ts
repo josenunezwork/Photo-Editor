@@ -62,17 +62,17 @@ export function estimateLayerEffectCacheBytes(document: Document): number {
   return Math.min(bytes, LAYER_EFFECT_CACHE_BUDGET_BYTES);
 }
 
-/** Conservative retained-memory estimate: float16 RGBA source textures, RGBA8
- * masks, float32 CPU selection, the compositor's effected-layer cache units,
- * plus history's tracked GPU snapshots. */
-export function estimateDocumentSessionBytes(session: EditorDocumentSession): number {
-  const document = session.document;
-
-  if (!document) {
-    return 0;
-  }
-
-  let bytes = session.history.estimatedMemoryBytes + estimateLayerEffectCacheBytes(document);
+/**
+ * Document-model-only share of the retained-memory estimate: float16 RGBA
+ * source textures, RGBA8 masks, the float32 CPU selection, and the
+ * compositor's effected-layer cache units. This is the single arithmetic the
+ * tab-capture gate and the byte-admission seam (`src/lib/documentByteAdmission.ts`)
+ * both consume — never fork a parallel formula. Clamps to
+ * `Number.MAX_SAFE_INTEGER` on overflow so callers can treat that value as
+ * not estimable.
+ */
+export function estimateDocumentRetainedBytes(document: Document): number {
+  let bytes = estimateLayerEffectCacheBytes(document);
 
   for (const layer of document.layers) {
     // Raster layers always own a source texture. Group/adjustment layers only
@@ -94,6 +94,21 @@ export function estimateDocumentSessionBytes(session: EditorDocumentSession): nu
   if (document.selection) {
     bytes += document.selection.data.byteLength;
   }
+
+  return Number.isSafeInteger(bytes) ? bytes : Number.MAX_SAFE_INTEGER;
+}
+
+/** Conservative retained-memory estimate: float16 RGBA source textures, RGBA8
+ * masks, float32 CPU selection, the compositor's effected-layer cache units,
+ * plus history's tracked GPU snapshots. */
+export function estimateDocumentSessionBytes(session: EditorDocumentSession): number {
+  const document = session.document;
+
+  if (!document) {
+    return 0;
+  }
+
+  const bytes = session.history.estimatedMemoryBytes + estimateDocumentRetainedBytes(document);
 
   return Number.isSafeInteger(bytes) ? bytes : Number.MAX_SAFE_INTEGER;
 }
@@ -192,7 +207,13 @@ export function formatDocumentTabsMemory(tabs: readonly DocumentTabSession[]): s
   return `${formatBytes(documentTabsMemoryBytes(tabs))} retained`;
 }
 
-function formatBytes(bytes: number): string {
+/**
+ * Byte formatter shared by the tab-capture gate copy and the byte-admission
+ * refusal copy (`src/lib/documentByteAdmission.ts`), so both render sizes
+ * identically. Distinct from `src/lib/dimensions.ts`'s formatter on purpose —
+ * do not swap one for the other.
+ */
+export function formatBytes(bytes: number): string {
   if (bytes < 1024 * 1024) {
     return `${Math.max(0, Math.round(bytes / 1024)).toString()} KB`;
   }

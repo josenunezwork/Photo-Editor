@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { evaluateAgentRunEvidenceLadder, main, parseEvidenceLadderOptions } from './agent-run-evidence-ladder';
 import { createMountedEvidenceArtifactV1 } from './agent-run-mounted-evidence';
+import { cassetteEvidenceFromReplayReportV1 } from './agent-run-evidence-ladder';
+import { createHash } from 'node:crypto';
 function call(name: string, args: Record<string, unknown>) { return { output: [{ arguments: JSON.stringify(args), call_id: 'raw-id-never-retained', name, type: 'function_call' }] }; }
 describe('Agent Run evidence ladder', () => {
   it('is deterministic, product-module evidence with no native or visual credit', async () => { const fetchSpy = vi.fn(() => { throw new Error('network'); }); vi.stubGlobal('fetch', fetchSpy); try { const one = await evaluateAgentRunEvidenceLadder(); const two = await evaluateAgentRunEvidenceLadder(); expect(JSON.stringify(one)).toBe(JSON.stringify(two)); expect(one.status).toBe('completed'); expect(one.results.map(result => result.rung)).toEqual(['R1', 'R2', 'R3', 'R4', 'R5']); expect(one.results.every(result => result.status === 'passed' && result.mutationCount === 0 && result.visualCount === 0 && result.postconditionScore === 0 && result.recoveryScore === 0 && result.providerCalls === 0)).toBe(true); expect(one.results.slice(2).every(result => result.privacyAttestations.includes('native-and-visual-credit-pending-mounted-evidence'))).toBe(true); expect(fetchSpy).not.toHaveBeenCalled(); } finally { vi.unstubAllGlobals(); } });
@@ -50,5 +52,99 @@ describe('Agent Run evidence ladder', () => {
     const lines: string[] = [];
     expect(await main(['--mounted-evidence=a.json', '--unknown'], line => lines.push(line))).toBe(2);
     expect(lines).toEqual([JSON.stringify({ status: 'skipped', classification: 'remote-content-not-explicitly-authorized' })]);
+  });
+
+  it('emits no cassetteEvidence key by default and round-trips a builder block without changing rungs, version, or status', async () => {
+    const fetchSpy = vi.fn(() => { throw new Error('network'); });
+    vi.stubGlobal('fetch', fetchSpy);
+    try {
+      const byDefault = await evaluateAgentRunEvidenceLadder();
+      expect(Object.hasOwn(byDefault, 'cassetteEvidence')).toBe(false);
+      expect(JSON.stringify(byDefault)).not.toContain('cassetteEvidence');
+      const block = cassetteEvidenceFromReplayReportV1({ status: 'passed', classification: 'replay-passed', cassettes: 2, canaries: [{ id: 'agent-run-gemini-canary', exitCode: 0, cassettes: 2, stdout: 'raw-provider-body-never-embedded' }] });
+      const report = await evaluateAgentRunEvidenceLadder({ cassetteEvidence: block });
+      expect(report.cassetteEvidence).toEqual(block);
+      expect(report.version).toBe('agent-run-evidence-ladder-v3');
+      expect(report.results.map(result => result.rung)).toEqual(['R1', 'R2', 'R3', 'R4', 'R5']);
+      expect(report.status).toBe('completed');
+      // A failed replay block composes with, never overwrites, the rung-derived report status.
+      const failedBlock = cassetteEvidenceFromReplayReportV1({ status: 'failed', classification: 'replay-failed', cassettes: 1, canaries: [{ id: 'agent-run-gemini-canary', exitCode: 1, cassettes: 1, stdout: 'miss' }] });
+      const failedReport = await evaluateAgentRunEvidenceLadder({ cassetteEvidence: failedBlock });
+      expect(failedReport.status).toBe('completed');
+      expect(failedReport.cassetteEvidence?.status).toBe('failed');
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it('maps all three replay-runner shapes, digests stdout, and every built block re-parses (builder∘parser closure)', () => {
+    const skipped = cassetteEvidenceFromReplayReportV1({ status: 'skipped', classification: 'cassette-corpus-empty', cassettes: 0 });
+    expect(skipped).toMatchObject({ evidenceClass: 'replayed-recorded-provider-exchange', status: 'skipped', classification: 'cassette-corpus-empty', cassettes: 0, canaries: [] });
+    // The skipped tuple must not claim verification work that never ran.
+    expect(skipped.attestations).toEqual(['no-cassettes-replayed', 'zero-network-at-replay', 'not-live-provider-proof']);
+    expect(skipped.claimExclusions).toContain('live-provider');
+    // The runner reports cassette-corpus-empty with a nonzero corpus count when recordings name no known canary.
+    const unknownOnly = cassetteEvidenceFromReplayReportV1({ status: 'skipped', classification: 'cassette-corpus-empty', cassettes: 3 });
+    expect(unknownOnly.cassettes).toBe(3);
+    const passed = cassetteEvidenceFromReplayReportV1({ status: 'passed', classification: 'replay-passed', cassettes: 2, canaries: [{ id: 'agent-run-gemini-canary', exitCode: 0, cassettes: 2, stdout: 'raw-provider-body-never-embedded' }] });
+    expect(passed.canaries[0]?.stdoutDigest).toBe(createHash('sha256').update('raw-provider-body-never-embedded').digest('hex'));
+    expect(passed.attestations).toEqual(['replayed-recorded-exchange', 'zero-network-at-replay', 'cassette-self-digests-verified', 'not-live-provider-proof']);
+    expect(JSON.stringify(passed)).not.toContain('raw-provider-body-never-embedded');
+    const failed = cassetteEvidenceFromReplayReportV1({ status: 'failed', classification: 'replay-failed', cassettes: 1, canaries: [{ id: 'agent-invariant-gemini-canary', exitCode: 1, cassettes: 1, stdout: '{"classification":"cassette-miss"}' }] });
+    expect(failed).toMatchObject({ status: 'failed', classification: 'replay-failed' });
+    for (const block of [skipped, unknownOnly, passed, failed]) expect(parseEvidenceLadderOptions({ cassetteEvidence: block })).not.toBeNull();
+  });
+
+  it('rejects any cassette block that is not an exact, coherent replayed-recorded self-description', () => {
+    const pass = cassetteEvidenceFromReplayReportV1({ status: 'passed', classification: 'replay-passed', cassettes: 2, canaries: [{ id: 'agent-run-gemini-canary', exitCode: 0, cassettes: 2, stdout: 'ok' }] });
+    const skip = cassetteEvidenceFromReplayReportV1({ status: 'skipped', classification: 'cassette-corpus-empty', cassettes: 0 });
+    const fail = cassetteEvidenceFromReplayReportV1({ status: 'failed', classification: 'replay-failed', cassettes: 1, canaries: [{ id: 'agent-run-gemini-canary', exitCode: 1, cassettes: 1, stdout: 'miss' }] });
+    const parses = (block: unknown) => parseEvidenceLadderOptions({ cassetteEvidence: block });
+    for (const block of [pass, skip, fail]) expect(parses(block)).not.toBeNull();
+    // No upgrade language can travel: evidence class, exclusions, and attestations are exact literals.
+    expect(parses({ ...pass, evidenceClass: 'live-provider-exchange' })).toBeNull();
+    expect(parses({ ...pass, attestations: ['live-provider-verified', 'zero-network-at-replay', 'cassette-self-digests-verified', 'not-live-provider-proof'] })).toBeNull();
+    expect(parses({ ...pass, attestations: [...skip.attestations] })).toBeNull();
+    expect(parses({ ...skip, attestations: [...pass.attestations] })).toBeNull();
+    expect(parses({ ...pass, claimExclusions: pass.claimExclusions.filter(entry => entry !== 'live-provider') })).toBeNull();
+    // Every incoherent status × classification pair refuses.
+    expect(parses({ ...skip, classification: 'replay-passed' })).toBeNull();
+    expect(parses({ ...skip, classification: 'replay-failed' })).toBeNull();
+    expect(parses({ ...pass, classification: 'cassette-corpus-empty' })).toBeNull();
+    expect(parses({ ...pass, classification: 'replay-failed' })).toBeNull();
+    expect(parses({ ...fail, classification: 'cassette-corpus-empty' })).toBeNull();
+    expect(parses({ ...fail, classification: 'replay-passed' })).toBeNull();
+    // Canary outcomes must agree with the claimed status.
+    expect(parses({ ...skip, canaries: [...pass.canaries] })).toBeNull();
+    expect(parses({ ...pass, canaries: [] })).toBeNull();
+    expect(parses({ ...pass, canaries: [{ ...pass.canaries[0]!, exitCode: 1 }] })).toBeNull();
+    expect(parses({ ...fail, canaries: [...pass.canaries] })).toBeNull();
+    // Raw stdout has no field to travel in, and both key sets are exact.
+    expect(parses({ ...pass, canaries: [{ ...pass.canaries[0]!, stdout: 'raw body' }] })).toBeNull();
+    expect(parses({ ...pass, stdout: 'raw body' })).toBeNull();
+    expect(parses({ ...pass, extra: true })).toBeNull();
+    expect(parses((({ attestations: _dropped, ...rest }) => rest)(pass))).toBeNull();
+    // Bounded ids and counts.
+    expect(parses({ ...pass, canaries: [{ ...pass.canaries[0]!, id: 'Not-A-Safe-Segment' }] })).toBeNull();
+    expect(parses({ ...pass, canaries: [{ ...pass.canaries[0]!, id: `x${'y'.repeat(64)}` }] })).toBeNull();
+    expect(parses({ ...pass, canaries: [{ ...pass.canaries[0]!, stdoutDigest: 'not-a-digest' }] })).toBeNull();
+    expect(parses({ ...pass, cassettes: -1 })).toBeNull();
+    expect(parses({ ...pass, cassettes: 10000 })).toBeNull();
+    expect(parses({ ...pass, canaries: [{ ...pass.canaries[0]!, exitCode: 256 }] })).toBeNull();
+    expect(parses({ ...pass, canaries: [{ ...pass.canaries[0]!, exitCode: 0.5 }] })).toBeNull();
+    expect(parses({ ...pass, canaries: [{ ...pass.canaries[0]!, cassettes: 1000 }] })).toBeNull();
+    expect(parses({ ...pass, canaries: Array.from({ length: 9 }, () => ({ ...pass.canaries[0]! })) })).toBeNull();
+  });
+
+  it('snapshots cassette blocks without rereading accessors or Proxy descriptors, and evaluation throws on an invalid block', async () => {
+    const pass = cassetteEvidenceFromReplayReportV1({ status: 'passed', classification: 'replay-passed', cassettes: 1, canaries: [{ id: 'agent-run-gemini-canary', exitCode: 0, cassettes: 1, stdout: 'ok' }] });
+    const accessor = { ...pass };
+    Object.defineProperty(accessor, 'status', { configurable: true, enumerable: true, get: () => 'passed' });
+    expect(parseEvidenceLadderOptions({ cassetteEvidence: accessor })).toBeNull();
+    await expect(evaluateAgentRunEvidenceLadder({ cassetteEvidence: accessor } as never)).rejects.toThrow('options are invalid');
+    const trapped = new Proxy({ ...pass }, { getOwnPropertyDescriptor: () => { throw new Error('caller object was reread'); } });
+    expect(parseEvidenceLadderOptions({ cassetteEvidence: trapped })).toBeNull();
+    const accessorCanaries: unknown[] = [{ ...pass.canaries[0]! }];
+    Object.defineProperty(accessorCanaries, 0, { configurable: true, enumerable: true, get: () => ({ ...pass.canaries[0]! }) });
+    expect(parseEvidenceLadderOptions({ cassetteEvidence: { ...pass, canaries: accessorCanaries } })).toBeNull();
   });
 });
