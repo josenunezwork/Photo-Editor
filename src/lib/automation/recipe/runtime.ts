@@ -853,22 +853,6 @@ export function runAutomationProjectBatchWhileExclusive(
   return runAutomationProjectBatchUnlocked(recipe, documents, runtime, variables, deps, guard, observer, stepObserver, lookPresetSnapshots, options);
 }
 
-/** @internal Run one already-selected project target while a session owns the Web Lock. */
-export function runAutomationProjectTargetWhileExclusive(
-  recipe: AutomationRecipe,
-  document: LibraryDocumentRef,
-  runtime: AutomationRuntime,
-  variables: AutomationRecipeVariables = {},
-  deps: ProjectDocumentMaterializationDeps = {},
-  guard?: AutomationRunGuard,
-  observer?: (completed: AutomationBatchFileCompleted & { documentId: string; title: string }) => Promise<void> | void,
-  stepObserver?: (completed: AutomationBatchStepCompleted & { documentId: string; title: string }) => Promise<void> | void,
-  lookPresetSnapshots?: readonly LookPresetSnapshotV1[],
-  options?: AutomationProjectTargetExecutionOptions,
-): Promise<AutomationProjectBatchRunResult> {
-  return runAutomationProjectBatchUnlocked(recipe, [document], runtime, variables, deps, guard, observer, stepObserver, lookPresetSnapshots, options);
-}
-
 async function runAutomationProjectBatchUnlocked(
   recipe: AutomationRecipe,
   documents: readonly LibraryDocumentRef[],

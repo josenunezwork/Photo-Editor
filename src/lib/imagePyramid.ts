@@ -27,7 +27,6 @@ export interface FloatPlane {
 }
 
 /** Burt & Adelson's separable 5-tap generating kernel, `[1, 4, 6, 4, 1] / 16`. */
-export const PYRAMID_KERNEL = [1, 4, 6, 4, 1] as const;
 const PYRAMID_KERNEL_SUM = 16;
 
 /**
