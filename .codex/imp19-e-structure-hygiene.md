@@ -455,3 +455,44 @@ stay inline — they are the store's essential complexity, not leaves.
 **E2 acceptance:** `npm run typecheck` clean; scoped vitest on new slice tests + the untouched
 `editorStore.test.ts`, `editorStore.vector.test.ts`, `slices.test.ts` files green; zero changes
 to any test assertion; final `editorStore.ts` line count reported against the 6,039 baseline.
+
+## E2 DEVIATIONS (serial-tail execution, 2026-08-07)
+
+> **DEVIATION (E2 execution, 2026-08-07): guides-cluster boundary adapted around Lane C.** The
+> spec's baseline anchors put guides at `:3575-:3644`, contiguous with recent-files. On the merged
+> tree, `newDocument` (with the reset literal carrying Lane D's `quickMaskActive: false` and Lane
+> C's `documentByteAdmissionWarning: null`) and Lane C's byte-admission-guarded `resizeCanvas` sit
+> between the two clusters. Both stayed inline and untouched; the recent-files and guides clusters
+> moved as two non-adjacent blocks. No C/D addition was relocated or reordered by any cluster.
+
+> **DEVIATION (E2 execution, 2026-08-07): cluster 1 needs no `createId` port.** Pin ids come from
+> lib `createPinnedColorSampler`; the slice's ports are set/get + the isolation workspace guard +
+> `colorSamplerContext` (injected because it resolves the store's active layer). The spec's port
+> list guessed `createId`.
+
+> **DEVIATION (E2 execution, 2026-08-07): cluster 5's compare/solo half was already extracted
+> before the spec was written.** `setCompareEffectsEnabled`…`setEffectSoloTarget` implementations
+> live in `workspaceSlice.ts` (verified at the spec-era baseline `2df78bf`); the spec's
+> `:1754-:1758` anchors point at EditorState's re-declaration block, which is workspaceSlice's
+> established typing pattern (EditorState re-declares workspace members rather than extending the
+> slice). Converting that pattern is interface surgery across 40+ members and the
+> PanelId/PanelDockPanelId seam — not a leaf move. Cluster 5 therefore shipped as the
+> layer-thumbnail leaf (state + action + the `LayerThumbnail` type moved; editorStore re-exports
+> the type so `CanvasView`'s import path is unchanged).
+
+> **DEVIATION (E2 execution, 2026-08-07): cluster 6 DECLINED — ports condition fails.** A faithful
+> `vectorSlice` (addShapeLayer/addPathLayer + `insertVectorLayer`) needs seven injected functions:
+> `runDocumentCommand` (full resourceDo/resourceUndo/options form), `layerName`,
+> `parentForNewLayer`, `insertionIndexAboveActive` (all module helpers shared with staying inline
+> actions), `renderVectorLayerPixels` (creator-local closure shared with `updateVectorContent`,
+> which stays), and — because no slice may import editorStore's `LayerResourceBridge` type (every
+> existing slice is editorStore-import-free; selectionSlices' precedent injects GPU ops instead) —
+> `createLayer` + `disposeLayer` bridge ports. Seven > the spec's ~6 ceiling, and the move would
+> split the vector-action family across two files. Recorded as the next round's candidate, per the
+> spec's stated alternative.
+
+> **E2 numbers (2026-08-07):** editorStore.ts 6,121 → 5,811 lines (−310 against the merge-train
+> tree; the spec's 6,039 baseline predates C/D's +82). New slices: colorSamplerSlice 156, recentFilesSlice 37,
+> guideSlice 100, viewportSlice 138, layerThumbnailSlice 29. slices.test.ts 85 → 275 (five new
+> harness describes; zero existing assertions changed). Commits: c431b87, b547e5e, 772708e,
+> 0273770, b5e447c — typecheck green at every one.
