@@ -110,7 +110,7 @@ describe('quick mask store wiring', () => {
     useEditorStore.getState().toggleQuickMask();
     expect(useEditorStore.getState().quickMaskActive).toBe(true);
 
-    useEditorStore.getState().newDocument(4, 4);
+    useEditorStore.getState().newDocument(4, 4, 'transparent');
     expect(useEditorStore.getState().quickMaskActive).toBe(false);
   });
 
