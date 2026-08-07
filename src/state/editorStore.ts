@@ -9,6 +9,7 @@ import {
   type SavedSelectionSlice,
 } from './slices/selectionSlices';
 import { createQuickMaskSlice, type QuickMaskSlice } from './slices/quickMaskSlice';
+import { createColorSamplerSlice, type ColorSamplerSlice } from './slices/colorSamplerSlice';
 
 import { autoColorMap, autoContrastMap, autoLevelsMap, autoWhiteBalanceGains } from '@/lib/autoEnhance';
 import { bumpResizedCanvasDocumentV1 } from '@/lib/automation/agent/agentRecipeDocumentBuilders';
@@ -149,17 +150,7 @@ import {
   savedColorsWithout,
   sortSavedColorsByHue as sortSavedColorsByHueList,
 } from '@/lib/savedColors';
-import {
-  appendPinnedColorSampler,
-  createPinnedColorSampler,
-  loadPinnedColorSamplers,
-  persistPinnedColorSamplers,
-  refreshPinnedColorSampler as refreshPinnedColorSamplerRecord,
-  removePinnedColorSampler,
-  renamePinnedColorSampler as renamePinnedColorSamplerRecord,
-  type ColorSamplerDocumentContext,
-  type PinnedColorSampler,
-} from '@/lib/colorSamplers';
+import type { ColorSamplerDocumentContext } from '@/lib/colorSamplers';
 import { admitDocumentByteGrowth } from '@/lib/documentByteAdmission';
 
 import {
@@ -644,20 +635,6 @@ function colorSamplerContext(
     layerId: layer?.id ?? null,
     layerName: layer?.name ?? null,
   };
-}
-
-function nextPinnedColorSamplerName(records: readonly PinnedColorSampler[]): string {
-  const names = new Set(records.map((record) => record.name));
-
-  for (let index = 1; index <= records.length + 1; index += 1) {
-    const name = `Pinned readout ${index}`;
-
-    if (!names.has(name)) {
-      return name;
-    }
-  }
-
-  return 'Pinned readout';
 }
 
 function recentColorsWith(colors: string[], color: string): string[] {
@@ -1662,7 +1639,7 @@ class CleanupAggregateError extends Error {
   }
 }
 
-interface EditorState extends AlphaSelectionSlice, BrushTipLibrarySlice, QuickMaskSlice, SavedSelectionSlice {
+interface EditorState extends AlphaSelectionSlice, BrushTipLibrarySlice, ColorSamplerSlice, QuickMaskSlice, SavedSelectionSlice {
   /**
    * True while an automation variant owns a disposable document/history branch.
    * The app shell uses this as a global UI mutation lease: automation may keep
@@ -1720,9 +1697,6 @@ interface EditorState extends AlphaSelectionSlice, BrushTipLibrarySlice, QuickMa
   effectDraft: EffectDraft | null;
   selectedEffectId: string | null;
   activeEditTarget: ActiveEditTarget | null;
-  lastPickedColor: PickedColorReadout | null;
-  lastPickedColorContext: ColorSamplerDocumentContext | null;
-  pinnedColorSamplers: PinnedColorSampler[];
   resourceBridge: LayerResourceBridge | null;
   setActiveTool: (tool: ToolId) => void;
   setAppearanceTheme: (theme: ThemeMode) => void;
@@ -1738,12 +1712,6 @@ interface EditorState extends AlphaSelectionSlice, BrushTipLibrarySlice, QuickMa
   clearSavedColors: () => void;
   deleteSavedColor: (color: string) => void;
   sortSavedColorsByHue: () => void;
-  recordPickedColor: (readout: PickedColorReadout) => void;
-  pinLastPickedColor: (name?: string) => string | null;
-  renamePinnedColorSampler: (id: string, name: string) => void;
-  deletePinnedColorSampler: (id: string) => void;
-  clearPinnedColorSamplers: () => void;
-  refreshPinnedColorSampler: (id: string) => boolean;
   swapColors: () => void;
   resetColors: () => void;
   updateToolOptions: (options: Partial<ToolOptionsState>) => void;
@@ -2918,92 +2886,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     effectDraft: null,
     selectedEffectId: null,
     activeEditTarget: null,
-    lastPickedColor: null,
-    lastPickedColorContext: null,
-    pinnedColorSamplers: loadPinnedColorSamplers(),
     resourceBridge: null,
-    recordPickedColor: (readout) => { assertIsolationWorkspaceAllowed(); return set((state) => {
-      const normalized = normalizeHexColor(readout.hex);
-
-      if (!normalized) {
-        return {};
-      }
-
-      const lastPickedColor = { ...readout, hex: normalized };
-
-      return {
-        lastPickedColor,
-        lastPickedColorContext: colorSamplerContext(state.document, lastPickedColor),
-      };
-    }); },
-    pinLastPickedColor: (name) => {
-      const state = get();
-
-      if (!state.lastPickedColor) {
-        return null;
-      }
-
-      const record = createPinnedColorSampler(
-        state.lastPickedColor,
-        state.lastPickedColorContext ?? colorSamplerContext(state.document, state.lastPickedColor),
-        { name: name ?? nextPinnedColorSamplerName(state.pinnedColorSamplers) },
-      );
-
-      if (!record) {
-        return null;
-      }
-
-      const pinnedColorSamplers = appendPinnedColorSampler(state.pinnedColorSamplers, record);
-      persistPinnedColorSamplers(pinnedColorSamplers);
-      set({ pinnedColorSamplers });
-      return record.id;
-    },
-    renamePinnedColorSampler: (id, name) => set((state) => {
-      const existing = state.pinnedColorSamplers.find((record) => record.id === id);
-      const normalizedName = name.trim().slice(0, 80);
-
-      if (!existing || normalizedName.length === 0 || normalizedName === existing.name) {
-        return {};
-      }
-
-      const pinnedColorSamplers = renamePinnedColorSamplerRecord(state.pinnedColorSamplers, id, normalizedName);
-      persistPinnedColorSamplers(pinnedColorSamplers);
-      return { pinnedColorSamplers };
-    }),
-    deletePinnedColorSampler: (id) => set((state) => {
-      if (!state.pinnedColorSamplers.some((record) => record.id === id)) {
-        return {};
-      }
-
-      const pinnedColorSamplers = removePinnedColorSampler(state.pinnedColorSamplers, id);
-      persistPinnedColorSamplers(pinnedColorSamplers);
-      return { pinnedColorSamplers };
-    }),
-    clearPinnedColorSamplers: () => set((state) => {
-      if (state.pinnedColorSamplers.length === 0) {
-        return {};
-      }
-
-      persistPinnedColorSamplers([]);
-      return { pinnedColorSamplers: [] };
-    }),
-    refreshPinnedColorSampler: (id) => {
-      const state = get();
-
-      if (!state.lastPickedColor || !state.pinnedColorSamplers.some((record) => record.id === id)) {
-        return false;
-      }
-
-      const pinnedColorSamplers = refreshPinnedColorSamplerRecord(
-        state.pinnedColorSamplers,
-        id,
-        state.lastPickedColor,
-        state.lastPickedColorContext ?? colorSamplerContext(state.document, state.lastPickedColor),
-      );
-      persistPinnedColorSamplers(pinnedColorSamplers);
-      set({ pinnedColorSamplers });
-      return true;
-    },
     acquireDocumentTransition: () => {
       if (activeDocumentTransition !== null) {
         throw new Error('Another document tab is still loading.');
@@ -6060,7 +5943,12 @@ export const useEditorStore = create<EditorState>((set, get) => {
     },
   };
 
-  return Object.assign(state, createWorkspaceSlice({ set, get, assertWorkspaceMutationAllowed: assertIsolationWorkspaceAllowed }), createBrushTipLibrarySlice({ set, get }), createQuickMaskSlice({ set, get, assertDocumentMutationAllowed }), createSavedSelectionSlice({
+  return Object.assign(state, createWorkspaceSlice({ set, get, assertWorkspaceMutationAllowed: assertIsolationWorkspaceAllowed }), createBrushTipLibrarySlice({ set, get }), createQuickMaskSlice({ set, get, assertDocumentMutationAllowed }), createColorSamplerSlice({
+      set,
+      get,
+      assertWorkspaceMutationAllowed: assertIsolationWorkspaceAllowed,
+      colorSamplerContext,
+    }), createSavedSelectionSlice({
       set,
       get,
       createId,
