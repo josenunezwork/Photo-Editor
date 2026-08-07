@@ -1,0 +1,411 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import { createPerfAccumulator } from '@/lib/perfStats';
+import { createDocument, type Document } from '@/model/Document';
+import { createLayerStyle, createRasterLayer, type Layer } from '@/model/Layer';
+
+import { Compositor } from './Compositor';
+import { Framebuffer } from './gl/framebuffer';
+import type { Texture } from './gl/texture';
+import type { DocDirtyState } from './compositeDirtyRegion';
+
+const c = {
+  ACTIVE_TEXTURE: 0x84e0, COLOR_ATTACHMENT0: 0x8ce0, COLOR_BUFFER_BIT: 0x4000,
+  CURRENT_PROGRAM: 0x8b8d, FRAMEBUFFER: 0x8d40, FRAMEBUFFER_BINDING: 0x8ca6,
+  FRAMEBUFFER_COMPLETE: 0x8cd5, NO_ERROR: 0, RGBA: 0x1908, RGBA16F: 0x881a,
+  RGBA8: 0x8058, SCISSOR_BOX: 0x0c10, SCISSOR_TEST: 0x0c11, TEXTURE0: 0x84c0,
+  TEXTURE_2D: 0x0de1, TEXTURE_BINDING_2D: 0x8069, UNSIGNED_BYTE: 0x1401,
+  VIEWPORT: 0x0ba2,
+} as const;
+
+interface GlEvent {
+  type: 'clear' | 'draw';
+  scissorEnabled: boolean;
+  scissor: number[];
+}
+
+function trackingGl() {
+  let scissorEnabled = false;
+  let scissor: [number, number, number, number] = [0, 0, 0, 0];
+  const events: GlEvent[] = [];
+  const snapshot = (type: GlEvent['type']): GlEvent => ({ type, scissorEnabled, scissor: [...scissor] });
+  const gl = {
+    ...c,
+    activeTexture: vi.fn(),
+    bindFramebuffer: vi.fn(),
+    bindTexture: vi.fn(),
+    checkFramebufferStatus: vi.fn(() => c.FRAMEBUFFER_COMPLETE),
+    clear: vi.fn(() => { events.push(snapshot('clear')); }),
+    clearColor: vi.fn(),
+    createFramebuffer: vi.fn(() => ({ label: 'fbo' }) as unknown as WebGLFramebuffer),
+    deleteFramebuffer: vi.fn(),
+    disable: vi.fn((cap: number) => { if (cap === c.SCISSOR_TEST) scissorEnabled = false; }),
+    enable: vi.fn((cap: number) => { if (cap === c.SCISSOR_TEST) scissorEnabled = true; }),
+    finish: vi.fn(),
+    framebufferTexture2D: vi.fn(),
+    getError: vi.fn(() => c.NO_ERROR),
+    getParameter: vi.fn((parameter: number) => {
+      if (parameter === c.ACTIVE_TEXTURE) return c.TEXTURE0;
+      if (parameter === c.FRAMEBUFFER_BINDING) return null;
+      if (parameter === c.CURRENT_PROGRAM) return null;
+      if (parameter === c.TEXTURE_BINDING_2D) return null;
+      if (parameter === c.VIEWPORT) return new Int32Array([0, 0, 512, 512]);
+      if (parameter === c.SCISSOR_BOX) return new Int32Array(scissor);
+      return null;
+    }),
+    isContextLost: vi.fn(() => false),
+    isEnabled: vi.fn((cap: number) => cap === c.SCISSOR_TEST && scissorEnabled),
+    scissor: vi.fn((x: number, y: number, w: number, h: number) => { scissor = [x, y, w, h]; }),
+    useProgram: vi.fn(),
+    viewport: vi.fn(),
+  } as unknown as WebGL2RenderingContext;
+
+  return { gl, events, state: () => ({ scissorEnabled, scissor: [...scissor] }) };
+}
+
+function fakeTexture(label: string): Texture {
+  return {
+    bind: vi.fn(), format: c.RGBA, handle: { label } as unknown as WebGLTexture,
+    height: 512, internalFormat: c.RGBA16F, type: 0x140b, width: 512,
+  } as unknown as Texture;
+}
+
+interface FakeFramebuffer {
+  label: string;
+  texture: Texture;
+  bind: ReturnType<typeof vi.fn>;
+  destroy: ReturnType<typeof vi.fn>;
+}
+
+function fakeFb(label: string, binds: string[]): FakeFramebuffer {
+  return {
+    label,
+    texture: fakeTexture(label + '-texture'),
+    bind: vi.fn(() => { binds.push(label); }),
+    destroy: vi.fn(),
+  };
+}
+
+function paintDocument(extraLayers: Layer[] = []): Document {
+  return createDocument({
+    name: 'incremental',
+    width: 512,
+    height: 512,
+    layers: [createRasterLayer({ id: 'L', name: 'L', width: 512, height: 512 }), ...extraLayers],
+  });
+}
+
+interface Harness {
+  compositor: {
+    bumpLayerSourceRevisionRegion: (layerId: string, kind: 'layer' | 'mask', rect: { x: number; y: number; w: number; h: number }) => void;
+    compositeVariant: (document: Document, variant: 'full' | 'effects-bypassed') => FakeFramebuffer;
+    invalidate: () => void;
+    getPerfStats: () => { fullComposites: number; incrementalComposites: number };
+    withScissorDisabled: <T>(operation: () => T) => T;
+    ensureCompositeTargets: unknown;
+    pendingDirty: DocDirtyState | 'full' | null;
+    cachedRevision: number;
+    contentGeneration: number;
+    sourceRevisions: Map<string, number>;
+    regionReplayActive: boolean;
+    cachedComposite: FakeFramebuffer | null;
+    renderLayerSequence: ReturnType<typeof vi.fn>;
+    quad: { drawFullscreen: ReturnType<typeof vi.fn> };
+  };
+  gl: ReturnType<typeof trackingGl>;
+  fbA: FakeFramebuffer;
+  fbB: FakeFramebuffer;
+  binds: string[];
+  markLayerStale: ReturnType<typeof vi.fn>;
+}
+
+function makeHarness(document: Document): Harness {
+  const gl = trackingGl();
+  const binds: string[] = [];
+  const fbA = fakeFb('A', binds);
+  const fbB = fakeFb('B', binds);
+  const markLayerStale = vi.fn();
+  const compositor = Object.create(Compositor.prototype) as Harness['compositor'] & Record<string, unknown>;
+
+  compositor.gl = gl.gl;
+  compositor.formats = { internalFormat: c.RGBA16F, format: c.RGBA, type: 0x140b };
+  compositor.perf = createPerfAccumulator(8);
+  compositor.sourceRevisions = new Map<string, number>();
+  compositor.ops = { markLayerStale };
+  compositor.contentGeneration = 0;
+  compositor.backdropGeneration = 0;
+  compositor.pendingDirty = null;
+  compositor.regionReplayActive = false;
+  compositor.comparisonCaptureKey = null;
+  compositor.syncSelection = vi.fn();
+  compositor.ensureCompositeTargets = vi.fn();
+  compositor.accumulatorA = fbA;
+  compositor.accumulatorB = fbB;
+  compositor.cachedComposite = fbA;
+  compositor.cachedDocumentId = document.id;
+  compositor.cachedRevision = document.revision;
+  compositor.cachedVariant = 'full';
+  compositor.cachedWidth = document.width;
+  compositor.cachedHeight = document.height;
+  compositor.renderLayerSequence = vi.fn(() => fbA);
+  compositor.copyProgram = { use: vi.fn(), setUniform: vi.fn() };
+  compositor.quad = {
+    drawFullscreen: vi.fn(() => {
+      // The only quad draw in these harnesses is the region copy-back.
+      expect(gl.state().scissorEnabled).toBe(true);
+      expect(binds[binds.length - 1]).toBe('A');
+    }),
+  };
+
+  return { compositor, gl, fbA, fbB, binds, markLayerStale };
+}
+
+describe('bumpLayerSourceRevisionRegion (the region seam)', () => {
+  it('advances revision bookkeeping without resetting the whole-frame cache key', () => {
+    const document = paintDocument();
+    const { compositor, markLayerStale } = makeHarness(document);
+
+    compositor.bumpLayerSourceRevisionRegion('L', 'layer', { x: 10, y: 10, w: 20, h: 20 });
+
+    expect(compositor.sourceRevisions.get('L')).toBe(1);
+    expect(markLayerStale).toHaveBeenCalledWith('L');
+    expect(compositor.contentGeneration).toBe(1);
+    expect(compositor.cachedRevision).toBe(document.revision);
+    const pending = compositor.pendingDirty as DocDirtyState;
+    expect(pending.edits).toHaveLength(1);
+    expect(pending.edits[0]).toMatchObject({ layerId: 'L', kind: 'layer', rect: { x: 10, y: 10, w: 20, h: 20 } });
+  });
+
+  it('merges same-drawable edits and keeps mask edits distinct', () => {
+    const { compositor } = makeHarness(paintDocument());
+
+    compositor.bumpLayerSourceRevisionRegion('L', 'layer', { x: 0, y: 0, w: 4, h: 4 });
+    compositor.bumpLayerSourceRevisionRegion('L', 'layer', { x: 8, y: 0, w: 4, h: 4 });
+    compositor.bumpLayerSourceRevisionRegion('L', 'mask', { x: 0, y: 0, w: 2, h: 2 });
+
+    const pending = compositor.pendingDirty as DocDirtyState;
+    expect(pending.edits).toHaveLength(2);
+    expect(pending.edits[0]!.rect).toEqual({ x: 0, y: 0, w: 12, h: 4 });
+  });
+
+  it('never downgrades a full invalidation to a region', () => {
+    const { compositor } = makeHarness(paintDocument());
+
+    compositor.invalidate();
+    expect(compositor.pendingDirty).toBe('full');
+    expect(compositor.cachedRevision).toBe(-1);
+
+    compositor.bumpLayerSourceRevisionRegion('L', 'layer', { x: 0, y: 0, w: 4, h: 4 });
+    expect(compositor.pendingDirty).toBe('full');
+  });
+});
+
+describe('compositeVariant admission', () => {
+  it('replays the region under a flipped scissored clear and restores GL state', () => {
+    const document = paintDocument();
+    const harness = makeHarness(document);
+    const { compositor, gl, fbA, fbB } = harness;
+
+    compositor.bumpLayerSourceRevisionRegion('L', 'layer', { x: 10, y: 10, w: 20, h: 20 });
+    const result = compositor.compositeVariant(document, 'full');
+
+    expect(result).toBe(fbA);
+    expect(compositor.renderLayerSequence).toHaveBeenCalledTimes(1);
+    const [roots, sequenceDocument, read, write, variant] = compositor.renderLayerSequence.mock.calls[0] as unknown[];
+    expect((roots as Layer[]).map((layer) => layer.id)).toEqual(['L']);
+    expect(sequenceDocument).toBe(document);
+    expect(read).toBe(fbA);
+    expect(write).toBe(fbB);
+    expect(variant).toBe('full');
+
+    // Edit {10..30} + pads snaps to tile {0,0,256,256}; scissor Y flips to 512-256.
+    const clear = gl.events.find((event) => event.type === 'clear');
+    expect(clear).toEqual({ type: 'clear', scissorEnabled: true, scissor: [0, 256, 256, 256] });
+
+    // No copy-back when the sequence lands on the cached target.
+    expect(compositor.quad.drawFullscreen).not.toHaveBeenCalled();
+
+    expect(compositor.pendingDirty).toBeNull();
+    expect(compositor.regionReplayActive).toBe(false);
+    expect(gl.state().scissorEnabled).toBe(false);
+    expect(compositor.getPerfStats()).toMatchObject({ fullComposites: 0, incrementalComposites: 1 });
+  });
+
+  it('copies the region back into the cached target after an odd number of swaps', () => {
+    const document = paintDocument();
+    const harness = makeHarness(document);
+    const { compositor, fbB } = harness;
+    compositor.renderLayerSequence = vi.fn(() => fbB);
+
+    compositor.bumpLayerSourceRevisionRegion('L', 'layer', { x: 10, y: 10, w: 20, h: 20 });
+    const result = compositor.compositeVariant(document, 'full');
+
+    expect(result).toBe(harness.fbA);
+    // The drawFullscreen mock itself asserts scissor-on + cached-FBO binding.
+    expect(compositor.quad.drawFullscreen).toHaveBeenCalledTimes(1);
+    expect(compositor.getPerfStats()).toMatchObject({ fullComposites: 0, incrementalComposites: 1 });
+  });
+
+  it('serves a pure cache hit without compositing or counting', () => {
+    const document = paintDocument();
+    const { compositor, fbA } = makeHarness(document);
+
+    expect(compositor.compositeVariant(document, 'full')).toBe(fbA);
+    expect(compositor.renderLayerSequence).not.toHaveBeenCalled();
+    expect(compositor.getPerfStats()).toMatchObject({ fullComposites: 0, incrementalComposites: 0 });
+  });
+
+  it('falls back to an unscissored full composite after invalidate()', () => {
+    const document = paintDocument();
+    const harness = makeHarness(document);
+    const { compositor, gl } = harness;
+
+    compositor.bumpLayerSourceRevisionRegion('L', 'layer', { x: 10, y: 10, w: 20, h: 20 });
+    compositor.invalidate();
+    const result = compositor.compositeVariant(document, 'full');
+
+    expect(result).toBe(harness.fbA);
+    const clear = gl.events.find((event) => event.type === 'clear');
+    expect(clear?.scissorEnabled).toBe(false);
+    expect(compositor.pendingDirty).toBeNull();
+    expect(compositor.getPerfStats()).toMatchObject({ fullComposites: 1, incrementalComposites: 0 });
+  });
+
+  it('falls back to full when the planner bails (styles active)', () => {
+    const styled = { ...createRasterLayer({ id: 'S', name: 'S', width: 64, height: 64 }), styles: [createLayerStyle('drop-shadow')] };
+    const document = paintDocument([styled]);
+    const harness = makeHarness(document);
+    const { compositor, gl } = harness;
+
+    compositor.bumpLayerSourceRevisionRegion('L', 'layer', { x: 10, y: 10, w: 20, h: 20 });
+    compositor.compositeVariant(document, 'full');
+
+    expect(gl.events.find((event) => event.type === 'clear')?.scissorEnabled).toBe(false);
+    expect(compositor.pendingDirty).toBeNull();
+    expect(compositor.getPerfStats()).toMatchObject({ fullComposites: 1, incrementalComposites: 0 });
+  });
+
+  it('never replays regionally for the effects-bypassed variant', () => {
+    const document = paintDocument();
+    const harness = makeHarness(document);
+    const { compositor } = harness;
+    (compositor as unknown as Record<string, unknown>).cachedVariant = 'effects-bypassed';
+
+    compositor.bumpLayerSourceRevisionRegion('L', 'layer', { x: 10, y: 10, w: 20, h: 20 });
+    compositor.compositeVariant(document, 'effects-bypassed');
+
+    expect(compositor.pendingDirty).toBeNull();
+    expect(compositor.getPerfStats()).toMatchObject({ fullComposites: 1, incrementalComposites: 0 });
+  });
+
+  it('invalidates and restores scissor state when the replay throws', () => {
+    const document = paintDocument();
+    const harness = makeHarness(document);
+    const { compositor, gl } = harness;
+    compositor.renderLayerSequence = vi.fn(() => { throw new Error('replay failed'); });
+
+    compositor.bumpLayerSourceRevisionRegion('L', 'layer', { x: 10, y: 10, w: 20, h: 20 });
+    expect(() => compositor.compositeVariant(document, 'full')).toThrow('replay failed');
+
+    expect(gl.state().scissorEnabled).toBe(false);
+    expect(compositor.regionReplayActive).toBe(false);
+    // The failed replay may have written partial region texels: never serve them.
+    expect(compositor.cachedRevision).toBe(-1);
+    expect(compositor.pendingDirty).toBe('full');
+  });
+});
+
+describe('scissor space-discipline helpers', () => {
+  it('withScissorDisabled carves out layer-space work and restores on both paths', () => {
+    const { compositor, gl } = makeHarness(paintDocument());
+
+    gl.gl.enable(c.SCISSOR_TEST);
+    const result = compositor.withScissorDisabled(() => {
+      expect(gl.state().scissorEnabled).toBe(false);
+      return 'ran';
+    });
+    expect(result).toBe('ran');
+    expect(gl.state().scissorEnabled).toBe(true);
+
+    expect(() => compositor.withScissorDisabled(() => { throw new Error('effects failed'); })).toThrow('effects failed');
+    expect(gl.state().scissorEnabled).toBe(true);
+
+    gl.gl.disable(c.SCISSOR_TEST);
+    compositor.withScissorDisabled(() => {
+      expect(gl.state().scissorEnabled).toBe(false);
+    });
+    expect(gl.state().scissorEnabled).toBe(false);
+  });
+
+  it('copyTexture keeps the scissor only while a region replay is active', () => {
+    const { gl } = trackingGl();
+    const compositor = Object.create(Compositor.prototype) as {
+      gl: WebGL2RenderingContext;
+      regionReplayActive: boolean;
+      copyProgram: { use: ReturnType<typeof vi.fn>; setUniform: ReturnType<typeof vi.fn> };
+      quad: { drawFullscreen: ReturnType<typeof vi.fn> };
+      copyTexture: (source: Texture, destination: Texture) => void;
+    };
+    const seen: boolean[] = [];
+    compositor.gl = gl;
+    compositor.copyProgram = { use: vi.fn(), setUniform: vi.fn() };
+    compositor.quad = { drawFullscreen: vi.fn(() => { seen.push((gl as unknown as { isEnabled: (cap: number) => boolean }).isEnabled(c.SCISSOR_TEST)); }) };
+
+    gl.enable(c.SCISSOR_TEST);
+    compositor.regionReplayActive = true;
+    compositor.copyTexture(fakeTexture('src'), fakeTexture('dst'));
+
+    compositor.regionReplayActive = false;
+    gl.enable(c.SCISSOR_TEST);
+    compositor.copyTexture(fakeTexture('src'), fakeTexture('dst'));
+
+    expect(seen).toEqual([true, false]);
+  });
+});
+
+describe('lifecycle interactions', () => {
+  it('ensureCompositeTargets keeps pending state on the fast path and drops it on reallocation', () => {
+    const document = paintDocument();
+    const { compositor, fbA } = makeHarness(document);
+    const realEnsure = (Compositor.prototype as unknown as Record<string, unknown>).ensureCompositeTargets as (width: number, height: number) => void;
+    compositor.ensureCompositeTargets = realEnsure;
+    const created: FakeFramebuffer[] = [];
+    const createSpy = vi.spyOn(Framebuffer, 'create').mockImplementation(() => {
+      const fb = fakeFb('fresh-' + String(created.length), []);
+      created.push(fb);
+      return fb as unknown as Framebuffer;
+    });
+
+    try {
+      compositor.bumpLayerSourceRevisionRegion('L', 'layer', { x: 0, y: 0, w: 4, h: 4 });
+      (compositor as unknown as { ensureCompositeTargets: (w: number, h: number) => void }).ensureCompositeTargets(document.width, document.height);
+      expect(compositor.pendingDirty).not.toBeNull(); // same-size fast path keeps the region
+
+      (compositor as unknown as { ensureCompositeTargets: (w: number, h: number) => void }).ensureCompositeTargets(1024, 1024);
+      expect(compositor.pendingDirty).toBeNull(); // fresh targets: pre-realloc regions are untrusted
+      expect(compositor.cachedComposite).toBeNull();
+      expect(fbA.destroy).toHaveBeenCalled();
+    } finally {
+      createSpy.mockRestore();
+    }
+  });
+
+  it('runBenchmark still forces a full invalidate per iteration', () => {
+    const document = paintDocument();
+    const { compositor } = makeHarness(document);
+    let invalidateCalls = 0;
+    const realInvalidate = Compositor.prototype.invalidate;
+    (compositor as unknown as Record<string, unknown>).invalidate = function invalidateSpy(this: unknown) {
+      invalidateCalls += 1;
+      realInvalidate.call(this as Compositor);
+    };
+    (compositor as unknown as Record<string, unknown>).composite = vi.fn(() => harnessResult);
+    const harnessResult = {};
+
+    const result = (compositor as unknown as { runBenchmark: (document: Document, iterations: number) => { iterations: number } }).runBenchmark(document, 3);
+
+    expect(result.iterations).toBe(3);
+    expect(invalidateCalls).toBe(4); // warmup + 3 measured iterations
+    expect(compositor.pendingDirty).toBe('full');
+  });
+});
