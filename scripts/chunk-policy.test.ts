@@ -1,0 +1,135 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  type ChunkPolicyModuleInfo,
+  type GetChunkPolicyModuleInfo,
+  isEagerReachable,
+} from './chunk-policy';
+
+/** Hand-built module graph: id → info. Missing ids resolve to null. */
+function graphInfo(
+  graph: Record<string, Partial<ChunkPolicyModuleInfo>>,
+): GetChunkPolicyModuleInfo {
+  return (id) => {
+    const node = graph[id];
+    if (node === undefined) return null;
+    return {
+      isEntry: node.isEntry ?? false,
+      importers: node.importers ?? [],
+      dynamicImporters: node.dynamicImporters ?? [],
+    };
+  };
+}
+
+describe('isEagerReachable', () => {
+  it('classifies a direct static chain to an entry module as eager', () => {
+    const getInfo = graphInfo({
+      entry: { isEntry: true },
+      'app.ts': { importers: ['entry'] },
+      'radix-dialog': { importers: ['app.ts'] },
+    });
+
+    expect(isEagerReachable('radix-dialog', getInfo, new Map())).toBe(true);
+  });
+
+  it('classifies a module reached only through a dynamic edge as lazy', () => {
+    // panels.ts is only ever dynamic-imported from the entry graph, so the
+    // slider that only panels.ts imports must not be preloaded. Dynamic
+    // importers are recorded in the graph and deliberately not traversed.
+    const getInfo = graphInfo({
+      entry: { isEntry: true },
+      'panels.ts': { dynamicImporters: ['entry'] },
+      'radix-slider': { importers: ['panels.ts'] },
+    });
+
+    expect(isEagerReachable('radix-slider', getInfo, new Map())).toBe(false);
+  });
+
+  it('keeps a module eager when one of several importers reaches the entry', () => {
+    const getInfo = graphInfo({
+      entry: { isEntry: true },
+      'lazy-surface.ts': { dynamicImporters: ['entry'] },
+      'menu.ts': { importers: ['entry'] },
+      'radix-dropdown': { importers: ['lazy-surface.ts', 'menu.ts'] },
+    });
+
+    expect(isEagerReachable('radix-dropdown', getInfo, new Map())).toBe(true);
+  });
+
+  it('terminates on import cycles and classifies an entry-less cycle as lazy', () => {
+    const getInfo = graphInfo({
+      'a.ts': { importers: ['b.ts'] },
+      'b.ts': { importers: ['a.ts'] },
+    });
+
+    expect(isEagerReachable('a.ts', getInfo, new Map())).toBe(false);
+  });
+
+  it('resolves a cycle whose far side reaches the entry as eager, from either end', () => {
+    const graph = {
+      entry: { isEntry: true },
+      'a.ts': { importers: ['b.ts', 'entry'] },
+      'b.ts': { importers: ['a.ts'] },
+    };
+
+    // Walking from b first exercises the truncated back-edge (a is visited
+    // with b already on the path); the shared cache must not be poisoned by
+    // that path-dependent intermediate, so a must still classify eager after.
+    const cache = new Map<string, boolean>();
+    expect(isEagerReachable('b.ts', graphInfo(graph), cache)).toBe(true);
+    expect(isEagerReachable('a.ts', graphInfo(graph), cache)).toBe(true);
+  });
+
+  it('fails safe: an unresolvable module counts as eager (preload-preserving)', () => {
+    // The conservative direction from the lane spec: when the graph cannot be
+    // resolved, keep the module in the preloaded chunk so an uncertain walk
+    // can only ever keep today's byte shape, never silently unpreload.
+    const getInfo: GetChunkPolicyModuleInfo = () => null;
+
+    expect(isEagerReachable('mystery-module', getInfo, new Map())).toBe(true);
+  });
+
+  it('treats a chain ending in an unresolvable importer as eager', () => {
+    const getInfo = graphInfo({
+      'radix-portal': { importers: ['unknowable.ts'] },
+    });
+
+    expect(isEagerReachable('radix-portal', getInfo, new Map())).toBe(true);
+  });
+
+  it('honors the memo cache instead of re-querying the graph', () => {
+    const lookups = new Map<string, number>();
+    const getInfo: GetChunkPolicyModuleInfo = (id) => {
+      const seen = (lookups.get(id) ?? 0) + 1;
+      lookups.set(id, seen);
+      if (seen > 1) {
+        throw new Error(`getInfo called twice for ${id} — the cache was ignored`);
+      }
+      if (id === 'entry') return { isEntry: true, importers: [], dynamicImporters: [] };
+      return { isEntry: false, importers: ['entry'], dynamicImporters: [] };
+    };
+
+    const cache = new Map<string, boolean>();
+    expect(isEagerReachable('radix-dialog', getInfo, cache)).toBe(true);
+    // Second call must be answered entirely from the cache.
+    expect(isEagerReachable('radix-dialog', getInfo, cache)).toBe(true);
+  });
+
+  it('memoizes negative results once they are definitive', () => {
+    const lookups = new Map<string, number>();
+    const getInfo: GetChunkPolicyModuleInfo = (id) => {
+      const seen = (lookups.get(id) ?? 0) + 1;
+      lookups.set(id, seen);
+      if (seen > 1) {
+        throw new Error(`getInfo called twice for ${id} — the cache was ignored`);
+      }
+      if (id === 'lazy-only') return { isEntry: false, importers: [], dynamicImporters: ['entry'] };
+      return null;
+    };
+
+    const cache = new Map<string, boolean>();
+    expect(isEagerReachable('lazy-only', getInfo, cache)).toBe(false);
+    expect(isEagerReachable('lazy-only', getInfo, cache)).toBe(false);
+    expect(cache.get('lazy-only')).toBe(false);
+  });
+});
