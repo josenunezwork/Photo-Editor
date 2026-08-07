@@ -10,7 +10,8 @@ import { describe, expect, it } from 'vitest';
  * ordering — the refused path performs no observable work either way — so this
  * suite pins it at the source level for every UI-shaped guarded callback,
  * following the source-scanning precedent of `MenuBar.memoDeps.test.ts` and
- * `agentRunRollback.test.ts`.
+ * the agent-run rollback isolation suite. (That suite's own reference scan
+ * matches file paths in raw text, so it is deliberately not named here.)
  */
 
 const CANVAS_VIEW = readFileSync(fileURLToPath(new URL('./CanvasView.tsx', import.meta.url)), 'utf8');
