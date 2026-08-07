@@ -1,0 +1,164 @@
+// @vitest-environment jsdom
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+/**
+ * IMP19 Lane F — the twelve MenuBar dialogs resolve from the lazy
+ * `menuBarDialogs` barrel and mount on first open (`.codex/
+ * imp19-f-boot-set-tuning.md` §F2). These cases pin the mount contract:
+ *
+ *   1. Before any open gesture the group is not mounted at all — no dialog
+ *      reaches the DOM on a cold boot.
+ *   2. An open gesture mounts the group and shows the dialog (async queries —
+ *      the module graph loads on demand).
+ *   3. After close the group STAYS mounted (the ExportDialog latch contract,
+ *      which keeps Radix close animations and focus return intact).
+ *   4. Open paths that never run a MenuBar open callback still mount the
+ *      group: the `menus` literal's inline setters (Image Size…) and the
+ *      store-driven `savedSelectionDialog` flag.
+ *
+ * `TextLayerDialog` is stubbed as a group sentinel: it renders a marker
+ * unconditionally, so its presence in the DOM is exactly "the lazy group is
+ * mounted", independent of any individual dialog's open state. Every other
+ * dialog in the group is real, so `role="dialog"` assertions exercise the
+ * true Radix surfaces.
+ */
+
+// Radix popper surfaces (the real Dialog primitive's close-button tooltip)
+// measure themselves with ResizeObserver, which jsdom lacks — same stub as
+// AppShell.test.tsx.
+vi.stubGlobal(
+  'ResizeObserver',
+  class {
+    disconnect() {}
+    observe() {}
+    unobserve() {}
+  },
+);
+
+type TestDropdownItem = {
+  children?: TestDropdownItem[];
+  disabled?: boolean;
+  label: string;
+  onSelect?: () => unknown;
+};
+
+function TestDropdown({ items, trigger }: { items: TestDropdownItem[]; trigger: React.ReactNode }) {
+  const renderItems = (entries: TestDropdownItem[]): React.ReactNode => entries.map((item, index) => (
+    item.label === '-' ? null : (
+      <div key={`${item.label}-${index}`}>
+        <button
+          disabled={item.disabled}
+          onClick={() => item.onSelect?.()}
+          type="button"
+        >
+          {item.label}
+        </button>
+        {item.children ? renderItems(item.children) : null}
+      </div>
+    )
+  ));
+
+  return <div>{trigger}{renderItems(items)}</div>;
+}
+
+vi.mock('@/ui/primitives', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/ui/primitives')>()),
+  Dropdown: TestDropdown,
+  Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}));
+vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useCanvasActions: () => null }));
+vi.mock('@/ui/automation/EditorCommandRegistry', () => ({
+  useEditorCommandRegistry: () => ({
+    clearCommands: vi.fn(),
+    getCommands: () => [],
+    getSnapshot: () => ({ commands: [], state: 'unpopulated', surfaceScope: null }),
+    registerCommands: vi.fn(() => ({ release: vi.fn() })),
+  }),
+}));
+vi.mock('@/ui/layout/CommandPalette', () => ({ CommandPalette: () => null }));
+vi.mock('@/ui/hosted/HostedAccessGate', () => ({ HostedAccountButton: () => null }));
+vi.mock('@/ui/canvas/ContextualActionBar', () => ({ CONTEXTUAL_ACTION_BAR_PORTAL_ID: 'test-contextual-actions', ContextualActionBar: () => null }));
+// Outside the group: ExportDialog keeps its own IMP13 boundary.
+vi.mock('@/ui/dialogs/ExportDialog', () => ({ ExportDialog: () => null }));
+// Group sentinel (see the header comment).
+vi.mock('@/ui/dialogs/TextLayerDialog', () => ({
+  TextLayerDialog: () => <div data-testid="menu-dialog-group-sentinel" />,
+}));
+
+import { MenuBar } from './MenuBar';
+import { createBlankDocument } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
+// Real export (the partial mock above spreads the original barrel): the real
+// Dialog primitive's close-button tooltip needs the provider, exactly as
+// AppShell provides it in the app.
+import { TooltipProvider } from '@/ui/primitives';
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+  useEditorStore.getState().openSavedSelectionDialog(null);
+  useEditorStore.setState({ document: null, hubOpen: true });
+});
+
+function renderEditorMenuBar() {
+  useEditorStore.setState({
+    document: createBlankDocument(16, 8, 'Lazy dialog group'),
+    hubOpen: false,
+  });
+  render(<TooltipProvider><MenuBar /></TooltipProvider>);
+  return userEvent.setup();
+}
+
+describe('MenuBar lazy dialog group', () => {
+  it('keeps every dialog out of the DOM until one opens, then latches the group mounted after close', async () => {
+    const user = renderEditorMenuBar();
+
+    // Cold render: the lazy group is not mounted — no sentinel, no dialog.
+    expect(screen.queryByTestId('menu-dialog-group-sentinel')).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    // A named open callback (openNewLayerDialog) mounts the group and shows
+    // the dialog once the chunk resolves — hence async queries.
+    await user.click(screen.getByRole('button', { name: 'New Layer…' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New Layer' });
+    expect(dialog).toBeTruthy();
+    expect(screen.getByTestId('menu-dialog-group-sentinel')).toBeTruthy();
+
+    // Close the dialog: the dialog leaves the DOM, the group does not.
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    expect(screen.getByTestId('menu-dialog-group-sentinel')).toBeTruthy();
+  });
+
+  it('mounts the group for menu items that flip their open flag inline in the menus literal', async () => {
+    const user = renderEditorMenuBar();
+    expect(screen.queryByTestId('menu-dialog-group-sentinel')).toBeNull();
+
+    // Image Size… opens via an inline `setScaleDialogOpen(true)` in the menus
+    // literal — no open callback runs, so only the open-flag union can mount
+    // the group.
+    await user.click(screen.getByRole('button', { name: 'Image Size…' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Image Size' });
+    expect(dialog).toBeTruthy();
+    expect(screen.getByTestId('menu-dialog-group-sentinel')).toBeTruthy();
+  });
+
+  it('mounts the group when the store-driven saved-selection flag opens', async () => {
+    renderEditorMenuBar();
+    expect(screen.queryByTestId('menu-dialog-group-sentinel')).toBeNull();
+
+    // SavedSelectionDialog owns its open state in the store; no MenuBar
+    // callback or local open flag is involved in this path.
+    act(() => {
+      useEditorStore.getState().openSavedSelectionDialog('save');
+    });
+
+    const dialog = await screen.findByRole('dialog', { name: 'Save Selection' });
+    expect(dialog).toBeTruthy();
+    expect(screen.getByTestId('menu-dialog-group-sentinel')).toBeTruthy();
+  });
+});
