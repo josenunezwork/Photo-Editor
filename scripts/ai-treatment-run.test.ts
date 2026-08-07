@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { EventEmitter } from 'node:events';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { chromium, type Page } from 'playwright';
+import { PNG } from 'pngjs';
 
 import { runOpenAiAutomationInstruction, type OpenAiResponsesRequest } from '../src/lib/automation/provider/responsesProtocol';
 import {
@@ -53,11 +54,35 @@ afterEach(() => {
   for (const directory of temporaryDirectories.splice(0)) rmSync(directory, { force: true, recursive: true });
 });
 
-async function png(directory: string, name: string, color = '#000'): Promise<string> {
+/** Expands `#rgb` or `#rrggbb` into the three 8-bit channels a fixture needs. */
+function fixtureChannels(color: string): [number, number, number] {
+  const hex = color.startsWith('#') ? color.slice(1) : color;
+  const full = hex.length === 3 ? hex.replace(/./g, (digit) => digit + digit) : hex;
+  if (!/^[0-9a-fA-F]{6}$/.test(full)) throw new Error('A #rgb or #rrggbb fixture colour is required: ' + color);
+  return [
+    Number.parseInt(full.slice(0, 2), 16),
+    Number.parseInt(full.slice(2, 4), 16),
+    Number.parseInt(full.slice(4, 6), 16),
+  ];
+}
+
+/**
+ * Fixture swatches are encoded in-process with pngjs rather than through a real
+ * browser canvas. These are opaque 1x1 PNGs — nothing about them needs a render
+ * engine, so the Chromium launch this used to do per fixture bought only
+ * wall-clock. `tests/e2e/agent-run-live-fixtures.ts` already builds its fixtures
+ * this way. The live-browser test further down still drives a real Chromium,
+ * because there the browser *is* the thing under test.
+ */
+function png(directory: string, name: string, color = '#000'): string {
   const path = join(directory, name);
-  const browser = await chromium.launch({ headless: true });
-  try { const page = await browser.newPage(); const dataUrl = await page.evaluate((fill) => { const canvas = document.createElement('canvas'); canvas.width = 1; canvas.height = 1; const context = canvas.getContext('2d')!; context.fillStyle = fill; context.fillRect(0, 0, 1, 1); return canvas.toDataURL('image/png'); }, color); writeFileSync(path, Buffer.from(dataUrl.split(',')[1]!, 'base64')); }
-  finally { await browser.close(); }
+  const image = new PNG({ width: 1, height: 1 });
+  const [red, green, blue] = fixtureChannels(color);
+  image.data[0] = red;
+  image.data[1] = green;
+  image.data[2] = blue;
+  image.data[3] = 255;
+  writeFileSync(path, PNG.sync.write(image));
   return path;
 }
 
@@ -80,10 +105,10 @@ async function approvedFixture(directory: string, targetCount = 2) {
   mkdirSync(exportsRoot, { recursive: true });
   const targets: string[] = [];
   for (let index = 0; index < targetCount; index += 1) {
-    targets.push(await png(directory, 'target-' + (index + 1).toString() + '.png', index % 2 === 0 ? '#000' : '#fff'));
+    targets.push(png(directory, 'target-' + (index + 1).toString() + '.png', index % 2 === 0 ? '#000' : '#fff'));
   }
-  const screenshotPath = await png(evidenceRoot, 'canary.png', '#123456');
-  const exportPath = await png(exportsRoot, 'canary.png', '#654321');
+  const screenshotPath = png(evidenceRoot, 'canary.png', '#123456');
+  const exportPath = png(exportsRoot, 'canary.png', '#654321');
   const assets = await preflightAiTreatmentAssets({ examples: [], references: [], targets });
   const plan = createAiTreatmentPlanArtifact({
     createdAt: '2026-07-28T12:00:00.000Z',
@@ -561,7 +586,7 @@ describe('AI treatment external runner guards', () => {
   it('preflights a missing later approved target before an executor can reach target 1', async () => {
     const directory = mkdtempSync(join(tmpdir(), 'gimpshop-treatment-'));
     temporaryDirectories.push(directory);
-    const valid = await png(directory, 'target-1.png');
+    const valid = png(directory, 'target-1.png');
     let targetExecutions = 0;
 
     await expect(preflightAiTreatmentAssets({ examples: [], references: [], targets: [valid, join(directory, 'target-2-missing.png')] })).rejects.toThrow('target-2-missing.png');
@@ -571,8 +596,8 @@ describe('AI treatment external runner guards', () => {
   it('returns cached canonical PNG data only after every declared asset was readable', async () => {
     const directory = mkdtempSync(join(tmpdir(), 'gimpshop-treatment-'));
     temporaryDirectories.push(directory);
-    const before = await png(directory, 'before.png');
-    const target = await png(directory, 'target.png');
+    const before = png(directory, 'before.png');
+    const target = png(directory, 'target.png');
     const assets = await preflightAiTreatmentAssets({ examples: [{ before, desiredAfter: before }], references: [before], targets: [target] });
     expect(assets.size).toBe(2);
     expect(assets.get(before)?.dataUrl).toMatch(/^data:image\/png;base64,/);
@@ -585,9 +610,17 @@ describe('AI treatment external runner guards', () => {
     const fixture = await approvedFixture(directory, 2);
     const target = fixture.targets[1]!;
     const original = readFileSync(target);
-    const replacementPath = await png(directory, 'replacement.png', '#abcdef');
+    // The tamper has to keep the byte length identical, or the size check would
+    // catch it before the content hash ever runs. A solid black swatch encodes to
+    // the same length as the solid white target-2 (both compress a 3-byte run),
+    // and swapping one approved target's bytes for another's is the realistic
+    // substitution. The assertion below is a fixture precondition: if the PNG
+    // encoder ever changes, this fails loudly here rather than quietly weakening
+    // the tamper into a size mismatch.
+    const replacementPath = png(directory, 'replacement.png', '#000');
     const replacement = readFileSync(replacementPath);
     expect(replacement.length).toBe(original.length);
+    expect(replacement.equals(original)).toBe(false);
     writeFileSync(target, replacement);
     const expectedModified = fixture.approval.targets[1]!.sourceWitness.lastModified;
     utimesSync(target, expectedModified / 1000, expectedModified / 1000);
@@ -715,9 +748,9 @@ describe('AI treatment external runner guards', () => {
   it('runs a mock canary and two-target zero-provider rollout with bounded pages and privacy-safe reports', async () => {
     const directory = mkdtempSync(join(tmpdir(), 'gimpshop-treatment-e2e-'));
     temporaryDirectories.push(directory);
-    const targetOne = await png(directory, 'client-secret-one.png', '#123456');
-    const targetTwo = await png(directory, 'client-secret-two.png', '#abcdef');
-    const targetThree = await png(directory, 'client-secret-three.png', '#fedcba');
+    const targetOne = png(directory, 'client-secret-one.png', '#123456');
+    const targetTwo = png(directory, 'client-secret-two.png', '#abcdef');
+    const targetThree = png(directory, 'client-secret-three.png', '#fedcba');
     const vite = await startViteOnPort(await unusedLoopbackPort());
     try {
       const canaryOutput = join(directory, 'canary-output');
@@ -979,7 +1012,7 @@ describe('AI treatment external runner guards', () => {
     let bridgeMutations = 0;
     const directory = mkdtempSync(join(tmpdir(), 'gimpshop-treatment-'));
     temporaryDirectories.push(directory);
-    const valid = await png(directory, 'target-1.png');
+    const valid = png(directory, 'target-1.png');
     const corrupt = join(directory, 'target-2.png');
     writeFileSync(corrupt, 'not an image');
     const page = {
