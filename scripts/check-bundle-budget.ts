@@ -135,6 +135,9 @@ export const BOOT_FORBIDDEN_SOURCE_PREFIXES = [
   // when it lands. `tiff.` deliberately does not match `tiff16.`.
   'src/lib/export/bmp.',
   'src/lib/export/tiff.',
+  // IMP19 Lane B (orchestrator graft at merge, per Lane F's reserved slot
+  // above): the 16-bit TIFF module is lazy-only in the boot set too.
+  'src/lib/export/tiff16.',
 ] as const;
 
 // IMP19 Lane F (F4) — the mechanical form of the reachability policy's
