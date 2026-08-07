@@ -31,6 +31,9 @@ npm run automation:cassette-replay
 With no cassettes it prints `cassette-corpus-empty`, warns on stderr, and exits
 0. A recorded corpus runs each canary in `--replay`; a request the corpus does
 not contain is a `cassette-miss`, never a fall-through to the network.
+`npm run automation:agent-eval-ladder:cassettes` feeds this same replay into
+the evidence ladder as an explicitly replayed-recorded evidence block — never
+live-provider proof.
 
 ## What is stored, and what is not
 

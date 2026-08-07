@@ -74,6 +74,14 @@ jobs:
       - name: Replay provider cassettes
         run: npm run automation:cassette-replay
 
+      # Feeds the same recorded-cassette replay into the deterministic evidence
+      # ladder as an explicitly replayed-recorded tier (claimExclusions include
+      # live-provider: replay is never live-provider proof). Provider-free at
+      # runtime; while the corpus ships empty it reports cassette-corpus-empty
+      # loudly and exits 0.
+      - name: Evidence ladder with cassette replay tier
+        run: npm run automation:agent-eval-ladder:cassettes
+
       # Cache the downloaded Playwright browser binaries across runs, keyed by
       # the lockfile (the resolved @playwright/test version lives there). The
       # OS-level shared libraries `--with-deps` installs are NOT part of this
