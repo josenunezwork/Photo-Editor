@@ -9,6 +9,7 @@ import { createLayerStylePresetSlice, createOperationPresetSlice, createTextStyl
 import { createColorSamplerSlice, type ColorSamplerSliceState } from './colorSamplerSlice';
 import { createRecentFilesSlice, type RecentFilesSliceState } from './recentFilesSlice';
 import { createGuideSlice, type GuideSliceState } from './guideSlice';
+import { createViewportSlice, fitViewport, hasMeasuredCanvas, type ViewportSliceState } from './viewportSlice';
 import type { PickedColorReadout } from '@/model/EditorValueTypes';
 
 function workspaceHarness() {
@@ -157,6 +158,57 @@ describe('guide slice', () => {
     state = { document: createBlankDocument(100, 80, 'Guides') };
     expect(slice.addGuide('horizontal', Number.NaN)).toBeNull();
     expect(commitDocumentChange).not.toHaveBeenCalled();
+  });
+});
+
+function viewportHarness(document: ViewportSliceState['document'] = null) {
+  let state = { document } as ViewportSliceState;
+  const set = (partial: Partial<ViewportSliceState> | ((current: ViewportSliceState) => Partial<ViewportSliceState>)) => {
+    state = { ...state, ...(typeof partial === 'function' ? partial(state) : partial) };
+  };
+  const assertWorkspaceMutationAllowed = vi.fn();
+  const slice = createViewportSlice({ set, assertWorkspaceMutationAllowed });
+  state = { ...state, ...slice };
+  return { get: () => state, slice, assertWorkspaceMutationAllowed };
+}
+
+describe('viewport slice', () => {
+  it('clamps zoom, pans around a fixed point, and clears the pending fit flag', () => {
+    const { get, slice, assertWorkspaceMutationAllowed } = viewportHarness();
+    expect(get().viewport).toEqual({ zoom: 1, panX: 0, panY: 0 });
+    expect(get().canvasSize).toEqual({ width: 1, height: 1, dpr: 1 });
+
+    slice.setViewport({ panX: 10, zoom: 1000 });
+    expect(get().viewport).toMatchObject({ panX: 10, zoom: 64 });
+    slice.zoomTo(0.001);
+    expect(get().viewport.zoom).toBe(0.02);
+
+    slice.zoomTo(1);
+    slice.setViewport({ panX: 0, panY: 0 });
+    slice.zoomAtPoint(50, 40, 2);
+    expect(get().viewport).toEqual({ zoom: 2, panX: -50, panY: -40 });
+    expect(get().pendingInitialFit).toBe(false);
+    expect(assertWorkspaceMutationAllowed).toHaveBeenCalled();
+  });
+
+  it('fits to window through the shared fitViewport helper and honors pending fits on measure', () => {
+    const document = createBlankDocument(200, 100, 'Viewport');
+    const { get, slice } = viewportHarness(document);
+
+    slice.setCanvasSize({ width: 640, height: 480, dpr: 1 });
+    expect(get().canvasSize).toEqual({ width: 640, height: 480, dpr: 1 });
+
+    slice.fitToWindow();
+    expect(get().viewport).toEqual(fitViewport(document, get().canvasSize));
+
+    slice.actualSize();
+    expect(get().viewport).toEqual({ zoom: 1, panX: 220, panY: 190 });
+
+    expect(hasMeasuredCanvas({ width: 8, height: 8, dpr: 1 })).toBe(false);
+    slice.zoomTo(3);
+    const before = get().viewport;
+    slice.setCanvasSize({ width: 8, height: 8, dpr: 1 });
+    expect(get().viewport).toBe(before);
   });
 });
 
