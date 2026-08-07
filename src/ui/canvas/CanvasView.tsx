@@ -54,6 +54,7 @@ import {
   toDocumentTabSummary,
   type DocumentTabSession,
 } from '@/lib/documentTabs';
+import { admitDocumentByteGrowth } from '@/lib/documentByteAdmission';
 import {
   documentToSourcePoint,
   layerContainsDocumentPoint,
@@ -1743,6 +1744,8 @@ export function CanvasView() {
   const history = useEditorStore((state) => state.history);
   const historyMemoryWarning = useEditorStore((state) => state.historyMemoryWarning);
   const dismissHistoryMemoryWarning = useEditorStore((state) => state.dismissHistoryMemoryWarning);
+  const documentByteAdmissionWarning = useEditorStore((state) => state.documentByteAdmissionWarning);
+  const dismissDocumentByteAdmissionWarning = useEditorStore((state) => state.dismissDocumentByteAdmissionWarning);
   const savedProjectName = useEditorStore((state) => state.savedProjectName);
   const themeMode = useEditorStore((state) => state.appearance.theme);
   const experienceMode = useEditorStore((state) => state.experienceMode);
@@ -3763,6 +3766,18 @@ export function CanvasView() {
     showToast(historyMemoryWarning.message, 'info');
     dismissHistoryMemoryWarning();
   }, [dismissHistoryMemoryWarning, historyMemoryWarning, showToast]);
+
+  // Sibling channel for the byte-admission seam: a store-shaped geometry/creation gesture that was
+  // refused surfaces here as a one-time error toast (the gesture performed no work), keyed and
+  // cleared exactly like the history memory warning above.
+  useEffect(() => {
+    if (!documentByteAdmissionWarning) {
+      return;
+    }
+
+    showToast(documentByteAdmissionWarning.message, 'error');
+    dismissDocumentByteAdmissionWarning();
+  }, [dismissDocumentByteAdmissionWarning, documentByteAdmissionWarning, showToast]);
 
   const clearNotificationHistory = useCallback(() => {
     setNotificationHistory([]);
@@ -5941,6 +5956,44 @@ export function CanvasView() {
 
       const scaleX = safeWidth / currentDocument.width;
       const scaleY = safeHeight / currentDocument.height;
+
+      // The after-model is pure (model maps only), so it is built — and byte
+      // admission decided — before the first GPU backup copy exists.
+      const afterLayers = currentDocument.layers.map((layer) => {
+        const size = { w: Math.max(1, Math.round(layer.size.w * scaleX)), h: Math.max(1, Math.round(layer.size.h * scaleY)) };
+        const source = layerSourceSize(layer);
+
+        return {
+          ...layer,
+          offset: { x: Math.round(layer.offset.x * scaleX), y: Math.round(layer.offset.y * scaleY) },
+          sourceSize: layer.type === 'raster'
+            ? { w: Math.max(1, Math.round(source.w * scaleX)), h: Math.max(1, Math.round(source.h * scaleY)) }
+            : { ...size },
+          size,
+        };
+      });
+      const after = {
+        ...replaceLayers(currentDocument, afterLayers, currentDocument.activeLayerId),
+        width: safeWidth,
+        height: safeHeight,
+        guides: scaleGuides(
+          currentDocument.guides,
+          { width: currentDocument.width, height: currentDocument.height },
+          { width: safeWidth, height: safeHeight },
+        ),
+        selection: null,
+      };
+      const admission = admitDocumentByteGrowth({
+        beforeDocument: currentDocument,
+        afterDocument: after,
+        historyBytes: useEditorStore.getState().history.estimatedMemoryBytes,
+      });
+
+      if (!admission.admitted) {
+        showToast(admission.refusal.message, 'error');
+        return;
+      }
+
       const backups: Array<{ layer: Layer; layerBackup: string; maskBackup?: string }> = [];
 
       for (const layer of currentDocument.layers) {
@@ -5997,31 +6050,6 @@ export function CanvasView() {
 
       resample();
 
-      const afterLayers = currentDocument.layers.map((layer) => {
-        const size = { w: Math.max(1, Math.round(layer.size.w * scaleX)), h: Math.max(1, Math.round(layer.size.h * scaleY)) };
-        const source = layerSourceSize(layer);
-
-        return {
-          ...layer,
-          offset: { x: Math.round(layer.offset.x * scaleX), y: Math.round(layer.offset.y * scaleY) },
-          sourceSize: layer.type === 'raster'
-            ? { w: Math.max(1, Math.round(source.w * scaleX)), h: Math.max(1, Math.round(source.h * scaleY)) }
-            : { ...size },
-          size,
-        };
-      });
-      const after = {
-        ...replaceLayers(currentDocument, afterLayers, currentDocument.activeLayerId),
-        width: safeWidth,
-        height: safeHeight,
-        guides: scaleGuides(
-          currentDocument.guides,
-          { width: currentDocument.width, height: currentDocument.height },
-          { width: safeWidth, height: safeHeight },
-        ),
-        selection: null,
-      };
-
       const scaleBackupIds = backups.flatMap((entry) => [entry.layerBackup, entry.maskBackup].filter(Boolean) as string[]);
       const scaleBackupBytes = backups.reduce(
         (sum, entry) => {
@@ -6056,6 +6084,31 @@ export function CanvasView() {
         return;
       }
 
+      // The carved result replaces every layer with one raster at the target
+      // size; that pure after-model is built — and byte admission decided —
+      // before any readback, carve work, or upload happens.
+      const layer = createRasterLayer({ name: 'Background', width: safeWidth, height: safeHeight });
+      const after = {
+        ...replaceLayers({ ...currentDocument, selection: null }, [layer], layer.id),
+        width: safeWidth,
+        height: safeHeight,
+        guides: scaleGuides(
+          currentDocument.guides,
+          { width: currentDocument.width, height: currentDocument.height },
+          { width: safeWidth, height: safeHeight },
+        ),
+      };
+      const admission = admitDocumentByteGrowth({
+        beforeDocument: currentDocument,
+        afterDocument: after,
+        historyBytes: useEditorStore.getState().history.estimatedMemoryBytes,
+      });
+
+      if (!admission.admitted) {
+        showToast(admission.refusal.message, 'error');
+        return;
+      }
+
       deferHeavyWork('Content-aware scale', () => {
         compositor.invalidate();
         const composite = compositor.readCompositePixelsSrgb(currentDocument);
@@ -6084,19 +6137,8 @@ export function CanvasView() {
         const finalImage =
           carved.width === safeWidth && carved.height === safeHeight ? carved : resampleBilinear(carved, safeWidth, safeHeight);
 
-        const layer = createRasterLayer({ name: 'Background', width: safeWidth, height: safeHeight });
         const pixels = new Uint8Array(finalImage.data.buffer, finalImage.data.byteOffset, finalImage.data.byteLength);
         compositor.uploadPixelsToLayer(layer.id, safeWidth, safeHeight, pixels);
-        const after = {
-          ...replaceLayers({ ...currentDocument, selection: null }, [layer], layer.id),
-          width: safeWidth,
-          height: safeHeight,
-          guides: scaleGuides(
-            currentDocument.guides,
-            { width: currentDocument.width, height: currentDocument.height },
-            { width: safeWidth, height: safeHeight },
-          ),
-        };
 
         commitCompletedDocumentResourceCommand(
           'Content-aware scale',
