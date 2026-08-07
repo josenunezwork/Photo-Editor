@@ -4,6 +4,8 @@ import {
   type BundleBudget,
   type BundleReport,
   APPROVED_WASM_ARTIFACTS,
+  BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES,
+  BOOT_FORBIDDEN_SOURCE_PREFIXES,
   BOOT_GZIP_BUDGET_BYTES,
   ENTRY_FORBIDDEN_SOURCE_PREFIXES,
   ENTRY_GZIP_BUDGET_BYTES,
@@ -30,11 +32,19 @@ const budget: BundleBudget = {
   bootGzipBytes: 620 * KB,
   totalGzipBytes: 720 * KB,
   forbiddenEntrySourcePrefixes: ['src/lib/automation/', 'src/ui/panels/'],
+  forbiddenBootSourcePrefixes: ['src/ui/dialogs/ColorRangeDialog.', 'src/lib/export/tiff.'],
+  forbiddenBootChunkNamePrefixes: ['icons-lazy', 'radix-lazy'],
 };
 
-/** A minimal in-budget report the failure cases below perturb one axis at a time. */
+/**
+ * A minimal in-budget report the failure cases below perturb one axis at a
+ * time. `bootChunkSources` auto-fills for whatever `bootChunks` ends up as
+ * (entry chunk mirrors `entrySources`; other chunks get an inert vendor
+ * source) so pre-existing cases stay single-axis; pass it explicitly to
+ * exercise the boot-set shape guard.
+ */
 function cleanReport(overrides: Partial<BundleReport> = {}): BundleReport {
-  return {
+  const base = {
     entryChunk: 'index-abc.js',
     chunkGzipBytes: {
       'index-abc.js': 383 * KB,
@@ -43,6 +53,15 @@ function cleanReport(overrides: Partial<BundleReport> = {}): BundleReport {
     bootChunks: ['index-abc.js', 'vendor-def.js'],
     entrySources: ['src/main.tsx', 'src/ui/layout/AppShell.tsx'],
     ...overrides,
+  };
+  return {
+    ...base,
+    bootChunkSources: overrides.bootChunkSources ?? Object.fromEntries(
+      base.bootChunks.map((name) => [
+        name,
+        name === base.entryChunk ? base.entrySources : ['node_modules/react/index.js'],
+      ]),
+    ),
   };
 }
 
@@ -154,6 +173,109 @@ describe('evaluateBundleBudget', () => {
     expect(errors[0]).toContain('shape guard');
   });
 
+  it('fails when a boot-forbidden source appears in a preloaded chunk, not just the entry', () => {
+    const report = cleanReport({
+      bootChunkSources: {
+        'index-abc.js': ['src/main.tsx'],
+        'vendor-def.js': ['node_modules/react/index.js', 'src/lib/export/tiff.ts'],
+      },
+    });
+    const errors = evaluateBundleBudget(report, budget);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain('Boot chunk vendor-def.js');
+    expect(errors[0]).toContain('src/lib/export/tiff.');
+    expect(errors[0]).toContain('tiff.ts');
+  });
+
+  it('fails when a boot-forbidden source appears in the entry chunk itself', () => {
+    const report = cleanReport({
+      entrySources: ['src/main.tsx', 'src/ui/dialogs/ColorRangeDialog.tsx'],
+    });
+    const errors = evaluateBundleBudget(report, budget);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain('Boot chunk index-abc.js');
+    expect(errors[0]).toContain('src/ui/dialogs/ColorRangeDialog.');
+  });
+
+  it('does not flag the 16-bit TIFF module with the tiff. prefix', () => {
+    // Lane B's lazy tiff16.ts gets its own prefix entry when it lands; the
+    // 8-bit writer's prefix must not misfire on it.
+    const report = cleanReport({
+      bootChunkSources: {
+        'index-abc.js': ['src/main.tsx'],
+        // Deliberately absurd fixture: even if the module appeared in a boot
+        // chunk, THIS rule stays quiet — tiff16 is tiff16.'s business.
+        'vendor-def.js': ['src/lib/export/tiff16.ts'],
+      },
+    });
+    expect(evaluateBundleBudget(report, budget)).toEqual([]);
+  });
+
+  it('evaluates the entry-forbidden list against preloaded chunks too', () => {
+    const report = cleanReport({
+      bootChunkSources: {
+        'index-abc.js': ['src/main.tsx'],
+        'vendor-def.js': ['src/ui/panels/PropertiesPanel.tsx'],
+      },
+    });
+    const errors = evaluateBundleBudget(report, budget);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain('Boot chunk vendor-def.js');
+    expect(errors[0]).toContain('src/ui/panels/');
+    expect(errors[0]).toContain('re-entered the preloaded boot set');
+  });
+
+  it('does not double-report an entry-list offense in the entry chunk', () => {
+    const report = cleanReport({
+      entrySources: ['src/main.tsx', 'src/ui/panels/PropertiesPanel.tsx'],
+    });
+    const errors = evaluateBundleBudget(report, budget);
+    // Exactly one error: the entry guard's. The boot walk skips the entry
+    // chunk for the entry list.
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain('Entry chunk');
+  });
+
+  it('fails loudly when a preloaded chunk has no sourcemap', () => {
+    const report = cleanReport({
+      bootChunkSources: {
+        'index-abc.js': ['src/main.tsx'],
+        'vendor-def.js': null,
+      },
+    });
+    const errors = evaluateBundleBudget(report, budget);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain('Boot chunk vendor-def.js');
+    expect(errors[0]).toContain('boot-set shape guard cannot run');
+  });
+
+  it('fails when a lazy-only cache chunk is modulepreloaded', () => {
+    const report = cleanReport({
+      chunkGzipBytes: {
+        'index-abc.js': 300 * KB,
+        'vendor-def.js': 100 * KB,
+        'radix-lazy-xyz.js': 10 * KB,
+      },
+      bootChunks: ['index-abc.js', 'vendor-def.js', 'radix-lazy-xyz.js'],
+    });
+    const errors = evaluateBundleBudget(report, budget);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain('radix-lazy-xyz.js');
+    expect(errors[0]).toContain('modulepreload');
+  });
+
+  it('accepts the lazy cache chunks as ordinary non-preloaded chunks', () => {
+    const report = cleanReport({
+      chunkGzipBytes: {
+        'index-abc.js': 300 * KB,
+        'vendor-def.js': 100 * KB,
+        'radix-lazy-xyz.js': 10 * KB,
+        'icons-lazy-uvw.js': 5 * KB,
+      },
+    });
+    expect(evaluateBundleBudget(report, budget)).toEqual([]);
+  });
+
   it('flags a missing entry chunk rather than silently passing', () => {
     const report = cleanReport({
       entryChunk: 'index-missing.js',
@@ -181,6 +303,28 @@ describe('evaluateBundleBudget', () => {
     // monolith fence, with the shape guard's prefixes still in force.
     expect(ENTRY_GZIP_BUDGET_BYTES).toBeLessThan(420 * KB);
     expect(ENTRY_FORBIDDEN_SOURCE_PREFIXES.length).toBeGreaterThan(0);
+  });
+
+  it('keeps the shipped boot-set guard covering the IMP19 Lane F evictions', () => {
+    // The twelve menuBarDialogs members (ColorRangeDialog first — IMP17
+    // A-8a), the two on-demand export codecs, and the lazy-chunk preload ban.
+    expect([...BOOT_FORBIDDEN_SOURCE_PREFIXES]).toEqual([
+      'src/ui/dialogs/ColorRangeDialog.',
+      'src/ui/dialogs/DocumentSizeDialog.',
+      'src/ui/dialogs/DuplicateLayerDialog.',
+      'src/ui/dialogs/NewGroupDialog.',
+      'src/ui/dialogs/NewGuideDialog.',
+      'src/ui/dialogs/NewLayerDialog.',
+      'src/ui/dialogs/RecentFilesDialog.',
+      'src/ui/dialogs/RenameLayerDialog.',
+      'src/ui/dialogs/SavedSelectionDialog.',
+      'src/ui/dialogs/SelectionAdjustDialog.',
+      'src/ui/dialogs/SizeOnlyDialog.',
+      'src/ui/dialogs/TextLayerDialog.',
+      'src/lib/export/bmp.',
+      'src/lib/export/tiff.',
+    ]);
+    expect([...BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES]).toEqual(['icons-lazy', 'radix-lazy']);
   });
 });
 
