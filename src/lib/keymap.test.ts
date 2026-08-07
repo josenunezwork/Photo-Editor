@@ -67,6 +67,8 @@ describe('SHORTCUTS', () => {
     expect(SHORTCUTS.peekBeforeEffects).toBe('\\');
     expect(SHORTCUTS.swapColors).toBe('X');
     expect(SHORTCUTS.defaultColors).toBe('D');
+    // GIMP's Quick Mask binding; platform-neutral (not a Cmd chord).
+    expect(SHORTCUTS.quickMask).toBe('Shift+Q');
   });
 
   it('has a non-empty string for every binding', () => {
@@ -249,6 +251,9 @@ describe('editorKeymapAllowedInHub', () => {
     expect(editorKeymapAllowedInHub(evt({ key: 'd' }))).toBe(false);
     expect(editorKeymapAllowedInHub(evt({ key: 'v' }))).toBe(false);
     expect(editorKeymapAllowedInHub(evt({ key: '5' }))).toBe(false);
+    // Shift+Q (quick mask) flips paint routing for the unmounted editor, so the
+    // chord must stay dead while the Project Hub is open.
+    expect(editorKeymapAllowedInHub(evt({ key: 'Q', shiftKey: true }))).toBe(false);
   });
 
   it('keeps New Layer (Cmd+Shift+N) gated out — it needs a live document', () => {

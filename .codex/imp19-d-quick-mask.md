@@ -404,4 +404,56 @@ sections, `ui:contract:check`.
 
 ### Implementation deviations
 
-(record dated blockquotes here — `> **DEVIATION (implementation, YYYY-MM-DD): …**`)
+> **DEVIATION (implementation, 2026-08-07): event-time `getState()` instead of a render
+> subscription for `quickMaskActive` in `useCanvasInteraction`.** Design (e) says "Subscribe
+> `quickMaskActive`". The pointer-down gate instead reads
+> `useEditorStore.getState().quickMaskActive` at event time — the same stale-closure-free
+> pattern constraint 7 mandates for MenuBar click handlers — so the routing can never go stale
+> and no handler re-render is added. The one reactive need (re-arming the one-per-session
+> refusal toast on toggle) is met by a transient `useEditorStore.subscribe` effect.
+
+> **DEVIATION (implementation, 2026-08-07): `QuickMaskStrokeSession` lives in
+> `src/tools/paint/quickMaskStroke.ts`, not `interactionTypes.ts`.** The session must be
+> importable by both the interaction hook (writer) and CanvasView's overlay loop (reader), but
+> `src/ui/canvas/hooks/interactionTypes.ts` — where the sibling session types live — is outside
+> this lane's OWNED SURFACE. Declaring it in the owned compose module keeps the lane inside its
+> file grant with identical type-sharing semantics.
+
+> **DEVIATION (implementation, 2026-08-07): `context.createImageData` instead of the
+> `ImageData` constructor.** The repo's TS DOM lib types the constructor's data parameter as
+> `Uint8ClampedArray<ArrayBuffer>`; a plain `new Uint8ClampedArray(n)` in the pure core types as
+> `Uint8ClampedArray<ArrayBufferLike>` and is rejected (`tsc` error TS2769). The canvas wrapper
+> follows `rasterSelectionBoundary`'s `createImageData` precedent and copies the pure raster in
+> with `.set()`; the returned tint's `data` IS `image.data`, preserving the in-place
+> region-refresh identity.
+
+> **DEVIATION (implementation, 2026-08-07): two one-line CanvasView enabler edits sit outside
+> the four strictly named regions** (overlay effect, tint ref, dep array, overlay-canvas attr):
+> (1) `quickMaskStrokeRef,` added to the existing `canvasInteractionState` destructure, and
+> (2) the `const quickMaskActive = useEditorStore((state) => state.quickMaskActive);`
+> subscription line. Both are minimal, additive, and exist only to feed the granted regions;
+> flagged here and in the report per the common contract. Likewise in `useCanvasInteraction.ts`
+> the shared session ref adds one line each to the `CanvasInteractionState` interface, the state
+> hook, its return object, and the hook's destructure — read as part of the "quick-mask
+> session" grant and flagged for completeness.
+
+> **DEVIATION (implementation, 2026-08-07): no additive `MenuBar.test.tsx` cases.** The
+> cross-lane ownership table permits D-additive quick-mask cases there, but this spec's
+> Tests-to-WRITE list does not require them, and Lane F rewrites that file's queries ahead of D
+> in the merge train. The command surface is proven instead by the regenerated catalog pin
+> (408 rows, exact id/title/sideEffect), `MenuBar.memoDeps.test.ts` (unmodified, green), and the
+> palette's automatic derivation from the menu tree.
+
+> **DEVIATION (implementation, 2026-08-07): slice asserts before the document check.**
+> `toggleQuickMask` calls `assertDocumentMutationAllowed()` first and then returns
+> `'no-document'` — assert-first matches `setActiveEditTarget`; outside isolation the assert is
+> a no-op, so the fail-closed result is unchanged. Also: `newDocument` requires a third `fill`
+> argument at its interface (`(width, height, fill)`) though the spec's reset-literal anchor is
+> unchanged — the wiring test passes `'transparent'`.
+
+> **NOTE (implementation, 2026-08-07): mid-stroke toggle semantics.** A stroke that began in
+> quick mask commits to the selection even if Shift+Q is pressed mid-drag: the gesture is
+> session-owned (routing is decided at pointer-down), so a mid-stroke toggle can never tear a
+> half-painted state between a layer and the mask. The e2e spec is written but NOT run in-lane
+> (no Playwright this round, per the IMP19 posture); the keyboard case is included as a full
+> case, to be demoted with a documented reason only if the post-round suite shows it flaky.

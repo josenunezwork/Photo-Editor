@@ -397,6 +397,7 @@ export function MenuBar() {
   const showGuides = useEditorStore((state) => state.showGuides);
   const snapToGuides = useEditorStore((state) => state.snapToGuides);
   const showPixelGrid = useEditorStore((state) => state.showPixelGrid);
+  const quickMaskActive = useEditorStore((state) => state.quickMaskActive);
   const showPanels = useEditorStore((state) => state.showPanels);
   const narrowWorkspace = useNarrowPanelDockWorkspace();
   const showPerfHud = useEditorStore((state) => state.showPerfHud);
@@ -3132,6 +3133,18 @@ export function MenuBar() {
               }
             },
           },
+          {
+            label: 'Toggle Quick Mask',
+            // Declared rather than inferred: a toggle's pinned id must never
+            // re-key when its label changes (slug inference happens to produce
+            // exactly this string today).
+            commandId: 'editor.select.toggle-quick-mask',
+            shortcut: SHORTCUTS.quickMask,
+            checked: quickMaskActive,
+            disabled: !hasDocument,
+            disabledReason: 'Open or create a document before toggling the quick mask',
+            onSelect: () => useEditorStore.getState().toggleQuickMask(),
+          },
           { label: '-' },
           // 'reversible-edit' is DECLARED, not inferred: the title inference rule
           // matches /\bsave\b/ and would class these as 'external', which is
@@ -3349,6 +3362,7 @@ export function MenuBar() {
     openExportDialog, openFlattenImageDialog, openMergeDownDialog, openNewDialog, openNewGroupDialog,
     openNewGuideDialog, openNewLayerDialog, openRenameLayerDialog, openResetWorkspaceDialog,
     openSampleTourCommand, openSaveAsDialog, openSelectionAdjustDialog, openTextLayerDialog, pasteSavedPalette,
+    quickMaskActive,
     rasterizeTextLayer, rasterizeVectorLayer, recentColors, redo, redoLabel, resetLayerTransform,
     rotateDocument, rotateLayerByDegrees, sampleTourItems, saveContrastPair, saveLastPickedColor,
     saveRecentColors, savedColors, selectAll, selectNone, selectedLayerIds,

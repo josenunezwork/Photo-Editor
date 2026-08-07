@@ -125,7 +125,9 @@ import { brushCursorMetrics } from '@/lib/brushCursor';
 import { formatZoomPercent, nextZoomPercent, parseZoomPercentInput, type ZoomStepDirection } from '@/lib/viewportZoom';
 import {
   coverageToTextureBytes,
+  strokeDirtyRect,
 } from '@/tools/paint/brush';
+import { rasterizeQuickMaskTint, refreshQuickMaskTintRegion, type QuickMaskTint } from './quickMaskOverlay';
 import { normalizeRadialSymmetrySegments } from '@/tools/paint/symmetry';
 import { clonePreviewSourcePoint } from '@/tools/paint/clone';
 import { blobMatchesExportFormat, canonicalExportFileName, copyImageBlobToClipboard, downloadBlob, encodeDeepPixelsToBlob, encodePixelsToBlob, uint8ArrayToArrayBuffer, type PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
@@ -1675,6 +1677,7 @@ export function CanvasView() {
     liquifyRef,
     moveRef,
     pinchRef,
+    quickMaskStrokeRef,
     selectedGuideId,
     setGuideDraft,
     setInteraction,
@@ -1693,6 +1696,23 @@ export function CanvasView() {
   const zoomReadoutTimeoutRef = useRef<number | null>(null);
   const toastIdRef = useRef(0);
   const dirtyRef = useRef(true);
+  // Committed-selection quick-mask tint, cached per (selection identity,
+  // viewport, canvas size) and refreshed in place while a stroke is live.
+  // `strokeRevision` remembers the last stroke revision painted into the tint;
+  // non-null with no live session means a cancelled stroke left preview pixels
+  // behind and the committed tint must be rebuilt.
+  const quickMaskTintRef = useRef<{
+    key: {
+      selection: Selection | null;
+      zoom: number;
+      panX: number;
+      panY: number;
+      width: number;
+      height: number;
+    };
+    tint: QuickMaskTint | null;
+    strokeRevision: number | null;
+  } | null>(null);
   const layerBlendPreviewRef = useRef<LayerBlendPreview | null>(null);
   const lookPresetPreviewRef = useRef<LookPresetPreview | null>(null);
   const effectSoloPreviewRef = useRef<EffectSoloPreview | null>(null);
@@ -1733,6 +1753,7 @@ export function CanvasView() {
   const showGuides = useEditorStore((state) => state.showGuides);
   const snapToGuides = useEditorStore((state) => state.snapToGuides);
   const showPixelGrid = useEditorStore((state) => state.showPixelGrid);
+  const quickMaskActive = useEditorStore((state) => state.quickMaskActive);
   const compareEffectsEnabled = useEditorStore((state) => state.compareEffectsEnabled);
   const compareEffectsPeek = useEditorStore((state) => state.compareEffectsPeek);
   const compareEffectsSplit = useEditorStore((state) => state.compareEffectsSplit);
@@ -2677,7 +2698,10 @@ export function CanvasView() {
       x: viewport.panX + point.x * viewport.zoom,
       y: viewport.panY + point.y * viewport.zoom,
     });
-    const committedSelectionBoundary = document?.selection?.bounds
+    // While quick mask is active the committed selection renders as the red
+    // tint instead of marching ants, so the boundary extraction is skipped
+    // outright; wand/overlay *preview* boundaries keep drawing.
+    const committedSelectionBoundary = !quickMaskActive && document?.selection?.bounds
       ? selectionBoundary(document.selection, viewport, canvasSize, 'committed')
       : null;
     const wandPreviewBoundary = wandPreviewSelection?.bounds
@@ -2686,6 +2710,93 @@ export function CanvasView() {
     const overlayPreviewBoundary = overlayPreviewSelection?.bounds
       ? selectionBoundary(overlayPreviewSelection, viewport, canvasSize, 'preview')
       : null;
+
+    if (!quickMaskActive) {
+      // Do not retain a stale (up to 4M px) tint raster across an exit.
+      quickMaskTintRef.current = null;
+    }
+
+    /**
+     * Blit the quick-mask tint: red at 50% over the UNSELECTED area, graded by
+     * coverage. The committed tint is cached per (selection identity, viewport,
+     * canvas size); while a stroke session is live the overlay loop picks it up
+     * from the shared ref each frame and recomposes only the raster region
+     * under the stroke's cumulative dirty rect with the exact commit rule, so
+     * the preview can never disagree with the commit.
+     */
+    const drawQuickMaskTint = () => {
+      if (!document) {
+        return;
+      }
+
+      const committedSelection = document.selection;
+      const session = quickMaskStrokeRef.current;
+      const cache = quickMaskTintRef.current;
+      const fresh = cache !== null
+        && cache.key.selection === committedSelection
+        && cache.key.zoom === viewport.zoom
+        && cache.key.panX === viewport.panX
+        && cache.key.panY === viewport.panY
+        && cache.key.width === canvasSize.width
+        && cache.key.height === canvasSize.height
+        // A stroke revision with no live session is a cancelled stroke whose
+        // preview pixels must be dropped in favor of the committed tint.
+        && !(cache.strokeRevision !== null && !session);
+
+      let entry = fresh ? cache : null;
+
+      if (!entry) {
+        entry = {
+          key: {
+            selection: committedSelection,
+            zoom: viewport.zoom,
+            panX: viewport.panX,
+            panY: viewport.panY,
+            width: canvasSize.width,
+            height: canvasSize.height,
+          },
+          tint: rasterizeQuickMaskTint(
+            committedSelection,
+            { width: document.width, height: document.height },
+            viewport,
+            canvasSize,
+          ),
+          strokeRevision: null,
+        };
+        quickMaskTintRef.current = entry;
+      }
+
+      const tint = entry.tint;
+
+      if (!tint) {
+        return;
+      }
+
+      if (session && session.revision !== entry.strokeRevision) {
+        const dirtyRect = strokeDirtyRect(session.stroke);
+
+        if (dirtyRect) {
+          refreshQuickMaskTintRegion(
+            tint,
+            session.baseSelection,
+            { width: document.width, height: document.height },
+            viewport,
+            session.stroke.coverage,
+            dirtyRect,
+            session.gray,
+            session.kind,
+            session.opacity,
+          );
+        }
+
+        entry.strokeRevision = session.revision;
+      }
+
+      context.save();
+      context.imageSmoothingEnabled = false;
+      context.drawImage(tint.canvas, 0, 0, tint.drawWidth, tint.drawHeight);
+      context.restore();
+    };
 
     const drawRect = (rect: RectShape, accent = '#3b82f6') => {
       const a = toScreen({ x: rect.x, y: rect.y });
@@ -3183,6 +3294,10 @@ export function CanvasView() {
       drawSymmetryAxes();
       drawPickerSampleFootprint();
 
+      if (quickMaskActive) {
+        drawQuickMaskTint();
+      }
+
       if (committedSelectionBoundary) {
         drawMarchingAnts(context, committedSelectionBoundary, antsPhase(80));
       }
@@ -3526,7 +3641,7 @@ export function CanvasView() {
 
     frame = window.requestAnimationFrame(draw);
     return () => window.cancelAnimationFrame(frame);
-  }, [activeTool, canvasSize.dpr, canvasSize.height, canvasSize.width, document, guideDraft, interaction, lastPickedColor, overlayPreviewSelection, selectedGuideId, showGuides, showPixelGrid, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, viewport, wandPreviewSelection]);
+  }, [activeTool, canvasSize.dpr, canvasSize.height, canvasSize.width, document, guideDraft, interaction, lastPickedColor, overlayPreviewSelection, quickMaskActive, quickMaskStrokeRef, selectedGuideId, showGuides, showPixelGrid, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, viewport, wandPreviewSelection]);
 
   const thumbnailDocumentId = document?.id ?? null;
   const thumbnailDocumentRevision = document?.revision ?? null;
@@ -6753,7 +6868,7 @@ export function CanvasView() {
         key={`webgl-canvas-${canvasGeneration.toString()}`}
         ref={canvasRef}
       />
-      <canvas className="pointer-events-none absolute inset-0 z-[5] h-full w-full" ref={overlayRef} />
+      <canvas className="pointer-events-none absolute inset-0 z-[5] h-full w-full" data-testid="canvas-overlay" ref={overlayRef} />
       {inlineTextLayer?.text && inlineTextEdit && inlineTextScreenOrigin ? (
         <div
           className="absolute z-[26] min-w-[180px]"

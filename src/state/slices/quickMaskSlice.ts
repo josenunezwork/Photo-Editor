@@ -1,0 +1,58 @@
+import type { Document } from '@/model/Document';
+
+type SetState<State> = (
+  partial: Partial<QuickMaskSliceState> | ((state: State) => Partial<QuickMaskSliceState>),
+) => void;
+
+export type ToggleQuickMaskResult = 'entered' | 'exited' | 'no-document';
+
+export interface QuickMaskSliceState {
+  document: Document | null;
+  quickMaskActive: boolean;
+}
+
+export interface QuickMaskSlice {
+  /**
+   * True while GIMP-style Quick Mask is on: the committed selection renders as
+   * a translucent red overlay (tinting the UNSELECTED area) and brush, pencil,
+   * and eraser strokes edit the selection mask instead of any layer. The flag
+   * is a session-only view/routing mode — entering and leaving performs no
+   * conversion (the selection already IS the raster mask), pushes no history
+   * entry, and is never persisted.
+   */
+  quickMaskActive: boolean;
+  toggleQuickMask(): ToggleQuickMaskResult;
+}
+
+export interface QuickMaskSlicePorts<State extends QuickMaskSliceState> {
+  set: SetState<State>;
+  get: () => State;
+  /**
+   * The store's document-mutation isolation assert (the same one
+   * `setActiveEditTarget` calls): while an automation variant owns the active
+   * document, a human toggling the paint-routing mode must fail loudly instead
+   * of silently re-aiming the automation session's brushes.
+   */
+  assertDocumentMutationAllowed: () => void;
+}
+
+export function createQuickMaskSlice<State extends QuickMaskSliceState>(
+  ports: QuickMaskSlicePorts<State>,
+): QuickMaskSlice {
+  return {
+    quickMaskActive: false,
+    toggleQuickMask: () => {
+      ports.assertDocumentMutationAllowed();
+
+      const state = ports.get();
+
+      if (!state.document) {
+        return 'no-document';
+      }
+
+      const next = !state.quickMaskActive;
+      ports.set({ quickMaskActive: next });
+      return next ? 'entered' : 'exited';
+    },
+  };
+}
