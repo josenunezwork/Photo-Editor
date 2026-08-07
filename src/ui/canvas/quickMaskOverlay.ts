@@ -213,10 +213,15 @@ export function rasterizeQuickMaskTint(
     return null;
   }
 
-  const image = new ImageData(pixels.data, pixels.width, pixels.height);
+  // `createImageData` (the rasterSelectionBoundary precedent) sidesteps the
+  // ImageData constructor's ArrayBuffer-only typed-array constraint. The
+  // returned tint's `data` IS `image.data`, so the region refresher's in-place
+  // writes and the re-upload always read the same bytes.
+  const image = context.createImageData(pixels.width, pixels.height);
+  image.data.set(pixels.data);
   context.putImageData(image, 0, 0);
 
-  return { ...pixels, canvas, context, image };
+  return { ...pixels, data: image.data, canvas, context, image };
 }
 
 /**

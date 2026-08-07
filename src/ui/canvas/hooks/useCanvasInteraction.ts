@@ -104,6 +104,7 @@ import {
   type LivewireField,
   type LivewireRegion,
 } from '@/tools/select/livewire';
+import { composeQuickMaskSelection, type QuickMaskStrokeSession } from '@/tools/paint/quickMaskStroke';
 
 import type { OpenImageFileOptions, ToastAction, ToastTone } from '../CanvasActionsContext';
 import {
@@ -172,6 +173,26 @@ const RULER_TOP_HEIGHT = 24;
 /** Click radius (document px) that closes a magnetic-lasso boundary on its first anchor. */
 const MAGNETIC_CLOSE_RADIUS = 4;
 const RULER_LEFT_WIDTH = 28;
+
+/**
+ * Raster-mutating gestures that refuse (before any backup/copy side effect)
+ * while quick mask is active. Only brush/pencil/eraser can paint a grayscale
+ * mask today — gradient, clone/heal, smudge-family, liquify, and bucket all
+ * hard-require a layer target, and dodge/burn/sponge refuse masks — so quick
+ * mask routes exactly those three and pauses the rest. Selection tools, move,
+ * crop, text, pen, shape, picker, zoom, and hand are untouched.
+ */
+const QUICK_MASK_REFUSED_TOOLS: ReadonlySet<EditorState['activeTool']> = new Set([
+  'bucket',
+  'gradient',
+  'clone',
+  'heal',
+  'dodgeBurn',
+  'sponge',
+  'blurSharpen',
+  'smudge',
+  'liquify',
+]);
 
 export interface CanvasKeyboardInteractionPorts {
   readonly isAutomationWorkspaceTarget: (target: EventTarget | null) => boolean;
@@ -381,6 +402,7 @@ export interface CanvasInteractionState {
   readonly touchPointersRef: MutableRefObject<Map<number, LocalPoint>>;
   readonly touchGesturePointerIdsRef: MutableRefObject<Set<number>>;
   readonly strokeRef: MutableRefObject<StrokeSession | null>;
+  readonly quickMaskStrokeRef: MutableRefObject<QuickMaskStrokeSession | null>;
   readonly cloneRef: MutableRefObject<CloneSession | null>;
   readonly convolveRef: MutableRefObject<ConvolveSession | null>;
   readonly smudgeRef: MutableRefObject<SmudgeSession | null>;
@@ -404,6 +426,7 @@ export function useCanvasInteractionState(): CanvasInteractionState {
   const touchPointersRef = useRef(new Map<number, LocalPoint>());
   const touchGesturePointerIdsRef = useRef(new Set<number>());
   const strokeRef = useRef<StrokeSession | null>(null);
+  const quickMaskStrokeRef = useRef<QuickMaskStrokeSession | null>(null);
   const cloneRef = useRef<CloneSession | null>(null);
   const convolveRef = useRef<ConvolveSession | null>(null);
   const smudgeRef = useRef<SmudgeSession | null>(null);
@@ -445,6 +468,7 @@ export function useCanvasInteractionState(): CanvasInteractionState {
     moveRef,
     panRef,
     pinchRef,
+    quickMaskStrokeRef,
     selectedGuideId,
     setCropHoverTarget,
     setGuideDraft,
@@ -938,6 +962,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     moveRef,
     panRef,
     pinchRef,
+    quickMaskStrokeRef,
     selectedGuideId,
     setCropHoverTarget,
     setGuideDraft,
@@ -1575,6 +1600,160 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       strokeRef.current = null;
     },
     [activeTool, applyStrokeCoverage, commitCompletedResourceCommand, copyTarget, document, getDrawableTarget, restoreTarget, toolOptions],
+  );
+
+  // One quiet refusal hint per quick-mask session: the flag re-arms whenever the
+  // mode toggles, so re-entering quick mask explains itself again exactly once.
+  const quickMaskToastShownRef = useRef(false);
+
+  useEffect(() => useEditorStore.subscribe((current, previous) => {
+    if (current.quickMaskActive !== previous.quickMaskActive) {
+      quickMaskToastShownRef.current = false;
+    }
+  }), []);
+
+  const refuseQuickMaskGesture = useCallback(() => {
+    if (quickMaskToastShownRef.current) {
+      return;
+    }
+
+    quickMaskToastShownRef.current = true;
+    showToast('Quick mask is on: brush, pencil, and eraser paint the selection mask. Leave quick mask (Shift+Q) to use this tool.', 'info');
+  }, [showToast]);
+
+  const quickMaskPaintOptions = useCallback(
+    (kind: QuickMaskStrokeSession['kind']): BrushOptions => ({
+      size: toolOptions.brushSize,
+      hardness: kind === 'pencil' ? 100 : toolOptions.brushHardness,
+      opacity: toolOptions.brushOpacity,
+      flow: toolOptions.brushFlow,
+      spacing: toolOptions.brushSpacing,
+      kind,
+      ...brushTipStampOptions(activeTool, toolOptions),
+    }),
+    [activeTool, toolOptions],
+  );
+
+  /**
+   * Quick-mask paint bypasses `getDrawableTarget` entirely: the stroke runs in
+   * plain document space with identity geometry (a locked layer, a group, or no
+   * raster layer at all must not block mask painting), takes no resource-bridge
+   * backup (no drawable is written until the pointer-up commit), and passes a
+   * null selection to the stamper — the mask being edited must not clip itself.
+   * Symmetry mirrors are out of scope while quick mask is active
+   * (`mirrorSourceSamples` requires a `Layer`).
+   */
+  const beginQuickMaskPaint = useCallback(
+    (event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => {
+      if (!document) {
+        return false;
+      }
+
+      const kind = activeTool === 'eraser' ? 'eraser' as const : activeTool === 'pencil' ? 'pencil' as const : 'brush' as const;
+      const initialSample: BrushSample = { x: docPoint.x, y: docPoint.y, pressure: event.pressure || 1 };
+      const stroke = beginBrushStroke(
+        document.width,
+        document.height,
+        { x: 0, y: 0 },
+        initialSample,
+        quickMaskPaintOptions(kind),
+        null,
+        0,
+      );
+      quickMaskStrokeRef.current = {
+        pointerId: event.pointerId,
+        baseSelection: document.selection,
+        stroke,
+        smoother: createSmoother(initialSample),
+        lastRaw: initialSample,
+        gray: lumaSrgb(hexToRgba(foregroundColor)),
+        kind,
+        opacity: toolOptions.brushOpacity,
+        revision: 1,
+      };
+      return true;
+    },
+    [activeTool, document, foregroundColor, quickMaskPaintOptions, toolOptions],
+  );
+
+  const continueQuickMaskPaint = useCallback(
+    (event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => {
+      const session = quickMaskStrokeRef.current;
+
+      if (!session || session.pointerId !== event.pointerId) {
+        return false;
+      }
+
+      const rawSample: BrushSample = { x: docPoint.x, y: docPoint.y, pressure: event.pressure || 1 };
+      session.lastRaw = rawSample;
+      const smoothed = smoothSample(session.smoother, rawSample, toolOptions.brushSmoothing);
+      extendBrushStroke(session.stroke, smoothed, quickMaskPaintOptions(session.kind), null);
+      session.revision += 1;
+      return true;
+    },
+    [quickMaskPaintOptions, toolOptions],
+  );
+
+  /**
+   * Ends a quick-mask gesture. A cancel discards the stroke outright — nothing
+   * was written anywhere, so there is no backup to restore. A completed stroke
+   * commits exactly one undoable `setSelectionDirect(…, 'Quick mask paint')`
+   * against the gesture-start base (what the live tint showed is what commits),
+   * or `null` when the composed mask has no coverage left (Select ▸ None
+   * semantics). A stroke that painted nothing commits nothing.
+   */
+  const finishQuickMaskPaint = useCallback(
+    (pointerId: number, cancelled: boolean) => {
+      const session = quickMaskStrokeRef.current;
+
+      if (!session || session.pointerId !== pointerId) {
+        return false;
+      }
+
+      // Clearing the ref is what flips the overlay loop back to (or rebuilds)
+      // the committed-selection tint.
+      quickMaskStrokeRef.current = null;
+
+      if (cancelled) {
+        return true;
+      }
+
+      const currentDocument = useEditorStore.getState().document;
+
+      if (
+        !currentDocument
+        || currentDocument.width !== session.stroke.width
+        || currentDocument.height !== session.stroke.height
+      ) {
+        return true;
+      }
+
+      // Flush the stabilizer's trailing gap out to the release point, exactly
+      // as the layer paint path does.
+      const flushSample = flushSmoother(session.smoother, session.lastRaw);
+
+      if (flushSample) {
+        extendBrushStroke(session.stroke, flushSample, quickMaskPaintOptions(session.kind), null);
+      }
+
+      if (session.opacity <= 0 || !session.stroke.coverage.some((value) => value > 0)) {
+        return true;
+      }
+
+      const composed = composeQuickMaskSelection(
+        session.baseSelection,
+        currentDocument.width,
+        currentDocument.height,
+        session.stroke.coverage,
+        session.gray,
+        session.kind,
+        session.opacity,
+        strokeDirtyRect(session.stroke),
+      );
+      useEditorStore.getState().setSelectionDirect(composed, 'Quick mask paint');
+      return true;
+    },
+    [quickMaskPaintOptions],
   );
 
   const beginClone = useCallback(
@@ -3398,6 +3577,28 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
 
+    // While quick mask is active, brush/pencil/eraser route to the selection
+    // mask and every other raster-mutating gesture refuses before any
+    // backup/copy side effect: no gesture may write a layer while the user is
+    // looking at the mask. Read at event time so the routing can never go
+    // stale against the toggle.
+    if (useEditorStore.getState().quickMaskActive) {
+      if (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser') {
+        if (beginQuickMaskPaint(event, docPoint)) {
+          event.currentTarget.setPointerCapture(event.pointerId);
+          event.preventDefault();
+        }
+
+        return;
+      }
+
+      if (QUICK_MASK_REFUSED_TOOLS.has(activeTool)) {
+        refuseQuickMaskGesture();
+        event.preventDefault();
+        return;
+      }
+    }
+
     if (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' || activeTool === 'dodgeBurn' || activeTool === 'sponge') {
       if (beginPaint(event, docPoint)) {
         event.currentTarget.setPointerCapture(event.pointerId);
@@ -3870,6 +4071,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
     }
 
+    if (continueQuickMaskPaint(event, docPoint)) {
+      event.preventDefault();
+      return;
+    }
+
     if (continuePaint(event, docPoint)) {
       event.preventDefault();
       return;
@@ -4216,8 +4422,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         liquifyRef.current = null;
       }
 
+      // A cancelled quick-mask stroke needs no bridge work: nothing was
+      // written anywhere, so discarding the session also discards the stroke.
+      finishQuickMaskPaint(event.pointerId, true);
+
       dirtyRef.current = true;
     } else {
+      finishQuickMaskPaint(event.pointerId, false);
       finishPaint(event.pointerId);
       finishClone(event.pointerId);
       finishConvolve(event.pointerId);
