@@ -159,6 +159,7 @@ import {
   type ColorSamplerDocumentContext,
   type PinnedColorSampler,
 } from '@/lib/colorSamplers';
+import { admitDocumentByteGrowth } from '@/lib/documentByteAdmission';
 
 import {
   clearHistory as clearHistoryState,
@@ -1638,6 +1639,18 @@ export interface HistoryMemoryWarning {
 export const HISTORY_MEMORY_WARNING_MESSAGE =
   'This edit is too large to keep earlier undo history — only this step can be undone.';
 
+/**
+ * Transient signal that a geometry/creation gesture was refused by the byte-admission seam
+ * (`src/lib/documentByteAdmission.ts`): applying it would have grown the document's retained GPU
+ * bytes past the in-session ceiling. The gesture performed no work — no texture, no history entry,
+ * no document change. The UI consumes this exactly like {@link HistoryMemoryWarning}: a one-time
+ * toast keyed by a monotonic id, cleared via {@link EditorState.dismissDocumentByteAdmissionWarning}.
+ */
+export interface DocumentByteAdmissionWarning {
+  id: number;
+  message: string;
+}
+
 class CleanupAggregateError extends Error {
   readonly errors: readonly unknown[];
 
@@ -1699,6 +1712,7 @@ interface EditorState extends AlphaSelectionSlice, BrushTipLibrarySlice, SavedSe
   cursor: CursorPosition | null;
   history: HistoryState;
   historyMemoryWarning: HistoryMemoryWarning | null;
+  documentByteAdmissionWarning: DocumentByteAdmissionWarning | null;
   layerThumbnails: Record<string, LayerThumbnail>;
   pendingInitialFit: boolean;
   opacityDraft: OpacityDraft | null;
@@ -1859,6 +1873,7 @@ interface EditorState extends AlphaSelectionSlice, BrushTipLibrarySlice, SavedSe
   jumpToHistory: (entryIndex: number) => void;
   clearHistory: () => void;
   dismissHistoryMemoryWarning: () => void;
+  dismissDocumentByteAdmissionWarning: () => void;
   addLayer: (options?: NewLayerOptions) => void;
   addGroup: (options?: NewGroupOptions) => void;
   duplicateActiveLayer: (options?: DuplicateLayerOptions, includeSelection?: boolean) => void;
@@ -2278,6 +2293,32 @@ export const useEditorStore = create<EditorState>((set, get) => {
     } catch {
       // A throwing subscriber cannot make an already-published edit fail.
     }
+  };
+
+  // Byte-admission guard for the store-shaped geometry/creation gestures (IMP19 lane C): asks the
+  // documentTabs byte policy whether the pure after-model still fits before any resource-bridge
+  // call or history entry exists. A refusal is never a silent early-return — it publishes a
+  // one-time warning on the HistoryMemoryWarning toast channel and reports `false` to the caller.
+  let nextDocumentByteAdmissionWarningId = 0;
+  const admitDocumentGrowthOrWarn = (beforeDocument: Document, afterDocument: Document): boolean => {
+    const verdict = admitDocumentByteGrowth({
+      beforeDocument,
+      afterDocument,
+      historyBytes: get().history.estimatedMemoryBytes,
+    });
+
+    if (verdict.admitted) {
+      return true;
+    }
+
+    nextDocumentByteAdmissionWarningId += 1;
+    set({
+      documentByteAdmissionWarning: {
+        id: nextDocumentByteAdmissionWarningId,
+        message: verdict.refusal.message,
+      },
+    });
+    return false;
   };
 
   const disposeCommandsThatRemainDetached = (candidates: readonly Command[]): void => {
@@ -2869,6 +2910,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     cursor: null,
     history: createHistoryState(),
     historyMemoryWarning: null,
+    documentByteAdmissionWarning: null,
     layerThumbnails: {},
     pendingInitialFit: false,
     opacityDraft: null,
@@ -3130,6 +3172,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
         backgroundColor: get().backgroundColor,
         foregroundColor: get().foregroundColor,
         historyMemoryWarning: get().historyMemoryWarning,
+        documentByteAdmissionWarning: get().documentByteAdmissionWarning,
         recentColors: get().recentColors,
       };
       // Resource command closures intentionally read the live bridge so normal
@@ -3152,6 +3195,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
         set({
           history: createHistoryState(Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER),
           historyMemoryWarning: null,
+          documentByteAdmissionWarning: null,
         });
         result = await work();
       } catch (error) {
@@ -3300,6 +3344,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
               ? false
               : restoredWorkspace.foregroundColor === sourceWorkspace.foregroundColor
                 && restoredWorkspace.historyMemoryWarning === sourceWorkspace.historyMemoryWarning
+                && restoredWorkspace.documentByteAdmissionWarning === sourceWorkspace.documentByteAdmissionWarning
                 && restoredWorkspace.recentColors === sourceWorkspace.recentColors;
           const sourceResourceRuntimePublished = variantResourceBridgeIsIntact();
           if (!sourceWorkspacePublished) {
@@ -3316,6 +3361,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
                   && current.backgroundColor === sourceWorkspace.backgroundColor
                   && current.foregroundColor === sourceWorkspace.foregroundColor
                   && current.historyMemoryWarning === sourceWorkspace.historyMemoryWarning
+                  && current.documentByteAdmissionWarning === sourceWorkspace.documentByteAdmissionWarning
                   && current.recentColors === sourceWorkspace.recentColors;
               });
             } catch (error) {
@@ -3397,6 +3443,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
           cursor: null,
           history: createHistoryState(),
           historyMemoryWarning: null,
+          documentByteAdmissionWarning: null,
           layerThumbnails: {},
           opacityDraft: null,
           effectDraft: null,
@@ -3547,6 +3594,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
           cursor: null,
           history: createHistoryState(),
           historyMemoryWarning: null,
+          documentByteAdmissionWarning: null,
           layerThumbnails: {},
           opacityDraft: null,
           effectDraft: null,
@@ -3570,6 +3618,15 @@ export const useEditorStore = create<EditorState>((set, get) => {
     resizeCanvas: (width, height, anchor = 'top-left', options) => {
       const safeWidth = Math.max(1, Math.round(width));
       const safeHeight = Math.max(1, Math.round(height));
+      const before = get().document;
+
+      // Growth admission before any command or resource work. The resize
+      // builder is a pure model map, so previewing the after-state here is
+      // side-effect free; shrinks always admit.
+      if (before && !admitDocumentGrowthOrWarn(before, bumpResizedCanvasDocumentV1(before, safeWidth, safeHeight, anchor))) {
+        return;
+      }
+
       runDocumentCommand('Canvas size', (document) => bumpResizedCanvasDocumentV1(document, safeWidth, safeHeight, anchor), undefined, undefined, undefined, undefined, options);
     },
     addGuide: (orientation, position) => {
@@ -4115,6 +4172,10 @@ export const useEditorStore = create<EditorState>((set, get) => {
       assertIsolationWorkspaceAllowed();
       set((state) => (state.historyMemoryWarning ? { historyMemoryWarning: null } : {}));
     },
+    dismissDocumentByteAdmissionWarning: () => {
+      assertIsolationWorkspaceAllowed();
+      set((state) => (state.documentByteAdmissionWarning ? { documentByteAdmissionWarning: null } : {}));
+    },
     addLayer: (options = {}) => {
       const before = get().document;
 
@@ -4133,6 +4194,12 @@ export const useEditorStore = create<EditorState>((set, get) => {
       });
       const index = insertionIndexAboveActive(before);
       const fillColor = layerFillColor(fill, get().foregroundColor, get().backgroundColor);
+
+      // A new layer retains a document-sized RGBA16F texture; admit that growth
+      // before the bridge allocates anything or history records the command.
+      if (!admitDocumentGrowthOrWarn(before, insertLayer(before, layer, index))) {
+        return;
+      }
 
       runDocumentCommand(
         'Add layer',
@@ -4208,6 +4275,12 @@ export const useEditorStore = create<EditorState>((set, get) => {
           .filter((layerId): layerId is string => layerId !== undefined),
         activeCloneId,
       );
+
+      // Every cloned raster source (and mask) is a durable GPU copy; admit the
+      // whole cloned forest before the first duplicateLayer bridge call.
+      if (!admitDocumentGrowthOrWarn(before, replaceLayers(before, layersWithClones, activeCloneId ?? before.activeLayerId))) {
+        return;
+      }
 
       runDocumentCommand(
         'Duplicate layer',
@@ -5818,6 +5891,12 @@ export const useEditorStore = create<EditorState>((set, get) => {
         maskLinked: true,
       }));
       const label = fill === 'black' ? 'Add black mask' : fill === 'selection' ? 'Add mask from selection' : 'Add white mask';
+
+      // A mask retains 4 B/px beside its owner (plus a dummy source for
+      // non-raster owners); admit before createMask allocates either.
+      if (!admitDocumentGrowthOrWarn(before, after)) {
+        return;
+      }
 
       executeCommand({
         label,
