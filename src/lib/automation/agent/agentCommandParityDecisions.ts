@@ -639,6 +639,7 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   "editor.select.none": { tier: "agent-run", rationale: "manage_selection operation clear." },
   "editor.select.save-selection": { tier: "reviewed-local", rationale: "Needs a human-chosen artifact name, and a saved selection is a durable write with no document revision, no History entry, and no rollback path." },
   "editor.select.shrink": { tier: "agent-run", rationale: "manage_selection operation shrink with a bounded radius." },
+  "editor.select.toggle-quick-mask": { tier: "reviewed-local", rationale: "A human canvas paint-routing mode; the harness performs no paint gestures, so the toggle only changes what a person's brush does." },
   "editor.tool-options.picker.sample-3x3": { tier: "reviewed-local", rationale: "Local instrument choice; the harness has no tool-options verb." },
   "editor.tool-options.picker.sample-5x5": { tier: "reviewed-local", rationale: "Local instrument choice; the harness has no tool-options verb." },
   "editor.tool-options.picker.sample-point": { tier: "reviewed-local", rationale: "Local instrument choice; the harness has no tool-options verb." },

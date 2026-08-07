@@ -8,6 +8,7 @@ import {
   type AlphaSelectionSlice,
   type SavedSelectionSlice,
 } from './slices/selectionSlices';
+import { createQuickMaskSlice, type QuickMaskSlice } from './slices/quickMaskSlice';
 
 import { autoColorMap, autoContrastMap, autoLevelsMap, autoWhiteBalanceGains } from '@/lib/autoEnhance';
 import { bumpResizedCanvasDocumentV1 } from '@/lib/automation/agent/agentRecipeDocumentBuilders';
@@ -1648,7 +1649,7 @@ class CleanupAggregateError extends Error {
   }
 }
 
-interface EditorState extends AlphaSelectionSlice, BrushTipLibrarySlice, SavedSelectionSlice {
+interface EditorState extends AlphaSelectionSlice, BrushTipLibrarySlice, QuickMaskSlice, SavedSelectionSlice {
   /**
    * True while an automation variant owns a disposable document/history branch.
    * The app shell uses this as a global UI mutation lease: automation may keep
@@ -3402,6 +3403,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
           effectDraft: null,
           selectedEffectId: null,
           activeEditTarget: installedDocument?.activeLayerId ? { kind: 'layer', layerId: installedDocument.activeLayerId } : null,
+          quickMaskActive: false,
           lastPickedColor: null,
           lastPickedColorContext: null,
           compareEffectsEnabled: false,
@@ -3552,6 +3554,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
           effectDraft: null,
           selectedEffectId: null,
           activeEditTarget: document.activeLayerId ? { kind: 'layer', layerId: document.activeLayerId } : null,
+          quickMaskActive: false,
           lastPickedColor: null,
           lastPickedColorContext: null,
           compareEffectsEnabled: false,
@@ -5978,7 +5981,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     },
   };
 
-  return Object.assign(state, createWorkspaceSlice({ set, get, assertWorkspaceMutationAllowed: assertIsolationWorkspaceAllowed }), createBrushTipLibrarySlice({ set, get }), createSavedSelectionSlice({
+  return Object.assign(state, createWorkspaceSlice({ set, get, assertWorkspaceMutationAllowed: assertIsolationWorkspaceAllowed }), createBrushTipLibrarySlice({ set, get }), createQuickMaskSlice({ set, get, assertDocumentMutationAllowed }), createSavedSelectionSlice({
       set,
       get,
       createId,
