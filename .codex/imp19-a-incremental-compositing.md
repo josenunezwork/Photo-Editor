@@ -398,6 +398,20 @@ the pointwise/spatial/unbounded counts over the 61 ops, the area-bail ratio, and
 > that shape. The expectation gains the two zero fields — a shape-completion, not an
 > assertion weakening; all other existing expectations are untouched.
 
+> **DEVIATION (implementation, 2026-08-07): stretch A-3 (undo-path regional invalidation)
+> does not engage under the current store contract — dropped with the honest boundary.**
+> `commitCompletedResourceCommand` (`src/state/editorStore.ts:3484+`) wraps BOTH undo and redo
+> of a raster tile command as `restoreDrawableTilesChecked(...)` followed by
+> `bumpCurrentDocument(...)`: every undo/redo advances `document.revision`. The incremental
+> admission requires `cachedRevision === document.revision`, so a region recorded by the tile
+> restore would be consumed unused by the guaranteed cache-miss full composite. Making undo
+> regional needs a store-visible seam proving "this revision bump carries exactly these tile
+> rects and nothing else" — the same seam the spec's stroke-commit stretch bullet says to skip
+> unless trivial (it is not: `bumpCurrentDocument` is shared by every resource command).
+> Routing `restoreDrawableTiles`/`restoreDrawableTilesChecked` through the region seam anyway
+> would be dead bookkeeping on the undo path and an UNPROVEN admission on any non-bumping
+> caller (agent transactional restores), so both keep full `bumpLayerSourceRevision`.
+
 > **DEVIATION (implementation, 2026-08-06): degenerate/off-document mapped edits bail rather
 > than no-op.** An edit whose padded doc rect misses the document entirely (fully off-canvas
 > layer) technically changes nothing visible; the plan vocabulary has no no-op mode, so it
