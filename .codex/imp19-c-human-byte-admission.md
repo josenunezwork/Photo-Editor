@@ -362,3 +362,52 @@ downscale still restores the larger document.
 alternative. Anchors in this spec were verified 2026-08-06 against `main` at the IMP19 round-open
 commit; the owner's full-suite run for IMP17/18 has still not happened, so re-verify each cited
 line and note drift here first.)*
+
+> **VERIFICATION (2026-08-07):** All cited anchors re-verified against the lane branch point
+> `aec9a79` (Lane A's tip). Zero drift: Lane A's engine changes touch none of this lane's files —
+> `documentTabs.ts:7-8/68-99/105-123`, `useDocumentIO.ts:794/910-913/1099`, `editorStore.ts:3570/
+> 4118/4176/5800/1633-1637/2256-2280`, and `CanvasView.tsx:3575-3581/5699/5817` all matched the
+> spec exactly.
+
+> **DEVIATION (implementation, 2026-08-07): one additive out-of-owned-surface export in
+> `src/lib/image/open.ts`.** The place-path directive ("admit after decode dimensions are known,
+> before any texture creation") is not satisfiable from `useDocumentIO.ts` alone: `decodeToLayer`
+> decodes and allocates inside one call, and both the dimension probe (`probeImageDimensions`) and
+> the texture-limit fit (`fitWithinTextureLimit`) are private to `open.ts`. Rather than invoke the
+> §2 escape hatch (shipping 7/8) or duplicate the fit arithmetic in `useDocumentIO.ts` (exactly the
+> parallel-formula drift §4.2 bans for the estimator), this lane added ONE additive exported
+> helper, `probePlacedImageSourceSize(file, maxTextureSize)`, beside `openImageFile`, which reuses
+> those two private helpers verbatim so the admission prediction cannot drift from the eventual
+> allocation. No existing export or behavior in `open.ts` changed. `open.ts` is unassigned in
+> `imp19-common.md`'s ownership table; the edit is flagged prominently for the orchestrator.
+
+> **DEVIATION (implementation, 2026-08-07): the place-path refusal throws instead of
+> `showToast + return`.** Every guard already inside `openImage`'s place branch throws
+> (`Finish or cancel the active edit…` at `:356/:378`, the stale-witness error at `:387`), and the
+> byte policy's own tab-capture gate throws its capacity error (`useDocumentIO.ts:913`); every
+> caller of the place path catches and surfaces the message as an error toast (verified:
+> `openEditorFiles` catch, paste-from-clipboard catch in `CanvasView`). The place refusal follows
+> that local idiom — `throw new Error(refusal.message)` — while the other three UI-side guards use
+> the spec's `showToast + return` shape as written.
+
+> **NOTE (implementation, 2026-08-07): warning-field mirror scope.** "Mirroring
+> `HistoryMemoryWarning` exactly" was implemented as the full pattern: initial-state literal, BOTH
+> document reset literals (`setDocument` and `newDocument`), and the automation-variant workspace
+> capture/null/restore identity comparisons in `withRevertedDocumentState`. A refusal raised inside
+> an isolated variant therefore cannot leak a stale toast into the restored source workspace, and
+> the restore-integrity proof now covers the new field. Lane D grafts `quickMaskActive` into the
+> same reset literals (merge order D → C); the additions are line-additive and disjoint.
+
+> **NOTE (implementation, 2026-08-07): guard-before-authority ordering.** The store guards
+> evaluate before `runDocumentCommand`/`executeCommand`'s authority assertions. During automation
+> isolation an interactive over-ceiling gesture now records the refusal warning and returns instead
+> of reaching the authority throw; the variant boundary nulls the field on entry and the restore
+> path republishes the captured source value, so no variant-time refusal survives restoration.
+> Interactive controls are held inert during isolation anyway (the UI mutation lease), so this
+> ordering is unobservable in practice; recorded for E2's re-audit.
+
+> **NOTE (constraint 6, 2026-08-07): inherited agent-path refusals.** Agent/recipe calls that
+> route through the four guarded store actions (e.g. a recipe `resize-canvas`, or checked commands
+> reaching `addLayer`/`duplicateActiveLayer`/`addLayerMask`) inherit the admission verdict: a
+> refused call is a store no-op, so the checked executor's revision/history evidence reports the
+> command as not applied — an honest, monotone tightening. No agent-specific vocabulary was added.
