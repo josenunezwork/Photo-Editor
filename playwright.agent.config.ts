@@ -35,6 +35,11 @@ export default defineConfig({
     env: {
       GIMPSHOP_LOCAL_AI: "1",
       GIMPSHOP_AGENT_RUNS: "1",
+      // IMP19 H: mount the MCP companion endpoint + external-command inbox so
+      // the mcp-inbox spec can exercise the panel flow. Additive for the rest
+      // of the suite: with no MCP submissions the inbox poll returns an empty
+      // snapshot and renders nothing.
+      GIMPSHOP_MCP: "1",
     },
     reuseExistingServer: false,
     timeout: 120_000,
