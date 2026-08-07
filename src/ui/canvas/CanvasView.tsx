@@ -2,7 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type
 
 import { Blend, Check, Columns2, Copy, Grid3X3, GripVertical, Maximize2, Ruler, Scan, Sparkles, X, ZoomIn, ZoomOut } from 'lucide-react';
 
-import { Compositor, type ReadbackPixels } from '@/engine/Compositor';
+import { Compositor, type ReadbackPixels, type ReadbackPixels16 } from '@/engine/Compositor';
 import type { LayerResourceSnapshot, ResourceManagerSnapshot } from '@/engine/ResourceManager';
 import {
   agentLayerResourceSnapshotByteLength,
@@ -54,6 +54,7 @@ import {
   toDocumentTabSummary,
   type DocumentTabSession,
 } from '@/lib/documentTabs';
+import { admitDocumentByteGrowth } from '@/lib/documentByteAdmission';
 import {
   documentToSourcePoint,
   layerContainsDocumentPoint,
@@ -125,10 +126,12 @@ import { brushCursorMetrics } from '@/lib/brushCursor';
 import { formatZoomPercent, nextZoomPercent, parseZoomPercentInput, type ZoomStepDirection } from '@/lib/viewportZoom';
 import {
   coverageToTextureBytes,
+  strokeDirtyRect,
 } from '@/tools/paint/brush';
+import { rasterizeQuickMaskTint, refreshQuickMaskTintRegion, type QuickMaskTint } from './quickMaskOverlay';
 import { normalizeRadialSymmetrySegments } from '@/tools/paint/symmetry';
 import { clonePreviewSourcePoint } from '@/tools/paint/clone';
-import { blobMatchesExportFormat, canonicalExportFileName, copyImageBlobToClipboard, downloadBlob, encodePixelsToBlob, uint8ArrayToArrayBuffer, type PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
+import { blobMatchesExportFormat, canonicalExportFileName, copyImageBlobToClipboard, downloadBlob, encodeDeepPixelsToBlob, encodePixelsToBlob, uint8ArrayToArrayBuffer, type PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
 import { MAX_RGBA8_BUFFER_BYTES, checkedRgba8BufferByteLength, formatBytes } from '@/lib/dimensions';
 import { MULTI_LAYER_MERGE_MAX_WORKING_SET_BYTES, estimateMultiLayerMergeBytes, multiLayerMergeActionMeta, multiLayerMergeSummary, type MultiLayerMergeKind } from '@/lib/multiLayerMerge';
 import { sha256Blob, sha256Bytes } from '@/lib/automation/core/digest';
@@ -1025,6 +1028,20 @@ function scopedExportPixels(compositor: Compositor, document: EditorDocument, sc
     return { width: bounds.w, height: bounds.h, data };
   }
 
+  const { isolated, includedIds } = isolatedActiveLayerDocument(document);
+  const pixels = compositor.readCompositePixelsSrgb(isolated);
+  const alphaBounds = opaquePixelBounds(pixels);
+  const geometryBounds = layerBoundsForExport(document, includedIds);
+  return cropReadbackPixels(pixels, alphaBounds ?? geometryBounds);
+}
+
+/**
+ * Build the single-layer (or single-group) document used by active-layer
+ * export: the target is unclipped and reparented to the root so it composites
+ * alone, and the selection is dropped. Shared by the 8-bit and deep (16-bit)
+ * scoped-export paths.
+ */
+function isolatedActiveLayerDocument(document: EditorDocument): { isolated: EditorDocument; includedIds: ReadonlySet<string> } {
   const active = document.layers.find((layer) => layer.id === document.activeLayerId) ?? null;
 
   if (!active) {
@@ -1050,10 +1067,52 @@ function scopedExportPixels(compositor: Compositor, document: EditorDocument, sc
     revision: document.revision + 1_000_013,
     selection: null,
   };
-  const pixels = compositor.readCompositePixelsSrgb(isolated);
+  return { isolated, includedIds };
+}
+
+/**
+ * Deep-color sibling of {@link scopedExportPixels} (ADR 0017): identical scope
+ * semantics over the 16-bit sRGB readback. Selection coverage multiplies into
+ * the u16 alpha; active-layer isolation reuses the same isolated document.
+ */
+function scopedExportPixels16(compositor: Compositor, document: EditorDocument, scope: ExportScope): ReadbackPixels16 {
+  if (scope === 'document') {
+    return compositor.readCompositePixelsSrgb16(document);
+  }
+
+  if (scope === 'selection') {
+    const selection = document.selection;
+
+    if (!selection?.bounds) {
+      throw new Error('Make a selection before exporting the selection.');
+    }
+
+    const composite = compositor.readCompositePixelsSrgb16(document);
+    const bounds = clippedIntegerBounds(selection.bounds, document.width, document.height);
+    const data = new Uint16Array(bounds.w * bounds.h * 4);
+
+    for (let y = 0; y < bounds.h; y += 1) {
+      for (let x = 0; x < bounds.w; x += 1) {
+        const documentX = bounds.x + x;
+        const documentY = bounds.y + y;
+        const sourceOffset = (documentY * composite.width + documentX) * 4;
+        const targetOffset = (y * bounds.w + x) * 4;
+        const coverage = selectionValue(selection, documentX, documentY);
+        data[targetOffset] = composite.data[sourceOffset] ?? 0;
+        data[targetOffset + 1] = composite.data[sourceOffset + 1] ?? 0;
+        data[targetOffset + 2] = composite.data[sourceOffset + 2] ?? 0;
+        data[targetOffset + 3] = Math.round((composite.data[sourceOffset + 3] ?? 0) * coverage);
+      }
+    }
+
+    return { width: bounds.w, height: bounds.h, data };
+  }
+
+  const { isolated, includedIds } = isolatedActiveLayerDocument(document);
+  const pixels = compositor.readCompositePixelsSrgb16(isolated);
   const alphaBounds = opaquePixelBounds(pixels);
   const geometryBounds = layerBoundsForExport(document, includedIds);
-  return cropReadbackPixels(pixels, alphaBounds ?? geometryBounds);
+  return cropReadbackPixels16(pixels, alphaBounds ?? geometryBounds);
 }
 
 function clippedIntegerBounds(rect: RectShape, width: number, height: number): { x: number; y: number; w: number; h: number } {
@@ -1064,7 +1123,7 @@ function clippedIntegerBounds(rect: RectShape, width: number, height: number): {
   return { x, y, w: right - x, h: bottom - y };
 }
 
-function opaquePixelBounds(pixels: ReadbackPixels): RectShape | null {
+function opaquePixelBounds(pixels: { width: number; height: number; data: Uint8Array | Uint16Array }): RectShape | null {
   let minX = pixels.width;
   let minY = pixels.height;
   let maxX = -1;
@@ -1112,6 +1171,19 @@ function layerBoundsForExport(document: EditorDocument, includedIds: ReadonlySet
 function cropReadbackPixels(pixels: ReadbackPixels, rect: RectShape): ReadbackPixels {
   const bounds = clippedIntegerBounds(rect, pixels.width, pixels.height);
   const data = new Uint8Array(bounds.w * bounds.h * 4);
+
+  for (let y = 0; y < bounds.h; y += 1) {
+    const start = ((bounds.y + y) * pixels.width + bounds.x) * 4;
+    data.set(pixels.data.subarray(start, start + bounds.w * 4), y * bounds.w * 4);
+  }
+
+  return { width: bounds.w, height: bounds.h, data };
+}
+
+/** Deep-color sibling of {@link cropReadbackPixels} over u16 samples. */
+function cropReadbackPixels16(pixels: ReadbackPixels16, rect: RectShape): ReadbackPixels16 {
+  const bounds = clippedIntegerBounds(rect, pixels.width, pixels.height);
+  const data = new Uint16Array(bounds.w * bounds.h * 4);
 
   for (let y = 0; y < bounds.h; y += 1) {
     const start = ((bounds.y + y) * pixels.width + bounds.x) * 4;
@@ -1606,6 +1678,7 @@ export function CanvasView() {
     liquifyRef,
     moveRef,
     pinchRef,
+    quickMaskStrokeRef,
     selectedGuideId,
     setGuideDraft,
     setInteraction,
@@ -1624,6 +1697,23 @@ export function CanvasView() {
   const zoomReadoutTimeoutRef = useRef<number | null>(null);
   const toastIdRef = useRef(0);
   const dirtyRef = useRef(true);
+  // Committed-selection quick-mask tint, cached per (selection identity,
+  // viewport, canvas size) and refreshed in place while a stroke is live.
+  // `strokeRevision` remembers the last stroke revision painted into the tint;
+  // non-null with no live session means a cancelled stroke left preview pixels
+  // behind and the committed tint must be rebuilt.
+  const quickMaskTintRef = useRef<{
+    key: {
+      selection: Selection | null;
+      zoom: number;
+      panX: number;
+      panY: number;
+      width: number;
+      height: number;
+    };
+    tint: QuickMaskTint | null;
+    strokeRevision: number | null;
+  } | null>(null);
   const layerBlendPreviewRef = useRef<LayerBlendPreview | null>(null);
   const lookPresetPreviewRef = useRef<LookPresetPreview | null>(null);
   const effectSoloPreviewRef = useRef<EffectSoloPreview | null>(null);
@@ -1654,6 +1744,8 @@ export function CanvasView() {
   const history = useEditorStore((state) => state.history);
   const historyMemoryWarning = useEditorStore((state) => state.historyMemoryWarning);
   const dismissHistoryMemoryWarning = useEditorStore((state) => state.dismissHistoryMemoryWarning);
+  const documentByteAdmissionWarning = useEditorStore((state) => state.documentByteAdmissionWarning);
+  const dismissDocumentByteAdmissionWarning = useEditorStore((state) => state.dismissDocumentByteAdmissionWarning);
   const savedProjectName = useEditorStore((state) => state.savedProjectName);
   const themeMode = useEditorStore((state) => state.appearance.theme);
   const experienceMode = useEditorStore((state) => state.experienceMode);
@@ -1664,6 +1756,7 @@ export function CanvasView() {
   const showGuides = useEditorStore((state) => state.showGuides);
   const snapToGuides = useEditorStore((state) => state.snapToGuides);
   const showPixelGrid = useEditorStore((state) => state.showPixelGrid);
+  const quickMaskActive = useEditorStore((state) => state.quickMaskActive);
   const compareEffectsEnabled = useEditorStore((state) => state.compareEffectsEnabled);
   const compareEffectsPeek = useEditorStore((state) => state.compareEffectsPeek);
   const compareEffectsSplit = useEditorStore((state) => state.compareEffectsSplit);
@@ -2608,7 +2701,10 @@ export function CanvasView() {
       x: viewport.panX + point.x * viewport.zoom,
       y: viewport.panY + point.y * viewport.zoom,
     });
-    const committedSelectionBoundary = document?.selection?.bounds
+    // While quick mask is active the committed selection renders as the red
+    // tint instead of marching ants, so the boundary extraction is skipped
+    // outright; wand/overlay *preview* boundaries keep drawing.
+    const committedSelectionBoundary = !quickMaskActive && document?.selection?.bounds
       ? selectionBoundary(document.selection, viewport, canvasSize, 'committed')
       : null;
     const wandPreviewBoundary = wandPreviewSelection?.bounds
@@ -2617,6 +2713,93 @@ export function CanvasView() {
     const overlayPreviewBoundary = overlayPreviewSelection?.bounds
       ? selectionBoundary(overlayPreviewSelection, viewport, canvasSize, 'preview')
       : null;
+
+    if (!quickMaskActive) {
+      // Do not retain a stale (up to 4M px) tint raster across an exit.
+      quickMaskTintRef.current = null;
+    }
+
+    /**
+     * Blit the quick-mask tint: red at 50% over the UNSELECTED area, graded by
+     * coverage. The committed tint is cached per (selection identity, viewport,
+     * canvas size); while a stroke session is live the overlay loop picks it up
+     * from the shared ref each frame and recomposes only the raster region
+     * under the stroke's cumulative dirty rect with the exact commit rule, so
+     * the preview can never disagree with the commit.
+     */
+    const drawQuickMaskTint = () => {
+      if (!document) {
+        return;
+      }
+
+      const committedSelection = document.selection;
+      const session = quickMaskStrokeRef.current;
+      const cache = quickMaskTintRef.current;
+      const fresh = cache !== null
+        && cache.key.selection === committedSelection
+        && cache.key.zoom === viewport.zoom
+        && cache.key.panX === viewport.panX
+        && cache.key.panY === viewport.panY
+        && cache.key.width === canvasSize.width
+        && cache.key.height === canvasSize.height
+        // A stroke revision with no live session is a cancelled stroke whose
+        // preview pixels must be dropped in favor of the committed tint.
+        && !(cache.strokeRevision !== null && !session);
+
+      let entry = fresh ? cache : null;
+
+      if (!entry) {
+        entry = {
+          key: {
+            selection: committedSelection,
+            zoom: viewport.zoom,
+            panX: viewport.panX,
+            panY: viewport.panY,
+            width: canvasSize.width,
+            height: canvasSize.height,
+          },
+          tint: rasterizeQuickMaskTint(
+            committedSelection,
+            { width: document.width, height: document.height },
+            viewport,
+            canvasSize,
+          ),
+          strokeRevision: null,
+        };
+        quickMaskTintRef.current = entry;
+      }
+
+      const tint = entry.tint;
+
+      if (!tint) {
+        return;
+      }
+
+      if (session && session.revision !== entry.strokeRevision) {
+        const dirtyRect = strokeDirtyRect(session.stroke);
+
+        if (dirtyRect) {
+          refreshQuickMaskTintRegion(
+            tint,
+            session.baseSelection,
+            { width: document.width, height: document.height },
+            viewport,
+            session.stroke.coverage,
+            dirtyRect,
+            session.gray,
+            session.kind,
+            session.opacity,
+          );
+        }
+
+        entry.strokeRevision = session.revision;
+      }
+
+      context.save();
+      context.imageSmoothingEnabled = false;
+      context.drawImage(tint.canvas, 0, 0, tint.drawWidth, tint.drawHeight);
+      context.restore();
+    };
 
     const drawRect = (rect: RectShape, accent = '#3b82f6') => {
       const a = toScreen({ x: rect.x, y: rect.y });
@@ -3114,6 +3297,10 @@ export function CanvasView() {
       drawSymmetryAxes();
       drawPickerSampleFootprint();
 
+      if (quickMaskActive) {
+        drawQuickMaskTint();
+      }
+
       if (committedSelectionBoundary) {
         drawMarchingAnts(context, committedSelectionBoundary, antsPhase(80));
       }
@@ -3457,7 +3644,7 @@ export function CanvasView() {
 
     frame = window.requestAnimationFrame(draw);
     return () => window.cancelAnimationFrame(frame);
-  }, [activeTool, canvasSize.dpr, canvasSize.height, canvasSize.width, document, guideDraft, interaction, lastPickedColor, overlayPreviewSelection, selectedGuideId, showGuides, showPixelGrid, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, viewport, wandPreviewSelection]);
+  }, [activeTool, canvasSize.dpr, canvasSize.height, canvasSize.width, document, guideDraft, interaction, lastPickedColor, overlayPreviewSelection, quickMaskActive, quickMaskStrokeRef, selectedGuideId, showGuides, showPixelGrid, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, viewport, wandPreviewSelection]);
 
   const thumbnailDocumentId = document?.id ?? null;
   const thumbnailDocumentRevision = document?.revision ?? null;
@@ -3579,6 +3766,18 @@ export function CanvasView() {
     showToast(historyMemoryWarning.message, 'info');
     dismissHistoryMemoryWarning();
   }, [dismissHistoryMemoryWarning, historyMemoryWarning, showToast]);
+
+  // Sibling channel for the byte-admission seam: a store-shaped geometry/creation gesture that was
+  // refused surfaces here as a one-time error toast (the gesture performed no work), keyed and
+  // cleared exactly like the history memory warning above.
+  useEffect(() => {
+    if (!documentByteAdmissionWarning) {
+      return;
+    }
+
+    showToast(documentByteAdmissionWarning.message, 'error');
+    dismissDocumentByteAdmissionWarning();
+  }, [dismissDocumentByteAdmissionWarning, documentByteAdmissionWarning, showToast]);
 
   const clearNotificationHistory = useCallback(() => {
     setNotificationHistory([]);
@@ -4013,7 +4212,7 @@ export function CanvasView() {
   }, []);
 
   const runCompositeExport = useCallback(
-    async ({ fileName: requestedFileName, format, metadata, quality, scale, background, scope = 'document', beforeDownload }: InteractiveExportRequest) => {
+    async ({ fileName: requestedFileName, format, metadata, quality, scale, background, scope = 'document', beforeDownload, bitDepth }: InteractiveExportRequest) => {
       const compositor = compositorRef.current;
       const currentDocument = useEditorStore.getState().document;
 
@@ -4024,6 +4223,38 @@ export function CanvasView() {
       }
 
       try {
+        if (format === 'tiff' && bitDepth === 16) {
+          // Deep-color path (ADR 0017): float readback, quantize, lazy 16-bit
+          // codec. Never touches canvas2d or an 8-bit intermediate, so there
+          // is no resampling — the dialog locks the size queue to 1x and this
+          // branch fails closed rather than silently degrade.
+          if (!compositor.deepColorReadbackSupported()) {
+            throw new Error("16-bit export needs the float compositing pipeline, which this device's WebGL2 lacks.");
+          }
+
+          if (scale !== undefined && Math.abs(scale - 1) > 0.0001) {
+            throw new Error('16-bit TIFF exports at the native document size only.');
+          }
+
+          const pixels16 = scopedExportPixels16(compositor, currentDocument, scope);
+          const flattenAlpha16 = background === 'white' || background === 'black';
+          const matte16: [number, number, number] = background === 'black' ? [0, 0, 0] : [65_535, 65_535, 65_535];
+          const deepBlob = await encodeDeepPixelsToBlob(pixels16, {
+            flattenAlpha: flattenAlpha16,
+            matte16,
+            ...(metadata ? { metadata } : {}),
+            resolution: currentDocument.dpi,
+          });
+          const deepFileName = requestedFileName
+            ? normalizeExportFileName(requestedFileName, format)
+            : normalizeExportFileName(currentDocument.name, format);
+          await beforeDownload?.();
+          downloadBlob(deepBlob, deepFileName);
+          rememberRecentFile(deepFileName, 'export');
+          showToast(`Exported ${deepFileName}`, 'success');
+          return;
+        }
+
         const pixels = scopedExportPixels(compositor, currentDocument, scope);
         checkedRgba8BufferByteLength(pixels.width, pixels.height, 'Export image');
         const matte: [number, number, number] = background === 'black' ? [0, 0, 0] : [255, 255, 255];
@@ -4058,6 +4289,12 @@ export function CanvasView() {
   const exportCompositeWithMetadata = useCallback(
     (request: InteractiveExportRequest) => runCompositeExport(request),
     [runCompositeExport],
+  );
+
+  /** Engine capability probe for the Export dialog's 16-bit option (ADR 0017). */
+  const deepColorExportAvailable = useCallback(
+    () => compositorRef.current?.deepColorReadbackSupported() ?? false,
+    [],
   );
 
   const prepareReviewedExport = useCallback(
@@ -5719,6 +5956,44 @@ export function CanvasView() {
 
       const scaleX = safeWidth / currentDocument.width;
       const scaleY = safeHeight / currentDocument.height;
+
+      // The after-model is pure (model maps only), so it is built — and byte
+      // admission decided — before the first GPU backup copy exists.
+      const afterLayers = currentDocument.layers.map((layer) => {
+        const size = { w: Math.max(1, Math.round(layer.size.w * scaleX)), h: Math.max(1, Math.round(layer.size.h * scaleY)) };
+        const source = layerSourceSize(layer);
+
+        return {
+          ...layer,
+          offset: { x: Math.round(layer.offset.x * scaleX), y: Math.round(layer.offset.y * scaleY) },
+          sourceSize: layer.type === 'raster'
+            ? { w: Math.max(1, Math.round(source.w * scaleX)), h: Math.max(1, Math.round(source.h * scaleY)) }
+            : { ...size },
+          size,
+        };
+      });
+      const after = {
+        ...replaceLayers(currentDocument, afterLayers, currentDocument.activeLayerId),
+        width: safeWidth,
+        height: safeHeight,
+        guides: scaleGuides(
+          currentDocument.guides,
+          { width: currentDocument.width, height: currentDocument.height },
+          { width: safeWidth, height: safeHeight },
+        ),
+        selection: null,
+      };
+      const admission = admitDocumentByteGrowth({
+        beforeDocument: currentDocument,
+        afterDocument: after,
+        historyBytes: useEditorStore.getState().history.estimatedMemoryBytes,
+      });
+
+      if (!admission.admitted) {
+        showToast(admission.refusal.message, 'error');
+        return;
+      }
+
       const backups: Array<{ layer: Layer; layerBackup: string; maskBackup?: string }> = [];
 
       for (const layer of currentDocument.layers) {
@@ -5775,31 +6050,6 @@ export function CanvasView() {
 
       resample();
 
-      const afterLayers = currentDocument.layers.map((layer) => {
-        const size = { w: Math.max(1, Math.round(layer.size.w * scaleX)), h: Math.max(1, Math.round(layer.size.h * scaleY)) };
-        const source = layerSourceSize(layer);
-
-        return {
-          ...layer,
-          offset: { x: Math.round(layer.offset.x * scaleX), y: Math.round(layer.offset.y * scaleY) },
-          sourceSize: layer.type === 'raster'
-            ? { w: Math.max(1, Math.round(source.w * scaleX)), h: Math.max(1, Math.round(source.h * scaleY)) }
-            : { ...size },
-          size,
-        };
-      });
-      const after = {
-        ...replaceLayers(currentDocument, afterLayers, currentDocument.activeLayerId),
-        width: safeWidth,
-        height: safeHeight,
-        guides: scaleGuides(
-          currentDocument.guides,
-          { width: currentDocument.width, height: currentDocument.height },
-          { width: safeWidth, height: safeHeight },
-        ),
-        selection: null,
-      };
-
       const scaleBackupIds = backups.flatMap((entry) => [entry.layerBackup, entry.maskBackup].filter(Boolean) as string[]);
       const scaleBackupBytes = backups.reduce(
         (sum, entry) => {
@@ -5834,6 +6084,31 @@ export function CanvasView() {
         return;
       }
 
+      // The carved result replaces every layer with one raster at the target
+      // size; that pure after-model is built — and byte admission decided —
+      // before any readback, carve work, or upload happens.
+      const layer = createRasterLayer({ name: 'Background', width: safeWidth, height: safeHeight });
+      const after = {
+        ...replaceLayers({ ...currentDocument, selection: null }, [layer], layer.id),
+        width: safeWidth,
+        height: safeHeight,
+        guides: scaleGuides(
+          currentDocument.guides,
+          { width: currentDocument.width, height: currentDocument.height },
+          { width: safeWidth, height: safeHeight },
+        ),
+      };
+      const admission = admitDocumentByteGrowth({
+        beforeDocument: currentDocument,
+        afterDocument: after,
+        historyBytes: useEditorStore.getState().history.estimatedMemoryBytes,
+      });
+
+      if (!admission.admitted) {
+        showToast(admission.refusal.message, 'error');
+        return;
+      }
+
       deferHeavyWork('Content-aware scale', () => {
         compositor.invalidate();
         const composite = compositor.readCompositePixelsSrgb(currentDocument);
@@ -5862,19 +6137,8 @@ export function CanvasView() {
         const finalImage =
           carved.width === safeWidth && carved.height === safeHeight ? carved : resampleBilinear(carved, safeWidth, safeHeight);
 
-        const layer = createRasterLayer({ name: 'Background', width: safeWidth, height: safeHeight });
         const pixels = new Uint8Array(finalImage.data.buffer, finalImage.data.byteOffset, finalImage.data.byteLength);
         compositor.uploadPixelsToLayer(layer.id, safeWidth, safeHeight, pixels);
-        const after = {
-          ...replaceLayers({ ...currentDocument, selection: null }, [layer], layer.id),
-          width: safeWidth,
-          height: safeHeight,
-          guides: scaleGuides(
-            currentDocument.guides,
-            { width: currentDocument.width, height: currentDocument.height },
-            { width: safeWidth, height: safeHeight },
-          ),
-        };
 
         commitCompletedDocumentResourceCommand(
           'Content-aware scale',
@@ -6364,6 +6628,7 @@ export function CanvasView() {
       exportPhotoshop,
       exportComposite,
       exportCompositeWithMetadata,
+      deepColorExportAvailable,
       prepareReviewedExport,
       downloadPreparedExport,
       discardPreparedExport,
@@ -6645,7 +6910,7 @@ export function CanvasView() {
         key={`webgl-canvas-${canvasGeneration.toString()}`}
         ref={canvasRef}
       />
-      <canvas className="pointer-events-none absolute inset-0 z-[5] h-full w-full" ref={overlayRef} />
+      <canvas className="pointer-events-none absolute inset-0 z-[5] h-full w-full" data-testid="canvas-overlay" ref={overlayRef} />
       {inlineTextLayer?.text && inlineTextEdit && inlineTextScreenOrigin ? (
         <div
           className="absolute z-[26] min-w-[180px]"

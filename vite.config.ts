@@ -4,6 +4,7 @@ import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import { defineConfig } from 'vite';
 import { deriveCacheVersion, rewriteServiceWorkerVersion, standalonePrecachePaths } from './scripts/sw-build';
+import { isEagerReachable } from './scripts/chunk-policy';
 import { buildCspHeaderValue, buildCspMetaValue, type CspBuildMode } from './src/lib/security/cspPolicy';
 import { localAiCompanionPlugin } from './scripts/local-ai-companion-plugin';
 
@@ -158,7 +159,10 @@ function cspMetaInjection() {
 // project site (https://user.github.io/gimpshop-web/), a root domain, or a
 // local `vite preview`. The app is a single client-side page, so relative
 // asset URLs resolve correctly regardless of the deploy path.
-export default defineConfig(({ command }) => ({
+export default defineConfig(({ command }) => {
+  // One reachability memo per build (see scripts/chunk-policy.ts).
+  const chunkPolicyCache = new Map<string, boolean>();
+  return {
   base: './',
   define: {
     __APP_VERSION__: JSON.stringify(appVersion),
@@ -190,7 +194,7 @@ export default defineConfig(({ command }) => ({
         // bust them. React and the rest stay in `vendor` — splitting React out
         // too creates a vendor<->react import cycle for no caching win. PSD
         // parsing stays isolated so its on-demand import does not inflate startup.
-        manualChunks(id) {
+        manualChunks(id, { getModuleInfo }) {
           // The shared keymap is the entry point for stable editor state and
           // shortcut infrastructure. Keep that eager core in its own cache chunk
           // so ordinary AppShell changes do not push the main entry over budget.
@@ -205,8 +209,19 @@ export default defineConfig(({ command }) => ({
           // Isolate the Supabase SDK so the lazily-imported hosted access gate
           // keeps it out of the offline/PWA startup vendor chunk.
           if (hostedBuild && id.includes('@supabase')) return 'hosted-vendor';
-          if (id.includes('@radix-ui')) return 'radix';
-          if (id.includes('lucide-react')) return 'icons';
+          // IMP19 Lane F — reachability-aware membership: only members a
+          // static-import chain links to the entry stay in the preloaded
+          // 'radix'/'icons' chunks; members reached solely through dynamic
+          // boundaries (panels, Slider primitive chunk, automation surfaces)
+          // move to '-lazy' siblings, which Vite never modulepreloads. The
+          // rules stay (deleting them undoes a documented cache win) and an
+          // unresolvable module keeps today's shape by classifying eager.
+          if (id.includes('@radix-ui')) {
+            return isEagerReachable(id, getModuleInfo, chunkPolicyCache) ? 'radix' : 'radix-lazy';
+          }
+          if (id.includes('lucide-react')) {
+            return isEagerReachable(id, getModuleInfo, chunkPolicyCache) ? 'icons' : 'icons-lazy';
+          }
           return 'vendor';
         },
       },
@@ -218,4 +233,5 @@ export default defineConfig(({ command }) => ({
       '@': decodeURIComponent(new URL('./src', import.meta.url).pathname),
     },
   },
-}));
+  };
+});

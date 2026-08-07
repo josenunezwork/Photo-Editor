@@ -5,7 +5,7 @@ import {
   fullProjectRequestCanLeave,
   fullProjectRequestReviewerNextScrollBehavior,
   fullProjectRequestVisualMode,
-} from './FullProjectRequestWorkspace';
+} from './fullProjectRequestModel';
 
 describe('FullProjectRequestWorkspace view-model guards', () => {
   it('uses adaptive analysis only at the reviewed large-project threshold', () => {

@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 
 import { createDocument } from '@/model/Document';
 import { createAdjustmentLayer, createGroupLayer, createRasterLayer } from '@/model/Layer';
+import { createSelectionFromMask } from '@/model/Selection';
 import { createHistoryState, type HistoryState } from '@/state/history';
 import type { EditorDocumentSession } from '@/state/editorStore';
+import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import {
   MAX_DOCUMENT_TAB_SESSION_BYTES,
   MAX_DOCUMENT_TABS,
@@ -14,6 +16,7 @@ import {
   documentTabTitle,
   documentTabStripKeyboardAction,
   documentTabsMemoryBytes,
+  estimateDocumentRetainedBytes,
   estimateDocumentSessionBytes,
   nextDocumentTabIdAfterClose,
 } from './documentTabs';
@@ -88,6 +91,47 @@ describe('document tabs', () => {
     // Raster source: 8 B/px. Each masked non-raster owns an 8 B/px dummy
     // source plus its 4 B/px mask in the shared ResourceManager entry.
     expect(estimateDocumentSessionBytes(live)).toBe(10 * 5 * (8 + 12 + 12));
+  });
+
+  it('splits the session estimate into history bytes plus document-retained bytes with zero drift', () => {
+    const effect: AdjustmentNode = { id: 'effect-on', type: 'brightness-contrast', enabled: true, params: {} } as AdjustmentNode;
+    const maskedRaster = createRasterLayer({ name: 'Masked pixels', width: 64, height: 32, hasMask: true });
+    const effectedRaster = { ...createRasterLayer({ name: 'Effected pixels', width: 48, height: 24 }), effects: [effect] };
+    const effectedGroup = { ...createGroupLayer({ name: 'Effected group', width: 64, height: 32 }), effects: [effect] };
+    const maskedAdjustment = {
+      ...createAdjustmentLayer({ name: 'Masked adjustment', width: 64, height: 32, effects: [] }),
+      hasMask: true,
+    };
+    const document = {
+      ...createDocument({
+        name: 'Composite',
+        width: 64,
+        height: 32,
+        layers: [maskedRaster, effectedRaster, effectedGroup, maskedAdjustment],
+        activeLayerId: maskedRaster.id,
+      }),
+      selection: createSelectionFromMask(64, 32, new Float32Array(64 * 32)),
+    };
+    const fixtures: EditorDocumentSession[] = [
+      session(),
+      session({ ...createHistoryState(), estimatedMemoryBytes: 987654 }),
+      { ...session({ ...createHistoryState(), estimatedMemoryBytes: 4321 }), document, activeLayerId: maskedRaster.id },
+    ];
+
+    for (const live of fixtures) {
+      const liveDocument = live.document;
+      expect(liveDocument).not.toBeNull();
+      expect(estimateDocumentSessionBytes(live)).toBe(
+        live.history.estimatedMemoryBytes + estimateDocumentRetainedBytes(liveDocument as NonNullable<typeof liveDocument>),
+      );
+    }
+  });
+
+  it('clamps the document-retained estimate to a safe integer on overflow', () => {
+    const enormous = createRasterLayer({ name: 'Unrepresentable', width: 2 ** 26, height: 2 ** 26 });
+    const document = createDocument({ name: 'Overflow', width: 2 ** 26, height: 2 ** 26, layers: [enormous] });
+
+    expect(estimateDocumentRetainedBytes(document)).toBe(Number.MAX_SAFE_INTEGER);
   });
 
   it('enforces per-tab and aggregate live-session safety limits', () => {

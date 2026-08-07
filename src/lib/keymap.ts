@@ -78,6 +78,8 @@ export const SHORTCUTS = {
   selectAll: displayShortcut('Cmd+A'),
   selectNone: displayShortcut('Cmd+D'),
   selectInvert: displayShortcut('Shift+Cmd+I'),
+  // GIMP's own Quick Mask binding. Not a Cmd chord, so no displayShortcut.
+  quickMask: 'Shift+Q',
   newLayer: displayShortcut('Shift+Cmd+N'),
   duplicateLayer: displayShortcut('Cmd+J'),
   groupLayer: displayShortcut('Cmd+G'),
@@ -270,6 +272,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Select all', shortcut: SHORTCUTS.selectAll },
       { action: 'Deselect', shortcut: SHORTCUTS.selectNone },
       { action: 'Invert selection', shortcut: SHORTCUTS.selectInvert },
+      { action: 'Toggle quick mask', shortcut: SHORTCUTS.quickMask },
     ],
   },
   {
@@ -869,6 +872,23 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
       // F toggles zen (distraction-free) mode — a full-bleed canvas with chrome hidden.
       if (key === 'f') {
         store.toggleZenMode();
+        event.preventDefault();
+        return;
+      }
+
+      // Shift+Q toggles the quick mask (GIMP's own binding): paint the selection
+      // as an image with brush/pencil/eraser instead of dragging outlines. Dead
+      // while the Project Hub is open because the chord is deliberately absent
+      // from `editorKeymapAllowedInHub`.
+      if (key === 'q' && event.shiftKey) {
+        if (event.repeat) {
+          return;
+        }
+
+        if (hasDocument) {
+          store.toggleQuickMask();
+        }
+
         event.preventDefault();
         return;
       }

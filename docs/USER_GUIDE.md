@@ -29,7 +29,9 @@ automation, scopes, and navigator controls.
 <sub>Layer-scope PNG · transparent 476 × 152 crop · click for full resolution</sub>
 
 **File > Export for Web** opens the live export workspace. This example uses **Layer** scope, so the 1600 × 1000
-document becomes a transparent 476 × 152 output cropped to the editable text layer.
+document becomes a transparent 476 × 152 output cropped to the editable text layer. For TIFF output the workspace
+also offers a **Bit depth** choice: 16-bit deep color is available when the editor runs on the float compositing
+pipeline, and it exports at the native document size.
 
 ## Essentials And Pro Workspaces
 
@@ -1289,6 +1291,20 @@ Selections can replace, add, subtract, or intersect. Paint/fill and adjustment/f
 
 Layer masks can be added from white, black, or the current selection. Mask edit targets allow painting into the mask instead of directly into layer pixels.
 
+### Quick Mask
+
+**Select ▸ Toggle Quick Mask** (**Shift+Q**) shows the selection as an image you can paint instead of
+an outline you drag. While it is on, the unselected area is tinted red at 50% opacity (a feathered
+edge reads as a soft red ramp), marching ants pause, and the **Brush**, **Pencil**, and **Eraser**
+paint the selection mask itself: white paints selection in, black paints it out, grays select
+partially, and the eraser always removes selection regardless of the foreground color. Brush size,
+hardness, opacity, flow, and custom brush tips all apply; symmetry painting is off while quick mask
+is active. Each stroke is one undoable step, and entering or leaving quick mask converts nothing —
+the selection you painted is exactly the selection you keep, including fractional feathered coverage.
+The other paint and fill tools (bucket, gradient, clone, heal, dodge/burn, sponge, blur/sharpen,
+smudge, liquify) pause while quick mask is on, and Filter-menu operations keep targeting the layer,
+not the mask — use Select ▸ Feather, Grow, Shrink, or Border to shape the mask itself.
+
 ## Painting And Filling
 
 Paint tools operate on the active raster layer or mask edit target.
@@ -1677,6 +1693,10 @@ Use Export for flattened output formats:
 - PNG for lossless transparency.
 - JPEG for smaller photographic output with a matte.
 - WebP for modern compressed output.
+- TIFF for print handoff — 8-bit, or 16-bit deep color on devices with the float compositing
+  pipeline. Both embed the generated sRGB profile and follow the
+  [color-managed output policy](adr/0017-color-managed-output.md); 16-bit exports at the
+  native document size.
 
 Use Quick Export PNG when you want the fastest flattened PNG output.
 

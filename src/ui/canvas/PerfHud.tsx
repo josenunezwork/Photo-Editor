@@ -103,6 +103,10 @@ export function PerfHud() {
         <StatRow label="Document" value={document ? document.width.toString() + '×' + document.height.toString() : '—'} />
         <StatRow label="Layers" value={layerCount.toString()} />
         <StatRow label="Est. memory" value={formatBytes(estimateDocumentMemoryBytes(document))} />
+        <StatRow
+          label="Composites"
+          value={stats ? stats.fullComposites.toString() + ' full · ' + stats.incrementalComposites.toString() + ' region' : '—'}
+        />
       </div>
       <button
         aria-busy={running}

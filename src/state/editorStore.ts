@@ -8,6 +8,12 @@ import {
   type AlphaSelectionSlice,
   type SavedSelectionSlice,
 } from './slices/selectionSlices';
+import { createQuickMaskSlice, type QuickMaskSlice } from './slices/quickMaskSlice';
+import { createColorSamplerSlice, type ColorSamplerSlice } from './slices/colorSamplerSlice';
+import { createRecentFilesSlice, type RecentFilesSlice } from './slices/recentFilesSlice';
+import { createGuideSlice, type GuideSlice } from './slices/guideSlice';
+import { createViewportSlice, fitViewport, hasMeasuredCanvas, type ViewportSlice } from './slices/viewportSlice';
+import { createLayerThumbnailSlice, type LayerThumbnail, type LayerThumbnailSlice } from './slices/layerThumbnailSlice';
 
 import { autoColorMap, autoContrastMap, autoLevelsMap, autoWhiteBalanceGains } from '@/lib/autoEnhance';
 import { bumpResizedCanvasDocumentV1 } from '@/lib/automation/agent/agentRecipeDocumentBuilders';
@@ -35,7 +41,7 @@ import {
   isTransientRenderRevision,
   nextTransientRenderRevision,
 } from '@/lib/layerBlendPreview';
-import { flipGuides, normalizeGuidePosition, rotateGuides90 } from '@/lib/guides';
+import { flipGuides, rotateGuides90 } from '@/lib/guides';
 import { LAYER_STYLE_LABELS } from '@/lib/layerStyleMeta';
 import {
   DEFAULT_ACTIVE_ESSENTIAL_PANEL,
@@ -53,7 +59,6 @@ import {
   type PanelDockPanelId,
 } from '@/lib/panelDock';
 import type { AdjustmentNode, AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
-import type { Guide, GuideOrientation } from '@/model/Guide';
 import {
   bumpRevision,
   createBlankDocument,
@@ -137,8 +142,6 @@ import {
 } from '@/model/Selection';
 import type { DrawableKind } from '@/engine/Compositor';
 import { DEFAULT_GRADIENT_STOPS } from '@/tools/paint/gradient';
-import { clearRecentFiles as clearStoredRecentFiles, loadRecentFiles, rememberRecentFile, type RecentFileEntry, type RecentFileKind } from '@/lib/recent';
-import { clearRecentAssets } from '@/lib/library/libraryDb';
 import { MAX_RECENT_COLORS } from '@/lib/recentColors';
 import {
   loadSavedColors,
@@ -148,17 +151,8 @@ import {
   savedColorsWithout,
   sortSavedColorsByHue as sortSavedColorsByHueList,
 } from '@/lib/savedColors';
-import {
-  appendPinnedColorSampler,
-  createPinnedColorSampler,
-  loadPinnedColorSamplers,
-  persistPinnedColorSamplers,
-  refreshPinnedColorSampler as refreshPinnedColorSamplerRecord,
-  removePinnedColorSampler,
-  renamePinnedColorSampler as renamePinnedColorSamplerRecord,
-  type ColorSamplerDocumentContext,
-  type PinnedColorSampler,
-} from '@/lib/colorSamplers';
+import type { ColorSamplerDocumentContext } from '@/lib/colorSamplers';
+import { admitDocumentByteGrowth } from '@/lib/documentByteAdmission';
 
 import {
   clearHistory as clearHistoryState,
@@ -214,10 +208,7 @@ export interface ActiveEditTarget {
   layerId: string;
 }
 
-export interface LayerThumbnail {
-  layer?: string;
-  mask?: string;
-}
+export type { LayerThumbnail } from './slices/layerThumbnailSlice';
 
 export interface LayerResourceBridge {
   createLayer: (layer: Layer, fill?: readonly [number, number, number, number]) => void;
@@ -402,10 +393,6 @@ export function editorDocumentSessionsEqual(left: EditorDocumentSession, right: 
     && left.documentStartContext === right.documentStartContext;
 }
 
-const MIN_ZOOM = 0.02;
-const MAX_ZOOM = 64;
-const FIT_MARGIN = 56;
-const MIN_MEASURED_CANVAS_EDGE = 32;
 export const DEFAULT_FOREGROUND_COLOR = '#f2f2f4';
 export const DEFAULT_BACKGROUND_COLOR = '#17171a';
 const MIN_TEXT_FONT_SIZE = 6;
@@ -583,35 +570,6 @@ const DEFAULT_TOOL_OPTIONS: ToolOptionsState = {
   cropAspectRatio: 'free',
 };
 
-function clampZoom(zoom: number): number {
-  return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
-}
-
-function hasMeasuredCanvas(canvasSize: CanvasSize): boolean {
-  return (
-    Number.isFinite(canvasSize.width) &&
-    Number.isFinite(canvasSize.height) &&
-    canvasSize.width >= MIN_MEASURED_CANVAS_EDGE &&
-    canvasSize.height >= MIN_MEASURED_CANVAS_EDGE
-  );
-}
-
-function fitViewport(document: Document | null, canvasSize: CanvasSize): Viewport {
-  if (!document || !hasMeasuredCanvas(canvasSize) || document.width <= 0 || document.height <= 0) {
-    return { zoom: 1, panX: 0, panY: 0 };
-  }
-
-  const availableWidth = Math.max(1, canvasSize.width - FIT_MARGIN * 2);
-  const availableHeight = Math.max(1, canvasSize.height - FIT_MARGIN * 2);
-  const zoom = clampZoom(Math.min(availableWidth / document.width, availableHeight / document.height));
-
-  return {
-    zoom,
-    panX: Math.round((canvasSize.width - document.width * zoom) / 2),
-    panY: Math.round((canvasSize.height - document.height * zoom) / 2),
-  };
-}
-
 function activeLayer(document: Document): Layer | null {
   return document.layers.find((layer) => layer.id === document.activeLayerId) ?? null;
 }
@@ -642,20 +600,6 @@ function colorSamplerContext(
     layerId: layer?.id ?? null,
     layerName: layer?.name ?? null,
   };
-}
-
-function nextPinnedColorSamplerName(records: readonly PinnedColorSampler[]): string {
-  const names = new Set(records.map((record) => record.name));
-
-  for (let index = 1; index <= records.length + 1; index += 1) {
-    const name = `Pinned readout ${index}`;
-
-    if (!names.has(name)) {
-      return name;
-    }
-  }
-
-  return 'Pinned readout';
 }
 
 function recentColorsWith(colors: string[], color: string): string[] {
@@ -1638,6 +1582,18 @@ export interface HistoryMemoryWarning {
 export const HISTORY_MEMORY_WARNING_MESSAGE =
   'This edit is too large to keep earlier undo history — only this step can be undone.';
 
+/**
+ * Transient signal that a geometry/creation gesture was refused by the byte-admission seam
+ * (`src/lib/documentByteAdmission.ts`): applying it would have grown the document's retained GPU
+ * bytes past the in-session ceiling. The gesture performed no work — no texture, no history entry,
+ * no document change. The UI consumes this exactly like {@link HistoryMemoryWarning}: a one-time
+ * toast keyed by a monotonic id, cleared via {@link EditorState.dismissDocumentByteAdmissionWarning}.
+ */
+export interface DocumentByteAdmissionWarning {
+  id: number;
+  message: string;
+}
+
 class CleanupAggregateError extends Error {
   readonly errors: readonly unknown[];
 
@@ -1648,7 +1604,7 @@ class CleanupAggregateError extends Error {
   }
 }
 
-interface EditorState extends AlphaSelectionSlice, BrushTipLibrarySlice, SavedSelectionSlice {
+interface EditorState extends AlphaSelectionSlice, BrushTipLibrarySlice, ColorSamplerSlice, GuideSlice, LayerThumbnailSlice, QuickMaskSlice, RecentFilesSlice, SavedSelectionSlice, ViewportSlice {
   /**
    * True while an automation variant owns a disposable document/history branch.
    * The app shell uses this as a global UI mutation lease: automation may keep
@@ -1691,23 +1647,16 @@ interface EditorState extends AlphaSelectionSlice, BrushTipLibrarySlice, SavedSe
   document: Document | null;
   dirty: boolean;
   savedProjectName: string | null;
-  recentFiles: RecentFileEntry[];
-  viewport: Viewport;
-  canvasSize: CanvasSize;
   activeLayerId: string | null;
   selectedLayerIds: string[];
   cursor: CursorPosition | null;
   history: HistoryState;
   historyMemoryWarning: HistoryMemoryWarning | null;
-  layerThumbnails: Record<string, LayerThumbnail>;
-  pendingInitialFit: boolean;
+  documentByteAdmissionWarning: DocumentByteAdmissionWarning | null;
   opacityDraft: OpacityDraft | null;
   effectDraft: EffectDraft | null;
   selectedEffectId: string | null;
   activeEditTarget: ActiveEditTarget | null;
-  lastPickedColor: PickedColorReadout | null;
-  lastPickedColorContext: ColorSamplerDocumentContext | null;
-  pinnedColorSamplers: PinnedColorSampler[];
   resourceBridge: LayerResourceBridge | null;
   setActiveTool: (tool: ToolId) => void;
   setAppearanceTheme: (theme: ThemeMode) => void;
@@ -1723,12 +1672,6 @@ interface EditorState extends AlphaSelectionSlice, BrushTipLibrarySlice, SavedSe
   clearSavedColors: () => void;
   deleteSavedColor: (color: string) => void;
   sortSavedColorsByHue: () => void;
-  recordPickedColor: (readout: PickedColorReadout) => void;
-  pinLastPickedColor: (name?: string) => string | null;
-  renamePinnedColorSampler: (id: string, name: string) => void;
-  deletePinnedColorSampler: (id: string) => void;
-  clearPinnedColorSamplers: () => void;
-  refreshPinnedColorSampler: (id: string) => boolean;
   swapColors: () => void;
   resetColors: () => void;
   updateToolOptions: (options: Partial<ToolOptionsState>) => void;
@@ -1825,25 +1768,12 @@ interface EditorState extends AlphaSelectionSlice, BrushTipLibrarySlice, SavedSe
   ) => DocumentCommitWitness | null;
   markDocumentDirty: () => void;
   markDocumentSaved: (projectName?: string | null) => void;
-  rememberRecentFile: (name: string, kind: RecentFileKind) => void;
-  clearRecentFiles: () => void;
   newDocument: (width: number, height: number, fill: NewDocumentFill) => void;
   resizeCanvas: (width: number, height: number, anchor?: CanvasAnchor, options?: DocumentMutationOptions) => void;
-  addGuide: (orientation: GuideOrientation, position: number) => string | null;
-  moveGuide: (guideId: string, position: number) => void;
-  deleteGuide: (guideId: string) => void;
-  clearGuides: () => void;
-  setViewport: (viewport: Partial<Viewport>) => void;
-  zoomTo: (zoom: number) => void;
-  zoomAtPoint: (pointX: number, pointY: number, zoom: number) => void;
-  fitToWindow: () => void;
-  actualSize: () => void;
   setActiveLayer: (layerId: string) => void;
   setLayerSelection: (layerIds: readonly string[], activeLayerId?: string) => void;
-  setCanvasSize: (canvasSize: CanvasSize) => void;
   setCursor: (cursor: CursorPosition | null) => void;
   setResourceBridge: (bridge: LayerResourceBridge | null) => void;
-  setLayerThumbnails: (thumbnails: Record<string, LayerThumbnail>) => void;
   setActiveEditTarget: (target: ActiveEditTarget | null) => void;
   applySelection: (selection: Selection, mode?: SelectionCombineMode, label?: string) => void;
   setSelectionDirect: (selection: Selection | null, label?: string) => void;
@@ -1859,6 +1789,7 @@ interface EditorState extends AlphaSelectionSlice, BrushTipLibrarySlice, SavedSe
   jumpToHistory: (entryIndex: number) => void;
   clearHistory: () => void;
   dismissHistoryMemoryWarning: () => void;
+  dismissDocumentByteAdmissionWarning: () => void;
   addLayer: (options?: NewLayerOptions) => void;
   addGroup: (options?: NewGroupOptions) => void;
   duplicateActiveLayer: (options?: DuplicateLayerOptions, includeSelection?: boolean) => void;
@@ -2278,6 +2209,32 @@ export const useEditorStore = create<EditorState>((set, get) => {
     } catch {
       // A throwing subscriber cannot make an already-published edit fail.
     }
+  };
+
+  // Byte-admission guard for the store-shaped geometry/creation gestures (IMP19 lane C): asks the
+  // documentTabs byte policy whether the pure after-model still fits before any resource-bridge
+  // call or history entry exists. A refusal is never a silent early-return — it publishes a
+  // one-time warning on the HistoryMemoryWarning toast channel and reports `false` to the caller.
+  let nextDocumentByteAdmissionWarningId = 0;
+  const admitDocumentGrowthOrWarn = (beforeDocument: Document, afterDocument: Document): boolean => {
+    const verdict = admitDocumentByteGrowth({
+      beforeDocument,
+      afterDocument,
+      historyBytes: get().history.estimatedMemoryBytes,
+    });
+
+    if (verdict.admitted) {
+      return true;
+    }
+
+    nextDocumentByteAdmissionWarningId += 1;
+    set({
+      documentByteAdmissionWarning: {
+        id: nextDocumentByteAdmissionWarningId,
+        message: verdict.refusal.message,
+      },
+    });
+    return false;
   };
 
   const disposeCommandsThatRemainDetached = (candidates: readonly Command[]): void => {
@@ -2861,106 +2818,17 @@ export const useEditorStore = create<EditorState>((set, get) => {
     document: null,
     dirty: false,
     savedProjectName: null,
-    recentFiles: loadRecentFiles(),
-    viewport: { zoom: 1, panX: 0, panY: 0 },
-    canvasSize: { width: 1, height: 1, dpr: 1 },
     activeLayerId: null,
     selectedLayerIds: [],
     cursor: null,
     history: createHistoryState(),
     historyMemoryWarning: null,
-    layerThumbnails: {},
-    pendingInitialFit: false,
+    documentByteAdmissionWarning: null,
     opacityDraft: null,
     effectDraft: null,
     selectedEffectId: null,
     activeEditTarget: null,
-    lastPickedColor: null,
-    lastPickedColorContext: null,
-    pinnedColorSamplers: loadPinnedColorSamplers(),
     resourceBridge: null,
-    recordPickedColor: (readout) => { assertIsolationWorkspaceAllowed(); return set((state) => {
-      const normalized = normalizeHexColor(readout.hex);
-
-      if (!normalized) {
-        return {};
-      }
-
-      const lastPickedColor = { ...readout, hex: normalized };
-
-      return {
-        lastPickedColor,
-        lastPickedColorContext: colorSamplerContext(state.document, lastPickedColor),
-      };
-    }); },
-    pinLastPickedColor: (name) => {
-      const state = get();
-
-      if (!state.lastPickedColor) {
-        return null;
-      }
-
-      const record = createPinnedColorSampler(
-        state.lastPickedColor,
-        state.lastPickedColorContext ?? colorSamplerContext(state.document, state.lastPickedColor),
-        { name: name ?? nextPinnedColorSamplerName(state.pinnedColorSamplers) },
-      );
-
-      if (!record) {
-        return null;
-      }
-
-      const pinnedColorSamplers = appendPinnedColorSampler(state.pinnedColorSamplers, record);
-      persistPinnedColorSamplers(pinnedColorSamplers);
-      set({ pinnedColorSamplers });
-      return record.id;
-    },
-    renamePinnedColorSampler: (id, name) => set((state) => {
-      const existing = state.pinnedColorSamplers.find((record) => record.id === id);
-      const normalizedName = name.trim().slice(0, 80);
-
-      if (!existing || normalizedName.length === 0 || normalizedName === existing.name) {
-        return {};
-      }
-
-      const pinnedColorSamplers = renamePinnedColorSamplerRecord(state.pinnedColorSamplers, id, normalizedName);
-      persistPinnedColorSamplers(pinnedColorSamplers);
-      return { pinnedColorSamplers };
-    }),
-    deletePinnedColorSampler: (id) => set((state) => {
-      if (!state.pinnedColorSamplers.some((record) => record.id === id)) {
-        return {};
-      }
-
-      const pinnedColorSamplers = removePinnedColorSampler(state.pinnedColorSamplers, id);
-      persistPinnedColorSamplers(pinnedColorSamplers);
-      return { pinnedColorSamplers };
-    }),
-    clearPinnedColorSamplers: () => set((state) => {
-      if (state.pinnedColorSamplers.length === 0) {
-        return {};
-      }
-
-      persistPinnedColorSamplers([]);
-      return { pinnedColorSamplers: [] };
-    }),
-    refreshPinnedColorSampler: (id) => {
-      const state = get();
-
-      if (!state.lastPickedColor || !state.pinnedColorSamplers.some((record) => record.id === id)) {
-        return false;
-      }
-
-      const pinnedColorSamplers = refreshPinnedColorSamplerRecord(
-        state.pinnedColorSamplers,
-        id,
-        state.lastPickedColor,
-        state.lastPickedColorContext ?? colorSamplerContext(state.document, state.lastPickedColor),
-      );
-      persistPinnedColorSamplers(pinnedColorSamplers);
-      set({ pinnedColorSamplers });
-      return true;
-    },
     acquireDocumentTransition: () => {
       if (activeDocumentTransition !== null) {
         throw new Error('Another document tab is still loading.');
@@ -3130,6 +2998,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
         backgroundColor: get().backgroundColor,
         foregroundColor: get().foregroundColor,
         historyMemoryWarning: get().historyMemoryWarning,
+        documentByteAdmissionWarning: get().documentByteAdmissionWarning,
         recentColors: get().recentColors,
       };
       // Resource command closures intentionally read the live bridge so normal
@@ -3152,6 +3021,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
         set({
           history: createHistoryState(Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER),
           historyMemoryWarning: null,
+          documentByteAdmissionWarning: null,
         });
         result = await work();
       } catch (error) {
@@ -3300,6 +3170,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
               ? false
               : restoredWorkspace.foregroundColor === sourceWorkspace.foregroundColor
                 && restoredWorkspace.historyMemoryWarning === sourceWorkspace.historyMemoryWarning
+                && restoredWorkspace.documentByteAdmissionWarning === sourceWorkspace.documentByteAdmissionWarning
                 && restoredWorkspace.recentColors === sourceWorkspace.recentColors;
           const sourceResourceRuntimePublished = variantResourceBridgeIsIntact();
           if (!sourceWorkspacePublished) {
@@ -3316,6 +3187,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
                   && current.backgroundColor === sourceWorkspace.backgroundColor
                   && current.foregroundColor === sourceWorkspace.foregroundColor
                   && current.historyMemoryWarning === sourceWorkspace.historyMemoryWarning
+                  && current.documentByteAdmissionWarning === sourceWorkspace.documentByteAdmissionWarning
                   && current.recentColors === sourceWorkspace.recentColors;
               });
             } catch (error) {
@@ -3397,11 +3269,13 @@ export const useEditorStore = create<EditorState>((set, get) => {
           cursor: null,
           history: createHistoryState(),
           historyMemoryWarning: null,
+          documentByteAdmissionWarning: null,
           layerThumbnails: {},
           opacityDraft: null,
           effectDraft: null,
           selectedEffectId: null,
           activeEditTarget: installedDocument?.activeLayerId ? { kind: 'layer', layerId: installedDocument.activeLayerId } : null,
+          quickMaskActive: false,
           lastPickedColor: null,
           lastPickedColorContext: null,
           compareEffectsEnabled: false,
@@ -3517,17 +3391,6 @@ export const useEditorStore = create<EditorState>((set, get) => {
         savedProjectName: projectName === undefined ? state.savedProjectName : projectName,
       }));
     },
-    rememberRecentFile: (name, kind) => set({ recentFiles: rememberRecentFile({ name, kind }) }),
-    clearRecentFiles: () => {
-      // The localStorage MRU and the `recentAssets` side table are two halves of
-      // one list: clearing only the former leaves each entry's thumbnail and its
-      // re-grantable FileSystemFileHandle behind, so "Clear Recent Files" would
-      // silently keep a pointer to every file the user had opened. Fire and
-      // forget — the side table is a cache keyed by MRU id, never the source of
-      // truth, so the command stays synchronous.
-      void clearRecentAssets();
-      set({ recentFiles: clearStoredRecentFiles() });
-    },
     newDocument: (width, height) => {
       assertHistoryTransactionIdle();
       assertDocumentReplacementAllowed();
@@ -3547,11 +3410,13 @@ export const useEditorStore = create<EditorState>((set, get) => {
           cursor: null,
           history: createHistoryState(),
           historyMemoryWarning: null,
+          documentByteAdmissionWarning: null,
           layerThumbnails: {},
           opacityDraft: null,
           effectDraft: null,
           selectedEffectId: null,
           activeEditTarget: document.activeLayerId ? { kind: 'layer', layerId: document.activeLayerId } : null,
+          quickMaskActive: false,
           lastPickedColor: null,
           lastPickedColorContext: null,
           compareEffectsEnabled: false,
@@ -3570,127 +3435,17 @@ export const useEditorStore = create<EditorState>((set, get) => {
     resizeCanvas: (width, height, anchor = 'top-left', options) => {
       const safeWidth = Math.max(1, Math.round(width));
       const safeHeight = Math.max(1, Math.round(height));
+      const before = get().document;
+
+      // Growth admission before any command or resource work. The resize
+      // builder is a pure model map, so previewing the after-state here is
+      // side-effect free; shrinks always admit.
+      if (before && !admitDocumentGrowthOrWarn(before, bumpResizedCanvasDocumentV1(before, safeWidth, safeHeight, anchor))) {
+        return;
+      }
+
       runDocumentCommand('Canvas size', (document) => bumpResizedCanvasDocumentV1(document, safeWidth, safeHeight, anchor), undefined, undefined, undefined, undefined, options);
     },
-    addGuide: (orientation, position) => {
-      const document = get().document;
-
-      if (!document) {
-        return null;
-      }
-
-      const normalizedPosition = normalizeGuidePosition(orientation, position, document);
-
-      if (normalizedPosition === null) {
-        return null;
-      }
-
-      const existing = document.guides.find((guide) => (
-        guide.orientation === orientation && Math.abs(guide.position - normalizedPosition) < 1e-6
-      ));
-
-      if (existing) {
-        return existing.id;
-      }
-
-      const guide: Guide = {
-        id: createId('guide'),
-        orientation,
-        position: normalizedPosition,
-      };
-      runDocumentCommand('Add ' + orientation + ' guide', (current) => bumpRevision({
-        ...current,
-        guides: [...current.guides, guide],
-      }));
-
-      return guide.id;
-    },
-    moveGuide: (guideId, position) => {
-      runDocumentCommand('Move guide', (document) => {
-        const guide = document.guides.find((candidate) => candidate.id === guideId);
-
-        if (!guide) {
-          return document;
-        }
-
-        const normalizedPosition = normalizeGuidePosition(guide.orientation, position, document);
-
-        if (normalizedPosition === null || Math.abs(guide.position - normalizedPosition) < 1e-6) {
-          return document;
-        }
-
-        return bumpRevision({
-          ...document,
-          guides: document.guides.map((candidate) => (
-            candidate.id === guideId ? { ...candidate, position: normalizedPosition } : candidate
-          )),
-        });
-      });
-    },
-    deleteGuide: (guideId) => {
-      runDocumentCommand('Delete guide', (document) => {
-        const guides = document.guides.filter((guide) => guide.id !== guideId);
-
-        return guides.length === document.guides.length
-          ? document
-          : bumpRevision({ ...document, guides });
-      });
-    },
-    clearGuides: () => {
-      runDocumentCommand('Clear guides', (document) => (
-        document.guides.length === 0 ? document : bumpRevision({ ...document, guides: [] })
-      ));
-    },
-    setViewport: (viewport) => {
-      assertIsolationWorkspaceAllowed();
-      set((state) => ({
-        viewport: {
-          ...state.viewport,
-          ...viewport,
-          zoom: viewport.zoom === undefined ? state.viewport.zoom : clampZoom(viewport.zoom),
-        },
-        pendingInitialFit: false,
-      }));
-    },
-    zoomTo: (zoom) => { assertIsolationWorkspaceAllowed(); return set((state) => ({
-        viewport: {
-          ...state.viewport,
-          zoom: clampZoom(zoom),
-        },
-        pendingInitialFit: false,
-      })); },
-    zoomAtPoint: (pointX, pointY, zoom) => { assertIsolationWorkspaceAllowed(); return set((state) => {
-        const nextZoom = clampZoom(zoom);
-        const imageX = (pointX - state.viewport.panX) / state.viewport.zoom;
-        const imageY = (pointY - state.viewport.panY) / state.viewport.zoom;
-
-        return {
-          viewport: {
-            zoom: nextZoom,
-            panX: pointX - imageX * nextZoom,
-            panY: pointY - imageY * nextZoom,
-          },
-          pendingInitialFit: false,
-        };
-      }); },
-    fitToWindow: () => { assertIsolationWorkspaceAllowed(); return set((state) => ({
-        viewport: fitViewport(state.document, state.canvasSize),
-        pendingInitialFit: false,
-      })); },
-    actualSize: () => { assertIsolationWorkspaceAllowed(); return set((state) => {
-        if (!state.document) {
-          return { viewport: { ...state.viewport, zoom: 1 }, pendingInitialFit: false };
-        }
-
-        return {
-          viewport: {
-            zoom: 1,
-            panX: Math.round((state.canvasSize.width - state.document.width) / 2),
-            panY: Math.round((state.canvasSize.height - state.document.height) / 2),
-          },
-          pendingInitialFit: false,
-        };
-      }); },
     setActiveLayer: (layerId) => {
       assertDocumentMutationAllowed();
       set((state) => {
@@ -3748,21 +3503,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
         };
       });
     },
-    setCanvasSize: (canvasSize) => {
-      assertIsolationWorkspaceAllowed();
-      set((state) => {
-        const shouldFit = state.pendingInitialFit && state.document !== null && hasMeasuredCanvas(canvasSize);
-
-        return {
-          canvasSize,
-          viewport: shouldFit ? fitViewport(state.document, canvasSize) : state.viewport,
-          pendingInitialFit: shouldFit ? false : state.pendingInitialFit,
-        };
-      });
-    },
     setCursor: (cursor) => set({ cursor }),
     setResourceBridge: (bridge) => set({ resourceBridge: bridge }),
-    setLayerThumbnails: (thumbnails) => { assertIsolationWorkspaceAllowed(); set({ layerThumbnails: thumbnails }); },
     setActiveEditTarget: (target) => {
       assertDocumentMutationAllowed();
       set({ activeEditTarget: target });
@@ -4115,6 +3857,10 @@ export const useEditorStore = create<EditorState>((set, get) => {
       assertIsolationWorkspaceAllowed();
       set((state) => (state.historyMemoryWarning ? { historyMemoryWarning: null } : {}));
     },
+    dismissDocumentByteAdmissionWarning: () => {
+      assertIsolationWorkspaceAllowed();
+      set((state) => (state.documentByteAdmissionWarning ? { documentByteAdmissionWarning: null } : {}));
+    },
     addLayer: (options = {}) => {
       const before = get().document;
 
@@ -4133,6 +3879,12 @@ export const useEditorStore = create<EditorState>((set, get) => {
       });
       const index = insertionIndexAboveActive(before);
       const fillColor = layerFillColor(fill, get().foregroundColor, get().backgroundColor);
+
+      // A new layer retains a document-sized RGBA16F texture; admit that growth
+      // before the bridge allocates anything or history records the command.
+      if (!admitDocumentGrowthOrWarn(before, insertLayer(before, layer, index))) {
+        return;
+      }
 
       runDocumentCommand(
         'Add layer',
@@ -4208,6 +3960,12 @@ export const useEditorStore = create<EditorState>((set, get) => {
           .filter((layerId): layerId is string => layerId !== undefined),
         activeCloneId,
       );
+
+      // Every cloned raster source (and mask) is a durable GPU copy; admit the
+      // whole cloned forest before the first duplicateLayer bridge call.
+      if (!admitDocumentGrowthOrWarn(before, replaceLayers(before, layersWithClones, activeCloneId ?? before.activeLayerId))) {
+        return;
+      }
 
       runDocumentCommand(
         'Duplicate layer',
@@ -5819,6 +5577,12 @@ export const useEditorStore = create<EditorState>((set, get) => {
       }));
       const label = fill === 'black' ? 'Add black mask' : fill === 'selection' ? 'Add mask from selection' : 'Add white mask';
 
+      // A mask retains 4 B/px beside its owner (plus a dummy source for
+      // non-raster owners); admit before createMask allocates either.
+      if (!admitDocumentGrowthOrWarn(before, after)) {
+        return;
+      }
+
       executeCommand({
         label,
         do: () => {
@@ -5978,7 +5742,15 @@ export const useEditorStore = create<EditorState>((set, get) => {
     },
   };
 
-  return Object.assign(state, createWorkspaceSlice({ set, get, assertWorkspaceMutationAllowed: assertIsolationWorkspaceAllowed }), createBrushTipLibrarySlice({ set, get }), createSavedSelectionSlice({
+  return Object.assign(state, createWorkspaceSlice({ set, get, assertWorkspaceMutationAllowed: assertIsolationWorkspaceAllowed }), createBrushTipLibrarySlice({ set, get }), createQuickMaskSlice({ set, get, assertDocumentMutationAllowed }), createColorSamplerSlice({
+      set,
+      get,
+      assertWorkspaceMutationAllowed: assertIsolationWorkspaceAllowed,
+      colorSamplerContext,
+    }), createRecentFilesSlice({ set }), createGuideSlice({
+      get,
+      commitDocumentChange: (label, buildNext) => runDocumentCommand(label, buildNext),
+    }), createViewportSlice({ set, assertWorkspaceMutationAllowed: assertIsolationWorkspaceAllowed }), createLayerThumbnailSlice({ set, assertWorkspaceMutationAllowed: assertIsolationWorkspaceAllowed }), createSavedSelectionSlice({
       set,
       get,
       createId,

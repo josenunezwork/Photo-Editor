@@ -71,10 +71,6 @@ export async function resolveAdaptiveGoalEnvelope(
   return { ...undecorated, digest: await sha256(['gimpshop/adaptive-decision/v1', envelope, undecorated]) };
 }
 
-export function adaptiveDecisionPassesPostconditions(decision: AutomationJobResolvedDecision): boolean {
-  return decision.postconditions.every((condition) => condition.passed);
-}
-
 /** Builds a separate after-state receipt; this is never inferred from the plan. */
 export async function verifyAdaptiveGoalEnvelope(
   rawEnvelope: unknown,

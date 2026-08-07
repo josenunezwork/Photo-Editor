@@ -98,7 +98,54 @@ export const ENTRY_FORBIDDEN_SOURCE_PREFIXES = [
   // own string cap locally instead of importing this module — a static edge from
   // libraryDb would re-pin the parser into the entry chunk.
   'src/lib/library/captureMetadata.',
+  // IMP19 Lane B (2026-08-07): the 16-bit deep-color TIFF codec (ADR 0017) is
+  // reached only through `await import()` inside encode.ts's deep dispatch. A
+  // static edge would drag the deep writer into every boot that never exports
+  // 16-bit, so the module is fenced out of the entry chunk by prefix, following
+  // the exposureFusion/captureMetadata precedent.
+  'src/lib/export/tiff16.',
 ] as const;
+
+// IMP19 Lane F — the BOOT-set shape guard. The byte budgets cannot see a
+// static import quietly re-pinning a lazily-loaded graph into a PRELOADED
+// vendor/core chunk (the entry guard above only reads the entry chunk's
+// sourcemap), so these prefixes are checked against the union of boot-chunk
+// sources: the entry chunk plus every `<link rel="modulepreload">` chunk.
+// Boot-level is strictly stronger than entry-level. Ban the evicted graphs,
+// not directories (bundle-audit playbook §4).
+export const BOOT_FORBIDDEN_SOURCE_PREFIXES = [
+  // IMP17 A-8a, landable now that IMP19 Lane F made the dialog lazy: Color
+  // Range rides the menuBarDialogs chunk; a static MenuBar import would put
+  // its preview pipeline back into every cold boot.
+  'src/ui/dialogs/ColorRangeDialog.',
+  // IMP19 Lane F (F2) — the rest of the twelve-dialog menuBarDialogs group.
+  'src/ui/dialogs/DocumentSizeDialog.',
+  'src/ui/dialogs/DuplicateLayerDialog.',
+  'src/ui/dialogs/NewGroupDialog.',
+  'src/ui/dialogs/NewGuideDialog.',
+  'src/ui/dialogs/NewLayerDialog.',
+  'src/ui/dialogs/RecentFilesDialog.',
+  'src/ui/dialogs/RenameLayerDialog.',
+  'src/ui/dialogs/SavedSelectionDialog.',
+  'src/ui/dialogs/SelectionAdjustDialog.',
+  'src/ui/dialogs/SizeOnlyDialog.',
+  'src/ui/dialogs/TextLayerDialog.',
+  // IMP19 Lane F (F3) — the export codecs load on demand inside encode.ts;
+  // Lane B's 16-bit TIFF module adds its own `src/lib/export/tiff16.` entry
+  // when it lands. `tiff.` deliberately does not match `tiff16.`.
+  'src/lib/export/bmp.',
+  'src/lib/export/tiff.',
+  // IMP19 Lane B (orchestrator graft at merge, per Lane F's reserved slot
+  // above): the 16-bit TIFF module is lazy-only in the boot set too.
+  'src/lib/export/tiff16.',
+] as const;
+
+// IMP19 Lane F (F4) — the mechanical form of the reachability policy's
+// promise: the `-lazy` cache chunks exist precisely because nothing on the
+// eager path imports them, so they must never appear in the modulepreload
+// (boot) list. If one does, the predicate in scripts/chunk-policy.ts has
+// regressed; fix it rather than accepting the preload.
+export const BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES = ['icons-lazy', 'radix-lazy'] as const;
 
 // Install-precache membership guard for the standalone/PWA artifact.
 //
@@ -136,6 +183,13 @@ export interface BundleReport {
    * error — the guard must not silently stop guarding).
    */
   entrySources: string[];
+  /**
+   * Repo-relative source paths from EVERY boot chunk's sourcemap, keyed by
+   * chunk file name (the entry chunk included), for the boot-set shape
+   * guard. `null` records a missing sourcemap, which is itself an error —
+   * mirroring the entry behavior above (IMP19 Lane F).
+   */
+  bootChunkSources: Record<string, string[] | null>;
 }
 
 export interface BundleBudget {
@@ -144,6 +198,15 @@ export interface BundleBudget {
   totalGzipBytes: number;
   /** Directory prefixes that must not appear among the entry chunk's sources. */
   forbiddenEntrySourcePrefixes: readonly string[];
+  /**
+   * Source prefixes that must not appear in ANY boot chunk (entry included).
+   * The entry list above is additionally evaluated against the preloaded
+   * chunks, so an IMP13-evicted graph cannot re-enter boot through the
+   * keymap → editor-core graph without touching the entry chunk.
+   */
+  forbiddenBootSourcePrefixes: readonly string[];
+  /** Chunk-name prefixes that must never appear in the modulepreload list. */
+  forbiddenBootChunkNamePrefixes: readonly string[];
 }
 
 export interface WasmArtifactSize {
@@ -376,6 +439,50 @@ export function evaluateBundleBudget(report: BundleReport, budget: BundleBudget)
     }
   }
 
+  // Boot-set shape guard (IMP19 Lane F): the same idea, held against every
+  // preloaded chunk. Both prefix lists are evaluated per boot chunk; the
+  // entry list skips the entry chunk here because the entry guard above
+  // already reports it (no double error for one offense).
+  for (const name of report.bootChunks) {
+    const sources = report.bootChunkSources[name];
+    if (sources === null || sources === undefined) {
+      errors.push(
+        `Boot chunk ${name} has no sourcemap sources — the boot-set shape guard cannot run. Is the .js.map missing?`,
+      );
+      continue;
+    }
+    for (const prefix of budget.forbiddenBootSourcePrefixes) {
+      const offenders = sources.filter((source) => source.startsWith(prefix));
+      if (offenders.length > 0) {
+        errors.push(
+          `Boot chunk ${name} reaches ${offenders.length.toString()} source file(s) under ${prefix} (kept out of the boot set by IMP19 Lane F — a static import has re-pinned it). First: ${offenders[0]}.`,
+        );
+      }
+    }
+    if (name === report.entryChunk) {
+      continue;
+    }
+    for (const prefix of budget.forbiddenEntrySourcePrefixes) {
+      const offenders = sources.filter((source) => source.startsWith(prefix));
+      if (offenders.length > 0) {
+        errors.push(
+          `Boot chunk ${name} reaches ${offenders.length.toString()} source file(s) under ${prefix} (split out in IMP13 — the graph has re-entered the preloaded boot set). First: ${offenders[0]}.`,
+        );
+      }
+    }
+  }
+
+  // The -lazy cache chunks exist precisely because nothing eager imports
+  // them; a preload for one means the reachability policy regressed.
+  for (const name of report.bootChunks) {
+    const banned = budget.forbiddenBootChunkNamePrefixes.find((prefix) => name.startsWith(prefix));
+    if (banned !== undefined) {
+      errors.push(
+        `Preloaded chunk ${name} matches the lazy-only chunk-name prefix "${banned}" — scripts/chunk-policy.ts must keep -lazy chunks out of the modulepreload list.`,
+      );
+    }
+  }
+
   return errors;
 }
 
@@ -409,7 +516,20 @@ function readBundleReport(dist: string): BundleReport {
     entrySources = (map.sources ?? []).map((source) => source.replace(/^(\.\.\/)+/, ''));
   }
 
-  return { entryChunk, chunkGzipBytes, bootChunks, entrySources };
+  // Every boot chunk's sources, for the boot-set shape guard (IMP19 Lane F).
+  // A missing map records null so the evaluator can fail loudly.
+  const bootChunkSources: Record<string, string[] | null> = {};
+  for (const name of bootChunks) {
+    const mapPath = resolve(assetsDir, name + '.map');
+    if (existsSync(mapPath)) {
+      const map = JSON.parse(readFileSync(mapPath, 'utf8')) as { sources?: string[] };
+      bootChunkSources[name] = (map.sources ?? []).map((source) => source.replace(/^(\.\.\/)+/, ''));
+    } else {
+      bootChunkSources[name] = null;
+    }
+  }
+
+  return { entryChunk, chunkGzipBytes, bootChunks, entrySources, bootChunkSources };
 }
 
 function readPrecacheReport(dist: string): PrecacheReport {
@@ -464,6 +584,8 @@ function run(): void {
       bootGzipBytes: BOOT_GZIP_BUDGET_BYTES,
       totalGzipBytes: TOTAL_JS_GZIP_BUDGET_BYTES,
       forbiddenEntrySourcePrefixes: ENTRY_FORBIDDEN_SOURCE_PREFIXES,
+      forbiddenBootSourcePrefixes: BOOT_FORBIDDEN_SOURCE_PREFIXES,
+      forbiddenBootChunkNamePrefixes: BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES,
     };
     const wasmReport = readWasmReport(dist);
     const wasmBudget: WasmBudget = {
@@ -502,6 +624,13 @@ function run(): void {
         )} gzip; entry must not reach ${ENTRY_FORBIDDEN_SOURCE_PREFIXES.join(
           ' or ',
         )}. Split code or, if intentional, change the constants in scripts/check-bundle-budget.ts with justification.`,
+      );
+      console.error(
+        `Boot-set shape guard: no boot chunk (entry + modulepreloads) may reach ${BOOT_FORBIDDEN_SOURCE_PREFIXES.join(
+          ' or ',
+        )} (nor the entry list above), and no ${BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES.join(
+          ' / ',
+        )} chunk may be modulepreloaded.`,
       );
       console.error(
         `WASM budgets: total <= ${kb(TOTAL_WASM_RAW_BUDGET_BYTES)} raw / ${kb(

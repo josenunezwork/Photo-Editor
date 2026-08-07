@@ -6322,19 +6322,19 @@ instead. Work orders: `.codex/imp19-{a..g}-*.md` + `imp19-common.md` (ownership 
 rules, ADR registry 0016=A / 0017=B, 18 consolidated owner calls — every one carries a spec
 default; none block launch).
 
-**Lanes:** ⬜ **A** incremental compositing (L, flagship; ADR 0016; region-carrying invalidation
+**Lanes:** ✅ **A** incremental compositing (L, flagship; ADR 0016; region-carrying invalidation
 beside `invalidate()` + scissored replay into the cached FBO, zero new persistent GPU memory,
-256-px undo tile grid shared) · ⬜ **B** color-managed 16-bit TIFF (M; ADR 0017; lazy `tiff16.ts`
-behind an `ENTRY_FORBIDDEN_SOURCE_PREFIXES` fence) · ⬜ **C** human-path byte admission (M;
+256-px undo tile grid shared) · ✅ **B** color-managed 16-bit TIFF (M; ADR 0017; lazy `tiff16.ts`
+behind an `ENTRY_FORBIDDEN_SOURCE_PREFIXES` fence) · ✅ **C** human-path byte admission (M;
 extends the documentTabs byte policy to the 8 unguarded creation/geometry entry points; T1 after
-A) · ⬜ **D** quick mask (M; Shift+Q; selection-is-the-mask identity round trip; brush/pencil/
+A) · ✅ **D** quick mask (M; Shift+Q; selection-is-the-mask identity round trip; brush/pencil/
 eraser routed, others refuse-before-side-effect; parity delta `editor.select.toggle-quick-mask`
-→ reviewed-local) · ⬜ **E1** hygiene moves (M; ~2,300-line AiTreatment/FullProject prelude
+→ reviewed-local) · ✅ **E1** hygiene moves (M; ~2,300-line AiTreatment/FullProject prelude
 extraction + 28 audited-dead deletions; **E2** editorStore leaf-slice extraction runs as an
-orchestrator-executed serial tail) · ⬜ **F** boot-set tuning (M; lazy MenuBar dialog barrel,
+orchestrator-executed serial tail) · ✅ **F** boot-set tuning (M; lazy MenuBar dialog barrel,
 dynamic codec imports, reachability-aware chunk membership; boot headroom ~20 kB is the binding
 constraint — F owns the 15 kB boot / 10 kB total reserve contract that B/D must fit at CP1) ·
-⬜ **G** cassette evidence tier (M; opt-in report block, loud-skip while `tests/cassettes/` is
+✅ **G** cassette evidence tier (M; opt-in report block, loud-skip while `tests/cassettes/` is
 empty; zero cassettes committed).
 
 **Execution:** six parallel worktrees `~/.gimpshop-worktrees/imp19-*` (macOS; symlink-shared
@@ -6349,6 +6349,43 @@ real external agent (loopback JSON-RPC probes incl. reject-any-Origin and fail-c
 names, then inbox-gesture semantics); **I** plan-mode/policy → parity-promotion candidates.
 **Verification NOT waived this round** — the round closes green. Owner-gated: one cassette
 `--record` run with a live key.
+
+**IMP19 closeout (2026-08-07, same session as the fleet).** All seven lanes + the E2 tail landed
+through the planned train on `imp19-integration`: G `176511c` → F `1267ef8` → B `404fa69`
+(+ orchestrator boot-fence graft `0b0b03a`) → D `e18797c` (parity row applied atomically in the
+merge commit, 407 → 408 decisions) → CP1 → A `ec890d9` (the round's ONLY textual conflict — the
+Compositor import block both lanes predicted — resolved keep-both) → C (clean; editorStore reset
+literals merged line-additively as designed) → CP2 → E1 (clean, zero deletion collisions) → E2
+`c431b87..b5e447c` (five clusters, editorStore 6,121 → 5,811 lines; cluster 6 vectorSlice DECLINED
+by the spec's own condition — seven injected ports > ~6 — recorded as next round's candidate).
+**Checkpoints:** CP1 full suite 7,765✓/2 GPU-skips + build + bundle; CP2 7,897✓ after one fix;
+CP3 final. Both checkpoint failures were exactly the class checkpoints exist for, neither
+reachable by any lane's scoped runs: (1) pre-existing case-brittle `vectorToolWiring` assertion,
+baseline-reproduced at `c5e7ff4`, fixed on main `340ad9f`; (2) the agent-run rollback isolation
+guard's raw-text scan tripped by a PROSE mention of its filename in Lane C's wiring-test header —
+reworded `d53588f`, allowlist kept tight. **Bundle:** boot 499.64 → 493.61 kB gzip (−6.03 net
+with quick mask, 16-bit TIFF, byte admission, and incremental compositing aboard); entry 295.15;
+total 1030.19; F6 headroom contract satisfied at CP1 with 15.4 kB to spare (owner call F-2 never
+triggered). **Workstream H (MCP dogfood):** all ADR 0015 boundaries verified from outside
+(handshake, fail-closed unknown tool, 403 any-Origin, 405 GET, nonce-gated inbox unreadable
+externally) and all three browser behaviors proven by the new `mcp-inbox.agent-run.browser.spec.ts`
+(main `13ffd73`, 4 tests green twice): panel-mounted arrival labeled External·MCP, mandatory
+operator gesture with state-level execution proof, panel-gated polling + expiry. Finding for an
+owner call: MCP enqueue validates the envelope but not the editor-command id — never-runnable ids
+park as pending-human-review (companion holds the manifest; enqueue-time validation is cheap).
+**Workstream I:** blocked on the live-key cassette recording, carried forward. **Infra note:**
+the fleet survived two session-limit windows and two transient API drops (resume-from-transcript
+via SendMessage, worktree git state as the re-orientation anchor); intermittent PreToolUse hook
+timeouts pushed most lanes to sanctioned python3-through-Bash edits — environmental, worth a host
+look. **Owner checklist (the only remaining items):** (1) in-browser pass on the GPU halves no
+harness can execute — 16-bit deep readback + a real TIFF16 download, incremental-compositing
+paint parity (A-2 screenshot canary remains your call), byte-admission toasts on a big photo;
+(2) the live-key `--record` run to seed the cassette corpus (activates Lane G's tier + unblocks
+workstream I); (3) owner calls still open: B-1 stage-2 tagging, B-2 preset bitDepth, C-2
+open-time admission, C-3 disclosure toast, D-1/D-2/D-3 quick-mask variants, E-1 mcpInbox trio
+re-audit, G-2 canary extension, H's enqueue-id validation. Worktrees `imp19-{a..g,integration}`
+kept for archaeology; two owner-local dirty files on main (`package.json` test:fast,
+`scripts/ai-treatment-run.test.ts` pngjs) were deliberately left untouched.
 
 **IMP18 closeout (2026-08-06).** All seven lanes landed on `imp18-integration` in the planned
 train order **A → B → E → D → F → C → G**. A was implemented and merged first (`7646e9e`); B

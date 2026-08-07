@@ -6,6 +6,12 @@ import { createLayerStyle, createTextContent } from '@/model/Layer';
 
 import { createWorkspaceSlice, type WorkspaceSliceState } from './workspaceSlice';
 import { createLayerStylePresetSlice, createOperationPresetSlice, createTextStylePresetSlice, type PresetSliceState } from './presetSlices';
+import { createColorSamplerSlice, type ColorSamplerSliceState } from './colorSamplerSlice';
+import { createRecentFilesSlice, type RecentFilesSliceState } from './recentFilesSlice';
+import { createGuideSlice, type GuideSliceState } from './guideSlice';
+import { createViewportSlice, fitViewport, hasMeasuredCanvas, type ViewportSliceState } from './viewportSlice';
+import { createLayerThumbnailSlice, type LayerThumbnailSliceState } from './layerThumbnailSlice';
+import type { PickedColorReadout } from '@/model/EditorValueTypes';
 
 function workspaceHarness() {
   let state = { document: null, selectedEffectId: null } as WorkspaceSliceState;
@@ -38,6 +44,190 @@ describe('workspace slice', () => {
     expect(get()).toMatchObject({ activeTool: 'brush', foregroundColor: '#123456', showPixelGrid: true, zenMode: true });
     slice.resetWorkspace();
     expect(get()).toMatchObject({ showPixelGrid: false, zenMode: false, showRulers: true, showPanels: true });
+  });
+});
+
+function colorSamplerHarness() {
+  let state = { document: null } as ColorSamplerSliceState;
+  const set = (partial: Partial<ColorSamplerSliceState> | ((current: ColorSamplerSliceState) => Partial<ColorSamplerSliceState>)) => {
+    state = { ...state, ...(typeof partial === 'function' ? partial(state) : partial) };
+  };
+  const assertWorkspaceMutationAllowed = vi.fn();
+  const colorSamplerContext = vi.fn(() => ({ documentId: null, documentName: null, documentRevision: null, layerId: null, layerName: null }));
+  const slice = createColorSamplerSlice({ set, get: () => state, assertWorkspaceMutationAllowed, colorSamplerContext });
+  state = { ...state, ...slice };
+  return { get: () => state, slice, assertWorkspaceMutationAllowed, colorSamplerContext };
+}
+
+describe('color sampler slice', () => {
+  it('records, pins, renames, refreshes, deletes, and clears through injected ports', () => {
+    const { get, slice, assertWorkspaceMutationAllowed, colorSamplerContext } = colorSamplerHarness();
+    expect(get().lastPickedColor).toBeNull();
+    expect(get().pinnedColorSamplers).toEqual([]);
+
+    const readout: PickedColorReadout = { hex: '#AbCdEf', target: 'foreground', source: 'merged', sampleSize: 1, x: 4, y: 5 };
+    slice.recordPickedColor(readout);
+    expect(assertWorkspaceMutationAllowed).toHaveBeenCalledOnce();
+    expect(colorSamplerContext).toHaveBeenCalledOnce();
+    expect(get().lastPickedColor?.hex).toBe('#abcdef');
+    expect(get().lastPickedColorContext).toEqual({ documentId: null, documentName: null, documentRevision: null, layerId: null, layerName: null });
+
+    const pinnedId = slice.pinLastPickedColor();
+    expect(pinnedId).not.toBeNull();
+    expect(get().pinnedColorSamplers).toHaveLength(1);
+    expect(get().pinnedColorSamplers[0]!.name).toBe('Pinned readout 1');
+
+    slice.renamePinnedColorSampler(pinnedId!, '  Sky tone  ');
+    expect(get().pinnedColorSamplers[0]!.name).toBe('Sky tone');
+    slice.renamePinnedColorSampler(pinnedId!, '   ');
+    expect(get().pinnedColorSamplers[0]!.name).toBe('Sky tone');
+
+    slice.recordPickedColor({ ...readout, hex: '#001122' });
+    expect(slice.refreshPinnedColorSampler(pinnedId!)).toBe(true);
+    expect(get().pinnedColorSamplers[0]!.hex).toBe('#001122');
+    expect(slice.refreshPinnedColorSampler('missing')).toBe(false);
+
+    slice.deletePinnedColorSampler(pinnedId!);
+    expect(get().pinnedColorSamplers).toEqual([]);
+    expect(slice.pinLastPickedColor('Named pin')).not.toBeNull();
+    slice.clearPinnedColorSamplers();
+    expect(get().pinnedColorSamplers).toEqual([]);
+  });
+
+  it('ignores unparseable readouts and pinning without a readout', () => {
+    const { get, slice } = colorSamplerHarness();
+    slice.recordPickedColor({ hex: 'not-a-color', target: 'foreground', source: 'merged', sampleSize: 1, x: 0, y: 0 });
+    expect(get().lastPickedColor).toBeNull();
+    expect(slice.pinLastPickedColor()).toBeNull();
+    expect(get().pinnedColorSamplers).toEqual([]);
+  });
+});
+
+describe('recent files slice', () => {
+  it('remembers the newest entry at the head and clears the stored list', () => {
+    let state = {} as RecentFilesSliceState;
+    const set = (partial: Partial<RecentFilesSliceState>) => { state = { ...state, ...partial }; };
+    const slice = createRecentFilesSlice({ set });
+    state = { ...state, ...slice };
+    expect(state.recentFiles).toEqual([]);
+
+    slice.rememberRecentFile('portrait.gimpshop', 'project');
+    expect(state.recentFiles[0]).toMatchObject({ name: 'portrait.gimpshop', kind: 'project' });
+
+    slice.clearRecentFiles();
+    expect(state.recentFiles).toEqual([]);
+  });
+});
+
+describe('guide slice', () => {
+  it('adds, dedupes, moves, deletes, and clears guides through the commit port', () => {
+    let state: GuideSliceState = { document: createBlankDocument(100, 80, 'Guides') };
+    const labels: string[] = [];
+    const slice = createGuideSlice({
+      get: () => state,
+      commitDocumentChange: (label, buildNext) => {
+        labels.push(label);
+        state = { ...state, document: buildNext(state.document!) };
+      },
+    });
+
+    const guideId = slice.addGuide('horizontal', 40.0000001);
+    expect(guideId).not.toBeNull();
+    expect(state.document!.guides).toHaveLength(1);
+    expect(labels).toEqual(['Add horizontal guide']);
+    expect(slice.addGuide('horizontal', 40)).toBe(guideId);
+    expect(state.document!.guides).toHaveLength(1);
+
+    slice.moveGuide(guideId!, 12);
+    expect(state.document!.guides[0]!.position).toBe(12);
+    slice.moveGuide('missing', 50);
+    expect(state.document!.guides[0]!.position).toBe(12);
+
+    slice.addGuide('vertical', 30);
+    slice.deleteGuide(guideId!);
+    expect(state.document!.guides.map((guide) => guide.orientation)).toEqual(['vertical']);
+    slice.clearGuides();
+    expect(state.document!.guides).toEqual([]);
+  });
+
+  it('refuses to add a guide without a document or with a non-finite position', () => {
+    let state: GuideSliceState = { document: null };
+    const commitDocumentChange = vi.fn();
+    const slice = createGuideSlice({ get: () => state, commitDocumentChange });
+    expect(slice.addGuide('horizontal', 10)).toBeNull();
+
+    state = { document: createBlankDocument(100, 80, 'Guides') };
+    expect(slice.addGuide('horizontal', Number.NaN)).toBeNull();
+    expect(commitDocumentChange).not.toHaveBeenCalled();
+  });
+});
+
+function viewportHarness(document: ViewportSliceState['document'] = null) {
+  let state = { document } as ViewportSliceState;
+  const set = (partial: Partial<ViewportSliceState> | ((current: ViewportSliceState) => Partial<ViewportSliceState>)) => {
+    state = { ...state, ...(typeof partial === 'function' ? partial(state) : partial) };
+  };
+  const assertWorkspaceMutationAllowed = vi.fn();
+  const slice = createViewportSlice({ set, assertWorkspaceMutationAllowed });
+  state = { ...state, ...slice };
+  return { get: () => state, slice, assertWorkspaceMutationAllowed };
+}
+
+describe('viewport slice', () => {
+  it('clamps zoom, pans around a fixed point, and clears the pending fit flag', () => {
+    const { get, slice, assertWorkspaceMutationAllowed } = viewportHarness();
+    expect(get().viewport).toEqual({ zoom: 1, panX: 0, panY: 0 });
+    expect(get().canvasSize).toEqual({ width: 1, height: 1, dpr: 1 });
+
+    slice.setViewport({ panX: 10, zoom: 1000 });
+    expect(get().viewport).toMatchObject({ panX: 10, zoom: 64 });
+    slice.zoomTo(0.001);
+    expect(get().viewport.zoom).toBe(0.02);
+
+    slice.zoomTo(1);
+    slice.setViewport({ panX: 0, panY: 0 });
+    slice.zoomAtPoint(50, 40, 2);
+    expect(get().viewport).toEqual({ zoom: 2, panX: -50, panY: -40 });
+    expect(get().pendingInitialFit).toBe(false);
+    expect(assertWorkspaceMutationAllowed).toHaveBeenCalled();
+  });
+
+  it('fits to window through the shared fitViewport helper and honors pending fits on measure', () => {
+    const document = createBlankDocument(200, 100, 'Viewport');
+    const { get, slice } = viewportHarness(document);
+
+    slice.setCanvasSize({ width: 640, height: 480, dpr: 1 });
+    expect(get().canvasSize).toEqual({ width: 640, height: 480, dpr: 1 });
+
+    slice.fitToWindow();
+    expect(get().viewport).toEqual(fitViewport(document, get().canvasSize));
+
+    slice.actualSize();
+    expect(get().viewport).toEqual({ zoom: 1, panX: 220, panY: 190 });
+
+    expect(hasMeasuredCanvas({ width: 8, height: 8, dpr: 1 })).toBe(false);
+    slice.zoomTo(3);
+    const before = get().viewport;
+    slice.setCanvasSize({ width: 8, height: 8, dpr: 1 });
+    expect(get().viewport).toBe(before);
+  });
+});
+
+describe('layer thumbnail slice', () => {
+  it('replaces the thumbnail map behind the workspace guard', () => {
+    let state = {} as LayerThumbnailSliceState;
+    const set = (partial: Partial<LayerThumbnailSliceState>) => { state = { ...state, ...partial }; };
+    const assertWorkspaceMutationAllowed = vi.fn();
+    const slice = createLayerThumbnailSlice({ set, assertWorkspaceMutationAllowed });
+    state = { ...state, ...slice };
+    expect(state.layerThumbnails).toEqual({});
+
+    slice.setLayerThumbnails({ 'layer-1': { layer: 'data:image/png;base64,thumb' } });
+    expect(assertWorkspaceMutationAllowed).toHaveBeenCalledOnce();
+    expect(state.layerThumbnails['layer-1']).toEqual({ layer: 'data:image/png;base64,thumb' });
+
+    slice.setLayerThumbnails({});
+    expect(state.layerThumbnails).toEqual({});
   });
 });
 
