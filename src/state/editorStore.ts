@@ -10,6 +10,7 @@ import {
 } from './slices/selectionSlices';
 import { createQuickMaskSlice, type QuickMaskSlice } from './slices/quickMaskSlice';
 import { createColorSamplerSlice, type ColorSamplerSlice } from './slices/colorSamplerSlice';
+import { createRecentFilesSlice, type RecentFilesSlice } from './slices/recentFilesSlice';
 
 import { autoColorMap, autoContrastMap, autoLevelsMap, autoWhiteBalanceGains } from '@/lib/autoEnhance';
 import { bumpResizedCanvasDocumentV1 } from '@/lib/automation/agent/agentRecipeDocumentBuilders';
@@ -139,8 +140,6 @@ import {
 } from '@/model/Selection';
 import type { DrawableKind } from '@/engine/Compositor';
 import { DEFAULT_GRADIENT_STOPS } from '@/tools/paint/gradient';
-import { clearRecentFiles as clearStoredRecentFiles, loadRecentFiles, rememberRecentFile, type RecentFileEntry, type RecentFileKind } from '@/lib/recent';
-import { clearRecentAssets } from '@/lib/library/libraryDb';
 import { MAX_RECENT_COLORS } from '@/lib/recentColors';
 import {
   loadSavedColors,
@@ -1639,7 +1638,7 @@ class CleanupAggregateError extends Error {
   }
 }
 
-interface EditorState extends AlphaSelectionSlice, BrushTipLibrarySlice, ColorSamplerSlice, QuickMaskSlice, SavedSelectionSlice {
+interface EditorState extends AlphaSelectionSlice, BrushTipLibrarySlice, ColorSamplerSlice, QuickMaskSlice, RecentFilesSlice, SavedSelectionSlice {
   /**
    * True while an automation variant owns a disposable document/history branch.
    * The app shell uses this as a global UI mutation lease: automation may keep
@@ -1682,7 +1681,6 @@ interface EditorState extends AlphaSelectionSlice, BrushTipLibrarySlice, ColorSa
   document: Document | null;
   dirty: boolean;
   savedProjectName: string | null;
-  recentFiles: RecentFileEntry[];
   viewport: Viewport;
   canvasSize: CanvasSize;
   activeLayerId: string | null;
@@ -1808,8 +1806,6 @@ interface EditorState extends AlphaSelectionSlice, BrushTipLibrarySlice, ColorSa
   ) => DocumentCommitWitness | null;
   markDocumentDirty: () => void;
   markDocumentSaved: (projectName?: string | null) => void;
-  rememberRecentFile: (name: string, kind: RecentFileKind) => void;
-  clearRecentFiles: () => void;
   newDocument: (width: number, height: number, fill: NewDocumentFill) => void;
   resizeCanvas: (width: number, height: number, anchor?: CanvasAnchor, options?: DocumentMutationOptions) => void;
   addGuide: (orientation: GuideOrientation, position: number) => string | null;
@@ -2871,7 +2867,6 @@ export const useEditorStore = create<EditorState>((set, get) => {
     document: null,
     dirty: false,
     savedProjectName: null,
-    recentFiles: loadRecentFiles(),
     viewport: { zoom: 1, panX: 0, panY: 0 },
     canvasSize: { width: 1, height: 1, dpr: 1 },
     activeLayerId: null,
@@ -3448,17 +3443,6 @@ export const useEditorStore = create<EditorState>((set, get) => {
         dirty: false,
         savedProjectName: projectName === undefined ? state.savedProjectName : projectName,
       }));
-    },
-    rememberRecentFile: (name, kind) => set({ recentFiles: rememberRecentFile({ name, kind }) }),
-    clearRecentFiles: () => {
-      // The localStorage MRU and the `recentAssets` side table are two halves of
-      // one list: clearing only the former leaves each entry's thumbnail and its
-      // re-grantable FileSystemFileHandle behind, so "Clear Recent Files" would
-      // silently keep a pointer to every file the user had opened. Fire and
-      // forget — the side table is a cache keyed by MRU id, never the source of
-      // truth, so the command stays synchronous.
-      void clearRecentAssets();
-      set({ recentFiles: clearStoredRecentFiles() });
     },
     newDocument: (width, height) => {
       assertHistoryTransactionIdle();
@@ -5948,7 +5932,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
       get,
       assertWorkspaceMutationAllowed: assertIsolationWorkspaceAllowed,
       colorSamplerContext,
-    }), createSavedSelectionSlice({
+    }), createRecentFilesSlice({ set }), createSavedSelectionSlice({
       set,
       get,
       createId,
