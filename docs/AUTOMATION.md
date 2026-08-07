@@ -630,6 +630,30 @@ authentication — it cannot prove a byte came from Google. A replay proves the
 parser still accepts the recorded shape and nothing more; a cassette cannot
 approve a proposal, grant consent, widen an allowlist, or make a canary pass.
 
+#### Cassette Evidence Tier
+
+`npm run automation:agent-eval-ladder:cassettes` runs the same recorded-cassette
+replay and feeds its outcome into the deterministic evidence ladder as an
+optional `cassetteEvidence` report block, on the `mountedEvidence` precedent: it
+changes no rung, score, exclusion, or report version, and the default
+`automation:agent-eval-ladder` CLI output is byte-identical with the block
+simply absent. The block's evidence class is
+`replayed-recorded-provider-exchange` — recorded exchanges replayed through the
+real transport normalizer, offline — and its parser enforces that honest
+self-description as exact literals: its `claimExclusions` include
+`live-provider`, so the tier can never claim to be live-provider proof, and it
+carries per-canary exit codes and stdout *digests* only, never raw canary
+output. Live proposal/replay canaries remain excluded from the ladder; despite
+its name, the live `automation:agent-gemini-replay-canary` command is a
+provider-backed canary unrelated to cassette replay. While the corpus ships
+empty (see [`tests/cassettes/README.md`](../tests/cassettes/README.md)) the
+wrapper prints the full ladder report with a skipped
+`cassette-corpus-empty` block, warns on stderr, and exits 0; a tampered
+cassette still refuses before anything replays. The tier consumes the CI replay
+runner and therefore inherits its coverage — three of the five recorded
+canaries — and once the owner seeds a corpus, CI replays cassettes twice (the
+standalone step and this tier), an accepted few seconds of offline duplication.
+
 #### Proposal-Only Invariant Canaries
 
 These development-only, Keychain-wrapped canaries test whether one Gemini
