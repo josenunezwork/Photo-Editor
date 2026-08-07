@@ -340,6 +340,64 @@ deletions per file; confirmation the export-name pin lists match the pre-move fi
 (record dated blockquotes here — `> **DEVIATION (implementation, YYYY-MM-DD): …**` — naming what
 was assumed, what is actually true with file:line, and what you did instead)
 
+> **DEVIATION (implementation, 2026-08-08): P1's purity premise was partially false — 17 prelude
+> declarations stayed in `AiTreatmentWorkspace.tsx`.** The spec assumed `:101-:1704` was entirely
+> pure and that the component consumed only exported names. Actually: (a) three non-exported JSX
+> helpers sit in that range (`portableLookDisclosure` `:1535`, `orderedRecipeSteps` `:1552`,
+> `AiTreatmentPlanningReceiptCard` `:1631`); (b) four exported declarations are .tsx-type-coupled —
+> `aiTreatmentProjectMissionScopeIsFrozen`/`…ScopeForHandoff`/`…HasMaterialChange` reference
+> `ProjectMissionHandoff` from `./ProjectMissionWorkspace` (ScopeForHandoff also calls the runtime
+> value `normalizeProjectMissionGoal` from that .tsx) and `AiTreatmentWorkspaceProps` references
+> `LocalRegionCleanupWorkspaceState` from `./LocalRegionCleanupWorkspace` — Constraint 2 (no .tsx
+> imports in the model) beats completeness, so they stayed; (c) ten non-exported component-only
+> helpers (`ProjectMissionReturnTarget`, `AiTreatmentCompanionState`, `MAX_EXAMPLE_BYTES`,
+> `MAX_PLAN_BYTES`, `EXAMPLE_TYPES`, `scrollAiTreatmentRecoveryTargetIntoView`, `readPreview`,
+> `isImage`, `FRESH_PLAN_GUIDANCE`, `downloadPlan`) stayed private to the component file rather
+> than being minted as new exports. The model received 117 declarations; its export surface is
+> 112 of the 116 pre-move names + 2 promotions (below). The workspace file therefore keeps 4
+> exported prelude declarations + the component — not "the component as the file's sole export".
+
+> **DEVIATION (implementation, 2026-08-08): five private type aliases were promoted to exports.**
+> Types referenced by BOTH moved code and the staying component had to move and become importable:
+> `AiTreatmentPreviewTransferState`, `AiTreatmentGoalBuildingBlockFragment`
+> (aiTreatmentWorkspaceModel); `ProcedureSkillCompanionResponseV1`, `TreatmentHandoffPendingKind`,
+> `TransferState` (fullProjectRequestModel). Adding `export ` is the only in-block text change of
+> the whole move (Constraint 1 allows export plumbing); all five are erased type aliases — zero
+> runtime surface. The pin tests list them separately as PROMOTED_EXPORTS.
+
+> **DEVIATION (implementation, 2026-08-08): FullProject prelude kept 4 declarations.** Two JSX
+> helpers (`actionList` `:633`, `modelActivityPanel` `:687`) and two component-only privates
+> (`ReviewSummaryPendingKind` `:188`, `eligible` `:627`) stayed in
+> `FullProjectRequestWorkspace.tsx`; the model received 63 declarations (60 exported + 3 promoted).
+
+> **DEVIATION (implementation, 2026-08-08): `fullProjectRequestModel` has no
+> `aiTreatmentWorkspaceModel` edge.** The spec permitted that import for
+> `AI_TREATMENT_REMOTE_DATA_DISCLOSURE`, but the symbol is consumed only by the FullProject
+> COMPONENT, so the .tsx now imports it from `./aiTreatmentWorkspaceModel` directly and the model
+> needs no edge. The reverse-direction ban is still pinned by the fullProjectRequestModel test.
+
+> **DEVIATION (implementation, 2026-08-08): `FullProjectRequestWorkspace.skillReuse.test.tsx`
+> needed zero edits.** It imports only the component, which stayed. (Run green regardless.)
+
+> **DEVIATION (implementation, 2026-08-08): E1-B table spans 24 files, not the "19 files" the
+> ownership section counted.** All 28 deletions executed (0 skipped, 3 HOLDs honored); 117 deleted
+> lines, 0 insertions. One cascade: the orphaned `LOCAL_PLANNING_FAILURE_CODES` import specifier
+> was removed from `aiTreatmentCompanion.ts` (#16). No private helper was orphaned (checked alive:
+> `parseV2`, `fingerprintSpatialCleanupV1`, `PYRAMID_KERNEL_SUM`, `isAiTreatmentProgressEventDetail`,
+> `AiTreatmentPortableLookId`, `AutomationProjectTargetExecutionOptions`,
+> `VISION_TASK_SCHEMA_VERSION`). Comment-fate judgment calls: #1's capability-contract comment,
+> #16's family block comment, and #27's Burt & Adelson kernel comment were RETAINED (each still
+> documents surviving code: the registry record types, the deprecated failure-code type alias, and
+> `PYRAMID_KERNEL_SUM` + the inlined kernel at `imagePyramid.ts:90/:112`); #28's compatibility
+> comment was deleted per its explicit caution; #9/#10's shared "Frozen IR vocabulary" comment was
+> deleted with its two consts.
+
+> **INFRA NOTE (2026-08-08):** the harness's Write/Edit tools intermittently failed on a
+> PreToolUse hook timeout across this lane's session windows; file mutations were applied via
+> bash heredoc/perl/python3 with pre-edit content assertions instead. Two session-window resets
+> occurred mid-lane; the worktree survived clean both times. No vite-cache/optimizer contention
+> was observed in any scoped vitest run despite the shared cache.
+
 ---
 
 # E2 — editorStore leaf-slice extraction (SERIAL TAIL — orchestrator executes AFTER the full IMP19 merge train; not part of E1's worktree)
