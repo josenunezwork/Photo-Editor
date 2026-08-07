@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ColorRangeSettings } from '@/lib/colorRange';
 
@@ -98,6 +98,14 @@ import { MenuBar } from './MenuBar';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 
+// The dialog group is lazy since IMP19 Lane F (`menuBarDialogs` barrel).
+// Priming the barrel once lets React.lazy resolve from the module cache in
+// microtasks, so the act() flush after an open gesture settles the mount
+// deterministically instead of racing vite-node's first module transform.
+beforeAll(async () => {
+  await import('@/ui/dialogs/menuBarDialogs');
+});
+
 /** Left half red, right half white — a by-colour selection must find one half. */
 function splitPixels(width: number, height: number) {
   const data = new Uint8Array(width * height * 4);
@@ -139,6 +147,8 @@ async function openColorRange() {
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
   render(<MenuBar />);
   await user.click(screen.getByRole('button', { name: 'Color Range…' }));
+  // Settle the lazy dialog-group mount (IMP19 Lane F) before assertions.
+  await act(async () => {});
 
   return { previewSelectionOverlay, sampleMergedPixels, showToast, user };
 }
@@ -257,6 +267,7 @@ describe('Select ▸ Color Range', () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     render(<MenuBar />);
     await user.click(screen.getByRole('button', { name: 'Color Range…' }));
+    await act(async () => {});
 
     await act(async () => {
       dialogPropsMock.current?.onSubmit();
