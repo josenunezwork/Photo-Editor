@@ -3491,6 +3491,7 @@ export function MenuBar() {
     targets: ExportDownloadTarget[],
     scope: ExportScope,
     metadata: ExportMetadata | undefined,
+    bitDepth: 8 | 16,
   ) => {
     if (!actions) {
       throw new Error('The canvas export engine is still starting. Try again in a moment.');
@@ -3503,6 +3504,7 @@ export function MenuBar() {
     for (const target of targets) {
       await actions.exportCompositeWithMetadata({
         background,
+        bitDepth,
         fileName: target.fileName,
         format: exportFormat,
         ...(metadata ? { metadata } : {}),

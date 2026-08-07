@@ -2,7 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type
 
 import { Blend, Check, Columns2, Copy, Grid3X3, GripVertical, Maximize2, Ruler, Scan, Sparkles, X, ZoomIn, ZoomOut } from 'lucide-react';
 
-import { Compositor, type ReadbackPixels } from '@/engine/Compositor';
+import { Compositor, type ReadbackPixels, type ReadbackPixels16 } from '@/engine/Compositor';
 import type { LayerResourceSnapshot, ResourceManagerSnapshot } from '@/engine/ResourceManager';
 import {
   agentLayerResourceSnapshotByteLength,
@@ -128,7 +128,7 @@ import {
 } from '@/tools/paint/brush';
 import { normalizeRadialSymmetrySegments } from '@/tools/paint/symmetry';
 import { clonePreviewSourcePoint } from '@/tools/paint/clone';
-import { blobMatchesExportFormat, canonicalExportFileName, copyImageBlobToClipboard, downloadBlob, encodePixelsToBlob, uint8ArrayToArrayBuffer, type PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
+import { blobMatchesExportFormat, canonicalExportFileName, copyImageBlobToClipboard, downloadBlob, encodeDeepPixelsToBlob, encodePixelsToBlob, uint8ArrayToArrayBuffer, type PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
 import { MAX_RGBA8_BUFFER_BYTES, checkedRgba8BufferByteLength, formatBytes } from '@/lib/dimensions';
 import { MULTI_LAYER_MERGE_MAX_WORKING_SET_BYTES, estimateMultiLayerMergeBytes, multiLayerMergeActionMeta, multiLayerMergeSummary, type MultiLayerMergeKind } from '@/lib/multiLayerMerge';
 import { sha256Blob, sha256Bytes } from '@/lib/automation/core/digest';
@@ -1025,6 +1025,20 @@ function scopedExportPixels(compositor: Compositor, document: EditorDocument, sc
     return { width: bounds.w, height: bounds.h, data };
   }
 
+  const { isolated, includedIds } = isolatedActiveLayerDocument(document);
+  const pixels = compositor.readCompositePixelsSrgb(isolated);
+  const alphaBounds = opaquePixelBounds(pixels);
+  const geometryBounds = layerBoundsForExport(document, includedIds);
+  return cropReadbackPixels(pixels, alphaBounds ?? geometryBounds);
+}
+
+/**
+ * Build the single-layer (or single-group) document used by active-layer
+ * export: the target is unclipped and reparented to the root so it composites
+ * alone, and the selection is dropped. Shared by the 8-bit and deep (16-bit)
+ * scoped-export paths.
+ */
+function isolatedActiveLayerDocument(document: EditorDocument): { isolated: EditorDocument; includedIds: ReadonlySet<string> } {
   const active = document.layers.find((layer) => layer.id === document.activeLayerId) ?? null;
 
   if (!active) {
@@ -1050,10 +1064,52 @@ function scopedExportPixels(compositor: Compositor, document: EditorDocument, sc
     revision: document.revision + 1_000_013,
     selection: null,
   };
-  const pixels = compositor.readCompositePixelsSrgb(isolated);
+  return { isolated, includedIds };
+}
+
+/**
+ * Deep-color sibling of {@link scopedExportPixels} (ADR 0017): identical scope
+ * semantics over the 16-bit sRGB readback. Selection coverage multiplies into
+ * the u16 alpha; active-layer isolation reuses the same isolated document.
+ */
+function scopedExportPixels16(compositor: Compositor, document: EditorDocument, scope: ExportScope): ReadbackPixels16 {
+  if (scope === 'document') {
+    return compositor.readCompositePixelsSrgb16(document);
+  }
+
+  if (scope === 'selection') {
+    const selection = document.selection;
+
+    if (!selection?.bounds) {
+      throw new Error('Make a selection before exporting the selection.');
+    }
+
+    const composite = compositor.readCompositePixelsSrgb16(document);
+    const bounds = clippedIntegerBounds(selection.bounds, document.width, document.height);
+    const data = new Uint16Array(bounds.w * bounds.h * 4);
+
+    for (let y = 0; y < bounds.h; y += 1) {
+      for (let x = 0; x < bounds.w; x += 1) {
+        const documentX = bounds.x + x;
+        const documentY = bounds.y + y;
+        const sourceOffset = (documentY * composite.width + documentX) * 4;
+        const targetOffset = (y * bounds.w + x) * 4;
+        const coverage = selectionValue(selection, documentX, documentY);
+        data[targetOffset] = composite.data[sourceOffset] ?? 0;
+        data[targetOffset + 1] = composite.data[sourceOffset + 1] ?? 0;
+        data[targetOffset + 2] = composite.data[sourceOffset + 2] ?? 0;
+        data[targetOffset + 3] = Math.round((composite.data[sourceOffset + 3] ?? 0) * coverage);
+      }
+    }
+
+    return { width: bounds.w, height: bounds.h, data };
+  }
+
+  const { isolated, includedIds } = isolatedActiveLayerDocument(document);
+  const pixels = compositor.readCompositePixelsSrgb16(isolated);
   const alphaBounds = opaquePixelBounds(pixels);
   const geometryBounds = layerBoundsForExport(document, includedIds);
-  return cropReadbackPixels(pixels, alphaBounds ?? geometryBounds);
+  return cropReadbackPixels16(pixels, alphaBounds ?? geometryBounds);
 }
 
 function clippedIntegerBounds(rect: RectShape, width: number, height: number): { x: number; y: number; w: number; h: number } {
@@ -1064,7 +1120,7 @@ function clippedIntegerBounds(rect: RectShape, width: number, height: number): {
   return { x, y, w: right - x, h: bottom - y };
 }
 
-function opaquePixelBounds(pixels: ReadbackPixels): RectShape | null {
+function opaquePixelBounds(pixels: { width: number; height: number; data: Uint8Array | Uint16Array }): RectShape | null {
   let minX = pixels.width;
   let minY = pixels.height;
   let maxX = -1;
@@ -1112,6 +1168,19 @@ function layerBoundsForExport(document: EditorDocument, includedIds: ReadonlySet
 function cropReadbackPixels(pixels: ReadbackPixels, rect: RectShape): ReadbackPixels {
   const bounds = clippedIntegerBounds(rect, pixels.width, pixels.height);
   const data = new Uint8Array(bounds.w * bounds.h * 4);
+
+  for (let y = 0; y < bounds.h; y += 1) {
+    const start = ((bounds.y + y) * pixels.width + bounds.x) * 4;
+    data.set(pixels.data.subarray(start, start + bounds.w * 4), y * bounds.w * 4);
+  }
+
+  return { width: bounds.w, height: bounds.h, data };
+}
+
+/** Deep-color sibling of {@link cropReadbackPixels} over u16 samples. */
+function cropReadbackPixels16(pixels: ReadbackPixels16, rect: RectShape): ReadbackPixels16 {
+  const bounds = clippedIntegerBounds(rect, pixels.width, pixels.height);
+  const data = new Uint16Array(bounds.w * bounds.h * 4);
 
   for (let y = 0; y < bounds.h; y += 1) {
     const start = ((bounds.y + y) * pixels.width + bounds.x) * 4;
@@ -4013,7 +4082,7 @@ export function CanvasView() {
   }, []);
 
   const runCompositeExport = useCallback(
-    async ({ fileName: requestedFileName, format, metadata, quality, scale, background, scope = 'document', beforeDownload }: InteractiveExportRequest) => {
+    async ({ fileName: requestedFileName, format, metadata, quality, scale, background, scope = 'document', beforeDownload, bitDepth }: InteractiveExportRequest) => {
       const compositor = compositorRef.current;
       const currentDocument = useEditorStore.getState().document;
 
@@ -4024,6 +4093,38 @@ export function CanvasView() {
       }
 
       try {
+        if (format === 'tiff' && bitDepth === 16) {
+          // Deep-color path (ADR 0017): float readback, quantize, lazy 16-bit
+          // codec. Never touches canvas2d or an 8-bit intermediate, so there
+          // is no resampling — the dialog locks the size queue to 1x and this
+          // branch fails closed rather than silently degrade.
+          if (!compositor.deepColorReadbackSupported()) {
+            throw new Error("16-bit export needs the float compositing pipeline, which this device's WebGL2 lacks.");
+          }
+
+          if (scale !== undefined && Math.abs(scale - 1) > 0.0001) {
+            throw new Error('16-bit TIFF exports at the native document size only.');
+          }
+
+          const pixels16 = scopedExportPixels16(compositor, currentDocument, scope);
+          const flattenAlpha16 = background === 'white' || background === 'black';
+          const matte16: [number, number, number] = background === 'black' ? [0, 0, 0] : [65_535, 65_535, 65_535];
+          const deepBlob = await encodeDeepPixelsToBlob(pixels16, {
+            flattenAlpha: flattenAlpha16,
+            matte16,
+            ...(metadata ? { metadata } : {}),
+            resolution: currentDocument.dpi,
+          });
+          const deepFileName = requestedFileName
+            ? normalizeExportFileName(requestedFileName, format)
+            : normalizeExportFileName(currentDocument.name, format);
+          await beforeDownload?.();
+          downloadBlob(deepBlob, deepFileName);
+          rememberRecentFile(deepFileName, 'export');
+          showToast(`Exported ${deepFileName}`, 'success');
+          return;
+        }
+
         const pixels = scopedExportPixels(compositor, currentDocument, scope);
         checkedRgba8BufferByteLength(pixels.width, pixels.height, 'Export image');
         const matte: [number, number, number] = background === 'black' ? [0, 0, 0] : [255, 255, 255];
@@ -4058,6 +4159,12 @@ export function CanvasView() {
   const exportCompositeWithMetadata = useCallback(
     (request: InteractiveExportRequest) => runCompositeExport(request),
     [runCompositeExport],
+  );
+
+  /** Engine capability probe for the Export dialog's 16-bit option (ADR 0017). */
+  const deepColorExportAvailable = useCallback(
+    () => compositorRef.current?.deepColorReadbackSupported() ?? false,
+    [],
   );
 
   const prepareReviewedExport = useCallback(
@@ -6364,6 +6471,7 @@ export function CanvasView() {
       exportPhotoshop,
       exportComposite,
       exportCompositeWithMetadata,
+      deepColorExportAvailable,
       prepareReviewedExport,
       downloadPreparedExport,
       discardPreparedExport,
