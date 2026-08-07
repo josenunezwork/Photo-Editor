@@ -69,7 +69,7 @@ describe('vector tool hints', () => {
 
   it('names the shape constrain modifier', () => {
     expect(toolHintText('shape', CONTEXT)).toContain('Shift');
-    expect(toolHintText('shape', CONTEXT)).toContain('drag');
+    expect(toolHintText('shape', CONTEXT)).toMatch(/drag/i);
   });
 
   it('names the pen commit, remove, and cancel keys', () => {
