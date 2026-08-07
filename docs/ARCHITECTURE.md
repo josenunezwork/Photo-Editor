@@ -564,6 +564,25 @@ Beyond rendering, the compositor also exposes:
 - getPerfStats / runBenchmark: rolling per-frame timing for the performance HUD and a
   gl.finish()-synchronized throughput benchmark. The frame-time math lives in src/lib/perfStats.ts.
 
+### Incremental compositing (dirty-region replay)
+
+Painting no longer recomposites the whole document per pointer move. The two scissored drawable
+seams (`applyCoverageRegionToDrawable`, `applyImageRegionToDrawable`) record their dirty rect into a
+`pendingDirty` union beside the existing revision bookkeeping instead of resetting the whole-frame
+cache; when the composite cache key still matches, `compositeVariant` asks the pure planner
+(`src/engine/compositeDirtyRegion.ts`, with `src/engine/ops/opSpatialClass.ts` classifying each
+adjustment op's spatial reach) for a tile-snapped document rect, then replays the unchanged
+`renderLayerSequence` under a document-space scissor over the existing accumulator ping-pong — same
+blend math, same pass order, only the fragment coverage shrinks, and zero new persistent GPU memory.
+Every construct the planner cannot prove correct (active layer styles, group effect stacks, spatial
+adjustment layers, warp-domain ops on the edited layer, oversized regions, transient preview
+revisions) bails to the ordinary full recomposite, so zero visual change holds by construction;
+`applyLayerEffects` always runs scissor-free on fully-valid layer sources so the effect LRU can never
+cache a partial frame. `invalidate()` keeps its meaning for every rect-less mutation, readback and
+export consumers still observe a whole-frame-correct cached composite, and the PerfHud "Composites"
+line counts full vs region replays. Full design, admission gates, and rollback:
+[`docs/adr/0016-incremental-compositing.md`](./adr/0016-incremental-compositing.md).
+
 ### Exact WebGL context-loss checkpoint
 
 The debounced recovery cycle also captures a separate, in-memory `ResourceManagerSnapshot` for WebGL context loss.
