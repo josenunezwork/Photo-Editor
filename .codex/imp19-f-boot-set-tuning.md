@@ -406,4 +406,123 @@ HEAD `2df78bf`; verify them again at your branch point before building on them.)
 
 ### Implementation deviations
 
-*(empty — implementor records here)*
+> **F1 — measured baseline at branch point (implementation, 2026-08-06):** branch `imp19-f` at
+> `c5e7ff4`, fresh `npm run build` + `npx vite-node scripts/check-bundle-budget.ts`, quoted
+> verbatim:
+>
+> ```
+> Bundle-size budget OK: entry index-Bi4LBxww.js 296.18 kB, boot 499.64 kB, total 1017.11 kB gzip (budgets 340.00 kB / 520.00 kB / 1050.00 kB); shape guard clean.
+> WASM budget OK: 37766.00 kB raw / 11458.50 kB gzip across 4 files (budgets 38500.00 kB raw / 11800.00 kB gzip); approved path/hash allowlist clean; raw-wasm 0 files / 0.00 kB.
+> Install precache OK: 40 URLs, no raw-wasm/ / litert-wasm/ / .tflite assets warmed at install.
+> ```
+>
+> Matches the spec's HEAD-`2df78bf` numbers within +0.01 kB total (1017.10 → 1017.11; entry and
+> boot byte-identical) — inside the ±1 kB tolerance, so no resequencing needed. Anchor re-checks
+> at this branch point: twelve dialog imports at `MenuBar.tsx:115–126` (confirmed), all twelve
+> MenuBar-exclusive by non-test import grep (confirmed; `SizeOnlyDialog`'s secondary export
+> `SizeFields` is imported only by `DocumentSizeDialog.tsx`, itself in the group — no eager
+> leak); `encode.ts` statics `:3–4` with async call sites `:209/:213/:313–314/:339–340`
+> (confirmed); `manualChunks` radix/icons rules at `vite.config.ts:208–209` (confirmed); gate
+> constants/WASM/precache at `check-bundle-budget.ts:42–44/:61–70/:120–121` (confirmed).
+
+> **F2b SKIPPED per owner call F-1 (implementation, 2026-08-07):** the orchestrator relayed the
+> owner default — the CommandPalette stays eager this round; its prefix is accordingly absent
+> from §F5's list.
+
+> **F2 measured smaller than predicted (implementation, 2026-08-07):** entry −5.90 kB gzip
+> (predicted −6 to −9). The twelve-dialog `menuBarDialogs` chunk emitted once, not preloaded;
+> the mount gate is the union `menuDialogsMounted || <14 open flags> || savedSelectionDialog !==
+> null` because four open paths flip flags inline in the `menus` literal (Open Recent…/Image
+> Size…/Content-Aware Scale…/Canvas Size…, untouchable per constraint 6) and one is
+> store-driven — a latch `useEffect` keeps the group mounted after close (the ExportDialog
+> contract). `RecentFilesDialog`'s JSX moved up beside the other eleven so ONE gated Suspense
+> region covers the group (Radix portals — sibling order is inert). `MenuBar.memoDeps.test.ts`
+> passes unmodified: zero new captured bindings in the memo bodies, zero dep entries.
+
+> **F3 measured −1.38 kB gzip boot (implementation, 2026-08-07):** below the −2 to −4 predicted;
+> entry exactly 0.00 (the codecs rode `editor-core`, not entry — the spec said as much). The two
+> `encodeBmp` ternary sites use `(await import('./bmp')).encodeBmp(…)` inline rather than a
+> hoisted destructure so the BMP module loads only when the BMP branch is taken; `encodeTiff`
+> hoists per the spec inside `encodeTiffExport` (its only consumer).
+
+> **F4 falsified two of six predicted lazy Radix members (implementation, 2026-08-07):**
+> `react-context-menu`, `react-popover`, `react-scroll-area`, `react-tabs` moved to `radix-lazy`
+> (7.14 kB gzip chunk; boot −5.69). `react-slider` and `react-separator` stayed eager because the
+> eager `src/ui/primitives/index.ts` barrel statically re-exports `Slider`/`Separator` — the
+> walk is module-granular, and a barrel edge makes every re-exported module entry-reachable
+> regardless of which exports eager code uses. Same mechanism, larger effect on icons: **no
+> `icons-lazy` chunk emitted at all** (the `icons` chunk hash is byte-identical to baseline) —
+> every lucide icon reaches entry through the `lucide-react` package barrel that MenuBar imports
+> statically. The icons half of the rule ships anyway: it is correct, costs nothing, and starts
+> working the moment an icons-only-lazy graph exists. Export-granular classification (or direct
+> per-icon imports in app code) is recorded as a possible future round, not attempted here.
+> Entry moved +0.03 kB (chunk-graph jitter). The spec's suggested per-id reverse walk gained a
+> soundness refinement: only *definitive* results are memoized — a `false` computed under a
+> truncated cycle back-edge is path-dependent and caching it would poison the shared memo (unit
+> test pins this with the A⇄B-plus-entry graph walked from both ends).
+
+> **F5 shipped as specced (implementation, 2026-08-07):** `BOOT_FORBIDDEN_SOURCE_PREFIXES`
+> (twelve dialog prefixes, `ColorRangeDialog.` first with the IMP17 A-8a note, + `bmp.`/`tiff.`),
+> boot-union evaluation of the existing entry list (entry chunk skipped there to avoid double
+> reporting one offense), the `icons-lazy`/`radix-lazy` preload ban, and loud missing-map errors
+> per boot chunk. Constants untouched; failure output gains one explanatory line; success lines
+> byte-stable. Hardened gate runs green against the real post-F4 dist — IMP17 A-8a is landed.
+
+> **Test adjustments (implementation, 2026-08-07):** `MenuBar.colorRange.test.tsx` gains a
+> `beforeAll` barrel prime plus `await act(async () => {})` settles after the open gesture (the
+> mocked dialog now mounts through the lazy group; assertions unchanged). Without the prime, the
+> first test in the file raced vite-node's first-transform of the one unmocked group member
+> (`SavedSelectionDialog`'s graph). `MenuBar.test.tsx` needed NO changes (it never queries
+> dialog DOM after an open gesture; all twelve remain module-mocked and the mocks intercept
+> through the barrel). New `MenuBar.lazyDialogs.test.tsx` uses the real Radix dialogs plus a
+> sentinel-stubbed `TextLayerDialog` to observe group mount/latch, with the `AppShell.test.tsx`
+> ResizeObserver stub (the real Dialog primitive's close-button tooltip poppers need it in
+> jsdom).
+
+> **Infra note (implementation, 2026-08-07):** mid-session the Edit/Write tool hook path timed
+> out repeatedly ("PreToolUse hook did not respond before its timeout"); per the orchestrator's
+> instruction those edits were applied as exact-match python3 replacements through Bash. One
+> such scripted edit mis-anchored on the file's FIRST `return {` (inside `hostedArtifactBoundary`)
+> and re-indented too much of `vite.config.ts`; it was caught by `git diff --stat`, reverted via
+> `git checkout`, and re-applied correctly — the committed diff is the minimal 21+/5− one. The
+> returned config literal deliberately keeps its concise-form member indentation under the new
+> block body so every member line stays diff-stable for the merge train.
+
+### F6 — measured table and headroom contract (implementation, 2026-08-07)
+
+Per-move gate lines (each from `npm run build` + `npx vite-node scripts/check-bundle-budget.ts`
+in this worktree; kB = 1000 bytes):
+
+| Move | Entry kB gzip | Boot kB gzip | Total kB gzip |
+|------|--------------|--------------|---------------|
+| F1 baseline (`c5e7ff4`) | 296.18 | 499.64 | 1017.11 |
+| F2 dialog barrel | 290.28 (−5.90) | 493.75 (−5.89) | 1019.16 (+2.05) |
+| F3 codec dynamics | 290.28 (±0.00) | 492.37 (−1.38) | 1019.86 (+0.70) |
+| F4 radix reachability | 290.31 (+0.03) | 486.68 (−5.69) | 1021.38 (+1.52) |
+| F5 gate hardening (script-only; fresh-build re-measure) | 290.31 (±0.00) | 486.69 (+0.01) | 1021.37 (−0.01) |
+| **Net post-F** | **290.31 (−5.87)** | **486.69 (−12.95)** | **1021.37 (+4.26)** |
+
+TOTAL grew +4.26 kB across the lane — that is per-chunk overhead from four new lazy chunks
+(`menuBarDialogs`, `tiff`, `bmp`, `radix-lazy`) and is expected and correct per the playbook
+§3: splitting relocates bytes off the boot path; it never shrinks their sum.
+
+**Post-F baseline (verbatim, fresh build at `77037e3`'s tree):**
+
+```
+Bundle-size budget OK: entry index-CGUWSuLl.js 290.31 kB, boot 486.69 kB, total 1021.37 kB gzip (budgets 340.00 kB / 520.00 kB / 1050.00 kB); shape guard clean.
+WASM budget OK: 37766.00 kB raw / 11458.50 kB gzip across 4 files (budgets 38500.00 kB raw / 11800.00 kB gzip); approved path/hash allowlist clean; raw-wasm 0 files / 0.00 kB.
+Install precache OK: 45 URLs, no raw-wasm/ / litert-wasm/ / .tflite assets warmed at install.
+```
+
+**Headroom contract for the train checkpoints (measured numbers):**
+
+- Boot headroom 520.00 − 486.69 = **33.31 kB**; minus the 15 kB reserve → **lanes B + D may
+  together add at most 18.31 kB gzip to the boot set**, measured at Checkpoint 1.
+- Total headroom 1050.00 − 1021.37 = **28.63 kB**; minus the 10 kB reserve → **B + D together
+  at most 18.63 kB gzip total**.
+- Entry headroom (informational): 340.00 − 290.31 = 49.69 kB.
+- B's TIFF codec growth is expected at ~0 boot cost: `tiff16.` must load behind the F3 dynamic
+  boundary, and the new `BOOT_FORBIDDEN_SOURCE_PREFIXES` rule turns any boot-chunk reappearance
+  of `tiff.`/`bmp.` red mechanically (B adds its own `tiff16.` prefix entry per the ownership
+  table). A lane that breaches its checkpoint carves its addition behind a lazy boundary;
+  budget constants are never raised mid-round.
