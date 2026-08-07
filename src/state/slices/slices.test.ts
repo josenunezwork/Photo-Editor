@@ -10,6 +10,7 @@ import { createColorSamplerSlice, type ColorSamplerSliceState } from './colorSam
 import { createRecentFilesSlice, type RecentFilesSliceState } from './recentFilesSlice';
 import { createGuideSlice, type GuideSliceState } from './guideSlice';
 import { createViewportSlice, fitViewport, hasMeasuredCanvas, type ViewportSliceState } from './viewportSlice';
+import { createLayerThumbnailSlice, type LayerThumbnailSliceState } from './layerThumbnailSlice';
 import type { PickedColorReadout } from '@/model/EditorValueTypes';
 
 function workspaceHarness() {
@@ -209,6 +210,24 @@ describe('viewport slice', () => {
     const before = get().viewport;
     slice.setCanvasSize({ width: 8, height: 8, dpr: 1 });
     expect(get().viewport).toBe(before);
+  });
+});
+
+describe('layer thumbnail slice', () => {
+  it('replaces the thumbnail map behind the workspace guard', () => {
+    let state = {} as LayerThumbnailSliceState;
+    const set = (partial: Partial<LayerThumbnailSliceState>) => { state = { ...state, ...partial }; };
+    const assertWorkspaceMutationAllowed = vi.fn();
+    const slice = createLayerThumbnailSlice({ set, assertWorkspaceMutationAllowed });
+    state = { ...state, ...slice };
+    expect(state.layerThumbnails).toEqual({});
+
+    slice.setLayerThumbnails({ 'layer-1': { layer: 'data:image/png;base64,thumb' } });
+    expect(assertWorkspaceMutationAllowed).toHaveBeenCalledOnce();
+    expect(state.layerThumbnails['layer-1']).toEqual({ layer: 'data:image/png;base64,thumb' });
+
+    slice.setLayerThumbnails({});
+    expect(state.layerThumbnails).toEqual({});
   });
 });
 

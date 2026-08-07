@@ -13,6 +13,7 @@ import { createColorSamplerSlice, type ColorSamplerSlice } from './slices/colorS
 import { createRecentFilesSlice, type RecentFilesSlice } from './slices/recentFilesSlice';
 import { createGuideSlice, type GuideSlice } from './slices/guideSlice';
 import { createViewportSlice, fitViewport, hasMeasuredCanvas, type ViewportSlice } from './slices/viewportSlice';
+import { createLayerThumbnailSlice, type LayerThumbnail, type LayerThumbnailSlice } from './slices/layerThumbnailSlice';
 
 import { autoColorMap, autoContrastMap, autoLevelsMap, autoWhiteBalanceGains } from '@/lib/autoEnhance';
 import { bumpResizedCanvasDocumentV1 } from '@/lib/automation/agent/agentRecipeDocumentBuilders';
@@ -207,10 +208,7 @@ export interface ActiveEditTarget {
   layerId: string;
 }
 
-export interface LayerThumbnail {
-  layer?: string;
-  mask?: string;
-}
+export type { LayerThumbnail } from './slices/layerThumbnailSlice';
 
 export interface LayerResourceBridge {
   createLayer: (layer: Layer, fill?: readonly [number, number, number, number]) => void;
@@ -1606,7 +1604,7 @@ class CleanupAggregateError extends Error {
   }
 }
 
-interface EditorState extends AlphaSelectionSlice, BrushTipLibrarySlice, ColorSamplerSlice, GuideSlice, QuickMaskSlice, RecentFilesSlice, SavedSelectionSlice, ViewportSlice {
+interface EditorState extends AlphaSelectionSlice, BrushTipLibrarySlice, ColorSamplerSlice, GuideSlice, LayerThumbnailSlice, QuickMaskSlice, RecentFilesSlice, SavedSelectionSlice, ViewportSlice {
   /**
    * True while an automation variant owns a disposable document/history branch.
    * The app shell uses this as a global UI mutation lease: automation may keep
@@ -1655,7 +1653,6 @@ interface EditorState extends AlphaSelectionSlice, BrushTipLibrarySlice, ColorSa
   history: HistoryState;
   historyMemoryWarning: HistoryMemoryWarning | null;
   documentByteAdmissionWarning: DocumentByteAdmissionWarning | null;
-  layerThumbnails: Record<string, LayerThumbnail>;
   opacityDraft: OpacityDraft | null;
   effectDraft: EffectDraft | null;
   selectedEffectId: string | null;
@@ -1777,7 +1774,6 @@ interface EditorState extends AlphaSelectionSlice, BrushTipLibrarySlice, ColorSa
   setLayerSelection: (layerIds: readonly string[], activeLayerId?: string) => void;
   setCursor: (cursor: CursorPosition | null) => void;
   setResourceBridge: (bridge: LayerResourceBridge | null) => void;
-  setLayerThumbnails: (thumbnails: Record<string, LayerThumbnail>) => void;
   setActiveEditTarget: (target: ActiveEditTarget | null) => void;
   applySelection: (selection: Selection, mode?: SelectionCombineMode, label?: string) => void;
   setSelectionDirect: (selection: Selection | null, label?: string) => void;
@@ -2828,7 +2824,6 @@ export const useEditorStore = create<EditorState>((set, get) => {
     history: createHistoryState(),
     historyMemoryWarning: null,
     documentByteAdmissionWarning: null,
-    layerThumbnails: {},
     opacityDraft: null,
     effectDraft: null,
     selectedEffectId: null,
@@ -3510,7 +3505,6 @@ export const useEditorStore = create<EditorState>((set, get) => {
     },
     setCursor: (cursor) => set({ cursor }),
     setResourceBridge: (bridge) => set({ resourceBridge: bridge }),
-    setLayerThumbnails: (thumbnails) => { assertIsolationWorkspaceAllowed(); set({ layerThumbnails: thumbnails }); },
     setActiveEditTarget: (target) => {
       assertDocumentMutationAllowed();
       set({ activeEditTarget: target });
@@ -5756,7 +5750,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     }), createRecentFilesSlice({ set }), createGuideSlice({
       get,
       commitDocumentChange: (label, buildNext) => runDocumentCommand(label, buildNext),
-    }), createViewportSlice({ set, assertWorkspaceMutationAllowed: assertIsolationWorkspaceAllowed }), createSavedSelectionSlice({
+    }), createViewportSlice({ set, assertWorkspaceMutationAllowed: assertIsolationWorkspaceAllowed }), createLayerThumbnailSlice({ set, assertWorkspaceMutationAllowed: assertIsolationWorkspaceAllowed }), createSavedSelectionSlice({
       set,
       get,
       createId,
