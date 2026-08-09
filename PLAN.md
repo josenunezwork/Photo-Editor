@@ -6441,7 +6441,7 @@ can propose; only the editor carries the qualifier.
 and cassette recording (`npm run automation:agent-gemini-canary -- --record` with a live key) to seed
 Lane B's corpus — until then the new `automation:cassette-replay` CI step skips loudly by design.
 
-## IMP20 — Agentic reach + friction round: layer masks, agent-proposed export, color-range selection, run continuation, workspace split, carried debt (opened 2026-08-08)  🔵
+## IMP20 — Agentic reach + friction round: layer masks, agent-proposed export, color-range selection, run continuation, workspace split, carried debt (opened 2026-08-08, landed 2026-08-09)  ✅
 
 **Trigger:** owner direction — "add more agentic capability while improving UX and reducing
 friction." Scoping measured the gap rather than guessing at it. `agent:parity:check` at the
@@ -6461,26 +6461,26 @@ Friction, separately: `AgentRunWorkspace.tsx` is **6,590 lines** (larger than `e
 was before IMP19-E2 split it), a `budget-exhausted` run has no continuation path and forces a
 retype from an empty box, and five IMP18/IMP19 owner calls are still open.
 
-**Lanes:** 🔵 **A** layer-mask authoring (L, flagship; ADR 0018; new `gimpshop.manage_layer_mask`
+**Lanes:** ✅ **A** layer-mask authoring (L, flagship; ADR 0018; new `gimpshop.manage_layer_mask`
 with four ops — the three creation commands plus an explicit-boolean `set-mask-enabled`;
 splits a new `layer-mask-authoring` capability class out of `masks-and-merge` rather than
 promoting it, because the pin already classifies creation as `reversible-edit` and
 application/deletion as `destructive`, contradicting the blanket class rationale; `apply` and
-`delete` stay manual-only) · 🔵 **B** agent-proposed export (M; `gimpshop.request_export`
+`delete` stay manual-only) · ✅ **B** agent-proposed export (M; `gimpshop.request_export`
 proposes a bounded `LocalExportDeclaration` into the *existing, unmodified* human approval
 path; `sideEffect: 'none'`, count capped at 1, tier moves to **reviewed-local not agent-run**
-because with a mandatory human grant the tool surface cannot cause the effect) · 🔵 **C**
+because with a mandatory human grant the tool surface cannot cause the effect) · ✅ **C**
 browser-local `color-range` selection (M; 9th `AGENT_SELECTION_OPERATIONS_V1` member; the agent
 picks *which* human-established colour source — foreground / background / last-picked — never
 *what* colour, mirroring `load-saved-selection`'s "ordinal, never a name or an id" precedent;
-computation via the existing `selectByColor`, no sample crosses any boundary) · 🔵 **D** run
+computation via the existing `selectByColor`, no sample crosses any boundary) · ✅ **D** run
 continuation (M; a terminal `budget-exhausted` / `needs-user-input` run offers one gesture to a
 **new** run with a full fresh budget and fresh consent, seeded with the prior goal plus a
 code-only bounded summary carrying no handles, coordinates, revisions, or provider prose; no
-budget constant moves) · 🔵 **E** `AgentRunWorkspace.tsx` split (M; **serial tail**, not
+budget constant moves) · ✅ **E** `AgentRunWorkspace.tsx` split (M; **serial tail**, not
 parallel — B/D/F each insert a mount point and splitting underneath them would convert five
 clean merges into five reconstructions, exactly the reason IMP19 moved E2 behind its train;
-adopts E2's ≤6-injected-port declination rule verbatim) · 🔵 **F** carried debt (S; MCP
+adopts E2's ≤6-injected-port declination rule verbatim) · ✅ **F** carried debt (S; MCP
 enqueue-time editor-command-id validation, the unqualified "Blocked by Your Policy" badge,
 Plan Mode's inert local-planner toggle plus a workspace-level fence for the `planArmed` wire,
 and the IMP19 C-3 disclosure toast).
@@ -6500,3 +6500,59 @@ here as a choice rather than an oversight.
 renumbers later entries and an ordinal remembered across sessions can be stale"; that is a
 persistence and data-model change, not a copy fix, and it is carried rather than smuggled into
 a closeout lane.
+
+**IMP20 closeout (2026-08-09).** All six lanes landed on `imp20-integration`. A–D and F were
+implemented as **five concurrent `codex exec` runs** (gpt-5.6-terra, medium) in parallel
+worktrees; E followed as the serial tail. Merge train **F → D → C → B → A → E**, keep-both by
+design. **Final state: 611/611 test files, 7,949 passing / 2 skipped, 0 failures; six gates
+green; build green; bundle entry 295.41 / boot 493.87 / total 1030.65 kB gzip** — the whole
+round cost **under half a kilobyte** against budgets of 340 / 520 / 1050.
+
+**Parity moved exactly as scoped:** 408 · 139 → **143 agent-run** · 185 → 186 reviewed-local ·
+84 → **79 manual-only**, over 8 registries (was 7). Four of five lanes hit their spec-predicted
+counts to the digit. Lane A reported **142/81 against a predicted 143/80 and explained why** —
+`editor.layer.toggle-layer-mask` was already agent-run through the layer-stack tool, so a
+second reachability row would be a duplicate claim on one command rather than new reach; it
+excused the member instead (2 → 3 excused). That is the table working as designed.
+
+**The merge was cheap because the spec made it cheap.** The common brief's §2 named every
+shared registry and mandated line-additive, one-entry-per-line edits, so five lanes produced
+**one** conflict needing judgment: lane A carried an *unmodified* copy of the capability-catalog
+line lane B had rewritten, where blind keep-both would have duplicated the entry and restored
+the stale description. One mechanical trap is worth recording: a keep-both splice across a hunk
+boundary silently dropped a closing brace in `agentExecutionPolicy.ts` — typecheck caught it
+instantly, so typecheck **between** merges, not only at the end.
+
+**The gates-only call landed exactly where it was flagged.** Every lane was green on its own
+scoped tests; the end-of-round suite showed **17 failures across 8 files**. Sixteen were pinned
+closed-set or derived-count assertions the widening legitimately changed (`AGENT_TOOL_NAMES`
+16 → 18, capability classes 21 → 22, `AGENT_SELECTION_OPERATIONS_V1` 8 → 9, plus UI copy
+deriving those counts); they were updated as exact literals, never relaxed to `toContain` or a
+self-comparison. **The seventeenth was a real defect**, and only the checkpoint could have found
+it: lane C added Color Range's `combine`/`criterion`/`feather` to
+`AGENT_PROVIDER_PHOTO_ACTION_SCHEMA` instead of `AGENT_MANAGE_SELECTION_SCHEMA`, so
+`apply_photo_action` advertised three parameters its own parser rejects **and Color Range's
+combine mode, criterion, and feather were unreachable through the provider surface** — the
+feature shipped half-wired with every lane gate green. Production code was fixed; the test was
+left untouched because it was right. Standing lesson, consistent with IMP18's: a lane's own
+scoped suite cannot see a cross-lane surface, and a pinned closed-set assertion is the only
+thing that notices a parameter landing on the wrong tool.
+
+**Lane detail.** **A** shipped `gimpshop.manage_layer_mask` + ADR 0018 + the new
+`layer-mask-authoring` class split out of `masks-and-merge` (creation is `reversible-edit` per
+the pin; `apply`/`delete` stay manual-only), with fail-closed tests asserting history *identity*
+is unchanged — proof through the real store that no command was pushed. **B** went beyond spec
+with **two** human gestures (approve encoding, then request browser download) and a spy test
+proving the tool never reaches mint/consume. **C** added the 9th selection op with no pixel port.
+**D** moved no authority at all — the parity gate confirms it. **E** extracted 5 clusters,
+6,639 → 6,531 lines, and **declined** a sixth at 13 injected ports under the ≤6 rule inherited
+from IMP19-E2; under-delivery with a recorded port count is the correct outcome. **F** closed
+all four carried items, deriving "no tool can propose this class" from
+`AGENT_TOOL_NAMES × AGENT_STEP_TOOL_CLASS_V1` rather than a hardcoded ten, so it already
+accounts for A's new class.
+
+**Not verified, explicitly:** nothing in this round has been exercised in a browser. The GPU
+halves — C's composite readback for Color Range and A's mask allocation through the resource
+bridge — are unreachable from any Node harness, and lane C said so in its own report. Playwright
+was not run. Both remain owner checklist items, alongside the IMP19 carry-overs (live-key
+cassette recording, workstream I) and the deliberately deferred stable saved-selection slots.

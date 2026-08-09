@@ -179,4 +179,16 @@ describe("PlanModeToggle", () => {
     expect(text).toContain("review at milestones");
     expect(text).toContain("non-destructive effects");
   });
+
+  it("explains when another run source makes Plan Mode unavailable", () => {
+    render(
+      <PlanModeToggle
+        armed={false}
+        disabled
+        disabledReason="Plan Mode is available only with Gemini"
+        onChange={() => undefined}
+      />,
+    );
+    expect(screen.getByText("Plan Mode is available only with Gemini")).toBeTruthy();
+  });
 });

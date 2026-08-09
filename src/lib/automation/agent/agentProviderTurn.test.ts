@@ -74,6 +74,7 @@ describe('agent provider turn v1', () => {
       'gimpshop_transform_raster_layer',
       'gimpshop_apply_portable_look', 'gimpshop_add_text_layer',
       'gimpshop_manage_effect', 'gimpshop_manage_selection', 'gimpshop_manage_layer_stack',
+      'gimpshop_manage_layer_mask', 'gimpshop_request_export',
       'gimpshop_request_agent_review', 'gimpshop_finish_agent_run', 'gimpshop_report_agent_capability_gap',
     ]));
     expect(names).not.toEqual(expect.arrayContaining([
