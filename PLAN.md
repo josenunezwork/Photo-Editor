@@ -6440,3 +6440,63 @@ can propose; only the editor carries the qualifier.
 **Still outstanding for the owner:** both Playwright suites, the production build and bundle gates,
 and cassette recording (`npm run automation:agent-gemini-canary -- --record` with a live key) to seed
 Lane B's corpus — until then the new `automation:cassette-replay` CI step skips loudly by design.
+
+## IMP20 — Agentic reach + friction round: layer masks, agent-proposed export, color-range selection, run continuation, workspace split, carried debt (opened 2026-08-08)  🔵
+
+**Trigger:** owner direction — "add more agentic capability while improving UX and reducing
+friction." Scoping measured the gap rather than guessing at it. `agent:parity:check` at the
+round base (`f35f0b3`) reported **408 decisions · 139 agent-run · 185 reviewed-local · 84
+manual-only**; tallied by command group the holes are structural, not scattered: `layer` 45 /
+47 / 24, `file` **0** / 0 / 21, `edit` **0** / 12 / 33, `tool`+`tool-options` **0** / 32 / 0.
+Three of those are real ceilings. (1) **Masks are entirely agent-unreachable** — no mask
+registry exists under `src/lib/automation/agent/`, so the harness can compute a selection (8
+agent-run ops) and add an adjustment but cannot connect them, which is why every spatial
+request deflects to human Local Region Treatment. (2) **The agent cannot deliver** — all 21
+`editor.file.*` commands are manual-only, while `agentExportAuthority.ts` already implements
+grants, review tokens, pre-reservation, and receipts, and the catalog already carries
+`reviewed-bounded-export` at `human-gesture-required`. The machinery was built and never given
+a tool. (3) **`color-range` was dropped by IMP18-E** for want of a composite-pixel read — but
+the op never needed a pixel *read*, only a pixel *computation*, which can run browser-local.
+Friction, separately: `AgentRunWorkspace.tsx` is **6,590 lines** (larger than `editorStore.ts`
+was before IMP19-E2 split it), a `budget-exhausted` run has no continuation path and forces a
+retype from an empty box, and five IMP18/IMP19 owner calls are still open.
+
+**Lanes:** 🔵 **A** layer-mask authoring (L, flagship; ADR 0018; new `gimpshop.manage_layer_mask`
+with four ops — the three creation commands plus an explicit-boolean `set-mask-enabled`;
+splits a new `layer-mask-authoring` capability class out of `masks-and-merge` rather than
+promoting it, because the pin already classifies creation as `reversible-edit` and
+application/deletion as `destructive`, contradicting the blanket class rationale; `apply` and
+`delete` stay manual-only) · 🔵 **B** agent-proposed export (M; `gimpshop.request_export`
+proposes a bounded `LocalExportDeclaration` into the *existing, unmodified* human approval
+path; `sideEffect: 'none'`, count capped at 1, tier moves to **reviewed-local not agent-run**
+because with a mandatory human grant the tool surface cannot cause the effect) · 🔵 **C**
+browser-local `color-range` selection (M; 9th `AGENT_SELECTION_OPERATIONS_V1` member; the agent
+picks *which* human-established colour source — foreground / background / last-picked — never
+*what* colour, mirroring `load-saved-selection`'s "ordinal, never a name or an id" precedent;
+computation via the existing `selectByColor`, no sample crosses any boundary) · 🔵 **D** run
+continuation (M; a terminal `budget-exhausted` / `needs-user-input` run offers one gesture to a
+**new** run with a full fresh budget and fresh consent, seeded with the prior goal plus a
+code-only bounded summary carrying no handles, coordinates, revisions, or provider prose; no
+budget constant moves) · 🔵 **E** `AgentRunWorkspace.tsx` split (M; **serial tail**, not
+parallel — B/D/F each insert a mount point and splitting underneath them would convert five
+clean merges into five reconstructions, exactly the reason IMP19 moved E2 behind its train;
+adopts E2's ≤6-injected-port declination rule verbatim) · 🔵 **F** carried debt (S; MCP
+enqueue-time editor-command-id validation, the unqualified "Blocked by Your Policy" badge,
+Plan Mode's inert local-planner toggle plus a workspace-level fence for the `planArmed` wire,
+and the IMP19 C-3 disclosure toast).
+
+**Execution:** five parallel worktrees `~/.gimpshop-worktrees/imp20-{a,b,c,d,f}` (symlinked
+read-only `node_modules`; no `npm install`, no dev servers, no builds; scoped vitest on own
+tests only), implemented by **Codex `gpt-5.6-terra` at medium effort**. Specs are committed as
+`.codex/imp20-{a..f}-*.md` + `imp20-common.md`, whose §2 defines a file-ownership map and a
+**line-additive-only** rule for the shared registries so the merge strategy can be keep-both.
+Lane E follows the merge train. Per owner direction the round runs **gates-only per lane** —
+typecheck, docs:check, automation:check, automation:artifacts:check, ui:contract:check,
+agent:parity:check — with the full suite, build, and bundle gate deferred to a single
+end-of-round checkpoint. That is a deliberate acceptance of IMP18's late-red risk, recorded
+here as a choice rather than an oversight.
+
+**Deliberately out of scope:** stable saved-selection slots. IMP18 recorded that "a delete
+renumbers later entries and an ordinal remembered across sessions can be stale"; that is a
+persistence and data-model change, not a copy fix, and it is carried rather than smuggled into
+a closeout lane.

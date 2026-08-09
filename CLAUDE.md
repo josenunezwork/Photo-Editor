@@ -14,7 +14,7 @@ Tailwind + Radix, Zustand, WebGL2). Read the binding docs below before doing any
 
 ## Working agreement: Claude plans, Codex implements
 - **Claude** (this session) does planning, research, and review. Use the **`/codex`** command to hand
-  a self-contained spec to **Codex (gpt-5.6-sol)** for the actual implementation.
+  a self-contained spec to **Codex (gpt-5.6-terra)** for the actual implementation.
 - Milestone specs live as committed files in **`.codex/<id>-<slug>.md`** (e.g. `m0-scaffold.md`,
   `m1-engine.md`); each opens by telling Codex to read `AGENTS.md` + `PLAN.md` first.
 - One milestone (or sub-chunk) per Codex handoff. Keep handoffs **serial** — verify milestone N
