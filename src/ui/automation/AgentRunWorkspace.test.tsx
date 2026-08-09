@@ -512,6 +512,31 @@ describe("Agent Run operational authority", () => {
     ).toBe(true);
   });
 
+  it("carries an armed Plan Mode gesture from the workspace into the companion turn", async () => {
+    const user = userEvent.setup();
+    installDocument();
+    companion.requestTurn.mockImplementation((request) =>
+      Promise.resolve(
+        responseFor(request, {
+          kind: "finish",
+          outcomeCode: "no-safe-action",
+        }),
+      ),
+    );
+    renderWorkspace();
+
+    await user.click(screen.getByTestId("agent-run-plan-mode-toggle"));
+    await prepareAndApprove(user);
+    await user.click(
+      screen.getByRole("button", { name: /Ask Gemini For A Proposal/i }),
+    );
+
+    await waitFor(() => expect(companion.requestTurn).toHaveBeenCalledOnce());
+    expect(companion.requestTurn.mock.calls[0]?.[1]).toMatchObject({
+      planArmed: true,
+    });
+  });
+
   it("keeps the goal and current next action ahead of collapsed safety settings", async () => {
     const user = userEvent.setup();
     installDocument();
