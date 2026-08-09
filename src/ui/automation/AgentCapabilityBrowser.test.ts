@@ -19,6 +19,7 @@ import {
   agentCapabilityExample,
   agentCapabilityExampleGoal,
   agentCapabilityPresentation,
+  agentCapabilityPolicyBadgeV1,
   agentCapabilityStarterUnavailableReason,
   agentCapabilityUnavailableReason,
   selectAgentCapabilityExampleV1,
@@ -88,6 +89,44 @@ describe("AgentCapabilityBrowser", () => {
       availabilityBadge: "Manual Only",
       authorityBadge: "Human Gesture Required",
     });
+  });
+
+  it("distinguishes a policy block from a class no Agent Run tool can propose", () => {
+    const proposable = AGENT_CAPABILITY_CATALOG_V1.find(
+      (item) => item.id === "non-destructive-effects",
+    )!;
+    const notProposable = AGENT_CAPABILITY_CATALOG_V1.find(
+      (item) => item.id === "paint-and-fill",
+    )!;
+
+    expect(agentCapabilityPolicyBadgeV1(proposable, "block")).toMatchObject({
+      label: "Blocked by Your Policy",
+    });
+    expect(agentCapabilityPolicyBadgeV1(notProposable, "block")).toEqual({
+      className: "border-border bg-input text-secondary",
+      description:
+        "This capability is not available to agents. Changing your policy will not enable it.",
+      label: "Not Available to Agents",
+    });
+
+    render(
+      createElement(AgentCapabilityBrowserContents, {
+        initialView: "capabilities",
+        onQueryChange: () => undefined,
+        policyStates: { "paint-and-fill": "block" },
+        query: "paint",
+      }),
+    );
+    const card = document.querySelector(
+      '[data-agent-capability="paint-and-fill"]',
+    ) as HTMLElement;
+    expect(within(card).getByText("Not Available to Agents")).toBeTruthy();
+    expect(
+      within(card).getByText(
+        "This capability is not available to agents. Changing your policy will not enable it.",
+      ),
+    ).toBeTruthy();
+    cleanup();
   });
 
   it("explains unavailable Agent Run capabilities from the current editor context", () => {
