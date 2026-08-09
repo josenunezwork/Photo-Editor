@@ -195,7 +195,6 @@ import {
 } from "@/app/agentRunDocumentWitness";
 import { automationTransientBranchActive } from "@/ui/canvas/transientDocumentLifecycle";
 import type { ReviewedProcedureExecutionLease } from "./ReviewedProcedureWorkspace";
-import { AgentSaysLiveStream } from "./runWorkspace/AgentSaysLiveStream";
 import { DeferredMilestoneReview } from "./runWorkspace/DeferredMilestoneReview";
 import {
   ProposalPreviewControls,
@@ -210,7 +209,6 @@ import {
 import {
   OPERATOR_FEEDBACK_COPY,
   PROPOSAL_PREVIEW_COPY,
-  STREAM_STAGE_COPY,
   fixedFailureCode,
   localMutationDetail,
   statusMessage,
@@ -220,6 +218,7 @@ import { AgentAuthorityProfileNotice } from "./runWorkspace/AgentAuthorityProfil
 import { ReviewedProcedureRecoveryNotice } from "./runWorkspace/ReviewedProcedureRecoveryNotice";
 import { ReviewedProcedureWorkspaceMount } from "./runWorkspace/ReviewedProcedureWorkspaceMount";
 import { AgentCandidateComparisonPanel } from "./runWorkspace/AgentCandidateComparisonPanel";
+import { AgentRunStatusPanel } from "./runWorkspace/AgentRunStatusPanel";
 import {
   PlanModeToggle,
   PlanReviewCard,
@@ -6439,35 +6438,14 @@ export function AgentRunWorkspace({
               )}
             </section>
           ) : null}
-          {!spatialGoal &&
-          !(
-            stage === "idle" &&
-            (statusCode === "checking-companion" ||
-              statusCode === "companion-incompatible" ||
-              statusCode === "companion-unavailable" ||
-              statusCode === "companion-ready")
-          ) ? (
-            <>
-              <div
-                {...(latestTimeline?.outcome === "failed"
-                  ? { role: "alert" as const }
-                  : { "aria-live": "polite", role: "status" as const })}
-                className="mt-2 rounded border border-border bg-panel p-2 text-[11px] text-secondary"
-                data-agent-run-stage={stage}
-                data-agent-run-status-code={statusCode}
-                data-agent-run-stream-stage={
-                  streamStage && stage === "requesting" ? streamStage : undefined
-                }
-              >
-                {streamStage && stage === "requesting"
-                  ? STREAM_STAGE_COPY[streamStage]
-                  : statusMessage(statusCode)}
-              </div>
-              {stage === "requesting" ? (
-                <AgentSaysLiveStream subscribe={subscribeAgentSaysLive} />
-              ) : null}
-            </>
-          ) : null}
+          <AgentRunStatusPanel
+            latestOutcome={latestTimeline?.outcome}
+            spatialGoal={spatialGoal}
+            stage={stage}
+            statusCode={statusCode}
+            streamStage={streamStage}
+            subscribeAgentSaysLive={subscribeAgentSaysLive}
+          />
           {/* IMP15 lane A — human-gesture whole-run rollback.
               IMP18 lane D — plus the strictly partial checkpoints beneath it.
               A rehydrated offer has no receipt in this workspace instance, so
