@@ -16,6 +16,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Added
 
+- **Agent-requested export review** — Agent Run may request one bounded local raster export for review. A person still approves encoding and separately requests the browser download; the agent never receives export authority or a destination, and a browser request does not prove disk persistence.
+
 - **Quick Mask** (Select ▸ Toggle Quick Mask, `Shift+Q`) — paint the selection as an image,
   GIMP-style. The unselected area tints red at 50% (feather reads as a soft ramp) while Brush,
   Pencil, and Eraser edit the selection mask itself — white selects, black deselects, grays

@@ -265,7 +265,7 @@ The companion is development-only, loopback-only, and never included in a static
 
 ### Bounded Local Agent Runs (V2 Surface)
 
-**Agent Run** is a separate local-development tool for an active editor document. It is not a general provider agent, a durable **Jobs** runner, or a way to give a model filesystem, browser, or export access. To enable it, use the normal Keychain-backed wrapper rather than placing a key in a command line:
+**Agent Run** is a separate local-development tool for an active editor document. It is not a general provider agent, a durable **Jobs** runner, or a way to give a model filesystem or browser access. It may request one bounded export declaration for local review, but cannot encode, mint export authority, request a download, or choose a destination. To enable it, use the normal Keychain-backed wrapper rather than placing a key in a command line:
 
     ~/.config/ai-keys/run.zsh npm run automation:agent-companion
 

@@ -25,7 +25,8 @@
     "gimpshop.manage_effect",
     "gimpshop.manage_selection",
     "gimpshop.manage_layer_stack",
-    "gimpshop.transform_raster_layer"
+    "gimpshop.transform_raster_layer",
+    "gimpshop.request_export"
   ],
   "providerFunctionCatalogNames": [
     "gimpshop_get_status",
@@ -44,6 +45,7 @@
     "gimpshop_manage_effect",
     "gimpshop_manage_selection",
     "gimpshop_manage_layer_stack",
+    "gimpshop_request_export",
     "gimpshop_request_agent_review",
     "gimpshop_finish_agent_run",
     "gimpshop_report_agent_capability_gap"
@@ -77,6 +79,7 @@
     "gimpshop_manage_effect",
     "gimpshop_manage_selection",
     "gimpshop_manage_layer_stack",
+    "gimpshop_request_export",
     "gimpshop_request_agent_review",
     "gimpshop_finish_agent_run",
     "gimpshop_report_agent_capability_gap"
@@ -97,7 +100,8 @@
     "gimpshop.manage_effect",
     "gimpshop.manage_selection",
     "gimpshop.manage_layer_stack",
-    "gimpshop.transform_raster_layer"
+    "gimpshop.transform_raster_layer",
+    "gimpshop.request_export"
   ],
   "remoteProvider": {
     "model": "gemini-3.6-flash",
@@ -418,7 +422,7 @@
           "id": "reviewed-bounded-export",
           "intent": "canvas-and-output",
           "title": "Reviewed Bounded Export",
-          "description": "Prepare one to eight exact local exports with a human-approved format, filename pattern, and count. Browser download requests remain a one-use human gesture and do not prove disk persistence.",
+          "description": "An agent may request one exact local export for review; a person approves the format, filename pattern, and download gesture. Browser download requests remain a one-use human gesture and do not prove disk persistence.",
           "availability": "reviewed-local",
           "authority": "human-gesture-required"
         },
