@@ -219,6 +219,7 @@ import {
   statusMessage,
 } from "./runWorkspace/copy";
 import { AgentRunSettingsDisclosure } from "./runWorkspace/AgentRunSettingsDisclosure";
+import { AgentAuthorityProfileNotice } from "./runWorkspace/AgentAuthorityProfileNotice";
 import {
   PlanModeToggle,
   PlanReviewCard,
@@ -5558,26 +5559,10 @@ export function AgentRunWorkspace({
           further automation.
         </p>
       ) : null}
-      {statusCode === "profile-changed-recapture-required" &&
-      authorityProfile !== "interactive-s" ? (
-        <p
-          aria-live="polite"
-          className="mt-2 rounded border border-border bg-panel p-2 text-[11px] text-secondary"
-          data-agent-run-status-code={statusCode}
-          role="status"
-        >
-          {statusMessage(statusCode)}
-        </p>
-      ) : null}
-      {authorityProfile === "project-l" ? (
-        <p
-          className="mt-2 rounded border border-accent/30 bg-accent/10 p-2 text-[11px] leading-4 text-secondary"
-          role="status"
-        >
-          Project L opens durable Batch Treatment in Jobs. It never grants
-          interactive Agent Run mutation authority.
-        </p>
-      ) : null}
+      <AgentAuthorityProfileNotice
+        authorityProfile={authorityProfile}
+        statusCode={statusCode}
+      />
       {authorityProfile !== "project-l" ? (
         <div
           aria-label="Agent automation mode"
