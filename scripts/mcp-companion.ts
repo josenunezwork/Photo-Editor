@@ -127,6 +127,12 @@ export interface McpCompanionModulesV1 {
    */
   readonly cancelToolName: string;
   readonly instructions: string;
+  /**
+   * The pinned editor-command catalog is injected by the companion plugin.
+   * Parser success only proves an id is well-formed; this proof prevents a
+   * stale or invented id from occupying the human-review inbox.
+   */
+  readonly isKnownEditorCommandId: (value: string) => boolean;
   readonly nextStatus: (
     current: McpInboxStatusV1,
     transition: McpInboxTransitionV1,
@@ -385,6 +391,20 @@ export function createMcpCompanion(options: McpCompanionOptionsV1): McpCompanion
     if (parsed.command === null) {
       return toolResult(
         { code: "invalid-command-json", errors: parsed.errors.slice(0, 3), outcome: "refused", tool: name },
+        true,
+      );
+    }
+
+    const editorCommandId = editorCommandIdFromParsedCommand(parsed.command);
+    if (
+      editorCommandId !== null &&
+      !loaded.isKnownEditorCommandId(editorCommandId)
+    ) {
+      // Keep the parser's established public refusal shape. In particular, do
+      // not reflect an unknown id: whether a particular editor command exists
+      // is not an MCP discovery API.
+      return toolResult(
+        { code: "invalid-command-json", outcome: "refused", tool: name },
         true,
       );
     }
@@ -688,6 +708,23 @@ export function createMcpCompanion(options: McpCompanionOptionsV1): McpCompanion
     reportInboxResult,
     sessionsForTest: () => [...sessions.keys()],
   };
+}
+
+/** Extract only the two parsed payload shapes that carry an editor command id. */
+function editorCommandIdFromParsedCommand(value: unknown): string | null {
+  if (value === null || typeof value !== "object") return null;
+  const command = value as {
+    readonly command?: unknown;
+    readonly request?: { readonly id?: unknown };
+  };
+  if (
+    (command.command !== "preview-editor-command" &&
+      command.command !== "run-editor-command") ||
+    typeof command.request?.id !== "string"
+  ) {
+    return null;
+  }
+  return command.request.id;
 }
 
 /** Outcomes a browser may report; mirrored here only for the plugin's typing. */
