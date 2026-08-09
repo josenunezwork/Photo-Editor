@@ -22,6 +22,7 @@ import type { ExactAgentResourceCommandResult } from '@/lib/automation/agent/age
 import type { AgentImageInspectionV1 } from '@/lib/automation/agent/agentImageInspection';
 import type { AgentCheckpointDiffResultV1 } from '@/lib/automation/agent/agentObservationContractV2';
 import type { AgentCheckpointDiffImageResultV1 } from '@/lib/automation/agent/agentCheckpointDiffImage';
+import type { AgentColorRangeSelectionV1 } from '@/lib/automation/agent/agentColorRangeSelection';
 import type {
   AgentCheckpointDiffImageRequest,
   AgentCheckpointDiffRequest,
@@ -190,6 +191,7 @@ export interface CanvasActions extends AutomationCanvasActions {
   snapshotComposite: (request?: CompositeSnapshotRequest) => Promise<CompositeSnapshot | null>;
   /** Bounded local statistics from one scoped GPU readback; no image bytes leave this seam. */
   inspectImage: (request: AgentImageInspectionRequest) => Promise<AgentImageInspectionV1 | null>;
+  computeAgentColorRangeSelection: (request: AgentColorRangeSelectionV1, options: Readonly<{ expectedDocument: Document; expectedRevision: number }>) => Promise<Selection | null>;
   /** Browser-local checkpoint baseline/diff; returns no raw sample or identity. */
   checkpointDiff: (request: AgentCheckpointDiffRequest) => Promise<AgentCheckpointDiffResultV1 | null>;
   /**

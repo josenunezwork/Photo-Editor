@@ -17,6 +17,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ### Added
 
 - **Agent Run continuation** — terminal budget-exhausted and needs-user-input runs can pre-fill an editable goal for a completely new run, alongside a bounded local summary of closed journal codes. Continuing never extends a budget or carries forward a run id, journal, receipt, checkpoint ledger, exact preview, or consent: the new run starts with its full existing budget and requires fresh preview review and consent.
+- **Agent Color Range selection** — Agent Run can create a Color Range selection from only the foreground, background, or most recently human-picked color. The browser computes against the local composite; no pixels, sample counts, coordinates, or provider-authored colors cross the automation boundary.
 
 - **Quick Mask** (Select ▸ Toggle Quick Mask, `Shift+Q`) — paint the selection as an image,
   GIMP-style. The unselected area tints red at 50% (feather reads as a soft ramp) while Brush,

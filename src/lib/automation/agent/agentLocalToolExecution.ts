@@ -453,6 +453,7 @@ export async function executeAgentLocalToolV1(
           expectedDocument: input.observedDocument,
           signal: input.signal,
           onExactPublication,
+          computeColorRangeSelection: async (request, document) => input.actions?.computeAgentColorRangeSelection(request, { expectedDocument: document, expectedRevision: document.revision }) ?? null,
         },
       );
       if (
