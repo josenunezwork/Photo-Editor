@@ -194,10 +194,7 @@ import {
   agentRunHistoryCommandId,
 } from "@/app/agentRunDocumentWitness";
 import { automationTransientBranchActive } from "@/ui/canvas/transientDocumentLifecycle";
-import {
-  ReviewedProcedureWorkspace,
-  type ReviewedProcedureExecutionLease,
-} from "./ReviewedProcedureWorkspace";
+import type { ReviewedProcedureExecutionLease } from "./ReviewedProcedureWorkspace";
 import { AgentSaysLiveStream } from "./runWorkspace/AgentSaysLiveStream";
 import { DeferredMilestoneReview } from "./runWorkspace/DeferredMilestoneReview";
 import {
@@ -221,6 +218,7 @@ import {
 import { AgentRunSettingsDisclosure } from "./runWorkspace/AgentRunSettingsDisclosure";
 import { AgentAuthorityProfileNotice } from "./runWorkspace/AgentAuthorityProfileNotice";
 import { ReviewedProcedureRecoveryNotice } from "./runWorkspace/ReviewedProcedureRecoveryNotice";
+import { ReviewedProcedureWorkspaceMount } from "./runWorkspace/ReviewedProcedureWorkspaceMount";
 import {
   PlanModeToggle,
   PlanReviewCard,
@@ -5596,25 +5594,13 @@ export function AgentRunWorkspace({
           Batch Treatment.
         </section>
       )}
-      <div
-        aria-hidden={
-          workspaceMode !== "procedure" || authorityProfile !== "procedure-m"
-        }
-        aria-labelledby="agent-run-procedure-tab"
-        {...(workspaceMode === "procedure" && authorityProfile === "procedure-m"
-          ? {}
-          : { inert: "" })}
-        hidden={
-          workspaceMode !== "procedure" || authorityProfile !== "procedure-m"
-        }
-        id="agent-run-procedure-workspace"
-        role="tabpanel"
-      >
-        <ReviewedProcedureWorkspace
-          acquireExecutionLease={acquireProcedureExecutionLease}
-          executionAvailable={executionAvailable && executionOwner !== "gemini"}
-        />
-      </div>
+      <ReviewedProcedureWorkspaceMount
+        acquireExecutionLease={acquireProcedureExecutionLease}
+        authorityProfile={authorityProfile}
+        executionAvailable={executionAvailable}
+        executionOwner={executionOwner}
+        workspaceMode={workspaceMode}
+      />
       {workspaceMode === "gemini" && authorityProfile === "interactive-s" ? (
         <div
           aria-labelledby="agent-run-gemini-tab"
