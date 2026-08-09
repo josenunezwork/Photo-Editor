@@ -5789,7 +5789,12 @@ export function AgentRunWorkspace({
           */}
           <PlanModeToggle
             armed={planModeArmed}
-            disabled={goalLocked}
+            disabled={goalLocked || activeRunSource === "local-planner"}
+            disabledReason={
+              activeRunSource === "local-planner"
+                ? "Plan Mode is available only with Gemini"
+                : undefined
+            }
             onChange={(next) => {
               planModeArmedRef.current = next;
               setPlanModeArmed(next);

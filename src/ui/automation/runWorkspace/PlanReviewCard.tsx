@@ -119,10 +119,13 @@ export function PlanReviewCard({
 export function PlanModeToggle({
   armed,
   disabled,
+  disabledReason,
   onChange,
 }: {
   readonly armed: boolean;
   readonly disabled: boolean;
+  /** Sentence-case local reason, shown only while the control is inert. */
+  readonly disabledReason?: string;
   readonly onChange: (next: boolean) => void;
 }) {
   return (
@@ -142,10 +145,8 @@ export function PlanModeToggle({
         <span className="min-w-0">
           <span className="block font-medium">Plan Mode</span>
           <span className="mt-0.5 block text-[10px] text-muted">
-            Let the agent describe two to four ordered steps first, and approve
-            them once. Plans only re-time review for reads, non-destructive
-            effects, and layer properties, and only while review timing is set
-            to review at milestones
+            {disabledReason ??
+              "Let the agent describe two to four ordered steps first, and approve them once. Plans only re-time review for reads, non-destructive effects, and layer properties, and only while review timing is set to review at milestones"}
           </span>
         </span>
       </label>
