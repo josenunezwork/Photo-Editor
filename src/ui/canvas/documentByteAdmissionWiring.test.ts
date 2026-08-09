@@ -39,6 +39,19 @@ function expectAdmissionPrecedes(slice: string, label: string, firstEffects: rea
 }
 
 describe('byte admission precedes the first allocation in every UI-shaped guarded callback', () => {
+  it('surfaces store-shaped admission refusals as one existing error toast', () => {
+    const warningEffect = callbackSlice(
+      CANVAS_VIEW,
+      'CanvasView',
+      '// Sibling channel for the byte-admission seam:',
+      'const clearNotificationHistory = useCallback',
+    );
+
+    expect(warningEffect).toContain('documentByteAdmissionWarning');
+    expect(warningEffect).toContain("showToast(documentByteAdmissionWarning.message, 'error')");
+    expect(warningEffect).toContain('dismissDocumentByteAdmissionWarning()');
+  });
+
   it('scaleImage admits before the backup copies and the resample', () => {
     const slice = callbackSlice(CANVAS_VIEW, 'CanvasView', 'const scaleImage = useCallback', 'const contentAwareScale = useCallback');
 

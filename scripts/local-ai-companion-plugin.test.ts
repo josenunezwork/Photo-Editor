@@ -5612,6 +5612,9 @@ describe("MCP companion registration and the external-command inbox", () => {
     if (url.endsWith("recipe/commands.ts")) {
       return (await import("../src/lib/automation/recipe/commands")) as unknown as Record<string, unknown>;
     }
+    if (url.endsWith("recipe/editorCommandCatalogPin.ts")) {
+      return (await import("../src/lib/automation/recipe/editorCommandCatalogPin")) as unknown as Record<string, unknown>;
+    }
     return {};
   }
 

@@ -349,7 +349,7 @@ describe('agent run protocol — ADR 0013 plan proposals', () => {
     expect(proposalConsumesVisualBudgetV1(parsed)).toBe(false);
     // The plan function is declared to the provider without being a
     // browser-executable tool, so the provider-visible journal enum is unchanged.
-    expect(AGENT_TOOL_NAMES).toHaveLength(16);
+    expect(AGENT_TOOL_NAMES).toHaveLength(18);
     expect([...AGENT_TOOL_NAMES] as readonly string[]).not.toContain('gimpshop.propose_plan');
   });
 

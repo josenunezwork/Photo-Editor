@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { parseAutomationCommand } from "../src/lib/automation/recipe/commands";
+import { PINNED_EDITOR_COMMANDS } from "../src/lib/automation/recipe/editorCommandCatalogPin";
 import {
   MCP_INBOX_MAX_COMMAND_BYTES,
   MCP_INBOX_MAX_PARKED_RESULTS,
@@ -54,6 +55,8 @@ function modules(): McpCompanionModulesV1 {
     },
     cancelToolName: MCP_REQUEST_CANCEL_TOOL_NAME,
     instructions: mcpInstructionsTextV1(),
+    isKnownEditorCommandId: (value) =>
+      PINNED_EDITOR_COMMANDS.some((command) => command.id === value),
     nextStatus: nextMcpInboxStatusV1,
     parseCommand: parseAutomationCommand,
     parseResultReport: parseMcpInboxResultReportV1,
@@ -390,6 +393,55 @@ describe("sessions", () => {
 });
 
 describe("tools/call bounds and refusals", () => {
+  it("refuses an unknown editor command id at enqueue while retaining valid commands", async () => {
+    const { companion, initialize, post, withSession } = harness();
+    const session = await initialize();
+
+    const rejected = await post(
+      {
+        id: 1,
+        jsonrpc: "2.0",
+        method: "tools/call",
+        params: {
+          arguments: { id: "editor.not-a-real-command" },
+          name: "preview-editor-command",
+        },
+      },
+      { headers: withSession(session) },
+    );
+    const rejectedResult = rejected.json().result as {
+      isError: boolean;
+      structuredContent: Record<string, unknown>;
+    };
+    expect(rejectedResult.isError).toBe(true);
+    expect(rejectedResult.structuredContent).toEqual({
+      code: "invalid-command-json",
+      outcome: "refused",
+      tool: "preview-editor-command",
+    });
+    expect(companion.inboxSnapshot().entries).toEqual([]);
+
+    const admitted = await post(
+      {
+        id: 2,
+        jsonrpc: "2.0",
+        method: "tools/call",
+        params: {
+          arguments: { id: PINNED_EDITOR_COMMANDS[0]!.id },
+          name: "preview-editor-command",
+        },
+      },
+      { headers: withSession(session) },
+    );
+    const admittedResult = admitted.json().result as {
+      isError: boolean;
+      structuredContent: Record<string, unknown>;
+    };
+    expect(admittedResult.isError).toBe(false);
+    expect(admittedResult.structuredContent.outcome).toBe("pending-human-review");
+    expect(companion.inboxSnapshot().entries).toHaveLength(1);
+  });
+
   it("refuses an unknown tool", async () => {
     const { initialize, post, withSession } = harness();
     const session = await initialize();

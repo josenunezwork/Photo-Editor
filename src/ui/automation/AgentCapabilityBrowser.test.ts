@@ -19,6 +19,7 @@ import {
   agentCapabilityExample,
   agentCapabilityExampleGoal,
   agentCapabilityPresentation,
+  agentCapabilityPolicyBadgeV1,
   agentCapabilityStarterUnavailableReason,
   agentCapabilityUnavailableReason,
   selectAgentCapabilityExampleV1,
@@ -36,8 +37,8 @@ describe("AgentCapabilityBrowser", () => {
 
   it("derives the visible breadth summary from the frozen catalog", () => {
     expect(AGENT_CAPABILITY_CATALOG_SUMMARY_V1).toEqual({
-      total: 21,
-      agentRun: 12,
+      total: 22,
+      agentRun: 13,
       reviewedLocal: 7,
       manualOnly: 2,
       intentCount: 8,
@@ -88,6 +89,44 @@ describe("AgentCapabilityBrowser", () => {
       availabilityBadge: "Manual Only",
       authorityBadge: "Human Gesture Required",
     });
+  });
+
+  it("distinguishes a policy block from a class no Agent Run tool can propose", () => {
+    const proposable = AGENT_CAPABILITY_CATALOG_V1.find(
+      (item) => item.id === "non-destructive-effects",
+    )!;
+    const notProposable = AGENT_CAPABILITY_CATALOG_V1.find(
+      (item) => item.id === "paint-and-fill",
+    )!;
+
+    expect(agentCapabilityPolicyBadgeV1(proposable, "block")).toMatchObject({
+      label: "Blocked by Your Policy",
+    });
+    expect(agentCapabilityPolicyBadgeV1(notProposable, "block")).toEqual({
+      className: "border-border bg-input text-secondary",
+      description:
+        "This capability is not available to agents. Changing your policy will not enable it.",
+      label: "Not Available to Agents",
+    });
+
+    render(
+      createElement(AgentCapabilityBrowserContents, {
+        initialView: "capabilities",
+        onQueryChange: () => undefined,
+        policyStates: { "paint-and-fill": "block" },
+        query: "paint",
+      }),
+    );
+    const card = document.querySelector(
+      '[data-agent-capability="paint-and-fill"]',
+    ) as HTMLElement;
+    expect(within(card).getByText("Not Available to Agents")).toBeTruthy();
+    expect(
+      within(card).getByText(
+        "This capability is not available to agents. Changing your policy will not enable it.",
+      ),
+    ).toBeTruthy();
+    cleanup();
   });
 
   it("explains unavailable Agent Run capabilities from the current editor context", () => {
@@ -482,8 +521,8 @@ describe("AgentCapabilityBrowser", () => {
     expect(starters).toContain("Use This Capability");
     expect(starters).toContain("10 shown");
     expect(starters).toContain("10 results shown.");
-    expect(starters).toContain("21 capability families");
-    expect(starters).toContain("12 ready in Agent Run");
+    expect(starters).toContain("22 capability families");
+    expect(starters).toContain("13 ready in Agent Run");
     expect(starters).toContain("10 guided starters");
     expect(starters).not.toContain(
       'data-agent-capability="non-destructive-effects"',
@@ -507,8 +546,8 @@ describe("AgentCapabilityBrowser", () => {
       "Open or create a document before using this Agent Run capability.",
     );
     expect(capabilities).toContain("Example:");
-    expect(capabilities).toContain("21 shown");
-    expect(capabilities).toContain("21 results shown.");
+    expect(capabilities).toContain("22 shown");
+    expect(capabilities).toContain("22 results shown.");
     expect(capabilities).not.toContain(
       "There is no separate proposal-approval screen.",
     );

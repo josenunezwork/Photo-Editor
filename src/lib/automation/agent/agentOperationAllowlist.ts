@@ -37,6 +37,7 @@ export const AGENT_OPERATION_CLASS_IDS_V1 = Object.freeze([
   'palette-and-match-color',
   'crop-and-pixel-transform',
   'masks-and-merge',
+  'layer-mask-authoring',
   'reviewed-bounded-export',
   'reviewed-cross-document-copy',
   'open-save',

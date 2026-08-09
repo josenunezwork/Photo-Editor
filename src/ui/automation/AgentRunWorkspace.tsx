@@ -94,6 +94,11 @@ import {
   type AgentTurnStreamStageV1,
 } from "@/lib/automation/agent/agentRunProtocol";
 import {
+  agentRunContinuationOutcomeFromStatusV1,
+  buildAgentRunContinuationSeedV1,
+  type AgentRunContinuationSeedV1,
+} from "@/lib/automation/agent/agentRunContinuation";
+import {
   AGENT_RUN_OPERATIONAL_BUDGET,
   waitForAgentRunDispatchSlot,
 } from "@/lib/automation/agent/agentRunBudget";
@@ -145,6 +150,8 @@ import {
 import { AGENT_CAPABILITY_CATALOG_SUMMARY_V1 } from "@/lib/automation/agent/agentCapabilityCatalog";
 import { AgentOutputWorkspace } from "./AgentOutputWorkspace";
 import type { AgentOutputCoordinatorRuntime } from "@/app/agentOutputCoordinator";
+import { AgentExportRequestCard } from "./runWorkspace/AgentExportRequestCard";
+import type { AgentExportRequestV1 } from "@/lib/automation/agent/agentExportRequest";
 import { AgentCandidateContactSheet } from "./AgentCandidateContactSheet";
 import {
   createProposalPreviewCoordinator,
@@ -187,11 +194,7 @@ import {
   agentRunHistoryCommandId,
 } from "@/app/agentRunDocumentWitness";
 import { automationTransientBranchActive } from "@/ui/canvas/transientDocumentLifecycle";
-import {
-  ReviewedProcedureWorkspace,
-  type ReviewedProcedureExecutionLease,
-} from "./ReviewedProcedureWorkspace";
-import { AgentSaysLiveStream } from "./runWorkspace/AgentSaysLiveStream";
+import type { ReviewedProcedureExecutionLease } from "./ReviewedProcedureWorkspace";
 import { DeferredMilestoneReview } from "./runWorkspace/DeferredMilestoneReview";
 import {
   ProposalPreviewControls,
@@ -206,12 +209,16 @@ import {
 import {
   OPERATOR_FEEDBACK_COPY,
   PROPOSAL_PREVIEW_COPY,
-  STREAM_STAGE_COPY,
   fixedFailureCode,
   localMutationDetail,
   statusMessage,
 } from "./runWorkspace/copy";
 import { AgentRunSettingsDisclosure } from "./runWorkspace/AgentRunSettingsDisclosure";
+import { AgentAuthorityProfileNotice } from "./runWorkspace/AgentAuthorityProfileNotice";
+import { ReviewedProcedureRecoveryNotice } from "./runWorkspace/ReviewedProcedureRecoveryNotice";
+import { ReviewedProcedureWorkspaceMount } from "./runWorkspace/ReviewedProcedureWorkspaceMount";
+import { AgentCandidateComparisonPanel } from "./runWorkspace/AgentCandidateComparisonPanel";
+import { AgentRunStatusPanel } from "./runWorkspace/AgentRunStatusPanel";
 import {
   PlanModeToggle,
   PlanReviewCard,
@@ -265,6 +272,7 @@ import {
   GoalComposer,
   GoalComposerHelpers,
 } from "./runWorkspace/GoalComposer";
+import { RunContinuationCard } from "./runWorkspace/RunContinuationCard";
 // IMP15 lane I
 import { StepExplanationCard } from "./runWorkspace/StepExplanationCard";
 // IMP15 lane A — whole-run rollback (human gesture only).
@@ -427,6 +435,8 @@ export function AgentRunWorkspace({
   const [candidateGenerating, setCandidateGenerating] = useState(false);
   const [checkpointStatus, setCheckpointStatus] = useState<string | null>(null);
   const [stage, setStage] = useState<AgentRunStage>("idle");
+  const [continuationSeed, setContinuationSeed] =
+    useState<AgentRunContinuationSeedV1 | null>(null);
   const [statusCode, setStatusCode] = useState("checking-companion");
   const [timeline, setTimeline] = useState<readonly TimelineEntry[]>([]);
   const [turns, setTurns] = useState(0);
@@ -586,6 +596,7 @@ export function AgentRunWorkspace({
   const checkpointDiffResultsRef = useRef<
     readonly AgentCheckpointDiffReceiptV1[]
   >([]);
+  const [agentExportRequest, setAgentExportRequest] = useState<AgentExportRequestV1 | null>(null);
   const pendingCheckpointDiffRef = useRef(false);
   const checkpointBaselineDocumentRef = useRef<EditorDocument | null>(null);
   const selectRectReviewProposalRef =
@@ -1638,6 +1649,14 @@ export function AgentRunWorkspace({
         }
         addTimeline(policy.code, "rejected", turn, policy.message);
         return "continue";
+      }
+
+      if (proposal.tool === "gimpshop.request_export") {
+        setAgentExportRequest(proposal.args as unknown as AgentExportRequestV1);
+        journalRef.current = appendJournal(journalRef.current, turn, actionId, "execution", proposal.tool, "ok", "none", revisionBefore, revisionBefore, "review-required", null);
+        addTimeline("agent-export-review-requested", "ok", turn);
+        setStage("paused");
+        return "pause";
       }
 
       if (stoppedBeforeExecution()) return "stop";
@@ -3932,6 +3951,15 @@ export function AgentRunWorkspace({
     statusCode !== "local-region-review-required" &&
     executionOwner === null &&
     !controllerRef.current;
+  const availableContinuationSeed = useMemo(() => {
+    const outcomeCode = agentRunContinuationOutcomeFromStatusV1(statusCode);
+    if (stage !== "finished" || !outcomeCode) return null;
+    return buildAgentRunContinuationSeedV1({
+      goal,
+      journal: fullRawJournal,
+      outcomeCode,
+    });
+  }, [fullRawJournal, goal, stage, statusCode]);
   const updateGoal = (nextGoal: string) => {
     invalidatePreviewAuthority();
     readResultsRef.current = Object.freeze([]);
@@ -3970,6 +3998,13 @@ export function AgentRunWorkspace({
     selectRectReviewProposalRef.current = null;
     selectRectReviewLiveRef.current = null;
     setGoal(nextGoal);
+  };
+  const startContinuation = () => {
+    if (!availableContinuationSeed) return;
+    // This must remain the workspace's ordinary goal-edit path: it revokes
+    // the prior preview and consent before clearing the prior run identity.
+    setContinuationSeed(availableContinuationSeed);
+    updateGoal(availableContinuationSeed.goal);
   };
   const prepareReason = milestoneReviewBlocking
     ? "Keep or undo each deferred edit in the milestone review before starting a new run."
@@ -5488,61 +5523,15 @@ export function AgentRunWorkspace({
           </span>
         </div>
       </div>
-      {procedureRunPresentation.phase === "recovery-required" ? (
-        <section
-          aria-label="Reviewed Procedure recovery"
-          className="mt-2 rounded border border-danger/50 bg-panel p-2 text-[11px] leading-4 text-secondary"
-          role="status"
-        >
-          <p className="font-medium text-primary">
-            A previous Reviewed Procedure run needs exact recovery.
-          </p>
-          <p className="mt-1">
-            Further Gemini and Procedure acquisition is blocked. Revert the
-            exact native History span, or inspect History if recovery becomes
-            quarantined.
-          </p>
-          <button
-            className="focus-ring mt-2 min-h-11 rounded border border-danger/60 px-2 text-[11px] text-primary hover:bg-hover disabled:opacity-45"
-            disabled={procedureRecoveryBusy}
-            onClick={() => void revertDetachedProcedure()}
-            type="button"
-          >
-            {procedureRecoveryBusy
-              ? "Reverting Exact Native Edit…"
-              : "Revert Exact Native Edit"}
-          </button>
-        </section>
-      ) : procedureRunPresentation.phase === "quarantined" ? (
-        <p
-          className="mt-2 rounded border border-danger/50 bg-panel p-2 text-[11px] leading-4 text-secondary"
-          role="status"
-        >
-          Reviewed Procedure recovery was quarantined because the exact History
-          witness drifted or reverted only partially. Inspect History before any
-          further automation.
-        </p>
-      ) : null}
-      {statusCode === "profile-changed-recapture-required" &&
-      authorityProfile !== "interactive-s" ? (
-        <p
-          aria-live="polite"
-          className="mt-2 rounded border border-border bg-panel p-2 text-[11px] text-secondary"
-          data-agent-run-status-code={statusCode}
-          role="status"
-        >
-          {statusMessage(statusCode)}
-        </p>
-      ) : null}
-      {authorityProfile === "project-l" ? (
-        <p
-          className="mt-2 rounded border border-accent/30 bg-accent/10 p-2 text-[11px] leading-4 text-secondary"
-          role="status"
-        >
-          Project L opens durable Batch Treatment in Jobs. It never grants
-          interactive Agent Run mutation authority.
-        </p>
-      ) : null}
+      <ReviewedProcedureRecoveryNotice
+        busy={procedureRecoveryBusy}
+        onRevert={() => void revertDetachedProcedure()}
+        presentation={procedureRunPresentation}
+      />
+      <AgentAuthorityProfileNotice
+        authorityProfile={authorityProfile}
+        statusCode={statusCode}
+      />
       {authorityProfile !== "project-l" ? (
         <div
           aria-label="Agent automation mode"
@@ -5605,25 +5594,13 @@ export function AgentRunWorkspace({
           Batch Treatment.
         </section>
       )}
-      <div
-        aria-hidden={
-          workspaceMode !== "procedure" || authorityProfile !== "procedure-m"
-        }
-        aria-labelledby="agent-run-procedure-tab"
-        {...(workspaceMode === "procedure" && authorityProfile === "procedure-m"
-          ? {}
-          : { inert: "" })}
-        hidden={
-          workspaceMode !== "procedure" || authorityProfile !== "procedure-m"
-        }
-        id="agent-run-procedure-workspace"
-        role="tabpanel"
-      >
-        <ReviewedProcedureWorkspace
-          acquireExecutionLease={acquireProcedureExecutionLease}
-          executionAvailable={executionAvailable && executionOwner !== "gemini"}
-        />
-      </div>
+      <ReviewedProcedureWorkspaceMount
+        acquireExecutionLease={acquireProcedureExecutionLease}
+        authorityProfile={authorityProfile}
+        executionAvailable={executionAvailable}
+        executionOwner={executionOwner}
+        workspaceMode={workspaceMode}
+      />
       {workspaceMode === "gemini" && authorityProfile === "interactive-s" ? (
         <div
           aria-labelledby="agent-run-gemini-tab"
@@ -5697,54 +5674,25 @@ export function AgentRunWorkspace({
             resolution={operationPolicy}
           />
           {starterRoute === "candidate-comparison" ? (
-            <section
-              aria-busy={candidateGenerating}
-              className="mt-2 rounded border border-border bg-panel p-3"
-            >
-              <p className="text-[12px] text-primary">
-                Compare bounded local opacity candidates
-              </p>
-              <p className="mt-1 text-[11px] text-muted">
-                Generate previews locally, then choose and apply one exact
-                candidate.
-              </p>
-              <button
-                className="focus-ring mt-2 min-h-11 rounded border border-border px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-45"
-                disabled={Boolean(candidateSession) || candidateGenerating}
-                onClick={() => void generateCandidates()}
-                ref={focus.bind("candidateGenerateButton")}
-                type="button"
-              >
-                {candidateGenerating
-                  ? "Generating Candidates…"
-                  : "Generate Candidates"}
-              </button>
-              {candidateGenerating ? (
-                <p className="mt-1 text-[11px] text-secondary" role="status">
-                  Generating local candidate previews…
-                </p>
-              ) : null}
-              {candidateSession ? (
-                <div className="mt-3">
-                  <AgentCandidateContactSheet
-                    session={candidateSession}
-                    onApplied={(result) => {
-                      setCandidateSession(null);
-                      setCheckpointStatus(
-                        `Applied ${Math.round(result.opacity * 100)}% opacity as one reversible local edit.`,
-                      );
-                    }}
-                    onDiscard={() => {
-                      candidateSession.discard();
-                      setCandidateSession(null);
-                      setCheckpointStatus(
-                        "Candidate sheet discarded. Generate a new local comparison for the current document.",
-                      );
-                    }}
-                  />
-                </div>
-              ) : null}
-            </section>
+            <AgentCandidateComparisonPanel
+              generating={candidateGenerating}
+              generateButtonRef={focus.bind("candidateGenerateButton")}
+              onApplied={(result) => {
+                setCandidateSession(null);
+                setCheckpointStatus(
+                  `Applied ${Math.round(result.opacity * 100)}% opacity as one reversible local edit.`,
+                );
+              }}
+              onDiscard={() => {
+                candidateSession!.discard();
+                setCandidateSession(null);
+                setCheckpointStatus(
+                  "Candidate sheet discarded. Generate a new local comparison for the current document.",
+                );
+              }}
+              onGenerate={() => void generateCandidates()}
+              session={candidateSession}
+            />
           ) : null}
           {(starterRoute === "output-export" ||
             starterRoute === "cross-document-copy") &&
@@ -5759,6 +5707,7 @@ export function AgentRunWorkspace({
               />
             </div>
           ) : null}
+          {agentExportRequest && outputRuntime ? <AgentExportRequestCard request={agentExportRequest} runId={runIdRef.current ?? "local-output"} runtime={outputRuntime} onResolved={(outcome) => { setAgentExportRequest(null); setCheckpointStatus(outcome === "rejected" ? "Export request removed. No export was prepared or downloaded." : outcome === "approved" ? "Browser download was requested; disk persistence remains browser-controlled." : "Export request could not be prepared. No download was requested."); }} /> : null}
           {/*
             IMP15 lane G: the same textarea (id, label, describedby, locked
             state, focus target, and `updateGoal` teardown) wrapped in local
@@ -5774,6 +5723,8 @@ export function AgentRunWorkspace({
                 : undefined
             }
             onChange={updateGoal}
+            continuationSeed={continuationSeed}
+            onDismissContinuationSeed={() => setContinuationSeed(null)}
             onSubmit={() => {
               if (rendererRecoveryRequired) prepareFromButton();
               else void run();
@@ -5789,7 +5740,12 @@ export function AgentRunWorkspace({
           */}
           <PlanModeToggle
             armed={planModeArmed}
-            disabled={goalLocked}
+            disabled={goalLocked || activeRunSource === "local-planner"}
+            disabledReason={
+              activeRunSource === "local-planner"
+                ? "Plan Mode is available only with Gemini"
+                : undefined
+            }
             onChange={(next) => {
               planModeArmedRef.current = next;
               setPlanModeArmed(next);
@@ -5812,6 +5768,12 @@ export function AgentRunWorkspace({
             >
               {checkpointStatus}
             </p>
+          ) : null}
+          {availableContinuationSeed ? (
+            <RunContinuationCard
+              onContinue={startContinuation}
+              seed={availableContinuationSeed}
+            />
           ) : null}
           {/* IMP15 lane D — burndown HUD replaces the plain meter row. */}
           {budgetMeterVisible && telemetryLive ? (
@@ -6476,35 +6438,14 @@ export function AgentRunWorkspace({
               )}
             </section>
           ) : null}
-          {!spatialGoal &&
-          !(
-            stage === "idle" &&
-            (statusCode === "checking-companion" ||
-              statusCode === "companion-incompatible" ||
-              statusCode === "companion-unavailable" ||
-              statusCode === "companion-ready")
-          ) ? (
-            <>
-              <div
-                {...(latestTimeline?.outcome === "failed"
-                  ? { role: "alert" as const }
-                  : { "aria-live": "polite", role: "status" as const })}
-                className="mt-2 rounded border border-border bg-panel p-2 text-[11px] text-secondary"
-                data-agent-run-stage={stage}
-                data-agent-run-status-code={statusCode}
-                data-agent-run-stream-stage={
-                  streamStage && stage === "requesting" ? streamStage : undefined
-                }
-              >
-                {streamStage && stage === "requesting"
-                  ? STREAM_STAGE_COPY[streamStage]
-                  : statusMessage(statusCode)}
-              </div>
-              {stage === "requesting" ? (
-                <AgentSaysLiveStream subscribe={subscribeAgentSaysLive} />
-              ) : null}
-            </>
-          ) : null}
+          <AgentRunStatusPanel
+            latestOutcome={latestTimeline?.outcome}
+            spatialGoal={spatialGoal}
+            stage={stage}
+            statusCode={statusCode}
+            streamStage={streamStage}
+            subscribeAgentSaysLive={subscribeAgentSaysLive}
+          />
           {/* IMP15 lane A — human-gesture whole-run rollback.
               IMP18 lane D — plus the strictly partial checkpoints beneath it.
               A rehydrated offer has no receipt in this workspace instance, so
