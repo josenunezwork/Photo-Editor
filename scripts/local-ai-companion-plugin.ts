@@ -1416,10 +1416,11 @@ async function regionSuggestionModules(server: {
 async function mcpCompanionModules(server: {
   ssrLoadModule: (url: string) => Promise<Record<string, unknown>>;
 }): Promise<McpCompanionModulesV1> {
-  const [catalog, inbox, commands] = await Promise.all([
+  const [catalog, inbox, commands, editorCommandPins] = await Promise.all([
     server.ssrLoadModule("/src/lib/automation/agent/mcpToolCatalog.ts"),
     server.ssrLoadModule("/src/lib/automation/agent/mcpInboxProtocol.ts"),
     server.ssrLoadModule("/src/lib/automation/recipe/commands.ts"),
+    server.ssrLoadModule("/src/lib/automation/recipe/editorCommandCatalogPin.ts"),
   ]);
 
   return {
@@ -1437,6 +1438,9 @@ async function mcpCompanionModules(server: {
     // these names, never by matching a substring of whatever a caller sent.
     cancelToolName: catalog.MCP_REQUEST_CANCEL_TOOL_NAME as string,
     instructions: (catalog.mcpInstructionsTextV1 as () => string)(),
+    isKnownEditorCommandId: (value: string) =>
+      (editorCommandPins.PINNED_EDITOR_COMMANDS as readonly { readonly id: string }[])
+        .some((command) => command.id === value),
     nextStatus: inbox.nextMcpInboxStatusV1 as McpCompanionModulesV1["nextStatus"],
     // The browser's own parser: a payload that cannot parse is refused before
     // it is ever parked for an operator.
