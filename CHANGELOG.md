@@ -16,6 +16,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Added
 
+- **Agent layer-mask authoring** — Agent Run can add a reversible white, black, or selection-shaped mask to the active unlocked layer and explicitly enable or disable an existing mask. Applying and deleting masks remain manual-only ([ADR 0018](docs/adr/0018-agent-layer-mask-authoring.md)).
+
 - **Quick Mask** (Select ▸ Toggle Quick Mask, `Shift+Q`) — paint the selection as an image,
   GIMP-style. The unselected area tints red at 50% (feather reads as a soft ramp) while Brush,
   Pencil, and Eraser edit the selection mask itself — white selects, black deselects, grays
