@@ -170,9 +170,6 @@ const AGENT_PROVIDER_PHOTO_ACTION_IDS: readonly string[] = AGENT_PROVIDER_SAFE_P
 const AGENT_PROVIDER_PHOTO_ACTION_SCHEMA = {
   additionalProperties: false,
   properties: {
-    combine: { enum: AGENT_SELECTION_COMBINE_MODES_V1, type: 'string' },
-    criterion: { enum: ['composite', 'red', 'green', 'blue', 'alpha', 'hue', 'saturation', 'value'], type: 'string' },
-    feather: { maximum: 256, minimum: 0, type: 'integer' },
     action: { enum: AGENT_PROVIDER_PHOTO_ACTION_IDS, type: 'string' },
   },
   required: ['action'],
@@ -347,6 +344,9 @@ function gaussianCorrectionToolDefinition(): OpenAiAutomationFunctionTool {
 const AGENT_MANAGE_SELECTION_SCHEMA = {
   additionalProperties: false,
   properties: {
+    combine: { enum: AGENT_SELECTION_COMBINE_MODES_V1, type: 'string' },
+    criterion: { enum: ['composite', 'red', 'green', 'blue', 'alpha', 'hue', 'saturation', 'value'], type: 'string' },
+    feather: { maximum: 256, minimum: 0, type: 'integer' },
     invert: { type: 'boolean' },
     mode: { enum: AGENT_SELECTION_COMBINE_MODES_V1, type: 'string' },
     operation: { enum: AGENT_SELECTION_OPERATIONS_V1, type: 'string' },
