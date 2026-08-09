@@ -18,6 +18,8 @@ import {
   type AgentCapabilityStarterV1,
 } from "@/lib/automation/agent/agentCapabilityStarters";
 import type { AgentOperationPolicyStateV1 } from "@/lib/automation/agent/agentOperationPolicy";
+import { AGENT_TOOL_NAMES } from "@/lib/automation/agent/agentRunProtocol";
+import { AGENT_STEP_TOOL_CLASS_V1 } from "@/lib/automation/agent/agentStepExplanation";
 import { Dialog, SearchInput } from "@/ui/primitives";
 
 export interface AgentCapabilityBrowserContext {
@@ -376,6 +378,31 @@ export function agentOperationPolicyBadgeV1(
   return null;
 }
 
+/**
+ * A policy can tighten a class only when the Agent Run tool surface can
+ * actually propose it. Keep the policy editor's generic badge unchanged, but
+ * make the gallery honest when the catalog class has no backing tool.
+ */
+export function agentCapabilityPolicyBadgeV1(
+  item: AgentCapabilityItem,
+  state: AgentOperationPolicyStateV1 | undefined,
+): Readonly<{ label: string; className: string; description?: string }> | null {
+  const policyBadge = agentOperationPolicyBadgeV1(state);
+  if (policyBadge === null || state !== "block") return policyBadge;
+
+  const isProposable = AGENT_TOOL_NAMES.some(
+    (tool) => AGENT_STEP_TOOL_CLASS_V1[tool] === item.id,
+  );
+  if (isProposable) return policyBadge;
+
+  return Object.freeze({
+    className: "border-border bg-input text-secondary",
+    description:
+      "This capability is not available to agents. Changing your policy will not enable it.",
+    label: "Not Available to Agents",
+  });
+}
+
 function CapabilityCard({
   context,
   item,
@@ -388,7 +415,7 @@ function CapabilityCard({
   /** Pure prop; the card never reads the policy store. */
   readonly policyState?: AgentOperationPolicyStateV1;
 }) {
-  const policyBadge = agentOperationPolicyBadgeV1(policyState);
+  const policyBadge = agentCapabilityPolicyBadgeV1(item, policyState);
   const presentation = agentCapabilityPresentation(item);
   const unavailableReason = agentCapabilityUnavailableReason(item, context);
   const runNeedsConnection =
@@ -458,6 +485,11 @@ function CapabilityCard({
               id={unavailableId}
             >
               {unavailableReason}
+            </p>
+          ) : null}
+          {policyBadge?.description ? (
+            <p className="mt-2 text-[11px] leading-4 text-muted">
+              {policyBadge.description}
             </p>
           ) : null}
           {item.operations && item.operations.length > 0 ? (
