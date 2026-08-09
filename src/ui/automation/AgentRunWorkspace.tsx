@@ -145,6 +145,8 @@ import {
 import { AGENT_CAPABILITY_CATALOG_SUMMARY_V1 } from "@/lib/automation/agent/agentCapabilityCatalog";
 import { AgentOutputWorkspace } from "./AgentOutputWorkspace";
 import type { AgentOutputCoordinatorRuntime } from "@/app/agentOutputCoordinator";
+import { AgentExportRequestCard } from "./runWorkspace/AgentExportRequestCard";
+import type { AgentExportRequestV1 } from "@/lib/automation/agent/agentExportRequest";
 import { AgentCandidateContactSheet } from "./AgentCandidateContactSheet";
 import {
   createProposalPreviewCoordinator,
@@ -586,6 +588,7 @@ export function AgentRunWorkspace({
   const checkpointDiffResultsRef = useRef<
     readonly AgentCheckpointDiffReceiptV1[]
   >([]);
+  const [agentExportRequest, setAgentExportRequest] = useState<AgentExportRequestV1 | null>(null);
   const pendingCheckpointDiffRef = useRef(false);
   const checkpointBaselineDocumentRef = useRef<EditorDocument | null>(null);
   const selectRectReviewProposalRef =
@@ -1638,6 +1641,14 @@ export function AgentRunWorkspace({
         }
         addTimeline(policy.code, "rejected", turn, policy.message);
         return "continue";
+      }
+
+      if (proposal.tool === "gimpshop.request_export") {
+        setAgentExportRequest(proposal.args as unknown as AgentExportRequestV1);
+        journalRef.current = appendJournal(journalRef.current, turn, actionId, "execution", proposal.tool, "ok", "none", revisionBefore, revisionBefore, "review-required", null);
+        addTimeline("agent-export-review-requested", "ok", turn);
+        setStage("paused");
+        return "pause";
       }
 
       if (stoppedBeforeExecution()) return "stop";
@@ -5759,6 +5770,7 @@ export function AgentRunWorkspace({
               />
             </div>
           ) : null}
+          {agentExportRequest && outputRuntime ? <AgentExportRequestCard request={agentExportRequest} runId={runIdRef.current ?? "local-output"} runtime={outputRuntime} onResolved={(outcome) => { setAgentExportRequest(null); setCheckpointStatus(outcome === "rejected" ? "Export request removed. No export was prepared or downloaded." : outcome === "approved" ? "Browser download was requested; disk persistence remains browser-controlled." : "Export request could not be prepared. No download was requested."); }} /> : null}
           {/*
             IMP15 lane G: the same textarea (id, label, describedby, locked
             state, focus target, and `updateGoal` teardown) wrapped in local
