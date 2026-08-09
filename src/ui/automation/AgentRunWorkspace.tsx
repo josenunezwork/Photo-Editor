@@ -220,6 +220,7 @@ import {
 } from "./runWorkspace/copy";
 import { AgentRunSettingsDisclosure } from "./runWorkspace/AgentRunSettingsDisclosure";
 import { AgentAuthorityProfileNotice } from "./runWorkspace/AgentAuthorityProfileNotice";
+import { ReviewedProcedureRecoveryNotice } from "./runWorkspace/ReviewedProcedureRecoveryNotice";
 import {
   PlanModeToggle,
   PlanReviewCard,
@@ -5524,41 +5525,11 @@ export function AgentRunWorkspace({
           </span>
         </div>
       </div>
-      {procedureRunPresentation.phase === "recovery-required" ? (
-        <section
-          aria-label="Reviewed Procedure recovery"
-          className="mt-2 rounded border border-danger/50 bg-panel p-2 text-[11px] leading-4 text-secondary"
-          role="status"
-        >
-          <p className="font-medium text-primary">
-            A previous Reviewed Procedure run needs exact recovery.
-          </p>
-          <p className="mt-1">
-            Further Gemini and Procedure acquisition is blocked. Revert the
-            exact native History span, or inspect History if recovery becomes
-            quarantined.
-          </p>
-          <button
-            className="focus-ring mt-2 min-h-11 rounded border border-danger/60 px-2 text-[11px] text-primary hover:bg-hover disabled:opacity-45"
-            disabled={procedureRecoveryBusy}
-            onClick={() => void revertDetachedProcedure()}
-            type="button"
-          >
-            {procedureRecoveryBusy
-              ? "Reverting Exact Native Edit…"
-              : "Revert Exact Native Edit"}
-          </button>
-        </section>
-      ) : procedureRunPresentation.phase === "quarantined" ? (
-        <p
-          className="mt-2 rounded border border-danger/50 bg-panel p-2 text-[11px] leading-4 text-secondary"
-          role="status"
-        >
-          Reviewed Procedure recovery was quarantined because the exact History
-          witness drifted or reverted only partially. Inspect History before any
-          further automation.
-        </p>
-      ) : null}
+      <ReviewedProcedureRecoveryNotice
+        busy={procedureRecoveryBusy}
+        onRevert={() => void revertDetachedProcedure()}
+        presentation={procedureRunPresentation}
+      />
       <AgentAuthorityProfileNotice
         authorityProfile={authorityProfile}
         statusCode={statusCode}
