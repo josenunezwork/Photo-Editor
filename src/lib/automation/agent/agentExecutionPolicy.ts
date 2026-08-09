@@ -24,6 +24,7 @@ import { LAYER_STYLE_PRESETS } from '@/engine/layerStylePresets';
 import { parseAgentManageEffectV1, type AgentManageEffectV1 } from './agentEffect';
 import { parseAgentManageSelectionV1, type AgentManageSelectionV1 } from './agentSelection';
 import { parseAgentManageLayerStackV1, type AgentManageLayerStackV1 } from './agentLayerStack';
+import { parseAgentExportRequestV1 } from './agentExportRequest';
 import {
   parseAgentAddTextLayerV1,
   parseAgentApplyPortableLookV1,
@@ -71,6 +72,7 @@ export type AgentExecutionPolicyCode =
   | 'allowed_effect'
   | 'allowed_selection'
   | 'allowed_layer_stack'
+  | 'allowed_export_request'
   | 'allowed_raster_transform'
   | 'allowed_layer_transform'
   | 'allowed_revert_last_agent_change'
@@ -162,6 +164,7 @@ const MESSAGES: Record<AgentExecutionPolicyCode, string> = {
   allowed_effect: 'This reversible non-destructive effect edit may run locally.',
   allowed_selection: 'This explicit non-spatial selection edit may run locally.',
   allowed_layer_stack: 'This explicit reversible layer-stack edit may run locally.',
+  allowed_export_request: 'This export request may be shown for human review only.',
   allowed_raster_transform: 'This explicitly requested raster flip may run locally with visual review.',
   allowed_layer_transform: 'This reversible active-layer transform may run locally.',
   allowed_revert_last_agent_change: 'This explicit revert request may run locally.',
@@ -1327,6 +1330,14 @@ export function classifyAgentExecutionCall(value: unknown, options: AgentExecuti
     if (goalExplicitlyAllowsLayerStack(options.goal, layerAction, options.activeLayerHandle, options.status)) return result('reversible-recipe-auto-executable', 'allowed_layer_stack', call);
     if (layerAction.action === 'apply-style-preset' && goalRequestsVisualTreatmentReview(options.goal, layerAction.presetId.replace(/-/gu, ' '), ['apply'])) return result('local-region-review-required', 'local_region_review_required', call);
     return result('rejected', 'layer_stack_goal_unproven', call);
+  }
+  if (canonicalName === 'gimpshop.request_export') {
+    const call = { ...parsed.toolCall, name: canonicalName };
+    if (hasProviderAuthority(call.arguments)) return result('rejected', 'provider_authority_forbidden', call);
+    if (!parseAgentExportRequestV1(call.arguments)) return result('rejected', 'malformed_call', call);
+    const fence = checkDocumentFence(options, call);
+    if (fence) return fence;
+    return result('read-only-auto-executable', 'allowed_export_request', call);
   }
   if (canonicalName === 'gimpshop.add_adjustment') {
     const call = { ...parsed.toolCall, name: canonicalName };
