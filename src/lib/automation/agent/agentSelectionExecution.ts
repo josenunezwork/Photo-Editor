@@ -6,6 +6,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { parseAgentManageSelectionV1, type AgentManageSelectionV1, type AgentSelectionDocumentBindingV1 } from './agentSelection';
 import { type AutomationExecutionGate } from '../recipe/executionGate';
 import { executeExactAgentDocumentCommand, type ExactAgentPublication } from './agentExactStoreCommand';
+import type { AgentColorRangeSelectionV1 } from './agentColorRangeSelection';
 
 const MAX_SELECTION_PIXELS = 32 * 1024 * 1024;
 const MAX_SELECTION_BYTES = 128 * 1024 * 1024;
@@ -16,6 +17,7 @@ export const AGENT_SELECTION_EXECUTION_CODES_V1 = [
   'committed', 'invalid-selection', 'document-missing', 'document-changed', 'revision-changed', 'selection-missing',
   'selection-corrupt', 'no-op', 'over-budget', 'cancelled', 'lock-unavailable', 'commit-failed', 'commit-state-uncertain',
   'saved-selection-empty-slot',
+  'color-range-unavailable',
 ] as const;
 export type AgentSelectionExecutionCodeV1 = typeof AGENT_SELECTION_EXECUTION_CODES_V1[number];
 
@@ -34,6 +36,8 @@ export interface ExecuteAgentManageSelectionOptionsV1 {
   readonly assertActive?: () => boolean;
   readonly signal?: AbortSignal;
   readonly onExactPublication?: (publication: ExactAgentPublication) => void;
+  /** Injected Canvas-only composite computation; no pixels enter this module. */
+  readonly computeColorRangeSelection?: (request: AgentColorRangeSelectionV1, document: Document) => Promise<Selection | null>;
 }
 
 function frozen<T extends object>(value: T): Readonly<T> { return Object.freeze(Object.assign(Object.create(null), value)) as Readonly<T>; }
@@ -71,6 +75,7 @@ function allocationMultiplier(operation: AgentManageSelectionV1['operation']): n
     // Decoded coverage, an optional inverted copy, the combine result, a
     // reachable prior selection, and constructor copies.
     case 'load-saved-selection': return 6;
+    case 'color-range': return 4;
     case 'border': return 8;
   }
 }
@@ -94,6 +99,7 @@ function estimatedSampleOperations(document: Document, action: AgentManageSelect
     case 'invert': return pixels;
     // Decode, optional inversion, combine, and the bounds scan.
     case 'load-saved-selection': return pixels * 4;
+    case 'color-range': return pixels * 4;
     case 'feather': return pixels * 2 * featherKernelWidth(action.radius!);
     case 'grow': case 'shrink': return pixels * (4 * action.radius! + 2);
     case 'border': return pixels * (8 * action.radius! + 4);
@@ -146,13 +152,14 @@ function loadedSelection(document: Document, action: AgentManageSelectionV1, rec
   return combineSelections(document.selection, oriented, action.mode ?? 'replace', document.width, document.height);
 }
 
-function nextSelection(document: Document, action: AgentManageSelectionV1, record: SavedSelection | null): Selection | null | AgentSelectionExecutionCodeV1 {
+function nextSelection(document: Document, action: AgentManageSelectionV1, record: SavedSelection | null, colorRange: Selection | null): Selection | null | AgentSelectionExecutionCodeV1 {
   const current = document.selection;
   if (action.operation === 'select-all') return createFullSelection(document.width, document.height);
   if (action.operation === 'clear') return null;
   if (current && !hasValidSelectionModel(current, document)) return 'selection-corrupt';
   if (action.operation === 'invert') return invertSelection(current, document.width, document.height);
   if (action.operation === 'load-saved-selection') return record ? loadedSelection(document, action, record) : 'saved-selection-empty-slot';
+  if (action.operation === 'color-range') return colorRange ? combineSelections(document.selection, colorRange, action.combine ?? 'replace', document.width, document.height) : 'color-range-unavailable';
   if (!current) return 'selection-missing';
   const radius = action.radius!;
   if (action.operation === 'feather') return featherSelection(current, radius, true);
@@ -176,9 +183,19 @@ export async function executeAgentManageSelectionV1(binding: AgentSelectionDocum
   // transformation. Nothing about the entry — not its name, its id, its bounds,
   // nor how many entries exist — leaves this function.
   let record: SavedSelection | null = null;
+  let colorRange: Selection | null = null;
   if (action.operation === 'load-saved-selection') {
     record = savedSelectionAtSlot(observed.id, action.slot!);
     if (!record) return result('saved-selection-empty-slot');
+  }
+  if (action.operation === 'color-range') {
+    // This repeats the policy fence at the mutation boundary: a missing
+    // last-picked source must refuse before the injected Canvas port is called.
+    if (action.reference === 'last-picked' && !useEditorStore.getState().lastPickedColor) return result('color-range-unavailable');
+    const compute = options.computeColorRangeSelection;
+    if (!compute) return result('color-range-unavailable');
+    colorRange = await compute({ reference: action.reference!, threshold: action.threshold!, feather: action.feather ?? 0, criterion: action.criterion ?? 'composite', combine: action.combine ?? 'replace' }, observed);
+    if (!colorRange || bindingFailure(useEditorStore.getState().document ?? observed, binding)) return result('color-range-unavailable');
   }
   const exact = await executeExactAgentDocumentCommand<AgentSelectionExecutionReceiptV1, AgentSelectionExecutionCodeV1>({
     expectedDocument: observed,
@@ -187,13 +204,13 @@ export async function executeAgentManageSelectionV1(binding: AgentSelectionDocum
     signal: options.signal,
     assertActive: options.assertActive,
     onExactPublication: options.onExactPublication,
-    rejectionCodes: ['revision-changed', 'selection-missing', 'selection-corrupt', 'over-budget', 'no-op', 'saved-selection-empty-slot'] as const,
+    rejectionCodes: ['revision-changed', 'selection-missing', 'selection-corrupt', 'over-budget', 'no-op', 'saved-selection-empty-slot', 'color-range-unavailable'] as const,
     build: (before) => {
       const lockedBindingFailure = bindingFailure(before, binding);
       if (lockedBindingFailure) return { ok: false, code: lockedBindingFailure };
       if (!withinOperationBudget(before, action.operation)) return { ok: false, code: 'over-budget' };
       if (!withinComplexityBudget(before, action)) return { ok: false, code: 'over-budget' };
-      const selection = nextSelection(before, action, record); if (typeof selection === 'string') return { ok: false, code: selection };
+      const selection = nextSelection(before, action, record, colorRange); if (typeof selection === 'string') return { ok: false, code: selection };
       if (sameSelection(before.selection, selection)) return { ok: false, code: 'no-op' };
       const after: Document = { ...before, selection };
       return { ok: true, after, receipt: { operation: action.operation, revisionBefore: before.revision, revisionAfter: before.revision + 1, hasSelection: selection !== null, hasBounds: selection === null ? false : selection.bounds !== null } };

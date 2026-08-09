@@ -1,5 +1,7 @@
 import type { SelectionCombineMode } from '@/model/Selection';
 import { MAX_SAVED_SELECTIONS_PER_DOCUMENT } from '@/model/SavedSelection';
+import type { SelectCriterion } from '@/model/ToolValueTypes';
+import { parseAgentColorRangeSelectionV1, type AgentColorRangeReferenceV1 } from './agentColorRangeSelection';
 
 /**
  * Strict, non-spatial wire contract for the Agent selection algebra tool.
@@ -11,7 +13,7 @@ import { MAX_SAVED_SELECTIONS_PER_DOCUMENT } from '@/model/SavedSelection';
  * repeat one the human made and then named in the run goal.
  */
 export const AGENT_SELECTION_OPERATIONS_V1 = [
-  'select-all', 'clear', 'invert', 'feather', 'grow', 'shrink', 'border', 'load-saved-selection',
+  'select-all', 'clear', 'invert', 'feather', 'grow', 'shrink', 'border', 'load-saved-selection', 'color-range',
 ] as const;
 
 export type AgentSelectionOperationV1 = typeof AGENT_SELECTION_OPERATIONS_V1[number];
@@ -39,6 +41,12 @@ export interface AgentManageSelectionV1 {
   readonly invert?: boolean;
   /** `load-saved-selection` only. */
   readonly mode?: AgentSelectionCombineModeV1;
+  /** `color-range` only: a human-established source, never a provider colour. */
+  readonly reference?: AgentColorRangeReferenceV1;
+  readonly threshold?: number;
+  readonly feather?: number;
+  readonly criterion?: SelectCriterion;
+  readonly combine?: AgentSelectionCombineModeV1;
 }
 
 const own = Object.prototype.hasOwnProperty;
@@ -68,7 +76,7 @@ function data(source: UnknownRecord, key: string): unknown {
 /** Parses only own enumerable data properties, never getters or inherited input. */
 export function parseAgentManageSelectionV1(source: unknown): AgentManageSelectionV1 | null {
   try {
-    const candidate = exactRecord(source, ['operation', 'radius', 'slot', 'invert', 'mode'], 1, 4);
+    const candidate = exactRecord(source, ['operation', 'radius', 'slot', 'invert', 'mode', 'reference', 'threshold', 'feather', 'criterion', 'combine'], 1, 5);
     if (!candidate) return null;
     const rawOperation = data(candidate, 'operation');
     if (typeof rawOperation !== 'string' || !operations.has(rawOperation)) return null;
@@ -77,6 +85,13 @@ export function parseAgentManageSelectionV1(source: unknown): AgentManageSelecti
     const rawSlot = data(candidate, 'slot');
     const rawInvert = data(candidate, 'invert');
     const rawMode = data(candidate, 'mode');
+    if (operation === 'color-range') {
+      if (rawRadius !== undefined || rawSlot !== undefined || rawInvert !== undefined || rawMode !== undefined) return null;
+      const parsed = parseAgentColorRangeSelectionV1(Object.assign(Object.create(null), {
+        reference: data(candidate, 'reference'), threshold: data(candidate, 'threshold'), feather: data(candidate, 'feather'), criterion: data(candidate, 'criterion'), combine: data(candidate, 'combine'),
+      }));
+      return parsed ? Object.freeze(Object.assign(Object.create(null), { operation, ...parsed })) : null;
+    }
     if (operation === 'load-saved-selection') {
       // Ordinal only. The slot the model may name is the slot the person named
       // in the goal; nothing about the stored entry is readable from here.
