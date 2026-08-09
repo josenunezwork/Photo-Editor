@@ -219,6 +219,7 @@ import { AgentRunSettingsDisclosure } from "./runWorkspace/AgentRunSettingsDiscl
 import { AgentAuthorityProfileNotice } from "./runWorkspace/AgentAuthorityProfileNotice";
 import { ReviewedProcedureRecoveryNotice } from "./runWorkspace/ReviewedProcedureRecoveryNotice";
 import { ReviewedProcedureWorkspaceMount } from "./runWorkspace/ReviewedProcedureWorkspaceMount";
+import { AgentCandidateComparisonPanel } from "./runWorkspace/AgentCandidateComparisonPanel";
 import {
   PlanModeToggle,
   PlanReviewCard,
@@ -5674,54 +5675,25 @@ export function AgentRunWorkspace({
             resolution={operationPolicy}
           />
           {starterRoute === "candidate-comparison" ? (
-            <section
-              aria-busy={candidateGenerating}
-              className="mt-2 rounded border border-border bg-panel p-3"
-            >
-              <p className="text-[12px] text-primary">
-                Compare bounded local opacity candidates
-              </p>
-              <p className="mt-1 text-[11px] text-muted">
-                Generate previews locally, then choose and apply one exact
-                candidate.
-              </p>
-              <button
-                className="focus-ring mt-2 min-h-11 rounded border border-border px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-45"
-                disabled={Boolean(candidateSession) || candidateGenerating}
-                onClick={() => void generateCandidates()}
-                ref={focus.bind("candidateGenerateButton")}
-                type="button"
-              >
-                {candidateGenerating
-                  ? "Generating Candidates…"
-                  : "Generate Candidates"}
-              </button>
-              {candidateGenerating ? (
-                <p className="mt-1 text-[11px] text-secondary" role="status">
-                  Generating local candidate previews…
-                </p>
-              ) : null}
-              {candidateSession ? (
-                <div className="mt-3">
-                  <AgentCandidateContactSheet
-                    session={candidateSession}
-                    onApplied={(result) => {
-                      setCandidateSession(null);
-                      setCheckpointStatus(
-                        `Applied ${Math.round(result.opacity * 100)}% opacity as one reversible local edit.`,
-                      );
-                    }}
-                    onDiscard={() => {
-                      candidateSession.discard();
-                      setCandidateSession(null);
-                      setCheckpointStatus(
-                        "Candidate sheet discarded. Generate a new local comparison for the current document.",
-                      );
-                    }}
-                  />
-                </div>
-              ) : null}
-            </section>
+            <AgentCandidateComparisonPanel
+              generating={candidateGenerating}
+              generateButtonRef={focus.bind("candidateGenerateButton")}
+              onApplied={(result) => {
+                setCandidateSession(null);
+                setCheckpointStatus(
+                  `Applied ${Math.round(result.opacity * 100)}% opacity as one reversible local edit.`,
+                );
+              }}
+              onDiscard={() => {
+                candidateSession!.discard();
+                setCandidateSession(null);
+                setCheckpointStatus(
+                  "Candidate sheet discarded. Generate a new local comparison for the current document.",
+                );
+              }}
+              onGenerate={() => void generateCandidates()}
+              session={candidateSession}
+            />
           ) : null}
           {(starterRoute === "output-export" ||
             starterRoute === "cross-document-copy") &&
