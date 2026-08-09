@@ -113,8 +113,8 @@ describe("AgentOperationPolicyEditor", () => {
   it("renders one row for each of the 21 operation classes", () => {
     renderEditor(readyResolution(createDefaultAgentOperationPolicyV1()));
     const rows = document.querySelectorAll("[data-agent-operation-policy-class]");
-    expect(rows).toHaveLength(21);
-    expect(AGENT_OPERATION_CLASS_IDS_V1).toHaveLength(21);
+    expect(rows).toHaveLength(22);
+    expect(AGENT_OPERATION_CLASS_IDS_V1).toHaveLength(22);
     for (const id of AGENT_OPERATION_CLASS_IDS_V1) {
       expect(document.querySelector(`[data-agent-operation-policy-class="${id}"]`)).not.toBeNull();
     }
@@ -123,7 +123,7 @@ describe("AgentOperationPolicyEditor", () => {
   it("reports content-free counts and persists an explicit tightening", async () => {
     const user = userEvent.setup();
     const { onChange } = renderEditor(readyResolution(createDefaultAgentOperationPolicyV1()));
-    expect(screen.getByText(/tightens 0 of 21 classes/i)).toBeTruthy();
+    expect(screen.getByText(/tightens 0 of 22 classes/i)).toBeTruthy();
 
     const row = document.querySelector(
       '[data-agent-operation-policy-class="canvas-size"]',
