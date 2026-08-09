@@ -567,9 +567,9 @@ describe("Agent Run operational authority", () => {
     expect(
       workspace.querySelectorAll("[data-agent-run-primary-action]"),
     ).toHaveLength(1);
-    expect(within(workspace).getByText("Explore 21 Capabilities")).toBeTruthy();
+    expect(within(workspace).getByText("Explore 22 Capabilities")).toBeTruthy();
     expect(
-      within(workspace).getByText("12 ready · 10 guided starters"),
+      within(workspace).getByText("13 ready · 10 guided starters"),
     ).toBeTruthy();
     expect(
       within(workspace).queryByRole("button", {
@@ -594,14 +594,14 @@ describe("Agent Run operational authority", () => {
     });
     await user.click(
       within(workspace).getByRole("button", {
-        name: /Explore 21 Capabilities/u,
+        name: /Explore 22 Capabilities/u,
       }),
     );
     const dialog = await screen.findByRole("dialog", {
       name: "Browse Agent Capabilities",
     });
     await user.click(
-      within(dialog).getByRole("button", { name: "All Capabilities (21)" }),
+      within(dialog).getByRole("button", { name: "All Capabilities (22)" }),
     );
     await user.type(
       within(dialog).getByRole("searchbox", {
@@ -641,7 +641,7 @@ describe("Agent Run operational authority", () => {
     renderWorkspace();
 
     await user.click(
-      screen.getByRole("button", { name: /Explore 21 Capabilities/u }),
+      screen.getByRole("button", { name: /Explore 22 Capabilities/u }),
     );
     const starter = await screen.findByTestId(
       "agent-capability-starter-compare-active-layer-opacity",
@@ -672,7 +672,7 @@ describe("Agent Run operational authority", () => {
       renderWorkspace();
 
       await user.click(
-        screen.getByRole("button", { name: /Explore 21 Capabilities/u }),
+        screen.getByRole("button", { name: /Explore 22 Capabilities/u }),
       );
       const starter = await screen.findByTestId(
         `agent-capability-starter-${starterId}`,
@@ -699,7 +699,7 @@ describe("Agent Run operational authority", () => {
     await user.type(goal, "Set the active layer opacity to 80%.");
 
     await user.click(
-      screen.getByRole("button", { name: /Explore 21 Capabilities/u }),
+      screen.getByRole("button", { name: /Explore 22 Capabilities/u }),
     );
     const starter = await screen.findByTestId(
       "agent-capability-starter-blur-approved-background",
@@ -727,7 +727,7 @@ describe("Agent Run operational authority", () => {
     window.addEventListener("gimpshop:open-automation-jobs", listener);
     try {
       await user.click(
-        screen.getByRole("button", { name: /Explore 21 Capabilities/u }),
+        screen.getByRole("button", { name: /Explore 22 Capabilities/u }),
       );
       const starter = await screen.findByTestId(
         "agent-capability-starter-review-agent-jobs",
