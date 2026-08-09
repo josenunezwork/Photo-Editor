@@ -273,6 +273,8 @@ That script enables both `GIMPSHOP_LOCAL_AI=1` and `GIMPSHOP_AGENT_RUNS=1` on a 
 
 The browser owns the current goal, exact preview, consent, local document observation, execution, undo/history, and recovery. The Node companion owns only the Keychain-backed credential and one provider proposal. **Agent Run V2** is the user-facing surface, while its validated wire protocol remains `agent-run-v1`. The V2 surface uses `gemini-3.6-flash` with medium thinking and the `agentic-reasoning-v1` profile; the browser cannot choose a model, provider URL, credential, or thinking level. Generic editor-command metadata and tools are not sent to the provider. The broader `window.gimpshopAutomation` surface remains a separate human/operator interface.
 
+When a terminal run reaches `budget-exhausted` or `needs-user-input`, **Continue in a New Run** can place its prior goal into a new editable draft alongside a bounded, local summary of closed journal codes and counts. This is not a resume: it creates no run identity, journal, receipt, rewind ledger, or authority carry-over. The next run has the unchanged full Agent Run budget and must prepare a fresh exact preview and obtain fresh consent before any provider request. The continuation summary carries no handles, document or layer identities, coordinates, revisions, filenames, model narration, expectations, or provider text.
+
 #### Gemini Responder Lifecycle And Narrow Live Evidence
 
 Each Node Gemini responder owns continuation-only replay state for one in-process run. Every caller must dispose that responder when the run settles; disposal synchronously clears the continuation vault, is safe to repeat, and makes no network request. This is a retention/lifecycle boundary, not a user-visible editor operation.
