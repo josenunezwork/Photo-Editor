@@ -7,6 +7,7 @@ import { parseAgentLayerTransformV1 } from '../agent/agentLayerTransform';
 import { parseAgentManageEffectV1 } from '../agent/agentEffect';
 import { parseAgentManageSelectionV1 } from '../agent/agentSelection';
 import { parseAgentManageLayerStackV1 } from '../agent/agentLayerStack';
+import { parseAgentManageLayerMaskV1 } from '../agent/agentLayerMask';
 import { parseAgentRasterTransformV1 } from '../agent/agentRasterTransform';
 import { parseAgentAddTextLayerV1, parseAgentApplyPortableLookV1, parseAgentResizeCanvasV1 } from '../agent/agentRecipeActions';
 import { extractAgentPhotoActionV1 } from '../agent/agentPhotoAction';
@@ -47,6 +48,7 @@ export const AGENT_PROCEDURE_REGISTRY = Object.freeze({
   'gimpshop.manage_effect': item('mutation','optional',parseAgentManageEffectV1,true),
   'gimpshop.manage_selection': item('mutation','forbidden',parseAgentManageSelectionV1),
   'gimpshop.manage_layer_stack': item('mutation','required',parseAgentManageLayerStackV1,true),
+  'gimpshop.manage_layer_mask': item('mutation','required',parseAgentManageLayerMaskV1,true),
   'gimpshop.transform_raster_layer': item('mutation','required',parseAgentRasterTransformV1,true),
 });
 export type AgentProcedureTool = keyof typeof AGENT_PROCEDURE_REGISTRY;

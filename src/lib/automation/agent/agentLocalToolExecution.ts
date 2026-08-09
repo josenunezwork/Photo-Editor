@@ -20,6 +20,7 @@ import {
   executeAgentResizeCanvasV1,
 } from "./agentRecipeActionExecution";
 import { executeAgentManageSelectionV1 } from "./agentSelectionExecution";
+import { executeAgentManageLayerMaskV1 } from './agentLayerMaskExecution';
 import {
   parseAgentImageInspectionRequestV1,
   parseAgentRectInspectionRequestV2,
@@ -494,6 +495,10 @@ export async function executeAgentLocalToolV1(
       });
       if (outcome.code !== "committed" || !outcome.receipt)
         return classifyFailure(input, outcome.code);
+      committed = true;
+    } else if (input.tool === 'gimpshop.manage_layer_mask' && input.observation.localBinding) {
+      const outcome = await executeAgentManageLayerMaskV1(input.args, { expectedDocument: input.observedDocument, signal: input.signal, assertActive: assertObservedActive, onExactPublication });
+      if (outcome.code !== 'committed' || !receiptProvesCommit(outcome.receipt, input)) return classifyFailure(input, outcome.code);
       committed = true;
     } else if (input.tool === "gimpshop.transform_layer") {
       const layer =

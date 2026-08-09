@@ -24,6 +24,7 @@ import { LAYER_STYLE_PRESETS } from '@/engine/layerStylePresets';
 import { parseAgentManageEffectV1, type AgentManageEffectV1 } from './agentEffect';
 import { parseAgentManageSelectionV1, type AgentManageSelectionV1 } from './agentSelection';
 import { parseAgentManageLayerStackV1, type AgentManageLayerStackV1 } from './agentLayerStack';
+import { parseAgentManageLayerMaskV1, type AgentManageLayerMaskV1 } from './agentLayerMask';
 import { parseAgentExportRequestV1 } from './agentExportRequest';
 import {
   parseAgentAddTextLayerV1,
@@ -72,6 +73,7 @@ export type AgentExecutionPolicyCode =
   | 'allowed_effect'
   | 'allowed_selection'
   | 'allowed_layer_stack'
+  | 'allowed_layer_mask'
   | 'allowed_export_request'
   | 'allowed_raster_transform'
   | 'allowed_layer_transform'
@@ -102,6 +104,8 @@ export type AgentExecutionPolicyCode =
   | 'selection_target_unavailable'
   | 'layer_stack_goal_unproven'
   | 'layer_stack_target_unavailable'
+  | 'layer_mask_target_unavailable'
+  | 'layer_mask_goal_unproven'
   | 'raster_transform_goal_unproven'
   | 'raster_transform_target_unavailable'
   | 'transform_goal_unproven'
@@ -164,6 +168,7 @@ const MESSAGES: Record<AgentExecutionPolicyCode, string> = {
   allowed_effect: 'This reversible non-destructive effect edit may run locally.',
   allowed_selection: 'This explicit non-spatial selection edit may run locally.',
   allowed_layer_stack: 'This explicit reversible layer-stack edit may run locally.',
+  allowed_layer_mask: 'This explicit reversible layer-mask edit may run locally.',
   allowed_export_request: 'This export request may be shown for human review only.',
   allowed_raster_transform: 'This explicitly requested raster flip may run locally with visual review.',
   allowed_layer_transform: 'This reversible active-layer transform may run locally.',
@@ -194,6 +199,8 @@ const MESSAGES: Record<AgentExecutionPolicyCode, string> = {
   selection_target_unavailable: 'This selection operation is not compatible with the current editor state.',
   layer_stack_goal_unproven: 'This layer-stack operation and every supplied value must be explicitly requested in the local goal.',
   layer_stack_target_unavailable: 'This layer-stack target is not compatible with the current editor state.',
+  layer_mask_goal_unproven: 'This layer-mask operation must be explicitly requested in the local goal.',
+  layer_mask_target_unavailable: 'This layer-mask operation is not compatible with the current editor state.',
   raster_transform_goal_unproven: 'Only an explicit horizontal or vertical flip of the active raster layer may run.',
   raster_transform_target_unavailable: 'This raster flip target is not compatible with the current editor state.',
   transform_goal_unproven: 'The active-layer transform and every requested value must be explicit and unambiguous in the local goal.',
@@ -1330,6 +1337,16 @@ export function classifyAgentExecutionCall(value: unknown, options: AgentExecuti
     if (goalExplicitlyAllowsLayerStack(options.goal, layerAction, options.activeLayerHandle, options.status)) return result('reversible-recipe-auto-executable', 'allowed_layer_stack', call);
     if (layerAction.action === 'apply-style-preset' && goalRequestsVisualTreatmentReview(options.goal, layerAction.presetId.replace(/-/gu, ' '), ['apply'])) return result('local-region-review-required', 'local_region_review_required', call);
     return result('rejected', 'layer_stack_goal_unproven', call);
+  }
+  if (canonicalName === 'gimpshop.manage_layer_mask') {
+    const call = { ...parsed.toolCall, name: canonicalName };
+    if (hasProviderAuthority(call.arguments)) return result('rejected', 'provider_authority_forbidden', call);
+    const action = parseAgentManageLayerMaskV1(call.arguments);
+    if (!action) return result('rejected', 'malformed_call', call);
+    const fence = checkDocumentFence(options, call); if (fence) return fence;
+    const layer = options.status.activeLayer;
+    if (!layer || layer.locked || (action.operation !== 'set-mask-enabled' && layer.hasMask) || (action.operation === 'add-mask-from-selection' && !options.status.selection) || (action.operation === 'set-mask-enabled' && !layer.hasMask)) return result('capability-gap', 'layer_mask_target_unavailable', call);
+    return result('reversible-recipe-auto-executable', 'allowed_layer_mask', call);
   }
   if (canonicalName === 'gimpshop.request_export') {
     const call = { ...parsed.toolCall, name: canonicalName };
