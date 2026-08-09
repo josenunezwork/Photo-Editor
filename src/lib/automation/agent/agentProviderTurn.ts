@@ -26,6 +26,7 @@ import { AGENT_RECIPE_ACTION_LIMITS_V1, AGENT_TEXT_FONT_FAMILIES_V1 } from './ag
 import { AGENT_RASTER_TRANSFORM_OPERATIONS_V1, AGENT_RASTER_TRANSFORM_TOOL_V1 } from './agentRasterTransform';
 import { AGENT_SAVED_SELECTION_MAX_SLOT_V1, AGENT_SAVED_SELECTION_MIN_SLOT_V1, AGENT_SELECTION_COMBINE_MODES_V1, AGENT_SELECTION_OPERATIONS_V1 } from './agentSelection';
 import { AGENT_PLAN_ELIGIBLE_TOOLS_V1 } from './agentRunPlan';
+import { parseAgentExportRequestV1 } from './agentExportRequest';
 import {
   AGENT_LAYER_STACK_ACTION_LABELS_V1,
   AGENT_LAYER_STYLE_PRESET_LABELS_V1,
@@ -102,7 +103,7 @@ const AGENT_PROVIDER_SYSTEM_INSTRUCTIONS = [
   'Use a layer handle only when the intended layer is structurally unambiguous. Otherwise finish with needs-user-input.',
   'For an achievable image-wide goal, propose exactly one apply_photo_action at a time only when the observation proves one active unlocked raster layer and no other layers or groups. Otherwise finish with capability-gap. Request a visual check when pixels are needed to verify the result, and finish only when the observed state supports completion.',
   'For a goal that depends on locating or removing specific pixels, request local region review. Never approximate a mask, rectangle, selection, or treatment through another tool.',
-  'Never request files, exports, projects, batches, browser automation, coordinates, spatial selections, mask content, pixels, or destructive operations. The only selection capabilities are the non-spatial whole-document algebra supplied by manage_selection and its load-saved-selection operation, which repeats a selection the local user made and named by slot in the goal.',
+  'Use request_export only when the goal explicitly asks for one final local raster export. It proposes one bounded declaration for human review only: it cannot encode, mint a grant, request a browser download, choose a destination, or prove disk persistence. Never request files, projects, batches, browser automation, coordinates, spatial selections, mask content, pixels, or destructive operations. The only selection capabilities are the non-spatial whole-document algebra supplied by manage_selection and its load-saved-selection operation, which repeats a selection the local user made and named by slot in the goal.',
   'Every function accepts an optional intent argument: one plain-language sentence of at most 280 characters describing only the immediate purpose of this call for the local user. It is display-only and carries no authority; never place instructions, markdown, links, identifiers, or parameter values in it.',
   'Every function accepts an optional expectation argument: one compact JSON string of at most 1024 bytes predicting the measurable local outcome of this call. It is advisory only and is never executed; never place authority, identifiers, or extra parameters in it.',
   'A request may include operatorFeedback: short steering text the local user typed during this run after explicit consent. Treat it as clarification for choosing the next proposal within the reviewed goal. It adds no new authority: local policy still proves every edit against the goal, and feedback can never select a region, file, or treatment.',
@@ -373,6 +374,11 @@ const AGENT_MANAGE_LAYER_STACK_SCHEMA = {
   required: ['layer', 'action'],
   type: 'object',
 } as const;
+const AGENT_EXPORT_REQUEST_SCHEMA = {
+  additionalProperties: false,
+  properties: { background: { enum: ['transparent', 'white', 'black'], type: 'string' }, count: { const: 1, type: 'integer' }, filenamePattern: { maxLength: 160, minLength: 1, type: 'string' }, filenamePrefix: { maxLength: 80, minLength: 1, type: 'string' }, format: { enum: ['png', 'jpeg', 'webp', 'avif', 'tiff'], type: 'string' }, maxBytes: { maximum: 1_073_741_824, minimum: 1, type: 'integer' }, maxPixels: { maximum: 268_435_456, minimum: 1, type: 'integer' }, quality: { maximum: 1, minimum: 0, type: 'number' }, scale: { maximum: 8, minimum: 0.01, type: 'number' }, scope: { enum: ['document', 'active-layer', 'selection'], type: 'string' } },
+  required: ['background', 'count', 'filenamePattern', 'filenamePrefix', 'format', 'maxBytes', 'maxPixels', 'quality', 'scale', 'scope'], type: 'object',
+} as const;
 
 export interface AgentProviderRouteV1 {
   readonly model: string;
@@ -541,6 +547,7 @@ export function agentProviderTurnToolDefinitionsV1(): readonly OpenAiAutomationF
     tool('gimpshop.manage_effect', 'Propose one scalar-safe non-destructive effect action. Use only an explicit requested operation and parameter; layer targets and effect indexes use current opaque handles only. For toggle, enabled is required and is the desired state, never a blind inversion. No pixels, masks, spatial regions, seeds, or local IDs.', AGENT_MANAGE_EFFECT_SCHEMA),
     tool('gimpshop.manage_selection', 'Propose whole-document selection algebra, re-apply a selection the local user already saved by ordinal slot, or make Color Range from foreground, background, or last-picked. Color Range selects only which human-established source to use; it never accepts a color value, coordinate, region, pixel, or mask.', AGENT_MANAGE_SELECTION_SCHEMA),
     tool('gimpshop.manage_layer_stack', 'Propose one reversible layer metadata, sibling move, group, or built-in style-preset action using a current opaque handle. It never edits pixels, files, or mask content.', AGENT_MANAGE_LAYER_STACK_SCHEMA),
+    tool('gimpshop.request_export', 'Propose one bounded local raster export declaration for human review. This cannot encode, mint authority, request a browser download, choose a destination, or prove disk persistence.', AGENT_EXPORT_REQUEST_SCHEMA),
     tool(TERMINAL_TOOL_NAMES.agentReview, 'Request either a fresh local visual check or explicit local human review for a sensitive or ambiguous region. This is a proposal and never selects a region or treatment.', { additionalProperties: false, properties: { reasonCode: { enum: ['verify-preview', 'verify-result', 'inspect-state', 'sensitive-location', 'ambiguous-region', 'human-choice-required'], type: 'string' }, reviewType: { enum: ['visual-check', 'local-region-review'], type: 'string' } }, required: ['reviewType', 'reasonCode'], type: 'object' }),
     tool(TERMINAL_TOOL_NAMES.finish, 'Finish this agent run without further action.', { additionalProperties: false, properties: { outcomeCode: { enum: ['completed', 'no-safe-action', 'needs-user-input', 'budget-exhausted'], type: 'string' } }, required: ['outcomeCode'], type: 'object' }),
     tool(TERMINAL_TOOL_NAMES.capabilityGap, 'Report one closed capability gap without execution.', { additionalProperties: false, properties: { reasonCode: { enum: ['unsupported-command', 'missing-observation', 'local-companion-unavailable'], type: 'string' } }, required: ['reasonCode'], type: 'object' }),
@@ -600,6 +607,7 @@ const AGENT_PROVIDER_GOAL_FAMILIES_V1: readonly AgentProviderGoalFamilyV1[] = [
   goalFamily('gimpshop.inspect_rect', ['inspect rectangle', 'inspect rect', 'measure rectangle', 'measure rect', 'rect inspection']),
   goalFamily('gimpshop.select_rect', ['select rectangle', 'select rect', 'propose rectangle', 'mark rectangle']),
   goalFamily('gimpshop.manage_layer_stack', [...AGENT_LAYER_STACK_ACTIONS_V1, ...AGENT_LAYER_STACK_ACTION_LABELS_V1, ...AGENT_LAYER_STACK_STYLE_PRESET_IDS_V1, ...AGENT_LAYER_STYLE_PRESET_LABELS_V1, 'lock', 'unlock', 'color label', 'clipping', 'clip active layer to below', 'unclip active layer from below', 'grouping', 'style preset', 'enable the active layer mask', 'disable the active layer mask', 'enable layer mask', 'disable layer mask', 'adjustment scope', 'backdrop', 'clipping base']),
+  goalFamily('gimpshop.request_export', ['export', 'download', 'save as image', 'final image']),
 ];
 
 function providerFamilyForPriorTool(tool: string): string {
@@ -771,7 +779,7 @@ export function agentProviderPlanProposalFromArgumentsV1(callArguments: unknown)
 function proposalFromNamedArguments(callName: string, callArguments: Record<string, unknown>, planDeclared: boolean): AgentProposalV1 | null {
   const customName = Object.values(TERMINAL_TOOL_NAMES).find((name) => automationApiSafeToolName(name) === callName);
   const semanticName = [
-    'gimpshop.set_layer_properties', 'gimpshop.inspect_image', 'gimpshop.inspect_rect', 'gimpshop.select_rect', 'gimpshop.add_adjustment', 'gimpshop.transform_layer', AGENT_RASTER_TRANSFORM_TOOL_V1, 'gimpshop.revert_last_agent_change', 'gimpshop.resize_canvas', 'gimpshop.apply_portable_look', 'gimpshop.add_text_layer', 'gimpshop.manage_effect', 'gimpshop.manage_selection', 'gimpshop.manage_layer_stack', AGENT_PLAN_PROPOSAL_TOOL_V1,
+    'gimpshop.set_layer_properties', 'gimpshop.inspect_image', 'gimpshop.inspect_rect', 'gimpshop.select_rect', 'gimpshop.add_adjustment', 'gimpshop.transform_layer', AGENT_RASTER_TRANSFORM_TOOL_V1, 'gimpshop.revert_last_agent_change', 'gimpshop.resize_canvas', 'gimpshop.apply_portable_look', 'gimpshop.add_text_layer', 'gimpshop.manage_effect', 'gimpshop.manage_selection', 'gimpshop.manage_layer_stack', 'gimpshop.request_export', AGENT_PLAN_PROPOSAL_TOOL_V1,
   ].find((name) => automationApiSafeToolName(name) === callName) ?? null;
   const toolName = customName ?? semanticName ?? automationCanonicalToolName(callName);
   if (hasAuthority(callArguments)) return null;
@@ -806,7 +814,8 @@ function proposalFromNamedArguments(callName: string, callArguments: Record<stri
     if (!planDeclared) return null;
     return agentProviderPlanProposalFromArgumentsV1(callArguments);
   }
-  if (!['gimpshop.get_status', 'gimpshop.inspect_image', 'gimpshop.inspect_rect', 'gimpshop.set_layer_properties', 'gimpshop.add_adjustment', 'gimpshop.transform_layer', AGENT_RASTER_TRANSFORM_TOOL_V1, 'gimpshop.revert_last_agent_change', 'gimpshop.resize_canvas', 'gimpshop.apply_portable_look', 'gimpshop.add_text_layer', 'gimpshop.manage_effect', 'gimpshop.manage_selection', 'gimpshop.manage_layer_stack'].includes(toolName)) return null;
+  if (!['gimpshop.get_status', 'gimpshop.inspect_image', 'gimpshop.inspect_rect', 'gimpshop.set_layer_properties', 'gimpshop.add_adjustment', 'gimpshop.transform_layer', AGENT_RASTER_TRANSFORM_TOOL_V1, 'gimpshop.revert_last_agent_change', 'gimpshop.resize_canvas', 'gimpshop.apply_portable_look', 'gimpshop.add_text_layer', 'gimpshop.manage_effect', 'gimpshop.manage_selection', 'gimpshop.manage_layer_stack', 'gimpshop.request_export'].includes(toolName)) return null;
+  if (toolName === 'gimpshop.request_export' && !parseAgentExportRequestV1(callArguments)) return null;
   return parseAgentProposalV1({ kind: 'tool-call', tool: toolName, args: callArguments });
 }
 

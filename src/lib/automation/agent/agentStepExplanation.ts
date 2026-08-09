@@ -243,6 +243,7 @@ export const AGENT_STEP_TOOL_COPY_V1: Readonly<Record<AgentToolNameV1, string>> 
   'gimpshop.manage_effect': 'Add, tune, disable, or remove one non-destructive effect.',
   'gimpshop.manage_selection': 'Change the document selection.',
   'gimpshop.manage_layer_stack': 'Rename or reorganize the layer stack, groups, or locks.',
+  'gimpshop.request_export': 'Request human review of one bounded local export.',
   'gimpshop.transform_raster_layer': 'Flip the active raster layer.',
 });
 
@@ -271,6 +272,7 @@ export const AGENT_STEP_TOOL_CLASS_V1: Readonly<
   'gimpshop.manage_effect': 'non-destructive-effects',
   'gimpshop.manage_selection': 'selection-algebra',
   'gimpshop.manage_layer_stack': 'layer-stack',
+  'gimpshop.request_export': null,
   'gimpshop.transform_raster_layer': 'raster-layer-flip',
 });
 

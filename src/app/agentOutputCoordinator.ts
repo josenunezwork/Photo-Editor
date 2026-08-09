@@ -29,6 +29,7 @@ import {
 import { createAutomationReviewFenceV1, verifyAutomationReviewFenceV1, type AutomationReviewFenceV1 } from "@/lib/automation/core/reviewFence";
 import { AUTOMATION_CORE_BUDGETS, digestCanonicalJson } from "@/lib/automation/core";
 import type { Document } from "@/model/Document";
+import type { AgentExportRequestV1 } from "@/lib/automation/agent/agentExportRequest";
 
 export interface AgentOutputDocumentTab {
   /** Local display text only. Never pass this, IDs, or paths to a provider. */
@@ -54,6 +55,11 @@ export interface LocalExportDeclaration {
   readonly quality: number;
   readonly scale: number;
   readonly scope: AgentExportScopeV1;
+}
+
+/** Converts an already parsed agent proposal into the existing local review DTO. It mints no authority. */
+export function localExportDeclarationFromAgentRequestV1(request: AgentExportRequestV1): LocalExportDeclaration {
+  return Object.freeze({ background: request.background, count: request.count, filenamePattern: request.filenamePattern, filenamePrefix: request.filenamePrefix, format: request.format, maxBytes: request.maxBytes, maxPixels: request.maxPixels, quality: request.quality, scale: request.scale, scope: request.scope });
 }
 
 export interface PendingAgentExportReview {
