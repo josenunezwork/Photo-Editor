@@ -5,6 +5,7 @@ import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { AgentRunHistoryEntryV1 } from "@/lib/automation/agent/agentRunHistoryStore";
+import type { AgentRunContinuationSeedV1 } from "@/lib/automation/agent/agentRunContinuation";
 
 import {
   GoalComposer,
@@ -52,6 +53,7 @@ interface HarnessOptions {
   readonly preflightDebounceMs?: number;
   readonly readOnly?: boolean;
   readonly onChangeSpy?: (next: string) => void;
+  readonly continuationSeed?: AgentRunContinuationSeedV1 | null;
 }
 
 function Harness({
@@ -60,11 +62,13 @@ function Harness({
   historyStore,
   initialValue = "",
   onChangeSpy,
+  continuationSeed,
   onSubmit = () => undefined,
   preflightDebounceMs = 0,
   readOnly = false,
 }: HarnessOptions) {
   const [value, setValue] = useState(initialValue);
+  const [activeContinuationSeed, setContinuationSeed] = useState(continuationSeed ?? null);
   const change = (next: string) => {
     onChangeSpy?.(next);
     setValue(next);
@@ -76,8 +80,10 @@ function Harness({
     <>
       <GoalComposer
         canSubmit={canSubmit}
+        continuationSeed={activeContinuationSeed}
         describedById={describedById}
         onChange={change}
+        onDismissContinuationSeed={() => setContinuationSeed(null)}
         onSubmit={onSubmit}
         preflightDebounceMs={preflightDebounceMs}
         readOnly={readOnly}
@@ -92,6 +98,15 @@ function Harness({
     </>
   );
 }
+
+const CONTINUATION_SEED: AgentRunContinuationSeedV1 = Object.freeze({
+  version: "agent-run-continuation-v1",
+  goal: "Improve tone and color.",
+  outcomeCode: "budget-exhausted",
+  summaryCodes: Object.freeze([Object.freeze({ code: "observed", count: 1 })]),
+  errorCodes: Object.freeze([]),
+  mutationCount: 0,
+});
 
 function goalInput(): HTMLTextAreaElement {
   return screen.getByLabelText("Agent Run goal") as HTMLTextAreaElement;
@@ -144,6 +159,16 @@ describe("Goal composer — textarea contract the workspace relies on", () => {
     expect(nodes[0]).toBeInstanceOf(HTMLTextAreaElement);
     unmount();
     expect(nodes[nodes.length - 1]).toBeNull();
+  });
+});
+
+describe("Goal composer — continuation draft", () => {
+  it("dismisses only the code-only context and leaves the editable goal alone", async () => {
+    render(<Harness continuationSeed={CONTINUATION_SEED} initialValue={CONTINUATION_SEED.goal} />);
+    expect(screen.getByTestId("agent-run-continuation-seed").textContent).toContain("Continuing from your last run");
+    await userEvent.click(screen.getByRole("button", { name: "Dismiss continuation details" }));
+    expect(screen.queryByTestId("agent-run-continuation-seed")).toBeNull();
+    expect(goalInput().value).toBe(CONTINUATION_SEED.goal);
   });
 });
 

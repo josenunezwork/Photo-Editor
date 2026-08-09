@@ -11,12 +11,14 @@ import {
   type AgentGoalPreflightV1,
 } from "@/lib/automation/agent/agentGoalPreflight";
 import type { AgentRunHistoryStore } from "@/lib/automation/agent/agentRunHistoryStore";
+import type { AgentRunContinuationSeedV1 } from "@/lib/automation/agent/agentRunContinuation";
 import { formatRecentRelativeTime } from "@/lib/library/recentAssetView";
 import {
   TONE_HEADINGS,
   TONE_ROW_CLASSES,
   terminalStatusTone,
 } from "../AgentRunHistoryPanel";
+import { RunContinuationSummary } from "./RunContinuationCard";
 
 /**
  * The Agent Run goal input, plus the local help that keeps a person from
@@ -60,6 +62,10 @@ export interface GoalComposerProps {
   readonly textareaRef?: Ref<HTMLTextAreaElement>;
   /** Quiet period before the preflight badge re-reads the goal. */
   readonly preflightDebounceMs?: number;
+  /** A code-only, terminal-run handoff; it never carries authority or consent. */
+  readonly continuationSeed?: AgentRunContinuationSeedV1 | null;
+  /** Dismissing continuation context leaves the current editable goal intact. */
+  readonly onDismissContinuationSeed?: () => void;
 }
 
 /** Recent goals shown; enough to recognize one, few enough to scan. */
@@ -111,6 +117,8 @@ export function GoalComposer({
   canSubmit,
   describedById,
   onChange,
+  continuationSeed = null,
+  onDismissContinuationSeed,
   onSubmit,
   preflightDebounceMs = DEFAULT_PREFLIGHT_DEBOUNCE_MS,
   readOnly,
@@ -139,6 +147,18 @@ export function GoalComposer({
 
   return (
     <div data-testid="agent-run-goal-composer">
+      {continuationSeed ? (
+        <section className="mb-2 rounded border border-border bg-panel-raised p-2" data-testid="agent-run-continuation-seed">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <p className="text-[11px] font-medium text-primary">Continuing from your last run</p>
+              <p className="mt-0.5 text-[10px] leading-4 text-muted">This is a new run with a fresh budget. Its goal is editable, and you will review a new exact preview and consent again.</p>
+            </div>
+            <button aria-label="Dismiss continuation details" className="focus-ring min-h-11 shrink-0 rounded border border-border px-2 text-[11px] text-secondary hover:bg-hover" onClick={onDismissContinuationSeed} type="button">Dismiss</button>
+          </div>
+          <RunContinuationSummary seed={continuationSeed} />
+        </section>
+      ) : null}
       <label className="sr-only" htmlFor="agent-run-goal">
         Agent Run goal
       </label>
