@@ -187,6 +187,7 @@ import {
   isOpenRasterFile,
 } from '@/lib/project/openRaster';
 import { captureAgentImageInspectionV1, captureAgentRectInspectionV2 } from '@/lib/automation/agent/agentImageInspection';
+import { computeAgentColorRangeSelectionV1, type AgentColorRangeSelectionV1 } from '@/lib/automation/agent/agentColorRangeSelection';
 import { parseAgentDocumentPixelRectV2 } from '@/lib/automation/agent/agentObservationContractV2';
 import { AgentCheckpointDiffBaselineStoreV1, type AgentCheckpointDiffCapabilityV1 } from '@/lib/automation/agent/agentCheckpointDiff';
 import { AGENT_CHECKPOINT_DIFF_IMAGE_MAX_BYTES, createExactAgentCheckpointDiffImageResult } from '@/lib/automation/agent/agentCheckpointDiffImage';
@@ -4561,6 +4562,32 @@ export function CanvasView() {
     [],
   );
 
+  /**
+   * Color Range is deliberately computed on the Canvas side: a provider picks
+   * only a human-established source token, while this callback reads, uses,
+   * and drops the private composite before returning a Selection.
+   */
+  const computeAgentColorRangeSelection = useCallback(async (request: AgentColorRangeSelectionV1, options: Readonly<{ expectedDocument: EditorDocument; expectedRevision: number }>): Promise<Selection | null> => {
+    const compositor = compositorRef.current;
+    const before = useEditorStore.getState();
+    const document = before.document;
+    if (!compositor || !document || document !== options.expectedDocument || document.revision !== options.expectedRevision) return null;
+    const humanColor = request.reference === 'foreground'
+      ? before.foregroundColor
+      : request.reference === 'background'
+        ? before.backgroundColor
+        : before.lastPickedColor?.hex ?? null;
+    if (!humanColor) return null;
+    try {
+      const pixels = compositor.readCompositePixelsSrgb(document);
+      const selection = computeAgentColorRangeSelectionV1(pixels, request, humanColor);
+      // The readback is valid only for the precise document/revision it began
+      // with. A tab switch or ABA replacement refuses rather than applying it.
+      const current = useEditorStore.getState().document;
+      return current === document && current.revision === options.expectedRevision ? selection : null;
+    } catch { return null; }
+  }, []);
+
   const inspectImage = useCallback(
     async ({ documentId, expectedDocument, expectedRevision, metrics, scope, rect }: AgentImageInspectionRequest) => {
       const compositor = compositorRef.current;
@@ -6634,6 +6661,7 @@ export function CanvasView() {
       discardPreparedExport,
       placeDocumentCompositeCopy,
       snapshotComposite,
+      computeAgentColorRangeSelection,
       inspectImage,
       checkpointDiff,
       checkpointDiffImage,

@@ -16,6 +16,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Added
 
+- **Agent Color Range selection** — Agent Run can create a Color Range selection from only the foreground, background, or most recently human-picked color. The browser computes against the local composite; no pixels, sample counts, coordinates, or provider-authored colors cross the automation boundary.
+
 - **Quick Mask** (Select ▸ Toggle Quick Mask, `Shift+Q`) — paint the selection as an image,
   GIMP-style. The unselected area tints red at 50% (feather reads as a soft ramp) while Brush,
   Pencil, and Eraser edit the selection mask itself — white selects, black deselects, grays

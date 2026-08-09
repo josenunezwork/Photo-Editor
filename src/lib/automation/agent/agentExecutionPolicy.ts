@@ -19,6 +19,7 @@ import { parseAgentImageInspectionRequestV1, parseAgentRectInspectionRequestV2 }
 import { parseAgentLayerTransformV1, type AgentLayerTransformV1 } from './agentLayerTransform';
 import { parseAgentRasterTransformV1, type AgentRasterTransformV1 } from './agentRasterTransform';
 import { getOpDefinition } from '@/engine/ops/registry';
+import { useEditorStore } from '@/state/editorStore';
 import { LAYER_STYLE_PRESETS } from '@/engine/layerStylePresets';
 import { parseAgentManageEffectV1, type AgentManageEffectV1 } from './agentEffect';
 import { parseAgentManageSelectionV1, type AgentManageSelectionV1 } from './agentSelection';
@@ -1145,8 +1146,14 @@ function goalExplicitlyAllowsSelection(goal: unknown, selection: AgentManageSele
   const verbs: Record<AgentManageSelectionV1['operation'], readonly string[]> = {
     'select-all': ['select'], clear: ['clear', 'deselect'], invert: ['invert'], feather: ['feather'], grow: ['grow'], shrink: ['shrink'], border: ['border'],
     'load-saved-selection': ['load', 'restore'],
+    'color-range': ['select', 'color range'],
   };
   if (!hasDirectCommandClause(normalized, verbs[selection.operation])) return false;
+  if (selection.operation === 'color-range') {
+    const source = selection.reference === 'last-picked' ? 'last picked' : selection.reference ?? '';
+    return new RegExp(`\\b(?:color|colour)\\s+range\\b${SELECTION_CLAUSE_WINDOW}\\b${phrasePattern(source)}\\b`, 'u').test(normalized)
+      && new RegExp(`\\b${numericLiteralPattern(selection.threshold ?? -1) ?? '-1'}\\b`, 'u').test(normalized);
+  }
   // The person must name the slot. The model never discovers which slots hold
   // anything — it can only repeat an ordinal the goal already contains — and an
   // unrequested invert or combine mode is an invented parameter, not a choice.
@@ -1297,7 +1304,8 @@ export function classifyAgentExecutionCall(value: unknown, options: AgentExecuti
     if (fence) return fence;
     // Loading a parked selection needs no live selection to refine; every other
     // refinement operates on one.
-    if (selection.operation !== 'select-all' && selection.operation !== 'clear'
+    if (selection.operation === 'color-range' && selection.reference === 'last-picked' && !useEditorStore.getState().lastPickedColor) return result('capability-gap', 'selection_target_unavailable', call);
+    if (selection.operation !== 'select-all' && selection.operation !== 'clear' && selection.operation !== 'color-range'
       && selection.operation !== 'load-saved-selection' && !options.status.selection?.active) {
       return result('capability-gap', 'selection_target_unavailable', call);
     }
