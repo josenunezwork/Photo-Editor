@@ -22,6 +22,8 @@ import type { AgentCheckpointDiffImageResultV1 } from './agentCheckpointDiffImag
 import type { AgentCheckpointDiffResultV1 } from './agentObservationContractV2';
 import type { AgentLayerBindingV1 } from './agentDocumentGraph';
 import type { AgentRasterTransformV1 } from './agentRasterTransform';
+import type { AgentColorRangeSelectionV1 } from './agentColorRangeSelection';
+import type { Selection } from '@/model/Selection';
 import type { AutomationPhotoActionMethod } from '../recipe/recipes';
 
 export type ExportScope = 'active-layer' | 'document' | 'selection';
@@ -226,6 +228,8 @@ export interface AutomationCanvasActions extends Partial<AutomationPhotoActionPo
   withTransientImageDocument?: <T>(file: File, callback: (lease: AutomationTransientDocumentLease) => Promise<T>, options?: { isolateDocument?: boolean }) => Promise<T>;
   snapshotComposite: (request?: CompositeSnapshotRequest) => Promise<CompositeSnapshot | null>;
   inspectImage: (request: AgentImageInspectionRequest) => Promise<AgentImageInspectionV1 | null>;
+  /** Computes a color-range selection locally; it never returns raw pixels or sampling metadata. */
+  computeAgentColorRangeSelection: (request: AgentColorRangeSelectionV1, options: Readonly<{ expectedDocument: Document; expectedRevision: number }>) => Promise<Selection | null>;
   checkpointDiff: (request: AgentCheckpointDiffRequest) => Promise<AgentCheckpointDiffResultV1 | null>;
   /** Browser-local visual checkpoint diff: bounded mask/heatmap PNG data URLs, never raw samples. */
   checkpointDiffImage: (request: AgentCheckpointDiffImageRequest) => Promise<AgentCheckpointDiffImageResultV1 | null>;

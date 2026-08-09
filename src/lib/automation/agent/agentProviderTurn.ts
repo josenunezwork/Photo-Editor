@@ -168,6 +168,9 @@ const AGENT_PROVIDER_PHOTO_ACTION_IDS: readonly string[] = AGENT_PROVIDER_SAFE_P
 const AGENT_PROVIDER_PHOTO_ACTION_SCHEMA = {
   additionalProperties: false,
   properties: {
+    combine: { enum: AGENT_SELECTION_COMBINE_MODES_V1, type: 'string' },
+    criterion: { enum: ['composite', 'red', 'green', 'blue', 'alpha', 'hue', 'saturation', 'value'], type: 'string' },
+    feather: { maximum: 256, minimum: 0, type: 'integer' },
     action: { enum: AGENT_PROVIDER_PHOTO_ACTION_IDS, type: 'string' },
   },
   required: ['action'],
@@ -346,7 +349,9 @@ const AGENT_MANAGE_SELECTION_SCHEMA = {
     mode: { enum: AGENT_SELECTION_COMBINE_MODES_V1, type: 'string' },
     operation: { enum: AGENT_SELECTION_OPERATIONS_V1, type: 'string' },
     radius: { maximum: 512, minimum: 1, type: 'integer' },
+    reference: { enum: ['foreground', 'background', 'last-picked'], type: 'string' },
     slot: { maximum: AGENT_SAVED_SELECTION_MAX_SLOT_V1, minimum: AGENT_SAVED_SELECTION_MIN_SLOT_V1, type: 'integer' },
+    threshold: { maximum: 255, minimum: 0, type: 'integer' },
   },
   required: ['operation'],
   type: 'object',
@@ -534,7 +539,7 @@ export function agentProviderTurnToolDefinitionsV1(): readonly OpenAiAutomationF
     tool('gimpshop.apply_portable_look', 'Propose one closed portable look on a current opaque layer handle. Custom presets are unavailable.', AGENT_PORTABLE_LOOK_SCHEMA),
     tool('gimpshop.add_text_layer', 'Propose one explicit bounded text layer. Placement is deterministic local behavior; never send coordinates. Include every requested supported style. Use legacy bold or numeric fontWeight, never both. Content with curly or ASCII double quotes is unavailable in Agent V1; use needs-user-input rather than escaping or inventing it. Color must be canonical #RRGGBB, using only the documented closed named-color mapping for an exact user request; unsupported colors or non-default placement require needs-user-input.', AGENT_ADD_TEXT_LAYER_SCHEMA),
     tool('gimpshop.manage_effect', 'Propose one scalar-safe non-destructive effect action. Use only an explicit requested operation and parameter; layer targets and effect indexes use current opaque handles only. For toggle, enabled is required and is the desired state, never a blind inversion. No pixels, masks, spatial regions, seeds, or local IDs.', AGENT_MANAGE_EFFECT_SCHEMA),
-    tool('gimpshop.manage_selection', 'Propose whole-document non-spatial selection algebra, or re-apply a selection the local user already saved, addressed by ordinal slot only. It never accepts coordinates, regions, colors, pixels, or masks, and never reveals a saved selection.', AGENT_MANAGE_SELECTION_SCHEMA),
+    tool('gimpshop.manage_selection', 'Propose whole-document selection algebra, re-apply a selection the local user already saved by ordinal slot, or make Color Range from foreground, background, or last-picked. Color Range selects only which human-established source to use; it never accepts a color value, coordinate, region, pixel, or mask.', AGENT_MANAGE_SELECTION_SCHEMA),
     tool('gimpshop.manage_layer_stack', 'Propose one reversible layer metadata, sibling move, group, or built-in style-preset action using a current opaque handle. It never edits pixels, files, or mask content.', AGENT_MANAGE_LAYER_STACK_SCHEMA),
     tool(TERMINAL_TOOL_NAMES.agentReview, 'Request either a fresh local visual check or explicit local human review for a sensitive or ambiguous region. This is a proposal and never selects a region or treatment.', { additionalProperties: false, properties: { reasonCode: { enum: ['verify-preview', 'verify-result', 'inspect-state', 'sensitive-location', 'ambiguous-region', 'human-choice-required'], type: 'string' }, reviewType: { enum: ['visual-check', 'local-region-review'], type: 'string' } }, required: ['reviewType', 'reasonCode'], type: 'object' }),
     tool(TERMINAL_TOOL_NAMES.finish, 'Finish this agent run without further action.', { additionalProperties: false, properties: { outcomeCode: { enum: ['completed', 'no-safe-action', 'needs-user-input', 'budget-exhausted'], type: 'string' } }, required: ['outcomeCode'], type: 'object' }),
