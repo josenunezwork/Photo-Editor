@@ -94,6 +94,11 @@ import {
   type AgentTurnStreamStageV1,
 } from "@/lib/automation/agent/agentRunProtocol";
 import {
+  agentRunContinuationOutcomeFromStatusV1,
+  buildAgentRunContinuationSeedV1,
+  type AgentRunContinuationSeedV1,
+} from "@/lib/automation/agent/agentRunContinuation";
+import {
   AGENT_RUN_OPERATIONAL_BUDGET,
   waitForAgentRunDispatchSlot,
 } from "@/lib/automation/agent/agentRunBudget";
@@ -265,6 +270,7 @@ import {
   GoalComposer,
   GoalComposerHelpers,
 } from "./runWorkspace/GoalComposer";
+import { RunContinuationCard } from "./runWorkspace/RunContinuationCard";
 // IMP15 lane I
 import { StepExplanationCard } from "./runWorkspace/StepExplanationCard";
 // IMP15 lane A — whole-run rollback (human gesture only).
@@ -427,6 +433,8 @@ export function AgentRunWorkspace({
   const [candidateGenerating, setCandidateGenerating] = useState(false);
   const [checkpointStatus, setCheckpointStatus] = useState<string | null>(null);
   const [stage, setStage] = useState<AgentRunStage>("idle");
+  const [continuationSeed, setContinuationSeed] =
+    useState<AgentRunContinuationSeedV1 | null>(null);
   const [statusCode, setStatusCode] = useState("checking-companion");
   const [timeline, setTimeline] = useState<readonly TimelineEntry[]>([]);
   const [turns, setTurns] = useState(0);
@@ -3932,6 +3940,15 @@ export function AgentRunWorkspace({
     statusCode !== "local-region-review-required" &&
     executionOwner === null &&
     !controllerRef.current;
+  const availableContinuationSeed = useMemo(() => {
+    const outcomeCode = agentRunContinuationOutcomeFromStatusV1(statusCode);
+    if (stage !== "finished" || !outcomeCode) return null;
+    return buildAgentRunContinuationSeedV1({
+      goal,
+      journal: fullRawJournal,
+      outcomeCode,
+    });
+  }, [fullRawJournal, goal, stage, statusCode]);
   const updateGoal = (nextGoal: string) => {
     invalidatePreviewAuthority();
     readResultsRef.current = Object.freeze([]);
@@ -3970,6 +3987,13 @@ export function AgentRunWorkspace({
     selectRectReviewProposalRef.current = null;
     selectRectReviewLiveRef.current = null;
     setGoal(nextGoal);
+  };
+  const startContinuation = () => {
+    if (!availableContinuationSeed) return;
+    // This must remain the workspace's ordinary goal-edit path: it revokes
+    // the prior preview and consent before clearing the prior run identity.
+    setContinuationSeed(availableContinuationSeed);
+    updateGoal(availableContinuationSeed.goal);
   };
   const prepareReason = milestoneReviewBlocking
     ? "Keep or undo each deferred edit in the milestone review before starting a new run."
@@ -5774,6 +5798,8 @@ export function AgentRunWorkspace({
                 : undefined
             }
             onChange={updateGoal}
+            continuationSeed={continuationSeed}
+            onDismissContinuationSeed={() => setContinuationSeed(null)}
             onSubmit={() => {
               if (rendererRecoveryRequired) prepareFromButton();
               else void run();
@@ -5817,6 +5843,12 @@ export function AgentRunWorkspace({
             >
               {checkpointStatus}
             </p>
+          ) : null}
+          {availableContinuationSeed ? (
+            <RunContinuationCard
+              onContinue={startContinuation}
+              seed={availableContinuationSeed}
+            />
           ) : null}
           {/* IMP15 lane D — burndown HUD replaces the plain meter row. */}
           {budgetMeterVisible && telemetryLive ? (
