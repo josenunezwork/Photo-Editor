@@ -51,6 +51,7 @@ import {
 } from './agentCapabilityCatalog';
 import { AGENT_EFFECT_OPS_V1 } from './agentEffect';
 import { AGENT_LAYER_STACK_ACTIONS_V1 } from './agentLayerStack';
+import { AGENT_LAYER_MASK_OPERATIONS_V1 } from './agentLayerMask';
 import {
   isAllowlistableOperationClassV1,
   parseAgentOperationClassV1,
@@ -243,6 +244,7 @@ export const AGENT_STEP_TOOL_COPY_V1: Readonly<Record<AgentToolNameV1, string>> 
   'gimpshop.manage_effect': 'Add, tune, disable, or remove one non-destructive effect.',
   'gimpshop.manage_selection': 'Change the document selection.',
   'gimpshop.manage_layer_stack': 'Rename or reorganize the layer stack, groups, or locks.',
+  'gimpshop.manage_layer_mask': 'Add or set the enabled state of the active layer mask.',
   'gimpshop.request_export': 'Request human review of one bounded local export.',
   'gimpshop.transform_raster_layer': 'Flip the active raster layer.',
 });
@@ -272,6 +274,7 @@ export const AGENT_STEP_TOOL_CLASS_V1: Readonly<
   'gimpshop.manage_effect': 'non-destructive-effects',
   'gimpshop.manage_selection': 'selection-algebra',
   'gimpshop.manage_layer_stack': 'layer-stack',
+  'gimpshop.manage_layer_mask': 'layer-mask-authoring',
   'gimpshop.request_export': null,
   'gimpshop.transform_raster_layer': 'raster-layer-flip',
 });
@@ -411,6 +414,7 @@ function operationLabelFor(tool: AgentToolNameV1, args: Record<string, unknown>)
       ownDataValue(args, 'action'),
     );
   }
+  if (tool === 'gimpshop.manage_layer_mask') return catalogLabel(AGENT_LAYER_MASK_OPERATIONS_V1, AGENT_LAYER_MASK_OPERATIONS_V1.map((operation) => operation.replace(/-/gu, ' ')), ownDataValue(args, 'operation'));
   if (tool === 'gimpshop.apply_portable_look') {
     return catalogLabel(
       AI_TREATMENT_PORTABLE_LOOK_IDS,

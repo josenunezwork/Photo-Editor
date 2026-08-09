@@ -22,6 +22,7 @@ import { AGENT_ADJUSTMENT_OPS_V1 } from './agentAdjustment';
 import { AGENT_EFFECT_OPS_V1, parseAgentManageEffectV1 } from './agentEffect';
 import { AGENT_LAYER_TRANSFORM_OPERATIONS_V1 } from './agentLayerTransform';
 import { AGENT_LAYER_STACK_ACTIONS_V1, AGENT_LAYER_STACK_STYLE_PRESET_IDS_V1 } from './agentLayerStack';
+import { AGENT_LAYER_MASK_OPERATIONS_V1 } from './agentLayerMask';
 import { AGENT_RECIPE_ACTION_LIMITS_V1, AGENT_TEXT_FONT_FAMILIES_V1 } from './agentRecipeActions';
 import { AGENT_RASTER_TRANSFORM_OPERATIONS_V1, AGENT_RASTER_TRANSFORM_TOOL_V1 } from './agentRasterTransform';
 import { AGENT_SAVED_SELECTION_MAX_SLOT_V1, AGENT_SAVED_SELECTION_MIN_SLOT_V1, AGENT_SELECTION_COMBINE_MODES_V1, AGENT_SELECTION_OPERATIONS_V1 } from './agentSelection';
@@ -357,6 +358,7 @@ const AGENT_MANAGE_SELECTION_SCHEMA = {
   required: ['operation'],
   type: 'object',
 } as const;
+const AGENT_MANAGE_LAYER_MASK_SCHEMA = { additionalProperties: false, properties: { operation: { enum: AGENT_LAYER_MASK_OPERATIONS_V1, type: 'string' }, enabled: { type: 'boolean' } }, required: ['operation'], type: 'object' };
 const AGENT_MANAGE_LAYER_STACK_SCHEMA = {
   additionalProperties: false,
   properties: {
@@ -547,6 +549,7 @@ export function agentProviderTurnToolDefinitionsV1(): readonly OpenAiAutomationF
     tool('gimpshop.manage_effect', 'Propose one scalar-safe non-destructive effect action. Use only an explicit requested operation and parameter; layer targets and effect indexes use current opaque handles only. For toggle, enabled is required and is the desired state, never a blind inversion. No pixels, masks, spatial regions, seeds, or local IDs.', AGENT_MANAGE_EFFECT_SCHEMA),
     tool('gimpshop.manage_selection', 'Propose whole-document selection algebra, re-apply a selection the local user already saved by ordinal slot, or make Color Range from foreground, background, or last-picked. Color Range selects only which human-established source to use; it never accepts a color value, coordinate, region, pixel, or mask.', AGENT_MANAGE_SELECTION_SCHEMA),
     tool('gimpshop.manage_layer_stack', 'Propose one reversible layer metadata, sibling move, group, or built-in style-preset action using a current opaque handle. It never edits pixels, files, or mask content.', AGENT_MANAGE_LAYER_STACK_SCHEMA),
+    tool('gimpshop.manage_layer_mask', 'Propose one reversible white, black, or selection-shaped mask for the active layer, or set an existing mask enabled state. It never applies or deletes a mask.', AGENT_MANAGE_LAYER_MASK_SCHEMA),
     tool('gimpshop.request_export', 'Propose one bounded local raster export declaration for human review. This cannot encode, mint authority, request a browser download, choose a destination, or prove disk persistence.', AGENT_EXPORT_REQUEST_SCHEMA),
     tool(TERMINAL_TOOL_NAMES.agentReview, 'Request either a fresh local visual check or explicit local human review for a sensitive or ambiguous region. This is a proposal and never selects a region or treatment.', { additionalProperties: false, properties: { reasonCode: { enum: ['verify-preview', 'verify-result', 'inspect-state', 'sensitive-location', 'ambiguous-region', 'human-choice-required'], type: 'string' }, reviewType: { enum: ['visual-check', 'local-region-review'], type: 'string' } }, required: ['reviewType', 'reasonCode'], type: 'object' }),
     tool(TERMINAL_TOOL_NAMES.finish, 'Finish this agent run without further action.', { additionalProperties: false, properties: { outcomeCode: { enum: ['completed', 'no-safe-action', 'needs-user-input', 'budget-exhausted'], type: 'string' } }, required: ['outcomeCode'], type: 'object' }),
@@ -607,6 +610,7 @@ const AGENT_PROVIDER_GOAL_FAMILIES_V1: readonly AgentProviderGoalFamilyV1[] = [
   goalFamily('gimpshop.inspect_rect', ['inspect rectangle', 'inspect rect', 'measure rectangle', 'measure rect', 'rect inspection']),
   goalFamily('gimpshop.select_rect', ['select rectangle', 'select rect', 'propose rectangle', 'mark rectangle']),
   goalFamily('gimpshop.manage_layer_stack', [...AGENT_LAYER_STACK_ACTIONS_V1, ...AGENT_LAYER_STACK_ACTION_LABELS_V1, ...AGENT_LAYER_STACK_STYLE_PRESET_IDS_V1, ...AGENT_LAYER_STYLE_PRESET_LABELS_V1, 'lock', 'unlock', 'color label', 'clipping', 'clip active layer to below', 'unclip active layer from below', 'grouping', 'style preset', 'enable the active layer mask', 'disable the active layer mask', 'enable layer mask', 'disable layer mask', 'adjustment scope', 'backdrop', 'clipping base']),
+  goalFamily('gimpshop.manage_layer_mask', [...AGENT_LAYER_MASK_OPERATIONS_V1, 'add white mask', 'add black mask', 'add mask from selection', 'enable layer mask', 'disable layer mask']),
   goalFamily('gimpshop.request_export', ['export', 'download', 'save as image', 'final image']),
 ];
 
