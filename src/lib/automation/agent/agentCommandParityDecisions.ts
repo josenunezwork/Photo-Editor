@@ -58,6 +58,7 @@ import type { AgentAdjustmentOpV1 } from './agentAdjustment';
 import { AGENT_PROVIDER_SAFE_PHOTO_ACTION_IDS_V1, type AgentCapabilityAvailability } from './agentCapabilityCatalog';
 import { AGENT_EFFECT_OPS_V1, type AgentEffectOpV1 } from './agentEffect';
 import { AGENT_LAYER_STACK_ACTIONS_V1, type AgentLayerStackActionIdV1 } from './agentLayerStack';
+import { AGENT_LAYER_MASK_OPERATIONS_V1, type AgentLayerMaskOperationV1 } from './agentLayerMask';
 import { AGENT_LAYER_TRANSFORM_OPERATIONS_V1, type AgentLayerTransformOperationIdV1 } from './agentLayerTransform';
 import { AGENT_RASTER_TRANSFORM_OPERATIONS_V1, type AgentRasterTransformOperationV1 } from './agentRasterTransform';
 import { AGENT_SELECTION_OPERATIONS_V1, type AgentSelectionOperationV1 } from './agentSelection';
@@ -88,6 +89,7 @@ export interface AgentCommandParityDecisionV1 {
  */
 export const AGENT_REACHABILITY_SURFACES_V1 = Object.freeze([
   'manage-effect', 'add-adjustment', 'manage-selection', 'manage-layer-stack',
+  'manage-layer-mask',
   'transform-layer', 'transform-raster-layer', 'resize-canvas', 'apply-portable-look',
   'add-text-layer', 'apply-recipe-photo-action', 'set-layer-properties', 'inspect',
 ] as const);
@@ -105,6 +107,7 @@ export type AgentCommandReachabilityRowV1 =
   | Readonly<{ surface: 'add-adjustment'; op: AgentAdjustmentOpV1 }>
   | Readonly<{ surface: 'manage-selection'; op: AgentSelectionOperationV1 }>
   | Readonly<{ surface: 'manage-layer-stack'; op: AgentLayerStackActionIdV1 }>
+  | Readonly<{ surface: 'manage-layer-mask'; op: AgentLayerMaskOperationV1 }>
   | Readonly<{ surface: 'transform-layer'; op: AgentLayerTransformOperationIdV1 }>
   | Readonly<{ surface: 'transform-raster-layer'; op: AgentRasterTransformOperationV1 }>
   | Readonly<{ surface: 'resize-canvas'; op: 'resize-canvas' }>
@@ -133,6 +136,7 @@ export const AGENT_UNUSED_REACHABILITY_SURFACES_V1: Readonly<Record<string, stri
  * member to be claimed by a reachability row or excused here.
  */
 export const AGENT_OPS_WITHOUT_MENU_COMMANDS_V1: Readonly<Record<string, string>> = Object.freeze({
+  'manage-layer-mask:set-mask-enabled': 'editor.layer.toggle-layer-mask is already claimed by the pre-existing manage-layer-stack explicit-state operation; a second row would be duplicate, not new reachability.',
   'manage-layer-stack:set-adjustment-scope': 'Adjustment-scope items render only while an adjustment layer is active, so no row exists on the pinned default surface.',
   'transform-layer:set-position': 'Absolute layer coordinates have no menu command; the editor offers align, center, fit, fill, and snap instead.',
 });
@@ -149,6 +153,7 @@ export const AGENT_PARITY_REGISTRY_CLOSURE_V1: readonly Readonly<{
   Object.freeze({ surface: 'manage-effect' as const, registry: 'AGENT_EFFECT_OPS_V1', members: AGENT_EFFECT_OPS_V1 }),
   Object.freeze({ surface: 'manage-selection' as const, registry: 'AGENT_SELECTION_OPERATIONS_V1', members: AGENT_SELECTION_OPERATIONS_V1 }),
   Object.freeze({ surface: 'manage-layer-stack' as const, registry: 'AGENT_LAYER_STACK_ACTIONS_V1', members: AGENT_LAYER_STACK_ACTIONS_V1 }),
+  Object.freeze({ surface: 'manage-layer-mask' as const, registry: 'AGENT_LAYER_MASK_OPERATIONS_V1', members: AGENT_LAYER_MASK_OPERATIONS_V1 }),
   Object.freeze({ surface: 'transform-layer' as const, registry: 'AGENT_LAYER_TRANSFORM_OPERATIONS_V1', members: AGENT_LAYER_TRANSFORM_OPERATIONS_V1 }),
   Object.freeze({ surface: 'transform-raster-layer' as const, registry: 'AGENT_RASTER_TRANSFORM_OPERATIONS_V1', members: AGENT_RASTER_TRANSFORM_OPERATIONS_V1 }),
   Object.freeze({ surface: 'apply-recipe-photo-action' as const, registry: 'AGENT_PROVIDER_SAFE_PHOTO_ACTION_IDS_V1', members: AGENT_PROVIDER_SAFE_PHOTO_ACTION_IDS_V1 }),
@@ -232,7 +237,10 @@ export const AGENT_COMMAND_REACHABILITY_V1: Readonly<Record<string, AgentCommand
   "editor.image.total-variation-denoise": { surface: "apply-recipe-photo-action", op: "total-variation-denoise" },
   "editor.image.tritone": { surface: "manage-effect", op: "tritone" },
   "editor.image.vibrance": { surface: "manage-effect", op: "vibrance" },
+  "editor.layer.add-black-layer-mask": { surface: "manage-layer-mask", op: "add-black-mask" },
+  "editor.layer.add-mask-from-selection": { surface: "manage-layer-mask", op: "add-mask-from-selection" },
   "editor.layer.add-text-layer": { surface: "add-text-layer", op: "add-text-layer" },
+  "editor.layer.add-white-layer-mask": { surface: "manage-layer-mask", op: "add-white-mask" },
   "editor.layer.align-layer-bottom": { surface: "transform-layer", op: "align" },
   "editor.layer.align-layer-horizontal-center": { surface: "transform-layer", op: "align" },
   "editor.layer.align-layer-left": { surface: "transform-layer", op: "align" },
@@ -470,12 +478,12 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   "editor.image.total-variation-denoise": { tier: "agent-run", rationale: "Provider-safe photo action total-variation-denoise, reachable through apply_recipe." },
   "editor.image.tritone": { tier: "agent-run", rationale: "Scalar effect op tritone, reachable through manage_effect." },
   "editor.image.vibrance": { tier: "agent-run", rationale: "Scalar effect op vibrance, reachable through manage_effect." },
-  "editor.layer.add-black-layer-mask": { tier: "manual-only", rationale: "Mask creation; masks-and-merge is manual-only because it changes pixel ownership." },
+  "editor.layer.add-black-layer-mask": { tier: "agent-run", rationale: "manage_layer_mask add-black-mask creates an undoable uniform mask." },
   "editor.layer.add-layer-bounds-to-selection": { tier: "reviewed-local", rationale: "Selection algebra from layer geometry; not one of the eight selection operations." },
-  "editor.layer.add-mask-from-selection": { tier: "manual-only", rationale: "Mask creation; masks-and-merge is manual-only because it changes pixel ownership." },
+  "editor.layer.add-mask-from-selection": { tier: "agent-run", rationale: "manage_layer_mask consumes only the existing local selection and creates an undoable mask." },
   "editor.layer.add-text-layer": { tier: "agent-run", rationale: "Reachable through the add_text_layer tool with reviewed typography arguments." },
   "editor.layer.add-text-to-selection": { tier: "reviewed-local", rationale: "Selection algebra from text geometry; requires an existing text layer." },
-  "editor.layer.add-white-layer-mask": { tier: "manual-only", rationale: "Mask creation; masks-and-merge is manual-only because it changes pixel ownership." },
+  "editor.layer.add-white-layer-mask": { tier: "agent-run", rationale: "manage_layer_mask add-white-mask creates an undoable uniform mask." },
   "editor.layer.align-layer-bottom": { tier: "agent-run", rationale: "transform_layer align with edge bottom against the canvas." },
   "editor.layer.align-layer-horizontal-center": { tier: "agent-run", rationale: "transform_layer align with edge horizontal-center against the canvas." },
   "editor.layer.align-layer-left": { tier: "agent-run", rationale: "transform_layer align with edge left against the canvas." },
