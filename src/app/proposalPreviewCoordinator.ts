@@ -32,7 +32,7 @@ import {
   type AgentEffectExecutionCodeV1,
   type AgentEffectExecutionResultV1,
 } from "@/lib/automation/agent/agentEffectExecution";
-import { parseAgentManageEffectV1, type AgentManageEffectV1 } from "@/lib/automation/agent/agentEffect";
+import { parseAgentManageEffectV1, type AgentEffectParamV1, type AgentManageEffectV1 } from "@/lib/automation/agent/agentEffect";
 import {
   executeAgentSetLayerPropertiesV1,
   type AgentLayerExecutionCode,
@@ -320,7 +320,7 @@ interface ScaledProposalDraft {
 }
 
 interface ScaledParamsDraft {
-  readonly params: Record<string, number | boolean | string>;
+  readonly params: Record<string, AgentEffectParamV1>;
   readonly hasScalable: boolean;
   readonly identity: boolean;
 }
@@ -335,10 +335,10 @@ function registryParamSpecs(op: AgentManageEffectV1["op"] | AgentAddAdjustmentV1
 /** Scales registry slider/angle params against their registry-default baseline. */
 function scaleRegistryParams(
   specs: RegistryParamSpecs,
-  source: Readonly<Record<string, number | boolean | string>>,
+  source: Readonly<Record<string, AgentEffectParamV1>>,
   scale: number,
 ): ScaledParamsDraft {
-  const params: Record<string, number | boolean | string> = {};
+  const params: Record<string, AgentEffectParamV1> = {};
   let hasScalable = false;
   let identity = true;
   for (const [key, value] of Object.entries(source)) {
@@ -365,7 +365,7 @@ function scaleManageEffectProposal(parsed: AgentManageEffectV1, scale: number, s
   if (parsed.action !== "add" && parsed.action !== "update") return null;
   let hasScalable = false;
   let identity = true;
-  let params: Record<string, number | boolean | string> | undefined;
+  let params: Record<string, AgentEffectParamV1> | undefined;
   if (parsed.params !== undefined) {
     const scaled = scaleRegistryParams(specs, parsed.params, scale);
     params = scaled.params;
