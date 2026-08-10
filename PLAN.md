@@ -6556,3 +6556,83 @@ halves — C's composite readback for Color Range and A's mask allocation throug
 bridge — are unreachable from any Node harness, and lane C said so in its own report. Playwright
 was not run. Both remain owner checklist items, alongside the IMP19 carry-overs (live-key
 cassette recording, workstream I) and the deliberately deferred stable saved-selection slots.
+
+## IMP21 — Agentic depth round: layer authoring, core photo ops, preset breadth, mutation economics, tool-surface integrity, keyless coverage (opened + landed 2026-08-10)  ✅
+
+**Trigger:** owner direction to keep improving the agent, scoped by measurement rather than
+guesswork. Three findings set the round. (1) **IMP20 gave the agent masks but nothing to mask** —
+the parity table said so in its own rationale: *"Stack authoring with no typed verb;
+manage_layer_stack creates groups only."* (2) The agent had **49 effect ops including a long tail
+of stylize filters but could not do levels, curves, color-balance, or hue-saturation** — the four
+most fundamental tonal/colour tools — excluded not by a safety judgment but by a scalar-only
+`defaultValue` filter in `agentEffect.ts`. (3) The editor ships **24 look presets and the agent
+carried 3**, for a portable-plan reason rather than a safety one.
+
+**A pre-round fix, and the reason lane E existed.** Scoping found a live defect in IMP20's
+flagship lane: `gimpshop.manage_layer_mask` was wired through the parser, execution policy,
+provider catalog, capability catalog, and parity table but was **missing from
+`proposalSideEffectV1`**, so mask proposals classified as `'none'` — consuming no mutation budget
+and never triggering the post-mutation visual-evidence requirement. All six gates and 7,949 tests
+were green over it; it was found by reading. Fixed on main (`495c966`) with a closed-surface guard
+pinning every tool's side effect, verified to fail without the fix. That made **two** IMP20
+defects of the identical shape — a lane wiring N of N+1 spots in a hand-maintained parallel list —
+and the round's common brief turned both into binding RULE 1 (mandatory scoped runs of
+`agentRunProtocol.test.ts` + `agentProviderTurn.test.ts` for any tool change) and RULE 2 (an
+explicit surface walk in every final message).
+
+**Lanes:** ✅ **A** layer authoring (`add-layer`, `add-adjustment-layer`; op ids validated against
+`AGENT_EFFECT_OPS_V1`, not `AdjustmentOpType` at large, so an op the agent may not apply as an
+effect cannot become applicable by wrapping it in a layer) · ✅ **B** core photo ops (bounded
+fixed-length numeric-array parameter encoding; **49 → 53 ops**, admitting levels, color-balance and
+hue-saturation, and **declining curves** by the spec's own condition — an unbounded spline is not a
+shape the provider may author) · ✅ **C** look-preset breadth (3 → **all 24**, pinned by a
+*derivation* `AI_TREATMENT_PORTABLE_LOOK_IDS === OP_PRESETS.map(p => p.id)` so a new preset is
+carried automatically or a test tells someone to decide) · ✅ **D** mutation economics (ADR 0020 +
+a regression pinning the measured costs; parity provably unchanged) · ✅ **E** tool-surface
+integrity (`agentToolSurface.ts`: one `Readonly<Record<AgentToolNameV1, …>>` carrying side effect,
+args parser, provider schema, step copy, capability class and policy branch) · ✅ **F** keyless
+agent coverage (local-planner canary with zero provider dispatches).
+
+**Execution:** six concurrent `codex exec` runs (gpt-5.6-terra, medium) in parallel worktrees
+`~/.gimpshop-worktrees/imp21-{a..f}`. Merge train **D → F → A → B → C → E**, with **E last by
+design** — it restructures the shared registries every other lane writes against, so merging it
+first would have left five lanes editing a structure that no longer existed. Owner chose
+gates-only per lane again, with the suite at the end.
+
+**Final state: 615/615 test files, 7,963 passing / 2 skipped, 0 failures; six gates green; build
+green; bundle entry 295.41 / boot 493.87 / total 1032.12 kB gzip** against budgets 340 / 520 /
+1050. **Parity 408 · 139 → 170 agent-run · 159 reviewed-local · 79 manual-only** — across IMP20 and
+IMP21 the agent went from 139 to 170 reachable commands.
+
+**Two merges needed judgment, both cross-lane and both invisible to any single lane.** (1) Lanes A
+and B *together* made `editor.layer.new-levels-adjustment-layer` reachable though neither did
+alone; A had excused the op with "both remain outside the scalar-safe effect vocabulary," true at
+its branch point and false once B admitted `levels`. Resolved by promoting the command, adding the
+reachability row, removing the now-false excusal, and rewriting the curves rationale to record B's
+declination. (2) The capability catalog hit IMP20's exact stale-copy pattern again — B and C each
+carried the other's line unmodified, so blind keep-both would have reverted one.
+
+**The end-of-round suite found 3 failures, and one was not a stale literal.** Lane C's widening
+made `clarity-pop` a legitimately carried look, so a fixture previously refused *by id* is now
+refused by the *snapshot vs. audited policy* check — the guard held by a stronger mechanism. But
+that fixture had been carrying **the only end-to-end proof that an unsupported look id is
+refused**, and the widening silently removed it. The checkpoint restored it with a
+`not-a-portable-look` case rejected before preflight, rather than merely updating the message.
+This is the second round running in which the only real finding came from reading a failure
+instead of bulk-updating it.
+
+**Lane E's guarantee was verified, not accepted.** Deleting a tool's entry from
+`AGENT_TOOL_SURFACE_V1` now fails the build with `TS2741`. IMP20's Lane A defect class is
+structurally impossible going forward; the Lane C class (a parameter landing on the wrong tool's
+schema) remains test-detected rather than compile-prevented.
+
+**Tooling:** `~/.claude/bin/codex-handoff.sh` gained **`-o DIR`**, writing a predictable
+`<name>.last-message.md` plus a `<name>.receipt` carrying `exit`, `branch`, `commits_since_base`,
+`dirty_files` and **`produced_work=yes|NO`**. This exists because an IMP20 lane exited 0 with a
+thoughtful final message and zero commits; "finished" and "did work" are different questions and
+the receipt answers both without scraping stdout.
+
+**Not verified, explicitly:** nothing in this round has been exercised in a browser, and
+Playwright was not run. Curves remains outside the agent vocabulary by deliberate declination.
+The IMP19 carry-overs stand: live-key cassette recording and workstream I — though lane F's
+keyless canary is the first real step toward unblocking the latter without a credential.
