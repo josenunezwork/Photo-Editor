@@ -16,6 +16,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Added
 
+- **Agent layer authoring** — Agent Run can add an empty raster layer with a bounded name or a supported non-destructive adjustment layer. Both actions use native history, byte admission, and fresh visual review; curve and levels adjustment layers remain unavailable to Agent Run.
 - **Agent Run continuation** — terminal budget-exhausted and needs-user-input runs can pre-fill an editable goal for a completely new run, alongside a bounded local summary of closed journal codes. Continuing never extends a budget or carries forward a run id, journal, receipt, checkpoint ledger, exact preview, or consent: the new run starts with its full existing budget and requires fresh preview review and consent.
 - **Agent Color Range selection** — Agent Run can create a Color Range selection from only the foreground, background, or most recently human-picked color. The browser computes against the local composite; no pixels, sample counts, coordinates, or provider-authored colors cross the automation boundary.
 - **Agent-requested export review** — Agent Run may request one bounded local raster export for review. A person still approves encoding and separately requests the browser download; the agent never receives export authority or a destination, and a browser request does not prove disk persistence.
