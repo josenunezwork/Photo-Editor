@@ -24,6 +24,7 @@ import {
   agentPlanProposalOperationV1,
   agentPlanStepMutatesV1,
   agentPlanStepOperationClassV1,
+  deriveAgentRunPlanBudgetV1,
   agentRunPlanBudgetFitV1,
   agentRunPlanIsLiveV1,
   agentRunPlanViewModelV1,
@@ -223,7 +224,7 @@ describe('agent run plan — closed parse', () => {
 
   it('bounds the step count without truncating', () => {
     expect(parseAgentRunPlanStepsV1([readStep])).toEqual({ ok: false, code: 'plan-too-short' });
-    const tooLong = [readStep, effectStep, propertiesStep, readStep, effectStep];
+    const tooLong = Array.from({ length: AGENT_PLAN_MAX_STEPS_V1 + 1 }, (_, index) => index % 2 === 0 ? readStep : effectStep);
     expect(tooLong.length).toBeGreaterThan(AGENT_PLAN_MAX_STEPS_V1);
     expect(parseAgentRunPlanStepsV1(tooLong)).toEqual({ ok: false, code: 'plan-too-long' });
     expect(AGENT_PLAN_MIN_STEPS_V1).toBe(2);
@@ -254,7 +255,7 @@ describe('agent run plan — closed parse', () => {
       [readStep, effectStep],
       [readStep, effectStep, propertiesStep, documentAdjustmentStep],
       [readStep],
-      [readStep, effectStep, propertiesStep, readStep, effectStep],
+      Array.from({ length: AGENT_PLAN_MAX_STEPS_V1 + 1 }, (_, index) => index % 2 === 0 ? readStep : effectStep),
       [{ targetKind: 'none', tool: 'gimpshop.not_a_tool' }, effectStep],
       [{ targetKind: 'layer-handle', tool: 'gimpshop.manage_effect' }, effectStep],
       [{ ...readStep, extra: 1 }, effectStep],
@@ -269,14 +270,16 @@ describe('agent run plan — closed parse', () => {
 });
 
 describe('agent run plan — budget arithmetic', () => {
-  it('charges one verify turn per mutation step and fits three mutations on a fresh run', () => {
+  it('derives plan-scoped caps from mutation count and validates against that derived budget', () => {
     const three = agentRunPlanBudgetFitV1([effectStep, propertiesStep, documentAdjustmentStep], freshBudget);
-    expect(three).toMatchObject({ fits: true, mutationSteps: 3, requiredTurns: 6, turnsRemaining: 7 });
+    expect(three).toMatchObject({ fits: true, mutationSteps: 3, requiredTurns: 6, turnsRemaining: 15 });
     const four = agentRunPlanBudgetFitV1(
       [effectStep, propertiesStep, documentAdjustmentStep, effectStep],
       freshBudget,
     );
-    expect(four).toMatchObject({ fits: false, mutationSteps: 4, requiredTurns: 8, turnsRemaining: 7 });
+    expect(four).toMatchObject({ fits: true, mutationSteps: 4, requiredTurns: 8, turnsRemaining: 15 });
+    expect(deriveAgentRunPlanBudgetV1([readStep, effectStep])).toEqual({ maxTurns: 6, maxMutations: 1, maxVisualObservations: 2 });
+    expect(deriveAgentRunPlanBudgetV1(Array.from({ length: 8 }, () => effectStep))).toEqual({ maxTurns: 16, maxMutations: 8, maxVisualObservations: 9 });
   });
 
   it('refuses when mutations, visual observations, or turns are already spent', () => {
@@ -420,10 +423,10 @@ describe('agent run plan — admission', () => {
       .toEqual({ ok: false, code: 'plan-step-policy-review-required' });
   });
 
-  it('refuses an over-budget plan and a scopeless plan', () => {
+  it('fits eight approved mutations against its derived budget and rejects malformed scope', () => {
     expect(admit({
-      steps: [effectStep, propertiesStep, documentAdjustmentStep, effectStep],
-    })).toEqual({ ok: false, code: 'plan-over-budget' });
+      steps: Array.from({ length: 8 }, () => effectStep),
+    }).ok).toBe(true);
     expect(admit({ documentId: '' })).toEqual({ ok: false, code: 'plan-malformed' });
     expect(admit({ runId: '' })).toEqual({ ok: false, code: 'plan-malformed' });
   });
