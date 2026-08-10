@@ -13,7 +13,7 @@
       "promptFingerprint": "6fe4879bec2ebe49",
       "requests": 1,
       "route": "ai-treatment",
-      "schemaFingerprint": "78492b7f7ad3408f",
+      "schemaFingerprint": "1dc68ca7db5390f1",
       "terminalRound": 1,
       "toolNamesByRound": [
         [
@@ -22,7 +22,7 @@
         ]
       ],
       "utf8RequestBytes": [
-        4514
+        4803
       ]
     },
     "ai-invalid-dto-valid": {
@@ -37,7 +37,7 @@
       "promptFingerprint": "6fe4879bec2ebe49",
       "requests": 2,
       "route": "ai-treatment",
-      "schemaFingerprint": "05a7d63d155a9a7c",
+      "schemaFingerprint": "2c3ac4bb6379fd60",
       "terminalRound": 2,
       "toolNamesByRound": [
         [
@@ -50,8 +50,8 @@
         ]
       ],
       "utf8RequestBytes": [
-        5525,
-        5525
+        5814,
+        5814
       ]
     },
     "ai-no-call-valid": {
@@ -66,7 +66,7 @@
       "promptFingerprint": "6fe4879bec2ebe49",
       "requests": 2,
       "route": "ai-treatment",
-      "schemaFingerprint": "05a7d63d155a9a7c",
+      "schemaFingerprint": "2c3ac4bb6379fd60",
       "terminalRound": 2,
       "toolNamesByRound": [
         [
@@ -79,8 +79,8 @@
         ]
       ],
       "utf8RequestBytes": [
-        3527,
-        4736
+        3816,
+        5025
       ]
     },
     "ai-no-call-invalid-third-not-consumed": {
@@ -95,7 +95,7 @@
       "promptFingerprint": "6fe4879bec2ebe49",
       "requests": 2,
       "route": "ai-treatment",
-      "schemaFingerprint": "05a7d63d155a9a7c",
+      "schemaFingerprint": "2c3ac4bb6379fd60",
       "terminalRound": null,
       "toolNamesByRound": [
         [
@@ -108,8 +108,8 @@
         ]
       ],
       "utf8RequestBytes": [
-        3522,
-        4755
+        3811,
+        5044
       ]
     },
     "project-valid": {
@@ -264,7 +264,7 @@
       "promptFingerprint": "6fe4879bec2ebe49",
       "requests": 1,
       "route": "ai-treatment",
-      "schemaFingerprint": "78492b7f7ad3408f",
+      "schemaFingerprint": "1dc68ca7db5390f1",
       "terminalRound": null,
       "toolNamesByRound": [
         [
@@ -273,7 +273,7 @@
         ]
       ],
       "utf8RequestBytes": [
-        3527
+        3816
       ]
     },
     "reject-nested-prose-with-empty-top-level": {
@@ -288,7 +288,7 @@
       "promptFingerprint": "6fe4879bec2ebe49",
       "requests": 1,
       "route": "ai-treatment",
-      "schemaFingerprint": "78492b7f7ad3408f",
+      "schemaFingerprint": "1dc68ca7db5390f1",
       "terminalRound": null,
       "toolNamesByRound": [
         [
@@ -297,7 +297,7 @@
         ]
       ],
       "utf8RequestBytes": [
-        3527
+        3816
       ]
     },
     "reject-multiple-calls": {
@@ -312,7 +312,7 @@
       "promptFingerprint": "6fe4879bec2ebe49",
       "requests": 1,
       "route": "ai-treatment",
-      "schemaFingerprint": "78492b7f7ad3408f",
+      "schemaFingerprint": "1dc68ca7db5390f1",
       "terminalRound": null,
       "toolNamesByRound": [
         [
@@ -321,7 +321,7 @@
         ]
       ],
       "utf8RequestBytes": [
-        3527
+        3816
       ]
     },
     "reject-unsafe-authority": {
@@ -360,7 +360,7 @@
       "promptFingerprint": "6fe4879bec2ebe49",
       "requests": 2,
       "route": "ai-treatment",
-      "schemaFingerprint": "05a7d63d155a9a7c",
+      "schemaFingerprint": "2c3ac4bb6379fd60",
       "terminalRound": null,
       "toolNamesByRound": [
         [
@@ -373,8 +373,8 @@
         ]
       ],
       "utf8RequestBytes": [
-        21097,
-        21097
+        21386,
+        21386
       ]
     }
   },

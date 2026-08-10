@@ -143,6 +143,26 @@ function editorStatus(id = 'doc-1', revision = 3): AutomationEditorStatus {
 }
 
 describe('planLocalTurn — machine order', () => {
+  it('emits an armed local Plan Mode proposal before its deterministic observe → act sequence', async () => {
+    const turn = await planLocalTurn(input({ planArmed: true }));
+    expect(turn.kind).toBe('turn');
+    if (turn.kind !== 'turn') return;
+    expect(turn.envelope.proposal).toEqual({
+      kind: 'plan-proposal',
+      steps: [
+        { tool: 'gimpshop.inspect_image', targetKind: 'document' },
+        { tool: 'gimpshop.add_adjustment', targetKind: 'active-layer' },
+      ],
+    });
+  });
+
+  it('does not emit a plan without the local arming gesture', async () => {
+    const turn = await planLocalTurn(input({ planArmed: false }));
+    expect(turn.kind).toBe('turn');
+    if (turn.kind !== 'turn') return;
+    expect(turn.envelope.proposal.kind).toBe('tool-call');
+  });
+
   it('observes first: proposes one bounded whole-image inspection before acting', async () => {
     const turn = await planLocalTurn(input());
     expect(turn.kind).toBe('turn');

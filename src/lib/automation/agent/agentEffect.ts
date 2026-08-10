@@ -1,8 +1,9 @@
-import { OP_DEFINITIONS, getOpDefinition, opUsesSeed, type ParamSpec } from '@/engine/ops/registry';
-import type { AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
+import { LEVELS_CHANNELS, OP_DEFINITIONS, getOpDefinition, opUsesSeed, type ParamSpec } from '@/engine/ops/registry';
+import type { AdjustmentOpType, AdjustmentParamValue, LevelsChannel, LevelsChannelState, LevelsMap } from '@/model/AdjustmentNode';
 
 export type AgentEffectActionV1 = 'add' | 'update' | 'remove' | 'toggle';
 export type AgentEffectTargetV1 = 'document' | 'layer';
+export type AgentEffectParamV1 = number | boolean | string | number[] | LevelsMap;
 export interface AgentEffectDocumentBindingV1 { readonly documentId: string; readonly revision: number; }
 export interface AgentManageEffectV1 {
   readonly action: AgentEffectActionV1;
@@ -10,7 +11,7 @@ export interface AgentManageEffectV1 {
   readonly layer?: string;
   readonly effectIndex?: number;
   readonly op: AgentEffectOpV1;
-  readonly params?: Readonly<Record<string, number | boolean | string>>;
+  readonly params?: Readonly<Record<string, AgentEffectParamV1>>;
   readonly opacityBps?: number;
   /** Required desired state for `toggle`; this is never an inversion command. */
   readonly enabled?: boolean;
@@ -22,11 +23,19 @@ const COLOR = /^#[0-9a-f]{6}$/;
 const MAX_PARAMS = 32;
 const SCALAR_KINDS = new Set<ParamSpec['kind']>(['slider', 'angle', 'choice', 'checkbox', 'color']);
 
+function fixedNumericArray(spec: ParamSpec): spec is Extract<ParamSpec, { kind: 'slider' | 'angle' }> {
+  return (spec.kind === 'slider' || spec.kind === 'angle')
+    && Array.isArray(spec.defaultValue) && spec.defaultValue.every((entry) => typeof entry === 'number');
+}
+function supportsParam(spec: ParamSpec): boolean {
+  return spec.name !== 'seed' && (SCALAR_KINDS.has(spec.kind)
+    ? !Array.isArray(spec.defaultValue) || fixedNumericArray(spec)
+    : spec.kind === 'levels');
+}
+
 /** Registry-derived, frozen public ops: complex maps and procedural hidden seeds stay local. */
 export const AGENT_EFFECT_OPS_V1 = Object.freeze(OP_DEFINITIONS
-  .filter((definition) => !opUsesSeed(definition)
-    && definition.params.every((spec) => SCALAR_KINDS.has(spec.kind) && spec.name !== 'seed'
-      && !Array.isArray(spec.defaultValue)))
+  .filter((definition) => !opUsesSeed(definition) && definition.params.every(supportsParam))
   .map((definition) => definition.type)) as readonly AdjustmentOpType[];
 export type AgentEffectOpV1 = typeof AGENT_EFFECT_OPS_V1[number];
 const SUPPORTED = new Set<string>(AGENT_EFFECT_OPS_V1);
@@ -54,19 +63,51 @@ function integer(value: unknown, min: number, max: number): number | null { retu
 function number(value: unknown, min: number, max: number): number | null { return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max ? value : null; }
 function freeze<T extends object>(value: T): Readonly<T> { return Object.freeze(Object.assign(Object.create(null), value)) as Readonly<T>; }
 
-function parseParams(op: AgentEffectOpV1, source: unknown, required: boolean): Readonly<Record<string, number | boolean | string>> | null {
+function denseDataArray(value: unknown, length: number): value is readonly unknown[] {
+  if (!Array.isArray(value) || value.length !== length || Object.getOwnPropertySymbols(value).length !== 0 || Object.keys(value).length !== length) return false;
+  for (let index = 0; index < length; index += 1) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
+    if (!descriptor || !descriptor.enumerable || !OWN.call(descriptor, 'value')) return false;
+  }
+  return true;
+}
+function parseNumericArray(raw: unknown, spec: Extract<ParamSpec, { kind: 'slider' | 'angle' }>): number[] | null {
+  if (!Array.isArray(spec.defaultValue) || !denseDataArray(raw, spec.defaultValue.length)) return null;
+  const parsed: number[] = [];
+  for (const entry of raw) { const next = number(entry, spec.min, spec.max); if (next === null) return null; parsed.push(next); }
+  return Object.freeze(parsed) as number[];
+}
+const LEVELS_FIELDS = ['lowInput', 'highInput', 'gamma', 'lowOutput', 'highOutput', 'clampInput', 'clampOutput'] as const;
+function parseLevelsChannel(raw: unknown): Readonly<LevelsChannelState> | null {
+  const channel = exact(raw, LEVELS_FIELDS, LEVELS_FIELDS.length, LEVELS_FIELDS.length);
+  if (!channel) return null;
+  const lowInput = number(value(channel, 'lowInput'), 0, 1); const highInput = number(value(channel, 'highInput'), 0, 1);
+  const gamma = number(value(channel, 'gamma'), 0.1, 10); const lowOutput = number(value(channel, 'lowOutput'), 0, 1); const highOutput = number(value(channel, 'highOutput'), 0, 1);
+  const clampInput = value(channel, 'clampInput'); const clampOutput = value(channel, 'clampOutput');
+  if (lowInput === null || highInput === null || gamma === null || lowOutput === null || highOutput === null || typeof clampInput !== 'boolean' || typeof clampOutput !== 'boolean') return null;
+  return Object.freeze({ lowInput, highInput, gamma, lowOutput, highOutput, clampInput, clampOutput });
+}
+function parseLevelsMap(raw: unknown): LevelsMap | null {
+  const map = exact(raw, LEVELS_CHANNELS, LEVELS_CHANNELS.length, LEVELS_CHANNELS.length);
+  if (!map) return null;
+  const output = Object.create(null) as LevelsMap;
+  for (const channel of LEVELS_CHANNELS) { const parsed = parseLevelsChannel(value(map, channel)); if (!parsed) return null; output[channel] = parsed; }
+  return Object.freeze(output) as LevelsMap;
+}
+function parseParams(op: AgentEffectOpV1, source: unknown, required: boolean): Readonly<Record<string, AgentEffectParamV1>> | null {
   const specs = getOpDefinition(op).params;
   const candidate = exact(source, specs.map((spec) => spec.name), required && specs.length > 0 ? 1 : 0, Math.min(MAX_PARAMS, specs.length));
   if (!candidate) return null;
-  const output: Record<string, number | boolean | string> = Object.create(null);
+  const output: Record<string, AgentEffectParamV1> = Object.create(null);
   for (const key of Object.keys(candidate)) {
     const spec = specs.find((entry) => entry.name === key);
     const raw = value(candidate, key);
     if (!spec) return null;
-    if (spec.kind === 'slider' || spec.kind === 'angle') { const parsed = number(raw, spec.min, spec.max); if (parsed === null) return null; output[key] = parsed; }
+    if (spec.kind === 'slider' || spec.kind === 'angle') { const parsed = Array.isArray(spec.defaultValue) ? parseNumericArray(raw, spec) : number(raw, spec.min, spec.max); if (parsed === null) return null; output[key] = parsed; }
     else if (spec.kind === 'choice') { if (typeof raw !== 'string' || !spec.options.some((option) => option.value === raw)) return null; output[key] = raw; }
     else if (spec.kind === 'checkbox') { if (typeof raw !== 'boolean') return null; output[key] = raw; }
     else if (spec.kind === 'color') { if (typeof raw !== 'string' || !COLOR.test(raw)) return null; output[key] = raw; }
+    else if (spec.kind === 'levels') { const parsed = parseLevelsMap(raw); if (!parsed) return null; output[key] = parsed; }
     else return null;
   }
   return Object.freeze(output);
@@ -94,8 +135,8 @@ export function parseAgentManageEffectV1(source: unknown): AgentManageEffectV1 |
     if (action === 'update') {
       if (enabledRaw !== undefined) return null;
       const paramsRaw = value(candidate, 'params'); const params = paramsRaw === undefined ? undefined : parseParams(op, paramsRaw, false);
-      if (paramsRaw !== undefined && !params || params === undefined && opacityBps === undefined) return null;
-      return freeze({ action, target, layer, effectIndex: indexRaw as number, op, ...(params === undefined ? {} : { params: params as Readonly<Record<string, number | boolean | string>> }), ...(opacityBps === undefined ? {} : { opacityBps }) });
+      if ((paramsRaw !== undefined && !params) || (params === undefined && opacityBps === undefined)) return null;
+      return freeze({ action, target, layer, effectIndex: indexRaw as number, op, ...(params === undefined ? {} : { params: params as Readonly<Record<string, AgentEffectParamV1>> }), ...(opacityBps === undefined ? {} : { opacityBps }) });
     }
     if (action === 'toggle') {
       if (value(candidate, 'params') !== undefined || opacityBps !== undefined || typeof enabledRaw !== 'boolean') return null;

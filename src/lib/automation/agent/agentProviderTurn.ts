@@ -26,6 +26,7 @@ import { AGENT_LAYER_MASK_OPERATIONS_V1 } from './agentLayerMask';
 import { AGENT_RECIPE_ACTION_LIMITS_V1, AGENT_TEXT_FONT_FAMILIES_V1 } from './agentRecipeActions';
 import { AGENT_RASTER_TRANSFORM_OPERATIONS_V1, AGENT_RASTER_TRANSFORM_TOOL_V1 } from './agentRasterTransform';
 import { AGENT_SAVED_SELECTION_MAX_SLOT_V1, AGENT_SAVED_SELECTION_MIN_SLOT_V1, AGENT_SELECTION_COMBINE_MODES_V1, AGENT_SELECTION_OPERATIONS_V1 } from './agentSelection';
+import { AI_TREATMENT_PORTABLE_LOOK_IDS } from '../project/aiTreatmentPlan';
 import { AGENT_PLAN_ELIGIBLE_TOOLS_V1 } from './agentRunPlan';
 import { parseAgentExportRequestV1 } from './agentExportRequest';
 import {
@@ -96,7 +97,7 @@ const AGENT_PROVIDER_SYSTEM_INSTRUCTIONS = [
   'Use transform_raster_layer only for an explicit requested whole-layer flip of the current observed editable raster layer. Its only operations are flip-horizontal and flip-vertical. Never use it with an active selection, to infer a spatial region, or with rotation, coordinates, IDs, masks, pixels, or files. The checked local transaction and a fresh visual review are mandatory after it succeeds.',
   'Use revert_last_agent_change only to reverse the immediately preceding mutation from this same Agent Run. It cannot undo a human edit or another run. After any mutation or revert, request a visual check before another mutation or completion.',
   'Use resize_canvas, apply_portable_look, and add_text_layer only for explicit user requests. They are single local proposals, not a generic recipe language: do not add exports, custom presets, steps, document IDs, or coordinates. Text placement is deterministic local behavior and is never supplied. For add_text_layer, include every explicitly requested supported option (font family, size, numeric weight, stretch, letter spacing, line height, color, alignment, bold/regular, italic/roman); never omit one. Use either legacy bold or numeric fontWeight, never both. Text content containing curly or ASCII double quotes is unavailable in Agent V1: do not escape or invent it; finish with needs-user-input so the user can use the manual editor. After the exact text payload, use only these closed modifiers: supplied font family, size, numeric weight, stretch, letter spacing, line height, named/hex color, left/right/center alignment, bold/regular, italic/roman, or default/automatic/deterministic placement. For color only, map an explicit named request white/black/red/green/blue/yellow/cyan/magenta/gray (grey is an alias) to #ffffff/#000000/#ff0000/#008000/#0000ff/#ffff00/#00ffff/#ff00ff/#808080. Otherwise never infer a color. If any modifier is ambiguous, multiple, comparative, outside this list, or if placement is non-default, finish with needs-user-input.',
-  'manage_effect, manage_selection, and manage_layer_stack are composable, reversible local proposals. Use each only for an explicit requested operation and property. manage_effect supports only the supplied non-destructive scalar-safe operations. Use a current opaque layer handle for a layer effect; effectIndex and op must match the observed effect stack for update, remove, or toggle. For toggle, enabled is required and is the explicit desired state, never a blind inversion. Never infer an effect parameter or add an unrequested parameter. manage_selection performs whole-document algebra — select-all, clear, invert, feather, grow, shrink, or border — plus load-saved-selection, which re-applies coverage the local user already parked, addressed only by ordinal slot. It never accepts a coordinate, region, color pick, or mask, and it never reports a saved selection’s name, size, or count back to you: use load-saved-selection only for a slot number the goal states. manage_layer_stack uses opaque handles and only the supplied metadata, sibling move, group, or built-in style-preset actions; do not use it to alter pixels, mask content, or a document file.',
+  'manage_effect, manage_selection, and manage_layer_stack are composable, reversible local proposals. Use each only for an explicit requested operation and property. manage_effect supports only the supplied registry-bounded non-destructive operations. Use a current opaque layer handle for a layer effect; effectIndex and op must match the observed effect stack for update, remove, or toggle. For toggle, enabled is required and is the explicit desired state, never a blind inversion. Never infer an effect parameter or add an unrequested parameter. manage_selection performs whole-document algebra — select-all, clear, invert, feather, grow, shrink, or border — plus load-saved-selection, which re-applies coverage the local user already parked, addressed only by ordinal slot. It never accepts a coordinate, region, color pick, or mask, and it never reports a saved selection’s name, size, or count back to you: use load-saved-selection only for a slot number the goal states. manage_layer_stack uses opaque handles and only the supplied metadata, sibling move, group, or built-in style-preset actions; do not use it to alter pixels, mask content, or a document file.',
   'The current observation already contains a privacy-safe document summary and, when available, an opaque documentGraph. Use the journal to avoid repeating a successful read or edit that did not reveal new state.',
   'documentGraph layers are in bottom-to-top compositor order; parentHandle defines nesting and activeHandle is the locally selected layer. Handles are observation-scoped aliases. Names, local IDs, text content, paths, effect parameters, and per-layer pixels are intentionally absent.',
   'Use set_layer_properties only when the user explicitly asked for a layer, visibility, opacity, or blend-mode change. Use only a documentGraph layer handle. Handles are valid only for the current graph revision. Locked state is observation-only and cannot be changed.',
@@ -275,7 +276,7 @@ const AGENT_RESIZE_CANVAS_SCHEMA = {
 } as const;
 const AGENT_PORTABLE_LOOK_SCHEMA = {
   additionalProperties: false,
-  properties: { layer: { pattern: '^layer-(?:[1-9]|[1-9][0-9]{1,2})$', type: 'string' }, presetId: { enum: ['vivid', 'matte-fade', 'sepia'], type: 'string' } },
+  properties: { layer: { pattern: '^layer-(?:[1-9]|[1-9][0-9]{1,2})$', type: 'string' }, presetId: { enum: AI_TREATMENT_PORTABLE_LOOK_IDS, type: 'string' } },
   required: ['layer', 'presetId'], type: 'object',
 } as const;
 const AGENT_ADD_TEXT_LAYER_SCHEMA = {
@@ -300,7 +301,11 @@ const AGENT_ADD_TEXT_LAYER_SCHEMA = {
 const AGENT_EFFECT_PARAM_PROPERTIES = Object.freeze(Object.fromEntries(
   OP_DEFINITIONS
     .filter((definition) => AGENT_EFFECT_OPS_V1.includes(definition.type))
-    .flatMap((definition) => definition.params.map((param) => [param.name, {}])),
+    .flatMap((definition) => definition.params.map((param) => [param.name, Array.isArray(param.defaultValue) && (param.kind === 'slider' || param.kind === 'angle')
+      ? { items: { maximum: param.max, minimum: param.min, type: 'number' }, maxItems: param.defaultValue.length, minItems: param.defaultValue.length, type: 'array' }
+      : param.kind === 'levels'
+        ? { additionalProperties: false, properties: Object.fromEntries(['value', 'red', 'green', 'blue', 'alpha'].map((channel) => [channel, { additionalProperties: false, properties: { clampInput: { type: 'boolean' }, clampOutput: { type: 'boolean' }, gamma: { maximum: 10, minimum: 0.1, type: 'number' }, highInput: { maximum: 1, minimum: 0, type: 'number' }, highOutput: { maximum: 1, minimum: 0, type: 'number' }, lowInput: { maximum: 1, minimum: 0, type: 'number' }, lowOutput: { maximum: 1, minimum: 0, type: 'number' } }, required: ['lowInput', 'highInput', 'gamma', 'lowOutput', 'highOutput', 'clampInput', 'clampOutput'], type: 'object' }])), required: ['value', 'red', 'green', 'blue', 'alpha'], type: 'object' }
+        : {}])),
 ));
 const AGENT_MANAGE_EFFECT_SCHEMA = {
   additionalProperties: false,
@@ -371,6 +376,7 @@ const AGENT_MANAGE_LAYER_STACK_SCHEMA = {
     locked: { type: 'boolean' },
     maskEnabled: { type: 'boolean' },
     name: { maxLength: 128, minLength: 1, type: 'string' },
+    op: { enum: AGENT_EFFECT_OPS_V1, type: 'string' },
     presetId: { enum: AGENT_LAYER_STACK_STYLE_PRESET_IDS_V1, type: 'string' },
   },
   required: ['layer', 'action'],
@@ -546,7 +552,7 @@ export function agentProviderTurnToolDefinitionsV1(): readonly OpenAiAutomationF
     tool('gimpshop.resize_canvas', 'Propose one explicit bounded canvas resize and anchor. This is reversible and never exports or crops pixels.', AGENT_RESIZE_CANVAS_SCHEMA),
     tool('gimpshop.apply_portable_look', 'Propose one closed portable look on a current opaque layer handle. Custom presets are unavailable.', AGENT_PORTABLE_LOOK_SCHEMA),
     tool('gimpshop.add_text_layer', 'Propose one explicit bounded text layer. Placement is deterministic local behavior; never send coordinates. Include every requested supported style. Use legacy bold or numeric fontWeight, never both. Content with curly or ASCII double quotes is unavailable in Agent V1; use needs-user-input rather than escaping or inventing it. Color must be canonical #RRGGBB, using only the documented closed named-color mapping for an exact user request; unsupported colors or non-default placement require needs-user-input.', AGENT_ADD_TEXT_LAYER_SCHEMA),
-    tool('gimpshop.manage_effect', 'Propose one scalar-safe non-destructive effect action. Use only an explicit requested operation and parameter; layer targets and effect indexes use current opaque handles only. For toggle, enabled is required and is the desired state, never a blind inversion. No pixels, masks, spatial regions, seeds, or local IDs.', AGENT_MANAGE_EFFECT_SCHEMA),
+    tool('gimpshop.manage_effect', 'Propose one registry-bounded non-destructive effect action. Use only an explicit requested operation and parameter; layer targets and effect indexes use current opaque handles only. For toggle, enabled is required and is the desired state, never a blind inversion. No pixels, masks, spatial regions, seeds, or local IDs.', AGENT_MANAGE_EFFECT_SCHEMA),
     tool('gimpshop.manage_selection', 'Propose whole-document selection algebra, re-apply a selection the local user already saved by ordinal slot, or make Color Range from foreground, background, or last-picked. Color Range selects only which human-established source to use; it never accepts a color value, coordinate, region, pixel, or mask.', AGENT_MANAGE_SELECTION_SCHEMA),
     tool('gimpshop.manage_layer_stack', 'Propose one reversible layer metadata, sibling move, group, or built-in style-preset action using a current opaque handle. It never edits pixels, files, or mask content.', AGENT_MANAGE_LAYER_STACK_SCHEMA),
     tool('gimpshop.manage_layer_mask', 'Propose one reversible white, black, or selection-shaped mask for the active layer, or set an existing mask enabled state. It never applies or deletes a mask.', AGENT_MANAGE_LAYER_MASK_SCHEMA),

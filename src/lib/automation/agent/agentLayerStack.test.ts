@@ -20,14 +20,18 @@ function after(document: ReturnType<typeof fixture>, input: unknown) { const res
 
 describe('agent layer-stack planner', () => {
   it('exports the closed action and built-in preset lists', () => {
-    expect(AGENT_LAYER_STACK_ACTIONS_V1).toHaveLength(11);
+    expect(AGENT_LAYER_STACK_ACTIONS_V1).toEqual([
+      'rename', 'set-lock', 'set-color-label', 'set-clipping', 'set-mask-enabled',
+      'set-adjustment-scope', 'move', 'group', 'ungroup', 'add-group', 'apply-style-preset',
+      'add-layer', 'add-adjustment-layer',
+    ]);
     expect(AGENT_LAYER_STACK_STYLE_PRESET_IDS_V1).toEqual(LAYER_STYLE_PRESETS.map((preset) => preset.id));
     expect(Object.isFrozen(AGENT_LAYER_STACK_ACTIONS_V1)).toBe(true);
   });
 
   it('parses every exact action and rejects authority or hostile input', () => {
     const inputs: unknown[] = [
-      { layer: 'layer-1', action: 'rename', name: '  New name  ' }, { layer: 'layer-1', action: 'set-lock', locked: true }, { layer: 'layer-1', action: 'set-color-label', colorLabel: 'red' }, { layer: 'layer-1', action: 'set-clipping', clipToBelow: true }, { layer: 'layer-1', action: 'set-mask-enabled', maskEnabled: false }, { layer: 'layer-1', action: 'set-adjustment-scope', adjustmentScope: 'backdrop' }, { layer: 'layer-1', action: 'move', direction: 'up' }, { layer: 'layer-1', action: 'group' }, { layer: 'layer-1', action: 'ungroup' }, { layer: 'layer-1', action: 'add-group', name: 'Folder' }, { layer: 'layer-1', action: 'apply-style-preset', presetId: 'neon' },
+      { layer: 'layer-1', action: 'rename', name: '  New name  ' }, { layer: 'layer-1', action: 'set-lock', locked: true }, { layer: 'layer-1', action: 'set-color-label', colorLabel: 'red' }, { layer: 'layer-1', action: 'set-clipping', clipToBelow: true }, { layer: 'layer-1', action: 'set-mask-enabled', maskEnabled: false }, { layer: 'layer-1', action: 'set-adjustment-scope', adjustmentScope: 'backdrop' }, { layer: 'layer-1', action: 'move', direction: 'up' }, { layer: 'layer-1', action: 'group' }, { layer: 'layer-1', action: 'ungroup' }, { layer: 'layer-1', action: 'add-group', name: 'Folder' }, { layer: 'layer-1', action: 'apply-style-preset', presetId: 'neon' }, { action: 'add-layer', name: 'New layer' }, { action: 'add-adjustment-layer', op: 'brightness-contrast' },
     ];
     expect(inputs.map(parseAgentManageLayerStackV1).every(Boolean)).toBe(true);
     expect(parseAgentManageLayerStackV1({ layer: 'layer-1', action: 'rename', name: 'x', documentId: 'authority' })).toBeNull();
