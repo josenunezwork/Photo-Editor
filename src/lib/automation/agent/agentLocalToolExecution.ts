@@ -21,6 +21,7 @@ import {
 } from "./agentRecipeActionExecution";
 import { executeAgentManageSelectionV1 } from "./agentSelectionExecution";
 import { executeAgentManageLayerMaskV1 } from './agentLayerMaskExecution';
+import { executeAgentLayerAuthoringV1 } from './agentLayerAuthoringExecution';
 import {
   parseAgentImageInspectionRequestV1,
   parseAgentRectInspectionRequestV2,
@@ -67,7 +68,7 @@ export type AgentLocalToolExecutionResultV1 =
     }>
   | Readonly<{
       kind: "failed";
-      code: "status-unavailable" | "local-executor-failed" | "target-locked" | "target-incompatible" | "invalid-hierarchy" | "no-op";
+      code: "status-unavailable" | "local-executor-failed" | "target-locked" | "target-incompatible" | "invalid-hierarchy" | "no-op" | "byte-admission-refused";
       revision: number;
     }>
   | Readonly<{ kind: "stale"; code: "stale-document"; revision: number }>
@@ -463,10 +464,14 @@ export async function executeAgentLocalToolV1(
       )
         return classifyFailure(input, outcome.code);
       committed = true;
-    } else if (
-      input.tool === "gimpshop.manage_layer_stack" &&
-      input.observation.localBinding
-    ) {
+    } else if (input.tool === "gimpshop.manage_layer_stack") {
+      const parsedAction = typeof (input.args as { action?: unknown }).action === 'string' ? (input.args as { action: string }).action : '';
+      if (parsedAction === 'add-layer' || parsedAction === 'add-adjustment-layer') {
+        const outcome = await executeAgentLayerAuthoringV1(input.args, { expectedDocument: input.observedDocument, assertActive: assertObservedActive });
+        if (outcome.code !== 'committed' || !receiptProvesCommit(outcome.receipt, input)) return classifyFailure(input, outcome.code);
+        publishCheckedSuccessor(useEditorStore.getState().document!);
+        committed = true;
+      } else {
       const layer =
         typeof (input.args as { layer?: unknown }).layer === "string"
           ? (input.args as { layer: string }).layer
@@ -496,6 +501,7 @@ export async function executeAgentLocalToolV1(
       if (outcome.code !== "committed" || !outcome.receipt)
         return classifyFailure(input, outcome.code);
       committed = true;
+      }
     } else if (input.tool === 'gimpshop.manage_layer_mask' && input.observation.localBinding) {
       const outcome = await executeAgentManageLayerMaskV1(input.args, { expectedDocument: input.observedDocument, signal: input.signal, assertActive: assertObservedActive, onExactPublication });
       if (outcome.code !== 'committed' || !receiptProvesCommit(outcome.receipt, input)) return classifyFailure(input, outcome.code);
