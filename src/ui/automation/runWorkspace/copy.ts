@@ -241,8 +241,6 @@ export const STATUS_COPY: Readonly<Record<string, string>> = Object.freeze({
     "A plan may only describe a run before it changes anything, so this one arrived too late and was refused. No local edit was made.",
   "agent-plan-after-mutation":
     "This run has already changed the document, so a plan describing it can no longer be approved and was refused. Nothing was undone.",
-  "agent-plan-dial-unavailable":
-    "A plan can only re-time review while review timing is set to review at milestones, so it was refused. Change the review timing before arming Plan Mode.",
   "agent-plan-over-budget":
     "This plan does not fit the remaining turns of this run, changes, or visual checks, so it was refused before any change was made. A plan mints no budget.",
   "agent-plan-step-forbidden":

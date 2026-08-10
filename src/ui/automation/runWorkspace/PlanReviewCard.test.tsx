@@ -42,7 +42,6 @@ function planView(): AgentRunPlanViewV1 {
     ],
     armed: true,
     alreadyProposed: false,
-    trustMode: "review-at-milestones",
     policy: readyPolicy,
     budget: {
       maxTurns: MAX_AGENT_TURNS,
@@ -191,10 +190,13 @@ describe("PlanModeToggle", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  it("names the review-timing envelope it is limited to", () => {
+  it("names the re-timing consent and its reversible-class envelope", () => {
     render(<PlanModeToggle armed={false} disabled={false} onChange={() => undefined} />);
     const text = screen.getByText("Plan Mode").parentElement?.textContent ?? "";
-    expect(text).toContain("review at milestones");
+    // ADR 0021 §Decision 4: approval itself re-times review; the copy names
+    // the reversible-class envelope instead of a dial precondition.
+    expect(text).toContain("approve them once");
+    expect(text).toContain("everything else still pauses");
     expect(text).toContain("non-destructive effects");
   });
 

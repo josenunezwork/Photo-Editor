@@ -1351,21 +1351,26 @@ export function classifyAgentExecutionCall(value: unknown, options: AgentExecuti
   if (canonicalName === 'gimpshop.manage_effect') {
     const call = { ...parsed.toolCall, name: canonicalName };
     if (hasProviderAuthority(call.arguments)) return result('rejected', 'provider_authority_forbidden', call);
-    if (visualTreatmentRequiresLocalRegionReview(options)) return result('local-region-review-required', 'local_region_review_required', call);
     const effect = parseAgentManageEffectV1(call.arguments);
     if (!effect) return result('rejected', 'malformed_call', call);
-    const fence = checkDocumentFence(options, call);
-    if (fence) return fence;
-    if (effect.target === 'layer' && (!options.status.activeLayer || options.status.activeLayer.locked || effect.layer !== options.activeLayerHandle)) {
-      return result('capability-gap', 'effect_target_unavailable', call);
-    }
-    if (effect.target === 'layer' && goalRequestsVisualTreatmentReview(options.goal, effect.op.replace(/-/gu, ' '), ['add', 'apply', 'use', 'set', 'change', 'adjust', 'remove', 'delete', 'turn', 'enable', 'disable'])) return result('local-region-review-required', 'local_region_review_required', call);
+    // ADR 0021 §Decision 3: a matched approved plan step IS the operator's
+    // explicit local treatment choice, so the goal-derived spatial guard does
+    // not re-fire for it. The plan's own selection/mask steps are the local
+    // region mechanism the guard exists to force. Unplanned calls keep the
+    // guard exactly as before.
     const planProvesEffect = approvedPlanStepMatches(
       options,
       canonicalName,
       effect.op,
       effect.target === 'layer' ? 'active-layer' : 'document',
     );
+    if (!planProvesEffect && visualTreatmentRequiresLocalRegionReview(options)) return result('local-region-review-required', 'local_region_review_required', call);
+    const fence = checkDocumentFence(options, call);
+    if (fence) return fence;
+    if (effect.target === 'layer' && (!options.status.activeLayer || options.status.activeLayer.locked || effect.layer !== options.activeLayerHandle)) {
+      return result('capability-gap', 'effect_target_unavailable', call);
+    }
+    if (effect.target === 'layer' && !planProvesEffect && goalRequestsVisualTreatmentReview(options.goal, effect.op.replace(/-/gu, ' '), ['add', 'apply', 'use', 'set', 'change', 'adjust', 'remove', 'delete', 'turn', 'enable', 'disable'])) return result('local-region-review-required', 'local_region_review_required', call);
     if (!planProvesEffect && !goalExplicitlyAllowsEffect(options.goal, effect, options.activeLayerHandle, options.status, options.observedEffectStates)) {
       if (effect.target === 'layer' && goalRequestsVisualTreatmentReview(options.goal, effect.op.replace(/-/gu, ' '), ['add', 'apply', 'use', 'set', 'change', 'adjust', 'remove', 'delete', 'turn', 'enable', 'disable'])) return result('local-region-review-required', 'local_region_review_required', call);
       return result('rejected', 'effect_goal_unproven', call);

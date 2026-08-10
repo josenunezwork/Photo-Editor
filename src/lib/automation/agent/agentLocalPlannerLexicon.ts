@@ -212,6 +212,7 @@ function requiredOperation<T extends string>(values: readonly T[], expected: T):
 const COLOR_TEMPERATURE_OPERATION = requiredOperation(AGENT_EFFECT_OPS_V1, 'color-temperature');
 const VIGNETTE_OPERATION = requiredOperation(AGENT_EFFECT_OPS_V1, 'vignette');
 const COLOR_RANGE_OPERATION = requiredOperation(AGENT_SELECTION_OPERATIONS_V1, 'color-range');
+const CLEAR_SELECTION_OPERATION = requiredOperation(AGENT_SELECTION_OPERATIONS_V1, 'clear');
 const ADD_MASK_FROM_SELECTION_OPERATION = requiredOperation(AGENT_LAYER_MASK_OPERATIONS_V1, 'add-mask-from-selection');
 
 const compositeRecipe = (recipe: AgentLocalPlannerCompositeRecipeV1): AgentLocalPlannerCompositeRecipeV1 => freeze({
@@ -251,6 +252,13 @@ export const AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1: readonly AgentLocalPlanne
       {
         tool: 'gimpshop.manage_layer_mask', targetKind: 'active-layer', operation: ADD_MASK_FROM_SELECTION_OPERATION,
         args: { operation: ADD_MASK_FROM_SELECTION_OPERATION },
+      },
+      // The mask captured the coverage; the still-active selection would make
+      // the exact effect command refuse with `selection-active`, so the
+      // recipe clears it first — the same thing a careful person does.
+      {
+        tool: 'gimpshop.manage_selection', targetKind: 'document', operation: CLEAR_SELECTION_OPERATION,
+        args: { operation: CLEAR_SELECTION_OPERATION },
       },
       {
         tool: 'gimpshop.manage_effect', targetKind: 'document', operation: VIGNETTE_OPERATION,

@@ -14,6 +14,12 @@ export interface AgentPlanPreviewConsentScopeV1 {
   readonly documentId: string;
   readonly runId: string;
   readonly nowMs: number;
+  /**
+   * True only while the just-completed plan's final post-mutation visual
+   * evidence is still being captured in the same live run. Keeps the grant
+   * alive for exactly that one terminal observation.
+   */
+  readonly completionVerificationPending?: boolean;
 }
 
 function validIdentifier(value: unknown): value is string {
@@ -59,8 +65,15 @@ export function agentPlanPreviewConsentIsLiveV1(
   scope: AgentPlanPreviewConsentScopeV1,
 ): boolean {
   if (!grant || !plan || grant.scope !== "plan") return false;
+  // `completed` stays live only while `scope.completionVerificationPending` —
+  // the plan's own final post-mutation visual evidence is part of the run the
+  // operator approved; the grant still dies at teardown, revoke, run change,
+  // and expiry exactly as before.
+  const liveStatus =
+    plan.status === "approved" ||
+    (plan.status === "completed" && scope.completionVerificationPending === true);
   if (
-    plan.status !== "approved" ||
+    !liveStatus ||
     plan.documentId !== grant.documentId ||
     plan.runId !== grant.runId ||
     plan.approvedAtMs !== grant.approvedAtMs ||

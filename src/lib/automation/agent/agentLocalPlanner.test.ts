@@ -347,7 +347,16 @@ describe('planLocalTurn — approved composite recipes', () => {
       envelope: { proposal: { kind: 'tool-call', tool: 'gimpshop.manage_layer_mask', args: { operation: 'add-mask-from-selection' } } },
     });
     const afterMask = [...afterSelection, localRecipeMutation('gimpshop.manage_layer_mask', 4), localVisualReview(5)];
+    // The exact effect command refuses while a selection is active, so the
+    // recipe clears the (now mask-captured) selection before the effect.
     expect(await planLocalTurn(input({ goal, turn: 6, journal: afterMask }))).toMatchObject({
+      envelope: { proposal: { kind: 'tool-call', tool: 'gimpshop.manage_selection', args: { operation: 'clear' } } },
+    });
+    const afterClear = [...afterMask, localRecipeMutation('gimpshop.manage_selection', 6), localVisualReview(7)];
+    // ADR 0022: a real approved 4-step plan runs under its derived budget
+    // (10 turns / 4 mutations), not the flat default.
+    const planBudget = { maxMutations: 4, maxTurns: 10, maxVisualObservations: 5 };
+    expect(await planLocalTurn(input({ budget: planBudget, goal, turn: 8, journal: afterClear }))).toMatchObject({
       envelope: { proposal: { kind: 'tool-call', tool: 'gimpshop.manage_effect', args: { op: 'vignette' } } },
     });
   });

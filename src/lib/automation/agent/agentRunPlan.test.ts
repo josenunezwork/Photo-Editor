@@ -88,7 +88,6 @@ function admit(overrides: Partial<Parameters<typeof admitAgentRunPlanV1>[0]> = {
     steps: [readStep, effectStep],
     armed: true,
     alreadyProposed: false,
-    trustMode: 'review-at-milestones',
     policy: readyPolicy,
     budget: freshBudget,
     documentId: DOCUMENT_ID,
@@ -108,7 +107,6 @@ const scope: AgentRunPlanScopeV1 = {
   documentId: DOCUMENT_ID,
   runId: RUN_ID,
   nowMs: APPROVED_AT + 1_000,
-  trustMode: 'review-at-milestones',
   activeLayerHandle: ACTIVE_HANDLE,
 };
 
@@ -387,8 +385,9 @@ describe('agent run plan — admission', () => {
   it('refuses an unarmed run, a second plan, and a dial that is not at milestones', () => {
     expect(admit({ armed: false })).toEqual({ ok: false, code: 'plan-not-armed' });
     expect(admit({ alreadyProposed: true })).toEqual({ ok: false, code: 'plan-already-proposed' });
-    expect(admit({ trustMode: 'review-every-change' })).toEqual({ ok: false, code: 'plan-dial-unavailable' });
-    expect(admit({ trustMode: 'review-destructive-only' })).toEqual({ ok: false, code: 'plan-dial-unavailable' });
+    // ADR 0021 §Decision 4: the plan card is the re-timing consent, so
+    // admission no longer reads the trust dial at all.
+    expect(admit({}).ok).toBe(true);
   });
 
   it('refuses a whole plan for one forbidden step rather than trimming to the permitted prefix', () => {
@@ -543,15 +542,14 @@ describe('agent run plan — matcher', () => {
     expect(second.state?.cursor).toBe(2);
   });
 
-  it('never defers when the dial has moved off review-at-milestones', () => {
+  it('defers a matched step regardless of the trust dial (ADR 0021 §Decision 4)', () => {
     const plan = approvedPlan([effectStep, propertiesStep]);
     const evaluated = evaluateAgentRunPlanProposalV1(plan, effectProposal, {
       ...scope,
-      trustMode: 'review-every-change',
     });
-    // The dial is also part of liveness through the ADR 0010 envelope: an
-    // operator who chose review-every-change keeps every review.
-    expect(evaluated.timing).toBe('review-now');
+    // The approved plan card is itself the re-timing consent for its own
+    // steps; the dial is no longer part of plan liveness.
+    expect(evaluated.timing).toBe('defer-to-milestone');
   });
 
   it('permits visual checks, local region reviews, and finishes without advancing', () => {
@@ -673,7 +671,6 @@ describe('agent run plan — reachability from an armed provider turn', () => {
       steps: response.proposal.steps,
       armed: true,
       alreadyProposed: false,
-      trustMode: 'review-at-milestones',
       policy: readyPolicy,
       budget: { ...freshBudget, planTurn: providerRequest.turn },
       documentId: DOCUMENT_ID,
