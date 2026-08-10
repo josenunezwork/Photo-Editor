@@ -33,6 +33,14 @@ import { parseAgentManageSelectionV1 } from './agentSelection';
 import { parseAgentExportRequestV1 } from './agentExportRequest';
 import { parseAgentCheckpointDiffResultV1, type AgentCheckpointDiffResultV1 } from './agentObservationContractV2';
 import { parseAgentSelectRectProposalV2, type AgentSelectRectProposalV2 } from './agentObservationContractV2';
+import {
+  AGENT_TOOL_NAMES,
+  agentToolSurfaceV1,
+  type AgentToolArgsParserV1,
+  type AgentToolNameV1,
+} from './agentToolSurface';
+
+export { AGENT_TOOL_NAMES, type AgentToolNameV1 } from './agentToolSurface';
 
 export const AGENT_RUN_PROTOCOL_VERSION = 'agent-run-v1' as const;
 export const AGENT_RUN_PROFILE = 'agentic-reasoning-v1' as const;
@@ -89,9 +97,6 @@ export interface AgentCheckpointDiffReceiptV1 { readonly actionId: string; reado
  */
 export interface AgentOperatorFeedbackV1 { readonly text: string; readonly consentAcknowledged: true; }
 export interface AgentTurnRequestV1 { version: typeof AGENT_RUN_PROTOCOL_VERSION; runId: string; turn: number; goal: string; budget: AgentRunBudgetV1; observation: AgentObservationV1; journal: readonly AgentJournalEntryV1[]; /** Latest first, capped local inspection receipts. */ readResults: readonly AgentReadResultV1[]; /** Latest first, local-only numerical checkpoint receipts. */ checkpointDiffResults?: readonly AgentCheckpointDiffReceiptV1[]; /** Optional consented mid-run steering text; never stored in receipts. */ operatorFeedback?: AgentOperatorFeedbackV1; allowRemoteContent: true; }
-
-export const AGENT_TOOL_NAMES = ['gimpshop.get_status', 'gimpshop.inspect_image', 'gimpshop.inspect_rect', 'gimpshop.validate_recipe', 'gimpshop.apply_recipe', 'gimpshop.set_layer_properties', 'gimpshop.add_adjustment', 'gimpshop.transform_layer', 'gimpshop.revert_last_agent_change', 'gimpshop.resize_canvas', 'gimpshop.apply_portable_look', 'gimpshop.add_text_layer', 'gimpshop.manage_effect', 'gimpshop.manage_selection', 'gimpshop.manage_layer_stack', 'gimpshop.manage_layer_mask', AGENT_RASTER_TRANSFORM_TOOL_V1, 'gimpshop.request_export'] as const;
-export type AgentToolNameV1 = typeof AGENT_TOOL_NAMES[number];
 
 /**
  * ADR 0013 plan-mode bounds and step vocabulary.
@@ -511,9 +516,31 @@ function parseCheckpointDiffResults(value: unknown): readonly AgentCheckpointDif
   }
   return freeze(parsed);
 }
+function parseAgentToolArgsV1(parser: AgentToolArgsParserV1, value: unknown): unknown | null {
+  switch (parser) {
+    case 'empty': return emptyArgs(value);
+    case 'plain': return plainArgs(value);
+    case 'single-recipe': return singleRecipeArgs(value);
+    case 'set-layer-properties': return parseAgentSetLayerPropertiesV1(value);
+    case 'inspect-image': return parseAgentInspectImageArgsV1(value);
+    case 'inspect-rect': return parseAgentInspectRectArgsV2(value);
+    case 'add-adjustment': return parseAgentAddAdjustmentV1(value);
+    case 'transform-layer': return parseAgentLayerTransformV1(value);
+    case 'transform-raster-layer': return parseAgentRasterTransformV1(value);
+    case 'resize-canvas': return parseAgentResizeCanvasV1(value);
+    case 'apply-portable-look': return parseAgentApplyPortableLookV1(value);
+    case 'add-text-layer': return parseAgentAddTextLayerV1(value);
+    case 'manage-effect': return parseAgentManageEffectV1(value);
+    case 'manage-selection': return parseAgentManageSelectionV1(value);
+    case 'manage-layer-stack': return parseAgentManageLayerStackV1(value);
+    case 'manage-layer-mask': return parseAgentManageLayerMaskV1(value);
+    case 'request-export': return parseAgentExportRequestV1(value);
+  }
+}
+
 export function parseAgentProposalV1(value: unknown): AgentProposalV1 | null {
   const r = ownRecord(value); if (!r || typeof r.kind !== 'string') return null;
-  if (r.kind === 'tool-call') { const x = exact(r, ['kind','tool','args']); if (!x) return null; if (x.tool === 'gimpshop.select_rect') { const a = ownRecord(x.args), rect = a ? ownRecord(a.rect) : null; if (!a || a.version !== 'agent-select-rect-v2' || a.disposition !== 'local-region-review-required' || !rect || !['x','y','width','height'].every((key) => int(rect[key], key === 'width' || key === 'height' ? 1 : 0, 100_000) !== null)) return null; return freeze({ kind: 'local-region-review', reasonCode: 'human-choice-required' }); } const tool = enumValue(x.tool, AGENT_TOOL_NAMES); const args = tool === 'gimpshop.set_layer_properties' ? parseAgentSetLayerPropertiesV1(x.args) : tool === 'gimpshop.inspect_image' ? parseAgentInspectImageArgsV1(x.args) : tool === 'gimpshop.inspect_rect' ? parseAgentInspectRectArgsV2(x.args) : tool === 'gimpshop.add_adjustment' ? parseAgentAddAdjustmentV1(x.args) : tool === 'gimpshop.transform_layer' ? parseAgentLayerTransformV1(x.args) : tool === AGENT_RASTER_TRANSFORM_TOOL_V1 ? parseAgentRasterTransformV1(x.args) : tool === 'gimpshop.resize_canvas' ? parseAgentResizeCanvasV1(x.args) : tool === 'gimpshop.apply_portable_look' ? parseAgentApplyPortableLookV1(x.args) : tool === 'gimpshop.add_text_layer' ? parseAgentAddTextLayerV1(x.args) : tool === 'gimpshop.manage_effect' ? parseAgentManageEffectV1(x.args) : tool === 'gimpshop.manage_selection' ? parseAgentManageSelectionV1(x.args) : tool === 'gimpshop.manage_layer_stack' ? parseAgentManageLayerStackV1(x.args) : tool === 'gimpshop.manage_layer_mask' ? parseAgentManageLayerMaskV1(x.args) : tool === 'gimpshop.request_export' ? parseAgentExportRequestV1(x.args) : tool === 'gimpshop.revert_last_agent_change' || tool === 'gimpshop.get_status' ? emptyArgs(x.args) : tool === 'gimpshop.apply_recipe' || tool === 'gimpshop.validate_recipe' ? singleRecipeArgs(x.args) : tool ? plainArgs(x.args) : null; return tool && args && !arrayIsArray(args) ? freeze({ kind: 'tool-call', tool, args: args as Record<string, unknown> }) : null; }
+  if (r.kind === 'tool-call') { const x = exact(r, ['kind','tool','args']); if (!x) return null; if (x.tool === 'gimpshop.select_rect') { const a = ownRecord(x.args), rect = a ? ownRecord(a.rect) : null; if (!a || a.version !== 'agent-select-rect-v2' || a.disposition !== 'local-region-review-required' || !rect || !['x','y','width','height'].every((key) => int(rect[key], key === 'width' || key === 'height' ? 1 : 0, 100_000) !== null)) return null; return freeze({ kind: 'local-region-review', reasonCode: 'human-choice-required' }); } const tool = enumValue(x.tool, AGENT_TOOL_NAMES); const args = tool ? parseAgentToolArgsV1(agentToolSurfaceV1(tool).argsParser, x.args) : null; return tool && args && !arrayIsArray(args) ? freeze({ kind: 'tool-call', tool, args: args as Record<string, unknown> }) : null; }
   if (r.kind === 'visual-check') { const x = exact(r, ['kind','reasonCode']); const reasonCode = x && enumValue(x.reasonCode, ['verify-preview','verify-result','inspect-state'] as const); return reasonCode ? freeze({ kind: 'visual-check', reasonCode }) : null; }
   if (r.kind === 'local-region-review') { const x = exact(r, ['kind','reasonCode']); const reasonCode = x && enumValue(x.reasonCode, ['sensitive-location','ambiguous-region','human-choice-required'] as const); return reasonCode ? freeze({ kind: 'local-region-review', reasonCode }) : null; }
   if (r.kind === 'finish') { const x = exact(r, ['kind','outcomeCode']); const outcomeCode = x && enumValue(x.outcomeCode, ['completed','no-safe-action','needs-user-input','budget-exhausted'] as const); return outcomeCode ? freeze({ kind: 'finish', outcomeCode }) : null; }
@@ -539,7 +566,7 @@ export function parseAgentProposalV1(value: unknown): AgentProposalV1 | null {
   }
   return null;
 }
-export function proposalSideEffectV1(proposal: AgentProposalV1): AgentSideEffectV1 { if (proposal.kind === 'visual-check' || proposal.kind === 'local-region-review') return proposal.kind === 'visual-check' ? 'visual-observation' : 'local-region-review'; return proposal.kind === 'tool-call' && (proposal.tool === 'gimpshop.apply_recipe' || proposal.tool === 'gimpshop.set_layer_properties' || proposal.tool === 'gimpshop.add_adjustment' || proposal.tool === 'gimpshop.transform_layer' || proposal.tool === AGENT_RASTER_TRANSFORM_TOOL_V1 || proposal.tool === 'gimpshop.revert_last_agent_change' || proposal.tool === 'gimpshop.resize_canvas' || proposal.tool === 'gimpshop.apply_portable_look' || proposal.tool === 'gimpshop.add_text_layer' || proposal.tool === 'gimpshop.manage_effect' || proposal.tool === 'gimpshop.manage_selection' || proposal.tool === 'gimpshop.manage_layer_stack' || proposal.tool === 'gimpshop.manage_layer_mask') ? 'mutation' : 'none'; }
+export function proposalSideEffectV1(proposal: AgentProposalV1): AgentSideEffectV1 { if (proposal.kind === 'visual-check' || proposal.kind === 'local-region-review') return proposal.kind === 'visual-check' ? 'visual-observation' : 'local-region-review'; return proposal.kind === 'tool-call' ? agentToolSurfaceV1(proposal.tool).sideEffect : 'none'; }
 export const proposalConsumesMutationV1 = (proposal: AgentProposalV1): boolean => proposalSideEffectV1(proposal) === 'mutation';
 export const proposalConsumesVisualBudgetV1 = (proposal: AgentProposalV1): boolean => proposalSideEffectV1(proposal) === 'visual-observation';
 export function agentJournalHasPostMutationVisualEvidenceV1(journal: readonly AgentJournalEntryV1[]): boolean {
