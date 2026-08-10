@@ -14,6 +14,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+- **Plan-scoped bounded preview sharing** — when approving an Agent Run plan, you can explicitly opt in to keep sharing the same bounded exact previews while that plan runs. The option is unchecked by default, remains visible with a one-click Stop control, and ends automatically when the plan completes, drifts, expires, or hands off to a continuation. Preview size limits, fingerprints, receipts, and all other local review safeguards are unchanged.
 - **Agent Run continuation context** — a new continuation segment now receives a bounded, code-only digest of successful prior-segment edits and its final observed revision. The first turn still begins from a fresh exact observation, with its own unchanged budget and fresh consent; no prior parameters, handles, narration, preview, or authority carry forward.
 - **Mounted Agent Run browser coverage** — the dedicated keyless Agent Run browser suite (`npm run test:e2e:agent-run`) now covers Color Range → selection mask → adjustment, adjustment-layer authoring, widened portable looks, and closed refusals, so reviewed local Agent Run flows exercise the real editor and compositor without a provider credential.
 - **Agent document geometry** — Agent Run can now make one explicitly requested whole-document horizontal or vertical flip, or 90° clockwise/counterclockwise rotation, through native reversible history and a fresh visual review. Lossy Image Size resampling remains a local human choice.

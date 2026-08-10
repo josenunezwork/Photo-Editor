@@ -89,6 +89,23 @@ describe("PlanReviewCard", () => {
     expect(onDecline).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps bounded-preview sharing unchecked until an explicit checkbox gesture", () => {
+    const onSharePreviewsChange = vi.fn();
+    render(
+      <PlanReviewCard
+        onApprove={() => undefined}
+        onDecline={() => undefined}
+        onSharePreviewsChange={onSharePreviewsChange}
+        sharePreviews={false}
+        view={planView()}
+      />,
+    );
+    const checkbox = screen.getByTestId("agent-run-plan-preview-consent") as HTMLInputElement;
+    expect(checkbox.checked).toBe(false);
+    fireEvent.click(checkbox);
+    expect(onSharePreviewsChange).toHaveBeenCalledWith(true);
+  });
+
   it("states that approval grants nothing and that drift restores per-change review", () => {
     render(
       <PlanReviewCard onApprove={() => undefined} onDecline={() => undefined} view={planView()} />,

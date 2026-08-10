@@ -27,11 +27,16 @@ export function PlanReviewCard({
   headingRef,
   onApprove,
   onDecline,
+  onSharePreviewsChange = () => undefined,
+  sharePreviews = false,
   view,
 }: {
   readonly headingRef?: RefObject<HTMLHeadingElement> | ((node: HTMLHeadingElement | null) => void);
   readonly onApprove: () => void;
   readonly onDecline: () => void;
+  readonly onSharePreviewsChange?: (checked: boolean) => void;
+  /** Always starts false; this value is component-local and never persisted. */
+  readonly sharePreviews?: boolean;
   readonly view: AgentRunPlanViewV1;
 }) {
   return (
@@ -84,6 +89,16 @@ export function PlanReviewCard({
         If the agent departs from this order, the plan is dropped and every
         remaining change is reviewed one at a time.
       </p>
+      <label className="mt-2 flex min-h-11 items-center gap-2 rounded border border-border bg-panel p-2 text-[11px] leading-4 text-primary">
+        <input
+          checked={sharePreviews}
+          className="focus-ring h-4 w-4 shrink-0 accent-accent"
+          data-testid="agent-run-plan-preview-consent"
+          onChange={(event) => onSharePreviewsChange(event.currentTarget.checked)}
+          type="checkbox"
+        />
+        Keep sharing bounded previews while this plan runs
+      </label>
       <div className="mt-3 flex flex-wrap gap-2">
         <button
           className="focus-ring min-h-11 rounded bg-accent px-3 text-[12px] font-medium text-white hover:bg-accent-hover"
