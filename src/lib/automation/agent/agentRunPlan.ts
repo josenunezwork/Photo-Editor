@@ -56,8 +56,40 @@ import {
 } from './agentOperationPolicy';
 import { AGENT_STEP_TOOL_CLASS_V1, AGENT_STEP_TOOL_COPY_V1 } from './agentStepExplanation';
 import type { AgentTrustModeV1 } from './agentTrustPolicy';
+import { AGENT_ADJUSTMENT_OPS_V1 } from './agentAdjustment';
+import { AGENT_EFFECT_OPS_V1 } from './agentEffect';
+import { AGENT_LAYER_MASK_OPERATIONS_V1 } from './agentLayerMask';
+import { AGENT_LAYER_STACK_ACTIONS_V1 } from './agentLayerStack';
+import { AGENT_LAYER_TRANSFORM_OPERATIONS_V1 } from './agentLayerTransform';
+import { AGENT_RASTER_TRANSFORM_OPERATIONS_V1 } from './agentRasterTransform';
+import { AGENT_DOCUMENT_GEOMETRY_OPERATIONS_V1 } from './agentRecipeActions';
+import { AGENT_SELECTION_OPERATIONS_V1 } from './agentSelection';
+import { AI_TREATMENT_PORTABLE_LOOK_IDS } from '../project/aiTreatmentPlan';
+import { AGENT_PROVIDER_SAFE_PHOTO_ACTION_IDS_V1 } from './agentCapabilityCatalog';
 
 export const AGENT_RUN_PLAN_VERSION = 'agent-run-plan-v1' as const;
+
+/** Closed per-tool operation vocabulary for ADR 0021 plan steps. */
+export const AGENT_PLAN_STEP_OPERATIONS_V1: Readonly<Record<AgentToolNameV1, readonly string[]>> = Object.freeze({
+  'gimpshop.get_status': [],
+  'gimpshop.inspect_image': [],
+  'gimpshop.inspect_rect': [],
+  'gimpshop.validate_recipe': AGENT_PROVIDER_SAFE_PHOTO_ACTION_IDS_V1,
+  'gimpshop.apply_recipe': AGENT_PROVIDER_SAFE_PHOTO_ACTION_IDS_V1,
+  'gimpshop.set_layer_properties': [],
+  'gimpshop.add_adjustment': AGENT_ADJUSTMENT_OPS_V1,
+  'gimpshop.transform_layer': AGENT_LAYER_TRANSFORM_OPERATIONS_V1,
+  'gimpshop.revert_last_agent_change': [],
+  'gimpshop.resize_canvas': AGENT_DOCUMENT_GEOMETRY_OPERATIONS_V1,
+  'gimpshop.apply_portable_look': AI_TREATMENT_PORTABLE_LOOK_IDS,
+  'gimpshop.add_text_layer': [],
+  'gimpshop.manage_effect': AGENT_EFFECT_OPS_V1,
+  'gimpshop.manage_selection': AGENT_SELECTION_OPERATIONS_V1,
+  'gimpshop.manage_layer_stack': AGENT_LAYER_STACK_ACTIONS_V1,
+  'gimpshop.manage_layer_mask': AGENT_LAYER_MASK_OPERATIONS_V1,
+  'gimpshop.transform_raster_layer': AGENT_RASTER_TRANSFORM_OPERATIONS_V1,
+  'gimpshop.request_export': [],
+});
 
 /**
  * Bounded in-session lifetime, deliberately the same 30 minutes an ADR 0010
@@ -133,6 +165,7 @@ export type AgentRunPlanRefusalCodeV1 =
   | 'plan-too-long'
   | 'unknown-tool'
   | 'unknown-target'
+  | 'unknown-operation'
   | 'plan-not-armed'
   | 'plan-already-proposed'
   | 'plan-not-first-turn'
@@ -149,6 +182,7 @@ export const AGENT_RUN_PLAN_REFUSAL_CODES_V1 = Object.freeze([
   'plan-too-long',
   'unknown-tool',
   'unknown-target',
+  'unknown-operation',
   'plan-not-armed',
   'plan-already-proposed',
   'plan-not-first-turn',
@@ -234,7 +268,7 @@ export function parseAgentRunPlanStepsV1(value: unknown): AgentRunPlanStepsParse
     const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
     if (!descriptor || !('value' in descriptor) || !descriptor.enumerable) return refuseSteps('plan-malformed');
     const step: unknown = descriptor.value;
-    if (!isPlainRecord(step) || !hasExactOwnKeys(step, ['tool', 'targetKind'])) return refuseSteps('plan-malformed');
+    if (!isPlainRecord(step) || (!hasExactOwnKeys(step, ['tool', 'targetKind']) && !hasExactOwnKeys(step, ['tool', 'targetKind', 'operation']))) return refuseSteps('plan-malformed');
     const tool = step.tool;
     // `typeof` first: a regex or a Set lookup on a non-string coerces, and a
     // coerced match is a silent guess.
@@ -243,9 +277,14 @@ export function parseAgentRunPlanStepsV1(value: unknown): AgentRunPlanStepsParse
     }
     const targetKind = step.targetKind;
     if (typeof targetKind !== 'string' || !TARGET_KINDS.has(targetKind)) return refuseSteps('unknown-target');
+    const operations = AGENT_PLAN_STEP_OPERATIONS_V1[tool as AgentToolNameV1];
+    const operation = step.operation;
+    if (operations.length === 0 ? operation !== undefined : typeof operation !== 'string' || !operations.includes(operation)) return refuseSteps('unknown-operation');
+    const parsedOperation = typeof operation === 'string' ? operation : undefined;
     steps.push(Object.freeze({
       tool: tool as AgentToolNameV1,
       targetKind: targetKind as AgentPlanTargetKindV1,
+      ...(parsedOperation === undefined ? {} : { operation: parsedOperation }),
     }));
   }
   return Object.freeze({ ok: true as const, steps: Object.freeze(steps) });
@@ -554,6 +593,20 @@ export function agentPlanProposalTargetKindV1(
   return null;
 }
 
+/** Returns the closed operation signature a concrete proposal declares. */
+export function agentPlanProposalOperationV1(proposal: AgentProposalV1): string | undefined | null {
+  if (proposal.kind !== 'tool-call') return null;
+  const vocabulary = AGENT_PLAN_STEP_OPERATIONS_V1[proposal.tool];
+  if (vocabulary.length === 0) return undefined;
+  const key = proposal.tool === 'gimpshop.manage_effect' || proposal.tool === 'gimpshop.add_adjustment'
+    ? 'op'
+    : proposal.tool === 'gimpshop.manage_layer_stack' ? 'action'
+      : proposal.tool === 'gimpshop.apply_portable_look' ? 'presetId'
+        : 'operation';
+  const operation = proposal.args[key];
+  return typeof operation === 'string' && vocabulary.includes(operation) ? operation : null;
+}
+
 export type AgentRunPlanOutcomeV1 =
   | 'plan-inactive'
   | 'plan-interleave'
@@ -610,7 +663,8 @@ export function evaluateAgentRunPlanProposalV1(
   }
   const expected = state.steps[state.cursor];
   const targetKind = agentPlanProposalTargetKindV1(proposal, scope.activeLayerHandle);
-  if (!expected || targetKind === null || expected.tool !== proposal.tool || expected.targetKind !== targetKind) {
+  const operation = agentPlanProposalOperationV1(proposal);
+  if (!expected || targetKind === null || operation === null || expected.tool !== proposal.tool || expected.targetKind !== targetKind || expected.operation !== operation) {
     return evaluation('plan-torn-down', 'review-now', tearDownAgentRunPlanV1(state, 'plan-drift'), 'plan-drift');
   }
   const cursor = state.cursor + 1;
@@ -664,6 +718,8 @@ export interface AgentRunPlanStepViewV1 {
   readonly toolLabel: string;
   readonly targetKind: AgentPlanTargetKindV1;
   readonly targetLabel: string;
+  readonly operation: string | null;
+  readonly operationLabel: string | null;
   readonly operationClass: AgentOperationClassV1 | null;
   readonly effectLabel: string;
   readonly mutates: boolean;
@@ -694,6 +750,8 @@ export function agentRunPlanViewModelV1(state: AgentRunPlanStateV1): AgentRunPla
       toolLabel: AGENT_STEP_TOOL_COPY_V1[step.tool],
       targetKind: step.targetKind,
       targetLabel: AGENT_PLAN_TARGET_COPY_V1[step.targetKind],
+      operation: step.operation ?? null,
+      operationLabel: step.operation === undefined ? null : step.operation.replace(/-/gu, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase()),
       operationClass,
       // Every admitted step is deferrable, so this lookup is total. The null
       // arm exists only because the view model is exported and could be handed
