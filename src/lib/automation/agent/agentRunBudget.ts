@@ -3,18 +3,14 @@
  * source of the numeric limits; this module owns how the client applies them.
  */
 import {
-  MAX_AGENT_MUTATIONS,
-  MAX_AGENT_TURNS,
-  MAX_AGENT_VISUAL_OBSERVATIONS,
+  AGENT_RUN_DEFAULT_BUDGET_V1,
   type AgentRunBudgetV1,
 } from './agentRunProtocol';
 
 export const AGENT_RUN_DISPATCH_MIN_INTERVAL_MS = 1_050;
 
 export const AGENT_RUN_OPERATIONAL_BUDGET: Readonly<AgentRunBudgetV1> = Object.freeze({
-  maxMutations: MAX_AGENT_MUTATIONS,
-  maxTurns: MAX_AGENT_TURNS,
-  maxVisualObservations: MAX_AGENT_VISUAL_OBSERVATIONS,
+  ...AGENT_RUN_DEFAULT_BUDGET_V1,
 });
 
 export const AGENT_RUN_DISPATCH_CANCELLED = 'agent-run-dispatch-cancelled';
