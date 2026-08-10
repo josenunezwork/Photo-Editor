@@ -7,6 +7,7 @@ import { deriveCacheVersion, rewriteServiceWorkerVersion, standalonePrecachePath
 import { isEagerReachable } from './scripts/chunk-policy';
 import { buildCspHeaderValue, buildCspMetaValue, type CspBuildMode } from './src/lib/security/cspPolicy';
 import { localAiCompanionPlugin } from './scripts/local-ai-companion-plugin';
+import { resolveAgentRunBuildFlags } from './scripts/agent-run-build-flags';
 
 // Vite evaluates this config in Node, where `process` is defined. Declared
 // locally so we can read an env override without depending on @types/node.
@@ -28,7 +29,6 @@ const hostedBuild = process.env.VITE_HOSTED_ACCESS_ENABLED?.trim().toLowerCase()
 // This opt-in is intentionally evaluated by Vite's Node config, not exposed
 // through import.meta.env. A production build never installs the local route.
 const localAiCompanionEnabled = process.env.GIMPSHOP_LOCAL_AI === '1';
-const localAgentRunsEnabled = localAiCompanionEnabled && process.env.GIMPSHOP_AGENT_RUNS === '1';
 // Same posture for the MCP external-command inbox: a Node-only switch that
 // gates the browser-side poll, so the inbox client tree-shakes out of builds.
 const localMcpInboxEnabled = localAiCompanionEnabled && process.env.GIMPSHOP_MCP === '1';
@@ -160,6 +160,7 @@ function cspMetaInjection() {
 // local `vite preview`. The app is a single client-side page, so relative
 // asset URLs resolve correctly regardless of the deploy path.
 export default defineConfig(({ command }) => {
+  const agentRunFlags = resolveAgentRunBuildFlags(command, process.env);
   // One reachability memo per build (see scripts/chunk-policy.ts).
   const chunkPolicyCache = new Map<string, boolean>();
   return {
@@ -167,9 +168,11 @@ export default defineConfig(({ command }) => {
   define: {
     __APP_VERSION__: JSON.stringify(appVersion),
     __BUILD_SHA__: JSON.stringify(buildSha),
-    // This is a capability-presence flag only; credentials, routes, and model
-    // configuration remain exclusively in the Node companion.
-    __LOCAL_AGENT_RUNS__: JSON.stringify(command === 'serve' && localAgentRunsEnabled),
+    // Agent Run's keyless local planner ships by default. The companion keeps
+    // its separate serve-only boundary below, so builds cannot reach a route,
+    // provider, model, or credential path.
+    __AGENT_RUNS__: JSON.stringify(agentRunFlags.__AGENT_RUNS__),
+    __LOCAL_AI_COMPANION__: JSON.stringify(agentRunFlags.__LOCAL_AI_COMPANION__),
     __LOCAL_MCP_INBOX__: JSON.stringify(command === 'serve' && localMcpInboxEnabled),
   },
   server: {

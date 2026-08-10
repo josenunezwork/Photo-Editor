@@ -107,10 +107,9 @@ const PanelDock = lazy(async () => ({
   default: (await importEditorChrome()).PanelDock,
 }));
 
-// Keep the local-only Agent Run marker out of static builds as well as the
-// workspace chunk itself. The privacy artifact inspection treats this marker
-// as proof that Agent Run reached a static client artifact.
-const agentRunFocusSelector = __LOCAL_AGENT_RUNS__
+// Agent Run is shipped keylessly; its UI remains entirely absent only for the
+// explicit build-time opt-out.
+const agentRunFocusSelector = __AGENT_RUNS__
   ? "[data-" + "agent-run-primary-action]:not(:disabled), #agent-run-goal"
   : "";
 

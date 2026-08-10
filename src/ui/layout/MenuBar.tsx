@@ -116,10 +116,9 @@ import { normalizeLayerOperationIds, useEditorStore, type LayerAlignKind, type L
 import type { CanvasAnchor, LayerFill, MaskFill, NewDocumentFill, ToolId } from '@/model/EditorValueTypes';
 import { openProjectHub } from '@/lib/projectHub';
 
-// Keep the local-only shortcut and its marker out of static source maps as
-// well as the static runtime. This mirrors the lazy, compile-time-gated Agent
-// Run workspace boundary in AutomationPanel.
-const LocalAgentRunShortcut = __LOCAL_AGENT_RUNS__
+// The shipped keyless Agent Run shortcut is independently gated from the
+// dev-only companion; its workspace boundary remains lazy in AutomationPanel.
+const LocalAgentRunShortcut = __AGENT_RUNS__
   ? lazy(async () => ({ default: (await import('@/ui/layout/LocalAgentRunShortcut')).LocalAgentRunShortcut }))
   : null;
 
@@ -2055,9 +2054,8 @@ export function MenuBar() {
       onSelect: () => openAutomationPanel(true),
     });
 
-    // Agent Run is deliberately a local-development capability. The compile-time
-    // flag is also what keeps its UI and companion route out of static and hosted
-    // builds, so do not offer a command that can only lead to a missing surface.
+    // The keyless local planner ships in Agent Run. Its optional companion is
+    // separately dev-only, so this menu never authorizes a provider transport.
     const agentRunItem = (): DropdownItem => ({
       commandId: 'editor.window.agent-run',
       label: 'Agent Run…',
@@ -3276,7 +3274,7 @@ export function MenuBar() {
               panelItem('properties'),
               panelItem('history'),
               panelItem('color'),
-              ...(__LOCAL_AGENT_RUNS__ ? [agentRunItem()] : []),
+              ...(__AGENT_RUNS__ ? [agentRunItem()] : []),
               automationPanelItem(),
               panelItem('scopes'),
               panelItem('navigator'),

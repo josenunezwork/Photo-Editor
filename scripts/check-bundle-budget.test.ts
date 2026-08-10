@@ -4,6 +4,7 @@ import {
   type BundleBudget,
   type BundleReport,
   APPROVED_WASM_ARTIFACTS,
+  AGENT_COMPANION_FORBIDDEN_ARTIFACT_LITERALS,
   BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES,
   BOOT_FORBIDDEN_SOURCE_PREFIXES,
   BOOT_GZIP_BUDGET_BYTES,
@@ -17,6 +18,7 @@ import {
   TOTAL_WASM_GZIP_BUDGET_BYTES,
   TOTAL_WASM_RAW_BUDGET_BYTES,
   evaluateBundleBudget,
+  evaluateAgentCompanionArtifactAbsence,
   evaluatePrecacheManifest,
   evaluateWasmBudget,
   isRawDecoderWasmPath,
@@ -24,6 +26,23 @@ import {
   type WasmBudget,
   type WasmReport,
 } from './check-bundle-budget';
+
+describe('evaluateAgentCompanionArtifactAbsence', () => {
+  it('accepts a keyless production artifact', () => {
+    expect(evaluateAgentCompanionArtifactAbsence({
+      'assets/AgentRunWorkspace-abc.js': 'const source = "local-planner";',
+    })).toEqual([]);
+  });
+
+  it('fails a seeded companion route, endpoint, and model violation', () => {
+    const errors = evaluateAgentCompanionArtifactAbsence({
+      'assets/AgentRun-seeded-violation.js': AGENT_COMPANION_FORBIDDEN_ARTIFACT_LITERALS.join('\n'),
+    });
+    expect(errors).toHaveLength(3);
+    for (const literal of AGENT_COMPANION_FORBIDDEN_ARTIFACT_LITERALS)
+      expect(errors.join('\n')).toContain(literal);
+  });
+});
 
 const KB = 1000;
 

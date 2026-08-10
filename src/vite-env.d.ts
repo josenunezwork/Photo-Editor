@@ -4,7 +4,9 @@
 // vite.config.ts (and mirrored in vitest.config.ts for the test env).
 declare const __APP_VERSION__: string;
 declare const __BUILD_SHA__: string;
-/** Build-time local-dev capability flag; never contains provider configuration. */
-declare const __LOCAL_AGENT_RUNS__: boolean;
+/** Build-time Agent Run UI flag; default-on and independent of dev-server mode. */
+declare const __AGENT_RUNS__: boolean;
+/** Build-time local companion flag; true only for an explicitly enabled dev server. */
+declare const __LOCAL_AI_COMPANION__: boolean;
 /** Build-time flag for the dev companion's MCP external-command inbox poll. */
 declare const __LOCAL_MCP_INBOX__: boolean;
