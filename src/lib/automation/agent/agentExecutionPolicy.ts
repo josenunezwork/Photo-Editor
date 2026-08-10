@@ -870,6 +870,14 @@ function goalExplicitlyAllowsResize(goal: unknown, action: AgentResizeCanvasV1, 
   return !selectionObserved || /\bclear\s+(?:the\s+)?selection\b/u.test(normalized);
 }
 
+function goalExplicitlyAllowsDocumentGeometry(goal: unknown, operation: string): boolean {
+  const normalized = normalizedPositiveGoal(goal);
+  const phrase = operation.replace(/-/gu, ' ').replace('cw', 'clockwise').replace('ccw', 'counterclockwise');
+  if (!normalized || !hasDirectCommandClause(normalized, ['flip', 'rotate'])) return false;
+  if (operation.startsWith('flip-')) return new RegExp(`\\b(?:flip|mirror)\\b[^.!?]{0,48}\\b${operation.endsWith('horizontal') ? 'horizontal' : 'vertical'}\\b`, 'u').test(normalized);
+  return new RegExp(`\\brotate\\b[^.!?]{0,48}\\b90\\b[^.!?]{0,48}\\b${phrase.endsWith('clockwise') ? 'clockwise' : 'counterclockwise'}\\b`, 'u').test(normalized);
+}
+
 function goalExplicitlyAllowsPortableLook(goal: unknown, action: AgentApplyPortableLookV1, activeLayerHandle: string | null | undefined, status: AutomationEditorStatus): boolean {
   const normalized = normalizedPositiveGoal(goal);
   const label = action.presetId.replace(/-/gu, ' ');
@@ -1441,7 +1449,9 @@ export function classifyAgentExecutionCall(value: unknown, options: AgentExecuti
     if (!action) return result('rejected', 'malformed_call', call);
     const fence = checkDocumentFence(options, call);
     if (fence) return fence;
-    return goalExplicitlyAllowsResize(options.goal, action, options.status.selection !== null)
+    return ('operation' in action
+      ? goalExplicitlyAllowsDocumentGeometry(options.goal, action.operation)
+      : goalExplicitlyAllowsResize(options.goal, action, options.status.selection !== null))
       ? result('reversible-recipe-auto-executable', 'allowed_recipe_action', call)
       : result('rejected', 'recipe_action_goal_unproven', call);
   }

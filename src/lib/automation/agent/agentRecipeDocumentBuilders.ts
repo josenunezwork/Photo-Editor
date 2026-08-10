@@ -1,11 +1,13 @@
 import { instantiateOpPresetNodes, opPresetInstanceKey, type OpPreset } from '@/engine/ops/presets';
 import { shiftGuidesForCanvas } from '@/lib/guides';
+import { flipGuides, rotateGuides90 } from '@/lib/guides';
 import { bumpRevision, replaceLayers, updateLayer, type Document } from '@/model/Document';
 import { createRasterLayer, createTextContent, type Layer, type TextContent } from '@/model/Layer';
 import type { CanvasAnchor } from '@/model/EditorValueTypes';
 import { AGENT_DOCUMENT_GRAPH_MAX_EDGE, AGENT_DOCUMENT_GRAPH_MAX_OFFSET, AGENT_DOCUMENT_GRAPH_MAX_ROTATION_DEGREES } from './agentDocumentGraph';
 
 import type { AgentAddTextLayerV1 } from './agentRecipeActions';
+import type { AgentDocumentGeometryOperationV1 } from './agentRecipeActions';
 import type { LookPresetSnapshotV1 } from '../project/lookPresetSnapshots';
 
 const ANCHOR_FACTORS: Record<CanvasAnchor, readonly [number, number]> = {
@@ -33,6 +35,39 @@ export function buildResizedCanvasDocumentV1(document: Document, width: number, 
         ? { ...layer, offset: { x: 0, y: 0 }, sourceSize: { w: width, h: height }, size: { w: width, h: height } }
         : { ...layer, offset: { x: layer.offset.x + offset.x, y: layer.offset.y + offset.y } }),
     selection: document.selection && document.selection.width === width && document.selection.height === height ? document.selection : null,
+  };
+}
+
+/** Pure counterpart of the editor's native whole-document geometry commands. */
+export function buildDocumentGeometryDocumentV1(document: Document, operation: AgentDocumentGeometryOperationV1): Document {
+  if (operation === 'flip-horizontal' || operation === 'flip-vertical') {
+    const horizontal = operation === 'flip-horizontal';
+    return {
+      ...document,
+      guides: flipGuides(document.guides, horizontal ? 'horizontal' : 'vertical', { width: document.width, height: document.height }),
+      layers: document.layers.map((layer) => ({
+        ...layer,
+        offset: horizontal
+          ? { ...layer.offset, x: document.width - layer.offset.x - layer.size.w }
+          : { ...layer.offset, y: document.height - layer.offset.y - layer.size.h },
+        rotation: -layer.rotation,
+      })),
+    };
+  }
+  const clockwise = operation === 'rotate-90-cw';
+  return {
+    ...document,
+    width: document.height,
+    height: document.width,
+    guides: rotateGuides90(document.guides, clockwise, { width: document.width, height: document.height }),
+    layers: document.layers.map((layer) => ({
+      ...layer,
+      sourceSize: { w: layer.sourceSize.h, h: layer.sourceSize.w },
+      size: { w: layer.size.h, h: layer.size.w },
+      offset: clockwise
+        ? { x: document.height - layer.offset.y - layer.size.h, y: layer.offset.x }
+        : { x: layer.offset.y, y: document.width - layer.offset.x - layer.size.w },
+    })),
   };
 }
 
