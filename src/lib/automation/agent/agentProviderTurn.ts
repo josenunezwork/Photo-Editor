@@ -49,6 +49,7 @@ import {
 } from '../provider/responsesProtocol';
 import { automationApiSafeToolName, automationCanonicalToolName } from '../recipe/recipes';
 import { parseAgentSelectRectProposalV2, type AgentSelectRectProposalV2 } from './agentObservationContractV2';
+import { AGENT_TOOL_SURFACE_V1 } from './agentToolSurface';
 
 /** ADR 0009 narration split from a provider call; alias of the shared protocol shape. */
 type AgentTurnNarrationV1 = AgentResponseNarrationV1;
@@ -168,7 +169,7 @@ export function classifyAgentProviderRejectionV1(code: AgentProviderRejectionCod
   });
 }
 const AGENT_PROVIDER_PHOTO_ACTION_IDS: readonly string[] = AGENT_PROVIDER_SAFE_PHOTO_ACTION_IDS_V1;
-const AGENT_PROVIDER_PHOTO_ACTION_SCHEMA = {
+const LEGACY_AGENT_PROVIDER_PHOTO_ACTION_SCHEMA = {
   additionalProperties: false,
   properties: {
     action: { enum: AGENT_PROVIDER_PHOTO_ACTION_IDS, type: 'string' },
@@ -176,7 +177,7 @@ const AGENT_PROVIDER_PHOTO_ACTION_SCHEMA = {
   required: ['action'],
   type: 'object',
 } as const;
-const AGENT_SET_LAYER_PROPERTIES_SCHEMA = {
+const LEGACY_AGENT_SET_LAYER_PROPERTIES_SCHEMA = {
   additionalProperties: false,
   properties: {
     blendMode: { enum: AGENT_LAYER_BLEND_MODE_IDS, type: 'string' },
@@ -187,7 +188,7 @@ const AGENT_SET_LAYER_PROPERTIES_SCHEMA = {
   required: ['layer'],
   type: 'object',
 } as const;
-const AGENT_INSPECT_IMAGE_SCHEMA = {
+const LEGACY_AGENT_INSPECT_IMAGE_SCHEMA = {
   additionalProperties: false,
   properties: {
     metrics: { items: { enum: ['luminance-percentiles', 'channel-means', 'clipping', 'contrast', 'noise', 'edge-sharpness', 'alpha-coverage'], type: 'string' }, maxItems: 7, minItems: 1, type: 'array' },
@@ -195,7 +196,7 @@ const AGENT_INSPECT_IMAGE_SCHEMA = {
   },
   required: ['scope', 'metrics'], type: 'object',
 } as const;
-const AGENT_INSPECT_RECT_SCHEMA = {
+const LEGACY_AGENT_INSPECT_RECT_SCHEMA = {
   additionalProperties: false,
   properties: {
     metrics: { items: { enum: ['luminance-percentiles', 'channel-means', 'clipping', 'contrast', 'noise', 'edge-sharpness', 'alpha-coverage'], type: 'string' }, maxItems: 7, minItems: 1, type: 'array' },
@@ -209,7 +210,7 @@ const AGENT_SELECT_RECT_REVIEW_SCHEMA = {
   properties: { disposition: { enum: ['local-region-review-required'], type: 'string' }, rect: { additionalProperties: false, properties: { x: { minimum: 0, type: 'integer' }, y: { minimum: 0, type: 'integer' }, width: { minimum: 1, type: 'integer' }, height: { minimum: 1, type: 'integer' } }, required: ['x', 'y', 'width', 'height'], type: 'object' }, version: { enum: ['agent-select-rect-v2'], type: 'string' } },
   required: ['version', 'rect', 'disposition'], type: 'object',
 } as const;
-const AGENT_ADD_ADJUSTMENT_SCHEMA = {
+const LEGACY_AGENT_ADD_ADJUSTMENT_SCHEMA = {
   additionalProperties: false,
   properties: {
     action: { enum: ['add'], type: 'string' },
@@ -242,7 +243,7 @@ const AGENT_ADD_ADJUSTMENT_SCHEMA = {
   },
   required: ['action', 'target', 'op', 'params'], type: 'object',
 } as const;
-const AGENT_TRANSFORM_LAYER_SCHEMA = {
+const LEGACY_AGENT_TRANSFORM_LAYER_SCHEMA = {
   additionalProperties: false,
   properties: {
     edge: { enum: ['left', 'horizontal-center', 'right', 'top', 'vertical-center', 'bottom'], type: 'string' },
@@ -255,7 +256,7 @@ const AGENT_TRANSFORM_LAYER_SCHEMA = {
   },
   required: ['layer', 'operation'], type: 'object',
 } as const;
-const AGENT_RASTER_TRANSFORM_SCHEMA = {
+const LEGACY_AGENT_RASTER_TRANSFORM_SCHEMA = {
   additionalProperties: false,
   properties: {
     layer: { pattern: '^layer-(?:[1-9]|[1-9][0-9]{1,2})$', type: 'string' },
@@ -264,8 +265,8 @@ const AGENT_RASTER_TRANSFORM_SCHEMA = {
   required: ['layer', 'operation'],
   type: 'object',
 } as const;
-const EMPTY_AGENT_TOOL_SCHEMA = { additionalProperties: false, properties: {}, type: 'object' } as const;
-const AGENT_RESIZE_CANVAS_SCHEMA = {
+const LEGACY_EMPTY_AGENT_TOOL_SCHEMA = { additionalProperties: false, properties: {}, type: 'object' } as const;
+const LEGACY_AGENT_RESIZE_CANVAS_SCHEMA = {
   additionalProperties: false,
   properties: {
     anchor: { enum: ['top-left', 'top', 'top-right', 'left', 'center', 'right', 'bottom-left', 'bottom', 'bottom-right'], type: 'string' },
@@ -274,12 +275,12 @@ const AGENT_RESIZE_CANVAS_SCHEMA = {
   },
   required: ['width', 'height', 'anchor'], type: 'object',
 } as const;
-const AGENT_PORTABLE_LOOK_SCHEMA = {
+const LEGACY_AGENT_PORTABLE_LOOK_SCHEMA = {
   additionalProperties: false,
   properties: { layer: { pattern: '^layer-(?:[1-9]|[1-9][0-9]{1,2})$', type: 'string' }, presetId: { enum: AI_TREATMENT_PORTABLE_LOOK_IDS, type: 'string' } },
   required: ['layer', 'presetId'], type: 'object',
 } as const;
-const AGENT_ADD_TEXT_LAYER_SCHEMA = {
+const LEGACY_AGENT_ADD_TEXT_LAYER_SCHEMA = {
   additionalProperties: false,
   properties: {
     align: { enum: ['left', 'center', 'right'], type: 'string' }, bold: { type: 'boolean' }, color: { pattern: '^#[0-9a-fA-F]{6}$', type: 'string' },
@@ -307,7 +308,7 @@ const AGENT_EFFECT_PARAM_PROPERTIES = Object.freeze(Object.fromEntries(
         ? { additionalProperties: false, properties: Object.fromEntries(['value', 'red', 'green', 'blue', 'alpha'].map((channel) => [channel, { additionalProperties: false, properties: { clampInput: { type: 'boolean' }, clampOutput: { type: 'boolean' }, gamma: { maximum: 10, minimum: 0.1, type: 'number' }, highInput: { maximum: 1, minimum: 0, type: 'number' }, highOutput: { maximum: 1, minimum: 0, type: 'number' }, lowInput: { maximum: 1, minimum: 0, type: 'number' }, lowOutput: { maximum: 1, minimum: 0, type: 'number' } }, required: ['lowInput', 'highInput', 'gamma', 'lowOutput', 'highOutput', 'clampInput', 'clampOutput'], type: 'object' }])), required: ['value', 'red', 'green', 'blue', 'alpha'], type: 'object' }
         : {}])),
 ));
-const AGENT_MANAGE_EFFECT_SCHEMA = {
+const LEGACY_AGENT_MANAGE_EFFECT_SCHEMA = {
   additionalProperties: false,
   properties: {
     action: { enum: ['add', 'update', 'remove', 'toggle'], type: 'string' },
@@ -346,7 +347,7 @@ const AGENT_GAUSSIAN_CORRECTION_SCHEMA = {
 function gaussianCorrectionToolDefinition(): OpenAiAutomationFunctionTool {
   return tool('gimpshop.manage_effect', 'Correct only the explicit Gaussian Blur radius on the current active layer. Supply exactly stdDevX and stdDevY.', AGENT_GAUSSIAN_CORRECTION_SCHEMA);
 }
-const AGENT_MANAGE_SELECTION_SCHEMA = {
+const LEGACY_AGENT_MANAGE_SELECTION_SCHEMA = {
   additionalProperties: false,
   properties: {
     combine: { enum: AGENT_SELECTION_COMBINE_MODES_V1, type: 'string' },
@@ -363,8 +364,8 @@ const AGENT_MANAGE_SELECTION_SCHEMA = {
   required: ['operation'],
   type: 'object',
 } as const;
-const AGENT_MANAGE_LAYER_MASK_SCHEMA = { additionalProperties: false, properties: { operation: { enum: AGENT_LAYER_MASK_OPERATIONS_V1, type: 'string' }, enabled: { type: 'boolean' } }, required: ['operation'], type: 'object' };
-const AGENT_MANAGE_LAYER_STACK_SCHEMA = {
+const LEGACY_AGENT_MANAGE_LAYER_MASK_SCHEMA = { additionalProperties: false, properties: { operation: { enum: AGENT_LAYER_MASK_OPERATIONS_V1, type: 'string' }, enabled: { type: 'boolean' } }, required: ['operation'], type: 'object' };
+const LEGACY_AGENT_MANAGE_LAYER_STACK_SCHEMA = {
   additionalProperties: false,
   properties: {
     action: { enum: AGENT_LAYER_STACK_ACTIONS_V1, type: 'string' },
@@ -382,11 +383,29 @@ const AGENT_MANAGE_LAYER_STACK_SCHEMA = {
   required: ['layer', 'action'],
   type: 'object',
 } as const;
-const AGENT_EXPORT_REQUEST_SCHEMA = {
+const LEGACY_AGENT_EXPORT_REQUEST_SCHEMA = {
   additionalProperties: false,
   properties: { background: { enum: ['transparent', 'white', 'black'], type: 'string' }, count: { const: 1, type: 'integer' }, filenamePattern: { maxLength: 160, minLength: 1, type: 'string' }, filenamePrefix: { maxLength: 80, minLength: 1, type: 'string' }, format: { enum: ['png', 'jpeg', 'webp', 'avif', 'tiff'], type: 'string' }, maxBytes: { maximum: 1_073_741_824, minimum: 1, type: 'integer' }, maxPixels: { maximum: 268_435_456, minimum: 1, type: 'integer' }, quality: { maximum: 1, minimum: 0, type: 'number' }, scale: { maximum: 8, minimum: 0.01, type: 'number' }, scope: { enum: ['document', 'active-layer', 'selection'], type: 'string' } },
   required: ['background', 'count', 'filenamePattern', 'filenamePrefix', 'format', 'maxBytes', 'maxPixels', 'quality', 'scale', 'scope'], type: 'object',
 } as const;
+
+/** Public schema readers stay stable; their sole ownership is the tool table. */
+export const EMPTY_AGENT_TOOL_SCHEMA = AGENT_TOOL_SURFACE_V1['gimpshop.get_status'].providerSchema!;
+export const AGENT_PROVIDER_PHOTO_ACTION_SCHEMA = AGENT_TOOL_SURFACE_V1['gimpshop.apply_recipe'].providerSchema!;
+export const AGENT_SET_LAYER_PROPERTIES_SCHEMA = AGENT_TOOL_SURFACE_V1['gimpshop.set_layer_properties'].providerSchema!;
+export const AGENT_INSPECT_IMAGE_SCHEMA = AGENT_TOOL_SURFACE_V1['gimpshop.inspect_image'].providerSchema!;
+export const AGENT_INSPECT_RECT_SCHEMA = AGENT_TOOL_SURFACE_V1['gimpshop.inspect_rect'].providerSchema!;
+export const AGENT_ADD_ADJUSTMENT_SCHEMA = AGENT_TOOL_SURFACE_V1['gimpshop.add_adjustment'].providerSchema!;
+export const AGENT_TRANSFORM_LAYER_SCHEMA = AGENT_TOOL_SURFACE_V1['gimpshop.transform_layer'].providerSchema!;
+export const AGENT_RASTER_TRANSFORM_SCHEMA = AGENT_TOOL_SURFACE_V1['gimpshop.transform_raster_layer'].providerSchema!;
+export const AGENT_RESIZE_CANVAS_SCHEMA = AGENT_TOOL_SURFACE_V1['gimpshop.resize_canvas'].providerSchema!;
+export const AGENT_PORTABLE_LOOK_SCHEMA = AGENT_TOOL_SURFACE_V1['gimpshop.apply_portable_look'].providerSchema!;
+export const AGENT_ADD_TEXT_LAYER_SCHEMA = AGENT_TOOL_SURFACE_V1['gimpshop.add_text_layer'].providerSchema!;
+export const AGENT_MANAGE_EFFECT_SCHEMA = AGENT_TOOL_SURFACE_V1['gimpshop.manage_effect'].providerSchema!;
+export const AGENT_MANAGE_SELECTION_SCHEMA = AGENT_TOOL_SURFACE_V1['gimpshop.manage_selection'].providerSchema!;
+export const AGENT_MANAGE_LAYER_MASK_SCHEMA = AGENT_TOOL_SURFACE_V1['gimpshop.manage_layer_mask'].providerSchema!;
+export const AGENT_MANAGE_LAYER_STACK_SCHEMA = AGENT_TOOL_SURFACE_V1['gimpshop.manage_layer_stack'].providerSchema!;
+export const AGENT_EXPORT_REQUEST_SCHEMA = AGENT_TOOL_SURFACE_V1['gimpshop.request_export'].providerSchema!;
 
 export interface AgentProviderRouteV1 {
   readonly model: string;
@@ -539,7 +558,7 @@ export function agentProviderTurnPlanToolDefinitionV1(): OpenAiAutomationFunctio
  */
 export function agentProviderTurnToolDefinitionsV1(): readonly OpenAiAutomationFunctionTool[] {
   return [
-    tool('gimpshop.get_status', 'Read the current privacy-safe editor status.', { additionalProperties: false, properties: {}, type: 'object' }),
+    tool('gimpshop.get_status', 'Read the current privacy-safe editor status.', EMPTY_AGENT_TOOL_SCHEMA),
     tool('gimpshop.inspect_image', 'Request one bounded local numerical image inspection. It returns metrics only; it never exposes pixels, names, paths, or local identifiers.', AGENT_INSPECT_IMAGE_SCHEMA),
     tool('gimpshop.inspect_rect', 'Request one bounded read-only numerical inspection of an explicit document rectangle. Local bounds are authoritative. This never selects a region, creates a mask, or authorizes a treatment.', AGENT_INSPECT_RECT_SCHEMA),
     tool('gimpshop.select_rect', 'Propose a rectangle only for Local Region Review. It never selects pixels, creates a mask, or authorizes treatment.', AGENT_SELECT_RECT_REVIEW_SCHEMA),
