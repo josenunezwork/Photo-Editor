@@ -734,7 +734,8 @@ describe('agentRunComparison — coded refusals', () => {
   it('refuses a turn outside the protocol range', () => {
     const broken = entry({ id: 'run-left', journal: [journalRow({ turn: 0 })] });
     expect(compareAgentRuns(broken, entry({ id: 'run-right' })).status).toBe('not-comparable');
-    const tooHigh = entry({ id: 'run-left', journal: [journalRow({ turn: 9 })] });
+    // ADR 0022 raised the wire turn ceiling to 16; 17 is the first out-of-range turn.
+    const tooHigh = entry({ id: 'run-left', journal: [journalRow({ turn: 17 })] });
     expect(compareAgentRuns(tooHigh, entry({ id: 'run-right' })).status).toBe('not-comparable');
   });
 

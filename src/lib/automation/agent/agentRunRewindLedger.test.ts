@@ -73,9 +73,10 @@ describe('agentRunRewindPageSessionIdV1', () => {
 });
 
 describe('buildAgentRunRewindLedgerV1', () => {
-  it('builds a frozen ledger and offers at most five checkpoints', () => {
+  it('builds a frozen ledger and offers at most mutations-plus-one checkpoints', () => {
     expect(MAX_AGENT_RUN_REWIND_CHECKPOINTS).toBe(MAX_AGENT_MUTATIONS + 1);
-    expect(MAX_AGENT_RUN_REWIND_CHECKPOINTS).toBe(5);
+    // ADR 0022: the ceiling admits an approved 8-mutation plan run's rewind.
+    expect(MAX_AGENT_RUN_REWIND_CHECKPOINTS).toBe(9);
     const built = ledger(4);
     expect(built.version).toBe(AGENT_RUN_REWIND_LEDGER_VERSION);
     expect(built.rewoundToIndex).toBeNull();
