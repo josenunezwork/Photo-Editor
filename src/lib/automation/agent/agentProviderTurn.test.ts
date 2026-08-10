@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+
+import { AI_TREATMENT_PORTABLE_LOOK_IDS } from '../project/aiTreatmentPlan';
 import { AGENT_RUN_PROFILE, AGENT_RUN_PROTOCOL_VERSION, fingerprintAgentProposalV1 } from './agentRunProtocol';
 import { buildAgentObservationV1 } from './agentObservation';
 import type { AutomationEditorStatus } from '../recipe/status';
@@ -138,7 +140,9 @@ describe('agent provider turn v1', () => {
     expect(textParameters.properties?.letterSpacing).toEqual({ maximum: 80, minimum: -20, multipleOf: 0.1, type: 'number' });
     expect(textParameters.properties?.lineHeight).toEqual({ maximum: 3, minimum: 0.5, multipleOf: 0.01, type: 'number' });
     const selectionParameters = definitions.find((definition) => definition.name === 'gimpshop_manage_selection')?.parameters as { readonly properties?: Record<string, unknown> };
+    const portableLookParameters = definitions.find((definition) => definition.name === 'gimpshop_apply_portable_look')?.parameters as { readonly properties?: Record<string, unknown> };
     expect(selectionParameters.properties?.radius).toEqual({ maximum: 512, minimum: 1, type: 'integer' });
+    expect(portableLookParameters.properties?.presetId).toEqual({ enum: AI_TREATMENT_PORTABLE_LOOK_IDS, type: 'string' });
     const rasterTransform = definitions.find((definition) => definition.name === 'gimpshop_transform_raster_layer');
     expect(rasterTransform?.description).toContain('fresh visual review');
     expect(rasterTransform?.parameters).toEqual({
@@ -391,7 +395,7 @@ describe('agent provider turn v1', () => {
     await expect(run(call('gimpshop_transform_raster_layer', { layer: 'layer-2', operation: 'flip-vertical' }))).resolves.toMatchObject({ proposal: { args: { layer: 'layer-2', operation: 'flip-vertical' }, kind: 'tool-call', tool: 'gimpshop.transform_raster_layer' } });
     await expect(run(call('gimpshop_revert_last_agent_change'))).resolves.toMatchObject({ proposal: { args: {}, kind: 'tool-call', tool: 'gimpshop.revert_last_agent_change' } });
     await expect(run(call('gimpshop_resize_canvas', { anchor: 'center', height: 800, width: 1200 }))).resolves.toMatchObject({ proposal: { kind: 'tool-call', tool: 'gimpshop.resize_canvas' } });
-    await expect(run(call('gimpshop_apply_portable_look', { layer: 'layer-2', presetId: 'vivid' }))).resolves.toMatchObject({ proposal: { kind: 'tool-call', tool: 'gimpshop.apply_portable_look' } });
+    await expect(run(call('gimpshop_apply_portable_look', { layer: 'layer-2', presetId: 'risograph' }))).resolves.toMatchObject({ proposal: { args: { layer: 'layer-2', presetId: 'risograph' }, kind: 'tool-call', tool: 'gimpshop.apply_portable_look' } });
     await expect(run(call('gimpshop_add_text_layer', { content: 'Summer sale', fontFamily: 'Inter, system-ui, sans-serif', fontSize: 48, fontStretch: 100, fontWeight: 600, letterSpacing: 0.2, lineHeight: 1.2 }))).resolves.toMatchObject({ proposal: { kind: 'tool-call', tool: 'gimpshop.add_text_layer' } });
     await expect(run(call('gimpshop_manage_effect', { action: 'add', op: 'invert-perceptual', target: 'document' }))).resolves.toMatchObject({ proposal: { kind: 'tool-call', tool: 'gimpshop.manage_effect' } });
     await expect(run(call('gimpshop_manage_selection', { operation: 'feather', radius: 4 }))).resolves.toMatchObject({ proposal: { kind: 'tool-call', tool: 'gimpshop.manage_selection' } });
@@ -479,6 +483,8 @@ describe('agent provider turn v1', () => {
     await expect(run(call('gimpshop_revert_last_agent_change', { actionId: 'human-change' }))).rejects.toBeInstanceOf(AgentProviderTurnError);
     await expect(run(call('gimpshop_resize_canvas', { anchor: 'center', height: 800, width: 1200, documentId: 'private' }))).rejects.toBeInstanceOf(AgentProviderTurnError);
     await expect(run(call('gimpshop_apply_portable_look', { layer: 'layer-2', presetId: 'custom' }))).rejects.toBeInstanceOf(AgentProviderTurnError);
+    await expect(run(call('gimpshop_apply_portable_look', { layer: 'layer-2', presetId: 'vivid\u200b' }))).rejects.toBeInstanceOf(AgentProviderTurnError);
+    await expect(run(call('gimpshop_apply_portable_look', { layer: 'layer-2', params: { contrast: 0.2 }, presetId: 'vivid' }))).rejects.toBeInstanceOf(AgentProviderTurnError);
     await expect(run(call('gimpshop_add_text_layer', { content: 'safe', x: 9 }))).rejects.toBeInstanceOf(AgentProviderTurnError);
     await expect(run(call('gimpshop_add_text_layer', { bold: true, content: 'safe', fontWeight: 700 }))).rejects.toBeInstanceOf(AgentProviderTurnError);
     await expect(run(call('gimpshop_manage_effect', { action: 'add', op: 'noise-rgb', params: { seed: 1 }, target: 'document' }))).rejects.toBeInstanceOf(AgentProviderTurnError);

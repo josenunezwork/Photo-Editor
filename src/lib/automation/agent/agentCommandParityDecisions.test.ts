@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { PINNED_EDITOR_COMMANDS } from '../recipe/editorCommandCatalogPin';
+import { AI_TREATMENT_PORTABLE_LOOK_IDS } from '../project/aiTreatmentPlan';
 import {
   AGENT_COMMAND_PARITY_DECISIONS_V1,
   AGENT_COMMAND_PARITY_TIERS_V1,
@@ -107,18 +108,18 @@ describe('lens-correction reachability regression', () => {
 });
 
 describe('portable look parity', () => {
-  const portable = ['editor.preset.look.vivid', 'editor.preset.look.matte-fade', 'editor.preset.look.sepia'] as const;
+  const portable = AI_TREATMENT_PORTABLE_LOOK_IDS.map((id) => 'editor.preset.look.' + id);
 
-  it('marks exactly the three portable looks reachable', () => {
+  it('marks every immutable audited portable look reachable', () => {
     for (const id of portable) {
       expect(agentCommandReachabilityV1(id)?.surface).toBe('apply-portable-look');
       expect(agentCommandParityDecisionV1(id)?.tier).toBe('agent-run');
     }
   });
 
-  it('does not treat vintage-sepia as a portable look', () => {
-    expect(isAgentReachableCommandV1('editor.preset.look.vintage-sepia')).toBe(false);
-    expect(agentCommandParityDecisionV1('editor.preset.look.vintage-sepia')?.tier).toBe('reviewed-local');
+  it('does not infer a portable look from a custom or invisible identifier', () => {
+    expect(isAgentReachableCommandV1('editor.preset.look.custom')).toBe(false);
+    expect(agentCommandParityDecisionV1('editor.preset.look.custom')).toBeNull();
   });
 });
 

@@ -1,4 +1,3 @@
-import { OP_PRESETS } from "@/engine/ops/presets";
 import { executeAgentAddAdjustmentV1 } from "./agentAdjustmentExecution";
 import { validateAgentExecutionReceipt } from "./agentExecutionPolicy";
 import { executeExactAgentDocumentCommand } from "./agentExactStoreCommand";
@@ -28,7 +27,7 @@ import {
   type AgentImageInspectionV1,
 } from "./agentImageInspection";
 import type { AgentObservationV1, AgentToolNameV1 } from "./agentRunProtocol";
-import { captureLookPresetSnapshotV1 } from "../project/lookPresetSnapshots";
+import { aiTreatmentPortableLookSnapshot } from '../project/aiTreatmentPlan';
 import type { AutomationRuntime } from "../recipe/runtime";
 import type { AutomationEditorStatus } from "../recipe/status";
 import { withAutomationRuntimeSession } from "../recipe/runtime";
@@ -586,8 +585,8 @@ export async function executeAgentLocalToolV1(
         typeof (input.args as { presetId?: unknown }).presetId === "string"
           ? (input.args as { presetId: string }).presetId
           : "";
-      const preset = OP_PRESETS.find((candidate) => candidate.id === presetId);
-      if (!preset) return rejected(input, "look-snapshot-unavailable");
+      const snapshot = aiTreatmentPortableLookSnapshot(presetId);
+      if (!snapshot) return rejected(input, "look-snapshot-unavailable");
       const outcome = await executeAgentApplyPortableLookV1(
         { documentId: input.observedDocument.id, revision: revisionBefore },
         {
@@ -596,7 +595,7 @@ export async function executeAgentLocalToolV1(
           revision: revisionBefore,
         },
         input.args,
-        captureLookPresetSnapshotV1(preset),
+        snapshot,
         {
           assertActive: assertObservedActive,
           expectedDocument: input.observedDocument,

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  AI_TREATMENT_PORTABLE_LOOK_IDS,
   AI_TREATMENT_MAX_PROJECT_REF_CHARS,
   AI_TREATMENT_MAX_SELECTED_PROJECT_REF_CHARS,
   AI_TREATMENT_MAX_SELECTED_PROJECT_REFS,
@@ -421,6 +422,16 @@ describe('AI treatment plan artifact', () => {
       { ...snapshot, nodes: [{ ...snapshot.nodes[0]!, params: { ...snapshot.nodes[0]!.params, vibrance: 0.3 } }, ...snapshot.nodes.slice(1)] },
     ];
     variants.forEach((lookPresetSnapshot) => expect(() => createAiTreatmentPlanArtifact({ ...artifact(), recipeSnapshot: lookRecipe, lookPresetSnapshots: [lookPresetSnapshot], toolCallSummaries: [{ command: 'run-recipe-json', stepCount: 2, tool: 'gimpshop.apply_recipe' }] })).toThrow(/audited policy|safe text/i));
+  });
+
+  it('requires every built-in look to receive one immutable audited portable snapshot', () => {
+    expect(AI_TREATMENT_PORTABLE_LOOK_IDS).toEqual(OP_PRESETS.map((preset) => preset.id));
+    for (const preset of OP_PRESETS) {
+      const snapshot = captureLookPresetSnapshotV1(preset);
+      const lookRecipe: AutomationRecipe = { ...recipe, steps: [{ type: 'apply-look-preset', presetId: preset.id }, recipe.steps[1]!] };
+      const plan = createAiTreatmentPlanArtifact({ ...artifact(), recipeSnapshot: lookRecipe, lookPresetSnapshots: [snapshot], toolCallSummaries: [{ command: 'run-recipe-json', stepCount: 2, tool: 'gimpshop.apply_recipe' }] });
+      expect(aiTreatmentPlanLookPresetSnapshots(plan)).toEqual([snapshot]);
+    }
   });
 
   it('bounds imported resize/export and rejects unsafe controls across durable text', () => {
