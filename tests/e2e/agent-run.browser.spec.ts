@@ -4652,40 +4652,58 @@ test("stores a terminal run in history, drafts Use as New Goal without starting 
 
 // IMP22-F found the response-admission path refusing every Color Range turn
 // (the parser's canonical output exceeded its own key cap); the checkpoint
-// fixed the cap and added a wire-idempotency guard. The goal below names the
-// threshold literally because the execution policy refuses a provider-invented
-// numeric parameter — that refusal is correct behaviour, not a workaround.
-test("runs Color Range, selection mask, and an adjustment through three reviewed browser checkpoints", async ({ page }) => {
+// fixed the cap and added a wire-idempotency guard. Two more policy facts
+// shape this spec, and both are deliberate product behaviour, not bugs:
+// numeric parameters must be named in the goal (a provider-invented
+// threshold or contrast is refused), and a goal that mentions a mask is a
+// spatial request, so masks and whole-image effects cannot share one goal —
+// the composition runs as two narrow reviewed goals, which is the real UX.
+test("runs Color Range, selection mask, then a whole-image effect across reviewed goals", async ({ page }) => {
   const browserErrors = collectBrowserErrors(page);
   expect(parseAgentProposalV1({
-    args: { operation: "color-range", reference: "foreground", threshold: 24 },
+    args: { operation: "color-range", reference: "background", threshold: 24 },
     kind: "tool-call",
     tool: "gimpshop.manage_selection",
   })).not.toBeNull();
+  let phase = 1;
   const requestCount = await installReadyCompanion(page, (turn) => {
+    if (phase === 1) {
+      if (turn === 1) return {
+        args: { operation: "color-range", reference: "background", threshold: 24 },
+        kind: "tool-call",
+        tool: "gimpshop.manage_selection",
+      };
+      if (turn === 2) return {
+        args: { operation: "add-mask-from-selection" },
+        kind: "tool-call",
+        tool: "gimpshop.manage_layer_mask",
+      };
+      return { kind: "finish", outcomeCode: "completed" };
+    }
+    if (phase === 2) {
+      if (turn === 1) return {
+        args: { operation: "clear" },
+        kind: "tool-call",
+        tool: "gimpshop.manage_selection",
+      };
+      return { kind: "finish", outcomeCode: "completed" };
+    }
     if (turn === 1) return {
-      args: { operation: "color-range", reference: "foreground", threshold: 24 },
+      args: { action: "add", op: "brightness-contrast", params: { brightness: 0, contrast: 0.2 }, target: "document" },
       kind: "tool-call",
-      tool: "gimpshop.manage_selection",
+      tool: "gimpshop.manage_effect",
     };
-    if (turn === 2) return {
-      args: { operation: "add-mask-from-selection" },
-      kind: "tool-call",
-      tool: "gimpshop.manage_layer_mask",
-    };
-    if (turn === 3) return {
-      args: { action: "add", op: "brightness-contrast", params: { contrast: 0.2 }, target: "document" },
-      kind: "tool-call",
-      tool: "gimpshop.add_adjustment",
-    };
-    return { kind: "visual-check", reasonCode: "verify-result" };
+    return { kind: "finish", outcomeCode: "completed" };
   });
   await openAgentRun(page, "Color Range mask adjustment proof");
   const workspace = page.getByRole("region", { exact: true, name: "Interactive Agent Run" });
   const consent = workspace.getByRole("checkbox", { name: AGENT_CONSENT });
+  const journal = workspace.getByRole("list", { name: "Full bounded Agent Run journal" });
 
+  // Goal 1 — the blank sample document is filled with the background color,
+  // so a background-referenced Color Range yields real coverage for the mask.
   await workspace.getByRole("textbox", { name: "Agent Run goal" }).fill(
-    "Select a color range from the foreground color with threshold 24, add a mask from the selection, then add brightness contrast with contrast 0.2.",
+    "Select a color range from the background color with threshold 24, then add a mask from the selection.",
   );
   await workspace.getByRole("button", { name: "Prepare Exact Preview" }).click();
   await consent.check();
@@ -4697,15 +4715,60 @@ test("runs Color Range, selection mask, and an adjustment through three reviewed
   await consent.check();
   await reviewAndApproveAgentProposal(page, workspace);
   await expect.poll(() => agentRunDocumentFacts(page)).toMatchObject({ activeLayerHasMask: true });
+  await expect(journal).toContainText("manage_selection");
+  await expect(journal).toContainText("manage_layer_mask");
 
   await consent.check();
   await reviewAndApproveAgentProposal(page, workspace);
+  await expect(workspace).toContainText(
+    "Gemini reported completion against the latest verified observation.",
+  );
+  expect(requestCount()).toBe(3);
+
+  // Goal 2 — the clear proof literally requires "clear/deselect the
+  // selection" (agentExecutionPolicy), while any goal containing "selection"
+  // alongside an effect is a spatial request. The two therefore cannot share
+  // a goal: clearing is its own reviewed run.
+  phase = 2;
+  await workspace.getByRole("textbox", { name: "Agent Run goal" }).fill(
+    "Clear the selection.",
+  );
+  await workspace.getByRole("button", { name: "Prepare Exact Preview" }).click();
+  await consent.check();
+  await acknowledgeInitialAgentEdit(workspace);
+  await primaryAgentAction(workspace).click();
+  await approvePendingAgentProposal(page, workspace);
+  await expect.poll(() => agentRunDocumentFacts(page)).toMatchObject({ selectionActive: false });
+
+  await consent.check();
+  await reviewAndApproveAgentProposal(page, workspace);
+  await expect(workspace).toContainText(
+    "Gemini reported completion against the latest verified observation.",
+  );
+  expect(requestCount()).toBe(5);
+
+  // Goal 3 — with no selection and no selection language, the whole-image
+  // effect is admissible; every registry parameter is named because the
+  // policy binds each one to the goal.
+  phase = 3;
+  await workspace.getByRole("textbox", { name: "Agent Run goal" }).fill(
+    "Add a brightness contrast effect to the whole image: brightness: 0, contrast = 0.2.",
+  );
+  await workspace.getByRole("button", { name: "Prepare Exact Preview" }).click();
+  await consent.check();
+  await acknowledgeInitialAgentEdit(workspace);
+  await primaryAgentAction(workspace).click();
+  await approvePendingAgentProposal(page, workspace);
   await expect.poll(() => agentRunDocumentFacts(page)).toMatchObject({ effectTypes: expect.arrayContaining(["brightness-contrast"]) });
   await expect(workspace.getByRole("img", { name: "Exact reviewed Agent Run preview" })).toBeVisible();
-  await expect(workspace.getByRole("list", { name: "Full bounded Agent Run journal" })).toContainText("manage_selection");
-  await expect(workspace.getByRole("list", { name: "Full bounded Agent Run journal" })).toContainText("manage_layer_mask");
-  await expect(workspace.getByRole("list", { name: "Full bounded Agent Run journal" })).toContainText("add_adjustment");
-  expect(requestCount()).toBe(3);
+  await expect(journal).toContainText("manage_effect");
+
+  await consent.check();
+  await reviewAndApproveAgentProposal(page, workspace);
+  await expect(workspace).toContainText(
+    "Gemini reported completion against the latest verified observation.",
+  );
+  expect(requestCount()).toBe(7);
   browserErrors.assertClean();
 });
 
@@ -4749,6 +4812,9 @@ test("authors an adjustment layer, applies clarity-pop, and renders a closed ref
   await expect.poll(() => agentRunDocumentFacts(page)).toMatchObject({ adjustmentLayerCount: before.adjustmentLayerCount + 1 });
   await expect(page.getByRole("treegrid", { name: "Layers" })).toContainText("Brightness-Contrast");
 
+  // Fail by assertion, not timeout, so test.fail() can absorb it: the defect
+  // leaves the workspace stopped, with no fresh consent control on offer.
+  await expect(consent).toBeVisible({ timeout: 15_000 });
   await consent.check();
   await reviewAndApproveAgentProposal(page, workspace);
   await expect.poll(() => agentRunDocumentFacts(page)).toMatchObject({ effectTypes: expect.arrayContaining(["clarity", "vibrance"]) });
