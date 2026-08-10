@@ -12,16 +12,20 @@ import {
 } from './agentOperationPolicy';
 import {
   AGENT_PLAN_CLASS_COPY_V1,
+  AGENT_PLAN_STEP_OPERATIONS_V1,
   AGENT_PLAN_DEFERRABLE_OPERATION_CLASSES_V1,
   AGENT_PLAN_ELIGIBLE_TOOLS_V1,
   AGENT_RUN_PLAN_MAX_AGE_MS,
   AGENT_RUN_PLAN_REFUSAL_CODES_V1,
   AGENT_RUN_PLAN_TEARDOWN_CODES_V1,
   admitAgentRunPlanV1,
+  approvedAgentRunPlanPendingStepV1,
   agentPlanDeferrableClassV1,
   agentPlanProposalTargetKindV1,
+  agentPlanProposalOperationV1,
   agentPlanStepMutatesV1,
   agentPlanStepOperationClassV1,
+  deriveAgentRunPlanBudgetV1,
   agentRunPlanBudgetFitV1,
   agentRunPlanIsLiveV1,
   agentRunPlanViewModelV1,
@@ -33,7 +37,10 @@ import {
   type AgentRunPlanScopeV1,
   type AgentRunPlanStateV1,
 } from './agentRunPlan';
+import { AGENT_EFFECT_OPS_V1 } from './agentEffect';
+import { AGENT_SELECTION_OPERATIONS_V1 } from './agentSelection';
 import {
+  AGENT_TOOL_NAMES,
   AGENT_PLAN_MAX_STEPS_V1,
   AGENT_PLAN_MIN_STEPS_V1,
   AGENT_RUN_PROFILE,
@@ -57,9 +64,9 @@ const APPROVED_AT = 100_000;
 const ACTIVE_HANDLE = 'layer-2';
 
 const readStep = { targetKind: 'none', tool: 'gimpshop.inspect_image' } as const;
-const effectStep = { targetKind: 'active-layer', tool: 'gimpshop.manage_effect' } as const;
+const effectStep = { operation: 'gaussian-blur', targetKind: 'active-layer', tool: 'gimpshop.manage_effect' } as const;
 const propertiesStep = { targetKind: 'active-layer', tool: 'gimpshop.set_layer_properties' } as const;
-const documentAdjustmentStep = { targetKind: 'document', tool: 'gimpshop.add_adjustment' } as const;
+const documentAdjustmentStep = { operation: 'exposure', targetKind: 'document', tool: 'gimpshop.add_adjustment' } as const;
 
 const freshBudget: AgentRunPlanBudgetInputV1 = {
   maxTurns: MAX_AGENT_TURNS,
@@ -81,7 +88,6 @@ function admit(overrides: Partial<Parameters<typeof admitAgentRunPlanV1>[0]> = {
     steps: [readStep, effectStep],
     armed: true,
     alreadyProposed: false,
-    trustMode: 'review-at-milestones',
     policy: readyPolicy,
     budget: freshBudget,
     documentId: DOCUMENT_ID,
@@ -101,7 +107,6 @@ const scope: AgentRunPlanScopeV1 = {
   documentId: DOCUMENT_ID,
   runId: RUN_ID,
   nowMs: APPROVED_AT + 1_000,
-  trustMode: 'review-at-milestones',
   activeLayerHandle: ACTIVE_HANDLE,
 };
 
@@ -117,13 +122,19 @@ const readProposal: AgentProposalV1 = {
 };
 
 describe('agent run plan — vocabulary and envelope', () => {
+  it('maps every tool in catalog order to its parser-owned operation vocabulary', () => {
+    expect(Object.keys(AGENT_PLAN_STEP_OPERATIONS_V1)).toEqual([...AGENT_TOOL_NAMES]);
+    expect(AGENT_PLAN_STEP_OPERATIONS_V1['gimpshop.manage_effect']).toBe(AGENT_EFFECT_OPS_V1);
+    expect(AGENT_PLAN_STEP_OPERATIONS_V1['gimpshop.manage_selection']).toBe(AGENT_SELECTION_OPERATIONS_V1);
+    expect(AGENT_PLAN_STEP_OPERATIONS_V1['gimpshop.inspect_image']).toEqual([]);
+  });
   it('keeps the deferrable set to inspection plus the live ADR 0010 allowlistable intersection', () => {
     expect([...AGENT_PLAN_DEFERRABLE_OPERATION_CLASSES_V1]).toEqual([
       'inspect-document',
       ...AGENT_ALLOWLISTABLE_OPERATION_CLASSES_V1,
     ]);
-    // Today that is exactly three classes; widening it needs a new ADR.
-    expect(AGENT_PLAN_DEFERRABLE_OPERATION_CLASSES_V1).toHaveLength(3);
+    // ADR 0021 names this exact five-class envelope plus inspection.
+    expect(AGENT_PLAN_DEFERRABLE_OPERATION_CLASSES_V1).toHaveLength(6);
   });
 
   // IMP18 lane C review fix. The copy table used to be keyed by `string`, so a
@@ -159,10 +170,13 @@ describe('agent run plan — vocabulary and envelope', () => {
   it('derives the eligible tool set from the exhaustive tool-class map, not a literal', () => {
     expect([...AGENT_PLAN_ELIGIBLE_TOOLS_V1].sort()).toEqual([
       'gimpshop.add_adjustment',
+      'gimpshop.add_text_layer',
       'gimpshop.get_status',
       'gimpshop.inspect_image',
       'gimpshop.inspect_rect',
       'gimpshop.manage_effect',
+      'gimpshop.manage_layer_mask',
+      'gimpshop.manage_selection',
       'gimpshop.set_layer_properties',
     ]);
     for (const tool of AGENT_PLAN_ELIGIBLE_TOOLS_V1) {
@@ -212,7 +226,7 @@ describe('agent run plan — closed parse', () => {
 
   it('bounds the step count without truncating', () => {
     expect(parseAgentRunPlanStepsV1([readStep])).toEqual({ ok: false, code: 'plan-too-short' });
-    const tooLong = [readStep, effectStep, propertiesStep, readStep, effectStep];
+    const tooLong = Array.from({ length: AGENT_PLAN_MAX_STEPS_V1 + 1 }, (_, index) => index % 2 === 0 ? readStep : effectStep);
     expect(tooLong.length).toBeGreaterThan(AGENT_PLAN_MAX_STEPS_V1);
     expect(parseAgentRunPlanStepsV1(tooLong)).toEqual({ ok: false, code: 'plan-too-long' });
     expect(AGENT_PLAN_MIN_STEPS_V1).toBe(2);
@@ -229,12 +243,21 @@ describe('agent run plan — closed parse', () => {
       .toEqual({ ok: false, code: 'unknown-target' });
   });
 
+  it('requires, forbids, and validates the operation slot by its tool vocabulary', () => {
+    expect(parseAgentRunPlanStepsV1([readStep, { targetKind: 'active-layer', tool: 'gimpshop.manage_effect' }]))
+      .toEqual({ ok: false, code: 'unknown-operation' });
+    expect(parseAgentRunPlanStepsV1([{ operation: 'gaussian-blur', ...readStep }, effectStep]))
+      .toEqual({ ok: false, code: 'unknown-operation' });
+    expect(parseAgentRunPlanStepsV1([{ operation: 'not-an-effect', targetKind: 'active-layer', tool: 'gimpshop.manage_effect' }, readStep]))
+      .toEqual({ ok: false, code: 'unknown-operation' });
+  });
+
   it('agrees with the wire parser on every accept and reject', () => {
     const cases: readonly unknown[] = [
       [readStep, effectStep],
       [readStep, effectStep, propertiesStep, documentAdjustmentStep],
       [readStep],
-      [readStep, effectStep, propertiesStep, readStep, effectStep],
+      Array.from({ length: AGENT_PLAN_MAX_STEPS_V1 + 1 }, (_, index) => index % 2 === 0 ? readStep : effectStep),
       [{ targetKind: 'none', tool: 'gimpshop.not_a_tool' }, effectStep],
       [{ targetKind: 'layer-handle', tool: 'gimpshop.manage_effect' }, effectStep],
       [{ ...readStep, extra: 1 }, effectStep],
@@ -249,14 +272,16 @@ describe('agent run plan — closed parse', () => {
 });
 
 describe('agent run plan — budget arithmetic', () => {
-  it('charges one verify turn per mutation step and fits three mutations on a fresh run', () => {
+  it('derives plan-scoped caps from mutation count and validates against that derived budget', () => {
     const three = agentRunPlanBudgetFitV1([effectStep, propertiesStep, documentAdjustmentStep], freshBudget);
-    expect(three).toMatchObject({ fits: true, mutationSteps: 3, requiredTurns: 6, turnsRemaining: 7 });
+    expect(three).toMatchObject({ fits: true, mutationSteps: 3, requiredTurns: 6, turnsRemaining: 15 });
     const four = agentRunPlanBudgetFitV1(
       [effectStep, propertiesStep, documentAdjustmentStep, effectStep],
       freshBudget,
     );
-    expect(four).toMatchObject({ fits: false, mutationSteps: 4, requiredTurns: 8, turnsRemaining: 7 });
+    expect(four).toMatchObject({ fits: true, mutationSteps: 4, requiredTurns: 8, turnsRemaining: 15 });
+    expect(deriveAgentRunPlanBudgetV1([readStep, effectStep])).toEqual({ maxTurns: 6, maxMutations: 1, maxVisualObservations: 2 });
+    expect(deriveAgentRunPlanBudgetV1(Array.from({ length: 8 }, () => effectStep))).toEqual({ maxTurns: 16, maxMutations: 8, maxVisualObservations: 9 });
   });
 
   it('refuses when mutations, visual observations, or turns are already spent', () => {
@@ -360,13 +385,14 @@ describe('agent run plan — admission', () => {
   it('refuses an unarmed run, a second plan, and a dial that is not at milestones', () => {
     expect(admit({ armed: false })).toEqual({ ok: false, code: 'plan-not-armed' });
     expect(admit({ alreadyProposed: true })).toEqual({ ok: false, code: 'plan-already-proposed' });
-    expect(admit({ trustMode: 'review-every-change' })).toEqual({ ok: false, code: 'plan-dial-unavailable' });
-    expect(admit({ trustMode: 'review-destructive-only' })).toEqual({ ok: false, code: 'plan-dial-unavailable' });
+    // ADR 0021 §Decision 4: the plan card is the re-timing consent, so
+    // admission no longer reads the trust dial at all.
+    expect(admit({}).ok).toBe(true);
   });
 
   it('refuses a whole plan for one forbidden step rather than trimming to the permitted prefix', () => {
     const withCanvasResize = admit({
-      steps: [readStep, { targetKind: 'document', tool: 'gimpshop.resize_canvas' }],
+      steps: [readStep, { operation: 'flip-horizontal', targetKind: 'document', tool: 'gimpshop.resize_canvas' }],
     });
     expect(withCanvasResize).toEqual({ ok: false, code: 'plan-step-forbidden' });
     const withClasslessUndo = admit({
@@ -400,10 +426,10 @@ describe('agent run plan — admission', () => {
       .toEqual({ ok: false, code: 'plan-step-policy-review-required' });
   });
 
-  it('refuses an over-budget plan and a scopeless plan', () => {
+  it('fits eight approved mutations against its derived budget and rejects malformed scope', () => {
     expect(admit({
-      steps: [effectStep, propertiesStep, documentAdjustmentStep, effectStep],
-    })).toEqual({ ok: false, code: 'plan-over-budget' });
+      steps: Array.from({ length: 8 }, () => effectStep),
+    }).ok).toBe(true);
     expect(admit({ documentId: '' })).toEqual({ ok: false, code: 'plan-malformed' });
     expect(admit({ runId: '' })).toEqual({ ok: false, code: 'plan-malformed' });
   });
@@ -446,6 +472,17 @@ describe('agent run plan — approval, expiry, and scope', () => {
     expect(agentRunPlanIsLiveV1(admission.state, scope)).toBe(false);
     expect(agentRunPlanIsLiveV1(declineAgentRunPlanV1(admission.state), scope)).toBe(false);
   });
+
+  it('supplies a pending step only from a live approved plan', () => {
+    const plan = approvedPlan();
+    expect(approvedAgentRunPlanPendingStepV1(plan, scope)).toEqual(readStep);
+    expect(approvedAgentRunPlanPendingStepV1(plan, {
+      ...scope,
+      nowMs: APPROVED_AT + AGENT_RUN_PLAN_MAX_AGE_MS,
+    })).toBeUndefined();
+    const tornDown = evaluateAgentRunPlanProposalV1(plan, effectProposal, scope).state;
+    expect(approvedAgentRunPlanPendingStepV1(tornDown, scope)).toBeUndefined();
+  });
 });
 
 describe('agent run plan — signature derivation', () => {
@@ -464,12 +501,21 @@ describe('agent run plan — signature derivation', () => {
       tool: 'gimpshop.set_layer_properties',
       args: { layer: ACTIVE_HANDLE, visible: false },
     }, ACTIVE_HANDLE)).toBe('active-layer');
-    // Not plan-eligible: a selection change can never be a planned step.
     expect(agentPlanProposalTargetKindV1({
       kind: 'tool-call',
       tool: 'gimpshop.manage_selection',
       args: { operation: 'select-all' },
-    }, ACTIVE_HANDLE)).toBeNull();
+    }, ACTIVE_HANDLE)).toBe('document');
+    expect(agentPlanProposalTargetKindV1({
+      kind: 'tool-call',
+      tool: 'gimpshop.manage_layer_mask',
+      args: { operation: 'add-white-mask' },
+    }, ACTIVE_HANDLE)).toBe('active-layer');
+    expect(agentPlanProposalTargetKindV1({
+      kind: 'tool-call',
+      tool: 'gimpshop.add_text_layer',
+      args: { content: 'Sale' },
+    }, ACTIVE_HANDLE)).toBe('document');
     expect(agentPlanProposalTargetKindV1({ kind: 'finish', outcomeCode: 'completed' }, ACTIVE_HANDLE)).toBeNull();
   });
 });
@@ -496,15 +542,14 @@ describe('agent run plan — matcher', () => {
     expect(second.state?.cursor).toBe(2);
   });
 
-  it('never defers when the dial has moved off review-at-milestones', () => {
+  it('defers a matched step regardless of the trust dial (ADR 0021 §Decision 4)', () => {
     const plan = approvedPlan([effectStep, propertiesStep]);
     const evaluated = evaluateAgentRunPlanProposalV1(plan, effectProposal, {
       ...scope,
-      trustMode: 'review-every-change',
     });
-    // The dial is also part of liveness through the ADR 0010 envelope: an
-    // operator who chose review-every-change keeps every review.
-    expect(evaluated.timing).toBe('review-now');
+    // The approved plan card is itself the re-timing consent for its own
+    // steps; the dial is no longer part of plan liveness.
+    expect(evaluated.timing).toBe('defer-to-milestone');
   });
 
   it('permits visual checks, local region reviews, and finishes without advancing', () => {
@@ -523,10 +568,14 @@ describe('agent run plan — matcher', () => {
 
   it('tears down on drift and on a capability gap, without aborting anything', () => {
     const plan = approvedPlan();
+    expect(plan.budget).toEqual(deriveAgentRunPlanBudgetV1(plan.steps));
     const wrongTool = evaluateAgentRunPlanProposalV1(plan, effectProposal, scope);
     // The first step is the read, so an effect call here is drift.
     expect(wrongTool).toMatchObject({ outcome: 'plan-torn-down', timing: 'review-now', teardownCode: 'plan-drift' });
     expect(wrongTool.state).toMatchObject({ status: 'torn-down', teardownCode: 'plan-drift' });
+    // Teardown revokes timing relief; it never restores or mutates the budget
+    // counters that were already created at approval.
+    expect(wrongTool.state?.budget).toEqual(plan.budget);
 
     const gap = evaluateAgentRunPlanProposalV1(
       plan,
@@ -550,6 +599,14 @@ describe('agent run plan — matcher', () => {
     };
     expect(evaluateAgentRunPlanProposalV1(plan, documentTargeted, scope))
       .toMatchObject({ outcome: 'plan-torn-down', teardownCode: 'plan-drift' });
+  });
+
+  it('tears down when a tool call changes the approved operation', () => {
+    const state = approvedPlan([readStep, effectStep]);
+    const first = evaluateAgentRunPlanProposalV1(state, readProposal, scope);
+    const wrongOperation = { ...effectProposal, args: { ...effectProposal.args, op: 'vignette' } } as AgentProposalV1;
+    expect(agentPlanProposalOperationV1(wrongOperation)).toBe('vignette');
+    expect(evaluateAgentRunPlanProposalV1(first.state, wrongOperation, scope)).toMatchObject({ outcome: 'plan-torn-down', teardownCode: 'plan-drift' });
   });
 });
 
@@ -590,7 +647,7 @@ describe('agent run plan — reachability from an armed provider turn', () => {
       arguments: JSON.stringify({
         steps: [
           { targetKind: 'none', tool: 'gimpshop_inspect_image' },
-          { targetKind: 'active-layer', tool: 'gimpshop_manage_effect' },
+          { operation: 'gaussian-blur', targetKind: 'active-layer', tool: 'gimpshop_manage_effect' },
         ],
       }),
       call_id: 'provider-call',
@@ -614,7 +671,6 @@ describe('agent run plan — reachability from an armed provider turn', () => {
       steps: response.proposal.steps,
       armed: true,
       alreadyProposed: false,
-      trustMode: 'review-at-milestones',
       policy: readyPolicy,
       budget: { ...freshBudget, planTurn: providerRequest.turn },
       documentId: DOCUMENT_ID,

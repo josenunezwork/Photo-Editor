@@ -106,18 +106,19 @@ describe('planAgentRunRollbackV1', () => {
     });
   });
 
-  it('accepts the four-mutation budget cap and refuses a fifth entry', () => {
-    const four = baseInput(4);
+  it('accepts the plan-ceiling mutation budget and refuses one past it', () => {
+    // ADR 0022: the wire mutation ceiling is 8 (reachable via an approved plan).
+    const eight = baseInput(8);
     const atCap = planAgentRunRollbackV1({
-      ...four,
-      history: { totalDepth: 8, undoableCommandCount: 8, commandsAboveFirstRunMutation: 3 },
+      ...eight,
+      history: { totalDepth: 12, undoableCommandCount: 12, commandsAboveFirstRunMutation: 7 },
     });
     expect(atCap.status).toBe('available');
-    const five = baseInput(5);
+    const nine = baseInput(9);
     expectRefusal(
       planAgentRunRollbackV1({
-        ...five,
-        history: { totalDepth: 9, undoableCommandCount: 9, commandsAboveFirstRunMutation: 4 },
+        ...nine,
+        history: { totalDepth: 13, undoableCommandCount: 13, commandsAboveFirstRunMutation: 8 },
       }),
       'ledger-malformed',
     );

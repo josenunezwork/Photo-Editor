@@ -42,7 +42,9 @@ import {
   MAX_AGENT_RECIPE_STEPS_PER_PROPOSAL,
   parseAgentOperatorFeedbackV1,
   type AgentOperatorFeedbackV1,
+  type AgentPlanTargetKindV1,
   type AgentRunBudgetV1,
+  type AgentToolNameV1,
 } from './agentRunProtocol';
 import {
   automationToolCallFromUnknown,
@@ -144,6 +146,16 @@ export interface AgentExecutionPolicyOptions {
   activeLayerHandle?: string | null;
   /** Local observation only. Toggle proposals must bind to this exact state. */
   observedEffectStates?: readonly AgentObservedEffectStateV1[];
+  /**
+   * The pending step of a live, approved ADR 0021 plan. The run loop is the
+   * sole supplier; this option proves only a matching closed operation and
+   * never judges plan drift or liveness itself.
+   */
+  approvedPlanStep?: {
+    readonly tool: AgentToolNameV1;
+    readonly targetKind: AgentPlanTargetKindV1;
+    readonly operation?: string;
+  };
 }
 
 export interface AgentObservedEffectStateV1 {
@@ -334,6 +346,26 @@ export function agentGoalRequiresLocalRegionReview(goal: unknown): boolean {
 
 function goalRequiresLocalRegionReview(options: AgentExecutionPolicyOptions): boolean {
   return agentGoalRequiresLocalRegionReview(options.goal);
+}
+
+/**
+ * ADR 0021's narrow plan-scoped proof hook. It deliberately has no plan
+ * lifecycle or drift opinion: the run loop evaluates that once before this
+ * final local policy fence. A mismatch simply leaves ADR 0014's existing
+ * goal-text proof in force.
+ */
+function approvedPlanStepMatches(
+  options: AgentExecutionPolicyOptions,
+  tool: AgentToolNameV1,
+  operation: string | undefined,
+  targetKind: AgentPlanTargetKindV1,
+): boolean {
+  const step = options.approvedPlanStep;
+  return normalizedPositiveGoal(options.goal) !== null
+    && step !== undefined
+    && step.tool === tool
+    && step.operation === operation
+    && step.targetKind === targetKind;
 }
 
 /**
@@ -1297,7 +1329,8 @@ export function classifyAgentExecutionCall(value: unknown, options: AgentExecuti
     if (goalRequiresLocalRegionReview(options)) return result('local-region-review-required', 'local_region_review_required', call);
     const properties = parseAgentSetLayerPropertiesV1(call.arguments);
     if (!properties
-      || !goalExplicitlyAllowsLayerProperties(options.goal, properties, options.activeLayerHandle)) {
+      || (!approvedPlanStepMatches(options, canonicalName, undefined, 'active-layer')
+        && !goalExplicitlyAllowsLayerProperties(options.goal, properties, options.activeLayerHandle))) {
       return result('rejected', properties ? 'layer_goal_unproven' : 'malformed_call', call);
     }
     const fence = checkDocumentFence(options, call);
@@ -1318,16 +1351,27 @@ export function classifyAgentExecutionCall(value: unknown, options: AgentExecuti
   if (canonicalName === 'gimpshop.manage_effect') {
     const call = { ...parsed.toolCall, name: canonicalName };
     if (hasProviderAuthority(call.arguments)) return result('rejected', 'provider_authority_forbidden', call);
-    if (visualTreatmentRequiresLocalRegionReview(options)) return result('local-region-review-required', 'local_region_review_required', call);
     const effect = parseAgentManageEffectV1(call.arguments);
     if (!effect) return result('rejected', 'malformed_call', call);
+    // ADR 0021 §Decision 3: a matched approved plan step IS the operator's
+    // explicit local treatment choice, so the goal-derived spatial guard does
+    // not re-fire for it. The plan's own selection/mask steps are the local
+    // region mechanism the guard exists to force. Unplanned calls keep the
+    // guard exactly as before.
+    const planProvesEffect = approvedPlanStepMatches(
+      options,
+      canonicalName,
+      effect.op,
+      effect.target === 'layer' ? 'active-layer' : 'document',
+    );
+    if (!planProvesEffect && visualTreatmentRequiresLocalRegionReview(options)) return result('local-region-review-required', 'local_region_review_required', call);
     const fence = checkDocumentFence(options, call);
     if (fence) return fence;
     if (effect.target === 'layer' && (!options.status.activeLayer || options.status.activeLayer.locked || effect.layer !== options.activeLayerHandle)) {
       return result('capability-gap', 'effect_target_unavailable', call);
     }
-    if (effect.target === 'layer' && goalRequestsVisualTreatmentReview(options.goal, effect.op.replace(/-/gu, ' '), ['add', 'apply', 'use', 'set', 'change', 'adjust', 'remove', 'delete', 'turn', 'enable', 'disable'])) return result('local-region-review-required', 'local_region_review_required', call);
-    if (!goalExplicitlyAllowsEffect(options.goal, effect, options.activeLayerHandle, options.status, options.observedEffectStates)) {
+    if (effect.target === 'layer' && !planProvesEffect && goalRequestsVisualTreatmentReview(options.goal, effect.op.replace(/-/gu, ' '), ['add', 'apply', 'use', 'set', 'change', 'adjust', 'remove', 'delete', 'turn', 'enable', 'disable'])) return result('local-region-review-required', 'local_region_review_required', call);
+    if (!planProvesEffect && !goalExplicitlyAllowsEffect(options.goal, effect, options.activeLayerHandle, options.status, options.observedEffectStates)) {
       if (effect.target === 'layer' && goalRequestsVisualTreatmentReview(options.goal, effect.op.replace(/-/gu, ' '), ['add', 'apply', 'use', 'set', 'change', 'adjust', 'remove', 'delete', 'turn', 'enable', 'disable'])) return result('local-region-review-required', 'local_region_review_required', call);
       return result('rejected', 'effect_goal_unproven', call);
     }
@@ -1348,7 +1392,8 @@ export function classifyAgentExecutionCall(value: unknown, options: AgentExecuti
       && selection.operation !== 'load-saved-selection' && !options.status.selection?.active) {
       return result('capability-gap', 'selection_target_unavailable', call);
     }
-    return goalExplicitlyAllowsSelection(options.goal, selection)
+    return (approvedPlanStepMatches(options, canonicalName, selection.operation, 'document')
+      || goalExplicitlyAllowsSelection(options.goal, selection))
       ? result('reversible-recipe-auto-executable', 'allowed_selection', call)
       : result('rejected', 'selection_goal_unproven', call);
   }
@@ -1397,7 +1442,13 @@ export function classifyAgentExecutionCall(value: unknown, options: AgentExecuti
     const fence = checkDocumentFence(options, call);
     if (fence) return fence;
     if (adjustment.target === 'layer' && goalRequestsVisualTreatmentReview(options.goal, adjustment.op.replace(/-/gu, ' '), ['add', 'apply', 'use'])) return result('local-region-review-required', 'local_region_review_required', call);
-    if (!goalExplicitlyAllowsAdjustment(options.goal, adjustment, options.activeLayerHandle, options.status)) {
+    const planProvesAdjustment = approvedPlanStepMatches(
+      options,
+      canonicalName,
+      adjustment.op,
+      adjustment.target === 'layer' ? 'active-layer' : 'document',
+    );
+    if (!planProvesAdjustment && !goalExplicitlyAllowsAdjustment(options.goal, adjustment, options.activeLayerHandle, options.status)) {
       if (adjustment.target === 'layer' && goalRequestsVisualTreatmentReview(options.goal, adjustment.op.replace(/-/gu, ' '), ['add', 'apply', 'use'])) return result('local-region-review-required', 'local_region_review_required', call);
       return result('rejected', 'adjustment_goal_unproven', call);
     }
@@ -1486,7 +1537,8 @@ export function classifyAgentExecutionCall(value: unknown, options: AgentExecuti
     const fence = checkDocumentFence(options, call);
     if (fence) return fence;
     if (!hasCompatibleActiveRaster(options.status, options.activeLayerHandle)) return result('capability-gap', 'recipe_action_target_unavailable', call);
-    return goalExplicitlyAllowsText(options.goal, action, options.activeLayerHandle, options.status)
+    return (approvedPlanStepMatches(options, canonicalName, undefined, 'document')
+      || goalExplicitlyAllowsText(options.goal, action, options.activeLayerHandle, options.status))
       ? result('reversible-recipe-auto-executable', 'allowed_recipe_action', call)
       : result('rejected', 'recipe_action_goal_unproven', call);
   }

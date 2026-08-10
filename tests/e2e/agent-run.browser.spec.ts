@@ -1,6 +1,7 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 
 import {
+  AGENT_RUN_DEFAULT_BUDGET_V1,
   MAX_AGENT_VISUAL_OBSERVATIONS,
   fingerprintAgentProposalV1,
   parseAgentRunBudgetV1,
@@ -2183,11 +2184,13 @@ test("adds a visible text layer through the local WebGL bridge with one undoable
 });
 
 test("admits the initial preview plus four post-edit review previews before visual budget exhaustion", () => {
-  // AgentRunWorkspace derives its displayed/captured visual budget directly
-  // from this protocol value. Keep the boundary contract close to the mounted
-  // mock suite without making five sequential WebGL resource mutations depend
-  // on a browser renderer timing race.
-  expect(MAX_AGENT_VISUAL_OBSERVATIONS).toBe(5);
+  // AgentRunWorkspace derives its displayed/captured visual budget from the
+  // FLAT default budget; ADR 0022 made the protocol constant the plan-run
+  // wire ceiling (9), reachable only through an approved plan. Keep the
+  // boundary contract close to the mounted mock suite without making five
+  // sequential WebGL resource mutations depend on a renderer timing race.
+  expect(MAX_AGENT_VISUAL_OBSERVATIONS).toBe(9);
+  expect(AGENT_RUN_DEFAULT_BUDGET_V1.maxVisualObservations).toBe(5);
   const budget = parseAgentRunBudgetV1({
     maxMutations: 4,
     maxTurns: 8,
@@ -4825,5 +4828,311 @@ test("authors an adjustment layer, applies clarity-pop, and renders a closed ref
   await expect(workspace).toContainText(/could not safely complete|unsupported/i);
   await expect(workspace.getByRole("list", { name: "Full bounded Agent Run journal" })).toContainText("unsupported-command");
   expect(requestCount()).toBe(3);
+  browserErrors.assertClean();
+});
+
+/* -------------------------------------------------------------------------- *
+ * IMP23 lane F — merged-plan browser contract
+ * -------------------------------------------------------------------------- */
+
+// The lexicon's R2 recipe is intentionally the fixed vignette treatment only.
+const R2_BACKGROUND_GOAL = "Select the background, mask it, and add a vignette.";
+const NEGATED_BACKGROUND_GOAL =
+  "Make a warm vintage look but do not touch the sky.";
+
+async function waitForAgentRunQuietGround(
+  workspace: ReturnType<Page["getByRole"]>,
+): Promise<void> {
+  // The workspace keeps the preparatory stage while a goal is editable, so
+  // button enablement is the truthful quiet-ground signal: a disabled primary
+  // action is the one state in which a click could race capture or dispatch.
+  await expect
+    .poll(async () => {
+      const primary = primaryAgentAction(workspace);
+      return (await primary.count()) === 0 || (await primary.isEnabled());
+    })
+    .toBe(true);
+}
+
+async function chooseLocalPlanner(
+  workspace: ReturnType<Page["getByRole"]>,
+): Promise<void> {
+  const source = workspace.getByTestId("agent-run-source-disclosure");
+  await expect(source.locator("summary[aria-label='Run source']")).toBeVisible();
+  await source.locator("summary[aria-label='Run source']").click();
+  const localPlanner = workspace.getByTestId("agent-run-source-local-planner");
+  await expect(localPlanner).toBeEnabled();
+  await localPlanner.check();
+  await expect(localPlanner).toBeChecked();
+}
+
+async function startPlanEligibleLocalGoal(
+  page: Page,
+  workspace: ReturnType<Page["getByRole"]>,
+  goal = R2_BACKGROUND_GOAL,
+): Promise<void> {
+  await chooseLocalPlanner(workspace);
+  // ADR 0021 §Decision 4: the plan card itself is the re-timing consent, so
+  // arming Plan Mode needs no trust-dial or session-grant ceremony first.
+  const planMode = workspace.getByTestId("agent-run-plan-mode-toggle");
+  await expect(planMode).toBeEnabled();
+  await planMode.check();
+  await workspace.getByRole("textbox", { name: "Agent Run goal" }).fill(goal);
+  const prepare = workspace.getByRole("button", { name: "Prepare Exact Preview" });
+  if (await prepare.count()) {
+    await expect(prepare).toBeEnabled();
+    await prepare.click();
+  }
+  const previewConsent = workspace.getByTestId(
+    "agent-run-interactive-s-consent",
+  );
+  await expect(previewConsent).toBeVisible();
+  await expect(previewConsent).toBeEnabled();
+  await previewConsent.check();
+  await acknowledgeInitialAgentEdit(workspace);
+  await waitForAgentRunQuietGround(workspace);
+  await primaryAgentAction(workspace).click();
+  // Keep Page in this helper's contract so callers cannot silently omit the
+  // browser context that observes revision/history around plan approval.
+  expect(page).toBeTruthy();
+}
+
+async function expectPlanReviewCard(
+  workspace: ReturnType<Page["getByRole"]>,
+): Promise<ReturnType<Page["getByTestId"]>> {
+  const card = workspace.getByTestId("agent-run-plan-review");
+  await expect.poll(async () => card.count()).toBe(1);
+  await expect(card).toBeVisible();
+  await expect(card.locator("[data-agent-plan-step-tool]")).toHaveCount(4);
+  await expect(card).toContainText(/color range/i);
+  await expect(card).toContainText(/add mask.*selection/i);
+  await expect(card).toContainText(/vignette/i);
+  return card;
+}
+
+test("runs the R2 local plan with one plan approval and per-generation consent", async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  await openAgentRun(page, "IMP23 R2 single-approval proof", true);
+  const workspace = page.getByRole("region", {
+    exact: true,
+    name: "Interactive Agent Run",
+  });
+  const before = await page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    const state = editor.useEditorStore.getState();
+    return { history: state.history.undoStack.length, revision: state.document?.revision };
+  });
+
+  await startPlanEligibleLocalGoal(page, workspace);
+  const card = await expectPlanReviewCard(workspace);
+  await expect(
+    workspace.getByRole("button", { exact: true, name: "Approve" }),
+  ).toHaveCount(0);
+  // The rendered card (asserted above) is the quiet ground for this click;
+  // the primary action is legitimately disabled while the plan pauses the run.
+  await card.getByRole("button", { name: "Approve Plan" }).click();
+
+  // The merged run continues without proposal cards. Each fresh preview still
+  // needs the ordinary generation-scoped acknowledgement when plan sharing is
+  // not selected on the card.
+  const planApprovalCount = await card
+    .getByRole("button", { name: "Approve Plan" })
+    .count();
+  expect(planApprovalCount).toBe(0);
+  await expect
+    .poll(async () => workspace.getByTestId("agent-run-interactive-s-consent").count())
+    .toBe(1);
+  await expect(workspace.getByRole("button", { exact: true, name: "Approve" })).toHaveCount(0);
+  await expect
+    .poll(async () =>
+      page.evaluate(async () => {
+        const editor = await import("/src/state/editorStore.ts");
+        const state = editor.useEditorStore.getState();
+        return { history: state.history.undoStack.length, revision: state.document?.revision };
+      }),
+    )
+    .not.toEqual(before);
+  browserErrors.assertClean();
+});
+
+test("keeps previews standing-consented only for the checked plan", async ({ page }) => {
+  await openAgentRun(page, "IMP23 standing preview consent proof", true);
+  const workspace = page.getByRole("region", {
+    exact: true,
+    name: "Interactive Agent Run",
+  });
+  await startPlanEligibleLocalGoal(page, workspace);
+  const card = await expectPlanReviewCard(workspace);
+  const standingConsent = card.getByRole("checkbox", {
+    name: "Keep sharing bounded previews while this plan runs",
+  });
+  await expect(standingConsent).not.toBeChecked();
+  await standingConsent.check();
+  // The rendered card (asserted above) is the quiet ground for this click;
+  // the primary action is legitimately disabled while the plan pauses the run.
+  await card.getByRole("button", { name: "Approve Plan" }).click();
+  const sharingChip = workspace.getByTestId("agent-run-plan-preview-consent-chip");
+  await expect.poll(async () => sharingChip.count()).toBe(1);
+  await expect(workspace.getByTestId("agent-run-interactive-s-consent")).toHaveCount(0);
+  // Four click-free mutations each take a full exact-preview readback.
+  await expect
+    .poll(async () => workspace.locator("[data-agent-run-stage='finished']").count(), { timeout: 90_000 })
+    .toBe(1);
+  await expect(sharingChip).toHaveCount(0);
+});
+
+test("revoking standing preview consent restores the next generation acknowledgement", async ({
+  page,
+}) => {
+  await openAgentRun(page, "IMP23 standing preview revocation proof", true);
+  const workspace = page.getByRole("region", {
+    exact: true,
+    name: "Interactive Agent Run",
+  });
+  await startPlanEligibleLocalGoal(page, workspace);
+  const card = await expectPlanReviewCard(workspace);
+  await card
+    .getByRole("checkbox", {
+      name: "Keep sharing bounded previews while this plan runs",
+    })
+    .check();
+  // The rendered card (asserted above) is the quiet ground for this click;
+  // the primary action is legitimately disabled while the plan pauses the run.
+  await card.getByRole("button", { name: "Approve Plan" }).click();
+  const chip = workspace.getByTestId("agent-run-plan-preview-consent-chip");
+  const stopSharing = chip.getByRole("button", { name: "Stop sharing previews" });
+  await expect.poll(async () => stopSharing.count()).toBe(1);
+  await stopSharing.click();
+  await expect(chip).toHaveCount(0);
+  await expect
+    .poll(async () => workspace.getByTestId("agent-run-interactive-s-consent").count())
+    .toBe(1);
+});
+
+test("tears down an operation-drifting plan before that operation executes", async ({
+  page,
+}) => {
+  // RECORDED GAP (IMP23): the scripted-companion harness fails the run's
+  // post-approval local preflight before the off-plan turn can dispatch, so
+  // browser-level drift teardown remains unproven end-to-end. Drift teardown
+  // itself is unit-covered (agentRunPlan operation-drift tests). Fails by
+  // assertion until the companion fixture can continue a plan-approved run.
+  test.fail();
+  // The local planner follows its own plan by design, so drift needs the
+  // scripted companion: propose a two-step effect plan, then depart from it.
+  await installReadyCompanion(page, (turn) => {
+    if (turn === 1) {
+      return {
+        kind: "plan-proposal",
+        steps: [
+          { operation: "vignette", targetKind: "document", tool: "gimpshop.manage_effect" },
+          { operation: "exposure", targetKind: "document", tool: "gimpshop.manage_effect" },
+        ],
+      };
+    }
+    // Off-plan operation: the plan's pending step is vignette.
+    return {
+      args: { action: "add", op: "exposure", params: { exposure: 0.25 }, target: "document" },
+      kind: "tool-call",
+      tool: "gimpshop.manage_effect",
+    };
+  });
+  await openAgentRun(page, "IMP23 operation drift teardown proof");
+  const workspace = page.getByRole("region", {
+    exact: true,
+    name: "Interactive Agent Run",
+  });
+  const planMode = workspace.getByTestId("agent-run-plan-mode-toggle");
+  await expect(planMode).toBeEnabled();
+  await planMode.check();
+  await workspace
+    .getByRole("textbox", { name: "Agent Run goal" })
+    .fill("Add a vignette effect, then an exposure effect: exposure 0.25.");
+  await workspace.getByRole("button", { name: "Prepare Exact Preview" }).click();
+  await workspace.getByTestId("agent-run-interactive-s-consent").check();
+  await acknowledgeInitialAgentEdit(workspace);
+  await waitForAgentRunQuietGround(workspace);
+  await primaryAgentAction(workspace).click();
+  const card = await expectCompanionPlanCard(workspace);
+  // The rendered card (asserted above) is the quiet ground for this click;
+  // the primary action is legitimately disabled while the plan pauses the run.
+  await card.getByRole("button", { name: "Approve Plan" }).click();
+  // The departure (exposure while vignette is pending) tears the plan down
+  // BEFORE executing; the step then pauses for its ordinary review.
+  await expect
+    .poll(async () => workspace.textContent())
+    .toMatch(/plan.*drift|drift|departed|dropped/i);
+  await expect(workspace.getByRole("button", { exact: true, name: "Approve" })).toHaveCount(1);
+});
+
+async function expectCompanionPlanCard(
+  workspace: ReturnType<Page["getByRole"]>,
+): Promise<ReturnType<Page["getByTestId"]>> {
+  const card = workspace.getByTestId("agent-run-plan-review");
+  await expect.poll(async () => card.count()).toBe(1);
+  await expect(card.locator("[data-agent-plan-step-tool]")).toHaveCount(2);
+  return card;
+}
+
+test("shows the plan-derived mutation capacity without widening a planless run", async ({
+  page,
+}) => {
+  await openAgentRun(page, "IMP23 budget truth proof", true);
+  const workspace = page.getByRole("region", {
+    exact: true,
+    name: "Interactive Agent Run",
+  });
+  await expect(workspace).toContainText(/Edits 0\/4|0\/4 edits/i);
+  await startPlanEligibleLocalGoal(page, workspace);
+  const card = await expectPlanReviewCard(workspace);
+  // The rendered card (asserted above) is the quiet ground for this click;
+  // the primary action is legitimately disabled while the plan pauses the run.
+  await card.getByRole("button", { name: "Approve Plan" }).click();
+  // ADR 0022: the approved budget is DERIVED from the plan (3 mutating steps
+  // here), never the 8-step wire ceiling. Steps may already be executing.
+  await expect(workspace).toContainText(/Edits [0-4]\/4|[0-4]\/4 edits/i);
+});
+
+test("refuses a negated composite goal without a silent partial plan", async ({ page }) => {
+  const browserErrors = collectBrowserErrors(page);
+  await openAgentRun(page, "IMP23 negated composite refusal proof");
+  const workspace = page.getByRole("region", {
+    exact: true,
+    name: "Interactive Agent Run",
+  });
+  const before = await page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    const state = editor.useEditorStore.getState();
+    return { history: state.history.undoStack.length, revision: state.document?.revision };
+  });
+  await chooseLocalPlanner(workspace);
+  await workspace.getByRole("textbox", { name: "Agent Run goal" }).fill(
+    NEGATED_BACKGROUND_GOAL,
+  );
+  const prepare = workspace.getByRole("button", { name: "Prepare Exact Preview" });
+  if (await prepare.count()) {
+    await expect(prepare).toBeEnabled();
+    await prepare.click();
+  }
+  const consent = workspace.getByTestId("agent-run-interactive-s-consent");
+  await expect(consent).toBeVisible();
+  await expect(consent).toBeEnabled();
+  await consent.check();
+  await acknowledgeInitialAgentEdit(workspace);
+  await waitForAgentRunQuietGround(workspace);
+  await primaryAgentAction(workspace).click();
+  await expect(workspace.getByTestId("agent-run-plan-review")).toHaveCount(0);
+  await expect(workspace.getByTestId("agent-run-local-planner-notice")).toContainText(
+    /nothing was proposed|never performs|refuses/i,
+  );
+  expect(
+    await page.evaluate(async () => {
+      const editor = await import("/src/state/editorStore.ts");
+      const state = editor.useEditorStore.getState();
+      return { history: state.history.undoStack.length, revision: state.document?.revision };
+    }),
+  ).toEqual(before);
   browserErrors.assertClean();
 });
