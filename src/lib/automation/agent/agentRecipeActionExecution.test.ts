@@ -9,8 +9,8 @@ import { createHistoryState, pushCommand } from '@/state/history';
 
 import { captureLookPresetSnapshotV1 } from '../project/lookPresetSnapshots';
 import { AutomationExecutionGate } from '../recipe/executionGate';
-import { executeAgentAddTextLayerV1, executeAgentApplyPortableLookV1, executeAgentResizeCanvasV1, isAgentRecipeActionReceiptV1 } from './agentRecipeActionExecution';
-import { buildAddTextLayerDocumentV1, buildAgentTextLayerV1 } from './agentRecipeDocumentBuilders';
+import { executeAgentAddTextLayerV1, executeAgentApplyPortableLookV1, executeAgentDocumentGeometryV1, executeAgentResizeCanvasV1, isAgentRecipeActionReceiptV1 } from './agentRecipeActionExecution';
+import { buildAddTextLayerDocumentV1, buildAgentTextLayerV1, buildDocumentGeometryDocumentV1 } from './agentRecipeDocumentBuilders';
 
 function fixture(revision = 8) {
   const raster = createRasterLayer({ id: 'raster-private-id', name: 'Private raster', width: 80, height: 40 });
@@ -93,6 +93,30 @@ describe('closed Agent recipe action execution', () => {
     expect(useEditorStore.getState().document).toMatchObject({ width: 100, height: 40, selection: null });
     useEditorStore.getState().undo(); expect(useEditorStore.getState().document).toMatchObject({ width: 80, height: 40 });
     useEditorStore.getState().redo(); expect(useEditorStore.getState().document).toMatchObject({ width: 100, height: 40 });
+  });
+
+  it('runs each pinned whole-document geometry command as one revision and native undo step', async () => {
+    for (const operation of ['flip-horizontal', 'flip-vertical', 'rotate-90-cw', 'rotate-90-ccw'] as const) {
+      const document = fixture();
+      document.layers[0]!.offset = { x: 7, y: 9 };
+      useEditorStore.getState().setDocument(document);
+      const expected = buildDocumentGeometryDocumentV1(document, operation);
+      const outcome = await executeAgentDocumentGeometryV1(binding(document), { operation }, { expectedDocument: document, gate: gate() });
+      expect(outcome).toEqual({ code: 'committed', receipt: { revisionBefore: 8, revisionAfter: 9 } });
+      expect(useEditorStore.getState().document).toMatchObject({ ...expected, revision: 9 });
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+      useEditorStore.getState().undo(); expect(useEditorStore.getState().document).toBe(document);
+      useEditorStore.getState().redo(); expect(useEditorStore.getState().document).toMatchObject({ ...expected, revision: 9 });
+    }
+  });
+
+  it('makes flips and quarter turns their exact inverse cycles', () => {
+    const document = fixture();
+    const horizontal = buildDocumentGeometryDocumentV1(buildDocumentGeometryDocumentV1(document, 'flip-horizontal'), 'flip-horizontal');
+    expect(horizontal).toEqual(document);
+    let rotated = document;
+    for (let count = 0; count < 4; count += 1) rotated = buildDocumentGeometryDocumentV1(rotated, 'rotate-90-cw');
+    expect(rotated).toEqual(document);
   });
 
   it('requires immutable audited snapshots and exactly the opaque active handle', async () => {
