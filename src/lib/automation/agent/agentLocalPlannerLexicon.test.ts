@@ -84,6 +84,7 @@ describe('agentLocalPlannerLexicon table', () => {
     for (const recipe of AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1) {
       expect(Object.isFrozen(recipe)).toBe(true);
       expect(Object.isFrozen(recipe.triggerTerms)).toBe(true);
+      expect(matchAgentLocalPlannerCompositeGoalV1(recipe.exampleGoal)).toBe(recipe);
       expect(Object.isFrozen(recipe.steps)).toBe(true);
       for (const step of recipe.steps) {
         expect(Object.isFrozen(step)).toBe(true);
