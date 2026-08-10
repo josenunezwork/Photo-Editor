@@ -14,6 +14,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+- **Agent Run layer anchor snaps** — Agent Run can now snap the active unlocked raster layer to any closed non-center canvas or existing-selection anchor, including bottom-right. The proposal accepts no coordinates or offsets, and every mutation keeps the ordinary exact review and Undo path.
 - **Keyless Agent Run canary** — the deterministic local planner now supports Plan Mode and has a credential-free canary covering its closed plan, observation, proposal, review, and completed-terminal path. It proves local harness wiring only, not provider availability, image quality, cost, or deployment.
 - **Bounded Agent Run core photo effects** — Agent Run can now propose Color Balance, Hue-Saturation, and Levels through fixed registry-derived vectors and maps; procedural seeds and variable-length Curves remain local-only.
 
