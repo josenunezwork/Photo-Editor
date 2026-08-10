@@ -16,6 +16,7 @@ export function AgentRunSourceSelector({
   disabled,
   effective,
   onChoose,
+  showCompanion,
 }: {
   readonly choice: AgentRunSourceChoiceV1;
   readonly companionReady: boolean;
@@ -23,6 +24,7 @@ export function AgentRunSourceSelector({
   readonly disabled: boolean;
   readonly effective: AgentRunSourceV1;
   readonly onChoose: (next: AgentRunSourceV1) => void;
+  readonly showCompanion: boolean;
 }) {
   const options: readonly {
     readonly value: AgentRunSourceV1;
@@ -31,9 +33,9 @@ export function AgentRunSourceSelector({
   }[] = [
     {
       value: "local-planner",
-      label: "Local planner (no provider, offline)",
+      label: "Local planner",
       detail:
-        "Deterministic and on-device: no network request, no credential. Same budgets, consent, and review as Gemini.",
+        "Deterministic and on-device: no network request, no account. Same review and Undo as every edit.",
     },
     {
       value: "gemini",
@@ -43,6 +45,7 @@ export function AgentRunSourceSelector({
         : "Needs the local Gemini companion, which is not connected.",
     },
   ];
+  const visibleOptions = showCompanion ? options : options.slice(0, 1);
   const effectiveLabel =
     options.find((option) => option.value === effective)?.label ?? "";
   return (
@@ -67,7 +70,6 @@ export function AgentRunSourceSelector({
             data-testid="agent-run-source-summary"
           >
             {effectiveLabel}
-            {choice === "auto" ? " · chosen automatically" : ""}
           </span>
         </span>
       </summary>
@@ -77,13 +79,13 @@ export function AgentRunSourceSelector({
       disabled={disabled}
     >
       <legend className="sr-only">Run source</legend>
-      {choice === "auto" ? (
+      {showCompanion && choice === "auto" ? (
         <p className="mb-1 text-[10px] leading-4 text-muted">
           Chosen automatically: the local planner is used while the Gemini
           companion is unavailable.
         </p>
       ) : null}
-      {options.map((option) => (
+      {visibleOptions.map((option) => (
         <label
           className="flex min-h-11 items-start gap-2 rounded p-1 text-[11px] leading-4 text-primary hover:bg-hover has-[:disabled]:hover:bg-transparent"
           key={option.value}

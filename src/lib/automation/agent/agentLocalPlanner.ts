@@ -132,7 +132,7 @@ export const AGENT_LOCAL_PLANNER_REFUSAL_COPY: Readonly<Record<AgentLocalPlanner
   'goal-unmatched':
     'The local planner serves a small closed set of explicit non-destructive commands, and this goal matches none of them. Use the Gemini source or the manual editor.',
   'goal-unsafe-for-local-planner':
-    'This goal asks for work the local planner never performs (for example delete, remove, export, crop, select, text, or spatial edits). Use the manual editor or a reviewed workflow.',
+    'This goal is outside the local planner’s bounded edits. Try a local planner starter such as exposure, brightness and contrast, vibrance, temperature, sharpening, opacity, visibility, or blend mode; otherwise use the manual editor.',
   'observation-unavailable':
     'The local planner could not read a valid current observation for this document, so nothing was proposed. Prepare a fresh exact preview and try again.',
   'capability-unavailable':
