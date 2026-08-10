@@ -22,6 +22,7 @@ import {
   agentGoalRequiresLocalRegionReview,
   classifyAgentExecutionCall,
   classifyAgentOperatorFeedbackTurnV1,
+  type AgentExecutionPolicyOptions,
 } from "@/lib/automation/agent/agentExecutionPolicy";
 import {
   AGENT_OUTCOME_ASSERTION_COPY,
@@ -42,6 +43,7 @@ import type {
 import { AGENT_STEP_TOOL_CLASS_V1 } from "@/lib/automation/agent/agentStepExplanation";
 import {
   admitAgentRunPlanV1,
+  approvedAgentRunPlanPendingStepV1,
   agentRunPlanViewModelV1,
   approveAgentRunPlanV1,
   declineAgentRunPlanV1,
@@ -1367,6 +1369,7 @@ export function AgentRunWorkspace({
       observedDocument: EditorDocument,
       observation: Awaited<ReturnType<typeof buildAgentObservationV1>>,
       signal: AbortSignal,
+      approvedPlanStep: AgentExecutionPolicyOptions["approvedPlanStep"],
     ): Promise<"continue" | "pause" | "finish" | "stop"> => {
       const api = window.gimpshopAutomation;
       if (!api) return "stop";
@@ -1591,6 +1594,7 @@ export function AgentRunWorkspace({
           basedOnStatus: observedStatus,
           goal: runGoal,
           observedEffectStates: observedEffectStates ?? undefined,
+          approvedPlanStep,
           status: currentStatus,
         });
       } catch {
@@ -2927,17 +2931,23 @@ export function AgentRunWorkspace({
         // tear down) whether or not this particular step is relieved. A
         // teardown never rejects the proposal, never aborts the run, and never
         // undoes anything: it only drops the run back to review-every-change.
+        const planScope = {
+          documentId: observedDocument.id,
+          runId: runIdRef.current ?? "",
+          nowMs: Date.now(),
+          trustMode: trustDialModeRef.current,
+          activeLayerHandle: observation.documentGraph?.activeHandle ?? null,
+        };
+        // Capture the exact pending step before plan evaluation advances its
+        // cursor. The policy receives it only if it was live and approved at
+        // that instant; it cannot resurrect a completed, torn-down, or expired
+        // plan and has no independent drift judgment.
+        const livePlan = planStateRef.current;
+        const approvedPlanStep = approvedAgentRunPlanPendingStepV1(livePlan, planScope);
         const planEvaluation = evaluateAgentRunPlanProposalV1(
-          planStateRef.current,
+          livePlan,
           response.proposal,
-          {
-            documentId: observedDocument.id,
-            runId: runIdRef.current ?? "",
-            nowMs: Date.now(),
-            trustMode: trustDialModeRef.current,
-            activeLayerHandle:
-              observation.documentGraph?.activeHandle ?? null,
-          },
+          planScope,
         );
         if (planEvaluation.state !== planStateRef.current) {
           planStateRef.current = planEvaluation.state;
@@ -3125,6 +3135,7 @@ export function AgentRunWorkspace({
           observedDocument,
           observation,
           controller.signal,
+          approvedPlanStep,
         );
         rememberLatestConfirmedMutationDocument(
           useEditorStore.getState().document,

@@ -54,13 +54,17 @@ export function parseAgentOperationClassV1(value: unknown): AgentOperationClassV
 }
 
 /**
- * ADR 0010's closed non-destructive grant vocabulary: effect/adjustment
- * parameter mutations and layer opacity/blend/visibility properties.
- * Expanding this list requires a new ADR, not a code change.
+ * ADR 0010/0021's closed non-destructive grant vocabulary. ADR 0021 adds
+ * selection algebra, layer-mask authoring, and text creation as reversible,
+ * undoable local operations. Expanding this list requires a new ADR, not a
+ * code change.
  */
 const ADR_0010_NON_DESTRUCTIVE_CLASSES = Object.freeze([
   'non-destructive-effects',
   'layer-properties',
+  'selection-algebra',
+  'layer-mask-authoring',
+  'text-creation',
 ] as const satisfies readonly AgentOperationClassV1[]);
 
 function catalogAdmitsAllowlisting(operationClass: AgentOperationClassV1): boolean {
