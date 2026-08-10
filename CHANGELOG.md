@@ -14,6 +14,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+- **Keyless Agent Run canary** — the deterministic local planner now supports Plan Mode and has a credential-free canary covering its closed plan, observation, proposal, review, and completed-terminal path. It proves local harness wiring only, not provider availability, image quality, cost, or deployment.
+
 ### Added
 
 - **Agent Run continuation** — terminal budget-exhausted and needs-user-input runs can pre-fill an editable goal for a completely new run, alongside a bounded local summary of closed journal codes. Continuing never extends a budget or carries forward a run id, journal, receipt, checkpoint ledger, exact preview, or consent: the new run starts with its full existing budget and requires fresh preview review and consent.
