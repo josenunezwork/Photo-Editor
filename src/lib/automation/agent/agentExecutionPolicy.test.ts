@@ -101,6 +101,21 @@ describe('agent execution policy', () => {
     expect(classifyAgentExecutionCall({ name: 'gimpshop.manage_selection', arguments: { operation: 'clear', radius: 3 } }, options({ goal: 'Clear the selection.' }))).toMatchObject({ code: 'malformed_call' });
   });
 
+  it('proves geometry-sourced selections against the goal for every combine mode', () => {
+    // The replace-combine proof shipped behind a broken regex (a literal
+    // backslash-b instead of a word boundary), so the most common phrasing
+    // was always refused; these cases pin the repaired proof end to end.
+    const replaceBounds = { name: 'gimpshop.manage_selection', arguments: { operation: 'selection-from-geometry', source: 'layer-bounds' } };
+    expect(classifyAgentExecutionCall(replaceBounds, options({ goal: 'Select the layer bounds.' }))).toMatchObject({ code: 'allowed_selection' });
+    expect(classifyAgentExecutionCall(replaceBounds, options({ goal: 'Select the bounds of the active layer.' }))).toMatchObject({ code: 'allowed_selection' });
+    expect(classifyAgentExecutionCall(replaceBounds, options({ goal: 'Feather the selection by 8 pixels.' }))).toMatchObject({ code: 'selection_goal_unproven' });
+    const selected = status(); selected.selection = { active: true, bounds: null, feather: 0, height: 100, width: 100 };
+    const addBounds = { name: 'gimpshop.manage_selection', arguments: { combine: 'add', operation: 'selection-from-geometry', source: 'layer-bounds' } };
+    expect(classifyAgentExecutionCall(addBounds, options({ basedOnStatus: selected, goal: 'Add the layer bounds to the selection.', status: selected }))).toMatchObject({ code: 'allowed_selection' });
+    expect(classifyAgentExecutionCall(addBounds, options({ basedOnStatus: selected, goal: 'Select the layer bounds.', status: selected }))).toMatchObject({ code: 'selection_goal_unproven' });
+    expect(classifyAgentExecutionCall(replaceBounds, options({ goal: 'Select the text outline.' }))).toMatchObject({ code: 'selection_goal_unproven' });
+  });
+
   it('admits only an explicit active-raster horizontal or vertical flip', () => {
     const horizontal = { name: 'gimpshop.transform_raster_layer', arguments: { layer: 'layer-1', operation: 'flip-horizontal' } };
     expect(classifyAgentExecutionCall(horizontal, options({ activeLayerHandle: 'layer-1', goal: 'Flip the active layer horizontally.' }))).toMatchObject({ code: 'allowed_raster_transform', disposition: 'reversible-recipe-auto-executable' });
