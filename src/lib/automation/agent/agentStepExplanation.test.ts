@@ -334,12 +334,12 @@ describe('destructiveness and reversibility', () => {
   });
 
   it('classes every other mutating class as consequential and always reviewed', () => {
+    // ADR 0021 widened selection-algebra, layer-mask-authoring, and
+    // text-creation into the allowlistable set; they left this list.
     for (const tool of [
-      'gimpshop.manage_selection',
       'gimpshop.transform_layer',
       'gimpshop.transform_raster_layer',
       'gimpshop.resize_canvas',
-      'gimpshop.add_text_layer',
       'gimpshop.manage_layer_stack',
       'gimpshop.apply_portable_look',
       'gimpshop.apply_recipe',
@@ -401,7 +401,8 @@ describe('review timing, with the reason people currently cannot see', () => {
   });
 
   it('reports a class outside the ADR 0010 non-destructive set as never deferrable', () => {
-    const result = explained(toolCall('gimpshop.manage_selection'), {
+    // resize_canvas (canvas-size) stays outside the set after the ADR 0021 widening.
+    const result = explained(toolCall('gimpshop.resize_canvas'), {
       trustMode: 'review-at-milestones',
       allowlist: allowlistWith('non-destructive-effects'),
     });
@@ -478,7 +479,8 @@ describe('review timing, with the reason people currently cannot see', () => {
       explained(toolCall('gimpshop.inspect_image')).reviewTiming.reasonCode,
       explained(effect()).reviewTiming.reasonCode,
       explained(effect(), { trustMode: 'review-destructive-only' }).reviewTiming.reasonCode,
-      explained(toolCall('gimpshop.manage_selection'), { trustMode: 'review-at-milestones' })
+      // canvas-size stays outside the allowlistable set after ADR 0021.
+      explained(toolCall('gimpshop.resize_canvas'), { trustMode: 'review-at-milestones' })
         .reviewTiming.reasonCode,
       explained(effect(), { trustMode: 'review-at-milestones' }).reviewTiming.reasonCode,
       explained(effect(), {

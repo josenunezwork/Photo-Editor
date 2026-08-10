@@ -750,7 +750,6 @@ describe('agent provider turn v1 — ADR 0013 plan declaration', () => {
     for (const tool of AGENT_PLAN_ELIGIBLE_TOOLS_V1) {
       expect(schema).toContain(tool.replace('.', '_'));
     }
-    expect(schema).not.toContain('gimpshop_manage_selection');
     expect(schema).not.toContain('gimpshop_resize_canvas');
     // Narration stays available and display-only, exactly as on every function.
     expect(schema).toContain('intent');
@@ -855,14 +854,14 @@ describe('agent provider turn v1 — ADR 0013 plan declaration', () => {
     const result = await run(call(PLAN_FUNCTION, {
       steps: [
         { targetKind: 'none', tool: 'gimpshop_inspect_image' },
-        { targetKind: 'active-layer', tool: 'gimpshop_manage_effect' },
+        { operation: 'gaussian-blur', targetKind: 'active-layer', tool: 'gimpshop_manage_effect' },
       ],
     }), { planArmed: true });
     expect(result.proposal).toEqual({
       kind: 'plan-proposal',
       steps: [
         { targetKind: 'none', tool: 'gimpshop.inspect_image' },
-        { targetKind: 'active-layer', tool: 'gimpshop.manage_effect' },
+        { operation: 'gaussian-blur', targetKind: 'active-layer', tool: 'gimpshop.manage_effect' },
       ],
     });
   });
@@ -872,7 +871,7 @@ describe('agent provider turn v1 — ADR 0013 plan declaration', () => {
       intent: 'Measure first, then soften the layer.',
       steps: [
         { targetKind: 'none', tool: 'gimpshop_inspect_image' },
-        { targetKind: 'active-layer', tool: 'gimpshop_manage_effect' },
+        { operation: 'gaussian-blur', targetKind: 'active-layer', tool: 'gimpshop_manage_effect' },
       ],
     }), { planArmed: true });
     expect(result.intent).toBe('Measure first, then soften the layer.');
@@ -886,7 +885,7 @@ describe('agent provider turn v1 — ADR 0013 plan declaration', () => {
     const planCall = call(PLAN_FUNCTION, {
       steps: [
         { targetKind: 'none', tool: 'gimpshop_inspect_image' },
-        { targetKind: 'active-layer', tool: 'gimpshop_manage_effect' },
+        { operation: 'gaussian-blur', targetKind: 'active-layer', tool: 'gimpshop_manage_effect' },
       ],
     });
     const midRun = { ...request, turn: 4, journal: [journalEntry, mutationEntry] };
@@ -904,13 +903,15 @@ describe('agent provider turn v1 — ADR 0013 plan declaration', () => {
       confirmed: true,
       steps: [
         { targetKind: 'none', tool: 'gimpshop_inspect_image' },
-        { targetKind: 'active-layer', tool: 'gimpshop_manage_effect' },
+        { operation: 'gaussian-blur', targetKind: 'active-layer', tool: 'gimpshop_manage_effect' },
       ],
     }), { planArmed: true })).rejects.toBeInstanceOf(AgentProviderTurnError);
     await expect(run(call(PLAN_FUNCTION, {
       steps: [
-        { targetKind: 'document', tool: 'gimpshop_manage_selection' },
-        { targetKind: 'active-layer', tool: 'gimpshop_manage_effect' },
+        // resize_canvas stays plan-ineligible after the ADR 0021 widening; a
+        // valid operation keeps the refusal attributable to eligibility alone.
+        { operation: 'flip-horizontal', targetKind: 'document', tool: 'gimpshop_resize_canvas' },
+        { operation: 'gaussian-blur', targetKind: 'active-layer', tool: 'gimpshop_manage_effect' },
       ],
     }), { planArmed: true })).rejects.toBeInstanceOf(AgentProviderTurnError);
   });
@@ -919,13 +920,13 @@ describe('agent provider turn v1 — ADR 0013 plan declaration', () => {
     expect(agentProviderPlanProposalFromArgumentsV1({
       steps: [
         { targetKind: 'none', tool: 'gimpshop_inspect_image' },
-        { targetKind: 'active-layer', tool: 'gimpshop_manage_effect' },
+        { operation: 'gaussian-blur', targetKind: 'active-layer', tool: 'gimpshop_manage_effect' },
       ],
     })).toEqual({
       kind: 'plan-proposal',
       steps: [
         { targetKind: 'none', tool: 'gimpshop.inspect_image' },
-        { targetKind: 'active-layer', tool: 'gimpshop.manage_effect' },
+        { operation: 'gaussian-blur', targetKind: 'active-layer', tool: 'gimpshop.manage_effect' },
       ],
     });
   });
@@ -933,8 +934,8 @@ describe('agent provider turn v1 — ADR 0013 plan declaration', () => {
   it('refuses a plan naming a tool outside the eligible set, or a wrong arity', () => {
     expect(agentProviderPlanProposalFromArgumentsV1({
       steps: [
-        { targetKind: 'document', tool: 'gimpshop_manage_selection' },
-        { targetKind: 'active-layer', tool: 'gimpshop_manage_effect' },
+        { operation: 'flip-horizontal', targetKind: 'document', tool: 'gimpshop_resize_canvas' },
+        { operation: 'gaussian-blur', targetKind: 'active-layer', tool: 'gimpshop_manage_effect' },
       ],
     })).toBeNull();
     expect(agentProviderPlanProposalFromArgumentsV1({

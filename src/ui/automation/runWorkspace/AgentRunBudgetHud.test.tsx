@@ -115,7 +115,7 @@ describe("AgentRunBudgetHud meter semantics", () => {
     const turns = screen.getByRole("progressbar", { name: "Turn budget" });
     expect(turns.getAttribute("aria-valuenow")).toBe("3");
     expect(turns.getAttribute("aria-valuemin")).toBe("0");
-    expect(turns.getAttribute("aria-valuemax")).toBe(String(MAX_AGENT_TURNS));
+    expect(turns.getAttribute("aria-valuemax")).toBe(String(AGENT_RUN_OPERATIONAL_BUDGET.maxTurns));
     expect(turns.getAttribute("aria-valuetext")).toBe("3 of 8 turns used — Ample");
 
     expect(

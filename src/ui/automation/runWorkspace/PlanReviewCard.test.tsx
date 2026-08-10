@@ -38,11 +38,10 @@ function planView(): AgentRunPlanViewV1 {
   const admission = admitAgentRunPlanV1({
     steps: [
       { targetKind: "none", tool: "gimpshop.inspect_image" },
-      { targetKind: "active-layer", tool: "gimpshop.manage_effect" },
+      { operation: "gaussian-blur", targetKind: "active-layer", tool: "gimpshop.manage_effect" },
     ],
     armed: true,
     alreadyProposed: false,
-    trustMode: "review-at-milestones",
     policy: readyPolicy,
     budget: {
       maxTurns: MAX_AGENT_TURNS,
@@ -73,6 +72,7 @@ describe("PlanReviewCard", () => {
     expect(rows[0]?.getAttribute("data-agent-plan-step-mutates")).toBe("false");
     expect(rows[1]?.getAttribute("data-agent-plan-step-class")).toBe("non-destructive-effects");
     expect(rows[1]?.getAttribute("data-agent-plan-step-mutates")).toBe("true");
+    expect(rows[1]?.textContent).toContain("Gaussian Blur");
   });
 
   it("offers exactly two gestures, and each fires once", () => {
@@ -87,6 +87,23 @@ describe("PlanReviewCard", () => {
     fireEvent.click(screen.getByRole("button", { name: "Decline Plan" }));
     expect(onApprove).toHaveBeenCalledTimes(1);
     expect(onDecline).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps bounded-preview sharing unchecked until an explicit checkbox gesture", () => {
+    const onSharePreviewsChange = vi.fn();
+    render(
+      <PlanReviewCard
+        onApprove={() => undefined}
+        onDecline={() => undefined}
+        onSharePreviewsChange={onSharePreviewsChange}
+        sharePreviews={false}
+        view={planView()}
+      />,
+    );
+    const checkbox = screen.getByTestId("agent-run-plan-preview-consent") as HTMLInputElement;
+    expect(checkbox.checked).toBe(false);
+    fireEvent.click(checkbox);
+    expect(onSharePreviewsChange).toHaveBeenCalledWith(true);
   });
 
   it("states that approval grants nothing and that drift restores per-change review", () => {
@@ -173,10 +190,13 @@ describe("PlanModeToggle", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  it("names the review-timing envelope it is limited to", () => {
+  it("names the re-timing consent and its reversible-class envelope", () => {
     render(<PlanModeToggle armed={false} disabled={false} onChange={() => undefined} />);
     const text = screen.getByText("Plan Mode").parentElement?.textContent ?? "";
-    expect(text).toContain("review at milestones");
+    // ADR 0021 §Decision 4: approval itself re-times review; the copy names
+    // the reversible-class envelope instead of a dial precondition.
+    expect(text).toContain("approve them once");
+    expect(text).toContain("everything else still pauses");
     expect(text).toContain("non-destructive effects");
   });
 

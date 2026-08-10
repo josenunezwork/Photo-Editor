@@ -30,8 +30,11 @@
 import { getOpDefinition } from '@/engine/ops/registry';
 import { AGENT_LAYER_BLEND_MODE_IDS } from './agentDocumentGraph';
 import type { AgentAdjustmentOpV1 } from './agentAdjustment';
+import { AGENT_EFFECT_OPS_V1 } from './agentEffect';
 import type { AgentImageInspectionMetric } from './agentImageInspection';
+import { AGENT_LAYER_MASK_OPERATIONS_V1 } from './agentLayerMask';
 import type { AgentOutcomeMetricV1 } from './agentOutcomeAssertion';
+import { AGENT_SELECTION_OPERATIONS_V1 } from './agentSelection';
 
 const MAX_GOAL_LENGTH = 2_000;
 const freeze = <T,>(value: T): T => Object.freeze(value);
@@ -48,6 +51,23 @@ export type AgentLocalPlannerIntentIdV1 =
   | 'layer-blend-mode';
 
 export type AgentLocalPlannerToolV1 = 'gimpshop.add_adjustment' | 'gimpshop.set_layer_properties';
+
+/**
+ * A closed, plan-only recipe.  It is intentionally separate from the
+ * single-command intent table: its arguments are fixed lexicon literals, not
+ * text extracted from a goal, and its ordered operation names are the drift
+ * matcher's vocabulary (ADR 0021).  The planner still routes every emitted
+ * call through the ordinary proposal parser.
+ */
+export interface AgentLocalPlannerCompositeRecipeV1 {
+  readonly id: 'warm-vintage' | 'isolate-and-adjust-background';
+  readonly steps: readonly Readonly<{
+    readonly tool: 'gimpshop.manage_effect' | 'gimpshop.manage_selection' | 'gimpshop.manage_layer_mask';
+    readonly targetKind: 'document' | 'active-layer';
+    readonly operation: string;
+    readonly args: Readonly<Record<string, unknown>>;
+  }>[];
+}
 
 export interface AgentLocalPlannerIntentV1 {
   /** Stable lexicon id; UI state only, never a document reference. */
@@ -183,6 +203,71 @@ export const AGENT_LOCAL_PLANNER_UNSAFE_TERMS_V1: readonly string[] = freeze([
   'blur', 'denoise', 'noise', 'dehaze', 'merge', 'flatten', 'rasterize',
 ]);
 
+function requiredOperation<T extends string>(values: readonly T[], expected: T): T {
+  const found = values.find((value) => value === expected);
+  if (found === undefined) throw new Error(`Missing closed local-planner operation: ${expected}`);
+  return found;
+}
+
+const COLOR_TEMPERATURE_OPERATION = requiredOperation(AGENT_EFFECT_OPS_V1, 'color-temperature');
+const VIGNETTE_OPERATION = requiredOperation(AGENT_EFFECT_OPS_V1, 'vignette');
+const COLOR_RANGE_OPERATION = requiredOperation(AGENT_SELECTION_OPERATIONS_V1, 'color-range');
+const CLEAR_SELECTION_OPERATION = requiredOperation(AGENT_SELECTION_OPERATIONS_V1, 'clear');
+const ADD_MASK_FROM_SELECTION_OPERATION = requiredOperation(AGENT_LAYER_MASK_OPERATIONS_V1, 'add-mask-from-selection');
+
+const compositeRecipe = (recipe: AgentLocalPlannerCompositeRecipeV1): AgentLocalPlannerCompositeRecipeV1 => freeze({
+  ...recipe,
+  steps: freeze(recipe.steps.map((step) => freeze({
+    ...step,
+    args: freeze(Object.assign(Object.create(null), step.args)),
+  }))),
+});
+
+/**
+ * The complete provider-free composite vocabulary.  Values are fixed, parser
+ * bounded literals; no free text, coordinates, handles, or inferred numbers
+ * enter a recipe.
+ */
+export const AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1: readonly AgentLocalPlannerCompositeRecipeV1[] = freeze([
+  compositeRecipe({
+    id: 'warm-vintage',
+    steps: [
+      {
+        tool: 'gimpshop.manage_effect', targetKind: 'document', operation: COLOR_TEMPERATURE_OPERATION,
+        args: { action: 'add', target: 'document', op: COLOR_TEMPERATURE_OPERATION, params: { temperature: 0.25, tint: 0.05 } },
+      },
+      {
+        tool: 'gimpshop.manage_effect', targetKind: 'document', operation: VIGNETTE_OPERATION,
+        args: { action: 'add', target: 'document', op: VIGNETTE_OPERATION, params: { amount: -0.3, feather: 0.6 } },
+      },
+    ],
+  }),
+  compositeRecipe({
+    id: 'isolate-and-adjust-background',
+    steps: [
+      {
+        tool: 'gimpshop.manage_selection', targetKind: 'document', operation: COLOR_RANGE_OPERATION,
+        args: { operation: COLOR_RANGE_OPERATION, reference: 'foreground', threshold: 24, feather: 0, criterion: 'composite', combine: 'replace' },
+      },
+      {
+        tool: 'gimpshop.manage_layer_mask', targetKind: 'active-layer', operation: ADD_MASK_FROM_SELECTION_OPERATION,
+        args: { operation: ADD_MASK_FROM_SELECTION_OPERATION },
+      },
+      // The mask captured the coverage; the still-active selection would make
+      // the exact effect command refuse with `selection-active`, so the
+      // recipe clears it first — the same thing a careful person does.
+      {
+        tool: 'gimpshop.manage_selection', targetKind: 'document', operation: CLEAR_SELECTION_OPERATION,
+        args: { operation: CLEAR_SELECTION_OPERATION },
+      },
+      {
+        tool: 'gimpshop.manage_effect', targetKind: 'document', operation: VIGNETTE_OPERATION,
+        args: { action: 'add', target: 'document', op: VIGNETTE_OPERATION, params: { amount: -0.3, feather: 0.6 } },
+      },
+    ],
+  }),
+]);
+
 export type AgentLocalPlannerMatchV1 =
   | Readonly<{
       kind: 'matched';
@@ -198,6 +283,27 @@ const FORBIDDEN_TEXT = /[\u0000-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u202a-\u2
 
 function goalWords(goal: string): readonly string[] {
   return goal.normalize('NFKC').toLocaleLowerCase('en-US').match(/[\p{L}\p{N}]+/gu) ?? [];
+}
+
+/**
+ * Conservative composite matcher.  A composite must name every structural
+ * part of its closed recipe; close-but-not-complete wording falls through to
+ * the existing single-command matcher/refusal rather than guessing a plan.
+ */
+export function matchAgentLocalPlannerCompositeGoalV1(goal: unknown): AgentLocalPlannerCompositeRecipeV1 | null {
+  if (typeof goal !== 'string' || goal.length === 0 || goal.length > MAX_GOAL_LENGTH || FORBIDDEN_TEXT.test(goal)) {
+    return null;
+  }
+  const words = new Set(goalWords(goal));
+  if (words.has('warm') && words.has('vintage') && words.has('look')) {
+    return AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1[0] ?? null;
+  }
+  // This is intentionally only the named, fixed vignette treatment.  A
+  // vague "adjust it" or a different effect name must not become a plan.
+  if (words.has('select') && words.has('background') && words.has('mask') && words.has('vignette')) {
+    return AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1[1] ?? null;
+  }
+  return null;
 }
 
 /**

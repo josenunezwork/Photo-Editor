@@ -120,6 +120,42 @@ function journalEntry(overrides: Partial<AgentJournalEntryV1>): AgentJournalEntr
   };
 }
 
+function approvedLocalPlan(): AgentJournalEntryV1 {
+  return journalEntry({
+    actionId: 'local-planner-t1-approved-plan',
+    kind: 'proposal',
+    tool: 'none',
+    outcome: 'ok',
+    sideEffect: 'none',
+    summaryCode: 'proposed',
+  });
+}
+
+function localRecipeMutation(tool: AgentJournalEntryV1['tool'], turn: number): AgentJournalEntryV1 {
+  return journalEntry({
+    actionId: `local-planner-t${turn}-recipe-step`,
+    kind: 'execution',
+    tool,
+    outcome: 'ok',
+    sideEffect: 'mutation',
+    revisionBefore: turn + 2,
+    revisionAfter: turn + 3,
+  });
+}
+
+function localVisualReview(turn: number): AgentJournalEntryV1 {
+  return journalEntry({
+    actionId: `visual-review-${turn}`,
+    kind: 'validation',
+    tool: 'none',
+    outcome: 'ok',
+    sideEffect: 'visual-observation',
+    revisionBefore: turn + 3,
+    revisionAfter: turn + 3,
+    summaryCode: 'review-required',
+  });
+}
+
 function editorStatus(id = 'doc-1', revision = 3): AutomationEditorStatus {
   return {
     activeLayer: { blendMode: 'normal', effectCount: 0, hasMask: false, id: 'local-layer-id', locked: false, name: 'Photo', opacity: 0.8, parentId: null, styleCount: 0, type: 'raster', visible: true },
@@ -151,7 +187,7 @@ describe('planLocalTurn — machine order', () => {
       kind: 'plan-proposal',
       steps: [
         { tool: 'gimpshop.inspect_image', targetKind: 'document' },
-        { tool: 'gimpshop.add_adjustment', targetKind: 'active-layer' },
+        { tool: 'gimpshop.add_adjustment', targetKind: 'active-layer', operation: 'exposure' },
       ],
     });
   });
@@ -250,6 +286,87 @@ describe('planLocalTurn — machine order', () => {
     expect(turn.kind).toBe('turn');
     if (turn.kind !== 'turn') return;
     expect(turn.envelope.proposal).toEqual({ kind: 'finish', outcomeCode: 'budget-exhausted' });
+  });
+});
+
+describe('planLocalTurn — approved composite recipes', () => {
+  it('emits operation-named composite plan steps that survive the protocol wire round trip', async () => {
+    const turn = await planLocalTurn(input({ goal: 'Give this a warm vintage look with a soft vignette.', planArmed: true }));
+    expect(turn).toMatchObject({
+      kind: 'turn',
+      phase: 'observe',
+      envelope: {
+        proposal: {
+          kind: 'plan-proposal',
+          steps: [
+            { tool: 'gimpshop.manage_effect', targetKind: 'document', operation: 'color-temperature' },
+            { tool: 'gimpshop.manage_effect', targetKind: 'document', operation: 'vignette' },
+          ],
+        },
+      },
+    });
+    if (turn.kind !== 'turn' || turn.envelope.proposal.kind !== 'plan-proposal') return;
+    expect(parseAgentTurnResponseV1(JSON.parse(JSON.stringify(turn.envelope)))).toEqual(turn.envelope);
+  });
+
+  it('follows warm vintage in reviewed order, with a visual check after each mutation', async () => {
+    const goal = 'Give this a warm vintage look with a soft vignette.';
+    const approved = approvedLocalPlan();
+    const first = await planLocalTurn(input({ goal, turn: 2, journal: [approved] }));
+    expect(first).toMatchObject({
+      kind: 'turn',
+      phase: 'act',
+      envelope: { proposal: { kind: 'tool-call', tool: 'gimpshop.manage_effect', args: { op: 'color-temperature' } } },
+    });
+    const afterFirst = [...[approved], localRecipeMutation('gimpshop.manage_effect', 2)];
+    expect(await planLocalTurn(input({ goal, turn: 3, journal: afterFirst }))).toMatchObject({
+      kind: 'turn', phase: 'verify', envelope: { proposal: { kind: 'visual-check', reasonCode: 'verify-result' } },
+    });
+    const beforeSecond = [...afterFirst, localVisualReview(3)];
+    expect(await planLocalTurn(input({ goal, turn: 4, journal: beforeSecond }))).toMatchObject({
+      kind: 'turn',
+      phase: 'act',
+      envelope: { proposal: { kind: 'tool-call', tool: 'gimpshop.manage_effect', args: { op: 'vignette' } } },
+    });
+    const afterSecond = [...beforeSecond, localRecipeMutation('gimpshop.manage_effect', 4)];
+    expect(await planLocalTurn(input({ goal, turn: 5, journal: afterSecond }))).toMatchObject({
+      kind: 'turn', phase: 'verify', envelope: { proposal: { kind: 'visual-check' } },
+    });
+    expect(await planLocalTurn(input({ goal, turn: 6, journal: [...afterSecond, localVisualReview(5)] }))).toMatchObject({
+      kind: 'turn', phase: 'complete', envelope: { proposal: { kind: 'finish', outcomeCode: 'completed' } },
+    });
+  });
+
+  it('follows the canonical background selection → mask → named-effect sequence', async () => {
+    const goal = 'Select the background, mask it, and add a vignette.';
+    const approved = approvedLocalPlan();
+    const first = await planLocalTurn(input({ goal, turn: 2, journal: [approved] }));
+    expect(first).toMatchObject({ envelope: { proposal: { kind: 'tool-call', tool: 'gimpshop.manage_selection', args: { operation: 'color-range', reference: 'foreground', threshold: 24 } } } });
+    const afterSelection = [approved, localRecipeMutation('gimpshop.manage_selection', 2), localVisualReview(3)];
+    expect(await planLocalTurn(input({ goal, turn: 4, journal: afterSelection }))).toMatchObject({
+      envelope: { proposal: { kind: 'tool-call', tool: 'gimpshop.manage_layer_mask', args: { operation: 'add-mask-from-selection' } } },
+    });
+    const afterMask = [...afterSelection, localRecipeMutation('gimpshop.manage_layer_mask', 4), localVisualReview(5)];
+    // The exact effect command refuses while a selection is active, so the
+    // recipe clears the (now mask-captured) selection before the effect.
+    expect(await planLocalTurn(input({ goal, turn: 6, journal: afterMask }))).toMatchObject({
+      envelope: { proposal: { kind: 'tool-call', tool: 'gimpshop.manage_selection', args: { operation: 'clear' } } },
+    });
+    const afterClear = [...afterMask, localRecipeMutation('gimpshop.manage_selection', 6), localVisualReview(7)];
+    // ADR 0022: a real approved 4-step plan runs under its derived budget
+    // (10 turns / 4 mutations), not the flat default.
+    const planBudget = { maxMutations: 4, maxTurns: 10, maxVisualObservations: 5 };
+    expect(await planLocalTurn(input({ budget: planBudget, goal, turn: 8, journal: afterClear }))).toMatchObject({
+      envelope: { proposal: { kind: 'tool-call', tool: 'gimpshop.manage_effect', args: { op: 'vignette' } } },
+    });
+  });
+
+  it('never treats an absent or declined plan as authority for a composite recipe', async () => {
+    const goal = 'Give this a warm vintage look.';
+    expect(await planLocalTurn(input({ goal, turn: 2 }))).toMatchObject({ kind: 'refusal', reasonCode: 'goal-unsafe-for-local-planner' });
+    expect(await planLocalTurn(input({ goal, turn: 2, journal: [journalEntry({
+      actionId: 'local-planner-t1-declined-plan', kind: 'proposal', tool: 'none', outcome: 'rejected', sideEffect: 'none', summaryCode: 'proposed',
+    })] }))).toMatchObject({ kind: 'refusal', reasonCode: 'goal-unsafe-for-local-planner' });
   });
 });
 

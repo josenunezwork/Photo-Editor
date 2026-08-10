@@ -99,6 +99,28 @@ When `approvedPlanStep` is absent or the call does not match it, **nothing
 changes**: full ADR 0014 tighten-only proof applies, and a mismatch against a
 live plan remains ADR 0013 drift teardown, not a fallback.
 
+### 4. Plan approval is its own milestone evidence (integration amendment)
+
+Added at IMP23 integration, after the browser-truth lane proved the original
+composition rule made Plan Mode **structurally unreachable**: ADR 0013 gated
+plan admission on the trust dial sitting at Review At Milestones; that dial is
+enabled only by a live ADR 0010 session grant or Procedure M schedule
+evidence; grants require a live run id, run ids mint at dispatch, grants
+expire when a new run mints — and a plan must arrive on turn 1 of a fresh
+run. No operator on a fresh document could ever traverse the chain
+(`milestoneEvidence` is wired to no caller; no e2e had ever approved a plan
+card). Every Node-level test of the plan stack ran downstream of this gate.
+
+Decision: `admitAgentRunPlanV1` and the approved-step evaluation no longer
+read the trust dial. The **approved plan card is the re-timing consent** for
+exactly its own named steps — an ordered, operation-named, human-approved
+description is strictly stronger evidence than a class-wide, sequence-blind
+session grant. The `plan-dial-unavailable` refusal is retired. Everything
+else holds: the ADR 0014 policy term remains a leading guard (a Block or Ask
+the operator can see always beats an approved plan), non-deferrable-class
+steps still pause, drift still tears down, and an operator who never arms
+Plan Mode keeps exactly today's per-mutation review.
+
 ## Options considered
 
 **Free-text plan steps** (the model describes each step in prose, the human

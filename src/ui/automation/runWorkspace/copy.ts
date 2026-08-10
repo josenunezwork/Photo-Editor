@@ -241,8 +241,6 @@ export const STATUS_COPY: Readonly<Record<string, string>> = Object.freeze({
     "A plan may only describe a run before it changes anything, so this one arrived too late and was refused. No local edit was made.",
   "agent-plan-after-mutation":
     "This run has already changed the document, so a plan describing it can no longer be approved and was refused. Nothing was undone.",
-  "agent-plan-dial-unavailable":
-    "A plan can only re-time review while review timing is set to review at milestones, so it was refused. Change the review timing before arming Plan Mode.",
   "agent-plan-over-budget":
     "This plan does not fit the remaining turns of this run, changes, or visual checks, so it was refused before any change was made. A plan mints no budget.",
   "agent-plan-step-forbidden":
@@ -261,6 +259,8 @@ export const STATUS_COPY: Readonly<Record<string, string>> = Object.freeze({
     "The plan named an operation outside the plan surface, so it was refused. No local edit was made.",
   "agent-unknown-target":
     "The plan named a target outside the closed set of the whole document, the active layer, or nothing, so it was refused.",
+  "agent-unknown-operation":
+    "The plan omitted, forbade, or named an operation outside that tool’s closed vocabulary, so it was refused. No local edit was made.",
   "repeated-refused-plan-proposal":
     "The same plan was refused for the same reason again, so the run stopped. Adjust the goal, the review timing, or Plan Mode before running again.",
   // IMP15 lane E — provider-free local planner status copy.

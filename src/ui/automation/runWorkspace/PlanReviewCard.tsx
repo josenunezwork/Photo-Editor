@@ -27,11 +27,16 @@ export function PlanReviewCard({
   headingRef,
   onApprove,
   onDecline,
+  onSharePreviewsChange = () => undefined,
+  sharePreviews = false,
   view,
 }: {
   readonly headingRef?: RefObject<HTMLHeadingElement> | ((node: HTMLHeadingElement | null) => void);
   readonly onApprove: () => void;
   readonly onDecline: () => void;
+  readonly onSharePreviewsChange?: (checked: boolean) => void;
+  /** Always starts false; this value is component-local and never persisted. */
+  readonly sharePreviews?: boolean;
   readonly view: AgentRunPlanViewV1;
 }) {
   return (
@@ -66,7 +71,7 @@ export function PlanReviewCard({
             key={step.tool + ":" + step.targetKind + ":" + String(step.index)}
           >
             <span className="block font-medium text-primary">
-              {String(step.index + 1)}. {step.toolLabel}
+              {String(step.index + 1)}. {step.toolLabel}{step.operationLabel ? ` · ${step.operationLabel}` : ""}
             </span>
             <span className="mt-0.5 block text-[10px] opacity-85">
               {step.targetLabel} · {step.effectLabel}
@@ -84,6 +89,16 @@ export function PlanReviewCard({
         If the agent departs from this order, the plan is dropped and every
         remaining change is reviewed one at a time.
       </p>
+      <label className="mt-2 flex min-h-11 items-center gap-2 rounded border border-border bg-panel p-2 text-[11px] leading-4 text-primary">
+        <input
+          checked={sharePreviews}
+          className="focus-ring h-4 w-4 shrink-0 accent-accent"
+          data-testid="agent-run-plan-preview-consent"
+          onChange={(event) => onSharePreviewsChange(event.currentTarget.checked)}
+          type="checkbox"
+        />
+        Keep sharing bounded previews while this plan runs
+      </label>
       <div className="mt-3 flex flex-wrap gap-2">
         <button
           className="focus-ring min-h-11 rounded bg-accent px-3 text-[12px] font-medium text-white hover:bg-accent-hover"
@@ -146,7 +161,7 @@ export function PlanModeToggle({
           <span className="block font-medium">Plan Mode</span>
           <span className="mt-0.5 block text-[10px] text-muted">
             {disabledReason ??
-              "Let the agent describe two to four ordered steps first, and approve them once. Plans only re-time review for reads, non-destructive effects, and layer properties, and only while review timing is set to review at milestones"}
+              "Let the agent describe two to eight ordered, operation-named steps first, and approve them once. Approving re-times review for exactly those steps in reversible classes (reads, selections, masks, text, non-destructive effects, layer properties); everything else still pauses, and any departure tears the plan down"}
           </span>
         </span>
       </label>

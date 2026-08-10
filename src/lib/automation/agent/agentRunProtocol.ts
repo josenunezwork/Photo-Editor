@@ -44,13 +44,14 @@ export { AGENT_TOOL_NAMES, type AgentToolNameV1 } from './agentToolSurface';
 
 export const AGENT_RUN_PROTOCOL_VERSION = 'agent-run-v1' as const;
 export const AGENT_RUN_PROFILE = 'agentic-reasoning-v1' as const;
-export const MAX_AGENT_TURNS = 8;
-export const MAX_AGENT_MUTATIONS = 4;
+/** Wire ceilings. A live run receives its actual budget separately. */
+export const MAX_AGENT_TURNS = 16;
+export const MAX_AGENT_MUTATIONS = 8;
 // One initial preview plus one fresh exact review after each of the four
 // permitted local mutations. This keeps a valid edit→verify flow reachable.
-export const MAX_AGENT_VISUAL_OBSERVATIONS = 5;
+export const MAX_AGENT_VISUAL_OBSERVATIONS = 9;
 export const MAX_AGENT_RECIPE_STEPS_PER_PROPOSAL = 1;
-export const MAX_AGENT_JOURNAL_ENTRIES = 24;
+export const MAX_AGENT_JOURNAL_ENTRIES = 48;
 export const MAX_AGENT_JSON_BYTES = 1_048_576;
 // ADR 0009 legibility bounds. These are narration/steering limits only; every
 // budget above is intentionally unchanged.
@@ -59,6 +60,12 @@ export const MAX_AGENT_EXPECTATION_BYTES = 1024;
 export const MAX_AGENT_OPERATOR_FEEDBACK_CHARS = 500;
 
 export interface AgentRunBudgetV1 { maxTurns: number; maxMutations: number; maxVisualObservations: number; }
+/** ADR 0022: flat, unplanned runs retain the pre-plan operational budget. */
+export const AGENT_RUN_DEFAULT_BUDGET_V1: Readonly<AgentRunBudgetV1> = Object.freeze({
+  maxTurns: 8,
+  maxMutations: 4,
+  maxVisualObservations: 5,
+});
 export interface AgentLocalBindingV1 { documentId: string; revision: number; width: number; height: number; }
 export interface AgentPreviewV1 { dataUrl: string; sha256: string; byteLength: number; width: number; height: number; }
 export interface AgentObservationV1 {
@@ -110,10 +117,10 @@ export interface AgentTurnRequestV1 { version: typeof AGENT_RUN_PROTOCOL_VERSION
  * structurally incapable of naming a target or a treatment.
  */
 export const AGENT_PLAN_MIN_STEPS_V1 = 2;
-export const AGENT_PLAN_MAX_STEPS_V1 = 4;
+export const AGENT_PLAN_MAX_STEPS_V1 = 8;
 export const AGENT_PLAN_TARGET_KINDS_V1 = ['document', 'active-layer', 'none'] as const;
 export type AgentPlanTargetKindV1 = typeof AGENT_PLAN_TARGET_KINDS_V1[number];
-export interface AgentPlanStepV1 { readonly tool: AgentToolNameV1; readonly targetKind: AgentPlanTargetKindV1 }
+export interface AgentPlanStepV1 { readonly tool: AgentToolNameV1; readonly targetKind: AgentPlanTargetKindV1; readonly operation?: string }
 
 export type AgentProposalV1 =
   | { kind: 'tool-call'; tool: AgentToolNameV1; args: Record<string, unknown> }
@@ -572,11 +579,13 @@ export function parseAgentProposalV1(value: unknown): AgentProposalV1 | null {
     if (!x || !denseDataArray(x.steps, AGENT_PLAN_MAX_STEPS_V1) || x.steps.length < AGENT_PLAN_MIN_STEPS_V1) return null;
     const steps: AgentPlanStepV1[] = [];
     for (let index = 0; index < x.steps.length; index += 1) {
-      const step = exact(x.steps[index], ['tool', 'targetKind']);
+      const step = ownRecord(x.steps[index]);
+      if (!step || (!hasExactKeys(step, ['tool', 'targetKind']) && !hasExactKeys(step, ['tool', 'targetKind', 'operation']))) return null;
       const tool = step ? enumValue(step.tool, AGENT_TOOL_NAMES) : null;
       const targetKind = step ? enumValue(step.targetKind, AGENT_PLAN_TARGET_KINDS_V1) : null;
-      if (!step || !tool || !targetKind) return null;
-      appendArrayItem(steps, freeze({ tool, targetKind }));
+      const operation = step?.operation;
+      if (!step || !tool || !targetKind || (operation !== undefined && (typeof operation !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/u.test(operation)))) return null;
+      appendArrayItem(steps, freeze({ tool, targetKind, ...(operation === undefined ? {} : { operation }) }));
     }
     return freeze({ kind: 'plan-proposal', steps: freeze(steps) });
   }

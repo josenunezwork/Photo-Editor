@@ -27,7 +27,7 @@ import { AGENT_RECIPE_ACTION_LIMITS_V1, AGENT_TEXT_FONT_FAMILIES_V1 } from './ag
 import { AGENT_RASTER_TRANSFORM_OPERATIONS_V1, AGENT_RASTER_TRANSFORM_TOOL_V1 } from './agentRasterTransform';
 import { AGENT_SAVED_SELECTION_MAX_SLOT_V1, AGENT_SAVED_SELECTION_MIN_SLOT_V1, AGENT_SELECTION_COMBINE_MODES_V1, AGENT_SELECTION_OPERATIONS_V1 } from './agentSelection';
 import { AI_TREATMENT_PORTABLE_LOOK_IDS } from '../project/aiTreatmentPlan';
-import { AGENT_PLAN_ELIGIBLE_TOOLS_V1 } from './agentRunPlan';
+import { AGENT_PLAN_ELIGIBLE_TOOLS_V1, AGENT_PLAN_STEP_OPERATIONS_V1 } from './agentRunPlan';
 import { parseAgentExportRequestV1 } from './agentExportRequest';
 import {
   AGENT_LAYER_STACK_ACTION_LABELS_V1,
@@ -126,7 +126,7 @@ const AGENT_PROVIDER_SYSTEM_INSTRUCTIONS = [
  * every user, document, goal, and run. They contain no local state.
  */
 const AGENT_PROVIDER_PLAN_INSTRUCTIONS_V1 = [
-  'This turn additionally offers propose_plan. Use it only when the goal explicitly asks for two or more distinct operations that are all inside the small set of tools listed in its schema, and only as the very first call of the run. Otherwise ignore it and propose the earliest single operation as usual.',
+  'This turn additionally offers propose_plan. Use it only when the goal explicitly asks for two or more distinct operations that are all inside the small set of tools listed in its schema, and only as the very first call of the run. Every plan step must name its closed operation. Otherwise ignore it and propose the earliest single operation as usual.',
   'A plan is a description, not permission: it executes nothing, and the local user must approve it before it changes anything about how the run is reviewed. Give between two and four ordered steps, each naming only a supplied tool and whether it acts on the whole document, the active layer, or nothing. Never place parameters, handles, coordinates, identifiers, or file names in a plan, and after it is approved follow it in order — a departure returns the run to reviewing every change.',
 ].join('\n');
 
@@ -337,6 +337,9 @@ export const AGENT_PLAN_PROPOSAL_TOOL_V1 = 'gimpshop.propose_plan' as const;
 const AGENT_PLAN_ELIGIBLE_API_SAFE_TOOL_NAMES_V1: readonly string[] = Object.freeze(
   AGENT_PLAN_ELIGIBLE_TOOLS_V1.map((tool) => automationApiSafeToolName(tool)),
 );
+const AGENT_PLAN_STEP_OPERATION_ENUM_V1: readonly string[] = Object.freeze([
+  ...new Set(AGENT_PLAN_ELIGIBLE_TOOLS_V1.flatMap((tool) => AGENT_PLAN_STEP_OPERATIONS_V1[tool])),
+]);
 
 const AGENT_PROPOSE_PLAN_SCHEMA = {
   additionalProperties: false,
@@ -345,6 +348,7 @@ const AGENT_PROPOSE_PLAN_SCHEMA = {
       items: {
         additionalProperties: false,
         properties: {
+          operation: { enum: AGENT_PLAN_STEP_OPERATION_ENUM_V1, type: 'string' },
           targetKind: { enum: AGENT_PLAN_TARGET_KINDS_V1, type: 'string' },
           tool: { enum: AGENT_PLAN_ELIGIBLE_API_SAFE_TOOL_NAMES_V1, type: 'string' },
         },
@@ -370,7 +374,7 @@ const AGENT_PROPOSE_PLAN_SCHEMA = {
 export function agentProviderTurnPlanToolDefinitionV1(): OpenAiAutomationFunctionTool {
   return tool(
     AGENT_PLAN_PROPOSAL_TOOL_V1,
-    'Describe two to four ordered steps you intend to take, using only the supplied tools. This executes nothing and grants nothing; the local user approves or declines the whole plan, and any later departure from it returns the run to reviewing every change.',
+    'Describe two to eight ordered steps you intend to take, using only the supplied tools. This executes nothing and grants nothing; the local user approves or declines the whole plan, and any later departure from it returns the run to reviewing every change.',
     AGENT_PROPOSE_PLAN_SCHEMA,
   );
 }
@@ -625,7 +629,7 @@ export function agentProviderPlanProposalFromArgumentsV1(callArguments: unknown)
     const canonical = AGENT_PLAN_ELIGIBLE_TOOLS_V1
       .find((candidate) => candidate === step.tool || automationApiSafeToolName(candidate) === step.tool);
     if (canonical === undefined) return null;
-    steps.push({ targetKind: step.targetKind, tool: canonical });
+    steps.push({ targetKind: step.targetKind, tool: canonical, ...(step.operation === undefined ? {} : { operation: step.operation }) });
   }
   return parseAgentProposalV1({ kind: 'plan-proposal', steps });
 }

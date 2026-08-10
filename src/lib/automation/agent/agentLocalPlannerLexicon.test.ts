@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1,
   AGENT_LOCAL_PLANNER_INTENTS_V1,
   AGENT_LOCAL_PLANNER_UNSAFE_TERMS_V1,
   buildAgentLocalPlannerProposalV1,
+  matchAgentLocalPlannerCompositeGoalV1,
   matchAgentLocalPlannerGoalV1,
   type AgentLocalPlannerBuildContextV1,
   type AgentLocalPlannerIntentIdV1,
@@ -64,6 +66,40 @@ describe('agentLocalPlannerLexicon table', () => {
       expect(Object.isFrozen(entry.terms)).toBe(true);
     }
     expect(Object.isFrozen(AGENT_LOCAL_PLANNER_UNSAFE_TERMS_V1)).toBe(true);
+  });
+
+  it('keeps the two composite recipes closed, frozen, and parser-admissible', () => {
+    expect(AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1.map((recipe) => recipe.id)).toEqual([
+      'warm-vintage',
+      'isolate-and-adjust-background',
+    ]);
+    for (const recipe of AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1) {
+      expect(Object.isFrozen(recipe)).toBe(true);
+      expect(Object.isFrozen(recipe.steps)).toBe(true);
+      for (const step of recipe.steps) {
+        expect(Object.isFrozen(step)).toBe(true);
+        expect(Object.isFrozen(step.args)).toBe(true);
+        expect(parseAgentProposalV1({ kind: 'tool-call', tool: step.tool, args: { ...step.args } })).not.toBeNull();
+      }
+    }
+  });
+});
+
+describe('matchAgentLocalPlannerCompositeGoalV1', () => {
+  it('matches the warm vintage family only when the complete phrase is present', () => {
+    expect(matchAgentLocalPlannerCompositeGoalV1('Give this a warm vintage look with a soft vignette.')?.id).toBe('warm-vintage');
+    expect(matchAgentLocalPlannerCompositeGoalV1('Give this a warm vintage treatment.')).toBeNull();
+  });
+
+  it('matches the canonical background workflow only with its named vignette treatment', () => {
+    expect(matchAgentLocalPlannerCompositeGoalV1('Select the background, mask it, and add a vignette.')?.id)
+      .toBe('isolate-and-adjust-background');
+    expect(matchAgentLocalPlannerCompositeGoalV1('Select the background, mask it, and adjust it.')).toBeNull();
+  });
+
+  it('fails closed for malformed composite goals', () => {
+    expect(matchAgentLocalPlannerCompositeGoalV1('select the background, mask it, and add a vignette\u200b')).toBeNull();
+    expect(matchAgentLocalPlannerCompositeGoalV1('a'.repeat(2001))).toBeNull();
   });
 });
 
