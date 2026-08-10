@@ -67,10 +67,12 @@ import {
   type AgentOutcomeMetricV1,
 } from './agentOutcomeAssertion';
 import {
+  AGENT_TOOL_NAMES,
   proposalConsumesMutationV1,
   type AgentProposalV1,
   type AgentToolNameV1,
 } from './agentRunProtocol';
+import { AGENT_TOOL_SURFACE_V1 } from './agentToolSurface';
 import { AGENT_SELECTION_OPERATIONS_V1 } from './agentSelection';
 import {
   evaluateAgentProposalReviewV1,
@@ -228,56 +230,18 @@ export type AgentStepExplanationV1 = AgentStepExplainedV1 | AgentStepUnexplained
  * until it is described here, which is the point: an unexplained tool must be
  * a deliberate decision, not an omission.
  */
-export const AGENT_STEP_TOOL_COPY_V1: Readonly<Record<AgentToolNameV1, string>> = Object.freeze({
-  'gimpshop.get_status': 'Read the current local document status.',
-  'gimpshop.inspect_image': 'Take a bounded local numeric measurement of the image.',
-  'gimpshop.inspect_rect': 'Take a bounded local numeric measurement inside one rectangle.',
-  'gimpshop.validate_recipe': 'Check one closed local recipe step without applying it.',
-  'gimpshop.apply_recipe': 'Apply one validated closed local recipe step.',
-  'gimpshop.set_layer_properties': 'Change layer opacity, blend mode, or visibility.',
-  'gimpshop.add_adjustment': 'Add one non-destructive adjustment to the editable node stack.',
-  'gimpshop.transform_layer': 'Position, rotate, align, centre, fit, or fill a layer.',
-  'gimpshop.revert_last_agent_change': 'Revert the previous Agent Run edit through native undo.',
-  'gimpshop.resize_canvas': 'Resize the document canvas.',
-  'gimpshop.apply_portable_look': 'Apply one reviewed portable look as editable local effects.',
-  'gimpshop.add_text_layer': 'Add one reviewed text layer.',
-  'gimpshop.manage_effect': 'Add, tune, disable, or remove one non-destructive effect.',
-  'gimpshop.manage_selection': 'Change the document selection.',
-  'gimpshop.manage_layer_stack': 'Rename or reorganize the layer stack, groups, or locks.',
-  'gimpshop.manage_layer_mask': 'Add or set the enabled state of the active layer mask.',
-  'gimpshop.request_export': 'Request human review of one bounded local export.',
-  'gimpshop.transform_raster_layer': 'Flip the active raster layer.',
-});
+export const AGENT_STEP_TOOL_COPY_V1: Readonly<Record<AgentToolNameV1, string>> = Object.freeze(
+  Object.fromEntries(AGENT_TOOL_NAMES.map((tool) => [tool, AGENT_TOOL_SURFACE_V1[tool].stepCopy])) as Record<AgentToolNameV1, string>,
+);
 
 /**
  * Exhaustive tool → ADR 0010 operation class. `null` means the tool has no
  * capability-catalog entry backing it, which fails closed to `unexplained`
  * rather than borrowing a neighbouring class.
  */
-export const AGENT_STEP_TOOL_CLASS_V1: Readonly<
-  Record<AgentToolNameV1, AgentOperationClassV1 | null>
-> = Object.freeze({
-  'gimpshop.get_status': 'inspect-document',
-  'gimpshop.inspect_image': 'inspect-document',
-  'gimpshop.inspect_rect': 'inspect-document',
-  'gimpshop.validate_recipe': 'photo-actions',
-  'gimpshop.apply_recipe': 'photo-actions',
-  'gimpshop.set_layer_properties': 'layer-properties',
-  'gimpshop.add_adjustment': 'non-destructive-effects',
-  'gimpshop.transform_layer': 'layer-transform',
-  // Native undo of the previous agent edit is run machinery, not a catalog
-  // capability. It deliberately has no class and stays unexplained.
-  'gimpshop.revert_last_agent_change': null,
-  'gimpshop.resize_canvas': 'canvas-size',
-  'gimpshop.apply_portable_look': 'portable-looks',
-  'gimpshop.add_text_layer': 'text-creation',
-  'gimpshop.manage_effect': 'non-destructive-effects',
-  'gimpshop.manage_selection': 'selection-algebra',
-  'gimpshop.manage_layer_stack': 'layer-stack',
-  'gimpshop.manage_layer_mask': 'layer-mask-authoring',
-  'gimpshop.request_export': null,
-  'gimpshop.transform_raster_layer': 'raster-layer-flip',
-});
+export const AGENT_STEP_TOOL_CLASS_V1: Readonly<Record<AgentToolNameV1, AgentOperationClassV1 | null>> = Object.freeze(
+  Object.fromEntries(AGENT_TOOL_NAMES.map((tool) => [tool, AGENT_TOOL_SURFACE_V1[tool].stepCapabilityClass])) as Record<AgentToolNameV1, AgentOperationClassV1 | null>,
+);
 
 export const AGENT_STEP_AVAILABILITY_COPY_V1: Readonly<
   Record<AgentCapabilityAvailability, string>
