@@ -1183,7 +1183,7 @@ function goalExplicitlyAllowsSelection(goal: unknown, selection: AgentManageSele
     const combine = selection.combine ?? 'replace';
     const sourceClause = new RegExp(`\\b(?:${phrasePattern(source)}|${selection.source === 'text-outline' ? 'text outline' : 'bounds of (?:the )?(?:active|selected|current) layer'})\\b`, 'u');
     if (!sourceClause.test(normalized)) return false;
-    if (combine === 'replace') return /\\b(?:select|make)\b/u.test(normalized);
+    if (combine === 'replace') return /\b(?:select|make)\b/u.test(normalized);
     return new RegExp(`\\b${phrasePattern(combine)}\\b`, 'u').test(normalized);
   }
   // The person must name the slot. The model never discovers which slots hold
