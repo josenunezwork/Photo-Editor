@@ -60,7 +60,14 @@ export type AgentLocalPlannerToolV1 = 'gimpshop.add_adjustment' | 'gimpshop.set_
  * call through the ordinary proposal parser.
  */
 export interface AgentLocalPlannerCompositeRecipeV1 {
-  readonly id: 'warm-vintage' | 'isolate-and-adjust-background';
+  readonly id:
+    | 'warm-vintage'
+    | 'isolate-and-adjust-background'
+    | 'punchy-contrast'
+    | 'black-white-toned'
+    | 'portrait-warm-soft';
+  /** Every term must occur as a whole word for this closed recipe to match. */
+  readonly triggerTerms: readonly string[];
   readonly steps: readonly Readonly<{
     readonly tool: 'gimpshop.manage_effect' | 'gimpshop.manage_selection' | 'gimpshop.manage_layer_mask';
     readonly targetKind: 'document' | 'active-layer';
@@ -68,6 +75,22 @@ export interface AgentLocalPlannerCompositeRecipeV1 {
     readonly args: Readonly<Record<string, unknown>>;
   }>[];
 }
+
+/**
+ * The shipped local-planner breadth, kept beside the emitting data rather
+ * than recreated by presentation code. The 198-command Agent Run surface is
+ * intentionally broader than this keyless, fixed-argument subset.
+ */
+export const AGENT_LOCAL_PLANNER_LEXICON_BREADTH_V1 = freeze({
+  singleIntentFamilies: freeze([
+    freeze({ id: 'non-destructive-adjustments', intentIds: freeze(['adjust-exposure', 'adjust-brightness-contrast', 'adjust-vibrance', 'adjust-color-temperature', 'adjust-sharpen']) }),
+    freeze({ id: 'active-layer-properties', intentIds: freeze(['layer-opacity', 'layer-visibility-hide', 'layer-visibility-show', 'layer-blend-mode']) }),
+  ]),
+  declinedCompositeWorkflows: freeze([
+    freeze({ id: 'flatten-and-sharpen-for-export', reason: 'Flattening and export are destructive or external work, so neither belongs in the fixed local lexicon.' }),
+    freeze({ id: 'straighten-and-crop-free-tidy', reason: 'Geometry and crop workflows need person-defined coordinates or bounds, which fixed local arguments may not invent.' }),
+  ]),
+});
 
 export interface AgentLocalPlannerIntentV1 {
   /** Stable lexicon id; UI state only, never a document reference. */
@@ -211,12 +234,18 @@ function requiredOperation<T extends string>(values: readonly T[], expected: T):
 
 const COLOR_TEMPERATURE_OPERATION = requiredOperation(AGENT_EFFECT_OPS_V1, 'color-temperature');
 const VIGNETTE_OPERATION = requiredOperation(AGENT_EFFECT_OPS_V1, 'vignette');
+const VIBRANCE_OPERATION = requiredOperation(AGENT_EFFECT_OPS_V1, 'vibrance');
+const BRIGHTNESS_CONTRAST_OPERATION = requiredOperation(AGENT_EFFECT_OPS_V1, 'brightness-contrast');
+const SHARPEN_OPERATION = requiredOperation(AGENT_EFFECT_OPS_V1, 'sharpen');
+const BLACK_WHITE_OPERATION = requiredOperation(AGENT_EFFECT_OPS_V1, 'black-white');
+const CLARITY_OPERATION = requiredOperation(AGENT_EFFECT_OPS_V1, 'clarity');
 const COLOR_RANGE_OPERATION = requiredOperation(AGENT_SELECTION_OPERATIONS_V1, 'color-range');
 const CLEAR_SELECTION_OPERATION = requiredOperation(AGENT_SELECTION_OPERATIONS_V1, 'clear');
 const ADD_MASK_FROM_SELECTION_OPERATION = requiredOperation(AGENT_LAYER_MASK_OPERATIONS_V1, 'add-mask-from-selection');
 
 const compositeRecipe = (recipe: AgentLocalPlannerCompositeRecipeV1): AgentLocalPlannerCompositeRecipeV1 => freeze({
   ...recipe,
+  triggerTerms: freeze([...recipe.triggerTerms]),
   steps: freeze(recipe.steps.map((step) => freeze({
     ...step,
     args: freeze(Object.assign(Object.create(null), step.args)),
@@ -231,6 +260,7 @@ const compositeRecipe = (recipe: AgentLocalPlannerCompositeRecipeV1): AgentLocal
 export const AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1: readonly AgentLocalPlannerCompositeRecipeV1[] = freeze([
   compositeRecipe({
     id: 'warm-vintage',
+    triggerTerms: ['warm', 'vintage', 'look'],
     steps: [
       {
         tool: 'gimpshop.manage_effect', targetKind: 'document', operation: COLOR_TEMPERATURE_OPERATION,
@@ -244,6 +274,7 @@ export const AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1: readonly AgentLocalPlanne
   }),
   compositeRecipe({
     id: 'isolate-and-adjust-background',
+    triggerTerms: ['select', 'background', 'mask', 'vignette'],
     steps: [
       {
         tool: 'gimpshop.manage_selection', targetKind: 'document', operation: COLOR_RANGE_OPERATION,
@@ -263,6 +294,52 @@ export const AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1: readonly AgentLocalPlanne
       {
         tool: 'gimpshop.manage_effect', targetKind: 'document', operation: VIGNETTE_OPERATION,
         args: { action: 'add', target: 'document', op: VIGNETTE_OPERATION, params: { amount: -0.3, feather: 0.6 } },
+      },
+    ],
+  }),
+  compositeRecipe({
+    id: 'punchy-contrast',
+    triggerTerms: ['punchy', 'contrast', 'look'],
+    steps: [
+      {
+        tool: 'gimpshop.manage_effect', targetKind: 'document', operation: VIBRANCE_OPERATION,
+        args: { action: 'add', target: 'document', op: VIBRANCE_OPERATION, params: { vibrance: 0.25, saturation: 0.08 } },
+      },
+      {
+        tool: 'gimpshop.manage_effect', targetKind: 'document', operation: BRIGHTNESS_CONTRAST_OPERATION,
+        args: { action: 'add', target: 'document', op: BRIGHTNESS_CONTRAST_OPERATION, params: { contrast: 0.22 } },
+      },
+      {
+        tool: 'gimpshop.manage_effect', targetKind: 'document', operation: SHARPEN_OPERATION,
+        args: { action: 'add', target: 'document', op: SHARPEN_OPERATION, params: { stdDev: 0.9, scale: 0.8, threshold: 0 } },
+      },
+    ],
+  }),
+  compositeRecipe({
+    id: 'black-white-toned',
+    triggerTerms: ['black', 'white', 'tone'],
+    steps: [
+      {
+        tool: 'gimpshop.manage_effect', targetKind: 'document', operation: BLACK_WHITE_OPERATION,
+        args: { action: 'add', target: 'document', op: BLACK_WHITE_OPERATION, params: { red: 0.5, yellow: 0.7, green: 0.5, cyan: 0.5, blue: 0.2, magenta: 0.6 } },
+      },
+      {
+        tool: 'gimpshop.manage_effect', targetKind: 'document', operation: BRIGHTNESS_CONTRAST_OPERATION,
+        args: { action: 'add', target: 'document', op: BRIGHTNESS_CONTRAST_OPERATION, params: { contrast: 0.18 } },
+      },
+    ],
+  }),
+  compositeRecipe({
+    id: 'portrait-warm-soft',
+    triggerTerms: ['portrait', 'warm', 'soften'],
+    steps: [
+      {
+        tool: 'gimpshop.manage_effect', targetKind: 'document', operation: COLOR_TEMPERATURE_OPERATION,
+        args: { action: 'add', target: 'document', op: COLOR_TEMPERATURE_OPERATION, params: { temperature: 0.18, tint: 0.04 } },
+      },
+      {
+        tool: 'gimpshop.manage_effect', targetKind: 'document', operation: CLARITY_OPERATION,
+        args: { action: 'add', target: 'document', op: CLARITY_OPERATION, params: { amount: -0.18, radius: 42 } },
       },
     ],
   }),
@@ -295,15 +372,15 @@ export function matchAgentLocalPlannerCompositeGoalV1(goal: unknown): AgentLocal
     return null;
   }
   const words = new Set(goalWords(goal));
-  if (words.has('warm') && words.has('vintage') && words.has('look')) {
-    return AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1[0] ?? null;
-  }
-  // This is intentionally only the named, fixed vignette treatment.  A
-  // vague "adjust it" or a different effect name must not become a plan.
-  if (words.has('select') && words.has('background') && words.has('mask') && words.has('vignette')) {
-    return AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1[1] ?? null;
-  }
-  return null;
+  const orderedWords = goalWords(goal);
+  const hasNegatedTrigger = (recipe: AgentLocalPlannerCompositeRecipeV1): boolean => orderedWords.some((word, index) => {
+    if (!recipe.triggerTerms.includes(word)) return false;
+    return orderedWords.slice(Math.max(0, index - 5), index).some((prior) => prior === 'not' || prior === 'no' || prior === 'without');
+  });
+  const matches = AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1.filter((recipe) =>
+    recipe.triggerTerms.every((term) => words.has(term)) && !hasNegatedTrigger(recipe));
+  // A goal that fits two fixed treatments is not a license to choose one.
+  return matches.length === 1 ? matches[0] ?? null : null;
 }
 
 /**
