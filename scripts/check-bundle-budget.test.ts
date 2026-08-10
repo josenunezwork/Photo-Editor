@@ -10,11 +10,12 @@ import {
   BOOT_GZIP_BUDGET_BYTES,
   ENTRY_FORBIDDEN_SOURCE_PREFIXES,
   ENTRY_GZIP_BUDGET_BYTES,
+  ON_DEMAND_JS_GZIP_BUDGET_BYTES,
+  PRECACHED_JS_GZIP_BUDGET_BYTES,
   PRECACHE_ON_DEMAND_EXTENSIONS,
   PRECACHE_ON_DEMAND_PATH_SEGMENTS,
   RAW_WASM_GZIP_BUDGET_BYTES,
   RAW_WASM_RAW_BUDGET_BYTES,
-  TOTAL_JS_GZIP_BUDGET_BYTES,
   TOTAL_WASM_GZIP_BUDGET_BYTES,
   TOTAL_WASM_RAW_BUDGET_BYTES,
   evaluateBundleBudget,
@@ -49,7 +50,8 @@ const KB = 1000;
 const budget: BundleBudget = {
   entryGzipBytes: 420 * KB,
   bootGzipBytes: 620 * KB,
-  totalGzipBytes: 720 * KB,
+  precachedGzipBytes: 720 * KB,
+  onDemandGzipBytes: 300 * KB,
   forbiddenEntrySourcePrefixes: ['src/lib/automation/', 'src/ui/panels/'],
   forbiddenBootSourcePrefixes: ['src/ui/dialogs/ColorRangeDialog.', 'src/lib/export/tiff.'],
   forbiddenBootChunkNamePrefixes: ['icons-lazy', 'radix-lazy'],
@@ -71,6 +73,7 @@ function cleanReport(overrides: Partial<BundleReport> = {}): BundleReport {
     },
     bootChunks: ['index-abc.js', 'vendor-def.js'],
     entrySources: ['src/main.tsx', 'src/ui/layout/AppShell.tsx'],
+    onDemandChunkGzipBytes: {},
     ...overrides,
   };
   return {
@@ -85,7 +88,7 @@ function cleanReport(overrides: Partial<BundleReport> = {}): BundleReport {
 }
 
 describe('evaluateBundleBudget', () => {
-  it('passes when the entry, boot set, and total are under budget', () => {
+  it('passes when the entry, boot set, precached, and on-demand sets are under budget', () => {
     expect(evaluateBundleBudget(cleanReport(), budget)).toEqual([]);
   });
 
@@ -97,8 +100,8 @@ describe('evaluateBundleBudget', () => {
         'lazy-ghi.js': 100 * KB,
       },
     });
-    // 420 entry == entry budget; 620 boot == boot budget; 720 total == total
-    // budget. Every boundary is inclusive.
+    // 420 entry == entry budget; 620 boot == boot budget; 720 precached ==
+    // precached budget. Every boundary is inclusive.
     expect(evaluateBundleBudget(report, budget)).toEqual([]);
   });
 
@@ -138,8 +141,8 @@ describe('evaluateBundleBudget', () => {
       },
       bootChunks: ['index-abc.js', 'vendor-def.js'],
     });
-    // Loosen only the total budget so this test isolates the boot metric.
-    const errors = evaluateBundleBudget(report, { ...budget, totalGzipBytes: 1300 * KB });
+    // Loosen only the precached budget so this test isolates the boot metric.
+    const errors = evaluateBundleBudget(report, { ...budget, precachedGzipBytes: 1300 * KB });
     expect(errors).toEqual([]);
   });
 
@@ -153,7 +156,15 @@ describe('evaluateBundleBudget', () => {
     });
     const errors = evaluateBundleBudget(report, budget);
     expect(errors).toHaveLength(1);
-    expect(errors[0]).toContain('Total JavaScript');
+    expect(errors[0]).toContain('Install-precached JavaScript');
+  });
+
+  it('fails when the Agent Run on-demand segment exceeds its own budget', () => {
+    const errors = evaluateBundleBudget(
+      cleanReport({ onDemandChunkGzipBytes: { 'agent-run-abc.js': 301 * KB } }),
+      budget,
+    );
+    expect(errors).toEqual([expect.stringContaining('On-demand Agent Run JavaScript')]);
   });
 
   it('reports every violation when several budgets blow at once', () => {
@@ -167,7 +178,7 @@ describe('evaluateBundleBudget', () => {
     expect(errors).toHaveLength(3);
     expect(errors.join('\n')).toContain('Entry chunk');
     expect(errors.join('\n')).toContain('Boot-critical');
-    expect(errors.join('\n')).toContain('Total JavaScript');
+    expect(errors.join('\n')).toContain('Install-precached JavaScript');
   });
 
   it('fails when a forbidden source directory re-enters the entry chunk', () => {
@@ -317,7 +328,8 @@ describe('evaluateBundleBudget', () => {
     // build (which would red-CI main).
     expect(ENTRY_GZIP_BUDGET_BYTES).toBeGreaterThan(270 * KB);
     expect(BOOT_GZIP_BUDGET_BYTES).toBeGreaterThan(456 * KB);
-    expect(TOTAL_JS_GZIP_BUDGET_BYTES).toBeGreaterThan(954 * KB);
+    expect(PRECACHED_JS_GZIP_BUDGET_BYTES).toBe(1050 * KB);
+    expect(ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(300 * KB);
     // And the split-era fence directions hold: entry tighter than the 420 kB
     // monolith fence, with the shape guard's prefixes still in force.
     expect(ENTRY_GZIP_BUDGET_BYTES).toBeLessThan(420 * KB);
@@ -554,8 +566,8 @@ describe('evaluatePrecacheManifest', () => {
     );
   });
 
-  it('keeps both on-demand classes in the shipped policy', () => {
-    expect([...PRECACHE_ON_DEMAND_PATH_SEGMENTS]).toEqual(['raw-wasm/', 'litert-wasm/']);
+  it('keeps every on-demand class in the shipped policy', () => {
+    expect([...PRECACHE_ON_DEMAND_PATH_SEGMENTS]).toEqual(['raw-wasm/', 'litert-wasm/', 'agent-lazy/']);
     expect([...PRECACHE_ON_DEMAND_EXTENSIONS]).toEqual(['.tflite']);
   });
 });
