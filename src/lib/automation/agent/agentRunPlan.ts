@@ -555,6 +555,9 @@ export function agentPlanProposalTargetKindV1(
   if (!AGENT_PLAN_ELIGIBLE_TOOLS_V1.includes(proposal.tool)) return null;
   if (agentPlanStepOperationClassV1(proposal.tool) === 'inspect-document') return 'none';
   const args = proposal.args;
+  if (proposal.tool === 'gimpshop.manage_selection' || proposal.tool === 'gimpshop.add_text_layer') {
+    return 'document';
+  }
   const layer = typeof args.layer === 'string' ? args.layer : null;
   const matchesActiveLayer = layer !== null
     && typeof activeLayerHandle === 'string'
@@ -562,6 +565,9 @@ export function agentPlanProposalTargetKindV1(
     && layer === activeLayerHandle;
   if (proposal.tool === 'gimpshop.set_layer_properties') {
     return matchesActiveLayer ? 'active-layer' : null;
+  }
+  if (proposal.tool === 'gimpshop.manage_layer_mask') {
+    return activeLayerHandle === null ? null : 'active-layer';
   }
   // add_adjustment / manage_effect declare their own closed target.
   const target = typeof args.target === 'string' ? args.target : null;
