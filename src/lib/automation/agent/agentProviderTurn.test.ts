@@ -750,7 +750,6 @@ describe('agent provider turn v1 — ADR 0013 plan declaration', () => {
     for (const tool of AGENT_PLAN_ELIGIBLE_TOOLS_V1) {
       expect(schema).toContain(tool.replace('.', '_'));
     }
-    expect(schema).not.toContain('gimpshop_manage_selection');
     expect(schema).not.toContain('gimpshop_resize_canvas');
     // Narration stays available and display-only, exactly as on every function.
     expect(schema).toContain('intent');
@@ -909,8 +908,8 @@ describe('agent provider turn v1 — ADR 0013 plan declaration', () => {
     }), { planArmed: true })).rejects.toBeInstanceOf(AgentProviderTurnError);
     await expect(run(call(PLAN_FUNCTION, {
       steps: [
-        { targetKind: 'document', tool: 'gimpshop_manage_selection' },
-        { operation: 'gaussian-blur', targetKind: 'active-layer', tool: 'gimpshop_manage_effect' },
+        { targetKind: 'document', tool: 'gimpshop_resize_canvas' },
+        { targetKind: 'active-layer', tool: 'gimpshop_manage_effect' },
       ],
     }), { planArmed: true })).rejects.toBeInstanceOf(AgentProviderTurnError);
   });
@@ -933,8 +932,8 @@ describe('agent provider turn v1 — ADR 0013 plan declaration', () => {
   it('refuses a plan naming a tool outside the eligible set, or a wrong arity', () => {
     expect(agentProviderPlanProposalFromArgumentsV1({
       steps: [
-        { targetKind: 'document', tool: 'gimpshop_manage_selection' },
-        { operation: 'gaussian-blur', targetKind: 'active-layer', tool: 'gimpshop_manage_effect' },
+        { targetKind: 'document', tool: 'gimpshop_resize_canvas' },
+        { targetKind: 'active-layer', tool: 'gimpshop_manage_effect' },
       ],
     })).toBeNull();
     expect(agentProviderPlanProposalFromArgumentsV1({

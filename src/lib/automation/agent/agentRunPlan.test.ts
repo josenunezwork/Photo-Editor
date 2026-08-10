@@ -19,6 +19,7 @@ import {
   AGENT_RUN_PLAN_REFUSAL_CODES_V1,
   AGENT_RUN_PLAN_TEARDOWN_CODES_V1,
   admitAgentRunPlanV1,
+  approvedAgentRunPlanPendingStepV1,
   agentPlanDeferrableClassV1,
   agentPlanProposalTargetKindV1,
   agentPlanProposalOperationV1,
@@ -134,8 +135,8 @@ describe('agent run plan — vocabulary and envelope', () => {
       'inspect-document',
       ...AGENT_ALLOWLISTABLE_OPERATION_CLASSES_V1,
     ]);
-    // Today that is exactly three classes; widening it needs a new ADR.
-    expect(AGENT_PLAN_DEFERRABLE_OPERATION_CLASSES_V1).toHaveLength(3);
+    // ADR 0021 names this exact five-class envelope plus inspection.
+    expect(AGENT_PLAN_DEFERRABLE_OPERATION_CLASSES_V1).toHaveLength(6);
   });
 
   // IMP18 lane C review fix. The copy table used to be keyed by `string`, so a
@@ -171,10 +172,13 @@ describe('agent run plan — vocabulary and envelope', () => {
   it('derives the eligible tool set from the exhaustive tool-class map, not a literal', () => {
     expect([...AGENT_PLAN_ELIGIBLE_TOOLS_V1].sort()).toEqual([
       'gimpshop.add_adjustment',
+      'gimpshop.add_text_layer',
       'gimpshop.get_status',
       'gimpshop.inspect_image',
       'gimpshop.inspect_rect',
       'gimpshop.manage_effect',
+      'gimpshop.manage_layer_mask',
+      'gimpshop.manage_selection',
       'gimpshop.set_layer_properties',
     ]);
     for (const tool of AGENT_PLAN_ELIGIBLE_TOOLS_V1) {
@@ -468,6 +472,17 @@ describe('agent run plan — approval, expiry, and scope', () => {
     if (!admission.ok) throw new Error('unreachable');
     expect(agentRunPlanIsLiveV1(admission.state, scope)).toBe(false);
     expect(agentRunPlanIsLiveV1(declineAgentRunPlanV1(admission.state), scope)).toBe(false);
+  });
+
+  it('supplies a pending step only from a live approved plan', () => {
+    const plan = approvedPlan();
+    expect(approvedAgentRunPlanPendingStepV1(plan, scope)).toEqual(readStep);
+    expect(approvedAgentRunPlanPendingStepV1(plan, {
+      ...scope,
+      nowMs: APPROVED_AT + AGENT_RUN_PLAN_MAX_AGE_MS,
+    })).toBeUndefined();
+    const tornDown = evaluateAgentRunPlanProposalV1(plan, effectProposal, scope).state;
+    expect(approvedAgentRunPlanPendingStepV1(tornDown, scope)).toBeUndefined();
   });
 });
 
