@@ -70,7 +70,9 @@ import {
 } from './agentOutcomeAssertion';
 import {
   buildAgentLocalPlannerProposalV1,
+  matchAgentLocalPlannerCompositeGoalV1,
   matchAgentLocalPlannerGoalV1,
+  type AgentLocalPlannerCompositeRecipeV1,
   type AgentLocalPlannerBuildContextV1,
   type AgentLocalPlannerIntentV1,
 } from './agentLocalPlannerLexicon';
@@ -345,6 +347,111 @@ function journalFacts(journal: readonly AgentJournalEntryV1[], intent: AgentLoca
   return { mutationsUsed, inspectAttempts, ourMutationCommitted };
 }
 
+type LocalPlanDecisionV1 = 'absent' | 'approved' | 'declined';
+
+/**
+ * A local plan proposal reaches this helper only after the shared workspace
+ * has journalled its explicit plan-card decision.  This is deliberately not a
+ * second approval channel: the planner reads the existing receipt-shaped
+ * journal fact and otherwise emits no composite mutation.
+ */
+function localPlanDecision(journal: readonly AgentJournalEntryV1[]): LocalPlanDecisionV1 {
+  for (const entry of journal) {
+    if (
+      entry.kind === 'proposal'
+      && entry.tool === 'none'
+      && entry.summaryCode === 'proposed'
+      && entry.actionId.startsWith('local-planner-t1-')
+    ) {
+      return entry.outcome === 'ok' ? 'approved' : 'declined';
+    }
+  }
+  return 'absent';
+}
+
+function recipeProgress(
+  journal: readonly AgentJournalEntryV1[],
+  recipe: AgentLocalPlannerCompositeRecipeV1,
+): Readonly<{ committedSteps: number; hasVisualEvidenceAfterLastStep: boolean }> {
+  let committedSteps = 0;
+  let lastCommittedIndex = -1;
+  for (let index = 0; index < journal.length; index += 1) {
+    const entry = journal[index];
+    const expected = recipe.steps[committedSteps];
+    if (
+      expected
+      && entry?.kind === 'execution'
+      && entry.outcome === 'ok'
+      && entry.sideEffect === 'mutation'
+      && entry.actionId.startsWith('local-planner-t')
+      && entry.tool === expected.tool
+    ) {
+      committedSteps += 1;
+      lastCommittedIndex = index;
+    }
+  }
+  if (lastCommittedIndex < 0) return freeze({ committedSteps, hasVisualEvidenceAfterLastStep: false });
+  for (let index = lastCommittedIndex + 1; index < journal.length; index += 1) {
+    const entry = journal[index];
+    if (entry?.outcome === 'ok' && entry.sideEffect === 'visual-observation') {
+      return freeze({ committedSteps, hasVisualEvidenceAfterLastStep: true });
+    }
+  }
+  return freeze({ committedSteps, hasVisualEvidenceAfterLastStep: false });
+}
+
+function journalBudgetUse(journal: readonly AgentJournalEntryV1[]): Readonly<{ mutations: number; visuals: number }> {
+  let mutations = 0;
+  let visuals = 0;
+  for (const entry of journal) {
+    if (!entry || entry.outcome === 'skipped') continue;
+    if (entry.sideEffect === 'mutation') mutations += 1;
+    if (entry.sideEffect === 'visual-observation') visuals += 1;
+  }
+  return freeze({ mutations, visuals });
+}
+
+async function planCompositeLocalTurn(
+  input: AgentLocalPlannerInputV1,
+  observation: AgentObservationV1,
+  budget: AgentRunBudgetV1,
+  recipe: AgentLocalPlannerCompositeRecipeV1,
+): Promise<AgentLocalPlannerTurnV1> {
+  const journal = Array.isArray(input.journal) ? input.journal : [];
+  const decision = localPlanDecision(journal);
+  if (input.planArmed === true && input.turn === 1 && journal.length === 0) {
+    return emitTurn(input, observation, 'observe', {
+      kind: 'plan-proposal',
+      steps: recipe.steps.map((step) => ({ tool: step.tool, targetKind: step.targetKind, operation: step.operation })),
+    });
+  }
+  // A declined plan has no standing authority.  Refuse rather than falling
+  // back to a sequence of ordinary calls that would resemble a bypass.
+  if (decision !== 'approved') return refusal('goal-unsafe-for-local-planner');
+  const progress = recipeProgress(journal, recipe);
+  const used = journalBudgetUse(journal);
+  if (progress.committedSteps >= recipe.steps.length) {
+    return progress.hasVisualEvidenceAfterLastStep
+      ? emitTurn(input, observation, 'complete', { kind: 'finish', outcomeCode: 'completed' })
+      : used.visuals >= budget.maxVisualObservations
+        ? emitTurn(input, observation, 'budget-complete', { kind: 'finish', outcomeCode: 'budget-exhausted' })
+        : emitTurn(input, observation, 'verify', { kind: 'visual-check', reasonCode: 'verify-result' });
+  }
+  if (!progress.hasVisualEvidenceAfterLastStep && progress.committedSteps > 0) {
+    if (used.visuals >= budget.maxVisualObservations) {
+      return emitTurn(input, observation, 'budget-complete', { kind: 'finish', outcomeCode: 'budget-exhausted' });
+    }
+    return emitTurn(input, observation, 'verify', { kind: 'visual-check', reasonCode: 'verify-result' });
+  }
+  if (input.turn >= budget.maxTurns || used.mutations >= budget.maxMutations) {
+    return emitTurn(input, observation, 'budget-complete', { kind: 'finish', outcomeCode: 'budget-exhausted' });
+  }
+  const step = recipe.steps[progress.committedSteps]!;
+  return emitTurn(input, observation, 'act', {
+    kind: 'tool-call', tool: step.tool, args: { ...step.args },
+  });
+}
+
 /**
  * Plans exactly one bounded turn: observe → act → verify → complete, refusing
  * with a closed code whenever it cannot proceed safely. Pure and
@@ -364,6 +471,9 @@ export async function planLocalTurn(input: AgentLocalPlannerInputV1): Promise<Ag
     return refusal('observation-unavailable');
   }
   const revision = observation.localBinding.revision;
+
+  const compositeRecipe = matchAgentLocalPlannerCompositeGoalV1(input.goal);
+  if (compositeRecipe) return planCompositeLocalTurn(input, observation, budget, compositeRecipe);
 
   // -- Match the goal against the closed lexicon. Never guess.
   const match = matchAgentLocalPlannerGoalV1(input.goal);
