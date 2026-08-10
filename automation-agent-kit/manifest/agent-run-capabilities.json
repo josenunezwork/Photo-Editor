@@ -4,10 +4,10 @@
   "protocolVersion": "agent-run-v1",
   "profile": "agentic-reasoning-v1",
   "budgets": {
-    "maxTurns": 8,
-    "maxMutations": 4,
-    "maxVisualObservations": 5,
-    "maxJournalEntries": 24
+    "maxTurns": 16,
+    "maxMutations": 8,
+    "maxVisualObservations": 9,
+    "maxJournalEntries": 48
   },
   "protocolToolNames": [
     "gimpshop.get_status",
