@@ -14,6 +14,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+- **Bounded Agent Run core photo effects** — Agent Run can now propose Color Balance, Hue-Saturation, and Levels through fixed registry-derived vectors and maps; procedural seeds and variable-length Curves remain local-only.
+
 ### Added
 
 - **Agent Run continuation** — terminal budget-exhausted and needs-user-input runs can pre-fill an editable goal for a completely new run, alongside a bounded local summary of closed journal codes. Continuing never extends a budget or carries forward a run id, journal, receipt, checkpoint ledger, exact preview, or consent: the new run starts with its full existing budget and requires fresh preview review and consent.
