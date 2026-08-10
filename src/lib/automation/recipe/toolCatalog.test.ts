@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { OP_PRESETS } from '@/engine/ops/presets';
 import { automationCanonicalToolName, AUTOMATION_LLM_TOOL_MANIFEST, AUTOMATION_PHOTO_ACTIONS } from './recipes';
 import { AI_TREATMENT_UNSAFE_PHOTO_ACTION_IDS } from '../project/aiTreatmentPlan';
 import { PROJECT_INTENT_PROVIDER_DTO_SCHEMA } from '../project/projectIntentPlanningSchema';
@@ -176,7 +177,7 @@ describe('automation tool catalog', () => {
     expect(serialized).not.toContain('"anyOf"');
     expect(serialized).not.toContain('"const"');
     expect(serialized).not.toContain('"oneOf"');
-    expect(parameters.properties.lookPresetIds.items.enum).toEqual(['vivid', 'matte-fade', 'sepia']);
+    expect(parameters.properties.lookPresetIds.items.enum).toEqual(OP_PRESETS.map((preset) => preset.id));
     expect(parameters.properties.photoActionIds.items.enum).not.toContain('content-aware-fill');
     expect(parameters.properties.resizeSteps.items.properties.anchor.enum).toContain('center');
     expect(Object.keys(parameters.properties)).toEqual(['lookPresetIds', 'photoActionIds', 'resizeSteps', 'textLayers']);
