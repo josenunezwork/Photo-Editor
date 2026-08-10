@@ -38,7 +38,7 @@ function planView(): AgentRunPlanViewV1 {
   const admission = admitAgentRunPlanV1({
     steps: [
       { targetKind: "none", tool: "gimpshop.inspect_image" },
-      { targetKind: "active-layer", tool: "gimpshop.manage_effect" },
+      { operation: "gaussian-blur", targetKind: "active-layer", tool: "gimpshop.manage_effect" },
     ],
     armed: true,
     alreadyProposed: false,
@@ -73,6 +73,7 @@ describe("PlanReviewCard", () => {
     expect(rows[0]?.getAttribute("data-agent-plan-step-mutates")).toBe("false");
     expect(rows[1]?.getAttribute("data-agent-plan-step-class")).toBe("non-destructive-effects");
     expect(rows[1]?.getAttribute("data-agent-plan-step-mutates")).toBe("true");
+    expect(rows[1]?.textContent).toContain("Gaussian Blur");
   });
 
   it("offers exactly two gestures, and each fires once", () => {

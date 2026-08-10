@@ -12,6 +12,7 @@ import {
 } from './agentOperationPolicy';
 import {
   AGENT_PLAN_CLASS_COPY_V1,
+  AGENT_PLAN_STEP_OPERATIONS_V1,
   AGENT_PLAN_DEFERRABLE_OPERATION_CLASSES_V1,
   AGENT_PLAN_ELIGIBLE_TOOLS_V1,
   AGENT_RUN_PLAN_MAX_AGE_MS,
@@ -20,6 +21,7 @@ import {
   admitAgentRunPlanV1,
   agentPlanDeferrableClassV1,
   agentPlanProposalTargetKindV1,
+  agentPlanProposalOperationV1,
   agentPlanStepMutatesV1,
   agentPlanStepOperationClassV1,
   agentRunPlanBudgetFitV1,
@@ -33,7 +35,10 @@ import {
   type AgentRunPlanScopeV1,
   type AgentRunPlanStateV1,
 } from './agentRunPlan';
+import { AGENT_EFFECT_OPS_V1 } from './agentEffect';
+import { AGENT_SELECTION_OPERATIONS_V1 } from './agentSelection';
 import {
+  AGENT_TOOL_NAMES,
   AGENT_PLAN_MAX_STEPS_V1,
   AGENT_PLAN_MIN_STEPS_V1,
   AGENT_RUN_PROFILE,
@@ -57,9 +62,9 @@ const APPROVED_AT = 100_000;
 const ACTIVE_HANDLE = 'layer-2';
 
 const readStep = { targetKind: 'none', tool: 'gimpshop.inspect_image' } as const;
-const effectStep = { targetKind: 'active-layer', tool: 'gimpshop.manage_effect' } as const;
+const effectStep = { operation: 'gaussian-blur', targetKind: 'active-layer', tool: 'gimpshop.manage_effect' } as const;
 const propertiesStep = { targetKind: 'active-layer', tool: 'gimpshop.set_layer_properties' } as const;
-const documentAdjustmentStep = { targetKind: 'document', tool: 'gimpshop.add_adjustment' } as const;
+const documentAdjustmentStep = { operation: 'exposure', targetKind: 'document', tool: 'gimpshop.add_adjustment' } as const;
 
 const freshBudget: AgentRunPlanBudgetInputV1 = {
   maxTurns: MAX_AGENT_TURNS,
@@ -117,6 +122,12 @@ const readProposal: AgentProposalV1 = {
 };
 
 describe('agent run plan — vocabulary and envelope', () => {
+  it('maps every tool in catalog order to its parser-owned operation vocabulary', () => {
+    expect(Object.keys(AGENT_PLAN_STEP_OPERATIONS_V1)).toEqual([...AGENT_TOOL_NAMES]);
+    expect(AGENT_PLAN_STEP_OPERATIONS_V1['gimpshop.manage_effect']).toBe(AGENT_EFFECT_OPS_V1);
+    expect(AGENT_PLAN_STEP_OPERATIONS_V1['gimpshop.manage_selection']).toBe(AGENT_SELECTION_OPERATIONS_V1);
+    expect(AGENT_PLAN_STEP_OPERATIONS_V1['gimpshop.inspect_image']).toEqual([]);
+  });
   it('keeps the deferrable set to inspection plus the live ADR 0010 allowlistable intersection', () => {
     expect([...AGENT_PLAN_DEFERRABLE_OPERATION_CLASSES_V1]).toEqual([
       'inspect-document',
@@ -227,6 +238,15 @@ describe('agent run plan — closed parse', () => {
       .toEqual({ ok: false, code: 'unknown-target' });
     expect(parseAgentRunPlanStepsV1([{ targetKind: null, tool: 'gimpshop.manage_effect' }, effectStep]))
       .toEqual({ ok: false, code: 'unknown-target' });
+  });
+
+  it('requires, forbids, and validates the operation slot by its tool vocabulary', () => {
+    expect(parseAgentRunPlanStepsV1([readStep, { targetKind: 'active-layer', tool: 'gimpshop.manage_effect' }]))
+      .toEqual({ ok: false, code: 'unknown-operation' });
+    expect(parseAgentRunPlanStepsV1([{ operation: 'gaussian-blur', ...readStep }, effectStep]))
+      .toEqual({ ok: false, code: 'unknown-operation' });
+    expect(parseAgentRunPlanStepsV1([{ operation: 'not-an-effect', targetKind: 'active-layer', tool: 'gimpshop.manage_effect' }, readStep]))
+      .toEqual({ ok: false, code: 'unknown-operation' });
   });
 
   it('agrees with the wire parser on every accept and reject', () => {
@@ -366,7 +386,7 @@ describe('agent run plan — admission', () => {
 
   it('refuses a whole plan for one forbidden step rather than trimming to the permitted prefix', () => {
     const withCanvasResize = admit({
-      steps: [readStep, { targetKind: 'document', tool: 'gimpshop.resize_canvas' }],
+      steps: [readStep, { operation: 'flip-horizontal', targetKind: 'document', tool: 'gimpshop.resize_canvas' }],
     });
     expect(withCanvasResize).toEqual({ ok: false, code: 'plan-step-forbidden' });
     const withClasslessUndo = admit({
@@ -551,6 +571,14 @@ describe('agent run plan — matcher', () => {
     expect(evaluateAgentRunPlanProposalV1(plan, documentTargeted, scope))
       .toMatchObject({ outcome: 'plan-torn-down', teardownCode: 'plan-drift' });
   });
+
+  it('tears down when a tool call changes the approved operation', () => {
+    const state = approvedPlan([readStep, effectStep]);
+    const first = evaluateAgentRunPlanProposalV1(state, readProposal, scope);
+    const wrongOperation = { ...effectProposal, args: { ...effectProposal.args, op: 'vignette' } } as AgentProposalV1;
+    expect(agentPlanProposalOperationV1(wrongOperation)).toBe('vignette');
+    expect(evaluateAgentRunPlanProposalV1(first.state, wrongOperation, scope)).toMatchObject({ outcome: 'plan-torn-down', teardownCode: 'plan-drift' });
+  });
 });
 
 // Reachability, not behaviour: the plan subsystem is only worth anything if an
@@ -590,7 +618,7 @@ describe('agent run plan — reachability from an armed provider turn', () => {
       arguments: JSON.stringify({
         steps: [
           { targetKind: 'none', tool: 'gimpshop_inspect_image' },
-          { targetKind: 'active-layer', tool: 'gimpshop_manage_effect' },
+          { operation: 'gaussian-blur', targetKind: 'active-layer', tool: 'gimpshop_manage_effect' },
         ],
       }),
       call_id: 'provider-call',
