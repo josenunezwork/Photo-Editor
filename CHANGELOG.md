@@ -14,6 +14,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+- **Mounted Agent Run browser coverage** — the primary browser suite now includes a keyless, route-mocked Agent Run project with dedicated local-development endpoints, so reviewed local Agent Run flows can exercise the real editor and compositor without a provider credential.
 - **Keyless Agent Run canary** — the deterministic local planner now supports Plan Mode and has a credential-free canary covering its closed plan, observation, proposal, review, and completed-terminal path. It proves local harness wiring only, not provider availability, image quality, cost, or deployment.
 - **Bounded Agent Run core photo effects** — Agent Run can now propose Color Balance, Hue-Saturation, and Levels through fixed registry-derived vectors and maps; procedural seeds and variable-length Curves remain local-only.
 

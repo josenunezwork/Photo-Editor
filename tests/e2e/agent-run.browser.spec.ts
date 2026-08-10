@@ -356,6 +356,25 @@ async function activeAgentLayerHandle(page: Page): Promise<string> {
   });
 }
 
+async function agentRunDocumentFacts(page: Page): Promise<{
+  activeLayerHasMask: boolean;
+  adjustmentLayerCount: number;
+  effectTypes: string[];
+  selectionActive: boolean;
+}> {
+  return page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    const document = editor.useEditorStore.getState().document;
+    const active = document?.layers.find((layer) => layer.id === document.activeLayerId);
+    return {
+      activeLayerHasMask: active?.hasMask === true,
+      adjustmentLayerCount: document?.layers.filter((layer) => layer.type === "adjustment").length ?? 0,
+      effectTypes: document?.layers.flatMap((layer) => layer.effects.map((effect) => effect.type)) ?? [],
+      selectionActive: document?.selection !== null && document?.selection !== undefined,
+    };
+  });
+}
+
 function reviewedProcedureJson(
   steps: readonly Record<string, unknown>[],
 ): string {
@@ -4611,5 +4630,109 @@ test("stores a terminal run in history, drafts Use as New Goal without starting 
   );
   await expect(storedRuns).toHaveCount(0);
   expect(requestCount()).toBe(2);
+  browserErrors.assertClean();
+});
+
+// Product finding (IMP22-F): the parser accepts this exact Color Range
+// proposal, but the mounted companion response is rejected before a review
+// card renders. Keep this browser regression visible until the agent runtime
+// owner repairs the response-admission path.
+test("runs Color Range, selection mask, and an adjustment through three reviewed browser checkpoints", async ({ page }) => {
+  const browserErrors = collectBrowserErrors(page);
+  expect(parseAgentProposalV1({
+    args: { operation: "color-range", reference: "foreground", threshold: 24 },
+    kind: "tool-call",
+    tool: "gimpshop.manage_selection",
+  })).not.toBeNull();
+  const requestCount = await installReadyCompanion(page, (turn) => {
+    if (turn === 1) return {
+      args: { operation: "color-range", reference: "foreground", threshold: 24 },
+      kind: "tool-call",
+      tool: "gimpshop.manage_selection",
+    };
+    if (turn === 2) return {
+      args: { operation: "add-mask-from-selection" },
+      kind: "tool-call",
+      tool: "gimpshop.manage_layer_mask",
+    };
+    if (turn === 3) return {
+      args: { action: "add", op: "brightness-contrast", params: { contrast: 0.2 }, target: "document" },
+      kind: "tool-call",
+      tool: "gimpshop.add_adjustment",
+    };
+    return { kind: "visual-check", reasonCode: "verify-result" };
+  });
+  await openAgentRun(page, "Color Range mask adjustment proof");
+  const workspace = page.getByRole("region", { exact: true, name: "Interactive Agent Run" });
+  const consent = workspace.getByRole("checkbox", { name: AGENT_CONSENT });
+
+  await workspace.getByRole("textbox", { name: "Agent Run goal" }).fill(
+    "Use Color Range with the foreground color, add a mask from the selection, then add brightness contrast with contrast 0.2.",
+  );
+  await workspace.getByRole("button", { name: "Prepare Exact Preview" }).click();
+  await consent.check();
+  await acknowledgeInitialAgentEdit(workspace);
+  await primaryAgentAction(workspace).click();
+  await approvePendingAgentProposal(page, workspace);
+  await expect.poll(() => agentRunDocumentFacts(page)).toMatchObject({ selectionActive: true });
+
+  await consent.check();
+  await reviewAndApproveAgentProposal(page, workspace);
+  await expect.poll(() => agentRunDocumentFacts(page)).toMatchObject({ activeLayerHasMask: true });
+
+  await consent.check();
+  await reviewAndApproveAgentProposal(page, workspace);
+  await expect.poll(() => agentRunDocumentFacts(page)).toMatchObject({ effectTypes: expect.arrayContaining(["brightness-contrast"]) });
+  await expect(workspace.getByRole("img", { name: "Exact reviewed Agent Run preview" })).toBeVisible();
+  await expect(workspace.getByRole("list", { name: "Full bounded Agent Run journal" })).toContainText("manage_selection");
+  await expect(workspace.getByRole("list", { name: "Full bounded Agent Run journal" })).toContainText("manage_layer_mask");
+  await expect(workspace.getByRole("list", { name: "Full bounded Agent Run journal" })).toContainText("add_adjustment");
+  expect(requestCount()).toBe(3);
+  browserErrors.assertClean();
+});
+
+test("authors an adjustment layer, applies clarity-pop, and renders a closed refusal", async ({ page }) => {
+  const browserErrors = collectBrowserErrors(page);
+  let targetHandle = "";
+  const requestCount = await installReadyCompanion(page, (turn) => {
+    if (turn === 1) return {
+      args: { action: "add-adjustment-layer", op: "brightness-contrast" },
+      kind: "tool-call",
+      tool: "gimpshop.manage_layer_stack",
+    };
+    if (turn === 2) return {
+      args: { layer: targetHandle, presetId: "clarity-pop" },
+      kind: "tool-call",
+      tool: "gimpshop.apply_portable_look",
+    };
+    return { kind: "capability-gap", reasonCode: "unsupported-command" };
+  });
+  await openAgentRun(page, "Adjustment layer and clarity proof", true);
+  targetHandle = await activeAgentLayerHandle(page);
+  const workspace = page.getByRole("region", { exact: true, name: "Interactive Agent Run" });
+  const consent = workspace.getByRole("checkbox", { name: AGENT_CONSENT });
+  const before = await agentRunDocumentFacts(page);
+
+  await workspace.getByRole("textbox", { name: "Agent Run goal" }).fill(
+    "Add a brightness contrast adjustment layer, then apply the clarity pop look to the active layer.",
+  );
+  await workspace.getByRole("button", { name: "Prepare Exact Preview" }).click();
+  await consent.check();
+  await acknowledgeInitialAgentEdit(workspace);
+  await primaryAgentAction(workspace).click();
+  await approvePendingAgentProposal(page, workspace);
+  await expect.poll(() => agentRunDocumentFacts(page)).toMatchObject({ adjustmentLayerCount: before.adjustmentLayerCount + 1 });
+  await expect(page.getByRole("treegrid", { name: "Layers" })).toContainText("Brightness-Contrast");
+
+  await consent.check();
+  await reviewAndApproveAgentProposal(page, workspace);
+  await expect.poll(() => agentRunDocumentFacts(page)).toMatchObject({ effectTypes: expect.arrayContaining(["clarity", "vibrance"]) });
+  await expect(workspace.getByRole("img", { name: "Exact reviewed Agent Run preview" })).toBeVisible();
+
+  await consent.check();
+  await reviewAndApproveAgentProposal(page, workspace);
+  await expect(workspace).toContainText(/could not safely complete|unsupported/i);
+  await expect(workspace.getByRole("list", { name: "Full bounded Agent Run journal" })).toContainText("unsupported-command");
+  expect(requestCount()).toBe(3);
   browserErrors.assertClean();
 });
