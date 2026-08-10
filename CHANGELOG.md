@@ -14,6 +14,12 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+- **Agent Run continuation context** — a new continuation segment now receives a bounded, code-only digest of successful prior-segment edits and its final observed revision. The first turn still begins from a fresh exact observation, with its own unchanged budget and fresh consent; no prior parameters, handles, narration, preview, or authority carry forward.
+- **Mounted Agent Run browser coverage** — the dedicated keyless Agent Run browser suite (`npm run test:e2e:agent-run`) now covers Color Range → selection mask → adjustment, adjustment-layer authoring, widened portable looks, and closed refusals, so reviewed local Agent Run flows exercise the real editor and compositor without a provider credential.
+- **Agent document geometry** — Agent Run can now make one explicitly requested whole-document horizontal or vertical flip, or 90° clockwise/counterclockwise rotation, through native reversible history and a fresh visual review. Lossy Image Size resampling remains a local human choice.
+- **Agent selection from layer geometry** — Agent Run can derive a selection from the observed active layer’s bounds or text outline, then replace, add, subtract, or intersect it through the same reviewed local selection path. It cannot name a layer, author coordinates, or draw a path.
+- **Agent Run layer anchor snaps** — Agent Run can now snap the active unlocked raster layer to any closed non-center canvas or existing-selection anchor, including bottom-right. The proposal accepts no coordinates or offsets, and every mutation keeps the ordinary exact review and Undo path.
+
 - **Keyless Agent Run canary** — the deterministic local planner now supports Plan Mode and has a credential-free canary covering its closed plan, observation, proposal, review, and completed-terminal path. It proves local harness wiring only, not provider availability, image quality, cost, or deployment.
 - **Bounded Agent Run core photo effects** — Agent Run can now propose Color Balance, Hue-Saturation, and Levels through fixed registry-derived vectors and maps; procedural seeds and variable-length Curves remain local-only.
 

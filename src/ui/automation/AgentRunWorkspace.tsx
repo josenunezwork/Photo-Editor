@@ -95,6 +95,7 @@ import {
 } from "@/lib/automation/agent/agentRunProtocol";
 import {
   agentRunContinuationOutcomeFromStatusV1,
+  agentRunContinuationContextFromSeedV1,
   buildAgentRunContinuationSeedV1,
   type AgentRunContinuationSeedV1,
 } from "@/lib/automation/agent/agentRunContinuation";
@@ -2033,6 +2034,13 @@ export function AgentRunWorkspace({
     }
     const runGoal = continuingRun ? runGoalRef.current : goal.trim();
     if (!runGoal) return;
+    // ADR 0020: a continuation supplies closed prior-segment context to the
+    // first fresh observation only. It is neither a budget debit nor a waiver
+    // of the new run's initial exact preview and consent.
+    const continuationContext =
+      !continuingRun && continuationSeed
+        ? agentRunContinuationContextFromSeedV1(continuationSeed)
+        : null;
     const resumingHydrated =
       !continuingRun &&
       hydratedCheckpointRef.current !== null &&
@@ -2136,6 +2144,7 @@ export function AgentRunWorkspace({
         journalRef.current = [];
         cumulativeRawJournalRef.current = [];
         persistedCheckpointJournalRef.current = [];
+        setContinuationSeed(null);
       }
       readResultsRef.current = Object.freeze([]);
       checkpointDiffResultsRef.current = Object.freeze([]);
@@ -2467,6 +2476,9 @@ export function AgentRunWorkspace({
             observation,
             readResults: readResultsRef.current,
             checkpointDiffResults: checkpointDiffResultsRef.current,
+            ...(turn === 1 && continuationContext
+              ? { continuation: continuationContext }
+              : {}),
             runId: runIdRef.current,
             turn,
             version: AGENT_RUN_PROTOCOL_VERSION,
@@ -3488,6 +3500,7 @@ export function AgentRunWorkspace({
     addTimeline,
     commitDeferredResults,
     companionState,
+    continuationSeed,
     consented,
     detachRunAuthority,
     effectiveRunSource,

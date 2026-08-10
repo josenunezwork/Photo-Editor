@@ -29,6 +29,10 @@ export default defineConfig({
         viewport: { width: 1280, height: 900 },
       },
     },
+    // Agent Run browser specs deliberately live under the dedicated
+    // playwright.agent.config.ts (npm run test:e2e:agent-run): they need the
+    // development-only local-AI endpoints, WebGL launch flags, and a serial
+    // port-4193 server the ordinary projects must never gain.
   ],
   reporter: process.env.CI
     ? [['line'], ['html', { open: 'never', outputFolder: 'playwright-report' }]]

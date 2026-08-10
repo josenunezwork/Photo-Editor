@@ -79,6 +79,8 @@ export type AgentJournalKindV1 = 'observation' | 'tool-call' | 'proposal' | 'exe
 export type AgentJournalOutcomeV1 = 'ok' | 'rejected' | 'failed' | 'skipped';
 export type AgentSideEffectV1 = 'none' | 'visual-observation' | 'mutation' | 'local-region-review';
 export interface AgentJournalEntryV1 { turn: number; actionId: string; kind: AgentJournalKindV1; tool: string; outcome: AgentJournalOutcomeV1; sideEffect: AgentSideEffectV1; revisionBefore: number; revisionAfter: number; summaryCode: string; errorCode: string | null; }
+/** ADR 0020's closed prior-segment context. It informs turn one but grants nothing. */
+export interface AgentRunContinuationContextV1 { readonly version: 'agent-run-continuation-v2'; readonly finalRevision: number | null; readonly mutations: readonly Readonly<{ readonly tool: AgentToolNameV1; readonly summaryCode: AgentJournalSummaryCodeV1; readonly outcome: 'ok' }>[]; }
 /** A prior local numerical read, safe to disclose back to the provider. */
 export interface AgentReadResultV1 {
   readonly actionId: string;
@@ -96,7 +98,7 @@ export interface AgentCheckpointDiffReceiptV1 { readonly actionId: string; reado
  * every edit against the reviewed goal, never against this text.
  */
 export interface AgentOperatorFeedbackV1 { readonly text: string; readonly consentAcknowledged: true; }
-export interface AgentTurnRequestV1 { version: typeof AGENT_RUN_PROTOCOL_VERSION; runId: string; turn: number; goal: string; budget: AgentRunBudgetV1; observation: AgentObservationV1; journal: readonly AgentJournalEntryV1[]; /** Latest first, capped local inspection receipts. */ readResults: readonly AgentReadResultV1[]; /** Latest first, local-only numerical checkpoint receipts. */ checkpointDiffResults?: readonly AgentCheckpointDiffReceiptV1[]; /** Optional consented mid-run steering text; never stored in receipts. */ operatorFeedback?: AgentOperatorFeedbackV1; allowRemoteContent: true; }
+export interface AgentTurnRequestV1 { version: typeof AGENT_RUN_PROTOCOL_VERSION; runId: string; turn: number; goal: string; budget: AgentRunBudgetV1; observation: AgentObservationV1; journal: readonly AgentJournalEntryV1[]; /** Latest first, capped local inspection receipts. */ readResults: readonly AgentReadResultV1[]; /** Latest first, local-only numerical checkpoint receipts. */ checkpointDiffResults?: readonly AgentCheckpointDiffReceiptV1[]; /** ADR 0020 closed context for a new continuation segment's first observation only. */ continuation?: AgentRunContinuationContextV1; /** Optional consented mid-run steering text; never stored in receipts. */ operatorFeedback?: AgentOperatorFeedbackV1; allowRemoteContent: true; }
 
 /**
  * ADR 0013 plan-mode bounds and step vocabulary.
@@ -140,6 +142,7 @@ const GOAL_FORBIDDEN = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u00
 export const AGENT_RUN_ID_PATTERN = ID;
 export const AGENT_RUN_STATUS_CODE_PATTERN = CODE;
 const JOURNAL_SUMMARY_CODES = ['observed', 'proposed', 'executed', 'validated', 'review-required', 'no-safe-action'] as const;
+export type AgentJournalSummaryCodeV1 = typeof JOURNAL_SUMMARY_CODES[number];
 const JOURNAL_ERROR_CODES = ['invalid-observation', 'budget-exhausted', 'validation-failed', 'execution-failed', 'capability-gap'] as const;
 const encoder = new TextEncoder();
 // Capture only reflection primordials. Do not depend on mutable Array.prototype
@@ -396,6 +399,19 @@ function parseJournal(value: unknown): readonly AgentJournalEntryV1[] | null {
   for (let index = 0; index < value.length; index++) { const r = exact(value[index], ['turn','actionId','kind','tool','outcome','sideEffect','revisionBefore','revisionAfter','summaryCode','errorCode']); if (!r) return null; const turn = int(r.turn, 1, MAX_AGENT_TURNS), actionId = id(r.actionId), kind = enumValue(r.kind, ['observation','tool-call','proposal','execution','validation'] as const), tool = enumValue(r.tool, ['none', ...AGENT_TOOL_NAMES] as const), outcome = enumValue(r.outcome, ['ok','rejected','failed','skipped'] as const), sideEffect = enumValue(r.sideEffect, ['none','visual-observation','mutation','local-region-review'] as const), revisionBefore = int(r.revisionBefore, 0, 2 ** 31 - 1), revisionAfter = int(r.revisionAfter, 0, 2 ** 31 - 1), summaryCode = enumValue(r.summaryCode, JOURNAL_SUMMARY_CODES), errorCode = r.errorCode === null ? null : enumValue(r.errorCode, JOURNAL_ERROR_CODES); if (turn === null || !actionId || !kind || !tool || !outcome || !sideEffect || revisionBefore === null || revisionAfter === null || !summaryCode || errorCode === null && r.errorCode !== null) return null; if (index > 0 && parsed[index - 1]!.turn > turn) return null; for (let prior = 0; prior < parsed.length; prior += 1) if (parsed[prior]!.actionId === actionId) return null; appendArrayItem(parsed, freeze({ turn, actionId, kind, tool, outcome, sideEffect, revisionBefore, revisionAfter, summaryCode, errorCode })); }
   return freeze(parsed);
 }
+function parseAgentRunContinuationContextV1(value: unknown): AgentRunContinuationContextV1 | null {
+  const record = exact(value, ['version', 'finalRevision', 'mutations']);
+  if (!record || record.version !== 'agent-run-continuation-v2' || !(record.finalRevision === null || int(record.finalRevision, 0, 2 ** 31 - 1) !== null) || !denseDataArray(record.mutations, MAX_AGENT_MUTATIONS)) return null;
+  const mutations: AgentRunContinuationContextV1['mutations'][number][] = [];
+  for (let index = 0; index < record.mutations.length; index += 1) {
+    const entry = exact(record.mutations[index], ['tool', 'summaryCode', 'outcome']);
+    const tool = entry ? enumValue(entry.tool, AGENT_TOOL_NAMES) : null;
+    const summaryCode = entry ? enumValue(entry.summaryCode, JOURNAL_SUMMARY_CODES) : null;
+    if (!entry || !tool || !summaryCode || entry.outcome !== 'ok') return null;
+    appendArrayItem(mutations, freeze({ tool, summaryCode, outcome: 'ok' as const }));
+  }
+  return freeze({ version: 'agent-run-continuation-v2', finalRevision: record.finalRevision as number | null, mutations: freeze(mutations) });
+}
 function plainArgs(value: unknown, depth = 0): unknown | null {
   if (value === null || typeof value === 'boolean') return value;
   if (typeof value === 'number') return Number.isFinite(value) ? value : null;
@@ -585,13 +601,15 @@ export function parseAgentTurnRequestV1(value: unknown, allowPreview = false): A
   const candidate = ownRecord(value);
   if (!candidate) return null;
   const required = ['version','runId','turn','goal','budget','observation','journal','allowRemoteContent'];
-  const allowed = ['version','runId','turn','goal','budget','observation','journal','allowRemoteContent','readResults','checkpointDiffResults','operatorFeedback'];
+  const allowed = ['version','runId','turn','goal','budget','observation','journal','allowRemoteContent','readResults','checkpointDiffResults','continuation','operatorFeedback'];
   if (!hasRequiredAndOnlyKeys(candidate, required, allowed)) return null;
   const r = candidate; if (r.version !== AGENT_RUN_PROTOCOL_VERSION || r.allowRemoteContent !== true) return null;
   const runId = id(r.runId), turn = int(r.turn, 1, MAX_AGENT_TURNS), goal = safeGoalText(r.goal, 1, 2000), budget = parseAgentRunBudgetV1(r.budget), observation = parseAgentObservationV1(r.observation, allowPreview), journal = parseJournal(r.journal), readResults = parseReadResults(r.readResults), checkpointDiffResults = parseCheckpointDiffResults(r.checkpointDiffResults);
+  const continuation = r.continuation === undefined ? undefined : parseAgentRunContinuationContextV1(r.continuation);
   const operatorFeedback = r.operatorFeedback === undefined ? undefined : parseAgentOperatorFeedbackV1(r.operatorFeedback);
+  if (r.continuation !== undefined && !continuation) return null;
   if (r.operatorFeedback !== undefined && !operatorFeedback) return null;
-  if (!runId || turn === null || !goal || !/[^\s]/u.test(goal) || !budget || !observation || !journal || !readResults || !checkpointDiffResults || turn > budget.maxTurns) return null;
+  if (!runId || turn === null || !goal || !/[^\s]/u.test(goal) || !budget || !observation || !journal || !readResults || !checkpointDiffResults || turn > budget.maxTurns || (continuation !== undefined && (turn !== 1 || journal.length !== 0))) return null;
   let mutations = 0;
   let visuals = 0;
   for (let index = 0; index < journal.length; index += 1) {
@@ -600,7 +618,7 @@ export function parseAgentTurnRequestV1(value: unknown, allowPreview = false): A
     if (entry.sideEffect === 'mutation' && entry.outcome !== 'skipped') mutations += 1;
     if (entry.sideEffect === 'visual-observation' && entry.outcome === 'ok') visuals += 1;
   }
-  return mutations > budget.maxMutations || visuals > budget.maxVisualObservations ? null : freeze({ version: AGENT_RUN_PROTOCOL_VERSION, runId, turn, goal, budget, observation, journal, readResults, checkpointDiffResults, ...(operatorFeedback ? { operatorFeedback } : {}), allowRemoteContent: true });
+  return mutations > budget.maxMutations || visuals > budget.maxVisualObservations ? null : freeze({ version: AGENT_RUN_PROTOCOL_VERSION, runId, turn, goal, budget, observation, journal, readResults, checkpointDiffResults, ...(continuation ? { continuation } : {}), ...(operatorFeedback ? { operatorFeedback } : {}), allowRemoteContent: true });
 }
 export function parseAgentTurnResponseV1(value: unknown, localDocumentId?: string, bounds?: { width: number; height: number }): AgentTurnResponseV1 | null {
   const r = ownRecord(value); if (!r || !hasRequiredAndOnlyKeys(r, ['version','runId','turn','model','profile','proposal','actionId','actionDigest','basedOnObservationDigest'], ['version','runId','turn','model','profile','proposal','actionId','actionDigest','basedOnObservationDigest','intent','expectation','reviewProposalV2']) || r.version !== AGENT_RUN_PROTOCOL_VERSION || r.profile !== AGENT_RUN_PROFILE) return null;

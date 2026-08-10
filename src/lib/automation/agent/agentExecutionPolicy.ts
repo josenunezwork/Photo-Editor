@@ -870,6 +870,14 @@ function goalExplicitlyAllowsResize(goal: unknown, action: AgentResizeCanvasV1, 
   return !selectionObserved || /\bclear\s+(?:the\s+)?selection\b/u.test(normalized);
 }
 
+function goalExplicitlyAllowsDocumentGeometry(goal: unknown, operation: string): boolean {
+  const normalized = normalizedPositiveGoal(goal);
+  const phrase = operation.replace(/-/gu, ' ').replace('cw', 'clockwise').replace('ccw', 'counterclockwise');
+  if (!normalized || !hasDirectCommandClause(normalized, ['flip', 'rotate'])) return false;
+  if (operation.startsWith('flip-')) return new RegExp(`\\b(?:flip|mirror)\\b[^.!?]{0,48}\\b${operation.endsWith('horizontal') ? 'horizontal' : 'vertical'}\\b`, 'u').test(normalized);
+  return new RegExp(`\\brotate\\b[^.!?]{0,48}\\b90\\b[^.!?]{0,48}\\b${phrase.endsWith('clockwise') ? 'clockwise' : 'counterclockwise'}\\b`, 'u').test(normalized);
+}
+
 function goalExplicitlyAllowsPortableLook(goal: unknown, action: AgentApplyPortableLookV1, activeLayerHandle: string | null | undefined, status: AutomationEditorStatus): boolean {
   const normalized = normalizedPositiveGoal(goal);
   const label = action.presetId.replace(/-/gu, ' ');
@@ -1162,12 +1170,21 @@ function goalExplicitlyAllowsSelection(goal: unknown, selection: AgentManageSele
     'select-all': ['select'], clear: ['clear', 'deselect'], invert: ['invert'], feather: ['feather'], grow: ['grow'], shrink: ['shrink'], border: ['border'],
     'load-saved-selection': ['load', 'restore'],
     'color-range': ['select', 'color range'],
+    'selection-from-geometry': ['select', 'add', 'subtract', 'intersect'],
   };
   if (!hasDirectCommandClause(normalized, verbs[selection.operation])) return false;
   if (selection.operation === 'color-range') {
     const source = selection.reference === 'last-picked' ? 'last picked' : selection.reference ?? '';
     return new RegExp(`\\b(?:color|colour)\\s+range\\b${SELECTION_CLAUSE_WINDOW}\\b${phrasePattern(source)}\\b`, 'u').test(normalized)
       && new RegExp(`\\b${numericLiteralPattern(selection.threshold ?? -1) ?? '-1'}\\b`, 'u').test(normalized);
+  }
+  if (selection.operation === 'selection-from-geometry') {
+    const source = selection.source === 'layer-bounds' ? 'layer bounds' : 'text';
+    const combine = selection.combine ?? 'replace';
+    const sourceClause = new RegExp(`\\b(?:${phrasePattern(source)}|${selection.source === 'text-outline' ? 'text outline' : 'bounds of (?:the )?(?:active|selected|current) layer'})\\b`, 'u');
+    if (!sourceClause.test(normalized)) return false;
+    if (combine === 'replace') return /\b(?:select|make)\b/u.test(normalized);
+    return new RegExp(`\\b${phrasePattern(combine)}\\b`, 'u').test(normalized);
   }
   // The person must name the slot. The model never discovers which slots hold
   // anything — it can only repeat an ordinal the goal already contains — and an
@@ -1327,7 +1344,7 @@ export function classifyAgentExecutionCall(value: unknown, options: AgentExecuti
     // Loading a parked selection needs no live selection to refine; every other
     // refinement operates on one.
     if (selection.operation === 'color-range' && selection.reference === 'last-picked' && !useEditorStore.getState().lastPickedColor) return result('capability-gap', 'selection_target_unavailable', call);
-    if (selection.operation !== 'select-all' && selection.operation !== 'clear' && selection.operation !== 'color-range'
+    if (selection.operation !== 'select-all' && selection.operation !== 'clear' && selection.operation !== 'color-range' && selection.operation !== 'selection-from-geometry'
       && selection.operation !== 'load-saved-selection' && !options.status.selection?.active) {
       return result('capability-gap', 'selection_target_unavailable', call);
     }
@@ -1441,7 +1458,9 @@ export function classifyAgentExecutionCall(value: unknown, options: AgentExecuti
     if (!action) return result('rejected', 'malformed_call', call);
     const fence = checkDocumentFence(options, call);
     if (fence) return fence;
-    return goalExplicitlyAllowsResize(options.goal, action, options.status.selection !== null)
+    return ('operation' in action
+      ? goalExplicitlyAllowsDocumentGeometry(options.goal, action.operation)
+      : goalExplicitlyAllowsResize(options.goal, action, options.status.selection !== null))
       ? result('reversible-recipe-auto-executable', 'allowed_recipe_action', call)
       : result('rejected', 'recipe_action_goal_unproven', call);
   }

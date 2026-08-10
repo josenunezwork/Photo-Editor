@@ -13,7 +13,7 @@ import { parseAgentColorRangeSelectionV1, type AgentColorRangeReferenceV1 } from
  * repeat one the human made and then named in the run goal.
  */
 export const AGENT_SELECTION_OPERATIONS_V1 = [
-  'select-all', 'clear', 'invert', 'feather', 'grow', 'shrink', 'border', 'load-saved-selection', 'color-range',
+  'select-all', 'clear', 'invert', 'feather', 'grow', 'shrink', 'border', 'load-saved-selection', 'color-range', 'selection-from-geometry',
 ] as const;
 
 export type AgentSelectionOperationV1 = typeof AGENT_SELECTION_OPERATIONS_V1[number];
@@ -26,6 +26,9 @@ export const AGENT_SELECTION_COMBINE_MODES_V1 = [
   'replace', 'add', 'subtract', 'intersect',
 ] as const satisfies readonly SelectionCombineMode[];
 export type AgentSelectionCombineModeV1 = typeof AGENT_SELECTION_COMBINE_MODES_V1[number];
+/** Closed editor-owned geometry; the provider never names a layer or coordinates. */
+export const AGENT_SELECTION_GEOMETRY_SOURCES_V1 = ['layer-bounds', 'text-outline'] as const;
+export type AgentSelectionGeometrySourceV1 = typeof AGENT_SELECTION_GEOMETRY_SOURCES_V1[number];
 
 export interface AgentSelectionDocumentBindingV1 {
   readonly documentId: string;
@@ -47,12 +50,15 @@ export interface AgentManageSelectionV1 {
   readonly feather?: number;
   readonly criterion?: SelectCriterion;
   readonly combine?: AgentSelectionCombineModeV1;
+  /** `selection-from-geometry` only. */
+  readonly source?: AgentSelectionGeometrySourceV1;
 }
 
 const own = Object.prototype.hasOwnProperty;
 const radiusOperations = new Set<AgentSelectionOperationV1>(['feather', 'grow', 'shrink', 'border']);
 const operations = new Set<string>(AGENT_SELECTION_OPERATIONS_V1);
 const combineModes = new Set<string>(AGENT_SELECTION_COMBINE_MODES_V1);
+const geometrySources = new Set<string>(AGENT_SELECTION_GEOMETRY_SOURCES_V1);
 type UnknownRecord = Record<string, unknown>;
 
 function exactRecord(source: unknown, allowed: readonly string[], min: number, max: number): UnknownRecord | null {
@@ -76,7 +82,10 @@ function data(source: UnknownRecord, key: string): unknown {
 /** Parses only own enumerable data properties, never getters or inherited input. */
 export function parseAgentManageSelectionV1(source: unknown): AgentManageSelectionV1 | null {
   try {
-    const candidate = exactRecord(source, ['operation', 'radius', 'slot', 'invert', 'mode', 'reference', 'threshold', 'feather', 'criterion', 'combine'], 1, 5);
+    // Max keys must admit the parser's own canonical color-range output
+    // (operation + reference + threshold + feather + criterion + combine = 6):
+    // the companion wire carries the canonical form and admission re-parses it.
+    const candidate = exactRecord(source, ['operation', 'radius', 'slot', 'invert', 'mode', 'reference', 'threshold', 'feather', 'criterion', 'combine', 'source'], 1, 6);
     if (!candidate) return null;
     const rawOperation = data(candidate, 'operation');
     if (typeof rawOperation !== 'string' || !operations.has(rawOperation)) return null;
@@ -85,12 +94,20 @@ export function parseAgentManageSelectionV1(source: unknown): AgentManageSelecti
     const rawSlot = data(candidate, 'slot');
     const rawInvert = data(candidate, 'invert');
     const rawMode = data(candidate, 'mode');
+    const rawSource = data(candidate, 'source');
     if (operation === 'color-range') {
-      if (rawRadius !== undefined || rawSlot !== undefined || rawInvert !== undefined || rawMode !== undefined) return null;
+      if (rawRadius !== undefined || rawSlot !== undefined || rawInvert !== undefined || rawMode !== undefined || rawSource !== undefined) return null;
       const parsed = parseAgentColorRangeSelectionV1(Object.assign(Object.create(null), {
         reference: data(candidate, 'reference'), threshold: data(candidate, 'threshold'), feather: data(candidate, 'feather'), criterion: data(candidate, 'criterion'), combine: data(candidate, 'combine'),
       }));
       return parsed ? Object.freeze(Object.assign(Object.create(null), { operation, ...parsed })) : null;
+    }
+    if (operation === 'selection-from-geometry') {
+      if (rawRadius !== undefined || rawSlot !== undefined || rawInvert !== undefined || rawMode !== undefined
+        || data(candidate, 'reference') !== undefined || data(candidate, 'threshold') !== undefined || data(candidate, 'feather') !== undefined || data(candidate, 'criterion') !== undefined) return null;
+      if (typeof rawSource !== 'string' || !geometrySources.has(rawSource)) return null;
+      if (data(candidate, 'combine') !== undefined && (typeof data(candidate, 'combine') !== 'string' || !combineModes.has(data(candidate, 'combine') as string))) return null;
+      return Object.freeze(Object.assign(Object.create(null), { operation, source: rawSource as AgentSelectionGeometrySourceV1, ...(data(candidate, 'combine') === undefined ? {} : { combine: data(candidate, 'combine') as AgentSelectionCombineModeV1 }) }));
     }
     if (operation === 'load-saved-selection') {
       // Ordinal only. The slot the model may name is the slot the person named
@@ -107,7 +124,7 @@ export function parseAgentManageSelectionV1(source: unknown): AgentManageSelecti
         ...(rawMode === undefined ? {} : { mode: rawMode as AgentSelectionCombineModeV1 }),
       }));
     }
-    if (rawSlot !== undefined || rawInvert !== undefined || rawMode !== undefined) return null;
+    if (rawSlot !== undefined || rawInvert !== undefined || rawMode !== undefined || rawSource !== undefined || data(candidate, 'combine') !== undefined || data(candidate, 'reference') !== undefined || data(candidate, 'threshold') !== undefined || data(candidate, 'feather') !== undefined || data(candidate, 'criterion') !== undefined) return null;
     if (radiusOperations.has(operation)) {
       // The browser Selection implementation is deliberately CPU-only today;
       // this keeps even accepted requests within a Photoshop-useful, bounded

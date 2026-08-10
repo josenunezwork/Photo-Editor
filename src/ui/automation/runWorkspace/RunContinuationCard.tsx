@@ -14,21 +14,47 @@ const SUMMARY_COPY: Readonly<Record<string, string>> = Object.freeze({
   "capability-gap": "capability gaps",
 });
 
+const MUTATION_COPY: Readonly<Record<string, string>> = Object.freeze({
+  "gimpshop.add_adjustment": "adjustment",
+  "gimpshop.add_text_layer": "text layer",
+  "gimpshop.apply_portable_look": "look",
+  "gimpshop.apply_recipe": "photo action",
+  "gimpshop.manage_effect": "effect",
+  "gimpshop.manage_layer_mask": "mask",
+  "gimpshop.manage_layer_stack": "layer stack",
+  "gimpshop.manage_selection": "selection",
+  "gimpshop.resize_canvas": "canvas resize",
+  "gimpshop.revert_last_agent_change": "agent change revert",
+  "gimpshop.set_layer_properties": "layer properties",
+  "gimpshop.transform_layer": "layer transform",
+  "gimpshop.transform_raster_layer": "raster flip",
+});
+
+function mutationDigestCopy(seed: AgentRunContinuationSeedV1): string | null {
+  if (seed.mutationDigest.length === 0) return null;
+  const edits = seed.mutationDigest.map((entry) => MUTATION_COPY[entry.tool] ?? "edit");
+  return `Previous segment: ${edits.length} ${edits.length === 1 ? "edit" : "edits"} — ${edits.join(", ")}.`;
+}
+
 export function RunContinuationSummary({ seed }: { readonly seed: AgentRunContinuationSeedV1 }) {
   const entries = [...seed.summaryCodes, ...seed.errorCodes];
+  const digest = mutationDigestCopy(seed);
   return (
-    <ul className="mt-1 flex flex-wrap gap-1" data-testid="agent-run-continuation-summary">
-      {entries.map((entry) => (
-        <li className="rounded border border-border px-1.5 py-0.5 text-[10px] text-secondary" key={entry.code}>
-          {entry.count} {SUMMARY_COPY[entry.code]}
-        </li>
-      ))}
-      {seed.mutationCount > 0 ? (
-        <li className="rounded border border-border px-1.5 py-0.5 text-[10px] text-secondary">
-          {seed.mutationCount} local {seed.mutationCount === 1 ? "edit remains in History" : "edits remain in History"}
-        </li>
-      ) : null}
-    </ul>
+    <div className="mt-1">
+      {digest ? <p className="text-[10px] leading-4 text-secondary" data-testid="agent-run-continuation-digest">{digest}</p> : null}
+      <ul className="flex flex-wrap gap-1" data-testid="agent-run-continuation-summary">
+        {entries.map((entry) => (
+          <li className="rounded border border-border px-1.5 py-0.5 text-[10px] text-secondary" key={entry.code}>
+            {entry.count} {SUMMARY_COPY[entry.code]}
+          </li>
+        ))}
+        {seed.mutationCount > 0 ? (
+          <li className="rounded border border-border px-1.5 py-0.5 text-[10px] text-secondary">
+            {seed.mutationCount} local {seed.mutationCount === 1 ? "edit remains in History" : "edits remain in History"}
+          </li>
+        ) : null}
+      </ul>
+    </div>
   );
 }
 
