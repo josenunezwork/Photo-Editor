@@ -203,7 +203,10 @@ import { automationTransientBranchActive } from "@/ui/canvas/transientDocumentLi
 import type { ReviewedProcedureExecutionLease } from "./ReviewedProcedureWorkspace";
 import { RunHistoryDisclosure } from "./runWorkspace/RunHistoryDisclosure";
 import { RunReceiptTail } from "./runWorkspace/RunReceiptTail";
-import { expectationSummaryLine } from "./runWorkspace/OutcomeVerdictBadge";
+import {
+  OutcomeVerdictBadge,
+  expectationSummaryLine,
+} from "./runWorkspace/OutcomeVerdictBadge";
 import {
   OPERATOR_FEEDBACK_COPY,
   PROPOSAL_PREVIEW_COPY,
@@ -342,9 +345,6 @@ const ProposalPreviewControls = lazy(async () => ({
 }));
 const StrengthVariantSheet = lazy(async () => ({
   default: (await import("./runWorkspace/ProposalPreviewControls")).StrengthVariantSheet,
-}));
-const OutcomeVerdictBadge = lazy(async () => ({
-  default: (await import("./runWorkspace/OutcomeVerdictBadge")).OutcomeVerdictBadge,
 }));
 const RunRollbackControl = lazy(async () => ({
   default: (await import("./runWorkspace/RunRollbackControl")).RunRollbackControl,
@@ -6117,7 +6117,7 @@ export function AgentRunWorkspace({
                 onUndo={undoReviewedResult}
               /></AgentRunDeferredSurface>
               {resultVerdict ? (
-                <AgentRunDeferredSurface><OutcomeVerdictBadge evaluation={resultVerdict} /></AgentRunDeferredSurface>
+                <OutcomeVerdictBadge evaluation={resultVerdict} />
               ) : null}
             </>
           ) : null}
