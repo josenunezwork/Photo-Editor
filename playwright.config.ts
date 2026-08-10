@@ -2,7 +2,6 @@ import { defineConfig } from '@playwright/test';
 
 const port = 4179;
 const hostedPort = 4187;
-const agentRunPort = 4193;
 
 export default defineConfig({
   expect: {
@@ -30,17 +29,10 @@ export default defineConfig({
         viewport: { width: 1280, height: 900 },
       },
     },
-    {
-      // Agent Run is mocked at the loopback companion boundary. Keep its
-      // local-development endpoints on a dedicated server so the ordinary
-      // desktop project never gains this development-only surface.
-      name: 'chromium-agent-run',
-      testMatch: /(?:^|[\\/])agent-run.*\.browser\.spec\.ts$/,
-      use: {
-        baseURL: `http://127.0.0.1:${agentRunPort.toString()}`,
-        viewport: { width: 1440, height: 1000 },
-      },
-    },
+    // Agent Run browser specs deliberately live under the dedicated
+    // playwright.agent.config.ts (npm run test:e2e:agent-run): they need the
+    // development-only local-AI endpoints, WebGL launch flags, and a serial
+    // port-4193 server the ordinary projects must never gain.
   ],
   reporter: process.env.CI
     ? [['line'], ['html', { open: 'never', outputFolder: 'playwright-report' }]]
@@ -83,16 +75,6 @@ export default defineConfig({
       reuseExistingServer: !process.env.CI,
       timeout: 120_000,
       url: `http://127.0.0.1:${hostedPort.toString()}`,
-    },
-    {
-      command: `npm run dev -- --host 127.0.0.1 --port ${agentRunPort.toString()} --strictPort`,
-      env: {
-        GIMPSHOP_LOCAL_AI: '1',
-        GIMPSHOP_AGENT_RUNS: '1',
-      },
-      reuseExistingServer: false,
-      timeout: 120_000,
-      url: `http://127.0.0.1:${agentRunPort.toString()}`,
     },
   ],
   workers: 1,
