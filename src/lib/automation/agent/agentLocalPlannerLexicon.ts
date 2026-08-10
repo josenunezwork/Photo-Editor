@@ -68,6 +68,8 @@ export interface AgentLocalPlannerCompositeRecipeV1 {
     | 'portrait-warm-soft';
   /** Every term must occur as a whole word for this closed recipe to match. */
   readonly triggerTerms: readonly string[];
+  /** Canonical positive goal used by the wire-idempotency test. */
+  readonly exampleGoal: string;
   readonly steps: readonly Readonly<{
     readonly tool: 'gimpshop.manage_effect' | 'gimpshop.manage_selection' | 'gimpshop.manage_layer_mask';
     readonly targetKind: 'document' | 'active-layer';
@@ -261,6 +263,7 @@ export const AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1: readonly AgentLocalPlanne
   compositeRecipe({
     id: 'warm-vintage',
     triggerTerms: ['warm', 'vintage', 'look'],
+    exampleGoal: 'Give this a warm vintage look.',
     steps: [
       {
         tool: 'gimpshop.manage_effect', targetKind: 'document', operation: COLOR_TEMPERATURE_OPERATION,
@@ -275,6 +278,7 @@ export const AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1: readonly AgentLocalPlanne
   compositeRecipe({
     id: 'isolate-and-adjust-background',
     triggerTerms: ['select', 'background', 'mask', 'vignette'],
+    exampleGoal: 'Select the background, mask it, and add a vignette.',
     steps: [
       {
         tool: 'gimpshop.manage_selection', targetKind: 'document', operation: COLOR_RANGE_OPERATION,
@@ -300,6 +304,7 @@ export const AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1: readonly AgentLocalPlanne
   compositeRecipe({
     id: 'punchy-contrast',
     triggerTerms: ['punchy', 'contrast', 'look'],
+    exampleGoal: 'Give this a punchy contrast look.',
     steps: [
       {
         tool: 'gimpshop.manage_effect', targetKind: 'document', operation: VIBRANCE_OPERATION,
@@ -318,6 +323,7 @@ export const AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1: readonly AgentLocalPlanne
   compositeRecipe({
     id: 'black-white-toned',
     triggerTerms: ['black', 'white', 'tone'],
+    exampleGoal: 'Convert this portrait to black-and-white with a tone adjustment.',
     steps: [
       {
         tool: 'gimpshop.manage_effect', targetKind: 'document', operation: BLACK_WHITE_OPERATION,
@@ -332,6 +338,7 @@ export const AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1: readonly AgentLocalPlanne
   compositeRecipe({
     id: 'portrait-warm-soft',
     triggerTerms: ['portrait', 'warm', 'soften'],
+    exampleGoal: 'Give this portrait a warm, soften treatment.',
     steps: [
       {
         tool: 'gimpshop.manage_effect', targetKind: 'document', operation: COLOR_TEMPERATURE_OPERATION,
