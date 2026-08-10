@@ -23,7 +23,7 @@ function expectMergedArtifact(): void {
   }
 }
 
-async function openWorkspace(page: Page, documentName: string): Promise<ReturnType<Page["getByRole"]>> {
+async function prepareProLayeredDocument(page: Page): Promise<void> {
   await openFreshEditor(page);
   await openLayeredSample(page);
   await page.evaluate(async () => {
@@ -32,6 +32,11 @@ async function openWorkspace(page: Page, documentName: string): Promise<ReturnTy
   });
   await page.getByText("Layered sample", { exact: true }).click();
   await expect(page.getByRole("button", { name: "Open Agent Run" })).toBeVisible();
+}
+
+async function openWorkspace(page: Page): Promise<ReturnType<Page["getByRole"]>> {
+  await prepareProLayeredDocument(page);
+  await expect(page.getByRole("button", { name: "Open Agent Run" })).toBeVisible();
   await page.getByRole("button", { name: "Open Agent Run" }).click();
   const workspace = page.getByRole("region", {
     exact: true,
@@ -39,7 +44,6 @@ async function openWorkspace(page: Page, documentName: string): Promise<ReturnTy
   });
   await expect(workspace).toBeVisible();
   await expect(workspace.getByLabel("Agent Run goal")).toBeVisible();
-  expect(documentName).toBeTruthy();
   return workspace;
 }
 
@@ -88,24 +92,30 @@ async function expectServiceWorkerControlled(page: Page): Promise<void> {
   await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
 }
 
-test("ships Agent Run through the top-bar, Window menu, and keyboard-focused entry", async ({ page }) => {
+test("ships Agent Run through the top-bar, Window menu, and keyboard-activated shortcut", async ({ page }) => {
   expectMergedArtifact();
   const errors = collectBrowserErrors(page);
-  const workspace = await openWorkspace(page, "Shipped entry proof");
-  await expect(workspace).toBeVisible();
+  await prepareProLayeredDocument(page);
   await page.getByRole("button", { name: "Window" }).click();
   await page.getByText("Panels", { exact: true }).hover();
-  await expect(page.getByText("Agent Run…", { exact: true })).toBeVisible();
-  await page.keyboard.press("Escape");
+  const menuItem = page.getByText("Agent Run…", { exact: true });
+  await expect(menuItem).toBeVisible();
+  await menuItem.click();
+  const workspace = page.getByRole("region", { exact: true, name: "Interactive Agent Run" });
+  await expect(workspace).toBeVisible();
+  await page.reload();
+  await prepareProLayeredDocument(page);
   await page.getByRole("button", { name: "Open Agent Run" }).focus();
   await expect(page.getByRole("button", { name: "Open Agent Run" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("region", { exact: true, name: "Interactive Agent Run" })).toBeVisible();
   errors.assertClean();
 });
 
 test("runs the composite local plan keylessly in the shipped artifact and native Undo reverses it", async ({ page }) => {
   expectMergedArtifact();
   const errors = collectBrowserErrors(page);
-  const workspace = await openWorkspace(page, "Shipped keyless plan proof");
+  const workspace = await openWorkspace(page);
   const before = await page.evaluate(async () => {
     const editor = await import("/src/state/editorStore.ts");
     const state = editor.useEditorStore.getState();
@@ -134,7 +144,7 @@ test("makes no cross-origin network request while a keyless plan runs", async ({
   page.on("request", (request) => {
     if (new URL(request.url()).origin !== origin) foreignRequests.push(request.url());
   });
-  const workspace = await openWorkspace(page, "Shipped no-network proof");
+  const workspace = await openWorkspace(page);
   await startStandingConsentPlan(page, workspace);
   await expect.poll(() => workspace.locator("[data-agent-run-stage='finished']").count(), { timeout: 90_000 }).toBe(1);
   expect(foreignRequests).toEqual([]);
@@ -159,7 +169,7 @@ test("keeps agent-lazy chunks out of install precache and fetches them only when
   page.on("request", (request) => {
     if (new URL(request.url()).pathname.includes("/agent-lazy/")) lazyRequests.push(request.url());
   });
-  await openWorkspace(page, "Shipped lazy-fetch proof");
+  await openWorkspace(page);
   expect(lazyRequests.length).toBeGreaterThan(0);
 });
 
@@ -167,7 +177,7 @@ test("works offline after first Agent Run open and reports the honest first-open
   expectMergedArtifact();
   const warmContext = await browser.newContext();
   const warmPage = await warmContext.newPage();
-  await openWorkspace(warmPage, "Shipped offline warm proof");
+  await openWorkspace(warmPage);
   await expectServiceWorkerControlled(warmPage);
   await warmContext.setOffline(true);
   await warmPage.reload();
