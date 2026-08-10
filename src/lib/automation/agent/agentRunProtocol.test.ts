@@ -148,6 +148,37 @@ describe('agent run protocol', () => {
     expect(parseAgentProposalV1({ kind: 'tool-call', tool: 'gimpshop.set_layer_properties', args: { layer: 'layer-2' } })).toBeNull();
     expect(parseAgentProposalV1({ kind: 'tool-call', tool: 'gimpshop.set_layer_properties', args: { layer: 'layer-2', visible: false, layerId: 'private' } })).toBeNull();
   });
+  /**
+   * IMP20 shipped `gimpshop.manage_layer_mask` wired everywhere except this
+   * classifier, so mask mutations silently escaped both the mutation budget and
+   * the post-mutation visual-review requirement while every gate stayed green.
+   * Pin the whole surface: a new tool cannot land without someone declaring its
+   * side effect here, which is the same exposure-by-omission rule the parity
+   * table enforces for menu commands.
+   */
+  it('declares a side effect for every tool on the closed surface', () => {
+    const classified = AGENT_TOOL_NAMES.map((tool) => [tool, proposalSideEffectV1({ kind: 'tool-call', tool, args: {} })] as const);
+    expect(Object.fromEntries(classified)).toEqual({
+      'gimpshop.get_status': 'none',
+      'gimpshop.inspect_image': 'none',
+      'gimpshop.inspect_rect': 'none',
+      'gimpshop.validate_recipe': 'none',
+      'gimpshop.apply_recipe': 'mutation',
+      'gimpshop.set_layer_properties': 'mutation',
+      'gimpshop.add_adjustment': 'mutation',
+      'gimpshop.transform_layer': 'mutation',
+      'gimpshop.revert_last_agent_change': 'mutation',
+      'gimpshop.resize_canvas': 'mutation',
+      'gimpshop.apply_portable_look': 'mutation',
+      'gimpshop.add_text_layer': 'mutation',
+      'gimpshop.manage_effect': 'mutation',
+      'gimpshop.manage_selection': 'mutation',
+      'gimpshop.manage_layer_stack': 'mutation',
+      'gimpshop.manage_layer_mask': 'mutation',
+      'gimpshop.transform_raster_layer': 'mutation',
+      'gimpshop.request_export': 'none',
+    });
+  });
   it('accepts only exact typed inspection, adjustment, transform, and same-run revert proposals', () => {
     const inspect = parseAgentProposalV1({ kind: 'tool-call', tool: 'gimpshop.inspect_image', args: { metrics: ['noise', 'edge-sharpness'], scope: 'document' } });
     expect(inspect).toMatchObject({ args: { metrics: ['noise', 'edge-sharpness'], scope: 'document' }, tool: 'gimpshop.inspect_image' });
