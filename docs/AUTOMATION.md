@@ -273,6 +273,10 @@ That script enables both `GIMPSHOP_LOCAL_AI=1` and `GIMPSHOP_AGENT_RUNS=1` on a 
 
 The browser owns the current goal, exact preview, consent, local document observation, execution, undo/history, and recovery. The Node companion owns only the Keychain-backed credential and one provider proposal. **Agent Run V2** is the user-facing surface, while its validated wire protocol remains `agent-run-v1`. The V2 surface uses `gemini-3.6-flash` with medium thinking and the `agentic-reasoning-v1` profile; the browser cannot choose a model, provider URL, credential, or thinking level. Generic editor-command metadata and tools are not sent to the provider. The broader `window.gimpshopAutomation` surface remains a separate human/operator interface.
 
+#### Keyless Local-planner Canary
+
+`npm run automation:agent-local-planner-canary` is a credential-free, no-network canary for the deterministic local planner. It drives its real closed envelopes through an armed Plan Mode proposal, local observation, bounded proposal, reviewed local result, and completed terminal outcome. It asserts a zero provider-dispatch count and emits only a bounded journal count and local receipt summary. A passing run establishes this local harness sequence and no provider dispatch; it does not establish image quality, provider availability, cost, hosted or deployment behavior, or any browser-mounted rendering result.
+
 When a terminal run reaches `budget-exhausted` or `needs-user-input`, **Continue in a New Run** can place its prior goal into a new editable draft alongside a bounded, local summary of closed journal codes and counts. This is not a resume: it creates no run identity, journal, receipt, rewind ledger, or authority carry-over. The next run has the unchanged full Agent Run budget and must prepare a fresh exact preview and obtain fresh consent before any provider request. The continuation summary carries no handles, document or layer identities, coordinates, revisions, filenames, model narration, expectations, or provider text.
 
 #### Gemini Responder Lifecycle And Narrow Live Evidence
