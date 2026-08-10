@@ -179,7 +179,7 @@ type PendingConfirm =
  * enum-driven local string, a validated status/count from the stored entry, or
  * the user's own goal text rendered as plain text. Nothing in this panel
  * starts a run, grants consent, or leaves the device; it is reachable only
- * from the existing `__LOCAL_AGENT_RUNS__`-gated Agent Run surfaces.
+ * from the existing `__AGENT_RUNS__`-gated Agent Run surfaces.
  */
 export function AgentRunHistoryPanel({
   store = defaultAgentRunHistoryStore(),

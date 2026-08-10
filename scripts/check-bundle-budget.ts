@@ -167,6 +167,37 @@ export const BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES = ['icons-lazy', 'radix-lazy'] a
 export const PRECACHE_ON_DEMAND_PATH_SEGMENTS = ['raw-wasm/', 'litert-wasm/'] as const;
 export const PRECACHE_ON_DEMAND_EXTENSIONS = ['.tflite'] as const;
 
+/**
+ * ADR 0024: the shipped Agent Run is local-planner-only. The companion's
+ * route, provider endpoint, and model identity must not survive production
+ * tree-shaking in any emitted JavaScript artifact.
+ */
+export const AGENT_COMPANION_FORBIDDEN_ARTIFACT_LITERALS = [
+  '/__gimpshop/local-ai/agent',
+  'generativelanguage.googleapis.com',
+  'gemini-3.6-flash',
+] as const;
+
+export function evaluateAgentCompanionArtifactAbsence(
+  artifacts: Readonly<Record<string, string>>,
+): string[] {
+  const errors: string[] = [];
+  for (const [path, source] of Object.entries(artifacts)) {
+    for (const literal of AGENT_COMPANION_FORBIDDEN_ARTIFACT_LITERALS) {
+      // The model identifier is also data for the separate, existing project
+      // planning contract. It is not a companion route. Fence it where this
+      // lane adds reachability: Agent Run's own lazy artifact.
+      if (literal === 'gemini-3.6-flash' && !/AgentRun/i.test(path)) continue;
+      if (source.includes(literal)) {
+        errors.push(
+          `Production artifact ${path} contains the dev-only Agent Run companion literal "${literal}". Gate the companion import with __LOCAL_AI_COMPANION__ instead of shipping its provider path.`,
+        );
+      }
+    }
+  }
+  return errors;
+}
+
 export interface BundleReport {
   /** File name of the entry chunk referenced by index.html's module `<script>`. */
   entryChunk: string;
@@ -551,6 +582,16 @@ function readPrecacheReport(dist: string): PrecacheReport {
   return { offlineArtifact, urls };
 }
 
+function readJavaScriptArtifacts(dist: string): Record<string, string> {
+  const assetsDir = resolve(dist, 'assets');
+  const artifacts: Record<string, string> = {};
+  if (!existsSync(assetsDir)) return artifacts;
+  for (const name of readdirSync(assetsDir)) {
+    if (name.endsWith('.js')) artifacts[`assets/${name}`] = readFileSync(resolve(assetsDir, name), 'utf8');
+  }
+  return artifacts;
+}
+
 function readWasmReport(dist: string): WasmReport {
   const files: Record<string, WasmArtifactSize> = {};
   const visit = (directory: string): void => {
@@ -603,6 +644,7 @@ function run(): void {
         onDemandPathSegments: PRECACHE_ON_DEMAND_PATH_SEGMENTS,
         onDemandExtensions: PRECACHE_ON_DEMAND_EXTENSIONS,
       }),
+      ...evaluateAgentCompanionArtifactAbsence(readJavaScriptArtifacts(dist)),
     ];
     const total = Object.values(report.chunkGzipBytes).reduce((sum, bytes) => sum + bytes, 0);
     const boot = report.bootChunks.reduce(

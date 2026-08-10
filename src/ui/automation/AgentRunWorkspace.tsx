@@ -9,11 +9,8 @@ import {
 
 import { Pause, Play, Square } from "lucide-react";
 
-import {
-  LOCAL_AGENT_COMPANION_MODEL,
-  getAgentCompanionStatus,
-  requestAgentCompanionTurn,
-  type AgentCompanionStreamEvent,
+import type {
+  AgentCompanionStreamEvent,
 } from "@/lib/automation/provider/agentCompanion";
 import {
   buildAgentDocumentGraphV1,
@@ -99,6 +96,7 @@ import {
   type AgentReadResultV1,
   type AgentCheckpointDiffReceiptV1,
   type AgentProposalV1,
+  type AgentTurnResponseV1,
   type AgentTurnStreamStageV1,
 } from "@/lib/automation/agent/agentRunProtocol";
 import {
@@ -333,6 +331,18 @@ import { SaveRunAsProcedure } from "./runWorkspace/SaveRunAsProcedure";
 import { AgentRunShortcutsDialog } from "./runWorkspace/AgentRunShortcutsDialog";
 import { RunNarrationLiveRegion } from "./runWorkspace/RunNarrationLiveRegion";
 import { useAgentRunKeyboard } from "./runWorkspace/useAgentRunKeyboard";
+
+/**
+ * The browser may only import the route-bearing companion client in an
+ * explicitly enabled dev server. This branch is compile-time-folded from
+ * production builds, leaving the shipped local planner with no provider path.
+ */
+const loadAgentCompanion = __LOCAL_AI_COMPANION__
+  ? () => import("@/lib/automation/provider/agentCompanion")
+  : null;
+const agentRunCompanionReceiptModel = __LOCAL_AI_COMPANION__
+  ? "gemini-3.6-flash"
+  : AGENT_LOCAL_PLANNER_VERSION;
 
 /**
  * The read/append surface the workspace needs from the run-history ledger.
@@ -870,10 +880,16 @@ export function AgentRunWorkspace({
   );
 
   const checkCompanion = useCallback(async () => {
+    if (loadAgentCompanion === null) {
+      setCompanionState("unavailable");
+      setStatusCode("companion-unavailable");
+      return;
+    }
     setCompanionState("checking");
     setStatusCode("checking-companion");
     try {
-      const status = await getAgentCompanionStatus();
+      const companion = await loadAgentCompanion();
+      const status = await companion.getAgentCompanionStatus();
       if (!mountedRef.current) return;
       if (!status.ready) {
         if (status.reason === "incompatible") {
@@ -2616,7 +2632,7 @@ export function AgentRunWorkspace({
           throw new Error("agent-preview-authority-lost");
         }
         runPhase = "provider-turn";
-        let response: Awaited<ReturnType<typeof requestAgentCompanionTurn>>;
+        let response: AgentTurnResponseV1;
         // IMP15 lane E — turn-source dispatch. The deterministic local
         // planner plays the provider's role from the same local facts; every
         // downstream step (validation, review, preview, execution,
@@ -2665,12 +2681,16 @@ export function AgentRunWorkspace({
           setLocalPlannerIntent(planned.localIntent);
           response = planned.envelope;
         } else {
+          const loadCompanion = loadAgentCompanion;
+          if (loadCompanion === null)
+            throw new Error("local-ai-companion-disabled");
+          const companion = await loadCompanion();
           lastProviderDispatchStartedAtRef.current = Date.now();
           // Telemetry observes only that a provider request is in flight and
           // how long it took; it never sees request or response content.
           telemetryRef.current?.providerRequestStarted();
           try {
-            response = await requestAgentCompanionTurn(parsedOutgoingRequest, {
+            response = await companion.requestAgentCompanionTurn(parsedOutgoingRequest, {
               signal: controller.signal,
               // ADR 0013 Plan Mode arming. The operator's toggle is the only
               // thing that can set this, it rides a local header rather than
@@ -4002,7 +4022,7 @@ export function AgentRunWorkspace({
         model:
           runSourceLive === "local-planner"
             ? AGENT_LOCAL_PLANNER_VERSION
-            : LOCAL_AGENT_COMPANION_MODEL,
+            : agentRunCompanionReceiptModel,
         profile: AGENT_RUN_PROFILE,
         budget: activeRunBudgetRef.current,
         counts: { turns, mutations, visualObservations: visuals },
@@ -5047,7 +5067,7 @@ export function AgentRunWorkspace({
         model:
           runSourceLive === "local-planner"
             ? AGENT_LOCAL_PLANNER_VERSION
-            : LOCAL_AGENT_COMPANION_MODEL,
+            : agentRunCompanionReceiptModel,
         profile: AGENT_RUN_PROFILE,
         budget: activeRunBudgetRef.current,
         counts: { turns, mutations, visualObservations: visuals },

@@ -9,7 +9,8 @@ export default defineConfig({
   define: {
     __APP_VERSION__: JSON.stringify('0.0.0'),
     __BUILD_SHA__: JSON.stringify('test'),
-    __LOCAL_AGENT_RUNS__: JSON.stringify(true),
+    __AGENT_RUNS__: JSON.stringify(true),
+    __LOCAL_AI_COMPANION__: JSON.stringify(true),
     __LOCAL_MCP_INBOX__: JSON.stringify(true),
   },
   resolve: {
