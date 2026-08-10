@@ -19,6 +19,8 @@ function plan(status: AgentRunPlanStateV1["status"] = "approved"): AgentRunPlanS
     teardownCode: status === "torn-down" ? "plan-drift" : null,
     durability: "in-memory-session-only",
     authorityGranted: false,
+    // ADR 0022 (lane C) plan-derived budget; the consent grant never reads it.
+    budget: null,
   });
 }
 
