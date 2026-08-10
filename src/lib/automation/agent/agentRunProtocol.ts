@@ -113,7 +113,7 @@ export const AGENT_PLAN_MIN_STEPS_V1 = 2;
 export const AGENT_PLAN_MAX_STEPS_V1 = 4;
 export const AGENT_PLAN_TARGET_KINDS_V1 = ['document', 'active-layer', 'none'] as const;
 export type AgentPlanTargetKindV1 = typeof AGENT_PLAN_TARGET_KINDS_V1[number];
-export interface AgentPlanStepV1 { readonly tool: AgentToolNameV1; readonly targetKind: AgentPlanTargetKindV1 }
+export interface AgentPlanStepV1 { readonly tool: AgentToolNameV1; readonly targetKind: AgentPlanTargetKindV1; readonly operation?: string }
 
 export type AgentProposalV1 =
   | { kind: 'tool-call'; tool: AgentToolNameV1; args: Record<string, unknown> }
@@ -572,11 +572,13 @@ export function parseAgentProposalV1(value: unknown): AgentProposalV1 | null {
     if (!x || !denseDataArray(x.steps, AGENT_PLAN_MAX_STEPS_V1) || x.steps.length < AGENT_PLAN_MIN_STEPS_V1) return null;
     const steps: AgentPlanStepV1[] = [];
     for (let index = 0; index < x.steps.length; index += 1) {
-      const step = exact(x.steps[index], ['tool', 'targetKind']);
+      const step = ownRecord(x.steps[index]);
+      if (!step || (!hasExactKeys(step, ['tool', 'targetKind']) && !hasExactKeys(step, ['tool', 'targetKind', 'operation']))) return null;
       const tool = step ? enumValue(step.tool, AGENT_TOOL_NAMES) : null;
       const targetKind = step ? enumValue(step.targetKind, AGENT_PLAN_TARGET_KINDS_V1) : null;
-      if (!step || !tool || !targetKind) return null;
-      appendArrayItem(steps, freeze({ tool, targetKind }));
+      const operation = step?.operation;
+      if (!step || !tool || !targetKind || (operation !== undefined && (typeof operation !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/u.test(operation)))) return null;
+      appendArrayItem(steps, freeze({ tool, targetKind, ...(operation === undefined ? {} : { operation }) }));
     }
     return freeze({ kind: 'plan-proposal', steps: freeze(steps) });
   }
