@@ -45,6 +45,7 @@ import {
   type AgentPlanTargetKindV1,
   type AgentProposalV1,
   type AgentToolNameV1,
+  type AgentRunBudgetV1,
 } from './agentRunProtocol';
 import {
   AGENT_ALLOWLISTABLE_OPERATION_CLASSES_V1,
@@ -192,6 +193,8 @@ export interface AgentRunPlanStateV1 {
   readonly durability: 'in-memory-session-only';
   /** Always false: approving a plan re-times review, it grants nothing. */
   readonly authorityGranted: false;
+  /** Installed exactly at approval; never persisted or restored after teardown. */
+  readonly budget: Readonly<AgentRunBudgetV1> | null;
 }
 
 export type AgentRunPlanStepsParseV1 =
@@ -372,6 +375,7 @@ function freezeState(state: {
   proposedAtMs: number;
   approvedAtMs: number | null;
   teardownCode: AgentRunPlanTeardownCodeV1 | null;
+  budget: Readonly<AgentRunBudgetV1> | null;
 }): AgentRunPlanStateV1 {
   return Object.freeze({
     version: AGENT_RUN_PLAN_VERSION,
@@ -383,10 +387,29 @@ function freezeState(state: {
     proposedAtMs: state.proposedAtMs,
     approvedAtMs: state.approvedAtMs,
     teardownCode: state.teardownCode,
+    budget: state.budget === null ? null : Object.freeze({ ...state.budget }),
     durability: 'in-memory-session-only' as const,
     authorityGranted: false as const,
   });
 }
+
+/** ADR 0022 candidate budget. This is the only source for plan-scoped caps. */
+export function deriveAgentRunPlanBudgetV1(
+  steps: readonly AgentPlanStepV1[],
+): Readonly<AgentRunBudgetV1> {
+  let maxMutations = 0;
+  for (const step of steps) if (agentPlanStepMutatesV1(step.tool)) maxMutations += 1;
+  maxMutations = Math.min(maxMutations, MAX_AGENT_PLAN_MUTATIONS_V1);
+  return Object.freeze({
+    maxMutations,
+    maxVisualObservations: Math.min(maxMutations + 1, MAX_AGENT_PLAN_VISUAL_OBSERVATIONS_V1),
+    maxTurns: Math.min(MAX_AGENT_PLAN_TURNS_V1, 2 * steps.length + 2),
+  });
+}
+
+const MAX_AGENT_PLAN_MUTATIONS_V1 = 8;
+const MAX_AGENT_PLAN_VISUAL_OBSERVATIONS_V1 = 9;
+const MAX_AGENT_PLAN_TURNS_V1 = 16;
 
 /**
  * The single admission gate. Every refusal happens here, at plan review, BEFORE
@@ -421,7 +444,13 @@ export function admitAgentRunPlanV1(input: AgentRunPlanAdmissionInputV1): AgentR
     if (decision === 'policy-blocked') return refuseAdmission('plan-step-policy-blocked');
     if (decision !== 'no-policy-opinion') return refuseAdmission('plan-step-policy-review-required');
   }
-  if (!agentRunPlanBudgetFitV1(parsed.steps, input.budget).fits) return refuseAdmission('plan-over-budget');
+  // Fit against the candidate approval budget, not the flat default that the
+  // approval will replace. Counters remain from the current run.
+  const candidateBudget = deriveAgentRunPlanBudgetV1(parsed.steps);
+  // The proposal turn happened before the approval and therefore is not part
+  // of the approved plan segment. Its mutation/visual counters remain part of
+  // the fail-closed check (and must both be zero above).
+  if (!agentRunPlanBudgetFitV1(parsed.steps, { ...input.budget, ...candidateBudget, planTurn: 0 }).fits) return refuseAdmission('plan-over-budget');
   const nowMs = integerOrZero(input.now?.() ?? 0);
   return Object.freeze({
     ok: true as const,
@@ -434,6 +463,7 @@ export function admitAgentRunPlanV1(input: AgentRunPlanAdmissionInputV1): AgentR
       proposedAtMs: nowMs,
       approvedAtMs: null,
       teardownCode: null,
+      budget: null,
     }),
   });
 }
@@ -453,6 +483,7 @@ export function approveAgentRunPlanV1(
     proposedAtMs: state.proposedAtMs,
     approvedAtMs: integerOrZero(now?.() ?? 0),
     teardownCode: null,
+    budget: deriveAgentRunPlanBudgetV1(state.steps),
   });
 }
 
@@ -467,6 +498,7 @@ export function declineAgentRunPlanV1(state: AgentRunPlanStateV1): AgentRunPlanS
     proposedAtMs: state.proposedAtMs,
     approvedAtMs: null,
     teardownCode: null,
+    budget: state.budget,
   });
 }
 
@@ -484,6 +516,7 @@ export function tearDownAgentRunPlanV1(
     proposedAtMs: state.proposedAtMs,
     approvedAtMs: state.approvedAtMs,
     teardownCode: code,
+    budget: state.budget,
   });
 }
 
@@ -624,6 +657,7 @@ export function evaluateAgentRunPlanProposalV1(
     proposedAtMs: state.proposedAtMs,
     approvedAtMs: state.approvedAtMs,
     teardownCode: null,
+    budget: state.budget,
   });
   // Only a mutating step can be re-timed. A read is never deferred here, and
   // the call site's own `proposalConsumesMutationV1` gate says the same thing

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   AGENT_PLAN_MAX_STEPS_V1, AGENT_PLAN_MIN_STEPS_V1, AGENT_TOOL_NAMES,
-  AGENT_RUN_PROFILE, AGENT_RUN_PROTOCOL_VERSION, MAX_AGENT_EXPECTATION_BYTES, MAX_AGENT_INTENT_CHARS, MAX_AGENT_MUTATIONS, MAX_AGENT_OPERATOR_FEEDBACK_CHARS, MAX_AGENT_TURNS, MAX_AGENT_VISUAL_OBSERVATIONS, canonicalStableJson, fingerprintAgentObservationV1,
+  AGENT_RUN_DEFAULT_BUDGET_V1, AGENT_RUN_PROFILE, AGENT_RUN_PROTOCOL_VERSION, MAX_AGENT_EXPECTATION_BYTES, MAX_AGENT_INTENT_CHARS, MAX_AGENT_MUTATIONS, MAX_AGENT_OPERATOR_FEEDBACK_CHARS, MAX_AGENT_TURNS, MAX_AGENT_VISUAL_OBSERVATIONS, canonicalStableJson, fingerprintAgentObservationV1,
   agentJournalHasPostMutationVisualEvidenceV1, fingerprintAgentProposalV1, fingerprintAgentResponseCorrelationV2,
   parseAgentExpectationV1, parseAgentImageInspectionResultV1, parseAgentOperatorFeedbackV1, parseAgentProposalV1, parseAgentTurnRequestV1, parseAgentTurnResponseV1, proposalConsumesMutationV1,
   proposalConsumesVisualBudgetV1, proposalSideEffectV1, sanitizeAgentIntentV1,
@@ -22,6 +22,12 @@ describe('agent run protocol', () => {
     const differentLocalId = { ...parsed!.observation, localBinding: { ...parsed!.observation.localBinding!, documentId: 'different-local-doc' } };
     expect((await fingerprintAgentObservationV1(differentLocalId)).observationDigest).toBe(fingerprint.observationDigest);
     const proposal = parseAgentProposalV1({ kind: 'tool-call', tool: 'gimpshop.apply_recipe', args: { steps: [{ action: 'denoise', type: 'apply-photo-action' }] } }); expect(proposal && proposalConsumesMutationV1(proposal)).toBe(true);
+  });
+  it('round-trips the ADR 0022 turn-16 wire shape', () => {
+    const raw = { ...request, turn: 16, budget: { maxTurns: 16, maxMutations: 8, maxVisualObservations: 9 } };
+    const parsed = parseAgentTurnRequestV1(raw);
+    expect(parsed).not.toBeNull();
+    expect(parseAgentTurnRequestV1(JSON.parse(JSON.stringify(parsed)))).toEqual(parsed);
   });
   it('accepts ordinary multiline goals while rejecting unsafe controls and bidi formatting', () => {
     expect(parseAgentTurnRequestV1({ ...request, goal: 'Fix exposure.\nThen denoise.' })).not.toBeNull();
@@ -279,7 +285,7 @@ describe('agent run protocol', () => {
   it('enforces journal order, budget, and preview binding', () => {
     expect(parseAgentTurnRequestV1({ ...request, journal: [{ turn: 1, actionId: 'a', kind: 'execution', tool: 'none', outcome: 'ok', sideEffect: 'none', revisionBefore: 4, revisionAfter: 4, summaryCode: 'ok', errorCode: null }] })).toBeNull();
     expect(parseAgentTurnRequestV1({ ...request, budget: { maxTurns: 1, maxMutations: 4, maxVisualObservations: 3 }, turn: 2 })).toBeNull();
-    const mutations = Array.from({ length: 5 }, (_, index) => ({ turn: 1, actionId: `mutation-${index}`, kind: 'execution', tool: 'gimpshop.apply_recipe', outcome: 'ok', sideEffect: 'mutation', revisionBefore: index, revisionAfter: index + 1, summaryCode: 'executed', errorCode: null }));
+    const mutations = Array.from({ length: 9 }, (_, index) => ({ turn: 1, actionId: `mutation-${index}`, kind: 'execution', tool: 'gimpshop.apply_recipe', outcome: 'ok', sideEffect: 'mutation', revisionBefore: index, revisionAfter: index + 1, summaryCode: 'executed', errorCode: null }));
     expect(parseAgentTurnRequestV1({ ...request, turn: 2, journal: mutations })).toBeNull();
     const partialMutation = [{ turn: 1, actionId: 'partial', kind: 'execution', tool: 'gimpshop.apply_recipe', outcome: 'failed', sideEffect: 'mutation', revisionBefore: 4, revisionAfter: 5, summaryCode: 'no-safe-action', errorCode: 'execution-failed' }];
     expect(parseAgentTurnRequestV1({ ...request, budget: { ...request.budget, maxMutations: 0 }, turn: 2, journal: partialMutation })).toBeNull();
@@ -295,10 +301,11 @@ describe('agent run protocol', () => {
     expect(agentJournalHasPostMutationVisualEvidenceV1([mutation, visual])).toBe(true);
     expect(agentJournalHasPostMutationVisualEvidenceV1([visual, mutation])).toBe(false);
   });
-  it('keeps every ADR 0004 budget number identical under the ADR 0009 additions', () => {
-    expect(MAX_AGENT_TURNS).toBe(8);
-    expect(MAX_AGENT_MUTATIONS).toBe(4);
-    expect(MAX_AGENT_VISUAL_OBSERVATIONS).toBe(5);
+  it('keeps flat defaults while raising only the ADR 0022 wire ceilings', () => {
+    expect(AGENT_RUN_DEFAULT_BUDGET_V1).toEqual({ maxTurns: 8, maxMutations: 4, maxVisualObservations: 5 });
+    expect(MAX_AGENT_TURNS).toBe(16);
+    expect(MAX_AGENT_MUTATIONS).toBe(8);
+    expect(MAX_AGENT_VISUAL_OBSERVATIONS).toBe(9);
     expect(MAX_AGENT_INTENT_CHARS).toBe(280);
     expect(MAX_AGENT_EXPECTATION_BYTES).toBe(1024);
     expect(MAX_AGENT_OPERATOR_FEEDBACK_CHARS).toBe(500);
@@ -390,9 +397,9 @@ describe('agent run protocol — ADR 0013 plan proposals', () => {
     expect(plan([])).toBeNull();
     expect(plan([readStep])).toBeNull();
     expect(plan([readStep, effectStep, readStep, effectStep])).not.toBeNull();
-    expect(plan([readStep, effectStep, readStep, effectStep, readStep])).toBeNull();
+    expect(plan(Array.from({ length: 9 }, (_, index) => index % 2 === 0 ? readStep : effectStep))).toBeNull();
     expect(AGENT_PLAN_MIN_STEPS_V1).toBe(2);
-    expect(AGENT_PLAN_MAX_STEPS_V1).toBe(4);
+    expect(AGENT_PLAN_MAX_STEPS_V1).toBe(8);
   });
 
   it('refuses an unknown tool, an unknown target, extra keys, and a non-array', () => {
