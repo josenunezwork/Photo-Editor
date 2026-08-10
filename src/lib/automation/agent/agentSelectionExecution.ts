@@ -1,5 +1,8 @@
 import type { Document } from '@/model/Document';
-import { borderSelection, boundsFromMask, combineSelections, createFullSelection, featherSelection, growSelection, invertSelection, shrinkSelection, type Selection } from '@/model/Selection';
+import { layerSourceSize } from '@/model/Layer';
+import { borderSelection, boundsFromMask, combineSelections, createFullSelection, featherSelection, growSelection, invertSelection, rasterizePolygon, shrinkSelection, type Selection } from '@/model/Selection';
+import { layerDocumentCorners, sourceSelectionToDocument } from '@/lib/layerTransform';
+import { textToSelection } from '@/lib/textSelection';
 import { savedSelectionToSelection, type SavedSelection } from '@/model/SavedSelection';
 import { useEditorStore } from '@/state/editorStore';
 
@@ -18,6 +21,7 @@ export const AGENT_SELECTION_EXECUTION_CODES_V1 = [
   'selection-corrupt', 'no-op', 'over-budget', 'cancelled', 'lock-unavailable', 'commit-failed', 'commit-state-uncertain',
   'saved-selection-empty-slot',
   'color-range-unavailable',
+  'geometry-source-unavailable',
 ] as const;
 export type AgentSelectionExecutionCodeV1 = typeof AGENT_SELECTION_EXECUTION_CODES_V1[number];
 
@@ -76,6 +80,7 @@ function allocationMultiplier(operation: AgentManageSelectionV1['operation']): n
     // reachable prior selection, and constructor copies.
     case 'load-saved-selection': return 6;
     case 'color-range': return 4;
+    case 'selection-from-geometry': return 4;
     case 'border': return 8;
   }
 }
@@ -100,6 +105,7 @@ function estimatedSampleOperations(document: Document, action: AgentManageSelect
     // Decode, optional inversion, combine, and the bounds scan.
     case 'load-saved-selection': return pixels * 4;
     case 'color-range': return pixels * 4;
+    case 'selection-from-geometry': return pixels * 4;
     case 'feather': return pixels * 2 * featherKernelWidth(action.radius!);
     case 'grow': case 'shrink': return pixels * (4 * action.radius! + 2);
     case 'border': return pixels * (8 * action.radius! + 4);
@@ -152,6 +158,17 @@ function loadedSelection(document: Document, action: AgentManageSelectionV1, rec
   return combineSelections(document.selection, oriented, action.mode ?? 'replace', document.width, document.height);
 }
 
+function geometrySelection(document: Document, action: AgentManageSelectionV1): Selection | null {
+  const layer = document.layers.find((candidate) => candidate.id === document.activeLayerId) ?? null;
+  if (!layer) return null;
+  if (action.source === 'layer-bounds') {
+    if (layer.type === 'group' || layer.size.w <= 0 || layer.size.h <= 0) return null;
+    return rasterizePolygon(layerDocumentCorners(layer), { width: document.width, height: document.height, antialias: true });
+  }
+  if (!layer.text) return null;
+  return sourceSelectionToDocument(textToSelection(layer.text, layerSourceSize(layer).w, layerSourceSize(layer).h), layer, document);
+}
+
 function nextSelection(document: Document, action: AgentManageSelectionV1, record: SavedSelection | null, colorRange: Selection | null): Selection | null | AgentSelectionExecutionCodeV1 {
   const current = document.selection;
   if (action.operation === 'select-all') return createFullSelection(document.width, document.height);
@@ -160,6 +177,10 @@ function nextSelection(document: Document, action: AgentManageSelectionV1, recor
   if (action.operation === 'invert') return invertSelection(current, document.width, document.height);
   if (action.operation === 'load-saved-selection') return record ? loadedSelection(document, action, record) : 'saved-selection-empty-slot';
   if (action.operation === 'color-range') return colorRange ? combineSelections(document.selection, colorRange, action.combine ?? 'replace', document.width, document.height) : 'color-range-unavailable';
+  if (action.operation === 'selection-from-geometry') {
+    const geometry = geometrySelection(document, action);
+    return geometry?.bounds ? combineSelections(document.selection, geometry, action.combine ?? 'replace', document.width, document.height) : 'geometry-source-unavailable';
+  }
   if (!current) return 'selection-missing';
   const radius = action.radius!;
   if (action.operation === 'feather') return featherSelection(current, radius, true);
@@ -204,7 +225,7 @@ export async function executeAgentManageSelectionV1(binding: AgentSelectionDocum
     signal: options.signal,
     assertActive: options.assertActive,
     onExactPublication: options.onExactPublication,
-    rejectionCodes: ['revision-changed', 'selection-missing', 'selection-corrupt', 'over-budget', 'no-op', 'saved-selection-empty-slot', 'color-range-unavailable'] as const,
+    rejectionCodes: ['revision-changed', 'selection-missing', 'selection-corrupt', 'over-budget', 'no-op', 'saved-selection-empty-slot', 'color-range-unavailable', 'geometry-source-unavailable'] as const,
     build: (before) => {
       const lockedBindingFailure = bindingFailure(before, binding);
       if (lockedBindingFailure) return { ok: false, code: lockedBindingFailure };
