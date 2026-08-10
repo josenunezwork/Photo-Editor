@@ -46,6 +46,7 @@
     "automation:mcp-companion": "GIMPSHOP_LOCAL_AI=1 GIMPSHOP_MCP=1 vite --host 127.0.0.1",
     "automation:mcp-companion:win": "set GIMPSHOP_LOCAL_AI=1&& set GIMPSHOP_MCP=1&& vite --host 127.0.0.1",
     "automation:agent-gemini-canary": "vite-node scripts/agent-run-gemini-canary.ts",
+    "automation:agent-local-planner-canary": "vite-node scripts/agent-run-local-planner-canary.ts",
     "automation:project-target-criteria-gemini-canary": "vite-node scripts/project-target-criteria-gemini-canary-cli.ts",
     "automation:project-analysis-gemini-canary": "vite-node scripts/project-analysis-gemini-canary-cli.ts",
     "automation:gemini-workflow-canary": "vite-node scripts/gemini-workflow-canary.ts",

@@ -2548,6 +2548,7 @@ export function AgentRunWorkspace({
               journalRef.current,
             ),
             readResults: readResultsRef.current,
+            planArmed: planModeArmedRef.current === true,
           });
           if (controller.signal.aborted || stopRequestedRef.current) return;
           if (planned.kind === "refusal") {
@@ -5740,12 +5741,7 @@ export function AgentRunWorkspace({
           */}
           <PlanModeToggle
             armed={planModeArmed}
-            disabled={goalLocked || activeRunSource === "local-planner"}
-            disabledReason={
-              activeRunSource === "local-planner"
-                ? "Plan Mode is available only with Gemini"
-                : undefined
-            }
+            disabled={goalLocked}
             onChange={(next) => {
               planModeArmedRef.current = next;
               setPlanModeArmed(next);
