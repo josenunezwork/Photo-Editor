@@ -28,6 +28,15 @@ describe('agent run protocol', () => {
     expect(parseAgentTurnRequestV1({ ...request, goal: 'Fix exposure.\u0000Then denoise.' })).toBeNull();
     expect(parseAgentTurnRequestV1({ ...request, goal: 'Fix exposure.\u202eThen denoise.' })).toBeNull();
   });
+  it('accepts only a closed continuation context on a fresh run and never charges its mutations to the new budget', () => {
+    const continuation = { version: 'agent-run-continuation-v2', finalRevision: 9, mutations: [{ tool: 'gimpshop.manage_selection', summaryCode: 'executed', outcome: 'ok' }, { tool: 'gimpshop.add_adjustment', summaryCode: 'executed', outcome: 'ok' }, { tool: 'gimpshop.manage_layer_mask', summaryCode: 'executed', outcome: 'ok' }, { tool: 'gimpshop.manage_effect', summaryCode: 'executed', outcome: 'ok' }] };
+    const parsed = parseAgentTurnRequestV1({ ...request, budget: { ...request.budget, maxMutations: 0 }, continuation });
+    expect(parsed?.continuation).toEqual(continuation);
+    expect(parseAgentTurnRequestV1({ ...request, turn: 2, continuation })).toBeNull();
+    expect(parseAgentTurnRequestV1({ ...request, continuation: { ...continuation, mutations: [{ ...continuation.mutations[0], tool: 'gimpshop.unknown' }] } })).toBeNull();
+    expect(parseAgentTurnRequestV1({ ...request, continuation: { ...continuation, mutations: Array.from({ length: MAX_AGENT_MUTATIONS + 1 }, () => continuation.mutations[0]) } })).toBeNull();
+    expect(parseAgentTurnRequestV1({ ...request, continuation: { ...continuation, mutations: [{ ...continuation.mutations[0], summaryCode: 'free-text' }] } })).toBeNull();
+  });
   it('rejects legacy provider-visible undo history fields', () => {
     expect(parseAgentTurnRequestV1({ ...request, observation: { ...observation, summary: { ...observation.summary, structure: { ...observation.summary.structure, historyCount: 73_191 } } } })).toBeNull();
   });
