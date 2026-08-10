@@ -26,6 +26,7 @@ import { AGENT_LAYER_MASK_OPERATIONS_V1 } from './agentLayerMask';
 import { AGENT_RECIPE_ACTION_LIMITS_V1, AGENT_TEXT_FONT_FAMILIES_V1 } from './agentRecipeActions';
 import { AGENT_RASTER_TRANSFORM_OPERATIONS_V1, AGENT_RASTER_TRANSFORM_TOOL_V1 } from './agentRasterTransform';
 import { AGENT_SAVED_SELECTION_MAX_SLOT_V1, AGENT_SAVED_SELECTION_MIN_SLOT_V1, AGENT_SELECTION_COMBINE_MODES_V1, AGENT_SELECTION_OPERATIONS_V1 } from './agentSelection';
+import { AI_TREATMENT_PORTABLE_LOOK_IDS } from '../project/aiTreatmentPlan';
 import { AGENT_PLAN_ELIGIBLE_TOOLS_V1 } from './agentRunPlan';
 import { parseAgentExportRequestV1 } from './agentExportRequest';
 import {
@@ -275,7 +276,7 @@ const AGENT_RESIZE_CANVAS_SCHEMA = {
 } as const;
 const AGENT_PORTABLE_LOOK_SCHEMA = {
   additionalProperties: false,
-  properties: { layer: { pattern: '^layer-(?:[1-9]|[1-9][0-9]{1,2})$', type: 'string' }, presetId: { enum: ['vivid', 'matte-fade', 'sepia'], type: 'string' } },
+  properties: { layer: { pattern: '^layer-(?:[1-9]|[1-9][0-9]{1,2})$', type: 'string' }, presetId: { enum: AI_TREATMENT_PORTABLE_LOOK_IDS, type: 'string' } },
   required: ['layer', 'presetId'], type: 'object',
 } as const;
 const AGENT_ADD_TEXT_LAYER_SCHEMA = {
