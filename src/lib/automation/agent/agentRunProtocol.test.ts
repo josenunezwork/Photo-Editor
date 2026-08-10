@@ -209,6 +209,7 @@ describe('agent run protocol', () => {
       { kind: 'tool-call', tool: 'gimpshop.resize_canvas', args: { operation: 'flip-horizontal' } },
       { kind: 'tool-call', tool: 'gimpshop.resize_canvas', args: { anchor: 'center', height: 64, width: 64 } },
       { kind: 'tool-call', tool: 'gimpshop.revert_last_agent_change', args: {} },
+      { kind: 'plan-proposal', steps: [{ targetKind: 'none', tool: 'gimpshop.inspect_image' }, { operation: 'gaussian-blur', targetKind: 'active-layer', tool: 'gimpshop.manage_effect' }] },
     ];
     for (const raw of representatives) {
       const parsed = parseAgentProposalV1(raw);
@@ -376,7 +377,7 @@ describe('agent run protocol', () => {
 
 describe('agent run protocol — ADR 0013 plan proposals', () => {
   const readStep = { targetKind: 'none', tool: 'gimpshop.inspect_image' } as const;
-  const effectStep = { targetKind: 'active-layer', tool: 'gimpshop.manage_effect' } as const;
+  const effectStep = { operation: 'gaussian-blur', targetKind: 'active-layer', tool: 'gimpshop.manage_effect' } as const;
   const plan = (steps: unknown) => parseAgentProposalV1({ kind: 'plan-proposal', steps });
 
   it('accepts a bounded closed-enum plan and freezes it', () => {
@@ -402,6 +403,8 @@ describe('agent run protocol — ADR 0013 plan proposals', () => {
     expect(plan('two steps')).toBeNull();
     expect(plan({ 0: readStep, 1: effectStep, length: 2 })).toBeNull();
     expect(parseAgentProposalV1({ kind: 'plan-proposal', steps: [readStep, effectStep], cursor: 0 })).toBeNull();
+    expect(plan([{ operation: 'gaussian-blur', targetKind: 'none', tool: 'gimpshop.inspect_image' }, effectStep])).not.toBeNull();
+    expect(plan([{ operation: 7, targetKind: 'active-layer', tool: 'gimpshop.manage_effect' }, readStep])).toBeNull();
   });
 
   it('rejects hostile step shapes without invoking an accessor', () => {

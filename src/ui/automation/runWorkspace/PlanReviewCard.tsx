@@ -66,7 +66,7 @@ export function PlanReviewCard({
             key={step.tool + ":" + step.targetKind + ":" + String(step.index)}
           >
             <span className="block font-medium text-primary">
-              {String(step.index + 1)}. {step.toolLabel}
+              {String(step.index + 1)}. {step.toolLabel}{step.operationLabel ? ` · ${step.operationLabel}` : ""}
             </span>
             <span className="mt-0.5 block text-[10px] opacity-85">
               {step.targetLabel} · {step.effectLabel}

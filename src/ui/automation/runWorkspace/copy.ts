@@ -261,6 +261,8 @@ export const STATUS_COPY: Readonly<Record<string, string>> = Object.freeze({
     "The plan named an operation outside the plan surface, so it was refused. No local edit was made.",
   "agent-unknown-target":
     "The plan named a target outside the closed set of the whole document, the active layer, or nothing, so it was refused.",
+  "agent-unknown-operation":
+    "The plan omitted, forbade, or named an operation outside that tool’s closed vocabulary, so it was refused. No local edit was made.",
   "repeated-refused-plan-proposal":
     "The same plan was refused for the same reason again, so the run stopped. Adjust the goal, the review timing, or Plan Mode before running again.",
   // IMP15 lane E — provider-free local planner status copy.
