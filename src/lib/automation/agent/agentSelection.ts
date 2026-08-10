@@ -82,7 +82,10 @@ function data(source: UnknownRecord, key: string): unknown {
 /** Parses only own enumerable data properties, never getters or inherited input. */
 export function parseAgentManageSelectionV1(source: unknown): AgentManageSelectionV1 | null {
   try {
-    const candidate = exactRecord(source, ['operation', 'radius', 'slot', 'invert', 'mode', 'reference', 'threshold', 'feather', 'criterion', 'combine', 'source'], 1, 5);
+    // Max keys must admit the parser's own canonical color-range output
+    // (operation + reference + threshold + feather + criterion + combine = 6):
+    // the companion wire carries the canonical form and admission re-parses it.
+    const candidate = exactRecord(source, ['operation', 'radius', 'slot', 'invert', 'mode', 'reference', 'threshold', 'feather', 'criterion', 'combine', 'source'], 1, 6);
     if (!candidate) return null;
     const rawOperation = data(candidate, 'operation');
     if (typeof rawOperation !== 'string' || !operations.has(rawOperation)) return null;

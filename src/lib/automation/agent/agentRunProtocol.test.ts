@@ -188,6 +188,36 @@ describe('agent run protocol', () => {
       'gimpshop.request_export': 'none',
     });
   });
+  it('re-parses its own canonical output for every representative proposal (wire idempotency)', () => {
+    // The companion wire carries the parser's canonical output and browser
+    // admission re-parses it, so parse(canonical(x)) must succeed and be
+    // stable. Color Range shipped (IMP20 C) violating this: its canonical
+    // form gained default keys past the arg-record key cap and every wire
+    // round trip was refused before a proposal card could render (IMP22 F).
+    const representatives: readonly Record<string, unknown>[] = [
+      { kind: 'tool-call', tool: 'gimpshop.get_status', args: {} },
+      { kind: 'tool-call', tool: 'gimpshop.inspect_image', args: { metrics: ['contrast'], scope: 'document' } },
+      { kind: 'tool-call', tool: 'gimpshop.manage_selection', args: { operation: 'color-range', reference: 'foreground', threshold: 24 } },
+      { kind: 'tool-call', tool: 'gimpshop.manage_selection', args: { combine: 'replace', criterion: 'composite', feather: 0, operation: 'color-range', reference: 'foreground', threshold: 24 } },
+      { kind: 'tool-call', tool: 'gimpshop.manage_selection', args: { combine: 'add', operation: 'selection-from-geometry', source: 'layer-bounds' } },
+      { kind: 'tool-call', tool: 'gimpshop.manage_selection', args: { operation: 'select-all' } },
+      { kind: 'tool-call', tool: 'gimpshop.add_adjustment', args: { action: 'add', op: 'exposure', params: { exposure: 0.25 }, target: 'document' } },
+      { kind: 'tool-call', tool: 'gimpshop.manage_effect', args: { action: 'add', op: 'brightness-contrast', params: { brightness: 0.1 }, target: 'document' } },
+      { kind: 'tool-call', tool: 'gimpshop.manage_layer_mask', args: { operation: 'add-mask-from-selection' } },
+      { kind: 'tool-call', tool: 'gimpshop.transform_layer', args: { anchor: 'bottom-right', layer: 'layer-1', operation: 'anchor', target: 'canvas' } },
+      { kind: 'tool-call', tool: 'gimpshop.transform_layer', args: { layer: 'layer-1', operation: 'set-position', x: 12, y: -7 } },
+      { kind: 'tool-call', tool: 'gimpshop.resize_canvas', args: { operation: 'flip-horizontal' } },
+      { kind: 'tool-call', tool: 'gimpshop.resize_canvas', args: { anchor: 'center', height: 64, width: 64 } },
+      { kind: 'tool-call', tool: 'gimpshop.revert_last_agent_change', args: {} },
+    ];
+    for (const raw of representatives) {
+      const parsed = parseAgentProposalV1(raw);
+      expect(parsed, JSON.stringify(raw)).not.toBeNull();
+      const reparsed = parseAgentProposalV1(JSON.parse(JSON.stringify(parsed)));
+      expect(reparsed, `canonical form must re-parse: ${JSON.stringify(parsed)}`).not.toBeNull();
+      expect(reparsed).toEqual(parsed);
+    }
+  });
   it('accepts only exact typed inspection, adjustment, transform, and same-run revert proposals', () => {
     const inspect = parseAgentProposalV1({ kind: 'tool-call', tool: 'gimpshop.inspect_image', args: { metrics: ['noise', 'edge-sharpness'], scope: 'document' } });
     expect(inspect).toMatchObject({ args: { metrics: ['noise', 'edge-sharpness'], scope: 'document' }, tool: 'gimpshop.inspect_image' });
