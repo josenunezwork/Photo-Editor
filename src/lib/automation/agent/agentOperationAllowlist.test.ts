@@ -35,13 +35,19 @@ describe('ADR 0010 operation-class vocabulary', () => {
     expect(new Set(catalogIds).size).toBe(catalogIds.length);
   });
 
-  it('admits exactly the two ADR 0010 non-destructive classes', () => {
+  it('pins exactly ADR 0021\'s five plan-deferrable non-destructive classes', () => {
     expect([...AGENT_ALLOWLISTABLE_OPERATION_CLASSES_V1].sort()).toEqual([
+      'layer-mask-authoring',
       'layer-properties',
       'non-destructive-effects',
+      'selection-algebra',
+      'text-creation',
     ]);
     expect(isAllowlistableOperationClassV1('layer-properties')).toBe(true);
     expect(isAllowlistableOperationClassV1('non-destructive-effects')).toBe(true);
+    expect(isAllowlistableOperationClassV1('selection-algebra')).toBe(true);
+    expect(isAllowlistableOperationClassV1('layer-mask-authoring')).toBe(true);
+    expect(isAllowlistableOperationClassV1('text-creation')).toBe(true);
   });
 
   it('parses only known classes and never widens allowlistability', () => {
@@ -52,7 +58,6 @@ describe('ADR 0010 operation-class vocabulary', () => {
       'crop-and-pixel-transform',
       'raster-layer-flip',
       'canvas-size',
-      'selection-algebra',
       'layer-transform',
       'layer-stack',
       'masks-and-merge',
@@ -97,7 +102,7 @@ describe('allowlist grant/revoke/expiry state machine', () => {
 
   it('fails closed for unknown, destructive, and gated classes', () => {
     const empty = createAgentOperationAllowlistV1('doc-1', 'run-1');
-    for (const rejected of ['crop-and-pixel-transform', 'selection-algebra', 'masks-and-merge', 'reviewed-bounded-export', 'reviewed-cross-document-copy', 'unknown-class', '', 7, null]) {
+    for (const rejected of ['crop-and-pixel-transform', 'masks-and-merge', 'reviewed-bounded-export', 'reviewed-cross-document-copy', 'unknown-class', '', 7, null]) {
       const result = grantAgentOperationClassV1(empty, rejected, clockAt(1_000));
       expect(result.granted).toBe(false);
       if (!result.granted) expect(result.code).toBe('class-not-allowlistable');
