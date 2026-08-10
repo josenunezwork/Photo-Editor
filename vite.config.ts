@@ -120,9 +120,13 @@ function hostedArtifactBoundary() {
       };
       const assetPaths = emittedFiles(resolve(dist, 'assets'));
       const liteRtWasmPaths = emittedFiles(resolve(dist, 'litert-wasm'));
+      // ADR 0024 puts Agent Run's lazy graph under its own stable root. Pass
+      // that root through the same pure manifest builder as every other
+      // emitted path so its deliberate on-demand exclusion is testable.
+      const agentRunPaths = emittedFiles(resolve(dist, 'agent-lazy'));
       writeFileSync(
         resolve(dist, 'precache-manifest.json'),
-        standalonePrecachePaths(assetPaths, liteRtWasmPaths),
+        standalonePrecachePaths(assetPaths, liteRtWasmPaths, agentRunPaths),
         'utf8',
       );
     },
@@ -189,12 +193,32 @@ export default defineConfig(({ command }) => {
     sourcemap: 'hidden',
     rollupOptions: {
       output: {
+        onlyExplicitManualChunks: true,
+        // ADR 0024: Agent Run is shipped but fetched only when opened. Keep
+        // its files below a stable root so precache policy never depends on a
+        // content hash. Only the Agent Run entry and its independently lazy
+        // Agent Run children move; shared editor chunks stay cacheable and,
+        // critically, never become a false on-demand boot dependency.
+        chunkFileNames(chunk) {
+          const isAgentRunChunk = chunk.name === 'agent-run' || chunk.name.startsWith('agentRun');
+          return isAgentRunChunk
+            ? 'agent-lazy/[name]-[hash].js'
+            : 'assets/[name]-[hash].js';
+        },
         // Peel the heavy, downstream-only libraries (Radix primitives, the
         // icon set) into their own long-lived cache chunks so app edits don't
         // bust them. React and the rest stay in `vendor` — splitting React out
         // too creates a vendor<->react import cycle for no caching win. PSD
         // parsing stays isolated so its on-demand import does not inflate startup.
         manualChunks(id, { getModuleInfo }) {
+          // Keep Agent Run's UI entrypoints in an on-demand segment. Their
+          // transitive implementation graph remains owned by Rollup so shared
+          // editor/runtime modules retain their existing cache chunks.
+          if (
+            id.includes('/src/ui/automation/AgentRun')
+            || id.includes('/src/ui/automation/runWorkspace/')
+            || id.endsWith('/src/ui/layout/LocalAgentRunShortcut.tsx')
+          ) return 'agent-run';
           // The shared keymap is the entry point for stable editor state and
           // shortcut infrastructure. Keep that eager core in its own cache chunk
           // so ordinary AppShell changes do not push the main entry over budget.
