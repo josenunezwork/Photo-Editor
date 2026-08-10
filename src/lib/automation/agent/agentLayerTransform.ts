@@ -6,8 +6,10 @@ import {
   filledLayerRect,
   fittedLayerRect,
   layerAlignTargetBounds,
+  anchoredLayerOffset,
   type LayerAlignKind,
   type LayerAlignTarget,
+  type LayerAnchor,
 } from '@/lib/layerAlign';
 import { layerMovedToOffset } from '@/lib/layerQuad';
 
@@ -26,15 +28,22 @@ const MAX_POSITION = 1_000_000;
 const MAX_ROTATION_MILLI_DEGREES = 360_000_000;
 
 export const AGENT_LAYER_TRANSFORM_OPERATIONS_V1 = [
-  'set-position', 'rotate', 'center', 'align', 'fit', 'fill',
+  'set-position', 'rotate', 'center', 'align', 'anchor', 'fit', 'fill',
 ] as const;
 export type AgentLayerTransformOperationIdV1 = typeof AGENT_LAYER_TRANSFORM_OPERATIONS_V1[number];
+
+/** Center remains the existing dedicated operation; anchors complete its eight non-center siblings. */
+export const AGENT_LAYER_TRANSFORM_ANCHORS_V1 = [
+  'top-left', 'top-center', 'top-right', 'center-left', 'center-right', 'bottom-left', 'bottom-center', 'bottom-right',
+] as const satisfies readonly Exclude<LayerAnchor, 'center'>[];
+export type AgentLayerTransformAnchorV1 = typeof AGENT_LAYER_TRANSFORM_ANCHORS_V1[number];
 
 export type AgentLayerTransformV1 =
   | Readonly<{ layer: string; operation: 'set-position'; x: number; y: number }>
   | Readonly<{ layer: string; operation: 'rotate'; milliDegrees: number }>
   | Readonly<{ layer: string; operation: 'center'; target: LayerAlignTarget }>
   | Readonly<{ layer: string; operation: 'align'; edge: LayerAlignKind; target: LayerAlignTarget }>
+  | Readonly<{ layer: string; operation: 'anchor'; anchor: AgentLayerTransformAnchorV1; target: LayerAlignTarget }>
   | Readonly<{ layer: string; operation: 'fit' | 'fill'; target: LayerAlignTarget }>;
 
 /** Local-only resolved action. A provider must never receive layerId. */
@@ -110,6 +119,14 @@ export function parseAgentLayerTransformV1(value: unknown): AgentLayerTransformV
       const parsedTarget = target(ownValue(parsed, 'target'));
       const validEdge = edge === 'left' || edge === 'horizontal-center' || edge === 'right' || edge === 'top' || edge === 'vertical-center' || edge === 'bottom';
       return parsed && validEdge && parsedTarget ? freeze({ layer, operation, edge: edge as LayerAlignKind, target: parsedTarget }) : null;
+    }
+    if (operation === 'anchor') {
+      const parsed = exactKeys(value, ['layer', 'operation', 'anchor', 'target']);
+      const anchor = ownValue(parsed, 'anchor');
+      const parsedTarget = target(ownValue(parsed, 'target'));
+      return parsed && AGENT_LAYER_TRANSFORM_ANCHORS_V1.includes(anchor as AgentLayerTransformAnchorV1) && parsedTarget
+        ? freeze({ layer, operation, anchor: anchor as AgentLayerTransformAnchorV1, target: parsedTarget })
+        : null;
     }
     return null;
   } catch {
@@ -201,6 +218,8 @@ export function agentLayerTransformAfterDocumentV1(before: Document, plan: Agent
     next = { ...layer, offset: centeredLayerOffset(layer, bounds!) };
   } else if (transform.operation === 'align') {
     next = { ...layer, offset: alignedLayerOffset(layer, bounds!, transform.edge) };
+  } else if (transform.operation === 'anchor') {
+    next = { ...layer, offset: anchoredLayerOffset(layer, bounds!, transform.anchor) };
   } else {
     const rect = transform.operation === 'fit' ? fittedLayerRect(layer, bounds!) : filledLayerRect(layer, bounds!);
     if (!rect) return null;
@@ -218,6 +237,7 @@ export function agentLayerTransformHistoryLabelV1(input: AgentLayerTransformV1):
   if (input.operation === 'rotate') return 'Rotate Layer';
   if (input.operation === 'center') return input.target === 'canvas' ? 'Center Layer in Canvas' : 'Center Layer in Selection';
   if (input.operation === 'align') return input.target === 'canvas' ? 'Align Layer' : 'Align Layer to Selection';
+  if (input.operation === 'anchor') return input.target === 'canvas' ? 'Snap Layer to Canvas' : 'Snap Layer to Selection';
   return input.operation === 'fit'
     ? input.target === 'canvas' ? 'Fit Layer to Canvas' : 'Fit Layer to Selection'
     : input.target === 'canvas' ? 'Fill Layer to Canvas' : 'Fill Layer to Selection';

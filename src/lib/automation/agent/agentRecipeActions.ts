@@ -30,6 +30,20 @@ export interface AgentResizeCanvasV1 {
   readonly anchor: CanvasAnchor;
 }
 
+export const AGENT_DOCUMENT_GEOMETRY_OPERATIONS_V1 = [
+  'flip-horizontal',
+  'flip-vertical',
+  'rotate-90-cw',
+  'rotate-90-ccw',
+] as const;
+export const AGENT_RESIZE_CANVAS_OPERATIONS_V1 = [
+  'resize-canvas',
+  ...AGENT_DOCUMENT_GEOMETRY_OPERATIONS_V1,
+] as const;
+export type AgentDocumentGeometryOperationV1 = typeof AGENT_DOCUMENT_GEOMETRY_OPERATIONS_V1[number];
+export interface AgentDocumentGeometryV1 { readonly operation: AgentDocumentGeometryOperationV1; }
+const DOCUMENT_GEOMETRY_OPERATIONS = new Set<string>(AGENT_DOCUMENT_GEOMETRY_OPERATIONS_V1);
+
 export interface AgentApplyPortableLookV1 {
   readonly layer: string;
   readonly presetId: typeof AI_TREATMENT_PORTABLE_LOOK_IDS[number];
@@ -124,8 +138,14 @@ export function agentResizeCanvasFitsBudgetV1(width: number, height: number): bo
     && pixels * 16 <= AGENT_RECIPE_ACTION_LIMITS_V1.maxEstimatedGpuBytes;
 }
 
-export function parseAgentResizeCanvasV1(input: unknown): AgentResizeCanvasV1 | null {
+/** Canvas bounds and whole-document geometry deliberately share one closed tool. */
+export function parseAgentResizeCanvasV1(input: unknown): AgentResizeCanvasV1 | AgentDocumentGeometryV1 | null {
   try {
+    const geometry = exact(input, ['operation']);
+    const operation = value(geometry, 'operation');
+    if (geometry && typeof operation === 'string' && DOCUMENT_GEOMETRY_OPERATIONS.has(operation)) {
+      return frozen({ operation: operation as AgentDocumentGeometryOperationV1 });
+    }
     const record = exact(input, ['width', 'height', 'anchor']);
     const width = integer(value(record, 'width'), 1, AGENT_RECIPE_ACTION_LIMITS_V1.maxCanvasEdge);
     const height = integer(value(record, 'height'), 1, AGENT_RECIPE_ACTION_LIMITS_V1.maxCanvasEdge);

@@ -5,6 +5,7 @@ import { AGENT_TEXT_FONT_FAMILIES_V1, agentResizeCanvasFitsBudgetV1, parseAgentA
 describe('closed Agent recipe action DTOs', () => {
   it('accepts only the three flat bounded action shapes', () => {
     expect(parseAgentResizeCanvasV1({ width: 800, height: 600, anchor: 'center' })).toEqual({ width: 800, height: 600, anchor: 'center' });
+    expect(parseAgentResizeCanvasV1({ operation: 'rotate-90-cw' })).toEqual({ operation: 'rotate-90-cw' });
     expect(parseAgentApplyPortableLookV1({ layer: 'layer-2', presetId: 'sepia' })).toEqual({ layer: 'layer-2', presetId: 'sepia' });
     expect(parseAgentAddTextLayerV1({ content: 'Exact\ncopy', align: 'center', bold: false, italic: true, color: '#AAbb00', fontSize: 32 })).toEqual({ content: 'Exact\ncopy', align: 'center', bold: false, italic: true, color: '#aabb00', fontSize: 32 });
   });
@@ -32,6 +33,8 @@ describe('closed Agent recipe action DTOs', () => {
 
   it('rejects generic recipes, coordinates, identifiers, getters, unsafe text, and budget overages', () => {
     expect(parseAgentResizeCanvasV1({ width: 10, height: 10, anchor: 'center', steps: [] })).toBeNull();
+    expect(parseAgentResizeCanvasV1({ operation: 'resample' })).toBeNull();
+    expect(parseAgentResizeCanvasV1({ operation: 'flip-horizontal', width: 10 })).toBeNull();
     expect(parseAgentResizeCanvasV1({ width: 16_384, height: 16_384, anchor: 'center' })).toBeNull();
     expect(agentResizeCanvasFitsBudgetV1(16_384, 16_384)).toBe(false);
     expect(parseAgentApplyPortableLookV1({ layer: 'private-id', presetId: 'vivid' })).toBeNull();

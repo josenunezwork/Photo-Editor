@@ -86,7 +86,7 @@ describe('load-saved-selection addressing', () => {
 
   it('keeps the operation vocabulary frozen and additive', () => {
     expect(AGENT_SELECTION_OPERATIONS_V1).toEqual([
-      'select-all', 'clear', 'invert', 'feather', 'grow', 'shrink', 'border', 'load-saved-selection', 'color-range',
+      'select-all', 'clear', 'invert', 'feather', 'grow', 'shrink', 'border', 'load-saved-selection', 'color-range', 'selection-from-geometry',
     ]);
     // Deliberately absent: saving and deleting are durable, non-undoable local
     // writes with no revision to prove and no rollback path.

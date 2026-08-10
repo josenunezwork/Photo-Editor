@@ -2176,7 +2176,7 @@ describe("ADR 0014 tighten-only operation policy seam", () => {
       const row = editor.querySelector(
         '[data-agent-operation-policy-class="canvas-size"]',
       ) as HTMLElement;
-      await user.click(within(row).getByRole("radio", { name: /Canvas Size: Ask/i }));
+      await user.click(within(row).getByRole("radio", { name: /Document Geometry: Ask/i }));
       expect(setItem).toHaveBeenCalled();
     } finally {
       setItem.mockRestore();

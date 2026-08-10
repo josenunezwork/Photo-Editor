@@ -100,12 +100,14 @@ function Harness({
 }
 
 const CONTINUATION_SEED: AgentRunContinuationSeedV1 = Object.freeze({
-  version: "agent-run-continuation-v1",
+  version: "agent-run-continuation-v2",
   goal: "Improve tone and color.",
   outcomeCode: "budget-exhausted",
   summaryCodes: Object.freeze([Object.freeze({ code: "observed", count: 1 })]),
   errorCodes: Object.freeze([]),
   mutationCount: 0,
+  finalRevision: 4,
+  mutationDigest: Object.freeze([]),
 });
 
 function goalInput(): HTMLTextAreaElement {

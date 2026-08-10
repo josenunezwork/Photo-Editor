@@ -6636,3 +6636,96 @@ the receipt answers both without scraping stdout.
 Playwright was not run. Curves remains outside the agent vocabulary by deliberate declination.
 The IMP19 carry-overs stand: live-key cassette recording and workstream I — though lane F's
 keyless canary is the first real step toward unblocking the latter without a credential.
+
+## IMP22 — Agentic breadth + browser truth: anchors, document geometry, geometry selection, continuation carry, schema binding, the first browser run in three rounds (opened + landed 2026-08-10)  ✅
+
+**Trigger:** owner direction to keep improving the agent. Scoping measured the remaining
+reviewed-local mass and found it clustered: 16 anchor snaps ("the transform vocabulary has no
+anchor operation"), 8 geometry selections ("not one of the eight selection operations" — a stale
+count), 6 document-geometry commands, plus three structural debts carried on the record: the
+IMP20 Lane-C defect class still only test-detected, ADR 0020's continuation "loses run-local
+context," and two consecutive rounds closing with *"nothing has been exercised in a browser."*
+Scoping also found the agent-run browser specs matched **no project in the primary Playwright
+config** — `--list` returned "No tests found" (they live under the separate
+`playwright.agent.config.ts`, which simply had not been run in rounds).
+
+**Lanes (six concurrent `codex exec` runs, gpt-5.6-terra medium, worktrees
+`~/.gimpshop-worktrees/imp22-{a..f}`, merge train D → F → B → C → A → E, E last by design):**
+✅ **A** anchor vocabulary (`transform_layer` gains a closed 8-anchor × canvas/selection
+operation; 16 promotions; no-selection refusal matched to the editor) · ✅ **B** document
+geometry (`resize_canvas` gains flip-horizontal/vertical + rotate-90-cw/ccw; 4 promotions;
+**image-size resample declined** — lossy, method choice is aesthetic; two-flips/four-rotations
+identity tests) · ✅ **C** selection from geometry (`manage_selection` gains
+`selection-from-geometry` with layer-bounds/text-outline sources × the existing combine enum;
+8 promotions; followed the editor's real commands rather than the spec's `layer-alpha` guess —
+Alpha-to-Selection is a separate canvas-readback command and stays reviewed-local) · ✅ **D**
+continuation carry (seed v2: ordered closed-code mutation digest + final revision, threaded into
+the next segment's first turn as information-not-authority; parity provably unchanged) · ✅ **E**
+schema binding (provider schemas now defined **at** `AGENT_TOOL_SURFACE_V1` entries;
+`agentProviderTurn` exports are derived readers; byte-identical wire proven by a committed
+serialized snapshot; moved-parameter experiment run and reverted honestly — the Lane-C class is
+now single-ownership + whole-wire-snapshot detected, not type-level prevented) · ✅ **F** browser
+truth (restored a runnable keyless agent-run project, repaired the drifted specs, extended over
+the IMP20/21 surface, and **ran it**).
+
+**Every lane hit its predicted parity exactly. Final: 408 decisions · 198 agent-run ·
+131 reviewed-local · 79 manual-only** (170 → 198; across IMP20–22 the agent went 139 → 198).
+All six receipts: `produced_work=yes`, clean trees — the `-o` receipt mechanism from IMP21
+caught the zsh `${lane^^}` launcher failure immediately on the first attempt.
+
+**The browser run was the round's real story — four genuine findings, none visible to any Node
+test:**
+
+1. **Color Range never worked through the companion wire — since IMP20.** `parseAgentManageSelectionV1`
+   capped the args record at 5 keys while its own canonical output carries 6 (defaults for
+   feather/criterion/combine). The wire carries the canonical form; admission re-parses the
+   wire; every color-range turn — mocked or live — died as `invalid-response` before a proposal
+   card rendered. Fixed (cap → 6) with a **wire-idempotency guard**: every representative
+   proposal's canonical form must re-parse to itself; verified to fail at cap 5. Third
+   consecutive round in which a shipped defect sat under green gates.
+2. **Lane C's replace-combine goal proof was dead code**: `/\\b(?:select|make)\b/` matches a
+   literal backslash-b, so the most common phrasing was always refused (fail-closed, so safety
+   held). Fixed + the missing `classifyAgentExecutionCall` geometry tests added.
+3. **Adjustment-layer authoring stops the run**: `manage_layer_stack add-adjustment-layer`
+   executes, the layer renders in the Layers panel, then the run stops itself with
+   `document-changed-during-action`. First browser exercise of IMP21-A's path tripping the
+   run's document-identity guard after its own committed mutation. Recorded as `test.fail()`
+   with a repro comment; follow-up task spawned.
+4. **Mobile first screen regressed (IMP21-era)**: on 390×720 the composer's accreted blocks
+   (Plan Mode explainer, continuation card, budget HUD) push the primary action below the
+   drawer fold — exactly what the first-screen spec protects. Reproduces at the IMP22 branch
+   point. `test.fail()` + a design-decision task spawned (IMP18-C placed the toggle with the
+   goal deliberately; the mobile layout is an owner call).
+
+**And one deep product truth, learned by making the flagship spec pass honestly:** the
+canonical select → mask → adjust composition **cannot ride one goal**. The execution policy
+refuses any effect/adjustment while a selection is active (it would silently re-scope the node),
+the mask executor deliberately keeps the selection, the clear proof literally requires the word
+"selection," and any goal containing "selection"/"mask" alongside an effect is a spatial request
+routed to human region review. The composition is therefore **three narrow reviewed goals** —
+select+mask, clear, effect — which is the designed UX, and the flagship spec now proves exactly
+that end to end in a real browser: admission, policy, execution, GPU compositing, journal, and
+receipts, 7 provider round-trips, green in 11s. The e2e suite also surfaced that the v3
+reviewed-procedure family's zero-companion invariant predated IMP19-H's local inbox poll — one
+exemption comment brought all 17 back green.
+
+**Merge notes:** the stale-copy pattern appeared again (CAPABILITY_MATRIX row carried by two
+lanes; A's transform stepCopy vs E's table), resolved by splicing true edits; generated
+artifacts were regenerated, never hand-merged; E's `LEGACY_*` constant shims (16 dead copies
+that had silently absorbed A/B/C's live schema edits in the auto-merge) were deleted and the
+lane edits ported into the table-owned schemas — the wire snapshot then pinned exactly the
+three intended additions. One stale closed-set literal (selection vocabulary 9 → 10) updated
+per its own "frozen and additive" contract.
+
+**Final state:** full suite **615/615 files, 7,974 passing / 2 skipped, 0 failures**; six gates
+green; build green; bundle
+**entry 295.41 / boot 493.87 / total 1032.71 kB gzip** against 340 / 520 / 1050 with WASM and
+install-precache clean; keyless agent-run browser suite **75 passed** (incl. the two
+`test.fail()`-recorded defects) under `playwright.agent.config.ts`; `chromium-desktop`
+**92 passed, 0 failed**. The end-of-round suite surfaced 4 UI-test failures, all one cause —
+lane B retitled the `canvas-size` policy class to "Document Geometry" and four accessible-name
+literals lagged; updated, no production change.
+
+**Not verified, explicitly:** live-provider behaviour (no key, unchanged), the two recorded
+defects above, real pointer gestures in the synthetic-input blind-spot catalog, deployment.
+IMP19 carry-overs stand: live-key cassette recording, workstream I.

@@ -151,7 +151,13 @@ async function closeRemoteAndCompanionRequests(
     }
     if (
       url.pathname.startsWith(LOCAL_AI_PREFIX) &&
-      url.pathname !== LOCAL_AI_PREFIX + "agent/status"
+      url.pathname !== LOCAL_AI_PREFIX + "agent/status" &&
+      // IMP19 H mounts a local external-command inbox the workspace polls on
+      // every dev-server session. It is a loopback panel feature, not a
+      // provider dispatch, so it is outside this invariant — which exists to
+      // prove a reviewed local procedure sends nothing to a companion or
+      // remote provider.
+      url.pathname !== LOCAL_AI_PREFIX + "agent/inbox"
     ) {
       companion += 1;
       return route.abort("blockedbyclient");

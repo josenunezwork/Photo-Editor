@@ -66,6 +66,11 @@ function run(response: unknown, overrides: Partial<Parameters<typeof runAgentPro
 }
 
 describe('agent provider turn v1', () => {
+  it('pins the serialized provider-schema wire for every declared function', () => {
+    const wire = agentProviderTurnToolDefinitionsV1().map(({ name, parameters }) => ({ name, parameters }));
+    expect(JSON.stringify(wire)).toMatchSnapshot();
+  });
+
   it('exposes only the closed round tool surface', () => {
     const definitions = agentProviderTurnToolDefinitionsV1();
     const names = definitions.map((definition) => definition.name);
@@ -392,6 +397,7 @@ describe('agent provider turn v1', () => {
       await expect(run(call('gimpshop_add_adjustment', args))).resolves.toMatchObject({ proposal: { kind: 'tool-call', tool: 'gimpshop.add_adjustment' } });
     }
     await expect(run(call('gimpshop_transform_layer', { layer: 'layer-2', operation: 'rotate', milliDegrees: 90_000 }))).resolves.toMatchObject({ proposal: { kind: 'tool-call', tool: 'gimpshop.transform_layer' } });
+    await expect(run(call('gimpshop_transform_layer', { layer: 'layer-2', operation: 'anchor', anchor: 'bottom-right', target: 'canvas' }))).resolves.toMatchObject({ proposal: { args: { anchor: 'bottom-right', layer: 'layer-2', operation: 'anchor', target: 'canvas' }, kind: 'tool-call', tool: 'gimpshop.transform_layer' } });
     await expect(run(call('gimpshop_transform_raster_layer', { layer: 'layer-2', operation: 'flip-vertical' }))).resolves.toMatchObject({ proposal: { args: { layer: 'layer-2', operation: 'flip-vertical' }, kind: 'tool-call', tool: 'gimpshop.transform_raster_layer' } });
     await expect(run(call('gimpshop_revert_last_agent_change'))).resolves.toMatchObject({ proposal: { args: {}, kind: 'tool-call', tool: 'gimpshop.revert_last_agent_change' } });
     await expect(run(call('gimpshop_resize_canvas', { anchor: 'center', height: 800, width: 1200 }))).resolves.toMatchObject({ proposal: { kind: 'tool-call', tool: 'gimpshop.resize_canvas' } });
@@ -458,6 +464,15 @@ describe('agent provider turn v1', () => {
     await expect(run(call('gimpshop_get_status'), { request: { ...request, operatorFeedback: { text: 'no consent flag' } } })).rejects.toBeInstanceOf(AgentProviderTurnError);
   });
 
+  it('forwards closed continuation context only as first-turn information', async () => {
+    const seen: OpenAiResponsesRequest[] = [];
+    const continuation = { version: 'agent-run-continuation-v2', finalRevision: 4, mutations: [{ tool: 'gimpshop.manage_selection', summaryCode: 'executed', outcome: 'ok' }] };
+    await run(call('gimpshop_get_status'), { request: { ...request, continuation }, responder: async (providerRequest) => { seen.push(structuredClone(providerRequest)); return call('gimpshop_get_status'); } });
+    expect(JSON.stringify(seen[0]?.input)).toContain('gimpshop.manage_selection');
+    expect(JSON.stringify(seen[0]?.input)).toContain('finalRevision');
+    expect(seen[0]?.instructions).toContain('does not replace the current observation');
+  });
+
   it('rejects missing, multiple, prose, malformed, unsafe and unavailable calls', async () => {
     await expect(run({ output: [] }, { responder: async () => ({ output: [] }) })).rejects.toBeInstanceOf(AgentProviderTurnError);
     await expect(run({ output: [call('gimpshop_get_status').output[0], call('gimpshop_finish_agent_run', { outcomeCode: 'completed' }).output[0]] })).rejects.toBeInstanceOf(AgentProviderTurnError);
@@ -478,6 +493,9 @@ describe('agent provider turn v1', () => {
     await expect(run(call('gimpshop_add_adjustment', { action: 'add', op: 'vibrance', params: { vibrance: 0.2, seed: 42 }, target: 'document' }))).rejects.toBeInstanceOf(AgentProviderTurnError);
     await expect(run(call('gimpshop_add_adjustment', { action: 'add', op: 'vibrance', params: { allowUi: true, vibrance: 0.2 }, target: 'document' }))).rejects.toBeInstanceOf(AgentProviderTurnError);
     await expect(run(call('gimpshop_transform_layer', { layer: 'layer-2', operation: 'rotate', milliDegrees: 1, x: 1 }))).rejects.toBeInstanceOf(AgentProviderTurnError);
+    await expect(run(call('gimpshop_transform_layer', { layer: 'layer-2', operation: 'anchor', anchor: 'middle', target: 'canvas' }))).rejects.toBeInstanceOf(AgentProviderTurnError);
+    await expect(run(call('gimpshop_transform_layer', { layer: 'layer-2', operation: 'anchor', anchor: 'top-left', target: 'document' }))).rejects.toBeInstanceOf(AgentProviderTurnError);
+    await expect(run(call('gimpshop_transform_layer', { layer: 'layer-2', operation: 'anchor', anchor: 'top-left', target: 'canvas', x: 1 }))).rejects.toBeInstanceOf(AgentProviderTurnError);
     await expect(run(call('gimpshop_transform_raster_layer', { layer: 'layer-2', operation: 'rotate' }))).rejects.toBeInstanceOf(AgentProviderTurnError);
     await expect(run(call('gimpshop_transform_raster_layer', { layer: 'layer-2', operation: 'flip-horizontal', x: 2 }))).rejects.toBeInstanceOf(AgentProviderTurnError);
     await expect(run(call('gimpshop_revert_last_agent_change', { actionId: 'human-change' }))).rejects.toBeInstanceOf(AgentProviderTurnError);
