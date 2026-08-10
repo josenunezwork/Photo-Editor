@@ -10,6 +10,14 @@ import {
   useState,
 } from "react";
 
+/** Supplied by the IMP24 build flag split (lane A). */
+declare const __LOCAL_AI_COMPANION__: boolean;
+
+// Vite replaces the symbol in artifacts. Vitest does not apply Vite defines,
+// so its existing dev-workspace fixtures retain the companion presentation.
+const localAiCompanionEnabled =
+  typeof __LOCAL_AI_COMPANION__ === "undefined" || __LOCAL_AI_COMPANION__;
+
 import { Pause, Play, Square } from "lucide-react";
 
 import type {
@@ -266,6 +274,10 @@ import {
   type AgentRunSourceV1,
 } from "@/lib/automation/agent/agentLocalPlanner";
 import { AgentRunSourceSelector } from "./runWorkspace/AgentRunSourceSelector";
+import {
+  KEYLESS_LOCAL_PLANNER_INTENTS_SOURCE_V1,
+  KEYLESS_LOCAL_PLANNER_STARTERS_V1,
+} from "./runWorkspace/keylessLocalPlannerPresentation";
 // IMP15 lane G
 import {
   GoalComposer,
@@ -468,19 +480,21 @@ export function AgentRunWorkspace({
   // planner; the source is locked per run and never switches mid-run.
   const [runSourceChoice, setRunSourceChoice] =
     useState<AgentRunSourceChoiceV1>("auto");
-  const [runSourceLive, setRunSourceLive] =
-    useState<AgentRunSourceV1>("gemini");
+  const [runSourceLive, setRunSourceLive] = useState<AgentRunSourceV1>(
+    localAiCompanionEnabled ? "gemini" : "local-planner",
+  );
   const [localPlannerIntent, setLocalPlannerIntent] = useState<string | null>(
     null,
   );
   const [localPlannerNotice, setLocalPlannerNotice] = useState<string | null>(
     null,
   );
-  const runSourceRef = useRef<AgentRunSourceV1>("gemini");
-  const effectiveRunSource = resolveAgentRunSourceV1(
-    runSourceChoice,
-    companionState === "ready",
+  const runSourceRef = useRef<AgentRunSourceV1>(
+    localAiCompanionEnabled ? "gemini" : "local-planner",
   );
+  const effectiveRunSource: AgentRunSourceV1 = localAiCompanionEnabled
+    ? resolveAgentRunSourceV1(runSourceChoice, companionState === "ready")
+    : "local-planner";
   const runSourceInvalidationRef = useRef(effectiveRunSource);
   const [authorityProfile, setAuthorityProfile] =
     useState<AgentAuthorityProfileId>("interactive-s");
@@ -956,7 +970,8 @@ export function AgentRunWorkspace({
 
   useEffect(() => {
     mountedRef.current = true;
-    void checkCompanion();
+    if (localAiCompanionEnabled) void checkCompanion();
+    else setCompanionState("unavailable");
     return () => {
       mountedRef.current = false;
     };
@@ -5278,6 +5293,7 @@ export function AgentRunWorkspace({
       operationPolicySummary={operationPolicySummary}
       recheckDisabled={Boolean(controllerRef.current)}
       runId={runIdRef.current ?? undefined}
+      showCompanion={localAiCompanionEnabled}
       spatialGoal={spatialGoal}
       turns={turns}
       visuals={visuals}
@@ -5664,7 +5680,9 @@ export function AgentRunWorkspace({
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1">
           <button
-            aria-label={`Explore ${AGENT_CAPABILITY_CATALOG_SUMMARY_V1.total} Capabilities: ${AGENT_CAPABILITY_CATALOG_SUMMARY_V1.agentRun} ready in Agent Run and ${AGENT_CAPABILITY_STARTERS_V1.length} guided starters`}
+            aria-label={localAiCompanionEnabled
+              ? `Explore ${AGENT_CAPABILITY_CATALOG_SUMMARY_V1.total} Capabilities: ${AGENT_CAPABILITY_CATALOG_SUMMARY_V1.agentRun} ready in Agent Run and ${AGENT_CAPABILITY_STARTERS_V1.length} guided starters`
+              : `Explore Local Planner: ${KEYLESS_LOCAL_PLANNER_INTENTS_SOURCE_V1.length} supported bounded edits and ${KEYLESS_LOCAL_PLANNER_STARTERS_V1.length} starters`}
             aria-haspopup="dialog"
             aria-expanded={capabilityBrowserOpen}
             className="focus-ring min-h-11 rounded border border-border bg-panel px-2 py-1 text-left text-[11px] leading-4 text-primary hover:bg-hover"
@@ -5673,11 +5691,14 @@ export function AgentRunWorkspace({
             type="button"
           >
             <span className="block font-medium">
-              Explore {AGENT_CAPABILITY_CATALOG_SUMMARY_V1.total} Capabilities
+              {localAiCompanionEnabled
+                ? `Explore ${AGENT_CAPABILITY_CATALOG_SUMMARY_V1.total} Capabilities`
+                : "Explore Local Planner"}
             </span>
             <span className="block text-[10px] text-muted">
-              {AGENT_CAPABILITY_CATALOG_SUMMARY_V1.agentRun} ready ·{" "}
-              {AGENT_CAPABILITY_STARTERS_V1.length} guided starters
+              {localAiCompanionEnabled
+                ? `${AGENT_CAPABILITY_CATALOG_SUMMARY_V1.agentRun} ready · ${AGENT_CAPABILITY_STARTERS_V1.length} guided starters`
+                : `${KEYLESS_LOCAL_PLANNER_STARTERS_V1.length} bounded edits · on-device`}
             </span>
           </button>
           <button
@@ -5697,7 +5718,7 @@ export function AgentRunWorkspace({
                   : `${operationPolicySummary.tightenedCount} of ${operationPolicySummary.totalCount} tightened`}
             </span>
           </button>
-          <span
+          {localAiCompanionEnabled ? <span
             aria-label={
               companionState === "ready"
                 ? "Gemini companion connected"
@@ -5731,7 +5752,14 @@ export function AgentRunWorkspace({
               : companionState === "checking"
                 ? "Checking…"
                 : "Gemini Offline"}
-          </span>
+          </span> : <span
+            aria-label="Local planner runs on this device"
+            className="inline-flex items-center gap-1 text-[10px] text-emerald-300"
+            role="status"
+          >
+            <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+            On-device
+          </span>}
         </div>
       </div>
       <ReviewedProcedureRecoveryNotice
@@ -6255,19 +6283,21 @@ export function AgentRunWorkspace({
                 disabled={goalLocked || Boolean(controllerRef.current)}
                 effective={activeRunSource}
                 onChoose={setRunSourceChoice}
+                showCompanion={localAiCompanionEnabled}
               />
               <GoalComposerHelpers
                 historyStore={historyStore ?? defaultAgentRunHistoryStore()}
                 now={now}
                 onChange={updateGoal}
                 readOnly={goalLocked}
+                showKeylessStarters={!localAiCompanionEnabled}
               />
             </>
           ) : null}
           {!spatialGoal &&
           statusCode !== "profile-changed-recapture-required" ? (
             <>
-              {companionState !== "ready" ? (
+              {localAiCompanionEnabled && companionState !== "ready" ? (
                 <div
                   className="mt-0 flex min-h-11 min-w-0 items-center justify-between gap-2 rounded border border-yellow-400/30 bg-yellow-400/10 pl-2 text-[11px] text-yellow-100"
                   id="agent-run-connection-status"
