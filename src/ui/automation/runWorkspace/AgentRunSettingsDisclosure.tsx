@@ -40,6 +40,7 @@ export function AgentRunSettingsDisclosure({
   operationPolicySummary,
   recheckDisabled,
   runId,
+  showCompanion,
   spatialGoal,
   turns,
   visuals,
@@ -66,6 +67,7 @@ export function AgentRunSettingsDisclosure({
   readonly operationPolicySummary: AgentOperationPolicySummaryV1;
   readonly recheckDisabled: boolean;
   readonly runId: string | undefined;
+  readonly showCompanion: boolean;
   readonly spatialGoal: boolean;
   readonly turns: number;
   readonly visuals: number;
@@ -170,7 +172,11 @@ export function AgentRunSettingsDisclosure({
                   {AGENT_RUN_OPERATIONAL_BUDGET.maxVisualObservations}
                 </span>
               </div>
-              {companionState === "ready" ? (
+              {!showCompanion ? (
+                <p className="mt-2 rounded border border-accent/30 bg-accent/10 p-2 text-[10px] leading-4 text-secondary">
+                  Local planner is deterministic and on-device. It makes no network request, needs no account, and every proposed edit still goes through the same review and native Undo.
+                </p>
+              ) : companionState === "ready" ? (
                 <div className="mt-2 flex min-h-11 items-center justify-between gap-2 rounded border border-border bg-input pl-2 text-[10px] text-muted">
                   <span>Connected · Gemini 3.6 Flash</span>
                   <button
@@ -230,7 +236,7 @@ export function AgentRunSettingsDisclosure({
                 onOpenProcedureSetup={onOpenProcedureSetup}
                 onTrustPolicyChange={onTrustPolicyChange}
               />
-              {!spatialGoal ? (
+              {showCompanion && !spatialGoal ? (
                 <details className="mt-2 text-[10px] leading-4 text-muted">
                   <summary className="focus-ring flex min-h-11 cursor-pointer items-center rounded">
                     Google Gemini Transfer Details
