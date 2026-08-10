@@ -52,6 +52,12 @@ import {
   type AgentRunPlanViewV1,
 } from "@/lib/automation/agent/agentRunPlan";
 import {
+  agentPlanPreviewConsentIsLiveV1,
+  grantAgentPlanPreviewConsentV1,
+  type AgentPlanPreviewConsentGrantV1,
+  type AgentPreviewConsentScopeV1,
+} from "./runWorkspace/agentPreviewConsent";
+import {
   agentOperationPolicySummaryV1,
   createDefaultAgentOperationPolicyV1,
   defaultAgentOperationPolicyResolutionV1,
@@ -505,6 +511,11 @@ export function AgentRunWorkspace({
   /** The current segment budget: flat by default, replaced once on plan approval. */
   const activeRunBudgetRef = useRef(AGENT_RUN_OPERATIONAL_BUDGET);
   const [activeRunBudget, setActiveRunBudget] = useState(AGENT_RUN_OPERATIONAL_BUDGET);
+  const [previewConsentScope, setPreviewConsentScope] =
+    useState<AgentPreviewConsentScopeV1>("generation");
+  const planPreviewConsentRef = useRef<AgentPlanPreviewConsentGrantV1 | null>(null);
+  /** A plan grant can only auto-consent the generation it prepared. */
+  const planConsentGenerationRef = useRef<number | null>(null);
   /** At most one plan proposal per run, whatever its outcome. */
   const planProposedRef = useRef<Readonly<{
     documentId: string;
@@ -524,11 +535,15 @@ export function AgentRunWorkspace({
   const [pendingPlanReview, setPendingPlanReview] = useState<Readonly<{
     view: AgentRunPlanViewV1;
     resolve: (decision: "approve" | "decline") => void;
+    sharePreviews: boolean;
   }> | null>(null);
   const pendingPlanReviewRef = useRef<Readonly<{
     view: AgentRunPlanViewV1;
     resolve: (decision: "approve" | "decline") => void;
+    sharePreviews: boolean;
   }> | null>(null);
+  /** Card-local, default-false checkbox state; never persisted or provider-visible. */
+  const pendingPlanSharePreviewsRef = useRef(false);
   /**
    * ADR 0014 tighten-only operation policy, read once from local storage. It
    * only ever removes a deferral or refuses a class; it never grants anything,
@@ -788,6 +803,21 @@ export function AgentRunWorkspace({
     setMutations(activeRunBudgetRef.current.maxMutations);
   }, []);
 
+  const revokePlanPreviewConsent = useCallback(() => {
+    planPreviewConsentRef.current = null;
+    planConsentGenerationRef.current = null;
+    setPreviewConsentScope("generation");
+  }, []);
+
+  const planPreviewConsentIsLive = useCallback(() => {
+    const documentId = useEditorStore.getState().document?.id ?? "";
+    return agentPlanPreviewConsentIsLiveV1(
+      planPreviewConsentRef.current,
+      planStateRef.current,
+      { documentId, runId: runIdRef.current ?? "", nowMs: Date.now() },
+    );
+  }, []);
+
   const previewAuthorityMatches = useCallback(
     (candidate: PreparedPreview | null, requiresConsent: boolean): boolean => {
       if (
@@ -800,6 +830,11 @@ export function AgentRunWorkspace({
       ) {
         return false;
       }
+      if (
+        planConsentGenerationRef.current === candidate.generation &&
+        !planPreviewConsentIsLive()
+      )
+        return false;
       if (
         requiresConsent &&
         (!previewPendingRef.current ||
@@ -817,7 +852,7 @@ export function AgentRunWorkspace({
         return false;
       }
     },
-    [],
+    [planPreviewConsentIsLive],
   );
 
   const checkCompanion = useCallback(async () => {
@@ -882,6 +917,7 @@ export function AgentRunWorkspace({
       previewPendingRef.current = false;
       consentGenerationRef.current = null;
       consentProfileRef.current = null;
+      planConsentGenerationRef.current = null;
       setPreview(null);
       setPreviewTransferState("awaiting-consent");
       setConsented(false);
@@ -1002,8 +1038,10 @@ export function AgentRunWorkspace({
         signal.addEventListener("abort", abort, { once: true });
         if (signal.aborted) return abort();
         const pending = Object.freeze({ view, resolve: finish });
-        pendingPlanReviewRef.current = pending;
-        setPendingPlanReview(pending);
+        pendingPlanSharePreviewsRef.current = false;
+        const review = Object.freeze({ ...pending, sharePreviews: false });
+        pendingPlanReviewRef.current = review;
+        setPendingPlanReview(review);
       }),
     [],
   );
@@ -1064,6 +1102,7 @@ export function AgentRunWorkspace({
   );
 
   const clearRunForDocumentChange = useCallback(() => {
+    revokePlanPreviewConsent();
     // A same-id/revision replacement is still a different authority object.
     // Detach every live-run witness before the new document can prepare or
     // dispatch a provider turn; the redacted Jobs record remains durable.
@@ -1112,7 +1151,12 @@ export function AgentRunWorkspace({
     setCheckpointStatus(
       "The active document changed. The previous Agent Run was cleared; prepare a fresh exact preview for this document.",
     );
-  }, [commitDeferredResults, invalidatePreviewAuthority, resolvePendingProposalReview]);
+  }, [
+    commitDeferredResults,
+    invalidatePreviewAuthority,
+    resolvePendingProposalReview,
+    revokePlanPreviewConsent,
+  ]);
 
   // Document identity is an authority boundary. A same-id/revision object
   // replacement must remove old pixels and consent before another turn could
@@ -1144,6 +1188,7 @@ export function AgentRunWorkspace({
     clearRunForDocumentChange,
     currentDocument,
     invalidatePreviewAuthority,
+    revokePlanPreviewConsent,
     preview,
   ]);
 
@@ -1329,10 +1374,16 @@ export function AgentRunWorkspace({
           throw new Error("stale-preview");
         const localOnly =
           purpose === "local-recovery" || stopRequestedRef.current;
+        const autoConsented =
+          !localOnly &&
+          planPreviewConsentIsLive();
         setPreview(prepared);
         setPreviewTransferState(localOnly ? "local-only" : "awaiting-consent");
         previewPendingRef.current = !localOnly;
-        setConsented(false);
+        consentGenerationRef.current = autoConsented ? generation : null;
+        consentProfileRef.current = autoConsented ? "interactive-s" : null;
+        planConsentGenerationRef.current = autoConsented ? generation : null;
+        setConsented(autoConsented);
         setVisuals((count) => (options.resetVisualBudget ? 1 : count + 1));
         if (localOnly) {
           setStage("stopped");
@@ -1355,7 +1406,7 @@ export function AgentRunWorkspace({
         previewPreparationPurposeRef.current = null;
       }
     },
-    [actions, addTimeline, invalidatePreviewAuthority, visuals],
+    [actions, addTimeline, invalidatePreviewAuthority, planPreviewConsentIsLive, visuals],
   );
 
   const executeProposal = useCallback(
@@ -2771,6 +2822,15 @@ export function AgentRunWorkspace({
             turn = 0;
             setTurns(0);
           }
+          const planPreviewGrant = approved
+            ? grantAgentPlanPreviewConsentV1(
+                pendingPlanSharePreviewsRef.current,
+                planStateRef.current,
+              )
+            : null;
+          planPreviewConsentRef.current = planPreviewGrant;
+          planConsentGenerationRef.current = null;
+          setPreviewConsentScope(planPreviewGrant ? "plan" : "generation");
           journalRef.current = appendJournal(
             journalRef.current,
             turn,
@@ -2951,6 +3011,7 @@ export function AgentRunWorkspace({
         );
         if (planEvaluation.state !== planStateRef.current) {
           planStateRef.current = planEvaluation.state;
+          if (!planPreviewConsentIsLive()) revokePlanPreviewConsent();
         }
         if (planEvaluation.teardownCode) {
           // Local timeline only. Drift is a review-timing fact about this
@@ -3957,6 +4018,8 @@ export function AgentRunWorkspace({
   const budgetMeterVisible =
     telemetryLive !== null && runIdRef.current !== null && !terminalStage;
   const hasGoal = goal.trim().length > 0;
+  const planPreviewConsentLive =
+    previewConsentScope === "plan" && planPreviewConsentIsLive();
   /**
    * ADR 0010 milestone gate: every deferred mutation still needs its exact
    * Keep/Undo review before this run can finish into a new one.
@@ -4001,6 +4064,7 @@ export function AgentRunWorkspace({
     });
   }, [fullRawJournal, goal, stage, statusCode]);
   const updateGoal = (nextGoal: string) => {
+    revokePlanPreviewConsent();
     invalidatePreviewAuthority();
     readResultsRef.current = Object.freeze([]);
     checkpointDiffResultsRef.current = Object.freeze([]);
@@ -5791,8 +5855,32 @@ export function AgentRunWorkspace({
               headingRef={focus.bind("planReviewHeading")}
               onApprove={() => resolvePendingPlanReview("approve")}
               onDecline={() => resolvePendingPlanReview("decline")}
+              onSharePreviewsChange={(checked) => {
+                pendingPlanSharePreviewsRef.current = checked;
+                setPendingPlanReview((pending) =>
+                  pending ? Object.freeze({ ...pending, sharePreviews: checked }) : null,
+                );
+              }}
+              sharePreviews={pendingPlanReview.sharePreviews}
               view={pendingPlanReview.view}
             />
+          ) : null}
+          {planPreviewConsentLive ? (
+            <div
+              aria-label="Sharing previews while this plan runs"
+              className="mt-2 flex min-h-11 items-center justify-between gap-2 rounded border border-accent/40 bg-accent/10 px-2 text-[11px] text-primary"
+              data-testid="agent-run-plan-preview-consent-chip"
+            >
+              <span>Sharing previews · Stop</span>
+              <button
+                aria-label="Stop sharing previews"
+                className="focus-ring min-h-9 rounded border border-border bg-panel px-2 text-[11px] text-primary hover:bg-hover"
+                onClick={revokePlanPreviewConsent}
+                type="button"
+              >
+                Stop
+              </button>
+            </div>
           ) : null}
           {checkpointStatus ? (
             <p
@@ -6161,6 +6249,8 @@ export function AgentRunWorkspace({
                           checked={consented}
                           className="h-4 w-4 shrink-0"
                           onChange={(event) => {
+                            if (planConsentGenerationRef.current === renderedPreview.generation)
+                              revokePlanPreviewConsent();
                             const approved =
                               event.currentTarget.checked &&
                               previewAuthorityMatches(renderedPreview, false) &&

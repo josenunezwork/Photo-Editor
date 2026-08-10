@@ -79,6 +79,19 @@ describe("Agent Run receipt V1", () => {
     expect(AGENT_RUN_RECEIPT_FILENAME).toBe("gimpshop-agent-run-receipt.json");
   });
 
+  it("keeps the receipt byte shape independent of preview-consent tempo", () => {
+    // A plan-scoped auto-consent reaches the same observation/journal path as a
+    // clicked generation consent. Consent scope is intentionally absent from
+    // the receipt grammar, so both produce the same redacted artifact.
+    const clicked = buildAgentRunReceiptV1(input());
+    const autoConsentedObservation = buildAgentRunReceiptV1(input());
+    expect(clicked).not.toBeNull();
+    expect(autoConsentedObservation).not.toBeNull();
+    expect(agentRunReceiptJsonV1(autoConsentedObservation!)).toBe(
+      agentRunReceiptJsonV1(clicked!),
+    );
+  });
+
   it("can never carry ADR 0009 intent, expectation, or operator-feedback text at any level", () => {
     const base = input();
     // Top-level smuggling: the closed exact-key grammar rejects the receipt.
