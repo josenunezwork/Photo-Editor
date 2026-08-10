@@ -20,7 +20,7 @@ import {
 import { AGENT_LAYER_BLEND_MODE_IDS } from './agentDocumentGraph';
 import { AGENT_ADJUSTMENT_OPS_V1 } from './agentAdjustment';
 import { AGENT_EFFECT_OPS_V1, parseAgentManageEffectV1 } from './agentEffect';
-import { AGENT_LAYER_TRANSFORM_OPERATIONS_V1 } from './agentLayerTransform';
+import { AGENT_LAYER_TRANSFORM_ANCHORS_V1, AGENT_LAYER_TRANSFORM_OPERATIONS_V1 } from './agentLayerTransform';
 import { AGENT_LAYER_STACK_ACTIONS_V1, AGENT_LAYER_STACK_STYLE_PRESET_IDS_V1 } from './agentLayerStack';
 import { AGENT_LAYER_MASK_OPERATIONS_V1 } from './agentLayerMask';
 import { AGENT_RECIPE_ACTION_LIMITS_V1, AGENT_TEXT_FONT_FAMILIES_V1 } from './agentRecipeActions';
@@ -246,6 +246,7 @@ const AGENT_ADD_ADJUSTMENT_SCHEMA = {
 const AGENT_TRANSFORM_LAYER_SCHEMA = {
   additionalProperties: false,
   properties: {
+    anchor: { enum: AGENT_LAYER_TRANSFORM_ANCHORS_V1, type: 'string' },
     edge: { enum: ['left', 'horizontal-center', 'right', 'top', 'vertical-center', 'bottom'], type: 'string' },
     layer: { pattern: '^layer-(?:[1-9]|[1-9][0-9]{0,3})$', type: 'string' },
     milliDegrees: { description: 'Absolute target rotation in degrees × 1,000 (for example 90° = 90000). Never a relative delta.', maximum: 360_000_000, minimum: -360_000_000, type: 'integer' },
@@ -549,7 +550,7 @@ export function agentProviderTurnToolDefinitionsV1(): readonly OpenAiAutomationF
     tool('gimpshop.apply_photo_action', 'Propose one closed, reversible image-wide photo action only for a single active unlocked raster-layer document. Spatial, context-dependent, and palette actions are unavailable.', AGENT_PROVIDER_PHOTO_ACTION_SCHEMA),
     tool('gimpshop.set_layer_properties', 'Propose one atomic, reversible layer visibility, opacity, or blend-mode change using an opaque handle from documentGraph. Locked state is read-only.', AGENT_SET_LAYER_PROPERTIES_SCHEMA),
     tool('gimpshop.add_adjustment', 'Propose one non-destructive adjustment with only explicit goal parameters. A layer target uses a current opaque graph handle.', AGENT_ADD_ADJUSTMENT_SCHEMA),
-    tool('gimpshop.transform_layer', 'Propose one exact geometry operation for the current active opaque raster-layer handle. For rotate, milliDegrees is an absolute target angle, never a relative delta. Do not infer geometry.', AGENT_TRANSFORM_LAYER_SCHEMA),
+    tool('gimpshop.transform_layer', 'Propose one exact geometry operation for the current active opaque raster-layer handle. Anchor accepts one closed non-center anchor against canvas or an existing selection. For rotate, milliDegrees is an absolute target angle, never a relative delta. Do not infer geometry.', AGENT_TRANSFORM_LAYER_SCHEMA),
     tool(AGENT_RASTER_TRANSFORM_TOOL_V1, 'Propose one explicit whole-layer horizontal or vertical raster flip using a current opaque editable raster-layer handle. No selection, rotation, coordinates, IDs, masks, pixels, paths, or files. The checked local transaction requires a fresh visual review before another edit.', AGENT_RASTER_TRANSFORM_SCHEMA),
     tool('gimpshop.revert_last_agent_change', 'Propose reversal of only the immediately preceding same-run Agent mutation. This never targets a human change.', EMPTY_AGENT_TOOL_SCHEMA),
     tool('gimpshop.resize_canvas', 'Propose one explicit bounded canvas resize and anchor, or one exact whole-document flip or 90° rotation. This is reversible and never exports, crops, or resamples pixels.', AGENT_RESIZE_CANVAS_SCHEMA),
@@ -608,7 +609,7 @@ const AGENT_PROVIDER_GOAL_FAMILIES_V1: readonly AgentProviderGoalFamilyV1[] = [
   ]),
   goalFamily('gimpshop.set_layer_properties', ['opacity', 'blend mode', 'hide layer', 'show layer', 'hide active layer', 'show active layer', 'hide the active layer', 'show the active layer', 'visibility', 'reveal', 'conceal', 'make the active layer invisible', 'make layer invisible']),
   goalFamily('gimpshop.add_adjustment', [...AGENT_ADJUSTMENT_OPS_V1, 'brightness', 'contrast']),
-  goalFamily('gimpshop.transform_layer', [...AGENT_LAYER_TRANSFORM_OPERATIONS_V1, 'rotate', 'position active layer', 'position the active layer', 'align', 'center', 'fit', 'fill']),
+  goalFamily('gimpshop.transform_layer', [...AGENT_LAYER_TRANSFORM_OPERATIONS_V1, ...AGENT_LAYER_TRANSFORM_ANCHORS_V1, 'rotate', 'position active layer', 'position the active layer', 'align', 'anchor', 'snap', 'center', 'fit', 'fill']),
   goalFamily(AGENT_RASTER_TRANSFORM_TOOL_V1, [...AGENT_RASTER_TRANSFORM_OPERATIONS_V1, 'flip horizontal', 'flip vertical', 'flip', 'mirror']),
   goalFamily('gimpshop.revert_last_agent_change', ['revert', 'undo agent change', 'undo the last agent change', 'reverse the last agent change', 'roll back the last agent change']),
   goalFamily('gimpshop.resize_canvas', ['resize canvas', 'canvas size', 'size canvas', 'resize document', 'document size', 'size document']),
