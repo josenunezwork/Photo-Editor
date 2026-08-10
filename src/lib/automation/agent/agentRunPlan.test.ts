@@ -526,10 +526,14 @@ describe('agent run plan — matcher', () => {
 
   it('tears down on drift and on a capability gap, without aborting anything', () => {
     const plan = approvedPlan();
+    expect(plan.budget).toEqual(deriveAgentRunPlanBudgetV1(plan.steps));
     const wrongTool = evaluateAgentRunPlanProposalV1(plan, effectProposal, scope);
     // The first step is the read, so an effect call here is drift.
     expect(wrongTool).toMatchObject({ outcome: 'plan-torn-down', timing: 'review-now', teardownCode: 'plan-drift' });
     expect(wrongTool.state).toMatchObject({ status: 'torn-down', teardownCode: 'plan-drift' });
+    // Teardown revokes timing relief; it never restores or mutates the budget
+    // counters that were already created at approval.
+    expect(wrongTool.state?.budget).toEqual(plan.budget);
 
     const gap = evaluateAgentRunPlanProposalV1(
       plan,
