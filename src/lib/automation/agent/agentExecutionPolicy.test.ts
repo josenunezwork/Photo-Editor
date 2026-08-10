@@ -101,6 +101,21 @@ describe('agent execution policy', () => {
     expect(classifyAgentExecutionCall({ name: 'gimpshop.manage_selection', arguments: { operation: 'clear', radius: 3 } }, options({ goal: 'Clear the selection.' }))).toMatchObject({ code: 'malformed_call' });
   });
 
+  it('uses only a matched live-plan step to waive parameter mentions for the ADR 0021 additions', () => {
+    const plan = (tool: NonNullable<AgentExecutionPolicyOptions['approvedPlanStep']>['tool'], operation: string | undefined, targetKind: 'document' | 'active-layer') => ({ tool, operation, targetKind });
+    const selection = { name: 'gimpshop.manage_selection', arguments: { operation: 'feather', radius: 8 } };
+    const selected = status(); selected.selection = { active: true, bounds: null, feather: 0, height: 100, width: 100 };
+    expect(classifyAgentExecutionCall(selection, options({ basedOnStatus: selected, goal: 'Prepare a warm composite treatment.', approvedPlanStep: plan('gimpshop.manage_selection', 'feather', 'document'), status: selected }))).toMatchObject({ code: 'allowed_selection' });
+    expect(classifyAgentExecutionCall(selection, options({ basedOnStatus: selected, goal: 'Prepare a warm composite treatment.', approvedPlanStep: plan('gimpshop.manage_selection', 'grow', 'document'), status: selected }))).toMatchObject({ code: 'selection_goal_unproven' });
+    expect(classifyAgentExecutionCall(selection, options({ basedOnStatus: selected, goal: 'Do not feather the selection.', approvedPlanStep: plan('gimpshop.manage_selection', 'feather', 'document'), status: selected }))).toMatchObject({ code: 'selection_goal_unproven' });
+
+    const mask = { name: 'gimpshop.manage_layer_mask', arguments: { operation: 'add-white-mask' } };
+    expect(classifyAgentExecutionCall(mask, options({ activeLayerHandle: 'layer-1', goal: 'Prepare a warm composite treatment.', approvedPlanStep: plan('gimpshop.manage_layer_mask', 'add-white-mask', 'active-layer') }))).toMatchObject({ code: 'allowed_layer_mask' });
+
+    const text = { name: 'gimpshop.add_text_layer', arguments: { content: 'Summer sale', fontSize: 32 } };
+    expect(classifyAgentExecutionCall(text, options({ activeLayerHandle: 'layer-1', goal: 'Prepare a warm composite treatment.', approvedPlanStep: plan('gimpshop.add_text_layer', undefined, 'document') }))).toMatchObject({ code: 'allowed_recipe_action' });
+  });
+
   it('proves geometry-sourced selections against the goal for every combine mode', () => {
     // The replace-combine proof shipped behind a broken regex (a literal
     // backslash-b instead of a word boundary), so the most common phrasing

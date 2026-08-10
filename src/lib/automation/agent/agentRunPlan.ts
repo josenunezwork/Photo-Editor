@@ -118,6 +118,9 @@ const AGENT_PLAN_DEFERRABLE_CLASS_IDS_V1 = Object.freeze([
   'inspect-document',
   'non-destructive-effects',
   'layer-properties',
+  'selection-algebra',
+  'layer-mask-authoring',
+  'text-creation',
 ] as const satisfies readonly AgentOperationClassV1[]);
 
 export type AgentPlanDeferrableClassV1 = (typeof AGENT_PLAN_DEFERRABLE_CLASS_IDS_V1)[number];
@@ -598,6 +601,19 @@ export function agentRunPlanIsLiveV1(
 }
 
 /**
+ * The only run-loop projection of plan authority: its current pending step.
+ * This remains undefined for a proposed, completed, torn-down, wrong-scope,
+ * or expired plan, so consumers cannot accidentally revive its proof relief.
+ */
+export function approvedAgentRunPlanPendingStepV1(
+  state: AgentRunPlanStateV1 | null | undefined,
+  scope: AgentRunPlanScopeV1,
+): AgentPlanStepV1 | undefined {
+  if (!agentRunPlanIsLiveV1(state, scope) || !state) return undefined;
+  return state.steps[state.cursor];
+}
+
+/**
  * Derives a proposal's plan signature. Returns null whenever the proposal
  * cannot be described as a plan step at all — a non-eligible tool, a layer
  * handle that is not the observed active layer, a missing or unrecognized
@@ -744,6 +760,9 @@ export const AGENT_PLAN_CLASS_COPY_V1: Readonly<Record<AgentPlanDeferrableClassV
   'inspect-document': 'Reads local measurements; changes nothing',
   'non-destructive-effects': 'Reversible parameter change on the effect stack',
   'layer-properties': 'Reversible layer opacity, blend mode, or visibility change',
+  'selection-algebra': 'Reversible whole-document selection change',
+  'layer-mask-authoring': 'Reversible mask change on the active layer',
+  'text-creation': 'Reversible text layer added to the document',
 });
 
 export interface AgentRunPlanStepViewV1 {
