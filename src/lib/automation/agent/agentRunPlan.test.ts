@@ -479,12 +479,21 @@ describe('agent run plan — signature derivation', () => {
       tool: 'gimpshop.set_layer_properties',
       args: { layer: ACTIVE_HANDLE, visible: false },
     }, ACTIVE_HANDLE)).toBe('active-layer');
-    // Not plan-eligible: a selection change can never be a planned step.
     expect(agentPlanProposalTargetKindV1({
       kind: 'tool-call',
       tool: 'gimpshop.manage_selection',
       args: { operation: 'select-all' },
-    }, ACTIVE_HANDLE)).toBeNull();
+    }, ACTIVE_HANDLE)).toBe('document');
+    expect(agentPlanProposalTargetKindV1({
+      kind: 'tool-call',
+      tool: 'gimpshop.manage_layer_mask',
+      args: { operation: 'add-white-mask' },
+    }, ACTIVE_HANDLE)).toBe('active-layer');
+    expect(agentPlanProposalTargetKindV1({
+      kind: 'tool-call',
+      tool: 'gimpshop.add_text_layer',
+      args: { content: 'Sale' },
+    }, ACTIVE_HANDLE)).toBe('document');
     expect(agentPlanProposalTargetKindV1({ kind: 'finish', outcomeCode: 'completed' }, ACTIVE_HANDLE)).toBeNull();
   });
 });
