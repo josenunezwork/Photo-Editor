@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { createDocument } from '@/model/Document';
 import { createFullSelection, createSelectionFromMask } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
+import { createRasterLayer } from '@/model/Layer';
 import { AutomationExecutionGate } from '../recipe/executionGate';
 import { executeAgentManageSelectionV1 } from './agentSelectionExecution';
 
@@ -72,5 +73,15 @@ describe('agent selection execution', () => {
       expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
       useEditorStore.getState().undo(); expect(useEditorStore.getState().document?.selection).toBeNull(); useEditorStore.getState().redo(); expect(useEditorStore.getState().document?.selection?.bounds).not.toBeNull();
     } finally { useEditorStore.setState({ commitDocumentChange: original }); }
+  });
+  it('matches the pinned layer-bounds command and refuses an incompatible text-outline source', async () => {
+    const document = fixture();
+    const raster = { ...createRasterLayer({ name: 'Raster', width: 2, height: 2 }), offset: { x: 1, y: 0 } };
+    document.layers = [raster]; document.activeLayerId = raster.id;
+    useEditorStore.getState().setDocument(document);
+    await expect(executeAgentManageSelectionV1(binding(document), { operation: 'selection-from-geometry', source: 'layer-bounds' }, { expectedDocument: document, gate: gate() })).resolves.toMatchObject({ code: 'committed' });
+    expect(useEditorStore.getState().document?.selection?.bounds).toEqual({ x: 1, y: 0, w: 2, h: 2 });
+    const noText = fixture(); noText.layers = [createRasterLayer({ name: 'Raster', width: 4, height: 3 })]; noText.activeLayerId = noText.layers[0]!.id; useEditorStore.getState().setDocument(noText);
+    await expect(executeAgentManageSelectionV1(binding(noText), { operation: 'selection-from-geometry', source: 'text-outline' }, { expectedDocument: noText, gate: gate() })).resolves.toEqual({ code: 'geometry-source-unavailable' });
   });
 });
