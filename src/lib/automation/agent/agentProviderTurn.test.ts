@@ -66,6 +66,11 @@ function run(response: unknown, overrides: Partial<Parameters<typeof runAgentPro
 }
 
 describe('agent provider turn v1', () => {
+  it('pins the serialized provider-schema wire for every declared function', () => {
+    const wire = agentProviderTurnToolDefinitionsV1().map(({ name, parameters }) => ({ name, parameters }));
+    expect(JSON.stringify(wire)).toMatchSnapshot();
+  });
+
   it('exposes only the closed round tool surface', () => {
     const definitions = agentProviderTurnToolDefinitionsV1();
     const names = definitions.map((definition) => definition.name);
