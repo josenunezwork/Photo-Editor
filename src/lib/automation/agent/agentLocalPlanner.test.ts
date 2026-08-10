@@ -187,7 +187,7 @@ describe('planLocalTurn — machine order', () => {
       kind: 'plan-proposal',
       steps: [
         { tool: 'gimpshop.inspect_image', targetKind: 'document' },
-        { tool: 'gimpshop.add_adjustment', targetKind: 'active-layer' },
+        { tool: 'gimpshop.add_adjustment', targetKind: 'active-layer', operation: 'exposure' },
       ],
     });
   });
@@ -290,6 +290,25 @@ describe('planLocalTurn — machine order', () => {
 });
 
 describe('planLocalTurn — approved composite recipes', () => {
+  it('emits operation-named composite plan steps that survive the protocol wire round trip', async () => {
+    const turn = await planLocalTurn(input({ goal: 'Give this a warm vintage look with a soft vignette.', planArmed: true }));
+    expect(turn).toMatchObject({
+      kind: 'turn',
+      phase: 'observe',
+      envelope: {
+        proposal: {
+          kind: 'plan-proposal',
+          steps: [
+            { tool: 'gimpshop.manage_effect', targetKind: 'document', operation: 'color-temperature' },
+            { tool: 'gimpshop.manage_effect', targetKind: 'document', operation: 'vignette' },
+          ],
+        },
+      },
+    });
+    if (turn.kind !== 'turn' || turn.envelope.proposal.kind !== 'plan-proposal') return;
+    expect(parseAgentTurnResponseV1(JSON.parse(JSON.stringify(turn.envelope)))).toEqual(turn.envelope);
+  });
+
   it('follows warm vintage in reviewed order, with a visual check after each mutation', async () => {
     const goal = 'Give this a warm vintage look with a soft vignette.';
     const approved = approvedLocalPlan();

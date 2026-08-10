@@ -394,6 +394,17 @@ describe('agent run protocol — ADR 0013 plan proposals', () => {
     expect(Object.isFrozen((parsed as { steps: readonly unknown[] }).steps)).toBe(true);
   });
 
+  it('round-trips operation-named selection, mask, and effect plan steps', () => {
+    const recipePlan = [
+      { operation: 'color-range', targetKind: 'document', tool: 'gimpshop.manage_selection' },
+      { operation: 'add-mask-from-selection', targetKind: 'active-layer', tool: 'gimpshop.manage_layer_mask' },
+      { operation: 'vignette', targetKind: 'document', tool: 'gimpshop.manage_effect' },
+    ] as const;
+    const parsed = plan(recipePlan);
+    expect(parsed).not.toBeNull();
+    expect(parseAgentProposalV1(JSON.parse(JSON.stringify(parsed)))).toEqual(parsed);
+  });
+
   it('refuses a too-short or too-long plan rather than truncating it', () => {
     expect(plan([])).toBeNull();
     expect(plan([readStep])).toBeNull();
