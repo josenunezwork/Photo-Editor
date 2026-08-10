@@ -24,6 +24,7 @@ import { LAYER_STYLE_PRESETS } from '@/engine/layerStylePresets';
 import { parseAgentManageEffectV1, type AgentManageEffectV1 } from './agentEffect';
 import { parseAgentManageSelectionV1, type AgentManageSelectionV1 } from './agentSelection';
 import { parseAgentManageLayerStackV1, type AgentManageLayerStackV1 } from './agentLayerStack';
+import { agentLayerAuthoringByteAdmittedV1 } from './agentLayerAuthoringExecution';
 import { parseAgentManageLayerMaskV1, type AgentManageLayerMaskV1 } from './agentLayerMask';
 import { parseAgentExportRequestV1 } from './agentExportRequest';
 import {
@@ -1206,9 +1207,16 @@ function quotedOrExactName(normalized: string, name: string): boolean {
   return normalized.includes(`“${name.toLocaleLowerCase('en-US')}”`) || normalized.includes(`"${name.toLocaleLowerCase('en-US')}"`);
 }
 
+function goalExplicitlyAllowsLayerAuthoring(goal: unknown, action: Extract<AgentManageLayerStackV1, { action: 'add-layer' | 'add-adjustment-layer' }>): boolean {
+  const normalized = normalizedPositiveGoal(goal);
+  if (!normalized) return false;
+  if (action.action === 'add-layer') return hasDirectCommandClause(normalized, ['add', 'create']) && /\b(?:add|create)\s+(?:a\s+)?(?:new\s+)?(?:raster\s+)?layer\b/u.test(normalized) && (action.name === undefined || quotedOrExactName(normalized, action.name));
+  return hasDirectCommandClause(normalized, ['add', 'create']) && new RegExp(`\\b(?:add|create)\\s+(?:an?\\s+)?${phrasePattern(action.op.replace(/-/gu, ' '))}\\s+adjustment\\s+layer\\b`, 'u').test(normalized);
+}
+
 function goalExplicitlyAllowsLayerStack(
   goal: unknown,
-  action: AgentManageLayerStackV1,
+  action: Exclude<AgentManageLayerStackV1, { action: 'add-layer' | 'add-adjustment-layer' }>,
   activeLayerHandle: string | null | undefined,
   status: AutomationEditorStatus,
 ): boolean {
@@ -1331,6 +1339,9 @@ export function classifyAgentExecutionCall(value: unknown, options: AgentExecuti
     if (!layerAction) return result('rejected', 'malformed_call', call);
     const fence = checkDocumentFence(options, call);
     if (fence) return fence;
+    const liveDocument = useEditorStore.getState().document;
+    if ((layerAction.action === 'add-layer' || layerAction.action === 'add-adjustment-layer') && (!liveDocument || !agentLayerAuthoringByteAdmittedV1(liveDocument, useEditorStore.getState().history.estimatedMemoryBytes, layerAction))) return result('capability-gap', 'layer_stack_target_unavailable', call);
+    if (layerAction.action === 'add-layer' || layerAction.action === 'add-adjustment-layer') return goalExplicitlyAllowsLayerAuthoring(options.goal, layerAction) ? result('reversible-recipe-auto-executable', 'allowed_layer_stack', call) : result('rejected', 'layer_stack_goal_unproven', call);
     if (!options.status.activeLayer || layerAction.layer !== options.activeLayerHandle || (options.status.activeLayer.locked && layerAction.action !== 'set-lock')) {
       return result('capability-gap', 'layer_stack_target_unavailable', call);
     }

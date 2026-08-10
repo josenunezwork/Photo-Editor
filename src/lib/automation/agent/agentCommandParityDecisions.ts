@@ -137,6 +137,7 @@ export const AGENT_UNUSED_REACHABILITY_SURFACES_V1: Readonly<Record<string, stri
  */
 export const AGENT_OPS_WITHOUT_MENU_COMMANDS_V1: Readonly<Record<string, string>> = Object.freeze({
   'manage-layer-mask:set-mask-enabled': 'editor.layer.toggle-layer-mask is already claimed by the pre-existing manage-layer-stack explicit-state operation; a second row would be duplicate, not new reachability.',
+  'manage-layer-stack:add-adjustment-layer': 'Only the pinned curves and levels adjustment-layer commands exist; both remain outside the scalar-safe effect vocabulary.',
   'manage-layer-stack:set-adjustment-scope': 'Adjustment-scope items render only while an adjustment layer is active, so no row exists on the pinned default surface.',
   'transform-layer:set-position': 'Absolute layer coordinates have no menu command; the editor offers align, center, fit, fill, and snap instead.',
 });
@@ -276,6 +277,7 @@ export const AGENT_COMMAND_REACHABILITY_V1: Readonly<Record<string, AgentCommand
   "editor.layer.move-layer-to-top": { surface: "manage-layer-stack", op: "move" },
   "editor.layer.move-layer-up": { surface: "manage-layer-stack", op: "move" },
   "editor.layer.new-group": { surface: "manage-layer-stack", op: "add-group" },
+  "editor.layer.new-layer": { surface: "manage-layer-stack", op: "add-layer" },
   "editor.layer.rename-layer": { surface: "manage-layer-stack", op: "rename" },
   "editor.layer.rotate-layer-90-ccw": { surface: "transform-layer", op: "rotate" },
   "editor.layer.rotate-layer-90-cw": { surface: "transform-layer", op: "rotate" },
@@ -554,7 +556,7 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   "editor.layer.move-layer-up": { tier: "agent-run", rationale: "manage_layer_stack move with direction up." },
   "editor.layer.new-curves-adjustment-layer": { tier: "reviewed-local", rationale: "Curve-map adjustment layer; the curve op is outside the agent effect vocabulary." },
   "editor.layer.new-group": { tier: "agent-run", rationale: "manage_layer_stack add-group." },
-  "editor.layer.new-layer": { tier: "reviewed-local", rationale: "Stack authoring with no typed verb; manage_layer_stack creates groups only." },
+  "editor.layer.new-layer": { tier: "agent-run", rationale: "manage_layer_stack add-layer with an optional bounded name." },
   "editor.layer.new-levels-adjustment-layer": { tier: "reviewed-local", rationale: "Levels-map adjustment layer; the levels op is outside the agent effect vocabulary." },
   "editor.layer.rasterize-text-layer": { tier: "manual-only", rationale: "Destructive; discards editable type." },
   "editor.layer.rasterize-vector-layer": { tier: "manual-only", rationale: "Discards vector editability; masks-and-merge is manual-only for exactly this reason." },

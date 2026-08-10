@@ -371,6 +371,7 @@ const AGENT_MANAGE_LAYER_STACK_SCHEMA = {
     locked: { type: 'boolean' },
     maskEnabled: { type: 'boolean' },
     name: { maxLength: 128, minLength: 1, type: 'string' },
+    op: { enum: AGENT_EFFECT_OPS_V1, type: 'string' },
     presetId: { enum: AGENT_LAYER_STACK_STYLE_PRESET_IDS_V1, type: 'string' },
   },
   required: ['layer', 'action'],
