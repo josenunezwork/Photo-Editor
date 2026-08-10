@@ -17,10 +17,11 @@ import { formatRecentRelativeTime } from "@/lib/library/recentAssetView";
 import { ConfirmDialog } from "@/ui/primitives/ConfirmDialog";
 // IMP15 lane J
 import {
-  AGENT_RUN_TERMINAL_TONE_LABELS,
-  agentRunTerminalTone as terminalStatusTone,
-  type AgentRunTerminalToneV1 as TerminalStatusTone,
-} from "@/lib/automation/agent/agentRunInsights";
+  TONE_HEADINGS,
+  TONE_ROW_CLASSES,
+  terminalStatusTone,
+  type TerminalStatusTone,
+} from "./runWorkspace/runHistoryTone";
 import { AgentRunInsightsDisclosure } from "./AgentRunInsightsDisclosure";
 
 // IMP15 lane B
@@ -89,19 +90,7 @@ export interface AgentRunHistoryPanelProps {
 // so the goal composer's recent-goal list shows the same tone for the same
 // status.
 export type { TerminalStatusTone };
-export { terminalStatusTone };
-
-export const TONE_HEADINGS: Readonly<Record<TerminalStatusTone, string>> =
-  AGENT_RUN_TERMINAL_TONE_LABELS;
-
-/** Row classes copied from the existing receipts timeline color coding. */
-export const TONE_ROW_CLASSES: Readonly<Record<TerminalStatusTone, string>> =
-  Object.freeze({
-    completed: "border-border bg-panel text-secondary",
-    stopped: "border-yellow-400/30 bg-yellow-400/10 text-yellow-100",
-    attention: "border-danger/60 bg-danger/10 text-primary",
-    update: "border-border bg-panel text-secondary",
-  });
+export { terminalStatusTone, TONE_HEADINGS, TONE_ROW_CLASSES };
 
 /** One closed copy record per destructive confirmation flow. */
 const CONFIRM_COPY = Object.freeze({
