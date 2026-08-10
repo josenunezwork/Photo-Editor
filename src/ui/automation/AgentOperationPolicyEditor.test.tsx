@@ -128,7 +128,7 @@ describe("AgentOperationPolicyEditor", () => {
     const row = document.querySelector(
       '[data-agent-operation-policy-class="canvas-size"]',
     ) as HTMLElement;
-    await user.click(within(row).getByRole("radio", { name: /Canvas Size: Block/i }));
+    await user.click(within(row).getByRole("radio", { name: /Document Geometry: Block/i }));
 
     expect(onChange).toHaveBeenCalledTimes(1);
     const next = onChange.mock.calls[0][0];
@@ -226,7 +226,7 @@ describe("AgentOperationPolicyEditor", () => {
     ) as HTMLElement;
     expect(
       within(row)
-        .getByRole("radio", { name: /Canvas Size: Block/i })
+        .getByRole("radio", { name: /Document Geometry: Block/i })
         .getAttribute("aria-checked"),
     ).toBe("true");
   });
@@ -243,7 +243,7 @@ describe("AgentOperationPolicyEditor", () => {
     const row = document.querySelector(
       '[data-agent-operation-policy-class="canvas-size"]',
     ) as HTMLElement;
-    await user.click(within(row).getByRole("radio", { name: /Canvas Size: Block/i }));
+    await user.click(within(row).getByRole("radio", { name: /Document Geometry: Block/i }));
 
     expect(screen.getByText(/still unreadable and every operation is still reviewed/i))
       .toBeTruthy();

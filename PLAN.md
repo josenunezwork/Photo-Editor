@@ -6717,9 +6717,14 @@ lane edits ported into the table-owned schemas — the wire snapshot then pinned
 three intended additions. One stale closed-set literal (selection vocabulary 9 → 10) updated
 per its own "frozen and additive" contract.
 
-**Final state:** suite [filled at close], six gates green, build green, bundle [filled at
-close], agent-run browser project **74 passed · 2 expected-fail (recorded defects)** under
-`playwright.agent.config.ts`; `chromium-desktop` project [filled at close].
+**Final state:** full suite **615/615 files, 7,974 passing / 2 skipped, 0 failures**; six gates
+green; build green; bundle
+**entry 295.41 / boot 493.87 / total 1032.71 kB gzip** against 340 / 520 / 1050 with WASM and
+install-precache clean; keyless agent-run browser suite **75 passed** (incl. the two
+`test.fail()`-recorded defects) under `playwright.agent.config.ts`; `chromium-desktop`
+**92 passed, 0 failed**. The end-of-round suite surfaced 4 UI-test failures, all one cause —
+lane B retitled the `canvas-size` policy class to "Document Geometry" and four accessible-name
+literals lagged; updated, no production change.
 
 **Not verified, explicitly:** live-provider behaviour (no key, unchanged), the two recorded
 defects above, real pointer gestures in the synthetic-input blind-spot catalog, deployment.
