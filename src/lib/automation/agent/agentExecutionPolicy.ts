@@ -21,7 +21,7 @@ import { parseAgentRasterTransformV1, type AgentRasterTransformV1 } from './agen
 import { getOpDefinition } from '@/engine/ops/registry';
 import { useEditorStore } from '@/state/editorStore';
 import { LAYER_STYLE_PRESETS } from '@/engine/layerStylePresets';
-import { parseAgentManageEffectV1, type AgentManageEffectV1 } from './agentEffect';
+import { parseAgentManageEffectV1, type AgentEffectParamV1, type AgentManageEffectV1 } from './agentEffect';
 import { parseAgentManageSelectionV1, type AgentManageSelectionV1 } from './agentSelection';
 import { parseAgentManageLayerStackV1, type AgentManageLayerStackV1 } from './agentLayerStack';
 import { agentLayerAuthoringByteAdmittedV1 } from './agentLayerAuthoringExecution';
@@ -1027,7 +1027,7 @@ function effectParameterIsExplicit(
   normalized: string,
   name: string,
   label: string,
-  value: number | boolean | string,
+  value: AgentEffectParamV1,
   siblingLabels: readonly string[],
 ): boolean {
   const field = label.replace(/([a-z])([A-Z])/gu, '$1 $2').toLocaleLowerCase('en-US');
@@ -1045,6 +1045,10 @@ function effectParameterIsExplicit(
   if (typeof value === 'boolean') {
     const state = value ? '(?:on|enabled|true)' : '(?:off|disabled|false)';
     return aliases.some((candidate) => new RegExp(`\\b${phrasePattern(candidate)}\\b\\s*(?:(?:to|:|=)\\s*)?\\b${state}\\b`, 'u').test(normalized));
+  }
+  if (Array.isArray(value) || typeof value === 'object') {
+    const encoded = JSON.stringify(value).toLocaleLowerCase('en-US');
+    return encoded.length > 2 && aliases.some((candidate) => hasWholeToken(normalized, candidate) && normalized.includes(encoded));
   }
   return aliases.some((candidate) => new RegExp(`\\b${phrasePattern(candidate)}\\b\\s*(?:(?:to|:|=)\\s*)?\\b${phrasePattern(value.replace(/-/gu, ' '))}\\b`, 'u').test(normalized));
 }
