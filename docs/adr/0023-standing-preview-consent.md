@@ -1,0 +1,75 @@
+# ADR 0023: Standing Preview Consent (plan-scoped)
+
+## Status
+
+Accepted. This ADR amends the Agent Run preview consent flow (ADR 0004/0009
+lineage as implemented in `AgentRunWorkspace.tsx`). It changes consent
+**tempo**, not consent **substance**: what may leave the browser, how it is
+bounded, hashed, and receipted is untouched.
+
+## Context
+
+Measured current behavior (`AgentRunWorkspace.tsx:400-405, 560-568`, re-verify
+on the lane tip): preview sharing is consented **per prepared-preview
+generation** — `consentGenerationRef` binds each consent click to one exact
+prepared preview, and the next visual observation requires a fresh click. The
+preview itself is already strictly bounded at the wire: ≤768×768 PNG, ≤1 MiB,
+sha256-fingerprinted, receipts carrying sha+dims only
+(`agentRunProtocol.ts:349-359`, `fingerprintAgentObservationV1`).
+
+Per-generation consent is the right default for an unplanned run: the operator
+is reviewing each mutation anyway, so a consent click adds no extra
+interruption. Under an ADR 0021/0022 approved plan the same rule inverts the
+experience: a plan approved precisely so it can run uninterrupted still stops
+for a consent click before every one of up to 9 visual observations —
+interruptions that carry no new information, since each preview is the same
+bounded artifact of the same open document the operator is watching live.
+
+## Decision
+
+1. **Consent scope enum.** Preview consent gains a scope:
+   `'generation' | 'plan'`. Default remains `'generation'` — per-preview
+   clicks, exactly today's flow, byte-for-byte identical receipts.
+2. **Grant surface.** Plan-scoped consent can be granted in exactly one place:
+   an explicit, **default-unchecked** checkbox on the ADR 0013 plan approval
+   card ("Keep sharing bounded previews while this plan runs"). No other
+   surface may create it; it cannot be pre-checked, persisted, or defaulted on
+   by any setting.
+3. **Lifetime.** A `'plan'` grant is bound to that approved plan's identity and
+   dies with it: plan completion, drift teardown, revocation, continuation
+   seam, or `AGENT_RUN_PLAN_MAX_AGE_MS` expiry — whichever comes first. It
+   never survives to the next run or the next plan.
+4. **Visibility and revocation.** While a `'plan'` grant is live, the workspace
+   shows a persistent chip ("Sharing previews · Stop") with one-click
+   revocation. Revocation returns the run to `'generation'` scope immediately;
+   an observation already in flight completes, nothing else auto-consents.
+5. **Capture pipeline unchanged.** Every auto-consented preview still runs the
+   full preparation path: same bounds, same generation counter, same sha256,
+   same receipt redaction. The only skipped thing is the click.
+
+## Options considered
+
+**Session- or profile-persistent standing consent**: rejected — consent to
+share pixels should never outlive the operator's view of what they consented
+to; a plan card is exactly that view, a settings toggle is not.
+
+**Implicit standing consent on plan approval** (no checkbox): rejected — plan
+approval authorizes *operations*; pixels-off-device is a separate decision and
+stays a separate, explicit one.
+
+**Auto-consent only the initial preview**: rejected as the sole change — the
+post-mutation reviews are where the clicks accumulate (ADR 0022's
+`mutations + 1`).
+
+## Consequences
+
+- An approved plan with the checkbox ticked runs click-free end to end; the
+  post-mutation visual-evidence invariant is satisfied by the same witnessed
+  observations as before.
+- The threat surface is unchanged: same bytes, same bounds, same receipts,
+  same digest chain. New risk is confined to *frequency* of sharing during a
+  window the operator explicitly opened, can see (chip), and can close in one
+  click.
+- Tests must prove the negative space: no `'plan'` grant without the checkbox,
+  no survival across teardown/continuation/expiry, no receipt shape change,
+  and revocation mid-plan restores per-generation clicks.
