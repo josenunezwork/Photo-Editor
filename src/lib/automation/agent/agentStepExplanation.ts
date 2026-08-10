@@ -243,7 +243,7 @@ export const AGENT_STEP_TOOL_COPY_V1: Readonly<Record<AgentToolNameV1, string>> 
   'gimpshop.add_text_layer': 'Add one reviewed text layer.',
   'gimpshop.manage_effect': 'Add, tune, disable, or remove one non-destructive effect.',
   'gimpshop.manage_selection': 'Change the document selection.',
-  'gimpshop.manage_layer_stack': 'Rename or reorganize the layer stack, groups, or locks.',
+  'gimpshop.manage_layer_stack': 'Rename, reorganize, or add a supported layer in the layer stack.',
   'gimpshop.manage_layer_mask': 'Add or set the enabled state of the active layer mask.',
   'gimpshop.request_export': 'Request human review of one bounded local export.',
   'gimpshop.transform_raster_layer': 'Flip the active raster layer.',
@@ -408,6 +408,8 @@ function operationLabelFor(tool: AgentToolNameV1, args: Record<string, unknown>)
     );
   }
   if (tool === 'gimpshop.manage_layer_stack') {
+    if (args.action === 'add-layer') return args.name ? `Add the layer “${args.name}”.` : 'Add a new raster layer.';
+    if (args.action === 'add-adjustment-layer') return `Add a ${String(args.op).replace(/-/gu, ' ')} adjustment layer.`;
     return catalogLabel(
       AGENT_LAYER_STACK_ACTIONS_V1,
       AGENT_LAYER_STACK_ACTION_LABELS_V1,
