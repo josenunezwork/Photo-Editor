@@ -3,9 +3,11 @@ import { describe, expect, it } from 'vitest';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer, type Layer } from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
+import { useEditorStore } from '@/state/editorStore';
 
 import {
   AGENT_LAYER_TRANSFORM_OPERATIONS_V1,
+  AGENT_LAYER_TRANSFORM_ANCHORS_V1,
   agentLayerTransformAfterDocumentV1,
   agentLayerTransformAllowedOnQuadV1,
   buildAgentLayerTransformMutationPlanV1,
@@ -26,18 +28,44 @@ describe('agent layer transform DTO', () => {
     expect(parseAgentLayerTransformV1({ layer: 'layer-1', operation: 'set-position', x: -9, y: 42 })).toEqual({ layer: 'layer-1', operation: 'set-position', x: -9, y: 42 });
     expect(parseAgentLayerTransformV1({ layer: 'layer-1', operation: 'rotate', milliDegrees: 90_000 })).toEqual({ layer: 'layer-1', operation: 'rotate', milliDegrees: 90_000 });
     expect(parseAgentLayerTransformV1({ layer: 'layer-1', operation: 'align', edge: 'left', target: 'selection' })).toEqual({ layer: 'layer-1', operation: 'align', edge: 'left', target: 'selection' });
+    expect(parseAgentLayerTransformV1({ layer: 'layer-1', operation: 'anchor', anchor: 'bottom-right', target: 'canvas' })).toEqual({ layer: 'layer-1', operation: 'anchor', anchor: 'bottom-right', target: 'canvas' });
     expect(parseAgentLayerTransformV1({ layer: 'layer-1', operation: 'flip', axis: 'horizontal' })).toBeNull();
     expect(parseAgentLayerTransformV1({ layer: 'layer-1', operation: 'set-position', x: 1.1, y: 2 })).toBeNull();
     expect(parseAgentLayerTransformV1({ layer: 'layer-1', operation: 'center', target: 'canvas', extra: true })).toBeNull();
+    expect(parseAgentLayerTransformV1({ layer: 'layer-1', operation: 'anchor', anchor: 'center', target: 'canvas' })).toBeNull();
+    expect(parseAgentLayerTransformV1({ layer: 'layer-1', operation: 'anchor', anchor: 'top-left', target: 'document' })).toBeNull();
+    expect(parseAgentLayerTransformV1({ layer: 'layer-1', operation: 'anchor', anchor: 'top-left', target: 'canvas', x: 1 })).toBeNull();
     expect(parseAgentLayerTransformV1(Object.create({ layer: 'layer-1', operation: 'center', target: 'canvas' }))).toBeNull();
   });
 
   it('requires the exact active opaque handle and a real selection target', () => {
     const document = fixture();
     expect(buildAgentLayerTransformMutationPlanV1(document, binding(document), { layer: 'layer-1', operation: 'center', target: 'selection' })).toEqual({ ok: false, reason: 'handle-invalid' });
+    expect(buildAgentLayerTransformMutationPlanV1(document, binding(document), { layer: 'layer-1', operation: 'anchor', anchor: 'top-left', target: 'selection' })).toEqual({ ok: false, reason: 'handle-invalid' });
     expect(buildAgentLayerTransformMutationPlanV1(document, { ...binding(document), handle: 'layer-2' }, { layer: 'layer-1', operation: 'center', target: 'canvas' })).toEqual({ ok: false, reason: 'handle-invalid' });
     document.activeLayerId = null;
     expect(buildAgentLayerTransformMutationPlanV1(document, binding(document), { layer: 'layer-1', operation: 'center', target: 'canvas' })).toEqual({ ok: false, reason: 'handle-invalid' });
+  });
+
+  it('matches every pinned non-center canvas and selection anchor by deriving the editor pairing', () => {
+    for (const target of ['canvas', 'selection'] as const) {
+      for (const anchor of AGENT_LAYER_TRANSFORM_ANCHORS_V1) {
+        const document = fixture();
+        if (target === 'selection') {
+          const mask = new Float32Array(document.width * document.height);
+          for (let y = 10; y < 30; y += 1) for (let x = 20; x < 60; x += 1) mask[y * document.width + x] = 1;
+          document.selection = createSelectionFromMask(document.width, document.height, mask);
+        }
+        const plan = buildAgentLayerTransformMutationPlanV1(document, binding(document), { layer: 'layer-1', operation: 'anchor', anchor, target });
+        if (!plan || 'ok' in plan) throw new Error('Expected anchor mutation plan.');
+        const agentAfter = agentLayerTransformAfterDocumentV1(document, plan);
+
+        useEditorStore.getState().setDocument(structuredClone(document));
+        useEditorStore.getState().snapLayerToAnchor('private-layer-id', anchor, target);
+        expect(useEditorStore.getState().document?.layers[0]?.offset).toEqual(agentAfter?.layers[0]?.offset);
+      }
+    }
+    useEditorStore.getState().setDocument(null);
   });
 
   it('builds non-destructive geometry changes without a revision bump', () => {
@@ -118,11 +146,12 @@ describe('agent layer transform on a perspective quad layer', () => {
     return document;
   }
 
-  it('refuses rotate, center, align, fit, and fill through the closed refusal vocabulary', () => {
+  it('refuses rotate, center, align, anchor, fit, and fill through the closed refusal vocabulary', () => {
     for (const input of [
       { layer: 'layer-1', operation: 'rotate', milliDegrees: 45_000 },
       { layer: 'layer-1', operation: 'center', target: 'canvas' },
       { layer: 'layer-1', operation: 'align', edge: 'left', target: 'canvas' },
+      { layer: 'layer-1', operation: 'anchor', anchor: 'top-left', target: 'canvas' },
       { layer: 'layer-1', operation: 'fit', target: 'canvas' },
       { layer: 'layer-1', operation: 'fill', target: 'canvas' },
     ]) {
