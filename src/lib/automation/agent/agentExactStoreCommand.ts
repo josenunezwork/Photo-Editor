@@ -45,6 +45,9 @@ export interface ExecuteExactAgentDocumentCommandOptions<TReceipt extends object
   readonly validateAfter?: (before: Document, after: Document) => boolean;
   /** Trusted run lease token, forwarded only to the one store publication. */
   readonly isolationToken?: DocumentIsolationToken;
+  /** Canonical renderer work paired with the same native document command. */
+  readonly resourceRedo?: () => void;
+  readonly resourceUndo?: () => void;
   /**
    * Trusted local-only notification. It runs synchronously only after the
    * exact document/history witness proves publication, before this command
@@ -276,7 +279,10 @@ export function executeExactAgentDocumentCommandWhileExclusive<TReceipt extends 
   if (!receipt) return result('plan-rejected');
   if (!active(options)) return result('cancelled');
   try {
-    const witness = useEditorStore.getState().commitDocumentChange(options.label, before, plan.after, options.isolationToken ? { isolationToken: options.isolationToken } : undefined);
+    const mutationOptions = options.isolationToken ? { isolationToken: options.isolationToken } : undefined;
+    const witness = options.resourceRedo && options.resourceUndo
+      ? useEditorStore.getState().commitCompletedDocumentResourceCommand(options.label, before, plan.after, options.resourceRedo, options.resourceUndo, undefined, undefined, mutationOptions)
+      : useEditorStore.getState().commitDocumentChange(options.label, before, plan.after, mutationOptions);
     const state = useEditorStore.getState();
     if (!isExactAgentCommitWitnessV1({ witness, before, after: plan.after, published: state.document, historyBefore, historyAfter: state.history, label: options.label })) {
       return result(publicationMayHaveOccurred(before, historyBefore) ? 'commit-state-uncertain' : 'commit-failed');

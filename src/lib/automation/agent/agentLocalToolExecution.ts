@@ -16,6 +16,7 @@ import { parseAgentRasterTransformV1 } from "./agentRasterTransform";
 import {
   executeAgentAddTextLayerV1,
   executeAgentApplyPortableLookV1,
+  executeAgentDocumentGeometryV1,
   executeAgentResizeCanvasV1,
 } from "./agentRecipeActionExecution";
 import { executeAgentManageSelectionV1 } from "./agentSelectionExecution";
@@ -556,9 +557,13 @@ export async function executeAgentLocalToolV1(
       rendererAvailable = outcome.code === "committed";
       committed = true;
     } else if (input.tool === "gimpshop.resize_canvas") {
+      const geometry = typeof input.args === 'object' && input.args !== null && 'operation' in input.args;
       const capability = input.actions?.assessAgentCanvasCapability;
-      if (!capability) return rejected(input, "resize-capability-unavailable");
-      const outcome = await executeAgentResizeCanvasV1(
+      if (!geometry && !capability) return rejected(input, "resize-capability-unavailable");
+      const outcome = await (geometry ? executeAgentDocumentGeometryV1(
+        { documentId: input.observedDocument.id, revision: revisionBefore }, input.args,
+        { assertActive: assertObservedActive, expectedDocument: input.observedDocument, signal: input.signal, onExactPublication },
+      ) : executeAgentResizeCanvasV1(
         { documentId: input.observedDocument.id, revision: revisionBefore },
         input.args,
         {
@@ -568,7 +573,7 @@ export async function executeAgentLocalToolV1(
           onExactPublication,
           assessLiveCapability: capability,
         },
-      );
+      ));
       if (
         (outcome.code !== "committed" &&
           outcome.code !== "committed-renderer-unavailable") ||

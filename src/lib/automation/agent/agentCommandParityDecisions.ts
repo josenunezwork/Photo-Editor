@@ -61,6 +61,7 @@ import { AGENT_LAYER_STACK_ACTIONS_V1, type AgentLayerStackActionIdV1 } from './
 import { AGENT_LAYER_MASK_OPERATIONS_V1, type AgentLayerMaskOperationV1 } from './agentLayerMask';
 import { AGENT_LAYER_TRANSFORM_OPERATIONS_V1, type AgentLayerTransformOperationIdV1 } from './agentLayerTransform';
 import { AGENT_RASTER_TRANSFORM_OPERATIONS_V1, type AgentRasterTransformOperationV1 } from './agentRasterTransform';
+import { AGENT_RESIZE_CANVAS_OPERATIONS_V1, type AgentDocumentGeometryOperationV1 } from './agentRecipeActions';
 import { AGENT_SELECTION_OPERATIONS_V1, type AgentSelectionOperationV1 } from './agentSelection';
 
 const OWN = Object.prototype.hasOwnProperty;
@@ -110,7 +111,7 @@ export type AgentCommandReachabilityRowV1 =
   | Readonly<{ surface: 'manage-layer-mask'; op: AgentLayerMaskOperationV1 }>
   | Readonly<{ surface: 'transform-layer'; op: AgentLayerTransformOperationIdV1 }>
   | Readonly<{ surface: 'transform-raster-layer'; op: AgentRasterTransformOperationV1 }>
-  | Readonly<{ surface: 'resize-canvas'; op: 'resize-canvas' }>
+  | Readonly<{ surface: 'resize-canvas'; op: 'resize-canvas' | AgentDocumentGeometryOperationV1 }>
   | Readonly<{ surface: 'apply-portable-look'; op: AgentPortableLookIdV1 }>
   | Readonly<{ surface: 'add-text-layer'; op: 'add-text-layer' }>
   | Readonly<{ surface: 'apply-recipe-photo-action'; op: AutomationPhotoActionId }>
@@ -156,6 +157,7 @@ export const AGENT_PARITY_REGISTRY_CLOSURE_V1: readonly Readonly<{
   Object.freeze({ surface: 'manage-layer-mask' as const, registry: 'AGENT_LAYER_MASK_OPERATIONS_V1', members: AGENT_LAYER_MASK_OPERATIONS_V1 }),
   Object.freeze({ surface: 'transform-layer' as const, registry: 'AGENT_LAYER_TRANSFORM_OPERATIONS_V1', members: AGENT_LAYER_TRANSFORM_OPERATIONS_V1 }),
   Object.freeze({ surface: 'transform-raster-layer' as const, registry: 'AGENT_RASTER_TRANSFORM_OPERATIONS_V1', members: AGENT_RASTER_TRANSFORM_OPERATIONS_V1 }),
+  Object.freeze({ surface: 'resize-canvas' as const, registry: 'AGENT_RESIZE_CANVAS_OPERATIONS_V1', members: AGENT_RESIZE_CANVAS_OPERATIONS_V1 }),
   Object.freeze({ surface: 'apply-recipe-photo-action' as const, registry: 'AGENT_PROVIDER_SAFE_PHOTO_ACTION_IDS_V1', members: AGENT_PROVIDER_SAFE_PHOTO_ACTION_IDS_V1 }),
   Object.freeze({ surface: 'apply-portable-look' as const, registry: 'AI_TREATMENT_PORTABLE_LOOK_IDS', members: AI_TREATMENT_PORTABLE_LOOK_IDS }),
 ]);
@@ -214,6 +216,8 @@ export const AGENT_COMMAND_REACHABILITY_V1: Readonly<Record<string, AgentCommand
   "editor.image.edge-preserving-smooth-anisotropic": { surface: "apply-recipe-photo-action", op: "anisotropic-smooth" },
   "editor.image.equalize": { surface: "apply-recipe-photo-action", op: "equalize" },
   "editor.image.exposure": { surface: "manage-effect", op: "exposure" },
+  "editor.image.flip-horizontal": { surface: "resize-canvas", op: "flip-horizontal" },
+  "editor.image.flip-vertical": { surface: "resize-canvas", op: "flip-vertical" },
   "editor.image.gradient-map": { surface: "manage-effect", op: "gradient-map" },
   "editor.image.hue-saturation": { surface: "manage-effect", op: "hue-saturation" },
   "editor.image.ink-sketch-xdog": { surface: "apply-recipe-photo-action", op: "ink-sketch" },
@@ -230,6 +234,8 @@ export const AGENT_COMMAND_REACHABILITY_V1: Readonly<Record<string, AgentCommand
   "editor.image.posterize": { surface: "manage-effect", op: "posterize" },
   "editor.image.quantize-colors": { surface: "apply-recipe-photo-action", op: "quantize-colors" },
   "editor.image.retinex-msrcr": { surface: "apply-recipe-photo-action", op: "retinex" },
+  "editor.image.rotate-90-ccw": { surface: "resize-canvas", op: "rotate-90-ccw" },
+  "editor.image.rotate-90-cw": { surface: "resize-canvas", op: "rotate-90-cw" },
   "editor.image.sepia": { surface: "manage-effect", op: "sepia" },
   "editor.image.selective-color": { surface: "manage-effect", op: "selective-color" },
   "editor.image.solarize": { surface: "manage-effect", op: "solarize" },
@@ -473,11 +479,11 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   "editor.image.equalize": { tier: "agent-run", rationale: "Provider-safe photo action equalize, reachable through apply_recipe." },
   "editor.image.exposure": { tier: "agent-run", rationale: "Scalar effect op exposure, reachable through manage_effect." },
   "editor.image.flatten-image": { tier: "manual-only", rationale: "Destructive; masks-and-merge is manual-only because it discards editability." },
-  "editor.image.flip-horizontal": { tier: "reviewed-local", rationale: "Document-level flip; the raster tool is scoped to one observed layer." },
-  "editor.image.flip-vertical": { tier: "reviewed-local", rationale: "Document-level flip; the raster tool is scoped to one observed layer." },
+  "editor.image.flip-horizontal": { tier: "agent-run", rationale: "resize_canvas flip-horizontal runs the pinned whole-document editor command as one reversible checked mutation." },
+  "editor.image.flip-vertical": { tier: "agent-run", rationale: "resize_canvas flip-vertical runs the pinned whole-document editor command as one reversible checked mutation." },
   "editor.image.gradient-map": { tier: "agent-run", rationale: "Scalar effect op gradient-map, reachable through manage_effect." },
   "editor.image.hue-saturation": { tier: "agent-run", rationale: "Fixed seven-band vectors are bounded and reachable through manage_effect." },
-  "editor.image.image-size": { tier: "reviewed-local", rationale: "Resamples pixels; resize_canvas changes canvas bounds only." },
+  "editor.image.image-size": { tier: "reviewed-local", rationale: "Lossy resample method is a human visual judgment; resize_canvas deliberately carries exact geometry only." },
   "editor.image.ink-sketch-xdog": { tier: "agent-run", rationale: "Provider-safe photo action ink-sketch, reachable through apply_recipe." },
   "editor.image.invert": { tier: "agent-run", rationale: "Scalar effect op invert-perceptual, reachable through manage_effect." },
   "editor.image.levels": { tier: "agent-run", rationale: "Fixed five-channel levels maps are bounded and reachable through manage_effect." },
@@ -493,8 +499,8 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   "editor.image.posterize": { tier: "agent-run", rationale: "Scalar effect op posterize, reachable through manage_effect." },
   "editor.image.quantize-colors": { tier: "agent-run", rationale: "Provider-safe photo action quantize-colors, reachable through apply_recipe." },
   "editor.image.retinex-msrcr": { tier: "agent-run", rationale: "Provider-safe photo action retinex, reachable through apply_recipe." },
-  "editor.image.rotate-90-ccw": { tier: "reviewed-local", rationale: "Document-level rotation; the transform tool is scoped to one observed layer." },
-  "editor.image.rotate-90-cw": { tier: "reviewed-local", rationale: "Document-level rotation; the transform tool is scoped to one observed layer." },
+  "editor.image.rotate-90-ccw": { tier: "agent-run", rationale: "resize_canvas rotate-90-ccw runs the pinned whole-document editor command as one reversible checked mutation." },
+  "editor.image.rotate-90-cw": { tier: "agent-run", rationale: "resize_canvas rotate-90-cw runs the pinned whole-document editor command as one reversible checked mutation." },
   "editor.image.selective-color": { tier: "agent-run", rationale: "Fixed nine-range vectors are bounded and reachable through manage_effect." },
   "editor.image.sepia": { tier: "agent-run", rationale: "Scalar effect op sepia, reachable through manage_effect." },
   "editor.image.solarize": { tier: "agent-run", rationale: "Scalar effect op solarize, reachable through manage_effect." },
