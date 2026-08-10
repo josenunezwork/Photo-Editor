@@ -2760,6 +2760,12 @@ export function AgentRunWorkspace({
           if (approved && planStateRef.current.budget !== null) {
             activeRunBudgetRef.current = planStateRef.current.budget;
             setActiveRunBudget(planStateRef.current.budget);
+            // ADR 0022 budgets the approved sequence as its own segment. The
+            // pre-approval planning turn is not charged to the plan. The
+            // already prepared preview remains the plan segment's initial
+            // observation and is therefore deliberately retained.
+            turn = 0;
+            setTurns(0);
           }
           journalRef.current = appendJournal(
             journalRef.current,
