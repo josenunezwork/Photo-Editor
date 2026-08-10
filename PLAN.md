@@ -6729,3 +6729,68 @@ literals lagged; updated, no production change.
 **Not verified, explicitly:** live-provider behaviour (no key, unchanged), the two recorded
 defects above, real pointer gestures in the synthetic-input blind-spot catalog, deployment.
 IMP19 carry-overs stand: live-key cassette recording, workstream I.
+
+## IMP23 — One rich goal: plan-scoped authority, plan budgets, standing consent, and the first click-free plan run (opened + landed 2026-08-10)  ✅
+
+Six parallel Codex lanes off `a21a0ee`, merged A → C → B → E → D → F, driven by three new ADRs
+written before any lane launched: **ADR 0021** (plan step vocabulary v2 with a closed `operation`
+slot; deferrable classes widened by `selection-algebra`, `layer-mask-authoring`, `text-creation`;
+plan-scoped proof — a matched approved step waives goal-text parameter proof inside parser
+clamps), **ADR 0022** (plan-derived budgets: 8-step plans, mutations = mutating steps ≤ 8,
+observations = mutations + 1 ≤ 9, turns ≤ 16, journal 48; flat no-plan defaults 8/4/5 unchanged),
+**ADR 0023** (plan-scoped standing preview consent: default-unchecked checkbox on the plan card,
+persistent chip, one-click revoke, dies with the plan).
+
+- ✅ **A — plan step vocabulary v2**: `operation?` on the wire (required iff the tool's closed
+  vocabulary is non-empty), `AGENT_PLAN_STEP_OPERATIONS_V1` importing parser-owned vocabularies by
+  identity, `unknown-operation` refusal, operation-aware drift, operation-bearing plan cards.
+- ✅ **C — plan budgets**: derivation at approval, `AGENT_RUN_DEFAULT_BUDGET_V1` split from the
+  raised wire ceilings, burndown HUD shows the live plan budget, plan segment restarts at turn 0.
+- ✅ **B — widening + plan-scoped proof**: five-class deferrable literal, `approvedPlanStep`
+  option in `classifyAgentExecutionCall`, pending-step projection liveness-gated, negation
+  refusals intact under a matched step.
+- ✅ **E — local planner composite recipes**: "warm vintage look" (R1) and "select the
+  background, mask it, and add a vignette" (R2) as closed lexicon recipes that propose v2 plans
+  and follow them keylessly.
+- ✅ **D — standing preview consent**: extractable state machine, checkbox + chip, five death
+  paths, receipts byte-identical.
+- ✅ **F — browser truth**: six merged-contract probes; all shipped green after integration.
+
+**Integration findings (the round's real value — all invisible to green Node suites):**
+
+1. **Plan Mode was structurally unreachable since ADR 0013 shipped.** Admission required the
+   trust dial at Review At Milestones; the dial needs a live ADR 0010 grant or Procedure M
+   schedule evidence; `milestoneEvidence` is wired to no caller; grants need a live run id; run
+   ids mint at dispatch; grants expire when a new run mints; a plan must arrive on turn 1. No
+   operator on a fresh document could traverse the chain, and no e2e had ever approved a plan
+   card. **ADR 0021 §Decision 4** (integration amendment): the approved plan card is itself the
+   re-timing consent — admission and step evaluation no longer read the dial;
+   `plan-dial-unavailable` retired. The ADR 0014 policy term stays the leading guard.
+2. **R2 could never complete**: the exact effect command refuses `selection-active`; the recipe
+   now clears its mask-captured selection before the effect (4 steps).
+3. **Reviewed procedures silently widened 4 → 8** by riding `MAX_AGENT_MUTATIONS` as the raised
+   wire ceiling; rebound to `AGENT_RUN_DEFAULT_BUDGET_V1` per ADR 0022's own boundary.
+4. **Click-free completion needed three seams closed**: the standing grant now survives through
+   the completed plan's terminal verification; a plan-consented deferral pause auto-continues
+   (one-shot, revocation clears it); a clean `finish` after a completed plan skips the
+   acknowledgement click — the milestone Keep/Undo review still follows and still blocks the
+   next run. A matched plan step also satisfies the goal-derived spatial guard for its own
+   whole-document effect.
+5. **ADR 0022 ceiling fallout**: 15 stale downstream tests (histograms 1..16, rewind/rollback
+   ledgers at 8/9, out-of-range fixtures) re-derived from constants.
+
+**The headline behaviour, browser-proven keylessly:** type "Select the background, mask it, and
+add a vignette." → plan card with four operation-named steps → one approval (checkbox ticked) →
+four mutations + terminal verification execute click-free in ~13 s → run finishes at the
+milestone review with four Keep/Undo cards, all undoable. With the checkbox unticked, every
+preview still asks per-generation, exactly as before.
+
+**Verified at the tip (`4341c61` on `imp23-integration`):** vitest 616 files · 7,993 passed ·
+2 skipped; six gates green; parity unchanged 408 · 198 · 131 · 79 (delta zero as predicted by
+all six lanes); build green; bundle entry 295.41 / boot 493.86 / total 1032.75 kB gzip
+(budgets 340/520/1050), WASM + install-precache clean; keyless agent-run browser suite
+**81 passed**; `chromium-desktop` **102 passed**.
+
+**Recorded gaps:** browser-level drift teardown (`test.fail()` probe — the scripted-companion
+harness fails the post-approval preflight; task chip spawned), the two IMP22 defects
+(adjustment-layer stop, mobile composer), live-provider behaviour (no key), IMP19 carry-overs.
