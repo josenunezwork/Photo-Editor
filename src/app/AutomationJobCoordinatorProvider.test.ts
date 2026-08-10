@@ -538,7 +538,7 @@ describe('runReviewedProjectAiTreatmentCanary', () => {
     expect(unsafeGrammar.runCanaryInSession).not.toHaveBeenCalled();
 
     const closedLook = canaryDeps();
-    const unsupportedLookSnapshot: LookPresetSnapshotV1 = {
+    const policyMismatchedLookSnapshot: LookPresetSnapshotV1 = {
       schemaVersion: 1,
       opEngineVersion: 'op-registry-v1',
       id: 'clarity-pop',
@@ -547,13 +547,30 @@ describe('runReviewedProjectAiTreatmentCanary', () => {
     };
     await expect(runReviewedProjectAiTreatmentCanary({
       ...canaryRequest,
-      lookPresetSnapshots: [unsupportedLookSnapshot],
+      lookPresetSnapshots: [policyMismatchedLookSnapshot],
       recipe: { ...canaryRequest.recipe, steps: [{ type: 'apply-look-preset', presetId: 'clarity-pop' }, canaryRequest.recipe.steps[1]!] },
-    }, closedLook)).rejects.toThrow(/supported portable look/i);
+    }, closedLook)).rejects.toThrow(/closed audited policy/i);
     expect(closedLook.preflight).not.toHaveBeenCalled();
     expect(closedLook.loadProject).not.toHaveBeenCalled();
     expect(closedLook.withSession).not.toHaveBeenCalled();
     expect(closedLook.runCanaryInSession).not.toHaveBeenCalled();
+
+    const unsupportedLook = canaryDeps();
+    const vivid = OP_PRESETS.find((preset) => preset.id === 'vivid');
+    if (!vivid) throw new Error('Missing audited Vivid fixture.');
+    const unsupportedLookSnapshot: LookPresetSnapshotV1 = {
+      ...captureLookPresetSnapshotV1(vivid),
+      id: 'not-a-portable-look',
+    };
+    await expect(runReviewedProjectAiTreatmentCanary({
+      ...canaryRequest,
+      lookPresetSnapshots: [unsupportedLookSnapshot],
+      recipe: { ...canaryRequest.recipe, steps: [{ type: 'apply-look-preset', presetId: 'not-a-portable-look' }, canaryRequest.recipe.steps[1]!] },
+    }, unsupportedLook)).rejects.toThrow(/supported portable look/i);
+    expect(unsupportedLook.preflight).not.toHaveBeenCalled();
+    expect(unsupportedLook.loadProject).not.toHaveBeenCalled();
+    expect(unsupportedLook.withSession).not.toHaveBeenCalled();
+    expect(unsupportedLook.runCanaryInSession).not.toHaveBeenCalled();
   });
 
   it('fails closed on a stale reviewed project or missing reviewed ref before permission work', async () => {
