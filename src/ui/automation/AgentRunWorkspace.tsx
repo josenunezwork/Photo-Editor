@@ -500,6 +500,9 @@ export function AgentRunWorkspace({
   const [planModeArmed, setPlanModeArmed] = useState(false);
   const planModeArmedRef = useRef(false);
   const planStateRef = useRef<AgentRunPlanStateV1 | null>(null);
+  /** The current segment budget: flat by default, replaced once on plan approval. */
+  const activeRunBudgetRef = useRef(AGENT_RUN_OPERATIONAL_BUDGET);
+  const [activeRunBudget, setActiveRunBudget] = useState(AGENT_RUN_OPERATIONAL_BUDGET);
   /** At most one plan proposal per run, whatever its outcome. */
   const planProposedRef = useRef<Readonly<{
     documentId: string;
@@ -770,7 +773,7 @@ export function AgentRunWorkspace({
 
   const recordOneMutation = useCallback(() => {
     const next = Math.min(
-      AGENT_RUN_OPERATIONAL_BUDGET.maxMutations,
+      activeRunBudgetRef.current.maxMutations,
       mutationsRef.current + 1,
     );
     mutationsRef.current = next;
@@ -779,8 +782,8 @@ export function AgentRunWorkspace({
   }, []);
 
   const consumeRemainingMutationAuthority = useCallback(() => {
-    mutationsRef.current = AGENT_RUN_OPERATIONAL_BUDGET.maxMutations;
-    setMutations(AGENT_RUN_OPERATIONAL_BUDGET.maxMutations);
+    mutationsRef.current = activeRunBudgetRef.current.maxMutations;
+    setMutations(activeRunBudgetRef.current.maxMutations);
   }, []);
 
   const previewAuthorityMatches = useCallback(
@@ -1250,7 +1253,7 @@ export function AgentRunWorkspace({
         return null;
       }
       const visualCount = options.resetVisualBudget ? 0 : visuals;
-      if (visualCount >= AGENT_RUN_OPERATIONAL_BUDGET.maxVisualObservations) {
+      if (visualCount >= activeRunBudgetRef.current.maxVisualObservations) {
         setStage("finished");
         addTimeline("visual-budget-exhausted", "rejected");
         previewPreparationRef.current = false;
@@ -1413,7 +1416,7 @@ export function AgentRunWorkspace({
       const requireVisualReview = async (
         tool: string,
       ): Promise<"pause" | "finish"> => {
-        const localFinalReview = turn >= AGENT_RUN_OPERATIONAL_BUDGET.maxTurns;
+        const localFinalReview = turn >= activeRunBudgetRef.current.maxTurns;
         addTimeline("visual-check-required", "ok", turn);
         reviewFocusRequestedRef.current = true;
         const prepared = await prepareExactPreview();
@@ -2154,6 +2157,8 @@ export function AgentRunWorkspace({
       rendererRecoveryRequiredRef.current = false;
       setRendererRecoveryRequired(false);
       if (!resumingHydrated) {
+        activeRunBudgetRef.current = AGENT_RUN_OPERATIONAL_BUDGET;
+        setActiveRunBudget(AGENT_RUN_OPERATIONAL_BUDGET);
         mutationsRef.current = 0;
         setTurns(0);
         setMutations(0);
@@ -2369,7 +2374,7 @@ export function AgentRunWorkspace({
         !controller.signal.aborted &&
         !pauseRequestedRef.current &&
         !stopRequestedRef.current &&
-        turn < AGENT_RUN_OPERATIONAL_BUDGET.maxTurns
+        turn < activeRunBudgetRef.current.maxTurns
       ) {
         const observedDocument = useEditorStore.getState().document;
         const status = api.getStatus();
@@ -2467,7 +2472,7 @@ export function AgentRunWorkspace({
         if (runSourceRef.current !== "local-planner") {
           const outgoingRequest = {
             allowRemoteContent: true,
-            budget: AGENT_RUN_OPERATIONAL_BUDGET,
+            budget: activeRunBudgetRef.current,
             goal: runGoal,
             journal: combinedRawJournal(
               cumulativeRawJournalRef.current,
@@ -2553,7 +2558,7 @@ export function AgentRunWorkspace({
             goal: runGoal,
             runId: runIdRef.current ?? nowRunId(),
             turn,
-            budget: AGENT_RUN_OPERATIONAL_BUDGET,
+            budget: activeRunBudgetRef.current,
             observation,
             journal: combinedRawJournal(
               cumulativeRawJournalRef.current,
@@ -2689,10 +2694,10 @@ export function AgentRunWorkspace({
             trustMode: trustDialModeRef.current,
             policy: operationPolicyRef.current,
             budget: {
-              maxTurns: AGENT_RUN_OPERATIONAL_BUDGET.maxTurns,
-              maxMutations: AGENT_RUN_OPERATIONAL_BUDGET.maxMutations,
+              maxTurns: activeRunBudgetRef.current.maxTurns,
+              maxMutations: activeRunBudgetRef.current.maxMutations,
               maxVisualObservations:
-                AGENT_RUN_OPERATIONAL_BUDGET.maxVisualObservations,
+                activeRunBudgetRef.current.maxVisualObservations,
               planTurn: turn,
               mutationsConsumed: mutationsRef.current,
               visualsConsumed: visuals,
@@ -2752,6 +2757,16 @@ export function AgentRunWorkspace({
           planStateRef.current = approved
             ? approveAgentRunPlanV1(admission.state, Date.now)
             : declineAgentRunPlanV1(admission.state);
+          if (approved && planStateRef.current.budget !== null) {
+            activeRunBudgetRef.current = planStateRef.current.budget;
+            setActiveRunBudget(planStateRef.current.budget);
+            // ADR 0022 budgets the approved sequence as its own segment. The
+            // pre-approval planning turn is not charged to the plan. The
+            // already prepared preview remains the plan segment's initial
+            // observation and is therefore deliberately retained.
+            turn = 0;
+            setTurns(0);
+          }
           journalRef.current = appendJournal(
             journalRef.current,
             turn,
@@ -2774,9 +2789,9 @@ export function AgentRunWorkspace({
         }
         if (
           proposalConsumesMutationV1(response.proposal) &&
-          (mutationsRef.current >= AGENT_RUN_OPERATIONAL_BUDGET.maxMutations ||
-            turn >= AGENT_RUN_OPERATIONAL_BUDGET.maxTurns ||
-            visuals >= AGENT_RUN_OPERATIONAL_BUDGET.maxVisualObservations)
+          (mutationsRef.current >= activeRunBudgetRef.current.maxMutations ||
+            turn >= activeRunBudgetRef.current.maxTurns ||
+            visuals >= activeRunBudgetRef.current.maxVisualObservations)
         ) {
           journalRef.current = appendJournal(
             journalRef.current,
@@ -2794,15 +2809,15 @@ export function AgentRunWorkspace({
             "budget-exhausted",
           );
           addTimeline(
-            visuals >= AGENT_RUN_OPERATIONAL_BUDGET.maxVisualObservations
+            visuals >= activeRunBudgetRef.current.maxVisualObservations
               ? "visual-budget-exhausted"
-              : turn >= AGENT_RUN_OPERATIONAL_BUDGET.maxTurns
+              : turn >= activeRunBudgetRef.current.maxTurns
                 ? "turn-budget-exhausted"
                 : "mutation-budget-exhausted",
             "rejected",
             turn,
           );
-          if (turn >= AGENT_RUN_OPERATIONAL_BUDGET.maxTurns) {
+          if (turn >= activeRunBudgetRef.current.maxTurns) {
             if (
               !agentJournalHasPostMutationVisualEvidenceV1(
                 combinedRawJournal(
@@ -3437,7 +3452,7 @@ export function AgentRunWorkspace({
       if (pauseRequestedRef.current) {
         addTimeline("paused-after-bounded-action", "ok", turn);
         setStage("paused");
-      } else if (turn >= AGENT_RUN_OPERATIONAL_BUDGET.maxTurns) {
+      } else if (turn >= activeRunBudgetRef.current.maxTurns) {
         if (
           !agentJournalHasPostMutationVisualEvidenceV1(
             combinedRawJournal(
@@ -3891,7 +3906,7 @@ export function AgentRunWorkspace({
             ? AGENT_LOCAL_PLANNER_VERSION
             : LOCAL_AGENT_COMPANION_MODEL,
         profile: AGENT_RUN_PROFILE,
-        budget: AGENT_RUN_OPERATIONAL_BUDGET,
+        budget: activeRunBudgetRef.current,
         counts: { turns, mutations, visualObservations: visuals },
         terminal: { stage: receiptStage, status: statusCode },
         journal: fullRawJournal,
@@ -3949,7 +3964,7 @@ export function AgentRunWorkspace({
     !controllerRef.current &&
     !previewPreparationRef.current &&
     (terminalStage ||
-      visuals < AGENT_RUN_OPERATIONAL_BUDGET.maxVisualObservations);
+      visuals < activeRunBudgetRef.current.maxVisualObservations);
   const canRun =
     !rendererRecoveryRequired &&
     runSourceReady &&
@@ -4408,7 +4423,7 @@ export function AgentRunWorkspace({
       segmentConsentAcknowledged
         ? { text, consentAcknowledged: true }
         : { text, consentAcknowledged: false },
-      { budget: AGENT_RUN_OPERATIONAL_BUDGET, turnsUsed: turns },
+      { budget: activeRunBudgetRef.current, turnsUsed: turns },
     );
     if (
       classified.disposition !== "feedback-turn-allowed" ||
@@ -4915,7 +4930,7 @@ export function AgentRunWorkspace({
             ? AGENT_LOCAL_PLANNER_VERSION
             : LOCAL_AGENT_COMPANION_MODEL,
         profile: AGENT_RUN_PROFILE,
-        budget: AGENT_RUN_OPERATIONAL_BUDGET,
+        budget: activeRunBudgetRef.current,
         counts: { turns, mutations, visualObservations: visuals },
         terminal: { stage, status: statusCode },
         journal,
@@ -5787,7 +5802,7 @@ export function AgentRunWorkspace({
           {/* IMP15 lane D — burndown HUD replaces the plain meter row. */}
           {budgetMeterVisible && telemetryLive ? (
             <AgentRunBudgetHud
-              budget={AGENT_RUN_OPERATIONAL_BUDGET}
+              budget={activeRunBudget}
               readElapsedMs={readTelemetryElapsedMs}
               telemetry={telemetryLive}
             />

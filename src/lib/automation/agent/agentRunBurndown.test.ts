@@ -105,18 +105,18 @@ describe('agentRunBurndown axis projection', () => {
       AGENT_RUN_OPERATIONAL_BUDGET,
     );
     expect(axis(burndown, 'turns')).toMatchObject({
-      cap: MAX_AGENT_TURNS,
-      remaining: MAX_AGENT_TURNS - 3,
+      cap: AGENT_RUN_OPERATIONAL_BUDGET.maxTurns,
+      remaining: AGENT_RUN_OPERATIONAL_BUDGET.maxTurns - 3,
       used: 3,
     });
     expect(axis(burndown, 'mutation-authority')).toMatchObject({
-      cap: MAX_AGENT_MUTATIONS,
-      remaining: MAX_AGENT_MUTATIONS - 1,
+      cap: AGENT_RUN_OPERATIONAL_BUDGET.maxMutations,
+      remaining: AGENT_RUN_OPERATIONAL_BUDGET.maxMutations - 1,
       used: 1,
     });
     expect(axis(burndown, 'visual-observations')).toMatchObject({
-      cap: MAX_AGENT_VISUAL_OBSERVATIONS,
-      remaining: MAX_AGENT_VISUAL_OBSERVATIONS - 2,
+      cap: AGENT_RUN_OPERATIONAL_BUDGET.maxVisualObservations,
+      remaining: AGENT_RUN_OPERATIONAL_BUDGET.maxVisualObservations - 2,
       used: 2,
     });
   });
@@ -244,7 +244,7 @@ describe('agentRunBurndown pressure', () => {
 
   it('walks the turn axis through every pressure level as a run burns down', () => {
     const seen = new Map<number, AgentRunBurndownPressure>();
-    for (let used = 0; used <= MAX_AGENT_TURNS; used += 1) {
+    for (let used = 0; used <= AGENT_RUN_OPERATIONAL_BUDGET.maxTurns; used += 1) {
       seen.set(
         used,
         axis(
@@ -319,7 +319,7 @@ describe('agentRunBurndown defensive clamping', () => {
     );
     expect(axis(burndown, 'turns')).toMatchObject({
       fractionBp: 0,
-      remaining: MAX_AGENT_TURNS,
+      remaining: AGENT_RUN_OPERATIONAL_BUDGET.maxTurns,
       used: 0,
     });
   });
@@ -342,7 +342,7 @@ describe('agentRunBurndown defensive clamping', () => {
         ),
         'turns',
       );
-      expect(turns.used).toBe(MAX_AGENT_TURNS);
+      expect(turns.used).toBe(AGENT_RUN_OPERATIONAL_BUDGET.maxTurns);
       expect(turns.remaining).toBe(0);
       expect(turns.pressure).toBe('exhausted');
       expect(Number.isFinite(turns.fractionBp)).toBe(true);
@@ -357,7 +357,7 @@ describe('agentRunBurndown defensive clamping', () => {
       ),
       'turns',
     );
-    expect(turns.used).toBe(MAX_AGENT_TURNS);
+    expect(turns.used).toBe(AGENT_RUN_OPERATIONAL_BUDGET.maxTurns);
     expect(turns.remaining).toBe(0);
   });
 
