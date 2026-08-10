@@ -1,5 +1,8 @@
 import {
   type KeyboardEvent,
+  type ReactNode,
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -139,12 +142,7 @@ import {
   type AgentSelectRectAdvisoryBindingV2,
   type AgentSelectRectAdvisoryLiveContextV2,
 } from "./agentSelectRectAdvisoryBinding";
-import {
-  AgentCapabilityBrowser,
-  type AgentCapabilityBrowserSelectionV1,
-} from "./AgentCapabilityBrowser";
-import { AgentOperationPolicyEditor } from "./AgentOperationPolicyEditor";
-import { AgentConversationThread } from "./AgentConversationThread";
+import type { AgentCapabilityBrowserSelectionV1 } from "./AgentCapabilityBrowser";
 import {
   AGENT_CONVERSATION_VERSION,
   type AgentConversationInputV1,
@@ -155,7 +153,6 @@ import {
   type AgentCapabilityStarterSelectionV1,
 } from "@/lib/automation/agent/agentCapabilityStarters";
 import { AGENT_CAPABILITY_CATALOG_SUMMARY_V1 } from "@/lib/automation/agent/agentCapabilityCatalog";
-import { AgentOutputWorkspace } from "./AgentOutputWorkspace";
 import type { AgentOutputCoordinatorRuntime } from "@/app/agentOutputCoordinator";
 import { AgentExportRequestCard } from "./runWorkspace/AgentExportRequestCard";
 import type { AgentExportRequestV1 } from "@/lib/automation/agent/agentExportRequest";
@@ -202,11 +199,6 @@ import {
 } from "@/app/agentRunDocumentWitness";
 import { automationTransientBranchActive } from "@/ui/canvas/transientDocumentLifecycle";
 import type { ReviewedProcedureExecutionLease } from "./ReviewedProcedureWorkspace";
-import { DeferredMilestoneReview } from "./runWorkspace/DeferredMilestoneReview";
-import {
-  ProposalPreviewControls,
-  StrengthVariantSheet,
-} from "./runWorkspace/ProposalPreviewControls";
 import { RunHistoryDisclosure } from "./runWorkspace/RunHistoryDisclosure";
 import { RunReceiptTail } from "./runWorkspace/RunReceiptTail";
 import {
@@ -304,15 +296,9 @@ import {
   type RunRollbackWitnessedContext,
   type RunRollbackWorkspaceContext,
 } from "./runWorkspace/runRollback";
-import {
-  RunRollbackControl,
-  type AvailableRunRollbackPlan,
-} from "./runWorkspace/RunRollbackControl";
+import type { AvailableRunRollbackPlan } from "./runWorkspace/RunRollbackControl";
 // IMP18 lane D — step-level rewind.
-import {
-  RunCheckpointList,
-  type RunCheckpointOfferV1,
-} from "./runWorkspace/RunCheckpointList";
+import type { RunCheckpointOfferV1 } from "./runWorkspace/RunCheckpointList";
 import {
   agentRunRewindPageSessionIdV1,
   buildAgentRunRewindLedgerV1,
@@ -326,9 +312,7 @@ import {
   recordAcceptedAgentMutationV1,
   type AgentAcceptedMutationLedgerV1,
 } from "@/lib/automation/agent/agentRunProcedureRecorder";
-import { SaveRunAsProcedure } from "./runWorkspace/SaveRunAsProcedure";
 // IMP15 lane H
-import { AgentRunShortcutsDialog } from "./runWorkspace/AgentRunShortcutsDialog";
 import { RunNarrationLiveRegion } from "./runWorkspace/RunNarrationLiveRegion";
 import { useAgentRunKeyboard } from "./runWorkspace/useAgentRunKeyboard";
 
@@ -343,6 +327,65 @@ const loadAgentCompanion = __LOCAL_AI_COMPANION__
 const agentRunCompanionReceiptModel = __LOCAL_AI_COMPANION__
   ? "gemini-3.6-flash"
   : AGENT_LOCAL_PLANNER_VERSION;
+
+/**
+ * These settings dialogs only become reachable after their explicit buttons
+ * are pressed. Keeping their renderers out of the initial run workspace makes
+ * the first Agent Run open lighter without changing their authority or flow.
+ */
+const AgentCapabilityBrowser = lazy(async () => ({
+  default: (await import("./AgentCapabilityBrowser")).AgentCapabilityBrowser,
+}));
+
+const AgentOperationPolicyEditor = lazy(async () => ({
+  default: (await import("./AgentOperationPolicyEditor")).AgentOperationPolicyEditor,
+}));
+
+const AgentConversationThread = lazy(async () => ({
+  default: (await import("./AgentConversationThread")).AgentConversationThread,
+}));
+const AgentOutputWorkspace = lazy(async () => ({
+  default: (await import("./AgentOutputWorkspace")).AgentOutputWorkspace,
+}));
+const DeferredMilestoneReview = lazy(async () => ({
+  default: (await import("./runWorkspace/DeferredMilestoneReview")).DeferredMilestoneReview,
+}));
+const ProposalPreviewControls = lazy(async () => ({
+  default: (await import("./runWorkspace/ProposalPreviewControls")).ProposalPreviewControls,
+}));
+const StrengthVariantSheet = lazy(async () => ({
+  default: (await import("./runWorkspace/ProposalPreviewControls")).StrengthVariantSheet,
+}));
+const RunRollbackControl = lazy(async () => ({
+  default: (await import("./runWorkspace/RunRollbackControl")).RunRollbackControl,
+}));
+const RunCheckpointList = lazy(async () => ({
+  default: (await import("./runWorkspace/RunCheckpointList")).RunCheckpointList,
+}));
+const SaveRunAsProcedure = lazy(async () => ({
+  default: (await import("./runWorkspace/SaveRunAsProcedure")).SaveRunAsProcedure,
+}));
+const AgentRunShortcutsDialog = lazy(async () => ({
+  default: (await import("./runWorkspace/AgentRunShortcutsDialog")).AgentRunShortcutsDialog,
+}));
+
+function AgentRunDeferredSurface({
+  children,
+}: {
+  readonly children: ReactNode;
+}) {
+  return (
+    <Suspense
+      fallback={
+        <p className="mt-2 text-[11px] text-muted" role="status">
+          Loading Agent Run controls…
+        </p>
+      }
+    >
+      {children}
+    </Suspense>
+  );
+}
 
 /**
  * The read/append surface the workspace needs from the run-history ledger.
@@ -5775,7 +5818,7 @@ export function AgentRunWorkspace({
           id="agent-run-gemini-workspace"
           role="tabpanel"
         >
-          <AgentCapabilityBrowser
+          {capabilityBrowserOpen ? <AgentRunDeferredSurface><AgentCapabilityBrowser
             context={capabilityBrowserContext}
             onSelection={(selection: AgentCapabilityBrowserSelectionV1) => {
               const route = "route" in selection ? selection.route : undefined;
@@ -5833,14 +5876,14 @@ export function AgentRunWorkspace({
             }}
             open={capabilityBrowserOpen}
             policyStates={operationPolicyStates}
-          />
-          <AgentOperationPolicyEditor
+          /></AgentRunDeferredSurface> : null}
+          {operationPolicyOpen ? <AgentRunDeferredSurface><AgentOperationPolicyEditor
             onChange={handleOperationPolicyChange}
             onOpenChange={setOperationPolicyOpen}
             onReset={handleOperationPolicyReset}
             open={operationPolicyOpen}
             resolution={operationPolicy}
-          />
+          /></AgentRunDeferredSurface> : null}
           {starterRoute === "candidate-comparison" ? (
             <AgentCandidateComparisonPanel
               generating={candidateGenerating}
@@ -5865,7 +5908,7 @@ export function AgentRunWorkspace({
           {(starterRoute === "output-export" ||
             starterRoute === "cross-document-copy") &&
           outputRuntime ? (
-            <div className="mt-2">
+            <AgentRunDeferredSurface><div className="mt-2">
               <AgentOutputWorkspace
                 runId={runIdRef.current ?? "local-output"}
                 runtime={outputRuntime}
@@ -5873,7 +5916,7 @@ export function AgentRunWorkspace({
                   starterRoute === "output-export" ? "export" : "embedded-copy"
                 }
               />
-            </div>
+            </div></AgentRunDeferredSurface>
           ) : null}
           {agentExportRequest && outputRuntime ? <AgentExportRequestCard request={agentExportRequest} runId={runIdRef.current ?? "local-output"} runtime={outputRuntime} onResolved={(outcome) => { setAgentExportRequest(null); setCheckpointStatus(outcome === "rejected" ? "Export request removed. No export was prepared or downloaded." : outcome === "approved" ? "Browser download was requested; disk persistence remains browser-controlled." : "Export request could not be prepared. No download was requested."); }} /> : null}
           {/*
@@ -6040,14 +6083,14 @@ export function AgentRunWorkspace({
                 </p>
               ) : null}
               {pendingProposalReview.previewRequest ? (
-                <ProposalPreviewControls
+                <AgentRunDeferredSurface><ProposalPreviewControls
                   busy={proposalPreviewBusy}
                   compareStrengthsRef={focus.bind("compareStrengthsButton")}
                   image={proposalPreviewImage}
                   notice={proposalPreviewNotice}
                   onCompareStrengths={compareStrengthVariants}
                   onPreview={previewPendingProposal}
-                />
+                /></AgentRunDeferredSurface>
               ) : null}
               {/* IMP15 lane I: derived, local, zero-authority "Why this step?"
                   disclosure. Collapsed by default; it approves nothing. */}
@@ -6060,14 +6103,14 @@ export function AgentRunWorkspace({
                 trustMode={trustDialModeRef.current}
               />
               {strengthVariants ? (
-                <StrengthVariantSheet
+                <AgentRunDeferredSurface><StrengthVariantSheet
                   containerRef={focus.bind("variantSheetContainer")}
                   onDiscard={discardStrengthVariants}
                   onSelectVariant={selectStrengthVariant}
                   variants={strengthVariants}
-                />
+                /></AgentRunDeferredSurface>
               ) : null}
-              <AgentConversationThread
+              <AgentRunDeferredSurface><AgentConversationThread
                 conversation={pendingProposalReview.conversation}
                 feedbackFieldRef={focus.bind("feedbackField")}
                 feedbackNotice={feedbackNotice}
@@ -6079,12 +6122,12 @@ export function AgentRunWorkspace({
                   resolvePendingProposalReview("stop");
                   controllerRef.current?.abort();
                 }}
-              />
+              /></AgentRunDeferredSurface>
             </>
           ) : null}
           {renderedResultConversation && !pendingProposalReview ? (
             <>
-              <AgentConversationThread
+              <AgentRunDeferredSurface><AgentConversationThread
                 conversation={renderedResultConversation}
                 milestoneDiff={resultDiff}
                 onKeepResult={() => {
@@ -6092,7 +6135,7 @@ export function AgentRunWorkspace({
                 }}
                 onStop={stopOrClear}
                 onUndo={undoReviewedResult}
-              />
+              /></AgentRunDeferredSurface>
               {resultVerdict ? (
                 <OutcomeVerdictBadge evaluation={resultVerdict} />
               ) : null}
@@ -6121,11 +6164,11 @@ export function AgentRunWorkspace({
             </label>
           ) : null}
           {deferredResults.length > 0 && !controllerRef.current ? (
-            <DeferredMilestoneReview
+            <AgentRunDeferredSurface><DeferredMilestoneReview
               onKeep={keepDeferredResult}
               onUndo={undoDeferredResult}
               results={deferredResults}
-            />
+            /></AgentRunDeferredSurface>
           ) : null}
           {!spatialGoal &&
           statusCode !== "profile-changed-recapture-required" ? (
@@ -6641,16 +6684,16 @@ export function AgentRunWorkspace({
               the control also renders whenever a proven context exists. */}
           {hasRunReceipt || rollbackContext !== null ? (
             <>
-              <RunRollbackControl
+              <AgentRunDeferredSurface><RunRollbackControl
                 key={rollbackContext?.firstMutationActionId ?? "no-proven-run"}
                 onRollback={executeRunRollback}
                 plan={rollbackPlan}
-              />
-              <RunCheckpointList
+              /></AgentRunDeferredSurface>
+              <AgentRunDeferredSurface><RunCheckpointList
                 key={`${rollbackContext?.firstMutationActionId ?? "no-proven-run"}-checkpoints`}
                 offers={rewindOffers}
                 onRewind={executeRunRewind}
-              />
+              /></AgentRunDeferredSurface>
             </>
           ) : null}
           {/* IMP18 lane D — a stored rewind offer that cannot be proven in this
@@ -6678,13 +6721,11 @@ export function AgentRunWorkspace({
             timeline={timeline}
           />
           {/* IMP15 lane F */}
-          <SaveRunAsProcedure
+          {terminalStage && hasRunReceipt && deferredResults.length === 0 ? <AgentRunDeferredSurface><SaveRunAsProcedure
             ledger={acceptedMutationLedger}
             mutationsUsed={mutations}
-            visible={
-              terminalStage && hasRunReceipt && deferredResults.length === 0
-            }
-          />
+            visible
+          /></AgentRunDeferredSurface> : null}
         </div>
       ) : null}
       {agentRunSettings}
@@ -6705,11 +6746,11 @@ export function AgentRunWorkspace({
         store={historyStore ?? defaultAgentRunHistoryStore()}
       />
       {/* IMP15 lane H */}
-      <AgentRunShortcutsDialog
+      {keyboard.shortcutsOpen ? <AgentRunDeferredSurface><AgentRunShortcutsDialog
         onOpenChange={keyboard.setShortcutsOpen}
         open={keyboard.shortcutsOpen}
         platform={keyboard.platform}
-      />
+      /></AgentRunDeferredSurface> : null}
       <RunNarrationLiveRegion
         proposalPending={pendingProposalReview !== null}
         stage={stage}

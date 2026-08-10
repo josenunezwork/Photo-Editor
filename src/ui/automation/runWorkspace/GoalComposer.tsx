@@ -17,7 +17,7 @@ import {
   TONE_HEADINGS,
   TONE_ROW_CLASSES,
   terminalStatusTone,
-} from "../AgentRunHistoryPanel";
+} from "./runHistoryTone";
 import { RunContinuationSummary } from "./RunContinuationCard";
 
 /**

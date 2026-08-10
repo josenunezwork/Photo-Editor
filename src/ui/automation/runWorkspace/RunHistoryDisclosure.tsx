@@ -1,7 +1,16 @@
-import {
-  AgentRunHistoryPanel,
-  type AgentRunHistoryPanelProps,
-} from "../AgentRunHistoryPanel";
+import { lazy, Suspense, useState } from "react";
+
+import type { AgentRunHistoryPanelProps } from "../AgentRunHistoryPanel";
+
+/**
+ * Receipt rows, compare, replay, and insights are useful only after the
+ * collapsed history disclosure is opened. Load that local-only surface on the
+ * same gesture that reveals it, rather than charging every first workspace
+ * open for its renderer.
+ */
+const AgentRunHistoryPanel = lazy(async () => ({
+  default: (await import("../AgentRunHistoryPanel")).AgentRunHistoryPanel,
+}));
 
 /**
  * The collapsed Run History entry point at the foot of the run workspace.
@@ -20,10 +29,13 @@ export function RunHistoryDisclosure({
   readonly onUseAsGoal: (goalText: string) => void;
   readonly store: NonNullable<AgentRunHistoryPanelProps["store"]>;
 }) {
+  const [open, setOpen] = useState(false);
+
   return (
     <details
       className="mt-2 overflow-hidden rounded border border-border bg-panel text-[11px] text-secondary"
       data-testid="agent-run-history"
+      onToggle={(event) => setOpen(event.currentTarget.open)}
     >
       <summary
         aria-label="Run History"
@@ -36,13 +48,23 @@ export function RunHistoryDisclosure({
           </span>
         </span>
       </summary>
-      <div className="border-t border-border p-2">
-        <AgentRunHistoryPanel
-          now={now}
-          onUseAsGoal={onUseAsGoal}
-          store={store}
-        />
-      </div>
+      {open ? (
+        <div className="border-t border-border p-2">
+          <Suspense
+            fallback={
+              <p className="text-[11px] text-muted" role="status">
+                Loading run history…
+              </p>
+            }
+          >
+            <AgentRunHistoryPanel
+              now={now}
+              onUseAsGoal={onUseAsGoal}
+              store={store}
+            />
+          </Suspense>
+        </div>
+      ) : null}
     </details>
   );
 }
