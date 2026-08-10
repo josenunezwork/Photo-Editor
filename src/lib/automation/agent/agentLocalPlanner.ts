@@ -492,6 +492,9 @@ export async function planLocalTurn(input: AgentLocalPlannerInputV1): Promise<Ag
       {
         tool: intent.tool,
         targetKind: 'active-layer' as const,
+        ...(intent.tool === 'gimpshop.add_adjustment' && intent.adjustmentOp
+          ? { operation: intent.adjustmentOp }
+          : {}),
       },
     ];
     if (steps.length < AGENT_PLAN_MIN_STEPS_V1 || steps.length > AGENT_PLAN_MAX_STEPS_V1) {
