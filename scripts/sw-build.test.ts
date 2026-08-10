@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildPrecacheManifest,
   deriveCacheVersion,
+  isOnDemandAgentRunAssetPath,
   isOnDemandLocalSegmentationAssetPath,
   isOnDemandRawDecoderAssetPath,
   rewriteServiceWorkerVersion,
@@ -125,7 +126,7 @@ describe('buildPrecacheManifest', () => {
     expect(JSON.parse(buildPrecacheManifest([]))).toEqual(['./', './index.html']);
   });
 
-  it('keeps both on-demand classes out of the install precache', () => {
+  it('keeps every on-demand class out of the install precache', () => {
     const list = JSON.parse(
       buildPrecacheManifest([
         'assets/app.js',
@@ -133,6 +134,7 @@ describe('buildPrecacheManifest', () => {
         'assets/selfie_multiclass_256x256-abc123.tflite',
         'litert-wasm/litert_wasm_internal.wasm',
         'litert-wasm/litert_wasm_internal.js',
+        'agent-lazy/agent-run-abc123.js',
       ]),
     ) as string[];
     // The specialist RAW decoder (ADR 0011) and the ~54 MB LiteRT
@@ -141,6 +143,7 @@ describe('buildPrecacheManifest', () => {
     expect(list).not.toContain('./assets/selfie_multiclass_256x256-abc123.tflite');
     expect(list).not.toContain('./litert-wasm/litert_wasm_internal.wasm');
     expect(list).not.toContain('./litert-wasm/litert_wasm_internal.js');
+    expect(list).not.toContain('./agent-lazy/agent-run-abc123.js');
     // Ordinary application code is still install-time cache surface.
     expect(list).toContain('./assets/app.js');
   });
@@ -162,17 +165,27 @@ describe('buildPrecacheManifest', () => {
     expect(isOnDemandLocalSegmentationAssetPath('assets/tflite-loader.js')).toBe(false);
     expect(isOnDemandLocalSegmentationAssetPath('assets/index-abc123.js')).toBe(false);
   });
+
+  it('matches only the stable Agent Run path segment', () => {
+    expect(isOnDemandAgentRunAssetPath('agent-lazy/agent-run-abc.js')).toBe(true);
+    expect(isOnDemandAgentRunAssetPath('./agent-lazy/agent-run-abc.js')).toBe(true);
+    expect(isOnDemandAgentRunAssetPath('assets/agent-lazy/agent-run-abc.js')).toBe(true);
+    expect(isOnDemandAgentRunAssetPath('assets/agent-lazy-shim.js')).toBe(false);
+    expect(isOnDemandAgentRunAssetPath('assets/agent-run-abc.js')).toBe(false);
+  });
 });
 
 describe('standalonePrecachePaths', () => {
-  it('warms the app deterministically while leaving the segmentation payload on demand', () => {
+  it('warms the app deterministically while leaving segmentation and Agent Run on demand', () => {
     const a = standalonePrecachePaths(
       ['selfie-abc123.tflite', 'app-def456.js', 'index-ghi789.css'],
       ['litert_wasm_internal.wasm', 'litert_wasm_internal.js'],
+      ['agent-run-jkl012.js'],
     );
     const b = standalonePrecachePaths(
       ['index-ghi789.css', 'app-def456.js', 'selfie-abc123.tflite'],
       ['litert_wasm_internal.js', 'litert_wasm_internal.wasm'],
+      ['agent-run-jkl012.js'],
     );
     expect(a).toBe(b);
     // The ~16.4 MB model and the ~37 MiB LiteRT runtime set are deliberately
