@@ -45,6 +45,8 @@
 
 import {
   AGENT_RUN_ID_PATTERN,
+  AGENT_PLAN_MAX_STEPS_V1,
+  AGENT_PLAN_MIN_STEPS_V1,
   fingerprintAgentResponseCorrelationV2,
   agentJournalHasPostMutationVisualEvidenceV1,
   parseAgentObservationV1,
@@ -177,6 +179,8 @@ export interface AgentLocalPlannerInputV1 {
   readonly journal: readonly AgentJournalEntryV1[];
   /** Latest-first bounded local inspection receipts, as on the request. */
   readonly readResults: readonly AgentReadResultV1[];
+  /** Local-only Plan Mode gesture; it is never part of an outbound request. */
+  readonly planArmed?: boolean;
 }
 
 export type AgentLocalPlannerTurnV1 =
@@ -367,6 +371,24 @@ export async function planLocalTurn(input: AgentLocalPlannerInputV1): Promise<Ag
   if (match.kind === 'ambiguous') return refusal('goal-ambiguous');
   if (match.kind === 'unmatched') return refusal('goal-unmatched');
   const intent = match.intent;
+
+  // ADR 0013 is equally useful without a provider: on the first, empty turn
+  // an armed local run describes its deterministic observe-then-act sequence.
+  // The proposal is still admitted, approved, and drift-checked by the shared
+  // workspace path; this branch neither authorizes nor executes either step.
+  if (input.planArmed === true && input.turn === 1 && input.journal.length === 0) {
+    const steps = [
+      { tool: 'gimpshop.inspect_image' as const, targetKind: 'document' as const },
+      {
+        tool: intent.tool,
+        targetKind: 'active-layer' as const,
+      },
+    ];
+    if (steps.length < AGENT_PLAN_MIN_STEPS_V1 || steps.length > AGENT_PLAN_MAX_STEPS_V1) {
+      return refusal('no-safe-action');
+    }
+    return emitTurn(input, observation, 'observe', { kind: 'plan-proposal', steps });
+  }
 
   const journal = Array.isArray(input.journal) ? input.journal : [];
   const { mutationsUsed, inspectAttempts, ourMutationCommitted } = journalFacts(journal, intent);

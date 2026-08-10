@@ -251,8 +251,7 @@ describe("Agent Run local planner wiring", () => {
     const planMode = screen.getByTestId(
       "agent-run-plan-mode-toggle",
     ) as HTMLInputElement;
-    expect(planMode.disabled).toBe(true);
-    expect(screen.getByText("Plan Mode is available only with Gemini")).toBeTruthy();
+    expect(planMode.disabled).toBe(false);
   });
 
   it("runs observe → act → review → complete entirely locally with honest consent, provenance, and receipts", async () => {
