@@ -458,6 +458,15 @@ describe('agent provider turn v1', () => {
     await expect(run(call('gimpshop_get_status'), { request: { ...request, operatorFeedback: { text: 'no consent flag' } } })).rejects.toBeInstanceOf(AgentProviderTurnError);
   });
 
+  it('forwards closed continuation context only as first-turn information', async () => {
+    const seen: OpenAiResponsesRequest[] = [];
+    const continuation = { version: 'agent-run-continuation-v2', finalRevision: 4, mutations: [{ tool: 'gimpshop.manage_selection', summaryCode: 'executed', outcome: 'ok' }] };
+    await run(call('gimpshop_get_status'), { request: { ...request, continuation }, responder: async (providerRequest) => { seen.push(structuredClone(providerRequest)); return call('gimpshop_get_status'); } });
+    expect(JSON.stringify(seen[0]?.input)).toContain('gimpshop.manage_selection');
+    expect(JSON.stringify(seen[0]?.input)).toContain('finalRevision');
+    expect(seen[0]?.instructions).toContain('does not replace the current observation');
+  });
+
   it('rejects missing, multiple, prose, malformed, unsafe and unavailable calls', async () => {
     await expect(run({ output: [] }, { responder: async () => ({ output: [] }) })).rejects.toBeInstanceOf(AgentProviderTurnError);
     await expect(run({ output: [call('gimpshop_get_status').output[0], call('gimpshop_finish_agent_run', { outcomeCode: 'completed' }).output[0]] })).rejects.toBeInstanceOf(AgentProviderTurnError);
