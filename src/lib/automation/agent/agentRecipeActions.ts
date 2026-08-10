@@ -1,4 +1,5 @@
 import type { CanvasAnchor } from '@/model/EditorValueTypes';
+import { AI_TREATMENT_PORTABLE_LOOK_IDS } from '../project/aiTreatmentPlan';
 
 /**
  * Closed one-step action DTOs for the Agent recipe surface.  These are not a
@@ -31,7 +32,7 @@ export interface AgentResizeCanvasV1 {
 
 export interface AgentApplyPortableLookV1 {
   readonly layer: string;
-  readonly presetId: 'vivid' | 'matte-fade' | 'sepia';
+  readonly presetId: typeof AI_TREATMENT_PORTABLE_LOOK_IDS[number];
 }
 
 export interface AgentAddTextLayerV1 {
@@ -61,7 +62,7 @@ export type AgentTextFontFamilyV1 = (typeof AGENT_TEXT_FONT_FAMILIES_V1)[number]
 
 const OWN = Object.prototype.hasOwnProperty;
 const ANCHORS = new Set<CanvasAnchor>(['top-left', 'top', 'top-right', 'left', 'center', 'right', 'bottom-left', 'bottom', 'bottom-right']);
-const LOOKS = new Set<AgentApplyPortableLookV1['presetId']>(['vivid', 'matte-fade', 'sepia']);
+const LOOKS = new Set<AgentApplyPortableLookV1['presetId']>(AI_TREATMENT_PORTABLE_LOOK_IDS);
 const HANDLE = /^layer-(?:[1-9][0-9]{0,2})$/;
 const HEX = /^#[0-9a-f]{6}$/i;
 const TEXT_FONT_FAMILIES = new Set<string>(AGENT_TEXT_FONT_FAMILIES_V1);
