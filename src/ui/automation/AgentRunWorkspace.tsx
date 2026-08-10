@@ -443,7 +443,13 @@ export function AgentRunWorkspace({
     useState<ActiveLayerOpacityCandidateSession | null>(null);
   const [candidateGenerating, setCandidateGenerating] = useState(false);
   const [checkpointStatus, setCheckpointStatus] = useState<string | null>(null);
-  const [stage, setStage] = useState<AgentRunStage>("idle");
+  const [stage, setStageState] = useState<AgentRunStage>("idle");
+  /** Mirror for callbacks that must read the live stage outside render. */
+  const stageRef = useRef<AgentRunStage>("idle");
+  const setStage = useCallback((next: AgentRunStage) => {
+    stageRef.current = next;
+    setStageState(next);
+  }, []);
   const [continuationSeed, setContinuationSeed] =
     useState<AgentRunContinuationSeedV1 | null>(null);
   const [statusCode, setStatusCode] = useState("checking-companion");
@@ -814,7 +820,15 @@ export function AgentRunWorkspace({
     return agentPlanPreviewConsentIsLiveV1(
       planPreviewConsentRef.current,
       planStateRef.current,
-      { documentId, runId: runIdRef.current ?? "", nowMs: Date.now() },
+      {
+        documentId,
+        runId: runIdRef.current ?? "",
+        nowMs: Date.now(),
+        // ADR 0023: the grant covers the completed plan's own terminal
+        // verification — live until this run reaches a terminal stage.
+        completionVerificationPending:
+          stageRef.current !== "finished" && stageRef.current !== "stopped" && stageRef.current !== "idle",
+      },
     );
   }, []);
 
@@ -2746,7 +2760,6 @@ export function AgentRunWorkspace({
             steps: response.proposal.steps,
             armed: planModeArmedRef.current,
             alreadyProposed: previouslyProposed,
-            trustMode: trustDialModeRef.current,
             policy: operationPolicyRef.current,
             budget: {
               maxTurns: activeRunBudgetRef.current.maxTurns,
@@ -2995,7 +3008,6 @@ export function AgentRunWorkspace({
           documentId: observedDocument.id,
           runId: runIdRef.current ?? "",
           nowMs: Date.now(),
-          trustMode: trustDialModeRef.current,
           activeLayerHandle: observation.documentGraph?.activeHandle ?? null,
         };
         // Capture the exact pending step before plan evaluation advances its
@@ -3040,11 +3052,25 @@ export function AgentRunWorkspace({
             },
           ) === "defer-to-milestone" ||
             planEvaluation.timing === "defer-to-milestone");
+        // ADR 0023: a visual-check proposal asks for exactly what a live
+        // plan preview-consent grant already consented to — preparing and
+        // sharing one more bounded preview. It mutates nothing and grants
+        // nothing, so the standing grant answers it without a pause.
+        const visualCheckCoveredByPlanConsent =
+          response.proposal.kind === "visual-check" && planPreviewConsentIsLive();
+        // A clean `finish` after the operator's approved plan ran to
+        // completion needs no extra acknowledgement click: the milestone
+        // Keep/Undo review of every deferred edit still follows and still
+        // blocks the next run. Failures and needs-input outcomes still pause.
+        const finishCoveredByCompletedPlan =
+          response.proposal.kind === "finish" &&
+          response.proposal.outcomeCode === "completed" &&
+          planStateRef.current?.status === "completed";
         // Transport has settled.  The proposal stays only in component
         // memory; pause here so a redacted, metadata-only recovery checkpoint
         // may be written before any local execution begins.
         let decision: ProposalDecision = "approve";
-        if (!deferredToMilestone) {
+        if (!deferredToMilestone && !visualCheckCoveredByPlanConsent && !finishCoveredByCompletedPlan) {
           setStage("paused");
           decision = await awaitProposalReview(
             proposalConversation(runGoal, response.proposal, agentIntent),
@@ -4054,6 +4080,24 @@ export function AgentRunWorkspace({
     statusCode !== "local-region-review-required" &&
     executionOwner === null &&
     !controllerRef.current;
+  /**
+   * ADR 0023 §Consequences: a live plan preview-consent grant makes an
+   * approved plan run click-free. The deferral path pauses after each edit
+   * having already prepared AND auto-consented the fresh preview; the only
+   * thing missing is the operator's "Review & Continue" click, so fire the
+   * exact same handler under the exact same `canRun` gate. Every guard the
+   * click would meet still applies; a pending proposal review never
+   * auto-continues (its stage blocks `canRun` via the paused proposal card).
+   */
+  useEffect(() => {
+    if (!consented || pendingProposalReview || pendingPlanReview) return;
+    if (stage !== "paused" || !canRun) return;
+    // Continue only when the live preview's consent came from the plan grant
+    // (auto-consented generation); a manually consented pause never
+    // auto-continues, and revocation clears the marker.
+    if (planConsentGenerationRef.current === null) return;
+    void run();
+  }, [consented, pendingProposalReview, pendingPlanReview, stage, canRun, run]);
   const availableContinuationSeed = useMemo(() => {
     const outcomeCode = agentRunContinuationOutcomeFromStatusV1(statusCode);
     if (stage !== "finished" || !outcomeCode) return null;

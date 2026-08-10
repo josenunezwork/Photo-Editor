@@ -174,7 +174,6 @@ export type AgentRunPlanRefusalCodeV1 =
   | 'plan-already-proposed'
   | 'plan-not-first-turn'
   | 'plan-after-mutation'
-  | 'plan-dial-unavailable'
   | 'plan-step-forbidden'
   | 'plan-step-policy-blocked'
   | 'plan-step-policy-review-required'
@@ -191,7 +190,6 @@ export const AGENT_RUN_PLAN_REFUSAL_CODES_V1 = Object.freeze([
   'plan-already-proposed',
   'plan-not-first-turn',
   'plan-after-mutation',
-  'plan-dial-unavailable',
   'plan-step-forbidden',
   'plan-step-policy-blocked',
   'plan-step-policy-review-required',
@@ -391,7 +389,6 @@ export interface AgentRunPlanAdmissionInputV1 {
   readonly armed: boolean;
   /** At most one plan proposal per run, whatever its outcome. */
   readonly alreadyProposed: boolean;
-  readonly trustMode: AgentTrustModeV1;
   readonly policy: AgentOperationPolicyResolutionV1 | null;
   readonly budget: AgentRunPlanBudgetInputV1;
   readonly documentId: string;
@@ -474,9 +471,10 @@ export function admitAgentRunPlanV1(input: AgentRunPlanAdmissionInputV1): AgentR
   const budgetRecord = budget as AgentRunPlanBudgetInputV1;
   if (budgetCountOrNull(budgetRecord.planTurn) !== 1) return refuseAdmission('plan-not-first-turn');
   if (budgetCountOrNull(budgetRecord.mutationsConsumed) !== 0) return refuseAdmission('plan-after-mutation');
-  // A plan refines the dial; it never overrides it. An operator who chose
-  // Review Every Change keeps every review, plan or no plan.
-  if (input.trustMode !== 'review-at-milestones') return refuseAdmission('plan-dial-unavailable');
+  // ADR 0021 §Decision 4: the approved plan card IS the milestone evidence
+  // for its own steps. Admission no longer requires the trust dial to sit at
+  // review-at-milestones — a gate that was browser-unreachable for a fresh
+  // document (grants need a live run id; plans must arrive on turn 1).
   const parsed = parseAgentRunPlanStepsV1(input.steps);
   if (!parsed.ok) return refuseAdmission(parsed.code);
   for (const step of parsed.steps) {
@@ -566,7 +564,6 @@ export interface AgentRunPlanScopeV1 {
   readonly documentId: string;
   readonly runId: string;
   readonly nowMs: number;
-  readonly trustMode: AgentTrustModeV1;
   /**
    * The observed active layer handle, or null when no document graph is
    * available. A plan step can only name the active layer, so an absent handle
@@ -738,9 +735,10 @@ export function evaluateAgentRunPlanProposalV1(
   // Only a mutating step can be re-timed. A read is never deferred here, and
   // the call site's own `proposalConsumesMutationV1` gate says the same thing
   // independently, so the two can never disagree about a non-mutating step.
+  // ADR 0021 §Decision 4: the operator's plan approval, not the dial, is the
+  // re-timing consent for exactly these named steps.
   const deferrable = agentPlanStepMutatesV1(expected.tool)
-    && classIsDeferrable(agentPlanStepOperationClassV1(expected.tool))
-    && scope.trustMode === 'review-at-milestones';
+    && classIsDeferrable(agentPlanStepOperationClassV1(expected.tool));
   return evaluation(
     completed ? 'plan-completed' : 'plan-step-matched',
     deferrable ? 'defer-to-milestone' : 'review-now',

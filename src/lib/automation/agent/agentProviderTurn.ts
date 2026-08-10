@@ -374,7 +374,7 @@ const AGENT_PROPOSE_PLAN_SCHEMA = {
 export function agentProviderTurnPlanToolDefinitionV1(): OpenAiAutomationFunctionTool {
   return tool(
     AGENT_PLAN_PROPOSAL_TOOL_V1,
-    'Describe two to four ordered steps you intend to take, using only the supplied tools. This executes nothing and grants nothing; the local user approves or declines the whole plan, and any later departure from it returns the run to reviewing every change.',
+    'Describe two to eight ordered steps you intend to take, using only the supplied tools. This executes nothing and grants nothing; the local user approves or declines the whole plan, and any later departure from it returns the run to reviewing every change.',
     AGENT_PROPOSE_PLAN_SCHEMA,
   );
 }
