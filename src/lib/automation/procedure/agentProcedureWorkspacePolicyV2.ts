@@ -1,12 +1,14 @@
 /** Review-only V2 import admission.  It deliberately grants no execution authority. */
-import { MAX_AGENT_MUTATIONS, canonicalStableJson } from '../agent/agentRunProtocol';
+// ADR 0022: reviewed procedures are unplanned admission — they keep the flat
+// default mutation budget, never the plan-scoped wire ceiling.
+import { AGENT_RUN_DEFAULT_BUDGET_V1, canonicalStableJson } from '../agent/agentRunProtocol';
 import { AGENT_PROCEDURE_V2_REGISTRY, MAX_AGENT_PROCEDURE_V2_JSON_BYTES, digestAgentProcedureV2, parseAgentProcedureV2, type AgentProcedureV2, type AgentProcedureV2Tool } from './agentProcedureV2';
 
 const DIGEST = /^[a-f0-9]{64}$/;
 const INVALID_JSON = Symbol('invalid-json');
 export type AgentProcedureWorkspacePolicyFailureCodeV2 = 'invalid-json' | 'invalid-procedure' | 'mutation-budget-exceeded' | 'invalid-expected-digest' | 'digest-unavailable' | 'digest-mismatch';
 export interface AgentProcedureWorkspaceAuditStepV2 { readonly number: number; readonly id: string; readonly title: string; readonly tool: AgentProcedureV2Tool; readonly canonicalArgsJson: string; readonly target: Readonly<{ readonly kind: 'none' | 'layer-role'; readonly targetRole?: string; readonly semantics: 'no-layer-target' | 'symbolic-role-only' }>; readonly sideEffect: 'read' | 'mutation'; }
-export interface AgentProcedureWorkspaceAuditV2 { readonly title: string; readonly roles: readonly Readonly<{ readonly key: string; readonly label: string; readonly accepts: readonly string[] }>[]; readonly digest: string; readonly steps: readonly AgentProcedureWorkspaceAuditStepV2[]; readonly mutationCount: number; readonly mutationBudget: typeof MAX_AGENT_MUTATIONS; readonly providerContacted: false; readonly durability: 'in-tab-only'; }
+export interface AgentProcedureWorkspaceAuditV2 { readonly title: string; readonly roles: readonly Readonly<{ readonly key: string; readonly label: string; readonly accepts: readonly string[] }>[]; readonly digest: string; readonly steps: readonly AgentProcedureWorkspaceAuditStepV2[]; readonly mutationCount: number; readonly mutationBudget: number; readonly providerContacted: false; readonly durability: 'in-tab-only'; }
 export type AgentProcedureWorkspacePolicyResultV2 = Readonly<{ readonly status: 'admitted'; readonly procedure: AgentProcedureV2; readonly audit: AgentProcedureWorkspaceAuditV2 }> | Readonly<{ readonly status: 'rejected'; readonly code: AgentProcedureWorkspacePolicyFailureCodeV2 }>;
 function freeze<T>(value: T): Readonly<T> {
   if (value !== null && typeof value === 'object' && !Object.isFrozen(value)) {
@@ -40,7 +42,7 @@ export async function admitAgentProcedureWorkspacePolicyV2(input: unknown, expec
   if (!procedure) return rejected('invalid-procedure');
   let mutationCount = 0;
   for (let index = 0; index < procedure.steps.length; index += 1) if (AGENT_PROCEDURE_V2_REGISTRY[procedure.steps[index]!.tool].sideEffect === 'mutation') mutationCount += 1;
-  if (mutationCount > MAX_AGENT_MUTATIONS) return rejected('mutation-budget-exceeded');
+  if (mutationCount > AGENT_RUN_DEFAULT_BUDGET_V1.maxMutations) return rejected('mutation-budget-exceeded');
   if (expectedDigest !== undefined && (typeof expectedDigest !== 'string' || !DIGEST.test(expectedDigest))) return rejected('invalid-expected-digest');
   let digest: string;
   try { digest = await digestAgentProcedureV2(procedure); } catch { return rejected('digest-unavailable'); }
@@ -51,5 +53,5 @@ export async function admitAgentProcedureWorkspacePolicyV2(input: unknown, expec
   const roles: AgentProcedureWorkspaceAuditV2['roles'][number][] = [];
   Object.setPrototypeOf(roles, null);
   for (let index = 0; index < procedure.roles.length; index += 1) { const role = procedure.roles[index]!; roles[index] = freeze({ key: role.key, label: role.label, accepts: role.accepts }); }
-  return freeze({ status: 'admitted' as const, procedure, audit: freeze({ title: procedure.title, roles, digest, steps, mutationCount, mutationBudget: MAX_AGENT_MUTATIONS, providerContacted: false as const, durability: 'in-tab-only' as const }) });
+  return freeze({ status: 'admitted' as const, procedure, audit: freeze({ title: procedure.title, roles, digest, steps, mutationCount, mutationBudget: AGENT_RUN_DEFAULT_BUDGET_V1.maxMutations, providerContacted: false as const, durability: 'in-tab-only' as const }) });
 }

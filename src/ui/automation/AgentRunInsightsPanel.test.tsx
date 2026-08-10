@@ -210,13 +210,20 @@ describe("AgentRunInsightsPanel", () => {
       within(rows[0]!)
         .getAllByRole("columnheader")
         .map((cell) => cell.textContent),
-    ).toEqual(["Turns", "1", "2", "3", "4", "5", "6", "7", "8"]);
+    // ADR 0022: the histogram spans the 16-turn plan-approved ceiling.
+    ).toEqual([
+      "Turns", "1", "2", "3", "4", "5", "6", "7", "8",
+      "9", "10", "11", "12", "13", "14", "15", "16",
+    ]);
     // Two runs at 2 turns and one at 4 turns.
     expect(
       within(rows[1]!)
         .getAllByRole("cell")
         .map((cell) => cell.textContent),
-    ).toEqual(["0", "2", "0", "1", "0", "0", "0", "0"]);
+    ).toEqual([
+      "0", "2", "0", "1", "0", "0", "0", "0",
+      "0", "0", "0", "0", "0", "0", "0", "0",
+    ]);
     expect(within(rows[1]!).getByRole("rowheader").textContent).toBe("Runs");
   });
 

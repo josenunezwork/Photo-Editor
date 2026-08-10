@@ -6,7 +6,9 @@
  * model that an Interactive Agent Run surface may show before it chooses whether
  * to provide any separate execution authority.
  */
-import { MAX_AGENT_MUTATIONS, canonicalStableJson } from '../agent/agentRunProtocol';
+// ADR 0022: reviewed procedures are unplanned admission — they keep the flat
+// default mutation budget, never the plan-scoped wire ceiling.
+import { AGENT_RUN_DEFAULT_BUDGET_V1, canonicalStableJson } from '../agent/agentRunProtocol';
 import {
   AGENT_PROCEDURE_REGISTRY,
   digestAgentProcedureV1,
@@ -47,7 +49,7 @@ export interface AgentProcedureWorkspaceAuditV1 {
   readonly digest: string;
   readonly steps: readonly AgentProcedureWorkspaceAuditStepV1[];
   readonly mutationCount: number;
-  readonly mutationBudget: typeof MAX_AGENT_MUTATIONS;
+  readonly mutationBudget: number;
   readonly providerContacted: false;
   readonly durability: 'in-tab-only';
 }
@@ -101,7 +103,7 @@ export async function admitAgentProcedureWorkspacePolicyV1(
   if (!procedure) return rejected('invalid-procedure');
 
   const mutationCount = procedure.steps.filter((step) => AGENT_PROCEDURE_REGISTRY[step.tool].sideEffect === 'mutation').length;
-  if (mutationCount > MAX_AGENT_MUTATIONS) return rejected('mutation-budget-exceeded');
+  if (mutationCount > AGENT_RUN_DEFAULT_BUDGET_V1.maxMutations) return rejected('mutation-budget-exceeded');
 
   if (expectedDigest !== undefined && (typeof expectedDigest !== 'string' || !DIGEST.test(expectedDigest))) {
     return rejected('invalid-expected-digest');
@@ -134,7 +136,7 @@ export async function admitAgentProcedureWorkspacePolicyV1(
       digest,
       steps,
       mutationCount,
-      mutationBudget: MAX_AGENT_MUTATIONS,
+      mutationBudget: AGENT_RUN_DEFAULT_BUDGET_V1.maxMutations,
       providerContacted: false as const,
       durability: 'in-tab-only' as const,
     }),

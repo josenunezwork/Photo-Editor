@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  MAX_AGENT_MUTATIONS,
+  AGENT_RUN_DEFAULT_BUDGET_V1,
   parseAgentProposalV1,
   proposalConsumesMutationV1,
   proposalSideEffectV1,
@@ -36,7 +36,9 @@ describe('Agent Run mutation-budget economics (ADR 0020)', () => {
     ];
 
     expect(proposals.map(proposalSideEffectV1)).toEqual(['mutation', 'mutation', 'mutation', 'mutation']);
-    expect(mutationCount(proposals)).toBe(MAX_AGENT_MUTATIONS);
+    // ADR 0022: the canonical workflow fills the FLAT default budget exactly;
+    // the raised wire ceiling (8) is reachable only through an approved plan.
+    expect(mutationCount(proposals)).toBe(AGENT_RUN_DEFAULT_BUDGET_V1.maxMutations);
   });
 
   it('charges one global correction after a read-only inspection and two independent adjustments twice', () => {

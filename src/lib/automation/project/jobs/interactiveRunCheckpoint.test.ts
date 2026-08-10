@@ -188,20 +188,21 @@ describe('durable interactive Agent Run checkpoint', () => {
   });
 
   it('enforces receipt, turn, mutation, observation, external-effect, and byte budgets', async () => {
-    await expect(buildInteractiveRunJournalProjectionV1(receiptInput({ sequence: 24 }))).resolves.toBeNull();
-    await expect(buildInteractiveRunJournalProjectionV1(receiptInput({ turn: 9 }))).resolves.toBeNull();
+    // ADR 0022 raised the journal ceiling to 48 entries; 48 is the first out-of-range sequence.
+    await expect(buildInteractiveRunJournalProjectionV1(receiptInput({ sequence: 48 }))).resolves.toBeNull();
+    await expect(buildInteractiveRunJournalProjectionV1(receiptInput({ turn: 17 }))).resolves.toBeNull();
     const valid = await checkpoint();
     await expect(buildInteractiveRunCheckpointV1({
       digests: valid!.digests,
       cursor: { nextTurn: 1, nextPlanStep: 0 },
-      counters: { turns: 0, mutationAuthorityConsumed: 5, visualObservations: 0, externalEffectsInitiated: 0 },
+      counters: { turns: 0, mutationAuthorityConsumed: 9, visualObservations: 0, externalEffectsInitiated: 0 },
       reloadPhase: 'needs-source-reopen',
       journal: [],
     })).resolves.toBeNull();
     await expect(buildInteractiveRunCheckpointV1({
       digests: valid!.digests,
       cursor: { nextTurn: 1, nextPlanStep: 0 },
-      counters: { turns: 0, mutationAuthorityConsumed: 0, visualObservations: 6, externalEffectsInitiated: 0 },
+      counters: { turns: 0, mutationAuthorityConsumed: 0, visualObservations: 10, externalEffectsInitiated: 0 },
       reloadPhase: 'needs-source-reopen',
       journal: [],
     })).resolves.toBeNull();
