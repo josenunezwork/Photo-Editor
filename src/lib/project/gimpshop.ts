@@ -5,6 +5,7 @@ import { BLEND_MODES } from '@/engine/blendModes';
 import type { ReadbackPixels } from '@/engine/Compositor';
 import { createDocument, type Document } from '@/model/Document';
 import type { Guide } from '@/model/Guide';
+import type { Annotation } from '@/model/Annotation';
 import type { AdjustmentNode, AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
 import { ADJUSTMENT_SCOPES, LAYER_COLOR_LABELS, createId, type AdjustmentScope, type Layer, type LayerColorLabel, type LayerStyle, type LayerStyleType, type TextContent } from '@/model/Layer';
 import { normalizeLayerClipping } from '@/model/LayerClipping';
@@ -24,6 +25,7 @@ import { blobToUint8Array, encodePixelsToBlob, maskDataToPixels, uint8ArrayToArr
 import { assertArchiveCompressedSize, limitedUnzipSync } from '@/lib/archiveLimits';
 import { validateProjectDimension } from '@/lib/dimensions';
 import { normalizeGuides } from '@/lib/guides';
+import { normalizeAnnotationPoint } from '@/lib/annotations';
 import {
   MAX_EMBEDDED_ICC_PROFILE_BYTES,
   normalizeDocumentColorSettings,
@@ -80,6 +82,12 @@ export interface GimpshopManifest {
     height: number;
     dpi: number;
     guides: Guide[];
+    /**
+     * Additive optional document metadata. Omit an empty list so annotation-
+     * free archives retain the same manifest bytes as pre-IMP27 projects;
+     * readers default an absent field to an empty list without a version bump.
+     */
+    annotations?: Annotation[];
     activeLayerId: string | null;
     revision: number;
     selection: GimpshopSelectionManifest | null;
@@ -237,6 +245,7 @@ export async function createGimpshopArchive({
     ? colorSettingsWithEmbeddedByteLength(document.colorSettings, embeddedColorProfile.byteLength)
     : document.colorSettings;
 
+  const annotations = document.annotations.length > 0 ? document.annotations : undefined;
   const manifest: GimpshopManifest = {
     format: PROJECT_FORMAT,
     version: PROJECT_VERSION,
@@ -248,6 +257,7 @@ export async function createGimpshopArchive({
       height: document.height,
       dpi: document.dpi,
       guides: document.guides,
+      ...(annotations ? { annotations } : {}),
       activeLayerId: document.activeLayerId,
       revision: document.revision,
       selection,
@@ -315,6 +325,7 @@ export async function parseGimpshopProject(file: File): Promise<ParsedGimpshopPr
     colorSettings,
     embeddedColorProfile,
     guides: manifest.document.guides,
+    annotations: manifest.document.annotations ?? [],
     layers,
     activeLayerId: manifest.document.activeLayerId,
   });
@@ -433,6 +444,7 @@ function parseManifest(value: unknown): GimpshopManifest {
       height,
       dpi: positiveNumber(documentRecord.dpi, 'document.dpi'),
       guides: parseGuides(documentRecord.guides, width, height),
+      annotations: parseAnnotations(documentRecord.annotations, width, height),
       activeLayerId: nullableString(documentRecord.activeLayerId),
       revision: positiveInteger(documentRecord.revision, 'document.revision'),
       selection: parseSelectionManifest(documentRecord.selection),
@@ -478,6 +490,46 @@ export function parseGuides(value: unknown, width: number, height: number): Guid
   }
 
   return normalizeGuides(guides, { width, height });
+}
+
+/**
+ * Annotations are optional, document-level review metadata. Invalid rows are
+ * dropped independently: a malformed note must not make an otherwise valid
+ * .gimpshop archive unreadable.
+ */
+export function parseAnnotations(value: unknown, width: number, height: number): Annotation[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  const annotations: Annotation[] = [];
+  const ids = new Set<string>();
+
+  for (const entry of value) {
+    if (!isRecord(entry)
+      || typeof entry.id !== 'string'
+      || entry.id.trim().length === 0
+      || ids.has(entry.id)
+      || typeof entry.x !== 'number'
+      || typeof entry.y !== 'number'
+      || typeof entry.text !== 'string'
+      || typeof entry.createdAt !== 'number'
+      || !Number.isFinite(entry.createdAt)
+    ) {
+      continue;
+    }
+
+    const point = normalizeAnnotationPoint(entry.x, entry.y, { width, height });
+
+    if (!point) {
+      continue;
+    }
+
+    ids.add(entry.id);
+    annotations.push({ id: entry.id, ...point, text: entry.text, createdAt: entry.createdAt });
+  }
+
+  return annotations;
 }
 
 function parseLayerManifest(value: unknown): GimpshopLayerManifest {

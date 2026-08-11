@@ -459,9 +459,9 @@ describe("Agent Run operational authority", () => {
 
   it("uses the frozen protocol limits", () => {
     expect(AGENT_RUN_OPERATIONAL_BUDGET).toEqual({
-      maxTurns: 8,
+      maxTurns: 20,
       maxMutations: 4,
-      maxVisualObservations: 5,
+      maxVisualObservations: 12,
     });
     expect(Object.isFrozen(AGENT_RUN_OPERATIONAL_BUDGET)).toBe(true);
   });
@@ -1911,9 +1911,9 @@ describe("Agent Run operational authority", () => {
     await screen.findByRole("heading", { name: "Applied — Review Result" });
 
     const meter = screen.getByTestId("agent-run-budget-meter");
-    expect(meter.textContent).toContain("Turn 1/8");
+    expect(meter.textContent).toContain("Turn 1/20");
     expect(meter.textContent).toContain("Edits 1/4");
-    expect(meter.textContent).toContain("Observations 1/5");
+    expect(meter.textContent).toContain("Observations 1/12");
     expect(meter.textContent).toContain("Elapsed 1:05");
     // No cost or price estimate anywhere on the surface.
     expect(

@@ -131,7 +131,7 @@ describe('agentRunBurndown axis projection', () => {
       liveView({
         mutationAuthorityUsed: 4,
         turnsUsed: 8,
-        visualObservationsUsed: 5,
+        visualObservationsUsed: 12,
       }),
       narrow,
     );
@@ -162,16 +162,16 @@ describe('agentRunBurndown axis projection', () => {
       liveView({
         mutationAuthorityUsed: 4,
         turnsUsed: 3,
-        visualObservationsUsed: 5,
+        visualObservationsUsed: 12,
       }),
       AGENT_RUN_OPERATIONAL_BUDGET,
     );
-    expect(axis(burndown, 'turns').valueText).toBe('3 of 8 turns used — Ample');
+    expect(axis(burndown, 'turns').valueText).toBe('3 of 20 turns used — Ample');
     expect(axis(burndown, 'mutation-authority').valueText).toBe(
       '4 of 4 edits used — Exhausted',
     );
     expect(axis(burndown, 'visual-observations').valueText).toBe(
-      '5 of 5 observations used — Exhausted',
+      '12 of 12 observations used — Exhausted',
     );
   });
 
@@ -256,14 +256,26 @@ describe('agentRunBurndown pressure', () => {
         ).pressure,
       );
     }
-    // 8 turns: 4/8 = 5,000 bp tightens; 6/8 = 7,500 bp is critical; 8/8 ends it.
+    // 20 turns: 10/20 = 5,000 bp tightens; 15/20 = 7,500 bp is critical; 20/20 ends it.
     expect([...seen.values()]).toEqual([
       'ample',
       'ample',
       'ample',
       'ample',
+      'ample',
+      'ample',
+      'ample',
+      'ample',
+      'ample',
+      'ample',
       'tightening',
       'tightening',
+      'tightening',
+      'tightening',
+      'tightening',
+      'critical',
+      'critical',
+      'critical',
       'critical',
       'critical',
       'exhausted',

@@ -188,9 +188,9 @@ describe('durable interactive Agent Run checkpoint', () => {
   });
 
   it('enforces receipt, turn, mutation, observation, external-effect, and byte budgets', async () => {
-    // ADR 0022 raised the journal ceiling to 48 entries; 48 is the first out-of-range sequence.
+    // ADR 0025 raises the turn and visual cost ceilings; journal sequence remains 48.
     await expect(buildInteractiveRunJournalProjectionV1(receiptInput({ sequence: 48 }))).resolves.toBeNull();
-    await expect(buildInteractiveRunJournalProjectionV1(receiptInput({ turn: 17 }))).resolves.toBeNull();
+    await expect(buildInteractiveRunJournalProjectionV1(receiptInput({ turn: 33 }))).resolves.toBeNull();
     const valid = await checkpoint();
     await expect(buildInteractiveRunCheckpointV1({
       digests: valid!.digests,
@@ -202,7 +202,7 @@ describe('durable interactive Agent Run checkpoint', () => {
     await expect(buildInteractiveRunCheckpointV1({
       digests: valid!.digests,
       cursor: { nextTurn: 1, nextPlanStep: 0 },
-      counters: { turns: 0, mutationAuthorityConsumed: 0, visualObservations: 10, externalEffectsInitiated: 0 },
+      counters: { turns: 0, mutationAuthorityConsumed: 0, visualObservations: 25, externalEffectsInitiated: 0 },
       reloadPhase: 'needs-source-reopen',
       journal: [],
     })).resolves.toBeNull();

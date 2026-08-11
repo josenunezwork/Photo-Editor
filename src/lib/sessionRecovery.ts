@@ -563,6 +563,7 @@ function cloneDocumentMetadata(document: Document): RecoveryDocumentMetadata {
     },
     embeddedColorProfile: document.embeddedColorProfile?.slice() ?? null,
     guides: document.guides.map((guide) => ({ ...guide })),
+    annotations: document.annotations.map((annotation) => ({ ...annotation })),
     layers: document.layers.map((layer) => ({
       ...layer,
       offset: { ...layer.offset },

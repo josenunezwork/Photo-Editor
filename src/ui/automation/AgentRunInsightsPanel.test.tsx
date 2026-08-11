@@ -210,10 +210,12 @@ describe("AgentRunInsightsPanel", () => {
       within(rows[0]!)
         .getAllByRole("columnheader")
         .map((cell) => cell.textContent),
-    // ADR 0022: the histogram spans the 16-turn plan-approved ceiling.
+    // ADR 0025: the histogram spans the 32-turn cost ceiling.
     ).toEqual([
       "Turns", "1", "2", "3", "4", "5", "6", "7", "8",
-      "9", "10", "11", "12", "13", "14", "15", "16",
+      "9", "10", "11", "12", "13", "14", "15", "16", "17",
+      "18", "19", "20", "21", "22", "23", "24", "25", "26",
+      "27", "28", "29", "30", "31", "32",
     ]);
     // Two runs at 2 turns and one at 4 turns.
     expect(
@@ -223,6 +225,8 @@ describe("AgentRunInsightsPanel", () => {
     ).toEqual([
       "0", "2", "0", "1", "0", "0", "0", "0",
       "0", "0", "0", "0", "0", "0", "0", "0",
+      "0", "0", "0", "0", "0", "0", "0", "0", "0", "0",
+      "0", "0", "0", "0", "0", "0",
     ]);
     expect(within(rows[1]!).getByRole("rowheader").textContent).toBe("Runs");
   });

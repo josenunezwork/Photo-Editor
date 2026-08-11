@@ -488,7 +488,7 @@ function decodeScalarParameters(value: unknown): AutomationJobPlan['parameters']
 function decodePlanningActivitySummary(value: unknown): AutomationJobPlanningActivitySummary | null {
   if (!isObject(value) || !hasOnlyKeys(value, ['kind', 'maxRounds', 'maxOutputTokens', 'observedRound', 'finalStage', 'thinkingLevel'])) return null;
   if (value.kind !== 'planning-activity-v1'
-    || !isNonNegativeInteger(value.maxRounds) || value.maxRounds < 1 || value.maxRounds > 3
+    || !isNonNegativeInteger(value.maxRounds) || value.maxRounds < 1 || value.maxRounds > 6
     || !isNonNegativeInteger(value.maxOutputTokens) || value.maxOutputTokens < 1 || value.maxOutputTokens > 8_192
     || !isNonNegativeInteger(value.observedRound) || value.observedRound < 1 || value.observedRound > value.maxRounds
     || value.finalStage !== 'plan-validated'

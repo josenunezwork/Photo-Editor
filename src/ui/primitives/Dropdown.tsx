@@ -15,6 +15,8 @@ export interface DropdownItem {
   checked?: boolean;
   commandAliasTitle?: string;
   commandId?: string;
+  /** Visible to the operator and command palette, never registered for agent automation. */
+  humanOnly?: boolean;
   disabled?: boolean;
   disabledReason?: string;
   /** Marks a command that opens a dialog/input surface. Drives the palette's

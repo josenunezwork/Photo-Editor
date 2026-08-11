@@ -19,7 +19,7 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { clsx } from 'clsx';
 
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboardText';
@@ -44,6 +44,11 @@ import {
   historySummaryPayload,
   type HistoryMemoryUsageMeta,
 } from '@/lib/historySummary';
+import {
+  HISTORY_THUMBNAIL_CACHE_MAX_BYTES,
+  historyThumbnailKey,
+  type HistoryThumbnailStatus,
+} from '@/lib/historyVisuals';
 import { useEditorStore } from '@/state/editorStore';
 import {
   currentHistoryIndex,
@@ -84,6 +89,10 @@ export function HistoryPanel() {
   const jumpToHistory = useEditorStore((state) => state.jumpToHistory);
   const clearHistory = useEditorStore((state) => state.clearHistory);
   const document = useEditorStore((state) => state.document);
+  const thumbnailCache = useEditorStore((state) => state.historyThumbnailCache);
+  // Subscribe to cache completion/eviction without making encoded image bytes
+  // part of React state; the cache itself belongs to the active document store.
+  useEditorStore((state) => state.historyThumbnailVersion);
   const actions = useCanvasActions();
   const hasDocument = Boolean(document);
   // The panel re-renders on every document revision — including every coalesced
@@ -120,7 +129,13 @@ export function HistoryPanel() {
     () => new Map(HISTORY_KIND_FILTERS.map((filter) => [filter.icon, historyKindFilterCount(entries, filter.icon)])),
     [entries],
   );
-  const memoryMeta = historyMemoryUsageMeta(history);
+  // The optional visual cache competes only for history's remaining byte headroom.
+  // Its hard ceiling is documented in historyVisuals.ts and never changes command admission.
+  const thumbnailByteCeiling = Math.min(
+    HISTORY_THUMBNAIL_CACHE_MAX_BYTES,
+    Math.max(0, history.maxMemoryBytes - stats.retainedMemoryBytes),
+  );
+  const memoryMeta = historyMemoryUsageMeta(history, thumbnailCache.memoryBytes);
   const undoMeta = historyPanelActionMeta('undo', history, hasDocument);
   const redoMeta = historyPanelActionMeta('redo', history, hasDocument);
   const clearMeta = historyPanelActionMeta('clear', history, hasDocument);
@@ -134,6 +149,40 @@ export function HistoryPanel() {
     setHistorySearch('');
     setHistoryKindFilter(null);
   };
+
+  const requestThumbnail = useCallback((entryIndex: number, key: string) => {
+    if (!document || !actions) return;
+    thumbnailCache.schedule(key, (signal) => actions.captureHistoryThumbnail({ entryIndex, signal }));
+  }, [actions, document, thumbnailCache]);
+
+  const previewHistoryRow = useCallback((entryIndex: number, key: string, label: string) => {
+    if (!document || !actions) return;
+    const thumbnail = thumbnailCache.thumbnail(key);
+    if (thumbnail) actions.previewHistorySnapshot({ dataUrl: thumbnail.dataUrl, label });
+  }, [actions, document, thumbnailCache]);
+
+  const clearHistoryPreview = useCallback(() => {
+    actions?.previewHistorySnapshot(null);
+  }, [actions]);
+
+  useEffect(() => {
+    thumbnailCache.setByteCeiling(thumbnailByteCeiling);
+  }, [thumbnailByteCeiling, thumbnailCache]);
+
+  useEffect(() => {
+    if (!document) return undefined;
+    const currentEntry = entries.find((entry) => entry.index === currentIndex) ?? null;
+    const key = historyThumbnailKey(document.id, currentEntry?.command ?? null, currentIndex);
+    // Let a later visit retry an earlier renderer-unavailable placeholder once
+    // it becomes current again. Exact capture still happens only after idle.
+    thumbnailCache.allowRetry(key);
+    requestThumbnail(currentIndex, key);
+    return undefined;
+  }, [currentIndex, document?.id, entries, requestThumbnail, thumbnailCache]);
+
+  useEffect(() => () => {
+    actions?.previewHistorySnapshot(null);
+  }, [actions]);
 
   useEffect(() => {
     if (!document) {
@@ -400,16 +449,23 @@ export function HistoryPanel() {
           />
         ) : (
           <>
-            {filteredEntries.map((entry) => (
-              <HistoryRow
+            {filteredEntries.map((entry) => {
+              const thumbnailKey = document ? historyThumbnailKey(document.id, entry.command, entry.index) : '';
+              return <HistoryRow
                 command={entry.command}
                 currentIndex={currentIndex}
                 index={entry.index}
                 key={entry.label + '-' + entry.index.toString()}
                 label={entry.label}
+                onPreview={previewHistoryRow}
+                onPreviewClear={clearHistoryPreview}
+                onRequestThumbnail={requestThumbnail}
                 onJump={jumpToHistory}
-              />
-            ))}
+                thumbnail={document ? thumbnailCache.thumbnail(thumbnailKey) : null}
+                thumbnailKey={thumbnailKey}
+                thumbnailStatus={document ? thumbnailCache.status(thumbnailKey) : 'placeholder'}
+              />;
+            })}
           </>
         )}
       </div>
@@ -784,13 +840,40 @@ interface HistoryRowProps {
   index: number;
   label: string;
   onJump: (index: number) => void;
+  onPreview: (index: number, key: string, label: string) => void;
+  onPreviewClear: () => void;
+  onRequestThumbnail: (index: number, key: string) => void;
+  thumbnail: { dataUrl: string } | null;
+  thumbnailKey: string;
+  thumbnailStatus: HistoryThumbnailStatus;
 }
 
-function HistoryRow({ command, currentIndex, index, label, onJump }: HistoryRowProps) {
+export function HistoryRow({
+  command,
+  currentIndex,
+  index,
+  label,
+  onJump,
+  onPreview,
+  onPreviewClear,
+  onRequestThumbnail,
+  thumbnail,
+  thumbnailKey,
+  thumbnailStatus,
+}: HistoryRowProps) {
   const Icon = iconComponentForHistoryIcon(historyIconForCommand(command));
   const phase = historyEntryPhase(index, currentIndex);
   const actionLabel = historyEntryActionLabel(index, currentIndex);
   const current = phase === 'current';
+  const hoveredRef = useRef(false);
+  const focusedRef = useRef(false);
+  const activate = () => {
+    onRequestThumbnail(index, thumbnailKey);
+    onPreview(index, thumbnailKey, label);
+  };
+  const deactivate = () => {
+    if (!hoveredRef.current && !focusedRef.current) onPreviewClear();
+  };
 
   return (
     <Tooltip content={actionLabel} side="left">
@@ -798,20 +881,60 @@ function HistoryRow({ command, currentIndex, index, label, onJump }: HistoryRowP
         aria-current={current ? 'step' : undefined}
         aria-label={actionLabel + ': ' + label}
         className={clsx(
-          'focus-ring flex h-8 w-full items-center gap-2 border-b border-border px-2 text-left last:border-b-0',
+          'focus-ring flex h-10 w-full items-center gap-2 border-b border-border px-2 text-left last:border-b-0',
           'transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary',
           current ? 'bg-active text-primary' : 'text-secondary',
           phase === 'future' && 'opacity-65',
         )}
+        onBlur={() => {
+          focusedRef.current = false;
+          deactivate();
+        }}
         onClick={() => onJump(index)}
+        onFocus={() => {
+          focusedRef.current = true;
+          activate();
+        }}
+        onMouseEnter={() => {
+          hoveredRef.current = true;
+          activate();
+        }}
+        onMouseLeave={() => {
+          hoveredRef.current = false;
+          deactivate();
+        }}
         type="button"
       >
         <span className="numeric w-5 text-[10px] text-muted">{index + 2}</span>
+        <HistoryThumbnail thumbnail={thumbnail} status={thumbnailStatus} />
         <Icon aria-hidden="true" className="h-3.5 w-3.5 text-muted" />
         <span className="min-w-0 flex-1 truncate text-[12px]">{label}</span>
         <HistoryPhaseBadge phase={phase} />
       </button>
     </Tooltip>
+  );
+}
+
+function HistoryThumbnail({ thumbnail, status }: { thumbnail: { dataUrl: string } | null; status: HistoryThumbnailStatus }) {
+  if (thumbnail) {
+    return (
+      <img
+        alt=""
+        aria-hidden="true"
+        className="h-7 w-9 shrink-0 rounded border border-border bg-canvas object-cover"
+        src={thumbnail.dataUrl}
+      />
+    );
+  }
+
+  return (
+    <span
+      aria-label={status === 'unavailable' ? 'History thumbnail unavailable' : 'History thumbnail placeholder'}
+      className="flex h-7 w-9 shrink-0 items-center justify-center rounded border border-border bg-panel-raised text-[9px] text-muted"
+      role="img"
+    >
+      {status === 'pending' ? '…' : '—'}
+    </span>
   );
 }
 

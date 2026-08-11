@@ -2,7 +2,7 @@
 export const AGENT_AUTHORITY_PROFILE_VERSION = "agent-authority-profile-v1" as const;
 export type AgentAuthorityProfileId = "interactive-s" | "procedure-m" | "project-l";
 export type AgentAuthorityProfile =
-  | Readonly<{ version: typeof AGENT_AUTHORITY_PROFILE_VERSION; id: "interactive-s"; surface: "agent-run"; maxTurns: 8; maxMutations: 4; maxVisualObservations: 5; proofRule: "each-mutation" }>
+  | Readonly<{ version: typeof AGENT_AUTHORITY_PROFILE_VERSION; id: "interactive-s"; surface: "agent-run"; maxTurns: 20; maxMutations: 4; maxVisualObservations: 12; proofRule: "each-mutation" }>
   | Readonly<{ version: typeof AGENT_AUTHORITY_PROFILE_VERSION; id: "procedure-m"; surface: "reviewed-procedure-v3"; maxMutations: 16; maxMilestoneSpan: 4; proofRule: "checked-local" }>
   | Readonly<{ version: typeof AGENT_AUTHORITY_PROFILE_VERSION; id: "project-l"; surface: "project-batch"; maxTargets: 1000; maxMutationsPerTarget: 16; maxMilestoneTargets: 25; proofRule: "canary-target-milestones" }>;
 
@@ -42,7 +42,7 @@ export function freezeDto<T>(value: T): T {
 }
 
 const profiles = freezeDto({
-  "interactive-s": { version: AGENT_AUTHORITY_PROFILE_VERSION, id: "interactive-s", surface: "agent-run", maxTurns: 8, maxMutations: 4, maxVisualObservations: 5, proofRule: "each-mutation" },
+  "interactive-s": { version: AGENT_AUTHORITY_PROFILE_VERSION, id: "interactive-s", surface: "agent-run", maxTurns: 20, maxMutations: 4, maxVisualObservations: 12, proofRule: "each-mutation" },
   "procedure-m": { version: AGENT_AUTHORITY_PROFILE_VERSION, id: "procedure-m", surface: "reviewed-procedure-v3", maxMutations: 16, maxMilestoneSpan: 4, proofRule: "checked-local" },
   "project-l": { version: AGENT_AUTHORITY_PROFILE_VERSION, id: "project-l", surface: "project-batch", maxTargets: 1000, maxMutationsPerTarget: 16, maxMilestoneTargets: 25, proofRule: "canary-target-milestones" },
 } as const);

@@ -57,6 +57,15 @@ const input = () => ({
 });
 
 describe("Agent Run receipt V1", () => {
+  it("accepts a persisted pre-ADR 0025 three-key budget without changing the receipt grammar", () => {
+    const receipt = buildAgentRunReceiptV1(input());
+    expect(receipt?.budget).toEqual({
+      maxTurns: 8,
+      maxMutations: 4,
+      maxVisualObservations: 5,
+    });
+  });
+
   it("exports only the bounded identity-free journal and numeric inspection projection", () => {
     const receipt = buildAgentRunReceiptV1(input());
     expect(receipt).not.toBeNull();

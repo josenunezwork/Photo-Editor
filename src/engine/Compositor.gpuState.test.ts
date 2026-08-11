@@ -26,12 +26,18 @@ function compositorGl() {
   let scissor: [number, number, number, number] = [1, 0, 1, 1];
   let activeTexture = c.TEXTURE0 + 2;
   let framebuffer: WebGLFramebuffer | null = { label: 'caller-fbo' } as unknown as WebGLFramebuffer;
+  let program: WebGLProgram | null = { label: 'caller-program' } as unknown as WebGLProgram;
+  let viewport: [number, number, number, number] = [4, 5, 64, 48];
+  const textureBindings = new Map<number, WebGLTexture | null>([
+    [c.TEXTURE0, { label: 'texture-0' } as unknown as WebGLTexture],
+    [c.TEXTURE0 + 2, { label: 'texture-2' } as unknown as WebGLTexture],
+  ]);
   let attached: WebGLTexture | null = null;
   const gl = {
     ...c,
     activeTexture: vi.fn((unit: number) => { activeTexture = unit; }),
     bindFramebuffer: vi.fn((_target: number, next: WebGLFramebuffer | null) => { framebuffer = next; }),
-    bindTexture: vi.fn(), checkFramebufferStatus: vi.fn(() => c.FRAMEBUFFER_COMPLETE),
+    bindTexture: vi.fn((_target: number, next: WebGLTexture | null) => { textureBindings.set(activeTexture, next); }), checkFramebufferStatus: vi.fn(() => c.FRAMEBUFFER_COMPLETE),
     createFramebuffer: vi.fn(() => ({ label: 'fbo' }) as unknown as WebGLFramebuffer),
     deleteFramebuffer: vi.fn(), disable: vi.fn((cap: number) => { if (cap === c.SCISSOR_TEST) scissorEnabled = false; }),
     enable: vi.fn((cap: number) => { if (cap === c.SCISSOR_TEST) scissorEnabled = true; }),
@@ -40,9 +46,9 @@ function compositorGl() {
     getParameter: vi.fn((parameter: number) => {
       if (parameter === c.ACTIVE_TEXTURE) return activeTexture;
       if (parameter === c.FRAMEBUFFER_BINDING) return framebuffer;
-      if (parameter === c.CURRENT_PROGRAM) return null;
-      if (parameter === c.TEXTURE_BINDING_2D) return null;
-      if (parameter === c.VIEWPORT) return new Int32Array([4, 5, 64, 48]);
+      if (parameter === c.CURRENT_PROGRAM) return program;
+      if (parameter === c.TEXTURE_BINDING_2D) return textureBindings.get(activeTexture) ?? null;
+      if (parameter === c.VIEWPORT) return new Int32Array(viewport);
       if (parameter === c.SCISSOR_BOX) return new Int32Array(scissor);
       return null;
     }),
@@ -51,10 +57,24 @@ function compositorGl() {
       data.set(attached === source.handle ? [0.10001, 0, 0, 1] : [0.10002, 0, 0, 1]);
     }),
     scissor: vi.fn((x: number, y: number, w: number, h: number) => { scissor = [x, y, w, h]; }),
-    useProgram: vi.fn(), viewport: vi.fn(),
+    useProgram: vi.fn((next: WebGLProgram | null) => { program = next; }), viewport: vi.fn((x: number, y: number, w: number, h: number) => { viewport = [x, y, w, h]; }),
   } as unknown as WebGL2RenderingContext;
   const source = texture('source');
-  return { gl, source, state: () => ({ scissorEnabled, scissor }) };
+  return {
+    gl,
+    source,
+    state: () => ({ scissorEnabled, scissor }),
+    snapshot: () => ({
+      activeTexture,
+      framebuffer,
+      program,
+      scissor: [...scissor],
+      scissorEnabled,
+      texture0: textureBindings.get(c.TEXTURE0),
+      texture2: textureBindings.get(c.TEXTURE0 + 2),
+      viewport: [...viewport],
+    }),
+  };
 }
 
 function texture(label: string): Texture {
@@ -83,6 +103,41 @@ describe('Compositor GPU checked-copy guards', () => {
     compositor.gl = gl;
 
     expect(compositor.textureStorageMatches(source, texture('destination'))).toBe(false);
+  });
+
+  it('restores every guarded caller binding after one-pixel provenance readbacks', () => {
+    const { gl, source, snapshot } = compositorGl();
+    const compositor = Object.create(Compositor.prototype) as {
+      caps: { colorBufferFloat: boolean };
+      composite: () => { texture: Texture };
+      gl: WebGL2RenderingContext;
+      readback: {
+        readTexturePixelSrgb: (texture: Texture, x: number, y: number) => Uint8Array;
+        readTexturePixelSrgb16: (texture: Texture, x: number, y: number) => Uint16Array;
+      };
+      sampleCompositePixel: (document: { width: number; height: number }, x: number, y: number) => unknown;
+      sampleCompositePixelSrgb16: (document: { width: number; height: number }, x: number, y: number) => unknown;
+    };
+    compositor.gl = gl;
+    compositor.caps = { colorBufferFloat: true };
+    compositor.composite = vi.fn(() => ({ texture: source }));
+    compositor.readback = {
+      readTexturePixelSrgb: vi.fn(() => {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.useProgram(null);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, null);
+        gl.viewport(0, 0, 1, 1);
+        gl.disable(gl.SCISSOR_TEST);
+        return new Uint8Array([10, 20, 30, 255]);
+      }),
+      readTexturePixelSrgb16: vi.fn(() => new Uint16Array([10, 20, 30, 65535])),
+    };
+    const before = snapshot();
+
+    expect(compositor.sampleCompositePixel({ width: 1, height: 1 }, 0, 0)).toEqual({ r: 10 / 255, g: 20 / 255, b: 30 / 255, a: 1 });
+    expect(compositor.sampleCompositePixelSrgb16({ width: 1, height: 1 }, 0, 0)).toEqual(new Uint16Array([10, 20, 30, 65535]));
+    expect(snapshot()).toEqual(before);
   });
 });
 

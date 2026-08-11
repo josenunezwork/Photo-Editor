@@ -29,6 +29,8 @@ export interface PaletteCommand {
   run: () => unknown | Promise<unknown>;
   /** Optional machine-facing identity and safety metadata for the automation registry. */
   automation?: EditorCommandAutomationMeta;
+  /** Human-only commands remain searchable but are withheld from the agent registry. */
+  humanOnly?: boolean;
 }
 
 /** Inclusive-exclusive `[start, end)` character spans to highlight in a string. */

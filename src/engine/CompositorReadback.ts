@@ -35,19 +35,44 @@ void main() {
 }
 `;
 
+// A one-pixel sibling of the thumbnail path.  The inspector deliberately
+// samples through the same linear-to-sRGB shader as every other compositor
+// readback; reading a native texture directly and encoding it in TypeScript
+// would create a second, drift-prone colour path.
+const pixelSampleFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+uniform sampler2D uSource;
+uniform vec2 uPoint;
+uniform vec2 uSourceSize;
+uniform int uMaskOnly;
+out vec4 outColor;
+${colorManagementGLSL}
+void main() {
+  vec2 sourceUv = (uPoint + vec2(0.5)) / uSourceSize;
+  vec4 source = texture(uSource, vec2(sourceUv.x, 1.0 - sourceUv.y));
+  outColor = uMaskOnly == 1
+    ? vec4(vec3(source.r), 1.0)
+    : vec4(linear_to_srgb(clamp(source.rgb, 0.0, 1.0)), source.a);
+}
+`;
+
 /** Owns the incidental GPU-to-CPU and Canvas2D encoding boundary. */
 export class CompositorReadback {
   private readonly thumbnailProgram: Program;
+  private readonly pixelSampleProgram: Program;
 
   constructor(
     private readonly gl: WebGL2RenderingContext,
     private readonly quad: FullscreenQuad,
   ) {
     this.thumbnailProgram = new Program(gl, fullscreenVertexShader, thumbnailFragmentShader);
+    this.pixelSampleProgram = new Program(gl, fullscreenVertexShader, pixelSampleFragmentShader);
   }
 
   dispose(): void {
     this.thumbnailProgram.destroy();
+    this.pixelSampleProgram.destroy();
   }
 
   readTextureSrgb(texture: Texture, width: number, height: number, maskOnly: boolean): ReadbackPixels {
@@ -69,6 +94,33 @@ export class CompositorReadback {
       }
     });
     return { width, height, data };
+  }
+
+  /**
+   * Reads one top-left-origin texel through the canonical sRGB readback path.
+   * This makes inspection work proportional to its explicitly bounded stage
+   * count rather than allocating a document-sized CPU buffer per checkpoint.
+   */
+  readTexturePixelSrgb(texture: Texture, x: number, y: number, maskOnly = false): Uint8Array {
+    this.assertPixelCoordinate(texture, x, y);
+    const data = new Uint8Array(4);
+    this.withGlState(() => {
+      this.assertNoGlError('before pixel readback');
+      this.gl.disable(this.gl.SCISSOR_TEST);
+      const target = Framebuffer.create(this.gl, {
+        width: 1, height: 1, internalFormat: this.gl.RGBA8, format: this.gl.RGBA,
+        type: this.gl.UNSIGNED_BYTE, filter: this.gl.NEAREST, wrap: this.gl.CLAMP_TO_EDGE,
+      });
+      try {
+        target.bind();
+        this.renderPixelSample(texture, x, y, maskOnly);
+        this.gl.readPixels(0, 0, 1, 1, this.gl.RGBA, this.gl.UNSIGNED_BYTE, data);
+        this.assertNoGlError('during pixel readback');
+      } finally {
+        target.destroy();
+      }
+    });
+    return data;
   }
 
   /**
@@ -117,6 +169,39 @@ export class CompositorReadback {
     return { width, height, data };
   }
 
+  /** Deep-colour companion to {@link readTexturePixelSrgb}. */
+  readTexturePixelSrgb16(texture: Texture, x: number, y: number): Uint16Array {
+    this.assertPixelCoordinate(texture, x, y);
+    const scratch = new Float32Array(4);
+    const data = new Uint16Array(4);
+    this.withGlState(() => {
+      this.assertNoGlError('before deep pixel readback');
+      this.gl.disable(this.gl.SCISSOR_TEST);
+      let target: Framebuffer;
+      try {
+        target = Framebuffer.create(this.gl, {
+          width: 1, height: 1, internalFormat: this.gl.RGBA16F, format: this.gl.RGBA,
+          type: this.gl.HALF_FLOAT, filter: this.gl.NEAREST, wrap: this.gl.CLAMP_TO_EDGE,
+        });
+      } catch (error) {
+        throw new Error(
+          '16-bit pixel readback needs a float-renderable framebuffer, which this WebGL2 context refused'
+            + (error instanceof Error ? ' (' + error.message + ').' : '.'),
+        );
+      }
+      try {
+        target.bind();
+        this.renderPixelSample(texture, x, y, false);
+        this.gl.readPixels(0, 0, 1, 1, this.gl.RGBA, this.gl.FLOAT, scratch);
+        quantizeFloatRgbaToU16(scratch, 4, data, 0);
+        this.assertNoGlError('during deep pixel readback');
+      } finally {
+        target.destroy();
+      }
+    });
+    return data;
+  }
+
   captureThumbnail(texture: Texture, maskOnly: boolean, width: number, height: number): string | null {
     const pixels = new Uint8ClampedArray(width * height * 4);
     this.withGlState(() => {
@@ -149,6 +234,22 @@ export class CompositorReadback {
     this.thumbnailProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
     this.thumbnailProgram.setUniform('uMaskOnly', { kind: 'int', value: maskOnly ? 1 : 0 });
     this.quad.drawFullscreen(this.thumbnailProgram);
+  }
+
+  private renderPixelSample(texture: Texture, x: number, y: number, maskOnly: boolean): void {
+    this.pixelSampleProgram.use();
+    texture.bind(0);
+    this.pixelSampleProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    this.pixelSampleProgram.setUniform('uPoint', [x, y]);
+    this.pixelSampleProgram.setUniform('uSourceSize', [texture.width, texture.height]);
+    this.pixelSampleProgram.setUniform('uMaskOnly', { kind: 'int', value: maskOnly ? 1 : 0 });
+    this.quad.drawFullscreen(this.pixelSampleProgram);
+  }
+
+  private assertPixelCoordinate(texture: Texture, x: number, y: number): void {
+    if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x >= texture.width || y >= texture.height) {
+      throw new Error('Pixel readback coordinate is outside the source texture.');
+    }
   }
 
   private assertNoGlError(stage: string): void {

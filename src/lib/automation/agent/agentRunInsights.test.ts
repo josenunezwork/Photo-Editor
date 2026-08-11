@@ -136,7 +136,7 @@ describe('buildAgentRunInsightsV1 — empty and single-entry inputs', () => {
     expect(insights.stopReasons).toEqual([]);
     expect(insights.effort.meanTurnsScaled).toBe(0);
     expect(insights.effort.medianTurnsScaled).toBe(0);
-    expect(insights.effort.turnHistogram).toHaveLength(16);
+    expect(insights.effort.turnHistogram).toHaveLength(32);
     expect(insights.latency.meanOfRunMeanLatencyMs).toBeNull();
     expect(insights.latency.worstMaxLatencyMs).toBeNull();
     expect(insights.trend.turnsPerRun).toEqual([]);
@@ -347,16 +347,17 @@ describe('buildAgentRunInsightsV1 — effort', () => {
     expect(insights.effort.meanTurnsScaled).toBe(250);
   });
 
-  it('histograms 1..16 turns and counts turnless runs outside that range', () => {
+  it('histograms 1..32 turns and counts turnless runs outside that range', () => {
     const insights = buildAgentRunInsightsV1([
       entry({ id: 'run-a', endedAt: 1, receipt: receipt({ counts: { turns: 0, provenMutations: 0, mutationAuthorityConsumed: 0, visualObservations: 0 } }) }),
       entry({ id: 'run-b', endedAt: 2, receipt: receipt({ counts: { turns: 8, provenMutations: 0, mutationAuthorityConsumed: 0, visualObservations: 0 } }) }),
       entry({ id: 'run-c', endedAt: 3, receipt: receipt({ counts: { turns: 8, provenMutations: 0, mutationAuthorityConsumed: 0, visualObservations: 0 } }) }),
     ]);
 
-    // ADR 0022: plan-approved runs may reach 16 turns, so the histogram spans them.
+    // ADR 0025 raises the cost ceiling to 32 turns, so the histogram spans them.
     expect(insights.effort.turnHistogram.map((bucket) => bucket.turns)).toEqual([
       1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
+      17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32,
     ]);
     expect(insights.effort.turnHistogram[7]).toEqual({ turns: 8, runs: 2 });
     expect(insights.effort.runsWithoutTurns).toBe(1);

@@ -103,10 +103,13 @@ export function historySummaryPayload(history: HistoryState, options: HistorySum
   };
 }
 
-export function historyMemoryUsageMeta(history: HistoryState): HistoryMemoryUsageMeta {
+/** Includes the document-scoped visual-thumbnail cache when supplied. */
+export function historyMemoryUsageMeta(history: HistoryState, thumbnailMemoryBytes = 0): HistoryMemoryUsageMeta {
   const stats = historyTimelineStats(history);
-  const percent = historyMemoryUsagePercent(stats.retainedMemoryBytes, stats.maxMemoryBytes);
-  const retainedLabel = formatBytes(stats.retainedMemoryBytes);
+  const visualBytes = Number.isFinite(thumbnailMemoryBytes) ? Math.max(0, Math.floor(thumbnailMemoryBytes)) : 0;
+  const retainedBytes = stats.retainedMemoryBytes + visualBytes;
+  const percent = historyMemoryUsagePercent(retainedBytes, stats.maxMemoryBytes);
+  const retainedLabel = formatBytes(retainedBytes);
   const limitLabel = formatBytes(stats.maxMemoryBytes);
   const percentLabel = percent.toString() + '%';
 

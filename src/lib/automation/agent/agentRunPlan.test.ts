@@ -274,12 +274,12 @@ describe('agent run plan — closed parse', () => {
 describe('agent run plan — budget arithmetic', () => {
   it('derives plan-scoped caps from mutation count and validates against that derived budget', () => {
     const three = agentRunPlanBudgetFitV1([effectStep, propertiesStep, documentAdjustmentStep], freshBudget);
-    expect(three).toMatchObject({ fits: true, mutationSteps: 3, requiredTurns: 6, turnsRemaining: 15 });
+    expect(three).toMatchObject({ fits: true, mutationSteps: 3, requiredTurns: 6, turnsRemaining: 31 });
     const four = agentRunPlanBudgetFitV1(
       [effectStep, propertiesStep, documentAdjustmentStep, effectStep],
       freshBudget,
     );
-    expect(four).toMatchObject({ fits: true, mutationSteps: 4, requiredTurns: 8, turnsRemaining: 15 });
+    expect(four).toMatchObject({ fits: true, mutationSteps: 4, requiredTurns: 8, turnsRemaining: 31 });
     expect(deriveAgentRunPlanBudgetV1([readStep, effectStep])).toEqual({ maxTurns: 6, maxMutations: 1, maxVisualObservations: 2 });
     expect(deriveAgentRunPlanBudgetV1(Array.from({ length: 8 }, () => effectStep))).toEqual({ maxTurns: 16, maxMutations: 8, maxVisualObservations: 9 });
   });

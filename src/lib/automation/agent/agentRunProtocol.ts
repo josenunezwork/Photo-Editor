@@ -45,11 +45,11 @@ export { AGENT_TOOL_NAMES, type AgentToolNameV1 } from './agentToolSurface';
 export const AGENT_RUN_PROTOCOL_VERSION = 'agent-run-v1' as const;
 export const AGENT_RUN_PROFILE = 'agentic-reasoning-v1' as const;
 /** Wire ceilings. A live run receives its actual budget separately. */
-export const MAX_AGENT_TURNS = 16;
+export const MAX_AGENT_TURNS = 32;
 export const MAX_AGENT_MUTATIONS = 8;
-// One initial preview plus one fresh exact review after each of the four
-// permitted local mutations. This keeps a valid edit→verify flow reachable.
-export const MAX_AGENT_VISUAL_OBSERVATIONS = 9;
+// Visual observations are provider-cost capacity, not document authority.
+// Their ceiling intentionally does not track the mutation ceiling (ADR 0025).
+export const MAX_AGENT_VISUAL_OBSERVATIONS = 24;
 export const MAX_AGENT_RECIPE_STEPS_PER_PROPOSAL = 1;
 export const MAX_AGENT_JOURNAL_ENTRIES = 48;
 export const MAX_AGENT_JSON_BYTES = 1_048_576;
@@ -60,11 +60,11 @@ export const MAX_AGENT_EXPECTATION_BYTES = 1024;
 export const MAX_AGENT_OPERATOR_FEEDBACK_CHARS = 500;
 
 export interface AgentRunBudgetV1 { maxTurns: number; maxMutations: number; maxVisualObservations: number; }
-/** ADR 0022: flat, unplanned runs retain the pre-plan operational budget. */
+/** ADR 0022 and ADR 0025: flat runs retain an explicit cost/authority grant. */
 export const AGENT_RUN_DEFAULT_BUDGET_V1: Readonly<AgentRunBudgetV1> = Object.freeze({
-  maxTurns: 8,
+  maxTurns: 20,
   maxMutations: 4,
-  maxVisualObservations: 5,
+  maxVisualObservations: 12,
 });
 export interface AgentLocalBindingV1 { documentId: string; revision: number; width: number; height: number; }
 export interface AgentPreviewV1 { dataUrl: string; sha256: string; byteLength: number; width: number; height: number; }

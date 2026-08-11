@@ -41,6 +41,7 @@ describe('createDocument', () => {
     expect(doc.height).toBe(600);
     expect(doc.dpi).toBe(72);
     expect(doc.guides).toEqual([]);
+    expect(doc.annotations).toEqual([]);
     expect(doc.layers).toEqual([]);
     expect(doc.selection).toBeNull();
     expect(doc.revision).toBe(1);
@@ -60,6 +61,14 @@ describe('createDocument', () => {
 
     expect(doc.guides).toEqual(guides);
     expect(doc.guides).not.toBe(guides);
+  });
+
+  it('preserves supplied annotations without sharing the caller array', () => {
+    const annotations = [{ id: 'annotation-1', x: 240, y: 180, text: 'Review the highlight', createdAt: 123 }];
+    const doc = createDocument({ name: 'x', width: 800, height: 600, annotations });
+
+    expect(doc.annotations).toEqual(annotations);
+    expect(doc.annotations).not.toBe(annotations);
   });
 
   it('defaults activeLayerId to the topmost (last) layer when layers are given', () => {

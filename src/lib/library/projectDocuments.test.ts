@@ -292,6 +292,7 @@ describe('project document snapshots', () => {
       name: 'Preserved Name',
       dpi: 144,
       guides: [{ id: 'guide-1', orientation: 'vertical' as const, position: 2.5 }],
+      annotations: [{ id: 'annotation-1', x: 3, y: 2, text: 'Review this edge', createdAt: 123 }],
       embeddedColorProfile: new Uint8Array([9, 8, 7, 6]),
       colorSettings: {
         ...document.colorSettings,
@@ -314,6 +315,7 @@ describe('project document snapshots', () => {
       height: 4,
       dpi: 144,
       guides: enriched.guides,
+      annotations: enriched.annotations,
       colorSettings: enriched.colorSettings,
       selection,
     });

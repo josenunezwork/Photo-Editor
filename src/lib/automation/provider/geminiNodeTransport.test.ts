@@ -36,6 +36,32 @@ function inFlightAbortFetcher(): typeof fetch {
 }
 
 describe('Gemini Node transport', () => {
+  it('keeps systemInstruction byte-identical across successive turns while delivering each user payload', async () => {
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'Done.' }] }, finishReason: 'STOP' }] })));
+    const responder = geminiNodeResponder({ apiKey: 'gemini-test-key', fetcher });
+    for (const text of ['turn-one-payload', 'turn-two-payload', 'turn-three-payload']) {
+      await responder({
+        ...request,
+        input: [{ content: [{ text, type: 'input_text' as const }], role: 'user' as const }],
+      });
+    }
+    const calls = fetcher.mock.calls as unknown as Array<[unknown, RequestInit]>;
+    const bodies = calls.map(([, init]) => JSON.parse(init.body as string) as {
+      contents: Array<{ parts: Array<{ text?: string }> }>;
+      systemInstruction: { parts: Array<{ text: string }> };
+    });
+    expect(bodies.map((body) => body.systemInstruction.parts[0]?.text)).toEqual([
+      'Use tools.',
+      'Use tools.',
+      'Use tools.',
+    ]);
+    expect(bodies.map((body) => body.contents[0]?.parts[0]?.text)).toEqual([
+      'turn-one-payload',
+      'turn-two-payload',
+      'turn-three-payload',
+    ]);
+  });
+
   it('projects local schemas to the documented GenerateContent function subset', async () => {
     const fetcher = vi.fn(async () => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'Done.' }] }, finishReason: 'STOP' }] })));
     const [treatmentTool] = aiTreatmentPlanningToolDefinitionsForRound(0, []);

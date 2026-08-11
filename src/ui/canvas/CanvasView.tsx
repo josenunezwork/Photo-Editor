@@ -1,8 +1,9 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type SetStateAction } from 'react';
 
 import { Blend, Check, Columns2, Copy, Grid3X3, GripVertical, Maximize2, Ruler, Scan, Sparkles, X, ZoomIn, ZoomOut } from 'lucide-react';
 
 import { Compositor, type ReadbackPixels, type ReadbackPixels16 } from '@/engine/Compositor';
+import type { PixelProvenanceResult } from '@/lib/pixelProvenance';
 import type { LayerResourceSnapshot, ResourceManagerSnapshot } from '@/engine/ResourceManager';
 import {
   agentLayerResourceSnapshotByteLength,
@@ -11,6 +12,7 @@ import {
 } from '@/engine/agentResourceSnapshot';
 import { addLayer, getLayerAndDescendantIds, replaceLayers, type Document as EditorDocument } from '@/model/Document';
 import type { Guide } from '@/model/Guide';
+import { AnnotationOverlay } from './AnnotationOverlay';
 import { createId, createRasterLayer, layerSourceSize, type Layer } from '@/model/Layer';
 import {
   createSelectionFromMask,
@@ -46,6 +48,7 @@ import {
   effectComparisonVisibleGeometry,
 } from '@/lib/effectComparison';
 import { clampNumber } from '@/lib/mathUtils';
+import { readPixelOnlyDocumentOutput, type PixelOutputPurpose } from '@/lib/pixelOutput';
 import { navigatorFitRectViewport } from '@/lib/navigator';
 import {
   createEmptyDocumentTab,
@@ -98,6 +101,8 @@ import { ProjectHub } from '@/ui/hub/ProjectHub';
 import { ProjectsSection } from '@/ui/hub/ProjectsSection';
 import { CloseDocumentDialog, type CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
 import { commandPublishedForDocument, normalizeLayerOperationIds, useEditorStore, type CompletedResourceCommandOptions, type DocumentCommitWitness, type DocumentIsolationToken, type DocumentTransitionToken, type LayerResourceBridge, type LayerThumbnail } from '@/state/editorStore';
+import { currentHistoryIndex, historyTimelineEntries } from '@/state/history';
+import { historyThumbnailKey } from '@/lib/historyVisuals';
 import { activeTabSavepointMatches, useDocumentTabsStore } from '@/state/documentTabsStore';
 import type { PickedColorReadout } from '@/model/EditorValueTypes';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -195,7 +200,7 @@ import { parseAgentRasterTransformV1, type AgentRasterTransformV1 } from '@/lib/
 import { resolveAgentLayerHandleV1, type AgentLayerBindingV1 } from '@/lib/automation/agent/agentDocumentGraph';
 import { executeExactAgentResourceCommand, type ExactAgentResourceCommandResult } from '@/lib/automation/agent/agentExactResourceCommand';
 import { agentImageInspectionMaxEdge, agentImageInspectionReadbackIsBounded, maskAgentImageInspectionSelectionSample } from './agentImageInspectionSample';
-import { createCanvasActionOutcome, useCanvasActionsRegistry, type AgentImageInspectionRequest, type AutomationTransientDocumentLease, type CanvasActionOutcome, type CanvasMutationOptions, type CompositeSnapshot, type CompositeSnapshotRequest, type ExportRequest, type ExportScope, type InteractiveExportRequest, type LibrarySnapshotCaptureRequest, type NewDocumentRequest, type PlaceDocumentCompositeCopyRequest, type PlaceDocumentCompositeCopyResult, type PreparedReviewedExport, type ReviewedExportDownloadResult, type ReviewedExportPreparationRequest, type SizeRequest, type ToastAction, type ToastTone } from './CanvasActionsContext';
+import { createCanvasActionOutcome, useCanvasActionsRegistry, type AgentImageInspectionRequest, type AutomationTransientDocumentLease, type CanvasActionOutcome, type CanvasMutationOptions, type CompositeSnapshot, type CompositeSnapshotRequest, type ExportRequest, type ExportScope, type HistoryScrubPreview, type InteractiveExportRequest, type LibrarySnapshotCaptureRequest, type NewDocumentRequest, type PlaceDocumentCompositeCopyRequest, type PlaceDocumentCompositeCopyResult, type PreparedReviewedExport, type ReviewedExportDownloadResult, type ReviewedExportPreparationRequest, type SizeRequest, type ToastAction, type ToastTone } from './CanvasActionsContext';
 import { createExactCompositeSnapshot, encodeBoundedCompositeSnapshot } from './boundedCompositeSnapshot';
 import {
   commitSpatialContentAwareFillResourceTransaction,
@@ -231,6 +236,7 @@ import {
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { NotificationCenter } from './NotificationCenter';
 import { PerfHud } from './PerfHud';
+import { shouldEvaluatePixelProvenance } from './pixelProvenancePlacement';
 import {
   clampRectToDocument,
   CropGeometryInput,
@@ -265,6 +271,10 @@ import {
 // composite-decode preview pipeline the grid never needs, so it defers behind its
 // own `React.lazy` chunk — reached only when the user opens Cull from a project.
 const CullModeLazy = lazy(() => import('@/ui/projects/CullMode').then((module) => ({ default: module.CullMode })));
+// This dialog and its evaluator are intentionally reached only by the explicit
+// View command + primary click. A type-only result import above keeps all of
+// the inspector's perceptual-analysis code out of the boot-critical path.
+const PixelProvenanceInspectorLazy = lazy(() => import('./PixelProvenanceInspector').then((module) => ({ default: module.PixelProvenanceInspector })));
 
 const NEW_DOCUMENT_COMMAND_ID = 'editor.file.new';
 const QUICK_CANVAS_REQUEST: NewDocumentRequest = {
@@ -998,7 +1008,7 @@ function selectedLayerPixelsToClipboardBuffer(layer: Layer, source: ExportPixelB
 
 function scopedExportPixels(compositor: Compositor, document: EditorDocument, scope: ExportScope): ReadbackPixels {
   if (scope === 'document') {
-    return compositor.readCompositePixelsSrgb(document);
+    return readPixelOnlyDocumentOutput('export', document, (target) => compositor.readCompositePixelsSrgb(target));
   }
 
   if (scope === 'selection') {
@@ -1008,7 +1018,7 @@ function scopedExportPixels(compositor: Compositor, document: EditorDocument, sc
       throw new Error('Make a selection before exporting the selection.');
     }
 
-    const composite = compositor.readCompositePixelsSrgb(document);
+    const composite = readPixelOnlyDocumentOutput('export', document, (target) => compositor.readCompositePixelsSrgb(target));
     const bounds = clippedIntegerBounds(selection.bounds, document.width, document.height);
     const data = new Uint8Array(bounds.w * bounds.h * 4);
 
@@ -1030,7 +1040,7 @@ function scopedExportPixels(compositor: Compositor, document: EditorDocument, sc
   }
 
   const { isolated, includedIds } = isolatedActiveLayerDocument(document);
-  const pixels = compositor.readCompositePixelsSrgb(isolated);
+  const pixels = readPixelOnlyDocumentOutput('export', isolated, (target) => compositor.readCompositePixelsSrgb(target));
   const alphaBounds = opaquePixelBounds(pixels);
   const geometryBounds = layerBoundsForExport(document, includedIds);
   return cropReadbackPixels(pixels, alphaBounds ?? geometryBounds);
@@ -1078,7 +1088,7 @@ function isolatedActiveLayerDocument(document: EditorDocument): { isolated: Edit
  */
 function scopedExportPixels16(compositor: Compositor, document: EditorDocument, scope: ExportScope): ReadbackPixels16 {
   if (scope === 'document') {
-    return compositor.readCompositePixelsSrgb16(document);
+    return readPixelOnlyDocumentOutput('export', document, (target) => compositor.readCompositePixelsSrgb16(target));
   }
 
   if (scope === 'selection') {
@@ -1088,7 +1098,7 @@ function scopedExportPixels16(compositor: Compositor, document: EditorDocument, 
       throw new Error('Make a selection before exporting the selection.');
     }
 
-    const composite = compositor.readCompositePixelsSrgb16(document);
+    const composite = readPixelOnlyDocumentOutput('export', document, (target) => compositor.readCompositePixelsSrgb16(target));
     const bounds = clippedIntegerBounds(selection.bounds, document.width, document.height);
     const data = new Uint16Array(bounds.w * bounds.h * 4);
 
@@ -1110,7 +1120,7 @@ function scopedExportPixels16(compositor: Compositor, document: EditorDocument, 
   }
 
   const { isolated, includedIds } = isolatedActiveLayerDocument(document);
-  const pixels = compositor.readCompositePixelsSrgb16(isolated);
+  const pixels = readPixelOnlyDocumentOutput('export', isolated, (target) => compositor.readCompositePixelsSrgb16(target));
   const alphaBounds = opaquePixelBounds(pixels);
   const geometryBounds = layerBoundsForExport(document, includedIds);
   return cropReadbackPixels16(pixels, alphaBounds ?? geometryBounds);
@@ -1694,6 +1704,11 @@ export function CanvasView() {
   // the canvas exactly like the wand's hover preview: it renders as provisional
   // marching ants and never becomes document.selection until the dialog submits.
   const [overlayPreviewSelection, setOverlayPreviewSelection] = useState<Selection | null>(null);
+  const [historyScrubPreview, setHistoryScrubPreview] = useState<HistoryScrubPreview | null>(null);
+  const [annotationPlacementActive, setAnnotationPlacementActive] = useState(false);
+  const [openAnnotationId, setOpenAnnotationId] = useState<string | null>(null);
+  const [pixelProvenancePlacementActive, setPixelProvenancePlacementActive] = useState(false);
+  const [pixelProvenanceResult, setPixelProvenanceResult] = useState<PixelProvenanceResult | null>(null);
   const skipZoomCommitRef = useRef(false);
   const zoomReadoutTimeoutRef = useRef<number | null>(null);
   const toastIdRef = useRef(0);
@@ -1718,6 +1733,8 @@ export function CanvasView() {
   const layerBlendPreviewRef = useRef<LayerBlendPreview | null>(null);
   const lookPresetPreviewRef = useRef<LookPresetPreview | null>(null);
   const effectSoloPreviewRef = useRef<EffectSoloPreview | null>(null);
+  const historyScrubPreviewRef = useRef<HistoryScrubPreview | null>(null);
+  const historyScrubPreviewDocumentRef = useRef<EditorDocument | null>(null);
   const transientRenderRevisionRef = useRef(INITIAL_TRANSIENT_RENDER_REVISION);
   const renderHaltedRef = useRef(false);
   const contextRestorePendingRef = useRef(false);
@@ -1743,6 +1760,8 @@ export function CanvasView() {
     savedDocumentByTabId: state.savedDocumentByTabId,
   }, document));
   const history = useEditorStore((state) => state.history);
+  const historyThumbnailCache = useEditorStore((state) => state.historyThumbnailCache);
+  const historyThumbnailCaptureTarget = useEditorStore((state) => state.historyThumbnailCaptureTarget);
   const historyMemoryWarning = useEditorStore((state) => state.historyMemoryWarning);
   const dismissHistoryMemoryWarning = useEditorStore((state) => state.dismissHistoryMemoryWarning);
   const documentByteAdmissionWarning = useEditorStore((state) => state.documentByteAdmissionWarning);
@@ -1755,6 +1774,7 @@ export function CanvasView() {
   const activeTool = useEditorStore((state) => state.activeTool);
   const showRulers = useEditorStore((state) => state.showRulers);
   const showGuides = useEditorStore((state) => state.showGuides);
+  const showAnnotations = useEditorStore((state) => state.showAnnotations);
   const snapToGuides = useEditorStore((state) => state.snapToGuides);
   const showPixelGrid = useEditorStore((state) => state.showPixelGrid);
   const quickMaskActive = useEditorStore((state) => state.quickMaskActive);
@@ -1791,6 +1811,10 @@ export function CanvasView() {
   const addGuide = useEditorStore((state) => state.addGuide);
   const moveGuide = useEditorStore((state) => state.moveGuide);
   const deleteGuide = useEditorStore((state) => state.deleteGuide);
+  const addAnnotation = useEditorStore((state) => state.addAnnotation);
+  const moveAnnotation = useEditorStore((state) => state.moveAnnotation);
+  const updateAnnotationText = useEditorStore((state) => state.updateAnnotationText);
+  const deleteAnnotation = useEditorStore((state) => state.deleteAnnotation);
   const setCanvasSize = useEditorStore((state) => state.setCanvasSize);
   const setCursor = useEditorStore((state) => state.setCursor);
   const setResourceBridge = useEditorStore((state) => state.setResourceBridge);
@@ -2275,6 +2299,13 @@ export function CanvasView() {
   }, [clearEffectSoloPreview, clearLookPresetPreview, setEffectSoloTarget]);
 
   useEffect(() => {
+    const scrubPreview = historyScrubPreviewRef.current;
+    if (scrubPreview && historyScrubPreviewDocumentRef.current !== document) {
+      historyScrubPreviewRef.current = null;
+      historyScrubPreviewDocumentRef.current = null;
+      setHistoryScrubPreview(null);
+    }
+
     const blendPreview = layerBlendPreviewRef.current;
 
     if (
@@ -2377,6 +2408,10 @@ export function CanvasView() {
     guideDragRef.current = null;
     setGuideDraft(null);
     setSelectedGuideId(null);
+    setAnnotationPlacementActive(false);
+    setOpenAnnotationId(null);
+    setPixelProvenancePlacementActive(false);
+    setPixelProvenanceResult(null);
     disposeAbandonedStrokeBackups();
   }, [document?.id]);
 
@@ -2385,6 +2420,27 @@ export function CanvasView() {
       setSelectedGuideId(null);
     }
   }, [document?.guides, selectedGuideId]);
+
+  useEffect(() => {
+    if (openAnnotationId && !document?.annotations.some((annotation) => annotation.id === openAnnotationId)) {
+      setOpenAnnotationId(null);
+    }
+  }, [document?.annotations, openAnnotationId]);
+
+  useEffect(() => {
+    if (!annotationPlacementActive && !pixelProvenancePlacementActive) {
+      return undefined;
+    }
+
+    const cancelPlacement = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setAnnotationPlacementActive(false);
+        setPixelProvenancePlacementActive(false);
+      }
+    };
+    window.addEventListener('keydown', cancelPlacement);
+    return () => window.removeEventListener('keydown', cancelPlacement);
+  }, [annotationPlacementActive, pixelProvenancePlacementActive]);
 
   useEffect(() => {
     cloneAlignedOffsetRef.current = null;
@@ -2528,7 +2584,13 @@ export function CanvasView() {
         captureHistogram: (layer) => compositor.captureLayerHistogram(layer),
         captureCompositeSample: (maxEdge) => {
           const currentDocument = useEditorStore.getState().document;
-          return currentDocument ? compositor.captureCompositeSample(currentDocument, maxEdge) : null;
+          return currentDocument
+            ? readPixelOnlyDocumentOutput(
+              'editor-composite-readback',
+              currentDocument,
+              (target) => compositor.captureCompositeSample(target, maxEdge),
+            )
+            : null;
         },
         getPerfStats: () => compositor.getPerfStats(),
         runBenchmark: (iterations) => {
@@ -3752,6 +3814,57 @@ export function CanvasView() {
     }
   }, []);
 
+  const beginAnnotationPlacement = useCallback(() => {
+    if (!useEditorStore.getState().document) {
+      return;
+    }
+
+    setOpenAnnotationId(null);
+    setAnnotationPlacementActive(true);
+    showToast('Click the image to place an annotation.', 'info');
+  }, [showToast]);
+
+  const beginPixelProvenanceInspection = useCallback(() => {
+    if (!useEditorStore.getState().document) {
+      return;
+    }
+
+    setAnnotationPlacementActive(false);
+    setPixelProvenanceResult(null);
+    setPixelProvenancePlacementActive(true);
+    showToast('Click the image to inspect its pixel provenance.', 'info');
+  }, [showToast]);
+
+  const inspectPixelProvenanceAt = useCallback((expectedDocument: EditorDocument, x: number, y: number) => {
+    const compositor = compositorRef.current;
+    if (!compositor) {
+      setPixelProvenanceResult({
+        status: 'renderer-unavailable',
+        message: 'The renderer is unavailable, so this pixel cannot be inspected.',
+      });
+      return;
+    }
+
+    // The implementation module is not fetched until a human has explicitly
+    // armed the one-shot tool and pressed the primary pointer button. In
+    // particular, pointer movement cannot schedule GPU work or a readback.
+    void import('@/lib/pixelProvenance').then(({ inspectPixelProvenance }) => {
+      const result = inspectPixelProvenance(compositor, expectedDocument, x, y);
+      const current = useEditorStore.getState().document;
+      if (current === expectedDocument && current.revision === expectedDocument.revision) {
+        setPixelProvenanceResult(result);
+      }
+    }).catch((error: unknown) => {
+      const current = useEditorStore.getState().document;
+      if (current === expectedDocument) {
+        setPixelProvenanceResult({
+          status: 'error',
+          message: error instanceof Error ? `Pixel inspection could not complete: ${error.message}` : 'Pixel inspection could not complete.',
+        });
+      }
+    });
+  }, []);
+
   const dismissNotification = useCallback((id: number) => {
     setToasts((current) => current.filter((notification) => notification.id !== id));
   }, []);
@@ -4438,7 +4551,11 @@ export function CanvasView() {
       if (!initialBridge || typeof initialBridge.installLayerPixelsChecked !== 'function') return Object.freeze({ status: 'unavailable' as const });
       let pixels: ReadbackPixels;
       try {
-        pixels = compositor.readCompositePixelsSrgb(source);
+        pixels = readPixelOnlyDocumentOutput(
+          'inter-document-composite-copy',
+          source,
+          (target) => compositor.readCompositePixelsSrgb(target),
+        );
         checkedRgba8BufferByteLength(pixels.width, pixels.height, 'Placed document composite');
         if (pixels.width !== source.width || pixels.height !== source.height || !placeDocumentCompositeCopyFitsReadbackBound(pixels.width, pixels.height)) return Object.freeze({ status: 'limit-exceeded' as const });
       } catch { return Object.freeze({ status: 'failed' as const }); }
@@ -4503,7 +4620,10 @@ export function CanvasView() {
   }, []);
 
   const snapshotComposite = useCallback(
-    async ({ background, documentId, expectedDocument, expectedRevision, includeDataUrl = true, includeSourceRawDigest = false, maxBytes, maxEdge, minEdge, scope = 'document' }: CompositeSnapshotRequest = {}): Promise<CompositeSnapshot | null> => {
+    async (
+      { background, documentId, expectedDocument, expectedRevision, includeDataUrl = true, includeSourceRawDigest = false, maxBytes, maxEdge, minEdge, scope = 'document' }: CompositeSnapshotRequest = {},
+      pixelOutputPurpose: PixelOutputPurpose = 'bounded-composite-snapshot',
+    ): Promise<CompositeSnapshot | null> => {
       const compositor = compositorRef.current;
       const currentDocument = useEditorStore.getState().document;
       const capturedDocument = expectedDocument ?? currentDocument;
@@ -4520,7 +4640,11 @@ export function CanvasView() {
         let sourceRawDigest: string | undefined;
         if (includeSourceRawDigest) {
           if (scope !== 'document' || !placeDocumentCompositeCopyFitsReadbackBound(capturedDocument.width, capturedDocument.height)) return null;
-          const raw = compositor.readCompositePixelsSrgb(capturedDocument);
+          const raw = readPixelOnlyDocumentOutput(
+            pixelOutputPurpose,
+            capturedDocument,
+            (target) => compositor.readCompositePixelsSrgb(target),
+          );
           if (raw.width !== capturedDocument.width || raw.height !== capturedDocument.height || !placeDocumentCompositeCopyFitsReadbackBound(raw.width, raw.height) || !documentIsCurrent()) return null;
           sourceRawDigest = await digestPlacedDocumentCompositePixels(raw.data);
           if (!documentIsCurrent()) return null;
@@ -4534,7 +4658,11 @@ export function CanvasView() {
             minEdge: Math.max(1, Math.floor(minEdge ?? 128)),
             readPixels: () => {
               if (scope === 'document') {
-                const pixels = compositor.captureCompositeSample(capturedDocument, Math.max(64, Math.floor(maxEdge ?? 768)));
+                const pixels = readPixelOnlyDocumentOutput(
+                  pixelOutputPurpose,
+                  capturedDocument,
+                  (target) => compositor.captureCompositeSample(target, Math.max(64, Math.floor(maxEdge ?? 768))),
+                );
                 if (!documentIsCurrent()) throw new Error('Document changed during bounded preview readback.');
                 checkedRgba8BufferByteLength(pixels.width, pixels.height, 'Snapshot image');
                 return pixels;
@@ -4562,6 +4690,78 @@ export function CanvasView() {
     [],
   );
 
+  const captureHistoryThumbnail = useCallback(async (
+    request: { entryIndex: number; signal: AbortSignal },
+  ): Promise<{ dataUrl: string } | null> => {
+    if (request.signal.aborted) return null;
+    const state = useEditorStore.getState();
+    const documentAtRequest = state.document;
+    // History stores reversible commands rather than independent raster
+    // snapshots. Capture only when this exact state is installed; replaying a
+    // command here would mutate document/history and violate scrub semantics.
+    if (!documentAtRequest || currentHistoryIndex(state.history) !== request.entryIndex) return null;
+
+    const snapshot = await snapshotComposite({
+      expectedDocument: documentAtRequest,
+      expectedRevision: documentAtRequest.revision,
+      includeDataUrl: true,
+      maxBytes: 48 * 1024,
+      maxEdge: 112,
+      minEdge: 64,
+      scope: 'document',
+    }, 'history-thumbnail');
+    if (request.signal.aborted) return null;
+    const latest = useEditorStore.getState();
+    return snapshot
+      && latest.document === documentAtRequest
+      && latest.document.revision === documentAtRequest.revision
+      && currentHistoryIndex(latest.history) === request.entryIndex
+      ? { dataUrl: snapshot.dataUrl }
+      : null;
+  }, [snapshotComposite]);
+
+  useEffect(() => {
+    if (!historyThumbnailCaptureTarget) {
+      return undefined;
+    }
+
+    // The continuous renderer owns the first frame. Queueing after it means
+    // the exact pushed state has been composited before this cache asks for
+    // idle readback; the cache then coalesces rapid edits.
+    const frame = window.requestAnimationFrame(() => {
+      const current = useEditorStore.getState();
+      const target = historyThumbnailCaptureTarget;
+      if (
+        current.document !== target.document
+        || current.document?.revision !== target.revision
+        || current.history.undoStack.length - 1 !== target.entryIndex
+      ) {
+        return;
+      }
+
+      historyThumbnailCache.retain(new Set(historyTimelineEntries(current.history).map((entry) =>
+        historyThumbnailKey(target.document.id, entry.command, entry.index),
+      )));
+      historyThumbnailCache.schedule(target.key, (signal) => captureHistoryThumbnail({
+        entryIndex: target.entryIndex,
+        signal,
+      }));
+    });
+
+    return () => {
+      window.cancelAnimationFrame(frame);
+      historyThumbnailCache.cancelScheduledCapture();
+    };
+  }, [captureHistoryThumbnail, historyThumbnailCache, historyThumbnailCaptureTarget]);
+
+  const previewHistorySnapshot = useCallback((preview: HistoryScrubPreview | null) => {
+    const current = historyScrubPreviewRef.current;
+    if (current?.dataUrl === preview?.dataUrl && current?.label === preview?.label) return;
+    historyScrubPreviewRef.current = preview;
+    historyScrubPreviewDocumentRef.current = preview ? useEditorStore.getState().document : null;
+    setHistoryScrubPreview(preview);
+  }, []);
+
   /**
    * Color Range is deliberately computed on the Canvas side: a provider picks
    * only a human-established source token, while this callback reads, uses,
@@ -4579,7 +4779,11 @@ export function CanvasView() {
         : before.lastPickedColor?.hex ?? null;
     if (!humanColor) return null;
     try {
-      const pixels = compositor.readCompositePixelsSrgb(document);
+      const pixels = readPixelOnlyDocumentOutput(
+        'agent-observation-preview',
+        document,
+        (target) => compositor.readCompositePixelsSrgb(target),
+      );
       const selection = computeAgentColorRangeSelectionV1(pixels, request, humanColor);
       // The readback is valid only for the precise document/revision it began
       // with. A tab switch or ABA replacement refuses rather than applying it.
@@ -4634,9 +4838,13 @@ export function CanvasView() {
                   selection: null,
                 };
               }
-              const sampled = scope === 'rect'
-                ? compositor.captureCompositeRectSample(sampledDocument, trustedRect!, 65_536)
-                : compositor.captureCompositeSample(sampledDocument, maxEdge);
+              const sampled = readPixelOnlyDocumentOutput(
+                'agent-observation-preview',
+                sampledDocument,
+                (target) => scope === 'rect'
+                  ? compositor.captureCompositeRectSample(target, trustedRect!, 65_536)
+                  : compositor.captureCompositeSample(target, maxEdge),
+              );
               if (!agentImageInspectionReadbackIsBounded(sampled)) throw new Error('Image inspection sample exceeded its local readback limit.');
               if (scope === 'rect') return sampled;
               if (scope !== 'selection') return sampled;
@@ -4664,7 +4872,11 @@ export function CanvasView() {
     try {
       const maxEdge = agentImageInspectionMaxEdge(currentDocument.width, currentDocument.height);
       if (maxEdge === null) return null;
-      const pixels = compositor.captureCompositeSample(currentDocument, maxEdge);
+      const pixels = readPixelOnlyDocumentOutput(
+        'agent-observation-preview',
+        currentDocument,
+        (target) => compositor.captureCompositeSample(target, maxEdge),
+      );
       if (!agentImageInspectionReadbackIsBounded(pixels)) return null;
       const input = { document: currentDocument, documentId, revision: currentDocument.revision, previewDigest, samplerVersion, scope, documentWidth: currentDocument.width, documentHeight: currentDocument.height, pixels } as const;
       if (!compositeSnapshotIdentityMatches(useEditorStore.getState().document, currentDocument, documentId, expectedRevision)) return null;
@@ -4687,7 +4899,11 @@ export function CanvasView() {
       if (maxEdge === null) return null;
       // The exact bounded readback the metrics path uses: one GPU sample per
       // call, downsampled in GL before readPixels, never a second render.
-      const pixels = compositor.captureCompositeSample(currentDocument, maxEdge);
+      const pixels = readPixelOnlyDocumentOutput(
+        'agent-observation-preview',
+        currentDocument,
+        (target) => compositor.captureCompositeSample(target, maxEdge),
+      );
       if (!agentImageInspectionReadbackIsBounded(pixels)) return null;
       const input = { document: currentDocument, documentId, revision: currentDocument.revision, previewDigest, samplerVersion, scope, documentWidth: currentDocument.width, documentHeight: currentDocument.height, pixels } as const;
       const isCurrent = () => compositeSnapshotIdentityMatches(useEditorStore.getState().document, currentDocument, documentId, expectedRevision);
@@ -4941,7 +5157,11 @@ export function CanvasView() {
         currentDocument.height,
         requestedScale,
       );
-      const pixels = compositor.readCompositePixelsSrgb(currentDocument);
+      const pixels = readPixelOnlyDocumentOutput(
+        'clipboard-copy',
+        currentDocument,
+        (target) => compositor.readCompositePixelsSrgb(target),
+      );
       const blob = await encodePixelsToBlob(pixels, { format: 'png', scale });
       await copyImageBlobToClipboard(blob);
       showToast(clipboardImageSuccessMessage('copy-image', scale), 'success');
@@ -6138,7 +6358,11 @@ export function CanvasView() {
 
       deferHeavyWork('Content-aware scale', () => {
         compositor.invalidate();
-        const composite = compositor.readCompositePixelsSrgb(currentDocument);
+        const composite = readPixelOnlyDocumentOutput(
+          'editor-composite-readback',
+          currentDocument,
+          (target) => compositor.readCompositePixelsSrgb(target),
+        );
         const source: CarveImage = {
           width: composite.width,
           height: composite.height,
@@ -6195,7 +6419,11 @@ export function CanvasView() {
 
     await deferHeavyWork('Extract palette', () => {
       compositor.invalidate();
-      const composite = compositor.readCompositePixelsSrgb(currentDocument);
+      const composite = readPixelOnlyDocumentOutput(
+        'editor-composite-readback',
+        currentDocument,
+        (target) => compositor.readCompositePixelsSrgb(target),
+      );
       const { palette } = medianCut(
         {
           width: composite.width,
@@ -6227,7 +6455,13 @@ export function CanvasView() {
     const compositor = compositorRef.current;
     const currentDocument = useEditorStore.getState().document;
 
-    return compositor && currentDocument ? compositor.readCompositePixelsSrgb(currentDocument) : null;
+    return compositor && currentDocument
+      ? readPixelOnlyDocumentOutput(
+        'editor-composite-readback',
+        currentDocument,
+        (target) => compositor.readCompositePixelsSrgb(target),
+      )
+      : null;
   }, []);
 
   const previewSelectionOverlay = useCallback((selection: Selection | null) => {
@@ -6257,7 +6491,7 @@ export function CanvasView() {
     }
 
     compositor.invalidate();
-    const pixels = compositor.readCompositePixelsSrgb(currentDocument);
+    const pixels = readPixelOnlyDocumentOutput('flatten', currentDocument, (target) => compositor.readCompositePixelsSrgb(target));
     const layer = createRasterLayer({
       name: 'Background',
       width: currentDocument.width,
@@ -6292,7 +6526,11 @@ export function CanvasView() {
     }
 
     compositor.invalidate();
-    const pixels = compositor.readCompositePixelsSrgb(currentDocument);
+    const pixels = readPixelOnlyDocumentOutput(
+      'flatten',
+      currentDocument,
+      (target) => compositor.readCompositePixelsSrgb(target),
+    );
     const layer = createRasterLayer({
       name: summary.layerName,
       width: currentDocument.width,
@@ -6347,7 +6585,11 @@ export function CanvasView() {
       selection: null,
       revision: currentDocument.revision + 1000003,
     };
-    const pixels = compositor.readCompositePixelsSrgb(previewDocument);
+    const pixels = readPixelOnlyDocumentOutput(
+      'flatten',
+      previewDocument,
+      (target) => compositor.readCompositePixelsSrgb(target),
+    );
     const mergedLayer = createRasterLayer({
       name: lower.name + ' merged',
       width: currentDocument.width,
@@ -6468,7 +6710,11 @@ export function CanvasView() {
             // Distinct per input: the compositor caches by document id + revision.
             revision: currentDocument.revision + 1000003 + index,
           };
-          const readback = compositor.readCompositePixelsSrgb(isolated);
+          const readback = readPixelOnlyDocumentOutput(
+            'flatten',
+            isolated,
+            (target) => compositor.readCompositePixelsSrgb(target),
+          );
 
           return {
             width: readback.width,
@@ -6661,6 +6907,8 @@ export function CanvasView() {
       discardPreparedExport,
       placeDocumentCompositeCopy,
       snapshotComposite,
+      captureHistoryThumbnail,
+      previewHistorySnapshot,
       computeAgentColorRangeSelection,
       inspectImage,
       checkpointDiff,
@@ -6696,6 +6944,8 @@ export function CanvasView() {
       showToast,
       fitToWindow,
       actualSize,
+      beginAnnotationPlacement,
+      beginPixelProvenanceInspection,
     },
   });
 
@@ -6749,6 +6999,38 @@ export function CanvasView() {
     onWheel,
     updateCropPreviewRect,
   } = canvasInteractionHandlers;
+  const handleCanvasPointerDown = useCallback((event: ReactPointerEvent<HTMLElement>) => {
+    if (document && shouldEvaluatePixelProvenance(pixelProvenancePlacementActive, 'down', event.button)) {
+      const bounds = event.currentTarget.getBoundingClientRect();
+      const x = (event.clientX - bounds.left - viewport.panX) / viewport.zoom;
+      const y = (event.clientY - bounds.top - viewport.panY) / viewport.zoom;
+      event.preventDefault();
+      event.stopPropagation();
+      setPixelProvenancePlacementActive(false);
+      inspectPixelProvenanceAt(document, x, y);
+      return;
+    }
+
+    if (annotationPlacementActive && document && event.button === 0) {
+      const bounds = event.currentTarget.getBoundingClientRect();
+      const x = (event.clientX - bounds.left - viewport.panX) / viewport.zoom;
+      const y = (event.clientY - bounds.top - viewport.panY) / viewport.zoom;
+
+      if (x >= 0 && x <= document.width && y >= 0 && y <= document.height) {
+        const annotationId = addAnnotation(x, y);
+
+        if (annotationId) {
+          event.preventDefault();
+          event.stopPropagation();
+          setAnnotationPlacementActive(false);
+          setOpenAnnotationId(annotationId);
+          return;
+        }
+      }
+    }
+
+    onPointerDown(event);
+  }, [addAnnotation, annotationPlacementActive, document, inspectPixelProvenanceAt, onPointerDown, pixelProvenancePlacementActive, viewport]);
   const horizontalRulerTicks = document && showRulers
     ? buildRulerTicks({
         documentLength: document.width,
@@ -6860,7 +7142,7 @@ export function CanvasView() {
     <section
       aria-describedby="canvas-guide-instructions"
       aria-label="Canvas workspace"
-      className={`relative min-h-0 flex-1 touch-none overflow-hidden bg-canvas ${cursorClass}`}
+      className={`relative min-h-0 flex-1 touch-none overflow-hidden bg-canvas ${annotationPlacementActive || pixelProvenancePlacementActive ? 'cursor-crosshair' : cursorClass}`}
       data-effect-comparison-active={comparisonActive ? 'true' : 'false'}
       data-effect-comparison-mode={comparisonMode}
       data-effect-comparison-split={compareEffectsSplit.toFixed(2)}
@@ -6869,6 +7151,7 @@ export function CanvasView() {
       data-effect-solo-active={effectSoloPreviewState ? 'true' : 'false'}
       data-effect-solo-layer={effectSoloPreviewState?.layerId}
       data-effect-solo-node={effectSoloPreviewState?.nodeId}
+      data-history-scrub-active={historyScrubPreview ? 'true' : 'false'}
       data-wand-preview-active={wandPreviewSelection?.bounds ? 'true' : 'false'}
       data-wand-preview-bounds={wandPreviewSelection?.bounds
         ? [wandPreviewSelection.bounds.x, wandPreviewSelection.bounds.y, wandPreviewSelection.bounds.w, wandPreviewSelection.bounds.h].join(',')
@@ -6902,7 +7185,7 @@ export function CanvasView() {
         void handleCanvasDrop(files, handlePromises);
       }}
       onPointerCancel={endPointer}
-      onPointerDown={onPointerDown}
+      onPointerDown={handleCanvasPointerDown}
       onPointerLeave={clearPointerCursor}
       onPointerMove={onPointerMove}
       onPointerUp={endPointer}
@@ -6931,6 +7214,9 @@ export function CanvasView() {
       <div aria-atomic="true" aria-live="polite" className="sr-only">
         {effectSoloAnnouncement}
       </div>
+      <div aria-atomic="true" aria-live="polite" className="sr-only">
+        {historyScrubPreview ? 'Previewing history state: ' + historyScrubPreview.label + '. Release or move focus away to restore the current canvas.' : ''}
+      </div>
       <canvas
         className="absolute inset-0 h-full w-full"
         data-effect-comparison-active={comparisonActive ? 'true' : 'false'}
@@ -6938,7 +7224,32 @@ export function CanvasView() {
         key={`webgl-canvas-${canvasGeneration.toString()}`}
         ref={canvasRef}
       />
+      {historyScrubPreview ? (
+        <img
+          alt=""
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 z-[4] h-full w-full object-contain bg-canvas/90 opacity-100 transition-opacity duration-150 ease-pro motion-reduce:transition-none"
+          data-history-scrub-preview="true"
+          src={historyScrubPreview.dataUrl}
+        />
+      ) : null}
       <canvas className="pointer-events-none absolute inset-0 z-[5] h-full w-full" data-testid="canvas-overlay" ref={overlayRef} />
+      {document && showAnnotations ? (
+        <AnnotationOverlay
+          annotations={document.annotations}
+          canvasSize={canvasSize}
+          onClose={() => setOpenAnnotationId(null)}
+          onDelete={(annotationId) => {
+            deleteAnnotation(annotationId);
+            setOpenAnnotationId((current) => current === annotationId ? null : current);
+          }}
+          onMove={moveAnnotation}
+          onOpen={setOpenAnnotationId}
+          onTextChange={updateAnnotationText}
+          openAnnotationId={openAnnotationId}
+          viewport={viewport}
+        />
+      ) : null}
       {inlineTextLayer?.text && inlineTextEdit && inlineTextScreenOrigin ? (
         <div
           className="absolute z-[26] min-w-[180px]"
@@ -7324,6 +7635,18 @@ export function CanvasView() {
       {hubOpen && cullRequest ? (
         <Suspense fallback={null}>
           <CullModeLazy />
+        </Suspense>
+      ) : null}
+      {pixelProvenanceResult ? (
+        <Suspense fallback={null}>
+          <PixelProvenanceInspectorLazy
+            onOpenChange={(open) => {
+              if (!open) {
+                setPixelProvenanceResult(null);
+              }
+            }}
+            result={pixelProvenanceResult}
+          />
         </Suspense>
       ) : null}
       {dragActive ? (

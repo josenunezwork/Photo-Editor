@@ -13,8 +13,8 @@ const request = { version: AGENT_RUN_PROTOCOL_VERSION, runId: 'run-1', turn: 1, 
 const turnResponse = (overrides: Record<string, unknown> = {}) => ({ version: AGENT_RUN_PROTOCOL_VERSION, runId: 'run-1', turn: 1, model: 'gemini', profile: AGENT_RUN_PROFILE, proposal: { kind: 'finish', outcomeCode: 'completed' }, actionId: 'action-1', actionDigest: hash, basedOnObservationDigest: 'b'.repeat(64), ...overrides });
 
 describe('agent run protocol', () => {
-  it('allows one initial preview plus fresh review for each permitted mutation', () => {
-    expect(MAX_AGENT_VISUAL_OBSERVATIONS).toBe(MAX_AGENT_MUTATIONS + 1);
+  it('pins the ADR 0025 visual-observation cost ceiling independently', () => {
+    expect(MAX_AGENT_VISUAL_OBSERVATIONS).toBe(24);
   });
   it('accepts a bounded round trip and fingerprints snapshots', async () => {
     const parsed = parseAgentTurnRequestV1(request); expect(parsed?.observation.localBinding?.documentId).toBe('local-doc-1');
@@ -23,8 +23,8 @@ describe('agent run protocol', () => {
     expect((await fingerprintAgentObservationV1(differentLocalId)).observationDigest).toBe(fingerprint.observationDigest);
     const proposal = parseAgentProposalV1({ kind: 'tool-call', tool: 'gimpshop.apply_recipe', args: { steps: [{ action: 'denoise', type: 'apply-photo-action' }] } }); expect(proposal && proposalConsumesMutationV1(proposal)).toBe(true);
   });
-  it('round-trips the ADR 0022 turn-16 wire shape', () => {
-    const raw = { ...request, turn: 16, budget: { maxTurns: 16, maxMutations: 8, maxVisualObservations: 9 } };
+  it('round-trips the ADR 0025 cost ceilings through the unchanged wire shape', () => {
+    const raw = { ...request, turn: 32, budget: { maxTurns: 32, maxMutations: 8, maxVisualObservations: 24 } };
     const parsed = parseAgentTurnRequestV1(raw);
     expect(parsed).not.toBeNull();
     expect(parseAgentTurnRequestV1(JSON.parse(JSON.stringify(parsed)))).toEqual(parsed);
@@ -302,11 +302,11 @@ describe('agent run protocol', () => {
     expect(agentJournalHasPostMutationVisualEvidenceV1([mutation, visual])).toBe(true);
     expect(agentJournalHasPostMutationVisualEvidenceV1([visual, mutation])).toBe(false);
   });
-  it('keeps flat defaults while raising only the ADR 0022 wire ceilings', () => {
-    expect(AGENT_RUN_DEFAULT_BUDGET_V1).toEqual({ maxTurns: 8, maxMutations: 4, maxVisualObservations: 5 });
-    expect(MAX_AGENT_TURNS).toBe(16);
+  it('keeps the ADR 0025 cost defaults distinct from authority ceilings', () => {
+    expect(AGENT_RUN_DEFAULT_BUDGET_V1).toEqual({ maxTurns: 20, maxMutations: 4, maxVisualObservations: 12 });
+    expect(MAX_AGENT_TURNS).toBe(32);
     expect(MAX_AGENT_MUTATIONS).toBe(8);
-    expect(MAX_AGENT_VISUAL_OBSERVATIONS).toBe(9);
+    expect(MAX_AGENT_VISUAL_OBSERVATIONS).toBe(24);
     expect(MAX_AGENT_INTENT_CHARS).toBe(280);
     expect(MAX_AGENT_EXPECTATION_BYTES).toBe(1024);
     expect(MAX_AGENT_OPERATOR_FEEDBACK_CHARS).toBe(500);

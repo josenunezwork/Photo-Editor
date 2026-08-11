@@ -14,6 +14,16 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+- **Pixel Provenance Inspector** — Use **View > Inspect Pixel Provenance…**, then click an image pixel to see the
+  GPU-rendered source, adjustment, style, mask, opacity, and backdrop-blend checkpoints that produced it. The
+  read-only inspector ranks contribution by perceptual ΔE, collapses adjacent imperceptible stages until expanded,
+  calls out the largest evaluated contributor, and labels values requiring a full-resolution spatial evaluation.
+
+- **Canvas annotations** — Add a review note at an image point from View or the command palette, then edit, drag,
+  keyboard-nudge, delete, or hide it without touching image pixels. Notes save in native `.gimpshop` projects and
+  stay anchored through pan and zoom, while exports, flattened images, snapshots, history thumbnails, and Agent Run
+  previews remain annotation-free.
+
 - **Agent Run now ships** — the bounded local automation workspace is available in the built app for the first time: no API key, no companion process, no account, and no network request. It runs the on-device planner, which proposes an ordered plan you approve once and can undo like any other edit. Its code is fetched only when you open Agent Run, not at install, and works offline after the first open. Connecting Google Gemini remains a developer-only path and is absent from the shipped build entirely.
 
 - **One-approval plan runs** — Plan Mode no longer requires the Review At Milestones dial or a session grant first: the plan review card itself, with its ordered operation-named steps, is the re-timing consent for exactly those steps. Approving a plan with preview sharing ticked now runs it to completion without further clicks — every step keeps its checkpoint, receipt, and Undo, the final Keep/Undo milestone review still follows, and departing from the approved order still drops the plan.

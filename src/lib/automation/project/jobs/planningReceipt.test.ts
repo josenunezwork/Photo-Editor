@@ -49,9 +49,9 @@ function plan(
       planningActivity: {
         kind: "planning-activity-v1",
         thinkingLevel: "minimal",
-        maxRounds: 2,
+        maxRounds: 3,
         observedRound: 2,
-        maxOutputTokens: 1024,
+        maxOutputTokens: 2048,
         finalStage: "plan-validated",
       },
       ...overrides,
@@ -75,9 +75,9 @@ describe("planning receipt export", () => {
       },
       activity: {
         thinkingLevel: "minimal",
-        maxRounds: 2,
+        maxRounds: 3,
         observedRound: 2,
-        maxOutputTokens: 1024,
+        maxOutputTokens: 2048,
         finalStage: "plan-validated",
       },
       semantics: {
@@ -95,7 +95,7 @@ describe("planning receipt export", () => {
     });
     const serialized = serializeAutomationPlanningReceipt(receipt!);
     expect(serialized).toBe(
-      '{"schemaVersion":1,"kind":"gimpshop-planning-receipt","verification":"unverified-reported-planner","source":"local-companion","planner":{"providerLabel":"Gemini","modelLabel":"gemini-3.5-flash-lite","plannerRole":"fast","intentMode":"describe-goal"},"activity":{"thinkingLevel":"minimal","maxRounds":2,"observedRound":2,"maxOutputTokens":1024,"finalStage":"plan-validated"},"semantics":{"actualUsage":"unavailable","notRecordedOrRetained":["raw-provider-output","hidden-reasoning","provider-response-ids","image-data","goal","tool-arguments","credentials"]}}',
+      '{"schemaVersion":1,"kind":"gimpshop-planning-receipt","verification":"unverified-reported-planner","source":"local-companion","planner":{"providerLabel":"Gemini","modelLabel":"gemini-3.5-flash-lite","plannerRole":"fast","intentMode":"describe-goal"},"activity":{"thinkingLevel":"minimal","maxRounds":3,"observedRound":2,"maxOutputTokens":2048,"finalStage":"plan-validated"},"semantics":{"actualUsage":"unavailable","notRecordedOrRetained":["raw-provider-output","hidden-reasoning","provider-response-ids","image-data","goal","tool-arguments","credentials"]}}',
     );
   });
 
@@ -174,7 +174,7 @@ describe("planning receipt export", () => {
     if (malformed.plannerProvenance?.planningActivity) {
       malformed.plannerProvenance.planningActivity = {
         ...malformed.plannerProvenance.planningActivity,
-        observedRound: 3,
+        observedRound: 4,
       };
     }
     expect(buildAutomationPlanningReceipt({ plan: malformed })).toBeNull();

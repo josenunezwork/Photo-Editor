@@ -193,6 +193,8 @@ export function PanelDock() {
   const experienceMode = useEditorStore((state) => state.experienceMode);
   const document = useEditorStore((state) => state.document);
   const history = useEditorStore((state) => state.history);
+  const historyThumbnailCache = useEditorStore((state) => state.historyThumbnailCache);
+  useEditorStore((state) => state.historyThumbnailVersion);
   const canvasSize = useEditorStore((state) => state.canvasSize);
   const viewport = useEditorStore((state) => state.viewport);
   const savedColors = useEditorStore((state) => state.savedColors);
@@ -230,7 +232,7 @@ export function PanelDock() {
     ? document.layers.length - visibleLayerCount
     : 0;
   const historyMemoryPercentLabel =
-    historyMemoryUsageMeta(history).percentLabel;
+    historyMemoryUsageMeta(history, historyThumbnailCache.memoryBytes).percentLabel;
   const navigatorCoverageLabel = document
     ? navigatorViewSummary(
         document.width,

@@ -22,14 +22,14 @@ describe('provider model selection', () => {
 
   it('keeps explicit fast and reasoning planning budgets with no automatic escalation route', () => {
     expect(resolveGeminiPlanningProfile('fast')).toMatchObject({
-      maxOutputTokens: 1024,
-      maxRounds: 2,
+      maxOutputTokens: 2048,
+      maxRounds: 3,
       model: 'gemini-3.5-flash-lite',
       thinkingLevel: 'minimal',
     });
     expect(resolveGeminiPlanningProfile('reasoning')).toMatchObject({
-      maxOutputTokens: 4096,
-      maxRounds: 3,
+      maxOutputTokens: 8192,
+      maxRounds: 6,
       model: 'gemini-3.6-flash',
       thinkingLevel: 'medium',
     });

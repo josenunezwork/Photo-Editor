@@ -17,7 +17,7 @@ describe("agent authority profile boundary", () => {
     expect(parseAgentAuthorityProfile({ version: "agent-authority-profile-v1", id: "toString" })).toBeNull();
     const profile = parseAgentAuthorityProfile(wire)!;
     expect(profile).toBe(AGENT_AUTHORITY_PROFILES["interactive-s"]);
-    expect(profile.id).toBe("interactive-s"); if (profile.id === "interactive-s") expect(profile.maxTurns).toBe(8); expect(Object.isFrozen(profile)).toBe(true); expect(Object.isFrozen(AGENT_AUTHORITY_PROFILES)).toBe(true);
+    expect(profile.id).toBe("interactive-s"); if (profile.id === "interactive-s") expect(profile.maxTurns).toBe(20); expect(Object.isFrozen(profile)).toBe(true); expect(Object.isFrozen(AGENT_AUTHORITY_PROFILES)).toBe(true);
   });
   it("uses own descriptor values rather than a proxy get trap", () => {
     const hostile = new Proxy(wire, { get: () => { throw new Error("parser must not read properties"); } });

@@ -1,0 +1,228 @@
+import { useRef, type PointerEvent } from 'react';
+
+import { MessageSquare, Trash2, X } from 'lucide-react';
+
+import type { Annotation } from '@/model/Annotation';
+import type { Viewport } from '@/model/EditorValueTypes';
+
+export interface AnnotationScreenPoint {
+  x: number;
+  y: number;
+}
+
+/**
+ * Projects a document-space note into the canvas viewport. Returning null for
+ * an offscreen anchor prevents a detached, floating pin while the document is
+ * panned beneath it.
+ */
+export function annotationScreenPoint(
+  annotation: Pick<Annotation, 'x' | 'y'>,
+  viewport: Viewport,
+  canvasSize: { width: number; height: number },
+): AnnotationScreenPoint | null {
+  const x = viewport.panX + annotation.x * viewport.zoom;
+  const y = viewport.panY + annotation.y * viewport.zoom;
+
+  if (
+    !Number.isFinite(x)
+    || !Number.isFinite(y)
+    || x < 0
+    || y < 0
+    || x > canvasSize.width
+    || y > canvasSize.height
+  ) {
+    return null;
+  }
+
+  return { x, y };
+}
+
+export function annotationAccessibleLabel(annotation: Annotation): string {
+  const text = annotation.text.trim() || 'Empty note';
+  return `Annotation: ${text}. Press Enter to edit, arrow keys to move, or Delete to remove.`;
+}
+
+interface AnnotationOverlayProps {
+  annotations: readonly Annotation[];
+  canvasSize: { width: number; height: number };
+  openAnnotationId: string | null;
+  onClose: () => void;
+  onDelete: (annotationId: string) => void;
+  onMove: (annotationId: string, x: number, y: number) => void;
+  onOpen: (annotationId: string) => void;
+  onTextChange: (annotationId: string, text: string) => void;
+  viewport: Viewport;
+}
+
+interface DragSession {
+  annotation: Annotation;
+  clientX: number;
+  clientY: number;
+  pointerId: number;
+}
+
+/**
+ * A DOM-only canvas overlay. Its pins deliberately receive pointer events but
+ * the wrapper does not, so empty canvas area continues to drive painting and
+ * selection tools.
+ */
+export function AnnotationOverlay({
+  annotations,
+  canvasSize,
+  openAnnotationId,
+  onClose,
+  onDelete,
+  onMove,
+  onOpen,
+  onTextChange,
+  viewport,
+}: AnnotationOverlayProps) {
+  const dragRef = useRef<DragSession | null>(null);
+
+  const beginDrag = (event: PointerEvent<HTMLButtonElement>, annotation: Annotation) => {
+    event.stopPropagation();
+    event.currentTarget.focus();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    dragRef.current = { annotation, clientX: event.clientX, clientY: event.clientY, pointerId: event.pointerId };
+  };
+
+  const moveDrag = (event: PointerEvent<HTMLButtonElement>) => {
+    const drag = dragRef.current;
+
+    if (!drag || drag.pointerId !== event.pointerId || !event.currentTarget.hasPointerCapture(event.pointerId)) {
+      return;
+    }
+
+    event.stopPropagation();
+    onMove(
+      drag.annotation.id,
+      drag.annotation.x + (event.clientX - drag.clientX) / viewport.zoom,
+      drag.annotation.y + (event.clientY - drag.clientY) / viewport.zoom,
+    );
+  };
+
+  const endDrag = (event: PointerEvent<HTMLButtonElement>) => {
+    if (dragRef.current?.pointerId !== event.pointerId) {
+      return;
+    }
+
+    event.stopPropagation();
+    dragRef.current = null;
+
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+  };
+
+  return (
+    <div className="pointer-events-none absolute inset-0 z-[9]" data-canvas-annotations="true">
+      {annotations.map((annotation) => {
+        const point = annotationScreenPoint(annotation, viewport, canvasSize);
+
+        if (!point) {
+          return null;
+        }
+
+        const open = annotation.id === openAnnotationId;
+
+        return (
+          <div
+            className="pointer-events-auto absolute"
+            data-canvas-annotation-id={annotation.id}
+            key={annotation.id}
+            style={{ left: point.x, top: point.y }}
+          >
+            <button
+              aria-expanded={open}
+              aria-label={annotationAccessibleLabel(annotation)}
+              className="focus-ring flex min-h-11 min-w-11 -translate-x-1/2 -translate-y-1/2 touch-none items-center justify-center rounded-full border border-accent-muted bg-panel-raised text-accent-hover shadow-sm shadow-black/20 transition-[background-color,border-color,box-shadow] duration-150 ease-pro hover:border-accent hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent-hover"
+              onClick={(event) => {
+                event.stopPropagation();
+                onOpen(annotation.id);
+              }}
+              onKeyDown={(event) => {
+                const step = event.shiftKey ? 10 : 1;
+                const deltas: Record<string, readonly [number, number]> = {
+                  ArrowDown: [0, step],
+                  ArrowLeft: [-step, 0],
+                  ArrowRight: [step, 0],
+                  ArrowUp: [0, -step],
+                };
+                const delta = deltas[event.key];
+
+                if (delta) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  onMove(annotation.id, annotation.x + delta[0], annotation.y + delta[1]);
+                } else if (event.key === 'Delete' || event.key === 'Backspace') {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  onDelete(annotation.id);
+                } else if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  onOpen(annotation.id);
+                } else if (event.key === 'Escape') {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  onClose();
+                }
+              }}
+              onPointerCancel={endDrag}
+              onPointerDown={(event) => beginDrag(event, annotation)}
+              onPointerMove={moveDrag}
+              onPointerUp={endDrag}
+              title={annotationAccessibleLabel(annotation)}
+              type="button"
+            >
+              <MessageSquare aria-hidden="true" className="h-4 w-4" />
+            </button>
+            {open ? (
+              <div
+                className="absolute left-1/2 top-6 w-64 -translate-x-1/2 rounded border border-accent-muted bg-panel p-2 shadow-xl shadow-black/30 transition-[opacity,transform] duration-150 ease-pro motion-reduce:transition-none"
+                onPointerDown={(event) => event.stopPropagation()}
+              >
+                <div className="mb-1 flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-medium text-primary">Annotation</span>
+                  <button
+                    aria-label="Close annotation editor"
+                    className="focus-ring flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-hover hover:text-primary"
+                    onClick={onClose}
+                    type="button"
+                  >
+                    <X aria-hidden="true" className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                <textarea
+                  aria-label="Annotation text"
+                  autoFocus
+                  className="focus-ring block min-h-20 w-full resize-y rounded border border-border bg-input px-2 py-1.5 text-[12px] text-primary placeholder:text-muted"
+                  onChange={(event) => onTextChange(annotation.id, event.currentTarget.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Escape') {
+                      event.preventDefault();
+                      onClose();
+                    }
+                  }}
+                  placeholder="Add a note for review"
+                  value={annotation.text}
+                />
+                <div className="mt-1.5 flex justify-end">
+                  <button
+                    aria-label="Delete annotation"
+                    className="focus-ring inline-flex min-h-8 items-center gap-1 rounded px-1.5 text-[11px] text-danger hover:bg-danger/10"
+                    onClick={() => onDelete(annotation.id)}
+                    type="button"
+                  >
+                    <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
+                    Delete
+                  </button>
+                </div>
+              </div>
+            ) : null}
+          </div>
+        );
+      })}
+    </div>
+  );
+}

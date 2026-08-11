@@ -756,12 +756,8 @@ describe('agent provider turn v1 — ADR 0013 plan declaration', () => {
     expect(schema).toContain('expectation');
   });
 
-  it('sends identical instruction bytes whenever the declaration is absent', () => {
-    expect(agentProviderSystemInstructionsV1(false)).toBe(AGENT_PROVIDER_SYSTEM_INSTRUCTIONS);
-    const withPlan = agentProviderSystemInstructionsV1(true);
-    expect(withPlan.startsWith(AGENT_PROVIDER_SYSTEM_INSTRUCTIONS)).toBe(true);
-    expect(withPlan).toContain('propose_plan');
-    expect(withPlan.length).toBeGreaterThan(AGENT_PROVIDER_SYSTEM_INSTRUCTIONS.length);
+  it('keeps the system instruction cacheable while plan teaching moves to the user request', () => {
+    expect(agentProviderSystemInstructionsV1()).toBe(AGENT_PROVIDER_SYSTEM_INSTRUCTIONS);
   });
 
   // The operator's Plan Mode gesture is the FIRST conjunct of eligibility, so
@@ -811,7 +807,7 @@ describe('agent provider turn v1 — ADR 0013 plan declaration', () => {
     }
   });
 
-  it('declares exactly the plan function and its instructions on turn one of an armed run', async () => {
+  it('declares exactly the plan function and teaches it in the first user request', async () => {
     const seen: OpenAiResponsesRequest[] = [];
     await run(call('gimpshop_get_status'), {
       planArmed: true,
@@ -821,8 +817,35 @@ describe('agent provider turn v1 — ADR 0013 plan declaration', () => {
     // Appended into spare capacity only: the un-armed selection is a
     // byte-identical prefix, and exactly one declaration joins it.
     expect(seen[0]?.tools).toEqual([...baseline, agentProviderTurnPlanToolDefinitionV1()]);
-    expect(seen[0]?.instructions).toBe(agentProviderSystemInstructionsV1(true));
-    expect(String(seen[0]?.instructions ?? '')).toContain('propose_plan');
+    expect(seen[0]?.instructions).toBe(agentProviderSystemInstructionsV1());
+    expect(JSON.stringify(seen[0]?.input ?? '')).toContain('propose_plan');
+  });
+
+  it('keeps Gemini-compatible systemInstruction bytes identical across successive turns while preserving turn data', async () => {
+    const cases = [
+      { planArmed: true, request },
+      { planArmed: false, request: { ...request, turn: 2, journal: [journalEntry] } },
+      { planArmed: false, request: { ...request, goal: 'Reduce the highlights safely.', turn: 3, journal: [journalEntry] } },
+    ] as const;
+    const seen: OpenAiResponsesRequest[] = [];
+    for (const testCase of cases) {
+      await run(call('gimpshop_get_status'), {
+        planArmed: testCase.planArmed,
+        request: testCase.request,
+        responder: async (providerRequest) => {
+          seen.push(structuredClone(providerRequest));
+          return call('gimpshop_get_status');
+        },
+      });
+    }
+    expect(seen.map((providerRequest) => providerRequest.instructions)).toEqual([
+      AGENT_PROVIDER_SYSTEM_INSTRUCTIONS,
+      AGENT_PROVIDER_SYSTEM_INSTRUCTIONS,
+      AGENT_PROVIDER_SYSTEM_INSTRUCTIONS,
+    ]);
+    expect(JSON.stringify(seen[0]?.input ?? '')).toContain('propose_plan');
+    expect(JSON.stringify(seen[1]?.input ?? '')).toContain('\\"turn\\":2');
+    expect(JSON.stringify(seen[2]?.input ?? '')).toContain('Reduce the highlights safely.');
   });
 
   it('declares nothing after turn one, even while Plan Mode stays armed', async () => {
