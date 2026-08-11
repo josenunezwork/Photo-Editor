@@ -78,7 +78,14 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     (async () => {
       const cache = await caches.open(CACHE_VERSION);
-      const cached = await cache.match(request);
+      // ignoreVary: precache entries are stored from requests this worker
+      // issues, which carry no Origin header, while the page's module-script
+      // and stylesheet requests do. On any host that answers assets with
+      // `Vary: Origin` (vite preview does; some CDNs do), strict vary-matching
+      // rejects every precached entry and offline degrades to a blank page —
+      // reproduced end-to-end at IMP24 integration. Hashed static assets never
+      // vary by request header, so ignoring Vary cannot serve a wrong variant.
+      const cached = await cache.match(request, { ignoreVary: true });
 
       const network = fetch(request)
         .then((response) => {

@@ -2,10 +2,14 @@ import {
   AutomationMemoryDatabase,
   type ProcedureSkillVersionV1,
 } from "@/lib/automation/project/memory";
-import {
-  instantiateProcedureSkillV1,
-  type ProcedureSkillParameterAssignmentV1,
-} from "@/lib/automation/project/memory/procedureSkillInstantiation";
+// IMP24: type-only at module scope, loaded on use. Instantiating a saved
+// procedure skill happens only when a person actually redeems one — never on
+// this module's eager, install-precached render path — and its transitive
+// admission-policy graph (agentProcedureWorkspacePolicy{,V2,V3},
+// agentProcedureVersionedWorkspacePolicy, agentProcedureExecutionPolicyV3,
+// agentPhotoAction) is ~4.5 kB gzip that every visitor would otherwise
+// install. See ADR 0024.
+import type { ProcedureSkillParameterAssignmentV1 } from "@/lib/automation/project/memory/procedureSkillInstantiation";
 
 /**
  * The DOM only carries this opaque process-local id. Source JSON, review
@@ -134,6 +138,9 @@ export async function consumeProcedureSkillHandoffV1(
   if (!skill) return Object.freeze({ status: "rejected", code: "missing-skill" });
   if (skill.artifactDigest !== record.draft.artifactDigest)
     return Object.freeze({ status: "rejected", code: "stale-skill" });
+  const { instantiateProcedureSkillV1 } = await import(
+    "@/lib/automation/project/memory/procedureSkillInstantiation"
+  );
   const instantiated = await instantiateProcedureSkillV1(
     skill,
     record.draft.assignments,

@@ -111,7 +111,7 @@ import { projectAutomationSubmission, validateProjectAutomationPlan } from '@/ui
 import { AutomationMutationExecutor } from '@/ui/automation/automationMutationExecutor';
 import { TooltipIconButton } from '@/ui/primitives';
 
-const AgentRunWorkspace = __LOCAL_AGENT_RUNS__
+const AgentRunWorkspace = __AGENT_RUNS__
   ? lazy(async () => ({ default: (await import('@/ui/automation/AgentRunWorkspace')).AgentRunWorkspace }))
   : null;
 

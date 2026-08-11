@@ -33,7 +33,7 @@ describe('AutomationPanel execution availability', () => {
 
   it('places Agent Run at the operator-facing panel surface before saved reports', () => {
     expect(source).toContain("await import('@/ui/automation/AgentRunWorkspace')");
-    expect(source).toContain('const AgentRunWorkspace = __LOCAL_AGENT_RUNS__');
+    expect(source).toContain('const AgentRunWorkspace = __AGENT_RUNS__');
     const agentRun = source.indexOf('<AgentRunWorkspace executionAvailable={automationExecution.available} />');
     const recipe = source.indexOf('id="automation-recipe-select"');
     const latestReport = source.indexOf('{latestReport ? <AutomationLatestReport');

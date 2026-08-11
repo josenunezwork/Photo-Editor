@@ -1,5 +1,8 @@
 import {
   type KeyboardEvent,
+  type ReactNode,
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -7,13 +10,18 @@ import {
   useState,
 } from "react";
 
+/** Supplied by the IMP24 build flag split (lane A). */
+declare const __LOCAL_AI_COMPANION__: boolean;
+
+// Vite replaces the symbol in artifacts. Vitest does not apply Vite defines,
+// so its existing dev-workspace fixtures retain the companion presentation.
+const localAiCompanionEnabled =
+  typeof __LOCAL_AI_COMPANION__ === "undefined" || __LOCAL_AI_COMPANION__;
+
 import { Pause, Play, Square } from "lucide-react";
 
-import {
-  LOCAL_AGENT_COMPANION_MODEL,
-  getAgentCompanionStatus,
-  requestAgentCompanionTurn,
-  type AgentCompanionStreamEvent,
+import type {
+  AgentCompanionStreamEvent,
 } from "@/lib/automation/provider/agentCompanion";
 import {
   buildAgentDocumentGraphV1,
@@ -99,6 +107,7 @@ import {
   type AgentReadResultV1,
   type AgentCheckpointDiffReceiptV1,
   type AgentProposalV1,
+  type AgentTurnResponseV1,
   type AgentTurnStreamStageV1,
 } from "@/lib/automation/agent/agentRunProtocol";
 import {
@@ -141,12 +150,7 @@ import {
   type AgentSelectRectAdvisoryBindingV2,
   type AgentSelectRectAdvisoryLiveContextV2,
 } from "./agentSelectRectAdvisoryBinding";
-import {
-  AgentCapabilityBrowser,
-  type AgentCapabilityBrowserSelectionV1,
-} from "./AgentCapabilityBrowser";
-import { AgentOperationPolicyEditor } from "./AgentOperationPolicyEditor";
-import { AgentConversationThread } from "./AgentConversationThread";
+import type { AgentCapabilityBrowserSelectionV1 } from "./AgentCapabilityBrowser";
 import {
   AGENT_CONVERSATION_VERSION,
   type AgentConversationInputV1,
@@ -157,7 +161,6 @@ import {
   type AgentCapabilityStarterSelectionV1,
 } from "@/lib/automation/agent/agentCapabilityStarters";
 import { AGENT_CAPABILITY_CATALOG_SUMMARY_V1 } from "@/lib/automation/agent/agentCapabilityCatalog";
-import { AgentOutputWorkspace } from "./AgentOutputWorkspace";
 import type { AgentOutputCoordinatorRuntime } from "@/app/agentOutputCoordinator";
 import { AgentExportRequestCard } from "./runWorkspace/AgentExportRequestCard";
 import type { AgentExportRequestV1 } from "@/lib/automation/agent/agentExportRequest";
@@ -204,11 +207,6 @@ import {
 } from "@/app/agentRunDocumentWitness";
 import { automationTransientBranchActive } from "@/ui/canvas/transientDocumentLifecycle";
 import type { ReviewedProcedureExecutionLease } from "./ReviewedProcedureWorkspace";
-import { DeferredMilestoneReview } from "./runWorkspace/DeferredMilestoneReview";
-import {
-  ProposalPreviewControls,
-  StrengthVariantSheet,
-} from "./runWorkspace/ProposalPreviewControls";
 import { RunHistoryDisclosure } from "./runWorkspace/RunHistoryDisclosure";
 import { RunReceiptTail } from "./runWorkspace/RunReceiptTail";
 import {
@@ -267,6 +265,10 @@ import type {
 } from "./runWorkspace/types";
 // IMP15 lane D
 import { AgentRunBudgetHud } from "./runWorkspace/AgentRunBudgetHud";
+// The model id lives only in the provider registry; spelling it here would
+// break the single-source invariant (scripts/gemini-model-literal.test.ts).
+// The import folds away with the __LOCAL_AI_COMPANION__ branch in a build.
+import { GEMINI_AGENT_RUN_MODEL } from "@/lib/automation/provider/providerDefaults";
 // IMP15 lane E — provider-free local planner: run source + turn-source dispatch.
 import {
   AGENT_LOCAL_PLANNER_VERSION,
@@ -276,6 +278,10 @@ import {
   type AgentRunSourceV1,
 } from "@/lib/automation/agent/agentLocalPlanner";
 import { AgentRunSourceSelector } from "./runWorkspace/AgentRunSourceSelector";
+import {
+  KEYLESS_LOCAL_PLANNER_INTENTS_SOURCE_V1,
+  KEYLESS_LOCAL_PLANNER_STARTERS_V1,
+} from "./runWorkspace/keylessLocalPlannerPresentation";
 // IMP15 lane G
 import {
   GoalComposer,
@@ -306,15 +312,9 @@ import {
   type RunRollbackWitnessedContext,
   type RunRollbackWorkspaceContext,
 } from "./runWorkspace/runRollback";
-import {
-  RunRollbackControl,
-  type AvailableRunRollbackPlan,
-} from "./runWorkspace/RunRollbackControl";
+import type { AvailableRunRollbackPlan } from "./runWorkspace/RunRollbackControl";
 // IMP18 lane D — step-level rewind.
-import {
-  RunCheckpointList,
-  type RunCheckpointOfferV1,
-} from "./runWorkspace/RunCheckpointList";
+import type { RunCheckpointOfferV1 } from "./runWorkspace/RunCheckpointList";
 import {
   agentRunRewindPageSessionIdV1,
   buildAgentRunRewindLedgerV1,
@@ -328,11 +328,80 @@ import {
   recordAcceptedAgentMutationV1,
   type AgentAcceptedMutationLedgerV1,
 } from "@/lib/automation/agent/agentRunProcedureRecorder";
-import { SaveRunAsProcedure } from "./runWorkspace/SaveRunAsProcedure";
 // IMP15 lane H
-import { AgentRunShortcutsDialog } from "./runWorkspace/AgentRunShortcutsDialog";
 import { RunNarrationLiveRegion } from "./runWorkspace/RunNarrationLiveRegion";
 import { useAgentRunKeyboard } from "./runWorkspace/useAgentRunKeyboard";
+
+/**
+ * The browser may only import the route-bearing companion client in an
+ * explicitly enabled dev server. This branch is compile-time-folded from
+ * production builds, leaving the shipped local planner with no provider path.
+ */
+const loadAgentCompanion = __LOCAL_AI_COMPANION__
+  ? () => import("@/lib/automation/provider/agentCompanion")
+  : null;
+const agentRunCompanionReceiptModel = __LOCAL_AI_COMPANION__
+  ? GEMINI_AGENT_RUN_MODEL
+  : AGENT_LOCAL_PLANNER_VERSION;
+
+/**
+ * These settings dialogs only become reachable after their explicit buttons
+ * are pressed. Keeping their renderers out of the initial run workspace makes
+ * the first Agent Run open lighter without changing their authority or flow.
+ */
+const AgentCapabilityBrowser = lazy(async () => ({
+  default: (await import("./AgentCapabilityBrowser")).AgentCapabilityBrowser,
+}));
+
+const AgentOperationPolicyEditor = lazy(async () => ({
+  default: (await import("./AgentOperationPolicyEditor")).AgentOperationPolicyEditor,
+}));
+
+const AgentConversationThread = lazy(async () => ({
+  default: (await import("./AgentConversationThread")).AgentConversationThread,
+}));
+const AgentOutputWorkspace = lazy(async () => ({
+  default: (await import("./AgentOutputWorkspace")).AgentOutputWorkspace,
+}));
+const DeferredMilestoneReview = lazy(async () => ({
+  default: (await import("./runWorkspace/DeferredMilestoneReview")).DeferredMilestoneReview,
+}));
+const ProposalPreviewControls = lazy(async () => ({
+  default: (await import("./runWorkspace/ProposalPreviewControls")).ProposalPreviewControls,
+}));
+const StrengthVariantSheet = lazy(async () => ({
+  default: (await import("./runWorkspace/ProposalPreviewControls")).StrengthVariantSheet,
+}));
+const RunRollbackControl = lazy(async () => ({
+  default: (await import("./runWorkspace/RunRollbackControl")).RunRollbackControl,
+}));
+const RunCheckpointList = lazy(async () => ({
+  default: (await import("./runWorkspace/RunCheckpointList")).RunCheckpointList,
+}));
+const SaveRunAsProcedure = lazy(async () => ({
+  default: (await import("./runWorkspace/SaveRunAsProcedure")).SaveRunAsProcedure,
+}));
+const AgentRunShortcutsDialog = lazy(async () => ({
+  default: (await import("./runWorkspace/AgentRunShortcutsDialog")).AgentRunShortcutsDialog,
+}));
+
+function AgentRunDeferredSurface({
+  children,
+}: {
+  readonly children: ReactNode;
+}) {
+  return (
+    <Suspense
+      fallback={
+        <p className="mt-2 text-[11px] text-muted" role="status">
+          Loading Agent Run controls…
+        </p>
+      }
+    >
+      {children}
+    </Suspense>
+  );
+}
 
 /**
  * The read/append surface the workspace needs from the run-history ledger.
@@ -415,19 +484,21 @@ export function AgentRunWorkspace({
   // planner; the source is locked per run and never switches mid-run.
   const [runSourceChoice, setRunSourceChoice] =
     useState<AgentRunSourceChoiceV1>("auto");
-  const [runSourceLive, setRunSourceLive] =
-    useState<AgentRunSourceV1>("gemini");
+  const [runSourceLive, setRunSourceLive] = useState<AgentRunSourceV1>(
+    localAiCompanionEnabled ? "gemini" : "local-planner",
+  );
   const [localPlannerIntent, setLocalPlannerIntent] = useState<string | null>(
     null,
   );
   const [localPlannerNotice, setLocalPlannerNotice] = useState<string | null>(
     null,
   );
-  const runSourceRef = useRef<AgentRunSourceV1>("gemini");
-  const effectiveRunSource = resolveAgentRunSourceV1(
-    runSourceChoice,
-    companionState === "ready",
+  const runSourceRef = useRef<AgentRunSourceV1>(
+    localAiCompanionEnabled ? "gemini" : "local-planner",
   );
+  const effectiveRunSource: AgentRunSourceV1 = localAiCompanionEnabled
+    ? resolveAgentRunSourceV1(runSourceChoice, companionState === "ready")
+    : "local-planner";
   const runSourceInvalidationRef = useRef(effectiveRunSource);
   const [authorityProfile, setAuthorityProfile] =
     useState<AgentAuthorityProfileId>("interactive-s");
@@ -870,10 +941,16 @@ export function AgentRunWorkspace({
   );
 
   const checkCompanion = useCallback(async () => {
+    if (loadAgentCompanion === null) {
+      setCompanionState("unavailable");
+      setStatusCode("companion-unavailable");
+      return;
+    }
     setCompanionState("checking");
     setStatusCode("checking-companion");
     try {
-      const status = await getAgentCompanionStatus();
+      const companion = await loadAgentCompanion();
+      const status = await companion.getAgentCompanionStatus();
       if (!mountedRef.current) return;
       if (!status.ready) {
         if (status.reason === "incompatible") {
@@ -897,7 +974,8 @@ export function AgentRunWorkspace({
 
   useEffect(() => {
     mountedRef.current = true;
-    void checkCompanion();
+    if (localAiCompanionEnabled) void checkCompanion();
+    else setCompanionState("unavailable");
     return () => {
       mountedRef.current = false;
     };
@@ -2616,7 +2694,7 @@ export function AgentRunWorkspace({
           throw new Error("agent-preview-authority-lost");
         }
         runPhase = "provider-turn";
-        let response: Awaited<ReturnType<typeof requestAgentCompanionTurn>>;
+        let response: AgentTurnResponseV1;
         // IMP15 lane E — turn-source dispatch. The deterministic local
         // planner plays the provider's role from the same local facts; every
         // downstream step (validation, review, preview, execution,
@@ -2665,12 +2743,16 @@ export function AgentRunWorkspace({
           setLocalPlannerIntent(planned.localIntent);
           response = planned.envelope;
         } else {
+          const loadCompanion = loadAgentCompanion;
+          if (loadCompanion === null)
+            throw new Error("local-ai-companion-disabled");
+          const companion = await loadCompanion();
           lastProviderDispatchStartedAtRef.current = Date.now();
           // Telemetry observes only that a provider request is in flight and
           // how long it took; it never sees request or response content.
           telemetryRef.current?.providerRequestStarted();
           try {
-            response = await requestAgentCompanionTurn(parsedOutgoingRequest, {
+            response = await companion.requestAgentCompanionTurn(parsedOutgoingRequest, {
               signal: controller.signal,
               // ADR 0013 Plan Mode arming. The operator's toggle is the only
               // thing that can set this, it rides a local header rather than
@@ -4002,7 +4084,7 @@ export function AgentRunWorkspace({
         model:
           runSourceLive === "local-planner"
             ? AGENT_LOCAL_PLANNER_VERSION
-            : LOCAL_AGENT_COMPANION_MODEL,
+            : agentRunCompanionReceiptModel,
         profile: AGENT_RUN_PROFILE,
         budget: activeRunBudgetRef.current,
         counts: { turns, mutations, visualObservations: visuals },
@@ -5047,7 +5129,7 @@ export function AgentRunWorkspace({
         model:
           runSourceLive === "local-planner"
             ? AGENT_LOCAL_PLANNER_VERSION
-            : LOCAL_AGENT_COMPANION_MODEL,
+            : agentRunCompanionReceiptModel,
         profile: AGENT_RUN_PROFILE,
         budget: activeRunBudgetRef.current,
         counts: { turns, mutations, visualObservations: visuals },
@@ -5215,6 +5297,7 @@ export function AgentRunWorkspace({
       operationPolicySummary={operationPolicySummary}
       recheckDisabled={Boolean(controllerRef.current)}
       runId={runIdRef.current ?? undefined}
+      showCompanion={localAiCompanionEnabled}
       spatialGoal={spatialGoal}
       turns={turns}
       visuals={visuals}
@@ -5601,7 +5684,9 @@ export function AgentRunWorkspace({
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1">
           <button
-            aria-label={`Explore ${AGENT_CAPABILITY_CATALOG_SUMMARY_V1.total} Capabilities: ${AGENT_CAPABILITY_CATALOG_SUMMARY_V1.agentRun} ready in Agent Run and ${AGENT_CAPABILITY_STARTERS_V1.length} guided starters`}
+            aria-label={localAiCompanionEnabled
+              ? `Explore ${AGENT_CAPABILITY_CATALOG_SUMMARY_V1.total} Capabilities: ${AGENT_CAPABILITY_CATALOG_SUMMARY_V1.agentRun} ready in Agent Run and ${AGENT_CAPABILITY_STARTERS_V1.length} guided starters`
+              : `Explore Local Planner: ${KEYLESS_LOCAL_PLANNER_INTENTS_SOURCE_V1.length} supported bounded edits and ${KEYLESS_LOCAL_PLANNER_STARTERS_V1.length} starters`}
             aria-haspopup="dialog"
             aria-expanded={capabilityBrowserOpen}
             className="focus-ring min-h-11 rounded border border-border bg-panel px-2 py-1 text-left text-[11px] leading-4 text-primary hover:bg-hover"
@@ -5610,11 +5695,14 @@ export function AgentRunWorkspace({
             type="button"
           >
             <span className="block font-medium">
-              Explore {AGENT_CAPABILITY_CATALOG_SUMMARY_V1.total} Capabilities
+              {localAiCompanionEnabled
+                ? `Explore ${AGENT_CAPABILITY_CATALOG_SUMMARY_V1.total} Capabilities`
+                : "Explore Local Planner"}
             </span>
             <span className="block text-[10px] text-muted">
-              {AGENT_CAPABILITY_CATALOG_SUMMARY_V1.agentRun} ready ·{" "}
-              {AGENT_CAPABILITY_STARTERS_V1.length} guided starters
+              {localAiCompanionEnabled
+                ? `${AGENT_CAPABILITY_CATALOG_SUMMARY_V1.agentRun} ready · ${AGENT_CAPABILITY_STARTERS_V1.length} guided starters`
+                : `${KEYLESS_LOCAL_PLANNER_STARTERS_V1.length} bounded edits · on-device`}
             </span>
           </button>
           <button
@@ -5634,7 +5722,7 @@ export function AgentRunWorkspace({
                   : `${operationPolicySummary.tightenedCount} of ${operationPolicySummary.totalCount} tightened`}
             </span>
           </button>
-          <span
+          {localAiCompanionEnabled ? <span
             aria-label={
               companionState === "ready"
                 ? "Gemini companion connected"
@@ -5668,7 +5756,14 @@ export function AgentRunWorkspace({
               : companionState === "checking"
                 ? "Checking…"
                 : "Gemini Offline"}
-          </span>
+          </span> : <span
+            aria-label="Local planner runs on this device"
+            className="inline-flex items-center gap-1 text-[10px] text-emerald-300"
+            role="status"
+          >
+            <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+            On-device
+          </span>}
         </div>
       </div>
       <ReviewedProcedureRecoveryNotice
@@ -5755,7 +5850,7 @@ export function AgentRunWorkspace({
           id="agent-run-gemini-workspace"
           role="tabpanel"
         >
-          <AgentCapabilityBrowser
+          {capabilityBrowserOpen ? <AgentRunDeferredSurface><AgentCapabilityBrowser
             context={capabilityBrowserContext}
             onSelection={(selection: AgentCapabilityBrowserSelectionV1) => {
               const route = "route" in selection ? selection.route : undefined;
@@ -5813,14 +5908,14 @@ export function AgentRunWorkspace({
             }}
             open={capabilityBrowserOpen}
             policyStates={operationPolicyStates}
-          />
-          <AgentOperationPolicyEditor
+          /></AgentRunDeferredSurface> : null}
+          {operationPolicyOpen ? <AgentRunDeferredSurface><AgentOperationPolicyEditor
             onChange={handleOperationPolicyChange}
             onOpenChange={setOperationPolicyOpen}
             onReset={handleOperationPolicyReset}
             open={operationPolicyOpen}
             resolution={operationPolicy}
-          />
+          /></AgentRunDeferredSurface> : null}
           {starterRoute === "candidate-comparison" ? (
             <AgentCandidateComparisonPanel
               generating={candidateGenerating}
@@ -5845,7 +5940,7 @@ export function AgentRunWorkspace({
           {(starterRoute === "output-export" ||
             starterRoute === "cross-document-copy") &&
           outputRuntime ? (
-            <div className="mt-2">
+            <AgentRunDeferredSurface><div className="mt-2">
               <AgentOutputWorkspace
                 runId={runIdRef.current ?? "local-output"}
                 runtime={outputRuntime}
@@ -5853,7 +5948,7 @@ export function AgentRunWorkspace({
                   starterRoute === "output-export" ? "export" : "embedded-copy"
                 }
               />
-            </div>
+            </div></AgentRunDeferredSurface>
           ) : null}
           {agentExportRequest && outputRuntime ? <AgentExportRequestCard request={agentExportRequest} runId={runIdRef.current ?? "local-output"} runtime={outputRuntime} onResolved={(outcome) => { setAgentExportRequest(null); setCheckpointStatus(outcome === "rejected" ? "Export request removed. No export was prepared or downloaded." : outcome === "approved" ? "Browser download was requested; disk persistence remains browser-controlled." : "Export request could not be prepared. No download was requested."); }} /> : null}
           {/*
@@ -6020,14 +6115,14 @@ export function AgentRunWorkspace({
                 </p>
               ) : null}
               {pendingProposalReview.previewRequest ? (
-                <ProposalPreviewControls
+                <AgentRunDeferredSurface><ProposalPreviewControls
                   busy={proposalPreviewBusy}
                   compareStrengthsRef={focus.bind("compareStrengthsButton")}
                   image={proposalPreviewImage}
                   notice={proposalPreviewNotice}
                   onCompareStrengths={compareStrengthVariants}
                   onPreview={previewPendingProposal}
-                />
+                /></AgentRunDeferredSurface>
               ) : null}
               {/* IMP15 lane I: derived, local, zero-authority "Why this step?"
                   disclosure. Collapsed by default; it approves nothing. */}
@@ -6040,14 +6135,14 @@ export function AgentRunWorkspace({
                 trustMode={trustDialModeRef.current}
               />
               {strengthVariants ? (
-                <StrengthVariantSheet
+                <AgentRunDeferredSurface><StrengthVariantSheet
                   containerRef={focus.bind("variantSheetContainer")}
                   onDiscard={discardStrengthVariants}
                   onSelectVariant={selectStrengthVariant}
                   variants={strengthVariants}
-                />
+                /></AgentRunDeferredSurface>
               ) : null}
-              <AgentConversationThread
+              <AgentRunDeferredSurface><AgentConversationThread
                 conversation={pendingProposalReview.conversation}
                 feedbackFieldRef={focus.bind("feedbackField")}
                 feedbackNotice={feedbackNotice}
@@ -6059,12 +6154,12 @@ export function AgentRunWorkspace({
                   resolvePendingProposalReview("stop");
                   controllerRef.current?.abort();
                 }}
-              />
+              /></AgentRunDeferredSurface>
             </>
           ) : null}
           {renderedResultConversation && !pendingProposalReview ? (
             <>
-              <AgentConversationThread
+              <AgentRunDeferredSurface><AgentConversationThread
                 conversation={renderedResultConversation}
                 milestoneDiff={resultDiff}
                 onKeepResult={() => {
@@ -6072,7 +6167,7 @@ export function AgentRunWorkspace({
                 }}
                 onStop={stopOrClear}
                 onUndo={undoReviewedResult}
-              />
+              /></AgentRunDeferredSurface>
               {resultVerdict ? (
                 <OutcomeVerdictBadge evaluation={resultVerdict} />
               ) : null}
@@ -6101,11 +6196,11 @@ export function AgentRunWorkspace({
             </label>
           ) : null}
           {deferredResults.length > 0 && !controllerRef.current ? (
-            <DeferredMilestoneReview
+            <AgentRunDeferredSurface><DeferredMilestoneReview
               onKeep={keepDeferredResult}
               onUndo={undoDeferredResult}
               results={deferredResults}
-            />
+            /></AgentRunDeferredSurface>
           ) : null}
           {!spatialGoal &&
           statusCode !== "profile-changed-recapture-required" ? (
@@ -6192,19 +6287,21 @@ export function AgentRunWorkspace({
                 disabled={goalLocked || Boolean(controllerRef.current)}
                 effective={activeRunSource}
                 onChoose={setRunSourceChoice}
+                showCompanion={localAiCompanionEnabled}
               />
               <GoalComposerHelpers
                 historyStore={historyStore ?? defaultAgentRunHistoryStore()}
                 now={now}
                 onChange={updateGoal}
                 readOnly={goalLocked}
+                showKeylessStarters={!localAiCompanionEnabled}
               />
             </>
           ) : null}
           {!spatialGoal &&
           statusCode !== "profile-changed-recapture-required" ? (
             <>
-              {companionState !== "ready" ? (
+              {localAiCompanionEnabled && companionState !== "ready" ? (
                 <div
                   className="mt-0 flex min-h-11 min-w-0 items-center justify-between gap-2 rounded border border-yellow-400/30 bg-yellow-400/10 pl-2 text-[11px] text-yellow-100"
                   id="agent-run-connection-status"
@@ -6621,16 +6718,16 @@ export function AgentRunWorkspace({
               the control also renders whenever a proven context exists. */}
           {hasRunReceipt || rollbackContext !== null ? (
             <>
-              <RunRollbackControl
+              <AgentRunDeferredSurface><RunRollbackControl
                 key={rollbackContext?.firstMutationActionId ?? "no-proven-run"}
                 onRollback={executeRunRollback}
                 plan={rollbackPlan}
-              />
-              <RunCheckpointList
+              /></AgentRunDeferredSurface>
+              <AgentRunDeferredSurface><RunCheckpointList
                 key={`${rollbackContext?.firstMutationActionId ?? "no-proven-run"}-checkpoints`}
                 offers={rewindOffers}
                 onRewind={executeRunRewind}
-              />
+              /></AgentRunDeferredSurface>
             </>
           ) : null}
           {/* IMP18 lane D — a stored rewind offer that cannot be proven in this
@@ -6658,13 +6755,11 @@ export function AgentRunWorkspace({
             timeline={timeline}
           />
           {/* IMP15 lane F */}
-          <SaveRunAsProcedure
+          {terminalStage && hasRunReceipt && deferredResults.length === 0 ? <AgentRunDeferredSurface><SaveRunAsProcedure
             ledger={acceptedMutationLedger}
             mutationsUsed={mutations}
-            visible={
-              terminalStage && hasRunReceipt && deferredResults.length === 0
-            }
-          />
+            visible
+          /></AgentRunDeferredSurface> : null}
         </div>
       ) : null}
       {agentRunSettings}
@@ -6685,11 +6780,11 @@ export function AgentRunWorkspace({
         store={historyStore ?? defaultAgentRunHistoryStore()}
       />
       {/* IMP15 lane H */}
-      <AgentRunShortcutsDialog
+      {keyboard.shortcutsOpen ? <AgentRunDeferredSurface><AgentRunShortcutsDialog
         onOpenChange={keyboard.setShortcutsOpen}
         open={keyboard.shortcutsOpen}
         platform={keyboard.platform}
-      />
+      /></AgentRunDeferredSurface> : null}
       <RunNarrationLiveRegion
         proposalPending={pendingProposalReview !== null}
         stage={stage}

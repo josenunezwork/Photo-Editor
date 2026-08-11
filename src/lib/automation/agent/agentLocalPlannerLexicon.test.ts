@@ -13,6 +13,11 @@ import {
 } from './agentLocalPlannerLexicon';
 import { AGENT_CAPABILITY_CATALOG_V1 } from './agentCapabilityCatalog';
 import { AGENT_ADJUSTMENT_OPS_V1 } from './agentAdjustment';
+import { createDocument } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
+import { useEditorStore } from '@/state/editorStore';
+import { AutomationExecutionGate } from '../recipe/executionGate';
+import { executeAgentManageEffectV1 } from './agentEffectExecution';
 import { parseAgentProposalV1 } from './agentRunProtocol';
 
 function intentById(id: AgentLocalPlannerIntentIdV1): AgentLocalPlannerIntentV1 {
@@ -68,13 +73,18 @@ describe('agentLocalPlannerLexicon table', () => {
     expect(Object.isFrozen(AGENT_LOCAL_PLANNER_UNSAFE_TERMS_V1)).toBe(true);
   });
 
-  it('keeps the two composite recipes closed, frozen, and parser-admissible', () => {
+  it('keeps every composite recipe closed, frozen, and parser-admissible', () => {
     expect(AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1.map((recipe) => recipe.id)).toEqual([
       'warm-vintage',
       'isolate-and-adjust-background',
+      'punchy-contrast',
+      'black-white-toned',
+      'portrait-warm-soft',
     ]);
     for (const recipe of AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1) {
       expect(Object.isFrozen(recipe)).toBe(true);
+      expect(Object.isFrozen(recipe.triggerTerms)).toBe(true);
+      expect(matchAgentLocalPlannerCompositeGoalV1(recipe.exampleGoal)).toBe(recipe);
       expect(Object.isFrozen(recipe.steps)).toBe(true);
       for (const step of recipe.steps) {
         expect(Object.isFrozen(step)).toBe(true);
@@ -97,9 +107,54 @@ describe('matchAgentLocalPlannerCompositeGoalV1', () => {
     expect(matchAgentLocalPlannerCompositeGoalV1('Select the background, mask it, and adjust it.')).toBeNull();
   });
 
+  it.each([
+    ['Give this a punchy contrast look.', 'punchy-contrast'],
+    ['Convert this portrait to black-and-white with a tone adjustment.', 'black-white-toned'],
+    ['Give this portrait a warm, soften treatment.', 'portrait-warm-soft'],
+  ] as const)('matches the complete %s composite only', (goal, id) => {
+    expect(matchAgentLocalPlannerCompositeGoalV1(goal)?.id).toBe(id);
+  });
+
+  it('refuses incomplete, negated, and ambiguous composite treatments', () => {
+    expect(matchAgentLocalPlannerCompositeGoalV1('Give this a punchy contrast treatment.')).toBeNull();
+    expect(matchAgentLocalPlannerCompositeGoalV1('Do not give this a punchy contrast look.')).toBeNull();
+    expect(matchAgentLocalPlannerCompositeGoalV1('Give this a warm vintage and punchy contrast look.')).toBeNull();
+  });
+
   it('fails closed for malformed composite goals', () => {
     expect(matchAgentLocalPlannerCompositeGoalV1('select the background, mask it, and add a vignette\u200b')).toBeNull();
     expect(matchAgentLocalPlannerCompositeGoalV1('a'.repeat(2001))).toBeNull();
+  });
+});
+
+describe('new local composite recipes execute through the real effect executor', () => {
+  const newRecipeIds = new Set(['punchy-contrast', 'black-white-toned', 'portrait-warm-soft']);
+
+  it.each(AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1.filter((recipe) => newRecipeIds.has(recipe.id)))
+  ('executes every bounded step in $id against a real document', async (recipe) => {
+    const layer = createRasterLayer({ id: 'layer-1', name: 'Layer', width: 20, height: 20 });
+    const original = createDocument({ id: 'doc-1', name: 'Document', width: 20, height: 20, layers: [layer], activeLayerId: layer.id });
+    original.revision = 8;
+    useEditorStore.getState().setDocument(original);
+
+    for (const step of recipe.steps) {
+      expect(step.tool).toBe('gimpshop.manage_effect');
+      const current = useEditorStore.getState().document;
+      expect(current).not.toBeNull();
+      if (!current) return;
+      await expect(executeAgentManageEffectV1(
+        { documentId: current.id, revision: current.revision },
+        { documentId: current.id, revision: current.revision, handle: 'layer-1' },
+        step.args,
+        { expectedDocument: current, gate: new AutomationExecutionGate({ fallbackMode: 'test-fifo', lockName: `local-lexicon-${recipe.id}-${current.revision}` }) },
+      )).resolves.toMatchObject({ code: 'committed' });
+    }
+
+    const changed = useEditorStore.getState().document;
+    expect(changed?.revision).toBe(original.revision + recipe.steps.length);
+    expect(changed?.layers.slice(1).flatMap((layer) => layer.effects.map((effect) => effect.type))).toEqual(
+      recipe.steps.map((step) => step.operation),
+    );
   });
 });
 

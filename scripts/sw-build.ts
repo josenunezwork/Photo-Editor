@@ -77,6 +77,11 @@ export function buildPrecacheManifest(assetPaths: readonly string[]): string {
     // runtime and its model live behind the lazy Automation panel and are what
     // the shipped docs already describe as "downloaded on first use".
     if (isOnDemandLocalSegmentationAssetPath(normalized)) continue;
+    // ADR 0024 ships Agent Run's provider-free local planner in a stable,
+    // lazy segment. Do not charge every offline install for a workspace the
+    // visitor may never open: the worker's same-origin GET handler caches it
+    // after its first real use, and the segment keeps this rule hash-stable.
+    if (isOnDemandAgentRunAssetPath(normalized)) continue;
     assets.add(`./${normalized}`);
   }
   const list = ['./', './index.html', ...[...assets].sort()];
@@ -117,6 +122,12 @@ export function isOnDemandLocalSegmentationAssetPath(path: string): boolean {
   );
 }
 
+/** Agent Run's shipped, provider-free workspace is runtime-cached on first use. */
+export function isOnDemandAgentRunAssetPath(path: string): boolean {
+  const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
+  return normalized.startsWith('agent-lazy/') || normalized.includes('/agent-lazy/');
+}
+
 /**
  * Return a deterministic precache manifest source list for the standalone
  * worker. Vite emits hashed imports (including the local .tflite model) under
@@ -133,9 +144,11 @@ export function isOnDemandLocalSegmentationAssetPath(path: string): boolean {
 export function standalonePrecachePaths(
   assetPaths: readonly string[],
   liteRtWasmPaths: readonly string[],
+  agentRunPaths: readonly string[] = [],
 ): string {
   return buildPrecacheManifest([
     ...assetPaths.map((path) => `assets/${path.replace(/^\.?\/+/, '')}`),
     ...liteRtWasmPaths.map((path) => `litert-wasm/${path.replace(/^\.?\/+/, '')}`),
+    ...agentRunPaths.map((path) => `agent-lazy/${path.replace(/^\.?\/+/, '')}`),
   ]);
 }
