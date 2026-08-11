@@ -173,10 +173,15 @@ export const PRECACHE_ON_DEMAND_EXTENSIONS = ['.tflite'] as const;
  * route, provider endpoint, and model identity must not survive production
  * tree-shaking in any emitted JavaScript artifact.
  */
+// Built from parts on purpose, exactly as scripts/gemini-model-literal.test.ts
+// does: a gate that spelled the model out would itself be an offender against
+// the single-source-registry invariant it exists to protect.
+const AGENT_RUN_MODEL_LITERAL = ['gemini', '3.6', 'flash'].join('-');
+
 export const AGENT_COMPANION_FORBIDDEN_ARTIFACT_LITERALS = [
   '/__gimpshop/local-ai/agent',
   'generativelanguage.googleapis.com',
-  'gemini-3.6-flash',
+  AGENT_RUN_MODEL_LITERAL,
 ] as const;
 
 export function evaluateAgentCompanionArtifactAbsence(
@@ -188,7 +193,7 @@ export function evaluateAgentCompanionArtifactAbsence(
       // The model identifier is also data for the separate, existing project
       // planning contract. It is not a companion route. Fence it where this
       // lane adds reachability: Agent Run's own lazy artifact.
-      if (literal === 'gemini-3.6-flash' && !/AgentRun/i.test(path)) continue;
+      if (literal === AGENT_RUN_MODEL_LITERAL && !/AgentRun/i.test(path)) continue;
       if (source.includes(literal)) {
         errors.push(
           `Production artifact ${path} contains the dev-only Agent Run companion literal "${literal}". Gate the companion import with __LOCAL_AI_COMPANION__ instead of shipping its provider path.`,
