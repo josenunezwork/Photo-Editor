@@ -328,7 +328,11 @@ describe('evaluateBundleBudget', () => {
     // build (which would red-CI main).
     expect(ENTRY_GZIP_BUDGET_BYTES).toBeGreaterThan(270 * KB);
     expect(BOOT_GZIP_BUDGET_BYTES).toBeGreaterThan(456 * KB);
-    expect(PRECACHED_JS_GZIP_BUDGET_BYTES).toBe(1050 * KB);
+    // ADR 0024 §Measured outcome: repriced 1050 -> 1080 at IMP24 integration
+    // against a measured 1065.21 kB. Changing this literal must stay a
+    // deliberate edit with a measurement behind it, which is the whole point
+    // of pinning it here.
+    expect(PRECACHED_JS_GZIP_BUDGET_BYTES).toBe(1080 * KB);
     expect(ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(300 * KB);
     // And the split-era fence directions hold: entry tighter than the 420 kB
     // monolith fence, with the shape guard's prefixes still in force.
