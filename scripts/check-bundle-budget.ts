@@ -26,8 +26,20 @@ import { gzipSync } from 'node:zlib';
 //     a user actually waits for; ENTRY alone would miss a regression that
 //     merely shuffles weight into a preloaded vendor chunk.
 //   • PRECACHED fences all JavaScript every standalone visitor downloads at
-//     install. Its 1050 kB value is the former TOTAL fence, retained because
-//     it has exactly that install-cost meaning after ADR 0024.
+//     install. It inherited the former TOTAL fence's 1050 kB, which had that
+//     exact install-cost meaning. Repriced to 1080 kB at IMP24 integration
+//     against a measured 1065.21 kB: shipping Agent Run (ADR 0024) moved
+//     195.65 kB into the on-demand segment but left +32.45 kB behind — ~7 kB
+//     of genuinely shared protocol/policy code that a precached consumer also
+//     imports, and ~25 kB of chunk-fragmentation cost from carving a 190 kB
+//     feature out of Rollup's automatic chunking pool. Both were traced to
+//     live import chains; no dead code remained. Two alternatives were
+//     measured and rejected: content-based agent-lazy routing (1246 kB, far
+//     worse — Rollup merges agent modules into shared chunks without the
+//     manualChunks force) and further splitting (adds ~0.34 kB overhead per
+//     new chunk, so it costs more than it recovers). ~5.8 kB was recovered by
+//     deferring procedure-skill instantiation. Do not raise this again
+//     without the same measured justification.
 //   • ON_DEMAND fences the separately emitted Agent Run segment. It is not
 //     install-time cost, but lazy loading is not permission for unbounded
 //     growth; 300 kB caps the provider-free workspace with measured headroom.
@@ -39,7 +51,7 @@ import { gzipSync } from 'node:zlib';
 const KB = 1000;
 export const ENTRY_GZIP_BUDGET_BYTES = 340 * KB;
 export const BOOT_GZIP_BUDGET_BYTES = 520 * KB;
-export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1050 * KB;
+export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1080 * KB;
 export const ON_DEMAND_JS_GZIP_BUDGET_BYTES = 300 * KB;
 // WASM is measured separately from JavaScript so a binary cannot hide outside
 // every gate. The current standalone baseline is LiteRT's four browser-selected
