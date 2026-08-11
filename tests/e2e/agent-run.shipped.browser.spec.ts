@@ -307,24 +307,12 @@ test("contains neither provider nor companion strings in the emitted artifact", 
 });
 
 test("keeps agent-lazy chunks out of install precache and fetches them only when Agent Run opens", async ({ page }) => {
-  // PRODUCT DEFECT (ADR 0024 on-demand fence leaks) — expected failure.
-  //
-  // The install-precache half of this claim holds: `precache-manifest.json`
-  // carries no `agent-lazy/` entry. The "only when Agent Run opens" half does
-  // not. `vite.config.ts` assigns `src/ui/layout/LocalAgentRunShortcut.tsx` to
-  // the same `agent-run` manual chunk as `src/ui/automation/Agent*` and
-  // `runWorkspace/**`, and `MenuBar.tsx` renders that shortcut unconditionally
-  // whenever the Project Hub is closed. So the FIRST DOCUMENT OPEN — not the
-  // first Agent Run open — pulls the whole on-demand segment:
-  //   agent-lazy/agent-run-lb-*.js      ~78 kB gzip
-  //   agent-lazy/agentRunReplay-*.js   ~124 kB gzip
-  // i.e. ~202 kB gzip, essentially the entire 195.65 kB "feature body" that
-  // ADR 0024 §3 and §Measured outcome promise non-users never download.
-  // Repro: open the layered sample, never touch Agent Run, and watch
-  // `page.on("request")` — both chunks are already in flight.
-  // Remove this annotation when the shortcut stops dragging the segment in
-  // (e.g. a tiny always-eager launcher chunk, or an idle-time prefetch).
-  test.fail();
+  // Regression guard for a defect the shipped-artifact suite found at IMP24
+  // integration: LocalAgentRunShortcut (a ~1 kB top-bar button rendered
+  // whenever the Project Hub is closed) had been assigned to the `agent-run`
+  // manual chunk, so the first DOCUMENT open pulled the whole ~202 kB
+  // on-demand segment. Both halves of the title are asserted below; the
+  // "only when Agent Run opens" half is the one that regressed.
   expectMergedArtifact();
   const manifest = JSON.parse(await readFile(join(process.cwd(), "dist", "precache-manifest.json"), "utf8")) as string[];
   expect(manifest.some((path) => path.includes("agent-lazy/"))).toBe(false);
@@ -343,22 +331,10 @@ test("keeps agent-lazy chunks out of install precache and fetches them only when
 });
 
 test("works offline after first Agent Run open and reports the honest first-open offline degradation", async ({ browser }) => {
-  // PRODUCT DEFECT (`public/sw.js` cache lookup ignores `Vary`) — expected failure.
-  //
-  // The warm half below cannot pass against the artifact this config serves.
-  // `public/sw.js:81` does `await cache.match(request)` with no
-  // `{ ignoreVary: true }`. Precache entries are stored from SW-issued requests
-  // that carry no `Origin` header; the page's module-script and stylesheet
-  // requests DO carry one. `vite preview` answers every asset with
-  // `Vary: Origin`, so the Cache API's vary-matching rejects every hashed
-  // asset: the shell is served from cache, all ~8 entry assets return the
-  // worker's 503 "Offline", and the user gets a blank white page.
-  // A/B proof (same dist, same browser, only the header differs):
-  //   static host WITHOUT `Vary: Origin` → offline reload boots the editor
-  //   static host WITH    `Vary: Origin` → offline reload renders an empty body
-  // One-line remedy: `cache.match(request, { ignoreVary: true })`.
-  // Remove this annotation once the service worker ignores Vary.
-  test.fail();
+  // Regression guard: the worker's cache lookup must ignore Vary. Precache
+  // entries are stored from SW-issued requests (no Origin); page module-script
+  // requests carry one, so strict vary-matching rejected every entry and
+  // offline degraded to a blank page on any host sending `Vary: Origin`.
   expectMergedArtifact();
 
   // The honest-degradation half is asserted FIRST so it keeps running while the
@@ -377,6 +353,13 @@ test("works offline after first Agent Run open and reports the honest first-open
   await expectServiceWorkerControlled(warmPage);
   await warmContext.setOffline(true);
   await warmPage.reload();
+  // The shell itself booting offline is the Vary regression guard: before the
+  // worker ignored Vary this reload rendered an empty body.
+  await expect(warmPage.locator("#project-hub")).toBeVisible();
+  // A reload returns to the Project Hub (the PM-first shell), and the top-bar
+  // shortcut only renders once the hub is closed — so reopen a document the
+  // way a person would before reaching for Agent Run.
+  await openShippedLayeredSample(warmPage);
   await expect(agentRunShortcut(warmPage)).toBeVisible();
   await agentRunShortcut(warmPage).click();
   await expect(agentRunWorkspace(warmPage)).toBeVisible();

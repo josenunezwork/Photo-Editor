@@ -225,10 +225,16 @@ export default defineConfig(({ command }) => {
           // keeps a newly-deferred sibling inside the on-demand segment instead
           // of silently minting a precached chunk, which is exactly what lane
           // C's deferrals did before this widening.
+          // NOT LocalAgentRunShortcut: it is a ~1 kB top-bar button with no
+          // agent imports, rendered whenever the Project Hub is closed. Putting
+          // it in this chunk made opening ANY document download the entire
+          // 202 kB on-demand segment — the exact cost ADR 0024 exists to avoid
+          // (found by the shipped-artifact suite at IMP24 integration). Only
+          // modules that are genuinely reachable solely from the workspace
+          // belong here.
           if (
             id.includes('/src/ui/automation/Agent')
             || id.includes('/src/ui/automation/runWorkspace/')
-            || id.endsWith('/src/ui/layout/LocalAgentRunShortcut.tsx')
           ) return 'agent-run';
           // The shared keymap is the entry point for stable editor state and
           // shortcut infrastructure. Keep that eager core in its own cache chunk

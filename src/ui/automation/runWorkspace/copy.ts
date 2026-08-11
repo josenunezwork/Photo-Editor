@@ -132,7 +132,7 @@ export const STATUS_COPY: Readonly<Record<string, string>> = Object.freeze({
   "document-or-canvas-unavailable":
     "Open or create a document before preparing an Agent Run preview.",
   "exact-preview-prepared":
-    "Exact preview prepared locally. Review the disclosure and approve the next Gemini turn.",
+    "Exact preview prepared locally. Review the disclosure and approve the next turn.",
   "profile-changed-recapture-required":
     "Profile changed. The prior exact preview and consent were revoked; prepare a new exact preview before the selected profile can continue.",
   "exact-preview-unavailable":
