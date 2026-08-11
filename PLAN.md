@@ -6794,3 +6794,76 @@ all six lanes); build green; bundle entry 295.41 / boot 493.86 / total 1032.75 k
 **Recorded gaps:** browser-level drift teardown (`test.fail()` probe — the scripted-companion
 harness fails the post-approval preflight; task chip spawned), the two IMP22 defects
 (adjustment-layer stop, mobile composer), live-provider behaviour (no key), IMP19 carry-overs.
+
+## IMP24 — Keyless Agent Run ships: the feature becomes reachable (opened + landed 2026-08-10)  ✅
+
+Six parallel Codex lanes off `57f8663`, merged A → B → C → E → D → F, driven by **ADR 0024**
+written after a measurement, not a hunch: `vite.config.ts` defined the agent gate as
+`command === 'serve' && …`, so **every production build tree-shook Agent Run away**. Four
+improvement rounds (IMP20–23: 198 commands, plan mode, click-free runs) sat behind a switch only a
+developer with two environment variables could flip — the same "wired, tested, unreachable" defect
+class IMP23 found *inside* Plan Mode, one level up.
+
+- ✅ **A — flag split**: `__AGENT_RUNS__` (build-time, default on) gates the UI;
+  `__LOCAL_AI_COMPANION__` (serve-only) gates every provider transport, which is now behind a
+  compile-time dynamic import. A permanent bundle-gate scan proves the companion route, provider
+  endpoint, and model identity are absent from build output.
+- ✅ **B — on-demand segment**: agent chunks emit under a stable `agent-lazy/` root, excluded from
+  the install precache exactly as `raw-wasm/` and `litert-wasm/` already were; the budget split
+  into precached vs on-demand with a named guard.
+- ✅ **C — shrink**: secondary workspace surfaces (capability browser, policy editor, conversation
+  thread, output workspace, milestone review, checkpoint list, shortcuts) deferred behind honest
+  Suspense fallbacks.
+- ✅ **E — lexicon breadth**: new keyless composite recipes, each with a test that runs **every
+  step through the real executors** against a real document (IMP23's lesson, applied).
+- ✅ **D — keyless-first UX**: the shipped presentation describes an on-device engine instead of
+  an offline Gemini; starters and capability counts derive from the planner's own constants; the
+  refusal teaches an alternative instead of listing forbidden verbs.
+- ✅ **F — shipped-artifact truth**: a new Playwright project (`playwright.shipped-agent-run.config.ts`,
+  port 4294) that runs against `npm run build` + preview, not the dev server.
+
+**Integration findings — the shipped-artifact suite justified the whole round:**
+
+1. **The round's core promise was broken.** `LocalAgentRunShortcut` — a ~1 kB top-bar button with
+   no agent imports, rendered whenever the Project Hub is closed — had been assigned to the
+   `agent-run` manual chunk, so opening **any document** pulled the entire ~202 kB segment. Every
+   visitor would have downloaded the whole feature body on first use of the editor. Notably the
+   guarding spec had been *green*: it asserted `lazyRequests.length > 0` after opening, which
+   cannot distinguish "on open" from "long before open". Making the assertion match its title is
+   what exposed the defect.
+2. **Offline was a blank page.** `public/sw.js` matched the cache with `Vary` honoured; precache
+   entries are stored from worker-issued requests (no `Origin`) while page module-script requests
+   carry one, so on any host answering assets with `Vary: Origin` every entry was rejected.
+   One line: `{ ignoreVary: true }`. Pre-existing, but it defeats the offline half of this round.
+3. **An existing invariant caught lane A** spelling the model literal in two files
+   (`gemini-model-literal.test.ts`); the workspace now imports it from the registry and the new
+   gate builds its needle from parts, the same device the invariant test uses on itself.
+4. **Lane C's shrink made the precached number worse** (1071 → 1086.6) because its newly deferred
+   surfaces escaped B's `agent-lazy/` rule. Widened the rule to the `Agent*` family after verifying
+   every one of those components is reachable only from the workspace.
+5. **The keyless path named a provider** in its status copy ("approve the next Gemini turn").
+
+**The measured install cost, recorded honestly (ADR 0024 §Measured outcome).** ADR 0024 as written
+promised non-users **zero** additional bytes. That was wrong and the ADR now says so: shipping
+Agent Run costs every visitor **+30.23 kB gzip** (1032.76 → 1062.99) — ~7 kB of protocol/policy
+code a precached non-agent consumer also imports, and ~23 kB of chunk-fragmentation from carving a
+190 kB feature out of Rollup's automatic chunking pool. Two alternatives were measured and
+rejected: content-based `agent-lazy` routing (**1246 kB precached**, far worse — without the
+`manualChunks` force Rollup merges agent modules into chunks shared with precached consumers) and
+further splitting (~0.34 kB overhead per new chunk). 5.8 kB was recovered by deferring
+`procedureSkillInstantiation`. `PRECACHED_JS_GZIP_BUDGET_BYTES` repriced 1050 → **1080 kB** with
+the derivation at the constant and the pin updated deliberately.
+
+**Verified at the tip:** vitest **618 files · 8015 passed · 2 skipped**; six gates green; parity
+unchanged **408 · 198 · 131 · 79** (delta zero as all six lanes predicted); build green; budgets
+entry **296.71**/340, boot **499.11**/520, install-precached **1062.99**/1080, on-demand
+**201.77**/300, WASM + install-precache clean; **shipped-artifact suite 6/6 with no expected-fail
+markers**; dev-server `chromium-agent-run` **81 passed**; `chromium-desktop` **102 passed**.
+
+**What this means:** Agent Run is reachable by every user of a production build — keylessly, with
+no backend, no credential, and no network request. The provider path's exposure is unchanged:
+still dev-server-only, still absent from build output.
+
+**Carry-overs:** the live-key cassette recording (`npm run automation:agent-gemini-canary --
+--record`) still blocks IMP19 workstream I after five rounds; browser-level plan-drift teardown
+(harness gap, task chip); the two IMP22 defects; live-provider behaviour remains unproven.

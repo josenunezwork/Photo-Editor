@@ -23,6 +23,7 @@ import {
 } from './agentOutcomeAssertion';
 import { classifyAgentExecutionCall } from './agentExecutionPolicy';
 import { createAgentRunTelemetry } from './agentRunTelemetry';
+import { AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1 } from './agentLocalPlannerLexicon';
 import type { AgentImageInspectionV1 } from './agentImageInspection';
 import type { AutomationEditorStatus } from '../recipe/status';
 
@@ -290,6 +291,18 @@ describe('planLocalTurn — machine order', () => {
 });
 
 describe('planLocalTurn — approved composite recipes', () => {
+  it.each(AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1)('emits an idempotent protocol plan for $id', async (recipe) => {
+    const turn = await planLocalTurn(input({ goal: recipe.exampleGoal, planArmed: true }));
+    expect(turn.kind).toBe('turn');
+    if (turn.kind !== 'turn' || turn.envelope.proposal.kind !== 'plan-proposal') return;
+    expect(turn.envelope.proposal.steps).toEqual(recipe.steps.map((step) => ({
+      tool: step.tool,
+      targetKind: step.targetKind,
+      operation: step.operation,
+    })));
+    expect(parseAgentTurnResponseV1(JSON.parse(JSON.stringify(turn.envelope)))).toEqual(turn.envelope);
+  });
+
   it('emits operation-named composite plan steps that survive the protocol wire round trip', async () => {
     const turn = await planLocalTurn(input({ goal: 'Give this a warm vintage look with a soft vignette.', planArmed: true }));
     expect(turn).toMatchObject({

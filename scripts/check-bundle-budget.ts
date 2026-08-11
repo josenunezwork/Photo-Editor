@@ -25,14 +25,24 @@ import { gzipSync } from 'node:zlib';
 //     `<script>` plus every `<link rel="modulepreload">`). This is the figure
 //     a user actually waits for; ENTRY alone would miss a regression that
 //     merely shuffles weight into a preloaded vendor chunk.
-//   • TOTAL fences the whole app, including chunks a hub-only session never
-//     executes (editor chrome, automation workspaces, agent runs). RAISED
-//     720 → 1050 with the justification the old failure message demanded:
-//     the 953 kB sum is what the shipped feature set weighs, IMP13 A + B
-//     proved splitting moves bytes between chunks but cannot shrink their sum
-//     (943 → 954 across the two lanes), and the boot cost that the 720 figure
-//     was really guarding is now guarded directly and more tightly by ENTRY +
-//     BOOT. TOTAL exists to catch runaway dependency growth, nothing else.
+//   • PRECACHED fences all JavaScript every standalone visitor downloads at
+//     install. It inherited the former TOTAL fence's 1050 kB, which had that
+//     exact install-cost meaning. Repriced to 1080 kB at IMP24 integration
+//     against a measured 1065.21 kB: shipping Agent Run (ADR 0024) moved
+//     195.65 kB into the on-demand segment but left +32.45 kB behind — ~7 kB
+//     of genuinely shared protocol/policy code that a precached consumer also
+//     imports, and ~25 kB of chunk-fragmentation cost from carving a 190 kB
+//     feature out of Rollup's automatic chunking pool. Both were traced to
+//     live import chains; no dead code remained. Two alternatives were
+//     measured and rejected: content-based agent-lazy routing (1246 kB, far
+//     worse — Rollup merges agent modules into shared chunks without the
+//     manualChunks force) and further splitting (adds ~0.34 kB overhead per
+//     new chunk, so it costs more than it recovers). ~5.8 kB was recovered by
+//     deferring procedure-skill instantiation. Do not raise this again
+//     without the same measured justification.
+//   • ON_DEMAND fences the separately emitted Agent Run segment. It is not
+//     install-time cost, but lazy loading is not permission for unbounded
+//     growth; 300 kB caps the provider-free workspace with measured headroom.
 //
 // Shape guard: byte budgets cannot see a single careless `import` that drags a
 // split subsystem back into the entry chunk while staying under the cap. The
@@ -41,7 +51,8 @@ import { gzipSync } from 'node:zlib';
 const KB = 1000;
 export const ENTRY_GZIP_BUDGET_BYTES = 340 * KB;
 export const BOOT_GZIP_BUDGET_BYTES = 520 * KB;
-export const TOTAL_JS_GZIP_BUDGET_BYTES = 1050 * KB;
+export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1080 * KB;
+export const ON_DEMAND_JS_GZIP_BUDGET_BYTES = 300 * KB;
 // WASM is measured separately from JavaScript so a binary cannot hide outside
 // every gate. The current standalone baseline is LiteRT's four browser-selected
 // runtimes: 37,765,995 bytes raw / 11,458,499 bytes gzip. These fences leave
@@ -156,22 +167,62 @@ export const BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES = ['icons-lazy', 'radix-lazy'] a
 // dist/precache-manifest.json is re-downloaded by every client on every deploy
 // whether or not that client ever uses the feature.
 //
-// Two asset classes are therefore on-demand by decision, not by accident:
+// Three asset classes are therefore on-demand by decision, not by accident:
 //   • `raw-wasm/` — the specialist RAW decoder (ADR 0011).
 //   • `litert-wasm/` + the `.tflite` model — the LiteRT local-segmentation
 //     payload, ~54 MB raw / ~28 MB gzip behind the lazy Automation panel, which
 //     the shipped docs already describe as downloaded on first use.
-// The worker's stale-while-revalidate fetch handler still caches both after
+//   • `agent-lazy/` — Agent Run's provider-free local planner (ADR 0024),
+//     shipped but downloaded only after a visitor opens it.
+// The worker's stale-while-revalidate fetch handler still caches all three after
 // their first real use, so offline-after-first-use is preserved.
 // `scripts/sw-build.ts` does the filtering; this gate proves it stayed done.
-export const PRECACHE_ON_DEMAND_PATH_SEGMENTS = ['raw-wasm/', 'litert-wasm/'] as const;
+export const PRECACHE_ON_DEMAND_PATH_SEGMENTS = ['raw-wasm/', 'litert-wasm/', 'agent-lazy/'] as const;
 export const PRECACHE_ON_DEMAND_EXTENSIONS = ['.tflite'] as const;
+
+/**
+ * ADR 0024: the shipped Agent Run is local-planner-only. The companion's
+ * route, provider endpoint, and model identity must not survive production
+ * tree-shaking in any emitted JavaScript artifact.
+ */
+// Built from parts on purpose, exactly as scripts/gemini-model-literal.test.ts
+// does: a gate that spelled the model out would itself be an offender against
+// the single-source-registry invariant it exists to protect.
+const AGENT_RUN_MODEL_LITERAL = ['gemini', '3.6', 'flash'].join('-');
+
+export const AGENT_COMPANION_FORBIDDEN_ARTIFACT_LITERALS = [
+  '/__gimpshop/local-ai/agent',
+  'generativelanguage.googleapis.com',
+  AGENT_RUN_MODEL_LITERAL,
+] as const;
+
+export function evaluateAgentCompanionArtifactAbsence(
+  artifacts: Readonly<Record<string, string>>,
+): string[] {
+  const errors: string[] = [];
+  for (const [path, source] of Object.entries(artifacts)) {
+    for (const literal of AGENT_COMPANION_FORBIDDEN_ARTIFACT_LITERALS) {
+      // The model identifier is also data for the separate, existing project
+      // planning contract. It is not a companion route. Fence it where this
+      // lane adds reachability: Agent Run's own lazy artifact.
+      if (literal === AGENT_RUN_MODEL_LITERAL && !/AgentRun/i.test(path)) continue;
+      if (source.includes(literal)) {
+        errors.push(
+          `Production artifact ${path} contains the dev-only Agent Run companion literal "${literal}". Gate the companion import with __LOCAL_AI_COMPANION__ instead of shipping its provider path.`,
+        );
+      }
+    }
+  }
+  return errors;
+}
 
 export interface BundleReport {
   /** File name of the entry chunk referenced by index.html's module `<script>`. */
   entryChunk: string;
-  /** gzip byte size of every `dist/assets/*.js` chunk, keyed by file name. */
+  /** gzip byte size of every install-precached `dist/assets/*.js` chunk. */
   chunkGzipBytes: Record<string, number>;
+  /** gzip byte size of every `dist/agent-lazy/*.js` chunk, keyed by file name. */
+  onDemandChunkGzipBytes: Record<string, number>;
   /**
    * The boot-critical chunk set: the entry chunk plus every JS chunk
    * index.html eagerly references via `<link rel="modulepreload">`.
@@ -195,7 +246,8 @@ export interface BundleReport {
 export interface BundleBudget {
   entryGzipBytes: number;
   bootGzipBytes: number;
-  totalGzipBytes: number;
+  precachedGzipBytes: number;
+  onDemandGzipBytes: number;
   /** Directory prefixes that must not appear among the entry chunk's sources. */
   forbiddenEntrySourcePrefixes: readonly string[];
   /**
@@ -413,12 +465,21 @@ export function evaluateBundleBudget(report: BundleReport, budget: BundleBudget)
     );
   }
 
-  const totalBytes = chunks.reduce((sum, [, bytes]) => sum + bytes, 0);
-  if (totalBytes > budget.totalGzipBytes) {
+  const precachedBytes = chunks.reduce((sum, [, bytes]) => sum + bytes, 0);
+  if (precachedBytes > budget.precachedGzipBytes) {
     errors.push(
-      `Total JavaScript is ${kb(totalBytes)} gzip across ${chunks.length.toString()} chunks, over the ${kb(
-        budget.totalGzipBytes,
-      )} budget by ${kb(totalBytes - budget.totalGzipBytes)}.`,
+      `Install-precached JavaScript is ${kb(precachedBytes)} gzip across ${chunks.length.toString()} chunks, over the ${kb(
+        budget.precachedGzipBytes,
+      )} budget by ${kb(precachedBytes - budget.precachedGzipBytes)}.`,
+    );
+  }
+  const onDemandEntries = Object.entries(report.onDemandChunkGzipBytes);
+  const onDemandBytes = onDemandEntries.reduce((sum, [, bytes]) => sum + bytes, 0);
+  if (onDemandBytes > budget.onDemandGzipBytes) {
+    errors.push(
+      `On-demand Agent Run JavaScript is ${kb(onDemandBytes)} gzip across ${onDemandEntries.length.toString()} chunks, over the ${kb(
+        budget.onDemandGzipBytes,
+      )} budget by ${kb(onDemandBytes - budget.onDemandGzipBytes)}.`,
     );
   }
 
@@ -501,13 +562,17 @@ function readBundleReport(dist: string): BundleReport {
   }
 
   const assetsDir = resolve(dist, 'assets');
-  const chunkGzipBytes: Record<string, number> = {};
-  if (existsSync(assetsDir)) {
-    for (const name of readdirSync(assetsDir)) {
+  const readChunkGzipBytes = (directory: string): Record<string, number> => {
+    const chunks: Record<string, number> = {};
+    if (!existsSync(directory)) return chunks;
+    for (const name of readdirSync(directory)) {
       if (!name.endsWith('.js')) continue;
-      chunkGzipBytes[name] = gzipSync(readFileSync(resolve(assetsDir, name))).length;
+      chunks[name] = gzipSync(readFileSync(resolve(directory, name))).length;
     }
-  }
+    return chunks;
+  };
+  const chunkGzipBytes = readChunkGzipBytes(assetsDir);
+  const onDemandChunkGzipBytes = readChunkGzipBytes(resolve(dist, 'agent-lazy'));
 
   let entrySources: string[] = [];
   const entryMapPath = resolve(assetsDir, entryChunk + '.map');
@@ -529,7 +594,7 @@ function readBundleReport(dist: string): BundleReport {
     }
   }
 
-  return { entryChunk, chunkGzipBytes, bootChunks, entrySources, bootChunkSources };
+  return { entryChunk, chunkGzipBytes, onDemandChunkGzipBytes, bootChunks, entrySources, bootChunkSources };
 }
 
 function readPrecacheReport(dist: string): PrecacheReport {
@@ -549,6 +614,16 @@ function readPrecacheReport(dist: string): PrecacheReport {
     }
   }
   return { offlineArtifact, urls };
+}
+
+function readJavaScriptArtifacts(dist: string): Record<string, string> {
+  const assetsDir = resolve(dist, 'assets');
+  const artifacts: Record<string, string> = {};
+  if (!existsSync(assetsDir)) return artifacts;
+  for (const name of readdirSync(assetsDir)) {
+    if (name.endsWith('.js')) artifacts[`assets/${name}`] = readFileSync(resolve(assetsDir, name), 'utf8');
+  }
+  return artifacts;
 }
 
 function readWasmReport(dist: string): WasmReport {
@@ -582,7 +657,8 @@ function run(): void {
     const budget: BundleBudget = {
       entryGzipBytes: ENTRY_GZIP_BUDGET_BYTES,
       bootGzipBytes: BOOT_GZIP_BUDGET_BYTES,
-      totalGzipBytes: TOTAL_JS_GZIP_BUDGET_BYTES,
+      precachedGzipBytes: PRECACHED_JS_GZIP_BUDGET_BYTES,
+      onDemandGzipBytes: ON_DEMAND_JS_GZIP_BUDGET_BYTES,
       forbiddenEntrySourcePrefixes: ENTRY_FORBIDDEN_SOURCE_PREFIXES,
       forbiddenBootSourcePrefixes: BOOT_FORBIDDEN_SOURCE_PREFIXES,
       forbiddenBootChunkNamePrefixes: BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES,
@@ -603,8 +679,10 @@ function run(): void {
         onDemandPathSegments: PRECACHE_ON_DEMAND_PATH_SEGMENTS,
         onDemandExtensions: PRECACHE_ON_DEMAND_EXTENSIONS,
       }),
+      ...evaluateAgentCompanionArtifactAbsence(readJavaScriptArtifacts(dist)),
     ];
-    const total = Object.values(report.chunkGzipBytes).reduce((sum, bytes) => sum + bytes, 0);
+    const precached = Object.values(report.chunkGzipBytes).reduce((sum, bytes) => sum + bytes, 0);
+    const onDemand = Object.values(report.onDemandChunkGzipBytes).reduce((sum, bytes) => sum + bytes, 0);
     const boot = report.bootChunks.reduce(
       (sum, name) => sum + (report.chunkGzipBytes[name] ?? 0),
       0,
@@ -619,8 +697,8 @@ function run(): void {
       console.error(
         `\nBudgets: entry <= ${kb(ENTRY_GZIP_BUDGET_BYTES)}, boot <= ${kb(
           BOOT_GZIP_BUDGET_BYTES,
-        )}, total <= ${kb(
-          TOTAL_JS_GZIP_BUDGET_BYTES,
+        )}, install-precached <= ${kb(PRECACHED_JS_GZIP_BUDGET_BYTES)}, on-demand Agent Run <= ${kb(
+          ON_DEMAND_JS_GZIP_BUDGET_BYTES,
         )} gzip; entry must not reach ${ENTRY_FORBIDDEN_SOURCE_PREFIXES.join(
           ' or ',
         )}. Split code or, if intentional, change the constants in scripts/check-bundle-budget.ts with justification.`,
@@ -652,9 +730,9 @@ function run(): void {
       console.log(
         `Bundle-size budget OK: entry ${report.entryChunk} ${kb(
           report.chunkGzipBytes[report.entryChunk] ?? 0,
-        )}, boot ${kb(boot)}, total ${kb(total)} gzip (budgets ${kb(ENTRY_GZIP_BUDGET_BYTES)} / ${kb(
+        )}, boot ${kb(boot)}, install-precached ${kb(precached)}, on-demand Agent Run ${kb(onDemand)} gzip (budgets ${kb(ENTRY_GZIP_BUDGET_BYTES)} / ${kb(
           BOOT_GZIP_BUDGET_BYTES,
-        )} / ${kb(TOTAL_JS_GZIP_BUDGET_BYTES)}); shape guard clean.`,
+        )} / ${kb(PRECACHED_JS_GZIP_BUDGET_BYTES)} / ${kb(ON_DEMAND_JS_GZIP_BUDGET_BYTES)}); shape guard clean.`,
       );
       console.log(
         `WASM budget OK: ${kb(wasmRaw)} raw / ${kb(wasmGzip)} gzip across ${wasmEntries.length.toString()} files (budgets ${kb(

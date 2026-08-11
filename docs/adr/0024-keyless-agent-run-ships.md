@@ -62,8 +62,9 @@ change per build; the segment does not, so the precache policy is stable.
 ### 3. Excluded from install precache, runtime-cached on first use
 
 `buildPrecacheManifest` gains `isOnDemandAgentRunAssetPath`, matching the
-existing two exclusions in form and rationale. A visitor who never opens Agent
-Run downloads **zero** additional bytes. A visitor who opens it once has it
+existing two exclusions in form and rationale. The feature *body* — 195.65 kB
+gzip — leaves the install path entirely (see §Measured outcome for the part
+that does not). A visitor who opens it once has it
 runtime-cached by the service worker's existing same-origin GET path and keeps
 it offline thereafter. Offline-before-first-open degrades to the ordinary
 "not cached" path — an honest, visible failure, never a silent one.
@@ -73,10 +74,10 @@ it offline thereafter. Offline-before-first-open degrades to the ordinary
 `TOTAL_JS_GZIP_BUDGET_BYTES` currently fences one undifferentiated total. It
 becomes two budgets answering two different questions:
 
-- **`PRECACHED_JS_GZIP_BUDGET_BYTES = 1050 kB`** — unchanged in value and
-  meaning: what every visitor downloads at install. Agent Run must not enter
-  it, and the install-precache guard fails if an `agent-lazy/` asset appears
-  in the manifest.
+- **`PRECACHED_JS_GZIP_BUDGET_BYTES`** — what every visitor downloads at
+  install. The install-precache guard fails if an `agent-lazy/` asset appears
+  in the manifest. Set to 1050 kB when this ADR was written and **repriced to
+  1080 kB at integration**; see §Measured outcome.
 - **`ON_DEMAND_JS_GZIP_BUDGET_BYTES = 300 kB`** — a real ceiling on the
   on-demand segment, so "it's lazy" cannot become a licence for unbounded
   growth. Today's measured 235 kB leaves deliberate headroom, not slack for
@@ -100,6 +101,53 @@ headroom against a 235 kB feature is not a gap shrinking can close. A
 shrink pass is worthwhile on its own merits and runs in this round, but it is
 not a shipping strategy.
 
+## Measured outcome (recorded at integration, amends §Decision 3–4)
+
+The decision above predicted that excluding `agent-lazy/` from the install
+precache would cost non-users **zero** additional bytes. Measured on the
+integrated branch, that is **not true**, and this section records the real
+number rather than leaving the claim standing.
+
+| | gzip |
+| --- | ---: |
+| Baseline, Agent Run absent from the build | 1032.76 kB |
+| Shipped, after integration | **1065.21 kB** |
+| Install cost of shipping Agent Run | **+32.45 kB** |
+| Feature body moved to `agent-lazy/` (not installed) | 195.65 kB |
+
+The +32.45 kB decomposes into two parts, both traced to live import chains
+with no dead code remaining:
+
+- **~7 kB genuinely shared code.** Agent protocol and procedure-policy modules
+  that a *precached, non-agent* consumer also imports — chiefly
+  `agentRunProtocol.ts` (reached from `project/jobs/interactiveRunCheckpoint.ts`
+  and the `procedure/` family). Shared code cannot be excluded from precache
+  without breaking offline for the consumer that shares it.
+- **~25 kB chunk-fragmentation cost.** Carving a 190 kB feature out of
+  Rollup's automatic chunking pool repartitions the ~9 MB of unrelated library
+  code left behind into more, smaller chunks, which gzip less efficiently
+  together. This is the same physics the repo's bundle playbook already
+  records: splitting relocates bytes and adds per-chunk overhead; it never
+  shrinks their sum.
+
+Two alternatives were measured and rejected. **Content-based routing** (ask
+"is every module in this chunk agent-owned?" and leave `manualChunks`
+untouched) gives **1246 kB precached** — far worse, because without the force
+Rollup merges agent modules into chunks shared with precached consumers.
+**Further splitting** costs ~0.34 kB gzip per additional chunk, so it adds more
+than it recovers. **5.8 kB was recovered** by deferring
+`procedureSkillInstantiation` behind a dynamic import at its call site: its
+admission-policy graph was statically reachable from an eager panel but only
+*runs* when a person redeems a saved skill.
+
+`PRECACHED_JS_GZIP_BUDGET_BYTES` is therefore repriced 1050 → **1080 kB**
+against the measured 1065.21, with the derivation recorded at the constant.
+This is a deliberate, owner-approved install-weight regression of ~3%, accepted
+because it is what makes four improvement rounds of Agent Run reachable by any
+user at all. It is not a licence for further growth: the constant carries a
+"do not raise again without the same measured justification" note, and the
+on-demand fence is unchanged.
+
 ## Consequences
 
 - Agent Run becomes reachable by every user of a production build, keylessly,
@@ -108,7 +156,11 @@ not a shipping strategy.
 - The provider path's exposure is *unchanged*: still dev-server-only, still
   credential-gated, still absent from build output. This ADR ships capability,
   not reach.
-- Install weight is unchanged for visitors who do not open Agent Run.
+- Install weight rises **+32.45 kB gzip (~3%)** for every visitor, including
+  those who never open Agent Run — see §Measured outcome. The 195.65 kB
+  feature body is genuinely on-demand; the tail is shared code and
+  fragmentation that cannot be excluded without breaking offline for the
+  non-agent consumers that share it.
 - Two budgets must be kept honest instead of one; `check-bundle-budget.ts`
   reports both, and an `agent-lazy/` asset in the precache manifest is a hard
   failure with a named remedy.

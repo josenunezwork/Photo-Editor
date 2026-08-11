@@ -5124,8 +5124,11 @@ test("refuses a negated composite goal without a silent partial plan", async ({ 
   await waitForAgentRunQuietGround(workspace);
   await primaryAgentAction(workspace).click();
   await expect(workspace.getByTestId("agent-run-plan-review")).toHaveCount(0);
+  // IMP24 lane D rewrote this refusal to teach an alternative rather than only
+  // list forbidden verbs, so match the property that matters — the goal is
+  // declined and the person is pointed somewhere real — not the old wording.
   await expect(workspace.getByTestId("agent-run-local-planner-notice")).toContainText(
-    /nothing was proposed|never performs|refuses/i,
+    /nothing was proposed|never performs|refuses|outside the local planner/i,
   );
   expect(
     await page.evaluate(async () => {

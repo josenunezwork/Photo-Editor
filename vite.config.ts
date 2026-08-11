@@ -7,6 +7,7 @@ import { deriveCacheVersion, rewriteServiceWorkerVersion, standalonePrecachePath
 import { isEagerReachable } from './scripts/chunk-policy';
 import { buildCspHeaderValue, buildCspMetaValue, type CspBuildMode } from './src/lib/security/cspPolicy';
 import { localAiCompanionPlugin } from './scripts/local-ai-companion-plugin';
+import { resolveAgentRunBuildFlags } from './scripts/agent-run-build-flags';
 
 // Vite evaluates this config in Node, where `process` is defined. Declared
 // locally so we can read an env override without depending on @types/node.
@@ -28,7 +29,6 @@ const hostedBuild = process.env.VITE_HOSTED_ACCESS_ENABLED?.trim().toLowerCase()
 // This opt-in is intentionally evaluated by Vite's Node config, not exposed
 // through import.meta.env. A production build never installs the local route.
 const localAiCompanionEnabled = process.env.GIMPSHOP_LOCAL_AI === '1';
-const localAgentRunsEnabled = localAiCompanionEnabled && process.env.GIMPSHOP_AGENT_RUNS === '1';
 // Same posture for the MCP external-command inbox: a Node-only switch that
 // gates the browser-side poll, so the inbox client tree-shakes out of builds.
 const localMcpInboxEnabled = localAiCompanionEnabled && process.env.GIMPSHOP_MCP === '1';
@@ -120,9 +120,13 @@ function hostedArtifactBoundary() {
       };
       const assetPaths = emittedFiles(resolve(dist, 'assets'));
       const liteRtWasmPaths = emittedFiles(resolve(dist, 'litert-wasm'));
+      // ADR 0024 puts Agent Run's lazy graph under its own stable root. Pass
+      // that root through the same pure manifest builder as every other
+      // emitted path so its deliberate on-demand exclusion is testable.
+      const agentRunPaths = emittedFiles(resolve(dist, 'agent-lazy'));
       writeFileSync(
         resolve(dist, 'precache-manifest.json'),
-        standalonePrecachePaths(assetPaths, liteRtWasmPaths),
+        standalonePrecachePaths(assetPaths, liteRtWasmPaths, agentRunPaths),
         'utf8',
       );
     },
@@ -160,6 +164,7 @@ function cspMetaInjection() {
 // local `vite preview`. The app is a single client-side page, so relative
 // asset URLs resolve correctly regardless of the deploy path.
 export default defineConfig(({ command }) => {
+  const agentRunFlags = resolveAgentRunBuildFlags(command, process.env);
   // One reachability memo per build (see scripts/chunk-policy.ts).
   const chunkPolicyCache = new Map<string, boolean>();
   return {
@@ -167,9 +172,11 @@ export default defineConfig(({ command }) => {
   define: {
     __APP_VERSION__: JSON.stringify(appVersion),
     __BUILD_SHA__: JSON.stringify(buildSha),
-    // This is a capability-presence flag only; credentials, routes, and model
-    // configuration remain exclusively in the Node companion.
-    __LOCAL_AGENT_RUNS__: JSON.stringify(command === 'serve' && localAgentRunsEnabled),
+    // Agent Run's keyless local planner ships by default. The companion keeps
+    // its separate serve-only boundary below, so builds cannot reach a route,
+    // provider, model, or credential path.
+    __AGENT_RUNS__: JSON.stringify(agentRunFlags.__AGENT_RUNS__),
+    __LOCAL_AI_COMPANION__: JSON.stringify(agentRunFlags.__LOCAL_AI_COMPANION__),
     __LOCAL_MCP_INBOX__: JSON.stringify(command === 'serve' && localMcpInboxEnabled),
   },
   server: {
@@ -189,12 +196,46 @@ export default defineConfig(({ command }) => {
     sourcemap: 'hidden',
     rollupOptions: {
       output: {
+        onlyExplicitManualChunks: true,
+        // ADR 0024: Agent Run is shipped but fetched only when opened. Keep
+        // its files below a stable root so precache policy never depends on a
+        // content hash. Only the Agent Run entry and its independently lazy
+        // Agent Run children move; shared editor chunks stay cacheable and,
+        // critically, never become a false on-demand boot dependency.
+        chunkFileNames(chunk) {
+          const isAgentRunChunk = chunk.name === 'agent-run' || chunk.name.startsWith('agentRun');
+          return isAgentRunChunk
+            ? 'agent-lazy/[name]-[hash].js'
+            : 'assets/[name]-[hash].js';
+        },
         // Peel the heavy, downstream-only libraries (Radix primitives, the
         // icon set) into their own long-lived cache chunks so app edits don't
         // bust them. React and the rest stay in `vendor` — splitting React out
         // too creates a vendor<->react import cycle for no caching win. PSD
         // parsing stays isolated so its on-demand import does not inflate startup.
         manualChunks(id, { getModuleInfo }) {
+          // Keep Agent Run's UI entrypoints in an on-demand segment. Their
+          // transitive implementation graph remains owned by Rollup so shared
+          // editor/runtime modules retain their existing cache chunks.
+          // The whole `Agent*` family in this directory is reachable only from
+          // AgentRunWorkspace (verified at IMP24 integration: every importer of
+          // AgentCapabilityBrowser, AgentOperationPolicyEditor,
+          // AgentConversationThread, and AgentOutputWorkspace is the workspace
+          // itself). Matching the family — not just the `AgentRun` prefix —
+          // keeps a newly-deferred sibling inside the on-demand segment instead
+          // of silently minting a precached chunk, which is exactly what lane
+          // C's deferrals did before this widening.
+          // NOT LocalAgentRunShortcut: it is a ~1 kB top-bar button with no
+          // agent imports, rendered whenever the Project Hub is closed. Putting
+          // it in this chunk made opening ANY document download the entire
+          // 202 kB on-demand segment — the exact cost ADR 0024 exists to avoid
+          // (found by the shipped-artifact suite at IMP24 integration). Only
+          // modules that are genuinely reachable solely from the workspace
+          // belong here.
+          if (
+            id.includes('/src/ui/automation/Agent')
+            || id.includes('/src/ui/automation/runWorkspace/')
+          ) return 'agent-run';
           // The shared keymap is the entry point for stable editor state and
           // shortcut infrastructure. Keep that eager core in its own cache chunk
           // so ordinary AppShell changes do not push the main entry over budget.

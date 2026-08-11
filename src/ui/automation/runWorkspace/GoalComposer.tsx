@@ -5,6 +5,7 @@ import {
   selectAgentCapabilityStarterV1,
   type AgentCapabilityStarterV1,
 } from "@/lib/automation/agent/agentCapabilityStarters";
+import { KEYLESS_LOCAL_PLANNER_STARTERS_V1 } from "./keylessLocalPlannerPresentation";
 import {
   AGENT_GOAL_PREFLIGHT_GOAL_CHAR_CAP,
   inspectAgentGoalPreflightV1,
@@ -17,7 +18,7 @@ import {
   TONE_HEADINGS,
   TONE_ROW_CLASSES,
   terminalStatusTone,
-} from "../AgentRunHistoryPanel";
+} from "./runHistoryTone";
 import { RunContinuationSummary } from "./RunContinuationCard";
 
 /**
@@ -266,6 +267,7 @@ export function GoalComposerHelpers({
   now = Date.now,
   onChange,
   readOnly,
+  showKeylessStarters = false,
 }: {
   /** Omitted in tests that do not exercise the recent-goal list. */
   readonly historyStore?: GoalComposerHistoryStore;
@@ -273,6 +275,7 @@ export function GoalComposerHelpers({
   readonly now?: () => number;
   readonly onChange: (next: string) => void;
   readonly readOnly: boolean;
+  readonly showKeylessStarters?: boolean;
 }) {
   const [recentGoals, setRecentGoals] = useState<readonly RecentGoal[]>([]);
 
@@ -322,7 +325,7 @@ export function GoalComposerHelpers({
               Starters &amp; Recent Goals
             </span>
             <span className="block truncate text-[10px] text-muted">
-              {DRAFT_STARTERS.length} starters
+              {(showKeylessStarters ? KEYLESS_LOCAL_PLANNER_STARTERS_V1 : DRAFT_STARTERS).length} starters
               {recentGoals.length > 0
                 ? ` · ${recentGoals.length} recent`
                 : ""}{" "}
@@ -336,7 +339,7 @@ export function GoalComposerHelpers({
           Starters
         </p>
         <ul className="mt-1 flex flex-wrap gap-1">
-          {DRAFT_STARTERS.map((starter) => (
+          {(showKeylessStarters ? KEYLESS_LOCAL_PLANNER_STARTERS_V1 : DRAFT_STARTERS).map((starter) => (
             <li key={starter.id}>
               <button
                 className="focus-ring min-h-11 rounded border border-border px-2 text-[11px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
@@ -344,8 +347,12 @@ export function GoalComposerHelpers({
                 onClick={() => {
                   // Drafting only: the selection carries `authorityGranted`
                   // and `executionRequested` as literal false.
-                  const selection = selectAgentCapabilityStarterV1(starter.id);
-                  if (selection?.composerDraft) onChange(selection.composerDraft);
+                  if (showKeylessStarters && typeof starter.goal === "string")
+                    onChange(starter.goal);
+                  else {
+                    const selection = selectAgentCapabilityStarterV1(starter.id);
+                    if (selection?.composerDraft) onChange(selection.composerDraft);
+                  }
                 }}
                 type="button"
               >
