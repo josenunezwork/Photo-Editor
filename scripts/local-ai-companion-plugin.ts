@@ -82,6 +82,11 @@ const LOCAL_AGENT_LIVE_EVAL_SCENARIOS = new Set([
   "opacity-42",
   "flip-horizontal",
   "gaussian-blur-2",
+  // ADR 0013/0021 Plan Mode. Like its siblings this admits exactly ONE turn,
+  // which is all the first-turn plan proposal needs: the open question is
+  // whether a live model returns a well-formed v2 plan (tool + closed
+  // operation per step), not whether the local executor can run one.
+  "plan-composite",
 ]);
 const LOCAL_AGENT_LIVE_EVAL_MAX_DISPATCHES = 2;
 const LOCAL_AI_COMPANION_NONCE_HEADER = "x-gimpshop-local-ai-nonce";

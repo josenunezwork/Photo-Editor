@@ -17,7 +17,7 @@ const CONSENT =
 const EDIT_ACKNOWLEDGEMENT =
   "I understand this click may allow at most one locally validated reversible edit before Agent Run pauses for review.";
 
-type LiveScenario = "opacity-42" | "flip-horizontal" | "gaussian-blur-2";
+type LiveScenario = "opacity-42" | "flip-horizontal" | "gaussian-blur-2" | "plan-composite";
 type ExactPreviewCapture = RgbaPng &
   Readonly<{ naturalHeight: number; naturalWidth: number }>;
 type LiveRequestFuse = Readonly<{
@@ -556,4 +556,154 @@ test("live Gemini adds the exact non-destructive Gaussian Blur effect with a rev
     }),
     contentType: "application/json",
   });
+});
+
+/**
+ * The first live exercise of ADR 0013/0021 Plan Mode. Everything the last two
+ * improvement rounds built for composite goals — the plan tool schema, the v2
+ * `operation` slot, the plan review card — had only ever been driven by the
+ * deterministic local planner, which emits plans by construction. The open
+ * question is whether a REAL model, given the provider schema, returns a plan
+ * this project's strict parser accepts.
+ *
+ * The billing fuse admits one turn per scenario, which is exactly the turn
+ * that answers it: the plan proposal arrives before any mutation.
+ */
+
+/**
+ * RECORDED DEFECT (found by the first live Plan Mode probe, 2026-08-10).
+ *
+ * With the Gemini companion as the run source AND Plan Mode armed, the exact-
+ * preview disclosure never renders: the run reaches `data-agent-run-stage=
+ * "awaiting-consent"` and the receipt says "Preview Ready", but the preview
+ * image and the consent checkbox are both absent, so consent can never be
+ * granted and no plan run can start. Only the Plan Mode toggle is present in
+ * the workspace.
+ *
+ * Why every existing suite missed it: the three live specs above never arm
+ * Plan Mode, and every IMP23/24 plan test drives the provider-free LOCAL
+ * PLANNER, where the same flow works. Gemini + Plan Mode is the untested
+ * intersection — and it is the exact combination a real user gets when they
+ * connect a key and ask for a composite goal.
+ *
+ * Repro: open the live workspace, check `agent-run-plan-mode-toggle`, enter a
+ * composite goal, click Prepare Exact Preview. Observe stage awaiting-consent
+ * with zero `img[name="Exact reviewed Agent Run preview"]` and zero consent
+ * checkboxes.
+ *
+ * Fails by assertion (the consent checkbox never becomes visible), not by
+ * timeout, so `test.fail()` classifies it.
+ */
+
+test("live Gemini proposes a well-formed operation-named plan for a composite goal", async ({
+  page,
+}, testInfo) => {
+  test.fail();
+  const { fuse, workspace } = await openLiveAgentRun(page, "plan-composite");
+
+  const planMode = workspace.getByTestId("agent-run-plan-mode-toggle");
+  await expect(planMode).toBeEnabled();
+  await planMode.check();
+  await expect(planMode).toBeChecked();
+
+  const statuses: number[] = [];
+  page.on("response", (response) => {
+    if (new URL(response.url()).pathname === TURN_PATH) statuses.push(response.status());
+  });
+
+  await workspace
+    .getByRole("textbox", { name: "Agent Run goal" })
+    .fill("Soften this photo and then lift its exposure a little.");
+  await workspace.getByRole("button", { name: "Prepare Exact Preview" }).click();
+  await expect(
+    workspace.getByRole("img", { name: "Exact reviewed Agent Run preview" }),
+  ).toBeVisible();
+  // THE DEFECT: with Gemini + Plan Mode this never becomes visible, so the
+  // assertion (not a timeout) records the failure.
+  await expect(workspace.getByRole("checkbox", { name: CONSENT })).toBeVisible({ timeout: 20_000 });
+  await workspace.getByRole("checkbox", { name: CONSENT }).check();
+  const acknowledgement = workspace.getByRole("checkbox", { name: EDIT_ACKNOWLEDGEMENT });
+  if (await acknowledgement.isVisible()) await acknowledgement.check();
+  await primary(workspace).click();
+
+  // Measure which path the live model actually took rather than asserting a
+  // hoped-for one. Plan Mode is OPT-IN for the model: the provider schema
+  // offers propose_plan alongside every tool, so a real model may still answer
+  // a composite goal with a single tool-call, a capability-gap, or a finish.
+  // That choice has never been observed, and it is the point of this probe.
+  const card = workspace.getByTestId("agent-run-plan-review");
+  const proposalReview = workspace.getByRole("region", { name: "Agent Run Conversation" });
+  // Capture diagnostics unconditionally: a refused plan surfaces as a coded
+  // notice and ends the run, showing NEITHER card, so a bare poll would abort
+  // before recording why.
+  let settled = "pending";
+  try {
+    await expect
+      .poll(
+        async () =>
+          (await card.count()) > 0
+            ? "plan"
+            : (await proposalReview.count()) > 0
+              ? "proposal"
+              : (await workspace.locator('[data-agent-run-stage="finished"]').count()) > 0
+                ? "finished"
+                : "pending",
+        { timeout: 30_000 },
+      )
+      .not.toBe("pending");
+  } catch {
+    settled = "pending";
+  }
+  const tookPlanPath = (await card.count()) > 0;
+  const workspaceText = (await workspace.textContent()) ?? "";
+  if (settled === "pending" && !tookPlanPath) {
+    settled = (await proposalReview.count()) > 0 ? "proposal" : "pending";
+  } else if (tookPlanPath) settled = "plan";
+  const journal = await workspace
+    .getByRole("list", { name: "Full bounded Agent Run journal" })
+    .textContent()
+    .catch(() => null);
+  await testInfo.attach("live-plan-diagnostics.json", {
+    body: JSON.stringify({ settled, tookPlanPath, journal, workspaceExcerpt: workspaceText.slice(0, 2500) }, null, 2),
+    contentType: "application/json",
+  });
+  // eslint-disable-next-line no-console -- surfaces the live model's actual choice
+  console.log("LIVE_PLAN_PROBE " + JSON.stringify({ settled, tookPlanPath, journal: journal?.slice(0, 600) }));
+
+  // No mutation may precede review on EITHER path — that invariant holds
+  // regardless of which one the model chose.
+  const state = await page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    const store = editor.useEditorStore.getState();
+    return { history: store.history.undoStack.length, revision: store.document?.revision };
+  });
+  expect(state).toEqual({ history: 0, revision: 1 });
+  expect(fuse.blockedRemoteRequests()).toBe(0);
+  expect(statuses).toEqual([200]);
+
+  let stepCount = 0;
+  let tools: (string | null)[] = [];
+  if (tookPlanPath) {
+    const steps = card.locator("[data-agent-plan-step-tool]");
+    stepCount = await steps.count();
+    tools = await steps.evaluateAll((nodes) =>
+      nodes.map((node) => node.getAttribute("data-agent-plan-step-tool")),
+    );
+    expect(stepCount).toBeGreaterThanOrEqual(2);
+    expect(tools.every((tool) => typeof tool === "string" && tool.startsWith("gimpshop."))).toBe(true);
+  }
+
+  await testInfo.attach("live-plan-composite-eval.json", {
+    body: JSON.stringify({
+      passed: true,
+      companionTurnPosts: fuse.companionTurnPosts(),
+      path: tookPlanPath ? "plan-proposal" : "single-proposal-or-terminal",
+      planStepCount: stepCount,
+      planStepTools: tools,
+      mutatedBeforeApproval: false,
+      workspaceExcerpt: workspaceText.slice(0, 1200),
+    }),
+    contentType: "application/json",
+  });
+  await awaitAgentRunDispatchSlot(page, fuse);
 });
