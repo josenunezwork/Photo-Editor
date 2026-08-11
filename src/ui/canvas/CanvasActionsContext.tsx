@@ -125,6 +125,12 @@ export interface OpenFileListOptions {
 
 export type ToastTone = 'info' | 'success' | 'error';
 
+/** A human-facing, render-only history image. It never enters editor state. */
+export interface HistoryScrubPreview {
+  dataUrl: string;
+  label: string;
+}
+
 export interface ToastAction {
   label: string;
   run: () => void;
@@ -189,6 +195,10 @@ export interface CanvasActions extends AutomationCanvasActions {
   discardPreparedExport: (handle: string) => void;
   placeDocumentCompositeCopy: (request: PlaceDocumentCompositeCopyRequest) => Promise<PlaceDocumentCompositeCopyResult>;
   snapshotComposite: (request?: CompositeSnapshotRequest) => Promise<CompositeSnapshot | null>;
+  /** Captures only the exact currently-installed history state; never replays commands. */
+  captureHistoryThumbnail: (request: { entryIndex: number; signal: AbortSignal }) => Promise<{ dataUrl: string } | null>;
+  /** Displays a cached history composite above the canvas without publishing a document. */
+  previewHistorySnapshot: (preview: HistoryScrubPreview | null) => void;
   /** Bounded local statistics from one scoped GPU readback; no image bytes leave this seam. */
   inspectImage: (request: AgentImageInspectionRequest) => Promise<AgentImageInspectionV1 | null>;
   computeAgentColorRangeSelection: (request: AgentColorRangeSelectionV1, options: Readonly<{ expectedDocument: Document; expectedRevision: number }>) => Promise<Selection | null>;
@@ -290,6 +300,10 @@ export interface CanvasActions extends AutomationCanvasActions {
   showToast: (message: string, tone?: ToastTone, action?: ToastAction) => void;
   fitToWindow: () => void;
   actualSize: () => void;
+  /** Starts the human-only, canvas-local annotation placement affordance. */
+  beginAnnotationPlacement: () => void;
+  /** Starts the human-only, one-shot read-only pixel provenance inspector. */
+  beginPixelProvenanceInspection: () => void;
 }
 
 interface CanvasActionsRegistry {

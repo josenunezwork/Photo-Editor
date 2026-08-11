@@ -605,7 +605,7 @@ describe("project automation model", () => {
       artifact.selectedProjectRefIds,
     ).plan!;
     const planningActivity = aiTreatmentPlanningActivityProvenance("fast", {
-      maxRounds: 2,
+      maxRounds: 3,
       round: 1,
       stage: "plan-validated",
     });
@@ -628,8 +628,8 @@ describe("project automation model", () => {
     });
     expect(approved.plannerProvenance?.planningActivity).toEqual({
       kind: "planning-activity-v1",
-      maxRounds: 2,
-      maxOutputTokens: 1024,
+      maxRounds: 3,
+      maxOutputTokens: 2048,
       observedRound: 1,
       finalStage: "plan-validated",
       thinkingLevel: "minimal",
@@ -745,14 +745,14 @@ describe("project automation model", () => {
   it("persists only a final local planning receipt and fingerprints it with the approval", () => {
     expect(
       aiTreatmentPlanningActivityProvenance("fast", {
-        maxRounds: 2,
+        maxRounds: 3,
         round: 2,
         stage: "plan-validated",
       }),
     ).toEqual({
       kind: "planning-activity-v1",
-      maxRounds: 2,
-      maxOutputTokens: 1024,
+      maxRounds: 3,
+      maxOutputTokens: 2048,
       observedRound: 2,
       finalStage: "plan-validated",
       thinkingLevel: "minimal",
@@ -766,7 +766,7 @@ describe("project automation model", () => {
     ).toBeUndefined();
     expect(
       aiTreatmentPlanningActivityProvenance("fast", {
-        maxRounds: 2,
+        maxRounds: 3,
         round: 2,
         stage: "provider-response",
       }),
@@ -788,7 +788,7 @@ describe("project automation model", () => {
       plannerRole: "fast" as const,
     };
     const receipt = aiTreatmentPlanningActivityProvenance("fast", {
-      maxRounds: 2,
+      maxRounds: 3,
       round: 1,
       stage: "plan-validated",
     })!;

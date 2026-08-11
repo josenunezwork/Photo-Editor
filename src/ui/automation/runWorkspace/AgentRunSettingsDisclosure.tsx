@@ -106,7 +106,7 @@ export function AgentRunSettingsDisclosure({
                   [
                     "interactive-s",
                     "Interactive S",
-                    "Runs here · 8 turns, 4 edits, 5 views · review after every edit",
+                    `Runs here · ${AGENT_RUN_OPERATIONAL_BUDGET.maxTurns} turns, ${AGENT_RUN_OPERATIONAL_BUDGET.maxMutations} edits, ${AGENT_RUN_OPERATIONAL_BUDGET.maxVisualObservations} views · review after every edit`,
                   ],
                   [
                     "procedure-m",

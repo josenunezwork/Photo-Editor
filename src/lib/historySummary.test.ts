@@ -203,6 +203,16 @@ describe('historyMemoryUsageMeta', () => {
     });
   });
 
+  it('includes bounded visual-history thumbnail bytes in the truthful memory meter', () => {
+    const history = createHistoryState(12, 4096);
+
+    expect(historyMemoryUsageMeta(history, 1024)).toMatchObject({
+      ariaLabel: 'History memory usage: 1.0 KB of 4.0 KB (25%)',
+      percent: 25,
+      retainedLabel: '1.0 KB',
+    });
+  });
+
   it('clamps invalid or over-limit usage to safe percentages', () => {
     const zeroLimit = createHistoryState(12, 0);
     const overLimit = createHistoryState(12, 4096);

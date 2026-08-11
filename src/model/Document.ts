@@ -1,6 +1,7 @@
 import { createId, createRasterLayer, normalizeLayerSourceSizes, type Layer, type LayerColorLabel } from './Layer';
 import { normalizeLayerClipping, normalizeLayerParentage } from './LayerClipping';
 import type { Guide } from './Guide';
+import type { Annotation } from './Annotation';
 import type { Selection } from './Selection';
 import { createDocumentColorSettings, type DocumentColorSettings } from '@/lib/image/colorProfile';
 import { normalizeLayerQuads } from '@/lib/layerQuad';
@@ -14,6 +15,7 @@ export interface Document {
   colorSettings: DocumentColorSettings;
   embeddedColorProfile: Uint8Array | null;
   guides: Guide[];
+  annotations: Annotation[];
   layers: Layer[];
   activeLayerId: string | null;
   selection: Selection | null;
@@ -29,6 +31,7 @@ export interface CreateDocumentOptions {
   colorSettings?: DocumentColorSettings;
   embeddedColorProfile?: Uint8Array | null;
   guides?: Guide[];
+  annotations?: Annotation[];
   layers?: Layer[];
   activeLayerId?: string | null;
 }
@@ -42,6 +45,7 @@ export function createDocument({
   colorSettings = createDocumentColorSettings(),
   embeddedColorProfile = null,
   guides = [],
+  annotations = [],
   layers = [],
   activeLayerId = layers.length > 0 ? layers[layers.length - 1].id : null,
 }: CreateDocumentOptions): Document {
@@ -59,6 +63,7 @@ export function createDocument({
     },
     embeddedColorProfile: embeddedColorProfile ? embeddedColorProfile.slice() : null,
     guides: [...guides],
+    annotations: [...annotations],
     layers: normalizedLayers,
     activeLayerId: activeLayerId === null
       ? null

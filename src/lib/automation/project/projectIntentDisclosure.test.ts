@@ -38,8 +38,8 @@ describe('project intent disclosure', () => {
     expect(capabilities.every((capability) => instruction.includes(capability.toolName))).toBe(true);
     expect(instruction).not.toMatch(/allowUi|confirmed|idempotencyKey|projectId|targetId/);
     expect(new TextEncoder().encode(instruction).byteLength).toBeLessThan(32 * 1024);
-    expect(projectIntentDisclosureBudget()).toMatchObject({ model: expect.any(String), maxRounds: 2, maxOutputTokens: 1024 });
-    expect(projectIntentDisclosureBudget('reasoning')).toMatchObject({ model: 'gemini-3.6-flash', maxRounds: 3, maxOutputTokens: 4096, thinkingLevel: 'medium' });
+    expect(projectIntentDisclosureBudget()).toMatchObject({ model: expect.any(String), maxRounds: 3, maxOutputTokens: 2048 });
+    expect(projectIntentDisclosureBudget('reasoning')).toMatchObject({ model: 'gemini-3.6-flash', maxRounds: 6, maxOutputTokens: 8192, thinkingLevel: 'medium' });
     expect(projectIntentSystemInstruction()).toBe('Use only the published Project Intent tools. Do not return prose with a tool call.');
   });
 

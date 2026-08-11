@@ -12,6 +12,7 @@ import { createQuickMaskSlice, type QuickMaskSlice } from './slices/quickMaskSli
 import { createColorSamplerSlice, type ColorSamplerSlice } from './slices/colorSamplerSlice';
 import { createRecentFilesSlice, type RecentFilesSlice } from './slices/recentFilesSlice';
 import { createGuideSlice, type GuideSlice } from './slices/guideSlice';
+import { createAnnotationSlice, type AnnotationSlice } from './slices/annotationSlice';
 import { createViewportSlice, fitViewport, hasMeasuredCanvas, type ViewportSlice } from './slices/viewportSlice';
 import { createLayerThumbnailSlice, type LayerThumbnail, type LayerThumbnailSlice } from './slices/layerThumbnailSlice';
 
@@ -167,6 +168,7 @@ import {
   type HistoryPushPlan,
   type HistoryState,
 } from './history';
+import { HistoryThumbnailCache, historyThumbnailKey } from '@/lib/historyVisuals';
 
 import type {
   ToolId,
@@ -367,6 +369,14 @@ export interface EditorDocumentSession {
   compareEffectsPeek: boolean;
   effectSoloTarget: EffectSoloTarget | null;
   documentStartContext: 'blank-canvas' | null;
+}
+
+/** Exact post-push state that CanvasView may capture only after rendering and idle. */
+export interface HistoryThumbnailCaptureTarget {
+  readonly document: Document;
+  readonly entryIndex: number;
+  readonly key: string;
+  readonly revision: number;
 }
 
 /** Exact identity check used before declaring an isolated session restored. */
@@ -1501,6 +1511,12 @@ export interface DocumentMutationOptions {
   /** Groups only commands whose undo/resource contract is explicitly compatible. */
   readonly coalesceKey?: string;
   /**
+   * Model-only coalescing may retain an earlier document for the merged undo.
+   * Resource-backed edits must leave this absent because their snapshots are
+   * retired when a prior command is replaced.
+   */
+  readonly undoDocument?: Document;
+  /**
    * Explicit authority for a mutation performed while a transient automation
    * document is isolated. Normal editor work deliberately does not need one.
    */
@@ -1604,7 +1620,7 @@ class CleanupAggregateError extends Error {
   }
 }
 
-interface EditorState extends AlphaSelectionSlice, BrushTipLibrarySlice, ColorSamplerSlice, GuideSlice, LayerThumbnailSlice, QuickMaskSlice, RecentFilesSlice, SavedSelectionSlice, ViewportSlice {
+interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibrarySlice, ColorSamplerSlice, GuideSlice, LayerThumbnailSlice, QuickMaskSlice, RecentFilesSlice, SavedSelectionSlice, ViewportSlice {
   /**
    * True while an automation variant owns a disposable document/history branch.
    * The app shell uses this as a global UI mutation lease: automation may keep
@@ -1627,6 +1643,7 @@ interface EditorState extends AlphaSelectionSlice, BrushTipLibrarySlice, ColorSa
   panelWidth: number;
   showRulers: boolean;
   showGuides: boolean;
+  showAnnotations: boolean;
   snapToGuides: boolean;
   showPixelGrid: boolean;
   showPanels: boolean;
@@ -1651,6 +1668,12 @@ interface EditorState extends AlphaSelectionSlice, BrushTipLibrarySlice, ColorSa
   selectedLayerIds: string[];
   cursor: CursorPosition | null;
   history: HistoryState;
+  /** Encoded composite previews for the active document; never part of command history. */
+  historyThumbnailCache: HistoryThumbnailCache;
+  /** Increments whenever the document-scoped thumbnail cache changes. */
+  historyThumbnailVersion: number;
+  /** Latest pushed state awaiting CanvasView's post-render idle capture. */
+  historyThumbnailCaptureTarget: HistoryThumbnailCaptureTarget | null;
   historyMemoryWarning: HistoryMemoryWarning | null;
   documentByteAdmissionWarning: DocumentByteAdmissionWarning | null;
   opacityDraft: OpacityDraft | null;
@@ -1682,6 +1705,7 @@ interface EditorState extends AlphaSelectionSlice, BrushTipLibrarySlice, ColorSa
   togglePanel: (panel: PanelId) => void;
   toggleRulers: () => void;
   toggleGuides: () => void;
+  toggleAnnotations: () => void;
   toggleGuideSnapping: () => void;
   togglePixelGrid: () => void;
   togglePanels: () => void;
@@ -1940,6 +1964,26 @@ export const useEditorStore = create<EditorState>((set, get) => {
   const historyTransactionSentinel: Command = { label: 'History transition', do: () => undefined, undo: () => undefined };
   let documentReplacementEpoch = 0;
   let activeDocumentTransition: DocumentTransitionToken | null = null;
+  const createHistoryThumbnailCache = (): HistoryThumbnailCache => new HistoryThumbnailCache(() => {
+    set((state) => ({ historyThumbnailVersion: state.historyThumbnailVersion + 1 }));
+  });
+  const historyThumbnailTarget = (
+    document: Document | null,
+    history: HistoryState,
+    command: Command,
+  ): HistoryThumbnailCaptureTarget | null => {
+    if (!document || history.undoStack[history.undoStack.length - 1] !== command) {
+      return null;
+    }
+
+    const entryIndex = history.undoStack.length - 1;
+    return Object.freeze({
+      document,
+      entryIndex,
+      key: historyThumbnailKey(document.id, command, entryIndex),
+      revision: document.revision,
+    });
+  };
   const assertHistoryTransactionIdle = (): void => {
     if (activeHistoryTransaction !== null) {
       throw new Error('An undo or redo transition is already running.');
@@ -2057,6 +2101,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
   ): void => {
     assertDocumentMutationAllowed(isolationToken, transitionToken);
     documentReplacementEpoch += 1;
+    get().historyThumbnailCache.clear();
+    const historyThumbnailCache = createHistoryThumbnailCache();
     const document = documentWithActiveLayerInvariant(session.document);
     const normalizedLayerState = document
       ? setDocumentForLayerMutation(document, session, session.selectedLayerIds)
@@ -2083,6 +2129,9 @@ export const useEditorStore = create<EditorState>((set, get) => {
       effectSoloTarget: normalizedLayerState?.effectSoloTarget ?? null,
       documentStartContext: session.documentStartContext,
       cursor: null,
+      historyThumbnailCache,
+      historyThumbnailVersion: 0,
+      historyThumbnailCaptureTarget: null,
     });
   };
 
@@ -2405,6 +2454,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
           }
           return {
             history: plan.history,
+            historyThumbnailCaptureTarget: historyThumbnailTarget(state.document, plan.history, contextualCommand),
             historyMemoryWarning: warningRef.warning ?? state.historyMemoryWarning,
             dirty: state.document !== null,
           };
@@ -2503,6 +2553,9 @@ export const useEditorStore = create<EditorState>((set, get) => {
             }
             return plan.history;
           })(),
+          historyThumbnailCaptureTarget: planRef.value
+            ? historyThumbnailTarget(document, planRef.value.history, contextual.command)
+            : null,
           historyMemoryWarning: warningRef.warning ?? state.historyMemoryWarning,
           pendingInitialFit: false,
           dirty: document !== null,
@@ -2651,6 +2704,10 @@ export const useEditorStore = create<EditorState>((set, get) => {
     }
 
     const beforeSelectedLayerIds = normalizeSelectedLayerIds(before, beforeState.selectedLayerIds);
+    const undoDocument = options?.undoDocument ?? before;
+    const undoSelectedLayerIds = undoDocument === before
+      ? beforeSelectedLayerIds
+      : normalizeSelectedLayerIds(undoDocument, beforeSelectedLayerIds);
 
     const after = buildNext(before);
 
@@ -2672,8 +2729,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
           setDocumentFromCommand(after, options?.isolationToken, afterSelectedLayerIds);
         },
         undo: () => {
-          resourceUndo?.(before, after);
-          setDocumentFromCommand(before, options?.isolationToken, beforeSelectedLayerIds);
+          resourceUndo?.(undoDocument, after);
+          setDocumentFromCommand(undoDocument, options?.isolationToken, undoSelectedLayerIds);
         },
         memoryBytes,
         dispose: disposeCompletedDocumentResourceCommandRetainedData(backupIds, options),
@@ -2822,6 +2879,9 @@ export const useEditorStore = create<EditorState>((set, get) => {
     selectedLayerIds: [],
     cursor: null,
     history: createHistoryState(),
+    historyThumbnailCache: createHistoryThumbnailCache(),
+    historyThumbnailVersion: 0,
+    historyThumbnailCaptureTarget: null,
     historyMemoryWarning: null,
     documentByteAdmissionWarning: null,
     opacityDraft: null,
@@ -3255,6 +3315,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
       assertDocumentReplacementAllowed(options?.isolationToken, options?.transitionToken);
       documentReplacementEpoch += 1;
       const installedDocument = documentWithActiveLayerInvariant(document);
+      get().historyThumbnailCache.clear();
+      const historyThumbnailCache = createHistoryThumbnailCache();
       activeHistoryTransaction = historyTransactionSentinel;
       try {
       set((state) => {
@@ -3268,6 +3330,9 @@ export const useEditorStore = create<EditorState>((set, get) => {
           selectedLayerIds: installedDocument?.activeLayerId ? [installedDocument.activeLayerId] : [],
           cursor: null,
           history: createHistoryState(),
+          historyThumbnailCache,
+          historyThumbnailVersion: 0,
+          historyThumbnailCaptureTarget: null,
           historyMemoryWarning: null,
           documentByteAdmissionWarning: null,
           layerThumbnails: {},
@@ -3396,6 +3461,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
       assertDocumentReplacementAllowed();
       documentReplacementEpoch += 1;
       const document = createBlankDocument(width, height);
+      get().historyThumbnailCache.clear();
+      const historyThumbnailCache = createHistoryThumbnailCache();
       activeHistoryTransaction = historyTransactionSentinel;
       try {
       set((state) => {
@@ -3409,6 +3476,9 @@ export const useEditorStore = create<EditorState>((set, get) => {
           selectedLayerIds: document.activeLayerId ? [document.activeLayerId] : [],
           cursor: null,
           history: createHistoryState(),
+          historyThumbnailCache,
+          historyThumbnailVersion: 0,
+          historyThumbnailCaptureTarget: null,
           historyMemoryWarning: null,
           documentByteAdmissionWarning: null,
           layerThumbnails: {},
@@ -3819,12 +3889,13 @@ export const useEditorStore = create<EditorState>((set, get) => {
       activeHistoryTransaction = historyTransactionSentinel;
       try {
       const history = get().history;
+      get().historyThumbnailCache.clear();
       // Detach first. A throwing GPU disposer must never leave timeline entries
       // installed after their resources have been released.
       const detached = detachHistory(history);
       let publicationError: unknown = null;
       try {
-        set({ history: detached });
+        set({ history: detached, historyThumbnailCaptureTarget: null });
       } catch (error) {
         publicationError = error;
       }
@@ -5750,6 +5821,17 @@ export const useEditorStore = create<EditorState>((set, get) => {
     }), createRecentFilesSlice({ set }), createGuideSlice({
       get,
       commitDocumentChange: (label, buildNext) => runDocumentCommand(label, buildNext),
+    }), createAnnotationSlice({
+      get,
+      commitDocumentChange: (label, buildNext, options) => runDocumentCommand(
+        label,
+        buildNext,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        options?.coalesceKey ? { coalesceKey: options.coalesceKey, undoDocument: options.undoDocument } : undefined,
+      ),
     }), createViewportSlice({ set, assertWorkspaceMutationAllowed: assertIsolationWorkspaceAllowed }), createLayerThumbnailSlice({ set, assertWorkspaceMutationAllowed: assertIsolationWorkspaceAllowed }), createSavedSelectionSlice({
       set,
       get,

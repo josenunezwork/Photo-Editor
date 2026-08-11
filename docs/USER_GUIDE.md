@@ -1543,6 +1543,23 @@ duplicate or out-of-bounds positions. View > Show/Hide Guides toggles the overla
 within six screen pixels while moving (using the displayed bounds for rotated layers); hold Alt during the drag to bypass snapping. Guides are saved in `.gimpshop`
 projects and follow image scale, content-aware scale, crop, canvas resize, flip, and 90-degree rotation operations.
 
+**Canvas annotations.** Choose **View > Add Annotation** (or search `add annotation` in the command palette), then
+click a point on the image and type the review note. The pin stays at that document coordinate while you pan, zoom,
+or resize the window; it remains a constant, usable screen size. Click or focus a pin to edit it, drag to move it,
+use arrow keys to nudge it (Shift+arrow moves 10 px), and press Delete or Backspace to remove it. **View >
+Show/Hide Annotations** hides every pin without changing the document or its history. Annotations save in native
+`.gimpshop` projects for review and handoff, but they are never image content: they do not appear in exports, copied
+composites, flattened images, snapshots, history thumbnails, or Agent Run previews.
+
+**Pixel provenance.** Choose **View > Inspect Pixel Provenance…**, then click one image pixel. The read-only dialog
+shows the actual GPU-rendered source, adjustment, layer-style, mask, opacity, and blend checkpoints that produced the
+final color—no document change, history entry, or export is created. Rows retain pipeline order, while a ΔE contribution
+bar and headline identify the largest evaluated change. Consecutive changes below ΔE 1.00 are grouped as “no visible
+change”; activate that row with Enter or Space to expand the exact intermediate values. Every swatch includes HEX,
+RGBA8, and (when the browser supports float readback) RGBA16 numeric values. Rows marked **Full-resolution value** use
+the actual full-size renderer because a spatial or structural operation cannot truthfully be isolated to one texel. If a
+very long stack reaches the displayed stage cap, omitted rows are not ranked.
+
 **Appearance (theme and accent).** Edit > Preferences has an Appearance section to switch between the Dark and Light
 themes and to pick an accent color (eight curated presets plus a custom color picker). View > Switch to Light/Dark
 Theme toggles the theme directly. Your choice is saved locally and applied before the app paints, so there is no flash
@@ -1560,6 +1577,14 @@ undo/redo targets, source document name, and semantic timeline rows for bug repo
 is active, the panel Copy action exports the visible filtered rows and marks the scope in the copied text. The full
 timeline copy path is available from Edit > Copy History Summary and command-palette searches such as
 `history handoff` or `undo timeline`.
+
+**Visual history scrubber.** History rows show a small composite thumbnail when that retained state can be read from
+the renderer; an unavailable renderer or a state that has not yet been rendered shows a quiet placeholder instead of
+blocking the panel. Hover a row to show its cached composite over the canvas, or Tab to the row for the same preview
+with a keyboard. Leave the row or move focus away to restore the live canvas. This is strictly a view-only inspection:
+scrubbing does not change the document revision, save state, undo/redo stacks, recovery data, or project content.
+History thumbnails use a bounded local cache whose retained bytes are included in the History Memory stat; closing the
+panel or changing documents cancels pending thumbnail work.
 
 ## Shortcuts
 
@@ -1686,7 +1711,7 @@ benchmark runs, the copy action exports the same result block for review notes.
 
 ## Saving And Exporting
 
-Use Save Project for the native .gimpshop format. It is a zip-based project package with a JSON manifest plus layer, mask, and selection assets. Use this format when you need to preserve layers, masks, effects, styles, text metadata, and ruler guides.
+Use Save Project for the native .gimpshop format. It is a zip-based project package with a JSON manifest plus layer, mask, and selection assets. Use this format when you need to preserve layers, masks, effects, styles, text metadata, ruler guides, and pinned canvas annotations.
 
 Use Export for flattened output formats:
 
@@ -1707,6 +1732,8 @@ the active raster layer. Cmd+C and Cmd+X continue to use native size.
 
 Save, Export, Quick Export, Copy Composite, Stamp Visible, Flatten, and recovery snapshots always use the canonical
 **After** result. The temporary Before-effects side and divider are never written into a project or flattened output.
+Canvas annotations, guides, selection ants, cursors, and other editor overlays are also never written into those
+pixels.
 
 **Automatic session recovery.** While you have unsaved changes, the editor autosaves a private snapshot of the whole
 project to your browser's local storage a couple of seconds after you pause editing. If a tab crashes or is closed by

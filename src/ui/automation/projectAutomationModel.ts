@@ -1001,7 +1001,7 @@ export function detachProjectAutomationSubmission(
       activity.kind !== "planning-activity-v1" ||
       !Number.isSafeInteger(activity.maxRounds) ||
       activity.maxRounds < 1 ||
-      activity.maxRounds > 3 ||
+      activity.maxRounds > 6 ||
       !Number.isSafeInteger(activity.maxOutputTokens) ||
       activity.maxOutputTokens < 1 ||
       activity.maxOutputTokens > 8_192 ||

@@ -73,6 +73,7 @@ import type {
   EditorDocumentSession,
 } from '@/state/editorStore';
 import { createDocument, replaceLayers, type Document as EditorDocument } from '@/model/Document';
+import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
 import { createId, createRasterLayer, layerSourceSize, type Layer } from '@/model/Layer';
 import { createSelectionFromMask, type Selection } from '@/model/Selection';
 import type { EmptyCanvasSampleTourItem } from '@/lib/emptyCanvas';
@@ -2173,7 +2174,11 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     };
 
     assertCaptureStillMatches();
-    const composite = compositor.readCompositePixelsSrgb(capturedDocument);
+    const composite = readPixelOnlyDocumentOutput(
+      'library-flattened-snapshot',
+      capturedDocument,
+      (target) => compositor.readCompositePixelsSrgb(target),
+    );
     assertCaptureStillMatches();
     const saved = await saveProjectDocumentSnapshotDetailed({
       document: capturedDocument,

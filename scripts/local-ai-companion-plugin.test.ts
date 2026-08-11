@@ -3253,13 +3253,14 @@ describe("local Project Intent route", () => {
       ],
     });
     const armedSent = armedRequests[0] as {
+      input: unknown;
       instructions: string;
       tools: Array<{ name: string }>;
     };
     expect(armedSent.tools.map((tool) => tool.name)).toContain(
       "gimpshop_propose_plan",
     );
-    expect(armedSent.instructions).toContain("propose_plan");
+    expect(JSON.stringify(armedSent.input)).toContain("propose_plan");
 
     // Anything but the literal "1" is un-armed, and so is an absent header.
     for (const header of [undefined, "0", "true", "yes"]) {

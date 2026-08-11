@@ -21,6 +21,7 @@ import {
   type AgentTrustPolicyAvailabilityV1,
   type AgentTrustPolicyChangeV1,
 } from "@/lib/automation/agent/agentTrustPolicy";
+import { AGENT_RUN_OPERATIONAL_BUDGET } from "@/lib/automation/agent/agentRunBudget";
 
 export interface AgentTrustDialProps {
   /**
@@ -371,7 +372,7 @@ export function AgentTrustDial({
           </p>
         </div>
         <span className="shrink-0 rounded border border-border bg-input px-2 py-1 text-[10px] tabular-nums text-secondary">
-          Interactive S: 8 turns · 4 edits
+          Interactive S: {AGENT_RUN_OPERATIONAL_BUDGET.maxTurns} turns · {AGENT_RUN_OPERATIONAL_BUDGET.maxMutations} edits
         </span>
       </div>
 

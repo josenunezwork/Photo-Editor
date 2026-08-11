@@ -7,10 +7,26 @@ import {
   type AgentRunBudgetV1,
 } from './agentRunProtocol';
 
-export const AGENT_RUN_DISPATCH_MIN_INTERVAL_MS = 1_050;
+// 30 ms admits 2,000 RPM: half of the 4,000 RPM provider capacity, retaining
+// headroom for future concurrent batch work.
+export const AGENT_RUN_DISPATCH_MIN_INTERVAL_MS = 30;
+
+export const AGENT_RUN_COST_BUDGET: Readonly<
+  Pick<AgentRunBudgetV1, 'maxTurns' | 'maxVisualObservations'>
+> = Object.freeze({
+  maxTurns: AGENT_RUN_DEFAULT_BUDGET_V1.maxTurns,
+  maxVisualObservations: AGENT_RUN_DEFAULT_BUDGET_V1.maxVisualObservations,
+});
+
+export const AGENT_RUN_AUTHORITY_BUDGET: Readonly<
+  Pick<AgentRunBudgetV1, 'maxMutations'>
+> = Object.freeze({
+  maxMutations: AGENT_RUN_DEFAULT_BUDGET_V1.maxMutations,
+});
 
 export const AGENT_RUN_OPERATIONAL_BUDGET: Readonly<AgentRunBudgetV1> = Object.freeze({
-  ...AGENT_RUN_DEFAULT_BUDGET_V1,
+  ...AGENT_RUN_COST_BUDGET,
+  ...AGENT_RUN_AUTHORITY_BUDGET,
 });
 
 export const AGENT_RUN_DISPATCH_CANCELLED = 'agent-run-dispatch-cancelled';

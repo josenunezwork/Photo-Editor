@@ -6867,3 +6867,64 @@ still dev-server-only, still absent from build output.
 **Carry-overs:** the live-key cassette recording (`npm run automation:agent-gemini-canary --
 --record`) still blocks IMP19 workstream I after five rounds; browser-level plan-drift teardown
 (harness gap, task chip); the two IMP22 defects; live-provider behaviour remains unproven.
+
+## IMP25 — Agent cost budgets are not authority budgets (landed 2026-08-11) ✅
+
+**Acceptance/result:** ADR 0025 separates the frozen Agent Run cost projection
+(`20` turns / `12` visual observations) from the frozen authority projection
+(`4` mutations) before their unchanged three-key wire grant is composed. Wire
+ceilings admit `32` turns and `24` observations while `MAX_AGENT_MUTATIONS = 8`,
+confirmation, UI gates, allowlists, receipt version, and receipt exact-key
+grammar remain unchanged. Dispatch is 30 ms (2,000 RPM, retaining headroom
+below the 4,000 RPM provider capacity); Fast/Detailed planning routes are
+3/2,048 and 6/8,192 respectively. Phase A moves Plan Mode teaching from the
+system instruction to the first user payload and proves byte-identical
+Gemini-compatible system instructions across successive turns. Phase B
+explicit caching is intentionally not shipped: current official Gemini
+documentation describes the GenerateContent cache field and TTL lifecycle but
+does not publish the minimum cacheable-input token value for both active
+models, so its required contract check cannot be completed.
+
+## IMP26 — Visual history scrubber (2026-08-11) ✅
+
+History now has a bounded, panel-local visual cache: each row has a compact 112 px composite thumbnail when an
+exact retained state is available, otherwise a neutral placeholder. Hover and keyboard focus use the same cached
+render-only preview over the canvas; leaving restores the live composite without a document mutation, revision bump,
+history action, or dirty-state change. Composite readback is lazy and never runs in the synchronous history-push path.
+The LRU holds at most 1 MiB of retained image-string bytes, cancels on panel close/document change, and contributes to
+the existing History Memory meter while respecting the remaining history byte headroom. Tests cover no capture on
+push, LRU accounting, renderer-unavailable placeholders, cancellation, revision/history non-mutation, and focus/hover
+parity. Bundle measurement and final verification are recorded with the IMP26 handoff.
+
+## IMP27 — Canvas-anchored annotations (2026-08-11) ✅
+
+Native `.gimpshop` documents now carry optional, version-1-compatible document-space annotations: concise review
+notes with an image-pixel anchor, text, and timestamp. A human-only View/command-palette placement flow opens a
+constant-screen-size, keyboard-operable DOM pin over the WebGL canvas; notes can be edited, dragged, nudged, deleted,
+or hidden without treating the overlay as image content. Add, move, edit, and delete are reversible history commands;
+uninterrupted text edits or drag frames for one note coalesce to one undo step. Empty annotation lists stay omitted
+from project manifests so legacy project bytes retain their prior shape, and old version-1 archives load with `[]`.
+
+Acceptance coverage proves metadata persistence, legacy loading, undo/redo/coalescing, accessibility/viewport
+anchoring, no-dirty visibility toggling, and the annotation-free pixel boundary for export, flatten, library flattened
+snapshots, bounded composite snapshots, history thumbnails, and agent observation previews. PSD and OpenRaster remain
+intentionally unchanged.
+
+## IMP28 — Pixel Provenance Inspector (2026-08-11) ✅
+
+**Acceptance/result:** View > Inspect Pixel Provenance… arms a human-only, one-shot crosshair. The next primary
+canvas click dynamically loads a read-only inspector and evaluates bounded GPU checkpoints through the normal
+compositor and `CompositorReadback`; pointer movement never evaluates, and the document revision, history, and dirty
+state remain unchanged. The inspector presents source, enabled/disabled adjustment nodes in order, layer styles in
+their real below/above placement, mask, opacity, and actual backdrop blend for every visible layer, retaining the
+renderer's group and clipping traversal rather than duplicating shader math on the CPU.
+
+Rows remain in pipeline order but are ranked by CIE76 ΔE. Consecutive sub-ΔE-1 adjustment/style rows collapse into an
+expandable summary, while source, mask, opacity, blend, and the largest evaluated contributor stay visible. The
+headline names that largest contributor. A 64-checkpoint cap bounds work and explicitly reports unranked omissions.
+Pointwise stacks use a one-pixel canonical readback; any spatial, style, mask, opacity, or blend checkpoint declares
+that it came from the full-resolution renderer. If WebGL is unavailable, the dialog reports that state without retrying.
+
+Focused coverage proves perceptual collapsing, cap/read-only semantics, strict GPU caller-state restoration for 8- and
+16-bit one-pixel readback, no pointer-move invocation, and keyboard/screen-reader navigation with numeric color values.
+The final typecheck, build, bundle, and suite evidence is recorded with the IMP28 handoff.

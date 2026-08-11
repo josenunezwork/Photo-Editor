@@ -1811,15 +1811,39 @@ export class Compositor {
       return null;
     }
 
-    const pixels = this.readCompositePixelsSrgb(document);
-    const offset = (Math.floor(y) * pixels.width + Math.floor(x)) * 4;
+    return this.withGlState(() => {
+      const composite = this.composite(document);
+      const pixel = this.readback.readTexturePixelSrgb(composite.texture, Math.floor(x), Math.floor(y));
 
-    return {
-      r: (pixels.data[offset] ?? 0) / 255,
-      g: (pixels.data[offset + 1] ?? 0) / 255,
-      b: (pixels.data[offset + 2] ?? 0) / 255,
-      a: (pixels.data[offset + 3] ?? 255) / 255,
-    };
+      return {
+        r: (pixel[0] ?? 0) / 255,
+        g: (pixel[1] ?? 0) / 255,
+        b: (pixel[2] ?? 0) / 255,
+        a: (pixel[3] ?? 255) / 255,
+      };
+    });
+  }
+
+  /**
+   * One-pixel deep-colour readback for the human-only provenance inspector.
+   * It is deliberately separate from the public 16-bit export path so callers
+   * cannot accidentally allocate a full document-sized CPU buffer for a single
+   * explanation checkpoint.
+   */
+  sampleCompositePixelSrgb16(document: Document, x: number, y: number): Uint16Array | null {
+    if (!this.caps.colorBufferFloat || x < 0 || y < 0 || x >= document.width || y >= document.height) {
+      return null;
+    }
+
+    return this.withGlState(() => {
+      const composite = this.composite(document);
+      return this.readback.readTexturePixelSrgb16(composite.texture, Math.floor(x), Math.floor(y));
+    });
+  }
+
+  /** Renderer availability guard for explicit, best-effort read-only tools. */
+  isRendererAvailable(): boolean {
+    return !this.gl.isContextLost();
   }
 
   resampleDrawableToLayer(

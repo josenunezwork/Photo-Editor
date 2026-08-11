@@ -949,8 +949,8 @@ describe("automation jobs view model", () => {
       plannerRole: "fast",
       planningActivity: {
         kind: "planning-activity-v1",
-        maxRounds: 2,
-        maxOutputTokens: 1024,
+        maxRounds: 3,
+        maxOutputTokens: 2048,
         observedRound: 2,
         finalStage: "plan-validated",
         thinkingLevel: "minimal",
@@ -965,7 +965,7 @@ describe("automation jobs view model", () => {
       expect.objectContaining({
         planner: expect.stringContaining("Planning finished once"),
         activitySummary: expect.stringContaining(
-          "1024 output tokens per provider round; actual usage unavailable. Observed round 2/2",
+          "2048 output tokens per provider round; actual usage unavailable. Observed round 2/3",
         ),
         recipeSummary: expect.stringContaining("photo action, export"),
         replaySummary: expect.stringContaining(
@@ -997,8 +997,8 @@ describe("automation jobs view model", () => {
       plannerRole: "fast",
       planningActivity: {
         kind: "planning-activity-v1",
-        maxRounds: 2,
-        maxOutputTokens: 1024,
+        maxRounds: 3,
+        maxOutputTokens: 2048,
         observedRound: 1,
         finalStage: "plan-validated",
         thinkingLevel: "minimal",
@@ -1011,7 +1011,7 @@ describe("automation jobs view model", () => {
     expect(automationJobModelActivityHandoffText(source)).toBe(
       [
         "Planner: Planning finished once before this job was queued. Reported planner: Fast Plan · Gemini · gemini-3.5-flash-lite.",
-        "Activity: Route budget: minimal thinking · 2 max rounds · 1024 output tokens per provider round; actual usage unavailable. Observed round 1/2; final validated stage: plan validated.",
+        "Activity: Route budget: minimal thinking · 3 max rounds · 2048 output tokens per provider round; actual usage unavailable. Observed round 1/3; final validated stage: plan validated.",
         "Recipe: Frozen recipe: 1 reviewed step (photo action).",
         "Replay and safety: The reviewed recipe replays locally for each target; this job does not ask the planner again per target. Hidden reasoning and raw provider output are not recorded or shown. This local brief is descriptive only; it does not approve, queue, rerun, or change the job.",
       ].join("\n"),
@@ -1043,8 +1043,8 @@ describe("automation jobs view model", () => {
       plannerRole: "reasoning",
       planningActivity: {
         kind: "planning-activity-v1",
-        maxRounds: 3,
-        maxOutputTokens: 4096,
+        maxRounds: 6,
+        maxOutputTokens: 8192,
         observedRound: 2,
         finalStage: "plan-validated",
         thinkingLevel: "medium",
@@ -1058,7 +1058,7 @@ describe("automation jobs view model", () => {
     expect(handoff).toBe(
       [
         "Planner: Planning finished once before this job was queued. Reported planner: Detailed Plan · Gemini · gemini-3.6-flash.",
-        "Activity: Route budget: medium thinking · 3 max rounds · 4096 output tokens per provider round; actual usage unavailable. Observed round 2/3; final validated stage: plan validated.",
+        "Activity: Route budget: medium thinking · 6 max rounds · 8192 output tokens per provider round; actual usage unavailable. Observed round 2/6; final validated stage: plan validated.",
         "Recipe: Frozen recipe: 1 reviewed step (photo action).",
         "Replay and safety: The reviewed recipe replays locally for each target; this job does not ask the planner again per target. Hidden reasoning and raw provider output are not recorded or shown. This local brief is descriptive only; it does not approve, queue, rerun, or change the job.",
       ].join("\n"),
@@ -1122,8 +1122,8 @@ describe("automation jobs view model", () => {
       plannerRole: "fast",
       planningActivity: {
         kind: "planning-activity-v1",
-        maxRounds: 2,
-        maxOutputTokens: 1024,
+        maxRounds: 3,
+        maxOutputTokens: 2048,
         observedRound: 1,
         finalStage: "plan-validated",
         thinkingLevel: "minimal",
@@ -1153,8 +1153,8 @@ describe("automation jobs view model", () => {
       plannerRole: "fast",
       planningActivity: {
         kind: "planning-activity-v1",
-        maxRounds: 2,
-        maxOutputTokens: 1024,
+        maxRounds: 3,
+        maxOutputTokens: 2048,
         observedRound: 1,
         finalStage: "plan-validated",
         thinkingLevel: "minimal",
@@ -1162,11 +1162,11 @@ describe("automation jobs view model", () => {
     };
     const localeSpy = vi
       .spyOn(Number.prototype, "toLocaleString")
-      .mockReturnValue("١٬٠٢٤");
+      .mockReturnValue("٢٬٠٤٨");
     try {
       const handoff = automationJobModelActivityHandoffText(source)!;
-      expect(handoff).toContain("1024 output tokens per provider round");
-      expect(handoff).not.toContain("١٬٠٢٤");
+      expect(handoff).toContain("2048 output tokens per provider round");
+      expect(handoff).not.toContain("٢٬٠٤٨");
     } finally {
       localeSpy.mockRestore();
     }
@@ -1185,8 +1185,8 @@ describe("automation jobs view model", () => {
       plannerRole: "fast",
       planningActivity: {
         kind: "planning-activity-v1",
-        maxRounds: 2,
-        maxOutputTokens: 1024,
+        maxRounds: 3,
+        maxOutputTokens: 2048,
         observedRound: 1,
         finalStage: "plan-validated",
         thinkingLevel: "minimal",
@@ -1204,8 +1204,8 @@ describe("automation jobs view model", () => {
       plannerRole: "reasoning",
       planningActivity: {
         kind: "planning-activity-v1",
-        maxRounds: 3,
-        maxOutputTokens: 4096,
+        maxRounds: 6,
+        maxOutputTokens: 8192,
         observedRound: 2,
         finalStage: "plan-validated",
         thinkingLevel: "medium",
@@ -1248,7 +1248,7 @@ describe("automation jobs view model", () => {
     expect(summary).toEqual({
       receiptCount: 3,
       observedRounds: 4,
-      configuredRoundCaps: 7,
+      configuredRoundCaps: 12,
       providerGroups: [
         "Gemini · gemini-3.5-flash-lite · Fast Plan (2)",
         "Gemini · gemini-3.6-flash · Detailed Plan (1)",
@@ -1260,8 +1260,8 @@ describe("automation jobs view model", () => {
       "Gemini",
       "gemini-3.5-flash-lite",
       "fast",
-      2,
-      1024,
+      3,
+      2048,
       1,
       "plan-validated",
       "minimal",

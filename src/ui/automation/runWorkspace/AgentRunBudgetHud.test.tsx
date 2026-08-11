@@ -92,9 +92,9 @@ describe("AgentRunBudgetHud mounting", () => {
   it("preserves every count the previous meter row displayed", () => {
     renderHud(liveView());
     const meter = screen.getByTestId("agent-run-budget-meter");
-    expect(meter.textContent).toContain("Turn 1/8");
+    expect(meter.textContent).toContain("Turn 1/20");
     expect(meter.textContent).toContain("Edits 1/4");
-    expect(meter.textContent).toContain("Observations 1/5");
+    expect(meter.textContent).toContain("Observations 1/12");
     expect(meter.textContent).toContain("Elapsed 1:05");
   });
 
@@ -116,7 +116,7 @@ describe("AgentRunBudgetHud meter semantics", () => {
     expect(turns.getAttribute("aria-valuenow")).toBe("3");
     expect(turns.getAttribute("aria-valuemin")).toBe("0");
     expect(turns.getAttribute("aria-valuemax")).toBe(String(AGENT_RUN_OPERATIONAL_BUDGET.maxTurns));
-    expect(turns.getAttribute("aria-valuetext")).toBe("3 of 8 turns used — Ample");
+    expect(turns.getAttribute("aria-valuetext")).toBe("3 of 20 turns used — Ample");
 
     expect(
       screen
@@ -127,7 +127,7 @@ describe("AgentRunBudgetHud meter semantics", () => {
       screen
         .getByRole("progressbar", { name: "Observations budget" })
         .getAttribute("aria-valuetext"),
-    ).toBe("1 of 5 observations used — Ample");
+    ).toBe("1 of 12 observations used — Ample");
   });
 
   it("speaks a zero-cap axis truthfully instead of inventing a denominator", () => {
@@ -159,20 +159,20 @@ describe("AgentRunBudgetHud pressure is never colour alone", () => {
   it("adds no pressure word while an axis is ample", () => {
     renderHud(liveView({ turns: 1 }));
     const meter = screen.getByTestId("agent-run-budget-meter");
-    expect(meter.textContent).toContain("Turn 1/8");
+    expect(meter.textContent).toContain("Turn 1/20");
     expect(meter.textContent).not.toContain("Ample");
     expect(meter.getAttribute("data-agent-burndown-pressure")).toBe("ample");
   });
 
   it("spells out every tinted level beside the counts", () => {
     for (const [turns, word] of [
-      [4, "Tightening"],
-      [6, "Critical"],
-      [8, "Exhausted"],
+      [10, "Tightening"],
+      [15, "Critical"],
+      [20, "Exhausted"],
     ] as const) {
       renderHud(liveView({ turns }));
       expect(screen.getByTestId("agent-run-budget-meter").textContent).toContain(
-        `Turn ${turns}/8 ${word}`,
+        `Turn ${turns}/20 ${word}`,
       );
       cleanup();
     }
@@ -198,7 +198,7 @@ describe("AgentRunBudgetHud pressure is never colour alone", () => {
   });
 
   it("uses a danger token, not a raw colour, once an axis is critical", () => {
-    renderHud(liveView({ turns: 6 }));
+    renderHud(liveView({ turns: 15 }));
     expect(fillRect("turns").getAttribute("class")).toContain("fill-danger");
     expect(fillRect("visual-observations").getAttribute("class")).toContain(
       "fill-accent-muted",
@@ -288,9 +288,9 @@ describe("AgentRunBudgetHud announcements", () => {
 
   it("announces only once the run is critical or exhausted", () => {
     for (const [turns, expected] of [
-      [4, ""],
-      [6, "Run budget Critical."],
-      [8, "Run budget Exhausted."],
+      [10, ""],
+      [15, "Run budget Critical."],
+      [20, "Run budget Exhausted."],
     ] as const) {
       const { container } = renderHud(liveView({ turns }));
       expect(container.querySelector("[aria-live]")?.textContent).toBe(expected);

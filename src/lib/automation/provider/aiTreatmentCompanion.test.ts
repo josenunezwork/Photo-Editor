@@ -187,9 +187,9 @@ describe('AI treatment local companion contract', () => {
     expect(parseAiTreatmentCompanionPlanRequest({ ...request, planningProfile: 'gemini-3.6-flash' }).request).toBeNull();
     expect(parseAiTreatmentCompanionPlanRequest({ ...request, planningProfile: 'creative' }).request).toBeNull();
     expect(parseAiTreatmentCompanionPlanRequest({ ...request, planningProfile: 'auto' }).request).toBeNull();
-    expect(resolveGeminiPlanningProfile('fast')).toMatchObject({ maxOutputTokens: 1024, maxRounds: 2, model: 'gemini-3.5-flash-lite', thinkingLevel: 'minimal' });
-    expect(resolveGeminiPlanningProfile('reasoning')).toMatchObject({ maxOutputTokens: 4096, maxRounds: 3, model: 'gemini-3.6-flash', thinkingLevel: 'medium' });
-    expect(resolveGeminiPlanningProfile(undefined)).toMatchObject({ maxOutputTokens: 1024, maxRounds: 2, model: 'gemini-3.5-flash-lite', thinkingLevel: 'minimal' });
+    expect(resolveGeminiPlanningProfile('fast')).toMatchObject({ maxOutputTokens: 2048, maxRounds: 3, model: 'gemini-3.5-flash-lite', thinkingLevel: 'minimal' });
+    expect(resolveGeminiPlanningProfile('reasoning')).toMatchObject({ maxOutputTokens: 8192, maxRounds: 6, model: 'gemini-3.6-flash', thinkingLevel: 'medium' });
+    expect(resolveGeminiPlanningProfile(undefined)).toMatchObject({ maxOutputTokens: 2048, maxRounds: 3, model: 'gemini-3.5-flash-lite', thinkingLevel: 'minimal' });
   });
 
   it('fails closed for absent consent, invalid examples, oversized aggregate images, and unsupported data', async () => {

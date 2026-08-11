@@ -131,14 +131,12 @@ const AGENT_PROVIDER_PLAN_INSTRUCTIONS_V1 = [
 ].join('\n');
 
 /**
- * The outbound system instructions for one turn. The base constant is never
- * mutated and is still exported unchanged; only the presence of the plan
- * declaration can extend it.
+ * The outbound Gemini/OpenAI system instruction is immutable across Agent Run
+ * turns so provider implicit-cache prefixes stay reusable. Plan-mode teaching
+ * belongs to the first user message with the turn's other request data.
  */
-export function agentProviderSystemInstructionsV1(planDeclared: boolean): string {
-  return planDeclared
-    ? AGENT_PROVIDER_SYSTEM_INSTRUCTIONS + '\n' + AGENT_PROVIDER_PLAN_INSTRUCTIONS_V1
-    : AGENT_PROVIDER_SYSTEM_INSTRUCTIONS;
+export function agentProviderSystemInstructionsV1(): string {
+  return AGENT_PROVIDER_SYSTEM_INSTRUCTIONS;
 }
 
 const CORRECTION = 'Return exactly one allowed function call and no prose. For a multi-operation goal, return only the earliest still-incomplete operation. Do not include any authority-bearing arguments.';
@@ -581,9 +579,9 @@ function sanitizedCheckpointDiffResults(request: AgentTurnRequestV1): readonly R
   }));
 }
 
-function providerInstruction(request: AgentTurnRequestV1): string {
+function providerInstruction(request: AgentTurnRequestV1, planDeclared: boolean): string {
   const observation = request.observation;
-  return canonicalStableJson({
+  const requestData = canonicalStableJson({
     budget: request.budget,
     goal: request.goal,
     // Consent is proven at parse time: an unconsented feedback value can never
@@ -601,6 +599,11 @@ function providerInstruction(request: AgentTurnRequestV1): string {
     },
     turn: request.turn,
   });
+  // The fixed plan teaching precedes the dynamic canonical request payload.
+  // Stable content is deliberately ordered before less-stable turn state.
+  return planDeclared
+    ? AGENT_PROVIDER_PLAN_INSTRUCTIONS_V1 + '\n' + requestData
+    : requestData;
 }
 
 function providerPreview(request: AgentTurnRequestV1) {
@@ -739,7 +742,7 @@ export async function runAgentProviderTurnV1(options: AgentProviderTurnOptionsV1
   try {
     await runOpenAiAutomationInstruction({
       imageContexts: providerPreview(request),
-      instruction: providerInstruction(request),
+      instruction: providerInstruction(request, planDeclared),
       isTerminalFunctionCall: (call) => analyzeCall(call).proposal !== null,
       maxOutputTokens: 4096,
       maxRepairAttempts: 1,
@@ -749,7 +752,7 @@ export async function runAgentProviderTurnV1(options: AgentProviderTurnOptionsV1
       rejectOutputTextWithFunctionCalls: true,
       requireSingleFunctionCallPerResponse: true,
       respond: options.responder,
-      systemInstructions: agentProviderSystemInstructionsV1(planDeclared),
+      systemInstructions: agentProviderSystemInstructionsV1(),
       terminalFunctionCallDecision: (call) => {
         // Narration is envelope data. Split and validate it once before any
         // grammar (select-rect, Gaussian alias, ordinary proposal) runs.

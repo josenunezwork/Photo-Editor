@@ -33,8 +33,10 @@ measures the encoded result, and derives queued dimensions without mutating docu
 
 The document model lives under src/model/.
 
-- Document: canvas dimensions, DPI, ordered layer list, active layer, persistent ruler guides, selection mask metadata,
-  explicit working-color/profile metadata, and revision tracking.
+- Document: canvas dimensions, DPI, ordered layer list, active layer, persistent ruler guides, pinned review
+  annotations, selection mask metadata, explicit working-color/profile metadata, and revision tracking. Annotations
+  are `.gimpshop`-only document metadata: `CanvasView` renders them in an interactive DOM overlay, and compositor
+  readback/export code never receives overlay pixels.
 - Layer: raster/group/adjustment layer metadata, visibility, lock state, opacity, blend mode, transform, mask state,
   effect stack, style stack, text content, group parent/collapsed state, clipping membership, explicit adjustment scope,
   and optional immutable raster-source provenance.
@@ -127,7 +129,9 @@ src/state/editorStore.ts is the central Zustand store. It owns:
 
 - The current Document.
 - Tool options and active tool.
-- Active edit target, workspace experience, panels, rulers, guide visibility/snapping, viewport, canvas size, effects-comparison view state, cursor position, colors, thumbnails, dirty state, custom presets, and recent-file metadata.
+- Active edit target, workspace experience, panels, rulers, guide and annotation visibility, guide snapping, viewport,
+  canvas size, effects-comparison view state, cursor position, colors, thumbnails, dirty state, custom presets, and
+  recent-file metadata.
 - A LayerResourceBridge supplied by the canvas implementation.
 
 Every meaningful mutation should be a named history command. The command helpers in src/state/history.ts keep undo and redo reversible. For model-only changes, commands usually store before/after document snapshots or targeted inverse operations. For pixel changes, the bridge captures/restores affected GPU resources as needed.
@@ -564,6 +568,11 @@ Beyond rendering, the compositor also exposes:
 
 - captureCompositeSample: a downscaled sRGB readback of the full composite (256-px long edge) used by
   the Scopes panel to build the waveform/parade/vectorscope each document revision.
+- sampleCompositePixel / sampleCompositePixelSrgb16: one-pixel siblings of the canonical sRGB readback path. The
+  human-only Pixel Provenance Inspector dynamically imports its evaluator only after an explicit canvas click, then
+  uses these bounded GPU readbacks for actual compositor counterfactual checkpoints. It never ports effects, layer
+  styles, masks, opacity, clipping, or blend equations to TypeScript. Both calls and `CompositorReadback` restore their
+  caller's GL framebuffer, program, viewport, scissor, active texture, and bound texture state before returning.
 - applyDisplacementWarp: the Liquify warp pass — it resamples a layer's pre-stroke backup through an
   RG32F displacement grid (texelFetch-based bilinear) straight into the live layer texture.
 - getPerfStats / runBenchmark: rolling per-frame timing for the performance HUD and a
@@ -671,8 +680,9 @@ File and project IO lives under src/lib/.
   `Open Folder…` import, and drag-drop-into-tabs flows are wired through these plus `fsAccess.ts`.
 
 Project save/load should preserve document dimensions, color/profile metadata, canonical source/display geometry,
-layer metadata (including clipping membership and adjustment scope), masks, selection, ruler guides, effect stacks,
-layer styles, text layers, source provenance, and pixel assets.
+layer metadata (including clipping membership and adjustment scope), masks, selection, ruler guides, pinned
+annotations, effect stacks, layer styles, text layers, source provenance, and pixel assets. Annotations are an
+additive optional `.gimpshop` field; absent legacy fields default to `[]` without changing project version 1.
 Version-1 projects written before clipping support load with `clipToBelow: false` and
 `adjustmentScope: backdrop`; malformed structural relationships are normalized. Unknown or missing assets should fail
 gracefully with a user-facing error instead of corrupting the document.
@@ -704,7 +714,8 @@ size. These checks prevent an otherwise valid archive header from forcing unboun
 The React UI lives under src/ui/.
 
 - layout/: menu bar, toolbar, tool options, dock panels, status bar, and app shell.
-- canvas/: WebGL canvas host, pointer handling, overlays, rulers and draggable guides, dialogs, drag/drop, paste, export, project bridge, and canvas actions context.
+- canvas/: WebGL canvas host, pointer handling, overlays, rulers, draggable guides, and interactive pinned annotations,
+  dialogs, drag/drop, paste, export, project bridge, and canvas actions context.
 - layout/DocumentTabStrip.tsx: accessible, horizontally scrolling live-document tabs with dirty state,
   retained-memory labels, bounded creation, middle-click/explicit close, and unsaved-change confirmation.
 - panels/FontBrowser.tsx + lib/fontCatalog.ts: curated stacks plus an explicit, permission-gated Local Font Access

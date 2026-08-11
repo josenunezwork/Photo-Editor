@@ -39,7 +39,7 @@ function recipeFor(action: string) {
 
 describe('agent execution policy', () => {
   it('keeps V1 on Interactive S and cannot downgrade its after-every-mutation review', () => {
-    expect(AGENT_RUN_EXECUTION_PROFILE_V1).toMatchObject({ id: 'interactive-s', maxTurns: 8, maxMutations: 4, maxVisualObservations: 5, proofRule: 'each-mutation' });
+    expect(AGENT_RUN_EXECUTION_PROFILE_V1).toMatchObject({ id: 'interactive-s', maxTurns: 20, maxMutations: 4, maxVisualObservations: 12, proofRule: 'each-mutation' });
     expect(agentProfileRequiresReviewAfterEveryMutationV1('interactive-s')).toBe(true);
     expect(agentProfileRequiresReviewAfterEveryMutationV1('procedure-m')).toBe(false);
     expect(agentProfileRequiresReviewAfterEveryMutationV1('project-l')).toBe(false);

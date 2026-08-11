@@ -394,6 +394,7 @@ export function MenuBar() {
   const panelWidth = useEditorStore((state) => state.panelWidth);
   const showRulers = useEditorStore((state) => state.showRulers);
   const showGuides = useEditorStore((state) => state.showGuides);
+  const showAnnotations = useEditorStore((state) => state.showAnnotations);
   const snapToGuides = useEditorStore((state) => state.snapToGuides);
   const showPixelGrid = useEditorStore((state) => state.showPixelGrid);
   const quickMaskActive = useEditorStore((state) => state.quickMaskActive);
@@ -478,6 +479,7 @@ export function MenuBar() {
   const resetColors = useEditorStore((state) => state.resetColors);
   const toggleRulers = useEditorStore((state) => state.toggleRulers);
   const toggleGuides = useEditorStore((state) => state.toggleGuides);
+  const toggleAnnotations = useEditorStore((state) => state.toggleAnnotations);
   const toggleGuideSnapping = useEditorStore((state) => state.toggleGuideSnapping);
   const addGuide = useEditorStore((state) => state.addGuide);
   const clearGuides = useEditorStore((state) => state.clearGuides);
@@ -3213,6 +3215,30 @@ export function MenuBar() {
           { label: '-' },
           { commandId: 'editor.view.toggle-rulers', label: showRulers ? 'Hide Rulers' : 'Show Rulers', shortcut: SHORTCUTS.showRulers, onSelect: toggleRulers },
           { commandId: 'editor.view.toggle-guides', label: showGuides ? 'Hide Guides' : 'Show Guides', shortcut: SHORTCUTS.showGuides, disabled: !hasDocument, onSelect: toggleGuides },
+          {
+            commandId: 'editor.view.add-annotation',
+            humanOnly: true,
+            label: 'Add Annotation',
+            disabled: !hasDocument,
+            disabledReason: 'Open or create a document before adding an annotation',
+            onSelect: () => actions?.beginAnnotationPlacement(),
+          },
+          {
+            commandId: 'editor.view.inspect-pixel-provenance',
+            humanOnly: true,
+            label: 'Inspect Pixel Provenance…',
+            disabled: !hasDocument,
+            disabledReason: 'Open or create a document before inspecting pixel provenance',
+            onSelect: () => actions?.beginPixelProvenanceInspection(),
+          },
+          {
+            commandId: 'editor.view.toggle-annotations',
+            humanOnly: true,
+            label: showAnnotations ? 'Hide Annotations' : 'Show Annotations',
+            disabled: !hasDocument,
+            disabledReason: 'Open or create a document before showing annotations',
+            onSelect: toggleAnnotations,
+          },
           { commandId: 'editor.view.toggle-snap-to-guides', label: snapToGuides ? 'Disable Snap to Guides' : 'Enable Snap to Guides', disabled: !hasDocument, onSelect: toggleGuideSnapping },
           { label: 'New Guide…', opensDialog: true, disabled: !hasDocument, onSelect: openNewGuideDialog },
           {
@@ -3369,9 +3395,9 @@ export function MenuBar() {
     setClearHistoryDialogOpen, setCommandPaletteOpen, setLayerBlendMode, setLayerClipToBelow,
     setLayerColorLabel, setLayerLocked, setLayerVisibility, setPreferencesDialogOpen, setReadableBackground,
     setReadableForeground, setRecentDialogOpen, setScaleDialogOpen, setShortcutsDialogOpen, showAllLayers,
-    showGuides, showPanels, showPerfHud, showPixelGrid, showRulers, snapLayerToAnchor, snapToGuides,
+    showAnnotations, showGuides, showPanels, showPerfHud, showPixelGrid, showRulers, snapLayerToAnchor, snapToGuides,
     sortSavedPalette, stampVisibleMeta, textLayerToSelection, toggleCompareEffects, toggleGuideSnapping,
-    toggleGuides, toggleLayerMaskEnabled, togglePanel, togglePanels, togglePerfHud, togglePixelGrid,
+    toggleAnnotations, toggleGuides, toggleLayerMaskEnabled, togglePanel, togglePanels, togglePerfHud, togglePixelGrid,
     toggleRulers, undo, undoLabel, ungroupLayer, vectorLayerToSelection, visiblePanelIds, zenMode,
   ]);
 
@@ -3410,7 +3436,7 @@ export function MenuBar() {
 
         const title = menuCommandTitle(item);
 
-        const automation = editorCommandAutomationMeta(menu.label, title, {
+        const automation = item.humanOnly ? undefined : editorCommandAutomationMeta(menu.label, title, {
           id: item.commandId,
           requiresInput: menuItemRequiresInput(item.opensDialog, title, visibleDialogCommandTitles),
           // Declared at the definition site above when the command is destructive
@@ -3419,8 +3445,9 @@ export function MenuBar() {
         });
 
         paletteCommands.push({
-          automation,
-          id: automation.id,
+          ...(automation ? { automation } : {}),
+          ...(item.humanOnly ? { humanOnly: true } : {}),
+          id: automation?.id ?? item.commandId ?? `human:${menu.label}:${title}`,
           title,
           group: menu.label,
           shortcut: item.shortcut,
@@ -3505,6 +3532,12 @@ export function MenuBar() {
           : { ...command, ...availability };
       })
     : paletteCommands), [hubOpen, paletteCommands]);
+  // Annotation placement and visibility deliberately stay out of the
+  // agent-facing catalog. They remain in this palette list for the operator.
+  const agentSafePaletteCommands = useMemo(
+    () => hubScopedPaletteCommands.filter((command) => !command.humanOnly),
+    [hubScopedPaletteCommands],
+  );
 
   // Also memoized: it scans the whole ~330-command list, and a fresh array
   // every render would make the suggestion strip re-render for nothing.
@@ -3543,12 +3576,12 @@ export function MenuBar() {
   // an unmount that lands after another registration still retires only its own
   // entry.
   useLayoutEffect(() => {
-    const registration = commandRegistry.registerCommands(hubScopedPaletteCommands, {
+    const registration = commandRegistry.registerCommands(agentSafePaletteCommands, {
       surfaceScope: hubOpen ? 'project-hub' : 'editor',
     });
 
     return () => registration.release();
-  }, [commandRegistry, hubOpen, hubScopedPaletteCommands]);
+  }, [agentSafePaletteCommands, commandRegistry, hubOpen]);
 
   const paletteLauncher = commandPaletteLauncherMeta(hubScopedPaletteCommands.length, SHORTCUTS.commandPalette, experienceMode);
   const experienceToggle = experienceModeToggleMeta(experienceMode);

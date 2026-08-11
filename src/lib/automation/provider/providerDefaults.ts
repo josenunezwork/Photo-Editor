@@ -33,10 +33,10 @@ export interface GeminiPlanningRoute {
 }
 
 export const GEMINI_PLANNING_PROFILE_ROUTES: Readonly<Record<GeminiPlanningProfile, GeminiPlanningRoute>> = {
-  // Fast gets one correction after its initial proposal; reasoning gets two.
+  // Fast gets two corrections after its initial proposal; reasoning gets five.
   // These are explicit product budgets, never a response-driven escalation.
-  fast: { maxOutputTokens: 1024, maxRounds: 2, model: GEMINI_AUTOMATION_DEFAULT_MODEL, thinkingLevel: 'minimal' },
-  reasoning: { maxOutputTokens: 4096, maxRounds: 3, model: GEMINI_AGENT_RUN_MODEL, thinkingLevel: 'medium' },
+  fast: { maxOutputTokens: 2048, maxRounds: 3, model: GEMINI_AUTOMATION_DEFAULT_MODEL, thinkingLevel: 'minimal' },
+  reasoning: { maxOutputTokens: 8192, maxRounds: 6, model: GEMINI_AGENT_RUN_MODEL, thinkingLevel: 'medium' },
 };
 
 /** Normalize absent profile input before it can influence routing. */

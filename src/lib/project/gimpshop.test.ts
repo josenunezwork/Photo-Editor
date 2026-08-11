@@ -8,6 +8,7 @@ import { MAX_ARCHIVE_COMPRESSED_BYTES } from '@/lib/archiveLimits';
 import {
   createGimpshopArchive,
   parseAdjustmentScope,
+  parseAnnotations,
   parseEffects,
   parseGimpshopProject,
   parseGuides,
@@ -933,6 +934,72 @@ describe('project guides', () => {
     expect(parsed.files['masks/raster-with-mask.png']).toEqual(maskPixels.data);
     expect(parsed.files['selection.png']).toEqual(new Uint8Array([128, 128, 128, 255]));
     expect(parsed.viewport).toEqual({ zoom: 1.25, panX: 12, panY: 34 });
+  });
+});
+
+describe('project annotations', () => {
+  it('defaults an absent additive field for legacy version-1 archives', async () => {
+    const archive = rewriteProjectArchive(await simpleProjectArchive(), (manifest) => {
+      delete (manifest.document as { annotations?: unknown }).annotations;
+    });
+    const parsed = await parseGimpshopProject(projectFile(archive));
+
+    expect(parsed.manifest.version).toBe(1);
+    expect(parsed.manifest.document.annotations).toEqual([]);
+    expect(parsed.document.annotations).toEqual([]);
+  });
+
+  it('omits an empty annotation array, preserving the pre-annotation manifest shape', async () => {
+    const archive = await simpleProjectArchive();
+    const files = unzipSync(archive);
+    const manifestText = strFromU8(files['manifest.json']!);
+    const manifest = JSON.parse(manifestText) as MutableProjectManifest;
+
+    expect(manifest.document).not.toHaveProperty('annotations');
+    expect(manifestText).not.toContain('"annotations"');
+  });
+
+  it('round-trips document-coordinate annotation metadata without an archive version bump', async () => {
+    const document = createDocument({
+      annotations: [{
+        id: 'annotation-review',
+        x: 320.5,
+        y: 180.25,
+        text: 'Soften this transition before client review.',
+        createdAt: 1_725_000_000_000,
+      }],
+      height: 600,
+      name: 'Annotated layout',
+      width: 800,
+    });
+    const archive = await createGimpshopArchive({
+      document,
+      readLayerPixels: () => null,
+      readMaskPixels: () => null,
+      viewport: { zoom: 1.5, panX: -24, panY: 48 },
+    });
+    const files = unzipSync(archive);
+    const manifest = JSON.parse(strFromU8(files['manifest.json']!)) as MutableProjectManifest;
+    const parsed = await parseGimpshopProject(projectFile(archive));
+
+    expect(manifest.version).toBe(1);
+    expect(manifest.document.annotations).toEqual(document.annotations);
+    expect(parsed.manifest.document.annotations).toEqual(document.annotations);
+    expect(parsed.document.annotations).toEqual(document.annotations);
+  });
+
+  it('drops malformed annotation rows while preserving valid notes', () => {
+    expect(parseAnnotations([
+      { id: 'valid', x: 25, y: 75, text: 'Keep', createdAt: 1 },
+      { id: 'valid', x: 1, y: 1, text: 'Duplicate', createdAt: 2 },
+      { id: '', x: 1, y: 1, text: 'Empty id', createdAt: 3 },
+      { id: 'bad-text', x: 1, y: 1, text: 7, createdAt: 3 },
+      { id: 'bad-date', x: 1, y: 1, text: 'Bad date', createdAt: Number.NaN },
+      { id: 'clamped', x: 120, y: -10, text: 'Clamp', createdAt: 4 },
+    ], 100, 80)).toEqual([
+      { id: 'valid', x: 25, y: 75, text: 'Keep', createdAt: 1 },
+      { id: 'clamped', x: 100, y: 0, text: 'Clamp', createdAt: 4 },
+    ]);
   });
 });
 
