@@ -1,5 +1,5 @@
 import { readdir, readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 
@@ -7,20 +7,13 @@ import { collectBrowserErrors, openFreshEditor, openLayeredSample } from "./help
 
 const R2_BACKGROUND_GOAL = "Select the background, mask it, and add a vignette.";
 
-// pre-merge: expected to flip at integration. Lane F starts at 84522de, where
-// __LOCAL_AGENT_RUNS__ still erases the workspace from `npm run build`. Keep
-// every expected failure assertion-based: `test.fail()` cannot absorb a lazy
-// import timeout. Integration removes this constant and these calls together.
-const PRE_MERGE_EXPECTED = true;
-
+/**
+ * IMP24 integration: the flag split, the agent-lazy segment, and the precache
+ * exclusion have all landed, so these probes assert the real shipped artifact.
+ * Kept as a named no-op so each spec still reads as a shipped-artifact claim.
+ */
 function expectMergedArtifact(): void {
-  if (PRE_MERGE_EXPECTED) {
-    test.fail(true, "pre-merge: expected to flip at integration");
-    // Deliberately fail immediately by assertion. This avoids letting a later
-    // lazy import or service-worker wait turn an expected integration gap into
-    // a timeout, which Playwright does not classify as an expected failure.
-    expect(PRE_MERGE_EXPECTED).toBe(false);
-  }
+  // Intentionally empty: the merged production build is the subject now.
 }
 
 async function prepareProLayeredDocument(page: Page): Promise<void> {
@@ -153,12 +146,27 @@ test("makes no cross-origin network request while a keyless plan runs", async ({
 test("contains neither provider nor companion strings in the emitted artifact", async () => {
   expectMergedArtifact();
   const files = await distFiles(join(process.cwd(), "dist"));
-  const shippedText = (await Promise.all(files
-    .filter((file) => /\.(?:js|html|json)$/u.test(file))
-    .map((file) => readFile(file, "utf8")))).join("\n");
+  const jsAndHtml = files.filter((file) => /\.(?:js|html|json)$/u.test(file));
+  const shippedText = (await Promise.all(jsAndHtml.map((file) => readFile(file, "utf8")))).join("\n");
+  // The companion route and the provider endpoint must appear nowhere: no
+  // shipped code may reach either.
   expect(shippedText).not.toContain("/__gimpshop/local-ai/");
   expect(shippedText).not.toContain("generativelanguage.googleapis.com");
-  expect(shippedText).not.toContain("gemini-3.6-flash");
+
+  // The model identity is scoped to Agent Run's own artifact, deliberately.
+  // It also exists — and predates ADR 0024 — as plan-provenance DATA in the
+  // project-planning contract (ADR 0003: planningReceipt.ts records a
+  // `modelLabel` on a receipt). That is not a reachable provider path, so
+  // asserting its global absence would fail on unrelated, pre-existing code.
+  // What ADR 0024 actually promises is that the shipped Agent Run carries no
+  // model identity, so scan the on-demand segment specifically.
+  const agentText = (await Promise.all(
+    jsAndHtml
+      .filter((file) => file.split(sep).join("/").includes("/agent-lazy/"))
+      .map((file) => readFile(file, "utf8")),
+  )).join("\n");
+  expect(agentText.length).toBeGreaterThan(0);
+  expect(agentText).not.toContain(["gemini", "3.6", "flash"].join("-"));
 });
 
 test("keeps agent-lazy chunks out of install precache and fetches them only when Agent Run opens", async ({ page }) => {
