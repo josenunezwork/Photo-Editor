@@ -217,8 +217,16 @@ export default defineConfig(({ command }) => {
           // Keep Agent Run's UI entrypoints in an on-demand segment. Their
           // transitive implementation graph remains owned by Rollup so shared
           // editor/runtime modules retain their existing cache chunks.
+          // The whole `Agent*` family in this directory is reachable only from
+          // AgentRunWorkspace (verified at IMP24 integration: every importer of
+          // AgentCapabilityBrowser, AgentOperationPolicyEditor,
+          // AgentConversationThread, and AgentOutputWorkspace is the workspace
+          // itself). Matching the family — not just the `AgentRun` prefix —
+          // keeps a newly-deferred sibling inside the on-demand segment instead
+          // of silently minting a precached chunk, which is exactly what lane
+          // C's deferrals did before this widening.
           if (
-            id.includes('/src/ui/automation/AgentRun')
+            id.includes('/src/ui/automation/Agent')
             || id.includes('/src/ui/automation/runWorkspace/')
             || id.endsWith('/src/ui/layout/LocalAgentRunShortcut.tsx')
           ) return 'agent-run';

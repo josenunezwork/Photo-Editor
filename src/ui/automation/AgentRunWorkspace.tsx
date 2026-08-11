@@ -265,6 +265,10 @@ import type {
 } from "./runWorkspace/types";
 // IMP15 lane D
 import { AgentRunBudgetHud } from "./runWorkspace/AgentRunBudgetHud";
+// The model id lives only in the provider registry; spelling it here would
+// break the single-source invariant (scripts/gemini-model-literal.test.ts).
+// The import folds away with the __LOCAL_AI_COMPANION__ branch in a build.
+import { GEMINI_AGENT_RUN_MODEL } from "@/lib/automation/provider/providerDefaults";
 // IMP15 lane E — provider-free local planner: run source + turn-source dispatch.
 import {
   AGENT_LOCAL_PLANNER_VERSION,
@@ -337,7 +341,7 @@ const loadAgentCompanion = __LOCAL_AI_COMPANION__
   ? () => import("@/lib/automation/provider/agentCompanion")
   : null;
 const agentRunCompanionReceiptModel = __LOCAL_AI_COMPANION__
-  ? "gemini-3.6-flash"
+  ? GEMINI_AGENT_RUN_MODEL
   : AGENT_LOCAL_PLANNER_VERSION;
 
 /**
