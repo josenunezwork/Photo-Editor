@@ -161,6 +161,14 @@ export function AgentWorkspaceShell({ onClose, presentation }: AgentWorkspaceShe
           : "flex min-h-0 min-w-0 flex-col overflow-hidden border-l border-strong bg-panel"
       }
       data-agent-workspace-column={presentation}
+      // The editor's global keymap yields inside
+      // `[data-automation-workspace-host]` (`isAutomationWorkspaceTarget`,
+      // src/lib/keymap.ts). `AgentRunWorkspace`'s own root sets it, which
+      // already covers the goal field and the primary action — but this shell
+      // adds chrome *outside* that root, so without this the Ledger and Close
+      // buttons would leave TOOL_SHORTCUTS live: tabbing to Close and typing
+      // "b" would switch the editor to Brush behind the workspace.
+      data-automation-workspace-host="true"
       role="region"
     >
       {/*
@@ -209,6 +217,14 @@ export function AgentWorkspaceShell({ onClose, presentation }: AgentWorkspaceShe
           : "min-w-0 border-t border-strong bg-panel"
       }
       data-agent-workspace-ledger={ledgerOpen ? "open" : "closed"}
+      // Required, not decorative. The receipt tail and the run history are
+      // rendered from inside `AgentRunWorkspace` — under its own boundary —
+      // but this drawer *portals* them here, and a React portal moves the DOM
+      // node out of that ancestor chain even though the React tree is
+      // unchanged. `isAutomationWorkspaceTarget` walks the DOM with
+      // `closest()`, so without this the drawer's controls would sit outside
+      // the boundary they were written under.
+      data-automation-workspace-host="true"
       id="agent-workspace-ledger"
       style={presentation === "column" ? { gridColumn: "2 / -1", gridRow: 2 } : undefined}
     >

@@ -122,6 +122,31 @@ describe("AgentRunLedgerRegion", () => {
     host.remove();
   });
 
+  it("keeps portaled ledger content inside whatever automation boundary hosts the drawer", () => {
+    // A React portal moves the DOM node out of its ancestor chain even though
+    // the React tree is unchanged, and `isAutomationWorkspaceTarget` walks the
+    // DOM with `closest()`. The receipt tail and run history are written under
+    // AgentRunWorkspace's own boundary; the shell has to re-establish one on
+    // the drawer or they lose it, and the editor's global keymap stays live
+    // over them. Nothing about this is visible to a render assertion.
+    const host = document.createElement("div");
+    host.setAttribute("data-automation-workspace-host", "true");
+    document.body.append(host);
+    useAgentWorkspaceStore.setState({ ledgerHost: host });
+
+    render(
+      <AgentRunLedgerRegion>
+        <button type="button">Copy receipt</button>
+      </AgentRunLedgerRegion>,
+    );
+
+    const copy = screen.getByRole("button", { name: "Copy receipt" });
+    expect(copy.closest("[data-automation-workspace-host]")).toBe(host);
+
+    cleanup();
+    host.remove();
+  });
+
   it("keeps every ledger child in one drawer, in render order", () => {
     const host = document.createElement("div");
     document.body.append(host);
