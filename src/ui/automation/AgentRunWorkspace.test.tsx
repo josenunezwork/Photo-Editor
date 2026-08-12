@@ -777,7 +777,7 @@ describe("Agent Run operational authority", () => {
     expect(localExecution.execute).not.toHaveBeenCalled();
     expect(
       screen.getByText(
-        "Stop requested. No new local action will start and late results are discarded, but content already sent to Google cannot be retracted. A local action already in progress may finish first.",
+        "Stopping. Nothing new will start and any late results are thrown away, though an action already running may finish first. Anything already sent to Google cannot be taken back.",
       ),
     ).toBeTruthy();
     expect(screen.queryByText("Applied — Review Result")).toBeNull();
@@ -1050,7 +1050,7 @@ describe("Agent Run operational authority", () => {
         revisionAfter: 1,
         revisionBefore: 1,
       },
-      /may have changed the document without a complete receipt/i,
+      /the action returned no complete receipt, so this is not certain/i,
     ],
     [
       "partial mutation",
@@ -1060,7 +1060,7 @@ describe("Agent Run operational authority", () => {
         revisionAfter: 2,
         revisionBefore: 1,
       },
-      /changed the document but did not return a complete receipt/i,
+      /did not return a complete receipt, so exactly what changed is not known/i,
     ],
   ] as const)(
     "stops for typed %s outcomes and prepares local-only recovery evidence",
@@ -1121,7 +1121,7 @@ describe("Agent Run operational authority", () => {
 
     expect(
       screen.getByText(
-        /The prior exact preview and consent were revoked; prepare a new exact preview before the selected profile can continue/i,
+        /the earlier preview and consent no longer apply\. Prepare a new exact preview to continue with the profile you picked/i,
       ),
     ).toBeTruthy();
     expect(screen.queryByTestId("agent-run-interactive-s-consent")).toBeNull();
@@ -1236,7 +1236,7 @@ describe("Agent Run operational authority", () => {
     await waitFor(() =>
       expect(
         screen.getAllByText(
-          "The local companion turn failed before a validated proposal was available.",
+          "The turn failed before Gemini produced a proposal, so nothing was applied. Prepare a new exact preview to try again.",
         ).length,
       ).toBeGreaterThan(0),
     );
@@ -1301,7 +1301,7 @@ describe("Agent Run operational authority", () => {
     });
     expect(
       screen.getByText(
-        "Your typed feedback continues this run as the next Gemini turn. It consumed one turn and granted no edit authority.",
+        "Your feedback went to Gemini as the next turn of this run. It used one turn and gave no permission to change anything.",
       ),
     ).toBeTruthy();
     expect(localExecution.execute).not.toHaveBeenCalled();
