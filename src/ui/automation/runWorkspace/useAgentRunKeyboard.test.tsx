@@ -207,6 +207,95 @@ describe("useAgentRunKeyboard", () => {
     ).toBe(true);
   });
 
+  it("publishes the cheat sheet's groups in the order of a run", () => {
+    const handlers = handlerSpies();
+    function GroupProbe({ state }: { readonly state: AgentRunKeyboardStateV1 }) {
+      const keyboard = useAgentRunKeyboard(state, handlers);
+      return (
+        <span data-testid="phases">
+          {keyboard.shortcutGroups.map((group) => group.phase).join(",")}
+        </span>
+      );
+    }
+    render(<GroupProbe state={OPEN_STATE} />);
+    expect(screen.getByTestId("phases").textContent).toBe(
+      "prepare,in-flight,decision,sheet,anywhere",
+    );
+  });
+
+  it("marks each documented shortcut with whether this state can run it", () => {
+    const handlers = handlerSpies();
+    function AvailabilityProbe({
+      state,
+    }: {
+      readonly state: AgentRunKeyboardStateV1;
+    }) {
+      const keyboard = useAgentRunKeyboard(state, handlers);
+      return (
+        <span data-testid="available">
+          {keyboard.shortcutGroups
+            .flatMap((group) => group.rows)
+            .filter((row) => row.available)
+            .map((row) => row.action)
+            .join(",")}
+        </span>
+      );
+    }
+    const view = render(<AvailabilityProbe state={OPEN_STATE} />);
+    expect(screen.getByTestId("available").textContent).toBe(
+      "prepare-preview,stop-run,approve-proposal,request-revision,open-feedback,dismiss,open-shortcuts",
+    );
+    // An idle surface can still open the sheet, and nothing else.
+    view.rerender(
+      <AvailabilityProbe
+        state={{
+          canPreparePreview: false,
+          canStopRun: false,
+          dismissableSheetOpen: false,
+          feedbackAvailable: false,
+          proposalPending: false,
+          stage: "idle",
+        }}
+      />,
+    );
+    expect(screen.getByTestId("available").textContent).toBe("open-shortcuts");
+  });
+
+  it("agrees with the resolver about a gate the surface flag alone would open", () => {
+    // `canPreparePreview` is true but the run is mid-flight, so the shortcut
+    // refuses; the sheet must not advertise it as usable.
+    const handlers = handlerSpies();
+    const state: AgentRunKeyboardStateV1 = {
+      ...OPEN_STATE,
+      stage: "executing",
+    };
+    function Probe() {
+      const keyboard = useAgentRunKeyboard(state, handlers);
+      return (
+        <section onKeyDown={keyboard.onKeyDown}>
+          <button data-testid="surface" type="button">
+            Approve
+          </button>
+          <span data-testid="prepare">
+            {String(
+              keyboard.shortcutGroups
+                .flatMap((group) => group.rows)
+                .find((row) => row.action === "prepare-preview")?.available,
+            )}
+          </span>
+        </section>
+      );
+    }
+    render(<Probe />);
+    expect(screen.getByTestId("prepare").textContent).toBe("false");
+    fireEvent.keyDown(screen.getByTestId("surface"), {
+      altKey: true,
+      code: "KeyP",
+      key: "π",
+    });
+    expect(handlers.calls()).toEqual([]);
+  });
+
   it("reports the mac platform from the shared editor helper", () => {
     const handlers = handlerSpies();
     function PlatformProbe() {

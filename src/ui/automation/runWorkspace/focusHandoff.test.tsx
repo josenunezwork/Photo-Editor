@@ -5,7 +5,9 @@ import { useEffect } from "react";
 
 import {
   applyFocusHandoff,
+  focusHandoffTypingActive,
   readFocusHandoffTarget,
+  resolveFocusHandoff,
   useFocusHandoffs,
   type FocusHandoffScheduler,
   type FocusHandoffTarget,
@@ -44,6 +46,20 @@ describe("focus handoff resolution", () => {
     const read = (name: Name) => (name === "primary" ? primary : null);
     applyFocusHandoff<Name>({ preventScroll: true, target: "primary" }, read);
     expect(primary.focusCalls).toEqual([{ preventScroll: true }]);
+    // Suppressing the browser's own scroll implies the gentlest replacement,
+    // so focus is never left on a target below the fold.
+    expect(primary.scrollCalls).toEqual([{ block: "nearest" }]);
+  });
+
+  it("lets a handoff opt out of the implied scroll entirely", () => {
+    const primary = stubTarget();
+    const read = (name: Name) => (name === "primary" ? primary : null);
+    applyFocusHandoff<Name>(
+      { preventScroll: true, scrollIntoView: false, target: "primary" },
+      read,
+    );
+    expect(primary.focusCalls).toEqual([{ preventScroll: true }]);
+    expect(primary.scrollCalls).toEqual([]);
   });
 
   it("scrolls the focused target into view after focusing it", () => {
@@ -92,6 +108,104 @@ describe("focus handoff resolution", () => {
     const read = (name: Name) => (name === "primary" ? primary : null);
     expect(readFocusHandoffTarget<Name>("primary", read)).toBe(primary);
     expect(primary.focusCalls).toEqual([]);
+  });
+
+  it("names why a handoff did nothing", () => {
+    const read = () => null;
+    expect(resolveFocusHandoff<Name>(null, read)).toBe("no-request");
+    expect(resolveFocusHandoff<Name>("absent", read)).toBe("no-target");
+  });
+});
+
+describe("typing detection", () => {
+  it("counts every surface a person composes in", () => {
+    expect(focusHandoffTypingActive({ tagName: "TEXTAREA" })).toBe(true);
+    expect(focusHandoffTypingActive({ tagName: "input", type: "text" })).toBe(
+      true,
+    );
+    expect(focusHandoffTypingActive({ tagName: "INPUT", type: "search" })).toBe(
+      true,
+    );
+    expect(focusHandoffTypingActive({ tagName: "INPUT", type: "number" })).toBe(
+      true,
+    );
+    // An <input> with no type attribute is a text field.
+    expect(focusHandoffTypingActive({ tagName: "INPUT" })).toBe(true);
+    expect(focusHandoffTypingActive({ isContentEditable: true })).toBe(true);
+  });
+
+  it("counts nothing a person merely has focus on", () => {
+    expect(focusHandoffTypingActive(null)).toBe(false);
+    expect(focusHandoffTypingActive(undefined)).toBe(false);
+    expect(focusHandoffTypingActive({ tagName: "BUTTON" })).toBe(false);
+    expect(focusHandoffTypingActive({ tagName: "SELECT" })).toBe(false);
+    expect(
+      focusHandoffTypingActive({ tagName: "INPUT", type: "checkbox" }),
+    ).toBe(false);
+    expect(focusHandoffTypingActive({ tagName: "INPUT", type: "button" })).toBe(
+      false,
+    );
+    // Nothing is lost by taking focus from a field that cannot be edited.
+    expect(
+      focusHandoffTypingActive({ readOnly: true, tagName: "TEXTAREA" }),
+    ).toBe(false);
+  });
+});
+
+describe("typing protection", () => {
+  const typing = { readActiveElement: () => ({ tagName: "TEXTAREA" }) };
+
+  it("declines to take focus out of a field the operator is typing in", () => {
+    const primary = stubTarget();
+    const read = (name: Name) => (name === "primary" ? primary : null);
+    expect(resolveFocusHandoff<Name>("primary", read, typing)).toBe(
+      "kept-typing",
+    );
+    expect(primary.focusCalls).toEqual([]);
+    expect(applyFocusHandoff<Name>("primary", read, typing)).toBe(false);
+  });
+
+  it("hands focus over anyway when the handoff explicitly asks to", () => {
+    const primary = stubTarget();
+    const read = (name: Name) => (name === "primary" ? primary : null);
+    expect(
+      resolveFocusHandoff<Name>(
+        { target: "primary", whileTyping: "steal" },
+        read,
+        typing,
+      ),
+    ).toBe("moved");
+    expect(primary.focusCalls).toEqual([undefined]);
+  });
+
+  it("hands focus over when the operator is merely on a control", () => {
+    const primary = stubTarget();
+    const read = (name: Name) => (name === "primary" ? primary : null);
+    expect(
+      resolveFocusHandoff<Name>("primary", read, {
+        readActiveElement: () => ({ tagName: "BUTTON" }),
+      }),
+    ).toBe("moved");
+    expect(primary.focusCalls).toEqual([undefined]);
+  });
+
+  it("re-focuses the very field being typed in, which steals nothing", () => {
+    const field = { ...stubTarget(), tagName: "TEXTAREA" };
+    const read = (name: Name) => (name === "primary" ? field : null);
+    expect(
+      resolveFocusHandoff<Name>("primary", read, {
+        readActiveElement: () => field,
+      }),
+    ).toBe("moved");
+    expect(field.focusCalls).toEqual([undefined]);
+  });
+
+  it("reports no target ahead of the typing guard", () => {
+    // "There is nowhere to hand focus to" and "the operator is busy" call for
+    // different follow-ups, so the outcome must not conflate them.
+    expect(resolveFocusHandoff<Name>("absent", () => null, typing)).toBe(
+      "no-target",
+    );
   });
 });
 

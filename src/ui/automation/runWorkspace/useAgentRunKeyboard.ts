@@ -2,10 +2,12 @@ import { useCallback, useMemo, useState, type KeyboardEvent } from "react";
 
 import {
   agentRunKeyTargetKind,
+  agentRunShortcutGroupsV1,
   resolveAgentRunKeyAction,
   type AgentRunKeyActionV1,
   type AgentRunKeyPlatformV1,
   type AgentRunKeyStageV1,
+  type AgentRunShortcutGroupV1,
 } from "@/lib/automation/agent/agentRunKeymap";
 import { shortcutPlatform } from "@/lib/keymap";
 
@@ -39,6 +41,14 @@ export interface AgentRunKeyboardV1 {
   readonly onKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
   readonly platform: AgentRunKeyPlatformV1;
   readonly setShortcutsOpen: (open: boolean) => void;
+  /**
+   * The cheat sheet's rows, grouped by phase of a run and marked with what is
+   * live in *this* state. Handing them to `AgentRunShortcutsDialog` is what
+   * lets the sheet answer "what can I press right now" instead of only "what
+   * exists", and it comes from the same gate predicate the resolver uses, so
+   * the sheet can never disagree with the keystroke.
+   */
+  readonly shortcutGroups: readonly AgentRunShortcutGroupV1[];
   readonly shortcutsOpen: boolean;
 }
 
@@ -137,5 +147,32 @@ export function useAgentRunKeyboard(
     ],
   );
 
-  return { onKeyDown, platform, setShortcutsOpen, shortcutsOpen };
+  const shortcutGroups = useMemo(
+    () =>
+      agentRunShortcutGroupsV1(platform, {
+        canPreparePreview: state.canPreparePreview,
+        canStopRun: state.canStopRun,
+        dismissableSheetOpen: state.dismissableSheetOpen,
+        feedbackAvailable: state.feedbackAvailable,
+        proposalPending: state.proposalPending,
+        stage: state.stage,
+      }),
+    [
+      platform,
+      state.canPreparePreview,
+      state.canStopRun,
+      state.dismissableSheetOpen,
+      state.feedbackAvailable,
+      state.proposalPending,
+      state.stage,
+    ],
+  );
+
+  return {
+    onKeyDown,
+    platform,
+    setShortcutsOpen,
+    shortcutGroups,
+    shortcutsOpen,
+  };
 }

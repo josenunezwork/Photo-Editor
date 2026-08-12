@@ -13,6 +13,7 @@ import { useState } from "react";
 import {
   AGENT_RUN_KEY_BINDINGS_V1,
   agentRunKeyLabel,
+  agentRunShortcutGroupsV1,
   type AgentRunKeyPlatformV1,
 } from "@/lib/automation/agent/agentRunKeymap";
 import { TooltipProvider } from "@/ui/primitives/Tooltip";
@@ -155,6 +156,132 @@ describe("AgentRunShortcutsDialog", () => {
       expect(screen.queryByRole("dialog")).toBeNull();
     });
     // Not the sheet's own button: focus goes back where the operator was.
+    await waitFor(() => {
+      expect(document.activeElement).toBe(approve);
+    });
+  });
+
+  it("lists the phases of a run in run order", async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    await user.click(
+      screen.getByRole("button", { name: "Agent Run keyboard shortcuts" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    const phases = Array.from(
+      dialog.querySelectorAll("[data-agent-run-shortcut-phase]"),
+    ).map((section) => section.getAttribute("data-agent-run-shortcut-phase"));
+    expect(phases).toEqual([
+      "prepare",
+      "in-flight",
+      "decision",
+      "sheet",
+      "anywhere",
+    ]);
+    expect(
+      screen.getByRole("heading", { name: "When a proposal is waiting for you" }),
+    ).toBeTruthy();
+  });
+
+  it("gives assistive tech a sayable chord beside every printed glyph", async () => {
+    const user = userEvent.setup();
+    render(<Harness platform="mac" />);
+    await user.click(
+      screen.getByRole("button", { name: "Agent Run keyboard shortcuts" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    const approve = dialog.querySelector(
+      '[data-agent-run-shortcut="approve-proposal"]',
+    );
+    // The glyph is printed for the eye and hidden from the ear; the spoken
+    // chord carries the same instruction to a screen reader.
+    expect(approve?.querySelector("kbd")?.getAttribute("aria-hidden")).toBe(
+      "true",
+    );
+    expect(approve?.textContent).toContain("Command Return");
+    expect(
+      dialog
+        .querySelector('[data-agent-run-shortcut="request-revision"]')
+        ?.textContent,
+    ).toContain("Option R");
+  });
+
+  it("says in words which shortcuts this run state cannot use", async () => {
+    const user = userEvent.setup();
+    function LiveHarness() {
+      const [open, setOpen] = useState(false);
+      return (
+        <TooltipProvider>
+          <AgentRunShortcutsDialog
+            groups={agentRunShortcutGroupsV1("other", {
+              canPreparePreview: true,
+              canStopRun: false,
+              dismissableSheetOpen: false,
+              feedbackAvailable: false,
+              proposalPending: false,
+              stage: "idle",
+            })}
+            onOpenChange={setOpen}
+            open={open}
+            platform="other"
+          />
+        </TooltipProvider>
+      );
+    }
+    render(<LiveHarness />);
+    await user.click(
+      screen.getByRole("button", { name: "Agent Run keyboard shortcuts" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      dialog.querySelector('[data-agent-run-shortcut="stop-run"]')?.textContent,
+    ).toContain("Not available right now");
+    // Availability is never carried by dimming alone: the live rows say so too.
+    expect(
+      dialog.querySelector('[data-agent-run-shortcut="prepare-preview"]')
+        ?.textContent,
+    ).toContain("available right now");
+    expect(
+      dialog.querySelector('[data-agent-run-shortcut="prepare-preview"]')
+        ?.textContent,
+    ).not.toContain("Not available");
+  });
+
+  it("claims nothing about availability when the host hands over no run state", async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    await user.click(
+      screen.getByRole("button", { name: "Agent Run keyboard shortcuts" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    for (const row of dialog.querySelectorAll("[data-agent-run-shortcut]")) {
+      expect(row.textContent).not.toContain("available right now");
+    }
+  });
+
+  it("returns focus to the opener when the host unmounts the sheet to close it", async () => {
+    // The workspace renders the sheet only while it is open, so closing it
+    // never runs an open→closed transition on a mounted component.
+    function UnmountingHarness({ open }: { readonly open: boolean }) {
+      return (
+        <TooltipProvider>
+          <button type="button">Approve</button>
+          {open ? (
+            <AgentRunShortcutsDialog
+              onOpenChange={() => {}}
+              open
+              platform="other"
+            />
+          ) : null}
+        </TooltipProvider>
+      );
+    }
+    const view = render(<UnmountingHarness open={false} />);
+    const approve = screen.getByRole("button", { name: "Approve" });
+    approve.focus();
+    view.rerender(<UnmountingHarness open />);
+    await screen.findByRole("dialog");
+    view.rerender(<UnmountingHarness open={false} />);
     await waitFor(() => {
       expect(document.activeElement).toBe(approve);
     });
