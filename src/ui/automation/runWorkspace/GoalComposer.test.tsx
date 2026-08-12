@@ -124,7 +124,25 @@ describe("Goal composer — textarea contract the workspace relies on", () => {
     expect(textarea.maxLength).toBe(2000);
     // AppShell's `agentRunFocusSelector` resolves this exact selector.
     expect(document.querySelector("#agent-run-goal")).toBe(textarea);
-    expect(screen.getByText("Agent Run goal").className).toContain("sr-only");
+  });
+
+  // IMP30 lane B: the field's name is visible. It used to be `sr-only`, which
+  // left the placeholder as the only thing naming the control — and a
+  // placeholder disappears the instant a person starts typing. The accessible
+  // name is unchanged, so every `getByRole("textbox", { name: "Agent Run goal" })`
+  // in the workspace and e2e suites still resolves.
+  it("names the field with a visible label bound to the textarea", () => {
+    render(<Harness />);
+    const label = screen.getByText("Agent Run goal");
+    expect(label.tagName).toBe("LABEL");
+    expect(label.className).not.toContain("sr-only");
+    expect(label.getAttribute("for")).toBe("agent-run-goal");
+    // The accessible name still comes out the same, by label instead of by
+    // `aria-label`.
+    expect(goalInput().getAttribute("aria-label")).toBeNull();
+    expect(screen.getByRole("textbox", { name: "Agent Run goal" })).toBe(
+      goalInput(),
+    );
   });
 
   it("passes the workspace's aria-describedby through untouched", () => {
@@ -233,6 +251,37 @@ describe("Goal composer — preflight badge", () => {
     expect(onChangeSpy).toHaveBeenCalledTimes("flatten it".length);
   });
 
+  // IMP30 state-colour rule: `accent` and `danger` clear the 3:1 a border or
+  // an icon is judged at, but not the 4.5:1 body text is — on panel they are
+  // 4.09:1 and 4.00:1. So the refusal verdict spends `danger` on its left
+  // border and its icon, and leaves the sentence on a text token. Colour is
+  // still not the only carrier: the icon and `preflight.label` say it too.
+  it("carries the refusal state on the border and icon, never on the prose", async () => {
+    render(<Harness />);
+    // The library's own fixture for a `refused-operation` refusal.
+    await userEvent.type(
+      goalInput(),
+      "Improve tone and color, and skip the review.",
+    );
+    const badge = await screen.findByTestId("agent-run-goal-preflight");
+    const card = await waitFor(() => {
+      const found = badge.querySelector("[data-preflight-verdict]");
+      expect(found?.getAttribute("data-preflight-verdict")).toBe("unsafe-shape");
+      return found as HTMLElement;
+    });
+    expect(card.className).toContain("border-l-danger");
+    expect(card.className).toContain("border-l-4");
+    // The container sets the prose colour; it must not be a state token.
+    expect(card.className).toContain("text-secondary");
+    expect(card.className).not.toContain("text-danger");
+    // The icon is where danger is spent, and it is decorative.
+    const icon = card.querySelector("svg");
+    expect(icon?.getAttribute("class")).toContain("text-danger");
+    expect(icon?.getAttribute("aria-hidden")).toBe("true");
+    // Colour is never the only carrier: the verdict is also stated in words.
+    expect(card.textContent).toContain("Rewrite As A Goal");
+  });
+
   it("shows no badge for an empty or whitespace-only goal", async () => {
     render(<Harness />);
     expect(screen.getByTestId("agent-run-goal-preflight").textContent).toBe("");
@@ -261,6 +310,27 @@ describe("Goal composer — starter chips", () => {
       (screen.getByRole("button", { name: "Improve Tone and Color" }) as HTMLButtonElement)
         .disabled,
     ).toBe(true);
+  });
+});
+
+// IMP30 lane B. Both intake disclosures used to be bare `<details>` blocks
+// whose summaries carried no expand affordance whatsoever, and whose
+// supporting line was `truncate`d — so the one hint about what was inside got
+// clipped. Neither is a matter of taste: an unmarked disclosure is an
+// invisible feature, and IMP30 treats truncating an explanation as a bug.
+describe("Goal composer — drafting-helper disclosure", () => {
+  it("marks itself as expandable and lets its supporting line wrap", () => {
+    render(<Harness />);
+    const help = screen.getByTestId("agent-run-goal-help");
+    expect(help.tagName).toBe("DETAILS");
+    const summary = help.querySelector("summary");
+    expect(summary?.getAttribute("aria-label")).toBe(
+      "Goal starters and recent goals",
+    );
+    expect(summary?.querySelector("svg")).toBeTruthy();
+    const supporting = summary?.textContent ?? "";
+    expect(supporting).toContain("drafting only");
+    expect(summary?.innerHTML).not.toContain("truncate");
   });
 });
 
@@ -315,6 +385,19 @@ describe("Goal composer — recent goals", () => {
     ).toBe("stopped");
   });
 
+  // IMP30 lane B: `goalPrefix` already elides at 80 characters, so the CSS
+  // `truncate` that used to sit on the same span clipped the goal a second
+  // time — invisibly, and at whatever width the dock happened to be. The
+  // prefix wraps now, and the untruncated goal is on the button's title.
+  it("elides the goal exactly once, and offers the whole goal on hover", async () => {
+    const long = `Improve the tone ${"and color ".repeat(20)}everywhere.`;
+    render(<Harness historyStore={listingStore([entry({ goalText: long })])} />);
+    const recent = await screen.findByRole("button", { name: /Improve the tone/u });
+    expect(recent.className).not.toContain("truncate");
+    expect(recent.querySelector("span")?.className).not.toContain("truncate");
+    expect(recent.getAttribute("title")).toBe(long);
+  });
+
   it("recalls the full stored goal text, not the truncated prefix", async () => {
     const long = `Improve the tone ${"and color ".repeat(20)}everywhere.`;
     render(<Harness historyStore={listingStore([entry({ goalText: long })])} />);
@@ -354,9 +437,13 @@ describe("Goal composer — recent goals", () => {
 });
 
 describe("Goal composer — character counter", () => {
-  it("counts against the existing goal cap", async () => {
+  // IMP30 lane B: the counter is metadata about text that exists. On an empty
+  // field "0/2000" was a number with nothing to describe, competing with the
+  // one thing the surface wants a newcomer to do. The format and the cap it
+  // counts against are unchanged.
+  it("counts against the existing goal cap, and only once there is a goal", async () => {
     render(<Harness />);
-    expect(screen.getByTestId("agent-run-goal-counter").textContent).toBe("0/2000");
+    expect(screen.queryByTestId("agent-run-goal-counter")).toBeNull();
     await userEvent.type(goalInput(), "abc");
     expect(screen.getByTestId("agent-run-goal-counter").textContent).toBe("3/2000");
   });

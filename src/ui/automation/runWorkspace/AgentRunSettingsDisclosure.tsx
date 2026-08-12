@@ -8,7 +8,42 @@ import type {
 import type { AgentTrustPolicyChangeV1 } from "@/lib/automation/agent/agentTrustPolicy";
 import { AgentTrustDial } from "../AgentTrustDial";
 
+import { IntakeDisclosure } from "./intakeDisclosure";
 import type { CompanionState } from "./types";
+
+/**
+ * A budget row: the same numbers as before, plus a bar so "how much is left" is
+ * readable at a glance instead of being reconstructed from two integers. The
+ * bar is decoration on top of the text, never instead of it, and it is not
+ * transitioned — IMP30 animates only opacity and transform.
+ */
+function BudgetMeter({
+  label,
+  max,
+  used,
+}: {
+  readonly label: string;
+  readonly max: number;
+  readonly used: number;
+}) {
+  const ratio = max > 0 ? Math.min(1, Math.max(0, used / max)) : 0;
+  return (
+    <div className="min-w-0">
+      <span className="block text-[11px] leading-4 numeric text-secondary">
+        {label} {used}/{max}
+      </span>
+      <span
+        aria-hidden="true"
+        className="mt-1 block h-1 w-full overflow-hidden rounded bg-panel"
+      >
+        <span
+          className="block h-full bg-accent-muted"
+          style={{ width: `${String(Math.round(ratio * 100))}%` }}
+        />
+      </span>
+    </div>
+  );
+}
 
 /**
  * The collapsed "Run Settings & Privacy" disclosure: authority-profile choice,
@@ -73,34 +108,26 @@ export function AgentRunSettingsDisclosure({
   readonly visuals: number;
 }) {
   return (
-      <details
-        className="mt-2 overflow-hidden rounded border border-border bg-panel text-[11px] text-secondary"
-        data-testid="agent-run-settings"
-      >
-        <summary
-          aria-label="Run Settings & Privacy"
-          className="focus-ring flex min-h-11 cursor-pointer items-center justify-between gap-2 px-2 py-1.5 hover:bg-hover"
-        >
-          <span className="min-w-0">
-            <span className="block font-medium text-primary">
-              Run Settings &amp; Privacy
-            </span>
-            <span className="block truncate text-[10px] text-muted">
-              {authorityProfileLabel} · bounded local authority
-            </span>
-          </span>
-          {authorityProfile === "interactive-s" ? (
-            <span className="shrink-0 text-[10px] numeric text-muted">
+      <IntakeDisclosure
+        className="mt-2 text-[12px] text-secondary"
+        meta={
+          authorityProfile === "interactive-s" ? (
+            <span className="text-[11px] numeric text-muted">
               {turns}/{AGENT_RUN_OPERATIONAL_BUDGET.maxTurns} turns
             </span>
-          ) : null}
-        </summary>
-        <div className="border-t border-border p-2">
-          <fieldset className="rounded border border-border bg-input p-1">
-            <legend className="px-1 text-[10px] font-medium text-primary">
+          ) : null
+        }
+        summaryLabel="Run Settings & Privacy"
+        supporting={<>{authorityProfileLabel} · bounded local authority</>}
+        testId="agent-run-settings"
+        title="Run Settings & Privacy"
+      >
+        <div>
+          <fieldset className="rounded border border-border bg-input p-2">
+            <legend className="px-1 text-[11px] uppercase tracking-wide text-muted">
               Automation Authority
             </legend>
-            <div className="grid grid-cols-1 gap-1">
+            <div className="grid grid-cols-1 gap-2">
               {(
                 [
                   [
@@ -127,19 +154,19 @@ export function AgentRunSettingsDisclosure({
                       : undefined
                   }
                   aria-pressed={authorityProfile === id}
-                  className="focus-ring min-h-11 rounded border border-transparent px-2 py-1 text-left text-[11px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45 aria-pressed:border-accent aria-pressed:bg-active"
+                  className="focus-ring min-h-11 rounded border border-border bg-panel px-2 py-2 text-left text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45 aria-pressed:border-accent-muted aria-pressed:bg-active motion-reduce:transition-none"
                   disabled={authorityLocked}
                   key={id}
                   onClick={() => onSelectAuthorityProfile(id)}
                   ref={id === "project-l" ? bindProjectLProfile : undefined}
                   type="button"
                 >
-                  <span className="block font-medium">{label}</span>
+                  <span className="block text-[13px] font-medium">{label}</span>
                   <span
                     className={
                       authorityProfile === id
-                        ? "block text-[10px] leading-4 text-primary"
-                        : "block text-[10px] leading-4 text-secondary"
+                        ? "mt-1 block text-[12px] leading-4 text-primary"
+                        : "mt-1 block text-[12px] leading-4 text-secondary"
                     }
                   >
                     {detail}
@@ -151,7 +178,7 @@ export function AgentRunSettingsDisclosure({
           {authorityLocked ? (
             <p
               aria-live="polite"
-              className="mt-1 text-[10px] leading-4 text-secondary"
+              className="mt-2 text-[12px] leading-4 text-secondary"
               id="agent-authority-profile-unavailable"
             >
               Authority profiles are temporarily unavailable while a bounded
@@ -160,27 +187,32 @@ export function AgentRunSettingsDisclosure({
           ) : null}
           {authorityProfile === "interactive-s" ? (
             <>
-              <div className="mt-2 grid grid-cols-3 gap-1 rounded border border-border bg-input p-2 text-[10px] numeric text-muted">
-                <span>
-                  Turns {turns}/{AGENT_RUN_OPERATIONAL_BUDGET.maxTurns}
-                </span>
-                <span>
-                  Edits {mutations}/{AGENT_RUN_OPERATIONAL_BUDGET.maxMutations}
-                </span>
-                <span>
-                  Views {visuals}/
-                  {AGENT_RUN_OPERATIONAL_BUDGET.maxVisualObservations}
-                </span>
+              <div className="mt-2 grid grid-cols-3 gap-2 rounded border border-border bg-input p-2">
+                <BudgetMeter
+                  label="Turns"
+                  max={AGENT_RUN_OPERATIONAL_BUDGET.maxTurns}
+                  used={turns}
+                />
+                <BudgetMeter
+                  label="Edits"
+                  max={AGENT_RUN_OPERATIONAL_BUDGET.maxMutations}
+                  used={mutations}
+                />
+                <BudgetMeter
+                  label="Views"
+                  max={AGENT_RUN_OPERATIONAL_BUDGET.maxVisualObservations}
+                  used={visuals}
+                />
               </div>
               {!showCompanion ? (
-                <p className="mt-2 rounded border border-accent/30 bg-accent/10 p-2 text-[10px] leading-4 text-secondary">
+                <p className="mt-2 rounded border border-border bg-panel p-2 text-[12px] leading-4 text-secondary">
                   Local planner is deterministic and on-device. It makes no network request, needs no account, and every proposed edit still goes through the same review and native Undo.
                 </p>
               ) : companionState === "ready" ? (
-                <div className="mt-2 flex min-h-11 items-center justify-between gap-2 rounded border border-border bg-input pl-2 text-[10px] text-muted">
+                <div className="mt-2 flex min-h-11 items-center justify-between gap-2 rounded border border-border bg-input pl-2 text-[12px] text-secondary">
                   <span>Connected · Gemini 3.6 Flash</span>
                   <button
-                    className="focus-ring min-h-11 rounded border-l border-border px-2 text-[11px] text-primary hover:bg-hover disabled:opacity-45"
+                    className="focus-ring min-h-11 rounded border-l border-border px-2 text-[12px] text-primary hover:bg-hover disabled:opacity-45"
                     disabled={recheckDisabled}
                     onClick={() => onRecheckCompanion()}
                     type="button"
@@ -189,8 +221,8 @@ export function AgentRunSettingsDisclosure({
                   </button>
                 </div>
               ) : (
-                <details className="mt-2 rounded border border-border bg-input px-2 text-[10px] leading-4 text-muted">
-                  <summary className="focus-ring flex min-h-11 cursor-pointer items-center text-primary">
+                <details className="mt-2 rounded border border-border bg-input px-2 text-[12px] leading-4 text-secondary">
+                  <summary className="focus-ring flex min-h-11 cursor-pointer items-center text-[13px] font-medium text-primary">
                     Connection Help
                   </summary>
                   <p className="pb-2">
@@ -213,7 +245,7 @@ export function AgentRunSettingsDisclosure({
               </button>
               {operationPolicyDegradedCode ? (
                 <p
-                  className="mt-2 rounded border border-yellow-400/35 bg-yellow-400/10 px-2 py-1 text-[10px] leading-4 text-primary"
+                  className="mt-2 rounded border border-yellow-400/35 border-l-4 border-l-yellow-400/70 bg-yellow-400/10 px-2 py-2 text-[12px] leading-4 text-primary"
                   data-testid="agent-run-settings-policy-degraded"
                   role="alert"
                 >
@@ -223,7 +255,7 @@ export function AgentRunSettingsDisclosure({
                   Policy to repair or reset it.
                 </p>
               ) : (
-                <p className="mt-2 text-[10px] leading-4 text-muted">
+                <p className="mt-2 text-[11px] leading-4 text-muted">
                   Your policy tightens {operationPolicySummary.tightenedCount} of{" "}
                   {operationPolicySummary.totalCount} classes.
                 </p>
@@ -237,11 +269,11 @@ export function AgentRunSettingsDisclosure({
                 onTrustPolicyChange={onTrustPolicyChange}
               />
               {showCompanion && !spatialGoal ? (
-                <details className="mt-2 text-[10px] leading-4 text-muted">
-                  <summary className="focus-ring flex min-h-11 cursor-pointer items-center rounded">
+                <details className="mt-2 rounded border border-border bg-input px-2 text-[12px] leading-4 text-secondary">
+                  <summary className="focus-ring flex min-h-11 cursor-pointer items-center rounded text-[13px] font-medium text-primary">
                     Google Gemini Transfer Details
                   </summary>
-                  <p className="mt-1.5">
+                  <p className="mt-2">
                     The displayed goal, exact low-resolution preview,
                     provider-safe editor observation, and bounded run-progress
                     receipts are sent through your local Gemini API key. The app
@@ -259,7 +291,7 @@ export function AgentRunSettingsDisclosure({
                     on unpaid quota, content may be used to improve Google
                     products.
                   </p>
-                  <p className="mt-1.5">
+                  <p className="mt-2 pb-2">
                     Each turn sends a name-, text-, path-, and local-ID-free
                     observation: canvas dimensions; exact selection bounds; layer
                     counts; and an opaque graph for every layer’s order, nesting,
@@ -288,6 +320,6 @@ export function AgentRunSettingsDisclosure({
             </>
           ) : null}
         </div>
-      </details>
+      </IntakeDisclosure>
   );
 }
