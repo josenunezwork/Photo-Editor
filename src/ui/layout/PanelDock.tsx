@@ -480,6 +480,12 @@ export function PanelDock() {
           aria-valuetext={`${proSplitPercent}% stack and history, ${100 - proSplitPercent}% Inspector and precision`}
           className="group focus-ring relative z-10 grid cursor-row-resize place-items-center border-y border-strong bg-panel-raised transition-colors duration-150 ease-pro hover:bg-accent-muted focus:bg-accent-muted"
           data-pro-dock-split-handle="true"
+          // The mirror of the dock width handle's gap (see AppShell.tsx). This
+          // one owns ArrowUp/ArrowDown/Home/End, so its *horizontal* arrows fell
+          // through to the canvas's window-level Move-tool nudge: focusing this
+          // separator and pressing ArrowLeft moved the active layer (measured:
+          // x 0 -> -1) while correctly leaving the split alone.
+          data-automation-workspace-host="true"
           onDoubleClick={() =>
             updateProSplitPercent(PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT)
           }
