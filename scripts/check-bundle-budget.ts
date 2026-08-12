@@ -44,6 +44,39 @@ import { gzipSync } from 'node:zlib';
 //     install-time cost, but lazy loading is not permission for unbounded
 //     growth; 300 kB caps the provider-free workspace with measured headroom.
 //
+// IF THIS GATE JUST WENT RED, READ THIS BEFORE RAISING A NUMBER.
+//
+// The usual right answer is not "the budget is too tight" — it is "this landed
+// on the wrong path". The eager/on-demand split is the lever, and this codebase
+// already leans on it hard: ~11.4 MB gzip of WASM, a ~54 MB LiteRT segmentation
+// model, and Agent Run's ~225 kB all ship without costing a single install-time
+// byte, via PRECACHE_ON_DEMAND_PATH_SEGMENTS. That is far more weight than
+// every precached chunk combined.
+//
+// So the default for a new heavy or optional surface — anything Pro-only,
+// rarely opened, or large — is an on-demand segment, not an eager import and a
+// bigger fence. A budget exemption by feature category ("Pro does not count")
+// is the one thing to avoid: it is a hole that widens, because every feature
+// eventually finds a reason to be optional.
+//
+// BOOT is the number to defend hardest. It is what a user waits for before
+// first paint, so raising it slows the app for everyone — including people who
+// never open the feature that needed the room. Entry and precache regressions
+// are recoverable by re-routing; a boot regression is paid on every cold load.
+//
+// Raising a budget is allowed. It costs a measured argument, in this comment,
+// with the alternatives you rejected and their numbers — see the PRECACHED
+// paragraph above for the shape. That cost IS the mechanism: it is what stops a
+// fence drifting upward one convenient kilobyte at a time. If the argument is
+// good, make it and raise the number.
+//
+// One decision is open and deliberately not taken here: the Automation panel's
+// lazy chunk graph is still precached, worth roughly 27% of the precache
+// budget. Moving it on-demand is not a build tweak — it decides whether that
+// surface works offline before a user has ever opened it, which is a product
+// promise for an app whose premise is running with no backend. That wants an
+// ADR, not a config edit.
+//
 // Shape guard: byte budgets cannot see a single careless `import` that drags a
 // split subsystem back into the entry chunk while staying under the cap. The
 // entry chunk's sourcemap must therefore contain no sources from the
