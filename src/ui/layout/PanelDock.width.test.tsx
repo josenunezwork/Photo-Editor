@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/ui/panels/ColorPanel', () => ({ ColorPanel: () => <div /> }));
@@ -29,6 +29,22 @@ describe('Pro panel dock responsive controls', () => {
     expect(isNarrowPanelDockWorkspace(699)).toBe(true);
     expect(isNarrowPanelDockWorkspace(700)).toBe(false);
     expect(panelDockRestoreLabel()).toMatch(/panel/i);
+  });
+
+  it('keeps the split separator inside the automation keymap boundary so its unhandled arrows cannot nudge a layer', () => {
+    // This separator owns ArrowUp/ArrowDown/Home/End. Its *horizontal* arrows
+    // are unhandled, so before this attribute they fell through to the canvas's
+    // window-level Move-tool nudge (useCanvasInteraction.ts) — focusing it and
+    // pressing ArrowLeft moved the active layer by a pixel while correctly
+    // leaving the split alone. Reproduced in a real browser at IMP30 lane A;
+    // jsdom cannot see the collision, so the boundary is asserted directly.
+    useEditorStore.setState({ experienceMode: 'pro' });
+    render(<TooltipProvider><PanelDock /></TooltipProvider>);
+    const separator = screen.getByRole('separator', { name: /resize pro dock groups/i });
+    expect(separator.closest('[data-automation-workspace-host]')).not.toBeNull();
+    // This file has no global afterEach(cleanup); leaving the dock mounted
+    // would give the next test two matching separators.
+    cleanup();
   });
 
   it('exposes a keyboard-operable split separator with bounded accessible values', () => {
