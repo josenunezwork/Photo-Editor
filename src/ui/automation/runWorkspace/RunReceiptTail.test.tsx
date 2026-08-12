@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { AgentJournalEntryV1 } from "@/lib/automation/agent/agentRunProtocol";
@@ -162,5 +163,77 @@ describe("RunReceiptTail repair accounting (ADR 0026)", () => {
     expect(
       rows.some((row) => row.includes("revision 4 → 3")),
     ).toBe(true);
+  });
+
+  it("marks the reverted attempt's own journal row rather than only counting it", () => {
+    const journal = [
+      mutation(1, "attempt-1", 3, 4),
+      provenRevert(1, "attempt-1-revert", 4),
+      mutation(2, "attempt-2", 3, 4),
+    ];
+    renderTail(receiptFor(journal, 1), journal);
+    const marked = document.querySelectorAll(
+      '[data-journal-summary="repair-attempt-reverted"]',
+    );
+    expect(marked).toHaveLength(1);
+    expect(marked[0]?.className).toContain("border-yellow-400/30");
+  });
+});
+
+describe("RunReceiptTail evidence disclosures", () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("states how many steps the journal holds and starts open, so nothing is hidden by default", () => {
+    const journal = [mutation(1, "attempt-1", 3, 4), mutation(2, "attempt-2", 4, 5)];
+    renderTail(receiptFor(journal, 2), journal);
+    const disclosure = screen.getByTestId(
+      "agent-run-journal-disclosure",
+    ) as HTMLDetailsElement;
+    expect(disclosure.open).toBe(true);
+    expect(disclosure.textContent).toContain("2 steps");
+    expect(
+      screen.getByRole("list", { name: "Full bounded Agent Run journal" }),
+    ).toBeTruthy();
+  });
+
+  it("collapses on demand and keeps the count readable while closed", async () => {
+    const user = userEvent.setup();
+    const journal = [mutation(1, "attempt-1", 3, 4)];
+    renderTail(receiptFor(journal, 1), journal);
+    const disclosure = screen.getByTestId(
+      "agent-run-journal-disclosure",
+    ) as HTMLDetailsElement;
+    await user.click(screen.getByText("Step journal"));
+    expect(disclosure.open).toBe(false);
+    expect(disclosure.textContent).toContain("1 step");
+  });
+
+  it("gives the operator-facing timeline its own counted disclosure", () => {
+    render(
+      <RunReceiptTail
+        copyBusy={false}
+        feedback={null}
+        hasReceipt={false}
+        journal={[]}
+        onCopy={vi.fn()}
+        onDownload={vi.fn()}
+        receipt={null}
+        telemetry={null}
+        timeline={[
+          { code: "agent-completed", outcome: "ok", turn: 2 },
+          { code: "agent-proposal-rejected", outcome: "rejected", turn: 3 },
+        ]}
+      />,
+    );
+    const disclosure = screen.getByTestId(
+      "agent-run-timeline-disclosure",
+    ) as HTMLDetailsElement;
+    expect(disclosure.open).toBe(true);
+    expect(disclosure.textContent).toContain("2 receipts");
+    expect(
+      screen.getByRole("list", { name: "Agent Run receipts" }),
+    ).toBeTruthy();
   });
 });

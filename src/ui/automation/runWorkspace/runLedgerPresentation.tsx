@@ -1,0 +1,173 @@
+import { useState, type ReactNode } from "react";
+
+import type { AgentRunReceiptV1 } from "@/lib/automation/agent/agentRunReceipt";
+
+/**
+ * Shared presentation for the LEDGER region — everything a person looks at
+ * *after* a run: the receipt tail on the run surface, and the stored-run
+ * history detail.
+ *
+ * These are chrome only. Nothing here reads a store, starts a run, grants
+ * consent, or derives a number: every value is passed in already validated by
+ * `agentRunReceipt.ts`. The one rule this module exists to enforce is that
+ * making a receipt readable never costs a fact — long evidence lists move
+ * behind a disclosure that states how much it is hiding, and they are never
+ * summarised away.
+ *
+ * Deliberately free of `@/lib/automation/agent` value imports (types only), so
+ * that the eagerly-loaded receipt tail does not drag history-only modules into
+ * the run-workspace chunk.
+ */
+
+/**
+ * A labelled fact grid. Replaces the run-on "a · b · c · d" sentences the
+ * ledger used to render, which put four different measures in one line at one
+ * type size with no way to find the one you wanted.
+ */
+export function LedgerFacts({
+  children,
+  label,
+  testId,
+}: {
+  readonly children: ReactNode;
+  readonly label: string;
+  readonly testId?: string;
+}) {
+  return (
+    <dl
+      aria-label={label}
+      className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-3"
+      data-testid={testId}
+    >
+      {children}
+    </dl>
+  );
+}
+
+/**
+ * One measure. The label is metadata, the value is body: the two are never the
+ * same size, so the numbers are findable by scanning rather than by reading.
+ */
+export function LedgerFact({
+  hint,
+  label,
+  value,
+}: {
+  /** Optional second line: the unit, the cap, or what the number means. */
+  readonly hint?: ReactNode;
+  readonly label: string;
+  readonly value: ReactNode;
+}) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-[11px] text-muted">{label}</dt>
+      <dd className="numeric mt-1 break-words text-[12px] text-primary">
+        {value}
+        {hint === undefined ? null : (
+          <span className="mt-1 block text-[11px] font-normal text-muted">
+            {hint}
+          </span>
+        )}
+      </dd>
+    </div>
+  );
+}
+
+/**
+ * A collapsible evidence section whose summary states what it holds and how
+ * much of it there is.
+ *
+ * `defaultOpen` is the load-bearing prop. Evidence that other surfaces assert
+ * on — the run surface's raw journal and receipt timeline — opens by default,
+ * so collapsing is an affordance rather than a hiding place. The stored-run
+ * detail's long lists start collapsed, because there the count in the summary
+ * is the browsing aid.
+ */
+export function LedgerDisclosure({
+  children,
+  count,
+  defaultOpen = false,
+  summary,
+  testId,
+}: {
+  readonly children: ReactNode;
+  /** How much this section holds. Always visible, open or closed. */
+  readonly count: string;
+  readonly defaultOpen?: boolean;
+  readonly summary: string;
+  readonly testId?: string;
+}) {
+  // Controlled rather than a bare `open` attribute: React re-reconciles `open`
+  // on every parent render, so an uncontrolled default-open `<details>` snaps
+  // back open the moment anything above it re-renders.
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <details
+      className="mt-2 overflow-hidden rounded border border-border bg-panel"
+      data-testid={testId}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+      open={open}
+    >
+      <summary className="focus-ring flex min-h-11 cursor-pointer items-center justify-between gap-2 px-3 py-2 text-[13px] font-medium text-primary hover:bg-hover">
+        <span className="min-w-0">{summary}</span>
+        <span className="numeric shrink-0 text-[11px] font-normal text-muted">
+          {count}
+        </span>
+      </summary>
+      <div className="border-t border-border p-3">{children}</div>
+    </details>
+  );
+}
+
+/**
+ * ADR 0026 repair accounting.
+ *
+ * A refunded attempt costs no net mutation authority, so without this a run
+ * that took three tries renders with exactly the counts of a first-try
+ * success. The refund moved a budget; it did not move the record, and this
+ * says so — including the reminder that every reverted attempt is still in the
+ * journal, which is the fact that makes the refund auditable at all.
+ *
+ * Renders nothing when no attempt was reverted: a "0 reverted attempts" line
+ * on every ordinary run would be noise, and the count is on the exported
+ * receipt regardless.
+ */
+export function RepairAccountingNotice({
+  counts,
+  testId,
+}: {
+  readonly counts: AgentRunReceiptV1["counts"];
+  /** Applied to the figures line, whose text is asserted verbatim elsewhere. */
+  readonly testId?: string;
+}) {
+  // Written as a positive test, not `<= 0`: a receipt stored before ADR 0026
+  // carries no `attemptsReverted` at all, and `undefined <= 0` is false — which
+  // would render this notice reading "undefined reverted attempts".
+  if (!(counts.attemptsReverted > 0)) return null;
+  return (
+    <div
+      className="mt-2 rounded border border-yellow-400/30 bg-yellow-400/10 p-3"
+      data-agent-run-repaired="true"
+    >
+      <p className="text-[13px] font-medium text-yellow-100">
+        Repaired run
+      </p>
+      {/* The sentence below is asserted verbatim by RunReceiptTail's tests and
+          must stay the only text inside this element. */}
+      <p
+        className="numeric mt-2 text-[12px] text-secondary"
+        data-testid={testId}
+      >
+        Repair: {counts.attemptsReverted} reverted{" "}
+        {counts.attemptsReverted === 1 ? "attempt" : "attempts"},{" "}
+        {counts.mutationAuthorityRefunded} edit{" "}
+        {counts.mutationAuthorityRefunded === 1 ? "allowance" : "allowances"}{" "}
+        returned. Each was proven undone and left nothing to review.
+      </p>
+      <p className="mt-2 text-[11px] text-muted">
+        Every attempt, including each reverted one, is still recorded in this
+        run’s step journal.
+      </p>
+    </div>
+  );
+}

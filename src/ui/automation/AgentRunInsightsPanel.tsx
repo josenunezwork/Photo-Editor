@@ -197,28 +197,28 @@ function RowBar({ shareBp }: { readonly shareBp: number }) {
 
 function ToolTable({ rows }: { readonly rows: readonly AgentRunInsightsToolRowV1[] }) {
   return (
-    <table className="mt-1 w-full border-collapse text-left text-[10px] text-secondary">
+    <table className="mt-1 w-full border-collapse text-left text-[11px] text-secondary">
       <caption className="sr-only">
         Recorded calls per tool, with local outcomes and proven edits
       </caption>
       <thead>
         <tr className="text-muted">
-          <th className="py-0.5 pr-1 font-medium" scope="col">
+          <th className="py-1 pr-1 font-medium" scope="col">
             Tool
           </th>
-          <th className="py-0.5 pr-1 font-medium" scope="col">
+          <th className="py-1 pr-1 font-medium" scope="col">
             OK
           </th>
-          <th className="py-0.5 pr-1 font-medium" scope="col">
+          <th className="py-1 pr-1 font-medium" scope="col">
             Refused
           </th>
-          <th className="py-0.5 pr-1 font-medium" scope="col">
+          <th className="py-1 pr-1 font-medium" scope="col">
             Failed
           </th>
-          <th className="py-0.5 pr-1 font-medium" scope="col">
+          <th className="py-1 pr-1 font-medium" scope="col">
             Skipped
           </th>
-          <th className="py-0.5 font-medium" scope="col">
+          <th className="py-1 font-medium" scope="col">
             Proven edits
           </th>
         </tr>
@@ -226,7 +226,7 @@ function ToolTable({ rows }: { readonly rows: readonly AgentRunInsightsToolRowV1
       <tbody>
         {rows.map((row) => (
           <tr className="border-t border-border align-top" key={row.tool}>
-            <th className="py-0.5 pr-1 font-normal text-primary" scope="row">
+            <th className="py-1 pr-1 font-normal text-primary" scope="row">
               <span className="block break-all">{row.tool}</span>
               <span className="block text-muted">
                 {row.calls} {row.calls === 1 ? "call" : "calls"} ·{" "}
@@ -234,11 +234,11 @@ function ToolTable({ rows }: { readonly rows: readonly AgentRunInsightsToolRowV1
               </span>
               <RowBar shareBp={row.okShareBp} />
             </th>
-            <td className="py-0.5 pr-1">{row.ok}</td>
-            <td className="py-0.5 pr-1">{row.rejected}</td>
-            <td className="py-0.5 pr-1">{row.failed}</td>
-            <td className="py-0.5 pr-1">{row.skipped}</td>
-            <td className="py-0.5">{row.provenMutations}</td>
+            <td className="py-1 pr-1">{row.ok}</td>
+            <td className="py-1 pr-1">{row.rejected}</td>
+            <td className="py-1 pr-1">{row.failed}</td>
+            <td className="py-1 pr-1">{row.skipped}</td>
+            <td className="py-1">{row.provenMutations}</td>
           </tr>
         ))}
       </tbody>
@@ -252,7 +252,7 @@ function StopReasonList({
   readonly rows: readonly AgentRunInsightsStopReasonV1[];
 }) {
   return (
-    <ul aria-label="Recorded stop reasons" className="mt-1 space-y-1 text-[10px]">
+    <ul aria-label="Recorded stop reasons" className="mt-1 space-y-1 text-[11px]">
       {rows.map((row) => (
         <li key={row.errorCode}>
           <span className="flex items-baseline justify-between gap-2">
@@ -282,16 +282,16 @@ export function AgentRunInsightsPanel({ entries }: AgentRunInsightsPanelProps) {
   return (
     <section
       aria-label="Agent Run Insights"
-      className="rounded border border-border bg-panel p-2"
+      className="rounded border border-border bg-panel p-3"
       data-agent-run-insights
     >
-      <p className="text-[10px] text-muted">
+      <p className="text-[11px] text-muted">
         Computed in this browser from runs already stored on this device.
         Nothing here is uploaded, exported, or sent to a provider.
       </p>
 
       {insights.excludedEntries > 0 ? (
-        <p className="mt-1 text-[10px] text-muted" role="status">
+        <p className="mt-1 text-[11px] text-muted" role="status">
           {insights.excludedEntries} stored{" "}
           {insights.excludedEntries === 1 ? "run" : "runs"} could not be read
           and {insights.excludedEntries === 1 ? "was" : "were"} left out of
@@ -299,7 +299,7 @@ export function AgentRunInsightsPanel({ entries }: AgentRunInsightsPanelProps) {
         </p>
       ) : null}
       {insights.ignoredBeyondCap > 0 ? (
-        <p className="mt-1 text-[10px] text-muted">
+        <p className="mt-1 text-[11px] text-muted">
           {insights.ignoredBeyondCap} older{" "}
           {insights.ignoredBeyondCap === 1 ? "run is" : "runs are"} beyond the
           retention window and {insights.ignoredBeyondCap === 1 ? "is" : "are"}{" "}
@@ -308,13 +308,13 @@ export function AgentRunInsightsPanel({ entries }: AgentRunInsightsPanelProps) {
       ) : null}
 
       {insights.runsAnalyzed === 0 ? (
-        <p className="mt-2 rounded border border-dashed border-border p-2 text-[11px] text-secondary">
+        <p className="mt-3 rounded border border-dashed border-border p-3 text-[12px] text-secondary">
           No finished runs yet. Once runs finish and are stored on this device,
           their outcomes, tools, and effort appear here.
         </p>
       ) : (
         <>
-          <h4 className="mt-2 text-[11px] font-medium text-primary">
+          <h4 className="mt-3 text-[13px] font-medium text-primary">
             Outcomes ({insights.runsAnalyzed}{" "}
             {insights.runsAnalyzed === 1 ? "run" : "runs"})
           </h4>
@@ -323,19 +323,19 @@ export function AgentRunInsightsPanel({ entries }: AgentRunInsightsPanelProps) {
             rows={insights.toneDistribution}
           />
           <table
-            className="mt-1 w-full border-collapse text-left text-[10px] text-secondary"
+            className="mt-1 w-full border-collapse text-left text-[11px] text-secondary"
             id={outcomesTableId}
           >
             <caption className="sr-only">Stored runs per outcome tone</caption>
             <thead>
               <tr className="text-muted">
-                <th className="py-0.5 pr-1 font-medium" scope="col">
+                <th className="py-1 pr-1 font-medium" scope="col">
                   Outcome
                 </th>
-                <th className="py-0.5 pr-1 font-medium" scope="col">
+                <th className="py-1 pr-1 font-medium" scope="col">
                   Runs
                 </th>
-                <th className="py-0.5 font-medium" scope="col">
+                <th className="py-1 font-medium" scope="col">
                   Share
                 </th>
               </tr>
@@ -343,42 +343,42 @@ export function AgentRunInsightsPanel({ entries }: AgentRunInsightsPanelProps) {
             <tbody>
               {insights.toneDistribution.map((row) => (
                 <tr className="border-t border-border" key={row.tone}>
-                  <th className="py-0.5 pr-1 font-normal text-primary" scope="row">
+                  <th className="py-1 pr-1 font-normal text-primary" scope="row">
                     {row.label}
                   </th>
-                  <td className="py-0.5 pr-1">{row.runs}</td>
-                  <td className="py-0.5">{percentText(row.shareBp)}</td>
+                  <td className="py-1 pr-1">{row.runs}</td>
+                  <td className="py-1">{percentText(row.shareBp)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
 
-          <h4 className="mt-2 border-t border-border pt-2 text-[11px] font-medium text-primary">
+          <h4 className="mt-3 border-t border-border pt-3 text-[13px] font-medium text-primary">
             Tools
           </h4>
           {insights.tools.length === 0 ? (
-            <p className="mt-1 text-[10px] text-muted">
+            <p className="mt-1 text-[11px] text-muted">
               No tool calls were recorded in the stored runs.
             </p>
           ) : (
             <ToolTable rows={insights.tools} />
           )}
 
-          <h4 className="mt-2 border-t border-border pt-2 text-[11px] font-medium text-primary">
+          <h4 className="mt-3 border-t border-border pt-3 text-[13px] font-medium text-primary">
             Stop reasons
           </h4>
           {insights.stopReasons.length === 0 ? (
-            <p className="mt-1 text-[10px] text-muted">
+            <p className="mt-1 text-[11px] text-muted">
               No stop reasons were recorded in the stored runs.
             </p>
           ) : (
             <StopReasonList rows={insights.stopReasons} />
           )}
 
-          <h4 className="mt-2 border-t border-border pt-2 text-[11px] font-medium text-primary">
+          <h4 className="mt-3 border-t border-border pt-3 text-[13px] font-medium text-primary">
             Effort
           </h4>
-          <p className="mt-1 text-[10px] text-secondary">
+          <p className="mt-1 text-[11px] text-secondary">
             Mean {formatAgentRunInsightsScaled(effort.meanTurnsScaled)} turns ·
             median {formatAgentRunInsightsScaled(effort.medianTurnsScaled)} turns
             · mean {formatAgentRunInsightsScaled(effort.meanProvenMutationsScaled)}{" "}
@@ -391,18 +391,18 @@ export function AgentRunInsightsPanel({ entries }: AgentRunInsightsPanelProps) {
             describedBy={histogramTableId}
           />
           <table
-            className="mt-1 w-full border-collapse text-left text-[10px] text-secondary"
+            className="mt-1 w-full border-collapse text-left text-[11px] text-secondary"
             id={histogramTableId}
           >
             <caption className="sr-only">Stored runs per turn count</caption>
             <thead>
               <tr className="text-muted">
-                <th className="py-0.5 pr-1 font-medium" scope="col">
+                <th className="py-1 pr-1 font-medium" scope="col">
                   Turns
                 </th>
                 {effort.turnHistogram.map((bucket) => (
                   <th
-                    className="py-0.5 pr-1 font-medium"
+                    className="py-1 pr-1 font-medium"
                     key={bucket.turns}
                     scope="col"
                   >
@@ -413,11 +413,11 @@ export function AgentRunInsightsPanel({ entries }: AgentRunInsightsPanelProps) {
             </thead>
             <tbody>
               <tr className="border-t border-border">
-                <th className="py-0.5 pr-1 font-normal text-primary" scope="row">
+                <th className="py-1 pr-1 font-normal text-primary" scope="row">
                   Runs
                 </th>
                 {effort.turnHistogram.map((bucket) => (
-                  <td className="py-0.5 pr-1" key={bucket.turns}>
+                  <td className="py-1 pr-1" key={bucket.turns}>
                     {bucket.runs}
                   </td>
                 ))}
@@ -425,7 +425,7 @@ export function AgentRunInsightsPanel({ entries }: AgentRunInsightsPanelProps) {
             </tbody>
           </table>
           {effort.runsWithoutTurns > 0 ? (
-            <p className="mt-1 text-[10px] text-muted">
+            <p className="mt-1 text-[11px] text-muted">
               {effort.runsWithoutTurns}{" "}
               {effort.runsWithoutTurns === 1 ? "run" : "runs"} recorded no turn
               at all and {effort.runsWithoutTurns === 1 ? "is" : "are"} outside
@@ -433,17 +433,17 @@ export function AgentRunInsightsPanel({ entries }: AgentRunInsightsPanelProps) {
             </p>
           ) : null}
 
-          <h4 className="mt-2 border-t border-border pt-2 text-[11px] font-medium text-primary">
+          <h4 className="mt-3 border-t border-border pt-3 text-[13px] font-medium text-primary">
             Provider latency
           </h4>
           {latency.meanOfRunMeanLatencyMs === null ||
           latency.worstMaxLatencyMs === null ? (
-            <p className="mt-1 text-[10px] text-muted">
+            <p className="mt-1 text-[11px] text-muted">
               None of the stored runs recorded a provider request, so there is
               no latency to report.
             </p>
           ) : (
-            <p className="mt-1 text-[10px] text-secondary">
+            <p className="mt-1 text-[11px] text-secondary">
               Mean {formatMs(latency.meanOfRunMeanLatencyMs)} across{" "}
               {latency.runsWithProviderRequests}{" "}
               {latency.runsWithProviderRequests === 1 ? "run" : "runs"} · worst
@@ -451,7 +451,7 @@ export function AgentRunInsightsPanel({ entries }: AgentRunInsightsPanelProps) {
             </p>
           )}
           {latency.runsWithoutProviderRequests > 0 ? (
-            <p className="mt-1 text-[10px] text-muted">
+            <p className="mt-1 text-[11px] text-muted">
               {latency.runsWithoutProviderRequests}{" "}
               {latency.runsWithoutProviderRequests === 1 ? "run" : "runs"} made
               no provider request and{" "}
@@ -460,7 +460,7 @@ export function AgentRunInsightsPanel({ entries }: AgentRunInsightsPanelProps) {
             </p>
           ) : null}
 
-          <h4 className="mt-2 border-t border-border pt-2 text-[11px] font-medium text-primary">
+          <h4 className="mt-3 border-t border-border pt-3 text-[13px] font-medium text-primary">
             Trend (oldest to newest)
           </h4>
           <Sparkline
@@ -468,7 +468,7 @@ export function AgentRunInsightsPanel({ entries }: AgentRunInsightsPanelProps) {
             label="Turns per stored run, oldest to newest"
             values={trend.turnsPerRun}
           />
-          <p className="text-[10px] text-muted" id={turnsTrendId}>
+          <p className="text-[11px] text-muted" id={turnsTrendId}>
             Turns per run: {trend.turnsPerRun.join(", ")}
           </p>
           {trend.providerMeanLatencyMs.length > 0 ? (
@@ -478,7 +478,7 @@ export function AgentRunInsightsPanel({ entries }: AgentRunInsightsPanelProps) {
                 label="Mean provider latency per stored run, oldest to newest"
                 values={trend.providerMeanLatencyMs}
               />
-              <p className="text-[10px] text-muted" id={latencyTrendId}>
+              <p className="text-[11px] text-muted" id={latencyTrendId}>
                 Mean provider latency in milliseconds:{" "}
                 {trend.providerMeanLatencyMs.join(", ")}
               </p>
@@ -487,12 +487,12 @@ export function AgentRunInsightsPanel({ entries }: AgentRunInsightsPanelProps) {
         </>
       )}
 
-      <h4 className="mt-2 border-t border-border pt-2 text-[11px] font-medium text-primary">
+      <h4 className="mt-3 border-t border-border pt-3 text-[13px] font-medium text-primary">
         What this shows
       </h4>
       <ul
         aria-label="Insight observations"
-        className="mt-1 space-y-1 text-[10px] text-secondary"
+        className="mt-1 space-y-1 text-[11px] text-secondary"
       >
         {insights.observations.map((entry) => (
           <li

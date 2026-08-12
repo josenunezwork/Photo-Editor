@@ -284,8 +284,14 @@ describe("AgentRunReplayDialog — position control", () => {
   it("labels every filmstrip mark so the strip is never mute", () => {
     renderDialog();
 
+    // A mutation mark says so in its label, not only in its colour.
     expect(
-      screen.getByRole("button", { name: "Step 3 of 4: Executed a reviewed step" }),
+      screen.getByRole("button", {
+        name: "Step 3 of 4: Executed a reviewed step — consumed mutation authority",
+      }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Step 1 of 4: Read the document state" }),
     ).toBeTruthy();
   });
 });
