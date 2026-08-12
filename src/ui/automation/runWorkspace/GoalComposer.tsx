@@ -1,6 +1,14 @@
 import { useEffect, useMemo, useRef, useState, type Ref } from "react";
 
 import {
+  CheckCircle2,
+  CircleAlert,
+  CircleHelp,
+  Hand,
+  ShieldAlert,
+} from "lucide-react";
+
+import {
   AGENT_CAPABILITY_STARTERS_V1,
   selectAgentCapabilityStarterV1,
   type AgentCapabilityStarterV1,
@@ -20,6 +28,7 @@ import {
   terminalStatusTone,
 } from "./runHistoryTone";
 import { RunContinuationSummary } from "./RunContinuationCard";
+import { IntakeDisclosure } from "./intakeDisclosure";
 
 /**
  * The Agent Run goal input, plus the local help that keeps a person from
@@ -75,16 +84,67 @@ const DEFAULT_PREFLIGHT_DEBOUNCE_MS = 250;
 /** Goal prefix length in the recent list, matching the history panel. */
 const MAX_RECENT_GOAL_CHARS = 80;
 
-/** Badge tone per verdict. Closed over the admissibility union. */
+/**
+ * Badge tone per verdict. Closed over the admissibility union.
+ *
+ * IMP30: colour is never the only carrier. Every verdict pairs its tone with
+ * `preflight.label` (already rendered) and the icon below, so the same state is
+ * legible without distinguishing accent from danger. Non-neutral verdicts also
+ * take a left border, which survives a colour-blind or forced-colours render.
+ *
+ * State colour is spent on borders, icons, and fills — never on the sentence
+ * a person has to read. `accent` and `danger` clear the 3:1 a border or an
+ * icon is judged at, but not the 4.5:1 body text is (on `panel` / `raised` /
+ * `hover` they measure 4.09/3.67/3.35 and 4.00/3.59/3.28), so every verdict
+ * here keeps its prose on a text token. The yellow rows are the exception only
+ * because `text-yellow-100` is a literal light tint, not a `var(--token)`.
+ */
 const VERDICT_CLASSES: Readonly<
   Record<AgentGoalPreflightV1["admissibility"], string>
 > = Object.freeze({
   "likely-supported": "border-border bg-panel text-secondary",
-  "needs-human-step": "border-yellow-400/30 bg-yellow-400/10 text-yellow-100",
-  "outside-agent-run": "border-yellow-400/30 bg-yellow-400/10 text-yellow-100",
+  "needs-human-step":
+    "border-yellow-400/30 border-l-4 border-l-yellow-400/70 bg-yellow-400/10 text-yellow-100",
+  "outside-agent-run":
+    "border-yellow-400/30 border-l-4 border-l-yellow-400/70 bg-yellow-400/10 text-yellow-100",
   "too-vague": "border-border bg-panel text-muted",
-  "unsafe-shape": "border-danger/60 bg-danger/10 text-primary",
+  // An opacity modifier on `border-danger` / `bg-danger` emitted no CSS at
+  // all: Tailwind 3 cannot apply one to a bare `var(--token)` colour, so this
+  // verdict has been rendering as an ordinary grey box.
+  //
+  // The refusal state is carried by the left border and the icon, and the
+  // prose stays on `text-secondary`. `danger` on `panel` is 4.00:1 — over the
+  // 3:1 a border or an icon must clear, under the 4.5:1 body text must, so
+  // colouring the sentence itself would have made the one verdict that matters
+  // most the hardest one to read.
+  "unsafe-shape":
+    "border-border border-l-4 border-l-danger bg-panel text-secondary",
 });
+
+/**
+ * One icon per verdict, so the state reads without colour — and, for the
+ * refusal, the only place `danger` is spent, because an icon is judged at 3:1.
+ */
+const VERDICT_ICONS: Readonly<
+  Record<AgentGoalPreflightV1["admissibility"], typeof CheckCircle2>
+> = Object.freeze({
+  "likely-supported": CheckCircle2,
+  "needs-human-step": Hand,
+  "outside-agent-run": CircleAlert,
+  "too-vague": CircleHelp,
+  "unsafe-shape": ShieldAlert,
+});
+
+const VERDICT_ICON_CLASSES: Readonly<
+  Record<AgentGoalPreflightV1["admissibility"], string>
+> = Object.freeze({
+  "likely-supported": "",
+  "needs-human-step": "",
+  "outside-agent-run": "",
+  "too-vague": "",
+  "unsafe-shape": "text-danger",
+});
+
 
 /** Availability wording for a matched capability row. */
 const AVAILABILITY_LABELS: Readonly<
@@ -145,52 +205,89 @@ export function GoalComposer({
   );
   const showPreflight = settledGoal.trim().length > 0;
   const atCap = value.length >= AGENT_GOAL_PREFLIGHT_GOAL_CHAR_CAP;
+  const VerdictIcon = VERDICT_ICONS[preflight.admissibility];
 
   return (
-    <div data-testid="agent-run-goal-composer">
+    <div className="grid gap-2" data-testid="agent-run-goal-composer">
       {continuationSeed ? (
-        <section className="mb-2 rounded border border-border bg-panel-raised p-2" data-testid="agent-run-continuation-seed">
+        <section
+          className="rounded border border-border bg-panel-raised p-2"
+          data-testid="agent-run-continuation-seed"
+        >
           <div className="flex items-start justify-between gap-2">
-            <div>
-              <p className="text-[11px] font-medium text-primary">Continuing from your last run</p>
-              <p className="mt-0.5 text-[10px] leading-4 text-muted">This is a new run with a fresh budget. Its goal is editable, and you will review a new exact preview and consent again.</p>
+            <div className="min-w-0">
+              <p className="text-[13px] font-medium text-primary">
+                Continuing from your last run
+              </p>
+              <p className="mt-1 text-[12px] leading-4 text-secondary">
+                This is a new run with a fresh budget. Its goal is editable, and
+                you will review a new exact preview and consent again.
+              </p>
             </div>
-            <button aria-label="Dismiss continuation details" className="focus-ring min-h-11 shrink-0 rounded border border-border px-2 text-[11px] text-secondary hover:bg-hover" onClick={onDismissContinuationSeed} type="button">Dismiss</button>
+            <button
+              aria-label="Dismiss continuation details"
+              className="focus-ring min-h-11 shrink-0 rounded border border-border px-2 text-[12px] text-secondary hover:bg-hover"
+              onClick={onDismissContinuationSeed}
+              type="button"
+            >
+              Dismiss
+            </button>
           </div>
           <RunContinuationSummary seed={continuationSeed} />
         </section>
       ) : null}
-      <label className="sr-only" htmlFor="agent-run-goal">
-        Agent Run goal
-      </label>
-      <textarea
-        aria-describedby={describedById}
-        aria-label="Agent Run goal"
-        aria-readonly={readOnly}
-        className="mt-1 h-20 w-full resize-none rounded border border-border bg-panel p-2 text-[12px] leading-4 text-primary outline-none focus-ring placeholder:text-muted read-only:cursor-text read-only:opacity-75"
-        id="agent-run-goal"
-        maxLength={AGENT_GOAL_PREFLIGHT_GOAL_CHAR_CAP}
-        onChange={(event) => onChange(event.currentTarget.value)}
-        onKeyDown={(event) => {
-          if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) return;
-          // Matches the workspace's primary action exactly: when that action
-          // is unavailable, this shortcut is too.
-          event.preventDefault();
-          if (canSubmit) onSubmit();
-        }}
-        placeholder="Describe the outcome you want"
-        readOnly={readOnly}
-        ref={textareaRef}
-        value={value}
-      />
-      <p className="numeric mt-1 text-right text-[10px] leading-4 text-muted">
-        <span data-testid="agent-run-goal-counter">
-          {value.length}/{AGENT_GOAL_PREFLIGHT_GOAL_CHAR_CAP}
-        </span>
-      </p>
+      {/*
+        The field's name is visible now. Before IMP30 the only thing naming this
+        control was its placeholder, which disappears the moment a person starts
+        typing — so the most consequential input in the app had no persistent
+        label at all. The string is unchanged; only its visibility is.
+      */}
+      <div>
+        <div className="flex items-baseline justify-between gap-2">
+          <label
+            className="text-[13px] font-medium text-primary"
+            htmlFor="agent-run-goal"
+          >
+            Agent Run goal
+          </label>
+          {/*
+            Metadata, not an alarm: an empty field showing "0/2000" is noise, so
+            the count appears once there is something to count. The format and
+            the cap are unchanged.
+          */}
+          {value.length > 0 ? (
+            <span
+              className="numeric text-[11px] leading-4 text-muted"
+              data-testid="agent-run-goal-counter"
+            >
+              {value.length}/{AGENT_GOAL_PREFLIGHT_GOAL_CHAR_CAP}
+            </span>
+          ) : null}
+        </div>
+        <textarea
+          aria-describedby={describedById}
+          aria-readonly={readOnly}
+          className="mt-2 h-20 w-full resize-y rounded border border-border bg-input p-2 text-[12px] leading-4 text-primary outline-none focus-ring placeholder:text-muted read-only:cursor-text read-only:opacity-75"
+          id="agent-run-goal"
+          maxLength={AGENT_GOAL_PREFLIGHT_GOAL_CHAR_CAP}
+          onChange={(event) => onChange(event.currentTarget.value)}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey))
+              return;
+            // Matches the workspace's primary action exactly: when that action
+            // is unavailable, this shortcut is too.
+            event.preventDefault();
+            if (canSubmit) onSubmit();
+          }}
+          placeholder="Describe the outcome you want"
+          readOnly={readOnly}
+          ref={textareaRef}
+          value={value}
+        />
+      </div>
       {atCap ? (
         <p
-          className="mt-1 rounded border border-yellow-400/30 bg-yellow-400/10 px-2 py-1 text-[11px] leading-4 text-yellow-100"
+          className="rounded border border-yellow-400/30 border-l-4 border-l-yellow-400/70 bg-yellow-400/10 px-2 py-2 text-[12px] leading-4 text-yellow-100"
           role="status"
         >
           This goal has reached the {AGENT_GOAL_PREFLIGHT_GOAL_CHAR_CAP}
@@ -206,41 +303,52 @@ export function GoalComposer({
         {showPreflight ? (
           <div
             className={
-              "mt-1 rounded border px-2 py-1.5 text-[11px] leading-4 " +
+              "flex gap-2 rounded border px-2 py-2 text-[12px] leading-4 " +
               VERDICT_CLASSES[preflight.admissibility]
             }
             data-preflight-verdict={preflight.admissibility}
           >
-            <p className="font-medium text-primary">{preflight.label}</p>
-            <p className="mt-0.5">{preflight.guidance}</p>
-            {preflight.matches.length > 0 ? (
-              <ul className="mt-1 flex flex-wrap gap-1">
-                {preflight.matches.map((match) => (
-                  <li
-                    className={
-                      "rounded border border-border px-1.5 py-0.5 text-[10px] " +
-                      (match.capabilityId === preflight.decidingCapabilityId
-                        ? "text-primary"
-                        : "text-muted")
-                    }
-                    key={match.capabilityId}
-                  >
-                    {match.label} · {AVAILABILITY_LABELS[match.availability]}
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-            {preflight.truncatedForAnalysis ? (
-              <p className="mt-1 text-[10px] text-muted">
-                Only the first {AGENT_GOAL_PREFLIGHT_GOAL_CHAR_CAP} characters
-                were checked. Your goal text is unchanged.
+            <VerdictIcon
+              aria-hidden="true"
+              className={
+                "mt-1 h-4 w-4 shrink-0 " +
+                VERDICT_ICON_CLASSES[preflight.admissibility]
+              }
+            />
+            <div className="min-w-0 flex-1">
+              <p className="text-[13px] font-medium text-primary">
+                {preflight.label}
               </p>
-            ) : null}
-            {preflight.suggestedStarters.length > 0 ? (
-              <p className="mt-1 text-[10px] text-muted">
-                Try one of the starters below.
-              </p>
-            ) : null}
+              <p className="mt-1">{preflight.guidance}</p>
+              {preflight.matches.length > 0 ? (
+                <ul className="mt-2 flex flex-wrap gap-1">
+                  {preflight.matches.map((match) => (
+                    <li
+                      className={
+                        "rounded border border-border px-2 py-1 text-[11px] leading-4 " +
+                        (match.capabilityId === preflight.decidingCapabilityId
+                          ? "text-primary"
+                          : "text-muted")
+                      }
+                      key={match.capabilityId}
+                    >
+                      {match.label} · {AVAILABILITY_LABELS[match.availability]}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              {preflight.truncatedForAnalysis ? (
+                <p className="mt-2 text-[11px] leading-4 text-muted">
+                  Only the first {AGENT_GOAL_PREFLIGHT_GOAL_CHAR_CAP} characters
+                  were checked. Your goal text is unchanged.
+                </p>
+              ) : null}
+              {preflight.suggestedStarters.length > 0 ? (
+                <p className="mt-2 text-[11px] leading-4 text-muted">
+                  Try one of the starters below.
+                </p>
+              ) : null}
+            </div>
           </div>
         ) : null}
       </div>
@@ -311,96 +419,113 @@ export function GoalComposerHelpers({
     };
   }, [historyStore]);
 
+  const starters = showKeylessStarters
+    ? KEYLESS_LOCAL_PLANNER_STARTERS_V1
+    : DRAFT_STARTERS;
+
   return (
-      <details
-        className="mt-2 overflow-hidden rounded border border-border bg-panel"
-        data-testid="agent-run-goal-help"
-      >
-        <summary
-          aria-label="Goal starters and recent goals"
-          className="focus-ring flex min-h-11 cursor-pointer items-center justify-between gap-2 px-2 py-1.5 text-[11px] text-secondary hover:bg-hover"
-        >
-          <span className="min-w-0">
-            <span className="block font-medium text-primary">
-              Starters &amp; Recent Goals
-            </span>
-            <span className="block truncate text-[10px] text-muted">
-              {(showKeylessStarters ? KEYLESS_LOCAL_PLANNER_STARTERS_V1 : DRAFT_STARTERS).length} starters
-              {recentGoals.length > 0
-                ? ` · ${recentGoals.length} recent`
-                : ""}{" "}
-              · drafting only
-            </span>
-          </span>
-        </summary>
-        <div className="border-t border-border p-2">
-      <div>
-        <p className="text-[10px] uppercase tracking-wide text-muted">
-          Starters
-        </p>
-        <ul className="mt-1 flex flex-wrap gap-1">
-          {(showKeylessStarters ? KEYLESS_LOCAL_PLANNER_STARTERS_V1 : DRAFT_STARTERS).map((starter) => (
-            <li key={starter.id}>
-              <button
-                className="focus-ring min-h-11 rounded border border-border px-2 text-[11px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
-                disabled={readOnly}
-                onClick={() => {
-                  // Drafting only: the selection carries `authorityGranted`
-                  // and `executionRequested` as literal false.
-                  if (showKeylessStarters && typeof starter.goal === "string")
-                    onChange(starter.goal);
-                  else {
-                    const selection = selectAgentCapabilityStarterV1(starter.id);
-                    if (selection?.composerDraft) onChange(selection.composerDraft);
-                  }
-                }}
-                type="button"
-              >
-                {starter.title}
-              </button>
-            </li>
-          ))}
-        </ul>
-      </div>
-      {recentGoals.length > 0 ? (
-        <div className="mt-2">
-          <p className="text-[10px] uppercase tracking-wide text-muted">
-            Recent Goals
+    <IntakeDisclosure
+      className="mt-2"
+      summaryLabel="Goal starters and recent goals"
+      supporting={
+        <>
+          {starters.length} starters
+          {recentGoals.length > 0 ? ` · ${recentGoals.length} recent` : ""} ·
+          drafting only
+        </>
+      }
+      testId="agent-run-goal-help"
+      title="Starters & Recent Goals"
+    >
+      <div className="grid gap-3">
+        <div>
+          <p className="text-[11px] uppercase tracking-wide text-muted">
+            Starters
           </p>
-          <ul className="mt-1 grid gap-1">
-            {recentGoals.map((recent) => {
-              const tone = terminalStatusTone(recent.terminalStatus);
-              return (
-                <li key={recent.id}>
-                  <button
-                    className={
-                      "focus-ring block w-full min-h-11 rounded border px-2 py-1 text-left text-[11px] leading-4 hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45 " +
-                      TONE_ROW_CLASSES[tone]
+          {/*
+            One starter per row rather than a wrapped pill soup. At the dock's
+            width the pills reflowed into ragged rows that read as decoration;
+            a person scanning for "what can I ask for?" needs a list.
+          */}
+          <ul className="mt-2 grid gap-1">
+            {starters.map((starter) => (
+              <li key={starter.id}>
+                <button
+                  className="focus-ring block min-h-11 w-full rounded border border-border bg-input px-2 py-2 text-left text-[12px] leading-4 text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
+                  disabled={readOnly}
+                  onClick={() => {
+                    // Drafting only: the selection carries `authorityGranted`
+                    // and `executionRequested` as literal false.
+                    if (showKeylessStarters && typeof starter.goal === "string")
+                      onChange(starter.goal);
+                    else {
+                      const selection = selectAgentCapabilityStarterV1(
+                        starter.id,
+                      );
+                      if (selection?.composerDraft)
+                        onChange(selection.composerDraft);
                     }
-                    data-run-tone={tone}
-                    disabled={readOnly}
-                    onClick={() => onChange(recent.goalText)}
-                    type="button"
-                  >
-                    <span className="block truncate text-primary">
-                      {recent.prefix}
-                    </span>
-                    <span className="block text-[10px] text-muted">
-                      {TONE_HEADINGS[tone]} ·{" "}
-                      {formatRecentRelativeTime(recent.endedAt, now())}
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
+                  }}
+                  type="button"
+                >
+                  {starter.title}
+                </button>
+              </li>
+            ))}
           </ul>
-          <p className="mt-1 text-[10px] leading-4 text-muted">
-            Goals are stored on this device only. Delete them in Run History at
-            the bottom of this panel.
-          </p>
         </div>
-      ) : null}
-        </div>
-      </details>
+        {recentGoals.length > 0 ? (
+          <div>
+            <p className="text-[11px] uppercase tracking-wide text-muted">
+              Recent Goals
+            </p>
+            <ul className="mt-2 grid gap-1">
+              {recentGoals.map((recent) => {
+                const tone = terminalStatusTone(recent.terminalStatus);
+                return (
+                  <li key={recent.id}>
+                    <button
+                      className={
+                        "focus-ring block min-h-11 w-full rounded border px-2 py-2 text-left text-[12px] leading-4 hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45 " +
+                        TONE_ROW_CLASSES[tone]
+                      }
+                      data-run-tone={tone}
+                      disabled={readOnly}
+                      onClick={() => onChange(recent.goalText)}
+                      title={recent.goalText}
+                      type="button"
+                    >
+                      {/*
+                        `goalPrefix` already elides at 80 characters, so the
+                        CSS `truncate` that used to sit here clipped the goal a
+                        second time — invisibly, and at whatever width the dock
+                        happened to be. The prefix wraps now; the full goal is
+                        in the title attribute.
+                      */}
+                      <span className="block text-primary">
+                        {recent.prefix}
+                      </span>
+                      {/*
+                        `text-secondary` for the same reason as the disclosure
+                        summary: this row takes `hover:bg-hover`, where `muted`
+                        measures 3.91:1 against the 4.5:1 body text needs.
+                      */}
+                      <span className="mt-1 block text-[11px] leading-4 text-secondary">
+                        {TONE_HEADINGS[tone]} ·{" "}
+                        {formatRecentRelativeTime(recent.endedAt, now())}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+            <p className="mt-2 text-[11px] leading-4 text-muted">
+              Goals are stored on this device only. Delete them in Run History
+              at the bottom of this panel.
+            </p>
+          </div>
+        ) : null}
+      </div>
+    </IntakeDisclosure>
   );
 }

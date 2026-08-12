@@ -247,7 +247,7 @@ export function AgentOperationPolicyEditor({
       <div className="space-y-3" data-testid="agent-operation-policy-editor">
         {resolution.status === "unreadable" ? (
           <p
-            className="rounded border border-yellow-400/35 bg-yellow-400/10 px-2 py-1.5 text-[11px] leading-4 text-primary"
+            className="rounded border border-yellow-400/35 bg-yellow-400/10 px-2 py-2 text-[12px] leading-4 text-primary"
             data-testid="agent-operation-policy-degraded"
             role="alert"
           >
@@ -258,17 +258,17 @@ export function AgentOperationPolicyEditor({
         ) : null}
         {notice ? (
           <p
-            className="rounded border border-yellow-400/35 bg-yellow-400/10 px-2 py-1.5 text-[11px] leading-4 text-primary"
+            className="rounded border border-yellow-400/35 bg-yellow-400/10 px-2 py-2 text-[12px] leading-4 text-primary"
             role="alert"
           >
             {notice}
           </p>
         ) : null}
-        <p className="text-[11px] leading-4 text-secondary">
+        <p className="text-[12px] leading-4 text-secondary">
           Your policy tightens {summary.tightenedCount} of {summary.totalCount} classes ·{" "}
           {summary.askCount} always ask · {summary.blockCount} blocked.
         </p>
-        <p className="text-[10px] leading-4 text-muted">
+        <p className="text-[11px] leading-4 text-muted">
           Every class is listed. Some are marked “No agent tool proposes this class” — an agent
           cannot reach those at all today, so a setting on one is a standing preference rather than
           something this run will act on.
@@ -281,7 +281,7 @@ export function AgentOperationPolicyEditor({
                 key={group.intent}
               >
                 <h3
-                  className="mb-1 text-[11px] font-medium text-secondary"
+                  className="mb-2 text-[13px] font-medium text-primary"
                   id={`agent-operation-policy-group-${group.intent}`}
                 >
                   {INTENT_LABELS[group.intent]}
@@ -289,15 +289,15 @@ export function AgentOperationPolicyEditor({
                 <div className="space-y-1">
                   {group.ids.map((id) => (
                     <div
-                      className="flex items-center justify-between gap-2 rounded border border-border bg-input px-2 py-1"
+                      className="flex min-h-11 items-center justify-between gap-2 rounded border border-border bg-input px-2 py-2"
                       data-agent-operation-policy-class={id}
                       key={id}
                     >
-                      <span className="min-w-0 text-[11px] leading-4 text-primary">
+                      <span className="min-w-0 text-[12px] leading-4 text-primary">
                         {CLASS_TITLES[id] ?? id}
                         {AGENT_PROPOSABLE_CLASSES_V1.has(id) ? null : (
                           <span
-                            className="block text-[10px] leading-4 text-muted"
+                            className="block text-[11px] leading-4 text-muted"
                             data-agent-operation-policy-unproposable={id}
                           >
                             No agent tool proposes this class
@@ -330,42 +330,42 @@ export function AgentOperationPolicyEditor({
           className="rounded border border-border bg-panel p-2"
         >
           <h3
-            className="text-[11px] font-medium text-primary"
+            className="text-[13px] font-medium text-primary"
             id="agent-operation-policy-transfer"
           >
             Move This Policy
           </h3>
-          <p className="mt-1 text-[10px] leading-4 text-muted">
+          <p className="mt-1 text-[11px] leading-4 text-muted">
             The exported text is 21 settings and a checksum. It carries no goal text, no file
             names, and no run data, and it never leaves this device on its own.
           </p>
           <div className="mt-2 flex flex-wrap gap-2">
             <button
-              className="focus-ring min-h-11 rounded border border-border bg-input px-3 text-[11px] text-primary hover:bg-hover"
+              className="focus-ring min-h-11 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover"
               onClick={exportPolicy}
               type="button"
             >
               Copy Policy
             </button>
             <button
-              className="focus-ring min-h-11 rounded border border-border bg-input px-3 text-[11px] text-primary hover:bg-hover"
+              className="focus-ring min-h-11 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover"
               onClick={stageImport}
               type="button"
             >
               Review Pasted Policy
             </button>
             <button
-              className="focus-ring min-h-11 rounded border border-border bg-input px-3 text-[11px] text-primary hover:bg-hover"
+              className="focus-ring min-h-11 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover"
               onClick={resetToDefaults}
               type="button"
             >
               Reset to Catalog Defaults
             </button>
           </div>
-          <label className="mt-2 block text-[10px] leading-4 text-muted">
+          <label className="mt-2 block text-[11px] leading-4 text-muted">
             Policy text
             <textarea
-              className="focus-ring mt-1 h-20 w-full rounded border border-border bg-input p-2 text-[11px] text-primary"
+              className="focus-ring mt-1 h-20 w-full rounded border border-border bg-input p-2 text-[12px] text-primary"
               onChange={(event) => setTransferText(event.target.value)}
               placeholder="Paste an exported policy here"
               spellCheck={false}
@@ -373,7 +373,7 @@ export function AgentOperationPolicyEditor({
             />
           </label>
           {transferNotice ? (
-            <p aria-live="polite" className="mt-1 text-[10px] leading-4 text-secondary">
+            <p aria-live="polite" className="mt-1 text-[11px] leading-4 text-secondary">
               {transferNotice}
             </p>
           ) : null}
@@ -385,18 +385,18 @@ export function AgentOperationPolicyEditor({
               role="group"
             >
               <p
-                className="text-[11px] font-medium leading-4 text-primary"
+                className="text-[13px] font-medium leading-4 text-primary"
                 id="agent-operation-policy-import-confirm"
               >
                 Replace Your Policy?
               </p>
-              <p className="mt-1 text-[10px] leading-4 text-primary">
+              <p className="mt-1 text-[12px] leading-4 text-primary">
                 {loosenings.length === 0
                   ? "This policy asks for the same review or more on every class."
                   : `This policy asks for less review on ${loosenings.length} class${loosenings.length === 1 ? "" : "es"}:`}
               </p>
               {loosenings.length > 0 ? (
-                <ul className="mt-1 list-disc pl-4 text-[10px] leading-4 text-primary">
+                <ul className="mt-1 list-disc pl-4 text-[12px] leading-4 text-primary">
                   {loosenings.map((id) => (
                     <li data-agent-operation-policy-loosened={id} key={id}>
                       {CLASS_TITLES[id] ?? id}
@@ -406,14 +406,14 @@ export function AgentOperationPolicyEditor({
               ) : null}
               <div className="mt-2 flex gap-2">
                 <button
-                  className="focus-ring min-h-11 rounded border border-accent bg-accent-muted px-3 text-[11px] text-primary hover:bg-hover"
+                  className="focus-ring min-h-11 rounded border border-accent bg-accent-muted px-3 text-[12px] text-primary hover:bg-hover"
                   onClick={confirmImport}
                   type="button"
                 >
                   Replace Policy
                 </button>
                 <button
-                  className="focus-ring min-h-11 rounded border border-border bg-input px-3 text-[11px] text-primary hover:bg-hover"
+                  className="focus-ring min-h-11 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover"
                   onClick={() => setPendingImport(null)}
                   type="button"
                 >

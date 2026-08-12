@@ -3,6 +3,8 @@ import type {
   AgentRunSourceV1,
 } from "@/lib/automation/agent/agentLocalPlanner";
 
+import { IntakeDisclosure } from "./intakeDisclosure";
+
 /**
  * IMP15 lane E — the Agent Run turn-source selector: the deterministic local
  * planner (no provider, offline) or the Gemini companion. This is a thin
@@ -49,64 +51,63 @@ export function AgentRunSourceSelector({
   const effectiveLabel =
     options.find((option) => option.value === effective)?.label ?? "";
   return (
-    <details
-      className="mt-2 overflow-hidden rounded border border-border bg-panel"
-      data-testid="agent-run-source-disclosure"
+    /*
+      Collapsed by default so the primary action stays on the first screen at
+      narrow widths (the drawer is 390 CSS px). The summary keeps the effective
+      source glanceable without costing the fold; opening it is one click or
+      Enter — and, since IMP30, the chevron says so.
+    */
+    <IntakeDisclosure
+      className="mt-2"
+      summaryLabel="Run source"
+      supporting={
+        <span data-testid="agent-run-source-summary">{effectiveLabel}</span>
+      }
+      testId="agent-run-source-disclosure"
+      title="Run source"
     >
-      {/*
-        Collapsed by default so the primary action stays on the first screen at
-        narrow widths (the drawer is 390 CSS px). The summary keeps the
-        effective source glanceable without costing the fold; opening it is one
-        click or Enter.
-      */}
-      <summary
-        aria-label="Run source"
-        className="focus-ring flex min-h-11 cursor-pointer items-center justify-between gap-2 px-2 py-1.5 text-[11px] text-secondary hover:bg-hover"
+      <fieldset
+        className="grid gap-2"
+        data-testid="agent-run-source-selector"
+        disabled={disabled}
       >
-        <span className="min-w-0">
-          <span className="block font-medium text-primary">Run source</span>
-          <span
-            className="block truncate text-[10px] text-muted"
-            data-testid="agent-run-source-summary"
+        <legend className="sr-only">Run source</legend>
+        {showCompanion && choice === "auto" ? (
+          <p className="text-[11px] leading-4 text-muted">
+            Chosen automatically: the local planner is used while the Gemini
+            companion is unavailable.
+          </p>
+        ) : null}
+        {visibleOptions.map((option) => (
+          /*
+            A selectable card, not a bare radio with a `<br>`: the chosen source
+            is legible from the row's own fill, and the detail sentence wraps
+            under the label instead of hanging off a line break.
+          */
+          <label
+            className="flex min-h-11 cursor-pointer items-start gap-2 rounded border border-border bg-input p-2 text-[12px] leading-4 text-primary transition-colors duration-150 ease-pro hover:bg-hover has-[:checked]:border-accent-muted has-[:checked]:bg-active has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-55 has-[:disabled]:hover:bg-input motion-reduce:transition-none"
+            key={option.value}
           >
-            {effectiveLabel}
-          </span>
-        </span>
-      </summary>
-    <fieldset
-      className="border-t border-border p-2"
-      data-testid="agent-run-source-selector"
-      disabled={disabled}
-    >
-      <legend className="sr-only">Run source</legend>
-      {showCompanion && choice === "auto" ? (
-        <p className="mb-1 text-[10px] leading-4 text-muted">
-          Chosen automatically: the local planner is used while the Gemini
-          companion is unavailable.
-        </p>
-      ) : null}
-      {visibleOptions.map((option) => (
-        <label
-          className="flex min-h-11 items-start gap-2 rounded p-1 text-[11px] leading-4 text-primary hover:bg-hover has-[:disabled]:hover:bg-transparent"
-          key={option.value}
-        >
-          <input
-            checked={effective === option.value}
-            className="focus-ring mt-0.5 shrink-0"
-            data-testid={`agent-run-source-${option.value}`}
-            name="agent-run-source"
-            onChange={() => onChoose(option.value)}
-            type="radio"
-            value={option.value}
-          />
-          <span>
-            <span className="font-medium">{option.label}</span>
-            <br />
-            <span className="text-muted">{option.detail}</span>
-          </span>
-        </label>
-      ))}
-    </fieldset>
-    </details>
+            <input
+              checked={effective === option.value}
+              className="focus-ring mt-1 shrink-0"
+              data-testid={`agent-run-source-${option.value}`}
+              name="agent-run-source"
+              onChange={() => onChoose(option.value)}
+              type="radio"
+              value={option.value}
+            />
+            <span className="min-w-0">
+              <span className="block text-[13px] font-medium">
+                {option.label}
+              </span>
+              <span className="mt-1 block text-[12px] leading-4 text-secondary">
+                {option.detail}
+              </span>
+            </span>
+          </label>
+        ))}
+      </fieldset>
+    </IntakeDisclosure>
   );
 }
