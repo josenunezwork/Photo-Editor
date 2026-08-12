@@ -92,6 +92,26 @@ afterEach(() => {
   });
 });
 
+describe("AppShell dock resize separator", () => {
+  it("sits inside the automation keymap boundary so its unhandled arrows cannot nudge a layer", async () => {
+    // This separator owns ArrowLeft/ArrowRight/Home/End and calls
+    // preventDefault, which the canvas's window-level keydown honours via
+    // `event.defaultPrevented`. ArrowUp/ArrowDown are unhandled, so they fell
+    // through to the Move-tool nudge: focusing this separator and pressing
+    // ArrowUp moved the active layer by a pixel (measured y 0 -> -1 in a real
+    // browser at IMP30 lane A). jsdom cannot see that collision, so the
+    // boundary is asserted directly.
+    setViewportWidth(1440);
+    useEditorStore.setState({ hubOpen: false, showPanels: true, zenMode: false });
+    render(<AppShell />);
+
+    const separator = await screen.findByRole("separator", {
+      name: /resize panel dock/i,
+    });
+    expect(separator.closest("[data-automation-workspace-host]")).not.toBeNull();
+  });
+});
+
 describe("AppShell narrow inspector drawer", () => {
   it("keeps the closed drawer mounted and inert, opens it accessibly, and restores trigger focus after Escape", async () => {
     setViewportWidth(600);

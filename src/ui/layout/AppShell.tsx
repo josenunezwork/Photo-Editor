@@ -1199,6 +1199,16 @@ function PanelDockResizeHandle({
         aria-valuemin={PANEL_DOCK_MIN_WIDTH}
         aria-valuenow={panelWidth}
         className="group focus-ring relative grid cursor-col-resize place-items-center border-x border-strong bg-panel-raised transition-colors duration-150 ease-pro hover:bg-accent-muted focus:bg-accent-muted"
+        // Pre-existing, reproduced at IMP30 lane A: this handle owns
+        // ArrowLeft/ArrowRight/Home/End and calls `preventDefault`, which the
+        // canvas's window-level keydown honours (`event.defaultPrevented`,
+        // useCanvasInteraction.ts:4529). ArrowUp/ArrowDown are NOT handled here,
+        // so they fell through to the Move-tool nudge at :4720 — focusing this
+        // separator and pressing ArrowUp moved the active layer by a pixel
+        // (measured: y 0 -> -1). The boundary attribute is the general fix: it
+        // covers the keys this control does not handle, and keeps covering them
+        // if the key list here ever changes.
+        data-automation-workspace-host="true"
         onDoubleClick={() => updateWidth(PANEL_DOCK_DEFAULT_WIDTH)}
         onKeyDown={handleKeyDown}
         onPointerCancel={handlePointerEnd}
