@@ -11,13 +11,17 @@ Refresh them with `npm run docs:screenshots`; validate references, dimensions, a
 - 1600 × 900 CSS-pixel layout at device scale 0.8, producing 1280 × 720 JPEG files.
 - Editor-state captures use the bundled **Layered sample project**, canvas zoom 47%, and **Editable headline text** selected.
 - The Project Hub capture uses the clean-profile **Start** section before any document is opened.
-- Project Detail uses three bundled sample images. Agent Run uses its shipped, keyless local planner and stops before
-  acknowledgement; the scenario observes every HTTP request from opening the workspace through capture and requires
-  zero requests to non-app origins. Neither fixture uses credentials, user files, or hosted state.
+- Project Detail uses three bundled sample images. Agent Run uses its shipped, keyless local planner: its first frame
+  stops before acknowledgement, and its second checks the local-only acknowledgement but stops at exact proposal
+  review before approval. The scenario observes every HTTP request from opening the workspace through both captures
+  and requires zero requests to non-app origins. Neither fixture uses credentials, user files, or hosted state.
 - No transient toast, tooltip, busy state, browser error, or horizontal viewport overflow.
 - Lowercase kebab-case filenames and a 500 KB maximum per image.
-- Every state is captured to Playwright's output directory first. The canonical files are promoted only after all ten
-  scenarios and browser-error assertions pass, so a late scenario failure cannot partially refresh this directory.
+- Every state is captured to Playwright's output directory first. The canonical files are promoted only after all twelve
+  scenarios and browser-error assertions pass. Promotion snapshots the previous files and restores them after a reported
+  copy failure, so a late scenario never touches the canonical set and a handled promotion failure does not leave a subset.
+- A frame is written only after two consecutive whole-window captures are byte-identical. This complements DOM/font
+  settling by proving that the current WebGL frame reached the page compositor.
 
 The wider logical viewport keeps the complete Pro dock visible while retaining a compact 16:9 documentation asset.
 Do not replace these with crops: each image should show the editor state and the surrounding chrome honestly.
@@ -31,9 +35,11 @@ Do not replace these with crops: each image should show the editor state and the
 | `command-center.jpg` | Same Essentials document with the outcome-first command center open on its contextual next-action cards. |
 | `preferences.jpg` | Same Essentials document with Preferences open, including workspace, appearance, and workspace controls. |
 | `pro-workspace.jpg` | Same document and zoom in Pro mode, widened split dock with Layers selected, its active row in view, and Inspector visible; History shares the upper group but is not selected in this frame. |
+| `non-destructive-adjustment.jpg` | Pro Inspector after one real Brightness-Contrast node is added to Base gradient plate at Brightness 0.1 and Contrast 0.1; the scenario proves a canvas-pixel delta, native Undo/Redo, and exact pixel restoration before resetting. |
 | `export-for-web.jpg` | Pro mode, **File > Export for Web**, PNG, Grid preview, **Layer** scope, transparent 476 × 152 source capture. |
 | `pixel-provenance.jpg` | Read-only inspection of a fixed layered-sample texel, with real GPU checkpoint tables visible and no revision/history change. |
 | `agent-run-local-preview.jpg` | Keyless local planner with a goal and exact preview prepared; the no-network acknowledgement remains unchecked, no edit has run, and the scenario observed no request to a non-app origin. |
+| `agent-run-local-proposal-review.jpg` | The same keyless run after a reviewed local read-only check, stopped on its Brightness-Contrast proposal decision with the goal, predicted effect, Approve, and Start Over visible; the exact review region is asserted at 0.1/0.1, revision and History remain unchanged, and no request reached a non-app origin. |
 | `history-scrubber.jpg` | Two real edits in History while the earlier opacity state is visually scrubbed; the current revision and undo stack remain unchanged. The visible enlargement blur records the current 112 px preview-cache limitation tracked by IMP31. |
 | `project-detail.jpg` | Local **Scene Study** project containing three bundled images, notes, a color tag, a rating, a pick, and a reject. |
 
@@ -50,8 +56,8 @@ density that a cropped dialog shot would hide. Improvement findings discovered w
 in `.codex/imp31-detail-refinement.md`; this file remains the capture contract and state manifest.
 
 Refresh the set whenever the Project Hub, command center, Preferences, workspace toggle, Focus Dock, Pro dock,
-sample document, canvas action strip, Export for Web, provenance, Agent Run review, History, or Project Detail layout
-changes materially. After capture, inspect all ten images at full resolution and run:
+sample document, adjustment Inspector, canvas action strip, Export for Web, provenance, Agent Run review, History, or Project Detail layout
+changes materially. After capture, inspect all twelve images at full resolution and run:
 
 ```bash
 npm run docs:check

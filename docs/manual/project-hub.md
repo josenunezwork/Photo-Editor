@@ -10,6 +10,8 @@ Everything described here is stored in your browser on this device. The one exce
 **Cloud backup**, which exists only in hosted builds and only for projects you personally
 opt in; it is called out explicitly in its own section.
 
+For the end-to-end Project Hub route, see [Run a project workflow](common-workflows.md#run-a-project-workflow).
+
 [![Project Hub Start section with New Canvas, Open File, folder import, and sample actions](../screenshots/project-hub.jpg)](../screenshots/project-hub.jpg)
 
 <sub>Clean-profile Start section in Essentials · primary ways to begin plus local sample and quick-canvas actions · click for full resolution</sub>
@@ -25,7 +27,8 @@ If the previous session left unsaved tabs, a **Restore previous tabs?** dialog a
 the hub. It reports how many dirty tabs were recovered and warns that recovery checkpoints
 "preserve visible 8-bit pixels, masks, and selection, but not undo history or full float
 precision." **Restore Tab** / **Restore All Tabs** brings them back; **Discard** throws the
-checkpoints away and leaves you on the hub.
+checkpoints away and leaves you on the hub. Choose Restore first if the work might matter: Escape,
+the close button, and clicking outside the current dialog also discard the listed checkpoints.
 
 Four ways to return to the hub from the editor, all of which keep every open tab:
 
@@ -314,9 +317,11 @@ rated ★3 or higher."*
 documents shown"* plus two actions:
 
 - **Export picks** (with the Picks filter on) / **Export shown** (any other filter) —
-  downloads exactly the filtered set, one PNG each. Colliding names get ` (2)`, ` (3)`
-  suffixes, and the result is summarised: *"Exported all N documents."*, or *"Exported 3 of
-  5 documents. 2 could not be exported."*
+  downloads exactly the filtered set under planned `.png` names. A stored snapshot is encoded as
+  PNG, but any supported handle-backed file can currently contribute its original bytes under a
+  `.png` name. Verify the downloaded type, or use **Export for Web…** when you need an explicitly encoded
+  output. Colliding names get ` (2)`, ` (3)` suffixes, and the result is summarised: *"Exported all
+  N documents."*, or *"Exported 3 of 5 documents. 2 could not be exported."*
 - **Remove rejects** — the one action that is *not* scoped to the filter: it targets every
   reject-flagged document in the project, whether or not the current filter shows it, and
   the confirmation names that count. It confirms first (*"Snapshot documents have their
@@ -515,6 +520,12 @@ no Cloud backup controls at all and loads none of the sync code. It is not works
 deliberately "backup", not "sync": conflicts resolve last-write-wins at project
 granularity, so the honest promise is a restorable copy, not live multi-device merging.
 
+> **Current freshness caveat:** keep a local `.gimpshop` master. If you edit a project while an
+> earlier backup is in flight, the current runner can drop the follow-up attempt and still show the
+> earlier backup as successful. **Backed up** therefore describes the last completed attempt, not
+> proof that the newest concurrent edit is remote. Wait for activity to settle, use **Back up now**
+> again, and retain the local master.
+
 **Turning it on.** In a project's detail view, the **Cloud backup** section carries a
 switch labelled *"Back up this project to your account."* While it is off, the section
 reads *"Off — this project stays on this device only. Turn on backup to keep a copy in your
@@ -566,6 +577,12 @@ circumstances.
   other devices are untouched."
 
 A cloud deletion never destroys local data.
+
+> **Current deletion-verification caveat:** turning backup off with **Delete cloud copy** is
+> best-effort. If the provider deletion fails, the current build still disables backup locally and
+> clears its local sync bookkeeping without surfacing that failure. Refresh the cloud-project list
+> or check from another signed-in device before treating that route as proof the remote copy is
+> gone. Account deletion has its own server-side cleanup boundary.
 
 ## The Project panel (Pro dock)
 

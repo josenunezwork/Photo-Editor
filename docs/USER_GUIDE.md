@@ -452,29 +452,29 @@ project you personally opt into **Cloud backup** in a hosted build (see **Cloud 
 project's metadata and its snapshot documents only. Captured file handles, analytics counters, recents, and
 undo/recovery data are never uploaded even then.
 
-### Agent Run (local development only)
+### Agent Run and its optional local companion
 
 Use **Agent Run** for one active document when you want a bounded assisted loop,
-not unattended automation. It appears only in a local Vite **serve** session with
-the separately enabled companion. It is absent from static and hosted builds. The
-companion uses the fixed `gemini-3.6-flash` /
+not unattended automation. Its deterministic on-device planner ships in static, hosted, installed,
+and local builds without an account, key, or provider request. A local Vite **serve** session may
+separately enable the optional companion, which uses the fixed `gemini-3.6-flash` /
 `agentic-reasoning-v1` medium-thinking, Keychain-backed route; do not paste a
 key into the browser or terminal. **Agent Run V2** is the visible product surface
 on the validated `agent-run-v1` wire protocol. Start it with:
 
     ~/.config/ai-keys/run.zsh npm run automation:agent-companion
 
-Enter one concrete outcome, choose **Prepare Exact Preview**, inspect the preview,
-read the transfer disclosure, and check consent before running. The disclosed
-transfer is the shown goal, exact reviewed preview, privacy-safe document
+Enter one concrete outcome, choose **Prepare Exact Preview**, inspect the preview, and read the
+source-specific acknowledgement before running. On-device work stays local. For the optional
+companion, the disclosed transfer is the shown goal, exact reviewed preview, privacy-safe document
 observation, bounded receipts, and—only after an inspection—up to four recent
 pixel-derived numeric results. It never includes a general editor-command list,
 raw reasoning, raw model output, file paths, local IDs, or a credential. The
-run has at most eight UI turns, four mutations, five visual observations, and 24
-journal entries: the initial reviewed preview plus one fresh exact recapture
-after each permitted mutation. One turn may make a same-turn format repair, so
-the run can make at most 16 provider requests. Each request is capped at 4,096
-output tokens. **Stop** cancels waiting and prevents new actions, but cannot
+flat run receives 20 turns, four mutations, and 12 visual observations. Approving an ordered Plan
+replaces that grant with a plan-derived budget of at most 16 turns, eight named mutations, and nine
+visual observations. One companion turn may make one same-turn format repair; each request is capped
+at 4,096 output tokens. The on-device planner makes no provider request. **Stop** cancels waiting and
+prevents new actions, but cannot
 retract material already sent. **Clear Run** leaves any applied edit in place;
 use normal **Undo** if you want to undo it.
 
@@ -666,7 +666,7 @@ and [ADR 0008](adr/0008-graduated-agent-authority.md).
 
 ### Local Review Tools For Agent Work
 
-These tools help you review local work; they do not make Agent Run available in a static or hosted build, and none sends pixels to a provider on its own.
+These tools help you review local work. Agent Run and its on-device planner are already available in static and hosted builds; none of these local review additions sends pixels to a provider on its own.
 
 **Make a local segmentation candidate.** In **Local Region Treatment**, first choose **Load Source Locally**. In **Local Segmentation Mask**, choose a candidate type, choose **Generate Candidate**, review its overlay, then choose **Use This Mask** only if it is appropriate. The bundled same-origin LiteRT model runs in your browser. It sends no source pixels, model inputs, logits, candidate, or mask to a provider. If it cannot make a useful candidate, continue with the manual rectangle workflow.
 

@@ -8,6 +8,8 @@ much history you get to keep.
 Everything described here runs entirely in your browser. History, its thumbnails, and its named
 snapshots are never uploaded.
 
+For a short recovery and memory route, see [Common workflows](common-workflows.md#recover-troubleshoot-and-work-accessibly).
+
 ---
 
 ## What history is in this app
@@ -115,9 +117,9 @@ Rows behave as buttons. The tooltip and accessible name state what activating th
 
 ### How do I jump to an earlier state?
 
-Click the row. The app steps undo (or redo) one command at a time until that state is installed, so
-a jump goes through exactly the same publication path as pressing Cmd/Ctrl+Z repeatedly — nothing is
-skipped or applied twice.
+Click the row, or activate its focused native button with **Enter** or **Space**. The app steps undo
+(or redo) one command at a time until that state is installed, so a jump goes through exactly the
+same publication path as pressing Cmd/Ctrl+Z repeatedly — nothing is skipped or applied twice.
 
 Jumping is not branching: once you are on an earlier state, the rows ahead of you stay available as
 **Redo** until you make a new edit. Making a new edit from an earlier state discards the redo
@@ -158,7 +160,8 @@ The overlay is a rendered image placed above the canvas. It is explicitly view-o
 - It is dropped automatically if the active document changes underneath it, and it is cleared when
   the History panel unmounts.
 
-To actually move to the state you are previewing, click the row.
+To actually move to the state you are previewing, activate the row with a click, **Enter**, or
+**Space**.
 
 ### Where thumbnails come from
 
@@ -344,11 +347,18 @@ If the clipboard write fails, the toast reads *Could not copy history summary.*
 
 The statistics row shows three tiles: **Undo**, **Redo**, and **Memory**.
 
-The Memory tile shows the retained byte total, a colored usage bar, and a percentage; the limit
-itself appears only in the tile's tooltip and accessible label. The tooltip reads *History memory
-uses 41 MB of 512 MB (8%).* and the accessible label reads *History memory usage: 41 MB of 512 MB
-(8%)*. The bar changes color with pressure: accent below 70%, a brighter accent from 70%, and the
-danger color from 90%.
+The Memory tile shows the retained byte total, a colored usage bar, and a percentage; the numeric
+percentage plus the tooltip and accessible label are authoritative. The tooltip reads *History
+memory uses 41 MB of 512 MB (8%).* and the accessible label reads *History memory usage: 41 MB of
+512 MB (8%).* The bar is accent below 70%, a brighter accent at about 70%, and danger at 90%.
+
+### High-memory checklist
+
+1. Read the numeric percentage and tooltip rather than relying on colour alone.
+2. At about 70%, save a `.gimpshop` master or **Save version** before a snapshot-heavy edit.
+3. At 90%, avoid accumulating large destructive edits until you have made that durable copy.
+4. If older rows vanish, they were trimmed to retain the newest undoable state; save, reduce the
+   document or operation size, and continue from the retained state.
 
 ### What counts toward it
 

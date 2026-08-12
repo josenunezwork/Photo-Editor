@@ -1,8 +1,13 @@
 # Non-destructive adjustments
 
-Every adjustment and filter in GIMPshop Web is a node in an editable graph, not a change written into
-pixels. This chapter explains that model, how to add and tune nodes, how to reorder and bypass them,
-where adjustment layers differ from layer effects, and exactly which actions do bake pixels.
+[![Pro Inspector with a newly added Brightness-Contrast node selected beside the layered sample](../screenshots/non-destructive-adjustment.jpg)](../screenshots/non-destructive-adjustment.jpg)
+
+<sub>A real non-destructive edit through Inspector at Brightness 0.1 and Contrast 0.1 · the capture scenario proves a pixel delta, native Undo and Redo, and exact pixel restoration · click for full resolution</sub>
+
+When GIMPshop Web adds an adjustment or filter as a node, it lives in an editable graph instead of
+being written into source pixels. This chapter explains that model, how to add and tune nodes, how to
+reorder and bypass them, where adjustment layers differ from layer effects, and exactly which Image
+actions are separate destructive operations that do bake pixels.
 
 Nothing here is Pro-only. The Inspector is one of the four panels in the Essentials **Focus Dock**
 (Layers, Inspector, History, Color) and is also present in the Pro dock. The Image, Layer, and Filter

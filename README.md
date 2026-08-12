@@ -453,19 +453,18 @@ To publish, `npm run build` and serve `dist/` as static files — see
 static-only build and the optional hosted control plane) and the host-portability
 caveats around `public/_headers`.
 
-### Optional local Agent Run
+### Agent Run and the optional local Gemini companion
 
-Agent Run is a separate, local-development-only tool for a bounded
-inspect → act → inspect loop on the active document. It needs an existing
-Keychain-backed Gemini setup; do not put a credential in a shell command or
-browser configuration.
+Agent Run ships in static, hosted, installed, and local builds with a deterministic on-device
+planner. That keyless path needs no account or credential and makes no provider request. Local
+development can additionally enable the loopback Gemini companion for proposal generation; do not
+put its credential in a shell command or browser configuration.
 
 ```bash
 ~/.config/ai-keys/run.zsh npm run automation:agent-companion
 ```
 
-This starts a loopback Vite **serve** server with the normal local companion plus
-the separately gated Agent Run route. The browser keeps document/history
+This starts a loopback Vite **serve** server with the optional companion route. The browser keeps document/history
 authority; the companion uses the fixed `gemini-3.6-flash` /
 `agentic-reasoning-v1` medium-thinking route for one validated proposal at a
 time. **Agent Run V2** is the product surface on the validated `agent-run-v1`
@@ -490,14 +489,13 @@ schema. Its current availability and authority metadata distinguish ordinary
 `checked-local` raster flip; reviewed-local and manual-only rows remain human-led.
 
 Prepare and review the exact preview, which is bound to the same in-memory
-document object as its ID and revision, then grant consent for a bounded segment of
-up to 8 UI turns, 4 mutations, 5 visual observations, and 24 journal entries. The
-five observations are the initial reviewed preview plus one fresh exact recapture
-after each permitted mutation. The turn budget limits provider decisions; the
-separate mutation budget limits local edits, so a read-only turn does not consume
-an edit. Each UI turn can make at most two provider requests because one same-turn
-format repair is allowed; a run therefore makes at most 16 requests. Every
-provider request is capped at 4,096 output tokens.
+document object as its ID and revision. A flat run receives **20 turns, 4 mutations, and 12 visual
+observations**. An approved ordered Plan replaces that grant with a plan-derived budget of at most
+**16 turns, 8 named mutations, and 9 visual observations**; it is computed once and never grows
+mid-plan. The turn and visual budgets limit capacity; the mutation budget limits local edits, so a
+read-only turn does not consume an edit. A companion turn can make at most two provider requests
+because one same-turn format repair is allowed. Every provider request is capped at 4,096 output
+tokens. The on-device planner makes no provider requests.
 Later turns may also resend up to 24 sanitized run-progress receipts and the four
 most recent bounded numeric inspection results. Inspection samples at most 65,536
 pixels locally and returns only a selected scope plus numeric luminance,
@@ -604,9 +602,9 @@ Regional Blur and approves the exact local result. Gemini never chooses the
 treatment or executes it. At capture, the handoff stages the current edited goal
 shown in the workspace, never a prior terminal run goal.
 
-Static and hosted builds omit Agent Run even if local flags are present during
-`vite build`, because the capability requires Vite `serve`. A dedicated Agent
-Playwright CI canary covers the browser boundary. Narrow live companion evidence
+Static and hosted builds include Agent Run and its keyless on-device planner. Only the optional
+Gemini companion and its loopback route require a local Vite `serve` session. Dedicated shipped and
+companion Playwright canaries cover the two boundaries separately. Narrow live companion evidence
 also exists: a Keychain-backed isolated `gemini-3.6-flash` /
 `agentic-reasoning-v1` run made two HTTP 200 turns—local numerical inspection,
 then the exact non-destructive document Exposure adjustment (`exposure: 0.35`,
@@ -760,7 +758,8 @@ supabase/      migrations, pgTAP tests, Edge Functions, local function config
 - [AGENTS.md](./AGENTS.md) — implementation contract: architecture rules, design tokens, guardrails.
 - [PLAN.md](./PLAN.md) — milestone history, status, acceptance criteria, deferred work.
 - [GIMP_ALGORITHMS.md](./GIMP_ALGORITHMS.md) — authoritative math reference for the GIMP/GEGL ops.
-- [docs/manual/README.md](./docs/manual/README.md) — task-shaped manual, evidence screenshots, troubleshooting, and cross-links.
+- [docs/manual/common-workflows.md](./docs/manual/common-workflows.md) — outcome-first recipes for common editing, project, automation, recovery, and accessibility tasks.
+- [docs/manual/README.md](./docs/manual/README.md) — manual index, chapter catalog, troubleshooting, and cross-links.
 - [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) — contributor map of model, state, rendering, UI, file IO.
 - [docs/USER_GUIDE.md](./docs/USER_GUIDE.md) — consolidated legacy walkthrough and shortcut reference.
 - [docs/agents/](./docs/agents/verify-baseline.md) — shared agent playbooks: [failure triage](./docs/agents/verify-baseline.md), [bundle audit](./docs/agents/bundle-audit.md), [e2e discipline](./docs/agents/e2e-discipline.md), [spec authoring](./docs/agents/spec-authoring.md), [GPU-op recipe](./docs/agents/gpu-op-recipe.md), [automation contracts](./docs/agents/automation-contracts.md).

@@ -5,11 +5,12 @@ the refinement commands (feather, grow, shrink, border), Color Range, Quick Mask
 selections you can park and bring back. It is the reference to keep open while you cut something
 out of a photograph.
 
-Everything described here works in both the **Essentials** and **Pro** workspaces, in a local
-development build and in a hosted or static build, with no sign-in and no network access. Two
-presentation details differ by workspace and are called out where they apply: which tools sit
-directly on the toolbar, and where the on-canvas selection HUD is drawn. Nothing in this chapter is
-gated behind a developer flag except the Agent Run boundary described in
+Everything described here works in both the **Essentials** and **Pro** workspaces. The standalone
+build needs no account; a hosted build may require its sign-in and admission gate before the editor
+mounts. Once the editor is open, selection and document content stay local. Two presentation details
+differ by workspace and are called out where they apply: which tools sit directly on the toolbar,
+and where the on-canvas selection HUD is drawn. Nothing in this chapter is gated behind a developer
+flag except the Agent Run boundary described in
 [What automation may and may not do](#what-automation-may-and-may-not-do).
 
 ## What a selection actually is

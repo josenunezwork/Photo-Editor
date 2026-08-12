@@ -14,6 +14,8 @@ Nothing in this chapter needs a network connection. There is no accessibility fe
 hosted-only, and none that requires a Pro subscription; the only workspace-dependent differences are
 layout differences, called out where they arise.
 
+For outcome-first editing and recovery routes, see [Common workflows](common-workflows.md).
+
 ---
 
 ## Three settings to check first
@@ -41,7 +43,9 @@ each one is verified in source:
 
 ### Theme
 
-**Edit ▸ Preferences… ▸ Appearance ▸ Theme** offers **dark**, **light**, and **system**. `system`
+After you open or continue a document, **Edit ▸ Preferences… ▸ Appearance ▸ Theme** offers **dark**,
+**light**, and **system**. Preferences is currently unavailable while the Project Hub covers the
+editor; the top-bar workspace switch remains available there. `system`
 follows `prefers-color-scheme`, and it re-resolves live when the OS preference changes — you do not
 have to reload. The choice is applied to the document root before React renders, so there is no
 flash of the wrong palette on boot, and it also drives `color-scheme` (native form controls,
@@ -67,9 +71,9 @@ clears the floor, so the accent stays recognisably the colour you picked.
 
 ## Getting around with the keyboard
 
-Almost everything has three routes in — a menu item, a keyboard chord, and a row in the command
-palette (`Cmd+K` / `Ctrl+K`). If you cannot find a control, search the palette first; it is built by
-walking the menu tree, so anything in a menu is in the palette. The complete published key map lives
+Most menu actions are searchable in the command palette (`Cmd+K` / `Ctrl+K`), while only the
+published subset has a keyboard chord. If you cannot find a control, search the palette first; it is
+built by walking the menu tree, so anything in a menu is in the palette. The complete key map lives
 in [Shortcuts and the command palette](shortcuts-and-command-palette.md) and is not repeated here.
 This section covers the parts that matter specifically for keyboard-only and screen-reader operation.
 
@@ -176,11 +180,16 @@ The double-click reset is pointer-only; there is no keyboard equivalent for it.
 
 ### Dialogs
 
-Dialogs are Radix modals: focus is trapped inside while one is open, **Esc** closes it, and clicking
+Most dialogs are Radix modals: focus is trapped inside while one is open, **Esc** closes it, and clicking
 outside closes it — except where a dialog is deliberately non-dismissable, in which case both gestures
 are refused rather than silently ignored. The close **×** is a 44×44 px button whose accessible name
 names its dialog (for example *Close Pixel Provenance Inspector dialog*). Some dialogs declare an
 initial focus target so focus lands on the control you need rather than the first one in the DOM.
+
+One shared-layer defect is important: when the close-button tooltip has opened, the first **Esc** can
+dismiss only that tooltip and leave its dialog open. Press **Esc** again or use the named close button.
+The narrow Agent Run sheet also declares itself modal without yet providing a complete focus trap,
+background inertness, overlay, or opener-focus restoration; see [Known gaps](#known-gaps).
 
 While a dialog has focus the editor's global keymap stands down entirely — `dialog`, `alertdialog`,
 `menu`, `menuitem`, `listbox`, `option`, `treegrid`, `row`, and `combobox` are all treated as
@@ -227,6 +236,33 @@ Stated plainly, because guessing wastes time:
 - **Double-click resets** (ScrubValue defaults, both dock separators, the Before/After divider
   recentre) have no keyboard equivalent.
 
+### Task checklists
+
+**Keyboard editing.**
+
+1. Use **Tab** to reach the first **Skip to canvas** link, then the tool palette, panels, and
+   dialogs in order.
+2. Use the command palette to find a command; **Cmd/Ctrl+K** opens it and **Esc** closes it.
+3. Focus a History row to preview it; activate its native button with **Enter** or **Space** to
+   move to that state.
+4. Use **Canvas Size** or **Image Size** when that numeric document operation matches the goal. Crop
+   boxes and perspective corners still have no complete keyboard equivalent; exact fields appear only
+   after a pointer-created crop box, and the Inspector exposes no per-corner quad fields.
+
+**Reduced motion.**
+
+1. Enable the operating system’s reduced-motion preference before opening the app.
+2. Confirm selection dashes are static and the Agent Run replay omits automatic playback.
+3. Step replay frames manually with the listed keyboard controls.
+
+**Forced colors and contrast.**
+
+1. Enable the operating system’s forced-colors or high-contrast mode and use keyboard focus to
+   confirm each control’s outline remains visible.
+2. Read status words and their accompanying text, not colour alone.
+3. If a recovery dialog appears, choose **Restore** first if the work might matter: **Discard**,
+   Escape, the close button, and clicking outside currently delete the listed checkpoints.
+
 ---
 
 ## What a screen reader is told
@@ -251,7 +287,9 @@ technology reliably announces:
 Toasts are split across two channels on purpose: errors go to an **assertive** `role="alert"` region
 and everything else to a **polite** `role="status"` region, so a failure interrupts and a success
 does not. The notification history panel is a region named **Recent notifications**; **Esc** closes
-it and returns focus to the bell that opened it.
+it and returns focus to the bell that opened it. **Known limitation:** opening the panel does not move
+focus into it. Because the panel precedes the bell in DOM order, forward **Tab** can skip its controls;
+use **Shift+Tab** to enter it until this focus defect is fixed.
 
 ### Panels and dialogs
 
@@ -382,8 +420,7 @@ Play button is not rendered and auto-advance is withheld entirely.
 
 Each filmstrip frame is a button whose accessible name is *Step N of M: <headline>*, and a frame that
 consumed mutation authority appends *— consumed mutation authority* to that name. The colour is
-therefore not the only channel for "this step changed the image" — but the target itself is very small;
-see the gaps below.
+therefore not the only channel for "this step changed the image".
 
 ---
 
@@ -391,43 +428,6 @@ see the gaps below.
 
 These are measured, current, and named here rather than hidden. Some are being worked on; what is
 described is the state that is verifiable in the shipped source at the time of writing.
-
-**A batch job floods the polite channel.** In the Automation **Jobs** dialog, each job card carries an
-`aria-live="polite"` region whose text is a per-target progress string — *"Running. 412 of 1,000
-targets completed. Active target 413."* — that changes on **every completed target**. A 1,000-target
-batch therefore queues up to 1,000 announcements, and several running jobs open several simultaneous
-polite channels. While that is happening a screen-reader user may not hear anything else on the page,
-including a refusal or a consent prompt. If you are running a large batch with a screen reader, the
-practical workaround today is to close the Jobs dialog and reopen it to check progress rather than
-leaving it open.
-
-**Some Agent Run arrivals are silent.** The narration channel announces proposals, stage transitions,
-and the advisory verdict. It does **not** announce the arrival of the plan-consent card, the deferred
-milestone review, the repair offer, or the reason a run reached a terminal state. Those surfaces do
-hand focus to their own heading — but the handoff correctly declines to move focus while you are
-typing, which is exactly when they tend to appear. If you are typing when one lands, nothing tells you
-it is there.
-
-**Budget narration is split.** The narration module defines copy for *Run budget is getting low.* and
-*Run budget is nearly gone.*, but the workspace does not currently pass budget pressure to that
-channel, so those two lines are dead. The budget meters' own throttled region is what you actually
-hear.
-
-**The replay filmstrip fails the minimum target size.** Each frame button is 24×12 px with 2 px
-between neighbours. That is below WCAG 2.2 SC 2.5.8's 24×24 minimum, and far below the 44 px the
-automation surfaces otherwise hold themselves to. Use ← and → to step rather than clicking frames.
-
-**One consent control is undersized.** The **Stop sharing previews** button inside the live
-preview-consent chip is 36 px tall, below the 44 px floor the rest of that surface keeps. Revoking
-consent should be the easiest control on the panel to hit, and it currently is not. It is fully
-keyboard-reachable.
-
-**Errors are not always associated with their control.** In several places a validation message or a
-preflight verdict is rendered next to the field that caused it without being wired to it via
-`aria-describedby`, and without `aria-invalid`. The most-used example is the Agent Run goal textarea:
-the preflight verdict, the at-cap warning, and the character counter are all beside the field, and a
-screen reader is not told they describe it. You will hear the message if you read the surrounding
-content; you will not hear it as part of the field.
 
 **The streamed "Agent says" text is deliberately not announced.** It is a labelled `aside`, not a live
 region, because it re-renders on roughly 64 deltas per turn and making it live would be a textbook
@@ -439,14 +439,21 @@ thread once the turn ends.
 are 36×36 px, and the small variant is 28×28 px. That clears WCAG 2.2 SC 2.5.8's 24×24 minimum but not
 the 44 px target the automation surfaces use. Dialog close buttons are the exception at 44×44 px.
 
-**Some state colours in the automation surfaces are unreliable.** A known styling defect means certain
-tinted state backgrounds and borders on the agent surfaces do not render at all, so "waiting on you"
-and "this is destructive" can look like ordinary grey chrome. In every one of those places the state is
-also written in words in the body copy; read the text rather than the tint. Separately, several status
-words in those surfaces use fixed palette colours that are legible on the dark theme and very low
-contrast on the light one. **If you use the light theme and the automation surfaces, some status words
-may be hard or impossible to read.** This is being corrected; until it is, the dark theme is the safer
-choice there.
+**Recent Notifications has a broken forward focus-entry path.** Opening it leaves focus on the bell,
+the trigger does not expose `aria-controls`, and forward **Tab** moves away from the earlier panel in
+DOM order. **Esc** restoration works once focus is inside; use **Shift+Tab** as the current workaround.
+
+**The narrow Agent Run sheet is not yet a complete modal.** It reports `aria-modal="true"`, but has no
+overlay, focus containment, inert editor background, or reliable opener-focus restoration. Do not use
+its modal semantics as accessibility proof until the mounted focus contract is fixed.
+
+**Dynamic search state is not fully announced.** Command results and the keyboard-shortcut list have
+sound combobox/listbox structure, but result-count changes, group filters, no-match transitions, and
+pin/unpin state have no dedicated live announcement.
+
+**Forced-colors proof is narrow.** Shared focus treatments explicitly fall back to `CanvasText`, but
+selected states, custom accent swatches, checkerboard transparency, canvas overlays, and the full
+component set have not been browser-tested in forced-colors mode.
 
 **The manual cannot tell you about screen-reader software differences.** Everything above describes
 what the app publishes to the accessibility tree. How a particular screen reader and browser

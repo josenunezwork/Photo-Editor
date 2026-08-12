@@ -1,13 +1,15 @@
 # Shortcuts and the command palette
 
-Almost everything in GIMPshop Web has three ways in: a menu item, a keyboard chord, and a row in the
-command palette. This chapter is the reference for the second and third. It covers how to open and
+Most menu actions in GIMPshop Web are searchable in the command palette; the published subset also
+has a keyboard chord. This chapter is the reference for search and those chords. It covers how to open and
 drive the palette, how search and ranking actually work, how to pin and clear commands, the complete
 keyboard map as the app itself publishes it, the places where shortcuts deliberately stop working,
 and the separate shortcut set that belongs to the Agent Run workspace.
 
 Everything here is local. Your pinned favorites and recent-command list are stored in this browser
 on this device and are never uploaded.
+
+For a task route rather than a known command, start with [Common workflows](common-workflows.md).
 
 ---
 
@@ -174,7 +176,7 @@ Its tooltip is *Clear recent commands*.
 
 | Action | Key |
 | --- | --- |
-| Open or close the palette | Cmd/Ctrl+K |
+| Open the palette | Cmd/Ctrl+K |
 | Close | Esc |
 | Move through results | ↑ ↓ |
 | First / last result | Cmd/Ctrl+Home / Cmd/Ctrl+End |

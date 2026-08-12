@@ -8,6 +8,8 @@ precisely — what does and does not leave your machine.
 It is written to be kept open while you work. Every number and every quoted message below comes
 from the shipping source.
 
+For a task-oriented recovery or delivery route, see [Common workflows](common-workflows.md).
+
 ---
 
 ## How a frame is drawn
@@ -184,8 +186,8 @@ changes which commands are admitted.
 ### The History panel's memory meter
 
 The **History** panel shows a **Memory** stat with a bar. Its tooltip reads *"History memory uses
-{used} of {limit} ({percent})."* The bar turns amber at 70% and red at 90%. The figure includes
-the history thumbnail cache. The panel's **Copy** button — and **Edit ▸ Copy History Summary** —
+{used} of {limit} ({percent})."* The bar uses the normal accent below 70%, a brighter accent from
+70%, and danger at 90%. The figure includes the history thumbnail cache. The panel's **Copy** button — and **Edit ▸ Copy History Summary** —
 exports a `Retained memory:` line with the same numbers.
 
 ### Byte admission — refused before anything is allocated
@@ -271,9 +273,9 @@ any of these stores).
 - All recovery records combined: **512 MB**.
 - Retained session records: **8**.
 - Recovery metadata: **4 MB**.
-- The exact raw WebGL resource checkpoint (used for context-loss recovery): **512 MB**.
+- The exact raw WebGL resource checkpoint (used for context-loss recovery): **384 MiB**.
 
-### localStorage keys
+### localStorage and hosted session keys
 
 Small preference and preset values, all prefixed `gimpshop:` or `gimpshop.`:
 
@@ -285,14 +287,20 @@ Small preference and preset values, all prefixed `gimpshop:` or `gimpshop.`:
 `gimpshop:customAutomationRecipes`, `gimpshop:export-workspace-presets`,
 `gimpshop:pinnedColorSamplers`, `gimpshop.recentFiles.v1`, `gimpshop.recentCommands.v1`,
 `gimpshop.favoriteCommands.v1`, `gimpshop.historyBookmarks.v1`, `gimpshop.savedColors.v1`,
-`gimpshop.brushTips.v1`, and (hosted builds only) `gimpshop.hosted.client-instance.v1`.
+`gimpshop.brushTips.v1`.
+
+Hosted builds keep the short-lived client-instance identifier
+`gimpshop.hosted.client-instance.v1` in `sessionStorage`, not `localStorage`. Supabase Auth also
+persists its own `sb-<project-ref>-auth-token` session entry in browser storage; it does not use a
+GIMPshop-prefixed key and is cleared through the Supabase sign-out path rather than the app's
+GIMPshop-key sweep.
 
 ### The device-storage meter
 
 Open the **Project Hub**, select a project, and its detail view shows a **Device storage** bar with
 `{used} / {quota}`. It reads `navigator.storage.estimate()`, which reports the whole origin's
 IndexedDB and Cache Storage usage against the browser's quota — not just this project. The bar
-turns amber at 70% and red at 90%. Its accessible label is *"Device storage usage: {used} of
+uses the normal accent below 70%, a brighter accent from 70%, and danger at 90%. Its accessible label is *"Device storage usage: {used} of
 {quota} ({percent})"*.
 
 If the browser does not expose the API, the meter is hidden rather than showing a misleading zero.
@@ -322,6 +330,8 @@ plainly:
 
 The dialog is titled **Restore previous tabs?** and offers **Discard** or **Restore All Tabs**
 (**Restore Tab** for one). It appears on load when no document is open and dirty tabs were found.
+Choose Restore first if the work might matter: in the current build, **Discard**, Escape, the close
+button, and clicking outside the dialog all delete the listed checkpoints.
 
 A separate, exact raw WebGL checkpoint restores live texture precision and GPU-backed history after
 a WebGL context loss — but only while its state signature still matches the live tabs.
@@ -424,11 +434,12 @@ surfaces render an explicit error boundary with a **Reload** button rather than 
 
 ## What leaves your device
 
-### Default / static build: nothing
+### Default / static build: no document-content upload
 
-There is no upload path of any kind. This is enforced at the network layer, not just by
+There is no document-content upload path. This is enforced at the network layer, not just by
 convention: the shipped Content-Security-Policy sets `connect-src 'self'` and `default-src 'self'`,
-so the page cannot open a connection to any other host. `form-action` is `'self'`,
+so the page blocks third-party connections while still allowing same-origin app, asset, and update
+traffic. `form-action` is `'self'`,
 `frame-ancestors` is `'none'`, `object-src` is `'none'`, and `Permissions-Policy` disables camera,
 geolocation, microphone, payment, and USB.
 

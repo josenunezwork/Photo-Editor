@@ -4,9 +4,45 @@ Everything here is **measured**, not suspected. Each item cites how it was found
 by the IMP30 lanes were deliberately left unfixed because they crossed a lane's ownership boundary;
 they are not new work, they are deferred work coming due.
 
-The second section below records 19 independent read-only audits across the user-facing workflows.
+The second section below records the original 19-agent discovery pass plus a 20-agent SOL review
+across the user-facing workflows.
 Their unverified claims and source/runtime disagreements form a defect catalog rather than being
 smoothed over as documentation assumptions.
+
+---
+
+## Manual truth and workflow pass — 2026-08-12
+
+The documentation workflow slice now makes the current boundaries actionable through
+`docs/manual/common-workflows.md` and cross-linked chapter corrections. It warns about the following
+verified product behaviour without representing any of it as fixed:
+
+- Dismissing **Restore previous tabs?** through **Discard**, Escape, the close control, or outside
+  click deletes the listed recovery checkpoints; Restore is the safer first choice.
+- Project batch delivery can assign planned `.png` names to original handle-backed JPEG or WebP
+  bytes. Use **Export for Web…** or verify the downloaded type when output type matters.
+- The Editor Handoff Pack payload can represent no document, but the Project Hub currently gates
+  the command until a document is opened or continued.
+- Exported diagnostics are local until shared, but are not pre-sanitized: page URL, raw browser
+  errors and stacks, module filenames, build identity, and user agent may be present.
+- **Done** is the reliable Preferences close route; when its initial close-control tooltip is open,
+  the first Escape can dismiss only that tooltip.
+- Accessibility documentation was revalidated against the merged sources. The old Jobs narration,
+  Agent Run arrival, budget narration, replay target, preview-revoke target, and goal-description
+  gaps are not retained as current defects; remaining gaps stay in the accessibility chapter.
+- Agent Run's stale consolidated references now match the shipped split: the deterministic local
+  planner ships in every build; only the optional loopback Gemini companion is local-development-only.
+- Perspective quads are not yet consistently remapped by document crop/resize/flip/quarter-turn and
+  several layer geometry paths; the manual no longer implies those combinations are reliable.
+- Recent Notifications does not move focus inside when opened, and the narrow Agent Run sheet does
+  not yet satisfy the modal semantics it declares.
+
+These are product-fix candidates, not documentation fixes. No product source, authority, provider,
+or hosted-upload behaviour changed in this pass. The screenshot harness now also requires byte-stable
+whole-window frames, rejects stray raster assets, and restores the prior atlas if promotion fails.
+The workflow documentation slice is complete:
+`git diff --check`, `npm run docs:check`, and `npm run typecheck` passed on 2026-08-12. The
+documented product fixes remain separately planned.
 
 ---
 
@@ -216,20 +252,23 @@ Evidence language is binding here:
 
 ### The evidence atlas
 
-The documentation capture now defines ten deterministic local states in
+The documentation capture now defines twelve deterministic local states in
 `tests/e2e/docs-screenshots.spec.ts` and `docs/screenshots/README.md`: clean Project Hub Start;
-Essentials; contextual command center; Preferences; Pro with the selected layer visible; Export for
-Web; a real GPU Pixel Provenance result; Agent Run's keyless exact preview before acknowledgement; a
-real two-step History timeline with a non-committing visual scrub; and a populated local Project Detail
+Essentials; contextual command center; Preferences; Pro with the selected layer visible; a real
+Brightness-Contrast node in Inspector; Export for Web; a real GPU Pixel Provenance result; Agent
+Run's keyless exact preview before acknowledgement; its local proposal review before approval; a real
+two-step History timeline with a non-committing visual scrub; and a populated local Project Detail
 using three bundled images and real review metadata.
 
 Every capture has a semantic state assertion and a manual home. The read-only Provenance and Agent
 states assert that revision and History did not change; History asserts that scrubbing did not change the
-current revision or undo count. The local Agent scenario also observes every HTTP request from workspace
-opening through capture and rejects any non-app origin. Capture writes go to Playwright output first, and
-canonical files are not promoted until every scenario and browser-error assertion passes. This prevents a
-late scenario from leaving a half-refreshed atlas. A promotion-time I/O failure is not yet rollback-safe
-and remains a narrow harness follow-up.
+current revision or undo count. The adjustment scenario proves a real canvas-pixel delta, native
+Undo/Redo, and exact pixel restoration. The local Agent scenario also observes every HTTP request from
+workspace opening through capture and rejects any non-app origin. Capture writes go to Playwright output
+first, and canonical files are not promoted until every scenario and browser-error assertion passes.
+Promotion snapshots the previous files and restores them on a reported I/O failure, preventing either a
+late scenario or handled copy failure from leaving a half-refreshed atlas. The success path is mounted and
+green; an injected promotion-failure test remains useful hardening rather than claimed runtime evidence.
 
 These images do **not** prove persistence failure handling, keyboard focus containment, screen-reader
 announcements, cross-browser folder behavior, or phone geometry. Those are separate acceptance gates.
@@ -368,19 +407,25 @@ store afterwards.
 execution into the same checked-successor path. Never loosen stale-document, identity, ABA, uncertain-commit, or
 witness guards. Promote the expected-fail browser test only when the second turn proceeds normally.
 
-#### 33. Local mode still borrows remote-provider language
+#### 33. Local proposal review borrows remote language and can contradict its exact target
 
-**Source-confirmed.** The workspace can say **On-device** and correctly promise no network while the mode tab still
-reads **Gemini Run**; local acknowledgement and provider transfer consent also share one internal control identity.
+**Runtime-visible plus source-confirmed.** The workspace can say **On-device** and correctly promise no network while
+the mode tab still reads **Gemini Run**; local acknowledgement and provider transfer consent also share one internal
+control identity. The canonical local-proposal capture now proves a sharper mismatch: the exact review region is an
+**Add Non-destructive Adjustment** proposal targeting **Current document** with brightness and contrast 0.1, while the
+conversation card summarizes it as **Adjust the active layer** and “Changes one active-layer setting.” That same local
+card offers **Reject with feedback** copy that says it steers “the next Gemini turn” and sends text to Gemini.
 
 **Plan:** use the source-neutral tab name **Interactive Run** and let source disclosure say Local Planner or Gemini.
 After characterization, separate local exact-preview acknowledgement from provider-transfer consent while preserving
-one-use invalidation and review gates. This is terminology/state-model cleanup, not new authority.
+one-use invalidation and review gates. Derive the conversation summary from the already-validated proposal details so
+target and operation cannot drift, and hide provider feedback or give local mode a genuinely local revision path. This
+is terminology/state-model cleanup, not new authority.
 
 ### Ordered delivery plan
 
-1. **Evidence owner — atlas and manual.** Finish all ten captures, exact captions and alt text, original-size review,
-   references/dimensions/budgets. Add rollback around promotion-time I/O failure as a focused follow-up.
+1. **Evidence owner — atlas and manual.** Maintain every canonical capture, exact caption and alt text, original-size review,
+   references/dimensions/budgets, transactional promotion, and an exact no-stray-assets manifest.
 2. **Library owner — persistence truth.** Project Panel labels/awaited CRUD, Cull serialized writes, fault-injected
    reload proof, and an explicit hosted-backed delete decision.
 3. **History owner — useful visual comparison.** Separate the compact row thumbnail from a bounded higher-fidelity
@@ -399,3 +444,88 @@ one-use invalidation and review gates. This is terminology/state-model cleanup, 
 The first round is documentation and capture infrastructure only. Product fixes should land as separately reviewable,
 separately revertible slices; the atlas records the current app so later changes can be compared against real before-state
 evidence.
+
+---
+
+## Twenty-agent SOL workflow and atlas review — 2026-08-12
+
+Twenty independent SOL auditors traced first run, a single-photo delivery, file interchange, projects and Cull,
+layers and masks, selections and cutout, paint and retouch, geometry, text and vector, adjustments and colour,
+export, History and recovery, shell accessibility, responsive breakpoints, Agent Run, other automation lanes,
+hosted privacy, atlas architecture, manual editing, and original-resolution visual quality. They were read-only;
+none started a provider, used a credential, or modified product code.
+
+### Bounded atlas policy
+
+The original ten images remain the baseline evidence set. This documentation round expands the active atlas to
+**twelve** by landing the adjustment and local-proposal states below; it may grow toward a **16-image active cap**,
+not a screenshot for every button. Each image must teach a distinct user decision, have a primary manual home,
+assert the semantic state that makes the pixels meaningful, and survive a one-in/one-out review once the cap is
+reached. Whole-window composition remains binding because it exposed real collisions and hierarchy defects.
+
+The first expansion tranche, in order, is:
+
+1. **Landed — `non-destructive-adjustment.jpg`** — a real Brightness-Contrast edit at 0.1/0.1 with its editable
+   Inspector controls, pixel delta, Undo/Redo, and exact pixel-restoration proof. Home:
+   `docs/manual/adjustments.md`; reuse from Common Workflows.
+2. **`selection-mask-cutout.jpg`** — a locally generated subject fixture, selection edge repair, active mask
+   thumbnail, cleared live selection, and transparent result. Home: `docs/manual/selections.md`; reuse from Layers.
+3. **`crop-preview.jpg`** — uncommitted crop rectangle, dimmed outside, exact X/Y/W/H, and Apply/Cancel while
+   revision and History remain unchanged. Home: `docs/manual/transform-and-crop.md`.
+4. **`retouch-clone-source.jpg`** — a deterministic source point and repaired region at 100%, with one native
+   raster History command and Undo proof. Home: `docs/manual/painting.md`.
+5. **Landed — `agent-run-local-proposal-review.jpg`** — exact local Brightness-Contrast proposal with goal,
+   Approve, and Start Over; no mutation and zero non-app-origin requests. Home: `docs/manual/agent-run.md`.
+6. **`narrow-inspector.jpg`** — native 390 × 720 Inspector drawer after the focus/overlay contract passes. Home:
+   `docs/manual/overview.md`; phone dimensions require an explicit manifest profile rather than pretending the file
+   is a 1280 × 720 desktop image.
+
+`history-scrubber.jpg` is a replacement slot, not a seventh addition. Its current 112 px source enlarged over the
+canvas is useful defect evidence but fails the actual comparison task. Recapture it only after row thumbnails and
+the larger read-only scrub artifact are separated and fidelity, cancellation, eviction, and invariance are proven.
+
+Secondary candidates remain planned, not promised: single-photo Vivid comparison and Save As; text inline editing;
+Scopes Parade; populated Cull; session recovery; Canvas Size; local Plan review; Reviewed Procedure result review;
+local Jobs ledger; AI Treatment canary; Local Region review; notification center; keyboard-shortcuts search; and a
+forced-colors keyboard artifact. A candidate displaces a weaker active image once the 16-image cap is full.
+
+### States that must not become canonical yet
+
+- Recovery dismissal while Escape, close, or outside click deletes checkpoints.
+- Cull success or auto-advance while its persistence promises are unobserved.
+- Narrow Agent Run while its primary action is below the first screen and the background is not inert/focus-trapped.
+- Perspective combined with document crop/size/flip/quarter-turn or layer crop/quarter-turn.
+- Nested-group Merge Down until its parent/preview semantics have a real-pixel regression test.
+- Agent adjustment-layer authoring while the checked browser case still rejects its own published successor.
+- Agent local repair advertised as “Try Again” until a second attempt is actually possible, and local proposals with
+  Gemini-only feedback controls.
+- Hosted backup/delete success, provider-backed output, or seeded Jobs records presented as real remote execution.
+- Busy spinners, tooltips, OS pickers, user files, credentials, private metadata, or nondeterministic model output.
+
+### Product improvements, ordered by user trust
+
+1. Await and serialize Project/Cull persistence; keep the current surface open on failure and provide one-write Retry.
+2. Make recovery dismissal non-destructive and restore checkpoint UI only after the result is known.
+3. Give perspective quads complete geometry propagation or explicitly refuse incompatible operations before mutation.
+4. Give bottom-right canvas chrome one layout owner so Jobs, zoom, notifications, contextual actions, and Status Bar
+   never overlap across 390 × 420 through desktop.
+5. Make narrow Agent Run a real sheet with loading/error containment, first-screen action, overlay, inert background,
+   focus scope, nested-Escape order, and opener restoration.
+6. Make local Agent review source-neutral and derive its conversation target/operation from exact proposal details.
+7. Repair the shared Dialog/Tooltip one-Escape contract and Recent Notifications focus entry.
+8. Add gesture-local explanations for refused paint, invalid selection targets, Auto actions on invalid layers, and
+   other currently silent no-ops.
+9. Fix save/export truth: label Save As inputs, retain retry context until asynchronous completion, distinguish a
+   requested browser download from verified persistence, and never rename original bytes as a different format.
+10. Separate History row thumbnails from a bounded high-fidelity scrub artifact.
+11. Make direct Project creation, Save Version, composite recipes, subject cutout, and common layer/text workflows
+    discoverable before expanding advanced automation taxonomy.
+
+### Harness acceptance
+
+Every new capture uses bundled or generated local fixtures, fresh isolated state, stable semantic locators, and no
+live provider. The capture subject must be fully inside the viewport, not merely `visible`. Desktop and phone profiles
+declare their own CSS/raster dimensions. Read-only states pin revision and History; mutation states prove exact deltas
+and recovery; automation states pin request allowlists, authority consumption, and receipts. HUD intersection checks
+cover short phones and breakpoint edges. The canonical directory must stay byte-for-byte unchanged after any scenario
+or promotion failure.

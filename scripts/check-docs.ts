@@ -178,10 +178,12 @@ for (const file of markdownFiles) {
 }
 
 const screenshotDirectory = resolve(root, 'docs/screenshots');
-const actualScreenshots = (await readdir(screenshotDirectory)).filter((name) => name.endsWith('.jpg')).sort();
+const actualScreenshots = (await readdir(screenshotDirectory))
+  .filter((name) => /\.(?:avif|gif|jpe?g|png|webp)$/iu.test(name))
+  .sort();
 
 if (JSON.stringify(actualScreenshots) !== JSON.stringify(canonicalScreenshotNames)) {
-  throw new Error(`docs/screenshots must contain exactly the canonical JPG set. Found: ${actualScreenshots.join(', ')}`);
+  throw new Error(`docs/screenshots must contain exactly the canonical raster-image set. Found: ${actualScreenshots.join(', ')}`);
 }
 
 for (const { name: screenshot, manual } of docsScreenshotManualHomes) {

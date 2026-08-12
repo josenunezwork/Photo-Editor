@@ -7047,10 +7047,11 @@ receipt refund forgery".
 
 **Detailed evidence and ordered plan:** `.codex/imp31-detail-refinement.md`. IMP31 now combines the
 measured visual/consistency defects inherited from IMP30 with a user-manual workflow pass across the
-whole product. The first slice is documentation-only: a deterministic ten-state, whole-window atlas
-covering Project Hub, Essentials, command center, Preferences, Pro, Export, Pixel Provenance, keyless
-Agent Run preview, visual History scrubbing, and a populated local project. It records current behavior
-before product changes and gives every image semantic capture assertions and an exact manual home.
+whole product. The first slice is documentation-only: a deterministic twelve-state, whole-window atlas
+covering Project Hub, Essentials, command center, Preferences, Pro, a real non-destructive adjustment,
+Export, Pixel Provenance, keyless Agent Run preview and proposal review, visual History scrubbing, and a
+populated local project. It records current behavior before product changes and gives every image semantic
+capture assertions and an exact manual home.
 
 The planned product slices remain separate and independently revertible: Library/Cull persistence truth;
 shared Dialog/Tooltip and notification focus; bottom-right canvas activity ownership; direct Hub creation,
@@ -7058,7 +7059,22 @@ bounded folder copy, Recents differentiation, and Save Version discovery; Agent 
 narrow-sheet hierarchy; then History scrub fidelity, refused-paint feedback, and a measured control-border token.
 No authority, provider, hosted-upload, schema, or command-grammar expansion is part of this milestone without its own ADR.
 
-**Status:** the atlas/manual capture and evidence-documentation slice is complete; product fixes have not
-started. The ten-state canonical capture, `docs:check`, typecheck, build/bundle shape, serial Vitest, and
-original-size image inspection are green. The focused mounted and fault-injection gates in the detail document
-remain acceptance criteria for the separate product-fix slices.
+**Status:** the baseline atlas/manual slice is complete and the expanded 20-agent SOL workflow review is recorded;
+product fixes have not started. The active atlas now contains twelve images: the original ten plus a real
+Brightness-Contrast Inspector edit with pixel-delta and Undo/Redo restoration proof, and a shipped keyless Agent Run
+proposal review with unchanged revision/History and zero non-app-origin requests. The detail document keeps the
+active set under a 16-image cap, defines the four remaining ordered teaching additions, records replacement criteria
+for the blurred History frame, and names states that must not be canonized before their product contract is green.
+The focused mounted and fault-injection gates remain acceptance criteria for separate product-fix slices.
+
+### Manual truth and workflow pass — 2026-08-12
+
+The documentation-only workflow pass adds a canonical outcome guide and corrects current manual
+claims around recovery dismissal, project batch filename/bytes mismatch, Handoff Pack Hub gating,
+diagnostic redaction, Preferences Escape behaviour, hosted Cloud backup scope, Agent Run shipped/local-companion
+boundaries, perspective-geometry limits, and accessibility
+revalidation. These warnings document unresolved product behaviour; they do not implement product
+fixes. **Status: documentation workflow slice complete.** On 2026-08-12, the transactional screenshot run
+passed in Chromium (12 fresh 1280 × 720 images), followed by `npm run docs:check`, `npm run typecheck`,
+`npm run build`, `git diff --check`, and the complete serial Vitest suite (**652 files / 8,392 passed / 2
+skipped**). The product fixes remain planned separately.

@@ -1,9 +1,10 @@
 # Agent Run
 
-Agent Run is the bounded automation surface in GIMPshop Web. You describe an outcome in plain
-words; it proposes **one validated operation at a time**; you review each proposal and each result.
-Nothing it proposes touches your document until you approve that specific step, and every change it
-makes is an ordinary editor command you can undo.
+Agent Run is the bounded automation surface in GIMPshop Web. In the default posture, you describe an
+outcome in plain words, it proposes **one validated operation at a time**, and you review each proposal
+and each result. In **Plan Mode**, you instead approve one named, ordered plan before its admitted
+reversible steps run to the stated milestone. Every applied change is still an ordinary editor command
+with its own checkpoint and Undo path.
 
 This chapter is the reference for the whole surface: the **Ask / Watch / Decide** regions of the
 dedicated Agent workspace, the **Ledger** drawer, consent, the trust dial, the difference between
@@ -195,14 +196,16 @@ their tool, operation, target, and effect, and telling you how many of them chan
 Your two answers are **Approve Plan** and **Decline Plan** — nothing else in the app can approve a
 plan.
 
-- Approving is explicitly *not* a grant: "This grants nothing new: the listed non-destructive steps
-  are now reviewed together at the milestone instead of one at a time, and every change still takes
-  its own checkpoint and its own exact review."
+- Approving grants authority only for the listed ordered plan: the named reversible steps are reviewed
+  together at the milestone instead of one at a time, and every change still takes its own checkpoint
+  and exact result evidence.
 - Declining continues the run with every change reviewed one at a time.
 - If the agent departs from the approved order, the plan is dropped and everything remaining goes
   back to one-at-a-time review. Nothing is undone and the run continues.
-- A plan may not be approved after the run has already changed the document, may not exceed the
-  run's remaining budget ("Approving a plan never adds budget"), and a run reviews at most one plan.
+- A plan may not be approved after the run has already changed the document, and a run reviews at most
+  one plan. Approval replaces the flat grant with the plan-derived budget printed on the card: at most
+  16 turns, 8 named mutations, and 9 visual observations. That budget is computed once and never grows
+  mid-plan.
 
 The card also carries an optional checkbox, **Keep sharing bounded previews while this plan runs**.
 It starts unchecked and is never persisted. While that consent is live, Ask shows a chip reading
@@ -498,6 +501,10 @@ edit then pauses at Applied — Review Result."
 ## Decide: reviewing a proposal and a result
 
 ### The proposal card
+
+[![Agent Run local proposal decision with the goal, predicted effect, Approve, and Start Over visible](../screenshots/agent-run-local-proposal-review.jpg)](../screenshots/agent-run-local-proposal-review.jpg)
+
+<sub>The shipped keyless planner stopped before approval · the exact 0.1 Brightness and Contrast values are asserted in the review region immediately above this decision card · revision and History remain unchanged, with zero requests to a non-app origin · click for full resolution</sub>
 
 When a proposal arrives, Decide shows its exact bounded values under **Exact proposal review
 details** — **Target**, **Operation**, and every bounded value, or "Bounded values: none" — closing

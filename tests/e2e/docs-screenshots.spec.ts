@@ -1,5 +1,6 @@
-import { copyFile, mkdir } from 'node:fs/promises';
+import { access, copyFile, mkdir, rm, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { createHash } from 'node:crypto';
 
 import { expect, test, type Page, type Request } from '@playwright/test';
 
@@ -10,7 +11,9 @@ import {
 
 import {
   assertNoViewportOverflow,
+  canvasArtifact,
   collectBrowserErrors,
+  expectCanvasArtifactsEqual,
   getStatus,
   libraryApi,
   openFreshEditor,
@@ -22,24 +25,76 @@ const screenshotDirectory = resolve('docs/screenshots');
 async function capture(page: Page, directory: string, name: CanonicalScreenshotName): Promise<void> {
   await expect(page.locator('[role="tooltip"]:visible')).toHaveCount(0, { timeout: 3_000 });
   await settleRender(page);
-  await page.screenshot({
-    animations: 'disabled',
-    caret: 'hide',
+  const screenshotOptions = {
+    animations: 'disabled' as const,
+    caret: 'hide' as const,
     fullPage: false,
-    path: resolve(directory, name),
     quality: 90,
-    type: 'jpeg',
-  });
+    type: 'jpeg' as const,
+  };
+  const hash = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex');
+  const deadline = Date.now() + 10_000;
+  let previous = await page.screenshot(screenshotOptions);
+  let identicalRuns = 0;
+
+  // DOM/fonts/animation quiet does not prove that the newest WebGL frame has
+  // reached the page compositor. Promote only after consecutive whole-window
+  // captures are byte-identical, so a slow GPU cannot leave a stale canvas in
+  // an otherwise current dialog or panel screenshot.
+  while (identicalRuns < 2) {
+    if (Date.now() > deadline) {
+      throw new Error(`The page never stopped changing while capturing ${name}.`);
+    }
+
+    await page.evaluate(() => new Promise<void>((done) => {
+      requestAnimationFrame(() => requestAnimationFrame(() => done()));
+    }));
+    const current = await page.screenshot(screenshotOptions);
+    identicalRuns = hash(current) === hash(previous) ? identicalRuns + 1 : 0;
+    previous = current;
+  }
+
+  await mkdir(directory, { recursive: true });
+  await writeFile(resolve(directory, name), previous);
 }
 
-async function promoteCaptures(directory: string): Promise<void> {
+async function promoteCaptures(directory: string, backupDirectory: string): Promise<void> {
   await mkdir(screenshotDirectory, { recursive: true });
+  await mkdir(backupDirectory, { recursive: true });
+
+  // Prove that the complete staged set exists before touching any canonical
+  // byte. Missing output is a capture failure, not a reason to publish a
+  // subset.
+  await Promise.all(canonicalScreenshotNames.map((name) => access(resolve(directory, name))));
+
+  const existingCanonicalNames: CanonicalScreenshotName[] = [];
+  for (const name of canonicalScreenshotNames) {
+    try {
+      await access(resolve(screenshotDirectory, name));
+      await copyFile(resolve(screenshotDirectory, name), resolve(backupDirectory, name));
+      existingCanonicalNames.push(name);
+    } catch (error) {
+      if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error;
+    }
+  }
 
   // Canonical files remain untouched until every browser assertion and every
-  // staged capture has succeeded. A late scenario failure can therefore never
-  // leave a half-refreshed documentation set in the worktree.
-  for (const name of canonicalScreenshotNames) {
-    await copyFile(resolve(directory, name), resolve(screenshotDirectory, name));
+  // staged capture has succeeded. Promotion itself is rollback-safe as well:
+  // an I/O failure restores every previous byte and removes any newly created
+  // canonical file.
+  try {
+    for (const name of canonicalScreenshotNames) {
+      await copyFile(resolve(directory, name), resolve(screenshotDirectory, name));
+    }
+  } catch (error) {
+    for (const name of canonicalScreenshotNames) {
+      if (existingCanonicalNames.includes(name)) {
+        await copyFile(resolve(backupDirectory, name), resolve(screenshotDirectory, name));
+      } else {
+        await rm(resolve(screenshotDirectory, name), { force: true });
+      }
+    }
+    throw error;
   }
 }
 
@@ -68,6 +123,10 @@ test('refresh the canonical documentation screenshots', async ({ page }, testInf
   await expect.poll(async () => (await getStatus(page)).activeLayer?.name).toBe('Editable headline text');
   const baselineRevision = (await getStatus(page)).document?.revision;
   expect(baselineRevision).toBeGreaterThanOrEqual(0);
+  if (baselineRevision === undefined) {
+    throw new Error('The layered sample did not expose a document revision.');
+  }
+  let expectedReadOnlyRevision = baselineRevision;
   await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(0);
   await expect(page.locator('[data-essential-focus-dock="true"]')).toBeVisible();
   await assertNoViewportOverflow(page);
@@ -98,7 +157,7 @@ test('refresh the canonical documentation screenshots', async ({ page }, testInf
   await page.mouse.move(420, 700);
   await preferencesDialog.getByRole('button', { name: 'Use Essentials workspace', exact: true }).focus();
   await expect(page.locator('[role="tooltip"]:visible')).toHaveCount(0, { timeout: 3_000 });
-  await expect.poll(async () => (await getStatus(page)).document?.revision).toBe(baselineRevision);
+  await expect.poll(async () => (await getStatus(page)).document?.revision).toBe(expectedReadOnlyRevision);
   await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(0);
   await capture(page, stagedScreenshotDirectory, 'preferences.jpg');
   await preferencesDialog.getByRole('button', { name: 'Done', exact: true }).click();
@@ -107,7 +166,7 @@ test('refresh the canonical documentation screenshots', async ({ page }, testInf
   await page.getByRole('button', { name: 'Switch to Pro workspace. Current workspace: Essentials.', exact: true }).click();
   await expect(page.locator('html')).toHaveAttribute('data-experience', 'pro');
   await expect.poll(async () => (await getStatus(page)).experienceMode).toBe('pro');
-  await expect.poll(async () => (await getStatus(page)).document?.revision).toBe(baselineRevision);
+  await expect.poll(async () => (await getStatus(page)).document?.revision).toBe(expectedReadOnlyRevision);
   await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(0);
   await expect(page.getByText('Pro workspace enabled. Full tools, precision panels, and automation.', { exact: true })).toBeHidden({ timeout: 8_000 });
   await expect(page.getByRole('complementary', { name: 'Pro workspace panel dock', exact: true })).toBeVisible();
@@ -143,6 +202,92 @@ test('refresh the canonical documentation screenshots', async ({ page }, testInf
   await assertNoViewportOverflow(page);
   await capture(page, stagedScreenshotDirectory, 'pro-workspace.jpg');
 
+  // Make one explicit, reversible edit through the same Inspector route the
+  // outcome-first manual teaches. The selected node, exact controls, revision,
+  // History, and pixels must all agree that a real document change landed.
+  const baselineEffectCount = (await getStatus(page)).structure.effectCount;
+  const baseLayerRow = page
+    .getByRole('treegrid', { name: 'Layers' })
+    .getByRole('row', { name: 'Base gradient plate', exact: true });
+  await baseLayerRow.click();
+  await expect.poll(async () => (await getStatus(page)).activeLayer?.name).toBe('Base gradient plate');
+  await dockSplitHandle.focus();
+  await dockSplitHandle.press('Home');
+  await expect(dockSplitHandle).toHaveAttribute('aria-valuenow', '28');
+  await libraryApi(page).runEditorCommand('editor.window.focus-properties-panel');
+  const effectInspector = page.locator('[data-inspector-primary="effects"]');
+  await expect(effectInspector).toBeVisible();
+  await page.mouse.move(600, 640);
+  await page.locator('#canvas-workspace').focus();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[role="tooltip"]:visible')).toHaveCount(0, { timeout: 3_000 });
+  const adjustmentBefore = await canvasArtifact(page, testInfo, 'docs-adjustment-before');
+  await effectInspector.getByRole('button', { name: 'Add', exact: true }).click();
+  const effectSearch = page.getByRole('textbox', { name: 'Search filters and adjustments', exact: true });
+  await effectSearch.fill('Brightness-Contrast');
+  await page.getByRole('button', { name: /^Add Brightness-Contrast to Base gradient plate\./ }).click();
+  await expect.poll(async () => (await getStatus(page)).activeLayer?.effectCount).toBe(3);
+  await expect.poll(async () => (await getStatus(page)).structure.effectCount).toBe(baselineEffectCount + 1);
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(1);
+  const adjustmentRevision = (await getStatus(page)).document?.revision;
+  expect(adjustmentRevision).toBeGreaterThan(expectedReadOnlyRevision);
+  const selectedBrightnessContrast = page
+    .locator('[data-inspector-primary="effects"]')
+    .getByText('Brightness-Contrast', { exact: true })
+    .last();
+  await expect(selectedBrightnessContrast).toBeVisible();
+  const brightnessValue = page.getByRole('slider', { name: 'Brightness value', exact: true });
+  const contrastValue = page.getByRole('slider', { name: 'Contrast value', exact: true });
+  await expect(brightnessValue).toBeVisible();
+  await expect(contrastValue).toBeVisible();
+  await brightnessValue.press('Shift+ArrowRight');
+  await expect(brightnessValue).toHaveAttribute('aria-valuenow', '0.1');
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(2);
+  await contrastValue.press('Shift+ArrowRight');
+  await expect(contrastValue).toHaveAttribute('aria-valuenow', '0.1');
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(3);
+  await settleRender(page);
+  const adjustmentAfter = await canvasArtifact(page, testInfo, 'docs-adjustment-after');
+  expect(adjustmentAfter.hash).not.toBe(adjustmentBefore.hash);
+  await page.locator('#canvas-workspace').focus();
+  await page.mouse.move(600, 640);
+  await expect(page.locator('[role="tooltip"]:visible')).toHaveCount(0, { timeout: 3_000 });
+  await assertNoViewportOverflow(page);
+  await capture(page, stagedScreenshotDirectory, 'non-destructive-adjustment.jpg');
+
+  // Undo/Redo is part of this teaching state even though the final screenshot
+  // is taken before the keys are exercised. Reset afterward so later read-only
+  // screenshots keep their zero-history baseline.
+  await page.keyboard.press('Control+z');
+  await expect(contrastValue).toHaveAttribute('aria-valuenow', '0');
+  await expect.poll(async () => (await getStatus(page)).history).toEqual({ redoCount: 1, undoCount: 2 });
+  await page.keyboard.press('Control+Shift+z');
+  await expect(contrastValue).toHaveAttribute('aria-valuenow', '0.1');
+  await expect.poll(async () => (await getStatus(page)).activeLayer?.effectCount).toBe(3);
+  await expect.poll(async () => (await getStatus(page)).history).toEqual({ redoCount: 0, undoCount: 3 });
+  for (let undoIndex = 0; undoIndex < 3; undoIndex += 1) {
+    await page.keyboard.press('Control+z');
+  }
+  await expect.poll(async () => (await getStatus(page)).activeLayer?.effectCount).toBe(2);
+  await expect.poll(async () => (await getStatus(page)).history).toEqual({ redoCount: 3, undoCount: 0 });
+  expectCanvasArtifactsEqual(
+    await canvasArtifact(page, testInfo, 'docs-adjustment-undone'),
+    adjustmentBefore,
+  );
+  const resetRevision = (await getStatus(page)).document?.revision;
+  if (resetRevision === undefined) {
+    throw new Error('Undoing the documentation adjustment removed the active document.');
+  }
+  expectedReadOnlyRevision = resetRevision;
+  await dockSplitHandle.focus();
+  await dockSplitHandle.press('End');
+  await expect(dockSplitHandle).toHaveAttribute('aria-valuenow', '72');
+  await libraryApi(page).runEditorCommand('editor.window.focus-layers-panel');
+  await expect(page.getByRole('treegrid', { name: 'Layers' })).toBeVisible();
+  await selectedLayerRow.scrollIntoViewIfNeeded();
+  await selectedLayerRow.click();
+  await expect.poll(async () => (await getStatus(page)).activeLayer?.name).toBe('Editable headline text');
+
   await page.getByRole('button', { name: 'File', exact: true }).click();
   await page.getByRole('menuitem', { name: /^Export for Web…/ }).click();
   const dialog = page.getByRole('dialog', { name: 'Export for Web', exact: true });
@@ -153,7 +298,7 @@ test('refresh the canonical documentation screenshots', async ({ page }, testInf
   await expect(dialog).toContainText('476 × 152');
   await expect(dialog).toContainText('Output is cropped to the selected layer bounds on transparency.');
   await expect(dialog).not.toContainText('Rendering preview…');
-  await expect.poll(async () => (await getStatus(page)).document?.revision).toBe(baselineRevision);
+  await expect.poll(async () => (await getStatus(page)).document?.revision).toBe(expectedReadOnlyRevision);
   await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(0);
   await assertNoViewportOverflow(page);
   await capture(page, stagedScreenshotDirectory, 'export-for-web.jpg');
@@ -196,7 +341,7 @@ test('refresh the canonical documentation screenshots', async ({ page }, testInf
   )).toBeVisible();
   await expect(provenanceDialog.getByRole('table').first()).toBeVisible();
   await expect(provenancePrompt).toBeHidden({ timeout: 8_000 });
-  await expect.poll(async () => (await getStatus(page)).document?.revision).toBe(baselineRevision);
+  await expect.poll(async () => (await getStatus(page)).document?.revision).toBe(expectedReadOnlyRevision);
   await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(0);
   await assertNoViewportOverflow(page);
   await provenanceDialog.focus();
@@ -225,7 +370,7 @@ test('refresh the canonical documentation screenshots', async ({ page }, testInf
   await expect(localPlanner).toBeEnabled();
   await localPlanner.check();
   await agentWorkspace.getByRole('textbox', { name: 'Agent Run goal', exact: true })
-    .fill('Increase contrast while preserving the layered composition.');
+    .fill('Add a brightness contrast adjustment to the whole image with brightness 0.1 and contrast 0.1.');
   await agentWorkspace.getByRole('button', { name: 'Prepare Exact Preview', exact: true }).click();
   await expect(agentWorkspace.getByRole('img', { name: 'Exact reviewed Agent Run preview', exact: true }))
     .toBeVisible({ timeout: 30_000 });
@@ -234,11 +379,45 @@ test('refresh the canonical documentation screenshots', async ({ page }, testInf
   await expect(localConsent).not.toBeChecked();
   await expect(localConsent).toHaveAccessibleName(/Nothing leaves the browser/);
   await expect(agentWorkspace.getByText(/Interactive S sends Google Gemini/)).toHaveCount(0);
-  await expect.poll(async () => (await getStatus(page)).document?.revision).toBe(baselineRevision);
+  await expect.poll(async () => (await getStatus(page)).document?.revision).toBe(expectedReadOnlyRevision);
   await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(0);
   await assertNoViewportOverflow(page);
   await localConsent.focus();
   await capture(page, stagedScreenshotDirectory, 'agent-run-local-preview.jpg');
+
+  // Continue through the shipped local planner only as far as exact proposal
+  // review. The proposal remains unapplied; the same request observer proves
+  // this second Agent Run evidence state is credential-free and local.
+  await localConsent.check();
+  const agentPrimaryAction = agentWorkspace.locator('[data-agent-run-primary-action]');
+  await expect(agentPrimaryAction).toHaveAccessibleName('Ask Local Planner For A Proposal');
+  await agentPrimaryAction.click();
+  const agentConversation = agentWorkspace.getByRole('region', {
+    name: 'Agent Run Conversation',
+    exact: true,
+  });
+  const approveProposal = agentConversation.getByRole('button', { name: 'Approve', exact: true });
+  await expect(agentConversation).toBeVisible();
+  await expect(approveProposal).toBeVisible();
+  await expect(agentConversation.getByRole('button', { name: 'Start Over', exact: true })).toBeVisible();
+  await approveProposal.click();
+  await expect(agentWorkspace.getByTestId('agent-run-local-planner-intent'))
+    .toContainText('proposing the one bounded edit');
+  await expect(approveProposal).toBeVisible();
+  const exactProposalDetails = agentWorkspace.getByRole('region', {
+    name: 'Exact proposal review details',
+    exact: true,
+  });
+  await expect(exactProposalDetails).toContainText('Add Non-destructive Adjustment');
+  await expect(exactProposalDetails).toContainText(/brightness:\s*0\.1/i);
+  await expect(exactProposalDetails).toContainText(/contrast:\s*0\.1/i);
+  await approveProposal.scrollIntoViewIfNeeded();
+  await expect.poll(async () => (await getStatus(page)).document?.revision).toBe(expectedReadOnlyRevision);
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(0);
+  await page.mouse.move(600, 640);
+  await approveProposal.focus();
+  await assertNoViewportOverflow(page);
+  await capture(page, stagedScreenshotDirectory, 'agent-run-local-proposal-review.jpg');
   expect(agentRunExternalRequests, 'keyless local Agent Run must not contact a non-app origin').toEqual([]);
   page.off('request', observeAgentRunRequest);
   await page.getByRole('button', { name: 'Close the Agent workspace', exact: true }).click();
@@ -246,7 +425,10 @@ test('refresh the canonical documentation screenshots', async ({ page }, testInf
 
   // Build a small real timeline, then hover its retained first-edit thumbnail.
   // The overlay must leave the current document/revision/history untouched.
-  await libraryApi(page).runEditorCommand('editor.window.focus-layers-panel');
+  const layersTreegrid = page.getByRole('treegrid', { name: 'Layers' });
+  if (!(await layersTreegrid.isVisible())) {
+    await libraryApi(page).runEditorCommand('editor.window.focus-layers-panel');
+  }
   const opacityValue = page.getByRole('slider', {
     name: 'Opacity for layer Editable headline text value',
     exact: true,
@@ -329,5 +511,5 @@ test('refresh the canonical documentation screenshots', async ({ page }, testInf
   await capture(page, stagedScreenshotDirectory, 'project-detail.jpg');
 
   browserErrors.assertClean();
-  await promoteCaptures(stagedScreenshotDirectory);
+  await promoteCaptures(stagedScreenshotDirectory, testInfo.outputPath('canonical-screenshot-backup'));
 });

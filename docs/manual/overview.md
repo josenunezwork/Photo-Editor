@@ -4,6 +4,8 @@ This chapter covers what GIMPshop Web is, where your files and pixels actually g
 workspaces and how to move between them, the parts of the application window, and what to do in
 your first five minutes.
 
+For an outcome-first route, start with [Common workflows](common-workflows.md).
+
 ## What GIMPshop Web is
 
 GIMPshop Web is a layered photo editor that runs in a browser tab. It has raster, group,
@@ -20,18 +22,21 @@ Two things it is not:
 - It is not a Photoshop-compatible application. PSD and OpenRaster are **interchange** paths with
   documented compatibility warnings, not a promise that every native feature or plug-in round-trips
   (`docs/CAPABILITY_MATRIX.md`, "Unsupported Or Not Promised").
-- It is not a cloud service. See the next section.
+- It is not a default cloud editor. Hosted builds have a narrow, explicit per-project Cloud backup
+  exception; see the next section.
 
 The **Help ▸ About GIMPshop Web** dialog shows the running version and build SHA, and describes the
 app as a "Client-side, WebGL2 photo editor".
 
 ## Everything happens on your device
 
-The default build has no server and no upload path. There is no account, no sign-in, and no
-network request needed to edit an image. Files you open are read by the browser; pixels are
-processed on your GPU; projects you save are written back to disk by a normal browser download or
-file picker. Your project library, recent files, recovery checkpoints, undo history, on-device
-analytics, and file handles all live in browser storage on this device and are never uploaded.
+The default standalone build has no document-content upload path and no account or sign-in. Files
+you open are read by the browser; pixels are processed on your GPU; projects you save are written
+back to disk by a normal browser download or file picker. Your project library, recent files,
+recovery checkpoints, undo history, on-device analytics, and file handles all live in browser
+storage on this device and are never uploaded. The build blocks third-party connections, but it may
+make same-origin requests for the app, assets, and updates; it is not accurate to describe it as
+having no network activity at all.
 
 **Offline and installable.** The default build ships a web manifest and a service worker, so a
 supporting browser offers an **Install** action; installed, it launches in its own window and works
@@ -138,7 +143,7 @@ panels, the full diagnostic status bar, and the top-bar editor-handoff control.
 
 [![Pro workspace with the layer stack and selected-layer Inspector](../screenshots/pro-workspace.jpg)](../screenshots/pro-workspace.jpg)
 
-<sub>The same document and selection in Pro · widened Stack & history group and selected-layer Inspector · click for full resolution</sub>
+<sub>The same document and active text layer in Pro · widened Stack & history group and selected-layer Inspector · click for full resolution</sub>
 
 This is a disclosure choice, not a capability level. Both workspaces use the same document, layers,
 history, renderer, `.gimpshop` format, exports, shortcuts, menus, command palette, command ids, and
@@ -307,7 +312,9 @@ It offers **Copy diagnostic details** and **Reload**. The diagnostics are local;
 **The previous session ended with unsaved tabs.** On the next boot a **Restore previous tabs?**
 prompt appears over the hub. It states plainly that "Recovery checkpoints preserve visible 8-bit
 pixels, masks, and selection, but not undo history or full float precision," and offers **Discard**
-or **Restore All Tabs**. Restoring takes you into the editor; dismissing keeps you on the hub.
+or **Restore All Tabs**. Choose Restore first if the work might matter: in the current build,
+**Discard**, Escape, the close button, and clicking outside the dialog all delete the listed
+checkpoints. Restoring takes you into the editor.
 
 **A new version is available.** In the offline build, a banner reads "A new version of GIMPshop Web
 is available." with a **Reload** button. Nothing is applied until you click it.

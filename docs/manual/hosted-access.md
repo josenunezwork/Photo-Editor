@@ -19,6 +19,12 @@ own words:
 
 > Your images stay in this browser. We only check sign-in, capacity, and subscription status.
 
+That statement has one scoped exception: a signed-in hosted user can opt one Project into **Cloud
+backup**. Only that project’s metadata, thumbnails, and snapshot-source `.gimpshop` archives are
+eligible; handle-backed files, versions, undo, recents, and recovery remain local.
+
+For an outcome-first project or delivery route, see [Common workflows](common-workflows.md).
+
 ---
 
 ## Am I on a hosted build?
@@ -308,8 +314,8 @@ described as *"Permanently delete the hosted identity and billing link for this 
 > **This cannot be undone.** Active billing is cleaned up before the hosted account is removed.
 > If provider cleanup fails, your account stays signed in so you can retry or contact support.
 
-> Your pixels and documents were never uploaded. Deleting the hosted account does **not** erase
-> open documents, exports, or crash-recovery data in this browser.
+> Local open documents, exports, and crash-recovery data are not erased by deleting the hosted
+> account. Per-project Cloud backup is the exception to the otherwise local content model.
 
 The confirmation button stays disabled until **both** of these are satisfied:
 
@@ -397,12 +403,12 @@ This section is deliberately concrete, and agrees with
 [Performance, storage, offline, and privacy](performance-and-privacy.md); read that chapter for
 the full storage and network picture.
 
-### Static / default build: nothing
+### Static / default build: no document-content upload
 
-There is no upload path at all, and it is enforced at the network layer rather than by
+There is no document-content upload path, and it is enforced at the network layer rather than by
 convention: the shipped Content-Security-Policy pins `connect-src` and `default-src` to `'self'`,
-so the page cannot open a connection to any other host. No analytics, no telemetry, no tracker,
-no account.
+blocking third-party connections while permitting same-origin app, asset, and update traffic. There
+is no analytics, telemetry, tracker, or account.
 
 ### Hosted build: identity, admission, billing — plus one opt-in
 
@@ -421,9 +427,10 @@ Turnstile endpoint, and nothing else. Across those connections travel:
 Payment details are never handled by the app: checkout and the portal are Stripe's own pages,
 reached by navigation.
 
-**Never uploaded, in any build:** your pixels and documents (outside a project you personally
-opted into Cloud backup), undo history, crash-recovery data, recents and their thumbnails,
-remembered file handles, per-document version history, and on-device analytics.
+**Never uploaded, in any build:** handle-backed files, undo history, crash-recovery data, recents
+and their thumbnails, remembered file handles, per-document version history, and on-device
+analytics. The only project content that can leave is the scoped metadata, thumbnails, and
+snapshot-source archives of a project you personally opt into Cloud backup.
 
 Cloud backup is the one content path, and it is a per-project switch in the Project Hub, not an
 account setting — including which of your data it does and does not carry. It is covered in

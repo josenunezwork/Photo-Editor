@@ -393,6 +393,13 @@ the layer level, through Free Transform or the Inspector's **Deg** field.
 
 ## What travels with a geometry change
 
+**Current perspective limitation.** The table below is accurate for affine layers. A layer that
+already carries a perspective quad is not consistently remapped by document crop, Canvas Size, Image
+Size, document flips, document quarter-turns, Crop Layer, or layer quarter-turns. Some paths change
+only the retained affine fields that the quad supersedes. Save a `.gimpshop` master, reset the
+perspective before combining those operations, or verify every warped layer afterward. Direct
+perspective-handle editing and translation remain the supported warped-layer paths.
+
 | | Crop / Crop to Selection | Canvas Size | Image Size | Content-Aware Scale | Document flip | Document rotate 90° |
 | --- | --- | --- | --- | --- | --- | --- |
 | Layer pixels | preserved (offsets shift) | preserved (offsets shift) | resampled | replaced by one flattened layer | mirrored | rotated |
@@ -500,6 +507,11 @@ transform drag, restoring the pre-drag state. Complete the drag before starting 
 **Fit or Fill moved the layer but did not resize it.**
 The layer has a perspective quad, which supersedes size. Resize it with the corner handles, or Reset
 the transform first.
+
+**A warped layer did not follow a document crop, resize, flip, or quarter-turn.**
+This is a known perspective-geometry gap: those paths do not consistently remap all four quad corners.
+Undo, restore the saved master if needed, then reset the layer transform before the document operation
+or perform and verify the warped-layer edit separately.
 
 **Rotate Layer 90° made the layer overhang its box.**
 The layer rotation commands change rotation metadata and do not swap the layer's width and height.

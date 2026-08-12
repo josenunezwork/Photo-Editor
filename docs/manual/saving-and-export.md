@@ -5,10 +5,14 @@ project, the **Export for Web** delivery workspace, every raster format the app 
 layered interchange formats, flattened snapshots, clipboard delivery, and project-level export from
 the Library. It also states, for each path, what survives and what does not.
 
-One fact governs all of it: **there is no server and no in-place file write.** Every "save" and
-every "export" produces a browser download. The browser — not the app — chooses where the file
-lands, and a completed download request is not proof that a file reached your disk. The app is
-deliberate about saying so in its own wording, and this chapter repeats it where it matters.
+One fact governs all local saving and export: **there is no in-place file write.** Every local
+"save" and every "export" produces a browser download. A hosted build has a separate, per-project
+Cloud backup opt-in; it does not turn normal saving into server storage. The browser — not the app —
+chooses where a download lands, and a completed download request is not proof that a file reached
+your disk. The app is deliberate about saying so in its own wording, and this chapter repeats it
+where it matters.
+
+For the short master-and-delivery route, see [Open, edit, save, and export](common-workflows.md#open-edit-save-and-export).
 
 ## Choosing a path
 
@@ -32,6 +36,18 @@ mode alone.
 While the **Project Hub** is open, the File menu is trimmed to its four library-relevant items
 (New…, Open…, Open Recent…, Open Folder…). Save, Quick Export, and Export for Web are not offered
 there — open a document first.
+
+### Preservation and recovery: choose the right safety net
+
+| Need | Use | What it preserves | Boundary |
+| --- | --- | --- | --- |
+| An editable file you can retain or move yourself | `.gimpshop` | Layers, masks, effects, text, vectors, and document state | A browser download; it does not include undo history or Library data |
+| A local project copy in the Library | **Library snapshot** | An editable snapshot when it fits, otherwise an explicitly confirmed flattened snapshot | Stored in browser storage and subject to its budget and eviction/clearing risk |
+| A durable local editing milestone | **Save version** | Up to five local versions for a snapshot-backed project document | Local only; not ordinary undo history and not Cloud backup content |
+| A portable project transfer | `.gimpshoproj` | Project metadata and readable document sources or snapshots | Can be partial when sources are unreadable, remote-only, or permission-denied |
+| A secondary off-device project copy in a hosted build | **Cloud backup** | Opted-in project metadata, thumbnails, and snapshot-source `.gimpshop` archives | Per-project opt-in; handle-backed files, versions, undo, recents, and recovery stay local. Keep a local master: the current in-flight runner can miss a concurrent edit even after showing a successful prior backup |
+| A last-resort crash return | **Crash checkpoint** | Visible 8-bit pixels, masks, and selection | Not a save; ordinary undo history and full float precision are not restored, and dismissing recovery currently deletes listed checkpoints |
+| A file to send or publish | **Export for Web…** | A deliberate flattened format and delivery settings | Does not preserve editable layers; verify the browser download |
 
 ## Saving a project (`.gimpshop`)
 
@@ -433,7 +449,8 @@ These live in the **Project Hub** (`Cmd+Shift+P`), inside a project's detail vie
 - **Export shown** / **Export picks** — downloads every document in the current filtered set as its
   own file, one per document, each under a planned `.png` name. There is no ZIP, by design. It uses
   the same handle-aware resolution as the single-document export, so a stored snapshot really is
-  re-encoded as PNG while a linked file contributes its original bytes under that `.png` name.
+  re-encoded as PNG while a linked file contributes its original bytes under that `.png` name. When
+  output type matters, use **Export for Web…** or verify the downloaded type before delivery.
   Titles become safe file names (path and reserved characters,
   whitespace, and hyphens collapse to `_`), and colliding names get ` (2)`, ` (3)` suffixes so a
   download folder cannot silently clobber. The result is one summary line naming how many succeeded

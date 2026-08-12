@@ -10,6 +10,8 @@ shortcut into commands you already have; the handoff pack is a text report about
 the notification centre is where messages the app already showed you go to be re-read. On Windows
 and Linux, **Cmd** reads as **Ctrl** throughout.
 
+For outcome-first editing routes, see [Common workflows](common-workflows.md).
+
 ---
 
 ## Preferences
@@ -20,6 +22,9 @@ Choose **Edit ▸ Preferences…**. There is no keyboard shortcut. From the comm
 (**Cmd/Ctrl+K**) search `preferences` — the palette strips the trailing ellipsis, so the entry is
 titled **Preferences** under the **Edit** group, and it also answers to the aliases *settings*,
 *options*, *configuration*, and *config*.
+
+Preferences is editor-only in the current shell: while the Project Hub covers the editor, the Edit
+menu is absent and the palette marks Preferences unavailable. Open or continue a document first.
 
 The dialog is titled **Preferences**. The reliable close routes in the current build are the **Done**
 button, the **✕** in the header (tooltip *Close Preferences (Esc)*), or a click outside it. **Known
@@ -230,8 +235,10 @@ not mark the document dirty.
 
 On success a notification says **Copied editor handoff pack.**
 
-The command works with no document open — the document-specific sections then say *No document
-open* rather than being omitted, which is deliberate: the report always has the same shape.
+In the editor, the command can build a report with no document open — document-specific sections
+then say *No document open* rather than being omitted. The Project Hub currently gates the command,
+so open or continue a document before invoking it there; this UI gate does not change the payload’s
+ability to represent no document.
 
 ### What is in the pack
 
@@ -312,6 +319,10 @@ tone icon, the message, and a relative age — **Just now**, then *3 minutes ago
 A notification that carried an action keeps that action button in the history row. The panel holds
 the **24** most recent notifications; older ones fall off the end.
 
+**Keyboard limitation:** opening the panel leaves focus on the bell. Because the panel appears before
+the bell in DOM order, forward **Tab** can move away instead of entering it. Use **Shift+Tab** to reach
+the panel controls; once focus is inside, **Esc** closes it and returns focus correctly.
+
 Three controls in the panel header:
 
 | Control | Tooltip | What it does |
@@ -329,8 +340,8 @@ The history lives in memory for the life of the tab. Reloading the page empties 
 
 **Export diagnostics** hands you the app's local diagnostic log. It tries the clipboard first and
 writes the JSON there; if the clipboard is unavailable it falls back to downloading
-`gimpshop-diagnostics.json`. Either way the file never leaves your device — there is no endpoint it
-could be sent to.
+`gimpshop-diagnostics.json`. Either way the app does not send the file to an endpoint; sharing it is
+your separate decision.
 
 The log is an in-memory ring buffer of the **50** most recent entries. Five kinds of event are
 recorded: uncaught errors, unhandled promise rejections, error-boundary catches, failed module
@@ -339,10 +350,11 @@ and are never recorded.
 
 Each entry holds a message, an optional stack, a timestamp, the page URL, and the build identity.
 The envelope around them adds the app version, the build SHA, the export time, your browser's
-user-agent string, and the entry count. The privacy contract is explicit in the source: entries must
-never contain document pixels, layer contents, or the paths of files you opened. The user-agent
-string is the one identifying detail in the file, so give it a read before attaching it to anything
-public.
+user-agent string, and the entry count. Raw browser errors and stacks can include module filenames.
+Callers are intended not to put document pixels, layer contents, or opened-file paths into this log,
+but the exporter cannot enforce that policy: it serializes raw recorded messages, stacks, and the
+page URL without sanitizing them. Treat every URL, message, stack, module filename, build identity,
+and user-agent value as potentially sensitive; review and redact the file before sharing it.
 
 ---
 
