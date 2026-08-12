@@ -101,10 +101,15 @@ export function AgentRunRegion({
  *
  * The drawer itself is app chrome (it spans the canvas as well as the column),
  * so it is rendered by the shell and its body is portaled in from here. When
- * no shell is mounted — every unit test renders `AgentRunWorkspace` on its own,
- * and the workspace still has a home inside the Automation panel's narrow
- * sheet — the same children render inline instead. Same DOM, same order, same
+ * no shell is mounted — every unit test renders `AgentRunWorkspace` on its own
+ * — the same children render inline instead. Same DOM, same order, same
  * assertions; only the mount point moves.
+ *
+ * The shell's drawer carries `data-automation-workspace-host`, and it has to:
+ * a portal moves the DOM node out of its ancestor chain even though the React
+ * tree is unchanged, and `isAutomationWorkspaceTarget` walks the DOM with
+ * `closest()`. Without it the receipt and history controls would silently lose
+ * the keymap boundary they were written under.
  */
 export function AgentRunLedgerRegion({ children }: { readonly children: ReactNode }) {
   const ledgerHost = useAgentWorkspaceStore((state) => state.ledgerHost);
