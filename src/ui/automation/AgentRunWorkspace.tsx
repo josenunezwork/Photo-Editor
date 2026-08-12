@@ -4946,9 +4946,12 @@ export function AgentRunWorkspace({
       // detach every provider/checkpoint authority so its successful-mutation
       // journal can never be resent against the reverted predecessor.
       detachRunAuthority({ runDocument: null, resetInteractionFlags: true });
-      setCheckpointStatus(
-        "Reverted the exact reviewed local edit. The prior run is closed; prepare a fresh exact preview to start again.",
-      );
+      // IMP30 lane F found this as a byte-identical hand-copy of
+      // STATUS_COPY["result-undone"]. `addTimeline("result-undone")` below
+      // renders the table's version in the same moment, so the duplicate meant
+      // one rewrite of that sentence would silently make the two disagree on
+      // screen. One sentence, one source.
+      setCheckpointStatus(statusMessage("result-undone"));
       setStage("stopped");
       addTimeline("result-undone", "ok");
     }
