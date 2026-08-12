@@ -36,8 +36,9 @@ Three ways, all equivalent:
   `lg` breakpoint it collapses to a magnifier button.
 - **Edit ▸ Command Palette…**
 
-Pressing Cmd/Ctrl+K again while the palette is open closes it. So does **Esc** and the **×** button
-in the palette's header.
+**Esc** closes it, and so does the **×** button in the palette's header. Cmd/Ctrl+K does *not* close
+an open palette: the chord is deliberately refused whenever focus sits in an editable control or
+inside a `dialog`, and the open palette is both — its search box has focus the moment it opens.
 
 The palette is named differently in the two workspaces, and the difference is more than a label. In
 Pro it is the **command palette** — a dense browser over everything. In Essentials it is the
@@ -52,7 +53,8 @@ card grid instead of a result list:
 - **Start your canvas** on a freshly created blank canvas.
 - **Suggested next** once you are editing, with at most three cards.
 
-Each card names the real command, gives a one-line reason, and shows the command's group or shortcut.
+Each card names the real command, gives a one-line reason, and shows the command's group — plus its
+shortcut when it has one.
 The badge on the right reads *N ready*. Use **Tab** and **Shift+Tab** to move between cards — arrow
 keys are not wired on this home — or start typing to switch straight to the full searchable list. The
 footer says so: *Tab through controls and actions* and *Type to search N commands · Esc*.
@@ -83,7 +85,8 @@ Each command is matched against three things, in this order of preference:
 
 1. **Its title.** Title hits are strongly preferred, and the matched characters are highlighted in the
    row.
-2. **Its group** — the owning menu, or `Tools`, `Tool Options`, `Presets`.
+2. **Its group** — the owning menu, or one of the synthetic groups: `Tools`, `Tool Options`,
+   `Look Presets`, `Layer Effects Presets`, `Type Style Presets`.
 3. **Its hidden aliases.** A curated synonym table maps command titles to words people actually type:
    `resize` reaches Image Size, `grayscale` reaches Black & White and Desaturate, `mirror` reaches
    Flip Horizontal, `negative` reaches Invert, `demo` reaches the Try Sample commands. When a match
@@ -91,8 +94,10 @@ Each command is matched against three things, in this order of preference:
    so you can see why it surfaced.
 
 Results are sorted **runnable commands first**, then by score. Recently used commands get a small
-ranking bonus that decays with age. At most **60** results are shown; the footer tells you when you
-are seeing a subset (*60 of N commands*).
+ranking bonus that decays with age. At most **60** results are shown. While a query is typed the
+footer counts only what it found (*N results*, plus *- M disabled* when some cannot run) — it does
+not say that the 60-row cap truncated anything. The *N of M commands* form appears only with an
+empty search box, where it reports the cap against the full catalog.
 
 ### Narrowing by group
 
@@ -118,8 +123,9 @@ photo", or "export for web".*
 
 ### Running
 
-Move with **↑** and **↓** (the list wraps). **Cmd/Ctrl+Home** jumps to the first result and
-**Cmd/Ctrl+End** to the last — bare Home and End belong to the text caret in the search box. Press
+Move with **↑** and **↓** (the list wraps). **Cmd/Ctrl+Home** jumps to the first *runnable* result
+and **Cmd/Ctrl+End** to the last row, runnable or not — bare Home and End belong to the text caret in
+the search box. Press
 **Enter** to run the highlighted row, or click it. The footer states exactly what Enter will do:
 *Enter to run <command title>*.
 
@@ -390,8 +396,9 @@ contenteditable element. That includes **Cmd/Ctrl+K**: the palette shortcut is g
 *except* inside an editable control, so it never steals the chord from a rich editor.
 
 **A dialog, menu, or listbox owns the keyboard.** Elements inside `dialog`, `alertdialog`, `menu`,
-`listbox`, `treegrid`, `row`, or an expanded combobox are treated the same way — those surfaces run
-their own key models.
+`menuitem`, `listbox`, `option`, `treegrid`, `row`, or any `combobox` are treated the same way —
+those surfaces run their own key models. (The combobox does not have to be open: the boundary is the
+role, not its expanded state.)
 
 **The Project Hub is open.** The editor surface is unmounted, so hub-focused keystrokes cannot flip
 zen mode, swap colors, pick a tool, or set a layer's opacity behind the hub. Only four things stay
@@ -439,9 +446,10 @@ Some keys belong to whatever you have focused rather than to the app.
 
 Agent Run has its own full-height workspace with three regions — **Ask**, **Watch**, **Decide** —
 and a **Ledger** drawer along the bottom. Open it from the **Agent Run** button in the top bar or
-**Window ▸ Agent Run…**. Opening it changes exactly one thing: the workspace opens. It does not switch
+**Window ▸ Panels ▸ Agent Run…**. Opening it changes exactly one thing: the workspace opens. It does not switch
 you to the Pro workspace, does not force the panel dock open, and does not rearrange your panels.
-Closing it puts back whatever dock was there before.
+Closing it changes exactly that one thing back; your dock and panels are untouched throughout, and
+Essentials stays Essentials.
 
 Its shortcuts are a separate, self-contained set. They are matched on the *physical* key rather than
 the produced character, so an Option chord on macOS still works even though it rewrites the character

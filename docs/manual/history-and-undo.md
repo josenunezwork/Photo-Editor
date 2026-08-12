@@ -413,8 +413,9 @@ clears history.
 
 ### Agent Run and history
 
-Agent Run is available only in the local Vite **serve** surface with its feature flags enabled;
-static and hosted builds omit it. Where it does run, it is bound to the same native history you use:
+Agent Run ships in every build — it is opt-*out*, not opt-in — so a static or hosted build has the
+workspace and its keyless on-device planner; only the Gemini companion needs a local Vite `serve`.
+Wherever it runs, it is bound to the same native history you use:
 its admitted mutations create ordinary undoable commands, and its checked whole-layer flip
 transaction is one history command with byte-exact undo and redo on the current renderer.
 

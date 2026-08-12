@@ -26,7 +26,7 @@ deliberate about saying so in its own wording, and this chapter repeats it where
 Every one of those File-menu items is available in both the **Essentials** and **Pro** workspaces.
 Nothing in this chapter is Pro-only except where explicitly labelled — that means the docked
 **Project** panel and the docked **Automation** panel (recipes, jobs, handoffs). **Agent Run** is
-not Pro-only: **Window ▸ Agent Run…** opens its own full-height workspace and leaves your workspace
+not Pro-only: **Window ▸ Panels ▸ Agent Run…** opens its own full-height workspace and leaves your workspace
 mode alone.
 
 While the **Project Hub** is open, the File menu is trimmed to its four library-relevant items
@@ -458,7 +458,7 @@ stay local.
 ## Automation and agent exports
 
 **Agent Run itself ships** — since [ADR 0024](../adr/0024-keyless-agent-run-ships.md) the keyless
-local planner is in the normal build, opened from **Window ▸ Agent Run…** into its own full-height
+local planner is in the normal build, opened from **Window ▸ Panels ▸ Agent Run…** into its own full-height
 workspace — but **no export path in it is autonomous**, and an agent-requested export is still
 local-development only. The shipped keyless planner cannot ask for one at all: *export*, *save*, and
 *download* are refused terms in its lexicon, and its only tools change adjustments and layer

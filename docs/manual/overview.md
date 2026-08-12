@@ -37,7 +37,7 @@ analytics, and file handles all live in browser storage on this device and are n
 supporting browser offers an **Install** action; installed, it launches in its own window and works
 with no network connection. The app shell and nearly every code and asset chunk are cached on first
 visit. Three on-demand payloads are deliberately fetched on first use rather than at install — the
-local segmentation model and its LiteRT runtime (~54 MB, behind the Automation panel), the Agent Run
+local segmentation model and its LiteRT runtime (~54 MB, behind Local Region Treatment), the Agent Run
 workspace's own `agent-lazy/` chunks ([ADR 0024](../adr/0024-keyless-agent-run-ships.md)), and any
 future RAW decoder. The worker caches each on that first load, so they keep working offline
 afterwards.

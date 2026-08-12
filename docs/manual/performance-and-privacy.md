@@ -297,8 +297,8 @@ turns amber at 70% and red at 90%. Its accessible label is *"Device storage usag
 
 If the browser does not expose the API, the meter is hidden rather than showing a misleading zero.
 
-Alongside it, each project shows device-local counts: documents, on-device size, megapixels, and
-layers. These are computed locally and never uploaded.
+Alongside it, each project shows device-local counts, labelled **Documents**, **Layers**,
+**Megapixels**, and **Size here**. These are computed locally and never uploaded.
 
 **Browser storage is not a guarantee.** `docs/CAPABILITY_MATRIX.md` lists under "Unsupported Or Not
 Promised": guaranteed survival of browser-managed IndexedDB storage if the browser clears site data
@@ -482,14 +482,15 @@ instructions and schemas. Pixels at full resolution, local paths, project identi
 IDs, and undo-history counts stay local. `docs/CAPABILITY_MATRIX.md` is authoritative on those
 limits.
 
-The browser never accepts provider credentials and never sends image context to a provider — live
-provider planning exists only in the external Node CLI, and only with both `--live` and
-`--allow-remote-content`.
+The browser itself never receives a provider key or provider endpoint — the local companion
+authenticates separately — and no shipped CSP projection permits a browser-to-provider connection.
+Outside the browser entirely, the external Node CLI does its own live provider planning, and only
+with both `--live` and `--allow-remote-content`.
 
 ### The diagnostic log
 
-Uncaught errors, unhandled promise rejections, and failed module preloads are captured into an
-in-memory ring buffer of the **50** most recent entries. Its privacy contract is explicit: an entry
+Uncaught errors, unhandled promise rejections, error-boundary catches, error-tone notifications, and
+failed module preloads are captured into an in-memory ring buffer of the **50** most recent entries. Its privacy contract is explicit: an entry
 stores only a message, an optional stack, a timestamp, the page URL, and the build identity. It
 must never contain document pixels, layer contents, or the paths of files you opened.
 
@@ -527,16 +528,16 @@ anything public.
 
 ## What can go wrong
 
-**"This change would grow the document to about {size}, above the 1 GB in-session safety limit."**
+**"This change would grow the document to about {size}, above the 1.0GB in-session safety limit."**
 The gesture was refused *before* allocating anything — your document is untouched. Reduce the
 target size, remove layers or masks, or clear history and try again. Shrinking gestures are always
 allowed.
 
-**"This document retains about {size}, above the 512 MB per-tab safety limit."** Raised when
+**"This document retains about {size}, above the 512MB per-tab safety limit."** Raised when
 switching to a tab whose document plus history exceeds the per-tab bound. Save and close another
 document, reduce its pixel data, or clear unneeded history before switching.
 
-**"Open document tabs would retain about {size}, above the 1 GB live-session safety limit."** The
+**"Open document tabs would retain about {size}, above the 1.0GB live-session safety limit."** The
 whole live session is over budget. Save and close a document before opening another.
 
 **"Up to 8 documents can stay open at once. Save and close a tab before opening another."** The

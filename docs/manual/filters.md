@@ -402,9 +402,10 @@ the provider-safe set. You can still run all 25 yourself from the menus and the 
 25 remain valid in a recipe you author locally.
 
 **Agent Run availability.** The Agent Run workspace — a full-height column with **Ask**, **Watch**,
-and **Decide** regions plus a **Ledger** drawer — exists only in a local Vite development server with
-its feature flags set. Opening it no longer switches the workspace to Pro. It is not present in
-static or hosted builds. When it is available, it can propose one bounded photo action at a time and
+and **Decide** regions plus a **Ledger** drawer — **ships in every build**, opt-*out* rather than
+opt-in. Opening it no longer switches the workspace to Pro. A static or hosted build gets the
+workspace and its keyless on-device planner; only the Gemini companion needs a local Vite `serve`.
+It can propose one bounded photo action at a time and
 every mutation still gets a fresh exact preview and your explicit review; a failed edit that missed a
 stated measurement can be undone and re-attempted through **Undo & Try Again**. See
 `docs/CAPABILITY_MATRIX.md` for the authoritative boundary.
