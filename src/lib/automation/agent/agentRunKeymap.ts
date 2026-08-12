@@ -250,7 +250,15 @@ export interface AgentRunKeyContextV1 {
   readonly targetKind: AgentRunKeyTargetKindV1;
 }
 
-function gateOpen(gate: AgentRunKeyGateV1, context: AgentRunKeyContextV1): boolean {
+/**
+ * Everything a gate reads, minus the event target. The cheat sheet needs to
+ * know whether a binding is live *right now* without inventing a target, so
+ * availability is stated over this narrower snapshot and the resolver's own
+ * context structurally satisfies it.
+ */
+export type AgentRunKeyAvailabilityV1 = Omit<AgentRunKeyContextV1, 'targetKind'>;
+
+function gateOpen(gate: AgentRunKeyGateV1, context: AgentRunKeyAvailabilityV1): boolean {
   switch (gate) {
     case 'always':
       return true;
@@ -341,6 +349,86 @@ export function agentRunKeyLabel(
   return platform === 'mac' ? parts.join('') : parts.join('+');
 }
 
+const SPOKEN_KEY_NAMES: Readonly<Record<AgentRunKeyCodeV1, string>> = Object.freeze({
+  Enter: 'Return',
+  Escape: 'Escape',
+  KeyF: 'F',
+  KeyK: 'K',
+  KeyP: 'P',
+  KeyR: 'R',
+  KeyS: 'S',
+});
+
+/**
+ * The chord as a screen reader should say it.
+ *
+ * `agentRunKeyLabel` is glyph-first (`⌘↩`, `⌥R`) because that is what is
+ * printed on the operator's keyboard, but glyphs are announced inconsistently
+ * — a lone `⌥` is silence in some screen readers and "option sign" in others,
+ * and `↩` is routinely read as "leftwards arrow with hook". The cheat sheet
+ * therefore renders the glyph visually and this string to assistive tech, so
+ * both audiences get the same instruction.
+ */
+export function agentRunKeySpokenLabel(
+  binding: AgentRunKeyBindingV1,
+  platform: AgentRunKeyPlatformV1,
+): string {
+  const parts: string[] = [];
+  if (binding.mod) parts.push(platform === 'mac' ? 'Command' : 'Control');
+  if (binding.alt) parts.push(platform === 'mac' ? 'Option' : 'Alt');
+  if (binding.shift) parts.push('Shift');
+  parts.push(SPOKEN_KEY_NAMES[binding.code]);
+  return parts.join(' ');
+}
+
+/**
+ * Where in a run a binding is usable. Derived from the gate rather than stored
+ * on the binding, so a new action cannot ship without landing in a phase: the
+ * switch is exhaustive over the gate union.
+ *
+ * The order below is the order of a run — prepare a preview, watch it work,
+ * decide about what it produced — which is the order the cheat sheet lists,
+ * so reading the sheet top to bottom describes the keyboard path through a run.
+ */
+export type AgentRunKeyPhaseV1 = 'prepare' | 'in-flight' | 'decision' | 'sheet' | 'anywhere';
+
+export const AGENT_RUN_KEY_PHASE_ORDER_V1: readonly AgentRunKeyPhaseV1[] = Object.freeze([
+  'prepare',
+  'in-flight',
+  'decision',
+  'sheet',
+  'anywhere',
+]);
+
+export function agentRunKeyPhaseV1(gate: AgentRunKeyGateV1): AgentRunKeyPhaseV1 {
+  switch (gate) {
+    case 'prepare-preview':
+      return 'prepare';
+    case 'stop-run':
+      return 'in-flight';
+    case 'proposal-pending':
+    case 'proposal-feedback':
+      return 'decision';
+    case 'dismissable-sheet':
+      return 'sheet';
+    case 'always':
+      return 'anywhere';
+  }
+}
+
+/**
+ * Whether one binding's gate is open in this snapshot. Exported so the cheat
+ * sheet can say which shortcuts are live right now from the same predicate the
+ * resolver uses — a second availability table would be a lie waiting to happen.
+ */
+export function agentRunKeyAvailableV1(
+  binding: AgentRunKeyBindingV1,
+  availability: AgentRunKeyAvailabilityV1,
+): boolean {
+  if (!AGENT_RUN_KEY_STAGES.has(availability.stage)) return false;
+  return gateOpen(binding.gate, availability);
+}
+
 /** One rendered cheat-sheet row. */
 export interface AgentRunShortcutRowV1 {
   readonly action: AgentRunKeyActionV1;
@@ -365,4 +453,54 @@ export function agentRunShortcutRowsV1(
       }),
     ),
   );
+}
+
+/** One cheat-sheet row, told in full: chord, how to say it, and whether it is live. */
+export interface AgentRunShortcutDetailRowV1 extends AgentRunShortcutRowV1 {
+  /**
+   * `null` when the caller supplied no run snapshot — the sheet then documents
+   * the binding without claiming anything about right now. It never guesses.
+   */
+  readonly available: boolean | null;
+  readonly phase: AgentRunKeyPhaseV1;
+  readonly spokenKeyLabel: string;
+}
+
+/** One phase's rows, in table order. */
+export interface AgentRunShortcutGroupV1 {
+  readonly phase: AgentRunKeyPhaseV1;
+  readonly rows: readonly AgentRunShortcutDetailRowV1[];
+}
+
+/**
+ * The cheat sheet's grouped view-model: every binding, bucketed by the phase of
+ * a run it belongs to, in run order, with each row's live availability when the
+ * caller knows it.
+ *
+ * Derived wholly from the binding table and the same gate predicate the
+ * resolver uses, so the sheet cannot document a shortcut that does not exist,
+ * omit one that does, or disagree with the resolver about whether it will fire.
+ * Deterministic: identical arguments in, identical groups out.
+ */
+export function agentRunShortcutGroupsV1(
+  platform: AgentRunKeyPlatformV1,
+  availability?: AgentRunKeyAvailabilityV1 | null,
+): readonly AgentRunShortcutGroupV1[] {
+  const groups: AgentRunShortcutGroupV1[] = [];
+  for (const phase of AGENT_RUN_KEY_PHASE_ORDER_V1) {
+    const rows = AGENT_RUN_KEY_BINDINGS_V1.filter(
+      (binding) => agentRunKeyPhaseV1(binding.gate) === phase,
+    ).map((binding) =>
+      Object.freeze({
+        action: binding.action,
+        available: availability ? agentRunKeyAvailableV1(binding, availability) : null,
+        description: binding.description,
+        keyLabel: agentRunKeyLabel(binding, platform),
+        phase,
+        spokenKeyLabel: agentRunKeySpokenLabel(binding, platform),
+      }),
+    );
+    if (rows.length > 0) groups.push(Object.freeze({ phase, rows: Object.freeze(rows) }));
+  }
+  return Object.freeze(groups);
 }

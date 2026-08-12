@@ -1,10 +1,12 @@
-import { useLayoutEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 
 import { Keyboard } from "lucide-react";
 
 import {
-  agentRunShortcutRowsV1,
+  agentRunShortcutGroupsV1,
+  type AgentRunKeyPhaseV1,
   type AgentRunKeyPlatformV1,
+  type AgentRunShortcutGroupV1,
 } from "@/lib/automation/agent/agentRunKeymap";
 import { Dialog } from "@/ui/primitives";
 
@@ -16,20 +18,61 @@ import { Dialog } from "@/ui/primitives";
  * exists but is undocumented is impossible by construction — there is no local
  * row list to drift from the resolver's table.
  *
+ * The rows are grouped by phase of a run, in run order, so reading the sheet
+ * top to bottom is reading the keyboard path through a run: prepare a preview,
+ * watch it work, decide about what it produced, leave a sheet, and the one
+ * gesture that works anywhere. When the host hands over live groups, each row
+ * also states whether it is usable right now — in text, never by dimming
+ * alone, since "greyed out" is not a state a person can hear or reliably see.
+ *
  * Presentation only: the sheet lists gestures, it never performs one.
  */
+
+/**
+ * The heading for one phase. Purely a rendering concern, so it lives with the
+ * renderer rather than in the pure keymap; the switch is exhaustive, so a new
+ * phase cannot ship unlabelled.
+ */
+function phaseHeading(phase: AgentRunKeyPhaseV1): string {
+  switch (phase) {
+    case "prepare":
+      return "Before the run";
+    case "in-flight":
+      return "While the run is working";
+    case "decision":
+      return "When a proposal is waiting for you";
+    case "sheet":
+      return "In an open sheet";
+    case "anywhere":
+      return "Any time";
+  }
+}
+
 export function AgentRunShortcutsDialog({
+  groups,
   onOpenChange,
   open,
   platform,
 }: {
+  /**
+   * The live, availability-marked groups from `useAgentRunKeyboard`. Omitting
+   * them documents every binding without claiming anything about right now —
+   * the sheet never guesses at availability it was not told.
+   */
+  readonly groups?: readonly AgentRunShortcutGroupV1[];
   readonly onOpenChange: (open: boolean) => void;
   readonly open: boolean;
   readonly platform: AgentRunKeyPlatformV1;
 }) {
-  const rows = useMemo(() => agentRunShortcutRowsV1(platform), [platform]);
+  const rendered = useMemo(
+    () => groups ?? agentRunShortcutGroupsV1(platform),
+    [groups, platform],
+  );
   const restoreRef = useRef<HTMLElement | null>(null);
-  const openRef = useRef(open);
+  // Starts `false` even when the sheet mounts open: a host that mounts the
+  // sheet on demand (the workspace renders it only while it is open) would
+  // otherwise never record an opener at all.
+  const openRef = useRef(false);
 
   /*
    * Return focus to whatever opened the sheet — the keyboard button, or the
@@ -42,6 +85,15 @@ export function AgentRunShortcutsDialog({
    * passive auto-focus effect moves focus, and the restore is deferred one
    * frame so it wins the close-time focus race.
    */
+  const restoreFocus = useCallback(() => {
+    const target = restoreRef.current;
+    restoreRef.current = null;
+    if (!target) return;
+    window.requestAnimationFrame(() => {
+      if (target.isConnected) target.focus({ preventScroll: true });
+    });
+  }, []);
+
   useLayoutEffect(() => {
     const wasOpen = openRef.current;
     openRef.current = open;
@@ -51,13 +103,21 @@ export function AgentRunShortcutsDialog({
       restoreRef.current = active instanceof HTMLElement ? active : null;
       return;
     }
-    const target = restoreRef.current;
-    restoreRef.current = null;
-    if (!target) return;
-    window.requestAnimationFrame(() => {
-      if (target.isConnected) target.focus({ preventScroll: true });
-    });
-  }, [open]);
+    restoreFocus();
+  }, [open, restoreFocus]);
+
+  /*
+   * The workspace unmounts the whole sheet rather than toggling `open` back to
+   * false, so closing it never runs the transition above. Without this the
+   * operator's focus is dropped on the floor — on `<body>`, at the top of the
+   * document — every single time they close the sheet in the real app.
+   */
+  useEffect(
+    () => () => {
+      if (openRef.current) restoreFocus();
+    },
+    [restoreFocus],
+  );
 
   return (
     <>
@@ -65,11 +125,11 @@ export function AgentRunShortcutsDialog({
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label="Agent Run keyboard shortcuts"
-        className="focus-ring mt-2 inline-flex min-h-11 items-center gap-1.5 rounded border border-border bg-panel px-2 text-[11px] leading-4 text-secondary hover:bg-hover hover:text-primary"
+        className="focus-ring mt-2 inline-flex min-h-11 items-center gap-2 rounded border border-border bg-panel px-3 text-[12px] leading-5 text-secondary hover:bg-hover hover:text-primary"
         onClick={() => onOpenChange(true)}
         type="button"
       >
-        <Keyboard aria-hidden="true" className="h-3.5 w-3.5" />
+        <Keyboard aria-hidden="true" className="h-4 w-4" />
         Keyboard Shortcuts
       </button>
       <Dialog
@@ -78,25 +138,54 @@ export function AgentRunShortcutsDialog({
         open={open}
         title="Agent Run Keyboard Shortcuts"
       >
-        <dl className="mt-1 divide-y divide-border rounded border border-border">
-          {rows.map((row) => (
-            <div
-              className="flex items-start justify-between gap-3 px-2 py-1.5"
-              data-agent-run-shortcut={row.action}
-              key={row.action}
-            >
-              <dt className="min-w-0 text-[12px] leading-5 text-secondary">
-                {row.description}
-              </dt>
-              <dd className="shrink-0">
-                <kbd className="rounded border border-border bg-input px-1.5 py-0.5 font-mono text-[11px] leading-4 text-primary">
-                  {row.keyLabel}
-                </kbd>
-              </dd>
-            </div>
-          ))}
-        </dl>
-        <p className="mt-2 text-[11px] leading-4 text-muted">
+        {rendered.map((group) => (
+          <section
+            className="mt-3 first:mt-2"
+            data-agent-run-shortcut-phase={group.phase}
+            key={group.phase}
+          >
+            <h3 className="text-[13px] font-medium leading-5 text-primary">
+              {phaseHeading(group.phase)}
+            </h3>
+            <dl className="mt-2 divide-y divide-border rounded border border-border">
+              {group.rows.map((row) => (
+                <div
+                  className="flex items-start justify-between gap-3 px-2 py-2"
+                  data-agent-run-shortcut={row.action}
+                  key={row.action}
+                >
+                  <dt className="min-w-0 text-[12px] leading-5 text-secondary">
+                    {row.description}
+                    {row.available === false ? (
+                      <span className="ml-2 whitespace-nowrap text-[11px] leading-4 text-muted">
+                        Not available right now
+                      </span>
+                    ) : null}
+                    {row.available === true ? (
+                      <span className="sr-only"> — available right now</span>
+                    ) : null}
+                  </dt>
+                  <dd className="shrink-0">
+                    {/*
+                     * The printed glyphs (⌘, ⌥, ↩) are what is on the
+                     * operator's keyboard but are announced as punctuation
+                     * names or as nothing at all, so the spoken chord carries
+                     * the same instruction to assistive tech.
+                     */}
+                    <kbd
+                      aria-hidden="true"
+                      className="rounded border border-border bg-input px-1.5 py-1 font-mono text-[12px] leading-4 text-primary"
+                    >
+                      {row.keyLabel}
+                    </kbd>
+                    <span className="sr-only">{row.spokenKeyLabel}</span>
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        ))}
+        <p className="mt-3 text-[11px] leading-4 text-muted">
           A shortcut whose control is unavailable right now does nothing at all;
           it never queues an action for later.
         </p>
