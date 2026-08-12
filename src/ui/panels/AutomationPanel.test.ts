@@ -31,10 +31,16 @@ describe('AutomationPanel execution availability', () => {
     expect(source).not.toContain('Ran reviewed AI treatment');
   });
 
-  it('places Agent Run at the operator-facing panel surface before saved reports', () => {
-    expect(source).toContain("await import('@/ui/automation/AgentRunWorkspace')");
-    expect(source).toContain('const AgentRunWorkspace = __AGENT_RUNS__');
-    const agentRun = source.indexOf('<AgentRunWorkspace executionAvailable={automationExecution.available} />');
+  // IMP30 lane A: Agent Run moved out of this panel into its own full-height
+  // workspace. The panel keeps the entry point — first, before the recipe
+  // picker and the saved reports — so the surface is still findable from the
+  // dock, and it opens the workspace without importing any agent code.
+  it('opens Agent Run from the operator-facing panel surface before saved reports', () => {
+    expect(source).not.toContain("await import('@/ui/automation/AgentRunWorkspace')");
+    expect(source).not.toContain('<AgentRunWorkspace');
+    expect(source).toContain("import { openAgentWorkspace } from '@/lib/agentWorkspaceLayout';");
+    expect(source).toContain('const agentRunAvailable = __AGENT_RUNS__;');
+    const agentRun = source.indexOf('data-agent-run-panel-opener="true"');
     const recipe = source.indexOf('id="automation-recipe-select"');
     const latestReport = source.indexOf('{latestReport ? <AutomationLatestReport');
     expect(agentRun).toBeGreaterThan(0);
