@@ -1,0 +1,710 @@
+# Painting, filling, and retouching
+
+This chapter covers every tool that writes pixels with a pointer gesture: Brush, Pencil, Eraser,
+Bucket Fill, Gradient, Clone, Healing Brush, Dodge / Burn, Sponge, Blur / Sharpen, Smudge, and
+Liquify. It also covers the Tool Options bar those tools share, the brush-tip library, symmetry
+painting, and the two selection-scoped repair commands (Content-Aware Fill and Smooth Fill).
+
+Everything described here runs in the browser on your own machine. No paint tool uploads anything,
+no paint tool is behind a hosted build, a sign-in, or a Pro-only gate, and no paint tool is available
+to automation — the agent capability boundary explicitly excludes brushes and other arbitrary
+destructive actions. The only workspace difference is where the tool buttons live in the toolbar
+(see *Finding the tools*).
+
+---
+
+## What a paint tool needs before it will do anything
+
+Every paint gesture writes to exactly one **drawable**: either the active raster layer's pixels, or
+that layer's mask when a mask edit target is active. The rules are:
+
+- The active layer must be a **raster** layer and it must be **unlocked**. A group layer, an
+  adjustment layer, a locked layer, or no layer at all means nothing happens on pointer-down.
+- If the active layer has a mask and you have selected the mask as the edit target, Brush, Pencil,
+  Eraser, Bucket Fill, and Gradient write into the **mask** instead of the pixels.
+- **Clone, Healing Brush, Dodge / Burn, Sponge, Blur / Sharpen, Smudge, and Liquify only write layer
+  pixels.** They refuse while a mask edit target is active.
+- If a selection is active, brush coverage, bucket coverage, and gradient alpha are all multiplied by
+  the selection value, so feathered selection edges produce feathered paint edges.
+- Painting outside the document bounds does nothing; the gesture is ignored before any work starts.
+
+A refused paint gesture is silent — there is no error toast. The reason is always visible in two
+places instead: the tool button's tooltip and the Status Bar hint. For Brush, Pencil, and Eraser the
+wording is **"Select an unlocked raster layer to paint."**; for Dodge / Burn, Sponge, Blur / Sharpen,
+and Smudge it is **"Select unlocked raster-layer pixels to use this brush."**; Clone says **"Select an
+unlocked raster layer to clone."**, Healing Brush **"Select an unlocked raster layer to heal."**, and
+Liquify **"Select an unlocked raster layer to liquify."** When the tool *is* usable, the same hint
+tells you the gesture, for example **"Alt-click to set the clone source, then drag to paint pixels."**
+
+### While Quick Mask is on
+
+**Select ▸ Toggle Quick Mask** (**Shift+Q**) reroutes painting. Brush, Pencil, and Eraser paint the
+selection mask itself, and every other raster-writing tool — Bucket Fill, Gradient, Clone, Healing
+Brush, Dodge / Burn, Sponge, Blur / Sharpen, Smudge, and Liquify — refuses before touching anything.
+The first time you try one, you get a single toast per Quick Mask session:
+
+> Quick mask is on: brush, pencil, and eraser paint the selection mask. Leave quick mask (Shift+Q) to
+> use this tool.
+
+Quick Mask painting bypasses the layer entirely: it needs no unlocked raster layer, does not clip
+itself against the current selection, and commits one undoable **Quick mask paint** step per stroke.
+Symmetry painting is not applied to Quick Mask strokes.
+
+---
+
+## Finding the tools
+
+| Tool | Shortcut | Toolbar name |
+| --- | --- | --- |
+| Brush | `B` | Brush |
+| Pencil | `N` | Pencil |
+| Eraser | `E` | Eraser |
+| Bucket Fill | `Shift+G` | Bucket Fill |
+| Gradient | `G` | Gradient |
+| Clone | `S` | Clone |
+| Healing Brush | `J` | Healing Brush |
+| Dodge / Burn | `O` | Dodge / Burn |
+| Sponge | `Shift+O` | Sponge |
+| Blur / Sharpen | `Shift+U` | Blur / Sharpen |
+| Smudge | `U` | Smudge |
+| Liquify | `Shift+L` | Liquify |
+| Color Picker | `I` | Color Picker |
+
+These single-key shortcuts are ignored while the focus is in a text field, so typing a layer name or
+a brush-tip name never switches tools.
+
+**Workspace placement.** In the **Pro** workspace the toolbar shows all 25 tools directly. In
+**Essentials** the toolbar shows a shorter set — Move, Free Transform, Marquee, Crop, Brush, Eraser,
+Bucket Fill, Gradient, Text, Color Picker, Zoom, Hand — and the rest live behind the **More tools**
+(`…`) button at the bottom of the palette: Lasso, Magnetic Lasso, Magic Wand, Pencil, Clone, Healing
+Brush, Dodge / Burn, Sponge, Blur / Sharpen, Smudge, Liquify, Pen, Shape. Nothing is removed in
+Essentials, and every keyboard shortcut above still works there. When one of those tools is active in
+Essentials, the `…` button reads **"More tools, <tool name> selected"**.
+
+**Command palette.** `Cmd+K` (`Ctrl+K` on Windows/Linux) lists every tool under the **Tools** group
+with its shortcut. Search by name (`brush`, `smudge`, `liquify`) or by a synonym: `paint draw stroke`
+finds Brush, `flood paint fill bucket` finds Bucket Fill, `blend ramp fade` finds Gradient,
+`stamp heal retouch duplicate` finds Clone, and `spot repair blemish fix seamless` finds the Healing
+Brush. `remove selected object`, `inpaint`, and `cleanup unwanted content` all find **Content-Aware
+Fill**.
+
+---
+
+## The Tool Options bar
+
+The Tool Options bar sits directly under the menu bar and rebuilds itself for the active tool. Its
+left end always shows the tool identity: the tool name, an **Options** badge, and the tool's keyboard
+shortcut. With no document open the whole bar is disabled and reads **"Open, paste, or create a
+document to use tool options."**
+
+Two control shapes recur:
+
+- **Sliders** (labelled `Size`, `Hard`, `Opac`, `Flow`, `Smooth`, `Exposure`, `Rate`, `Force`,
+  `Angle`, `Width`, `Sides`) have a drag track plus a numeric readout on the right. The readout is
+  also a scrub handle.
+- **Compact numbers** (labelled `Thr`, `Spc`, `Fea`, `Seg`, `W`, `H`, `Size`, `Line`, `Track`) pair a
+  scrub grip with a click-to-type field. Typed values are clamped to the control's range.
+
+Every scrub handle behaves the same way: drag horizontally to change the value, hold **Shift** while
+dragging for coarse steps (×10) or **Alt** for fine steps (×0.1), **double-click** to reset to that
+control's default, and use the arrow keys when it has keyboard focus.
+
+Tool options are **not** undo-tracked, so changing a slider never appears in History.
+
+At the right end of the bar is a **guide pill**: a live one-line summary of the current recipe, with a
+tooltip explaining it. For the Brush it reads, for example:
+
+```
+Brush pixels · Normal mode · 48 px · Hard 80% · Opac 100% · Flow 35% · Spc 10%
+```
+
+The Status Bar carries a shorter version of the same summary, prefixed with the tool's status label
+(`Brush`, `Pencil`, `Eraser`, `Clone`, `Heal`, `Dodge / Burn`, `Sponge`, `Blur / Sharpen`, `Smudge`).
+
+### Where a control is replaced by a fixed-behavior pill
+
+Some tools do not honor a control, and rather than show a dead slider the bar shows a small pill
+naming the fixed behavior:
+
+| Pill | Shown for | Tooltip |
+| --- | --- | --- |
+| **Hard edge** | Pencil (replaces Hardness) | Pencil always paints with a hard edge; hardness is locked at 100%. |
+| **Erases alpha** | Eraser | Eraser removes layer alpha instead of applying a paint blend mode. |
+| **Iterative pickup** | Smudge | Smudge uses a persistent pickup buffer; opacity and paint flow do not apply. |
+| **Tip-defined edge** | Brush or Eraser with an image tip selected (replaces Hardness) | Image brush tips define their own edge; hardness applies only to the procedural round tip. |
+
+### Defaults
+
+Tool options start from these values in every new session. **They are not persisted** — reloading the
+page returns every control below to its default. (Custom brush *tips* are the exception; see
+*Brush tips*.)
+
+| Control | Default | Range |
+| --- | --- | --- |
+| Size (`brush-size`) | 48 px | slider 1–256; `[` / `]` clamp 1–512 |
+| Hard (hardness) | 80% | 0–100 |
+| Opac (brush opacity) | 100% | 0–100 |
+| Flow | 35% | 0–100 |
+| Spc (spacing) | 10% | 1–200 |
+| Smooth (smoothing) | 0 | 0–100 |
+| Brush tip / Eraser tip | Round (default) | — |
+| Tip angle | 0° | 0–360 |
+| Tip rotation | Fixed | Fixed / Follow |
+| Symmetry | Off | Off / Vertical / Horizontal / Both Axes / Radial |
+| Radial segments (`Seg`) | 6 | 2–16 |
+| Radial style | Rotations | Rotations / Mirrored |
+| Mode (paint blend mode) | Normal | Normal / Multiply / Screen |
+| Clone source alignment | Fixed | Fixed / Aligned |
+| Clone sample source | Layer | Layer / Merged |
+| Dodge / Burn mode, range, exposure | Dodge, Midtones, 50 | — / — / 0–100 |
+| Sponge mode, rate | Saturate, 50 | — / 0–100 |
+| Blur / Sharpen mode, rate | Blur, 50 | — / 0–100 |
+| Smudge rate | 50 | 0–100 |
+| Liquify mode, size, force | Push, 120 px, 50 | — / 10–512 / 1–100 |
+| Bucket `Thr` (threshold) | 15 | 0–255 |
+| Bucket Fill by | Composite | Composite, R, G, B, A, H, S, V |
+| Bucket scope / connectivity | Contig, 4-way | — |
+| Bucket sample source | Layer | Layer / Merged |
+| Bucket edge | Smooth (antialiased) | Smooth / Hard |
+| Opac (fill opacity, Bucket and Gradient) | 100% | 0–100 |
+| Gradient shape | Linear | Linear / Radial / Conical / Reflected |
+| Gradient color | FG to BG | FG to BG / FG to transparent / Custom ramp |
+| Gradient blend space | sRGB | sRGB / Linear |
+| Gradient direction / dither | Normal / Dither | — |
+
+---
+
+## Brush and Pencil
+
+Select the Brush (`B`) or Pencil (`N`), pick a foreground color, and drag on the canvas. Each drag is
+one History step — **Brush stroke** or **Pencil stroke**.
+
+**The controls, and what each one actually does:**
+
+- **Size** — dab diameter in pixels. Tooltip: *Brush size controls the paint diameter in pixels.*
+- **Hard** (hardness) — edge falloff for the procedural round tip. Tooltip: *Brush hardness controls
+  edge softness; 100% is a crisp edge.* At 100% the dab is a near-step edge; lower values widen the
+  falloff bell. Pencil ignores this entirely and binarizes its dab mask, which is why the Pencil shows
+  the **Hard edge** pill instead of the slider. An image brush tip also replaces this slider, with the
+  **Tip-defined edge** pill.
+- **Opac** (opacity) — the ceiling applied once to the whole finished stroke. Tooltip: *Brush opacity
+  controls the maximum transparency of each stroke.*
+- **Flow** — how quickly coverage builds while you drag. Tooltip: *Brush flow controls how quickly
+  paint builds up while dragging.* Within a single stroke, coverage rises toward the Flow value and
+  stops there, so painting back and forth over the same spot in one drag levels off rather than
+  darkening without limit. Releasing and painting again starts a new stroke, which can build further.
+- **Spc** (spacing) — distance between dabs, as a percentage of brush size. Tooltip: *Brush spacing
+  sets the distance between paint dabs as a percentage of brush size.* Low values give a continuous
+  line; high values give a dotted trail.
+- **Smooth** (smoothing) — a stabilizer. Tooltip: *Brush smoothing stabilizes shaky strokes by trailing
+  the pointer; higher values lag more.* At 0 the stroke follows your raw pointer path exactly. Above 0
+  a smoothed cursor trails behind the pointer and the dabs follow the smoothed path; at pointer-up the
+  smoothed cursor is snapped to the true release point so the stroke always reaches where you let go.
+- **Mode** — paint blend mode, offered for Brush and Pencil only. The choices are **Normal**,
+  **Multiply**, and **Screen**. (This is a *tool* blend mode; the far larger set of layer blend modes
+  lives in the Layers panel and is a separate feature.)
+
+**Pressure.** Each dab's radius and its flow are both multiplied by the pointer's reported pressure,
+clamped to the 0.05–1 range. A device that reports no pressure is treated as full pressure. The
+on-canvas brush ring always draws the full **Size** value, so a pressure-sensitive stylus paints
+inside the ring.
+
+**The brush cursor.** With Brush, Pencil, Eraser, Clone, Healing Brush, or Liquify active, the canvas
+draws a ring at the pointer showing the brush footprint at the current zoom. The ring is red for the
+Eraser, blue for Clone and Healing Brush, and near-white for Brush, Pencil, and Liquify. When hardness is between
+1 and 99 a second dashed inner ring shows where the falloff begins; at 0 or 100, and for the Pencil
+and Liquify, only the outer ring is drawn. Dodge / Burn, Sponge, Blur / Sharpen, and Smudge do **not**
+draw this ring even though they use the same Size and Hardness values.
+
+---
+
+## Brush tips
+
+Brush and Eraser can stamp an **image tip** instead of the procedural round dab. Open the picker from
+the Tool Options bar — the button is labelled with the current tip's name and its accessible name is
+**Brush tip**. The popover is headed **Brush Tips** and shows how many custom slots are used, for
+example `3/24 custom`.
+
+The list is:
+
+1. **Round (default)** — the procedural tip. This is the only tip that honors the **Hard** slider.
+2. Four built-in starter tips, generated deterministically: **Rough Round**, **Chalk**,
+   **Soft Splatter**, and **Bristle Fan**.
+3. Your imported tips, each with a delete button.
+
+### Importing a tip
+
+Choose **Import Tip…** and pick a **PNG**. Non-PNG files are rejected with *"Choose a PNG image for
+the brush tip."*
+
+How the image becomes coverage: the tip is read as a GIMP-style grayscale mask, so **black is full
+coverage and white is empty**, and the PNG's own alpha channel further limits coverage. Anything
+larger than **512 px** on its long edge is downscaled to fit; anything larger than **4096 px** on
+either edge is rejected with *"Brush tip images must be 4096 × 4096 pixels or smaller."* The library
+holds at most **24** custom tips, and the imported name is taken from the filename (without `.png`),
+trimmed to 80 characters. On success you get *"Imported brush tip “<name>”."* and the new tip becomes
+active.
+
+### Angle and rotation
+
+When any tip other than Round is selected, two extra controls appear:
+
+- **Angle** (0–360) — *Rotate the image tip around its center.*
+- **Fixed / Follow** — *Keep the selected brush tip angle fixed* or *Rotate the brush tip to follow
+  stroke direction.*
+
+Brush and Eraser remember **separate** tip, angle, and rotation choices, so you can paint with a
+chalk tip and erase with a splatter tip without re-picking.
+
+### Where custom tips live
+
+Custom tips are stored in this browser's local storage under `gimpshop.brushTips.v1`, as PNG data
+URLs. They are **not** written into `.gimpshop` project files, **not** included in exports, **not**
+uploaded anywhere, and **not** shared between browsers or devices. Deleting a tip removes its stored
+image: the picker's trash button opens a **Delete Custom Brush Tip** dialog whose body reads *"Delete
+the custom brush tip “<name>”? This removes its locally stored image."*, confirmed with **Delete Tip**.
+If the deleted tip was the active Brush or Eraser tip, that tool falls back to Round.
+
+Image tips apply to the **Brush and Eraser only**. Clone, Healing Brush, Dodge / Burn, Sponge,
+Blur / Sharpen, and Smudge always use the procedural round dab.
+
+---
+
+## Symmetry painting
+
+The **Symmetry** control appears for Brush, Pencil, and Eraser. Its modes are **Off**, **Vertical**,
+**Horizontal**, **Both Axes**, and **Radial**. Mirror lines pass through the **document center**, not
+the layer center, so a layer that has been moved or rotated still mirrors about the canvas.
+
+- **Vertical** mirrors left ↔ right; **Horizontal** mirrors top ↔ bottom; **Both Axes** gives a
+  four-way kaleidoscope.
+- **Radial** adds a **Seg** field (2–16 rotational copies, default 6) and a **Rotations / Mirrored**
+  toggle. *Rotations* paints one copy per segment; *Mirrored* reflects each segment as well, which is
+  the classic mandala arrangement.
+
+While one of these tools is active the canvas draws dashed blue guides for the current mode — one line
+for Vertical or Horizontal, a cross for Both Axes, and a fan of spokes for Radial (twice as many
+spokes when Mirrored is on, with the reflected spokes drawn fainter and with a tighter dash).
+
+Every mirrored copy shares the primary stroke's coverage buffer, so a symmetric drag is still **one**
+History step and the mirrors keep the primary stroke's dab spacing exactly. Symmetry is not applied by
+Dodge / Burn or Sponge even though they share the brush machinery, and it is not applied to Quick Mask
+strokes.
+
+---
+
+## Eraser
+
+The Eraser (`E`) uses the same Size, Hardness, Opacity, Flow, Spacing, Smoothing, tip, and symmetry
+machinery as the Brush, with two differences:
+
+- It **subtracts alpha** from the drawable instead of applying a paint blend mode, which is why the
+  **Erases alpha** pill appears and the **Mode** selector does not. The foreground color is irrelevant.
+- It has its own tip slot (`eraserTipId`), angle, and rotation setting, independent of the Brush.
+
+A stroke commits as **Erase stroke**. If a stroke turns out to have changed nothing — for example
+erasing already-transparent pixels — nothing is added to History at all.
+
+Erasing into a **mask** works too, when a mask edit target is active.
+
+---
+
+## Bucket Fill
+
+Bucket Fill (`Shift+G`) is a click, not a drag. It fills with the **foreground color** at the current
+**Opac** (fill opacity). When the target is a mask, the fill value is the foreground color's
+luminance, so a white foreground reveals and a black foreground hides.
+
+Tool hint: *"Click to fill a similar region; threshold and sampling live in the options bar."*
+
+**Options:**
+
+- **Thr** (threshold, 0–255) — *Bucket fill threshold controls how similar clicked pixels must be to
+  receive the fill.*
+- **Fill by** — the comparison criterion: **Composite**, **R**, **G**, **B**, **A**, **H**, **S**, or
+  **V**. Composite compares the largest per-channel difference.
+- **Contig / Similar** — *Limit the fill to matching pixels connected to the click point*, or *Fill
+  every matching pixel in the sampled source, even if separated*.
+- **4-way / 8-way** (shown only when Contig is on) — *Fill only pixels connected horizontally or
+  vertically*, or *Also fill diagonally touching matching pixels*.
+- **Merged / Layer** — *Compare against the visible merged composite when finding pixels to fill*, or
+  *Compare against pixels from the active layer only when filling*.
+- **Smooth / Hard** — *Antialias the fill edge for smoother boundaries*, or *Keep the fill edge hard
+  without antialias smoothing*. Antialiasing produces partial coverage in a narrow band immediately
+  past the threshold; it has no effect when the threshold is 0.
+- **Opac** — *Fill opacity controls transparency for bucket fills and gradients.*
+
+The guide pill summarizes the recipe, for example
+`Fill contiguous 4-way · Composite ≤ 15 · Layer sample · Smooth edge`.
+
+**Interaction with selections.** The matched region is multiplied by the current selection, so a
+bucket click can never paint outside the selection.
+
+**Filling a whole selection.** There is no separate Edit ▸ Fill command. To flood an entire selection
+with the foreground color, set **Fill by** to `Composite`, switch the scope to **Similar**, and raise
+**Thr** to `255` — every pixel then matches, and the selection provides the boundary.
+
+A fill commits as **Bucket fill**. If the click matches nothing, or fill opacity is 0, nothing is
+written and nothing enters History.
+
+---
+
+## Gradient
+
+Gradient (`G`) is a drag: press where the ramp should start, release where it should end. Tool hint:
+*"Drag from start to end to place the gradient recipe."* One drag commits one **Gradient fill** step.
+
+- **Gradient shape** — **Linear**, **Radial**, **Conical**, or **Reflected**. Linear projects onto the
+  drag axis; Radial uses distance from the start point; Conical sweeps the angle around the start
+  point; Reflected mirrors the linear ramp about the start point.
+- **Gradient color** — **FG to BG** (foreground swatch to background swatch), **FG to transparent**
+  (foreground fading to alpha 0), or **Custom ramp**.
+- **Gradient blend space** — **sRGB** (*Interpolate gradient colors in perceptual sRGB space*) or
+  **Linear** (*Interpolate gradient colors in linear-light RGB for smoother light ramps*). The default
+  is sRGB.
+- **Normal / Reverse** — *Swap the gradient start and end colors for the next drag.*
+- **Dither / Clean** — *Add subtle noise to reduce visible banding in smooth gradients* or *Disable
+  dithering for an untextured gradient ramp*. Dither is on by default.
+- **Opac** — the same fill-opacity slider the Bucket uses.
+
+### The custom ramp editor
+
+Choose **Custom ramp** and a swatch button appears showing the ramp and its stop count (`3 stops`).
+Clicking it opens the **Custom gradient** editor (*Color, opacity, and exact stop position*):
+
+- Four presets — **Sunset**, **Ocean**, **Spectrum**, **Soft fade** — replace the whole ramp.
+- Each stop row has a color well, a position slider (0–100%), an opacity number (0–100%), and a
+  delete button. **A ramp always keeps at least two stops**, so the delete buttons disable at two.
+- **Add stop** inserts a white, fully opaque stop in the middle of the widest gap.
+- The circular-arrow button at the top right (**Reset custom gradient**) restores the default
+  three-stop ramp.
+
+Stops are sorted by position automatically, and positions and opacities are clamped to 0–1.
+
+Gradient alpha is multiplied by the selection, so a gradient inside a feathered selection fades at the
+selection edge. If the resulting pixels are entirely transparent — or fill opacity is 0 — nothing is
+committed.
+
+---
+
+## Clone
+
+Clone (`S`) copies pixels from one place to another.
+
+1. **Alt-click** to set the source point. You get a **Clone source set** toast, and a blue crosshair
+   plus a small HUD panel appear at that point showing the current mode and coordinates, for example
+   `Fixed · Layer` and `x 812, y 344`.
+2. Drag anywhere to paint the sampled pixels in.
+
+If you drag before setting a source, the tool refuses with **"Alt-click the Clone tool to set a source
+point."**
+
+**Options:**
+
+- **Fixed / Aligned** — *Each clone stroke starts from the original Alt-click source point*, or *Keep
+  the clone source offset aligned as you paint across strokes*. Changing the source point with
+  Alt-click always resets the aligned offset.
+- **Layer / Merged** — *Sample clone pixels from the active raster layer only*, or *Sample clone
+  pixels from the visible merged composite*.
+- Size, Hardness, Opacity, Flow, Spacing, and Smoothing behave as they do for the Brush. Opacity is
+  applied to the clone result. Image brush tips and symmetry are not available.
+
+**The source preview.** While the pointer is over a valid destination and the resolved source is
+inside its buffer, a second blue ring is drawn at the sample point, joined to your cursor by a dashed
+leader line. This is where the next dab will read from.
+
+The guide pill reads, for example:
+`Alt-click source · Fixed source · Layer sample · 48 px · Hard 80% · Opac 100% · Flow 35% · Spc 10%`.
+
+A stroke commits as **Clone stamp**.
+
+---
+
+## Healing Brush
+
+Healing Brush (`J`) works exactly like Clone — Alt-click to set the source (**Heal source set**),
+then drag — but the pixels it lays down are corrected before they land.
+
+Clone copies the source verbatim. Heal keeps the source's **texture** (its gradients) while blending
+its **tone** into the surrounding destination pixels, so the patch has no visible seam. This is a
+gradient-domain (Poisson) seamless clone: a harmonic correction membrane is solved so the patch's
+boundary matches the destination exactly while its interior gradients are untouched.
+
+Refusal wording is **"Alt-click the Healing Brush to set a source point."** The tool hint is *"Alt-click
+to set the heal source, then drag to blend texture into pixels."* The alignment and sample-source
+toggles are the same pair as Clone (labelled *Heal source alignment* and *Heal sample source*), and
+the guide pill inserts **Blends texture** into the same recipe line.
+
+When sampling **Merged**, Heal still reads the active layer for the destination tone, so the blend
+always targets the layer you are painting on.
+
+A stroke commits as **Healing brush**.
+
+Because heal corrections are clamped in the ±127 range per channel, it is designed for repairing a
+blemish against similar surrounding tone. Sampling across a hard tonal boundary will not produce a
+clean result — use Clone, or move the source.
+
+---
+
+## Smudge
+
+Smudge (`U`) drags color along the stroke using a persistent pickup buffer, the way a finger drags wet
+paint. Each dab mixes the buffer's current contents with the canvas underneath at the **Rate** you set
+(*How strongly the persistent pickup buffer carries earlier pixels*), writes the mix back to the
+canvas, and updates the buffer.
+
+- **Rate** (0–100, default 50) is the only tool-specific control.
+- Size, Hardness, and Spacing apply. **Opacity and Flow do not** — hence the **Iterative pickup** pill.
+  Smudge is deliberately iterative: overlapping passes keep pulling color further.
+- Smudge works on layer pixels only (not masks), and does not use image brush tips or symmetry.
+
+A stroke commits as **Smudge stroke**.
+
+---
+
+## Blur / Sharpen
+
+Blur / Sharpen (`Shift+U`) paints GIMP's normalized 3×3 Convolve matrices.
+
+- **Blur / Sharpen** toggle — *Smooth pixels with the GIMP Convolve blur matrix* / *Enhance local
+  contrast with the GIMP Convolve sharpen matrix*.
+- **Rate** (0–100, default 50) — *Interpolates the GIMP Convolve brush matrix.* Higher rate means a
+  more aggressive matrix.
+
+The filter is always recomputed from the **pristine stroke-start pixels**, so passing over the same
+area repeatedly within one drag does not recursively re-filter the already-filtered result. Release
+and start a new stroke to compound the effect.
+
+Stroke coverage (which **Flow**, Size, Hardness, and Spacing control) is the mix amount between the
+original and the filtered pixel. The **Opac** slider is displayed for this tool but is not applied to
+the result — use Flow to control strength.
+
+A stroke commits as **Blur stroke** or **Sharpen stroke**. Layer pixels only.
+
+---
+
+## Dodge / Burn and Sponge
+
+Both tools apply a tonal transform through brush coverage rather than painting a color, and both work
+on layer pixels only.
+
+**Dodge / Burn** (`O`):
+
+- **Dodge / Burn** — *Lighten pixels in the selected tonal range* / *Darken pixels in the selected
+  tonal range*.
+- **Shadows / Midtones / Highlights** — *Concentrate the effect in dark / middle / bright tones*.
+  Each range uses its own GIMP exposure curve, so Midtones is a gamma-style adjustment while Shadows
+  and Highlights are affine.
+- **Exposure** (0–100, default 50) — *Strength of the dodge or burn transform.*
+
+Commits as **Dodge stroke** or **Burn stroke**.
+
+**Sponge** (`Shift+O`):
+
+- **Saturate / Desaturate** — *Increase HSL saturation* / *Decrease HSL saturation*.
+- **Rate** (0–100, default 50) — *Strength of the saturation change.*
+
+Commits as **Sponge stroke**.
+
+Both tools honor Size, Hardness, Opacity, Flow, Spacing, and Smoothing, both respect the current
+selection, and both force symmetry off for their strokes even if the Symmetry control was left on for
+the Brush. Because they run through the same one-stroke coverage ceiling as the Brush, overlapping
+dabs inside one drag do not compound.
+
+---
+
+## Liquify
+
+Liquify (`Shift+L`) warps the active raster layer. Tool hint: *"Drag to warp pixels; choose Push, Grow,
+Shrink, or Twirl and adjust size and strength."*
+
+- **Push** — *Shove pixels in the drag direction.*
+- **Grow** — *Bulge pixels outward from the brush center.*
+- **Shrink** — *Pinch pixels inward toward the brush center.*
+- **Twirl** — *Swirl pixels around the brush center.*
+- **Size** (10–512, default 120) — *Diameter of the liquify brush, in pixels.*
+- **Force** (1–100, default 50) — *How strongly each pass warps the pixels.*
+
+Liquify accumulates a displacement field on a coarse grid (capped at 512 on the long edge) that the
+GPU samples back at full resolution, so the cost does not grow with document size. It uses its own
+Size — the Brush's Size slider does not affect it — and it draws the brush ring with no inner falloff
+ring.
+
+The guide pill reads, for example, `Liquify · push · size 120 · force 50%`, and its tooltip states the
+rule that matters: **the whole drag is one undo step**. It commits as **Liquify**.
+
+---
+
+## Repairing a selected region instead of painting it
+
+Two commands under **Edit** repair a region defined by the current selection rather than by a stroke.
+Both need an unlocked raster layer and an active selection.
+
+**Edit ▸ Content-Aware Fill** synthesizes replacement content from surrounding texture (PatchMatch
+inpainting). Use it to remove an object: select it, run the command, and the hole is filled from
+nearby texture. Success toast: *Content-aware fill applied*. It commits as **Content-aware fill**.
+
+**Edit ▸ Smooth Fill (Poisson)** solves a smooth (harmonic) surface across the hole from its boundary
+values. Use it for gradients, skies, and other areas with no texture to reproduce. Success toast:
+*Smooth fill applied*. It commits as **Smooth fill**.
+
+Both run at a bounded working resolution and then upscale the result, so a very large selection is
+filled more coarsely than a small one. Both leave every pixel outside the selection untouched, and
+both preserve the layer's alpha.
+
+Their refusals are explicit:
+
+- *Select an unlocked raster layer to fill.*
+- *Make a selection to use Content-Aware Fill.* / *Make a selection to use Smooth Fill.*
+- *The selection does not overlap the active layer.*
+- *No selected pixels on the active layer.*
+- *Selection is too small for this fill.*
+- *This fill needs surrounding pixels to sample from.* (The selection covers the entire sampling
+  region — leave some surrounding image for the fill to read.)
+
+---
+
+## Painting into a mask
+
+With a layer mask selected as the edit target, Brush, Pencil, Eraser, Bucket Fill, and Gradient write
+the mask instead of the pixels.
+
+For Brush, Pencil, and Bucket Fill the mask is single-channel, so the foreground color contributes its
+**luminance**: white paints the mask in, black paints it out, mid grays give partial coverage. The
+Eraser removes mask coverage regardless of the foreground color. A Gradient placed on a mask is
+composited through the compositor's dedicated mask path rather than as color.
+
+Clone, Healing Brush, Dodge / Burn, Sponge, Blur / Sharpen, Smudge, and Liquify refuse while a mask
+edit target is active.
+
+To paint the **selection** rather than a mask, use Quick Mask (`Shift+Q`) — see *While Quick Mask is
+on* above, and the Selections chapter for the full workflow.
+
+---
+
+## Keyboard shortcuts
+
+| Action | Key |
+| --- | --- |
+| Smaller brush | `[` |
+| Larger brush | `]` |
+| Softer brush (hardness −5) | `Shift+[` |
+| Harder brush (hardness +5) | `Shift+]` |
+| Swap foreground / background colors | `X` |
+| Restore default colors | `D` |
+| Undo / Redo | `Cmd+Z` / `Shift+Cmd+Z` |
+| Toggle Quick Mask | `Shift+Q` |
+| Command palette | `Cmd+K` |
+
+`[` and `]` step by 1 px below 32 px, by 5 px from 32 to 95 px, and by 10 px at 96 px and above,
+clamped to 1–512 px. Note that the **Size** slider in the options bar only covers 1–256 px, so sizes
+above 256 are reachable by keyboard but the slider will sit at its maximum.
+
+`Shift+[` and `Shift+]` move hardness by 5 and clamp to 0–100.
+
+All of these are suppressed while focus is inside a text field.
+
+---
+
+## Seeing what a stroke did
+
+**History.** Every completed gesture is one row in the History panel with a plain label: *Brush
+stroke*, *Pencil stroke*, *Erase stroke*, *Dodge stroke*, *Burn stroke*, *Sponge stroke*, *Blur
+stroke*, *Sharpen stroke*, *Smudge stroke*, *Clone stamp*, *Healing brush*, *Bucket fill*,
+*Gradient fill*, *Liquify*, *Quick mask paint*, *Content-aware fill*, *Smooth fill*. History rows now
+carry composite thumbnails: **hovering a row, or moving keyboard focus to it, scrubs that past state
+onto the canvas without committing anything**, and moving away restores the current state. Clicking
+the row is what actually jumps there.
+
+A gesture that changed no pixels is not recorded at all — an eraser pass over transparent pixels, a
+bucket click that matched nothing, or a stroke released without moving all leave History untouched.
+
+**Pixel provenance.** **View ▸ Inspect Pixel Provenance…** then a click on the canvas explains every
+stage that produced that one pixel, per layer, with each stage's color value and its perceptual
+contribution (ΔE). Stroke work shows up in the layer's first row, **Source sample** — paint, erase,
+clone, heal, smudge, blur/sharpen, bucket, gradient, and liquify are all destructive writes into the
+layer's stored pixels, so the inspector reports the result, not the individual dabs. The rows after it
+are the non-destructive stages (adjustments, layer styles, mask, opacity, blend).
+
+**Annotations.** **View ▸ Add Annotation** pins a note to a document coordinate — useful for marking
+retouching still to do. Annotations are never rendered into pixels and never exported; **View ▸ Hide
+Annotations** takes them off screen without deleting them.
+
+---
+
+## What can go wrong
+
+**Nothing happens when I drag.** The active layer is not an unlocked raster layer, or a mask edit
+target is active for a tool that only writes pixels, or the pointer is outside the document. Read the
+tool tooltip or the Status Bar hint — it names the exact precondition, e.g. *"Select an unlocked
+raster layer to paint."*
+
+**"Quick mask is on: brush, pencil, and eraser paint the selection mask. Leave quick mask (Shift+Q) to
+use this tool."** A raster-writing tool was used while Quick Mask was active. The gesture is refused
+before anything is written. This toast is shown once per Quick Mask session and re-arms when you leave
+and re-enter.
+
+**"Alt-click the Clone tool to set a source point." / "Alt-click the Healing Brush to set a source
+point."** No source is set yet.
+
+**"Clone source is outside the document." / "Clone source is outside the active layer."** The source
+point resolves outside the buffer you are sampling. Set a new source inside the sampled area, or
+switch the sample source between **Layer** and **Merged**.
+
+**"Brush tip library is full. Delete a custom tip before importing another."** You are at the 24-tip
+limit.
+
+**"Could not save the brush tip. Local storage may be full or disabled."** The tip decoded fine but
+could not be persisted — browser storage is full, or site data is blocked. **"Could not delete the
+brush tip from local storage."** is the same problem on the way out.
+
+**"Choose a PNG image for the brush tip."** The file is not a PNG.
+
+**"Brush tip images must be 4096 × 4096 pixels or smaller."** The source image is too large. Downscale
+it before importing.
+
+**"Could not import that brush tip." / "Could not decode that brush tip." / "This browser could not
+decode the brush tip image."** The PNG could not be decoded on this device.
+
+**"This edit is too large to keep earlier undo history — only this step can be undone."** A single
+gesture retained more than the session's history budget allows, so earlier steps were released. The
+edit itself is intact. Very large documents, whole-layer gestures, and long liquify or smudge strokes
+are the usual causes.
+
+**"An older undo snapshot could not be fully released. Your latest edit is still saved."** Cleanup of
+an older history snapshot failed. The current edit is unaffected.
+
+**A stroke disappears mid-drag.** If the browser or OS issues a pointer cancel — a system gesture
+taking over, the tab losing the pointer — the in-progress stroke is rolled back to its pre-stroke
+state and nothing is written to History. Pressing Escape does not cancel a paint stroke; release the
+pointer and use **Undo** instead.
+
+**Content-Aware Fill leaves a soft or repeated patch.** Both region fills run at a bounded working
+resolution and upscale, so large selections come back softer than small ones. Fill in smaller pieces,
+or follow with a Clone or Healing Brush pass.
+
+**Blur / Sharpen ignores the Opac slider.** That is expected — coverage (Flow, Size, Hardness,
+Spacing) is what mixes the filtered result in.
+
+**My brush settings reset after a reload.** Tool options are session state and are not persisted.
+Custom brush tips *are* persisted, in this browser's local storage only.
+
+---
+
+## Boundaries
+
+- **No paint tool is Pro-only, hosted-only, or local-development-only.** Everything in this chapter is
+  in every build. Essentials only relocates the specialist tools into the **More tools** menu.
+- **No paint tool uploads anything.** Strokes, brush tips, and history stay on the device.
+- **Automation cannot paint.** Brushes and other arbitrary destructive actions are outside the agent
+  authority boundary; the agent surfaces cover inspection, properties, adjustments, transforms, and a
+  narrow set of checked operations, and any spatial request is routed to a human. See
+  `docs/CAPABILITY_MATRIX.md`.
+- **Custom brush tips are not portable.** They are excluded from `.gimpshop` projects, from exports,
+  and from portable project archives, and they do not follow you to another browser or device.
+- **The paint blend mode set is deliberately small.** Brush and Pencil offer Normal, Multiply, and
+  Screen. The full GIMP blend-mode set applies to *layers*, not to the paint tool.
+- **Some GIMP paint features are absent.** There is no airbrush mode, no anti-erase mode on the
+  Eraser (Anti-erase exists only as a *layer* blend mode), and no line-art bucket fill. The Gradient
+  offers the four shapes, three color modes, two blend spaces, reverse, and dither listed above —
+  there is no repeat, offset, or shapeburst control.

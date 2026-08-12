@@ -1,0 +1,742 @@
+# Non-destructive adjustments
+
+Every adjustment and filter in GIMPshop Web is a node in an editable graph, not a change written into
+pixels. This chapter explains that model, how to add and tune nodes, how to reorder and bypass them,
+where adjustment layers differ from layer effects, and exactly which actions do bake pixels.
+
+Nothing here is Pro-only. The Inspector is one of the four panels in the Essentials **Focus Dock**
+(Layers, Inspector, History, Color) and is also present in the Pro dock. The Image, Layer, and Filter
+menus and the command palette are identical in both workspaces.
+
+---
+
+## The model: an editable stack per layer
+
+Each layer owns an ordered list of **AdjustmentNode** entries (`src/model/AdjustmentNode.ts`). A node
+carries four things:
+
+| Field | Meaning |
+| --- | --- |
+| `type` | Which operation this is, from a closed set of 60 (`AdjustmentOpType`). |
+| `params` | The operation's parameter values. |
+| `enabled` | Whether the node participates in the render. |
+| `opacity` | Effect strength 0..1 — the per-node **Fade**. Defaults to 1. |
+
+When the compositor draws a layer it renders the layer source, then executes the **enabled** nodes in
+list order, then applies the layer mask, selection, opacity, transform, layer styles, and blend mode.
+Changing a parameter changes the node, and the frame is recomputed from the original source pixels.
+The source texture is never overwritten.
+
+Two consequences worth internalizing:
+
+- **Order is meaningful.** The node at the top of the Inspector list runs first and feeds the next
+  one. Moving a Gaussian Blur above or below a Levels node produces different results.
+- **You can always go back to zero.** Deleting every node returns the layer to its untouched pixels,
+  no matter how many parameter edits happened in between.
+
+### What actually bakes pixels
+
+Only a handful of actions turn live nodes into flat pixels, and each of them tells you so first:
+
+- **Layer > Merge Down** — the confirmation says, in its own words, *"This bakes … live effect(s) …
+  into pixels."* alongside any masks and layer styles being flattened.
+- **Image > Flatten Image** — same pattern: *"This captures the current composite from N visible
+  layers, including … live effect …, as pixels."*
+- **Layer > Stamp Visible** — writes the current composite into a new raster layer.
+- **Export / Save As** to PNG, JPEG, WebP, PSD, or OpenRaster — these write rendered pixels. The
+  nodes remain in the open document.
+
+Both Merge Down and Flatten Image end their confirmation with *"This can be undone from History."*
+
+The `.gimpshop` native project format is the only save path that keeps the nodes editable. See
+[Saving and interchange](#saving-and-interchange).
+
+### Not everything in the Image menu is a node
+
+The **Image** menu mixes two different kinds of command. The four **Auto** commands at the top and the
+Tone/Color operations at the bottom append editable nodes. Everything between them —
+**Adaptive Equalize (CLAHE)**, **Dehaze**, **Surface Blur**, **Pixel Sort**, **Quantize Colors**,
+**Dither (Floyd–Steinberg)**, **Superpixel Mosaic**, **Low Poly**, **Ink Sketch (XDoG)**,
+**Denoise (Non-Local Means)**, **Retinex (MSRCR)**, **Edge-Preserving Smooth (Anisotropic)**,
+**Stipple (Weighted Voronoi)**, **Painterly (Anisotropic Kuwahara)**, **CMYK Halftone**,
+**Canny Edges**, **Normal Map**, **Total Variation Denoise**, **Crosshatch Sketch**,
+**Median Filter**, **Pixel Art**, **Equalize**, and **Match Color to Layer Below** — writes pixels
+into the active unlocked raster layer. They are undoable from History, but they are not editable
+afterwards and they have no parameter panel.
+
+---
+
+## Where adjustments live: the Inspector
+
+Open the **Inspector** panel. Its main card is titled **Adjustments & Filters**, with a subtitle
+showing the active layer's name and kind (`Raster layer`, `Adjustment layer`, `Group layer`,
+`Text layer`, or the vector kind). The dock badge for the Inspector reads `Raster`, `Adjustment`,
+`Text`, or `Group` and its tooltip spells out the live count, for example *"Raster layer Background;
+3 live effects and 1 layer style"*.
+
+The card has four regions, top to bottom:
+
+1. **Header controls** — the stack bypass eye, the **Solo** button, and **Add**.
+2. **Solo help line** — *"Solo previews the selected effect without changing the document · tap again
+   or press Esc to restore"*.
+3. **Looks** — a collapsible disclosure of one-click preset stacks.
+4. **The stack** — one row per node, or the empty state.
+
+Selecting a row opens the **node editor** card below the stack, which holds the Reset button, the
+Adjustment/filter opacity control, and every parameter control for that operation.
+
+Under the stack the Inspector also offers collapsible **Position & transform**, **Histogram**, and
+(for raster layers) **Layer Styles** and **Source file** sections. Layer Styles are a separate stack
+with their own presets; they are not adjustment nodes.
+
+---
+
+## Two ways to apply an operation
+
+### As a layer effect
+
+The node is added to the active layer's own stack and travels with that layer — its transform, mask,
+opacity, and blend mode all apply after it. This is the right choice when the correction belongs to
+one layer's pixels.
+
+Allowed on any non-group layer: raster layers, text layers, and vector/shape layers (all of which are
+raster-family), and adjustment layers. On a group layer the Add popover's operation buttons are
+disabled and read *"Select a raster or adjustment layer to add {Operation} directly."*
+
+### As an adjustment layer
+
+The node is put on a new layer of its own, inserted above the active layer, named after the
+operation. It re-processes whatever is composited beneath it.
+
+- **Layer > New Adjustment Layer** offers **New Curves Adjustment Layer** and **New Levels
+  Adjustment Layer** directly.
+- Any of the 60 operations can become an adjustment layer from the Inspector's Add popover — press
+  the layer-stack icon at the right of a row (tooltip *"Add {Operation} as adjustment layer"*), or
+  press **Shift+Enter** with the row active.
+- If the active layer is a group, choosing an operation from the Add popover creates an adjustment
+  layer instead of failing.
+
+Adjustment layers always use **Normal** blending. The Layers panel blend-mode control is disabled for
+them, with the tooltip *"Adjustment layers use Normal blending. Use layer or effect opacity to
+control intensity."* Layer opacity scales the whole mix; per-node Fade scales one node inside it.
+
+An adjustment layer can hold more than one node — select it and keep adding.
+
+### Choosing the reach of an adjustment layer
+
+**Layer > Clipping & Scope** shows three mutually exclusive options when an adjustment layer is
+active:
+
+| Scope | Effect | Disabled when |
+| --- | --- | --- |
+| **Backdrop** | Processes the composited backdrop below it. This is the default. | It is already the current scope. |
+| **Parent Group** | Affects only content inside its parent group; it cannot leak below the group. | *"Move the adjustment into a group first"* |
+| **Clipping Base** | Affects only the sibling clipping run anchored below it. | *"Place the adjustment above a raster layer or group first"* |
+
+The current scope is checkmarked, and re-choosing it is disabled with the reason *"Current scope"*.
+The Layers panel row summarizes it too: an adjustment row reads `Adjustment · Parent group · 100% ·
+Normal` or `Adjustment · Clipping base · …`, and its accessible description ends with one of
+*"It affects the composited backdrop below it."*, *"It affects only content in its parent group."*, or
+*"It affects only the sibling clipping run anchored below it."*
+
+An adjustment layer can never be the *base* of a clipping run. It consumes an input rather than
+contributing its own alpha, so the run must terminate at a raster layer or a group.
+
+---
+
+## Adding an operation
+
+### From the Inspector
+
+Press **Add** in the Adjustments & Filters header. The popover opens with focus already in a search
+box labelled *Search filters and adjustments* (placeholder *"Search filters & adjustments…"*). A
+counter to its right shows visible-over-total, e.g. `12/60`, and an **×** clears the query
+(*Clear filter search*).
+
+Keyboard flow inside the popover:
+
+| Key | Action |
+| --- | --- |
+| Type | Filters by label, category, description, and hidden keywords. |
+| `ArrowDown` / `ArrowUp` | Move the active operation across all visible categories. |
+| `Enter` | Add the active operation to the current layer. |
+| `Shift+Enter` | Add the active operation as a new adjustment layer. |
+| `Esc` | Close the popover. |
+
+Each row shows the operation label and a one-line description. If nothing matches, the popover shows
+an empty state with a button that clears the search.
+
+When the stack is empty, the card shows **No adjustments or filters yet** with the body *"Start with a
+common tone correction, or use Add for the full filter library."* and three quick-start buttons:
+**Brightness-Contrast**, **Levels**, **Curves**.
+
+### From the menus
+
+Both menus are generated straight from the operation registry, so they always match the catalog.
+
+- **Image** menu, bottom section: the **Tone** and **Color** operations.
+- **Filter** menu: **Blur**, **Sharpen**, **Noise**, **Pixel**, **Stylize**, and **Distort**, with a
+  separator between each category group.
+
+Menu items add to the *active layer*. They are disabled when there is no active layer or the active
+layer is a group.
+
+### From the command palette
+
+Press **Cmd+K** (**Ctrl+K** on Windows/Linux). Every Image and Filter menu leaf is a palette command,
+grouped under `Image` and `Filter` respectively — search for the exact operation label
+(`Gaussian Blur`, `Selective Color`, `Polar Coordinates`). Look presets appear as
+`Apply {Name} Look` under the group **Look Presets**, and match on the preset name, its node count,
+and the types and categories of the nodes inside it. The palette's starter chip **Effects** seeds the
+query `effect preset`.
+
+### Where the new node lands
+
+A newly added node is appended to the **end** of the stack (it runs last) and becomes the selected
+node. The whole addition is a single history command labelled `Add {Operation}` — or
+`Add {Operation} adjustment layer`.
+
+---
+
+## The operation catalog
+
+There are **60** operations in eight categories. The counts and labels below come from the registry
+(`src/engine/ops/registry.ts`); `npm run stats` regenerates the totals.
+
+Ranges are the slider bounds; defaults are what a fresh node starts with. Operations marked with a
+seed spawn with a random seed so two instances do not look identical.
+
+### Tone (11)
+
+| Operation | Description shown in Add | Parameters |
+| --- | --- | --- |
+| Brightness-Contrast | Quickly rebalance overall lightness and punch with two familiar tone controls. | Brightness (−1..1, default 0); Contrast (−1..1, default 0) |
+| Levels | Set black, white, gamma, and output points against the image histogram. | TRC (Perceptual / Linear, default Perceptual); Levels (per-channel widget) |
+| Curves | Shape tonal response with editable points per value, RGB, or alpha channel. | TRC (Perceptual / Linear, default Perceptual); Curves (per-channel widget) |
+| Exposure | Adjust scene exposure in stops while keeping black-level control close at hand. | Black level (−0.25..0.95, default 0); Exposure (−8..8 stops, default 0) |
+| Threshold | Convert tones into hard black and white using low and high cutoff points. | Low (0..1, default 0.5); High (0..1, default 1) |
+| Invert | Invert colors in perceptual space for a classic photographic negative. | none |
+| Linear Invert | Invert colors in linear light for physically consistent value reversal. | none |
+| Desaturate | Remove color using GIMP-style luminance, luma, lightness, average, or value modes. | Mode (Luminance / Luma / Lightness / Average / Value, default Luminance) |
+| Posterize | Reduce tonal levels for banded graphic color and poster-style looks. | Levels (1..64, default 8) |
+| Solarize | Partially invert tones above a threshold for darkroom-style solarization. | Threshold (0..1, default 0.5) |
+| Clarity | Increase or soften local midtone contrast for texture and presence. | Amount (−1..1, default 0.3); Radius (1..100, default 40) |
+
+### Color (13)
+
+| Operation | Description shown in Add | Parameters |
+| --- | --- | --- |
+| Hue-Saturation | Tune hue, saturation, and lightness globally or by individual color range. | Hue ranges, Saturation ranges, Lightness ranges (7 bands each, −1..1, default 0); Overlap (0..1, default 0) |
+| Color Balance | Push shadows, midtones, and highlights along cyan-red, magenta-green, and yellow-blue axes. | Cyan / Red, Magenta / Green, Yellow / Blue (3 bands each, −1..1, default 0); Preserve luminosity (default on) |
+| Selective Color | Shift CMYK ink balance within individual color and tonal ranges, Photoshop-style. | Cyan, Magenta, Yellow, Black (9 ranges each, −1..1, default 0); Method (Relative / Absolute, default Relative) |
+| Vibrance | Boost muted colors while protecting already saturated areas. | Vibrance (−1..1, default 0); Saturation (−1..1, default 0) |
+| Color Temperature | Warm, cool, or tint the image for white-balance correction. | Temperature (−1..1, default 0); Tint (−1..1, default 0) |
+| Black & White | Build a monochrome mix from individual color-channel contributions. | Reds 0.4, Yellows 0.6, Greens 0.4, Cyans 0.6, Blues 0.2, Magentas 0.8 (each −2..3) |
+| Channel Mixer | Remap RGB channels into each output channel, with optional monochrome output. | Nine `Out ← In` weights (−2..2; identity by default); Monochrome (default off) |
+| Gradient Map | Map shadows and highlights through custom colors for duotone grading. | Shadow (#1b1b3a); Highlight (#f3d9a4); Mix (0..1, default 1) |
+| Tritone | Map shadows, midtones, and highlights through three ink colors for a tritone print look. | Shadows (#241a33); Midtones (#9c5f86); Highlights (#f4dbaa); Amount (0..1, default 1) |
+| Sepia | Apply a classic warm sepia monochrome tone with adjustable strength. | Amount (0..1, default 1) |
+| Photo Filter | Apply a color filter with density while optionally preserving luminosity. | Color (#ec8a00); Density (0..1, default 0.25); Preserve luminosity (default on) |
+| Color Fill | Overlay a solid color at adjustable opacity as a live fill effect. | Color (#3b82f6); Opacity (0..1, default 0.5) |
+| Split Toning | Tint shadows and highlights separately with balance and amount controls. | Shadows (#1f3a5f); Highlights (#f0c060); Balance (−1..1, default 0); Amount (0..1, default 0.4) |
+
+### Blur (5)
+
+| Operation | Description shown in Add | Parameters |
+| --- | --- | --- |
+| Gaussian Blur | Soften detail with a smooth Gaussian radius on X and Y axes. | Size X, Size Y (0..300, default 1.5) |
+| Box Blur | Apply a fast rectangular blur with independent horizontal and vertical radius. | Radius X, Radius Y (0..50, default 4) |
+| Motion Blur | Smear detail along an angle to suggest camera movement or speed. | Distance (0..100 px, default 20); Angle (−180..180°, default 0) |
+| Radial Blur | Blur around a center point with spin or zoom for rotation or dolly motion. | Mode (Spin / Zoom, default Spin); Amount (0..100, default 20); Center X, Center Y (0..1, default 0.5) |
+| Tilt-Shift | Blur outside a focus band for miniature and depth-of-field looks. | Blur (0..40, default 14); Focus center (0..1, default 0.5); Focus width (0.02..1, default 0.22); Orientation (Horizontal / Vertical) |
+
+### Sharpen (3)
+
+| Operation | Description shown in Add | Parameters |
+| --- | --- | --- |
+| Unsharp Mask | Sharpen edges with radius, amount, and threshold controls. | Radius (0..40, default 3); Amount (0..10, default 0.5); Threshold (0..1, default 0) |
+| Sharpen | Apply direct detail sharpening with radius, strength, and threshold. | Radius (0.24..4, default 0.75); Strength (0..3, default 0.6); Threshold (0..1, default 0) |
+| High Pass | Isolate high-frequency detail for sharpening and texture workflows. | Radius (1..50, default 10) |
+
+### Noise (4)
+
+| Operation | Description shown in Add | Parameters |
+| --- | --- | --- |
+| RGB Noise | Add channel-specific RGB noise with seed and distribution controls. | Red, Green, Blue (0..1, default 0.2); Alpha (0..1, default 0); Gaussian (on); Independent channels (on); Correlated (off); Linear light (on); Seed (0..10000) |
+| HSV Noise | Perturb hue, saturation, and value for colorful texture and variation. | Dulling (1..8, default 2); Hue (0..180, default 3); Saturation (0..1, default 0.04); Value (0..1, default 0.04); Seed (0..10000) |
+| Spread | Randomly displace each pixel within a radius to scatter and roughen detail. | Amount X, Amount Y (0..50 px, default 5); hidden seed |
+| Film Grain | Layer realistic grain with size, intensity, and monochrome controls. | Intensity (0..1, default 0.15); Size (0.5..5, default 1); Monochrome (on); hidden seed |
+
+### Pixel (1)
+
+| Operation | Description shown in Add | Parameters |
+| --- | --- | --- |
+| Pixelize | Block pixels into configurable mosaic cells with offset and aspect controls. | Size X, Size Y (1..96, default 16); Offset X, Offset Y (−96..96, default 0); Ratio X, Ratio Y (0.01..1, default 1) |
+
+### Stylize (14)
+
+| Operation | Description shown in Add | Parameters |
+| --- | --- | --- |
+| Vignette | Darken or lighten image edges with midpoint, roundness, and feather controls. | Amount (−1..1, default −0.5); Midpoint (0..1, default 0.5); Roundness (0..1, default 0.5); Feather (0.01..1, default 0.4) |
+| Emboss | Convert luminance into raised relief using azimuth, elevation, and depth. | Azimuth (0..360°, default 135); Elevation (0..90°, default 45); Depth (1..10, default 2) |
+| Edge Detect | Find high-contrast contours and turn them into an outline-style layer. | Strength (0.1..6, default 1.5) |
+| Glow | Bloom bright areas with soft radius, strength, and threshold controls. | Radius (1..50, default 8); Strength (0..2, default 0.7); Threshold (0..1, default 0.4) |
+| Halftone | Translate tones into angled print-style dots with adjustable dot size. | Dot size (2..30 px, default 8); Angle (0..180°, default 45) |
+| Oil Paint | Smooth pixels into painterly strokes with a controllable sampling radius. | Radius (1..6, default 4) |
+| Scanlines (CRT) | Add CRT-style horizontal lines with RGB shift and intensity controls. | Intensity (0..1, default 0.4); Line size (1..6 px, default 2); RGB shift (0..6 px, default 1.5) |
+| Comic | Flatten color levels and emphasize edges for a comic-book treatment. | Levels (2..8, default 4); Edge (0..4, default 2) |
+| Sketch | Turn luminance detail into a pencil-like drawn line treatment. | Strength (0.2..5, default 2) |
+| Dither | Reduce tones into patterned steps for retro ordered-dither output. | Levels (2..8, default 3) |
+| Lens Flare | Place a colored flare highlight with position, intensity, and size. | Position X (default 0.7); Position Y (default 0.3); Intensity (0..2, default 1); Size (0.2..2.5, default 1); Color (#fff0cc) |
+| Light Leak | Wash the frame with an angled analog color leak. | Angle (0..360°, default 45); Intensity (0..2, default 1); Coverage (0.1..1, default 0.5); Color (#ff7a3c) |
+| Clouds | Generate layered cloud texture between two colors with scale and detail. | Scale (1..40, default 8); Detail (1..8, default 6); Amount (0..1, default 1); Low Color (#10131c); High Color (#e8eefc); hidden seed |
+| Glitch | Break the image into digital blocks with RGB shift and displacement. | Amount (0..1, default 0.5); Block Size (2..80, default 24); RGB Shift (0..40, default 8); hidden seed |
+
+### Distort (9)
+
+| Operation | Description shown in Add | Parameters |
+| --- | --- | --- |
+| Twirl | Spin pixels around the center with controllable angle and radius. | Angle (−720..720°, default 180); Radius (0.05..1, default 0.6) |
+| Ripple | Wave pixels horizontally, vertically, or both with amplitude and wavelength. | Amplitude (0..50 px, default 10); Wavelength (4..200 px, default 40); Orientation (Horizontal / Vertical / Both) |
+| Waves | Ripple pixels outward in concentric rings from a center point. | Amplitude (0..50 px, default 10); Wavelength (4..200 px, default 40); Phase (0..1, default 0); Center X, Center Y (0..1, default 0.5) |
+| Pinch / Bulge | Pull pixels inward or push them outward for pinch and bulge distortion. | Amount (−1..1, default 0.5); Radius (0.05..1, default 0.6) |
+| Lens Distortion | Correct or add barrel and pincushion lens curvature with main, edge, and zoom controls. | Main, Edge, Zoom (−1..1, default 0) |
+| Lens Correction | Fix barrel or pincushion curvature, vignette fall-off, and colour fringing from a real lens profile. | Main, Edge, Zoom, X Shift, Y Shift, Brighten (−100..100, default 0); Red Fringe, Blue Fringe (−10..10, default 0) |
+| Polar Coordinates | Convert rectangular coordinates to polar space or unwrap polar imagery back. | Mode (Rectangular → Polar / Polar → Rectangular) |
+| Chromatic Aberration | Offset RGB channels for lens fringe, glitch, and dispersion looks. | Amount (0..30 px, default 6); Mode (Radial / Linear); Angle (−180..180°, default 0) |
+| Kaleidoscope | Mirror the image into repeated radial segments for symmetrical patterns. | Segments (3..24, default 6); Angle (−180..180°, default 0) |
+
+**Lens Distortion vs Lens Correction.** They are deliberately separate operations. Lens Distortion is
+the creative version with normalized −1..1 controls. Lens Correction is a faithful port of GEGL's
+`lens-distortion` (GIMP_ALGORITHMS.md §7.1/7.2): GEGL's own −100..100 ranges, a movable optical centre
+(X/Y Shift), vignette correction (Brighten), and per-channel chromatic-aberration correction.
+
+---
+
+## Editing parameters
+
+Select a node row to open its editor. The header repeats the operation label and category and offers
+a reset button (tooltip *"Reset to defaults"*, accessible name *"Reset {Operation} to defaults"*).
+
+### Control types
+
+| Control | Behaviour |
+| --- | --- |
+| Slider / angle | A slider, a numeric field, and a scrubby readout. |
+| Choice | A dropdown, e.g. TRC, Desaturate Mode, Radial Blur Mode. |
+| Checkbox | A labelled toggle, e.g. Preserve luminosity, Monochrome. |
+| Color | A colour swatch plus the uppercase hex value. |
+| Curve | The Curves editor (below). |
+| Levels | The Levels editor (below). |
+
+Every numeric readout is a scrubby control: drag left/right to change the value (hold **Shift** for
+×10 coarse steps, **Alt** for ×0.1 fine steps), double-click to reset that one parameter to its
+default, or focus it and use the arrow keys.
+
+Operations whose parameter is a set of bands render one slider per band with the band name:
+
+- **Hue-Saturation** — Master, Red, Yellow, Green, Cyan, Blue, Magenta.
+- **Color Balance** — Shadows, Midtones, Highlights.
+- **Selective Color** — Reds, Yellows, Greens, Cyans, Blues, Magentas, Whites, Neutrals, Blacks.
+
+If an operation has no parameters (Invert, Linear Invert), the editor reads *"This node has no
+editable parameters."*
+
+### The Curves editor
+
+A **Channel** dropdown selects Value, Red, Green, or Blue. Below it a 256×178 graph draws the curve
+over the layer histogram with a dashed identity diagonal.
+
+- **Double-click** anywhere on the graph to add a control point.
+- **Drag** a point to move it. The document updates live and commits when you release.
+- **Reset channel** restores the identity curve for the current channel only.
+- The readout on the right shows how many points the current channel has.
+
+The math matches GIMP 2.10/3.0 (GIMP_ALGORITHMS.md §2.1): each channel's control points are baked to
+a **256-sample LUT** using piecewise cubic Bézier with inner control points at thirds, and the shader
+does a linear interpolation lookup. Each colour channel is mapped through its own channel curve and
+**then** the value curve (`out = value(channel(in))`). Alpha uses only the alpha curve and never the
+value curve.
+
+Two honest limits: the model stores an alpha curve, but the Channel dropdown exposes only Value, Red,
+Green, and Blue — there is no UI to edit the alpha curve. And there is no delete-point control; to
+remove points, use **Reset channel** and re-place the ones you want.
+
+### The Levels editor
+
+A **Channel** dropdown selects Value, Red, Green, or Blue, over a histogram graph. Below it:
+
+- **Input** — a black/white pair of sliders (0..1), with the two values shown numerically.
+- **Gamma** — a scrubby slider, 0.1..10, default 1.
+- **Output** — the same black/white pair for the output range.
+- **Clamp input** and **Clamp output** checkboxes, both on by default.
+
+The gamma slider follows GIMP: the exponent applied is the **reciprocal** of the number you set, so
+gamma > 1 brightens midtones (GIMP_ALGORITHMS.md §2.2). As with Curves, the model has an alpha
+channel that the dropdown does not expose.
+
+### TRC: Perceptual vs Linear
+
+Levels and Curves each carry a **TRC** choice — **Perceptual** (default) or **Linear**. Perceptual
+operates on sRGB-encoded values, matching GIMP's default `R'G'B'A float` domain; Linear operates in
+linear light. The same control points produce visibly different midtones in the two domains.
+
+The same distinction is baked into two separate operations elsewhere: **Invert** is the perceptual
+(gamma) invert that GIMP's Colors ▸ Invert performs, and **Linear Invert** is `1 − linear`.
+
+### Effect opacity (Fade)
+
+Every node has its own strength control, shown as **Adjustment/filter opacity** with a percentage
+readout, a slider, and a numeric field. It mixes the node's *input* with the node's *output*, so 0%
+is a no-op and 100% is the operation at full strength. This is the Photoshop "Fade" idea applied
+per node, and it works for every operation in the catalog — any filter can be dialled back without
+touching its parameters.
+
+Dragging the slider stages preview values without pushing history; releasing commits a single
+`Change effect opacity` command. Parameter drags behave the same way and commit one
+`Change effect parameter` command.
+
+### Reset
+
+The node header's reset button returns **every parameter and the effect opacity** to the operation's
+defaults, as one undoable step labelled `Reset {Operation}`. If the node is already at defaults, it
+does nothing.
+
+---
+
+## Ordering, toggling, and bypassing
+
+Each row in the stack shows the operation label plus a meta line of `Category · N%`, with `· Disabled`
+appended when the node is off and `· Solo preview` appended while it is soloed.
+
+| Control | Tooltip / label | Effect |
+| --- | --- | --- |
+| Up arrow | *Move {Operation} up* | Moves the node one position earlier. Disabled on the first row. |
+| Down arrow | *Move {Operation} down* | Moves the node one position later. Disabled on the last row. |
+| Eye | *Disable {Operation} effect* / *Enable {Operation} effect* | Bypasses just this node, keeping its parameters. |
+| Copy | *Duplicate node* | Inserts a copy directly below, with the same parameters and seed. |
+| Trash | *Delete node* | Removes the node. |
+
+Rows are also **draggable**. Drag a row over another and a thin accent line shows whether the drop
+lands above or below that row. One drop is one `Reorder effect` history command.
+
+### Bypassing the whole stack
+
+The eye button in the Adjustments & Filters header toggles every node on the layer at once. Its
+tooltip counts what will change: *"Bypass all 3 effect nodes on Background"*, *"Enable all 3 effect
+nodes on Background"*, or, when some are already off, *"Enable 1 effect node on Background"*. With no
+nodes it is disabled and reads *"No effect nodes to bypass on Background"*. The commands are labelled
+`Bypass effect stack` and `Enable effect stack`.
+
+### Solo one node
+
+Select a node and press **Solo** in the header. Solo temporarily bypasses the layer's other enabled
+nodes so you can judge one in isolation. It does not bypass other layers, layer styles, masks,
+transforms, opacity, or blending, and it never enters history, dirty state, exports, or automation
+output.
+
+- A disabled node can still be auditioned — Solo enables it for the preview while its eye stays
+  visibly off, so the stored stack state remains honest.
+- Solo is latched: keep it on while tuning parameters and the isolated result rebases live.
+- Tap **Solo** again or press **Escape** to restore the full stack. Selecting another node or layer,
+  replacing the document, or starting a look audition also restores it.
+
+Solo refuses in three cases, each with its own message: *"Select an effect to preview it without the
+rest of this layer effect stack"*, *"{Operation} is already the only active effect on {Layer}"*, and,
+for a stack loaded from a damaged project, *"This loaded stack contains duplicate effect ids · repair
+the stack before using Solo preview"* or *"This loaded effect is not supported by the current editor
+and cannot be soloed"*.
+
+### Compare against no effects at all
+
+Press **Y**, use the split-view button in the canvas controls, or choose **View > Show Before/After
+Effects**. The left side is labelled **Before effects** and the right side **After**. Drag the
+divider, or focus it and use Arrow keys (1%), Shift+Arrow (10%), or Home/End. Hold **`\`** for a
+momentary full-canvas Before peek. Escape leaves comparison.
+
+"Before effects" is precise, not a claim about the imported original. Paint, fill, crop, liquify,
+text, masks, transforms, visibility, opacity, and blend modes are present on both sides. Only enabled
+effect stacks, adjustment layers, and layer styles are bypassed.
+
+---
+
+## Looks: preset stacks
+
+Expand the **Looks** disclosure inside the Adjustments & Filters card. It holds **24** built-in
+presets, each of which appends a configured stack of real, editable nodes:
+
+Vivid, Dramatic, Warm Sunset, Cool Cinematic, Vintage, Matte Fade, Portra Soft, B&W Film, Sepia,
+Dreamy Glow, Cross Process, Teal & Orange, Bleach Bypass, Clarity Pop, Pencil Sketch, Comic Book,
+Oil Painting, Lomo, Tilt-Shift Mini, Cinematic Flare, Retro Dither, Vintage Sepia, Cyanotype,
+Risograph.
+
+The help line above the chips reads *"Hover or focus to preview · click or press Enter to apply · Esc
+restores"*.
+
+- **Audition.** Hover a chip with a mouse or pen to preview after a short delay, or focus it from the
+  keyboard for an immediate preview. Move away, blur the button, or press **Escape** to restore the
+  exact pre-preview appearance. Touch does not hover, so a tap applies directly.
+- **Apply.** Click, **Enter**, or **Space** applies the exact previewed stack as one history command
+  labelled `Apply {Name}` — including stable procedural seeds, so grain and noise do not jump when the
+  preview becomes editable. One undo removes the whole look. A live region announces, for example,
+  *"Vivid applied. 3 editable adjustment nodes added as one undoable step."*
+- **Search.** The **Search looks…** box matches preset names, node counts (`3 nodes`), nested
+  operation types, and categories, so `Portra`, `grain`, `Stylize`, or `3 nodes` all narrow the row.
+  A counter shows visible-over-total.
+- **Save your own.** **+ Save look** captures the active layer's current stack. The button is
+  disabled with *"Add an effect before saving a reusable look preset"* when the stack is empty;
+  otherwise its tooltip counts what will be saved. The default name is `{Layer name} Look`.
+- **Delete.** Custom chips carry an **×**. Confirming shows *Delete Custom Look* with the body
+  *"Delete the custom look preset "{Name}"? This removes it from local storage."* and the button
+  **Delete Preset**.
+
+Custom looks are stored in this browser's local storage on this device. They are not part of the
+document and are not written into `.gimpshop` files.
+
+Look presets are also palette commands: search `Apply Portra Soft Look` or just `Portra`. A preset
+that contains no operation this build recognizes is disabled with the reason *"{Name} cannot be
+previewed or applied because it has no supported adjustment nodes"*.
+
+---
+
+## Automatic corrections
+
+The **Image** menu's four Auto commands read the active layer's histogram and append a *configured,
+still-editable* node rather than baking a correction:
+
+| Command | Node it appends |
+| --- | --- |
+| Auto Levels | A **Levels** node with per-channel input/gamma stretch. |
+| Auto Color | A **Levels** node with a neutralizing per-channel map. |
+| Auto Contrast | A **Levels** node with a value-channel stretch. |
+| Auto White Balance | A **Channel Mixer** node with corrected R/G/B gains. |
+
+Each is one history command named after the menu item. Open the resulting node and adjust it like any
+other. Because they need a layer histogram, they only do something when the active layer is a raster
+layer with sampled pixels — see [What can go wrong](#what-can-go-wrong).
+
+---
+
+## How adjustments interact with the rest of the document
+
+### Selections clip filters — live
+
+While a selection is active, the compositor mixes each layer's original and adjusted pixels by
+selection coverage, including feather and antialiasing. The clip is evaluated **on every frame from
+the current selection**, not captured when the node was added. Deselect and the same nodes apply to
+the whole layer again.
+
+This is a genuine difference from a bake-on-apply editor. If you want a permanently limited
+adjustment, use one of the durable mechanisms instead: a layer mask on a raster layer, an adjustment
+layer scoped to **Clipping Base** or **Parent Group**, or a merge that bakes the current result.
+
+### Masks
+
+For a **raster layer**, the effect stack runs first and the layer mask is applied to the result, so a
+mask does limit where that layer's own effects appear. Group layers behave the same way.
+
+For an **adjustment layer**, the renderer mixes the adjusted backdrop using only the layer's opacity
+and, in a clipping run, the base's alpha. A mask added to an adjustment layer is stored in the
+document but does not currently limit the adjustment. Use **Clipping Base** or **Parent Group** scope,
+or an active selection, to limit an adjustment layer's reach.
+
+### Group layers
+
+The Inspector and both menus refuse to add a node directly to a group layer. Group stacks that arrive
+from an imported project still render — the compositor applies a group's effects to the composed
+group result — and their rows still appear in the Inspector, where you can toggle, reorder, fade, and
+delete them.
+
+### The Inspector histogram
+
+The **Histogram** disclosure and the graphs inside the Curves and Levels editors show the active
+**raster** layer's tones **after** its effect stack has run, sampled at up to a 192 px long edge into
+256 bins. The strip can isolate a channel (RGB, R, G, B) and switch between **Lin** and **Log** scale
+(*"Log scale — reveals detail hidden under tall spikes"*). For an adjustment or group layer there is
+no layer histogram and the graph shows *No sample*.
+
+The Pro-only **Scopes** panel builds its waveform, parade, and vectorscope from the full document
+composite instead.
+
+### Pixel Provenance Inspector
+
+**View > Inspect Pixel Provenance…** arms a one-shot tool: a toast says *"Click the image to inspect
+its pixel provenance."*, and your click opens a report titled **Pixel Provenance Inspector** for that
+single pixel. It walks the pipeline that produced the final colour, one checkpoint per stage —
+`source`, `adjustment`, `style`, `mask`, `opacity`, `blend` — showing each stage's colour, the
+parameters in play, and its perceptual contribution as a ΔE76 distance from the previous checkpoint.
+Consecutive stages that move the colour less than ΔE 1 are collapsed so the visible contributors stand
+out, and the report names the largest single contributor.
+
+This is the fastest way to answer "which node actually did that?" on a deep stack. Two bounds: the
+inspection evaluates at most **64** checkpoints and reports how many were omitted, and spatial or
+warp-domain nodes are sampled from the native full-resolution render rather than an isolated point.
+
+### History
+
+Every action in this chapter is a single, named history command. Recognizable labels:
+
+`Add {Operation}` · `Add {Operation} adjustment layer` · `Apply {Look}` · `Auto Levels` ·
+`Auto Color` · `Auto Contrast` · `Auto White Balance` · `Toggle effect` · `Duplicate {Operation}` ·
+`Bypass effect stack` · `Enable effect stack` · `Delete effect` · `Reorder effect` ·
+`Change effect parameter` · `Change effect opacity` · `Reset {Operation}`
+
+History rows carry composite thumbnails. Hovering a row — or moving keyboard focus to it — scrubs that
+past state onto the canvas without committing anything; leaving the row restores the current state.
+Clicking jumps. This makes it practical to find the exact parameter drag you want to return to before
+you commit to undoing anything.
+
+### Canvas annotations
+
+Notes pinned to document coordinates (**View > Add Annotation**) are a separate non-destructive
+surface: they live in document space and are never composited into pixels — the renderer has no
+knowledge of them, so they cannot appear in an export.
+
+---
+
+## Performance notes
+
+Each operation is classified by how far it reaches, and the incremental-compositing planner uses that
+to avoid full recomposites (`src/engine/ops/opSpatialClass.ts`, ADR 0016):
+
+- **Pointwise** — reads only its own texel. Every tone and colour operation, plus position-dependent
+  but texel-local ones: Vignette, Halftone, Film Grain, Dither, Lens Flare, Light Leak, Clouds, RGB
+  Noise, HSV Noise.
+- **Spatial** — a bounded neighbourhood, with the reach derived from the node's own parameters:
+  Gaussian Blur, Box Blur, Motion Blur, Unsharp Mask, Sharpen, High Pass, Clarity, Glow, Tilt-Shift,
+  Emboss, Edge Detect, Comic, Sketch, Oil Paint, Spread, Pixelize, Ripple, Waves, Chromatic
+  Aberration, Scanlines.
+- **Unbounded** — warp-domain or image-proportional, which forces a full recomposite: Radial Blur,
+  Twirl, Pinch / Bulge, Lens Distortion, Lens Correction, Polar Coordinates, Kaleidoscope, Glitch.
+
+Practical implications: a big-radius blur or any unbounded node on a large layer costs more per edit
+than a Curves node; the effected-layer cache is capped at **256 MiB** of retained GPU memory, so very
+large documents with many effected layers will re-render rather than stay cached; and
+float intermediates (`EXT_color_buffer_float`) fall back to RGBA8 when the device lacks them, which
+can show banding on aggressive tone moves.
+
+---
+
+## Saving and interchange
+
+| Format | Adjustment nodes |
+| --- | --- |
+| `.gimpshop` (Save Project) | Preserved, editable, with parameters, enabled state, and per-node opacity. |
+| `.gimpshoproj` portable project | Transfers snapshot documents, which are themselves `.gimpshop` archives. Unreadable or remote-only documents can be skipped. |
+| PSD export | **Not** preserved. The export records the warning *"Non-destructive editor effects are not written as Photoshop adjustments."* |
+| OpenRaster export | **Not** preserved. Warning: *"Layer "{Name}" has N non-destructive effect(s) that OpenRaster baseline cannot preserve as editable effects."* |
+| PNG / JPEG / WebP export | Rendered pixels only. |
+
+On PSD **import**, the reverse warning applies: *"Photoshop layer effects are not reconstructed and
+may differ from the PSD composite preview."* Full Photoshop compatibility is explicitly not promised
+(`docs/CAPABILITY_MATRIX.md`).
+
+When loading a `.gimpshop` project, a malformed node is skipped rather than aborting the whole load —
+losing one adjustment is preferable to losing the document. A node whose `type` this build does not
+recognize is kept in the stack but cannot be soloed and has no parameter editor.
+
+---
+
+## Automation boundary
+
+Adjustment nodes are one of the few things a local Agent Run may touch, and the boundary is narrow.
+
+- Agent Run is **local-development only**. It requires `GIMPSHOP_LOCAL_AI=1`, `GIMPSHOP_AGENT_RUNS=1`,
+  and the Vite `serve` surface. Static and hosted builds omit it entirely.
+- The effect vocabulary exposed to a provider is **derived from this same registry** and deliberately
+  narrowed: operations with hidden procedural seeds (RGB Noise, HSV Noise, Spread, Film Grain, Clouds,
+  Glitch) and **Curves** are excluded. The recorded rationale for Curves is that *"Curve-map params
+  are not scalar, so the op is outside the agent effect vocabulary."* Levels is admitted, with every
+  channel field range-checked.
+- Every agent mutation still gets a checkpoint, an exact local preview, and human review; the run's
+  mutation budget is unchanged by anything in this chapter. See `docs/CAPABILITY_MATRIX.md` for the
+  authoritative statement of what Agent Run may and may not do, and for the current admitted-operation
+  count.
+
+Opening **Agent Run** is its own full-height workspace with **Ask**, **Watch**, and **Decide** regions
+plus a Ledger drawer. It no longer lives in the right-dock Automation accordion, and opening it no
+longer switches the workspace to Pro.
+
+---
+
+## What can go wrong
+
+**"Unable to initialize WebGL2."** The compositor could not start, so no effects render. GIMPshop Web
+requires WebGL2; there is no CPU fallback for the effect pipeline.
+
+**"WebGL context was lost. Waiting for the browser to restore it…"** The GPU dropped the context. The
+app then reports *"WebGL context restored. Validating the last exact raw GPU checkpoint…"* If exact
+recovery is not possible you get a longer message ending *"Reload the page to use per-tab crash
+recovery; recovered tabs use 8-bit pixels and start with empty undo history."* Your node graph is
+document state and survives; the pixel precision and undo stack may not.
+
+**An Auto command appears to do nothing.** Auto Levels, Auto Color, Auto Contrast, and Auto White
+Balance need a layer histogram. The menu enables them for any non-group layer, but the histogram is
+only sampled for raster layers with pixels — on an adjustment layer, or a layer with no samples, the
+command exits without adding a node or a history entry. Select the raster layer you want to correct
+first, or add the Levels node manually.
+
+**Add is disabled on a group layer.** The operation buttons read *"Select a raster or adjustment layer
+to add {Operation} directly."* Use the adjacent layer-stack button (or Shift+Enter) to create an
+adjustment layer above the group instead.
+
+**A mask on an adjustment layer has no visible effect.** This is the documented limit above: the
+renderer applies layer masks to raster and group layers, not to the adjustment-mix path. Use
+Clipping Base scope, Parent Group scope, or a selection.
+
+**Your adjustment suddenly covers the whole layer.** Selection clipping is live. Deselecting
+(**Cmd+D**) removes the restriction from every effect on every layer at once.
+
+**"This node has no editable parameters."** Expected for Invert and Linear Invert. Use the node's
+effect opacity to fade them.
+
+**Solo is greyed out.** The button explains why: no node selected, the node is already the only active
+one, duplicate effect ids in a loaded stack, or an unsupported effect type.
+
+**A look preset chip is greyed out.** Either the active layer is a group (*"Select a raster or
+adjustment layer to apply {Name}"*) or the preset's nodes are all unrecognized by this build.
+
+**Pixel provenance is unavailable.** The inspector reports *"The renderer is unavailable, so this
+pixel cannot be inspected."* if the compositor is not running, and *"Pixel inspection could not
+complete."* if the inspection itself fails. On a very deep document the report will also say how many
+of the 64 checkpoints were omitted.
+
+**A merge quietly flattened your work.** It did not do it quietly — the confirmation named the exact
+counts before you agreed. Undo from History; the merge is a single reversible command.
+
+---
+
+## Quick reference
+
+| Action | Where |
+| --- | --- |
+| Add an operation to the active layer | Inspector **Add**, or the **Image** / **Filter** menus, or Cmd+K |
+| Add the same operation as an adjustment layer | The layer-stack button in the Add popover, or **Shift+Enter** |
+| New Curves / Levels adjustment layer | **Layer > New Adjustment Layer** |
+| Change an adjustment layer's reach | **Layer > Clipping & Scope** → Backdrop / Parent Group / Clipping Base |
+| Fade one node | Node editor → **Adjustment/filter opacity** |
+| Reset one node | Node editor header → reset button |
+| Bypass one node | The eye on its row |
+| Bypass every node on the layer | The eye in the Adjustments & Filters header |
+| Reorder | Row up/down arrows, or drag the row |
+| Isolate one node | **Solo** in the header; **Esc** restores |
+| Compare with all effects off | **Y**, or hold **`\`** to peek |
+| One-click looks | Inspector → **Looks**, or Cmd+K → `Apply {Name} Look` |
+| Save the current stack as a look | Inspector → Looks → **+ Save look** |
+| Histogram-driven corrections | **Image > Auto Levels / Auto Color / Auto Contrast / Auto White Balance** |
+| Explain one pixel | **View > Inspect Pixel Provenance…** |
+| Undo / Redo | **Cmd+Z** / **Shift+Cmd+Z** |
+| Command palette | **Cmd+K** (**Ctrl+K** on Windows/Linux) |
+
+---
+
+## See also
+
+- `GIMP_ALGORITHMS.md` — the authoritative formulas behind Curves (§2.1), Levels (§2.2),
+  Brightness-Contrast (§2.3), Exposure (§2.4), Threshold (§2.5), Invert (§2.6), Desaturate (§2.7),
+  Posterize (§2.8), Hue-Saturation and Color Balance (§3), the spatial filters (§4), and Lens
+  Correction (§7).
+- `docs/CAPABILITY_MATRIX.md` — the authoritative boundary for automation, hosted-only features, and
+  what is not promised.
+- `docs/ARCHITECTURE.md` — the compositor frame, transient-preview revisions, and the clipping/scope
+  invariants.

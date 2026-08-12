@@ -1,0 +1,671 @@
+# Layers, groups, and masks
+
+This chapter covers the layer stack: what the layer types are, how to read a row in the Layers
+panel, how selection works, and how opacity, blend modes, clipping, groups, masks, and layer styles
+combine into the final image. It is the reference to keep open while you build a stack.
+
+Everything here is available in both the **Essentials** and **Pro** workspaces. Layers is the
+default tab of the Essentials **Focus Dock**, and a full dock panel in Pro. Nothing in this chapter
+is Pro-only, hosted-only, or gated behind a developer flag.
+
+## Where the layer stack lives
+
+The **Layers** panel holds the whole stack. In Pro it is a dock panel titled **Layers**; in
+Essentials it is one of four Focus Dock tabs (**Layers**, **Inspector**, **History**, **Color**) and
+is the tab selected by default. Either way the panel is the same component with the same controls.
+
+The dock tab carries a badge with the total layer count. Its tooltip reads, for example,
+"12 layers in the document; 9 visible layers, 3 hidden layers". With no document open the badge
+reads `0` and the tooltip reads "No document open".
+
+To reach the panel from the keyboard or the menus:
+
+- **Window ▸ Open Layers Panel** (Essentials) or **Window ▸ Open Layers Panel in Pro Workspace**.
+- **Window ▸ Focus Layers Panel**. If it is already focused the item is disabled with the reason
+  "Layers is already focused".
+- Command palette (**Cmd/Ctrl+K**): search `layers panel`.
+
+Layers composite bottom to top. The panel draws the stack top-down, so the row at the top of the
+list is the layer painted last.
+
+## The five layer types
+
+| Type | What it holds | Notes |
+| --- | --- | --- |
+| Raster | Pixels | The only type you can paint on, clone into, liquify, or transform with the raster tools |
+| Group | Other layers | A container; defaults to **Pass-through** compositing |
+| Adjustment | A non-destructive effect stack applied to what is beneath | Fixed **Normal** blending; has a *scope* |
+| Text | Editable type metadata plus its rendered pixels | Internally a raster layer carrying a text sidecar |
+| Vector (shape / path) | Live Bézier geometry plus its rasterized pixels | Internally a raster layer carrying a vector sidecar |
+
+Text and vector layers are raster layers with an extra sidecar, which is why they accept raster
+operations (transform, mask, style). **Rasterize text** and **Rasterize vector layer** keep the
+rendered pixels and stop treating the layer as editable type or geometry; both remain undoable from
+History.
+
+Layer geometry is non-destructive: a raster layer keeps a canonical `sourceSize` (its true pixel
+dimensions) separately from the displayed `size`, so scaling a layer on the canvas does not resample
+its stored pixels. A four-corner perspective quad, when present, supersedes offset/rotation/size for
+rendering; clearing it restores the previous affine transform.
+
+## Reading a layer row
+
+Each row is a five-cell grid:
+
+1. **Eye** — visibility toggle. Its tooltip reads `Hide <name> (Option-click: show only this layer)`.
+2. **Thumbnail** — a thumbnail of the layer's own pixels, and the button that makes those pixels the
+   edit target. Group rows show a folder icon; adjustment layers, which have no pixels of their own,
+   show a placeholder icon. When it is the active target the border turns accent-coloured and the
+   tooltip reads "Layer pixels selected: <name>". Thumbnails refresh when an edit commits, not
+   during a live slider or scrub drag.
+3. **Name** — click to select, double-click (or press **F2** with the name focused) to rename.
+   A pencil button beside it starts the same rename. Under the name is a metadata line.
+4. **Mask thumbnail** — present only when the layer has a mask. Click to edit the mask; **Shift-click**
+   to enable or disable it. A disabled mask draws with a danger-coloured border at reduced opacity.
+5. **Lock indicator** — a padlock glyph, shown only when the layer is locked.
+
+A colour label, if set, paints a vertical bar down the left edge of the row. Indentation shows
+nesting depth; a clipped layer is indented a further 8 px and shows a corner-arrow glyph whose
+tooltip reads "Clipped to <base layer name>". Group rows add a chevron that collapses or expands
+the group.
+
+### The metadata line
+
+The small grey line under the layer name summarises the state that matters when scanning a stack.
+For a non-group layer it lists opacity percentage, blend-mode label, then any of: `Clipped`,
+`Mask` or `Mask off`, `N fx` or `fx off`, `N styles` or `styles off`, and the colour-label name.
+Adjustment layers are prefixed `Adjustment` and, when scoped, `Parent group` or `Clipping base`.
+
+Group rows read `Group · N children`, then opacity if it is not 100%, then either the blend-mode
+label or the word `Isolated`.
+
+Hovering the metadata line gives the long explanation. Examples, verbatim:
+
+- "Pass-through group: child blend modes see the layers below the group."
+- "Pass-through group is isolated by opacity below 100% and an enabled mask. Reset those modifiers
+  to let child blend modes see the backdrop."
+- "Clipped group: children render as an isolated stack, then the result is limited to the
+  clipping-base alpha."
+- "Adjustment layer: … It affects only the sibling clipping run anchored below it."
+
+## Active layer versus layer selection
+
+The panel keeps a real multi-selection alongside a single *active* layer. The active row carries the
+stronger accent marker and an inset accent bar; other selected rows carry a lighter tint.
+
+| Gesture | Result |
+| --- | --- |
+| Click a row | Selects only that row and makes it active |
+| **Shift**-click | Selects the visible range from the stable anchor to the clicked row |
+| **Cmd**-click (macOS) / **Ctrl**-click | Adds or removes one row from the selection |
+| **Shift + Cmd/Ctrl**-click | Adds the range to the existing selection |
+| **Arrow Up / Down** with a row focused | Moves the active layer up or down the visible list |
+| **Shift + Arrow Up / Down** | Extends or contracts the range from the anchor |
+| **Cmd/Ctrl + Space** | Toggles the focused row in or out of the selection |
+
+The active row always remains inside the selection. Removing the active row from a multi-selection
+promotes the nearest remaining row instead of leaving nothing active. If a filter or a collapsed
+group hides the active row, one visible row still holds the keyboard tab stop without changing which
+layer is active.
+
+The header strip above the list reads either the active layer's name, or
+`3 layers selected · Sky active` when more than one row is selected. Row and context-menu actions
+rename themselves when they will act on a batch — for example **Duplicate 3 Selected Layers** and
+**Hide 3 selected layers**.
+
+Which commands are set-aware and which are single-target is documented in the multi-selection table
+in `docs/USER_GUIDE.md`; the short version is that visibility, lock, opacity, blend mode, delete,
+duplicate, group, and drag-reorder act on the whole selection, while rename, merge down, ungroup,
+move up/down/top/bottom, clipping, masks, styles, transform, and label act on one layer.
+
+## Creating layers
+
+From the panel footer (left group of buttons):
+
+- **Add raster layer** (plus icon) — adds an empty raster layer immediately.
+- **Add pass-through layer group** (folder-plus icon).
+- **Add layer mask** (dashed-square icon) — opens a small menu, covered under *Layer masks* below.
+- **Duplicate layer** (copy icon).
+- **Delete layer** (trash icon) — always asks for confirmation.
+
+From the **Layer** menu, with more options:
+
+- **Layer ▸ New Layer…** (**Shift+Cmd/Ctrl+N**) opens a dialog with a **Name** field and a **Fill**
+  choice of Transparent, White, Foreground, or Background. A summary line previews the result, for
+  example `Automatic name · Raster layer · 1600 x 1000 px · Transparent pixels`.
+- **Layer ▸ New Group…** opens a dialog with a **Name** field; the name is required. Its summary
+  reads `… · Group layer · Empty stack container · Pass-through default · 1600 x 1000 px`.
+- **Layer ▸ Add Text Layer…**
+- **Layer ▸ New Adjustment Layer ▸ New Curves Adjustment Layer** or **New Levels Adjustment Layer**.
+  Those two are the adjustment-layer kinds the menu creates.
+- **Layer ▸ Duplicate Layer…** (**Cmd/Ctrl+J**) opens a naming dialog; **Duplicate Selected Layers**
+  duplicates a whole selection in one step and is disabled with the reason "Select multiple layers
+  before duplicating the selection" when only one row is selected.
+
+When the layer list is empty the panel shows **No layers yet** — "Add a raster layer or group to
+start building the stack." — with **Add layer** and **Add group** buttons. With no document open it
+shows **No document** — "Create or open a document to build a layer stack."
+
+You can also drop a file straight onto the layer list. While an OS file drag is over it, the list
+shows a dashed overlay reading **Drop to place as a new layer** (or **Drop to open image** when no
+document is open).
+
+## Reordering and nesting
+
+**Drag a row** to move it. A one-pixel accent line shows where it will land:
+
+- Line at the top or bottom edge — the layer drops above or below that row, as a sibling.
+- A thicker line across the middle of a **group** row — the layer drops *inside* that group. The
+  drop only registers as "inside" when the pointer is more than 52 px from the row's left edge and
+  within the middle band of the row height.
+
+Dragging a selected row moves the whole normalized selection as one ordered block; dragging an
+unselected row first makes it the only selection. A group can never be dropped into itself or into
+one of its own descendants — the move is simply refused.
+
+**Drag is disabled while a search or label filter is active.** Rows then show the title
+"Clear filters to reorder layers". Clear the filters first.
+
+The footer's right-hand button group moves the active layer only, and only within its own parent's
+list of siblings:
+
+- **Move layer to bottom** / **Move layer down** / **Move layer up** / **Move layer to top**.
+- The same actions are **Layer ▸ Move Layer Up**, **Move Layer Down**, and
+  **Layer ▸ Move to Boundary ▸ Move Layer to Top / Move Layer to Bottom**.
+
+To move a layer out of a group, drag it; the boundary buttons will not carry it across parents.
+
+## Groups
+
+**Group Layer** wraps the active layer in a new group; **Group Selected Layers**
+(**Cmd/Ctrl+G**) wraps the whole selection. Both are under **Layer ▸ Groups**, and **Group layer** /
+**Group 3 Selected Layers** appear in the layer-row context menu. The new group is created at the
+active root's parent, so a noncontiguous or mixed-parent selection deliberately moves together.
+
+**Ungroup Layer** removes the group and re-parents its children to the group's own parent. It is
+disabled for anything that is not a group ("Select a group layer first").
+
+**Layer ▸ Groups ▸ Collapse All Groups** and **Expand All Groups** fold or reveal every group
+without touching visibility or compositing. They are disabled with an explicit reason when there
+are no groups ("Add a group first") or when nothing would change ("All groups are already
+collapsed").
+
+### Pass-through versus isolated
+
+A new group's blend mode is **Pass-through**. In pass-through mode the group is a purely
+organisational container: its children blend against the layers *below the group*, exactly as they
+would if the group were not there.
+
+Set the group's blend mode to **Normal** — or any other mode — to make it render as its own isolated
+stack, which is then composited into the document as a unit. Quick switches:
+
+- **Layer ▸ Groups ▸ Set Group Pass-through** and **Set Group Normal**.
+- **Set group Pass-through** and **Set group Normal** under **Groups** in a group row's context
+  menu. They disable themselves when the group already uses that mode ("Group already uses
+  Pass-through") and when the row is not a group ("Select a group layer first").
+- Command palette: search `passthrough group` or `isolated group mode`.
+
+A pass-through group is **automatically isolated** when it carries an aggregate modifier that cannot
+be applied to pass-through output. The five modifiers are: opacity below 100%, an enabled mask, enabled
+effects, enabled layer styles, and a group transform (non-zero rotation or offset). When that
+happens the row metadata reads `Isolated` and the tooltip names the exact modifier(s) and tells you
+to reset them to let child blend modes see the backdrop. A clipped group is also isolated.
+
+Groups can nest. Parentage is repaired on load and after every structural change: a dangling,
+non-group, self-referencing, or cyclic parent is reset so the layer re-roots at the top level.
+
+## Clipping masks
+
+A clipping mask limits a layer to the alpha of the nearest *unclipped* sibling below it in the same
+parent. That sibling is the **clipping base**; a run of consecutive clipped layers all share one
+base.
+
+To clip the active layer, use the **Clip** button in the panel's header strip (a corner-arrow icon
+labelled `Clip`, or `Unclip` when it is already clipped). Its tooltip is one of:
+
+- "Clip <name> to the nearest raster or group below"
+- "Release <name> from its clipping base"
+- "Move this layer above a raster or group in the same parent first" — shown when there is nothing
+  eligible below, and the button is disabled.
+
+The same toggle is **Layer ▸ Clipping & Scope ▸ Create Clipping Mask / Release Clipping Mask**, and
+**Clipping & Scope** in a row's context menu.
+
+Rules worth knowing:
+
+- An **adjustment layer cannot be a clipping base**, because it consumes an input rather than
+  contributing its own alpha. The disabled reason reads "Needs a raster or group below".
+- Clipping metadata is canonicalized after every layer-tree change. A clip flag with no valid base
+  below it is dropped rather than left dangling.
+- Structural actions preserve only the explicitly selected members of a clipping run as one ordered
+  block; they never drag an unselected dependent along.
+
+## Adjustment layers and scope
+
+An adjustment layer applies its non-destructive effect stack to what is beneath it. It always uses
+**Normal** blending — the blend-mode control is disabled for it, with the tooltip "Adjustment layers
+use Normal blending. Use layer or effect opacity to control intensity." Use layer opacity or the
+individual effect parameters to control strength.
+
+What an adjustment layer *reaches* is its **scope**. When an adjustment layer is active, the panel's
+header strip replaces the Clip button with a scope menu offering:
+
+| Option | Meaning |
+| --- | --- |
+| **Backdrop below** | Affects the composited backdrop below it (the default) |
+| **Parent group only** | Affects only content inside its parent group; offered only when its parent is a group |
+| **Clipping base** | Affects only the sibling clipping run anchored below it; offered only when a valid base exists |
+
+The same three are **Layer ▸ Clipping & Scope ▸ Backdrop / Parent Group / Clipping Base**, and
+appear as `Scope: Backdrop`, `Scope: Parent Group`, `Scope: Clipping Base` in the row context menu
+with a ✓ on the current one. The unavailable ones carry their reason: "Move into a group first",
+"Needs a raster or group below", or "Current scope".
+
+Scope and clipping cannot disagree. Setting an adjustment layer to clip forces its scope to
+`clipping-base`, and a scope of `group` is dropped if the layer is not actually inside a group.
+
+## Opacity
+
+The opacity control sits at the top right of the panel: a slider plus a scrubbable numeric field
+showing a percentage. Drag either; the canvas previews continuously and the change commits as one
+**Change layer opacity** history step when you release.
+
+- **Digit keys 1–9 set 10%–90%, and 0 sets 100%** on the current layer selection. This matches the
+  Photoshop and GIMP shortcut.
+- With several layers selected the readout shows **Mixed** until you edit it; the edit then applies
+  one value to every explicitly selected layer, including selected children and clipping
+  dependents, in a single history step.
+- With no layer selected the field reads `--` and the control is disabled with the tooltip "Select a
+  layer to edit opacity".
+
+## Blend modes
+
+The blend-mode menu is at the top left of the panel. It is grouped, and the groups are:
+
+**Normal** · **Darken** · **Lighten** · **Contrast** · **Inversion** · **Component** · **LCh** ·
+**Group**, followed by the legacy family as **Legacy Normal**, **Legacy Darken**, **Legacy
+Lighten**, **Legacy Contrast**, **Legacy Inversion**, and **Legacy Component**.
+
+There are 40 default modes and 21 legacy modes.
+
+| Group | Modes |
+| --- | --- |
+| Normal | Normal, Dissolve, Color Erase, Erase, Merge, Split, Anti-erase |
+| Darken | Multiply, Burn, Linear Burn, Darken, Luma Darken |
+| Lighten | Screen, Dodge, Addition, Lighten, Luma Lighten |
+| Contrast | Overlay, Soft Light, Hard Light, Vivid Light, Linear Light, Pin Light, Hard Mix |
+| Inversion | Difference, Exclusion, Subtract, Grain Extract, Grain Merge, Divide |
+| Component | Hue, Saturation, Color, Luminosity / Value, Luminance |
+| LCh | LCh Hue, LCh Chroma, LCh Color, LCh Lightness |
+| Group | Pass-through (offered only for group layers) |
+
+**Erase, Merge, Split, and Anti-erase are structural modes**: they act on alpha rather than colour,
+and the compositor intercepts them before any blend-space mixing. **Color Erase** is GIMP's
+subtractive colour-removal mode and likewise bypasses the ordinary mixing path. None of these four
+has a legacy twin.
+
+### Default versus Legacy
+
+The difference is the space the math runs in, not the formula. Default modes blend in linear light
+(or in perceptual sRGB, or in CIE Lab for the LCh group) as GIMP 2.10+ specifies; every Legacy mode
+is forced into perceptual sRGB for both blending and compositing, with the old clamping. One
+deliberate exception is preserved for file fidelity: **Legacy Overlay reproduces GIMP's legacy
+Overlay-equals-Soft-Light bug.** The legacy set has no LCh, Luminance, Linear Burn, Vivid/Linear/Pin
+Light, Hard Mix, or Luma Darken/Lighten equivalents, matching GIMP.
+
+### Previewing a mode on the canvas
+
+With exactly one raster or group layer selected, open the blend-mode menu and hover a mode, or move
+through the list with **Arrow Up / Down**: the canvas shows that mode applied, live. The menu footer
+names the mode being previewed while the trigger, the checkmark, the row metadata, history, save
+state, and project data all continue to show the *applied* mode.
+
+- **Enter**, **Space**, or a click applies it as one undoable **Change blend mode** command.
+- **Escape** or dismissing the menu restores the applied result without creating history or marking
+  the document dirty.
+
+Preview is unavailable for a multi-selection, because the canvas preview seam can truthfully show
+only one layer at a time. Applying a mode to several layers still works and is still one exact,
+undoable command — but it is all-or-nothing: if any selected layer is an adjustment layer the
+control is disabled with the tooltip "Remove adjustment layers from the selection before changing
+blend mode", and **Pass-through** is offered only when every selected layer is a group. A selection
+whose layers disagree shows **Mixed** in the trigger until you choose a mode.
+
+## Layer masks
+
+A layer mask is a grayscale channel that controls the layer's coverage without destroying pixels.
+Any layer that does not already have one can get a mask — raster, group, adjustment, text, or vector.
+
+### Adding a mask
+
+The panel footer's dashed-square button opens a menu with three entries:
+
+- **Add white mask** — fully reveals the layer.
+- **Add black mask** — fully hides it.
+- **Mask from selection** — builds the mask from the current selection. Disabled with the reason
+  "Make a selection first" when there is no selection.
+
+All three are disabled with "Active layer already has a mask" once one exists, and with "Select a
+layer first" when nothing is active. The same actions are **Layer ▸ Masks ▸ Add White Layer Mask /
+Add Black Layer Mask / Add Mask from Selection**, and **Add white mask / Add black mask / Mask from
+selection** under **Masks** in a row's context menu.
+
+Adding a mask switches the edit target to the mask automatically.
+
+### Editing a mask
+
+The mask thumbnail in the row is the edit target switch:
+
+- **Click** it to paint on the mask. The status bar's target readout changes from **Pixels** to
+  **Mask**, with the tooltip "Editing layer mask for <name>".
+- **Click the layer thumbnail** to go back to painting the layer's pixels.
+- **Shift-click** the mask thumbnail to enable or disable the mask. A disabled mask still exists and
+  is still editable, but stops affecting compositing; the status target reads **Mask off** with the
+  tooltip "Editing disabled layer mask for <name> - enable the mask to affect compositing".
+
+### Disabling, applying, deleting
+
+- **Layer ▸ Masks ▸ Disable Layer Mask / Enable Layer Mask** (context menu: **Disable mask** /
+  **Enable mask**).
+- **Layer ▸ Masks ▸ Apply Layer Mask** bakes the mask into the layer's pixels and removes the
+  editable mask. **This is available for raster layers only** — for anything else the reason reads
+  "Select a raster layer with a mask first". It asks first: *Apply Layer Mask* — "Apply the layer
+  mask on "<name>" to the layer pixels? This removes the editable mask, but can be undone from
+  History."
+- **Layer ▸ Masks ▸ Delete Layer Mask** discards it, also behind a confirmation: *Delete Layer Mask*
+  — "Delete the layer mask on "<name>"? Mask pixels can be restored with Undo from History."
+
+### Boundary
+
+Masks are stored as linked to their layer and there is **no unlink control in the interface**: a
+mask always travels with its layer's transform. If you need a mask that moves independently, use a
+separate layer.
+
+## Layer styles
+
+Layer styles are the non-destructive "layer effects" family: shadows, glows, bevels, strokes, and
+overlays. They live in the **Inspector** panel, in the **Layer Styles** disclosure, whose summary
+shows a count such as `3 styles`.
+
+**Layer Styles are offered for raster layers only.** The disclosure is not rendered for group or
+adjustment layers.
+
+The eight style types, with the categories and one-line descriptions shown in the picker:
+
+| Style | Category | What it does |
+| --- | --- | --- |
+| Drop Shadow | Shadow | Cast depth behind the layer with distance, angle, blur, and opacity controls |
+| Inner Shadow | Shadow | Shade the inside edge for inset depth and pressed-surface treatments |
+| Outer Glow | Glow | Add a soft halo around transparent edges for light, neon, or bloom finishes |
+| Inner Glow | Glow | Glow inward from the layer edge for glass, light leak, and rim treatments |
+| Bevel & Emboss | Surface | Model raised or engraved edges with highlight, shadow, depth, and size |
+| Stroke | Edge | Draw a configurable outline inside, centered on, or outside the layer edge |
+| Color Overlay | Overlay | Tint the layer with a solid color while preserving the original alpha |
+| Gradient Overlay | Overlay | Blend a two-color gradient across the layer with angle and opacity controls |
+
+### Adding and editing
+
+Press **Add** in the Layer Styles header. A popover opens with a search field ("Search layer
+styles…") that matches label, category, description, and keywords such as `neon`, `keyline`, or
+`duotone`. **Arrow Up / Down** move the highlight, **Enter** adds the highlighted style. When
+nothing matches, an empty state offers to clear the search.
+
+On an empty stack the section shows **No layer styles yet** — "Add a common finish, or use presets
+for full style stacks." — with three one-click starters: **Drop Shadow**, **Stroke**, **Outer Glow**.
+
+Each style in the stack is a card with its label, a live parameter summary (for example
+`55% · 8 px distance · 8 px blur`), and six controls: **Move up**, **Move down**, **Reset … to
+defaults** (disabled when already at defaults), **Enable/Disable**, **Duplicate**, and **Delete**.
+Cards can also be dragged by their grip handle to reorder. An eye button in the section header
+enables or disables the whole stack at once.
+
+Parameter ranges, exactly as shipped:
+
+- Shadows: Color, Opacity 0–1, Distance 0–100, Angle −180–180, Size 0–100.
+- Glows: Color, Opacity 0–1, Size 0–100.
+- Bevel & Emboss: Highlight, Shadow, Angle −180–180, Size 1–60, Depth 0–3, Opacity 0–1.
+- Stroke: Color, Opacity 0–1, Width 1–50, Placement Outside / Center / Inside.
+- Color Overlay: Color, Opacity 0–1.
+- Gradient Overlay: Color 1, Color 2, Angle −180–180, Opacity 0–1.
+
+### Style presets
+
+Above the stack is a preset row with a search field ("Search style presets…"). The built-in presets
+are **Soft Shadow**, **Hard Shadow**, **Outline**, **Neon Glow**, **Sticker**, **Glow Pop**,
+**Embossed**, **Chrome**, **Gold Foil**, **Beveled Button**, and **Frosted Glass**. Clicking one
+applies its whole style stack.
+
+**+ Save styles** opens the *Save Layer Styles Preset* dialog and stores the current stack as a
+custom preset on this device; the dialog notes how many effects it will save. Custom presets appear
+beside the built-ins with a `×` to delete them.
+
+## Merging, stamping, and photographic merges
+
+**Merge Down** (**Cmd/Ctrl+E**, **Layer ▸ Merge Down**, or **Merge Down** in a row's context menu)
+rasterizes the visible composite of the active layer and the same-level layer below it into a new
+layer named `<lower layer name> merged`. It asks first, and the confirmation states exactly what is
+being baked, for example: "Merge "Type" down into "Sky"? The current visible composite of the two
+layers will be rasterized into "Sky merged". This bakes 1 mask and 2 live effects into pixels. This
+can be undone from History."
+
+Merge Down refuses, with a named reason, when:
+
+- the active layer is a group — "Group layers cannot merge down directly";
+- there is nothing at the same level beneath it — "No same-level layer below";
+- the layer beneath is a group — "Layer below is a group".
+
+**Stamp Visible** (**Layer ▸ Stamp Visible**, or **Stamp Visible** in the context menu) creates a new
+raster layer from the current visible composite while leaving every source layer, live effect, mask,
+style, and hidden layer intact. It is disabled with "Show at least one layer first" when nothing is
+visible.
+
+**Photographic merges** take 2–8 selected visible raster layers:
+
+- **Layer ▸ Merge Selected as HDR (Exposure Fusion)** combines an exposure bracket into one
+  well-exposed frame.
+- **Layer ▸ Focus Stack Selected Layers** combines a focus bracket into one frame sharp throughout.
+
+Both read their inputs exactly as they render — offsets, rotations, masks, and live effects included
+— and write one new raster layer above the topmost input. Source layers are never changed or
+reordered, and one Undo removes the result. Both assume the inputs are already aligned: they do not
+register, scale-correct, or de-ghost a hand-held bracket. Outside the 2–8 bound the menu entry
+explains the requirement rather than failing silently.
+
+## Visibility, locking, and colour labels
+
+- **Eye icon** toggles visibility. **Option-click** (Alt-click) it to *solo* the layer — the same as
+  **Show only this layer**. **Show all layers** restores everything.
+- **Lock** is the padlock button in the header strip, **Layer ▸ Lock Layer / Unlock Layer**, or
+  **Lock** / **Unlock** in the context menu. A locked layer cannot be painted, transformed, cropped,
+  fitted, flipped, rotated, or reset; those commands report "Unlock the layer first". Tool hints say
+  things like "Select an unlocked raster layer to paint."
+- Both visibility and lock are set-aware: with several rows selected the labels become
+  **Hide 3 Selected Layers** / **Lock 3 Selected Layers** and the change is one history step.
+- **Colour labels** are set from **Layer ▸ Labels** or the **Labels** submenu of the row context
+  menu (`Label: Red`, `Label: Blue`, and so on, with a ✓ on the current one). The eight values are
+  None, Red, Orange, Yellow, Green, Blue, Purple, and Gray.
+
+Layer visibility is document state, not a view setting: showing or hiding a layer lands on the undo
+stack and changes what exports.
+
+## Searching and filtering the stack
+
+Below the header strip is a **Search layers** field and a row of colour-label swatches.
+
+**Search** matches far more than names. The indexed text for each layer includes:
+
+- the layer name and its type words (`raster pixel image paint layer`, `group folder stack
+  container`, `adjustment adjustment layer live filter`, `text type typography font`,
+  `vector shape path bezier`);
+- state words: `visible`/`shown` or `hidden`/`invisible`; `locked`/`protected` or
+  `unlocked`/`editable`; `collapsed`/`closed` or `expanded`/`open`; `unmasked`/`bare`;
+- the blend mode, both hyphenated and spaced (`soft-light` and `soft light`);
+- mask state (`mask enabled`, `mask disabled`, `mask off`);
+- clipping state (`clipped`, `clipping mask`, `clipping base`, `unclipped`, `independent`);
+- adjustment scope words (`adjustment scope parent group`, `adjustment scope clipping base`);
+- group compositing words (`pass through`, `passthrough`, `isolated`, `backdrop`, `default`);
+- a group's direct child count (`4 children`);
+- effect and style types and counts (`2 fx`, `effects off`, `3 styles`, `styles off`);
+- the colour label name;
+- text-layer content, font family, alignment, and `bold` / `italic`.
+
+Matching is token-prefix based: every word you type must prefix-match some token, so `iso` finds
+`isolated` and `mask dis` finds a layer with a disabled mask. Matching rows are tinted and their
+names drawn in the accent colour; ancestors and descendants of a match are shown as context. The
+count chip beside the field reads `4/17`, and its tooltip distinguishes matches from context rows:
+"Showing 9 layers with context for 4 layers matching out of 17 layers total."
+
+**Label swatches** filter by colour label. The first swatch is **All labels**; the dashed swatch is
+"unlabeled layers". Each tooltip includes how many layers currently carry that label. The **X**
+button at the end clears both the search text and the label filter ("Clear layer search and label
+filters"); it is disabled with "No active layer filters to clear" when neither is active.
+
+When nothing matches, the list shows **No matching layers** with a body naming the query and label,
+and a **Clear filters** button.
+
+While any filter is active, groups are force-expanded and drag-reordering is disabled.
+
+### The stack status readout
+
+Between the search field and the swatches is a four-chip readout: **Visible** (`9/17`), **Hidden**,
+**Groups**, and **Text**. Its tooltip additionally reports locked layers, collapsed groups, and
+adjustment layers.
+
+## Copying stack information out
+
+The **Copy** button beside the search field copies a plain-text layer stack summary for handoff
+notes: document name, canvas size, total/visible/hidden/locked/group/collapsed-group/text/adjustment
+counts, the active layer, and one line per row. When a search or label filter is active it copies
+the filtered rows and marks the scope in the text, for example
+`Stack scope: Filtered layers (6/17 rows)`.
+
+The same is **Layer ▸ Handoff ▸ Copy Layer Stack Summary**, or Cmd+K searches such as
+`layer stack handoff` or `copy layer hierarchy`.
+
+The **Handoff** submenu also copies the active layer's geometry as **Copy Layer Position CSS**,
+**Copy Layer Position HTML**, or **Copy Layer Position HTML and CSS**, and — for text layers —
+**Copy Text Content**, **Copy Text CSS**, **Copy Text HTML**, **Copy Text HTML and CSS**, and
+**Copy Text SVG**. All are also in the row context menu under **Handoff**.
+
+## The layer-row context menu
+
+Right-clicking a row opens the largest single surface for layer work. Opening it also makes that row
+the action target. Its top level is:
+
+Rename · Duplicate · Merge Down · Stamp Visible · Delete — then Lock/Unlock · Hide/Show ·
+Show only this layer · Show all layers — then the submenus **Clipping & Scope**, **Transform**,
+**Align & Snap**, **Selection**, **Text** (text layers only), **Vector** (vector layers only),
+**Handoff**, **Groups**, **Labels**, and **Masks**.
+
+Type-inapplicable entries are hidden rather than shown broken — a group row has no Transform or
+Selection submenu — and entries that are merely unavailable right now stay visible with their reason
+printed beside them in a small chip.
+
+## Undo, history, and the provenance inspector
+
+Every layer action described here is a single, named history command, and Undo/Redo restore the
+document, the active layer, and the layer selection together. Named commands you will see in History
+include *Reorder layer*, *Show layer*, *Lock layer*, *Change layer opacity*, *Change blend mode*,
+*Add white mask*, *Add mask from selection*, *Toggle layer mask*, *Apply layer mask*,
+*Delete layer mask*, *Group layer*, and *Ungroup layer*.
+
+Two related tools help when a stack does not look the way you expect:
+
+- **History rows carry composite thumbnails.** Hovering a row — or focusing it from the keyboard —
+  scrubs that past state onto the canvas without committing anything. Move away and the current
+  state returns.
+- **View ▸ Inspect Pixel Provenance…**, then click one image pixel, explains every stage that
+  produced it. The read-only dialog walks the stack layer by layer and lists each checkpoint by
+  kind — source, adjustment, layer style, mask, opacity, and blend — with the layer name, the colour
+  after that stage, and how far it moved the result. No document change, history entry, or export is
+  created. This is the fastest way to answer "which layer, mask, or blend mode actually did this?"
+  The inspection is bounded to 64 checkpoints and reports how many stages were omitted if a very
+  deep document exceeds that.
+
+Canvas annotations (**View ▸ Add Annotation**) are review pins anchored to document coordinates.
+They are not layers, do not appear in the stack, and are never image content: they do not appear in
+exports, copied composites, flattened images, snapshots, history thumbnails, or Agent Run previews.
+They do save in native `.gimpshop` projects.
+
+## What can go wrong
+
+**"Clear filters to reorder layers."** Drag is deliberately disabled while a search or label filter
+is active, because the visible order is not the document order. Clear the filters with the **X**
+button and drag again.
+
+**The Clip button is greyed out.** The tooltip reads "Move this layer above a raster or group in the
+same parent first". There is no eligible base below the layer *within the same parent*, or the only
+candidate is an adjustment layer, which cannot anchor a clipping run.
+
+**Merge Down is disabled.** The reason chip names which of the three cases applies: "Group layers
+cannot merge down directly", "No same-level layer below", or "Layer below is a group".
+
+**A pass-through group is not passing through.** The row metadata says `Isolated`. Hover it: the
+tooltip names the modifier — enabled effects, an enabled mask, opacity below 100%, enabled layer
+styles, or a group transform — and tells you to reset it. Removing the modifier restores
+pass-through behaviour.
+
+**Painting does nothing.** Either the layer is locked ("Select an unlocked raster layer to paint"),
+or it is not a raster layer, or the edit target is the mask rather than the pixels. The status bar
+shows the current target as **Pixels**, **Mask**, or **Mask off**; click the layer thumbnail in the
+row to switch back to pixels.
+
+**Mask edits have no visible effect.** The mask is disabled. The status target reads **Mask off**
+and the tooltip says "enable the mask to affect compositing". Shift-click the mask thumbnail, or use
+**Layer ▸ Masks ▸ Enable Layer Mask**.
+
+**Apply Mask is unavailable.** It bakes mask into pixels and therefore needs pixels: for a group or
+adjustment layer the reason reads "Select a raster layer with a mask first".
+
+**The blend-mode menu is disabled with several layers selected.** "Remove adjustment layers from the
+selection before changing blend mode" — adjustment layers use fixed Normal blending, so a mixed
+batch is ineligible. Blend preview on the canvas is also unavailable for a multi-selection by
+design.
+
+**A new layer or mask is refused with a size message.** The session has a document-byte ceiling. The
+message reads: "This change would grow the document to about … , above the … in-session safety
+limit. Reduce the target size, or remove layers, masks, or history first." If the cost could not be
+estimated at all, the message is "The memory this change would retain could not be estimated safely,
+so nothing was changed." Nothing is changed in either case.
+
+**A file dropped on the layer list is rejected.** The toast reads "This file type is not supported.
+Drop an image, .gimpshop, .ora, or .psd/.psb file."
+
+**A Copy action fails.** Clipboard writes report the browser's own reason, or a fallback such as
+"Could not copy layer stack summary." If the browser reports the document is not focused, the
+message appends "Click inside the editor and try again."
+
+**Deleting a group deletes its contents.** The confirmation says so explicitly — *Delete Layer
+Group*, "Delete "Titles" and its 4 nested layers? This can be undone from History." — and a
+multi-row delete says "Delete 3 selected layers and 5 nested layers? This can be undone from
+History."
+
+**Layers imported from PSD or OpenRaster do not match the original.** PSD/PSB and ORA are
+interchange paths with documented compatibility warnings, not a promise that every native feature or
+plug-in round-trips. See `docs/CAPABILITY_MATRIX.md`.
+
+**A flattened snapshot is not an editable stack.** If an editable Library capture exceeds the
+storage budget, the app offers **Save Flattened Snapshot**. That snapshot is one rendered layer:
+original layers, masks, and effects are not independently editable in it.
+
+## Keyboard reference
+
+| Action | Shortcut |
+| --- | --- |
+| New Layer… | **Shift+Cmd/Ctrl+N** |
+| Duplicate Layer | **Cmd/Ctrl+J** |
+| Group Selected Layers | **Cmd/Ctrl+G** |
+| Merge Down | **Cmd/Ctrl+E** |
+| Set layer opacity (applies to the current selection) | **1**–**9** (10%–90%), **0** (100%) |
+| Rename, with the layer's name button focused | **F2** |
+| Move active layer up / down the list | **Arrow Up / Down** |
+| Extend layer selection | **Shift + Arrow Up / Down** |
+| Toggle focused row in the selection | **Cmd/Ctrl + Space** |
+| Solo a layer | **Option/Alt-click** its eye icon |
+| Enable/disable a mask | **Shift-click** its mask thumbnail |
+| Command palette | **Cmd/Ctrl+K** |
+
+Useful command-palette searches: `new layer`, `group layer`, `ungroup`, `passthrough group`,
+`isolated group mode`, `collapse all groups`, `stamp visible`, `merge down`, `add white layer mask`,
+`add mask from selection`, `apply layer mask`, `copy layer stack summary`, `show only this layer`,
+`focus stack`, and `hdr`.

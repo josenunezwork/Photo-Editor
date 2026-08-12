@@ -1,0 +1,736 @@
+# Automation, recipes, and batches
+
+This chapter covers the repeatable, deterministic side of GIMPshop Web: **recipes** (small JSON
+documents describing a designer loop), the **Automation panel** that runs them, **task packs** and
+**creative briefs** that generate them, **parameters** and **variant queues** that vary them, **run
+reports** that record what happened, and **project batch automation** with its durable **Jobs**
+ledger, pause, cancel, and recovery.
+
+Everything here runs in your browser. Recipes are validated locally, executed against the same
+editor actions you drive by hand, and exported through the ordinary browser download path. No
+recipe step contacts a model provider, and no browser code path accepts a provider key.
+
+Two neighbouring surfaces are deliberately *not* covered here:
+
+- **Agent Run** is a separate, natural-language surface with its own full-height workspace
+  (Ask / Watch / Decide plus a Ledger drawer). The Automation panel keeps a link to it, but opening
+  it no longer switches the workspace to Pro. See the Agent Run chapter.
+- **AI Treatment**, **Full Project Request**, **Mark Regions Locally**, and **Adaptive Batch
+  Treatment** are the provider-planned and human-region lanes of the **AI & Automation** workspace.
+  This chapter covers only that workspace's fourth lane — the reusable recipe.
+
+---
+
+## Where automation lives
+
+| Surface | What it is | How to open it |
+| --- | --- | --- |
+| **Automation** panel | The recipe workbench: recipe picker, parameters, variant queue, single run, batch, and (behind a disclosure) every developer/agent integration | Pro right dock, **Inspector & precision** group, between **Inspector** and **Scopes** |
+| **AI & Automation** | Per-project workspace whose reusable-recipe lane reviews sources, recipe, variables, and steps, then queues a durable job | Open a saved project in Project Hub (**Cmd/Ctrl+Shift+P**) and choose **AI & Automation** |
+| **Automation Jobs** | The durable local ledger for queued project work — progress, controls, receipts, and reports | The floating **Jobs** launcher (bottom-right, or top-right while an AI Treatment run is visible), or **View Jobs** after queueing |
+
+### Opening the Automation panel
+
+- **Window ▸ Panels ▸ Show Automation Panel** (the item reads **Hide Automation Panel** when the
+  panel is already expanded).
+- **Window ▸ Focus Panel ▸ Focus Automation Panel** gives it the whole dock height. The item is
+  disabled with the reason *Automation is already focused* when it already has focus.
+- In the command palette (**Cmd/Ctrl+K**) the two items are aliased as **Toggle Automation Panel**
+  and **Focus Automation Panel**.
+
+The panel header carries a **badge** with the number of recipes currently available (built-ins plus
+your saved custom recipes). Its tooltip reads, for example, *5 automation recipes for repeat design
+loops*.
+
+### Essentials versus Pro
+
+The Automation panel is genuinely Pro-only. In the Essentials workspace the two menu items read
+**Open Automation Panel in Pro Workspace** and **Focus Automation Panel in Pro Workspace**;
+choosing either switches the workspace and announces *Pro workspace enabled for the Automation
+panel.* Use the top-bar workspace control, **View ▸ Use Essentials Workspace**, or Preferences to
+switch back.
+
+What Essentials hides is the *panel*, not the machinery. `window.gimpshopAutomation`, the DOM event
+bridge, the editor-command registry, menu commands, and command-palette commands stay mounted in
+both workspaces, and a recipe behaves identically in either. Pro is a presentation mode, never extra
+authority.
+
+---
+
+## What a recipe is
+
+A recipe is a JSON object with an `id`, `name`, `description`, a `loop` kind, `tags`, an ordered
+list of `steps`, and optional `parameters`. The TypeScript source of truth is
+`src/lib/automation/recipe/recipes.ts`; the machine-readable schema is `AUTOMATION_RECIPE_SCHEMA`,
+downloadable from the panel.
+
+`loop` must be one of five designer-loop kinds: `social-variants`, `product-cleanup`,
+`thumbnail-cover`, `watermark-branding`, `proofing-handoff`.
+
+### The eleven step types
+
+| Step `type` | What it does | Required fields |
+| --- | --- | --- |
+| `apply-photo-action` | Runs one published photo action through the normal editor action | `action` (see the list below) |
+| `apply-look-preset` | Applies a look preset by id | `presetId` |
+| `apply-layer-style-preset` | Applies a layer-style preset by id | `presetId` |
+| `apply-text-style-preset` | Applies a text-style preset by id | `presetId` |
+| `add-text-layer` | Adds an editable text layer | `text.content`; optional `name`, `position.x/y`, `fontSize`, `color`, `bold`, `italic`, `align` |
+| `set-foreground-color` | Sets the foreground swatch | `color` (6-digit hex) |
+| `set-background-color` | Sets the background swatch | `color` (6-digit hex) |
+| `resize-canvas` | Resizes the canvas | `width`, `height`; optional `anchor` |
+| `fit-to-window` | Fits the document to the viewport | — |
+| `export` | Exports the composite through the browser download path | `export.fileSuffix`, `export.format`; optional `scale`, `quality`, `background` |
+| `operator-note` | Shows an informational toast and records the text in the run report | `note` |
+
+Field limits enforced by validation:
+
+- `text.fontSize` must be a finite number between **6 and 400**.
+- `text.position.x` / `.y` must be finite pixel coordinates between **0 and 16383**.
+- `text.align` must be `left`, `center`, or `right`.
+- `export.format` must be `png`, `jpeg`, or `webp`.
+- `export.background` must be `transparent`, `white`, or `black`.
+- `export.scale` must be a positive number; `export.quality` must be greater than 0 and at most 1.
+- `resize-canvas` `anchor` must be one of `top-left`, `top`, `top-right`, `left`, `center`,
+  `right`, `bottom-left`, `bottom`, `bottom-right`.
+- Colors must match `#rrggbb` — or be a `{{token}}` that resolves to one at run time.
+- Unknown keys are rejected, not ignored: `add-text-layer` accepts only `type` and `text`, and
+  `text` accepts only the fields listed above.
+
+### Why `operator-note` exists
+
+Some steps in a real designer loop need a human: replacing a placeholder logo, judging a mask,
+choosing a crop, getting client sign-off. `operator-note` preserves those instructions in the
+recipe and in the run report instead of pretending the loop is fully unattended. Notes are counted
+separately from editable steps in the panel's stats line and in every report.
+
+### Photo actions
+
+`apply-photo-action` accepts exactly these 25 ids:
+
+`adaptive-equalize`, `anisotropic-smooth`, `canny-edges`, `content-aware-fill`, `crosshatch`,
+`dehaze`, `dither`, `denoise`, `equalize`, `extract-palette`, `halftone`, `ink-sketch`, `low-poly`,
+`match-color-to-below`, `median-denoise`, `normal-map`, `oil-paint`, `pixel-art`, `pixel-sort`,
+`quantize-colors`, `retinex`, `stipple`, `surface-blur`, `superpixel-mosaic`,
+`total-variation-denoise`.
+
+Three of them — **Content-Aware Fill**, **Match Color To Below**, and **Extract Palette** — are
+rejected by *project batch* automation specifically, because a durable job has no per-target
+selection, layer topology, or workspace evidence to depend on. See
+[Project batch automation](#project-batch-automation-queue-to-jobs).
+
+### The stats line
+
+Under the recipe picker the panel shows four counts, for example
+`4 editable / 2 export / 1 notes / 3 params`. "Editable" is every step that is neither an export nor
+a note — the steps that leave something adjustable in the document.
+
+**Review Recipe Steps** is a disclosure below the description that lists every step in order with
+its human label, for example *Apply photo action: Denoise* or *Export social-square as JPEG*.
+
+---
+
+## The five built-in designer loops
+
+| Recipe (`id`) | What it does |
+| --- | --- |
+| **Social Pack Starter** (`social-pack-starter`) | `teal-orange` look, a "Campaign headline" text layer, `sticker` layer style, then a square JPEG (`social-square`, white background) and a 2× transparent PNG (`social-retina`) |
+| **Product Cleanup White BG** (`product-cleanup-white-bg`) | `clarity-pop` look, Adaptive Equalize, Denoise, white background swatch, a cropping note, then a `marketplace-white` JPEG and a `transparent-source` PNG |
+| **Thumbnail Cover System** (`thumbnail-cover-system`) | `dramatic` look, Oil Paint, a 96 pt "BIG IDEA" title, `neon` layer style, then a `thumbnail` JPEG on black |
+| **Brand Watermark Export** (`brand-watermark-export`) | A "BRAND" watermark text layer, `soft-shadow` style, a `client-proof` JPEG, and a note to replace the placeholder with the real logo |
+| **Proof Sheet Handoff** (`proof-sheet-handoff`) | `portra-soft` look, fit to window, a half-scale `proof` WebP, and a note to copy the Editor Handoff Pack |
+
+None of the built-ins declare parameters; they are meant to be run as-is, copied as JSON, or used as
+a starting shape for a custom recipe. The templated versions live in the
+[task packs](#designer-loop-packs-task-packs).
+
+---
+
+## How do I run a recipe on the open document?
+
+1. Open or create a document. Every recipe run needs one.
+2. Open the **Automation** panel and choose a recipe from the **Recipe** select. Custom recipes are
+   listed after the built-ins with a ` (Custom)` suffix.
+3. Expand **Review Recipe Steps** and read what it will do.
+4. If the recipe declares parameters, fill in the **Job Parameters** editor (next section).
+5. Choose **Run**. The button reads **Running** while the run is in flight.
+
+On success you get a toast — *Ran Social Pack Starter* — and a **Run Report** card appears in the
+panel. Export steps request ordinary browser downloads named
+`<document name>-<suffix>.<extension>`; a `jpeg` step produces a `.jpg` file. When a step omits
+them, quality defaults to `0.92` and scale to `1`.
+
+The **Run** button is disabled when there is no document, while another run is in flight, or when
+cross-tab coordination is unavailable.
+
+---
+
+## Parameters and templated recipes
+
+A recipe can declare parameters and reference them as `{{parameterId}}` inside any string field —
+text content, layer names, colors, export suffixes, operator notes:
+
+```json
+{
+  "parameters": [
+    { "id": "headline", "label": "Headline", "required": true, "defaultValue": "Launching Friday" },
+    { "id": "accent", "label": "Accent color", "required": true, "defaultValue": "#3b82f6" },
+    { "id": "suffix", "label": "Export suffix", "defaultValue": "launch-square" }
+  ]
+}
+```
+
+Parameter ids must start with a letter and use letters, numbers, dots, underscores, or dashes, and
+must be unique within the recipe.
+
+### The Job Parameters editor
+
+When the selected recipe declares parameters, the panel shows a **Job Parameters** card whose
+subtitle lists the ids. The textarea is seeded with a JSON object mapping every parameter id to its
+`defaultValue` (or an empty string). Values may be strings, numbers, or booleans; non-scalar values
+are refused with *Parameter "x" must be a string, number, or boolean.*
+
+### How values resolve
+
+1. Declared `defaultValue`s are applied first.
+2. Your supplied variables override them; numbers and booleans are converted to text.
+3. Every `{{token}}` found anywhere in the recipe, and every `required` parameter, must have a
+   non-empty value. A missing one throws **Missing automation parameters: accent, headline** before
+   the document is touched.
+4. The fully substituted recipe is validated **again**. A templated color that resolves to something
+   that is not a 6-digit hex fails with *Resolved automation recipe is invalid:* followed by the
+   specific field error.
+5. The resolved values are recorded in the run report under **Parameters**.
+
+Because substitution happens before the first edit, a parameter mistake never leaves a
+half-processed document.
+
+---
+
+## Variant queues: one recipe, many parameter sets
+
+When a recipe declares parameters, the panel adds a **Run Multiple Variants** disclosure
+("Run one recipe across multiple parameter sets"). Its textarea is seeded with two named variants
+built from the recipe defaults.
+
+Entries may use either form, and both may be mixed in one queue:
+
+```json
+[
+  { "headline": "Launch A", "accent": "#3b82f6", "suffix": "launch-a" },
+  { "name": "Launch B", "variables": { "headline": "Launch B", "accent": "#ef4444", "suffix": "launch-b" } }
+]
+```
+
+Choose **Run Variants**. Each entry runs the same recipe against the current document in order, and
+the whole queue produces one multi-variant report whose header counts variants rather than steps.
+The success toast reads *Ran 3 variants for Social Pack Starter*.
+
+The queue must be a JSON array with at least one entry. An empty array is refused inline with
+**Add at least one variant.** and the toast *Add at least one variant before running a queue.*
+
+---
+
+## Batch across files you pick
+
+The **Batch** card runs one recipe over several image files without adding them to a project.
+
+1. Choose **Choose** and select one or more PNG, JPEG, or WebP files. The card subtitle updates from
+   *No source files* to, for example, *12 source files*.
+2. Choose **Run Batch**.
+
+Each file is opened into its own isolated transient document, the recipe runs against it, and the
+document is torn down before the next file — your open document is not used as scratch space. The
+toast reports *Ran Social Pack Starter on 12 files*, and the batch report lists each file with its
+step and export counts.
+
+**Run Batch** is disabled with no files selected, while a run is in flight, or when cross-tab
+coordination is unavailable.
+
+---
+
+## Project batch automation (queue to Jobs)
+
+A project batch does not run in front of you — it **queues an immutable local job** that the
+durable Jobs runner executes one target at a time. There are two entry points to the same contract.
+
+### From the Automation panel (Pro)
+
+1. In the **Batch** card, switch the source toggle from **Picked files** to **Project documents**.
+   (The toggle is Pro-only; Essentials always uses picked files.)
+2. Choose a project from the **Batch project** select. Each option shows its document count.
+3. Read the note: *Project runs continue locally in Jobs. Snapshot documents run as flattened PNGs;
+   file-handle documents re-open losslessly.*
+4. Choose **Queue Project Batch**.
+
+The toast reads *Queued "Product Cleanup White BG" for Autumn Catalog. Open Jobs to track it.* — or
+*Already queued …* when the request deduplicated against an identical earlier one.
+
+### From the AI & Automation reusable-recipe lane
+
+Open a saved project from Project Hub, choose **AI & Automation**, then pick the reusable-recipe
+lane. Its first screen states that nothing is edited or queued there. The review has numbered
+sections:
+
+1. **Sources** — every selected document with a status badge, plus a count line such as
+   *8 ready snapshots · 5 permission checks · 1 unavailable*. The heading notes: *No source is
+   opened or materialized during review.*
+2. **Recipe** — **Choose a recipe** from the same combined built-in and custom list.
+3. **Variables** — one labelled field per declared parameter; required ones are marked with `*`.
+4. **Review Plan** — potential inputs, steps per source, exports per source, operator notes, and the
+   full numbered step list with export settings spelled out (for example *JPEG · 1× · quality 92% ·
+   white background*).
+
+Choose **Queue Automation** in the footer (**Queueing…** while it works). The confirmation screen
+shows the receipt, a read-only **Current Batch Treatment** view, and a **What Happens Next**
+section; **View Jobs** is the primary next action and **Plan Another Treatment** the secondary one.
+**Technical Details** discloses the Job ID only — internal dedupe and plan-correlation markers stay
+hidden.
+
+### What a receipt means, and what it does not
+
+A receipt means **the request was durably stored**. It is not a claim that a document has been
+edited or that a file reached your disk. Progress, results, and the final report live in **Jobs**.
+
+### What a project batch will not run
+
+Recipes containing `content-aware-fill`, `match-color-to-below`, or `extract-palette` are refused
+before queueing with a single stable message:
+
+> Project batch automation cannot run Content-Aware Fill, Match Color To Below, or Extract Palette
+> without durable per-target selection, layer-topology, and workspace evidence. Use the reviewed
+> local region treatment for spatial edits, or choose a context-free photo action.
+
+Other refusals you may meet at this boundary:
+
+- *Choose a recipe before reviewing the plan.*
+- *Select one or more current project targets in project order.*
+- *This project has no available documents. Add a saved snapshot or re-grant an original file before
+  queueing automation.*
+
+---
+
+## Jobs: progress, pause, cancel, and reports
+
+The floating **Jobs** launcher opens the **Automation Jobs** dialog — *Local automation progress,
+reports, and export metadata.* Its accessible name changes with state, for example *Open automation
+jobs, 2 active* or *Open automation jobs, 1 needs attention*.
+
+A privacy panel sits near the top of the dialog:
+
+> Jobs stay on this device and store reviewed recipe metadata, progress, report summaries, and
+> export metadata—not source or output bytes, or provider credentials. Do not put secrets in recipe
+> names, notes, or variables.
+
+With no jobs yet you get **No Automation Jobs Yet** and the hint *Open a project → Automate Project
+→ run and review a canary → approve and queue.*, plus an **Open Projects** button.
+
+### Sections and summary
+
+Jobs are grouped into **Needs Attention**, **Running**, **Queued**, **Saved**, and **History**, and
+a summary row counts *N running*, *N queued*, *N need attention*.
+
+### Controls on a job row
+
+| Control | When it appears | What it does |
+| --- | --- | --- |
+| **Pause** | Job is queued | Pauses before work starts |
+| **Pause After Current Target** | Job is running | Lets the active target finish at a safe checkpoint; reads **Pausing After Current Target…** once requested |
+| **Resume** | Job is eligible to resume | Resumes only the remaining pending targets |
+| **Cancel** | Job can still be stopped | Stops cooperatively at a checkpoint; reads **Cancel Requested** while pending |
+| **Review Project** | Job needs review and the project is available | Opens the project |
+| **Acknowledge Alert** | Job needs attention | *Clears this warning only; status, results, and artifacts do not change.* |
+| **Copy Report Summary** / **Download Report Summary** | Job succeeded, failed, was interrupted, or was cancelled | Copies or downloads the bounded report |
+| **Download Target Results CSV** | Project-batch jobs | Per-target results; reads **Preparing Target Results…** while it builds |
+| **Pin** / **Unpin** | Always | *Job pinned; it is retained locally.* / *Job unpinned; normal retention applies.* |
+
+While a control is pending the row states it plainly: *Cancel request pending at the next safe
+checkpoint.* or *Pausing after the current target reaches a safe checkpoint.*
+
+### Cross-tab coordination is required
+
+Browser execution needs the **Web Locks API**, and the durable **Resume** transition is written only
+from inside a successfully acquired lock. If this tab's runner cannot obtain that lock, **Resume**
+is disabled with an explanation scoped to *this* tab — it deliberately does not claim anything about
+another tab's runner. When coordination is unavailable altogether, automation execution controls
+throughout the app become disabled with:
+
+> Automation is unavailable because this browser session cannot coordinate edits across tabs. Use a
+> current browser over HTTPS or localhost, or continue editing manually.
+
+The app fails closed here rather than substituting a weaker in-page lock.
+
+### Interruption and recovery
+
+A batch checkpoints one target at a time. If a run stops without completing, the row says so
+directly — *This run stopped before completion. Its effects are not confirmed and it will not
+restart automatically.* — or names the step it stopped during. **Nothing is replayed automatically**
+after a failure, cancellation, lease loss, or interruption: review the project and submit a new
+batch. The one exception is bookkeeping — if every target already reached its success checkpoint and
+only report recording was interrupted, Jobs rebuilds that report from the persisted ledger without
+reopening a source or re-running a target.
+
+Unreadable job records are skipped rather than allowed to poison the rest of the history, and the
+dialog says how many.
+
+### What a completed report tells you
+
+Processed, skipped, and exported counts, plus FIFO ordering and — once enough work has completed —
+observed throughput and an estimated remaining time. Those estimates use attempt time and exclude
+queue and pause time; they are observations, not a performance promise. Exported bytes are
+deliberately not retained, and a browser download *request* is not proof that your operating system
+saved the file.
+
+---
+
+## Designer Loop Packs (task packs)
+
+Task packs sit one level above recipes: each bundles a canvas preset, a generated templated recipe,
+variables or a variant queue, and the exact Agent Command JSON. They are in the **Developer & Agent
+Integrations** disclosure, under **Designer Loop Packs** with the subtitle *N ready agent commands*.
+
+| Pack | Task | Canvas | Jobs |
+| --- | --- | --- | --- |
+| **Social Launch Variants** (`social-launch-variant-pack`) | Turn one campaign brief into square social proofs across several headline and accent variants | 1080 × 1080 | 3 |
+| **Thumbnail A/B Test** (`thumbnail-ab-test-pack`) | Produce multiple editable YouTube or course-cover thumbnails from one title concept | 1280 × 720 | 2 |
+| **Brand Watermark Proof** (`brand-watermark-proof-pack`) | Create a reusable client proof with editable watermark text and export settings already attached | 1200 × 1200 | 1 |
+| **Client Proof Handoff** (`client-proof-handoff-pack`) | Prepare a review-ready proof canvas with clear review labels and a predictable export name | 1600 × 1000 | 1 |
+
+Each card has three buttons:
+
+- **Run** — creates the pack's document and runs its recipe (or variant queue) immediately. Because
+  the pack creates its own canvas, this works with no document open.
+- **Load** — pastes the pack's Agent Command JSON into the **Agent Command** box so you can inspect
+  or edit it before running.
+- **Copy** — copies that same JSON to the clipboard.
+
+Packs also carry handoff checks (for example *Open at small size and check whether the title still
+reads.*) in their data. Those travel with `listTaskPacks()` and `get-task-pack-command`; the panel
+card itself shows the title, task, and job count.
+
+---
+
+## Creative Brief Planner
+
+A creative brief is the shortest path from "what the client asked for" to a validated queue. The
+**Creative Brief Planner** card ("Plan client or campaign intake into a validated job sheet") takes
+a brief object and plans it into a **job sheet** — one task-pack job per deliverable.
+
+Recognised fields: `title` (the only required one), `description`, `campaign`, `client`, `brand`,
+`headline`, `headlines`, `thumbnailTitle`, `proofLabel`, `accent` (6-digit hex), `outputDir`, and
+`deliverables`.
+
+`deliverables` accepts `social`, `thumbnail`, `watermark`, and `client-proof`, plus a set of
+aliases: `socials`, `reel`, `reels`, and `shorts` map to social; `thumbnails` and `youtube` map to
+thumbnail; `brand` and `brand-proof` map to watermark; `proof`, `client proof`, and `handoff` map to
+client-proof. Omitting `deliverables` plans `social`, `thumbnail`, and `client-proof`.
+
+Buttons:
+
+| Button | Effect |
+| --- | --- |
+| **Example** | Loads the built-in example brief (a "Northstar launch creative queue") |
+| **Plan** | Validates and plans; toast *Planned creative brief into 4 jobs* |
+| **Copy Sheet** | Copies the planned job sheet JSON |
+| **Download** | Saves a `.automation-job-sheet.json` file named from the sheet title (falling back to `automation-job-sheet.json`) |
+| **Load First Job Into Agent Command** | Puts the first bundle's `agent-command.json` into the Agent Command box |
+
+After planning, a summary line reads for example `4 jobs / 4 bundles / 1 warning`, and the planned
+sheet appears in a read-only textarea.
+
+Two behaviours worth knowing:
+
+- The social job uses at most the first three headlines. A longer list plans anyway and warns:
+  *Social Launch Variants uses the first 3 headlines; split extra headlines into another brief.*
+- `outputDir` must be a relative folder name; a leading `/` or a `..` segment is rejected.
+
+---
+
+## Custom recipes: importing your own JSON
+
+The **Import Recipe** card accepts a complete recipe JSON document. Its subtitle counts what you
+have saved (*No custom recipes* or *3 custom recipes*).
+
+1. Paste the JSON.
+2. Choose **Validate and Save**.
+
+On success the recipe is saved locally, selected in the picker, and the textarea clears; the toast
+names it. Validation failures list up to three errors inline, each naming the exact path — for
+example `steps[2].export.format must be png, jpeg, or webp.` or
+`parameters[0].id must use letters, numbers, dots, underscores, or dashes and start with a letter.`
+
+Saving normalises the id to lowercase with safe characters, and appends `-2`, `-3`, … if that id is
+already taken, so importing the same recipe twice never overwrites the first copy. Recipes are
+stored under the browser local-storage key `gimpshop:customAutomationRecipes`; anything unparseable
+there is dropped on load rather than breaking the panel. Custom recipes appear beside the built-ins
+in the panel, in the AI & Automation recipe lane, and to agents.
+
+To delete one, select it and use the trash button beside the recipe name (**Delete custom recipe**).
+Built-ins have no delete button.
+
+---
+
+## Run reports
+
+Every successful run, batch, variant queue, task pack, Agent Command run, and plan replay publishes
+a **Run Report** into the panel. Runs triggered through `window.gimpshopAutomation` publish the same
+report, so a browser agent and a human see identical evidence.
+
+The card shows the report title (for example *Social Pack Starter Run*), a counts line
+`1 source / 2 export / 1 notes`, **Copy Report** and **Download Report** buttons, and the Markdown
+itself in a read-only textarea.
+
+Report contents by kind:
+
+| Kind | Header lines | Sections |
+| --- | --- | --- |
+| Run | Recipe id, Document, Steps, Exports, Notes | Steps, Parameters, Exports, Operator Notes |
+| Batch | Recipe id, Source files, Exports, Notes | Files (per file: steps and exports), Parameters, Exports, Operator Notes |
+| Variants | Recipe id, Variants, Exports, Notes | Variants (per variant: steps and exports), Parameters (grouped per variant), Exports, Operator Notes (prefixed with the variant name) |
+
+Downloads are named from the recipe id plus the run kind, for example
+`social-pack-starter-run-report.md`, `-batch-report.md`, `-variants-report.md`,
+`-agent-command-run-report.md`, or `-task-pack-run-report.md`.
+
+Sections that would be empty are omitted — a recipe with no parameters has no **Parameters**
+section.
+
+---
+
+## Agent Command, the bridge, and handoff files
+
+Everything in this section lives inside the **Developer & Agent Integrations** disclosure at the
+bottom of the panel.
+
+### Agent Command
+
+A textarea ("Paste a bridge-compatible command JSON and run it visibly") plus **Run Agent Command**.
+It is seeded with a working example. Parse and validation failures list up to three errors; results
+appear in a read-only result box below.
+
+Commands the visible inbox accepts include `list-recipes`, `list-task-packs`, `get-manifest`,
+`get-prompt`, `get-status`, `list-editor-commands`, `preview-editor-command`, `run-editor-command`,
+`get-creative-brief-example`, `plan-creative-brief`, `get-task-pack-command`, `create-blank-document`,
+`open-image-data-url`, `validate-recipe`, `import-recipe-json`, `delete-custom-recipe`,
+`run-recipe-by-id`, `run-recipe-json`, `run-recipe-variants-by-id`, `run-recipe-json-variants`,
+`create-and-run-recipe-json`, `create-and-run-recipe-json-variants`, `run-task-pack-by-id`,
+`run-project-batch`, `run-openai-mock-edit`, `run-ai-treatment-artifact`, `list-projects`,
+`create-project`, `update-project-metadata`, and `get-project-analytics`.
+
+Most commands need an open document. The exceptions — commands that create their own —
+are `create-and-run-recipe-json`, `create-and-run-recipe-json-variants`, `open-image-data-url`,
+`run-task-pack-by-id`, and `run-openai-mock-edit`; without a document anything else is refused with
+*Open or create a document before running an agent command.*
+
+Two commands parse only to fail predictably. `get-openai-edit-status` and `run-openai-edit` return:
+
+> Browser provider commands were removed. Use deterministic mock automation or the external Node CLI
+> handoff.
+
+`run-project-batch` pasted here is deliberately kept query-only — it never triggers a native file
+permission prompt — and reports *Queued project automation job <id>. Open Jobs to track progress and
+results.*
+
+### External · MCP arrivals (local development only)
+
+When the app is served with the MCP companion enabled (`npm run automation:mcp-companion`, i.e.
+`GIMPSHOP_LOCAL_AI=1 GIMPSHOP_MCP=1` under Vite `serve`), an **External · MCP** block can appear
+above the Agent Command box:
+
+> Submitted by an external agent on this device. Nothing runs until you load and run it
+
+Each arrival shows its command name and remaining time, with **Load Into Agent Command** and
+**Dismiss**. An arrival is only ever text on screen: it goes through the same Run button, parser, and
+gates as anything you paste yourself, and editing the text detaches it from the arrival. Polling
+happens only while the panel is mounted — a command nobody opens the panel for expires unseen, by
+design. This block is absent from static and hosted builds.
+
+### Agent Bridge health and self-test
+
+The **Agent Bridge** card shows a status chip (`ready`, `ready-no-document`, or `offline`), a
+summary line, and five checks:
+
+| Check | Passes when |
+| --- | --- |
+| **Recipe library** | At least five built-ins are present; detail reads *5 built-ins, 2 custom* |
+| **Window API** | The installed `window.gimpshopAutomation` methods match the manifest by identity — a renamed method fails even though the count is unchanged |
+| **Event gateway** | The accepted DOM commands match the manifest by identity |
+| **Runtime** | Canvas actions are registered (*Canvas actions are still mounting* until then) |
+| **Document** | A document is open (optional; *Open or create a document to run edit/export steps*) |
+
+**Run Self-Test** validates a no-op self-test recipe and re-checks the required items. It reports
+one of three things: *Self-test passed: N methods, M commands, K recipes.*, *Self-test recipe failed
+validation.*, or *Self-test needs …* naming the failing checks (for example *Self-test needs Window
+API, Runtime.*).
+
+### Copy and download targets
+
+| Action | Produces |
+| --- | --- |
+| **Copy recipe JSON** | The selected recipe as JSON |
+| **Download recipe JSON** | `<recipe-id>.gimpshop-recipe.json` |
+| **Download LLM tool manifest** | `gimpshop-llm-tools.json` |
+| **Download agent playbook** | `gimpshop-automation-agent-playbook.md` |
+| **Copy LLM Prompt** | The LLM prompt followed by the full tool manifest |
+| **Copy Agent Playbook** | The Markdown playbook |
+
+The same three artefacts are reachable from **Edit ▸ Copy Automation Recipe Pack**, **Edit ▸ Copy
+LLM Automation Prompt**, and **Edit ▸ Download Automation Recipe Pack**. In the command palette
+these match on `recipes`, `batch`, `designer loop`, `manifest`, `agent`, and `bridge`.
+
+At the very bottom of the panel a read-only textarea shows the selected recipe rendered as Markdown
+(title, description, id, loop, step and tag counts, then the numbered steps) — convenient to paste
+into a brief or a ticket.
+
+### Function-tool names
+
+LLM callers use canonical tool names such as `gimpshop.validate_recipe`, `gimpshop.apply_recipe`,
+`gimpshop.apply_recipe_with_variables`, `gimpshop.apply_recipe_variant_queue`,
+`gimpshop.apply_photo_action`, `gimpshop.create_and_apply_recipe`, `gimpshop.run_task_pack`,
+`gimpshop.plan_creative_brief`, `gimpshop.run_project_batch`, and the editor-command trio
+`gimpshop.list_editor_commands` / `gimpshop.preview_editor_command` / `gimpshop.run_editor_command`.
+The recommended sequence is: generate JSON matching `AUTOMATION_RECIPE_SCHEMA`, call the equivalent
+of `gimpshop.validate_recipe`, then ask a browser session to run it.
+
+For project batches, all five ingress points — the AI & Automation lane,
+`window.gimpshopAutomation.runProjectBatch()`, the DOM event bridge, the visible Agent Command
+inbox, and `gimpshop.run_project_batch` — produce the same durable job contract. Each needs a
+project that already exists in this browser's Library plus a valid recipe. An idempotency key is a
+retry key for the *identical* request; it is never a way to mutate a queued plan. Keys must be 8–96
+letters, numbers, underscores, or hyphens.
+
+---
+
+## AI Edit: deterministic local mock only
+
+The **AI Edit** card is labelled *Deterministic local image-edit automation*, and its verification
+row reads **Provider: External only**. There is no browser provider transport and no field that
+accepts a key.
+
+Three buttons run a deterministic local responder through the ordinary bridge:
+
+- **Mock Run** — maps your typed instruction to a supported editor action.
+- **Mock Smoke** — a fixed denoise instruction on a small generated canvas.
+- **Mock Image** — the same smoke test after opening a small built-in source image.
+
+You may attach a source image with **Choose** (the row otherwise reads *Source: Current document*)
+and clear it with the trash button. After a run you get a result summary, plus **Copy Report** and
+**Download Report** (`openai-ai-edit-mock-report.md`).
+
+What this proves is local routing and editor mutation — not a model response and not a provider
+integration. The card's **External LLM Handoff** note states the boundary:
+
+> Copy or download the manifest and prompt, then run the Node CLI. It defaults to deterministic mock
+> mode; live use requires `--live --allow-remote-content` and defaults to Gemini from your local
+> Keychain helper.
+
+Live planning is a separate Node CLI concern (`npm run automation:ai-edit` and friends), outside the
+browser. A valid CLI plan is not proof that the browser applied it.
+
+---
+
+## Honest boundaries
+
+| Thing | Boundary |
+| --- | --- |
+| Automation panel | Pro workspace only. The bridge, editor-command registry, DOM events, and `window.gimpshopAutomation` stay mounted in Essentials |
+| **Open Agent Run** button in the panel | Present only in builds with agent runs compiled in (local Vite `serve` with `GIMPSHOP_AGENT_RUNS=1`). Opening it does **not** switch the workspace to Pro |
+| **External · MCP** inbox | Local development only (`GIMPSHOP_LOCAL_AI=1 GIMPSHOP_MCP=1` under Vite `serve`); tree-shaken out of static and hosted builds |
+| Project batches | Require the Web Locks API; unavailable rather than degraded without it |
+| Content-Aware Fill / Match Color To Below / Extract Palette | Usable in single and picked-file runs; refused in project batches |
+| Jobs storage | Metadata only — reviewed recipe snapshot, lifecycle, attempts, step status, permission and skip outcomes, export metadata, bounded report summary. Never source bytes, output bytes, raw provider responses, or credentials |
+| Exports | Browser download *requests*. Neither a receipt nor a completed request proves the file reached your filesystem |
+| Automatic replay | Deliberately unsupported for a possibly side-effecting project batch after a crash, lease loss, pause, cancellation, or interruption |
+| Background workers | Not shipped. Server-side or background project-batch workers are proposed, not promised |
+
+`docs/CAPABILITY_MATRIX.md` is authoritative if this table and it ever disagree.
+
+---
+
+## What can go wrong
+
+**"Open or create a document before running an automation recipe."**
+The Run and Run Variants buttons need a document. Task packs do not — they create their own canvas.
+The same sentence appears as a runtime error if a recipe reaches the runtime with no document.
+
+**"Job parameters need valid JSON before running."** / **"Variant queue needs valid JSON before
+running."**
+The editors are strict JSON. Inline errors name the problem, up to three at a time — for example
+*Parameters must be a JSON object.*, *Variant queue must be a JSON array.*, or
+`variants[1].variables must be an object.`
+
+**"Missing automation parameters: accent, headline"**
+A `required` parameter, or a `{{token}}` used somewhere in the recipe, has no non-empty value.
+Nothing was edited. Fill the values and run again.
+
+**"Resolved automation recipe is invalid:" followed by field errors**
+Substitution produced something the schema rejects — most often a color parameter that did not
+resolve to `#rrggbb`. Again, nothing was edited.
+
+**"Recipe JSON needs fixes before it can be saved."**
+Import validation failed. Read the listed paths; they point at the exact offending field.
+
+**"Choose batch source images before running a batch."** / **"Choose a project before running a
+project batch."** / **"This project has no documents to batch."**
+The corresponding source has not been chosen, or the chosen project is empty.
+
+**"This project has no available documents. Add a saved snapshot or re-grant an original file before
+queueing automation."**
+Every selected document is unavailable — a revoked file handle or an evicted snapshot. Re-grant or
+re-add before queueing.
+
+**"Project batch automation cannot run Content-Aware Fill, Match Color To Below, or Extract
+Palette…"**
+Swap the step for a context-free photo action, or use the reviewed local region treatment for
+spatial work.
+
+**"Automation is unavailable because this browser session cannot coordinate edits across tabs. Use a
+current browser over HTTPS or localhost, or continue editing manually."**
+The Web Locks API is missing or the context is insecure. Every execution control becomes a disabled
+native control with this text as its accessible explanation. The app does not fall back to a weaker
+in-page lock.
+
+**Resume is disabled on an otherwise eligible job**
+This tab's runner could not obtain the Web Lock. The explanation is scoped to this tab and says
+nothing about other tabs — another tab may still be able to resume.
+
+**"This run stopped before completion. Its effects are not confirmed and it will not restart
+automatically."**
+A crash, lease loss, or interruption left a target in an unknown state. Review the project, then
+submit a new batch. If a specific step was in flight the message names it instead.
+
+**"Agent command JSON needs fixes before it can run."**
+The pasted command did not parse or did not match a known command shape. Unknown commands are
+rejected before any payload is read.
+
+**"Browser provider commands were removed. Use deterministic mock automation or the external Node
+CLI handoff."**
+You pasted `run-openai-edit` or `get-openai-edit-status`. Use the Mock buttons, or the external Node
+CLI.
+
+**Bridge status shows `offline`, or Self-Test reports "Self-test needs …"**
+One of the required checks failed. *Canvas actions are still mounting* usually resolves itself
+within a moment of load; a Window API or Event gateway mismatch means the installed surface no
+longer matches the manifest and names exactly which entries are missing or undeclared.
+
+**"Automation Recovery Required"**
+An isolated automation run could not verify that it restored your editor session. This is a terminal
+quarantine: a non-dismissible, keyboard-contained dialog blocks editing, and there is no automatic
+retry. **Reload GIMPshop Web…** opens a second confirmation; **Stay Blocked** leaves the session
+blocked. Reloading may discard unsaved browser-session work and does not recover the automation.
+
+**A recipe ran but the exported file is not where you expected**
+Exports are browser download requests. Check your browser's download destination and any "ask where
+to save" setting. Jobs reports *browser download requests initiated*, which is a truthful count of
+requests, not of saved files.
+
+---
+
+## Related chapters and references
+
+- `docs/AUTOMATION.md` — the full automation and LLM tooling reference, including the recipe
+  contract, structured command parameters, and the project-batch/durable-jobs contract.
+- `docs/CAPABILITY_MATRIX.md` — the authoritative boundary of what is shipped, gated, and not
+  promised.
+- `src/lib/automation/recipe/recipes.ts` — the TypeScript source of truth for the recipe schema,
+  built-in recipes, and task packs.

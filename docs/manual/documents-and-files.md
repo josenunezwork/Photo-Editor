@@ -1,0 +1,623 @@
+# Documents, tabs, and file formats
+
+This chapter covers how a document begins, how several documents coexist in tabs, and every file
+format GIMPshop Web can read or write. It is the reference for "which format keeps my layers?",
+"why did that file refuse to open?", and "what exactly is inside a `.gimpshop`?".
+
+Everything here works in both the Essentials and Pro workspaces and in every build, unless a
+section says otherwise. Nothing in this chapter uploads anything: files are read by the browser,
+processed on your GPU, and written back out as ordinary browser downloads.
+
+## What a document is
+
+A document is the unit the editor works on. It holds:
+
+- a **name**, a pixel **width** and **height**, and a **dpi** (authoring density);
+- **colour settings** and, when the source file carried one, the **embedded ICC profile** bytes;
+- **guides** and **annotations** (document-space pinned notes);
+- an ordered **layer** list with groups, plus the **active layer**;
+- the current **selection**;
+- a **revision** counter that increases on every committed change.
+
+Two hard size ceilings apply. A project dimension may not exceed **16,384 px** per side
+(`MAX_PROJECT_DIMENSION`), and a document must additionally fit your device's WebGL2 maximum
+texture size, which is usually the smaller of the two. Files that exceed the device limit are
+refused rather than silently cropped; images that exceed it on open are downscaled to fit, with a
+warning (see "Opening flat images").
+
+## Starting a document
+
+### New Document (Cmd/Ctrl+N)
+
+**File ▸ New…** opens the **New Document** dialog. It contains:
+
+- three canvas preset buttons (see below) that fill in width and height;
+- **Width** and **Height** fields;
+- **DPI**, accepting 1–1200;
+- a **Fill** select: **Transparent**, **White**, **Foreground**, **Background**;
+- a **New canvas** summary line in the app's own wording, for example
+  `1920 x 1080 px · 72 DPI · Transparent background`;
+- a **Create** button.
+
+Foreground and Background fills use the current colour swatches at the moment you press Create.
+
+### Canvas presets
+
+The preset buttons set width and height only — DPI and fill stay as you left them.
+
+| Preset | Size |
+| --- | --- |
+| HD | 1920 x 1080 |
+| Print | 2550 x 3300 |
+| Square | 2048 x 2048 |
+
+The same three presets appear in the Project Hub under **More starting options**, where each tile's
+tooltip spells out the full setup, for example `Create HD canvas - 1920 x 1080 px · 72 DPI ·
+Transparent background`.
+
+### Quick canvas and the new-tab button
+
+Two paths skip the dialog and create a **1600 × 1000 px, 72 DPI, transparent** document
+immediately:
+
+- **Quick canvas** in the Project Hub's Start section (accessible name: "Create a quick 1600 by
+  1000 pixel transparent canvas").
+- The **+** button at the right end of the document tab strip ("Create a new blank document tab",
+  tooltip **New blank document tab**).
+
+### The Project Hub Start tiles
+
+The Project Hub is the front door. Its **Start** section offers:
+
+- **New Canvas** — "Choose size, DPI, and fill"; opens the New Document dialog.
+- **Open File** — "Image or .gimpshop project"; opens the file picker.
+- **Import Folder** — "Open supported images in a folder". On browsers without a directory picker
+  this tile becomes **Select Multiple Images**, "Open supported images with a multi-file picker".
+- **Paste Image** — "Clipboard image".
+- **Try Sample** — "Layered demo document". The Essentials quick row labels this action
+  **Open the sample document**.
+
+### Sample documents
+
+**File ▸ Try Sample** opens a layered demo with masks, effects, and editable pixels. The three
+guided variants — **Editable type**, **Live stack**, **Handoff ready** — open the same sample and
+focus the relevant panel (Inspector, Layers, Inspector respectively). They also appear in the File
+menu and in the command palette.
+
+### Refusals when creating
+
+- Out-of-range size: `Canvas size must be between 1 and <max>px per side.` where `<max>` is your
+  device's maximum texture size.
+- A document whose retained bytes would exceed the session budget is refused before any texture is
+  allocated, with the byte-admission refusal message.
+
+## Opening files
+
+### The picker (Cmd/Ctrl+O)
+
+**File ▸ Open…** uses the File System Access picker where the browser supports it, which captures a
+re-grantable file handle so the same file can be reopened later without a fresh prompt. Elsewhere
+it falls back to a hidden multi-file input. The input accepts:
+
+```
+.gimpshoproj, .gimpshop, .ora, .psd, .psb,
+application/x-gimpshop-project, application/x-gimpshop,
+image/openraster, image/vnd.adobe.photoshop,
+image/png, image/jpeg, image/webp, image/*
+```
+
+### Open Folder
+
+**File ▸ Open Folder…** (command id `editor.file.open-folder`) uses the directory picker when
+available, otherwise the multi-file picker. Directory scanning matches by name only, so it finds
+`.gimpshoproj`, `.gimpshop`, `.ora`, `.psd`, `.psb`, `.png`, `.jpg`, `.jpeg`, and `.webp`. Every
+match opens into its own tab. If nothing matches you get `No supported images found in that
+folder.`; if the tab limit is reached partway through, the remainder are skipped with
+`N files skipped — document tab limit`.
+
+### Open Recent
+
+**File ▸ Open Recent…** lists remembered files. When a re-grantable handle was captured, the entry
+reopens the exact file after a permission re-check. When the handle is missing or has gone stale
+(moved, deleted, or denied), the app falls back to the normal picker so you can point at the file
+again. Browser security is the reason: names can be remembered, handles often cannot.
+
+### Drag and drop
+
+Drop files onto the canvas. The overlay tells you what will happen: "Drop image to place as layer,
+project to open" when a document is open, "Drop image or project to open" when none is.
+
+- **One plain image, with a document already open** → placed as a new layer above the active layer.
+- **One project file** (`.gimpshoproj`, `.gimpshop`, `.ora`, `.psd`, `.psb`) → always opened, never
+  placed.
+- **Several files** → each opens into its own tab, subject to the tab limit.
+- **Nothing supported** → `This file type is not supported. Drop an image, .gimpshop, .ora, or
+  .psd/.psb file.`
+
+### Place as Layer
+
+**File ▸ Place as Layer…** inserts an image above the active layer, centred, in the current
+document. It is disabled without a document. Layered formats refuse placement with their own
+message:
+
+- `Project files cannot be placed as layers.`
+- `OpenRaster documents cannot be placed as a single layer. Open the document instead.`
+- `Photoshop documents cannot be placed as a single layer. Open the document instead.`
+
+Placing also refuses while an edit is in flight (`Finish or cancel the active edit before placing an
+image.`) and if the document changed during the decode (`The document changed while the image was
+being placed. Try again.`).
+
+## Document tabs
+
+The tab strip sits above the canvas. Its parts, left to right: a **Back to the Project Hub** home
+button, the tab list, and the **+** new-tab button.
+
+Each tab shows a dot and the document title. The dot turns accent-coloured when that document has
+unsaved changes. Hovering a tab shows its live-session size, for example `Untitled · 12.3 MB live
+session`.
+
+### Limits
+
+- **8 documents** open at once. At the limit the **+** button disables with the tooltip
+  **Document tab limit reached**, and other open paths report `Up to 8 documents can stay open at
+  once. Save and close a tab before opening another.`
+- **About 512 MiB per tab** and **about 1 GiB across all tabs** of retained live-session memory.
+  Exceeding either refuses the capture with a message naming the estimate and the limit, and asking
+  you to save and close another document, reduce pixel data, or clear history.
+
+The retained estimate counts float16 RGBA layer source textures, RGBA8 masks, the float32 selection,
+the compositor's effected-layer cache, and history's tracked GPU snapshots — not just visible
+pixels.
+
+### Switching, and why it is lossless
+
+Click a tab, or use the keyboard inside the tab list: **Left/Right arrow** move between tabs,
+**Home** and **End** jump to the first and last, **Delete** or **Backspace** closes the active tab.
+A switch confirms with `Switched to <title>`.
+
+Each tab keeps its own complete session: document, layers, GPU pixels, undo and redo history,
+viewport, active layer, selection, saved selections, and dirty state. Switching never round-trips
+through PNG or `.gimpshop`, so source precision, hidden pixels, and the full undo timeline stay
+live from tab to tab.
+
+### Closing
+
+Close with the tab's **×** (tooltip **Close tab**, or **Close tab (confirmation required)** when
+dirty), by middle-clicking the tab, or via **File ▸ Close Document** — which is classed as a
+*destructive* command because it discards the document with its layers and undo history.
+
+A dirty tab raises the **Close Document** dialog: *Close “&lt;title&gt;”? Unsaved changes will be
+lost.* with **Cancel** and **Close Without Saving**. Clean tabs close immediately.
+
+Closing the last tab returns you to the Project Hub with an empty tab ready.
+
+### When a tab operation is blocked
+
+Tab operations fail closed rather than half-finishing. You may see:
+
+- `Another document tab is still loading.`
+- `Finish the active raster edit before changing document tabs.`
+- `Finish or cancel the active edit before changing document tabs.`
+- `The document tab could not be opened.` / `The document tab could not be switched.` /
+  `The document tab could not be closed.`
+- `The document tab was closed, but some resources could not be cleaned up.`
+
+If opening a new tab fails, the previous document is restored and the half-created tab is removed.
+
+## Document isolation
+
+"Isolation" means two different things, both worth knowing.
+
+**Tab isolation** is the ordinary case described above: one live session per tab, no shared state,
+no serialization on switch.
+
+**Automation document isolation** is a stricter, temporary lease. Some automation and review flows
+open a *transient* document — for example to render a local preview — take an exclusive lease on it,
+do the work, then restore your original document and tab before returning control. While a lease is
+held, the editor chrome is made inert. The lease is fenced by exact document object, revision, and
+tab identity, so a stale or foreign document can never be mistaken for the leased one; if a check
+fails you get `Automation lost its leased document tab.` or an isolation-integrity error and the
+work is abandoned rather than applied.
+
+If safe restoration cannot be verified, the session enters terminal quarantine: a non-dismissible
+**Automation Recovery Required** dialog blocks editing. There is no automatic recovery or retry;
+**Reload GIMPshop Web…** opens a second confirmation, and **Stay Blocked** leaves the session
+blocked. Reloading may discard unsaved browser-session work.
+
+Transient documents also refuse to start while other work owns the canvas, with messages such as
+`Finish or cancel the active text edit before opening a transient automation document.` and
+`Wait for the current canvas operation before opening a transient automation document.`
+
+## The native project format: `.gimpshop`
+
+### Saving
+
+- **File ▸ Save Project** (Cmd/Ctrl+S) writes the archive using the current project file name.
+- **File ▸ Save Project As…** opens the **Save Project As** dialog: a **File name** field with a
+  live preview (`Downloads as My Photo.gimpshop`, or `Blank names download as Untitled.gimpshop`),
+  the note *"Project archives keep layers, masks, selections, and document state for offline
+  editing."*, and a **Save** button.
+
+Saving produces a **browser download**. It does not write back over the file you opened, even when
+a file handle was captured. File names are sanitized: characters outside `a-z 0-9 . _ -` and space
+become `_`, runs of whitespace collapse, an empty name becomes `Untitled`, and a single `.gimpshop`
+suffix is applied.
+
+On success you get `Saved <file>` and the tab's dirty dot clears. If the tab changed while the
+archive was being built you get `Downloaded <file>, but the tab changed during save and remains
+unsaved.` — the file is on disk, but the save is deliberately not credited to a document that is no
+longer the one that was captured.
+
+### What is inside
+
+A `.gimpshop` is a ZIP archive with `format: "gimpshop-web"`, `version: 1`:
+
+| Entry | Contents |
+| --- | --- |
+| `manifest.json` | Document metadata, viewport, and the full layer list |
+| `layers/<id>.png` | One PNG per raster layer, at its source size |
+| `masks/<id>.png` | One PNG per layer mask |
+| `selection.png` | The active selection mask, when one exists |
+| `selections/<id>.bin` | Each stored (named) selection, bounds-cropped 8-bit or RLE |
+| `profiles/source.icc` | The embedded source ICC profile, when one exists |
+
+The manifest carries document id, name, width, height, dpi, guides, annotations (omitted entirely
+when there are none), active layer, revision, selection metadata, saved selections, colour settings,
+and the saved viewport (zoom and pan). Each layer entry carries everything the model holds: type,
+visibility, lock, opacity, blend mode, offset, rotation, optional perspective quad, source and
+composited size, mask flags, the non-destructive effect stack, layer styles, text content, vector
+content, parent id, clipping flag, adjustment scope, collapse state, and colour label.
+
+This is the only format that preserves the document as you are editing it. Use it whenever you need
+layers, masks, effects, styles, text metadata, guides, and pinned canvas annotations to survive.
+
+### Reopening
+
+Opening a `.gimpshop` restores the document, the saved viewport, and the stored selections. Layer
+ids are remapped on import, so the same project file can be open in two tabs at once without the
+two copies colliding.
+
+Reading is bounded, and a breach is an error, not a silent truncation: **512 MB** compressed
+archive, **4,096** entries, **512 MB** per expanded entry, **1 GiB** total expanded, and a
+**16 MB** manifest.
+
+Structural problems fail the load with a named error:
+
+- `This .gimpshop file is missing manifest.json.`
+- `Unsupported .gimpshop project version.`
+- `Project asset "<path>" is missing.`
+- `Project layer "<name>" is missing its mask asset.`
+- `Project layer "<name>" source dimensions do not match its pixel asset.`
+- `Project manifest contains duplicate layer id "<id>".`
+- `Document "<name>" exceeds the GPU texture limit…`
+
+Non-structural damage degrades instead of failing. A malformed effect, layer style, annotation, or
+stored selection row is dropped individually — losing one adjustment or one parked selection is
+treated as strictly better than losing the document. A malformed perspective quad or vector payload
+is dropped whole rather than repaired, so the layer keeps its pixels and simply stops being
+live-editable in that respect.
+
+## OpenRaster (`.ora`)
+
+OpenRaster is an **interchange** path, not a second native format. GIMPshop Web targets the
+OpenRaster **0.0.6** baseline.
+
+### Exporting
+
+Under **File ▸ Layered Interchange**:
+
+- **Export OpenRaster (.ora)** — writes the editable layer stack, groups, blend modes,
+  `mergedimage.png`, and a thumbnail (bounded to 256 × 256).
+- **Export OpenRaster — Flattened (.ora)** — writes one full-canvas raster layer.
+
+Both report their fidelity in the toast, for example `Exported photo.ora · 3 fidelity warnings,
+1 compatibility warning`, or plain `Exported photo.ora` when nothing was lost.
+
+The baseline cannot carry several things the editor can, and each omission is an explicit warning
+rather than a silent approximation:
+
+- the document selection and guides are omitted;
+- adjustment layers are omitted from the editable stack (their result is still in
+  `mergedimage.png`);
+- non-destructive effects, layer styles, and masks cannot be preserved as editable;
+- layer rotation is dropped — only integer x/y offsets survive;
+- editable text and vector layers are exported as raster pixels;
+- non-integer resolutions are rounded to whole ppi;
+- a layer with an invalid or cyclic group parent is exported at the root.
+
+The flattened variant states its trade honestly: it preserves rendered canvas appearance and alpha,
+canvas dimensions, document resolution, and baseline compatibility; it sacrifices editable layer and
+group structure, editable text/adjustments/effects/styles/masks/transforms, hidden layer content,
+and selections, guides, and editor-only metadata. Its toast says so: `Exported <file> · appearance
+preserved in one raster layer; source editability was intentionally flattened`.
+
+### Importing
+
+Opening an `.ora` restores raster layers, group nesting, opacity, visibility, and blend modes
+(including pass-through versus isolated stacks). **Masks are not imported** — the baseline has no
+editable mask representation. Compatibility problems in the file are reported, not hidden:
+non-first or compressed `mimetype` entries, a `mergedimage.png` whose size disagrees with the
+declared canvas, oversized or wrongly profiled thumbnails, unreferenced data assets, unknown
+elements, and a version other than the baseline all raise warnings that appear in the
+`Opened <file> · …` toast.
+
+Failures during load are named, for example `OpenRaster layer "<name>" is missing its source
+asset.` and `OpenRaster layer "<name>" source dimensions do not match its pixel asset.`
+
+## Photoshop (`.psd`)
+
+Also interchange. The capability matrix is explicit that full Adobe Photoshop compatibility is
+**not promised**.
+
+### Importing
+
+Open a `.psd` like any other document. Decoding uses the `ag-psd` library.
+
+| Area | Import | Export | Notes from the capability report |
+| --- | --- | --- | --- |
+| Raster layers | full | full | Straight-alpha RGB pixels, bounds, opacity, visibility, common blend modes |
+| Groups | full | full | Nested order, visibility, opacity, collapse state, pass-through/isolation |
+| Clipping | full | full | Same-parent clipping runs preserved; invalid runs normalized |
+| Bitmap masks | partial | partial | Mask pixels and enabled state survive; feather, density, vector editability, independent mask transforms do not |
+| Text | partial | none | One editable style plus the PSD raster preview import; export is raster-only |
+| Adjustment, vector, smart layers | partial | none | Raster previews import as ordinary raster layers; source semantics are not reconstructed |
+| Layer effects | none | none | Photoshop effects are reported, not silently approximated |
+| Colour profiles and precision | partial | partial | Bitmap/Grayscale/RGB import into sRGB; 16/32-bit converts to 8-bit sRGB; embedded ICC bytes are not exposed by ag-psd |
+| PSB and unsupported colour modes | none | none | Large Document Format, Indexed, CMYK, Multichannel, Duotone, and Lab are rejected with a clear error |
+
+Import warnings you may see summarized in the `Opened <file> · …` toast include ignored linked or
+embedded smart-object file references (no PSD path is ever dereferenced), flattened artboard
+metadata, colour-mode conversion, precision conversion, the assumed sRGB profile, omitted group
+masks, secondary masks, non-editable vector masks, and — when no editable raster layers were
+available — a single flattened composite layer.
+
+Limits and refusals:
+
+- `.psb` opens are rejected: `PSB Large Document files are not supported.`
+- Over the size ceiling: `PSD file exceeds the 512MB browser import limit.`
+- `PSD layer "<name>" is missing its decoded pixel asset.` /
+  `PSD layer "<name>" source dimensions do not match its decoded pixels.`
+
+### Exporting
+
+**File ▸ Layered Interchange ▸ Export Photoshop (.psd)** writes a PSD with layers, groups,
+clipping, masks, and a rendered composite preview. Text is written as raster only — intentionally,
+because ag-psd's text writing is incomplete. The source ICC profile is not written, and the active
+selection is not represented. If the document has editable layers but no composite preview could be
+produced, the export warns that some file browsers may show no thumbnail.
+
+Output is bounded by a 512 MB file limit and a 1 GiB working-set limit.
+
+## Portable project archives (`.gimpshoproj`)
+
+`.gimpshoproj` is **not a document format**. It transfers a whole Library project — project
+metadata, cull metadata, snapshot documents, and readable handle-source files. Opening one is
+routed to a Library import before any document sniffing, so it can never be mistaken for a
+`.gimpshop`. Import creates a fresh **Local** project and **opens no tabs**; you land in the Project
+Hub's Projects section on the imported project, with `Imported “<name>”.`
+
+It is a transfer path, not a guaranteed complete backup: unreadable or remote-only documents can be
+skipped, and per-document version history is excluded by design. Bounds are 512 MiB compressed,
+4,096 entries, 512 manifest documents, 512 MiB per expanded entry, and 1 GiB total expanded data.
+See the Projects chapter for the full workflow.
+
+## Opening flat images
+
+Recognition works two ways. By **name**, `.png`, `.jpg`, `.jpeg`, and `.webp` are always accepted.
+By **type**, any file the browser reports as `image/*` is accepted — so whether a TIFF, BMP, GIF, or
+AVIF opens depends on whether *your browser* can decode it. Folder scans, which see names only, are
+limited to the four name-recognized extensions plus the project formats.
+
+On open the app:
+
+- fits the image within your GPU's maximum texture size, downscaling if needed and telling you:
+  `<name> was resized from 6000 x 4000px to 4096 x 2731px to fit the GPU texture limit.`;
+- extracts and retains any embedded ICC profile, warning when the browser converted it:
+  `<profile name> was browser-converted into the editor's linear-sRGB working pipeline.`;
+- reads the file's declared density (dpi) and keeps it as authored, even when the pixels were
+  downscaled.
+
+Camera **RAW files do not open**. CR2, NEF, ARW, DNG and similar containers are not decodable by
+browser codecs, and the RAW decoder decision (ADR 0011) is recorded as *"Accepted for qualification;
+distribution blocked"* — qualification work exists, but no RAW path ships. Dropping a RAW file gives
+you the unsupported-file-type message.
+
+## Exporting flat images
+
+### Quick Export PNG
+
+**File ▸ Quick Export PNG** encodes the visible document composite as a lossless PNG at native size
+and downloads it immediately. No dialog, no options.
+
+### Export for Web (Shift+Cmd/Ctrl+E)
+
+**File ▸ Export for Web…** opens the **Export for Web** dialog. In the command palette the same
+command also answers to the alias **Export As** (`editor.file.export-as`).
+
+The dialog has a live preview on the left (with a **Preview backdrop** choice of **Grid**, **White**,
+or **Black**, an **Encoded size** readout, and a **Source capture** readout) and the controls on the
+right.
+
+**Format.** PNG, JPEG, WebP, AVIF, TIFF, BMP, PDF. AVIF only appears when the browser can actually
+encode it — the option is probed rather than assumed, because canvases silently fall back to PNG for
+unsupported types. File extensions are canonical: JPEG writes `.jpg`, TIFF writes `.tif`, everything
+else uses its own name.
+
+**Output matte.** **Alpha** keeps transparency where the format supports it; **W** and **B** flatten
+onto white or black. JPEG and BMP always flatten.
+
+**Bit depth.** **8-bit** or **16-bit**. 16-bit is TIFF-only, requires the float compositing pipeline
+(the option is disabled otherwise, explaining "16-bit output needs the float compositing pipeline,
+which this device's WebGL2 lacks"), and exports at the native document size only — it locks the size
+queue to one entry, because the resampling path is 8-bit. Encoded size is not measured for 16-bit
+TIFF, since the live preview snapshot is 8-bit.
+
+**Quality.** A percentage, used by the lossy encoders.
+
+**Metadata.** Optional **Author**, **Copyright**, and **Description** fields. The dialog states the
+rule directly: *PNG, JPEG, TIFF, and PDF carry entries; WebP, AVIF, and BMP do not. Empty fields add
+nothing. No location, camera details, or timestamps are added.* Switching to a format that cannot
+carry metadata keeps your entries for later rather than discarding them.
+
+**Responsive size queue.** Up to **8** queued sizes, each with its own scale, dimensions, and file
+name suffix, exported in one run.
+
+**Export scope.** **Document** (the visible composite), **Selection**, or **Layer**. If a remembered
+scope no longer applies the dialog falls back and says so: *"Selection export was remembered, but
+this document has no active selection. Using Document instead."* and the equivalent for Layer.
+
+**Saved presets.** Export settings can be stored and recalled by name.
+
+Every successful export downloads and reports `Exported <file>`.
+
+### What each output format carries
+
+| Format | Alpha | Metadata | Notes |
+| --- | --- | --- | --- |
+| PNG | yes | yes | Lossless; density written as `pHYs` |
+| JPEG | flattened | yes | Density written into JFIF; matte required |
+| WebP | yes | no | |
+| AVIF | yes | no | Only offered when the browser can encode it |
+| TIFF | yes | yes | PackBits (lossless run-length) by default; 8-bit or 16-bit; density in tags 282/283/296 |
+| BMP | flattened | no | 24-bit `BI_RGB`; alpha always flattened because BMP alpha handling is inconsistent across readers; density as pels-per-metre |
+| PDF | — | yes | One page; page size derives from the document dpi; `/ICCBased` when a profile is embedded, `/DeviceRGB` otherwise; no dates or device data inferred |
+
+Formats that can carry a profile are tagged with the generated sRGB profile, matching the editor's
+documented sRGB output boundary.
+
+The document's **dpi** is what fixes physical size. Scaling resamples the pixel grid without
+touching the density, so a 2550 × 3300 px document at 300 dpi exported at 50% becomes
+1275 × 1650 px on a 4.25 × 5.5 in page.
+
+### What is never in exported pixels
+
+Canvas annotations, guides, rulers, selection marching ants, cursors, and every other editor overlay
+live in presentation layers and are never composited into output. This is a structural guarantee:
+the pixel-output boundary is handed compositor readback only, with no overlay surface available to
+rasterize. It applies equally to Save, Export, Quick Export, Copy Composite, Stamp Visible, Flatten,
+Library snapshots, and recovery snapshots.
+
+Canvas annotations are stored — in `.gimpshop` and in Library snapshots — as document-space
+coordinates and text. They travel with the project, never with the picture.
+
+### Clipboard output
+
+**File ▸ Copy to Clipboard** copies the composite as a native-size PNG. **File ▸ Copy to Clipboard
+at Scale** offers 75%, 50%, and 25% variants, each with its own command id. **Edit ▸ Paste / Place
+Image** (Cmd/Ctrl+V) brings a clipboard image back in.
+
+## Format chooser: which one do I want?
+
+| Goal | Use |
+| --- | --- |
+| Keep working on this later, with everything intact | **Save Project** (`.gimpshop`) |
+| Hand layers to GIMP, Krita, or MyPaint | **Export OpenRaster (.ora)** |
+| Hand layers to Photoshop | **Export Photoshop (.psd)**, expecting the documented gaps |
+| Hand over appearance only, as a valid `.ora` | **Export OpenRaster — Flattened** |
+| Web image, transparency | PNG (or WebP) |
+| Web image, photographic, small | JPEG or WebP |
+| Print handoff | TIFF (16-bit where the device supports it), or PDF |
+| Fastest possible flat file | **Quick Export PNG** |
+| Move a whole project to another device | `.gimpshoproj` (Projects chapter) |
+
+## Automatic session recovery
+
+While you have unsaved changes, the editor writes a private crash checkpoint to browser storage a
+couple of seconds after you pause editing. On the next load with no document open, it offers
+**Restore previous tabs?**, showing how many dirty tabs were found and stating plainly: *Recovery
+checkpoints preserve visible 8-bit pixels, masks, and selection, but not undo history or full float
+precision.* The buttons are **Discard** and **Restore Tab** / **Restore All Tabs**.
+
+After a restore you get `Recovered N dirty tabs from 8-bit crash checkpoints. Undo history is
+unavailable and float precision may have been reduced.`
+
+Recovery is a safety net, not a save. It is bounded (256 MiB per record, 512 MiB aggregate, at most
+8 session records), it is cleared when you save that tab's project or close its tab, and it never
+leaves your device. Live tab switching, by contrast, is lossless — the two mechanisms are not
+interchangeable.
+
+## Finding these commands
+
+Press **Cmd/Ctrl+K** for the command palette and search for the action rather than the menu:
+
+- `new` → the New Document setup dialog
+- `open` → Open…, `open folder` → Open Folder…, `open recent` → Open Recent…
+- `place` → Place as Layer…
+- `save project` → Save Project and Save Project As…
+- `export for web` or `export as` → the Export for Web dialog
+- `quick export` → Quick Export PNG
+- `openraster` or `photoshop` → the Layered Interchange exports
+- `close document` → Close Document
+- `sample` → Try Sample and the three guided tours
+
+## What can go wrong
+
+**"This file type is not supported. Drop an image, .gimpshop, .ora, or .psd/.psb file."** — The drop
+contained nothing openable. Camera RAW lands here.
+
+**"Could not open `<name>`."** — A generic wrapper around a decode failure; the underlying message
+is shown when there is one.
+
+**"PSB Large Document files are not supported." / "PSD file exceeds the 512MB browser import
+limit."** — Hard refusals for `.psb` and oversized PSDs. Re-save from Photoshop as a `.psd` within
+the limit.
+
+**"Document `<name>` exceeds the GPU texture limit…"** — The file is larger than this device can
+hold as a texture. It is refused rather than silently reduced. A different device with a larger
+maximum texture size can open it.
+
+**"This .gimpshop file is missing manifest.json." / "Unsupported .gimpshop project version." /
+"Project asset `<path>` is missing."** — The archive is damaged or truncated. Structural errors stop
+the load; they are never patched over.
+
+**"Project layer `<name>` source dimensions do not match its pixel asset."** — The manifest and the
+stored PNG disagree. The load stops rather than uploading mismatched pixels.
+
+**"Up to 8 documents can stay open at once. Save and close a tab before opening another." /
+"N files skipped — document tab limit"** — The tab cap. Close something.
+
+**"This document retains about X, above the Y per-tab safety limit…" / "Open document tabs would
+retain about X, above the Y live-session safety limit…"** — The memory budget, measured before
+anything is allocated.
+
+**"Another document tab is still loading." / "Finish the active raster edit before changing document
+tabs." / "Finish or cancel the active edit before changing document tabs."** — A tab operation is
+fenced behind in-flight work. Finish or cancel the stroke, transform, or text edit first.
+
+**"The new document was not created or opened." / "The document tab could not be opened."** — The
+open failed; the half-created tab is removed and your previous document is restored.
+
+**"The document tab was closed, but some resources could not be cleaned up."** — The close
+succeeded; some GPU or storage cleanup did not. The tab is gone and the target document is live.
+
+**"Downloaded `<file>`, but the tab changed during save and remains unsaved."** — The archive
+downloaded, but the tab is no longer the document that was captured, so the save is not credited.
+Save again from the document you meant.
+
+**"16-bit export needs the float compositing pipeline, which this device's WebGL2 lacks." / "16-bit
+TIFF exports at the native document size only."** — Deep-colour export fails closed instead of
+quietly degrading to 8-bit or resampling.
+
+**"`<FORMAT>` export does not carry copyright metadata."** — You asked a WebP, AVIF, or BMP export to
+embed metadata. Switch to PNG, JPEG, TIFF, or PDF, or clear the fields.
+
+**"Selection export was remembered, but this document has no active selection. Using Document
+instead."** — A remembered export scope no longer applies; the dialog falls back and tells you.
+
+**"Automation Recovery Required"** — A transient automation document could not be safely unwound.
+Editing is blocked and there is no automatic retry; **Reload GIMPshop Web…** asks for a second
+confirmation, and reloading may discard unsaved browser-session work.
+
+**A download that does not appear on disk.** Every save and export is a browser download request.
+The app can report that it issued one; it cannot prove your operating system wrote a file. Confirm
+in your download folder before treating an export as delivered.
+
+## Related reading
+
+- `docs/manual/overview.md` — the Project Hub, workspaces, and where files live.
+- `docs/CAPABILITY_MATRIX.md` — the authoritative boundary, including "Unsupported Or Not Promised".
+- `docs/USER_GUIDE.md` — Projects, versions, Library snapshots, and Cloud backup.
+- `docs/adr/0011-raw-ingest-wasm.md` — the RAW decision and why RAW does not ship.
+- `docs/adr/0017-color-managed-output.md` — the colour-managed output policy behind sRGB tagging and
+  16-bit TIFF.

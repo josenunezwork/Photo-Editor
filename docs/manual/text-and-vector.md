@@ -1,0 +1,711 @@
+# Text and vector layers
+
+This chapter covers editable type, the font browser, Type Styles, and the Shape and Pen
+tools. It supersedes the text and vector coverage in `docs/USER_GUIDE.md`.
+
+Everything described here runs entirely in the browser. Nothing in this chapter is
+Pro-workspace only, hosted-build only, or gated behind a flag: the Text, Pen, and Shape
+tools, the Inspector sections, the Type Styles, and the handoff snippets behave identically
+in the Essentials and Pro workspaces. The only visible difference is toolbar placement —
+Essentials keeps **Text** directly on the toolbar and puts **Pen** and **Shape** under
+**More tools**, with their normal shortcuts intact. Pro shows all three on the toolbar.
+
+---
+
+## What a text layer is
+
+A text layer is a normal raster layer that carries an editable text sidecar. The layer's
+`type` never changes; the pixels you see are re-rendered from the sidecar every time you
+change it. That is why a text layer composites, masks, clips, takes adjustments and layer
+styles, and warps through the perspective transform exactly like any other layer.
+
+One text layer carries **one** style. The stored fields are: content, font family, font
+size, color, alignment (`left` / `center` / `right`), bold, italic, optional numeric font
+weight, optional font width percentage, letter spacing, line height, and an x/y position in
+layer-local pixels.
+
+Consequences worth knowing before you start:
+
+- **There are no character or paragraph runs.** You cannot bold one word inside a
+  paragraph. Use a second text layer.
+- **There is no text box and no automatic wrapping.** Lines break only where you typed a
+  newline. A long line runs off the canvas rather than reflowing.
+- **`y` is the top of the first line**, not a baseline. Each following line sits
+  `font size × line height` pixels lower.
+- **Alignment is anchored at `x`.** Left-aligned text starts at `x`; centered text is
+  centered on `x`; right-aligned text ends at `x`.
+
+## What a vector layer is
+
+The Shape and Pen tools produce **vector layers**, built on exactly the same idea: a
+`raster` layer carrying live geometry that is re-rasterized on every committed edit. The
+compositor never learns about vectors, so a vector layer behaves like any other layer in the
+stack.
+
+The geometry is a list of shapes. Each shape has a path (one or more subpaths of bezier
+anchors, each subpath open or closed), a fill (`#rrggbb`, alpha, on/off), and a stroke
+(`#rrggbb`, alpha, width in source pixels, on/off). Shapes paint in array order — index 0
+first, so later shapes sit on top. Fill uses the nonzero winding rule; stroke is
+center-aligned with round joins and caps.
+
+Two labels appear throughout the UI, and they are derived, not chosen:
+
+- **Path layer** — every subpath is open. That is what the Pen tool produces when you do not
+  close the path.
+- **Shape layer** — at least one subpath is closed. That is what the Shape tool always
+  produces.
+
+Both text and vector rasterization go through an offscreen canvas2d as a deliberate,
+documented exception to the WebGL2-only rule; canvas2d never composites anything.
+
+---
+
+## Creating text
+
+### With the Text tool
+
+1. Press **T** (or pick **Text** in the toolbar).
+2. Set up the typography in the options bar first if you want to — a new layer takes the
+   current options, not a default.
+3. Click on the canvas. The click point becomes the text's x/y.
+
+The layer is created with the tool's current **Text**, **Font**, **Size**, **Line**,
+**Track**, bold/italic, and alignment, and takes its color from the **foreground** swatch.
+The status toast reads `Text layer added · type on canvas, then commit`, and the on-canvas
+editor opens immediately with the placeholder selected, so you can type over it right away.
+
+If you click on an existing **unlocked** text layer instead of empty canvas, the Text tool
+opens that layer's on-canvas editor rather than stacking a new layer on top. The hit test
+uses rendered glyph coverage plus a small padding of `max(4, font size × 0.15)` pixels, so
+you do not have to hit a stroke exactly.
+
+The status-bar hint for the tool reads: *Click the canvas to place editable text with the
+current typography settings.*
+
+### With the dialog
+
+**Layer ▸ Add Text Layer…** opens a form with Name, Text, Font, Style (bold/italic and
+alignment), Size, Line, Track, and Color. It seeds itself from the current tool options and
+the foreground color, and proposes a layer name such as `Text 1`.
+
+A live summary line under **New text layer** restates what you are about to create, for
+example:
+
+```
+Text 1 · Text layer · Sans (Inter) · 48 px Bold · Left · Line 1.25 · Track 0 · #F2F2F4 · "New text"
+```
+
+**Create** stays disabled until both Name and Text contain something other than whitespace.
+
+### Defaults and limits
+
+| Field | Tool default | Accepted range |
+| --- | --- | --- |
+| Content | `New text` | any string; newlines preserved |
+| Font | `Inter, system-ui, sans-serif` | any CSS font stack |
+| Size | 48 px | 6 – 400 |
+| Line height | 1.25 | 0.5 – 3 |
+| Tracking | 0 px | −20 – 80 |
+| Weight | 700 when bold, 400 otherwise | 1 – 1000 |
+| Width % | 100 | 50 – 200 |
+| Alignment | Left | left / center / right |
+| Bold / Italic | Bold on, Italic off | — |
+
+Out-of-range numbers are clamped, not rejected. A value that is not a finite number leaves
+the current value alone. A color that is not a parseable hex value is ignored and the
+previous color is kept.
+
+---
+
+## Editing text on the canvas
+
+Double-click a text layer with either the **Move** tool or the **Text** tool to open the
+inline editor over the canvas. A single click with the Text tool on an existing unlocked
+text layer does the same thing.
+
+The editor is a floating text area, positioned and rotated to match the layer, and styled
+with that layer's font, size, weight, width, style, tracking, line height, alignment, and
+color, scaled by the current zoom. Its footer reads:
+
+```
+Esc cancels · ⌘Enter commits
+```
+
+- **Esc** discards the edit; nothing is written to the document and no History entry is
+  created.
+- **Cmd+Enter** (Ctrl+Enter works too) or the **Commit** button writes the new content.
+- **Cancel** is equivalent to Esc.
+- Committing an unchanged string writes nothing. A real change produces one **Edit text**
+  History entry and a toast reading `Updated <layer name>`.
+- Locked layers do not open the editor at all.
+
+Only the **content** is editable here. Typography lives in the options bar (for the next new
+layer) and in the Inspector (for the selected layer).
+
+---
+
+## Editing text in the Inspector
+
+Select a text layer and the Inspector shows a **Text** section. Its header shows the
+rounded `x, y` position and a copy button (**Copy text layer content**).
+
+Controls, in order:
+
+- **Content** — a text area labelled *Text layer content*. It edits a local draft; the draft
+  is written on blur. **Esc** while focused abandons the draft. Selecting a different layer
+  also discards an uncommitted draft rather than carrying it across.
+- **Quick actions** — five buttons: *Center text in canvas*, *Fit text to canvas*, *Fit text
+  to canvas width*, *Text to selection*, *Rasterize text layer*. All except *Text to
+  selection* are disabled on a locked layer, with the tooltip naming the reason (for example
+  *Unlock the text layer to center it*).
+- **Font** — the full [font browser](#the-font-browser).
+- **X** / **Y** — integer position, clamped to `0 … source size − 1`.
+- **Size** (6–400) and **Line** (0.5–3, step 0.05).
+- **Track** (−20–80, step 0.5) and **Weight** (1–1000).
+- **Width %** (50–200), with the note *Variable fonts map Weight to wght and Width to wdth.*
+- **Align** — Left / Center / Right toggle group.
+- **Color** — a color swatch showing the current hex value.
+- **Bold** and **Italic** toggles.
+- **Type styles** — a collapsible disclosure; see below.
+- **Developer handoff** — a collapsible disclosure; see below.
+
+Two behaviours are easy to trip over and are worth stating plainly:
+
+- Setting **Weight** to 600 or more turns the **Bold** toggle on; setting it below 600 turns
+  it off. Toggling **Bold** by hand sets weight 700 or 400 respectively.
+- **Width %** is applied through the canvas `fontStretch` property. If the browser's 2D
+  canvas does not support it, the value is stored and exported but has no effect on the
+  rendered pixels.
+
+Every field change is one History step labelled **Edit text**.
+
+---
+
+## The font browser
+
+The Inspector's **Font** control is the full font browser. It opens a popover with a search
+field, a local-font status row, and a grouped, keyboard-navigable list.
+
+Note the boundary: **the font browser is only in the Inspector.** The Text tool options bar
+and the **Add Text Layer…** dialog use a four-entry list — *Sans (Inter)*, *Serif*, *Mono*,
+*Display*. To use any other family, create the layer first and change its font in the
+Inspector.
+
+### The built-in list
+
+Fifteen curated entries always exist, and each one's value is a complete CSS fallback stack,
+so a missing first choice never makes text disappear. They are grouped as:
+
+- **Recommended** — Sans (Inter), System UI
+- **Sans serif** — Arial, Helvetica Neue, Verdana, Trebuchet MS
+- **Serif** — Serif (Georgia), Times New Roman, Palatino, Garamond
+- **Monospace** — Mono (JetBrains Mono), System Monospace, Courier New
+- **Display** — Display (Impact), Arial Black
+
+Two more groups appear conditionally:
+
+- **Current document** — shown when the selected layer's font stack is not one of the
+  entries above (for example a font that arrived from a PSD import). Its row detail reads
+  *Stored with this document*.
+- **Local fonts** — installed families that are not already covered by the curated list.
+
+Each row previews the family with an `Ag` swatch and its own name set in that family, plus a
+detail line: `<n> faces · <style, style>` for an installed family, `Installed` when no style
+names are reported, `Stored with this document`, or `CSS fallback stack`.
+
+### Loading installed fonts
+
+Installed fonts are not read until you ask. The status row starts with:
+
+> Installed fonts are private until you choose Load local fonts.
+
+Press **Load local fonts** and the browser's own permission prompt appears; the row shows
+*Waiting for permission to list installed fonts…* while it waits. On success it reads, for
+example, `183 local families ready · permission stays in this browser`.
+
+The failure states are explicit, and each one leaves the curated list fully usable:
+
+| Situation | Message | Retry offered |
+| --- | --- | --- |
+| Browser has no Local Font Access API | *This browser cannot list installed fonts. Curated CSS fallback stacks remain available.* | no |
+| Page is not a secure context | *Installed fonts can only be listed from a secure page or localhost.* | no |
+| Permission refused | *Local font access was not granted. Curated CSS fallback stacks remain available.* | **Retry** |
+| Anything else failed | *Local fonts could not be loaded. Curated CSS fallback stacks remain available.* | **Retry** |
+
+Permission is per-browser and per-origin; GIMPshop Web stores no font list of its own.
+
+### Searching and keyboard use
+
+The search box is labelled *Search font families* with the placeholder *Search fonts,
+styles, or groups…*, and a counter shows `visible/total`. Matching is diacritic-insensitive
+and every whitespace-separated token must match somewhere in the family name, label, group
+id, group label, source, style names, PostScript/full-name aliases, or the words `installed`,
+`system`, `local`. So `local mono`, `serif`, and `italic` are all useful queries.
+
+With no matches the list shows **No matching fonts**, *Try a family, style, or group such as
+serif or local.*, and a **Clear search** button.
+
+The list is an ARIA listbox with roving focus. **Arrow Down** / **Arrow Up** move through the
+flattened option list and wrap at both ends, crossing group boundaries; **Home** and **End**
+jump to the first and last option. Choosing a row applies the font and closes the popover.
+
+---
+
+## Type Styles
+
+A Type Style is a saved typography patch: alignment, bold, color, font family, font size,
+optional weight, optional width, italic, tracking, and line height. It does **not** carry
+content or position.
+
+Six built-in styles ship with the app:
+
+| Style | Font | Size | Notes |
+| --- | --- | --- | --- |
+| Hero | Sans (Inter) | 72 px | bold, left, line 1.08, track −1, `#ffffff` |
+| Poster | Display (Impact) | 96 px | bold, centered, line 0.95, `#f8fafc` |
+| Editorial | Serif (Georgia) | 56 px | italic, left, line 1.18, track 0.2, `#f4efe7` |
+| Caption | Sans (Inter) | 24 px | regular, left, line 1.35, `#d6d6df` |
+| Annotation | Sans (Inter) | 32 px | bold, left, line 1.2, track 0.5, `#ffd166` |
+| Mono Label | Mono (JetBrains Mono) | 20 px | bold, left, line 1.25, track 1, `#b9f6ff` |
+
+### Applying one
+
+- **To the selected text layer**: open **Type styles** in the Inspector and click the style.
+  This is one History step labelled `Apply <style> text style`.
+- **To the next layer you create**: use the **Type style preset** dropdown at the left of the
+  Text tool options bar. It groups **Current** (`Type style`, meaning "manual"), **Built-in**,
+  and **Custom**. Choosing a style rewrites the tool options; the dropdown shows the matching
+  style's name whenever the current tool options and foreground color match it exactly, and
+  falls back to `Type style` otherwise.
+- **From the command palette** (Cmd+K / Ctrl+K): the **Type Style Presets** group holds
+  *Apply Hero Type Style*, *Apply Poster Type Style*, *Apply Editorial Type Style*,
+  *Apply Caption Type Style*, *Apply Annotation Type Style*, and *Apply Mono Label Type
+  Style*.
+
+Each style button carries a summary in its tooltip and accessible name, for example
+*Apply Hero: Sans (Inter), 72 px Bold, Left, Line 1.08, Track -1, #FFFFFF*.
+
+### Saving your own
+
+With a text layer selected, open **Type styles** and press **+ Save Type**. The **Save Type
+Style** dialog proposes `<layer name> Type` (or `Type Style` when the layer has no name) and
+saves on **Save**. The style captures the selected layer's current typography, including
+numeric weight and width.
+
+Duplicate names are disambiguated automatically: saving a second `Headline Type` produces
+`Headline Type 2`, then `Headline Type 3`, and so on. A blank name falls back to
+`Custom <n>`.
+
+Custom styles appear with an accent border and an `×` delete button. Deleting asks for
+confirmation:
+
+> Delete the custom type style "<name>"? This removes it from local storage.
+
+**Custom Type Styles are stored in this browser's local storage on this device.** They are
+not part of a document, are not written into `.gimpshop` projects, do not sync, and are lost
+if you clear site data. Storage failures are swallowed silently — if local storage is
+unavailable, a saved style simply will not survive a reload.
+
+### Searching styles
+
+The Inspector's Type Styles disclosure has a search field (*Search Type Styles*,
+placeholder *Search type styles…*) with a `visible/total` counter. It matches style id,
+label, font label and raw stack, alignment, weight wording, color (either case), and phrases
+such as `size 72`, `line 1.08`, `track -1`, `tracking -1`, `type style`, and `typography`.
+
+With no matches:
+
+> **No matching Type Styles** — No Type Styles match “<query>”. Clear search to show every
+> Type Style.
+
+---
+
+## Positioning, fitting, and centering text
+
+These commands change the text's own geometry rather than the layer transform, so the type
+stays editable afterwards. All of them require an unlocked text layer, and each is one
+History step.
+
+Under **Layer ▸ Text**:
+
+- **Center Text in Canvas**, **Center Text Horizontally**, **Center Text Vertically**
+- **Fit Text to Canvas** — scales the font size so the rendered type fits the document, then
+  centers it
+- **Fit Text to Selection** — the same, against the active selection's bounds
+- **Fit Text to Canvas Width**, **Fit Text to Selection Width**
+
+The Layers panel row context menu carries *Center text in canvas*, *Fit text to canvas
+width*, and *Fit text to canvas*. The Inspector's quick-action row carries the canvas
+variants.
+
+Fitting works by measuring the rendered glyph coverage, choosing a font size within the
+6–400 range, then re-centering; it never introduces a scale on the layer. Layer-level
+commands such as **Fit Layer to Canvas** deliberately leave editable type alone and point you
+at these commands instead — the Layers panel says *Use Fit text to canvas for editable text*.
+
+---
+
+## Turning text into a selection
+
+**Layer ▸ Text ▸ Text to Selection** converts the rendered glyph alpha into a live
+selection. **Add Text to Selection**, **Subtract Text from Selection**, and **Intersect Text
+with Selection** combine it with the current selection; the subtract and intersect variants
+require an existing selection.
+
+The same four entries are on the text-layer context menu in the Layers panel, and *Text to
+selection* is one of the Inspector quick actions. Unlike the other text commands, **this one
+works on a locked layer** — it reads pixels rather than changing them.
+
+If the text renders nothing at all (empty content, or type scrolled fully off-canvas), the
+command produces no selection and no History entry.
+
+---
+
+## Developer handoff: copying type as code
+
+The Inspector's **Developer handoff** disclosure previews and copies the selected text layer
+in five formats. Its summary line shows what you are about to get: the literal string
+`literal content` for Text, or the generated CSS selector for the others.
+
+| Format | What you get |
+| --- | --- |
+| **Text** | the layer's content, verbatim |
+| **CSS** | one absolutely positioned rule with left/top, color, font-family, font-size, line-height, letter-spacing, font-weight, font-stretch, font-style, text-align, and `white-space: pre-wrap` |
+| **HTML** | a single `<div class="…">` with the escaped content |
+| **HTML+CSS** | the `<style>` block followed by the `<div>` |
+| **SVG** | an `<svg>` sized to the layer with one `<text>` element and one `<tspan>` per line |
+
+The class name is derived from the layer name: lowercased, non-alphanumeric runs collapsed to
+`-`, trimmed, falling back to `gimpshop-text`. A layer named `Hero Headline` gives
+`.hero-headline`.
+
+The same five formats are available as **Copy Text Content**, **Copy Text CSS**, **Copy Text
+HTML**, **Copy Text HTML and CSS**, and **Copy Text SVG** under **Layer ▸ Text**, in the
+command palette, and on the text-layer context menu in the Layers panel. Success toasts read
+`Copied text content`, `Copied text CSS`, `Copied text HTML`, `Copied text HTML and CSS`,
+`Copied text SVG`; failures read `Could not copy text …`.
+
+The **Try Sample: Handoff** command opens the layered sample with the Inspector focused on
+exactly this workflow.
+
+---
+
+## Rasterizing text
+
+**Layer ▸ Text ▸ Rasterize Text Layer** (also *Rasterize text* on the Layers panel context
+menu, and the last Inspector quick action) drops the text sidecar and keeps the pixels. The
+layer keeps its id, its type, and everything else about it.
+
+- It refuses a locked layer (*Unlock the active text layer first*) and any layer with no text.
+- It is one History step labelled **Rasterize text layer**. Undo restores the editable text
+  exactly; Redo removes it again.
+- It is classified **destructive** in the semantic command catalog, so automation must obtain
+  confirmation before running it.
+
+---
+
+## Drawing shapes
+
+1. Press **Shift+P** (or pick **Shape**).
+2. Choose **Rect**, **Ellipse**, **Line**, or **Polygon** in the options bar. Polygon adds a
+   **Sides** slider, 3–12, default 5.
+3. Choose **Fill** / **No fill** and **Stroke** / **No stroke**, and a **Width** (1–128) when
+   stroke is on.
+4. Drag on the canvas.
+
+Modifiers during the drag: **Shift** constrains to a square or circle, **Alt** draws from the
+center — the same as the Marquee. **Esc** during the drag abandons it.
+
+Colors are captured once, at creation: **fill takes the foreground swatch, stroke takes the
+background swatch.** The options bar states this rather than hiding it — the guide chip reads
+`Fill-only: foreground` in the default configuration, or e.g. `Fill: foreground · Stroke:
+background 4 px`. After creation the layer owns its colors and you edit them in the
+Inspector, not here.
+
+Defaults are fill-on, stroke-off, width 4, kind Rect. The tool's status hint reads: *Drag to
+draw a shape layer; Shift constrains to a square or circle.*
+
+Two guards apply on release:
+
+- A click with no drag creates nothing — a zero-area layer is refused rather than added
+  invisibly.
+- With both fill and stroke off, the gesture is refused with the toast **Enable fill or
+  stroke before drawing a shape.**
+- A **Line** is an open subpath and so has no interior to fill. If you draw one with stroke
+  off, the stroke is turned on (width at least 1) rather than committing an invisible layer.
+
+A successful drag adds one History step, **Add shape layer**, and the toast `Shape layer
+added`.
+
+Geometry notes: an ellipse is four cubic quarter-arcs using the standard bezier circle
+constant, accurate to about 0.03 % of the radius. A polygon's first vertex sits at the top
+and the rest walk clockwise around the ellipse inscribed in the drag rect, so a non-square
+drag gives a stretched polygon. A line runs from the drag start to the drag end, so its
+direction is preserved where the other kinds normalize a backwards drag.
+
+---
+
+## Drawing paths
+
+1. Press **P** (or pick **Pen**).
+2. Click to drop a corner anchor. Click **and drag** to pull symmetric handles through the
+   anchor and make it smooth — releasing without moving leaves it a corner.
+3. Click the first anchor again, within about 4 document pixels, to close the subpath and
+   commit it.
+
+Keys while a path is in progress:
+
+| Key | Effect |
+| --- | --- |
+| **Enter** | commits the path as it stands |
+| **Backspace** / **Delete** | removes the last anchor; at the last remaining anchor, abandons the path |
+| **Esc** | abandons the whole path |
+
+The tool hint reads: *Click to add corner anchors, drag for smooth ones; Enter commits,
+Backspace removes the last, Esc cancels.* The options-bar guide chip reads `Click corner ·
+drag smooth · Click first anchor closes · <fill/stroke> · Enter commits · Esc cancels`.
+
+Fill and stroke work exactly as for the Shape tool, with one extra guard: a fill only shows
+on a closed path, so if the committed path would paint nothing the stroke is turned on
+(width at least 1) instead. A path needs at least two anchors to commit, and closing requires
+three.
+
+A commit adds one History step, **Add path layer**, and the toast `Path layer added`.
+Switching tools or documents abandons an unfinished path rather than leaving stale anchors
+floating over unrelated pixels.
+
+With the Pen selected over a committed vector layer and no path in progress, that layer's
+outline and anchors are drawn on the canvas in blue. **This is orientation only — committed
+anchors are not editable in this version.** To change a committed shape, edit its fill,
+stroke, and width in the Inspector, or rasterize the layer and paint.
+
+---
+
+## Editing a vector layer
+
+Select a shape or path layer and the Inspector shows a **Shape layer** or **Path layer**
+section, headed by a summary such as `2 shapes · 9 anchors`.
+
+Controls:
+
+- **Fill** and **Stroke** on/off buttons, each reading `On` or `Off`.
+- **Fill color** and **Stroke color** swatches, showing the hex value.
+- **Width** — stroke width, 0–512.
+- **Vector path to selection** and **Rasterize vector layer** buttons.
+
+Colors you pick are normalized to `#rrggbb` before they reach the document. This matters:
+the store validates vector content all-or-nothing and silently does nothing on a value it
+cannot parse, so normalization is what keeps an edit from disappearing without feedback.
+
+Each change is its own History step with a descriptive label — *Enable vector fill*,
+*Disable vector stroke*, *Edit vector fill color*, *Edit vector stroke color*, *Edit vector
+stroke width*.
+
+Two limits are stated in the UI rather than hidden:
+
+- **These controls edit the first shape only.** Both creation paths produce exactly one
+  shape, so this only matters for multi-shape content that arrived through interchange. The
+  panel then shows: *These controls edit the first shape only. Rasterize the layer to bake
+  the rest.*
+- The whole section is disabled on a locked layer, with the tooltip *Unlock the vector layer
+  to edit its fill and stroke*.
+
+### Vector path to selection
+
+**Layer ▸ Vector ▸ Vector Path to Selection** turns the layer's geometry into a live,
+antialiased selection. It is available on a locked layer, like Text to Selection, and it is
+one History step.
+
+**Only closed subpaths contribute.** A path layer whose subpaths are all open — the ordinary
+Pen result when you press Enter instead of closing — produces no coverage, so the command
+does nothing and adds no History entry. If you need a selection from an open path, close the
+path or use the Shape tool.
+
+### Rasterize vector layer
+
+**Layer ▸ Vector ▸ Rasterize Vector Layer** detaches the geometry and keeps the pixels. The
+pixels on the texture already *are* the rasterization of that geometry, so nothing is
+re-rendered and nothing changes visually.
+
+It is classified **reversible-edit**, not destructive, precisely because Undo restores the
+sidecar. It refuses a locked layer (*Unlock the active vector layer first*) and any layer
+with no geometry (*Select a shape or path layer first*).
+
+Both vector commands also appear on the Layers panel row context menu as *Rasterize vector
+layer* and *Vector path to selection*, and in the Inspector's vector section.
+
+---
+
+## What stays editable
+
+| Path | Editable text | Editable vector geometry |
+| --- | --- | --- |
+| `.gimpshop` project save/open | preserved | preserved |
+| PSD import | approximated — see below | not imported as editable paths |
+| PSD export | **not** written; raster only | **not** written; raster only |
+| OpenRaster export | not preserved | not preserved |
+| PNG/JPEG/WebP/TIFF export | rendered pixels only | rendered pixels only |
+
+`.gimpshop` is the only round-trip that keeps both sidecars. Both are parsed defensively on
+open: malformed vector content is **dropped whole rather than repaired**, so the layer keeps
+its persisted pixels and simply stops being live-editable. Nothing is half-understood into
+geometry the author never drew.
+
+**PSD import** reconstructs editable text where it can, and says so. It reduces the layer to
+the first character and paragraph style run, maps tracking and leading into the editor's
+tracking and line-height, and always records the warning:
+
+> Editable text uses one CSS font/style and approximate positioning; the PSD raster preview
+> is preserved until the text is changed.
+
+Further warnings appear for mixed style runs (*Mixed Photoshop character or paragraph runs
+were reduced to the first editable style…*), vertical text (*Vertical Photoshop text is
+editable as horizontal text…*), and warped text (*Photoshop text warp metadata is not
+editable…*). Photoshop vector masks are not imported as editable paths; you get the warning
+*Vector mask geometry was not imported as editable paths; an available raster user mask was
+preserved.*
+
+**PSD export** deliberately omits both. Exporting a document containing editable type or
+shapes records:
+
+> Editable editor text is exported only through its raster source; PSD text metadata is
+> intentionally omitted.
+
+> Editable editor vector shapes are exported only through their raster source; PSD path
+> metadata is intentionally omitted.
+
+Per the capability matrix, PSD and OpenRaster are interchange paths with documented
+compatibility warnings, not a promise of native round-trip.
+
+### Text layers versus canvas annotations
+
+Canvas annotations are notes pinned to document coordinates. They are review metadata: they
+never become pixels and are never exported into an image. A text layer is the opposite — it
+is real, composited, exportable pixels. If you want a comment for a colleague, use an
+annotation; if you want words in the picture, use a text layer.
+
+---
+
+## Keyboard shortcuts
+
+| Action | Shortcut |
+| --- | --- |
+| Text tool | **T** |
+| Pen tool | **P** |
+| Shape tool | **Shift+P** |
+| Commit inline canvas text edit | **Cmd+Enter** / **Ctrl+Enter** |
+| Cancel inline canvas text edit | **Esc** |
+| Commit pen path | **Enter** |
+| Remove last pen anchor | **Backspace** / **Delete** |
+| Cancel pen path or shape drag | **Esc** |
+| Constrain shape to square/circle | hold **Shift** while dragging |
+| Draw shape from center | hold **Alt** while dragging |
+| Command palette | **Cmd+K** / **Ctrl+K** |
+| Keyboard shortcut reference | **?** |
+
+All three tool chords appear in the shortcut reference under **Tools**, and the status bar
+names the active tool with its chord — *Pen (P)*, *Shape (Shift+P)*.
+
+---
+
+## Command palette entries
+
+Open the palette with **Cmd+K** (**Ctrl+K**). In the Pro workspace a **Text** chip
+pre-fills the query `text`; in Essentials an **Add text** chip pre-fills `add headline`.
+
+Useful searches, with the terms that actually match:
+
+| Search for | Finds |
+| --- | --- |
+| `add headline`, `create text`, `type`, `caption`, `label`, `overlay` | **Add Text Layer** |
+| `text` | the whole Layer ▸ Text family plus the Text tool |
+| `handoff`, `css`, `html`, `svg`, `clipboard` | the five **Copy Text …** commands |
+| `pen`, `bezier`, `anchor`, `curve` | the **Pen** tool |
+| `shape`, `rectangle`, `ellipse`, `polygon`, `square`, `circle` | the **Shape** tool |
+| `vector path to selection`, `marching ants`, `outline alpha` | **Vector Path to Selection** |
+| `rasterize vector layer`, `flatten`, `bake`, `detach` | **Rasterize Vector Layer** |
+| `type style`, `typography`, or a trait such as `italic`, `center`, `size 72` | the six **Apply … Type Style** commands |
+
+When a text or vector command is unavailable the palette and menus explain why rather than
+hiding it — for example *Select an editable text layer first*, *Unlock the active text layer
+first*, *Make a selection first*, or *Select a shape or path layer first*.
+
+---
+
+## What can go wrong
+
+**"Enable fill or stroke before drawing a shape."**
+Both fill and stroke are off in the Shape options bar. The gesture is refused outright rather
+than adding an invisible layer. Turn one on and drag again.
+
+**A shape click adds nothing.**
+A click with no drag has zero area. This is deliberate — a zero-area layer would be
+invisible and unfindable. Drag instead.
+
+**A drawn line has no fill even though Fill is on.**
+A line is an open subpath and has no interior. The app turns the stroke on for you rather
+than committing an invisible layer.
+
+**Vector Path to Selection does nothing.**
+Only closed subpaths produce coverage. An all-open path layer yields nothing, so no
+selection and no History entry are created. Close the path, or use a Shape.
+
+**Text to Selection does nothing.**
+The rendered type has no coverage — usually empty content, or the layer positioned entirely
+outside the canvas.
+
+**"Local font access was not granted."**
+You declined the browser permission prompt. Press **Retry** to ask again. The fifteen curated
+CSS stacks stay available either way, and they are complete fallback stacks, so text keeps
+rendering.
+
+**"This browser cannot list installed fonts."**
+The browser does not implement the Local Font Access API. There is no workaround inside the
+app; use the curated stacks, or type a family name into a document that will be handed off as
+CSS.
+
+**"Installed fonts can only be listed from a secure page or localhost."**
+The page is not a secure context. Load the app over HTTPS or from localhost.
+
+**A color edit in the vector section appears to do nothing.**
+Vector content is validated all-or-nothing, and an unparseable color makes the whole edit a
+no-op. The Inspector normalizes swatch values to `#rrggbb` to prevent this; if you are
+driving the store from automation, normalize the color yourself.
+
+**A Type Style you saved is gone after a reload.**
+Custom Type Styles live in this browser's local storage. Clearing site data removes them, and
+if storage is unavailable or full the save fails silently. They are never stored in the
+document, so they do not travel with a `.gimpshop` file.
+
+**A `.gimpshop` project opens with a shape that is no longer editable.**
+Its stored geometry failed validation and was dropped whole rather than repaired. The layer
+keeps its saved pixels; the vector section simply does not appear.
+
+**PSD-imported text does not look identical.**
+Import reduces mixed runs to the first style, approximates positioning with one CSS font, and
+warns about vertical and warped text. The imported raster preview is the visual reference
+until you change the text — at which point the layer re-renders from the approximated style.
+
+**Rasterize removed editability you still wanted.**
+Undo restores it. **Rasterize Text Layer** and **Rasterize Vector Layer** are each one
+History step, and Undo puts the sidecar back exactly.
+
+**Rasterize is disabled.**
+The layer is locked. The tooltip says *Unlock the active text layer first* or *Unlock the
+active vector layer first*.
+
+**The Pen shows anchors but they will not move.**
+Committed anchors are drawn read-only for orientation. Editing them is not available in this
+version. Adjust fill, stroke, and width in the Inspector, or rasterize and paint.
+
+**An unfinished pen path vanished.**
+Switching tools or documents abandons it deliberately, so stale anchors never float over
+unrelated pixels. Nothing was written to the document.
+
+**Text runs off the canvas.**
+There is no text box and no wrapping. Insert newlines yourself, reduce the font size, or use
+**Fit Text to Canvas** / **Fit Text to Canvas Width**.
+
+**Width % has no visible effect.**
+The value is stored and exported, but rendering depends on the browser's 2D canvas supporting
+`fontStretch`, and on the font actually having a width axis.
