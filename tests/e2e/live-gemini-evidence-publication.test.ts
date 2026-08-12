@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, readdir, rm, symlink } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it } from "vitest";
@@ -51,6 +51,9 @@ describe("live Gemini evidence publication", () => {
       "opacity-42",
       frames("opacity-42"),
       summary,
+      nodeLiveEvidenceFileSystem,
+      directory,
+      directory,
     );
     expect((await readdir(runDirectory)).sort()).toEqual(["opacity-42"]);
     expect((await readdir(join(runDirectory, "opacity-42"))).sort()).toEqual(
@@ -67,7 +70,13 @@ describe("live Gemini evidence publication", () => {
       version: 1,
     });
     await expect(
-      assertLiveEvidenceScenarioIsFresh(runDirectory, "opacity-42"),
+      assertLiveEvidenceScenarioIsFresh(
+        runDirectory,
+        "opacity-42",
+        nodeLiveEvidenceFileSystem,
+        directory,
+        directory,
+      ),
     ).rejects.toThrow(/append-only/u);
   });
 
@@ -91,11 +100,19 @@ describe("live Gemini evidence publication", () => {
         frames("opacity-42"),
         summary,
         failingFileSystem,
+        directory,
+        directory,
       ),
     ).rejects.toThrow("injected-write-failure");
     expect(await readdir(runDirectory)).toEqual([]);
     await expect(
-      assertLiveEvidenceScenarioIsFresh(runDirectory, "opacity-42"),
+      assertLiveEvidenceScenarioIsFresh(
+        runDirectory,
+        "opacity-42",
+        nodeLiveEvidenceFileSystem,
+        directory,
+        directory,
+      ),
     ).resolves.toBeUndefined();
   });
 
@@ -119,6 +136,8 @@ describe("live Gemini evidence publication", () => {
         frames("opacity-42"),
         summary,
         failingFileSystem,
+        directory,
+        directory,
       ),
     ).rejects.toMatchObject({
       errors: expect.arrayContaining([
@@ -142,7 +161,13 @@ describe("live Gemini evidence publication", () => {
     await symlink(outsideDirectory, runDirectory, "dir");
 
     await expect(
-      assertLiveEvidenceScenarioIsFresh(runDirectory, "opacity-42"),
+      assertLiveEvidenceScenarioIsFresh(
+        runDirectory,
+        "opacity-42",
+        nodeLiveEvidenceFileSystem,
+        directory,
+        directory,
+      ),
     ).rejects.toThrow(/real directory/u);
     await expect(
       publishLiveEvidenceScenario(
@@ -150,6 +175,9 @@ describe("live Gemini evidence publication", () => {
         "opacity-42",
         frames("opacity-42"),
         summary,
+        nodeLiveEvidenceFileSystem,
+        directory,
+        directory,
       ),
     ).rejects.toThrow(/real directory/u);
     expect(await readdir(outsideDirectory)).toEqual([]);
@@ -165,16 +193,122 @@ describe("live Gemini evidence publication", () => {
     await symlink(outsideDirectory, evidenceRoot, "dir");
 
     await expect(
-      assertLiveEvidenceScenarioIsFresh(runDirectory, "opacity-42"),
-    ).rejects.toThrow(/evidence root must be a real directory/u);
+      assertLiveEvidenceScenarioIsFresh(
+        runDirectory,
+        "opacity-42",
+        nodeLiveEvidenceFileSystem,
+        evidenceRoot,
+        directory,
+      ),
+    ).rejects.toThrow(/real director/u);
     await expect(
       publishLiveEvidenceScenario(
         runDirectory,
         "opacity-42",
         frames("opacity-42"),
         summary,
+        nodeLiveEvidenceFileSystem,
+        evidenceRoot,
+        directory,
       ),
-    ).rejects.toThrow(/evidence root must be a real directory/u);
+    ).rejects.toThrow(/real director/u);
     expect(await readdir(outsideDirectory)).toEqual([]);
+  });
+
+  it("rejects a staged frame replaced by a symlink and publishes nothing", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "gimpshop-live-evidence-test-"));
+    cleanupDirectories.push(directory);
+    const runDirectory = join(directory, "2026-08-12-test");
+    const outsideFile = join(directory, "outside-frame.jpg");
+    await writeFile(outsideFile, "outside");
+    let replaced = false;
+    const replacingFileSystem: LiveEvidenceFileSystem = {
+      ...nodeLiveEvidenceFileSystem,
+      writeFile: (async (...args: Parameters<LiveEvidenceFileSystem["writeFile"]>) => {
+        const result = await nodeLiveEvidenceFileSystem.writeFile(...args);
+        const path = String(args[0]);
+        if (!replaced && path.endsWith("-01-preview-before-consent.jpg")) {
+          replaced = true;
+          await unlink(path);
+          await symlink(outsideFile, path, "file");
+        }
+        return result;
+      }) as LiveEvidenceFileSystem["writeFile"],
+    };
+
+    await expect(
+      publishLiveEvidenceScenario(
+        runDirectory,
+        "opacity-42",
+        frames("opacity-42"),
+        summary,
+        replacingFileSystem,
+        directory,
+        directory,
+      ),
+    ).rejects.toThrow(/non-regular file/u);
+    expect(await readdir(runDirectory)).toEqual([]);
+    expect(await readFile(outsideFile, "utf8")).toBe("outside");
+  });
+
+  it("rechecks published bytes and removes its owned final directory after mutation", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "gimpshop-live-evidence-test-"));
+    cleanupDirectories.push(directory);
+    const runDirectory = join(directory, "2026-08-12-test");
+    const mutatingFileSystem: LiveEvidenceFileSystem = {
+      ...nodeLiveEvidenceFileSystem,
+      rename: (async (...args: Parameters<LiveEvidenceFileSystem["rename"]>) => {
+        await rename(...args);
+        await writeFile(
+          join(String(args[1]), "opacity-42-01-preview-before-consent.jpg"),
+          "mutated",
+        );
+      }) as LiveEvidenceFileSystem["rename"],
+    };
+
+    await expect(
+      publishLiveEvidenceScenario(
+        runDirectory,
+        "opacity-42",
+        frames("opacity-42"),
+        summary,
+        mutatingFileSystem,
+        directory,
+        directory,
+      ),
+    ).rejects.toThrow(/changed after rename/u);
+    expect(await readdir(runDirectory)).toEqual([]);
+  });
+
+  it("serializes concurrent publishers with one complete winner and no residue", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "gimpshop-live-evidence-test-"));
+    cleanupDirectories.push(directory);
+    const runDirectory = join(directory, "2026-08-12-test");
+    const attempts = await Promise.allSettled([
+      publishLiveEvidenceScenario(
+        runDirectory,
+        "opacity-42",
+        frames("opacity-42"),
+        summary,
+        nodeLiveEvidenceFileSystem,
+        directory,
+        directory,
+      ),
+      publishLiveEvidenceScenario(
+        runDirectory,
+        "opacity-42",
+        frames("opacity-42"),
+        summary,
+        nodeLiveEvidenceFileSystem,
+        directory,
+        directory,
+      ),
+    ]);
+    expect(attempts.filter((attempt) => attempt.status === "fulfilled")).toHaveLength(1);
+    expect(attempts.filter((attempt) => attempt.status === "rejected")).toHaveLength(1);
+    expect(await readdir(runDirectory)).toEqual(["opacity-42"]);
+    expect((await readdir(join(runDirectory, "opacity-42"))).sort()).toEqual(
+      [...expectedLiveEvidenceFileNames("opacity-42"), "capture.json"].sort(),
+    );
   });
 });

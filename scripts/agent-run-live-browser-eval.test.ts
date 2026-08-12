@@ -420,6 +420,35 @@ describe("live browser evaluation wrapper", () => {
       ),
     });
   });
+  it("fails before navigation instead of all-skipping when every admission marker is absent", async () => {
+    const environment = { ...process.env };
+    delete environment.GIMPSHOP_AGENT_LIVE_BROWSER_EVAL;
+    delete environment.GIMPSHOP_AGENT_LIVE_ADMISSION_FD;
+    delete environment.GIMPSHOP_AGENT_LIVE_ADMITTED_TITLE;
+    delete environment.GEMINI_API_KEY;
+    delete environment.GOOGLE_API_KEY;
+    await expect(
+      execFileAsync(
+        process.execPath,
+        [
+          "./node_modules/@playwright/test/cli.js",
+          "test",
+          "--config=playwright.agent-live.config.ts",
+          "--grep",
+          exactLiveBrowserEvaluationTitlePattern(
+            LIVE_BROWSER_EVALUATION_TEST_TITLES[0],
+          ),
+          "--reporter=json",
+        ],
+        { cwd: process.cwd(), env: environment },
+      ),
+    ).rejects.toMatchObject({
+      code: 1,
+      stdout: expect.stringContaining(
+        "requires the strict wrapper's consumed, title-bound admission metadata",
+      ),
+    });
+  });
   it("keeps default runs artifact-free and makes source, ledger, and opt-in evidence gates explicit", () => {
     const config = readFileSync(
       new URL("../playwright.agent-live.config.ts", import.meta.url),
@@ -434,7 +463,7 @@ describe("live browser evaluation wrapper", () => {
     expect(config).toMatch(/serviceWorkers:\s*["']block["']/u);
     expect(config).toMatch(/trace:\s*["']off["']/u);
     expect(config).toMatch(/video:\s*["']off["']/u);
-    expect(spec).toContain(
+    expect(spec).not.toContain(
       'process.env.GIMPSHOP_AGENT_LIVE_BROWSER_EVAL !== "1"',
     );
     expect(spec).toContain("assertExactLiveBrowserAdmission");

@@ -399,10 +399,6 @@ async function compactReceiptScore(
 }
 
 test.describe.configure({ mode: "serial" });
-test.skip(
-  process.env.GIMPSHOP_AGENT_LIVE_BROWSER_EVAL !== "1",
-  "Run only through the live evaluation entry.",
-);
 
 test(OPACITY_TEST_TITLE, async ({
   page,
