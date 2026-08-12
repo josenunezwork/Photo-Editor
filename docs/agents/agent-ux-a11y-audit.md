@@ -589,11 +589,20 @@ top of this section cannot be probed synthetically anyway.
    **If you are touching that listener, put a comment on it.** It is load-bearing for every slider
    in the app and nothing in the file says so.
 
-   **Pending integration edit.** `src/ui/canvas/hooks/useCanvasInteraction.ts` is owned by no IMP30
-   lane — last touched by IMP19 lane D — so neither lane A nor lane G placed this comment rather than
-   reach into an unowned file during a seven-lane merge. It was handed to integration; the text is
-   reproduced here so it survives if that hand-off is dropped. Apply it above the registration at
-   `:4737`:
+   **LANDED — do not apply.** Integration placed this comment in `fea227b`, together with
+   `src/ui/canvas/hooks/nudgeListenerPhase.test.ts`, which fails the build if the registration ever
+   gains `true` or `{ capture: true }`. The shipped comment says the same thing in different words;
+   the version below is kept only as the record of what was handed over. **Do not add a second
+   copy** — that is the exact outcome the hand-off note was written to prevent, and this block is
+   now the likeliest cause of it.
+
+   The mitigation is stronger than the hand-off asked for: a comment tells a careful reader, while
+   the test tells a careless one. If you are hardening this listener and the test blocks you, the
+   fix is to give the affected controls an explicit boundary — not to relax the test.
+
+   *Original hand-off text, for the record.* `useCanvasInteraction.ts` is owned by no IMP30 lane —
+   last touched by IMP19 lane D — so neither lane A nor lane G reached into it during a seven-lane
+   merge, and both said so explicitly rather than assume the other had:
 
    ```ts
    // Bubble phase, deliberately. The guard at the top of this handler bails
@@ -606,7 +615,7 @@ top of this section cannot be probed synthetically anyway.
    // arrow in the app. See docs/agents/agent-ux-a11y-audit.md F21.
    ```
 
-   One copy only: if integration has already applied it, do not add a second.
+   One copy only — and integration has already applied it. See the note above.
 
 **How this audit originally got it wrong, because the same mistake is easy to repeat.** An earlier
 revision of this finding called the collision latent, on the grounds that no global arrow consumer
