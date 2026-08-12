@@ -186,8 +186,11 @@ export function agentCapabilityPresentation(
   if (item.availability === "agent-run") {
     return {
       availabilityBadge: "Ready in Agent Run",
+      // A tinted `bg-accent-muted` emitted no rule — Tailwind 3 cannot apply
+      // an opacity modifier to a bare `var(--token)` colour — so this badge
+      // has been transparent. The plain token reads as intended.
       availabilityClassName:
-        "border-accent-muted bg-accent-muted/25 text-accent-hover",
+        "border-accent-muted bg-panel-raised text-accent-hover",
       authorityBadge:
         item.authority === "checked-local"
           ? "Checked Locally"
@@ -347,7 +350,7 @@ function Badge({
   return (
     <span
       className={
-        "inline-flex min-h-5 items-center rounded border px-1.5 text-[10px] font-medium leading-4 " +
+        "inline-flex min-h-5 items-center rounded border px-2 text-[11px] font-medium leading-4 " +
         className
       }
     >
@@ -450,7 +453,7 @@ function CapabilityCard({
         />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
-            <h3 className="text-[12px] font-medium text-primary">
+            <h3 className="text-[13px] font-medium text-primary">
               {item.title}
             </h3>
             <Badge
@@ -474,32 +477,32 @@ function CapabilityCard({
             ) : null}
           </div>
           <p
-            className="mt-1 text-[11px] leading-4 text-secondary"
+            className="mt-1 text-[12px] leading-4 text-secondary"
             id={descriptionId}
           >
             {item.description}
           </p>
           {unavailableReason ? (
             <p
-              className="mt-2 rounded border border-yellow-400/35 bg-yellow-400/10 px-2 py-1 text-[11px] leading-4 text-yellow-100"
+              className="mt-2 rounded border border-yellow-400/35 bg-yellow-400/10 px-2 py-1 text-[12px] leading-4 text-yellow-100"
               id={unavailableId}
             >
               {unavailableReason}
             </p>
           ) : null}
           {policyBadge?.description ? (
-            <p className="mt-2 text-[11px] leading-4 text-muted">
+            <p className="mt-2 text-[12px] leading-4 text-muted">
               {policyBadge.description}
             </p>
           ) : null}
           {item.operations && item.operations.length > 0 ? (
-            <p className="mt-2 text-[10px] leading-4 text-muted">
+            <p className="mt-2 text-[11px] leading-4 text-muted">
               <span className="font-medium text-secondary">Includes:</span>{" "}
               {item.operations.slice(0, 8).join(" · ")}
               {item.operations.length > 8 ? " …" : ""}
             </p>
           ) : null}
-          <p className="mt-2 text-[11px] leading-4 text-muted">
+          <p className="mt-2 text-[12px] leading-4 text-muted">
             <span className="font-medium text-secondary">Example:</span>{" "}
             {agentCapabilityExample(item)}
           </p>
@@ -508,7 +511,7 @@ function CapabilityCard({
               aria-describedby={
                 unavailableReason ? unavailableId : descriptionId
               }
-              className="focus-ring mt-3 inline-flex min-h-11 items-center rounded border border-border bg-panel px-3 text-[11px] font-medium text-primary transition-colors hover:bg-hover disabled:cursor-not-allowed disabled:opacity-55"
+              className="focus-ring mt-3 inline-flex min-h-11 items-center rounded border border-border bg-panel px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-55 motion-reduce:transition-none"
               disabled={draftBlocked}
               onClick={() => {
                 const selection = selectAgentCapabilityExampleV1(item);
@@ -570,19 +573,19 @@ function StarterCard({
           className="mt-0.5 h-4 w-4 shrink-0 text-accent-hover"
         />
         <div className="min-w-0 flex-1">
-          <h3 className="text-[12px] font-medium text-primary">{item.title}</h3>
+          <h3 className="text-[13px] font-medium text-primary">{item.title}</h3>
           <p
-            className="mt-1 text-[11px] leading-4 text-secondary"
+            className="mt-1 text-[12px] leading-4 text-secondary"
             id={descriptionId}
           >
             {item.description}
           </p>
-          <p className="mt-2 text-[11px] leading-4 text-muted">
+          <p className="mt-2 text-[12px] leading-4 text-muted">
             {item.authorityDisclosure}
           </p>
           {unavailableReason || item.notYetReason ? (
             <p
-              className="mt-2 rounded border border-yellow-400/35 bg-yellow-400/10 px-2 py-1 text-[11px] leading-4 text-yellow-100"
+              className="mt-2 rounded border border-yellow-400/35 bg-yellow-400/10 px-2 py-1 text-[12px] leading-4 text-yellow-100"
               id={reasonId}
             >
               {unavailableReason ?? item.notYetReason}
@@ -592,7 +595,7 @@ function StarterCard({
             aria-describedby={
               unavailableReason || item.notYetReason ? reasonId : undefined
             }
-            className="focus-ring mt-3 inline-flex min-h-11 items-center rounded border border-border bg-panel px-3 text-[11px] font-medium text-primary transition-colors hover:bg-hover disabled:cursor-not-allowed disabled:opacity-55"
+            className="focus-ring mt-3 inline-flex min-h-11 items-center rounded border border-border bg-panel px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-55 motion-reduce:transition-none"
             disabled={disabled}
             onClick={select}
             type="button"
@@ -690,7 +693,8 @@ export function AgentCapabilityBrowserContents({
   return (
     <div className="flex min-h-0 flex-col gap-3">
       <section
-        className="rounded border border-accent-muted bg-accent-muted/15 p-3 text-[11px] leading-4 text-secondary"
+        // Same fix: the tinted `bg-accent-muted` never emitted a rule.
+        className="rounded border border-accent-muted bg-panel-raised p-3 text-[12px] leading-4 text-secondary"
         aria-label="Agent Run boundary"
       >
         <div className="flex gap-2">
@@ -708,6 +712,22 @@ export function AgentCapabilityBrowserContents({
           </p>
         </div>
       </section>
+      {/*
+        IMP30: the controls stay put while the catalog scrolls. This dialog is
+        how a person finds out what the agent can do at all — 21 capability
+        families and 8 intent groups — and before this the search field, the
+        view switch, and the availability filters all scrolled away as soon as
+        you started reading, so refining a query meant scrolling back to the
+        top. The dialog body is the scroll container (`DIALOG_BODY_CLASS`),
+        which pads itself by 16, so `-mx-4` lets this block span that padding
+        horizontally and `-top-4` pins it flush with the scrollport instead of
+        16 below it — without that, cards scrolled visibly through the strip
+        between the dialog header and the pinned controls. `pt-7`/`-mt-7` are
+        that same 16 plus the parent's `gap-3`, paid as padding so the painted
+        background covers the strip; the *visible* spacing above the tabs stays
+        12 in both the resting and the pinned state.
+      */}
+      <div className="sticky -top-4 z-10 -mx-4 -mt-7 grid gap-3 border-b border-border bg-panel px-4 pb-3 pt-7">
       <div
         aria-label="Capability browser view"
         className="grid grid-cols-2 gap-1 rounded border border-border bg-input p-1"
@@ -715,7 +735,7 @@ export function AgentCapabilityBrowserContents({
       >
         <button
           aria-pressed={view === "starters"}
-          className="focus-ring min-h-11 rounded px-2 text-[11px] font-medium text-secondary hover:bg-hover hover:text-primary aria-pressed:bg-active aria-pressed:text-primary"
+          className="focus-ring min-h-11 rounded px-2 text-[13px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-pressed:bg-active aria-pressed:text-primary motion-reduce:transition-none"
           onClick={() => setView("starters")}
           type="button"
         >
@@ -723,7 +743,7 @@ export function AgentCapabilityBrowserContents({
         </button>
         <button
           aria-pressed={view === "capabilities"}
-          className="focus-ring min-h-11 rounded px-2 text-[11px] font-medium text-secondary hover:bg-hover hover:text-primary aria-pressed:bg-active aria-pressed:text-primary"
+          className="focus-ring min-h-11 rounded px-2 text-[13px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-pressed:bg-active aria-pressed:text-primary motion-reduce:transition-none"
           onClick={() => setView("capabilities")}
           type="button"
         >
@@ -749,12 +769,32 @@ export function AgentCapabilityBrowserContents({
           value={query}
         />
       </div>
+      {view === "capabilities" ? (
+        <div
+          aria-label="Capability availability"
+          className="flex flex-wrap gap-1"
+          role="group"
+        >
+          {CAPABILITY_AVAILABILITY_FILTERS.map((filter) => (
+            <button
+              aria-pressed={availabilityFilter === filter.id}
+              className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-pressed:border-accent-muted aria-pressed:bg-active aria-pressed:text-primary motion-reduce:transition-none"
+              key={filter.id}
+              onClick={() => setAvailabilityFilter(filter.id)}
+              type="button"
+            >
+              {filter.label} ({filter.count})
+            </button>
+          ))}
+        </div>
+      ) : null}
+      </div>
       <p aria-live="polite" className="sr-only">
         {totalResults} {totalResults === 1 ? "result" : "results"} shown.
       </p>
       <section
         aria-label="Capability coverage"
-        className="flex flex-wrap gap-x-3 gap-y-1 rounded border border-border bg-panel px-3 py-2 text-[10px] leading-4 text-secondary"
+        className="flex flex-wrap gap-x-3 gap-y-1 rounded border border-border bg-panel px-3 py-2 text-[11px] leading-4 text-secondary"
       >
         <span className="font-medium text-primary">
           {AGENT_CAPABILITY_CATALOG_SUMMARY_V1.total} capability families
@@ -770,25 +810,6 @@ export function AgentCapabilityBrowserContents({
         </span>
         <span>{AGENT_CAPABILITY_STARTERS_V1.length} guided starters</span>
       </section>
-      {view === "capabilities" ? (
-        <div
-          aria-label="Capability availability"
-          className="flex flex-wrap gap-1"
-          role="group"
-        >
-          {CAPABILITY_AVAILABILITY_FILTERS.map((filter) => (
-            <button
-              aria-pressed={availabilityFilter === filter.id}
-              className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-[10px] font-medium text-secondary hover:bg-hover hover:text-primary aria-pressed:border-accent-muted aria-pressed:bg-active aria-pressed:text-primary"
-              key={filter.id}
-              onClick={() => setAvailabilityFilter(filter.id)}
-              type="button"
-            >
-              {filter.label} ({filter.count})
-            </button>
-          ))}
-        </div>
-      ) : null}
       {totalResults > 0 ? (
         <div
           className="space-y-4 pr-1"
@@ -799,12 +820,12 @@ export function AgentCapabilityBrowserContents({
           {view === "capabilities" && readyGroups.length > 0 ? (
             <section aria-labelledby="agent-capability-ready-heading">
               <h2
-                className="text-[12px] font-medium text-primary"
+                className="text-[13px] font-medium text-primary"
                 id="agent-capability-ready-heading"
               >
                 Ready in Agent Run
               </h2>
-              <p className="mb-2 mt-1 text-[11px] leading-4 text-muted">
+              <p className="mb-2 mt-1 text-[12px] leading-4 text-muted">
                 Use an example to fill the goal. Nothing is sent or changed
                 until you prepare and approve the run.
               </p>
@@ -815,7 +836,7 @@ export function AgentCapabilityBrowserContents({
                     key={group.intent}
                   >
                     <p
-                      className="mb-2 text-[11px] font-medium text-secondary"
+                      className="mb-2 text-[13px] font-medium text-primary"
                       id={`agent-capability-ready-group-${group.intent}`}
                     >
                       {INTENT_LABELS[group.intent]}
@@ -843,12 +864,12 @@ export function AgentCapabilityBrowserContents({
                   key={group.id}
                 >
                   <h2
-                    className="text-[12px] font-medium text-primary"
+                    className="text-[13px] font-medium text-primary"
                     id={`agent-capability-starter-group-${group.id}`}
                   >
                     {group.title}
                   </h2>
-                  <p className="mb-2 mt-1 text-[11px] leading-4 text-muted">
+                  <p className="mb-2 mt-1 text-[12px] leading-4 text-muted">
                     {group.description}
                   </p>
                   <div className="grid gap-2 sm:grid-cols-2">
@@ -871,7 +892,7 @@ export function AgentCapabilityBrowserContents({
                   key={group.intent}
                 >
                   <h2
-                    className="mb-2 text-[12px] font-medium text-primary"
+                    className="mb-2 text-[13px] font-medium text-primary"
                     id={`agent-capability-group-${group.intent}`}
                   >
                     {INTENT_LABELS[group.intent]}
@@ -893,12 +914,12 @@ export function AgentCapabilityBrowserContents({
       ) : (
         <section className="flex min-h-36 flex-col items-center justify-center rounded border border-dashed border-border px-4 text-center">
           <CircleAlert aria-hidden="true" className="h-5 w-5 text-muted" />
-          <h2 className="mt-2 text-[12px] font-medium text-primary">
+          <h2 className="mt-2 text-[13px] font-medium text-primary">
             {view === "starters"
               ? "No Matching Guided Starters"
               : "No Matching Capabilities"}
           </h2>
-          <p className="mt-1 text-[11px] leading-4 text-secondary">
+          <p className="mt-1 text-[12px] leading-4 text-secondary">
             Try a broader search or switch between Guided Starters and All
             Capabilities.
           </p>

@@ -365,13 +365,13 @@ export function AgentTrustDial({
           >
             Session Review Policy
           </h3>
-          <p className="mt-1 text-[11px] leading-4 text-muted">
+          <p className="mt-1 text-[12px] leading-4 text-muted">
             This session-only dial changes how review is presented. It does not
             save a preference, grant execution authority, or alter an active
             lease.
           </p>
         </div>
-        <span className="shrink-0 rounded border border-border bg-input px-2 py-1 text-[10px] tabular-nums text-secondary">
+        <span className="shrink-0 rounded border border-border bg-input px-2 py-1 text-[11px] tabular-nums text-secondary">
           Interactive S: {AGENT_RUN_OPERATIONAL_BUDGET.maxTurns} turns · {AGENT_RUN_OPERATIONAL_BUDGET.maxMutations} edits
         </span>
       </div>
@@ -382,11 +382,11 @@ export function AgentTrustDial({
         disabled={hasActiveLease}
       >
         <legend className="sr-only">Choose a session review policy</legend>
-        <label className="flex min-h-11 cursor-pointer items-start gap-2 rounded border border-border bg-input p-2 text-left hover:bg-hover has-[:checked]:border-accent has-[:checked]:bg-accent/10 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-55">
+        <label className="flex min-h-11 cursor-pointer items-start gap-2 rounded border border-border bg-input p-2 text-left hover:bg-hover transition-colors duration-150 ease-pro has-[:checked]:border-accent-muted has-[:checked]:bg-active motion-reduce:transition-none has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-55">
           <input
             aria-describedby={`${groupId}-every-detail`}
             checked={mode === "review-every-change"}
-            className="focus-ring mt-0.5"
+            className="focus-ring mt-1"
             disabled={hasActiveLease}
             name={groupId}
             onChange={() => void requestMode("review-every-change")}
@@ -394,11 +394,11 @@ export function AgentTrustDial({
             value="review-every-change"
           />
           <span>
-            <span className="block text-[12px] font-medium text-primary">
+            <span className="block text-[13px] font-medium text-primary">
               Review Every Change
             </span>
             <span
-              className="block text-[11px] leading-4 text-muted"
+              className="block text-[12px] leading-4 text-muted"
               id={`${groupId}-every-detail`}
             >
               Interactive S. Review each proposed mutation before the run
@@ -407,11 +407,11 @@ export function AgentTrustDial({
           </span>
         </label>
 
-        <label className="flex min-h-11 items-start gap-2 rounded border border-border bg-input p-2 text-left has-[:checked]:border-accent has-[:checked]:bg-accent/10 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-55">
+        <label className="flex min-h-11 items-start gap-2 rounded border border-border bg-input p-2 text-left transition-colors duration-150 ease-pro has-[:checked]:border-accent-muted has-[:checked]:bg-active motion-reduce:transition-none has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-55">
           <input
             aria-describedby={`${groupId}-milestone-detail`}
             checked={mode === "review-at-milestones"}
-            className="focus-ring mt-0.5"
+            className="focus-ring mt-1"
             disabled={!isAvailable(milestoneAvailability)}
             name={groupId}
             onChange={() => void requestMode("review-at-milestones")}
@@ -419,11 +419,11 @@ export function AgentTrustDial({
             value="review-at-milestones"
           />
           <span className="flex-1">
-            <span className="block text-[12px] font-medium text-primary">
+            <span className="block text-[13px] font-medium text-primary">
               Review At Milestones
             </span>
             <span
-              className="block text-[11px] leading-4 text-muted"
+              className="block text-[12px] leading-4 text-muted"
               id={`${groupId}-milestone-detail`}
             >
               {milestoneAvailability?.available === false
@@ -449,18 +449,18 @@ export function AgentTrustDial({
           <input
             aria-describedby={`${groupId}-destructive-detail`}
             checked={false}
-            className="focus-ring mt-0.5"
+            className="focus-ring mt-1"
             disabled
             name={groupId}
             type="radio"
             value="review-destructive-only"
           />
           <span>
-            <span className="block text-[12px] font-medium text-primary">
+            <span className="block text-[13px] font-medium text-primary">
               Review Destructive Only
             </span>
             <span
-              className="block text-[11px] leading-4 text-muted"
+              className="block text-[12px] leading-4 text-muted"
               id={`${groupId}-destructive-detail`}
             >
               {destructiveAvailability?.available === false
@@ -478,12 +478,12 @@ export function AgentTrustDial({
           role="group"
         >
           <h4
-            className="text-[12px] font-medium text-primary"
+            className="text-[13px] font-medium text-primary"
             id={`${groupId}-allowlist-title`}
           >
             Session Operation Allowlist
           </h4>
-          <p className="mt-1 text-[11px] leading-4 text-muted">
+          <p className="mt-1 text-[12px] leading-4 text-muted">
             {ALLOWLIST_INTRO}
           </p>
 
@@ -498,15 +498,21 @@ export function AgentTrustDial({
                   if (!copy) return null;
                   return (
                     <li
-                      className="flex items-center overflow-hidden rounded border border-accent/50 bg-accent/10"
+                      /*
+                        A live grant is a settled state, not a request for the
+                        operator's attention, so IMP30 keeps the accent border
+                        for the confirm step below and leaves this neutral. The
+                        word "Revoke" beside the class name carries the meaning.
+                      */
+                      className="flex items-center overflow-hidden rounded border border-border bg-panel-raised"
                       key={operationClass}
                     >
-                      <span className="px-2 text-[11px] text-primary">
+                      <span className="px-2 text-[12px] text-primary">
                         {copy.label}
                       </span>
                       <button
                         aria-label={`Revoke ${copy.label} grant`}
-                        className="focus-ring min-h-11 border-l border-border px-2 text-[11px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-55"
+                        className="focus-ring min-h-11 border-l border-border px-2 text-[12px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-55"
                         disabled={hasActiveLease}
                         onClick={() => revokeClass(operationClass)}
                         type="button"
@@ -517,11 +523,11 @@ export function AgentTrustDial({
                   );
                 })}
               </ul>
-              <p className="mt-1 text-[10px] leading-4 text-secondary">
+              <p className="mt-1 text-[11px] leading-4 text-secondary">
                 {ALLOWLIST_EXPIRY_NOTE}
               </p>
               <button
-                className="focus-ring mt-1 min-h-11 rounded border border-border px-2 text-[11px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-55"
+                className="focus-ring mt-1 min-h-11 rounded border border-border px-2 text-[12px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-55"
                 disabled={hasActiveLease}
                 onClick={revokeAll}
                 type="button"
@@ -543,25 +549,25 @@ export function AgentTrustDial({
                 >
                   <div className="flex items-start justify-between gap-2">
                     <span className="flex-1">
-                      <span className="block text-[12px] font-medium text-primary">
+                      <span className="block text-[13px] font-medium text-primary">
                         {copy.label}
                       </span>
                       <span
-                        className="block text-[11px] leading-4 text-muted"
+                        className="block text-[12px] leading-4 text-muted"
                         id={`${groupId}-${operationClass}-covers`}
                       >
                         {copy.covers} {copy.doesNotCover}
                       </span>
                     </span>
                     {active ? (
-                      <span className="shrink-0 rounded border border-accent/50 bg-accent/10 px-2 py-1 text-[10px] text-secondary">
+                      <span className="shrink-0 rounded border border-border bg-panel-raised px-2 py-1 text-[11px] text-secondary">
                         Granted
                       </span>
                     ) : (
                       <button
                         aria-describedby={`${groupId}-${operationClass}-covers`}
                         aria-label={`Allow ${copy.label} until milestone review`}
-                        className="focus-ring min-h-11 shrink-0 rounded border border-border px-2 text-[11px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-55"
+                        className="focus-ring min-h-11 shrink-0 rounded border border-border px-2 text-[12px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-55"
                         disabled={hasActiveLease || pendingGrant !== null}
                         onClick={() => {
                           setNotice(null);
@@ -579,7 +585,15 @@ export function AgentTrustDial({
                   {pendingGrant === operationClass ? (
                     <div
                       aria-label={`Confirm allow ${copy.label}`}
-                      className="mt-2 rounded border border-accent/50 bg-accent/10 p-2"
+                      /*
+                        A confirm step is the "waiting on the operator" state,
+                        so it keeps the accent border. It is spelled without an
+                        opacity modifier because Tailwind 3 emits no rule for
+                        tinted `border-accent` or `bg-accent` on a bare
+                        `var(--token)` colour — this box has been rendering
+                        borderless and untinted.
+                      */
+                      className="mt-2 rounded border border-accent bg-panel-raised p-2"
                       onKeyDown={(event) => {
                         if (event.key !== "Escape") return;
                         event.stopPropagation();
@@ -587,7 +601,7 @@ export function AgentTrustDial({
                       }}
                       role="group"
                     >
-                      <p className="text-[11px] leading-4 text-primary">
+                      <p className="text-[12px] leading-4 text-primary">
                         Defer review of {copy.label} to the next milestone? This
                         applies to this document and run only, keeps every
                         checkpoint and witness, and grants no execution
@@ -596,7 +610,7 @@ export function AgentTrustDial({
                       <div className="mt-2 flex gap-2">
                         <button
                           aria-label={`Confirm allow ${copy.label}`}
-                          className="focus-ring min-h-11 rounded border border-accent bg-accent/20 px-3 text-[11px] font-medium text-primary hover:bg-accent/30 disabled:cursor-not-allowed disabled:opacity-55"
+                          className="focus-ring min-h-11 rounded border border-accent bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-accent disabled:cursor-not-allowed disabled:opacity-55 motion-reduce:transition-none"
                           disabled={hasActiveLease}
                           onClick={() => confirmGrant(operationClass)}
                           ref={confirmButtonRef}
@@ -605,7 +619,7 @@ export function AgentTrustDial({
                           Confirm Allow
                         </button>
                         <button
-                          className="focus-ring min-h-11 rounded border border-border px-3 text-[11px] text-primary hover:bg-hover"
+                          className="focus-ring min-h-11 rounded border border-border px-3 text-[12px] text-primary hover:bg-hover"
                           onClick={() => cancelGrant(operationClass)}
                           type="button"
                         >
@@ -620,19 +634,19 @@ export function AgentTrustDial({
           </ul>
         </div>
       ) : (
-        <p className="mt-3 text-[11px] leading-4 text-muted">
+        <p className="mt-3 text-[12px] leading-4 text-muted">
           {ALLOWLIST_SCOPE_REQUIRED}
         </p>
       )}
 
-      <p className="mt-3 rounded border border-yellow-400/35 bg-yellow-400/10 px-2 py-1 text-[11px] leading-4 text-yellow-100">
+      <p className="mt-3 rounded border border-yellow-400/35 border-l-4 border-l-yellow-400/70 bg-yellow-400/10 px-2 py-2 text-[12px] leading-4 text-yellow-100">
         Changing policy revokes any exact preview, consent, and unconsumed
         output, mask, or candidate grant. A fresh reviewed path is still
         required before execution.
       </p>
       {hasActiveLease ? (
         <p
-          className="mt-2 text-[11px] leading-4 text-secondary"
+          className="mt-2 text-[12px] leading-4 text-secondary"
           id={`${groupId}-lease`}
           role="status"
         >
@@ -645,7 +659,7 @@ export function AgentTrustDial({
         </p>
       ) : null}
       {notice ? (
-        <p className="mt-2 text-[11px] leading-4 text-secondary" role="status">
+        <p className="mt-2 text-[12px] leading-4 text-secondary" role="status">
           {notice}
         </p>
       ) : null}
