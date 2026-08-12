@@ -17,6 +17,12 @@ export type ProposalPreviewImage = Readonly<{
  * coordinator restores, so nothing here applies an edit, consumes run budget,
  * or grants approval. Approving the proposal above remains the only path to a
  * committed change.
+ *
+ * IMP30 lane D presentation. Nothing in this card can change the document, so
+ * it deliberately stays the quietest block on the decision surface: plain
+ * panel, no accent, no destructive vocabulary. The only change is legibility —
+ * the reassurance that a preview commits nothing was set in 10px, below the
+ * foundation's smallest step, in the one card whose whole job is to say so.
  */
 export function ProposalPreviewControls({
   busy,
@@ -37,11 +43,11 @@ export function ProposalPreviewControls({
   return (
     <section
       aria-label="Local proposal preview"
-      className="mt-2 rounded border border-border bg-panel p-2"
+      className="mt-3 rounded border border-border bg-panel p-3"
     >
       <div className="flex flex-wrap gap-2">
         <button
-          className="focus-ring min-h-11 rounded border border-border bg-panel-raised px-3 text-[12px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
+          className="focus-ring min-h-11 rounded border border-border bg-panel-raised px-3 text-[13px] text-primary transition-colors duration-150 ease-out hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
           disabled={busy}
           onClick={() => void onPreview()}
           type="button"
@@ -49,7 +55,7 @@ export function ProposalPreviewControls({
           Preview
         </button>
         <button
-          className="focus-ring min-h-11 rounded border border-border bg-panel-raised px-3 text-[12px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
+          className="focus-ring min-h-11 rounded border border-border bg-panel-raised px-3 text-[13px] text-primary transition-colors duration-150 ease-out hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
           disabled={busy}
           onClick={() => void onCompareStrengths()}
           ref={compareStrengthsRef}
@@ -58,16 +64,13 @@ export function ProposalPreviewControls({
           Compare Strengths
         </button>
       </div>
-      <p className="mt-1 text-[10px] leading-4 text-muted">
+      <p className="mt-2 text-[12px] leading-5 text-muted">
         Previews render locally in a disposable branch that is
         restored before anything else happens. They apply nothing
         and consume no run budget.
       </p>
       {busy ? (
-        <p
-          className="mt-1 text-[11px] text-secondary"
-          role="status"
-        >
+        <p className="mt-2 text-[12px] leading-5 text-secondary" role="status">
           Rendering local preview…
         </p>
       ) : null}
@@ -75,10 +78,10 @@ export function ProposalPreviewControls({
         <>
           <img
             alt="Uncommitted local preview of this proposal"
-            className="mt-2 max-h-44 w-full rounded border border-border bg-canvas object-contain"
+            className="mt-3 max-h-44 w-full rounded border border-border bg-canvas object-contain"
             src={image.dataUrl}
           />
-          <p className="mt-1 text-[10px] leading-4 text-muted">
+          <p className="numeric mt-2 text-[12px] leading-5 text-muted">
             Uncommitted preview: {image.width} ×{" "}
             {image.height} px. Approving above is
             still the only way to apply this edit.
@@ -86,10 +89,7 @@ export function ProposalPreviewControls({
         </>
       ) : null}
       {notice ? (
-        <p
-          className="mt-1 text-[11px] leading-4 text-secondary"
-          role="status"
-        >
+        <p className="mt-2 text-[12px] leading-5 text-secondary" role="status">
           {notice}
         </p>
       ) : null}
@@ -119,7 +119,7 @@ export function StrengthVariantSheet({
 }) {
   return (
     <div
-      className="focus-ring mt-2 rounded"
+      className="focus-ring mt-3 rounded"
       ref={containerRef}
       tabIndex={-1}
     >
