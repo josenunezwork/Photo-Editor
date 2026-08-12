@@ -6458,6 +6458,19 @@ export function AgentRunWorkspace({
               run state and grants nothing; submitting still goes through the
               primary action's own gate below.
             */}
+            {/*
+              PENDING INTEGRATION EDIT (IMP30 lane A -> lane B). Add
+              `runSource={activeRunSource}` to this call once lane B's branch
+              merges: `GoalComposerProps` gains the prop there, and without it
+              the composer's preflight ranks every goal against the provider
+              capability catalog even when the run will go to the on-device
+              planner's much smaller closed lexicon. `agentGoalPreflight.ts`
+              already accepts `runSource`; only this call site is missing.
+              It cannot land in this branch alone — the prop does not exist
+              here yet, so passing it fails typecheck. Delete this comment
+              when you apply it. Recorded in code because a hand-off that
+              lives only in a message gets read once and then lost.
+            */}
             <GoalComposer
               canSubmit={rendererRecoveryRequired ? canPrepare : canRun}
               describedById={
@@ -7347,6 +7360,14 @@ export function AgentRunWorkspace({
         />
       </AgentRunLedgerRegion>
       {/* IMP15 lane H */}
+      {/*
+        PENDING INTEGRATION EDIT (IMP30 lane A -> lane G). Add
+        `groups={keyboard.shortcutGroups}` to this mount once lane G's branch
+        merges; `useAgentRunKeyboard` gains that field there and the dialog
+        gains the prop. It cannot land in this branch alone — neither exists
+        here yet, so passing it fails typecheck. Delete this comment when you
+        apply it.
+      */}
       {keyboard.shortcutsOpen ? <AgentRunDeferredSurface><AgentRunShortcutsDialog
         // The sheet's rows come from the same gate predicate the resolver
         // enforces, so the cheat sheet cannot claim a chord the keystroke
