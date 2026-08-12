@@ -1,0 +1,170 @@
+# Playbook: Live Gemini Agent Run Evaluation
+
+Use this playbook only when the question requires current, billed evidence from the optional local Gemini companion.
+It does not replace the provider-free Agent Run suites, the shipped-artifact suite, or the deterministic manual atlas.
+Read [e2e-discipline.md](e2e-discipline.md) first.
+
+## Evidence boundary
+
+A live run may establish one narrow chain:
+
+1. a real Gemini response reached the same-device companion;
+2. the closed parser admitted one exact proposal;
+3. the mounted editor showed that proposal before mutation;
+4. the operator-authorized test driver crossed the displayed consent and proposal gates;
+5. one checked local editor command published a native revision and History entry;
+6. receipt-recorded fresh local visual validation and a privacy-safe receipt matched that publication.
+
+It does not establish broad model quality, provider availability, price, deployment, file or browser authority, spatial
+accuracy, secure redaction, project batching, or Jobs execution. Keep every claim scenario-specific.
+
+## Preconditions
+
+- Use a clean isolated worktree with its own copy of `node_modules`; never share the Vite dependency cache with
+  another running worktree.
+- Confirm port 4197 is free.
+- Keep credentials in the existing Keychain wrapper. Never print, inspect, copy, or persist their values.
+- Use only the fixed generated 64 × 48 fixture in `tests/e2e/agent-run-live-fixtures.ts`. Do not use user files,
+  project names, EXIF, paths, hosted content, or private imagery.
+- Run `npm run typecheck`, the focused scorer/wrapper tests, and Playwright `--list` before spending a provider call.
+- Never start a live run while another test owns port 4197 or while a writer is changing the worktree.
+
+## The only supported browser invocation
+
+Choose one exact title from `LIVE_BROWSER_EVALUATION_TEST_TITLES` in
+`scripts/agent-run-live-browser-eval.ts`, then run it through the strict wrapper:
+
+```bash
+~/.config/ai-keys/run.zsh \
+  npm run automation:agent-gemini-browser-eval -- \
+  --live \
+  --allow-remote-content \
+  --grep "live Gemini flips the active raster layer horizontally with one checked revision"
+```
+
+The wrapper list-verifies that the selector resolves to exactly one allowlisted full title before it resolves the
+credential. A missing flag, partial title, extra Playwright argument, or unlisted test stops without a provider call.
+Do not use the broad `test:e2e:agent-run:live` script for billed evaluation.
+
+After validation, the wrapper writes a short-lived title-bound admission to a mode-0600 temporary file, opens it
+read-only, unlinks the path, and passes only that descriptor as fd 3 to the Playwright parent. The config consumes and
+closes it once, removes the fd marker before any server or worker spawn, and serializes `{title, version}` through
+Playwright config metadata. The billed test checks that metadata at the start of its body, before navigation. No
+admission path, nonce, reusable bearer value, or admitted title enters the child environment. The admitted Node
+subprocess intentionally inherits the Keychain-loaded provider key so it can start the same-device companion; the
+harness never serializes that key into admission metadata, browser/static code, screenshots, or documentation.
+Provider-free discovery scrubs it. A broad script, copied environment marker, or worker-side config re-import cannot
+admit a scenario; it fails before browser or provider work instead of producing a misleading all-skipped success.
+
+The three admitted selectors are deliberately copyable and exhaustive:
+
+| Scenario | Exact command |
+| --- | --- |
+| Opacity 42% | `~/.config/ai-keys/run.zsh npm run automation:agent-gemini-browser-eval -- --live --allow-remote-content --grep "live Gemini applies the exact active-layer opacity request with a reviewed local mutation"` |
+| Flip horizontal | `~/.config/ai-keys/run.zsh npm run automation:agent-gemini-browser-eval -- --live --allow-remote-content --grep "live Gemini flips the active raster layer horizontally with one checked revision"` |
+| Gaussian Blur 2 px | `~/.config/ai-keys/run.zsh npm run automation:agent-gemini-browser-eval -- --live --allow-remote-content --grep "live Gemini adds the exact non-destructive Gaussian Blur effect with a reviewed local mutation"` |
+
+## Opt-in screenshot evidence
+
+The default live suite remains artifact-free. To write the explicit, synthetic-fixture evidence frames, add a safe
+run label:
+
+```bash
+GIMPSHOP_AGENT_LIVE_EVIDENCE_RUN=2026-08-12-gaussian-blur-01 \
+  ~/.config/ai-keys/run.zsh \
+  npm run automation:agent-gemini-browser-eval -- \
+  --live \
+  --allow-remote-content \
+  --grep "live Gemini adds the exact non-destructive Gaussian Blur effect with a reviewed local mutation"
+```
+
+The label must be a date plus optional lowercase kebab suffix. The spec then writes one scenario directory containing
+four whole-window JPEGs and an auto-generated `capture.json` beneath
+`docs/evidence/live-gemini/<label>/<scenario>/`:
+
+1. exact preview and unchecked transfer consent;
+2. proposal visible before the one-use **Approve** action;
+3. changed result awaiting the still-unsettled **Keep Result** / **Undo** decision;
+4. open Ledger drawer with the receipt and two journal rows.
+
+Before each write the test scans visible text for API-key prefixes, credential names, image data URLs, and local home
+paths. It moves only the pointer, never focus, because focus participates in reviewed-preview state. Inspect every
+image at original resolution before retaining it. A screenshot is a dated observation, never a canonical product
+fixture or a replacement for its semantic and pixel assertions.
+
+Use a fresh label for a rerun. The test buffers all four frames in memory and publishes only after the scenario's
+semantic assertions pass. It writes every frame with exclusive creation into a private sibling staging directory,
+flushes the auto-generated capture manifest last, verifies the exact file set, and atomically renames that complete
+directory into the scenario name. A write or rename failure removes staging output; an existing scenario or any
+abandoned `.staging-*` entry stops before navigation or provider work. A label may collect the three distinct
+scenario slugs, but it never replaces an earlier observation in place.
+
+The publisher also validates the trusted repository/evidence-root containment, rejects symlinked or non-regular
+entries, rejects duplicate-scenario writers with an exclusive scenario lock, pins staging identity by device/inode,
+and re-reads every published byte after rename. Different scenario slugs use different locks and must be invoked
+sequentially; if they race, publication fails closed and may retain neither scenario. Those are crash, stale-output,
+and accidental-concurrency controls, not a concurrency queue. Node does not expose portable no-follow
+`openat`/`renameat2` primitives, so this is not a security boundary against an actively malicious local process racing
+the final pathname syscall.
+
+## Fuses that must remain closed
+
+- One browser companion POST per named scenario; any second POST is aborted.
+- At most two upstream Gemini dispatches for that POST, including correction.
+- The browser permits local application assets plus the status and turn endpoints. It blocks service workers, every
+  off-origin request, and POSTs to other local-AI endpoints; the companion separately enforces its server routes.
+- Service workers, automatic screenshots, traces, and video remain off.
+- The test waits for **Gemini companion connected** and explicitly selects **Gemini (companion)** before preparing a
+  preview. Never rely on the automatic source fallback.
+- Proposal receipt is required before approval; revision and History must remain unchanged while the proposal waits.
+- The receipt is read from the real **Ledger** drawer. Do not look for its portaled controls inside the workspace.
+- Budget and receipt parsing pin the current 20-turn / 4-edit / 12-view contract, including repair refund counters.
+- No fixed sleeps. Wait on the companion response, rendered state, document witness, or other real signal.
+
+Do not loosen one of these constraints to make a model response pass. Classify the response or fix the harness.
+
+## Required proof by scenario
+
+| Scenario | Local proof after approval |
+| --- | --- |
+| Opacity 42% | Active-layer opacity exactly `0.42`; revision 1 → 2; History 0 → 1; one mutation and two visual observations in the receipt. |
+| Flip horizontal | Reviewed PNG is a row-local mirror of the pre-edit PNG within the fixed byte tolerance; exact native History label; revision 1 → 2. |
+| Gaussian Blur 2 px | One enabled `gaussian-blur` node with `stdDevX=2`, `stdDevY=2`, opacity 1; exact Undo removes it and Redo restores it. |
+
+Record the companion POST count and the `x-gimpshop-eval-gemini-dispatches` header. Never infer token count or price:
+the current runtime does not retain Gemini `usageMetadata` in a redacted cost ledger.
+
+## Failure handling
+
+- First decide whether the failure occurred before a companion POST, after provider response but before proposal
+  admission, before approval, during local execution, or after publication in receipt/visual verification.
+- Preserve the one-call fuse. A retry is a new explicitly admitted run, not an automatic hidden retry.
+- If the source reads **Local planner**, the live evaluation is invalid even if the edit is correct.
+- If a mutation exists without a complete receipt, stop. Do not recast it as success.
+- If a screenshot helper changes focus, scroll, source, preview, consent, revision, or History, fix the helper; evidence
+  capture must be observational.
+- Keep negative evidence. A model/schema rejection or a harness race belongs in the dated ledger with its exact stage.
+
+## Current no-go lanes
+
+- Do not use the strict billed evaluator to claim Gemini Plan Mode until the parameter/content-authority tradeoff
+  found in the 2026-08-12 audit has an explicit ADR 0021 retain-or-tighten decision and local adversarial proof. The
+  product path remains available under ADR 0021; this evaluator exclusion is not a kill switch. Its former live probe
+  is now a static skipped sentinel, and its title is absent from the strict wrapper allowlist.
+- Do not claim live mask authoring or selection-to-mask cutout. The current mask proposal allowlist and resource-backed
+  texture execution are incomplete.
+- Do not claim live repair-loop evidence. The current live fuse is one companion POST, while repair requires a typed,
+  multi-turn shortfall contract and distinct attempt accounting.
+- Do not promote provider output into `docs/screenshots/`. The manual atlas remains deterministic and keyless.
+
+## Handoff checklist
+
+- Add one dated row to [the live evidence ledger](../evidence/agent-run-live-gemini-ledger.md).
+- Link the reviewed screenshot set, but do not quote or retain raw provider output or reasoning.
+- State the exact command, test title, model/profile, companion POST count, upstream dispatch count, local witness, and
+  known limitations.
+- Commit evaluator changes before a retained run. Pin that full commit and SHA-256 digests for the config, admission
+  helper, wrapper, fixture, scorer, browser spec, and publication helper in the run manifest; never describe
+  uncommitted harness state as reproducible evidence.
+- Run `npm run typecheck`, `npm run build`, `npm run docs:check`, the focused live scorer/wrapper tests, and the full
+  serial Vitest suite before committing harness or documentation changes.

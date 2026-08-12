@@ -53,7 +53,20 @@ visible in the image or asserted by its capture scenario.
 
 The whole-window composition is intentional: it also exposes collisions, weak hierarchy, misleading copy, and control
 density that a cropped dialog shot would hide. Improvement findings discovered while maintaining this atlas are tracked
-in `.codex/imp31-detail-refinement.md`; this file remains the capture contract and state manifest.
+in the [IMP31 refinement plan](../../.codex/imp31-detail-refinement.md); this file remains the capture contract and state manifest.
+
+### Live provider evidence is a different class
+
+Real-provider screenshots never enter this canonical directory. They are dated observations generated only from the
+fixed synthetic Agent Run fixture, after explicit live and remote-content admission, and live under
+[`docs/evidence/live-gemini/`](../evidence/live-gemini/). Their opt-in capture path preserves the default live suite's
+artifact-free posture and adds a visible-text leak scan, exact source selection, proposal-before-approval assertion,
+native mutation witness, and Ledger receipt. See the
+[live Gemini evaluation playbook](../agents/agent-run-live-gemini-evaluation.md) and
+[evidence ledger](../evidence/agent-run-live-gemini-ledger.md).
+
+Do not replace a deterministic atlas image with a live-provider observation. A model-backed frame can document one
+dated evaluation result; it cannot become a reproducible product-state contract.
 
 Refresh the set whenever the Project Hub, command center, Preferences, workspace toggle, Focus Dock, Pro dock,
 sample document, adjustment Inspector, canvas action strip, Export for Web, provenance, Agent Run review, History, or Project Detail layout

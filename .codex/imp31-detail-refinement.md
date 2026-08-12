@@ -529,3 +529,223 @@ declare their own CSS/raster dimensions. Read-only states pin revision and Histo
 and recovery; automation states pin request allowlists, authority consumption, and receipts. HUD intersection checks
 cover short phones and breakpoint edges. The canonical directory must stay byte-for-byte unchanged after any scenario
 or promotion failure.
+
+---
+
+## Live Gemini evaluation addendum — 2026-08-12
+
+Nineteen new SOL specialists independently audited the live harness, opacity, transforms, filters, adjustments, Plan
+Mode, selections, layers, refusals, repair, privacy, protocol security, screenshot design, cost telemetry, scoring,
+documentation, provider UX, responsive behavior, flake discipline, and artifact architecture. The root agent retained
+the twentieth thread for synthesis and bounded live execution. This followed the earlier twenty-agent manual/atlas pass.
+
+The dated final browser proof passed three fixed-fixture scenarios: opacity 42% (one upstream dispatch), whole-raster
+horizontal flip (one), and non-destructive Gaussian Blur 2 px (two). Each stopped at proposal review before the
+operator-authorized test driver approved one local mutation, then proved exactly one native revision/History change, a
+receipt-recorded fresh local visual validation, and the privacy-safe receipt contract used for that run. Reviewers
+then inspected all twelve whole-window evidence frames at original resolution. Those frames live
+outside the canonical atlas under `docs/evidence/live-gemini/2026-08-12-evaluation/`. Provider-only command outputs
+reported fourteen additional upstream dispatches; the four-route workflow canary failed closed on its first AI
+Treatment proposal, which remains negative evidence.
+
+### P0 — authority, renderer truth, and informed-consent gaps
+
+#### 34. ADR 0021 needs an explicit retain-or-tighten decision before another live Plan claim
+
+**Source-confirmed; live run deliberately withheld.** Approved-plan matching can admit parser-bounded parameters or
+literal content that the composite goal did not name. That is not an accidental implementation bypass: ADR 0021
+explicitly accepts the matched approved operation as intent proof and records the resulting authority increase.
+
+**Decision and owner:** the protocol/security owner must decide **before the next Agent Run provider release or live
+Plan evaluation** whether to retain that tradeoff or tighten it. Retaining it requires user-facing documentation that
+Plan approval delegates parser-bounded parameter choice. Tightening it requires amending or superseding
+`docs/adr/0021-plan-scoped-step-authority.md` before code changes, then deriving one canonical local argument projection.
+Owned code is `src/lib/automation/agent/agentExecutionPolicy.ts` plus the Plan binding in
+`src/lib/automation/agent/agentRunPlan.ts`; no other owner edits those contracts in the same slice.
+
+**Binary gates:** add positive and adversarial cases for selection radius, text content/font size, opacity/blend,
+effect/adjustment parameters, negation, and spatially qualified “background” goals. Run
+`npx vitest run --no-file-parallelism src/lib/automation/agent/agentExecutionPolicy.test.ts src/lib/automation/agent/agentRunPlan.test.ts`.
+Add a mounted provider-free Gemini-source/Plan-armed case proving preview and consent render, zero POST before consent,
+and zero revision/History mutation before approval. The broad probe stays statically skipped and absent from the strict
+wrapper allowlist until these gates pass. Only then add one exact proposal-only title to the wrapper and run that one
+billed selector; a parser relaxation, deny-only-guard bypass, or goal/plan drift is a no-go.
+
+#### 35. Layer-mask authoring can report metadata without a renderer mask
+
+**Source and local-probe confirmed.** Provider declaration and response admission disagree; policy never consumes its
+existing `layer_mask_goal_unproven` refusal; and the local executor can flip `hasMask` without allocation, byte
+admission, upload, compositor visibility, or resource-real Undo/Redo.
+
+**Decision and owner:** withdraw the advertised provider tool and Agent Run capability **before the next live harness
+release** unless the mask/resource owner completes the resource-real path first. That owner exclusively controls
+`agentProviderTurn.ts`, `agentExecutionPolicy.ts`, `agentLayerMaskExecution.ts`, local-tool dispatch, and their mask
+tests. The provider declaration must be derived from or compile-locked to canonical response admission; do not add a
+second allowlist.
+
+**Binary gates:** run
+`npx vitest run --no-file-parallelism src/lib/automation/agent/agentProviderTurn.test.ts src/lib/automation/agent/agentExecutionPolicy.test.ts src/lib/automation/agent/agentLayerMask.test.ts src/lib/automation/agent/agentLayerMaskExecution.test.ts`.
+The positive path must prove pre-allocation admission, white/black/selection-derived bytes, compositor-visible alpha,
+exact History and Undo/Redo resource restoration. Missing callbacks, allocation/upload failure, target drift, negated
+or unrelated goals, and ambiguous publication must return a closed failure with no metadata-only success. No live mask
+or cutout selector is admitted until a mounted pixel oracle passes; temporary tool withdrawal is the default if that
+deadline is missed.
+
+#### 40. Provider disclosure and Stop teardown need one canonical truth model
+
+Goal text and feedback leave the device verbatim; checkpoint-diff fields are not named clearly; Stop cannot retract
+already-sent content and may not revoke every standing Plan grant; local proposals can render Gemini-only feedback
+copy; and the source-neutral surface still says **Gemini Run** in local mode.
+
+**Owner and gates:** the privacy/UI owner must derive serialization, adjacent disclosure, and tests from one canonical
+request projection in `agentRunProtocol.ts` and `AgentRunWorkspace.tsx`. Rename the stable tab **Interactive Run** and
+show Local Planner or Gemini as source state. Before repair context is added, a provider-free mounted Stop matrix must
+prove abort, late-response discard, no later POST, preview-consent and Plan-grant revocation, no mutation, and no
+receipt/History contamination. Do not claim that `store:false` means zero retention; link provider terms and retain the
+sensitive-imagery warning. Any undisclosed outbound field or late mutation is a release blocker.
+
+### P1 — capability completion, responsive behavior, evaluator, and evidence quality
+
+#### 36. Live outcome repair has no typed provider continuation contract
+
+**Provider-free implementation present; live evidence unavailable.** The one-POST fuse cannot exercise repair, the
+provider request does not teach the exact expectation grammar, and measured shortfall intentionally stays local.
+
+**Owner and contracts:** after item 40 lands, the repair owner must amend ADR 0026 or add a protocol ADR, then update
+`agentRunProtocol.ts`, provider projection/prompt construction, `AgentRunWorkspace.tsx`, and receipt accounting. Admit
+only expectation fingerprint, closed metric/comparator, original tool/operation/target signature, attempt index, up to
+six closed shortfall entries, observed basis points, delta, and signed shortfall after a proven revert/refund. Omit raw
+provider text, local IDs/names/paths, and new image data beyond separately consented preview.
+
+**Binary gates:** deterministic provider-free tests must cover first-pass success, proven revert/refund then success,
+target drift, non-convergence, cancellation/late response, and three-attempt cap. Run the focused protocol, receipt, and
+Agent Run mounted suites with `--no-file-parallelism`/one Playwright worker. A failed revert, target change, missing
+fresh preview/consent, or authority beyond the original signature is a no-go. After all local gates pass, one exact
+billed adjusted-proposal case is sufficient transport evidence; non-convergence and cap claims remain deterministic.
+
+#### 37. Narrow Agent Run claims modal semantics it does not implement
+
+**Mounted at 390 × 720 and 390 × 420.** The surface has `role="dialog"` and `aria-modal=true`, but background chrome is
+not inert, opening focus can remain on the covered trigger, Tab can escape, and the 52 px toolbar remains exposed. The
+goal/consent may also start below the first screen.
+
+**Plan:** complete [item 25](#25-narrow-agent-run-is-visually-a-modal-sheet-but-does-not-own-modal-focus) before
+further live responsive claims. Gate exact 899/900 breakpoints, 390 × 420/720, 360 × 640, 200% zoom, opener
+restoration, focus containment, nested Escape order, and first-screen goal/primary-action visibility.
+
+#### 38. The live evaluator drifted silently across four product contracts
+
+The old evaluator used a retired launcher, stale 8/4 consent, a four-field receipt scorer, and an assertion window
+shorter than the companion deadline. Capture also found automatic-source and Ledger-portal races.
+
+**Landed here:** use **Open Agent Run**; require connected status and explicit Gemini selection; use 50-second
+assertions; read the real Ledger; remove fixed sleeps; and score repair counters. The dated evaluator pins an explicit
+20/4/12 contract separately from the product default, so drift now fails a focused test instead of silently changing
+the evidence standard. The first title-environment guard was still caller-settable; the final wrapper now creates a
+short-lived title-bound admission as an unlinked read-only descriptor. Playwright consumes and closes it once,
+serializes only the admitted title through config metadata, and the test checks that metadata before navigation.
+Broad/ambient-marker runs therefore fail instead of producing a false all-skipped success. The Plan probe is a static
+skipped sentinel. The suite-wide environment skip is gone, so a direct config run with no admission also fails at the
+pre-navigation metadata assertion. Keep
+`npx vitest run --no-file-parallelism scripts/agent-run-live-admission.test.ts tests/e2e/agent-run-live-score.test.ts scripts/agent-run-live-browser-eval.test.ts`
+and provider-free Playwright `--list` as preflight gates.
+
+#### 39. Provider cost has ceilings but no exact redacted ledger
+
+The runtime knows model/profile, companion count, latency, and upstream-dispatch header but does not retain Gemini
+`usageMetadata`; any dollar figure would be an estimate.
+
+**Plan:** add a closed local `live-provider-cost-v1` record with scenario, model/profile, companion POSTs, upstream
+dispatches, input/output/cached tokens when supplied, latency, and explicit `costUnknown` unless a versioned price
+source is present. Omit prompts, outputs, images, IDs, keys, paths, and raw headers. Missing usage means unknown, never
+zero. This telemetry cannot widen mutation or network authority.
+
+#### 41. Dated provider screenshots need an append-only lifecycle separate from the manual atlas
+
+**Landed here:** default live Playwright remains screenshot/trace/video-free. An opt-in unused label buffers four
+leak-scanned synthetic-fixture frames in memory and publishes them only after that scenario passes. It writes all four
+exclusive frames and an auto-generated `capture.json` into a private sibling directory, flushes and verifies the set,
+then publishes the complete scenario with one same-filesystem rename. Failure removes staging output; an existing
+scenario or abandoned lock/`.staging-*` entry refuses before navigation. Trusted-root containment, symlink and
+regular-file rejection, device/inode identity checks, duplicate-scenario locking, and post-rename byte verification
+cover stale, crashed, and ordinary local harness writes. Distinct-scenario calls use distinct locks and must run
+sequentially; a race fails closed rather than queuing or partially publishing. These checks are not a native
+filesystem security boundary against an actively malicious local process racing the last syscall. Frame three is honestly named “result awaiting
+decision,” because **Keep Result** / **Undo** is below the captured fold. The manual links selected dated evidence while
+`docs/screenshots/` remains deterministic and keyless.
+
+The run-level manifest now pins the exact committed revision/state, seven evaluator-source SHA-256 digests,
+model/profile, fixture, exact test titles, result, companion-turn/upstream-dispatch counts, local witness summaries,
+reviewer disposition, byte counts, and frame SHA-256. `docs:check` resolves the pinned source bytes with `git show`,
+cross-checks each generated scenario capture manifest, and rejects unknown, staged, symlinked, or incomplete evidence
+entries. Next, generate the run-level sanitized manifest from successful test output rather than hand-authoring it,
+add receipt/state digests, and document retention/deletion for ignored raw test artifacts. Never retain raw prompt,
+response, reasoning, key, path, or user content.
+
+#### 42. Result review hides the decision and gives the wrong next-step guidance
+
+**Visible in all three retained result frames.** At 1440 × 900 the changed canvas and **Review Result** heading are
+visible, but **Keep Result** / **Undo** sits below the fold. The status banner still tells the operator to review what
+will be sent and approve the next turn, even though the immediate task is to settle the mutation.
+
+**Plan and gates:** the Agent UX owner should derive status copy from the actual run phase and keep the current
+decision adjacent to the result, without hiding the goal/source context or consent boundary. Prefer a compact sticky
+context header plus a result-local decision bar that does not cover dynamic content. At 1440 × 900, 390 × 720,
+390 × 420, 360 × 640, and 200% zoom, the changed result, phase-specific guidance, **Keep Result**, and **Undo** must be
+reachable and correctly named; focus order must follow the visual order, and no decision may become sticky across a
+new preview, document change, Stop, or source change.
+
+#### 43. “Provider requests” is companion telemetry, not provider cost
+
+**Visible and harness-confirmed.** Every Ledger frame says **Provider requests 1** because the browser made one turn
+POST to the same-device companion. The Gaussian Blur capture manifest records two upstream Gemini dispatches for that
+one turn, so the current label conflates two different accounting boundaries.
+
+**Plan and gates:** rename the existing counter **Companion turns** and, only when the companion returns validated
+redacted telemetry, show a separate **Upstream Gemini dispatches** value. Missing upstream data must be **Unavailable**,
+never inferred as one or zero. Keep token counts and price unknown until the typed redacted record in item 39 exists.
+Unit and mounted tests must cover one-turn/one-dispatch, one-turn/two-dispatch correction, missing header, malformed
+header, local planner, copied receipt, and Ledger/history views. None of these counters grants network or mutation
+authority.
+
+#### 44. Transfer consent loses the exact goal it authorizes
+
+**Visible in all three retained consent frames.** The exact preview, transfer disclosure, and unchecked checkbox fit
+at 1440 × 900, but the goal referenced by the consent copy is outside the captured viewport. The harness proves which
+goal is bound to the preview; the operator should not need harness evidence to know what the checkbox authorizes.
+
+**Plan and gates:** render a compact, read-only goal summary immediately beside the transfer consent, derived from the
+same frozen preview binding rather than a second string copy. At 1440 × 900, 390 × 720, 390 × 420, 360 × 640, and 200%
+zoom, the summary, provider disclosure, and checkbox must be visible together or reachable in one labelled consent
+region. Editing the goal, changing source, changing document, stopping, or regenerating the preview must revoke the
+old consent and update or remove the summary before any provider request.
+
+#### 45. Provider narration exposes opaque layer handles
+
+**Visible in the retained Gaussian Blur proposal.** The proposal explanation echoes `layer-1`, an internal target
+handle that does not help an operator identify the intended layer.
+
+**Plan and gates:** keep opaque handles in the checked proposal and receipt, but map them at the presentation boundary
+to **active layer** plus the local display name when available. Never let this display mapping alter the underlying
+target or become mutation authority. Unit and mounted tests must cover a named layer, renamed layer, duplicate names,
+missing handle, stale proposal, copied receipt, and screen-reader output; ambiguous or stale bindings must remain a
+closed review failure rather than being cosmetically relabelled.
+
+### Revised delivery order
+
+1. **Evaluation owner:** keep the Plan probe statically skipped; land the provider-free Gemini-source/Plan preview and
+   zero-POST regression before any authority decision or billed Plan run.
+2. **Protocol/security owner:** make the ADR 0021 retain-vs-tighten decision and own Plan/policy tests; no semantic
+   change without the ADR update.
+3. **Mask/resource owner:** withdraw the provider claim by the next live release or deliver resource-real masks with
+   compositor and Undo/Redo proof.
+4. **Privacy/UI owner:** canonical outbound projection, source-neutral copy, and complete Stop/late-result/grant teardown.
+5. **Repair owner:** only after disclosure is green, add target-pinned typed shortfall continuation and deterministic
+   convergence/refund/cap tests, then one billed transport case.
+6. **Shell/accessibility owner:** implement the real narrow sheet, phase-correct result guidance, first-screen
+   hierarchy, and decision visibility independently of protocol authority.
+7. **Telemetry/evidence owner:** separate companion turns from upstream dispatches, then add generated immutable
+   run-level manifests and redacted usage telemetry; preserve strict titles,
+   one-scenario admission, one companion POST, at most two upstream dispatches, and append-only capture.
+8. **Independent verifier:** run provider-free contract suites, mask pixel oracle, Stop matrix, short-phone focus,
+   privacy/dist and bundle-shape checks, full serial Vitest, typecheck, build, docs checks, and evidence hash review.

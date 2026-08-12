@@ -7067,6 +7067,29 @@ active set under a 16-image cap, defines the four remaining ordered teaching add
 for the blurred History frame, and names states that must not be canonized before their product contract is green.
 The focused mounted and fault-injection gates remain acceptance criteria for separate product-fix slices.
 
+**Live Gemini evidence addendum (2026-08-12):** nineteen additional SOL specialists plus the root synthesis thread
+audited the provider harness, authority, privacy, UX, responsive behavior, scoring, cost, repair, and evidence
+lifecycle. Three exact mounted scenarios passed against one generated raster: opacity 42% (one upstream dispatch),
+whole-raster horizontal flip (one), and non-destructive Gaussian Blur 2 px (two), each with separate proposal approval,
+native revision/History proof, receipt-recorded fresh local visual validation, the dated 20/4/12 receipt-scorer
+contract, and whole-window evidence outside the canonical atlas. These were operator-authorized headless tests: the
+driver crossed the visible consent and approval gates, and reviewers inspected all twelve images afterward at original
+resolution. The retained scenarios were freshly recaptured from committed evaluator `7750bd5`, whose wrapper uses a
+one-use title-bound inherited descriptor, whose tests fail loudly when admission is absent, and whose capture helper
+uses trusted-root/symlink/inode checks plus an exclusive lock and atomic rename to publish complete nested scenario
+directories. The four-route workflow canary separately failed closed
+on the first AI Treatment proposal. See
+`docs/evidence/agent-run-live-gemini-ledger.md` and `docs/agents/agent-run-live-gemini-evaluation.md`.
+
+That audit adds three P0 decisions ahead of broader live claims: explicitly retain or tighten ADR 0021's Plan-scoped
+parameter authority; withdraw layer-mask advertising or make execution renderer/resource-real; and derive provider
+disclosure plus Stop teardown from the actual request projection. Typed target-pinned repair, a real focus-contained
+narrow sheet, phase-correct result guidance with visible **Keep Result** / **Undo**, separate companion-turn versus
+upstream-dispatch telemetry, source-neutral copy, and generated immutable run-level evidence manifests follow as
+separate P1 slices. The Plan probe is a static skipped evaluator sentinel and absent from the strict wrapper until its
+local gates pass; the product path remains available under ADR 0021. None silently expands authority; a changed
+authority contract still requires an ADR first.
+
 ### Manual truth and workflow pass — 2026-08-12
 
 The documentation-only workflow pass adds a canonical outcome guide and corrects current manual

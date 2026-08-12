@@ -313,9 +313,16 @@ availability, hosted/deployment behavior, user-image behavior, nor a mounted
 editor mutation. Use the separate live browser evaluator below when mounted
 editor proof is required.
 
+A 2026-08-12 refresh did **not** repeat that four-route success: that dated run
+returned `proposal-rejected` for the first AI Treatment scenario
+after one dispatch, so Project Intent, Procedure Skill, and Region Suggestion
+were not run. The canary failed closed. Keep the older pass and this newer
+failure together; neither should be rewritten into a current compatibility
+guarantee.
+
 The opt-in text-only replay canary has a passing live transport observation: three provider dispatches, two correlated continuation replays, and a final continuation-vault count of zero. It intentionally has zero editor mutations, file operations, and image inputs. It verifies replay transport only; it does not establish image quality, editor behavior, provider availability, cost, deployment, or general Gemini performance.
 
-The isolated live browser evaluator also has a passing Gaussian Blur scenario: “Add Gaussian Blur to the active layer with radius 2 pixels.” Its one companion turn produced the exact non-destructive `gaussian-blur` effect with `stdDevX: 2` and `stdDevY: 2`, revision 1 → 2, history 0 → 1, a clean reviewed receipt (one mutation, two visual captures), and local Undo/Redo restoration of that exact effect. The evaluator permits no more than two upstream Gemini dispatches, but this record does not claim an actual dispatch count. It remains one narrow reviewed local operator scenario, not evidence for arbitrary effects, broad image quality, availability, pricing, deployment, or general Gemini performance.
+The isolated live browser evaluator also has a passing Gaussian Blur scenario: “Add Gaussian Blur to the active layer with radius 2 pixels.” In the 2026-08-12 evidence run, its one companion turn used two upstream Gemini dispatches, produced the exact non-destructive `gaussian-blur` effect with `stdDevX: 2` and `stdDevY: 2`, revision 1 → 2, history 0 → 1, a clean reviewed receipt (one mutation, two visual captures), and local Undo/Redo restoration of that exact effect. The same dated run passed opacity 42% and whole-raster horizontal flip with one upstream dispatch each. These remain three narrow reviewed local operator scenarios, not evidence for arbitrary effects, broad image quality, availability, pricing, deployment, or general Gemini performance. See the [dated ledger](evidence/agent-run-live-gemini-ledger.md).
 
 The opt-in Gemini work judge is supplementary only. It assesses a bounded text evidence packet and cannot make a test pass or raise the strength of implementation, browser, provider, or deployment evidence. After the parser repair, one explicitly live, remote-content-consented invocation with a single permitted provider request returned the locally validated `evidence-supported` verdict for that bounded repair packet. The parser accepts exactly one allowlisted `submit_codex_work_verdict` call and discards incidental provider prose; zero, multiple, wrong, malformed, or contradictory calls still fail closed with a fixed public status. No raw output was accepted or exposed. This is narrow advisory evaluator evidence, not editor-feature, provider-feature, quality, availability, cost, compatibility, or deployment proof.
 
@@ -543,15 +550,31 @@ before the wrapper resolves the Keychain-backed credential or launches Playwrigh
 This is intentionally narrower than a general browser agent. The wrapper
 requires that exact allowlisted full-title `--grep`; a selectorless, partial, or
 other-title invocation fails before it resolves credentials or launches the
-suite. The suite supplies its own in-memory fixture, prepares the visible exact
-preview, sends one consented Gemini turn through the local companion, and checks
-the resulting editor state and privacy-safe local receipt. It never gives Gemini browser,
+suite. After provider-free title discovery, the wrapper creates a short-lived,
+title-bound admission as an unlinked read-only descriptor. Playwright consumes
+and closes it once, then checks the selected title through config metadata before
+navigation; ambient environment markers and the broad script cannot admit a
+billed scenario. This protects against accidental local reruns, not a local user
+who can alter the checkout or construct inherited descriptors. The suite supplies
+its own in-memory fixture, prepares the visible exact preview, sends one consented
+turn POST to the local companion, and checks the resulting editor state and
+privacy-safe local receipt. That one companion turn may use one upstream Gemini
+dispatch, or two when the bounded format-correction dispatch is needed. It never gives Gemini browser,
 filesystem, export, project, or **Jobs** authority. The billed configuration
-starts a fresh strict-port server, accepts only the two exact evaluator routes,
-admits each named scenario once, caps upstream Gemini dispatches at two, blocks
-service workers and all other browser network destinations, and retains no
-screenshots, videos, traces, or Playwright output. Passing output means only
-that scenario completed in that local browser run.
+starts a fresh strict-port server; the companion admits only its status and turn routes,
+the browser fuse admits only one turn POST for the selected scenario, and the
+companion caps upstream Gemini dispatches at two. The
+browser permits local application assets plus those endpoints while blocking
+service workers, off-origin requests, and POSTs to other local-AI routes. By default it
+retains no screenshots, videos, traces, or Playwright output. An explicit
+`GIMPSHOP_AGENT_LIVE_EVIDENCE_RUN=<unused-date-label>` buffers four
+synthetic-fixture-only, leak-scanned JPEG observations, writes them and an
+auto-generated capture manifest into a private staging directory only after the
+scenario passes, then publishes that complete scenario with one directory rename.
+It refuses an existing scenario or abandoned staging entry. It does not enable
+trace or video and never changes the canonical manual atlas. Passing output means
+only that scenario completed in that local browser run. Follow the
+[live evaluation playbook](agents/agent-run-live-gemini-evaluation.md).
 
 Keep evidence classes distinct when reporting this work:
 

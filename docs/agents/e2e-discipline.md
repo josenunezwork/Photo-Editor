@@ -27,12 +27,17 @@ exist** (`--project=default` / `--project=agent` are common hallucinations and f
   run it by hand before shipping anything that touches Agent Run or the chunking rules. Note its
   `webServer` runs a full `npm run build`, so **never start it while another agent is editing the
   tree**.
-- **`test:e2e:agent-run:live` is billed and opt-in.** Every test in
-  `agent-run.live-gemini.spec.ts` is `test.skip`ped unless
-  `GIMPSHOP_AGENT_LIVE_BROWSER_EVAL=1` (the npm script sets it), and it needs a real provider key
-  in the environment — compose it with the key wrapper the other `:live` scripts use:
-  `"$HOME/.config/ai-keys/run.zsh" npm run test:e2e:agent-run:live`. Without a key it boots the
-  companion and fails on the first real turn. Never add it to CI.
+- **`test:e2e:agent-run:live` is legacy suite plumbing, not the billed operator entry point.** The
+  broad script may collect the spec, but it has no title-bound admission. Use the strict
+  `automation:agent-gemini-browser-eval` wrapper with both literal consent flags and one exact
+  allowlisted full-title `--grep`. The wrapper list-verifies one test before resolving the
+  Keychain-backed credential, creates a short-lived admission as an unlinked read-only file, and
+  passes its open descriptor only to the Playwright parent. The config consumes and closes that
+  descriptor once, removes its environment marker before server or worker spawn, and serializes
+  only the admitted title through Playwright metadata. A broad or ambient-marker invocation reaches
+  the billed test body without matching metadata and fails before navigation, so an all-skipped run
+  cannot masquerade as success. Never add either command to CI. Read
+  [agent-run-live-gemini-evaluation.md](agent-run-live-gemini-evaluation.md) before spending a call.
 - Every dev-server `webServer` runs `npm run dev` → **never edit the tree while a suite runs**;
   HMR reloads the app mid-suite and manufactures phantom failures.
 - `workers: 1`, `fullyParallel: false` in all five — the suites are serial by design; per-spec

@@ -1,4 +1,6 @@
-import { readFile, readdir, stat } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { lstat, readFile, readdir, stat } from 'node:fs/promises';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -95,6 +97,10 @@ async function assertExactPath(absolutePath: string): Promise<void> {
     }
 
     current = join(current, part);
+    const currentStats = await lstat(current);
+    if (currentStats.isSymbolicLink()) {
+      throw new Error(`Documentation target must not traverse a symbolic link: ${current}`);
+    }
   }
 
   await stat(absolutePath);
@@ -193,6 +199,256 @@ for (const { name: screenshot, manual } of docsScreenshotManualHomes) {
   if (!referenced) {
     throw new Error(`Documentation screenshot ${screenshot} must be embedded in its manual home: ${manual}`);
   }
+}
+
+// Dated live-provider evidence is deliberately outside the deterministic
+// canonical atlas, but it is still published documentation. Every retained
+// frame must be a whole-window 1440x900 JPEG, stay within the same 500 kB
+// review budget, and be explained by its run-local README. The capture harness
+// atomically publishes complete nested scenario directories; this gate binds
+// retained bytes to the dated source/evaluator record and catches later drift.
+const liveEvidenceRoot = resolve(root, 'docs/evidence/live-gemini');
+await assertExactPath(liveEvidenceRoot);
+const liveEvidenceRunEntries = await readdir(liveEvidenceRoot, { withFileTypes: true });
+const invalidLiveEvidenceRunEntry = liveEvidenceRunEntries.find((entry) => !entry.isDirectory());
+if (invalidLiveEvidenceRunEntry) {
+  throw new Error(
+    `docs/evidence/live-gemini may contain only real dated run directories. Found: ${invalidLiveEvidenceRunEntry.name}`,
+  );
+}
+const liveEvidenceRuns = liveEvidenceRunEntries
+  .map((entry) => entry.name)
+  .sort();
+const liveEvaluatorSourceFiles = [
+  'playwright.agent-live.config.ts',
+  'scripts/agent-run-live-admission.ts',
+  'scripts/agent-run-live-browser-eval.ts',
+  'tests/e2e/agent-run-live-fixtures.ts',
+  'tests/e2e/agent-run-live-score.ts',
+  'tests/e2e/agent-run.live-gemini.spec.ts',
+  'tests/e2e/live-gemini-evidence-publication.ts',
+].sort();
+let liveEvidenceFrameCount = 0;
+for (const run of liveEvidenceRuns) {
+  if (!/^\d{4}-\d{2}-\d{2}(?:-[a-z0-9-]+)?$/u.test(run)) {
+    throw new Error(`Live Gemini evidence directory must use a date label: ${run}`);
+  }
+  const runPath = `docs/evidence/live-gemini/${run}`;
+  const runReadme = await readFile(resolve(root, runPath, 'README.md'), 'utf8');
+  const manifestValue = JSON.parse(
+    await readFile(resolve(root, runPath, 'evidence.json'), 'utf8'),
+  ) as unknown;
+  if (!manifestValue || typeof manifestValue !== 'object' || Array.isArray(manifestValue)) {
+    throw new Error(`${runPath}/evidence.json must contain one evidence object.`);
+  }
+  const manifest = manifestValue as Record<string, unknown>;
+  if (manifest.version !== 2 || !manifest.frames || typeof manifest.frames !== 'object' || Array.isArray(manifest.frames)) {
+    throw new Error(`${runPath}/evidence.json must contain version 2 and a frame manifest.`);
+  }
+  const sourceRevision = manifest.sourceRevision;
+  const sourceRevisionRecord = sourceRevision as Record<string, unknown>;
+  if (
+    manifest.capturedOn !== run.slice(0, 10) ||
+    typeof manifest.model !== 'string' ||
+    typeof manifest.profile !== 'string' ||
+    typeof manifest.fixture !== 'string' ||
+    typeof manifest.reviewerDisposition !== 'string' ||
+    !sourceRevision ||
+    typeof sourceRevision !== 'object' ||
+    Array.isArray(sourceRevision) ||
+    !/^[a-f0-9]{40}$/u.test(String(sourceRevisionRecord.commit ?? '')) ||
+    sourceRevisionRecord.state !== 'clean-committed-harness'
+  ) {
+    throw new Error(`${runPath}/evidence.json must pin its date, model/profile, fixture, source revision, and reviewer disposition.`);
+  }
+  const evaluatorSourceSha256 = sourceRevisionRecord.evaluatorSourceSha256;
+  if (
+    !evaluatorSourceSha256 ||
+    typeof evaluatorSourceSha256 !== 'object' ||
+    Array.isArray(evaluatorSourceSha256)
+  ) {
+    throw new Error(`${runPath}/evidence.json must pin the committed evaluator source digests.`);
+  }
+  const evaluatorSourceRecords = evaluatorSourceSha256 as Record<string, unknown>;
+  if (
+    JSON.stringify(Object.keys(evaluatorSourceRecords).sort()) !== JSON.stringify(liveEvaluatorSourceFiles) ||
+    Object.values(evaluatorSourceRecords).some((digest) => !/^[a-f0-9]{64}$/u.test(String(digest)))
+  ) {
+    throw new Error(`${runPath}/evidence.json must pin exactly the approved evaluator sources with SHA-256 digests.`);
+  }
+  const sourceCommit = String(sourceRevisionRecord.commit);
+  try {
+    execFileSync('git', ['merge-base', '--is-ancestor', sourceCommit, 'HEAD'], {
+      cwd: root,
+      stdio: 'ignore',
+    });
+    for (const sourceFile of liveEvaluatorSourceFiles) {
+      const sourceBytes = execFileSync('git', ['show', `${sourceCommit}:${sourceFile}`], {
+        cwd: root,
+        encoding: 'buffer',
+        maxBuffer: 5_000_000,
+      });
+      const sourceDigest = createHash('sha256').update(sourceBytes).digest('hex');
+      if (evaluatorSourceRecords[sourceFile] !== sourceDigest) {
+        throw new Error(`${sourceFile} does not match its committed evaluator SHA-256 digest.`);
+      }
+    }
+  } catch (error: unknown) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(`${runPath}/evidence.json does not resolve to its exact committed evaluator sources: ${detail}`);
+  }
+  if (!Array.isArray(manifest.scenarios) || manifest.scenarios.length === 0) {
+    throw new Error(`${runPath}/evidence.json must contain at least one scenario record.`);
+  }
+  const expectedScenarioFrames: string[] = [];
+  const captureFramesByPath = new Map<string, Record<string, unknown>>();
+  const seenScenarioSlugs = new Set<string>();
+  for (const scenarioValue of manifest.scenarios) {
+    if (!scenarioValue || typeof scenarioValue !== 'object' || Array.isArray(scenarioValue)) {
+      throw new Error(`${runPath}/evidence.json contains an invalid scenario record.`);
+    }
+    const scenario = scenarioValue as Record<string, unknown>;
+    const slug = scenario.slug;
+    const receiptScore = scenario.receiptScore;
+    const receiptScoreRecord = receiptScore as Record<string, unknown>;
+    if (
+      typeof slug !== 'string' ||
+      !/^[a-z0-9]+(?:-[a-z0-9]+)*$/u.test(slug) ||
+      seenScenarioSlugs.has(slug) ||
+      typeof scenario.testTitle !== 'string' ||
+      scenario.result !== 'passed' ||
+      scenario.companionTurnPosts !== 1 ||
+      typeof scenario.upstreamGeminiDispatches !== 'number' ||
+      !Number.isSafeInteger(scenario.upstreamGeminiDispatches) ||
+      Number(scenario.upstreamGeminiDispatches) < 1 ||
+      Number(scenario.upstreamGeminiDispatches) > 2 ||
+      typeof scenario.proof !== 'string' ||
+      !receiptScore ||
+      typeof receiptScore !== 'object' ||
+      Array.isArray(receiptScore) ||
+      JSON.stringify(Object.keys(receiptScoreRecord).sort()) !==
+        JSON.stringify(['clean', 'mutationAuthority', 'mutationCount', 'visualCount']) ||
+      receiptScoreRecord.clean !== true ||
+      receiptScoreRecord.mutationAuthority !== 1 ||
+      receiptScoreRecord.mutationCount !== 1 ||
+      receiptScoreRecord.visualCount !== 2
+    ) {
+      throw new Error(`${runPath}/evidence.json contains an incomplete or out-of-policy scenario record.`);
+    }
+    seenScenarioSlugs.add(slug);
+    const expectedBasenames = [
+      `${slug}-01-preview-before-consent.jpg`,
+      `${slug}-02-proposal-before-approval.jpg`,
+      `${slug}-03-result-awaiting-decision.jpg`,
+      `${slug}-04-receipt-ledger.jpg`,
+    ];
+    const scenarioDirectory = resolve(root, runPath, slug);
+    const scenarioEntries = await readdir(scenarioDirectory, { withFileTypes: true });
+    if (
+      scenarioEntries.some((entry) => !entry.isFile()) ||
+      JSON.stringify(scenarioEntries.map((entry) => entry.name).sort()) !==
+        JSON.stringify([...expectedBasenames, 'capture.json'].sort())
+    ) {
+      throw new Error(`${runPath}/${slug} must be one complete atomically published scenario directory.`);
+    }
+    const captureValue = JSON.parse(
+      await readFile(resolve(scenarioDirectory, 'capture.json'), 'utf8'),
+    ) as unknown;
+    if (!captureValue || typeof captureValue !== 'object' || Array.isArray(captureValue)) {
+      throw new Error(`${runPath}/${slug}/capture.json must contain one capture object.`);
+    }
+    const capture = captureValue as Record<string, unknown>;
+    const captureFrames = capture.frames;
+    if (
+      JSON.stringify(Object.keys(capture).sort()) !== JSON.stringify([
+        'companionTurnPosts',
+        'frames',
+        'proof',
+        'receiptScore',
+        'result',
+        'reviewStatus',
+        'scenario',
+        'testTitle',
+        'upstreamGeminiDispatches',
+        'version',
+      ]) ||
+      capture.version !== 1 ||
+      capture.scenario !== slug ||
+      capture.result !== scenario.result ||
+      capture.reviewStatus !== 'captured-awaiting-human-review' ||
+      capture.testTitle !== scenario.testTitle ||
+      capture.companionTurnPosts !== scenario.companionTurnPosts ||
+      capture.upstreamGeminiDispatches !== scenario.upstreamGeminiDispatches ||
+      capture.proof !== scenario.proof ||
+      JSON.stringify(capture.receiptScore) !== JSON.stringify(receiptScore) ||
+      !captureFrames ||
+      typeof captureFrames !== 'object' ||
+      Array.isArray(captureFrames) ||
+      JSON.stringify(Object.keys(captureFrames as Record<string, unknown>).sort()) !==
+        JSON.stringify(expectedBasenames.sort())
+    ) {
+      throw new Error(`${runPath}/${slug}/capture.json no longer matches its reviewed scenario record.`);
+    }
+    for (const basename of expectedBasenames) {
+      const relativeImage = `${slug}/${basename}`;
+      expectedScenarioFrames.push(relativeImage);
+      const captureFrame = (captureFrames as Record<string, unknown>)[basename];
+      if (!captureFrame || typeof captureFrame !== 'object' || Array.isArray(captureFrame)) {
+        throw new Error(`${runPath}/${slug}/capture.json has no metadata for ${basename}.`);
+      }
+      captureFramesByPath.set(relativeImage, captureFrame as Record<string, unknown>);
+    }
+  }
+  const topLevelEntries = await readdir(resolve(root, runPath), { withFileTypes: true });
+  const expectedTopLevelEntries = [
+    'README.md',
+    'evidence.json',
+    ...seenScenarioSlugs,
+  ].sort();
+  if (
+    JSON.stringify(topLevelEntries.map((entry) => entry.name).sort()) !==
+      JSON.stringify(expectedTopLevelEntries) ||
+    topLevelEntries.some((entry) =>
+      seenScenarioSlugs.has(entry.name) ? !entry.isDirectory() : !entry.isFile(),
+    )
+  ) {
+    throw new Error(`${runPath} contains an unknown, staged, symlinked, or incomplete evidence entry.`);
+  }
+  const manifestFrames = manifest.frames as Record<string, unknown>;
+  const images = expectedScenarioFrames.sort();
+  if (images.length === 0) {
+    throw new Error(`${runPath} must contain at least one reviewed evidence frame.`);
+  }
+  if (JSON.stringify(Object.keys(manifestFrames).sort()) !== JSON.stringify(images)) {
+    throw new Error(`${runPath}/evidence.json must list exactly the retained evidence frames.`);
+  }
+  for (const image of images) {
+    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*\/[a-z0-9]+(?:-[a-z0-9]+)*\.jpg$/u.test(image)) {
+      throw new Error(`${runPath}/${image} must be a lowercase kebab-case JPEG.`);
+    }
+    await assertJpeg(`${runPath}/${image}`, { height: 900, width: 1440 }, 500_000);
+    const frame = manifestFrames[image];
+    if (!frame || typeof frame !== 'object' || Array.isArray(frame)) {
+      throw new Error(`${runPath}/evidence.json has no metadata for ${image}.`);
+    }
+    const frameRecord = frame as Record<string, unknown>;
+    const bytes = await readFile(resolve(root, runPath, image));
+    const digest = createHash('sha256').update(bytes).digest('hex');
+    const captureFrame = captureFramesByPath.get(image);
+    if (
+      frameRecord.bytes !== bytes.length ||
+      frameRecord.sha256 !== digest ||
+      !captureFrame ||
+      captureFrame.bytes !== bytes.length ||
+      captureFrame.sha256 !== digest
+    ) {
+      throw new Error(`${runPath}/${image} no longer matches its byte count and SHA-256 manifest.`);
+    }
+    if (!runReadme.includes(`](${image})`)) {
+      throw new Error(`${runPath}/${image} must be embedded in ${runPath}/README.md.`);
+    }
+  }
+  liveEvidenceFrameCount += images.length;
 }
 
 await assertJpeg('public/og-image.jpg', { height: 630, width: 1200 }, 500_000);
@@ -330,5 +586,5 @@ if (missingTokens.length > 0) {
 }
 
 console.log(
-  `Documentation checks passed: ${markdownFiles.length.toString()} Markdown files, ${canonicalScreenshotNames.length.toString()} screenshots, the social card, ${declaredTokens.length.toString()} mirrored design tokens, and ${derivedClaims.length.toString()} registry-derived feature counts (${featureCounts.operations.toString()} ops / ${featureCounts.blendModes.toString()} blend modes).`,
+  `Documentation checks passed: ${markdownFiles.length.toString()} Markdown files, ${canonicalScreenshotNames.length.toString()} canonical screenshots, ${liveEvidenceFrameCount.toString()} dated live-evidence frames, the social card, ${declaredTokens.length.toString()} mirrored design tokens, and ${derivedClaims.length.toString()} registry-derived feature counts (${featureCounts.operations.toString()} ops / ${featureCounts.blendModes.toString()} blend modes).`,
 );

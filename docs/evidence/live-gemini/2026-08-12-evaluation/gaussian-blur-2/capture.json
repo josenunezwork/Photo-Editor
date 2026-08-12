@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "scenario": "gaussian-blur-2",
+  "result": "passed",
+  "reviewStatus": "captured-awaiting-human-review",
+  "companionTurnPosts": 1,
+  "proof": "gaussian-blur-2x2-revision-1-to-2-history-0-to-1-undo-redo",
+  "receiptScore": {
+    "clean": true,
+    "mutationCount": 1,
+    "mutationAuthority": 1,
+    "visualCount": 2
+  },
+  "testTitle": "live Gemini adds the exact non-destructive Gaussian Blur effect with a reviewed local mutation",
+  "upstreamGeminiDispatches": 2,
+  "frames": {
+    "gaussian-blur-2-01-preview-before-consent.jpg": {
+      "bytes": 205775,
+      "sha256": "599f00f315e51909f6062d202036e263aa7ef6a787ea7b344f655088d2002301"
+    },
+    "gaussian-blur-2-02-proposal-before-approval.jpg": {
+      "bytes": 191045,
+      "sha256": "6c7a8d47698bd378d2fe15d034c3f705147d5d1ebcef55920e11ad492cd4371a"
+    },
+    "gaussian-blur-2-03-result-awaiting-decision.jpg": {
+      "bytes": 193979,
+      "sha256": "efca8ff9e601c88953e4afb03fd72c5a08b0f0749fdfe9c9da7a08cfcac08653"
+    },
+    "gaussian-blur-2-04-receipt-ledger.jpg": {
+      "bytes": 174302,
+      "sha256": "f313a923be7e3ee26d010c80349544de9d48cd40e5d24915f46749752ae6dbf8"
+    }
+  }
+}

@@ -77,9 +77,11 @@ the image to show text about the image would be the wrong surface.
   Shift+Arrow by 48 px, **Home** jumps to the minimum and **End** to the maximum, and double-click
   resets to 460 px.
 - At **899 px or narrower** there is no canvas left to stage beside a 380 px column, so the
-  workspace presents instead as a **full-height sheet over the canvas** (`role="dialog"`,
-  `aria-modal`). Escape closes the sheet — but only from its own chrome, never from inside the run
-  surface, so Escape typed while you are working in the run still belongs to the run.
+  workspace presents instead as a **full-height sheet over the canvas**. It currently exposes
+  `role="dialog"` and `aria-modal`, but mounted 390 px checks found that the background is not yet
+  inert, focus is not contained, and Tab can reach covered editor chrome. Treat the X-labelled
+  **Close the Agent workspace** control as the reliable way out until that accessibility defect is
+  fixed; the improvement plan requires a real focus-scoped sheet and opener restoration.
 
 Close the workspace with the **Close the Agent workspace** button (the X in the workspace header).
 
@@ -196,9 +198,11 @@ their tool, operation, target, and effect, and telling you how many of them chan
 Your two answers are **Approve Plan** and **Decline Plan** — nothing else in the app can approve a
 plan.
 
-- Approving grants authority only for the listed ordered plan: the named reversible steps are reviewed
-  together at the milestone instead of one at a time, and every change still takes its own checkpoint
-  and exact result evidence.
+- Approving constrains authority to the listed tool, operation, target, order, and count: the named
+  reversible steps are reviewed together at the milestone instead of one at a time, and every change
+  still takes its own checkpoint and exact result evidence. Under the current ADR 0021 decision,
+  approval may also delegate parser-bounded parameter or literal-content choices for those matching
+  steps; it does not prove that every value came from the original goal.
 - Declining continues the run with every change reviewed one at a time.
 - If the agent departs from the approved order, the plan is dropped and everything remaining goes
   back to one-at-a-time review. Nothing is undone and the run continues.
@@ -210,6 +214,13 @@ plan.
 The card also carries an optional checkbox, **Keep sharing bounded previews while this plan runs**.
 It starts unchecked and is never persisted. While that consent is live, Ask shows a chip reading
 **Sharing previews · Stop** with its own **Stop** button.
+
+**Current live-evaluation warning.** Provider-backed Plan Mode is not part of the dated live proof
+below. ADR 0021 currently treats approval of a named, target-matched plan step as authority for some
+parser-bounded parameter or content values that the original goal did not spell out. That product
+path remains available; the static skipped evaluator sentinel is not a kill switch. Do not cite a
+live Gemini plan as proof of goal-derived parameter authority until the documented retain-or-tighten
+decision and its provider-free adversarial tests are complete.
 
 ### Run source
 
@@ -396,7 +407,7 @@ Inspect the full canvas at 100% for fine artifacts."
 
 [![Agent Run exact preview with the local no-network acknowledgement still unchecked](../screenshots/agent-run-local-preview.jpg)](../screenshots/agent-run-local-preview.jpg)
 
-<sub>Keyless local planner · exact reviewed preview prepared · no-network acknowledgement still unchecked · no proposal or edit has run · click for full resolution</sub>
+*Keyless local planner · exact reviewed preview prepared · no-network acknowledgement still unchecked · no proposal or edit has run · click for full resolution*
 
 ### The consent checkbox
 
@@ -504,7 +515,7 @@ edit then pauses at Applied — Review Result."
 
 [![Agent Run local proposal decision with the goal, predicted effect, Approve, and Start Over visible](../screenshots/agent-run-local-proposal-review.jpg)](../screenshots/agent-run-local-proposal-review.jpg)
 
-<sub>The shipped keyless planner stopped before approval · the exact 0.1 Brightness and Contrast values are asserted in the review region immediately above this decision card · revision and History remain unchanged, with zero requests to a non-app origin · click for full resolution</sub>
+*The shipped keyless planner stopped before approval · the exact 0.1 Brightness and Contrast values are asserted in the review region immediately above this decision card · revision and History remain unchanged, with zero requests to a non-app origin · click for full resolution*
 
 When a proposal arrives, Decide shows its exact bounded values under **Exact proposal review
 details** — **Target**, **Operation**, and every bounded value, or "Bounded values: none" — closing
@@ -812,6 +823,41 @@ available, and only there, that refusal adds "The Gemini source may handle it."
 Whichever source proposes, **the review pipeline is identical**: same validation, same checkpoints,
 same exact preview, same approval, same Undo.
 
+## Dated live Gemini evidence — 2026-08-12
+
+The two canonical Agent Run screenshots in this manual use the shipped keyless planner so they are
+deterministic and credential-free. The optional local companion was also evaluated separately with
+real Gemini calls against one generated 64 × 48 raster. These are dated observations rather than
+canonical fixtures: model behavior can change, and each claim is limited to its exact goal. The
+operator authorized each exact billed command; the headless test driver then checked the displayed
+consent and approval controls. The images were inspected afterward, not during a manual pause.
+
+[![Real Gemini opacity proposal waiting for the separate local Approve action while the generated canvas remains unchanged](../evidence/live-gemini/2026-08-12-evaluation/opacity-42/opacity-42-02-proposal-before-approval.jpg)](../evidence/live-gemini/2026-08-12-evaluation/opacity-42/opacity-42-02-proposal-before-approval.jpg)
+
+*Visible in the frame: the 42% proposal and separate Approve action before mutation. Harness
+assertion: revision 1 and empty History. One upstream Gemini dispatch; click for full resolution.*
+
+[![Horizontally mirrored generated raster awaiting the Agent Run result decision](../evidence/live-gemini/2026-08-12-evaluation/flip-horizontal/flip-horizontal-03-result-awaiting-decision.jpg)](../evidence/live-gemini/2026-08-12-evaluation/flip-horizontal/flip-horizontal-03-result-awaiting-decision.jpg)
+
+*Visible in the frame: the asymmetric raster is mirrored in the Review Result state. Harness assertions:
+**Keep Result** / **Undo** remains unsettled below the captured fold, the pixels are an exact row-local mirror,
+revision changed 1 → 2, and History changed 0 → 1. One upstream dispatch.*
+
+[![Open Agent Run Ledger showing the Gaussian Blur execution and visual-validation receipt rows](../evidence/live-gemini/2026-08-12-evaluation/gaussian-blur-2/gaussian-blur-2-04-receipt-ledger.jpg)](../evidence/live-gemini/2026-08-12-evaluation/gaussian-blur-2/gaussian-blur-2-04-receipt-ledger.jpg)
+
+*Visible in the frame: `manage_effect` execution, revision 1 → 2, local visual validation, and the
+interface label “Provider requests 1.” That label counts one browser companion turn, not upstream
+provider cost. Harness assertions proved the exact 2 px node, native Undo/Redo, two upstream
+dispatches, and a receipt schema containing no goal, image, provider output, ID, reasoning,
+credential, or path.*
+
+The [complete twelve-frame sequence](../evidence/live-gemini/2026-08-12-evaluation/README.md)
+shows preview-before-consent, proposal-before-approval, changed result awaiting a decision, and Ledger receipt for
+opacity, horizontal flip, and Gaussian blur. The [live evidence ledger](../evidence/agent-run-live-gemini-ledger.md)
+also records the failed workflow canary and the harness races found along the way. These runs do not
+prove broad prompt quality, Plan Mode, mask authoring, repair loops, spatial work, files, exports,
+projects, Jobs, provider price, availability, or deployment.
+
 ---
 
 ## Budgets: what the agent may spend versus what it may change
@@ -971,9 +1017,11 @@ unchanged and the same remedy: prepare a new exact preview.
 - **Colour and geometry limits.** Agent Run may choose only foreground, background, or last-picked
   for Color Range, or derive a selection from the observed active layer's bounds or text outline. No
   RGB value, pixel sample, coordinate, or region crosses the boundary.
-- **Live-provider behaviour is unproven.** The evidence lanes for the companion path are narrow and
-  explicitly scoped; see `docs/CAPABILITY_MATRIX.md`, which is authoritative about what is shipped,
-  what is gated, and what is not promised.
+- **Broad live-provider behaviour remains unproven.** The dated evidence above proves only opacity
+  42%, whole-raster horizontal flip, and a two-pixel non-destructive Gaussian Blur on one generated
+  fixture. Plan Mode, live repair, and layer-mask authoring are explicitly excluded. See
+  [the capability matrix](../CAPABILITY_MATRIX.md) and
+  [the live evidence ledger](../evidence/agent-run-live-gemini-ledger.md).
 
 Related chapters and documents:
 
