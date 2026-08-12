@@ -1305,7 +1305,7 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
                         <button
                           aria-label={`Rate ${ref.title} ${star === 1 ? '1 star' : `${star.toString()} stars`}`}
                           aria-pressed={filled}
-                          className="focus-ring inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:text-amber-400 disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
+                          className="focus-ring inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:text-warn disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
                           data-project-doc-rating-star={star.toString()}
                           disabled={working}
                           key={star}
@@ -1314,7 +1314,7 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
                         >
                           <Star
                             aria-hidden="true"
-                            className={'h-3.5 w-3.5 ' + (filled ? 'fill-amber-400 text-amber-400' : '')}
+                            className={'h-3.5 w-3.5 ' + (filled ? 'fill-warn text-warn' : '')}
                           />
                         </button>
                       );

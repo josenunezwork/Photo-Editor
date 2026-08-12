@@ -166,7 +166,7 @@ With the hub closed and a document open, the window is laid out top to bottom:
 - **Tool options bar** — the options for the current tool.
 - **Toolbar** (left column) — the tools. In Essentials it ends with **More tools**.
 - **Document tab strip** — the Home button (**Back to the Project Hub**), one tab per open
-  document, and a new-tab button. Up to **8** documents stay open at once, each with its own GPU
+  document, and a new-tab button. Up to **24** documents stay open at once, each with its own GPU
   resources, history, viewport, active layer, and dirty state.
 - **Canvas** — the document. Rulers, guides, the pixel grid, annotations, and the contextual action
   bar draw over it.
@@ -315,7 +315,7 @@ the automation restored safely. Editing remains blocked to protect this session.
 GIMPshop Web**. There is no automatic recovery or retry, and reloading may discard unsaved
 browser-session work without recovering the automation.
 
-**You try to open a ninth document.** Opening is refused with "Up to 8 documents can stay open at
+**You try to open a 25th document.** Opening is refused with "Up to 24 documents can stay open at
 once. Save and close a tab before opening another." Separate per-tab and whole-session retained-byte
 limits produce their own explanations naming the measured size and the limit.
 

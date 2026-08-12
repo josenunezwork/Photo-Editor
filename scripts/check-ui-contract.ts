@@ -149,6 +149,45 @@ const COLOR_UTILITY_PREFIXES =
  */
 export const NON_CONFIG_ALPHA_UNSAFE_COLORS = ['current'] as const;
 
+/**
+ * Tailwind's own numbered palette hues. A class built from one of these is a FIXED colour: it does
+ * not change between the light and dark themes, so it can only ever be tuned for one of them.
+ */
+const TAILWIND_PALETTE_HUES = [
+  'slate', 'gray', 'zinc', 'neutral', 'stone', 'red', 'orange', 'amber', 'yellow', 'lime',
+  'green', 'emerald', 'teal', 'cyan', 'sky', 'blue', 'indigo', 'violet', 'purple', 'fuchsia',
+  'pink', 'rose',
+] as const;
+
+/**
+ * Fixed palette colours in a theme-aware surface (rule 6).
+ *
+ * The token-alpha defect (rule 5) is about classes that emit NO CSS. This is the quieter sibling:
+ * the class emits CSS perfectly, and is simply wrong on one of the two themes. `text-amber-400`
+ * reads fine on the dark panel and measures ~1.5:1 on the light one — the app renders it, nobody
+ * sees an error, and a light-theme user cannot read the control. That is how the star ratings and
+ * the "Planning Canceled" card shipped unreadable, and how `docs/manual/accessibility.md` ended up
+ * documenting a WCAG failure instead of the tree fixing it.
+ *
+ * Use a semantic token (`warn`, `success`, `danger`, `accent`) — each is defined per theme in
+ * `src/theme/tokens.css` with its measured contrast recorded beside it.
+ *
+ * THE ONE LEGITIMATE EXEMPTION is a fixed foreground over a fixed scrim: `text-amber-300` on
+ * `bg-black/55` is theme-independent by construction, because the scrim, not the panel, is the
+ * background. The rule therefore skips any line that also sets `bg-black/…` or `bg-white/…`.
+ *
+ * KNOWN LIMIT: `collectViolations` tests one line at a time, so the exemption only works when the
+ * scrim and the colour are on the SAME line. A multi-line `className` that splits them would
+ * false-positive. Both current exemption sites are single-line; if that changes, widen the check to
+ * the enclosing element rather than deleting the rule.
+ */
+export function fixedPaletteColorPattern(): RegExp {
+  return new RegExp(
+    '^(?!.*\\bbg-(?:black|white)\\/)' +
+      `.*(?<![\\w-])${COLOR_UTILITY_PREFIXES}-(?:${TAILWIND_PALETTE_HUES.join('|')})-\\d{2,3}(?![\\w-])`,
+  );
+}
+
 export function tokenAlphaModifierPattern(tokens: readonly string[]): RegExp {
   return new RegExp(`(?<![\\w-])${COLOR_UTILITY_PREFIXES}-(?:${tokens.join('|')})\\/\\d+`);
 }
@@ -202,6 +241,17 @@ export function buildRules(configSource: string): Rule[] {
     },
     // 5 — dead token-with-modifier classes.
     tokenAlphaModifierRule(configSource),
+    // 6 — fixed palette colours that can only be right on one theme.
+    {
+      rule:
+        'no fixed Tailwind palette colour in a theme-aware surface — it can only be tuned for one ' +
+        'theme and will fail contrast on the other. Use a semantic token (warn, success, danger, ' +
+        'accent); their per-theme contrast is measured in src/theme/tokens.css. The only exemption ' +
+        'is a fixed foreground over a fixed bg-black/… or bg-white/… scrim, on the same line.',
+      pattern: fixedPaletteColorPattern(),
+      extensions: TSX_ONLY,
+      skipComments: true,
+    },
   ];
 }
 

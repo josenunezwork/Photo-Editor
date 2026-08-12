@@ -540,7 +540,7 @@ document, reduce its pixel data, or clear unneeded history before switching.
 **"Open document tabs would retain about {size}, above the 1.0GB live-session safety limit."** The
 whole live session is over budget. Save and close a document before opening another.
 
-**"Up to 8 documents can stay open at once. Save and close a tab before opening another."** The
+**"Up to 24 documents can stay open at once. Save and close a tab before opening another."** The
 tab count limit, separate from the byte limits.
 
 **"This edit is too large to keep earlier undo history — only this step can be undone."** One

@@ -161,9 +161,19 @@ export const WHOLE_LAYER_FILTERS = {
     noLayerMsg: 'Select an unlocked raster layer to paint.',
   },
   halftoneImage: {
+    /**
+     * Four process-ink dot screens at the classic offset angles, composited subtractively on white.
+     *
+     * THE NAME IS THE HAZARD. This is a print *look* rendered in RGB — it is not a colour
+     * separation, and the layer it writes is as RGB afterwards as it was before. The app has no
+     * CMYK output path at all (see the "Deliver For Print" section of docs/CAPABILITY_MATRIX.md), so
+     * a user who reads "CMYK" here and infers a separation would send an RGB file to a press.
+     * The success toast says so, and `wholeLayerFilterRegistry.test.ts` pins that wording — do not
+     * shorten it back to "CMYK halftone applied" in a copy pass.
+     */
     process: (img) => halftoneCmyk(img, { cellSize: 6 }),
     label: 'CMYK halftone',
-    successMsg: 'CMYK halftone applied',
+    successMsg: 'CMYK halftone applied — a print look, not a color separation',
     noLayerMsg: 'Select an unlocked raster layer to halftone.',
   },
   cannyEdges: {
