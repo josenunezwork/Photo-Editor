@@ -66,8 +66,8 @@ amount of slider travel.
 
 ### The zoom bar
 
-The zoom bar sits at the bottom-right corner of the canvas, above the notification bell. Left to
-right it holds:
+The zoom bar sits at the bottom-right corner of the canvas, with the notification bell stacked
+directly above it. Left to right it holds:
 
 **Zoom out** · the zoom percentage field · **Zoom in** · **Fit on screen** · **Actual size** ·
 the Before/After compare button · **Show rulers** / **Hide rulers** · **Show pixel grid** /
@@ -80,8 +80,8 @@ sentences like *Open a document to zoom in* and *Open a document to use rulers*.
 
 ### The zoom readout
 
-Stepping the zoom, typing a zoom, using the Zoom tool, or clicking **Actual size** briefly shows a
-large percentage badge near the top-centre of the canvas. It disappears on its own after about
+Wheel-zooming, stepping the zoom, typing a zoom, using the Zoom tool, or clicking **Actual size**
+briefly shows a large percentage badge near the top-centre of the canvas. It disappears on its own after about
 0.7 seconds and is purely informational.
 
 The status bar also carries the live zoom permanently, with the visible-coverage percentage appended
@@ -127,8 +127,8 @@ When a command cannot run it stays visible and explains itself:
 
 Two more routes to the same framing:
 
-- The **selection HUD** at the lower-left of the canvas (visible whenever a selection exists) has a
-  **Fit selection in view** button.
+- The **selection HUD**, visible whenever a selection exists, has a **Fit selection in view** button.
+  It sits at the lower-left of the canvas in the Pro workspace and at the upper-left in Essentials.
 - The Navigator panel has **Selection** and **Layer** buttons that fit the same two targets.
 
 Opening or creating a document fits it to the window automatically. If the canvas has not been
@@ -182,8 +182,9 @@ ruler. The same toggle is the ruler button in the canvas zoom bar. Rulers are on
 
 - Rulers are measured in **image pixels** from the document origin. There is no unit setting.
 - Tick spacing adapts to zoom: the major step is chosen so labelled ticks stay at least 72 screen
-  pixels apart, with four minor subdivisions between them. Labels are whole numbers at 100 or above
-  and are otherwise shown to two decimals.
+  pixels apart, with four minor subdivisions between them. A label prints as a whole number whenever
+  the value is a whole number, or is 100 or above; any other value is shown to at most two decimals
+  (`0.25`), with trailing zeros trimmed.
 - Rulers draw only while a document is open. **Cmd/Ctrl+R** still toggles the preference with no
   document; the canvas button is disabled and reads *Open a document to use rulers*.
 

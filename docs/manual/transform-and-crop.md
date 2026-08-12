@@ -52,7 +52,7 @@ adjustment layers cannot carry one.
 | Rotate 90° CW / CCW (document) | Image ▸ Rotate 90° CW / Rotate 90° CCW | — | `Rotate 90`, or `turn`, `orientation` |
 | Crop to Selection | Image ▸ Crop to Selection | — | `Crop to Selection`, or `trim`, `frame`, `selected area` |
 | Fit / Fill / Crop Layer, Reset Layer Transform, layer flips and quarter turns | Layer ▸ Transform ▸ … | — | `Fit Layer to Canvas`, `Fill Layer to Selection`, `Crop Layer to Canvas`, `Reset Layer Transform`, `Rotate Layer 90° CW`, `Flip Layer Horizontal`, … |
-| Center / Align / Snap layer | Layer ▸ Align & Snap ▸ … | — | `Center Layer in Canvas`, `Align to Canvas`, `Snap to Selection` |
+| Center / Align / Snap layer | Layer ▸ Align & Snap ▸ … | — | `Center Layer in Canvas`, `Align Layer Left`, `Align Layer to Selection Bottom`, `Snap Layer to Canvas Top Left`, `Snap Layer to Selection Center Right`, … |
 
 The command palette is `Cmd/Ctrl+K` in both workspaces. Every entry above is also reachable from
 there by its exact title, and the synonyms listed in the last column are curated aliases that resolve
@@ -94,8 +94,9 @@ history command labelled **Move layer** (or **Move group** when the target is a 
   you can pick one directly.
 - **Double-click** with Move over a text layer starts inline text editing instead of a move.
 
-**Guide snapping.** When rulers/guides are shown and **View ▸ Enable Snap to Guides** is on, a raster
-layer's displayed edges and centre snap to guides within 6 screen pixels. Snapping honours the
+**Guide snapping.** When **View ▸ Show Guides** (`Cmd/Ctrl+;`) is on and **View ▸ Enable Snap to
+Guides** is on, a raster layer's displayed edges and centre snap to guides within 6 screen pixels.
+Snapping honours the
 rotated shape of a rotated layer. Hold **Alt** to bypass it for one drag. If Shift has locked an
 axis, the locked axis is never snapped.
 
@@ -153,8 +154,10 @@ you see while dragging is the real compositor output, not an approximation.
 Once a layer carries a perspective quad:
 
 - The quad **supersedes** the layer's offset, display size, and rotation for rendering, hit testing,
-  selection mapping, and paint targeting. The underlying offset/size/rotation values are kept, so
-  clearing the quad restores the previous transform exactly.
+  selection mapping, and paint targeting. The underlying offset/size/rotation values are still kept on
+  the layer, so a layer that loses its quad — for example a malformed quad dropped when a file is
+  opened — falls back to that retained transform instead of failing to render. No command clears the
+  quad on its own, though: see the Reset paragraph below.
 - Masks, layer styles, clipping runs, and selection clipping follow the warp automatically.
 - The Inspector's **Position & transform** section shows a **Perspective active — drag the corners on
   canvas to adjust** row with a **Reset** button. There are no per-corner numeric fields.
@@ -208,8 +211,12 @@ first"*, *"Use the Text fit controls for editable text"*.
 | **Fill Layer to Canvas** / **Fill Layer to Selection** | Scales by a single factor so the layer *covers* the target bounds, then centres it. Overhang stays in the layer, outside the canvas. |
 | **Crop Layer to Canvas** / **Crop Layer to Selection** | Trims the layer's own stored pixels — and its mask — to the intersection of the layer and the target bounds. This is the one pair in this group that rewrites stored pixels. |
 
-Fit, Fill, and Crop require an **unlocked pixel layer**. Editable text layers are excluded: Fit
-reports *"Use the Text fit controls for editable text"*, and Fill/Crop report *"Select a pixel layer
+Fit, Fill, and Crop require an **unlocked pixel layer**, and editable text layers are excluded. The
+two surfaces word the refusal differently. In the Inspector, Fit reports *"Use the Text fit controls
+for editable text"* and Fill/Crop report *"Select a pixel layer first"*; a locked layer reports
+*"Unlock the layer to fit it"* / *"fill it"* / *"crop it"*. In the Layer menu, Fit reports *"Use Fit
+Text commands for editable text"*, Fill reports *"Use pixel layers for fill commands"*, Crop reports
+*"Use pixel layers for crop commands"*, and a locked layer reports *"Unlock the active pixel layer
 first"*. The `…to Selection` variants additionally require an active selection.
 
 Fit/Fill/Crop use the target's bounding box, and — consistent with alignment — read the layer's raw
@@ -253,8 +260,9 @@ Esc cancel`.
 - **Arrow keys** move the box by 1 px, **Shift+Arrow** by 10 px, clamped to the document.
 - **Enter** applies the crop. **Esc** cancels it.
 
-**The floating crop bar.** Once you release the pointer, a small bar appears beside the box with
-**X**, **Y**, **W**, and **H** number fields plus two buttons: **Apply crop** (tooltip *"Apply crop
+**The floating crop bar.** As soon as the crop box has area — during the first drag, not only after
+you release the pointer — a small bar appears beside the box with **X**, **Y**, **W**, and **H**
+number fields plus two buttons: **Apply crop** (tooltip *"Apply crop
 (Enter)"*) and **Cancel crop** (tooltip *"Cancel crop (Esc)"*). Typing into the fields updates the
 live preview.
 
@@ -451,9 +459,10 @@ These are stated so you do not go looking:
 - **No protect/remove masking for Content-Aware Scale.**
 - **No agent authority to create or edit a perspective.** The local Agent Run surface's
   `transform_layer` covers non-destructive active-layer rotation, alignment, positioning, centering,
-  fit, and fill; `resize_canvas` additionally admits only exact whole-document flips and 90° turns.
-  Agent Run refuses `rotate`, `center`, `align`, `fit`, and `fill` on a layer that already has a
-  perspective quad, rather than silently discarding it; `set-position` is allowed because translating
+  the eight non-centre anchor snaps, fit, and fill; `resize_canvas` additionally admits only exact
+  whole-document flips and 90° turns.
+  Agent Run refuses `rotate`, `center`, `align`, `anchor`, `fit`, and `fill` on a layer that already
+  has a perspective quad, rather than silently discarding it; `set-position` is allowed because translating
   the quad and translating the offset describe the same result. Whole-layer **Flip Horizontal** and
   **Flip Vertical** are a separate, narrower checked-local action. Crop and destructive raster
   rotation are outside Agent Run entirely, and lossy Image Size resampling stays a human decision.
@@ -504,9 +513,13 @@ The carve runs at a working resolution capped at 1000 px on the long edge and is
 exact target size.
 
 **A menu item or Inspector button is greyed out.**
-Hover it. The disabled reason is always specific: *"Select a layer first"*, *"Select a raster or text
-layer first"*, *"Select a pixel layer first"*, *"Unlock the layer to move it"* (or *fit it*, *fill it*,
-*crop it*), *"Make a selection first"*, *"Use the Text fit controls for editable text"*.
+Hover it. The disabled reason is always specific. The Inspector's geometry controls say *"Select a
+layer first"*, *"Select a raster or text layer first"*, *"Select a pixel layer first"*, *"Unlock the
+layer to move it"* (or *fit it*, *fill it*, *crop it*), *"Make a selection first"*, *"Use the Text fit
+controls for editable text"*. The Layer-menu equivalents are worded for the menu — for example
+*"Select a raster or text layer before aligning it"*, *"Make a selection before aligning a layer to
+it"*, *"Unlock the active pixel layer first"*, and *"Use Fit Text commands for editable text"* — so
+expect the wording to differ between the two surfaces.
 
 **A crop applied and nothing changed.**
 A crop box identical to the current canvas commits nothing, unless there was a selection to clear.

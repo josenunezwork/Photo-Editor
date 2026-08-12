@@ -206,7 +206,7 @@ export function AgentDiffViewer({
           return (
             <button
               aria-pressed={mode === option.value}
-              className="focus-ring min-h-11 bg-panel px-3 text-[12px] text-secondary transition-colors duration-150 ease-out hover:bg-hover hover:text-primary aria-pressed:bg-active aria-pressed:font-medium aria-pressed:text-primary disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-panel"
+              className="focus-ring min-h-11 bg-panel px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-pressed:bg-active aria-pressed:font-medium aria-pressed:text-primary disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-panel"
               disabled={unavailable}
               key={option.value}
               onClick={() => setMode(option.value)}

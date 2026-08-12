@@ -1992,7 +1992,7 @@ export function AutomationPanel() {
       {agentRunAvailable ? (
         <div className="rounded border border-border bg-input p-2">
           <button
-            className="focus-ring flex min-h-11 w-full items-center gap-2 rounded border border-border bg-panel px-3 text-left text-[13px] font-medium text-primary transition-colors duration-150 ease-out hover:bg-hover"
+            className="focus-ring flex min-h-11 w-full items-center gap-2 rounded border border-border bg-panel px-3 text-left text-[13px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover"
             data-agent-run-panel-opener="true"
             onClick={() => openAgentWorkspace()}
             type="button"

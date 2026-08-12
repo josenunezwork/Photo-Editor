@@ -40,7 +40,7 @@ export function AgentCandidateComparisonPanel({
         Generate previews locally, then choose and apply one exact candidate.
       </p>
       <button
-        className="focus-ring mt-3 min-h-11 rounded border border-border bg-panel-raised px-3 text-[13px] text-primary transition-colors duration-150 ease-out hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
+        className="focus-ring mt-3 min-h-11 rounded border border-border bg-panel-raised px-3 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
         disabled={Boolean(session) || generating}
         onClick={onGenerate}
         ref={generateButtonRef}

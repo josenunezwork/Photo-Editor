@@ -42,7 +42,7 @@ inclusive range 0–1 (`src/model/Selection.ts`). That has consequences you will
 | Status bar | `Selection:` followed by bounds size, canvas footprint percentage, and feather radius |
 | On-canvas selection HUD | The same summary plus **Fit selection in view**, **Deselect**, **Invert selection**, and **Copy selection status** buttons |
 | Command palette (**Cmd/Ctrl+K**) | Every Select-menu command by name — search `feather`, `grow`, `shrink`, `border`, `color range`, `quick mask`, `save selection`, `alpha to selection`, `crop to selection` |
-| Layer menu | Turn layer alpha, text outlines, vector paths, or layer bounds into a selection |
+| Layer menu | Turn layer bounds, text outlines, or vector paths into a selection (layer alpha lives in the Select menu) |
 
 In **Essentials**, only the Marquee sits directly on the toolbar; Lasso, Magnetic Lasso, and Magic
 Wand live behind the **More tools** menu at the bottom of the toolbar (their keyboard shortcuts
@@ -235,12 +235,14 @@ What each one does to the mask:
 - **Shrink** — a separable minimum filter over the same square, but edge-locked: area outside the
   canvas counts as *selected*, so a selection that runs off the edge of the image is not eaten back
   from that edge.
-- **Border** — grow minus shrink at the same radius, clamped to 0–1. The result is a band roughly
-  `2 × radius` wide straddling the old edge. Because the band is rebuilt from scratch, its feather
-  value resets to 0.
+- **Border** — grow minus shrink at the same radius, clamped to 0–1, then softened by the same
+  edge-locked Gaussian at that radius. The result is a soft band roughly `2 × radius` wide
+  straddling the old edge, and the band carries that radius as its feather value.
 
-Grow, Shrink, and Border round the radius to a whole number of pixels. A radius of 0 leaves the
-selection unchanged.
+Grow, Shrink, and Border round the radius to a whole number of pixels. A radius of 0 leaves Feather,
+Grow, and Shrink unchanged — but **Border at radius 0 empties the selection**, because grow and
+shrink are then both the original mask and their difference is zero everywhere. The result guide
+still predicts "unchanged" at radius 0; for Border, trust this paragraph, and undo from History.
 
 ### Alpha to Selection
 
@@ -406,8 +408,9 @@ loads with none, and an individual unusable row is dropped rather than failing t
 
 ## Building selections from layers
 
-The Layer menu turns existing layer content into a selection. Each has plain, Add, Subtract, and
-Intersect variants, and each is one History step.
+The Layer menu turns existing layer content into a selection. Layer bounds and text also have Add,
+Subtract, and Intersect variants; vector paths and layer alpha ship the plain command only. Each is
+one History step.
 
 - **Layer ▸ Selection ▸ Layer Bounds to Selection** (plus **Add Layer Bounds to Selection**,
   **Subtract Layer Bounds from Selection**, **Intersect Layer Bounds with Selection**) — the
@@ -415,8 +418,9 @@ Intersect variants, and each is one History step.
 - **Layer ▸ Text ▸ Text to Selection** (plus **Add Text to Selection**, **Subtract Text from
   Selection**, **Intersect Text with Selection**) — the rendered type's alpha. It works on locked
   layers.
-- **Layer ▸ Vector ▸ Vector Path to Selection** — a shape or path layer's rendered coverage. It also
-  works on locked layers.
+- **Layer ▸ Vector ▸ Vector Path to Selection** — a shape or path layer's rendered coverage. It
+  replaces the selection; there is no Add, Subtract, or Intersect variant. It also works on locked
+  layers.
 - **Select ▸ Alpha to Selection** — described above.
 
 The Subtract and Intersect variants require an existing selection; without one they are disabled
@@ -599,8 +603,11 @@ crop, and transform); drag back to a zero-area box instead, or undo after releas
 | Draw marquee from the centre | **Alt/Option**-drag |
 | Command palette | **Cmd/Ctrl+K** |
 
-The full list is also in **Help ▸ Keyboard Shortcuts** (**?**), under the **Select** and **Tools**
-sections.
+**Help ▸ Keyboard Shortcuts** (**?**) covers part of this list: its **Select** section holds Select
+all, Deselect, Invert selection, and Toggle quick mask, its **Tools** section holds the four tool
+keys, Cut pixels sits under **Edit**, and the command palette under **General**. The canvas gesture
+keys — Enter, Backspace, Esc, and the Shift/Alt marquee modifiers — are not listed there; this table
+is their reference.
 
 ## Related chapters
 

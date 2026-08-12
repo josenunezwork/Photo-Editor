@@ -268,8 +268,9 @@ The toast reads *Queued "Product Cleanup White BG" for Autumn Catalog. Open Jobs
 
 ### From the AI & Automation reusable-recipe lane
 
-Open a saved project from Project Hub, choose **AI & Automation**, then pick the reusable-recipe
-lane. Its first screen states that nothing is edited or queued there. The review has numbered
+Open a saved project from Project Hub and choose **AI & Automation**. Its first screen states that
+nothing is edited or queued there — *Nothing is edited or queued from this screen.* — and the
+reusable-recipe lane is entered from the **Use a Recipe Instead** link. The review has numbered
 sections:
 
 1. **Sources** — every selected document with a status badge, plus a count line such as
@@ -413,8 +414,9 @@ card itself shows the title, task, and job count.
 ## Creative Brief Planner
 
 A creative brief is the shortest path from "what the client asked for" to a validated queue. The
-**Creative Brief Planner** card ("Plan client or campaign intake into a validated job sheet") takes
-a brief object and plans it into a **job sheet** — one task-pack job per deliverable.
+**Creative Brief Planner** card ("Plan client or campaign intake into a validated job sheet"), also
+inside the **Developer & Agent Integrations** disclosure, takes a brief object and plans it into a
+**job sheet** — one task-pack job per deliverable.
 
 Recognised fields: `title` (the only required one), `description`, `campaign`, `client`, `brand`,
 `headline`, `headlines`, `thumbnailTitle`, `proofLabel`, `accent` (6-digit hex), `outputDir`, and
@@ -422,8 +424,9 @@ Recognised fields: `title` (the only required one), `description`, `campaign`, `
 
 `deliverables` accepts `social`, `thumbnail`, `watermark`, and `client-proof`, plus a set of
 aliases: `socials`, `reel`, `reels`, and `shorts` map to social; `thumbnails` and `youtube` map to
-thumbnail; `brand` and `brand-proof` map to watermark; `proof`, `client proof`, and `handoff` map to
-client-proof. Omitting `deliverables` plans `social`, `thumbnail`, and `client-proof`.
+thumbnail; `brand`, `brand-proof`, and `watermark-proof` map to watermark; `proof`, `client proof`,
+and `handoff` map to client-proof. Omitting `deliverables` plans `social`, `thumbnail`, and
+`client-proof`.
 
 Buttons:
 
@@ -448,8 +451,9 @@ Two behaviours worth knowing:
 
 ## Custom recipes: importing your own JSON
 
-The **Import Recipe** card accepts a complete recipe JSON document. Its subtitle counts what you
-have saved (*No custom recipes* or *3 custom recipes*).
+The **Import Recipe** card — inside the **Developer & Agent Integrations** disclosure — accepts a
+complete recipe JSON document. Its subtitle counts what you have saved (*No custom recipes* or
+*3 custom recipes*).
 
 1. Paste the JSON.
 2. Choose **Validate and Save**.
@@ -477,8 +481,8 @@ a **Run Report** into the panel. Runs triggered through `window.gimpshopAutomati
 report, so a browser agent and a human see identical evidence.
 
 The card shows the report title (for example *Social Pack Starter Run*), a counts line
-`1 source / 2 export / 1 notes`, **Copy Report** and **Download Report** buttons, and the Markdown
-itself in a read-only textarea.
+`1 source / 2 export / 1 notes`, **Copy Report** and **Download** buttons, and the Markdown itself
+in a read-only textarea.
 
 Report contents by kind:
 
@@ -492,8 +496,9 @@ Downloads are named from the recipe id plus the run kind, for example
 `social-pack-starter-run-report.md`, `-batch-report.md`, `-variants-report.md`,
 `-agent-command-run-report.md`, or `-task-pack-run-report.md`.
 
-Sections that would be empty are omitted — a recipe with no parameters has no **Parameters**
-section.
+In the run and batch reports, sections that would be empty are omitted — a recipe with no
+parameters has no **Parameters** section. The variants report is the exception: it always writes a
+**Parameters** heading, with one sub-heading per variant.
 
 ---
 
@@ -517,10 +522,14 @@ Commands the visible inbox accepts include `list-recipes`, `list-task-packs`, `g
 `run-project-batch`, `run-openai-mock-edit`, `run-ai-treatment-artifact`, `list-projects`,
 `create-project`, `update-project-metadata`, and `get-project-analytics`.
 
-Most commands need an open document. The exceptions — commands that create their own —
-are `create-and-run-recipe-json`, `create-and-run-recipe-json-variants`, `open-image-data-url`,
-`run-task-pack-by-id`, and `run-openai-mock-edit`; without a document anything else is refused with
-*Open or create a document before running an agent command.*
+Most of these commands run with no document at all: every read-only, planning, recipe-library, and
+Library-project command answers immediately, and `create-blank-document`, `open-image-data-url`,
+`create-and-run-recipe-json`, `create-and-run-recipe-json-variants`, `run-task-pack-by-id`, and
+`run-openai-mock-edit` create or open their own document. Only the commands that edit or queue
+against the *current* document need one open — `run-recipe-by-id`, `run-recipe-json`,
+`run-recipe-variants-by-id`, `run-recipe-json-variants`, `run-ai-treatment-artifact`, and
+`run-project-batch` — and without one they are refused with *Open or create a document before
+running an agent command.*
 
 Two commands parse only to fail predictably. `get-openai-edit-status` and `run-openai-edit` return:
 
@@ -574,13 +583,16 @@ API, Runtime.*).
 | **Copy LLM Prompt** | The LLM prompt followed by the full tool manifest |
 | **Copy Agent Playbook** | The Markdown playbook |
 
-The same three artefacts are reachable from **Edit ▸ Copy Automation Recipe Pack**, **Edit ▸ Copy
-LLM Automation Prompt**, and **Edit ▸ Download Automation Recipe Pack**. In the command palette
-these match on `recipes`, `batch`, `designer loop`, `manifest`, `agent`, and `bridge`.
+Three menu items cover the same ground without opening the panel. **Edit ▸ Copy Automation Recipe
+Pack** and **Edit ▸ Download Automation Recipe Pack** produce one bundle — `{ recipes, toolManifest }`,
+every built-in plus every custom recipe together with the LLM tool manifest — copied to the
+clipboard or saved as `gimpshop-automation-recipes.json`. **Edit ▸ Copy LLM Automation Prompt** is
+the same artefact as the panel's **Copy LLM Prompt**. In the command palette these match on
+`recipes`, `batch`, `designer loop`, `manifest`, `agent`, and `bridge`.
 
 At the very bottom of the panel a read-only textarea shows the selected recipe rendered as Markdown
-(title, description, id, loop, step and tag counts, then the numbered steps) — convenient to paste
-into a brief or a ticket.
+(title, description, id, loop, the step counts, the tag list, then the numbered steps) — convenient
+to paste into a brief or a ticket.
 
 ### Function-tool names
 
@@ -634,7 +646,7 @@ browser. A valid CLI plan is not proof that the browser applied it.
 | Thing | Boundary |
 | --- | --- |
 | Automation panel | Pro workspace only. The bridge, editor-command registry, DOM events, and `window.gimpshopAutomation` stay mounted in Essentials |
-| **Open Agent Run** button in the panel | Present only in builds with agent runs compiled in (local Vite `serve` with `GIMPSHOP_AGENT_RUNS=1`). Opening it does **not** switch the workspace to Pro |
+| **Open Agent Run** button in the panel | Compiled in unless `GIMPSHOP_AGENT_RUNS=0` is set, so it is present in ordinary production builds as well as local `serve`. What stays local-development-only is Agent Run's optional provider companion, not the surface itself. Opening it does **not** switch the workspace to Pro |
 | **External · MCP** inbox | Local development only (`GIMPSHOP_LOCAL_AI=1 GIMPSHOP_MCP=1` under Vite `serve`); tree-shaken out of static and hosted builds |
 | Project batches | Require the Web Locks API; unavailable rather than degraded without it |
 | Content-Aware Fill / Match Color To Below / Extract Palette | Usable in single and picked-file runs; refused in project batches |
@@ -650,8 +662,10 @@ browser. A valid CLI plan is not proof that the browser applied it.
 ## What can go wrong
 
 **"Open or create a document before running an automation recipe."**
-The Run and Run Variants buttons need a document. Task packs do not — they create their own canvas.
-The same sentence appears as a runtime error if a recipe reaches the runtime with no document.
+The Run button needs a document. Task packs do not — they create their own canvas. The same
+sentence appears as a runtime error if a recipe reaches the runtime with no document. Run Variants
+needs a document too, but says so in its own words: *Open or create a document before running
+automation variants.*
 
 **"Job parameters need valid JSON before running."** / **"Variant queue needs valid JSON before
 running."**

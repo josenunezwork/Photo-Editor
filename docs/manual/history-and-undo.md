@@ -321,8 +321,9 @@ Timeline
 
 If a search or kind filter is active when you use the **panel's** Copy button, only the visible rows
 are exported and an extra line records the scope, for example `Timeline scope: Filtered timeline
-(4/22 rows)`. The success toast then reads *Copied filtered history summary (4 rows).* Unfiltered,
-it reads *Copied history summary (22 states).*
+(4/23 rows)`. The success toast then reads *Copied filtered history summary (4 rows).* Unfiltered,
+it reads *Copied history summary (22 states).* The scope count is timeline rows, so it includes the
+*Opened document* row; the unfiltered state count is commands only, so it does not.
 
 **Edit ▸ Copy History Summary** always exports the full timeline, regardless of the panel's filters.
 
@@ -334,9 +335,11 @@ If the clipboard write fails, the toast reads *Could not copy history summary.*
 
 The statistics row shows three tiles: **Undo**, **Redo**, and **Memory**.
 
-The Memory tile shows retained bytes against the limit, a colored usage bar, and a percentage. Its
-tooltip and accessible label read *History memory uses 41 MB of 512 MB (8%).* The bar changes color
-with pressure: accent below 70%, a brighter accent from 70%, and the danger color from 90%.
+The Memory tile shows the retained byte total, a colored usage bar, and a percentage; the limit
+itself appears only in the tile's tooltip and accessible label. The tooltip reads *History memory
+uses 41 MB of 512 MB (8%).* and the accessible label reads *History memory usage: 41 MB of 512 MB
+(8%)*. The bar changes color with pressure: accent below 70%, a brighter accent from 70%, and the
+danger color from 90%.
 
 ### What counts toward it
 

@@ -29,9 +29,10 @@ model provider involved in any filter or photo action.
 | Color panel → saved colors → **Extract palette from image** | The palette-extraction photo action. |
 | Command palette (`Cmd/Ctrl+K`) | Every menu command above, by title or by curated search synonyms. |
 
-Both the Filter and Image menus are generated from the operation registry, so the labels in the
-menus are always the current catalog. There is no per-filter keyboard shortcut; the palette is the
-fast path.
+The whole Filter menu, and the Tone/Color block at the bottom of the Image menu, are generated from
+the operation registry, so those labels are always the current catalog; the photo actions higher up
+the Image menu are a fixed hand-written list. There is no per-filter keyboard shortcut; the palette
+is the fast path.
 
 ## Part 1 — Non-destructive effects
 
@@ -78,7 +79,8 @@ Effect rows can be selected, toggled (the eye), duplicated, deleted, moved up/do
 buttons, or dragged to a new position. The stack header has:
 
 - a bypass button whose tooltip names exactly what it will do — *Bypass all 3 effect nodes on
-  Background* / *Enable 3 effect nodes on Background*;
+  Background* / *Enable all 3 effect nodes on Background* (with a partly-bypassed stack it names
+  only the disabled ones, *Enable 2 effect nodes on Background*);
 - a **Solo** button that temporarily isolates the selected node on the canvas without changing any
   eye state (press `Escape` or tap **Solo** again to restore);
 - the **Add** popover described above.
@@ -215,8 +217,9 @@ and per-channel chromatic-aberration correction (Red Fringe / Blue Fringe), usin
 
 A photo action reads the active raster layer back from the GPU, runs a pure CPU algorithm on those
 pixels, and writes the result back as **one** history command named after the action. Twenty-three
-of them process the whole layer; the two fill commands process only the selected region, and
-**Extract palette from image** reads the composite and writes no pixels at all.
+of the 25 process the whole layer; **Content-Aware Fill** — and the closely related **Smooth Fill
+(Poisson)**, which is not one of the 25 — process only the selected region, and **Extract palette
+from image** reads the composite and writes no pixels at all.
 
 Practical consequences:
 
@@ -226,8 +229,9 @@ Practical consequences:
   are **Content-Aware Fill** and **Smooth Fill**, which *require* a selection and operate only
   inside it.
 - **It needs an unlocked raster layer.** Photo-action menu items are disabled when the selected
-  layer is a group, an adjustment layer, a text layer, or is locked. **Match Color to Layer Below**
-  additionally requires a raster layer below it in the same parent; **Content-Aware Fill** and
+  layer is a group, an adjustment layer, or is locked. Text and shape layers are raster layers
+  carrying a live text or vector sidecar, so photo actions *are* enabled on them. **Match Color to
+  Layer Below** additionally requires a raster layer below it in the same parent; **Content-Aware Fill** and
   **Smooth Fill** additionally require a selection; **Extract palette** only requires an open
   document.
 - **It has no dialog.** Every photo action runs with fixed parameters (listed below). If you want
@@ -324,7 +328,7 @@ Several names appear in both halves of the catalog. They are different implement
 | Dithering | **Filter ▸ Dither** — ordered dither into 2–8 levels | **Image ▸ Dither (Floyd–Steinberg)** — error diffusion onto a 16-colour adaptive palette |
 | Edge outlines | **Filter ▸ Edge Detect** — Sobel-magnitude strength knob | **Image ▸ Canny Edges** — thinned, connected, hysteresis-linked single-pixel contours |
 | Blocky pixels | **Filter ▸ Pixelize** — blocks, keeps the full colour range | **Image ▸ Pixel Art** — coarse grid *and* a 24-colour palette; **Image ▸ Quantize Colors** — palette only, full resolution |
-| Contrast lift | (**Image ▸ Auto Levels / Auto Contrast**, which append editable Levels or Channel Mixer nodes) | **Image ▸ Equalize** — global CDF remap; **Image ▸ Adaptive Equalize (CLAHE)** — per-tile, contrast-limited |
+| Contrast lift | (**Image ▸ Auto Levels / Auto Contrast**, which append an editable Levels node) | **Image ▸ Equalize** — global CDF remap; **Image ▸ Adaptive Equalize (CLAHE)** — per-tile, contrast-limited |
 | Noise reduction | **Filter ▸ Gaussian Blur** / **Box Blur** — smooth everything | **Surface Blur** (edge-aware, fast), **Edge-Preserving Smooth** (Perona–Malik), **Denoise** (patch similarity, best on texture), **Total Variation Denoise** (flattens toward cartoon), **Median Filter** (impulse noise only) |
 | Sharpening | **Unsharp Mask**, **Sharpen**, **High Pass**, **Clarity** (local midtone contrast) | — |
 
@@ -378,17 +382,24 @@ id, not by menu label.
   then `denoise`, and **Thumbnail Cover System** runs `oil-paint` after its look preset.
 - The automation bridge exposes `gimpshop.apply_photo_action` for one-step requests, taking a single
   `action` id.
-- The reusable-recipe lane lives in **AI & Automation**, which is part of the **Pro** workspace dock
-  surface. Switching workspace changes what is disclosed, not what is possible: Essentials reaches
-  the same commands through menus, shortcuts, and the palette.
+- The reusable-recipe lane lives in **AI & Automation**, which is not an editor dock panel: it is
+  opened from a saved Library project in the Project Hub, using that project's **AI & Automation**
+  button, alongside the AI Treatment, Full Project Request, and local region treatment lanes.
+  (The editor's Pro dock has a separate **Automation** panel for recipe JSON and the Agent Command
+  inbox.) Choosing Essentials or Pro changes what the editor discloses, not what is possible:
+  Essentials reaches the same filter and photo-action commands through menus, shortcuts, and the
+  palette.
 
 **Three actions are excluded from provider-planned work.** `content-aware-fill`, `extract-palette`,
 and `match-color-to-below` depend on your selection, your workspace swatches, or another layer, so
 they cannot be honestly described as a whole-image edit. They are rejected by AI Treatment plan
 validation with the message *cannot use `<label>`: it depends on workspace, selection, or another
-layer*, and an Agent Run proposal containing one is routed to human local-region review instead of
-executing. The remaining 22 are the provider-safe set. You can still run all 25 yourself from the
-menus and the Color panel, and all 25 remain valid in a recipe you author locally.
+layer*, and a provider tool call or provider-supplied recipe naming one is refused outright —
+*Provider tool calls cannot execute `<action>` without reviewed local spatial authority.* (Separately,
+a *recognised spatial request* is routed to human Local Region Treatment before any provider or
+consent step; that routing keys off the spatial goal, not off these three ids.) The remaining 22 are
+the provider-safe set. You can still run all 25 yourself from the menus and the Color panel, and all
+25 remain valid in a recipe you author locally.
 
 **Agent Run availability.** The Agent Run workspace — a full-height column with **Ask**, **Watch**,
 and **Decide** regions plus a **Ledger** drawer — exists only in a local Vite development server with
@@ -413,8 +424,9 @@ These are the app's real messages and what they mean.
 - *No raster layer below to match colour from.* **Match Color to Layer Below** found no raster
   sibling underneath the active layer inside the same group.
 - *Open an image to extract a palette.* No document is open.
-- *Make a selection to use Content-Aware Fill.* / *Make a selection first.* The fill commands need
-  a selection.
+- *Make a selection to use Content-Aware Fill.* / *Make a selection to use Smooth Fill.* The fill
+  commands need a selection. (Their no-layer wording is shared: *Select an unlocked raster layer to
+  fill.*)
 - *The selection does not overlap the active layer.* / *No selected pixels on the active layer.*
   The selection is outside the layer's bounds, or every selected pixel is fully transparent.
 - *Selection is too small for this fill.* / *This fill needs surrounding pixels to sample from.*

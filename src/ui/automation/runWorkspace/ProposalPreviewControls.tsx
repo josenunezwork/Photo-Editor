@@ -47,7 +47,7 @@ export function ProposalPreviewControls({
     >
       <div className="flex flex-wrap gap-2">
         <button
-          className="focus-ring min-h-11 rounded border border-border bg-panel-raised px-3 text-[13px] text-primary transition-colors duration-150 ease-out hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
+          className="focus-ring min-h-11 rounded border border-border bg-panel-raised px-3 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
           disabled={busy}
           onClick={() => void onPreview()}
           type="button"
@@ -55,7 +55,7 @@ export function ProposalPreviewControls({
           Preview
         </button>
         <button
-          className="focus-ring min-h-11 rounded border border-border bg-panel-raised px-3 text-[13px] text-primary transition-colors duration-150 ease-out hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
+          className="focus-ring min-h-11 rounded border border-border bg-panel-raised px-3 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
           disabled={busy}
           onClick={() => void onCompareStrengths()}
           ref={compareStrengthsRef}

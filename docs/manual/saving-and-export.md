@@ -24,8 +24,10 @@ deliberate about saying so in its own wording, and this chapter repeats it where
 | To move a whole Library project to another device | Project Hub ▸ project ▸ **Export project** (`.gimpshoproj`) | Per document |
 
 Every one of those File-menu items is available in both the **Essentials** and **Pro** workspaces.
-Nothing in this chapter is Pro-only except where explicitly labelled (the docked **Project** panel,
-and the automation surfaces at the end).
+Nothing in this chapter is Pro-only except where explicitly labelled — that means the docked
+**Project** panel and the docked **Automation** panel (recipes, jobs, handoffs). **Agent Run** is
+not Pro-only: **Window ▸ Agent Run…** opens its own full-height workspace and leaves your workspace
+mode alone.
 
 While the **Project Hub** is open, the File menu is trimmed to its four library-relevant items
 (New…, Open…, Open Recent…, Open Folder…). Save, Quick Export, and Export for Web are not offered
@@ -213,7 +215,9 @@ You can queue up to **8** output sizes, each producing its own file in one actio
 - Each row shows its pixel dimensions, its scale, and its resolved file name, plus an editable
   **suffix** field (up to 32 characters). With more than one size, a blank suffix falls back to a
   suggested one — `-0.5x`, `-1x`, `-2x`, `-3x`.
-- With exactly one size, the suffix is dropped and the file uses your plain file name.
+- With exactly one size, no suffix is suggested or added: a blank suffix leaves your plain file
+  name, and a suffix you type is still appended. Deleting a row back down to one size clears that
+  row's suffix.
 - The counter reads `n/8`. At least one size always remains.
 
 Two queue rules are enforced before you can export: *"Each queued export must use a different
@@ -293,10 +297,11 @@ Format notes:
   density: 2550×3300 px at 300 dpi is an 8.5×11 in page; at the 72 dpi default one pixel is one
   point. Where the browser provides `CompressionStream`, streams are Flate-compressed; where it does
   not, valid uncompressed streams are written instead.
-- Because browsers silently substitute PNG for MIME types they cannot encode, the app checks both the
-  declared MIME type and the container signature wherever a wrong file would be dangerous: the AVIF
-  support probe, the JPEG that a PDF export embeds, and every agent-reviewed export before it may be
-  downloaded.
+- Because browsers silently substitute PNG for MIME types they cannot encode, the app never trusts a
+  requested MIME type. The AVIF support probe encodes a 1×1 image and inspects the *returned* blob's
+  type — a fallback announces itself as `image/png`. Where a wrong file would be dangerous the check
+  is stricter still, matching the declared MIME type *and* the container signature: the JPEG that a
+  PDF export embeds, and every agent-reviewed export before it may be downloaded.
 
 ### Colour at the output boundary
 
@@ -359,9 +364,10 @@ It warns, per layer or per document, about everything the baseline cannot hold, 
 ### Export OpenRaster — Flattened (.ora)
 
 An appearance-first archive. The merged composite becomes the single layer *"<name> (Flattened
-appearance)"* and is reused byte-for-byte as `mergedimage.png`. It carries exactly one deliberate
-warning — *"This appearance-first OpenRaster export intentionally replaces the editable document
-structure with one full-canvas raster layer."* — and the toast says so plainly: *"Exported <file
+appearance)"* and is reused byte-for-byte as `mergedimage.png`. It carries one deliberate warning —
+*"This appearance-first OpenRaster export intentionally replaces the editable document
+structure with one full-canvas raster layer."* — plus, only when the document's dpi is not a whole
+number, the same rounding warning the layered path emits. The toast says so plainly: *"Exported <file
 name> · appearance preserved in one raster layer; source editability was intentionally flattened"*.
 The default file name is `<document name>-flattened.ora`.
 
@@ -410,7 +416,8 @@ above 512 MB is likewise refused rather than handed over.
   submenus.
 - **Edit ▸ Cut Pixels** (`Cmd+X`) copies the selected pixels of the active raster layer as a PNG and
   erases them at full original resolution, in one undoable command. It has the same scale submenu.
-- Confirmation reads *"Copied image to clipboard."* or *"Copied image to clipboard at 50%."*
+- Confirmation reads *"Copied image to clipboard."* or *"Copied image to clipboard at 50%."*; the cut
+  paths report *"Cut pixels to clipboard."* / *"Cut pixels to clipboard at 50%."* instead.
 
 Clipboard image support depends on the browser. Where it is missing, the app says so directly:
 *"Copying images to the clipboard is not supported in this browser."*
@@ -420,14 +427,17 @@ Clipboard image support depends on the browser. Where it is missing, the app say
 These live in the **Project Hub** (`Cmd+Shift+P`), inside a project's detail view.
 
 - **Export shown** / **Export picks** — downloads every document in the current filtered set as its
-  own PNG. There is no ZIP, by design. Titles become safe file names (path and reserved characters,
+  own file, one per document, each under a planned `.png` name. There is no ZIP, by design. It uses
+  the same handle-aware resolution as the single-document export, so a stored snapshot really is
+  re-encoded as PNG while a linked file contributes its original bytes under that `.png` name.
+  Titles become safe file names (path and reserved characters,
   whitespace, and hyphens collapse to `_`), and colliding names get ` (2)`, ` (3)` suffixes so a
   download folder cannot silently clobber. The result is one summary line naming how many succeeded
   and how many could not be exported.
 - **Export this document** (the download icon on a document tile) — exports one document. A linked
   file exports its original bytes; a stored snapshot is rebuilt and encoded as PNG. If the pixels are
   gone: *"This document's pixels are no longer available."*
-- **Export project** — writes a portable `.gimpshoproj`: one ZIP holding a manifest plus, per
+- **Export project…** — writes a portable `.gimpshoproj`: one ZIP holding a manifest plus, per
   document, either a full-fidelity `.gimpshop` archive (for snapshot documents) or the original file
   bytes verbatim (for linked files). It carries project metadata and your culling decisions (ratings
   and flags). It deliberately excludes per-document version history, on-device analytics, and
@@ -447,8 +457,16 @@ stay local.
 
 ## Automation and agent exports
 
-**Local development only, and never autonomous.** Agent Run can *request* one bounded export; it
-cannot perform one. The **Review Export Request** card states the boundary in its own words:
+**Agent Run itself ships** — since [ADR 0024](../adr/0024-keyless-agent-run-ships.md) the keyless
+local planner is in the normal build, opened from **Window ▸ Agent Run…** into its own full-height
+workspace — but **no export path in it is autonomous**, and an agent-requested export is still
+local-development only. The shipped keyless planner cannot ask for one at all: *export*, *save*, and
+*download* are refused terms in its lexicon, and its only tools change adjustments and layer
+properties. A `request_export` proposal can therefore only arrive on the provider path, which stays
+behind the dev-only local companion.
+
+Even then, Agent Run can only *request* one bounded export; it cannot perform one. The **Review
+Export Request** card states the boundary in its own words:
 
 > The agent requested one local export. Approving encoding does not request a download; browser
 > destination and persistence stay under your control.
