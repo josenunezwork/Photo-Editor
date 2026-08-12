@@ -823,6 +823,12 @@ function AgentWorkspaceResizeHandle({
         aria-valuenow={width}
         className="group focus-ring relative grid cursor-col-resize place-items-center border-x border-strong bg-panel-raised transition-colors duration-150 ease-pro hover:bg-accent-muted focus:bg-accent-muted"
         data-agent-workspace-resize-handle="true"
+        // This control owns Arrow/Home/End. `preventDefault` stops the browser
+        // default but not the editor's window-level keymap listener, so without
+        // the automation boundary an ArrowLeft that widens the column would
+        // also nudge the active layer. (The dock's own handle just above has
+        // the same gap; it predates this lane.)
+        data-automation-workspace-host="true"
         onDoubleClick={() => updateWidth(AGENT_WORKSPACE_DEFAULT_WIDTH)}
         onKeyDown={handleKeyDown}
         onPointerCancel={handlePointerEnd}

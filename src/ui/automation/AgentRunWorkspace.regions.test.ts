@@ -100,6 +100,14 @@ describe('agent column regions', () => {
     expect(history).toBeGreaterThan(secondLedger);
   });
 
+  it('keeps the workspace root as an automation keymap boundary', () => {
+    // `isAutomationWorkspaceTarget` (src/lib/keymap.ts) is what makes the
+    // editor's global keymap yield the whole event to agent UI. Lose this
+    // attribute and a bare letter typed into #agent-run-goal switches the
+    // active editor tool. No render test catches it — only real input does.
+    expect(source).toContain('data-automation-workspace-host="true"');
+  });
+
   it('frames itself flush inside the dedicated workspace and boxed everywhere else', () => {
     // The historical inset card exists because the workspace used to live in
     // another panel's body. Inside its own full-height column that border
