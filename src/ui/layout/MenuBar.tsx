@@ -60,6 +60,11 @@ import { getLayerAndDescendantIds } from '@/model/Document';
 import type { GuideOrientation } from '@/model/Guide';
 import type { Layer, LayerColorLabel, TextContent } from '@/model/Layer';
 import { preferencesSummary } from '@/lib/preferences';
+// IMP30 Lane A — the Agent workspace's open/close state. Deliberately a tiny
+// state-only module outside `src/ui/automation`: MenuBar is on the eager boot
+// path, so a static edge into the agent graph would undo ADR 0024's on-demand
+// segment for every cold boot.
+import { openAgentWorkspace } from '@/lib/agentWorkspaceLayout';
 import {
   AUTOMATION_PANEL_VISIBILITY_EVENT,
   dispatchAutomationPanelCommand,
@@ -1902,6 +1907,31 @@ export function MenuBar() {
     dispatchAutomationPanelCommand(focus ? 'focus' : 'show');
   }, [actions]);
 
+  /*
+   * IMP30 Lane A — the Agent Run entry point.
+   *
+   * This used to be `openAutomationPanel(true)`, which meant clicking "Agent
+   * Run" silently rewrote the whole app to the Pro workspace (announced only
+   * by a toast), forced the panel dock visible, collapsed every panel the
+   * person had open, and shrank the Pro dock split — four global layout
+   * changes as a side effect of opening one surface, none of them undone when
+   * the surface closed.
+   *
+   * The fix is structural rather than a softening of that path: Agent Run has
+   * its own full-height workspace now, so it does not need the Pro dock and
+   * has no reason to care which experience mode is active. Opening it changes
+   * exactly one thing — this workspace opens — and closing it changes exactly
+   * that thing back. Essentials stays Essentials.
+   *
+   * The *Automation panel* (recipes, jobs, handoffs) genuinely is Pro-only, so
+   * `openAutomationPanel` above keeps its mode switch. That one stays honest
+   * because its menu label says "in Pro Workspace" before you pick it, and the
+   * Workspace menu reverses it.
+   */
+  const openAgentRunWorkspace = useCallback((): void => {
+    openAgentWorkspace();
+  }, []);
+
   // The menu tree is ~250 leaves and every leaf is a fresh object; the palette
   // build below walks all of them again. Both used to re-run on every render of
   // this component, including renders driven by unrelated state. Memoizing them
@@ -2061,7 +2091,7 @@ export function MenuBar() {
     const agentRunItem = (): DropdownItem => ({
       commandId: 'editor.window.agent-run',
       label: 'Agent Run…',
-      onSelect: () => openAutomationPanel(true),
+      onSelect: openAgentRunWorkspace,
     });
 
     const panelItem = (panel: PanelId): DropdownItem => {
@@ -3381,7 +3411,7 @@ export function MenuBar() {
     flipLayer, focusStackMeta, groupActiveLayer, hasActiveLayer, hasDocument, hasRasterBelow, hasSelection,
     history, invertSelection, isolateLayerVisibility, lastPickDisabledReason, lastPickedColor,
     layerBoundsToSelection, mergeDownMeta, moveActiveLayer, moveActiveLayerToBoundary,
-    colorRangeCommand, openApplyLayerMaskDialog, openAutomationPanel, openCropToSelectionDialog,
+    colorRangeCommand, openAgentRunWorkspace, openApplyLayerMaskDialog, openAutomationPanel, openCropToSelectionDialog,
     openDeleteLayerDialog, openDeleteLayerMaskDialog, openDeleteSelectedLayersDialog, openDuplicateLayerDialog,
     openExportDialog, openFlattenImageDialog, openMergeDownDialog, openNewDialog, openNewGroupDialog,
     openNewGuideDialog, openNewLayerDialog, openRenameLayerDialog, openResetWorkspaceDialog,
@@ -3762,7 +3792,7 @@ export function MenuBar() {
         <div className="ml-auto flex h-full shrink-0 items-center">
           {LocalAgentRunShortcut && !hubOpen ? (
             <Suspense fallback={null}>
-              <LocalAgentRunShortcut onOpen={() => openAutomationPanel(true)} />
+              <LocalAgentRunShortcut onOpen={openAgentRunWorkspace} />
             </Suspense>
           ) : null}
           <HostedAccountButton />
