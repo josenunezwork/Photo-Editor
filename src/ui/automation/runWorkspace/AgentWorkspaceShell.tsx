@@ -169,7 +169,12 @@ export function AgentWorkspaceShell({ onClose, presentation }: AgentWorkspaceShe
         same name is exactly the kind of duplicated hierarchy this overhaul
         exists to remove. The column is named by the `aria-label` above.
       */}
-      <header className="flex min-h-11 shrink-0 items-center justify-end gap-2 border-b border-strong bg-app px-4 py-2">
+      {/*
+        `min-h-11` alone, with no vertical padding: the controls inside already
+        carry their own 44 px targets, and at 390 × 720 every pixel above the
+        goal field competes with the primary action for the first screen.
+      */}
+      <header className="flex min-h-11 shrink-0 items-center justify-end gap-2 border-b border-strong bg-app px-4">
         {ledgerToggle}
         <Tooltip content="Close the Agent workspace" side="bottom">
           <IconButton
