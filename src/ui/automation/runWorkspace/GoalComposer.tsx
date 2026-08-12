@@ -19,6 +19,7 @@ import {
   inspectAgentGoalPreflightV1,
   type AgentGoalPreflightV1,
 } from "@/lib/automation/agent/agentGoalPreflight";
+import type { AgentRunSourceV1 } from "@/lib/automation/agent/agentLocalPlanner";
 import type { AgentRunHistoryStore } from "@/lib/automation/agent/agentRunHistoryStore";
 import type { AgentRunContinuationSeedV1 } from "@/lib/automation/agent/agentRunContinuation";
 import { formatRecentRelativeTime } from "@/lib/library/recentAssetView";
@@ -76,6 +77,15 @@ export interface GoalComposerProps {
   readonly continuationSeed?: AgentRunContinuationSeedV1 | null;
   /** Dismissing continuation context leaves the current editable goal intact. */
   readonly onDismissContinuationSeed?: () => void;
+  /**
+   * Which planner the goal will actually be handed to. The preflight ranks a
+   * goal against that source's vocabulary, and the two differ sharply: the
+   * on-device planner's lexicon is far smaller than the provider catalog.
+   * Omitting it makes `inspectAgentGoalPreflightV1` fall back to `'gemini'`,
+   * which in the keyless build tells people a goal is supported when the
+   * planner that will run it may not support it.
+   */
+  readonly runSource?: AgentRunSourceV1;
 }
 
 /** Recent goals shown; enough to recognize one, few enough to scan. */
@@ -183,6 +193,7 @@ export function GoalComposer({
   onSubmit,
   preflightDebounceMs = DEFAULT_PREFLIGHT_DEBOUNCE_MS,
   readOnly,
+  runSource,
   textareaRef,
   value,
 }: GoalComposerProps) {
@@ -200,8 +211,10 @@ export function GoalComposer({
   }, [preflightDebounceMs, value]);
 
   const preflight = useMemo(
-    () => inspectAgentGoalPreflightV1(settledGoal),
-    [settledGoal],
+    // Rank against the planner that will actually run this goal. Omitting
+    // `runSource` silently falls back to the provider catalog.
+    () => inspectAgentGoalPreflightV1(settledGoal, runSource ? { runSource } : {}),
+    [runSource, settledGoal],
   );
   const showPreflight = settledGoal.trim().length > 0;
   const atCap = value.length >= AGENT_GOAL_PREFLIGHT_GOAL_CHAR_CAP;
