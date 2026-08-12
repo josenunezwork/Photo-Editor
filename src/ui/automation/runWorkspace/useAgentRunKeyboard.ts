@@ -37,7 +37,11 @@ export interface AgentRunKeyboardStateV1 {
 }
 
 export interface AgentRunKeyboardV1 {
-  /** Attach to the surface root; the dock is focus-contained, so this suffices. */
+  /**
+   * Attach to the Agent Run surface root, whatever shape that surface has —
+   * the listener is scoped by the React tree, not by any particular layout.
+   * See the invariant in this module's docblock.
+   */
   readonly onKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
   readonly platform: AgentRunKeyPlatformV1;
   readonly setShortcutsOpen: (open: boolean) => void;
@@ -55,12 +59,22 @@ export interface AgentRunKeyboardV1 {
 /**
  * Binds the pure Agent Run keymap to the workspace's own handlers.
  *
- * The listener belongs on the surface root rather than `document`: the dock is
- * a focus-contained panel, an editor-focused keystroke is none of its business,
- * and the global editor keymap already yields every event whose target is
- * inside `[data-automation-workspace-host]`. React portals bubble through the
- * React tree, so a keystroke inside a portaled dialog does reach this handler —
- * which is exactly why the resolver refuses a modal-owned target.
+ * The listener belongs on the surface root rather than `document`: an
+ * editor-focused keystroke is none of this surface's business, and scoping by
+ * the React tree keeps it that way no matter how the surface is laid out.
+ * React portals bubble through the React tree, so a keystroke inside a portaled
+ * dialog does reach this handler — which is exactly why the resolver refuses a
+ * modal-owned target.
+ *
+ * **Invariant this surface must keep, wherever it is rendered:** the root that
+ * carries this handler has to sit inside an element with
+ * `AUTOMATION_WORKSPACE_BOUNDARY_ATTRIBUTE` (`data-automation-workspace-host`,
+ * `src/lib/keymap.ts:435`). That attribute is what makes
+ * `shouldIgnoreGlobalEditorKeymapEvent` hand the whole event to automation UI;
+ * without it the editor's global keymap and tool shortcuts stay live while the
+ * operator is working here — a bare letter typed into the goal field would
+ * switch tools. The attribute travels with the surface, not with any one
+ * layout, so a dock, a full-height column, and a mobile sheet all need it.
  *
  * `preventDefault` runs only for a keystroke that actually resolved to an
  * available action, so a refused chord keeps its normal browser behaviour.
