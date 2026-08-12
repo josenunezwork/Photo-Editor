@@ -1,7 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { promisify } from "node:util";
+import {
+  consumeLiveBrowserEvaluationAdmissionTitle,
+  createLiveBrowserEvaluationAdmission,
+} from "./agent-run-live-admission";
 import {
   LIVE_BROWSER_EVALUATION_TEST_TITLES,
   exactLiveBrowserEvaluationTitlePattern,
@@ -36,7 +40,21 @@ describe("live browser evaluation wrapper", () => {
         return child;
       }),
     };
-    const launch = vi.fn(() => child);
+    let admittedTitle: string | null = null;
+    const launch = vi.fn(
+      (
+        _command: string,
+        _args: readonly string[],
+        options: { env: NodeJS.ProcessEnv; stdio: readonly unknown[] },
+      ) => {
+        admittedTitle = consumeLiveBrowserEvaluationAdmissionTitle(
+          options.stdio[3] as number,
+          Date.now(),
+          false,
+        );
+        return child;
+      },
+    );
     expect(
       await runLiveBrowserEvaluation(
         [
@@ -67,12 +85,14 @@ describe("live browser evaluation wrapper", () => {
       shell: false,
       env: expect.objectContaining({
         GIMPSHOP_AGENT_LIVE_BROWSER_EVAL: "1",
-        GIMPSHOP_AGENT_LIVE_EXACT_WRAPPER: "1",
-        GIMPSHOP_AGENT_LIVE_EXACT_TITLE:
-          LIVE_BROWSER_EVALUATION_TEST_TITLES[0],
+        GIMPSHOP_AGENT_LIVE_ADMISSION_FD: "3",
         SAFE: "yes",
       }),
+      stdio: ["ignore", "inherit", "inherit", expect.any(Number)],
     });
+    expect(call[2].env.GIMPSHOP_AGENT_LIVE_EXACT_WRAPPER).toBeUndefined();
+    expect(call[2].env.GIMPSHOP_AGENT_LIVE_EXACT_TITLE).toBeUndefined();
+    expect(admittedTitle).toBe(LIVE_BROWSER_EVALUATION_TEST_TITLES[0]);
   });
   it("rejects unknown, repeated, and malformed Playwright overrides before launch", async () => {
     for (const args of [
@@ -182,6 +202,54 @@ describe("live browser evaluation wrapper", () => {
       ),
     ).toBe(true);
   });
+  it("projects the inherited one-use admission into Playwright metadata without a provider run", async () => {
+    const title = LIVE_BROWSER_EVALUATION_TEST_TITLES[2];
+    const admission = await createLiveBrowserEvaluationAdmission(title);
+    try {
+      const result = await new Promise<{ code: number | null; stdout: string }>(
+        (resolve, reject) => {
+          const child = spawn(
+            process.execPath,
+            [
+              "./node_modules/@playwright/test/cli.js",
+              "test",
+              "--config=playwright.agent-live.config.ts",
+              "--list",
+              "--reporter=json",
+              "--grep",
+              exactLiveBrowserEvaluationTitlePattern(title),
+            ],
+            {
+              cwd: process.cwd(),
+              env: {
+                ...process.env,
+                GIMPSHOP_AGENT_LIVE_ADMISSION_FD: "3",
+                GIMPSHOP_AGENT_LIVE_BROWSER_EVAL: "1",
+              },
+              shell: false,
+              stdio: ["ignore", "pipe", "pipe", admission.fileDescriptor],
+            },
+          );
+          let stdout = "";
+          child.stdout.on("data", (chunk: Buffer | string) => {
+            stdout += chunk.toString();
+          });
+          child.once("error", reject);
+          child.once("exit", (code) => resolve({ code, stdout }));
+        },
+      );
+      expect(result.code).toBe(0);
+      const report = JSON.parse(result.stdout) as {
+        config: { metadata: Record<string, unknown> };
+      };
+      expect(report.config.metadata.liveBrowserAdmission).toEqual({
+        title,
+        version: 1,
+      });
+    } finally {
+      await admission.dispose();
+    }
+  });
   it("refuses a failed provider-free selection before any live launch", async () => {
     const launch = vi.fn();
     const lines: string[] = [];
@@ -249,9 +317,7 @@ describe("live browser evaluation wrapper", () => {
       GEMINI_API_KEY: "gemini-sentinel",
       GOOGLE_API_KEY: "google-sentinel",
       GIMPSHOP_AGENT_LIVE_BROWSER_EVAL: "1",
-      GIMPSHOP_AGENT_LIVE_EXACT_WRAPPER: "1",
-      GIMPSHOP_AGENT_LIVE_EXACT_TITLE:
-        LIVE_BROWSER_EVALUATION_TEST_TITLES[0],
+      GIMPSHOP_AGENT_LIVE_ADMISSION_FD: "3",
     });
   });
   it("uses a direct entry seam rather than ambient VITEST suppression", () => {
@@ -320,6 +386,40 @@ describe("live browser evaluation wrapper", () => {
       stdout: expect.stringContaining("provider-key-unavailable"),
     });
   });
+  it("fails before navigation when the broad entry spoofs every ambient admission marker", async () => {
+    const environment = {
+      ...process.env,
+      GIMPSHOP_AGENT_LIVE_BROWSER_EVAL: "1",
+      GIMPSHOP_AGENT_LIVE_EXACT_WRAPPER: "1",
+      GIMPSHOP_AGENT_LIVE_EXACT_TITLE:
+        LIVE_BROWSER_EVALUATION_TEST_TITLES[1],
+      GIMPSHOP_AGENT_LIVE_ADMITTED_TITLE:
+        LIVE_BROWSER_EVALUATION_TEST_TITLES[1],
+    };
+    delete environment.GEMINI_API_KEY;
+    delete environment.GOOGLE_API_KEY;
+    await expect(
+      execFileAsync(
+        process.execPath,
+        [
+          "./node_modules/@playwright/test/cli.js",
+          "test",
+          "--config=playwright.agent-live.config.ts",
+          "--grep",
+          exactLiveBrowserEvaluationTitlePattern(
+            LIVE_BROWSER_EVALUATION_TEST_TITLES[1],
+          ),
+          "--reporter=json",
+        ],
+        { cwd: process.cwd(), env: environment },
+      ),
+    ).rejects.toMatchObject({
+      code: 1,
+      stdout: expect.stringContaining(
+        "requires the strict wrapper's consumed, title-bound admission metadata",
+      ),
+    });
+  });
   it("keeps default runs artifact-free and makes source, ledger, and opt-in evidence gates explicit", () => {
     const config = readFileSync(
       new URL("../playwright.agent-live.config.ts", import.meta.url),
@@ -337,10 +437,11 @@ describe("live browser evaluation wrapper", () => {
     expect(spec).toContain(
       'process.env.GIMPSHOP_AGENT_LIVE_BROWSER_EVAL !== "1"',
     );
-    expect(spec).toContain(
-      'process.env.GIMPSHOP_AGENT_LIVE_EXACT_WRAPPER !== "1"',
+    expect(spec).toContain("assertExactLiveBrowserAdmission");
+    expect(config).toContain("consumeLiveBrowserEvaluationAdmissionTitle");
+    expect(config).toContain(
+      "delete process.env.GIMPSHOP_AGENT_LIVE_ADMITTED_TITLE",
     );
-    expect(spec).toContain("process.env.GIMPSHOP_AGENT_LIVE_EXACT_TITLE");
     expect(spec.indexOf('context.route("**/*"')).toBeLessThan(
       spec.indexOf('await page.goto("/")'),
     );
@@ -366,7 +467,7 @@ describe("live browser evaluation wrapper", () => {
     expect(spec).toContain("GOOGLE_API_KEY");
     expect(spec).toContain("OPENAI_API_KEY");
     expect(spec).toContain("data:image");
-    expect(spec).toContain('{ flag: "wx" }');
+    expect(spec).toContain("publishLiveEvidenceScenario");
     expect(spec).toMatch(
       /test\.skip\(\s*"live Gemini proposes a well-formed operation-named plan for a composite goal"/u,
     );

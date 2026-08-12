@@ -25,6 +25,7 @@ export default defineConfig({
       'src/**/*.test.tsx',
       'scripts/**/*.test.ts',
       'tests/e2e/agent-run-live-score.test.ts',
+      'tests/e2e/live-gemini-evidence-publication.test.ts',
     ],
     setupFiles: ['./src/test/setup.ts'],
     // Headroom above the 5 s default so the sync-archive object-cap test — which

@@ -1,0 +1,116 @@
+import { closeSync, fstatSync, readFileSync } from "node:fs";
+import { mkdtemp, open, rm, unlink, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+
+const ADMISSION_VERSION = 1;
+const ADMISSION_LIFETIME_MS = 10 * 60 * 1_000;
+const ADMISSION_PREFIX = "gimpshop-agent-live-admission-";
+
+interface LiveBrowserEvaluationAdmissionPayload {
+  readonly expiresAt: number;
+  readonly title: string;
+  readonly version: typeof ADMISSION_VERSION;
+}
+
+export interface LiveBrowserEvaluationAdmission {
+  readonly dispose: () => Promise<void>;
+  readonly fileDescriptor: number;
+}
+
+function hasExactAdmissionKeys(
+  value: Record<string, unknown>,
+): value is Record<keyof LiveBrowserEvaluationAdmissionPayload, unknown> {
+  return (
+    JSON.stringify(Object.keys(value).sort()) ===
+    JSON.stringify(["expiresAt", "title", "version"])
+  );
+}
+
+/**
+ * Creates a title-bound, short-lived admission as an unlinked read-only file.
+ * The wrapper passes its open descriptor to the Playwright parent as fd 3.
+ * No path, nonce, provider credential, or reusable bearer value enters the
+ * child environment; the config consumes the descriptor once before workers
+ * are collected.
+ *
+ * This prevents ambient-marker and broad-script mistakes. It is not a security
+ * boundary against a local user who can edit the repository or deliberately
+ * construct inherited process descriptors.
+ */
+export async function createLiveBrowserEvaluationAdmission(
+  title: string,
+  now = Date.now(),
+): Promise<LiveBrowserEvaluationAdmission> {
+  const directory = await mkdtemp(join(tmpdir(), ADMISSION_PREFIX));
+  const filePath = join(directory, "admission.json");
+  const payload: LiveBrowserEvaluationAdmissionPayload = Object.freeze({
+    expiresAt: now + ADMISSION_LIFETIME_MS,
+    title,
+    version: ADMISSION_VERSION,
+  });
+  let handle: Awaited<ReturnType<typeof open>> | null = null;
+  try {
+    await writeFile(filePath, JSON.stringify(payload), {
+      encoding: "utf8",
+      flag: "wx",
+      mode: 0o600,
+    });
+    handle = await open(filePath, "r");
+    await unlink(filePath);
+    await rm(directory, { force: true, recursive: true });
+  } catch (error: unknown) {
+    await handle?.close().catch(() => undefined);
+    await rm(directory, { force: true, recursive: true });
+    throw error;
+  }
+  return Object.freeze({
+    dispose: () => handle.close(),
+    fileDescriptor: handle.fd,
+  });
+}
+
+/**
+ * Consumes and validates one inherited descriptor. Reading advances its shared
+ * file offset to EOF, so another config load cannot reuse the same admission.
+ */
+export function consumeLiveBrowserEvaluationAdmissionTitle(
+  fileDescriptor: number,
+  now = Date.now(),
+  closeAfterRead = true,
+): string | null {
+  if (!Number.isSafeInteger(fileDescriptor) || fileDescriptor < 3) return null;
+  try {
+    const file = fstatSync(fileDescriptor);
+    if (!file.isFile() || file.size < 1 || file.size > 4_096) return null;
+    if (process.platform !== "win32" && (file.mode & 0o077) !== 0) return null;
+    const raw = readFileSync(fileDescriptor, "utf8");
+    if (!raw) return null;
+    const value = JSON.parse(raw) as unknown;
+    if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+    const record = value as Record<string, unknown>;
+    if (!hasExactAdmissionKeys(record)) return null;
+    if (
+      record.version !== ADMISSION_VERSION ||
+      typeof record.title !== "string" ||
+      record.title.length < 1 ||
+      record.title.length > 256 ||
+      typeof record.expiresAt !== "number" ||
+      !Number.isSafeInteger(record.expiresAt) ||
+      record.expiresAt < now ||
+      record.expiresAt > now + ADMISSION_LIFETIME_MS
+    )
+      return null;
+    return record.title;
+  } catch {
+    return null;
+  } finally {
+    if (closeAfterRead) {
+      try {
+        closeSync(fileDescriptor);
+      } catch {
+        // A missing/closed descriptor is already a failed admission.
+      }
+    }
+  }
+}

@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { resolveGeminiApiKey } from "../src/lib/automation/provider/geminiNodeTransport";
+import { createLiveBrowserEvaluationAdmission } from "./agent-run-live-admission";
 
 type Spawn = typeof spawn;
 const REQUIRED = ["--live", "--allow-remote-content"] as const;
@@ -205,29 +206,37 @@ export async function runLiveBrowserEvaluation(
     );
     return 2;
   }
-  return new Promise((resolve) => {
-    const child = launch(
-      process.execPath,
-      [
-        "./node_modules/@playwright/test/cli.js",
-        "test",
-        "--config=playwright.agent-live.config.ts",
-        ...parsed.playwrightArgs,
-      ],
-      {
-        env: {
-          ...env,
-          GIMPSHOP_AGENT_LIVE_BROWSER_EVAL: "1",
-          GIMPSHOP_AGENT_LIVE_EXACT_WRAPPER: "1",
-          GIMPSHOP_AGENT_LIVE_EXACT_TITLE: expectedTitle,
+  const admission = await createLiveBrowserEvaluationAdmission(expectedTitle);
+  try {
+    const liveEnvironment = { ...env };
+    delete liveEnvironment.GIMPSHOP_AGENT_LIVE_EXACT_WRAPPER;
+    delete liveEnvironment.GIMPSHOP_AGENT_LIVE_EXACT_TITLE;
+    delete liveEnvironment.GIMPSHOP_AGENT_LIVE_ADMITTED_TITLE;
+    delete liveEnvironment.GIMPSHOP_AGENT_LIVE_ADMISSION_FILE;
+    delete liveEnvironment.GIMPSHOP_AGENT_LIVE_ADMISSION_NONCE;
+    liveEnvironment.GIMPSHOP_AGENT_LIVE_BROWSER_EVAL = "1";
+    liveEnvironment.GIMPSHOP_AGENT_LIVE_ADMISSION_FD = "3";
+    return await new Promise((resolve) => {
+      const child = launch(
+        process.execPath,
+        [
+          "./node_modules/@playwright/test/cli.js",
+          "test",
+          "--config=playwright.agent-live.config.ts",
+          ...parsed.playwrightArgs,
+        ],
+        {
+          env: liveEnvironment,
+          shell: false,
+          stdio: ["ignore", "inherit", "inherit", admission.fileDescriptor],
         },
-        shell: false,
-        stdio: "inherit",
-      },
-    );
-    child.once("error", () => resolve(1));
-    child.once("exit", (code) => resolve(code === 0 ? 0 : 1));
-  });
+      );
+      child.once("error", () => resolve(1));
+      child.once("exit", (code) => resolve(code === 0 ? 0 : 1));
+    });
+  } finally {
+    await admission.dispose();
+  }
 }
 
 /** Explicit command seam; tests can call it without import-time side effects. */

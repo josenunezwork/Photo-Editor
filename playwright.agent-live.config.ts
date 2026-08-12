@@ -1,6 +1,20 @@
 import { defineConfig } from "@playwright/test";
+import { consumeLiveBrowserEvaluationAdmissionTitle } from "./scripts/agent-run-live-admission";
 
 const port = 4197;
+const admissionFd = process.env.GIMPSHOP_AGENT_LIVE_ADMISSION_FD;
+
+// Never trust an ambient claim that the strict wrapper already ran. Consume
+// and close the wrapper's unlinked inherited fd once in the Playwright parent,
+// remove the fd marker before any server/worker spawn, and serialize only the
+// admitted title through Playwright's config metadata. Loader re-imports may
+// see no fd; Playwright restores this original serialized metadata afterward.
+delete process.env.GIMPSHOP_AGENT_LIVE_ADMISSION_FD;
+delete process.env.GIMPSHOP_AGENT_LIVE_ADMITTED_TITLE;
+const admittedTitle =
+  admissionFd === "3"
+    ? consumeLiveBrowserEvaluationAdmissionTitle(3)
+    : null;
 
 /** A deliberately isolated, opt-in configuration for billed browser evaluation. */
 export default defineConfig({
@@ -9,6 +23,9 @@ export default defineConfig({
   // transport is still inside that admitted window.
   expect: { timeout: 50_000 },
   fullyParallel: false,
+  metadata: admittedTitle
+    ? { liveBrowserAdmission: { title: admittedTitle, version: 1 } }
+    : {},
   outputDir: "test-results/agent-run-live",
   preserveOutput: "never",
   reporter: "list",

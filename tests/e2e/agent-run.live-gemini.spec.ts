@@ -1,5 +1,10 @@
-import { expect, test, type BrowserContext, type Page } from "@playwright/test";
-import { mkdir, readdir, unlink, writeFile } from "node:fs/promises";
+import {
+  expect,
+  test,
+  type BrowserContext,
+  type Page,
+  type TestInfo,
+} from "@playwright/test";
 import { resolve } from "node:path";
 import {
   decodePngDataUrl,
@@ -9,6 +14,13 @@ import {
   type RgbaPng,
 } from "./agent-run-live-fixtures";
 import { scoreLiveAgentReceipt } from "./agent-run-live-score";
+import {
+  assertLiveEvidenceScenarioIsFresh as assertLiveEvidenceScenarioIsFreshOnDisk,
+  publishLiveEvidenceScenario,
+  type LiveEvidenceCaptureSummary,
+  type LiveEvidenceFrame,
+  type LiveEvidenceScenario,
+} from "./live-gemini-evidence-publication";
 import { AGENT_RUN_DEFAULT_BUDGET_V1 } from "../../src/lib/automation/agent/agentRunProtocol";
 
 const TURN_PATH = "/__gimpshop/local-ai/agent/turn";
@@ -33,18 +45,23 @@ const LIVE_EVIDENCE_DIRECTORY = (() => {
   return resolve("docs/evidence/live-gemini", LIVE_EVIDENCE_RUN);
 })();
 
-type LiveEvidenceScenario = "opacity-42" | "flip-horizontal" | "gaussian-blur-2";
 type LiveScenario = LiveEvidenceScenario;
 type ExactPreviewCapture = RgbaPng &
   Readonly<{ naturalHeight: number; naturalWidth: number }>;
-type LiveEvidenceFrame = Readonly<{
-  bytes: Buffer;
-  fileName: string;
-}>;
 type LiveRequestFuse = Readonly<{
   companionTurnPosts: () => number;
   blockedRemoteRequests: () => number;
 }>;
+
+function assertExactLiveBrowserAdmission(
+  testInfo: TestInfo,
+  expectedTitle: string,
+): void {
+  expect(
+    testInfo.config.metadata.liveBrowserAdmission,
+    "The billed scenario requires the strict wrapper's consumed, title-bound admission metadata.",
+  ).toEqual({ title: expectedTitle, version: 1 });
+}
 
 const LIVE_EVALUATION_ORIGIN = "http://127.0.0.1:4197";
 const LIVE_EVALUATION_WEBSOCKET_ORIGIN = "ws://127.0.0.1:4197";
@@ -110,41 +127,15 @@ function primary(workspace: ReturnType<Page["getByRole"]>) {
   return workspace.locator("[data-agent-run-primary-action]");
 }
 
-function expectedEvidenceFileNames(
-  scenario: LiveEvidenceScenario,
-): readonly string[] {
-  return [
-    `${scenario}-01-preview-before-consent.jpg`,
-    `${scenario}-02-proposal-before-approval.jpg`,
-    `${scenario}-03-result-awaiting-decision.jpg`,
-    `${scenario}-04-receipt-ledger.jpg`,
-  ];
-}
-
-function errorCode(error: unknown): string | null {
-  if (!error || typeof error !== "object" || !("code" in error)) return null;
-  return typeof error.code === "string" ? error.code : null;
-}
-
 /** Refuses a repeated scenario before navigation or any companion/provider work. */
 async function assertLiveEvidenceScenarioIsFresh(
   scenario: LiveEvidenceScenario,
 ): Promise<void> {
   if (!LIVE_EVIDENCE_DIRECTORY) return;
-  let entries: readonly string[] = [];
-  try {
-    entries = await readdir(LIVE_EVIDENCE_DIRECTORY);
-  } catch (error: unknown) {
-    if (errorCode(error) !== "ENOENT") throw error;
-  }
-  const collisions = expectedEvidenceFileNames(scenario).filter((name) =>
-    entries.includes(name),
+  await assertLiveEvidenceScenarioIsFreshOnDisk(
+    LIVE_EVIDENCE_DIRECTORY,
+    scenario,
   );
-  if (collisions.length > 0) {
-    throw new Error(
-      `Live evidence is append-only; ${LIVE_EVIDENCE_RUN} already contains ${collisions.join(", ")}. Use a fresh run label.`,
-    );
-  }
 }
 
 /**
@@ -186,34 +177,24 @@ async function recordLiveEvidence(
 
 /**
  * Publishes one complete scenario only after every semantic assertion passes.
- * Exclusive writes prevent replacement; rollback removes files written by a
- * failed promotion attempt so the dated directory cannot contain a mixed run.
+ * The helper flushes a private staging directory, writes its sanitized capture
+ * record last, and exposes the complete scenario through one directory rename.
  */
 async function commitLiveEvidenceScenario(
   scenario: LiveEvidenceScenario,
   frames: readonly LiveEvidenceFrame[],
+  summary: LiveEvidenceCaptureSummary,
 ): Promise<void> {
   if (!LIVE_EVIDENCE_DIRECTORY) {
     if (frames.length !== 0) throw new Error("Unexpected in-memory live evidence without an admitted run label.");
     return;
   }
-  const expected = [...expectedEvidenceFileNames(scenario)].sort();
-  const actual = frames.map((frame) => frame.fileName).sort();
-  if (JSON.stringify(actual) !== JSON.stringify(expected)) {
-    throw new Error(`Live evidence for ${scenario} must contain exactly four reviewed frames.`);
-  }
-  await mkdir(LIVE_EVIDENCE_DIRECTORY, { recursive: true });
-  const written: string[] = [];
-  try {
-    for (const frame of frames) {
-      const destination = resolve(LIVE_EVIDENCE_DIRECTORY, frame.fileName);
-      await writeFile(destination, frame.bytes, { flag: "wx" });
-      written.push(destination);
-    }
-  } catch (error: unknown) {
-    await Promise.all(written.map(async (path) => unlink(path).catch(() => undefined)));
-    throw error;
-  }
+  await publishLiveEvidenceScenario(
+    LIVE_EVIDENCE_DIRECTORY,
+    scenario,
+    frames,
+    summary,
+  );
 }
 
 async function openLiveAgentRun(
@@ -419,18 +400,14 @@ async function compactReceiptScore(
 
 test.describe.configure({ mode: "serial" });
 test.skip(
-  process.env.GIMPSHOP_AGENT_LIVE_BROWSER_EVAL !== "1" ||
-    process.env.GIMPSHOP_AGENT_LIVE_EXACT_WRAPPER !== "1",
-  "Run only through the exact-title live evaluation wrapper.",
+  process.env.GIMPSHOP_AGENT_LIVE_BROWSER_EVAL !== "1",
+  "Run only through the live evaluation entry.",
 );
 
-const opacityLiveTest =
-  process.env.GIMPSHOP_AGENT_LIVE_EXACT_TITLE === OPACITY_TEST_TITLE
-    ? test
-    : test.skip;
-opacityLiveTest(OPACITY_TEST_TITLE, async ({
+test(OPACITY_TEST_TITLE, async ({
   page,
 }, testInfo) => {
+  assertExactLiveBrowserAdmission(testInfo, OPACITY_TEST_TITLE);
   const evidenceFrames: LiveEvidenceFrame[] = [];
   await assertLiveEvidenceScenarioIsFresh("opacity-42");
   const { fuse, workspace } = await openLiveAgentRun(page, "opacity-42");
@@ -486,6 +463,7 @@ opacityLiveTest(OPACITY_TEST_TITLE, async ({
     mutationCount: 1,
     visualCount: 2,
   });
+  if (!score) throw new Error("Live opacity receipt did not satisfy the scorer.");
   await testInfo.attach("live-opacity-eval.json", {
     body: JSON.stringify({
       passed: true,
@@ -510,16 +488,19 @@ opacityLiveTest(OPACITY_TEST_TITLE, async ({
       upstreamGeminiDispatches: transport.upstreamGeminiDispatches,
     }));
   }
-  await commitLiveEvidenceScenario("opacity-42", evidenceFrames);
+  await commitLiveEvidenceScenario("opacity-42", evidenceFrames, {
+    companionTurnPosts: 1,
+    proof: "opacity-0.42-revision-1-to-2-history-0-to-1",
+    receiptScore: score,
+    testTitle: OPACITY_TEST_TITLE,
+    upstreamGeminiDispatches: transport.upstreamGeminiDispatches,
+  });
 });
 
-const flipLiveTest =
-  process.env.GIMPSHOP_AGENT_LIVE_EXACT_TITLE === FLIP_TEST_TITLE
-    ? test
-    : test.skip;
-flipLiveTest(FLIP_TEST_TITLE, async ({
+test(FLIP_TEST_TITLE, async ({
   page,
 }, testInfo) => {
+  assertExactLiveBrowserAdmission(testInfo, FLIP_TEST_TITLE);
   const evidenceFrames: LiveEvidenceFrame[] = [];
   await assertLiveEvidenceScenarioIsFresh("flip-horizontal");
   const { fuse, workspace } = await openLiveAgentRun(page, "flip-horizontal");
@@ -584,6 +565,7 @@ flipLiveTest(FLIP_TEST_TITLE, async ({
     mutationCount: 1,
     visualCount: 2,
   });
+  if (!score) throw new Error("Live flip receipt did not satisfy the scorer.");
   await testInfo.attach("live-flip-eval.json", {
     body: JSON.stringify({
       maxDelta: delta.maxDelta,
@@ -608,16 +590,19 @@ flipLiveTest(FLIP_TEST_TITLE, async ({
       upstreamGeminiDispatches: transport.upstreamGeminiDispatches,
     }));
   }
-  await commitLiveEvidenceScenario("flip-horizontal", evidenceFrames);
+  await commitLiveEvidenceScenario("flip-horizontal", evidenceFrames, {
+    companionTurnPosts: 1,
+    proof: "row-local-pixel-mirror-revision-1-to-2-history-0-to-1",
+    receiptScore: score,
+    testTitle: FLIP_TEST_TITLE,
+    upstreamGeminiDispatches: transport.upstreamGeminiDispatches,
+  });
 });
 
-const gaussianBlurLiveTest =
-  process.env.GIMPSHOP_AGENT_LIVE_EXACT_TITLE === GAUSSIAN_BLUR_TEST_TITLE
-    ? test
-    : test.skip;
-gaussianBlurLiveTest(GAUSSIAN_BLUR_TEST_TITLE, async ({
+test(GAUSSIAN_BLUR_TEST_TITLE, async ({
   page,
 }, testInfo) => {
+  assertExactLiveBrowserAdmission(testInfo, GAUSSIAN_BLUR_TEST_TITLE);
   const evidenceFrames: LiveEvidenceFrame[] = [];
   await assertLiveEvidenceScenarioIsFresh("gaussian-blur-2");
   const pageErrors: string[] = [];
@@ -712,6 +697,7 @@ gaussianBlurLiveTest(GAUSSIAN_BLUR_TEST_TITLE, async ({
     mutationCount: 1,
     visualCount: 2,
   });
+  if (!score) throw new Error("Live blur receipt did not satisfy the scorer.");
   const undoRedo = await page.evaluate(async () => {
     const store = (await import("/src/state/editorStore.ts")).useEditorStore;
     const snapshot = () => {
@@ -774,7 +760,13 @@ gaussianBlurLiveTest(GAUSSIAN_BLUR_TEST_TITLE, async ({
       upstreamGeminiDispatches: transport.upstreamGeminiDispatches,
     }));
   }
-  await commitLiveEvidenceScenario("gaussian-blur-2", evidenceFrames);
+  await commitLiveEvidenceScenario("gaussian-blur-2", evidenceFrames, {
+    companionTurnPosts: 1,
+    proof: "gaussian-blur-2x2-revision-1-to-2-history-0-to-1-undo-redo",
+    receiptScore: score,
+    testTitle: GAUSSIAN_BLUR_TEST_TITLE,
+    upstreamGeminiDispatches: transport.upstreamGeminiDispatches,
+  });
 });
 
 /**
