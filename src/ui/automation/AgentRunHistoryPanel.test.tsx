@@ -137,6 +137,21 @@ afterEach(() => {
   copyText.mockClear();
 });
 
+/**
+ * One measure out of the stored-run fact grid, as `value` + `hint` with no
+ * separator — the exact text the `<dd>` for that `<dt>` renders.
+ */
+function runMeasure(label: string): string {
+  const grid = screen.getByTestId("stored-run-measures");
+  const term = [...grid.querySelectorAll("dt")].find(
+    (node) => node.textContent === label,
+  );
+  if (!term) throw new Error(`No stored-run measure labelled ${label}`);
+  const value = term.nextElementSibling;
+  if (!value) throw new Error(`Measure ${label} has no value`);
+  return value.textContent ?? "";
+}
+
 describe("AgentRunHistoryPanel", () => {
   it("lists stored runs newest-first with timeline-consistent tone, relative time, proven edits, and a bounded goal prefix", async () => {
     const longGoal = "g".repeat(120);
@@ -209,19 +224,34 @@ describe("AgentRunHistoryPanel", () => {
     const back = screen.getByRole("button", { name: "Back to Stored Runs" });
     await waitFor(() => expect(document.activeElement).toBe(back));
 
-    // Receipt detail: counts, journal, and inspections in the workspace idiom.
-    expect(screen.getByText(/4\/12 turns/)).toBeTruthy();
-    expect(screen.getByText(/2\/4 mutation authority/)).toBeTruthy();
+    // Receipt detail: every measure is a labelled fact rather than a run-on
+    // line, and each still carries its cap.
+    expect(runMeasure("Turns")).toBe("4of 12 allowed");
+    expect(runMeasure("Proven edits")).toBe("2with revision evidence");
+    expect(runMeasure("Mutation authority")).toBe("2of 4 allowed");
+    expect(runMeasure("Visual observations")).toBe("1of 3 allowed");
+    expect(runMeasure("Elapsed")).toBe("1m 05s");
+    expect(runMeasure("Provider requests")).toBe("3last 800 ms · max 1s");
+
+    // The long evidence lists moved behind counted disclosures. Nothing was
+    // dropped: opening them shows the same journal and inspection rows.
+    expect(
+      screen.getByTestId("stored-run-journal-disclosure").textContent,
+    ).toContain("1 step");
+    await user.click(screen.getByText("Step journal"));
     const journal = screen.getByRole("list", { name: "Stored run journal" });
     expect(journal.textContent).toContain(
       "Turn 1 · execution · gimpshop.set_layer_properties",
     );
     expect(journal.textContent).toContain("revision 3 → 4 · executed");
     expect(
+      screen.getByTestId("stored-run-inspections-disclosure").textContent,
+    ).toContain("1 reading");
+    await user.click(screen.getByText("Numeric inspections"));
+    expect(
       screen.getByRole("list", { name: "Stored run numeric inspections" })
         .textContent,
     ).toContain("Revision 4: image, 4096 samples");
-    expect(screen.getByText(/Elapsed 1m 05s · 3 provider requests/)).toBeTruthy();
     expect(screen.getByText("Brighten the sky")).toBeTruthy();
 
     await user.click(screen.getByRole("button", { name: "Copy Run Receipt" }));
@@ -393,5 +423,211 @@ describe("AgentRunHistoryPanel", () => {
     );
     render(<AgentRunHistoryPanel now={() => NOW} store={store} />);
     await screen.findByText(/2 stored runs could not be read and were skipped/);
+  });
+});
+
+/**
+ * ADR 0026 says a receipt after a three-attempt repair reads "3 attempts, 2
+ * reverted, 1 committed" — the refund moves a budget and never erases a
+ * record. History is where that guarantee is easiest to lose, because a
+ * refunded run's counts are numerically identical to a first-try success.
+ */
+describe("AgentRunHistoryPanel repair accounting (ADR 0026)", () => {
+  function repairedEntry(): AgentRunHistoryEntryV1 {
+    return makeEntry({
+      id: "run-repaired",
+      endedAt: NOW - 60_000,
+      receipt: makeReceipt({
+        counts: {
+          turns: 6,
+          provenMutations: 5,
+          mutationAuthorityConsumed: 1,
+          visualObservations: 1,
+          attemptsReverted: 2,
+          mutationAuthorityRefunded: 2,
+        },
+        journal: [
+          {
+            turn: 1,
+            kind: "execution",
+            tool: "gimpshop.add_adjustment",
+            outcome: "ok",
+            sideEffect: "mutation",
+            revisionBefore: 3,
+            revisionAfter: 4,
+            summaryCode: "executed",
+            errorCode: null,
+          },
+          {
+            turn: 1,
+            kind: "execution",
+            tool: "gimpshop.revert_last_agent_change",
+            outcome: "ok",
+            sideEffect: "mutation",
+            revisionBefore: 4,
+            revisionAfter: 3,
+            summaryCode: "repair-attempt-reverted",
+            errorCode: null,
+          },
+        ],
+      }),
+    });
+  }
+
+  it("marks a repaired run in the list so it never scans as a first-try success", async () => {
+    const store = fakeStore([repairedEntry()]);
+    render(<AgentRunHistoryPanel now={() => NOW} store={store} />);
+    const list = await screen.findByRole("list", { name: "Stored Agent Runs" });
+    expect(within(list).getByRole("button").textContent).toContain(
+      "Repaired · 2 reverted attempts",
+    );
+  });
+
+  it("leaves an unrepaired run's row free of any repair marker", async () => {
+    const store = fakeStore([makeEntry({ id: "run-clean", endedAt: NOW })]);
+    render(<AgentRunHistoryPanel now={() => NOW} store={store} />);
+    await screen.findByRole("list", { name: "Stored Agent Runs" });
+    expect(document.querySelector("[data-agent-run-repaired]")).toBeNull();
+  });
+
+  it("states the reverted attempts in the detail view and keeps each one in the journal", async () => {
+    const store = fakeStore([repairedEntry()]);
+    const user = userEvent.setup();
+    render(<AgentRunHistoryPanel now={() => NOW} store={store} />);
+    await user.click(
+      within(
+        await screen.findByRole("list", { name: "Stored Agent Runs" }),
+      ).getByRole("button"),
+    );
+
+    expect(
+      document.querySelector("[data-agent-run-repaired]")?.textContent,
+    ).toContain(
+      "Repair: 2 reverted attempts, 2 edit allowances returned. Each was proven undone and left nothing to review.",
+    );
+
+    // The refund is visible in the authority count, and the record it was
+    // refunded against is still there in full.
+    expect(runMeasure("Mutation authority")).toBe("1of 4 allowed");
+    await user.click(screen.getByText("Step journal"));
+    const rows = within(
+      screen.getByRole("list", { name: "Stored run journal" }),
+    ).getAllByRole("listitem");
+    expect(rows).toHaveLength(2);
+    expect(rows[1]!.textContent).toContain("repair-attempt-reverted");
+    expect(rows[1]!.textContent).toContain("revision 4 → 3");
+    expect(rows[1]!.getAttribute("data-journal-summary")).toBe(
+      "repair-attempt-reverted",
+    );
+  });
+});
+
+/**
+ * The durable outcome record (`agentOutcomeRecord.ts`) is stored beside every
+ * receipt but had no reader in history: a run could report that it FINISHED
+ * without ever reporting whether it ACHIEVED what it said it would.
+ */
+describe("AgentRunHistoryPanel stored outcome verdict", () => {
+  function outcomeEntry(
+    verdict: "pass" | "fail" | "unverifiable",
+    assertions: readonly unknown[],
+  ): AgentRunHistoryEntryV1 {
+    return makeEntry({
+      id: `run-${verdict}`,
+      endedAt: NOW - 60_000,
+      outcome: {
+        version: "agent-outcome-record-v1",
+        verdict,
+        assertions,
+      } as unknown as AgentRunHistoryEntryV1["outcome"],
+    });
+  }
+
+  const missedAssertion = {
+    metric: "luminance-p50",
+    comparator: "increase",
+    rangeBp: [100, 500],
+    beforeBp: 3_200,
+    afterBp: 3_250,
+    deltaBp: 50,
+    ok: false,
+    unverifiable: false,
+  };
+
+  it("shows the verdict on the row without opening the run", async () => {
+    const store = fakeStore([outcomeEntry("fail", [missedAssertion])]);
+    render(<AgentRunHistoryPanel now={() => NOW} store={store} />);
+    const list = await screen.findByRole("list", { name: "Stored Agent Runs" });
+    expect(within(list).getByRole("button").textContent).toContain(
+      "Did not match expectation",
+    );
+  });
+
+  it("renders every assertion with its range, readings, delta, and result", async () => {
+    const store = fakeStore([outcomeEntry("fail", [missedAssertion])]);
+    const user = userEvent.setup();
+    render(<AgentRunHistoryPanel now={() => NOW} store={store} />);
+    await user.click(
+      within(
+        await screen.findByRole("list", { name: "Stored Agent Runs" }),
+      ).getByRole("button"),
+    );
+
+    const card = screen.getByRole("region", { name: "Stored outcome check" });
+    expect(card.getAttribute("data-agent-outcome-verdict")).toBe("fail");
+    expect(card.textContent).toContain("Did not match expectation");
+    expect(card.textContent).toContain("0 met · 1 missed · 0 not measured");
+    const row = within(
+      within(card).getByRole("list", { name: "Stored outcome assertions" }),
+    ).getByRole("listitem");
+    expect(row.getAttribute("data-outcome-assertion")).toBe("missed");
+    expect(row.textContent).toContain("luminance p50 increases 100–500 bp");
+    expect(row.textContent).toContain("3200 bp → 3250 bp · +50 bp");
+    expect(card.textContent).toContain(
+      "This check is advisory. It never kept or reverted an edit by itself.",
+    );
+  });
+
+  it("says a checkpoint-diff assertion was measured rather than inventing a before reading", async () => {
+    const store = fakeStore([
+      outcomeEntry("pass", [
+        {
+          metric: "diff-changed-pixel-coverage",
+          comparator: "within",
+          rangeBp: [0, 4_000],
+          beforeBp: null,
+          afterBp: 1_500,
+          deltaBp: null,
+          ok: true,
+          unverifiable: false,
+        },
+      ]),
+    ]);
+    const user = userEvent.setup();
+    render(<AgentRunHistoryPanel now={() => NOW} store={store} />);
+    await user.click(
+      within(
+        await screen.findByRole("list", { name: "Stored Agent Runs" }),
+      ).getByRole("button"),
+    );
+    const row = within(
+      screen.getByRole("list", { name: "Stored outcome assertions" }),
+    ).getByRole("listitem");
+    expect(row.textContent).toContain("measured 1500 bp · not measured");
+    expect(row.getAttribute("data-outcome-assertion")).toBe("met");
+  });
+
+  it("renders no outcome card at all for a run stored without one", async () => {
+    const store = fakeStore([makeEntry({ id: "run-old", endedAt: NOW })]);
+    const user = userEvent.setup();
+    render(<AgentRunHistoryPanel now={() => NOW} store={store} />);
+    await user.click(
+      within(
+        await screen.findByRole("list", { name: "Stored Agent Runs" }),
+      ).getByRole("button"),
+    );
+    expect(
+      screen.queryByRole("region", { name: "Stored outcome check" }),
+    ).toBeNull();
   });
 });
