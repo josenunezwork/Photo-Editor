@@ -1,5 +1,7 @@
 import type { RefObject } from "react";
 
+import { ListChecks } from "lucide-react";
+
 import type { AgentRunPlanViewV1 } from "@/lib/automation/agent/agentRunPlan";
 
 /**
@@ -40,31 +42,50 @@ export function PlanReviewCard({
   readonly view: AgentRunPlanViewV1;
 }) {
   return (
+    /*
+      IMP30 state mapping: this card is the canonical "waiting on the operator"
+      surface, which is the one state that owns the accent border. The heading
+      and the icon carry the same message, so the state is readable without
+      distinguishing accent from any other token.
+
+      The fill is `bg-panel-raised`, not the tinted `bg-accent` that used to be
+      here: Tailwind 3 emits no rule at all for an opacity modifier on a bare
+      `var(--token)` colour, so that class was silently doing nothing and the
+      card simply inherited whatever sat behind it.
+    */
     <section
       aria-label="Agent Run plan review"
-      className="mt-2 rounded border border-accent/40 bg-accent/10 p-3"
+      className="mt-2 rounded border border-accent bg-panel-raised p-3"
       data-testid="agent-run-plan-review"
     >
-      <h3
-        className="text-[12px] font-medium text-primary"
-        ref={headingRef}
-        tabIndex={-1}
-      >
-        Review This Plan
-      </h3>
-      <p className="mt-1 text-[11px] leading-4 text-secondary">
-        The agent described {view.stepCount} ordered steps before changing
-        anything. Approving re-times review for these steps only; it grants no
-        new authority, and every change still takes its own checkpoint and an
-        exact review — now or at the milestone.
-      </p>
+      <div className="flex items-start gap-2">
+        <ListChecks
+          aria-hidden="true"
+          className="mt-1 h-4 w-4 shrink-0 text-accent-hover"
+        />
+        <div className="min-w-0 flex-1">
+          <h3
+            className="text-[13px] font-medium text-primary"
+            ref={headingRef}
+            tabIndex={-1}
+          >
+            Review This Plan
+          </h3>
+          <p className="mt-1 text-[12px] leading-4 text-secondary">
+            The agent described {view.stepCount} ordered steps before changing
+            anything. Approving re-times review for these steps only; it grants
+            no new authority, and every change still takes its own checkpoint
+            and an exact review — now or at the milestone.
+          </p>
+        </div>
+      </div>
       <ol
-        className="mt-2 grid gap-1"
+        className="mt-3 grid gap-1"
         data-agent-plan-step-count={String(view.stepCount)}
       >
         {view.steps.map((step) => (
           <li
-            className="rounded border border-border bg-panel px-2 py-1.5 text-[11px] leading-4 text-secondary"
+            className="rounded border border-border bg-panel px-2 py-2 text-[12px] leading-4 text-secondary"
             data-agent-plan-step-class={step.operationClass ?? "none"}
             data-agent-plan-step-mutates={step.mutates ? "true" : "false"}
             data-agent-plan-step-tool={step.tool}
@@ -73,13 +94,13 @@ export function PlanReviewCard({
             <span className="block font-medium text-primary">
               {String(step.index + 1)}. {step.toolLabel}{step.operationLabel ? ` · ${step.operationLabel}` : ""}
             </span>
-            <span className="mt-0.5 block text-[10px] opacity-85">
+            <span className="mt-1 block text-[11px] leading-4 text-muted">
               {step.targetLabel} · {step.effectLabel}
             </span>
           </li>
         ))}
       </ol>
-      <p className="mt-2 text-[11px] leading-4 text-secondary">
+      <p className="mt-3 text-[12px] leading-4 text-secondary">
         {view.mutationStepCount === 0
           ? "None of these steps changes the document."
           : view.mutationStepCount === 1
@@ -89,7 +110,7 @@ export function PlanReviewCard({
         If the agent departs from this order, the plan is dropped and every
         remaining change is reviewed one at a time.
       </p>
-      <label className="mt-2 flex min-h-11 items-center gap-2 rounded border border-border bg-panel p-2 text-[11px] leading-4 text-primary">
+      <label className="mt-3 flex min-h-11 cursor-pointer items-center gap-2 rounded border border-border bg-panel p-2 text-[12px] leading-4 text-primary hover:bg-hover">
         <input
           checked={sharePreviews}
           className="focus-ring h-4 w-4 shrink-0 accent-accent"
@@ -101,14 +122,14 @@ export function PlanReviewCard({
       </label>
       <div className="mt-3 flex flex-wrap gap-2">
         <button
-          className="focus-ring min-h-11 rounded bg-accent px-3 text-[12px] font-medium text-white hover:bg-accent-hover"
+          className="focus-ring min-h-11 rounded bg-accent px-3 text-[13px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-accent-hover motion-reduce:transition-none"
           onClick={onApprove}
           type="button"
         >
           Approve Plan
         </button>
         <button
-          className="focus-ring min-h-11 rounded border border-border bg-panel-raised px-3 text-[12px] text-primary hover:bg-hover"
+          className="focus-ring min-h-11 rounded border border-border bg-panel-raised px-3 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-hover motion-reduce:transition-none"
           onClick={onDecline}
           type="button"
         >
@@ -144,27 +165,32 @@ export function PlanModeToggle({
   readonly onChange: (next: boolean) => void;
 }) {
   return (
-    <div className="mt-1 rounded border border-border bg-panel px-2 py-1.5">
-      <label className="flex items-start gap-2 text-[11px] leading-4 text-primary">
-        <input
-          checked={armed}
-          className="focus-ring mt-0.5 h-4 w-4 shrink-0 accent-accent"
-          data-testid="agent-run-plan-mode-toggle"
-          disabled={disabled}
-          onChange={(event) => {
-            if (disabled) return;
-            onChange(event.currentTarget.checked);
-          }}
-          type="checkbox"
-        />
-        <span className="min-w-0">
-          <span className="block font-medium">Plan Mode</span>
-          <span className="mt-0.5 block text-[10px] text-muted">
-            {disabledReason ??
-              "Let the agent describe two to eight ordered, operation-named steps first, and approve them once. Approving re-times review for exactly those steps in reversible classes (reads, selections, masks, text, non-destructive effects, layer properties); everything else still pauses, and any departure tears the plan down"}
-          </span>
+    /*
+      One control idiom per row. This is the same selectable-card shape the run
+      source uses, so arming Plan Mode and choosing a source read as two
+      settings on one surface rather than two unrelated widgets. The explanation
+      is long, and IMP30 forbids truncating it — it wraps at body size instead
+      of being shrunk to 10px to fit.
+    */
+    <label className="mt-2 flex min-h-11 cursor-pointer items-start gap-2 rounded border border-border bg-panel p-2 text-[12px] leading-4 text-primary transition-colors duration-150 ease-pro hover:bg-hover has-[:checked]:border-accent-muted has-[:checked]:bg-active has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-55 has-[:disabled]:hover:bg-panel motion-reduce:transition-none">
+      <input
+        checked={armed}
+        className="focus-ring mt-1 h-4 w-4 shrink-0 accent-accent"
+        data-testid="agent-run-plan-mode-toggle"
+        disabled={disabled}
+        onChange={(event) => {
+          if (disabled) return;
+          onChange(event.currentTarget.checked);
+        }}
+        type="checkbox"
+      />
+      <span className="min-w-0">
+        <span className="block text-[13px] font-medium">Plan Mode</span>
+        <span className="mt-1 block text-[12px] leading-4 text-secondary">
+          {disabledReason ??
+            "Let the agent describe two to eight ordered, operation-named steps first, and approve them once. Approving re-times review for exactly those steps in reversible classes (reads, selections, masks, text, non-destructive effects, layer properties); everything else still pauses, and any departure tears the plan down"}
         </span>
-      </label>
-    </div>
+      </span>
+    </label>
   );
 }
