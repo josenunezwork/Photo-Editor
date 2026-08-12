@@ -420,6 +420,13 @@ with a real accessible name.
 
 ## 4. P3 — robustness
 
+> **Before you verify any keyboard finding in this section, read this.** A synthetic
+> `KeyboardEvent` dispatched at `document`, `window`, or a focused field does **not** drive this
+> app's editor keymap — IMP30 lane A measured this, and the active tool did not move in the broken
+> case *or* in the control. So "dispatch a letter and see what happens" passes no matter how broken
+> the wiring is, and any test built on it proves nothing. Verify keyboard scoping structurally
+> (assert DOM ancestry, assert the attribute) or with real input in a browser.
+
 ### F16 — Focus handoff keyed to the text of an `aria-label`
 
 `src/ui/automation/LocalRegionSuggestionPanel.tsx:243`:
@@ -479,6 +486,32 @@ typing in a field", which is now not the whole truth.
 **Fix (lane G will take this if the goal chord is confirmed as intended).** Add the goal-field
 submit as a `text-entry`-scoped row in `AGENT_RUN_KEY_BINDINGS_V1` so the sheet documents it, or
 adjust the sheet's boundary sentence. Do not remove the binding — it is a genuinely useful gesture.
+
+### F21 — The automation keymap boundary is DOM ancestry, so a portal silently leaves it
+
+Not a finding against any component in scope — a rule that the whole surface has to keep, recorded
+here because it is invisible to typecheck, to unit tests, and to synthetic input.
+
+`isAutomationWorkspaceTarget` (`src/lib/keymap.ts:437-441`) walks `closest()`, so the
+`data-automation-workspace-host` boundary is **DOM** ancestry, not React ancestry. Content written
+inside the workspace and then portaled into shell chrome keeps its React parent and loses its DOM
+ancestor, landing outside the boundary with the editor keymap live over it. IMP30 lane A hit exactly
+this with the ledger drawer (receipt copy/download controls and the history list, portaled into
+chrome, measured outside the host) and fixed it by putting the attribute on the drawer; they pinned
+both halves structurally in `AgentRunWorkspace.regions.test.ts` and `AgentRunRegion.test.tsx`.
+
+**Rule for anyone touching this surface:** a portaled subtree needs the boundary attribute of its
+own. Assert it in a test at the same time you write the portal, because nothing else will tell you.
+
+Adjacent, verified but deliberately *not* asserted as a live defect:
+`PanelDockResizeHandle` (`src/ui/layout/AppShell.tsx:918-1010`) is a `role="separator"`,
+`tabIndex={0}` widget owning ArrowLeft/ArrowRight/Home/End, and it carries no boundary attribute. It
+predates IMP30 and it is editor chrome rather than automation chrome, so being subject to the editor
+keymap is arguably correct. I searched for a window- or document-level arrow-key consumer that would
+actually collide with it and **found none** — every other Arrow handler in `src/ui` is element-scoped
+(`NavigatorPanel.tsx:34`, `ColorPanel.tsx:995`, `PropertiesPanel.tsx:713`). So the risk here is
+latent, not live: the day someone adds a global arrow binding, this handle double-fires. Worth a
+comment on the handle, not a fix.
 
 ---
 
