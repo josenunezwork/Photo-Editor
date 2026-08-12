@@ -505,8 +505,8 @@ to confirm which step introduced the selection you want back.
 
 This section describes a boundary, not a feature you need to use.
 
-Local **Agent Run** — available only in a local Vite `serve` build with `GIMPSHOP_LOCAL_AI=1` and
-`GIMPSHOP_AGENT_RUNS=1`, and absent from static and hosted builds — includes a closed, non-spatial
+**Agent Run** — which ships in every build, opt-*out* rather than opt-in; only the Gemini
+companion needs a local Vite `serve` — includes a closed, non-spatial
 selection vocabulary: `select-all`, `clear`, `invert`, `feather`, `grow`, `shrink`, `border`,
 `load-saved-selection`, `color-range`, and `selection-from-geometry`.
 

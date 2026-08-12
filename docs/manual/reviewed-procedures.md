@@ -49,8 +49,11 @@ Two other routes select the same tab for you:
   authority profile switches the workspace to the Reviewed Procedure tab. Its
   description reads: "Runs locally · up to 16 edits · review after every edit by
   default; separately approved checked-local spans may include up to four edits".
-- The Session Review Trust Dial's **Set Up Procedure M…** button, which appears
-  when you ask for **Review At Milestones** and no milestone schedule exists yet.
+- The Session Review Trust Dial's **Set Up Procedure M…** button, which sits
+  under **Review At Milestones** for as long as no milestone schedule is
+  available. Choosing the **Review At Milestones** radio while no schedule
+  exists does the same thing: the dial reports why milestone review is
+  unavailable and sends you to the Reviewed Procedure tab.
 
 The Reviewed Procedure workspace renders above the **Ask / Watch / Decide**
 regions, which belong to the Gemini Run tab. While you are on the Reviewed
@@ -83,8 +86,10 @@ authority boundaries those documents describe are unchanged.
 
 Every reviewed procedure surface states its own limits in the UI:
 
-- V1 and V2: "Local-only import. No data is sent to Gemini and nothing is saved
-  to Jobs."
+- V1: "Local-only import. No data is sent to Gemini and nothing is saved to
+  Jobs."
+- V2: "Local-only symbolic role binding. No data is sent to Gemini and nothing
+  is saved to Jobs."
 - V3: "Provider contacted: no. Jobs created: no. Authority and checkpoints remain
   only in this tab."
 
@@ -94,7 +99,7 @@ Every reviewed procedure surface states its own limits in the UI:
 | --- | --- | --- | --- |
 | `version` literal | `agent-procedure-v1` | `agent-procedure-v2` | `agent-procedure-v3` |
 | How a step picks a layer | `"target": "active-layer"`, resolved freshly at execution | a symbolic **role** you bind by hand | a symbolic **role** you bind by hand, plus loop variables |
-| Tools admitted | a closed 14-entry registry (status, image inspection, layer properties, adjustments, transforms, canvas resize, portable look, text layer, effects, selection, layer stack, layer mask, raster transform) | three only: `gimpshop.get_status`, `gimpshop.inspect_image`, `gimpshop.set_layer_properties` | `gimpshop.inspect_image` for reads, `gimpshop.set_layer_properties` for calls |
+| Tools admitted | a closed 14-entry registry (status, image inspection, reviewed photo-action recipes, layer properties, adjustments, layer transform, canvas resize, portable look, text layer, effects, selection, layer stack, layer mask, raster transform) | three only: `gimpshop.get_status`, `gimpshop.inspect_image`, `gimpshop.set_layer_properties` | `gimpshop.inspect_image` for reads, `gimpshop.set_layer_properties` for calls |
 | Control flow | none — a flat step list | none — a flat step list | `if` / `else`, one static `foreach` over a target set, typed postconditions |
 | Structural parser limits | 32 steps, 16 mutations | 32 steps, 16 mutations, 16 roles | 64 instructions, 64 AST nodes, 32 primitives, 32 worst-case executions, 16 mutations, 16 inspections, 16 assertions, 16 roles, 16 target sets, control depth 4, one level of `foreach` |
 | Mutations the workspace will actually admit | 4 | 4 | 4 by default; 16 only for a source that requests checked-local milestones and whose compiled calls qualify |
@@ -159,17 +164,19 @@ example `Policy: after every mutation · source <digest>`, or, for a qualifying
 milestone source, `Approval required for checked-local milestones · up to 4
 mutations per review · checked: opacity, visibility`.
 
-### 3. Acknowledge (V1 and V2)
-
-Tick **I acknowledge that mutations are local, review-gated, and undoable.** The
-preview and run controls stay disabled until you do. V3 does not use this
-checkbox; its gate is the role binding plus the exact preview.
-
-### 4. Bind roles (V2 and V3)
+### 3. Bind roles (V2 and V3)
 
 See [Role bindings](#role-bindings) below. V1 has no bindings — steps marked
 `active-layer` resolve against the currently active layer at the moment they
 execute.
+
+### 4. Acknowledge (V1 and V2)
+
+Tick **I acknowledge that mutations are local, review-gated, and undoable.** The
+preview and run controls stay disabled until you do. In V1 the checkbox sits
+directly under the audit; in V2 it does not appear at all until **Confirm Role
+Bindings** has succeeded, so binding comes first. V3 does not use this checkbox;
+its gate is the role binding plus the exact preview.
 
 ### 5. Prepare the exact local preview
 
@@ -178,10 +185,19 @@ execute.
 
 The preview is captured from the live renderer and fenced to the exact in-memory
 document object, its revision, the epoch, the procedure digest, and (V2/V3) the
-binding digest. While it captures, the status reads "Preparing an exact local
-preview. No data leaves this tab." When it succeeds: "Exact local preview ready.
-You can run until the next review." The image is captioned with its exact pixel
-size, for example `Exact local preview · 1024 × 683`.
+binding digest.
+
+- V1 reports "Preparing an exact local preview. No data leaves this tab." while
+  it captures, then "Exact local preview ready. You can run until the next
+  review." Its image carries a caption with the exact pixel size, for example
+  `Exact local preview · 1024 × 683`.
+- V2 reports the same "Exact local preview ready…" line on success. Its image
+  has no caption.
+- V3 reports "Capturing and validating the exact local preview…", then "Exact
+  local preview reviewed. Run can commit at most one native mutation." Its
+  caption names the stage instead of the size — `Reviewed revision 42`, `Exact
+  local result at revision 42`, `Exact local recovery result at revision 42`, or
+  `Final local result`.
 
 If you change the document after preparing a preview, the preview is invalidated
 and you must prepare it again.
@@ -275,7 +291,8 @@ The values behind these entries are opaque tokens (`candidate-1`, `candidate-2`,
 to a receipt, or to any export.
 
 A running status line tells you where you are: "*N* of *M* roles bound. Confirm
-Role Bindings." When something is wrong it names the problem instead:
+Role Bindings." When something is wrong, the same "*N* of *M* roles bound."
+prefix is followed by the problem instead of the invitation:
 
 - "Choose a layer for every role before confirming."
 - "Each role must use a different layer before confirming."
@@ -403,7 +420,7 @@ A V3 document has exactly six top-level fields: `version`, `title`, `policy`,
   stored under.
 - **`call`** — a mutation. `tool` is `gimpshop.set_layer_properties`; `target` is
   `{ "kind": "role", "role": "<key>" }` or, inside a `foreach`, `{ "kind":
-  "variable", "variable": "<loop variable>" }`. An optional `postcondition`
+  "loop-target", "variable": "<loop variable>" }`. An optional `postcondition`
   re-inspects and asserts a numeric condition, with `onFailure: "stop-for-review"`.
 - **`if`** — a branch with `when`, `then`, and `else`.
 - **`foreach`** — one static loop over a declared target set: `targetSet` names
@@ -411,6 +428,8 @@ A V3 document has exactly six top-level fields: `version`, `title`, `policy`,
   one level of nesting is allowed, and the compiler statically expands the whole
   permitted target set before anything runs.
 
+A `when` or `assert` is either a single comparison or a compound
+`{ "op": "all" | "any", "conditions": [ … ] }` over at most eight comparisons.
 Comparisons use `op` values `lt`, `lte`, `eq`, `gte`, `gt`. The left side is
 usually an `inspection-value` naming a variable, a metric, and one of that
 metric's fields — `contrast` has `p01ToP99`, `luminance-percentiles` has `p01`,
@@ -419,10 +438,15 @@ metric's fields — `contrast` has `p01ToP99`, `luminance-percentiles` has `p01`
 `adjacentRgbDelta`, and `alpha-coverage` has `meanOpacity` and `nonTransparent`.
 The right side is typically `{ "kind": "basis-points", "value": N }`.
 
-The audit renders the compiled program back to you in plain language — for
-example `decide · conditional · then 1, else 0 instructions` and `apply · foreach
-“subjects” · 3 expanded iterations: subject-a, subject-b, subject-c` — so what you
-approve is the expansion, not the source's intent.
+The compiler expands the whole program before anything runs, and it is the
+expansion — not the source's intent — that the workspace admits and bounds. What
+the live V3 surface *shows* you of it is deliberately small: the policy and
+source-digest line described in [Read the audit](#2-read-the-audit), and, once a
+step commits, a receipt line per operation. The V3 workspace does not print the
+compiled instruction list. (A fuller static projection, with headings such as
+*Expanded Instructions and Branches* and *Compiled Primitives and Canonical
+Args*, exists in the source as a legacy component but is not mounted by any
+current code path — do not expect to see it.)
 
 ## How do I record a procedure from a run?
 
@@ -479,9 +503,12 @@ Procedure tab. It stores **V3 sources only**, in local IndexedDB. Its standing
 description: "Versioned local V3 sources with bounded scalar parameters. No
 cloud, Jobs, provider, binding, preview, or execution authority is saved."
 
-The panel appears on the import screen (and after a V3 admission). With a V2
-procedure admitted, only the loader is offered — you cannot save a V2 procedure
-as a skill.
+The panel is present in every state of the tab — the import screen and all three
+admitted formats. Only the **save** half depends on the format: with a V3
+procedure admitted you get the slug field and **Save New Version**; on the import
+screen or with a V1 or V2 procedure admitted you get only the loader, above the
+line "Load a saved procedure to begin a fresh review, or import and admit a V3
+procedure before saving a new skill."
 
 **To save a skill**, admit a V3 procedure, type a slug into **Save reviewed
 procedure as skill** (lowercase letters, digits, and hyphens — the placeholder is
@@ -528,8 +555,12 @@ uncertain, reverted, or unaccepted runs record nothing.
 ### Loading a skill from Full Project Request
 
 **Full Project Request** can rank your saved local skills against a typed goal.
-After you select one yourself and review its suggested scalar assignments, the
-button **Load for Fresh Reviewed Procedure** issues a one-use, opaque, in-page
+You choose exactly one yourself, then set its bounded scalar assignments by hand.
+(**Ask Local Companion for Parameter Suggestions** — the only thing that
+*suggests* values for you — is a development-build-only control. A hosted or
+static build says so in its place: "Offline/static build: local scalar editing
+and fresh review are available; Local Companion suggestions are not included.")
+Then the button **Load for Fresh Reviewed Procedure** issues a one-use, opaque, in-page
 handoff to the Reviewed Procedure tab. Only an opaque locator crosses that
 boundary — no procedure source, review state, role binding, preview, lease, or
 authority. The receiving tab reloads the stored row, rechecks its digest, and
@@ -692,10 +723,14 @@ nonce, provider result, or pixel data. V3 receipts render as `mutation: show
 
 ## Keyboard
 
-The Agent Run surface has its own keymap, listed under the **Keyboard Shortcuts**
-button and openable with `Alt+K` from anywhere on the surface. Those bindings act
-on Agent Run's own controls (approve a proposal, request a revision, focus the
-feedback field, prepare the Agent Run preview, stop the run). **There are no
+The Agent Run surface has its own keymap. Press `Alt+K` anywhere on the surface
+to open the *Agent Run Keyboard Shortcuts* sheet; there is no separate button to
+click, because the **Keyboard Shortcuts** button lives inside that sheet and is
+mounted only while it is open. The bindings act on Agent Run's own controls:
+`Cmd/Ctrl+Enter` approve the proposal under review, `Alt+R` start over instead of
+approving, `Alt+F` move focus to the reject-with-feedback field, `Alt+P` prepare
+or refresh the exact local preview, `Alt+S` stop the active run, and `Esc`
+discard an open strength-variant sheet. **There are no
 dedicated shortcuts for the Reviewed Procedure controls** — use `Tab` and
 `Enter`. Every procedure control is a real button, checkbox, or select with a
 44-pixel minimum target, and the status lines are live regions that announce

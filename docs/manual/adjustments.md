@@ -43,8 +43,10 @@ Only a handful of actions turn live nodes into flat pixels, and each of them tel
 - **Image > Flatten Image** — same pattern: *"This captures the current composite from N visible
   layers, including … live effect …, as pixels."*
 - **Layer > Stamp Visible** — writes the current composite into a new raster layer.
-- **Export / Save As** to PNG, JPEG, WebP, PSD, or OpenRaster — these write rendered pixels. The
-  nodes remain in the open document.
+- **Export** — **Quick Export PNG**, **Export for Web…** (PNG, JPEG, WebP, AVIF where the browser
+  supports it, TIFF, BMP, PDF), and **File > Layered Interchange** (PSD, OpenRaster) all write
+  rendered pixels. The nodes remain in the open document. **Save Project As…** is *not* an export: it
+  writes a `.gimpshop` project and keeps the nodes editable.
 
 Both Merge Down and Flatten Image end their confirmation with *"This can be undone from History."*
 
@@ -54,8 +56,8 @@ The `.gimpshop` native project format is the only save path that keeps the nodes
 ### Not everything in the Image menu is a node
 
 The **Image** menu mixes two different kinds of command. The four **Auto** commands at the top and the
-Tone/Color operations at the bottom append editable nodes. Everything between them —
-**Adaptive Equalize (CLAHE)**, **Dehaze**, **Surface Blur**, **Pixel Sort**, **Quantize Colors**,
+Tone/Color operations at the bottom append editable nodes. A block of destructive filters between
+them — **Adaptive Equalize (CLAHE)**, **Dehaze**, **Surface Blur**, **Pixel Sort**, **Quantize Colors**,
 **Dither (Floyd–Steinberg)**, **Superpixel Mosaic**, **Low Poly**, **Ink Sketch (XDoG)**,
 **Denoise (Non-Local Means)**, **Retinex (MSRCR)**, **Edge-Preserving Smooth (Anisotropic)**,
 **Stipple (Weighted Voronoi)**, **Painterly (Anisotropic Kuwahara)**, **CMYK Halftone**,
@@ -86,8 +88,9 @@ Selecting a row opens the **node editor** card below the stack, which holds the 
 Adjustment/filter opacity control, and every parameter control for that operation.
 
 Under the stack the Inspector also offers collapsible **Position & transform**, **Histogram**, and
-(for raster layers) **Layer Styles** and **Source file** sections. Layer Styles are a separate stack
-with their own presets; they are not adjustment nodes.
+(for raster layers) **Layer Styles** sections; a raster layer's **Source file** disclosure sits above
+the Adjustments & Filters card, not below it. Layer Styles are a separate stack with their own
+presets; they are not adjustment nodes.
 
 ---
 
@@ -157,7 +160,7 @@ Keyboard flow inside the popover:
 
 | Key | Action |
 | --- | --- |
-| Type | Filters by label, category, description, and hidden keywords. |
+| Type | Filters by label, category, description, parameter labels, and hidden keywords. |
 | `ArrowDown` / `ArrowUp` | Move the active operation across all visible categories. |
 | `Enter` | Add the active operation to the current layer. |
 | `Shift+Enter` | Add the active operation as a new adjustment layer. |
@@ -599,9 +602,9 @@ knowledge of them, so they cannot appear in an export.
 Each operation is classified by how far it reaches, and the incremental-compositing planner uses that
 to avoid full recomposites (`src/engine/ops/opSpatialClass.ts`, ADR 0016):
 
-- **Pointwise** — reads only its own texel. Every tone and colour operation, plus position-dependent
-  but texel-local ones: Vignette, Halftone, Film Grain, Dither, Lens Flare, Light Leak, Clouds, RGB
-  Noise, HSV Noise.
+- **Pointwise** — reads only its own texel. Every tone and colour operation except **Clarity** (which
+  is spatial), plus position-dependent but texel-local ones: Vignette, Halftone, Film Grain, Dither,
+  Lens Flare, Light Leak, Clouds, RGB Noise, HSV Noise.
 - **Spatial** — a bounded neighbourhood, with the reach derived from the node's own parameters:
   Gaussian Blur, Box Blur, Motion Blur, Unsharp Mask, Sharpen, High Pass, Clarity, Glow, Tilt-Shift,
   Emboss, Edge Detect, Comic, Sketch, Oil Paint, Spread, Pixelize, Ripple, Waves, Chromatic
@@ -625,7 +628,7 @@ can show banding on aggressive tone moves.
 | `.gimpshoproj` portable project | Transfers snapshot documents, which are themselves `.gimpshop` archives. Unreadable or remote-only documents can be skipped. |
 | PSD export | **Not** preserved. The export records the warning *"Non-destructive editor effects are not written as Photoshop adjustments."* |
 | OpenRaster export | **Not** preserved. Warning: *"Layer "{Name}" has N non-destructive effect(s) that OpenRaster baseline cannot preserve as editable effects."* |
-| PNG / JPEG / WebP export | Rendered pixels only. |
+| PNG / JPEG / WebP / AVIF / TIFF / BMP / PDF export | Rendered pixels only. |
 
 On PSD **import**, the reverse warning applies: *"Photoshop layer effects are not reconstructed and
 may differ from the PSD composite preview."* Full Photoshop compatibility is explicitly not promised
@@ -633,7 +636,8 @@ may differ from the PSD composite preview."* Full Photoshop compatibility is exp
 
 When loading a `.gimpshop` project, a malformed node is skipped rather than aborting the whole load —
 losing one adjustment is preferable to losing the document. A node whose `type` this build does not
-recognize is kept in the stack but cannot be soloed and has no parameter editor.
+recognize is kept in the stack rather than dropped, and Solo refuses it with *"This loaded effect is
+not supported by the current editor and cannot be soloed"*.
 
 ---
 
@@ -641,11 +645,14 @@ recognize is kept in the stack but cannot be soloed and has no parameter editor.
 
 Adjustment nodes are one of the few things a local Agent Run may touch, and the boundary is narrow.
 
-- Agent Run is **local-development only**. It requires `GIMPSHOP_LOCAL_AI=1`, `GIMPSHOP_AGENT_RUNS=1`,
-  and the Vite `serve` surface. Static and hosted builds omit it entirely.
+- Agent Run itself **ships in every build**. `__AGENT_RUNS__` is opt-*out*
+  (`GIMPSHOP_AGENT_RUNS !== '0'`, `scripts/agent-run-build-flags.ts:10`), so a static or hosted build
+  gets the workspace and its keyless on-device planner. What is local-development only is the
+  **Gemini companion** — `command === 'serve' && GIMPSHOP_LOCAL_AI === '1'` — so provider-backed
+  runs need a local Vite `serve`, while the surface does not.
 - The effect vocabulary exposed to a provider is **derived from this same registry** and deliberately
-  narrowed: operations with hidden procedural seeds (RGB Noise, HSV Noise, Spread, Film Grain, Clouds,
-  Glitch) and **Curves** are excluded. The recorded rationale for Curves is that *"Curve-map params
+  narrowed: operations that spawn with a random procedural seed (RGB Noise, HSV Noise, Spread, Film
+  Grain, Clouds, Glitch) and **Curves** are excluded. The recorded rationale for Curves is that *"Curve-map params
   are not scalar, so the op is outside the agent effect vocabulary."* Levels is admitted, with every
   channel field range-checked.
 - Every agent mutation still gets a checkpoint, an exact local preview, and human review; the run's
@@ -653,9 +660,10 @@ Adjustment nodes are one of the few things a local Agent Run may touch, and the 
   authoritative statement of what Agent Run may and may not do, and for the current admitted-operation
   count.
 
-Opening **Agent Run** is its own full-height workspace with **Ask**, **Watch**, and **Decide** regions
-plus a Ledger drawer. It no longer lives in the right-dock Automation accordion, and opening it no
-longer switches the workspace to Pro.
+**Agent Run** opens as its own full-height workspace column beside the canvas, with **Ask**, **Watch**,
+and **Decide** regions stacked top to bottom plus a full-width **Ledger** drawer for history and
+receipts. The canvas stays visible. It no longer lives in the right-dock Automation accordion, and
+opening it no longer switches the workspace to Pro.
 
 ---
 

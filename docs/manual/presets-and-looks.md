@@ -35,9 +35,9 @@ preset.
 | Inspector → **Layer Styles** → the preset row | The FX preset chips, their search box, and **+ Save styles** |
 | Inspector → **Type styles** (text layers only, collapsed by default) | The Type Style chips, their search box, and **+ Save Type** |
 | **Image** menu, top four items | **Auto Levels**, **Auto Color**, **Auto Contrast**, **Auto White Balance** |
-| Tool Options bar, Text tool, leftmost control | The **Type style preset** dropdown, which sets the tool's defaults rather than a layer |
+| Tool Options bar, Text tool, first control in that group | The **Type style preset** dropdown, which sets the tool's defaults rather than a layer |
 | Command palette (`Cmd/Ctrl+K`) | Every look, FX, and Type Style preset as a runnable command, plus the four Auto commands |
-| Canvas contextual action bar | On a raster layer, **Auto Contrast** and the **Vivid** look appear as suggestions |
+| Canvas contextual action bar (**Essentials only**) | On a raster layer, **Auto Contrast** and the **Vivid** look appear as suggestions. The bar is hidden entirely in the Pro workspace, so this route does not exist there |
 
 There is no dedicated keyboard shortcut for any individual preset. `Cmd/Ctrl+K` and then the
 preset name is the fast path.
@@ -295,9 +295,9 @@ and creates one history command named `Apply Hero text style`.
 **Tool Options bar → Type style preset** (Text tool active) sets the **tool's** defaults for the
 *next* text you create, and also sets the foreground colour to the preset's colour. It does not
 touch any existing layer. The dropdown is grouped: **Current** (a single entry labelled
-`Type style`, shown when your settings match no preset), **Built-in**, and — if you have saved
-any — **Custom**. Selecting the `Type style` entry does nothing; it is the "you have edited
-these by hand" state.
+`Type style`, always listed, and selected whenever your settings match no preset), **Built-in**,
+and — if you have saved any — **Custom**. Selecting the `Type style` entry does nothing; it is the
+"you have edited these by hand" state.
 
 ### Value clamping
 
@@ -412,8 +412,10 @@ Consequences to be clear about:
 - A stored entry that no longer parses is dropped on load rather than breaking the row. For look
   presets, individual nodes whose operation type is unknown to this build are filtered out; the
   rest of the preset still loads.
-- **Reset Workspace** does not delete presets. It resets panel layout and collapses the
-  Inspector disclosures, nothing more.
+- **Reset Workspace** does not delete presets. It resets workspace preferences — panel dock
+  layout and width, the Inspector disclosures, the Automation panel, rulers, guides and guide
+  snapping, the pixel grid, the performance HUD, and the effect comparison state — but it never
+  touches the three preset keys.
 
 ---
 
@@ -444,8 +446,8 @@ history command — but there is no hover audition from the palette.
 
 This section describes what happens to presets **outside** the interactive editor. Read
 `docs/CAPABILITY_MATRIX.md` for the authoritative availability and authority boundaries; the
-Agent Run surface in particular is **local Vite `serve` only** and omitted from static and hosted
-builds.
+Agent Run surface in particular **ships in every build** — only its Gemini companion is local
+Vite `serve` only.
 
 **Recipes.** Automation recipes have `apply-look-preset`, `apply-layer-style-preset`, and
 `apply-text-style-preset` steps, each taking a `presetId`. Several built-in recipes use looks

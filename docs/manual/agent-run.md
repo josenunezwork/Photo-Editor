@@ -105,18 +105,18 @@ and every edit.") there are three stacked regions, top to bottom, plus the drawe
 | Intake | **Ask** | "Say what you want. Nothing runs and nothing is shared until you approve it." |
 | Stream | **Watch** | "Progress, the exact preview, and the live account of each step." |
 | Decision | **Decide** | "Every edit is reviewable and reversible from here." |
-| Ledger | **Run ledger** | Receipts and history, in the collapsible drawer. |
+| Ledger | **Run ledger** | No summary line — the drawer is named "Run ledger" for assistive technology and holds receipts and history. |
 
 Every region renders whether or not it currently has contents, so the column does not change shape
 under you mid-run.
 
-Above the regions sit two things that belong to the whole surface:
+Above the regions sit three things that belong to the whole surface:
 
 - **Explore Local Planner** (or, when a companion is enabled, **Explore *N* Capabilities**) — opens
   the capability browser, a searchable catalog of what Agent Run can propose, what needs a step from
   you, and what is manual only. Selecting an entry drafts a goal; it never runs anything.
 - **Agent Operation Policy** — opens the policy editor. Its summary line reads "*N* of *M*
-  tightened", or "Unreadable · reviewing everything".
+  tightened", or "No classes tightened" when none are, or "Unreadable · reviewing everything".
 - A status pill: **On-device** in the shipped build, or **Gemini Ready** / **Checking…** /
   **Gemini Offline** where a companion is configured.
 
@@ -127,6 +127,12 @@ describes the first tab. **Reviewed Procedure** is a separate workflow for human
 `agent-procedure-v1` / `v2` JSON, and the two are mutually exclusive — whichever holds the shared
 execution lease disables the other, with the explanation "The other automation mode is unavailable
 while the current action holds the shared execution lease."
+
+Picking a tab also picks an authority profile, and does it for you: **Gemini Run** selects
+**Interactive S**, **Reviewed Procedure** selects **Procedure M**, and the Reviewed Procedure
+workspace appears only under Procedure M. That switch is a profile change like any other, so it
+revokes any exact preview and consent you had ("You changed the profile, so the earlier preview and
+consent no longer apply."), and it is refused outright while a run or a procedure holds the lease.
 
 ---
 
@@ -139,8 +145,11 @@ capped at **2,000 characters**; a live counter appears beside the label as soon 
 anything. At the cap you get: "This goal has reached the 2000-character limit. Nothing you typed was
 changed; shorten the goal to add more."
 
-`Cmd+Enter` (`Ctrl+Enter`) **inside the goal field** fires the workspace's current primary action —
-the same action the button below performs, and disabled under exactly the same conditions.
+`Cmd+Enter` (`Ctrl+Enter`) **inside the goal field** submits the run — the same action the Watch
+primary button performs (**Ask Local Planner For A Proposal** / **Review & Continue**), gated by
+exactly the same condition. It is *not* a shortcut for **Prepare Exact Preview**: before a preview
+and consent exist there is nothing to submit and the chord does nothing. The one exception is
+renderer recovery, where it prepares the recovery preview instead.
 
 Editing the goal is a teardown gesture: it revokes any exact preview you had prepared and any
 consent you had given. That is deliberate — consent is attached to the exact text and the exact
@@ -335,9 +344,10 @@ Opened from the header button. This is a **tighten-only** policy stored in this 
 > review; it never grants anything.
 
 Per class you may choose **Allow** ("No policy opinion — this class is reviewed exactly as it would
-be with no policy"), **Always Ask** ("Always review this class before it runs, even when a session
-grant would defer it"), or **Block** ("Refuse this class before a review card is ever created"). The
-policy can be copied out of and pasted into the editor to move it to another browser.
+be with no policy"), **Ask** ("Always review this class before it runs, even when a session grant
+would defer it"), or **Block** ("Refuse this class before a review card is ever created"). **Copy
+Policy** and **Review Pasted Policy** move it to another browser; **Reset to Catalog Defaults**
+removes the stored document entirely.
 
 Your policy always wins over a session grant. If it blocks a class, the operation is refused before
 you are ever asked: "Your Agent Operation Policy blocks this kind of operation, so it was refused
@@ -401,9 +411,10 @@ required after every edit."
 > imagery.
 
 with a matching checkbox and a note that later turns in the consented segment may send the goal,
-observations, and sanitized receipts; that typed mid-run feedback also leaves the device and
-consumes a turn; and that "Stop can discard a late result and prevent new local actions, but it
-cannot retract content already sent to Google."
+observations, and sanitized receipts, and that typed mid-run feedback also leaves the device and
+consumes a turn. The limit on Stop is stated in **Google Gemini Transfer Details** rather than here:
+"Stop can discard a late result and prevent new local actions, but it cannot retract content already
+sent to Google."
 
 Both variants end with the same limit: **"This does not grant edit, region, treatment, or UI
 authority."** Consent is permission to *proceed with the segment*, not permission to change the
@@ -658,7 +669,8 @@ and your stored history.
   follows: "Provider requests *n* · last *n* ms · max *n* ms".
 - **What happened, in order** (open by default, with its receipt count) — the operator-facing
   timeline, each row headed **Preview Ready**, **Applied — Review Result**, **Review Required**,
-  **Local Check Complete**, **Skipped**, **Stopped Safely**, **Needs Attention**, or **Run Update**.
+  **Local Check Complete**, **Local Review Opened**, **Skipped**, **Stopped Safely**, **Needs
+  Attention**, or **Run Update**.
 - If any attempt was reverted, a **Repaired run** notice: "Repair: *n* reverted attempts, *m* edit
   allowances returned. Each was proven undone and left nothing to review." plus "Every attempt,
   including each reverted one, is still recorded in this run's step journal."
@@ -698,7 +710,8 @@ the device requests reduced motion, and the viewer says so.
 
 **Opening one run.** Selecting a row shows the goal you typed, an outcome card, **Stored run
 measures** (Turns, Proven edits, Mutation authority, Visual observations, Elapsed, Provider
-requests, each against its allowance), the stored step journal, and any numeric inspections. Actions:
+requests — the three budgeted ones stated against their allowance), the stored step journal, and any
+numeric inspections. Actions:
 **Copy Run Receipt**, **Download Run Receipt**, **Use as New Goal**, **Replay Stored Run**, **Delete
 Stored Run**, and **Back to Stored Runs**.
 
@@ -740,13 +753,13 @@ Points worth knowing:
   for later."
 - **⌥S** stops a *running* run only. It can never reach the button's other face, **Clear Run &
   Receipts**.
-- `Cmd+Enter` inside the goal field is a separate binding: it fires the current primary action, not
-  the approve action.
+- `Cmd+Enter` inside the goal field is a separate binding, owned by the field rather than by this
+  keymap: it submits the run, not the approve action and not **Prepare Exact Preview**.
 - A held key does not re-approve, re-stop, or re-prepare; auto-repeat is ignored.
 - The editor's own tool shortcuts are switched off inside the workspace, so typing a bare letter in
   the goal field will not change your active tool.
-- When the workspace opens, focus lands on the current primary action if there is one, otherwise on
-  the goal field — and it never takes focus away from somewhere you deliberately put it.
+- When the workspace opens — and each time you use an entry point while it is already open — focus
+  lands on the goal field, and it never takes focus away from somewhere you deliberately put it.
 
 ---
 

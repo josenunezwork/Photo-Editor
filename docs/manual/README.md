@@ -1,0 +1,173 @@
+# The GIMPshop Web manual
+
+Twenty-one task-shaped chapters covering the editor as it actually ships. Everything here
+describes a browser-only application: your files are read by the browser, your pixels are
+processed on your GPU, and nothing is uploaded unless you are on a hosted build and have
+explicitly opted one project into Cloud backup.
+
+This set is being split out of `docs/USER_GUIDE.md`. Where a chapter and the older guide
+disagree, the chapter is newer. Where a chapter and `docs/CAPABILITY_MATRIX.md` disagree about
+what is *shipped versus gated*, read [Known gaps and caveats](#known-gaps-and-caveats) first —
+the matrix has not yet been updated for ADR 0024.
+
+---
+
+## Start here
+
+A new user should read four chapters, in this order, and stop:
+
+1. **[Overview and first run](overview.md)** — what the app is, where your data lives, the two
+   workspaces, and a five-minute first session.
+2. **[The Project Hub](project-hub.md)** — the front door. Every boot lands here; the editor is
+   something you enter from it.
+3. **[Documents, tabs, and file formats](documents-and-files.md)** — getting an image on screen
+   and understanding which format keeps your layers.
+4. **[Saving, exporting, and delivery](saving-and-export.md)** — getting work back out again.
+
+Then read whichever of **[Layers, groups, and masks](layers.md)**,
+**[Selections and masks](selections.md)**, or **[Non-destructive adjustments](adjustments.md)**
+matches what you are actually trying to do. Keep
+**[Shortcuts and the command palette](shortcuts-and-command-palette.md)** open in a second tab —
+`Cmd/Ctrl+K` finds any command in the app, so it is the fastest way out of "where is that?".
+
+---
+
+## The chapters
+
+### Getting oriented
+
+| Chapter | What it covers | Who it is for |
+| --- | --- | --- |
+| [overview.md](overview.md) | What the app is and is not, the local-only data story, the Project Hub, Essentials vs Pro, a region-by-region tour of the window, and the failure states you might hit on day one | Everyone, first |
+| [project-hub.md](project-hub.md) | Recents, the project library, culling with star ratings and pick/reject flags, per-document version history, notes, search, portable `.gimpshoproj` archives, and Cloud backup | Anyone with more than a handful of files |
+| [shortcuts-and-command-palette.md](shortcuts-and-command-palette.md) | The command palette in both workspaces, search and pinning, the complete published keyboard map, and where shortcuts deliberately stop working | Keyboard-first users; anyone hunting a command |
+
+### Editing
+
+| Chapter | What it covers | Who it is for |
+| --- | --- | --- |
+| [documents-and-files.md](documents-and-files.md) | Creating and opening documents, the 8-tab limit and document isolation, and every readable/writable format — `.gimpshop`, `.ora`, `.psd`, flat images, `.gimpshoproj` | Anyone asking "will this file open?" or "which format keeps my layers?" |
+| [canvas-and-view.md](canvas-and-view.md) | Zoom, pan, fit and frame, the Navigator, rulers, guides and snapping, the pixel grid, before/after comparison, annotations, and view persistence | Everyone; read it early, it removes a lot of friction |
+| [layers.md](layers.md) | The five layer types, groups and pass-through, clipping masks, opacity and blend modes, layer masks, layer styles, merging and stamping, and stack search/filtering | Anyone doing composite work |
+| [selections.md](selections.md) | What a selection actually is, all four selection tools, selection algebra, feather/grow/shrink/border, Color Range, Quick Mask, and saved selections | Anyone masking or retouching |
+| [transform-and-crop.md](transform-and-crop.md) | Move, Free Transform (scale/rotate/skew/perspective), numeric geometry, fit/fill/crop, the Crop tool, Canvas Size, Image Size, Content-Aware Scale, and flips | Anyone changing geometry |
+| [painting.md](painting.md) | Every pointer-driven pixel tool — Brush, Pencil, Eraser, Bucket, Gradient, Clone, Healing, Smudge, Blur/Sharpen, Dodge/Burn, Sponge, Liquify — plus tool options, brush tips, and symmetry | Retouchers and illustrators |
+| [text-and-vector.md](text-and-vector.md) | Editable type, the font browser and installed-font loading, Type Styles, positioning and fitting, text-to-selection, the Pen and Shape tools, and rasterizing | Anyone setting type or drawing shapes |
+
+### Looks and colour
+
+| Chapter | What it covers | Who it is for |
+| --- | --- | --- |
+| [adjustments.md](adjustments.md) | The non-destructive per-layer effect stack, effects vs adjustment layers, the full 60-operation catalog with parameters, Curves and Levels, ordering/solo/bypass, and the auto corrections | Anyone doing tonal or colour work |
+| [filters.md](filters.md) | The same 60 effects from the Filter-menu side, plus the 25 destructive whole-layer **photo actions**, their working-resolution caps, and how to tell similar-sounding entries apart | Anyone reaching for a filter |
+| [presets-and-looks.md](presets-and-looks.md) | The 24 built-in look presets and how auditioning works, the four Auto corrections, the 11 FX presets, Type Style presets, and saving/managing your own | Anyone who wants a starting point rather than a slider |
+| [color-management.md](color-management.md) | Foreground/background colour, the Color Picker and pinned readouts, contrast checking, palettes, the document's colour settings, embedded ICC profiles, the Scopes panel, and the histogram | Colour-critical work; print and web delivery |
+
+### Output and recovery
+
+| Chapter | What it covers | Who it is for |
+| --- | --- | --- |
+| [saving-and-export.md](saving-and-export.md) | Choosing between save/export/deliver, the `.gimpshop` project format, Quick Export PNG, the Export for Web dialog (formats, metadata, the size queue, presets), and what each format preserves or loses | Everyone, before they ship anything |
+| [history-and-undo.md](history-and-undo.md) | The undo timeline, the visual scrubber, searching and filtering history, named snapshots, memory accounting and trimming, and what does and does not create a step | Anyone who has ever lost work |
+| [performance-and-privacy.md](performance-and-privacy.md) | How a frame is drawn, the Performance HUD, memory budgets and the refusals they cause, what is stored on this device, offline install as a PWA, crash recovery, and exactly what leaves your device in each build | Users on large documents; anyone with a privacy question |
+
+### Automation and agents
+
+| Chapter | What it covers | Who it is for |
+| --- | --- | --- |
+| [automation-recipes.md](automation-recipes.md) | Recipe JSON and its eleven step types, the Automation panel, parameters and variant queues, batches, project batches queued to **Jobs**, task packs, the Creative Brief Planner, run reports, and the agent bridge | Power users automating repeatable design loops |
+| [agent-run.md](agent-run.md) | The full Agent Run reference: the Ask / Watch / Decide workspace and Ledger drawer, consent and the exact preview, the trust dial and operation policy, budgets, repair, rollback, run history, and the keyboard path | Anyone using the natural-language automation surface |
+| [reviewed-procedures.md](reviewed-procedures.md) | Importing, auditing, binding, and stepping through `agent-procedure-v1/v2/v3` JSON, the V3 language, Procedure M schedules, the Skill Library, and recovery | Advanced/technical users running saved procedures |
+| [provenance-inspector.md](provenance-inspector.md) | The read-only Pixel Provenance Inspector: why one pixel is the colour it is, stage by stage, with ΔE ranking, collapsed rows, and the 64-stage cap | Debugging "why doesn't this filter look like it did anything?" |
+
+---
+
+## Known gaps and caveats
+
+Stated plainly, because a manual that hides its own holes is worse than a short one.
+
+### 1. Agent Run's availability is described inconsistently across the set
+
+Since [ADR 0024](../adr/0024-keyless-agent-run-ships.md), Agent Run's keyless on-device planner
+**ships in built apps** (hosted, installed, offline); only the optional Gemini companion stays
+local-development-only. `overview.md`, `agent-run.md`, `automation-recipes.md`,
+`performance-and-privacy.md`, `saving-and-export.md`, `shortcuts-and-command-palette.md`, and
+`reviewed-procedures.md` say this correctly.
+
+**FIXED.** Seven chapters had inherited the pre-ADR-0024 line that Agent Run is dev-server-only
+and absent from static and hosted builds — `filters.md`, `adjustments.md`, `history-and-undo.md`,
+`layers.md`, `selections.md`, `presets-and-looks.md`, `transform-and-crop.md`. All seven now state
+the shipped behaviour. (Their *authority* statements — one bounded operation at a time, review
+after every edit, four committed edits per run — were always correct and are unchanged.)
+
+The root cause was `docs/CAPABILITY_MATRIX.md`, which most chapters defer to, and it had the claim
+**backwards**. `scripts/agent-run-build-flags.ts:10` resolves `__AGENT_RUNS__` as
+`GIMPSHOP_AGENT_RUNS !== '0'` — opt-*out*, in `serve` and `build` alike — while line 12 gates only
+`__LOCAL_AI_COMPANION__` on `command === 'serve' && GIMPSHOP_LOCAL_AI === '1'`. So the *surface*
+ships everywhere with its keyless on-device planner; the *Gemini companion* is what needs a local
+dev server. The matrix has been corrected, including its "How To Read" preamble.
+
+This is the most useful thing this audit found. An authoritative capability document told users a
+shipped feature did not exist in their build, and it propagated into a third of the manual set
+precisely *because* the writers were doing the right thing and deferring to it.
+
+No chapter describes the *old layout*. The right-dock Automation accordion and the forced switch
+to Pro are gone from the app and gone from the manual; every chapter that mentions the layout
+describes the dedicated full-height workspace correctly.
+
+### 2. Two smaller factual conflicts — both FIXED
+
+- **Where the segmentation model lives.** `overview.md` placed the ~54 MB LiteRT model "behind the
+  Automation panel"; it is behind **Local Region Treatment**. Confirmed: `AutomationPanel.tsx` has
+  zero references to `LocalSegmentation`, while `LocalRegionCleanupWorkspace.tsx:105` imports the
+  mask panel. `overview.md` corrected.
+- **The Agent Run menu path.** Two chapters said **Window ▸ Agent Run…**. `MenuBar.tsx:3333` puts
+  `agentRunItem()` inside the `Panels` submenu, so **Window ▸ Panels ▸ Agent Run…** is right. Both
+  corrected.
+
+### 3. Surfaces with no chapter at all
+
+- **The AI & Automation workspace**, other than its reusable-recipe lane. **AI Treatment**,
+  **Full Project Request**, **Mark Regions Locally** (Local Region Treatment, including the
+  local segmentation candidates and the Content-Aware Fill / Opaque Cover / Regional Blur
+  choice), **Adaptive Batch Treatment**, and **Project Intent** are named in passing and
+  deferred by `automation-recipes.md`, but nothing documents them. This is the single largest
+  gap; it is also the area with the most safety-relevant boundaries, including the explicit
+  warning that Regional Blur is cosmetic and **not** secure redaction. Until a chapter exists,
+  `docs/CAPABILITY_MATRIX.md` is the only description.
+- **Hosted-build access.** Signing in, the "Check your email" step, the free-seat pool and the
+  **Free capacity reached** / Pro checkout screen, **Workspace access needs attention**, the
+  account button, deleting an account, and signing out with **Erase local workspace and sign
+  out**. `performance-and-privacy.md` says what those network calls carry and `project-hub.md`
+  covers Cloud backup, but no chapter walks a hosted user through the flow.
+- **The Preferences dialog** as a surface. `overview.md` mentions its *Workspace experience* and
+  *Appearance* sections in passing; its *Workspace* (rulers, pixel grid, show panels) and
+  *Colors* (foreground/background) sections are undocumented.
+- **The Essentials contextual action bar.** Named twice in `overview.md` and given one row in
+  `presets-and-looks.md`, but never explained on its own terms.
+- **The Editor Handoff Pack** (`Shift+Cmd/Ctrl+H`, and the Pro top-bar handoff button). It
+  appears in the shortcut table and the window tour; what it produces is never described.
+- **The notification centre** (the bell above the zoom bar). Only its **Export diagnostics**
+  action is documented, in `performance-and-privacy.md`.
+- **Accessibility as a topic.** Skip-to-canvas, keyboard-operable resize handles, live regions,
+  reduced-motion behaviour, and the contrast readout are each mentioned where they arise, but
+  there is no consolidated chapter for someone using assistive technology.
+
+### 4. Deliberate overlaps
+
+`documents-and-files.md` and `saving-and-export.md` both cover export; the first is
+format-oriented ("what is inside a TIFF?"), the second delivery-oriented ("how do I ship this?").
+`adjustments.md` and `filters.md` both cover the 60-operation catalog from different menus.
+`agent-run.md` and `reviewed-procedures.md` both describe the same workspace, one tab each.
+These are intentional, and their numbers agree.
+
+---
+
+## Related documents
+
+- `docs/USER_GUIDE.md` — the older full walkthrough this set is being split out of.
+- `docs/CAPABILITY_MATRIX.md` — the project-wide shipped / gated / not-promised boundary. Still
+  authoritative on *authority*; see caveat 1 above on *availability*.
+- `docs/AUTOMATION.md` — the automation and LLM tooling reference.
+- `docs/ARCHITECTURE.md` — the contributor map of model, state, rendering, UI, and file IO.
+- `docs/adr/` — the decision records the chapters cite by number.

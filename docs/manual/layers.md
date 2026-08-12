@@ -593,8 +593,8 @@ Two related tools help when a stack does not look the way you expect:
 Canvas annotations (**View ▸ Add Annotation**) are review pins anchored to document coordinates.
 They are not layers, do not appear in the stack, and are never image content: they do not appear in
 exports, copied composites, flattened images, snapshots, or history thumbnails. They are likewise
-absent from Agent Run previews — Agent Run itself is a local-development-only surface, not part of a
-shipped build; see `docs/CAPABILITY_MATRIX.md`. Annotations do save in native `.gimpshop` projects.
+absent from Agent Run previews. (Agent Run itself ships in every build; only the Gemini companion
+is local-development only. See `docs/CAPABILITY_MATRIX.md`.) Annotations do save in native `.gimpshop` projects.
 
 ## What can go wrong
 

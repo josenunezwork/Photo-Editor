@@ -335,7 +335,7 @@ Tool hint: *"Click to fill a similar region; threshold and sampling live in the 
 - **Opac** — *Fill opacity controls transparency for bucket fills and gradients.*
 
 The guide pill summarizes the recipe, for example
-`Fill contiguous 4-way · Composite ≤ 15 · Layer sample · Smooth edge`.
+`Fill Contiguous 4-way · Composite <= 15 · Layer · Smooth`.
 
 **Interaction with selections.** The matched region is multiplied by the current selection, so a
 bucket click can never paint outside the selection.
@@ -617,7 +617,9 @@ onto the canvas without committing anything**, and moving away restores the curr
 the row is what actually jumps there.
 
 A gesture that changed no pixels is not recorded at all — an eraser pass over transparent pixels, a
-bucket click that matched nothing, or a stroke released without moving all leave History untouched.
+bucket click that matched nothing, or any gesture run with **Opac** at 0 all leave History untouched.
+A click without dragging is *not* one of these: pointer-down stamps a full dab, so a single click
+commits an ordinary stroke step.
 
 **Pixel provenance.** **View ▸ Inspect Pixel Provenance…** then a click on the canvas explains every
 stage that produced that one pixel, per layer, with each stage's color value and its perceptual

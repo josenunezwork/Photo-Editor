@@ -466,8 +466,8 @@ These are stated so you do not go looking:
   the quad and translating the offset describe the same result. Whole-layer **Flip Horizontal** and
   **Flip Vertical** are a separate, narrower checked-local action. Crop and destructive raster
   rotation are outside Agent Run entirely, and lossy Image Size resampling stays a human decision.
-  Agent Run itself is local-development only — it requires Vite `serve`, and static and hosted builds
-  omit it.
+  Agent Run ships in every build (opt-*out*: `GIMPSHOP_AGENT_RUNS !== '0'`); only the Gemini companion needs a local Vite `serve`,
+  so a static or hosted build has the workspace and its keyless on-device planner.
 
 ---
 
