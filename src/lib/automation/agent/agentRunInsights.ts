@@ -207,6 +207,10 @@ const JOURNAL_SUMMARY_CODES = new Set<string>([
   'validated',
   'review-required',
   'no-safe-action',
+  // ADR 0026. Omitting this pushed every repaired run into `excludedEntries`,
+  // which the panel reports as "could not be read" — a false statement about a
+  // run that reads fine and is merely newer than this parser was.
+  'repair-attempt-reverted',
 ]);
 
 /**
@@ -533,6 +537,10 @@ function readEntry(value: unknown): DecodedRunV1 | null {
         'mutationAuthorityConsumed',
         'visualObservations',
       ],
+      // ADR 0026 derived counts. Optional so pre-ADR receipts still decode;
+      // omitting them pushed every repaired run into `excludedEntries`, which
+      // the panel reports to the operator as "could not be read".
+      optional: ['attemptsReverted', 'mutationAuthorityRefunded'],
     });
     if (!budget || !counts) return null;
     const maxTurns = integer(budget.maxTurns, 1, MAX_AGENT_TURNS);

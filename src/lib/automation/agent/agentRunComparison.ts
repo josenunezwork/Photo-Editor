@@ -121,6 +121,9 @@ const JOURNAL_SUMMARY_CODES: ReadonlySet<string> = new Set([
   'validated',
   'review-required',
   'no-safe-action',
+  // ADR 0026. Omitting this made every repaired run compare as
+  // `not-comparable`, silently excluding the runs with the most to compare.
+  'repair-attempt-reverted',
 ]);
 const JOURNAL_ERROR_CODES: ReadonlySet<string> = new Set([
   'invalid-observation',
@@ -689,6 +692,9 @@ function decodeRun(entry: AgentRunHistoryEntryV1): DecodeOutcome {
         'mutationAuthorityConsumed',
         'visualObservations',
       ],
+      // ADR 0026 derived counts. Optional so pre-ADR receipts still decode;
+      // omitting them made every repaired run report `not-comparable`.
+      optional: ['attemptsReverted', 'mutationAuthorityRefunded'],
     });
     if (!terminal || !counts) return failure('undecodable-entry');
     const turns = integer(counts.turns, 0, MAX_AGENT_TURNS);
