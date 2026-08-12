@@ -5,13 +5,19 @@ import {
   readDenseDataArray,
   readExactDataRecord,
 } from '../../core';
+// Deliberately NOT from '../../agent/agentRunProtocol', which re-exports all of
+// these: that hub statically imports every per-tool parser and the capability
+// catalog, and this module is reachable from the precached automation-jobs
+// graph, so the hub edge pinned ~60 kB of Agent-Run-only code into the install
+// precache. The leaf and the tool table below are the same single sources of
+// truth the hub itself reads.
 import {
   MAX_AGENT_JOURNAL_ENTRIES,
   MAX_AGENT_MUTATIONS,
   MAX_AGENT_TURNS,
   MAX_AGENT_VISUAL_OBSERVATIONS,
-  AGENT_TOOL_NAMES,
-} from '../../agent/agentRunProtocol';
+} from '../../agent/agentRunLimits';
+import { AGENT_TOOL_NAMES } from '../../agent/agentToolNames';
 import { assertDurableAutomationMetadataSafe } from './types';
 
 export const INTERACTIVE_RUN_CHECKPOINT_VERSION = 'interactive-agent-run-checkpoint-v1' as const;

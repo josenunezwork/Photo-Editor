@@ -220,8 +220,8 @@ export function FontBrowser({ disabled = false, onChange, value }: FontBrowserPr
               return (
                 <div aria-labelledby={headingId} className="mb-2 last:mb-0" key={group.id} role="group">
                   <div className="sticky top-0 z-10 flex items-center justify-between bg-panel-raised px-1 py-1" id={headingId}>
-                    <span className="text-[10px] font-semibold uppercase tracking-normal text-muted">{group.label}</span>
-                    <span className="numeric text-[10px] text-muted">{group.entries.length}</span>
+                    <span className="text-[10px] font-semibold uppercase tracking-normal text-secondary">{group.label}</span>
+                    <span className="numeric text-[10px] text-secondary">{group.entries.length}</span>
                   </div>
                   <div className="space-y-0.5">
                     {group.entries.map((entry) => {

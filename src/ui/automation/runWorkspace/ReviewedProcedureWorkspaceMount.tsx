@@ -14,7 +14,16 @@ type ReviewedProcedureWorkspaceMountProps = Readonly<{
   workspaceMode: AgentWorkspaceMode;
 }>;
 
-/** Keeps the inactive Procedure tab mounted while the Gemini workspace is active. */
+/**
+ * Keeps the inactive Procedure tab mounted while the Gemini workspace is active.
+ *
+ * This is the only mount of the reviewed-procedure surface in the app. It
+ * renders `ReviewedProcedureWorkspace`, the shared import/admission shell,
+ * which then dispatches to the V1, V2 or V3 runner by admitted version —
+ * `ReviewedProcedureWorkspaceV3.tsx` has no separate mount and is not a rival
+ * copy of the shell. The `procedure-m` gate is the authority profile whose
+ * surface is `reviewed-procedure-v3`, not a version switch.
+ */
 export function ReviewedProcedureWorkspaceMount({
   acquireExecutionLease,
   authorityProfile,

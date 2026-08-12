@@ -25,6 +25,7 @@ import { TooltipProvider } from "@/ui/primitives";
 import { agentOperationPolicyBadgeV1 } from "./AgentCapabilityBrowser";
 import {
   AGENT_OPERATION_POLICY_STATE_HINTS_V1,
+  POLICY_TRANSFER_NOTICE_ID,
   AgentOperationPolicyEditor,
 } from "./AgentOperationPolicyEditor";
 
@@ -199,6 +200,41 @@ describe("AgentOperationPolicyEditor", () => {
     expect(screen.queryByTestId("agent-operation-policy-import-confirm")).toBeNull();
     expect(screen.getByText(/Nothing was changed\./i)).toBeTruthy();
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("attaches the refusal to the field it belongs to, not merely beside it", async () => {
+    const user = userEvent.setup();
+    renderEditor(readyResolution(createDefaultAgentOperationPolicyV1()));
+    const field = screen.getByRole("textbox", { name: /Policy text/i });
+    expect(field.getAttribute("aria-invalid")).toBeNull();
+    expect(field.getAttribute("aria-errormessage")).toBeNull();
+
+    await user.click(field);
+    await user.paste("{ not json");
+    await user.click(screen.getByRole("button", { name: "Review Pasted Policy" }));
+
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(field.getAttribute("aria-errormessage")).toBe(
+      POLICY_TRANSFER_NOTICE_ID,
+    );
+    // A reference that resolves to nothing is silent, which is the defect.
+    expect(
+      document.getElementById(POLICY_TRANSFER_NOTICE_ID)?.textContent,
+    ).toMatch(/Nothing was changed\./i);
+    // The error is the error message, never a plain description as well.
+    expect(field.getAttribute("aria-describedby")).toBeNull();
+  });
+
+  it("describes — rather than invalidates — an ordinary export result", async () => {
+    const user = userEvent.setup();
+    renderEditor(readyResolution(createDefaultAgentOperationPolicyV1()));
+    await user.click(screen.getByRole("button", { name: "Copy Policy" }));
+
+    const field = screen.getByRole("textbox", { name: /Policy text/i });
+    expect(field.getAttribute("aria-invalid")).toBeNull();
+    expect(field.getAttribute("aria-describedby")).toBe(
+      POLICY_TRANSFER_NOTICE_ID,
+    );
   });
 
   // IMP18 lane F review fix — the host republishes a fresh policy identity on

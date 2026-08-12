@@ -319,28 +319,46 @@ describe("AgentRunBudgetHud motion preference", () => {
 });
 
 describe("AgentRunBudgetHud announcements", () => {
-  it("stays silent while the run has room", () => {
-    const { container } = renderHud(liveView({ turns: 1 }));
-    const live = container.querySelector("[aria-live]");
-    expect(live?.textContent).toBe("");
-  });
-
-  it("announces only once the run is critical or exhausted", () => {
-    for (const [turns, expected] of [
-      [10, ""],
-      [15, "Run budget Critical."],
-      [20, "Run budget Exhausted."],
-    ] as const) {
+  /**
+   * These three tests used to assert the HUD's own `aria-live` region, which
+   * announced `critical` and `exhausted` from `burndown.pressure`.
+   *
+   * That region is gone (audit F3): budget pressure is now announced once, by
+   * the run's narration channel, from the SAME `burndown.pressure`. Two polite
+   * regions narrating one fact is the defect, not the feature.
+   *
+   * The assertion is inverted rather than deleted, because "the HUD must not
+   * announce" is now a real requirement with a real failure mode — someone
+   * reading the old tests could reasonably reinstate the region believing an
+   * announcement was lost. It was not: narration announces a strict superset,
+   * mapping `tightening` to `elevated`, a level this region stayed silent for.
+   */
+  it("has no live region of its own, so budget pressure is announced exactly once", () => {
+    for (const turns of [1, 10, 15, 20]) {
       const { container } = renderHud(liveView({ turns }));
-      expect(container.querySelector("[aria-live]")?.textContent).toBe(expected);
+      expect(container.querySelector("[aria-live]")).toBeNull();
       cleanup();
     }
   });
 
-  it("keeps the announcement polite and off-screen", () => {
-    const { container } = renderHud(liveView({ turns: 8 }));
-    const live = container.querySelector("[aria-live]");
-    expect(live?.getAttribute("aria-live")).toBe("polite");
-    expect(live?.getAttribute("class")).toContain("sr-only");
+  it("still renders the pressure visually at every level", () => {
+    // The region's removal must not take the visible signal with it: a sighted
+    // user reads pressure here, and only the announcement moved.
+    // `ample` deliberately renders no label — the HUD names a pressure only
+    // when there is one, so silence at full budget is the design, not a gap.
+    expect(renderHud(liveView({ turns: 1 })).container.textContent).not.toContain(
+      "Ample",
+    );
+    cleanup();
+
+    for (const [turns, label] of [
+      [10, "Tightening"],
+      [15, "Critical"],
+      [20, "Exhausted"],
+    ] as const) {
+      const { container } = renderHud(liveView({ turns }));
+      expect(container.textContent).toContain(label);
+      cleanup();
+    }
   });
 });

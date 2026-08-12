@@ -3,13 +3,19 @@ import { describe, expect, it } from 'vitest';
 import type { AgentRunStage } from '@/ui/automation/runWorkspace/types';
 
 import type { AgentOutcomeVerdictV1 } from './agentOutcomeAssertion';
+import {
+  AGENT_RUN_BURNDOWN_PRESSURE_LABELS,
+  type AgentRunBurndownPressure,
+} from './agentRunBurndown';
 import type { AgentRunKeyStageV1 } from './agentRunKeymap';
 import {
   AGENT_RUN_NARRATION_COPY_V1,
   AGENT_RUN_NARRATION_VERSION,
+  agentRunNarrationBudgetPressureFromBurndownV1,
   agentRunNarrationEventV1,
   nextAgentRunNarrationV1,
   type AgentRunNarrationBudgetPressureV1,
+  type AgentRunNarrationContinuationV1,
   type AgentRunNarrationEventV1,
   type AgentRunNarrationInputV1,
   type AgentRunNarrationVerdictV1,
@@ -211,5 +217,169 @@ describe('nextAgentRunNarrationV1', () => {
     expect(nextAgentRunNarrationV1(null, snapshot)).toEqual(
       nextAgentRunNarrationV1(null, snapshot),
     );
+  });
+});
+
+describe('agentRunNarrationBudgetPressureFromBurndownV1', () => {
+  it('folds the burndown’s four levels onto narration’s three', () => {
+    expect(agentRunNarrationBudgetPressureFromBurndownV1('ample')).toBe('nominal');
+    expect(agentRunNarrationBudgetPressureFromBurndownV1('tightening')).toBe('elevated');
+    expect(agentRunNarrationBudgetPressureFromBurndownV1('critical')).toBe('critical');
+    expect(agentRunNarrationBudgetPressureFromBurndownV1('exhausted')).toBe('critical');
+  });
+
+  it('maps every level the burndown can produce, with nothing left over', () => {
+    // Enumerated from the burndown's own copy table rather than a local list,
+    // so a fifth pressure level cannot be added there and missed here.
+    const levels = Object.keys(
+      AGENT_RUN_BURNDOWN_PRESSURE_LABELS,
+    ) as readonly AgentRunBurndownPressure[];
+    expect(levels).toHaveLength(4);
+    const mapped = levels.map((pressure) =>
+      agentRunNarrationBudgetPressureFromBurndownV1(pressure),
+    );
+    expect(mapped).not.toContain(undefined);
+    expect(new Set(mapped)).toEqual(new Set(['nominal', 'elevated', 'critical']));
+  });
+
+  it('reports nominal — which narrates nothing — for a level it cannot name', () => {
+    expect(
+      agentRunNarrationBudgetPressureFromBurndownV1(
+        'incandescent' as unknown as AgentRunBurndownPressure,
+      ),
+    ).toBe('nominal');
+  });
+});
+
+describe('agentRunNarrationEventV1 — surfaces that are waiting on the operator', () => {
+  it('announces the plan consent gate, which is the run’s most important arrival', () => {
+    expect(
+      agentRunNarrationEventV1(input({ planReviewPending: true, stage: 'paused' })),
+    ).toBe('plan-review-ready');
+  });
+
+  it('announces deferred milestone review and the repair offer', () => {
+    expect(
+      agentRunNarrationEventV1(input({ milestoneReviewPending: true, stage: 'paused' })),
+    ).toBe('milestone-review-ready');
+    expect(
+      agentRunNarrationEventV1(input({ repairOfferPending: true, stage: 'paused' })),
+    ).toBe('repair-offer-ready');
+  });
+
+  it('ranks all three above a terminal stage, because two of them only arrive at one', () => {
+    for (const stage of ['finished', 'stopped'] as const) {
+      expect(agentRunNarrationEventV1(input({ planReviewPending: true, stage }))).toBe(
+        'plan-review-ready',
+      );
+      expect(
+        agentRunNarrationEventV1(input({ milestoneReviewPending: true, stage })),
+      ).toBe('milestone-review-ready');
+      expect(agentRunNarrationEventV1(input({ repairOfferPending: true, stage }))).toBe(
+        'repair-offer-ready',
+      );
+    }
+  });
+
+  it('orders the three gates plan → milestone → repair when they overlap', () => {
+    expect(
+      agentRunNarrationEventV1(
+        input({
+          milestoneReviewPending: true,
+          planReviewPending: true,
+          repairOfferPending: true,
+          stage: 'paused',
+        }),
+      ),
+    ).toBe('plan-review-ready');
+    expect(
+      agentRunNarrationEventV1(
+        input({
+          milestoneReviewPending: true,
+          repairOfferPending: true,
+          stage: 'paused',
+        }),
+      ),
+    ).toBe('milestone-review-ready');
+  });
+
+  it('outranks a pending proposal, a verdict, and critical budget pressure', () => {
+    expect(
+      agentRunNarrationEventV1(
+        input({
+          budgetPressure: 'critical',
+          planReviewPending: true,
+          proposalPending: true,
+          stage: 'requesting',
+          verdict: 'fail',
+        }),
+      ),
+    ).toBe('plan-review-ready');
+  });
+
+  it('says why a terminal run ended, which the stage event never does', () => {
+    expect(
+      agentRunNarrationEventV1(input({ continuation: 'budget-exhausted', stage: 'stopped' })),
+    ).toBe('continuation-budget-reached');
+    expect(
+      agentRunNarrationEventV1(input({ continuation: 'input-needed', stage: 'finished' })),
+    ).toBe('continuation-input-needed');
+  });
+
+  it('leaves the bare terminal stage in place when no reason is offered', () => {
+    expect(agentRunNarrationEventV1(input({ continuation: null, stage: 'stopped' }))).toBe(
+      'stage-stopped',
+    );
+    expect(agentRunNarrationEventV1(input({ stage: 'stopped' }))).toBe('stage-stopped');
+  });
+
+  it('lets a waiting gate outrank the terminal reason', () => {
+    expect(
+      agentRunNarrationEventV1(
+        input({
+          continuation: 'budget-exhausted',
+          repairOfferPending: true,
+          stage: 'stopped',
+        }),
+      ),
+    ).toBe('repair-offer-ready');
+  });
+
+  it('ignores an unrecognized continuation reason rather than guessing one', () => {
+    expect(
+      agentRunNarrationEventV1(
+        input({
+          continuation: 'vibes' as unknown as AgentRunNarrationContinuationV1,
+          stage: 'stopped',
+        }),
+      ),
+    ).toBe('stage-stopped');
+  });
+
+  it('still fails closed on an unrecognized stage even with a gate pending', () => {
+    expect(
+      agentRunNarrationEventV1(
+        input({
+          planReviewPending: true,
+          stage: 'teleported' as unknown as AgentRunKeyStageV1,
+        }),
+      ),
+    ).toBeNull();
+  });
+
+  it('treats every new flag as absent when omitted, so the shipped behaviour is unchanged', () => {
+    for (const stage of ALL_STAGES) {
+      expect(agentRunNarrationEventV1(input({ stage }))).toBe(
+        agentRunNarrationEventV1(
+          input({
+            continuation: null,
+            milestoneReviewPending: false,
+            planReviewPending: false,
+            repairOfferPending: false,
+            stage,
+          }),
+        ),
+      );
+    }
   });
 });

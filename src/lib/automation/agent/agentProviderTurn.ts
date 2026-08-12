@@ -29,6 +29,7 @@ import { AGENT_SAVED_SELECTION_MAX_SLOT_V1, AGENT_SAVED_SELECTION_MIN_SLOT_V1, A
 import { AI_TREATMENT_PORTABLE_LOOK_IDS } from '../project/aiTreatmentPlan';
 import { AGENT_PLAN_ELIGIBLE_TOOLS_V1, AGENT_PLAN_STEP_OPERATIONS_V1 } from './agentRunPlan';
 import { parseAgentExportRequestV1 } from './agentExportRequest';
+import { AGENT_RETRY_REGISTRY, retryMetadataForAgentFailure, type AgentRetryRule } from './agentRetryRegistry';
 import {
   AGENT_LAYER_STACK_ACTION_LABELS_V1,
   AGENT_LAYER_STYLE_PRESET_LABELS_V1,
@@ -160,11 +161,26 @@ export interface AgentProviderRejectionV1 {
   readonly correctionInstruction: string | null;
   readonly retryable: boolean;
 }
+/**
+ * The instruction each registry rule's declared `correctionCode` maps to. The
+ * exhaustive `Record` is the point: a rule added to `agentRetryRegistry.ts`
+ * fails this file's compilation until its correction text exists, so the
+ * registry cannot declare a retry this module has no way to perform.
+ */
+const AGENT_RETRY_CORRECTIONS_V1: Readonly<Record<AgentRetryRule['correctionCode'], string>> =
+  Object.freeze({ 'use-gaussian-blur': GAUSSIAN_CORRECTION });
+/**
+ * Retryability is read from `agentRetryRegistry.ts`, which is the declared
+ * closed world of retryable provider-terminal validation failures. It used to
+ * be restated here as a literal comparison, which meant the registry described
+ * a policy nothing consulted. The two agreed, but only by coincidence.
+ */
 export function classifyAgentProviderRejectionV1(code: AgentProviderRejectionCodeV1): AgentProviderRejectionV1 {
+  const rule = retryMetadataForAgentFailure(code);
   return Object.freeze({
     code,
-    correctionInstruction: code === 'gaussian-alias-mismatch' ? GAUSSIAN_CORRECTION : null,
-    retryable: code === 'gaussian-alias-mismatch',
+    correctionInstruction: rule ? AGENT_RETRY_CORRECTIONS_V1[rule.correctionCode] : null,
+    retryable: rule !== null,
   });
 }
 const AGENT_PROVIDER_PHOTO_ACTION_IDS: readonly string[] = AGENT_PROVIDER_SAFE_PHOTO_ACTION_IDS_V1;
@@ -738,7 +754,10 @@ export async function runAgentProviderTurnV1(options: AgentProviderTurnOptionsV1
   let accepted: AgentProposalV1 | null = null;
   let acceptedNarration: AgentTurnNarrationV1 | null = null;
   let reviewProposalV2: AgentSelectRectProposalV2 | null = null;
-  let gaussianRepairPending = false;
+  // The rule currently being repaired, not merely a flag: its `allowedTool` is
+  // what the corrected call must name, so the registry — not a second literal
+  // here — decides what a repair round is allowed to return.
+  let pendingRetryRule: AgentRetryRule | null = null;
   try {
     await runOpenAiAutomationInstruction({
       imageContexts: providerPreview(request),
@@ -766,17 +785,18 @@ export async function runAgentProviderTurnV1(options: AgentProviderTurnOptionsV1
           acceptedNarration = extraction.narration;
           return 'accepted';
         }
-        if (gaussianRepairPending) {
-          if (call.name !== automationApiSafeToolName('gimpshop.manage_effect') || !parseAgentManageEffectV1(extraction.args)) return 'rejected';
+        if (pendingRetryRule) {
+          if (call.name !== automationApiSafeToolName(pendingRetryRule.allowedTool) || !parseAgentManageEffectV1(extraction.args)) return 'rejected';
           if (!proposal) return 'rejected';
           accepted = proposal;
           acceptedNarration = extraction.narration;
           return 'accepted';
         }
         if (isRepairableGaussianAlias({ ...call, arguments: extraction.args }, request)) {
-          gaussianRepairPending = true;
-          const rejection = classifyAgentProviderRejectionV1('gaussian-alias-mismatch');
-          return { correctionInstruction: rejection.correctionInstruction!, retryableInvalidResult: Object.freeze({ code: rejection.code }), stateless: true };
+          const rule = AGENT_RETRY_REGISTRY['gaussian-alias-mismatch'];
+          pendingRetryRule = rule;
+          const rejection = classifyAgentProviderRejectionV1(rule.code);
+          return { correctionInstruction: rejection.correctionInstruction!, retryableInvalidResult: Object.freeze({ code: rejection.code }), stateless: rule.stateless };
         }
         if (call.name === automationApiSafeToolName('gimpshop.manage_effect') && !parseAgentManageEffectV1(extraction.args)) {
           return 'rejected';

@@ -38,7 +38,7 @@ export function AutosaveProtectionIndicator() {
       <span
         aria-label={meta.ariaLabel}
         aria-live="polite"
-        className="flex shrink-0 items-center gap-1 rounded border border-danger/50 bg-danger/10 px-1.5 text-primary"
+        className="flex shrink-0 items-center gap-1 rounded border border-danger bg-danger-surface px-1.5 text-primary"
         data-autosave-protection={snapshot.code}
         role="status"
       >

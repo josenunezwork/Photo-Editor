@@ -54,8 +54,8 @@ export interface AgentRunReplayDialogProps {
 const OUTCOME_BADGE_CLASSES: Readonly<Record<AgentRunReplayOutcomeV1, string>> =
   Object.freeze({
     ok: "border-border bg-panel text-secondary",
-    rejected: "border-yellow-400/30 bg-yellow-400/10 text-yellow-100",
-    failed: "border-danger/60 bg-danger/10 text-primary",
+    rejected: "border-yellow-400/30 bg-yellow-400/10 text-primary",
+    failed: "border-danger bg-danger-surface text-primary",
     skipped: "border-border bg-input text-muted",
   });
 
@@ -71,13 +71,29 @@ export function agentRunReplayIgnoresKeyTarget(target: EventTarget | null): bool
   return target.isContentEditable || Boolean(target.closest?.('[role="slider"]'));
 }
 
-/** Local, enum-free announcement text for the settled frame. */
+/**
+ * Local, enum-free announcement text for the settled frame.
+ *
+ * "This step changed the image" is the one fact a person opens the replay to
+ * find, so it rides in the words rather than only in the filmstrip's mark.
+ */
 export function agentRunReplayFrameAnnouncement(
   frame: AgentRunReplayFrameV1,
   frameCount: number,
 ): string {
-  return `Step ${frame.index + 1} of ${frameCount}. Turn ${frame.turn}. ${frame.headline}.`;
+  const mutation = frame.consumesMutationAuthority ? " Changed the image." : "";
+  return `Step ${frame.index + 1} of ${frameCount}. Turn ${frame.turn}. ${frame.headline}.${mutation}`;
 }
+
+/**
+ * The filmstrip's mutation glyph. A second, non-hue channel for the same fact
+ * the fill colour carries, so the mark survives a colour deficiency, a forced
+ * palette, and the accent fill that overrides it on the current frame.
+ */
+export const AGENT_RUN_REPLAY_MUTATION_GLYPH = "◆";
+
+/** The plain-step glyph. Present so every mark has the same optical weight. */
+export const AGENT_RUN_REPLAY_STEP_GLYPH = "·";
 
 /** Signed revision delta as display text; `0` reads as "unchanged". */
 export function agentRunReplayRevisionDeltaText(frame: AgentRunReplayFrameV1): string {
@@ -301,9 +317,15 @@ export function AgentRunReplayDialog({
               />
             </div>
 
+            {/*
+              Every mark is 24x24 with 4px between it and its neighbour: WCAG
+              2.2 SC 2.5.8 wants 24x24 CSS px, and the strip used to be 24x12
+              at 2px apart. Frames wrap rather than shrink, so the floor holds
+              at any run length.
+            */}
             <ol
               aria-label="Run replay filmstrip"
-              className="mt-2 flex flex-wrap gap-0.5"
+              className="mt-2 flex flex-wrap gap-1"
             >
               {film.frames.map((frame) => (
                 <li key={frame.index}>
@@ -317,12 +339,12 @@ export function AgentRunReplayDialog({
                         : ""
                     }`}
                     className={
-                      "focus-ring h-6 w-3 rounded-sm border " +
+                      "focus-ring flex h-6 w-6 items-center justify-center rounded-sm border text-[11px] leading-none " +
                       (frame.index === current.index
-                        ? "border-accent bg-accent"
+                        ? "border-accent bg-accent text-white"
                         : frame.consumesMutationAuthority
-                          ? "border-strong bg-yellow-400/40"
-                          : "border-border bg-input")
+                          ? "border-warn bg-warn-surface text-warn"
+                          : "border-border bg-input text-muted")
                     }
                     data-replay-mark={frame.consumesMutationAuthority ? "mutation" : "step"}
                     onClick={() => {
@@ -331,14 +353,29 @@ export function AgentRunReplayDialog({
                     }}
                     tabIndex={frame.index === current.index ? 0 : -1}
                     type="button"
-                  />
+                  >
+                    {/*
+                      Decorative: the button's accessible name already carries
+                      the step number and the mutation fact, so the glyph must
+                      not be read a second time.
+                    */}
+                    <span aria-hidden="true">
+                      {frame.consumesMutationAuthority
+                        ? AGENT_RUN_REPLAY_MUTATION_GLYPH
+                        : AGENT_RUN_REPLAY_STEP_GLYPH}
+                    </span>
+                  </button>
                 </li>
               ))}
             </ol>
             {film.summary.mutationIndices.length > 0 ? (
-              <p className="numeric mt-1 text-[11px] text-muted">
-                {film.summary.mutationIndices.length} filled{" "}
-                {film.summary.mutationIndices.length === 1 ? "mark" : "marks"}{" "}
+              <p className="numeric mt-1 text-[11px] text-secondary">
+                <span aria-hidden="true" className="text-warn">
+                  {AGENT_RUN_REPLAY_MUTATION_GLYPH}
+                </span>{" "}
+                marks a step that changed the image ·{" "}
+                {film.summary.mutationIndices.length}{" "}
+                {film.summary.mutationIndices.length === 1 ? "step" : "steps"}{" "}
                 consumed mutation authority.
               </p>
             ) : null}

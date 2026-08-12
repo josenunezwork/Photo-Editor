@@ -127,6 +127,60 @@ describe("RunNarrationLiveRegion", () => {
     );
   });
 
+  it("announces a plan consent gate that arrives while the run is executing", () => {
+    const { rerender } = render(
+      <RunNarrationLiveRegion proposalPending={false} stage="executing" />,
+    );
+    rerender(
+      <RunNarrationLiveRegion planReviewPending proposalPending={false} stage="executing" />,
+    );
+    expect(region().textContent).toBe(
+      AGENT_RUN_NARRATION_COPY_V1["plan-review-ready"],
+    );
+    expect(region().getAttribute("data-agent-run-narration")).toBe(
+      "plan-review-ready",
+    );
+  });
+
+  it("announces the repair offer and the milestone review, which arrive at a terminal stage", () => {
+    const { rerender } = render(
+      <RunNarrationLiveRegion proposalPending={false} stage="stopped" />,
+    );
+    rerender(
+      <RunNarrationLiveRegion proposalPending={false} repairOfferPending stage="stopped" />,
+    );
+    expect(region().textContent).toBe(
+      AGENT_RUN_NARRATION_COPY_V1["repair-offer-ready"],
+    );
+
+    rerender(
+      <RunNarrationLiveRegion
+        milestoneReviewPending
+        proposalPending={false}
+        stage="stopped"
+      />,
+    );
+    expect(region().textContent).toBe(
+      AGENT_RUN_NARRATION_COPY_V1["milestone-review-ready"],
+    );
+  });
+
+  it("says why a terminal run ended once a continuation is offered", () => {
+    const { rerender } = render(
+      <RunNarrationLiveRegion proposalPending={false} stage="executing" />,
+    );
+    rerender(
+      <RunNarrationLiveRegion
+        continuation="budget-exhausted"
+        proposalPending={false}
+        stage="stopped"
+      />,
+    );
+    expect(region().textContent).toBe(
+      AGENT_RUN_NARRATION_COPY_V1["continuation-budget-reached"],
+    );
+  });
+
   it("never renders provider prose — it exposes no prop that could carry it", () => {
     render(
       <RunNarrationLiveRegion

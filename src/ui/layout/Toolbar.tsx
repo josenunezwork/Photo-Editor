@@ -259,7 +259,7 @@ export function Toolbar() {
                 <span className="block max-w-[230px]">
                   <span className="flex min-w-28 items-center justify-between gap-5">
                     <span>{meta.label}</span>
-                    <span className="numeric text-muted">{meta.shortcut}</span>
+                    <span className="numeric text-secondary">{meta.shortcut}</span>
                   </span>
                   <span className="mt-1 block leading-4 text-secondary">{meta.hint}</span>
                 </span>

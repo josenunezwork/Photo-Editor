@@ -111,7 +111,7 @@ export function RecentFilesDialog({
           <Tooltip content={overview.tooltip} side="bottom">
             <div
               aria-label={overview.ariaLabel}
-              className="grid gap-2 rounded border border-border bg-panel/60 px-3 py-2 text-[11px] text-secondary sm:grid-cols-[auto_1fr]"
+              className="grid gap-2 rounded border border-border bg-panel px-3 py-2 text-[11px] text-secondary sm:grid-cols-[auto_1fr]"
             >
               <div className="numeric rounded border border-border bg-input px-2 py-1 text-primary">{overview.countLabel}</div>
               <div className="min-w-0 space-y-0.5">

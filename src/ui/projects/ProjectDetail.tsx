@@ -838,7 +838,7 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
       {dragActive ? (
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-2 z-40 grid place-items-center rounded-lg border-2 border-dashed border-accent bg-accent/10"
+          className="pointer-events-none absolute inset-2 z-40 grid place-items-center rounded-lg border-2 border-dashed border-accent bg-accent-veil"
           data-project-ingest-affordance="true"
           onPointerDown={(event) => event.stopPropagation()}
         >
@@ -932,7 +932,7 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
         </div>
         <button
           aria-label="Delete project"
-          className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-danger hover:bg-danger/10 hover:text-danger"
+          className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-danger hover:bg-danger-surface hover:text-danger"
           data-project-detail-delete="true"
           onClick={openDeleteDialog}
           type="button"
@@ -1137,7 +1137,7 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
             </button>
             <button
               aria-label="Remove rejects"
-              className="focus-ring inline-flex h-6 items-center gap-1.5 rounded border border-transparent px-2 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:border-danger hover:bg-danger/10 hover:text-danger disabled:cursor-not-allowed disabled:opacity-40"
+              className="focus-ring inline-flex h-6 items-center gap-1.5 rounded border border-transparent px-2 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:border-danger hover:bg-danger-surface hover:text-danger disabled:cursor-not-allowed disabled:opacity-40"
               data-doc-batch-remove-rejects="true"
               disabled={working || rejectDocuments.length === 0}
               onClick={() => setRemoveRejectsOpen(true)}
@@ -1464,7 +1464,7 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
                     <Tooltip content="Remove from project" side="top">
                       <button
                         aria-label={`Remove ${ref.title} from project`}
-                        className="focus-ring ml-auto inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-danger hover:bg-danger/10 hover:text-danger disabled:cursor-not-allowed disabled:opacity-40"
+                        className="focus-ring ml-auto inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-danger hover:bg-danger-surface hover:text-danger disabled:cursor-not-allowed disabled:opacity-40"
                         data-project-doc-remove={ref.id}
                         disabled={working}
                         onClick={() => setRemoveTarget(ref)}
@@ -1596,7 +1596,7 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
             Also delete the cloud backup. Leave unchecked to keep an “In cloud” copy in your account.
           </label>
           {deleteError ? (
-            <p className="mt-3 rounded border border-danger/40 bg-danger/10 px-2 py-1.5 text-[11px] leading-4 text-primary" data-project-delete-error="true" role="alert">
+            <p className="mt-3 rounded border border-danger bg-danger-surface px-2 py-1.5 text-[11px] leading-4 text-primary" data-project-delete-error="true" role="alert">
               {deleteError}
             </p>
           ) : null}

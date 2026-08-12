@@ -108,7 +108,7 @@ function queuedReceiptToneClass(
   tone: ProjectAutomationQueuedReceiptPresentation["tone"],
 ): string {
   if (tone === "neutral") return "border-border bg-panel-raised";
-  return "border-green-400/25 bg-green-400/10";
+  return "border-success-border bg-success-surface";
 }
 
 /** A consented provider request must stay mounted until its explicit recovery path settles it. */
@@ -232,10 +232,14 @@ export function projectAutomationZoomCappedHeight(options: {
 function sourceBadgeClass(
   status: "ready" | "skipped" | "verification-needed",
 ): string {
-  if (status === "skipped") return "border-danger/40 bg-danger/10 text-danger";
+  // `sourceLabel` renders a different word per status, so the badge never
+  // depends on hue. Colour rides the frame and the wash; the word stays on a
+  // text token. The literal palette classes this replaced were one fixed hue
+  // across both themes — `text-yellow-200` measured 1.05:1 on the light panel.
+  if (status === "skipped") return "border-danger bg-panel text-primary";
   if (status === "verification-needed")
-    return "border-yellow-400/30 bg-yellow-400/10 text-yellow-200";
-  return "border-green-400/30 bg-green-400/10 text-green-200";
+    return "border-warn-border bg-warn-surface text-primary";
+  return "border-success-border bg-success-surface text-primary";
 }
 
 function sourceLabel(
@@ -789,7 +793,7 @@ export function ProjectAutomationWorkspace({
                     ) : (
                       <CheckCircle2
                         aria-hidden="true"
-                        className="mt-0.5 h-5 w-5 shrink-0 text-green-300"
+                        className="mt-0.5 h-5 w-5 shrink-0 text-success"
                       />
                     )}
                     <div>
@@ -894,7 +898,7 @@ export function ProjectAutomationWorkspace({
           ) : stage === "adaptive" && project ? (
             <main className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
               <div className="mx-auto max-w-3xl">
-                <button className="focus-ring mb-4 h-10 rounded border border-border px-3 text-[12px] hover:bg-hover disabled:opacity-45" disabled={canaryRunning} onClick={() => setStage("plan")} type="button">Back to Recipe Plan</button>
+                <button className="focus-ring mb-4 min-h-11 rounded border border-border px-3 text-[12px] hover:bg-hover disabled:opacity-45" disabled={canaryRunning} onClick={() => setStage("plan")} type="button">Back to Recipe Plan</button>
                 <AdaptiveBatchWorkspace onApprove={approveAdaptiveBatch} onBusyChange={setCanaryRunning} plan={plan} project={project} runtime={execution.available ? adaptiveRuntime : undefined} />
               </div>
             </main>
@@ -984,7 +988,7 @@ export function ProjectAutomationWorkspace({
                       {selectedRecipe.tags.join(" · ")}
                     </p>
                   ) : (
-                    <p className="mt-2 text-[12px] text-danger">
+                    <p className="mt-2 text-[12px] text-secondary">
                       No automation recipes are available.
                     </p>
                   )}
@@ -1010,7 +1014,7 @@ export function ProjectAutomationWorkspace({
                           <span className="text-[12px] text-secondary">
                             {parameter.label}
                             {parameter.required ? (
-                              <span className="text-danger"> *</span>
+                              <span className="text-primary"> *</span>
                             ) : null}
                           </span>
                           <input
@@ -1112,7 +1116,7 @@ export function ProjectAutomationWorkspace({
                       </ol>
                     </>
                   ) : (
-                    <div className="mt-3 space-y-1 text-[12px] text-danger">
+                    <div className="mt-3 space-y-1 text-[12px] text-primary">
                       {planValidation.errors.map((validationError) => (
                         <p key={validationError}>{validationError}</p>
                       ))}
@@ -1121,7 +1125,7 @@ export function ProjectAutomationWorkspace({
                 </section>
                 {error ? (
                   <p
-                    className="rounded border border-danger/35 bg-danger/10 p-3 text-[12px] text-danger"
+                    className="rounded border border-danger bg-panel p-3 text-[12px] text-primary"
                     role="alert"
                   >
                     {error}
@@ -1180,7 +1184,7 @@ export function ProjectAutomationWorkspace({
                 Close
               </button>
               {stage === "plan" ? (
-                <button className="focus-ring inline-flex h-11 items-center justify-center rounded border border-accent-muted px-4 text-[12px] text-primary transition-colors hover:bg-accent-muted/20" onClick={() => setStage("adaptive")} type="button">Adaptive Batch Treatment…</button>
+                <button className="focus-ring inline-flex h-11 items-center justify-center rounded border border-accent-muted px-4 text-[12px] text-primary transition-colors hover:bg-accent-surface" onClick={() => setStage("adaptive")} type="button">Adaptive Batch Treatment…</button>
               ) : null}
               {stage === "plan" ? (
                 <button
@@ -1237,7 +1241,7 @@ export function ProjectAutomationWorkspace({
               className={
                 execution.available
                   ? "sr-only"
-                  : "mt-3 rounded border border-yellow-400/30 bg-yellow-400/10 p-3 text-[12px] leading-5 text-yellow-100"
+                  : "mt-3 rounded border border-yellow-400/30 bg-yellow-400/10 p-3 text-[12px] leading-5 text-primary"
               }
               id="project-automation-disabled-reason"
             >

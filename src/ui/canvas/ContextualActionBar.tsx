@@ -67,7 +67,7 @@ export function ContextualActionBar({
           <button
             aria-expanded={disclosureMeta.ariaExpanded}
             aria-label={disclosureMeta.ariaLabel}
-            className="focus-ring pointer-events-auto inline-flex h-8 items-center gap-1.5 rounded-full border border-accent-muted bg-panel/95 px-3 text-[11px] font-medium text-accent-hover shadow-xl shadow-black/25 backdrop-blur-md transition-[background,border-color,transform] duration-150 ease-pro hover:-translate-y-0.5 hover:bg-hover"
+            className="focus-ring pointer-events-auto inline-flex h-8 items-center gap-1.5 rounded-full border border-accent-muted bg-panel px-3 text-[11px] font-medium text-accent-hover shadow-xl shadow-black/25 backdrop-blur-md transition-[background,border-color,transform] duration-150 ease-pro hover:-translate-y-0.5 hover:bg-hover"
             data-contextual-action-bar-collapsed="true"
             onClick={() => onCollapsedChange(disclosureMeta.nextCollapsed)}
             ref={collapsedDisclosureRef}
@@ -88,10 +88,10 @@ export function ContextualActionBar({
     >
       <section
         aria-label="Suggested canvas actions"
-        className="pointer-events-auto flex min-w-0 max-w-[760px] flex-1 items-stretch gap-1 rounded-lg border border-border bg-panel/95 p-1.5 shadow-xl shadow-black/25 backdrop-blur-md"
+        className="pointer-events-auto flex min-w-0 max-w-[760px] flex-1 items-stretch gap-1 rounded-lg border border-border bg-panel p-1.5 shadow-xl shadow-black/25 backdrop-blur-md"
         data-contextual-action-bar="true"
       >
-        <div className="hidden w-[54px] shrink-0 flex-col items-center justify-center rounded border border-accent-muted bg-accent-muted/20 text-accent-hover lg:flex">
+        <div className="hidden w-[54px] shrink-0 flex-col items-center justify-center rounded border border-accent-muted bg-accent-surface text-accent-hover lg:flex">
           <Sparkles aria-hidden="true" className="h-4 w-4" />
           <span className="mt-0.5 text-[9px] font-semibold uppercase tracking-wide">Next</span>
         </div>
@@ -106,7 +106,7 @@ export function ContextualActionBar({
                 // one shrinking mid-word.
                 'focus-ring group min-w-[96px] rounded border px-2.5 py-1.5 text-left transition-[background,border-color,transform] duration-150 ease-pro hover:-translate-y-0.5',
                 action.emphasis === 'primary'
-                  ? 'flex flex-[1.35] border-accent-muted bg-accent-muted/25 text-primary hover:bg-accent-muted/40'
+                  ? 'flex flex-[1.35] border-accent-muted bg-accent-surface text-primary hover:bg-accent-muted'
                   : 'hidden flex-1 border-border bg-input text-secondary hover:border-accent-muted hover:bg-hover hover:text-primary md:flex',
               )}
               data-contextual-action={action.id}

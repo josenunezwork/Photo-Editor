@@ -772,7 +772,7 @@ function SignOutChoiceDialog({ busy, onCancel, onConfirm, open }: {
           {busy ? 'Signing out…' : 'Keep local workspace and sign out'}
         </button>
         <button
-          className="focus-ring inline-flex min-h-10 items-center justify-center rounded border border-danger/60 bg-danger/10 px-3 text-[11px] font-medium text-danger hover:bg-danger/20 disabled:opacity-60"
+          className="focus-ring inline-flex min-h-10 items-center justify-center rounded border border-danger bg-panel px-3 text-[11px] font-medium text-primary hover:bg-hover disabled:opacity-60"
           disabled={busy}
           onClick={() => onConfirm(true)}
           type="button"
@@ -878,7 +878,7 @@ function HostedSignIn({ client, notice, privacyUrl, supportEmail, termsUrl, turn
         </div>
       ) : (
         <>
-          {notice ? <p aria-live="polite" className="mb-4 rounded border border-accent-muted bg-accent-muted/10 px-3 py-2 text-[11px] text-secondary" role="status">{notice}</p> : null}
+          {notice ? <p aria-live="polite" className="mb-4 rounded border border-accent-muted bg-accent-surface px-3 py-2 text-[11px] text-secondary" role="status">{notice}</p> : null}
           <div className="flex items-start gap-3">
             <LockKeyhole aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-accent" />
             <div>
@@ -901,7 +901,7 @@ function HostedSignIn({ client, notice, privacyUrl, supportEmail, termsUrl, turn
               type="email"
               value={email}
             />
-            {error ? <p className="mt-2 rounded border border-danger/40 bg-danger/10 px-2 py-1.5 text-[11px] leading-4 text-primary" role="alert">{error}</p> : null}
+            {error ? <p className="mt-2 rounded border border-danger bg-danger-surface px-2 py-1.5 text-[11px] leading-4 text-primary" role="alert">{error}</p> : null}
             <div className="mt-3 min-h-[65px] overflow-hidden rounded border border-border bg-input p-2">
               <TurnstileChallenge key={captchaReset} onTokenChange={setCaptchaToken} siteKey={turnstileSiteKey} />
             </div>
@@ -918,8 +918,8 @@ function HostedSignIn({ client, notice, privacyUrl, supportEmail, termsUrl, turn
             By continuing, you agree to the <a className="text-accent-hover hover:underline" href={termsUrl} rel="noreferrer" target="_blank">Terms</a> and acknowledge the <a className="text-accent-hover hover:underline" href={privacyUrl} rel="noreferrer" target="_blank">Privacy Notice</a>.
           </p>
           <div className="mt-5 grid grid-cols-2 gap-2 text-[10px] leading-4 text-muted">
-            <div className="flex gap-1.5 rounded border border-border bg-input/60 p-2.5"><ShieldCheck aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />Images stay local</div>
-            <div className="flex gap-1.5 rounded border border-border bg-input/60 p-2.5"><Clock3 aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />Seats release automatically</div>
+            <div className="flex gap-1.5 rounded border border-border bg-input p-2.5"><ShieldCheck aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />Images stay local</div>
+            <div className="flex gap-1.5 rounded border border-border bg-input p-2.5"><Clock3 aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />Seats release automatically</div>
           </div>
           {supportEmail ? <p className="mt-4 text-center text-[10px] text-muted">Need help? <a className="text-accent-hover hover:underline" href={`mailto:${supportEmail}`}>{supportEmail}</a></p> : null}
         </>
@@ -963,7 +963,7 @@ function HostedCapacityScreen({
       <p className="mt-4 text-[12px] leading-5 text-secondary">
         Free seats reopen automatically when someone leaves. Upgrade now for guaranteed access without waiting.
       </p>
-      <div className="mt-4 rounded-lg border border-accent-muted bg-accent-muted/15 p-4">
+      <div className="mt-4 rounded-lg border border-accent-muted bg-accent-surface p-4">
         <div className="flex items-baseline justify-between gap-3">
           <span className="text-[14px] font-semibold">Pro access</span>
           <span className="text-[11px] font-semibold text-accent-hover">Current price in checkout</span>
@@ -974,8 +974,8 @@ function HostedCapacityScreen({
           ))}
         </ul>
       </div>
-      {notice ? <p aria-live="polite" className="mt-3 rounded border border-accent-muted bg-accent-muted/10 px-3 py-2 text-[11px] text-secondary" role="status">{notice}</p> : null}
-      {error ? <p className="mt-3 rounded border border-danger/50 bg-danger/10 px-3 py-2 text-[11px] leading-4 text-primary" role="alert">{error}</p> : null}
+      {notice ? <p aria-live="polite" className="mt-3 rounded border border-accent-muted bg-accent-surface px-3 py-2 text-[11px] text-secondary" role="status">{notice}</p> : null}
+      {error ? <p className="mt-3 rounded border border-danger bg-danger-surface px-3 py-2 text-[11px] leading-4 text-primary" role="alert">{error}</p> : null}
       <button
         className="focus-ring mt-4 inline-flex h-10 w-full items-center justify-center gap-2 rounded bg-accent px-4 text-[12px] font-semibold text-white hover:bg-accent-hover disabled:cursor-wait disabled:opacity-60"
         disabled={billingBusy}
@@ -1030,7 +1030,7 @@ function HostedConfigurationError({ errors, supportEmail }: { errors: string[]; 
             <p className="mt-1 text-[12px] leading-5 text-secondary">This production build is intentionally failing closed.</p>
           </div>
         </div>
-        <ul className="mt-4 space-y-2 rounded border border-danger/50 bg-danger/10 p-3 text-[11px] text-secondary">
+        <ul className="mt-4 space-y-2 rounded border border-danger bg-danger-surface p-3 text-[11px] text-secondary">
           {errors.map((error) => <li key={error}>• {error}</li>)}
         </ul>
         <p className="mt-4 text-[11px] leading-5 text-muted">Follow <code className="rounded bg-input px-1.5 py-0.5 text-secondary">docs/HOSTED_DEPLOYMENT.md</code>, then rebuild. Never put the service-role or Stripe secret in a VITE_ variable.</p>
@@ -1145,7 +1145,7 @@ function TurnstileChallenge({ onTokenChange, siteKey }: {
       <div aria-label="Security verification" ref={containerRef} />
       {loadError ? (
         <div className="px-1 py-2 text-center">
-          <p className="rounded border border-danger/40 bg-danger/10 px-2 py-1 text-[10px] leading-4 text-primary" role="alert">{loadError}</p>
+          <p className="rounded border border-danger bg-danger-surface px-2 py-1 text-[10px] leading-4 text-primary" role="alert">{loadError}</p>
           <button className="focus-ring mt-1 rounded px-2 py-1 text-[10px] text-accent-hover hover:bg-hover" onClick={() => setRetryGeneration((value) => value + 1)} type="button">Retry security check</button>
         </div>
       ) : null}

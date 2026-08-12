@@ -210,11 +210,11 @@ export function AnnotationOverlay({
                 <div className="mt-1.5 flex justify-end">
                   <button
                     aria-label="Delete annotation"
-                    className="focus-ring inline-flex min-h-8 items-center gap-1 rounded px-1.5 text-[11px] text-danger hover:bg-danger/10"
+                    className="focus-ring inline-flex min-h-8 items-center gap-1 rounded px-1.5 text-[11px] text-primary hover:bg-danger-surface"
                     onClick={() => onDelete(annotation.id)}
                     type="button"
                   >
-                    <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
+                    <Trash2 aria-hidden="true" className="h-3.5 w-3.5 text-danger" />
                     Delete
                   </button>
                 </div>

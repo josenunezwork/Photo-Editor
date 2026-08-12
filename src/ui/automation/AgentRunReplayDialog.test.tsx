@@ -4,6 +4,8 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  AGENT_RUN_REPLAY_MUTATION_GLYPH,
+  AGENT_RUN_REPLAY_STEP_GLYPH,
   AgentRunReplayDialog,
   agentRunReplayFrameAnnouncement,
   agentRunReplayIgnoresKeyTarget,
@@ -294,6 +296,40 @@ describe("AgentRunReplayDialog — position control", () => {
       screen.getByRole("button", { name: "Step 1 of 4: Read the document state" }),
     ).toBeTruthy();
   });
+
+  it("carries the mutation mark on a second, non-hue channel and legends it", () => {
+    renderDialog();
+
+    const strip = screen.getByRole("list", { name: "Run replay filmstrip" });
+    const marks = within(strip).getAllByRole("button");
+    // Glyph, not colour: the shape survives a colour deficiency and the accent
+    // fill that overrides the warn hue on the current frame.
+    expect(marks[2]?.textContent).toBe(AGENT_RUN_REPLAY_MUTATION_GLYPH);
+    expect(marks[1]?.textContent).toBe(AGENT_RUN_REPLAY_STEP_GLYPH);
+    // …and the glyph is decorative, so it never doubles the accessible name.
+    expect(marks[2]?.getAttribute("aria-label")).toBe(
+      "Step 3 of 4: Executed a reviewed step — consumed mutation authority",
+    );
+    expect(
+      screen.getByText(/marks a step that changed the image/),
+    ).toBeTruthy();
+  });
+
+  it("keeps every filmstrip target at the 24x24 WCAG 2.5.8 floor", () => {
+    renderDialog();
+
+    const strip = screen.getByRole("list", { name: "Run replay filmstrip" });
+    // Asserted as classes because jsdom computes no layout. The strip was
+    // h-6 w-3 at gap-0.5 — 24x12 px targets 2px apart, which fails SC 2.5.8
+    // outright rather than merely missing the project's 44px house rule.
+    expect(strip.className).toContain("gap-1");
+    expect(strip.className).not.toContain("gap-0.5");
+    for (const mark of within(strip).getAllByRole("button")) {
+      expect(mark.className).toContain("h-6");
+      expect(mark.className).toContain("w-6");
+      expect(mark.className).not.toContain("w-3");
+    }
+  });
 });
 
 describe("AgentRunReplayDialog — auto-advance", () => {
@@ -536,7 +572,7 @@ describe("AgentRunReplayDialog — pure helpers", () => {
       "Revision 4 → 3 (-1)",
     );
     expect(agentRunReplayFrameAnnouncement(result.frames[1] as never, 2)).toBe(
-      "Step 2 of 2. Turn 1. Executed a reviewed step.",
+      "Step 2 of 2. Turn 1. Executed a reviewed step. Changed the image.",
     );
   });
 });

@@ -1249,8 +1249,8 @@ function RulerOverlay({
 }) {
   return (
     <>
-      <div className="pointer-events-none absolute left-0 right-0 top-0 z-10 h-6 overflow-hidden border-b border-strong bg-panel/85 backdrop-blur-sm">
-        <div className="absolute inset-y-0 left-0 z-10 w-7 border-r border-strong bg-panel-raised/90" />
+      <div className="pointer-events-none absolute left-0 right-0 top-0 z-10 h-6 overflow-hidden border-b border-strong bg-panel backdrop-blur-sm">
+        <div className="absolute inset-y-0 left-0 z-10 w-7 border-r border-strong bg-panel-raised" />
         {horizontalTicks.map((tick) => (
           <div
             className="absolute bottom-0 w-px bg-border"
@@ -1270,7 +1270,7 @@ function RulerOverlay({
           ) : null
         ))}
       </div>
-      <div className="pointer-events-none absolute bottom-0 left-0 top-6 z-10 w-7 overflow-hidden border-r border-strong bg-panel/85 backdrop-blur-sm">
+      <div className="pointer-events-none absolute bottom-0 left-0 top-6 z-10 w-7 overflow-hidden border-r border-strong bg-panel backdrop-blur-sm">
         {verticalTicks.map((tick) => (
           <div
             className="absolute right-0 h-px bg-border"
@@ -7228,7 +7228,7 @@ export function CanvasView() {
         <img
           alt=""
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 z-[4] h-full w-full object-contain bg-canvas/90 opacity-100 transition-opacity duration-150 ease-pro motion-reduce:transition-none"
+          className="pointer-events-none absolute inset-0 z-[4] h-full w-full object-contain bg-canvas opacity-100 transition-opacity duration-150 ease-pro motion-reduce:transition-none"
           data-history-scrub-preview="true"
           src={historyScrubPreview.dataUrl}
         />
@@ -7265,7 +7265,7 @@ export function CanvasView() {
         >
           <textarea
             aria-label={'Edit text on canvas for ' + inlineTextLayer.name}
-            className="focus-ring block min-h-16 w-full resize-y rounded-t border border-accent bg-input/95 px-2 py-1.5 text-primary shadow-xl shadow-black/40"
+            className="focus-ring block min-h-16 w-full resize-y rounded-t border border-accent bg-input px-2 py-1.5 text-primary shadow-xl shadow-black/40"
             onChange={(event) => setInlineTextEdit((current) => current ? { ...current, draft: event.currentTarget.value } : current)}
             onKeyDown={(event) => {
               if (event.key === 'Escape') {
@@ -7292,7 +7292,7 @@ export function CanvasView() {
             }}
             value={inlineTextEdit.draft}
           />
-          <div className="flex items-center justify-between gap-2 rounded-b border-x border-b border-accent-muted bg-panel/95 px-2 py-1 shadow-xl shadow-black/40">
+          <div className="flex items-center justify-between gap-2 rounded-b border-x border-b border-accent-muted bg-panel px-2 py-1 shadow-xl shadow-black/40">
             <span className="text-[10px] text-muted">Esc cancels · ⌘Enter commits</span>
             <span className="flex gap-1">
               <button
@@ -7316,7 +7316,7 @@ export function CanvasView() {
       {layerPicker && document ? (
         <div
           aria-label="Layers under pointer"
-          className="absolute z-[35] w-56 overflow-hidden rounded border border-border bg-panel/98 p-1 shadow-xl shadow-black/50"
+          className="absolute z-[35] w-56 overflow-hidden rounded border border-border bg-panel p-1 shadow-xl shadow-black/50"
           onPointerDown={(event) => event.stopPropagation()}
           role="menu"
           style={{
@@ -7353,7 +7353,7 @@ export function CanvasView() {
       {lookPresetPreviewVisible && lookPresetPreviewState ? (
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute left-1/2 top-3 z-20 flex max-w-[calc(100%_-_24px)] -translate-x-1/2 items-center gap-1.5 rounded border border-accent-muted bg-panel/95 px-2.5 py-1.5 text-[11px] text-primary shadow-sm"
+          className="pointer-events-none absolute left-1/2 top-3 z-20 flex max-w-[calc(100%_-_24px)] -translate-x-1/2 items-center gap-1.5 rounded border border-accent-muted bg-panel px-2.5 py-1.5 text-[11px] text-primary shadow-sm"
           data-look-preview-hud="true"
         >
           <Sparkles className="h-3.5 w-3.5 shrink-0 text-accent-hover" />
@@ -7365,7 +7365,7 @@ export function CanvasView() {
       {effectSoloPreviewVisible && effectSoloPreviewState ? (
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute left-1/2 top-3 z-20 flex max-w-[calc(100%_-_24px)] -translate-x-1/2 items-center gap-1.5 rounded border border-accent-muted bg-panel/95 px-2.5 py-1.5 text-[11px] text-primary shadow-sm"
+          className="pointer-events-none absolute left-1/2 top-3 z-20 flex max-w-[calc(100%_-_24px)] -translate-x-1/2 items-center gap-1.5 rounded border border-accent-muted bg-panel px-2.5 py-1.5 text-[11px] text-primary shadow-sm"
           data-effect-solo-hud="true"
         >
           <Scan className="h-3.5 w-3.5 shrink-0 text-accent-hover" />
@@ -7414,7 +7414,7 @@ export function CanvasView() {
       }) : null}
       {compareEffectsPeek && comparisonGeometry ? (
         <div
-          className="pointer-events-none absolute z-[12] max-w-[calc(100%-24px)] -translate-x-1/2 truncate rounded border border-border bg-panel/90 px-2.5 py-1 text-[10px] font-medium uppercase tracking-[0.12em] text-primary shadow-lg shadow-black/30 backdrop-blur-sm"
+          className="pointer-events-none absolute z-[12] max-w-[calc(100%-24px)] -translate-x-1/2 truncate rounded border border-border bg-panel px-2.5 py-1 text-[10px] font-medium uppercase tracking-[0.12em] text-primary shadow-lg shadow-black/30 backdrop-blur-sm"
           data-effect-comparison-label="before"
           style={{
             left: (comparisonGeometry.visibleDocumentRect.left + comparisonGeometry.visibleDocumentRect.right) * 0.5,
@@ -7428,7 +7428,7 @@ export function CanvasView() {
         <>
           {comparisonGeometry.beforeRect.width >= 104 ? (
             <div
-              className="pointer-events-none absolute z-[12] max-w-[180px] truncate rounded border border-border bg-panel/85 px-2 py-1 text-[10px] font-medium uppercase tracking-[0.12em] text-primary shadow-md shadow-black/25 backdrop-blur-sm"
+              className="pointer-events-none absolute z-[12] max-w-[180px] truncate rounded border border-border bg-panel px-2 py-1 text-[10px] font-medium uppercase tracking-[0.12em] text-primary shadow-md shadow-black/25 backdrop-blur-sm"
               data-effect-comparison-label="before"
               style={{
                 left: comparisonGeometry.beforeRect.left + 8,
@@ -7440,7 +7440,7 @@ export function CanvasView() {
           ) : null}
           {comparisonGeometry.afterRect.width >= 72 ? (
             <div
-              className="pointer-events-none absolute z-[12] max-w-[120px] truncate rounded border border-border bg-panel/85 px-2 py-1 text-[10px] font-medium uppercase tracking-[0.12em] text-primary shadow-md shadow-black/25 backdrop-blur-sm"
+              className="pointer-events-none absolute z-[12] max-w-[120px] truncate rounded border border-border bg-panel px-2 py-1 text-[10px] font-medium uppercase tracking-[0.12em] text-primary shadow-md shadow-black/25 backdrop-blur-sm"
               data-effect-comparison-label="after"
               style={{
                 right: canvasSize.width - comparisonGeometry.afterRect.right + 8,
@@ -7543,7 +7543,7 @@ export function CanvasView() {
       <PerfHud />
       {cropPreview && cropActionPosition ? (
         <div
-          className="absolute z-20 flex max-w-[calc(100%-12px)] items-center gap-2 overflow-x-auto rounded border border-border bg-panel/95 p-1 shadow-xl shadow-black/30"
+          className="absolute z-20 flex max-w-[calc(100%-12px)] items-center gap-2 overflow-x-auto rounded border border-border bg-panel p-1 shadow-xl shadow-black/30"
           onClick={(event) => event.stopPropagation()}
           onPointerDown={(event) => event.stopPropagation()}
           onPointerUp={(event) => event.stopPropagation()}
@@ -7652,7 +7652,7 @@ export function CanvasView() {
       {dragActive ? (
         <div
           aria-label={dropOverlayMeta.ariaLabel}
-          className="pointer-events-none absolute inset-4 z-30 grid place-items-center rounded border border-dashed border-accent bg-accent-muted/20 text-center text-[13px] font-medium text-primary"
+          className="pointer-events-none absolute inset-4 z-30 grid place-items-center rounded border border-dashed border-accent bg-accent-veil text-center text-[13px] font-medium text-primary"
           role="status"
         >
           {dropOverlayMeta.label}
@@ -7752,8 +7752,8 @@ export function CanvasView() {
       ) : null}
       {busyLabel ? (
         <div aria-live="polite" className="pointer-events-none absolute inset-0 z-40 grid place-items-center" role="status">
-          <div className="flex items-center gap-2.5 rounded-lg border border-border bg-panel/95 px-4 py-2.5 text-[12px] font-medium text-primary shadow-xl shadow-black/40 backdrop-blur-sm">
-            <span aria-hidden="true" className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-accent/30 border-t-accent" />
+          <div className="flex items-center gap-2.5 rounded-lg border border-border bg-panel px-4 py-2.5 text-[12px] font-medium text-primary shadow-xl shadow-black/40 backdrop-blur-sm">
+            <span aria-hidden="true" className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-accent-muted border-t-accent" />
             {busyLabel + '…'}
           </div>
         </div>
@@ -7789,15 +7789,15 @@ export function CanvasView() {
         </div>
       ) : null}
       {zoomReadout !== null ? (
-        <div className="pointer-events-none absolute left-1/2 top-12 z-30 -translate-x-1/2 rounded border border-border bg-panel/90 px-3 py-1.5 text-[12px] text-primary shadow-xl shadow-black/30">
+        <div className="pointer-events-none absolute left-1/2 top-12 z-30 -translate-x-1/2 rounded border border-border bg-panel px-3 py-1.5 text-[12px] text-primary shadow-xl shadow-black/30">
           {Math.round(zoomReadout * 100)}%
         </div>
       ) : null}
       {document && selectionBounds ? (
         <div
           className={experienceMode === 'essentials'
-            ? 'absolute left-3 top-14 z-20 flex max-w-[calc(100%-24px)] flex-wrap items-center gap-1 rounded border border-border bg-panel/90 p-1 shadow-xl shadow-black/20'
-            : 'absolute bottom-14 left-3 z-20 flex max-w-[calc(100%-24px)] flex-wrap items-center gap-1 rounded border border-border bg-panel/90 p-1 shadow-xl shadow-black/20'}
+            ? 'absolute left-3 top-14 z-20 flex max-w-[calc(100%-24px)] flex-wrap items-center gap-1 rounded border border-border bg-panel p-1 shadow-xl shadow-black/20'
+            : 'absolute bottom-14 left-3 z-20 flex max-w-[calc(100%-24px)] flex-wrap items-center gap-1 rounded border border-border bg-panel p-1 shadow-xl shadow-black/20'}
         >
           <div className="flex h-7 min-w-0 items-center gap-2 rounded border border-border bg-input px-2 text-[11px]">
             <span className="text-muted">Selection</span>
@@ -7831,7 +7831,7 @@ export function CanvasView() {
         </div>
       ) : null}
       <div
-        className="absolute bottom-3 right-3 z-20 flex max-w-[calc(100%-24px)] flex-wrap items-center justify-end gap-1 rounded border border-border bg-panel/90 p-1 shadow-xl shadow-black/20"
+        className="absolute bottom-3 right-3 z-20 flex max-w-[calc(100%-24px)] flex-wrap items-center justify-end gap-1 rounded border border-border bg-panel p-1 shadow-xl shadow-black/20"
         onPointerDown={(event) => event.stopPropagation()}
       >
         <TooltipIconButton disabled={!document} label={zoomOutMeta.label} onClick={() => stepViewportZoom('out')} side="top" size="sm" tooltip={zoomOutMeta.tooltip}>
@@ -7954,7 +7954,7 @@ export function CanvasView() {
               Cancel
             </button>
             <button
-              className="focus-ring h-8 rounded border border-danger bg-danger/20 px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-danger hover:text-white"
+              className="focus-ring h-8 rounded border border-danger bg-danger-surface-strong px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-danger hover:text-white"
               onClick={() => {
                 confirmDiscard?.resolve(true);
                 setConfirmDiscard(null);

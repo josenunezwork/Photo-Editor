@@ -18,7 +18,7 @@ export function LocalAgentRunShortcut({ onOpen }: { onOpen: () => void }) {
           8px margins, so it cannot steal pointer input from adjacent chrome. */}
       <button
         aria-label="Open Agent Run"
-        className="focus-ring relative mx-2 flex h-7 w-7 shrink-0 touch-manipulation items-center justify-center gap-1.5 rounded border border-accent-muted bg-accent-muted/20 px-1.5 text-accent-hover transition-colors duration-150 ease-pro hover:bg-accent-muted/35 hover:text-primary before:absolute before:-inset-2 before:content-[''] min-[360px]:max-[479px]:w-auto min-[1180px]:w-auto"
+        className="focus-ring relative mx-2 flex h-7 w-7 shrink-0 touch-manipulation items-center justify-center gap-1.5 rounded border border-accent-muted bg-accent-surface px-1.5 text-accent-hover transition-colors duration-150 ease-pro hover:bg-accent-muted hover:text-primary before:absolute before:-inset-2 before:content-[''] min-[360px]:max-[479px]:w-auto min-[1180px]:w-auto"
         data-agent-run-topbar-shortcut
         onClick={onOpen}
         type="button"

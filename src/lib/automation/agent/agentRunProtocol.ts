@@ -19,7 +19,7 @@ import {
 } from './agentImageInspection';
 import { parseAgentAddAdjustmentV1 } from './agentAdjustment';
 import { parseAgentManageEffectV1 } from './agentEffect';
-import { AUTOMATION_CORE_BUDGETS, canonicalStableJson as canonicalCore } from '../core/index';
+import { AUTOMATION_CORE_BUDGETS } from '../core/index';
 import { parseAgentLayerTransformV1 } from './agentLayerTransform';
 import { parseAgentManageLayerStackV1 } from './agentLayerStack';
 import { parseAgentManageLayerMaskV1 } from './agentLayerMask';
@@ -41,17 +41,48 @@ import {
 } from './agentToolSurface';
 
 export { AGENT_TOOL_NAMES, type AgentToolNameV1 } from './agentToolSurface';
+import {
+  MAX_AGENT_JOURNAL_ENTRIES,
+  MAX_AGENT_MUTATIONS,
+  MAX_AGENT_TURNS,
+  MAX_AGENT_VISUAL_OBSERVATIONS,
+} from './agentRunLimits';
+// The reflection primordials and the wire canonicalizer live in the
+// `./agentProtocolJson` leaf so the reviewed-procedure contracts can digest a
+// value without importing this hub's whole per-tool parser graph.
+import {
+  appendArrayItem,
+  arrayIsArray,
+  canonicalStableJson,
+  defineOwn,
+  encoder,
+  objectKeys,
+  objectPrototypeOf,
+  own,
+  ownDescriptor,
+  ownDescriptors,
+  ownRecord,
+  ownSymbols,
+} from './agentProtocolJson';
+export { canonicalStableJson } from './agentProtocolJson';
 
 export const AGENT_RUN_PROTOCOL_VERSION = 'agent-run-v1' as const;
 export const AGENT_RUN_PROFILE = 'agentic-reasoning-v1' as const;
-/** Wire ceilings. A live run receives its actual budget separately. */
-export const MAX_AGENT_TURNS = 32;
-export const MAX_AGENT_MUTATIONS = 8;
-// Visual observations are provider-cost capacity, not document authority.
-// Their ceiling intentionally does not track the mutation ceiling (ADR 0025).
-export const MAX_AGENT_VISUAL_OBSERVATIONS = 24;
+/**
+ * Wire ceilings. A live run receives its actual budget separately.
+ *
+ * The four ceilings a non-agent durable-storage validator also needs live in
+ * the dependency-free `./agentRunLimits` leaf and are re-exported here, so this
+ * module remains the single place the rest of the codebase reads them from
+ * without the leaf's importers dragging this hub's parser graph with them.
+ */
+export {
+  MAX_AGENT_JOURNAL_ENTRIES,
+  MAX_AGENT_MUTATIONS,
+  MAX_AGENT_TURNS,
+  MAX_AGENT_VISUAL_OBSERVATIONS,
+} from './agentRunLimits';
 export const MAX_AGENT_RECIPE_STEPS_PER_PROPOSAL = 1;
-export const MAX_AGENT_JOURNAL_ENTRIES = 48;
 export const MAX_AGENT_JSON_BYTES = 1_048_576;
 // ADR 0009 legibility bounds. These are narration/steering limits only; every
 // budget above is intentionally unchanged.
@@ -155,40 +186,12 @@ export const AGENT_RUN_STATUS_CODE_PATTERN = CODE;
 const JOURNAL_SUMMARY_CODES = ['observed', 'proposed', 'executed', 'validated', 'review-required', 'no-safe-action', 'repair-attempt-reverted'] as const;
 export type AgentJournalSummaryCodeV1 = typeof JOURNAL_SUMMARY_CODES[number];
 const JOURNAL_ERROR_CODES = ['invalid-observation', 'budget-exhausted', 'validation-failed', 'execution-failed', 'capability-gap'] as const;
-const encoder = new TextEncoder();
-// Capture only reflection primordials. Do not depend on mutable Array.prototype
-// methods while canonicalizing an untrusted procedure or its digest domain.
-const objectKeys = Object.keys;
-const ownDescriptor = Object.getOwnPropertyDescriptor;
-const ownDescriptors = Object.getOwnPropertyDescriptors;
-const ownSymbols = Object.getOwnPropertySymbols;
-const objectPrototypeOf = Object.getPrototypeOf;
-const arrayIsArray = Array.isArray;
-const defineOwn = Object.defineProperty;
-const own = Object.prototype.hasOwnProperty;
-
-function appendArrayItem<T>(target: T[], item: T): void {
-  // Defining an own slot avoids an ambient Array.prototype numeric setter.
-  defineOwn(target, String(target.length), { configurable: true, enumerable: true, value: item, writable: true });
-}
 function detachedKeyCopy(source: readonly string[]): string[] {
   const output: string[] = [];
   for (let index = 0; index < source.length; index += 1) appendArrayItem(output, source[index]!);
   return output;
 }
 
-function ownRecord(value: unknown): Record<string, unknown> | null {
-  if (value === null || typeof value !== 'object' || arrayIsArray(value)) return null;
-  const prototype = objectPrototypeOf(value);
-  if (prototype !== Object.prototype && prototype !== null || ownSymbols(value).length !== 0) return null;
-  const descriptors = ownDescriptors(value);
-  const keys = objectKeys(descriptors);
-  for (let index = 0; index < keys.length; index += 1) {
-    const descriptor = descriptors[keys[index]!];
-    if (!descriptor || !own.call(descriptor, 'value') || !descriptor.enumerable) return null;
-  }
-  return value as Record<string, unknown>;
-}
 function containsString(values: readonly string[], needle: string): boolean {
   for (let index = 0; index < values.length; index += 1) if (values[index] === needle) return true;
   return false;
@@ -662,76 +665,6 @@ function containsExactString(value: unknown, needle: string, depth = 0): boolean
 }
 
 function encodedWithin(text: string, maximum: number): boolean { if (text.length > maximum) return false; try { return encoder.encode(text).byteLength <= maximum; } catch { return false; } }
-/**
- * Agent Run historically canonicalized repeated references as repeated JSON
- * values. Keep that wire behavior at this compatibility boundary while the
- * shared core deliberately rejects aliases for untrusted parser inputs.
- */
-function dealiasedProtocolJson(value: unknown): unknown {
-  const ancestors = new Set<object>();
-  let nodes = 0;
-  let stringCodeUnits = 0;
-  let outputBytes = 0;
-  const addOutput = (text: string): void => {
-    outputBytes += encoder.encode(text).byteLength;
-    if (outputBytes > AUTOMATION_CORE_BUDGETS.agentRunProtocol.maxUtf8Bytes) throw new TypeError('Protocol value exceeds output budget.');
-  };
-  const addString = (text: string): void => {
-    stringCodeUnits += text.length;
-    if (stringCodeUnits > AUTOMATION_CORE_BUDGETS.agentRunProtocol.maxStringCodeUnits) throw new TypeError('Protocol value exceeds string budget.');
-  };
-  const visit = (current: unknown, depth: number): unknown => {
-    if (++nodes > AUTOMATION_CORE_BUDGETS.agentRunProtocol.maxNodes || depth > AUTOMATION_CORE_BUDGETS.agentRunProtocol.maxDepth) throw new TypeError('Protocol value exceeds structural budget.');
-    if (current === null || typeof current === 'boolean') { addOutput(JSON.stringify(current)); return current; }
-    if (typeof current === 'number') {
-      if (!Number.isFinite(current)) throw new TypeError('Protocol value is not JSON data.');
-      addOutput(JSON.stringify(current));
-      return current;
-    }
-    if (typeof current === 'string') { addString(current); addOutput(JSON.stringify(current)); return current; }
-    if (typeof current !== 'object') throw new TypeError('Protocol value is not JSON data.');
-    if (ancestors.has(current)) throw new TypeError('Protocol value contains a cycle.');
-    ancestors.add(current);
-    try {
-      if (arrayIsArray(current)) {
-      const prototype = objectPrototypeOf(current);
-      if ((prototype !== Array.prototype && prototype !== null) || ownSymbols(current).length !== 0) throw new TypeError('Protocol array is not native data.');
-      const length = ownDescriptor(current, 'length');
-      if (!length || !own.call(length, 'value') || !Number.isSafeInteger(length.value) || length.value < 0 || objectKeys(current).length !== length.value) throw new TypeError('Protocol array is not dense data.');
-      if (length.value > AUTOMATION_CORE_BUDGETS.agentRunProtocol.maxNodes - nodes) throw new TypeError('Protocol value exceeds structural budget.');
-      const output: unknown[] = [];
-      addOutput('[');
-      for (let index = 0; index < length.value; index += 1) {
-        const descriptor = ownDescriptor(current, String(index));
-        if (!descriptor || !own.call(descriptor, 'value') || !descriptor.enumerable) throw new TypeError('Protocol array is not dense data.');
-        if (index) addOutput(',');
-        appendArrayItem(output, visit(descriptor.value, depth + 1));
-      }
-      addOutput(']');
-      return output;
-    }
-    const record = ownRecord(current); if (!record) throw new TypeError('Protocol value is not a plain data object.');
-    const output: Record<string, unknown> = Object.create(null);
-    const keys = objectKeys(record);
-    if (keys.length > AUTOMATION_CORE_BUDGETS.agentRunProtocol.maxNodes - nodes) throw new TypeError('Protocol value exceeds structural budget.');
-    addOutput('{');
-    for (let index = 0; index < keys.length; index += 1) {
-      const key = keys[index]!;
-      const descriptor = ownDescriptor(record, key);
-      if (!descriptor || !own.call(descriptor, 'value') || !descriptor.enumerable) throw new TypeError('Protocol value is not plain data.');
-      addString(key);
-      if (index) addOutput(',');
-      addOutput(JSON.stringify(key)); addOutput(':');
-      defineOwn(output, key, { configurable: true, enumerable: true, value: visit(descriptor.value, depth + 1), writable: true });
-    }
-    addOutput('}');
-    return output;
-    } finally { ancestors.delete(current); }
-  };
-  return visit(value, 0);
-}
-/** Compatibility export for the Agent Run wire digest contract. */
-export function canonicalStableJson(value: unknown): string { return canonicalCore(dealiasedProtocolJson(value), AUTOMATION_CORE_BUDGETS.agentRunProtocol); }
 async function sha256Json(value: unknown): Promise<string> {
   const copy = canonicalStableJson(value);
   const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(copy)));

@@ -61,7 +61,7 @@ export function projectIntentCandidateReviewSurfaceWidth(viewportWidth: number, 
 
 /** Static advisory boundary shared by the dialog and server-rendered review artifacts. */
 export function ProjectIntentCandidateReviewBoundary() {
-  return <section aria-label="Candidate review boundary" className="rounded border border-accent-muted bg-accent-muted/20 p-3">
+  return <section aria-label="Candidate review boundary" className="rounded border border-accent-muted bg-accent-surface p-3">
     <div className="flex flex-wrap gap-2">
       <span className="rounded border border-border px-2 py-0.5 text-[10px] text-secondary">Local Review</span>
       <span className="rounded border border-border px-2 py-0.5 text-[10px] text-secondary">Unverified Proposal</span>
@@ -82,12 +82,12 @@ export function ProjectIntentCandidateReviewJsonDisclosure({ canonicalJson, copy
 
 /** Parent-owned, fixed action feedback; this dialog never derives or augments its text. */
 export function ProjectIntentCandidateReviewDownloadFeedbackNotice({ feedback }: { readonly feedback: ProjectIntentCandidateReviewDownloadFeedback }) {
-  return <p aria-atomic="true" className={feedback.kind === 'failure' ? 'mt-2 max-w-full break-words text-[11px] leading-4 text-red-100' : 'mt-2 max-w-full break-words text-[11px] leading-4 text-secondary'} role={feedback.kind === 'failure' ? 'alert' : 'status'}>{feedback.message}</p>;
+  return <p aria-atomic="true" className={feedback.kind === 'failure' ? 'mt-2 max-w-full break-words text-[11px] leading-4 text-primary' : 'mt-2 max-w-full break-words text-[11px] leading-4 text-secondary'} role={feedback.kind === 'failure' ? 'alert' : 'status'}>{feedback.message}</p>;
 }
 
 /** Copy feedback is deliberately separate from download feedback to preserve each local handoff result. */
 export function ProjectIntentCandidateReviewCopyFeedbackNotice({ feedback }: { readonly feedback: ProjectIntentCandidateReviewCopyFeedback }) {
-  return <p aria-atomic="true" className={feedback.kind === 'failure' ? 'mt-2 max-w-full break-words text-[11px] leading-4 text-red-100' : 'mt-2 max-w-full break-words text-[11px] leading-4 text-secondary'} role={feedback.kind === 'failure' ? 'alert' : 'status'}>{feedback.message}</p>;
+  return <p aria-atomic="true" className={feedback.kind === 'failure' ? 'mt-2 max-w-full break-words text-[11px] leading-4 text-primary' : 'mt-2 max-w-full break-words text-[11px] leading-4 text-secondary'} role={feedback.kind === 'failure' ? 'alert' : 'status'}>{feedback.message}</p>;
 }
 
 function countLabel(count: number, singular: string): string {

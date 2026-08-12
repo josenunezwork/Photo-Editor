@@ -36,12 +36,15 @@ export function expectationSummaryLine(
  * Hue lives on the icon rather than the label on purpose. `--danger` measures
  * 3.39:1 as text on the dark panel (tokens.css says so explicitly), which is
  * why the codebase's own rule is that danger cards render prose in
- * `--text-primary`; and there is no theme-safe success token at all — every
- * emerald that clears 4.5:1 on the dark panel falls under 3:1 on the light
- * one. A 4×4 glyph only needs the 3:1 non-text floor, which emerald-600 and
- * `--danger` both clear in both themes, so the colour rides there and the
- * words stay legible. The pre-IMP30 badge set its label in `emerald-200` on an
+ * `--text-primary`. A 4×4 glyph only needs the 3:1 non-text floor, which both
+ * hues clear in both themes, so the colour rides there and the words stay
+ * legible. The pre-IMP30 badge set its label in `emerald-200` on an
  * `emerald-400/10` wash: unreadable under the light theme.
+ *
+ * The literal `emerald-600` this used to hold was the workaround for there
+ * being no success token. IMP31 added one — `--success` is theme-aware and
+ * floored at 4.5:1 on every surface of both themes, so it is strictly safer
+ * here than the single fixed emerald was, and it is now the shared value.
  */
 const VERDICT_PRESENTATION: Readonly<
   Record<
@@ -58,7 +61,7 @@ const VERDICT_PRESENTATION: Readonly<
     Icon: CheckCircle2,
     frame: "border-border bg-panel",
     label: "text-primary",
-    icon: "text-emerald-600",
+    icon: "text-success",
   },
   fail: {
     Icon: CircleAlert,

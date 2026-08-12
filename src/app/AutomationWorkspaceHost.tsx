@@ -267,8 +267,8 @@ export function AutomationWorkspaceHost() {
           <BriefcaseBusiness aria-hidden="true" className="h-4 w-4 text-accent" />
           <span>Jobs</span>
           {launcherSummary.badge === 'fatal-load' ? <span aria-hidden="true" className="rounded-full bg-danger px-1.5 py-0.5 text-[10px] font-semibold text-white">!</span> : null}
-          {launcherSummary.badge === 'mutation-unconfirmed' || launcherSummary.badge === 'runner-unavailable' || launcherSummary.badge === 'runner-stopped' || launcherSummary.badge === 'snapshot-stale' ? <span aria-hidden="true" className="rounded-full border border-yellow-400/50 bg-yellow-400/15 px-1.5 py-0.5 text-[10px] font-semibold text-yellow-100">!</span> : null}
-          {launcherSummary.badge === 'attention' ? <span aria-hidden="true" className="rounded-full border border-yellow-400/50 bg-yellow-400/15 px-1.5 py-0.5 text-[10px] font-semibold text-yellow-100">{launcherSummary.attentionCount}</span> : null}
+          {launcherSummary.badge === 'mutation-unconfirmed' || launcherSummary.badge === 'runner-unavailable' || launcherSummary.badge === 'runner-stopped' || launcherSummary.badge === 'snapshot-stale' ? <span aria-hidden="true" className="rounded-full border border-yellow-400/50 bg-yellow-400/15 px-1.5 py-0.5 text-[10px] font-semibold text-primary">!</span> : null}
+          {launcherSummary.badge === 'attention' ? <span aria-hidden="true" className="rounded-full border border-yellow-400/50 bg-yellow-400/15 px-1.5 py-0.5 text-[10px] font-semibold text-primary">{launcherSummary.attentionCount}</span> : null}
           {launcherSummary.badge === 'active' ? <span aria-hidden="true" className="rounded-full bg-accent px-1.5 py-0.5 text-[10px] font-semibold text-white">{launcherSummary.activeCount}</span> : null}
         </button>
       ) : hydrationState === 'loading' ? (

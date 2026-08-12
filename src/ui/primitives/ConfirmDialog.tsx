@@ -76,7 +76,7 @@ export function ConfirmDialog({
       title={title}
     >
       <div aria-busy={confirming} className={DIALOG_FOOTER_CLASS + ' mt-4'}>
-        {error ? <p className="mr-auto rounded border border-danger/40 bg-danger/10 px-2 py-1 text-[11px] leading-4 text-primary" role="alert">{error}</p> : null}
+        {error ? <p className="mr-auto rounded border border-danger bg-danger-surface px-2 py-1 text-[11px] leading-4 text-primary" role="alert">{error}</p> : null}
         <button
           className="focus-ring min-h-11 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
           disabled={confirming}

@@ -1,3 +1,30 @@
+/**
+ * WHY THIS FILE AND `ReviewedProcedureWorkspaceV3.tsx` BOTH EXIST.
+ *
+ * They are not two versions of one screen and neither is dead. This file is the
+ * single mounted entry point — `runWorkspace/ReviewedProcedureWorkspaceMount`
+ * renders only `ReviewedProcedureWorkspace`, and nothing else in `src/` imports
+ * the V3 file except this one (its other importers are its own tests).
+ *
+ * What this file is: the import/admission shell. It holds the untrusted JSON
+ * import, the size fence, the versioned admission call, and the skill-library
+ * and outcome-memory wiring that are common to every procedure version. Once
+ * `admitAgentProcedureVersionedWorkspacePolicy` reports a version it hands off:
+ *   • V1 — run inline by this component (the tail of the file);
+ *   • V2 — `ReviewedProcedureWorkspaceV2`, defined below in this file;
+ *   • V3 — `ReviewedProcedureWorkspaceV3`, the separate file.
+ *
+ * Why V3 is a separate file rather than another in-file branch: ADR 0007 gives
+ * V3 its own control-flow interpreter, role binding, milestone-permit contract
+ * and terminal outcome proof — a different execution boundary, not a different
+ * layout. The two runners share no runner code, and the ~1.9% line overlap
+ * between the files is import lines and closing JSX. IMP31 catalog item 11
+ * called them "near-duplicates"; that measurement was wrong, and merging them
+ * would fuse two deliberately separate authority paths.
+ *
+ * If you are here to reduce size: the duplication worth removing is *inside*
+ * this file, not between the files.
+ */
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Play, Square } from "lucide-react";

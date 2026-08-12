@@ -455,7 +455,7 @@ function CriteriaControls({
           />
           {titleError ? (
             <span
-              className="text-[11px] text-danger"
+              className="text-[11px] text-primary"
               id="project-mission-title-error"
             >
               {titleError}
@@ -513,7 +513,7 @@ function CriteriaControls({
           />
           {maximumError ? (
             <span
-              className="text-[11px] text-danger"
+              className="text-[11px] text-primary"
               id="project-mission-maximum-error"
             >
               {maximumError}
@@ -741,7 +741,7 @@ function TargetList({
         </>
       ) : (
         <p
-          className="mt-2 rounded border border-danger/40 bg-danger/10 p-3 text-[12px] text-danger"
+          className="mt-2 rounded border border-danger bg-panel p-3 text-[12px] text-primary"
           role="alert"
         >
           No available project images match these local rules.
@@ -1035,7 +1035,7 @@ export function ProjectMissionWorkspace({
       ) : null}
       {counts ? (
         <section
-          className="rounded border border-accent-muted bg-accent-muted/10 p-3 text-[11px] leading-5 text-secondary"
+          className="rounded border border-accent-muted bg-accent-surface p-3 text-[11px] leading-5 text-secondary"
           aria-label="Local match count"
         >
           <span className="font-medium text-primary">Match result:</span>{" "}
@@ -1080,7 +1080,7 @@ export function ProjectMissionWorkspace({
             criteriaInputError ||
             resolutionResult.error))) ? (
         <p
-          className="rounded border border-danger/40 bg-danger/10 p-3 text-[12px] text-danger"
+          className="rounded border border-danger bg-panel p-3 text-[12px] text-primary"
           role="alert"
         >
           {actionBlockedReason}

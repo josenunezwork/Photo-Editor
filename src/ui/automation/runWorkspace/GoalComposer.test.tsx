@@ -8,10 +8,14 @@ import type { AgentRunHistoryEntryV1 } from "@/lib/automation/agent/agentRunHist
 import type { AgentRunContinuationSeedV1 } from "@/lib/automation/agent/agentRunContinuation";
 
 import {
+  GOAL_CAP_NOTICE_ID,
+  GOAL_COUNTER_ID,
+  GOAL_VERDICT_ID,
   GoalComposer,
   GoalComposerHelpers,
   type GoalComposerHistoryStore,
 } from "./GoalComposer";
+import { AGENT_GOAL_PREFLIGHT_GOAL_CHAR_CAP } from "@/lib/automation/agent/agentGoalPreflight";
 
 afterEach(cleanup);
 
@@ -154,6 +158,38 @@ describe("Goal composer — textarea contract the workspace relies on", () => {
     expect(goalInput().getAttribute("aria-describedby")).toBe(
       "agent-run-local-region-review-announcement",
     );
+  });
+
+  it("associates the counter, the cap notice and the verdict with the field", async () => {
+    render(<Harness initialValue="Improve tone and color." />);
+
+    // The verdict is debounced; it joins the description once it settles.
+    await waitFor(() =>
+      expect(
+        goalInput().getAttribute("aria-describedby")?.split(" "),
+      ).toContain(GOAL_VERDICT_ID),
+    );
+    const ids = goalInput().getAttribute("aria-describedby")?.split(" ") ?? [];
+    expect(ids).toContain(GOAL_COUNTER_ID);
+    expect(ids).not.toContain(GOAL_CAP_NOTICE_ID);
+    // Every referenced id must resolve, or the description is silent.
+    for (const id of ids) expect(document.getElementById(id)).not.toBeNull();
+
+    // The preflight is advisory and cannot block a run, so the field is never
+    // marked invalid on its account.
+    expect(goalInput().getAttribute("aria-invalid")).toBeNull();
+  });
+
+  it("adds the cap notice to the description, ahead of everything else", async () => {
+    render(
+      <Harness initialValue={"a".repeat(AGENT_GOAL_PREFLIGHT_GOAL_CHAR_CAP)} />,
+    );
+
+    await waitFor(() =>
+      expect(document.getElementById(GOAL_CAP_NOTICE_ID)).not.toBeNull(),
+    );
+    const ids = goalInput().getAttribute("aria-describedby")?.split(" ") ?? [];
+    expect(ids[0]).toBe(GOAL_CAP_NOTICE_ID);
   });
 
   it("mirrors the locked-run read-only state", () => {

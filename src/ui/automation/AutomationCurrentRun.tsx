@@ -7,10 +7,12 @@ import { useAutomationJobsStore } from "@/state/automationJobsStore";
 
 import {
   automationJobBatchProgress,
+  automationJobDisplayName,
   automationJobLiveStatus,
   automationJobSelectedTargetCount,
   automationJobStatusLabel,
 } from "./automationJobsViewModel";
+import { AutomationJobLiveRegion } from "./AutomationJobLiveRegion";
 import { BatchTreatmentJourney } from "./BatchTreatmentJourney";
 
 export interface AutomationCurrentRunProps {
@@ -27,11 +29,16 @@ export type AutomationCurrentRunPresentation =
       category: "queued" | "running" | "paused" | "attention" | "terminal";
       completed: number | null;
       exported: number | null;
+      /** Whose run this is; the narration channel says so before it reports. */
+      jobName: string;
       journeyComplete: boolean;
       liveStatus: string;
       selected: number | null;
       skipped: number | null;
+      status: AutomationJobStatus;
       statusLabel: string;
+      /** Target count the progress is measured against; `0` when unknown. */
+      total: number;
     };
 
 function currentRunCategory(
@@ -66,11 +73,14 @@ export function automationCurrentRunPresentation(
     category: currentRunCategory(job.status),
     completed: progress?.completed ?? null,
     exported: progress?.exported ?? null,
+    jobName: automationJobDisplayName(job),
     journeyComplete: job.status === "succeeded",
     liveStatus: automationJobLiveStatus(job),
     selected: automationJobSelectedTargetCount(job),
     skipped: progress?.skipped ?? null,
+    status: job.status,
     statusLabel: automationJobStatusLabel(job.status),
+    total: progress?.total ?? 0,
   };
 }
 
@@ -81,13 +91,13 @@ function categoryClass(
   >["category"],
 ): string {
   if (category === "attention")
-    return "border-yellow-400/35 bg-yellow-400/10 text-yellow-100";
+    return "border-yellow-400/35 bg-yellow-400/10 text-primary";
   if (category === "terminal")
     return "border-border bg-panel-raised text-secondary";
   if (category === "running")
-    return "border-accent/40 bg-accent/10 text-blue-100";
+    return "border-accent bg-accent-surface text-blue-100";
   if (category === "paused")
-    return "border-yellow-400/35 bg-yellow-400/10 text-yellow-100";
+    return "border-yellow-400/35 bg-yellow-400/10 text-primary";
   return "border-border bg-panel-raised text-secondary";
 }
 
@@ -145,7 +155,7 @@ export function AutomationCurrentRun({ jobId }: AutomationCurrentRunProps) {
             Current Batch Treatment
           </h2>
           <p
-            className="mt-2 text-[12px] leading-5 text-yellow-100"
+            className="mt-2 text-[12px] leading-5 text-primary"
             role="status"
           >
             This receipt’s durable job is not in the current Jobs list. Open
@@ -171,7 +181,7 @@ export function AutomationCurrentRun({ jobId }: AutomationCurrentRunProps) {
             Current Batch Treatment
           </h2>
           <p
-            className="mt-2 text-[12px] leading-5 text-yellow-100"
+            className="mt-2 text-[12px] leading-5 text-primary"
             role="status"
           >
             Jobs could not load its durable local records. Open Jobs and retry
@@ -202,16 +212,32 @@ export function AutomationCurrentRun({ jobId }: AutomationCurrentRunProps) {
             >
               Current Batch Treatment
             </h2>
-            <p
-              aria-atomic="true"
-              aria-live="polite"
-              className="mt-1 text-[12px] leading-5"
-              role="status"
-            >
+            {/*
+              Visible status, not a live region. It used to be both, and its
+              sentence changes on every completed target, so a 1,000-target
+              batch queued up to 1,000 announcements. The spoken channel is now
+              the gated one below; this line still shows every number, live.
+            */}
+            <p className="mt-1 text-[12px] leading-5">
               {presentation.liveStatus}
             </p>
+            <AutomationJobLiveRegion
+              completed={presentation.completed ?? 0}
+              jobName={presentation.jobName}
+              message={presentation.liveStatus}
+              status={presentation.status}
+              total={presentation.total}
+            />
           </div>
-          <span className="rounded border border-current/30 px-2 py-1 text-[10px] font-medium">
+          {/*
+            `border-current/30` emitted no CSS at all — Tailwind 3 cannot apply
+            an opacity modifier to `currentColor` any more than it can to a bare
+            `var(--token)`, so this badge drew Preflight's #e5e7eb grey and the
+            status hue never reached its frame. `border-current` is the same
+            intent in a form that compiles: the frame follows the label colour
+            `categoryClass` already sets.
+          */}
+          <span className="rounded border border-current px-2 py-1 text-[10px] font-medium">
             {presentation.statusLabel}
           </span>
         </div>

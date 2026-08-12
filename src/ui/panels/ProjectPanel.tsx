@@ -340,7 +340,7 @@ export function ProjectPanel() {
               data-project-row={project.id}
               key={project.id}
             >
-              <div className="flex items-center gap-2 border-b border-border/60 px-2.5 py-2">
+              <div className="flex items-center gap-2 border-b border-border px-2.5 py-2">
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
                     {project.colorTag ? (
@@ -436,7 +436,7 @@ export function ProjectPanel() {
                 <Tooltip content={'Delete ' + project.name} side="left">
                   <button
                     aria-label={'Delete project ' + project.name}
-                    className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-danger hover:bg-danger/10 hover:text-danger"
+                    className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-danger hover:bg-danger-surface hover:text-danger"
                     data-project-delete={project.id}
                     onClick={() => setDeleteTarget(project)}
                     type="button"
@@ -513,7 +513,7 @@ export function ProjectPanel() {
                       <Tooltip content="Remove from project" side="left">
                         <button
                           aria-label={'Remove ' + ref.title + ' from ' + project.name}
-                          className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-danger hover:bg-danger/10 hover:text-danger disabled:cursor-not-allowed disabled:opacity-40"
+                          className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-danger hover:bg-danger-surface hover:text-danger disabled:cursor-not-allowed disabled:opacity-40"
                           data-project-document-remove={ref.id}
                           disabled={working}
                           onClick={() => setRemoveTarget({ project, ref })}

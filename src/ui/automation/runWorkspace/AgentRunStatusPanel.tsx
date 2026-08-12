@@ -66,7 +66,7 @@ const ACTIVITY_FRAME: Readonly<Record<AgentRunActivityV1, string>> =
   Object.freeze({
     idle: "border-border bg-panel",
     working: "border-border bg-panel",
-    waiting: "border-accent/50 bg-accent/10",
+    waiting: "border-accent bg-accent-surface",
     settled: "border-border bg-panel",
     failed: "border-border border-l-2 border-l-danger bg-panel",
   });
@@ -77,7 +77,9 @@ const ACTIVITY_LABEL_CLASS: Readonly<Record<AgentRunActivityV1, string>> =
     working: "text-secondary",
     waiting: "text-accent-hover",
     settled: "text-secondary",
-    failed: "text-danger",
+    // The frame already carries the danger left border and the dot is
+    // `bg-danger`; --danger is under the 4.5:1 text floor, so the word is not.
+    failed: "text-primary",
   });
 
 /**

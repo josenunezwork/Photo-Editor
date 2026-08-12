@@ -130,10 +130,13 @@ describe("automationCurrentRunPresentation", () => {
     expect(automationCurrentRunPresentation(job, "ready")).toEqual({
       kind: "available",
       category: "running",
+      jobName: "Treatment",
+      status: "running",
       statusLabel: "Running",
       liveStatus: "Running. 2 of 3 targets completed. Active target 3.",
       selected: 3,
       completed: 2,
+      total: 3,
       skipped: 1,
       exported: 1,
       journeyComplete: false,

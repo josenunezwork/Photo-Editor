@@ -525,7 +525,7 @@ export function ProjectsSection() {
                   >
                     {remoteProjects.map((remote) => (
                       <div
-                        className="flex flex-col overflow-hidden rounded border border-dashed border-border bg-panel-raised/60 opacity-70"
+                        className="flex flex-col overflow-hidden rounded border border-dashed border-border bg-panel-raised opacity-70"
                         data-remote-project-card={remote.id}
                         key={remote.id}
                       >
@@ -594,7 +594,7 @@ export function ProjectsSection() {
               value={createName}
             />
           </div>
-          {createError ? <p className="rounded border border-danger/40 bg-danger/10 px-2 py-1.5 text-[12px] leading-4 text-primary" role="alert">{createError}</p> : null}
+          {createError ? <p className="rounded border border-danger bg-danger-surface px-2 py-1.5 text-[12px] leading-4 text-primary" role="alert">{createError}</p> : null}
           <DialogButtons actionLabel={creatingProject ? 'Creating…' : 'Create'} disabled={!canCreate || creatingProject} onCancel={() => setCreateOpen(false)} />
         </form>
       </Dialog>

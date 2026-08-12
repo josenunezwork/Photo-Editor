@@ -1695,7 +1695,7 @@ export function LocalRegionCleanupWorkspace({
           className={
             messageIsStatus
               ? 'mt-3 rounded border border-border bg-panel-raised p-3 text-primary'
-              : 'mt-3 rounded border border-danger/60 bg-danger/10 p-3 text-primary'
+              : 'mt-3 rounded border border-danger bg-danger-surface p-3 text-primary'
           }
           ref={messageRef}
           role={messageIsStatus ? 'status' : 'alert'}
@@ -1757,7 +1757,7 @@ export function LocalRegionCleanupWorkspace({
                 {maskFrame
                   ? regions.map((region) => (
                       <span
-                        className="pointer-events-none absolute border-2 border-accent bg-accent/20"
+                        className="pointer-events-none absolute border-2 border-accent bg-accent-veil"
                         key={region.id}
                         style={{
                           left:
@@ -1785,7 +1785,7 @@ export function LocalRegionCleanupWorkspace({
                   ? lastApprovedDraftOffer.regions.map((region) => (
                       <span
                         aria-hidden="true"
-                        className="pointer-events-none absolute border-2 border-dashed border-accent/70 bg-transparent"
+                        className="pointer-events-none absolute border-2 border-dashed border-accent bg-transparent"
                         key={`last-approved-${region.id}`}
                         style={{
                           left:
@@ -1835,7 +1835,7 @@ export function LocalRegionCleanupWorkspace({
           {lastApprovedDraftOffer ? (
             <section
               aria-label="Last Approved Region Draft"
-              className="mt-3 rounded border border-accent/60 bg-accent/10 p-3"
+              className="mt-3 rounded border border-accent bg-accent-surface p-3"
             >
               <h3 className="font-medium text-primary">
                 Last Approved Region Draft
@@ -1888,7 +1888,7 @@ export function LocalRegionCleanupWorkspace({
               </p>
             ) : null}
             <p
-              className="mt-2 rounded border border-danger/60 bg-danger/10 p-2 text-[11px] leading-4 text-primary"
+              className="mt-2 rounded border border-danger bg-danger-surface p-2 text-[11px] leading-4 text-primary"
               id="regional-blur-warning"
             >
               Regional Blur is cosmetic only, not redaction: details can remain
@@ -1896,7 +1896,7 @@ export function LocalRegionCleanupWorkspace({
               information.
             </p>
             <div className="mt-2 grid gap-2 sm:grid-cols-3">
-              <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded border border-border bg-panel px-3 hover:bg-hover has-[:checked]:border-accent has-[:checked]:bg-accent/10 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-45">
+              <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded border border-border bg-panel px-3 hover:bg-hover has-[:checked]:border-accent has-[:checked]:bg-accent-surface has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-45">
                 <input
                   checked={treatment === 'content-aware-fill'}
                   className="focus-ring"
@@ -1908,12 +1908,12 @@ export function LocalRegionCleanupWorkspace({
                 />
                 <span>Content-Aware Fill — reconstruct nearby texture</span>
                 {advisoryTreatment === 'content-aware-fill' ? (
-                  <span className="rounded border border-accent/60 px-2 py-0.5 text-[10px] text-primary">
+                  <span className="rounded border border-accent px-2 py-0.5 text-[10px] text-primary">
                     Suggested From Your Local Goal
                   </span>
                 ) : null}
               </label>
-              <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded border border-border bg-panel px-3 hover:bg-hover has-[:checked]:border-accent has-[:checked]:bg-accent/10 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-45">
+              <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded border border-border bg-panel px-3 hover:bg-hover has-[:checked]:border-accent has-[:checked]:bg-accent-surface has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-45">
                 <input
                   checked={treatment === 'opaque-cover'}
                   className="focus-ring"
@@ -1925,12 +1925,12 @@ export function LocalRegionCleanupWorkspace({
                 />
                 <span>Opaque Cover — paint solid black</span>
                 {advisoryTreatment === 'opaque-cover' ? (
-                  <span className="rounded border border-accent/60 px-2 py-0.5 text-[10px] text-primary">
+                  <span className="rounded border border-accent px-2 py-0.5 text-[10px] text-primary">
                     Suggested From Your Local Goal
                   </span>
                 ) : null}
               </label>
-              <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded border border-border bg-panel px-3 hover:bg-hover has-[:checked]:border-accent has-[:checked]:bg-accent/10 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-45">
+              <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded border border-border bg-panel px-3 hover:bg-hover has-[:checked]:border-accent has-[:checked]:bg-accent-surface has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-45">
                 <input
                   aria-describedby="regional-blur-warning"
                   checked={treatment === 'regional-gaussian-blur'}
@@ -1943,7 +1943,7 @@ export function LocalRegionCleanupWorkspace({
                 />
                 <span>Regional Blur — cosmetic only, not redaction</span>
                 {String(advisoryTreatment) === 'regional-gaussian-blur' ? (
-                  <span className="rounded border border-accent/60 px-2 py-0.5 text-[10px] text-primary">
+                  <span className="rounded border border-accent px-2 py-0.5 text-[10px] text-primary">
                     Suggested From Your Local Goal
                   </span>
                 ) : null}
@@ -1981,7 +1981,7 @@ export function LocalRegionCleanupWorkspace({
             </p>
           )}
           {segmentationMask ? (
-            <section aria-label="Accepted Local Segmentation Mask" className="mt-3 rounded border border-accent/60 bg-accent/10 p-3">
+            <section aria-label="Accepted Local Segmentation Mask" className="mt-3 rounded border border-accent bg-accent-surface p-3">
               <p className="text-[11px] leading-4 text-secondary">
                 Accepted local {segmentationMask.descriptor.candidate === 'sky-estimate' ? 'Experimental Sky Estimate' : segmentationMask.descriptor.candidate} mask for this exact Source. It is in memory only and replaces manual regions for the next preview.
               </p>
@@ -2032,12 +2032,12 @@ export function LocalRegionCleanupWorkspace({
               preview.
             </p>
             {initialSuggestedRegion && !suggestedRegionAdded ? (
-              <section aria-label="Agent Suggested Region" className="mt-3 rounded border border-accent/60 bg-accent/10 p-3">
+              <section aria-label="Agent Suggested Region" className="mt-3 rounded border border-accent bg-accent-surface p-3">
                 <p className="text-[11px] leading-4 text-secondary">
                   Agent suggestion: x {initialSuggestedRegion.rect.x}, y {initialSuggestedRegion.rect.y}, width {initialSuggestedRegion.rect.width}, height {initialSuggestedRegion.rect.height}. It is display-only advice, not a selection, mask, treatment, approval, or execution authority.
                 </p>
                 <button
-                  className="focus-ring mt-2 min-h-11 rounded border border-accent px-3 hover:bg-accent/20 disabled:opacity-45"
+                  className="focus-ring mt-2 min-h-11 rounded border border-accent px-3 hover:bg-accent-surface-strong disabled:opacity-45"
                   disabled={busy || regions.length >= LOCAL_REGION_CLEANUP_MAX_REGIONS}
                   onClick={addSuggestedRegionFromAgentReview}
                   type="button"
@@ -2048,7 +2048,7 @@ export function LocalRegionCleanupWorkspace({
             ) : null}
             {coverage > LOCAL_REGION_CLEANUP_MAX_COVERAGE_PERCENT ? (
               <div
-                className="mt-2 flex flex-wrap items-center gap-2 rounded border border-danger/60 bg-danger/10 p-2"
+                className="mt-2 flex flex-wrap items-center gap-2 rounded border border-danger bg-danger-surface p-2"
                 role="status"
               >
                 <p className="text-primary">
@@ -2121,7 +2121,7 @@ export function LocalRegionCleanupWorkspace({
                         />
                         {error ? (
                           <span
-                            className="text-[11px] text-danger"
+                            className="text-[11px] text-primary"
                             id={`${key}-error`}
                           >
                             {error}
@@ -2132,7 +2132,7 @@ export function LocalRegionCleanupWorkspace({
                   })}
                   <button
                     aria-label={`Remove ${region.id}`}
-                    className="focus-ring min-h-11 rounded border border-danger/60 px-3 text-primary hover:bg-danger/10 disabled:opacity-45"
+                    className="focus-ring min-h-11 rounded border border-danger px-3 text-primary hover:bg-danger-surface disabled:opacity-45"
                     disabled={busy}
                     onClick={() =>
                       updateRegions(
@@ -2211,7 +2211,7 @@ export function LocalRegionCleanupWorkspace({
                   Revise Regions
                 </button>
                 <button
-                  className="focus-ring min-h-11 rounded border border-accent px-4 hover:bg-accent/20 disabled:opacity-45"
+                  className="focus-ring min-h-11 rounded border border-accent px-4 hover:bg-accent-surface-strong disabled:opacity-45"
                   disabled={busy || approved || !resultIsCurrent}
                   onClick={() => void approve()}
                   type="button"

@@ -1,0 +1,135 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+import { describe, expect, it } from 'vitest';
+
+import {
+  NON_TEXT_CONTRAST_FLOOR,
+  TEXT_CONTRAST_FLOOR,
+  contrastRatio,
+  type ResolvedThemeMode,
+} from '@/lib/appearance';
+
+/*
+ * Contrast floors for the `--success` / `--warn` token families.
+ *
+ * These tokens exist because the hard-coded palette classes they replace carry
+ * one fixed hue across both themes — `text-yellow-100` measures 1.03:1 on the
+ * light panel. So the whole point of the pair is that each theme's value is
+ * measured against that theme's surfaces, and this file is what keeps that true
+ * when someone retunes a hue.
+ *
+ * Ratios are asserted against the floors, never against exact hexes, so
+ * retuning stays possible and regressing below AA does not. Surfaces are read
+ * back out of tokens.css for the same reason the sibling accent/danger suite
+ * does it: the stylesheet is the only copy that ships.
+ */
+
+const TOKENS_CSS = readFileSync(resolve(import.meta.dirname, './tokens.css'), 'utf8');
+
+function tokenBlock(selector: string): string {
+  const start = TOKENS_CSS.indexOf(selector + ' {');
+  expect(start, 'tokens.css is missing the ' + selector + ' block').toBeGreaterThanOrEqual(0);
+  const end = TOKENS_CSS.indexOf('}', start);
+  return TOKENS_CSS.slice(start, end);
+}
+
+function tokenValue(selector: string, name: string): string {
+  const match = new RegExp('--' + name + ':\\s*(#[\\da-f]{6})').exec(tokenBlock(selector));
+  expect(match, selector + ' should define --' + name + ' as a 6-digit hex').not.toBeNull();
+  return match?.[1] ?? '';
+}
+
+const SELECTOR: Readonly<Record<ResolvedThemeMode, string>> = {
+  dark: ':root',
+  light: ":root[data-theme='light']",
+};
+
+const THEMES: readonly ResolvedThemeMode[] = ['dark', 'light'];
+const STATES = ['success', 'warn'] as const;
+
+/**
+ * The surfaces a state card actually sits on. `hover` is included because the
+ * agent surface puts these cards inside hoverable rows, and `hover` is the
+ * lowest-contrast common backdrop on the dark theme.
+ */
+function surfacesFor(theme: ResolvedThemeMode) {
+  const selector = SELECTOR[theme];
+  return {
+    app: tokenValue(selector, 'bg-app'),
+    hover: tokenValue(selector, 'bg-hover'),
+    panel: tokenValue(selector, 'bg-panel'),
+    panelRaised: tokenValue(selector, 'bg-panel-raised'),
+  };
+}
+
+describe('--success / --warn state hues', () => {
+  for (const theme of THEMES) {
+    const surfaces = surfacesFor(theme);
+
+    for (const state of STATES) {
+      it('--' + state + ' clears the text floor on every ' + theme + ' surface', () => {
+        // Floored at 4.5 rather than 3, unlike --accent and --danger. Those two
+        // are pinned by other duties (--accent is the fill under white button
+        // labels; --danger likewise), so they can only ever be a border or a
+        // glyph. --success and --warn have no such constraint, so they are
+        // chosen strictly enough that a short label in them is still legible.
+        const hue = tokenValue(SELECTOR[theme], state);
+
+        for (const [name, surface] of Object.entries(surfaces)) {
+          expect(contrastRatio(hue, surface), state + ' on ' + name).toBeGreaterThanOrEqual(
+            TEXT_CONTRAST_FLOOR,
+          );
+        }
+      });
+
+      it('--' + state + ' stays legible on its own ' + theme + ' wash', () => {
+        const hue = tokenValue(SELECTOR[theme], state);
+        const wash = tokenValue(SELECTOR[theme], state + '-surface');
+        expect(contrastRatio(hue, wash)).toBeGreaterThanOrEqual(TEXT_CONTRAST_FLOOR);
+      });
+
+      it('--' + state + '-border frames its ' + theme + ' wash at the non-text floor', () => {
+        // 1.4.11: the frame is what separates the card from the panel, so it is
+        // judged against both the panel behind it and the wash inside it.
+        const border = tokenValue(SELECTOR[theme], state + '-border');
+        const wash = tokenValue(SELECTOR[theme], state + '-surface');
+        expect(contrastRatio(border, wash)).toBeGreaterThanOrEqual(NON_TEXT_CONTRAST_FLOOR);
+        expect(contrastRatio(border, surfaces.panel)).toBeGreaterThanOrEqual(NON_TEXT_CONTRAST_FLOOR);
+        expect(contrastRatio(border, surfaces.panelRaised)).toBeGreaterThanOrEqual(
+          NON_TEXT_CONTRAST_FLOOR,
+        );
+      });
+
+      it('--' + state + '-surface carries prose on the ' + theme + ' theme', () => {
+        // The wash replaces `bg-yellow-400/10`, whose companion `text-yellow-100`
+        // was the light-theme defect. Both text tokens a card may use are pinned
+        // here; `text-muted` is deliberately absent because it measures 3.77
+        // (warn) / 3.94 (success) on the dark washes and is NOT admissible.
+        const wash = tokenValue(SELECTOR[theme], state + '-surface');
+        expect(contrastRatio(tokenValue(SELECTOR[theme], 'text-primary'), wash))
+          .toBeGreaterThanOrEqual(TEXT_CONTRAST_FLOOR);
+        expect(contrastRatio(tokenValue(SELECTOR[theme], 'text-secondary'), wash))
+          .toBeGreaterThanOrEqual(TEXT_CONTRAST_FLOOR);
+      });
+    }
+  }
+
+  for (const state of STATES) {
+    it('--' + state + ' is theme-aware rather than one fixed hue', () => {
+      // The failure mode this whole family was added to remove: a single hue
+      // that reads on one theme and vanishes on the other.
+      expect(tokenValue(SELECTOR.light, state)).not.toBe(tokenValue(SELECTOR.dark, state));
+      expect(tokenValue(SELECTOR.light, state + '-surface'))
+        .not.toBe(tokenValue(SELECTOR.dark, state + '-surface'));
+    });
+  }
+
+  it('keeps success and warn distinguishable from danger on both themes', () => {
+    for (const theme of THEMES) {
+      const danger = tokenValue(SELECTOR[theme], 'danger');
+      expect(tokenValue(SELECTOR[theme], 'warn')).not.toBe(danger);
+      expect(tokenValue(SELECTOR[theme], 'success')).not.toBe(danger);
+    }
+  });
+});

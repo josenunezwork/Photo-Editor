@@ -1,3 +1,22 @@
+/**
+ * WHY THIS FILE AND `ReviewedProcedureWorkspace.tsx` BOTH EXIST.
+ *
+ * This is not a rewrite of `ReviewedProcedureWorkspace` and it is not dead
+ * code. It is the Procedure M / V3 *runner*, mounted by that file: after the
+ * shared import/admission shell there admits an `agent-procedure-v3` document,
+ * it renders this component keyed on the audit's execution digest. This file
+ * therefore never handles raw JSON import, versioned admission, or the skill
+ * library — those belong to the shell and are deliberately not repeated here.
+ *
+ * It exists apart because ADR 0007 gives V3 a different execution boundary,
+ * not a different look: its own control-flow interpreter, symbolic role
+ * binding, milestone schedule acknowledgement and one-use activation witness,
+ * revert-span witnesses, and a terminal outcome proof. None of that machinery
+ * is shared with the V1/V2 runners, and the two files' actual line overlap is
+ * ~1.9% — imports and closing JSX. IMP31 catalog item 11 recorded them as
+ * "near-duplicates"; that was a wrong measurement, and a merge would collapse
+ * two separately-reviewed authority paths into one.
+ */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Play, Square, Undo2 } from "lucide-react";
 

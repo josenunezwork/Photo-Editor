@@ -26,7 +26,7 @@ export function ContinueStrip({ tabs, onContinue }: ContinueStripProps) {
   return (
     <section
       aria-label="Continue editing"
-      className="animate-slide-up-fade border-b border-border bg-panel/60 px-4 py-3"
+      className="animate-slide-up-fade border-b border-border bg-panel px-4 py-3"
       data-hub-continue="true"
     >
       <div className="mb-2 text-[11px] font-medium uppercase tracking-normal text-muted">Continue editing</div>

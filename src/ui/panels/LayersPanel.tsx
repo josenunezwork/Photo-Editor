@@ -1734,7 +1734,7 @@ export function LayersPanel() {
       <div
         className={clsx(
           'relative min-h-0 flex-1 overflow-hidden rounded border bg-input transition-colors duration-150 ease-pro',
-          fileDragActive ? 'border-accent bg-accent-muted/20' : 'border-border',
+          fileDragActive ? 'border-accent bg-accent-surface' : 'border-border',
         )}
         onDragLeave={handleFileListDragLeave}
         onDragOver={handleFileListDragOver}
@@ -1743,7 +1743,7 @@ export function LayersPanel() {
         {fileDragActive ? (
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-1 z-10 grid place-items-center rounded border border-dashed border-accent bg-accent-muted/20 text-center text-[11px] font-medium text-primary"
+            className="pointer-events-none absolute inset-1 z-10 grid place-items-center rounded border border-dashed border-accent bg-accent-veil text-center text-[11px] font-medium text-primary"
           >
             {document ? 'Drop to place as a new layer' : 'Drop to open image'}
           </div>
@@ -2203,8 +2203,8 @@ function LayerRow({
             'focus-ring relative grid min-h-[48px] grid-cols-[22px_34px_minmax(0,1fr)_34px_18px] items-center gap-2 border-b border-border px-2 py-1.5 text-left last:border-b-0',
             'transition-colors duration-150 ease-pro hover:bg-hover',
             active && 'bg-active text-primary shadow-[inset_2px_0_0_var(--accent)]',
-            selected && !active && 'bg-accent-muted/40 text-primary shadow-[inset_1px_0_0_var(--accent)]',
-            matchedSearch && !selected && 'bg-accent-muted/25',
+            selected && !active && 'bg-accent-muted text-primary shadow-[inset_1px_0_0_var(--accent)]',
+            matchedSearch && !selected && 'bg-accent-surface',
             dragging && 'opacity-45',
           )}
           data-layer-id={layer.id}

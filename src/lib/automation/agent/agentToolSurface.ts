@@ -1,11 +1,13 @@
 /**
  * The closed per-tool facts for Agent Run.
  *
- * Keep every member of `AGENT_TOOL_NAMES` here.  Consumers deliberately read
- * this table instead of maintaining a second per-tool side-effect, parser,
- * explanation, capability-class, or execution-policy list.
+ * Keep every member of `AGENT_TOOL_NAMES` in this table.  Consumers
+ * deliberately read it instead of maintaining a second per-tool side-effect,
+ * parser, explanation, capability-class, or execution-policy list.  The name
+ * tuple itself is declared once in `./agentToolNames` and re-exported below —
+ * adding a tool still means adding it there *and* giving it its facts here.
  */
-import { AGENT_RASTER_TRANSFORM_TOOL_V1 } from './agentRasterTransform';
+import type { AgentToolNameV1 } from './agentToolNames';
 import type { AgentOperationClassV1 } from './agentOperationAllowlist';
 import { AGENT_LAYER_BLEND_MODE_IDS } from './agentDocumentGraph';
 import { AGENT_ADJUSTMENT_OPS_V1 } from './agentAdjustment';
@@ -20,27 +22,11 @@ import { AI_TREATMENT_PORTABLE_LOOK_IDS } from '../project/aiTreatmentPlan';
 import { AGENT_PROVIDER_SAFE_PHOTO_ACTION_IDS_V1 } from './agentCapabilityCatalog';
 import { OP_DEFINITIONS } from '@/engine/ops/registry';
 
-export const AGENT_TOOL_NAMES = [
-  'gimpshop.get_status',
-  'gimpshop.inspect_image',
-  'gimpshop.inspect_rect',
-  'gimpshop.validate_recipe',
-  'gimpshop.apply_recipe',
-  'gimpshop.set_layer_properties',
-  'gimpshop.add_adjustment',
-  'gimpshop.transform_layer',
-  'gimpshop.revert_last_agent_change',
-  'gimpshop.resize_canvas',
-  'gimpshop.apply_portable_look',
-  'gimpshop.add_text_layer',
-  'gimpshop.manage_effect',
-  'gimpshop.manage_selection',
-  'gimpshop.manage_layer_stack',
-  'gimpshop.manage_layer_mask',
-  AGENT_RASTER_TRANSFORM_TOOL_V1,
-  'gimpshop.request_export',
-] as const;
-export type AgentToolNameV1 = typeof AGENT_TOOL_NAMES[number];
+// The name tuple itself lives in the dependency-light `./agentToolNames` leaf
+// so a consumer that needs only the names does not drag every per-tool parser
+// below across a chunk boundary. It is re-exported here because this module
+// stays the place the rest of the codebase reads the tool surface from.
+export { AGENT_TOOL_NAMES, type AgentToolNameV1 } from './agentToolNames';
 
 export type AgentToolArgsParserV1 =
   | 'empty'

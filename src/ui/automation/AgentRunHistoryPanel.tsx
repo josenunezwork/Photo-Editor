@@ -189,8 +189,8 @@ const OUTCOME_VERDICT_LABEL: Readonly<Record<AgentOutcomeVerdictV1, string>> =
 
 const OUTCOME_VERDICT_CLASSES: Readonly<Record<AgentOutcomeVerdictV1, string>> =
   Object.freeze({
-    pass: "border-emerald-400/40 bg-emerald-400/10 text-emerald-200",
-    fail: "border-yellow-400/35 bg-yellow-400/10 text-yellow-100",
+    pass: "border-emerald-400/40 bg-emerald-400/10 text-primary",
+    fail: "border-yellow-400/35 bg-yellow-400/10 text-primary",
     unverifiable: "border-border bg-panel text-secondary",
   });
 
@@ -684,7 +684,7 @@ export function AgentRunHistoryPanel({
                             ) : null}
                             {repaired > 0 ? (
                               <span
-                                className="numeric rounded border border-yellow-400/30 bg-yellow-400/10 px-1.5 py-0.5 text-[11px] text-yellow-100"
+                                className="numeric rounded border border-yellow-400/30 bg-yellow-400/10 px-1.5 py-0.5 text-[11px] text-primary"
                                 data-agent-run-repaired="true"
                               >
                                 Repaired · {repaired} reverted{" "}
@@ -704,7 +704,7 @@ export function AgentRunHistoryPanel({
                 })}
               </ul>
               <button
-                className="focus-ring mt-3 min-h-11 rounded border border-danger px-2 text-[12px] text-danger hover:bg-hover"
+                className="focus-ring mt-3 min-h-11 rounded border border-danger px-2 text-[12px] text-primary hover:bg-hover"
                 onClick={() => setPendingConfirm({ kind: "clear" })}
                 type="button"
               >
@@ -900,7 +900,7 @@ export function AgentRunHistoryPanel({
               Replay Stored Run
             </button>
             <button
-              className="focus-ring min-h-11 rounded border border-danger px-2 text-[12px] text-danger hover:bg-hover"
+              className="focus-ring min-h-11 rounded border border-danger px-2 text-[12px] text-primary hover:bg-hover"
               onClick={() =>
                 setPendingConfirm({ kind: "delete", entry: selectedEntry })
               }

@@ -50,9 +50,9 @@ export function batchTreatmentJourneyItems(
 }
 
 function stepClass(state: BatchTreatmentJourneyItem["state"]): string {
-  if (state === "current") return "border-accent bg-accent/10 text-primary";
+  if (state === "current") return "border-accent bg-accent-surface text-primary";
   if (state === "complete")
-    return "border-accent-muted bg-accent-muted/10 text-secondary";
+    return "border-accent-muted bg-accent-surface text-secondary";
   return "border-border bg-input text-muted";
 }
 
@@ -102,7 +102,7 @@ export function BatchTreatmentJourney({
         ))}
       </ol>
       {adaptiveEnvelope ? (
-        <aside className="mt-3 rounded border border-accent-muted bg-accent-muted/10 p-2 text-[11px] leading-5 text-secondary" aria-label="Adaptive Goal Envelope">
+        <aside className="mt-3 rounded border border-accent-muted bg-accent-surface p-2 text-[11px] leading-5 text-secondary" aria-label="Adaptive Goal Envelope">
           <p className="font-medium text-primary">Adaptive Goal Envelope</p>
           <p>Local-only resolution: {adaptiveEnvelope.operations.join(", ")}. Up to {adaptiveEnvelope.maxTargets.toLocaleString()} targets and {adaptiveEnvelope.maxMutationsPerTarget} mutations per target.</p>
           <p>Reviewed canary, bounded measurements, resolved parameters, and postconditions are recorded before any target side effect.</p>

@@ -88,6 +88,15 @@ export interface GoalComposerProps {
   readonly runSource?: AgentRunSourceV1;
 }
 
+/**
+ * Ids the goal textarea points `aria-describedby` at. Exported so a test names
+ * the same string the markup does — a describedby that resolves to nothing is
+ * silent, and silence is exactly what this fix is removing.
+ */
+export const GOAL_COUNTER_ID = "agent-run-goal-counter";
+export const GOAL_CAP_NOTICE_ID = "agent-run-goal-cap-notice";
+export const GOAL_VERDICT_ID = "agent-run-goal-verdict";
+
 /** Recent goals shown; enough to recognize one, few enough to scan. */
 const MAX_RECENT_GOALS = 4;
 const DEFAULT_PREFLIGHT_DEBOUNCE_MS = 250;
@@ -106,17 +115,21 @@ const MAX_RECENT_GOAL_CHARS = 80;
  * a person has to read. `accent` and `danger` clear the 3:1 a border or an
  * icon is judged at, but not the 4.5:1 body text is (on `panel` / `raised` /
  * `hover` they measure 4.09/3.67/3.35 and 4.00/3.59/3.28), so every verdict
- * here keeps its prose on a text token. The yellow rows are the exception only
- * because `text-yellow-100` is a literal light tint, not a `var(--token)`.
+ * here keeps its prose on a text token — including the two attention rows,
+ * which used to be the exception. They were literal palette classes, so they
+ * did render, but at one fixed value across both themes: `text-yellow-100`
+ * measures 1.03:1 on the light panel. IMP31 moved them onto the `--warn`
+ * family, whose light and dark values are each measured against their own
+ * surfaces (see the table in `src/theme/tokens.css`).
  */
 const VERDICT_CLASSES: Readonly<
   Record<AgentGoalPreflightV1["admissibility"], string>
 > = Object.freeze({
   "likely-supported": "border-border bg-panel text-secondary",
   "needs-human-step":
-    "border-yellow-400/30 border-l-4 border-l-yellow-400/70 bg-yellow-400/10 text-yellow-100",
+    "border-warn-border border-l-4 border-l-warn bg-warn-surface text-primary",
   "outside-agent-run":
-    "border-yellow-400/30 border-l-4 border-l-yellow-400/70 bg-yellow-400/10 text-yellow-100",
+    "border-warn-border border-l-4 border-l-warn bg-warn-surface text-primary",
   "too-vague": "border-border bg-panel text-muted",
   // An opacity modifier on `border-danger` / `bg-danger` emitted no CSS at
   // all: Tailwind 3 cannot apply one to a bare `var(--token)` colour, so this
@@ -219,6 +232,29 @@ export function GoalComposer({
   const showPreflight = settledGoal.trim().length > 0;
   const atCap = value.length >= AGENT_GOAL_PREFLIGHT_GOAL_CHAR_CAP;
   const VerdictIcon = VERDICT_ICONS[preflight.admissibility];
+  // Everything this component renders *about* the field is now announced as
+  // the field's description. All three sat beside it and none was associated
+  // with it, so to a screen-reader user the highest-traffic input on the
+  // surface had a name and nothing else — the cap notice, the preflight
+  // verdict, and the counter were reachable only by leaving the control.
+  //
+  // Order is reading order: the hard limit first, then the advisory verdict,
+  // then whatever context the workspace supplied, then the count.
+  //
+  // Deliberately no `aria-invalid`. The preflight is advisory — it cannot
+  // block a run, and `unsafe-shape` is a warning about what the run will
+  // likely refuse, not a rejected value. Marking the field invalid would give
+  // an advisory check authority it does not have. `AgentOperationPolicyEditor`
+  // is the opposite case and does set it, because its messages gate a save.
+  const describedBy =
+    [
+      atCap ? GOAL_CAP_NOTICE_ID : null,
+      showPreflight ? GOAL_VERDICT_ID : null,
+      describedById ?? null,
+      value.length > 0 ? GOAL_COUNTER_ID : null,
+    ]
+      .filter((id): id is string => id !== null)
+      .join(" ") || undefined;
 
   return (
     <div className="grid gap-2" data-testid="agent-run-goal-composer">
@@ -272,13 +308,14 @@ export function GoalComposer({
             <span
               className="numeric text-[11px] leading-4 text-muted"
               data-testid="agent-run-goal-counter"
+              id={GOAL_COUNTER_ID}
             >
               {value.length}/{AGENT_GOAL_PREFLIGHT_GOAL_CHAR_CAP}
             </span>
           ) : null}
         </div>
         <textarea
-          aria-describedby={describedById}
+          aria-describedby={describedBy}
           aria-readonly={readOnly}
           className="mt-2 h-20 w-full resize-y rounded border border-border bg-input p-2 text-[12px] leading-4 text-primary outline-none focus-ring placeholder:text-muted read-only:cursor-text read-only:opacity-75"
           id="agent-run-goal"
@@ -300,7 +337,8 @@ export function GoalComposer({
       </div>
       {atCap ? (
         <p
-          className="rounded border border-yellow-400/30 border-l-4 border-l-yellow-400/70 bg-yellow-400/10 px-2 py-2 text-[12px] leading-4 text-yellow-100"
+          className="rounded border border-warn-border border-l-4 border-l-warn bg-warn-surface px-2 py-2 text-[12px] leading-4 text-primary"
+          id={GOAL_CAP_NOTICE_ID}
           role="status"
         >
           This goal has reached the {AGENT_GOAL_PREFLIGHT_GOAL_CHAR_CAP}
@@ -320,6 +358,7 @@ export function GoalComposer({
               VERDICT_CLASSES[preflight.admissibility]
             }
             data-preflight-verdict={preflight.admissibility}
+            id={GOAL_VERDICT_ID}
           >
             <VerdictIcon
               aria-hidden="true"

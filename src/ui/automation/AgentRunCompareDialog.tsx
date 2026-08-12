@@ -195,7 +195,7 @@ function AxesTable({
           Run comparison by measure. Use the arrow keys to move between rows.
         </caption>
         <thead>
-          <tr className="bg-panel-raised text-[11px] text-muted">
+          <tr className="bg-panel-raised text-[11px] text-secondary">
             <th className="sticky left-0 z-10 bg-panel-raised px-2 py-2" scope="col">
               Measure
             </th>

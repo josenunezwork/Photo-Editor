@@ -1,0 +1,529 @@
+# Using GIMPshop Web with assistive technology
+
+Accessibility in this app is real in places and incomplete in others, and until now it was documented
+nowhere in particular — a sentence about the skip link in one chapter, a note about live regions in
+another. This chapter is the consolidated version: how far the keyboard actually reaches, what a
+screen reader is actually told, what reduced motion actually changes, where focus goes, and — stated
+plainly, with the app's own numbers — where all of that currently stops.
+
+Every claim below was checked against the shipped source. Where a control's behaviour could not be
+verified from the code, it is not described. Where a known defect exists, it is named in
+[Known gaps](#known-gaps) rather than smoothed over.
+
+Nothing in this chapter needs a network connection. There is no accessibility feature that is
+hosted-only, and none that requires a Pro subscription; the only workspace-dependent differences are
+layout differences, called out where they arise.
+
+---
+
+## Three settings to check first
+
+### Reduced motion
+
+GIMPshop Web has no in-app motion switch. It reads your operating system's
+**prefers-reduced-motion** setting, and the rule is global rather than per-component: every CSS
+animation and transition in the entire app is collapsed to `0.01ms` and every animation is forced to
+run exactly once. That covers the dialog open/close animations, the toast slide-ins, the tooltip
+pop, the button hover transitions, the panel-collapse chevrons, and every spinner in the app — a
+spinner still shows, it just does not rotate. Smooth scrolling is turned off at the same time.
+
+Three pieces of motion are driven by JavaScript rather than CSS, so they are handled separately and
+each one is verified in source:
+
+- **Marching ants** around a selection stop crawling. The dashed outline still marks the selection
+  boundary exactly as before; only the crawl is pinned. The preference is re-read on the next frame,
+  so toggling it at the OS level takes effect without a reload.
+- **The Agent Run replay dialog** withholds automatic playback entirely rather than slowing it down.
+  The **Play Replay** button is not rendered at all, and the dialog says why in its own copy:
+  *Automatic playback is off because this device requests reduced motion.* You step through frames
+  by hand instead — see [the replay dialog](#stepping-through-a-run-without-motion).
+- **The Agent Run budget meters** skip their width transition, so a bar changes length in one step.
+
+### Theme
+
+**Edit ▸ Preferences… ▸ Appearance ▸ Theme** offers **dark**, **light**, and **system**. `system`
+follows `prefers-color-scheme`, and it re-resolves live when the OS preference changes — you do not
+have to reload. The choice is applied to the document root before React renders, so there is no
+flash of the wrong palette on boot, and it also drives `color-scheme` (native form controls,
+scrollbars) and the installed-app/mobile browser chrome colour.
+
+### Accent colour, and why it is contrast-clamped
+
+The same Preferences section offers eight accent presets and a custom colour picker. Whatever you
+choose is **automatically adjusted to clear a contrast floor** before it is applied — this is not a
+suggestion in the UI, it is arithmetic in the code:
+
+- On the **light** theme the accent is darkened until it clears **4.5:1** against the panel surface,
+  because on that theme the accent is simultaneously body text, a focus ring, and the fill under
+  white button labels. (Untouched, several presets failed all three: Amber measured 1.93:1 as text.)
+- On the **dark** theme the accent is kept exactly as you chose it — there it is the fill *under*
+  white labels, so lightening it would trade one failure for a worse one — but the derived
+  **hover/focus-ring** colour is floored at **3:1**, which rescues a near-black custom hue.
+
+The adjustment walks your hue toward black or white in fine steps and stops at the first value that
+clears the floor, so the accent stays recognisably the colour you picked.
+
+---
+
+## Getting around with the keyboard
+
+Almost everything has three routes in — a menu item, a keyboard chord, and a row in the command
+palette (`Cmd+K` / `Ctrl+K`). If you cannot find a control, search the palette first; it is built by
+walking the menu tree, so anything in a menu is in the palette. The complete published key map lives
+in [Shortcuts and the command palette](shortcuts-and-command-palette.md) and is not repeated here.
+This section covers the parts that matter specifically for keyboard-only and screen-reader operation.
+
+### Skip to canvas
+
+The very first Tab stop in the app is a link reading **Skip to canvas**. It is visually hidden until
+focused, then slides into the top-left corner. Activating it moves focus to the canvas workspace
+region, past the menu bar, tool options bar, tool palette, and document tabs.
+
+The canvas workspace carries `tabindex="-1"` specifically so the skip link can land on it, which
+means focus genuinely arrives there rather than being ignored.
+
+### Landmarks
+
+The editor shell is built from real landmark elements, so a screen reader's landmark rotor is a
+usable way to move around it:
+
+| Landmark | How it is named |
+| --- | --- |
+| Banner (top bar and menu bar) | unnamed `<header>` |
+| Complementary — the tool palette | **Editor tools** |
+| Main — the canvas stage | unnamed `<main>` |
+| Complementary — the Pro dock | **Pro workspace panel dock** |
+| Complementary — the Essentials dock | **Essentials panels** |
+| Content info — the status bar | **Editor status** |
+| Tab list — open documents | **Open document tabs** |
+| Region — the notification history panel | **Recent notifications** |
+
+Inside Agent Run there are three further `<section>` landmarks, each labelled by its own heading:
+**Ask**, **Watch**, and **Decide**. They render unconditionally — a region never disappears when its
+contents happen to be empty, so the structure you learned does not change shape mid-run.
+
+### The tool palette is one Tab stop
+
+The tool palette is a `role="toolbar"` with a roving tab stop: **Tab** enters it once, landing on the
+currently active tool, and **↑ / ↓** move between tools with **Home** and **End** jumping to the ends.
+Moving with the arrows *selects* the tool you land on, so arrowing through the palette changes the
+active tool as you go.
+
+Each tool button announces itself as *"<Tool> tool, shortcut <key>"* — for example *Brush tool,
+shortcut B* — and carries `aria-keyshortcuts` with both the Meta and Control forms of any primary
+chord, so a screen reader announces the right modifier regardless of platform. With no document
+open the buttons are marked `aria-disabled` and the name gains a reason:
+*…. Open or create a document to use this tool.*
+
+The arrow keys are claimed by the toolbar while you are roving it, specifically so they cannot also
+nudge the active layer behind you.
+
+### The panel dock
+
+**Pro workspace.** Each panel header is a real `<button>` with `aria-expanded` and `aria-controls`,
+so collapsing and expanding a panel is a normal keyboard toggle and the state is announced. Two
+resize separators are keyboard-operable:
+
+| Separator | Its accessible name | Keys |
+| --- | --- | --- |
+| Dock width | *Resize panel dock, N px wide* | ← → adjust by 16 px, Shift+← → by 48 px, Home 240 px, End 420 px |
+| Pro group split | *Resize Pro dock groups, N% stack and M% Inspector* | ↑ ↓ adjust by 4%, Shift+↑ ↓ by 12%, Home and End to the limits |
+
+Both are `role="separator"` with `aria-valuenow` / `aria-valuemin` / `aria-valuemax`, both reset to
+their default on double-click, and both carry a keymap boundary so that the arrow keys they do *not*
+handle cannot fall through to the canvas. That boundary matters: without it, pressing **↑** on the
+dock width handle moved the active layer up by a pixel. That was a live defect and it is fixed.
+
+**Essentials workspace.** The Focus Dock is a Radix tab list named **Essentials panels**, with a
+visible hint reading *Arrow keys switch panels*. One panel is shown at a time.
+
+**Both workspaces.** The Window menu carries **Focus <panel> Panel** items (also reachable from the
+command palette). These are *visual* focus, not keyboard focus: the named panel is expanded and every
+other dock panel is collapsed. When the panel is already the focused one the command is disabled with
+the reason *<Panel> is already focused*.
+
+### The Layers panel is a treegrid
+
+The layer stack is a `role="treegrid"` whose rows are `role="row"` with `aria-selected`. From a
+focused row:
+
+| Action | Key |
+| --- | --- |
+| Move to the previous or next layer (and make it active) | ↑ ↓ |
+| Extend the multi-selection to the previous or next layer | Shift+↑ ↓ |
+| Add or remove this layer from the multi-selection | Cmd/Ctrl+Space |
+| Commit a rename | Enter |
+| Cancel a rename | Esc |
+
+Because `role="row"` is one of the roles the editor treats as a shortcut boundary, single-letter tool
+shortcuts do not fire while you are navigating the stack.
+
+### Numeric values are sliders
+
+Every scrubbable number in the app — tool options, effect parameters, layer opacity — is a
+`role="slider"` you can focus with Tab. It exposes `aria-valuemin`, `aria-valuemax`, `aria-valuenow`,
+and an `aria-valuetext` carrying the formatted display value with its suffix, and its accessible name
+is *"<label> value"*.
+
+| Action | Key |
+| --- | --- |
+| Decrease / increase by one step | ← ↓ / → ↑ |
+| Decrease / increase by ten steps | Shift + the same |
+| Jump to the minimum / maximum | Home / End |
+
+Reaching a value's minimum or maximum from the keyboard is therefore always possible without dragging.
+The double-click reset is pointer-only; there is no keyboard equivalent for it.
+
+### Dialogs
+
+Dialogs are Radix modals: focus is trapped inside while one is open, **Esc** closes it, and clicking
+outside closes it — except where a dialog is deliberately non-dismissable, in which case both gestures
+are refused rather than silently ignored. The close **×** is a 44×44 px button whose accessible name
+names its dialog (for example *Close Pixel Provenance Inspector dialog*). Some dialogs declare an
+initial focus target so focus lands on the control you need rather than the first one in the DOM.
+
+While a dialog has focus the editor's global keymap stands down entirely — `dialog`, `alertdialog`,
+`menu`, `menuitem`, `listbox`, `option`, `treegrid`, `row`, and `combobox` are all treated as
+boundaries — so a bare letter typed in a dialog cannot switch tools behind it.
+
+### Moving pixels without a pointer
+
+The canvas itself is not a keyboard drawing surface, but several editing gestures are keyboard-only
+operable:
+
+| Action | Key | Notes |
+| --- | --- | --- |
+| Nudge the active layer | ← → ↑ ↓ | Move tool only; 1 px, or 10 px with Shift |
+| Nudge a guide | ← → ↑ ↓ | Focus the guide first, Move tool active; Shift for 10 px |
+| Delete a focused guide | Delete | |
+| Commit a Free Transform | Enter | |
+| Close a polygon lasso | Enter | Needs at least three points |
+| Move the Before/After divider | ← → | 1%, or 10% with Shift; Home and End send it to the ends |
+| Set the active layer's opacity | 1–9, 0 | 10%–90%, and 0 for 100% |
+| Preview and apply a look preset | focus, then Enter | Esc restores; the panel states this: *Hover or focus to preview · click or press Enter to apply · Esc restores* |
+| Preview a past history state | Tab onto a history row | Moving focus away restores the live canvas; nothing is committed |
+
+The canvas publishes its own guide instructions to screen readers as hidden text: *When rulers and
+guides are visible, drag from the top ruler for a horizontal guide or the left ruler for a vertical
+guide. Use the Move tool to drag an existing guide. Focus a guide to nudge it with arrow keys, hold
+Shift to move 10 pixels, or press Delete to remove it. Hold Alt while moving a layer to bypass guide
+snapping.*
+
+A nudge refuses silently on a locked layer and on an adjustment layer.
+
+### Where the keyboard stops
+
+Stated plainly, because guessing wastes time:
+
+- **Painting is pointer-only.** Brush, Pencil, Eraser, Clone, Healing, Smudge, Blur/Sharpen,
+  Dodge/Burn, Sponge, and Liquify have no keyboard stroke gesture. Their *options* are fully
+  keyboard-adjustable; the stroke is not.
+- **Freehand and marquee selections are pointer-only.** Keyboard-reachable alternatives exist for
+  some of the same outcomes — Select All, Invert, Color Range, the numeric feather/grow/shrink/border
+  dialog, and saved selections — but you cannot drag out a marquee from the keyboard.
+- **Crop and transform handles are pointer-only** as handles. Free Transform can be committed with
+  Enter, and Canvas Size / Image Size are numeric dialogs.
+- **There is no shortcut rebinding surface.** The published map is the whole map.
+- **Double-click resets** (ScrubValue defaults, both dock separators, the Before/After divider
+  recentre) have no keyboard equivalent.
+
+---
+
+## What a screen reader is told
+
+### The canvas
+
+Five hidden polite live regions sit on the canvas workspace and announce transient canvas state.
+Each is a region that is always mounted and only its *text* changes — which is the shape assistive
+technology reliably announces:
+
+- the focused guide's description;
+- entering and leaving the Before/After comparison, including *Showing Before effects. Release
+  Backslash to return to After.* while you hold `\`;
+- auditioning a look preset — *Previewing <preset>. <node>. Press Enter or Space to apply, or Escape
+  to restore.*;
+- entering and leaving an effect solo preview;
+- scrubbing history — *Previewing history state: <label>. Release or move focus away to restore the
+  current canvas.*
+
+### Notifications
+
+Toasts are split across two channels on purpose: errors go to an **assertive** `role="alert"` region
+and everything else to a **polite** `role="status"` region, so a failure interrupts and a success
+does not. The notification history panel is a region named **Recent notifications**; **Esc** closes
+it and returns focus to the bell that opened it.
+
+### Panels and dialogs
+
+The History panel announces its own notices politely. The Properties panel announces look-preset
+auditions. Lazy panels announce their loading state (*Loading automation…*, *Loading projects…*). The
+service-worker update banner announces *A new version of GIMPshop Web is available.* politely, with a
+**Reload** button beside it. While an automation runs an isolated variant, a polite status says
+*Automation is running an isolated variant. Editing is temporarily unavailable.*
+
+### Colour and contrast readouts
+
+The Color panel carries a contrast readout for the current foreground/background pair. Its
+accessible name is a full sentence — *Foreground #RRGGBB on background #RRGGBB contrast 4.6:1, AA* —
+and the rating is one of **AAA** (≥ 7:1), **AA** (≥ 4.5:1), or **Low**, described in the tooltip as
+*passes WCAG AAA for normal text*, *passes WCAG AA for normal text*, or *below AA contrast for normal
+text*. Beside it are four keyboard-reachable buttons: copy the summary, copy it as CSS tokens, save
+the pair to the palette, and one that sets the foreground to whichever of black or white is more
+readable on the current background (*Set foreground to readable #000000 for background #RRGGBB*).
+
+This is a tool for judging *your image's* colours. It says nothing about the app's own chrome.
+
+### Focus rings, including high contrast
+
+Focus is drawn with an inset ring plus an outer halo rather than a plain outline, so it survives an
+ancestor's `overflow: hidden`. The ring uses the derived accent-hover colour, which is contrast-floored
+as described above. Destructive controls get a separate variant — a bright inset ring that stays
+legible on a saturated red fill, with a danger-tinted halo — because a blue ring on a red button is
+both a colour clash and low contrast.
+
+Under **Windows High Contrast / forced colors**, CSS shadows are suppressed by the OS, so all three
+focus treatments fall back to a `CanvasText` outline instead. This is handled explicitly rather than
+left to chance.
+
+---
+
+## Agent Run with assistive technology
+
+Agent Run — the natural-language automation surface — **ships in every build**: hosted, installed,
+offline, and static, with its keyless on-device planner. Only the optional Gemini companion is
+local-development-only. For the authoritative statement of what it may and may not do, see
+[Capability Matrix](../CAPABILITY_MATRIX.md); this section is only about operating it.
+
+Open it from the **Agent Run** button in the top bar or **Window ▸ Panels ▸ Agent Run…**.
+
+### It fences off the editor keymap, deliberately
+
+The whole Agent Run and Automation surface declares a keymap boundary: the editor's global keymap
+hands the entire keystroke over rather than acting on it. That is what stops a bare letter typed into
+the goal field from switching the editor's tool, and what stops `Cmd/Ctrl+Z` there from undoing the
+document behind the workspace. It also means `Cmd/Ctrl+K` does not open the command palette from
+inside Agent Run.
+
+### The shortcut set
+
+Agent Run has its own small, self-contained set, matched on the *physical* key so an Option chord on
+macOS still works even though it rewrites the produced character:
+
+| Phase | Action | macOS | Other |
+| --- | --- | --- | --- |
+| Before the run | Prepare or refresh the exact local preview | ⌥P | Alt+P |
+| While the run is working | Stop the active run | ⌥S | Alt+S |
+| When a proposal is waiting | Approve the proposal under review | ⌘↩ | Ctrl+Enter |
+| When a proposal is waiting | Start over instead of approving | ⌥R | Alt+R |
+| When a proposal is waiting | Move focus to the reject-with-feedback field | ⌥F | Alt+F |
+| In an open sheet | Discard the open strength-variant sheet | Esc | Esc |
+| Any time | Open this shortcut list | ⌥K | Alt+K |
+
+**Option/Alt+K** — or the **Keyboard Shortcuts** button on the panel — opens **Agent Run Keyboard
+Shortcuts**. Two things about that sheet are worth knowing:
+
+- **Availability is stated in words, not by dimming.** A binding whose gate is closed right now reads
+  **Not available right now** beside its description; one that is live carries a screen-reader-only
+  *"— available right now"*. Dimming alone is not a state you can hear.
+- **The printed chord and the spoken chord are separate.** The `⌘ ⌥ ↩` glyphs are `aria-hidden`,
+  because they are announced as punctuation names or as nothing at all; a spelled-out chord is
+  supplied for assistive technology alongside them.
+
+The sheet's own description states the boundary: *These shortcuts are live only while the Agent Run
+panel has focus, and never while you are typing in a field. Each one stands for a control on this
+panel; none of them approves, consents, or starts anything on its own.* And at the foot: *A shortcut
+whose control is unavailable right now does nothing at all; it never queues an action for later.*
+
+Shortcuts also refuse — always to nothing, never to a guess — while an input-method composition is in
+progress, on an auto-repeat from a held key (so a held key cannot re-approve or re-stop), when focus
+is in a text field, and when focus belongs to a modal.
+
+Note the one overlap: `Cmd/Ctrl+Enter` **inside the goal textarea** submits the goal and starts the
+run, while the same chord **outside any field** approves a waiting proposal. The two can never fire
+at once, but the cheat sheet documents only the second.
+
+### The narration channel
+
+One always-mounted polite region narrates the run. Its vocabulary is closed and local — model text can
+never reach it, because there is no prop through which it could — and identical consecutive messages
+are suppressed so a re-render does not re-announce. The things it says:
+
+- *A proposal is ready for your review. Approve it, start over, or stop.*
+- Stage transitions: *Preparing the exact preview on this device.* · *Exact preview ready. It needs
+  your consent before anything is sent.* · *Waiting for one proposed next action.* · *Applying the
+  change you approved.* · *Paused for your review.* · *Agent Run finished. Review the result.* ·
+  *Agent Run stopped.*
+- The advisory verdict: *Advisory check passed / failed / could not be verified either way.*
+
+The budget meters are a separate `role="progressbar"` per axis with an `aria-valuetext`, and they run
+their own throttled announcement that fires only at **critical** and **exhausted** pressure — never on
+every tick.
+
+### Focus never interrupts typing
+
+Agent Run's focus handoffs — after a dialog closes, after a tab swaps, when a review surface mounts —
+go through one named registry with two rules built in: a handoff **never interrupts typing** (it is
+declined, not deferred and not forced, if you are composing in a field when the moment arrives), and a
+focused target is **never left off-screen** (suppressing the browser's focus scroll implies a
+`block: "nearest"` scroll instead).
+
+The trade-off is deliberate and worth knowing: a run is asynchronous, so a proposal can land while you
+are mid-sentence. Losing your caret is treated as the worse failure. The cost is that a decision can
+be waiting without focus having moved to it — see [Known gaps](#known-gaps).
+
+Closing the Agent Run shortcut sheet returns focus to whatever opened it, whether that was the button
+or a keystroke.
+
+### Stepping through a run without motion
+
+The replay dialog is keyboard-driven and states its own keys in visible copy: *← and → step one frame,
+Home and End jump to the ends, and Page Up and Page Down jump between turns.* Under reduced motion the
+Play button is not rendered and auto-advance is withheld entirely.
+
+Each filmstrip frame is a button whose accessible name is *Step N of M: <headline>*, and a frame that
+consumed mutation authority appends *— consumed mutation authority* to that name. The colour is
+therefore not the only channel for "this step changed the image" — but the target itself is very small;
+see the gaps below.
+
+---
+
+## Known gaps
+
+These are measured, current, and named here rather than hidden. Some are being worked on; what is
+described is the state that is verifiable in the shipped source at the time of writing.
+
+**A batch job floods the polite channel.** In the Automation **Jobs** dialog, each job card carries an
+`aria-live="polite"` region whose text is a per-target progress string — *"Running. 412 of 1,000
+targets completed. Active target 413."* — that changes on **every completed target**. A 1,000-target
+batch therefore queues up to 1,000 announcements, and several running jobs open several simultaneous
+polite channels. While that is happening a screen-reader user may not hear anything else on the page,
+including a refusal or a consent prompt. If you are running a large batch with a screen reader, the
+practical workaround today is to close the Jobs dialog and reopen it to check progress rather than
+leaving it open.
+
+**Some Agent Run arrivals are silent.** The narration channel announces proposals, stage transitions,
+and the advisory verdict. It does **not** announce the arrival of the plan-consent card, the deferred
+milestone review, the repair offer, or the reason a run reached a terminal state. Those surfaces do
+hand focus to their own heading — but the handoff correctly declines to move focus while you are
+typing, which is exactly when they tend to appear. If you are typing when one lands, nothing tells you
+it is there.
+
+**Budget narration is split.** The narration module defines copy for *Run budget is getting low.* and
+*Run budget is nearly gone.*, but the workspace does not currently pass budget pressure to that
+channel, so those two lines are dead. The budget meters' own throttled region is what you actually
+hear.
+
+**The replay filmstrip fails the minimum target size.** Each frame button is 24×12 px with 2 px
+between neighbours. That is below WCAG 2.2 SC 2.5.8's 24×24 minimum, and far below the 44 px the
+automation surfaces otherwise hold themselves to. Use ← and → to step rather than clicking frames.
+
+**One consent control is undersized.** The **Stop sharing previews** button inside the live
+preview-consent chip is 36 px tall, below the 44 px floor the rest of that surface keeps. Revoking
+consent should be the easiest control on the panel to hit, and it currently is not. It is fully
+keyboard-reachable.
+
+**Errors are not always associated with their control.** In several places a validation message or a
+preflight verdict is rendered next to the field that caused it without being wired to it via
+`aria-describedby`, and without `aria-invalid`. The most-used example is the Agent Run goal textarea:
+the preflight verdict, the at-cap warning, and the character counter are all beside the field, and a
+screen reader is not told they describe it. You will hear the message if you read the surrounding
+content; you will not hear it as part of the field.
+
+**The streamed "Agent says" text is deliberately not announced.** It is a labelled `aside`, not a live
+region, because it re-renders on roughly 64 deltas per turn and making it live would be a textbook
+flood. The trade-off is the right one, but the consequence is real: there is currently **no on-demand
+way to have the streamed agent message read out**. The finalized text remains in the conversation
+thread once the turn ends.
+
+**Editor chrome icon buttons are 28–36 px.** Toolbar tools and most icon buttons in the editor shell
+are 36×36 px, and the small variant is 28×28 px. That clears WCAG 2.2 SC 2.5.8's 24×24 minimum but not
+the 44 px target the automation surfaces use. Dialog close buttons are the exception at 44×44 px.
+
+**Some state colours in the automation surfaces are unreliable.** A known styling defect means certain
+tinted state backgrounds and borders on the agent surfaces do not render at all, so "waiting on you"
+and "this is destructive" can look like ordinary grey chrome. In every one of those places the state is
+also written in words in the body copy; read the text rather than the tint. Separately, several status
+words in those surfaces use fixed palette colours that are legible on the dark theme and very low
+contrast on the light one. **If you use the light theme and the automation surfaces, some status words
+may be hard or impossible to read.** This is being corrected; until it is, the dark theme is the safer
+choice there.
+
+**The manual cannot tell you about screen-reader software differences.** Everything above describes
+what the app publishes to the accessibility tree. How a particular screen reader and browser
+combination renders it has not been tested and is not claimed here.
+
+---
+
+## What can go wrong
+
+**Tab does not reach the canvas.**
+Use the **Skip to canvas** link — it is the first Tab stop from a fresh page load. If focus is already
+deep in a panel, Shift+Tab back to the top or press `Cmd/Ctrl+K` and run a command instead.
+
+**A single-letter shortcut typed nothing, but the tool changed.**
+You were outside a text field. Single-letter tool shortcuts are live whenever focus is not in an
+editable control and not inside a dialog, menu, listbox, treegrid row, or the Agent Run / Automation
+workspace.
+
+**Arrow keys moved my layer instead of the control I was focused on.**
+If it happens, that is a defect — report it. Every focusable control in the app that owns arrow keys
+is protected from the Move-tool nudge, and the two separators where this used to happen (the dock
+width handle and the Pro split handle) are fixed.
+
+**Cmd/Ctrl+K does nothing.**
+Focus is in an editable control, a dialog, a menu, a listbox, or inside the Agent Run / Automation
+workspace. Click the canvas or use the palette launcher in the top bar.
+
+**An Agent Run shortcut did nothing.**
+Its gate is closed in the current state. Press **Option/Alt+K** and look for **Not available right
+now** beside that row. Held keys are ignored, as is any keystroke while an IME composition is in
+progress or while focus is in a field or a modal.
+
+**A decision seems to be waiting but focus never moved to it.**
+Expected, if you were typing when it arrived: a focus handoff is declined rather than allowed to steal
+your caret. Move to the **Decide** region — it is a landmark and it is always present — to find it.
+
+**My screen reader is reading endless progress numbers.**
+A batch job is running with the **Jobs** dialog open. Close the dialog; the job keeps running.
+
+**Reduced motion is on but something still animates.**
+Check that it is not one of the three JavaScript-driven cases listed above (marching ants, replay
+auto-advance, budget bars), which are handled individually. An animated element outside those is a
+defect worth reporting — the global CSS rule is supposed to cover everything else.
+
+**The theme did not follow my system setting.**
+The **system** option is not the default; the default is **dark**. Set
+**Edit ▸ Preferences… ▸ Appearance ▸ Theme** to *system*.
+
+**I picked an accent colour and got a different one.**
+Expected. Accents are adjusted toward black or white until they clear their contrast floor. The
+adjustment is minimal — it stops at the first value that passes.
+
+**A dialog will not close on Esc.**
+A few dialogs are deliberately non-dismissable, most notably **Automation Recovery Required**, which
+is keyboard-contained by design and blocks editing until you choose one of its two buttons.
+
+---
+
+## Boundaries and cross-references
+
+- **Everything here works offline and in every build.** No accessibility feature depends on a hosted
+  build, a subscription, a developer flag, or a network call.
+- **Agent Run's UI ships in the default build**, with its keyless on-device planner. Only the optional
+  Gemini companion is local-development-only. For what Agent Run may and may not do — authority,
+  budgets, consent, refusals — defer to [Capability Matrix](../CAPABILITY_MATRIX.md).
+- **There is no shortcut rebinding.** Chords are derived from the platform at load time; the published
+  map is the whole map.
+- **There is no in-app motion, text-size, or contrast override.** Reduced motion and colour scheme come
+  from the OS; text size comes from browser zoom. One surface is explicitly built for high browser
+  zoom at narrow widths — the **Automation Recovery Required** dialog — and the Project Hub is
+  explicitly built to work at narrow widths with its rail kept keyboard-reachable. The editor at
+  large has not been verified at extreme zoom and no claim is made about it here.
+- **Nothing on this page is a WCAG conformance claim.** Specific criteria are cited where a specific
+  behaviour was measured. The gaps section names the failures that are known.
+
+Related reading: [Shortcuts and the command palette](shortcuts-and-command-palette.md) ·
+[Overview and first run](overview.md) · [The Project Hub](project-hub.md) ·
+[Agent Run](agent-run.md) · [Canvas and view](canvas-and-view.md) ·
+[Layers, groups, and masks](layers.md) ·
+[Colour management](color-management.md) · [Capability Matrix](../CAPABILITY_MATRIX.md)

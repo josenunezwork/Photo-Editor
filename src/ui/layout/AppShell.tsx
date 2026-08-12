@@ -1098,7 +1098,7 @@ function NarrowPanelDockOpenButton({
       <Tooltip content="Open the Inspector as a temporary drawer" side="left">
         <button
           aria-label="Open Inspector drawer"
-          className="focus-ring inline-flex min-h-11 items-center gap-1.5 rounded border border-border bg-panel/95 px-2.5 text-[11px] font-medium text-secondary shadow-xl shadow-black/25 backdrop-blur-sm transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+          className="focus-ring inline-flex min-h-11 items-center gap-1.5 rounded border border-border bg-panel px-2.5 text-[11px] font-medium text-secondary shadow-xl shadow-black/25 backdrop-blur-sm transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
           data-narrow-panel-sheet-trigger="true"
           onClick={onClick}
           ref={buttonRef}
@@ -1234,7 +1234,7 @@ function PanelDockRestoreButton({ onClick }: { onClick: () => void }) {
     <div className="absolute right-2 top-3 z-30">
       <Tooltip content={panelDockRestoreTooltip(experienceMode)} side="left">
         <IconButton
-          className="border-border bg-panel/95 shadow-xl shadow-black/20 backdrop-blur-sm"
+          className="border-border bg-panel shadow-xl shadow-black/20 backdrop-blur-sm"
           label={panelDockRestoreLabel()}
           onClick={onClick}
           size="sm"
@@ -1262,7 +1262,7 @@ function ZenModeChrome({ onExit }: { onExit: () => void }) {
     <>
       {showHint ? (
         <div
-          className="pointer-events-none absolute left-1/2 top-4 z-40 flex -translate-x-1/2 animate-slide-up-fade items-center gap-1.5 rounded-full border border-border bg-panel/90 px-3.5 py-1.5 text-[12px] font-medium text-secondary shadow-xl shadow-black/30 backdrop-blur-sm"
+          className="pointer-events-none absolute left-1/2 top-4 z-40 flex -translate-x-1/2 animate-slide-up-fade items-center gap-1.5 rounded-full border border-border bg-panel px-3.5 py-1.5 text-[12px] font-medium text-secondary shadow-xl shadow-black/30 backdrop-blur-sm"
           role="status"
         >
           Zen mode ·
@@ -1279,7 +1279,7 @@ function ZenModeChrome({ onExit }: { onExit: () => void }) {
       <div className="absolute right-3 top-3 z-40">
         <Tooltip content="Exit zen mode (F or Esc)" side="left">
           <IconButton
-            className="border-border bg-panel/70 opacity-50 shadow-lg shadow-black/20 backdrop-blur-sm transition-opacity duration-150 ease-pro hover:opacity-100 focus-visible:opacity-100"
+            className="border-border bg-panel opacity-50 shadow-lg shadow-black/20 backdrop-blur-sm transition-opacity duration-150 ease-pro hover:opacity-100 focus-visible:opacity-100"
             label="Exit zen mode"
             onClick={onExit}
             size="sm"

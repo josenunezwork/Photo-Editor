@@ -655,7 +655,7 @@ function EssentialsFocusDock({
       >
         <div className="border-b border-strong bg-panel-raised px-2 pb-2 pt-1.5">
           <div className="mb-1.5 flex items-center justify-between px-0.5">
-            <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">
+            <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-secondary">
               Focus dock
             </span>
             <span className="text-[10px] text-secondary">
@@ -741,7 +741,10 @@ function EssentialPanelTab({
         className={clsx(
           "focus-ring group relative flex h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded border border-transparent px-1 text-[10px] font-medium text-secondary transition-colors duration-150 ease-pro",
           "hover:border-border hover:bg-hover hover:text-primary",
-          "data-[state=active]:border-accent-muted data-[state=active]:bg-accent-muted/50 data-[state=active]:text-primary",
+          // Tinted rather than the full `bg-accent-muted` the rest of the app
+          // uses for an active chip: the count badge below is itself
+          // `bg-accent-muted` when active, and the two must not merge.
+          "data-[state=active]:border-accent-muted data-[state=active]:bg-accent-surface-strong data-[state=active]:text-primary",
         )}
         data-essential-panel-tab={panel}
         value={panel}

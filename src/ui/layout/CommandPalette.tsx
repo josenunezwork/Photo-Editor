@@ -334,7 +334,7 @@ export function CommandPalette({
                           : 'Based on the current document. Choose one, or describe a different outcome above.'}
                       </p>
                     </div>
-                    <span className="shrink-0 rounded border border-accent-muted bg-accent-muted/25 px-1.5 py-0.5 text-[10px] text-accent-hover">
+                    <span className="shrink-0 rounded border border-accent-muted bg-accent-surface px-1.5 py-0.5 text-[10px] text-accent-hover">
                       {contextualSuggestions.length} ready
                     </span>
                   </div>
@@ -486,7 +486,7 @@ export function CommandPalette({
                 Best{' '}
                 <span className="font-medium text-primary">{queryInsight.primaryTitle}</span>
               </span>
-              <span className="max-w-[180px] truncate rounded border border-accent-muted bg-accent-muted/25 px-1.5 py-0.5 leading-none text-accent-hover">
+              <span className="max-w-[180px] truncate rounded border border-accent-muted bg-accent-surface px-1.5 py-0.5 leading-none text-accent-hover">
                 {queryInsight.matchSource}
               </span>
               <span className="numeric rounded border border-border bg-input px-1.5 py-0.5 leading-none text-muted">
@@ -500,7 +500,7 @@ export function CommandPalette({
                     className={clsx(
                       'focus-ring inline-flex max-w-[150px] items-center gap-1 truncate rounded border px-1.5 py-0.5 leading-none transition-colors duration-150 ease-pro',
                       item.active
-                        ? 'border-accent-muted bg-accent-muted/30 text-accent-hover'
+                        ? 'border-accent-muted bg-accent-surface text-accent-hover'
                         : 'border-border bg-input text-muted hover:bg-hover hover:text-primary',
                     )}
                     data-command-palette-filter-chip={item.group ?? 'all'}
@@ -585,7 +585,7 @@ export function CommandPalette({
                           </span>
                         ) : null}
                         {match.matchHint?.kind === 'keyword' ? (
-                          <span className="max-w-[126px] truncate rounded border border-accent-muted bg-accent-muted/25 px-1.5 py-0.5 text-[10px] leading-none text-accent-hover">
+                          <span className="max-w-[126px] truncate rounded border border-accent-muted bg-accent-surface px-1.5 py-0.5 text-[10px] leading-none text-accent-hover">
                             Alias: {match.matchHint.label}
                           </span>
                         ) : null}
@@ -650,7 +650,7 @@ export function CommandPalette({
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-border bg-panel-raised px-3 py-1.5 text-[11px] text-muted">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-border bg-panel-raised px-3 py-1.5 text-[11px] text-secondary">
             <span className="flex items-center gap-1">
               <CornerDownLeft aria-hidden="true" className="h-3 w-3" />
               {showContextualHome

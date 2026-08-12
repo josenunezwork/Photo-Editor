@@ -563,7 +563,11 @@ export function ColorPanel() {
             aria-label={hexInputMeta.ariaLabel}
             className={clsx(
               'focus-ring numeric h-7 rounded border bg-input px-2 text-right text-[12px] transition-colors duration-150 ease-pro hover:bg-hover',
-              hexInvalid ? 'border-danger text-danger' : 'border-border text-primary',
+              // The invalid state rides the border (3:1 floor), never the typed
+              // value: `--danger` is 4.00:1 on panel / 3.28:1 on hover, under
+              // the 4.5:1 text floor. `aria-invalid` plus the described-by
+              // error line below carry the state without colour at all.
+              hexInvalid ? 'border-danger text-primary' : 'border-border text-primary',
             )}
             id="color-panel-active-hex"
             onBlur={commitHexDraft}
@@ -606,7 +610,7 @@ export function ColorPanel() {
           </IconButton>
         </Tooltip>
         {hexInvalid ? (
-          <div className="col-span-5 -mt-1 text-[10px] leading-4 text-danger" id={hexErrorId}>
+          <div className="col-span-5 -mt-1 text-[10px] leading-4 text-primary" id={hexErrorId}>
             {hexInputMeta.error}
           </div>
         ) : null}
@@ -753,7 +757,7 @@ function PinnedColorReadouts({
       </p>
 
       {lastPickedColor ? (
-        <div className="mt-2 flex items-center gap-2 rounded border border-border bg-panel/55 px-2 py-1.5">
+        <div className="mt-2 flex items-center gap-2 rounded border border-border bg-panel px-2 py-1.5">
           <span
             aria-label={'Last picker color ' + lastPickedColor.hex}
             className="h-5 w-5 shrink-0 rounded border border-border"
@@ -775,7 +779,7 @@ function PinnedColorReadouts({
           </button>
         </div>
       ) : (
-        <div className="mt-2 rounded border border-dashed border-border bg-panel/35 px-2 py-2 text-[11px] leading-4 text-muted">
+        <div className="mt-2 rounded border border-dashed border-border bg-panel px-2 py-2 text-[11px] leading-4 text-muted">
           Use the Color Picker on the canvas, then pin its last readout here.
         </div>
       )}
@@ -837,7 +841,7 @@ function PinnedColorReadoutRow({
     : 'Document identity unavailable';
 
   return (
-    <li className="rounded border border-border bg-panel/55 p-2">
+    <li className="rounded border border-border bg-panel p-2">
       <div className="flex items-center gap-2">
         <span
           aria-label={'Pinned color ' + record.hex}
@@ -1111,7 +1115,11 @@ function contrastRatingClass(rating: ColorContrastRating): string {
     return 'border-border bg-panel text-primary';
   }
 
-  return 'border-danger/60 bg-danger/10 text-danger';
+  // A contrast badge that is itself sub-threshold is the worst possible one.
+  // `--danger` clears 3:1 as a border and nothing more, so the failing rating
+  // is a solid danger frame around primary-text prose (the same treatment the
+  // agent surface's refusal verdict uses) rather than a danger-coloured label.
+  return 'border-danger bg-panel text-primary';
 }
 
 function ContrastReadout({
@@ -1319,7 +1327,7 @@ function RecentColorGrid({
           })}
         </div>
       ) : (
-        <div className="rounded border border-dashed border-border bg-panel/45 px-3 py-3 text-center">
+        <div className="rounded border border-dashed border-border bg-panel px-3 py-3 text-center">
           <History aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-muted" />
           <div className="text-[12px] font-medium text-secondary">{emptyState.title}</div>
           <div className="mx-auto mt-1 max-w-[220px] text-[11px] leading-4 text-muted">{emptyState.body}</div>
@@ -1458,7 +1466,7 @@ function SavedColorGrid({
           })}
         </div>
       ) : (
-        <div className="rounded border border-dashed border-border bg-panel/45 px-3 py-3 text-center">
+        <div className="rounded border border-dashed border-border bg-panel px-3 py-3 text-center">
           <Palette aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-muted" />
           <div className="text-[12px] font-medium text-secondary">{emptyState.title}</div>
           <div className="mx-auto mt-1 max-w-[220px] text-[11px] leading-4 text-muted">{emptyState.body}</div>

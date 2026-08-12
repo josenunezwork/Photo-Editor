@@ -3810,7 +3810,7 @@ export function MenuBar() {
               className={clsx(
                 'focus-ring mr-2 flex h-7 shrink-0 items-center gap-1.5 rounded border px-2 text-[11px] font-medium transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary',
                 experienceMode === 'essentials'
-                  ? 'border-accent-muted bg-accent-muted/25 text-accent-hover'
+                  ? 'border-accent-muted bg-accent-surface text-accent-hover'
                   : 'border-border bg-input text-secondary',
               )}
               data-experience-mode={experienceMode}
@@ -4471,7 +4471,7 @@ function PreferencesDialog({
                   className={clsx(
                     'focus-ring min-h-[78px] rounded border p-2.5 text-left transition-[background,border,color,transform] duration-150 ease-pro hover:-translate-y-0.5 hover:bg-hover',
                     active
-                      ? 'border-accent bg-accent-muted/25 text-primary'
+                      ? 'border-accent bg-accent-surface text-primary'
                       : 'border-border bg-input text-secondary',
                   )}
                   key={option.value}

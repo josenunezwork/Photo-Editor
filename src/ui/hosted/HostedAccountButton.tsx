@@ -54,7 +54,7 @@ export function HostedAccountButton() {
           </div>
           <span className="rounded-full bg-accent-muted px-2 py-1 text-[10px] font-semibold text-accent-hover">{paid ? 'PAID' : 'FREE'}</span>
         </div>
-        {hosted.error ? <p className="mt-3 rounded border border-danger/40 bg-danger/10 px-2 py-1.5 text-[11px] leading-4 text-primary" role="alert">{hosted.error}</p> : null}
+        {hosted.error ? <p className="mt-3 rounded border border-danger bg-danger-surface px-2 py-1.5 text-[11px] leading-4 text-primary" role="alert">{hosted.error}</p> : null}
         <button
           className="focus-ring mt-4 inline-flex h-9 w-full items-center justify-center gap-2 rounded bg-accent px-3 text-[11px] font-semibold text-white hover:bg-accent-hover disabled:opacity-60"
           disabled={hosted.billingBusy !== null}
@@ -67,7 +67,7 @@ export function HostedAccountButton() {
         {!paid ? <p className="mt-2 text-[10px] leading-4 text-muted">The current price, taxes, and renewal terms are shown by Stripe before you pay.</p> : null}
         <div className="mt-3 flex items-center justify-between border-t border-border pt-3">
           <button
-            className="focus-ring inline-flex items-center gap-1.5 rounded px-3 py-2 text-[11px] text-danger hover:bg-danger/10 disabled:opacity-60"
+            className="focus-ring inline-flex items-center gap-1.5 rounded px-3 py-2 text-[11px] text-primary hover:bg-danger-surface disabled:opacity-60"
             disabled={hosted.deleteBusy || hosted.signOutBusy}
             onClick={() => {
               setOpen(false);
@@ -76,7 +76,7 @@ export function HostedAccountButton() {
               setDeleteOpen(true);
             }}
             type="button"
-          ><Trash2 aria-hidden="true" className="h-3.5 w-3.5" />Delete account</button>
+          ><Trash2 aria-hidden="true" className="h-3.5 w-3.5 text-danger" />Delete account</button>
           <button className="focus-ring inline-flex items-center gap-1.5 rounded px-3 py-2 text-[11px] text-muted hover:bg-hover hover:text-primary disabled:opacity-60" disabled={hosted.signOutBusy} onClick={() => {
             setOpen(false);
             void hosted.signOut();
@@ -94,8 +94,8 @@ export function HostedAccountButton() {
         showCloseButton={!hosted.deleteBusy}
         title="Delete hosted account?"
       >
-        <div className="mt-3 rounded border border-danger/50 bg-danger/10 p-3 text-[11px] leading-5 text-secondary">
-          <strong className="text-danger">This cannot be undone.</strong> Active billing is cleaned up before the hosted account is removed. If provider cleanup fails, your account stays signed in so you can retry or contact support.
+        <div className="mt-3 rounded border border-danger bg-danger-surface p-3 text-[11px] leading-5 text-secondary">
+          <strong className="text-primary">This cannot be undone.</strong> Active billing is cleaned up before the hosted account is removed. If provider cleanup fails, your account stays signed in so you can retry or contact support.
         </div>
         <p className="mt-3 text-[11px] leading-5 text-secondary">
           Your pixels and documents were never uploaded. Deleting the hosted account does <strong className="text-primary">not</strong> erase open documents, exports, or crash-recovery data in this browser.
@@ -123,9 +123,9 @@ export function HostedAccountButton() {
           />
           I understand local-only documents are not deleted automatically and will remain on this browser.
         </label>
-        {hosted.error ? <p className="mt-3 rounded border border-danger/40 bg-danger/10 px-2 py-1.5 text-[11px] leading-4 text-primary" role="alert">{hosted.error}</p> : null}
+        {hosted.error ? <p className="mt-3 rounded border border-danger bg-danger-surface px-2 py-1.5 text-[11px] leading-4 text-primary" role="alert">{hosted.error}</p> : null}
         <button
-          className="focus-ring mt-4 inline-flex h-10 w-full items-center justify-center gap-2 rounded bg-danger px-3 text-[11px] font-semibold text-white hover:bg-red-500 disabled:cursor-not-allowed disabled:opacity-50"
+          className="focus-ring mt-4 inline-flex h-10 w-full items-center justify-center gap-2 rounded bg-danger px-3 text-[11px] font-semibold text-white hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
           disabled={hosted.deleteBusy || !emailMatches || !understandsLocalFiles}
           onClick={() => void confirmDeletion()}
           type="button"

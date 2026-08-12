@@ -1,5 +1,3 @@
-import { useEffect, useState } from "react";
-
 import {
   AGENT_RUN_BURNDOWN_BP_MAX,
   AGENT_RUN_BURNDOWN_KIND_NOTES,
@@ -10,6 +8,7 @@ import {
 } from "@/lib/automation/agent/agentRunBurndown";
 import type { AgentRunBudgetV1 } from "@/lib/automation/agent/agentRunProtocol";
 import type { AgentRunTelemetryLiveViewV1 } from "@/lib/automation/agent/agentRunTelemetry";
+import { usePrefersReducedMotion } from "@/ui/hooks/usePrefersReducedMotion";
 import { ElapsedMeter } from "./ElapsedMeter";
 
 /**
@@ -43,8 +42,11 @@ const PRESSURE_TEXT_CLASS: Readonly<
 > = Object.freeze({
   ample: "text-muted",
   tightening: "text-secondary",
-  critical: "text-danger",
-  exhausted: "text-danger",
+  // The hue is spent on the meter fill below (`fill-danger`, judged at the
+  // 3:1 non-text floor). --danger measures 4.00/3.59/3.28 on panel/raised/hover
+  // and cannot carry the label, which is spelled out in words regardless.
+  critical: "text-primary",
+  exhausted: "text-primary",
 });
 
 const PRESSURE_FILL_CLASS: Readonly<
@@ -56,39 +58,9 @@ const PRESSURE_FILL_CLASS: Readonly<
   exhausted: "fill-danger",
 });
 
-/** Pressure levels loud enough to interrupt a screen-reader user mid-run. */
-const ANNOUNCED_PRESSURE: Readonly<
-  Record<AgentRunBurndownPressure, boolean>
-> = Object.freeze({
-  ample: false,
-  tightening: false,
-  critical: true,
-  exhausted: true,
-});
-
 /** Integer bar length for one axis; identical fractions give identical bars. */
 export function burndownBarWidth(fractionBp: number): number {
   return Math.round((fractionBp * BAR_TRACK_WIDTH) / AGENT_RUN_BURNDOWN_BP_MAX);
-}
-
-/**
- * Reads the reduced-motion preference and tracks changes to it. Resolves to
- * `false` where `matchMedia` is unavailable (jsdom, older embedders), which is
- * the same default the global stylesheet assumes.
- */
-function usePrefersReducedMotion(): boolean {
-  const [reduced, setReduced] = useState(false);
-  useEffect(() => {
-    if (typeof window === "undefined" || typeof window.matchMedia !== "function")
-      return;
-    const query = window.matchMedia("(prefers-reduced-motion: reduce)");
-    setReduced(query.matches);
-    if (typeof query.addEventListener !== "function") return;
-    const update = () => setReduced(query.matches);
-    query.addEventListener("change", update);
-    return () => query.removeEventListener("change", update);
-  }, []);
-  return reduced;
 }
 
 /**
@@ -253,11 +225,27 @@ export function AgentRunBudgetHud({
       <div className="border-t border-border pt-2">
         <ElapsedMeter readElapsedMs={readElapsedMs} />
       </div>
-      <p aria-live="polite" className="sr-only">
-        {ANNOUNCED_PRESSURE[burndown.pressure]
-          ? `Run budget ${burndown.pressureLabel}.`
-          : ""}
-      </p>
+      {/*
+        The HUD deliberately has NO live region of its own. Budget pressure is
+        announced once, by the run's narration channel, from this same
+        `burndown.pressure` — so the two cannot disagree about the current level,
+        and a screen-reader user is not told the same fact twice by two polite
+        regions (audit F3).
+
+        Do not reinstate this as "restoring a lost announcement". Narration is a
+        strict SUPERSET of what this region said: it announced only `critical`
+        and `exhausted`, while `BURNDOWN_PRESSURE_EVENTS` maps `tightening` to
+        `elevated` and announces that too. Deleting it lost no level and gained
+        one.
+
+        One wording delta is intentional and already covered. This region read
+        the literal `pressureLabel`, so at `exhausted` it said "Run budget
+        exhausted."; narration folds `exhausted` into `critical` ("Run budget is
+        nearly gone."), which understates a budget that is gone. That closes at
+        the terminal state, where the mount site passes
+        `continuation="budget-exhausted"` — a sentence that both states the run
+        ended and names the recovery, which the bare label never did.
+      */}
     </div>
   );
 }

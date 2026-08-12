@@ -6,7 +6,7 @@
  */
 import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
-import { canonicalStableJson } from '../agent/agentRunProtocol';
+import { canonicalStableJson } from '../agent/agentProtocolJson';
 import { resolveAgentLayerHandleV1, type AgentLayerBindingV1 } from '../agent/agentDocumentGraph';
 import { executeAgentSetLayerPropertiesV1 } from '../agent/agentLayerExecution';
 import type { AgentProcedureV2 } from './agentProcedureV2';
