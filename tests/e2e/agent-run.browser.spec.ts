@@ -669,14 +669,14 @@ test("recaptures consent on authority-profile changes and returns focus from Pro
     '[data-agent-run-status-code="profile-changed-recapture-required"]',
   );
   await expect(recaptureStatus).toHaveText(
-    "Profile changed. The prior exact preview and consent were revoked; prepare a new exact preview before the selected profile can continue.",
+    "You changed the profile, so the earlier preview and consent no longer apply. Prepare a new exact preview to continue with the profile you picked.",
   );
   await expect(recaptureStatus).toBeVisible();
   await workspace.getByRole("tab", { name: "Gemini Run" }).click();
   await expect(goal).toHaveValue(goalText);
   await expect(recaptureStatus).toHaveCount(1);
   await expect(recaptureStatus).toHaveText(
-    "Profile changed. The prior exact preview and consent were revoked; prepare a new exact preview before the selected profile can continue.",
+    "You changed the profile, so the earlier preview and consent no longer apply. Prepare a new exact preview to continue with the profile you picked.",
   );
 
   await workspace
@@ -1019,7 +1019,7 @@ test("keeps the settled Procedure M recapture status visible at 390px", async ({
       '[data-agent-run-status-code="profile-changed-recapture-required"]',
     ),
   ).toHaveText(
-    "Profile changed. The prior exact preview and consent were revoked; prepare a new exact preview before the selected profile can continue.",
+    "You changed the profile, so the earlier preview and consent no longer apply. Prepare a new exact preview to continue with the profile you picked.",
   );
   expect(requestCount()).toBe(0);
   browserErrors.assertClean();
@@ -1377,7 +1377,7 @@ test("revokes checked preview consent synchronously while a replacement capture 
   await primaryAgentAction(workspace).click();
   await approvePendingAgentProposal(page, workspace);
   await expect(workspace).toContainText(
-    "Gemini reported completion against the latest verified observation.",
+    "Gemini says it is done, judged against the last verified look at the document.",
   );
   expect(requestCount()).toBe(1);
   browserErrors.assertClean();
@@ -1414,7 +1414,7 @@ test("returns latest-first bounded numeric inspection receipts to the next Gemin
   await approvePendingAgentProposal(page, workspace);
 
   await expect(workspace).toContainText(
-    "Gemini reported completion against the latest verified observation.",
+    "Gemini says it is done, judged against the last verified look at the document.",
   );
   expect(requestCount()).toBe(3);
   expect(receivedReads[0]).toEqual([]);
@@ -1480,7 +1480,7 @@ test("reads a bounded rect through the mounted Canvas and preserves document his
   );
   await approvePendingAgentProposal(page, workspace);
   await expect(workspace).toContainText(
-    "Gemini reported completion against the latest verified observation.",
+    "Gemini says it is done, judged against the last verified look at the document.",
   );
   expect(requestCount()).toBe(2);
   expect(requests[1]?.readResults).toHaveLength(1);
@@ -1535,7 +1535,7 @@ test("routes a provider rectangle selection to Local Region Review without mutat
     "Select the rectangle at x 8 y 8 with width 32 and height 24 for a local region review.",
   );
   await expect(workspace).toContainText(
-    "This goal requires human-marked regions and an explicit local treatment choice. Nothing spatial was selected or executed by Gemini.",
+    "This goal needs you to mark the regions yourself and choose how to treat them. Gemini did not select or change any area of the image.",
   );
   await expect(
     workspace.getByTestId("agent-select-rect-suggestion"),
@@ -1698,7 +1698,7 @@ test("adds one explicit non-destructive adjustment and pauses on an unchecked fr
 
   await workspace.getByRole("button", { name: "Undo" }).click();
   await expect(workspace).toContainText(
-    "Reverted the exact reviewed local edit. The prior run is closed; prepare a fresh exact preview to start again.",
+    "The change was undone. That run is closed; prepare a fresh exact preview to start another.",
   );
   await expect(workspace).not.toContainText(
     "The active document changed. The previous Agent Run was cleared",
@@ -1904,7 +1904,7 @@ test("flips the layered sample active raster through the checked resource bridge
     "Flipped the active raster layer horizontally. Undo is available.",
   );
   await expect(workspace).toContainText(
-    "A fresh exact preview and new consent are required before verification continues.",
+    "Checking the result means sending a fresh picture of the document. Prepare a new exact preview and give consent to continue.",
   );
   await expect(
     workspace.locator('[data-agent-run-stage="paused"]'),
@@ -2129,7 +2129,7 @@ test("adds a visible text layer through the local WebGL bridge with one undoable
     workspace.locator('[data-agent-run-stage="paused"]'),
   ).toBeVisible();
   await expect(workspace).toContainText(
-    "A fresh exact preview and new consent are required before verification continues.",
+    "Checking the result means sending a fresh picture of the document. Prepare a new exact preview and give consent to continue.",
   );
   await expect(
     workspace.getByRole("checkbox", { name: AGENT_CONSENT }),
@@ -3114,10 +3114,10 @@ test("runs a reversible edit through fresh consent and verifies it with a new ex
   await approvePendingAgentProposal(page, workspace);
 
   await expect(workspace).toContainText(
-    "Updated visibility, opacity, or blend mode on one opaque layer handle. Undo is available.",
+    "Changed one layer's visibility, opacity, or blend mode. The layer was named by an opaque handle, never by its contents. Undo is available.",
   );
   await expect(workspace).toContainText(
-    "A fresh exact preview and new consent are required before verification continues.",
+    "Checking the result means sending a fresh picture of the document. Prepare a new exact preview and give consent to continue.",
   );
   await expect(
     workspace.getByRole("button", { name: "Review & Continue" }),
@@ -3126,13 +3126,13 @@ test("runs a reversible edit through fresh consent and verifies it with a new ex
   await consent.check();
   await reviewAndApproveAgentProposal(page, workspace);
   await expect(workspace).toContainText(
-    "A fresh exact preview and new consent are required before verification continues.",
+    "Checking the result means sending a fresh picture of the document. Prepare a new exact preview and give consent to continue.",
   );
   await expect(consent).not.toBeChecked();
   await consent.check();
   await reviewAndApproveAgentProposal(page, workspace);
   await expect(workspace).toContainText(
-    "Gemini reported completion against the latest verified observation.",
+    "Gemini says it is done, judged against the last verified look at the document.",
   );
   expect(requestCount()).toBe(3);
   browserErrors.assertClean();
@@ -3269,7 +3269,7 @@ test("pauses after the first confirmed mutation instead of dispatching an unrevi
   await approvePendingAgentProposal(page, workspace);
 
   await expect(workspace).toContainText(
-    "A fresh exact preview and new consent are required before verification continues.",
+    "Checking the result means sending a fresh picture of the document. Prepare a new exact preview and give consent to continue.",
   );
   await expect(
     workspace.locator('[data-agent-run-stage="paused"]'),
@@ -3342,7 +3342,7 @@ test("pauses before a turn-eight visual check after a confirmed mutation", async
   }
 
   await expect(workspace).toContainText(
-    "A fresh exact preview and new consent are required before verification continues.",
+    "Checking the result means sending a fresh picture of the document. Prepare a new exact preview and give consent to continue.",
   );
   await expect(
     workspace.getByRole("checkbox", { name: AGENT_CONSENT }),
@@ -3390,7 +3390,7 @@ test("runs a whole-image denoise recipe with a witnessed local edit and fresh vi
   await approvePendingAgentProposal(page, workspace);
   await expect(workspace).toContainText("Applied Denoise. Undo is available.");
   await expect(workspace).toContainText(
-    "A fresh exact preview and new consent are required before verification continues.",
+    "Checking the result means sending a fresh picture of the document. Prepare a new exact preview and give consent to continue.",
   );
   await expect(
     workspace.getByRole("button", { name: "Review & Continue" }),
@@ -3399,13 +3399,13 @@ test("runs a whole-image denoise recipe with a witnessed local edit and fresh vi
   await consent.check();
   await reviewAndApproveAgentProposal(page, workspace);
   await expect(workspace).toContainText(
-    "A fresh exact preview and new consent are required before verification continues.",
+    "Checking the result means sending a fresh picture of the document. Prepare a new exact preview and give consent to continue.",
   );
   await expect(consent).not.toBeChecked();
   await consent.check();
   await reviewAndApproveAgentProposal(page, workspace);
   await expect(workspace).toContainText(
-    "Gemini reported completion against the latest verified observation.",
+    "Gemini says it is done, judged against the last verified look at the document.",
   );
   expect(requestCount()).toBe(3);
   browserErrors.assertClean();
@@ -3446,7 +3446,7 @@ test("creates a fresh consent checkpoint immediately after the first local mutat
 
   await expect(workspace).toContainText("Applied Denoise. Undo is available.");
   await expect(workspace).toContainText(
-    "A fresh exact preview and new consent are required before verification continues.",
+    "Checking the result means sending a fresh picture of the document. Prepare a new exact preview and give consent to continue.",
   );
   await expect(
     workspace.getByRole("button", { name: "Review & Continue" }),
@@ -3572,7 +3572,7 @@ test("sends exactly one numeric checkpoint diff after native commit and fresh co
   await consent.check();
   await reviewAndApproveAgentProposal(page, workspace);
   await expect(workspace).toContainText(
-    "Gemini reported completion against the latest verified observation.",
+    "Gemini says it is done, judged against the last verified look at the document.",
   );
   expect(requestCount()).toBe(2);
   expect(requests[1]?.journal).toHaveLength(2);
@@ -3642,7 +3642,7 @@ test("prepares an exact local-only review when a provider turn fails after a con
 
   await expect(workspace).toContainText("Applied Denoise. Undo is available.");
   await expect(workspace).toContainText(
-    "A fresh exact preview and new consent are required before verification continues.",
+    "Checking the result means sending a fresh picture of the document. Prepare a new exact preview and give consent to continue.",
   );
   await expect(
     workspace.getByRole("button", { name: "Review & Continue" }),
@@ -3680,7 +3680,7 @@ for (const terminal of [
     name: "capability gap",
     proposal: { kind: "capability-gap", reasonCode: "unsupported-command" },
     finalCopy:
-      "That request is not available in Agent Run. Rephrase it as a supported local edit or use the manual editor.",
+      "Agent Run has no command for that. Rephrase it as an edit it supports, or make the change yourself in the editor.",
     statusCodePrefix: "capability-gap-",
   },
 ] as const) {
@@ -3721,7 +3721,7 @@ for (const terminal of [
       "Applied Denoise. Undo is available.",
     );
     await expect(workspace).toContainText(
-      "A fresh exact preview and new consent are required before verification continues.",
+      "Checking the result means sending a fresh picture of the document. Prepare a new exact preview and give consent to continue.",
     );
     await expect(
       workspace.getByRole("button", { name: "Review & Continue" }),
@@ -3936,7 +3936,7 @@ test("streams closed turn stages and a live labeled Agent says preview that fina
     "preparing",
   );
   await expect(streamStatus).toContainText(
-    "Preparing this bounded Gemini turn…",
+    "Preparing one bounded turn for Gemini…",
   );
   await release(2);
   await expect(streamStatus).toHaveAttribute(
@@ -4057,7 +4057,7 @@ test("rides rejected-proposal feedback on the next turn request and refuses feed
     .getByRole("button", { name: "Send Feedback & Continue" })
     .click();
   await expect(workspace).toContainText(
-    "Your typed feedback continues this run as the next Gemini turn. It consumed one turn and granted no edit authority.",
+    "Your feedback went to Gemini as the next turn of this run. It used one turn and gave no permission to change anything.",
   );
   await expect(
     conversation.getByRole("button", { name: "Approve" }),
@@ -4237,7 +4237,7 @@ test("auto-undoes a milestone-deferred mutation whose expectation failed and sur
   );
   // The first mutation committed and paused for its exact result review.
   await expect(workspace).toContainText(
-    "Updated visibility, opacity, or blend mode on one opaque layer handle. Undo is available.",
+    "Changed one layer's visibility, opacity, or blend mode. The layer was named by an opaque handle, never by its contents. Undo is available.",
   );
   await expect(
     workspace.locator('[data-agent-run-stage="paused"]'),
@@ -4278,7 +4278,7 @@ test("auto-undoes a milestone-deferred mutation whose expectation failed and sur
   // failed expectation forces the checked Undo path, and the review card is
   // surfaced instead of a silent milestone batch.
   await expect(workspace).toContainText(
-    "A deferred edit did not match its stated expectation, so it was reverted and stopped for your review. The run is closed.",
+    "A change that was waiting for milestone review did not match what it said it would do, so it was undone. The run is closed; review the document.",
   );
   const badge = workspace.locator("[data-agent-outcome-verdict]");
   await expect(badge).toHaveAttribute("data-agent-outcome-verdict", "fail");
@@ -4414,7 +4414,7 @@ test("previews an uncommitted proposal capture and swaps the pending proposal fo
   // it applies nothing, and the model's expectation for the original strength
   // is dropped rather than re-attributed to the human's choice.
   await expect(workspace).toContainText(
-    "Strength variant staged. Review and approve the exact values above; nothing was applied and no budget was consumed.",
+    "Staged a different strength. Nothing was applied and no budget was used — review the exact values, then approve when you are ready.",
   );
   await expect(
     workspace.getByRole("region", { name: "Exact proposal review details" }),
@@ -4594,7 +4594,7 @@ test("stores a terminal run in history, drafts Use as New Goal without starting 
   await prepareAndRunAgentGoal(page, workspace, storedGoal);
   await approvePendingAgentProposal(page, workspace);
   await expect(workspace).toContainText(
-    "Gemini reported completion against the latest verified observation.",
+    "Gemini says it is done, judged against the last verified look at the document.",
   );
   expect(requestCount()).toBe(2);
 
@@ -4724,7 +4724,7 @@ test("runs Color Range, selection mask, then a whole-image effect across reviewe
   await consent.check();
   await reviewAndApproveAgentProposal(page, workspace);
   await expect(workspace).toContainText(
-    "Gemini reported completion against the latest verified observation.",
+    "Gemini says it is done, judged against the last verified look at the document.",
   );
   expect(requestCount()).toBe(3);
 
@@ -4746,7 +4746,7 @@ test("runs Color Range, selection mask, then a whole-image effect across reviewe
   await consent.check();
   await reviewAndApproveAgentProposal(page, workspace);
   await expect(workspace).toContainText(
-    "Gemini reported completion against the latest verified observation.",
+    "Gemini says it is done, judged against the last verified look at the document.",
   );
   expect(requestCount()).toBe(5);
 
@@ -4769,7 +4769,7 @@ test("runs Color Range, selection mask, then a whole-image effect across reviewe
   await consent.check();
   await reviewAndApproveAgentProposal(page, workspace);
   await expect(workspace).toContainText(
-    "Gemini reported completion against the latest verified observation.",
+    "Gemini says it is done, judged against the last verified look at the document.",
   );
   expect(requestCount()).toBe(7);
   browserErrors.assertClean();
