@@ -57,16 +57,13 @@ function DecisiveFact({
   readonly tone: string;
 }) {
   return (
-    <div
-      className={"mt-2 rounded border px-2 py-1.5 " + tone}
-      {...testAttributes}
-    >
-      <dt className="text-[10px] uppercase tracking-wide opacity-80">{term}</dt>
-      <dd>
-        <span className="block text-[12px] font-medium leading-4">
+    <div className={"rounded border p-2 " + tone} {...testAttributes}>
+      <dt className="text-[11px] uppercase tracking-wide opacity-80">{term}</dt>
+      <dd className="mt-1">
+        <span className="block text-[13px] font-medium leading-5">
           {heading}
         </span>
-        <span className="mt-0.5 block text-[10px] leading-4 opacity-85">
+        <span className="mt-1 block text-[11px] leading-4 opacity-85">
           {detail}
         </span>
       </dd>
@@ -101,7 +98,7 @@ function ExplainedBody({
   const expectation = explanation.expectation;
   return (
     <dl
-      className="grid gap-1 text-[11px] leading-4 text-secondary"
+      className="grid gap-2 text-[12px] leading-5 text-secondary"
       data-agent-step-status="explained"
     >
       <DecisiveFact
@@ -131,44 +128,50 @@ function ExplainedBody({
         }}
         tone={deferred ? ATTENTION_TONE : NEUTRAL_TONE}
       />
-      <Fact className="mt-2" term="What it does">
-        {explanation.whatItDoes.toolLabel}
-        {explanation.whatItDoes.operationLabel
-          ? " (" + explanation.whatItDoes.operationLabel + ")"
-          : ""}
-      </Fact>
-      <Fact term="Capability">
-        {explanation.whatItDoes.capabilityTitle} —{" "}
-        {explanation.whatItDoes.capabilityDescription}
-      </Fact>
-      <Fact term="Scope">
-        {explanation.scope.label} · {explanation.scope.targetLabel}
-      </Fact>
-      <Fact term="Operation class">
-        {explanation.operationClass}
-        {explanation.allowlistable
-          ? " · can be session-allowlisted"
-          : " · never session-allowlistable"}
-      </Fact>
-      <Fact term="Authority">{explanation.authority.label}</Fact>
-      <Fact term="Availability">{explanation.availability.label}</Fact>
-      <Fact term="Reversibility">{explanation.reversibility.label}</Fact>
-      <Fact term="Expectation">
-        {expectation.state === "predicted" ? (
-          <>
-            <span className="numeric">
-              {expectation.assertions.map(expectationAssertionLine).join("; ")}
-            </span>{" "}
-            {expectation.label}
-          </>
-        ) : (
-          expectation.label
-        )}
-      </Fact>
-      <Fact term="Source">
-        {explanation.provenance.source} entry “
-        {explanation.provenance.catalogEntryId}”
-      </Fact>
+      {/* The remaining facts are reference, not decision-forcing: one calm
+          list under the two weighted blocks, each row free to wrap. `<div>` is
+          a legal grouping child of `<dl>`, so the term/definition pairing
+          survives the grouping. */}
+      <div className="mt-1 grid gap-1.5 border-t border-border pt-2">
+        <Fact term="What it does">
+          {explanation.whatItDoes.toolLabel}
+          {explanation.whatItDoes.operationLabel
+            ? " (" + explanation.whatItDoes.operationLabel + ")"
+            : ""}
+        </Fact>
+        <Fact term="Capability">
+          {explanation.whatItDoes.capabilityTitle} —{" "}
+          {explanation.whatItDoes.capabilityDescription}
+        </Fact>
+        <Fact term="Scope">
+          {explanation.scope.label} · {explanation.scope.targetLabel}
+        </Fact>
+        <Fact term="Operation class">
+          {explanation.operationClass}
+          {explanation.allowlistable
+            ? " · can be session-allowlisted"
+            : " · never session-allowlistable"}
+        </Fact>
+        <Fact term="Authority">{explanation.authority.label}</Fact>
+        <Fact term="Availability">{explanation.availability.label}</Fact>
+        <Fact term="Reversibility">{explanation.reversibility.label}</Fact>
+        <Fact term="Expectation">
+          {expectation.state === "predicted" ? (
+            <>
+              <span className="numeric">
+                {expectation.assertions.map(expectationAssertionLine).join("; ")}
+              </span>{" "}
+              {expectation.label}
+            </>
+          ) : (
+            expectation.label
+          )}
+        </Fact>
+        <Fact term="Source">
+          {explanation.provenance.source} entry “
+          {explanation.provenance.catalogEntryId}”
+        </Fact>
+      </div>
     </dl>
   );
 }
@@ -190,8 +193,8 @@ function ExplainedBody({
  * reachable and operable with Enter/Space, and carries a visible focus ring.
  * There is deliberately no `aria-live` region — the disclosure only ever
  * changes in direct response to the user's own activation, so announcing it
- * would be noise. Nothing here animates or auto-advances, so there is no
- * motion for `prefers-reduced-motion` to suppress.
+ * would be noise. The only motion is the chevron's 150 ms transform, which the
+ * global reduced-motion rule collapses; nothing here loops or auto-advances.
  */
 export function StepExplanationCard({
   allowlist,
@@ -234,40 +237,50 @@ export function StepExplanationCard({
   );
   return (
     <details
-      className="mt-2 overflow-hidden rounded border border-border bg-panel text-[11px] text-secondary"
+      className="group mt-2 overflow-hidden rounded border border-border bg-panel text-[12px] text-secondary"
       data-testid="agent-run-step-explanation"
       onToggle={(event) => setDisclosureOpen(event.currentTarget.open)}
       open={open}
     >
       <summary
         aria-label="Why this step?"
-        className="focus-ring flex min-h-11 cursor-pointer items-center justify-between gap-2 px-2 py-1.5 hover:bg-hover"
+        className="focus-ring flex min-h-11 cursor-pointer items-center justify-between gap-3 p-2 hover:bg-hover"
         onClick={(event) => {
           event.preventDefault();
           setDisclosureOpen(!open);
         }}
       >
         <span className="min-w-0">
-          <span className="block font-medium text-primary">Why this step?</span>
-          <span className="block truncate text-[10px] text-muted">
+          <span className="block text-[13px] font-medium text-primary">
+            Why this step?
+          </span>
+          {/* This sentence is the card's whole claim to trust — that nothing in
+              it came from the model. It wraps; it is never elided. */}
+          <span className="mt-0.5 block text-[11px] leading-4 text-muted">
             Derived locally from the capability catalog and the trust policy —
             not from the model
           </span>
         </span>
+        {/* `display:flex` on a summary suppresses the native marker, so the
+            disclosure had no visible affordance at all. Transform only, 150ms. */}
+        <span
+          aria-hidden="true"
+          className="h-1.5 w-1.5 shrink-0 rotate-45 border-b border-r border-muted transition-transform duration-150 ease-out group-open:-rotate-[135deg]"
+        />
       </summary>
-      <div className="border-t border-border p-2">
+      <div className="border-t border-border p-3">
         {explanation.status === "explained" ? (
           <ExplainedBody explanation={explanation} />
         ) : (
           <p
-            className="rounded border border-border bg-input px-2 py-1.5 leading-4"
+            className="rounded border border-border bg-input p-2 leading-5"
             data-agent-step-status="unexplained"
             data-agent-step-unexplained-reason={explanation.reasonCode}
           >
-            <span className="block font-medium text-primary">
+            <span className="block text-[13px] font-medium text-primary">
               No system explanation for this step
             </span>
-            <span className="mt-0.5 block">{explanation.reason}</span>
+            <span className="mt-1 block text-[12px]">{explanation.reason}</span>
           </p>
         )}
       </div>

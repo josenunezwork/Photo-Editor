@@ -26,5 +26,15 @@ export function ElapsedMeter({
     );
     return () => window.clearInterval(interval);
   }, []);
-  return <span>Elapsed {formatTelemetryElapsed(readElapsedMs())}</span>;
+  // The label stays muted and the figure takes the readable weight: elapsed is
+  // the one honest quantity on an unbounded wait, so it should be the part the
+  // eye lands on. The rendered text is unchanged — "Elapsed 1:05".
+  return (
+    <span>
+      <span className="text-muted">Elapsed</span>{" "}
+      <span className="text-secondary">
+        {formatTelemetryElapsed(readElapsedMs())}
+      </span>
+    </span>
+  );
 }

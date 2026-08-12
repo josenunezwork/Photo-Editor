@@ -107,6 +107,24 @@ describe("Why this step? disclosure", () => {
     expect(disclosure().open).toBe(false);
   });
 
+  it("never elides the sentence that says the card is not model text", () => {
+    renderCard();
+    const claim = screen.getByText(
+      /Derived locally from the capability catalog/,
+    );
+    expect(claim.className).not.toContain("truncate");
+    expect(claim.textContent).toContain("not from the model");
+  });
+
+  it("carries a visible disclosure affordance, since flex suppresses the marker", () => {
+    renderCard();
+    const marker = screen
+      .getByLabelText("Why this step?")
+      .querySelector("[aria-hidden='true']");
+    expect(marker).not.toBeNull();
+    expect(marker?.getAttribute("class")).toContain("group-open:");
+  });
+
   it("resets to collapsed once the session preference is cleared", () => {
     renderCard();
     fireEvent.click(screen.getByLabelText("Why this step?"));
