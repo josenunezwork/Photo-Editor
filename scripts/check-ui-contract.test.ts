@@ -1,0 +1,183 @@
+import { describe, expect, it } from 'vitest';
+
+import { readFileSync } from 'node:fs';
+
+import {
+  type Rule,
+  NON_CONFIG_ALPHA_UNSAFE_COLORS,
+  bareVarColorTokens,
+  blankBlockComments,
+  buildRules,
+  collectViolations,
+  readSourceFiles,
+  readTailwindConfigSource,
+  tokenAlphaModifierPattern,
+  tokenAlphaModifierRule,
+} from './check-ui-contract';
+
+/**
+ * Rule 5 is the interesting one and the reason this file exists.
+ *
+ * `bg-danger/10` and `border-accent/40` are not "slightly wrong" — Tailwind 3
+ * cannot synthesise an alpha channel for a bare `var(--token)`, so the class
+ * emits no CSS whatsoever and the element falls back to Preflight's `#e5e7eb`.
+ * Roughly 340 of them had accumulated across `src/`, and three separate
+ * user-visible defects (a "waiting on you" accent border, two rollback danger
+ * cards, failed-run history rows) were all this one cause. They went unnoticed
+ * because a literal palette colour — `bg-yellow-400/10` — *does* take the
+ * modifier and looks identical in source.
+ *
+ * The sweep is a one-time fix; this rule is what stops it recurring. So the
+ * cases below pin the rule's edges rather than restating it.
+ */
+
+const CONFIG_SOURCE = readTailwindConfigSource();
+const TOKENS = bareVarColorTokens(CONFIG_SOURCE);
+const RULE = tokenAlphaModifierRule(CONFIG_SOURCE);
+
+function fires(line: string, rule: Rule = RULE): boolean {
+  return collectViolations([rule], [{ file: 'fixture.tsx', source: line }]).length === 1;
+}
+
+describe('bareVarColorTokens', () => {
+  it('reads the token names out of tailwind.config.js rather than a hardcoded list', () => {
+    // The names the defect was actually found on, plus the surfaces that
+    // replaced them. Asserting membership (not the whole set) keeps adding a
+    // token from breaking this test for no reason.
+    expect(TOKENS).toEqual(
+      expect.arrayContaining([
+        'accent',
+        'accent-hover',
+        'accent-muted',
+        'accent-surface',
+        'accent-veil',
+        'danger',
+        'danger-surface',
+        'muted',
+        'panel',
+        'panel-raised',
+        'primary',
+        'success',
+        'warn',
+      ]),
+    );
+  });
+
+  it('orders longest first so the alternation cannot match a token prefix', () => {
+    const lengths = TOKENS.map((token) => token.length);
+    expect(lengths).toEqual([...lengths].sort((a, b) => b - a));
+  });
+
+  it('throws rather than silently banning nothing when the config shape changes', () => {
+    expect(() => bareVarColorTokens('export default { theme: {} };')).toThrow(/colors: \{/);
+    expect(() => bareVarColorTokens("colors: {\n  black: '#000000',\n}")).toThrow(/no bare var/);
+  });
+});
+
+describe('rule 5 — token colours never take an opacity modifier', () => {
+  it('fires on the exact classes the sweep removed', () => {
+    expect(fires('<div className="rounded border border-accent/40 p-2" />')).toBe(true);
+    expect(fires('<div className="bg-danger/10" />')).toBe(true);
+    expect(fires('return "border-danger/60 bg-danger/10 text-primary";')).toBe(true);
+    expect(fires('<p className="text-accent/70">x</p>')).toBe(true);
+  });
+
+  it('fires through a variant prefix, an arbitrary variant, and a border side', () => {
+    expect(fires('<div className="hover:bg-accent-muted/35" />')).toBe(true);
+    expect(fires('<div className="data-[state=active]:bg-accent-muted/50" />')).toBe(true);
+    expect(fires('<div className="border-l-2 border-l-danger/60" />')).toBe(true);
+    expect(fires('<div className="has-[:checked]:bg-accent/10" />')).toBe(true);
+    expect(fires('<div className="group-data-[state=active]:ring-accent/40" />')).toBe(true);
+  });
+
+  it('fires on the new surface tokens too, so the family cannot repeat the mistake', () => {
+    expect(fires('<div className="bg-danger-surface/50" />')).toBe(true);
+    expect(fires('<div className="bg-success-surface/40" />')).toBe(true);
+  });
+
+  it('does not fire on a literal palette colour, which genuinely takes the modifier', () => {
+    expect(fires('<div className="bg-yellow-400/10 shadow-black/25 border-green-400/30" />')).toBe(false);
+    expect(fires('<div className="bg-white/10 text-red-100" />')).toBe(false);
+  });
+
+  it('does not fire on the plain token classes that replaced the dead ones', () => {
+    expect(
+      fires('<div className="rounded border border-danger bg-danger-surface text-primary" />'),
+    ).toBe(false);
+    expect(fires('<div className="bg-accent-veil bg-accent-surface-strong" />')).toBe(false);
+  });
+
+  it('does not fire on an explicit color-mix, the escape hatch for a real alpha wash', () => {
+    expect(
+      fires('<div className="hover:bg-[color-mix(in_srgb,var(--danger)_14%,transparent)]" />'),
+    ).toBe(false);
+  });
+
+  it('does not fire on a token name that merely starts with a banned one', () => {
+    // `panel-raised` and `accent-muted` must win the alternation over `panel`
+    // and `accent`; a bare `border-t-accent` has no modifier at all.
+    expect(fires('<div className="bg-panel-raised border-t-accent" />')).toBe(false);
+  });
+
+  it('skips comment prose, so the defect stays documentable', () => {
+    expect(fires(' * the pre-IMP30 `border-accent/40` emitted no CSS at all')).toBe(false);
+    expect(fires('    // `border-danger/60 bg-danger/10` emitted NO CSS')).toBe(false);
+    expect(fires('/* nobody reaches for bg-warn/10 */')).toBe(false);
+  });
+
+  it('inspects stylesheets as well, where an @apply could reintroduce it', () => {
+    expect(RULE.extensions).toContain('.css');
+    expect(
+      collectViolations([RULE], [{ file: 'src/index.css', source: '  @apply bg-danger/10;' }]),
+    ).toHaveLength(1);
+  });
+
+  it('drops a token from the ban the moment it is declared alpha-aware', () => {
+    // The rule is derived from *how* the colour is declared, not from a list.
+    const alphaAware = "colors: {\n  danger: 'rgb(var(--danger-rgb) / <alpha-value>)',\n  accent: 'var(--accent)',\n}";
+    const tokens = bareVarColorTokens(alphaAware);
+    expect(tokens).toEqual(['accent']);
+    expect(tokenAlphaModifierPattern(tokens).test('bg-danger/10')).toBe(false);
+    expect(tokenAlphaModifierPattern(tokens).test('bg-accent/10')).toBe(true);
+  });
+});
+
+describe('the shipping tree', () => {
+  it('has no contract violations', () => {
+    expect(collectViolations(buildRules(CONFIG_SOURCE), readSourceFiles())).toEqual([]);
+  });
+});
+
+describe('alpha-modifier ban covers colours the config cannot name', () => {
+  it('bans `current`, which has the same defect for a different reason', () => {
+    // `currentColor` is not a config token, so the config-derived sweep cannot
+    // see it — but Tailwind 3 cannot split it into channels either, so
+    // `border-current/30` emits no CSS and the element falls back to
+    // Preflight's grey. Found in the wild twice AFTER the config ban shipped.
+    const pattern = tokenAlphaModifierPattern([
+      ...bareVarColorTokens(readFileSync('tailwind.config.js', 'utf8')),
+      ...NON_CONFIG_ALPHA_UNSAFE_COLORS,
+    ]);
+    expect(pattern.test('border border-current/30 bg-black/10')).toBe(true);
+    expect(pattern.test('border border-current bg-black/10')).toBe(false);
+  });
+
+  it('does not fire on prose inside a JSX block comment', () => {
+    // The place a banned pattern most often appears in prose is a comment
+    // explaining why it is banned. A guard that fires on its own documentation
+    // teaches people to delete the explanation.
+    const source = [
+      'const a = 1;',
+      '{/*',
+      '  `border-current/30` emitted no CSS at all — this line must not trip',
+      '  the rule, because its continuation lines start with prose.',
+      '*/}',
+      'const b = 2;',
+    ].join('\n');
+    const blanked = blankBlockComments(source).split('\n');
+    expect(blanked).toHaveLength(6);
+    expect(blanked[2]).not.toContain('border-current/30');
+    expect(blanked[0]).toBe('const a = 1;');
+    expect(blanked[5]).toBe('const b = 2;');
+  });
+});
