@@ -7,6 +7,7 @@ import { LAYER_STYLE_PRESETS } from '../src/engine/layerStylePresets';
 import { OP_DEFINITIONS, opDefinitionsByCategory } from '../src/engine/ops/registry';
 import { OP_PRESETS } from '../src/engine/ops/presets';
 import { LAYER_STYLE_LABELS } from '../src/lib/layerStyleMeta';
+import { canonicalScreenshotNames, docsScreenshotManualHomes } from './docs-screenshot-manifest';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 
@@ -28,14 +29,6 @@ async function docsMarkdownFiles(): Promise<string[]> {
 }
 
 const markdownFiles: readonly string[] = ['README.md', ...(await docsMarkdownFiles())];
-// The three surfaces a reader actually lands on; only these may claim a screenshot.
-const userFacingMarkdownFiles = ['README.md', 'docs/ARCHITECTURE.md', 'docs/USER_GUIDE.md'] as const;
-const expectedScreenshots = [
-  'essentials-workspace.jpg',
-  'export-for-web.jpg',
-  'pro-workspace.jpg',
-] as const;
-
 interface ImageSize {
   height: number;
   width: number;
@@ -187,16 +180,16 @@ for (const file of markdownFiles) {
 const screenshotDirectory = resolve(root, 'docs/screenshots');
 const actualScreenshots = (await readdir(screenshotDirectory)).filter((name) => name.endsWith('.jpg')).sort();
 
-if (JSON.stringify(actualScreenshots) !== JSON.stringify([...expectedScreenshots])) {
+if (JSON.stringify(actualScreenshots) !== JSON.stringify(canonicalScreenshotNames)) {
   throw new Error(`docs/screenshots must contain exactly the canonical JPG set. Found: ${actualScreenshots.join(', ')}`);
 }
 
-for (const screenshot of expectedScreenshots) {
+for (const { name: screenshot, manual } of docsScreenshotManualHomes) {
   await assertJpeg('docs/screenshots/' + screenshot, { height: 720, width: 1280 }, 500_000);
-  const referenced = userFacingMarkdownFiles.some((file) => markdownByFile.get(file)?.includes('screenshots/' + screenshot));
+  const referenced = markdownByFile.get(manual)?.includes('screenshots/' + screenshot) ?? false;
 
   if (!referenced) {
-    throw new Error('Orphaned documentation screenshot: ' + screenshot);
+    throw new Error(`Documentation screenshot ${screenshot} must be embedded in its manual home: ${manual}`);
   }
 }
 
@@ -300,5 +293,5 @@ if (staleClaims.length > 0) {
 }
 
 console.log(
-  `Documentation checks passed: ${markdownFiles.length.toString()} Markdown files, ${expectedScreenshots.length.toString()} screenshots, the social card, and ${derivedClaims.length.toString()} registry-derived feature counts (${featureCounts.operations.toString()} ops / ${featureCounts.blendModes.toString()} blend modes).`,
+  `Documentation checks passed: ${markdownFiles.length.toString()} Markdown files, ${canonicalScreenshotNames.length.toString()} screenshots, the social card, and ${derivedClaims.length.toString()} registry-derived feature counts (${featureCounts.operations.toString()} ops / ${featureCounts.blendModes.toString()} blend modes).`,
 );

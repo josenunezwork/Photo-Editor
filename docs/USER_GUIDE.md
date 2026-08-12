@@ -17,10 +17,11 @@ to stay in view without the full diagnostic surface.
 
 [![Pro workspace with the layer stack and selected-layer inspector](./screenshots/pro-workspace.jpg)](./screenshots/pro-workspace.jpg)
 
-<sub>The same document with the expanded stack, history, and Inspector · click for full resolution</sub>
+<sub>The same document with the widened Stack & history group and selected-layer Inspector · click for full resolution</sub>
 
-Use Pro when you want Layers and History visible beside the full Inspector, including typography, live effects,
-automation, scopes, and navigator controls.
+Use Pro when you want the complete split dock: Layers and History share its upper group, and the selected tab stays
+beside the full Inspector. This frame shows Layers selected, with typography, live effects, automation, scopes, and
+navigator controls available in the surrounding Pro workspace.
 
 ### Delivery preview
 

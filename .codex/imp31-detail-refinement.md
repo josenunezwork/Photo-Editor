@@ -4,9 +4,9 @@ Everything here is **measured**, not suspected. Each item cites how it was found
 by the IMP30 lanes were deliberately left unfixed because they crossed a lane's ownership boundary;
 they are not new work, they are deferred work coming due.
 
-A second section will be appended once the user-manual workflow reports — 21 writers reading every
-user-facing surface will produce a list of things they could not verify, and that list is a defect
-catalog by another name.
+The second section below records 19 independent read-only audits across the user-facing workflows.
+Their unverified claims and source/runtime disagreements form a defect catalog rather than being
+smoothed over as documentation assumptions.
 
 ---
 
@@ -196,3 +196,206 @@ precache had ~2 kB of headroom. Fix the headroom first, then dedupe.
 - No behaviour changes, no authority-gate changes, no ADR-governed semantics touched without an ADR.
 - Every fix that removes a visible signal must replace it with a better one — several items above
   exist because a state was signalled by colour alone and the colour never rendered.
+
+---
+
+## User-manual workflow evidence pass — 2026-08-12
+
+This is the promised second section. Nineteen independent read-only audits covered first run, Project
+Hub, core editing, History, Pixel Provenance, automation, responsive behavior, accessibility, manual
+story, capture integrity, and source/runtime disagreement. The atlas itself is intentionally whole-window:
+it teaches workflows while also exposing collisions and hierarchy failures that a cropped feature shot
+would hide.
+
+Evidence language is binding here:
+
+- **Runtime-verified** means a mounted Chromium run or the generated full-window image showed it.
+- **Source-confirmed** means the active implementation has the stated control or failure path; a failure
+  scenario may still need mounted fault injection.
+- **Planned validation** is an acceptance criterion, not a claim that the current app passes it.
+
+### The evidence atlas
+
+The documentation capture now defines ten deterministic local states in
+`tests/e2e/docs-screenshots.spec.ts` and `docs/screenshots/README.md`: clean Project Hub Start;
+Essentials; contextual command center; Preferences; Pro with the selected layer visible; Export for
+Web; a real GPU Pixel Provenance result; Agent Run's keyless exact preview before acknowledgement; a
+real two-step History timeline with a non-committing visual scrub; and a populated local Project Detail
+using three bundled images and real review metadata.
+
+Every capture has a semantic state assertion and a manual home. The read-only Provenance and Agent
+states assert that revision and History did not change; History asserts that scrubbing did not change the
+current revision or undo count. The local Agent scenario also observes every HTTP request from workspace
+opening through capture and rejects any non-app origin. Capture writes go to Playwright output first, and
+canonical files are not promoted until every scenario and browser-error assertion passes. This prevents a
+late scenario from leaving a half-refreshed atlas. A promotion-time I/O failure is not yet rollback-safe
+and remains a narrow harness follow-up.
+
+These images do **not** prove persistence failure handling, keyboard focus containment, screen-reader
+announcements, cross-browser folder behavior, or phone geometry. Those are separate acceptance gates.
+
+### P0 — Trust, persistence, and interaction contracts
+
+#### 23. Project and Cull decisions can look saved when persistence failed
+
+**Source-confirmed.** `ProjectPanel.tsx` dismisses create/rename/delete/remove flows before the
+asynchronous Library operation has succeeded, and its visible Name text is not programmatically associated
+with the create/rename inputs. `CullMode.tsx` sends rating and flag writes as unobserved promises and
+auto-advances immediately; the grid path in `ProjectDetail.tsx` already catches the same class of failures.
+
+**Why it matters:** a fast local IndexedDB path hides the defect until quota, browser-storage, or device I/O
+fails. Then the UI appears to accept a keep/reject decision and moves on while durable state may be unchanged.
+
+**Plan:** await Project Panel CRUD before dismissal; keep the dialog open and disable duplicate submission
+while pending; associate real labels; focus an inline error on rejection. Serialize Cull writes per document
+and advance only after success. On failure, keep the current image selected and provide Retry.
+
+**Planned validation:** injected rejects preserve the dialog/current Cull image and original data; rapid
+rating keys cannot reorder writes; retry writes once; successful metadata survives reload; hosted-backed
+delete semantics are decided explicitly rather than inherited accidentally.
+
+#### 24. A close-button tooltip consumes the first Escape meant for its dialog
+
+**Runtime-verified.** In Preferences, Radix auto-focuses the shared close button; its portaled Tooltip becomes
+the top dismissable layer. One real Escape closes the tooltip and leaves Preferences open; a second closes the
+dialog. The shared construction is in `src/ui/primitives/Dialog.tsx`, not Preferences. Existing unit coverage
+mocks Tooltip away or can send multiple Escapes inside a retry loop, so it missed the one-key contract.
+
+**Plan:** coordinate the shared close tooltip with its dismissable Dialog so one Escape closes the owning
+dialog when no nested Select/Popover is above it. Do not add a broad capture handler that closes a parent
+before a legitimate nested layer. Add one real TooltipProvider test and one mounted Preferences test that
+sends exactly one Escape after the tooltip is visible.
+
+#### 25. Narrow Agent Run is visually a modal sheet but does not own modal focus
+
+**Source-confirmed, with an existing mounted expected failure.** `AgentWorkspaceShell.tsx` presents the narrow
+workspace as `aria-modal="true"` on a fixed `div`, without a focus scope, inert background, overlay, or reliable
+return-to-opener contract. The 390 × 720 browser test also records that the primary action falls below the first
+screen. `AppShell.tsx` lazy-loads the workspace behind a null Suspense fallback and no local error boundary, so a
+slow load creates a blank column and an import failure can escape to the app-wide boundary.
+
+**Plan:** use a Radix/focus-scope side sheet with overlay, focus containment, background inertness, and exact
+focus return. Keep Goal → compact Plan Mode → primary action in the first screen; put supporting disclosure below
+it. Add a workspace-scoped loading/error surface with Close and Retry while preserving the lazy bundle boundary.
+
+**Planned validation:** 390 × 720 primary action fully visible; Tab and Shift+Tab remain inside; background is
+not focusable; nested review/consent layers consume Escape first; close returns to the opener; rejected and slow
+imports leave the editor usable; opening causes no provider request, consent grant, revision, History, or mutation.
+
+#### 26. Fixed bottom-right controls compete for the same pixels
+
+**Runtime-verified.** Jobs overlaps the Status Bar in Essentials, Pro, Provenance, Agent, and Export-underlay
+captures. `AutomationWorkspaceHost.tsx` fixes it to viewport `bottom/right`; Canvas zoom, notifications, and the
+contextual action bar have their own independent corner placement.
+
+**Plan:** create one canvas activity/HUD host that owns corner stacking and Status Bar clearance. Portal the Jobs
+launcher into it; keep the Jobs dialog global. A one-off status-bar offset is insufficient because it ignores the
+other occupants.
+
+**Planned validation:** zero intersections among Jobs, zoom, notification, contextual action, Inspector, and
+Status Bar at 390 × 420, 360 × 640, 390 × 720, 699/700 px, and desktop; Jobs remains a 44 px target and restores
+focus after its dialog closes.
+
+#### 27. History scrub previews cannot yet support visual comparison
+
+**Runtime-visible and source-confirmed.** The retained History image is capped at a 112 px longest edge in
+`src/lib/historyVisuals.ts`. `HistoryPanel.tsx` reuses that row thumbnail as the scrub artifact, and
+`CanvasView.tsx` enlarges it across the document presentation. The resulting blur is unmistakable in
+`history-scrubber.jpg`: the timeline state is proven, but headline edges and the intended opacity comparison are
+not readable enough for the feature's core review job.
+
+**Plan:** keep the compact row thumbnail, but generate a separate bounded canvas-preview artifact on demand. Give
+that artifact its own byte budget, cancellation, document/revision identity, and eviction policy; do not weaken the
+existing non-mutating scrub contract or let capture work enter the synchronous history-push path.
+
+**Planned validation:** at the documented 47% zoom, headline edges remain readable and the zero-to-full opacity
+difference is visually distinguishable; leaving the row restores the live compositor; revision, dirty state, undo,
+redo, and export bytes remain unchanged; unavailable-renderer and memory-pressure paths retain a clear fallback.
+
+### P1 — Honest discovery and recoverable feedback
+
+#### 28. Start's Create Project action is a two-step navigation disguised as creation
+
+**Source-confirmed.** `StartSection.tsx` sends **Create a project** to Projects; the user must then activate
+**New project** in `ProjectsSection.tsx`. The compact Hub section switcher is a labelled `div`, not a navigation
+landmark, and several phone controls have 16–28 px hit areas. Header folder-import copy also promises "every
+supported image" despite documented scan and eight-tab bounds; the manual now states those bounds honestly.
+
+**Plan:** lift New Project dialog ownership to a shared Hub coordinator so Start opens it directly and returns
+focus on Cancel. Use a real `nav` for compact sections and 44 px coarse-pointer hit areas. Align folder copy with
+actual bounded behavior.
+
+#### 29. Save Version exists after the user already knows where to look
+
+**Source-confirmed.** The empty Versions state points to the Pro Project panel, but Save Version is conditional,
+icon-led, and depends on an in-memory document-to-project link created after opening the exact snapshot.
+
+**Plan:** add a text-labelled Save Version action for a linked active snapshot. In the zero-version state, provide
+an action that opens the exact snapshot for editing and then reveals/focuses Save Version. Do not create a duplicate
+version directly from unchanged Project Detail state.
+
+#### 30. Invalid paint gestures fail silently at the point of work
+
+**Source-confirmed.** `useDrawableTarget.ts` refuses group, adjustment, locked, and incompatible mask targets;
+`useCanvasInteraction.ts` exits when `beginPaint` returns false. The reason can exist in a distant toolbar tooltip
+or Status Bar hint, but there is no gesture-local feedback.
+
+**Plan:** on the first refused gesture for a tool/target condition, show a short canvas-adjacent explanation such as
+"Select an unlocked raster layer to paint," with an action that focuses Layers. Suppress repeats until tool or target
+changes. Add mounted locked/non-raster refusal tests and keep revision/History unchanged.
+
+#### 31. Review surfaces need stronger boundaries and honest state differentiation
+
+**Runtime-visible plus source-confirmed.** Current screenshots make subtle input/card boundaries and dense secondary
+copy hard to scan. Recents cards render similarly even though **Reopen** and **Pick again** have materially different
+outcomes. Project/Cull phone actions remain below the 44 px coarse-pointer target. The design system has no
+control-specific border token, so strengthening controls with the separator token would make all chrome heavy.
+
+**Plan:** introduce a measured `--border-control` token for interactive primitives in both themes; preserve
+`--border` for separators. Give Recents a visible retained-handle versus re-pick status. Raise coarse-pointer targets
+for Hub/Project/Cull primary actions. Verify 3:1 control boundaries, forced-colors, 200% zoom, and both themes.
+
+### P1 — Agent Run correctness and terminology
+
+#### 32. Adjustment-layer authoring publishes a mutation, then rejects its own successor
+
+**Runtime test evidence.** The checked-in browser case remains `test.fail()`: the adjustment layer appears in
+Layers, then Agent Run stops with `document-changed-during-action`. Most local mutations publish their exact successor
+through `onExactPublication`; `executeAgentLayerAuthoringV1` returns only a revision receipt and its caller reads the
+store afterwards.
+
+**Plan:** reproduce before editing; thread the exact published Document and History witness through layer-authoring
+execution into the same checked-successor path. Never loosen stale-document, identity, ABA, uncertain-commit, or
+witness guards. Promote the expected-fail browser test only when the second turn proceeds normally.
+
+#### 33. Local mode still borrows remote-provider language
+
+**Source-confirmed.** The workspace can say **On-device** and correctly promise no network while the mode tab still
+reads **Gemini Run**; local acknowledgement and provider transfer consent also share one internal control identity.
+
+**Plan:** use the source-neutral tab name **Interactive Run** and let source disclosure say Local Planner or Gemini.
+After characterization, separate local exact-preview acknowledgement from provider-transfer consent while preserving
+one-use invalidation and review gates. This is terminology/state-model cleanup, not new authority.
+
+### Ordered delivery plan
+
+1. **Evidence owner — atlas and manual.** Finish all ten captures, exact captions and alt text, original-size review,
+   references/dimensions/budgets. Add rollback around promotion-time I/O failure as a focused follow-up.
+2. **Library owner — persistence truth.** Project Panel labels/awaited CRUD, Cull serialized writes, fault-injected
+   reload proof, and an explicit hosted-backed delete decision.
+3. **History owner — useful visual comparison.** Separate the compact row thumbnail from a bounded higher-fidelity
+   scrub artifact; prove readability, cancellation, memory accounting, and unchanged document/history state.
+4. **Shell owner — dismissal and corner ownership.** Shared Dialog/Tooltip Escape, Notification focus entry, and one
+   canvas activity host for Jobs/notifications/zoom/action chrome.
+5. **Hub/Project owner — direct discovery.** One-step New Project, bounded folder copy, compact navigation semantics,
+   coarse-pointer targets, Recents differentiation, and Save Version route.
+6. **Agent workspace owner — resilience before cosmetics.** Exact layer-authoring publication, local lazy boundary,
+   narrow modal sheet/first-screen hierarchy, then terminology; no authority expansion.
+7. **Core editor/design owner — feedback and control token.** Refused-paint feedback and measured control boundary
+   token, with bundle audit before adoption because install-precache headroom is tight.
+8. **Independent verifier.** Short-height geometry, keyboard/focus, failure injection, cross-browser folder fallback,
+   no-network Agent proof, bundle shape, typecheck, build, docs checks, serial Vitest, and focused Playwright.
+
+The first round is documentation and capture infrastructure only. Product fixes should land as separately reviewable,
+separately revertible slices; the atlas records the current app so later changes can be compared against real before-state
+evidence.

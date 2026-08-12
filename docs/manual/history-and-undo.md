@@ -136,6 +136,15 @@ is cached, its composite is drawn over the canvas as a preview overlay. Move the
 move focus elsewhere, and the live canvas comes back. Hover and keyboard focus use the exact same
 code path, so the keyboard experience is not a reduced version of the mouse one.
 
+[![Pro History panel previewing an earlier opacity state as a visibly soft enlarged canvas preview](../screenshots/history-scrubber.jpg)](../screenshots/history-scrubber.jpg)
+
+<sub>Two real history steps · earlier opacity state previewed without changing the current revision or undo stack · the visible softness records the current compact-preview limitation · click for full resolution</sub>
+
+**Current limitation:** the canvas overlay reuses the same compact cached image as the row thumbnail, so
+it can look noticeably soft when enlarged. That softness affects only this temporary view, never the
+document or its export. The evidence atlas records it so preview fidelity can be improved and compared
+against this before-state.
+
 While a preview is showing, a polite live-region announcement reads: *Previewing history state:
 Brush stroke. Release or move focus away to restore the current canvas.*
 

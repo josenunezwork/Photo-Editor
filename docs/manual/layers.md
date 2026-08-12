@@ -32,6 +32,10 @@ To reach the panel from the keyboard or the menus:
 Layers composite bottom to top. The panel draws the stack top-down, so the row at the top of the
 list is the layer painted last.
 
+[![Pro workspace showing the layered sample stack and selected text-layer Inspector](../screenshots/pro-workspace.jpg)](../screenshots/pro-workspace.jpg)
+
+<sub>Seven-layer sample stack with an editable text layer selected · stack controls above, selected-layer details below · click for full resolution</sub>
+
 ## The five layer types
 
 | Type | What it holds | Notes |

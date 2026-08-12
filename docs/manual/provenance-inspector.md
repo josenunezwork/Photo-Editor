@@ -55,6 +55,10 @@ The dialog is titled **Pixel Provenance Inspector**, and its subtitle states the
 is a read-only checkpoint from the actual GPU compositor, rows remain in pipeline order, and
 low-visibility consecutive stages are collapsed until expanded.
 
+[![Pixel Provenance Inspector showing ordered GPU checkpoints for one layered-sample texel](../screenshots/pixel-provenance.jpg)](../screenshots/pixel-provenance.jpg)
+
+<sub>Fixed layered-sample texel · compositor stages stay in pipeline order · inspection adds no edit or History entry · click for full resolution</sub>
+
 ### The headline block
 
 At the top you get:

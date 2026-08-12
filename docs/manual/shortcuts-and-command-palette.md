@@ -49,6 +49,10 @@ Pro it is the **command palette** — a dense browser over everything. In Essent
 With Essentials active, no query typed, and contextual suggestions available, the palette opens on a
 card grid instead of a result list:
 
+[![Essentials command center showing contextual next-action cards over the sample document](../screenshots/command-center.jpg)](../screenshots/command-center.jpg)
+
+<sub>Outcome-first home on an editable text layer · type to search the full catalog or Tab through the suggested actions · click for full resolution</sub>
+
 - **Start here** before any document is open — Open, New, and the guided sample.
 - **Start your canvas** on a freshly created blank canvas.
 - **Suggested next** once you are editing, with at most three cards.

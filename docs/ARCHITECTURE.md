@@ -15,12 +15,13 @@ GIMPshop Web is a single-page, offline-capable image editor. The app is designed
 
 [![Pro workspace showing the WebGL canvas, layer stack, and selected-layer inspector](./screenshots/pro-workspace.jpg)](./screenshots/pro-workspace.jpg)
 
-<sub>One runtime frame: WebGL canvas, model-backed stack, history, and Inspector · click for full resolution</sub>
+<sub>One runtime frame: WebGL canvas, Layers selected in the model-backed Stack & history group, and Inspector · click for full resolution</sub>
 
 The Pro workspace makes the major runtime boundaries visible in one frame: the WebGL canvas owns presentation in
-the center, the model-backed layer stack and history occupy the upper dock, and selected-layer controls feed
-non-destructive state into the Inspector. Essentials uses the same model, commands, and renderer with a focused
-single-panel dock, as shown in the [User Guide](./USER_GUIDE.md#workspace-tour).
+the center, the upper dock houses the model-backed layer stack and History, and selected-layer controls feed
+non-destructive state into the Inspector. This frame shows Layers selected; History is the sibling surface in that
+upper group. Essentials uses the same model, commands, and renderer with a focused single-panel dock, as shown in
+the [User Guide](./USER_GUIDE.md#workspace-tour).
 
 [![Export for Web dialog showing a compositor-backed active-layer preview](./screenshots/export-for-web.jpg)](./screenshots/export-for-web.jpg)
 

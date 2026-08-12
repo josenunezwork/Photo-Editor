@@ -96,10 +96,10 @@ version history stays local by design.)
 
 [![GIMPshop Web Pro workspace showing the layer stack and selected-layer inspector](./docs/screenshots/pro-workspace.jpg)](./docs/screenshots/pro-workspace.jpg)
 
-<sub>The same layered sample in Pro · expanded stack, history, and Inspector · click for full resolution</sub>
+<sub>The same layered sample in Pro · widened Stack & history group and selected-layer Inspector · click for full resolution</sub>
 
-Pro opens the complete split dock on the same document: the layer stack and history stay visible alongside selected-layer
-inspection, typography, effects, automation, scopes, and navigation.
+Pro opens the complete split dock on the same document. Layers and History share the upper group; this frame has
+Layers selected beside the full selected-layer Inspector, with typography, effects, automation, scopes, and navigation.
 
 ### Export for Web
 
@@ -210,7 +210,7 @@ estimated working-set size, so regressions are visible while you edit.
   when its state signature still matches.
 - **Project Hub** — the app opens into a full-screen **Project Hub**, and the editor is a space you enter by opening a
   document and leave again with your tabs preserved. A left rail switches three sections: **Projects** (every project
-  and document), **Recents** (recent-file cards with thumbnails and one-click reopen), and **Start** (New, Open, Import,
+  and document), **Recents** (recent-file cards that reopen a retained handle or ask you to pick the file again), and **Start** (New, Open, Import,
   quick canvas, and the guided sample tours). Return to the hub from the menu-bar wordmark button, **Window ▸ Project
   Hub** (**Shift+Cmd+P**), the tab-strip Home button, or by closing the last tab; a **Continue editing** strip jumps
   back to any open tab. Chromium browsers capture re-openable file handles for lossless one-click reopen and true folder
@@ -760,8 +760,9 @@ supabase/      migrations, pgTAP tests, Edge Functions, local function config
 - [AGENTS.md](./AGENTS.md) — implementation contract: architecture rules, design tokens, guardrails.
 - [PLAN.md](./PLAN.md) — milestone history, status, acceptance criteria, deferred work.
 - [GIMP_ALGORITHMS.md](./GIMP_ALGORITHMS.md) — authoritative math reference for the GIMP/GEGL ops.
+- [docs/manual/README.md](./docs/manual/README.md) — task-shaped manual, evidence screenshots, troubleshooting, and cross-links.
 - [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) — contributor map of model, state, rendering, UI, file IO.
-- [docs/USER_GUIDE.md](./docs/USER_GUIDE.md) — editor walkthrough, workflows, and shortcuts.
+- [docs/USER_GUIDE.md](./docs/USER_GUIDE.md) — consolidated legacy walkthrough and shortcut reference.
 - [docs/agents/](./docs/agents/verify-baseline.md) — shared agent playbooks: [failure triage](./docs/agents/verify-baseline.md), [bundle audit](./docs/agents/bundle-audit.md), [e2e discipline](./docs/agents/e2e-discipline.md), [spec authoring](./docs/agents/spec-authoring.md), [GPU-op recipe](./docs/agents/gpu-op-recipe.md), [automation contracts](./docs/agents/automation-contracts.md).
 - [docs/CAPABILITY_MATRIX.md](./docs/CAPABILITY_MATRIX.md) — current shipped, gated, unsupported, and proposed workflow boundaries.
 - [docs/DATABASE_ARCHITECTURE.md](./docs/DATABASE_ARCHITECTURE.md) — hosted schema, admission invariants, RLS, and billing flow.

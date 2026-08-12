@@ -109,6 +109,10 @@ The dialog is titled **Export for Web** and describes itself as: *"Preview, meas
 responsive document exports without changing the canvas."* Nothing you do inside it modifies the
 document.
 
+[![Export for Web preview cropped to the selected text layer](../screenshots/export-for-web.jpg)](../screenshots/export-for-web.jpg)
+
+<sub>Layer-scope PNG · transparent 476 × 152 source capture · live preview and measured encoded size · click for full resolution</sub>
+
 ### The preview pane
 
 The left half renders a live preview built from a real compositor snapshot of the current document

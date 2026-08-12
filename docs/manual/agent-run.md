@@ -391,6 +391,10 @@ When it succeeds: "The exact preview is ready. Review what will be sent, then ap
 Watch then shows the preview image with its exact encoded size — "Encoded preview: *W* × *H* px.
 Inspect the full canvas at 100% for fine artifacts."
 
+[![Agent Run exact preview with the local no-network acknowledgement still unchecked](../screenshots/agent-run-local-preview.jpg)](../screenshots/agent-run-local-preview.jpg)
+
+<sub>Keyless local planner · exact reviewed preview prepared · no-network acknowledgement still unchecked · no proposal or edit has run · click for full resolution</sub>
+
 ### The consent checkbox
 
 Under the preview, the consent control. Its wording depends entirely on the run source.

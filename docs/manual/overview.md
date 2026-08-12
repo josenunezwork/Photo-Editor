@@ -129,8 +129,16 @@ Color — where only the selected panel is shown and it gets the full dock heigh
 carries a short **Hint** line, and a contextual action bar over the canvas offers the best live next
 steps with a **More actions** button into the command center.
 
+[![Essentials workspace with the Focus Dock and contextual next-action strip](../screenshots/essentials-workspace.jpg)](../screenshots/essentials-workspace.jpg)
+
+<sub>Layered sample at 47% · editable text selected · Focus Dock and contextual actions stay beside the canvas · click for full resolution</sub>
+
 **Pro** puts every tool on the toolbar and adds the Automation, Scopes, Navigator, and Project dock
 panels, the full diagnostic status bar, and the top-bar editor-handoff control.
+
+[![Pro workspace with the layer stack and selected-layer Inspector](../screenshots/pro-workspace.jpg)](../screenshots/pro-workspace.jpg)
+
+<sub>The same document and selection in Pro · widened Stack & history group and selected-layer Inspector · click for full resolution</sub>
 
 This is a disclosure choice, not a capability level. Both workspaces use the same document, layers,
 history, renderer, `.gimpshop` format, exports, shortcuts, menus, command palette, command ids, and

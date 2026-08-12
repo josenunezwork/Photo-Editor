@@ -4,9 +4,22 @@ import { expect, type Locator, type Page, type TestInfo } from '@playwright/test
 import { PNG } from 'pngjs';
 
 export interface CanaryStatus {
+  activeLayer: {
+    blendMode: string;
+    effectCount: number;
+    hasMask: boolean;
+    id: string;
+    locked: boolean;
+    name: string;
+    opacity: number;
+    parentId: string | null;
+    styleCount: number;
+    type: string;
+    visible: boolean;
+  } | null;
   activeTool: string;
   document: { height: number; name: string; revision: number; width: number } | null;
-  effectComparison: { active: boolean };
+  effectComparison: { active: boolean; enabled: boolean; peek: boolean; split: number };
   experienceMode: 'essentials' | 'pro';
   history: { redoCount: number; undoCount: number };
   selection: { active: boolean; bounds: { h: number; w: number; x: number; y: number } | null; feather: number; height: number; width: number } | null;

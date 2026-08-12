@@ -10,6 +10,10 @@ Everything described here is stored in your browser on this device. The one exce
 **Cloud backup**, which exists only in hosted builds and only for projects you personally
 opt in; it is called out explicitly in its own section.
 
+[![Project Hub Start section with New Canvas, Open File, folder import, and sample actions](../screenshots/project-hub.jpg)](../screenshots/project-hub.jpg)
+
+<sub>Clean-profile Start section in Essentials · primary ways to begin plus local sample and quick-canvas actions · click for full resolution</sub>
+
 ## Getting to the hub, and back to the editor
 
 Every boot lands on the hub. The section you land on depends on what you have: with at
@@ -57,7 +61,7 @@ and movement wraps at the ends. When the hub opens, focus lands on the active ra
 |---|---|
 | **New** | Opens the New Document setup (canvas size, DPI, and fill) |
 | **Open** | Opens an image or GIMPshop project from disk |
-| **Import** | Opens every supported image in a folder, each as its own tab |
+| **Import** | Lets you choose a folder and opens supported images as tabs, within the documented scan and eight-tab limits |
 
 They are hidden on **Start**, whose large tiles are the same three actions.
 
@@ -176,6 +180,10 @@ yet present here appear in a separate **In cloud** group of dimmed, dashed cards
 **Download** and delete actions.
 
 ## Inside a project
+
+[![Scene Study project with three local sample documents, notes, rating, pick, and reject metadata](../screenshots/project-detail.jpg)](../screenshots/project-detail.jpg)
+
+<sub>Three bundled local samples · blue project tag and review notes · one four-star image, one pick, and one reject · click for full resolution</sub>
 
 Click a card to open the detail view. **Esc**, or the **All projects** button, returns to
 the grid — and returns keyboard focus to the card you came from. The detail view is laid

@@ -7042,3 +7042,23 @@ mutation performed by `gimpshop.revert_last_agent_change`, and the count that wi
 applies the same four conditions itself rather than relying on a later loop that runs after the
 comparison. Regression coverage is in `agentRunReceipt.repair.test.ts`, describe block "Agent Run
 receipt refund forgery".
+
+## IMP31 — Detail refinement and user-manual evidence atlas (opened 2026-08-12) 🔵
+
+**Detailed evidence and ordered plan:** `.codex/imp31-detail-refinement.md`. IMP31 now combines the
+measured visual/consistency defects inherited from IMP30 with a user-manual workflow pass across the
+whole product. The first slice is documentation-only: a deterministic ten-state, whole-window atlas
+covering Project Hub, Essentials, command center, Preferences, Pro, Export, Pixel Provenance, keyless
+Agent Run preview, visual History scrubbing, and a populated local project. It records current behavior
+before product changes and gives every image semantic capture assertions and an exact manual home.
+
+The planned product slices remain separate and independently revertible: Library/Cull persistence truth;
+shared Dialog/Tooltip and notification focus; bottom-right canvas activity ownership; direct Hub creation,
+bounded folder copy, Recents differentiation, and Save Version discovery; Agent Run publication/resilience/
+narrow-sheet hierarchy; then History scrub fidelity, refused-paint feedback, and a measured control-border token.
+No authority, provider, hosted-upload, schema, or command-grammar expansion is part of this milestone without its own ADR.
+
+**Status:** the atlas/manual capture and evidence-documentation slice is complete; product fixes have not
+started. The ten-state canonical capture, `docs:check`, typecheck, build/bundle shape, serial Vitest, and
+original-size image inspection are green. The focused mounted and fault-injection gates in the detail document
+remain acceptance criteria for the separate product-fix slices.

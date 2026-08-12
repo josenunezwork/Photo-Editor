@@ -21,9 +21,15 @@ Choose **Edit ▸ Preferences…**. There is no keyboard shortcut. From the comm
 titled **Preferences** under the **Edit** group, and it also answers to the aliases *settings*,
 *options*, *configuration*, and *config*.
 
-The dialog is titled **Preferences**. Close it with the **Done** button, the **✕** in the header
-(tooltip *Close Preferences (Esc)*), the **Esc** key, or a click outside it. There is no separate
-"apply" step — every control takes effect the moment you use it.
+The dialog is titled **Preferences**. The reliable close routes in the current build are the **Done**
+button, the **✕** in the header (tooltip *Close Preferences (Esc)*), or a click outside it. **Known
+limitation:** when the auto-focused close-button tooltip is open, the first **Esc** dismisses only that
+tooltip and the second closes Preferences. A one-key dismissal fix is planned. There is no
+separate "apply" step — every control takes effect the moment you use it.
+
+[![Preferences dialog showing workspace experience, theme, accent, and workspace controls](../screenshots/preferences.jpg)](../screenshots/preferences.jpg)
+
+<sub>Preferences over the layered sample · current workspace, appearance, and workspace controls · click for full resolution</sub>
 
 ### The "Current preferences" line
 
