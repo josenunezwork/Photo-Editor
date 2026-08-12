@@ -137,7 +137,7 @@ export function AgentWorkspaceShell({ onClose, presentation }: AgentWorkspaceShe
       <button
         aria-controls="agent-workspace-ledger"
         aria-expanded={ledgerOpen}
-        className="focus-ring inline-flex min-h-11 shrink-0 items-center gap-2 rounded border border-border bg-panel px-3 text-[13px] font-medium text-secondary transition-colors duration-150 ease-out hover:bg-hover hover:text-primary"
+        className="focus-ring inline-flex min-h-11 shrink-0 items-center gap-2 rounded border border-border bg-panel px-3 text-[13px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
         data-agent-workspace-ledger-toggle="true"
         onClick={toggleLedger}
         type="button"

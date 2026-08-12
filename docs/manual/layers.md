@@ -6,7 +6,8 @@ combine into the final image. It is the reference to keep open while you build a
 
 Everything here is available in both the **Essentials** and **Pro** workspaces. Layers is the
 default tab of the Essentials **Focus Dock**, and a full dock panel in Pro. Nothing in this chapter
-is Pro-only, hosted-only, or gated behind a developer flag.
+is Pro-only, hosted-only, or gated behind a developer flag. (The one gated surface named anywhere in
+this chapter is Agent Run, and only as something annotations stay out of.)
 
 ## Where the layer stack lives
 
@@ -20,7 +21,10 @@ reads `0` and the tooltip reads "No document open".
 
 To reach the panel from the keyboard or the menus:
 
-- **Window ▸ Open Layers Panel** (Essentials) or **Window ▸ Open Layers Panel in Pro Workspace**.
+- **Window ▸ Open Layers Panel** in Essentials, where it is disabled with "Layers is already open in the
+  Focus Dock" when Layers is the active tab. In Pro the same entry reads **Window ▸ Show Layers Panel** or
+  **Hide Layers Panel**. (The "… in Pro Workspace" wording belongs to the Pro-only panels — Scopes,
+  Navigator, and Project — never to Layers.)
 - **Window ▸ Focus Layers Panel**. If it is already focused the item is disabled with the reason
   "Layers is already focused".
 - Command palette (**Cmd/Ctrl+K**): search `layers panel`.
@@ -79,7 +83,8 @@ Adjustment layers are prefixed `Adjustment` and, when scoped, `Parent group` or 
 Group rows read `Group · N children`, then opacity if it is not 100%, then either the blend-mode
 label or the word `Isolated`.
 
-Hovering the metadata line gives the long explanation. Examples, verbatim:
+Hovering the metadata line gives the long explanation. A group row's tooltip always opens with its direct
+child count — "Contains 3 direct children. " — before the sentence. The sentences themselves, verbatim:
 
 - "Pass-through group: child blend modes see the layers below the group."
 - "Pass-through group is isolated by opacity below 100% and an enabled mask. Reset those modifiers
@@ -99,7 +104,7 @@ stronger accent marker and an inset accent bar; other selected rows carry a ligh
 | **Shift**-click | Selects the visible range from the stable anchor to the clicked row |
 | **Cmd**-click (macOS) / **Ctrl**-click | Adds or removes one row from the selection |
 | **Shift + Cmd/Ctrl**-click | Adds the range to the existing selection |
-| **Arrow Up / Down** with a row focused | Moves the active layer up or down the visible list |
+| **Arrow Up / Down** with a row focused | Moves *which* layer is active up or down the visible list — it does not reorder the stack |
 | **Shift + Arrow Up / Down** | Extends or contracts the range from the anchor |
 | **Cmd/Ctrl + Space** | Toggles the focused row in or out of the selection |
 
@@ -111,7 +116,7 @@ layer is active.
 The header strip above the list reads either the active layer's name, or
 `3 layers selected · Sky active` when more than one row is selected. Row and context-menu actions
 rename themselves when they will act on a batch — for example **Duplicate 3 Selected Layers** and
-**Hide 3 selected layers**.
+**Hide 3 Selected Layers**.
 
 Which commands are set-aware and which are single-target is documented in the multi-selection table
 in `docs/USER_GUIDE.md`; the short version is that visibility, lock, opacity, blend mode, delete,
@@ -138,9 +143,10 @@ From the **Layer** menu, with more options:
 - **Layer ▸ Add Text Layer…**
 - **Layer ▸ New Adjustment Layer ▸ New Curves Adjustment Layer** or **New Levels Adjustment Layer**.
   Those two are the adjustment-layer kinds the menu creates.
-- **Layer ▸ Duplicate Layer…** (**Cmd/Ctrl+J**) opens a naming dialog; **Duplicate Selected Layers**
-  duplicates a whole selection in one step and is disabled with the reason "Select multiple layers
-  before duplicating the selection" when only one row is selected.
+- **Layer ▸ Duplicate Layer…** opens a naming dialog. It carries no shortcut: **Cmd/Ctrl+J** duplicates
+  straight away with no dialog, and is set-aware. **Duplicate Selected Layers** duplicates a whole
+  selection in one step and is disabled with the reason "Select multiple layers before duplicating the
+  selection" when only one row is selected.
 
 When the layer list is empty the panel shows **No layers yet** — "Add a raster layer or group to
 start building the stack." — with **Add layer** and **Add group** buttons. With no document open it
@@ -258,8 +264,10 @@ header strip replaces the Clip button with a scope menu offering:
 
 The same three are **Layer ▸ Clipping & Scope ▸ Backdrop / Parent Group / Clipping Base**, and
 appear as `Scope: Backdrop`, `Scope: Parent Group`, `Scope: Clipping Base` in the row context menu
-with a ✓ on the current one. The unavailable ones carry their reason: "Move into a group first",
-"Needs a raster or group below", or "Current scope".
+with a ✓ on the current one. The unavailable ones carry a reason. In the row context menu it is
+"Move into a group first", "Needs a raster or group below", or "Current scope"; the **Layer** menu
+spells the same two out longer — "Move the adjustment into a group first" and "Place the adjustment
+above a raster layer or group first".
 
 Scope and clipping cannot disagree. Setting an adjustment layer to clip forces its scope to
 `clipping-base`, and a scope of `group` is dropped if the layer is not actually inside a group.
@@ -311,7 +319,7 @@ The difference is the space the math runs in, not the formula. Default modes ble
 is forced into perceptual sRGB for both blending and compositing, with the old clamping. One
 deliberate exception is preserved for file fidelity: **Legacy Overlay reproduces GIMP's legacy
 Overlay-equals-Soft-Light bug.** The legacy set has no LCh, Luminance, Linear Burn, Vivid/Linear/Pin
-Light, Hard Mix, or Luma Darken/Lighten equivalents, matching GIMP.
+Light, Hard Mix, Exclusion, or Luma Darken/Lighten equivalents, matching GIMP.
 
 ### Previewing a mode on the canvas
 
@@ -584,8 +592,9 @@ Two related tools help when a stack does not look the way you expect:
 
 Canvas annotations (**View ▸ Add Annotation**) are review pins anchored to document coordinates.
 They are not layers, do not appear in the stack, and are never image content: they do not appear in
-exports, copied composites, flattened images, snapshots, history thumbnails, or Agent Run previews.
-They do save in native `.gimpshop` projects.
+exports, copied composites, flattened images, snapshots, or history thumbnails. They are likewise
+absent from Agent Run previews — Agent Run itself is a local-development-only surface, not part of a
+shipped build; see `docs/CAPABILITY_MATRIX.md`. Annotations do save in native `.gimpshop` projects.
 
 ## What can go wrong
 
@@ -653,12 +662,12 @@ original layers, masks, and effects are not independently editable in it.
 | Action | Shortcut |
 | --- | --- |
 | New Layer… | **Shift+Cmd/Ctrl+N** |
-| Duplicate Layer | **Cmd/Ctrl+J** |
+| Duplicate layer or selection, with no dialog | **Cmd/Ctrl+J** |
 | Group Selected Layers | **Cmd/Ctrl+G** |
 | Merge Down | **Cmd/Ctrl+E** |
 | Set layer opacity (applies to the current selection) | **1**–**9** (10%–90%), **0** (100%) |
 | Rename, with the layer's name button focused | **F2** |
-| Move active layer up / down the list | **Arrow Up / Down** |
+| Move the active-layer highlight up / down the list (not a reorder) | **Arrow Up / Down** |
 | Extend layer selection | **Shift + Arrow Up / Down** |
 | Toggle focused row in the selection | **Cmd/Ctrl + Space** |
 | Solo a layer | **Option/Alt-click** its eye icon |

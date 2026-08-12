@@ -2393,7 +2393,7 @@ export function FullProjectRequestWorkspace({
             Choose a locally saved plan to review its current project bindings
             and planning-only scope.
           </p>
-          <label className="focus-ring-within mt-3 inline-flex min-h-11 cursor-pointer items-center gap-2 rounded bg-accent px-3 font-medium text-bg-input">
+          <label className="focus-ring-within mt-3 inline-flex min-h-11 cursor-pointer items-center gap-2 rounded bg-accent px-3 font-medium text-white">
             <Upload aria-hidden="true" className="h-4 w-4" />
             Import Plan JSON
             <input
@@ -3318,7 +3318,7 @@ export function FullProjectRequestWorkspace({
                         : "full-project-planning-blockers"
                       : undefined
                   }
-                  className="focus-ring min-h-11 rounded bg-accent px-4 text-[12px] font-medium text-bg-input disabled:opacity-45"
+                  className="focus-ring min-h-11 rounded bg-accent px-4 text-[12px] font-medium text-white disabled:opacity-45"
                   disabled={planningBlocked}
                   onClick={() => void requestPlan()}
                   type="button"
@@ -4255,7 +4255,7 @@ export function FullProjectRequestWorkspace({
                   </p>
                 ) : null}
                 <button
-                  className="focus-ring inline-flex min-h-11 items-center gap-2 rounded bg-accent px-3 text-[12px] font-medium text-bg-input"
+                  className="focus-ring inline-flex min-h-11 items-center gap-2 rounded bg-accent px-3 text-[12px] font-medium text-white"
                   onClick={download}
                   type="button"
                 >

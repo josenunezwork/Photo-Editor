@@ -144,7 +144,15 @@ back to Preflight's `#e5e7eb`. And there is **no `success` or `warn` token**, wh
 hard-coded palette classes exist; several measure 1.03:1 on the light theme.
 
 ### Motion
-- Transitions: `150ms ease-out`. Longer than `200ms` on this surface reads as lag.
+- Transitions: `duration-150 ease-pro`. Longer than `200ms` on this surface reads as lag.
+
+  **CORRECTED.** This originally said `150ms ease-out`, which is not the curve this codebase uses.
+  The house easing is `ease-pro` — `cubic-bezier(0.2, 0, 0, 1)`, `tailwind.config.js:39` — and
+  before IMP30 there was exactly **one** `ease-out` in all of `src/ui`. Six lanes followed the
+  contract literally, which put 19 `ease-out` against 15 `ease-pro` on adjacent elements of one
+  surface. Swept to `ease-pro` at integration; `src/ui` now contains zero `ease-out`. My error, and
+  a good illustration that a contract copied from general practice rather than read out of the
+  codebase will be followed faithfully into a regression.
 - Only `opacity` and `transform` are animated. Never animate layout properties.
 - `prefers-reduced-motion: reduce` disables transform and any looping animation; opacity fades
   may remain. Indeterminate progress becomes a static label.

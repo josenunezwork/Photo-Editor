@@ -265,7 +265,7 @@ export function StepExplanationCard({
             disclosure had no visible affordance at all. Transform only, 150ms. */}
         <span
           aria-hidden="true"
-          className="h-1.5 w-1.5 shrink-0 rotate-45 border-b border-r border-muted transition-transform duration-150 ease-out group-open:-rotate-[135deg]"
+          className="h-1.5 w-1.5 shrink-0 rotate-45 border-b border-r border-muted transition-transform duration-150 ease-pro group-open:-rotate-[135deg]"
         />
       </summary>
       <div className="border-t border-border p-3">

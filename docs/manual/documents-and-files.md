@@ -51,9 +51,10 @@ The preset buttons set width and height only — DPI and fill stay as you left t
 | Print | 2550 x 3300 |
 | Square | 2048 x 2048 |
 
-The same three presets appear in the Project Hub under **More starting options**, where each tile's
-tooltip spells out the full setup, for example `Create HD canvas - 1920 x 1080 px · 72 DPI ·
-Transparent background`.
+The same three presets appear in the Project Hub's Start section, in a **Canvas presets** block
+("Transparent, 72 DPI"). In Pro that block is always visible; in Essentials it sits behind the
+**More starting options** disclosure. Each tile's tooltip spells out the full setup, for example
+`Create HD canvas - 1920 x 1080 px · 72 DPI · Transparent background`.
 
 ### Quick canvas and the new-tab button
 
@@ -67,22 +68,28 @@ immediately:
 
 ### The Project Hub Start tiles
 
-The Project Hub is the front door. Its **Start** section offers:
+The Project Hub is the front door. Its **Start** section offers three tiles in both workspaces:
 
 - **New Canvas** — "Choose size, DPI, and fill"; opens the New Document dialog.
 - **Open File** — "Image or .gimpshop project"; opens the file picker.
 - **Import Folder** — "Open supported images in a folder". On browsers without a directory picker
   this tile becomes **Select Multiple Images**, "Open supported images with a multi-file picker".
+
+Pro adds two more tiles:
+
 - **Paste Image** — "Clipboard image".
-- **Try Sample** — "Layered demo document". The Essentials quick row labels this action
-  **Open the sample document**.
+- **Try Sample** — "Layered demo document".
+
+Essentials puts those two in a compact quick row instead, labelled **Paste from clipboard** and
+**Open the sample document**, alongside **Quick canvas**.
 
 ### Sample documents
 
 **File ▸ Try Sample** opens a layered demo with masks, effects, and editable pixels. The three
 guided variants — **Editable type**, **Live stack**, **Handoff ready** — open the same sample and
 focus the relevant panel (Inspector, Layers, Inspector respectively). They also appear in the File
-menu and in the command palette.
+menu and command palette, where they are titled **Try Sample: Editable Type**, **Try Sample: Live
+Stack**, and **Try Sample: Handoff**.
 
 ### Refusals when creating
 
@@ -111,8 +118,9 @@ image/png, image/jpeg, image/webp, image/*
 **File ▸ Open Folder…** (command id `editor.file.open-folder`) uses the directory picker when
 available, otherwise the multi-file picker. Directory scanning matches by name only, so it finds
 `.gimpshoproj`, `.gimpshop`, `.ora`, `.psd`, `.psb`, `.png`, `.jpg`, `.jpeg`, and `.webp`. Every
-match opens into its own tab. If nothing matches you get `No supported images found in that
-folder.`; if the tab limit is reached partway through, the remainder are skipped with
+match opens into its own tab, except `.gimpshoproj`, which is always routed to a Library project
+import and opens no tab. If nothing matches you get `No supported images found in that folder.`;
+if the tab limit is reached partway through, the remainder are skipped with
 `N files skipped — document tab limit`.
 
 ### Open Recent
@@ -128,8 +136,9 @@ Drop files onto the canvas. The overlay tells you what will happen: "Drop image 
 project to open" when a document is open, "Drop image or project to open" when none is.
 
 - **One plain image, with a document already open** → placed as a new layer above the active layer.
-- **One project file** (`.gimpshoproj`, `.gimpshop`, `.ora`, `.psd`, `.psb`) → always opened, never
-  placed.
+- **One project file** (`.gimpshop`, `.ora`, `.psd`, `.psb`) → always opened, never placed.
+- **One `.gimpshoproj`** → dispatched before any document sniffing to a Library project import, so
+  it is never opened as a document and never placed.
 - **Several files** → each opens into its own tab, subject to the tab limit.
 - **Nothing supported** → `This file type is not supported. Drop an image, .gimpshop, .ora, or
   .psd/.psb file.`
@@ -267,7 +276,9 @@ when there are none), active layer, revision, selection metadata, saved selectio
 and the saved viewport (zoom and pan). Each layer entry carries everything the model holds: type,
 visibility, lock, opacity, blend mode, offset, rotation, optional perspective quad, source and
 composited size, mask flags, the non-destructive effect stack, layer styles, text content, vector
-content, parent id, clipping flag, adjustment scope, collapse state, and colour label.
+content, parent id, clipping flag, adjustment scope, collapse state, colour label, and — for a
+raster built from a user-supplied file — its source provenance record (original name, type, byte
+size, and fingerprint), which is what the provenance inspector reads.
 
 This is the only format that preserves the document as you are editing it. Use it whenever you need
 layers, masks, effects, styles, text metadata, guides, and pinned canvas annotations to survive.
@@ -290,7 +301,7 @@ Structural problems fail the load with a named error:
 - `Project layer "<name>" is missing its mask asset.`
 - `Project layer "<name>" source dimensions do not match its pixel asset.`
 - `Project manifest contains duplicate layer id "<id>".`
-- `Document "<name>" exceeds the GPU texture limit…`
+- `Document “<name>” is <W> × <H> px, above this GPU's <max> px texture limit.`
 
 Non-structural damage degrades instead of failing. A malformed effect, layer style, annotation, or
 stored selection row is dropped individually — losing one adjustment or one parked selection is
@@ -311,7 +322,7 @@ Under **File ▸ Layered Interchange**:
   `mergedimage.png`, and a thumbnail (bounded to 256 × 256).
 - **Export OpenRaster — Flattened (.ora)** — writes one full-canvas raster layer.
 
-Both report their fidelity in the toast, for example `Exported photo.ora · 3 fidelity warnings,
+Both report their fidelity in the toast, for example `Exported photo.ora · 3 fidelity warnings ·
 1 compatibility warning`, or plain `Exported photo.ora` when nothing was lost.
 
 The baseline cannot carry several things the editor can, and each omission is an explicit warning
@@ -481,10 +492,12 @@ Every successful export downloads and reports `Exported <file>`.
 | AVIF | yes | no | Only offered when the browser can encode it |
 | TIFF | yes | yes | PackBits (lossless run-length) by default; 8-bit or 16-bit; density in tags 282/283/296 |
 | BMP | flattened | no | 24-bit `BI_RGB`; alpha always flattened because BMP alpha handling is inconsistent across readers; density as pels-per-metre |
-| PDF | — | yes | One page; page size derives from the document dpi; `/ICCBased` when a profile is embedded, `/DeviceRGB` otherwise; no dates or device data inferred |
+| PDF | yes | yes | One page; page size derives from the document dpi; translucent pixels get an 8-bit DeviceGray `/SMask`; `/ICCBased` when a profile is embedded, `/DeviceRGB` otherwise; no dates or device data inferred |
 
-Formats that can carry a profile are tagged with the generated sRGB profile, matching the editor's
-documented sRGB output boundary.
+Only the writers GIMPshop Web owns embed a profile: 8-bit and 16-bit TIFF (tag 34675) and PDF
+(`/ICCBased`) carry the generated sRGB ICC profile. The browser-encoded formats — PNG, JPEG, WebP,
+AVIF — ship untagged; their pixels are already sRGB and browsers treat untagged output as sRGB, so
+the result is unlabelled rather than wrong. Tagging them is recorded as future work in ADR 0017.
 
 The document's **dpi** is what fixes physical size. Scaling resamples the pixel grid without
 touching the density, so a 2550 × 3300 px document at 300 dpi exported at 50% becomes
@@ -563,8 +576,8 @@ is shown when there is one.
 limit."** — Hard refusals for `.psb` and oversized PSDs. Re-save from Photoshop as a `.psd` within
 the limit.
 
-**"Document `<name>` exceeds the GPU texture limit…"** — The file is larger than this device can
-hold as a texture. It is refused rather than silently reduced. A different device with a larger
+**"Document `<name>` is `<W>` × `<H>` px, above this GPU's `<max>` px texture limit."** — The file
+is larger than this device can hold as a texture. It is refused rather than silently reduced. A different device with a larger
 maximum texture size can open it.
 
 **"This .gimpshop file is missing manifest.json." / "Unsupported .gimpshop project version." /

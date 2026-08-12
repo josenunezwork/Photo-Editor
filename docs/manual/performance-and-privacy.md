@@ -95,7 +95,7 @@ The overlay's own close button is labelled **Hide performance HUD**.
 | **Avg · FPS** | Rolling average frame time and the throughput it implies. |
 | **Document** | Document width × height. |
 | **Layers** | Layer count in the active document. |
-| **Est. memory** | Estimated working set — layer pixels, masks, selection, and undo history. |
+| **Est. memory** | Estimated working set — layer pixels, masks, and selection. This display estimate does **not** include undo history; the Pro status bar's `Mem` readout is the one that does. |
 | **Composites** | `N full · M region` — how many whole-document recomposites and how many tile-scoped region replays have run since the compositor was created. |
 
 The live readout samples a **ring buffer of the last 120 frame times** and refreshes twice a
@@ -142,15 +142,18 @@ measured in Chrome on a recent MacBook. That is one machine. Run it on yours.
   (the 2xl breakpoint). Its tooltip reads "Approximate document memory … including layer pixels,
   masks, selections, and undo history".
 - **View ▸ Copy Workspace Summary** includes a `Performance HUD:` line with its visibility.
-- **Reset Workspace** restores the HUD along with the rest of the layout state.
+- **Reset Workspace** turns the HUD off again, along with restoring the rest of the layout state.
 
 ---
 
 ## Memory: the budgets and what they refuse
 
 The editor holds a lot of GPU memory by design — float textures, cached effect output, and undo
-snapshots. Several independent caps stop a session from running away. They are all **estimates
-computed from a shared formula**; there is no second, parallel arithmetic anywhere.
+snapshots. Several independent caps stop a session from running away. Every *gate* — the tab-capture
+gate and the byte-admission seam — computes its verdict from **one shared formula**
+(`estimateDocumentRetainedBytes`); neither forks a parallel arithmetic. The HUD's **Est. memory** row
+and the Pro status bar's `Mem` readout are a separate, lighter *display* estimate (masks counted at
+1 byte per pixel, no cached effect output), so those two figures will not match the gate's number.
 
 ### What counts toward a document's retained bytes
 
@@ -182,8 +185,8 @@ changes which commands are admitted.
 
 The **History** panel shows a **Memory** stat with a bar. Its tooltip reads *"History memory uses
 {used} of {limit} ({percent})."* The bar turns amber at 70% and red at 90%. The figure includes
-the history thumbnail cache. **History ▸ Copy history summary** exports a `Retained memory:` line
-with the same numbers.
+the history thumbnail cache. The panel's **Copy** button — and **Edit ▸ Copy History Summary** —
+exports a `Retained memory:` line with the same numbers.
 
 ### Byte admission — refused before anything is allocated
 
@@ -195,7 +198,7 @@ placing an image into an open document.
 If the after-state would exceed the 1 GB ceiling, the gesture does nothing at all — no texture, no
 history entry, no document change — and you get:
 
-> This change would grow the document to about {size}, above the 1 GB in-session safety limit.
+> This change would grow the document to about {size}, above the 1.0GB in-session safety limit.
 > Reduce the target size, or remove layers, masks, or history first.
 
 If the growth cannot be estimated safely:
@@ -268,7 +271,7 @@ any of these stores).
 - All recovery records combined: **512 MB**.
 - Retained session records: **8**.
 - Recovery metadata: **4 MB**.
-- The exact raw WebGL resource checkpoint (used for context-loss recovery): **384 MB**.
+- The exact raw WebGL resource checkpoint (used for context-loss recovery): **512 MB**.
 
 ### localStorage keys
 

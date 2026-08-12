@@ -195,7 +195,7 @@ function RunCheckpointRow({
         </p>
         <div className="mt-3 grid gap-2">
           <button
-            className="focus-ring-danger flex min-h-11 items-center justify-center gap-2 rounded border border-danger bg-danger px-3 text-[13px] font-medium text-white transition-[filter] duration-150 ease-out hover:brightness-110"
+            className="focus-ring-danger flex min-h-11 items-center justify-center gap-2 rounded border border-danger bg-danger px-3 text-[13px] font-medium text-white transition-[filter] duration-150 ease-pro hover:brightness-110"
             onClick={confirmRewind}
             type="button"
           >
@@ -203,7 +203,7 @@ function RunCheckpointRow({
             {`Confirm: Rewind to Checkpoint ${index}`}
           </button>
           <button
-            className="focus-ring min-h-11 rounded border border-border bg-panel-raised px-3 text-[13px] text-primary transition-colors duration-150 ease-out hover:bg-hover"
+            className="focus-ring min-h-11 rounded border border-border bg-panel-raised px-3 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-hover"
             onClick={() => setPhase("idle")}
             type="button"
           >
@@ -217,7 +217,7 @@ function RunCheckpointRow({
   return (
     <div>
       <button
-        className="focus-ring flex min-h-11 w-full items-center justify-center gap-2 rounded border border-border bg-panel px-3 text-[13px] text-primary transition-colors duration-150 ease-out hover:bg-hover"
+        className="focus-ring flex min-h-11 w-full items-center justify-center gap-2 rounded border border-border bg-panel px-3 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-hover"
         onClick={() => setPhase("confirming")}
         type="button"
       >

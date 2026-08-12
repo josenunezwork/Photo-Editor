@@ -198,9 +198,13 @@ so a missing first choice never makes text disappear. They are grouped as:
 
 - **Recommended** — Sans (Inter), System UI
 - **Sans serif** — Arial, Helvetica Neue, Verdana, Trebuchet MS
-- **Serif** — Serif (Georgia), Times New Roman, Palatino, Garamond
-- **Monospace** — Mono (JetBrains Mono), System Monospace, Courier New
-- **Display** — Display (Impact), Arial Black
+- **Serif** — Serif (the Georgia stack), Times New Roman, Palatino, Garamond
+- **Monospace** — Mono (the JetBrains Mono stack), System Monospace, Courier New
+- **Display** — Display (the Impact stack), Arial Black
+
+Three of those rows are labelled for their role rather than their family: the Georgia,
+JetBrains Mono, and Impact stacks read simply **Serif**, **Mono**, and **Display**, exactly as
+they do in the Text tool's four-entry font list.
 
 Two more groups appear conditionally:
 
@@ -210,8 +214,8 @@ Two more groups appear conditionally:
 - **Local fonts** — installed families that are not already covered by the curated list.
 
 Each row previews the family with an `Ag` swatch and its own name set in that family, plus a
-detail line: `<n> faces · <style, style>` for an installed family, `Installed` when no style
-names are reported, `Stored with this document`, or `CSS fallback stack`.
+detail line: `<n> faces · <style, style>` for an installed family, `<n> faces · Installed`
+when no style names are reported, `Stored with this document`, or `CSS fallback stack`.
 
 ### Loading installed fonts
 
@@ -380,8 +384,9 @@ The class name is derived from the layer name: lowercased, non-alphanumeric runs
 `.hero-headline`.
 
 The same five formats are available as **Copy Text Content**, **Copy Text CSS**, **Copy Text
-HTML**, **Copy Text HTML and CSS**, and **Copy Text SVG** under **Layer ▸ Text**, in the
-command palette, and on the text-layer context menu in the Layers panel. Success toasts read
+HTML**, **Copy Text HTML and CSS**, and **Copy Text SVG** under **Layer ▸ Handoff** (below the
+**Copy Layer Position …** entries), in the command palette, and on the text-layer context menu
+in the Layers panel. Success toasts read
 `Copied text content`, `Copied text CSS`, `Copied text HTML`, `Copied text HTML and CSS`,
 `Copied text SVG`; failures read `Could not copy text …`.
 
@@ -425,7 +430,7 @@ Inspector, not here.
 Defaults are fill-on, stroke-off, width 4, kind Rect. The tool's status hint reads: *Drag to
 draw a shape layer; Shift constrains to a square or circle.*
 
-Two guards apply on release:
+Three guards apply on release:
 
 - A click with no drag creates nothing — a zero-area layer is refused rather than added
   invisibly.
@@ -474,8 +479,9 @@ A commit adds one History step, **Add path layer**, and the toast `Path layer ad
 Switching tools or documents abandons an unfinished path rather than leaving stale anchors
 floating over unrelated pixels.
 
-With the Pen selected over a committed vector layer and no path in progress, that layer's
-outline and anchors are drawn on the canvas in blue. **This is orientation only — committed
+With the Pen selected, a committed vector layer *selected as the active layer*, and no path in
+progress, that layer's outline and anchors are drawn on the canvas in blue. The overlay
+follows the active layer, not the pointer — hovering another vector layer shows nothing. **This is orientation only — committed
 anchors are not editable in this version.** To change a committed shape, edit its fill,
 stroke, and width in the Inspector, or rasterize the layer and paint.
 
@@ -507,8 +513,10 @@ Two limits are stated in the UI rather than hidden:
   shape, so this only matters for multi-shape content that arrived through interchange. The
   panel then shows: *These controls edit the first shape only. Rasterize the layer to bake
   the rest.*
-- The whole section is disabled on a locked layer, with the tooltip *Unlock the vector layer
-  to edit its fill and stroke*.
+- Every fill/stroke control — and **Rasterize vector layer** — is disabled on a locked layer,
+  with the tooltip *Unlock the vector layer to edit its fill and stroke* (the rasterize button
+  says *Unlock the active vector layer first*). **Vector path to selection** stays available,
+  because it only reads.
 
 ### Vector path to selection
 

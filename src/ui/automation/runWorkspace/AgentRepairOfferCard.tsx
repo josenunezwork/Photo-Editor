@@ -103,7 +103,7 @@ export function AgentRepairOfferCard({
       ) : null}
       <div className="mt-3 grid gap-2">
         <button
-          className="focus-ring-danger flex min-h-11 items-center justify-center gap-2 rounded border border-danger bg-transparent px-3 text-[13px] font-medium text-primary transition-colors duration-150 ease-out hover:bg-[color-mix(in_srgb,var(--danger)_14%,transparent)]"
+          className="focus-ring-danger flex min-h-11 items-center justify-center gap-2 rounded border border-danger bg-transparent px-3 text-[13px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-[color-mix(in_srgb,var(--danger)_14%,transparent)]"
           onClick={onUndoAndRetry}
           type="button"
         >
@@ -111,7 +111,7 @@ export function AgentRepairOfferCard({
           Undo &amp; Try Again
         </button>
         <button
-          className="focus-ring min-h-11 rounded border border-border bg-panel-raised px-3 text-[13px] text-primary transition-colors duration-150 ease-out hover:bg-hover"
+          className="focus-ring min-h-11 rounded border border-border bg-panel-raised px-3 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-hover"
           onClick={onKeepReviewing}
           type="button"
         >

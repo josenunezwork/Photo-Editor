@@ -98,7 +98,7 @@ export function DeferredMilestoneReview({
             ) : null}
             <div className="mt-3 grid gap-2 sm:grid-cols-2">
               <button
-                className="focus-ring flex min-h-11 items-center justify-center gap-2 rounded bg-accent px-3 text-[13px] font-medium text-white transition-colors duration-150 ease-out hover:bg-accent-hover"
+                className="focus-ring flex min-h-11 items-center justify-center gap-2 rounded bg-accent px-3 text-[13px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-accent-hover"
                 onClick={() => onKeep(card)}
                 type="button"
               >
@@ -106,7 +106,7 @@ export function DeferredMilestoneReview({
                 Keep Edit
               </button>
               <button
-                className="focus-ring-danger flex min-h-11 items-center justify-center gap-2 rounded border border-danger bg-transparent px-3 text-[13px] font-medium text-primary transition-colors duration-150 ease-out hover:bg-[color-mix(in_srgb,var(--danger)_14%,transparent)]"
+                className="focus-ring-danger flex min-h-11 items-center justify-center gap-2 rounded border border-danger bg-transparent px-3 text-[13px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-[color-mix(in_srgb,var(--danger)_14%,transparent)]"
                 onClick={() => onUndo(card)}
                 type="button"
               >
