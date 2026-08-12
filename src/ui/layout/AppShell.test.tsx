@@ -130,7 +130,7 @@ describe("AppShell narrow inspector drawer", () => {
     await waitFor(() => expect(document.activeElement).toBe(trigger));
   });
 
-  it("names the narrow drawer for Agent Run when the Agent Run focus command opens it", async () => {
+  it("names the narrow drawer for Automation when the Automation focus command opens it", async () => {
     setViewportWidth(600);
     useEditorStore.setState({
       hubOpen: false,
@@ -145,12 +145,15 @@ describe("AppShell narrow inspector drawer", () => {
       }),
     );
 
-    const dialog = await screen.findByRole("dialog", { name: "Agent Run" });
+    // IMP30 lane A: this drawer used to be titled "Agent Run" because Agent
+    // Run was rendered inside the Automation panel. It has its own workspace
+    // now, so the drawer names what it actually contains.
+    const dialog = await screen.findByRole("dialog", { name: "Automation" });
     expect(dialog.textContent).toContain(
-      "Describe an outcome and review every edit",
+      "Local workflows, recipes, and handoffs",
     );
     expect(
-      screen.getByRole("button", { name: "Close Agent Run drawer" }),
+      screen.getByRole("button", { name: "Close Automation drawer" }),
     ).toBeTruthy();
   });
 
@@ -255,10 +258,10 @@ describe("AppShell narrow inspector drawer", () => {
         detail: { command: "focus" },
       }),
     );
-    const agentDrawer = await screen.findByRole("dialog", {
-      name: "Agent Run",
+    const automationDrawer = await screen.findByRole("dialog", {
+      name: "Automation",
     });
-    fireEvent.keyDown(agentDrawer, { key: "Escape" });
+    fireEvent.keyDown(automationDrawer, { key: "Escape" });
     await waitFor(() =>
       expect(
         document.querySelector('[data-narrow-panel-sheet="closed"]'),
