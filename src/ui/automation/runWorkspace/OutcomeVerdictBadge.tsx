@@ -1,3 +1,5 @@
+import { CheckCircle2, CircleAlert, CircleHelp } from "lucide-react";
+
 import type {
   AgentOutcomeEvaluationV1,
   AgentOutcomeExpectationV1,
@@ -24,6 +26,55 @@ export function expectationSummaryLine(
 }
 
 /**
+ * IMP30 lane D — state colour is semantic and never the only carrier. Each
+ * verdict maps to exactly one treatment from the agent-state table: a pass is
+ * a neutral panel, a fail carries the destructive left border, and an
+ * unverifiable check is a plain muted panel. All three also carry their own
+ * icon and their own words, so the verdict survives a reader who cannot
+ * separate the hues.
+ *
+ * Hue lives on the icon rather than the label on purpose. `--danger` measures
+ * 3.39:1 as text on the dark panel (tokens.css says so explicitly), which is
+ * why the codebase's own rule is that danger cards render prose in
+ * `--text-primary`; and there is no theme-safe success token at all — every
+ * emerald that clears 4.5:1 on the dark panel falls under 3:1 on the light
+ * one. A 4×4 glyph only needs the 3:1 non-text floor, which emerald-600 and
+ * `--danger` both clear in both themes, so the colour rides there and the
+ * words stay legible. The pre-IMP30 badge set its label in `emerald-200` on an
+ * `emerald-400/10` wash: unreadable under the light theme.
+ */
+const VERDICT_PRESENTATION: Readonly<
+  Record<
+    AgentOutcomeEvaluationV1["verdict"],
+    Readonly<{
+      Icon: typeof CheckCircle2;
+      frame: string;
+      label: string;
+      icon: string;
+    }>
+  >
+> = {
+  pass: {
+    Icon: CheckCircle2,
+    frame: "border-border bg-panel",
+    label: "text-primary",
+    icon: "text-emerald-600",
+  },
+  fail: {
+    Icon: CircleAlert,
+    frame: "border-border border-l-2 border-l-danger bg-panel",
+    label: "text-primary",
+    icon: "text-danger",
+  },
+  unverifiable: {
+    Icon: CircleHelp,
+    frame: "border-border bg-panel",
+    label: "text-secondary",
+    icon: "text-muted",
+  },
+};
+
+/**
  * Advisory verdict badge for one evaluated outcome expectation. Enum copy
  * only; the badge never keeps, reverts, or authorizes anything by itself.
  */
@@ -39,22 +90,25 @@ export function OutcomeVerdictBadge({
       : verdict === "fail"
         ? "Did not match expectation — undo recommended"
         : "Not verifiable";
-  const tone =
-    verdict === "pass"
-      ? "border-emerald-400/40 bg-emerald-400/10 text-emerald-200"
-      : verdict === "fail"
-        ? "border-yellow-400/35 bg-yellow-400/10 text-yellow-100"
-        : "border-border bg-panel text-secondary";
+  const tone = VERDICT_PRESENTATION[verdict];
+  const { Icon } = tone;
   return (
-    <p
-      className={"mt-2 rounded border px-2 py-1 text-[11px] leading-4 " + tone}
+    <div
+      className={`mt-3 flex items-start gap-2 rounded border px-3 py-2 ${tone.frame}`}
       data-agent-outcome-verdict={verdict}
       role="status"
     >
-      <span className="font-medium">{label}</span>
-      <span className="mt-0.5 block text-[10px] leading-4 opacity-80">
-        This check is advisory. It never keeps or reverts an edit by itself.
-      </span>
-    </p>
+      <Icon
+        aria-hidden="true"
+        className={`mt-px h-4 w-4 shrink-0 ${tone.icon}`}
+        strokeWidth={2}
+      />
+      <div className="min-w-0">
+        <p className={`text-[12px] font-medium leading-4 ${tone.label}`}>{label}</p>
+        <p className="mt-1 text-[11px] leading-4 text-muted">
+          This check is advisory. It never keeps or reverts an edit by itself.
+        </p>
+      </div>
+    </div>
   );
 }

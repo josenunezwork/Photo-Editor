@@ -21,6 +21,13 @@ import {
  * parameter data humanized by the same rules as the proposal review card.
  * This component never renders model-authored strings, never touches a store,
  * and has no zoom/pan (fixed fit by design).
+ *
+ * IMP30 lane D presentation. This is the evidence a Keep/Undo decision rests
+ * on, so the four comparison modes became one segmented control instead of
+ * four loose buttons, the before/after frames are labelled rather than
+ * captioned in passing, and each parameter delta is its own chip so a person
+ * can read "what actually changed" without parsing a run-on line. The
+ * measurement, the mode set, the alt texts, and every string are unchanged.
  */
 
 export type AgentDiffViewerMode = "side-by-side" | "wipe" | "onion-skin" | "heatmap";
@@ -86,6 +93,11 @@ export function agentDiffCaptionLine(delta: AgentDiffViewerParameterDelta): stri
 function clampPercent(value: number): number {
   return Math.min(100, Math.max(0, Math.round(value)));
 }
+
+/** Shared frame for the two-up figures and the single overlay stage. */
+const STAGE_FRAME = "rounded border border-border bg-canvas";
+/** Explanatory body under a stage — read to decide, so never metadata-sized. */
+const STAGE_NOTE = "mt-2 text-[12px] leading-5 text-muted";
 
 export function AgentDiffViewer({
   beforeDataUrl,
@@ -153,9 +165,11 @@ export function AgentDiffViewer({
     setWipePercent(clampPercent(next));
   };
 
+  // The wipe divider is keyed off `stageRef`, and the drag maths reads the
+  // stage's own rect — so the handle must stay a direct child of this element.
   const overlayStage = (children: ReactNode) => (
     <div
-      className="relative mt-3 w-full overflow-hidden rounded border border-border bg-canvas"
+      className={`relative mt-3 w-full overflow-hidden ${STAGE_FRAME}`}
       ref={stageRef}
       style={{ aspectRatio }}
     >
@@ -164,20 +178,35 @@ export function AgentDiffViewer({
   );
 
   return (
-    <section aria-labelledby={`${groupId}-title`} className="rounded border border-border bg-panel p-3">
+    <section
+      aria-labelledby={`${groupId}-title`}
+      className="rounded border border-border bg-panel p-4"
+    >
       <h3 className="text-[13px] font-medium text-primary" id={`${groupId}-title`}>
         Checkpoint Visual Diff
       </h3>
-      <p className="mt-1 text-[11px] leading-4 text-muted">
+      <p className="mt-2 text-[12px] leading-5 text-muted">
         Local before/after comparison of the last applied edit. Rendered on this device; nothing here is sent anywhere.
       </p>
-      <div aria-label="Comparison mode" className="mt-2 flex flex-wrap gap-1" role="group">
+      {/*
+        One segmented control instead of four loose buttons. The hairlines are
+        the container's own background showing through a 1 px gap rather than
+        per-button borders, so the seams stay correct when the row wraps in a
+        narrow column — which is also why this may wrap at all: a four-mode
+        control that scrolls sideways, or truncates "Side-by-side", is worse
+        than a two-row control.
+      */}
+      <div
+        aria-label="Comparison mode"
+        className="mt-3 inline-flex flex-wrap gap-px overflow-hidden rounded border border-border bg-border"
+        role="group"
+      >
         {MODE_OPTIONS.map((option) => {
           const unavailable = option.value === "heatmap" && !hasHeatmap;
           return (
             <button
               aria-pressed={mode === option.value}
-              className="focus-ring min-h-11 rounded border border-border px-3 text-[12px] text-secondary hover:bg-hover hover:text-primary aria-pressed:bg-active aria-pressed:text-primary disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
+              className="focus-ring min-h-11 bg-panel px-3 text-[12px] text-secondary transition-colors duration-150 ease-out hover:bg-hover hover:text-primary aria-pressed:bg-active aria-pressed:font-medium aria-pressed:text-primary disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-panel"
               disabled={unavailable}
               key={option.value}
               onClick={() => setMode(option.value)}
@@ -191,24 +220,28 @@ export function AgentDiffViewer({
       </div>
 
       {activeMode === "side-by-side" ? (
-        <div className="mt-3 grid gap-2 sm:grid-cols-2">
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
           <figure className="min-w-0">
+            <figcaption className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted">
+              Before
+            </figcaption>
             <img
               alt={AGENT_DIFF_BEFORE_ALT}
-              className="w-full rounded border border-border bg-canvas object-contain"
+              className={`w-full object-contain ${STAGE_FRAME}`}
               src={beforeDataUrl}
               style={{ aspectRatio }}
             />
-            <figcaption className="mt-1 text-[11px] text-muted">Before</figcaption>
           </figure>
           <figure className="min-w-0">
+            <figcaption className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted">
+              After
+            </figcaption>
             <img
               alt={AGENT_DIFF_AFTER_ALT}
-              className="w-full rounded border border-border bg-canvas object-contain"
+              className={`w-full object-contain ${STAGE_FRAME}`}
               src={afterDataUrl}
               style={{ aspectRatio }}
             />
-            <figcaption className="mt-1 text-[11px] text-muted">After</figcaption>
           </figure>
         </div>
       ) : null}
@@ -235,7 +268,7 @@ export function AgentDiffViewer({
                 aria-valuemin={0}
                 aria-valuenow={wipePercent}
                 aria-valuetext={`${wipePercent}% before, ${100 - wipePercent}% after`}
-                className="focus-ring absolute inset-y-0 flex w-11 -translate-x-1/2 cursor-ew-resize touch-none items-stretch justify-center"
+                className="focus-ring absolute inset-y-0 flex w-11 -translate-x-1/2 cursor-ew-resize touch-none items-center justify-center"
                 onKeyDown={onDividerKeyDown}
                 onLostPointerCapture={endDividerDrag}
                 onPointerCancel={endDividerDrag}
@@ -246,11 +279,19 @@ export function AgentDiffViewer({
                 style={{ left: `${wipePercent}%` }}
                 tabIndex={0}
               >
-                <span aria-hidden="true" className="w-0.5 bg-accent shadow-sm shadow-black/20" />
+                <span
+                  aria-hidden="true"
+                  className="h-full w-0.5 bg-accent shadow-sm shadow-black/20"
+                />
+                {/* Grab affordance: the 2 px line alone reads as decoration. */}
+                <span
+                  aria-hidden="true"
+                  className="absolute left-1/2 h-6 w-3 -translate-x-1/2 rounded border border-strong bg-panel-raised shadow-sm shadow-black/30"
+                />
               </div>
             </>,
           )}
-          <p className="mt-1 text-[11px] text-muted">
+          <p className={STAGE_NOTE}>
             Drag the divider or use arrow keys (2% steps, Shift for 10%). Left of the divider is before; right is after.
           </p>
         </>
@@ -273,7 +314,7 @@ export function AgentDiffViewer({
               />
             </>,
           )}
-          <label className="mt-2 flex min-h-11 items-center gap-2 text-[11px] text-secondary">
+          <label className="mt-2 flex min-h-11 items-center gap-3 text-[12px] text-secondary">
             <span className="whitespace-nowrap">After opacity</span>
             <input
               aria-label="After-image opacity"
@@ -285,7 +326,7 @@ export function AgentDiffViewer({
               type="range"
               value={onionOpacityPercent}
             />
-            <span className="w-9 text-right tabular-nums">{onionOpacityPercent}%</span>
+            <span className="numeric w-10 text-right">{onionOpacityPercent}%</span>
           </label>
         </>
       ) : null}
@@ -306,7 +347,7 @@ export function AgentDiffViewer({
               />
             </>,
           )}
-          <p className="mt-1 text-[11px] text-muted">
+          <p className={STAGE_NOTE}>
             Colored pixels changed; brighter means a larger change (alpha-only changes included). Unchanged pixels stay clear.
           </p>
         </>
@@ -315,10 +356,13 @@ export function AgentDiffViewer({
       {parameterDeltas && parameterDeltas.length > 0 ? (
         <ul
           aria-label="Changed parameters"
-          className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-secondary"
+          className="mt-3 flex flex-wrap gap-2"
         >
           {parameterDeltas.map((delta) => (
-            <li className="tabular-nums" key={delta.parameter}>
+            <li
+              className="numeric rounded border border-border bg-panel-raised px-2 py-1 text-[12px] leading-5 text-secondary"
+              key={delta.parameter}
+            >
               {agentDiffCaptionLine(delta)}
             </li>
           ))}
