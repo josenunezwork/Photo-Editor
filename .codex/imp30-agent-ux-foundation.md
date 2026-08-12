@@ -118,6 +118,31 @@ map every agent state to exactly one treatment:
 icon. A person who cannot distinguish the accent from the destructive token must be able to read
 the state.
 
+**CORRECTION — the state-colour rule above was unsafe as first written.** Lane G measured the two
+state tokens against the surfaces they actually sit on:
+
+| Token | on `--bg-panel` | on `--bg-panel-raised` | on `--bg-hover` |
+|---|---|---|---|
+| `--danger` | 4.00:1 | 3.59:1 | 3.28:1 |
+| `--accent` | 4.09:1 | 3.67:1 | 3.35:1 |
+
+WCAG 2.2 requires **4.5:1 for text** (1.4.3) but only **3:1 for borders, glyphs and UI components**
+(1.4.11). Every figure above fails the first and passes the second, so the boundary is exact:
+
+- **`accent` and `danger` may carry state as a border, an icon, a fill, or a rule.** Compliant on
+  all three surfaces.
+- **They may never be the colour of the label text itself.** Label text uses `--primary` or
+  `--secondary`.
+
+This is Lane D's "hue on the glyph, label in a compliant colour" pattern promoted from one lane's
+preference to the rule. It needs no new tokens.
+
+Two related measurements, neither fixable inside a single lane: the opacity-modifier classes
+(`border-accent/40`, `bg-danger/10`) emit **no CSS at all** — Tailwind 3 cannot apply a modifier to
+a bare `var(--token)` colour — so roughly 340 such classes app-wide are dead and the element falls
+back to Preflight's `#e5e7eb`. And there is **no `success` or `warn` token**, which is why ~150
+hard-coded palette classes exist; several measure 1.03:1 on the light theme.
+
 ### Motion
 - Transitions: `150ms ease-out`. Longer than `200ms` on this surface reads as lag.
 - Only `opacity` and `transform` are animated. Never animate layout properties.
