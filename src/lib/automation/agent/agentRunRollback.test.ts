@@ -684,6 +684,13 @@ describe('human-gesture isolation', () => {
       // no export, and no second entry path — it only asserts the one that
       // exists behaves.
       'src/ui/automation/AgentRunWorkspace.rewind.test.tsx',
+      // IMP30 lane A — the workspace's region-layout suite. It reads
+      // AgentRunWorkspace.tsx as *text* to assert which region each control is
+      // rendered into; it never imports the module, never mounts it, and holds
+      // no port. Naming the two rollback controls is the whole point: it is
+      // what pins them to the DECISION region rather than somewhere a person
+      // could hit one without meaning to.
+      'src/ui/automation/AgentRunWorkspace.regions.test.ts',
       // IMP18 lane D — step-level rewind rides the same isolated surface.
       'src/lib/automation/agent/agentRunRewindLedger.ts',
       'src/lib/automation/agent/agentRunRewindLedger.test.ts',
