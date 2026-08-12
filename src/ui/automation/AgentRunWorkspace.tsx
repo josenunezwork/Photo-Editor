@@ -4672,7 +4672,7 @@ export function AgentRunWorkspace({
    * that did not land: the write is attempted FIRST and the degraded resolution
    * is only cleared once the stored document was actually replaced. Flipping to
    * `ready` on a failed write would hand back ADR 0010 milestone deferral for
-   * all 21 classes, and retire the forced-review notice, on the strength of an
+   * every class, and retire the forced-review notice, on the strength of an
    * operator gesture that repaired nothing.
    */
   const handleOperationPolicyChange = useCallback(
@@ -6468,6 +6468,11 @@ export function AgentRunWorkspace({
               onChange={updateGoal}
               continuationSeed={continuationSeed}
               onDismissContinuationSeed={() => setContinuationSeed(null)}
+              // Without this the preflight defaults to 'gemini' and ranks the
+              // goal against the provider catalog, so the keyless build told
+              // people a goal was supported when the on-device planner's much
+              // smaller lexicon may not support it.
+              runSource={activeRunSource}
               onSubmit={() => {
                 if (rendererRecoveryRequired) prepareFromButton();
                 else void run();
@@ -7343,6 +7348,10 @@ export function AgentRunWorkspace({
       </AgentRunLedgerRegion>
       {/* IMP15 lane H */}
       {keyboard.shortcutsOpen ? <AgentRunDeferredSurface><AgentRunShortcutsDialog
+        // The sheet's rows come from the same gate predicate the resolver
+        // enforces, so the cheat sheet cannot claim a chord the keystroke
+        // would refuse.
+        groups={keyboard.shortcutGroups}
         onOpenChange={keyboard.setShortcutsOpen}
         open={keyboard.shortcutsOpen}
         platform={keyboard.platform}

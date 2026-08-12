@@ -336,8 +336,11 @@ export function AgentOperationPolicyEditor({
             Move This Policy
           </h3>
           <p className="mt-1 text-[11px] leading-4 text-muted">
-            The exported text is 21 settings and a checksum. It carries no goal text, no file
-            names, and no run data, and it never leaves this device on its own.
+            {/* Derived, not written: the literal said 21 while the catalog held 22, so a
+                statement about what leaves the device understated it by one. */}
+            The exported text is {AGENT_OPERATION_CLASS_IDS_V1.length} settings and a
+            checksum. It carries no goal text, no file names, and no run data, and it never
+            leaves this device on its own.
           </p>
           <div className="mt-2 flex flex-wrap gap-2">
             <button
