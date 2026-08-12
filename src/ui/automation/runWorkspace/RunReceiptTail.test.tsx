@@ -176,7 +176,7 @@ describe("RunReceiptTail repair accounting (ADR 0026)", () => {
       '[data-journal-summary="repair-attempt-reverted"]',
     );
     expect(marked).toHaveLength(1);
-    expect(marked[0]?.className).toContain("border-yellow-400/30");
+    expect(marked[0]?.className).toContain("border-warn-border");
   });
 });
 

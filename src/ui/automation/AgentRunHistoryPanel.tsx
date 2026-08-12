@@ -189,8 +189,8 @@ const OUTCOME_VERDICT_LABEL: Readonly<Record<AgentOutcomeVerdictV1, string>> =
 
 const OUTCOME_VERDICT_CLASSES: Readonly<Record<AgentOutcomeVerdictV1, string>> =
   Object.freeze({
-    pass: "border-emerald-400/40 bg-emerald-400/10 text-primary",
-    fail: "border-yellow-400/35 bg-yellow-400/10 text-primary",
+    pass: "border-success-border bg-success-surface text-primary",
+    fail: "border-warn-border bg-warn-surface text-primary",
     unverifiable: "border-border bg-panel text-secondary",
   });
 
@@ -684,7 +684,7 @@ export function AgentRunHistoryPanel({
                             ) : null}
                             {repaired > 0 ? (
                               <span
-                                className="numeric rounded border border-yellow-400/30 bg-yellow-400/10 px-1.5 py-0.5 text-[11px] text-primary"
+                                className="numeric rounded border border-warn-border bg-warn-surface px-1.5 py-0.5 text-[11px] text-primary"
                                 data-agent-run-repaired="true"
                               >
                                 Repaired · {repaired} reverted{" "}
@@ -819,7 +819,7 @@ export function AgentRunHistoryPanel({
                     className={
                       "rounded border bg-panel px-2 py-2 text-secondary " +
                       (entry.summaryCode === "repair-attempt-reverted"
-                        ? "border-yellow-400/30 bg-yellow-400/10"
+                        ? "border-warn-border bg-warn-surface"
                         : "border-border")
                     }
                     data-journal-summary={entry.summaryCode}

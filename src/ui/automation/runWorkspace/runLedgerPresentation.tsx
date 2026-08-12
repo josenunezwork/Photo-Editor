@@ -146,7 +146,7 @@ export function RepairAccountingNotice({
   if (!(counts.attemptsReverted > 0)) return null;
   return (
     <div
-      className="mt-2 rounded border border-yellow-400/30 bg-yellow-400/10 p-3"
+      className="mt-2 rounded border border-warn-border bg-warn-surface p-3"
       data-agent-run-repaired="true"
     >
       <p className="text-[13px] font-medium text-primary">

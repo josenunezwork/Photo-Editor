@@ -299,6 +299,41 @@ if (staleClaims.length > 0) {
   );
 }
 
+/**
+ * AGENTS.md mirrors the design tokens for readers. It claimed to be kept
+ * byte-equal with `src/theme/tokens.css` and had silently drifted by twelve
+ * tokens — every state colour and every surface wash added this cycle — because
+ * nothing checked it.
+ *
+ * This asserts PRESENCE, not byte-equality: the doc block is aligned and
+ * commented for humans, while `tokens.css` is the only thing the app compiles.
+ * Demanding identical bytes would fail on formatting and get relaxed; demanding
+ * that no token is missing is the property that actually matters, because the
+ * failure mode is a reader trusting a list that has quietly stopped being
+ * complete.
+ */
+const tokensCss = await readFile(resolve(root, 'src/theme/tokens.css'), 'utf8');
+const rootBlock = tokensCss.slice(
+  tokensCss.indexOf(':root {'),
+  tokensCss.indexOf('\n}', tokensCss.indexOf(':root {')),
+);
+const declaredTokens = [...rootBlock.matchAll(/^\s*(--[a-z\d-]+):/gm)].map((m) => m[1]!);
+if (declaredTokens.length === 0) {
+  throw new Error('check-docs: found no custom properties in src/theme/tokens.css :root');
+}
+const agentsSource =
+  markdownByFile.get('AGENTS.md') ?? (await readFile(resolve(root, 'AGENTS.md'), 'utf8'));
+const missingTokens = declaredTokens.filter((token) => !agentsSource.includes(`${token}:`));
+if (missingTokens.length > 0) {
+  throw new Error(
+    [
+      'AGENTS.md no longer mirrors every token in src/theme/tokens.css :root.',
+      'Add these to its design-system block (tokens.css is the source of truth):',
+      ...missingTokens.map((token) => `  - ${token}`),
+    ].join('\n'),
+  );
+}
+
 console.log(
-  `Documentation checks passed: ${markdownFiles.length.toString()} Markdown files, ${expectedScreenshots.length.toString()} screenshots, the social card, and ${derivedClaims.length.toString()} registry-derived feature counts (${featureCounts.operations.toString()} ops / ${featureCounts.blendModes.toString()} blend modes).`,
+  `Documentation checks passed: ${markdownFiles.length.toString()} Markdown files, ${expectedScreenshots.length.toString()} screenshots, the social card, ${declaredTokens.length.toString()} mirrored design tokens, and ${derivedClaims.length.toString()} registry-derived feature counts (${featureCounts.operations.toString()} ops / ${featureCounts.blendModes.toString()} blend modes).`,
 );

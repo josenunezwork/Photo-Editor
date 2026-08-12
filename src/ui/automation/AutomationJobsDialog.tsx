@@ -404,11 +404,11 @@ function statusClass(status: AutomationJobStatus): string {
   if (status === "running")
     return "border-accent bg-accent-surface text-accent-hover";
   if (status === "succeeded")
-    return "border-green-400/35 bg-green-400/10 text-primary";
+    return "border-success-border bg-success-surface text-primary";
   if (status === "failed" || status === "interrupted")
-    return "border-danger bg-danger-surface text-red-200";
+    return "border-danger bg-danger-surface text-primary";
   if (status === "cancelled") return "border-border bg-hover text-secondary";
-  return "border-yellow-400/35 bg-yellow-400/10 text-primary";
+  return "border-warn-border bg-warn-surface text-primary";
 }
 
 function formatTime(timestamp: number): string {
@@ -1027,7 +1027,7 @@ function JobRow({
         revalidationStatus={scopeRevalidationStatus}
       />
       {interrupted ? (
-        <p className="mt-3 rounded border border-danger bg-danger-surface p-2 text-[11px] leading-4 text-red-100">
+        <p className="mt-3 rounded border border-danger bg-danger-surface p-2 text-[11px] leading-4 text-primary">
           <AlertTriangle
             aria-hidden="true"
             className="mr-1 inline h-3.5 w-3.5 align-text-bottom"
@@ -1036,7 +1036,7 @@ function JobRow({
         </p>
       ) : null}
       {uncertainty && !interrupted ? (
-        <p className="mt-3 rounded border border-yellow-400/35 bg-yellow-400/10 p-2 text-[11px] leading-4 text-primary">
+        <p className="mt-3 rounded border border-warn-border bg-warn-surface p-2 text-[11px] leading-4 text-primary">
           <AlertTriangle
             aria-hidden="true"
             className="mr-1 inline h-3.5 w-3.5 align-text-bottom"
@@ -1045,7 +1045,7 @@ function JobRow({
         </p>
       ) : null}
       {failure ? (
-        <p className="mt-3 rounded border border-danger bg-danger-surface p-2 text-[11px] leading-4 text-red-100">
+        <p className="mt-3 rounded border border-danger bg-danger-surface p-2 text-[11px] leading-4 text-primary">
           <CircleAlert
             aria-hidden="true"
             className="mr-1 inline h-3.5 w-3.5 align-text-bottom"
@@ -1134,7 +1134,7 @@ function JobRow({
         ) : null}
         {interactiveRun.showGenericRunnerControls && cancelCopy ? (
           <button
-            className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-danger bg-danger-surface px-3 text-[11px] text-red-100 hover:bg-danger-surface-strong"
+            className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-danger bg-danger-surface px-3 text-[11px] text-primary hover:bg-danger-surface-strong"
             disabled={pending !== null || job.control.kind === "cancel"}
             onClick={() => setConfirmCancel(true)}
             type="button"
@@ -1882,7 +1882,7 @@ export function AutomationJobsDialog({
             </div>
             {healthPresentation ? (
               <section
-                className={`rounded p-3 text-[12px] leading-5 ${health.isFatal ? "border border-danger bg-danger-surface" : "border border-yellow-400/35 bg-yellow-400/10"}`}
+                className={`rounded p-3 text-[12px] leading-5 ${health.isFatal ? "border border-danger bg-danger-surface" : "border border-warn-border bg-warn-surface"}`}
                 role="alert"
               >
                 <h2
@@ -1944,7 +1944,7 @@ export function AutomationJobsDialog({
 
             {corruptCount > 0 ? (
               <section
-                className="mt-3 rounded border border-danger bg-danger-surface p-3 text-[12px] leading-5 text-red-100"
+                className="mt-3 rounded border border-danger bg-danger-surface p-3 text-[12px] leading-5 text-primary"
                 role="alert"
               >
                 <AlertTriangle
