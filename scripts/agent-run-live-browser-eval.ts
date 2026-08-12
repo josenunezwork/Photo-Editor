@@ -215,7 +215,12 @@ export async function runLiveBrowserEvaluation(
         ...parsed.playwrightArgs,
       ],
       {
-        env: { ...env, GIMPSHOP_AGENT_LIVE_BROWSER_EVAL: "1" },
+        env: {
+          ...env,
+          GIMPSHOP_AGENT_LIVE_BROWSER_EVAL: "1",
+          GIMPSHOP_AGENT_LIVE_EXACT_WRAPPER: "1",
+          GIMPSHOP_AGENT_LIVE_EXACT_TITLE: expectedTitle,
+        },
         shell: false,
         stdio: "inherit",
       },

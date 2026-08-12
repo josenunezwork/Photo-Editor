@@ -4,7 +4,10 @@ const port = 4197;
 
 /** A deliberately isolated, opt-in configuration for billed browser evaluation. */
 export default defineConfig({
-  expect: { timeout: 20_000 },
+  // The same-device companion permits a 45 second upstream Gemini deadline.
+  // Expectations that wait for a provider proposal must not expire while the
+  // transport is still inside that admitted window.
+  expect: { timeout: 50_000 },
   fullyParallel: false,
   outputDir: "test-results/agent-run-live",
   preserveOutput: "never",

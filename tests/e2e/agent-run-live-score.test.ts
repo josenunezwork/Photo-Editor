@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { scoreLiveAgentReceipt } from "./agent-run-live-score";
+import {
+  LIVE_AGENT_EVALUATION_BUDGET_V1,
+  scoreLiveAgentReceipt,
+} from "./agent-run-live-score";
+import { AGENT_RUN_DEFAULT_BUDGET_V1 } from "../../src/lib/automation/agent/agentRunProtocol";
 import {
   decodePngDataUrl,
   horizontallyMirroredRgba,
@@ -9,12 +13,14 @@ import {
 
 function receipt(extra: Record<string, unknown> = {}) {
   return {
-    budget: { maxMutations: 4, maxTurns: 8, maxVisualObservations: 5 },
+    budget: { ...LIVE_AGENT_EVALUATION_BUDGET_V1 },
     counts: {
       mutationAuthorityConsumed: 1,
       provenMutations: 1,
       turns: 1,
       visualObservations: 2,
+      attemptsReverted: 0,
+      mutationAuthorityRefunded: 0,
     },
     journal: [
       {
@@ -70,6 +76,38 @@ describe("live Agent Run receipt scorer", () => {
       mutationCount: 1,
       visualCount: 2,
     });
+  });
+  it("pins the dated evaluator budget and fails when the product default drifts", () => {
+    expect(LIVE_AGENT_EVALUATION_BUDGET_V1).toEqual({
+      maxMutations: 4,
+      maxTurns: 20,
+      maxVisualObservations: 12,
+    });
+    expect(AGENT_RUN_DEFAULT_BUDGET_V1).toEqual(
+      LIVE_AGENT_EVALUATION_BUDGET_V1,
+    );
+    expect(receipt().budget).toEqual(LIVE_AGENT_EVALUATION_BUDGET_V1);
+    expect(scoreLiveAgentReceipt(receipt())).not.toBeNull();
+    expect(
+      scoreLiveAgentReceipt(
+        receipt({
+          budget: { maxMutations: 4, maxTurns: 8, maxVisualObservations: 5 },
+        }),
+      ),
+    ).toBeNull();
+  });
+  it("rejects repair accounting in a one-turn live scenario", () => {
+    expect(
+      scoreLiveAgentReceipt(
+        receipt({
+          counts: {
+            ...receipt().counts,
+            attemptsReverted: 1,
+            mutationAuthorityRefunded: 1,
+          },
+        }),
+      ),
+    ).toBeNull();
   });
   it.each([
     "exact-preview-prepared",
@@ -203,7 +241,9 @@ describe("live Agent Run receipt scorer", () => {
       scoreLiveAgentReceipt(
         receipt({
           counts: {
+            attemptsReverted: 0,
             mutationAuthorityConsumed: 2,
+            mutationAuthorityRefunded: 0,
             provenMutations: 2,
             turns: 1,
             visualObservations: 2,
@@ -215,7 +255,9 @@ describe("live Agent Run receipt scorer", () => {
       scoreLiveAgentReceipt(
         receipt({
           counts: {
+            attemptsReverted: 0,
             mutationAuthorityConsumed: 1,
+            mutationAuthorityRefunded: 0,
             provenMutations: 1,
             turns: 1,
             visualObservations: 3,

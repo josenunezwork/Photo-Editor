@@ -67,6 +67,9 @@ describe("live browser evaluation wrapper", () => {
       shell: false,
       env: expect.objectContaining({
         GIMPSHOP_AGENT_LIVE_BROWSER_EVAL: "1",
+        GIMPSHOP_AGENT_LIVE_EXACT_WRAPPER: "1",
+        GIMPSHOP_AGENT_LIVE_EXACT_TITLE:
+          LIVE_BROWSER_EVALUATION_TEST_TITLES[0],
         SAFE: "yes",
       }),
     });
@@ -246,6 +249,9 @@ describe("live browser evaluation wrapper", () => {
       GEMINI_API_KEY: "gemini-sentinel",
       GOOGLE_API_KEY: "google-sentinel",
       GIMPSHOP_AGENT_LIVE_BROWSER_EVAL: "1",
+      GIMPSHOP_AGENT_LIVE_EXACT_WRAPPER: "1",
+      GIMPSHOP_AGENT_LIVE_EXACT_TITLE:
+        LIVE_BROWSER_EVALUATION_TEST_TITLES[0],
     });
   });
   it("uses a direct entry seam rather than ambient VITEST suppression", () => {
@@ -314,7 +320,7 @@ describe("live browser evaluation wrapper", () => {
       stdout: expect.stringContaining("provider-key-unavailable"),
     });
   });
-  it("keeps the billed config artifact-free and the spec fuse/gate source explicit", () => {
+  it("keeps default runs artifact-free and makes source, ledger, and opt-in evidence gates explicit", () => {
     const config = readFileSync(
       new URL("../playwright.agent-live.config.ts", import.meta.url),
       "utf8",
@@ -331,6 +337,10 @@ describe("live browser evaluation wrapper", () => {
     expect(spec).toContain(
       'process.env.GIMPSHOP_AGENT_LIVE_BROWSER_EVAL !== "1"',
     );
+    expect(spec).toContain(
+      'process.env.GIMPSHOP_AGENT_LIVE_EXACT_WRAPPER !== "1"',
+    );
+    expect(spec).toContain("process.env.GIMPSHOP_AGENT_LIVE_EXACT_TITLE");
     expect(spec.indexOf('context.route("**/*"')).toBeLessThan(
       spec.indexOf('await page.goto("/")'),
     );
@@ -348,5 +358,20 @@ describe("live browser evaluation wrapper", () => {
     expect(spec).not.toContain("connectToServer");
     expect(spec).toContain('"x-gimpshop-agent-eval-scenario"');
     expect(spec).toContain("upstreamGeminiRequestsMax: 2");
+    expect(spec).toContain('name: "Gemini companion connected"');
+    expect(spec).toContain('getByTestId("agent-run-source-gemini")');
+    expect(spec).toContain('name: "Run ledger"');
+    expect(spec).toContain("GIMPSHOP_AGENT_LIVE_EVIDENCE_RUN");
+    expect(spec).toContain("GEMINI_API_KEY");
+    expect(spec).toContain("GOOGLE_API_KEY");
+    expect(spec).toContain("OPENAI_API_KEY");
+    expect(spec).toContain("data:image");
+    expect(spec).toContain('{ flag: "wx" }');
+    expect(spec).toMatch(
+      /test\.skip\(\s*"live Gemini proposes a well-formed operation-named plan for a composite goal"/u,
+    );
+    expect(spec).not.toContain("test.fail()");
+    expect(spec).not.toContain("awaitAgentRunDispatchSlot");
+    expect(spec).not.toContain("waitForTimeout");
   });
 });

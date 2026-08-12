@@ -7,6 +7,12 @@ export interface LiveReceiptScore {
 
 const MODEL = "gemini-3.6-flash";
 const PROFILE = "agentic-reasoning-v1";
+/** Dated evaluator contract: product-budget drift must fail focused tests. */
+export const LIVE_AGENT_EVALUATION_BUDGET_V1 = Object.freeze({
+  maxMutations: 4,
+  maxTurns: 20,
+  maxVisualObservations: 12,
+});
 const EVALUATED_MUTATION_TOOLS = new Set([
   "gimpshop.set_layer_properties",
   "gimpshop.transform_raster_layer",
@@ -79,6 +85,8 @@ export function scoreLiveAgentReceipt(value: unknown): LiveReceiptScore | null {
       "provenMutations",
       "mutationAuthorityConsumed",
       "visualObservations",
+      "attemptsReverted",
+      "mutationAuthorityRefunded",
     ]),
     terminal = exactRecord(receipt.terminal, ["stage", "status"]);
   if (
@@ -91,9 +99,9 @@ export function scoreLiveAgentReceipt(value: unknown): LiveReceiptScore | null {
   )
     return null;
   if (
-    !boundedInteger(budget.maxTurns, 1, 8) ||
-    !boundedInteger(budget.maxMutations, 1, 4) ||
-    !boundedInteger(budget.maxVisualObservations, 2, 5)
+    budget.maxTurns !== LIVE_AGENT_EVALUATION_BUDGET_V1.maxTurns ||
+    budget.maxMutations !== LIVE_AGENT_EVALUATION_BUDGET_V1.maxMutations ||
+    budget.maxVisualObservations !== LIVE_AGENT_EVALUATION_BUDGET_V1.maxVisualObservations
   )
     return null;
   if (
@@ -110,6 +118,8 @@ export function scoreLiveAgentReceipt(value: unknown): LiveReceiptScore | null {
     counts.mutationAuthorityConsumed !== 1 ||
     counts.visualObservations !== 2
   )
+    return null;
+  if (counts.attemptsReverted !== 0 || counts.mutationAuthorityRefunded !== 0)
     return null;
   const journal = receipt.journal.map((entry) =>
     exactRecord(entry, [

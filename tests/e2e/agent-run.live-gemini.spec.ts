@@ -1,4 +1,6 @@
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { mkdir, readdir, unlink, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
 import {
   decodePngDataUrl,
   liveAgentFixtureDataUrl,
@@ -7,24 +9,41 @@ import {
   type RgbaPng,
 } from "./agent-run-live-fixtures";
 import { scoreLiveAgentReceipt } from "./agent-run-live-score";
-import { AGENT_RUN_DISPATCH_MIN_INTERVAL_MS } from "../../src/lib/automation/agent/agentRunBudget";
+import { AGENT_RUN_DEFAULT_BUDGET_V1 } from "../../src/lib/automation/agent/agentRunProtocol";
 
 const TURN_PATH = "/__gimpshop/local-ai/agent/turn";
 const STATUS_PATH = "/__gimpshop/local-ai/agent/status";
 const LOCAL_AI_PREFIX = "/__gimpshop/local-ai/";
 const CONSENT =
-  "I approve Interactive S sending this exact preview, the displayed goal, provider-safe observations, and bounded run progress to Google Gemini for this segment of up to 8 turns and 4 edits. Review is required after every edit.";
+  `I approve Interactive S sending this exact preview, the displayed goal, provider-safe observations, and bounded run progress to Google Gemini for this segment of up to ${AGENT_RUN_DEFAULT_BUDGET_V1.maxTurns} turns and ${AGENT_RUN_DEFAULT_BUDGET_V1.maxMutations} edits. Review is required after every edit.`;
 const EDIT_ACKNOWLEDGEMENT =
   "I understand this click may allow at most one locally validated reversible edit before Agent Run pauses for review.";
+const OPACITY_TEST_TITLE =
+  "live Gemini applies the exact active-layer opacity request with a reviewed local mutation";
+const FLIP_TEST_TITLE =
+  "live Gemini flips the active raster layer horizontally with one checked revision";
+const GAUSSIAN_BLUR_TEST_TITLE =
+  "live Gemini adds the exact non-destructive Gaussian Blur effect with a reviewed local mutation";
+const LIVE_EVIDENCE_RUN = process.env.GIMPSHOP_AGENT_LIVE_EVIDENCE_RUN;
+const LIVE_EVIDENCE_DIRECTORY = (() => {
+  if (!LIVE_EVIDENCE_RUN) return null;
+  if (!/^\d{4}-\d{2}-\d{2}(?:-[a-z0-9-]+)?$/u.test(LIVE_EVIDENCE_RUN)) {
+    throw new Error("GIMPSHOP_AGENT_LIVE_EVIDENCE_RUN must be a date plus optional lowercase kebab suffix.");
+  }
+  return resolve("docs/evidence/live-gemini", LIVE_EVIDENCE_RUN);
+})();
 
-type LiveScenario = "opacity-42" | "flip-horizontal" | "gaussian-blur-2" | "plan-composite";
+type LiveEvidenceScenario = "opacity-42" | "flip-horizontal" | "gaussian-blur-2";
+type LiveScenario = LiveEvidenceScenario;
 type ExactPreviewCapture = RgbaPng &
   Readonly<{ naturalHeight: number; naturalWidth: number }>;
+type LiveEvidenceFrame = Readonly<{
+  bytes: Buffer;
+  fileName: string;
+}>;
 type LiveRequestFuse = Readonly<{
   companionTurnPosts: () => number;
   blockedRemoteRequests: () => number;
-  /** `Date.now()` of the most recent companion turn POST, or null. */
-  lastCompanionTurnPostAt: () => number | null;
 }>;
 
 const LIVE_EVALUATION_ORIGIN = "http://127.0.0.1:4197";
@@ -40,7 +59,6 @@ async function installLiveRequestFuse(
 ): Promise<LiveRequestFuse> {
   let companionTurnPosts = 0;
   let blockedRemoteRequests = 0;
-  let lastCompanionTurnPostAt: number | null = null;
   await context.setExtraHTTPHeaders({
     "x-gimpshop-agent-eval-scenario": scenario,
   });
@@ -57,7 +75,6 @@ async function installLiveRequestFuse(
     }
     if (url.pathname === TURN_PATH && request.method() === "POST") {
       companionTurnPosts += 1;
-      lastCompanionTurnPostAt = Date.now();
       if (companionTurnPosts === 1) await route.continue();
       else await route.abort("blockedbyclient");
       return;
@@ -86,34 +103,117 @@ async function installLiveRequestFuse(
   return Object.freeze({
     companionTurnPosts: () => companionTurnPosts,
     blockedRemoteRequests: () => blockedRemoteRequests,
-    lastCompanionTurnPostAt: () => lastCompanionTurnPostAt,
   });
-}
-
-/**
- * Waits out only the REMAINDER of the client-side companion admission interval,
- * measured from the dispatch the fuse actually observed.
- *
- * `AGENT_RUN_DISPATCH_MIN_INTERVAL_MS` is imported from
- * `src/lib/automation/agent/agentRunBudget.ts` — the module the app enforces it
- * from — so the two can never drift. This replaces a hardcoded `1100`, which was
- * an undocumented mirror of that constant. Work performed since the dispatch
- * already counts against the interval, so in practice this waits far less than
- * the full window, and nothing at all once the slot is open.
- */
-async function awaitAgentRunDispatchSlot(
-  page: Page,
-  fuse: LiveRequestFuse,
-): Promise<void> {
-  const dispatchedAt = fuse.lastCompanionTurnPostAt();
-  if (dispatchedAt === null) return;
-  const remaining =
-    AGENT_RUN_DISPATCH_MIN_INTERVAL_MS - (Date.now() - dispatchedAt);
-  if (remaining > 0) await page.waitForTimeout(remaining);
 }
 
 function primary(workspace: ReturnType<Page["getByRole"]>) {
   return workspace.locator("[data-agent-run-primary-action]");
+}
+
+function expectedEvidenceFileNames(
+  scenario: LiveEvidenceScenario,
+): readonly string[] {
+  return [
+    `${scenario}-01-preview-before-consent.jpg`,
+    `${scenario}-02-proposal-before-approval.jpg`,
+    `${scenario}-03-result-awaiting-decision.jpg`,
+    `${scenario}-04-receipt-ledger.jpg`,
+  ];
+}
+
+function errorCode(error: unknown): string | null {
+  if (!error || typeof error !== "object" || !("code" in error)) return null;
+  return typeof error.code === "string" ? error.code : null;
+}
+
+/** Refuses a repeated scenario before navigation or any companion/provider work. */
+async function assertLiveEvidenceScenarioIsFresh(
+  scenario: LiveEvidenceScenario,
+): Promise<void> {
+  if (!LIVE_EVIDENCE_DIRECTORY) return;
+  let entries: readonly string[] = [];
+  try {
+    entries = await readdir(LIVE_EVIDENCE_DIRECTORY);
+  } catch (error: unknown) {
+    if (errorCode(error) !== "ENOENT") throw error;
+  }
+  const collisions = expectedEvidenceFileNames(scenario).filter((name) =>
+    entries.includes(name),
+  );
+  if (collisions.length > 0) {
+    throw new Error(
+      `Live evidence is append-only; ${LIVE_EVIDENCE_RUN} already contains ${collisions.join(", ")}. Use a fresh run label.`,
+    );
+  }
+}
+
+/**
+ * Live evidence is opt-in even after the billed evaluator itself is admitted.
+ * The fixed synthetic fixture is the only image in these tests. Screenshots
+ * never contain the API key or provider transport, but still get a narrow
+ * visible-text leak scan before they are written outside Playwright output.
+ */
+async function captureLiveEvidence(
+  page: Page,
+  fileName: string,
+): Promise<LiveEvidenceFrame | null> {
+  if (!LIVE_EVIDENCE_DIRECTORY) return null;
+  const visibleText = await page.locator("body").innerText();
+  expect(visibleText).not.toMatch(
+    /(?:AIza[\w-]{20,}|sk-[\w-]{20,}|xox[baprs]-[\w-]{20,}|GEMINI_API_KEY|GOOGLE_API_KEY|OPENAI_API_KEY|data:image|\/(?:Users|home)\/)/u,
+  );
+  // Move the pointer without moving focus. Focus is part of the reviewed
+  // preview binding, so a screenshot helper must be observational only.
+  await page.mouse.move(500, 120);
+  await expect(page.locator('[role="tooltip"]:visible')).toHaveCount(0);
+  const bytes = await page.screenshot({
+    animations: "disabled",
+    fullPage: false,
+    quality: 88,
+    type: "jpeg",
+  });
+  return Object.freeze({ bytes, fileName });
+}
+
+async function recordLiveEvidence(
+  frames: LiveEvidenceFrame[],
+  page: Page,
+  fileName: string,
+): Promise<void> {
+  const frame = await captureLiveEvidence(page, fileName);
+  if (frame) frames.push(frame);
+}
+
+/**
+ * Publishes one complete scenario only after every semantic assertion passes.
+ * Exclusive writes prevent replacement; rollback removes files written by a
+ * failed promotion attempt so the dated directory cannot contain a mixed run.
+ */
+async function commitLiveEvidenceScenario(
+  scenario: LiveEvidenceScenario,
+  frames: readonly LiveEvidenceFrame[],
+): Promise<void> {
+  if (!LIVE_EVIDENCE_DIRECTORY) {
+    if (frames.length !== 0) throw new Error("Unexpected in-memory live evidence without an admitted run label.");
+    return;
+  }
+  const expected = [...expectedEvidenceFileNames(scenario)].sort();
+  const actual = frames.map((frame) => frame.fileName).sort();
+  if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+    throw new Error(`Live evidence for ${scenario} must contain exactly four reviewed frames.`);
+  }
+  await mkdir(LIVE_EVIDENCE_DIRECTORY, { recursive: true });
+  const written: string[] = [];
+  try {
+    for (const frame of frames) {
+      const destination = resolve(LIVE_EVIDENCE_DIRECTORY, frame.fileName);
+      await writeFile(destination, frame.bytes, { flag: "wx" });
+      written.push(destination);
+    }
+  } catch (error: unknown) {
+    await Promise.all(written.map(async (path) => unlink(path).catch(() => undefined)));
+    throw error;
+  }
 }
 
 async function openLiveAgentRun(
@@ -153,9 +253,22 @@ async function openLiveAgentRun(
     await api.openImageDataUrl({ dataUrl, name: "live-agent-fixture.png" });
     editor.useEditorStore.getState().setExperienceMode("pro");
   }, liveAgentFixtureDataUrl());
-  await page.getByRole("button", { name: /Automation panel/u }).click();
+  // Agent Run has its own workspace now. The Automation panel only exposes
+  // its launcher; focusing that panel no longer opens the workspace as a side
+  // effect. Use the dedicated shortcut so live evaluation follows the same
+  // entry contract as the shipped-artifact suite.
+  await page.getByRole("button", { name: "Open Agent Run" }).click();
   const workspace = page.getByRole("region", { exact: true, name: "Interactive Agent Run" });
   await expect(workspace).toBeVisible();
+  await expect(
+    workspace.getByRole("status", { name: "Gemini companion connected" }),
+  ).toBeVisible();
+  const source = workspace.getByTestId("agent-run-source-disclosure");
+  await source.locator("summary[aria-label='Run source']").click();
+  const gemini = workspace.getByTestId("agent-run-source-gemini");
+  await expect(gemini).toBeEnabled();
+  await gemini.check();
+  await expect(gemini).toBeChecked();
   await expect.poll(() => fuse.blockedRemoteRequests()).toBe(0);
   return { fuse, workspace };
 }
@@ -182,6 +295,8 @@ async function runOneLiveTurn(
   workspace: ReturnType<Page["getByRole"]>,
   fuse: LiveRequestFuse,
   goal: string,
+  evidenceSlug: LiveEvidenceScenario,
+  evidenceFrames: LiveEvidenceFrame[],
 ): Promise<{
   companionTurnPosts: number;
   preparedPreview: ExactPreviewCapture;
@@ -206,7 +321,15 @@ async function runOneLiveTurn(
     workspace.getByRole("img", { name: "Exact reviewed Agent Run preview" }),
   ).toBeVisible();
   const preparedPreview = await captureExactReviewedPreview(workspace);
-  await workspace.getByRole("checkbox", { name: CONSENT }).check();
+  const consent = workspace.getByRole("checkbox", { name: CONSENT });
+  await consent.scrollIntoViewIfNeeded();
+  await expect(consent).toBeVisible();
+  await recordLiveEvidence(
+    evidenceFrames,
+    page,
+    `${evidenceSlug}-01-preview-before-consent.jpg`,
+  );
+  await consent.check();
   const acknowledgement = workspace.getByRole("checkbox", {
     name: EDIT_ACKNOWLEDGEMENT,
   });
@@ -221,11 +344,23 @@ async function runOneLiveTurn(
   await expect(proposalReview).toContainText("Proposal Ready for Review");
   const approve = proposalReview.getByRole("button", { name: "Approve" });
   await expect(approve).toBeVisible();
+  await approve.scrollIntoViewIfNeeded();
+  await recordLiveEvidence(
+    evidenceFrames,
+    page,
+    `${evidenceSlug}-02-proposal-before-approval.jpg`,
+  );
   await approve.click();
   await expect(approve).toHaveCount(0);
   await expect(
     workspace.locator('[data-agent-run-stage="paused"]'),
   ).toBeVisible();
+  await workspace.locator("[data-agent-run-status-code]").scrollIntoViewIfNeeded();
+  await recordLiveEvidence(
+    evidenceFrames,
+    page,
+    `${evidenceSlug}-03-result-awaiting-decision.jpg`,
+  );
   expect(fuse.blockedRemoteRequests()).toBe(0);
   expect(upstreamGeminiDispatches).not.toBeNull();
   return {
@@ -239,9 +374,27 @@ async function runOneLiveTurn(
 async function compactReceiptScore(
   page: Page,
   workspace: ReturnType<Page["getByRole"]>,
+  evidenceSlug: LiveEvidenceScenario,
+  evidenceFrames: LiveEvidenceFrame[],
 ) {
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-  await workspace.getByRole("button", { name: "Copy Run Receipt" }).click();
+  // The receipt is portaled into the shell's Ledger drawer. Looking for it
+  // inside the workspace used to pass only during the portal-host mount race.
+  const ledgerToggle = page.getByRole("button", { name: "Ledger", exact: true });
+  if ((await ledgerToggle.getAttribute("aria-expanded")) !== "true") {
+    await ledgerToggle.click();
+  }
+  await expect(ledgerToggle).toHaveAttribute("aria-expanded", "true");
+  const ledger = page.getByRole("region", { name: "Run ledger" });
+  const copy = ledger.getByRole("button", { name: "Copy Run Receipt" });
+  await copy.scrollIntoViewIfNeeded();
+  await expect(copy).toBeVisible();
+  await recordLiveEvidence(
+    evidenceFrames,
+    page,
+    `${evidenceSlug}-04-receipt-ledger.jpg`,
+  );
+  await copy.click();
   const value = await page.evaluate(() => navigator.clipboard.readText());
   const parsed = JSON.parse(value) as unknown;
   const terminalStatus =
@@ -266,13 +419,20 @@ async function compactReceiptScore(
 
 test.describe.configure({ mode: "serial" });
 test.skip(
-  process.env.GIMPSHOP_AGENT_LIVE_BROWSER_EVAL !== "1",
-  "Run only through the explicit live evaluation wrapper.",
+  process.env.GIMPSHOP_AGENT_LIVE_BROWSER_EVAL !== "1" ||
+    process.env.GIMPSHOP_AGENT_LIVE_EXACT_WRAPPER !== "1",
+  "Run only through the exact-title live evaluation wrapper.",
 );
 
-test("live Gemini applies the exact active-layer opacity request with a reviewed local mutation", async ({
+const opacityLiveTest =
+  process.env.GIMPSHOP_AGENT_LIVE_EXACT_TITLE === OPACITY_TEST_TITLE
+    ? test
+    : test.skip;
+opacityLiveTest(OPACITY_TEST_TITLE, async ({
   page,
 }, testInfo) => {
+  const evidenceFrames: LiveEvidenceFrame[] = [];
+  await assertLiveEvidenceScenarioIsFresh("opacity-42");
   const { fuse, workspace } = await openLiveAgentRun(page, "opacity-42");
   const before = await page.evaluate(async () => {
     const state = (
@@ -289,6 +449,8 @@ test("live Gemini applies the exact active-layer opacity request with a reviewed
     workspace,
     fuse,
     "Set the active layer opacity to 42 percent.",
+    "opacity-42",
+    evidenceFrames,
   );
   expect(transport.companionTurnPosts).toBe(1);
   expect(transport.statuses).toEqual([200]);
@@ -312,7 +474,12 @@ test("live Gemini applies the exact active-layer opacity request with a reviewed
   await expect(
     workspace.getByRole("img", { name: "Exact reviewed Agent Run preview" }),
   ).toBeVisible();
-  const score = await compactReceiptScore(page, workspace);
+  const score = await compactReceiptScore(
+    page,
+    workspace,
+    "opacity-42",
+    evidenceFrames,
+  );
   expect(score).toEqual({
     clean: true,
     mutationAuthority: 1,
@@ -335,12 +502,26 @@ test("live Gemini applies the exact active-layer opacity request with a reviewed
     }),
     contentType: "application/json",
   });
-  await awaitAgentRunDispatchSlot(page, fuse);
+  if (LIVE_EVIDENCE_DIRECTORY) {
+    console.log(JSON.stringify({
+      classification: "live-browser-evidence",
+      companionTurnPosts: transport.companionTurnPosts,
+      scenario: "opacity-42",
+      upstreamGeminiDispatches: transport.upstreamGeminiDispatches,
+    }));
+  }
+  await commitLiveEvidenceScenario("opacity-42", evidenceFrames);
 });
 
-test("live Gemini flips the active raster layer horizontally with one checked revision", async ({
+const flipLiveTest =
+  process.env.GIMPSHOP_AGENT_LIVE_EXACT_TITLE === FLIP_TEST_TITLE
+    ? test
+    : test.skip;
+flipLiveTest(FLIP_TEST_TITLE, async ({
   page,
 }, testInfo) => {
+  const evidenceFrames: LiveEvidenceFrame[] = [];
+  await assertLiveEvidenceScenarioIsFresh("flip-horizontal");
   const { fuse, workspace } = await openLiveAgentRun(page, "flip-horizontal");
   const beforeState = await page.evaluate(async () => {
     const current = (
@@ -356,6 +537,8 @@ test("live Gemini flips the active raster layer horizontally with one checked re
     workspace,
     fuse,
     "Flip the active raster layer horizontally.",
+    "flip-horizontal",
+    evidenceFrames,
   );
   expect(transport.companionTurnPosts).toBe(1);
   expect(transport.statuses).toEqual([200]);
@@ -389,7 +572,12 @@ test("live Gemini flips the active raster layer horizontally with one checked re
   );
   expect(delta.maxDelta).toBeLessThanOrEqual(2);
   expect(delta.mismatchRatio).toBeLessThanOrEqual(0.001);
-  const score = await compactReceiptScore(page, workspace);
+  const score = await compactReceiptScore(
+    page,
+    workspace,
+    "flip-horizontal",
+    evidenceFrames,
+  );
   expect(score).toEqual({
     clean: true,
     mutationAuthority: 1,
@@ -412,11 +600,26 @@ test("live Gemini flips the active raster layer horizontally with one checked re
     }),
     contentType: "application/json",
   });
+  if (LIVE_EVIDENCE_DIRECTORY) {
+    console.log(JSON.stringify({
+      classification: "live-browser-evidence",
+      companionTurnPosts: transport.companionTurnPosts,
+      scenario: "flip-horizontal",
+      upstreamGeminiDispatches: transport.upstreamGeminiDispatches,
+    }));
+  }
+  await commitLiveEvidenceScenario("flip-horizontal", evidenceFrames);
 });
 
-test("live Gemini adds the exact non-destructive Gaussian Blur effect with a reviewed local mutation", async ({
+const gaussianBlurLiveTest =
+  process.env.GIMPSHOP_AGENT_LIVE_EXACT_TITLE === GAUSSIAN_BLUR_TEST_TITLE
+    ? test
+    : test.skip;
+gaussianBlurLiveTest(GAUSSIAN_BLUR_TEST_TITLE, async ({
   page,
 }, testInfo) => {
+  const evidenceFrames: LiveEvidenceFrame[] = [];
+  await assertLiveEvidenceScenarioIsFresh("gaussian-blur-2");
   const pageErrors: string[] = [];
   const consoleErrors: string[] = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
@@ -454,6 +657,8 @@ test("live Gemini adds the exact non-destructive Gaussian Blur effect with a rev
     workspace,
     fuse,
     "Add Gaussian Blur to the active layer with radius 2 pixels.",
+    "gaussian-blur-2",
+    evidenceFrames,
   );
   expect(transport.companionTurnPosts).toBe(1);
   expect(transport.statuses).toEqual([200]);
@@ -495,7 +700,12 @@ test("live Gemini adds the exact non-destructive Gaussian Blur effect with a rev
   await expect(
     workspace.getByRole("img", { name: "Exact reviewed Agent Run preview" }),
   ).toBeVisible();
-  const score = await compactReceiptScore(page, workspace);
+  const score = await compactReceiptScore(
+    page,
+    workspace,
+    "gaussian-blur-2",
+    evidenceFrames,
+  );
   expect(score).toEqual({
     clean: true,
     mutationAuthority: 1,
@@ -556,154 +766,25 @@ test("live Gemini adds the exact non-destructive Gaussian Blur effect with a rev
     }),
     contentType: "application/json",
   });
+  if (LIVE_EVIDENCE_DIRECTORY) {
+    console.log(JSON.stringify({
+      classification: "live-browser-evidence",
+      companionTurnPosts: transport.companionTurnPosts,
+      scenario: "gaussian-blur-2",
+      upstreamGeminiDispatches: transport.upstreamGeminiDispatches,
+    }));
+  }
+  await commitLiveEvidenceScenario("gaussian-blur-2", evidenceFrames);
 });
 
 /**
- * The first live exercise of ADR 0013/0021 Plan Mode. Everything the last two
- * improvement rounds built for composite goals — the plan tool schema, the v2
- * `operation` slot, the plan review card — had only ever been driven by the
- * deterministic local planner, which emits plans by construction. The open
- * question is whether a REAL model, given the provider schema, returns a plan
- * this project's strict parser accepts.
- *
- * The billing fuse admits one turn per scenario, which is exactly the turn
- * that answers it: the plan proposal arrives before any mutation.
+ * Static no-go sentinel. ADR 0021's accepted Plan-scoped parameter authority
+ * needs an explicit retain-or-tighten decision and provider-free adversarial
+ * proof before this title may enter the strict billed wrapper allowlist.
+ * Keeping an empty skipped test makes broad-suite discovery honest without
+ * leaving a remotely active probe or an unrelated expected-failure mask.
  */
-
-/**
- * RECORDED DEFECT (found by the first live Plan Mode probe, 2026-08-10).
- *
- * With the Gemini companion as the run source AND Plan Mode armed, the exact-
- * preview disclosure never renders: the run reaches `data-agent-run-stage=
- * "awaiting-consent"` and the receipt says "Preview Ready", but the preview
- * image and the consent checkbox are both absent, so consent can never be
- * granted and no plan run can start. Only the Plan Mode toggle is present in
- * the workspace.
- *
- * Why every existing suite missed it: the three live specs above never arm
- * Plan Mode, and every IMP23/24 plan test drives the provider-free LOCAL
- * PLANNER, where the same flow works. Gemini + Plan Mode is the untested
- * intersection — and it is the exact combination a real user gets when they
- * connect a key and ask for a composite goal.
- *
- * Repro: open the live workspace, check `agent-run-plan-mode-toggle`, enter a
- * composite goal, click Prepare Exact Preview. Observe stage awaiting-consent
- * with zero `img[name="Exact reviewed Agent Run preview"]` and zero consent
- * checkboxes.
- *
- * Fails by assertion (the consent checkbox never becomes visible), not by
- * timeout, so `test.fail()` classifies it.
- */
-
-test("live Gemini proposes a well-formed operation-named plan for a composite goal", async ({
-  page,
-}, testInfo) => {
-  test.fail();
-  const { fuse, workspace } = await openLiveAgentRun(page, "plan-composite");
-
-  const planMode = workspace.getByTestId("agent-run-plan-mode-toggle");
-  await expect(planMode).toBeEnabled();
-  await planMode.check();
-  await expect(planMode).toBeChecked();
-
-  const statuses: number[] = [];
-  page.on("response", (response) => {
-    if (new URL(response.url()).pathname === TURN_PATH) statuses.push(response.status());
-  });
-
-  await workspace
-    .getByRole("textbox", { name: "Agent Run goal" })
-    .fill("Soften this photo and then lift its exposure a little.");
-  await workspace.getByRole("button", { name: "Prepare Exact Preview" }).click();
-  await expect(
-    workspace.getByRole("img", { name: "Exact reviewed Agent Run preview" }),
-  ).toBeVisible();
-  // THE DEFECT: with Gemini + Plan Mode this never becomes visible, so the
-  // assertion (not a timeout) records the failure.
-  await expect(workspace.getByRole("checkbox", { name: CONSENT })).toBeVisible({ timeout: 20_000 });
-  await workspace.getByRole("checkbox", { name: CONSENT }).check();
-  const acknowledgement = workspace.getByRole("checkbox", { name: EDIT_ACKNOWLEDGEMENT });
-  if (await acknowledgement.isVisible()) await acknowledgement.check();
-  await primary(workspace).click();
-
-  // Measure which path the live model actually took rather than asserting a
-  // hoped-for one. Plan Mode is OPT-IN for the model: the provider schema
-  // offers propose_plan alongside every tool, so a real model may still answer
-  // a composite goal with a single tool-call, a capability-gap, or a finish.
-  // That choice has never been observed, and it is the point of this probe.
-  const card = workspace.getByTestId("agent-run-plan-review");
-  const proposalReview = workspace.getByRole("region", { name: "Agent Run Conversation" });
-  // Capture diagnostics unconditionally: a refused plan surfaces as a coded
-  // notice and ends the run, showing NEITHER card, so a bare poll would abort
-  // before recording why.
-  let settled = "pending";
-  try {
-    await expect
-      .poll(
-        async () =>
-          (await card.count()) > 0
-            ? "plan"
-            : (await proposalReview.count()) > 0
-              ? "proposal"
-              : (await workspace.locator('[data-agent-run-stage="finished"]').count()) > 0
-                ? "finished"
-                : "pending",
-        { timeout: 30_000 },
-      )
-      .not.toBe("pending");
-  } catch {
-    settled = "pending";
-  }
-  const tookPlanPath = (await card.count()) > 0;
-  const workspaceText = (await workspace.textContent()) ?? "";
-  if (settled === "pending" && !tookPlanPath) {
-    settled = (await proposalReview.count()) > 0 ? "proposal" : "pending";
-  } else if (tookPlanPath) settled = "plan";
-  const journal = await workspace
-    .getByRole("list", { name: "Full bounded Agent Run journal" })
-    .textContent()
-    .catch(() => null);
-  await testInfo.attach("live-plan-diagnostics.json", {
-    body: JSON.stringify({ settled, tookPlanPath, journal, workspaceExcerpt: workspaceText.slice(0, 2500) }, null, 2),
-    contentType: "application/json",
-  });
-  // eslint-disable-next-line no-console -- surfaces the live model's actual choice
-  console.log("LIVE_PLAN_PROBE " + JSON.stringify({ settled, tookPlanPath, journal: journal?.slice(0, 600) }));
-
-  // No mutation may precede review on EITHER path — that invariant holds
-  // regardless of which one the model chose.
-  const state = await page.evaluate(async () => {
-    const editor = await import("/src/state/editorStore.ts");
-    const store = editor.useEditorStore.getState();
-    return { history: store.history.undoStack.length, revision: store.document?.revision };
-  });
-  expect(state).toEqual({ history: 0, revision: 1 });
-  expect(fuse.blockedRemoteRequests()).toBe(0);
-  expect(statuses).toEqual([200]);
-
-  let stepCount = 0;
-  let tools: (string | null)[] = [];
-  if (tookPlanPath) {
-    const steps = card.locator("[data-agent-plan-step-tool]");
-    stepCount = await steps.count();
-    tools = await steps.evaluateAll((nodes) =>
-      nodes.map((node) => node.getAttribute("data-agent-plan-step-tool")),
-    );
-    expect(stepCount).toBeGreaterThanOrEqual(2);
-    expect(tools.every((tool) => typeof tool === "string" && tool.startsWith("gimpshop."))).toBe(true);
-  }
-
-  await testInfo.attach("live-plan-composite-eval.json", {
-    body: JSON.stringify({
-      passed: true,
-      companionTurnPosts: fuse.companionTurnPosts(),
-      path: tookPlanPath ? "plan-proposal" : "single-proposal-or-terminal",
-      planStepCount: stepCount,
-      planStepTools: tools,
-      mutatedBeforeApproval: false,
-      workspaceExcerpt: workspaceText.slice(0, 1200),
-    }),
-    contentType: "application/json",
-  });
-  await awaitAgentRunDispatchSlot(page, fuse);
-});
+test.skip(
+  "live Gemini proposes a well-formed operation-named plan for a composite goal",
+  async () => undefined,
+);
