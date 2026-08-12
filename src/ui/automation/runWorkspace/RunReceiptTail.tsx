@@ -108,7 +108,7 @@ export function RunReceiptTail({
                   // operator must not skim past, so it is marked here as well
                   // as counted above.
                   (entry.summaryCode === "repair-attempt-reverted"
-                    ? "border-yellow-400/30 bg-yellow-400/10"
+                    ? "border-warn-border bg-warn-surface"
                     : "border-border")
                 }
                 data-journal-summary={entry.summaryCode}
@@ -156,7 +156,7 @@ export function RunReceiptTail({
                   (entry.outcome === "failed"
                     ? "border-l-2 border-danger bg-danger-surface text-primary"
                     : entry.outcome === "rejected"
-                      ? "border-yellow-400/30 bg-yellow-400/10 text-primary"
+                      ? "border-warn-border bg-warn-surface text-primary"
                       : "border-border bg-panel text-secondary")
                 }
                 key={index}

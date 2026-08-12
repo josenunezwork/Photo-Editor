@@ -21,7 +21,7 @@ export function ProjectRejectRemovalResultDialog({ onOpenChange, open, result }:
       showCloseButton
       title={hasFailures ? 'Reject Removal Needs Attention' : 'Rejects Removed'}
     >
-      <div className={hasFailures ? 'rounded border border-danger bg-danger-surface p-3' : 'rounded border border-green-400/30 bg-green-400/10 p-3'}>
+      <div className={hasFailures ? 'rounded border border-danger bg-danger-surface p-3' : 'rounded border border-success-border bg-success-surface p-3'}>
         <p className="text-[12px] leading-5 text-secondary" role="status">{rejectRemovalSummary(result)}</p>
         {hasFailures ? <p className="mt-2 text-[11px] leading-4 text-secondary">The remaining rejected documents stayed in this project. Select Remove rejects again to retry only those documents.</p> : null}
       </div>

@@ -91,13 +91,13 @@ function categoryClass(
   >["category"],
 ): string {
   if (category === "attention")
-    return "border-yellow-400/35 bg-yellow-400/10 text-primary";
+    return "border-warn-border bg-warn-surface text-primary";
   if (category === "terminal")
     return "border-border bg-panel-raised text-secondary";
   if (category === "running")
-    return "border-accent bg-accent-surface text-blue-100";
+    return "border-accent bg-accent-surface text-primary";
   if (category === "paused")
-    return "border-yellow-400/35 bg-yellow-400/10 text-primary";
+    return "border-warn-border bg-warn-surface text-primary";
   return "border-border bg-panel-raised text-secondary";
 }
 
@@ -145,7 +145,7 @@ export function AutomationCurrentRun({ jobId }: AutomationCurrentRunProps) {
       <div className="grid gap-5">
         <BatchTreatmentJourney current="run" />
         <section
-          className="rounded border border-yellow-400/35 bg-yellow-400/10 p-4"
+          className="rounded border border-warn-border bg-warn-surface p-4"
           aria-labelledby="automation-current-run-title"
         >
           <h2
@@ -171,7 +171,7 @@ export function AutomationCurrentRun({ jobId }: AutomationCurrentRunProps) {
       <div className="grid gap-5">
         <BatchTreatmentJourney current="run" />
         <section
-          className="rounded border border-yellow-400/35 bg-yellow-400/10 p-4"
+          className="rounded border border-warn-border bg-warn-surface p-4"
           aria-labelledby="automation-current-run-title"
         >
           <h2

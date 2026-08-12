@@ -2468,7 +2468,7 @@ export function FullProjectRequestWorkspace({
                 <span className="rounded border border-border bg-panel px-2 py-0.5 text-[10px] text-secondary">
                   Review Only
                 </span>
-                <span className="rounded border border-yellow-500/40 bg-yellow-500/10 px-2 py-0.5 text-[10px] text-primary">
+                <span className="rounded border border-warn-border bg-warn-surface px-2 py-0.5 text-[10px] text-primary">
                   Unverified Proposal
                 </span>
               </div>
@@ -2869,7 +2869,7 @@ export function FullProjectRequestWorkspace({
                   {projectAnalysisPreview.bundle.details.length ? (
                     <section
                       aria-label="Reviewed detail previews"
-                      className="rounded border border-yellow-400/40 bg-yellow-400/10 p-3 text-[11px]"
+                      className="rounded border border-warn-border bg-warn-surface p-3 text-[11px]"
                     >
                       <p className="font-medium">Detail Review Required</p>
                       <p className="mt-1">
@@ -3179,7 +3179,7 @@ export function FullProjectRequestWorkspace({
                   Optional local outcome memory is not included in adaptive Project Analysis requests. Its local-only records remain private.
                 </p>
               )}
-              <label className="flex items-start gap-2 rounded border border-yellow-400/40 bg-yellow-400/10 p-3 text-[12px] leading-5">
+              <label className="flex items-start gap-2 rounded border border-warn-border bg-warn-surface p-3 text-[12px] leading-5">
                 <input
                   aria-describedby={fullProjectRequestConsentDescribedBy(
                     !goalSafety.safe,
@@ -3417,7 +3417,7 @@ export function FullProjectRequestWorkspace({
                 <span className="rounded border border-border bg-panel px-2 py-1 text-[10px] text-secondary">
                   Review Only
                 </span>
-                <span className="rounded border border-yellow-500/40 bg-yellow-500/10 px-2 py-1 text-[10px] text-primary">
+                <span className="rounded border border-warn-border bg-warn-surface px-2 py-1 text-[10px] text-primary">
                   Unverified
                 </span>
               </div>
@@ -3977,7 +3977,7 @@ export function FullProjectRequestWorkspace({
               <span className="rounded border border-border bg-panel px-2 py-1 text-[10px] text-secondary">
                 Local Only
               </span>
-              <span className="rounded border border-yellow-500/40 bg-yellow-500/10 px-2 py-1 text-[10px] text-primary">
+              <span className="rounded border border-warn-border bg-warn-surface px-2 py-1 text-[10px] text-primary">
                 Unverified
               </span>
             </div>

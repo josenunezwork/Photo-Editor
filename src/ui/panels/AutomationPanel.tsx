@@ -2152,7 +2152,7 @@ export function AutomationPanel() {
         </button>
       </div>
 
-      {!automationExecution.available ? <p className="rounded border border-yellow-400/30 bg-yellow-400/10 p-2 text-[11px] leading-4 text-primary" id="automation-execution-unavailable">{AUTOMATION_EXECUTION_UNAVAILABLE_MESSAGE}</p> : null}
+      {!automationExecution.available ? <p className="rounded border border-warn-border bg-warn-surface p-2 text-[11px] leading-4 text-primary" id="automation-execution-unavailable">{AUTOMATION_EXECUTION_UNAVAILABLE_MESSAGE}</p> : null}
 
       {latestReport ? <AutomationLatestReport onCopy={copyLatestReport} onDownload={downloadLatestReport} report={latestReport} /> : null}
 

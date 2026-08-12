@@ -117,7 +117,7 @@ const MAX_RECENT_GOAL_CHARS = 80;
  * `hover` they measure 4.09/3.67/3.35 and 4.00/3.59/3.28), so every verdict
  * here keeps its prose on a text token — including the two attention rows,
  * which used to be the exception. They were literal palette classes, so they
- * did render, but at one fixed value across both themes: `text-yellow-100`
+ * did render, but at one fixed value across both themes: `text-primary`
  * measures 1.03:1 on the light panel. IMP31 moved them onto the `--warn`
  * family, whose light and dark values are each measured against their own
  * surfaces (see the table in `src/theme/tokens.css`).

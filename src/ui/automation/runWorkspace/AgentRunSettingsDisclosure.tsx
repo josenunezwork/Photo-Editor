@@ -245,7 +245,7 @@ export function AgentRunSettingsDisclosure({
               </button>
               {operationPolicyDegradedCode ? (
                 <p
-                  className="mt-2 rounded border border-yellow-400/35 border-l-4 border-l-yellow-400/70 bg-yellow-400/10 px-2 py-2 text-[12px] leading-4 text-primary"
+                  className="mt-2 rounded border border-warn-border border-l-4 border-l-warn bg-warn-surface px-2 py-2 text-[12px] leading-4 text-primary"
                   data-testid="agent-run-settings-policy-degraded"
                   role="alert"
                 >
