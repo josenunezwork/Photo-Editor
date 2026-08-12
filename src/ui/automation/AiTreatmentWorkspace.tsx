@@ -470,7 +470,7 @@ function AiTreatmentPlanningReceiptCard({
     >
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="font-medium text-primary">Planning Receipt</h3>
-        <span className="rounded border border-yellow-400/40 bg-yellow-400/10 px-2 py-0.5 text-[11px] text-primary">
+        <span className="rounded border border-warn-border bg-warn-surface px-2 py-0.5 text-[11px] text-primary">
           Unverified Reported Planner
         </span>
         <span className="rounded border border-border px-2 py-0.5 text-[11px] text-secondary">
@@ -3465,7 +3465,7 @@ export function AiTreatmentWorkspace({
             {aiTreatmentIsReviseRequestNotice(consentNotice) ? (
               <>
                 <p
-                  className="mt-2 rounded border border-yellow-400/40 bg-yellow-400/10 p-3 text-[12px] font-normal text-primary"
+                  className="mt-2 rounded border border-warn-border bg-warn-surface p-3 text-[12px] font-normal text-primary"
                   id="ai-treatment-revise-request-status"
                   role="status"
                 >
@@ -3712,7 +3712,7 @@ export function AiTreatmentWorkspace({
             </div>
             {rolloutTargetIds.length === 0 ? (
               <p
-                className="mt-3 rounded border border-yellow-400/40 bg-yellow-400/10 p-3 text-[11px] leading-4 text-primary"
+                className="mt-3 rounded border border-warn-border bg-warn-surface p-3 text-[11px] leading-4 text-primary"
                 role="alert"
               >
                 No photos remain to process. Uploading an Original or Desired
@@ -3847,7 +3847,7 @@ export function AiTreatmentWorkspace({
             </div>
             {rolloutTargetIds.length > 0 &&
             !selectedSavedPlanningPreviewAvailable ? (
-              <div className="mt-3 rounded border border-yellow-400/40 bg-yellow-400/10 p-3 text-[11px] leading-4 text-primary">
+              <div className="mt-3 rounded border border-warn-border bg-warn-surface p-3 text-[11px] leading-4 text-primary">
                 <p>
                   Open the photo in this project and re-add it so a saved local
                   preview exists before planning.
@@ -3943,7 +3943,7 @@ export function AiTreatmentWorkspace({
           ) : null}
           {isDevelopment && !selectedPlanningProfileAvailable ? (
             <p
-              className="rounded border border-yellow-400/40 bg-yellow-400/10 p-3 text-[12px] text-primary"
+              className="rounded border border-warn-border bg-warn-surface p-3 text-[12px] text-primary"
               role="status"
             >
               The selected{" "}
@@ -4175,7 +4175,7 @@ export function AiTreatmentWorkspace({
           >
             {AI_TREATMENT_REMOTE_DATA_DISCLOSURE}
           </p>
-          <label className="flex items-start gap-2 rounded border border-yellow-400/40 bg-yellow-400/10 p-3 text-[12px] leading-5 text-primary">
+          <label className="flex items-start gap-2 rounded border border-warn-border bg-warn-surface p-3 text-[12px] leading-5 text-primary">
             <input
               aria-describedby={aiTreatmentConsentDescribedBy(!goalSafety.safe)}
               checked={consent}
@@ -4207,7 +4207,7 @@ export function AiTreatmentWorkspace({
           </p>
           {consentNotice && !aiTreatmentIsReviseRequestNotice(consentNotice) ? (
             <p
-              className="rounded border border-yellow-400/40 bg-yellow-400/10 p-3 text-[12px] text-primary"
+              className="rounded border border-warn-border bg-warn-surface p-3 text-[12px] text-primary"
               role="status"
             >
               {consentNotice}
@@ -4283,7 +4283,7 @@ export function AiTreatmentWorkspace({
           {capabilityGap ? (
             <section
               aria-labelledby="ai-treatment-capability-gap-title"
-              className="rounded border border-yellow-400/40 bg-yellow-400/10 p-4 text-[12px] leading-5 text-primary"
+              className="rounded border border-warn-border bg-warn-surface p-4 text-[12px] leading-5 text-primary"
               ref={capabilityGapRef}
               role="alert"
               tabIndex={-1}
@@ -4339,7 +4339,7 @@ export function AiTreatmentWorkspace({
           {!executionReady && executionReason ? (
             <section
               aria-labelledby="ai-treatment-local-canary-unavailable-title"
-              className="rounded border border-yellow-400/30 bg-yellow-400/10 p-3 text-[12px] leading-5 text-primary"
+              className="rounded border border-warn-border bg-warn-surface p-3 text-[12px] leading-5 text-primary"
               role="status"
             >
               <h3
@@ -4557,7 +4557,7 @@ export function AiTreatmentWorkspace({
             </p>
             {canaryUnavailableCopy ? (
               <p
-                className="rounded border border-yellow-400/40 bg-yellow-400/10 p-3 text-[12px] leading-5 text-primary"
+                className="rounded border border-warn-border bg-warn-surface p-3 text-[12px] leading-5 text-primary"
                 id="ai-treatment-canary-unavailable"
                 role="status"
               >
@@ -4756,7 +4756,7 @@ export function AiTreatmentWorkspace({
                 Canary Before · {canary.document.title}
               </figcaption>
             </figure>
-            <figure className="rounded border border-green-400/30 bg-input p-2">
+            <figure className="rounded border border-success-border bg-input p-2">
               <img
                 alt={"Disposable canary result: " + canary.document.title}
                 className="aspect-video w-full rounded object-contain"

@@ -235,7 +235,7 @@ function sourceBadgeClass(
   // `sourceLabel` renders a different word per status, so the badge never
   // depends on hue. Colour rides the frame and the wash; the word stays on a
   // text token. The literal palette classes this replaced were one fixed hue
-  // across both themes — `text-yellow-200` measured 1.05:1 on the light panel.
+  // across both themes — `text-primary` measured 1.05:1 on the light panel.
   if (status === "skipped") return "border-danger bg-panel text-primary";
   if (status === "verification-needed")
     return "border-warn-border bg-warn-surface text-primary";
@@ -1241,7 +1241,7 @@ export function ProjectAutomationWorkspace({
               className={
                 execution.available
                   ? "sr-only"
-                  : "mt-3 rounded border border-yellow-400/30 bg-yellow-400/10 p-3 text-[12px] leading-5 text-primary"
+                  : "mt-3 rounded border border-warn-border bg-warn-surface p-3 text-[12px] leading-5 text-primary"
               }
               id="project-automation-disabled-reason"
             >

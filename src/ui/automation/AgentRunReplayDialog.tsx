@@ -54,7 +54,7 @@ export interface AgentRunReplayDialogProps {
 const OUTCOME_BADGE_CLASSES: Readonly<Record<AgentRunReplayOutcomeV1, string>> =
   Object.freeze({
     ok: "border-border bg-panel text-secondary",
-    rejected: "border-yellow-400/30 bg-yellow-400/10 text-primary",
+    rejected: "border-warn-border bg-warn-surface text-primary",
     failed: "border-danger bg-danger-surface text-primary",
     skipped: "border-border bg-input text-muted",
   });

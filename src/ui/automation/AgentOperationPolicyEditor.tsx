@@ -272,7 +272,7 @@ export function AgentOperationPolicyEditor({
       <div className="space-y-3" data-testid="agent-operation-policy-editor">
         {resolution.status === "unreadable" ? (
           <p
-            className="rounded border border-yellow-400/35 bg-yellow-400/10 px-2 py-2 text-[12px] leading-4 text-primary"
+            className="rounded border border-warn-border bg-warn-surface px-2 py-2 text-[12px] leading-4 text-primary"
             data-testid="agent-operation-policy-degraded"
             role="alert"
           >
@@ -283,7 +283,7 @@ export function AgentOperationPolicyEditor({
         ) : null}
         {notice ? (
           <p
-            className="rounded border border-yellow-400/35 bg-yellow-400/10 px-2 py-2 text-[12px] leading-4 text-primary"
+            className="rounded border border-warn-border bg-warn-surface px-2 py-2 text-[12px] leading-4 text-primary"
             role="alert"
           >
             {notice}
@@ -431,7 +431,7 @@ export function AgentOperationPolicyEditor({
           {pendingImport ? (
             <div
               aria-labelledby="agent-operation-policy-import-confirm"
-              className="mt-2 rounded border border-yellow-400/35 bg-yellow-400/10 p-2"
+              className="mt-2 rounded border border-warn-border bg-warn-surface p-2"
               data-testid="agent-operation-policy-import-confirm"
               role="group"
             >

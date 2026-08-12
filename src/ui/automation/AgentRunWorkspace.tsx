@@ -6638,7 +6638,7 @@ export function AgentRunWorkspace({
               <>
                 {localAiCompanionEnabled && companionState !== "ready" ? (
                   <div
-                    className="mt-0 flex min-h-11 min-w-0 items-center justify-between gap-2 rounded border border-yellow-400/30 bg-yellow-400/10 pl-2 text-[11px] text-primary"
+                    className="mt-0 flex min-h-11 min-w-0 items-center justify-between gap-2 rounded border border-warn-border bg-warn-surface pl-2 text-[11px] text-primary"
                     id="agent-run-connection-status"
                     role="status"
                   >

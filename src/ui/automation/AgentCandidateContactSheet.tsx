@@ -75,7 +75,7 @@ export function AgentCandidateContactSheet({ session, onApplied, onDiscard }: Ag
   return <section aria-labelledby={`${groupId}-title`} className="rounded border border-border bg-panel p-3">
     <h3 className="text-[13px] font-medium text-primary" id={`${groupId}-title`}>Compare Local Opacity Candidates</h3>
     <p className="mt-1 text-[11px] leading-4 text-muted">Each thumbnail was rendered locally in a disposable branch. Nothing changes until you select one and apply it.</p>
-    {session.advisoryRanking ? <p className="mt-2 rounded border border-yellow-400/35 bg-yellow-400/10 px-2 py-1 text-[11px] text-primary">Suggested order is advisory only. It cannot select or apply a candidate.</p> : null}
+    {session.advisoryRanking ? <p className="mt-2 rounded border border-warn-border bg-warn-surface px-2 py-1 text-[11px] text-primary">Suggested order is advisory only. It cannot select or apply a candidate.</p> : null}
     <div aria-label="Opacity candidates" className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3" role="radiogroup">
       {session.contactSheet.previews.map((preview, index) => {
         const checked = selectedIndex === index;

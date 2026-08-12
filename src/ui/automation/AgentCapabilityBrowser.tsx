@@ -203,7 +203,7 @@ export function agentCapabilityPresentation(
           : "One Edit + Review",
       authorityClassName:
         item.authority === "checked-local"
-          ? "border-yellow-400/35 bg-yellow-400/10 text-primary"
+          ? "border-warn-border bg-warn-surface text-primary"
           : "border-border bg-panel text-secondary",
       icon: CheckCircle2,
     };
@@ -212,7 +212,7 @@ export function agentCapabilityPresentation(
     return {
       availabilityBadge: "Local Review Required",
       availabilityClassName:
-        "border-yellow-400/35 bg-yellow-400/10 text-primary",
+        "border-warn-border bg-warn-surface text-primary",
       authorityBadge:
         item.authority === "human-gesture-required"
           ? "Human Gesture Required"
@@ -374,7 +374,7 @@ export function agentOperationPolicyBadgeV1(
 ): Readonly<{ label: string; className: string }> | null {
   if (state === "block") {
     return Object.freeze({
-      className: "border-yellow-400/35 bg-yellow-400/10 text-primary",
+      className: "border-warn-border bg-warn-surface text-primary",
       label: "Blocked by Your Policy",
     });
   }
@@ -465,7 +465,7 @@ function CapabilityCard({
             <Badge
               className={
                 unavailableReason
-                  ? "border-yellow-400/35 bg-yellow-400/10 text-primary"
+                  ? "border-warn-border bg-warn-surface text-primary"
                   : presentation.availabilityClassName
               }
             >
@@ -490,7 +490,7 @@ function CapabilityCard({
           </p>
           {unavailableReason ? (
             <p
-              className="mt-2 rounded border border-yellow-400/35 bg-yellow-400/10 px-2 py-1 text-[12px] leading-4 text-yellow-100"
+              className="mt-2 rounded border border-warn-border bg-warn-surface px-2 py-1 text-[12px] leading-4 text-primary"
               id={unavailableId}
             >
               {unavailableReason}
@@ -591,7 +591,7 @@ function StarterCard({
           </p>
           {unavailableReason || item.notYetReason ? (
             <p
-              className="mt-2 rounded border border-yellow-400/35 bg-yellow-400/10 px-2 py-1 text-[12px] leading-4 text-yellow-100"
+              className="mt-2 rounded border border-warn-border bg-warn-surface px-2 py-1 text-[12px] leading-4 text-primary"
               id={reasonId}
             >
               {unavailableReason ?? item.notYetReason}

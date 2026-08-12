@@ -639,7 +639,7 @@ export function AgentTrustDial({
         </p>
       )}
 
-      <p className="mt-3 rounded border border-yellow-400/35 border-l-4 border-l-yellow-400/70 bg-yellow-400/10 px-2 py-2 text-[12px] leading-4 text-primary">
+      <p className="mt-3 rounded border border-warn-border border-l-4 border-l-warn bg-warn-surface px-2 py-2 text-[12px] leading-4 text-primary">
         Changing policy revokes any exact preview, consent, and unconsumed
         output, mask, or candidate grant. A fresh reviewed path is still
         required before execution.
