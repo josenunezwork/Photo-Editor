@@ -29,7 +29,8 @@ export const AGENT_OPERATION_POLICY_DOCUMENT_VERSION = 'agent-operation-policy-d
 
 /**
  * Hard ceiling applied to an import BEFORE `JSON.parse`. The largest legal
- * document is 21 short ids plus 21 short enum values plus a checksum — well
+ * document is one short id plus one short enum value per operation class
+ * (22 of them, per AGENT_OPERATION_CLASS_IDS_V1) plus a checksum — well
  * under 2 KiB — so this cap is generous and still refuses a paste that could
  * cost anything to parse.
  */
@@ -153,7 +154,7 @@ function freezePolicy(classes: Record<string, AgentOperationPolicyStateV1>): Age
   });
 }
 
-/** All 21 classes at `allow` — i.e. no opinion anywhere; the baseline. */
+/** Every class at `allow` — i.e. no opinion anywhere; the baseline. */
 export function createDefaultAgentOperationPolicyV1(): AgentOperationPolicyV1 {
   const classes: Record<string, AgentOperationPolicyStateV1> = {};
   for (const id of AGENT_OPERATION_CLASS_IDS_V1) classes[id] = 'allow';
