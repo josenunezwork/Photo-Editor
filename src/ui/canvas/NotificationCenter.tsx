@@ -161,7 +161,7 @@ export function NotificationCenter({ active, history, onClearHistory, onDismiss 
               aria-expanded={open}
               aria-haspopup="true"
               aria-label={'Recent notifications, ' + history.length.toString() + ' total' + (errorCount > 0 ? ', ' + errorCount.toString() + ' errors' : '')}
-              className="focus-ring relative grid h-8 w-8 place-items-center rounded-full border border-border bg-panel/95 text-secondary shadow-xl shadow-black/30 backdrop-blur-sm transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+              className="focus-ring relative grid h-8 w-8 place-items-center rounded-full border border-border bg-panel text-secondary shadow-xl shadow-black/30 backdrop-blur-sm transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
               onClick={() => setOpen((current) => !current)}
               ref={triggerRef}
               type="button"
@@ -180,16 +180,16 @@ function NotificationToast({ notification, onDismiss }: { notification: EditorNo
   return (
     <div
       className={notification.tone === 'error'
-        ? 'pointer-events-auto flex items-start gap-2 rounded border border-danger bg-danger/20 px-3 py-2 text-[12px] font-medium text-primary shadow-xl shadow-black/30 backdrop-blur-sm'
+        ? 'pointer-events-auto flex items-start gap-2 rounded border border-danger bg-danger-surface-strong px-3 py-2 text-[12px] font-medium text-primary shadow-xl shadow-black/30 backdrop-blur-sm'
         : notification.tone === 'success'
-          ? 'pointer-events-auto flex items-start gap-2 rounded border border-accent-muted bg-accent-muted/70 px-3 py-2 text-[12px] text-primary shadow-xl shadow-black/30 backdrop-blur-sm'
-          : 'pointer-events-auto flex items-start gap-2 rounded border border-border bg-panel/95 px-3 py-2 text-[12px] text-primary shadow-xl shadow-black/30 backdrop-blur-sm'}
+          ? 'pointer-events-auto flex items-start gap-2 rounded border border-accent-muted bg-accent-muted px-3 py-2 text-[12px] text-primary shadow-xl shadow-black/30 backdrop-blur-sm'
+          : 'pointer-events-auto flex items-start gap-2 rounded border border-border bg-panel px-3 py-2 text-[12px] text-primary shadow-xl shadow-black/30 backdrop-blur-sm'}
     >
       {toneIcon(notification.tone)}
       <span className="min-w-0 flex-1 break-words text-left leading-4">{notification.message}</span>
       {notification.action ? (
         <button
-          className="focus-ring h-6 shrink-0 rounded border border-current/30 bg-black/10 px-2 text-[10px] font-semibold text-primary transition-colors duration-150 ease-pro hover:bg-black/20"
+          className="focus-ring h-6 shrink-0 rounded border border-current bg-black/10 px-2 text-[10px] font-semibold text-primary transition-colors duration-150 ease-pro hover:bg-black/20"
           onClick={() => {
             onDismiss(notification.id);
             notification.action?.run();
