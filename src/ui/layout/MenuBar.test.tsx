@@ -79,12 +79,14 @@ vi.mock('@/ui/dialogs/ColorRangeDialog', () => ({ ColorRangeDialog: () => null }
 import { MenuBar } from './MenuBar';
 import { SHORTCUTS } from '@/lib/keymap';
 import { AUTOMATION_PANEL_COMMAND_EVENT } from '@/lib/panelDock';
+import { useAgentWorkspaceStore } from '@/lib/agentWorkspaceLayout';
 import { createBlankDocument, createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 
 afterEach(() => {
   canvasActionsMock.current = null;
+  useAgentWorkspaceStore.setState({ open: false });
   cleanup();
   vi.clearAllMocks();
 });
@@ -188,7 +190,7 @@ describe('layer multi-selection command compatibility', () => {
 });
 
 describe('Agent Run menu behavior', () => {
-  it('exposes the local Agent Run command with stable metadata and routes selection to focused Automation', async () => {
+  it('exposes the local Agent Run command with stable metadata and opens the dedicated workspace without touching the dock', async () => {
     useEditorStore.setState({ experienceMode: 'pro', hubOpen: false, showPanels: false });
     const received: string[] = [];
     const receive = (event: Event) => received.push((event as CustomEvent<{ command: string }>).detail.command);
@@ -200,8 +202,12 @@ describe('Agent Run menu behavior', () => {
     expect(agentRun.getAttribute('data-command-id')).toBe('editor.window.agent-run');
     await user.click(agentRun);
 
-    expect(useEditorStore.getState().showPanels).toBe(true);
-    expect(received).toContain('focus');
+    // IMP30 lane A: Agent Run has its own workspace, so opening it opens
+    // exactly that and nothing else. It used to force the panel dock visible
+    // and emit the Automation panel's focus command as a side effect.
+    expect(useAgentWorkspaceStore.getState().open).toBe(true);
+    expect(useEditorStore.getState().showPanels).toBe(false);
+    expect(received).toEqual([]);
     window.removeEventListener(AUTOMATION_PANEL_COMMAND_EVENT, receive);
   });
 
@@ -216,7 +222,7 @@ describe('Agent Run menu behavior', () => {
 });
 
 describe('Agent Run topbar shortcut', () => {
-  it('moves Essentials to Pro, reveals panels, and sends the focused Automation command', async () => {
+  it('leaves Essentials in Essentials and opens the Agent workspace instead of rewriting the experience mode', async () => {
     useEditorStore.setState({ experienceMode: 'essentials', hubOpen: false, showPanels: false });
     const commands: string[] = [];
     const receive = (event: Event) => commands.push((event as CustomEvent<{ command: string }>).detail.command);
@@ -226,13 +232,17 @@ describe('Agent Run topbar shortcut', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Open Agent Run' }));
 
-    expect(useEditorStore.getState().experienceMode).toBe('pro');
-    expect(useEditorStore.getState().showPanels).toBe(true);
-    expect(commands).toEqual(['focus']);
+    // The whole point of the IMP30 entry-point fix: an Essentials user who
+    // opens Agent Run is still an Essentials user afterwards. Their dock
+    // visibility is theirs too.
+    expect(useAgentWorkspaceStore.getState().open).toBe(true);
+    expect(useEditorStore.getState().experienceMode).toBe('essentials');
+    expect(useEditorStore.getState().showPanels).toBe(false);
+    expect(commands).toEqual([]);
     window.removeEventListener(AUTOMATION_PANEL_COMMAND_EVENT, receive);
   });
 
-  it('keeps Pro active and emits the focus command that collapses other Pro panels in the dock host', async () => {
+  it('keeps Pro active and leaves the Pro dock exactly as the person left it', async () => {
     useEditorStore.setState({ experienceMode: 'pro', hubOpen: false, showPanels: false });
     const commands: string[] = [];
     const receive = (event: Event) => commands.push((event as CustomEvent<{ command: string }>).detail.command);
@@ -242,9 +252,12 @@ describe('Agent Run topbar shortcut', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Open Agent Run' }));
 
+    // The dock's own panels are no longer collapsed on the agent's behalf:
+    // the agent does not live in the dock any more.
+    expect(useAgentWorkspaceStore.getState().open).toBe(true);
     expect(useEditorStore.getState().experienceMode).toBe('pro');
-    expect(useEditorStore.getState().showPanels).toBe(true);
-    expect(commands).toEqual(['focus']);
+    expect(useEditorStore.getState().showPanels).toBe(false);
+    expect(commands).toEqual([]);
     window.removeEventListener(AUTOMATION_PANEL_COMMAND_EVENT, receive);
   });
 

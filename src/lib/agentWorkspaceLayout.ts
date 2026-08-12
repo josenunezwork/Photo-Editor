@@ -1,0 +1,201 @@
+/*
+ * IMP30 Lane A — the Agent workspace's layout state.
+ *
+ * Agent Run used to live three levels deep inside the Pro dock's
+ * "Inspector & precision" accordion, and opening it silently rewrote the whole
+ * app to the Pro experience mode. This module is the replacement seam: the
+ * agent workspace is its own surface with its own open/closed state, its own
+ * resizable column width, and its own ledger drawer. **It is deliberately
+ * independent of `experienceMode`** — opening the agent never rewrites the
+ * Essentials/Pro switch, and closing it restores exactly the dock the person
+ * had before.
+ *
+ * The module is intentionally free of any `src/ui/automation` import. AppShell
+ * and MenuBar are on the eager boot path, so anything they can reach statically
+ * lands in the boot chunk; the agent graph must stay behind the `agent-lazy/`
+ * boundary (ADR 0024, and the boot-set shape guard in
+ * scripts/check-bundle-budget.ts). Only the *shell* components under
+ * `src/ui/automation/runWorkspace/` are lazy-imported, never this state.
+ */
+import { create } from 'zustand';
+
+/**
+ * Column sizing. The old dock gave Agent Run ~330 px; the foundation contract
+ * (.codex/imp30-agent-ux-foundation.md) fixes the new column at a 380 px floor,
+ * a 460 px default, and a 640 px ceiling.
+ */
+export const AGENT_WORKSPACE_MIN_WIDTH = 380;
+export const AGENT_WORKSPACE_DEFAULT_WIDTH = 460;
+export const AGENT_WORKSPACE_MAX_WIDTH = 640;
+export const AGENT_WORKSPACE_KEYBOARD_STEP = 16;
+export const AGENT_WORKSPACE_KEYBOARD_LARGE_STEP = 48;
+
+/**
+ * Below this the canvas can no longer be a usable stage beside a 380 px
+ * column, so the workspace presents as a full-height sheet over the canvas
+ * instead. Matches the dock's own narrow breakpoint so the two surfaces never
+ * disagree about what "narrow" means.
+ */
+export const AGENT_WORKSPACE_NARROW_MAX_WIDTH = 899;
+
+const AGENT_WORKSPACE_WIDTH_KEY = 'gimpshop:agentWorkspaceWidth';
+const AGENT_WORKSPACE_LEDGER_KEY = 'gimpshop:agentWorkspaceLedgerOpen';
+
+export function clampAgentWorkspaceWidth(width: number): number {
+  if (!Number.isFinite(width)) {
+    return AGENT_WORKSPACE_DEFAULT_WIDTH;
+  }
+
+  return Math.min(
+    AGENT_WORKSPACE_MAX_WIDTH,
+    Math.max(AGENT_WORKSPACE_MIN_WIDTH, Math.round(width)),
+  );
+}
+
+export function isNarrowAgentWorkspace(width: number): boolean {
+  return Number.isFinite(width) && width <= AGENT_WORKSPACE_NARROW_MAX_WIDTH;
+}
+
+export function loadAgentWorkspaceWidth(): number {
+  try {
+    const raw = typeof localStorage !== 'undefined'
+      ? localStorage.getItem(AGENT_WORKSPACE_WIDTH_KEY)
+      : null;
+    return raw ? clampAgentWorkspaceWidth(Number(raw)) : AGENT_WORKSPACE_DEFAULT_WIDTH;
+  } catch {
+    return AGENT_WORKSPACE_DEFAULT_WIDTH;
+  }
+}
+
+export function persistAgentWorkspaceWidth(width: number): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(
+        AGENT_WORKSPACE_WIDTH_KEY,
+        clampAgentWorkspaceWidth(width).toString(),
+      );
+    }
+  } catch {
+    // ignore storage quota / availability errors
+  }
+}
+
+/** The ledger drawer is closed until asked for: it is history, not the run. */
+export function loadAgentWorkspaceLedgerOpen(): boolean {
+  try {
+    const raw = typeof localStorage !== 'undefined'
+      ? localStorage.getItem(AGENT_WORKSPACE_LEDGER_KEY)
+      : null;
+    return raw === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function persistAgentWorkspaceLedgerOpen(open: boolean): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(AGENT_WORKSPACE_LEDGER_KEY, open.toString());
+    }
+  } catch {
+    // ignore storage quota / availability errors
+  }
+}
+
+/**
+ * The three stacked regions of the agent column, top to bottom. Each lane of
+ * the IMP30 overhaul styles the leaf components inside exactly one of them.
+ */
+export const AGENT_WORKSPACE_REGION_IDS = ['intake', 'stream', 'decision'] as const;
+export type AgentWorkspaceRegionId = (typeof AGENT_WORKSPACE_REGION_IDS)[number];
+
+const AGENT_WORKSPACE_REGION_LABELS: Record<AgentWorkspaceRegionId, string> = {
+  decision: 'Decide',
+  intake: 'Ask',
+  stream: 'Watch',
+};
+
+export function agentWorkspaceRegionLabel(region: AgentWorkspaceRegionId): string {
+  return AGENT_WORKSPACE_REGION_LABELS[region];
+}
+
+export function isAgentWorkspaceRegionId(value: unknown): value is AgentWorkspaceRegionId {
+  return typeof value === 'string'
+    && (AGENT_WORKSPACE_REGION_IDS as readonly string[]).includes(value);
+}
+
+interface AgentWorkspaceLayoutState {
+  /** Whether the dedicated agent workspace occupies the right column. */
+  open: boolean;
+  /** Persisted column width in CSS px, always within the clamp. */
+  width: number;
+  /** Whether the full-width ledger drawer is expanded. */
+  ledgerOpen: boolean;
+  /**
+   * The drawer's portal host. `AgentRunWorkspace` renders its receipt/history
+   * content here when the shell is mounted and inline when it is not, so the
+   * workspace still renders standalone (every unit test does exactly that).
+   */
+  ledgerHost: HTMLElement | null;
+  /**
+   * Bumped by every open request. The shell watches it so a second "Agent
+   * Run" click re-focuses the goal even though `open` never changed.
+   */
+  focusRequest: number;
+}
+
+interface AgentWorkspaceLayoutActions {
+  openWorkspace: () => void;
+  closeWorkspace: () => void;
+  setWidth: (width: number) => void;
+  setLedgerOpen: (open: boolean) => void;
+  toggleLedger: () => void;
+  setLedgerHost: (host: HTMLElement | null) => void;
+}
+
+export type AgentWorkspaceLayoutStore =
+  AgentWorkspaceLayoutState & AgentWorkspaceLayoutActions;
+
+export const useAgentWorkspaceStore = create<AgentWorkspaceLayoutStore>((set) => ({
+  open: false,
+  width: loadAgentWorkspaceWidth(),
+  ledgerOpen: loadAgentWorkspaceLedgerOpen(),
+  ledgerHost: null,
+  focusRequest: 0,
+  openWorkspace: () =>
+    set((state) => ({ open: true, focusRequest: state.focusRequest + 1 })),
+  closeWorkspace: () => set({ open: false }),
+  setWidth: (width) => {
+    const next = clampAgentWorkspaceWidth(width);
+    persistAgentWorkspaceWidth(next);
+    set({ width: next });
+  },
+  setLedgerOpen: (open) => {
+    persistAgentWorkspaceLedgerOpen(open);
+    set({ ledgerOpen: open });
+  },
+  toggleLedger: () =>
+    set((state) => {
+      const next = !state.ledgerOpen;
+      persistAgentWorkspaceLedgerOpen(next);
+      return { ledgerOpen: next };
+    }),
+  setLedgerHost: (host) => set({ ledgerHost: host }),
+}));
+
+/**
+ * Open the dedicated Agent workspace.
+ *
+ * This is the whole fix for the old entry point: it changes nothing except
+ * this surface. No `setExperienceMode`, no `togglePanels`, no
+ * `setAllPanelsCollapsed`, no toast announcing a mode the person did not ask
+ * for. Closing the workspace hands the right column straight back to whatever
+ * dock was already there.
+ */
+export function openAgentWorkspace(): void {
+  useAgentWorkspaceStore.getState().openWorkspace();
+}
+
+export function closeAgentWorkspace(): void {
+  useAgentWorkspaceStore.getState().closeWorkspace();
+}
