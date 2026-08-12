@@ -555,14 +555,39 @@ And the consumer side is closed too: enumerating **every** `window` keydown regi
 (8 non-test hits) leaves exactly one arrow consumer on the editor route —
 `useCanvasInteraction.ts:4737`. The others are Space-panning and Escape
 (`useCanvasInteraction.ts:247`), Escape (`CanvasView.tsx:2441`, `NotificationCenter.tsx:86`), the
-capture-phase blocker (`AppShell.tsx:584`), the hub (`ProjectHub.tsx:351`), cull mode
+capture-phase blocker (`AppShell.tsx`, `blockInteractiveShortcut`), the hub (`ProjectHub.tsx:351`),
+cull mode
 (`CullMode.tsx:353`), and `useGlobalKeymap` (`keymap.ts:923`), which binds no arrows.
 
 **Stated honestly: that is an argument from the shipped implementations plus a listener enumeration,
 not a live measurement.** It is decisive for the arrow/nudge collision — no unowned arrow exists to
 leak — and it says nothing about non-arrow keys reaching `useGlobalKeymap`, which per the note at the
-top of this section cannot be probed synthetically anyway. If either slider ever loses a key from its
-own handler, it re-enters the population.
+top of this section cannot be probed synthetically anyway.
+
+**Two conditions void slider coverage. Both are one-line changes somebody could make innocently.**
+
+1. *If either slider drops a key from its own handler*, it re-enters the population.
+2. *If the nudge listener moves to capture phase.* Slider coverage rests **solely** on
+   `defaultPrevented` — unlike the sheet, `role="slider"` is not in
+   `EDITABLE_SHORTCUT_BOUNDARY_SELECTOR`, so there is no second mechanism underneath. And
+   `defaultPrevented` is only true in time because React's root-delegated handler runs before a
+   listener bound on `window` (target → … → React root → document → window). Converting
+   `useCanvasInteraction.ts:4737` to capture phase inverts that order, and **every slider arrow in
+   the app starts nudging the active layer** — silently and everywhere.
+
+   This is not a hypothetical shape: capture phase is already established here, in two of the eight
+   registrations enumerated above — `blockInteractiveShortcut` in `AppShell.tsx` and the cull-mode
+   handler in `CullMode.tsx:353`, both `…, true)`. The plausible route to the bug is someone
+   "hardening" the nudge guard by matching the blocker's shape.
+
+   The ordering itself is *measured*, not assumed, and the evidence is already in the table above:
+   on the dock handle, ArrowLeft did not nudge while ArrowUp did — same element, same dispatch, same
+   frame, the only difference being that the handle calls `preventDefault()` on Left and not on Up.
+   That asymmetry is a direct observation of React's `preventDefault` landing before the window
+   listener reads `defaultPrevented`.
+
+   **If you are touching that listener, put a comment on it.** It is load-bearing for every slider
+   in the app and nothing in the file says so.
 
 **How this audit originally got it wrong, because the same mistake is easy to repeat.** An earlier
 revision of this finding called the collision latent, on the grounds that no global arrow consumer
