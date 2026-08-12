@@ -96,7 +96,11 @@ export type AgentRunReplaySummaryCodeV1 =
   | 'executed'
   | 'validated'
   | 'review-required'
-  | 'no-safe-action';
+  | 'no-safe-action'
+  // ADR 0026. Omitting this made `parseJournal` return null for any repaired
+  // run, so Replay refused the whole film as unreadable — dropping exactly the
+  // runs whose extra attempts most deserve an audit.
+  | 'repair-attempt-reverted';
 
 export type AgentRunReplayErrorCodeV1 =
   | 'invalid-observation'
@@ -292,6 +296,7 @@ const SUMMARY_HEADLINE: Readonly<Record<AgentRunReplaySummaryCodeV1, string>> =
     validated: 'Validated a recipe without applying it',
     'review-required': 'Stopped for human review',
     'no-safe-action': 'Found no safe action to take',
+    'repair-attempt-reverted': 'Undid an attempt that missed its expectation',
   });
 
 const ERROR_CODE_DETAIL: Readonly<Record<AgentRunReplayErrorCodeV1, string>> =
@@ -673,6 +678,11 @@ export function buildAgentRunReplayFilmV1(
         'mutationAuthorityConsumed',
         'visualObservations',
       ],
+      // ADR 0026 added these two derived counts. They are OPTIONAL here, not
+      // required: receipts written before that ADR carry four keys and must
+      // keep replaying. Omitting them entirely made this exact-shaped read
+      // reject every repaired run as `counts-invalid`.
+      optional: ['attemptsReverted', 'mutationAuthorityRefunded'],
     });
     if (
       !counts ||
