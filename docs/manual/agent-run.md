@@ -1,0 +1,965 @@
+# Agent Run
+
+Agent Run is the bounded automation surface in GIMPshop Web. You describe an outcome in plain
+words; it proposes **one validated operation at a time**; you review each proposal and each result.
+Nothing it proposes touches your document until you approve that specific step, and every change it
+makes is an ordinary editor command you can undo.
+
+This chapter is the reference for the whole surface: the **Ask / Watch / Decide** regions of the
+dedicated Agent workspace, the **Ledger** drawer, consent, the trust dial, the difference between
+what the agent may *spend* and what it may *change*, keyless on-device planning versus provider
+runs, and the keyboard path through a run.
+
+Agent Run moved in the IMP30 round. It used to be a panel inside the Pro dock's Automation
+accordion, and opening it silently switched the whole application to the Pro workspace. It now has
+its own full-height workspace, and **opening it no longer changes your workspace mode, your panel
+visibility, or your dock layout**.
+
+---
+
+## What Agent Run is, and what it is not
+
+**It is:**
+
+- A local planner (or, in local development only, a Gemini companion) that proposes one bounded,
+  named editor operation per turn.
+- A review pipeline. Every proposal is validated on your device against the document as it actually
+  is, presented to you with its exact values, and applied only after you approve it.
+- Reversible. Each applied edit is a native history command, so **Undo** works normally, and the
+  workspace additionally offers whole-run rollback and per-checkpoint rewind.
+
+**It is not:**
+
+- A general-purpose agent. It cannot read your filesystem, drive your browser, open files, save
+  files, or run scripts.
+- A durable job runner. An interactive run lives in the tab. The workspace says so plainly: the
+  receipt panel reads "It is not saved to Jobs."
+- A promise of quality. A verdict badge says whether an edit hit the measurement it claimed, not
+  whether the picture looks better.
+
+The shipped build's agent makes **no network request at all**. See
+[Keyless on-device planning versus provider runs](#keyless-on-device-planning-versus-provider-runs).
+
+---
+
+## Opening and closing the workspace
+
+There are three entry points, and all three do exactly one thing — open this workspace:
+
+| Where | What you click or type |
+| --- | --- |
+| Top bar | The **Agent Run** button (accessible name **Open Agent Run**; tooltip "Open Agent Run — Review and run a bounded local automation plan"). It is hidden while the Project Hub is open. |
+| Menu | **Window ▸ Panels ▸ Agent Run…** |
+| Command palette | `Cmd+K` (`Ctrl+K`), then search for **Agent Run**. The command id is `editor.window.agent-run`. |
+
+There is a fourth, indirect route: the **Automation** panel keeps an **Open Agent Run** button
+("Describe an outcome, then review the exact preview and every edit.") so the surface stays findable
+from the dock it used to live in. That panel is itself Pro-workspace only — the Agent Run entry
+points above are not.
+
+Clicking any of these a second time while the workspace is already open re-focuses the goal field
+rather than doing nothing.
+
+**Opening it does not switch you to Pro.** Essentials stays Essentials. Closing the workspace hands
+the right column straight back to whatever dock was there before.
+
+### Layout, width, and the narrow presentation
+
+Above roughly 900 px of viewport width the workspace is a **resizable column beside the canvas**.
+The canvas stays visible on purpose — the agent's work is on the image, and a surface that hides
+the image to show text about the image would be the wrong surface.
+
+- Width is clamped to **380–640 px**, default **460 px**, and is remembered on this device.
+- The drag handle between canvas and column is a keyboard control too. Its accessible name is
+  "Resize the Agent workspace, *N* px wide", and its tooltip reads "Drag to resize the Agent
+  workspace. Double-click to reset. Arrow keys adjust width." Left/Right arrows move by 16 px,
+  Shift+Arrow by 48 px, **Home** jumps to the minimum and **End** to the maximum, and double-click
+  resets to 460 px.
+- At **899 px or narrower** there is no canvas left to stage beside a 380 px column, so the
+  workspace presents instead as a **full-height sheet over the canvas** (`role="dialog"`,
+  `aria-modal`). Escape closes the sheet — but only from its own chrome, never from inside the run
+  surface, so Escape typed while you are working in the run still belongs to the run.
+
+Close the workspace with the **Close the Agent workspace** button (the X in the workspace header).
+
+The workspace is not shown while the **Project Hub** is open or while you are in **Zen mode**; the
+top-bar **Agent Run** button is likewise hidden behind the Project Hub. Leaving either brings the
+workspace back if it was open.
+
+### The Ledger drawer toggle
+
+The workspace header carries one other control: **Ledger**. It expands a full-width drawer beneath
+the workspace and the canvas holding this run's receipts and your stored run history. Its tooltip
+is "Show past runs and receipts" when closed and "Hide the run ledger" when open. The drawer starts
+**closed** — it is history, not the run — and remembers your choice on this device.
+
+---
+
+## The shape of the workspace
+
+Under the workspace's own **Agent Run** heading ("Describe an outcome, then review the exact preview
+and every edit.") there are three stacked regions, top to bottom, plus the drawer:
+
+| Region | Heading | Its one-line summary, as rendered |
+| --- | --- | --- |
+| Intake | **Ask** | "Say what you want. Nothing runs and nothing is shared until you approve it." |
+| Stream | **Watch** | "Progress, the exact preview, and the live account of each step." |
+| Decision | **Decide** | "Every edit is reviewable and reversible from here." |
+| Ledger | **Run ledger** | Receipts and history, in the collapsible drawer. |
+
+Every region renders whether or not it currently has contents, so the column does not change shape
+under you mid-run.
+
+Above the regions sit two things that belong to the whole surface:
+
+- **Explore Local Planner** (or, when a companion is enabled, **Explore *N* Capabilities**) — opens
+  the capability browser, a searchable catalog of what Agent Run can propose, what needs a step from
+  you, and what is manual only. Selecting an entry drafts a goal; it never runs anything.
+- **Agent Operation Policy** — opens the policy editor. Its summary line reads "*N* of *M*
+  tightened", or "Unreadable · reviewing everything".
+- A status pill: **On-device** in the shipped build, or **Gemini Ready** / **Checking…** /
+  **Gemini Offline** where a companion is configured.
+
+### The two mode tabs
+
+Below that is a tab pair, **Gemini Run** and **Reviewed Procedure**. Everything in this chapter
+describes the first tab. **Reviewed Procedure** is a separate workflow for human-imported
+`agent-procedure-v1` / `v2` JSON, and the two are mutually exclusive — whichever holds the shared
+execution lease disables the other, with the explanation "The other automation mode is unavailable
+while the current action holds the shared execution lease."
+
+---
+
+## Ask: stating a goal
+
+### The goal field
+
+The field is labelled **Agent Run goal** and placeholdered "Describe the outcome you want". It is
+capped at **2,000 characters**; a live counter appears beside the label as soon as you type
+anything. At the cap you get: "This goal has reached the 2000-character limit. Nothing you typed was
+changed; shorten the goal to add more."
+
+`Cmd+Enter` (`Ctrl+Enter`) **inside the goal field** fires the workspace's current primary action —
+the same action the button below performs, and disabled under exactly the same conditions.
+
+Editing the goal is a teardown gesture: it revokes any exact preview you had prepared and any
+consent you had given. That is deliberate — consent is attached to the exact text and the exact
+preview it was granted for.
+
+### The preflight badge
+
+A quiet period after you stop typing, a badge appears under the field with a local, on-device guess
+about whether this goal is the kind of thing Agent Run can do. It is **advisory**: it cannot block a
+run, change consent, or alter what is sent.
+
+| Badge | What it means |
+| --- | --- |
+| **Looks Like Agent Run Work** | Every capability the goal matched can be proposed through Agent Run. "This is a local guess, not a promise: each proposed edit still waits for your preview, consent, and approval." |
+| **Needs A Step From You** | The goal matches work that needs you to choose a target, mark a region, or make the gesture. Expect a local handoff rather than an automated edit. |
+| **Outside Agent Run** | The goal matches work Agent Run cannot do. "Do it with the editor tools; the agent can explain the workflow but cannot perform it." |
+| **Not Specific Enough Yet** | Nothing in the local catalog clearly matches. "Name the outcome and the thing it applies to, or start from one of the suggestions." |
+| **Rewrite As A Goal** | The text reads as an instruction to the model, or names something the surface refuses outright. "Describe the outcome you want; approvals, reviews, and consent stay yours either way." |
+
+Each verdict carries an icon as well as a colour, and matched capabilities are listed as chips
+tagged **Agent Run**, **Local review**, or **Manual**.
+
+The badge ranks your goal against **the planner that will actually run it**. The on-device planner's
+vocabulary is much smaller than the provider catalog, so a goal that reads as supported under a
+companion build may read as "the on-device planner runs a small closed set of explicit
+non-destructive commands, and this goal is outside it" in the shipped build. That is the honest
+answer, not a downgrade.
+
+### Plan Mode
+
+A checkbox labelled **Plan Mode**:
+
+> Let the agent describe two to eight ordered, operation-named steps first, and approve them once.
+> Approving re-times review for exactly those steps in reversible classes (reads, selections, masks,
+> text, non-destructive effects, layer properties); everything else still pauses, and any departure
+> tears the plan down
+
+Arming Plan Mode grants nothing and starts nothing. It sits with the goal because it describes *how
+this run will be reviewed*, not what it will do. The toggle locks while a run is live.
+
+When a plan arrives, a **Review This Plan** card appears in Ask, listing the ordered steps with
+their tool, operation, target, and effect, and telling you how many of them change the document.
+Your two answers are **Approve Plan** and **Decline Plan** — nothing else in the app can approve a
+plan.
+
+- Approving is explicitly *not* a grant: "This grants nothing new: the listed non-destructive steps
+  are now reviewed together at the milestone instead of one at a time, and every change still takes
+  its own checkpoint and its own exact review."
+- Declining continues the run with every change reviewed one at a time.
+- If the agent departs from the approved order, the plan is dropped and everything remaining goes
+  back to one-at-a-time review. Nothing is undone and the run continues.
+- A plan may not be approved after the run has already changed the document, may not exceed the
+  run's remaining budget ("Approving a plan never adds budget"), and a run reviews at most one plan.
+
+The card also carries an optional checkbox, **Keep sharing bounded previews while this plan runs**.
+It starts unchecked and is never persisted. While that consent is live, Ask shows a chip reading
+**Sharing previews · Stop** with its own **Stop** button.
+
+### Run source
+
+A collapsed disclosure labelled **Run source**, whose summary shows the source that will actually be
+used.
+
+- **Local planner** — "Deterministic and on-device: no network request, no account. Same review and
+  Undo as every edit."
+- **Gemini (companion)** — only offered where a local companion is enabled. "Uses the local Gemini
+  companion for proposals." / "Needs the local Gemini companion, which is not connected."
+
+Where both exist and the choice is automatic, the disclosure says so: "Chosen automatically: the
+local planner is used while the Gemini companion is unavailable." The selector locks once a run is
+live — a source never changes mid-run — and changing it tears down preview and consent exactly as
+editing the goal does.
+
+### Starters and recent goals
+
+A collapsed disclosure titled **Starters & Recent Goals** (summary: "*N* starters · *N* recent ·
+drafting only"). It sits *after* the primary action deliberately, so the goal field and the button
+you are about to press both fit on the first screen at narrow widths.
+
+- **Starters** insert fixed draft text into the goal field. In the shipped keyless build these are
+  the on-device planner's own nine bounded edits: Exposure, Brightness and Contrast, Vibrance, Color
+  Temperature, Sharpen, Layer Opacity, Hide the Layer, Show the Layer, Blend Mode. For example,
+  "Set the active layer opacity to 80%." or "Sharpen with scale 1."
+- **Recent Goals** lists up to four distinct goals from your local run history, each with its
+  outcome tone and how long ago it ended. Clicking one drafts it back into the field.
+
+Both lists only ever write draft text. Neither starts a run, grants consent, or transfers authority.
+The note beneath is the whole storage story: "Goals are stored on this device only. Delete them in
+Run History at the bottom of this panel."
+
+Beyond the nine single-step starters, the on-device planner also recognises a small fixed set of
+multi-step "look" recipes — for example "Give this a warm vintage look.", "Give this a punchy
+contrast look.", "Convert this portrait to black-and-white with a tone adjustment.", "Give this
+portrait a warm, soften treatment.", and "Select the background, mask it, and add a vignette."
+
+### Continuing from a previous run
+
+When a run ends at `budget-exhausted` or `needs-user-input`, Watch offers **Continue in a New Run**.
+Taking it puts the previous goal into a fresh editable draft, and Ask shows a **Continuing from your
+last run** card:
+
+> This is a new run with a fresh budget. Its goal is editable, and you will review a new exact
+> preview and consent again.
+
+This is not a resume. It creates no run identity, journal, receipt, rewind ledger, or carried-over
+authority, and the summary it shows carries no handles, document identities, coordinates,
+revisions, filenames, or model text. **Dismiss** removes the card and leaves your goal alone.
+
+---
+
+## Run Settings & Privacy
+
+At the foot of the workspace is a collapsed disclosure, **Run Settings & Privacy** (summary shows
+the active authority profile and a live turn count).
+
+### Automation Authority
+
+Three profiles, presented as a pressed-button group:
+
+| Profile | Detail, as rendered |
+| --- | --- |
+| **Interactive S** | "Runs here · 20 turns, 4 edits, 12 views · review after every edit" |
+| **Procedure M** | "Runs locally · up to 16 edits · review after every edit by default; separately approved checked-local spans may include up to four edits" |
+| **Project L** | "Durable Batch Treatment · route to Jobs · no interactive mutation" |
+
+Everything in this chapter's Ask/Watch/Decide flow is **Interactive S**. Choosing **Project L**
+replaces the run surface with a notice: "Project L is a durable Jobs route. Interactive Gemini and
+Reviewed Procedure execution are unavailable here. Open Jobs to plan or monitor Batch Treatment."
+
+While a bounded action or exact recovery holds the execution lease, the profiles are frozen:
+"Authority profiles are temporarily unavailable while a bounded action or exact recovery holds the
+execution lease."
+
+### The budget meters
+
+Under Interactive S, three meters show live spend: **Turns *n*/20**, **Edits *n*/4**, **Views
+*n*/12**. The same numbers appear as burndown bars in Watch while a run is in flight.
+
+### Session Review Policy — the trust dial
+
+A section headed **Session Review Policy**:
+
+> This session-only dial changes how review is presented. It does not save a preference, grant
+> execution authority, or alter an active lease.
+
+Three settings:
+
+- **Review Every Change** — the default. "Interactive S. Review each proposed mutation before the
+  run continues."
+- **Review At Milestones** — available only where a verified Procedure M audit projection exists;
+  otherwise it explains why not and offers **Set Up Procedure M…**. Its baseline description is
+  "Procedure M only: up to four checked-local mutations between exact reviews."
+- **Review Destructive Only** — permanently disabled here: "Unavailable in this project."
+
+Changing the dial is a teardown gesture, stated in a warning box: "Changing policy revokes any exact
+preview, consent, and unconsumed output, mask, or candidate grant. A fresh reviewed path is still
+required before execution."
+
+If milestone review stops being available mid-session, the dial falls back on its own and tells you:
+"Milestone review is no longer available for this session, so it returned to Review Every Change.
+Existing previews, consent, and unconsumed grants were revoked."
+
+### Session Operation Allowlist
+
+Inside the dial, per-class grants:
+
+> Allowing a class defers its review to the next milestone (segment end or budget exhaustion) for
+> this document and run only. Grants are never saved, are not execution authority, and every
+> mutation keeps its checkpoint and witness.
+
+Two classes can be allowlisted:
+
+- **Non-Destructive Effects** — "Covers adding, tuning, disabling, or removing scalar-safe
+  adjustment and filter effects. No pixels are baked." It does not cover pixel edits, selections,
+  transforms, masks, text, exports, deletions, or any other class.
+- **Layer Properties** — "Covers visibility, opacity, blend mode, and compatible adjustment-layer
+  settings on an observed layer." It does not cover creating, deleting, reordering, merging, or
+  rasterizing layers.
+
+Granting takes two clicks: **Allow Until Milestone…**, then **Confirm Allow** (or **Cancel**, also
+reachable with Escape). A live grant shows as a chip with its own **Revoke**, plus **Revoke All
+Grants**, and the expiry note: "Expires with this document and run, or after 30 minutes."
+
+Anything else is refused outright: "That operation class cannot be allowlisted. Destructive,
+selection, spatial, export, and cross-document classes always review every change."
+
+### Agent Operation Policy
+
+Opened from the header button. This is a **tighten-only** policy stored in this browser:
+
+> Choose how much review each kind of agent operation needs in this browser. Every setting here adds
+> review; it never grants anything.
+
+Per class you may choose **Allow** ("No policy opinion — this class is reviewed exactly as it would
+be with no policy"), **Always Ask** ("Always review this class before it runs, even when a session
+grant would defer it"), or **Block** ("Refuse this class before a review card is ever created"). The
+policy can be copied out of and pasted into the editor to move it to another browser.
+
+Your policy always wins over a session grant. If it blocks a class, the operation is refused before
+you are ever asked: "Your Agent Operation Policy blocks this kind of operation, so it was refused
+before you were ever asked to approve it. Nothing was changed and no budget was used."
+
+### Save Checkpoint to Jobs
+
+A button that stores a safe-boundary checkpoint. It is disabled without a prepared preview, during a
+run, and while a proposal is under review. A restored checkpoint carries **no** execution authority.
+
+### Google Gemini Transfer Details
+
+This disclosure exists only where the local companion is enabled. It is the full, itemised statement
+of what a provider turn sends: the displayed goal, an exact low-resolution preview, a name-, text-,
+path- and local-ID-free observation, bounded numeric read results, and up to 24 sanitized progress
+receipts, with the ceilings for the run spelled out. In the shipped build there is no such
+disclosure, because there is no such transfer; in its place is a plain statement:
+
+> Local planner is deterministic and on-device. It makes no network request, needs no account, and
+> every proposed edit still goes through the same review and native Undo.
+
+---
+
+## Consent and the exact preview
+
+Nothing runs from a goal alone. The sequence is always: **prepare an exact preview → give consent
+for a bounded segment → review each proposal → review each result.**
+
+### Preparing the preview
+
+The primary action in Ask reads **Prepare Exact Preview**, then **Preparing Exact Preview…**, then
+**Refresh Exact Preview** once one exists. If it is disabled, the reason is printed underneath:
+
+- "Describe the outcome you want to continue."
+- "Open or create a document before preparing an Agent Run preview."
+- "Local automation is not ready yet."
+- "Keep or undo each deferred edit in the milestone review before starting a new run."
+- "Connect Gemini before preparing a preview, or switch the run source to the local planner."
+
+When it succeeds: "The exact preview is ready. Review what will be sent, then approve the next turn."
+Watch then shows the preview image with its exact encoded size — "Encoded preview: *W* × *H* px.
+Inspect the full canvas at 100% for fine artifacts."
+
+### The consent checkbox
+
+Under the preview, the consent control. Its wording depends entirely on the run source.
+
+**Local planner (the shipped path):**
+
+> The local planner runs entirely in this browser: this exact preview, your goal, and observations
+> are used only on this device. No network request is made and nothing is sent to any provider.
+
+with the checkbox reading "I approve running the deterministic local planner against this reviewed
+exact preview for a segment of up to 20 turns and 4 edits. Nothing leaves the browser, and review is
+required after every edit."
+
+**Gemini companion (local development only):**
+
+> Interactive S sends Google Gemini this exact preview, your displayed goal, provider-safe
+> observations, and bounded progress receipts for this reviewed segment. Do not send sensitive
+> imagery.
+
+with a matching checkbox and a note that later turns in the consented segment may send the goal,
+observations, and sanitized receipts; that typed mid-run feedback also leaves the device and
+consumes a turn; and that "Stop can discard a late result and prevent new local actions, but it
+cannot retract content already sent to Google."
+
+Both variants end with the same limit: **"This does not grant edit, region, treatment, or UI
+authority."** Consent is permission to *proceed with the segment*, not permission to change the
+document. Each individual edit is still approved separately.
+
+### What breaks consent
+
+Consent for a segment ends when any of these happens, and a fresh exact preview is then required:
+
+- You edit the goal.
+- You change the run source.
+- You change the Session Review Policy ("You changed the review policy, so the earlier preview and
+  consent no longer apply.").
+- You change the authority profile ("You changed the profile, so the earlier preview and consent no
+  longer apply.").
+- You press **Stop**, or the run ends.
+- A fresh visual check is needed ("Checking the result means sending a fresh picture of the
+  document. Prepare a new exact preview and give consent to continue.").
+
+---
+
+## Watch: while the run works
+
+### The status panel
+
+One card, always saying which of five things is true, in words as well as colour:
+
+| Label | When |
+| --- | --- |
+| **Idle** | Nothing in flight. |
+| **Working** | Preparing a preview, requesting a turn, or applying an action. Carries a spinner. |
+| **Waiting for you** | Awaiting consent, or paused for your decision. This is the only state that takes an accent border — an accent edge means "this is blocked on you". |
+| **Finished** / **Stopped** | The run settled. |
+| **Failed** | The last step failed and nothing is in flight. Announced as an alert. |
+
+Under the label is the current status sentence — one of a closed set of local strings, never model
+text. During a provider turn the panel also shows the four ordered stages of that turn as ticks:
+"Preparing one bounded turn for Gemini…", "Request sent to Gemini…", "Receiving Gemini's response…",
+"Validating the proposal on this device…". The local planner's equivalent is "The local planner is
+choosing one bounded next action on this device. Nothing leaves the browser."
+
+Narration the model itself produced, where it exists, appears in exactly one place and is always
+labelled **Agent says**. It is never mixed into a status line, a plan, or a receipt.
+
+### The budget HUD
+
+While a run is live, a **Run budget meter** shows burndown bars grouped by the two kinds of budget
+(see [Cost budgets are not authority budgets](#cost-budgets-are-not-authority-budgets)):
+
+- **Capacity** — turns and visual observations. A new run refills these.
+- **Authority** — edits. A new run does not refill your exposure to unreviewed change.
+
+Each axis reads "*Label* *used*/*cap*" plus a pressure word once it stops being ample, and each is a
+`progressbar` for assistive technology. Only **critical** and **exhausted** pressure interrupt a
+screen reader. Beneath the bars is the **Elapsed** clock. Provider latency deliberately does not
+appear here; it lives in the step journal in the Ledger, where it can be accurate.
+
+### The controls
+
+- The primary button changes label with the run's state: **Ask Local Planner For A Proposal** /
+  **Ask Gemini For A Proposal**, **Planning Locally…** / **Waiting for Gemini…**, **Applying Local
+  Action…**, **Review & Continue**, **Approve Proposal Above**, **Prepare Recovery Preview**.
+- **Pause** appears while a run is in flight. "Pausing. The action already running will finish
+  first."
+- **Stop** appears in the same row while running: "Stopping. Nothing new will start and any late
+  results are thrown away, though an action already running may finish first."
+- With no run in flight the same button becomes **Clear Run & Receipts**, and the line beneath says
+  exactly what it costs you: "Clear Run & Receipts keeps applied edits, which remain undoable. Use
+  Undo to revert an edit."
+
+The line under the primary button always states what will happen next: "After the local review
+above, Agent Run presents each proposed mutation for explicit local approval. An approved reversible
+edit then pauses at Applied — Review Result."
+
+---
+
+## Decide: reviewing a proposal and a result
+
+### The proposal card
+
+When a proposal arrives, Decide shows its exact bounded values under **Exact proposal review
+details** — **Target**, **Operation**, and every bounded value, or "Bounded values: none" — closing
+with:
+
+> These exact bounded local values will be checked again before this reversible edit can run.
+
+If the proposal states an expected measurement, it is shown as a line beginning **Expects:** — for
+example "luminance p50 increases 200–800 bp". This is the claim the verdict badge will later be
+judged against.
+
+### Previewing the proposal, and comparing strengths
+
+Where the change is previewable, a **Local proposal preview** section offers two buttons,
+**Preview** and **Compare Strengths**:
+
+> Previews render locally in a disposable branch that is restored before anything else happens. They
+> apply nothing and consume no run budget.
+
+The rendered image is captioned "Uncommitted preview: *W* × *H* px. Approving above is still the
+only way to apply this edit." **Compare Strengths** stages weaker and stronger versions of the same
+change; choosing one reports "Staged a different strength. Nothing was applied and no budget was
+used — review the exact values, then approve when you are ready."
+
+Some proposals cannot be previewed, and the surface says so rather than pretending: "This kind of
+change cannot be previewed on this device. Review its exact values before approving."
+
+### Why this step?
+
+A collapsed, locally derived disclosure titled **Why this step?**. It states, in words, the facts a
+decision actually rests on: **What it does**, **Scope**, **Capability**, **Availability**,
+**Operation class**, **Destructive?** ("Not destructive" / "Consequential" / "Changes nothing"),
+**Reversibility**, **Authority**, **When is this reviewed?** ("Reviewed now, by you" or "Deferred to
+the next milestone"), **Expectation**, and **Source**. It approves nothing.
+
+### Your four answers
+
+The **Agent Run Conversation** card carries the decision buttons:
+
+- **Approve** — apply this one edit.
+- **Start Over** — reject and re-plan.
+- **Stop** — end the run.
+- **Reject with feedback** — a text field (1–500 characters) that steers the *next* turn instead of
+  starting over, sent with **Send Feedback & Continue**. Under a provider run this is the one thing
+  that sends your own typed words: "Your typed feedback text leaves the device to Gemini within this
+  consented segment. It consumes one turn and grants no edit authority." If you have not given the
+  consent that names typed feedback, it is refused and nothing is sent.
+
+### After an edit is applied
+
+An approved edit pauses the run at **Applied — Review Result**:
+
+> One change was applied to the document, and it returned a valid receipt. You can undo it. Nothing
+> has checked how it looks yet, so review the result.
+
+Decide then shows the before/after evidence and two answers, **Keep Result** and **Undo**.
+
+**The diff viewer.** Where both a before and an after raster exist, they are shown through an
+interactive comparator with a segmented **Comparison mode** control: **Side-by-side**, **Wipe**
+(draggable and arrow-key divider), **Onion-skin** (an "After-image opacity" slider), and **Heatmap**
+(a locally computed **Change heatmap**; unavailable modes say "No heatmap was produced for this
+checkpoint"). A **Changed parameters** row lists each scalar delta as its own chip. The images are
+locally derived and the captions are local text — no model prose enters this component. There is no
+zoom or pan; the fit is fixed.
+
+**The verdict badge.** If the step declared an expectation, an advisory badge follows:
+
+| Verdict | Label |
+| --- | --- |
+| pass | **Matched expectation** |
+| fail | **Did not match expectation — undo recommended** |
+| unverifiable | **Not verifiable** |
+
+Beneath it, always: "This check is advisory. It never keeps or reverts an edit by itself."
+
+**Saving a planning example.** An optional checkbox, **Save a local planning example**, off by
+default: "Stores only closed local capability/action classifications and fixed result counts for
+future local planning; never your goal, provider text, document IDs, pixels, previews, or receipts."
+
+### The repair offer
+
+If an edit misses its stated expectation, Decide offers to undo it and try a different approach.
+The card is headed **Undo This Attempt & Try Again?**:
+
+> This edit did not match its stated expectation. Undoing it returns the edit allowance it used, so
+> another attempt costs a turn rather than one of this run's limited edits. Nothing is undone until
+> you choose, and a new attempt still prepares a fresh preview for your consent.
+
+It shows **Attempt *n* of 3 for this expectation** and the measured per-metric shortfall in basis
+points ("*metric* · *comparator* · *observed* bp against *lo*–*hi* bp · *n* bp short").
+
+Your two answers are **Undo & Try Again** (styled destructively — it discards an applied edit in one
+click) and **Keep Reviewing**.
+
+Under the default **Review Every Change** posture, **your click is what performs the revert**, and
+that is deliberate: an automatic revert would delete a decision you currently hold, and the refund
+rests on the revert being proven. Only where you had already deferred review to a milestone does the
+run revert and re-attempt on its own. See
+[Repair economics](#repair-economics-what-a-failed-attempt-costs).
+
+### Milestone review
+
+If review was deferred to a milestone, Decide shows **Milestone Review — Deferred Edits**:
+
+> These allowlisted non-destructive edits were applied with their checkpoints and journal receipts,
+> and their exact review was deferred to this milestone. Keep or undo each edit before this run can
+> finish. Undo works newest first.
+
+Each card shows its turn, its before/after evidence through the same diff viewer, its verdict badge,
+and two answers: **Keep Edit** and **Undo Edit**. Cards are listed newest first because undo is only
+provable newest first. Until you settle them all, a new run is blocked with "Keep or undo each
+deferred edit in the milestone review before starting a new run."
+
+A deferred edit that misses its expectation is undone automatically and the run closes: "A change
+that was waiting for milestone review did not match what it said it would do, so it was undone. The
+run is closed; review the document."
+
+### Undoing the whole run, or part of it
+
+Two controls sit at the bottom of Decide once a run has proven changes.
+
+**Undo This Entire Run…** takes two presses. The confirmation names exactly what will happen:
+
+> Rolling back will press native Undo *N* times to remove this run's *M* committed changes,
+> returning the document from revision *A* to revision *B*. Each undone change stays available to
+> native Redo in History.
+
+Then **Confirm: Undo Entire Run** or **Cancel**. On success: "Rolled back this entire run: *N*
+changes undone with native Undo; the document returned to revision *B*. Redo remains available in
+History."
+
+**Rewind to Checkpoint *k*…** does the same for a point *inside* the run, keeping the earlier
+changes ("Or return to a point inside this run, keeping the earlier changes"). Same two-press shape,
+same wording discipline, same native Undo underneath.
+
+Neither control uses a timer, auto-confirms, or retries an unverified outcome, and an open
+confirmation is withdrawn the moment its plan stops being valid. An unavailable plan explains itself
+as a quiet line rather than as a disabled mystery button.
+
+### Saving a settled run as a procedure
+
+Once a run has settled with a receipt and no unsettled deferred edits, a **Save run as procedure**
+block offers **Copy Procedure JSON** and a download. Both are local handoffs: "Procedure JSON copied
+locally. Nothing was imported or run."
+
+### When a goal needs a region
+
+Some goals are recognised as spatial and are routed to a human-only workflow *before* any provider
+dispatch. Decide shows **Continue in Local Region Review**:
+
+> Region processing stays local. This workflow starts with no mask, treatment, approval, or
+> execution authority from Gemini.
+
+You pick a local project to capture the current editor state into, then **Capture & Open Local
+Review** (or **Create Project, Capture Current Snapshot & Open Local Review**). Agent Run may
+suggest an outline, but you redraw or explicitly accept it: "You mark the regions and choose the
+treatment — Agent Run does not."
+
+---
+
+## The Ledger drawer
+
+Open it with the **Ledger** button in the workspace header. It holds two things: this run's evidence,
+and your stored history.
+
+### This run's receipt
+
+- A handoff summary — "Local, bounded handoff: *N* journal entries and *M* numeric inspections. It
+  is not saved to Jobs." — with **Copy Run Receipt** and **Download Run Receipt**.
+- **Step journal** (open by default, with its own step count) — one row per step: `Turn n · kind ·
+  tool`, then `outcome · sideEffect · revision A → B · summaryCode`. A reverted repair attempt is
+  highlighted so you cannot skim past it. Where a provider was used, the provider latency line
+  follows: "Provider requests *n* · last *n* ms · max *n* ms".
+- **What happened, in order** (open by default, with its receipt count) — the operator-facing
+  timeline, each row headed **Preview Ready**, **Applied — Review Result**, **Review Required**,
+  **Local Check Complete**, **Skipped**, **Stopped Safely**, **Needs Attention**, or **Run Update**.
+- If any attempt was reverted, a **Repaired run** notice: "Repair: *n* reverted attempts, *m* edit
+  allowances returned. Each was proven undone and left nothing to review." plus "Every attempt,
+  including each reverted one, is still recorded in this run's step journal."
+
+### Run History
+
+A collapsed disclosure, **Run History** — "Recent run receipts · stored on this device only".
+Opening it loads **Agent Run History**:
+
+> Stored on this device only. Receipts and goal text never leave this browser and can be deleted at
+> any time.
+
+Up to **50** terminal runs are kept, newest first, in a browser-local database. Each row shows its
+outcome tone, when it ended, its terminal status, its proven-edit count, an outcome badge
+(**Matched expectation** / **Did not match expectation** / **Not verifiable**) and, where relevant,
+**Repaired · *n* reverted attempts**, plus the first 80 characters of your goal.
+
+**Insights.** A collapsed **Insights** disclosure above the list — "Outcomes, tools, and effort
+across stored runs · this device only" — charts stored run outcomes by tone, turns per stored run,
+mean provider latency per stored run, and recorded stop reasons. It reads no store of its own and
+starts nothing.
+
+**Compare.** **Compare Runs** turns on selection checkboxes; pick exactly two, then **Compare
+Selected Runs**. The toolbar states the caveat up front: "Receipts carry no document identity, so
+this compares run shape, not the same image." The dialog (**Compare Two Agent Runs**) shows the
+**Earlier run** and **Later run** side by side with an aligned journal (**Changed**, **Only in the
+earlier run**, **Only in the later run**) and whole-image metric deltas, plus explicit **Comparison
+caveats** where a comparison could not be made.
+
+**Replay.** **Replay Stored Run** opens a step-through viewer for one stored receipt. It reads
+stored local data only — it starts nothing, re-executes nothing, approves nothing, and sends nothing
+anywhere; receipts carry no pixels, so it walks the run's events and numbers rather than its images.
+Controls are **Previous Step** / **Next Step**, a **Replay position** slider, and **Play Replay** /
+**Pause Replay**. From the keyboard: ← and → step one frame, **Home** and **End** jump to the ends,
+and **Page Up** / **Page Down** jump between turns. Automatic playback is switched off entirely when
+the device requests reduced motion, and the viewer says so.
+
+**Opening one run.** Selecting a row shows the goal you typed, an outcome card, **Stored run
+measures** (Turns, Proven edits, Mutation authority, Visual observations, Elapsed, Provider
+requests, each against its allowance), the stored step journal, and any numeric inspections. Actions:
+**Copy Run Receipt**, **Download Run Receipt**, **Use as New Goal**, **Replay Stored Run**, **Delete
+Stored Run**, and **Back to Stored Runs**.
+
+**Use as New Goal** drafts the stored text and nothing else: "Goal text returned for a new draft. No
+run started and no consent was granted."
+
+**Deleting.** Both deletions confirm, and both say what survives:
+
+> Delete this stored Agent Run? Its receipt and stored goal text are removed permanently. Applied
+> edits in your documents are not affected. This cannot be undone.
+
+with **Delete Run** / **Keep Stored Run**, and **Clear All Stored Runs** / **Delete All Runs** /
+**Keep Stored Runs** for the whole list.
+
+---
+
+## The keyboard path
+
+Agent Run has its own keymap, live only while focus is inside the workspace and never while you are
+typing in a field or inside a dialog. Open the cheat sheet with **⌥K** (macOS) or **Alt+K**
+elsewhere — that chord is the way in, and the dialog itself is titled **Agent Run Keyboard
+Shortcuts**.
+
+| Chord (mac / other) | Action | Live when |
+| --- | --- | --- |
+| **⌥P** / **Alt+P** | Prepare or refresh the exact local preview | Before the run, when Prepare is enabled |
+| **⌥S** / **Alt+S** | Stop the active run | While the run is working |
+| **⌘↩** / **Ctrl+Enter** | Approve the proposal under review | When a proposal is waiting for you |
+| **⌥R** / **Alt+R** | Start over instead of approving | When a proposal is waiting for you |
+| **⌥F** / **Alt+F** | Move focus to the reject-with-feedback field | When a proposal is waiting for you |
+| **Esc** | Discard the open strength-variant sheet | While that sheet is open |
+| **⌥K** / **Alt+K** | Open this shortcut list | Any time |
+
+Points worth knowing:
+
+- The cheat sheet is generated from the same table the keystrokes resolve against, and marks each
+  row **Not available right now** when its control is unavailable — in text, not by dimming alone.
+  "A shortcut whose control is unavailable right now does nothing at all; it never queues an action
+  for later."
+- **⌥S** stops a *running* run only. It can never reach the button's other face, **Clear Run &
+  Receipts**.
+- `Cmd+Enter` inside the goal field is a separate binding: it fires the current primary action, not
+  the approve action.
+- A held key does not re-approve, re-stop, or re-prepare; auto-repeat is ignored.
+- The editor's own tool shortcuts are switched off inside the workspace, so typing a bare letter in
+  the goal field will not change your active tool.
+- When the workspace opens, focus lands on the current primary action if there is one, otherwise on
+  the goal field — and it never takes focus away from somewhere you deliberately put it.
+
+---
+
+## Keyless on-device planning versus provider runs
+
+This is the single most important boundary on the surface.
+
+**What ships in a built app (hosted, installed, or offline):** the whole Agent Run workspace, driven
+by the **deterministic on-device local planner**. No API key, no account, no companion process, no
+backend, and **no network request of any kind**. This became true in ADR 0024; before it, every
+production build tree-shook Agent Run away entirely.
+
+**What is local development only:** the **Gemini companion**. It requires a local Vite `serve`
+server started with the Keychain-backed wrapper —
+
+```
+~/.config/ai-keys/run.zsh npm run automation:agent-companion
+```
+
+— and its transport, provider endpoint, and model identity are **absent from build output**. In a
+built app the **Run source** disclosure offers only **Local planner**, the header pill reads
+**On-device**, and the Google Gemini transfer disclosure does not exist.
+
+Agent Run's UI is gated by `__AGENT_RUNS__`, which defaults on in every build; the provider path is
+gated separately by `__LOCAL_AI_COMPANION__`, which is only ever true under `serve` with
+`GIMPSHOP_LOCAL_AI=1`.
+
+**A cost you should know about.** Agent Run's code is downloaded on demand, not at install: the
+feature body (about 196 kB gzip) arrives the first time you open the workspace and is cached from
+then on. Opening it for the first time **while offline** will therefore fail in the ordinary
+"not cached" way rather than silently.
+
+**The on-device planner is small, and honest about it.** It serves a closed set of explicit
+non-destructive commands. When your goal is outside that set it refuses before anything runs: "The
+local planner serves a small closed set of explicit non-destructive commands, and this goal matches
+none of them. Try a local planner starter, or use the manual editor." Where a companion *is*
+available, and only there, that refusal adds "The Gemini source may handle it."
+
+Whichever source proposes, **the review pipeline is identical**: same validation, same checkpoints,
+same exact preview, same approval, same Undo.
+
+---
+
+## Budgets: what the agent may spend versus what it may change
+
+### Cost budgets are not authority budgets
+
+Agent Run classifies its budgets structurally before it tunes any number (ADR 0025):
+
+- **Cost budgets** are provider-capacity settings — turns, visual observations, planning rounds,
+  output tokens, dispatch interval. Raising one lets the agent *look and think* more.
+- **Authority budgets** are document-control settings — the mutation count, the requirement for your
+  confirmation, UI gates, and the command allowlist. Raising one lets the agent *change* more without
+  review, and that always requires its own decision record.
+
+The live grant for an Interactive S run is **20 turns / 4 edits / 12 visual observations**. The
+protocol's outer ceilings are 32 turns, 8 mutations, and 24 visual observations. The budget HUD
+groups the meters by exactly this distinction — **Capacity** and **Authority** — and states what
+running out of each one costs you, because "Edits 3/4" is frightening until you know it is a ceiling
+on unreviewed editing rather than a countdown to a locked-out application.
+
+Running out is a normal, stated outcome, not an error:
+
+- "This run has used all of its turns, so nothing more will start. Review the result, or prepare a
+  new exact preview for a new run."
+- "This run has used all of the changes it was allowed to make. Review the result, or start a new
+  run."
+- "This run has used all of its visual checks. Start a new run to keep going."
+
+### Repair economics: what a failed attempt costs
+
+A repair attempt that is **provably reverted** returns the mutation-authority unit it consumed
+(ADR 0026). The rules, exactly:
+
+- **Only a proven revert refunds.** A failed, partial, or unproven revert refunds nothing and ends
+  the repair loop for that step immediately: "A failed attempt could not be proven undone, so nothing
+  further was attempted and the run is closed."
+- **At most 3 attempts per expectation**, and **at most 8 reverted attempts per run**. Reaching
+  either stops the run with its own distinct message.
+- **A non-converging loop stops early.** If an attempt does not move the measurement strictly closer
+  to its target than the previous one, the run stops rather than trying the same thing again: "A
+  repeated attempt did not get any closer to the stated expectation, so the run stopped instead of
+  trying the same thing again. The document was left unchanged."
+- **Cost budgets are still spent.** Turns and visual observations are consumed per attempt and are
+  never refunded. Iteration is paid for in capacity, not in authority.
+- **Confirmation is never reusable.** A destructive or external command is never auto-retried, and
+  approving one attempt does not authorize another. Every re-attempt prepares a fresh preview for
+  fresh consent.
+- **A refund never erases a record.** Every attempt, including every reverted one, stays in the
+  journal and the receipt — which is why a three-attempt repair reads as "3 attempts, 2 reverted, 1
+  committed" and not as a first-try success.
+
+The practical guarantee: the worst you can be exposed to without review is still **4 committed
+edits**, plus attempts each proven to have left no trace.
+
+---
+
+## What can go wrong
+
+These are real states the surface can reach, with the app's own wording and what it does about each.
+
+**Nothing to run against.**
+"Open or create a document before preparing an Agent Run preview." The primary action stays disabled
+until a document exists.
+
+**The goal is outside what the planner can do.**
+"The local planner would not take this goal, so it stopped. Nothing left the browser and nothing was
+changed." The preflight badge usually warns you before you spend anything.
+
+**The goal is ambiguous.**
+"This goal matches more than one on-device command equally well, so nothing would be proposed. Name
+one operation explicitly." Nothing is guessed.
+
+**The agent has no tool for it.**
+"Agent Run has no command for that. Rephrase it as an edit it supports, or make the change yourself
+in the editor." Related refusals name the missing precondition instead — "This edit needs an editable
+layer. Select one, then prepare a new exact preview."
+
+**The agent proposes the same rejected thing twice.**
+"Gemini proposed the same action again, and it still could not be supported or proven. The run
+stopped. Rephrase the goal, or make the change yourself in the editor."
+
+**Your policy blocked it.**
+"Your Agent Operation Policy blocks this kind of operation, so it was refused before you were ever
+asked to approve it. Nothing was changed and no budget was used." If the same blocked class is
+proposed again the run stops and points at the fix: "Rephrase the goal, or set that operation to
+Allow or Ask in Agent Operation Policy."
+
+**Your saved policy could not be read.**
+"Your saved Agent Operation Policy could not be read. Until it can, every operation is reviewed
+before it runs and nothing is blocked. The saved value was left untouched — fix it, or choose Reset
+to Catalog Defaults." It fails toward more review, not less.
+
+**The document changed underneath the run.**
+"The document changed while the action was running, so the run stopped." Or, for a stale turn: "The
+document or the list of available commands changed, so this turn is out of date. Prepare a new exact
+preview." Or, at the fence: "The run stopped: it could not confirm that the document and the list of
+available commands are still the ones it started with."
+
+**An edit landed but the receipt was incomplete.**
+"The document was changed, but the action did not return a complete receipt, so exactly what changed
+is not known. Look at the document before continuing. Undo may be available." The stronger form
+stops the run: "The document may have been changed — the action returned no complete receipt, so
+this is not certain. Agent Run stopped. Check the document, and undo if you need to."
+
+**A pixel edit could not prove it undid itself.**
+"A pixel edit could not confirm that it undid itself. Agent Run stopped. Check the document, and
+undo if you need to." And, when the state is genuinely uncertain: "A pixel edit could not be
+verified, so what is on the canvas now is uncertain. Look at the image, and reload the document if it
+looks wrong. Do not retry this run."
+
+**The canvas stopped rendering after a change committed.**
+"The change was made, but the canvas stopped rendering before the result could be checked. Prepare a
+recovery preview to see it, or undo the change." The primary action becomes **Prepare Recovery
+Preview**.
+
+**A preview could not be rolled back cleanly.**
+"The preview was rolled back, but the editor could not prove the document is exactly as it was. Open
+History and check the last few steps before you continue."
+
+**A rollback or rewind could not be verified.**
+"Undoing the whole run could not be verified, so the document may not be where you expect. Open
+History and settle it with Undo or Redo before continuing." The control shows this as **Rollback
+needs attention** and never retries on your behalf.
+
+**A stored rewind offer cannot be proven in this page session.**
+The offer does not silently vanish; it explains itself as "Rewind unavailable: …" with the coded
+reason.
+
+**Run history is unavailable.**
+"History unavailable. Stored runs could not be opened on this device; the editor and any applied
+edits are unaffected." with a **Retry** button. A history failure never affects a run. Individual
+unreadable entries are counted and skipped rather than hiding the whole list.
+
+**Copying a receipt fails.**
+"Could not copy the run receipt. You can download it instead." A download is a *request*: "Run
+receipt download requested. Confirm it saved."
+
+**The companion is not connected** *(local development only)*.
+"The local Gemini companion is not running. Start it with `~/.config/ai-keys/run.zsh npm run
+automation:agent-companion`, then check again." Related states cover a wrong profile, a busy
+companion, rate limiting, timeouts, and unavailability — all of which end with the document
+unchanged and the same remedy: prepare a new exact preview.
+
+---
+
+## Boundaries and cross-references
+
+- **Not a Jobs runner.** An interactive run is memory-only and says "It is not saved to Jobs." Keep
+  the tab open while using it. **Save Checkpoint to Jobs** stores a checkpoint that carries no
+  execution authority.
+- **No files, no exports, no downloads by the agent.** Agent Run may request one bounded export
+  declaration for your review; it cannot encode, mint export authority, request a download, or choose
+  a destination. Removing that request reports "Export request removed. No export was prepared or
+  downloaded."
+- **No spatial authority.** Recognised region goals go to Local Region Review, where you mark the
+  regions and choose the treatment.
+- **Colour and geometry limits.** Agent Run may choose only foreground, background, or last-picked
+  for Color Range, or derive a selection from the observed active layer's bounds or text outline. No
+  RGB value, pixel sample, coordinate, or region crosses the boundary.
+- **Live-provider behaviour is unproven.** The evidence lanes for the companion path are narrow and
+  explicitly scoped; see `docs/CAPABILITY_MATRIX.md`, which is authoritative about what is shipped,
+  what is gated, and what is not promised.
+
+Related chapters and documents:
+
+- [Overview and first run](overview.md) — where the Agent workspace sits in the application window.
+- [History and undo](history-and-undo.md) — the native history every agent edit lands in, and the
+  visual scrubber the rollback messages point you at.
+- `docs/AUTOMATION.md` — the automation reference, including the companion lifecycle and canaries.
+- `docs/CAPABILITY_MATRIX.md` — the authoritative shipped / gated / unsupported boundary.
+- ADR [0024](../adr/0024-keyless-agent-run-ships.md) — keyless Agent Run ships.
+- ADR [0025](../adr/0025-cost-budgets-are-not-authority-budgets.md) — cost budgets are not authority
+  budgets.
+- ADR [0026](../adr/0026-repair-attempts-refund-on-proven-revert.md) — repair attempts refund
+  mutation authority on proven revert.
