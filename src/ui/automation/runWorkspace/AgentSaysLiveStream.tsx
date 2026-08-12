@@ -22,10 +22,10 @@ export function AgentSaysLiveStream({
       aria-label="Agent says"
       className="mt-2 min-w-0 border-l-2 border-border pl-3"
     >
-      <p className="text-[10px] font-medium uppercase tracking-wide text-muted">
+      <p className="text-[11px] font-medium uppercase tracking-wide text-muted">
         Agent says
       </p>
-      <p className="mt-1 break-words text-[11px] italic leading-4 text-muted">
+      <p className="mt-1 break-words text-[12px] italic leading-5 text-secondary">
         {text}
       </p>
     </aside>

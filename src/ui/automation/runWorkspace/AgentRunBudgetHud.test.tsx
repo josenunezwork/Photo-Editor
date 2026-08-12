@@ -4,7 +4,10 @@ import { cleanup, render, screen } from "@testing-library/react";
 
 import { AgentRunBudgetHud, burndownBarWidth } from "./AgentRunBudgetHud";
 import { AGENT_RUN_OPERATIONAL_BUDGET } from "@/lib/automation/agent/agentRunBudget";
-import { AGENT_RUN_BURNDOWN_BP_MAX } from "@/lib/automation/agent/agentRunBurndown";
+import {
+  AGENT_RUN_BURNDOWN_BP_MAX,
+  AGENT_RUN_BURNDOWN_KIND_NOTES,
+} from "@/lib/automation/agent/agentRunBurndown";
 import {
   MAX_AGENT_MUTATIONS,
   MAX_AGENT_TURNS,
@@ -103,6 +106,42 @@ describe("AgentRunBudgetHud mounting", () => {
     expect(screen.getByTestId("agent-run-budget-meter").textContent).not.toMatch(
       /cost|price|token|quota|\$/i,
     );
+  });
+});
+
+describe("AgentRunBudgetHud budget-kind grouping", () => {
+  it("groups the axes under the ADR 0025 kind each one meters", () => {
+    renderHud(liveView());
+    const capacity = document.querySelector('[data-agent-burndown-kind="cost"]');
+    const authority = document.querySelector(
+      '[data-agent-burndown-kind="authority"]',
+    );
+    expect(capacity?.textContent).toContain("Capacity");
+    expect(capacity?.textContent).toContain("Turn 1/20");
+    expect(capacity?.textContent).toContain("Observations 1/12");
+    expect(capacity?.textContent).not.toContain("Edits");
+    expect(authority?.textContent).toContain("Authority");
+    expect(authority?.textContent).toContain("Edits 1/4");
+    expect(authority?.textContent).not.toContain("Turn ");
+  });
+
+  it("says what each kind of spend actually costs, so a count is not an alarm", () => {
+    renderHud(liveView());
+    expect(
+      document.querySelector('[data-agent-burndown-kind="cost"]')?.textContent,
+    ).toContain(AGENT_RUN_BURNDOWN_KIND_NOTES.cost);
+    expect(
+      document.querySelector('[data-agent-burndown-kind="authority"]')
+        ?.textContent,
+    ).toContain(AGENT_RUN_BURNDOWN_KIND_NOTES.authority);
+  });
+
+  it("never elides an axis line or its note", () => {
+    renderHud(liveView({ turns: 20 }));
+    const meter = screen.getByTestId("agent-run-budget-meter");
+    for (const node of meter.querySelectorAll("*")) {
+      expect(node.getAttribute("class") ?? "").not.toContain("truncate");
+    }
   });
 });
 

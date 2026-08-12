@@ -1,0 +1,219 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it } from "vitest";
+import { cleanup, render, screen } from "@testing-library/react";
+
+import { AGENT_TURN_STREAM_STAGES } from "@/lib/automation/agent/agentRunProtocol";
+
+import { AgentRunStatusPanel } from "./AgentRunStatusPanel";
+import { STREAM_STAGE_COPY, statusMessage } from "./copy";
+import type { AgentRunStage, TimelineOutcome } from "./types";
+
+afterEach(cleanup);
+
+const ALL_STAGES: readonly AgentRunStage[] = [
+  "idle",
+  "preparing-preview",
+  "awaiting-consent",
+  "requesting",
+  "executing",
+  "paused",
+  "finished",
+  "stopped",
+];
+
+/** Stages that mean "the agent is doing something right now". */
+const WORKING_STAGES: readonly AgentRunStage[] = [
+  "preparing-preview",
+  "requesting",
+  "executing",
+];
+
+/** Stages that mean "this run cannot move until you act". */
+const WAITING_STAGES: readonly AgentRunStage[] = ["awaiting-consent", "paused"];
+
+const STATUS_CODE = "agent-completed";
+
+function renderPanel(
+  overrides: {
+    readonly latestOutcome?: TimelineOutcome;
+    readonly spatialGoal?: boolean;
+    readonly stage?: AgentRunStage;
+    readonly statusCode?: string;
+    readonly streamStage?: (typeof AGENT_TURN_STREAM_STAGES)[number] | null;
+  } = {},
+) {
+  return render(
+    <AgentRunStatusPanel
+      latestOutcome={overrides.latestOutcome}
+      spatialGoal={overrides.spatialGoal ?? false}
+      stage={overrides.stage ?? "idle"}
+      statusCode={overrides.statusCode ?? STATUS_CODE}
+      streamStage={overrides.streamStage ?? null}
+      subscribeAgentSaysLive={() => () => {}}
+    />,
+  );
+}
+
+function panel(): HTMLElement {
+  const found = document.querySelector<HTMLElement>("[data-agent-run-stage]");
+  if (!found) throw new Error("status panel is not mounted");
+  return found;
+}
+
+describe("AgentRunStatusPanel mounting", () => {
+  it("renders nothing for a spatial goal, exactly as before", () => {
+    const { container } = renderPanel({ spatialGoal: true });
+    expect(container.firstChild).toBeNull();
+  });
+
+  it("renders nothing while idle on a companion-probe status code", () => {
+    for (const statusCode of [
+      "checking-companion",
+      "companion-incompatible",
+      "companion-unavailable",
+      "companion-ready",
+    ]) {
+      const { container } = renderPanel({ stage: "idle", statusCode });
+      expect(container.firstChild).toBeNull();
+      cleanup();
+    }
+  });
+
+  it("keeps the stage, status-code, and live-region contract the host relies on", () => {
+    renderPanel({ stage: "paused" });
+    expect(panel().getAttribute("data-agent-run-stage")).toBe("paused");
+    expect(panel().getAttribute("data-agent-run-status-code")).toBe(STATUS_CODE);
+    expect(panel().getAttribute("role")).toBe("status");
+    expect(panel().getAttribute("aria-live")).toBe("polite");
+  });
+
+  it("still escalates to an alert when the latest step failed", () => {
+    renderPanel({ latestOutcome: "failed", stage: "paused" });
+    expect(panel().getAttribute("role")).toBe("alert");
+    expect(panel().getAttribute("aria-live")).toBeNull();
+  });
+
+  it("exposes exactly one element carrying each host-read attribute", () => {
+    renderPanel({ stage: "requesting", streamStage: "validating" });
+    expect(document.querySelectorAll("[data-agent-run-stage]")).toHaveLength(1);
+    expect(
+      document.querySelectorAll("[data-agent-run-status-code]"),
+    ).toHaveLength(1);
+    expect(
+      document.querySelectorAll("[data-agent-run-stream-stage]"),
+    ).toHaveLength(1);
+  });
+});
+
+describe("AgentRunStatusPanel says which state it is in, in words", () => {
+  it("gives every stage a visible state label", () => {
+    const labels = new Map<AgentRunStage, string>([
+      ["idle", "Idle"],
+      ["preparing-preview", "Working"],
+      ["awaiting-consent", "Waiting for you"],
+      ["requesting", "Working"],
+      ["executing", "Working"],
+      ["paused", "Waiting for you"],
+      ["finished", "Finished"],
+      ["stopped", "Stopped"],
+    ]);
+    for (const stage of ALL_STAGES) {
+      renderPanel({ stage });
+      expect(screen.getByText(labels.get(stage) as string)).toBeTruthy();
+      cleanup();
+    }
+  });
+
+  it("names the failed state rather than leaving a red border to say it", () => {
+    renderPanel({ latestOutcome: "failed", stage: "stopped" });
+    expect(screen.getByText("Failed")).toBeTruthy();
+    expect(panel().getAttribute("data-agent-run-activity")).toBe("failed");
+    expect(panel().className).toContain("border-l-danger");
+  });
+
+  it("lets an in-flight stage outrank the previous step's failure", () => {
+    renderPanel({ latestOutcome: "failed", stage: "requesting" });
+    expect(panel().getAttribute("data-agent-run-activity")).toBe("working");
+    expect(screen.getByText("Working")).toBeTruthy();
+    expect(panel().className).not.toContain("border-l-danger");
+  });
+
+  it("still shows the status sentence as its own readable line", () => {
+    renderPanel({ stage: "finished" });
+    expect(screen.getByText(statusMessage(STATUS_CODE)).tagName).toBe("P");
+  });
+});
+
+describe("AgentRunStatusPanel separates working from waiting", () => {
+  it("spends the accent border only on the states blocked on the operator", () => {
+    for (const stage of ALL_STAGES) {
+      renderPanel({ stage });
+      const accented = panel().className.includes("border-accent");
+      expect(accented).toBe(WAITING_STAGES.includes(stage));
+      cleanup();
+    }
+  });
+
+  it("shows the single in-flight indicator only while the agent is working", () => {
+    for (const stage of ALL_STAGES) {
+      renderPanel({ stage });
+      const indicators = document.querySelectorAll(
+        "[data-agent-run-inflight]",
+      );
+      expect(indicators).toHaveLength(WORKING_STAGES.includes(stage) ? 1 : 0);
+      cleanup();
+    }
+  });
+
+  it("animates nothing but that one indicator, and hides it from assistive technology", () => {
+    renderPanel({ stage: "executing" });
+    const animated = Array.from(panel().querySelectorAll("*")).filter((node) =>
+      (node.getAttribute("class") ?? "").split(/\s+/).includes("animate-spin"),
+    );
+    expect(animated).toHaveLength(1);
+    expect(animated[0]?.getAttribute("data-agent-run-inflight")).toBe("true");
+    expect(animated[0]?.getAttribute("aria-hidden")).toBe("true");
+  });
+});
+
+describe("AgentRunStatusPanel turn progress", () => {
+  it("shows the closed stream copy and one tick per wire stage while requesting", () => {
+    renderPanel({ stage: "requesting", streamStage: "request-sent" });
+    expect(screen.getByText(STREAM_STAGE_COPY["request-sent"])).toBeTruthy();
+    expect(panel().getAttribute("data-agent-run-stream-stage")).toBe(
+      "request-sent",
+    );
+    const ticks = panel().querySelectorAll("[aria-hidden='true'] > span");
+    expect(ticks).toHaveLength(AGENT_TURN_STREAM_STAGES.length);
+  });
+
+  it("marks exactly the stages the turn has reached, in wire order", () => {
+    for (const [index, stage] of AGENT_TURN_STREAM_STAGES.entries()) {
+      renderPanel({ stage: "requesting", streamStage: stage });
+      const ticks = Array.from(
+        panel().querySelectorAll<HTMLElement>("[aria-hidden='true'] > span"),
+      ).map((tick) =>
+        tick.className.includes("bg-accent-muted")
+          ? "done"
+          : tick.className.includes("bg-accent")
+            ? "current"
+            : "pending",
+      );
+      expect(ticks).toEqual(
+        AGENT_TURN_STREAM_STAGES.map((_, position) =>
+          position < index ? "done" : position === index ? "current" : "pending",
+        ),
+      );
+      cleanup();
+    }
+  });
+
+  it("draws no turn progress outside a streaming request", () => {
+    renderPanel({ stage: "executing", streamStage: "validating" });
+    expect(panel().getAttribute("data-agent-run-stream-stage")).toBeNull();
+    expect(screen.getByText(statusMessage(STATUS_CODE))).toBeTruthy();
+    expect(panel().querySelectorAll("[aria-hidden='true'] > span")).toHaveLength(
+      0,
+    );
+  });
+});
