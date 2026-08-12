@@ -505,12 +505,24 @@ needs the boundary attribute of its own.* Assert it in a test as you write the p
 tell you.
 
 **Rule 2 — a keyboard widget only guards the keys it handles, so its other axis falls through.**
-*Any control that takes `tabIndex` and owns some keys needs the boundary attribute for the keys it
-does not own.* A widget that calls `preventDefault()` on its own keys is safe on those keys — the
-window-level consumer at `src/ui/canvas/hooks/useCanvasInteraction.ts:4528-4530` bails on
-`event.defaultPrevented`, and React's root-delegated listener runs first. The unowned axis has no
-such protection and goes straight through to the Move-tool nudge at `:4720`, registered on `window`
-at `:4737`.
+The precise predicate, because a loose version of this rule sends people adding the attribute to
+controls that are already covered:
+
+> A **focusable** control **whose role is not in `EDITABLE_SHORTCUT_BOUNDARY_SELECTOR`**, that owns
+> **some keys but not others**, needs the boundary attribute for the keys it does not own.
+
+All three clauses do work. A widget that calls `preventDefault()` on its own keys is safe *on those
+keys* — the window-level consumer at `src/ui/canvas/hooks/useCanvasInteraction.ts:4528-4530` bails on
+`event.defaultPrevented`, and React's root-delegated listener runs first — so only the unowned keys
+are exposed, and they go straight through to the Move-tool nudge at `:4720`, registered on `window`
+at `:4737`. And a control whose role is already on the boundary list is covered by a different
+mechanism entirely: `isEditableTarget` (`src/lib/keymap.ts:475`) matches
+`[role="combobox"]` plus `listbox, option, treegrid, row, dialog, alertdialog, menu, menuitem,
+menuitemcheckbox, menuitemradio` (`:427-428`). Dialogs, menus, listboxes, comboboxes and grid rows
+need nothing.
+
+That is exactly why the two separators were the whole gap: `role="separator"` is not on that list,
+and neither is a plain `div[tabindex]`.
 
 Measured live in a built preview (Move tool, unlocked layer, tool-options position readout):
 
@@ -524,6 +536,34 @@ the boundary attribute rather than more key cases — which covers whatever keys
 handle today and keeps covering them when the key list changes. Regression tests assert the ancestry
 in `AppShell.test.tsx` and `PanelDock.width.test.tsx`, since jsdom cannot see the collision.
 
+One consequence for the new Agent Run layouts: the boundary attribute is load-bearing on the
+**column** presentation, which is not a dialog. The narrow **sheet** was already outside the nudge
+before the attribute was added, because it carries `role="dialog"` when open and so matches
+`isEditableTarget` by role.
+
+**The rest of the population, swept.** Applying the predicate: the roles that can own arrows and are
+*not* on the boundary list are `separator` (both instances now fixed) and `slider`. The two sliders
+are **covered by construction**, because each owns the entire arrow set and so has no unowned axis:
+
+- `src/ui/primitives/Slider.tsx:93` (Radix) — the shipped handler at
+  `node_modules/@radix-ui/react-slider/dist/index.mjs:319-330` calls `preventDefault()` on `Home`,
+  `End`, and `PAGE_KEYS.concat(ARROW_KEYS)` — all four arrows plus PageUp/PageDown.
+- `src/ui/primitives/ScrubValue.tsx:178` (`role="slider"`, `tabIndex={0}`) — `:133-147` handles
+  ArrowUp/ArrowRight/ArrowDown/ArrowLeft/Home/End and reaches `event.preventDefault()` on every one.
+
+And the consumer side is closed too: enumerating **every** `window` keydown registration in `src`
+(8 non-test hits) leaves exactly one arrow consumer on the editor route —
+`useCanvasInteraction.ts:4737`. The others are Space-panning and Escape
+(`useCanvasInteraction.ts:247`), Escape (`CanvasView.tsx:2441`, `NotificationCenter.tsx:86`), the
+capture-phase blocker (`AppShell.tsx:584`), the hub (`ProjectHub.tsx:351`), cull mode
+(`CullMode.tsx:353`), and `useGlobalKeymap` (`keymap.ts:923`), which binds no arrows.
+
+**Stated honestly: that is an argument from the shipped implementations plus a listener enumeration,
+not a live measurement.** It is decisive for the arrow/nudge collision — no unowned arrow exists to
+leak — and it says nothing about non-arrow keys reaching `useGlobalKeymap`, which per the note at the
+top of this section cannot be probed synthetically anyway. If either slider ever loses a key from its
+own handler, it re-enters the population.
+
 **How this audit originally got it wrong, because the same mistake is easy to repeat.** An earlier
 revision of this finding called the collision latent, on the grounds that no global arrow consumer
 existed. That search was wrong: it swept `src/lib/keymap.ts` and the `src/ui` panels by key name and
@@ -531,7 +571,8 @@ concluded the only Arrow handlers were element-scoped (`NavigatorPanel.tsx:34`,
 `ColorPanel.tsx:995`, `PropertiesPanel.tsx:713`). The real consumer lives in
 `src/ui/canvas/hooks/`, its key check sits ~200 lines above its `window.addEventListener`, and
 neither is near anything named like a shortcut. **Search for the registration, not the key** —
-`grep -rn "addEventListener('keydown'" src` — and read outward from there.
+`grep -rn "addEventListener('keydown'" src` — and read outward from there. That is the sweep above,
+and it is the one that terminates.
 
 ---
 
