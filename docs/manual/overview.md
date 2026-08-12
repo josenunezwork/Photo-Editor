@@ -80,8 +80,9 @@ afterwards.
    without committing anything. Move the pointer away and the live canvas returns.
 6. **Save or export.** **File ▸ Save Project** (**Cmd+S**) writes the native `.gimpshop` archive
    with layers, masks, effects, styles, text, guides, and annotations intact. **File ▸ Export for
-   Web…** opens the export workspace for PNG / JPEG / WebP delivery. **File ▸ Quick Export PNG** is
-   the one-step version.
+   Web…** opens the **Export for Web** workspace dialog, which encodes PNG, JPEG, WebP, TIFF, BMP,
+   and PDF — plus AVIF where the browser can encode it. **File ▸ Quick Export PNG** is the one-step
+   version.
 7. **Get back to the hub.** Click the **GIMPshop Web** wordmark button at the far left of the menu
    bar (its accessible name is **Open the Project Hub**), or press **Cmd+Shift+P**. Your open tabs,
    pixels, layers, history, and view are all preserved.
@@ -103,7 +104,8 @@ A left navigation rail (a segmented row on narrow screens) switches three sectio
 A **Continue editing** strip appears above the active section whenever at least one document is
 open, with one card per tab.
 
-Four ways back to the hub, all of which preserve every open tab:
+Four ways back to the hub. The first three preserve every open tab; the fourth is simply what
+closing your last document does:
 
 - the wordmark button at the far left of the menu bar (**Open the Project Hub**);
 - **Window ▸ Project Hub**, or **Cmd+Shift+P**;
@@ -112,7 +114,9 @@ Four ways back to the hub, all of which preserve every open tab:
 
 While the hub is open, the editor chrome steps aside and the menu bar shows only **File** and
 **Help**; **File** is trimmed to **New…**, **Open…**, **Open Recent…**, and **Open Folder…**. Every
-other command stays registered, so the command palette and shortcuts still reach them.
+other command stays registered — the command palette still finds and describes them — but it holds
+them disabled with the reason "Continue editing before using this command", and the global keymap
+yields too: only **Cmd+K**, **Cmd+N**, **Cmd+Shift+P**, and **?** / **F1** still fire from the hub.
 
 ## Essentials and Pro workspaces
 
@@ -125,7 +129,7 @@ Color — where only the selected panel is shown and it gets the full dock heigh
 carries a short **Hint** line, and a contextual action bar over the canvas offers the best live next
 steps with a **More actions** button into the command center.
 
-**Pro** puts every tool on the toolbar and adds the Automation, Scopes, Navigator, and Projects dock
+**Pro** puts every tool on the toolbar and adds the Automation, Scopes, Navigator, and Project dock
 panels, the full diagnostic status bar, and the top-bar editor-handoff control.
 
 This is a disclosure choice, not a capability level. Both workspaces use the same document, layers,
@@ -154,7 +158,7 @@ requested panel — those menu entries say so, for example **Open Scopes Panel i
 
 With the hub closed and a document open, the window is laid out top to bottom:
 
-- **Menu bar** (top row, always present). From the left: the **GIMPshop Web** wordmark button,
+- **Menu bar** (top row; hidden only in Zen mode). From the left: the **GIMPshop Web** wordmark button,
   then File, Edit, Image, Layer, Select, Filter, View, Window, Help. At very narrow widths this
   strip scrolls horizontally. On the right: the **Agent Run** button, the hosted account button
   (hosted builds), the Essentials/Pro control, the editor-handoff button (Pro only), the command
@@ -223,10 +227,12 @@ preview for your consent. Nothing is undone without your click unless you had al
 review to a milestone. Every attempt, including the undone ones, stays in the receipt and journal.
 See [ADR 0026](../adr/0026-repair-attempts-refund-on-proven-revert.md).
 
-## Three ways to inspect without changing anything
+## Three ways to inspect without changing pixels
 
-These three surfaces are read-only by design. None of them creates a history entry, marks the
-document dirty, or changes exported pixels.
+None of these three surfaces changes exported pixels. Two of them — the history scrubber and the
+provenance inspector — are strictly read-only: they create no history entry and never mark the
+document dirty. Annotations are the exception: they leave pixels alone but they *are* document
+content, so placing, moving, editing, or deleting one is an ordinary undoable edit.
 
 - **Visual history scrubber.** History rows carry a small composite thumbnail of that state. Hover a
   row — or Tab to it for the same result from the keyboard — to show that past composite over the
@@ -237,11 +243,14 @@ document dirty, or changes exported pixels.
 - **Canvas annotations.** **View ▸ Add Annotation** (or search `add annotation` in the command
   palette), then click a point on the image and type the note. The app prompts with "Click the image
   to place an annotation." The pin is anchored to a *document* coordinate, so it holds position
-  through pan, zoom, and window resize while staying a constant screen size. Click or focus a pin to
-  edit it, drag to move it, arrow-key to nudge (Shift+arrow moves 10 px), Delete or Backspace to
-  remove it. **View ▸ Show/Hide Annotations** hides every pin. Annotations save inside `.gimpshop`
-  projects, but they are never image content: they do not appear in exports, copied composites,
-  flattened images, snapshots, history thumbnails, or Agent Run previews.
+  through pan, zoom, and window resize while staying a constant screen size. Click a pin — or focus
+  it and press Enter or Space — to edit it, drag to move it, arrow-key to nudge (Shift+arrow moves
+  10 px), Delete or Backspace to remove it. Each of those is a document change with its own history
+  entry (**Add annotation**, **Move annotation**, **Edit annotation**, **Delete annotation**) and it
+  marks the document dirty; **Cmd+Z** takes it back. **View ▸ Show/Hide Annotations** hides every
+  pin, and that toggle is a pure view preference. Annotations save inside `.gimpshop` projects, but
+  they are never image content: they do not appear in exports, copied composites, flattened images,
+  snapshots, history thumbnails, or Agent Run previews.
 - **Pixel provenance.** **View ▸ Inspect Pixel Provenance…**, then click one pixel. The read-only
   **Pixel Provenance Inspector** lists the actual GPU-rendered source, adjustment, layer-style,
   mask, opacity, and blend checkpoints that produced that final color, in pipeline order. A ΔE

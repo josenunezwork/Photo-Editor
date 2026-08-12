@@ -25,7 +25,7 @@ not there:
 | Foreground/background swatches | Toolbar | Toolbar |
 | **Scopes** panel | Not shown | Dock panel titled **Scopes**, in the **Inspector & precision** group |
 | **Histogram** | Inspector disclosure titled **Histogram** | Same |
-| Colour pipeline chip | Status bar (wide windows only) | Same |
+| Colour pipeline chip | Not shown | Status bar (wide windows only) |
 
 **Scopes is a Pro-only panel.** In Essentials, **Window ▸ Panels ▸ Scopes** reads
 **Open Scopes Panel in Pro Workspace** and switching to Pro is what the command
@@ -56,11 +56,12 @@ The defaults are `#F2F2F4` (foreground) and `#17171A` (background).
 The Color panel's top-left tile holds the two swatches (background behind,
 foreground in front). Click either one to make it the active edit target; the
 active target is outlined in the accent colour, and the **FG** / **BG** buttons
-below the tile do the same thing. Everything under those buttons — spectrum,
-HEX, RGB, HSV — edits whichever target is active. The heading above the HEX row
-reads **Foreground** or **Background** so you always know.
+in the row below the tile do the same thing. Every other colour control in the
+panel — the spectrum beside the tile, and the HEX / RGB / HSV block below the
+palettes — edits whichever target is active. The heading above the HEX row reads
+**Foreground** or **Background** so you always know.
 
-- **Spectrum control.** The upper block is a saturation/value field over the
+- **Spectrum control.** Sits to the right of the swatch tile. The upper block is a saturation/value field over the
   current hue; the strip below it is the hue slider. Both take pointer drags and
   the keyboard. In the field, arrow keys move saturation (left/right) and value
   (up/down) in steps of 0.01, `Shift` makes the step 0.1, and `Home` / `End` jump
@@ -104,10 +105,13 @@ Press `I` or choose the pipette in the toolbar. Click the canvas to sample.
 - A **Color picker recipe** pill summarises the current setup, and an intent pill
   shows the two destination swatches with their live colours.
 
-Menu and palette equivalents exist for every one of those settings:
-**Color Picker: Sample Foreground**, **Sample Background**, **Source Merged**,
-**Source Layer**, **Point Sample**, **3x3 Average**, **5x5 Average**. Search
-`eyedropper`, `picker merged`, or `sample background`.
+Command-palette equivalents exist for every one of those settings, in the
+**Tool Options** group: **Color Picker: Sample Foreground**, **Color Picker:
+Sample Background**, **Color Picker: Source Merged**, **Color Picker: Source
+Layer**, **Color Picker: Point Sample**, **Color Picker: 3x3 Average**, **Color
+Picker: 5x5 Average**. Each one also selects the Color Picker tool. Search
+`eyedropper`, `picker merged`, or `sample background`. These settings are not on
+any menu — the options bar and the palette are the only ways to reach them.
 
 **After a sample**, a **Last pick** chip appears in the options bar with the
 sampled swatch, target, source, sample size, and document position, plus three
@@ -117,9 +121,10 @@ swatch. The same three are on the Edit menu as **Copy Last Picked Color**,
 palette under `copy sampled hex`, `save picked color`, `send sample to background
 swatch`.
 
-The status bar previews the *next* pick before you have made one — for example
-`FG · Merged · 3x3` — and after a pick shows the sampled value, target, source,
-sample size, and coordinates.
+In the Pro workspace on a very wide window, the status bar previews the *next*
+pick before you have made one — labelled `Pick:`, for example `FG · Merged ·
+3x3` — and after a pick switches to `Last pick:` with the sampled value, target,
+source, sample size, and coordinates.
 
 **Layer sampling warnings.** With **Layer** selected, if there is no active
 raster layer the options bar shows **Layer sample unavailable** ("Select an
@@ -254,13 +259,15 @@ Compositing and filtering happen in linear-light RGB on RGBA16F textures, with a
 linear→sRGB conversion for display. When the device's WebGL2 lacks
 `EXT_color_buffer_float`, the engine falls back to RGBA8 intermediates.
 
-**Where you can read this.** The status bar shows a colour pipeline chip on wide
-windows:
+**Where you can read this.** The **Pro** status bar shows a colour pipeline chip
+on wide windows. Essentials does not show it, and with no document open the
+status bar drops to its "No document" form and the chip disappears entirely:
 
 - `RGB/Linear F16` — the float pipeline is active.
 - `RGB/Linear U8` — the 8-bit fallback is active. The tooltip substitutes
   "8-bit GPU fallback" for "16-bit float".
-- `RGB/Linear` — precision not yet determined, or no document open.
+- `RGB/Linear` — render precision not yet determined. The tooltip substitutes
+  "render precision initializing" for "16-bit float".
 
 Its tooltip spells out the full summary, in the form
 `Linear sRGB · 16-bit float · sRGB IEC61966-2.1` (or `… · <profile name>
@@ -420,8 +427,9 @@ and a live point count.
 - **Auto Contrast** — a stretch of the luminance channel only.
 - **Auto White Balance** — grey-world channel gains, clamped to 0.4–2.5.
 
-All four clip 0.4% of the samples off each end before measuring, and all four
-**append an editable Levels or Channel Mixer node** to the layer's effect stack
+The first three clip 0.4% of the samples off each end before measuring; Auto
+White Balance does not clip at all — it reads each channel's mean over the whole
+histogram. All four **append an editable Levels or Channel Mixer node** to the layer's effect stack
 rather than baking anything into pixels. You can retune or delete them
 afterwards. Palette searches: `auto color`, `auto contrast`, `enhance automatic
 correct white balance cast`.
@@ -536,7 +544,7 @@ over 16 MiB is rejected the same way.
 | Sample into the opposite swatch | Alt-click with the Color Picker |
 | Open the Color panel | **Window ▸ Panels ▸ Color**; palette `focus color panel` |
 | Open Scopes (Pro) | **Window ▸ Panels ▸ Scopes**; palette `focus scopes panel` |
-| Read the colour pipeline | Status bar chip (`RGB/Linear F16` / `U8`) |
+| Read the colour pipeline | Pro status bar chip (`RGB/Linear F16` / `U8`) |
 | Select every matching pixel | **Select ▸ Color Range…** |
 | Histogram corrections | **Image ▸ Auto Levels / Auto Color / Auto Contrast / Auto White Balance** |
 | Build a palette from the image | Color panel ▸ Saved ▸ **Extract palette from image** |

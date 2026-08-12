@@ -132,10 +132,10 @@ Closing the last one returns the hub.
 The **Projects** section is a full-content view of every project and every document inside
 it. It is available in both the Essentials and Pro workspaces — creating, renaming,
 deleting, notes, colour tags, ratings, analytics, culling, archives, and opening documents
-need no workspace switch. The dockable **Projects** panel described at the end of this
+need no workspace switch. The dockable **Project** panel described at the end of this
 chapter is the Pro-only surface.
 
-Reach it by choosing **Projects** in the rail, or from the Pro Projects panel's **Open in
+Reach it by choosing **Projects** in the rail, or from the Pro **Project** panel's **Open in
 the Projects browser** button, which opens the hub directly on that project.
 
 **The toolbar** sits above the grid, and only over the grid — never over a project's detail
@@ -303,15 +303,17 @@ An empty result explains itself: *"No picks yet."*, *"No rejects yet."*, or *"No
 rated ★3 or higher."*
 
 **Batch actions.** While a filter is narrowing the grid, a bar appears showing *"N
-documents shown"* plus two actions over exactly that set:
+documents shown"* plus two actions:
 
 - **Export picks** (with the Picks filter on) / **Export shown** (any other filter) —
-  downloads the filtered documents, one PNG each. Colliding names get ` (2)`, ` (3)`
+  downloads exactly the filtered set, one PNG each. Colliding names get ` (2)`, ` (3)`
   suffixes, and the result is summarised: *"Exported all N documents."*, or *"Exported 3 of
   5 documents. 2 could not be exported."*
-- **Remove rejects** — confirms first (*"Snapshot documents have their stored pixels
-  deleted; linked files stay on your device"*), then removes the reject-flagged documents
-  one at a time. The outcome is reported in a **Rejects Removed** dialog, or **Reject
+- **Remove rejects** — the one action that is *not* scoped to the filter: it targets every
+  reject-flagged document in the project, whether or not the current filter shows it, and
+  the confirmation names that count. It confirms first (*"Snapshot documents have their
+  stored pixels deleted; linked files stay on your device"*), then removes them one at a
+  time. The outcome is reported in a **Rejects Removed** dialog, or **Reject
   Removal Needs Attention** when some failed — which lists each one and tells you the rest
   stayed put so you can select **Remove rejects** again to retry only those.
 
@@ -364,7 +366,7 @@ to the **Cull** button you opened it from.
 
 ## Version history
 
-While a project document is open in the editor, the **Projects** panel (Pro dock) shows a
+While a project document is open in the editor, the **Project** panel (Pro dock) shows a
 **Save version** button on the row of the project the document was opened from. It archives
 the document's current state as a point-in-time version. The button appears only for a
 snapshot-backed document you opened from that project — a File-backed open records no such
@@ -463,9 +465,9 @@ bytes are not on this device.
 
 This is a portable transfer, not an unconditional complete-backup guarantee. If any
 document has to be skipped — a denied or missing file, a document that lives on another
-device — the archive is not downloaded silently. A **Partial Archive** dialog names every
-included and skipped document with its reason and asks you to choose **Download Partial
-Archive** or cancel. If nothing could be included at all, the dialog is titled **Archive
+device — the archive is not downloaded silently. A **Partial Archive** dialog says how many
+documents the archive includes and how many it excludes, lists every skipped document under
+**Skipped** with its reason, and asks you to choose **Download Partial Archive** or cancel. If nothing could be included at all, the dialog is titled **Archive
 Not Downloaded** and explains: *"No documents could be included in this archive. Re-grant
 access to the original files, add a saved snapshot, or download the cloud source, then try
 again."*
@@ -493,7 +495,8 @@ Cloud backup never uploads, while it can skip unreadable or remote-only document
 cloud copy may already hold.
 
 Snapshot documents restored from an archive arrive without a stored thumbnail, so their
-tiles show the generic image glyph until they are opened.
+tiles show the generic image glyph. Nothing back-fills it later — opening the document does
+not regenerate a stored thumbnail.
 
 ## Cloud backup (hosted builds only)
 
@@ -529,8 +532,9 @@ backup unavailable."*
 **What uploads, per opted-in project:** the project's metadata (name, notes, colour tag,
 timestamps, and each document's metadata including its small thumbnail), plus one lossless
 `.gimpshop` archive per **snapshot** document. Each document archive is capped at **50
-MiB**; a document over that is skipped and reported on the badge as *"1 document too large
-to back up"* rather than uploaded.
+MiB**; a document over that is skipped rather than uploaded, and the badge flips to
+**Backup error** with *"1 document too large to back up"* as the reason you get by hovering
+it.
 
 **What never uploads:** documents backed by an on-disk **File** handle — those are your own
 files and stay on the device that holds them. When a project has any, the section says so:
@@ -555,9 +559,9 @@ circumstances.
 
 A cloud deletion never destroys local data.
 
-## The Projects panel (Pro dock)
+## The Project panel (Pro dock)
 
-The Pro workspace adds a dockable **Projects** panel for working with projects without
+The Pro workspace adds a dockable **Project** panel for working with projects without
 leaving the editor. Switch to Pro from the top-bar mode control, the View menu, or
 Preferences. This is a presentation choice: Essentials and Pro are a free, local device
 preference.
