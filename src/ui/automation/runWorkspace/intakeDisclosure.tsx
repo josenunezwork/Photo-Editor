@@ -61,7 +61,11 @@ export function IntakeDisclosure({
             {title}
           </span>
           {supporting ? (
-            <span className="mt-1 block text-[11px] leading-4 text-muted">
+            // `text-secondary`, not `text-muted`: this summary takes
+            // `hover:bg-hover`, and `muted` on `hover` is 3.91:1 — under the
+            // 4.5:1 body text needs. The chevron above may stay `muted`
+            // because an icon is judged at 3:1.
+            <span className="mt-1 block text-[11px] leading-4 text-secondary">
               {supporting}
             </span>
           ) : null}

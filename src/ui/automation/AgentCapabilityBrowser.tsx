@@ -189,6 +189,12 @@ export function agentCapabilityPresentation(
       // A tinted `bg-accent-muted` emitted no rule — Tailwind 3 cannot apply
       // an opacity modifier to a bare `var(--token)` colour — so this badge
       // has been transparent. The plain token reads as intended.
+      //
+      // `text-accent-hover` here is deliberate and is *not* the state-colour
+      // rule's forbidden case: that rule bars `accent`/`danger` from label
+      // text because they measure 4.09:1 and 4.00:1 on panel. `accent-hover`
+      // is a separate, lighter token — 5.70:1 on `panel-raised`, over the
+      // 4.5:1 this 11px label needs. Do not "correct" it to `accent`.
       availabilityClassName:
         "border-accent-muted bg-panel-raised text-accent-hover",
       authorityBadge:
@@ -714,8 +720,8 @@ export function AgentCapabilityBrowserContents({
       </section>
       {/*
         IMP30: the controls stay put while the catalog scrolls. This dialog is
-        how a person finds out what the agent can do at all — 21 capability
-        families and 8 intent groups — and before this the search field, the
+        how a person finds out what the agent can do at all — every capability
+        family across 8 intent groups — and before this the search field, the
         view switch, and the availability filters all scrolled away as soon as
         you started reading, so refining a query meant scrolling back to the
         top. The dialog body is the scroll container (`DIALOG_BODY_CLASS`),
