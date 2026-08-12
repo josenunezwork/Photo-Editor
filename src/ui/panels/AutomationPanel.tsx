@@ -110,10 +110,24 @@ import { useAutomationJobCoordinator } from '@/app/AutomationJobCoordinatorProvi
 import { projectAutomationSubmission, validateProjectAutomationPlan } from '@/ui/automation/projectAutomationModel';
 import { AutomationMutationExecutor } from '@/ui/automation/automationMutationExecutor';
 import { TooltipIconButton } from '@/ui/primitives';
+import { openAgentWorkspace } from '@/lib/agentWorkspaceLayout';
 
-const AgentRunWorkspace = __AGENT_RUNS__
-  ? lazy(async () => ({ default: (await import('@/ui/automation/AgentRunWorkspace')).AgentRunWorkspace }))
-  : null;
+/*
+ * IMP30 Lane A — Agent Run no longer renders inside this panel.
+ *
+ * It used to be mounted here, which put the most consequential surface in the
+ * app inside a ~330 px dock accordion three levels deep, and made "open Agent
+ * Run" mean "switch the whole app to the Pro workspace". It now has its own
+ * full-height workspace beside the canvas (`AgentWorkspaceShell`), and this
+ * panel keeps the entry point so the surface stays findable from the dock.
+ *
+ * The opener imports no agent code: it flips one boolean in
+ * `@/lib/agentWorkspaceLayout`, and AppShell's lazy boundary fetches the agent
+ * segment. Rendering the workspace in two places at once would also mean two
+ * live controllers and two `#agent-run-goal` elements, which is why this is a
+ * move rather than an addition.
+ */
+const agentRunAvailable = __AGENT_RUNS__;
 
 /**
  * The MCP external-command inbox client, behind its own compile-time flag so
@@ -1975,10 +1989,23 @@ export function AutomationPanel() {
 
   return (
     <div className="space-y-3 p-3 text-[12px] text-secondary">
-      {AgentRunWorkspace ? (
-        <Suspense fallback={<div aria-live="polite" className="rounded border border-border bg-input p-3 text-[11px] text-muted">Loading Agent Run…</div>}>
-          <AgentRunWorkspace executionAvailable={automationExecution.available} />
-        </Suspense>
+      {agentRunAvailable ? (
+        <div className="rounded border border-border bg-input p-2">
+          <button
+            className="focus-ring flex min-h-11 w-full items-center gap-2 rounded border border-accent-muted bg-accent-muted/20 px-3 text-left text-[13px] font-medium text-primary transition-colors duration-150 ease-out hover:bg-accent-muted/35"
+            data-agent-run-panel-opener="true"
+            onClick={() => openAgentWorkspace()}
+            type="button"
+          >
+            <Bot aria-hidden="true" className="h-4 w-4 shrink-0 text-accent" />
+            <span className="min-w-0">
+              <span className="block">Open Agent Run</span>
+              <span className="block text-[11px] font-normal leading-4 text-muted">
+                Describe an outcome, then review the exact preview and every edit.
+              </span>
+            </span>
+          </button>
+        </div>
       ) : null}
 
       <div className="rounded border border-border bg-input p-2">
