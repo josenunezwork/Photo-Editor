@@ -59,15 +59,23 @@ const DEFAULT_RIGHT_TITLE = "Later run";
  * no key correspondence between the two enums, so sharing a map would be a
  * coincidence of colour rather than a shared meaning.
  *
- * Known, unfixed here: `left-better` and `right-better` carry the identical
- * class string, so the chip's colour encodes "a direction exists" but not which
- * one — only `AGENT_RUN_COMPARISON_VERDICT_COPY` distinguishes them. A separate
- * lane owns that decision.
+ * IMP30 lane E fixes what R0-P4 recorded here: the two directional verdicts
+ * used to carry an identical class string, so the chip's colour said "a
+ * direction exists" without saying which. They are now separated by which EDGE
+ * the accent sits on — left rule for the earlier run, right rule for the later
+ * one — which mirrors the column the chip is pointing at. Side, not hue: the
+ * two verdicts are not better and worse, they are two directions, and a
+ * red/green pair would assert a valence the model never claims. The label still
+ * carries the whole meaning on its own.
  */
 const VERDICT_CLASSES: Readonly<Record<AgentRunComparisonVerdict, string>> =
   Object.freeze({
-    "left-better": "border-accent bg-accent-muted text-primary",
-    "right-better": "border-accent bg-accent-muted text-primary",
+    // A full accent ring is reserved for "waiting on the operator", so the
+    // accent appears here only as the directional edge.
+    "left-better":
+      "border-border border-l-4 border-l-accent bg-accent-muted text-primary",
+    "right-better":
+      "border-border border-r-4 border-r-accent bg-accent-muted text-primary",
     equal: "border-border bg-input text-secondary",
     "not-comparable": "border-border bg-input text-muted",
   });
@@ -139,7 +147,7 @@ function VerdictBadge({ verdict }: { readonly verdict: AgentRunComparisonVerdict
   return (
     <span
       className={
-        "inline-block whitespace-nowrap rounded border px-1.5 py-0.5 text-[10px] " +
+        "inline-block whitespace-nowrap rounded border px-1.5 py-0.5 text-[11px] " +
         VERDICT_CLASSES[verdict]
       }
       data-verdict={verdict}
@@ -182,25 +190,25 @@ function AxesTable({
 
   return (
     <div className="mt-2 overflow-x-auto rounded border border-border">
-      <table className="w-full min-w-[34rem] border-collapse text-left text-[11px]">
+      <table className="w-full min-w-[34rem] border-collapse text-left text-[12px]">
         <caption className="sr-only">
           Run comparison by measure. Use the arrow keys to move between rows.
         </caption>
         <thead>
-          <tr className="bg-panel-raised text-[10px] text-muted">
-            <th className="sticky left-0 z-10 bg-panel-raised px-2 py-1.5" scope="col">
+          <tr className="bg-panel-raised text-[11px] text-muted">
+            <th className="sticky left-0 z-10 bg-panel-raised px-2 py-2" scope="col">
               Measure
             </th>
-            <th className="px-2 py-1.5" scope="col">
+            <th className="px-2 py-2" scope="col">
               {leftTitle}
             </th>
-            <th className="px-2 py-1.5" scope="col">
+            <th className="px-2 py-2" scope="col">
               {rightTitle}
             </th>
-            <th className="px-2 py-1.5" scope="col">
+            <th className="px-2 py-2" scope="col">
               Difference
             </th>
-            <th className="px-2 py-1.5" scope="col">
+            <th className="px-2 py-2" scope="col">
               Verdict
             </th>
           </tr>
@@ -219,26 +227,26 @@ function AxesTable({
               tabIndex={index === activeRow ? 0 : -1}
             >
               <th
-                className="sticky left-0 z-10 bg-panel px-2 py-1.5 font-medium text-primary"
+                className="sticky left-0 z-10 bg-panel px-2 py-2 font-medium text-primary"
                 scope="row"
               >
                 {row.label}
-                <span className="mt-0.5 block max-w-[16rem] font-normal text-[10px] text-muted">
+                <span className="mt-1 block max-w-[16rem] text-[11px] font-normal text-muted">
                   {row.meaning}
                 </span>
               </th>
-              <td className="px-2 py-1.5 tabular-nums text-secondary">
+              <td className="px-2 py-2 tabular-nums text-secondary">
                 {formatAxisValue(row.unit, row.left, row.leftCode)}
               </td>
-              <td className="px-2 py-1.5 tabular-nums text-secondary">
+              <td className="px-2 py-2 tabular-nums text-secondary">
                 {formatAxisValue(row.unit, row.right, row.rightCode)}
               </td>
-              <td className="px-2 py-1.5 tabular-nums text-secondary">
+              <td className="px-2 py-2 tabular-nums text-secondary">
                 {formatDelta(row.unit, row.delta)}
               </td>
-              <td className="px-2 py-1.5">
+              <td className="px-2 py-2">
                 <VerdictBadge verdict={row.verdict} />
-                <span className="mt-0.5 block max-w-[13rem] text-[10px] text-muted">
+                <span className="mt-1 block max-w-[13rem] text-[11px] text-muted">
                   {AGENT_RUN_COMPARISON_REASON_COPY[row.verdictReason]}
                 </span>
               </td>
@@ -261,32 +269,32 @@ function JournalAlignment({
 }) {
   if (journal.status === "not-comparable") {
     return (
-      <p className="mt-1 rounded border border-dashed border-border p-2 text-[11px] text-secondary">
+      <p className="mt-2 rounded border border-dashed border-border p-3 text-[12px] text-secondary">
         {JOURNAL_REFUSAL_COPY[journal.reason]}
       </p>
     );
   }
   if (journal.rows.length === 0) {
     return (
-      <p className="mt-1 rounded border border-dashed border-border p-2 text-[11px] text-secondary">
+      <p className="mt-2 rounded border border-dashed border-border p-3 text-[12px] text-secondary">
         Neither run recorded a journal step.
       </p>
     );
   }
   return (
     <>
-      <p className="mt-1 text-[10px] text-muted">
+      <p className="mt-2 text-[11px] text-muted">
         {journal.counts.same} identical · {journal.counts.changed} changed ·{" "}
         {journal.counts.onlyLeft} only in {leftTitle.toLowerCase()} ·{" "}
         {journal.counts.onlyRight} only in {rightTitle.toLowerCase()}
       </p>
       <ol
         aria-label="Aligned run journal"
-        className="mt-1 space-y-1 text-[10px] text-muted"
+        className="mt-2 space-y-2 text-[11px] text-muted"
       >
         {journal.rows.map((row, index) => (
           <li
-            className={"rounded border px-2 py-1.5 " + JOURNAL_ROW_CLASSES[row.kind]}
+            className={"rounded border px-2 py-2 " + JOURNAL_ROW_CLASSES[row.kind]}
             data-journal-row={row.kind}
             key={`${row.key.turn}-${row.key.tool}-${row.key.sideEffect}-${index}`}
           >
@@ -296,7 +304,7 @@ function JournalAlignment({
               </span>
               <span className="shrink-0">{JOURNAL_ROW_COPY[row.kind]}</span>
             </span>
-            <span className="mt-0.5 grid gap-0.5 sm:grid-cols-2">
+            <span className="mt-1 grid gap-1 sm:grid-cols-2">
               <span>
                 {leftTitle}:{" "}
                 {row.left
@@ -311,7 +319,7 @@ function JournalAlignment({
               </span>
             </span>
             {row.differences.length > 0 ? (
-              <span className="mt-0.5 block">
+              <span className="mt-1 block">
                 Differs by: {row.differences.join(", ")}
               </span>
             ) : null}
@@ -333,30 +341,30 @@ function InspectionDeltas({
 }) {
   if (inspection.status === "unavailable") {
     return (
-      <p className="mt-1 rounded border border-dashed border-border p-2 text-[11px] text-secondary">
+      <p className="mt-2 rounded border border-dashed border-border p-3 text-[12px] text-secondary">
         {INSPECTION_REFUSAL_COPY[inspection.reason]}
       </p>
     );
   }
   return (
     <>
-      <p className="mt-1 text-[10px] text-muted">
+      <p className="mt-2 text-[11px] text-muted">
         Whole-image readings over {inspection.leftSampleCount} and{" "}
         {inspection.rightSampleCount} samples. Deltas are basis points; a
         direction is deliberately not implied.
       </p>
       <ul
         aria-label="Whole-image metric deltas"
-        className="mt-1 space-y-1 text-[10px] text-muted"
+        className="mt-2 space-y-2 text-[11px] text-muted"
       >
         {inspection.metrics.map((metric) => (
           <li
-            className="rounded border border-border bg-panel px-2 py-1.5 text-secondary"
+            className="rounded border border-border bg-panel px-2 py-2 text-secondary"
             data-metric={metric.key}
             key={metric.key}
           >
             <span className="font-medium text-primary">{metric.key}</span>
-            <span className="mt-0.5 block tabular-nums">
+            <span className="mt-1 block tabular-nums">
               {leftTitle} {metric.leftBps} bp · {rightTitle} {metric.rightBps} bp ·{" "}
               {formatDeltaBps(metric.deltaBps)}
             </span>
@@ -364,7 +372,7 @@ function InspectionDeltas({
         ))}
       </ul>
       {inspection.skippedKeys.length > 0 ? (
-        <p className="mt-1 text-[10px] text-muted">
+        <p className="mt-2 text-[11px] text-muted">
           Skipped (present in only one run): {inspection.skippedKeys.join(", ")}
         </p>
       ) : null}
@@ -390,14 +398,14 @@ export function AgentRunCompareDialog({
       <div data-agent-run-compare>
         {result.status === "not-comparable" ? (
           <div
-            className="rounded border border-border bg-input p-2"
+            className="rounded border border-border bg-input p-3"
             data-compare-refusal={result.reason}
             role="status"
           >
-            <p className="text-[12px] font-medium text-primary">
+            <p className="text-[13px] font-medium text-primary">
               These runs cannot be compared.
             </p>
-            <p className="mt-0.5 text-[11px] text-secondary">
+            <p className="mt-2 text-[12px] text-secondary">
               {AGENT_RUN_COMPARISON_REFUSAL_COPY[result.reason]}
             </p>
           </div>
@@ -405,11 +413,11 @@ export function AgentRunCompareDialog({
           <>
             <ul
               aria-label="Comparison caveats"
-              className="space-y-1 text-[10px] text-muted"
+              className="space-y-2 text-[11px] text-muted"
             >
               {result.comparison.caveats.map((caveat) => (
                 <li
-                  className="rounded border border-dashed border-border px-2 py-1.5"
+                  className="rounded border border-dashed border-border px-2 py-2"
                   data-caveat={caveat}
                   key={caveat}
                 >
@@ -418,13 +426,19 @@ export function AgentRunCompareDialog({
               ))}
             </ul>
 
+            {/* The three sections are peers; the table used to be the only one
+                without a visible heading, which made it read as preamble to
+                the journal rather than as the comparison's spine. */}
+            <h4 className="mt-3 text-[13px] font-medium text-primary">
+              By measure
+            </h4>
             <AxesTable
               axes={result.comparison.axes}
               leftTitle={leftTitle}
               rightTitle={rightTitle}
             />
 
-            <h4 className="mt-3 text-[12px] font-medium text-primary">
+            <h4 className="mt-3 text-[13px] font-medium text-primary">
               Aligned journal
             </h4>
             <JournalAlignment
@@ -433,7 +447,7 @@ export function AgentRunCompareDialog({
               rightTitle={rightTitle}
             />
 
-            <h4 className="mt-3 text-[12px] font-medium text-primary">
+            <h4 className="mt-3 text-[13px] font-medium text-primary">
               Whole-image metric deltas
             </h4>
             <InspectionDeltas

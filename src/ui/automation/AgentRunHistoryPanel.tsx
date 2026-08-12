@@ -26,6 +26,21 @@ import {
 // dialog. The insights panel's `formatMs` is a different formatter on purpose;
 // see the note in `runDurationFormat.ts`.
 import { formatDurationMs } from "./runWorkspace/runDurationFormat";
+// IMP30 lane E — shared LEDGER presentation: fact grids, counted disclosures,
+// and the ADR 0026 repair notice, all also used by the run surface's receipt
+// tail so a stored receipt and a fresh one read the same way.
+import {
+  LedgerDisclosure,
+  LedgerFact,
+  LedgerFacts,
+  RepairAccountingNotice,
+} from "./runWorkspace/runLedgerPresentation";
+import {
+  agentOutcomeMetCountV1,
+  type AgentOutcomeRecordV1,
+} from "@/lib/automation/agent/agentOutcomeRecord";
+import type { AgentOutcomeVerdictV1 } from "@/lib/automation/agent/agentOutcomeAssertion";
+import { expectationAssertionLine } from "./runWorkspace/OutcomeVerdictBadge";
 import { AgentRunInsightsDisclosure } from "./AgentRunInsightsDisclosure";
 
 // IMP15 lane B
@@ -155,6 +170,122 @@ type HistoryViewState =
 type PendingConfirm =
   | { readonly kind: "delete"; readonly entry: AgentRunHistoryEntryV1 }
   | { readonly kind: "clear" };
+
+/**
+ * IMP30 lane E — the stored outcome verdict (`agentOutcomeRecord.ts`, written
+ * by IMP30 lane R0-P2) had no reader anywhere in history: a stored run could
+ * say it FINISHED but never whether it ACHIEVED what it said it would.
+ *
+ * Wording matches the live run's `OutcomeVerdictBadge` except for its
+ * "undo recommended" clause, which is advice about a change still on screen and
+ * is not true of a run that ended some time ago.
+ */
+const OUTCOME_VERDICT_LABEL: Readonly<Record<AgentOutcomeVerdictV1, string>> =
+  Object.freeze({
+    pass: "Matched expectation",
+    fail: "Did not match expectation",
+    unverifiable: "Not verifiable",
+  });
+
+const OUTCOME_VERDICT_CLASSES: Readonly<Record<AgentOutcomeVerdictV1, string>> =
+  Object.freeze({
+    pass: "border-emerald-400/40 bg-emerald-400/10 text-emerald-200",
+    fail: "border-yellow-400/35 bg-yellow-400/10 text-yellow-100",
+    unverifiable: "border-border bg-panel text-secondary",
+  });
+
+/** Basis points, signed, with an explicit "no change" rather than a bare 0. */
+function deltaBpText(deltaBp: number | null): string {
+  if (deltaBp === null) return "not measured";
+  if (deltaBp === 0) return "no change";
+  return `${deltaBp > 0 ? "+" : "−"}${Math.abs(deltaBp)} bp`;
+}
+
+function observationText(
+  beforeBp: number | null,
+  afterBp: number | null,
+): string {
+  if (beforeBp === null && afterBp === null) return "no reading";
+  if (beforeBp === null) return `measured ${afterBp} bp`;
+  if (afterBp === null) return `started at ${beforeBp} bp`;
+  return `${beforeBp} bp → ${afterBp} bp`;
+}
+
+/**
+ * The stored outcome record, in full. Every assertion is listed with the range
+ * it asked for, the readings taken, the signed delta, and whether it held —
+ * nothing is collapsed into the verdict, because the verdict is precisely the
+ * claim a reader may want to check.
+ */
+function StoredOutcomeCard({
+  record,
+}: {
+  readonly record: AgentOutcomeRecordV1;
+}) {
+  const counts = agentOutcomeMetCountV1(record);
+  return (
+    <section
+      aria-label="Stored outcome check"
+      className={
+        "mt-2 rounded border p-3 " + OUTCOME_VERDICT_CLASSES[record.verdict]
+      }
+      data-agent-outcome-verdict={record.verdict}
+    >
+      <p className="text-[13px] font-medium">
+        {OUTCOME_VERDICT_LABEL[record.verdict]}
+      </p>
+      <p className="numeric mt-1 text-[11px] opacity-80">
+        {counts.met} met · {counts.missed} missed · {counts.unmeasured} not
+        measured
+      </p>
+      {record.assertions.length === 0 ? (
+        <p className="mt-2 text-[12px] opacity-80">
+          This run declared an outcome expectation with no assertions in it, so
+          there was nothing to measure.
+        </p>
+      ) : (
+        <ul
+          aria-label="Stored outcome assertions"
+          className="mt-2 space-y-2 text-[11px]"
+        >
+          {record.assertions.map((assertion, index) => (
+            <li
+              className="rounded border border-border bg-panel px-2 py-2 text-secondary"
+              data-outcome-assertion={
+                assertion.unverifiable
+                  ? "unmeasured"
+                  : assertion.ok
+                    ? "met"
+                    : "missed"
+              }
+              key={`${assertion.metric}-${index}`}
+            >
+              <span className="flex flex-wrap items-baseline justify-between gap-x-2">
+                <span className="text-[12px] font-medium text-primary">
+                  {expectationAssertionLine(assertion)}
+                </span>
+                <span className="shrink-0 text-muted">
+                  {assertion.unverifiable
+                    ? "Not measured"
+                    : assertion.ok
+                      ? "Met"
+                      : "Missed"}
+                </span>
+              </span>
+              <span className="numeric mt-1 block text-muted">
+                {observationText(assertion.beforeBp, assertion.afterBp)} ·{" "}
+                {deltaBpText(assertion.deltaBp)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="mt-2 text-[11px] opacity-80">
+        This check is advisory. It never kept or reverted an edit by itself.
+      </p>
+    </section>
+  );
+}
 
 /**
  * Browsable local Agent Run history. Everything rendered here is either an
@@ -379,24 +510,24 @@ export function AgentRunHistoryPanel({
   return (
     <section
       aria-label="Agent Run History"
-      className="rounded border border-border bg-panel p-2"
+      className="rounded border border-border bg-panel p-4"
       data-agent-run-history
     >
       <div className="flex items-start justify-between gap-2">
         <div>
           <h3
-            className="text-[13px] font-medium text-primary focus:outline-none"
+            className="text-[15px] font-medium text-primary focus:outline-none"
             ref={headingRef}
             tabIndex={-1}
           >
             Agent Run History
           </h3>
-          <p className="mt-0.5 text-[11px] text-muted">
+          <p className="mt-1 text-[11px] text-muted">
             Stored on this device only. Receipts and goal text never leave this
             browser and can be deleted at any time.
           </p>
         </div>
-        <div className="flex shrink-0 items-start gap-1">
+        <div className="flex shrink-0 items-start gap-2">
           {/* IMP15 lane C — Compare mode toggle. */}
           <button
             aria-pressed={compareMode}
@@ -422,8 +553,8 @@ export function AgentRunHistoryPanel({
       {/* IMP15 lane C — Compare toolbar. Opening the dialog is a read-only,
           on-device projection: no run starts and no authority changes. */}
       {compareMode ? (
-        <div className="mt-2 flex flex-wrap items-center gap-2 rounded border border-border bg-input p-2">
-          <p className="text-[10px] text-muted">
+        <div className="mt-2 flex flex-wrap items-center gap-2 rounded border border-border bg-input p-3">
+          <p className="text-[12px] text-muted">
             Choose two stored runs to compare. Receipts carry no document
             identity, so this compares run shape, not the same image.
           </p>
@@ -435,7 +566,7 @@ export function AgentRunHistoryPanel({
           >
             Compare Selected Runs
           </button>
-          <span className="text-[10px] text-muted" role="status">
+          <span className="numeric text-[11px] text-muted" role="status">
             {compareSelection.length} of {MAX_COMPARE_SELECTION} selected
           </span>
         </div>
@@ -449,7 +580,7 @@ export function AgentRunHistoryPanel({
 
       {view.kind === "unavailable" ? (
         <div
-          className="mt-2 rounded border border-border bg-input p-2"
+          className="mt-2 rounded border border-border bg-input p-3"
           role="status"
         >
           <p className="text-[11px] text-secondary">
@@ -457,7 +588,7 @@ export function AgentRunHistoryPanel({
             device; the editor and any applied edits are unaffected.
           </p>
           <button
-            className="focus-ring mt-1 min-h-11 rounded border border-border bg-panel px-2 text-[11px] text-primary hover:bg-hover"
+            className="focus-ring mt-2 min-h-11 rounded border border-border bg-panel px-2 text-[12px] text-primary hover:bg-hover"
             onClick={() => void load()}
             type="button"
           >
@@ -469,14 +600,14 @@ export function AgentRunHistoryPanel({
       {view.kind === "ready" && selectedEntry === null ? (
         <>
           {view.corruptCount > 0 ? (
-            <p className="mt-2 text-[10px] text-muted" role="status">
+            <p className="mt-2 text-[11px] text-muted" role="status">
               {view.corruptCount} stored{" "}
               {view.corruptCount === 1 ? "run" : "runs"} could not be read and{" "}
               {view.corruptCount === 1 ? "was" : "were"} skipped.
             </p>
           ) : null}
           {view.entries.length === 0 ? (
-            <p className="mt-2 rounded border border-dashed border-border p-2 text-[11px] text-secondary">
+            <p className="mt-2 rounded border border-dashed border-border p-3 text-[12px] text-secondary">
               No stored runs yet. Finished Agent Runs are kept here, on this
               device, for later review.
             </p>
@@ -486,14 +617,15 @@ export function AgentRunHistoryPanel({
               <AgentRunInsightsDisclosure entries={view.entries} />
               <ul
                 aria-label="Stored Agent Runs"
-                className="mt-2 space-y-1 text-[10px] text-muted"
+                className="mt-2 space-y-2 text-[11px] text-muted"
               >
                 {view.entries.map((entry) => {
                   const tone = terminalStatusTone(entry.terminalStatus);
                   const prefix = goalPrefix(entry.goalText);
+                  const repaired = entry.receipt.counts.attemptsReverted;
                   return (
                     <li
-                      className={compareMode ? "flex items-stretch gap-1" : undefined}
+                      className={compareMode ? "flex items-stretch gap-2" : undefined}
                       key={entry.id}
                     >
                       {/* IMP15 lane C — per-row selection affordance. */}
@@ -510,7 +642,7 @@ export function AgentRunHistoryPanel({
                       ) : null}
                       <button
                         className={
-                          "focus-ring min-h-11 w-full rounded border px-2 py-1.5 text-left " +
+                          "focus-ring min-h-11 w-full rounded border px-2 py-2 text-left " +
                           TONE_ROW_CLASSES[tone]
                         }
                         data-run-tone={tone}
@@ -518,22 +650,51 @@ export function AgentRunHistoryPanel({
                         type="button"
                       >
                         <span className="flex items-baseline justify-between gap-2">
-                          <span className="font-medium text-primary">
+                          <span className="text-[13px] font-medium text-primary">
                             {TONE_HEADINGS[tone]}
                           </span>
-                          <span className="shrink-0 text-[10px]">
+                          <span className="numeric shrink-0 text-[11px]">
                             {formatRecentRelativeTime(entry.endedAt, renderedAt)}
                           </span>
                         </span>
-                        <span className="mt-0.5 block">
+                        <span className="numeric mt-1 block text-[11px]">
                           {humanizeAgentCode(entry.terminalStatus)} ·{" "}
                           {entry.telemetry.provenMutations} proven{" "}
                           {entry.telemetry.provenMutations === 1
                             ? "edit"
                             : "edits"}
                         </span>
+                        {/* Two facts a person scanning history must not have to
+                            open a run to learn: whether it hit what it aimed
+                            at, and whether it got there first try (ADR 0026). */}
+                        {entry.outcome || repaired > 0 ? (
+                          <span className="mt-1 flex flex-wrap gap-1">
+                            {entry.outcome ? (
+                              <span
+                                className={
+                                  "rounded border px-1.5 py-0.5 text-[11px] " +
+                                  OUTCOME_VERDICT_CLASSES[entry.outcome.verdict]
+                                }
+                                data-agent-outcome-verdict={
+                                  entry.outcome.verdict
+                                }
+                              >
+                                {OUTCOME_VERDICT_LABEL[entry.outcome.verdict]}
+                              </span>
+                            ) : null}
+                            {repaired > 0 ? (
+                              <span
+                                className="numeric rounded border border-yellow-400/30 bg-yellow-400/10 px-1.5 py-0.5 text-[11px] text-yellow-100"
+                                data-agent-run-repaired="true"
+                              >
+                                Repaired · {repaired} reverted{" "}
+                                {repaired === 1 ? "attempt" : "attempts"}
+                              </span>
+                            ) : null}
+                          </span>
+                        ) : null}
                         {prefix ? (
-                          <span className="mt-0.5 block truncate">
+                          <span className="mt-1 block break-words text-[12px]">
                             {prefix}
                           </span>
                         ) : null}
@@ -543,7 +704,7 @@ export function AgentRunHistoryPanel({
                 })}
               </ul>
               <button
-                className="focus-ring mt-2 min-h-11 rounded border border-danger px-2 text-[11px] text-danger hover:bg-hover"
+                className="focus-ring mt-3 min-h-11 rounded border border-danger px-2 text-[12px] text-danger hover:bg-hover"
                 onClick={() => setPendingConfirm({ kind: "clear" })}
                 type="button"
               >
@@ -558,115 +719,156 @@ export function AgentRunHistoryPanel({
         <div className="mt-2">
           <div className="flex items-center justify-between gap-2">
             <button
-              className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-[11px] text-primary hover:bg-hover"
+              className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-[12px] text-primary hover:bg-hover"
               onClick={closeDetail}
               ref={backButtonRef}
               type="button"
             >
               Back to Stored Runs
             </button>
-            <span className="text-[10px] text-muted">
+            <span className="numeric text-[11px] text-muted">
               Ended {formatRecentRelativeTime(selectedEntry.endedAt, renderedAt)}
             </span>
           </div>
           <div
             className={
-              "mt-2 rounded border px-2 py-1.5 text-[10px] " +
+              "mt-2 rounded border px-2 py-2 text-[12px] " +
               TONE_ROW_CLASSES[terminalStatusTone(selectedEntry.terminalStatus)]
             }
             data-run-tone={terminalStatusTone(selectedEntry.terminalStatus)}
           >
-            <span className="font-medium text-primary">
+            <span className="text-[13px] font-medium text-primary">
               {TONE_HEADINGS[terminalStatusTone(selectedEntry.terminalStatus)]}
             </span>
-            <span className="mt-0.5 block">
+            <span className="mt-1 block">
               {humanizeAgentCode(selectedEntry.terminalStatus)}
             </span>
           </div>
+          {/* Whether it achieved what it said, then whether it got there first
+              try. Both sit above the evidence, because they are the two
+              questions the evidence is usually opened to answer. */}
+          {selectedEntry.outcome ? (
+            <StoredOutcomeCard record={selectedEntry.outcome} />
+          ) : null}
+          <RepairAccountingNotice counts={selectedEntry.receipt.counts} />
           {selectedEntry.goalText.trim().length > 0 ? (
-            <div className="mt-2 rounded border border-border bg-input p-2">
-              <p className="text-[10px] text-muted">
+            <div className="mt-2 rounded border border-border bg-input p-3">
+              <p className="text-[11px] text-muted">
                 Your goal (stored on this device only)
               </p>
-              <p className="mt-0.5 whitespace-pre-wrap break-words text-[11px] text-secondary">
+              <p className="mt-1 whitespace-pre-wrap break-words text-[12px] text-secondary">
                 {selectedEntry.goalText}
               </p>
             </div>
           ) : null}
-          <p className="mt-2 text-[10px] text-secondary">
-            {selectedEntry.receipt.counts.turns}/
-            {selectedEntry.receipt.budget.maxTurns} turns ·{" "}
-            {selectedEntry.receipt.counts.provenMutations} proven{" "}
-            {selectedEntry.receipt.counts.provenMutations === 1
-              ? "edit"
-              : "edits"}{" "}
-            · {selectedEntry.receipt.counts.mutationAuthorityConsumed}/
-            {selectedEntry.receipt.budget.maxMutations} mutation authority ·{" "}
-            {selectedEntry.receipt.counts.visualObservations}/
-            {selectedEntry.receipt.budget.maxVisualObservations} visual
-            observations
-          </p>
-          <p className="mt-0.5 text-[10px] text-muted">
-            Elapsed {formatDurationMs(selectedEntry.telemetry.elapsedMs)} ·{" "}
-            {selectedEntry.telemetry.provider.requestCount} provider{" "}
-            {selectedEntry.telemetry.provider.requestCount === 1
-              ? "request"
-              : "requests"}
-            {selectedEntry.telemetry.provider.lastLatencyMs !== null
-              ? ` · last latency ${formatDurationMs(selectedEntry.telemetry.provider.lastLatencyMs)} · max latency ${formatDurationMs(selectedEntry.telemetry.provider.maxLatencyMs)}`
-              : ""}
-          </p>
+          <LedgerFacts label="Stored run measures" testId="stored-run-measures">
+            <LedgerFact
+              hint={`of ${selectedEntry.receipt.budget.maxTurns} allowed`}
+              label="Turns"
+              value={selectedEntry.receipt.counts.turns}
+            />
+            <LedgerFact
+              hint="with revision evidence"
+              label={
+                selectedEntry.receipt.counts.provenMutations === 1
+                  ? "Proven edit"
+                  : "Proven edits"
+              }
+              value={selectedEntry.receipt.counts.provenMutations}
+            />
+            <LedgerFact
+              hint={`of ${selectedEntry.receipt.budget.maxMutations} allowed`}
+              label="Mutation authority"
+              value={selectedEntry.receipt.counts.mutationAuthorityConsumed}
+            />
+            <LedgerFact
+              hint={`of ${selectedEntry.receipt.budget.maxVisualObservations} allowed`}
+              label="Visual observations"
+              value={selectedEntry.receipt.counts.visualObservations}
+            />
+            <LedgerFact
+              label="Elapsed"
+              value={formatDurationMs(selectedEntry.telemetry.elapsedMs)}
+            />
+            <LedgerFact
+              hint={
+                selectedEntry.telemetry.provider.lastLatencyMs === null
+                  ? undefined
+                  : `last ${formatDurationMs(selectedEntry.telemetry.provider.lastLatencyMs)} · max ${formatDurationMs(selectedEntry.telemetry.provider.maxLatencyMs)}`
+              }
+              label="Provider requests"
+              value={selectedEntry.telemetry.provider.requestCount}
+            />
+          </LedgerFacts>
           {selectedEntry.receipt.journal.length === 0 ? (
-            <p className="mt-2 border-t border-border pt-2 text-[10px] text-muted">
+            <p className="mt-2 border-t border-border pt-2 text-[11px] text-muted">
               No journal entries.
             </p>
           ) : (
-            <ol
-              aria-label="Stored run journal"
-              className="mt-2 space-y-1 border-t border-border pt-2 text-[10px] text-muted"
+            <LedgerDisclosure
+              count={`${selectedEntry.receipt.journal.length} ${selectedEntry.receipt.journal.length === 1 ? "step" : "steps"}`}
+              summary="Step journal"
+              testId="stored-run-journal-disclosure"
             >
-              {selectedEntry.receipt.journal.map((entry, index) => (
-                <li
-                  className="rounded border border-border bg-panel px-2 py-1.5 text-secondary"
-                  key={`${entry.turn}-${entry.kind}-${index}`}
-                >
-                  <span className="font-medium text-primary">
-                    Turn {entry.turn} · {entry.kind} · {entry.tool}
-                  </span>
-                  <span className="mt-0.5 block">
-                    {entry.outcome} · {entry.sideEffect} · revision{" "}
-                    {entry.revisionBefore} → {entry.revisionAfter} ·{" "}
-                    {entry.summaryCode}
-                    {entry.errorCode ? ` · ${entry.errorCode}` : ""}
-                  </span>
-                </li>
-              ))}
-            </ol>
+              <ol
+                aria-label="Stored run journal"
+                className="space-y-2 text-[11px] text-muted"
+              >
+                {selectedEntry.receipt.journal.map((entry, index) => (
+                  <li
+                    className={
+                      "rounded border bg-panel px-2 py-2 text-secondary " +
+                      (entry.summaryCode === "repair-attempt-reverted"
+                        ? "border-yellow-400/30 bg-yellow-400/10"
+                        : "border-border")
+                    }
+                    data-journal-summary={entry.summaryCode}
+                    key={`${entry.turn}-${entry.kind}-${index}`}
+                  >
+                    <span className="font-medium text-primary">
+                      Turn {entry.turn} · {entry.kind} · {entry.tool}
+                    </span>
+                    <span className="numeric mt-1 block">
+                      {entry.outcome} · {entry.sideEffect} · revision{" "}
+                      {entry.revisionBefore} → {entry.revisionAfter} ·{" "}
+                      {entry.summaryCode}
+                      {entry.errorCode ? ` · ${entry.errorCode}` : ""}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            </LedgerDisclosure>
           )}
           {selectedEntry.receipt.inspections.length > 0 ? (
-            <ol
-              aria-label="Stored run numeric inspections"
-              className="mt-2 space-y-1 border-t border-border pt-2 text-[10px] text-muted"
+            <LedgerDisclosure
+              count={`${selectedEntry.receipt.inspections.length} ${selectedEntry.receipt.inspections.length === 1 ? "reading" : "readings"}`}
+              summary="Numeric inspections"
+              testId="stored-run-inspections-disclosure"
             >
-              {selectedEntry.receipt.inspections.map((inspection, index) => (
-                <li
-                  className="rounded border border-border bg-panel px-2 py-1.5 text-secondary"
-                  key={`${inspection.documentRevision}-${index}`}
-                >
-                  <span className="font-medium text-primary">
-                    Revision {inspection.documentRevision}: {inspection.scope},{" "}
-                    {inspection.sampleCount} samples
-                  </span>
-                  <code className="mt-0.5 block break-all">
-                    {selectedInspectionJson[index]}
-                  </code>
-                </li>
-              ))}
-            </ol>
+              <ol
+                aria-label="Stored run numeric inspections"
+                className="space-y-2 text-[11px] text-muted"
+              >
+                {selectedEntry.receipt.inspections.map((inspection, index) => (
+                  <li
+                    className="rounded border border-border bg-panel px-2 py-2 text-secondary"
+                    key={`${inspection.documentRevision}-${index}`}
+                  >
+                    <span className="font-medium text-primary">
+                      Revision {inspection.documentRevision}: {inspection.scope},{" "}
+                      {inspection.sampleCount} samples
+                    </span>
+                    <code className="numeric mt-1 block break-all">
+                      {selectedInspectionJson[index]}
+                    </code>
+                  </li>
+                ))}
+              </ol>
+            </LedgerDisclosure>
           ) : null}
-          <div className="mt-2 grid grid-cols-2 gap-1">
+          <div className="mt-3 grid grid-cols-2 gap-2">
             <button
-              className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-[11px] text-primary hover:bg-hover disabled:opacity-45"
+              className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-[12px] text-primary hover:bg-hover disabled:opacity-45"
               disabled={copyBusy}
               onClick={() => void copyReceipt(selectedEntry)}
               type="button"
@@ -674,7 +876,7 @@ export function AgentRunHistoryPanel({
               {copyBusy ? "Copying Run Receipt…" : "Copy Run Receipt"}
             </button>
             <button
-              className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-[11px] text-primary hover:bg-hover"
+              className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-[12px] text-primary hover:bg-hover"
               onClick={() => downloadReceipt(selectedEntry)}
               type="button"
             >
@@ -682,7 +884,7 @@ export function AgentRunHistoryPanel({
             </button>
             {onUseAsGoal && selectedEntry.goalText.trim().length > 0 ? (
               <button
-                className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-[11px] text-primary hover:bg-hover"
+                className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-[12px] text-primary hover:bg-hover"
                 onClick={() => useAsGoal(selectedEntry)}
                 type="button"
               >
@@ -691,14 +893,14 @@ export function AgentRunHistoryPanel({
             ) : null}
             {/* IMP15 lane B */}
             <button
-              className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-[11px] text-primary hover:bg-hover"
+              className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-[12px] text-primary hover:bg-hover"
               onClick={() => setReplayEntryId(selectedEntry.id)}
               type="button"
             >
               Replay Stored Run
             </button>
             <button
-              className="focus-ring min-h-11 rounded border border-danger px-2 text-[11px] text-danger hover:bg-hover"
+              className="focus-ring min-h-11 rounded border border-danger px-2 text-[12px] text-danger hover:bg-hover"
               onClick={() =>
                 setPendingConfirm({ kind: "delete", entry: selectedEntry })
               }
@@ -724,7 +926,7 @@ export function AgentRunHistoryPanel({
       ) : null}
 
       {feedback ? (
-        <p className="mt-1 text-[10px] text-muted" role="status">
+        <p className="mt-2 text-[11px] text-muted" role="status">
           {feedback}
         </p>
       ) : null}

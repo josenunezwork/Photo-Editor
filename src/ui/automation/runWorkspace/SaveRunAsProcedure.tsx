@@ -77,35 +77,35 @@ export function SaveRunAsProcedure({
   return (
     <section
       aria-label="Save run as procedure"
-      className="mt-2 rounded border border-border bg-panel p-2"
+      className="mt-2 rounded border border-border bg-panel p-3"
     >
-      <h3 className="text-[11px] font-medium text-primary">
+      <h3 className="text-[13px] font-medium text-primary">
         Save Run as Procedure
       </h3>
       {recording.status === "recorded" ? (
         <>
-          <p className="mt-1 text-[11px] text-secondary">
+          <p className="mt-2 text-[12px] text-secondary">
             This run’s {recording.stepCount} accepted layer{" "}
             {recording.stepCount === 1 ? "edit" : "edits"} can be saved as one
             literal agent-procedure-v3 document with {recording.roleCount}{" "}
             symbolic layer {recording.roleCount === 1 ? "role" : "roles"}. No
             layer identity or goal text is included.
           </p>
-          <p className="mt-1 text-[10px] leading-4 text-muted">
+          <p className="mt-2 text-[11px] leading-5 text-muted">
             Downloading or copying ends here: nothing is imported or run. The
             Reviewed Procedure tab still requires its own import, audit, role
             binding, exact preview, and review of every mutation.
           </p>
-          <div className="mt-1 grid grid-cols-2 gap-1">
+          <div className="mt-2 grid grid-cols-2 gap-2">
             <button
-              className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-[11px] text-primary hover:bg-hover"
+              className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-[12px] text-primary hover:bg-hover"
               onClick={downloadProcedure}
               type="button"
             >
               Download Procedure JSON
             </button>
             <button
-              className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-[11px] text-primary hover:bg-hover disabled:opacity-45"
+              className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-[12px] text-primary hover:bg-hover disabled:opacity-45"
               disabled={copyBusy}
               onClick={() => void copyProcedure()}
               type="button"
@@ -115,12 +115,12 @@ export function SaveRunAsProcedure({
           </div>
         </>
       ) : (
-        <p className="mt-1 text-[11px] text-secondary">
+        <p className="mt-2 text-[12px] text-secondary">
           {AGENT_RUN_PROCEDURE_RECORDER_REFUSAL_COPY[recording.reason]}
         </p>
       )}
       {feedback ? (
-        <p className="mt-1 text-[10px] text-muted" role="status">
+        <p className="mt-2 text-[11px] text-muted" role="status">
           {feedback}
         </p>
       ) : null}

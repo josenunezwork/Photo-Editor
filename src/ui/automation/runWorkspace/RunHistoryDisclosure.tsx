@@ -33,26 +33,30 @@ export function RunHistoryDisclosure({
 
   return (
     <details
-      className="mt-2 overflow-hidden rounded border border-border bg-panel text-[11px] text-secondary"
+      className="mt-2 overflow-hidden rounded border border-border bg-panel text-[12px] text-secondary"
       data-testid="agent-run-history"
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
       <summary
         aria-label="Run History"
-        className="focus-ring flex min-h-11 cursor-pointer items-center justify-between gap-2 px-2 py-1.5 hover:bg-hover"
+        className="focus-ring flex min-h-11 cursor-pointer items-center justify-between gap-2 px-3 py-2 hover:bg-hover"
       >
         <span className="min-w-0">
-          <span className="block font-medium text-primary">Run History</span>
-          <span className="block truncate text-[10px] text-muted">
+          <span className="block text-[13px] font-medium text-primary">
+            Run History
+          </span>
+          {/* Not truncated: this line says where the receipts live, and a
+              sentence clipped mid-word is a bug rather than a density win. */}
+          <span className="block text-[11px] text-muted">
             Recent run receipts · stored on this device only
           </span>
         </span>
       </summary>
       {open ? (
-        <div className="border-t border-border p-2">
+        <div className="border-t border-border p-3">
           <Suspense
             fallback={
-              <p className="text-[11px] text-muted" role="status">
+              <p className="text-[12px] text-muted" role="status">
                 Loading run history…
               </p>
             }
