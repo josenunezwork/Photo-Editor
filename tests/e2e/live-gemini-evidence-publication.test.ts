@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, symlink } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it } from "vitest";
@@ -131,5 +131,50 @@ describe("live Gemini evidence publication", () => {
         entry.startsWith(".staging-opacity-42-"),
       ),
     ).toBe(true);
+  });
+
+  it("refuses a symlinked run directory before writing evidence", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "gimpshop-live-evidence-test-"));
+    cleanupDirectories.push(directory);
+    const outsideDirectory = join(directory, "outside-target");
+    const runDirectory = join(directory, "2026-08-12-test");
+    await mkdir(outsideDirectory);
+    await symlink(outsideDirectory, runDirectory, "dir");
+
+    await expect(
+      assertLiveEvidenceScenarioIsFresh(runDirectory, "opacity-42"),
+    ).rejects.toThrow(/real directory/u);
+    await expect(
+      publishLiveEvidenceScenario(
+        runDirectory,
+        "opacity-42",
+        frames("opacity-42"),
+        summary,
+      ),
+    ).rejects.toThrow(/real directory/u);
+    expect(await readdir(outsideDirectory)).toEqual([]);
+  });
+
+  it("refuses a symlinked evidence root before creating a run directory", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "gimpshop-live-evidence-test-"));
+    cleanupDirectories.push(directory);
+    const outsideDirectory = join(directory, "outside-target");
+    const evidenceRoot = join(directory, "live-gemini");
+    const runDirectory = join(evidenceRoot, "2026-08-12-test");
+    await mkdir(outsideDirectory);
+    await symlink(outsideDirectory, evidenceRoot, "dir");
+
+    await expect(
+      assertLiveEvidenceScenarioIsFresh(runDirectory, "opacity-42"),
+    ).rejects.toThrow(/evidence root must be a real directory/u);
+    await expect(
+      publishLiveEvidenceScenario(
+        runDirectory,
+        "opacity-42",
+        frames("opacity-42"),
+        summary,
+      ),
+    ).rejects.toThrow(/evidence root must be a real directory/u);
+    expect(await readdir(outsideDirectory)).toEqual([]);
   });
 });

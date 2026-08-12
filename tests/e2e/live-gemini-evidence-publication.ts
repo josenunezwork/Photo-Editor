@@ -1,20 +1,20 @@
 import { createHash } from "node:crypto";
 import {
+  lstat,
   mkdir,
   mkdtemp,
   readdir,
   rename,
   rm,
-  stat,
   writeFile,
 } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 type NodeFsPromises = typeof import("node:fs/promises");
 
 export type LiveEvidenceFileSystem = Pick<
   NodeFsPromises,
-  "mkdir" | "mkdtemp" | "readdir" | "rename" | "rm" | "stat" | "writeFile"
+  "lstat" | "mkdir" | "mkdtemp" | "readdir" | "rename" | "rm" | "writeFile"
 >;
 export type LiveEvidenceScenario =
   | "opacity-42"
@@ -38,12 +38,12 @@ export type LiveEvidenceCaptureSummary = Readonly<{
 }>;
 
 export const nodeLiveEvidenceFileSystem: LiveEvidenceFileSystem = Object.freeze({
+  lstat,
   mkdir,
   mkdtemp,
   readdir,
   rename,
   rm,
-  stat,
   writeFile,
 });
 
@@ -73,6 +73,33 @@ export async function assertLiveEvidenceScenarioIsFresh(
   scenario: LiveEvidenceScenario,
   fileSystem: LiveEvidenceFileSystem = nodeLiveEvidenceFileSystem,
 ): Promise<void> {
+  const parentDirectory = dirname(runDirectory);
+  try {
+    const parent = await fileSystem.lstat(parentDirectory);
+    if (parent.isSymbolicLink() || !parent.isDirectory()) {
+      throw new Error(
+        `Live evidence root must be a real directory, not a symbolic link or another file type: ${parentDirectory}`,
+      );
+    }
+  } catch (error: unknown) {
+    if (errorCode(error) === "ENOENT") {
+      throw new Error(
+        `Live evidence root must already exist as a real directory: ${parentDirectory}`,
+      );
+    }
+    throw error;
+  }
+  try {
+    const run = await fileSystem.lstat(runDirectory);
+    if (run.isSymbolicLink() || !run.isDirectory()) {
+      throw new Error(
+        `Live evidence run path must be a real directory, not a symbolic link or another file type: ${runDirectory}`,
+      );
+    }
+  } catch (error: unknown) {
+    if (errorCode(error) === "ENOENT") return;
+    throw error;
+  }
   let entries: readonly string[] = [];
   try {
     entries = await fileSystem.readdir(runDirectory);
@@ -122,6 +149,7 @@ export async function publishLiveEvidenceScenario(
   ) {
     throw new Error(`Live evidence summary for ${scenario} is out of policy.`);
   }
+  await assertLiveEvidenceScenarioIsFresh(runDirectory, scenario, fileSystem);
   await fileSystem.mkdir(runDirectory, { recursive: true });
   await assertLiveEvidenceScenarioIsFresh(runDirectory, scenario, fileSystem);
   const stagingDirectory = await fileSystem.mkdtemp(
@@ -185,8 +213,8 @@ export async function publishLiveEvidenceScenario(
   if (JSON.stringify(published) !== JSON.stringify(expectedPublishedFiles)) {
     throw new Error(`Published live evidence for ${scenario} is incomplete.`);
   }
-  const finalStats = await fileSystem.stat(finalDirectory);
-  if (!finalStats.isDirectory()) {
-    throw new Error(`Published live evidence for ${scenario} is not a directory.`);
+  const finalStats = await fileSystem.lstat(finalDirectory);
+  if (finalStats.isSymbolicLink() || !finalStats.isDirectory()) {
+    throw new Error(`Published live evidence for ${scenario} is not a real directory.`);
   }
 }
