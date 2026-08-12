@@ -589,6 +589,25 @@ top of this section cannot be probed synthetically anyway.
    **If you are touching that listener, put a comment on it.** It is load-bearing for every slider
    in the app and nothing in the file says so.
 
+   **Pending integration edit.** `src/ui/canvas/hooks/useCanvasInteraction.ts` is owned by no IMP30
+   lane — last touched by IMP19 lane D — so neither lane A nor lane G placed this comment rather than
+   reach into an unowned file during a seven-lane merge. It was handed to integration; the text is
+   reproduced here so it survives if that hand-off is dropped. Apply it above the registration at
+   `:4737`:
+
+   ```ts
+   // Bubble phase, deliberately. The guard at the top of this handler bails
+   // on `event.defaultPrevented`, and that is the ONLY thing stopping a
+   // focused slider from nudging the active layer with its own arrow keys —
+   // `role="slider"` is not in EDITABLE_SHORTCUT_BOUNDARY_SELECTOR, so there
+   // is no second mechanism underneath. It holds only because React's
+   // root-delegated onKeyDown runs before a window-bound listener. Moving
+   // this to capture phase inverts that order and silently arms every slider
+   // arrow in the app. See docs/agents/agent-ux-a11y-audit.md F21.
+   ```
+
+   One copy only: if integration has already applied it, do not add a second.
+
 **How this audit originally got it wrong, because the same mistake is easy to repeat.** An earlier
 revision of this finding called the collision latent, on the grounds that no global arrow consumer
 existed. That search was wrong: it swept `src/lib/keymap.ts` and the `src/ui` panels by key name and
