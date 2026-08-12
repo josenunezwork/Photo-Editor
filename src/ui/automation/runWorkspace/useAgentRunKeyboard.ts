@@ -66,8 +66,8 @@ export interface AgentRunKeyboardV1 {
  * dialog does reach this handler — which is exactly why the resolver refuses a
  * modal-owned target.
  *
- * **Invariant this surface must keep, wherever it is rendered:** the root that
- * carries this handler has to sit inside an element with
+ * **Invariant this surface must keep, wherever it is rendered:** every element
+ * a keystroke can land on has to sit inside an element carrying
  * `AUTOMATION_WORKSPACE_BOUNDARY_ATTRIBUTE` (`data-automation-workspace-host`,
  * `src/lib/keymap.ts:435`). That attribute is what makes
  * `shouldIgnoreGlobalEditorKeymapEvent` hand the whole event to automation UI;
@@ -75,6 +75,24 @@ export interface AgentRunKeyboardV1 {
  * operator is working here — a bare letter typed into the goal field would
  * switch tools. The attribute travels with the surface, not with any one
  * layout, so a dock, a full-height column, and a mobile sheet all need it.
+ *
+ * **The boundary is DOM ancestry, not React ancestry**, because
+ * `isAutomationWorkspaceTarget` walks `closest()`. Anything *portaled* out of
+ * the workspace keeps its React parent and loses its DOM ancestor, so it
+ * silently falls outside the boundary — which is precisely what makes it easy
+ * to miss, since the note above about portals bubbling through the React tree
+ * stays true for *events*: the keystroke still reaches this handler and the
+ * surface feels correct while `closest()` disagrees. IMP30 lane A found a
+ * shipped instance of exactly this (ledger drawer content written under the
+ * boundary, portaled into shell chrome) and pinned it with a structural test.
+ * A portaled subtree needs the attribute of its own.
+ *
+ * **Do not try to verify this with a synthetic keystroke.** Dispatching a
+ * `KeyboardEvent` at the document, the window, or a focused field does not
+ * drive the editor keymap at all — the tool never moves, in the broken case or
+ * the control — so a "type a letter and watch the tool" check passes no matter
+ * how badly the boundary is broken. Assert DOM ancestry instead; that is the
+ * only cheap proof.
  *
  * `preventDefault` runs only for a keystroke that actually resolved to an
  * available action, so a refused chord keeps its normal browser behaviour.
