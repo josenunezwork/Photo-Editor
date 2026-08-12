@@ -16,34 +16,115 @@ Severity:
 - **P2** — a specific WCAG 2.2 AA failure on state-bearing content.
 - **P3** — robustness and consistency; degrades under change rather than failing today.
 
-Contrast figures below are computed against the dark theme in `src/theme/tokens.css`, with alpha
-tints composited over the surface they actually sit on (a `bg-danger/10` card is measured as the
-blended colour, not as `--bg-panel`). AA thresholds: 4.5:1 for text under 18.66px — which is every
-size on this surface — and 3:1 for non-text indicators (WCAG 1.4.11).
+Contrast figures below are computed against the dark theme in `src/theme/tokens.css`, against the
+surface an element **actually renders on** — which, because of S0, is usually not the surface its
+class list implies. AA thresholds: 4.5:1 for text under 18.66px — which is every size on this
+surface — and 3:1 for non-text indicators (WCAG 1.4.11).
+
+---
+
+## Top ten, ranked
+
+| # | Finding | Where the problem lives |
+|---|---|---|
+| 1 | Opacity modifiers on semantic tokens emit no CSS; "waiting" and "destructive" render as a default gray border | S0 — `tailwind.config.js:6-23` + ~340 call sites app-wide |
+| 2 | The contract's own state palette fails AA on every surface, and fixing S0 makes it worse | S1 — `src/theme/tokens.css` + the contract's state table |
+| 3 | No `success`/`warn` token, so ~150 state strings are hard-coded and vanish on the light theme (1.03:1) | S2 — `tailwind.config.js` + `runWorkspace/*`, `AutomationJobsDialog.tsx` |
+| 4 | A batch job announces every completed target, on every job card, in parallel | F1 — `AutomationJobsDialog.tsx:934-941`, `automationJobsViewModel.ts:577-611` |
+| 5 | Plan consent, milestone review, and the repair offer arrive with no announcement | F2 — `runWorkspace/PlanReviewCard.tsx`, `DeferredMilestoneReview.tsx`, `AgentRepairOfferCard.tsx` |
+| 6 | The one narration channel is missing its budget input while a second channel competes | F3 — `AgentRunWorkspace.tsx:7271-7275` vs `AgentRunBudgetHud.tsx:180` |
+| 7 | Replay filmstrip: 24×12px targets 2px apart, and "this step changed the image" is yellow-only | F4 — `AgentRunReplayDialog.tsx:305-330` |
+| 8 | Consent revocation is a 36px target; five authority-bearing buttons are 40px | F5 — `AgentRunWorkspace.tsx:6458-6465`, `AdaptiveBatchWorkspace.tsx:86-92` |
+| 9 | `text-muted` fails AA on raised and hovered surfaces — which is where the new cards put it | F6 — `--text-muted`, ~294 call sites |
+| 10 | Errors and preflight verdicts are rendered beside their control but not associated with it | F8 — `runWorkspace/GoalComposer.tsx:166-174`, `AgentOperationPolicyEditor.tsx:367` |
+
+Items 1–3 are one edit each and unblock most of the rest. Items 4–6 are the difference between a
+screen-reader user being able to run an agent and not.
 
 ---
 
 ## 0. Systemic findings — no leaf-component edit can fix these
 
-These three are the root cause of most of what follows. They are token- and contract-level, they
-affect every lane simultaneously, and each of them costs one edit to fix versus ~150 edits to work
+These four are the root cause of most of what follows. They are token- and contract-level, they
+affect every lane simultaneously, and each costs one edit to fix versus hundreds of edits to work
 around.
+
+### S0 (P1) — Every opacity modifier on a semantic token emits no CSS at all
+
+**This is the single highest-value finding in the audit.** Tailwind 3 cannot apply an opacity
+modifier to a colour defined as a bare `var(--token)`, because it has no channel values to
+decompose. `tailwind.config.js:6-23` defines every semantic colour that way. So
+`bg-accent/10`, `border-accent/40`, `bg-danger/10`, `border-danger/60`, `bg-accent-muted/20`,
+`bg-panel/95` and friends **generate nothing** — not a faint tint, not a faint border: no
+declaration.
+
+Verified in the built stylesheet (`dist/assets/index-*.css`): zero rules match `accent\/` or
+`danger\/`. The only surviving opacity modifiers are on real colour values Tailwind can decompose —
+`.bg-black\/55`, `.border-white\/10`, `.bg-yellow-400\/10{background-color:#facc151a}`. That last
+one is why the yellow washes of S2 *are* visible while the accent and danger ones are not.
+
+What renders instead is worse than nothing. Tailwind's preflight sets
+`*,::before,::after { border-width:0; border-style:solid; border-color:#e5e7eb }`, so an element
+with `border border-danger/60` draws a **light-gray #e5e7eb border** — a neutral chrome line on a
+dark panel. Lane D confirmed this in the running app: the deferred-milestone review's accent border
+and both rollback danger cards render as plain grey. The two highest-stakes states in the agent
+surface — "waiting on you" and "this is destructive" — currently have **no visual distinction at
+all**, which is a straight 1.4.1 (Use of Colour) and 1.4.11 failure, not a contrast shortfall.
+
+Repo-wide counts of dead classes (not only `src/ui/automation` — **grep the whole app**):
+
+```
+80 bg-danger/10      57 bg-accent/10       38 border-danger/60   24 border-accent/30
+19 border-danger/40  15 border-danger/50   13 bg-panel/95        10 bg-accent-muted/20
+ 9 border-accent/60   8 bg-accent-muted/25  7 border-accent/40    7 bg-accent/20
+ 7 bg-accent-muted/10 7 bg-panel/90         6 border-accent/50    5 bg-danger/20
+ 4 border-danger/35   4 bg-panel/85         3 bg-accent-muted/30  3 bg-accent-muted/15
+ 2 border-border/70   2 bg-panel/60         2 bg-panel/55         2 bg-panel/45   2 bg-input/60
+```
+
+`bg-panel/9x` deserves its own look: those are scrims and floating surfaces that currently have **no
+background**, so their text sits directly on whatever is behind them.
+
+**Fix.** Define the tokens as channel triplets (`--accent: 59 130 246`) and consume them as
+`rgb(var(--accent) / <alpha-value>)` in `tailwind.config.js`, which restores every modifier at once;
+or replace each tint with a purpose-named solid token (`--surface-waiting`, `--surface-danger`).
+Whichever is chosen, do it **before** the state work in S1, because turning the tints on changes
+every text-contrast number underneath them — see S1.
+
+**Do not** simply delete the modifiers and use the solid colour: `bg-accent` behind body text is a
+saturated blue at 3.12–3.68:1 (S3, F11).
 
 ### S1 (P1) — The foundation contract's own state palette fails AA on the dark theme
 
 `.codex/imp30-agent-ux-foundation.md` maps agent state to treatment, and two of the six rows
-prescribe a colour combination that does not clear 4.5:1:
+prescribe a colour combination that does not clear 4.5:1 on any surface this app has. Because the
+tinted backgrounds do not currently exist (S0), the honest measurement is per surface, and the
+"tinted" column is what the number *becomes* once S0 is fixed:
 
-| Contract row | Prescribed treatment | Measured |
-|---|---|---|
-| Waiting on the operator | "accent border, accent text" | `--accent` #3b82f6 on `bg-accent/10` over panel = **3.64:1** — fail. On plain `--bg-panel` = 4.09:1 — fail. On `--bg-panel-raised` = 3.67:1 — fail. |
-| Failed / refused | "destructive text, destructive left border" | `--danger` #ef4444 on `bg-danger/10` over panel = **3.63:1** — fail. On plain panel = 4.00:1 — fail. On `bg-hover` = 3.28:1 — fail. |
+| Token as text | on `--bg-panel` #26262b | on `--bg-panel-raised` #2e2e34 | on `--bg-hover` #34343c | on its own 10% tint, once S0 is fixed |
+|---|---|---|---|---|
+| `--danger` #ef4444 | **4.00** | **3.59** | **3.28** | **3.63** |
+| `--accent` #3b82f6 | **4.09** | **3.67** | **3.35** | **3.64** |
 
-Worse, the borders that are supposed to carry those two states as *non-text* indicators are far
-below the 3:1 required by 1.4.11 once their alpha is composited: `border-accent/40` over the
-`bg-accent/10` fill = **1.54:1**; `border-danger/60` over panel = **2.22:1**. Both patterns are
-already in wide use — 34 occurrences of the `border-danger/60 bg-danger/10` card, 32 of
-`border-accent`.
+Every cell fails AA. (For the record, since two different numbers are in circulation: 3.39:1 is the
+figure `src/theme/tokens.css:36-44` cites for `#ef4444` on the *light* panel, which is why `--danger`
+is overridden to `#b91c1c` there. On the dark palette the same token measures 4.00:1 on panel and
+worse on every raised or hovered surface. The conclusion is identical either way — the token cannot
+be used as text.)
+
+Note the direction of the trap: **fixing S0 makes the text contrast worse**, because turning on a
+10% tint of the same hue moves the background toward the text. Fix the token and the tint together
+or the surface will regress the moment the tints start rendering.
+
+The borders meant to carry those states as *non-text* indicators fail 1.4.11 too. Today they emit
+nothing at all (S0); once restored, `border-accent/40` over its own fill measures **1.54:1** and
+`border-danger/60` over panel **2.22:1**, both under the required 3:1. State borders must be solid
+tokens, not alphas.
+
+**Recommended pattern, from Lane D, worth applying surface-wide instead of each lane rediscovering
+it:** put the hue on a small non-text glyph (a 4×4 swatch or an icon) where only the 3:1 non-text
+threshold applies, and keep the label itself in a compliant text colour. That satisfies 1.4.1,
+1.4.3, and 1.4.11 simultaneously and survives both themes.
 
 The light theme already documents the fix for exactly this problem: `src/theme/tokens.css:36-44`
 explains that `#ef4444` measures 3.39:1 on the light palette and overrides `--danger` to `#b91c1c`
@@ -297,8 +378,10 @@ is a text-colour step that is also the *only* thing telling you why the prefligh
 `src/ui/automation/AiTreatmentWorkspace.tsx:2864-2865, 2890-2891` render the selected card as
 `border-accent bg-accent/10` versus `border-border bg-input`, and `:2871, :2897` make the real
 `<input type="radio">` `sr-only`. Screen readers still get the selected state from the radio; a
-sighted user with a colour deficiency gets a 1px hue change and nothing else. Composited, that
-border is 1.54:1 against its own fill.
+sighted user with a colour deficiency gets a 1px hue change and nothing else. Today they do not even
+get that: per S0 the `bg-accent/10` fill emits nothing, so selected and unselected differ only in
+border colour. Once S0 is fixed the fill is a 1.1:1 tint, which is not a perceivable state change
+either.
 
 ### F14 — "Left is better" and "right is better" share one class string
 
@@ -437,6 +520,9 @@ where to look.
 1. **The state-colour table prescribes two failing combinations** (S1). "Accent border, accent text"
    and "destructive text, destructive left border" do not clear AA on this palette, and the alpha
    borders do not clear 1.4.11 either. The table needs text-safe tokens before lanes build to it.
+   And per S0, the alpha form of those borders does not render at all today, so a lane that follows
+   the table literally ships a state with no visual distinction whatsoever. S0 first, then S1, then
+   the table.
 2. **The token list is incomplete for the states the table names.** There is no `--primary` /
    `--secondary` *colour* token in the sense the document implies (`primary`/`secondary` are text
    tokens), and there is no success or warning token at all, which is why "Succeeded → success text
@@ -444,6 +530,18 @@ where to look.
 3. **"Interactive targets are at least 44px" is stated as already true** ("the codebase already uses
    `min-h-11`"). It is true 372 times and false at the eight sites in F5, two of which are
    authority-bearing.
-4. **The document's own count** — "48,240 lines across ~60 components" — is right about the shape of
+4. **The motion rule implies per-component `prefers-reduced-motion` detection. It should not.**
+   `src/index.css:58-66` already handles every CSS animation and transition globally, with
+   `!important` and `animation-iteration-count: 1`. The correct rule, which the contract should
+   state, is:
+
+   > CSS animation and transition need no per-component detection — the global rule covers them, and
+   > `motion-reduce:` variants are redundant. Consult `matchMedia`/`usePrefersReducedMotion` **only**
+   > for motion the CSS rule cannot reach: JS-driven frames (`setInterval`, `requestAnimationFrame`),
+   > auto-advancing playback, and `scrollIntoView({ behavior })`. For those, prefer withholding the
+   > motion entirely over slowing it down — `AgentRunReplayDialog.tsx:116-134, 356-373` is the
+   > reference: no auto-advance, no Play button, and copy that says why.
+
+5. **The document's own count** — "48,240 lines across ~60 components" — is right about the shape of
    the problem; worth noting that `AgentRunWorkspace.tsx` alone is 7,278 lines and holds ~95 of the
    surface's focus calls, which is what makes F17 hard to fix inside a lane.
