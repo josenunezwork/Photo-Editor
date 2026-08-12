@@ -149,7 +149,9 @@ export function aiTreatmentRecoveryPresentation(
 ): { className: string; title: string } {
   if (failure?.code === "cancelled")
     return {
-      className: "border-yellow-400/40 bg-yellow-400/10",
+      // Semantic warn tokens, not a fixed palette hue: `yellow-400` is tuned for the dark theme and
+      // measured ~1.5:1 on the light panel. `--warn` is theme-aware (light 6.17 / dark 7.01 on panel).
+      className: "border-warn-border bg-warn-surface",
       title: "Planning Canceled",
     };
   if (importError)

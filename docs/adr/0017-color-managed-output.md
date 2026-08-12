@@ -147,7 +147,52 @@ tiff16.ts`) is lazy-loaded and fenced out of the entry chunk by a
   CMM).
 - Wide-gamut working spaces (the deliberate `WorkingColorSpace` reversal
   contemplated by IMP17 sweep C3).
-- CMYK output.
+
+### CMYK output — declined, not deferred (2026-08-12)
+
+Previously listed above as future work. It is moved here because "future work"
+reads as *not yet*, and a reader deciding whether this tool fits a print
+workflow deserves a decision. Three reasons, in order of weight:
+
+**1. We cannot ship a press profile.** The transform tables dominate an ICC
+profile's size, and for CMYK they are large in both directions:
+
+| Tag | Direction | Shape at a 33-node grid | Size |
+| --- | --- | --- | --- |
+| `B2A0` | PCS → device | 33³ grid × 4 output channels × 2 bytes | ~287 kB |
+| `A2B0` | device → PCS | 33⁴ grid × 3 output channels × 2 bytes | ~7.1 MB |
+
+The app's entire **install-time JS budget is 1,080 kB** gzip. One `B2A0` table
+is more than a quarter of it; the `A2B0` direction is several times the whole
+budget, and CLUT data is high-entropy so it barely gzips. Real-world press
+profiles run roughly 0.5–2 MB. Beyond size, the profiles that matter
+commercially are **licensed** and not ours to redistribute. (This arithmetic is
+analytic, not a measurement of a specific profile.)
+
+**2. A separation we invent would be worse than none.** Without a profile the
+only available transform is naive — `K = 1 − max(R,G,B)` with no black
+generation, no UCR/GCR, and no total-ink limit. That is not a conservative
+approximation of a press; it is a different image, and it would arrive at a
+printer as a *file*, carrying more authority than the on-screen look it came
+from. This is precisely the **CMYK Halftone** confusion (a look, not a
+separation) with a deliverable attached.
+
+**3. It is probably the wrong target anyway.** What print delivery usually
+wants is **PDF/X-4 with an OutputIntent**, not a CMYK TIFF — and we already
+write `/ICCBased` sRGB PDF. If print delivery is ever revisited, that is the
+thread to pull, and it is a packaging problem rather than a colour-engine one.
+
+**Soft proofing is separable and remains open**, though unfunded: it changes
+what a designer can trust on screen without producing a file anyone can send.
+It is not cheap either — a CMYK `A2B0` is a four-dimensional-input CLUT, on top
+of lut8/lut16/mAB/mBA stage ordering, the Lab v2 (`0xff00`) vs v4 (`0xffff`)
+encoding split, this repo's first WebGL2 3D-texture surface, and a new
+on-demand bundle segment with a matching `scripts/sw-build.ts` predicate.
+
+**Consequence for the product surface:** the boundary is stated in
+`docs/CAPABILITY_MATRIX.md` under "Deliver For Print", in the Export dialog
+beside the format list, and in the CMYK Halftone success toast (pinned by
+`wholeLayerFilterRegistry.test.ts`).
 - RAW ingest ([ADR 0011](0011-raw-ingest-wasm.md) no-ship stands).
 
 ## Consequences

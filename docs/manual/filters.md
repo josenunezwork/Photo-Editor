@@ -263,7 +263,7 @@ Practical consequences:
 | Image ▸ Ink Sketch (XDoG) | eXtended difference-of-Gaussians with a soft `tanh` threshold; hand-drawn ink / charcoal line art | sigma 1.2, k 1.6, sharpen 18, epsilon 0.5, phi 12 |
 | Image ▸ Crosshatch Sketch | Tonal pen-and-ink crosshatching; darkness is built from the density of overlaid hatch sets at engraving angles | spacing 5 px, line width 1.2 px |
 | Image ▸ Stipple (Weighted Voronoi) | Weighted Voronoi stippling (Secord 2002) with Lloyd relaxation; dots render onto white "paper" | internal working edge 360 px, density 0.05, 6 iterations, dot radius 1.4 |
-| Image ▸ CMYK Halftone | Four process-ink dot screens at the classic offset angles (C 15°, M 75°, Y 0°, K 45°), composited subtractively on white | cell size 6 px |
+| Image ▸ CMYK Halftone | Four process-ink dot screens at the classic offset angles (C 15°, M 75°, Y 0°, K 45°), composited subtractively on white. **A look, not a separation** — the result is RGB and the app has no CMYK output. | cell size 6 px |
 | Image ▸ Low Poly | Bowyer–Watson Delaunay triangulation of a jittered grid plus edge points, each triangle flat-filled from its centroid | cell size 40, jitter 0.5, 1 edge point per cell, seed 1 |
 | Image ▸ Superpixel Mosaic | SLIC superpixels (Achanta et al. 2012) recoloured by region average — a stained-glass abstraction | region size 28, compactness 12, 10 iterations |
 | Image ▸ Pixel Sort | Glitch-art luminance-span sorting; mid-tones melt into streaks while bright/dark structure anchors | horizontal, luma band 60–200, ascending |

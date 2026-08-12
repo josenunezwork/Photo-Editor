@@ -168,8 +168,8 @@ session`.
 
 ### Limits
 
-- **8 documents** open at once. At the limit the **+** button disables with the tooltip
-  **Document tab limit reached**, and other open paths report `Up to 8 documents can stay open at
+- **24 documents** open at once. At the limit the **+** button disables with the tooltip
+  **Document tab limit reached**, and other open paths report `Up to 24 documents can stay open at
   once. Save and close a tab before opening another.`
 - **About 512 MiB per tab** and **about 1 GiB across all tabs** of retained live-session memory.
   Exceeding either refuses the capture with a message naming the estimate and the limit, and asking
@@ -587,7 +587,7 @@ the load; they are never patched over.
 **"Project layer `<name>` source dimensions do not match its pixel asset."** — The manifest and the
 stored PNG disagree. The load stops rather than uploading mismatched pixels.
 
-**"Up to 8 documents can stay open at once. Save and close a tab before opening another." /
+**"Up to 24 documents can stay open at once. Save and close a tab before opening another." /
 "N files skipped — document tab limit"** — The tab cap. Close something.
 
 **"This document retains about X, above the Y per-tab safety limit…" / "Open document tabs would

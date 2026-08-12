@@ -9,6 +9,7 @@ import {
   blankBlockComments,
   buildRules,
   collectViolations,
+  fixedPaletteColorPattern,
   readSourceFiles,
   readTailwindConfigSource,
   tokenAlphaModifierPattern,
@@ -179,5 +180,60 @@ describe('alpha-modifier ban covers colours the config cannot name', () => {
     expect(blanked[2]).not.toContain('border-current/30');
     expect(blanked[0]).toBe('const a = 1;');
     expect(blanked[5]).toBe('const b = 2;');
+  });
+});
+
+/**
+ * Rule 6 is rule 5's quieter sibling.
+ *
+ * Rule 5 catches classes that emit NO CSS. This one catches classes that emit CSS perfectly and are
+ * simply wrong on one of the two themes: `text-amber-400` reads fine on the dark panel and measures
+ * ~1.5:1 on the light one. Nothing errors, nothing looks broken in review, and a light-theme user
+ * cannot read the control — which is how the star ratings and the "Planning Canceled" card shipped
+ * unreadable, and how `docs/manual/accessibility.md` ended up documenting a WCAG failure rather than
+ * the tree fixing it.
+ *
+ * The exemption is the subtle part: a fixed foreground over a fixed scrim is theme-independent by
+ * construction, so those must NOT fire.
+ */
+const FIXED_PALETTE_RULE: Rule = {
+  rule: 'fixture',
+  pattern: fixedPaletteColorPattern(),
+  extensions: ['.tsx'],
+  skipComments: true,
+};
+
+describe('fixedPaletteColorPattern (rule 6)', () => {
+  it('fires on a fixed palette colour in a theme-aware surface', () => {
+    expect(fires(`<Star className={'h-4 w-4 ' + 'fill-amber-400 text-amber-400'} />`, FIXED_PALETTE_RULE)).toBe(true);
+    expect(fires('<div className="border-yellow-400/40 bg-yellow-400/10" />', FIXED_PALETTE_RULE)).toBe(true);
+    expect(fires('<button className="hover:text-amber-400" />', FIXED_PALETTE_RULE)).toBe(true);
+  });
+
+  it('does not fire on a fixed foreground over a fixed scrim', () => {
+    // The real exemption, from the rating badges drawn over thumbnails. The panel is not the
+    // background here — the scrim is — so neither colour depends on the theme.
+    expect(fires('<span className="absolute rounded bg-black/55 px-1.5 text-amber-300" />', FIXED_PALETTE_RULE)).toBe(false);
+    expect(fires('<span className="bg-white/70 text-slate-900" />', FIXED_PALETTE_RULE)).toBe(false);
+  });
+
+  it('does not fire on semantic tokens, which are what the rule is steering toward', () => {
+    expect(fires('<Star className="fill-warn text-warn" />', FIXED_PALETTE_RULE)).toBe(false);
+    expect(fires('<div className="border-warn-border bg-warn-surface text-primary" />', FIXED_PALETTE_RULE)).toBe(false);
+  });
+
+  it('does not fire on non-colour utilities that merely end in a number', () => {
+    expect(fires('<div className="gap-4 w-96 text-[9px] grid-cols-2" />', FIXED_PALETTE_RULE)).toBe(false);
+  });
+
+  it('does not fire on prose explaining the rule', () => {
+    // Same lesson rule 5 learned: the place a banned pattern most often appears is a comment
+    // saying why it is banned.
+    expect(fires('  // never use text-amber-400 here; use text-warn', FIXED_PALETTE_RULE)).toBe(false);
+  });
+
+  it('leaves the shipped tree clean', () => {
+    const violations = collectViolations(buildRules(CONFIG_SOURCE), readSourceFiles());
+    expect(violations).toEqual([]);
   });
 });

@@ -7002,7 +7002,15 @@ from 499.12 to **504.78** (+5.66). Measured per-chunk, that growth is entirely I
 it is Agent Run**. Against that true baseline IMP30 R0 cost **+0.08 kB precached** and +4.00 kB
 on-demand. Baselines from before `7e0eab1` will overstate IMP30 by ~11.7 kB.
 
-Remaining headroom: precached **5.22** · boot **15.20** · entry 39.37 · on-demand 94.18 kB. R1 fits —
+> **Headroom figures in this block are a dated snapshot, not a live budget.** They were measured at
+> IMP30 R0 and every line below is historical. The `5.22` precached figure in particular went stale
+> and was later planned against as though current — it caused one design to declare itself infeasible
+> on budget grounds that did not exist. **Measure with `npx vite-node scripts/check-bundle-budget.ts`
+> against your own build before sizing anything.** Most recent measurement (2026-08-12, post-J1
+> fixes): precached **12.70** · boot **14.25** · entry 38.60 · on-demand 74.37 kB free.
+
+Remaining headroom *(as measured at IMP30 R0 — see the note above)*: precached **5.22** · boot
+**15.20** · entry 39.37 · on-demand 94.18 kB. R1 fits —
 every file it creates under `src/ui/automation/runWorkspace/` is force-assigned to the lazy `agent-run`
 chunk by `vite.config.ts:237`, so decomposition relocates bytes already in the on-demand segment. **Boot
 is the budget at risk for R3**, not precached: a navigation shell is boot-path work and boot has 15.20 kB
@@ -7042,3 +7050,112 @@ mutation performed by `gimpshop.revert_last_agent_change`, and the count that wi
 applies the same four conditions itself rather than relying on a later loop that runs after the
 comparison. Regression coverage is in `agentRunReceipt.repair.test.ts`, describe block "Agent Run
 receipt refund forgery".
+
+---
+
+## J1 review response — persona-driven defect pass (2026-08-12) ✅
+
+`docs/comments/project-manager-sr-graphic-designer-J1.md` is a documentation-only evaluation written
+in the voice of a 20-year Photoshop user who also runs a team's schedule. It produced ten ranked
+complaints. A six-lane design workflow answered each one with a grounded design, adversarially
+reviewed; the resulting sequence lives in `.codex/j1-response-plan.md`. This entry records what
+**shipped** from it.
+
+**Landed here (the XS/S items, plus one correction that was blocking estimates):**
+
+- **Tab ceiling 8 → 24** (J1 #7). `MAX_DOCUMENT_TABS` was a bare constant; the 512 MiB per-tab and
+  1 GiB per-session byte caps are the real guards and still bind. **The value was never the
+  constant** — two other caps were silently pinned to the same literal `8`, and raising the tab cap
+  alone would have shipped two silent data-loss bugs: `MAX_RECOVERY_SESSION_RECORDS`
+  (tabs past it get no crash checkpoint and report "Not protected") and
+  `MAX_SAVED_SELECTION_DOCUMENTS` (the eviction in `selectionSlices` *deletes* the oldest
+  document's stored selections, which live beside History and are not undoable). All three moved
+  together; `MAX_SAVED_SELECTIONS_PER_DOCUMENT` is a different cap and deliberately stayed at 8.
+  `documentTabs.capCoupling.test.ts` pins the three-way relationship. Note the plan's claim that
+  `documentTabs.test.ts` "self-updates" was **half wrong** — it derives the fixture length from the
+  constant but hardcoded `tab-7`; running it caught that, and the ids are now derived too.
+- **Light-theme status contrast** (J1 #6). The accessibility manual documented this as live; half of
+  it was already fixed (the Tailwind token-alpha defect, guarded by `check-ui-contract` rule 5) and
+  half was real. Five fixed-palette classes — the "Planning Canceled" card's `yellow-400`, and the
+  star ratings' `amber-400` in `CullMode` and `ProjectDetail` — moved to the theme-aware `warn`
+  token (light 6.17:1, dark 7.01:1 on panel). Two `text-amber-300`-over-`bg-black/55` scrims stayed:
+  fixed-over-fixed is theme-independent by construction. **`check-ui-contract` rule 6** now bans
+  fixed palette hues in colour utilities unless the same line carries such a scrim; it was verified
+  by reintroducing the defect and watching it fire, then reverting. `accessibility.md`'s known-gaps
+  entry is rewritten to describe the closed state and to name the *remaining* exposure honestly
+  (`--accent` / `--danger` as text sit below 4.5:1; 158 sites, its own piece of work).
+- **Print Tier 0** (J1 #10). J1 wrote that the capability matrix "says it plainly." **It did not** —
+  `docs/CAPABILITY_MATRIX.md` contained zero mentions of `cmyk`, `soft proof`, or `print`. A new
+  **Deliver For Print** section states the boundary where a buyer decides fit; the Export dialog
+  carries one line beside the format list; and the CMYK Halftone success toast now says "a print
+  look, not a color separation", pinned by `wholeLayerFilterRegistry.test.ts` so a copy pass cannot
+  shorten it away. The menu command was deliberately **not** renamed: the proposed title collides
+  with the shipped GPU `halftone` op that `filters.md` already sets beside it.
+- **CMYK output moved from "future work" to declined** in ADR 0017, with the arithmetic on record: a
+  `B2A0` CLUT at 33 nodes is ~287 kB and `A2B0` is ~7.1 MB against a **1,080 kB** install budget,
+  real press profiles are licensed, and an invented separation (`K = 1 − max(R,G,B)`, no black
+  generation, no ink limit) would be worse than none because it ships as a *file*. Soft proofing
+  stays open but unfunded.
+- **A stale bundle figure corrected.** `PLAN.md`'s IMP30 R0 block recorded `precached 5.22` free.
+  It is a dated snapshot, was read as current, and caused one design to declare itself infeasible on
+  budget grounds that did not exist. The block now says so and carries the measured figure.
+
+**Verified.** `tsc --noEmit` clean · `vite build` clean · bundle gate green (entry 301.40/340, boot
+505.75/520, install-precached **1067.30/1080**, on-demand 225.63/300; this pass cost +0.10 kB
+precached) · WASM allowlist clean · `ui:contract:check` clean at 6 rules · `docs:check` clean at 69
+files.
+
+**Not shipped, and why.** Pen anchors (J1 #1) and photo-action parameters (J1 #3) are both **L** and
+are the two items that would change J1's deployment answer — they need specs before code, and the
+working agreement is one milestone at a time. Character/paragraph runs (#2) is **XL**: its
+no-regression proof cannot run here (`vitest` is `environment: 'node'`, there is no `canvas` package,
+and `renderTextToPixels` calls `document.createElement('canvas')` — which is why `src/lib/text.ts`
+has no test today), and its baseline change shifts every glyph on any layer that gains a run.
+Straighten (#5) is **deferred on an owner call**: it sets non-zero rotation on every raster layer,
+and both the ORA and PSD writers warn-and-drop rotation, so every straightened document would export
+un-straightened. Mask unlink (#8) is **blocked on ADR 0027**: `maskLinked` is persisted and
+search-indexed but read by nothing, and `compositeDirtyRegion.ts` maps both layer and mask edits
+through the *layer* transform, so an unlinked mask would repaint the wrong rect under ADR 0016.
+
+---
+
+## IMP32 — Parameterised, previewable photo actions (specified 2026-08-12) ⬜
+
+Spec: `.codex/imp32-photo-action-parameters.md`. Answers J1 #3. **L**, first in sequence.
+
+21 of the 22 `WHOLE_LAYER_FILTERS` gain a descriptor-driven parameter dialog with live canvas
+preview. Reuses the existing `EditorCommandParamSpec` union and `EDITOR_COMMAND_PARAMETERS_V1`
+rather than inventing a descriptor type — that table is already the audited headless-parameter path
+(Color Range is its precedent), and reusing it makes the automation surface free.
+
+Four constraints the spec exists to carry: the commit transaction is **not** restructured (clip the
+pixels, keep the whole-layer verified transaction); parameters **never** reach the
+`apply-photo-action` recipe step schema, because `agentExecutionPolicy` vets `step.action` alone and
+that would be an unADR'd authority expansion; autosave must be suppressed while a preview is live, or
+preview pixels enter `resourceCheckpointRef` and become the document after context loss; and
+no-regression is proved by asserting defaults are byte-identical to the current literals rather than
+by 22 stored fixtures. Budget ≤ 4.0 kB precached.
+
+## IMP33 — Editable Pen anchors (specified 2026-08-12) ⬜
+
+Spec: `.codex/imp33-editable-pen-anchors.md`. Answers J1 #1, their highest-ranked fix. **L**, serial
+after IMP32 (both touch `CanvasView.tsx` and `MenuBar.tsx`; together they consume the precached
+headroom).
+
+The read path and the single commit door already exist — `updateVectorContent` validates
+all-or-nothing, refuses locked layers, and re-rasterizes on both the do and undo hooks — so undo
+correctness is solved. What is missing is a hit test, transient drag state, and pure edit operations
+in a new `src/lib/vectorPathEdit.ts`.
+
+**Scope-reduced from XL to L by deferring insert-anchor**: recovering a `(subpath, segment, t)` triple
+is impossible from `flattenVectorPath`, whose `FlattenedSubpath` is `{ points, closed }` with no
+segment index, and whose `appendCubic` subdivides adaptively so vertex index is not monotone in `t`.
+That needs a real `closestPointOnCubic` solver — new math against a 6 kB allowance.
+
+Three further corrections the spec carries: the overlay gate stays true during a `vectorEdit` drag,
+so a live preview path is required and the interaction must carry derived content recomputed from
+`startContent` each frame; `drawPenAnchors` cannot gain an argument because
+`vectorLayerAnchorsInDocumentSpace` flatMaps the `(shape, subpath, anchor)` triple away before it is
+called; and drags must map the current pointer with a fixed grab offset, never accumulate a delta,
+because `documentToLayerPoint` returns a `-1e9` sentinel that `validateVectorContent` accepts as
+finite. Budget ≤ 6.0 kB precached, measured after IMP32.

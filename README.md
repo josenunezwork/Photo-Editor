@@ -201,7 +201,7 @@ estimated working-set size, so regressions are visible while you edit.
   Dark, Light, and System appearance modes update both semantic UI tokens and the WebGL backdrop. Fresh installs start
   in Essentials, while existing GIMPshop browser profiles migrate conservatively to Pro so established
   workflows do not lose visible controls.
-- **True multi-document tabs** — up to eight documents stay live with their own GPU resources, history, viewport,
+- **True multi-document tabs** — up to 24 documents stay live with their own GPU resources, history, viewport,
   active layer, and dirty state. Imported ids are remapped to avoid cross-document collisions, while per-tab and
   aggregate retained-memory bounds prevent runaway sessions. Dirty tabs receive separate, atomic IndexedDB recovery
   checkpoints whose 256px source/mask/selection tiles rewrite only when their content fingerprints change. These
@@ -307,7 +307,8 @@ estimated working-set size, so regressions are visible while you edit.
 - **Painterly (Anisotropic Kuwahara)** — structure-tensor-oriented elliptical-sector Kuwahara gives an
   organic oil-paint look whose brush strokes follow image contours. *(Image ▸ Painterly)*
 - **CMYK Halftone** — four rotated process-colour dot screens composite to an authentic offset-print /
-  comic-book rosette. *(Image ▸ CMYK Halftone)*
+  comic-book rosette. A print *look* rendered in RGB, not a colour separation; the app has no CMYK
+  output path. *(Image ▸ CMYK Halftone)*
 - **Canny Edges** — the textbook edge detector (Gaussian → Sobel → non-maximum suppression → hysteresis)
   renders crisp, connected, single-pixel contours. *(Image ▸ Canny Edges)*
 - **Normal Map** — treats luminance as a height field and packs Sobel slopes into a tangent-space normal

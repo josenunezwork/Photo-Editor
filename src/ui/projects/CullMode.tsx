@@ -487,7 +487,7 @@ export function CullMode() {
               <button
                 aria-label={`Rate ${star === 1 ? '1 star' : `${star.toString()} stars`}`}
                 aria-pressed={filled}
-                className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:text-amber-400 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
+                className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:text-warn [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
                 data-cull-rating-star={star.toString()}
                 key={star}
                 // Clicking the current rating clears it (matches the tile control);
@@ -496,7 +496,7 @@ export function CullMode() {
                 onClick={() => applyRating(rating === star ? null : star, false)}
                 type="button"
               >
-                <Star aria-hidden="true" className={'h-4 w-4 ' + (filled ? 'fill-amber-400 text-amber-400' : '')} />
+                <Star aria-hidden="true" className={'h-4 w-4 ' + (filled ? 'fill-warn text-warn' : '')} />
               </button>
             );
           })}

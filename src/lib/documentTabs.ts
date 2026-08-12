@@ -3,7 +3,22 @@ import type { Document } from '@/model/Document';
 import { layerSourceSize } from '@/model/Layer';
 import type { EditorDocumentSession } from '@/state/editorStore';
 
-export const MAX_DOCUMENT_TABS = 8;
+/**
+ * Count cap on open document tabs.
+ *
+ * This is a usability fail-safe, NOT the memory guard — the two byte caps below are what actually
+ * bind, and they are checked at capture and again at every growth gesture. A tab strip stops being
+ * navigable long before 1 GiB, which is the only reason a count cap exists at all.
+ *
+ * THREE CONSTANTS MOVE TOGETHER. Raising this one alone is a silent data-loss bug:
+ *   - `MAX_RECOVERY_SESSION_RECORDS` (`@/lib/sessionRecovery`) — tabs past it get no crash
+ *     checkpoint and report "Not protected".
+ *   - `MAX_SAVED_SELECTION_DOCUMENTS` (`@/model/SavedSelection`) — the eviction in
+ *     `selectionSlices` DESTROYS the oldest document's stored selections past it.
+ * `documentTabs.capCoupling.test.ts` pins the relationship. Note that
+ * `MAX_SAVED_SELECTIONS_PER_DOCUMENT` is a different cap and must NOT be moved by pattern-match.
+ */
+export const MAX_DOCUMENT_TABS = 24;
 export const MAX_DOCUMENT_TAB_SESSION_BYTES = 512 * 1024 * 1024;
 export const MAX_DOCUMENT_TABS_SESSION_BYTES = 1024 * 1024 * 1024;
 
