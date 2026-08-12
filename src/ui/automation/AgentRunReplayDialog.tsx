@@ -218,7 +218,7 @@ export function AgentRunReplayDialog({
       >
         {result.status === "unreadable" ? (
           <p
-            className="rounded border border-border bg-input p-2 text-[11px] text-secondary"
+            className="rounded border border-border bg-input p-3 text-[12px] text-secondary"
             data-replay-refusal={result.reason}
             role="status"
           >
@@ -229,7 +229,7 @@ export function AgentRunReplayDialog({
 
         {film && frameCount === 0 ? (
           <p
-            className="rounded border border-dashed border-border p-2 text-[11px] text-secondary"
+            className="rounded border border-dashed border-border p-3 text-[12px] text-secondary"
             role="status"
           >
             This run recorded no journal entries, so there is nothing to step
@@ -239,7 +239,7 @@ export function AgentRunReplayDialog({
 
         {film && current ? (
           <>
-            <p className="text-[10px] text-muted">
+            <p className="numeric text-[11px] text-muted">
               Step {current.index + 1} of {frameCount} · turn {current.turn} of{" "}
               {film.summary.turnsCovered} · {film.summary.provenMutations} proven{" "}
               {film.summary.provenMutations === 1 ? "edit" : "edits"} ·{" "}
@@ -249,33 +249,33 @@ export function AgentRunReplayDialog({
 
             <div
               className={
-                "mt-2 rounded border px-2 py-1.5 text-[10px] " +
+                "mt-2 rounded border px-3 py-2 text-[11px] " +
                 OUTCOME_BADGE_CLASSES[current.outcome]
               }
               data-replay-outcome={current.outcome}
             >
               <span className="flex items-baseline justify-between gap-2">
-                <span className="font-medium text-primary">{current.headline}</span>
+                <span className="text-[13px] font-medium text-primary">{current.headline}</span>
                 <span className="shrink-0">{current.outcomeLabel}</span>
               </span>
-              <span className="mt-0.5 block">{current.detail}</span>
-              <span className="mt-0.5 block">
+              <span className="mt-1 block text-[12px]">{current.detail}</span>
+              <span className="numeric mt-1 block">
                 {current.kindLabel} · {current.toolLabel} ·{" "}
                 {agentRunReplayRevisionDeltaText(current)}
               </span>
             </div>
 
             {current.inspection ? (
-              <div className="mt-2 rounded border border-border bg-input p-2 text-[10px] text-secondary">
+              <div className="mt-2 rounded border border-border bg-input p-3 text-[11px] text-secondary">
                 <p className="text-muted">
                   Numeric inspection · {current.inspection.scopeLabel} ·{" "}
                   {current.inspection.sampleCount} samples · revision{" "}
                   {current.inspection.documentRevision}
                 </p>
-                <ul className="mt-1 space-y-0.5">
+                <ul className="mt-2 space-y-1">
                   {current.inspection.metrics.map((metric) => (
                     <li className="flex justify-between gap-2" key={metric.label}>
-                      <span className="truncate">{metric.label}</span>
+                      <span className="break-words">{metric.label}</span>
                       <span className="shrink-0 tabular-nums text-primary">
                         {metric.value}
                       </span>
@@ -309,7 +309,13 @@ export function AgentRunReplayDialog({
                 <li key={frame.index}>
                   <button
                     aria-current={frame.index === current.index ? "true" : undefined}
-                    aria-label={`Step ${frame.index + 1} of ${frameCount}: ${frame.headline}`}
+                    // The strip's mutation marks were carried by colour alone.
+                    // The fact the colour stands for now rides in the label too.
+                    aria-label={`Step ${frame.index + 1} of ${frameCount}: ${frame.headline}${
+                      frame.consumesMutationAuthority
+                        ? " — consumed mutation authority"
+                        : ""
+                    }`}
                     className={
                       "focus-ring h-6 w-3 rounded-sm border " +
                       (frame.index === current.index
@@ -329,10 +335,17 @@ export function AgentRunReplayDialog({
                 </li>
               ))}
             </ol>
+            {film.summary.mutationIndices.length > 0 ? (
+              <p className="numeric mt-1 text-[11px] text-muted">
+                {film.summary.mutationIndices.length} filled{" "}
+                {film.summary.mutationIndices.length === 1 ? "mark" : "marks"}{" "}
+                consumed mutation authority.
+              </p>
+            ) : null}
 
-            <div className="mt-2 flex flex-wrap gap-1">
+            <div className="mt-3 flex flex-wrap gap-2">
               <button
-                className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-[11px] text-primary hover:bg-hover disabled:opacity-45"
+                className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-[12px] text-primary hover:bg-hover disabled:opacity-45"
                 disabled={index <= 0}
                 onClick={() => {
                   setPlaying(false);
@@ -365,7 +378,7 @@ export function AgentRunReplayDialog({
               ) : null}
             </div>
 
-            <p className="mt-2 text-[10px] text-muted">
+            <p className="mt-3 text-[11px] text-muted">
               ← and → step one frame, Home and End jump to the ends, and Page Up
               and Page Down jump between turns.
               {prefersReducedMotion
@@ -374,7 +387,7 @@ export function AgentRunReplayDialog({
             </p>
 
             {film.summary.telemetry ? (
-              <p className="mt-1 text-[10px] text-muted">
+              <p className="numeric mt-2 text-[11px] text-muted">
                 Whole run: {film.summary.telemetry.elapsedMs} ms elapsed ·{" "}
                 {film.summary.telemetry.providerRequestCount} provider{" "}
                 {film.summary.telemetry.providerRequestCount === 1
@@ -385,7 +398,7 @@ export function AgentRunReplayDialog({
             ) : null}
 
             {film.summary.unattachedInspectionCount > 0 ? (
-              <p className="mt-1 text-[10px] text-muted">
+              <p className="mt-2 text-[11px] text-muted">
                 {film.summary.unattachedInspectionCount} numeric{" "}
                 {film.summary.unattachedInspectionCount === 1
                   ? "inspection"
