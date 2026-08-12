@@ -713,7 +713,15 @@ function NarrowPanelDockSheet({
       const active = document.activeElement;
       if (
         target &&
-        (attempt === 0 ||
+        // `attempt === 0` used to focus unconditionally, which meant the first
+        // frame took focus back from wherever it had legitimately moved. A
+        // person who Tabs inside that one frame — or a focus trap that has
+        // already placed focus correctly — was yanked to the sheet container.
+        // The remaining disjuncts already cover every state this loop exists to
+        // recover from (trigger, body, container, intended target), so the
+        // first attempt only needs the same "focus has not gone somewhere
+        // deliberate" precondition as the rest.
+        ((attempt === 0 && !content?.contains(active)) ||
           active === target ||
           active === content ||
           active === triggerRef.current ||

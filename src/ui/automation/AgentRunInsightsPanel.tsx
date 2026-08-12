@@ -7,9 +7,11 @@ import {
   type AgentRunInsightsToneCountV1,
   type AgentRunInsightsToolRowV1,
   type AgentRunInsightsTurnBucketV1,
-  type AgentRunTerminalToneV1,
 } from "@/lib/automation/agent/agentRunInsights";
 import type { AgentRunHistoryEntryV1 } from "@/lib/automation/agent/agentRunHistoryStore";
+// IMP30 R0-P4 — the tone → chart colour map moved to the shared tone module so
+// this panel and the history rows classify and colour outcomes from one file.
+import { TONE_CHART_TEXT_CLASSES } from "./runWorkspace/runHistoryTone";
 
 /**
  * Agent Run insights — a picture of the local history ledger.
@@ -38,15 +40,6 @@ export interface AgentRunInsightsPanelProps {
   readonly entries: readonly AgentRunHistoryEntryV1[];
 }
 
-/** Tone → chart color, using design tokens through `currentColor`. */
-const TONE_TEXT_CLASSES: Readonly<Record<AgentRunTerminalToneV1, string>> =
-  Object.freeze({
-    completed: "text-accent",
-    stopped: "text-yellow-300",
-    attention: "text-danger",
-    update: "text-muted",
-  });
-
 /** Basis points are the model's unit; the chart viewBox uses them directly. */
 const BASIS_POINT_SPAN = 10_000;
 
@@ -54,6 +47,16 @@ function percentText(shareBp: number): string {
   return `${Math.round(shareBp / 100).toString()}%`;
 }
 
+/**
+ * Provider latency, to one decimal place.
+ *
+ * Deliberately **not** `runWorkspace/runDurationFormat.ts`'s `formatDurationMs`,
+ * which this resembles but disagrees with: 1,050 ms renders `1.1s` here and
+ * `1s` there. Latency lives in the 0.1–3 s band, where the tenth of a second is
+ * the whole signal and the minute/hour tiers are unreachable; run elapsed time
+ * is the opposite on both counts. Deduping the two would silently coarsen every
+ * latency reading on this panel. The colocated test pins the divergent value.
+ */
 function formatMs(ms: number): string {
   if (ms < 1_000) return `${ms.toString()} ms`;
   const seconds = Math.round(ms / 100) / 10;
@@ -77,7 +80,7 @@ function ToneBars({
       viewBox={`0 0 ${BASIS_POINT_SPAN.toString()} ${(rows.length * 25).toString()}`}
     >
       {rows.map((row, index) => (
-        <g className={TONE_TEXT_CLASSES[row.tone]} key={row.tone}>
+        <g className={TONE_CHART_TEXT_CLASSES[row.tone]} key={row.tone}>
           <rect
             fill="currentColor"
             height={16}

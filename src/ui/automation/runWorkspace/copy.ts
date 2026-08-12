@@ -213,6 +213,23 @@ export const STATUS_COPY: Readonly<Record<string, string>> = Object.freeze({
     "Review of this allowlisted non-destructive edit was deferred to the milestone. Its checkpoint and journal receipt were kept; prepare a fresh preview and consent to continue.",
   "milestone-assertion-auto-undo":
     "A deferred edit did not match its stated expectation, so it was reverted and stopped for your review. The run is closed.",
+  // ADR 0026 repair outcomes. The reverted attempt keeps the run open and
+  // returns its edit allowance, but it still pauses: a re-attempt is a new edit
+  // and needs its own consented preview, exactly like any other.
+  "repair-attempt-reverted":
+    "That edit did not match its stated expectation, so it was undone and its edit allowance was returned. The run is still open; prepare a fresh preview and consent to let it try a different approach.",
+  "repair-repaired":
+    "An earlier attempt at this edit missed its stated expectation and was undone. A later attempt matched it, and that is the edit you are reviewing.",
+  "repair-non-converging":
+    "A repeated attempt did not get any closer to the stated expectation, so the run stopped instead of trying the same thing again. The document was left unchanged.",
+  "repair-retry-budget-exhausted":
+    "This step used all of its attempts without matching its stated expectation. The last attempt was undone and the run is closed.",
+  "repair-refund-cap-reached":
+    "This run has used its whole allowance of undone attempts, so it stopped rather than continuing. The last attempt was undone.",
+  "repair-revert-failed":
+    "A failed attempt could not be proven undone, so nothing further was attempted and the run is closed. Check the document before continuing.",
+  "repair-not-retry-eligible":
+    "This kind of step is not re-attempted automatically. The failed edit was undone and the run is closed for your review.",
   // IMP18 lane F — ADR 0014 tighten-only Agent Operation Policy status copy.
   "agent-operation-policy-review-required":
     "Your Agent Operation Policy asks you to review this kind of operation, so it is being reviewed now even though a session grant would have deferred it.",

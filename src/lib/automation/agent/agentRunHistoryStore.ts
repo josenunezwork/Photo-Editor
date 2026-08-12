@@ -28,6 +28,26 @@
  * `agentRunRewindLedger.ts`. A row whose `rewind` field cannot be proven reads
  * as corrupt rather than being repaired by dropping the field.
  *
+ * ## Optional outcome record (IMP30 lane R0-P2)
+ * A row may additionally carry the run's `outcome` — the durable form of the
+ * local outcome evaluation (`agentOutcomeRecord.ts`): a verdict plus, per
+ * assertion, the closed-vocabulary metric, comparator, expected range, the
+ * before/after basis-point observations, the signed delta, and whether it held.
+ * Until it was persisted here, history could report that a run FINISHED but
+ * never whether it ACHIEVED what it said it would.
+ *
+ * It is a **sibling of the receipt, deliberately not part of it**. ADR 0026
+ * keeps `AgentRunReceiptV1` at v1 because its counts are journal-derived — "a
+ * count that is computed from the record cannot drift from the record". An
+ * outcome verdict is an evaluation over inspection metrics and is not
+ * journal-derivable, so putting it on the receipt would both force a version
+ * bump and reintroduce exactly the drift ADR 0026 avoids. Because the field is
+ * optional in the exact-record sense, `AGENT_RUN_HISTORY_DB_VERSION` stays at 1
+ * and every already-stored row decodes unchanged. It carries no goal text,
+ * pixels, paths, command labels, or provider output — only enum ids and
+ * basis-point integers. A row whose `outcome` field cannot be proven reads as
+ * corrupt rather than being repaired by dropping the field.
+ *
  * ## Fail-closed behavior
  * History being unavailable is never a run failure: open/upgrade errors,
  * blocked upgrades, and timeouts surface as `{ status: 'unavailable' }`
@@ -50,6 +70,10 @@ import {
   AGENT_RUN_STATUS_CODE_PATTERN,
   safeAgentRunGoalTextV1,
 } from './agentRunProtocol';
+import {
+  parseAgentOutcomeRecordV1,
+  type AgentOutcomeRecordV1,
+} from './agentOutcomeRecord';
 import type { AgentRunReceiptV1 } from './agentRunReceipt';
 import {
   parseAgentRunRewindLedgerV1,
@@ -112,6 +136,14 @@ export interface AgentRunHistoryEntryV1 {
    * id) — `agentRunRewindLedger.ts` owns the codec and its privacy argument.
    */
   readonly rewind?: AgentRunRewindLedgerV1;
+  /**
+   * OPTIONAL (IMP30 lane R0-P2) — the run's durable outcome verdict, stored as
+   * a SIBLING of the receipt rather than inside it (see the module docs and
+   * ADR 0026). Absent on every row written before that lane and on every run
+   * that declared no outcome expectation; such rows decode unchanged and simply
+   * report no verdict. `agentOutcomeRecord.ts` owns the codec.
+   */
+  readonly outcome?: AgentOutcomeRecordV1;
 }
 
 export interface AgentRunHistoryAppendInputV1 {
@@ -123,6 +155,8 @@ export interface AgentRunHistoryAppendInputV1 {
   readonly telemetry: AgentRunTelemetrySummaryV1;
   /** Optional; an unparseable ledger is dropped rather than stored. */
   readonly rewind?: AgentRunRewindLedgerV1;
+  /** Optional; an unparseable outcome record is dropped rather than stored. */
+  readonly outcome?: AgentOutcomeRecordV1;
 }
 
 export type AgentRunHistoryAppendResult =
@@ -237,8 +271,10 @@ function buildEntry(input: AgentRunHistoryAppendInputV1): EntryBuildResult {
   }
   // Conditionally spread: `{ ..., rewind: undefined }` would create an eighth
   // own name whose value is `undefined`, which canonicalization and the
-  // exact-record reader must never have to reason about.
+  // exact-record reader must never have to reason about. `outcome` obeys the
+  // same rule for the same reason.
   const rewind = input.rewind === undefined ? null : parseAgentRunRewindLedgerV1(input.rewind);
+  const outcome = input.outcome === undefined ? null : parseAgentOutcomeRecordV1(input.outcome);
   const entry: AgentRunHistoryEntryV1 = {
     schemaVersion: 1,
     id: input.id,
@@ -248,6 +284,7 @@ function buildEntry(input: AgentRunHistoryAppendInputV1): EntryBuildResult {
     goalText: input.goalText,
     telemetry,
     ...(rewind ? { rewind } : {}),
+    ...(outcome ? { outcome } : {}),
   };
   try {
     canonicalStableJson(entry, AGENT_RUN_HISTORY_ENTRY_CANONICAL_BUDGET);
@@ -279,8 +316,9 @@ function decodeStoredEntry(value: unknown): AgentRunHistoryEntryV1 | null {
         'telemetry',
       ],
       // Backward compatible by construction: rows written before IMP18 lane D
-      // carry seven own names and decode unchanged.
-      optional: ['rewind'],
+      // carry seven own names and decode unchanged, as do rows written before
+      // IMP30 lane R0-P2 that carry no `outcome`.
+      optional: ['rewind', 'outcome'],
     });
     if (!record || record.schemaVersion !== 1) return null;
     if (
@@ -301,6 +339,12 @@ function decodeStoredEntry(value: unknown): AgentRunHistoryEntryV1 | null {
     const hasRewind = Object.prototype.hasOwnProperty.call(record, 'rewind');
     const rewind = hasRewind ? parseAgentRunRewindLedgerV1(record.rewind) : null;
     if (hasRewind && !rewind) return null;
+    // Same rule for the outcome record: an unprovable verdict makes the whole
+    // row corrupt rather than being quietly downgraded to "no verdict", which
+    // would be indistinguishable from a run that never asserted one.
+    const hasOutcome = Object.prototype.hasOwnProperty.call(record, 'outcome');
+    const outcome = hasOutcome ? parseAgentOutcomeRecordV1(record.outcome) : null;
+    if (hasOutcome && !outcome) return null;
     const entry: AgentRunHistoryEntryV1 = {
       schemaVersion: 1,
       id: record.id as string,
@@ -310,6 +354,7 @@ function decodeStoredEntry(value: unknown): AgentRunHistoryEntryV1 | null {
       goalText: record.goalText as string,
       telemetry,
       ...(rewind ? { rewind } : {}),
+      ...(outcome ? { outcome } : {}),
     };
     // Re-apply the byte bound on read so a row edited out-of-band cannot
     // smuggle unbounded data back into the UI.

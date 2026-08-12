@@ -13,6 +13,13 @@ import {
 } from './agentRunHistoryStore';
 import { canonicalStableJson } from '../core/index';
 import {
+  AGENT_OUTCOME_EXPECTATION_V1,
+  evaluateAgentOutcomeExpectationV1,
+  parseAgentOutcomeExpectationV1,
+} from './agentOutcomeAssertion';
+import { agentOutcomeRecordV1, type AgentOutcomeRecordV1 } from './agentOutcomeRecord';
+import type { AgentImageInspectionV1 } from './agentImageInspection';
+import {
   buildAgentRunRewindLedgerV1,
   truncateAgentRunRewindLedgerV1,
   type AgentRunRewindCheckpointV1,
@@ -422,5 +429,165 @@ describe('agentRunHistoryStore rewind ledger', () => {
       status: 'unavailable',
       reason: 'open exploded',
     });
+  });
+});
+
+// IMP30 lane R0-P2 — the optional outcome record, a SIBLING of the receipt.
+describe('agentRunHistoryStore outcome record', () => {
+  let factory: IDBFactory;
+  let store: AgentRunHistoryStore;
+
+  const METRICS = [
+    'luminance-p01',
+    'luminance-p50',
+    'luminance-p99',
+    'channel-mean-red',
+    'channel-mean-green',
+    'channel-mean-blue',
+  ] as const;
+
+  function inspection(value: number): AgentImageInspectionV1 {
+    return {
+      version: 'agent-image-inspection-v1',
+      scope: 'document',
+      sampleCount: 4096,
+      metrics: {
+        'luminance-percentiles': { p01: value, p50: value, p99: value },
+        'channel-means': { red: value, green: value, blue: value },
+      },
+      digest: 'a'.repeat(64),
+    } as unknown as AgentImageInspectionV1;
+  }
+
+  /** A real evaluation, so the fixture can never drift from the evaluator. */
+  function makeOutcome(count = 2): AgentOutcomeRecordV1 {
+    const assertions = METRICS.slice(0, count).map((metric) => ({
+      metric,
+      comparator: 'increase',
+      rangeBp: [500, 2_000],
+    }));
+    const parsed = parseAgentOutcomeExpectationV1(
+      JSON.stringify({ version: AGENT_OUTCOME_EXPECTATION_V1, scope: 'whole-image', assertions }),
+    );
+    if (!parsed.ok) throw new Error(`expected an expectation, got ${parsed.reasonCode}`);
+    return agentOutcomeRecordV1(
+      evaluateAgentOutcomeExpectationV1(inspection(3_000), inspection(4_000), null, parsed.expectation),
+    );
+  }
+
+  beforeEach(() => {
+    factory = new IDBFactory();
+    store = new AgentRunHistoryStore({ indexedDb: factory });
+  });
+
+  it('round-trips a row that carries an outcome record', async () => {
+    const outcome = makeOutcome(3);
+    expect(outcome.verdict).toBe('pass');
+    expect((await store.append(makeInput(1, { outcome }))).status).toBe('stored');
+    const listed = await store.list();
+    if (listed.status !== 'listed') throw new Error('expected listed');
+    expect(listed.corruptCount).toBe(0);
+    expect(listed.entries[0]!.outcome).toEqual(outcome);
+    // The record is a sibling: the receipt is stored byte-for-byte as before.
+    expect(listed.entries[0]!.receipt).toEqual(makeReceipt());
+    expect(listed.entries[0]!.goalText).toBe(makeInput(1).goalText);
+  });
+
+  it('decodes a row written without one, unchanged', async () => {
+    expect((await store.append(makeInput(1))).status).toBe('stored');
+    const listed = await store.list();
+    if (listed.status !== 'listed') throw new Error('expected listed');
+    expect(listed.corruptCount).toBe(0);
+    const entry = listed.entries[0]!;
+    expect(entry.outcome).toBeUndefined();
+    expect(Object.prototype.hasOwnProperty.call(entry, 'outcome')).toBe(false);
+  });
+
+  it('decodes a pre-IMP30 seven-name row read straight from the database', async () => {
+    // An append first, only so the object store exists for the raw write.
+    expect((await store.append(makeInput(1, { outcome: makeOutcome(2) }))).status).toBe('stored');
+    // Byte-identical to what every already-stored run holds today.
+    await putRawRow(factory, {
+      schemaVersion: 1,
+      id: 'run-legacy',
+      endedAt: 7,
+      terminalStatus: 'agent-completed',
+      receipt: makeReceipt(),
+      goalText: 'Warm up an old photo',
+      telemetry: makeTelemetry(),
+    });
+    const listed = await store.list();
+    if (listed.status !== 'listed') throw new Error('expected listed');
+    expect(listed.corruptCount).toBe(0);
+    expect(listed.entries.map((entry) => entry.id)).toEqual(['run-legacy', 'run-1']);
+    expect(listed.entries[0]!.outcome).toBeUndefined();
+    expect(listed.entries[1]!.outcome).toBeDefined();
+  });
+
+  it('drops an unparseable record at append rather than storing it', async () => {
+    const appended = await store.append(
+      makeInput(1, { outcome: { version: 'nope' } as unknown as AgentOutcomeRecordV1 }),
+    );
+    expect(appended.status).toBe('stored');
+    const listed = await store.list();
+    if (listed.status !== 'listed') throw new Error('expected listed');
+    expect(listed.entries[0]!.outcome).toBeUndefined();
+  });
+
+  it('reads a row whose stored record was edited out-of-band as corrupt, never repaired', async () => {
+    expect((await store.append(makeInput(1, { outcome: makeOutcome(2) }))).status).toBe('stored');
+    const listed = await store.list();
+    if (listed.status !== 'listed') throw new Error('expected listed');
+    const good = listed.entries[0]!;
+    // Flipping the verdict alone: the assertions still say "pass".
+    await putRawRow(factory, { ...good, outcome: { ...good.outcome, verdict: 'fail' } });
+    const after = await store.list();
+    if (after.status !== 'listed') throw new Error('expected listed');
+    expect(after.entries).toHaveLength(0);
+    expect(after.corruptCount).toBe(1);
+  });
+
+  it('keeps a six-assertion record far inside the entry byte cap', async () => {
+    const outcome = makeOutcome(6);
+    expect(outcome.assertions).toHaveLength(6);
+    const bytes = new TextEncoder().encode(
+      canonicalStableJson(outcome, AGENT_RUN_HISTORY_ENTRY_CANONICAL_BUDGET),
+    ).byteLength;
+    expect(bytes).toBeLessThan(1_024);
+    const appended = await store.append(makeInput(1, { outcome }));
+    expect(appended.status).toBe('stored');
+    if (appended.status !== 'stored') throw new Error('expected stored');
+    const entryBytes = new TextEncoder().encode(
+      canonicalStableJson(appended.entry, AGENT_RUN_HISTORY_ENTRY_CANONICAL_BUDGET),
+    ).byteLength;
+    expect(entryBytes).toBeLessThan(MAX_AGENT_RUN_HISTORY_ENTRY_BYTES);
+    const listed = await store.list();
+    if (listed.status !== 'listed') throw new Error('expected listed');
+    expect(listed.entries[0]!.outcome).toEqual(outcome);
+  });
+
+  it('survives a rewind-ledger write alongside it, untouched', async () => {
+    const outcome = makeOutcome(2);
+    const rewind = buildAgentRunRewindLedgerV1({
+      pageSessionId: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
+      documentId: 'doc-1',
+      generation: 0,
+      checkpoints: [
+        {
+          actionId: 'action-0',
+          tool: 'gimpshop.add_adjustment',
+          revisionBefore: 5,
+          revisionAfter: 6,
+          undoCommandId: 'agent-history-1',
+        },
+      ],
+      undoDepthAfterFirstMutation: 4,
+    })!;
+    expect((await store.append(makeInput(1, { outcome, rewind }))).status).toBe('stored');
+    expect(await store.setRewindLedger('run-1', null)).toEqual({ status: 'updated' });
+    const listed = await store.list();
+    if (listed.status !== 'listed') throw new Error('expected listed');
+    expect(listed.entries[0]!.rewind).toBeUndefined();
+    expect(listed.entries[0]!.outcome).toEqual(outcome);
   });
 });

@@ -42,6 +42,14 @@ export interface GeminiCanaryDependencies {
   disposeResponder: typeof disposeGeminiNodeResponder;
   resolveApiKey: typeof resolveGeminiApiKey;
   runTurn: typeof runAgentProviderTurnV1;
+  /**
+   * Cassette corpus root. Production leaves it undefined so the transport falls
+   * back to the repository corpus. It exists so a test can own an empty corpus
+   * and still exercise the network-abstinence path: without a seam, the
+   * `cassette-corpus-empty` branch became unreachable the moment a cassette was
+   * committed, and the test asserting it silently stopped testing abstinence.
+   */
+  cassetteRoot?: string;
 }
 
 const productionDependencies: GeminiCanaryDependencies = {
@@ -129,6 +137,9 @@ export async function main(
   const cassette = await createCassetteTransport({
     mode: cassetteArgs.mode,
     ref: { canaryId: CANARY_ID, scenario: 'flip-horizontal' },
+    ...(dependencies.cassetteRoot === undefined
+      ? {}
+      : { root: dependencies.cassetteRoot }),
   });
   if (cassetteArgs.mode === 'replay' && cassette.cassetteCount === 0) {
     write(JSON.stringify(fixedOutput('cassette-corpus-empty', 0)));

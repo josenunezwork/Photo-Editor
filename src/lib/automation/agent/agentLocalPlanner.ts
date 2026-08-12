@@ -125,12 +125,18 @@ export type AgentLocalPlannerRefusalCodeV1 = typeof AGENT_LOCAL_PLANNER_REFUSAL_
 /**
  * Closed local copy for refusals. Fixed local strings only — the planner has
  * no model text anywhere, so nothing model-authored can ever enter this table.
+ *
+ * No entry names a provider. A shipped build has no provider source to switch
+ * to, so telling that person to use one is a dead end; the presentation layer
+ * appends the provider suggestion only where a companion is actually available
+ * (`keylessLocalPlannerPresentation.ts`), and `agentLocalPlanner.test.ts`
+ * guards this table against the name returning.
  */
 export const AGENT_LOCAL_PLANNER_REFUSAL_COPY: Readonly<Record<AgentLocalPlannerRefusalCodeV1, string>> = freeze({
   'goal-ambiguous':
     'The goal matches more than one local planner command equally well, so nothing was proposed. Name one operation explicitly.',
   'goal-unmatched':
-    'The local planner serves a small closed set of explicit non-destructive commands, and this goal matches none of them. Use the Gemini source or the manual editor.',
+    'The local planner serves a small closed set of explicit non-destructive commands, and this goal matches none of them. Try a local planner starter, or use the manual editor.',
   'goal-unsafe-for-local-planner':
     'This goal is outside the local planner’s bounded edits. Try a local planner starter such as exposure, brightness and contrast, vibrance, temperature, sharpening, opacity, visibility, or blend mode; otherwise use the manual editor.',
   'observation-unavailable':

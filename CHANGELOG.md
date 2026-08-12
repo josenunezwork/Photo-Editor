@@ -14,6 +14,20 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+- **Agent Run repairs its own failed edits** — when an Agent Run edit states an expected measurement and misses it,
+  the result card now offers **Undo & Try Again** beside **Keep Reviewing**, showing exactly how far short of the
+  target the measurement fell. Undoing an attempt returns the edit allowance it used, so another attempt costs a turn
+  rather than one of the run's four edits, and the re-attempt still prepares a fresh preview for your consent. A run
+  stops on its own once an attempt fails to get closer to the target, after three attempts at the same expectation, or
+  after eight undone attempts, and it says which of those happened. Nothing is undone without your click unless you had
+  already deferred review to a milestone. Every attempt, including the undone ones, stays in the run receipt and
+  journal — a run that succeeded on its third try reads as three attempts, not as a first-try success.
+
+- **Run receipts can no longer be forged into claiming less editing than they record** — a shared or re-imported
+  Agent Run receipt could carry fabricated journal entries that raised the number of edits the receipt was allowed to
+  contain, letting a receipt that declared no edits carry several and present the forged entries as proof. Receipt
+  parsing now accepts that evidence only from a genuine completed undo of an agent edit.
+
 - **Pixel Provenance Inspector** — Use **View > Inspect Pixel Provenance…**, then click an image pixel to see the
   GPU-rendered source, adjustment, style, mask, opacity, and backdrop-blend checkpoints that produced it. The
   read-only inspector ranks contribution by perceptual ΔE, collapses adjacent imperceptible stages until expanded,

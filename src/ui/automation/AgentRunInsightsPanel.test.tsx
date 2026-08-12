@@ -241,6 +241,38 @@ describe("AgentRunInsightsPanel", () => {
     ).toBeTruthy();
   });
 
+  /**
+   * IMP30 R0-P4 tripwire. `formatMs` here and `formatDurationMs` in
+   * `runWorkspace/runDurationFormat.ts` look alike and disagree on this exact
+   * input: the shared run-duration formatter renders 1,050 ms as "1s", while
+   * latency keeps the tenth and renders "1.1s". The divergence is deliberate;
+   * if a future dedupe collapses them, this expectation fails rather than
+   * silently coarsening every latency reading on this panel.
+   */
+  it("keeps a tenth of a second on latency, unlike the run-duration formatter", () => {
+    render(
+      <AgentRunInsightsPanel
+        entries={[
+          entry({
+            telemetry: telemetry({
+              provider: {
+                requestCount: 2,
+                totalLatencyMs: 2_100,
+                maxLatencyMs: 1_050,
+                lastLatencyMs: 1_050,
+                recentLatenciesMs: [1_050, 1_050],
+              },
+            }),
+          }),
+        ]}
+      />,
+    );
+
+    expect(screen.getByText(/Mean 1\.1s across 1 run/)).toBeTruthy();
+    expect(screen.getByText(/worst observed 1\.1s/)).toBeTruthy();
+    expect(screen.queryByText(/Mean 1s across/)).toBeNull();
+  });
+
   it("says plainly when no run recorded a provider request", () => {
     render(
       <AgentRunInsightsPanel

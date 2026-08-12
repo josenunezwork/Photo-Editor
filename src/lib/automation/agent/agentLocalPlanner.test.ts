@@ -465,6 +465,26 @@ describe('planLocalTurn — provenance', () => {
     expect(Object.isFrozen(AGENT_LOCAL_PLANNER_REFUSAL_COPY)).toBe(true);
     expect(Object.isFrozen(AGENT_LOCAL_PLANNER_INTENT_COPY)).toBe(true);
   });
+
+  it('never names a provider in refusal or intent copy', () => {
+    // The permanent leak guard. `__LOCAL_AI_COMPANION__` is false in every
+    // build, so a shipped run has no provider source to switch to; naming one
+    // in a refusal sends that person to a control the build does not have.
+    // The suggestion belongs only where a companion is actually reachable —
+    // `agentLocalPlannerRefusalCopyV1` in the presentation layer.
+    for (const code of AGENT_LOCAL_PLANNER_REFUSAL_CODES) {
+      expect(AGENT_LOCAL_PLANNER_REFUSAL_COPY[code]).not.toMatch(/gemini/iu);
+    }
+    for (const copy of Object.values(AGENT_LOCAL_PLANNER_INTENT_COPY)) {
+      expect(copy).not.toMatch(/gemini/iu);
+    }
+  });
+
+  it('still points an unmatched goal somewhere it can actually go', () => {
+    const copy = AGENT_LOCAL_PLANNER_REFUSAL_COPY['goal-unmatched'];
+    expect(copy).toMatch(/local planner starter/iu);
+    expect(copy).toMatch(/manual editor/iu);
+  });
 });
 
 describe('planLocalTurn — coded refusals', () => {

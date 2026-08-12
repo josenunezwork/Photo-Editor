@@ -29,6 +29,14 @@ export interface AgentRunReceiptV1 {
     provenMutations: number;
     mutationAuthorityConsumed: number;
     visualObservations: number;
+    /**
+     * ADR 0026. Attempts that failed their outcome assertions and were proven
+     * undone. Derived from the journal, never carried on the wire, so a
+     * refunded budget can never quietly shrink the record it was refunded
+     * against. One refunded authority unit per reverted attempt.
+     */
+    attemptsReverted: number;
+    mutationAuthorityRefunded: number;
   }>;
   readonly terminal: Readonly<{ stage: ReceiptStage; status: string }>;
   readonly journal: readonly Readonly<
@@ -92,6 +100,9 @@ const JOURNAL_SIDE_EFFECTS = new Set<AgentJournalEntryV1["sideEffect"]>([
   "mutation",
   "local-region-review",
 ]);
+// Deliberately a local copy rather than an import: the receipt parser treats
+// its input as untrusted persisted data and validates against its own closed
+// vocabulary. Keep in step with JOURNAL_SUMMARY_CODES in agentRunProtocol.ts.
 const JOURNAL_SUMMARY_CODES = new Set([
   "observed",
   "proposed",
@@ -99,6 +110,9 @@ const JOURNAL_SUMMARY_CODES = new Set([
   "validated",
   "review-required",
   "no-safe-action",
+  // ADR 0026. Only the revert tool may carry it — enforced in
+  // hasValidSuccessfulSemantics, because the refund count derives from it.
+  "repair-attempt-reverted",
 ]);
 const JOURNAL_ERROR_CODES = new Set([
   "invalid-observation",
@@ -356,6 +370,21 @@ function inspections(value: unknown): readonly ParsedInspection[] | null {
 function hasValidSuccessfulSemantics(
   entry: AgentRunReceiptV1["journal"][number],
 ): boolean {
+  // ADR 0026. A refunded authority unit rests entirely on this code, so it
+  // belongs only to a proven revert: a successful mutation performed by the
+  // revert tool. The `outcome !== "ok"` shortcut immediately below skips every
+  // remaining check in this function, so without this guard a rejected,
+  // failed, or skipped entry could carry the code for free and mint itself a
+  // refund it never proved. Checked ahead of that shortcut on purpose.
+  if (
+    entry.summaryCode === "repair-attempt-reverted" &&
+    !(
+      entry.outcome === "ok" &&
+      entry.sideEffect === "mutation" &&
+      entry.tool === "gimpshop.revert_last_agent_change"
+    )
+  )
+    return false;
   if (entry.outcome !== "ok") return true;
   if (entry.errorCode !== null) return false;
 
@@ -363,7 +392,12 @@ function hasValidSuccessfulSemantics(
     return (
       entry.kind === "execution" &&
       MUTATION_TOOLS.has(entry.tool) &&
-      entry.summaryCode === "executed"
+      // ADR 0026: `repair-attempt-reverted` is the evidence a refunded
+      // authority unit rests on, so only the revert tool may carry it. Any
+      // other mutation claiming the code would be minting itself a refund.
+      (entry.summaryCode === "executed" ||
+        (entry.summaryCode === "repair-attempt-reverted" &&
+          entry.tool === "gimpshop.revert_last_agent_change"))
     );
   if (entry.sideEffect === "visual-observation")
     return (
@@ -464,6 +498,25 @@ function buildAgentRunReceiptUnsafe(value: unknown): AgentRunReceiptV1 | null {
   const mutationReceipts = parsedJournal.filter(
     (entry) => entry.receipt.sideEffect === "mutation",
   ).length;
+  // ADR 0026. A repair attempt that was proven undone leaves TWO mutation
+  // entries in the journal — the attempt and its revert — while consuming no
+  // net authority, because the refund returns the unit the attempt took. The
+  // strict `mutationReceipts > mutations` rejection below predates refunding
+  // and would reject every repaired run without this allowance. Receipts
+  // written before ADR 0026 contain no such entries, so they are unaffected.
+  //
+  // The allowance admits only an entry that is itself proof of a completed
+  // revert. `hasValidSuccessfulSemantics` rejects any other entry carrying the
+  // code, but this predicate has to stand on its own: the comparison below runs
+  // before that loop, so a count taken on `summaryCode` alone would already
+  // have widened the mutation ceiling by the time the entry was rejected.
+  const repairReverts = parsedJournal.filter(
+    (entry) =>
+      entry.receipt.summaryCode === "repair-attempt-reverted" &&
+      entry.receipt.outcome === "ok" &&
+      entry.receipt.sideEffect === "mutation" &&
+      entry.receipt.tool === "gimpshop.revert_last_agent_change",
+  ).length;
   const visualReceipts = parsedJournal.filter(
     (entry) =>
       entry.receipt.outcome === "ok" &&
@@ -471,7 +524,7 @@ function buildAgentRunReceiptUnsafe(value: unknown): AgentRunReceiptV1 | null {
   ).length;
   if (
     highestJournalTurn > turns ||
-    mutationReceipts > mutations ||
+    mutationReceipts - repairReverts * 2 > mutations ||
     visualReceipts > visualObservations ||
     !hasCoherentTerminal(terminal.stage as ReceiptStage, terminal.status)
   )
@@ -535,6 +588,8 @@ function buildAgentRunReceiptUnsafe(value: unknown): AgentRunReceiptV1 | null {
       ).length,
       mutationAuthorityConsumed: mutations,
       visualObservations,
+      attemptsReverted: repairReverts,
+      mutationAuthorityRefunded: repairReverts,
     }),
     terminal: immutable({
       stage: terminal.stage as ReceiptStage,
@@ -573,6 +628,10 @@ export function agentRunReceiptMarkdownV1(receipt: AgentRunReceiptV1): string {
     `- Profile: \`${receipt.profile}\``,
     `- Run state: \`${receipt.terminal.stage}\` / \`${receipt.terminal.status}\``,
     `- Counts: ${receipt.counts.turns}/${receipt.budget.maxTurns} turns, ${receipt.counts.provenMutations} proven edits, ${receipt.counts.mutationAuthorityConsumed}/${receipt.budget.maxMutations} mutation-authority units consumed, ${receipt.counts.visualObservations}/${receipt.budget.maxVisualObservations} visual observations`,
+    // ADR 0026: reverted attempts are stated even though they cost no net
+    // authority. A refund that left no trace in the summary would make a
+    // three-attempt run read exactly like a first-try success.
+    `- Repair: ${receipt.counts.attemptsReverted} reverted attempt${receipt.counts.attemptsReverted === 1 ? "" : "s"}, ${receipt.counts.mutationAuthorityRefunded} mutation-authority unit${receipt.counts.mutationAuthorityRefunded === 1 ? "" : "s"} refunded`,
     "",
     "## Journal",
     ...(receipt.journal.length === 0

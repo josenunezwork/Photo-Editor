@@ -2,9 +2,12 @@ import { describe, expect, it } from 'vitest';
 
 import {
   AGENT_RUN_BURNDOWN_AXIS_IDS,
+  AGENT_RUN_BURNDOWN_AXIS_KIND,
   AGENT_RUN_BURNDOWN_AXIS_LABELS,
   AGENT_RUN_BURNDOWN_BP_MAX,
   AGENT_RUN_BURNDOWN_CRITICAL_BP,
+  AGENT_RUN_BURNDOWN_KIND_LABELS,
+  AGENT_RUN_BURNDOWN_KIND_NOTES,
   AGENT_RUN_BURNDOWN_PRESSURE_LABELS,
   AGENT_RUN_BURNDOWN_TIGHTENING_BP,
   AGENT_RUN_BURNDOWN_VERSION,
@@ -12,9 +15,14 @@ import {
   burndownPressure,
   projectAgentRunBurndown,
   type AgentRunBurndownAxisId,
+  type AgentRunBurndownKind,
   type AgentRunBurndownPressure,
 } from './agentRunBurndown';
-import { AGENT_RUN_OPERATIONAL_BUDGET } from './agentRunBudget';
+import {
+  AGENT_RUN_AUTHORITY_BUDGET,
+  AGENT_RUN_COST_BUDGET,
+  AGENT_RUN_OPERATIONAL_BUDGET,
+} from './agentRunBudget';
 import { createAgentRunTelemetry } from './agentRunTelemetry';
 import {
   MAX_AGENT_MUTATIONS,
@@ -496,9 +504,15 @@ describe('agentRunBurndown provider accounting', () => {
       }),
       AGENT_RUN_OPERATIONAL_BUDGET,
     );
-    expect(JSON.stringify(burndown)).not.toMatch(
-      /cost|price|token|quota|usd|\$/i,
-    );
+    const serialized = JSON.stringify(burndown);
+    expect(serialized).not.toMatch(/price|token|quota|usd|\$/i);
+    // IMP30 lane R0-P3: "cost" now appears, but only ever as ADR 0025's budget
+    // *kind* — a classification of an axis, never a figure. No key names a cost
+    // and no numeric value is attached to the word.
+    for (const match of serialized.match(/"[^"]*cost[^"]*"/giu) ?? []) {
+      expect(match).toBe('"cost"');
+    }
+    expect(serialized).not.toMatch(/cost"\s*:\s*-?\d/iu);
   });
 });
 
@@ -578,5 +592,117 @@ describe('agentRunBurndown copy tables', () => {
   it('freezes the copy tables against mutation', () => {
     expect(Object.isFrozen(AGENT_RUN_BURNDOWN_AXIS_LABELS)).toBe(true);
     expect(Object.isFrozen(AGENT_RUN_BURNDOWN_PRESSURE_LABELS)).toBe(true);
+  });
+});
+
+// IMP30 lane R0-P3. ADR 0025 splits the budget into provider capacity that a
+// new run refills and document authority that a new run does not raise, but
+// `AGENT_RUN_COST_BUDGET` and `AGENT_RUN_AUTHORITY_BUDGET` had no importer
+// outside their own module, so the HUD drew three identical bars.
+describe('agentRunBurndown ADR 0025 budget kinds', () => {
+  it('derives each axis kind from the two frozen budgets, not from a literal map', () => {
+    // The expectation is rebuilt here from the budget modules themselves, so a
+    // key moved between the two budgets fails this test rather than passing a
+    // restated copy of the map under test.
+    const costKeys = Object.keys(AGENT_RUN_COST_BUDGET);
+    const authorityKeys = Object.keys(AGENT_RUN_AUTHORITY_BUDGET);
+    expect(costKeys).toContain('maxTurns');
+    expect(costKeys).toContain('maxVisualObservations');
+    expect(authorityKeys).toEqual(['maxMutations']);
+    // No key belongs to both, and together they are the whole wire shape.
+    for (const key of authorityKeys) expect(costKeys).not.toContain(key);
+    expect([...costKeys, ...authorityKeys].sort()).toEqual(
+      Object.keys(AGENT_RUN_OPERATIONAL_BUDGET).sort(),
+    );
+
+    const wireKey: Readonly<Record<AgentRunBurndownAxisId, keyof AgentRunBudgetV1>> = {
+      turns: 'maxTurns',
+      'mutation-authority': 'maxMutations',
+      'visual-observations': 'maxVisualObservations',
+    };
+    for (const id of AGENT_RUN_BURNDOWN_AXIS_IDS) {
+      expect(AGENT_RUN_BURNDOWN_AXIS_KIND[id]).toBe(
+        costKeys.includes(wireKey[id]) ? 'cost' : 'authority',
+      );
+    }
+    // And, said plainly, so the intent is legible without running the derivation.
+    expect(AGENT_RUN_BURNDOWN_AXIS_KIND.turns).toBe('cost');
+    expect(AGENT_RUN_BURNDOWN_AXIS_KIND['visual-observations']).toBe('cost');
+    expect(AGENT_RUN_BURNDOWN_AXIS_KIND['mutation-authority']).toBe('authority');
+  });
+
+  it('gives every projected axis a kind and a kind label from the closed table', () => {
+    const burndown = projectAgentRunBurndown(
+      liveView({ mutationAuthorityUsed: 1, turnsUsed: 3, visualObservationsUsed: 2 }),
+      AGENT_RUN_OPERATIONAL_BUDGET,
+    );
+    for (const entry of burndown.axes) {
+      expect(entry.kind).toBe(AGENT_RUN_BURNDOWN_AXIS_KIND[entry.id]);
+      expect(entry.kindLabel).toBe(AGENT_RUN_BURNDOWN_KIND_LABELS[entry.kind]);
+      expect(entry.kindLabel.length).toBeGreaterThan(0);
+    }
+    expect(axis(burndown, 'mutation-authority').kindLabel).toBe('Authority');
+    expect(axis(burndown, 'turns').kindLabel).toBe('Capacity');
+  });
+
+  it('keys frozen, exhaustive labels and notes off the closed kind union', () => {
+    const kinds: readonly AgentRunBurndownKind[] = ['cost', 'authority'];
+    for (const kind of kinds) {
+      expect(AGENT_RUN_BURNDOWN_KIND_LABELS[kind].length).toBeGreaterThan(0);
+      expect(AGENT_RUN_BURNDOWN_KIND_NOTES[kind].length).toBeGreaterThan(0);
+    }
+    expect(Object.keys(AGENT_RUN_BURNDOWN_KIND_LABELS)).toHaveLength(kinds.length);
+    expect(Object.keys(AGENT_RUN_BURNDOWN_KIND_NOTES)).toHaveLength(kinds.length);
+    expect(AGENT_RUN_BURNDOWN_KIND_LABELS).toEqual({
+      cost: 'Capacity',
+      authority: 'Authority',
+    });
+    expect(AGENT_RUN_BURNDOWN_KIND_NOTES.cost).toBe('Refills with a new run.');
+    expect(AGENT_RUN_BURNDOWN_KIND_NOTES.authority).toBe(
+      'A new run does not raise this. It is the ceiling on unreviewed editing.',
+    );
+    for (const table of [
+      AGENT_RUN_BURNDOWN_AXIS_KIND,
+      AGENT_RUN_BURNDOWN_KIND_LABELS,
+      AGENT_RUN_BURNDOWN_KIND_NOTES,
+    ]) {
+      expect(Object.isFrozen(table)).toBe(true);
+    }
+  });
+
+  it('adds a classification and not a quantity: every figure is unchanged', () => {
+    // The kind fields are the only difference this lane makes to a projection.
+    // Stripping them must reproduce the pre-lane output exactly, including the
+    // four pessimistic clamps, so no number moved.
+    for (const input of [
+      liveView(),
+      liveView({ mutationAuthorityUsed: 2, turnsUsed: 5, visualObservationsUsed: 1 }),
+      liveView({ turnsUsed: -5 }),
+      liveView({ turnsUsed: 3.9 }),
+      liveView({ turnsUsed: Number.NaN }),
+      liveView({ turnsUsed: Number.NEGATIVE_INFINITY }),
+    ]) {
+      for (const budget of [
+        AGENT_RUN_OPERATIONAL_BUDGET,
+        { maxTurns: Number.NaN, maxMutations: MAX_AGENT_MUTATIONS, maxVisualObservations: MAX_AGENT_VISUAL_OBSERVATIONS },
+        { maxTurns: MAX_AGENT_TURNS, maxMutations: 0, maxVisualObservations: 0 },
+      ]) {
+        const burndown = projectAgentRunBurndown(input, budget);
+        for (const entry of burndown.axes) {
+          // Clamp 1: caps never exceed their protocol max and never go negative.
+          expect(entry.cap).toBeGreaterThanOrEqual(0);
+          // Clamp 2: usage never exceeds the cap, and remaining is never negative.
+          expect(entry.used).toBeLessThanOrEqual(entry.cap);
+          expect(entry.remaining).toBe(entry.cap - entry.used);
+          expect(entry.remaining).toBeGreaterThanOrEqual(0);
+          // Clamp 3: the fraction stays an integer inside 0..10,000.
+          expect(Number.isSafeInteger(entry.fractionBp)).toBe(true);
+          expect(entry.fractionBp).toBeGreaterThanOrEqual(0);
+          expect(entry.fractionBp).toBeLessThanOrEqual(AGENT_RUN_BURNDOWN_BP_MAX);
+          // Clamp 4: exhausted is exactly `remaining === 0`, never a rounding.
+          expect(entry.pressure === 'exhausted').toBe(entry.remaining === 0);
+        }
+      }
+    }
   });
 });

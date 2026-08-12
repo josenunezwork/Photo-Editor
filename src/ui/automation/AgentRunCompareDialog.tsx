@@ -16,6 +16,10 @@ import {
   type AgentRunComparisonVerdict,
 } from "@/lib/automation/agent/agentRunComparison";
 import { humanizeAgentCode } from "./agentProposalHumanization";
+// IMP30 R0-P4 — one copy of the run-duration formatter, shared with the history
+// panel. The insights panel's `formatMs` is a different formatter on purpose;
+// see the note in `runDurationFormat.ts`.
+import { formatDurationMs } from "./runWorkspace/runDurationFormat";
 import { Dialog } from "@/ui/primitives/Dialog";
 
 /**
@@ -46,7 +50,20 @@ export interface AgentRunCompareDialogProps {
 const DEFAULT_LEFT_TITLE = "Earlier run";
 const DEFAULT_RIGHT_TITLE = "Later run";
 
-/** Verdict chip classes. Colour is a reinforcement; the label carries the meaning. */
+/**
+ * Verdict chip classes. Colour is a reinforcement; the label carries the meaning.
+ *
+ * IMP30 R0-P4 considered folding this into `runWorkspace/runHistoryTone.ts` and
+ * deliberately did not: that module maps *one run's terminal status* to a tone,
+ * while these keys are a *pairwise comparison direction* over two runs. There is
+ * no key correspondence between the two enums, so sharing a map would be a
+ * coincidence of colour rather than a shared meaning.
+ *
+ * Known, unfixed here: `left-better` and `right-better` carry the identical
+ * class string, so the chip's colour encodes "a direction exists" but not which
+ * one — only `AGENT_RUN_COMPARISON_VERDICT_COPY` distinguishes them. A separate
+ * lane owns that decision.
+ */
 const VERDICT_CLASSES: Readonly<Record<AgentRunComparisonVerdict, string>> =
   Object.freeze({
     "left-better": "border-accent bg-accent-muted text-primary",
@@ -92,17 +109,6 @@ const INSPECTION_REFUSAL_COPY: Readonly<
   "no-shared-metrics":
     "These two readings have no metric key in common, so nothing is compared. One-sided metrics are skipped, never estimated.",
 });
-
-function formatDurationMs(ms: number): string {
-  if (ms < 1_000) return `${ms} ms`;
-  const totalSeconds = Math.round(ms / 1_000);
-  if (totalSeconds < 60) return `${totalSeconds}s`;
-  const totalMinutes = Math.floor(totalSeconds / 60);
-  if (totalMinutes < 60)
-    return `${totalMinutes}m ${(totalSeconds % 60).toString().padStart(2, "0")}s`;
-  const hours = Math.floor(totalMinutes / 60);
-  return `${hours}h ${(totalMinutes % 60).toString().padStart(2, "0")}m`;
-}
 
 function formatAxisValue(
   unit: AgentRunComparisonAxisUnit,

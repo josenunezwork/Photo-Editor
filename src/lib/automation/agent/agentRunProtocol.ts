@@ -148,7 +148,11 @@ const GOAL_FORBIDDEN = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u00
  */
 export const AGENT_RUN_ID_PATTERN = ID;
 export const AGENT_RUN_STATUS_CODE_PATTERN = CODE;
-const JOURNAL_SUMMARY_CODES = ['observed', 'proposed', 'executed', 'validated', 'review-required', 'no-safe-action'] as const;
+// `repair-attempt-reverted` (ADR 0026) marks a mutation that failed its outcome
+// assertions and was proven undone before a re-attempt. It is the evidence a
+// refunded authority unit rests on, so it is journalled rather than counted:
+// the count is derived from these entries and therefore cannot drift from them.
+const JOURNAL_SUMMARY_CODES = ['observed', 'proposed', 'executed', 'validated', 'review-required', 'no-safe-action', 'repair-attempt-reverted'] as const;
 export type AgentJournalSummaryCodeV1 = typeof JOURNAL_SUMMARY_CODES[number];
 const JOURNAL_ERROR_CODES = ['invalid-observation', 'budget-exhausted', 'validation-failed', 'execution-failed', 'capability-gap'] as const;
 const encoder = new TextEncoder();

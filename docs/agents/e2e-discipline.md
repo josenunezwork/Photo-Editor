@@ -5,20 +5,71 @@ For any agent running, writing, or repairing e2e specs. Read alongside
 
 ## 1. The suites as they actually exist
 
-Two configs; **the project names below are the only ones that exist** (`--project=default` /
-`--project=agent` are common hallucinations and fail):
+**Five** config files sit at the repo root. **The project names below are the only ones that
+exist** (`--project=default` / `--project=agent` are common hallucinations and fail):
 
-| Command | Config | Projects | Dev-server port(s) |
-|---|---|---|---|
-| `npm run test:e2e` | [`playwright.config.ts`](../../playwright.config.ts) | `chromium-desktop`, `chromium-narrow`, `chromium-hosted` | 4179, hosted 4187 |
-| `npm run test:e2e:agent-run` | [`playwright.agent.config.ts`](../../playwright.agent.config.ts) | `chromium-agent-run` | 4193 |
+| Command | Config | Project name(s) | Server | Port(s) |
+|---|---|---|---|---|
+| `npm run test:e2e` | [`playwright.config.ts`](../../playwright.config.ts) | `chromium-desktop`, `chromium-narrow`, `chromium-hosted` | `npm run dev` ×2 | 4179, hosted 4187 |
+| `npm run test:e2e:agent-run` | [`playwright.agent.config.ts`](../../playwright.agent.config.ts) | `chromium-agent-run` | `npm run dev` with `GIMPSHOP_LOCAL_AI` / `GIMPSHOP_AGENT_RUNS` / `GIMPSHOP_MCP` | 4193 |
+| `npm run test:e2e:agent-run:shipped` | [`playwright.shipped-agent-run.config.ts`](../../playwright.shipped-agent-run.config.ts) | `chromium-shipped-agent-run` | `npm run build && npm run preview` | 4294 |
+| `npm run docs:screenshots` | [`playwright.docs.config.ts`](../../playwright.docs.config.ts) | *(none — see below)* | `npm run dev` | 4180 |
+| `npm run test:e2e:agent-run:live` | [`playwright.agent-live.config.ts`](../../playwright.agent-live.config.ts) | *(none — see below)* | `npm run automation:agent-companion` | 4197 |
 
-- Both `webServer`s run `npm run dev` → **never edit the tree while a suite runs**; HMR reloads
-  the app mid-suite and manufactures phantom failures.
-- **A spec filename that matches no project's `testMatch` regex silently never runs.** Name new
-  specs to ride an existing regex or extend `testMatch` deliberately.
-- `workers: 1`, `fullyParallel: false` — the suites are serial by design; per-spec duration is a
-  budget, not an accident. Record suite wall-clock before and after your change.
+- **Two of the five declare no `projects` array at all** (`playwright.docs.config.ts`,
+  `playwright.agent-live.config.ts`). They select specs with a *top-level* `testMatch` and run
+  under Playwright's implicit unnamed project, so `--project=<anything>` fails against them.
+  Do not invent a name for these.
+- **`test:e2e:agent-run:shipped` is a real gate, not a nicety.** It is the only suite that runs
+  against the built artifact, and it proves the shipped bundle makes zero cross-origin requests,
+  contains neither `generativelanguage.googleapis.com` nor the companion route, keeps the
+  agent-lazy chunks out of install precache, and still works offline. It is not wired into CI —
+  run it by hand before shipping anything that touches Agent Run or the chunking rules. Note its
+  `webServer` runs a full `npm run build`, so **never start it while another agent is editing the
+  tree**.
+- **`test:e2e:agent-run:live` is billed and opt-in.** Every test in
+  `agent-run.live-gemini.spec.ts` is `test.skip`ped unless
+  `GIMPSHOP_AGENT_LIVE_BROWSER_EVAL=1` (the npm script sets it), and it needs a real provider key
+  in the environment — compose it with the key wrapper the other `:live` scripts use:
+  `"$HOME/.config/ai-keys/run.zsh" npm run test:e2e:agent-run:live`. Without a key it boots the
+  companion and fails on the first real turn. Never add it to CI.
+- Every dev-server `webServer` runs `npm run dev` → **never edit the tree while a suite runs**;
+  HMR reloads the app mid-suite and manufactures phantom failures.
+- `workers: 1`, `fullyParallel: false` in all five — the suites are serial by design; per-spec
+  duration is a budget, not an accident. Record suite wall-clock before and after your change.
+
+### 1a. The spec-name trap (read before naming any new spec)
+
+**A spec filename that matches no `testMatch` regex silently never runs.** There is no warning,
+no "0 tests" complaint attributable to your file — the suite just goes green without it.
+
+The agent config's regex is the sharpest edge, because the alternation is followed by a **literal
+`\.browser\.`**:
+
+```ts
+// playwright.agent.config.ts, project chromium-agent-run
+/(?:agent-run|reviewed-procedure-v2|reviewed-procedure-v3|agent-run-evidence-ladder)\.browser\.spec\.ts/
+```
+
+The regex is unanchored, so an alternative may match anywhere in the path — but whatever it
+matches must be **immediately followed by `.browser.spec.ts`**. Consequences:
+
+| Filename | Runs? | Why |
+|---|---|---|
+| `mcp-inbox.agent-run.browser.spec.ts` | ✅ | `agent-run` sits directly before `.browser.` |
+| `insights.agent-run.browser.spec.ts` | ✅ | same shape |
+| `agent-run-insights.browser.spec.ts` | ❌ | after `agent-run` comes `-insights`, not `.browser.` |
+| `agent-run.spec.ts` | ❌ | the literal `.browser.` segment is missing |
+| `agent-run-budget.browser.spec.ts` | ❌ | same trap as `agent-run-insights` — the hyphen breaks it |
+
+This is why `agent-run-evidence-ladder` needed its **own** alternative rather than riding
+`agent-run`. **Put the discriminator on the left**: `<feature>.agent-run.browser.spec.ts`.
+
+The other four configs match single literal spec names
+(`agent-run\.shipped\.browser\.spec\.ts`, `agent-run\.live-gemini\.spec\.ts`,
+`docs-screenshots\.spec\.ts`, and the per-project alternations in `playwright.config.ts`) — same
+rule, same silence. After adding any spec, confirm it is collected with
+`npx playwright test --config=<config> --list`.
 
 ## 2. Waiting: the non-negotiables
 

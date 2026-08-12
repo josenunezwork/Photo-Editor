@@ -2,7 +2,7 @@
   "format": 1,
   "matrix": {
     "ai-valid-first-round": {
-      "configuredOutputTokenCeiling": 1024,
+      "configuredOutputTokenCeiling": 2048,
       "correctionCount": 0,
       "forbiddenSentinelLeak": false,
       "followUpCount": 0,
@@ -26,7 +26,7 @@
       ]
     },
     "ai-invalid-dto-valid": {
-      "configuredOutputTokenCeiling": 2048,
+      "configuredOutputTokenCeiling": 4096,
       "correctionCount": 1,
       "forbiddenSentinelLeak": false,
       "followUpCount": 1,
@@ -55,7 +55,7 @@
       ]
     },
     "ai-no-call-valid": {
-      "configuredOutputTokenCeiling": 2048,
+      "configuredOutputTokenCeiling": 4096,
       "correctionCount": 1,
       "forbiddenSentinelLeak": false,
       "followUpCount": 1,
@@ -84,7 +84,7 @@
       ]
     },
     "ai-no-call-invalid-third-not-consumed": {
-      "configuredOutputTokenCeiling": 8192,
+      "configuredOutputTokenCeiling": 16384,
       "correctionCount": 1,
       "forbiddenSentinelLeak": false,
       "followUpCount": 1,
@@ -113,7 +113,7 @@
       ]
     },
     "project-valid": {
-      "configuredOutputTokenCeiling": 1024,
+      "configuredOutputTokenCeiling": 2048,
       "correctionCount": 0,
       "forbiddenSentinelLeak": false,
       "followUpCount": 0,
@@ -137,7 +137,7 @@
       ]
     },
     "project-describe-valid": {
-      "configuredOutputTokenCeiling": 8192,
+      "configuredOutputTokenCeiling": 16384,
       "correctionCount": 0,
       "forbiddenSentinelLeak": false,
       "followUpCount": 1,
@@ -165,7 +165,7 @@
       ]
     },
     "project-invalid-valid": {
-      "configuredOutputTokenCeiling": 8192,
+      "configuredOutputTokenCeiling": 16384,
       "correctionCount": 1,
       "forbiddenSentinelLeak": false,
       "followUpCount": 1,
@@ -193,7 +193,7 @@
       ]
     },
     "project-describe-invalid-valid": {
-      "configuredOutputTokenCeiling": 12288,
+      "configuredOutputTokenCeiling": 24576,
       "correctionCount": 1,
       "forbiddenSentinelLeak": false,
       "followUpCount": 2,
@@ -225,7 +225,7 @@
       ]
     },
     "project-no-call-invalid-third-not-consumed": {
-      "configuredOutputTokenCeiling": 8192,
+      "configuredOutputTokenCeiling": 16384,
       "correctionCount": 1,
       "forbiddenSentinelLeak": false,
       "followUpCount": 1,
@@ -253,7 +253,7 @@
       ]
     },
     "reject-prose-call": {
-      "configuredOutputTokenCeiling": 1024,
+      "configuredOutputTokenCeiling": 2048,
       "correctionCount": 0,
       "forbiddenSentinelLeak": false,
       "followUpCount": 0,
@@ -277,7 +277,7 @@
       ]
     },
     "reject-nested-prose-with-empty-top-level": {
-      "configuredOutputTokenCeiling": 1024,
+      "configuredOutputTokenCeiling": 2048,
       "correctionCount": 0,
       "forbiddenSentinelLeak": false,
       "followUpCount": 0,
@@ -301,7 +301,7 @@
       ]
     },
     "reject-multiple-calls": {
-      "configuredOutputTokenCeiling": 1024,
+      "configuredOutputTokenCeiling": 2048,
       "correctionCount": 0,
       "forbiddenSentinelLeak": false,
       "followUpCount": 0,
@@ -325,7 +325,7 @@
       ]
     },
     "reject-unsafe-authority": {
-      "configuredOutputTokenCeiling": 1024,
+      "configuredOutputTokenCeiling": 2048,
       "correctionCount": 0,
       "forbiddenSentinelLeak": false,
       "followUpCount": 0,
@@ -349,7 +349,7 @@
       ]
     },
     "reject-oversize": {
-      "configuredOutputTokenCeiling": 2048,
+      "configuredOutputTokenCeiling": 4096,
       "correctionCount": 1,
       "forbiddenSentinelLeak": false,
       "followUpCount": 1,

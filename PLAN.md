@@ -6928,3 +6928,117 @@ that it came from the full-resolution renderer. If WebGL is unavailable, the dia
 Focused coverage proves perceptual collapsing, cap/read-only semantics, strict GPU caller-state restoration for 8- and
 16-bit one-pixel readback, no pointer-move invocation, and keyboard/screen-reader navigation with numeric color values.
 The final typecheck, build, bundle, and suite evidence is recorded with the IMP28 handoff.
+
+## IMP29 — Outcome-driven repair loop (specified 2026-08-11; delivered inside IMP30 Round 0) 🔵
+
+**Spec:** `.codex/imp29-outcome-repair-loop.md`. **Decision:** ADR 0026, an amendment to ADR 0020 and
+ADR 0025.
+
+**The thesis.** Agent Run already measured whether an edit achieved its stated goal and then did
+nothing with the answer: `agentOutcomeAssertion.ts` evaluates sixteen outcome metrics in basis points,
+and the only consumers were two badge components. The agent checked its own work, found it wrong,
+reported it, and stopped. The mechanical blocker was that mutation authority is monotonic — a revert
+never returned the unit its attempt consumed — so with `maxMutations: 4` three failed attempts at one
+target exhausted the budget before a success could land.
+
+**Decision:** a repair attempt that reverts its checkpoint refunds the mutation-authority unit it
+consumed, under proof and under a cap. Only a proven `AgentMutationRevertReceipt` refunds, because the
+refund rests entirely on the document being byte-identical to its pre-attempt state; a failed, partial,
+or unproven revert refunds nothing and ends the loop. `MAX_AGENT_REFUNDED_ATTEMPTS = 8` per run and
+`MAX_AGENT_REPAIR_ATTEMPTS_PER_TARGET = 3` bound it. Turns and visual observations are spent per attempt
+and never refunded, so after ADR 0025 provider capacity — not document authority — is what limits
+iteration, which is the intended outcome. Six terminal outcomes stay distinct: `repaired`,
+`non-converging`, `retry-budget-exhausted`, `refund-cap-reached`, `revert-failed`, `not-retry-eligible`.
+The convergence guard, not the attempt cap, is the load-bearing one: an attempt that does not move the
+governing metric strictly closer to its target ends the loop.
+
+**Reachability was decided in the ADR, not left to the wiring.** The automatic revert → refund →
+re-attempt path runs only under milestone-deferred review, which already auto-reverted a failed deferred
+edit; extending it adds no reach. Under the default **Review Every Change** posture nothing is reverted
+automatically — an `AgentRepairOfferCard` presents the measured per-metric shortfall with **Undo & Try
+Again** / **Keep Reviewing**, and the operator's click both performs and proves the revert. Reverting
+for them would delete a decision point they hold today, which is new authority; making that posture
+automatic needs its own ADR.
+
+**Two spec claims turned out to be wrong about the code, and the ADR overrides the spec on both.**
+The spec called for bumping `AGENT_RUN_RECEIPT_VERSION` to v2 with a retained v1 reader; the receipt
+version does **not** change, because the reverted-attempt and refunded-unit counts are derived from the
+journal rather than carried on the wire, exactly as `provenMutations` and `mutationAuthorityConsumed`
+already were. A count computed from the record cannot drift from the record, which is the stronger form
+of "a refund never erases evidence"; pre-ADR-0026 receipts carry zero reverted attempts and parse
+identically, so no migration exists. The spec also placed predicate targeting in IMP30; IMP30 is instead
+the harness UX overhaul, and predicate targeting remains unscheduled.
+
+**Status.** The library layer (`agentRepairLoop.ts`, `agentRepairLedger.ts`), the receipt accounting,
+the workspace wiring, and the operator-facing offer card all landed as part of IMP30's Round 0 rather
+than as a standalone milestone, so this entry stays 🔵 until IMP30's own typecheck, build, and suite
+evidence is recorded. `maxMutations`, `MAX_AGENT_MUTATIONS`, and `AgentRunBudgetV1`'s three-key shape
+are untouched.
+
+## IMP30 — Agent Run harness UX overhaul (opened 2026-08-11) 🔵
+
+Four rounds, run serially, each round's lanes in parallel. Only **R0 is underway**; R1–R3 have not
+started.
+
+- 🔵 **R0 — foundation**: the receipt-audit fix below, the ADR 0026 repair loop (IMP29 above), and four
+  library lanes (preflight, outcome record, budget library, vocabulary) that the later rounds build on.
+- ⬜ **R1 — workspace decomposition**: break `AgentRunWorkspace.tsx` apart so R2's lanes can edit it in
+  parallel without a merge slate.
+- ⬜ **R2 — six parallel UX lanes**.
+- ⬜ **R3 — navigation shell**.
+
+**R0 measured evidence.** `npm run typecheck` clean · `npx vitest run --no-file-parallelism` 639 files
+/ 8,183 passed / 2 skipped, zero failures · `npm run build` clean · `docs:check`, `ui:contract:check`,
+`automation:check`, `automation:artifacts:check` all pass.
+
+Bundle at R0 tip: entry **300.63** / 340 · boot **504.80** / 520 · install-precached **1074.78** / 1080 ·
+on-demand Agent Run **205.82** / 300 kB gzip; shape guard clean.
+
+**Corrected baseline — read this before attributing any future bundle growth.** The last figures
+recorded here were IMP24's (1062.99 precached). Commit `7e0eab1` shipped four editor features and
+recorded no budget line, so it silently carried precached from 1063.04 to **1074.70** (+11.66) and boot
+from 499.12 to **504.78** (+5.66). Measured per-chunk, that growth is entirely IMP25–27 editor surface —
+`pixelProvenance` +3.00, `PixelProvenanceInspector` +2.40, entry +3.90, `cullKeys` +1.72 — and **none of
+it is Agent Run**. Against that true baseline IMP30 R0 cost **+0.08 kB precached** and +4.00 kB
+on-demand. Baselines from before `7e0eab1` will overstate IMP30 by ~11.7 kB.
+
+Remaining headroom: precached **5.22** · boot **15.20** · entry 39.37 · on-demand 94.18 kB. R1 fits —
+every file it creates under `src/ui/automation/runWorkspace/` is force-assigned to the lazy `agent-run`
+chunk by `vite.config.ts:237`, so decomposition relocates bytes already in the on-demand segment. **Boot
+is the budget at risk for R3**, not precached: a navigation shell is boot-path work and boot has 15.20 kB
+left. Measure at each lane's tip, not at round end.
+
+**A chunking fragility to know about.** `agentRepairLoop.ts`, `agentRepairLedger.ts`, and
+`agentOutcomeRecord.ts` live under `src/lib/automation/agent/` and so match neither `manualChunks`
+predicate at `vite.config.ts:235-238`. They stay out of precached weight only because
+`onlyExplicitManualChunks` (`vite.config.ts:199`) drops them to Rollup's automatic chunking, which groups
+them into the Agent Run graph's private chunk — and that chunk reaches `agent-lazy/` because its
+*fallback* name is taken from its last ordered module, `agentRunReplay.ts`, which happens to satisfy
+`chunk.name.startsWith('agentRun')` at `vite.config.ts:206`. The module order is stable across builds,
+and the gate fails loudly rather than silently if it changes, but it is a naming accident rather than a
+rule. Do not "fix" it by widening the predicate to `src/lib/automation/agent/`: that was measured and
+costs **+19.05 kB precached and +46.30 kB boot**, because 27 modules under that path are genuinely
+dual-use on the entry path, and it emits a boot-critical chunk that the install precache excludes —
+breaking the offline shell.
+
+**Two pre-existing failures fixed to clear the way.** `main` had been red since `0eab14c`, before IMP30
+opened. (1) `scripts/agent-run-gemini-canary.ts` read the real repository corpus with no injection seam,
+so committing one cassette in `0eab14c` made the `cassette-corpus-empty` branch unreachable and its
+network-abstinence test stopped testing abstinence; a `cassetteRoot` dependency now lets the test own an
+empty corpus. (2) `AppShell.tsx`'s narrow-drawer initial-focus loop focused unconditionally on its first
+frame, taking focus back from wherever it had legitimately moved — a ~16% flake (4/25 runs) and a real
+one-frame accessibility fault for anyone who Tabs while the drawer opens. The first attempt now carries
+the same "focus has not gone somewhere deliberate" precondition as the rest: 12/12 clean after.
+
+**A receipt-parser security fix landed in R0 (`agentRunReceipt.ts`).** Two predicates were too loose,
+and only together did they matter. `hasValidSuccessfulSemantics` returned `true` immediately for any
+journal entry whose `outcome` was not `ok`, so a rejected, failed, or skipped entry skipped every
+remaining semantic check; and the ADR 0026 refund count matched on `summaryCode` alone. A receipt could
+therefore carry forged non-`ok` entries bearing `repair-attempt-reverted`, each subtracting from the
+mutation-authority ceiling the parser checks the journal against — so a receipt declaring zero mutations
+could carry four proven ones, and then render its refund evidence as though it were proof. Both
+predicates are now tightened: the summary code is rejected outright unless the entry is an `ok`
+mutation performed by `gimpshop.revert_last_agent_change`, and the count that widens the ceiling
+applies the same four conditions itself rather than relying on a later loop that runs after the
+comparison. Regression coverage is in `agentRunReceipt.repair.test.ts`, describe block "Agent Run
+receipt refund forgery".
