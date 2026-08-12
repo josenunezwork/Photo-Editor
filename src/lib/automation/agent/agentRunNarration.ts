@@ -59,20 +59,24 @@ export type AgentRunNarrationEventV1 =
 export const AGENT_RUN_NARRATION_COPY_V1: Readonly<Record<AgentRunNarrationEventV1, string>> =
   Object.freeze({
     'proposal-ready':
-      'A proposal is ready for your review. Approve, start over, or stop.',
+      'A proposal is ready for your review. Approve it, start over, or stop.',
     'stage-idle': 'Agent Run is idle.',
-    'stage-preparing-preview': 'Preparing the exact local preview.',
-    'stage-awaiting-consent': 'Exact preview ready. Your transfer consent is required.',
-    'stage-requesting': 'Waiting for one bounded proposal.',
-    'stage-executing': 'Applying the approved reversible local edit.',
+    'stage-preparing-preview': 'Preparing the exact preview on this device.',
+    'stage-awaiting-consent':
+      'Exact preview ready. It needs your consent before anything is sent.',
+    'stage-requesting': 'Waiting for one proposed next action.',
+    'stage-executing': 'Applying the change you approved.',
     'stage-paused': 'Paused for your review.',
     'stage-finished': 'Agent Run finished. Review the result.',
     'stage-stopped': 'Agent Run stopped.',
-    'verdict-pass': 'Advisory check: the result matched its stated expectation.',
-    'verdict-fail': 'Advisory check: the result did not match its stated expectation.',
-    'verdict-unverifiable': 'Advisory check: the result could not be verified.',
-    'budget-elevated': 'Run budget pressure is elevated.',
-    'budget-critical': 'Run budget is nearly exhausted.',
+    'verdict-pass':
+      'Advisory check passed: the result matched what the step said it would do.',
+    'verdict-fail':
+      'Advisory check failed: the result did not match what the step said it would do.',
+    'verdict-unverifiable':
+      'Advisory check: the result could not be verified either way.',
+    'budget-elevated': 'Run budget is getting low.',
+    'budget-critical': 'Run budget is nearly gone.',
   });
 
 const STAGE_EVENTS: Readonly<Record<AgentRunKeyStageV1, AgentRunNarrationEventV1>> =

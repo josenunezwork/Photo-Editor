@@ -24,11 +24,24 @@ const GOAL_BY_INTENT: Readonly<Record<AgentLocalPlannerIntentIdV1, string>> =
     "layer-blend-mode": "Set the active layer blend mode to multiply.",
   });
 
-function title(intentId: string): string {
-  return intentId.replace(/-/gu, " ").replace(/\b\p{L}/gu, (letter) =>
-    letter.toLocaleUpperCase("en-US"),
-  );
-}
+/**
+ * Starter titles are written, not derived. Flattening the intent id used to
+ * produce labels like "Layer Visibility Hide" — grammatical only to someone who
+ * already knows the enum. Keeping this a closed record also makes a new intent
+ * a compile error until someone names it, exactly like `GOAL_BY_INTENT`.
+ */
+const TITLE_BY_INTENT: Readonly<Record<AgentLocalPlannerIntentIdV1, string>> =
+  Object.freeze({
+    "adjust-exposure": "Exposure",
+    "adjust-brightness-contrast": "Brightness and Contrast",
+    "adjust-vibrance": "Vibrance",
+    "adjust-color-temperature": "Color Temperature",
+    "adjust-sharpen": "Sharpen",
+    "layer-opacity": "Layer Opacity",
+    "layer-visibility-hide": "Hide the Layer",
+    "layer-visibility-show": "Show the Layer",
+    "layer-blend-mode": "Blend Mode",
+  });
 
 export const KEYLESS_LOCAL_PLANNER_STARTERS_V1 = Object.freeze(
   AGENT_LOCAL_PLANNER_INTENTS_V1.map((intent) =>
@@ -36,7 +49,7 @@ export const KEYLESS_LOCAL_PLANNER_STARTERS_V1 = Object.freeze(
       goal: GOAL_BY_INTENT[intent.id],
       id: intent.id,
       intent,
-      title: title(intent.id),
+      title: TITLE_BY_INTENT[intent.id],
     }),
   ),
 );
