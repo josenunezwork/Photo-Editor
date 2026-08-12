@@ -5,10 +5,16 @@ commit `04a3716` (the IMP30 foundation baseline). Excluded, because IMP30 lane G
 already fixed them: `runWorkspace/useAgentRunKeyboard.ts`, `runWorkspace/focusHandoff.ts`,
 `runWorkspace/AgentRunShortcutsDialog.tsx`.
 
-**How to read this.** Five lanes are restructuring these components in parallel, so a line number
-is a pointer, not an address — by the time you act on a finding the code may have moved. Every
-finding therefore leads with the *durable* problem (what is wrong about the design) and cites
-file:line only as evidence. Fix the problem, not the line.
+**How to read this.** Five lanes restructured these components in parallel with the audit, so a line
+number is a pointer, not an address — by the time you act on a finding the code will have moved, and
+some of it will have been rewritten wholesale. Every finding therefore leads with the *durable*
+problem — "this state is distinguished by hue alone", "this region announces on every tick" — and
+cites file:line only as evidence. Fix the problem, not the line.
+
+If a citation no longer resolves, re-locate the finding by its mechanism rather than its address:
+grep for the class string (`border-danger/60`, `text-yellow-100`, `min-h-9`), the attribute
+(`aria-live`, `aria-atomic`, `aria-describedby`), or the predicate named in the finding. A finding
+is closed when the *property* is gone from the surface, not when the cited line is.
 
 Severity:
 
@@ -101,16 +107,19 @@ prescribe a colour combination that does not clear 4.5:1 on any surface this app
 tinted backgrounds do not currently exist (S0), the honest measurement is per surface, and the
 "tinted" column is what the number *becomes* once S0 is fixed:
 
+All figures below are computed for this audit directly from the hex values in
+`src/theme/tokens.css`, per surface:
+
 | Token as text | on `--bg-panel` #26262b | on `--bg-panel-raised` #2e2e34 | on `--bg-hover` #34343c | on its own 10% tint, once S0 is fixed |
 |---|---|---|---|---|
 | `--danger` #ef4444 | **4.00** | **3.59** | **3.28** | **3.63** |
 | `--accent` #3b82f6 | **4.09** | **3.67** | **3.35** | **3.64** |
 
-Every cell fails AA. (For the record, since two different numbers are in circulation: 3.39:1 is the
-figure `src/theme/tokens.css:36-44` cites for `#ef4444` on the *light* panel, which is why `--danger`
-is overridden to `#b91c1c` there. On the dark palette the same token measures 4.00:1 on panel and
-worse on every raised or hovered surface. The conclusion is identical either way — the token cannot
-be used as text.)
+Every cell fails AA. (Two numbers for `--danger` are in circulation; the difference is which palette
+was measured. 3.39:1 is what `src/theme/tokens.css:36-44` cites for `#ef4444` on the *light* panel,
+which is exactly why `--danger` is overridden to `#b91c1c` there. On the dark palette the same token
+measures 4.00:1 on panel and worse on every raised or hovered surface. The conclusion does not
+depend on which figure you take — the token cannot carry text.)
 
 Note the direction of the trap: **fixing S0 makes the text contrast worse**, because turning on a
 10% tint of the same hue moves the background toward the text. Fix the token and the tint together
@@ -121,10 +130,13 @@ nothing at all (S0); once restored, `border-accent/40` over its own fill measure
 `border-danger/60` over panel **2.22:1**, both under the required 3:1. State borders must be solid
 tokens, not alphas.
 
-**Recommended pattern, from Lane D, worth applying surface-wide instead of each lane rediscovering
-it:** put the hue on a small non-text glyph (a 4×4 swatch or an icon) where only the 3:1 non-text
-threshold applies, and keep the label itself in a compliant text colour. That satisfies 1.4.1,
-1.4.3, and 1.4.11 simultaneously and survives both themes.
+**Recommended pattern — apply it surface-wide rather than rediscovering it per component.**
+Originated by IMP30 lane D while rebuilding the outcome verdict badge: put the hue on a small
+non-text glyph (a 4×4 swatch or an icon), where only the 3:1 non-text threshold applies, and keep
+the label itself in a compliant text colour. That satisfies 1.4.1, 1.4.3, and 1.4.11 at once and
+survives both themes — which matters because, as lane D established, no emerald in the Tailwind
+palette clears 4.5:1 on the dark panel without dropping under 3:1 on the light one. There is no
+single text colour that works for a "succeeded" state in both themes; there is a glyph that does.
 
 The light theme already documents the fix for exactly this problem: `src/theme/tokens.css:36-44`
 explains that `#ef4444` measures 3.39:1 on the light palette and overrides `--danger` to `#b91c1c`
