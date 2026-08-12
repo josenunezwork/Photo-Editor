@@ -27,9 +27,17 @@
  *    `used` clamps to `cap`, so unreadable input reads as `exhausted` rather
  *    than as room to spend. Output is never `NaN`, never `Infinity`, and
  *    `remaining` is never negative.
- * 4. **Closed copy.** Axis labels, unit nouns, and pressure labels come from
- *    exhaustive local tables keyed by closed unions. No model text reaches
- *    this module; there is no fallback string.
+ * 4. **Closed copy.** Axis labels, unit nouns, pressure labels, and budget-kind
+ *    labels and notes come from exhaustive local tables keyed by closed unions.
+ *    No model text reaches this module; there is no fallback string.
+ *
+ * **ADR 0025 is visible here.** Each axis also declares which *kind* of budget
+ * it meters: a `cost` axis is provider capacity that refills with a new run, an
+ * `authority` axis is an ADR 0020 ceiling on unreviewed editing that a new run
+ * does not raise. The classification is derived from `AGENT_RUN_COST_BUDGET`
+ * and `AGENT_RUN_AUTHORITY_BUDGET` rather than restated, so the split that ADR
+ * documents is the split this surface shows. It changes no figure — a kind is a
+ * classification, not a quantity.
  *
  * **Cost is deliberately absent.** Nothing here estimates tokens, price, or
  * quota. The client never observes provider token usage — it sees only request
@@ -44,6 +52,10 @@ import {
   MAX_AGENT_VISUAL_OBSERVATIONS,
   type AgentRunBudgetV1,
 } from './agentRunProtocol';
+import {
+  AGENT_RUN_AUTHORITY_BUDGET,
+  AGENT_RUN_COST_BUDGET,
+} from './agentRunBudget';
 import type { AgentRunTelemetryLiveViewV1 } from './agentRunTelemetry';
 
 export const AGENT_RUN_BURNDOWN_VERSION = 'agent-run-burndown-v1' as const;
@@ -74,6 +86,59 @@ export type AgentRunBurndownPressure =
   | 'tightening'
   | 'critical'
   | 'exhausted';
+
+/** ADR 0025's two kinds of budget. Spending one never widens the other. */
+export type AgentRunBurndownKind = 'cost' | 'authority';
+
+/** The `AgentRunBudgetV1` wire key each axis meters. */
+const AXIS_BUDGET_KEY: Readonly<Record<AgentRunBurndownAxisId, keyof AgentRunBudgetV1>> =
+  Object.freeze({
+    turns: 'maxTurns',
+    'mutation-authority': 'maxMutations',
+    'visual-observations': 'maxVisualObservations',
+  });
+
+/**
+ * Derived, never restated: an axis is `cost` only because its wire key is a
+ * member of `AGENT_RUN_COST_BUDGET`, and `authority` only because its key is a
+ * member of `AGENT_RUN_AUTHORITY_BUDGET`. Moving a key between those two frozen
+ * budgets moves this classification with it, which is the whole point — the ADR
+ * 0025 split has one definition and this surface reads it rather than copying
+ * it.
+ */
+function axisBudgetKind(id: AgentRunBurndownAxisId): AgentRunBurndownKind {
+  const key = AXIS_BUDGET_KEY[id];
+  if (Object.prototype.hasOwnProperty.call(AGENT_RUN_COST_BUDGET, key)) return 'cost';
+  if (Object.prototype.hasOwnProperty.call(AGENT_RUN_AUTHORITY_BUDGET, key)) return 'authority';
+  // A key in neither frozen budget is unclassified. Fail closed to `authority`:
+  // "refills with a new run" is the permissive claim, so it is never the guess.
+  return 'authority';
+}
+
+export const AGENT_RUN_BURNDOWN_AXIS_KIND: Readonly<
+  Record<AgentRunBurndownAxisId, AgentRunBurndownKind>
+> = Object.freeze(
+  Object.fromEntries(
+    AGENT_RUN_BURNDOWN_AXIS_IDS.map((id) => [id, axisBudgetKind(id)]),
+  ) as Record<AgentRunBurndownAxisId, AgentRunBurndownKind>,
+);
+
+/** Short kind labels. The HUD groups its meters under exactly these words. */
+export const AGENT_RUN_BURNDOWN_KIND_LABELS: Readonly<
+  Record<AgentRunBurndownKind, string>
+> = Object.freeze({
+  cost: 'Capacity',
+  authority: 'Authority',
+});
+
+/** One sentence each on what a new run does, and does not, give back. */
+export const AGENT_RUN_BURNDOWN_KIND_NOTES: Readonly<
+  Record<AgentRunBurndownKind, string>
+> = Object.freeze({
+  cost: 'Refills with a new run.',
+  authority:
+    'A new run does not raise this. It is the ceiling on unreviewed editing.',
+});
 
 /**
  * Short axis labels. These are exactly the words the meter row has always
@@ -131,6 +196,9 @@ const AXIS_PROTOCOL_MAX: Readonly<Record<AgentRunBurndownAxisId, number>> =
 export interface AgentRunBurndownAxisV1 {
   readonly id: AgentRunBurndownAxisId;
   readonly label: string;
+  /** Which ADR 0025 budget this axis meters. A classification, not a quantity. */
+  readonly kind: AgentRunBurndownKind;
+  readonly kindLabel: string;
   readonly used: number;
   readonly cap: number;
   readonly remaining: number;
@@ -223,9 +291,12 @@ function projectAxis(
   const fractionBp = burndownFractionBp(used, cap);
   const pressure = burndownPressure(remaining, fractionBp);
   const pressureLabel = AGENT_RUN_BURNDOWN_PRESSURE_LABELS[pressure];
+  const kind = AGENT_RUN_BURNDOWN_AXIS_KIND[id];
   return Object.freeze({
     id,
     label: AGENT_RUN_BURNDOWN_AXIS_LABELS[id],
+    kind,
+    kindLabel: AGENT_RUN_BURNDOWN_KIND_LABELS[kind],
     used,
     cap,
     remaining,

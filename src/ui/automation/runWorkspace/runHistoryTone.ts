@@ -18,3 +18,23 @@ export const TONE_ROW_CLASSES: Readonly<Record<TerminalStatusTone, string>> =
     attention: "border-danger/60 bg-danger/10 text-primary",
     update: "border-border bg-panel text-secondary",
   });
+
+/**
+ * The same tone rendered as a single chart colour, resolved through
+ * `currentColor` by inline SVG fills.
+ *
+ * IMP30 R0-P4 moved this out of `AgentRunInsightsPanel.tsx`, where it was a
+ * private second map over the same enum. It stays a *separate* map rather than
+ * folding into {@link TONE_ROW_CLASSES}: a row needs a border/background/text
+ * triple and may render two tones as the same neutral chrome, while a chart
+ * series needs exactly one colour token and must keep every tone visually
+ * distinct. Adding a tone to the enum now fails to compile in one file.
+ */
+export const TONE_CHART_TEXT_CLASSES: Readonly<
+  Record<TerminalStatusTone, string>
+> = Object.freeze({
+  completed: "text-accent",
+  stopped: "text-yellow-300",
+  attention: "text-danger",
+  update: "text-muted",
+});

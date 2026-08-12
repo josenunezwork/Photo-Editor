@@ -47,6 +47,23 @@ export function RunReceiptTail({
             entries and {receipt.inspections.length} numeric
             inspections. It is not saved to Jobs.
           </p>
+          {/* ADR 0026: a refunded attempt costs no net authority, but it still
+              happened. Stating it here is what keeps a three-attempt repair
+              from reading exactly like a first-try success. */}
+          {receipt.counts.attemptsReverted > 0 ? (
+            <p
+              className="numeric mt-1 text-[11px] text-secondary"
+              data-testid="agent-run-receipt-repair"
+            >
+              Repair: {receipt.counts.attemptsReverted} reverted{" "}
+              {receipt.counts.attemptsReverted === 1 ? "attempt" : "attempts"},{" "}
+              {receipt.counts.mutationAuthorityRefunded} edit{" "}
+              {receipt.counts.mutationAuthorityRefunded === 1
+                ? "allowance"
+                : "allowances"}{" "}
+              returned. Each was proven undone and left nothing to review.
+            </p>
+          ) : null}
           <div className="mt-1 grid grid-cols-2 gap-1">
             <button
               className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-[11px] text-primary hover:bg-hover disabled:opacity-45"

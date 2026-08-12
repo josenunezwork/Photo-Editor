@@ -326,8 +326,16 @@ describe('agent run plan — budget arithmetic', () => {
       expect(fit.visualsRemaining).toBe(0);
     }
     // And the refusal reaches admission as a code, never as a silent admit.
-    expect(admit({ budget: { ...freshBudget, visualsConsumed: Number.NaN } }))
-      .toEqual({ ok: false, code: 'plan-over-budget' });
+    const refused = admit({ budget: { ...freshBudget, visualsConsumed: Number.NaN } });
+    expect(refused).toMatchObject({ ok: false, code: 'plan-over-budget' });
+    // The fail-closed fit still travels out, so the card names zeroes rather
+    // than only saying the plan "does not fit".
+    expect(refused.fit).toMatchObject({
+      fits: false,
+      turnsRemaining: 0,
+      mutationsRemaining: 0,
+      visualsRemaining: 0,
+    });
   });
 
   it('never reports a negative remaining budget', () => {
@@ -340,6 +348,64 @@ describe('agent run plan — budget arithmetic', () => {
     expect(fit.turnsRemaining).toBe(0);
     expect(fit.mutationsRemaining).toBe(0);
     expect(fit.visualsRemaining).toBe(0);
+  });
+});
+
+// IMP30 lane R0-P3. Admission used to compute the whole fit and then throw it
+// away, so the operator approved a plan without being told what it would cost
+// and a rejected plan said only that it "does not fit" — never a number.
+describe('agent run plan — admission carries its arithmetic', () => {
+  it('hands a fitting plan its own fit, with one verify turn charged per change', () => {
+    const admission = admit();
+    expect(admission.ok).toBe(true);
+    if (!admission.ok) return;
+    expect(admission.fit).toMatchObject({
+      fits: true,
+      mutationSteps: 1,
+      // The documented arithmetic, restated from its parts rather than pasted.
+      requiredTurns: 2 + 1,
+      mutationsRemaining: 1,
+      visualsRemaining: 2,
+    });
+    expect(admission.fit.requiredTurns).toBe(
+      admission.state.steps.length + admission.fit.mutationSteps,
+    );
+    expect(Object.isFrozen(admission.fit)).toBe(true);
+  });
+
+  it('hands an over-budget refusal the figures it was refused on', () => {
+    // Two visual observations already spent against a plan whose derived
+    // approval budget grants exactly two: the one mutating step has no evidence
+    // slot left, so the plan cannot fit.
+    const refusal = admit({ budget: { ...freshBudget, visualsConsumed: 2 } });
+    expect(refusal.ok).toBe(false);
+    if (refusal.ok) return;
+    expect(refusal.code).toBe('plan-over-budget');
+    expect(refusal.fit).not.toBeNull();
+    expect(refusal.fit).toMatchObject({
+      fits: false,
+      mutationSteps: 1,
+      requiredTurns: 3,
+      turnsRemaining: 6,
+      mutationsRemaining: 1,
+      visualsRemaining: 0,
+    });
+  });
+
+  it('reports no fit at all for a refusal decided before the arithmetic runs', () => {
+    for (const refusal of [
+      admit({ armed: false }),
+      admit({ alreadyProposed: true }),
+      admit({ documentId: '' }),
+      admit({ steps: 'nope' }),
+      admit({ steps: [readStep, { targetKind: 'document', tool: 'gimpshop.resize_canvas', operation: 'resize-canvas' }] }),
+    ]) {
+      expect(refusal.ok).toBe(false);
+      if (refusal.ok) continue;
+      expect(refusal.code).not.toBe('plan-over-budget');
+      // Null, never a fabricated zero-fit that a card could render as a cost.
+      expect(refusal.fit).toBeNull();
+    }
   });
 });
 
@@ -364,27 +430,27 @@ describe('agent run plan — admission', () => {
   // which is exactly what ADR 0013 and docs/AUTOMATION.md say cannot happen.
   it('refuses a plan that arrives after turn one or after a mutation has landed', () => {
     expect(admit({ budget: { ...freshBudget, planTurn: 4, mutationsConsumed: 2 } }))
-      .toEqual({ ok: false, code: 'plan-not-first-turn' });
+      .toEqual({ ok: false, code: 'plan-not-first-turn', fit: null });
     expect(admit({ budget: { ...freshBudget, planTurn: 2 } }))
-      .toEqual({ ok: false, code: 'plan-not-first-turn' });
+      .toEqual({ ok: false, code: 'plan-not-first-turn', fit: null });
     expect(admit({ budget: { ...freshBudget, planTurn: 0 } }))
-      .toEqual({ ok: false, code: 'plan-not-first-turn' });
+      .toEqual({ ok: false, code: 'plan-not-first-turn', fit: null });
     expect(admit({ budget: { ...freshBudget, planTurn: Number.NaN } }))
-      .toEqual({ ok: false, code: 'plan-not-first-turn' });
+      .toEqual({ ok: false, code: 'plan-not-first-turn', fit: null });
     expect(admit({ budget: { ...freshBudget, mutationsConsumed: 1 } }))
-      .toEqual({ ok: false, code: 'plan-after-mutation' });
+      .toEqual({ ok: false, code: 'plan-after-mutation', fit: null });
     expect(admit({ budget: { ...freshBudget, mutationsConsumed: Number.NaN } }))
-      .toEqual({ ok: false, code: 'plan-after-mutation' });
+      .toEqual({ ok: false, code: 'plan-after-mutation', fit: null });
     expect(admit({ budget: undefined as unknown as AgentRunPlanBudgetInputV1 }))
-      .toEqual({ ok: false, code: 'plan-malformed' });
+      .toEqual({ ok: false, code: 'plan-malformed', fit: null });
     // The gesture still outranks arrival: an un-armed run refuses first.
     expect(admit({ armed: false, budget: { ...freshBudget, planTurn: 4 } }))
-      .toEqual({ ok: false, code: 'plan-not-armed' });
+      .toEqual({ ok: false, code: 'plan-not-armed', fit: null });
   });
 
   it('refuses an unarmed run, a second plan, and a dial that is not at milestones', () => {
-    expect(admit({ armed: false })).toEqual({ ok: false, code: 'plan-not-armed' });
-    expect(admit({ alreadyProposed: true })).toEqual({ ok: false, code: 'plan-already-proposed' });
+    expect(admit({ armed: false })).toEqual({ ok: false, code: 'plan-not-armed', fit: null });
+    expect(admit({ alreadyProposed: true })).toEqual({ ok: false, code: 'plan-already-proposed', fit: null });
     // ADR 0021 §Decision 4: the plan card is the re-timing consent, so
     // admission no longer reads the trust dial at all.
     expect(admit({}).ok).toBe(true);
@@ -394,11 +460,11 @@ describe('agent run plan — admission', () => {
     const withCanvasResize = admit({
       steps: [readStep, { operation: 'flip-horizontal', targetKind: 'document', tool: 'gimpshop.resize_canvas' }],
     });
-    expect(withCanvasResize).toEqual({ ok: false, code: 'plan-step-forbidden' });
+    expect(withCanvasResize).toEqual({ ok: false, code: 'plan-step-forbidden', fit: null });
     const withClasslessUndo = admit({
       steps: [readStep, { targetKind: 'none', tool: 'gimpshop.revert_last_agent_change' }],
     });
-    expect(withClasslessUndo).toEqual({ ok: false, code: 'plan-step-forbidden' });
+    expect(withClasslessUndo).toEqual({ ok: false, code: 'plan-step-forbidden', fit: null });
   });
 
   it('lets an ADR 0014 policy refuse a plan before any mutation turn is spent', () => {
@@ -410,7 +476,7 @@ describe('agent run plan — admission', () => {
     expect(blocked.ok).toBe(true);
     expect(admit({
       policy: { status: 'ready', origin: 'stored', policy: blocked.policy },
-    })).toEqual({ ok: false, code: 'plan-step-policy-blocked' });
+    })).toEqual({ ok: false, code: 'plan-step-policy-blocked', fit: null });
 
     const asked = setAgentOperationPolicyClassV1(
       createDefaultAgentOperationPolicyV1(),
@@ -420,23 +486,23 @@ describe('agent run plan — admission', () => {
     expect(asked.ok).toBe(true);
     expect(admit({
       policy: { status: 'ready', origin: 'stored', policy: asked.policy },
-    })).toEqual({ ok: false, code: 'plan-step-policy-review-required' });
+    })).toEqual({ ok: false, code: 'plan-step-policy-review-required', fit: null });
 
     expect(admit({ policy: unreadableAgentOperationPolicyResolutionV1('policy-malformed') }))
-      .toEqual({ ok: false, code: 'plan-step-policy-review-required' });
+      .toEqual({ ok: false, code: 'plan-step-policy-review-required', fit: null });
   });
 
   it('fits eight approved mutations against its derived budget and rejects malformed scope', () => {
     expect(admit({
       steps: Array.from({ length: 8 }, () => effectStep),
     }).ok).toBe(true);
-    expect(admit({ documentId: '' })).toEqual({ ok: false, code: 'plan-malformed' });
-    expect(admit({ runId: '' })).toEqual({ ok: false, code: 'plan-malformed' });
+    expect(admit({ documentId: '' })).toEqual({ ok: false, code: 'plan-malformed', fit: null });
+    expect(admit({ runId: '' })).toEqual({ ok: false, code: 'plan-malformed', fit: null });
   });
 
   it('re-parses its own input rather than trusting a caller-supplied shape', () => {
-    expect(admit({ steps: [readStep] })).toEqual({ ok: false, code: 'plan-too-short' });
-    expect(admit({ steps: 'nope' })).toEqual({ ok: false, code: 'plan-malformed' });
+    expect(admit({ steps: [readStep] })).toEqual({ ok: false, code: 'plan-too-short', fit: null });
+    expect(admit({ steps: 'nope' })).toEqual({ ok: false, code: 'plan-malformed', fit: null });
   });
 });
 
@@ -734,5 +800,22 @@ describe('agent run plan — budget neutrality and view model', () => {
     expect(advanced).not.toBeNull();
     const view = agentRunPlanViewModelV1(advanced!);
     expect(view.steps.map((step) => step.state)).toEqual(['done', 'pending']);
+  });
+
+  it('leaves the budget null for a one-argument caller and carries the fit for a two-argument one', () => {
+    // The single-argument call is every existing caller; it must keep compiling
+    // and must not invent a cost it was never handed.
+    expect(agentRunPlanViewModelV1(approvedPlan()).budget).toBeNull();
+    const admission = admit();
+    expect(admission.ok).toBe(true);
+    if (!admission.ok) return;
+    const view = agentRunPlanViewModelV1(admission.state, admission.fit);
+    expect(view.budget).toEqual(admission.fit);
+    expect(Object.isFrozen(view.budget)).toBe(true);
+    // Counts only. Nothing on this surface is a token or a price — the client
+    // never observes provider token usage, so any such figure would be invented.
+    for (const value of Object.values(view.budget ?? {})) {
+      expect(typeof value === 'number' ? Number.isSafeInteger(value) : typeof value === 'boolean').toBe(true);
+    }
   });
 });

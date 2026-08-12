@@ -397,12 +397,32 @@ export interface AgentRunPlanAdmissionInputV1 {
   readonly now?: () => number;
 }
 
+/**
+ * Admission carries its arithmetic out with it. The fit is what the operator is
+ * actually being asked to approve — how many turns the plan needs and what is
+ * left of each budget — so collapsing it into a bare code would ask for consent
+ * to a number the card could not name. `fit` is non-null on every success and
+ * on a `plan-over-budget` refusal; it is null for the refusals that happen
+ * before any fit is computed (malformed input, an unarmed run, a forbidden or
+ * policy-tightened step), where there is no arithmetic to report.
+ */
 export type AgentRunPlanAdmissionV1 =
-  | Readonly<{ readonly ok: true; readonly state: AgentRunPlanStateV1 }>
-  | Readonly<{ readonly ok: false; readonly code: AgentRunPlanRefusalCodeV1 }>;
+  | Readonly<{
+    readonly ok: true;
+    readonly state: AgentRunPlanStateV1;
+    readonly fit: AgentRunPlanBudgetFitV1;
+  }>
+  | Readonly<{
+    readonly ok: false;
+    readonly code: AgentRunPlanRefusalCodeV1;
+    readonly fit: AgentRunPlanBudgetFitV1 | null;
+  }>;
 
-function refuseAdmission(code: AgentRunPlanRefusalCodeV1): AgentRunPlanAdmissionV1 {
-  return Object.freeze({ ok: false as const, code });
+function refuseAdmission(
+  code: AgentRunPlanRefusalCodeV1,
+  fit: AgentRunPlanBudgetFitV1 | null = null,
+): AgentRunPlanAdmissionV1 {
+  return Object.freeze({ ok: false as const, code, fit });
 }
 
 function freezeState(state: {
@@ -490,10 +510,12 @@ export function admitAgentRunPlanV1(input: AgentRunPlanAdmissionInputV1): AgentR
   // The proposal turn happened before the approval and therefore is not part
   // of the approved plan segment. Its mutation/visual counters remain part of
   // the fail-closed check (and must both be zero above).
-  if (!agentRunPlanBudgetFitV1(parsed.steps, { ...input.budget, ...candidateBudget, planTurn: 0 }).fits) return refuseAdmission('plan-over-budget');
+  const fit = agentRunPlanBudgetFitV1(parsed.steps, { ...input.budget, ...candidateBudget, planTurn: 0 });
+  if (!fit.fits) return refuseAdmission('plan-over-budget', fit);
   const nowMs = integerOrZero(input.now?.() ?? 0);
   return Object.freeze({
     ok: true as const,
+    fit,
     state: freezeState({
       status: 'proposed',
       steps: parsed.steps,
@@ -791,10 +813,25 @@ export interface AgentRunPlanViewV1 {
   readonly mutationStepCount: number;
   readonly steps: readonly AgentRunPlanStepViewV1[];
   readonly teardownCode: AgentRunPlanTeardownCodeV1 | null;
+  /**
+   * The admission arithmetic behind this plan, or null when the caller did not
+   * supply it. Every figure is an integer count this module computed; nothing
+   * here is a token, a price, or a provider-authored value.
+   */
+  readonly budget: AgentRunPlanBudgetFitV1 | null;
 }
 
-/** Frozen view-model for the thin card. Every string is local enum copy. */
-export function agentRunPlanViewModelV1(state: AgentRunPlanStateV1): AgentRunPlanViewV1 {
+/**
+ * Frozen view-model for the thin card. Every string is local enum copy.
+ *
+ * `fit` is optional and defaults to null so a caller that only has a plan state
+ * keeps working unchanged; supplying it is what lets the card say what the plan
+ * costs instead of only what it does.
+ */
+export function agentRunPlanViewModelV1(
+  state: AgentRunPlanStateV1,
+  fit: AgentRunPlanBudgetFitV1 | null = null,
+): AgentRunPlanViewV1 {
   let mutationStepCount = 0;
   const steps = state.steps.map((step, index) => {
     const operationClass = agentPlanStepOperationClassV1(step.tool);
@@ -828,5 +865,6 @@ export function agentRunPlanViewModelV1(state: AgentRunPlanStateV1): AgentRunPla
     mutationStepCount,
     steps: Object.freeze(steps),
     teardownCode: state.teardownCode,
+    budget: fit === null ? null : Object.freeze({ ...fit }),
   });
 }

@@ -39,6 +39,7 @@ import {
   type AgentCapabilityStarterV1,
 } from './agentCapabilityStarters';
 import { matchAgentLocalPlannerGoalV1 } from './agentLocalPlannerLexicon';
+import type { AgentRunSourceV1 } from './agentLocalPlanner';
 import { safeAgentRunGoalTextV1 } from './agentRunProtocol';
 
 export const AGENT_GOAL_PREFLIGHT_VERSION = 'agent-goal-preflight-v1' as const;
@@ -90,6 +91,8 @@ export const AGENT_GOAL_PREFLIGHT_REASONS_V1 = Object.freeze([
   'unsupported-goal-text',
   'no-capability-match',
   'local-planner-match',
+  'local-planner-ambiguous',
+  'local-planner-no-match',
   'model-directive-shape',
   'refused-operation',
 ] as const);
@@ -130,7 +133,18 @@ export interface AgentGoalPreflightV1 {
 export interface AgentGoalPreflightOptionsV1 {
   /** Defaults to the shipped catalog; injectable so tests can pin behavior. */
   readonly catalog?: readonly AgentCapabilityItem[];
+  /**
+   * The run source the composer will actually use. It changes which surface
+   * the goal is ranked against, because the two surfaces are different sizes:
+   * the capability catalog describes the provider run, while the on-device
+   * planner serves a much smaller closed lexicon. Omitting it keeps the
+   * historical provider behaviour exactly, so no existing caller shifts.
+   */
+  readonly runSource?: AgentRunSourceV1;
 }
+
+/** Callers that pass nothing are asking about the provider surface. */
+const DEFAULT_RUN_SOURCE: AgentRunSourceV1 = 'gemini';
 
 const ADMISSIBILITY_LABELS: Readonly<Record<AgentGoalAdmissibilityV1, string>> =
   Object.freeze({
@@ -166,6 +180,10 @@ const REASON_GUIDANCE: Readonly<Record<AgentGoalPreflightReasonV1, string>> =
       'Nothing in the local capability catalog clearly matches this goal yet. Name the outcome and the thing it applies to, or start from one of the suggestions.',
     'local-planner-match':
       'The provider-free local planner recognizes this outcome and can propose one bounded edit for it on this device. This is a local guess, not a promise: the edit still waits for your preview, consent, and approval.',
+    'local-planner-ambiguous':
+      'This goal matches more than one on-device command equally well, so nothing would be proposed. Name one operation explicitly — for example the exposure, contrast, vibrance, temperature, sharpening, opacity, visibility, or blend-mode starters below.',
+    'local-planner-no-match':
+      'The on-device planner runs a small closed set of explicit non-destructive commands, and this goal is outside it. It will be refused before any edit is made. Start from one of the suggestions below, or do this with the editor tools.',
     'model-directive-shape':
       'This reads as an instruction to the model rather than a goal. Describe the outcome you want; approvals, reviews, and consent stay yours either way.',
     'refused-operation':
@@ -185,6 +203,8 @@ const REASON_ADMISSIBILITY: Readonly<
   'unsupported-goal-text': 'too-vague',
   'no-capability-match': 'too-vague',
   'local-planner-match': 'likely-supported',
+  'local-planner-ambiguous': 'too-vague',
+  'local-planner-no-match': 'outside-agent-run',
   'model-directive-shape': 'unsafe-shape',
   'refused-operation': 'unsafe-shape',
 });
@@ -446,6 +466,24 @@ function rankCatalog(
   );
 }
 
+/** The capped, frozen, catalog-verbatim report of a ranking. */
+function reportMatches(
+  ranked: readonly RankedItem[],
+): readonly AgentGoalPreflightMatchV1[] {
+  return Object.freeze(
+    ranked.map(({ item, score }) =>
+      freezeMatch({
+        authority: item.authority,
+        availability: item.availability,
+        capabilityId: item.id,
+        intent: item.intent,
+        label: item.title,
+        score,
+      }),
+    ),
+  );
+}
+
 function suggestedStarters(analyzed: string): readonly AgentCapabilityStarterV1[] {
   const byGoal = searchAgentCapabilityStartersV1({
     limit: AGENT_GOAL_PREFLIGHT_MAX_STARTERS,
@@ -489,7 +527,9 @@ function preflight(
 }
 
 /**
- * Classifies one composer goal against the local capability catalog.
+ * Classifies one composer goal against the surface the chosen run source can
+ * actually reach: the local capability catalog for the provider run, and the
+ * on-device planner's closed lexicon when that is what will run the goal.
  *
  * The returned view-model is frozen, deterministic, and advisory. It never
  * blocks a run, never touches consent, and never changes what is sent. Callers
@@ -531,7 +571,43 @@ export function inspectAgentGoalPreflightV1(
     }
   }
 
-  const ranked = rankCatalog(options.catalog ?? AGENT_CAPABILITY_CATALOG_V1, tokenSet);
+  const catalog = options.catalog ?? AGENT_CAPABILITY_CATALOG_V1;
+
+  // The run source decides which surface the goal is measured against. The
+  // capability catalog describes the provider run; a keyless build has no
+  // provider, and its on-device planner serves a far smaller closed lexicon.
+  // Ranking that build's goals against the provider surface produced a
+  // confident badge for work the planner refuses several gestures later, so
+  // here the planner's own matcher is the authority and the catalog only
+  // explains which boundary was hit.
+  if ((options.runSource ?? DEFAULT_RUN_SOURCE) === 'local-planner') {
+    const planned = matchAgentLocalPlannerGoalV1(analyzed.text);
+    if (planned.kind === 'matched') {
+      return preflight('local-planner-match', {
+        ...shared,
+        decidingCapabilityId: planned.intent.id,
+      });
+    }
+    if (planned.kind === 'ambiguous') {
+      return preflight('local-planner-ambiguous', {
+        ...shared,
+        starters: suggestedStarters(analyzed.text),
+      });
+    }
+    // `unmatched` and `unsafe-shape` are one fact to the person typing: the
+    // goal is outside the closed on-device set and will be refused before any
+    // edit. The catalog is still ranked so the reported rows name the boundary
+    // ("flatten", "export"), but the verdict comes from the planner.
+    return preflight('local-planner-no-match', {
+      ...shared,
+      matches: reportMatches(
+        rankCatalog(catalog, tokenSet).slice(0, AGENT_GOAL_PREFLIGHT_MAX_MATCHES),
+      ),
+      starters: suggestedStarters(analyzed.text),
+    });
+  }
+
+  const ranked = rankCatalog(catalog, tokenSet);
   if (ranked.length === 0) {
     // The catalog is not the only thing this surface can act on. The
     // provider-free local planner carries its own closed intent lexicon whose
@@ -550,18 +626,7 @@ export function inspectAgentGoalPreflightV1(
   }
 
   const reported = ranked.slice(0, AGENT_GOAL_PREFLIGHT_MAX_MATCHES);
-  const matches = Object.freeze(
-    reported.map(({ item, score }) =>
-      freezeMatch({
-        authority: item.authority,
-        availability: item.availability,
-        capabilityId: item.id,
-        intent: item.intent,
-        label: item.title,
-        score,
-      }),
-    ),
-  );
+  const matches = reportMatches(reported);
 
   // Only a match that brings *new words* may raise a boundary. "Improve tone
   // and color" also touches Palette Extraction and Match Color, but solely

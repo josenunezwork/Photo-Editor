@@ -45,9 +45,27 @@ import {
   type AgentTrustModeV1,
   type AgentTrustPolicyChangeV1,
 } from "@/lib/automation/agent/agentTrustPolicy";
-import type {
-  AgentOperationAllowlistStateV1,
+import {
+  isAllowlistableOperationClassV1,
+  type AgentOperationAllowlistStateV1,
 } from "@/lib/automation/agent/agentOperationAllowlist";
+// ADR 0026 — the outcome-driven repair loop. `agentRepairLoop` decides,
+// `agentRepairLedger` counts, and this workspace is the only execution layer
+// that may act on either. The decision module is deliberately powerless: the
+// default posture below refuses its `retry` and asks a human instead.
+import {
+  MAX_AGENT_REPAIR_ATTEMPTS_PER_TARGET,
+  agentOutcomeDistanceBpV1,
+  agentRepairDecisionV1,
+  agentRepairFailureContextV1,
+  type AgentRepairDecisionV1,
+  type AgentRepairFailureContextEntryV1,
+} from "@/lib/automation/agent/agentRepairLoop";
+import {
+  agentRepairTargetKeyV1,
+  createAgentRepairLedgerV1,
+  type AgentRepairLedgerV1,
+} from "@/lib/automation/agent/agentRepairLedger";
 import { AGENT_STEP_TOOL_CLASS_V1 } from "@/lib/automation/agent/agentStepExplanation";
 import {
   admitAgentRunPlanV1,
@@ -220,6 +238,8 @@ import {
   localMutationDetail,
   statusMessage,
 } from "./runWorkspace/copy";
+import { humanizeAgentCode } from "./agentProposalHumanization";
+import { AgentRepairOfferCard } from "./runWorkspace/AgentRepairOfferCard";
 import { AgentRunSettingsDisclosure } from "./runWorkspace/AgentRunSettingsDisclosure";
 import { AgentAuthorityProfileNotice } from "./runWorkspace/AgentAuthorityProfileNotice";
 import { ReviewedProcedureRecoveryNotice } from "./runWorkspace/ReviewedProcedureRecoveryNotice";
@@ -443,6 +463,20 @@ type AgentRunFocusTarget =
   | "reviewConsent"
   | "reviewRequiredHeading"
   | "variantSheetContainer";
+
+/**
+ * ADR 0026 default-posture offer state: everything the operator's click needs
+ * to perform, prove, and account for a revert that has not happened yet. It
+ * carries no authority — the revert is still fenced against the exact reviewed
+ * history state at click time, exactly like the human Undo path it borrows.
+ */
+interface AgentRepairOfferV1 {
+  readonly attemptsUsed: number;
+  readonly distanceBp: number | null;
+  readonly shortfall: readonly AgentRepairFailureContextEntryV1[];
+  readonly targetKey: string;
+  readonly turn: number;
+}
 
 /**
  * The visible controller for one active-document Agent Run. It stores no goal,
@@ -769,6 +803,30 @@ export function AgentRunWorkspace({
     useState<AgentAcceptedMutationLedgerV1>(
       EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1,
     );
+  // ADR 0026 — the repair attempt ledger. Attempts are per target and refunds
+  // are per run, and that split is exactly what makes `refund-cap-reached`
+  // reachable and keeps one step's distance history out of the next step's
+  // convergence check; see the module docblock. Hand-rolled refs would
+  // reintroduce the bug it exists to prevent, so this is the only counter.
+  // It is run-scoped and is reset wherever the accepted-mutation ledger is.
+  const repairLedgerRef = useRef<AgentRepairLedgerV1 | null>(null);
+  repairLedgerRef.current ??= createAgentRepairLedgerV1();
+  // The default-posture offer. Ref is the synchronous run-loop authority; the
+  // state mirror renders the card, exactly like every other pair in this file.
+  const repairOfferRef = useRef<AgentRepairOfferV1 | null>(null);
+  const [repairOffer, setRepairOffer] = useState<AgentRepairOfferV1 | null>(
+    null,
+  );
+  // The signed per-metric shortfall of the most recent reverted attempt.
+  // `parseAgentTurnRequestV1` accepts a closed key set with no field for it, so
+  // it stays local and operator-facing rather than being smuggled into a
+  // free-text field; see the call sites in the run loop and the offer handler.
+  const repairShortfallRef = useRef<
+    readonly AgentRepairFailureContextEntryV1[]
+  >([]);
+  const [repairShortfall, setRepairShortfall] = useState<
+    readonly AgentRepairFailureContextEntryV1[]
+  >([]);
   if (!outcomeMemoryDatabaseRef.current)
     outcomeMemoryDatabaseRef.current = new AutomationMemoryDatabase();
 
@@ -874,6 +932,46 @@ export function AgentRunWorkspace({
     setMutations(next);
     return next;
   }, []);
+
+  /**
+   * ADR 0026: returns one mutation-authority unit after a *proven* revert, and
+   * only then. The justification is that the document is byte-identical to its
+   * pre-attempt state; the callers below establish that fact before calling,
+   * and the run-scoped `MAX_AGENT_REFUNDED_ATTEMPTS` cap in the repair ledger
+   * keeps the number of such returns finite.
+   */
+  const refundOneMutation = useCallback(() => {
+    const next = Math.max(0, mutationsRef.current - 1);
+    mutationsRef.current = next;
+    setMutations(next);
+    return next;
+  }, []);
+
+  /** The single owner of the repair offer's ref/state mirror pair. */
+  const commitRepairOffer = useCallback((next: AgentRepairOfferV1 | null) => {
+    repairOfferRef.current = next;
+    setRepairOffer(next);
+  }, []);
+
+  /** The single owner of the reverted-attempt shortfall ref/state pair. */
+  const commitRepairShortfall = useCallback(
+    (next: readonly AgentRepairFailureContextEntryV1[]) => {
+      repairShortfallRef.current = next;
+      setRepairShortfall(next);
+    },
+    [],
+  );
+
+  /**
+   * ADR 0026 run-scoped repair state. Attempt counts, refunds, the pending
+   * offer, and the last shortfall all belong to one run identity; a refund
+   * granted in one run must never be spendable in the next.
+   */
+  const resetRepairState = useCallback(() => {
+    repairLedgerRef.current?.reset();
+    commitRepairOffer(null);
+    commitRepairShortfall([]);
+  }, [commitRepairOffer, commitRepairShortfall]);
 
   const consumeRemainingMutationAuthority = useCallback(() => {
     mutationsRef.current = activeRunBudgetRef.current.maxMutations;
@@ -1070,6 +1168,10 @@ export function AgentRunWorkspace({
       acceptedMutationLedgerRef.current =
         EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1;
       setAcceptedMutationLedger(EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1);
+      // ADR 0026: run identity cleared — drop the repair attempt ledger,
+      // the pending offer, and the last shortfall. Refunds are run-scoped,
+      // so they must never survive into a different run.
+      resetRepairState();
       if (options.resetInteractionFlags) {
         rendererRecoveryRequiredRef.current = false;
         pauseRequestedRef.current = false;
@@ -1078,7 +1180,7 @@ export function AgentRunWorkspace({
       invalidatePreviewAuthority();
       if (options.resetInteractionFlags) setRendererRecoveryRequired(false);
     },
-    [invalidatePreviewAuthority],
+    [invalidatePreviewAuthority, resetRepairState],
   );
 
   /** Resolves exactly once; a late click cannot revive a discarded proposal. */
@@ -1223,6 +1325,10 @@ export function AgentRunWorkspace({
     // IMP15 lane F: run identity cleared — drop the accepted-mutation ledger.
     acceptedMutationLedgerRef.current = EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1;
     setAcceptedMutationLedger(EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1);
+    // ADR 0026: run identity cleared — drop the repair attempt ledger,
+    // the pending offer, and the last shortfall. Refunds are run-scoped,
+    // so they must never survive into a different run.
+    resetRepairState();
     invalidatePreviewAuthority();
     setResultConversation(null);
     setResultVerdict(null);
@@ -1246,6 +1352,7 @@ export function AgentRunWorkspace({
   }, [
     commitDeferredResults,
     invalidatePreviewAuthority,
+    resetRepairState,
     resolvePendingProposalReview,
     revokePlanPreviewConsent,
   ]);
@@ -2317,6 +2424,10 @@ export function AgentRunWorkspace({
       acceptedMutationLedgerRef.current =
         EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1;
       setAcceptedMutationLedger(EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1);
+      // ADR 0026: run identity cleared — drop the repair attempt ledger,
+      // the pending offer, and the last shortfall. Refunds are run-scoped,
+      // so they must never survive into a different run.
+      resetRepairState();
       // A freshly minted run identity gets fresh telemetry (counters and
       // provider latency only — never text) and a fresh history-append key.
       telemetryRef.current = createAgentRunTelemetry({ now });
@@ -3213,6 +3324,10 @@ export function AgentRunWorkspace({
             acceptedMutationLedgerRef.current =
               EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1;
             setAcceptedMutationLedger(EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1);
+            // ADR 0026: run identity cleared — drop the repair attempt ledger,
+            // the pending offer, and the last shortfall. Refunds are run-scoped,
+            // so they must never survive into a different run.
+            resetRepairState();
             pauseRequestedRef.current = false;
             setResultConversation(null);
             setRememberKeptResult(false);
@@ -3440,6 +3555,67 @@ export function AgentRunWorkspace({
                 expectationForEvaluation,
               );
             }
+            // ── ADR 0026 repair driver ────────────────────────────────────
+            // The one point where a measured outcome becomes a decision. Only
+            // an asserted mutating step has a repair target at all: without an
+            // expectation there is nothing to converge toward, and a swapped
+            // strength variant already dropped its expectation above.
+            //
+            // `retryEligible` is the ADR's "confirmation is not refundable and
+            // not reusable" line. `isAllowlistableOperationClassV1` is this
+            // tree's name for the closed non-destructive vocabulary; its
+            // complement is exactly the `consequential-always-reviewed` set —
+            // destructive pixel work, exports, and cross-document copies —
+            // which is what "never auto-retry a destructive or external
+            // operation" means here. Those still need fresh explicit
+            // confirmation, so the decision module is told they are ineligible
+            // and answers `not-retry-eligible`.
+            const repairLedger = repairLedgerRef.current;
+            const repairTargetKey =
+              expectationForEvaluation && outcomeEvaluation && repairLedger
+                ? agentRepairTargetKeyV1(expectationForEvaluation)
+                : null;
+            const repairAttemptsUsed =
+              repairTargetKey && repairLedger
+                ? repairLedger.noteAttempt(repairTargetKey)
+                : 0;
+            const repairDistanceBp =
+              outcomeEvaluation && repairTargetKey
+                ? agentOutcomeDistanceBpV1(outcomeEvaluation)
+                : null;
+            const repairShortfall =
+              outcomeEvaluation && repairTargetKey
+                ? agentRepairFailureContextV1(outcomeEvaluation)
+                : ([] as readonly AgentRepairFailureContextEntryV1[]);
+            const repairRetryEligible =
+              proposalConsumesMutationV1(approvedProposal) &&
+              isAllowlistableOperationClassV1(policyOperationClass);
+            /**
+             * Runs the pure decision with the caller's revert proof. The
+             * module never reverts and never refunds; it only reads what this
+             * layer has already established, and this layer stays free to
+             * refuse the answer — which the default posture below does.
+             */
+            const decideRepair = (
+              revert: "proven" | "failed",
+            ): AgentRepairDecisionV1 | null =>
+              repairTargetKey && repairLedger && outcomeEvaluation
+                ? agentRepairDecisionV1({
+                    verdict: outcomeEvaluation.verdict,
+                    distanceBp: repairDistanceBp,
+                    previousDistanceBp:
+                      repairLedger.previousDistanceBp(repairTargetKey),
+                    attemptsUsed: repairAttemptsUsed,
+                    refundedThisRun: repairLedger.refundedThisRun(),
+                    retryEligible: repairRetryEligible,
+                    revert,
+                  })
+                : null;
+            // A terminal repair outcome in the milestone posture leaves the
+            // document somewhere the run cannot vouch for (`revert-failed`) or
+            // out of attempts; either way the run stops rather than pausing
+            // for a continuation it has already decided against.
+            let repairClosesRun = false;
             if (deferredToMilestone && outcomeEvaluation?.verdict === "fail") {
               // ADR 0010 + assertions: in milestone-deferred mode a failed
               // expectation forces the existing checked Undo path and surfaces
@@ -3464,6 +3640,76 @@ export function AgentRunWorkspace({
                     after.history.redoStack.length - 1
                   ] === latestCommand;
               }
+              // ADR 0026 milestone posture. The auto-undo above already
+              // happened — extending it to undo → refund → re-attempt takes
+              // nothing away from the operator, because in this posture they
+              // had delegated the per-edit Keep/Undo decision already.
+              const milestoneDecision = decideRepair(undone ? "proven" : "failed");
+              if (
+                undone &&
+                milestoneDecision?.kind === "retry" &&
+                repairTargetKey &&
+                repairLedger &&
+                mutation
+              ) {
+                // The revert is proven, so the refund's justification holds:
+                // the document is byte-identical to its pre-attempt state.
+                // Journal it first — a refund never erases the record, and
+                // this entry IS the evidence the refund rests on. The receipt
+                // parser admits `repair-attempt-reverted` only on an ok
+                // mutation by the revert tool whose revision went down by one.
+                journalRef.current = appendJournal(
+                  journalRef.current,
+                  turn,
+                  "repair-revert-" + turn.toString() + "-" + response.actionId,
+                  "execution",
+                  "gimpshop.revert_last_agent_change",
+                  "ok",
+                  "mutation",
+                  mutation.revisionAfter,
+                  mutation.revisionAfter - 1,
+                  "repair-attempt-reverted",
+                  null,
+                );
+                repairLedger.noteRefund();
+                refundOneMutation();
+                repairLedger.noteDistance(repairTargetKey, repairDistanceBp);
+                // The failure context has a call site here and is deliberately
+                // NOT threaded into the next turn's request: the closed
+                // `parseAgentTurnRequestV1` key set has no field for it and a
+                // protocol version bump is out of this lane's scope. It is
+                // never smuggled through `operatorFeedback` or a read result.
+                commitRepairShortfall(repairShortfall);
+                // A retry is a new edit, not a standing authorization. Drop
+                // every checkpoint artifact that described the reverted state,
+                // re-bind the run to the reverted document, and clear consent
+                // so the next attempt needs its own reviewed preview.
+                runDocumentRef.current = useEditorStore.getState().document;
+                mutationCheckpointRef.current = null;
+                checkpointDiffResultsRef.current = Object.freeze([]);
+                pendingCheckpointDiffRef.current = false;
+                checkpointBaselineDocumentRef.current = null;
+                readResultsRef.current = Object.freeze([]);
+                resultEligibilityRef.current = null;
+                rejectedProposalRef.current = null;
+                setResultVerdict(null);
+                setResultDiff(null);
+                setRememberKeptResult(false);
+                setResultConversation(null);
+                invalidatePreviewAuthority();
+                addTimeline("repair-attempt-reverted", "ok", turn);
+                setStage("paused");
+                return;
+              }
+              // Six distinct reasons, never collapsed into one generic failure
+              // and never quietly downgraded to a completed run. The entry is
+              // added last so the live status line names the specific reason
+              // rather than the generic auto-undo that preceded it.
+              const milestoneTerminalCode =
+                milestoneDecision?.kind === "terminal"
+                  ? "repair-" + milestoneDecision.outcome
+                  : null;
+              if (milestoneTerminalCode) repairClosesRun = true;
               if (undone) {
                 // A checked Undo is a hard run boundary: detach every
                 // provider/checkpoint authority exactly like the human Undo
@@ -3516,12 +3762,18 @@ export function AgentRunWorkspace({
                 setRememberKeptResult(false);
                 setResultConversation(Object.freeze(failedReview));
                 addTimeline("milestone-assertion-auto-undo", "failed", turn);
+                if (milestoneTerminalCode)
+                  addTimeline(milestoneTerminalCode, "failed", turn);
                 setStage("stopped");
                 return;
               }
               // The auto-undo could not be proven against the exact history
-              // state. Fall through to the immediate review card (with the
-              // amber verdict badge) so a human decides.
+              // state, so nothing was refunded. Fall through to the immediate
+              // review card (with the amber verdict badge) so a human decides
+              // — but say which repair outcome ended the loop, and close the
+              // run rather than pausing for an attempt it already refused.
+              if (milestoneTerminalCode)
+                addTimeline(milestoneTerminalCode, "failed", turn);
             } else if (
               deferredToMilestone &&
               latestCommand &&
@@ -3560,6 +3812,15 @@ export function AgentRunWorkspace({
               setRememberKeptResult(false);
               setResultConversation(null);
               addTimeline("milestone-review-deferred", "ok", turn);
+              // ADR 0026 `accept` with `repaired`: a later attempt satisfied
+              // every expected measurement. Said out loud so a repaired run
+              // never reads exactly like a first-try success.
+              const deferredDecision = decideRepair("proven");
+              if (
+                deferredDecision?.kind === "accept" &&
+                deferredDecision.repaired
+              )
+                addTimeline("repair-repaired", "ok", turn);
               setStage("paused");
               return;
             }
@@ -3585,6 +3846,54 @@ export function AgentRunWorkspace({
                 used: false,
               };
             } else resultEligibilityRef.current = null;
+            // ADR 0026 default posture (Review Every Change). Nothing is
+            // reverted here. An automatic revert would delete the Keep/Undo
+            // decision the operator currently holds, and deleting a human
+            // decision point is new agent authority that needs its own ADR.
+            // So the decision module's `retry` is deliberately REFUSED and
+            // rendered as an offer instead: the operator's click is what
+            // performs the revert, and therefore what makes it *proven*, which
+            // is the only thing a refund may rest on. The proof value below is
+            // the hypothetical "if they undo it, is another attempt warranted?"
+            // — it is a question, not a claim, and it refunds nothing.
+            if (
+              !deferredToMilestone &&
+              outcomeEvaluation?.verdict === "fail" &&
+              repairTargetKey &&
+              resultEligibilityRef.current
+            ) {
+              const offerDecision = decideRepair("proven");
+              if (offerDecision?.kind === "retry") {
+                commitRepairOffer(
+                  Object.freeze({
+                    attemptsUsed: repairAttemptsUsed,
+                    distanceBp: repairDistanceBp,
+                    shortfall: repairShortfall,
+                    targetKey: repairTargetKey,
+                    turn,
+                  }),
+                );
+              } else {
+                commitRepairOffer(null);
+                if (offerDecision?.kind === "terminal")
+                  addTimeline(
+                    "repair-" + offerDecision.outcome,
+                    "failed",
+                    turn,
+                  );
+              }
+            } else if (
+              outcomeEvaluation?.verdict === "pass" &&
+              repairTargetKey
+            ) {
+              commitRepairOffer(null);
+              // `accept` with `repaired` — a later attempt satisfied every
+              // expected measurement. Say so rather than letting a repaired
+              // run read exactly like a first-try success.
+              const acceptDecision = decideRepair("proven");
+              if (acceptDecision?.kind === "accept" && acceptDecision.repaired)
+                addTimeline("repair-repaired", "ok", turn);
+            }
             const resultReview: AgentConversationInputV1 = {
               version: AGENT_CONVERSATION_VERSION,
               goal: runGoal.slice(0, 800),
@@ -3623,7 +3932,11 @@ export function AgentRunWorkspace({
             setResultDiff(resultDiffPresentation);
             setRememberKeptResult(false);
             setResultConversation(Object.freeze(resultReview));
-            setStage("paused");
+            // ADR 0026: a milestone repair loop that reached a terminal
+            // outcome without a proven revert closes rather than pausing. The
+            // human still decides Keep or Undo on the card above; what is gone
+            // is the run's own option to attempt again.
+            setStage(repairClosesRun ? "stopped" : "paused");
           } else if (stopRequestedRef.current) setStage("stopped");
           return;
         }
@@ -3765,6 +4078,10 @@ export function AgentRunWorkspace({
     // IMP15 lane F: run identity cleared — drop the accepted-mutation ledger.
     acceptedMutationLedgerRef.current = EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1;
     setAcceptedMutationLedger(EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1);
+    // ADR 0026: run identity cleared — drop the repair attempt ledger,
+    // the pending offer, and the last shortfall. Refunds are run-scoped,
+    // so they must never survive into a different run.
+    resetRepairState();
     pauseRequestedRef.current = false;
     stopRequestedRef.current = false;
     invalidatePreviewAuthority();
@@ -3817,6 +4134,10 @@ export function AgentRunWorkspace({
       acceptedMutationLedgerRef.current =
         EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1;
       setAcceptedMutationLedger(EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1);
+      // ADR 0026: run identity cleared — drop the repair attempt ledger,
+      // the pending offer, and the last shortfall. Refunds are run-scoped,
+      // so they must never survive into a different run.
+      resetRepairState();
       pauseRequestedRef.current = false;
       stopRequestedRef.current = false;
       invalidatePreviewAuthority();
@@ -4215,6 +4536,10 @@ export function AgentRunWorkspace({
       acceptedMutationLedgerRef.current =
         EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1;
       setAcceptedMutationLedger(EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1);
+      // ADR 0026: run identity cleared — drop the repair attempt ledger,
+      // the pending offer, and the last shortfall. Refunds are run-scoped,
+      // so they must never survive into a different run.
+      resetRepairState();
       pauseRequestedRef.current = false;
       stopRequestedRef.current = false;
       setTurns(0);
@@ -4606,8 +4931,118 @@ export function AgentRunWorkspace({
       addTimeline("result-undone", "ok");
     }
     resultEligibilityRef.current = null;
+    commitRepairOffer(null);
     setResultConversation(null);
-  }, [addTimeline, detachRunAuthority]);
+  }, [addTimeline, commitRepairOffer, detachRunAuthority]);
+
+  /**
+   * ADR 0026 default posture, accepted. This is the click the offer card
+   * promised: it performs the revert, proves it against the exact reviewed
+   * history state (the same fences the human Undo path uses), and only then
+   * refunds. A refund without that proof would rest on nothing.
+   *
+   * Unlike `undoReviewedResult` this does NOT close the run — that is the
+   * whole point. It re-binds the run to the reverted document, drops every
+   * checkpoint artifact describing the state that no longer exists, and clears
+   * consent so the next attempt has to prepare and consent to its own preview.
+   * A retry is not a standing authorization.
+   */
+  const acceptRepairOffer = useCallback(() => {
+    const offer = repairOfferRef.current;
+    const ledger = repairLedgerRef.current;
+    const eligibility = resultEligibilityRef.current;
+    const live = useEditorStore.getState();
+    const latest = live.history.undoStack[live.history.undoStack.length - 1];
+    if (
+      !offer ||
+      !ledger ||
+      !eligibility ||
+      eligibility.used ||
+      live.document !== eligibility.document ||
+      live.document.revision !== eligibility.revision ||
+      agentRunDocumentGeneration(live.document) !== eligibility.generation ||
+      latest !== eligibility.command ||
+      controllerRef.current ||
+      executionOwnerRef.current !== null
+    ) {
+      resultEligibilityRef.current = null;
+      commitRepairOffer(null);
+      setCheckpointStatus(
+        "Revert is unavailable because the exact reviewed history state changed.",
+      );
+      return;
+    }
+    eligibility.used = true;
+    live.undo();
+    const after = useEditorStore.getState();
+    const predecessor = after.document;
+    const proven =
+      predecessor !== null &&
+      predecessor.revision === eligibility.revision - 1 &&
+      after.history.redoStack[after.history.redoStack.length - 1] ===
+        eligibility.command;
+    resultEligibilityRef.current = null;
+    commitRepairOffer(null);
+    setResultConversation(null);
+    setResultVerdict(null);
+    setResultDiff(null);
+    if (!proven) {
+      // The revert could not be proven, so nothing is refunded and no further
+      // attempt is made. The document may not be where the run believes it is.
+      detachRunAuthority({ runDocument: null, resetInteractionFlags: true });
+      setCheckpointStatus(
+        "The edit could not be verified as reverted. Review History before continuing.",
+      );
+      addTimeline("repair-revert-failed", "failed", offer.turn);
+      setStage("stopped");
+      return;
+    }
+    // Journal before refunding: this entry is the evidence the refunded unit
+    // rests on, and a refund never erases a record.
+    journalRef.current = appendJournal(
+      journalRef.current,
+      offer.turn,
+      "repair-revert-" + offer.turn.toString() + "-offer",
+      "execution",
+      "gimpshop.revert_last_agent_change",
+      "ok",
+      "mutation",
+      eligibility.revision,
+      eligibility.revision - 1,
+      "repair-attempt-reverted",
+      null,
+    );
+    ledger.noteRefund();
+    refundOneMutation();
+    ledger.noteDistance(offer.targetKey, offer.distanceBp);
+    commitRepairShortfall(offer.shortfall);
+    runDocumentRef.current = predecessor;
+    mutationCheckpointRef.current = null;
+    checkpointDiffResultsRef.current = Object.freeze([]);
+    pendingCheckpointDiffRef.current = false;
+    checkpointBaselineDocumentRef.current = null;
+    readResultsRef.current = Object.freeze([]);
+    rejectedProposalRef.current = null;
+    setRememberKeptResult(false);
+    invalidatePreviewAuthority();
+    setCheckpointStatus(
+      "Undone, and the edit allowance was returned. Prepare a fresh exact preview and consent to let the run try a different approach.",
+    );
+    addTimeline("repair-attempt-reverted", "ok", offer.turn);
+    setStage("paused");
+  }, [
+    addTimeline,
+    commitRepairOffer,
+    commitRepairShortfall,
+    detachRunAuthority,
+    invalidatePreviewAuthority,
+    refundOneMutation,
+  ]);
+
+  /** Declines the offer. Nothing is undone; the ordinary review card stays. */
+  const declineRepairOffer = useCallback(() => {
+    commitRepairOffer(null);
+  }, [commitRepairOffer]);
 
   /**
    * ADR 0009 steering without teardown. The typed text is classified through
@@ -5234,6 +5669,10 @@ export function AgentRunWorkspace({
           acceptedMutationLedgerRef.current =
             EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1;
           setAcceptedMutationLedger(EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1);
+          // ADR 0026: run identity cleared — drop the repair attempt ledger,
+          // the pending offer, and the last shortfall. Refunds are run-scoped,
+          // so they must never survive into a different run.
+          resetRepairState();
           setTurns(loaded.run.checkpoint.counters.turns);
           mutationsRef.current =
             loaded.run.checkpoint.counters.mutationAuthorityConsumed;
@@ -5258,7 +5697,12 @@ export function AgentRunWorkspace({
         });
     };
     return subscribeInteractiveAgentRunRecovery(resume);
-  }, [focus, invalidatePreviewAuthority, resolvePendingProposalReview]);
+  }, [
+    focus,
+    invalidatePreviewAuthority,
+    resetRepairState,
+    resolvePendingProposalReview,
+  ]);
 
   const authorityProfileLabel =
     authorityProfile === "interactive-s"
@@ -6564,6 +7008,45 @@ export function AgentRunWorkspace({
                 </p>
               ) : null}
             </>
+          ) : null}
+          {/* ADR 0026 default-posture repair offer. Deliberately mounted BELOW
+              the primary action: the goal input and the current next action
+              have to reach the first screen together at 390 × 720, so a new
+              block above the primary action would break that canary. */}
+          {repairOffer && !controllerRef.current ? (
+            <AgentRepairOfferCard
+              attemptsUsed={repairOffer.attemptsUsed}
+              maxAttempts={MAX_AGENT_REPAIR_ATTEMPTS_PER_TARGET}
+              onKeepReviewing={declineRepairOffer}
+              onUndoAndRetry={acceptRepairOffer}
+              shortfall={repairOffer.shortfall}
+            />
+          ) : null}
+          {/* The reverted attempt's signed per-metric shortfall. It stays on
+              this device: the closed provider request schema has no field for
+              it, and it is never folded into free-text steering. */}
+          {!repairOffer && repairShortfall.length > 0 ? (
+            <ul
+              aria-label="Reverted attempt shortfall"
+              className="mt-2 space-y-1"
+              data-testid="agent-run-repair-shortfall"
+            >
+              {repairShortfall.map((entry) => (
+                <li
+                  className="numeric rounded border border-border bg-panel px-2 py-1 text-[10px] leading-4 text-muted"
+                  data-metric={entry.metric}
+                  data-shortfall-bp={entry.shortfallBp}
+                  key={entry.metric}
+                >
+                  {humanizeAgentCode(entry.metric)} · {entry.comparator} ·{" "}
+                  {entry.observedBp ?? 0} bp against {entry.targetBp[0]}–
+                  {entry.targetBp[1]} bp ·{" "}
+                  {entry.shortfallBp >= 0
+                    ? `${entry.shortfallBp} bp short`
+                    : `${-entry.shortfallBp} bp over`}
+                </li>
+              ))}
+            </ul>
           ) : null}
           {showLocalRegionReview ? (
             <section

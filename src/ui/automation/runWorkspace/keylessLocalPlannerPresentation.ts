@@ -1,4 +1,8 @@
 import {
+  AGENT_LOCAL_PLANNER_REFUSAL_COPY,
+  type AgentLocalPlannerRefusalCodeV1,
+} from "@/lib/automation/agent/agentLocalPlanner";
+import {
   AGENT_LOCAL_PLANNER_INTENTS_V1,
   type AgentLocalPlannerIntentIdV1,
 } from "@/lib/automation/agent/agentLocalPlannerLexicon";
@@ -39,3 +43,30 @@ export const KEYLESS_LOCAL_PLANNER_STARTERS_V1 = Object.freeze(
 
 /** Identity, not a duplicated capability count or catalog subset. */
 export const KEYLESS_LOCAL_PLANNER_INTENTS_SOURCE_V1 = AGENT_LOCAL_PLANNER_INTENTS_V1;
+
+/**
+ * The one refusal whose remedy depends on what this build actually has. A
+ * goal outside the closed local lexicon may still be provider work — but only
+ * a build with a reachable companion can offer that, and a keyless build must
+ * never name a source the person cannot select. The closed refusal table
+ * itself stays provider-free; the suggestion is added here, where companion
+ * availability is a known fact.
+ */
+const COMPANION_SUGGESTION_CODE: AgentLocalPlannerRefusalCodeV1 = "goal-unmatched";
+
+/** Appended verbatim, and only when the source it names can be chosen. */
+const COMPANION_SUGGESTION_V1 = " The Gemini source may handle it.";
+
+/**
+ * Refusal copy for display: the closed local string, plus the provider
+ * suggestion only where it is both relevant and true.
+ */
+export function agentLocalPlannerRefusalCopyV1(
+  code: AgentLocalPlannerRefusalCodeV1,
+  options: Readonly<{ companionAvailable: boolean }>,
+): string {
+  const base = AGENT_LOCAL_PLANNER_REFUSAL_COPY[code];
+  return options.companionAvailable && code === COMPANION_SUGGESTION_CODE
+    ? `${base}${COMPANION_SUGGESTION_V1}`
+    : base;
+}

@@ -421,7 +421,9 @@ describe('automation agent kit', () => {
       model: 'gemini-3.6-flash',
       thinking: 'medium',
       maxProviderRequestsPerUiTurn: 2,
-      maxProviderRequestsPerRun: 16,
+      // Derived from the wire turn ceiling the same manifest publishes, so a
+      // budget change moves both together instead of leaving this understated.
+      maxProviderRequestsPerRun: MAX_AGENT_TURNS * 2,
       maxOutputTokensPerRequest: 4096,
     });
     expect(agentRunManifest.providerCapabilitySummary).toBe(agentProviderCapabilitySummaryV1());

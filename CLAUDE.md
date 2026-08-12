@@ -12,16 +12,15 @@ Tailwind + Radix, Zustand, WebGL2). Read the binding docs below before doing any
 - **`docs/ARCHITECTURE.md`** — contributor map of the model, state, rendering, UI, and file IO.
 - **`docs/USER_GUIDE.md`** — current user-facing workflow and shortcut guide.
 
-## Working agreement: Claude plans, Codex implements
-- **Claude** (this session) does planning, research, and review. Use the **`/codex`** command to hand
-  a self-contained spec to **Codex (gpt-5.6-terra)** for the actual implementation.
-- Milestone specs live as committed files in **`.codex/<id>-<slug>.md`** (e.g. `m0-scaffold.md`,
-  `m1-engine.md`); each opens by telling Codex to read `AGENTS.md` + `PLAN.md` first.
-- One milestone (or sub-chunk) per Codex handoff. Keep handoffs **serial** — verify milestone N
-  before handing off N+1. Codex runs in `danger-full-access` and mutates the tree/git, so never run
-  concurrent handoffs against this checkout (use separate git worktrees if you ever need parallelism).
+## Working agreement: Claude plans AND implements (as of 2026-08-11)
+- **Claude does the implementation directly.** Do not hand work to Codex / gpt-5.6-terra, and do not
+  use the `/codex` command. This supersedes the previous "Claude plans, Codex implements" agreement.
+- Milestone specs still live as committed files in **`.codex/<id>-<slug>.md`** (e.g. `m0-scaffold.md`,
+  `imp29-outcome-repair-loop.md`). Keep writing the spec before implementing — the plan-first habit is
+  what the agreement was really buying, and it survives the change of implementer.
+- Still **one milestone at a time, serial**: finish and verify milestone N before starting N+1.
 
-## Verify after each handoff
+## Verify after each milestone
 ```
 npm install      # if deps changed
 npm run build    # tsc -b && vite build — must be zero errors

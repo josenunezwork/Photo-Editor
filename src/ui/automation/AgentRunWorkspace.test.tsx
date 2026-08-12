@@ -1534,7 +1534,12 @@ describe("Agent Run operational authority", () => {
     await waitFor(() => expect(prepare.disabled).toBe(false));
   }, 25000);
 
-  it("auto-undoes a milestone-deferred mutation whose expectation failed and surfaces the review card", async () => {
+  // ADR 0026 changed what happens after this undo: the run used to close, and
+  // now it refunds the proven-reverted attempt and pauses for a fresh
+  // consented preview. The undo itself, and the rule that a failed deferred
+  // edit is never silently batched or kept, are unchanged and still asserted
+  // here; the repair accounting is covered in AgentRunWorkspace.repair.test.tsx.
+  it("auto-undoes a milestone-deferred mutation whose expectation failed", async () => {
     const user = userEvent.setup();
     const original = installDocument();
     installCommittedExecution();
@@ -1565,20 +1570,12 @@ describe("Agent Run operational authority", () => {
     expect(
       (
         await screen.findAllByText(
-          "A deferred edit did not match its stated expectation, so it was reverted and stopped for your review. The run is closed.",
+          /That edit did not match its stated expectation, so it was undone and its edit allowance was returned/,
           undefined,
           { timeout: 6000 },
         )
       ).length,
     ).toBeGreaterThan(0);
-    const badge = screen.getByText(
-      "Did not match expectation — undo recommended",
-    );
-    expect(
-      badge
-        .closest("[data-agent-outcome-verdict]")
-        ?.getAttribute("data-agent-outcome-verdict"),
-    ).toBe("fail");
     // The failed deferred edit was reverted, never silently batched or kept.
     expect(useEditorStore.getState().document?.revision).toBe(
       original.revision + 1,
@@ -1586,9 +1583,6 @@ describe("Agent Run operational authority", () => {
     expect(
       screen.queryByRole("region", { name: "Milestone review" }),
     ).toBeNull();
-    expect(
-      screen.getByRole("region", { name: "Agent Run Conversation" }),
-    ).toBeTruthy();
     expect(localExecution.execute).toHaveBeenCalledTimes(2);
   }, 20000);
 

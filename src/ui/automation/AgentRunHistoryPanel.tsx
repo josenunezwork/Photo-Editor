@@ -22,6 +22,10 @@ import {
   terminalStatusTone,
   type TerminalStatusTone,
 } from "./runWorkspace/runHistoryTone";
+// IMP30 R0-P4 — one copy of the run-duration formatter, shared with the compare
+// dialog. The insights panel's `formatMs` is a different formatter on purpose;
+// see the note in `runDurationFormat.ts`.
+import { formatDurationMs } from "./runWorkspace/runDurationFormat";
 import { AgentRunInsightsDisclosure } from "./AgentRunInsightsDisclosure";
 
 // IMP15 lane B
@@ -121,17 +125,6 @@ function goalPrefix(goalText: string): string | null {
   if (trimmed.length === 0) return null;
   if (trimmed.length <= MAX_GOAL_PREFIX_CHARS) return trimmed;
   return `${trimmed.slice(0, MAX_GOAL_PREFIX_CHARS - 1).trimEnd()}…`;
-}
-
-function formatDurationMs(ms: number): string {
-  if (ms < 1_000) return `${ms} ms`;
-  const totalSeconds = Math.round(ms / 1_000);
-  if (totalSeconds < 60) return `${totalSeconds}s`;
-  const totalMinutes = Math.floor(totalSeconds / 60);
-  if (totalMinutes < 60)
-    return `${totalMinutes}m ${(totalSeconds % 60).toString().padStart(2, "0")}s`;
-  const hours = Math.floor(totalMinutes / 60);
-  return `${hours}h ${(totalMinutes % 60).toString().padStart(2, "0")}m`;
 }
 
 function receiptFileName(entryId: string): string {
