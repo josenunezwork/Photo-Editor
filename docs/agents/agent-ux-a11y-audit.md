@@ -1,0 +1,449 @@
+# Agent surface — accessibility audit
+
+**Scope.** The ~60 components under `src/ui/automation`, including `runWorkspace/`, measured at
+commit `04a3716` (the IMP30 foundation baseline). Excluded, because IMP30 lane G owns and has
+already fixed them: `runWorkspace/useAgentRunKeyboard.ts`, `runWorkspace/focusHandoff.ts`,
+`runWorkspace/AgentRunShortcutsDialog.tsx`.
+
+**How to read this.** Five lanes are restructuring these components in parallel, so a line number
+is a pointer, not an address — by the time you act on a finding the code may have moved. Every
+finding therefore leads with the *durable* problem (what is wrong about the design) and cites
+file:line only as evidence. Fix the problem, not the line.
+
+Severity:
+
+- **P1** — a person cannot perceive or operate a high-stakes decision point. Fix before IMP30 ships.
+- **P2** — a specific WCAG 2.2 AA failure on state-bearing content.
+- **P3** — robustness and consistency; degrades under change rather than failing today.
+
+Contrast figures below are computed against the dark theme in `src/theme/tokens.css`, with alpha
+tints composited over the surface they actually sit on (a `bg-danger/10` card is measured as the
+blended colour, not as `--bg-panel`). AA thresholds: 4.5:1 for text under 18.66px — which is every
+size on this surface — and 3:1 for non-text indicators (WCAG 1.4.11).
+
+---
+
+## 0. Systemic findings — no leaf-component edit can fix these
+
+These three are the root cause of most of what follows. They are token- and contract-level, they
+affect every lane simultaneously, and each of them costs one edit to fix versus ~150 edits to work
+around.
+
+### S1 (P1) — The foundation contract's own state palette fails AA on the dark theme
+
+`.codex/imp30-agent-ux-foundation.md` maps agent state to treatment, and two of the six rows
+prescribe a colour combination that does not clear 4.5:1:
+
+| Contract row | Prescribed treatment | Measured |
+|---|---|---|
+| Waiting on the operator | "accent border, accent text" | `--accent` #3b82f6 on `bg-accent/10` over panel = **3.64:1** — fail. On plain `--bg-panel` = 4.09:1 — fail. On `--bg-panel-raised` = 3.67:1 — fail. |
+| Failed / refused | "destructive text, destructive left border" | `--danger` #ef4444 on `bg-danger/10` over panel = **3.63:1** — fail. On plain panel = 4.00:1 — fail. On `bg-hover` = 3.28:1 — fail. |
+
+Worse, the borders that are supposed to carry those two states as *non-text* indicators are far
+below the 3:1 required by 1.4.11 once their alpha is composited: `border-accent/40` over the
+`bg-accent/10` fill = **1.54:1**; `border-danger/60` over panel = **2.22:1**. Both patterns are
+already in wide use — 34 occurrences of the `border-danger/60 bg-danger/10` card, 32 of
+`border-accent`.
+
+The light theme already documents the fix for exactly this problem: `src/theme/tokens.css:36-44`
+explains that `#ef4444` measures 3.39:1 on the light palette and overrides `--danger` to `#b91c1c`
+there. The dark theme never got the same treatment in the other direction.
+
+**Fix.** Add dark-theme text-safe variants — `--danger-text` and `--accent-text` at roughly
+`#ff8a8a` and `--accent-hover` (#7aa8ff, already 6.36:1 on panel) — and use them wherever the
+token is *text* rather than fill. Raise the state borders to a solid token, not an alpha of a fill
+colour. Then correct the contract table, because right now every lane is being told to build to a
+failing spec.
+
+### S2 (P1) — There is no `success` or `warn` token, so ~150 state strings are hard-coded and invert on the light theme
+
+`tailwind.config.js:6-23` exposes exactly one semantic state colour: `danger`. Every "succeeded",
+"needs review", "stopped", "unverified", and "consent required" string in the agent surface
+therefore reaches for a raw Tailwind palette class, and raw palette classes do not respond to
+`:root[data-theme='light']`.
+
+Measured: `text-yellow-100` (#fef9c3) is 14.02:1 on the dark panel and **1.03:1 on the light
+panel** — literally invisible. `text-emerald-200` on the light panel is 1.16:1. The affected copy
+is not decorative; it is the state itself.
+
+Representative sites (there are ~150; these are the ones that carry a decision):
+
+- `src/ui/automation/runWorkspace/OutcomeVerdictBadge.tsx:44,46` — `text-emerald-200` "expectation
+  matched" / `text-yellow-100` "did not match — undo recommended".
+- `src/ui/automation/runWorkspace/StepExplanationCard.tsx:30,31` — non-destructive vs.
+  "consequential, always reviewed".
+- `src/ui/automation/runWorkspace/RunReceiptTail.tsx:140` — receipt rejected.
+- `src/ui/automation/runWorkspace/runHistoryTone.ts:17,37` — run stopped.
+- `src/ui/automation/runWorkspace/GoalComposer.tsx:83,84,193` — needs-human-step, outside-agent-run,
+  at character cap.
+- `src/ui/automation/AutomationJobsDialog.tsx:406,408,410` — job succeeded / failed / queued.
+- `src/ui/automation/AgentRunWorkspace.tsx:6180,6183,6205,6750` — companion ready / offline,
+  Gemini not connected.
+
+Class-frequency across the scope: `bg-yellow-400/10` ×46, `text-yellow-100` ×29,
+`border-yellow-400/35` ×26, plus green/emerald/red-100 variants.
+
+**Fix.** Add `--warn` / `--success` to `src/theme/tokens.css` with light-theme overrides, exactly as
+`--danger` has, expose them in `tailwind.config.js`, and mechanically replace the palette classes.
+This is a prerequisite for S1's fix and for most of §2 below.
+
+### S3 (P2) — `text-bg-input` is not a real class; three accent buttons render at 3.12:1
+
+`src/ui/automation/FullProjectRequestWorkspace.tsx:2396, 3321, 4258` set
+`bg-accent … font-medium text-bg-input`. The Tailwind colour key is `input`, not `bg-input`
+(`tailwind.config.js:12`), so `text-bg-input` generates nothing and the label falls back to
+inherited `--text-primary` #ececf0 on `--accent` #3b82f6 = **3.12:1**. All three are primary
+actions. (`text-white` on `bg-accent`, used at 22 other sites, is only marginally better at
+**3.68:1** — see F11.)
+
+---
+
+## 1. P1 — decision points a person cannot perceive or reach
+
+### F1 — A batch job announces every completed target, on every job card, forever
+
+`src/ui/automation/AutomationJobsDialog.tsx:934-941` is an `aria-live="polite" aria-atomic="true"`
+region whose content is `automationJobLiveStatus`
+(`src/ui/automation/automationJobsViewModel.ts:577-611`), which renders
+`"Running. 412 of 1,000 targets completed. Active target 413."` — a string that changes on **every
+completed target**. The region is inside the per-job card, mapped over the job list at
+`AutomationJobsDialog.tsx:2027` and `:2254`, so a 1,000-target batch queues up to 1,000
+announcements and several running jobs open several simultaneous polite channels. A screen-reader
+user cannot hear anything else on the page, including a refusal or a consent prompt.
+
+`src/ui/automation/AutomationCurrentRun.tsx:205-212` has the same region with the same string.
+
+The module comment at `automationJobsViewModel.ts:573-576` says the churn is deliberate. It should
+not be: the durable rule for a long asynchronous process is *announce milestones, not ticks*.
+
+**Fix.** Announce on transitions only — status changes, first target, completion, failure — plus a
+throttled progress statement at coarse intervals (every 10%, or no more often than every 20s).
+`runWorkspace/AgentRunBudgetHud.tsx:43-50, 180-184` already does exactly this with its
+`ANNOUNCED_PRESSURE` gate; copy that shape. Keep the per-target number visible, just not live.
+
+### F2 — Plan consent, milestone review, and the repair offer arrive silently
+
+The one narration channel for a run, `runWorkspace/RunNarrationLiveRegion.tsx:58-66`, is driven by
+a closed 14-event vocabulary (`src/lib/automation/agent/agentRunNarration.ts:42-56`) and is mounted
+at `AgentRunWorkspace.tsx:7271-7275` with `proposalPending`, `stage`, and `verdict`. A *proposal* is
+announced. These are not:
+
+- `runWorkspace/PlanReviewCard.tsx:43-55` — "Review This Plan", approve/decline plus a
+  preview-sharing consent checkbox. `<section aria-label>` only, no live region. The plan card is
+  a consent gate; its arrival is the single most important moment in a run to announce.
+- `runWorkspace/DeferredMilestoneReview.tsx:26-27` — deferred results awaiting keep/undo.
+- `runWorkspace/AgentRepairOfferCard.tsx:33-34` — the post-failure repair offer, including the
+  measured shortfall. `aria-labelledby` only.
+- `runWorkspace/RunContinuationCard.tsx:65-70` — terminal "budget reached / needs more input". The
+  stage transition is announced; the *reason* is not.
+
+All four do hand focus to a `tabIndex={-1}` heading, which announces the heading when the handoff
+lands — but lane G's focus work now (correctly) declines to move focus while the operator is
+typing, which is precisely when these surfaces appear. Focus is not a substitute for a live region.
+
+**Fix.** Extend the narration vocabulary in `agentRunNarration.ts` with `plan-review-ready`,
+`milestone-review-ready`, `repair-offer-ready`, and a terminal-reason event, and pass the
+corresponding props at the mount site. One channel, discrete events — do not add a second
+`aria-live` node per card.
+
+### F3 — The one narration channel is missing its budget input while a second channel competes
+
+`RunNarrationLiveRegion` accepts `budgetPressure` (`:26,32,45,56`) and
+`agentRunNarration.ts:74-75` defines `budget-elevated` / `budget-critical` copy — but
+`AgentRunWorkspace.tsx:7271-7275` never passes the prop, so that copy is dead on this surface.
+Meanwhile `runWorkspace/AgentRunBudgetHud.tsx:180-184` runs its own polite region for the same
+information. Two channels, one of them dead, and the live one is not the one the design says owns
+narration.
+
+**Fix.** Pass `budgetPressure` at the mount site and drop the HUD's private region, or delete the
+narration events. Either is fine; having both is not.
+
+### F4 — The replay filmstrip is a 12px-wide target and encodes "this step changed the image" in yellow alone
+
+`src/ui/automation/AgentRunReplayDialog.tsx:305-330`. Each frame button is `h-6 w-3` — **24×12 px**,
+laid out `gap-0.5`, so adjacent targets are 2px apart. That fails WCAG 2.2 SC 2.5.8 (24×24 minimum)
+outright, not merely the project's 44px house rule.
+
+The same button carries the mutation marker as `bg-yellow-400/40` versus `bg-input`
+(`:316-318`), while its `aria-label` (`:312`) is `Step N of M: {headline}` and never mentions
+mutation. The machine-readable `data-replay-mark="mutation"` is invisible to assistive tech, and
+the dialog has no legend. "Which step actually changed my image" is exactly what a person opens the
+replay to find out, and it is available only to someone who can distinguish a 12px yellow swatch.
+
+**Fix.** Widen to at least 24×24 with spacing, append the marker to the `aria-label` ("…, changed
+the image"), and give the mark a second visual channel — a border style or a glyph, not another
+hue. A legend under the strip costs one row.
+
+### F5 — Consent revocation is a 36px target
+
+`src/ui/automation/AgentRunWorkspace.tsx:6458-6465` — the "Stop sharing previews" button is
+`min-h-9` (36px) inside a `min-h-11` chip. Revoking consent should be the easiest control on the
+panel to hit, and it is one of the few that misses the house rule. Same class of problem, with
+authority attached, at `src/ui/automation/AdaptiveBatchWorkspace.tsx:88, 90, 92` — `h-10` (40px)
+on "Inspect Test Photo Locally", "Run Disposable Test", and "Approve & Queue" — plus `:86, :87` and
+`src/ui/automation/ProjectAutomationWorkspace.tsx:897`, and
+`src/ui/automation/AutomationJobsDialog.tsx:513` (a `py-1` summary in an 11px context, ≈23px, where
+its three sibling summaries at `:567, :587, :602` correctly use `flex min-h-11`).
+
+`src/ui/automation/AdaptiveBatchWorkspace.tsx:87` also puts `min-h-6` checkbox rows inside a
+`max-h-40 overflow-y-auto` scroller — small targets in a moving list.
+
+---
+
+## 2. P2 — WCAG 2.2 AA failures on state-bearing content
+
+### F6 — `text-muted` drops below 4.5:1 as soon as the surface is raised or hovered
+
+`--text-muted` #90909b measures 4.77:1 on `--bg-panel` — a 6% margin — and **4.27:1 on
+`--bg-panel-raised`** and **3.91:1 on `--bg-hover`**. Since the foundation puts cards on raised
+panels, every existing `text-muted` on a card is now failing. Meaningful copy affected:
+
+- `runWorkspace/GoalComposer.tsx:156` — "this is a new run with a fresh budget… you will consent
+  again", `text-[10px] text-muted` on the `bg-panel-raised` continuation card (`:152`).
+- `runWorkspace/GoalComposer.tsx:386` — tone heading + timestamp inside a `hover:bg-hover` button
+  (`:377`) → 3.91:1 on hover.
+- `src/ui/automation/AutomationCurrentRun.tsx:220, 226, 232, 238` — the Selected / Completed /
+  Skipped / Exports `<dt>` labels, on `bg-panel-raised` in the terminal and default branches
+  (`:85-91`).
+- `runWorkspace/ProposalPreviewControls.tsx:61, 81`; `runWorkspace/PlanReviewCard.tsx:162`;
+  `src/ui/automation/AgentRunCompareDialog.tsx:190, 226, 241, 278, 285, 343, 350, 367, 408`;
+  `src/ui/automation/AgentConversationThread.tsx:68, 69, 79`.
+
+**Fix.** Either lift `--text-muted` to clear 4.5:1 on `--bg-panel-raised` (≈ #9a9aa5) or forbid
+`text-muted` on raised and hover surfaces. The token change is one line and fixes ~294 call sites.
+
+### F7 — `opacity-80/85` stacked on 10px text
+
+Each multiplies an already-marginal ratio (`text-secondary` at 0.8 opacity ≈ 4.52:1 on panel — at
+the threshold, below it on any raised surface), and all four instances carry meaning:
+
+- `runWorkspace/OutcomeVerdictBadge.tsx:55` — "This check is advisory. It never keeps or reverts an
+  edit by itself." The one sentence that tells you the verdict is not authoritative.
+- `runWorkspace/StepExplanationCard.tsx:64, 69` — the `<dt>` term and the decisive-fact detail.
+- `runWorkspace/PlanReviewCard.tsx:76` — `{step.targetLabel} · {step.effectLabel}`, the only place
+  a plan step's *effect* is stated before you consent to it.
+
+**Fix.** Drop the opacity and pick the token that actually encodes the hierarchy. Opacity on text is
+never the right dimmer; it is a contrast reduction with no name.
+
+### F8 — Errors are visible but not associated with the control that caused them
+
+Named-but-under-described controls. (Labelling itself is in excellent shape — see §5 — this is the
+one gap.)
+
+- `runWorkspace/GoalComposer.tsx:166-174` — the primary goal textarea. `describedById` exists as a
+  prop (`:62, :119, :167`) but `AgentRunWorkspace.tsx:6407-6411` only supplies it in the
+  spatial-goal case; otherwise it is `undefined`. So the preflight verdict (`:205`), the at-cap
+  warning (`:193`), and the character counter (`:186`) are all rendered next to the field and none
+  of them is announced as its description. No `aria-invalid` either. This is the highest-traffic
+  input on the surface, and `ProjectMissionWorkspace.tsx:972-973` and
+  `ProjectTargetCriteriaPlanner.tsx:211` show the codebase already knows the pattern.
+- `src/ui/automation/AgentOperationPolicyEditor.tsx:367-368` — textarea with two `role="alert"`
+  validation messages at `:252, :262` that no `aria-describedby` points at, and no `aria-invalid`.
+- `src/ui/automation/AgentConversationThread.tsx:80` — feedback textarea with a hard `maxLength` and
+  no description of the limit: silent truncation for a non-sighted user.
+- `src/ui/automation/OutcomeMemoryDisclosure.tsx:32, 33, 34` — three selects that should share the
+  `aria-describedby="outcome-memory-disclosure"` their sibling consent checkbox uses at `:38`.
+
+### F9 — An `aria-describedby` wired to the opposite condition
+
+`src/ui/automation/AdaptiveBatchWorkspace.tsx:87`:
+
+```
+aria-describedby={!targetIds.includes(document.id) ? undefined : 'adaptive-target-required'}
+```
+
+The help text is "Keep at least one target selected." It is announced on **checked** rows, where the
+constraint does not yet apply, and suppressed on unchecked ones. Judging by the `disabled` guard on
+the same element, the intent was to describe only the last remaining checked target, so the
+condition is over-broad rather than merely inverted. No `aria-invalid` anywhere in the file.
+
+### F10 — `aria-atomic` without `aria-live`, which does nothing
+
+`src/ui/automation/ProjectMissionWorkspace.tsx:645` and
+`src/ui/automation/ReviewedProcedureWorkspace.tsx:1564-1565` set `role="status"` +
+`aria-atomic="true"` with no `aria-live`. `role="status"` implies `aria-live="polite"` in most
+implementations, but `aria-atomic` on a node that mounts with its content announces nothing either
+way. Either make it a real live region that mutates in place, or drop the attribute so it stops
+reading as one.
+
+### F11 — `text-white` on `bg-accent` is 3.68:1, on 22 primary actions
+
+`AgentCandidateContactSheet.tsx:90, 151`; `ProjectAutomationWorkspace.tsx:1192, 1224`;
+`ProjectTargetCriteriaPlanner.tsx:216, 218`; `AiTreatmentWorkspace.tsx:2847`;
+`AgentOutputWorkspace.tsx:283-286`; `FullProjectRequestWorkspace.tsx:4075`;
+`AdaptiveBatchWorkspace.tsx:88, 90, 92`; `AgentConversationThread.tsx:76`;
+`ProjectMissionWorkspace.tsx:1104`; `runWorkspace/AgentRepairOfferCard.tsx:80`;
+`runWorkspace/DeferredMilestoneReview.tsx:87`; `runWorkspace/AgentExportRequestCard.tsx:17`;
+`runWorkspace/PlanReviewCard.tsx:104`; `runWorkspace/RunContinuationCard.tsx:69`.
+
+**Fix.** Darken `--accent` for use as a *fill* behind white text (#2563eb gives 4.6:1), or keep the
+fill and use a near-black label. This is one decision applied to one class string.
+
+---
+
+## 3. P2 — states carried by colour alone
+
+The contract requires a text label per state. These are the places that do not have one.
+
+### F12 — Which capability decided the verdict is `text-primary` versus `text-muted`
+
+`runWorkspace/GoalComposer.tsx:222-224`. The deciding capability chip is otherwise identical to its
+siblings — same `{match.label} · {availability}` text, no `aria-current`, no marker. The distinction
+is a text-colour step that is also the *only* thing telling you why the preflight said what it said.
+
+### F13 — Selected treatment mode is an accent border with the radio hidden
+
+`src/ui/automation/AiTreatmentWorkspace.tsx:2864-2865, 2890-2891` render the selected card as
+`border-accent bg-accent/10` versus `border-border bg-input`, and `:2871, :2897` make the real
+`<input type="radio">` `sr-only`. Screen readers still get the selected state from the radio; a
+sighted user with a colour deficiency gets a 1px hue change and nothing else. Composited, that
+border is 1.54:1 against its own fill.
+
+### F14 — "Left is better" and "right is better" share one class string
+
+`src/ui/automation/AgentRunCompareDialog.tsx:69-70` — two opposite verdicts, identical
+`border-accent bg-accent-muted text-primary`. Already documented as known at `:62-66`, and rescued
+by `AGENT_RUN_COMPARISON_VERDICT_COPY` at `:147`, so this is colour *ambiguity* rather than
+colour-only. Worth closing while the file is open.
+
+### F15 — Advisory / consent-required washes with no word for the wash
+
+`runWorkspace/AgentRepairOfferCard.tsx:35`, `AgentOperationPolicyEditor.tsx:383`,
+`runWorkspace/AgentExportRequestCard.tsx:17`, `AgentCandidateContactSheet.tsx:78`,
+`AgentConversationThread.tsx:70, 74`, `AgentTrustDial.tsx:628`, and eight sites in
+`AiTreatmentWorkspace.tsx` use `border-yellow-400/35 bg-yellow-400/10` to mean "needs your
+attention". The body copy carries the meaning, so nothing is lost outright — but the at-a-glance
+triage cue is hue-only, and it disappears entirely on the light theme (S2). The equivalent success
+wash is `ProjectAutomationWorkspace.tsx:111` (`border-green-400/25 bg-green-400/10`), whose only
+reinforcement is an `aria-hidden` green check at `:792` — the same hue twice, not a second channel.
+
+**Fix.** Once S2 lands, give each wash a leading label chip ("Needs review", "Queued") and an icon
+with a real accessible name.
+
+---
+
+## 4. P3 — robustness
+
+### F16 — Focus handoff keyed to the text of an `aria-label`
+
+`src/ui/automation/LocalRegionSuggestionPanel.tsx:243`:
+
+```
+document.querySelector<HTMLInputElement>(`input[aria-label="${pendingAcceptedRegionId} X"]`)?.focus();
+```
+
+Any copy change to that label silently breaks focus handoff, with no type error and no test to catch
+it. `src/ui/automation/ProjectAutomationWorkspace.tsx:438` has the same shape more loosely:
+`surface?.querySelector('[tabindex="-1"]')?.focus()` takes whichever `tabIndex={-1}` node happens to
+be first after a re-render.
+
+**Fix.** Use the named registry in `runWorkspace/focusHandoff.ts` — `focus.bind(name)` plus
+`focus.now(name)` — which is exactly the problem it exists to solve, is unit-testable, and now also
+declines to interrupt typing.
+
+### F17 — Ten focus-moving effects in one component with overlapping dependencies
+
+`src/ui/automation/FullProjectRequestWorkspace.tsx:651-740` is a run of separate `useEffect` calls
+that each move focus, with overlapping dependency sets; the same shape appears at
+`ReviewedProcedureWorkspace.tsx` (21 `.focus()` sites) and `AiTreatmentWorkspace.tsx` (16). When two
+fire in the same commit, the last writer wins and which one that is depends on declaration order.
+There are ~95 `.focus()` call sites in scope. I did not trace the dependency arrays far enough to
+assert a specific collision; the density itself is the finding.
+
+**Fix.** One focus-arbitration point per surface, resolving a priority order, rather than N
+independent effects. `focusHandoff`'s ordered candidate list (`{ target: ["a", "b"] }`) expresses
+that directly.
+
+### F18 — `tabIndex` removed under the user's cursor
+
+`src/ui/automation/FullProjectRequestWorkspace.tsx:3048` and `:3293` set
+`tabIndex={revisionOpen ? -1 : undefined}`. If focus is inside that element when `revisionOpen`
+flips, the element leaves the tab order with focus still on it and the next Tab starts from the
+document. `ProcedureRoleBindingsV2.tsx:306` does the same thing but pairs it with an explicit
+`statusRef.current?.focus()` at `:208`, which is the correct shape.
+
+### F19 — An unguarded 1 Hz re-render for the life of a run
+
+`runWorkspace/ElapsedMeter.tsx:22-28` re-renders `Elapsed m:ss` every second, unconditionally. It is
+outside any live region — verified — so it does not flood assistive tech, and the global
+reduced-motion rule cannot reach a JS timer. Low harm, but it is the one piece of continuous motion
+on the surface that nothing suppresses. `AiTreatmentWorkspace.tsx:695` has an unguarded
+`window.setInterval` too.
+
+### F20 — `Cmd/Ctrl+Enter` means two different things and the cheat sheet documents only one
+
+`runWorkspace/GoalComposer.tsx:175-182` binds `Cmd/Ctrl+Enter` inside the goal textarea to "submit
+the goal / start the run". The Agent Run keymap binds the same chord, outside any text field, to
+"approve the proposal under review"
+(`src/lib/automation/agent/agentRunKeymap.ts:128-136`). The two never fire at once — the resolver
+refuses text-entry targets — so this is not a collision, and "commit the primary action" is a
+defensible shared meaning. But the shortcuts sheet says shortcuts are live "never while you are
+typing in a field", which is now not the whole truth.
+
+**Fix (lane G will take this if the goal chord is confirmed as intended).** Add the goal-field
+submit as a `text-entry`-scoped row in `AGENT_RUN_KEY_BINDINGS_V1` so the sheet documents it, or
+adjust the sheet's boundary sentence. Do not remove the binding — it is a genuinely useful gesture.
+
+---
+
+## 5. What is already right — do not "fix" these
+
+Recorded so that no lane spends effort here, and so that a lane looking for a pattern to copy knows
+where to look.
+
+- **Form labelling is complete.** Every `<input>`, `<textarea>`, and `<select>` in scope resolves an
+  accessible name through `aria-label`, `<label htmlFor>`, implicit wrapping, or `aria-labelledby`.
+  There is not one unlabelled control. `ProjectMissionWorkspace.tsx:356-495` and
+  `AgentTrustDial.tsx:380-457` are the reference implementations, the latter with `<legend
+  className="sr-only">` and per-radio `aria-describedby`.
+- **Focus order follows visual order.** No positive `tabIndex` anywhere in scope, no `autoFocus`, no
+  `order-*` / `flex-row-reverse` / `flex-col-reverse`, and no `onClick` on a non-interactive
+  element. All four `tabIndex={0}` sites are legitimate roving-tabindex widgets
+  (`AgentDiffViewer.tsx:247`, `AgentRunReplayDialog.tsx:326`, `AgentRunCompareDialog.tsx:219`,
+  `AgentRunWorkspace.tsx:6247,6267`), each with a real `onKeyDown` contract.
+- **Reduced motion is handled at the root and then again where it matters.**
+  `src/index.css:58-66` collapses every CSS animation and transition with `!important` and forces
+  `animation-iteration-count: 1`, so every `animate-spin` in scope is neutralised without a
+  `motion-reduce:` variant. On top of that, `AgentRunReplayDialog.tsx:33, 116-134, 149-158, 356-373`
+  withholds auto-advance entirely under reduced motion, does not render the Play button, and
+  explains the state in copy — the strongest handling in the repo — and
+  `runWorkspace/AgentRunBudgetHud.tsx:62-75, 118, 161` guards its own width transition.
+- **`AgentSaysLiveStream.tsx:21-31` is deliberately not a live region.** It re-renders on ~64 deltas
+  per turn; making it live would be a textbook flood. The trade-off is correct. The only gap is that
+  a screen-reader user has no on-demand way to read the streamed text — a "read the latest agent
+  message" button would close it without touching the stream.
+- **`RunNarrationLiveRegion.tsx` is the right architecture**: one polite channel, a closed 14-event
+  vocabulary, and `:53` suppressing repeats. F2 and F3 are about feeding it, not replacing it.
+- **`AgentRunBudgetHud.tsx:130-133, 179-184`** states budget pressure in words, exposes
+  `role="progressbar"` with `aria-valuetext`, and throttles announcements to `critical`/`exhausted`.
+  This is the model for F1.
+- **The focus-ring system is sound.** `src/index.css:120-180` uses `--accent-hover` (6.36:1 on
+  panel), has a danger variant that stays legible on a red fill, and — unusually — handles
+  `@media (forced-colors: active)` with `CanvasText`.
+- **`min-h-11` is a real convention**, not an aspiration: 372 lines across 44 components, including
+  `<label>` wrappers around small checkboxes so the input's own box is never the target. F5 lists
+  the outliers, and they are outliers.
+- Other correctly-labelled states, checked and cleared: `BatchTreatmentJourney.tsx:84-99`
+  (sr-only progress + `aria-current`), `AgentRunWorkspace.tsx:6172-6210` (companion dot is
+  `aria-hidden` behind visible "Ready"/"Offline" text), `OutcomeVerdictBadge.tsx:44-46`,
+  `AgentCapabilityBrowser.tsx:186-212`, `AutomationCurrentRun.tsx:77-92`,
+  `runHistoryTone.ts` paired with `TONE_HEADINGS`.
+
+---
+
+## 6. Corrections to `.codex/imp30-agent-ux-foundation.md`
+
+1. **The state-colour table prescribes two failing combinations** (S1). "Accent border, accent text"
+   and "destructive text, destructive left border" do not clear AA on this palette, and the alpha
+   borders do not clear 1.4.11 either. The table needs text-safe tokens before lanes build to it.
+2. **The token list is incomplete for the states the table names.** There is no `--primary` /
+   `--secondary` *colour* token in the sense the document implies (`primary`/`secondary` are text
+   tokens), and there is no success or warning token at all, which is why "Succeeded → success text
+   only" currently has no legal way to be implemented (S2).
+3. **"Interactive targets are at least 44px" is stated as already true** ("the codebase already uses
+   `min-h-11`"). It is true 372 times and false at the eight sites in F5, two of which are
+   authority-bearing.
+4. **The document's own count** — "48,240 lines across ~60 components" — is right about the shape of
+   the problem; worth noting that `AgentRunWorkspace.tsx` alone is 7,278 lines and holds ~95 of the
+   surface's focus calls, which is what makes F17 hard to fix inside a lane.

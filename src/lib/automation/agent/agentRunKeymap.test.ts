@@ -6,8 +6,12 @@ import { SHORTCUTS, TOOL_SHORTCUTS, shortcutPlatform } from '@/lib/keymap';
 import {
   AGENT_RUN_KEYMAP_VERSION,
   AGENT_RUN_KEY_BINDINGS_V1,
+  AGENT_RUN_KEY_PHASE_ORDER_V1,
   agentRunKeyLabel,
+  agentRunKeyPhaseV1,
+  agentRunKeySpokenLabel,
   agentRunKeyTargetKind,
+  agentRunShortcutGroupsV1,
   agentRunShortcutRowsV1,
   resolveAgentRunKeyAction,
   type AgentRunKeyActionV1,
@@ -164,6 +168,126 @@ describe('agentRunShortcutRowsV1', () => {
   it('is deterministic for a given platform and platform-sensitive across them', () => {
     expect(agentRunShortcutRowsV1('mac')).toEqual(agentRunShortcutRowsV1('mac'));
     expect(agentRunShortcutRowsV1('mac')).not.toEqual(agentRunShortcutRowsV1('other'));
+  });
+});
+
+describe('agentRunKeySpokenLabel', () => {
+  it('says every modifier by name on each platform', () => {
+    const approve = AGENT_RUN_KEY_BINDINGS_V1.find(
+      (binding) => binding.action === 'approve-proposal',
+    );
+    const revise = AGENT_RUN_KEY_BINDINGS_V1.find(
+      (binding) => binding.action === 'request-revision',
+    );
+    if (!approve || !revise) throw new Error('binding table changed');
+    expect(agentRunKeySpokenLabel(approve, 'mac')).toBe('Command Return');
+    expect(agentRunKeySpokenLabel(approve, 'other')).toBe('Control Return');
+    expect(agentRunKeySpokenLabel(revise, 'mac')).toBe('Option R');
+    expect(agentRunKeySpokenLabel(revise, 'other')).toBe('Alt R');
+  });
+
+  it('never leaves a glyph in the spoken form', () => {
+    for (const platform of ['mac', 'other'] as const) {
+      for (const binding of AGENT_RUN_KEY_BINDINGS_V1) {
+        expect(agentRunKeySpokenLabel(binding, platform)).toMatch(/^[A-Za-z ]+$/);
+      }
+    }
+  });
+});
+
+describe('agentRunShortcutGroupsV1', () => {
+  const IDLE = Object.freeze({
+    canPreparePreview: false,
+    canStopRun: false,
+    dismissableSheetOpen: false,
+    feedbackAvailable: false,
+    proposalPending: false,
+    stage: 'idle' as AgentRunKeyStageV1,
+  });
+
+  it('gives every binding exactly one phase, in run order', () => {
+    const groups = agentRunShortcutGroupsV1('other');
+    expect(groups.map((group) => group.phase)).toEqual([
+      'prepare',
+      'in-flight',
+      'decision',
+      'sheet',
+      'anywhere',
+    ]);
+    expect(groups.map((group) => group.phase)).toEqual([
+      ...AGENT_RUN_KEY_PHASE_ORDER_V1,
+    ]);
+    const actions = groups.flatMap((group) => group.rows.map((row) => row.action));
+    expect([...actions].sort()).toEqual(
+      AGENT_RUN_KEY_BINDINGS_V1.map((binding) => binding.action).sort(),
+    );
+    for (const binding of AGENT_RUN_KEY_BINDINGS_V1) {
+      expect(AGENT_RUN_KEY_PHASE_ORDER_V1).toContain(agentRunKeyPhaseV1(binding.gate));
+    }
+  });
+
+  it('claims nothing about availability without a run snapshot', () => {
+    for (const group of agentRunShortcutGroupsV1('mac')) {
+      for (const row of group.rows) expect(row.available).toBeNull();
+    }
+  });
+
+  it('marks availability from the same gates the resolver enforces', () => {
+    const idle = agentRunShortcutGroupsV1('other', IDLE).flatMap((group) => group.rows);
+    expect(idle.filter((row) => row.available).map((row) => row.action)).toEqual([
+      'open-shortcuts',
+    ]);
+    const paused = agentRunShortcutGroupsV1('other', {
+      ...IDLE,
+      feedbackAvailable: true,
+      proposalPending: true,
+      stage: 'paused',
+    }).flatMap((group) => group.rows);
+    expect(paused.filter((row) => row.available).map((row) => row.action)).toEqual([
+      'approve-proposal',
+      'request-revision',
+      'open-feedback',
+      'open-shortcuts',
+    ]);
+    for (const row of paused) {
+      expect(row.available).toBe(
+        resolveAgentRunKeyAction(
+          chord(row.action, 'other'),
+          context({
+            canPreparePreview: false,
+            canStopRun: false,
+            dismissableSheetOpen: false,
+            feedbackAvailable: true,
+            proposalPending: true,
+            stage: 'paused',
+          }),
+          'other',
+        ) === row.action,
+      );
+    }
+  });
+
+  it('refuses to advertise a shortcut its stage blocks', () => {
+    // The surface flag says a preview may be prepared, but a run is mid-flight.
+    const rows = agentRunShortcutGroupsV1('other', {
+      ...IDLE,
+      canPreparePreview: true,
+      stage: 'executing',
+    }).flatMap((group) => group.rows);
+    expect(rows.find((row) => row.action === 'prepare-preview')?.available).toBe(false);
+  });
+
+  it('is deterministic and frozen', () => {
+    expect(agentRunShortcutGroupsV1('mac', IDLE)).toEqual(
+      agentRunShortcutGroupsV1('mac', IDLE),
+    );
+    const groups = agentRunShortcutGroupsV1('mac', IDLE);
+    expect(Object.isFrozen(groups)).toBe(true);
+    for (const group of groups) {
+      expect(Object.isFrozen(group)).toBe(true);
+      expect(Object.isFrozen(group.rows)).toBe(true);
+      for (const row of group.rows) expect(Object.isFrozen(row)).toBe(true);
+    }
   });
 });
 
