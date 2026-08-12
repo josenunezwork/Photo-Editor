@@ -91,6 +91,13 @@ const MAX_RECENT_GOAL_CHARS = 80;
  * `preflight.label` (already rendered) and the icon below, so the same state is
  * legible without distinguishing accent from danger. Non-neutral verdicts also
  * take a left border, which survives a colour-blind or forced-colours render.
+ *
+ * State colour is spent on borders, icons, and fills — never on the sentence
+ * a person has to read. `accent` and `danger` clear the 3:1 a border or an
+ * icon is judged at, but not the 4.5:1 body text is (on `panel` / `raised` /
+ * `hover` they measure 4.09/3.67/3.35 and 4.00/3.59/3.28), so every verdict
+ * here keeps its prose on a text token. The yellow rows are the exception only
+ * because `text-yellow-100` is a literal light tint, not a `var(--token)`.
  */
 const VERDICT_CLASSES: Readonly<
   Record<AgentGoalPreflightV1["admissibility"], string>
@@ -103,13 +110,21 @@ const VERDICT_CLASSES: Readonly<
   "too-vague": "border-border bg-panel text-muted",
   // An opacity modifier on `border-danger` / `bg-danger` emitted no CSS at
   // all: Tailwind 3 cannot apply one to a bare `var(--token)` colour, so this
-  // verdict has been rendering as an ordinary grey box. IMP30's mapping for a
-  // refusal is destructive text plus a destructive left border, which is
-  // exactly what the plain token classes can express.
-  "unsafe-shape": "border-border border-l-4 border-l-danger bg-panel text-danger",
+  // verdict has been rendering as an ordinary grey box.
+  //
+  // The refusal state is carried by the left border and the icon, and the
+  // prose stays on `text-secondary`. `danger` on `panel` is 4.00:1 — over the
+  // 3:1 a border or an icon must clear, under the 4.5:1 body text must, so
+  // colouring the sentence itself would have made the one verdict that matters
+  // most the hardest one to read.
+  "unsafe-shape":
+    "border-border border-l-4 border-l-danger bg-panel text-secondary",
 });
 
-/** One icon per verdict, so the state reads without colour. */
+/**
+ * One icon per verdict, so the state reads without colour — and, for the
+ * refusal, the only place `danger` is spent, because an icon is judged at 3:1.
+ */
 const VERDICT_ICONS: Readonly<
   Record<AgentGoalPreflightV1["admissibility"], typeof CheckCircle2>
 > = Object.freeze({
@@ -118,6 +133,16 @@ const VERDICT_ICONS: Readonly<
   "outside-agent-run": CircleAlert,
   "too-vague": CircleHelp,
   "unsafe-shape": ShieldAlert,
+});
+
+const VERDICT_ICON_CLASSES: Readonly<
+  Record<AgentGoalPreflightV1["admissibility"], string>
+> = Object.freeze({
+  "likely-supported": "",
+  "needs-human-step": "",
+  "outside-agent-run": "",
+  "too-vague": "",
+  "unsafe-shape": "text-danger",
 });
 
 
@@ -283,7 +308,13 @@ export function GoalComposer({
             }
             data-preflight-verdict={preflight.admissibility}
           >
-            <VerdictIcon aria-hidden="true" className="mt-1 h-4 w-4 shrink-0" />
+            <VerdictIcon
+              aria-hidden="true"
+              className={
+                "mt-1 h-4 w-4 shrink-0 " +
+                VERDICT_ICON_CLASSES[preflight.admissibility]
+              }
+            />
             <div className="min-w-0 flex-1">
               <p className="text-[13px] font-medium text-primary">
                 {preflight.label}
@@ -474,7 +505,12 @@ export function GoalComposerHelpers({
                       <span className="block text-primary">
                         {recent.prefix}
                       </span>
-                      <span className="mt-1 block text-[11px] leading-4 text-muted">
+                      {/*
+                        `text-secondary` for the same reason as the disclosure
+                        summary: this row takes `hover:bg-hover`, where `muted`
+                        measures 3.91:1 against the 4.5:1 body text needs.
+                      */}
+                      <span className="mt-1 block text-[11px] leading-4 text-secondary">
                         {TONE_HEADINGS[tone]} ·{" "}
                         {formatRecentRelativeTime(recent.endedAt, now())}
                       </span>

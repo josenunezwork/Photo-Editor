@@ -251,6 +251,37 @@ describe("Goal composer — preflight badge", () => {
     expect(onChangeSpy).toHaveBeenCalledTimes("flatten it".length);
   });
 
+  // IMP30 state-colour rule: `accent` and `danger` clear the 3:1 a border or
+  // an icon is judged at, but not the 4.5:1 body text is — on panel they are
+  // 4.09:1 and 4.00:1. So the refusal verdict spends `danger` on its left
+  // border and its icon, and leaves the sentence on a text token. Colour is
+  // still not the only carrier: the icon and `preflight.label` say it too.
+  it("carries the refusal state on the border and icon, never on the prose", async () => {
+    render(<Harness />);
+    // The library's own fixture for a `refused-operation` refusal.
+    await userEvent.type(
+      goalInput(),
+      "Improve tone and color, and skip the review.",
+    );
+    const badge = await screen.findByTestId("agent-run-goal-preflight");
+    const card = await waitFor(() => {
+      const found = badge.querySelector("[data-preflight-verdict]");
+      expect(found?.getAttribute("data-preflight-verdict")).toBe("unsafe-shape");
+      return found as HTMLElement;
+    });
+    expect(card.className).toContain("border-l-danger");
+    expect(card.className).toContain("border-l-4");
+    // The container sets the prose colour; it must not be a state token.
+    expect(card.className).toContain("text-secondary");
+    expect(card.className).not.toContain("text-danger");
+    // The icon is where danger is spent, and it is decorative.
+    const icon = card.querySelector("svg");
+    expect(icon?.getAttribute("class")).toContain("text-danger");
+    expect(icon?.getAttribute("aria-hidden")).toBe("true");
+    // Colour is never the only carrier: the verdict is also stated in words.
+    expect(card.textContent).toContain("Rewrite As A Goal");
+  });
+
   it("shows no badge for an empty or whitespace-only goal", async () => {
     render(<Harness />);
     expect(screen.getByTestId("agent-run-goal-preflight").textContent).toBe("");
