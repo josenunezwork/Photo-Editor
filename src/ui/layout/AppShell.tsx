@@ -40,6 +40,16 @@ import {
   type AutomationPanelCommand,
 } from "@/lib/panelDock";
 import {
+  AGENT_WORKSPACE_KEYBOARD_LARGE_STEP,
+  AGENT_WORKSPACE_KEYBOARD_STEP,
+  AGENT_WORKSPACE_MAX_WIDTH,
+  AGENT_WORKSPACE_MIN_WIDTH,
+  AGENT_WORKSPACE_DEFAULT_WIDTH,
+  clampAgentWorkspaceWidth,
+  isNarrowAgentWorkspace,
+  useAgentWorkspaceStore,
+} from "@/lib/agentWorkspaceLayout";
+import {
   reloadForServiceWorkerUpdate,
   useServiceWorkerUpdateStore,
 } from "@/lib/swUpdate";
@@ -107,11 +117,24 @@ const PanelDock = lazy(async () => ({
   default: (await importEditorChrome()).PanelDock,
 }));
 
-// Agent Run is shipped keylessly; its UI remains entirely absent only for the
-// explicit build-time opt-out.
-const agentRunFocusSelector = __AGENT_RUNS__
-  ? "[data-" + "agent-run-primary-action]:not(:disabled), #agent-run-goal"
-  : "";
+// IMP30 Lane A — the dedicated Agent workspace. It replaces the right column
+// while it is open and hands the column straight back on close, so it never
+// rewrites the person's experience mode, panel visibility, or dock layout the
+// way the old "Pro workspace enabled for the Automation panel" path did.
+//
+// Lazy for the same reason as everything else agent-shaped: ADR 0024 keeps the
+// whole agent graph in the on-demand `agent-lazy/` segment, and a static import
+// from this file — which is on the eager boot path — would pull ~200 kB gzip
+// into every cold boot. The layout *state* it reads lives in
+// `@/lib/agentWorkspaceLayout`, deliberately outside `src/ui/automation`, so
+// AppShell can know whether the workspace is open without reaching the graph.
+const AgentWorkspaceShell = __AGENT_RUNS__
+  ? lazy(async () => ({
+      default: (
+        await import("@/ui/automation/runWorkspace/AgentWorkspaceShell")
+      ).AgentWorkspaceShell,
+    }))
+  : null;
 
 export const AUTOMATION_ISOLATION_GUARD_CLASS =
   "pointer-events-none fixed inset-0 z-30 flex items-end justify-center bg-black/20 p-4";
@@ -169,9 +192,24 @@ export function AppShell() {
   );
   const collapsedPanels = useEditorStore((state) => state.collapsedPanels);
   const narrowWorkspace = useNarrowPanelDockWorkspace();
+  // IMP30 Lane A — the agent's own home, independent of Essentials/Pro.
+  const agentWorkspaceOpen = useAgentWorkspaceStore((state) => state.open);
+  const agentWorkspaceWidth = useAgentWorkspaceStore((state) => state.width);
+  const setAgentWorkspaceWidth = useAgentWorkspaceStore((state) => state.setWidth);
+  const closeAgentWorkspace = useAgentWorkspaceStore((state) => state.closeWorkspace);
+  const narrowAgentViewport = useNarrowAgentViewport();
+  const agentWorkspaceActive =
+    AgentWorkspaceShell !== null && agentWorkspaceOpen && !zenMode && !hubOpen;
+  // Below ~900 px there is no canvas left to stage beside a 380 px column, so
+  // the workspace presents as a full-height sheet over the canvas instead.
+  const agentWorkspacePresentation: "column" | "sheet" = narrowAgentViewport
+    ? "sheet"
+    : "column";
+  const agentWorkspaceInColumn =
+    agentWorkspaceActive && agentWorkspacePresentation === "column";
   const [narrowPanelSheetOpen, setNarrowPanelSheetOpen] = useState(false);
   const [narrowPanelSheetContext, setNarrowPanelSheetContext] = useState<
-    "agent-run" | "automation" | "inspector"
+    "automation" | "inspector"
   >("inspector");
   const [pendingNarrowAutomationCommand, setPendingNarrowAutomationCommand] =
     useState<Extract<AutomationPanelCommand, "focus" | "show"> | null>(null);
@@ -234,10 +272,14 @@ export function AppShell() {
     }
   }, [collapsedPanels, narrowWorkspace, showPanels]);
 
-  // At narrow widths the dock stays mounted behind its temporary sheet. The
-  // command listener can therefore stay subscribed and the Agent Run workspace
-  // retains local preview, review, receipt, and controller state while the
-  // user temporarily returns to the canvas.
+  // At narrow widths the dock stays mounted behind its temporary sheet, so the
+  // command listener can stay subscribed and the panels retain their state
+  // while the user temporarily returns to the canvas.
+  //
+  // IMP30 Lane A: both automation commands now name the *Automation panel*.
+  // They used to split — `focus` opened a drawer titled "Agent Run" — because
+  // Agent Run was rendered inside that panel. It has its own workspace now, so
+  // a drawer with that title would be showing recipes under the agent's name.
   useEffect(() => {
     const receiveAutomationPanelCommand = (event: Event) => {
       if (!narrowWorkspace || deliveringNarrowAutomationCommandRef.current) {
@@ -253,9 +295,7 @@ export function AppShell() {
       }
 
       setPendingNarrowAutomationCommand(detail.command);
-      setNarrowPanelSheetContext(
-        detail.command === "focus" ? "agent-run" : "automation",
-      );
+      setNarrowPanelSheetContext("automation");
       setNarrowPanelSheetOpen(true);
     };
 
@@ -358,17 +398,33 @@ export function AppShell() {
               )}
               <main
                 className="relative grid min-h-0 min-w-0 w-full overflow-hidden border-y border-strong"
+                data-agent-workspace={
+                  agentWorkspaceActive ? agentWorkspacePresentation : "closed"
+                }
                 style={{
                   gridTemplateColumns:
                     zenMode || hubOpen
                       ? "minmax(0, 1fr)"
-                      : narrowWorkspace
-                        ? "var(--toolbar-w) minmax(0, 1fr)"
-                        : showPanels
-                          ? "var(--toolbar-w) minmax(0, 1fr) 4px " +
-                            panelWidth.toString() +
-                            "px"
-                          : "var(--toolbar-w) minmax(0, 1fr) 0px",
+                      : agentWorkspaceInColumn
+                        ? "var(--toolbar-w) minmax(0, 1fr) 4px " +
+                          agentWorkspaceWidth.toString() +
+                          "px"
+                        : // The agent's narrow sheet floats over the canvas, so
+                          // the right column collapses away entirely rather
+                          // than leaving a dock-shaped hole behind it.
+                          narrowWorkspace || agentWorkspaceActive
+                          ? "var(--toolbar-w) minmax(0, 1fr)"
+                          : showPanels
+                            ? "var(--toolbar-w) minmax(0, 1fr) 4px " +
+                              panelWidth.toString() +
+                              "px"
+                            : "var(--toolbar-w) minmax(0, 1fr) 0px",
+                  // The LEDGER drawer is a second row spanning the stage and the
+                  // agent column. Auto-placement keeps the toolbar, canvas,
+                  // handle, and column in row 1; the drawer places itself.
+                  ...(agentWorkspaceInColumn
+                    ? { gridTemplateRows: "minmax(0, 1fr) auto" }
+                    : {}),
                 }}
               >
                 {zenMode || hubOpen ? null : (
@@ -390,6 +446,24 @@ export function AppShell() {
                 />
                 {hubOpen ? null : zenMode ? (
                   <ZenModeChrome onExit={() => setZenMode(false)} />
+                ) : agentWorkspaceActive && AgentWorkspaceShell ? (
+                  // The agent takes the right column for as long as it is open.
+                  // Closing it restores the dock exactly as it was — the state
+                  // that drives the dock is never touched here.
+                  <>
+                    {agentWorkspaceInColumn ? (
+                      <AgentWorkspaceResizeHandle
+                        onWidthChange={setAgentWorkspaceWidth}
+                        width={agentWorkspaceWidth}
+                      />
+                    ) : null}
+                    <Suspense fallback={null}>
+                      <AgentWorkspaceShell
+                        onClose={closeAgentWorkspace}
+                        presentation={agentWorkspacePresentation}
+                      />
+                    </Suspense>
+                  </>
                 ) : narrowWorkspace ? (
                   showPanels ? (
                     <>
@@ -637,6 +711,136 @@ function ServiceWorkerUpdateBanner() {
   );
 }
 
+/**
+ * IMP30 Lane A — the agent column's own breakpoint. It is wider than the
+ * dock's because the column has a 380 px floor: below ~900 px there is not
+ * enough canvas left to be a stage, so the workspace becomes a sheet.
+ */
+function useNarrowAgentViewport(): boolean {
+  const [narrow, setNarrow] = useState(
+    () =>
+      typeof window !== "undefined" && isNarrowAgentWorkspace(window.innerWidth),
+  );
+
+  useEffect(() => {
+    const update = () => setNarrow(isNarrowAgentWorkspace(window.innerWidth));
+    update();
+    window.addEventListener("resize", update);
+    return () => window.removeEventListener("resize", update);
+  }, []);
+
+  return narrow;
+}
+
+/**
+ * The agent column's resize handle. Deliberately a separate control from the
+ * dock's: the two columns have different ranges (380–640 against 240–420) and
+ * different persisted widths, so sharing one handle would make one surface's
+ * clamp silently rewrite the other's stored preference.
+ */
+function AgentWorkspaceResizeHandle({
+  onWidthChange,
+  width,
+}: {
+  onWidthChange: (width: number) => void;
+  width: number;
+}) {
+  const dragRef = useRef<{
+    pointerId: number;
+    startWidth: number;
+    startX: number;
+  } | null>(null);
+  const widthLabel = width.toString() + " px";
+
+  const updateWidth = (next: number) => {
+    onWidthChange(clampAgentWorkspaceWidth(next));
+  };
+
+  const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    event.currentTarget.setPointerCapture(event.pointerId);
+    dragRef.current = {
+      pointerId: event.pointerId,
+      startWidth: width,
+      startX: event.clientX,
+    };
+    event.preventDefault();
+  };
+
+  const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+
+    if (!drag || drag.pointerId !== event.pointerId) {
+      return;
+    }
+
+    updateWidth(drag.startWidth + drag.startX - event.clientX);
+  };
+
+  const handlePointerEnd = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+
+    dragRef.current = null;
+  };
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const step = event.shiftKey
+      ? AGENT_WORKSPACE_KEYBOARD_LARGE_STEP
+      : AGENT_WORKSPACE_KEYBOARD_STEP;
+
+    if (event.key === "ArrowLeft") {
+      updateWidth(width + step);
+      event.preventDefault();
+    }
+
+    if (event.key === "ArrowRight") {
+      updateWidth(width - step);
+      event.preventDefault();
+    }
+
+    if (event.key === "Home") {
+      updateWidth(AGENT_WORKSPACE_MIN_WIDTH);
+      event.preventDefault();
+    }
+
+    if (event.key === "End") {
+      updateWidth(AGENT_WORKSPACE_MAX_WIDTH);
+      event.preventDefault();
+    }
+  };
+
+  return (
+    <Tooltip
+      content="Drag to resize the Agent workspace. Double-click to reset. Arrow keys adjust width."
+      side="left"
+    >
+      <div
+        aria-label={"Resize the Agent workspace, " + widthLabel + " wide"}
+        aria-orientation="vertical"
+        aria-valuemax={AGENT_WORKSPACE_MAX_WIDTH}
+        aria-valuemin={AGENT_WORKSPACE_MIN_WIDTH}
+        aria-valuenow={width}
+        className="group focus-ring relative grid cursor-col-resize place-items-center border-x border-strong bg-panel-raised transition-colors duration-150 ease-pro hover:bg-accent-muted focus:bg-accent-muted"
+        data-agent-workspace-resize-handle="true"
+        onDoubleClick={() => updateWidth(AGENT_WORKSPACE_DEFAULT_WIDTH)}
+        onKeyDown={handleKeyDown}
+        onPointerCancel={handlePointerEnd}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerEnd}
+        role="separator"
+        tabIndex={0}
+      >
+        <span
+          aria-hidden="true"
+          className="pointer-events-none h-8 w-0.5 rounded-full bg-border transition-colors duration-150 ease-pro group-hover:bg-accent group-focus:bg-accent"
+        />
+      </div>
+    </Tooltip>
+  );
+}
+
 function useNarrowPanelDockWorkspace(): boolean {
   const [narrow, setNarrow] = useState(
     () =>
@@ -661,25 +865,18 @@ function NarrowPanelDockSheet({
   open,
   triggerRef,
 }: {
-  context: "agent-run" | "automation" | "inspector";
+  context: "automation" | "inspector";
   onClose: () => void;
   open: boolean;
   triggerRef: RefObject<HTMLButtonElement>;
 }) {
   const contentRef = useRef<HTMLDivElement | null>(null);
   const wasOpenRef = useRef(open);
-  const title =
-    context === "agent-run"
-      ? "Agent Run"
-      : context === "automation"
-        ? "Automation"
-        : "Inspector";
+  const title = context === "automation" ? "Automation" : "Inspector";
   const detail =
-    context === "agent-run"
-      ? "Describe an outcome and review every edit"
-      : context === "automation"
-        ? "Local workflows, recipes, and handoffs"
-        : "Canvas-first drawer · changes stay live";
+    context === "automation"
+      ? "Local workflows, recipes, and handoffs"
+      : "Canvas-first drawer \u00b7 changes stay live";
 
   useEffect(() => {
     const content = contentRef.current;
@@ -705,11 +902,10 @@ function NarrowPanelDockSheet({
     let attempt = 0;
     const focusInitialTarget = () => {
       const content = contentRef.current;
-      const focusTarget =
-        context === "agent-run" && agentRunFocusSelector
-          ? content?.querySelector<HTMLElement>(agentRunFocusSelector)
-          : null;
-      const target = focusTarget ?? content;
+      // IMP30 Lane A: the drawer no longer hosts a surface with its own
+      // designated first target — Agent Run has its own workspace — so it
+      // focuses its own container and lets Tab do the rest.
+      const target = content;
       const active = document.activeElement;
       if (
         target &&
@@ -730,14 +926,12 @@ function NarrowPanelDockSheet({
         target.focus({ preventScroll: true });
       }
       attempt += 1;
-      if (focusTarget && document.activeElement === focusTarget && attempt >= 4)
-        return;
       if (attempt < 12)
         frame = window.requestAnimationFrame(focusInitialTarget);
     };
     frame = window.requestAnimationFrame(focusInitialTarget);
     return () => window.cancelAnimationFrame(frame);
-  }, [context, open, triggerRef]);
+  }, [open, triggerRef]);
 
   useEffect(() => {
     if (!open) return;
