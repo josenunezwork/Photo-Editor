@@ -265,13 +265,21 @@ function safeAutomationFileStem(value: string): string {
 type AiVerificationBadgeState = OpenAiAutomationVerificationState;
 type AiHarnessRunSource = OpenAiAutomationReportSource;
 
+/**
+ * The verdict word itself is the carrier here — this badge is a bare inline
+ * span with no border or glyph to hang a hue on, and every state renders a
+ * different word. So colour is decoration, and it is only spent where the token
+ * clears the 4.5:1 text floor: `--success` does on both themes by construction,
+ * `--accent` (4.09 / 3.67 / 3.35 on panel / raised / hover) and `--danger`
+ * (4.00 / 3.59 / 3.28) do not, and neither may colour a label.
+ */
 function aiVerificationBadgeClass(state: AiVerificationBadgeState): string {
   if (state === 'verified') {
-    return 'text-accent';
+    return 'text-success';
   }
 
   if (state === 'failed') {
-    return 'text-danger';
+    return 'text-primary';
   }
 
   if (state === 'running') {
@@ -2077,7 +2085,7 @@ export function AutomationPanel() {
             value={parameterText}
           />
           {parameterErrors.length > 0 ? (
-            <div aria-live="polite" role="alert" className="mt-2 rounded border border-danger/50 bg-danger/10 p-2 text-[11px] leading-4 text-primary">
+            <div aria-live="polite" role="alert" className="mt-2 rounded border border-danger bg-danger-surface p-2 text-[11px] leading-4 text-primary">
               {parameterErrors.slice(0, 3).map((error) => (
                 <div key={error}>{error}</div>
               ))}
@@ -2109,7 +2117,7 @@ export function AutomationPanel() {
             value={variantQueueText}
           />
           {variantQueueErrors.length > 0 ? (
-            <div aria-live="polite" role="alert" className="mt-2 rounded border border-danger/50 bg-danger/10 p-2 text-[11px] leading-4 text-primary">
+            <div aria-live="polite" role="alert" className="mt-2 rounded border border-danger bg-danger-surface p-2 text-[11px] leading-4 text-primary">
               {variantQueueErrors.slice(0, 3).map((error) => (
                 <div key={error}>{error}</div>
               ))}
@@ -2144,7 +2152,7 @@ export function AutomationPanel() {
         </button>
       </div>
 
-      {!automationExecution.available ? <p className="rounded border border-yellow-400/30 bg-yellow-400/10 p-2 text-[11px] leading-4 text-yellow-100" id="automation-execution-unavailable">{AUTOMATION_EXECUTION_UNAVAILABLE_MESSAGE}</p> : null}
+      {!automationExecution.available ? <p className="rounded border border-yellow-400/30 bg-yellow-400/10 p-2 text-[11px] leading-4 text-primary" id="automation-execution-unavailable">{AUTOMATION_EXECUTION_UNAVAILABLE_MESSAGE}</p> : null}
 
       {latestReport ? <AutomationLatestReport onCopy={copyLatestReport} onDownload={downloadLatestReport} report={latestReport} /> : null}
 
@@ -2288,7 +2296,7 @@ export function AutomationPanel() {
           value={importText}
         />
         {importErrors.length > 0 ? (
-          <div aria-live="polite" role="alert" className="mt-2 rounded border border-danger/50 bg-danger/10 p-2 text-[11px] leading-4 text-primary">
+          <div aria-live="polite" role="alert" className="mt-2 rounded border border-danger bg-danger-surface p-2 text-[11px] leading-4 text-primary">
             {importErrors.slice(0, 3).map((error) => (
               <div key={error}>{error}</div>
             ))}
@@ -2326,7 +2334,7 @@ export function AutomationPanel() {
           value={creativeBriefText}
         />
         {creativeBriefErrors.length > 0 ? (
-          <div className="mt-2 rounded border border-danger/50 bg-danger/10 p-2 text-[11px] leading-4 text-primary">
+          <div className="mt-2 rounded border border-danger bg-danger-surface p-2 text-[11px] leading-4 text-primary">
             {creativeBriefErrors.slice(0, 3).map((error) => (
               <div key={error}>{error}</div>
             ))}
@@ -2473,8 +2481,8 @@ export function AutomationPanel() {
             className={[
               'numeric shrink-0 rounded border px-1.5 py-0.5 text-[10px]',
               bridgeHealth.status === 'offline'
-                ? 'border-danger/60 bg-danger/10 text-primary'
-                : 'border-accent-muted bg-accent-muted/45 text-primary',
+                ? 'border-danger bg-danger-surface text-primary'
+                : 'border-accent-muted bg-accent-muted text-primary',
             ].join(' ')}
           >
             {bridgeHealth.status}
@@ -2597,7 +2605,7 @@ export function AutomationPanel() {
           <div className="min-w-0"><span className="text-muted">Provider</span><span className="ml-1 font-medium text-secondary">External only</span></div>
         </div>
         {aiHarnessErrors.length > 0 ? (
-          <div className="mt-2 rounded border border-danger/50 bg-danger/10 p-2 text-[11px] leading-4 text-primary">
+          <div className="mt-2 rounded border border-danger bg-danger-surface p-2 text-[11px] leading-4 text-primary">
             {aiHarnessErrors.slice(0, 3).map((error) => (
               <div key={error}>{error}</div>
             ))}
@@ -2777,7 +2785,7 @@ export function AutomationPanel() {
           <div
             aria-live="polite"
             role="alert"
-            className="mt-2 rounded border border-danger/50 bg-danger/10 p-2 text-[11px] leading-4 text-primary"
+            className="mt-2 rounded border border-danger bg-danger-surface p-2 text-[11px] leading-4 text-primary"
             data-automation-agent-command-errors="ready"
           >
             {agentCommandErrors.slice(0, 3).map((error) => (

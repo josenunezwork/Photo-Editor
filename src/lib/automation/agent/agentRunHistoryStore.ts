@@ -213,15 +213,58 @@ function unavailableReason(error: unknown): string {
     : 'Agent run history is unavailable.';
 }
 
+function plainObject(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function countField(record: Record<string, unknown>, key: string): boolean {
+  const value = record[key];
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
 /**
- * Opaque receipt guard. Deep validation is owned by `agentRunReceipt.ts`;
- * this store only requires plain, canonicalizable data carrying a version
- * string, and stores the object as-is.
+ * Receipt guard. Deep validation — the journal grammar, the revision chain,
+ * the inspection digests — is still owned by `agentRunReceipt.ts`, and this
+ * store still stores the object as-is rather than rebuilding it.
+ *
+ * What this proves is narrower and different: the shape every *reader* of a
+ * stored row dereferences without checking. It used to prove only that
+ * `version` was a non-empty string, while `AgentRunHistoryPanel` reads
+ * `receipt.counts.attemptsReverted` for every row in the list and
+ * `receipt.budget.max*` plus `receipt.journal.length` for the selected one. A
+ * row whose `counts` was missing therefore threw a TypeError during render and
+ * took the whole history list down, rather than being counted as corrupt —
+ * which is the outcome this module's fail-closed contract already promises for
+ * every other field.
+ *
+ * `attemptsReverted` and `mutationAuthorityRefunded` are checked only when
+ * present, on purpose: ADR 0026 added them without a receipt version bump, so
+ * rows written before it carry four counts and must keep decoding. Reading a
+ * missing `attemptsReverted` yields `undefined`, which the panel's `> 0` test
+ * already handles.
  */
 function looksLikeOpaqueReceipt(value: unknown): value is AgentRunReceiptV1 {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
-  const version = (value as { version?: unknown }).version;
-  return typeof version === 'string' && version.length > 0;
+  const receipt = plainObject(value);
+  if (!receipt) return false;
+  if (typeof receipt.version !== 'string' || receipt.version.length === 0) return false;
+  const budget = plainObject(receipt.budget);
+  const counts = plainObject(receipt.counts);
+  if (!budget || !counts) return false;
+  for (const key of ['maxTurns', 'maxMutations', 'maxVisualObservations'])
+    if (!countField(budget, key)) return false;
+  for (const key of ['turns', 'provenMutations', 'mutationAuthorityConsumed', 'visualObservations'])
+    if (!countField(counts, key)) return false;
+  for (const key of ['attemptsReverted', 'mutationAuthorityRefunded'])
+    if (counts[key] !== undefined && !countField(counts, key)) return false;
+  // Both are mapped over and indexed by every reader; a non-array or a
+  // primitive element throws at the first property read.
+  if (!Array.isArray(receipt.journal) || !Array.isArray(receipt.inspections)) return false;
+  return (
+    receipt.journal.every((entry) => plainObject(entry) !== null) &&
+    receipt.inspections.every((entry) => plainObject(entry) !== null)
+  );
 }
 
 function validateScalarFields(

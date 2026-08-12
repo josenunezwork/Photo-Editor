@@ -3,7 +3,7 @@
  * local layer identifiers, bindings, provider state, or spatial authority can
  * enter this import boundary.
  */
-import { canonicalStableJson } from '../agent/agentRunProtocol';
+import { canonicalStableJson } from '../agent/agentProtocolJson';
 import { parseAgentImageInspectionRequestV1 } from '../agent/agentImageInspection';
 import { AGENT_LAYER_BLEND_MODE_IDS, parseAgentSetLayerPropertiesV1 } from '../agent/agentDocumentGraph';
 

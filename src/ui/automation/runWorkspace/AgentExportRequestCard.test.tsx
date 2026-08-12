@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({ approve: vi.fn(), download: vi.fn(), prepare: vi.fn(), release: vi.fn() }));
@@ -16,5 +16,27 @@ describe('AgentExportRequestCard', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Reject and Remove Request' })).toBeTruthy());
     fireEvent.click(screen.getByRole('button', { name: 'Reject and Remove Request' }));
     expect(mocks.approve).not.toHaveBeenCalled(); expect(mocks.download).not.toHaveBeenCalled(); expect(mocks.release).not.toHaveBeenCalled(); expect(resolved).toHaveBeenCalledWith('rejected');
+  });
+
+  // The effect cleanup can only release what already exists when it runs. An
+  // approval awaited across the unmount lands afterwards, so the artifacts it
+  // prepared have no other owner.
+  it('releases an artifact prepared after the card closed, and resolves nothing', async () => {
+    mocks.prepare.mockResolvedValue({ previewUrl: null });
+    let settle: (result: unknown) => void = () => {};
+    mocks.approve.mockReturnValue(new Promise((resolve) => { settle = resolve; }));
+    const review = { prepared: [{ fileName: 'final-1.png' }] };
+    const runtime = { actions: {} as never, currentTarget: () => null, openTabs: () => [] };
+    const resolved = vi.fn();
+    const view = render(<AgentExportRequestCard request={request} runId="run" runtime={runtime} onResolved={resolved} />);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Approve Encoding Locally' })).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'Approve Encoding Locally' }));
+    view.unmount();
+    expect(mocks.release).not.toHaveBeenCalled();
+    await act(async () => { settle({ code: 'prepared', review }); });
+    expect(mocks.release).toHaveBeenCalledTimes(1);
+    expect(mocks.release).toHaveBeenCalledWith(runtime, review);
+    expect(mocks.download).not.toHaveBeenCalled();
+    expect(resolved).not.toHaveBeenCalled();
   });
 });

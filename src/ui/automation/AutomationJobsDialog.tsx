@@ -46,6 +46,7 @@ import { useAutomationJobsStore } from "@/state/automationJobsStore";
 import { useLibraryStore } from "@/state/libraryStore";
 import { ConfirmDialog } from "@/ui/primitives/ConfirmDialog";
 
+import { AutomationJobLiveRegion } from "./AutomationJobLiveRegion";
 import {
   automationJobInterruptedMessage,
   automationJobLiveStatus,
@@ -401,13 +402,13 @@ export function automationJobsMayFocusAfterRefresh(
 
 function statusClass(status: AutomationJobStatus): string {
   if (status === "running")
-    return "border-accent/50 bg-accent/10 text-accent-hover";
+    return "border-accent bg-accent-surface text-accent-hover";
   if (status === "succeeded")
-    return "border-green-400/35 bg-green-400/10 text-green-200";
+    return "border-green-400/35 bg-green-400/10 text-primary";
   if (status === "failed" || status === "interrupted")
-    return "border-danger/40 bg-danger/10 text-red-200";
+    return "border-danger bg-danger-surface text-red-200";
   if (status === "cancelled") return "border-border bg-hover text-secondary";
-  return "border-yellow-400/35 bg-yellow-400/10 text-yellow-100";
+  return "border-yellow-400/35 bg-yellow-400/10 text-primary";
 }
 
 function formatTime(timestamp: number): string {
@@ -509,8 +510,15 @@ function ArtifactList({ job }: { job: AutomationJobRecord }) {
   const displayedArtifacts = artifacts.slice(0, 50);
   const remaining = artifacts.length - displayedArtifacts.length;
   return (
-    <details className="mt-3 rounded border border-border bg-input px-3 py-2 text-[11px] text-secondary">
-      <summary className="focus-ring cursor-pointer rounded py-1 text-primary">
+    <details className="group mt-3 rounded border border-border bg-input px-3 py-2 text-[11px] text-secondary">
+      {/* The house idiom for a disclosure summary, matching its three siblings
+          below: an 11px `py-1` summary is a ~23px target, under the 44px floor
+          and under WCAG 2.5.8's 24px besides. */}
+      <summary className="focus-ring flex min-h-11 w-full list-none cursor-pointer items-center gap-1.5 rounded py-1 text-primary hover:bg-hover">
+        <ChevronRight
+          aria-hidden="true"
+          className="h-3.5 w-3.5 shrink-0 transition-transform duration-150 group-open:rotate-90"
+        />
         Artifacts ({artifacts.length.toLocaleString()})
       </summary>
       <p className="mt-1 leading-4 text-secondary">
@@ -730,6 +738,7 @@ function JobRow({
   const progressLabel = `${displayedProgress.completed} of ${displayedProgress.total} ${progressUnit} completed`;
   const progressMaximum = Math.max(displayedProgress.total, 1);
   const liveStatus = automationJobLiveStatus(job);
+  const displayName = automationJobDisplayName(job);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const runControl = async (action: "pause" | "cancel" | "resume") => {
     // Close the nested confirmation synchronously before its row can be
@@ -931,14 +940,20 @@ function JobRow({
         </span>
       </div>
 
-      <p
-        aria-atomic="true"
-        aria-live="polite"
-        className="sr-only"
-        role="status"
-      >
-        {liveStatus}
-      </p>
+      {/*
+        This region used to carry `liveStatus` directly, which changes on every
+        completed target: a 1,000-target batch queued up to 1,000 announcements,
+        and every running card opened its own channel in parallel. The gate
+        behind this component reduces that to milestones. The count itself stays
+        visible in the progress row below.
+      */}
+      <AutomationJobLiveRegion
+        completed={displayedProgress.completed}
+        jobName={displayName}
+        message={liveStatus}
+        status={job.status}
+        total={displayedProgress.total}
+      />
       {outcomeSummary ? (
         <p
           className={
@@ -1012,7 +1027,7 @@ function JobRow({
         revalidationStatus={scopeRevalidationStatus}
       />
       {interrupted ? (
-        <p className="mt-3 rounded border border-danger/35 bg-danger/10 p-2 text-[11px] leading-4 text-red-100">
+        <p className="mt-3 rounded border border-danger bg-danger-surface p-2 text-[11px] leading-4 text-red-100">
           <AlertTriangle
             aria-hidden="true"
             className="mr-1 inline h-3.5 w-3.5 align-text-bottom"
@@ -1021,7 +1036,7 @@ function JobRow({
         </p>
       ) : null}
       {uncertainty && !interrupted ? (
-        <p className="mt-3 rounded border border-yellow-400/35 bg-yellow-400/10 p-2 text-[11px] leading-4 text-yellow-100">
+        <p className="mt-3 rounded border border-yellow-400/35 bg-yellow-400/10 p-2 text-[11px] leading-4 text-primary">
           <AlertTriangle
             aria-hidden="true"
             className="mr-1 inline h-3.5 w-3.5 align-text-bottom"
@@ -1030,7 +1045,7 @@ function JobRow({
         </p>
       ) : null}
       {failure ? (
-        <p className="mt-3 rounded border border-danger/35 bg-danger/10 p-2 text-[11px] leading-4 text-red-100">
+        <p className="mt-3 rounded border border-danger bg-danger-surface p-2 text-[11px] leading-4 text-red-100">
           <CircleAlert
             aria-hidden="true"
             className="mr-1 inline h-3.5 w-3.5 align-text-bottom"
@@ -1044,7 +1059,7 @@ function JobRow({
         </p>
       ) : null}
       {interactiveRun.recoveryCopy ? (
-        <p className="mt-3 rounded border border-accent-muted bg-accent-muted/15 p-2 text-[11px] leading-4 text-secondary">
+        <p className="mt-3 rounded border border-accent-muted bg-accent-surface p-2 text-[11px] leading-4 text-secondary">
           {interactiveRun.recoveryCopy}
         </p>
       ) : null}
@@ -1058,7 +1073,7 @@ function JobRow({
       <div className="mt-3 flex flex-wrap gap-2" aria-label="Job actions">
         {interactiveRun.canContinue ? (
           <button
-            className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-accent/50 bg-accent/10 px-3 text-[11px] text-primary hover:bg-accent/20"
+            className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-accent bg-accent-surface px-3 text-[11px] text-primary hover:bg-accent-surface-strong"
             disabled={pending !== null}
             onClick={() => void continueInteractiveAgentRun()}
             type="button"
@@ -1119,7 +1134,7 @@ function JobRow({
         ) : null}
         {interactiveRun.showGenericRunnerControls && cancelCopy ? (
           <button
-            className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-danger/50 bg-danger/10 px-3 text-[11px] text-red-100 hover:bg-danger/20"
+            className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-danger bg-danger-surface px-3 text-[11px] text-red-100 hover:bg-danger-surface-strong"
             disabled={pending !== null || job.control.kind === "cancel"}
             onClick={() => setConfirmCancel(true)}
             type="button"
@@ -1867,11 +1882,11 @@ export function AutomationJobsDialog({
             </div>
             {healthPresentation ? (
               <section
-                className={`rounded p-3 text-[12px] leading-5 ${health.isFatal ? "border border-danger/40 bg-danger/10" : "border border-yellow-400/35 bg-yellow-400/10"}`}
+                className={`rounded p-3 text-[12px] leading-5 ${health.isFatal ? "border border-danger bg-danger-surface" : "border border-yellow-400/35 bg-yellow-400/10"}`}
                 role="alert"
               >
                 <h2
-                  className={`text-[13px] font-medium ${health.isFatal ? "text-red-100" : "text-yellow-100"}`}
+                  className={`text-[13px] font-medium ${health.isFatal ? "text-primary" : "text-primary"}`}
                   id="automation-jobs-health-heading"
                   tabIndex={-1}
                 >
@@ -1910,7 +1925,7 @@ export function AutomationJobsDialog({
               </p>
             ) : null}
             <section
-              className={`${health.issues.length > 0 ? "mt-3 " : ""}rounded border border-accent-muted bg-accent-muted/20 p-3`}
+              className={`${health.issues.length > 0 ? "mt-3 " : ""}rounded border border-accent-muted bg-accent-surface p-3`}
               aria-label="Local automation privacy"
             >
               <div className="flex gap-2">
@@ -1929,7 +1944,7 @@ export function AutomationJobsDialog({
 
             {corruptCount > 0 ? (
               <section
-                className="mt-3 rounded border border-danger/40 bg-danger/10 p-3 text-[12px] leading-5 text-red-100"
+                className="mt-3 rounded border border-danger bg-danger-surface p-3 text-[12px] leading-5 text-red-100"
                 role="alert"
               >
                 <AlertTriangle

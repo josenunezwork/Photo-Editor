@@ -154,11 +154,11 @@ export function aiTreatmentRecoveryPresentation(
     };
   if (importError)
     return {
-      className: "border-danger/60 bg-danger/10",
+      className: "border-danger bg-danger-surface",
       title: "Plan Import Needs Your Review",
     };
   return {
-    className: "border-danger/60 bg-danger/10",
+    className: "border-danger bg-danger-surface",
     title: "Planning Needs Your Review",
   };
 }

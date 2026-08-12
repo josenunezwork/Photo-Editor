@@ -226,7 +226,7 @@ export function SavedSelectionDialog() {
           </div>
         ) : null}
         {message ? (
-          <div className="rounded border border-danger/60 bg-input px-3 py-2 text-[11px] leading-5 text-primary" role="alert">
+          <div className="rounded border border-danger bg-input px-3 py-2 text-[11px] leading-5 text-primary" role="alert">
             {message}
           </div>
         ) : null}

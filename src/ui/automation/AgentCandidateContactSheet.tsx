@@ -75,14 +75,14 @@ export function AgentCandidateContactSheet({ session, onApplied, onDiscard }: Ag
   return <section aria-labelledby={`${groupId}-title`} className="rounded border border-border bg-panel p-3">
     <h3 className="text-[13px] font-medium text-primary" id={`${groupId}-title`}>Compare Local Opacity Candidates</h3>
     <p className="mt-1 text-[11px] leading-4 text-muted">Each thumbnail was rendered locally in a disposable branch. Nothing changes until you select one and apply it.</p>
-    {session.advisoryRanking ? <p className="mt-2 rounded border border-yellow-400/35 bg-yellow-400/10 px-2 py-1 text-[11px] text-yellow-100">Suggested order is advisory only. It cannot select or apply a candidate.</p> : null}
+    {session.advisoryRanking ? <p className="mt-2 rounded border border-yellow-400/35 bg-yellow-400/10 px-2 py-1 text-[11px] text-primary">Suggested order is advisory only. It cannot select or apply a candidate.</p> : null}
     <div aria-label="Opacity candidates" className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3" role="radiogroup">
       {session.contactSheet.previews.map((preview, index) => {
         const checked = selectedIndex === index;
         const rank = advisoryRanks.get(index);
-        return <label className="flex min-h-11 cursor-pointer flex-col gap-2 rounded border border-border bg-input p-2 text-left hover:bg-hover has-[:checked]:border-accent has-[:checked]:bg-accent/10" key={preview.digest}>
+        return <label className="flex min-h-11 cursor-pointer flex-col gap-2 rounded border border-border bg-input p-2 text-left hover:bg-hover has-[:checked]:border-accent has-[:checked]:bg-accent-surface" key={preview.digest}>
           <img alt={`Local preview: ${opacityLabel(preview.value)}`} className="aspect-video w-full rounded border border-border object-contain" src={urls[index]} />
-          <span className="flex items-center gap-2 text-[12px] text-primary"><input checked={checked} className="focus-ring" name={groupId} onChange={() => setSelectedIndex(index)} type="radio" value={String(index)} /><span>{opacityLabel(preview.value)}</span>{rank ? <span className="ml-auto text-[10px] text-yellow-100">Advisory #{rank}</span> : null}</span>
+          <span className="flex items-center gap-2 text-[12px] text-primary"><input checked={checked} className="focus-ring" name={groupId} onChange={() => setSelectedIndex(index)} type="radio" value={String(index)} /><span>{opacityLabel(preview.value)}</span>{rank ? <span className="ml-auto text-[10px] text-primary">Advisory #{rank}</span> : null}</span>
         </label>;
       })}
     </div>
@@ -141,7 +141,7 @@ export function AgentProposalVariantContactSheet({ variants, onSelectVariant, on
     <div aria-label="Strength variants" className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3" role="radiogroup">
       {variants.map((variant, index) => {
         const checked = selectedIndex === index;
-        return <label className="flex min-h-11 cursor-pointer flex-col gap-2 rounded border border-border bg-input p-2 text-left hover:bg-hover has-[:checked]:border-accent has-[:checked]:bg-accent/10" key={variant.fingerprint}>
+        return <label className="flex min-h-11 cursor-pointer flex-col gap-2 rounded border border-border bg-input p-2 text-left hover:bg-hover has-[:checked]:border-accent has-[:checked]:bg-accent-surface" key={variant.fingerprint}>
           <img alt={`Local preview: ${strengthLabel(variant.scalePercent)}`} className="aspect-video w-full rounded border border-border object-contain" src={urls[index]} />
           <span className="flex items-center gap-2 text-[12px] text-primary"><input aria-label={strengthLabel(variant.scalePercent)} checked={checked} className="focus-ring" name={groupId} onChange={() => setSelectedIndex(index)} type="radio" value={String(index)} /><span>{strengthLabel(variant.scalePercent)}</span></span>
         </label>;

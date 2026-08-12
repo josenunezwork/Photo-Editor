@@ -1,5 +1,5 @@
 /** Closed, local-only reviewed procedure kernel. No provider or local identity enters its IR. */
-import { canonicalStableJson } from '../agent/agentRunProtocol';
+import { canonicalStableJson } from '../agent/agentProtocolJson';
 import { parseAgentImageInspectionRequestV1 } from '../agent/agentImageInspection';
 import { parseAgentSetLayerPropertiesV1 } from '../agent/agentDocumentGraph';
 import { parseAgentAddAdjustmentV1 } from '../agent/agentAdjustment';

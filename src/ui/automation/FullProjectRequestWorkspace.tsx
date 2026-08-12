@@ -2411,7 +2411,7 @@ export function FullProjectRequestWorkspace({
         </section>
         {error || importError ? (
           <p
-            className="rounded border border-danger/60 bg-danger/10 p-3 text-[12px]"
+            className="rounded border border-danger bg-danger-surface p-3 text-[12px]"
             ref={errorRef}
             role="alert"
             tabIndex={-1}
@@ -2457,7 +2457,7 @@ export function FullProjectRequestWorkspace({
         <>
           {revisionOpen ? (
             <section
-              className="rounded border border-accent/30 bg-accent/10 p-3 text-[12px]"
+              className="rounded border border-accent bg-accent-surface p-3 text-[12px]"
               aria-live="polite"
             >
               <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -2468,7 +2468,7 @@ export function FullProjectRequestWorkspace({
                 <span className="rounded border border-border bg-panel px-2 py-0.5 text-[10px] text-secondary">
                   Review Only
                 </span>
-                <span className="rounded border border-yellow-500/40 bg-yellow-500/10 px-2 py-0.5 text-[10px] text-yellow-200">
+                <span className="rounded border border-yellow-500/40 bg-yellow-500/10 px-2 py-0.5 text-[10px] text-primary">
                   Unverified Proposal
                 </span>
               </div>
@@ -2560,7 +2560,7 @@ export function FullProjectRequestWorkspace({
           </label>
           {!goalSafety.safe ? (
             <p
-              className="rounded border border-danger/60 bg-danger/10 p-3 text-[12px] leading-5 text-primary"
+              className="rounded border border-danger bg-danger-surface p-3 text-[12px] leading-5 text-primary"
               id="full-project-goal-safety"
               role="status"
             >
@@ -2805,7 +2805,7 @@ export function FullProjectRequestWorkspace({
           </fieldset>
           {isDevelopment ? (
             <section
-              className="focus-ring rounded border border-accent/30 bg-accent/10 p-3"
+              className="focus-ring rounded border border-accent bg-accent-surface p-3"
               ref={previewSectionRef}
               tabIndex={-1}
             >
@@ -2820,7 +2820,7 @@ export function FullProjectRequestWorkspace({
                   : "Prepare the exact painted low-resolution target grid locally. Preparing it does not contact Gemini."}
               </p>
               <button
-                className="focus-ring mt-3 min-h-11 rounded border border-accent px-3 text-[12px] hover:bg-accent/10"
+                className="focus-ring mt-3 min-h-11 rounded border border-accent px-3 text-[12px] hover:bg-accent-surface"
                 disabled={
                   !representative ||
                   (visualMode === "project-analysis" &&
@@ -3042,7 +3042,7 @@ export function FullProjectRequestWorkspace({
           {planningFailure ? (
             <section
               aria-labelledby="full-project-planning-recovery-title"
-              className="rounded border border-danger/60 bg-danger/10 p-3 text-[12px] leading-5 text-primary"
+              className="rounded border border-danger bg-danger-surface p-3 text-[12px] leading-5 text-primary"
               ref={revisionOpen ? revisionRecoveryRef : undefined}
               role="alert"
               tabIndex={revisionOpen ? -1 : undefined}
@@ -3249,7 +3249,7 @@ export function FullProjectRequestWorkspace({
               </div>
             </>
           ) : (
-            <p className="rounded border border-accent/30 bg-accent/10 p-3 text-[12px] text-secondary">
+            <p className="rounded border border-accent bg-accent-surface p-3 text-[12px] text-secondary">
               This static build imports and reviews Project Intent Plan JSON
               only. It has no provider endpoint or key.
             </p>
@@ -3276,7 +3276,7 @@ export function FullProjectRequestWorkspace({
           ) : null}
           {error || importError ? (
             <p
-              className="rounded border border-danger/60 bg-danger/10 p-3 text-[12px]"
+              className="rounded border border-danger bg-danger-surface p-3 text-[12px]"
               ref={errorRef}
               role="alert"
               tabIndex={-1}
@@ -3287,7 +3287,7 @@ export function FullProjectRequestWorkspace({
           {planning ? (
             <>
               <div
-                className="rounded border border-accent/30 bg-accent/10 p-3 text-[12px]"
+                className="rounded border border-accent bg-accent-surface p-3 text-[12px]"
                 ref={revisionOpen ? revisionActiveRef : undefined}
                 role="status"
                 tabIndex={revisionOpen ? -1 : undefined}
@@ -3363,7 +3363,7 @@ export function FullProjectRequestWorkspace({
         </>
       ) : (
         <>
-          <div className="rounded border border-accent/30 bg-accent/10 p-3 text-[12px] leading-5">
+          <div className="rounded border border-accent bg-accent-surface p-3 text-[12px] leading-5">
             <p className="font-medium">Planning-only review</p>
             <p className="mt-1 text-secondary">
               This is a plan for {plan.targets.length} current project target
@@ -3379,7 +3379,7 @@ export function FullProjectRequestWorkspace({
           </p>
           {importError ? (
             <p
-              className="rounded border border-danger/60 bg-danger/10 p-3 text-[12px] text-danger"
+              className="rounded border border-danger bg-panel p-3 text-[12px] text-primary"
               ref={errorRef}
               role="alert"
               tabIndex={-1}
@@ -3389,7 +3389,7 @@ export function FullProjectRequestWorkspace({
           ) : null}
           {comparisonFeedback ? (
             <p
-              className={`rounded border p-3 text-[11px] ${comparisonFeedback.kind === "failure" ? "border-danger/60 bg-danger/10 text-danger" : "border-border bg-input text-secondary"}`}
+              className={`rounded border p-3 text-[11px] ${comparisonFeedback.kind === "failure" ? "border-danger bg-panel text-primary" : "border-border bg-input text-secondary"}`}
               role={comparisonFeedback.kind === "failure" ? "alert" : "status"}
             >
               {comparisonFeedback.message}
@@ -3417,7 +3417,7 @@ export function FullProjectRequestWorkspace({
                 <span className="rounded border border-border bg-panel px-2 py-1 text-[10px] text-secondary">
                   Review Only
                 </span>
-                <span className="rounded border border-yellow-500/40 bg-yellow-500/10 px-2 py-1 text-[10px] text-yellow-200">
+                <span className="rounded border border-yellow-500/40 bg-yellow-500/10 px-2 py-1 text-[10px] text-primary">
                   Unverified
                 </span>
               </div>
@@ -3586,7 +3586,7 @@ export function FullProjectRequestWorkspace({
                 ) : null}
                 {comparisonDraft.overall === "changed" ? (
                   <button
-                    className="focus-ring min-h-11 rounded border border-danger/60 px-3 text-[12px] text-danger hover:bg-danger/10"
+                    className="focus-ring min-h-11 rounded border border-danger px-3 text-[12px] text-primary hover:bg-hover"
                     onClick={replaceCurrentComparison}
                     type="button"
                   >
@@ -3934,7 +3934,7 @@ export function FullProjectRequestWorkspace({
                         </p>
                         {noteError ? (
                           <p
-                            className="mt-1 text-[11px] text-danger"
+                            className="mt-1 text-[11px] text-primary"
                             id={`${inputPrefix}-note-error`}
                             role="alert"
                           >
@@ -3977,7 +3977,7 @@ export function FullProjectRequestWorkspace({
               <span className="rounded border border-border bg-panel px-2 py-1 text-[10px] text-secondary">
                 Local Only
               </span>
-              <span className="rounded border border-yellow-500/40 bg-yellow-500/10 px-2 py-1 text-[10px] text-yellow-200">
+              <span className="rounded border border-yellow-500/40 bg-yellow-500/10 px-2 py-1 text-[10px] text-primary">
                 Unverified
               </span>
             </div>
@@ -4051,7 +4051,7 @@ export function FullProjectRequestWorkspace({
                     ? ""
                     : "s"}
                 </p>
-                <p className="mt-1 text-[11px] font-medium text-yellow-200">
+                <p className="mt-1 text-[11px] font-medium text-primary">
                   Canary Required
                 </p>
                 <p className="mt-2 text-[11px] leading-4 text-secondary">
@@ -4166,7 +4166,7 @@ export function FullProjectRequestWorkspace({
                   />
                 </label>
                 <button
-                  className="focus-ring min-h-11 w-full rounded border border-danger/60 px-3 text-[12px] text-danger hover:bg-danger/10"
+                  className="focus-ring min-h-11 w-full rounded border border-danger px-3 text-[12px] text-primary hover:bg-hover"
                   onClick={() => setStartOverOpen(true)}
                   type="button"
                 >
@@ -4246,7 +4246,7 @@ export function FullProjectRequestWorkspace({
                 </button>
                 {reviewerNotesInvalid ? (
                   <p
-                    className="text-[11px] leading-4 text-danger"
+                    className="text-[11px] leading-4 text-primary"
                     id="reviewer-note-summary-blocker"
                   >
                     Fix the local reviewer note before copying or downloading

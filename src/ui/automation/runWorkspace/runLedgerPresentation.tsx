@@ -149,7 +149,7 @@ export function RepairAccountingNotice({
       className="mt-2 rounded border border-yellow-400/30 bg-yellow-400/10 p-3"
       data-agent-run-repaired="true"
     >
-      <p className="text-[13px] font-medium text-yellow-100">
+      <p className="text-[13px] font-medium text-primary">
         Repaired run
       </p>
       {/* The sentence below is asserted verbatim by RunReceiptTail's tests and

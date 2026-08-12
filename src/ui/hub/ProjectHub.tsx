@@ -513,7 +513,7 @@ export function ProjectHub(props: ProjectHubProps) {
                   <>
                     {projectResults.length > 0 ? (
                       <div aria-label="Projects" role="group">
-                        <div className="px-3 pb-1 pt-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted">
+                        <div className="px-3 pb-1 pt-1.5 text-[10px] font-semibold uppercase tracking-wide text-secondary">
                           Projects
                         </div>
                         {projectResults.map(renderSearchRow)}
@@ -521,7 +521,7 @@ export function ProjectHub(props: ProjectHubProps) {
                     ) : null}
                     {documentResults.length > 0 ? (
                       <div aria-label="Documents" role="group">
-                        <div className="px-3 pb-1 pt-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted">
+                        <div className="px-3 pb-1 pt-1.5 text-[10px] font-semibold uppercase tracking-wide text-secondary">
                           Documents
                         </div>
                         {documentResults.map(renderSearchRow)}

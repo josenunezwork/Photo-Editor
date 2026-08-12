@@ -253,7 +253,7 @@ export function ToolOptionsBar() {
           <span className="block max-w-[240px]">
             <span className="flex min-w-32 items-center justify-between gap-5">
               <span>{activeToolMeta.label}</span>
-              <span className="numeric text-muted">{activeToolMeta.shortcut}</span>
+              <span className="numeric text-secondary">{activeToolMeta.shortcut}</span>
             </span>
             <span className="mt-1 block leading-4 text-secondary">{activeToolMeta.hint}</span>
           </span>
@@ -1697,7 +1697,7 @@ function BrushTipPicker({
                     <span className="grid h-8 w-8 shrink-0 place-items-center rounded bg-canvas"><BrushTipThumbnail dataUrl={stored.dataUrl} tip={decodedTips[stored.id]} /></span>
                     <span className="truncate">{stored.name}</span>
                   </button>
-                  <button aria-label={'Delete brush tip “' + stored.name + '”'} className="focus-ring rounded p-1 text-muted hover:bg-danger/10 hover:text-danger" onClick={() => setPendingDeleteId(stored.id)} type="button"><Trash2 aria-hidden="true" className="h-3.5 w-3.5" /></button>
+                  <button aria-label={'Delete brush tip “' + stored.name + '”'} className="focus-ring rounded p-1 text-muted hover:bg-danger-surface hover:text-danger" onClick={() => setPendingDeleteId(stored.id)} type="button"><Trash2 aria-hidden="true" className="h-3.5 w-3.5" /></button>
                 </div>
               ))}
             </div>

@@ -234,7 +234,7 @@ export function StartSection({
             type="button"
           >
             <span>More starting options</span>
-            <span className="text-[10px] text-muted">{showMoreStartOptions ? 'Hide' : 'Presets and sample tours'}</span>
+            <span className="text-[10px] text-secondary">{showMoreStartOptions ? 'Hide' : 'Presets and sample tours'}</span>
           </button>
         ) : null}
         <div
@@ -243,8 +243,8 @@ export function StartSection({
         >
           <div className="rounded border border-border bg-panel-raised px-4 py-2.5">
             <div className="mb-2 flex items-center justify-between">
-              <div className="text-[11px] font-medium uppercase tracking-normal text-muted">Sample tour</div>
-              <div className="text-[10px] text-muted">Opens editable</div>
+              <div className="text-[11px] font-medium uppercase tracking-normal text-secondary">Sample tour</div>
+              <div className="text-[10px] text-secondary">Opens editable</div>
             </div>
             <div aria-label="Sample tour" className="grid grid-cols-1 gap-2 sm:grid-cols-3" role="list">
               {sampleTourItems.map((item) => (
@@ -280,8 +280,8 @@ export function StartSection({
           </div>
           <div className="mt-3 rounded border border-border bg-panel-raised px-4 py-2.5">
             <div className="mb-2 flex items-center justify-between">
-              <div className="text-[11px] font-medium uppercase tracking-normal text-muted">Canvas presets</div>
-              <div className="text-[10px] text-muted">Transparent, 72 DPI</div>
+              <div className="text-[11px] font-medium uppercase tracking-normal text-secondary">Canvas presets</div>
+              <div className="text-[10px] text-secondary">Transparent, 72 DPI</div>
             </div>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
               {DOCUMENT_SIZE_PRESETS.map((preset: DocumentSizePreset) => {
@@ -322,7 +322,7 @@ export function StartSection({
         ) : null}
 
         <div
-          className="mt-4 flex flex-col items-center gap-1.5 rounded border border-border bg-canvas/70 px-4 py-2.5 text-center text-[12px] text-secondary"
+          className="mt-4 flex flex-col items-center gap-1.5 rounded border border-border bg-canvas px-4 py-2.5 text-center text-[12px] text-secondary"
           data-hub-drop-hint="true"
         >
           <span>Drop an image, .gimpshop, .ora, or .psd document anywhere on the canvas</span>

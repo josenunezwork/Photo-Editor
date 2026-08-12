@@ -155,6 +155,28 @@ function renderWorkspace(options: { executionAvailable?: boolean } = {}) {
   return { acquireExecutionLease, release, detach, settle, onExactPublication, snapshotComposite };
 }
 
+/**
+ * Every action button in this workspace is `busy`-gated: it stays `disabled`
+ * for the whole of the asynchronous tail behind the previous click. Preparing a
+ * preview, for instance, is only *started* when `snapshotComposite` is called —
+ * the run control does not become actionable until the composite resolves, its
+ * digest is computed, and `status` reaches `preview-ready`. Waiting on the spy
+ * therefore proves the work began, not that the next control is live.
+ *
+ * userEvent silently swallows a click on a disabled element, so a find-then-
+ * click against a still-settling control is a no-op that fails much later and
+ * somewhere else — typically as a `waitFor` on the spy the swallowed click was
+ * supposed to trigger. On an idle worker the tail drains inside userEvent's own
+ * inter-event delays and the race is invisible; on a fork contended by the rest
+ * of the suite it does not, which is why this only ever showed up under file
+ * parallelism. Wait for actionability before every busy-gated click.
+ */
+async function clickWhenEnabled(user: ReturnType<typeof userEvent.setup>, name: string): Promise<void> {
+  const button = await screen.findByRole("button", { name });
+  await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+  await user.click(button);
+}
+
 async function admitWithPaste(user: ReturnType<typeof userEvent.setup>, procedure: unknown): Promise<void> {
   await user.click(screen.getByLabelText("Reviewed procedure JSON"));
   await user.paste(JSON.stringify(procedure));
@@ -305,10 +327,10 @@ describe("Reviewed Procedure boundaries", () => {
     await admitWithPaste(user, mutationProcedure);
     await screen.findByText(/Hide locally · 1\/4 edits/i);
     await user.click(screen.getByRole("checkbox", { name: /I acknowledge/i }));
-    await user.click(screen.getByRole("button", { name: "Prepare Local Preview" }));
+    await clickWhenEnabled(user, "Prepare Local Preview");
     await waitFor(() => expect(snapshotComposite).toHaveBeenCalledTimes(1));
     await screen.findByRole("img", { name: "Exact local procedure preview" });
-    await user.click(screen.getByRole("button", { name: "Run Until Next Review" }));
+    await clickWhenEnabled(user, "Run Until Next Review");
 
     await screen.findByText(/Checkpoint retained\. The post-mutation preview is unavailable/i);
     expect(useEditorStore.getState().document?.layers[0]?.visible).toBe(false);
@@ -347,13 +369,13 @@ describe("Reviewed Procedure boundaries", () => {
     await screen.findByText("Reviewed Procedure V3");
     const select = await screen.findByLabelText("Bind Subject");
     await user.selectOptions(select, (select as HTMLSelectElement).options[1]!.value);
-    await user.click(screen.getByRole("button", { name: "Bind Roles" }));
+    await clickWhenEnabled(user, "Bind Roles");
     await screen.findByText(/Roles bound to exact local layers/i);
-    await user.click(screen.getByRole("button", { name: "Prepare Exact Preview" }));
+    await clickWhenEnabled(user, "Prepare Exact Preview");
     await waitFor(() => expect(snapshotComposite).toHaveBeenCalled());
     deferredV3Permit.enabled = true;
     const warning = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    await user.click(screen.getByRole("button", { name: "Run Until Next Review" }));
+    await clickWhenEnabled(user, "Run Until Next Review");
     await waitFor(() => expect(acquireExecutionLease).toHaveBeenCalledTimes(1));
     cleanup();
     deferredV3Permit.resolve?.();

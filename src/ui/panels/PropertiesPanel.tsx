@@ -755,7 +755,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
         <div className="flex items-center justify-between border-b border-border bg-panel-raised px-3 py-2">
           <div className="min-w-0">
             <div className="truncate text-[12px] font-medium text-primary">Adjustments &amp; Filters</div>
-            <div className="truncate text-[10px] uppercase tracking-normal text-muted">{activeLayer.name} · {layerKindLabel}</div>
+            <div className="truncate text-[10px] uppercase tracking-normal text-secondary">{activeLayer.name} · {layerKindLabel}</div>
           </div>
           <div className="flex items-center gap-1">
             <TooltipIconButton
@@ -1036,7 +1036,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                   key={preset.id}
                 >
                   <LookPresetButton
-                    className="focus-ring h-full rounded-l pl-2 pr-1 text-accent transition-colors duration-150 ease-pro hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+                    className="focus-ring h-full rounded-l pl-2 pr-1 text-primary transition-colors duration-150 ease-pro hover:text-accent-hover disabled:cursor-not-allowed disabled:opacity-40"
                     disabled={disabled}
                     label={presetMeta.ariaLabel}
                     onApply={() => applyLookPreset(preset)}
@@ -2295,7 +2295,7 @@ function TextEditorSection({
               key={preset.id}
             >
               <TooltipButton
-                className="focus-ring h-full rounded-l pl-2 pr-1 text-accent transition-colors duration-150 ease-pro hover:text-primary"
+                className="focus-ring h-full rounded-l pl-2 pr-1 text-primary transition-colors duration-150 ease-pro hover:text-accent-hover"
                 label={presetMeta.ariaLabel}
                 onClick={() => applyTextStylePreset(preset.id)}
                 tooltip={presetMeta.tooltip}
@@ -2729,7 +2729,7 @@ function LookPresetButton({
 }) {
   const controlClassName = clsx(
     className,
-    previewing && 'border-accent-muted bg-accent-muted/30 text-accent-hover',
+    previewing && 'border-accent-muted bg-accent-surface text-accent-hover',
     disabled && 'cursor-not-allowed opacity-40 hover:border-border hover:text-muted',
   );
 
@@ -3244,7 +3244,7 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
               key={preset.id}
             >
               <TooltipButton
-                className="focus-ring h-full rounded-l pl-2 pr-1 text-accent transition-colors duration-150 ease-pro hover:text-primary"
+                className="focus-ring h-full rounded-l pl-2 pr-1 text-primary transition-colors duration-150 ease-pro hover:text-accent-hover"
                 label={presetMeta.ariaLabel}
                 onClick={() => applyLayerStylePreset(preset.id)}
                 tooltip={presetMeta.tooltip}
@@ -3550,7 +3550,7 @@ function EffectRow({ active, canMoveDown, canMoveUp, dragging, dropIndicator, no
         'relative grid min-h-[38px] grid-cols-[22px_1fr_28px_28px_28px_28px_28px] items-center gap-1 border-b border-border px-2 py-1.5 last:border-b-0',
         'transition-colors duration-150 ease-pro hover:bg-hover',
         active && 'bg-active shadow-[inset_2px_0_0_var(--accent)]',
-        soloing && 'bg-accent-muted/35 ring-1 ring-inset ring-accent-muted',
+        soloing && 'bg-accent-muted ring-1 ring-inset ring-accent',
         dragging && 'opacity-50',
       )}
       data-effect-soloing={soloing ? 'true' : 'false'}
@@ -3679,7 +3679,7 @@ function NodeEditor({
       <div className="flex items-center justify-between gap-2 border-b border-border bg-panel-raised px-3 py-2">
         <div className="min-w-0">
           <div className="truncate text-[12px] font-medium text-primary">{definition.label}</div>
-          <div className="text-[10px] uppercase tracking-normal text-muted">{definition.category}</div>
+          <div className="text-[10px] uppercase tracking-normal text-secondary">{definition.category}</div>
         </div>
         <TooltipIconButton
           label={'Reset ' + definition.label + ' to defaults'}

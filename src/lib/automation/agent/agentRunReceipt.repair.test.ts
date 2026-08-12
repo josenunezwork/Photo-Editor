@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  agentRunEditAccountingV1,
   agentRunReceiptMarkdownV1,
   buildAgentRunReceiptV1,
 } from "./agentRunReceipt";
@@ -224,5 +225,136 @@ describe("Agent Run receipt repair accounting (ADR 0026)", () => {
 
     const clean = agentRunReceiptMarkdownV1(buildAgentRunReceiptV1(unrepairedRun())!);
     expect(clean).toContain("0 reverted attempts");
+  });
+});
+
+const revert = (
+  turn: number,
+  actionId: string,
+  revisionBefore: number,
+  revisionAfter: number,
+  summaryCode = "repair-attempt-reverted",
+) => ({
+  turn,
+  actionId,
+  kind: "execution",
+  tool: "gimpshop.revert_last_agent_change",
+  outcome: "ok",
+  sideEffect: "mutation",
+  revisionBefore,
+  revisionAfter,
+  summaryCode,
+  errorCode: null,
+});
+
+const run = (
+  journal: readonly unknown[],
+  counts: Readonly<{ turns: number; mutations: number }>,
+) => ({
+  model: "gemini-3.6-flash",
+  profile: "agentic-reasoning-v1",
+  budget: { maxTurns: 20, maxMutations: 4, maxVisualObservations: 12 },
+  counts: { ...counts, visualObservations: 0 },
+  terminal: { stage: "finished", status: "agent-completed" },
+  journal: [inspection, ...journal],
+  readResults,
+});
+
+describe("Agent Run receipt edit accounting (ADR 0026)", () => {
+  it("reads ADR 0026's sentence for a three-attempt repair", () => {
+    // Exactly the run the ADR describes: three attempts, two of them proven
+    // undone. `provenMutations` reports 5 because it counts the reverts too.
+    const receipt = buildAgentRunReceiptV1(
+      run(
+        [
+          mutation(1, "attempt-1", 3, 4),
+          revert(1, "revert-1", 4, 3),
+          mutation(2, "attempt-2", 3, 4),
+          revert(2, "revert-2", 4, 3),
+          mutation(3, "attempt-3", 3, 4),
+        ],
+        { turns: 3, mutations: 1 },
+      ),
+    );
+    expect(receipt).not.toBeNull();
+    expect(receipt!.counts.provenMutations).toBe(5);
+    expect(agentRunEditAccountingV1(receipt!)).toEqual({
+      attempts: 3,
+      reverted: 2,
+      committed: 1,
+    });
+    expect(agentRunReceiptMarkdownV1(receipt!)).toContain(
+      "- Edits: 3 attempts, 2 reverted, 1 committed",
+    );
+  });
+
+  it("counts a resource-restore revert as cancelling, though it moves the revision forward", () => {
+    // `revisionAfter === revisionBefore + 1` — the restore is itself a forward
+    // revision. Revision arithmetic reads 3 surviving edits across 3 -> 6 here;
+    // only one edit actually survives.
+    const receipt = buildAgentRunReceiptV1(
+      run(
+        [
+          mutation(1, "attempt-1", 3, 4),
+          revert(1, "revert-1", 4, 5),
+          mutation(2, "attempt-2", 5, 6),
+        ],
+        { turns: 2, mutations: 1 },
+      ),
+    );
+    expect(receipt).not.toBeNull();
+    expect(receipt!.journal[receipt!.journal.length - 1]!.revisionAfter).toBe(6);
+    expect(agentRunEditAccountingV1(receipt!)).toEqual({
+      attempts: 2,
+      reverted: 1,
+      committed: 1,
+    });
+  });
+
+  it("never goes negative when a journal opens on a revert it did not record the attempt for", () => {
+    // A continuation segment undoing the previous segment's edit. Subtracting
+    // two per revert would report -1 committed edits for a run that committed
+    // one.
+    const receipt = buildAgentRunReceiptV1(
+      run([revert(1, "revert-1", 3, 2), mutation(2, "attempt-1", 2, 3)], {
+        turns: 2,
+        mutations: 1,
+      }),
+    );
+    expect(receipt).not.toBeNull();
+    expect(receipt!.counts.attemptsReverted).toBe(1);
+    expect(agentRunEditAccountingV1(receipt!)).toEqual({
+      attempts: 1,
+      reverted: 0,
+      committed: 1,
+    });
+  });
+
+  it("counts an outright revert too, not only the refunded repair kind", () => {
+    // `executed`, not `repair-attempt-reverted`: an operator-requested revert
+    // refunds no authority, but the edit it removed is just as gone.
+    const receipt = buildAgentRunReceiptV1(
+      run([mutation(1, "attempt-1", 3, 4), revert(2, "revert-1", 4, 3, "executed")], {
+        turns: 2,
+        mutations: 2,
+      }),
+    );
+    expect(receipt).not.toBeNull();
+    expect(receipt!.counts.attemptsReverted).toBe(0);
+    expect(agentRunEditAccountingV1(receipt!)).toEqual({
+      attempts: 1,
+      reverted: 1,
+      committed: 0,
+    });
+  });
+
+  it("reports every proven mutation as committed for a run that never reverted", () => {
+    const receipt = buildAgentRunReceiptV1(unrepairedRun());
+    expect(receipt).not.toBeNull();
+    expect(agentRunEditAccountingV1(receipt!)).toEqual({
+      attempts: 1,
+      reverted: 0,
+      committed: 1,
+    });
   });
 });

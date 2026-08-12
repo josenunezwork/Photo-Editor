@@ -40,6 +40,8 @@ import {
   type AgentOutcomeEvaluationV1,
   type AgentOutcomeExpectationParseV1,
 } from "@/lib/automation/agent/agentOutcomeAssertion";
+import { projectAgentRunBurndown } from "@/lib/automation/agent/agentRunBurndown";
+import { agentRunNarrationBudgetPressureFromBurndownV1 } from "@/lib/automation/agent/agentRunNarration";
 import {
   evaluateAgentProposalReviewV1,
   type AgentTrustModeV1,
@@ -232,8 +234,11 @@ import {
   expectationSummaryLine,
 } from "./runWorkspace/OutcomeVerdictBadge";
 import {
+  CHECKPOINT_STATUS_COPY,
   OPERATOR_FEEDBACK_COPY,
   PROPOSAL_PREVIEW_COPY,
+  RECEIPT_FEEDBACK_COPY,
+  candidateOpacityAppliedMessage,
   fixedFailureCode,
   localMutationDetail,
   statusMessage,
@@ -242,6 +247,13 @@ import { humanizeAgentCode } from "./agentProposalHumanization";
 import { AgentRepairOfferCard } from "./runWorkspace/AgentRepairOfferCard";
 import { AgentRunSettingsDisclosure } from "./runWorkspace/AgentRunSettingsDisclosure";
 import { AgentAuthorityProfileNotice } from "./runWorkspace/AgentAuthorityProfileNotice";
+import {
+  AgentRunHeaderDisclosure,
+  AgentRunHeaderRail,
+  AgentRunHeaderStatus,
+  AgentRunModeTab,
+  AgentRunModeTabList,
+} from "./runWorkspace/AgentRunHeaderControls";
 import { ReviewedProcedureRecoveryNotice } from "./runWorkspace/ReviewedProcedureRecoveryNotice";
 import { ReviewedProcedureWorkspaceMount } from "./runWorkspace/ReviewedProcedureWorkspaceMount";
 import { AgentCandidateComparisonPanel } from "./runWorkspace/AgentCandidateComparisonPanel";
@@ -1368,9 +1380,7 @@ export function AgentRunWorkspace({
     setTimeline([
       { code: "document-changed-during-action", outcome: "failed", turn: 0 },
     ]);
-    setCheckpointStatus(
-      "The active document changed. The previous Agent Run was cleared; prepare a fresh exact preview for this document.",
-    );
+    setCheckpointStatus(CHECKPOINT_STATUS_COPY["active-document-switched"]);
   }, [
     commitDeferredResults,
     invalidatePreviewAuthority,
@@ -2365,7 +2375,7 @@ export function AgentRunWorkspace({
         engineDigest !== bindings.engine
       ) {
         setCheckpointStatus(
-          "This recovery checkpoint does not match the newly reviewed goal, exact source, catalog, and engine. It remains unchanged in Jobs.",
+          CHECKPOINT_STATUS_COPY["checkpoint-bindings-mismatch"],
         );
         return;
       }
@@ -4793,12 +4803,12 @@ export function AgentRunWorkspace({
     try {
       // Serialized on demand: only these handlers need the JSON text.
       await copyTextToClipboard(agentRunReceiptJsonV1(runReceipt));
-      setReceiptFeedback("Run receipt copied locally.");
+      setReceiptFeedback(RECEIPT_FEEDBACK_COPY["receipt-copied"]);
     } catch (error) {
       setReceiptFeedback(
         clipboardErrorMessage(
           error,
-          "Could not copy the run receipt. You can download it instead.",
+          RECEIPT_FEEDBACK_COPY["receipt-copy-failed"],
         ),
       );
     } finally {
@@ -4814,9 +4824,9 @@ export function AgentRunWorkspace({
         }),
         AGENT_RUN_RECEIPT_FILENAME,
       );
-      setReceiptFeedback("Run receipt download requested. Confirm it saved.");
+      setReceiptFeedback(RECEIPT_FEEDBACK_COPY["receipt-download-requested"]);
     } catch {
-      setReceiptFeedback("Could not download the run receipt.");
+      setReceiptFeedback(RECEIPT_FEEDBACK_COPY["receipt-download-failed"]);
     }
   };
   const revertDetachedProcedure = useCallback(async () => {
@@ -4846,18 +4856,14 @@ export function AgentRunWorkspace({
       controllerRef.current ||
       executionOwnerRef.current !== null
     ) {
-      setCheckpointStatus(
-        "This result is no longer eligible to keep as a local outcome example.",
-      );
+      setCheckpointStatus(CHECKPOINT_STATUS_COPY["keep-result-ineligible"]);
       setResultConversation(null);
       return;
     }
     eligibility.used = true;
     if (!rememberKeptResult) {
       if (mountedRef.current)
-        setCheckpointStatus(
-          "Result kept locally. Local outcome memory was not enabled.",
-        );
+        setCheckpointStatus(CHECKPOINT_STATUS_COPY["result-kept-memory-off"]);
       if (!mountedRef.current) return;
       setResultConversation(null);
       setStage("finished");
@@ -4892,13 +4898,13 @@ export function AgentRunWorkspace({
       if (!mountedRef.current) return;
       setCheckpointStatus(
         outcome.status === "created"
-          ? "Kept as a privacy-safe local outcome example."
-          : "Result kept. This edit is not eligible for a local outcome example.",
+          ? CHECKPOINT_STATUS_COPY["result-kept-example-saved"]
+          : CHECKPOINT_STATUS_COPY["result-kept-example-ineligible"],
       );
     } catch {
       if (mountedRef.current)
         setCheckpointStatus(
-          "Result kept locally, but the privacy-safe outcome example could not be saved.",
+          CHECKPOINT_STATUS_COPY["result-kept-example-save-failed"],
         );
     }
     if (!mountedRef.current) return;
@@ -4923,7 +4929,7 @@ export function AgentRunWorkspace({
     ) {
       resultEligibilityRef.current = null;
       setCheckpointStatus(
-        "Revert is unavailable because the exact reviewed history state changed.",
+        CHECKPOINT_STATUS_COPY["revert-unavailable-history-moved"],
       );
       return;
     }
@@ -4937,9 +4943,7 @@ export function AgentRunWorkspace({
       after.history.redoStack[after.history.redoStack.length - 1] !==
         eligibility.command
     ) {
-      setCheckpointStatus(
-        "The edit could not be verified as reverted. Review History before continuing.",
-      );
+      setCheckpointStatus(CHECKPOINT_STATUS_COPY["revert-unverified"]);
     } else {
       // A checked human Undo is a hard run boundary. Keep the prior bounded
       // receipt visible until the next explicit preview, but synchronously
@@ -4993,7 +4997,7 @@ export function AgentRunWorkspace({
       resultEligibilityRef.current = null;
       commitRepairOffer(null);
       setCheckpointStatus(
-        "Revert is unavailable because the exact reviewed history state changed.",
+        CHECKPOINT_STATUS_COPY["revert-unavailable-history-moved"],
       );
       return;
     }
@@ -5015,9 +5019,7 @@ export function AgentRunWorkspace({
       // The revert could not be proven, so nothing is refunded and no further
       // attempt is made. The document may not be where the run believes it is.
       detachRunAuthority({ runDocument: null, resetInteractionFlags: true });
-      setCheckpointStatus(
-        "The edit could not be verified as reverted. Review History before continuing.",
-      );
+      setCheckpointStatus(CHECKPOINT_STATUS_COPY["revert-unverified"]);
       addTimeline("repair-revert-failed", "failed", offer.turn);
       setStage("stopped");
       return;
@@ -5050,9 +5052,7 @@ export function AgentRunWorkspace({
     rejectedProposalRef.current = null;
     setRememberKeptResult(false);
     invalidatePreviewAuthority();
-    setCheckpointStatus(
-      "Undone, and the edit allowance was returned. Prepare a fresh exact preview and consent to let the run try a different approach.",
-    );
+    setCheckpointStatus(CHECKPOINT_STATUS_COPY["repair-attempt-undone"]);
     addTimeline("repair-attempt-reverted", "ok", offer.turn);
     setStage("paused");
   }, [
@@ -5268,7 +5268,7 @@ export function AgentRunWorkspace({
       latest !== card.command
     ) {
       setCheckpointStatus(
-        "Undo is unavailable for this deferred edit because the exact history state changed. Undo later deferred edits first, or review History.",
+        CHECKPOINT_STATUS_COPY["deferred-undo-unavailable-history-moved"],
       );
       return;
     }
@@ -5288,14 +5288,10 @@ export function AgentRunWorkspace({
     setResultDiff(null);
     setStage("stopped");
     if (undone) {
-      setCheckpointStatus(
-        "Reverted the deferred local edit. The prior run is closed; remaining deferred edits still need Keep or Undo.",
-      );
+      setCheckpointStatus(CHECKPOINT_STATUS_COPY["deferred-result-undone"]);
       addTimeline("result-undone", "ok", card.turn);
     } else {
-      setCheckpointStatus(
-        "The edit could not be verified as reverted. Review History before continuing.",
-      );
+      setCheckpointStatus(CHECKPOINT_STATUS_COPY["revert-unverified"]);
     }
   };
 
@@ -5367,9 +5363,7 @@ export function AgentRunWorkspace({
       else session.discard();
     } catch {
       if (mountedRef.current && generation === candidateGenerationRef.current)
-        setCheckpointStatus(
-          "Local candidates could not be generated for the current document.",
-        );
+        setCheckpointStatus(CHECKPOINT_STATUS_COPY["candidates-unavailable"]);
     } finally {
       if (mountedRef.current && generation === candidateGenerationRef.current)
         setCandidateGenerating(false);
@@ -5398,7 +5392,7 @@ export function AgentRunWorkspace({
     )
       return;
     checkpointWritingRef.current = true;
-    setCheckpointStatus("Saving a local recovery checkpoint…");
+    setCheckpointStatus(CHECKPOINT_STATUS_COPY["checkpoint-saving"]);
     try {
       const persistedJournal = persistedCheckpointJournalRef.current;
       const capturedJournal = journalRef.current;
@@ -5506,15 +5500,12 @@ export function AgentRunWorkspace({
           );
           journalRef.current = journalRef.current.slice(capturedJournal.length);
         }
-        setCheckpointStatus(
-          "Recovery checkpoint updated in Jobs. Continuing always requires a fresh reviewed segment.",
-        );
-      } else setCheckpointStatus("Checkpoint could not be saved.");
+        setCheckpointStatus(CHECKPOINT_STATUS_COPY["checkpoint-saved"]);
+      } else
+        setCheckpointStatus(CHECKPOINT_STATUS_COPY["checkpoint-save-refused"]);
     } catch {
       if (checkpointEpoch === checkpointEpochRef.current && mountedRef.current)
-        setCheckpointStatus(
-          "Checkpoint could not be saved. Your local run remains available in this tab.",
-        );
+        setCheckpointStatus(CHECKPOINT_STATUS_COPY["checkpoint-save-failed"]);
     } finally {
       checkpointWritingRef.current = false;
     }
@@ -5657,7 +5648,7 @@ export function AgentRunWorkspace({
         pendingProposalReviewRef.current
       ) {
         setCheckpointStatus(
-          "Stop the active Agent Run and wait for it to settle before continuing a recovery checkpoint.",
+          CHECKPOINT_STATUS_COPY["checkpoint-resume-blocked-by-live-run"],
         );
         return;
       }
@@ -5713,7 +5704,7 @@ export function AgentRunWorkspace({
           setStage("idle");
           setStatusCode("run-cleared");
           setCheckpointStatus(
-            "Interrupted run loaded as redacted recovery information only. Re-enter the matching goal and prepare a new exact source preview; no prior proposal or authority was restored.",
+            CHECKPOINT_STATUS_COPY["checkpoint-resumed-redacted"],
           );
           focus.afterFrame({
             preventScroll: true,
@@ -6162,89 +6153,78 @@ export function AgentRunWorkspace({
             Describe an outcome, then review the exact preview and every edit.
           </p>
         </div>
-        <div className="flex shrink-0 flex-col items-end gap-1">
-          <button
-            aria-label={localAiCompanionEnabled
+        {/* IMP31 item 13 — the header's four control idioms, harmonized.
+            The rail speaks one language in three weights: the mode control
+            below is the heaviest, these two dialog openers are the reference
+            tier, and the status readout is an indicator with no control
+            chrome at all. See `AgentRunHeaderControls.tsx`. */}
+        <AgentRunHeaderRail
+          status={
+            localAiCompanionEnabled ? (
+              <AgentRunHeaderStatus
+                ariaLabel={
+                  companionState === "ready"
+                    ? "Gemini companion connected"
+                    : companionState === "checking"
+                      ? "Checking Gemini companion"
+                      : "Gemini companion unavailable"
+                }
+                tone={
+                  companionState === "ready"
+                    ? "ready"
+                    : companionState === "checking"
+                      ? "checking"
+                      : "attention"
+                }
+              >
+                {companionState === "ready"
+                  ? "Gemini Ready"
+                  : companionState === "checking"
+                    ? "Checking…"
+                    : "Gemini Offline"}
+              </AgentRunHeaderStatus>
+            ) : (
+              <AgentRunHeaderStatus
+                ariaLabel="Local planner runs on this device"
+                tone="ready"
+              >
+                On-device
+              </AgentRunHeaderStatus>
+            )
+          }
+        >
+          <AgentRunHeaderDisclosure
+            ariaLabel={localAiCompanionEnabled
               ? `Explore ${AGENT_CAPABILITY_CATALOG_SUMMARY_V1.total} Capabilities: ${AGENT_CAPABILITY_CATALOG_SUMMARY_V1.agentRun} ready in Agent Run and ${AGENT_CAPABILITY_STARTERS_V1.length} guided starters`
               : `Explore Local Planner: ${KEYLESS_LOCAL_PLANNER_INTENTS_SOURCE_V1.length} supported bounded edits and ${KEYLESS_LOCAL_PLANNER_STARTERS_V1.length} starters`}
-            aria-haspopup="dialog"
-            aria-expanded={capabilityBrowserOpen}
-            className="focus-ring min-h-11 rounded border border-border bg-panel px-2 py-1 text-left text-[11px] leading-4 text-primary hover:bg-hover"
-            onClick={() => setCapabilityBrowserOpen(true)}
-            ref={focus.bind("capabilityBrowserButton")}
-            type="button"
-          >
-            <span className="block font-medium">
-              {localAiCompanionEnabled
-                ? `Explore ${AGENT_CAPABILITY_CATALOG_SUMMARY_V1.total} Capabilities`
-                : "Explore Local Planner"}
-            </span>
-            <span className="block text-[10px] text-muted">
-              {localAiCompanionEnabled
+            buttonRef={focus.bind("capabilityBrowserButton")}
+            detail={
+              localAiCompanionEnabled
                 ? `${AGENT_CAPABILITY_CATALOG_SUMMARY_V1.agentRun} ready · ${AGENT_CAPABILITY_STARTERS_V1.length} guided starters`
-                : `${KEYLESS_LOCAL_PLANNER_STARTERS_V1.length} bounded edits · on-device`}
-            </span>
-          </button>
-          <button
-            aria-expanded={operationPolicyOpen}
-            aria-haspopup="dialog"
-            aria-label={`Agent Operation Policy: ${operationPolicySummary.tightenedCount} of ${operationPolicySummary.totalCount} classes tightened`}
-            className="focus-ring min-h-11 rounded border border-border bg-panel px-2 py-1 text-left text-[11px] leading-4 text-primary hover:bg-hover"
-            onClick={() => setOperationPolicyOpen(true)}
-            type="button"
-          >
-            <span className="block font-medium">Agent Operation Policy</span>
-            <span className="block text-[10px] text-muted">
-              {operationPolicy.status === "unreadable"
+                : `${KEYLESS_LOCAL_PLANNER_STARTERS_V1.length} bounded edits · on-device`
+            }
+            expanded={capabilityBrowserOpen}
+            label={
+              localAiCompanionEnabled
+                ? `Explore ${AGENT_CAPABILITY_CATALOG_SUMMARY_V1.total} Capabilities`
+                : "Explore Local Planner"
+            }
+            onClick={() => setCapabilityBrowserOpen(true)}
+          />
+          <AgentRunHeaderDisclosure
+            ariaLabel={`Agent Operation Policy: ${operationPolicySummary.tightenedCount} of ${operationPolicySummary.totalCount} classes tightened`}
+            detail={
+              operationPolicy.status === "unreadable"
                 ? "Unreadable \u00b7 reviewing everything"
                 : operationPolicySummary.tightenedCount === 0
                   ? "No classes tightened"
-                  : `${operationPolicySummary.tightenedCount} of ${operationPolicySummary.totalCount} tightened`}
-            </span>
-          </button>
-          {localAiCompanionEnabled ? <span
-            aria-label={
-              companionState === "ready"
-                ? "Gemini companion connected"
-                : companionState === "checking"
-                  ? "Checking Gemini companion"
-                  : "Gemini companion unavailable"
+                  : `${operationPolicySummary.tightenedCount} of ${operationPolicySummary.totalCount} tightened`
             }
-            className={
-              "inline-flex items-center gap-1 text-[10px] " +
-              (companionState === "ready"
-                ? "text-emerald-300"
-                : companionState === "checking"
-                  ? "text-muted"
-                  : "text-yellow-200")
-            }
-            role="status"
-          >
-            <span
-              aria-hidden="true"
-              className={
-                "h-1.5 w-1.5 rounded-full " +
-                (companionState === "ready"
-                  ? "bg-emerald-400"
-                  : companionState === "checking"
-                    ? "bg-muted"
-                    : "bg-yellow-300")
-              }
-            />
-            {companionState === "ready"
-              ? "Gemini Ready"
-              : companionState === "checking"
-                ? "Checking…"
-                : "Gemini Offline"}
-          </span> : <span
-            aria-label="Local planner runs on this device"
-            className="inline-flex items-center gap-1 text-[10px] text-emerald-300"
-            role="status"
-          >
-            <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-            On-device
-          </span>}
-        </div>
+            expanded={operationPolicyOpen}
+            label="Agent Operation Policy"
+            onClick={() => setOperationPolicyOpen(true)}
+          />
+        </AgentRunHeaderRail>
       </div>
       {/* Pre-run chrome: recovery notices, the authority profile, the
           Gemini/Procedure mode tabs, and the procedure mount. In the
@@ -6262,56 +6242,44 @@ export function AgentRunWorkspace({
           statusCode={statusCode}
         />
         {authorityProfile !== "project-l" ? (
-          <div
-            aria-label="Agent automation mode"
-            className="mt-2 grid grid-cols-2 gap-1 rounded border border-border bg-panel p-1"
-            role="tablist"
-          >
+          <AgentRunModeTabList ariaLabel="Agent automation mode">
             <p className="sr-only" id="agent-run-mode-lease-reason">
               The other automation mode is unavailable while the current action
               holds the shared execution lease.
             </p>
-            <button
-              aria-controls="agent-run-gemini-workspace"
-              aria-describedby={
+            <AgentRunModeTab
+              buttonRef={focus.bind("geminiTab")}
+              controls="agent-run-gemini-workspace"
+              describedBy={
                 executionOwner === "procedure"
                   ? "agent-run-mode-lease-reason"
                   : undefined
               }
-              aria-selected={workspaceMode === "gemini"}
-              className="focus-ring min-h-11 rounded px-2 text-[11px] text-primary hover:bg-hover disabled:opacity-45 aria-selected:bg-active"
               disabled={executionOwner === "procedure"}
               id="agent-run-gemini-tab"
               onClick={() => selectWorkspaceTab("gemini")}
               onKeyDown={onWorkspaceTabKeyDown}
-              ref={focus.bind("geminiTab")}
-              role="tab"
-              tabIndex={workspaceMode === "gemini" ? 0 : -1}
-              type="button"
+              selected={workspaceMode === "gemini"}
             >
               Gemini Run
-            </button>
-            <button
-              aria-controls="agent-run-procedure-workspace"
-              aria-describedby={
+            </AgentRunModeTab>
+            <AgentRunModeTab
+              buttonRef={focus.bind("procedureTab")}
+              controls="agent-run-procedure-workspace"
+              describedBy={
                 executionOwner === "gemini"
                   ? "agent-run-mode-lease-reason"
                   : undefined
               }
-              aria-selected={workspaceMode === "procedure"}
-              className="focus-ring min-h-11 rounded px-2 text-[11px] text-primary hover:bg-hover disabled:opacity-45 aria-selected:bg-active"
               disabled={executionOwner === "gemini"}
               id="agent-run-procedure-tab"
               onClick={() => selectWorkspaceTab("procedure")}
               onKeyDown={onWorkspaceTabKeyDown}
-              ref={focus.bind("procedureTab")}
-              role="tab"
-              tabIndex={workspaceMode === "procedure" ? 0 : -1}
-              type="button"
+              selected={workspaceMode === "procedure"}
             >
               Reviewed Procedure
-            </button>
-          </div>
+            </AgentRunModeTab>
+          </AgentRunModeTabList>
         ) : (
           <section
             aria-label="Project L authority profile"
@@ -6423,14 +6391,14 @@ export function AgentRunWorkspace({
                 onApplied={(result) => {
                   setCandidateSession(null);
                   setCheckpointStatus(
-                    `Applied ${Math.round(result.opacity * 100)}% opacity as one reversible local edit.`,
+                    candidateOpacityAppliedMessage(result.opacity),
                   );
                 }}
                 onDiscard={() => {
                   candidateSession!.discard();
                   setCandidateSession(null);
                   setCheckpointStatus(
-                    "Candidate sheet discarded. Generate a new local comparison for the current document.",
+                    CHECKPOINT_STATUS_COPY["candidate-sheet-discarded"],
                   );
                 }}
                 onGenerate={() => void generateCandidates()}
@@ -6450,7 +6418,7 @@ export function AgentRunWorkspace({
                 />
               </div></AgentRunDeferredSurface>
             ) : null}
-            {agentExportRequest && outputRuntime ? <AgentExportRequestCard request={agentExportRequest} runId={runIdRef.current ?? "local-output"} runtime={outputRuntime} onResolved={(outcome) => { setAgentExportRequest(null); setCheckpointStatus(outcome === "rejected" ? "Export request removed. No export was prepared or downloaded." : outcome === "approved" ? "Browser download was requested; disk persistence remains browser-controlled." : "Export request could not be prepared. No download was requested."); }} /> : null}
+            {agentExportRequest && outputRuntime ? <AgentExportRequestCard request={agentExportRequest} runId={runIdRef.current ?? "local-output"} runtime={outputRuntime} onResolved={(outcome) => { setAgentExportRequest(null); setCheckpointStatus(outcome === "rejected" ? CHECKPOINT_STATUS_COPY["export-request-removed"] : outcome === "approved" ? CHECKPOINT_STATUS_COPY["export-download-requested"] : CHECKPOINT_STATUS_COPY["export-request-unprepared"]); }} /> : null}
             {/*
               IMP15 lane G: the same textarea (id, label, describedby, locked
               state, focus target, and `updateGoal` teardown) wrapped in local
@@ -6525,13 +6493,13 @@ export function AgentRunWorkspace({
             {planPreviewConsentLive ? (
               <div
                 aria-label="Sharing previews while this plan runs"
-                className="mt-2 flex min-h-11 items-center justify-between gap-2 rounded border border-accent/40 bg-accent/10 px-2 text-[11px] text-primary"
+                className="mt-2 flex min-h-11 items-center justify-between gap-2 rounded border border-accent bg-accent-surface px-2 text-[11px] text-primary"
                 data-testid="agent-run-plan-preview-consent-chip"
               >
                 <span>Sharing previews · Stop</span>
                 <button
                   aria-label="Stop sharing previews"
-                  className="focus-ring min-h-9 rounded border border-border bg-panel px-2 text-[11px] text-primary hover:bg-hover"
+                  className="focus-ring min-h-11 rounded border border-border bg-panel px-2 text-[11px] text-primary hover:bg-hover"
                   onClick={revokePlanPreviewConsent}
                   type="button"
                 >
@@ -6670,7 +6638,7 @@ export function AgentRunWorkspace({
               <>
                 {localAiCompanionEnabled && companionState !== "ready" ? (
                   <div
-                    className="mt-0 flex min-h-11 min-w-0 items-center justify-between gap-2 rounded border border-yellow-400/30 bg-yellow-400/10 pl-2 text-[11px] text-yellow-100"
+                    className="mt-0 flex min-h-11 min-w-0 items-center justify-between gap-2 rounded border border-yellow-400/30 bg-yellow-400/10 pl-2 text-[11px] text-primary"
                     id="agent-run-connection-status"
                     role="status"
                   >
@@ -6696,7 +6664,7 @@ export function AgentRunWorkspace({
                 ) : null}
                 {rendererRecoveryRequired ? (
                   <div
-                    className="mt-2 rounded border border-danger/60 bg-danger/10 p-2 text-[11px] leading-4 text-primary"
+                    className="mt-2 rounded border border-danger bg-danger-surface p-2 text-[11px] leading-4 text-primary"
                     ref={focus.bind("rendererWarning")}
                     role="alert"
                     tabIndex={-1}
@@ -6736,14 +6704,14 @@ export function AgentRunWorkspace({
                             text: it states plainly that nothing leaves the
                             browser, and it never sets `allowRemoteContent`. */}
                         {activeRunSource === "local-planner" ? (
-                          <p className="mt-2 rounded border border-accent/30 bg-accent/10 p-2 text-[11px] leading-4 text-secondary">
+                          <p className="mt-2 rounded border border-accent bg-accent-surface p-2 text-[11px] leading-4 text-secondary">
                             The local planner runs entirely in this browser: this
                             exact preview, your goal, and observations are used
                             only on this device. No network request is made and
                             nothing is sent to any provider.
                           </p>
                         ) : (
-                          <p className="mt-2 rounded border border-accent/30 bg-accent/10 p-2 text-[11px] leading-4 text-secondary">
+                          <p className="mt-2 rounded border border-accent bg-accent-surface p-2 text-[11px] leading-4 text-secondary">
                             Interactive S sends Google Gemini this exact preview,
                             your displayed goal, provider-safe observations, and
                             bounded progress receipts for this reviewed segment.
@@ -6952,7 +6920,7 @@ export function AgentRunWorkspace({
                 {pendingProposalReview.details ? (
                   <section
                     aria-label="Exact proposal review details"
-                    className="mt-2 rounded border border-accent/40 bg-accent/10 p-3"
+                    className="mt-2 rounded border border-accent bg-accent-surface p-3"
                   >
                     <h3
                       className="text-[12px] font-medium text-primary"
@@ -7145,7 +7113,7 @@ export function AgentRunWorkspace({
             ) : null}
             {showLocalRegionReview ? (
               <section
-                className="mt-2 rounded border border-accent/30 bg-accent/10 p-2 text-[11px] leading-4"
+                className="mt-2 rounded border border-accent bg-accent-surface p-2 text-[11px] leading-4"
                 aria-labelledby="agent-run-local-review-title"
               >
                 {spatialGoal ? (
@@ -7186,7 +7154,7 @@ export function AgentRunWorkspace({
                 {statusCode === "local-review-project-add-failed" ||
                 statusCode === "local-review-handoff-failed" ? (
                   <div
-                    className="mt-2 rounded border border-danger/60 bg-danger/10 p-2 text-primary"
+                    className="mt-2 rounded border border-danger bg-danger-surface p-2 text-primary"
                     ref={focus.bind("localRegionRecovery")}
                     role="alert"
                     tabIndex={-1}
@@ -7348,9 +7316,7 @@ export function AgentRunWorkspace({
             // Drafting only: no run starts, no consent is granted, and a
             // live run's locked goal is never replaced from history.
             if (goalLocked) {
-              setCheckpointStatus(
-                "Stop the active run before drafting a new goal from history.",
-              );
+              setCheckpointStatus(CHECKPOINT_STATUS_COPY["goal-locked-by-live-run"]);
               return;
             }
             updateGoal(goalText);
@@ -7377,8 +7343,32 @@ export function AgentRunWorkspace({
         open={keyboard.shortcutsOpen}
         platform={keyboard.platform}
       /></AgentRunDeferredSurface> : null}
+      {/*
+        Every predicate here is copied verbatim from the corresponding card's
+        own mount condition, so the narration channel and the visible card can
+        never disagree about whether the run is waiting on the operator. Three
+        of these gates only ever arrive at a terminal stage, which is exactly
+        why they used to be announced by nothing at all.
+      */}
       <RunNarrationLiveRegion
+        budgetPressure={
+          budgetMeterVisible && telemetryLive
+            ? agentRunNarrationBudgetPressureFromBurndownV1(
+                projectAgentRunBurndown(telemetryLive, activeRunBudget).pressure,
+              )
+            : null
+        }
+        continuation={
+          availableContinuationSeed
+            ? availableContinuationSeed.outcomeCode === "budget-exhausted"
+              ? "budget-exhausted"
+              : "input-needed"
+            : null
+        }
+        milestoneReviewPending={deferredResults.length > 0 && !controllerRef.current}
+        planReviewPending={pendingPlanReview !== null}
         proposalPending={pendingProposalReview !== null}
+        repairOfferPending={Boolean(repairOffer) && !controllerRef.current}
         stage={stage}
         verdict={resultVerdict?.verdict ?? null}
       />

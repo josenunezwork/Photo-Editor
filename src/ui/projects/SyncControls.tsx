@@ -265,7 +265,7 @@ export function RemoteProjectActions({
           </Tooltip>
         ) : <button
           aria-label={'Delete ' + remoteName + ' from cloud'}
-          className="focus-ring ml-auto inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-danger hover:bg-danger/10 hover:text-danger disabled:cursor-not-allowed disabled:opacity-40"
+          className="focus-ring ml-auto inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-danger hover:bg-danger-surface hover:text-danger disabled:cursor-not-allowed disabled:opacity-40"
           data-remote-delete={remoteId}
           onClick={() => setDialog(true)}
           type="button"

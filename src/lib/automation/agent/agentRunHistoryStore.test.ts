@@ -28,11 +28,22 @@ import {
 import { createAgentRunTelemetry } from './agentRunTelemetry';
 import type { AgentRunReceiptV1 } from './agentRunReceipt';
 
+// `budget` and `counts` are part of the fixture because the store's guard now
+// proves them: every reader of a stored row dereferences them unguarded.
 function makeReceipt(overrides: Record<string, unknown> = {}): AgentRunReceiptV1 {
   return {
     version: 'agent-run-receipt-v1',
     model: 'local-model',
     profile: 'agent-run-profile-v1',
+    budget: { maxTurns: 8, maxMutations: 4, maxVisualObservations: 5 },
+    counts: {
+      turns: 2,
+      provenMutations: 1,
+      mutationAuthorityConsumed: 1,
+      visualObservations: 1,
+      attemptsReverted: 0,
+      mutationAuthorityRefunded: 0,
+    },
     terminal: { stage: 'finished', status: 'agent-completed' },
     journal: [],
     inspections: [],
@@ -209,6 +220,78 @@ describe('agentRunHistoryStore', () => {
     expect(listed.entries).toHaveLength(0);
   });
 
+  // The guard has to prove what readers dereference, not merely that the
+  // receipt is versioned data. A row missing `counts` used to append and list
+  // cleanly, then throw a TypeError inside the history panel's render.
+  it('refuses a receipt missing the counts and budget every reader dereferences', async () => {
+    const missingCounts = makeReceipt();
+    delete (missingCounts as unknown as Record<string, unknown>).counts;
+    expect((await store.append(makeInput(1, { receipt: missingCounts }))).status).toBe('invalid');
+
+    const missingBudget = makeReceipt();
+    delete (missingBudget as unknown as Record<string, unknown>).budget;
+    expect((await store.append(makeInput(2, { receipt: missingBudget }))).status).toBe('invalid');
+
+    expect(
+      (await store.append(makeInput(3, { receipt: makeReceipt({ counts: { turns: 1 } }) }))).status,
+    ).toBe('invalid');
+    expect(
+      (
+        await store.append(
+          makeInput(4, {
+            receipt: makeReceipt({
+              counts: {
+                turns: 1,
+                provenMutations: -1,
+                mutationAuthorityConsumed: 1,
+                visualObservations: 0,
+              },
+            }),
+          }),
+        )
+      ).status,
+    ).toBe('invalid');
+    expect((await store.append(makeInput(5, { receipt: makeReceipt({ journal: {} }) }))).status).toBe(
+      'invalid',
+    );
+    const listed = await store.list();
+    if (listed.status !== 'listed') throw new Error('expected listed');
+    expect(listed.entries).toHaveLength(0);
+  });
+
+  // ADR 0026 added the two repair counts without a receipt version bump, so a
+  // row written before it carries four counts and must keep decoding.
+  it('still accepts a pre-ADR-0026 receipt carrying no repair counts', async () => {
+    const legacy = makeReceipt({
+      counts: {
+        turns: 2,
+        provenMutations: 1,
+        mutationAuthorityConsumed: 1,
+        visualObservations: 1,
+      },
+    });
+    expect((await store.append(makeInput(1, { receipt: legacy }))).status).toBe('stored');
+    const listed = await store.list();
+    if (listed.status !== 'listed') throw new Error('expected listed');
+    expect(listed.corruptCount).toBe(0);
+    expect(listed.entries[0]!.receipt).toEqual(legacy);
+  });
+
+  // A row edited out-of-band is corrupt, not a render-time exception.
+  it('reads a stored row whose receipt lost its counts as corrupt', async () => {
+    await store.append(makeInput(1));
+    const stored = await store.list();
+    if (stored.status !== 'listed') throw new Error('expected listed');
+    const row = stored.entries[0]!;
+    const receipt = { ...(row.receipt as unknown as Record<string, unknown>) };
+    delete receipt.counts;
+    await putRawRow(factory, { ...row, receipt });
+    const listed = await store.list();
+    if (listed.status !== 'listed') throw new Error('expected listed');
+    expect(listed.corruptCount).toBe(1);
+    expect(listed.entries).toHaveLength(0);
+  });
+
   it('deletes a single entry and reports missing thereafter', async () => {
     await store.append(makeInput(1));
     await store.append(makeInput(2));
@@ -377,7 +460,9 @@ describe('agentRunHistoryStore rewind ledger', () => {
     const oversized = await store.append(
       makeInput(1, {
         rewind: makeLedger(4),
-        receipt: makeReceipt({ journal: ['x'.repeat(MAX_AGENT_RUN_HISTORY_ENTRY_BYTES)] }),
+        receipt: makeReceipt({
+          journal: [{ summaryCode: 'x'.repeat(MAX_AGENT_RUN_HISTORY_ENTRY_BYTES) }],
+        }),
       }),
     );
     expect(oversized).toEqual({

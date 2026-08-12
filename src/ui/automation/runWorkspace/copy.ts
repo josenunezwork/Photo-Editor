@@ -308,6 +308,156 @@ export const STATUS_COPY: Readonly<Record<string, string>> = Object.freeze({
     "The rewind could not be verified, so the document may not be where you expect. Open History and settle it with Undo or Redo before continuing.",
 });
 
+/**
+ * The checkpoint status line's closed vocabulary.
+ *
+ * IMP31 item 12. These ~24 sentences lived as literals inside
+ * `AgentRunWorkspace.tsx`, which put them out of reach of anyone maintaining
+ * the product voice, and let three of them exist as hand-copies that a rewrite
+ * would have silently desynchronised.
+ *
+ * They are a **sibling** of `STATUS_COPY`, not new keys in it, for two reasons.
+ * `STATUS_COPY` is keyed by run status codes — the values `setStatusCode` and
+ * `addTimeline` emit, that `statusMessage` renders into the status panel, the
+ * receipt tail, the timeline and the authority notice — and its key set is
+ * pinned to closed protocol enums by the parity tests in
+ * `copy.repair.policy.test.ts` (which enumerates keys by prefix) and
+ * `copy.policy.test.ts`. Mixing in codes the run protocol can never emit would
+ * both break that pinning and make the fallthrough humanizer in `statusMessage`
+ * reachable for a vocabulary that has nothing to do with it. These codes name
+ * outcomes of a person's direct action on the surface — keep, revert,
+ * checkpoint, export, discard — and address exactly one element.
+ */
+export type CheckpointStatusCodeV1 =
+  | "active-document-switched"
+  | "checkpoint-bindings-mismatch"
+  | "checkpoint-saving"
+  | "checkpoint-saved"
+  | "checkpoint-save-refused"
+  | "checkpoint-save-failed"
+  | "checkpoint-resume-blocked-by-live-run"
+  | "checkpoint-resumed-redacted"
+  | "keep-result-ineligible"
+  | "result-kept-memory-off"
+  | "result-kept-example-saved"
+  | "result-kept-example-ineligible"
+  | "result-kept-example-save-failed"
+  | "revert-unavailable-history-moved"
+  | "revert-unverified"
+  | "repair-attempt-undone"
+  | "deferred-undo-unavailable-history-moved"
+  | "deferred-result-undone"
+  | "candidates-unavailable"
+  | "candidate-sheet-discarded"
+  | "export-request-removed"
+  | "export-download-requested"
+  | "export-request-unprepared"
+  | "goal-locked-by-live-run";
+
+/**
+ * Each sentence leads with what happened to the person's image, then what that
+ * means, then what to do next. What was *checked* and what was merely
+ * *attempted* stay distinguishable in words: a revert that passed its history
+ * fences says so, and one that did not says the state is uncertain rather than
+ * claiming it was put back.
+ */
+export const CHECKPOINT_STATUS_COPY: Readonly<
+  Record<CheckpointStatusCodeV1, string>
+> = Object.freeze({
+  "active-document-switched":
+    "You switched documents, so the previous run was cleared. Anything it already changed is still in the other document's History. Prepare a new exact preview to run against this one.",
+  "checkpoint-bindings-mismatch":
+    "The checkpoint was not continued and nothing was changed. It was saved against a different goal, exact source, catalog, or engine than the one you just reviewed. It is still in Jobs, unchanged — re-enter the matching goal and prepare a preview of the same source.",
+  "checkpoint-saving": "Saving a local recovery checkpoint…",
+  "checkpoint-saved":
+    "The recovery checkpoint in Jobs now covers this run's progress, and nothing in your document changed. Continuing it later always starts with a fresh reviewed preview and consent.",
+  // Two ways for one write to not happen: the local store declined it, or it
+  // threw. The person's next move is the same, so only the reason clause
+  // differs — but a shared sentence would hide which one occurred in a log.
+  "checkpoint-save-refused":
+    "The recovery checkpoint was not saved: the local Jobs store turned the write down. Nothing in your document changed and the run is still here, but closing this tab now would lose its progress.",
+  "checkpoint-save-failed":
+    "The recovery checkpoint could not be saved. Nothing in your document changed and the run is still here, but closing this tab now would lose its progress.",
+  "checkpoint-resume-blocked-by-live-run":
+    "The checkpoint was not opened and nothing changed. A run is still going in this tab, and only one may hold the document at a time. Stop it, wait for it to settle, then continue the checkpoint from Jobs.",
+  "checkpoint-resumed-redacted":
+    "Your document was not changed. Only the interrupted run's redacted progress was loaded — no goal text, no proposal, and no permission to change anything came back with it. Re-enter the matching goal and prepare a new exact source preview to carry on.",
+  "keep-result-ineligible":
+    "Your document was not changed. It has moved on since that result, so the result can no longer be kept as a local outcome example and nothing was saved.",
+  "result-kept-memory-off":
+    "The edit stays in your document. Local outcome memory is off, so nothing was recorded about it.",
+  "result-kept-example-saved":
+    "The edit stays in your document, and a privacy-safe example was saved on this device. It records the kind of edit, never your image or your goal text.",
+  "result-kept-example-ineligible":
+    "The edit stays in your document. This edit is not eligible for a local outcome example, so nothing was recorded.",
+  "result-kept-example-save-failed":
+    "The edit stays in your document and is unaffected. The privacy-safe outcome example could not be saved, so nothing was recorded.",
+  "revert-unavailable-history-moved":
+    "Nothing was undone. History no longer holds the exact reviewed state this revert was checked against, so Agent Run left it alone. Step back with the editor's own Undo if you want to.",
+  // The revert ran and its history fences did not hold. Saying the document is
+  // uncertain is the whole content of this message; "could not be verified"
+  // read as a process complaint rather than a fact about the image.
+  "revert-unverified":
+    "Undo ran, but the editor could not prove the document is exactly as it was, so what is on screen now is uncertain. Open History and check the last few steps before you continue.",
+  "repair-attempt-undone":
+    "The edit was undone, and the revert was checked against History. The run's edit allowance was returned and the run is still open — prepare a fresh exact preview and consent to let it try a different approach.",
+  "deferred-undo-unavailable-history-moved":
+    "Nothing was undone. This deferred edit is no longer the most recent step in History, so it cannot be undone on its own. Undo the later deferred edits first, or open History and step back there.",
+  "deferred-result-undone":
+    "That deferred edit was undone and the document is back to the step before it. The run it came from is now closed, and any other deferred edits still need Keep or Undo from you.",
+  "candidates-unavailable":
+    "Your document was not changed. The local comparison could not be built for it, so there is nothing to compare. Try again, or adjust the layer yourself in the editor.",
+  "candidate-sheet-discarded":
+    "The comparison was discarded and your document is unchanged. Generate a new local comparison when you want to compare again.",
+  "export-request-removed":
+    "You turned down the export request. Nothing was prepared and nothing was downloaded.",
+  "export-download-requested":
+    "The download was handed to your browser. Whether it reaches your disk is the browser's decision, so check your downloads to confirm it saved.",
+  "export-request-unprepared":
+    "The export could not be prepared, so no download was requested. Your document was not changed.",
+  "goal-locked-by-live-run":
+    "The goal was not replaced. A run is going and its goal stays locked until it ends. Stop the run, then draft a new goal from history.",
+});
+
+/**
+ * The one checkpoint status that carries a value. It is a function rather than
+ * a table entry so the percentage cannot drift out of the sentence, and it
+ * closes on the same "Undo is available" ending `localMutationDetail` uses for
+ * every other applied edit.
+ */
+export function candidateOpacityAppliedMessage(opacity: number): string {
+  return `Set the active layer to ${Math.round(opacity * 100).toString()}% opacity. That is one local edit, and Undo is available.`;
+}
+
+/**
+ * The run receipt handoff's feedback line — a different element from the
+ * checkpoint status, so a separate table, exactly as `STREAM_STAGE_COPY` and
+ * `PROPOSAL_PREVIEW_COPY` are separated by the surface they address.
+ *
+ * These four sentences are deliberately left at their existing wording:
+ * `AgentRunHistoryPanel.tsx` carries a byte-identical hand-copy of all four
+ * (its own `setFeedback` calls) and `docs/manual/agent-run.md` quotes two of
+ * them. Rewriting here alone would make the two receipt surfaces disagree —
+ * the exact defect this lift exists to prevent. Point the history panel at this
+ * table first, then the copy owner can rewrite all four in one place.
+ */
+export type ReceiptFeedbackCodeV1 =
+  | "receipt-copied"
+  | "receipt-copy-failed"
+  | "receipt-download-requested"
+  | "receipt-download-failed";
+
+export const RECEIPT_FEEDBACK_COPY: Readonly<
+  Record<ReceiptFeedbackCodeV1, string>
+> = Object.freeze({
+  "receipt-copied": "Run receipt copied locally.",
+  "receipt-copy-failed":
+    "Could not copy the run receipt. You can download it instead.",
+  "receipt-download-requested":
+    "Run receipt download requested. Confirm it saved.",
+  "receipt-download-failed": "Could not download the run receipt.",
+});
+
 export function fixedFailureCode(error: unknown): string {
   if (
     error instanceof AgentCompanionFailureError ||

@@ -143,7 +143,7 @@ export function ProjectCard({
           <button
             aria-label={`Project actions for ${project.name}`}
             className={
-              'focus-ring absolute right-1.5 top-1.5 grid h-6 w-6 place-items-center rounded border border-border bg-panel-raised/90 text-secondary shadow-sm shadow-black/20 transition-opacity duration-150 ease-pro hover:bg-hover hover:text-primary focus-visible:opacity-100 data-[state=open]:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10 [@media(pointer:coarse)]:opacity-100 ' +
+              'focus-ring absolute right-1.5 top-1.5 grid h-6 w-6 place-items-center rounded border border-border bg-panel-raised text-secondary shadow-sm shadow-black/20 transition-opacity duration-150 ease-pro hover:bg-hover hover:text-primary focus-visible:opacity-100 data-[state=open]:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10 [@media(pointer:coarse)]:opacity-100 ' +
               (menuOpen ? 'opacity-100' : 'opacity-0')
             }
             data-project-card-menu={project.id}
@@ -174,13 +174,13 @@ export function ProjectCard({
       {dropActive ? (
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 z-10 rounded border-2 border-dashed border-accent bg-accent/10"
+          className="pointer-events-none absolute inset-0 z-10 rounded border-2 border-dashed border-accent bg-accent-veil"
         />
       ) : null}
 
       {/* Ingest progress bar while bulkIngest streams files onto this project. */}
       {ingestProgress ? (
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 rounded-b bg-panel-raised/95 p-2">
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 rounded-b bg-panel-raised p-2">
           <div className="h-1 w-full overflow-hidden rounded-full bg-input">
             <div
               className="h-full rounded-full bg-accent transition-[width] duration-150 ease-pro"

@@ -19,13 +19,18 @@ describe("runHistoryTone", () => {
 
   /**
    * IMP30 R0-P4 moved this map out of `AgentRunInsightsPanel.tsx` unchanged.
-   * The strings are pinned so the move stays a move: the insights charts fill
-   * with `currentColor`, so any edit here repaints them.
+   * The strings stay pinned so an edit here is always deliberate: the insights
+   * charts fill with `currentColor`, so any change repaints them.
+   *
+   * `stopped` moved off `text-yellow-300` in IMP31. That literal was one fixed
+   * tint for both themes and measured 1.19:1 against the light panel, so the
+   * stopped series was effectively invisible there; `--warn` is theme-aware and
+   * clears 4.5:1 on every surface of both themes.
    */
   it("keeps the chart colour token the insights panel shipped with", () => {
     expect(TONE_CHART_TEXT_CLASSES).toEqual({
       completed: "text-accent",
-      stopped: "text-yellow-300",
+      stopped: "text-warn",
       attention: "text-danger",
       update: "text-muted",
     });

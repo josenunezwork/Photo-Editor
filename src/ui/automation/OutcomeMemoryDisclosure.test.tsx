@@ -19,4 +19,22 @@ describe("OutcomeMemoryDisclosure", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: /send these anonymized/i }));
     expect(onConsentChange).toHaveBeenCalledWith(true);
   });
+
+  it("describes each profile select with the scope sentence, and the checkbox with the consent copy", () => {
+    render(<OutcomeMemoryDisclosure consented={false} onConsentChange={vi.fn()} onProfileChange={vi.fn()} profile={DEFAULT_OUTCOME_MEMORY_PROFILE} />);
+
+    for (const name of [/task pack/i, /asset class/i, /complexity/i]) {
+      const select = screen.getByRole("combobox", { name });
+      expect(select.getAttribute("aria-describedby")).toBe("outcome-memory-profile-scope");
+      expect(select.className).toContain("min-h-11");
+    }
+    expect(document.getElementById("outcome-memory-profile-scope")?.textContent).toContain(
+      "it does not use or store your goal text",
+    );
+
+    // The consent copy stays attached to the consent control and nothing else.
+    expect(
+      screen.getByRole("checkbox", { name: /send these anonymized/i }).getAttribute("aria-describedby"),
+    ).toBe("outcome-memory-disclosure");
+  });
 });

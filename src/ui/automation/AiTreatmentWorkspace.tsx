@@ -424,7 +424,7 @@ function orderedRecipeSteps(artifact: AiTreatmentPlanArtifact) {
         ))}
       </ol>
       {exportStep ? (
-        <div className="mt-3 rounded border border-accent/30 bg-accent/10 p-3">
+        <div className="mt-3 rounded border border-accent bg-accent-surface p-3">
           <h4 className="font-medium text-primary">Final Export</h4>
           <p className="mt-1 text-primary">{exportStep.label}</p>
           {exportStep.details.map((detail) => (
@@ -2647,7 +2647,7 @@ export function AiTreatmentWorkspace({
   const firstScreenImportRecovery = importRecoveryError ? (
     <section
       aria-labelledby="ai-treatment-first-screen-import-recovery-title"
-      className="focus-ring rounded border border-danger/60 bg-danger/10 p-3 text-[12px] leading-5 text-primary"
+      className="focus-ring rounded border border-danger bg-danger-surface p-3 text-[12px] leading-5 text-primary"
       ref={recoveryCardRef}
       role="alert"
       tabIndex={-1}
@@ -2732,7 +2732,7 @@ export function AiTreatmentWorkspace({
             form.
           </p>
         </div>
-        <div className="rounded border border-accent/30 bg-accent/10 p-4 text-[12px] leading-5 text-secondary">
+        <div className="rounded border border-accent bg-accent-surface p-4 text-[12px] leading-5 text-secondary">
           <p className="font-medium text-primary">Import a validated plan</p>
           <p className="mt-1">
             Import a portable Gemini Plan JSON, review one disposable canary,
@@ -2827,7 +2827,7 @@ export function AiTreatmentWorkspace({
         </div>
         <section
           aria-labelledby="ai-treatment-project-mission-title"
-          className="rounded border border-accent/40 bg-accent/10 p-4 text-[12px] leading-5 shadow-sm shadow-black/20"
+          className="rounded border border-accent bg-accent-surface p-4 text-[12px] leading-5 shadow-sm shadow-black/20"
         >
           <h3
             className="text-sm font-semibold text-primary"
@@ -2862,7 +2862,7 @@ export function AiTreatmentWorkspace({
               AI_TREATMENT_CHOICE_CARD_CLASS +
               " min-h-28 cursor-pointer rounded border p-4 text-left transition-colors " +
               (mode === "example"
-                ? "border-accent bg-accent/10"
+                ? "border-accent bg-accent-surface"
                 : "border-border bg-input hover:bg-hover")
             }
           >
@@ -2888,7 +2888,7 @@ export function AiTreatmentWorkspace({
               AI_TREATMENT_CHOICE_CARD_CLASS +
               " min-h-28 cursor-pointer rounded border p-4 text-left transition-colors " +
               (mode === "goal"
-                ? "border-accent bg-accent/10"
+                ? "border-accent bg-accent-surface"
                 : "border-border bg-input hover:bg-hover")
             }
           >
@@ -3153,7 +3153,7 @@ export function AiTreatmentWorkspace({
           aria-atomic="true"
           aria-live="polite"
           aria-labelledby="ai-treatment-next-step-title"
-          className="rounded border border-accent/30 bg-accent/10 p-3 text-[12px] leading-5 text-primary"
+          className="rounded border border-accent bg-accent-surface p-3 text-[12px] leading-5 text-primary"
           ref={nextStepRef}
           role="status"
           tabIndex={-1}
@@ -3173,7 +3173,7 @@ export function AiTreatmentWorkspace({
       ) : null}
       {stage === "compose" && error ? (
         <p
-          className="rounded border border-danger/60 bg-danger/10 p-3 text-[12px] text-primary"
+          className="rounded border border-danger bg-danger-surface p-3 text-[12px] text-primary"
           ref={composeErrorAlertRef}
           role="alert"
           tabIndex={-1}
@@ -3340,7 +3340,7 @@ export function AiTreatmentWorkspace({
                 </fieldset>
               </div>
               <p
-                className="rounded border border-accent/30 bg-accent/10 p-3 text-[11px] leading-4 text-secondary"
+                className="rounded border border-accent bg-accent-surface p-3 text-[11px] leading-4 text-secondary"
                 role="status"
               >
                 {teachingProjectRefIds.length} project teaching image
@@ -3356,7 +3356,7 @@ export function AiTreatmentWorkspace({
                 desiredProjectDocument) &&
                 exampleError) ? (
                 <p
-                  className="rounded border border-danger/60 bg-danger/10 p-3 text-[12px] text-primary"
+                  className="rounded border border-danger bg-danger-surface p-3 text-[12px] text-primary"
                   role="alert"
                 >
                   {exampleInputError ?? exampleError}
@@ -3367,7 +3367,7 @@ export function AiTreatmentWorkspace({
           {projectMissionMatchSet ? (
             <section
               aria-labelledby="ai-treatment-project-mission-match-set-title"
-              className="rounded border border-accent/30 bg-accent/10 p-3 text-[11px] leading-4 text-secondary"
+              className="rounded border border-accent bg-accent-surface p-3 text-[11px] leading-4 text-secondary"
             >
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0">
@@ -3493,7 +3493,7 @@ export function AiTreatmentWorkspace({
             <section
               aria-labelledby="ai-treatment-local-region-preflight-title"
               aria-live="polite"
-              className="rounded border border-accent/40 bg-accent/10 p-3 text-[12px] leading-5 text-primary"
+              className="rounded border border-accent bg-accent-surface p-3 text-[12px] leading-5 text-primary"
               id="ai-treatment-local-region-preflight"
               role="status"
             >
@@ -3763,7 +3763,7 @@ export function AiTreatmentWorkspace({
                       className={
                         "focus-ring-within forced-colors:focus-within:outline forced-colors:focus-within:outline-2 flex min-h-11 cursor-pointer items-center gap-3 rounded border p-2 text-[12px] " +
                         (representativeTargetId === source.refId
-                          ? "border-accent bg-accent/10"
+                          ? "border-accent bg-accent-surface"
                           : "border-border bg-panel hover:bg-hover")
                       }
                       key={source.refId}
@@ -3889,7 +3889,7 @@ export function AiTreatmentWorkspace({
                         AI_TREATMENT_CHOICE_CARD_CLASS +
                         " flex min-h-11 cursor-pointer items-start gap-2 rounded border p-3 transition-colors " +
                         (selectedPlanningProfile === profile.id
-                          ? "border-accent bg-accent/10"
+                          ? "border-accent bg-accent-surface"
                           : "border-border bg-panel hover:bg-hover")
                       }
                       key={profile.id}
@@ -3958,7 +3958,7 @@ export function AiTreatmentWorkspace({
           advertisedPlanningProfiles.some(
             (profile) => profile.id === "reasoning",
           ) ? (
-            <p className="rounded border border-accent/30 bg-accent/10 p-3 text-[11px] leading-4 text-secondary">
+            <p className="rounded border border-accent bg-accent-surface p-3 text-[11px] leading-4 text-secondary">
               <b className="text-primary">For subtle matching:</b> Detailed Plan
               is best when the desired result depends on fine color, texture, or
               multi-step visual changes.
@@ -3967,7 +3967,7 @@ export function AiTreatmentWorkspace({
           {isDevelopment ? (
             <section
               aria-labelledby="ai-treatment-outbound-preview-title"
-              className="focus-ring rounded border border-accent/30 bg-accent/10 p-3 text-[12px]"
+              className="focus-ring rounded border border-accent bg-accent-surface p-3 text-[12px]"
               id="ai-treatment-exact-preview"
               ref={exactPreviewRef}
               tabIndex={-1}
@@ -3984,7 +3984,7 @@ export function AiTreatmentWorkspace({
                 CSS. Preparing a preview does not contact Gemini.
               </p>
               <button
-                className="focus-ring mt-3 inline-flex min-h-11 items-center justify-center rounded border border-accent px-3 text-[12px] font-medium text-primary hover:bg-accent/10 disabled:cursor-not-allowed disabled:opacity-45"
+                className="focus-ring mt-3 inline-flex min-h-11 items-center justify-center rounded border border-accent px-3 text-[12px] font-medium text-primary hover:bg-accent-surface disabled:cursor-not-allowed disabled:opacity-45"
                 disabled={
                   preparingPreview ||
                   companionPreviewSources.length !== expectedPreviewCount
@@ -4009,7 +4009,7 @@ export function AiTreatmentWorkspace({
               ) : null}
               {previewError ? (
                 <p
-                  className="mt-2 rounded border border-danger/60 bg-danger/10 p-2 text-[11px] text-primary"
+                  className="mt-2 rounded border border-danger bg-danger-surface p-2 text-[11px] text-primary"
                   role="alert"
                 >
                   {previewError}
@@ -4160,7 +4160,7 @@ export function AiTreatmentWorkspace({
           ) : null}
           {!goalSafety.safe ? (
             <p
-              className="rounded border border-danger/60 bg-danger/10 p-3 text-[12px] leading-5 text-primary"
+              className="rounded border border-danger bg-danger-surface p-3 text-[12px] leading-5 text-primary"
               id="ai-treatment-goal-safety"
               role="status"
             >
@@ -4319,7 +4319,7 @@ export function AiTreatmentWorkspace({
                 </button>
                 {capabilityGapCanTryDetailedPlan ? (
                   <button
-                    className="focus-ring inline-flex min-h-11 items-center justify-center rounded border border-accent bg-accent/10 px-4 text-[12px] font-medium text-primary hover:bg-accent/20"
+                    className="focus-ring inline-flex min-h-11 items-center justify-center rounded border border-accent bg-accent-surface px-4 text-[12px] font-medium text-primary hover:bg-accent-surface-strong"
                     onClick={tryDetailedPlan}
                     type="button"
                   >
@@ -4339,7 +4339,7 @@ export function AiTreatmentWorkspace({
           {!executionReady && executionReason ? (
             <section
               aria-labelledby="ai-treatment-local-canary-unavailable-title"
-              className="rounded border border-yellow-400/30 bg-yellow-400/10 p-3 text-[12px] leading-5 text-yellow-100"
+              className="rounded border border-yellow-400/30 bg-yellow-400/10 p-3 text-[12px] leading-5 text-primary"
               role="status"
             >
               <h3
@@ -4359,7 +4359,7 @@ export function AiTreatmentWorkspace({
           {isDevelopment ? (
             <section
               aria-labelledby="ai-treatment-request-preflight-title"
-              className="rounded border border-accent/30 bg-accent/10 p-3 text-[12px]"
+              className="rounded border border-accent bg-accent-surface p-3 text-[12px]"
             >
               <h3
                 className="font-medium text-primary"
@@ -4430,7 +4430,7 @@ export function AiTreatmentWorkspace({
               </button>
             </>
           ) : (
-            <p className="rounded border border-accent/30 bg-accent/10 p-3 text-[12px] leading-5 text-secondary">
+            <p className="rounded border border-accent bg-accent-surface p-3 text-[12px] leading-5 text-secondary">
               To create a canary in this static build, import a validated Gemini
               Plan JSON above. Imported plans still run one disposable canary
               before approval.
@@ -4440,7 +4440,7 @@ export function AiTreatmentWorkspace({
       ) : null}
       {stage === "plan-ready" && artifact ? (
         <>
-          <div className="min-w-0 rounded border border-accent/30 bg-accent/10 p-4">
+          <div className="min-w-0 rounded border border-accent bg-accent-surface p-4">
             <p className="text-[12px] font-medium">
               {planSource === "local-companion"
                 ? "Planned by Local Gemini companion"
@@ -4525,7 +4525,7 @@ export function AiTreatmentWorkspace({
           </div>
           {error ? (
             <p
-              className="rounded border border-danger/60 bg-danger/10 p-3 text-[12px] text-primary"
+              className="rounded border border-danger bg-danger-surface p-3 text-[12px] text-primary"
               role="alert"
             >
               {error}
@@ -4640,7 +4640,7 @@ export function AiTreatmentWorkspace({
           </p>
           {reviewedPlanImportError ? (
             <p
-              className="focus-ring rounded border border-danger/60 bg-danger/10 p-3 text-[12px] text-primary"
+              className="focus-ring rounded border border-danger bg-danger-surface p-3 text-[12px] text-primary"
               ref={reviewedPlanImportErrorRef}
               role="alert"
               tabIndex={-1}
@@ -4662,7 +4662,7 @@ export function AiTreatmentWorkspace({
       {stage === "planning" ? (
         <p
           aria-live="polite"
-          className="rounded border border-accent/30 bg-accent/10 p-3 text-[12px] text-primary"
+          className="rounded border border-accent bg-accent-surface p-3 text-[12px] text-primary"
           role="status"
         >
           {aiTreatmentPlanningActivityInlineCopy(
@@ -4791,7 +4791,7 @@ export function AiTreatmentWorkspace({
                   {originalTeachingReview.caption}
                 </figcaption>
               </figure>
-              <figure className="rounded border border-accent/30 bg-input p-2">
+              <figure className="rounded border border-accent bg-input p-2">
                 <img
                   alt={desiredTeachingReview.alt}
                   className="aspect-video w-full rounded object-contain"
@@ -4804,7 +4804,7 @@ export function AiTreatmentWorkspace({
             </div>
           ) : null}
           {mode === "example" ? (
-            <p className="rounded border border-accent/30 bg-accent/10 p-3 text-[11px] leading-4 text-secondary">
+            <p className="rounded border border-accent bg-accent-surface p-3 text-[11px] leading-4 text-secondary">
               The planner transfers color and tone treatment from the example,
               not the subject or composition.
             </p>
@@ -4824,7 +4824,7 @@ export function AiTreatmentWorkspace({
           </div>
           {error ? (
             <p
-              className="rounded border border-danger/60 bg-danger/10 p-3 text-[12px] text-primary"
+              className="rounded border border-danger bg-danger-surface p-3 text-[12px] text-primary"
               role="alert"
             >
               {error}
@@ -4843,7 +4843,7 @@ export function AiTreatmentWorkspace({
               Adjust Goal
             </button>
             <button
-              className="focus-ring min-h-11 rounded border border-danger/60 bg-danger/10 px-4 text-[12px] text-primary hover:bg-danger/20 disabled:opacity-45"
+              className="focus-ring min-h-11 rounded border border-danger bg-danger-surface px-4 text-[12px] text-primary hover:bg-danger-surface-strong disabled:opacity-45"
               disabled={approving || planImportBusy}
               onClick={discardTreatment}
               type="button"
@@ -4947,7 +4947,7 @@ export function AiTreatmentWorkspace({
           </p>
           {reviewedPlanImportError ? (
             <p
-              className="focus-ring rounded border border-danger/60 bg-danger/10 p-3 text-[12px] text-primary"
+              className="focus-ring rounded border border-danger bg-danger-surface p-3 text-[12px] text-primary"
               ref={reviewedPlanImportErrorRef}
               role="alert"
               tabIndex={-1}

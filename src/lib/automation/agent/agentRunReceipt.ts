@@ -121,6 +121,8 @@ const JOURNAL_ERROR_CODES = new Set([
   "execution-failed",
   "capability-gap",
 ]);
+/** The only tool that can cancel an earlier same-run mutation. */
+const REVERT_TOOL = "gimpshop.revert_last_agent_change";
 const READ_TOOLS = new Set([
   "gimpshop.get_status",
   "gimpshop.inspect_image",
@@ -381,7 +383,7 @@ function hasValidSuccessfulSemantics(
     !(
       entry.outcome === "ok" &&
       entry.sideEffect === "mutation" &&
-      entry.tool === "gimpshop.revert_last_agent_change"
+      entry.tool === REVERT_TOOL
     )
   )
     return false;
@@ -397,7 +399,7 @@ function hasValidSuccessfulSemantics(
       // other mutation claiming the code would be minting itself a refund.
       (entry.summaryCode === "executed" ||
         (entry.summaryCode === "repair-attempt-reverted" &&
-          entry.tool === "gimpshop.revert_last_agent_change"))
+          entry.tool === REVERT_TOOL))
     );
   if (entry.sideEffect === "visual-observation")
     return (
@@ -515,7 +517,7 @@ function buildAgentRunReceiptUnsafe(value: unknown): AgentRunReceiptV1 | null {
       entry.receipt.summaryCode === "repair-attempt-reverted" &&
       entry.receipt.outcome === "ok" &&
       entry.receipt.sideEffect === "mutation" &&
-      entry.receipt.tool === "gimpshop.revert_last_agent_change",
+      entry.receipt.tool === REVERT_TOOL,
   ).length;
   const visualReceipts = parsedJournal.filter(
     (entry) =>
@@ -534,7 +536,7 @@ function buildAgentRunReceiptUnsafe(value: unknown): AgentRunReceiptV1 | null {
     const entry = parsedEntry.receipt;
     if (!hasValidSuccessfulSemantics(entry)) return null;
     if (entry.outcome === "ok" && entry.sideEffect === "mutation") {
-      if (entry.tool === "gimpshop.revert_last_agent_change") {
+      if (entry.tool === REVERT_TOOL) {
         const isImmutableUndo = entry.revisionAfter === entry.revisionBefore - 1;
         const isResourceRestore =
           entry.revisionAfter === entry.revisionBefore + 1;
@@ -619,7 +621,66 @@ export function agentRunReceiptJsonV1(receipt: AgentRunReceiptV1): string {
   return canonicalStableJson(receipt);
 }
 
+/**
+ * The three numbers ADR 0026 says a receipt should read: "3 attempts,
+ * 2 reverted, 1 committed". `counts.provenMutations` is none of them — it
+ * counts every proven mutation *including the reverts themselves*, so that
+ * same run reports 5 there, and `counts.attemptsReverted` is a refund count,
+ * not a survival count. Nothing derived the committed number at all.
+ *
+ * `attempts === reverted + committed` by construction here.
+ */
+export interface AgentRunEditAccountingV1 {
+  /** Successful mutations that were not themselves reverts. */
+  readonly attempts: number;
+  /** Attempts a later proven revert cancelled. */
+  readonly reverted: number;
+  /** Attempts still standing when the run ended. */
+  readonly committed: number;
+}
+
+/**
+ * Derived by walking the journal, deliberately not by arithmetic on the
+ * counts, because both of the obvious formulas are wrong:
+ *
+ * - `provenMutations − 2 × attemptsReverted` assumes every revert cancels an
+ *   attempt recorded in *this* journal. A journal may open on a revert — the
+ *   parser admits one, and a continuation segment undoing the previous
+ *   segment's edit produces exactly that — and the formula then goes negative.
+ * - `lastRevision − firstRevision` assumes a revert moves the revision
+ *   backwards. Only the immutable-undo shape does
+ *   (`revisionAfter === revisionBefore − 1`). A resource-restore revert moves
+ *   it *forwards* (`revisionAfter === revisionBefore + 1`) while leaving the
+ *   document at its pre-attempt content, so revision arithmetic reports two
+ *   surviving edits for a pair where none survives. The parser admits both
+ *   shapes, so any derivation has to be shape-independent.
+ *
+ * The walk is: a successful revert cancels the most recent mutation still
+ * standing and is never counted as standing itself. A revert with nothing left
+ * to cancel cancels nothing, so the result can never go negative. Every
+ * successful revert counts, not only the `repair-attempt-reverted` ones ADR
+ * 0026 refunds: a plain operator-requested revert removes a surviving edit just
+ * as completely, and this triple measures what survives, not what was refunded.
+ */
+export function agentRunEditAccountingV1(
+  receipt: AgentRunReceiptV1,
+): AgentRunEditAccountingV1 {
+  let attempts = 0;
+  let standing = 0;
+  for (const entry of receipt.journal) {
+    if (entry.outcome !== "ok" || entry.sideEffect !== "mutation") continue;
+    if (entry.tool === REVERT_TOOL) {
+      if (standing > 0) standing -= 1;
+      continue;
+    }
+    attempts += 1;
+    standing += 1;
+  }
+  return immutable({ attempts, reverted: attempts - standing, committed: standing });
+}
+
 export function agentRunReceiptMarkdownV1(receipt: AgentRunReceiptV1): string {
+  const edits = agentRunEditAccountingV1(receipt);
   const lines = [
     "# GIMPshop Web Agent Run Receipt",
     "",
@@ -632,6 +693,13 @@ export function agentRunReceiptMarkdownV1(receipt: AgentRunReceiptV1): string {
     // authority. A refund that left no trace in the summary would make a
     // three-attempt run read exactly like a first-try success.
     `- Repair: ${receipt.counts.attemptsReverted} reverted attempt${receipt.counts.attemptsReverted === 1 ? "" : "s"}, ${receipt.counts.mutationAuthorityRefunded} mutation-authority unit${receipt.counts.mutationAuthorityRefunded === 1 ? "" : "s"} refunded`,
+    // ADR 0026's sentence, in full. The "proven edits" figure on the Counts
+    // line above counts reverts as edits, so a three-attempt repair reads 5
+    // there and 3/2/1 here. This line, not that one, answers "what is still in
+    // the document". The two can differ from the Repair line above when a
+    // revert was requested outright rather than as a refunded repair: that
+    // removes an edit without refunding authority.
+    `- Edits: ${edits.attempts} attempt${edits.attempts === 1 ? "" : "s"}, ${edits.reverted} reverted, ${edits.committed} committed`,
     "",
     "## Journal",
     ...(receipt.journal.length === 0

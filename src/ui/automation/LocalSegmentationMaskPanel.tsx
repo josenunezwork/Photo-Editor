@@ -175,13 +175,13 @@ export function LocalSegmentationMaskPanel({ binding, source, treatment, disable
           <span className="text-[11px] text-muted">Threshold {threshold.toFixed(2)}</span>
           <input aria-label="Segmentation threshold" className="focus-ring min-h-11 accent-accent" disabled={disabled || busy} max="0.8" min="0.35" onChange={(event) => { setThreshold(Number(event.target.value)); setCandidate(null); setMessage('Candidate settings changed. Generate a fresh local candidate.'); }} step="0.05" type="range" value={threshold} />
         </label>
-        <button className="focus-ring min-h-11 self-end rounded border border-accent px-3 hover:bg-accent/20 disabled:opacity-45" disabled={disabled || busy} onClick={() => void generate()} type="button">
+        <button className="focus-ring min-h-11 self-end rounded border border-accent px-3 hover:bg-accent-surface-strong disabled:opacity-45" disabled={disabled || busy} onClick={() => void generate()} type="button">
           {busy ? 'Generating Locally…' : 'Generate Candidate'}
         </button>
       </div>
       {kind === 'sky-estimate' ? <p className="mt-2 text-[11px] text-muted">Experimental Sky Estimate is a local top-edge heuristic, not a semantic model class. Review it carefully.</p> : null}
       {candidate ? (
-        <div className="mt-3 rounded border border-accent/60 bg-accent/10 p-3">
+        <div className="mt-3 rounded border border-accent bg-accent-surface p-3">
           <p className="text-[11px] leading-4 text-secondary" id="local-segmentation-preview-description">{candidateLabel(candidate.descriptor.candidate)} at threshold {candidate.descriptor.confidenceThreshold.toFixed(2)} is shown over this exact local Source. Blue marks the proposed treatment mask; inspect its edge against the image before accepting. {candidate.descriptor.candidate === 'background' ? 'Its inversion can be used only with Regional Blur.' : ''}</p>
           <canvas aria-describedby="local-segmentation-preview-description" aria-label="Local Source with segmentation mask overlay" role="img" className="mt-2 max-h-48 w-full rounded border border-border object-contain" ref={previewCanvasRef} />
           <button className="focus-ring mt-2 min-h-11 rounded bg-primary px-3 text-app hover:bg-secondary disabled:opacity-45" disabled={disabled || busy} onClick={() => void accept()} type="button">Use This Mask</button>

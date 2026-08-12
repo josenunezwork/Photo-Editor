@@ -7,7 +7,7 @@
  * The mounted workspace may use the admitted IR through the separate local V3
  * authority and interpreter.
  */
-import { canonicalStableJson } from "../agent/agentRunProtocol";
+import { canonicalStableJson } from "../agent/agentProtocolJson";
 import {
   MAX_AGENT_PROCEDURE_V3_JSON_BYTES,
   compileAgentProcedureV3,

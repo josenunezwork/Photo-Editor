@@ -632,7 +632,7 @@ function HistoryBookmarkRow({
       <Tooltip content={'Delete snapshot ' + bookmark.name} side="left">
         <button
           aria-label={'Delete snapshot ' + bookmark.name}
-          className="focus-ring inline-flex h-8 w-7 shrink-0 items-center justify-center text-muted transition-colors duration-150 ease-pro hover:bg-danger/15 hover:text-danger"
+          className="focus-ring inline-flex h-8 w-7 shrink-0 items-center justify-center text-muted transition-colors duration-150 ease-pro hover:bg-danger-surface hover:text-danger"
           onClick={() => onDelete(bookmark)}
           type="button"
         >
@@ -930,7 +930,7 @@ function HistoryThumbnail({ thumbnail, status }: { thumbnail: { dataUrl: string 
   return (
     <span
       aria-label={status === 'unavailable' ? 'History thumbnail unavailable' : 'History thumbnail placeholder'}
-      className="flex h-7 w-9 shrink-0 items-center justify-center rounded border border-border bg-panel-raised text-[9px] text-muted"
+      className="flex h-7 w-9 shrink-0 items-center justify-center rounded border border-border bg-panel-raised text-[9px] text-secondary"
       role="img"
     >
       {status === 'pending' ? '…' : '—'}
@@ -941,7 +941,7 @@ function HistoryThumbnail({ thumbnail, status }: { thumbnail: { dataUrl: string 
 function HistoryPhaseBadge({ phase }: { phase: HistoryEntryPhase }) {
   if (phase === 'current') {
     return (
-      <span className="inline-flex items-center gap-1 rounded border border-accent/60 bg-accent-muted px-1.5 py-0.5 text-[10px] text-primary">
+      <span className="inline-flex items-center gap-1 rounded border border-accent bg-accent-muted px-1.5 py-0.5 text-[10px] text-primary">
         <CheckCircle2 aria-hidden="true" className="h-3 w-3 text-accent" />
         Current
       </span>

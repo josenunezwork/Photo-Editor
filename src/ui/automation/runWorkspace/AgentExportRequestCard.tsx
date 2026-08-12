@@ -37,10 +37,18 @@ export function AgentExportRequestCard({
   const [pending, setPending] = useState<PendingAgentExportReview | null>(null);
   const [prepared, setPrepared] = useState<PreparedAgentExportReview | null>(null);
   const preparedRef = useRef<PreparedAgentExportReview | null>(null);
+  /**
+   * Mounted-ness for the *async* paths, not just the effect body. Encoding is
+   * awaited outside the effect, so an approval in flight can land after the
+   * cleanup has already run — at which point the cleanup has nothing to
+   * release and no later render will reach the artifacts either.
+   */
+  const mountedRef = useRef(true);
   const [busy, setBusy] = useState(true);
   const [status, setStatus] = useState('Preparing exact local export preview…');
   useEffect(() => {
     let live = true;
+    mountedRef.current = true;
     void createPendingAgentExportReview(runtime, {
       declaration: localExportDeclarationFromAgentRequestV1(request),
       runId,
@@ -56,7 +64,11 @@ export function AgentExportRequestCard({
     });
     return () => {
       live = false;
+      mountedRef.current = false;
       if (preparedRef.current) releasePreparedAgentExportReview(runtime, preparedRef.current);
+      // Nulled as well as released: the ref outlives the effect, and a stale
+      // handle left here would be discarded a second time on the next cleanup.
+      preparedRef.current = null;
     };
   }, [request, runId, runtime]);
 
@@ -65,6 +77,13 @@ export function AgentExportRequestCard({
     setBusy(true);
     setStatus('Encoding exact local artifact…');
     const result = await approvePendingAgentExportReview(runtime, pending);
+    // Closing the card mid-encode is the one window the effect cleanup cannot
+    // cover: it ran before these artifacts existed. Release them here, and do
+    // not resolve a request whose card is gone.
+    if (!mountedRef.current) {
+      if (result.code === 'prepared') releasePreparedAgentExportReview(runtime, result.review);
+      return;
+    }
     setPending(null);
     setBusy(false);
     if (result.code === 'prepared') {

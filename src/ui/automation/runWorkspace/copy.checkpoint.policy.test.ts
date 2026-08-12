@@ -1,0 +1,160 @@
+import { readFileSync } from "node:fs";
+
+import { describe, expect, it } from "vitest";
+
+import {
+  CHECKPOINT_STATUS_COPY,
+  RECEIPT_FEEDBACK_COPY,
+  STATUS_COPY,
+  candidateOpacityAppliedMessage,
+  type CheckpointStatusCodeV1,
+} from "./copy";
+
+/**
+ * IMP31 item 12. These sentences spent their whole life as literals inside
+ * `AgentRunWorkspace.tsx`, which is why they were the worst-written copy on the
+ * surface: no copy owner could reach them, and three of them existed as
+ * hand-copies that any rewrite would have silently desynchronised.
+ *
+ * Lifting them fixes the present. The guard below is what stops it recurring —
+ * the same reasoning item 1 records about its build-time class guard. It
+ * fails on a re-hardcoded sentence and on a table key nothing renders.
+ */
+const WORKSPACE_SOURCE = readFileSync(
+  new URL("../AgentRunWorkspace.tsx", import.meta.url),
+  "utf8",
+);
+
+const CHECKPOINT_STATUS_CODES = Object.keys(
+  CHECKPOINT_STATUS_COPY,
+) as CheckpointStatusCodeV1[];
+
+describe("checkpoint status copy table", () => {
+  it("renders every key from the workspace, so no entry is dead copy", () => {
+    for (const code of CHECKPOINT_STATUS_CODES)
+      expect(
+        WORKSPACE_SOURCE.includes(`CHECKPOINT_STATUS_COPY["${code}"]`),
+        `CHECKPOINT_STATUS_COPY["${code}"] is never read by AgentRunWorkspace.tsx`,
+      ).toBe(true);
+  });
+
+  it("keeps the workspace free of inline status sentences", () => {
+    // Both setters take a table value or a helper that returns one. A string
+    // literal here is the defect returning, whichever form it takes.
+    const inlineLiteral =
+      /set(?:CheckpointStatus|ReceiptFeedback)\(\s*["'`]/.exec(
+        WORKSPACE_SOURCE,
+      );
+    expect(
+      inlineLiteral?.[0] ?? null,
+      "a status sentence was hardcoded back into AgentRunWorkspace.tsx",
+    ).toBeNull();
+  });
+
+  it("writes each code a distinct, complete sentence", () => {
+    const sentences = CHECKPOINT_STATUS_CODES.map(
+      (code) => CHECKPOINT_STATUS_COPY[code],
+    );
+    // Identical prose on two codes is how a surface loses the distinction the
+    // codes exist to carry — the failure ADR 0026's copy test guards for.
+    expect(new Set(sentences).size).toBe(sentences.length);
+    for (const code of CHECKPOINT_STATUS_CODES) {
+      const sentence = CHECKPOINT_STATUS_COPY[code];
+      // In-progress copy takes the Unicode ellipsis; everything else is a
+      // standalone sentence and ends with a period (AGENTS.md §Copy
+      // conventions). Neither may be the de-hyphenated code.
+      expect(sentence.endsWith(".") || sentence.endsWith("…")).toBe(true);
+      expect(sentence).not.toContain("...");
+      expect(sentence).not.toBe(code.replace(/[_-]/g, " "));
+      expect(sentence.length).toBeGreaterThan(code.length);
+    }
+  });
+
+  it("stays disjoint from the run protocol's STATUS_COPY vocabulary", () => {
+    // The two tables address different elements and, more importantly,
+    // STATUS_COPY's key set is pinned to closed protocol enums by
+    // copy.repair.policy.test.ts (which enumerates keys by prefix). Merging
+    // these codes in would break that pinning and expose them to the
+    // kebab-flattening fallback in `statusMessage`.
+    for (const code of CHECKPOINT_STATUS_CODES)
+      expect(STATUS_COPY[code]).toBeUndefined();
+  });
+
+  it("never claims a document was restored when the revert was not checked", () => {
+    // The single most important distinction on this surface: a revert whose
+    // history fences held versus one whose did not. The unchecked case must
+    // report uncertainty, not restoration.
+    const unverified = CHECKPOINT_STATUS_COPY["revert-unverified"];
+    expect(unverified).toMatch(/uncertain/i);
+    expect(unverified).toMatch(/could not prove/i);
+    expect(unverified).toMatch(/History/);
+    expect(unverified).not.toMatch(/back where it was|was put back|restored/i);
+
+    // The checked case may say so, and must also say the run stays open and
+    // what the person does next — the refund rests on that proof.
+    const undone = CHECKPOINT_STATUS_COPY["repair-attempt-undone"];
+    expect(undone).toMatch(/checked against History/);
+    expect(undone).toMatch(/edit allowance was returned/);
+    expect(undone).toMatch(/still open/);
+    expect(undone).toMatch(/consent/);
+  });
+
+  it("says a blocked revert changed nothing rather than describing the block alone", () => {
+    for (const code of [
+      "revert-unavailable-history-moved",
+      "deferred-undo-unavailable-history-moved",
+    ] as const)
+      expect(CHECKPOINT_STATUS_COPY[code]).toMatch(/^Nothing was undone\./);
+  });
+
+  it("keeps the redacted resume honest about what did not come back", () => {
+    const resumed = CHECKPOINT_STATUS_COPY["checkpoint-resumed-redacted"];
+    expect(resumed).toMatch(/redacted/);
+    expect(resumed).toMatch(/no goal text/);
+    expect(resumed).toMatch(/no proposal/);
+    expect(resumed).toMatch(/no permission to change anything/);
+  });
+
+  it("does not promise the export reached the disk", () => {
+    const requested = CHECKPOINT_STATUS_COPY["export-download-requested"];
+    expect(requested).toMatch(/browser/i);
+    expect(requested).toMatch(/confirm it saved/i);
+    expect(requested).not.toMatch(/\bsaved to\b|downloaded to/i);
+  });
+});
+
+describe("candidateOpacityAppliedMessage", () => {
+  it("states the resulting opacity as a whole percent and offers Undo", () => {
+    expect(candidateOpacityAppliedMessage(0.7)).toBe(
+      "Set the active layer to 70% opacity. That is one local edit, and Undo is available.",
+    );
+    // 0.855 is the case a naive truncation gets wrong.
+    expect(candidateOpacityAppliedMessage(0.855)).toContain("86% opacity");
+    expect(candidateOpacityAppliedMessage(1)).toContain("100% opacity");
+  });
+});
+
+describe("receipt feedback copy table", () => {
+  it("holds the exact wording AgentRunHistoryPanel still hand-copies", () => {
+    // Deliberately unrewritten: `AgentRunHistoryPanel.tsx` carries a
+    // byte-identical copy of all four in its own `setFeedback` calls, and
+    // `docs/manual/agent-run.md` quotes two of them. Pin the strings so a
+    // rewrite here has to be a deliberate act that also moves the panel,
+    // rather than a quiet divergence between two receipt surfaces.
+    expect(RECEIPT_FEEDBACK_COPY).toEqual({
+      "receipt-copied": "Run receipt copied locally.",
+      "receipt-copy-failed":
+        "Could not copy the run receipt. You can download it instead.",
+      "receipt-download-requested":
+        "Run receipt download requested. Confirm it saved.",
+      "receipt-download-failed": "Could not download the run receipt.",
+    });
+  });
+
+  it("is read from the workspace rather than inlined", () => {
+    for (const code of Object.keys(RECEIPT_FEEDBACK_COPY))
+      expect(
+        WORKSPACE_SOURCE.includes(`RECEIPT_FEEDBACK_COPY["${code}"]`),
+      ).toBe(true);
+  });
+});

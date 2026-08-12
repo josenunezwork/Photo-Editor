@@ -3,7 +3,7 @@ import {
   readDenseDataArray,
   readExactDataRecord,
 } from "../agent/agentAuthorityProfile";
-import { canonicalStableJson } from "../agent/agentRunProtocol";
+import { canonicalStableJson } from "../agent/agentProtocolJson";
 
 export const AGENT_PROCEDURE_EXECUTION_CONTRACT_V3 =
   "agent-procedure-execution-contract-v3" as const;

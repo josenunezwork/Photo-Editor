@@ -113,7 +113,7 @@ export function panelHeaderBadgeClassName(tone: PanelHeaderBadgeTone = 'neutral'
   const base = 'numeric ml-auto inline-block max-w-[72px] shrink-0 truncate rounded border px-1.5 py-0.5 text-center text-[10px] font-normal';
 
   if (tone === 'active') {
-    return base + ' border-accent-muted bg-accent-muted/60 text-primary';
+    return base + ' border-accent-muted bg-accent-muted text-primary';
   }
 
   if (tone === 'muted') {

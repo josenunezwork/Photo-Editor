@@ -64,7 +64,7 @@ function StageRow({ stage, rowId }: { readonly stage: PixelProvenanceStage; read
     ? 'Full-resolution value (spatial or structural stage)'
     : 'Pointwise value (single-pixel readback from the canonical render)';
   return (
-    <tr className="border-t border-border/70 align-top" id={rowId}>
+    <tr className="border-t border-border align-top" id={rowId}>
       <th className="py-2 pr-3 text-left text-[12px] font-medium text-primary" scope="row">
         <span>{stage.label}</span>
         {!stage.enabled ? <span className="ml-2 text-[11px] font-normal text-muted">Disabled</span> : null}
@@ -86,7 +86,7 @@ function CollapsedRows({ stage }: { readonly stage: Extract<PixelProvenanceDispl
   const count = stage.stages.length;
   return (
     <>
-      <tr className="border-t border-border/70">
+      <tr className="border-t border-border">
         <td className="py-2" colSpan={3}>
           <button
             aria-controls={stage.id}
@@ -164,13 +164,13 @@ export function PixelProvenanceInspector({ onOpenChange, result }: PixelProvenan
     >
       {inspection ? (
         <div className="space-y-3 overflow-y-auto pr-1">
-          <div className="rounded border border-accent-muted bg-accent-muted/20 px-3 py-2 text-[12px] leading-5 text-primary">
+          <div className="rounded border border-accent-muted bg-accent-surface px-3 py-2 text-[12px] leading-5 text-primary">
             <div className="font-semibold">Pixel {inspection.coordinate.x}, {inspection.coordinate.y}</div>
             <div>{headline}</div>
             <div className="mt-1"><ColorValue color={inspection.final} /></div>
           </div>
           {inspection.stageCap.hit ? (
-            <p className="rounded border border-danger/50 bg-danger/10 px-3 py-2 text-[12px] leading-5 text-primary" role="status">
+            <p className="rounded border border-danger bg-danger-surface px-3 py-2 text-[12px] leading-5 text-primary" role="status">
               Stage cap reached: {inspection.stageCap.evaluated} of {inspection.stageCap.evaluated + inspection.stageCap.omitted} planned stages were evaluated. The omitted stages were not ranked.
             </p>
           ) : null}

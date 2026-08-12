@@ -16,7 +16,7 @@ export function ReviewedProcedureRecoveryNotice({
     return (
       <section
         aria-label="Reviewed Procedure recovery"
-        className="mt-2 rounded border border-danger/50 bg-panel p-2 text-[11px] leading-4 text-secondary"
+        className="mt-2 rounded border border-danger bg-panel p-2 text-[11px] leading-4 text-secondary"
         role="status"
       >
         <p className="font-medium text-primary">
@@ -28,7 +28,7 @@ export function ReviewedProcedureRecoveryNotice({
           quarantined.
         </p>
         <button
-          className="focus-ring mt-2 min-h-11 rounded border border-danger/60 px-2 text-[11px] text-primary hover:bg-hover disabled:opacity-45"
+          className="focus-ring mt-2 min-h-11 rounded border border-danger px-2 text-[11px] text-primary hover:bg-hover disabled:opacity-45"
           disabled={busy}
           onClick={onRevert}
           type="button"
@@ -42,7 +42,7 @@ export function ReviewedProcedureRecoveryNotice({
   if (presentation.phase === "quarantined") {
     return (
       <p
-        className="mt-2 rounded border border-danger/50 bg-panel p-2 text-[11px] leading-4 text-secondary"
+        className="mt-2 rounded border border-danger bg-panel p-2 text-[11px] leading-4 text-secondary"
         role="status"
       >
         Reviewed Procedure recovery was quarantined because the exact History

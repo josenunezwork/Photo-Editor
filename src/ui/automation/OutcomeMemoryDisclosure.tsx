@@ -27,11 +27,20 @@ export function OutcomeMemoryDisclosure({ consented, disabled = false, onConsent
   return (
     <fieldset className="rounded border border-border bg-input p-3 text-[11px] leading-4">
       <legend className="px-1 text-[12px] font-medium">Optional Local Outcome Memory</legend>
-      <p className="text-secondary">Local-only by default. Choose a typed task profile locally; it does not use or store your goal text.</p>
+      <p className="text-secondary" id="outcome-memory-profile-scope">Local-only by default. Choose a typed task profile locally; it does not use or store your goal text.</p>
+      {/*
+        Each select is described by the scope sentence above rather than by the
+        consent copy below it. The audit pointed these three at
+        `outcome-memory-disclosure`, which is the *checkbox's* description — it
+        explains what sending costs, not what choosing a profile does, and a
+        person on a screen reader would hear a consent notice while picking an
+        asset class. The sentence that answers "what does this control do" is
+        the one that is now programmatically attached.
+      */}
       <div className="mt-2 grid gap-2 sm:grid-cols-3">
-        <label>Task pack<select className="mt-1 w-full rounded border border-border bg-panel p-2" disabled={disabled} name="taskPack" onChange={update} value={profile.taskPack}>{OUTCOME_TASK_PACKS.map((value) => <option key={value} value={value}>{value}</option>)}</select></label>
-        <label>Asset class<select className="mt-1 w-full rounded border border-border bg-panel p-2" disabled={disabled} name="assetClass" onChange={update} value={profile.assetClass}>{OUTCOME_ASSET_CLASSES.map((value) => <option key={value} value={value}>{value}</option>)}</select></label>
-        <label>Complexity<select className="mt-1 w-full rounded border border-border bg-panel p-2" disabled={disabled} name="complexity" onChange={update} value={profile.complexity}><option value="simple">simple</option><option value="moderate">moderate</option><option value="complex">complex</option></select></label>
+        <label>Task pack<select aria-describedby="outcome-memory-profile-scope" className="mt-1 min-h-11 w-full rounded border border-border bg-panel p-2" disabled={disabled} name="taskPack" onChange={update} value={profile.taskPack}>{OUTCOME_TASK_PACKS.map((value) => <option key={value} value={value}>{value}</option>)}</select></label>
+        <label>Asset class<select aria-describedby="outcome-memory-profile-scope" className="mt-1 min-h-11 w-full rounded border border-border bg-panel p-2" disabled={disabled} name="assetClass" onChange={update} value={profile.assetClass}>{OUTCOME_ASSET_CLASSES.map((value) => <option key={value} value={value}>{value}</option>)}</select></label>
+        <label>Complexity<select aria-describedby="outcome-memory-profile-scope" className="mt-1 min-h-11 w-full rounded border border-border bg-panel p-2" disabled={disabled} name="complexity" onChange={update} value={profile.complexity}><option value="simple">simple</option><option value="moderate">moderate</option><option value="complex">complex</option></select></label>
       </div>
       <p className="mt-2 text-muted">Effects: {profile.effects.join(", ")}. At most three compact anonymized action/outcome summaries can be sent only when you check the disclosure below.</p>
       <label className="mt-3 flex items-start gap-2 rounded border border-border p-2 text-[12px] text-primary">

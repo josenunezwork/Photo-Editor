@@ -62,7 +62,7 @@ export function RunContinuationSummary({ seed }: { readonly seed: AgentRunContin
 export function RunContinuationCard({ onContinue, seed }: { readonly onContinue: () => void; readonly seed: AgentRunContinuationSeedV1 }) {
   const outcome = seed.outcomeCode === "budget-exhausted" ? "The previous run reached its budget." : "The previous run needs more input.";
   return (
-    <section aria-label="Continue in a new Agent Run" className="mt-2 rounded border border-accent-muted bg-accent-muted/20 p-3" data-testid="agent-run-continuation-card">
+    <section aria-label="Continue in a new Agent Run" className="mt-2 rounded border border-accent-muted bg-accent-surface p-3" data-testid="agent-run-continuation-card">
       <h3 className="text-[13px] font-medium text-primary">Start a New Agent Run</h3>
       <p className="mt-2 text-[12px] leading-5 text-secondary">{outcome} This creates a new run with a fresh budget. Review a new exact preview and consent again before anything is sent.</p>
       <RunContinuationSummary seed={seed} />

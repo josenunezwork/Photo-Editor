@@ -6,7 +6,7 @@
 import type { Document } from "@/model/Document";
 import type { AgentProcedureV3 } from "./agentProcedureV3";
 import type { AgentProcedureV2 } from "./agentProcedureV2";
-import { canonicalStableJson } from "../agent/agentRunProtocol";
+import { canonicalStableJson } from "../agent/agentProtocolJson";
 import {
   confirmAgentProcedureRoleBindingV2,
   createAgentProcedureRoleCandidateSessionV2,

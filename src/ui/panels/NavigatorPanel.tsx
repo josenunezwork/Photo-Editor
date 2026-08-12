@@ -454,7 +454,7 @@ export function NavigatorPanel() {
             </NavigatorActionButton>
           </div>
           {summary ? (
-            <div className="grid w-full max-w-[240px] gap-1 rounded border border-border bg-input/70 px-2 py-1.5 text-[10px] text-muted" role="status">
+            <div className="grid w-full max-w-[240px] gap-1 rounded border border-border bg-input px-2 py-1.5 text-[10px] text-muted" role="status">
               <div className="flex min-w-0 items-center justify-between gap-2">
                 <span>Document</span>
                 <span className="numeric truncate text-secondary">{summary.documentLabel}</span>

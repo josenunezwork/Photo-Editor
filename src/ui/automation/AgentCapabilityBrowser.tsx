@@ -203,7 +203,7 @@ export function agentCapabilityPresentation(
           : "One Edit + Review",
       authorityClassName:
         item.authority === "checked-local"
-          ? "border-yellow-400/35 bg-yellow-400/10 text-yellow-100"
+          ? "border-yellow-400/35 bg-yellow-400/10 text-primary"
           : "border-border bg-panel text-secondary",
       icon: CheckCircle2,
     };
@@ -212,7 +212,7 @@ export function agentCapabilityPresentation(
     return {
       availabilityBadge: "Local Review Required",
       availabilityClassName:
-        "border-yellow-400/35 bg-yellow-400/10 text-yellow-100",
+        "border-yellow-400/35 bg-yellow-400/10 text-primary",
       authorityBadge:
         item.authority === "human-gesture-required"
           ? "Human Gesture Required"
@@ -374,7 +374,7 @@ export function agentOperationPolicyBadgeV1(
 ): Readonly<{ label: string; className: string }> | null {
   if (state === "block") {
     return Object.freeze({
-      className: "border-yellow-400/35 bg-yellow-400/10 text-yellow-100",
+      className: "border-yellow-400/35 bg-yellow-400/10 text-primary",
       label: "Blocked by Your Policy",
     });
   }
@@ -451,7 +451,7 @@ function CapabilityCard({
           className={
             "mt-0.5 h-4 w-4 shrink-0 " +
             (unavailableReason
-              ? "text-yellow-200"
+              ? "text-warn"
               : item.availability === "agent-run"
                 ? "text-accent-hover"
                 : "text-secondary")
@@ -465,7 +465,7 @@ function CapabilityCard({
             <Badge
               className={
                 unavailableReason
-                  ? "border-yellow-400/35 bg-yellow-400/10 text-yellow-100"
+                  ? "border-yellow-400/35 bg-yellow-400/10 text-primary"
                   : presentation.availabilityClassName
               }
             >

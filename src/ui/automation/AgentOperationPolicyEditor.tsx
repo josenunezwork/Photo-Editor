@@ -121,6 +121,21 @@ const CLASSES_BY_INTENT = Object.freeze(
   ),
 );
 
+/** The id the policy textarea points its description / error message at. */
+export const POLICY_TRANSFER_NOTICE_ID = "agent-operation-policy-transfer-notice";
+
+/**
+ * The one line beneath the policy box, tagged with what it is.
+ *
+ * `refused` means the pasted text would not parse and nothing changed — an
+ * error belonging to the field. `result` is an ordinary outcome ("your policy
+ * is in the box below"). They render identically and are announced very
+ * differently, which is the whole point of distinguishing them.
+ */
+type PolicyTransferNotice =
+  | { readonly kind: "refused" | "result"; readonly text: string }
+  | null;
+
 export function AgentOperationPolicyEditor({
   onChange,
   onOpenChange,
@@ -134,7 +149,11 @@ export function AgentOperationPolicyEditor({
   );
   const [notice, setNotice] = useState<string | null>(null);
   const [transferText, setTransferText] = useState("");
-  const [transferNotice, setTransferNotice] = useState<string | null>(null);
+  const [transferNotice, setTransferNotice] = useState<PolicyTransferNotice>(null);
+  // Derived, never a second piece of state: a boolean tracked alongside the
+  // text would drift the first time a branch set one and not the other, and
+  // the drifted state is "the box says refused, the field says valid".
+  const transferInvalid = transferNotice?.kind === "refused";
   const [pendingImport, setPendingImport] = useState<AgentOperationPolicyV1 | null>(null);
   /** The exact policy object this dialog last handed to the host. */
   const selfAppliedRef = useRef<AgentOperationPolicyV1 | null>(null);
@@ -204,9 +223,10 @@ export function AgentOperationPolicyEditor({
   const exportPolicy = () => {
     const text = serializeAgentOperationPolicyDocumentV1(draft);
     setTransferText(text);
-    setTransferNotice(
-      "Your policy is in the box below. Copy it to move it to another browser.",
-    );
+    setTransferNotice({
+      kind: "result",
+      text: "Your policy is in the box below. Copy it to move it to another browser.",
+    });
     // Best effort only: a browser without clipboard access still gets the
     // text in the box below, which is the actual export path.
     const clipboard: Clipboard | undefined = navigator.clipboard;
@@ -219,9 +239,11 @@ export function AgentOperationPolicyEditor({
     const parsed = parseAgentOperationPolicyDocumentTextV1(transferText);
     if (!parsed.ok) {
       setPendingImport(null);
-      setTransferNotice(
-        AGENT_OPERATION_POLICY_REFUSAL_COPY_V1[parsed.code] + " Nothing was changed.",
-      );
+      setTransferNotice({
+        kind: "refused",
+        text:
+          AGENT_OPERATION_POLICY_REFUSAL_COPY_V1[parsed.code] + " Nothing was changed.",
+      });
       return;
     }
     setTransferNotice(null);
@@ -232,7 +254,10 @@ export function AgentOperationPolicyEditor({
     if (!pendingImport) return;
     const next = pendingImport;
     setPendingImport(null);
-    setTransferNotice("The policy from the box below is now active.");
+    setTransferNotice({
+      kind: "result",
+      text: "The policy from the box below is now active.",
+    });
     apply(next);
   };
 
@@ -365,9 +390,28 @@ export function AgentOperationPolicyEditor({
               Reset to Catalog Defaults
             </button>
           </div>
+          {/*
+            The refusal for a policy that will not parse used to render *beside*
+            this box with nothing pointing at it: visible, and silent to anyone
+            who reaches the field by keyboard. It is the field's error now —
+            `aria-errormessage` when the paste was refused, plain
+            `aria-describedby` when the same element is carrying an ordinary
+            result ("your policy is in the box below"). Unlike the goal
+            composer's advisory preflight, this one genuinely rejects the
+            value, so `aria-invalid` is the truth here.
+          */}
           <label className="mt-2 block text-[11px] leading-4 text-muted">
             Policy text
             <textarea
+              aria-describedby={
+                transferNotice !== null && !transferInvalid
+                  ? POLICY_TRANSFER_NOTICE_ID
+                  : undefined
+              }
+              aria-errormessage={
+                transferInvalid ? POLICY_TRANSFER_NOTICE_ID : undefined
+              }
+              aria-invalid={transferInvalid || undefined}
               className="focus-ring mt-1 h-20 w-full rounded border border-border bg-input p-2 text-[12px] text-primary"
               onChange={(event) => setTransferText(event.target.value)}
               placeholder="Paste an exported policy here"
@@ -376,8 +420,12 @@ export function AgentOperationPolicyEditor({
             />
           </label>
           {transferNotice ? (
-            <p aria-live="polite" className="mt-1 text-[11px] leading-4 text-secondary">
-              {transferNotice}
+            <p
+              aria-live="polite"
+              className="mt-1 text-[11px] leading-4 text-secondary"
+              id={POLICY_TRANSFER_NOTICE_ID}
+            >
+              {transferNotice.text}
             </p>
           ) : null}
           {pendingImport ? (

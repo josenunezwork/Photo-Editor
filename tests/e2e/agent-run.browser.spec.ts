@@ -1700,8 +1700,11 @@ test("adds one explicit non-destructive adjustment and pauses on an unchecked fr
   await expect(workspace).toContainText(
     "The change was undone. That run is closed; prepare a fresh exact preview to start another.",
   );
+  // A prefix, not the whole sentence: a negative assertion gets weaker the
+  // longer its needle, so this stays the shortest fragment unique to the
+  // document-switch teardown.
   await expect(workspace).not.toContainText(
-    "The active document changed. The previous Agent Run was cleared",
+    "You switched documents, so the previous run was cleared",
   );
   const revertedState = await page.evaluate(async () => {
     const editor = await import("/src/state/editorStore.ts");
@@ -2620,7 +2623,7 @@ test("clears stale authority when the document changes during provider transport
     editor.useEditorStore.setState({ document: { ...current } });
   });
   await expect(workspace).toContainText(
-    "The active document changed. The previous Agent Run was cleared; prepare a fresh exact preview for this document.",
+    "You switched documents, so the previous run was cleared. Anything it already changed is still in the other document's History. Prepare a new exact preview to run against this one.",
   );
   await expect(
     workspace.getByRole("region", {
@@ -2694,7 +2697,7 @@ test("removes an exact proposal when the document changes during local review", 
     editor.useEditorStore.setState({ document: { ...current } });
   });
   await expect(workspace).toContainText(
-    "The active document changed. The previous Agent Run was cleared; prepare a fresh exact preview for this document.",
+    "You switched documents, so the previous run was cleared. Anything it already changed is still in the other document's History. Prepare a new exact preview to run against this one.",
   );
   await expect(conversation).toHaveCount(0);
   await expect(
@@ -2781,7 +2784,7 @@ test("aborts a queued local mutation when the exact document object changes", as
     editor.useEditorStore.setState({ document: { ...current } });
   });
   await expect(workspace).toContainText(
-    "The active document changed. The previous Agent Run was cleared; prepare a fresh exact preview for this document.",
+    "You switched documents, so the previous run was cleared. Anything it already changed is still in the other document's History. Prepare a new exact preview to run against this one.",
   );
   await expect(
     workspace.getByRole("region", {
@@ -3466,7 +3469,7 @@ test("creates a fresh consent checkpoint immediately after the first local mutat
   // Let the successful asynchronous Jobs checkpoint settle. Its redacted
   // projection must never consume the in-tab raw handoff receipt.
   await expect(workspace).toContainText(
-    "Recovery checkpoint updated in Jobs. Continuing always requires a fresh reviewed segment.",
+    "The recovery checkpoint in Jobs now covers this run's progress, and nothing in your document changed. Continuing it later always starts with a fresh reviewed preview and consent.",
   );
   const receiptHandoff = workspace.getByRole("region", {
     name: "Run receipt handoff",
@@ -3478,7 +3481,7 @@ test("creates a fresh consent checkpoint immediately after the first local mutat
   const journalBeforeCheckpointIdle = await fullJournal.textContent();
   expect(receiptBeforeCheckpointIdle).toContain("journal entries");
   expect(journalBeforeCheckpointIdle).toContain("revision 1 → 2");
-  // The "Recovery checkpoint updated in Jobs." assertion above is the signal
+  // The "The recovery checkpoint in Jobs now covers…" assertion above is the signal
   // that the asynchronous checkpoint write completed. What remains to prove is
   // a negative — that no later commit swaps the raw in-tab receipt for the
   // redacted projection — so sample it across real animation frames instead of
@@ -3510,7 +3513,7 @@ test("creates a fresh consent checkpoint immediately after the first local mutat
     editor.useEditorStore.setState({ document: { ...current } });
   });
   await expect(workspace).toContainText(
-    "The active document changed. The previous Agent Run was cleared; prepare a fresh exact preview for this document.",
+    "You switched documents, so the previous run was cleared. Anything it already changed is still in the other document's History. Prepare a new exact preview to run against this one.",
   );
   await expect(
     workspace.getByRole("region", { name: "Run receipt handoff" }),
@@ -3567,7 +3570,7 @@ test("sends exactly one numeric checkpoint diff after native commit and fresh co
   ).toBeVisible();
   await expect(consent).not.toBeChecked();
   await expect(workspace).toContainText(
-    "Recovery checkpoint updated in Jobs. Continuing always requires a fresh reviewed segment.",
+    "The recovery checkpoint in Jobs now covers this run's progress, and nothing in your document changed. Continuing it later always starts with a fresh reviewed preview and consent.",
   );
   await consent.check();
   await reviewAndApproveAgentProposal(page, workspace);
@@ -3649,7 +3652,7 @@ test("prepares an exact local-only review when a provider turn fails after a con
   ).toBeVisible();
   await expect(consent).not.toBeChecked();
   await expect(workspace).toContainText(
-    "Recovery checkpoint updated in Jobs. Continuing always requires a fresh reviewed segment.",
+    "The recovery checkpoint in Jobs now covers this run's progress, and nothing in your document changed. Continuing it later always starts with a fresh reviewed preview and consent.",
   );
   await consent.check();
   await workspace.getByRole("button", { name: "Review & Continue" }).click();
@@ -4088,7 +4091,7 @@ test("rides rejected-proposal feedback on the next turn request and refuses feed
     editor.useEditorStore.setState({ document: { ...current } });
   });
   await expect(workspace).toContainText(
-    "The active document changed. The previous Agent Run was cleared; prepare a fresh exact preview for this document.",
+    "You switched documents, so the previous run was cleared. Anything it already changed is still in the other document's History. Prepare a new exact preview to run against this one.",
   );
   await expect(conversation).toHaveCount(0);
   await expect(

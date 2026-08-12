@@ -711,14 +711,14 @@ export function ExportDialog({
                   ) : null}
                   {preview.status === 'loading' ? (
                     <div className="absolute inset-0 grid place-items-center bg-black/30 backdrop-blur-[1px]">
-                      <div className="flex items-center gap-2 rounded border border-border bg-panel/95 px-3 py-2 text-[11px] text-secondary shadow-xl">
+                      <div className="flex items-center gap-2 rounded border border-border bg-panel px-3 py-2 text-[11px] text-secondary shadow-xl">
                         <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin text-accent" />
                         Rendering preview…
                       </div>
                     </div>
                   ) : null}
                   {preview.status === 'error' ? (
-                    <div className="mx-auto max-w-[310px] rounded border border-danger/50 bg-panel/95 px-4 py-3 text-center shadow-xl" role="alert">
+                    <div className="mx-auto max-w-[310px] rounded border border-danger bg-panel px-4 py-3 text-center shadow-xl" role="alert">
                       <AlertCircle aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-danger" />
                       <div className="text-[12px] font-medium text-primary">Preview unavailable</div>
                       <div className="mt-1 text-[11px] leading-4 text-secondary">{preview.error}</div>
@@ -1109,14 +1109,14 @@ export function ExportDialog({
                       </div>
                     ))}
                   </div>
-                  {queueError ? <div className="rounded border border-danger/40 bg-danger/10 px-2 py-1.5 text-[10px] leading-4 text-primary" role="alert">{queueError}</div> : null}
+                  {queueError ? <div className="rounded border border-danger bg-danger-surface px-2 py-1.5 text-[10px] leading-4 text-primary" role="alert">{queueError}</div> : null}
                 </section>
 
                 <section className="space-y-2 rounded border border-border bg-input p-3">
                   <div className="text-[10px] font-semibold uppercase tracking-normal text-muted">Export scope</div>
                   {scopeFallbackNotice ? (
                     <div
-                      className="flex items-start gap-1.5 rounded border border-accent-muted bg-accent-muted/30 px-2 py-1.5 text-[10px] leading-4 text-secondary"
+                      className="flex items-start gap-1.5 rounded border border-accent-muted bg-accent-surface px-2 py-1.5 text-[10px] leading-4 text-secondary"
                       role="status"
                     >
                       <AlertCircle aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent-hover" />
@@ -1167,7 +1167,7 @@ export function ExportDialog({
                     ? '1 file · ' + (downloadTargets[0]?.fileName ?? fileNamePreview.downloadName)
                     : downloadTargets.length.toString() + ' files with responsive suffixes'}
                 </div>
-                {exportError ? <div className="mt-0.5 truncate rounded border border-danger/40 bg-danger/10 px-1.5 py-0.5 text-[10px] leading-4 text-primary" role="alert">{exportError}</div> : null}
+                {exportError ? <div className="mt-0.5 truncate rounded border border-danger bg-danger-surface px-1.5 py-0.5 text-[10px] leading-4 text-primary" role="alert">{exportError}</div> : null}
               </div>
               <div className="flex shrink-0 gap-2">
                 <button

@@ -1,6 +1,6 @@
 # The GIMPshop Web manual
 
-Twenty-one task-shaped chapters covering the editor as it actually ships. Everything here
+Twenty-five task-shaped chapters covering the editor as it actually ships. Everything here
 describes a browser-only application: your files are read by the browser, your pixels are
 processed on your GPU, and nothing is uploaded unless you are on a hosted build and have
 explicitly opted one project into Cloud backup.
@@ -41,6 +41,9 @@ matches what you are actually trying to do. Keep
 | [overview.md](overview.md) | What the app is and is not, the local-only data story, the Project Hub, Essentials vs Pro, a region-by-region tour of the window, and the failure states you might hit on day one | Everyone, first |
 | [project-hub.md](project-hub.md) | Recents, the project library, culling with star ratings and pick/reject flags, per-document version history, notes, search, portable `.gimpshoproj` archives, and Cloud backup | Anyone with more than a handful of files |
 | [shortcuts-and-command-palette.md](shortcuts-and-command-palette.md) | The command palette in both workspaces, search and pinning, the complete published keyboard map, and where shortcuts deliberately stop working | Keyboard-first users; anyone hunting a command |
+| [accessibility.md](accessibility.md) | Full keyboard operation of the editor and of Agent Run, landmarks and roving tab stops, what screen readers are actually told, reduced-motion behaviour, focus management, theme and contrast handling — and an honest list of the known gaps | Anyone using assistive technology, or reviewing this app for it |
+| [preferences-and-shell.md](preferences-and-shell.md) | The **Preferences** dialog (workspace experience, appearance, workspace toggles and Reset Workspace, foreground/background colours), the Essentials contextual action bar, the **Editor Handoff Pack** and what is inside it, and the notification centre behind the bell | Anyone tuning the app, or reporting a bug |
+| [hosted-access.md](hosted-access.md) | **Hosted builds only.** Email sign-in and the security check, the free-seat pool and the admission lease, **Free capacity reached** and Pro checkout, the account button, billing returns, sign-out with or without erasing local data, account deletion, and every gate error | Anyone using a deployment that asks them to sign in — and anyone checking what a hosted build sends |
 
 ### Editing
 
@@ -77,6 +80,7 @@ matches what you are actually trying to do. Keep
 | --- | --- | --- |
 | [automation-recipes.md](automation-recipes.md) | Recipe JSON and its eleven step types, the Automation panel, parameters and variant queues, batches, project batches queued to **Jobs**, task packs, the Creative Brief Planner, run reports, and the agent bridge | Power users automating repeatable design loops |
 | [agent-run.md](agent-run.md) | The full Agent Run reference: the Ask / Watch / Decide workspace and Ledger drawer, consent and the exact preview, the trust dial and operation policy, budgets, repair, rollback, run history, and the keyboard path | Anyone using the natural-language automation surface |
+| [ai-and-automation.md](ai-and-automation.md) | The **AI & Automation** workspace: AI Treatment and Batch Treatment, planning-only Full Project Request / Project Intent, Mark Regions Locally with its Content-Aware Fill / Opaque Cover / Regional Blur choice and local segmentation, and Adaptive Batch Treatment — including why Regional Blur is **not** secure redaction | Anyone using the project-first AI lanes; **essential reading before blurring anything for privacy** |
 | [reviewed-procedures.md](reviewed-procedures.md) | Importing, auditing, binding, and stepping through `agent-procedure-v1/v2/v3` JSON, the V3 language, Procedure M schedules, the Skill Library, and recovery | Advanced/technical users running saved procedures |
 | [provenance-inspector.md](provenance-inspector.md) | The read-only Pixel Provenance Inspector: why one pixel is the colour it is, stage by stage, with ΔE ranking, collapsed rows, and the 64-stage cap | Debugging "why doesn't this filter look like it did anything?" |
 
@@ -127,14 +131,12 @@ describes the dedicated full-height workspace correctly.
 
 ### 3. Surfaces with no chapter at all
 
-- **The AI & Automation workspace**, other than its reusable-recipe lane. **AI Treatment**,
-  **Full Project Request**, **Mark Regions Locally** (Local Region Treatment, including the
-  local segmentation candidates and the Content-Aware Fill / Opaque Cover / Regional Blur
-  choice), **Adaptive Batch Treatment**, and **Project Intent** are named in passing and
-  deferred by `automation-recipes.md`, but nothing documents them. This is the single largest
-  gap; it is also the area with the most safety-relevant boundaries, including the explicit
-  warning that Regional Blur is cosmetic and **not** secure redaction. Until a chapter exists,
-  `docs/CAPABILITY_MATRIX.md` is the only description.
+- ~~**The AI & Automation workspace**, other than its reusable-recipe lane~~ — **FIXED.**
+  **AI Treatment**, planning-only **Full Project Request** / **Project Intent**, **Mark Regions
+  Locally** (Local Region Treatment, including the local segmentation candidates and the
+  Content-Aware Fill / Opaque Cover / Regional Blur choice), and **Adaptive Batch Treatment** are
+  now covered by [ai-and-automation.md](ai-and-automation.md), which leads with the safety
+  boundaries — chiefly that Regional Blur is cosmetic and **not** secure redaction.
 - **Hosted-build access.** Signing in, the "Check your email" step, the free-seat pool and the
   **Free capacity reached** / Pro checkout screen, **Workspace access needs attention**, the
   account button, deleting an account, and signing out with **Erase local workspace and sign

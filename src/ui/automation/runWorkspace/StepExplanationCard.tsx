@@ -27,8 +27,8 @@ export function resetStepExplanationDisclosureSessionState(): void {
 
 /** Neutral tone; used wherever a fact is informational rather than decision-forcing. */
 const NEUTRAL_TONE = "border-border bg-panel text-secondary";
-const CALM_TONE = "border-emerald-400/40 bg-emerald-400/10 text-emerald-200";
-const ATTENTION_TONE = "border-yellow-400/35 bg-yellow-400/10 text-yellow-100";
+const CALM_TONE = "border-success-border bg-success-surface text-primary";
+const ATTENTION_TONE = "border-warn-border bg-warn-surface text-primary";
 
 function destructivenessTone(explanation: AgentStepExplainedV1): string {
   if (explanation.destructiveness.id === "consequential-always-reviewed")

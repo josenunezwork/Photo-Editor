@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   nextAgentRunNarrationV1,
   type AgentRunNarrationBudgetPressureV1,
+  type AgentRunNarrationContinuationV1,
   type AgentRunNarrationEventV1,
   type AgentRunNarrationVerdictV1,
 } from "@/lib/automation/agent/agentRunNarration";
@@ -24,13 +25,22 @@ import type { AgentRunKeyStageV1 } from "@/lib/automation/agent/agentRunKeymap";
  */
 export function RunNarrationLiveRegion({
   budgetPressure = null,
+  continuation = null,
+  milestoneReviewPending = false,
+  planReviewPending = false,
   proposalPending,
+  repairOfferPending = false,
   stage,
   verdict = null,
 }: {
   /** Optional: null whenever no budget-pressure HUD is mounted. */
   readonly budgetPressure?: AgentRunNarrationBudgetPressureV1 | null;
+  /** Why a terminal run ended, when a continuation is offered. */
+  readonly continuation?: AgentRunNarrationContinuationV1 | null;
+  readonly milestoneReviewPending?: boolean;
+  readonly planReviewPending?: boolean;
   readonly proposalPending: boolean;
+  readonly repairOfferPending?: boolean;
   readonly stage: AgentRunKeyStageV1;
   readonly verdict?: AgentRunNarrationVerdictV1 | null;
 }) {
@@ -43,7 +53,11 @@ export function RunNarrationLiveRegion({
   useEffect(() => {
     const next = nextAgentRunNarrationV1(announcedRef.current, {
       budgetPressure,
+      continuation,
+      milestoneReviewPending,
+      planReviewPending,
       proposalPending,
+      repairOfferPending,
       stage,
       verdict,
     });
@@ -53,7 +67,16 @@ export function RunNarrationLiveRegion({
     if (!next) return;
     announcedRef.current = next.event;
     setNarration(next);
-  }, [budgetPressure, proposalPending, stage, verdict]);
+  }, [
+    budgetPressure,
+    continuation,
+    milestoneReviewPending,
+    planReviewPending,
+    proposalPending,
+    repairOfferPending,
+    stage,
+    verdict,
+  ]);
 
   return (
     <p

@@ -85,7 +85,7 @@ export function PerfHud() {
   };
 
   return (
-    <div className="pointer-events-auto absolute left-2 top-2 z-30 w-52 select-none rounded border border-border bg-panel/90 p-2 text-[11px] shadow-lg shadow-black/30 backdrop-blur">
+    <div className="pointer-events-auto absolute left-2 top-2 z-30 w-52 select-none rounded border border-border bg-panel p-2 text-[11px] shadow-lg shadow-black/30 backdrop-blur">
       <div className="mb-1.5 flex items-center justify-between">
         <span className="text-[12px] font-medium text-primary">Performance</span>
         <button

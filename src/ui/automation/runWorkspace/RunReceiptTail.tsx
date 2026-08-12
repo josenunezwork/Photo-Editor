@@ -154,9 +154,9 @@ export function RunReceiptTail({
                 className={
                   "rounded border px-2 py-2 " +
                   (entry.outcome === "failed"
-                    ? "border-l-2 border-danger/60 bg-danger/10 text-primary"
+                    ? "border-l-2 border-danger bg-danger-surface text-primary"
                     : entry.outcome === "rejected"
-                      ? "border-yellow-400/30 bg-yellow-400/10 text-yellow-100"
+                      ? "border-yellow-400/30 bg-yellow-400/10 text-primary"
                       : "border-border bg-panel text-secondary")
                 }
                 key={index}

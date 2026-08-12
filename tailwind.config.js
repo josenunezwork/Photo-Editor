@@ -20,6 +20,25 @@ export default {
         'accent-hover': 'var(--accent-hover)',
         'accent-muted': 'var(--accent-muted)',
         danger: 'var(--danger)',
+        // Derived accent/danger washes. Every colour in this map is a bare
+        // `var()`, which Tailwind 3 cannot apply an opacity modifier to —
+        // `bg-danger/10` compiles to nothing at all. These named surfaces are
+        // what that idiom has to become; `scripts/check-ui-contract.ts` derives
+        // its ban list from this map so the dead form cannot come back.
+        'accent-surface': 'var(--accent-surface)',
+        'accent-surface-strong': 'var(--accent-surface-strong)',
+        'accent-veil': 'var(--accent-veil)',
+        'danger-surface': 'var(--danger-surface)',
+        'danger-surface-strong': 'var(--danger-surface-strong)',
+        // Semantic state pair; see the measured contrast table in
+        // src/theme/tokens.css. `-surface` is the card wash, `-border` its
+        // frame, and the bare token the icon / dot / left-border hue.
+        success: 'var(--success)',
+        'success-surface': 'var(--success-surface)',
+        'success-border': 'var(--success-border)',
+        warn: 'var(--warn)',
+        'warn-surface': 'var(--warn-surface)',
+        'warn-border': 'var(--warn-border)',
       },
       borderRadius: {
         DEFAULT: 'var(--radius)',

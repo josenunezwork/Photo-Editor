@@ -39,6 +39,7 @@ import {
   type CanvasActions,
 } from "@/ui/canvas/CanvasActionsContext";
 import { TooltipProvider } from "@/ui/primitives/Tooltip";
+import { CHECKPOINT_STATUS_COPY } from "./runWorkspace/copy";
 
 const companion = vi.hoisted(() => ({
   getStatus: vi.fn(),
@@ -859,7 +860,7 @@ describe("Agent Run operational authority", () => {
     });
     expect(
       await screen.findByText(
-        "The active document changed. The previous Agent Run was cleared; prepare a fresh exact preview for this document.",
+        CHECKPOINT_STATUS_COPY["active-document-switched"],
       ),
     ).toBeTruthy();
     expect(executionInput.signal.aborted).toBe(true);
@@ -1451,9 +1452,7 @@ describe("Agent Run operational authority", () => {
       within(milestoneReview).getByRole("button", { name: "Undo Edit" }),
     );
     expect(
-      await screen.findByText(
-        /Reverted the deferred local edit. The prior run is closed/,
-      ),
+      await screen.findByText(CHECKPOINT_STATUS_COPY["deferred-result-undone"]),
     ).toBeTruthy();
     expect(
       screen.queryByRole("region", { name: "Milestone review" }),
