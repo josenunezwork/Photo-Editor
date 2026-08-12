@@ -87,12 +87,12 @@ export interface AgentRunKeyboardV1 {
  * boundary, portaled into shell chrome) and pinned it with a structural test.
  * A portaled subtree needs the attribute of its own.
  *
- * **Do not try to verify this with a synthetic keystroke.** Dispatching a
- * `KeyboardEvent` at the document, the window, or a focused field does not
- * drive the editor keymap at all — the tool never moves, in the broken case or
- * the control — so a "type a letter and watch the tool" check passes no matter
- * how badly the boundary is broken. Assert DOM ancestry instead; that is the
- * only cheap proof.
+ * **A synthetic keystroke cannot prove this is safe.** Dispatched
+ * `KeyboardEvent`s reach a plain `window` listener — that is how lane A
+ * reproduced the resize-handle nudge collision — but they do not appear to
+ * drive `useGlobalKeymap`'s tool shortcuts, so "I pressed a key and nothing
+ * happened" is not evidence of anything. Verify positively, or assert the
+ * structure: DOM ancestry is the only cheap proof.
  *
  * `preventDefault` runs only for a keystroke that actually resolved to an
  * available action, so a refused chord keeps its normal browser behaviour.
