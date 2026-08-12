@@ -1,0 +1,617 @@
+# Performance, storage, offline, and privacy
+
+This chapter covers the machinery underneath the editing surface: how frames are drawn, how to
+measure that yourself, what the memory limits are and what happens when you reach them, what is
+written to browser storage on this device, how the app works with no network, and — stated
+precisely — what does and does not leave your machine.
+
+It is written to be kept open while you work. Every number and every quoted message below comes
+from the shipping source.
+
+---
+
+## How a frame is drawn
+
+Compositing runs on your GPU through WebGL2. There is no canvas 2D compositing path.
+
+Layers are composited bottom-to-top into an accumulator in **linear light**, then converted to
+sRGB for display. On a device where the browser exposes the `EXT_color_buffer_float` extension the
+working buffers are **RGBA16F** (16-bit float per channel, 8 bytes per pixel). Where that
+extension is missing, the engine falls back to **RGBA8** (4 bytes per pixel). The fallback still
+composites — it has less headroom before banding, and the 16-bit-deep export path is unavailable.
+
+For each visible layer, in order:
+
+1. The layer's source texture is read.
+2. Its effect stack runs as ping-pong framebuffer passes.
+3. The result is modulated by the layer mask and layer opacity.
+4. Layer styles are rendered.
+5. The result is blended into the accumulator using the selected GIMP blend mode.
+
+The accumulator is then tone-mapped from linear to sRGB and blitted to the viewport at the current
+zoom and pan.
+
+### Three caches keep this from being recomputed constantly
+
+- **The whole-frame composite cache.** One finished composite is held, keyed by document id,
+  document revision, variant, width, and height. If nothing changed, nothing is redrawn.
+- **The per-layer effect cache.** Each layer's effect-stack output is cached in VRAM and reused
+  while that layer's source revision is unchanged. It is a byte-budgeted LRU with a hard ceiling of
+  **256 MiB** across all cached layers; the least recently used entries are evicted past that.
+- **The framebuffer pool.** Intermediate render targets are acquired from and released back to a
+  pool rather than allocated per pass.
+
+### Incremental compositing (why a brush stroke stays fast)
+
+A paint dab used to force the entire blend chain to replay at document resolution on every pointer
+move. Since ADR 0016 (`docs/adr/0016-incremental-compositing.md`), the two drawable write paths
+carry the edit's dirty rectangle forward into the compositor, which replays **only the affected
+tiles** with a scissor. Blend math, pass order, and uniform values are byte-identical to the full
+path — only the covered fragment area shrinks.
+
+The region is expanded conservatively before use: first in the layer's own source space by the
+enabled effects' spatial reach plus one texel of filter bleed, then forward-mapped through the
+layer transform, padded by one document pixel, and snapped to the **256 px** tile grid.
+
+A pure planner decides whether the shortcut is legal, and **anything it cannot prove falls back to
+a full recomposite**. It bails when:
+
+| Bail reason | Meaning |
+| --- | --- |
+| `styles-active` | A drawn layer has an active layer style. |
+| `ancestor-group-effects` | A drawn group has an enabled effect. |
+| `backdrop-spatial-adjustment` | A drawn adjustment layer uses a non-pointwise operation. |
+| `own-spatial-unbounded` | The edited layer has an enabled effect with unbounded spatial reach. |
+| `area-over-threshold` | The snapped region covers more than **50%** of the document. |
+| `layer-missing` / `unsupported-construct` | Anything else unproven — the closed default. |
+
+Clipping runs, pass-through groups, group masks and opacity, invisible layers, raster layers with
+effect stacks, and pointwise adjustment layers are all admissible.
+
+The practical consequence: painting on a plain raster layer in a large document replays a handful
+of tiles. Painting in a document where a layer style or a spatial adjustment layer is live replays
+the whole frame. The Performance HUD shows you which one you are getting.
+
+Committing a stroke bumps the document revision, so there is one full recomposite per stroke end.
+
+---
+
+## The Performance HUD
+
+**View ▸ Show Performance HUD** opens an opt-in overlay in the top-left of the canvas. The menu
+item toggles to **Hide Performance HUD** while it is open. There is no keyboard shortcut for it.
+
+From the command palette (`Cmd/Ctrl+K`), the starter chip **Benchmark** runs the query
+`benchmark`; the HUD command also answers searches for `fps`, `performance`, `frame timing`,
+`profiler`, and `overlay`.
+
+The overlay's own close button is labelled **Hide performance HUD**.
+
+### The rows
+
+| Row | What it reports |
+| --- | --- |
+| **Frame** | The most recent frame's time in milliseconds. |
+| **Avg · FPS** | Rolling average frame time and the throughput it implies. |
+| **Document** | Document width × height. |
+| **Layers** | Layer count in the active document. |
+| **Est. memory** | Estimated working set — layer pixels, masks, selection, and undo history. |
+| **Composites** | `N full · M region` — how many whole-document recomposites and how many tile-scoped region replays have run since the compositor was created. |
+
+The live readout samples a **ring buffer of the last 120 frame times** and refreshes twice a
+second. **These numbers are CPU-submit time**, measured around the render call — the wall clock
+from starting a frame to finishing the submission of its GPU commands. They are not end-to-end GPU
+time, and on a fast GPU they will look better than reality. Use them to spot a regression while
+you edit, not to quote a throughput figure.
+
+The **Composites** row is the fastest way to tell whether incremental compositing is engaging for
+what you are doing. Paint a few strokes and watch which counter moves.
+
+### Running the benchmark
+
+The **Run benchmark (60×)** button measures sustained composite throughput honestly. Its tooltip
+states what it does:
+
+> Measures sustained GPU composite throughput over 60 frames (GPU-synchronized). The live readout
+> above is CPU-submit time only. The UI briefly freezes while it runs.
+
+The loop warms up once (so shader first-use and target allocation are excluded), then invalidates
+the cache and recomposites 60 times, bracketing the run with `gl.finish()` so the elapsed time
+reflects real GPU work rather than queue submission. The button reads **Running…** and the
+interface is unresponsive for the duration — this is expected.
+
+Results appear under the button as two lines: `width×height · N layers · X ms/frame · Y fps`, then
+`60 frames · Z ms total`. The **Copy performance benchmark summary** button copies all three lines
+(headed `Performance benchmark`) to the clipboard and confirms with the toast *"Copied performance
+benchmark summary."*
+
+The button is disabled when no document is open.
+
+### Reading a benchmark honestly
+
+The benchmark forces a full recomposite each iteration. That is deliberate — it measures the worst
+case, not the cached case — but it means the figure is **not** the frame rate you experience while
+painting, which benefits from the caches described above.
+
+The project README quotes ≈0.8 ms/frame (~1,270 fps) on a bundled 7-layer 1600×1000 sample
+measured in Chrome on a recent MacBook. That is one machine. Run it on yours.
+
+### Where else performance state shows up
+
+- **Pro status bar** shows `Mem` with the estimated document memory, but only on very wide windows
+  (the 2xl breakpoint). Its tooltip reads "Approximate document memory … including layer pixels,
+  masks, selections, and undo history".
+- **View ▸ Copy Workspace Summary** includes a `Performance HUD:` line with its visibility.
+- **Reset Workspace** restores the HUD along with the rest of the layout state.
+
+---
+
+## Memory: the budgets and what they refuse
+
+The editor holds a lot of GPU memory by design — float textures, cached effect output, and undo
+snapshots. Several independent caps stop a session from running away. They are all **estimates
+computed from a shared formula**; there is no second, parallel arithmetic anywhere.
+
+### What counts toward a document's retained bytes
+
+- Raster layer source textures at **8 bytes per pixel** (float16 RGBA).
+- Layer masks at **4 bytes per pixel**. A group or adjustment layer only acquires a backing texture
+  when it gains a mask.
+- The selection mask (a float32 CPU buffer).
+- The compositor's effected-layer cache units, clamped at the 256 MiB cache budget.
+- Plus, for session-level checks, the history stack's tracked GPU snapshot bytes.
+
+### The caps
+
+| Cap | Value | What it governs |
+| --- | --- | --- |
+| Undo-history memory | **512 MB** | Retained GPU snapshots in one document's history. |
+| Undo-history depth | **120 states** | Maximum entries before the oldest is trimmed. |
+| History thumbnail cache | **32 MiB** | Composite thumbnails on history rows (112 px max edge). |
+| Per-document-tab session | **512 MB** | One tab's document + its history. |
+| All open tabs | **1 GB** | The whole live session across tabs. |
+| Open document tabs | **8** | Maximum simultaneously live documents. |
+| Effected-layer cache | **256 MiB** | Cached per-layer effect output in VRAM. |
+| Byte-admission ceiling | **1 GB** | Growth gate on geometry/creation gestures (see below). |
+
+The history thumbnail cache competes only for history's *remaining* headroom: its effective
+ceiling is the lower of 32 MiB and whatever is left under the 512 MB history limit. It never
+changes which commands are admitted.
+
+### The History panel's memory meter
+
+The **History** panel shows a **Memory** stat with a bar. Its tooltip reads *"History memory uses
+{used} of {limit} ({percent})."* The bar turns amber at 70% and red at 90%. The figure includes
+the history thumbnail cache. **History ▸ Copy history summary** exports a `Retained memory:` line
+with the same numbers.
+
+### Byte admission — refused before anything is allocated
+
+Gestures that grow a document's durable GPU footprint are checked *before* their first GPU
+allocation, not after. The guarded entry points are **Scale Image**, **Content-Aware Scale**,
+**Canvas Size**, **New Document**, **Add Layer**, **Duplicate Layer**, **Add Layer Mask**, and
+placing an image into an open document.
+
+If the after-state would exceed the 1 GB ceiling, the gesture does nothing at all — no texture, no
+history entry, no document change — and you get:
+
+> This change would grow the document to about {size}, above the 1 GB in-session safety limit.
+> Reduce the target size, or remove layers, masks, or history first.
+
+If the growth cannot be estimated safely:
+
+> The memory this change would retain could not be estimated safely, so nothing was changed.
+
+Two deliberate properties of this gate:
+
+- **Shrinking is always allowed.** An after-state no larger than the before-state is admitted
+  unconditionally, so a document that is already over the ceiling (imported, or created before the
+  gate existed) can always be reduced, flattened, or closed.
+- **Opening your own files is not refused here.** Image open and project/PSD/ORA open are admitted
+  and caught later at the tab-switch gate instead. Undo, redo, session recovery, and close paths
+  never go through this gate.
+
+For practical scale: one 11,585 × 11,585 single-layer document (≈1 GB) is the largest admissible
+square; a 16,384 × 16,384 single-layer document is refused.
+
+### When an edit is too large for history
+
+A single command that is too big to keep alongside earlier undo steps clears them and warns once:
+
+> This edit is too large to keep earlier undo history — only this step can be undone.
+
+### The GPU's own texture limit
+
+Separately from byte budgets, every texture must fit your GPU's maximum texture dimension. Open,
+new-document, canvas-size, image-size, and place flows check this and refuse rather than fail
+silently:
+
+- `Canvas size exceeds this GPU's {N}px texture limit.`
+- `Image size exceeds this GPU's {N}px texture limit.`
+- `Document “{name}” is {w} × {h} px, above this GPU's {N} px texture limit.`
+- `Layer “{name}” is {w} × {h} px, above this GPU's {N} px texture limit.`
+- `Mask for “{name}” is …` / `Pixel asset for “{name}” is …`
+
+---
+
+## What is stored on this device
+
+Everything below lives in your browser's storage for this origin, on this machine. None of it is
+uploaded in any build (the single exception, Cloud backup, is described later and does not include
+any of these stores).
+
+### IndexedDB databases
+
+| Database | Contents | Survives an account erase? |
+| --- | --- | --- |
+| `gimpshop-library` | Your projects: names, notes, color tags, per-document metadata, ratings and flags, ≤48 KB thumbnails, and the recents side table (thumbnails plus re-grantable file handles). | **Yes** — projects are kept. The recents side table is emptied. |
+| `gimpshop-library-tiles` | Tiled pixel data for Library snapshot documents and saved versions. | **Yes.** |
+| `gimpshop-recovery` | Crash-recovery checkpoints for dirty tabs. | No — deleted. |
+| `gimpshop-tile-checkpoints` | The 256 px tile store backing those checkpoints. | No — deleted. |
+| `gimpshop-automation-jobs` | Durable automation **Jobs** receipts and plans. | No — deleted. |
+| `gimpshop-automation-memory` | Automation working memory. | No — deleted. |
+| `gimpshop-agent-run-history` | Up to 50 terminal Agent Run entries, including your own typed goal text. | No — deleted. |
+| `gimpshop-spatial-masks` | Reviewed local region-treatment masks. | No — deleted. |
+| `gimpshop-generated-references` | Generated-reference receipt objects. | No — deleted. |
+
+### Library budgets
+
+- Project metadata: **4 MB** serialized per project.
+- Per-document thumbnail: **48 KB**.
+- Project notes: **10,000 characters**.
+- Recent assets: **24**, oldest evicted.
+- Saved versions per document: **5**, oldest evicted.
+
+### Crash-recovery budgets
+
+- Per recovery record: **256 MB**.
+- All recovery records combined: **512 MB**.
+- Retained session records: **8**.
+- Recovery metadata: **4 MB**.
+- The exact raw WebGL resource checkpoint (used for context-loss recovery): **384 MB**.
+
+### localStorage keys
+
+Small preference and preset values, all prefixed `gimpshop:` or `gimpshop.`:
+
+`gimpshop:appearance`, `gimpshop:experienceMode`, `gimpshop:panelDockWidth`,
+`gimpshop:panelDockLayout`, `gimpshop:proPanelDockSplit`, `gimpshop:inspectorDisclosure`,
+`gimpshop:automationPanelCollapsed`, `gimpshop:agentWorkspaceWidth`,
+`gimpshop:agentWorkspaceLedgerOpen`, `gimpshop:agentOperationPolicy`, `gimpshop:customPresets`,
+`gimpshop:customLayerStylePresets`, `gimpshop:customTextStylePresets`,
+`gimpshop:customAutomationRecipes`, `gimpshop:export-workspace-presets`,
+`gimpshop:pinnedColorSamplers`, `gimpshop.recentFiles.v1`, `gimpshop.recentCommands.v1`,
+`gimpshop.favoriteCommands.v1`, `gimpshop.historyBookmarks.v1`, `gimpshop.savedColors.v1`,
+`gimpshop.brushTips.v1`, and (hosted builds only) `gimpshop.hosted.client-instance.v1`.
+
+### The device-storage meter
+
+Open the **Project Hub**, select a project, and its detail view shows a **Device storage** bar with
+`{used} / {quota}`. It reads `navigator.storage.estimate()`, which reports the whole origin's
+IndexedDB and Cache Storage usage against the browser's quota — not just this project. The bar
+turns amber at 70% and red at 90%. Its accessible label is *"Device storage usage: {used} of
+{quota} ({percent})"*.
+
+If the browser does not expose the API, the meter is hidden rather than showing a misleading zero.
+
+Alongside it, each project shows device-local counts: documents, on-device size, megapixels, and
+layers. These are computed locally and never uploaded.
+
+**Browser storage is not a guarantee.** `docs/CAPABILITY_MATRIX.md` lists under "Unsupported Or Not
+Promised": guaranteed survival of browser-managed IndexedDB storage if the browser clears site data
+or disables storage. Private-browsing modes, aggressive eviction, and "clear site data" all remove
+it. Save or export anything you need to keep.
+
+---
+
+## Crash recovery and the protection indicator
+
+While a tab has unsaved changes, the editor writes a checkpoint to IndexedDB **2.5 seconds after
+you stop editing**. Each dirty tab gets its own atomic record plus fingerprinted 256 px RGBA8
+tiles; a tile is rewritten only when its content fingerprint changes. Clean tabs have their record
+removed.
+
+**What a checkpoint preserves and what it does not.** The restore dialog states the boundary
+plainly:
+
+> {N} dirty tabs were recovered from the last session. Recovery checkpoints preserve visible 8-bit
+> pixels, masks, and selection, but not undo history or full float precision.
+
+The dialog is titled **Restore previous tabs?** and offers **Discard** or **Restore All Tabs**
+(**Restore Tab** for one). It appears on load when no document is open and dirty tabs were found.
+
+A separate, exact raw WebGL checkpoint restores live texture precision and GPU-backed history after
+a WebGL context loss — but only while its state signature still matches the live tabs.
+
+### The "not protected" indicator
+
+Checkpoint writes are non-blocking, so a failure used to be invisible. Now, when a checkpoint
+cannot be written, a red badge appears in the status bar next to the save state (in both Essentials
+and Pro) and stays until protection returns:
+
+| Badge | Tooltip |
+| --- | --- |
+| **Not protected** | This browser exposes no local database, so no crash-recovery checkpoint can be written — save the project to keep your work |
+| **Storage full** | This browser is out of storage, so the crash-recovery checkpoint could not be written — free space or clear site data, then edit again to retry |
+| **Too large** | This document is larger than the crash-recovery budget, so no checkpoint was written — save the project to keep your work |
+| **Autosave failed** | The crash-recovery checkpoint could not be written, so unsaved work may not survive a crash — save the project to keep your work |
+
+Nothing renders while checkpoints are landing normally. Each transition is announced once to
+assistive technology, and each is recorded in the local diagnostic log as a code only — never with
+document identity.
+
+Crash recovery is a safety net, not a substitute for **Save Project**.
+
+---
+
+## Offline and installing as an app
+
+### The default build is a full offline PWA
+
+The default (non-hosted) build ships a web manifest and a service worker, so a supporting browser
+offers an **Install** action from its own interface. Installed, GIMPshop Web launches in its own
+`standalone` window and runs with no network connection.
+
+The worker's strategy is **install-time precache plus stale-while-revalidate** for same-origin GET
+requests. On install it warms Cache Storage from the build's emitted precache manifest — the app
+shell plus every hashed asset — so a client that goes offline right after a deploy still resolves
+the new chunks. Subsequent visits serve instantly from cache and refresh in the background.
+
+Deliberate details worth knowing:
+
+- The cache name is stamped with the build's git SHA (`gimpshop-<sha>`), so every deploy ships
+  byte-different worker source and the browser genuinely re-installs it. Old caches are pruned on
+  activate.
+- **Query-bearing requests are never cached.** Authentication callbacks carry one-time PKCE codes
+  in the query string, so any URL with a search string is passed through untouched.
+- Only same-origin GETs are handled. Cross-origin requests, POSTs, and range requests go straight
+  to the browser.
+- A navigation with no cache and no network falls back to the cached shell. With neither, the
+  worker returns `Offline` with HTTP 503.
+
+### Three payloads are fetched on first use, not at install
+
+Precaching everything would charge every visitor for features they may never open. These segments
+are excluded from the install manifest and cached by the ordinary fetch handler after their first
+real use — so they work offline *afterwards*:
+
+| Segment | Why it is deferred |
+| --- | --- |
+| `litert-wasm/` and the `.tflite` model | The local segmentation runtime and its model — tens of megabytes, behind Local Region Treatment. |
+| `agent-lazy/` | Agent Run's workspace and local planner (ADR 0024). It ships, but only downloads when you open it. |
+| `raw-wasm/` | Reserved for a RAW decoder. RAW containers (CR2, NEF, ARW, DNG) are **not currently a shipped format** — see ADR 0011. |
+
+Practical consequence: if you install the app, go offline, and *then* open Local Region Treatment
+or Agent Run for the first time, that surface will not load. Open each once while online if you
+plan to rely on it offline.
+
+### The "new version available" banner
+
+The worker calls `skipWaiting()` and `clients.claim()`, so a freshly deployed worker takes control
+of already-open tabs immediately. That would leave an open tab running old in-memory JavaScript
+against a new cache. Instead of swapping silently, a banner appears at the bottom of the window:
+
+> A new version of GIMPshop Web is available.  **[Reload]**
+
+**The app never reloads your tab on its own.** The reload happens only when you press the button.
+A first-time install produces no banner — there is no stale bundle to reconcile.
+
+The running build identity (version and short SHA) is printed to the browser console once at
+startup, so a screenshot of the console pins the exact bundle in a bug report.
+
+### Hosted builds are not offline-capable — by design
+
+The optional commercial hosted build must maintain a current admission lease, so it deliberately
+removes offline capability:
+
+- The manifest link and the Apple web-app meta tags are stripped from the HTML at build time, and
+  `manifest.webmanifest` is deleted from the output. There is no **Install** action.
+- The offline worker is replaced with a non-fetching **kill switch**: on activation it deletes
+  every `gimpshop-*` cache, unregisters itself, and reloads open clients onto the network-only
+  admission boundary.
+- Before React even mounts, a hosted bundle also removes the manifest link, unregisters any
+  service worker, and deletes `gimpshop-*` caches — so a user returning from an older offline
+  build converges.
+- The shell is served `Cache-Control: no-store`.
+
+A hosted user on a dead network genuinely cannot reach an unfetched chunk. That is why lazy
+surfaces render an explicit error boundary with a **Reload** button rather than hanging.
+
+---
+
+## What leaves your device
+
+### Default / static build: nothing
+
+There is no upload path of any kind. This is enforced at the network layer, not just by
+convention: the shipped Content-Security-Policy sets `connect-src 'self'` and `default-src 'self'`,
+so the page cannot open a connection to any other host. `form-action` is `'self'`,
+`frame-ancestors` is `'none'`, `object-src` is `'none'`, and `Permissions-Policy` disables camera,
+geolocation, microphone, payment, and USB.
+
+There is no analytics, no telemetry, and no third-party tracker. `script-src` allows only `'self'`
+plus `'wasm-unsafe-eval'` — the narrow capability LiteRT needs to compile its bundled, same-origin
+WebAssembly, without restoring JavaScript `eval`.
+
+The following **never leave the device under any circumstances, in any build**: analytics counters,
+the recents side table, undo history, recovery data, and captured File System Access file handles.
+
+### Hosted build: identity, admission, billing — and one opt-in
+
+A hosted build adds `https://*.supabase.co`, `wss://*.supabase.co`, and
+`https://challenges.cloudflare.com` to `connect-src`. Those carry:
+
+- Passwordless sign-in (Supabase Auth with PKCE) and Cloudflare Turnstile CAPTCHA.
+- Admission leases and heartbeats for the 10-concurrent-free-user pool.
+- Stripe Checkout / Customer Portal redirects for billing.
+
+Plus exactly one content path, **off by default and per project**:
+
+**Cloud backup.** In the Project Hub's project detail view, a **Cloud backup** section offers the
+toggle **Back up this project to your account**, and once enabled, a **Back up now** button (or
+**Retry** after an error). Enabling it for one project uploads:
+
+- That project's metadata: name, notes, color tag, and per-document metadata including the ≤48 KB
+  thumbnails and cull metadata (star rating, pick/reject flag), to an owner-scoped Postgres table.
+- Each **snapshot-source** document's `.gimpshop` archive (≤50 MiB per object) to a **private**,
+  owner-scoped Storage bucket.
+
+It does **not** upload: handle-source (on-disk) files, per-document version history, recovery
+data, undo history, recents, local analytics, or file handles. It is backup, not conflict-free
+sync — last write wins. Cloud deletion removes the row and the objects; account deletion cascades.
+The control is disabled with a **Cloud backup unavailable** tooltip when the backend is not
+configured, and the whole section renders nothing in standalone builds.
+
+### Local development only: the Agent Run companion
+
+Connecting Agent Run to a remote model provider (Google Gemini) requires a local Vite `serve`
+companion process and an existing Keychain-backed credential. It is absent from every built
+artifact: static and hosted builds omit the companion route even if the flags are present during
+`vite build`.
+
+**Agent Run itself ships in the built app** and runs a keyless, provider-free local planner — no
+API key, no companion process, no account, no network request (ADR 0024). Opening Agent Run does
+not switch your workspace to Pro.
+
+When the companion *is* running locally, what crosses the boundary is bounded and reviewed: the
+displayed goal, the exact low-resolution preview you reviewed and consented to, bounded
+instructions and schemas. Pixels at full resolution, local paths, project identities, layer names,
+IDs, and undo-history counts stay local. `docs/CAPABILITY_MATRIX.md` is authoritative on those
+limits.
+
+The browser never accepts provider credentials and never sends image context to a provider — live
+provider planning exists only in the external Node CLI, and only with both `--live` and
+`--allow-remote-content`.
+
+### The diagnostic log
+
+Uncaught errors, unhandled promise rejections, and failed module preloads are captured into an
+in-memory ring buffer of the **50** most recent entries. Its privacy contract is explicit: an entry
+stores only a message, an optional stack, a timestamp, the page URL, and the build identity. It
+must never contain document pixels, layer contents, or the paths of files you opened.
+
+Nothing is sent anywhere. The buffer only feeds the **Export diagnostics** button in the
+notification centre (the bell above the zoom bar), which downloads `gimpshop-diagnostics.json`
+locally. The envelope adds your user-agent string, so review the file before attaching it to
+anything public.
+
+---
+
+## Clearing local data
+
+- **One document or project.** Use the Project Hub's per-document **Remove** and per-project
+  delete actions. These are the only commands that delete saved Library projects.
+- **Everything a session left behind (hosted builds).** Signing out opens **Sign out of this
+  browser?** with a shared-browser warning — *"keeping the local workspace means the next person
+  who signs in on this browser can see open documents and crash-recovery snapshots"* — and two
+  choices: **Keep local workspace and sign out**, or **Erase local workspace and sign out**.
+
+  Erase removes, in the app's own words: "the in-memory editor, recovery snapshots, automation
+  history, presets, recents (including their thumbnails and remembered file access), and GIMPshop
+  preferences from this browser. Saved Library projects are kept — delete those from the Library if
+  you also want them gone. Export anything you need first; this cannot be undone."
+
+  It targets only GIMPshop-owned keys and named databases. It never enumerates and deletes other
+  applications' data that happens to share the origin.
+
+  If a database cannot be removed (usually another GIMPshop tab holds it open) you get: *"Signed
+  out, but this browser could not erase every local database. Close other GIMPshop tabs and clear
+  this site's browser data before sharing the device."*
+- **Absolutely everything.** Use your browser's own "clear site data" for this origin. That also
+  removes saved Library projects and the service-worker cache.
+
+---
+
+## What can go wrong
+
+**"This change would grow the document to about {size}, above the 1 GB in-session safety limit."**
+The gesture was refused *before* allocating anything — your document is untouched. Reduce the
+target size, remove layers or masks, or clear history and try again. Shrinking gestures are always
+allowed.
+
+**"This document retains about {size}, above the 512 MB per-tab safety limit."** Raised when
+switching to a tab whose document plus history exceeds the per-tab bound. Save and close another
+document, reduce its pixel data, or clear unneeded history before switching.
+
+**"Open document tabs would retain about {size}, above the 1 GB live-session safety limit."** The
+whole live session is over budget. Save and close a document before opening another.
+
+**"Up to 8 documents can stay open at once. Save and close a tab before opening another."** The
+tab count limit, separate from the byte limits.
+
+**"This edit is too large to keep earlier undo history — only this step can be undone."** One
+command consumed the history budget. Earlier undo states are gone; the current step can still be
+undone.
+
+**"Canvas size exceeds this GPU's {N}px texture limit." / "Image size exceeds this GPU's {N}px
+texture limit."** A hardware limit, not a policy one. Work at a smaller size; the number shown is
+your GPU's actual maximum.
+
+**A red "Storage full" / "Not protected" / "Too large" / "Autosave failed" badge in the status
+bar.** Crash-recovery checkpoints are not being written. Your editing continues normally, but a
+crash would lose unsaved work. Save the project. If the badge says **Storage full**, free space or
+clear site data, then edit again to retry.
+
+**"WebGL context was lost. Waiting for the browser to restore it…"** The GPU dropped the context
+(driver reset, GPU pressure, tab backgrounded aggressively). The app waits. On restore you may see
+"WebGL context restored. Validating the last exact raw GPU checkpoint…". If the exact checkpoint
+no longer matches:
+
+> WebGL context restored, but exact GPU recovery was unavailable: {reason} Reload the page to use
+> per-tab crash recovery; recovered tabs use 8-bit pixels and start with empty undo history.
+
+**A blank or broken editor after a deploy.** A chunk failed to download. The error boundary
+distinguishes this from an application crash and offers **Reload**; the diagnostic log records
+`Module preload failed: …` so a bug report carries the real reason.
+
+**A banner saying a new version is available.** Your tab is running an older bundle against a newer
+cache. Press **Reload** at a safe moment. Nothing reloads without your click.
+
+**An offline install cannot open Local Region Treatment or Agent Run.** Those segments are fetched
+on first use rather than at install. Open each once while online.
+
+**No Install action appears in a hosted build.** Expected. Hosted builds remove the manifest and
+service worker because they require a live admission lease.
+
+**The device-storage meter is missing.** The browser does not expose
+`navigator.storage.estimate()`. The meter hides rather than reporting a misleading zero.
+
+**Library data disappeared after a gap.** Browser-managed storage can be evicted or cleared outside
+the app; private-browsing profiles do not persist at all. This is listed as not promised in
+`docs/CAPABILITY_MATRIX.md`. Export a `.gimpshop` project or a `.gimpshoproj` archive for anything
+you need to keep.
+
+**A snapshot cannot be saved editable.** When an editable capture exceeds the budget but a rendered
+capture fits, the app asks — **Save Flattened Snapshot?** — with the body: "This will save one
+rendered layer. The original layers, masks, and effects will not remain separately editable in this
+Library snapshot." It never does this silently.
+
+---
+
+## Quick reference
+
+| Task | Where |
+| --- | --- |
+| Show/hide the performance overlay | **View ▸ Show Performance HUD** (no shortcut) |
+| Find it from the palette | `Cmd/Ctrl+K` → **Benchmark** chip, or type `fps`, `frame timing`, `profiler` |
+| Measure true composite throughput | HUD ▸ **Run benchmark (60×)** |
+| Copy a benchmark for a report | The copy icon beside the result |
+| See history memory use | **History** panel ▸ **Memory** meter |
+| See document memory use | Pro status bar ▸ `Mem` (wide windows only) |
+| See origin storage use | Project Hub ▸ project detail ▸ **Device storage** |
+| Check crash-recovery health | Status bar badge beside the save state |
+| Install as an app | Your browser's own Install action (default build only) |
+| Update to a new build | The **Reload** button in the update banner |
+| Export a diagnostic log | Notification bell ▸ **Export diagnostics** |
+| Opt one project into cloud backup | Project detail ▸ **Cloud backup** ▸ **Back up this project to your account** (hosted, signed in) |
+| Erase session data from this browser | Hosted sign-out ▸ **Erase local workspace and sign out** |
+
+### Related chapters and references
+
+- `docs/manual/history-and-undo.md` — the undo timeline, thumbnail scrubbing, and bookmarks.
+- `docs/manual/project-hub.md` — projects, versions, portable archives, and Cloud backup workflow.
+- `docs/manual/saving-and-export.md` — the `.gimpshop` format and export paths.
+- `docs/CAPABILITY_MATRIX.md` — the authoritative shipped / gated / unsupported boundary.
+- `docs/adr/0016-incremental-compositing.md` — the dirty-region replay design.
+- `docs/adr/0002-hosted-project-backup.md` — the Cloud backup storage model and guardrails.
+- `docs/adr/0024-keyless-agent-run-ships.md` — Agent Run's lazy segment and keyless local planner.

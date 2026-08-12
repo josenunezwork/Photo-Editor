@@ -4734,6 +4734,18 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
     };
 
+    // BUBBLE PHASE IS LOAD-BEARING — do not add `true` or `{ capture: true }`.
+    // Every focusable control in the app that owns arrow keys (the dock and
+    // pro-split resize separators, ScrubValue, Radix Slider) is protected from
+    // the nudge above by exactly one mechanism: it calls preventDefault(),
+    // React's root-delegated listener runs first, and the handler bails on
+    // `event.defaultPrevented`. On the capture phase this listener would run
+    // BEFORE React, defaultPrevented would still be false, and every slider in
+    // the app would start moving the active layer — with no type error, no
+    // failing test and no console warning. Capture-phase keydown is a normal
+    // pattern here (`blockInteractiveShortcut` in AppShell, and CullMode), so
+    // this is a realistic edit, not a hypothetical. Pinned by
+    // `nudgeListenerPhase.test.ts`.
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [activeTool, applySelection, clearWandPreview, commitCrop, commitDocumentChange, commitMagneticLasso, commitQuadTransform, commitRotation, commitTransform, deleteGuide, interaction, layerPicker, moveGuide, publishPreviewDocument, releaseMagneticSession, selectedGuideId, setInteraction, toolOptions.featherRadius, toolOptions.selectionMode]);
