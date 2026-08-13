@@ -161,7 +161,16 @@ export function PlanReviewCard({
           onChange={(event) => onSharePreviewsChange(event.currentTarget.checked)}
           type="checkbox"
         />
-        Keep sharing bounded previews while this plan runs
+        <span>
+          Keep sharing bounded previews while this plan runs
+          {/* ADR 0033: the standing grant names the same enumerated parts a
+              per-generation consent names — one review, one shared preview. */}
+          <span className="block text-[11px] leading-4 text-muted">
+            A review after an edit may send the current image, the pre-edit
+            image, a change heatmap, and any requested close-up crop; together
+            they count as one shared preview.
+          </span>
+        </span>
       </label>
       <div className="mt-3 flex flex-wrap gap-2">
         <button

@@ -235,6 +235,17 @@ export default defineConfig(({ command }) => {
           if (
             id.includes('/src/ui/automation/Agent')
             || id.includes('/src/ui/automation/runWorkspace/')
+            // ADR 0031: the CIEDE2000 module is reachable ONLY through
+            // CanvasView's dynamic sampler import, and that import is awaited
+            // only on checkpoint-diff traffic — which exists solely while an
+            // Agent Run drives the canvas, when this on-demand segment is
+            // already resident. Routing it here keeps the perceptual math out
+            // of the install-precached set instead of minting a new precached
+            // micro-chunk.
+            || id.includes('/src/lib/automation/agent/agentColorDifference')
+            // Same reasoning: selection-coverage grid sampling is reached only
+            // through dynamic imports on agent-run traffic.
+            || id.includes('/src/ui/canvas/agentSelectionCoverageCompute')
           ) return 'agent-run';
           // The shared keymap is the entry point for stable editor state and
           // shortcut infrastructure. Keep that eager core in its own cache chunk

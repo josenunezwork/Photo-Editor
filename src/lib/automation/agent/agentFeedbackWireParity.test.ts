@@ -337,3 +337,80 @@ describe('previewManifest (ADR 0033)', () => {
     expect(parsed!.observation.previewManifest).toEqual(manifest());
   });
 });
+
+describe('previewParts and the visual-check rect (ADR 0033)', () => {
+  const TINY_PNG_DATA_URL =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL5HgAAAABJRU5ErkJggg==';
+  const part = (role: string) => ({
+    role,
+    dataUrl: TINY_PNG_DATA_URL,
+    sha256: hash('e'),
+    byteLength: 70,
+    width: 1,
+    height: 1,
+  });
+  const partManifest = () => ({
+    parts: [
+      { role: 'before', width: 1, height: 1 },
+      { role: 'after', width: 1, height: 1 },
+      { role: 'diff', width: 1, height: 1 },
+    ],
+    document: { width: 4096, height: 3072 },
+  });
+  const partsRequest = () => {
+    const request = feedbackRequest();
+    (request.observation as Record<string, unknown>).previewManifest = partManifest();
+    request.previewParts = [part('before'), part('diff')];
+    return request;
+  };
+
+  it('rides the request only under preview consent and only beside a manifest that states it', () => {
+    const parsed = parseAgentTurnRequestV1(partsRequest(), true);
+    expect(parsed).not.toBeNull();
+    expect(parsed!.previewParts).toEqual([part('before'), part('diff')]);
+    // JSON round trip through the same reader is byte-stable.
+    expect(parseAgentTurnRequestV1(JSON.parse(JSON.stringify(parsed)), true)).toEqual(parsed);
+    // Without the consent gate the parts are refused, not dropped.
+    expect(parseAgentTurnRequestV1(partsRequest())).toBeNull();
+    // Without a manifest there is no honest statement of what rides.
+    const bare = feedbackRequest();
+    bare.previewParts = [part('before')];
+    expect(parseAgentTurnRequestV1(bare, true)).toBeNull();
+  });
+
+  it('fails closed on unstated roles, dimension mismatches, duplicates, and caps', () => {
+    const unstated = partsRequest();
+    unstated.previewParts = [part('crop')];
+    expect(parseAgentTurnRequestV1(unstated, true)).toBeNull();
+    const mismatched = partsRequest();
+    mismatched.previewParts = [{ ...part('before'), width: 2 }];
+    expect(parseAgentTurnRequestV1(mismatched, true)).toBeNull();
+    const duplicated = partsRequest();
+    duplicated.previewParts = [part('before'), part('before')];
+    expect(parseAgentTurnRequestV1(duplicated, true)).toBeNull();
+    const overCap = partsRequest();
+    overCap.previewParts = [part('before'), part('after'), part('diff'), part('crop')];
+    expect(parseAgentTurnRequestV1(overCap, true)).toBeNull();
+    const empty = partsRequest();
+    empty.previewParts = [];
+    expect(parseAgentTurnRequestV1(empty, true)).toBeNull();
+  });
+
+  it('parses the optional visual-check close-up rect and refuses malformed rects', async () => {
+    const { parseAgentProposalV1 } = await import('./agentRunProtocol');
+    expect(parseAgentProposalV1({ kind: 'visual-check', reasonCode: 'verify-result' }))
+      .toEqual({ kind: 'visual-check', reasonCode: 'verify-result' });
+    expect(parseAgentProposalV1({
+      kind: 'visual-check', reasonCode: 'verify-result',
+      rect: { x: 10, y: 20, width: 300, height: 200 },
+    })).toEqual({
+      kind: 'visual-check', reasonCode: 'verify-result',
+      rect: { x: 10, y: 20, width: 300, height: 200 },
+    });
+    expect(parseAgentProposalV1({ kind: 'visual-check', reasonCode: 'verify-result', rect: { x: -1, y: 0, width: 10, height: 10 } })).toBeNull();
+    expect(parseAgentProposalV1({ kind: 'visual-check', reasonCode: 'verify-result', rect: { x: 0, y: 0, width: 0, height: 10 } })).toBeNull();
+    expect(parseAgentProposalV1({ kind: 'visual-check', reasonCode: 'verify-result', rect: { x: 0.5, y: 0, width: 10, height: 10 } })).toBeNull();
+    expect(parseAgentProposalV1({ kind: 'visual-check', reasonCode: 'verify-result', rect: { x: 0, y: 0, width: 10 } })).toBeNull();
+    expect(parseAgentProposalV1({ kind: 'visual-check', reasonCode: 'verify-result', rect: { x: 0, y: 0, width: 10, height: 10, extra: 1 } })).toBeNull();
+  });
+});

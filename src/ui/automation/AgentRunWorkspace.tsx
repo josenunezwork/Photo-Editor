@@ -93,8 +93,10 @@ import {
 } from "@/lib/automation/agent/agentRunPlan";
 import {
   agentPlanPreviewConsentIsLiveV1,
+  agentPreviewConsentPartsSentenceV1,
   grantAgentPlanPreviewConsentV1,
   type AgentPlanPreviewConsentGrantV1,
+  type AgentPreviewConsentPartsV1,
   type AgentPreviewConsentScopeV1,
 } from "./runWorkspace/agentPreviewConsent";
 import {
@@ -136,6 +138,8 @@ import {
   proposalConsumesMutationV1,
   type AgentJournalEntryV1,
   type AgentOperatorFeedbackV1,
+  type AgentOutcomeFeedbackV1,
+  type AgentPolicyFeedbackV1,
   type AgentReadResultV1,
   type AgentCheckpointDiffReceiptV1,
   type AgentProposalV1,
@@ -175,7 +179,24 @@ import {
   useReviewedProcedureV3RunPresentation,
 } from "@/app/reviewedProcedureV3RunCoordinator";
 import { addCurrentDocument } from "@/ui/projects/addCurrentDocument";
-import { captureAdaptiveAgentPreview } from "./agentPreviewCapture";
+import {
+  AGENT_PREVIEW_INITIAL_EDGE,
+  AGENT_PREVIEW_MAX_BYTES,
+  AGENT_PREVIEW_MIN_EDGE,
+  captureAdaptiveAgentPreview,
+} from "./agentPreviewCapture";
+import {
+  buildAgentOutcomeFeedbackV1,
+  buildAgentPolicyFeedbackV1,
+} from "./runWorkspace/agentTurnFeedback";
+import {
+  assembleAgentVerifyPreviewPartsV1,
+  sha256OfPngDataUrlV1,
+  type AgentVerifyPreviewAssemblyV1,
+  type AgentVerifyPreviewPartInputV1,
+} from "./runWorkspace/verifyPreviewParts";
+import { withAgentSelectionCoverageV1 } from "./runWorkspace/statusSelectionCoverage";
+import { parseAgentDocumentPixelRectV2 } from "@/lib/automation/agent/agentObservationContractV2";
 import {
   createAgentSelectRectAdvisoryBindingV2,
   resolveAgentSelectRectAdvisoryBindingV2,
@@ -863,6 +884,47 @@ export function AgentRunWorkspace({
   const cumulativeRawJournalRef = useRef<readonly AgentJournalEntryV1[]>([]);
   /** Latest-first, safe numerical reads only; never pixels or local identities. */
   const readResultsRef = useRef<readonly AgentReadResultV1[]>([]);
+  /**
+   * ADR 0031 (D6a): the pre-mutation half of a before/after pair. When a
+   * proven mutation invalidates `readResultsRef` as current facts, the reads
+   * move HERE instead of being destroyed, and ride subsequent requests as
+   * `baselineReadResults` so the model can compare its own pre/post
+   * measurements. Same shape and cap as `readResults`; reset with the run.
+   */
+  const baselineReadResultsRef = useRef<readonly AgentReadResultV1[]>([]);
+  /** ADR 0031: harness-computed expectation outcome staged for exactly one outgoing turn. */
+  const outcomeFeedbackForNextTurnRef = useRef<AgentOutcomeFeedbackV1 | null>(null);
+  /** ADR 0031: closed policy-rejection feedback staged for exactly one outgoing turn. */
+  const policyFeedbackForNextTurnRef = useRef<AgentPolicyFeedbackV1 | null>(null);
+  /**
+   * ADR 0033 (D6b): bounded one-slot retention of the reviewed pre-mutation
+   * preview, so the next verify observation can carry it as its `before` part.
+   * Replaced per approved mutation; cleared on revert and with the run.
+   */
+  const beforePreviewPartRef = useRef<AgentVerifyPreviewPartInputV1 | null>(null);
+  /** ADR 0033: the locally computed diff heatmap retained as the `diff` part. */
+  const diffHeatmapPartRef = useRef<AgentVerifyPreviewPartInputV1 | null>(null);
+  /** ADR 0033: a validated document-space close-up rect from a visual-check proposal. */
+  const pendingReviewCropRectRef = useRef<{
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+  } | null>(null);
+  /**
+   * ADR 0031/0033 shared reset: model-facing feedback and retained verify
+   * parts are run-scoped. Every site that resets `readResultsRef` for a NEW
+   * run identity (never the proven-mutation preservation sites) calls this so
+   * one run's feedback can never ride another run's turn.
+   */
+  const clearModelFeedbackState = useCallback(() => {
+    baselineReadResultsRef.current = Object.freeze([]);
+    outcomeFeedbackForNextTurnRef.current = null;
+    policyFeedbackForNextTurnRef.current = null;
+    beforePreviewPartRef.current = null;
+    diffHeatmapPartRef.current = null;
+    pendingReviewCropRectRef.current = null;
+  }, []);
   /** Local numerical checkpoint receipts only; no pixel buffers enter React state. */
   const checkpointDiffResultsRef = useRef<
     readonly AgentCheckpointDiffReceiptV1[]
@@ -1489,6 +1551,7 @@ export function AgentRunWorkspace({
     // ADR 0024 amendment: the run record is cleared, so its remainder is too.
     setRunUnservedClauses(null);
     readResultsRef.current = Object.freeze([]);
+    clearModelFeedbackState();
     checkpointDiffResultsRef.current = Object.freeze([]);
     pendingCheckpointDiffRef.current = false;
     mutationCheckpointRef.current = null;
@@ -1710,9 +1773,10 @@ export function AgentRunWorkspace({
               expectedDocument,
               expectedRevision: beforeDocument.revision,
               includeDataUrl: true,
-              maxBytes: 1024 * 1024,
-              maxEdge: 768,
-              minEdge: 128,
+              maxBytes: AGENT_PREVIEW_MAX_BYTES,
+              // ADR 0033 fidelity raise: capture at the 1024 protocol ceiling.
+              maxEdge: AGENT_PREVIEW_INITIAL_EDGE,
+              minEdge: AGENT_PREVIEW_MIN_EDGE,
             }),
           isCurrent: previewIsCurrent,
         });
@@ -1890,7 +1954,45 @@ export function AgentRunWorkspace({
         setStage("paused");
         return "pause";
       }
-      if (proposal.kind === "visual-check") return requireVisualReview("none");
+      if (proposal.kind === "visual-check") {
+        // ADR 0033: an optional close-up rect frames a 1:1 crop part on the
+        // next consented observation. The trusted-rect idiom applies — a rect
+        // outside the live document bounds rejects the call (taught via the
+        // ordinary rejected-proposal path) instead of being clamped.
+        if (proposal.rect !== undefined) {
+          const trustedRect = parseAgentDocumentPixelRectV2(
+            { ...proposal.rect },
+            {
+              width: observedDocument.width,
+              height: observedDocument.height,
+            },
+          );
+          if (!trustedRect) {
+            journalRef.current = appendJournal(
+              journalRef.current,
+              turn,
+              actionId,
+              "validation",
+              "none",
+              "rejected",
+              "none",
+              revisionBefore,
+              revisionBefore,
+              "no-safe-action",
+              "validation-failed",
+            );
+            addTimeline("visual-check-rect-out-of-bounds", "rejected", turn);
+            return "continue";
+          }
+          pendingReviewCropRectRef.current = Object.freeze({
+            x: trustedRect.x,
+            y: trustedRect.y,
+            width: trustedRect.width,
+            height: trustedRect.height,
+          });
+        }
+        return requireVisualReview("none");
+      }
       if (proposal.kind === "local-region-review") {
         journalRef.current = appendJournal(
           journalRef.current,
@@ -2073,11 +2175,22 @@ export function AgentRunWorkspace({
                 signature: rejectionSignature,
               }
             : { count: 1, signature: rejectionSignature };
-        if (rejectedProposalRef.current.count >= 2) {
+        // ADR 0031 (D3): a rejection that can teach gets a taught grace turn.
+        // The closed policy code maps to a pinned hint id and rides the next
+        // request as `policyFeedback`; the first two identical rejections each
+        // produce a feedback-bearing turn, the third ends the run exactly as
+        // the old second strike did. A code outside the feedback vocabulary
+        // keeps the historical two-strike fence.
+        const policyFeedback = buildAgentPolicyFeedbackV1(
+          proposal.tool,
+          policy.code,
+        );
+        if (rejectedProposalRef.current.count >= (policyFeedback ? 3 : 2)) {
           addTimeline("repeated-rejected-proposal", "rejected", turn);
           setStage("finished");
           return "finish";
         }
+        policyFeedbackForNextTurnRef.current = policyFeedback;
         addTimeline(policy.code, "rejected", turn, policy.message);
         return "continue";
       }
@@ -2255,6 +2368,9 @@ export function AgentRunWorkspace({
         } else {
           consumeRemainingMutationAuthority();
           readResultsRef.current = Object.freeze([]);
+          // A reentrant commit means nothing about the run's reads can be
+          // trusted as a baseline either; drop both halves.
+          clearModelFeedbackState();
           checkpointDiffResultsRef.current = Object.freeze([]);
           pendingCheckpointDiffRef.current = false;
           addTimeline("reentrant-mutation-needs-attention", "failed", turn);
@@ -2275,6 +2391,11 @@ export function AgentRunWorkspace({
       if (result.kind === "committed") {
         if (!result.priorCheckpointConsumed)
           mutationCheckpointRef.current = result.checkpoint;
+        // ADR 0031 (D6a): a committed edit invalidates old reads as CURRENT
+        // facts, but preserves them as the pre-mutation baseline half of a
+        // before/after pair instead of destroying them.
+        if (readResultsRef.current.length > 0)
+          baselineReadResultsRef.current = readResultsRef.current;
         readResultsRef.current = Object.freeze([]);
         checkpointDiffResultsRef.current = Object.freeze([]);
         pendingCheckpointDiffRef.current = false;
@@ -2579,6 +2700,8 @@ export function AgentRunWorkspace({
         setContinuationSeed(null);
       }
       readResultsRef.current = Object.freeze([]);
+      // A new run identity gets no other run's feedback or retained parts.
+      clearModelFeedbackState();
       checkpointDiffResultsRef.current = Object.freeze([]);
       pendingCheckpointDiffRef.current = false;
       mutationCheckpointRef.current = null;
@@ -2810,7 +2933,12 @@ export function AgentRunWorkspace({
         turn < activeRunBudgetRef.current.maxTurns
       ) {
         const observedDocument = useEditorStore.getState().document;
-        const status = api.getStatus();
+        // ADR 0031: enrich the raw host status with harness-computed selection
+        // coverage so the provider summary can disclose `coverageBps`.
+        const status = withAgentSelectionCoverageV1(
+          api.getStatus(),
+          observedDocument,
+        );
         if (
           !observedDocument ||
           observedDocument.id !== status.document?.id ||
@@ -2828,11 +2956,82 @@ export function AgentRunWorkspace({
         ) {
           throw new Error("agent-preview-document-object-mismatch");
         }
+        // ── ADR 0033 multi-part verify observation ────────────────────────
+        // When this consented preview follows a mutation, assemble the extra
+        // labeled parts (retained before, diff heatmap, optional crop) and the
+        // manifest that states them. One consented review = ONE visual
+        // observation unit regardless of part count (ADR 0033 §Consent
+        // semantics; the parts are one consented generation) — the visual
+        // budget was consumed once by `prepareExactPreview`, and nothing here
+        // touches the counters. Local-planner runs build no outbound request
+        // and keep their manifest-free observations byte-identical.
+        let verifyAssembly: AgentVerifyPreviewAssemblyV1 | null = null;
+        if (includePreview && runSourceRef.current !== "local-planner") {
+          const beforePart = beforePreviewPartRef.current;
+          const diffPart = diffHeatmapPartRef.current;
+          let cropPart: { image: AgentVerifyPreviewPartInputV1; rect: { x: number; y: number; width: number; height: number } } | null = null;
+          const cropRect = pendingReviewCropRectRef.current;
+          if (cropRect && actions?.snapshotComposite) {
+            // Trusted-rect idiom against the LIVE document bounds; a rect the
+            // document no longer contains is dropped rather than guessed.
+            const trustedRect = parseAgentDocumentPixelRectV2(
+              { ...cropRect },
+              { width: observedDocument.width, height: observedDocument.height },
+            );
+            if (trustedRect) {
+              try {
+                const cropSnapshot = await actions.snapshotComposite({
+                  documentId: observedDocument.id,
+                  expectedDocument: observedDocument,
+                  expectedRevision: observedDocument.revision,
+                  includeDataUrl: true,
+                  maxBytes: AGENT_PREVIEW_MAX_BYTES,
+                  maxEdge: AGENT_PREVIEW_INITIAL_EDGE,
+                  minEdge: AGENT_PREVIEW_MIN_EDGE,
+                  rect: { x: trustedRect.x, y: trustedRect.y, width: trustedRect.width, height: trustedRect.height },
+                  scope: "document",
+                });
+                if (cropSnapshot?.dataUrl) {
+                  const cropDigest = await sha256OfPngDataUrlV1(cropSnapshot.dataUrl);
+                  if (cropDigest) {
+                    cropPart = {
+                      image: {
+                        dataUrl: cropSnapshot.dataUrl,
+                        sha256: cropDigest.sha256,
+                        byteLength: cropDigest.byteLength,
+                        width: cropSnapshot.width,
+                        height: cropSnapshot.height,
+                      },
+                      rect: { x: trustedRect.x, y: trustedRect.y, width: trustedRect.width, height: trustedRect.height },
+                    };
+                  }
+                }
+              } catch {
+                cropPart = null;
+              }
+            }
+          }
+          if (beforePart || diffPart || cropPart) {
+            verifyAssembly = assembleAgentVerifyPreviewPartsV1({
+              document: { width: observedDocument.width, height: observedDocument.height },
+              after: { width: reviewedPreview.input.width, height: reviewedPreview.input.height },
+              before: beforePart,
+              diff: diffPart,
+              crop: cropPart,
+            });
+          }
+          // One-shot: the retained parts describe exactly one transition and
+          // ride exactly one verify observation.
+          beforePreviewPartRef.current = null;
+          diffHeatmapPartRef.current = null;
+          pendingReviewCropRectRef.current = null;
+        }
         const observation = await buildAgentObservationV1(
           status,
           [],
           includePreview ? reviewedPreview.input : undefined,
           documentGraph ?? undefined,
+          verifyAssembly?.manifest,
         );
         if (!parseAgentObservationV1(observation, includePreview)) {
           throw new Error("agent-observation-self-invalid");
@@ -2895,6 +3094,14 @@ export function AgentRunWorkspace({
         }
         const outgoingOperatorFeedback = operatorFeedbackForNextTurn;
         operatorFeedbackForNextTurn = null;
+        // ADR 0031 one-shot staging: each feedback record teaches exactly the
+        // turn after the event that produced it. Harness-computed, closed,
+        // numeric — an information channel with zero authority.
+        const outgoingOutcomeFeedback = outcomeFeedbackForNextTurnRef.current;
+        outcomeFeedbackForNextTurnRef.current = null;
+        const outgoingPolicyFeedback = policyFeedbackForNextTurnRef.current;
+        policyFeedbackForNextTurnRef.current = null;
+        const outgoingBaselineReadResults = baselineReadResultsRef.current;
         // IMP15 lane E — a local-planner run never constructs the outbound
         // request envelope: there is nothing to send, and its literal
         // `allowRemoteContent: true` consent claim must never exist for a
@@ -2922,6 +3129,19 @@ export function AgentRunWorkspace({
             version: AGENT_RUN_PROTOCOL_VERSION,
             ...(outgoingOperatorFeedback
               ? { operatorFeedback: outgoingOperatorFeedback }
+              : {}),
+            // ADR 0031/0033 additive fields; all absent-when-empty.
+            ...(outgoingOutcomeFeedback
+              ? { outcomeFeedback: outgoingOutcomeFeedback }
+              : {}),
+            ...(outgoingPolicyFeedback
+              ? { policyFeedback: outgoingPolicyFeedback }
+              : {}),
+            ...(outgoingBaselineReadResults.length > 0
+              ? { baselineReadResults: outgoingBaselineReadResults }
+              : {}),
+            ...(verifyAssembly && verifyAssembly.previewParts.length > 0
+              ? { previewParts: verifyAssembly.previewParts }
               : {}),
           };
           runPhase = "request-preflight";
@@ -3549,6 +3769,7 @@ export function AgentRunWorkspace({
             // ADR 0024 amendment: the run record is cleared, so its remainder is too.
             setRunUnservedClauses(null);
             readResultsRef.current = Object.freeze([]);
+            clearModelFeedbackState();
             checkpointDiffResultsRef.current = Object.freeze([]);
             pendingCheckpointDiffRef.current = false;
             mutationCheckpointRef.current = null;
@@ -3644,6 +3865,20 @@ export function AgentRunWorkspace({
             visualDiffCaptured = false;
           }
         }
+        // ADR 0033 (D6b): bounded one-slot retention of the reviewed
+        // pre-mutation preview. If the mutation commits, the next verify
+        // observation carries this as its labeled `before` part — the same
+        // consented bytes the operator just reviewed, never a fresh capture.
+        if (proposalConsumesMutationV1(approvedProposal)) {
+          beforePreviewPartRef.current = Object.freeze({
+            dataUrl: reviewedPreview.input.dataUrl,
+            sha256: reviewedPreview.input.sha256,
+            byteLength: reviewedPreview.input.byteLength,
+            width: reviewedPreview.input.width,
+            height: reviewedPreview.input.height,
+          });
+          diffHeatmapPartRef.current = null;
+        }
         const next = await executeProposal(
           approvedProposal,
           response.actionId,
@@ -3668,9 +3903,17 @@ export function AgentRunWorkspace({
         // asynchronous React state update or on the provider's tool label.
         const mutationApplied =
           api.getStatus().document?.revision !== status.document?.revision;
+        // No committed transition — the retained pre-mutation preview has no
+        // `after` to pair with; drop the one-slot retention.
+        if (!mutationApplied) beforePreviewPartRef.current = null;
         if (mutationApplied) {
-          // Any edit invalidates old numerical reads and may have displaced the
-          // one reversible Agent checkpoint (the executor replaced it above).
+          // Any edit invalidates old numerical reads as current facts and may
+          // have displaced the one reversible Agent checkpoint (the executor
+          // replaced it above). ADR 0031 (D6a): the reads move into the
+          // baseline slot instead of being destroyed (usually already done at
+          // the committed receipt; this covers non-receipt revision changes).
+          if (readResultsRef.current.length > 0)
+            baselineReadResultsRef.current = readResultsRef.current;
           readResultsRef.current = Object.freeze([]);
           // Do not re-enter the loop with the pre-mutation preview. Every
           // committed mutation becomes its own exact local visual checkpoint
@@ -3759,6 +4002,32 @@ export function AgentRunWorkspace({
                 height: visualDiff?.height ?? null,
                 parameterDeltas: proposalParameterDeltas(approvedProposal),
               });
+            // ADR 0033: retain the locally computed heatmap as the `diff`
+            // part of the next verify observation — the identical raster the
+            // human reviewer sees, under the same consent as the preview.
+            diffHeatmapPartRef.current = null;
+            if (
+              visualDiff?.heatmapPngDataUrl &&
+              visualDiff.width >= 1 &&
+              visualDiff.height >= 1
+            ) {
+              try {
+                const heatmapDigest = await sha256OfPngDataUrlV1(
+                  visualDiff.heatmapPngDataUrl,
+                );
+                if (heatmapDigest) {
+                  diffHeatmapPartRef.current = Object.freeze({
+                    dataUrl: visualDiff.heatmapPngDataUrl,
+                    sha256: heatmapDigest.sha256,
+                    byteLength: heatmapDigest.byteLength,
+                    width: visualDiff.width,
+                    height: visualDiff.height,
+                  });
+                }
+              } catch {
+                diffHeatmapPartRef.current = null;
+              }
+            }
             // ADR 0009 outcome check: evaluated only from local receipts that
             // already exist (numeric before/after inspections plus any local
             // checkpoint-diff receipt). A missing receipt reads as absent and
@@ -3822,6 +4091,15 @@ export function AgentRunWorkspace({
               outcomeEvaluation && repairTargetKey
                 ? agentRepairFailureContextV1(outcomeEvaluation)
                 : ([] as readonly AgentRepairFailureContextEntryV1[]);
+            // ADR 0031 (D4): the measured outcome — verdict, per-assertion
+            // before/after/delta, aggregate distance, and the SIGNED shortfall
+            // ADR 0026 built "so a provider can adjust a parameter" — is
+            // staged for the next turn's request instead of stopping at the
+            // operator. This amends the deliberate non-threading this comment
+            // block previously recorded.
+            outcomeFeedbackForNextTurnRef.current = outcomeEvaluation
+              ? buildAgentOutcomeFeedbackV1(outcomeEvaluation, repairShortfall)
+              : outcomeFeedbackForNextTurnRef.current;
             const repairRetryEligible =
               proposalConsumesMutationV1(approvedProposal) &&
               isAllowlistableOperationClassV1(policyOperationClass);
@@ -3924,7 +4202,16 @@ export function AgentRunWorkspace({
                 checkpointDiffResultsRef.current = Object.freeze([]);
                 pendingCheckpointDiffRef.current = false;
                 checkpointBaselineDocumentRef.current = null;
+                // ADR 0031 (D6a): the proven revert put the document back at
+                // the baseline state, so `baselineReadResultsRef` is kept —
+                // it is exactly the pre-attempt half the retry will compare
+                // against. Post-mutation reads describe a reverted state and
+                // are dropped, as are the retained before/diff image parts
+                // (that transition no longer exists on the document).
                 readResultsRef.current = Object.freeze([]);
+                beforePreviewPartRef.current = null;
+                diffHeatmapPartRef.current = null;
+                pendingReviewCropRectRef.current = null;
                 resultEligibilityRef.current = null;
                 rejectedProposalRef.current = null;
                 setResultVerdict(null);
@@ -4277,6 +4564,7 @@ export function AgentRunWorkspace({
       stopRequestedRef.current = true;
       resolvePendingProposalReview("stop");
       readResultsRef.current = Object.freeze([]);
+      clearModelFeedbackState();
       checkpointDiffResultsRef.current = Object.freeze([]);
       pendingCheckpointDiffRef.current = false;
       // Retain only an already-encoding exact post-commit capture whose
@@ -4311,6 +4599,7 @@ export function AgentRunWorkspace({
     // ADR 0024 amendment: the run record is cleared, so its remainder is too.
     setRunUnservedClauses(null);
     readResultsRef.current = Object.freeze([]);
+    clearModelFeedbackState();
     checkpointDiffResultsRef.current = Object.freeze([]);
     pendingCheckpointDiffRef.current = false;
     mutationCheckpointRef.current = null;
@@ -4374,6 +4663,7 @@ export function AgentRunWorkspace({
       // ADR 0024 amendment: the run record is cleared, so its remainder is too.
       setRunUnservedClauses(null);
       readResultsRef.current = Object.freeze([]);
+      clearModelFeedbackState();
       checkpointDiffResultsRef.current = Object.freeze([]);
       pendingCheckpointDiffRef.current = false;
       mutationCheckpointRef.current = null;
@@ -4805,6 +5095,7 @@ export function AgentRunWorkspace({
     revokePlanPreviewConsent();
     invalidatePreviewAuthority();
     readResultsRef.current = Object.freeze([]);
+    clearModelFeedbackState();
     checkpointDiffResultsRef.current = Object.freeze([]);
     pendingCheckpointDiffRef.current = false;
     mutationCheckpointRef.current = null;
@@ -5332,7 +5623,13 @@ export function AgentRunWorkspace({
     checkpointDiffResultsRef.current = Object.freeze([]);
     pendingCheckpointDiffRef.current = false;
     checkpointBaselineDocumentRef.current = null;
+    // ADR 0031 (D6a): the operator-proven revert restored the baseline state;
+    // keep `baselineReadResultsRef` for the retry, drop reads of the reverted
+    // result and the retained before/diff parts of the undone transition.
     readResultsRef.current = Object.freeze([]);
+    beforePreviewPartRef.current = null;
+    diffHeatmapPartRef.current = null;
+    pendingReviewCropRectRef.current = null;
     rejectedProposalRef.current = null;
     setRememberKeptResult(false);
     invalidatePreviewAuthority();
@@ -7135,6 +7432,26 @@ export function AgentRunWorkspace({
                             Do not send sensitive imagery.
                           </p>
                         )}
+                        {/* ADR 0033: the consent copy must NAME what rides.
+                            When this review would carry labeled parts beside
+                            the current image (pre-edit image, change heatmap,
+                            requested close-up crop), enumerate them here —
+                            they are one consented observation, not several. */}
+                        {activeRunSource !== "local-planner" &&
+                        (beforePreviewPartRef.current !== null ||
+                          diffHeatmapPartRef.current !== null ||
+                          pendingReviewCropRectRef.current !== null) ? (
+                          <p
+                            className="mt-1 rounded border border-accent bg-accent-surface p-2 text-[11px] leading-4 text-secondary"
+                            data-testid="agent-run-consent-parts"
+                          >
+                            {agentPreviewConsentPartsSentenceV1({
+                              before: beforePreviewPartRef.current !== null,
+                              diff: diffHeatmapPartRef.current !== null,
+                              crop: pendingReviewCropRectRef.current,
+                            } satisfies AgentPreviewConsentPartsV1)}
+                          </p>
+                        ) : null}
                         <label className="mt-2 flex min-h-11 items-center gap-2 rounded border border-border bg-panel p-2 text-[11px] leading-4 text-primary">
                           <input
                             aria-describedby="agent-run-provider-consent-detail"

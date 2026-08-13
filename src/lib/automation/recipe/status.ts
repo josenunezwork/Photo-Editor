@@ -32,6 +32,12 @@ export interface AutomationStatusLayer {
 export interface AutomationStatusSelection {
   active: boolean;
   bounds: SelectionBounds | null;
+  /**
+   * ADR 0031: optional harness-computed selection coverage of the document in
+   * basis points. Populated by the Agent Run host from the live Selection
+   * model; never guessed from pixels and absent when it cannot be computed.
+   */
+  coverageBps?: number;
   feather: number;
   height: number;
   width: number;
