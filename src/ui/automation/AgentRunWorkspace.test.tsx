@@ -967,13 +967,17 @@ describe("Agent Run operational authority", () => {
     });
     expect(details.textContent).toContain("Apply Closed Recipe");
     expect(details.textContent).toContain("Step 1: adaptive equalize");
+    // J1 deliberate change: while a proposal review is pending the primary
+    // button is an ENABLED wayfinder to the proposal card in the Decision
+    // region below ("Go to Proposal Review ↓"), not a disabled approve
+    // pointing the wrong way. It hands focus over; it never approves.
     expect(
       (
         screen.getByRole("button", {
-          name: "Approve Proposal Above",
+          name: "Go to Proposal Review ↓",
         }) as HTMLButtonElement
       ).disabled,
-    ).toBe(true);
+    ).toBe(false);
     expect(
       screen.getAllByRole("region", { name: "Agent Run Conversation" }),
     ).toHaveLength(1);
@@ -1368,8 +1372,13 @@ describe("Agent Run operational authority", () => {
       const expectationLine = await screen.findByTestId(
         "agent-run-expectation",
       );
+      // J1 deliberate presentation change: expectation lines speak percent in
+      // the photographer's vocabulary (100 bp = 1%); receipts stay bp.
+      // IMP35 (slate 3.4) deliberate change: "Agent predicts", never
+      // "Expects" — the label attributes a planner-authored prediction to
+      // the agent instead of borrowing the system's voice.
       expect(expectationLine.textContent).toBe(
-        "Expects: luminance p50 increases 100–500 bp",
+        "Agent predicts: median brightness +1% to +5%",
       );
       expect(
         within(

@@ -1,7 +1,10 @@
 import { Undo2 } from "lucide-react";
 
 import type { AgentRepairFailureContextEntryV1 } from "@/lib/automation/agent/agentRepairLoop";
-import { humanizeAgentCode as humanize } from "../agentProposalHumanization";
+import {
+  agentShortfallSummary,
+  humanizeAgentOutcomeMetric,
+} from "../agentProposalHumanization";
 
 /**
  * The default-posture (Review Every Change) half of ADR 0026.
@@ -61,11 +64,16 @@ export function AgentRepairOfferCard({
       >
         Undo This Attempt &amp; Try Again?
       </h3>
+      {/* J1 deliberate copy change: the earlier paragraph explained refund
+          economics ("returns the edit allowance it used…"), which is ledger
+          vocabulary, not a decision aid. This states what happened and what
+          the choice costs in the operator's terms; the economics stay in the
+          receipts and the manual's Repair economics section. */}
       <p className="mt-2 text-[12px] leading-5 text-secondary">
-        This edit did not match its stated expectation. Undoing it returns the
-        edit allowance it used, so another attempt costs a turn rather than one
-        of this run&rsquo;s limited edits. Nothing is undone until you choose,
-        and a new attempt still prepares a fresh preview for your consent.
+        This edit didn&rsquo;t do what it said it would. You can undo it and
+        let the planner try a different approach &mdash; an undone attempt
+        doesn&rsquo;t count against this run&rsquo;s edit limit. Nothing is
+        undone until you choose, and a new attempt still waits for your review.
       </p>
       <p
         className="numeric mt-2 text-[11px] leading-4 text-muted"
@@ -74,32 +82,57 @@ export function AgentRepairOfferCard({
         Attempt {attemptsUsed} of {maxAttempts} for this expectation.
       </p>
       {shortfall.length > 0 ? (
-        <ul
-          aria-label="Measured shortfall per metric"
-          className="mt-2 space-y-2"
-        >
-          {shortfall.map((entry) => (
-            <li
-              className="rounded border border-border bg-panel-raised px-2 py-2"
-              data-metric={entry.metric}
-              data-shortfall-bp={entry.shortfallBp}
-              key={entry.metric}
+        <>
+          {/* J1 presentation split: the visible line speaks percent in the
+              photographer's vocabulary; the exact basis-point telemetry
+              (comparator, observed, target band, signed shortfall) moves
+              behind the collapsed Measurement details disclosure below. The
+              `data-*` attributes keep the raw bp values — they are the audit
+              dialect and never round. */}
+          <ul
+            aria-label="Measured shortfall per metric"
+            className="mt-2 space-y-2"
+          >
+            {shortfall.map((entry) => (
+              <li
+                className="rounded border border-border bg-panel-raised px-2 py-2"
+                data-metric={entry.metric}
+                data-observed-bp={entry.observedBp ?? undefined}
+                data-shortfall-bp={entry.shortfallBp}
+                key={entry.metric}
+              >
+                <p className="text-[12px] leading-4 text-primary">
+                  {humanizeAgentOutcomeMetric(entry.metric)}
+                </p>
+                <p className="mt-1 text-[11px] leading-4 text-secondary">
+                  {agentShortfallSummary(entry.shortfallBp)}
+                </p>
+              </li>
+            ))}
+          </ul>
+          <details className="mt-2 rounded border border-border bg-panel-raised px-2 py-1">
+            <summary className="focus-ring cursor-pointer text-[11px] leading-5 text-secondary">
+              Measurement details
+            </summary>
+            <ul
+              aria-label="Raw basis-point measurements"
+              className="mt-1 space-y-1"
             >
-              <p className="text-[12px] leading-4 text-primary">
-                {humanize(entry.metric)}
-              </p>
-              <p className="numeric mt-1 text-[11px] leading-4 text-muted">
-                {entry.comparator} · {entry.observedBp ?? 0} bp against{" "}
-                {entry.targetBp[0]}–{entry.targetBp[1]} bp ·{" "}
-                <span className="font-medium text-secondary">
+              {shortfall.map((entry) => (
+                <li
+                  className="numeric text-[10px] leading-4 text-muted"
+                  key={entry.metric}
+                >
+                  {entry.metric} · {entry.comparator} · {entry.observedBp ?? 0}{" "}
+                  bp against {entry.targetBp[0]}–{entry.targetBp[1]} bp ·{" "}
                   {entry.shortfallBp >= 0
                     ? `${entry.shortfallBp} bp short`
                     : `${-entry.shortfallBp} bp over`}
-                </span>
-              </p>
-            </li>
-          ))}
-        </ul>
+                </li>
+              ))}
+            </ul>
+          </details>
+        </>
       ) : null}
       <div className="mt-3 grid gap-2">
         <button

@@ -21,6 +21,8 @@ import { crosshatch } from '@/lib/crosshatch';
 import { medianFilter } from '@/lib/median';
 import { pixelArt } from '@/lib/pixelArt';
 import { equalize } from '@/lib/equalize';
+import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
+import { booleanParam, enumParam, numberParam } from './wholeLayerFilterParams';
 
 /**
  * Declarative table for the whole-layer pixel-op filter actions in CanvasView.
@@ -29,7 +31,16 @@ import { equalize } from '@/lib/equalize';
  * resolution bound.
  */
 export interface WholeLayerFilterSpec {
-  process: (img: CarveImage) => CarveImage;
+  /**
+   * The pure pixel operation.
+   *
+   * `params` carries the operator's resolved values (IMP32). Every entry reads through the
+   * `numberParam` / `booleanParam` / `enumParam` helpers, which fall back to the descriptor default
+   * in `wholeLayerFilterParams.ts`, so `process(img, {})` is byte-identical to this filter's
+   * pre-IMP32 behaviour. That property is what makes the change invisible to existing recipes,
+   * agent runs, and tests, and `wholeLayerFilterParams.test.ts` asserts it for all 22.
+   */
+  process: (img: CarveImage, params: EditorCommandParameters) => CarveImage;
   label: string;
   successMsg: string;
   noLayerMsg: string;
@@ -65,13 +76,20 @@ export interface WholeLayerFilterSpec {
 
 export const WHOLE_LAYER_FILTERS = {
   adaptiveEqualize: {
-    process: (img) => clahe(img, { tilesX: 8, tilesY: 8, clipLimit: 2.5 }),
+    process: (img, p) => {
+      const tiles = numberParam('adaptiveEqualize', p, 'tiles');
+      return clahe(img, { tilesX: tiles, tilesY: tiles, clipLimit: numberParam('adaptiveEqualize', p, 'clipLimit') });
+    },
     label: 'Adaptive equalize',
     successMsg: 'Adaptive contrast applied',
     noLayerMsg: 'Select an unlocked raster layer to equalize.',
   },
   dehazeImage: {
-    process: (img) => dehaze(img, { patchRadius: 7, omega: 0.95, smoothRadius: 12 }),
+    process: (img, p) => dehaze(img, {
+      patchRadius: numberParam('dehazeImage', p, 'patchRadius'),
+      omega: numberParam('dehazeImage', p, 'omega'),
+      smoothRadius: numberParam('dehazeImage', p, 'smoothRadius'),
+    }),
     label: 'Dehaze',
     successMsg: 'Dehaze applied',
     noLayerMsg: 'Select an unlocked raster layer to dehaze.',
@@ -79,25 +97,33 @@ export const WHOLE_LAYER_FILTERS = {
   surfaceBlur: {
     // O(N·(2·4+1)²) = 81 samples/px; ~1.4e8 inner iterations at the cap.
     workingEdge: 1600,
-    process: (img) => bilateral(img, { radius: 4, rangeSigma: 30 }),
+    process: (img, p) => bilateral(img, {
+      radius: numberParam('surfaceBlur', p, 'radius'),
+      rangeSigma: numberParam('surfaceBlur', p, 'rangeSigma'),
+    }),
     label: 'Surface blur',
     successMsg: 'Surface blur applied',
     noLayerMsg: 'Select an unlocked raster layer to blur.',
   },
   pixelSortImage: {
-    process: (img) => pixelSort(img, { direction: 'horizontal', low: 60, high: 200, ascending: true }),
+    process: (img, p) => pixelSort(img, {
+      direction: enumParam('pixelSortImage', p, 'direction') === 'vertical' ? 'vertical' : 'horizontal',
+      low: numberParam('pixelSortImage', p, 'low'),
+      high: numberParam('pixelSortImage', p, 'high'),
+      ascending: booleanParam('pixelSortImage', p, 'ascending'),
+    }),
     label: 'Pixel sort',
     successMsg: 'Pixel sort applied',
     noLayerMsg: 'Select an unlocked raster layer to sort.',
   },
   quantizeColors: {
-    process: (img) => medianCut(img, { colors: 16 }).image,
+    process: (img, p) => medianCut(img, { colors: numberParam('quantizeColors', p, 'colors') }).image,
     label: 'Quantize colors',
     successMsg: 'Quantized to a 16-color palette',
     noLayerMsg: 'Select an unlocked raster layer to quantize.',
   },
   ditherImage: {
-    process: (img) => floydSteinbergDither(img, { colors: 16 }),
+    process: (img, p) => floydSteinbergDither(img, { colors: numberParam('ditherImage', p, 'colors') }),
     label: 'Floyd–Steinberg dither',
     successMsg: 'Floyd–Steinberg dither applied',
     noLayerMsg: 'Select an unlocked raster layer to dither.',
@@ -105,19 +131,34 @@ export const WHOLE_LAYER_FILTERS = {
   superpixelMosaic: {
     // O(N·iterations) with a ~2S×2S assignment window; ~1.4e8 iterations at the cap.
     workingEdge: 2048,
-    process: (img) => slicMosaic(img, { regionSize: 28, compactness: 12, iterations: 10 }),
+    process: (img, p) => slicMosaic(img, {
+      regionSize: numberParam('superpixelMosaic', p, 'regionSize'),
+      compactness: numberParam('superpixelMosaic', p, 'compactness'),
+      iterations: numberParam('superpixelMosaic', p, 'iterations'),
+    }),
     label: 'Superpixel mosaic',
     successMsg: 'Superpixel mosaic applied',
     noLayerMsg: 'Select an unlocked raster layer to abstract.',
   },
   lowPolyImage: {
-    process: (img) => lowPoly(img, { cellSize: 40, jitter: 0.5, edgePoints: 1, seed: 1 }),
+    process: (img, p) => lowPoly(img, {
+      cellSize: numberParam('lowPolyImage', p, 'cellSize'),
+      jitter: numberParam('lowPolyImage', p, 'jitter'),
+      edgePoints: numberParam('lowPolyImage', p, 'edgePoints'),
+      seed: numberParam('lowPolyImage', p, 'seed'),
+    }),
     label: 'Low poly',
     successMsg: 'Low poly applied',
     noLayerMsg: 'Select an unlocked raster layer for low poly.',
   },
   inkSketch: {
-    process: (img) => xdog(img, { sigma: 1.2, k: 1.6, sharpen: 18, epsilon: 0.5, phi: 12 }),
+    process: (img, p) => xdog(img, {
+      sigma: numberParam('inkSketch', p, 'sigma'),
+      k: numberParam('inkSketch', p, 'k'),
+      sharpen: numberParam('inkSketch', p, 'sharpen'),
+      epsilon: numberParam('inkSketch', p, 'epsilon'),
+      phi: numberParam('inkSketch', p, 'phi'),
+    }),
     label: 'Ink sketch',
     successMsg: 'Ink sketch (XDoG) applied',
     noLayerMsg: 'Select an unlocked raster layer to ink.',
@@ -126,13 +167,22 @@ export const WHOLE_LAYER_FILTERS = {
     // The worst offender in the set: 120 search displacements × 3 full-image
     // passes = 360 units/px, over image-proportional scratch. ~2.5e8 at the cap.
     workingEdge: 1024,
-    process: (img) => nonLocalMeans(img, { patchRadius: 2, searchRadius: 5, h: 32 }),
+    process: (img, p) => nonLocalMeans(img, {
+      patchRadius: numberParam('denoiseImage', p, 'patchRadius'),
+      searchRadius: numberParam('denoiseImage', p, 'searchRadius'),
+      h: numberParam('denoiseImage', p, 'h'),
+    }),
     label: 'Non-local means denoise',
     successMsg: 'Denoise applied',
     noLayerMsg: 'Select an unlocked raster layer to denoise.',
   },
   retinexImage: {
-    process: (img) => multiScaleRetinex(img, { scales: [15, 80, 250], alpha: 125, beta: 46, clip: 1 }),
+    process: (img, p) => multiScaleRetinex(img, {
+      scales: [15, 80, 250],
+      alpha: numberParam('retinexImage', p, 'alpha'),
+      beta: numberParam('retinexImage', p, 'beta'),
+      clip: numberParam('retinexImage', p, 'clip'),
+    }),
     label: 'Retinex',
     successMsg: 'Retinex (MSRCR) applied',
     noLayerMsg: 'Select an unlocked raster layer for Retinex.',
@@ -140,13 +190,23 @@ export const WHOLE_LAYER_FILTERS = {
   anisotropicSmooth: {
     // O(N·3 channels·15 iterations) = 45 units/px; ~1.3e8 iterations at the cap.
     workingEdge: 2048,
-    process: (img) => anisotropicDiffusion(img, { iterations: 15, kappa: 20, lambda: 0.2 }),
+    process: (img, p) => anisotropicDiffusion(img, {
+      iterations: numberParam('anisotropicSmooth', p, 'iterations'),
+      kappa: numberParam('anisotropicSmooth', p, 'kappa'),
+      lambda: numberParam('anisotropicSmooth', p, 'lambda'),
+    }),
     label: 'Anisotropic diffusion',
     successMsg: 'Edge-preserving smoothing applied',
     noLayerMsg: 'Select an unlocked raster layer to smooth.',
   },
   stippleImage: {
-    process: (img) => stipple(img, { workingEdge: 360, density: 0.05, iterations: 6, dotRadius: 1.4, seed: 1 }),
+    process: (img, p) => stipple(img, {
+      workingEdge: 360,
+      density: numberParam('stippleImage', p, 'density'),
+      iterations: numberParam('stippleImage', p, 'iterations'),
+      dotRadius: numberParam('stippleImage', p, 'dotRadius'),
+      seed: numberParam('stippleImage', p, 'seed'),
+    }),
     label: 'Stipple',
     successMsg: 'Stipple (weighted Voronoi) applied',
     noLayerMsg: 'Select an unlocked raster layer to stipple.',
@@ -155,25 +215,43 @@ export const WHOLE_LAYER_FILTERS = {
     // O(N·(2·6+1)²) = 169 elliptical samples/px, each rotated and sector-binned;
     // ~1.6e8 inner iterations at the cap.
     workingEdge: 1200,
-    process: (img) => anisotropicKuwahara(img, { radius: 6, tensorRadius: 2, anisotropy: 2 }),
+    process: (img, p) => anisotropicKuwahara(img, {
+      radius: numberParam('oilPaintImage', p, 'radius'),
+      tensorRadius: numberParam('oilPaintImage', p, 'tensorRadius'),
+      anisotropy: numberParam('oilPaintImage', p, 'anisotropy'),
+    }),
     label: 'Anisotropic Kuwahara',
     successMsg: 'Painterly (anisotropic Kuwahara) applied',
     noLayerMsg: 'Select an unlocked raster layer to paint.',
   },
   halftoneImage: {
-    process: (img) => halftoneCmyk(img, { cellSize: 6 }),
+    /**
+     * Four process-ink dot screens at the classic offset angles, composited subtractively on white.
+     *
+     * THE NAME IS THE HAZARD. This is a print *look* rendered in RGB — it is not a colour
+     * separation, and the layer it writes is as RGB afterwards as it was before. The app has no
+     * CMYK output path at all (see the "Deliver For Print" section of docs/CAPABILITY_MATRIX.md), so
+     * a user who reads "CMYK" here and infers a separation would send an RGB file to a press.
+     * The success toast says so, and `wholeLayerFilterRegistry.test.ts` pins that wording — do not
+     * shorten it back to "CMYK halftone applied" in a copy pass.
+     */
+    process: (img, p) => halftoneCmyk(img, { cellSize: numberParam('halftoneImage', p, 'cellSize') }),
     label: 'CMYK halftone',
-    successMsg: 'CMYK halftone applied',
+    successMsg: 'CMYK halftone applied — a print look, not a color separation',
     noLayerMsg: 'Select an unlocked raster layer to halftone.',
   },
   cannyEdges: {
-    process: (img) => canny(img, { sigma: 1.2, highPercentile: 0.7, lowRatio: 0.4 }),
+    process: (img, p) => canny(img, {
+      sigma: numberParam('cannyEdges', p, 'sigma'),
+      highPercentile: numberParam('cannyEdges', p, 'highPercentile'),
+      lowRatio: numberParam('cannyEdges', p, 'lowRatio'),
+    }),
     label: 'Canny edges',
     successMsg: 'Canny edge detection applied',
     noLayerMsg: 'Select an unlocked raster layer for edge detection.',
   },
   generateNormalMap: {
-    process: (img) => normalMap(img, { strength: 2 }),
+    process: (img, p) => normalMap(img, { strength: numberParam('generateNormalMap', p, 'strength') }),
     label: 'Normal map',
     successMsg: 'Normal map generated',
     noLayerMsg: 'Select an unlocked raster layer for the normal map.',
@@ -182,25 +260,34 @@ export const WHOLE_LAYER_FILTERS = {
     // O(N·3 channels·40 Chambolle iterations·~3 passes) = 360 units/px, one sqrt
     // per unit; ~2.5e8 inner iterations at the cap.
     workingEdge: 1024,
-    process: (img) => totalVariationDenoise(img, { lambda: 14, iterations: 40 }),
+    process: (img, p) => totalVariationDenoise(img, {
+      lambda: numberParam('tvDenoise', p, 'lambda'),
+      iterations: numberParam('tvDenoise', p, 'iterations'),
+    }),
     label: 'Total variation denoise',
     successMsg: 'Total-variation denoise applied',
     noLayerMsg: 'Select an unlocked raster layer to denoise.',
   },
   crosshatchImage: {
-    process: (img) => crosshatch(img, { spacing: 5, lineWidth: 1.2 }),
+    process: (img, p) => crosshatch(img, {
+      spacing: numberParam('crosshatchImage', p, 'spacing'),
+      lineWidth: numberParam('crosshatchImage', p, 'lineWidth'),
+    }),
     label: 'Crosshatch',
     successMsg: 'Crosshatch sketch applied',
     noLayerMsg: 'Select an unlocked raster layer to sketch.',
   },
   medianDenoise: {
-    process: (img) => medianFilter(img, { radius: 1 }),
+    process: (img, p) => medianFilter(img, { radius: numberParam('medianDenoise', p, 'radius') }),
     label: 'Median filter',
     successMsg: 'Median filter applied',
     noLayerMsg: 'Select an unlocked raster layer to filter.',
   },
   pixelArtImage: {
-    process: (img) => pixelArt(img, { targetSize: 128, colors: 24 }),
+    process: (img, p) => pixelArt(img, {
+      targetSize: numberParam('pixelArtImage', p, 'targetSize'),
+      colors: numberParam('pixelArtImage', p, 'colors'),
+    }),
     label: 'Pixel art',
     successMsg: 'Pixel art applied',
     noLayerMsg: 'Select an unlocked raster layer for pixel art.',

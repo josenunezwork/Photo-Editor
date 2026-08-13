@@ -7002,7 +7002,15 @@ from 499.12 to **504.78** (+5.66). Measured per-chunk, that growth is entirely I
 it is Agent Run**. Against that true baseline IMP30 R0 cost **+0.08 kB precached** and +4.00 kB
 on-demand. Baselines from before `7e0eab1` will overstate IMP30 by ~11.7 kB.
 
-Remaining headroom: precached **5.22** · boot **15.20** · entry 39.37 · on-demand 94.18 kB. R1 fits —
+> **Headroom figures in this block are a dated snapshot, not a live budget.** They were measured at
+> IMP30 R0 and every line below is historical. The `5.22` precached figure in particular went stale
+> and was later planned against as though current — it caused one design to declare itself infeasible
+> on budget grounds that did not exist. **Measure with `npx vite-node scripts/check-bundle-budget.ts`
+> against your own build before sizing anything.** Most recent measurement (2026-08-12, post-J1
+> fixes): precached **12.70** · boot **14.25** · entry 38.60 · on-demand 74.37 kB free.
+
+Remaining headroom *(as measured at IMP30 R0 — see the note above)*: precached **5.22** · boot
+**15.20** · entry 39.37 · on-demand 94.18 kB. R1 fits —
 every file it creates under `src/ui/automation/runWorkspace/` is force-assigned to the lazy `agent-run`
 chunk by `vite.config.ts:237`, so decomposition relocates bytes already in the on-demand segment. **Boot
 is the budget at risk for R3**, not precached: a navigation shell is boot-path work and boot has 15.20 kB
@@ -7042,3 +7050,285 @@ mutation performed by `gimpshop.revert_last_agent_change`, and the count that wi
 applies the same four conditions itself rather than relying on a later loop that runs after the
 comparison. Regression coverage is in `agentRunReceipt.repair.test.ts`, describe block "Agent Run
 receipt refund forgery".
+
+---
+
+## J1 review response — persona-driven defect pass (2026-08-12) ✅
+
+`docs/comments/project-manager-sr-graphic-designer-J1.md` is a documentation-only evaluation written
+in the voice of a 20-year Photoshop user who also runs a team's schedule. It produced ten ranked
+complaints. A six-lane design workflow answered each one with a grounded design, adversarially
+reviewed; the resulting sequence lives in `.codex/j1-response-plan.md`. This entry records what
+**shipped** from it.
+
+**Landed here (the XS/S items, plus one correction that was blocking estimates):**
+
+- **Tab ceiling 8 → 24** (J1 #7). `MAX_DOCUMENT_TABS` was a bare constant; the 512 MiB per-tab and
+  1 GiB per-session byte caps are the real guards and still bind. **The value was never the
+  constant** — two other caps were silently pinned to the same literal `8`, and raising the tab cap
+  alone would have shipped two silent data-loss bugs: `MAX_RECOVERY_SESSION_RECORDS`
+  (tabs past it get no crash checkpoint and report "Not protected") and
+  `MAX_SAVED_SELECTION_DOCUMENTS` (the eviction in `selectionSlices` *deletes* the oldest
+  document's stored selections, which live beside History and are not undoable). All three moved
+  together; `MAX_SAVED_SELECTIONS_PER_DOCUMENT` is a different cap and deliberately stayed at 8.
+  `documentTabs.capCoupling.test.ts` pins the three-way relationship. Note the plan's claim that
+  `documentTabs.test.ts` "self-updates" was **half wrong** — it derives the fixture length from the
+  constant but hardcoded `tab-7`; running it caught that, and the ids are now derived too.
+- **Light-theme status contrast** (J1 #6). The accessibility manual documented this as live; half of
+  it was already fixed (the Tailwind token-alpha defect, guarded by `check-ui-contract` rule 5) and
+  half was real. Five fixed-palette classes — the "Planning Canceled" card's `yellow-400`, and the
+  star ratings' `amber-400` in `CullMode` and `ProjectDetail` — moved to the theme-aware `warn`
+  token (light 6.17:1, dark 7.01:1 on panel). Two `text-amber-300`-over-`bg-black/55` scrims stayed:
+  fixed-over-fixed is theme-independent by construction. **`check-ui-contract` rule 6** now bans
+  fixed palette hues in colour utilities unless the same line carries such a scrim; it was verified
+  by reintroducing the defect and watching it fire, then reverting. `accessibility.md`'s known-gaps
+  entry is rewritten to describe the closed state and to name the *remaining* exposure honestly
+  (`--accent` / `--danger` as text sit below 4.5:1; 158 sites, its own piece of work).
+- **Print Tier 0** (J1 #10). J1 wrote that the capability matrix "says it plainly." **It did not** —
+  `docs/CAPABILITY_MATRIX.md` contained zero mentions of `cmyk`, `soft proof`, or `print`. A new
+  **Deliver For Print** section states the boundary where a buyer decides fit; the Export dialog
+  carries one line beside the format list; and the CMYK Halftone success toast now says "a print
+  look, not a color separation", pinned by `wholeLayerFilterRegistry.test.ts` so a copy pass cannot
+  shorten it away. The menu command was deliberately **not** renamed: the proposed title collides
+  with the shipped GPU `halftone` op that `filters.md` already sets beside it.
+- **CMYK output moved from "future work" to declined** in ADR 0017, with the arithmetic on record: a
+  `B2A0` CLUT at 33 nodes is ~287 kB and `A2B0` is ~7.1 MB against a **1,080 kB** install budget,
+  real press profiles are licensed, and an invented separation (`K = 1 − max(R,G,B)`, no black
+  generation, no ink limit) would be worse than none because it ships as a *file*. Soft proofing
+  stays open but unfunded.
+- **A stale bundle figure corrected.** `PLAN.md`'s IMP30 R0 block recorded `precached 5.22` free.
+  It is a dated snapshot, was read as current, and caused one design to declare itself infeasible on
+  budget grounds that did not exist. The block now says so and carries the measured figure.
+
+**Verified.** `tsc --noEmit` clean · `vite build` clean · bundle gate green (entry 301.40/340, boot
+505.75/520, install-precached **1067.30/1080**, on-demand 225.63/300; this pass cost +0.10 kB
+precached) · WASM allowlist clean · `ui:contract:check` clean at 6 rules · `docs:check` clean at 69
+files.
+
+**Not shipped, and why.** Pen anchors (J1 #1) and photo-action parameters (J1 #3) are both **L** and
+are the two items that would change J1's deployment answer — they need specs before code, and the
+working agreement is one milestone at a time. Character/paragraph runs (#2) is **XL**: its
+no-regression proof cannot run here (`vitest` is `environment: 'node'`, there is no `canvas` package,
+and `renderTextToPixels` calls `document.createElement('canvas')` — which is why `src/lib/text.ts`
+has no test today), and its baseline change shifts every glyph on any layer that gains a run.
+Straighten (#5) is **deferred on an owner call**: it sets non-zero rotation on every raster layer,
+and both the ORA and PSD writers warn-and-drop rotation, so every straightened document would export
+un-straightened. Mask unlink (#8) is **blocked on ADR 0027**: `maskLinked` is persisted and
+search-indexed but read by nothing, and `compositeDirtyRegion.ts` maps both layer and mask edits
+through the *layer* transform, so an unlinked mask would repaint the wrong rect under ADR 0016.
+
+---
+
+## IMP32 — Parameterised, previewable photo actions (specified 2026-08-12) ⬜
+
+Spec: `.codex/imp32-photo-action-parameters.md`. Answers J1 #3. **L**, first in sequence.
+
+21 of the 22 `WHOLE_LAYER_FILTERS` gain a descriptor-driven parameter dialog with live canvas
+preview. Reuses the existing `EditorCommandParamSpec` union and `EDITOR_COMMAND_PARAMETERS_V1`
+rather than inventing a descriptor type — that table is already the audited headless-parameter path
+(Color Range is its precedent), and reusing it makes the automation surface free.
+
+Four constraints the spec exists to carry: the commit transaction is **not** restructured (clip the
+pixels, keep the whole-layer verified transaction); parameters **never** reach the
+`apply-photo-action` recipe step schema, because `agentExecutionPolicy` vets `step.action` alone and
+that would be an unADR'd authority expansion; autosave must be suppressed while a preview is live, or
+preview pixels enter `resourceCheckpointRef` and become the document after context loss; and
+no-regression is proved by asserting defaults are byte-identical to the current literals rather than
+by 22 stored fixtures. Budget ≤ 4.0 kB precached.
+
+## IMP33 — Editable Pen anchors (specified 2026-08-12) ⬜
+
+Spec: `.codex/imp33-editable-pen-anchors.md`. Answers J1 #1, their highest-ranked fix. **L**, serial
+after IMP32 (both touch `CanvasView.tsx` and `MenuBar.tsx`; together they consume the precached
+headroom).
+
+The read path and the single commit door already exist — `updateVectorContent` validates
+all-or-nothing, refuses locked layers, and re-rasterizes on both the do and undo hooks — so undo
+correctness is solved. What is missing is a hit test, transient drag state, and pure edit operations
+in a new `src/lib/vectorPathEdit.ts`.
+
+**Scope-reduced from XL to L by deferring insert-anchor**: recovering a `(subpath, segment, t)` triple
+is impossible from `flattenVectorPath`, whose `FlattenedSubpath` is `{ points, closed }` with no
+segment index, and whose `appendCubic` subdivides adaptively so vertex index is not monotone in `t`.
+That needs a real `closestPointOnCubic` solver — new math against a 6 kB allowance.
+
+Three further corrections the spec carries: the overlay gate stays true during a `vectorEdit` drag,
+so a live preview path is required and the interaction must carry derived content recomputed from
+`startContent` each frame; `drawPenAnchors` cannot gain an argument because
+`vectorLayerAnchorsInDocumentSpace` flatMaps the `(shape, subpath, anchor)` triple away before it is
+called; and drags must map the current pointer with a fixed grab offset, never accumulate a delta,
+because `documentToLayerPoint` returns a `-1e9` sentinel that `validateVectorContent` accepts as
+finite. Budget ≤ 6.0 kB precached, measured after IMP32.
+
+---
+
+## IMP34 — the run surface tells the truth (2026-08-12) ✅
+
+Four independent Fable design critiques — first-run UX, live-run information design, harness
+capability, trust calibration — audited the Agent Run area; every load-bearing claim was
+re-verified against the tree before implementation. The full collided slate is
+`.codex/agent-ux-slate.md`; this entry records what shipped from its first tranche (tier 1, plus
+slate items 2.1, 2.3-part, 3.3).
+
+**Tier 1 — shipped copy and layout that later changes had silently invalidated:**
+
+- The keyless build's mode tab said **"Gemini Run"** (hard-coded, predating ADR 0024's keyless
+  pivot) — the first named concept a user met was a provider that is not there, beside an
+  "On-device" pill saying the opposite. Renamed **Interactive Run** in every build; element ids,
+  focus names, and the internal mode value stay as wire/test identity. ADR 0005 carries a dated
+  naming note rather than a rewrite.
+- The mid-run primary button said **"Approve Proposal Above"** while IMP30's regionization had
+  moved the proposal *below* it, disabled at 45% opacity during the run's most decision-critical
+  state. Now an enabled **"Go to Proposal Review ↓"** that hands focus to the card via the
+  existing registry idiom.
+- **Basis points left decision copy.** Expectation lines and the repair card speak percent and
+  humanized metrics ("median brightness expected +1% to +5%"; "2.4% short of the expected
+  change") via a compile-locked 16-metric display map; raw bp stays in `data-*`, receipts, and a
+  collapsed "Measurement details" disclosure. The repair card also stopped explaining refund
+  economics to the person deciding.
+- **Viewport breakpoints inside a container-sized column**: the diff viewer and candidate rails
+  rendered two-up at ~166px/cell at the workspace's 380px floor. Hand-rolled `@container` helpers
+  (`.cq-inline`, `.cq-grid-pair`, `.cq-grid-thumbs`) in `index.css` — the plugin was not added
+  because the manifest was shared with a live fleet. `ProjectAutomationWorkspace` was correctly
+  LEFT on viewport breakpoints: it mounts as a viewport-sized dialog, so the slate's claim about
+  it was wrong and the implementing agent proved it by reading the mount site.
+- Mutating plan steps carry a visible `· edits the image` marker (was a test-only attribute);
+  value+unit pairs can no longer wrap mid-number; the stale accessibility.md budget-narration
+  entry now records the gap as closed.
+
+**Capability — the plan card finds the user (ADR 0013 amended 2026-08-12):**
+
+A matched composite goal ("Give this a warm vintage look." — the manual's own starter) refused in
+the shipped build unless the operator had pre-armed a checkbox the starters never mention, and the
+refusal code was a wrong diagnosis (`goal-unsafe-for-local-planner` for a *matched* goal). Two
+halves, both landed: the planner now emits the plan-proposal for a matched composite regardless of
+arming (the offer is inert by protocol — consumes no budget, executes nothing), and the workspace
+admits it for local-planner runs (`armed` remains the provider path's outbound pre-authorization;
+keyless offers have nothing outbound). Declines keep their exact semantics — never sequential
+execution — under two new honest refusal codes. A/B-proven by test: the unarmed plan-card test
+fails against the pre-fix admission line.
+
+**A live Insights bug found during implementation, same family as `03a5c51`:** the insights
+reader's exact-shape top level listed no optional fields, so every history row carrying a `rewind`
+ledger (IMP18) or an `outcome` verdict (IMP30) was rejected as corrupt — the runs most worth
+analyzing were exactly the excluded ones. Fixed with `optional: ['rewind','outcome']`, regression
+proven (52 vs 56 pre/post), and a new `expectations` section aggregates verdicts **as counts,
+never a percentage** — the interface doc carries the anchoring argument and the placement rule
+(never adjacent to Approve).
+
+**Trust:** the milestone-deferral grant now discloses the one fact it omitted — while review is
+deferred, an edit missing its stated expectation is undone automatically (the advisory badge
+becomes an actor). Pinned by test as deliberately-kept copy.
+
+**Verified:** tsc clean · 8,540 tests pass (+30) · four byte gates green (install-precached
+1070.95/1080; on-demand 226.76/300) · ui:contract clean · docs:check clean. The two e2e browser
+suites carry updated locators and need a browser-env run before the next release.
+
+**Remaining slate, awaiting owner picks:** partition-not-veto (ADR 0024 amendment), plan synthesis
+for multi-clause goals (new ADR), the Jobs bridge for "apply this to more images" (new ADR),
+streak-aware deferral offers (wants the new funnel data first), repair reachability for composites
+(expectation templates + Compare Strengths wiring), HUD summarize-until-pressure, and the
+progressive-disclosure pass on the first-run concept surface.
+
+---
+
+## IMP35 — light the dark machinery (2026-08-13) ✅
+
+Second tranche of `.codex/agent-ux-slate.md`, executed under delegated owner picks (recorded in the
+slate's "Owner decisions" section). Three agents on disjoint lanes plus an orchestrator wave.
+
+**Plan synthesis (new ADR 0027).** "Warm it up and sharpen." is now one ordered, reviewable plan:
+a closed clause grammar (`.!?,` except between digits; whole-word `and`/`then`), per-clause matching
+that reuses the unchanged single-intent matcher, exactly-one-unique-top-score or the WHOLE synthesis
+refuses (partition remains future work under an ADR 0024 amendment), 7 clauses + 1 observe = the
+8-step plan bound. Values stay operator-authored at act time; a test pins that a synthesized act is
+rejected without the ADR 0021 channel and admitted through it. New honest refusal codes
+(`goal-clause-ambiguous` quotes the operator's own clause back; `goal-too-many-steps`).
+
+**The repair loop is reachable keylessly (slate 2.2a).** Composite and synthesized steps carry
+closed `{metric, sign}` expectation templates — with vibrance/black-white/selection/mask/clear
+pinned EMPTY rather than inventing unfalsifiable predictions — and every multi-step plan prepends
+one `inspect_image` baseline (cost, not authority, per ADR 0025). Bands are `[1, headroom]` against
+a same-revision baseline and direction-only mid-plan, so overshoot can never false-fail.
+
+**First-run UX.** Cmd/Ctrl+Enter now performs the current primary pipeline action (keymap gains
+layered chords with disjoint gates; cheat sheet derives correctly); refusals carry a
+"Show What It Can Do" redirect into the starters; starters auto-open once on a true first run
+(session-only); one teaching line under Prepare, retired after the session's first preview;
+"Expects:" became **"Agent predicts:"** everywhere, with the one-sentence three-voice explainer;
+fail cards in milestone review state "Undo is the recommended answer for this card" in words — the
+salience flip was REJECTED (recorded in the slate) and a comment plus test keep Keep accent-primary.
+
+**Funnel instrumentation (slate 2.3, journaling half).** A stored keyless refusal's terminal status
+now carries the planner's own reason code (`local-planner-goal-unmatched`, …) — zero schema change,
+Insights aggregates it automatically, tone classifies as a deliberate stop. Combined with IMP34's
+expectation counts, the roadmap can now see both why users bounce and how often predictions hold.
+
+**Latent drift fixed / disproved.** The armed single-intent descriptive plan declared target kinds
+admission derives differently (inspect 'document'→'none'; keyless adjustment →'document'); aligned,
+old pins updated as deliberate. The reported second drift ("isolate-and-adjust-background uses
+plan-ineligible tools") was DISPROVED by an empirical probe — `manage_selection` and
+`manage_layer_mask` are plan-eligible; the report conflated eligibility with milestone-deferrable
+classes. No working code was "fixed".
+
+**Slate 2.2b (operator-picked repair values) STOPPED correctly.** The dispatched agent verified no
+legal channel admits an operator-picked value on a re-attempt — the strength-variant path executes
+through the unchanged policy and is pinned by the test "the goal proof is never widened by a variant
+choice", and a swapped proposal drops its expectation, making a picked attempt invisible to the
+ADR 0026 ledger. Implementing anyway would have shipped a button that always dead-ends. The full
+ADR 0028 requirements are seeded in `.codex/imp36-repair-picked-value.md`; superseding load-bearing
+safety invariants is an owner-visible decision for a fresh session, not a tail-end judgment call.
+
+**Verified:** tsc clean · 8,585 tests pass (+45) · four byte gates green (on-demand 228.30/300
+absorbing the new planner logic; install-precached 1070.93/1080) · ui:contract clean · docs:check
+clean at 70 files (ADR 0027 indexed). E2e browser locators updated across tranches; suites still
+need one browser-env run before release.
+
+---
+
+## IMP37–41 — the Outcome Editor program (2026-08-13) ✅ (IMP41 code-complete, deployment an owner decision)
+
+`.codex/north-star-outcome-editor.md` implemented end to end by a five-lane fleet plus orchestrator
+integration. One sentence in; the app answers with an exact command, a reviewed plan, or a
+partitioned plan plus an honest handoff list.
+
+- **IMP37 partition-not-veto (ADR 0024 amended):** mixed goals plan their supported clauses and
+  carry the rest as `unservedClauses` — an envelope-sibling like `localIntent`, no wire bump, no
+  new refusal codes; unsafe clauses structurally cannot become steps; zero-supported keeps old
+  refusals byte-identical. The plan card renders the remainder with per-clause honest reasons and
+  "Approving runs only the listed steps." **Receipt carriage of the remainder is recorded as owed**
+  (closed-grammar change; deliberately not rushed).
+- **IMP38 lexicon 9 → 15** (+`warmth` term): vignette/clarity/posterize/solarize/invert/sepia, each
+  policy-proven with pinned exampleGoals; expectation templates only where honest. A closed
+  `declinedSingleIntents` table records why blur/noise/hue-saturation/threshold/black-white/
+  layer-lock/text are structurally out (unsafe-term collisions, ties, non-deferrable class,
+  unprovable args) — the unsafe table was NOT weakened. Collision-regression suite pins every
+  pre-widening goal byte-identical. Found a pre-existing shipped defect: starter "Sharpen with
+  scale 1." refused as unsafe (`scale`); starter re-phrased to std-dev form.
+- **IMP39 front door:** the command palette appends "Plan this with the agent…" for outcome-shaped
+  queries the goal preflight marks likely-supported — debounced, lazily chunked (preflight is its
+  own non-precached 20.9 kB chunk), hidden in the hub and for manual-only verdicts, draft-only.
+  New one-shot goal-draft mailbox (`agentWorkspaceGoalDraft.ts`); the workspace consumes it through
+  the ordinary updateGoal path, honouring goalLocked (draft waits, never replaces a live run).
+- **IMP40 Jobs bridge (new ADR 0028):** settled runs with recipe-expressible mutations offer
+  "Apply This Result to More Images" — a pure mint (journal → AutomationRecipe or a refusal naming
+  each blocking edit) into the existing project-batch lane via the custom-recipe library; every
+  Jobs consent intact; provenance rides `tags` (the durable decoder rejects new fields). Honest
+  grammar gap recorded: effects/adjustments/layer-properties have NO recipe step types, so those
+  runs refuse with named blockers — extending the recipe grammar is the follow-up, and it is
+  ADR-sized because that grammar is the provider-plan wire.
+- **IMP41 hosted provider proxy (new ADR 0029), CODE-ONLY:** `agent-provider-turn` Edge Function
+  reusing the hosted auth idiom, executing the same vendored turn core the dev companion runs
+  (esbuild bundle, drift-tested under Deno); quota-before-dispatch (missing RPC = refusal, so
+  unmetered dispatch is impossible); body/request caps; counts-only logs; key never in responses.
+  Client transport double-gated (hosted flag AND session), same parsers, key-absence pinned.
+  **Deployment + billing enablement is explicitly an owner/ops decision** (runbook + quota SQL in
+  HOSTED_DEPLOYMENT.md; kill-path = disabled function ≙ absent companion). Workspace wiring to
+  offer the transport is the recorded follow-up.
+
+**Verified:** tsc clean · **8,682 tests pass** (+97) · gates green (entry 305.00/340, boot
+509.40/520, precached 1072.65/1080, on-demand 235.16/300) · ui:contract, docs:check (72 files,
+ADRs 0028/0029 indexed) clean · deno `hosted:functions:verify` 76/76. Two agent stash incidents in
+the shared checkout were recovered with diff-verified supersets; fleet briefs now must ban stash.
+**Follow-ups:** receipt remainder carriage; recipe-grammar step types; workspace proxy-transport
+wiring; runSource-aware preflight in the palette; contextual-action-bar affordance; e2e browser run.

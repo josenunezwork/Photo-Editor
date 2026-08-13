@@ -444,7 +444,7 @@ From the Projects panel you can:
   not be read.
 
 Local projects do not have a fixed document-count quota, but they are still bounded by the Library metadata,
-per-snapshot, aggregate storage, and browser quota checks; only eight documents can be live at once, and portable
+per-snapshot, aggregate storage, and browser quota checks; only 24 documents can be live at once, and portable
 project archives accept at most 512 document entries. By default all project data — metadata, thumbnails, snapshots, and
 any captured file handles — stays in this browser on this device and is never uploaded. The single exception is a
 project you personally opt into **Cloud backup** in a hosted build (see **Cloud backup** above): that uploads the
@@ -570,7 +570,7 @@ Regional Blur, preview locally, and approve the exact result yourself. Optional
 Gemini suggestions remain drafts only; they never invent/select coordinates or
 masks, choose treatment, or execute it.
 
-The **Reviewed Procedure** tab beside **Gemini Run** is for a human-authored or
+The **Reviewed Procedure** tab beside **Interactive Run** is for a human-authored or
 otherwise reviewed `agent-procedure-v1` or `agent-procedure-v2` JSON procedure.
 Paste the JSON or choose one `.json` file; the app dispatches on that exact
 literal version and audits it locally without converting either format. Inspect
@@ -948,7 +948,7 @@ The tab strip above the canvas keeps every open document one click away. Each ta
 dot that turns to the accent color when that document has unsaved changes. Click a tab to switch to it; the **+** control
 at the right end opens a fresh ready-to-edit 1600 × 1000 transparent document in its own tab.
 
-Up to eight documents can stay open at once. When you reach that limit the **+** control disables and explains that the
+Up to 24 documents can stay open at once. When you reach that limit the **+** control disables and explains that the
 document tab limit is reached — save and close a tab before opening another. Each tab keeps its own live session, so
 switching tabs preserves that document's pixels, layers, history (undo and redo), viewport, active layer, selection, and
 dirty state independently. Switching never serializes through PNG or `.gimpshop`, so source precision, hidden pixels, and
@@ -1484,7 +1484,8 @@ Available transform/image operations include:
   evenly spaced pen-and-ink dots, denser in darker areas. Undoable.
 - Painterly / Anisotropic Kuwahara (Image menu): a structure-following Kuwahara filter gives an organic
   oil-paint look whose brush regions bend around contours. Undoable.
-- CMYK Halftone (Image menu): four rotated process-colour dot screens composite to an authentic
+- CMYK Halftone (Image menu): a print *look* rendered in RGB, not a colour separation — four
+  rotated process-colour dot screens composite to an authentic
   offset-print / comic rosette. Undoable.
 - Canny Edges (Image menu): the textbook edge detector (Gaussian → Sobel → non-maximum suppression →
   hysteresis) renders crisp, connected, single-pixel contours. Undoable.

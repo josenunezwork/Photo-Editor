@@ -717,3 +717,52 @@ describe('buildAgentRunInsightsV1 — observations', () => {
     ).toBe(insights.observations.length);
   });
 });
+
+describe('optional stored fields do not exclude a run (the IMP18/IMP30 landmine)', () => {
+  const outcomeRecord = (verdict: string): Record<string, unknown> => ({
+    version: 'agent-outcome-record-v1',
+    verdict,
+    assertions: [],
+  });
+
+  it('analyzes a row carrying outcome and rewind rather than counting it corrupt', () => {
+    // REGRESSION. `readExactDataRecord` rejects unknown keys, and this reader's top-level shape
+    // listed no optional fields — so every row the store wrote with a rewind ledger (IMP18) or an
+    // outcome verdict (IMP30) was excluded from Insights entirely. The runs most worth analyzing
+    // were exactly the invisible ones. Same family as the repaired-receipt readers fixed in
+    // 03a5c51. This test fails against the pre-fix reader.
+    const insights = buildAgentRunInsightsV1([
+      entry({ outcome: outcomeRecord('pass') }),
+    ]);
+    expect(insights.excludedEntries).toBe(0);
+    expect(insights.runsAnalyzed).toBe(1);
+  });
+
+  it('aggregates expectation verdicts as counts', () => {
+    const insights = buildAgentRunInsightsV1([
+      entry({ id: 'run-1', endedAt: 1_000, outcome: outcomeRecord('pass') }),
+      entry({ id: 'run-2', endedAt: 2_000, outcome: outcomeRecord('pass') }),
+      entry({ id: 'run-3', endedAt: 3_000, outcome: outcomeRecord('fail') }),
+      entry({ id: 'run-4', endedAt: 4_000, outcome: outcomeRecord('unverifiable') }),
+      entry({ id: 'run-5', endedAt: 5_000 }),
+    ]);
+    expect(insights.expectations).toEqual({ matched: 2, missed: 1, unverifiable: 1, undeclared: 1 });
+  });
+
+  it('publishes no percentage, by design', () => {
+    // Counts only: a percentage near a live proposal invites anchoring and speeds approvals,
+    // which is the opposite of calibration. If a share field is ever added here, it must carry
+    // the anchoring argument from the interface docs and a UI placement rule, not just a number.
+    const insights = buildAgentRunInsightsV1([entry({ outcome: outcomeRecord('pass') })]);
+    expect(Object.keys(insights.expectations).sort()).toEqual(['matched', 'missed', 'undeclared', 'unverifiable']);
+  });
+
+  it('rejects a malformed outcome record rather than downgrading it to undeclared', () => {
+    // Downgrading would understate the miss count — the store's own corrupt-row rule applies.
+    const insights = buildAgentRunInsightsV1([
+      entry({ outcome: { version: 'agent-outcome-record-v1', verdict: 'excellent', assertions: [] } }),
+    ]);
+    expect(insights.excludedEntries).toBe(1);
+    expect(insights.runsAnalyzed).toBe(0);
+  });
+});

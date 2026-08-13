@@ -4,6 +4,7 @@ import type { CanvasMutationOptions } from '@/lib/automation/agent/canvasPort';
 import type { CarveImage } from '@/lib/seamCarving';
 
 import { applyWholeLayerFilter, createWholeLayerFilterActions } from './wholeLayerFilterActions';
+import { WHOLE_LAYER_FILTER_PARAMS } from './wholeLayerFilterParams';
 import { WHOLE_LAYER_FILTERS, type WholeLayerFilterSpec } from './wholeLayerFilterRegistry';
 
 function makeImage(width: number, height: number, fill: (x: number, y: number) => [number, number, number, number]): CarveImage {
@@ -41,7 +42,15 @@ describe('createWholeLayerFilterActions', () => {
     expect(Object.keys(actions)).toEqual(Object.keys(WHOLE_LAYER_FILTERS));
     // The runner receives the whole spec, so a filter's working bound travels with
     // its processor and strings instead of needing a sixth positional argument.
-    expect(run).toHaveBeenCalledWith(WHOLE_LAYER_FILTERS.dehazeImage, undefined);
+    // Since IMP32 it also receives the method key (for the history label) and the
+    // resolved parameters, which default to the filter's own descriptor defaults
+    // when the caller supplies none.
+    expect(run).toHaveBeenCalledWith(
+      WHOLE_LAYER_FILTERS.dehazeImage,
+      'dehazeImage',
+      WHOLE_LAYER_FILTER_PARAMS.dehazeImage.defaults,
+      undefined,
+    );
   });
 
   it('forwards the caller mutation options unchanged', async () => {
@@ -51,7 +60,30 @@ describe('createWholeLayerFilterActions', () => {
 
     await actions.denoiseImage(options);
 
-    expect(run).toHaveBeenCalledWith(WHOLE_LAYER_FILTERS.denoiseImage, options);
+    // `options` STAYS FIRST. This action type is structurally assigned to the agent canvas
+    // gateway, whose members are `(options?) => ...`; a caller that passes only options — the
+    // agent bridge, a recipe — must keep reaching the same argument and must get defaults for
+    // the parameters. That argument order is the authority boundary, not just ergonomics.
+    expect(run).toHaveBeenCalledWith(
+      WHOLE_LAYER_FILTERS.denoiseImage,
+      'denoiseImage',
+      WHOLE_LAYER_FILTER_PARAMS.denoiseImage.defaults,
+      options,
+    );
+  });
+
+  it('passes explicit parameters through when a human dialog supplies them', async () => {
+    const run = vi.fn().mockResolvedValue({ documentRevisionAfter: 2, documentRevisionBefore: 1, sideEffect: 'document', status: 'applied' });
+    const actions = createWholeLayerFilterActions(run);
+
+    await actions.denoiseImage(undefined, { patchRadius: 2, searchRadius: 5, h: 48 });
+
+    expect(run).toHaveBeenCalledWith(
+      WHOLE_LAYER_FILTERS.denoiseImage,
+      'denoiseImage',
+      { patchRadius: 2, searchRadius: 5, h: 48 },
+      undefined,
+    );
   });
 });
 

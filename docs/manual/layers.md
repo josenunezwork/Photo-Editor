@@ -63,10 +63,17 @@ Each row is a five-cell grid:
    tooltip reads "Layer pixels selected: <name>". Thumbnails refresh when an edit commits, not
    during a live slider or scrub drag.
 3. **Name** — click to select, double-click (or press **F2** with the name focused) to rename.
-   A pencil button beside it starts the same rename. Under the name is a metadata line.
+   A pencil button beside it starts the same rename; it appears when you hover the row or focus it
+   from the keyboard, so it does not spend width on a name that needs it. On a touch device, where
+   there is no hover, it stays visible. Under the name is a metadata line.
 4. **Mask thumbnail** — present only when the layer has a mask. Click to edit the mask; **Shift-click**
    to enable or disable it. A disabled mask draws with a danger-coloured border at reduced opacity.
 5. **Lock indicator** — a padlock glyph, shown only when the layer is locked.
+
+Cells 4 and 5 take no width at all when they are empty, which is the usual case, so a layer with
+neither a mask nor a lock gives that space to its name. A row that does carry a mask is genuinely
+narrower — that is the cost of the mask being there, and it is why two rows in the same stack can
+truncate differently.
 
 A colour label, if set, paints a vertical bar down the left edge of the row. Indentation shows
 nesting depth; a clipped layer is indented a further 8 px and shows a corner-arrow glyph whose

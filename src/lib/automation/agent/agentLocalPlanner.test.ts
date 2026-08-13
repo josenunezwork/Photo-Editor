@@ -11,6 +11,7 @@ import {
   type AgentLocalPlannerInputV1,
 } from './agentLocalPlanner';
 import {
+  AGENT_PLAN_MAX_STEPS_V1,
   fingerprintAgentResponseCorrelationV2,
   parseAgentTurnResponseV1,
   type AgentJournalEntryV1,
@@ -23,7 +24,10 @@ import {
 } from './agentOutcomeAssertion';
 import { classifyAgentExecutionCall } from './agentExecutionPolicy';
 import { createAgentRunTelemetry } from './agentRunTelemetry';
-import { AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1 } from './agentLocalPlannerLexicon';
+import {
+  AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1,
+  AGENT_LOCAL_PLANNER_SYNTHESIS_MAX_CLAUSES_V1,
+} from './agentLocalPlannerLexicon';
 import type { AgentImageInspectionV1 } from './agentImageInspection';
 import type { AutomationEditorStatus } from '../recipe/status';
 
@@ -92,6 +96,44 @@ function luminanceRead(p50 = 4000): AgentReadResultV1 {
   };
 }
 
+/** A committed local baseline read covering the warm-vintage template groups. */
+function warmVintageRead(): AgentReadResultV1 {
+  return {
+    actionId: 'read-warm-vintage',
+    observationDigest: OBSERVATION_DIGEST,
+    documentRevision: 3,
+    result: {
+      version: 'agent-image-inspection-v1',
+      scope: 'document',
+      sampleCount: 1024,
+      metrics: {
+        'channel-means': { red: 6000, green: 5000, blue: 4500 },
+        'luminance-percentiles': { p01: 100, p50: 4000, p99: 9500 },
+      },
+      digest: 'f'.repeat(64),
+    },
+  };
+}
+
+/** A baseline read covering the synthesized warm+sharpen walkthrough groups. */
+function synthesisRead(): AgentReadResultV1 {
+  return {
+    actionId: 'read-synthesis',
+    observationDigest: OBSERVATION_DIGEST,
+    documentRevision: 3,
+    result: {
+      version: 'agent-image-inspection-v1',
+      scope: 'document',
+      sampleCount: 1024,
+      metrics: {
+        'channel-means': { red: 6000, green: 5000, blue: 4000 },
+        'edge-sharpness': { adjacentRgbDelta: 1200 },
+      },
+      digest: 'f'.repeat(64),
+    },
+  };
+}
+
 function input(overrides: Partial<AgentLocalPlannerInputV1> = {}): AgentLocalPlannerInputV1 {
   return {
     goal: 'Add an exposure adjustment to the whole image with exposure 0.5.',
@@ -144,6 +186,21 @@ function localRecipeMutation(tool: AgentJournalEntryV1['tool'], turn: number): A
   });
 }
 
+/** The plan's executed ADR 0025 baseline observe step, as journalled. */
+function localInspectEntry(turn: number): AgentJournalEntryV1 {
+  return journalEntry({
+    actionId: `local-planner-t${turn}-inspect`,
+    kind: 'execution',
+    tool: 'gimpshop.inspect_image',
+    outcome: 'ok',
+    sideEffect: 'none',
+    revisionBefore: 3,
+    revisionAfter: 3,
+    summaryCode: 'observed',
+    turn,
+  });
+}
+
 function localVisualReview(turn: number): AgentJournalEntryV1 {
   return journalEntry({
     actionId: `visual-review-${turn}`,
@@ -184,11 +241,14 @@ describe('planLocalTurn — machine order', () => {
     const turn = await planLocalTurn(input({ planArmed: true }));
     expect(turn.kind).toBe('turn');
     if (turn.kind !== 'turn') return;
+    // Declared kinds mirror what `agentPlanProposalTargetKindV1` derives at act time (IMP35 drift
+    // fix): inspect is 'none', a keyless adjustment is 'document'. The previous pins were the
+    // latent drift itself — a plan whose acts read as departures.
     expect(turn.envelope.proposal).toEqual({
       kind: 'plan-proposal',
       steps: [
-        { tool: 'gimpshop.inspect_image', targetKind: 'document' },
-        { tool: 'gimpshop.add_adjustment', targetKind: 'active-layer', operation: 'exposure' },
+        { tool: 'gimpshop.inspect_image', targetKind: 'none' },
+        { tool: 'gimpshop.add_adjustment', targetKind: 'document', operation: 'exposure' },
       ],
     });
   });
@@ -295,13 +355,37 @@ describe('planLocalTurn — approved composite recipes', () => {
     const turn = await planLocalTurn(input({ goal: recipe.exampleGoal, planArmed: true }));
     expect(turn.kind).toBe('turn');
     if (turn.kind !== 'turn' || turn.envelope.proposal.kind !== 'plan-proposal') return;
-    expect(turn.envelope.proposal.steps).toEqual(recipe.steps.map((step) => ({
-      tool: step.tool,
-      targetKind: step.targetKind,
-      operation: step.operation,
-    })));
+    // Every composite plan now leads with the ADR 0025 baseline observe step
+    // (cost, not authority) so the ADR 0026 repair loop has a baseline.
+    expect(turn.envelope.proposal.steps).toEqual([
+      { tool: 'gimpshop.inspect_image', targetKind: 'none' },
+      ...recipe.steps.map((step) => ({
+        tool: step.tool,
+        targetKind: step.targetKind,
+        operation: step.operation,
+      })),
+    ]);
     expect(parseAgentTurnResponseV1(JSON.parse(JSON.stringify(turn.envelope)))).toEqual(turn.envelope);
   });
+
+  // ADR 0013 as amended 2026-08-12: the plan-proposal is inert by protocol, so
+  // the OFFER is not gated on the arming preference. The manual's own starter
+  // goals must reach the plan card in the shipped build without the toggle.
+  it.each(AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1)(
+    'offers the $id plan on an un-armed first turn, identically to an armed one',
+    async (recipe) => {
+      const unarmed = await planLocalTurn(input({ goal: recipe.exampleGoal }));
+      expect(unarmed).toMatchObject({
+        kind: 'turn',
+        phase: 'observe',
+        envelope: { proposal: { kind: 'plan-proposal' } },
+      });
+      const armed = await planLocalTurn(input({ goal: recipe.exampleGoal, planArmed: true }));
+      expect(JSON.parse(JSON.stringify(unarmed))).toEqual(JSON.parse(JSON.stringify(armed)));
+      const explicitlyUnarmed = await planLocalTurn(input({ goal: recipe.exampleGoal, planArmed: false }));
+      expect(JSON.parse(JSON.stringify(explicitlyUnarmed))).toEqual(JSON.parse(JSON.stringify(armed)));
+    },
+  );
 
   it('emits operation-named composite plan steps that survive the protocol wire round trip', async () => {
     const turn = await planLocalTurn(input({ goal: 'Give this a warm vintage look with a soft vignette.', planArmed: true }));
@@ -312,6 +396,7 @@ describe('planLocalTurn — approved composite recipes', () => {
         proposal: {
           kind: 'plan-proposal',
           steps: [
+            { tool: 'gimpshop.inspect_image', targetKind: 'none' },
             { tool: 'gimpshop.manage_effect', targetKind: 'document', operation: 'color-temperature' },
             { tool: 'gimpshop.manage_effect', targetKind: 'document', operation: 'vignette' },
           ],
@@ -322,64 +407,149 @@ describe('planLocalTurn — approved composite recipes', () => {
     expect(parseAgentTurnResponseV1(JSON.parse(JSON.stringify(turn.envelope)))).toEqual(turn.envelope);
   });
 
-  it('follows warm vintage in reviewed order, with a visual check after each mutation', async () => {
+  it('follows warm vintage in reviewed order: one baseline observe, then a visual check after each mutation', async () => {
     const goal = 'Give this a warm vintage look with a soft vignette.';
     const approved = approvedLocalPlan();
+    // The approved plan's first executed step is the ADR 0025 baseline read.
     const first = await planLocalTurn(input({ goal, turn: 2, journal: [approved] }));
     expect(first).toMatchObject({
+      kind: 'turn',
+      phase: 'observe',
+      envelope: {
+        proposal: {
+          kind: 'tool-call',
+          tool: 'gimpshop.inspect_image',
+          args: { scope: 'document', metrics: ['channel-means', 'luminance-percentiles'] },
+        },
+      },
+    });
+    const observed = [approved, localInspectEntry(2)];
+    const readResults = [warmVintageRead()];
+    const act1 = await planLocalTurn(input({ goal, turn: 3, journal: observed, readResults }));
+    expect(act1).toMatchObject({
       kind: 'turn',
       phase: 'act',
       envelope: { proposal: { kind: 'tool-call', tool: 'gimpshop.manage_effect', args: { op: 'color-temperature' } } },
     });
-    const afterFirst = [...[approved], localRecipeMutation('gimpshop.manage_effect', 2)];
-    expect(await planLocalTurn(input({ goal, turn: 3, journal: afterFirst }))).toMatchObject({
+    // The step carries its closed template's expectation, baseline-bounded.
+    if (act1.kind === 'turn') {
+      const parsed = parseAgentOutcomeExpectationV1(act1.envelope.expectation);
+      expect(parsed.ok).toBe(true);
+      if (parsed.ok) {
+        expect(parsed.expectation.assertions).toEqual([
+          { metric: 'channel-mean-red', comparator: 'increase', rangeBp: [1, 4000] },
+          { metric: 'channel-mean-blue', comparator: 'decrease', rangeBp: [1, 4500] },
+        ]);
+      }
+    }
+    const afterFirst = [...observed, localRecipeMutation('gimpshop.manage_effect', 3)];
+    expect(await planLocalTurn(input({ goal, turn: 4, journal: afterFirst, readResults }))).toMatchObject({
       kind: 'turn', phase: 'verify', envelope: { proposal: { kind: 'visual-check', reasonCode: 'verify-result' } },
     });
-    const beforeSecond = [...afterFirst, localVisualReview(3)];
-    expect(await planLocalTurn(input({ goal, turn: 4, journal: beforeSecond }))).toMatchObject({
+    const beforeSecond = [...afterFirst, localVisualReview(4)];
+    const act2 = await planLocalTurn(input({ goal, turn: 5, journal: beforeSecond, readResults }));
+    expect(act2).toMatchObject({
       kind: 'turn',
       phase: 'act',
       envelope: { proposal: { kind: 'tool-call', tool: 'gimpshop.manage_effect', args: { op: 'vignette' } } },
     });
-    const afterSecond = [...beforeSecond, localRecipeMutation('gimpshop.manage_effect', 4)];
-    expect(await planLocalTurn(input({ goal, turn: 5, journal: afterSecond }))).toMatchObject({
+    if (act2.kind === 'turn') {
+      const parsed = parseAgentOutcomeExpectationV1(act2.envelope.expectation);
+      expect(parsed.ok).toBe(true);
+      if (parsed.ok) {
+        expect(parsed.expectation.assertions).toEqual([
+          { metric: 'luminance-p50', comparator: 'decrease', rangeBp: [1, 4000] },
+        ]);
+      }
+    }
+    const afterSecond = [...beforeSecond, localRecipeMutation('gimpshop.manage_effect', 5)];
+    expect(await planLocalTurn(input({ goal, turn: 6, journal: afterSecond, readResults }))).toMatchObject({
       kind: 'turn', phase: 'verify', envelope: { proposal: { kind: 'visual-check' } },
     });
-    expect(await planLocalTurn(input({ goal, turn: 6, journal: [...afterSecond, localVisualReview(5)] }))).toMatchObject({
+    expect(await planLocalTurn(input({ goal, turn: 7, journal: [...afterSecond, localVisualReview(6)], readResults }))).toMatchObject({
       kind: 'turn', phase: 'complete', envelope: { proposal: { kind: 'finish', outcomeCode: 'completed' } },
     });
+  });
+
+  it('keeps a genuinely unpredictable composite step at expectation null instead of inventing one', async () => {
+    // punchy-contrast step 1 is vibrance: the closed metric vocabulary has no
+    // chroma scalar, so the honest template is empty and no expectation rides.
+    const goal = 'Give this a punchy contrast look.';
+    const act1 = await planLocalTurn(input({
+      goal,
+      turn: 3,
+      journal: [approvedLocalPlan(), localInspectEntry(2)],
+    }));
+    expect(act1).toMatchObject({
+      kind: 'turn',
+      phase: 'act',
+      envelope: { proposal: { kind: 'tool-call', tool: 'gimpshop.manage_effect', args: { op: 'vibrance' } } },
+    });
+    if (act1.kind !== 'turn') return;
+    expect(Object.prototype.hasOwnProperty.call(act1.envelope, 'expectation')).toBe(false);
   });
 
   it('follows the canonical background selection → mask → named-effect sequence', async () => {
     const goal = 'Select the background, mask it, and add a vignette.';
     const approved = approvedLocalPlan();
-    const first = await planLocalTurn(input({ goal, turn: 2, journal: [approved] }));
+    // Baseline observe first (the vignette template needs luminance).
+    expect(await planLocalTurn(input({ goal, turn: 2, journal: [approved] }))).toMatchObject({
+      envelope: { proposal: { kind: 'tool-call', tool: 'gimpshop.inspect_image', args: { scope: 'document', metrics: ['luminance-percentiles'] } } },
+    });
+    const observed = [approved, localInspectEntry(2)];
+    const first = await planLocalTurn(input({ goal, turn: 3, journal: observed }));
     expect(first).toMatchObject({ envelope: { proposal: { kind: 'tool-call', tool: 'gimpshop.manage_selection', args: { operation: 'color-range', reference: 'foreground', threshold: 24 } } } });
-    const afterSelection = [approved, localRecipeMutation('gimpshop.manage_selection', 2), localVisualReview(3)];
-    expect(await planLocalTurn(input({ goal, turn: 4, journal: afterSelection }))).toMatchObject({
+    const afterSelection = [...observed, localRecipeMutation('gimpshop.manage_selection', 3), localVisualReview(4)];
+    expect(await planLocalTurn(input({ goal, turn: 5, journal: afterSelection }))).toMatchObject({
       envelope: { proposal: { kind: 'tool-call', tool: 'gimpshop.manage_layer_mask', args: { operation: 'add-mask-from-selection' } } },
     });
-    const afterMask = [...afterSelection, localRecipeMutation('gimpshop.manage_layer_mask', 4), localVisualReview(5)];
+    const afterMask = [...afterSelection, localRecipeMutation('gimpshop.manage_layer_mask', 5), localVisualReview(6)];
     // The exact effect command refuses while a selection is active, so the
     // recipe clears the (now mask-captured) selection before the effect.
-    expect(await planLocalTurn(input({ goal, turn: 6, journal: afterMask }))).toMatchObject({
+    expect(await planLocalTurn(input({ goal, turn: 7, journal: afterMask }))).toMatchObject({
       envelope: { proposal: { kind: 'tool-call', tool: 'gimpshop.manage_selection', args: { operation: 'clear' } } },
     });
-    const afterClear = [...afterMask, localRecipeMutation('gimpshop.manage_selection', 6), localVisualReview(7)];
-    // ADR 0022: a real approved 4-step plan runs under its derived budget
-    // (10 turns / 4 mutations), not the flat default.
-    const planBudget = { maxMutations: 4, maxTurns: 10, maxVisualObservations: 5 };
-    expect(await planLocalTurn(input({ budget: planBudget, goal, turn: 8, journal: afterClear }))).toMatchObject({
+    const afterClear = [...afterMask, localRecipeMutation('gimpshop.manage_selection', 7), localVisualReview(8)];
+    // ADR 0022: a real approved plan runs under its derived budget (here the
+    // 5-step observe-prefixed plan: 12 turns / 4 mutations), not the flat
+    // default.
+    const planBudget = { maxMutations: 4, maxTurns: 12, maxVisualObservations: 5 };
+    expect(await planLocalTurn(input({ budget: planBudget, goal, turn: 9, journal: afterClear }))).toMatchObject({
       envelope: { proposal: { kind: 'tool-call', tool: 'gimpshop.manage_effect', args: { op: 'vignette' } } },
     });
   });
 
   it('never treats an absent or declined plan as authority for a composite recipe', async () => {
     const goal = 'Give this a warm vintage look.';
-    expect(await planLocalTurn(input({ goal, turn: 2 }))).toMatchObject({ kind: 'refusal', reasonCode: 'goal-unsafe-for-local-planner' });
-    expect(await planLocalTurn(input({ goal, turn: 2, journal: [journalEntry({
+    // No plan decision on record: refuse with the honest missing-approval
+    // code, never a sequential tool-call and never a wrong "unsafe" diagnosis.
+    const missing = await planLocalTurn(input({ goal, turn: 2 }));
+    expect(missing).toEqual({
+      kind: 'refusal',
+      reasonCode: 'plan-approval-missing',
+      copy: AGENT_LOCAL_PLANNER_REFUSAL_COPY['plan-approval-missing'],
+    });
+    // A declined plan stays declined: the goal was matched, so the refusal
+    // must say "declined", not claim the goal was unsafe — and it must never
+    // fall back to executing the recipe as a sequence of ordinary calls.
+    const declined = await planLocalTurn(input({ goal, turn: 2, journal: [journalEntry({
       actionId: 'local-planner-t1-declined-plan', kind: 'proposal', tool: 'none', outcome: 'rejected', sideEffect: 'none', summaryCode: 'proposed',
-    })] }))).toMatchObject({ kind: 'refusal', reasonCode: 'goal-unsafe-for-local-planner' });
+    })] }));
+    expect(declined).toEqual({
+      kind: 'refusal',
+      reasonCode: 'plan-declined',
+      copy: AGENT_LOCAL_PLANNER_REFUSAL_COPY['plan-declined'],
+    });
+  });
+
+  it('pins honest plan-decision copy: matched-but-blocked never reads as unsafe or unmatched', () => {
+    expect(AGENT_LOCAL_PLANNER_REFUSAL_COPY['plan-declined'])
+      .toBe('You declined this plan. Approve a plan to run a multi-step plan, or state a single-step goal.');
+    for (const code of ['plan-declined', 'plan-approval-missing'] as const) {
+      const copy = AGENT_LOCAL_PLANNER_REFUSAL_COPY[code];
+      expect(copy).not.toMatch(/unsafe|outside/iu);
+      expect(copy).toMatch(/plan/iu);
+    }
   });
 });
 
@@ -497,8 +667,10 @@ describe('planLocalTurn — coded refusals', () => {
     });
   });
 
-  it('refuses an ambiguous goal instead of picking an intent', async () => {
-    const turn = await planLocalTurn(input({ goal: 'make it warm and sharpen it' }));
+  it('refuses an ambiguous goal that synthesis cannot split instead of picking an intent', async () => {
+    // No clause boundary exists, so ADR 0027 synthesis is not applicable and
+    // the original honest tie diagnosis stands.
+    const turn = await planLocalTurn(input({ goal: 'warm sharpen photo' }));
     expect(turn.kind).toBe('refusal');
     if (turn.kind === 'refusal') expect(turn.reasonCode).toBe('goal-ambiguous');
   });
@@ -587,6 +759,460 @@ function alphaRead(): AgentReadResultV1 {
     },
   };
 }
+
+describe('planLocalTurn — IMP38 registry effect intents', () => {
+  const clarityGoal = 'Add a clarity effect to the whole image with amount 0.3 and radius 40.';
+  const vignetteGoal = 'Add a vignette effect to the whole image with amount -0.3, midpoint 0.5, roundness 0.5, and feather 0.6.';
+
+  it('observes edge sharpness first for a clarity goal, then acts with a baseline-bounded expectation', async () => {
+    const observe = await planLocalTurn(input({ goal: clarityGoal }));
+    expect(observe).toMatchObject({
+      kind: 'turn',
+      phase: 'observe',
+      envelope: { proposal: { kind: 'tool-call', tool: 'gimpshop.inspect_image', args: { scope: 'document', metrics: ['edge-sharpness'] } } },
+    });
+    const act = await planLocalTurn(input({ goal: clarityGoal, turn: 2, readResults: [synthesisRead()] }));
+    expect(act).toMatchObject({
+      kind: 'turn',
+      phase: 'act',
+      envelope: { proposal: {
+        kind: 'tool-call',
+        tool: 'gimpshop.manage_effect',
+        args: { action: 'add', target: 'document', op: 'clarity', params: { amount: 0.3, radius: 40 } },
+      } },
+    });
+    if (act.kind !== 'turn') return;
+    const parsed = parseAgentOutcomeExpectationV1(act.envelope.expectation);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.expectation.assertions).toEqual([
+        { metric: 'edge-sharpness-adjacent-rgb-delta', comparator: 'increase', rangeBp: [1, 8800] },
+      ]);
+    }
+  });
+
+  it('emits effect acts the unchanged execution policy admits from the goal text alone', async () => {
+    const act = await planLocalTurn(input({ goal: clarityGoal, turn: 2, readResults: [synthesisRead()] }));
+    expect(act.kind).toBe('turn');
+    if (act.kind !== 'turn' || act.envelope.proposal.kind !== 'tool-call') return;
+    const status = editorStatus();
+    const policy = classifyAgentExecutionCall(
+      { name: act.envelope.proposal.tool, arguments: { ...act.envelope.proposal.args } },
+      { activeLayerHandle: 'layer-1', basedOnStatus: status, goal: clarityGoal, status },
+    );
+    expect(policy).toMatchObject({ code: 'allowed_effect', disposition: 'reversible-recipe-auto-executable' });
+  });
+
+  it('acts immediately for a pinned-empty-template effect intent, with no invented expectation', async () => {
+    // Vignette observes nothing (its template is honestly empty), so the very
+    // first turn is the act, and no expectation field rides the envelope.
+    const act = await planLocalTurn(input({ goal: vignetteGoal }));
+    expect(act).toMatchObject({
+      kind: 'turn',
+      phase: 'act',
+      envelope: { proposal: {
+        kind: 'tool-call',
+        tool: 'gimpshop.manage_effect',
+        args: { action: 'add', target: 'document', op: 'vignette', params: { amount: -0.3, midpoint: 0.5, roundness: 0.5, feather: 0.6 } },
+      } },
+    });
+    if (act.kind !== 'turn') return;
+    expect(Object.prototype.hasOwnProperty.call(act.envelope, 'expectation')).toBe(false);
+  });
+
+  it('declares an armed effect plan with the drift-safe document target and operation', async () => {
+    const turn = await planLocalTurn(input({ goal: vignetteGoal, planArmed: true }));
+    expect(turn.kind).toBe('turn');
+    if (turn.kind !== 'turn') return;
+    expect(turn.envelope.proposal).toEqual({
+      kind: 'plan-proposal',
+      steps: [
+        { tool: 'gimpshop.inspect_image', targetKind: 'none' },
+        { tool: 'gimpshop.manage_effect', targetKind: 'document', operation: 'vignette' },
+      ],
+    });
+    expect(parseAgentTurnResponseV1(JSON.parse(JSON.stringify(turn.envelope)))).toEqual(turn.envelope);
+  });
+
+  it('synthesizes an effect clause beside an adjustment clause into one operation-named plan', async () => {
+    const goal = 'Add a sepia effect to the whole image with amount 0.8 and sharpen it.';
+    const offered = await planLocalTurn(input({ goal }));
+    expect(offered).toMatchObject({ kind: 'turn', phase: 'observe' });
+    if (offered.kind !== 'turn' || offered.envelope.proposal.kind !== 'plan-proposal') return;
+    expect(offered.envelope.proposal.steps).toEqual([
+      { tool: 'gimpshop.inspect_image', targetKind: 'none' },
+      { tool: 'gimpshop.manage_effect', targetKind: 'document', operation: 'sepia' },
+      { tool: 'gimpshop.add_adjustment', targetKind: 'document', operation: 'sharpen' },
+    ]);
+    // The act extracts its values from the operator's own clause, and the
+    // policy admits it only through the approved plan step — exactly like an
+    // adjustment clause.
+    const act = await planLocalTurn(input({
+      goal,
+      turn: 3,
+      journal: [approvedLocalPlan(), localInspectEntry(2)],
+      readResults: [synthesisRead()],
+    }));
+    expect(act).toMatchObject({
+      kind: 'turn',
+      phase: 'act',
+      envelope: { proposal: {
+        kind: 'tool-call',
+        tool: 'gimpshop.manage_effect',
+        args: { action: 'add', target: 'document', op: 'sepia', params: { amount: 0.8 } },
+      } },
+    });
+    if (act.kind !== 'turn' || act.envelope.proposal.kind !== 'tool-call') return;
+    const status = editorStatus();
+    const call = { name: act.envelope.proposal.tool, arguments: { ...act.envelope.proposal.args } };
+    expect(classifyAgentExecutionCall(call, { activeLayerHandle: 'layer-1', basedOnStatus: status, goal, status }))
+      .toMatchObject({ code: 'effect_goal_unproven', disposition: 'rejected' });
+    expect(classifyAgentExecutionCall(call, {
+      activeLayerHandle: 'layer-1',
+      approvedPlanStep: { tool: 'gimpshop.manage_effect', targetKind: 'document', operation: 'sepia' },
+      basedOnStatus: status,
+      goal,
+      status,
+    })).toMatchObject({ code: 'allowed_effect', disposition: 'reversible-recipe-auto-executable' });
+  });
+});
+
+describe('planLocalTurn — ADR 0027 synthesized plans', () => {
+  it('pins the clause cap to the plan parse bound: clauses + the observe step fit exactly', () => {
+    expect(AGENT_LOCAL_PLANNER_SYNTHESIS_MAX_CLAUSES_V1 + 1).toBe(AGENT_PLAN_MAX_STEPS_V1);
+  });
+
+  it('synthesizes a plan-proposal for the verified two-clause tie instead of refusing', async () => {
+    // "warm it up and sharpen" was the slate's verified refusal: two intents
+    // tie on the whole goal. Per-clause each side matches exactly one intent,
+    // so the fallback synthesis offers a plan (inert by protocol; ADR 0013).
+    const turn = await planLocalTurn(input({ goal: 'make it warm and sharpen it' }));
+    expect(turn).toMatchObject({ kind: 'turn', phase: 'observe' });
+    if (turn.kind !== 'turn' || turn.envelope.proposal.kind !== 'plan-proposal') return;
+    expect(turn.envelope.proposal.steps).toEqual([
+      { tool: 'gimpshop.inspect_image', targetKind: 'none' },
+      { tool: 'gimpshop.add_adjustment', targetKind: 'document', operation: 'color-temperature' },
+      { tool: 'gimpshop.add_adjustment', targetKind: 'document', operation: 'sharpen' },
+    ]);
+    expect(parseAgentTurnResponseV1(JSON.parse(JSON.stringify(turn.envelope)))).toEqual(turn.envelope);
+  });
+
+  it('never overrides a matched single intent or a matched composite recipe', async () => {
+    // A uniquely-matched goal keeps the single-intent path even though it
+    // contains a clause boundary; synthesis is strictly a fallback.
+    const single = await planLocalTurn(input({
+      goal: 'Add an exposure adjustment to the whole image with exposure 0.5, please.',
+      readResults: [luminanceRead()],
+    }));
+    expect(single).toMatchObject({
+      kind: 'turn',
+      envelope: { proposal: { kind: 'tool-call', tool: 'gimpshop.add_adjustment', args: { op: 'exposure' } } },
+    });
+    const composite = await planLocalTurn(input({ goal: 'Give this a warm vintage look.' }));
+    expect(composite).toMatchObject({
+      kind: 'turn',
+      envelope: { proposal: { kind: 'plan-proposal', steps: [
+        { tool: 'gimpshop.inspect_image', targetKind: 'none' },
+        { tool: 'gimpshop.manage_effect', targetKind: 'document', operation: 'color-temperature' },
+        { tool: 'gimpshop.manage_effect', targetKind: 'document', operation: 'vignette' },
+      ] } },
+    });
+  });
+
+  it('walks an approved synthesized plan: observe, act each clause in stated order, verify, complete', async () => {
+    const goal = 'Warm it up by temperature 0.2 and sharpen with sharpness std dev 0.9.';
+    const approved = approvedLocalPlan();
+    // Offer first: the plan is the clauses in the order stated.
+    const offered = await planLocalTurn(input({ goal }));
+    expect(offered).toMatchObject({
+      kind: 'turn',
+      envelope: { proposal: { kind: 'plan-proposal', steps: [
+        { tool: 'gimpshop.inspect_image', targetKind: 'none' },
+        { tool: 'gimpshop.add_adjustment', targetKind: 'document', operation: 'color-temperature' },
+        { tool: 'gimpshop.add_adjustment', targetKind: 'document', operation: 'sharpen' },
+      ] } },
+    });
+    expect(await planLocalTurn(input({ goal, turn: 2, journal: [approved] }))).toMatchObject({
+      kind: 'turn',
+      phase: 'observe',
+      envelope: { proposal: { kind: 'tool-call', tool: 'gimpshop.inspect_image', args: { scope: 'document', metrics: ['channel-means', 'edge-sharpness'] } } },
+    });
+    const observed = [approved, localInspectEntry(2)];
+    const readResults = [synthesisRead()];
+    // Act 1: every argument value comes from the operator's own clause text.
+    const act1 = await planLocalTurn(input({ goal, turn: 3, journal: observed, readResults }));
+    expect(act1).toMatchObject({
+      kind: 'turn',
+      phase: 'act',
+      envelope: { proposal: {
+        kind: 'tool-call',
+        tool: 'gimpshop.add_adjustment',
+        args: { action: 'add', target: 'document', op: 'color-temperature', params: { temperature: 0.2 } },
+      } },
+    });
+    if (act1.kind === 'turn') {
+      const parsed = parseAgentOutcomeExpectationV1(act1.envelope.expectation);
+      expect(parsed.ok).toBe(true);
+      if (parsed.ok) {
+        expect(parsed.expectation.assertions).toEqual([
+          { metric: 'channel-mean-red', comparator: 'increase', rangeBp: [1, 4000] },
+          { metric: 'channel-mean-blue', comparator: 'decrease', rangeBp: [1, 4000] },
+        ]);
+      }
+    }
+    const afterFirst = [...observed, localRecipeMutation('gimpshop.add_adjustment', 3)];
+    expect(await planLocalTurn(input({ goal, turn: 4, journal: afterFirst, readResults }))).toMatchObject({
+      kind: 'turn', phase: 'verify', envelope: { proposal: { kind: 'visual-check', reasonCode: 'verify-result' } },
+    });
+    const beforeSecond = [...afterFirst, localVisualReview(4)];
+    const act2 = await planLocalTurn(input({ goal, turn: 5, journal: beforeSecond, readResults }));
+    expect(act2).toMatchObject({
+      kind: 'turn',
+      phase: 'act',
+      envelope: { proposal: {
+        kind: 'tool-call',
+        tool: 'gimpshop.add_adjustment',
+        args: { action: 'add', target: 'document', op: 'sharpen', params: { stdDev: 0.9 } },
+      } },
+    });
+    if (act2.kind === 'turn') {
+      const parsed = parseAgentOutcomeExpectationV1(act2.envelope.expectation);
+      expect(parsed.ok).toBe(true);
+      if (parsed.ok) {
+        expect(parsed.expectation.assertions).toEqual([
+          { metric: 'edge-sharpness-adjacent-rgb-delta', comparator: 'increase', rangeBp: [1, 8800] },
+        ]);
+      }
+    }
+    const afterSecond = [...beforeSecond, localRecipeMutation('gimpshop.add_adjustment', 5)];
+    expect(await planLocalTurn(input({ goal, turn: 6, journal: afterSecond, readResults }))).toMatchObject({
+      kind: 'turn', phase: 'verify', envelope: { proposal: { kind: 'visual-check' } },
+    });
+    expect(await planLocalTurn(input({ goal, turn: 7, journal: [...afterSecond, localVisualReview(6)], readResults }))).toMatchObject({
+      kind: 'turn', phase: 'complete', envelope: { proposal: { kind: 'finish', outcomeCode: 'completed' } },
+    });
+  });
+
+  it('emits synthesized acts the unchanged execution policy admits only via the approved plan step', async () => {
+    const goal = 'Warm it up by temperature 0.2 and sharpen with sharpness std dev 0.9.';
+    const turn = await planLocalTurn(input({
+      goal,
+      turn: 3,
+      journal: [approvedLocalPlan(), localInspectEntry(2)],
+      readResults: [synthesisRead()],
+    }));
+    expect(turn.kind).toBe('turn');
+    if (turn.kind !== 'turn' || turn.envelope.proposal.kind !== 'tool-call') return;
+    const status = editorStatus();
+    const call = { name: turn.envelope.proposal.tool, arguments: { ...turn.envelope.proposal.args } };
+    // Without the approved-plan channel the byte-unchanged policy still
+    // demands the full explicit command phrasing: synthesis itself grants
+    // nothing at execution time.
+    expect(classifyAgentExecutionCall(call, { activeLayerHandle: 'layer-1', basedOnStatus: status, goal, status }))
+      .toMatchObject({ code: 'adjustment_goal_unproven', disposition: 'rejected' });
+    // Under the operator-approved ADR 0021 plan step — the exact channel a
+    // composite recipe step already executes through — the same call is
+    // admitted, with every value still extracted from the operator's clause.
+    const policy = classifyAgentExecutionCall(call, {
+      activeLayerHandle: 'layer-1',
+      approvedPlanStep: { tool: 'gimpshop.add_adjustment', targetKind: 'document', operation: 'color-temperature' },
+      basedOnStatus: status,
+      goal,
+      status,
+    });
+    expect(policy).toMatchObject({ code: 'allowed_adjustment', disposition: 'reversible-recipe-auto-executable' });
+  });
+
+  it('requires the same journalled plan decision as a composite: absent or declined refuses honestly', async () => {
+    const goal = 'make it warm and sharpen it';
+    expect(await planLocalTurn(input({ goal, turn: 2 }))).toEqual({
+      kind: 'refusal',
+      reasonCode: 'plan-approval-missing',
+      copy: AGENT_LOCAL_PLANNER_REFUSAL_COPY['plan-approval-missing'],
+    });
+    const declined = journalEntry({
+      actionId: 'local-planner-t1-declined-plan', kind: 'proposal', tool: 'none', outcome: 'rejected', sideEffect: 'none', summaryCode: 'proposed',
+    });
+    expect(await planLocalTurn(input({ goal, turn: 2, journal: [declined] }))).toEqual({
+      kind: 'refusal',
+      reasonCode: 'plan-declined',
+      copy: AGENT_LOCAL_PLANNER_REFUSAL_COPY['plan-declined'],
+    });
+  });
+
+  it('refuses an ambiguous clause with the honest new code when NO clause is supported', async () => {
+    // Clause 1 ties two intents and clause 2 matches nothing, so zero clauses
+    // are supported: partition does not apply and the ADR 0027 synthesis
+    // diagnosis stands unchanged, naming the operator's own clause.
+    const turn = await planLocalTurn(input({ goal: 'Brighten the warm tones, make it glowing.' }));
+    expect(turn).toEqual({
+      kind: 'refusal',
+      reasonCode: 'goal-clause-ambiguous',
+      copy: AGENT_LOCAL_PLANNER_REFUSAL_COPY['goal-clause-ambiguous'],
+      detail: 'Brighten the warm tones',
+    });
+  });
+
+  it('refuses more clauses than one plan can hold with the honest cap code', async () => {
+    const turn = await planLocalTurn(input({
+      goal: 'Warm it, sharpen it, warm it, sharpen it, warm it, sharpen it, warm it, sharpen it.',
+    }));
+    expect(turn).toEqual({
+      kind: 'refusal',
+      reasonCode: 'goal-too-many-steps',
+      copy: AGENT_LOCAL_PLANNER_REFUSAL_COPY['goal-too-many-steps'],
+    });
+  });
+
+  it('falls back to the original whole-goal diagnosis when NO clause matches anything', async () => {
+    // Neither clause matches an intent, so partition does not apply either
+    // and the original whole-goal refusal stands — never a wrong new code.
+    const turn = await planLocalTurn(input({ goal: 'Make it glow and pop' }));
+    expect(turn).toEqual({
+      kind: 'refusal',
+      reasonCode: 'goal-unmatched',
+      copy: AGENT_LOCAL_PLANNER_REFUSAL_COPY['goal-unmatched'],
+    });
+  });
+});
+
+describe('planLocalTurn — ADR 0024 amendment: partition, not veto', () => {
+  const mixedGoal = 'Warm it up by temperature 0.2 and crop it square.';
+
+  it('plans the supported clauses of a mixed goal and carries the unsafe remainder beside the envelope', async () => {
+    // Yesterday this goal refused wholesale: 'crop' anywhere vetoed the warm
+    // clause the planner serves. The amendment partitions instead.
+    const turn = await planLocalTurn(input({ goal: mixedGoal }));
+    expect(turn).toMatchObject({ kind: 'turn', phase: 'observe' });
+    if (turn.kind !== 'turn' || turn.envelope.proposal.kind !== 'plan-proposal') return;
+    // Steps are the supported clauses only, behind the ADR 0025 baseline
+    // observe step. The unsafe clause is NEVER a step.
+    expect(turn.envelope.proposal.steps).toEqual([
+      { tool: 'gimpshop.inspect_image', targetKind: 'none' },
+      { tool: 'gimpshop.add_adjustment', targetKind: 'document', operation: 'color-temperature' },
+    ]);
+    // The machine-readable remainder: operator-authored text spans plus a
+    // closed per-clause reason code, display-only.
+    expect(turn.unservedClauses).toEqual([{ text: 'crop it square', reason: 'unsafe-term:crop' }]);
+    // The remainder rides BESIDE the envelope like localIntent — never inside
+    // it, so the closed wire grammar is byte-unchanged (no version bump).
+    expect(Object.prototype.hasOwnProperty.call(turn.envelope, 'unservedClauses')).toBe(false);
+    expect(parseAgentTurnResponseV1(JSON.parse(JSON.stringify(turn.envelope)))).toEqual(turn.envelope);
+  });
+
+  it('lists unmatched and ambiguous clauses in the remainder with their own reasons', async () => {
+    const turn = await planLocalTurn(input({ goal: 'Brighten the warm tones, make it glowing, sharpen it.' }));
+    expect(turn).toMatchObject({ kind: 'turn', phase: 'observe' });
+    if (turn.kind !== 'turn' || turn.envelope.proposal.kind !== 'plan-proposal') return;
+    expect(turn.envelope.proposal.steps).toEqual([
+      { tool: 'gimpshop.inspect_image', targetKind: 'none' },
+      { tool: 'gimpshop.add_adjustment', targetKind: 'document', operation: 'sharpen' },
+    ]);
+    expect(turn.unservedClauses).toEqual([
+      { text: 'Brighten the warm tones', reason: 'ambiguous' },
+      { text: 'make it glowing', reason: 'unmatched' },
+    ]);
+  });
+
+  it('walks an approved partitioned plan to completion without ever touching the unsafe clause', async () => {
+    const approved = approvedLocalPlan();
+    // The same journalled human plan decision gates a partitioned plan.
+    expect(await planLocalTurn(input({ goal: mixedGoal, turn: 2 }))).toEqual({
+      kind: 'refusal',
+      reasonCode: 'plan-approval-missing',
+      copy: AGENT_LOCAL_PLANNER_REFUSAL_COPY['plan-approval-missing'],
+    });
+    // Approved: baseline observe first (color-temperature needs channel means).
+    expect(await planLocalTurn(input({ goal: mixedGoal, turn: 2, journal: [approved] }))).toMatchObject({
+      kind: 'turn',
+      phase: 'observe',
+      envelope: { proposal: { kind: 'tool-call', tool: 'gimpshop.inspect_image', args: { scope: 'document', metrics: ['channel-means'] } } },
+    });
+    const observed = [approved, localInspectEntry(2)];
+    const readResults = [synthesisRead()];
+    // Act: every argument value comes from the operator's own supported clause.
+    const act = await planLocalTurn(input({ goal: mixedGoal, turn: 3, journal: observed, readResults }));
+    expect(act).toMatchObject({
+      kind: 'turn',
+      phase: 'act',
+      envelope: { proposal: {
+        kind: 'tool-call',
+        tool: 'gimpshop.add_adjustment',
+        args: { action: 'add', target: 'document', op: 'color-temperature', params: { temperature: 0.2 } },
+      } },
+    });
+    const afterAct = [...observed, localRecipeMutation('gimpshop.add_adjustment', 3)];
+    expect(await planLocalTurn(input({ goal: mixedGoal, turn: 4, journal: afterAct, readResults }))).toMatchObject({
+      kind: 'turn', phase: 'verify', envelope: { proposal: { kind: 'visual-check', reasonCode: 'verify-result' } },
+    });
+    // Complete after the ONE supported step: the run finishes without any
+    // crop-shaped proposal ever existing. Nothing new executes.
+    const done = await planLocalTurn(input({ goal: mixedGoal, turn: 5, journal: [...afterAct, localVisualReview(4)], readResults }));
+    expect(done).toMatchObject({
+      kind: 'turn', phase: 'complete', envelope: { proposal: { kind: 'finish', outcomeCode: 'completed' } },
+    });
+  });
+
+  it('honours a declined partitioned plan exactly like any other plan', async () => {
+    const declined = journalEntry({
+      actionId: 'local-planner-t1-declined-plan', kind: 'proposal', tool: 'none', outcome: 'rejected', sideEffect: 'none', summaryCode: 'proposed',
+    });
+    expect(await planLocalTurn(input({ goal: mixedGoal, turn: 2, journal: [declined] }))).toEqual({
+      kind: 'refusal',
+      reasonCode: 'plan-declined',
+      copy: AGENT_LOCAL_PLANNER_REFUSAL_COPY['plan-declined'],
+    });
+  });
+
+  it('keeps the whole-goal veto byte-identical when ZERO clauses are supported', async () => {
+    // Single unsafe clause: partition cannot apply.
+    expect(await planLocalTurn(input({ goal: 'Delete the watermark text.' }))).toEqual({
+      kind: 'refusal',
+      reasonCode: 'goal-unsafe-for-local-planner',
+      copy: AGENT_LOCAL_PLANNER_REFUSAL_COPY['goal-unsafe-for-local-planner'],
+    });
+    // Multi-clause, all unsafe: still the honest whole-goal veto.
+    expect(await planLocalTurn(input({ goal: 'Crop it square and export the file.' }))).toEqual({
+      kind: 'refusal',
+      reasonCode: 'goal-unsafe-for-local-planner',
+      copy: AGENT_LOCAL_PLANNER_REFUSAL_COPY['goal-unsafe-for-local-planner'],
+    });
+  });
+
+  it('never attaches a remainder to a fully-supported or single-intent turn', async () => {
+    // Fully-supported multi-clause goal: the ADR 0027 synthesis path,
+    // byte-identical to before the amendment — no remainder field at all.
+    const synthesized = await planLocalTurn(input({
+      goal: 'Warm it up by temperature 0.2 and sharpen with sharpness std dev 0.9.',
+    }));
+    expect(synthesized.kind).toBe('turn');
+    if (synthesized.kind === 'turn') {
+      expect(Object.prototype.hasOwnProperty.call(synthesized, 'unservedClauses')).toBe(false);
+    }
+    // Single-intent path untouched.
+    const single = await planLocalTurn(input({ readResults: [luminanceRead()] }));
+    expect(single.kind).toBe('turn');
+    if (single.kind === 'turn') {
+      expect(Object.prototype.hasOwnProperty.call(single, 'unservedClauses')).toBe(false);
+    }
+  });
+
+  it('still refuses honestly when the supported clauses alone exceed the plan cap', async () => {
+    const goal = `${Array.from({ length: 8 }, (_, index) => (index % 2 === 0 ? 'warm it' : 'sharpen it')).join(', ')}, crop it`;
+    expect(await planLocalTurn(input({ goal }))).toEqual({
+      kind: 'refusal',
+      reasonCode: 'goal-too-many-steps',
+      copy: AGENT_LOCAL_PLANNER_REFUSAL_COPY['goal-too-many-steps'],
+    });
+  });
+
+  it('is deterministic: identical mixed goals yield identical turns including the remainder', async () => {
+    const first = await planLocalTurn(input({ goal: mixedGoal }));
+    const second = await planLocalTurn(input({ goal: mixedGoal }));
+    expect(JSON.parse(JSON.stringify(second))).toEqual(JSON.parse(JSON.stringify(first)));
+    if (first.kind === 'turn') expect(Object.isFrozen(first.unservedClauses)).toBe(true);
+  });
+});
 
 describe('run source resolution and telemetry facts', () => {
   it('defaults to the local planner only when the companion is unavailable', () => {

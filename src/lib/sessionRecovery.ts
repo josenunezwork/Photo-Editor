@@ -105,7 +105,13 @@ export interface TiledRecoverySaveResult {
 
 export const MAX_RECOVERY_RECORD_BYTES = 256 * 1024 * 1024;
 export const MAX_RECOVERY_AGGREGATE_BYTES = 512 * 1024 * 1024;
-export const MAX_RECOVERY_SESSION_RECORDS = 8;
+/**
+ * Recovery records retained across the session. Coupled to `MAX_DOCUMENT_TABS`: a tab with no
+ * record gets no crash checkpoint and reports "Not protected", so this must never sit below the tab
+ * cap. `MAX_RECOVERY_AGGREGATE_BYTES` is the real ceiling and binds independently of the count.
+ * See the note on `MAX_DOCUMENT_TABS`; `documentTabs.capCoupling.test.ts` pins it.
+ */
+export const MAX_RECOVERY_SESSION_RECORDS = 24;
 export const MAX_RECOVERY_METADATA_BYTES = 4 * 1024 * 1024;
 
 const DB_NAME = 'gimpshop-recovery';

@@ -72,11 +72,17 @@ export function AgentCandidateContactSheet({ session, onApplied, onDiscard }: Ag
     }
   };
 
-  return <section aria-labelledby={`${groupId}-title`} className="rounded border border-border bg-panel p-3">
+  return <section aria-labelledby={`${groupId}-title`} className="cq-inline rounded border border-border bg-panel p-3">
     <h3 className="text-[13px] font-medium text-primary" id={`${groupId}-title`}>Compare Local Opacity Candidates</h3>
     <p className="mt-1 text-[11px] leading-4 text-muted">Each thumbnail was rendered locally in a disposable branch. Nothing changes until you select one and apply it.</p>
     {session.advisoryRanking ? <p className="mt-2 rounded border border-warn-border bg-warn-surface px-2 py-1 text-[11px] text-primary">Suggested order is advisory only. It cannot select or apply a candidate.</p> : null}
-    <div aria-label="Opacity candidates" className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3" role="radiogroup">
+    {/*
+      Container-driven columns (`.cq-grid-thumbs`, src/index.css): this sheet
+      lives in the resizable Agent Run column, where the viewport `sm:`/`lg:`
+      breakpoints are always/never true — the old classes meant a fixed two-up
+      even at the column's 380px minimum.
+    */}
+    <div aria-label="Opacity candidates" className="cq-grid-thumbs mt-3 grid gap-2" role="radiogroup">
       {session.contactSheet.previews.map((preview, index) => {
         const checked = selectedIndex === index;
         const rank = advisoryRanks.get(index);
@@ -135,10 +141,11 @@ export function AgentProposalVariantContactSheet({ variants, onSelectVariant, on
     onSelectVariant(variant);
   };
 
-  return <section aria-labelledby={`${groupId}-title`} className="rounded border border-border bg-panel p-3">
+  return <section aria-labelledby={`${groupId}-title`} className="cq-inline rounded border border-border bg-panel p-3">
     <h3 className="text-[13px] font-medium text-primary" id={`${groupId}-title`}>Compare Proposal Strength Previews</h3>
     <p className="mt-1 text-[11px] leading-4 text-muted">Each thumbnail was rendered locally in a disposable branch and discarded. Choosing a strength only selects that exact proposal for normal review — it applies nothing.</p>
-    <div aria-label="Strength variants" className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3" role="radiogroup">
+    {/* Container-driven for the same reason as the opacity sheet above. */}
+    <div aria-label="Strength variants" className="cq-grid-thumbs mt-3 grid gap-2" role="radiogroup">
       {variants.map((variant, index) => {
         const checked = selectedIndex === index;
         return <label className="flex min-h-11 cursor-pointer flex-col gap-2 rounded border border-border bg-input p-2 text-left hover:bg-hover has-[:checked]:border-accent has-[:checked]:bg-accent-surface" key={variant.fingerprint}>

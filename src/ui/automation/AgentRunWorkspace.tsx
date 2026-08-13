@@ -198,6 +198,10 @@ import {
   type AgentRunTelemetryRecorder,
 } from "@/lib/automation/agent/agentRunTelemetry";
 import {
+  consumeAgentWorkspaceGoalDraft,
+  useAgentWorkspaceGoalDraftStore,
+} from '@/lib/agentWorkspaceGoalDraft';
+import {
   defaultAgentRunHistoryStore,
   type AgentRunHistoryStore,
 } from "@/lib/automation/agent/agentRunHistoryStore";
@@ -243,7 +247,10 @@ import {
   localMutationDetail,
   statusMessage,
 } from "./runWorkspace/copy";
-import { humanizeAgentCode } from "./agentProposalHumanization";
+import {
+  agentShortfallSummary,
+  humanizeAgentOutcomeMetric,
+} from "./agentProposalHumanization";
 import { AgentRepairOfferCard } from "./runWorkspace/AgentRepairOfferCard";
 import { AgentRunSettingsDisclosure } from "./runWorkspace/AgentRunSettingsDisclosure";
 import { AgentAuthorityProfileNotice } from "./runWorkspace/AgentAuthorityProfileNotice";
@@ -424,6 +431,11 @@ const SaveRunAsProcedure = lazy(async () => ({
 const AgentRunShortcutsDialog = lazy(async () => ({
   default: (await import("./runWorkspace/AgentRunShortcutsDialog")).AgentRunShortcutsDialog,
 }));
+// ADR 0028 — the settled-run → Jobs bridge offer; lazy like every other
+// terminal-row card so the recipe library never enters the boot path.
+const ApplyRunToProject = lazy(async () => ({
+  default: (await import("./runWorkspace/ApplyRunToProject")).ApplyRunToProject,
+}));
 
 function AgentRunDeferredSurface({
   children,
@@ -482,6 +494,9 @@ type AgentRunFocusTarget =
   | "rendererWarning"
   | "reviewConsent"
   | "reviewRequiredHeading"
+  // IMP35 (ux lens #3): the starters disclosure summary, so a refusal's
+  // "Show What It Can Do" redirect can hand focus to the capability list.
+  | "startersSummary"
   | "variantSheetContainer";
 
 /**
@@ -496,6 +511,20 @@ interface AgentRepairOfferV1 {
   readonly shortfall: readonly AgentRepairFailureContextEntryV1[];
   readonly targetKey: string;
   readonly turn: number;
+}
+
+/**
+ * IMP35 (ux lens #7): whether this tab has already prepared its first exact
+ * preview, so the one-line teaching note under Prepare Exact Preview shows
+ * only before it. Session-only in the `StepExplanationCard` idiom — module
+ * memory for exactly as long as the tab lives, never localStorage, IndexedDB,
+ * a receipt, or a provider request.
+ */
+let sessionFirstPreviewPrepared = false;
+
+/** Test-only reset of the in-tab teaching-note state. It carries no authority. */
+export function resetAgentRunPrepareTeachingSessionState(): void {
+  sessionFirstPreviewPrepared = false;
 }
 
 /**
@@ -560,6 +589,21 @@ export function AgentRunWorkspace({
   );
   const [localPlannerNotice, setLocalPlannerNotice] = useState<string | null>(
     null,
+  );
+  /**
+   * IMP35 (ux lens #3/#6): the Starters & Recent Goals disclosure is
+   * workspace-controlled so two things besides a click can expand it — the
+   * refusal redirect below and the helpers' true-first-run auto-open. The
+   * boolean lives only in component state; it is never persisted.
+   */
+  const [startersOpen, setStartersOpen] = useState(false);
+  /**
+   * IMP35 (ux lens #7): the teaching line under Prepare Exact Preview, shown
+   * only before this session's first preview is prepared. Mirrors the module
+   * flag so the line disappears the moment preparation first starts.
+   */
+  const [prepareTeachingVisible, setPrepareTeachingVisible] = useState(
+    () => !sessionFirstPreviewPrepared,
   );
   const runSourceRef = useRef<AgentRunSourceV1>(
     localAiCompanionEnabled ? "gemini" : "local-planner",
@@ -681,7 +725,12 @@ export function AgentRunWorkspace({
     view: AgentRunPlanViewV1;
     resolve: (decision: "approve" | "decline") => void;
     sharePreviews: boolean;
+    /** ADR 0024 partition remainder: operator-authored clauses this plan does NOT serve. */
+    unservedClauses: readonly { text: string; reason: string }[] | null;
   }> | null>(null);
+  // Set by the local-planner branch when a partitioned plan arrives; consumed when the review
+  // card is built. Display-only operator text (ADR 0024 amendment) — never steps, never wire.
+  const planUnservedClausesRef = useRef<readonly { text: string; reason: string }[] | null>(null);
   const pendingPlanReviewRef = useRef<Readonly<{
     view: AgentRunPlanViewV1;
     resolve: (decision: "approve" | "decline") => void;
@@ -1267,7 +1316,11 @@ export function AgentRunWorkspace({
         if (signal.aborted) return abort();
         const pending = Object.freeze({ view, resolve: finish });
         pendingPlanSharePreviewsRef.current = false;
-        const review = Object.freeze({ ...pending, sharePreviews: false });
+        const review = Object.freeze({
+          ...pending,
+          sharePreviews: false,
+          unservedClauses: planUnservedClausesRef.current,
+        });
         pendingPlanReviewRef.current = review;
         setPendingPlanReview(review);
       }),
@@ -2877,6 +2930,14 @@ export function AgentRunWorkspace({
             setLocalPlannerIntent(null);
             setLocalPlannerNotice(planned.copy);
             addTimeline("local-planner-refused", "rejected", turn);
+            // The terminal status carries the refusal's own reason code (IMP35, slate 2.3): a
+            // stored refusal used to keep whatever status preceded it, so `goal-unmatched`
+            // (lexicon too small), `goal-ambiguous` (matcher tuning), and `unsafe-shape` (route
+            // to a handoff) were indistinguishable in every stored run — the roadmap could not
+            // see WHY users bounce. The planner's refusal union is closed and kebab-case, so the
+            // prefixed code satisfies the status grammar, Insights' status distribution
+            // aggregates it with no schema change, and nothing new leaves the device.
+            setStatusCode("local-planner-" + planned.reasonCode);
             setStage("finished");
             return;
           }
@@ -2884,6 +2945,10 @@ export function AgentRunWorkspace({
           // labeled local-planner block, never in "Agent says": the local
           // envelope structurally carries no `intent` narration field.
           setLocalPlannerIntent(planned.localIntent);
+          planUnservedClausesRef.current =
+            planned.unservedClauses !== undefined && planned.unservedClauses.length > 0
+              ? planned.unservedClauses
+              : null;
           response = planned.envelope;
         } else {
           const loadCompanion = loadAgentCompanion;
@@ -2983,7 +3048,18 @@ export function AgentRunWorkspace({
             planProposedRef.current.documentId === planDocumentId;
           const admission = admitAgentRunPlanV1({
             steps: response.proposal.steps,
-            armed: planModeArmedRef.current,
+            // ADR 0013 amendment (2026-08-12): the local planner now OFFERS a plan for a matched
+            // composite regardless of the Plan Mode checkbox — the offer is inert by protocol
+            // (consumes no budget, executes nothing) and the plan card remains the sole approval.
+            // Arming therefore stays what it always was for the PROVIDER path — the operator's
+            // explicit pre-authorization for an outbound plan request — and becomes a pure UI
+            // preference for the keyless path, where nothing is outbound. Without this, the
+            // planner's offer was admission-refused `plan-not-armed`, journalled as a rejected
+            // proposal the operator never saw, and the follow-up turn misread that as a decline.
+            armed:
+              runSourceRef.current === "local-planner"
+                ? true
+                : planModeArmedRef.current,
             alreadyProposed: previouslyProposed,
             policy: operationPolicyRef.current,
             budget: {
@@ -4133,6 +4209,12 @@ export function AgentRunWorkspace({
     setStatusCode("run-cleared");
   };
   const prepareFromButton = () => {
+    // IMP35 (ux lens #7): the first preparation of the session retires the
+    // teaching line under the primary action.
+    if (!sessionFirstPreviewPrepared) {
+      sessionFirstPreviewPrepared = true;
+      setPrepareTeachingVisible(false);
+    }
     // Manual preview preparation preserves the caller's focus on this button;
     // only an automatic post-mutation review redirects focus to consent.
     reviewFocusRequestedRef.current = false;
@@ -4317,6 +4399,42 @@ export function AgentRunWorkspace({
       );
     } catch {
       addTimeline("local-review-project-add-failed", "failed");
+    } finally {
+      setHandoffBusy(false);
+    }
+  };
+
+  /**
+   * ADR 0028 — the settled-run → Jobs bridge handoff. The card has already
+   * saved the minted recipe draft into the device-local custom recipe
+   * library; this adds the reviewed current document to the chosen (or a
+   * fresh) project and opens the existing Automate Project workspace, where
+   * every project-batch consent — project review, target selection, test
+   * photo, explicit queue gesture — still happens. Nothing is queued here,
+   * and no local-region handoff is staged.
+   */
+  const openAutomateProjectForMintedRecipe = async (
+    projectId: string | null,
+  ): Promise<void> => {
+    if (!currentDocument || !actions || handoffBusy)
+      throw new Error("jobs-bridge-unavailable");
+    setHandoffBusy(true);
+    try {
+      const library = useLibraryStore.getState();
+      const project = projectId
+        ? (library.projects.find((candidate) => candidate.id === projectId) ??
+          null)
+        : await library.createProject(
+            (currentDocument.name.trim() || "Untitled") + " Batch",
+          );
+      if (!project) throw new Error("project-unavailable");
+      await addCurrentDocument({
+        actions,
+        addDocumentToProject: useLibraryStore.getState().addDocumentToProject,
+        document: currentDocument,
+        projectId: project.id,
+      });
+      useLibraryStore.getState().openProjectAutomation(project.id);
     } finally {
       setHandoffBusy(false);
     }
@@ -4586,6 +4704,25 @@ export function AgentRunWorkspace({
     selectRectReviewLiveRef.current = null;
     setGoal(nextGoal);
   };
+
+  // IMP39 front door: the command palette publishes a drafted goal into a one-shot mailbox and
+  // opens this workspace; this is the consumer. Draft ONLY — the same updateGoal(...) path a
+  // Run History "Use as New Goal" click takes, so every teardown (consent revocation, preview
+  // invalidation) applies identically, and nothing runs, prepares, or consents. A live run's
+  // locked goal is never replaced: the draft stays pending rather than being dropped, so ending
+  // the run and reopening the workspace still honours what the person asked for.
+  const pendingGoalDraftSeq = useAgentWorkspaceGoalDraftStore(
+    (state) => state.pending?.seq ?? 0,
+  );
+  useEffect(() => {
+    if (pendingGoalDraftSeq === 0 || goalLocked) return;
+    const drafted = consumeAgentWorkspaceGoalDraft();
+    if (drafted === null) return;
+    updateGoal(drafted);
+    focus.afterFrame({ preventScroll: true, target: "goalInput" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- updateGoal is a stable-by-content
+    // plain function of refs/setters; focus is the stable registry. Seq + lock are the triggers.
+  }, [pendingGoalDraftSeq, goalLocked]);
   const startContinuation = () => {
     if (!availableContinuationSeed) return;
     // This must remain the workspace's ordinary goal-edit path: it revokes
@@ -4613,8 +4750,12 @@ export function AgentRunWorkspace({
     spatialGoal || statusCode === "local-region-review-required";
   const pausePending =
     Boolean(controllerRef.current) && pauseRequestedRef.current;
+  // IMP30 regionization put the proposal card BELOW this button, in the
+  // Decision region — so while a review is pending the primary button is a
+  // wayfinder to the decision, never a second Approve (approval stays with
+  // the details it approves).
   const primaryActionLabel = pendingProposalReview
-    ? "Approve Proposal Above"
+    ? "Go to Proposal Review ↓"
     : rendererRecoveryRequired && !renderedPreview
       ? "Prepare Recovery Preview"
       : rendererRecoveryRequired
@@ -6105,6 +6246,12 @@ export function AgentRunWorkspace({
         !spatialGoal &&
         !rendererRecoveryRequired &&
         statusCode !== "profile-changed-recapture-required",
+      // IMP35 (ux lens #2): mirrors the Prepare button's own primary-action
+      // marker condition (the regions test pins that attribute to the render
+      // tree, so it is not named here), so the layered Cmd/Ctrl+Enter chord
+      // prepares only while Prepare is the primary pipeline action and can
+      // never re-prepare over a live preview.
+      preparePrimary: !renderedPreview,
       canStopRun: Boolean(controllerRef.current),
       dismissableSheetOpen: Boolean(strengthVariants),
       // A pending review always projects approve/revise/stop plus the
@@ -6261,7 +6408,17 @@ export function AgentRunWorkspace({
               onKeyDown={onWorkspaceTabKeyDown}
               selected={workspaceMode === "gemini"}
             >
-              Gemini Run
+              {/* The visible label names the MODE, not the vendor: every build
+                  says "Interactive Run". ADR 0024's keyless build runs this
+                  mode with the on-device local planner, and a configured
+                  companion build runs it with Gemini — the run-source
+                  disclosure and the header status pill carry that
+                  distinction, so a vendor name here would contradict the
+                  "On-device" pill for keyless users. The element id
+                  `agent-run-gemini-tab`, the `geminiTab` focus name, and the
+                  internal mode value "gemini" are wire/test identity, not
+                  user-facing copy, and deliberately stay unchanged. */}
+              Interactive Run
             </AgentRunModeTab>
             <AgentRunModeTab
               buttonRef={focus.bind("procedureTab")}
@@ -6440,7 +6597,21 @@ export function AgentRunWorkspace({
               lives only in a message gets read once and then lost.
             */}
             <GoalComposer
-              canSubmit={rendererRecoveryRequired ? canPrepare : canRun}
+              // IMP35 (ux lens #2): the goal-field chord performs the current
+              // primary pipeline action, exactly as the buttons below present
+              // it — recovery preview during renderer recovery, the
+              // proposal-review wayfinder while a review is pending, Ask /
+              // Review & Continue when a prepared preview allows it, and
+              // Prepare Exact Preview (local, free, consentless) before a
+              // preview exists. When none is available the chord stays dead
+              // and the stated disabled reason below explains why.
+              canSubmit={
+                rendererRecoveryRequired
+                  ? canPrepare
+                  : pendingProposalReview
+                    ? true
+                    : canRun || (!renderedPreview && canPrepare)
+              }
               describedById={
                 spatialGoal
                   ? "agent-run-local-region-review-announcement"
@@ -6455,8 +6626,26 @@ export function AgentRunWorkspace({
               // smaller lexicon may not support it.
               runSource={activeRunSource}
               onSubmit={() => {
-                if (rendererRecoveryRequired) prepareFromButton();
-                else void run();
+                if (rendererRecoveryRequired) {
+                  prepareFromButton();
+                  return;
+                }
+                if (pendingProposalReview) {
+                  // Wayfinding, not approval — the same handoff the Watch
+                  // primary button makes. "steal" is safe: the chord is the
+                  // operator's own gesture from inside the goal field.
+                  focus.now({
+                    preventScroll: true,
+                    target: "proposalDetailsHeading",
+                    whileTyping: "steal",
+                  });
+                  return;
+                }
+                if (canRun) {
+                  void run();
+                  return;
+                }
+                if (!renderedPreview && canPrepare) prepareFromButton();
               }}
               readOnly={goalLocked}
               textareaRef={focus.bind<HTMLTextAreaElement>("goalInput")}
@@ -6487,6 +6676,7 @@ export function AgentRunWorkspace({
                   );
                 }}
                 sharePreviews={pendingPlanReview.sharePreviews}
+                unservedClauses={pendingPlanReview.unservedClauses ?? undefined}
                 view={pendingPlanReview.view}
               />
             ) : null}
@@ -6516,13 +6706,37 @@ export function AgentRunWorkspace({
                     rendered below the primary action: nothing may sit between
                     the goal and the current next action (see below). */}
                 {localPlannerNotice && runSourceLive === "local-planner" ? (
-                  <p
-                    className="mt-2 rounded border border-border bg-panel p-2 text-[11px] leading-4 text-secondary"
-                    data-testid="agent-run-local-planner-notice"
-                    role="status"
-                  >
-                    {localPlannerNotice}
-                  </p>
+                  <>
+                    <p
+                      className="mt-2 rounded border border-border bg-panel p-2 text-[11px] leading-4 text-secondary"
+                      data-testid="agent-run-local-planner-notice"
+                      role="status"
+                    >
+                      {localPlannerNotice}
+                    </p>
+                    {/*
+                      IMP35 (ux lens #3): a refusal is a redirect, not a wall.
+                      The starters that answer "then what CAN it do?" already
+                      exist, one collapsed disclosure below — this secondary
+                      button expands it, scrolls there, and hands focus to its
+                      summary. Chrome around the closed refusal string above,
+                      which is policy-tested and never rewritten here.
+                    */}
+                    <button
+                      className="focus-ring mt-1 min-h-11 w-full rounded border border-border bg-panel px-2 text-[12px] text-primary hover:bg-hover"
+                      data-testid="agent-run-refusal-redirect"
+                      onClick={() => {
+                        setStartersOpen(true);
+                        // After the frame that mounts the expanded content;
+                        // a plain focus() lets the browser scroll it into
+                        // view the way it normally would.
+                        focus.afterFrame("startersSummary");
+                      }}
+                      type="button"
+                    >
+                      Show What It Can Do
+                    </button>
+                  </>
                 ) : null}
                 {localPlannerIntent && runSourceLive === "local-planner" ? (
                   <section
@@ -6578,6 +6792,24 @@ export function AgentRunWorkspace({
                   </p>
                 ) : null}
                 {/*
+                  IMP35 (ux lens #7): one quiet teaching line, only until this
+                  session's first preview is prepared. It sits UNDER the
+                  primary action on purpose — the 390 × 720 canary asserts the
+                  goal and the current next action reach the first screen
+                  together, and nothing may push the action down to make room
+                  for a lesson about it.
+                */}
+                {!rendererRecoveryRequired && prepareTeachingVisible ? (
+                  <p
+                    className="mt-1 text-[11px] leading-4 text-muted"
+                    data-testid="agent-run-prepare-teaching"
+                  >
+                    The agent works from an exact snapshot of your document
+                    that you see first. Nothing runs until you approve each
+                    step.
+                  </p>
+                ) : null}
+                {/*
                   Secondary chrome sits AFTER the primary action on purpose. The
                   goal input and the current next action have to reach the first
                   screen together — the browser canary asserts it at 390 × 720,
@@ -6595,11 +6827,15 @@ export function AgentRunWorkspace({
                   showCompanion={localAiCompanionEnabled}
                 />
                 <GoalComposerHelpers
+                  goalIsBlank={goal.trim().length === 0}
                   historyStore={historyStore ?? defaultAgentRunHistoryStore()}
                   now={now}
                   onChange={updateGoal}
+                  onOpenChange={setStartersOpen}
+                  open={startersOpen}
                   readOnly={goalLocked}
                   showKeylessStarters={!localAiCompanionEnabled}
+                  summaryRef={focus.bind<HTMLElement>("startersSummary")}
                 />
               </>
             ) : null}
@@ -6693,9 +6929,11 @@ export function AgentRunWorkspace({
                       src={renderedPreview.dataUrl}
                     />
                     <p className="mt-1 text-[10px] leading-4 text-muted">
-                      Encoded preview: {renderedPreview.input.width} ×{" "}
-                      {renderedPreview.input.height} px. Inspect the full canvas
-                      at 100% for fine artifacts.
+                      Encoded preview:{" "}
+                      <span className="whitespace-nowrap">
+                        {renderedPreview.input.width} × {renderedPreview.input.height} px
+                      </span>
+                      . Inspect the full canvas at 100% for fine artifacts.
                     </p>
                     {previewTransferState === "awaiting-consent" ? (
                       <>
@@ -6817,9 +7055,29 @@ export function AgentRunWorkspace({
                           ? "true"
                           : undefined
                       }
-                      disabled={rendererRecoveryRequired ? !canPrepare : !canRun}
+                      disabled={
+                        rendererRecoveryRequired
+                          ? !canPrepare
+                          : pendingProposalReview
+                            ? false
+                            : !canRun
+                      }
                       onClick={() => {
                         if (rendererRecoveryRequired) prepareFromButton();
+                        else if (pendingProposalReview)
+                          // Wayfinding, not approval: hand focus to the
+                          // proposal card in the Decision region below, the
+                          // same registered handoff its mount effect uses.
+                          // `preventScroll` + the registry's implied
+                          // `block: "nearest"` scroll is the gentlest move
+                          // that still brings the card into view. "steal" is
+                          // safe here: this is the operator's own click, so
+                          // there is no composition to protect.
+                          focus.now({
+                            preventScroll: true,
+                            target: "proposalDetailsHeading",
+                            whileTyping: "steal",
+                          });
                         else void run();
                       }}
                       type="button"
@@ -6836,8 +7094,8 @@ export function AgentRunWorkspace({
                       >
                         {pendingProposalReview
                           ? activeRunSource === "local-planner"
-                            ? "Review the exact proposal above. Approve or revise it there before this local planner turn can continue."
-                            : "Review the exact proposal above. Approve or revise it there before this Gemini turn can continue."
+                            ? "The exact proposal is waiting in the Decision region below. Approve or revise it there before this local planner turn can continue."
+                            : "The exact proposal is waiting in the Decision region below. Approve or revise it there before this Gemini turn can continue."
                           : activeRunSource === "local-planner"
                             ? "After the local review above, Agent Run presents each proposed mutation for explicit local approval. An approved reversible edit then pauses at Applied — Review Result."
                             : "After preview-transfer consent, Agent Run presents each proposed mutation for explicit local approval. An approved reversible edit then pauses at Applied — Review Result."}
@@ -6975,7 +7233,11 @@ export function AgentRunWorkspace({
                     data-testid="agent-run-expectation"
                   >
                     {pendingProposalReview.expectation.ok
-                      ? "Expects: " +
+                      ? // IMP35 (slate 3.4): "Agent predicts", never "Expects"
+                        // — the line is a planner-authored prediction rendered
+                        // inside the validated details, so the label must not
+                        // borrow the system's voice.
+                        "Agent predicts: " +
                         expectationSummaryLine(
                           pendingProposalReview.expectation.expectation,
                         )
@@ -7089,27 +7351,54 @@ export function AgentRunWorkspace({
                 this device: the closed provider request schema has no field for
                 it, and it is never folded into free-text steering. */}
             {!repairOffer && repairShortfall.length > 0 ? (
-              <ul
-                aria-label="Reverted attempt shortfall"
-                className="mt-2 space-y-1"
-                data-testid="agent-run-repair-shortfall"
-              >
-                {repairShortfall.map((entry) => (
-                  <li
-                    className="numeric rounded border border-border bg-panel px-2 py-1 text-[10px] leading-4 text-muted"
-                    data-metric={entry.metric}
-                    data-shortfall-bp={entry.shortfallBp}
-                    key={entry.metric}
+              <>
+                {/* J1 presentation split (matches AgentRepairOfferCard): the
+                    visible line speaks percent; the raw basis-point telemetry
+                    stays in the `data-*` attributes and behind the collapsed
+                    Measurement details disclosure, because bp is the audit
+                    dialect, not decision copy. */}
+                <ul
+                  aria-label="Reverted attempt shortfall"
+                  className="mt-2 space-y-1"
+                  data-testid="agent-run-repair-shortfall"
+                >
+                  {repairShortfall.map((entry) => (
+                    <li
+                      className="rounded border border-border bg-panel px-2 py-1 text-[10px] leading-4 text-muted"
+                      data-metric={entry.metric}
+                      data-observed-bp={entry.observedBp ?? undefined}
+                      data-shortfall-bp={entry.shortfallBp}
+                      key={entry.metric}
+                    >
+                      {humanizeAgentOutcomeMetric(entry.metric)} ·{" "}
+                      {agentShortfallSummary(entry.shortfallBp)}
+                    </li>
+                  ))}
+                </ul>
+                <details className="mt-1 rounded border border-border bg-panel px-2 py-1">
+                  <summary className="focus-ring cursor-pointer text-[10px] leading-4 text-secondary">
+                    Measurement details
+                  </summary>
+                  <ul
+                    aria-label="Raw basis-point measurements"
+                    className="mt-1 space-y-1"
                   >
-                    {humanizeAgentCode(entry.metric)} · {entry.comparator} ·{" "}
-                    {entry.observedBp ?? 0} bp against {entry.targetBp[0]}–
-                    {entry.targetBp[1]} bp ·{" "}
-                    {entry.shortfallBp >= 0
-                      ? `${entry.shortfallBp} bp short`
-                      : `${-entry.shortfallBp} bp over`}
-                  </li>
-                ))}
-              </ul>
+                    {repairShortfall.map((entry) => (
+                      <li
+                        className="numeric text-[10px] leading-4 text-muted"
+                        key={entry.metric}
+                      >
+                        {entry.metric} · {entry.comparator} ·{" "}
+                        {entry.observedBp ?? 0} bp against {entry.targetBp[0]}–
+                        {entry.targetBp[1]} bp ·{" "}
+                        {entry.shortfallBp >= 0
+                          ? `${entry.shortfallBp} bp short`
+                          : `${-entry.shortfallBp} bp over`}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              </>
             ) : null}
             {showLocalRegionReview ? (
               <section
@@ -7285,6 +7574,18 @@ export function AgentRunWorkspace({
             {terminalStage && hasRunReceipt && deferredResults.length === 0 ? <AgentRunDeferredSurface><SaveRunAsProcedure
               ledger={acceptedMutationLedger}
               mutationsUsed={mutations}
+              visible
+            /></AgentRunDeferredSurface> : null}
+            {/* ADR 0028 — the settled-run → Jobs bridge. Renders only on a
+                settled run; the card itself withholds the offer unless every
+                committed edit is recipe-expressible, and every project-batch
+                consent still happens inside the Automate Project workspace. */}
+            {terminalStage && hasRunReceipt && deferredResults.length === 0 ? <AgentRunDeferredSurface><ApplyRunToProject
+              busy={handoffBusy}
+              ledger={acceptedMutationLedger}
+              mutationsUsed={mutations}
+              onOpenAutomateProject={openAutomateProjectForMintedRecipe}
+              projects={libraryProjects}
               visible
             /></AgentRunDeferredSurface> : null}
           </AgentRunRegion>

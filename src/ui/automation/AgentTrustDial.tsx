@@ -607,6 +607,20 @@ export function AgentTrustDial({
                         checkpoint and witness, and grants no execution
                         authority. {ALLOWLIST_EXPIRY_NOTE}
                       </p>
+                      {/*
+                        The one fact the grant copy previously omitted (trust-calibration review,
+                        2026-08-12): deferral PROMOTES the expectation check from advisor to actor.
+                        Under review-every-change the verdict badge "never keeps or reverts an edit
+                        by itself"; while review is deferred, a deferred edit that misses its stated
+                        expectation is undone automatically. Defensible — no human is watching — but
+                        a person granting the deferral deserves to know the advisory badge stops
+                        being advisory while their back is turned. Radical honesty is this surface's
+                        stated philosophy; this sentence is that philosophy applied to itself.
+                      */}
+                      <p className="mt-1 text-[12px] leading-4 text-secondary">
+                        While review is deferred, an edit that misses its stated
+                        expectation is undone automatically.
+                      </p>
                       <div className="mt-2 flex gap-2">
                         <button
                           aria-label={`Confirm allow ${copy.label}`}

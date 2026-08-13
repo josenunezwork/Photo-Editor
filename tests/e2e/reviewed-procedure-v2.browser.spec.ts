@@ -196,7 +196,7 @@ test('V2 binds duplicate local layer roles explicitly and remains provider-free 
   await expect(confirm).toBeEnabled();
 
   const workspace = page.getByRole('region', { name: 'Agent Run' });
-  await workspace.getByRole('tab', { name: 'Gemini Run' }).click();
+  await workspace.getByRole('tab', { name: 'Interactive Run' }).click();
   await workspace.getByRole('tab', { name: 'Reviewed Procedure' }).click();
   await expect(source).toHaveValue('candidate-1');
   await expect(reference).toHaveValue('candidate-4');

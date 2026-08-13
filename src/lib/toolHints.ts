@@ -136,6 +136,12 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext): stri
     return 'Click to add corner anchors, drag for smooth ones; Enter commits, Backspace removes the last, Esc cancels.';
   }
 
+  if (activeTool === 'directSelect') {
+    // Honest about the current state: the overlay shows the geometry and the selection, and the
+    // drag/nudge gestures land with the interaction layer. Do not promise them before they work.
+    return 'Select a shape or path layer to see its anchors and handles.';
+  }
+
   if (activeTool === 'picker') {
     return 'Click to sample the active color target; Alt-click samples the opposite target.';
   }

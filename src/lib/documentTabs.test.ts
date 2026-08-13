@@ -147,7 +147,12 @@ describe('document tabs', () => {
     expect(canAddDocumentTab(tabs)).toBe(false);
     expect(canAddDocumentTab(tabs.slice(1))).toBe(true);
     expect(nextDocumentTabIdAfterClose(tabs, 'tab-3')).toBe('tab-4');
-    expect(nextDocumentTabIdAfterClose(tabs, 'tab-7')).toBe('tab-6');
+    // Closing the LAST tab falls back to its left neighbour, so both ids must be derived from the
+    // cap — hardcoding them made this case silently wrong the moment MAX_DOCUMENT_TABS moved.
+    const last = MAX_DOCUMENT_TABS - 1;
+    expect(nextDocumentTabIdAfterClose(tabs, `tab-${last.toString()}`)).toBe(
+      `tab-${(last - 1).toString()}`,
+    );
   });
 
   describe('documentTabStripKeyboardAction', () => {

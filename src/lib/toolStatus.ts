@@ -901,6 +901,100 @@ export function paintToolStatusLabel(activeTool: ToolId): string | null {
   return PAINT_TOOL_STATUS_LABELS[activeTool] ?? null;
 }
 
+/**
+ * Status-bar field density for the Pro workspace.
+ *
+ * The Pro bar is a single 26 px row (`--statusbar-h`) asked to carry fifteen
+ * readouts. Every field used to pick its own breakpoint, field by field, and
+ * nothing checked the sum: at 1280 px the fixed-width readouts overran the
+ * bar, the document group overflowed its own box and painted over the field
+ * beside it (the shipped screenshot reads `Mem 52 MBayer:` — the `L` of
+ * `Layer:` is underneath the memory readout), and the Hint, the only field
+ * that is a sentence rather than a key/value pair, was cut mid-word.
+ *
+ * Visibility is therefore data, not a per-field guess:
+ *
+ * - `rank` is the demotion order. Rank 1 survives the narrowest bar; the
+ *   highest rank is the first field to go. Zoom, the document name and the
+ *   save state are deliberately absent — they are never gated.
+ * - `minWidth` is the viewport width the field appears at. It must never
+ *   decrease as rank rises: a more important field can never demand a wider
+ *   window than a less important one.
+ * - `className` holds the *literal* Tailwind classes. It has to be literal
+ *   text in this file, because Tailwind's scanner reads source: a class
+ *   assembled at runtime (`'min-[' + width + 'px]:flex'`) emits no CSS and the
+ *   field would simply never appear. `toolStatus.test.ts` re-parses the width
+ *   back out of the class and requires it to equal `minWidth`, so the two
+ *   cannot drift.
+ *
+ * The budget behind the widths: at each step the fields that cannot shrink
+ * (zoom, save state, tool, target, document size, dpi, memory, cursor,
+ * selection) plus the Hint's minimum slot and the document name's floor must
+ * still fit inside the bar, which leaves the shrinkable key/value fields
+ * (layer, stack composition, geometry) to truncate into their tooltips
+ * instead of overflowing. Cursor and geometry rank last on purpose: they are
+ * the two readouts the canvas, rulers and Inspector already answer, so they
+ * are the cheapest to defer to a wider window. Nothing is removed — every
+ * field still renders, with its full text and accessible name, once the bar
+ * is wide enough to state it honestly.
+ */
+export type StatusBarFieldId =
+  | 'color-pipeline'
+  | 'cursor'
+  | 'document-dpi'
+  | 'document-size'
+  | 'effect-comparison'
+  | 'geometry'
+  | 'hint'
+  | 'layer'
+  | 'memory'
+  | 'paint'
+  | 'picker'
+  | 'selection'
+  | 'structure'
+  | 'target'
+  | 'tool';
+
+export interface StatusBarFieldMeta {
+  /** Literal Tailwind visibility classes; never build these at runtime. */
+  className: string;
+  /** Viewport width in px at which the field becomes visible. */
+  minWidth: number;
+  /** Demotion order; rank 1 is the last field to be hidden. */
+  rank: number;
+}
+
+const STATUS_BAR_FIELD_META: Record<StatusBarFieldId, StatusBarFieldMeta> = {
+  'color-pipeline': { className: 'hidden shrink-0 min-[1280px]:inline', minWidth: 1280, rank: 6 },
+  cursor: { className: 'hidden shrink-0 min-[1920px]:inline', minWidth: 1920, rank: 15 },
+  'document-dpi': { className: 'hidden shrink-0 min-[1536px]:inline', minWidth: 1536, rank: 9 },
+  'document-size': { className: 'hidden shrink-0 min-[1536px]:inline', minWidth: 1536, rank: 8 },
+  'effect-comparison': { className: 'hidden shrink-0 min-[700px]:inline', minWidth: 700, rank: 2 },
+  geometry: { className: 'hidden min-[1920px]:flex', minWidth: 1920, rank: 14 },
+  hint: { className: 'hidden min-[1024px]:flex', minWidth: 1024, rank: 4 },
+  layer: { className: 'hidden min-[768px]:flex', minWidth: 768, rank: 3 },
+  memory: { className: 'hidden shrink-0 min-[1760px]:inline', minWidth: 1760, rank: 13 },
+  paint: { className: 'hidden min-[1536px]:flex', minWidth: 1536, rank: 11 },
+  picker: { className: 'hidden min-[1536px]:flex', minWidth: 1536, rank: 10 },
+  selection: { className: 'hidden min-[1536px]:flex', minWidth: 1536, rank: 7 },
+  structure: { className: 'hidden min-[1760px]:flex', minWidth: 1760, rank: 12 },
+  target: { className: 'hidden shrink-0 min-[1280px]:inline', minWidth: 1280, rank: 5 },
+  tool: { className: 'hidden shrink-0 min-[540px]:inline', minWidth: 540, rank: 1 },
+};
+
+export function statusBarFieldIds(): StatusBarFieldId[] {
+  return Object.keys(STATUS_BAR_FIELD_META) as StatusBarFieldId[];
+}
+
+export function statusBarFieldMeta(field: StatusBarFieldId): StatusBarFieldMeta {
+  return STATUS_BAR_FIELD_META[field];
+}
+
+/** Visibility classes for a gated status-bar field; compose sizing classes around it. */
+export function statusBarFieldClass(field: StatusBarFieldId): string {
+  return STATUS_BAR_FIELD_META[field].className;
+}
+
 export function paintToolFixedBehavior(activeTool: ToolId): PaintToolFixedBehavior | null {
   if (activeTool === 'pencil') {
     return {

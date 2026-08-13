@@ -1,0 +1,229 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import {
+  AGENT_RUN_PROFILE,
+  AGENT_RUN_PROTOCOL_VERSION,
+  fingerprintAgentResponseCorrelationV2,
+  parseAgentTurnRequestV1,
+  type AgentProposalV1,
+} from '../agent/agentRunProtocol';
+import {
+  AgentCompanionFailureError,
+  LOCAL_AGENT_PLAN_ARMED_HEADER,
+} from './agentCompanion';
+import {
+  getHostedAgentTransportStatus,
+  hostedAgentTransportAvailable,
+  requestHostedAgentTurn,
+  type HostedAgentTransportConfig,
+} from './hostedAgentTransport';
+import {
+  HOSTED_AGENT_TURN_FUNCTION_NAME,
+  MAX_HOSTED_AGENT_TURN_REQUEST_BYTES,
+} from './hostedAgentTurnLimits';
+import { GEMINI_AGENT_RUN_MODEL } from './providerDefaults';
+
+const CONFIG: HostedAgentTransportConfig = {
+  enabled: true,
+  supabaseAnonKey: 'sb_publishable_0123456789abcdefghijkl',
+  supabaseUrl: 'https://abcdefghijklmnopqrst.supabase.co',
+};
+const AUTH = { accessToken: 'session-jwt-token' };
+
+function turnRequest(): Record<string, unknown> {
+  return {
+    allowRemoteContent: true,
+    budget: { maxMutations: 4, maxTurns: 20, maxVisualObservations: 12 },
+    goal: 'Brighten the photo slightly',
+    journal: [],
+    observation: {
+      commandCatalogGeneration: 'b'.repeat(64),
+      localBinding: null,
+      observationDigest: 'a'.repeat(64),
+      summary: {
+        activeLayer: null,
+        document: null,
+        selection: null,
+        structure: { groupCount: 0, layerCount: 0, visibleLayerCount: 0 },
+      },
+    },
+    runId: 'run-hosted-1',
+    turn: 1,
+    version: AGENT_RUN_PROTOCOL_VERSION,
+  };
+}
+
+async function proposalEnvelope(request: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const proposal: AgentProposalV1 = { kind: 'finish', outcomeCode: 'completed' };
+  const { actionDigest } = await fingerprintAgentResponseCorrelationV2(proposal);
+  return {
+    actionDigest,
+    actionId: 'action-1',
+    basedOnObservationDigest: (request.observation as Record<string, unknown>).observationDigest,
+    model: GEMINI_AGENT_RUN_MODEL,
+    profile: AGENT_RUN_PROFILE,
+    proposal,
+    runId: request.runId,
+    turn: request.turn,
+    version: AGENT_RUN_PROTOCOL_VERSION,
+  };
+}
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    headers: { 'content-type': 'application/json' },
+    status,
+  });
+}
+
+describe('hostedAgentTransportAvailable', () => {
+  it('requires the hosted flag AND a signed-in session token', () => {
+    expect(hostedAgentTransportAvailable({ auth: AUTH, config: CONFIG })).toBe(true);
+    expect(hostedAgentTransportAvailable({ auth: AUTH, config: { ...CONFIG, enabled: false } })).toBe(false);
+    expect(hostedAgentTransportAvailable({ auth: null, config: CONFIG })).toBe(false);
+    expect(hostedAgentTransportAvailable({ auth: { accessToken: '' }, config: CONFIG })).toBe(false);
+    expect(hostedAgentTransportAvailable({ auth: AUTH, config: null })).toBe(false);
+    expect(hostedAgentTransportAvailable({ auth: AUTH, config: { ...CONFIG, supabaseUrl: 'https://example.com' } })).toBe(false);
+  });
+});
+
+describe('getHostedAgentTransportStatus', () => {
+  it('mirrors the companion status shape with the fixed hosted route', () => {
+    expect(getHostedAgentTransportStatus({ auth: AUTH, config: CONFIG })).toEqual({
+      model: GEMINI_AGENT_RUN_MODEL,
+      profile: AGENT_RUN_PROFILE,
+      ready: true,
+    });
+    expect(getHostedAgentTransportStatus({ auth: null, config: CONFIG })).toEqual({ ready: false });
+    expect(getHostedAgentTransportStatus({ auth: AUTH, config: { ...CONFIG, enabled: false } })).toEqual({ ready: false });
+  });
+});
+
+describe('requestHostedAgentTurn', () => {
+  it('accepts exactly the companion turn-request DTO and returns the validated envelope', async () => {
+    const request = turnRequest();
+    const envelope = await proposalEnvelope(request);
+    const fetcher = vi.fn(async () => jsonResponse({ proposal: envelope, requestId: 'req-1' }));
+    const result = await requestHostedAgentTurn(request, { auth: AUTH, config: CONFIG, fetcher: fetcher as unknown as typeof fetch });
+    expect(result.proposal).toEqual({ kind: 'finish', outcomeCode: 'completed' });
+    expect(result.model).toBe(GEMINI_AGENT_RUN_MODEL);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    const [url, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe(`${CONFIG.supabaseUrl}/functions/v1/${HOSTED_AGENT_TURN_FUNCTION_NAME}`);
+    expect(init.method).toBe('POST');
+    // The sent body is byte-compatible with the companion DTO: the shared
+    // strict parser accepts it unchanged.
+    expect(parseAgentTurnRequestV1(JSON.parse(init.body as string))).not.toBeNull();
+  });
+
+  it('sends the session JWT and anon key headers, never any provider key material', async () => {
+    const request = turnRequest();
+    const envelope = await proposalEnvelope(request);
+    const fetcher = vi.fn(async () => jsonResponse({ proposal: envelope }));
+    await requestHostedAgentTurn(request, { auth: AUTH, config: CONFIG, fetcher: fetcher as unknown as typeof fetch });
+    const [, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
+    const headers = init.headers as Record<string, string>;
+    expect(headers.Authorization).toBe(`Bearer ${AUTH.accessToken}`);
+    expect(headers.apikey).toBe(CONFIG.supabaseAnonKey);
+    expect(headers['Content-Type']).toBe('application/json');
+    expect(headers[LOCAL_AGENT_PLAN_ARMED_HEADER]).toBeUndefined();
+    // The only key-shaped value on the wire is the public Supabase anon key;
+    // no provider key name or secret-key shape can appear anywhere.
+    const everything = JSON.stringify(fetcher.mock.calls);
+    expect(everything).not.toMatch(/gemini|google_api_key/i);
+    expect(everything).not.toMatch(/sb_secret_|service_role/i);
+    expect(Object.keys(headers).sort()).toEqual(['Authorization', 'Content-Type', 'apikey']);
+  });
+
+  it('carries the ADR 0013 plan-arming header only when armed', async () => {
+    const request = turnRequest();
+    const envelope = await proposalEnvelope(request);
+    const fetcher = vi.fn(async () => jsonResponse({ proposal: envelope }));
+    await requestHostedAgentTurn(request, { auth: AUTH, config: CONFIG, fetcher: fetcher as unknown as typeof fetch, planArmed: true });
+    const [, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
+    expect((init.headers as Record<string, string>)[LOCAL_AGENT_PLAN_ARMED_HEADER]).toBe('1');
+  });
+
+  it('refuses an extra-field request client-side before any fetch', async () => {
+    const fetcher = vi.fn();
+    await expect(requestHostedAgentTurn(
+      { ...turnRequest(), extraField: 'nope' },
+      { auth: AUTH, config: CONFIG, fetcher: fetcher as unknown as typeof fetch },
+    )).rejects.toMatchObject({ code: 'invalid-request' });
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('refuses an oversized request client-side before any fetch', async () => {
+    const fetcher = vi.fn();
+    await expect(requestHostedAgentTurn(
+      turnRequest(),
+      { auth: AUTH, config: CONFIG, fetcher: fetcher as unknown as typeof fetch, maxRequestBytes: 64 },
+    )).rejects.toMatchObject({ code: 'invalid-request' });
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(MAX_HOSTED_AGENT_TURN_REQUEST_BYTES).toBe(2_621_440);
+  });
+
+  it('fails closed as companion-unavailable when the gate is off', async () => {
+    const fetcher = vi.fn();
+    await expect(requestHostedAgentTurn(
+      turnRequest(),
+      { auth: null, config: CONFIG, fetcher: fetcher as unknown as typeof fetch },
+    )).rejects.toMatchObject({ code: 'companion-unavailable' });
+    await expect(requestHostedAgentTurn(
+      turnRequest(),
+      { auth: AUTH, config: { ...CONFIG, enabled: false }, fetcher: fetcher as unknown as typeof fetch },
+    )).rejects.toMatchObject({ code: 'companion-unavailable' });
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('admits closed companion failure codes from the proxy verbatim', async () => {
+    const fetcher = vi.fn(async () => jsonResponse({ code: 'rate-limited', ready: true }, 429));
+    await expect(requestHostedAgentTurn(
+      turnRequest(),
+      { auth: AUTH, config: CONFIG, fetcher: fetcher as unknown as typeof fetch },
+    )).rejects.toMatchObject({ code: 'rate-limited' });
+  });
+
+  it('maps hosted control-plane error bodies onto the closed taxonomy', async () => {
+    const quota = vi.fn(async () => jsonResponse({ error: { code: 'agent_turn_quota_exceeded', message: 'x' } }, 429));
+    await expect(requestHostedAgentTurn(turnRequest(), { auth: AUTH, config: CONFIG, fetcher: quota as unknown as typeof fetch }))
+      .rejects.toMatchObject({ code: 'rate-limited' });
+    const auth = vi.fn(async () => jsonResponse({ error: { code: 'invalid_authentication', message: 'x' } }, 401));
+    await expect(requestHostedAgentTurn(turnRequest(), { auth: AUTH, config: CONFIG, fetcher: auth as unknown as typeof fetch }))
+      .rejects.toMatchObject({ code: 'companion-unavailable' });
+    const tooLarge = vi.fn(async () => jsonResponse({ error: { code: 'body_too_large', message: 'x' } }, 413));
+    await expect(requestHostedAgentTurn(turnRequest(), { auth: AUTH, config: CONFIG, fetcher: tooLarge as unknown as typeof fetch }))
+      .rejects.toMatchObject({ code: 'invalid-request' });
+  });
+
+  it('rejects a stale response whose binding does not match this turn', async () => {
+    const request = turnRequest();
+    const envelope = await proposalEnvelope(request);
+    const fetcher = vi.fn(async () => jsonResponse({ proposal: { ...envelope, runId: 'run-other' } }));
+    await expect(requestHostedAgentTurn(request, { auth: AUTH, config: CONFIG, fetcher: fetcher as unknown as typeof fetch }))
+      .rejects.toMatchObject({ code: 'stale-response' });
+  });
+
+  it('rejects a response from any model other than the fixed hosted route', async () => {
+    const request = turnRequest();
+    const envelope = await proposalEnvelope(request);
+    const fetcher = vi.fn(async () => jsonResponse({ proposal: { ...envelope, model: 'some-other-model' } }));
+    await expect(requestHostedAgentTurn(request, { auth: AUTH, config: CONFIG, fetcher: fetcher as unknown as typeof fetch }))
+      .rejects.toMatchObject({ code: 'invalid-response' });
+  });
+
+  it('rejects a substituted proposal via the digest re-verification', async () => {
+    const request = turnRequest();
+    const envelope = await proposalEnvelope(request);
+    const substituted = { ...envelope, proposal: { kind: 'finish', outcomeCode: 'no-safe-action' } };
+    const fetcher = vi.fn(async () => jsonResponse({ proposal: substituted }));
+    await expect(requestHostedAgentTurn(request, { auth: AUTH, config: CONFIG, fetcher: fetcher as unknown as typeof fetch }))
+      .rejects.toMatchObject({ code: 'invalid-response' });
+  });
+
+  it('classifies a transport failure as companion-unavailable', async () => {
+    const fetcher = vi.fn(async () => { throw new TypeError('network down'); });
+    await expect(requestHostedAgentTurn(turnRequest(), { auth: AUTH, config: CONFIG, fetcher: fetcher as unknown as typeof fetch }))
+      .rejects.toSatisfy((error: unknown) => error instanceof AgentCompanionFailureError && error.code === 'companion-unavailable');
+  });
+});

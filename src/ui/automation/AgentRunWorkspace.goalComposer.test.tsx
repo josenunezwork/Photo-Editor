@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useEffect, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -16,6 +16,10 @@ import {
   type CanvasActions,
 } from "@/ui/canvas/CanvasActionsContext";
 import { TooltipProvider } from "@/ui/primitives/Tooltip";
+import {
+  publishAgentWorkspaceGoalDraft,
+  useAgentWorkspaceGoalDraftStore,
+} from '@/lib/agentWorkspaceGoalDraft';
 
 /**
  * IMP15 lane G workspace wiring.
@@ -60,7 +64,10 @@ vi.mock("@/lib/automation/core/index", async (importOriginal) => ({
     ),
 }));
 
-import { AgentRunWorkspace } from "./AgentRunWorkspace";
+import {
+  AgentRunWorkspace,
+  resetAgentRunPrepareTeachingSessionState,
+} from "./AgentRunWorkspace";
 
 const PNG_DATA_URL =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL5HgAAAABJRU5ErkJggg==";
@@ -153,6 +160,8 @@ describe("Agent Run workspace — goal composer seam", () => {
     companion.getStatus.mockResolvedValue({ ready: true });
     useEditorStore.getState().setDocument(null);
     window.gimpshopAutomation = { getStatus: currentStatus } as never;
+    // IMP35: the teaching line under Prepare is session-only module state.
+    resetAgentRunPrepareTeachingSessionState();
   });
 
   it("keeps the goal textarea the workspace and AppShell address by id", () => {
@@ -227,6 +236,108 @@ describe("Agent Run workspace — goal composer seam", () => {
     expect(companion.requestTurn).not.toHaveBeenCalled();
   });
 
+  // IMP35 (ux lens #2): Cmd/Ctrl+Enter performs the current primary action.
+  it("prepares the exact preview on Cmd+Enter before a preview exists", async () => {
+    const user = userEvent.setup();
+    installDocument();
+    renderWorkspace();
+
+    await user.type(goalBox(), "Set the active layer opacity to 50%.");
+    const prepare = screen.getByRole("button", {
+      name: "Prepare Exact Preview",
+    }) as HTMLButtonElement;
+    await waitFor(() => expect(prepare.disabled).toBe(false));
+    fireEvent.keyDown(goalBox(), { key: "Enter", metaKey: true });
+    // Preparing is local, free, and consentless: the preview arrives for
+    // review, no consent exists yet, and nothing was dispatched.
+    expect(
+      await screen.findByTestId("agent-run-interactive-s-consent"),
+    ).toBeTruthy();
+    expect(companion.requestTurn).not.toHaveBeenCalled();
+  });
+
+  it("submits the run on Cmd+Enter once the preview and consent are current", async () => {
+    const user = userEvent.setup();
+    installDocument();
+    renderWorkspace();
+
+    await user.type(goalBox(), "Set the active layer opacity to 50%.");
+    const prepare = screen.getByRole("button", {
+      name: "Prepare Exact Preview",
+    }) as HTMLButtonElement;
+    await waitFor(() => expect(prepare.disabled).toBe(false));
+    await user.click(prepare);
+    await user.click(
+      await screen.findByTestId("agent-run-interactive-s-consent"),
+    );
+    await screen.findByRole("button", { name: /Ask Gemini For A Proposal/i });
+    fireEvent.keyDown(goalBox(), { key: "Enter", metaKey: true });
+    // The same action the Watch primary button performs, as before IMP35.
+    await waitFor(() => expect(companion.requestTurn).toHaveBeenCalledTimes(1));
+  });
+
+  it("keeps the chord dead while the primary action is genuinely disabled", async () => {
+    // No document open: Prepare is disabled with a stated reason, and the
+    // chord matches it — dead air with the reason on screen is correct.
+    const user = userEvent.setup();
+    renderWorkspace();
+
+    await user.type(goalBox(), "Set the active layer opacity to 50%.");
+    expect(
+      await screen.findByText(
+        "Open or create a document before preparing an Agent Run preview.",
+      ),
+    ).toBeTruthy();
+    fireEvent.keyDown(goalBox(), { key: "Enter", metaKey: true });
+    await act(() => Promise.resolve());
+    expect(screen.queryByTestId("agent-run-interactive-s-consent")).toBeNull();
+    expect(companion.requestTurn).not.toHaveBeenCalled();
+  });
+
+  // IMP35 (ux lens #7): one quiet teaching line under the primary action,
+  // session-only, gone from the first preparation onward.
+  it("shows the teaching line under Prepare only until the session's first preview", async () => {
+    const user = userEvent.setup();
+    installDocument();
+    const first = renderWorkspace();
+
+    const note = screen.getByTestId("agent-run-prepare-teaching");
+    expect(note.textContent).toContain(
+      "exact snapshot of your document that you see first",
+    );
+    expect(note.textContent).toContain(
+      "Nothing runs until you approve each step.",
+    );
+    // Placement: under the primary action, so it can never push the action
+    // off the 390 × 720 first screen the canary protects.
+    const action = document.querySelector("[data-agent-run-primary-action]");
+    expect(action).toBeTruthy();
+    expect(
+      Boolean(
+        action &&
+          action.compareDocumentPosition(note) &
+            Node.DOCUMENT_POSITION_FOLLOWING,
+      ),
+    ).toBe(true);
+
+    await user.type(goalBox(), "Set the active layer opacity to 50%.");
+    const prepare = screen.getByRole("button", {
+      name: "Prepare Exact Preview",
+    }) as HTMLButtonElement;
+    await waitFor(() => expect(prepare.disabled).toBe(false));
+    await user.click(prepare);
+    await waitFor(() =>
+      expect(screen.queryByTestId("agent-run-prepare-teaching")).toBeNull(),
+    );
+
+    // Session-only: a fresh mount in the same tab session stays quiet, and
+    // nothing was persisted anywhere to make it so.
+    first.unmount();
+    installDocument();
+    renderWorkspace();
+    expect(screen.queryByTestId("agent-run-prepare-teaching")).toBeNull();
+  });
+
   it("renders the local preflight verdict beside the goal without granting anything", async () => {
     const user = userEvent.setup();
     installDocument();
@@ -245,6 +356,20 @@ describe("Agent Run workspace — goal composer seam", () => {
     ).toBe(false);
     expect(screen.queryByTestId("agent-run-interactive-s-consent")).toBeNull();
     expect(companion.requestTurn).not.toHaveBeenCalled();
+  });
+
+
+  it('consumes a palette-published goal draft into the composer, one-shot (IMP39 wire)', async () => {
+    // The command palette publishes into the mailbox and opens the workspace; the workspace's
+    // consumption effect routes the draft through the ordinary updateGoal path. One-shot: the
+    // store must be empty afterwards so a remount can never re-apply a stale draft. Draft only —
+    // nothing here runs, prepares, or consents, which the composer's untouched pipeline state
+    // already guarantees (the primary action still reads Prepare).
+    publishAgentWorkspaceGoalDraft('Give this a warm vintage look.');
+    renderWorkspace();
+    const goalInput = await screen.findByRole('textbox', { name: 'Agent Run goal' });
+    await waitFor(() => expect((goalInput as HTMLTextAreaElement).value).toBe('Give this a warm vintage look.'));
+    expect(useAgentWorkspaceGoalDraftStore.getState().pending).toBeNull();
   });
 
 });

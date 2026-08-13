@@ -166,7 +166,7 @@ With the hub closed and a document open, the window is laid out top to bottom:
 - **Tool options bar** — the options for the current tool.
 - **Toolbar** (left column) — the tools. In Essentials it ends with **More tools**.
 - **Document tab strip** — the Home button (**Back to the Project Hub**), one tab per open
-  document, and a new-tab button. Up to **8** documents stay open at once, each with its own GPU
+  document, and a new-tab button. Up to **24** documents stay open at once, each with its own GPU
   resources, history, viewport, active layer, and dirty state.
 - **Canvas** — the document. Rulers, guides, the pixel grid, annotations, and the contextual action
   bar draw over it.
@@ -176,7 +176,14 @@ With the hub closed and a document open, the window is laid out top to bottom:
   the top-right corner of the canvas area.
 - **Status bar** — zoom, document name and dirty marker, save state, active tool, and the Hint line
   in Essentials; Pro adds the color pipeline, document size and DPI, stack composition, retained
-  memory, layer and target readouts, cursor coordinates, and selection stats.
+  memory, layer and target readouts, cursor coordinates, and selection stats. It is a single row, so
+  the Pro fields arrive in priority order as the window widens rather than competing for the same
+  strip: zoom, document name and save state always; the tool at 540 px; the layer readout at 768 px;
+  the **Hint** at 1024 px, where it holds a 380 px slot of its own so a whole sentence fits; target
+  and color pipeline at 1280 px; selection, document size and DPI at 1536 px; stack composition and
+  `Mem` at 1760 px; and the geometry and cursor readouts — the two the canvas, rulers, and Inspector
+  already answer — at 1920 px. Nothing is dropped for good, and any readout the bar has to shorten
+  still carries its full text in its tooltip and its accessible name.
 
 Two accessibility affordances worth knowing: a **Skip to canvas** link is the first focus stop on
 the page, and the panel-dock and Agent-workspace resize handles are real keyboard controls.
@@ -315,7 +322,7 @@ the automation restored safely. Editing remains blocked to protect this session.
 GIMPshop Web**. There is no automatic recovery or retry, and reloading may discard unsaved
 browser-session work without recovering the automation.
 
-**You try to open a ninth document.** Opening is refused with "Up to 8 documents can stay open at
+**You try to open a 25th document.** Opening is refused with "Up to 24 documents can stay open at
 once. Save and close a tab before opening another." Separate per-tab and whole-session retained-byte
 limits produce their own explanations naming the measured size and the limit.
 

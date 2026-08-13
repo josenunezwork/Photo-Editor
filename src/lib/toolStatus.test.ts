@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
 import { describe, expect, it } from 'vitest';
 
 import type { ToolOptionsState } from '@/model/EditorValueTypes';
@@ -34,6 +37,9 @@ import {
   pickerTargetToggleItems,
   selectionModeToggleItems,
   selectionToolGuideText,
+  statusBarFieldClass,
+  statusBarFieldIds,
+  statusBarFieldMeta,
   textAlignToggleItems,
   textStyleToggleMeta,
   textToolGuideText,
@@ -1265,5 +1271,102 @@ describe('vectorToolGuideText', () => {
     expect(vectorToolGuideText('pen', vectorOptions)).toBe(penToolGuideText(vectorOptions));
     expect(vectorToolGuideText('brush', vectorOptions)).toBeNull();
     expect(vectorToolGuideText('text', vectorOptions)).toBeNull();
+  });
+});
+
+/**
+ * The Pro status bar's density contract.
+ *
+ * These are source-level checks on purpose. jsdom has no layout, so no
+ * rendering test in this suite can catch a bar that overflows itself — the
+ * shipped screenshot did, printing `Mem 52 MBayer:` where the memory readout
+ * had overrun the `Layer:` label, and a Hint cut mid-word. What *is*
+ * mechanically checkable is the thing that produced it: fields that each chose
+ * a breakpoint on their own, with nothing reconciling the order.
+ */
+const STATUS_BAR_SOURCE = readFileSync(
+  fileURLToPath(new URL('../ui/layout/StatusBar.tsx', import.meta.url)),
+  'utf8',
+);
+
+const CROWDED_THE_HINT = [
+  'color-pipeline',
+  'cursor',
+  'document-dpi',
+  'document-size',
+  'geometry',
+  'memory',
+  'paint',
+  'picker',
+  'selection',
+  'structure',
+  'target',
+] as const;
+
+describe('status-bar field density', () => {
+  const ids = statusBarFieldIds();
+
+  it('ranks every gated field exactly once, with no gaps', () => {
+    const ranks = ids.map((id) => statusBarFieldMeta(id).rank).sort((a, b) => a - b);
+
+    expect(ranks).toEqual(ids.map((_unused, index) => index + 1));
+  });
+
+  it('spells each breakpoint as a literal class that matches its declared width', () => {
+    for (const id of ids) {
+      const meta = statusBarFieldMeta(id);
+
+      // Literal, because Tailwind scans source text: a variant assembled at
+      // runtime emits no CSS at all and the field would never appear.
+      expect(meta.className).toMatch(/^hidden (?:shrink-0 )?min-\[\d+px\]:(?:inline|flex)$/);
+      expect(Number(/min-\[(\d+)px\]:/.exec(meta.className)?.[1])).toBe(meta.minWidth);
+      expect(statusBarFieldClass(id)).toBe(meta.className);
+    }
+  });
+
+  it('never asks a more important field for a wider window', () => {
+    const widths = [...ids]
+      .sort((a, b) => statusBarFieldMeta(a).rank - statusBarFieldMeta(b).rank)
+      .map((id) => statusBarFieldMeta(id).minWidth);
+
+    expect(widths).toEqual([...widths].sort((a, b) => a - b));
+  });
+
+  it('shows the Hint before every field that used to crowd it', () => {
+    const hint = statusBarFieldMeta('hint');
+
+    for (const id of CROWDED_THE_HINT) {
+      expect(statusBarFieldMeta(id).minWidth).toBeGreaterThan(hint.minWidth);
+      expect(statusBarFieldMeta(id).rank).toBeGreaterThan(hint.rank);
+    }
+  });
+
+  it('keeps the tool and layer readouts ahead of the Hint', () => {
+    const hint = statusBarFieldMeta('hint');
+
+    expect(statusBarFieldMeta('tool').minWidth).toBeLessThan(hint.minWidth);
+    expect(statusBarFieldMeta('layer').minWidth).toBeLessThan(hint.minWidth);
+  });
+
+  it('demotes the cursor and geometry readouts furthest', () => {
+    const lastTwo = [...ids]
+      .sort((a, b) => statusBarFieldMeta(b).rank - statusBarFieldMeta(a).rank)
+      .slice(0, 2)
+      .sort();
+    const widest = Math.max(...ids.map((id) => statusBarFieldMeta(id).minWidth));
+
+    expect(lastTwo).toEqual(['cursor', 'geometry']);
+    expect(statusBarFieldMeta('cursor').minWidth).toBe(widest);
+    expect(statusBarFieldMeta('geometry').minWidth).toBe(widest);
+  });
+
+  it('is the only thing gating a Pro status-bar field', () => {
+    for (const id of ids) {
+      expect(STATUS_BAR_SOURCE).toContain("statusBarFieldClass('" + id + "')");
+    }
+
+    // Named-breakpoint visibility variants are what drifted apart field by
+    // field; the table replaces them, so none may come back.
+    expect(STATUS_BAR_SOURCE).not.toMatch(/hidden[^"'`]*\b(?:sm|md|lg|xl|2xl):(?:inline|flex)\b/);
   });
 });

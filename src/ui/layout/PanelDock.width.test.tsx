@@ -58,5 +58,67 @@ describe('Pro panel dock responsive controls', () => {
     expect(Number(separator.getAttribute('aria-valuenow'))).toBeGreaterThan(before);
     fireEvent.keyDown(separator, { key: 'Home' });
     expect(separator.getAttribute('aria-valuenow')).toBe(PRO_PANEL_DOCK_MIN_SPLIT_PERCENT.toString());
+    cleanup();
+  });
+});
+
+describe('Pro panel dock stack floor', () => {
+  // jsdom has no layout, so the measured behaviour these assertions stand in for
+  // was taken in a real browser against the shipped dock's exact nesting
+  // (grid → flex group → Radix scroll viewport → Panel → LayersPanel flex
+  // column). The Layers list is never *compressed* — it renders all seven rows —
+  // it is *clipped* by the stack group's scroll viewport, which the 46/54 split
+  // sizes at 291px on a 1280x720 window. With the floor the same group measures
+  // 398px; at a 780px-tall dock it measures the full 542px and six rows clear
+  // the viewport. Below a ~440px dock the clamp collapses the floor entirely and
+  // the split behaves exactly as it did before.
+  const stackTrack = () => {
+    const dock = document.querySelector('[data-pro-panel-dock="split"]');
+    return dock?.getAttribute('style') ?? '';
+  };
+
+  it('floors the stack group at six layer rows, clamped so the Inspector keeps a usable height', () => {
+    useEditorStore.setState({
+      experienceMode: 'pro',
+      collapsedPanels: { ...useEditorStore.getState().collapsedPanels, layers: false },
+    });
+    render(<TooltipProvider><PanelDock /></TooltipProvider>);
+
+    const track = stackTrack();
+    // 254px of chrome sits above the list before a row is drawn; 6 x 48px rows
+    // is the floor the accordion may not compress past.
+    expect(track).toContain('minmax(max(0px, min(542px, 100% - 240px))');
+    // The floor only raises the minimum — the fr split, and therefore the
+    // separator's drag/keyboard range, is untouched.
+    expect(track).toMatch(/fr\) 5px minmax\(0, \d+fr\)/);
+    cleanup();
+  });
+
+  it('claims no floor for a Layers section the person collapsed', () => {
+    useEditorStore.setState({
+      experienceMode: 'pro',
+      collapsedPanels: { ...useEditorStore.getState().collapsedPanels, layers: true },
+    });
+    render(<TooltipProvider><PanelDock /></TooltipProvider>);
+
+    expect(stackTrack()).toContain('minmax(0px,');
+    expect(stackTrack()).not.toContain('542px');
+    cleanup();
+  });
+});
+
+describe('Pro dock group headers', () => {
+  it('carries each group blurb in full rather than truncating it in the header row', () => {
+    useEditorStore.setState({ experienceMode: 'pro' });
+    render(<TooltipProvider><PanelDock /></TooltipProvider>);
+
+    const header = document.querySelector('[data-pro-dock-group-header="inspector"]');
+    expect(header).not.toBeNull();
+    // The whole sentence is present for assistive tech and for the tooltip; no
+    // element in the header row clips it.
+    expect(header?.textContent).toContain('Selected-layer controls first; specialist panels stay nearby');
+    expect(header?.querySelector('.truncate')?.textContent).toBe('Inspector & precision');
+    expect(header?.innerHTML).not.toMatch(/truncate[^"]*">Selected-layer/);
+    cleanup();
   });
 });

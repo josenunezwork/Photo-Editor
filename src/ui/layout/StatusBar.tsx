@@ -18,7 +18,7 @@ import {
   type StatusBarMeta,
 } from '@/lib/statusBar';
 import { toolHintStatusMeta } from '@/lib/toolHints';
-import { paintToolStatusLabel, paintToolStatusText } from '@/lib/toolStatus';
+import { paintToolStatusLabel, paintToolStatusText, statusBarFieldClass } from '@/lib/toolStatus';
 import { Tooltip } from '@/ui/primitives';
 import { AutosaveProtectionIndicator } from '@/ui/layout/AutosaveProtectionIndicator';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -138,25 +138,25 @@ export function StatusBar() {
             <StatusValue className="hidden shrink-0 text-accent-hover min-[820px]:inline" meta={effectComparisonMeta} />
           ) : null}
         </div>
-        <div className="flex min-w-0 flex-1 items-center gap-2">
-          <span className="min-w-0 flex-1 truncate text-secondary">
-            {document.name + (dirty ? '*' : '')}
-          </span>
-          <span className="shrink-0">
-            <StatusValue className="text-muted" meta={saveStatusMeta} />
-          </span>
-          <AutosaveProtectionIndicator />
-        </div>
+        {/* Flat row, not a nested flex-1 box: a nested box with shrink-0 children
+            overflows its own width and paints over the field beside it. */}
+        <span className="min-w-0 min-[540px]:min-w-[120px] flex-1 truncate text-secondary">
+          {document.name + (dirty ? '*' : '')}
+        </span>
+        <span className="shrink-0">
+          <StatusValue className="text-muted" meta={saveStatusMeta} />
+        </span>
+        <AutosaveProtectionIndicator />
         <span className="hidden shrink-0 min-[540px]:inline">
           Tool: <StatusValue className="text-secondary" meta={toolMeta} />
         </span>
-        <div className="hidden min-w-0 max-w-[360px] flex-1 items-center gap-2 border-l border-border pl-2 min-[760px]:flex">
+        <div className="hidden min-w-0 max-w-[640px] flex-[3_1_0%] items-center gap-2 border-l border-border pl-2 min-[760px]:flex">
           <span className="shrink-0 text-[10px] font-medium uppercase tracking-normal text-accent-hover">Hint</span>
           <StatusValue className="truncate text-secondary" meta={hintMeta} />
         </div>
         {hasSelection ? (
-          <span className="hidden max-w-[180px] min-w-0 items-center gap-1 min-[1120px]:flex">
-            <span>Selection:</span>
+          <span className="hidden max-w-[180px] min-w-0 shrink items-center gap-1 min-[1120px]:flex">
+            <span className="shrink-0">Selection:</span>
             <StatusValue meta={selectionMeta} />
           </span>
         ) : null}
@@ -173,53 +173,65 @@ export function StatusBar() {
     >
       <div className="flex shrink-0 items-center gap-2 border-r border-border pr-2">
         <StatusValue className="text-secondary" meta={zoomMeta} />
-        <span className="hidden lg:inline"><StatusValue className="text-muted" meta={colorPipelineMeta} /></span>
+        <span className={statusBarFieldClass('color-pipeline')}><StatusValue className="text-muted" meta={colorPipelineMeta} /></span>
         {effectComparisonMeta ? (
-          <StatusValue className="hidden shrink-0 text-accent-hover min-[700px]:inline" meta={effectComparisonMeta} />
+          <span className={statusBarFieldClass('effect-comparison')}>
+            <StatusValue className="text-accent-hover" meta={effectComparisonMeta} />
+          </span>
         ) : null}
       </div>
-      <div className="flex min-w-0 flex-1 items-center gap-2">
-        <span className="min-w-0 flex-1 truncate text-secondary">{document.name + (dirty ? '*' : '')}</span>
-        <span className="shrink-0">State: <StatusValue className="text-secondary" meta={saveStatusMeta} /></span>
-        <AutosaveProtectionIndicator />
-        <span className="hidden shrink-0 xl:inline">{document.width.toString() + ' x ' + document.height.toString() + ' px'}</span>
-        <span className="hidden shrink-0 xl:inline">{document.dpi.toString() + ' dpi'}</span>
-        <span className="hidden max-w-[280px] shrink truncate 2xl:inline"><StatusValue meta={documentStructureMeta} /></span>
-        <span className="hidden shrink-0 2xl:inline">Mem <StatusValue className="text-secondary" meta={memoryMeta} /></span>
-      </div>
-      <div className="hidden min-w-0 max-w-[220px] shrink items-center gap-1 md:flex">
-        <span>Layer:</span>
+      {/* Every readout below is a direct child of the bar. The document group
+          used to be a nested `flex-1` box holding shrink-0 children: once their
+          widths passed its share the box overflowed and painted over the field
+          after it, which is how the shipped bar rendered `Mem 52 MBayer:`. A flat
+          row cannot do that — the bar's own `overflow-hidden` is the only clip,
+          and the fields that can truncate are the ones that give way. */}
+      <span className="min-w-0 flex-1 truncate text-secondary min-[768px]:min-w-[120px]">{document.name + (dirty ? '*' : '')}</span>
+      <span className="shrink-0">State: <StatusValue className="text-secondary" meta={saveStatusMeta} /></span>
+      <AutosaveProtectionIndicator />
+      <span className={statusBarFieldClass('document-size')}>{document.width.toString() + ' x ' + document.height.toString() + ' px'}</span>
+      <span className={statusBarFieldClass('document-dpi')}>{document.dpi.toString() + ' dpi'}</span>
+      <span className={statusBarFieldClass('structure') + ' min-w-0 max-w-[280px] shrink items-center'}><StatusValue meta={documentStructureMeta} /></span>
+      <span className={statusBarFieldClass('memory')}>Mem <StatusValue className="text-secondary" meta={memoryMeta} /></span>
+      <span className={statusBarFieldClass('layer') + ' min-w-0 max-w-[220px] shrink items-center gap-1'}>
+        <span className="shrink-0">Layer:</span>
         <StatusValue meta={layerMeta} />
-      </div>
+      </span>
       {activeLayer ? (
-        <span className="hidden shrink-0 xl:inline">Target: <StatusValue className="text-secondary" meta={targetMeta} /></span>
+        <span className={statusBarFieldClass('target')}>Target: <StatusValue className="text-secondary" meta={targetMeta} /></span>
       ) : null}
       {layerGeometryMeta ? (
-        <span className="hidden max-w-[250px] min-w-0 shrink items-center gap-1 2xl:flex">
-          <span>Geom:</span>
+        <span className={statusBarFieldClass('geometry') + ' min-w-0 max-w-[250px] shrink items-center gap-1'}>
+          <span className="shrink-0">Geom:</span>
           <StatusValue meta={layerGeometryMeta} />
         </span>
       ) : null}
       {activeTool === 'picker' ? (
-        <span className="hidden max-w-[320px] min-w-0 shrink items-center gap-1 2xl:flex">
-          <span>{lastPickedColor ? 'Last pick:' : 'Pick:'}</span>
+        <span className={statusBarFieldClass('picker') + ' min-w-0 max-w-[320px] shrink items-center gap-1'}>
+          <span className="shrink-0">{lastPickedColor ? 'Last pick:' : 'Pick:'}</span>
           <PickerStatusValue meta={pickerMeta} />
         </span>
       ) : null}
       {paintStatusText ? (
-        <span className="hidden max-w-[360px] min-w-0 shrink items-center gap-1 2xl:flex">
-          <span>{paintStatusLabel ?? 'Brush'}:</span>
+        <span className={statusBarFieldClass('paint') + ' min-w-0 max-w-[360px] shrink items-center gap-1'}>
+          <span className="shrink-0">{paintStatusLabel ?? 'Brush'}:</span>
           <span className="truncate text-secondary">{paintStatusText}</span>
         </span>
       ) : null}
-      <span className="hidden shrink-0 min-[540px]:inline">Tool: <StatusValue className="text-secondary" meta={toolMeta} /></span>
-      <span className="hidden max-w-[360px] min-w-[140px] flex-1 items-center gap-1 lg:flex">
-        <span>Hint:</span>
+      <span className={statusBarFieldClass('tool')}>Tool: <StatusValue className="text-secondary" meta={toolMeta} /></span>
+      {/* The Hint is the one field that is a sentence rather than a key/value
+          pair, so it is the one field with a floor instead of a ceiling: three
+          shares of the free space and a 380 px minimum — enough for a typical
+          tool hint whole — that the truncatable key/value fields yield to. Its
+          breakpoint (1024 px) arrives before every field that used to crowd
+          it; the 640 px cap hands the surplus back once the sentence fits. */}
+      <span className={statusBarFieldClass('hint') + ' min-w-[380px] max-w-[640px] flex-[3_1_0%] items-center gap-1'}>
+        <span className="shrink-0">Hint:</span>
         <StatusValue meta={hintMeta} />
       </span>
-      <span className="hidden shrink-0 2xl:inline">{cursor ? 'x ' + cursor.x.toString() + ', y ' + cursor.y.toString() : 'x -, y -'}</span>
-      <span className="hidden max-w-[220px] min-w-0 shrink items-center gap-1 xl:flex">
-        <span>Selection:</span>
+      <span className={statusBarFieldClass('cursor')}>{cursor ? 'x ' + cursor.x.toString() + ', y ' + cursor.y.toString() : 'x -, y -'}</span>
+      <span className={statusBarFieldClass('selection') + ' min-w-0 max-w-[220px] shrink items-center gap-1'}>
+        <span className="shrink-0">Selection:</span>
         <StatusValue meta={selectionMeta} />
       </span>
     </footer>

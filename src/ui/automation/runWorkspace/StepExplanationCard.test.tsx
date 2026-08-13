@@ -198,8 +198,16 @@ describe("the facts the card shows", () => {
     renderCard({ expectation });
     fireEvent.click(screen.getByLabelText("Why this step?"));
     const text = disclosure().textContent ?? "";
-    expect(text).toContain("luminance p50 increases 100–500 bp");
+    // J1 deliberate presentation change: expectation lines speak percent in
+    // the photographer's vocabulary (100 bp = 1%); receipts stay bp.
+    // IMP35 (slate 3.4) deliberate change: the line is spoken in the agent's
+    // voice ("Agent predicts …"), and the three-voice nuance is stated once —
+    // the prediction is the agent's, the measurement is this device's.
+    expect(text).toContain("Agent predicts median brightness +1% to +5%");
     expect(text).toContain("Scored locally after the step");
+    expect(text).toContain(
+      "The prediction is the agent’s; the measurement against it is made on this device.",
+    );
   });
 
   it("renders the unexplained state honestly rather than a vague card", () => {

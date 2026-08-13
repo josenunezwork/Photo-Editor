@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AgentRunHistoryEntryV1 } from "@/lib/automation/agent/agentRunHistoryStore";
 import type { AgentRunContinuationSeedV1 } from "@/lib/automation/agent/agentRunContinuation";
@@ -13,6 +13,7 @@ import {
   GOAL_VERDICT_ID,
   GoalComposer,
   GoalComposerHelpers,
+  resetGoalComposerStartersSessionState,
   type GoalComposerHistoryStore,
 } from "./GoalComposer";
 import { AGENT_GOAL_PREFLIGHT_GOAL_CHAR_CAP } from "@/lib/automation/agent/agentGoalPreflight";
@@ -527,5 +528,84 @@ describe("Goal composer — submit shortcut", () => {
     render(<Harness initialValue="Improve tone and color." onSubmit={onSubmit} />);
     fireEvent.keyDown(goalInput(), { key: "Enter" });
     expect(onSubmit).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * IMP35 (ux lens #6): on a *true first run* — run history lists zero entries
+ * and the goal is blank — the starters disclosure opens by itself, once per
+ * session, and the auto-open is never persisted as a preference.
+ */
+describe("Goal composer helpers — starters open on a true first run", () => {
+  beforeEach(resetGoalComposerStartersSessionState);
+
+  function ControlledHelpers({
+    goalIsBlank = true,
+    store,
+  }: {
+    readonly goalIsBlank?: boolean;
+    readonly store: GoalComposerHistoryStore;
+  }) {
+    // The workspace's own shape: it owns the boolean, the helpers request it.
+    const [open, setOpen] = useState(false);
+    return (
+      <GoalComposerHelpers
+        goalIsBlank={goalIsBlank}
+        historyStore={store}
+        now={() => NOW}
+        onChange={() => undefined}
+        onOpenChange={setOpen}
+        open={open}
+        readOnly={false}
+      />
+    );
+  }
+
+  const disclosure = () => screen.getByTestId("agent-run-goal-help");
+
+  it("auto-opens when history is empty and the goal is blank", async () => {
+    render(<ControlledHelpers store={listingStore([])} />);
+    await waitFor(() => expect(disclosure().hasAttribute("open")).toBe(true));
+  });
+
+  it("auto-opens only once per session", async () => {
+    const first = render(<ControlledHelpers store={listingStore([])} />);
+    await waitFor(() => expect(disclosure().hasAttribute("open")).toBe(true));
+    first.unmount();
+    render(<ControlledHelpers store={listingStore([])} />);
+    // The list resolves again; the session marker keeps it collapsed now.
+    await act(() => Promise.resolve());
+    expect(disclosure().hasAttribute("open")).toBe(false);
+  });
+
+  it("stays collapsed when run history has entries", async () => {
+    render(<ControlledHelpers store={listingStore([entry()])} />);
+    await screen.findByText("Improve tone and color.");
+    expect(disclosure().hasAttribute("open")).toBe(false);
+  });
+
+  it("stays collapsed when the goal is not blank", async () => {
+    render(
+      <ControlledHelpers goalIsBlank={false} store={listingStore([])} />,
+    );
+    await act(() => Promise.resolve());
+    expect(disclosure().hasAttribute("open")).toBe(false);
+  });
+
+  it("stays collapsed when history is unavailable — no first-run claim is made", async () => {
+    render(<ControlledHelpers store={unavailableStore} />);
+    await act(() => Promise.resolve());
+    expect(disclosure().hasAttribute("open")).toBe(false);
+  });
+
+  it("still toggles by hand while controlled", async () => {
+    const user = userEvent.setup();
+    render(<ControlledHelpers goalIsBlank={false} store={listingStore([])} />);
+    await act(() => Promise.resolve());
+    const summary = screen.getByLabelText("Goal starters and recent goals");
+    await user.click(summary);
+    expect(disclosure().hasAttribute("open")).toBe(true);
+    await user.click(summary);
+    expect(disclosure().hasAttribute("open")).toBe(false);
   });
 });
