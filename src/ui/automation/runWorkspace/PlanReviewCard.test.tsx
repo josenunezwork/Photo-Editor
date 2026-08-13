@@ -235,4 +235,29 @@ describe("PlanModeToggle", () => {
     );
     expect(screen.getByText("Plan Mode is available only with Gemini")).toBeTruthy();
   });
+
+  it('lists unserved clauses with honest reasons, and omits the block entirely without them (ADR 0024)', () => {
+    const { rerender } = render(
+      <PlanReviewCard
+        onApprove={() => undefined}
+        onDecline={() => undefined}
+        unservedClauses={[
+          { text: 'crop to square', reason: 'unsafe-term:crop' },
+          { text: 'make it pop', reason: 'unmatched' },
+        ]}
+        view={planView()}
+      />,
+    );
+    const block = screen.getByTestId('agent-run-plan-unserved');
+    expect(block.textContent).toContain('crop to square');
+    expect(block.textContent).toContain('needs you');
+    expect(block.textContent).toContain('make it pop');
+    expect(block.textContent).toContain('Approving runs only the listed steps');
+
+    rerender(
+      <PlanReviewCard onApprove={() => undefined} onDecline={() => undefined} view={planView()} />,
+    );
+    expect(screen.queryByTestId('agent-run-plan-unserved')).toBeNull();
+  });
+
 });

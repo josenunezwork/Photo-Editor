@@ -14,6 +14,21 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+- **Say what you want, almost anywhere** — the command palette now offers **"Plan this with the agent…"** for
+  outcome-shaped requests it can serve; picking it drafts your words into the Agent workspace. Draft only — nothing
+  runs without your review.
+- **Mixed requests no longer die on one word** — "brighten this and crop to square" now plans the brightening and
+  lists the cropping under "Not included in this plan — these stay yours", with a plain reason per item.
+- **Six new one-sentence edits** the on-device planner understands: vignette, clarity, posterize, solarize, invert,
+  sepia — and "warmth" now reads as colour temperature. (The "Sharpen with scale 1." starter was broken on arrival —
+  `scale` reads as a spatial word — and is re-phrased.)
+- **"Apply This Result to More Images"** — a finished agent run whose edits can be expressed as a recipe offers to
+  carry them into the project batch lane, with every existing review step (project, targets, test photo, queue)
+  unchanged. Runs whose edits cannot be expressed say exactly which edit blocks it.
+- **(Hosted, not yet enabled)** the code for provider-backed agent runs through the hosted control plane is complete
+  and inert: keys stay server-side, quotas are enforced before any dispatch, and turning it on is a deliberate
+  operations decision documented in the deployment runbook.
+
 - **The agent can compose a plan from your own sentence** — "Warm it up and sharpen." becomes one ordered,
   reviewable plan when every part of the sentence matches exactly one supported action; an ambiguous part refuses
   the whole goal, quoting the words it could not place, rather than guessing. Multi-step plans now begin with one

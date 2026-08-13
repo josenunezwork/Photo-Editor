@@ -8,6 +8,7 @@ import {
   buildAgentLocalPlannerProposalV1,
   matchAgentLocalPlannerCompositeGoalV1,
   matchAgentLocalPlannerGoalV1,
+  partitionAgentLocalPlannerGoalClausesV1,
   segmentAgentLocalPlannerGoalClausesV1,
   synthesizeAgentLocalPlannerGoalV1,
   type AgentLocalPlannerBuildContextV1,
@@ -17,6 +18,10 @@ import {
 import { AGENT_OUTCOME_METRICS } from './agentOutcomeAssertion';
 import { AGENT_CAPABILITY_CATALOG_V1 } from './agentCapabilityCatalog';
 import { AGENT_ADJUSTMENT_OPS_V1 } from './agentAdjustment';
+import { AGENT_EFFECT_OPS_V1 } from './agentEffect';
+import { getOpDefinition } from '@/engine/ops/registry';
+import { classifyAgentExecutionCall } from './agentExecutionPolicy';
+import type { AutomationEditorStatus } from '../recipe/status';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
@@ -38,6 +43,33 @@ const noLayerContext: AgentLocalPlannerBuildContextV1 = Object.freeze({
   activeLayerHandle: null,
   activeLayer: null,
 });
+const hiddenLayerContext: AgentLocalPlannerBuildContextV1 = Object.freeze({
+  activeLayerHandle: 'layer-1',
+  activeLayer: Object.freeze({ visible: false, locked: false, opacityBps: 8000, blendMode: 'normal' }),
+});
+
+/** The same compact live-editor fixture the planner policy tests use. */
+function editorStatus(id = 'doc-1', revision = 3): AutomationEditorStatus {
+  return {
+    activeLayer: { blendMode: 'normal', effectCount: 0, hasMask: false, id: 'local-layer-id', locked: false, name: 'Photo', opacity: 0.8, parentId: null, styleCount: 0, type: 'raster', visible: true },
+    activeTool: 'move',
+    automationExecution: { available: true, mode: 'test-fifo' },
+    canRunRecipes: true,
+    colors: { background: '#ffffff', foreground: '#000000' },
+    document: { dpi: 72, height: 48, id, name: 'Photo', revision, width: 64 },
+    effectComparison: { active: false, enabled: false, peek: false, split: 0.5 },
+    experienceMode: 'essentials',
+    hasDocument: true,
+    guides: { count: 0, snapping: false, visible: false },
+    history: { redoCount: 0, undoCount: 1 },
+    memory: { bytes: 0, label: '0 B' },
+    recipes: { builtIn: 0, custom: 0, total: 0 },
+    saveStatus: 'Saved',
+    selection: null,
+    structure: { effectCount: 0, groupCount: 0, hiddenLayerCount: 0, layerCount: 1, lockedLayerCount: 0, maskCount: 0, statusText: '1 layer', styleCount: 0, visibleLayerCount: 1 },
+    viewport: { panX: 0, panY: 0, zoom: 1 },
+  };
+}
 
 describe('agentLocalPlannerLexicon table', () => {
   it('maps every intent onto a real, admissible agent-run capability', () => {
@@ -48,11 +80,62 @@ describe('agentLocalPlannerLexicon table', () => {
       expect(row?.authority).toBe('agent-with-review');
     }
     for (const entry of AGENT_LOCAL_PLANNER_INTENTS_V1) {
-      expect(['gimpshop.add_adjustment', 'gimpshop.set_layer_properties']).toContain(entry.tool);
+      expect(['gimpshop.add_adjustment', 'gimpshop.manage_effect', 'gimpshop.set_layer_properties']).toContain(entry.tool);
       if (entry.tool === 'gimpshop.add_adjustment') {
         expect(entry.adjustmentOp).toBeDefined();
         expect(AGENT_ADJUSTMENT_OPS_V1).toContain(entry.adjustmentOp);
       }
+      if (entry.tool === 'gimpshop.manage_effect') {
+        expect(entry.effectOp).toBeDefined();
+        expect(AGENT_EFFECT_OPS_V1).toContain(entry.effectOp);
+        // Only fully numeric ops are effect intents: the policy proves an
+        // unplanned document add by binding EVERY registry parameter in goal
+        // text, and only slider/angle values are goal-text bindable.
+        for (const spec of getOpDefinition(entry.effectOp!).params) {
+          expect(['slider', 'angle']).toContain(spec.kind);
+        }
+      }
+    }
+  });
+
+  it('pins every intent to an example goal that matches it, builds, and parses', () => {
+    for (const entry of AGENT_LOCAL_PLANNER_INTENTS_V1) {
+      const match = matchAgentLocalPlannerGoalV1(entry.exampleGoal);
+      expect(match.kind, `${entry.id}: ${entry.exampleGoal}`).toBe('matched');
+      if (match.kind !== 'matched') continue;
+      expect(match.intent.id).toBe(entry.id);
+      // The observed layer is visible, so "show" needs a hidden baseline.
+      const context = entry.id === 'layer-visibility-show' ? hiddenLayerContext : activeContext;
+      const build = buildAgentLocalPlannerProposalV1(entry, entry.exampleGoal, context);
+      expect(build.ok, `${entry.id} build`).toBe(true);
+      if (!build.ok) continue;
+      expect(parseAgentProposalV1({ kind: 'tool-call', tool: build.tool, args: { ...build.args } })).not.toBeNull();
+      for (const prediction of build.predictions) {
+        expect(entry.expectationMetrics).toContain(prediction.metric);
+      }
+    }
+  });
+
+  it('emits example-goal proposals the unchanged execution policy admits without any plan channel', () => {
+    const expectedCode = {
+      'gimpshop.add_adjustment': 'allowed_adjustment',
+      'gimpshop.manage_effect': 'allowed_effect',
+      'gimpshop.set_layer_properties': 'allowed_reversible_recipe',
+    } as const;
+    for (const entry of AGENT_LOCAL_PLANNER_INTENTS_V1) {
+      const context = entry.id === 'layer-visibility-show' ? hiddenLayerContext : activeContext;
+      const build = buildAgentLocalPlannerProposalV1(entry, entry.exampleGoal, context);
+      expect(build.ok, entry.id).toBe(true);
+      if (!build.ok) continue;
+      const status = editorStatus();
+      const policy = classifyAgentExecutionCall(
+        { name: build.tool, arguments: { ...build.args } },
+        { activeLayerHandle: 'layer-1', basedOnStatus: status, goal: entry.exampleGoal, status },
+      );
+      expect(policy, `${entry.id}: ${policy.code}`).toMatchObject({
+        code: expectedCode[entry.tool],
+        disposition: 'reversible-recipe-auto-executable',
+      });
     }
   });
 
@@ -266,7 +349,7 @@ describe('synthesizeAgentLocalPlannerGoalV1 — per-clause single-intent synthes
     });
   });
 
-  it('fails the WHOLE synthesis on an unmatched clause — partition is future ADR work', () => {
+  it('fails the WHOLE synthesis on an unmatched clause — mixed goals belong to partition, not synthesis', () => {
     expect(synthesizeAgentLocalPlannerGoalV1('make it warm and glowing, sharpen it')).toEqual({
       kind: 'clause-unmatched',
       clauseText: 'glowing',
@@ -288,6 +371,71 @@ describe('synthesizeAgentLocalPlannerGoalV1 — per-clause single-intent synthes
   it('is deterministic: identical goals produce identical syntheses', () => {
     const goal = 'make it warm and sharpen it';
     expect(synthesizeAgentLocalPlannerGoalV1(goal)).toEqual(synthesizeAgentLocalPlannerGoalV1(goal));
+  });
+});
+
+describe('partitionAgentLocalPlannerGoalClausesV1 — ADR 0024 amendment (partition, not veto)', () => {
+  it('partitions a mixed goal: supported clauses to intents, the unsafe clause to a closed reason', () => {
+    const partition = partitionAgentLocalPlannerGoalClausesV1('Warm it up by temperature 0.2 and crop it square.');
+    expect(partition.kind).toBe('partitioned');
+    if (partition.kind !== 'partitioned') return;
+    expect(partition.supported.map((clause) => clause.intent.id)).toEqual(['adjust-color-temperature']);
+    // Clause text is the trimmed OPERATOR-AUTHORED substring, exactly as typed.
+    expect(partition.supported.map((clause) => clause.text)).toEqual(['Warm it up by temperature 0.2']);
+    expect(partition.unserved).toEqual([{ text: 'crop it square', reason: 'unsafe-term:crop' }]);
+  });
+
+  it('classifies unmatched and ambiguous clauses as unserved with their own reasons, in stated order', () => {
+    const partition = partitionAgentLocalPlannerGoalClausesV1(
+      'brighten the warm tones, make it glowing, sharpen it',
+    );
+    expect(partition).toEqual({
+      kind: 'partitioned',
+      supported: [{ text: 'sharpen it', intent: intentById('adjust-sharpen') }],
+      unserved: [
+        { text: 'brighten the warm tones', reason: 'ambiguous' },
+        { text: 'make it glowing', reason: 'unmatched' },
+      ],
+    });
+  });
+
+  it('every unsafe-term reason suffix comes from the closed unsafe-terms table', () => {
+    for (const term of AGENT_LOCAL_PLANNER_UNSAFE_TERMS_V1) {
+      const partition = partitionAgentLocalPlannerGoalClausesV1(`make it warm and ${term} it`);
+      expect(partition.kind).toBe('partitioned');
+      if (partition.kind !== 'partitioned') continue;
+      expect(partition.unserved).toEqual([{ text: `${term} it`, reason: `unsafe-term:${term}` }]);
+      const suffix = partition.unserved[0]!.reason.slice('unsafe-term:'.length);
+      expect(AGENT_LOCAL_PLANNER_UNSAFE_TERMS_V1).toContain(suffix);
+    }
+  });
+
+  it('an unsafe clause is structurally excluded from the supported list', () => {
+    const partition = partitionAgentLocalPlannerGoalClausesV1('sharpen it and delete the background layer');
+    expect(partition.kind).toBe('partitioned');
+    if (partition.kind !== 'partitioned') return;
+    expect(partition.supported.map((clause) => clause.intent.id)).toEqual(['adjust-sharpen']);
+    for (const clause of partition.supported) {
+      expect(matchAgentLocalPlannerGoalV1(clause.text).kind).toBe('matched');
+    }
+  });
+
+  it('is not applicable unless the goal is genuinely mixed: >=1 supported AND >=1 unserved', () => {
+    // Single clause: one clause cannot be both supported and unserved.
+    expect(partitionAgentLocalPlannerGoalClausesV1('delete the layer')).toEqual({ kind: 'not-applicable' });
+    // Fully supported: the ADR 0027 synthesis path owns it.
+    expect(partitionAgentLocalPlannerGoalClausesV1('make it warm and sharpen it')).toEqual({ kind: 'not-applicable' });
+    // Zero supported: today's whole-goal refusals stand.
+    expect(partitionAgentLocalPlannerGoalClausesV1('crop it square and export the file')).toEqual({ kind: 'not-applicable' });
+    expect(partitionAgentLocalPlannerGoalClausesV1('make it glow and pop')).toEqual({ kind: 'not-applicable' });
+    // Malformed goals keep the matchers' own guards.
+    expect(partitionAgentLocalPlannerGoalClausesV1(42)).toEqual({ kind: 'not-applicable' });
+    expect(partitionAgentLocalPlannerGoalClausesV1('a'.repeat(2001))).toEqual({ kind: 'not-applicable' });
+  });
+
+  it('is deterministic: identical goals produce identical partitions', () => {
+    const goal = 'Warm it up by temperature 0.2 and crop it square.';
+    expect(partitionAgentLocalPlannerGoalClausesV1(goal)).toEqual(partitionAgentLocalPlannerGoalClausesV1(goal));
   });
 });
 
@@ -345,6 +493,163 @@ describe('matchAgentLocalPlannerGoalV1', () => {
   it('is deterministic: identical goals produce identical results', () => {
     const goal = 'warmer temperature with a sharpen touch';
     expect(matchAgentLocalPlannerGoalV1(goal)).toEqual(matchAgentLocalPlannerGoalV1(goal));
+  });
+});
+
+describe('IMP38 collision regression — every pre-widening goal keeps its original result', () => {
+  // The nine shipped starters plus every goal earlier suites pinned. A new
+  // intent term that flips any of these to a different intent, a tie, or an
+  // unsafe shape is the lane's named failure mode.
+  it.each([
+    ['Set exposure to 1 stop.', 'adjust-exposure'],
+    ['Set brightness to 0.1 and contrast to 0.1.', 'adjust-brightness-contrast'],
+    ['Set vibrance to 0.1.', 'adjust-vibrance'],
+    ['Set temperature to 0.1.', 'adjust-color-temperature'],
+    ['Set the active layer opacity to 80%.', 'layer-opacity'],
+    ['Hide the active layer.', 'layer-visibility-hide'],
+    ['Show the active layer.', 'layer-visibility-show'],
+    ['Set the active layer blend mode to multiply.', 'layer-blend-mode'],
+    ['Add an exposure adjustment to the whole image with exposure 0.5.', 'adjust-exposure'],
+    ['Set the active layer opacity to 60%.', 'layer-opacity'],
+    ['apply an unsharp adjustment', 'adjust-sharpen'],
+    ['warmer temperature with a sharpen touch', 'adjust-color-temperature'],
+  ] as const)('still matches %s to %s', (goal, id) => {
+    const match = matchAgentLocalPlannerGoalV1(goal);
+    expect(match.kind).toBe('matched');
+    if (match.kind === 'matched') expect(match.intent.id).toBe(id);
+  });
+
+  it('keeps the pinned ambiguity ties byte-identical', () => {
+    expect(matchAgentLocalPlannerGoalV1('make it warm and sharpen it')).toEqual({
+      kind: 'ambiguous',
+      intentIds: ['adjust-color-temperature', 'adjust-sharpen'],
+    });
+    expect(matchAgentLocalPlannerGoalV1('warm sharpen photo')).toEqual({
+      kind: 'ambiguous',
+      intentIds: ['adjust-color-temperature', 'adjust-sharpen'],
+    });
+    const clauseTie = matchAgentLocalPlannerGoalV1('brighten the warm tones');
+    expect(clauseTie).toEqual({
+      kind: 'ambiguous',
+      intentIds: ['adjust-brightness-contrast', 'adjust-color-temperature'],
+    });
+  });
+
+  it('keeps the pinned unmatched and unsafe diagnoses byte-identical', () => {
+    for (const goal of ['make it nicer', 'make it glowing', 'use the sharpener tool please', 'Make it look nicer somehow.', 'make it glow and pop']) {
+      expect(matchAgentLocalPlannerGoalV1(goal).kind, goal).toBe('unmatched');
+    }
+    const unsafe = matchAgentLocalPlannerGoalV1('delete the watermark and export the photo');
+    expect(unsafe.kind).toBe('unsafe-shape');
+    if (unsafe.kind === 'unsafe-shape') expect(unsafe.matchedTerms).toEqual(['delete', 'export']);
+    expect(matchAgentLocalPlannerGoalV1('sharpen then export it').kind).toBe('unsafe-shape');
+    // Pre-existing truth, pinned so a "fix" here is a deliberate decision:
+    // "scale" sits in the unsafe table (spatial family), so the shipped
+    // "Sharpen with scale 1." starter is unsafe-shaped — before this widening
+    // and after it. The sharpen example goal binds std dev instead.
+    expect(matchAgentLocalPlannerGoalV1('Sharpen with scale 1.').kind).toBe('unsafe-shape');
+  });
+
+  it('serves the Essentials warmth phrasing without disturbing the temperature family', () => {
+    const match = matchAgentLocalPlannerGoalV1('give this more warmth please');
+    expect(match.kind).toBe('matched');
+    if (match.kind === 'matched') expect(match.intent.id).toBe('adjust-color-temperature');
+  });
+});
+
+describe('buildAgentLocalPlannerProposalV1 — registry effect intents (IMP38)', () => {
+  it('builds a vignette add only when every registry parameter is goal-stated', () => {
+    const entry = intentById('adjust-vignette');
+    const build = buildAgentLocalPlannerProposalV1(entry, entry.exampleGoal, noLayerContext);
+    expect(build.ok).toBe(true);
+    if (!build.ok) return;
+    expect(build.tool).toBe('gimpshop.manage_effect');
+    expect(build.args).toMatchObject({
+      action: 'add',
+      target: 'document',
+      op: 'vignette',
+      params: { amount: -0.3, midpoint: 0.5, roundness: 0.5, feather: 0.6 },
+    });
+    // Pinned-empty template: operator-chosen coverage params make any
+    // whole-image direction unprovable, so no prediction is invented.
+    expect(build.predictions).toEqual([]);
+    expect(parseAgentProposalV1({ kind: 'tool-call', tool: build.tool, args: { ...build.args } })).not.toBeNull();
+    // A missing registry parameter refuses rather than defaulting: the policy
+    // would reject a partial add as effect_goal_unproven anyway.
+    expect(buildAgentLocalPlannerProposalV1(
+      entry,
+      'Add a vignette effect to the whole image with amount -0.3 and feather 0.6.',
+      noLayerContext,
+    )).toEqual({ ok: false, reason: 'incomplete-command' });
+  });
+
+  it('derives the clarity direction from the goal-stated amount sign, both ways', () => {
+    const entry = intentById('adjust-clarity');
+    const positive = buildAgentLocalPlannerProposalV1(entry, entry.exampleGoal, noLayerContext);
+    expect(positive.ok).toBe(true);
+    if (positive.ok) {
+      expect(positive.args).toMatchObject({ op: 'clarity', params: { amount: 0.3, radius: 40 } });
+      expect(positive.predictions).toEqual([{ metric: 'edge-sharpness-adjacent-rgb-delta', sign: 1 }]);
+    }
+    const negative = buildAgentLocalPlannerProposalV1(
+      entry,
+      'Add a clarity effect to the whole image with amount -0.2 and radius 42.',
+      noLayerContext,
+    );
+    expect(negative.ok).toBe(true);
+    if (negative.ok) {
+      expect(negative.predictions).toEqual([{ metric: 'edge-sharpness-adjacent-rgb-delta', sign: -1 }]);
+    }
+  });
+
+  it('refuses out-of-range and identity values instead of repairing them', () => {
+    expect(buildAgentLocalPlannerProposalV1(
+      intentById('adjust-posterize'),
+      'Add a posterize effect to the whole image with levels 999.',
+      noLayerContext,
+    )).toEqual({ ok: false, reason: 'incomplete-command' });
+    // amount 0 is the identity transform for the amount-scaled ops.
+    expect(buildAgentLocalPlannerProposalV1(
+      intentById('adjust-sepia'),
+      'Add a sepia effect to the whole image with amount 0.',
+      noLayerContext,
+    )).toEqual({ ok: false, reason: 'no-op' });
+    // threshold 0 is NOT an identity: solarize inverts everything above black.
+    const solarize = buildAgentLocalPlannerProposalV1(
+      intentById('adjust-solarize'),
+      'Add a solarize effect to the whole image with threshold 0.',
+      noLayerContext,
+    );
+    expect(solarize.ok).toBe(true);
+  });
+
+  it('builds the parameterless invert with an empty params record', () => {
+    const entry = intentById('adjust-invert');
+    const build = buildAgentLocalPlannerProposalV1(entry, entry.exampleGoal, noLayerContext);
+    expect(build.ok).toBe(true);
+    if (!build.ok) return;
+    expect(build.args).toMatchObject({ action: 'add', target: 'document', op: 'invert-perceptual' });
+    expect(Object.keys((build.args as { params: object }).params)).toEqual([]);
+    expect(build.predictions).toEqual([]);
+    expect(parseAgentProposalV1({ kind: 'tool-call', tool: build.tool, args: { ...build.args } })).not.toBeNull();
+  });
+
+  it('executes a built effect intent through the real effect executor', async () => {
+    const layer = createRasterLayer({ id: 'layer-1', name: 'Layer', width: 20, height: 20 });
+    const original = createDocument({ id: 'doc-1', name: 'Document', width: 20, height: 20, layers: [layer], activeLayerId: layer.id });
+    original.revision = 8;
+    useEditorStore.getState().setDocument(original);
+    const entry = intentById('adjust-vignette');
+    const build = buildAgentLocalPlannerProposalV1(entry, entry.exampleGoal, noLayerContext);
+    expect(build.ok).toBe(true);
+    if (!build.ok) return;
+    await expect(executeAgentManageEffectV1(
+      { documentId: original.id, revision: original.revision },
+      { documentId: original.id, revision: original.revision, handle: 'layer-1' },
+      { ...build.args },
+      { expectedDocument: original, gate: new AutomationExecutionGate({ fallbackMode: 'test-fifo', lockName: 'local-lexicon-imp38-vignette' }) },
+    )).resolves.toMatchObject({ code: 'committed' });
+    expect(useEditorStore.getState().document?.revision).toBe(original.revision + 1);
   });
 });
 

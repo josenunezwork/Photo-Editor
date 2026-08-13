@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  COMMAND_PALETTE_AGENT_OFFER_GROUP,
+  COMMAND_PALETTE_AGENT_OFFER_ROW_ID,
+  COMMAND_PALETTE_AGENT_OFFER_TITLE,
   canActivatePaletteResultByPointer,
+  commandPaletteAgentOfferAriaLabel,
+  commandPaletteAgentOfferCandidateGoal,
+  commandPaletteAgentOfferMatch,
+  commandPaletteAgentOfferSubtitle,
   commandPaletteClearQueryMeta,
   commandPaletteCloseMeta,
   commandPaletteDisabledReasonLabel,
@@ -847,5 +854,83 @@ describe('commandPaletteClearQueryMeta', () => {
       ariaLabel: 'Clear command center search "blur"',
       tooltip: 'Clear search "blur"',
     });
+  });
+});
+
+describe('commandPaletteAgentOfferCandidateGoal', () => {
+  const commands = [
+    command({ id: 'filter.gaussian-blur', title: 'Gaussian Blur…', group: 'Filter' }),
+    command({ id: 'image.brightness', title: 'Brightness/Contrast…', group: 'Colors', keywords: 'brighten photo' }),
+  ];
+
+  it('offers an outcome sentence that matches no command title first', () => {
+    const query = 'brighten the photo a little';
+    const matches = rankPaletteCommands(commands, query);
+    expect(commandPaletteAgentOfferCandidateGoal(query, matches)).toBe(query);
+  });
+
+  it('returns the goal trimmed, verbatim otherwise', () => {
+    expect(commandPaletteAgentOfferCandidateGoal('  soften the Background  ', [])).toBe('soften the Background');
+  });
+
+  it('rejects single-word and empty queries', () => {
+    expect(commandPaletteAgentOfferCandidateGoal('brighten', rankPaletteCommands(commands, 'brighten'))).toBeNull();
+    expect(commandPaletteAgentOfferCandidateGoal('   ', [])).toBeNull();
+    expect(commandPaletteAgentOfferCandidateGoal('', [])).toBeNull();
+  });
+
+  it('rejects a query whose top result is an exact title match', () => {
+    const query = 'gaussian blur…';
+    const matches = rankPaletteCommands(commands, query);
+    expect(matches[0]?.command.id).toBe('filter.gaussian-blur');
+    expect(commandPaletteAgentOfferCandidateGoal(query, matches)).toBeNull();
+  });
+
+  it('rejects a query that is a prefix of the top-ranked command title', () => {
+    const query = 'gaussian bl';
+    const matches = rankPaletteCommands(commands, query);
+    expect(matches[0]?.command.id).toBe('filter.gaussian-blur');
+    expect(commandPaletteAgentOfferCandidateGoal(query, matches)).toBeNull();
+  });
+
+  it('never mutates the ranked matches and leaves ranking byte-identical', () => {
+    const query = 'brighten the photo a little';
+    const before = rankPaletteCommands(commands, query);
+    const snapshot = JSON.stringify(before, (key, value) => (key === 'run' ? undefined : value));
+    const frozen = Object.freeze([...before]);
+
+    commandPaletteAgentOfferCandidateGoal(query, frozen);
+
+    expect(JSON.stringify(before, (key, value) => (key === 'run' ? undefined : value))).toBe(snapshot);
+    expect(rankPaletteCommands(commands, query).map((match) => match.command.id)).toEqual(
+      before.map((match) => match.command.id),
+    );
+  });
+});
+
+describe('commandPaletteAgentOfferMatch', () => {
+  it('builds an enabled, human-only synthetic row that runs the given draft action', () => {
+    let ran = 0;
+    const match = commandPaletteAgentOfferMatch('brighten the photo a little', () => {
+      ran += 1;
+    });
+
+    expect(match.command.id).toBe(COMMAND_PALETTE_AGENT_OFFER_ROW_ID);
+    expect(match.command.title).toBe(COMMAND_PALETTE_AGENT_OFFER_TITLE);
+    expect(match.command.group).toBe(COMMAND_PALETTE_AGENT_OFFER_GROUP);
+    expect(match.command.enabled).toBe(true);
+    expect(match.command.humanOnly).toBe(true);
+    expect(match.command.automation).toBeUndefined();
+    expect(match.recent).toBe(false);
+
+    match.command.run();
+    expect(ran).toBe(1);
+  });
+
+  it('names the goal verbatim in the subtitle and the aria label', () => {
+    const goal = 'brighten the photo a little';
+    expect(commandPaletteAgentOfferSubtitle(goal)).toBe('“brighten the photo a little”');
+    expect(commandPaletteAgentOfferAriaLabel(goal)).toContain('“brighten the photo a little”');
+    expect(commandPaletteAgentOfferAriaLabel(goal)).toContain('draft only');
   });
 });
