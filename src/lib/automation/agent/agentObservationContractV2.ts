@@ -9,7 +9,12 @@ export type AgentObservationScopeV2 = "document" | "active-layer" | "selection" 
 export interface AgentDocumentPixelRectV2 { readonly x: number; readonly y: number; readonly width: number; readonly height: number; }
 export interface AgentSelectRectProposalV2 { readonly version: "agent-select-rect-v2"; readonly rect: AgentDocumentPixelRectV2; readonly disposition: "local-region-review-required"; }
 export interface AgentCheckpointDiffRequestV1 { readonly version: "checkpoint-diff-v1"; readonly algorithm: "srgb8-rgba-absolute-v1"; readonly scope: AgentObservationScopeV2; readonly rect?: AgentDocumentPixelRectV2; readonly samplerVersion: string; readonly documentWidth: number; readonly documentHeight: number; readonly baselineRevision: number; readonly baselinePreviewDigest: string; }
-export interface AgentCheckpointDiffResultV1 extends AgentCheckpointDiffRequestV1 { readonly revision: number; readonly previewDigest: string; readonly metrics: Readonly<{ "changed-pixel-coverage": number; "mean-absolute-rgba-delta": number; "max-absolute-rgba-delta": number }>; }
+/**
+ * ADR 0031: the two CIEDE2000 metrics are optional additive keys — both ride
+ * together or not at all, so pre-amendment receipts keep parsing byte for
+ * byte. Values are basis points of ΔE00 = 100 (1 bp = 0.01 ΔE00).
+ */
+export interface AgentCheckpointDiffResultV1 extends AgentCheckpointDiffRequestV1 { readonly revision: number; readonly previewDigest: string; readonly metrics: Readonly<{ "changed-pixel-coverage": number; "mean-absolute-rgba-delta": number; "max-absolute-rgba-delta": number; "mean-delta-e"?: number; "p95-delta-e"?: number }>; }
 const positive = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v > 0;
 const natural = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
 const digest = (v: unknown): v is string => typeof v === "string" && DIGEST.test(v);
@@ -50,8 +55,11 @@ export function parseAgentCheckpointDiffResultV1(value: unknown, bounds: Bounds)
     ? { version: top.version, algorithm: top.algorithm, scope: top.scope, rect: top.rect, samplerVersion: top.samplerVersion, documentWidth: top.documentWidth, documentHeight: top.documentHeight, baselineRevision: top.baselineRevision, baselinePreviewDigest: top.baselinePreviewDigest }
     : { version: top.version, algorithm: top.algorithm, scope: top.scope, samplerVersion: top.samplerVersion, documentWidth: top.documentWidth, documentHeight: top.documentHeight, baselineRevision: top.baselineRevision, baselinePreviewDigest: top.baselinePreviewDigest };
   const base = parseBase(baseInput, top.scope === "rect" ? [...REQUEST_KEYS, "rect"] : REQUEST_KEYS, bounds);
-  const metrics = readExactDataRecord(top.metrics, ["changed-pixel-coverage", "mean-absolute-rgba-delta", "max-absolute-rgba-delta"]);
+  const BASE_METRIC_KEYS = ["changed-pixel-coverage", "mean-absolute-rgba-delta", "max-absolute-rgba-delta"] as const;
+  // ADR 0031: CIEDE2000 keys admitted as a pinned optional pair (both or neither).
+  const metrics = readExactDataRecord(top.metrics, [...BASE_METRIC_KEYS, "mean-delta-e", "p95-delta-e"]) ?? readExactDataRecord(top.metrics, BASE_METRIC_KEYS);
   if (!base || !metrics) return null;
   for (const item of Object.values(metrics)) if (typeof item !== "number" || !Number.isSafeInteger(item) || item < 0 || item > 10000) return null;
-  return freezeDto({ version: "checkpoint-diff-v1", ...base, revision: top.revision, previewDigest: top.previewDigest, metrics: { "changed-pixel-coverage": metrics["changed-pixel-coverage"] as number, "mean-absolute-rgba-delta": metrics["mean-absolute-rgba-delta"] as number, "max-absolute-rgba-delta": metrics["max-absolute-rgba-delta"] as number } });
+  const hasDeltaE = "mean-delta-e" in metrics;
+  return freezeDto({ version: "checkpoint-diff-v1", ...base, revision: top.revision, previewDigest: top.previewDigest, metrics: { "changed-pixel-coverage": metrics["changed-pixel-coverage"] as number, "mean-absolute-rgba-delta": metrics["mean-absolute-rgba-delta"] as number, "max-absolute-rgba-delta": metrics["max-absolute-rgba-delta"] as number, ...(hasDeltaE ? { "mean-delta-e": metrics["mean-delta-e"] as number, "p95-delta-e": metrics["p95-delta-e"] as number } : {}) } });
 }

@@ -85,6 +85,17 @@ export const AGENT_OUTCOME_METRICS = freezeDto({
   'diff-changed-pixel-coverage': { source: 'diff', field: 'changed-pixel-coverage' },
   'diff-mean-absolute-rgba-delta': { source: 'diff', field: 'mean-absolute-rgba-delta' },
   'diff-max-absolute-rgba-delta': { source: 'diff', field: 'max-absolute-rgba-delta' },
+  // ADR 0031 additions — only the honestly verifiable scalars from the new
+  // observation metrics: per-zone means, gray-world white-balance ratios (bp
+  // of 2.0, 5,000 = balanced), and the perceptual checkpoint delta (bp of
+  // ΔE00 = 100). Histogram bins, clip shares, and chroma percentiles stay out
+  // on purpose: they are diagnosis surfaces, not outcome targets.
+  'zone-mean-shadows': { source: 'inspection', group: 'zone-stats', field: 'shadowsMean' },
+  'zone-mean-midtones': { source: 'inspection', group: 'zone-stats', field: 'midtonesMean' },
+  'zone-mean-highlights': { source: 'inspection', group: 'zone-stats', field: 'highlightsMean' },
+  'white-balance-red-green': { source: 'inspection', group: 'white-balance', field: 'redGreen' },
+  'white-balance-blue-green': { source: 'inspection', group: 'white-balance', field: 'blueGreen' },
+  'diff-mean-delta-e': { source: 'diff', field: 'mean-delta-e' },
 } as const satisfies Record<string, AgentOutcomeMetricSpec>);
 export type AgentOutcomeMetricV1 = keyof typeof AGENT_OUTCOME_METRICS;
 export const AGENT_OUTCOME_METRIC_IDS = Object.freeze(Object.keys(AGENT_OUTCOME_METRICS) as readonly AgentOutcomeMetricV1[]);

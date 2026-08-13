@@ -31,6 +31,38 @@ import {
 } from './agentRecipeActions';
 import { parseAgentManageSelectionV1 } from './agentSelection';
 import { parseAgentExportRequestV1 } from './agentExportRequest';
+// Type-only imports on purpose: a value import of `agentOutcomeAssertion`
+// would drag the whole evaluator module (baseline home: the on-demand Agent
+// Run chunk) into this precached protocol chunk. The closed lists are
+// re-declared below and compile-locked to the source unions in BOTH
+// directions, so they cannot drift.
+import type { AgentOutcomeComparatorV1, AgentOutcomeMetricV1 } from './agentOutcomeAssertion';
+import {
+  AGENT_POLICY_FEEDBACK_CODES_V1,
+  agentPolicyFeedbackHintForCodeV1,
+  type AgentPolicyFeedbackHintIdV1,
+} from './agentPolicyFeedback';
+import type { AgentExecutionPolicyCode } from './agentExecutionPolicy';
+
+/** ADR 0031 wire copy of the closed outcome vocabulary (see the import note above). */
+const OUTCOME_FEEDBACK_METRICS = [
+  'luminance-p01', 'luminance-p50', 'luminance-p99',
+  'channel-mean-red', 'channel-mean-green', 'channel-mean-blue',
+  'clipping-shadows', 'clipping-highlights',
+  'contrast-p01-to-p99', 'noise-local-residual', 'edge-sharpness-adjacent-rgb-delta',
+  'alpha-mean-opacity', 'alpha-nontransparent-coverage',
+  'diff-changed-pixel-coverage', 'diff-mean-absolute-rgba-delta', 'diff-max-absolute-rgba-delta',
+  'zone-mean-shadows', 'zone-mean-midtones', 'zone-mean-highlights',
+  'white-balance-red-green', 'white-balance-blue-green',
+  'diff-mean-delta-e',
+] as const satisfies readonly AgentOutcomeMetricV1[];
+const OUTCOME_FEEDBACK_COMPARATORS = ['increase', 'decrease', 'within', 'unchanged'] as const satisfies readonly AgentOutcomeComparatorV1[];
+// Both-direction pins: `satisfies` above proves membership; these prove completeness.
+type OutcomeMetricsComplete = Exclude<AgentOutcomeMetricV1, typeof OUTCOME_FEEDBACK_METRICS[number]> extends never ? true : never;
+type OutcomeComparatorsComplete = Exclude<AgentOutcomeComparatorV1, typeof OUTCOME_FEEDBACK_COMPARATORS[number]> extends never ? true : never;
+const _outcomeMetricsComplete: OutcomeMetricsComplete = true;
+const _outcomeComparatorsComplete: OutcomeComparatorsComplete = true;
+void _outcomeMetricsComplete; void _outcomeComparatorsComplete;
 import { parseAgentCheckpointDiffResultV1, type AgentCheckpointDiffResultV1 } from './agentObservationContractV2';
 import { parseAgentSelectRectProposalV2, type AgentSelectRectProposalV2 } from './agentObservationContractV2';
 import {
@@ -99,6 +131,20 @@ export const AGENT_RUN_DEFAULT_BUDGET_V1: Readonly<AgentRunBudgetV1> = Object.fr
 });
 export interface AgentLocalBindingV1 { documentId: string; revision: number; width: number; height: number; }
 export interface AgentPreviewV1 { dataUrl: string; sha256: string; byteLength: number; width: number; height: number; }
+/** ADR 0033: the per-part and per-preview pixel ceiling (was 768 before the amendment). */
+export const MAX_AGENT_PREVIEW_EDGE_V1 = 1024;
+/** ADR 0033 preview-manifest grammar: which image parts ride this request, in order. */
+export const AGENT_PREVIEW_PART_ROLES_V1 = ['current', 'before', 'after', 'diff', 'crop'] as const;
+export type AgentPreviewPartRoleV1 = typeof AGENT_PREVIEW_PART_ROLES_V1[number];
+export const MAX_AGENT_PREVIEW_PARTS_V1 = 4;
+export interface AgentPreviewManifestPartV1 { readonly role: AgentPreviewPartRoleV1; readonly width: number; readonly height: number; }
+export interface AgentPreviewManifestV1 {
+  readonly parts: readonly AgentPreviewManifestPartV1[];
+  /** The document-space coordinate mapping, stated (ADR 0033 / defect D11). */
+  readonly document: Readonly<{ width: number; height: number }>;
+  /** Present exactly when a `crop` part is present. */
+  readonly cropRect?: Readonly<{ x: number; y: number; width: number; height: number }>;
+}
 export interface AgentObservationV1 {
   localBinding: AgentLocalBindingV1 | null;
   observationDigest: string;
@@ -108,10 +154,13 @@ export interface AgentObservationV1 {
   summary: {
     document: { width: number; height: number; revision: number } | null;
     activeLayer: { type: 'raster' | 'group' | 'adjustment' | 'unknown'; visible: boolean; locked: boolean; effectCount: number; maskCount: number; styleCount: number } | null;
-    selection: { x: number; y: number; width: number; height: number; feather: number } | null;
+    /** `coverageBps` (ADR 0031) is harness-computed selection coverage of the document. */
+    selection: { x: number; y: number; width: number; height: number; feather: number; coverageBps?: number } | null;
     structure: { layerCount: number; groupCount: number; visibleLayerCount: number };
   };
   preview?: AgentPreviewV1;
+  /** ADR 0033: harness-computed statement of the image parts riding this request. */
+  previewManifest?: AgentPreviewManifestV1;
 }
 export type AgentJournalKindV1 = 'observation' | 'tool-call' | 'proposal' | 'execution' | 'validation';
 export type AgentJournalOutcomeV1 = 'ok' | 'rejected' | 'failed' | 'skipped';
@@ -136,7 +185,47 @@ export interface AgentCheckpointDiffReceiptV1 { readonly actionId: string; reado
  * every edit against the reviewed goal, never against this text.
  */
 export interface AgentOperatorFeedbackV1 { readonly text: string; readonly consentAcknowledged: true; }
-export interface AgentTurnRequestV1 { version: typeof AGENT_RUN_PROTOCOL_VERSION; runId: string; turn: number; goal: string; budget: AgentRunBudgetV1; observation: AgentObservationV1; journal: readonly AgentJournalEntryV1[]; /** Latest first, capped local inspection receipts. */ readResults: readonly AgentReadResultV1[]; /** Latest first, local-only numerical checkpoint receipts. */ checkpointDiffResults?: readonly AgentCheckpointDiffReceiptV1[]; /** ADR 0020 closed context for a new continuation segment's first observation only. */ continuation?: AgentRunContinuationContextV1; /** Optional consented mid-run steering text; never stored in receipts. */ operatorFeedback?: AgentOperatorFeedbackV1; allowRemoteContent: true; }
+/**
+ * ADR 0031 model-facing feedback. Every field is harness-computed from local
+ * receipts over closed vocabularies and bounded basis-point integers — an
+ * information channel, never a value or authority channel. The model cannot
+ * write these fields (they exist only on the request side of the wire), and
+ * nothing in them is executable.
+ */
+export const MAX_AGENT_OUTCOME_FEEDBACK_ROWS_V1 = 6;
+export interface AgentOutcomeFeedbackAssertionV1 {
+  readonly metric: AgentOutcomeMetricV1;
+  readonly comparator: AgentOutcomeComparatorV1;
+  readonly targetLoBp: number;
+  readonly targetHiBp: number;
+  readonly beforeBp: number | null;
+  readonly afterBp: number | null;
+  readonly deltaBp: number | null;
+  readonly pass: boolean;
+}
+export interface AgentOutcomeFeedbackShortfallV1 {
+  readonly metric: AgentOutcomeMetricV1;
+  readonly comparator: AgentOutcomeComparatorV1;
+  readonly observedBp: number;
+  readonly targetLoBp: number;
+  readonly targetHiBp: number;
+  /** Signed distance to the nearest target bound; negative = below target. */
+  readonly shortfallBp: number;
+}
+export interface AgentOutcomeFeedbackV1 {
+  readonly verdict: 'pass' | 'fail' | 'unverifiable';
+  readonly assertions: readonly AgentOutcomeFeedbackAssertionV1[];
+  readonly aggregateDistanceBp: number;
+  /** Absent when empty — never an empty array on the wire. */
+  readonly shortfall?: readonly AgentOutcomeFeedbackShortfallV1[];
+}
+/** ADR 0031: the closed policy code that refused, plus its pinned teaching-string id. */
+export interface AgentPolicyFeedbackV1 {
+  readonly tool: AgentToolNameV1;
+  readonly code: AgentExecutionPolicyCode;
+  readonly hint: AgentPolicyFeedbackHintIdV1;
+}
+export interface AgentTurnRequestV1 { version: typeof AGENT_RUN_PROTOCOL_VERSION; runId: string; turn: number; goal: string; budget: AgentRunBudgetV1; observation: AgentObservationV1; journal: readonly AgentJournalEntryV1[]; /** Latest first, capped local inspection receipts. */ readResults: readonly AgentReadResultV1[]; /** Latest first, local-only numerical checkpoint receipts. */ checkpointDiffResults?: readonly AgentCheckpointDiffReceiptV1[]; /** ADR 0020 closed context for a new continuation segment's first observation only. */ continuation?: AgentRunContinuationContextV1; /** Optional consented mid-run steering text; never stored in receipts. */ operatorFeedback?: AgentOperatorFeedbackV1; /** ADR 0031: harness-computed expectation outcome of the previous mutation. */ outcomeFeedback?: AgentOutcomeFeedbackV1; /** ADR 0031: harness-computed closed reason for the previous policy rejection. */ policyFeedback?: AgentPolicyFeedbackV1; /** ADR 0031: preserved pre-mutation inspections — the baseline half of before/after. */ baselineReadResults?: readonly AgentReadResultV1[]; allowRemoteContent: true; }
 
 /**
  * ADR 0013 plan-mode bounds and step vocabulary.
@@ -348,6 +437,119 @@ export function parseAgentOperatorFeedbackV1(value: unknown): AgentOperatorFeedb
   return freeze({ text, consentAcknowledged: true });
 }
 
+/** Signed basis-point integer for feedback deltas/shortfalls. */
+function signedBp(value: unknown): number | null { return int(value, -10_000, 10_000); }
+function nullableBp(value: unknown): number | null | undefined {
+  if (value === null) return null;
+  const parsed = int(value, 0, 10_000);
+  return parsed === null ? undefined : parsed;
+}
+
+/**
+ * ADR 0031 strict outcome-feedback parser. Metric ids and comparators come
+ * from the closed `agentOutcomeAssertion` vocabulary; every number is a
+ * bounded (basis-point) integer; arrays are dense, capped, and deduplicated
+ * by metric; `shortfall` is absent-when-empty.
+ */
+export function parseAgentOutcomeFeedbackV1(value: unknown): AgentOutcomeFeedbackV1 | null {
+  const r = ownRecord(value);
+  if (!r || !hasRequiredAndOnlyKeys(r, ['verdict', 'assertions', 'aggregateDistanceBp'], ['verdict', 'assertions', 'aggregateDistanceBp', 'shortfall'])) return null;
+  const verdict = enumValue(r.verdict, ['pass', 'fail', 'unverifiable'] as const);
+  const aggregateDistanceBp = int(r.aggregateDistanceBp, 0, 60_000);
+  if (!verdict || aggregateDistanceBp === null || !denseDataArray(r.assertions, MAX_AGENT_OUTCOME_FEEDBACK_ROWS_V1) || r.assertions.length < 1) return null;
+  const assertions: AgentOutcomeFeedbackAssertionV1[] = [];
+  for (let index = 0; index < r.assertions.length; index += 1) {
+    const row = exact(r.assertions[index], ['metric', 'comparator', 'targetLoBp', 'targetHiBp', 'beforeBp', 'afterBp', 'deltaBp', 'pass']);
+    const metric = row ? enumValue(row.metric, OUTCOME_FEEDBACK_METRICS) : null;
+    const comparator = row ? enumValue(row.comparator, OUTCOME_FEEDBACK_COMPARATORS) : null;
+    const targetLoBp = row ? int(row.targetLoBp, 0, 10_000) : null;
+    const targetHiBp = row ? int(row.targetHiBp, 0, 10_000) : null;
+    const beforeBp = row ? nullableBp(row.beforeBp) : undefined;
+    const afterBp = row ? nullableBp(row.afterBp) : undefined;
+    const deltaBp = row ? (row.deltaBp === null ? null : signedBp(row.deltaBp)) : undefined;
+    const pass = row ? bool(row.pass) : null;
+    if (!row || !metric || !comparator || targetLoBp === null || targetHiBp === null || targetLoBp > targetHiBp
+      || beforeBp === undefined || afterBp === undefined || deltaBp === undefined || (row.deltaBp !== null && deltaBp === null) || pass === null) return null;
+    for (let prior = 0; prior < assertions.length; prior += 1) if (assertions[prior]!.metric === metric) return null;
+    appendArrayItem(assertions, freeze({ metric, comparator, targetLoBp, targetHiBp, beforeBp, afterBp, deltaBp, pass }));
+  }
+  let shortfall: AgentOutcomeFeedbackShortfallV1[] | undefined;
+  if (r.shortfall !== undefined) {
+    if (!denseDataArray(r.shortfall, MAX_AGENT_OUTCOME_FEEDBACK_ROWS_V1) || r.shortfall.length < 1) return null;
+    shortfall = [];
+    for (let index = 0; index < r.shortfall.length; index += 1) {
+      const row = exact(r.shortfall[index], ['metric', 'comparator', 'observedBp', 'targetLoBp', 'targetHiBp', 'shortfallBp']);
+      const metric = row ? enumValue(row.metric, OUTCOME_FEEDBACK_METRICS) : null;
+      const comparator = row ? enumValue(row.comparator, OUTCOME_FEEDBACK_COMPARATORS) : null;
+      const observedBp = row ? int(row.observedBp, 0, 10_000) : null;
+      const targetLoBp = row ? int(row.targetLoBp, 0, 10_000) : null;
+      const targetHiBp = row ? int(row.targetHiBp, 0, 10_000) : null;
+      const shortfallBp = row ? signedBp(row.shortfallBp) : null;
+      if (!row || !metric || !comparator || observedBp === null || targetLoBp === null || targetHiBp === null || targetLoBp > targetHiBp || shortfallBp === null) return null;
+      for (let prior = 0; prior < shortfall.length; prior += 1) if (shortfall[prior]!.metric === metric) return null;
+      appendArrayItem(shortfall, freeze({ metric, comparator, observedBp, targetLoBp, targetHiBp, shortfallBp }));
+    }
+  }
+  return freeze({ verdict, assertions: freeze(assertions), aggregateDistanceBp, ...(shortfall ? { shortfall: freeze(shortfall) } : {}) });
+}
+
+/**
+ * ADR 0031 strict policy-feedback parser. The code must be a member of the
+ * closed feedback-producing policy-code set and the hint must be the exact
+ * id pinned to that code — a mismatched pair fails closed, so no alternate
+ * teaching string can be substituted on the wire.
+ */
+export function parseAgentPolicyFeedbackV1(value: unknown): AgentPolicyFeedbackV1 | null {
+  const r = exact(value, ['tool', 'code', 'hint']);
+  if (!r) return null;
+  const tool = enumValue(r.tool, AGENT_TOOL_NAMES);
+  const policyCode = enumValue(r.code, AGENT_POLICY_FEEDBACK_CODES_V1);
+  if (!tool || !policyCode) return null;
+  const hint = agentPolicyFeedbackHintForCodeV1(policyCode);
+  if (!hint || r.hint !== hint) return null;
+  return freeze({ tool, code: policyCode, hint });
+}
+
+/**
+ * ADR 0033 strict preview-manifest parser: dense ordered parts with unique
+ * closed roles and bounded dimensions, the stated document mapping, and a
+ * document-space crop rect exactly when (and only when) a `crop` part rides.
+ */
+export function parseAgentPreviewManifestV1(value: unknown): AgentPreviewManifestV1 | null {
+  const r = ownRecord(value);
+  if (!r || !hasRequiredAndOnlyKeys(r, ['parts', 'document'], ['parts', 'document', 'cropRect'])) return null;
+  const documentRecord = exact(r.document, ['width', 'height']);
+  const documentWidth = documentRecord ? int(documentRecord.width, 1, 100_000) : null;
+  const documentHeight = documentRecord ? int(documentRecord.height, 1, 100_000) : null;
+  if (!documentRecord || documentWidth === null || documentHeight === null) return null;
+  if (!denseDataArray(r.parts, MAX_AGENT_PREVIEW_PARTS_V1) || r.parts.length < 1) return null;
+  const parts: AgentPreviewManifestPartV1[] = [];
+  let hasCropPart = false;
+  for (let index = 0; index < r.parts.length; index += 1) {
+    const part = exact(r.parts[index], ['role', 'width', 'height']);
+    const role = part ? enumValue(part.role, AGENT_PREVIEW_PART_ROLES_V1) : null;
+    const width = part ? int(part.width, 1, MAX_AGENT_PREVIEW_EDGE_V1) : null;
+    const height = part ? int(part.height, 1, MAX_AGENT_PREVIEW_EDGE_V1) : null;
+    if (!part || !role || width === null || height === null) return null;
+    for (let prior = 0; prior < parts.length; prior += 1) if (parts[prior]!.role === role) return null;
+    if (role === 'crop') hasCropPart = true;
+    appendArrayItem(parts, freeze({ role, width, height }));
+  }
+  let cropRect: AgentPreviewManifestV1['cropRect'];
+  if (r.cropRect !== undefined) {
+    const rect = exact(r.cropRect, ['x', 'y', 'width', 'height']);
+    const x = rect ? int(rect.x, 0, 100_000) : null;
+    const y = rect ? int(rect.y, 0, 100_000) : null;
+    const width = rect ? int(rect.width, 1, 100_000) : null;
+    const height = rect ? int(rect.height, 1, 100_000) : null;
+    if (!rect || x === null || y === null || width === null || height === null
+      || x + width > documentWidth || y + height > documentHeight) return null;
+    cropRect = freeze({ x, y, width, height });
+  }
+  if (hasCropPart !== (cropRect !== undefined)) return null;
+  return freeze({ parts: freeze(parts), document: freeze({ width: documentWidth, height: documentHeight }), ...(cropRect ? { cropRect } : {}) });
+}
+
 export function normalizeAgentRunBudgetV1(value: unknown): AgentRunBudgetV1 | null {
   const r = exact(value, ['maxTurns', 'maxMutations', 'maxVisualObservations']); if (!r) return null;
   const maxTurns = int(r.maxTurns, 1, MAX_AGENT_TURNS), maxMutations = int(r.maxMutations, 0, MAX_AGENT_MUTATIONS), maxVisualObservations = int(r.maxVisualObservations, 0, MAX_AGENT_VISUAL_OBSERVATIONS);
@@ -362,7 +564,8 @@ function parseBinding(value: unknown): AgentLocalBindingV1 | null {
 }
 function parsePreview(value: unknown): AgentPreviewV1 | null {
   const r = exact(value, ['dataUrl', 'sha256', 'byteLength', 'width', 'height']); if (!r) return null;
-  const dataUrl = safeText(r.dataUrl, 22, 1_398_126), sha256 = hash(r.sha256), byteLength = int(r.byteLength, 1, 1_048_576), width = int(r.width, 1, 768), height = int(r.height, 1, 768);
+  // ADR 0033: preview fidelity ceiling raised 768 → 1024; the 1 MiB byte cap is unchanged.
+  const dataUrl = safeText(r.dataUrl, 22, 1_398_126), sha256 = hash(r.sha256), byteLength = int(r.byteLength, 1, 1_048_576), width = int(r.width, 1, MAX_AGENT_PREVIEW_EDGE_V1), height = int(r.height, 1, MAX_AGENT_PREVIEW_EDGE_V1);
   if (!dataUrl || !dataUrl.startsWith('data:image/png;base64,') || !sha256 || byteLength === null || width === null || height === null) return null;
   const payload = dataUrl.slice('data:image/png;base64,'.length);
   const decodedBytes = Math.floor(payload.length * 3 / 4) - (payload.endsWith('==') ? 2 : payload.endsWith('=') ? 1 : 0);
@@ -377,7 +580,8 @@ function parseObservationSummary(value: unknown): AgentObservationV1['summary'] 
   let activeLayer: AgentObservationV1['summary']['activeLayer'] = null;
   if (r.activeLayer !== null) { const a = exact(r.activeLayer, ['type', 'visible', 'locked', 'effectCount', 'maskCount', 'styleCount']); if (!a) return null; const type = enumValue(a.type, ['raster', 'group', 'adjustment', 'unknown'] as const), visible = bool(a.visible), locked = bool(a.locked), effectCount = int(a.effectCount, 0, 10_000), maskCount = int(a.maskCount, 0, 10_000), styleCount = int(a.styleCount, 0, 10_000); if (!type || visible === null || locked === null || effectCount === null || maskCount === null || styleCount === null) return null; activeLayer = freeze({ type, visible, locked, effectCount, maskCount, styleCount }); }
   let selection: AgentObservationV1['summary']['selection'] = null;
-  if (r.selection !== null) { const s = exact(r.selection, ['x', 'y', 'width', 'height', 'feather']); if (!s) return null; const x = int(s.x, -100_000, 100_000), y = int(s.y, -100_000, 100_000), width = int(s.width, 0, 100_000), height = int(s.height, 0, 100_000), feather = int(s.feather, 0, 100_000); if (x === null || y === null || width === null || height === null || feather === null) return null; selection = freeze({ x, y, width, height, feather }); }
+  // ADR 0031: `coverageBps` is an optional additive key (harness-computed selection coverage).
+  if (r.selection !== null) { const s = exact(r.selection, ['x', 'y', 'width', 'height', 'feather', 'coverageBps']) ?? exact(r.selection, ['x', 'y', 'width', 'height', 'feather']); if (!s) return null; const x = int(s.x, -100_000, 100_000), y = int(s.y, -100_000, 100_000), width = int(s.width, 0, 100_000), height = int(s.height, 0, 100_000), feather = int(s.feather, 0, 100_000); const hasCoverage = own.call(s, 'coverageBps'); const coverageBps = hasCoverage ? int(s.coverageBps, 0, 10_000) : null; if (x === null || y === null || width === null || height === null || feather === null || (hasCoverage && coverageBps === null)) return null; selection = freeze({ x, y, width, height, feather, ...(hasCoverage ? { coverageBps: coverageBps! } : {}) }); }
   const st = exact(r.structure, ['layerCount', 'groupCount', 'visibleLayerCount']); if (!st) return null;
   const layerCount = int(st.layerCount, 0, 100_000), groupCount = int(st.groupCount, 0, 100_000), visibleLayerCount = int(st.visibleLayerCount, 0, 100_000);
   if (layerCount === null || groupCount === null || visibleLayerCount === null || groupCount > layerCount || visibleLayerCount > layerCount) return null;
@@ -387,16 +591,26 @@ function parseObservationSummary(value: unknown): AgentObservationV1['summary'] 
 export function parseAgentObservationV1(value: unknown, allowPreview = false): AgentObservationV1 | null {
   const r = ownRecord(value); if (!r) return null;
   const required = ['localBinding','observationDigest','commandCatalogGeneration','summary'];
-  const allowed = [...required, 'documentGraph', ...(allowPreview ? ['preview'] : [])];
+  // ADR 0033: `previewManifest` rides only under the same consent gate as the
+  // preview itself — a manifest states what image parts leave the browser.
+  const allowed = [...required, 'documentGraph', ...(allowPreview ? ['preview', 'previewManifest'] : [])];
   if (!hasRequiredAndOnlyKeys(r, required, allowed)) return null;
   const localBinding = r.localBinding === null ? null : parseBinding(r.localBinding), observationDigest = hash(r.observationDigest), commandCatalogGeneration = hash(r.commandCatalogGeneration), summary = parseObservationSummary(r.summary), documentGraph = r.documentGraph === undefined ? undefined : parseAgentDocumentGraphV1(r.documentGraph), preview = allowPreview && r.preview !== undefined ? parsePreview(r.preview) : undefined;
+  const previewManifest = allowPreview && r.previewManifest !== undefined ? parseAgentPreviewManifestV1(r.previewManifest) : undefined;
   if ((r.localBinding !== null && !localBinding) || !observationDigest || !commandCatalogGeneration || !summary || (r.documentGraph !== undefined && !documentGraph) || (allowPreview && r.preview !== undefined && !preview)) return null;
+  if (allowPreview && r.previewManifest !== undefined && !previewManifest) return null;
   if (localBinding && summary.document && (localBinding.revision !== summary.document.revision || localBinding.width !== summary.document.width || localBinding.height !== summary.document.height)) return null;
   if (documentGraph && (!localBinding
     || documentGraph.document.revision !== localBinding.revision
     || documentGraph.document.width !== localBinding.width
     || documentGraph.document.height !== localBinding.height
     || documentGraph.layers.length !== summary.structure.layerCount)) return null;
+  if (previewManifest) {
+    // The stated coordinate mapping must be the document the summary declares,
+    // and an attached preview must be one of the stated parts.
+    if (summary.document && (previewManifest.document.width !== summary.document.width || previewManifest.document.height !== summary.document.height)) return null;
+    if (preview && !previewManifest.parts.some((part) => part.width === preview.width && part.height === preview.height)) return null;
+  }
   return freeze({
     localBinding,
     observationDigest,
@@ -404,6 +618,7 @@ export function parseAgentObservationV1(value: unknown, allowPreview = false): A
     summary,
     ...(documentGraph ? { documentGraph } : {}),
     ...(preview ? { preview } : {}),
+    ...(previewManifest ? { previewManifest } : {}),
   });
 }
 
@@ -442,6 +657,8 @@ function singleRecipeArgs(value: unknown): Readonly<Record<string, unknown>> | n
 }
 const INSPECTION_METRICS = [
   'luminance-percentiles', 'channel-means', 'clipping', 'contrast', 'noise', 'edge-sharpness', 'alpha-coverage',
+  // ADR 0031/0033 perception metrics (histogram, zones, white balance, saturation, selection coverage).
+  'luminance-histogram', 'zone-stats', 'white-balance', 'saturation', 'selection-coverage',
 ] as const satisfies readonly AgentImageInspectionMetric[];
 const INSPECTION_SCOPES_V1 = ['document', 'active-layer', 'selection'] as const satisfies readonly AgentImageInspectionScope[];
 const INSPECTION_SCOPES_V2 = ['rect'] as const satisfies readonly AgentImageInspectionScope[];
@@ -468,6 +685,15 @@ function emptyArgs(value: unknown): Readonly<Record<string, never>> | null {
   return exact(value, []) ? freeze(Object.create(null) as Record<string, never>) : null;
 }
 
+// Flat `bin00`..`bin15` keys keep the 16-bin histogram a record of bounded
+// scalars like every other metric value (no arrays on this wire).
+const LUMINANCE_HISTOGRAM_KEYS = Object.freeze(Array.from({ length: 16 }, (_ignored, bin) => `bin${String(bin).padStart(2, '0')}`));
+const ZONE_STATS_KEYS = Object.freeze([
+  'highlightsClippedHi', 'highlightsClippedLo', 'highlightsMean',
+  'midtonesClippedHi', 'midtonesClippedLo', 'midtonesMean',
+  'shadowsClippedHi', 'shadowsClippedLo', 'shadowsMean',
+]);
+
 function parseInspectionMetricValue(metric: AgentImageInspectionMetric, value: unknown): unknown | null {
   const keys = metric === 'luminance-percentiles' ? ['p01', 'p50', 'p99']
     : metric === 'channel-means' ? ['blue', 'green', 'red']
@@ -475,7 +701,12 @@ function parseInspectionMetricValue(metric: AgentImageInspectionMetric, value: u
         : metric === 'contrast' ? ['p01ToP99']
           : metric === 'noise' ? ['localResidual']
             : metric === 'edge-sharpness' ? ['adjacentRgbDelta']
-              : ['meanOpacity', 'nonTransparent'];
+              : metric === 'luminance-histogram' ? LUMINANCE_HISTOGRAM_KEYS
+                : metric === 'zone-stats' ? ZONE_STATS_KEYS
+                  : metric === 'white-balance' ? ['blueGreen', 'redGreen']
+                    : metric === 'saturation' ? ['gamutClipped', 'meanChroma', 'p95Chroma']
+                      : metric === 'selection-coverage' ? ['coverageOfBounds', 'coverageOfDocument']
+                        : ['meanOpacity', 'nonTransparent'];
   const r = exact(value, keys);
   if (!r) return null;
   const output: Record<string, number> = Object.create(null);
@@ -617,14 +848,24 @@ export function parseAgentTurnRequestV1(value: unknown, allowPreview = false): A
   const candidate = ownRecord(value);
   if (!candidate) return null;
   const required = ['version','runId','turn','goal','budget','observation','journal','allowRemoteContent'];
-  const allowed = ['version','runId','turn','goal','budget','observation','journal','allowRemoteContent','readResults','checkpointDiffResults','continuation','operatorFeedback'];
+  // ADR 0031: `outcomeFeedback`, `policyFeedback`, and `baselineReadResults`
+  // are optional additive keys, admitted here (the single wire parser every
+  // transport delegates to) with no protocol version bump.
+  const allowed = ['version','runId','turn','goal','budget','observation','journal','allowRemoteContent','readResults','checkpointDiffResults','continuation','operatorFeedback','outcomeFeedback','policyFeedback','baselineReadResults'];
   if (!hasRequiredAndOnlyKeys(candidate, required, allowed)) return null;
   const r = candidate; if (r.version !== AGENT_RUN_PROTOCOL_VERSION || r.allowRemoteContent !== true) return null;
   const runId = id(r.runId), turn = int(r.turn, 1, MAX_AGENT_TURNS), goal = safeGoalText(r.goal, 1, 2000), budget = parseAgentRunBudgetV1(r.budget), observation = parseAgentObservationV1(r.observation, allowPreview), journal = parseJournal(r.journal), readResults = parseReadResults(r.readResults), checkpointDiffResults = parseCheckpointDiffResults(r.checkpointDiffResults);
   const continuation = r.continuation === undefined ? undefined : parseAgentRunContinuationContextV1(r.continuation);
   const operatorFeedback = r.operatorFeedback === undefined ? undefined : parseAgentOperatorFeedbackV1(r.operatorFeedback);
+  const outcomeFeedback = r.outcomeFeedback === undefined ? undefined : parseAgentOutcomeFeedbackV1(r.outcomeFeedback);
+  const policyFeedback = r.policyFeedback === undefined ? undefined : parseAgentPolicyFeedbackV1(r.policyFeedback);
+  // Baseline reads are absent-when-empty: an empty array never rides the wire.
+  const baselineReadResults = r.baselineReadResults === undefined ? undefined : (arrayIsArray(r.baselineReadResults) && r.baselineReadResults.length >= 1 ? parseReadResults(r.baselineReadResults) : null);
   if (r.continuation !== undefined && !continuation) return null;
   if (r.operatorFeedback !== undefined && !operatorFeedback) return null;
+  if (r.outcomeFeedback !== undefined && !outcomeFeedback) return null;
+  if (r.policyFeedback !== undefined && !policyFeedback) return null;
+  if (r.baselineReadResults !== undefined && !baselineReadResults) return null;
   if (!runId || turn === null || !goal || !/[^\s]/u.test(goal) || !budget || !observation || !journal || !readResults || !checkpointDiffResults || turn > budget.maxTurns || (continuation !== undefined && (turn !== 1 || journal.length !== 0))) return null;
   let mutations = 0;
   let visuals = 0;
@@ -634,7 +875,7 @@ export function parseAgentTurnRequestV1(value: unknown, allowPreview = false): A
     if (entry.sideEffect === 'mutation' && entry.outcome !== 'skipped') mutations += 1;
     if (entry.sideEffect === 'visual-observation' && entry.outcome === 'ok') visuals += 1;
   }
-  return mutations > budget.maxMutations || visuals > budget.maxVisualObservations ? null : freeze({ version: AGENT_RUN_PROTOCOL_VERSION, runId, turn, goal, budget, observation, journal, readResults, checkpointDiffResults, ...(continuation ? { continuation } : {}), ...(operatorFeedback ? { operatorFeedback } : {}), allowRemoteContent: true });
+  return mutations > budget.maxMutations || visuals > budget.maxVisualObservations ? null : freeze({ version: AGENT_RUN_PROTOCOL_VERSION, runId, turn, goal, budget, observation, journal, readResults, checkpointDiffResults, ...(continuation ? { continuation } : {}), ...(operatorFeedback ? { operatorFeedback } : {}), ...(outcomeFeedback ? { outcomeFeedback } : {}), ...(policyFeedback ? { policyFeedback } : {}), ...(baselineReadResults ? { baselineReadResults } : {}), allowRemoteContent: true });
 }
 export function parseAgentTurnResponseV1(value: unknown, localDocumentId?: string, bounds?: { width: number; height: number }): AgentTurnResponseV1 | null {
   const r = ownRecord(value); if (!r || !hasRequiredAndOnlyKeys(r, ['version','runId','turn','model','profile','proposal','actionId','actionDigest','basedOnObservationDigest'], ['version','runId','turn','model','profile','proposal','actionId','actionDigest','basedOnObservationDigest','intent','expectation','reviewProposalV2']) || r.version !== AGENT_RUN_PROTOCOL_VERSION || r.profile !== AGENT_RUN_PROFILE) return null;
@@ -689,6 +930,9 @@ export async function fingerprintAgentObservationV1(observation: AgentObservatio
     documentGraph: observation.documentGraph ?? null,
     preview,
     summary: observation.summary,
+    // ADR 0033: bind the manifest only when present so manifest-free
+    // observations keep their pre-amendment digest bytes.
+    ...(observation.previewManifest ? { previewManifest: observation.previewManifest } : {}),
   };
   return freeze(Object.assign(Object.create(null), { observationDigest: await sha256Json(providerVisible) }));
 }
