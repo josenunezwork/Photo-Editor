@@ -16707,6 +16707,14 @@ function parseAgentPolicyFeedbackV1(value5) {
   if (!hint || r.hint !== hint) return null;
   return freeze3({ tool: tool2, code: policyCode, hint });
 }
+function boundedRect(value5) {
+  const rect = exact5(value5, ["x", "y", "width", "height"]);
+  const x = rect ? int(rect.x, 0, 1e5) : null;
+  const y = rect ? int(rect.y, 0, 1e5) : null;
+  const width = rect ? int(rect.width, 1, 1e5) : null;
+  const height = rect ? int(rect.height, 1, 1e5) : null;
+  return x === null || y === null || width === null || height === null ? null : freeze3({ x, y, width, height });
+}
 function parseAgentPreviewManifestV1(value5) {
   const r = ownRecord(value5);
   if (!r || !hasRequiredAndOnlyKeys(r, ["parts", "document"], ["parts", "document", "cropRect"])) return null;
@@ -16729,13 +16737,9 @@ function parseAgentPreviewManifestV1(value5) {
   }
   let cropRect;
   if (r.cropRect !== void 0) {
-    const rect = exact5(r.cropRect, ["x", "y", "width", "height"]);
-    const x = rect ? int(rect.x, 0, 1e5) : null;
-    const y = rect ? int(rect.y, 0, 1e5) : null;
-    const width = rect ? int(rect.width, 1, 1e5) : null;
-    const height = rect ? int(rect.height, 1, 1e5) : null;
-    if (!rect || x === null || y === null || width === null || height === null || x + width > documentWidth || y + height > documentHeight) return null;
-    cropRect = freeze3({ x, y, width, height });
+    const rect = boundedRect(r.cropRect);
+    if (!rect || rect.x + rect.width > documentWidth || rect.y + rect.height > documentHeight) return null;
+    cropRect = rect;
   }
   if (hasCropPart !== (cropRect !== void 0)) return null;
   return freeze3({ parts: freeze3(parts), document: freeze3({ width: documentWidth, height: documentHeight }), ...cropRect ? { cropRect } : {} });
@@ -17063,9 +17067,12 @@ function parseAgentProposalV1(value5) {
     return tool2 && args && !arrayIsArray(args) ? freeze3({ kind: "tool-call", tool: tool2, args }) : null;
   }
   if (r.kind === "visual-check") {
-    const x = exact5(r, ["kind", "reasonCode"]);
+    const x = exact5(r, ["kind", "reasonCode"]) ?? exact5(r, ["kind", "reasonCode", "rect"]);
     const reasonCode = x && enumValue(x.reasonCode, ["verify-preview", "verify-result", "inspect-state"]);
-    return reasonCode ? freeze3({ kind: "visual-check", reasonCode }) : null;
+    if (!x || !reasonCode) return null;
+    if (x.rect === void 0) return freeze3({ kind: "visual-check", reasonCode });
+    const rect = boundedRect(x.rect);
+    return rect ? freeze3({ kind: "visual-check", reasonCode, rect }) : null;
   }
   if (r.kind === "local-region-review") {
     const x = exact5(r, ["kind", "reasonCode"]);
@@ -17088,22 +17095,40 @@ function parseAgentProposalV1(value5) {
     const steps = [];
     for (let index = 0; index < x.steps.length; index += 1) {
       const step = ownRecord(x.steps[index]);
-      if (!step || !hasExactKeys2(step, ["tool", "targetKind"]) && !hasExactKeys2(step, ["tool", "targetKind", "operation"])) return null;
+      const stepKeys = ["tool", "targetKind", ...step && step.operation !== void 0 ? ["operation"] : [], ...step && step.presetId !== void 0 ? ["presetId"] : []];
+      if (!step || !hasExactKeys2(step, stepKeys)) return null;
       const tool2 = step ? enumValue(step.tool, AGENT_TOOL_NAMES) : null;
       const targetKind = step ? enumValue(step.targetKind, AGENT_PLAN_TARGET_KINDS_V1) : null;
       const operation = step?.operation;
+      const presetId = step?.presetId;
       if (!step || !tool2 || !targetKind || operation !== void 0 && (typeof operation !== "string" || !/^[a-z][a-z0-9-]{0,63}$/u.test(operation))) return null;
-      appendArrayItem(steps, freeze3({ tool: tool2, targetKind, ...operation === void 0 ? {} : { operation } }));
+      if (presetId !== void 0 && (typeof presetId !== "string" || !/^[a-z][a-z0-9-]{1,40}$/u.test(presetId))) return null;
+      appendArrayItem(steps, freeze3({ tool: tool2, targetKind, ...operation === void 0 ? {} : { operation }, ...presetId === void 0 ? {} : { presetId } }));
     }
     return freeze3({ kind: "plan-proposal", steps: freeze3(steps) });
   }
   return null;
 }
+function parsePreviewParts(value5, observation) {
+  const manifest = observation.previewManifest;
+  if (!manifest || !denseDataArray2(value5, MAX_AGENT_PREVIEW_PARTS_V1 - 1) || value5.length < 1) return null;
+  const parts = [];
+  for (let index = 0; index < value5.length; index += 1) {
+    const r = exact5(value5[index], ["role", "dataUrl", "sha256", "byteLength", "width", "height"]);
+    const role = r ? enumValue(r.role, AGENT_PREVIEW_PART_ROLES_V1) : null;
+    const image = r ? parsePreview({ dataUrl: r.dataUrl, sha256: r.sha256, byteLength: r.byteLength, width: r.width, height: r.height }) : null;
+    if (!r || !role || !image) return null;
+    if (!manifest.parts.some((part) => part.role === role && part.width === image.width && part.height === image.height)) return null;
+    if (parts.some((prior) => prior.role === role)) return null;
+    appendArrayItem(parts, freeze3({ role, ...image }));
+  }
+  return freeze3(parts);
+}
 function parseAgentTurnRequestV1(value5, allowPreview = false) {
   const candidate = ownRecord(value5);
   if (!candidate) return null;
   const required = ["version", "runId", "turn", "goal", "budget", "observation", "journal", "allowRemoteContent"];
-  const allowed = ["version", "runId", "turn", "goal", "budget", "observation", "journal", "allowRemoteContent", "readResults", "checkpointDiffResults", "continuation", "operatorFeedback", "outcomeFeedback", "policyFeedback", "baselineReadResults"];
+  const allowed = ["version", "runId", "turn", "goal", "budget", "observation", "journal", "allowRemoteContent", "readResults", "checkpointDiffResults", "continuation", "operatorFeedback", "outcomeFeedback", "policyFeedback", "baselineReadResults", "previewParts"];
   if (!hasRequiredAndOnlyKeys(candidate, required, allowed)) return null;
   const r = candidate;
   if (r.version !== AGENT_RUN_PROTOCOL_VERSION || r.allowRemoteContent !== true) return null;
@@ -17113,11 +17138,13 @@ function parseAgentTurnRequestV1(value5, allowPreview = false) {
   const outcomeFeedback = r.outcomeFeedback === void 0 ? void 0 : parseAgentOutcomeFeedbackV1(r.outcomeFeedback);
   const policyFeedback = r.policyFeedback === void 0 ? void 0 : parseAgentPolicyFeedbackV1(r.policyFeedback);
   const baselineReadResults = r.baselineReadResults === void 0 ? void 0 : arrayIsArray(r.baselineReadResults) && r.baselineReadResults.length >= 1 ? parseReadResults(r.baselineReadResults) : null;
+  const previewParts = r.previewParts === void 0 ? void 0 : allowPreview && observation ? parsePreviewParts(r.previewParts, observation) : null;
   if (r.continuation !== void 0 && !continuation) return null;
   if (r.operatorFeedback !== void 0 && !operatorFeedback) return null;
   if (r.outcomeFeedback !== void 0 && !outcomeFeedback) return null;
   if (r.policyFeedback !== void 0 && !policyFeedback) return null;
   if (r.baselineReadResults !== void 0 && !baselineReadResults) return null;
+  if (r.previewParts !== void 0 && !previewParts) return null;
   if (!runId || turn === null || !goal || !/[^\s]/u.test(goal) || !budget || !observation || !journal || !readResults || !checkpointDiffResults || turn > budget.maxTurns || continuation !== void 0 && (turn !== 1 || journal.length !== 0)) return null;
   let mutations = 0;
   let visuals = 0;
@@ -17127,7 +17154,7 @@ function parseAgentTurnRequestV1(value5, allowPreview = false) {
     if (entry.sideEffect === "mutation" && entry.outcome !== "skipped") mutations += 1;
     if (entry.sideEffect === "visual-observation" && entry.outcome === "ok") visuals += 1;
   }
-  return mutations > budget.maxMutations || visuals > budget.maxVisualObservations ? null : freeze3({ version: AGENT_RUN_PROTOCOL_VERSION, runId, turn, goal, budget, observation, journal, readResults, checkpointDiffResults, ...continuation ? { continuation } : {}, ...operatorFeedback ? { operatorFeedback } : {}, ...outcomeFeedback ? { outcomeFeedback } : {}, ...policyFeedback ? { policyFeedback } : {}, ...baselineReadResults ? { baselineReadResults } : {}, allowRemoteContent: true });
+  return mutations > budget.maxMutations || visuals > budget.maxVisualObservations ? null : freeze3({ version: AGENT_RUN_PROTOCOL_VERSION, runId, turn, goal, budget, observation, journal, readResults, checkpointDiffResults, ...continuation ? { continuation } : {}, ...operatorFeedback ? { operatorFeedback } : {}, ...outcomeFeedback ? { outcomeFeedback } : {}, ...policyFeedback ? { policyFeedback } : {}, ...baselineReadResults ? { baselineReadResults } : {}, ...previewParts ? { previewParts } : {}, allowRemoteContent: true });
 }
 function encodedWithin(text, maximum) {
   if (text.length > maximum) return false;
@@ -19744,7 +19771,8 @@ var AGENT_PROVIDER_SYSTEM_INSTRUCTIONS = [
 ].join("\n");
 var AGENT_PROVIDER_PLAN_INSTRUCTIONS_V1 = [
   "This turn additionally offers propose_plan. Use it only when the goal explicitly asks for two or more distinct operations that are all inside the small set of tools listed in its schema, and only as the very first call of the run. Every plan step must name its closed operation. Otherwise ignore it and propose the earliest single operation as usual.",
-  "A plan is a description, not permission: it executes nothing, and the local user must approve it before it changes anything about how the run is reviewed. Give between two and eight ordered steps, each naming only a supplied tool and whether it acts on the whole document, the active layer, or nothing. Never place parameters, handles, coordinates, identifiers, or file names in a plan, and after it is approved follow it in order \u2014 a departure returns the run to reviewing every change."
+  "A plan is a description, not permission: it executes nothing, and the local user must approve it before it changes anything about how the run is reviewed. Give between two and eight ordered steps, each naming only a supplied tool and whether it acts on the whole document, the active layer, or nothing. Never place parameters, handles, coordinates, identifiers, or file names in a plan, and after it is approved follow it in order \u2014 a departure returns the run to reviewing every change.",
+  'For a qualitative goal that names no numeric values (for example "warm this up a bit"), do not invent parameters: add a shipped presetId to the matching plan step; its audited system values are shown to the user for approval.'
 ].join("\n");
 function agentProviderSystemInstructionsV1() {
   return AGENT_PROVIDER_SYSTEM_INSTRUCTIONS;
@@ -19933,6 +19961,7 @@ var AGENT_PROPOSE_PLAN_SCHEMA = {
         additionalProperties: false,
         properties: {
           operation: { enum: AGENT_PLAN_STEP_OPERATION_ENUM_V1, type: "string" },
+          presetId: { description: "Optional shipped-preset id; the harness resolves it to system-shipped parameter values shown to the local user on the plan card. The step must still name the preset\u2019s own tool, operation, and targetKind.", pattern: "^[a-z][a-z0-9-]{1,40}$", type: "string" },
           targetKind: { enum: AGENT_PLAN_TARGET_KINDS_V1, type: "string" },
           tool: { enum: AGENT_PLAN_ELIGIBLE_API_SAFE_TOOL_NAMES_V1, type: "string" }
         },
@@ -20061,16 +20090,21 @@ function providerPreview(request) {
   if (!manifest) {
     return [{ detail: "high", imageUrl: preview.dataUrl, inlineLabel: "IMAGE 1 \u2014 current" }];
   }
-  const images = [preview];
+  const extrasByRole = /* @__PURE__ */ new Map();
+  for (const part of request.previewParts ?? []) {
+    if (!extrasByRole.has(part.role)) extrasByRole.set(part.role, part);
+  }
   const contexts = [];
-  let nextImage = 0;
+  let mainUsed = false;
   for (let index = 0; index < manifest.parts.length && contexts.length < 4; index += 1) {
     const part = manifest.parts[index];
-    const image = images[nextImage];
-    if (!part || !image) break;
-    if (image.width !== part.width || image.height !== part.height) continue;
+    if (!part) break;
+    const extra = extrasByRole.get(part.role);
+    const image = extra ?? (mainUsed ? void 0 : preview);
+    if (!image || image.width !== part.width || image.height !== part.height) continue;
+    if (extra) extrasByRole.delete(part.role);
+    else mainUsed = true;
     contexts.push({ detail: "high", imageUrl: image.dataUrl, inlineLabel: "IMAGE " + String(index + 1) + " \u2014 " + part.role });
-    nextImage += 1;
   }
   return contexts;
 }
@@ -20084,7 +20118,7 @@ function agentProviderPlanProposalFromArgumentsV1(callArguments) {
     if (!step || typeof step.tool !== "string") return null;
     const canonical = AGENT_PLAN_ELIGIBLE_TOOLS_V1.find((candidate) => candidate === step.tool || automationApiSafeToolName(candidate) === step.tool);
     if (canonical === void 0) return null;
-    steps.push({ targetKind: step.targetKind, tool: canonical, ...step.operation === void 0 ? {} : { operation: step.operation } });
+    steps.push({ targetKind: step.targetKind, tool: canonical, ...step.operation === void 0 ? {} : { operation: step.operation }, ...typeof step.presetId === "string" ? { presetId: step.presetId } : {} });
   }
   return parseAgentProposalV1({ kind: "plan-proposal", steps });
 }

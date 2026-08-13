@@ -27,6 +27,11 @@ import {
   type AgentPlanPresetIdV1,
   type AgentPlanPresetV1,
 } from '@/lib/automation/agent/agentPlanPresets';
+import {
+  tearDownAgentRunPlanV1,
+  type AgentRunPlanEvaluationV1,
+  type AgentRunPlanStateV1,
+} from '@/lib/automation/agent/agentRunPlan';
 import type { AgentPlanStepV1 } from '@/lib/automation/agent/agentRunProtocol';
 
 const freeze = <T,>(value: T): T => Object.freeze(value);
@@ -302,4 +307,42 @@ export function agentPresetPlanActMatchesV1(
   if (ownValue(record, 'target') !== expected.target) return false;
   if (ownValue(record, 'op') !== expected.op) return false;
   return paramsMatch(expected.params as Readonly<Record<string, unknown>>, ownValue(record, 'params'));
+}
+
+/**
+ * ADR 0034 §Decision 4 (the recommended tighten): holds a cursor advance to
+ * the displayed preset values. Where `evaluateAgentRunPlanProposalV1` matched
+ * the pending step by `tool · operation · target` and advanced the cursor, a
+ * preset-born step must ALSO byte-match the act the operator saw on the card
+ * (`agentPresetPlanActMatchesV1`). A deviation returns the exact ADR 0013
+ * plan-departure evaluation — `plan-drift` teardown, review-now — the same
+ * closed code, timeline entry, and journal silence the existing departure
+ * path already has; no new vocabulary. Pure and inert everywhere else: a
+ * non-advancing evaluation, a preset-free step (null resolution), or a
+ * matching act returns the input evaluation `Object.is`-unchanged, which is
+ * how the caller detects that plan relief must also be withdrawn.
+ */
+export function pinAgentPresetPlanEvaluationV1(
+  evaluation: AgentRunPlanEvaluationV1,
+  livePlan: AgentRunPlanStateV1 | null,
+  resolutions: readonly (AgentPresetPlanResolutionV1 | null)[],
+  tool: unknown,
+  args: unknown,
+  activeLayerHandle: string | null,
+): AgentRunPlanEvaluationV1 {
+  if (!livePlan) return evaluation;
+  if (evaluation.outcome !== 'plan-step-matched' && evaluation.outcome !== 'plan-completed') {
+    return evaluation;
+  }
+  // `livePlan.cursor` is the pre-advance cursor: the index of the step this
+  // proposal just matched, which is the index the resolutions align to.
+  const resolution = resolutions[livePlan.cursor] ?? null;
+  if (resolution === null) return evaluation;
+  if (agentPresetPlanActMatchesV1(resolution, tool, args, activeLayerHandle)) return evaluation;
+  return freeze({
+    outcome: 'plan-torn-down' as const,
+    timing: 'review-now' as const,
+    state: tearDownAgentRunPlanV1(livePlan, 'plan-drift'),
+    teardownCode: 'plan-drift' as const,
+  });
 }

@@ -113,6 +113,32 @@ export function PlanReviewCard({
                 <span className="font-medium text-secondary"> · edits the image</span>
               ) : null}
             </span>
+            {/*
+              ADR 0034: a preset-born step shows the shipped values the
+              operator is approving — the label and every concrete value from
+              the closed preset table. Local copy resolved harness-side; the
+              model authored only the id, never a number. Rows wrap, so the
+              block stays readable at any pane width.
+            */}
+            {step.preset ? (
+              <span
+                className="mt-1 block rounded border border-border bg-panel-raised px-2 py-1"
+                data-testid="agent-run-plan-step-preset"
+              >
+                <span className="block text-[11px] font-medium leading-4 text-primary">
+                  {step.preset.label}
+                  <span className="font-normal text-muted"> — shipped preset values</span>
+                </span>
+                <span className="mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5">
+                  {step.preset.values.map((row) => (
+                    <span className="text-[11px] leading-4 text-secondary" key={row.name}>
+                      {row.name}{" "}
+                      <span className="font-medium text-primary">{row.value}</span>
+                    </span>
+                  ))}
+                </span>
+              </span>
+            ) : null}
           </li>
         ))}
       </ol>

@@ -197,12 +197,19 @@ import {
 import { captureAgentImageInspectionV1, captureAgentRectInspectionV2 } from '@/lib/automation/agent/agentImageInspection';
 import { computeAgentColorRangeSelectionV1, type AgentColorRangeSelectionV1 } from '@/lib/automation/agent/agentColorRangeSelection';
 import { parseAgentDocumentPixelRectV2 } from '@/lib/automation/agent/agentObservationContractV2';
-import { AgentCheckpointDiffBaselineStoreV1, type AgentCheckpointDeltaESamplerV1, type AgentCheckpointDiffCapabilityV1 } from '@/lib/automation/agent/agentCheckpointDiff';
-import { AGENT_CHECKPOINT_DIFF_IMAGE_MAX_BYTES, createExactAgentCheckpointDiffImageResult } from '@/lib/automation/agent/agentCheckpointDiffImage';
+// Checkpoint-diff math and heatmap encoding are agent-run traffic only, so
+// both modules are type-only here and resolved through the memoized dynamic
+// import in `resolveAgentCheckpointDiffStores` — the same install-precache
+// eviction their CIEDE2000 sampler already uses (ADR 0031).
+import type { AgentCheckpointDeltaESamplerV1, AgentCheckpointDiffBaselineStoreV1, AgentCheckpointDiffCapabilityV1 } from '@/lib/automation/agent/agentCheckpointDiff';
 import { parseAgentRasterTransformV1, type AgentRasterTransformV1 } from '@/lib/automation/agent/agentRasterTransform';
 import { resolveAgentLayerHandleV1, type AgentLayerBindingV1 } from '@/lib/automation/agent/agentDocumentGraph';
 import { executeExactAgentResourceCommand, type ExactAgentResourceCommandResult } from '@/lib/automation/agent/agentExactResourceCommand';
-import { agentImageInspectionMaxEdge, agentImageInspectionReadbackIsBounded, maskAgentImageInspectionSelectionSample } from './agentImageInspectionSample';
+// `./agentImageInspectionSample` is deliberately NOT statically imported: its
+// bounded-readback and selection-masking loops are agent-run traffic only, so
+// the module is resolved lazily (see `resolveAgentInspectionSampleModule`) and
+// routed to the on-demand agent segment — the same install-precache eviction
+// `agentSelectionCoverageCompute` and `agentColorDifference` already use.
 import { createCanvasActionOutcome, useCanvasActionsRegistry, type AgentImageInspectionRequest, type AutomationTransientDocumentLease, type CanvasActionOutcome, type CanvasMutationOptions, type CompositeSnapshot, type CompositeSnapshotRequest, type ExportRequest, type ExportScope, type HistoryScrubPreview, type InteractiveExportRequest, type LibrarySnapshotCaptureRequest, type NewDocumentRequest, type PlaceDocumentCompositeCopyRequest, type PlaceDocumentCompositeCopyResult, type PreparedReviewedExport, type ReviewedExportDownloadResult, type ReviewedExportPreparationRequest, type SizeRequest, type ToastAction, type ToastTone } from './CanvasActionsContext';
 import { createExactCompositeSnapshot, encodeBoundedCompositeSnapshot } from './boundedCompositeSnapshot';
 import {
@@ -742,6 +749,7 @@ async function encodeAgentCheckpointDiffRaster(
   height: number,
   data: Uint8ClampedArray,
   isCurrent: () => boolean,
+  maxBytes: number,
 ): Promise<{ dataUrl: string; byteLength: number } | null> {
   const pixels: ReadbackPixels = {
     width,
@@ -751,7 +759,7 @@ async function encodeAgentCheckpointDiffRaster(
   const snapshot = await encodeBoundedCompositeSnapshot({
     includeDataUrl: true,
     isCurrent,
-    maxBytes: AGENT_CHECKPOINT_DIFF_IMAGE_MAX_BYTES,
+    maxBytes,
     maxEdge: Math.max(width, height),
     minEdge: Math.min(64, Math.max(width, height)),
     readPixels: () => pixels,
@@ -4861,6 +4869,16 @@ export function CanvasView() {
     } catch { return null; }
   }, []);
 
+  // Agent-run-only sampling bounds (max-edge, readback cap, selection mask):
+  // one memoized dynamic import keeps the module out of the precached entry;
+  // an import failure reads as an absent capture seam and every inspection
+  // path below fails closed to null, exactly like the coverage module.
+  const agentInspectionSampleModuleRef = useRef<Promise<typeof import('./agentImageInspectionSample') | null> | null>(null);
+  const resolveAgentInspectionSampleModule = useCallback(
+    () => agentInspectionSampleModuleRef.current ??= import('./agentImageInspectionSample').catch(() => null),
+    [],
+  );
+
   const inspectImage = useCallback(
     async ({ documentId, expectedDocument, expectedRevision, metrics, scope, rect }: AgentImageInspectionRequest) => {
       const compositor = compositorRef.current;
@@ -4883,7 +4901,9 @@ export function CanvasView() {
       }
 
       try {
-        const maxEdge = agentImageInspectionMaxEdge(currentDocument.width, currentDocument.height);
+        const sampleModule = await resolveAgentInspectionSampleModule();
+        if (!sampleModule) return null;
+        const maxEdge = sampleModule.agentImageInspectionMaxEdge(currentDocument.width, currentDocument.height);
         if (maxEdge === null) return null;
         // ADR 0031: coverage math is agent-run traffic — resolved lazily so it
         // stays out of the precached entry; an unavailable module reads as an
@@ -4922,12 +4942,12 @@ export function CanvasView() {
                   ? compositor.captureCompositeRectSample(target, trustedRect!, 65_536)
                   : compositor.captureCompositeSample(target, maxEdge),
               );
-              if (!agentImageInspectionReadbackIsBounded(sampled)) throw new Error('Image inspection sample exceeded its local readback limit.');
+              if (!sampleModule.agentImageInspectionReadbackIsBounded(sampled)) throw new Error('Image inspection sample exceeded its local readback limit.');
               if (scope === 'rect') return sampled;
               if (scope !== 'selection') return sampled;
               const selection = currentDocument.selection;
               if (!selection?.bounds) throw new Error('Make a selection before inspecting the selection.');
-              const masked = maskAgentImageInspectionSelectionSample(sampled, currentDocument.width, currentDocument.height, selection);
+              const masked = sampleModule.maskAgentImageInspectionSelectionSample(sampled, currentDocument.width, currentDocument.height, selection);
               if (!masked) throw new Error('The selection inspection sample was unavailable.');
               return masked;
             },
@@ -4937,51 +4957,73 @@ export function CanvasView() {
         return null;
       }
     },
-    [],
+    [resolveAgentInspectionSampleModule],
   );
 
   // ADR 0031: the CIEDE2000 sampler is constructor-injected and dynamically
-  // imported so the perceptual math stays out of this precached chunk. Both
-  // stores are created exactly once, after the one-time import settles; an
-  // import failure degrades to the sampler-free stores (the optional ΔE
-  // metric pair is then simply absent) rather than blocking checkpoints. The
+  // imported so the perceptual math stays out of this precached chunk — and
+  // (IMP43-47 integration) the checkpoint-diff store and heatmap encoder ride
+  // the same one-time dynamic import, because checkpoint diffs exist solely on
+  // agent-run traffic, when the on-demand agent segment is already resident.
+  // Both stores are created exactly once, after the one-time import settles; a
+  // sampler import failure degrades to the sampler-free stores (the optional
+  // ΔE metric pair is then simply absent) rather than blocking checkpoints,
+  // while a store-module failure fails the whole seam closed to null. The
   // visual diff keeps its own baseline store: `capture` bumps a store-wide
   // generation, so sharing would let either path revoke the other's one-use
   // post-commit capability.
-  const agentCheckpointDiffStoresRef = useRef<Promise<{ metrics: AgentCheckpointDiffBaselineStoreV1; image: AgentCheckpointDiffBaselineStoreV1 }> | null>(null);
-  const resolveAgentCheckpointDiffStores = useCallback(() => agentCheckpointDiffStoresRef.current ??= import('@/lib/automation/agent/agentColorDifference')
-    .then((module) => module.deltaE2000Srgb8 as AgentCheckpointDeltaESamplerV1 | null, () => null)
-    .then((sampler) => ({ metrics: new AgentCheckpointDiffBaselineStoreV1(sampler), image: new AgentCheckpointDiffBaselineStoreV1(sampler) })), []);
+  const agentCheckpointDiffStoresRef = useRef<Promise<{
+    metrics: AgentCheckpointDiffBaselineStoreV1;
+    image: AgentCheckpointDiffBaselineStoreV1;
+    imageModule: typeof import('@/lib/automation/agent/agentCheckpointDiffImage');
+  } | null> | null>(null);
+  const resolveAgentCheckpointDiffStores = useCallback(() => agentCheckpointDiffStoresRef.current ??= Promise.all([
+    import('@/lib/automation/agent/agentCheckpointDiff'),
+    import('@/lib/automation/agent/agentCheckpointDiffImage'),
+    import('@/lib/automation/agent/agentColorDifference')
+      .then((module) => module.deltaE2000Srgb8 as AgentCheckpointDeltaESamplerV1 | null, () => null),
+  ]).then(
+    ([diffModule, imageModule, sampler]) => ({
+      metrics: new diffModule.AgentCheckpointDiffBaselineStoreV1(sampler),
+      image: new diffModule.AgentCheckpointDiffBaselineStoreV1(sampler),
+      imageModule,
+    }),
+    () => null,
+  ), []);
   const agentCheckpointCapabilityRef = useRef<AgentCheckpointDiffCapabilityV1 | null>(null);
   const checkpointDiff = useCallback(async ({ documentId, expectedDocument, expectedRevision, previewDigest, samplerVersion, scope, mode }: import('./CanvasActionsContext').AgentCheckpointDiffRequest) => {
-    const store = (await resolveAgentCheckpointDiffStores()).metrics;
+    const stores = await resolveAgentCheckpointDiffStores();
+    const store = stores?.metrics;
+    const sampleModule = await resolveAgentInspectionSampleModule();
     const compositor = compositorRef.current;
     const currentDocument = useEditorStore.getState().document;
-    if (scope !== 'document' || !compositor || !currentDocument || !compositeSnapshotIdentityMatches(currentDocument, expectedDocument, documentId, expectedRevision)) return null;
+    if (!store || !sampleModule || scope !== 'document' || !compositor || !currentDocument || !compositeSnapshotIdentityMatches(currentDocument, expectedDocument, documentId, expectedRevision)) return null;
     try {
-      const maxEdge = agentImageInspectionMaxEdge(currentDocument.width, currentDocument.height);
+      const maxEdge = sampleModule.agentImageInspectionMaxEdge(currentDocument.width, currentDocument.height);
       if (maxEdge === null) return null;
       const pixels = readPixelOnlyDocumentOutput(
         'agent-observation-preview',
         currentDocument,
         (target) => compositor.captureCompositeSample(target, maxEdge),
       );
-      if (!agentImageInspectionReadbackIsBounded(pixels)) return null;
+      if (!sampleModule.agentImageInspectionReadbackIsBounded(pixels)) return null;
       const input = { document: currentDocument, documentId, revision: currentDocument.revision, previewDigest, samplerVersion, scope, documentWidth: currentDocument.width, documentHeight: currentDocument.height, pixels } as const;
       if (!compositeSnapshotIdentityMatches(useEditorStore.getState().document, currentDocument, documentId, expectedRevision)) return null;
       if (mode === 'capture') { const captured = store.captureWithCapability(input); agentCheckpointCapabilityRef.current = captured?.capability ?? null; return null; }
       return agentCheckpointCapabilityRef.current ? store.diffWithCapability(agentCheckpointCapabilityRef.current, input) : null;
     } catch { return null; }
-  }, [resolveAgentCheckpointDiffStores]);
+  }, [resolveAgentCheckpointDiffStores, resolveAgentInspectionSampleModule]);
 
   const agentCheckpointDiffImageCapabilityRef = useRef<AgentCheckpointDiffCapabilityV1 | null>(null);
   const checkpointDiffImage = useCallback(async ({ documentId, expectedDocument, expectedRevision, previewDigest, samplerVersion, scope, mode, rasters: rastersMode }: import('./CanvasActionsContext').AgentCheckpointDiffImageRequest) => {
-    const store = (await resolveAgentCheckpointDiffStores()).image;
+    const stores = await resolveAgentCheckpointDiffStores();
+    const store = stores?.image;
+    const sampleModule = await resolveAgentInspectionSampleModule();
     const compositor = compositorRef.current;
     const currentDocument = useEditorStore.getState().document;
-    if (scope !== 'document' || !compositor || !currentDocument || !compositeSnapshotIdentityMatches(currentDocument, expectedDocument, documentId, expectedRevision)) return null;
+    if (!stores || !store || !sampleModule || scope !== 'document' || !compositor || !currentDocument || !compositeSnapshotIdentityMatches(currentDocument, expectedDocument, documentId, expectedRevision)) return null;
     try {
-      const maxEdge = agentImageInspectionMaxEdge(currentDocument.width, currentDocument.height);
+      const maxEdge = sampleModule.agentImageInspectionMaxEdge(currentDocument.width, currentDocument.height);
       if (maxEdge === null) return null;
       // The exact bounded readback the metrics path uses: one GPU sample per
       // call, downsampled in GL before readPixels, never a second render.
@@ -4990,7 +5032,7 @@ export function CanvasView() {
         currentDocument,
         (target) => compositor.captureCompositeSample(target, maxEdge),
       );
-      if (!agentImageInspectionReadbackIsBounded(pixels)) return null;
+      if (!sampleModule.agentImageInspectionReadbackIsBounded(pixels)) return null;
       const input = { document: currentDocument, documentId, revision: currentDocument.revision, previewDigest, samplerVersion, scope, documentWidth: currentDocument.width, documentHeight: currentDocument.height, pixels } as const;
       const isCurrent = () => compositeSnapshotIdentityMatches(useEditorStore.getState().document, currentDocument, documentId, expectedRevision);
       if (!isCurrent()) return null;
@@ -5009,10 +5051,11 @@ export function CanvasView() {
       // result carries only bounded PNG data URLs and numeric receipts. The
       // heatmap is the load-bearing raster; the opt-in mask is best-effort and
       // its encode failure never voids the heatmap.
-      const heatmap = await encodeAgentCheckpointDiffRaster(rasters.width, rasters.height, rasters.heatmap, isCurrent);
+      const maxBytes = stores.imageModule.AGENT_CHECKPOINT_DIFF_IMAGE_MAX_BYTES;
+      const heatmap = await encodeAgentCheckpointDiffRaster(rasters.width, rasters.height, rasters.heatmap, isCurrent, maxBytes);
       if (!heatmap) return null;
-      const mask = rasters.mask ? await encodeAgentCheckpointDiffRaster(rasters.width, rasters.height, rasters.mask, isCurrent) : null;
-      return createExactAgentCheckpointDiffImageResult({
+      const mask = rasters.mask ? await encodeAgentCheckpointDiffRaster(rasters.width, rasters.height, rasters.mask, isCurrent, maxBytes) : null;
+      return stores.imageModule.createExactAgentCheckpointDiffImageResult({
         width: rasters.width,
         height: rasters.height,
         totalPixelCount: rasters.totalPixelCount,
@@ -5025,7 +5068,7 @@ export function CanvasView() {
         heatmapPngByteLength: heatmap.byteLength,
       });
     } catch { return null; }
-  }, [resolveAgentCheckpointDiffStores]);
+  }, [resolveAgentCheckpointDiffStores, resolveAgentInspectionSampleModule]);
 
   // This is the sole Canvas gateway for the first agent-owned raster resource
   // command. It translates the provider-safe DTO into a local plan without

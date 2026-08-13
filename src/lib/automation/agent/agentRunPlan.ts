@@ -791,6 +791,22 @@ export const AGENT_PLAN_CLASS_COPY_V1: Readonly<Record<AgentPlanDeferrableClassV
   'text-creation': 'Reversible text layer added to the document',
 });
 
+/**
+ * ADR 0034: one shipped-preset value row for the plan card. Structurally the
+ * same shape `presetPlanAdmission.ts` builds from the closed preset table —
+ * local copy derived from system-shipped constants, never model text.
+ */
+export interface AgentRunPlanStepPresetValueV1 {
+  readonly name: string;
+  readonly value: string;
+}
+
+/** ADR 0034: a step's shipped-preset display — the label and every concrete value. */
+export interface AgentRunPlanStepPresetDisplayV1 {
+  readonly label: string;
+  readonly values: readonly AgentRunPlanStepPresetValueV1[];
+}
+
 export interface AgentRunPlanStepViewV1 {
   readonly index: number;
   readonly tool: AgentToolNameV1;
@@ -803,6 +819,13 @@ export interface AgentRunPlanStepViewV1 {
   readonly effectLabel: string;
   readonly mutates: boolean;
   readonly state: 'pending' | 'done';
+  /**
+   * ADR 0034: the shipped-preset values this step resolves to, or null for a
+   * step that named no preset. The operator who approves the plan approves
+   * these displayed values; the workspace's act pinning holds execution to
+   * exactly them.
+   */
+  readonly preset: AgentRunPlanStepPresetDisplayV1 | null;
 }
 
 export interface AgentRunPlanViewV1 {
@@ -827,13 +850,20 @@ export interface AgentRunPlanViewV1 {
  * `fit` is optional and defaults to null so a caller that only has a plan state
  * keeps working unchanged; supplying it is what lets the card say what the plan
  * costs instead of only what it does.
+ *
+ * `presetDisplays` (ADR 0034) is optional and index-aligned with the steps:
+ * the shipped-preset display for each preset-born step, null elsewhere. A
+ * caller that passes nothing gets the exact pre-ADR view (every step's
+ * `preset` is null), so a preset-free plan renders byte-identically to today.
  */
 export function agentRunPlanViewModelV1(
   state: AgentRunPlanStateV1,
   fit: AgentRunPlanBudgetFitV1 | null = null,
+  presetDisplays: readonly (AgentRunPlanStepPresetDisplayV1 | null)[] | null = null,
 ): AgentRunPlanViewV1 {
   let mutationStepCount = 0;
   const steps = state.steps.map((step, index) => {
+    const presetDisplay = presetDisplays?.[index] ?? null;
     const operationClass = agentPlanStepOperationClassV1(step.tool);
     const deferrableClass = agentPlanDeferrableClassV1(operationClass);
     const mutates = agentPlanStepMutatesV1(step.tool);
@@ -855,6 +885,13 @@ export function agentRunPlanViewModelV1(
         : AGENT_PLAN_CLASS_COPY_V1[deferrableClass],
       mutates,
       state: (index < state.cursor ? 'done' : 'pending') as 'pending' | 'done',
+      preset: presetDisplay === null
+        ? null
+        : Object.freeze({
+            label: presetDisplay.label,
+            values: Object.freeze(presetDisplay.values.map((row) =>
+              Object.freeze({ name: row.name, value: row.value }))),
+          }),
     });
   });
   return Object.freeze({

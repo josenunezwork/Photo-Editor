@@ -304,7 +304,7 @@ import {
 } from "./runWorkspace/PlanReviewCard";
 import {
   admitAgentPresetPlanStepsV1,
-  agentPresetPlanActMatchesV1,
+  pinAgentPresetPlanEvaluationV1,
   type AgentPresetPlanResolutionV1,
 } from "./runWorkspace/presetPlanAdmission";
 import { useFocusHandoffs } from "./runWorkspace/focusHandoff";
@@ -1559,6 +1559,9 @@ export function AgentRunWorkspace({
     cumulativeRawJournalRef.current = [];
     // ADR 0024 amendment: the run record is cleared, so its remainder is too.
     setRunUnservedClauses(null);
+    // ADR 0034: the run record is cleared, so its preset resolutions are too —
+    // a later run's plan must never be pinned to another run's shipped values.
+    planPresetResolutionsRef.current = [];
     readResultsRef.current = Object.freeze([]);
     clearModelFeedbackState();
     checkpointDiffResultsRef.current = Object.freeze([]);
@@ -2705,6 +2708,8 @@ export function AgentRunWorkspace({
         cumulativeRawJournalRef.current = [];
         // ADR 0024 amendment: the run record is cleared, so its remainder is too.
         setRunUnservedClauses(null);
+        // ADR 0034: preset resolutions are part of the run record too.
+        planPresetResolutionsRef.current = [];
         persistedCheckpointJournalRef.current = [];
         setContinuationSeed(null);
       }
@@ -3498,7 +3503,15 @@ export function AgentRunWorkspace({
           }
           setStage("paused");
           const planDecision = await awaitPlanReview(
-            agentRunPlanViewModelV1(admission.state),
+            // ADR 0034: index-aligned shipped-preset displays ride the view so
+            // the card shows the concrete values the operator is approving.
+            agentRunPlanViewModelV1(
+              admission.state,
+              null,
+              presetAdmission.resolutions.map(
+                (resolution) => resolution?.display ?? null,
+              ),
+            ),
             controller.signal,
           );
           if (controller.signal.aborted || stopRequestedRef.current) return;
@@ -3696,12 +3709,33 @@ export function AgentRunWorkspace({
         // that instant; it cannot resurrect a completed, torn-down, or expired
         // plan and has no independent drift judgment.
         const livePlan = planStateRef.current;
-        const approvedPlanStep = approvedAgentRunPlanPendingStepV1(livePlan, planScope);
-        const planEvaluation = evaluateAgentRunPlanProposalV1(
+        let approvedPlanStep = approvedAgentRunPlanPendingStepV1(livePlan, planScope);
+        let planEvaluation = evaluateAgentRunPlanProposalV1(
           livePlan,
           response.proposal,
           planScope,
         );
+        // ADR 0034 act pinning: a preset-born step that matched by
+        // tool · operation · target must ALSO byte-match the shipped values
+        // the operator saw on the card. A deviation is exactly the existing
+        // ADR 0013 departure — `plan-drift` teardown, review-every-change,
+        // the same timeline entry, nothing journalled — and the deviated act
+        // additionally loses the plan's proof relief, so the unchanged
+        // execution policy reviews it as an ordinary un-planned proposal.
+        if (response.proposal.kind === "tool-call") {
+          const pinnedEvaluation = pinAgentPresetPlanEvaluationV1(
+            planEvaluation,
+            livePlan,
+            planPresetResolutionsRef.current,
+            response.proposal.tool,
+            response.proposal.args,
+            planScope.activeLayerHandle,
+          );
+          if (pinnedEvaluation !== planEvaluation) {
+            approvedPlanStep = undefined;
+            planEvaluation = pinnedEvaluation;
+          }
+        }
         if (planEvaluation.state !== planStateRef.current) {
           planStateRef.current = planEvaluation.state;
           if (!planPreviewConsentIsLive()) revokePlanPreviewConsent();
@@ -3803,6 +3837,8 @@ export function AgentRunWorkspace({
             cumulativeRawJournalRef.current = [];
             // ADR 0024 amendment: the run record is cleared, so its remainder is too.
             setRunUnservedClauses(null);
+            // ADR 0034: preset resolutions are part of the run record too.
+            planPresetResolutionsRef.current = [];
             readResultsRef.current = Object.freeze([]);
             clearModelFeedbackState();
             checkpointDiffResultsRef.current = Object.freeze([]);
@@ -4633,6 +4669,9 @@ export function AgentRunWorkspace({
     cumulativeRawJournalRef.current = [];
     // ADR 0024 amendment: the run record is cleared, so its remainder is too.
     setRunUnservedClauses(null);
+    // ADR 0034: the run record is cleared, so its preset resolutions are too —
+    // a later run's plan must never be pinned to another run's shipped values.
+    planPresetResolutionsRef.current = [];
     readResultsRef.current = Object.freeze([]);
     clearModelFeedbackState();
     checkpointDiffResultsRef.current = Object.freeze([]);
@@ -4697,6 +4736,8 @@ export function AgentRunWorkspace({
       cumulativeRawJournalRef.current = [];
       // ADR 0024 amendment: the run record is cleared, so its remainder is too.
       setRunUnservedClauses(null);
+      // ADR 0034: preset resolutions are part of the run record too.
+      planPresetResolutionsRef.current = [];
       readResultsRef.current = Object.freeze([]);
       clearModelFeedbackState();
       checkpointDiffResultsRef.current = Object.freeze([]);
@@ -5146,6 +5187,8 @@ export function AgentRunWorkspace({
       cumulativeRawJournalRef.current = [];
       // ADR 0024 amendment: the run record is cleared, so its remainder is too.
       setRunUnservedClauses(null);
+      // ADR 0034: preset resolutions are part of the run record too.
+      planPresetResolutionsRef.current = [];
       rejectedProposalRef.current = null;
       resultEligibilityRef.current = null;
       rendererRecoveryRequiredRef.current = false;
@@ -6299,6 +6342,8 @@ export function AgentRunWorkspace({
           cumulativeRawJournalRef.current = [];
           // ADR 0024 amendment: the run record is cleared, so its remainder is too.
           setRunUnservedClauses(null);
+          // ADR 0034: preset resolutions are part of the run record too.
+          planPresetResolutionsRef.current = [];
           // IMP15 lane F: hydration restores redacted counters only; the
           // accepted-mutation ledger stays empty so a resumed run can never
           // export a partial procedure.
