@@ -457,6 +457,35 @@ describe('Gemini Node transport', () => {
     expect(body.store).toBe(false);
   });
 
+  it('raises media resolution exactly when a high-detail image part rides (ADR 0033)', async () => {
+    const png = 'data:image/png;base64,iVBORw0KGgo=';
+    const capture = async (detail?: 'high' | 'low') => {
+      const fetcher = vi.fn(async () => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'Done.' }] }, finishReason: 'STOP' }] })));
+      await geminiNodeResponder({ apiKey: 'gemini-test-key', fetcher })({
+        ...request,
+        input: [{
+          content: [
+            { text: 'IMAGE 1 \u2014 after', type: 'input_text' as const },
+            { ...(detail ? { detail } : {}), image_url: png, type: 'input_image' as const },
+          ],
+          role: 'user' as const,
+        }],
+      });
+      const calls = fetcher.mock.calls as unknown as Array<[unknown, RequestInit]>;
+      return JSON.parse(calls[0][1].body as string) as { contents: Array<{ parts: unknown[] }>; generationConfig: Record<string, unknown> };
+    };
+    const high = await capture('high');
+    expect(high.generationConfig.mediaResolution).toBe('MEDIA_RESOLUTION_HIGH');
+    // The interleaved label part precedes the image part in exact order.
+    expect(high.contents[0]?.parts).toEqual([
+      { text: 'IMAGE 1 \u2014 after' },
+      { inlineData: { data: 'iVBORw0KGgo=', mimeType: 'image/png' } },
+    ]);
+    // Low/absent detail keeps the previous request bytes: no resolution key.
+    expect((await capture('low')).generationConfig).not.toHaveProperty('mediaResolution');
+    expect((await capture()).generationConfig).not.toHaveProperty('mediaResolution');
+  });
+
   it('returns each tool output to Gemini with its matching function name', async () => {
     const fetcher = vi.fn(async () => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'Done.' }] }, finishReason: 'STOP' }] })));
     await geminiNodeResponder({ apiKey: 'gemini-test-key', fetcher })({

@@ -17,6 +17,8 @@ import {
   runAgentProviderTurnV1,
 } from './agentProviderTurn';
 import { AGENT_PLAN_ELIGIBLE_TOOLS_V1 } from './agentRunPlan';
+import { AGENT_OUTCOME_METRIC_IDS, parseAgentOutcomeExpectationV1 } from './agentOutcomeAssertion';
+import { AGENT_POLICY_FEEDBACK_HINT_TEXT_V1 } from './agentPolicyFeedbackCopy';
 import type { OpenAiResponsesRequest } from '../provider/responsesProtocol';
 
 const hash = 'a'.repeat(64);
@@ -74,16 +76,21 @@ describe('agent provider turn v1', () => {
   it('exposes only the closed round tool surface', () => {
     const definitions = agentProviderTurnToolDefinitionsV1();
     const names = definitions.map((definition) => definition.name);
-    expect(names).toEqual(expect.arrayContaining([
-      'gimpshop_get_status', 'gimpshop_apply_photo_action',
-      'gimpshop_set_layer_properties', 'gimpshop_inspect_image', 'gimpshop_add_adjustment',
+    // ADR 0032: the fixed goal-independent declaration set, exactly.
+    expect(names).toEqual([
+      'gimpshop_inspect_image', 'gimpshop_apply_photo_action',
+      'gimpshop_set_layer_properties', 'gimpshop_add_adjustment',
       'gimpshop_transform_layer', 'gimpshop_revert_last_agent_change', 'gimpshop_resize_canvas',
-      'gimpshop_transform_raster_layer',
       'gimpshop_apply_portable_look', 'gimpshop_add_text_layer',
       'gimpshop_manage_effect', 'gimpshop_manage_selection', 'gimpshop_manage_layer_stack',
       'gimpshop_manage_layer_mask', 'gimpshop_request_export',
       'gimpshop_request_agent_review', 'gimpshop_finish_agent_run', 'gimpshop_report_agent_capability_gap',
-    ]));
+    ]);
+    // Consolidated out of the declaration set (parsers remain for wire compat).
+    expect(names).not.toEqual(expect.arrayContaining(['gimpshop_get_status']));
+    expect(names).not.toEqual(expect.arrayContaining(['gimpshop_select_rect']));
+    expect(names).not.toEqual(expect.arrayContaining(['gimpshop_inspect_rect']));
+    expect(names).not.toEqual(expect.arrayContaining(['gimpshop_transform_raster_layer']));
     expect(names).not.toEqual(expect.arrayContaining([
       'gimpshop_invoke_tool', 'gimpshop_apply_recipe', 'gimpshop_validate_recipe', 'gimpshop_create_blank_document',
       'gimpshop_run_project_batch', 'gimpshop_export', 'gimpshop_list_editor_commands',
@@ -99,7 +106,7 @@ describe('agent provider turn v1', () => {
     expect(photoAction?.parameters).toEqual({
       additionalProperties: false,
       properties: {
-        action: { enum: expect.any(Array), type: 'string' },
+        action: { description: expect.stringContaining('denoise = Denoise'), enum: expect.any(Array), type: 'string' },
         expectation: { maxLength: 1024, type: 'string' },
         intent: { maxLength: 280, type: 'string' },
       },
@@ -118,7 +125,8 @@ describe('agent provider turn v1', () => {
         blendMode: { enum: expect.any(Array), type: 'string' },
         expectation: { maxLength: 1024, type: 'string' },
         intent: { maxLength: 280, type: 'string' },
-        layer: { pattern: '^layer-(?:[1-9]|[1-9][0-9]{1,2})$', type: 'string' },
+        // D10: one unified declared handle grammar across every tool.
+        layer: { pattern: '^layer-(?:[1-9]|[1-9][0-9]{0,3})$', type: 'string' },
         opacityBps: { maximum: 10_000, minimum: 0, type: 'integer' },
         visible: { type: 'boolean' },
       },
@@ -131,12 +139,51 @@ describe('agent provider turn v1', () => {
     expect(layerSchema).not.toContain('const');
     expect(layerSchema).toContain('"minimum":0');
     expect(layerSchema).toContain('"maximum":10000');
-    for (const name of ['gimpshop_inspect_image', 'gimpshop_add_adjustment', 'gimpshop_transform_layer', 'gimpshop_transform_raster_layer', 'gimpshop_revert_last_agent_change', 'gimpshop_resize_canvas', 'gimpshop_apply_portable_look', 'gimpshop_add_text_layer', 'gimpshop_manage_effect', 'gimpshop_manage_selection', 'gimpshop_manage_layer_stack']) {
+    // D10: every declared layer-handle pattern is the one shared constant.
+    for (const definition of definitions) {
+      const patterns = JSON.stringify(definition.parameters).match(/\^layer-[^"]+/g) ?? [];
+      for (const pattern of patterns) expect(pattern).toBe('^layer-(?:[1-9]|[1-9][0-9]{0,3})$');
+    }
+    for (const name of ['gimpshop_inspect_image', 'gimpshop_add_adjustment', 'gimpshop_transform_layer', 'gimpshop_revert_last_agent_change', 'gimpshop_apply_portable_look', 'gimpshop_add_text_layer', 'gimpshop_manage_effect', 'gimpshop_manage_selection', 'gimpshop_manage_layer_stack']) {
       const schema = JSON.stringify(definitions.find((definition) => definition.name === name)?.parameters);
       expect(schema).not.toContain('anyOf');
       expect(schema).not.toContain('oneOf');
       expect(schema).not.toContain('const');
     }
+    // D10: resize_canvas states its either/or grammar as far as JSON Schema
+    // allows — an anyOf of bare required alternatives plus a described XOR.
+    const resize = definitions.find((definition) => definition.name === 'gimpshop_resize_canvas');
+    expect((resize?.parameters as { anyOf: unknown }).anyOf).toEqual([
+      { required: ['width', 'height', 'anchor'] },
+      { required: ['operation'] },
+    ]);
+    expect((resize?.parameters as { description: string }).description).toContain('never both');
+    // ADR 0032/0033: the one inspection door covers the rect scope.
+    const inspect = definitions.find((definition) => definition.name === 'gimpshop_inspect_image');
+    const inspectProperties = (inspect?.parameters as { properties: Record<string, { enum?: string[]; items?: { enum: string[] } }> }).properties;
+    expect(inspectProperties.scope?.enum).toEqual(['document', 'active-layer', 'selection', 'rect']);
+    expect(inspectProperties.metrics?.items?.enum).toEqual([
+      'luminance-percentiles', 'channel-means', 'clipping', 'contrast', 'noise', 'edge-sharpness', 'alpha-coverage',
+      'luminance-histogram', 'zone-stats', 'white-balance', 'saturation', 'selection-coverage',
+    ]);
+    expect(inspectProperties.rect).toBeDefined();
+    // ADR 0032: transform_layer's declared enum folds in the raster flips and
+    // D10 bounds rotation to one full turn in millidegrees.
+    const transformProperties = (definitions.find((definition) => definition.name === 'gimpshop_transform_layer')?.parameters as { properties: Record<string, { enum?: string[]; maximum?: number; minimum?: number }> }).properties;
+    expect(transformProperties.operation?.enum).toEqual(expect.arrayContaining(['flip-horizontal', 'flip-vertical', 'rotate', 'set-position']));
+    expect(transformProperties.milliDegrees?.maximum).toBe(360_000);
+    expect(transformProperties.milliDegrees?.minimum).toBe(-360_000);
+    // D10: export required set shrinks to the real decisions; the rest carry
+    // documented defaults.
+    const exportSchema = definitions.find((definition) => definition.name === 'gimpshop_request_export')?.parameters as { properties: Record<string, { description?: string }>; required: string[] };
+    expect(exportSchema.required).toEqual(['format', 'scope', 'background']);
+    expect(exportSchema.properties.maxBytes?.description).toContain('52428800');
+    expect(exportSchema.properties.quality?.description).toContain('0.9');
+    expect(exportSchema.properties.filenamePrefix?.description).toContain('"export"');
+    // ADR 0033: request_agent_review gains the optional crop-framing rect.
+    const review = definitions.find((definition) => definition.name === 'gimpshop_request_agent_review')?.parameters as { properties: Record<string, unknown>; required: string[] };
+    expect(Object.keys(review.properties).sort()).toEqual(['expectation', 'intent', 'reasonCode', 'rect', 'reviewType']);
+    expect(review.required).toEqual(['reviewType', 'reasonCode']);
     const addAdjustment = definitions.find((definition) => definition.name === 'gimpshop_add_adjustment');
     const textParameters = addText?.parameters as { readonly properties?: Record<string, unknown> };
     expect(textParameters.properties?.fontFamily).toEqual({ enum: expect.any(Array), type: 'string' });
@@ -147,20 +194,9 @@ describe('agent provider turn v1', () => {
     const selectionParameters = definitions.find((definition) => definition.name === 'gimpshop_manage_selection')?.parameters as { readonly properties?: Record<string, unknown> };
     const portableLookParameters = definitions.find((definition) => definition.name === 'gimpshop_apply_portable_look')?.parameters as { readonly properties?: Record<string, unknown> };
     expect(selectionParameters.properties?.radius).toEqual({ maximum: 512, minimum: 1, type: 'integer' });
-    expect(portableLookParameters.properties?.presetId).toEqual({ enum: AI_TREATMENT_PORTABLE_LOOK_IDS, type: 'string' });
-    const rasterTransform = definitions.find((definition) => definition.name === 'gimpshop_transform_raster_layer');
-    expect(rasterTransform?.description).toContain('fresh visual review');
-    expect(rasterTransform?.parameters).toEqual({
-      additionalProperties: false,
-      properties: {
-        expectation: { maxLength: 1024, type: 'string' },
-        intent: { maxLength: 280, type: 'string' },
-        layer: { pattern: '^layer-(?:[1-9]|[1-9][0-9]{1,2})$', type: 'string' },
-        operation: { enum: ['flip-horizontal', 'flip-vertical'], type: 'string' },
-      },
-      required: ['layer', 'operation'],
-      type: 'object',
-    });
+    expect(portableLookParameters.properties?.presetId).toEqual({ description: expect.stringContaining('cyanotype = Cyanotype'), enum: AI_TREATMENT_PORTABLE_LOOK_IDS, type: 'string' });
+    // The one transform door still teaches the mandatory post-flip review.
+    expect(definitions.find((definition) => definition.name === 'gimpshop_transform_layer')?.description).toContain('fresh visual review');
     const adjustmentParameters = addAdjustment?.parameters as {
       readonly additionalProperties?: boolean;
       readonly properties?: { readonly params?: { readonly additionalProperties?: boolean; readonly properties?: Record<string, unknown> } };
@@ -194,156 +230,108 @@ describe('agent provider turn v1', () => {
     });
   });
 
-  it('keeps every turn beneath Gemini declaration complexity by selecting only goal-relevant actions', () => {
-    const names = agentProviderTurnToolDefinitionsForGoalV1('Flip the active layer horizontally').map((definition) => definition.name);
-    expect(names).toContain('gimpshop_transform_raster_layer');
-    expect(names).not.toContain('gimpshop_add_text_layer');
-    expect(names).not.toContain('gimpshop_manage_effect');
-    expect(names).toHaveLength(6);
-  });
-
-  it('keeps terminal paths, goal families, and previously used families available under the fixed provider budget', () => {
-    const names = agentProviderTurnToolDefinitionsForGoalV1(
-      'Flip the active layer horizontally, then increase brightness and add a caption.',
-      ['gimpshop.manage_effect'],
-    ).map((definition) => definition.name);
-    expect(names).toEqual(expect.arrayContaining([
-      'gimpshop_transform_raster_layer', 'gimpshop_add_adjustment', 'gimpshop_add_text_layer',
-      'gimpshop_manage_effect', 'gimpshop_request_agent_review',
-      'gimpshop_finish_agent_run', 'gimpshop_report_agent_capability_gap',
-    ]));
-    expect(names).toHaveLength(9);
-    expect(names.length).toBeLessThanOrEqual(MAX_AGENT_PROVIDER_TOOL_DECLARATIONS_V1);
-  });
-
-  it.each([
-    ['Oil Paint', 'gimpshop_apply_photo_action'],
-    ['Dehaze', 'gimpshop_apply_photo_action'],
-    ['Gaussian Blur', 'gimpshop_manage_effect'],
-    ['Lock the active layer', 'gimpshop_manage_layer_stack'],
-    ['Set the color label', 'gimpshop_manage_layer_stack'],
-    ['Enable clipping', 'gimpshop_manage_layer_stack'],
-    ['Apply a style preset', 'gimpshop_manage_layer_stack'],
-    ['Group this layer', 'gimpshop_manage_layer_stack'],
-    ['Revert the last agent change', 'gimpshop_revert_last_agent_change'],
-    ['Select all', 'gimpshop_manage_selection'],
-    ['Resize canvas', 'gimpshop_resize_canvas'],
-    ['Rotate the layer', 'gimpshop_transform_layer'],
-  ])('makes the advertised %s family reachable without implementation jargon', (goal, expected) => {
-    expect(agentProviderTurnToolDefinitionsForGoalV1(goal).map((definition) => definition.name)).toContain(expected);
-  });
-
-  it.each([
-    ['Reveal the active layer', 'gimpshop_set_layer_properties'],
-    ['Conceal the active layer', 'gimpshop_set_layer_properties'],
-    ['Make the active layer invisible', 'gimpshop_set_layer_properties'],
-    ['Set layer opacity to 60%', 'gimpshop_set_layer_properties'],
-    ['Use Multiply blend mode', 'gimpshop_set_layer_properties'],
-    ['Unlock the active layer', 'gimpshop_manage_layer_stack'],
-    ['Enable the active layer mask', 'gimpshop_manage_layer_stack'],
-    ['Disable the active layer mask', 'gimpshop_manage_layer_stack'],
-    ['Set the active layer adjustment scope to backdrop', 'gimpshop_manage_layer_stack'],
-    ['Set clipping base scope', 'gimpshop_manage_layer_stack'],
-    ['Rename the active layer', 'gimpshop_manage_layer_stack'],
-    ['Move the active layer up', 'gimpshop_manage_layer_stack'],
-    ['Group the active layer', 'gimpshop_manage_layer_stack'],
-    ['Ungroup the active layer', 'gimpshop_manage_layer_stack'],
-    ['Add a group', 'gimpshop_manage_layer_stack'],
-    ['Apply a style preset', 'gimpshop_manage_layer_stack'],
-    ['Undo the last agent change', 'gimpshop_revert_last_agent_change'],
-    ['Reverse the last agent change', 'gimpshop_revert_last_agent_change'],
-    ['Roll back the last agent change', 'gimpshop_revert_last_agent_change'],
-    ['Mirror the active layer', 'gimpshop_transform_raster_layer'],
-    ['Center the active layer', 'gimpshop_transform_layer'],
-    ['Fit the layer to canvas', 'gimpshop_transform_layer'],
-    ['Fill the canvas with the layer', 'gimpshop_transform_layer'],
-    ['Clear the selection', 'gimpshop_manage_selection'],
-    ['Deselect', 'gimpshop_manage_selection'],
-    ['Reduce noise', 'gimpshop_apply_photo_action'],
-    ['Remove haze', 'gimpshop_apply_photo_action'],
-    ['Fix noisy grain across the whole photo', 'gimpshop_apply_photo_action'],
-    ['Fix grain in this image', 'gimpshop_apply_photo_action'],
-    ['Reduce grain in this photo', 'gimpshop_apply_photo_action'],
-    ['Remove noise from this image', 'gimpshop_apply_photo_action'],
-    ['Improve this noisy photo', 'gimpshop_apply_photo_action'],
-    ['Fix haze and clarity across the whole photo', 'gimpshop_apply_photo_action'],
-    ['Restore the tonal range across the whole photo', 'gimpshop_apply_photo_action'],
-    ['Correct dynamic range across the whole photo', 'gimpshop_apply_photo_action'],
-    ['Correct overall exposure and contrast', 'gimpshop_apply_photo_action'],
-    ['Hide the active layer', 'gimpshop_set_layer_properties'],
-    ['Show the active layer', 'gimpshop_set_layer_properties'],
-    ['Clip active layer to below', 'gimpshop_manage_layer_stack'],
-    ['Unclip active layer from below', 'gimpshop_manage_layer_stack'],
-    ['Position the active layer', 'gimpshop_transform_layer'],
-    ['Resize document canvas', 'gimpshop_resize_canvas'],
-    ['Set document size', 'gimpshop_resize_canvas'],
-    ['Add a headline', 'gimpshop_add_text_layer'],
-    ['Add copy', 'gimpshop_add_text_layer'],
-    ['Resize the canvas', 'gimpshop_resize_canvas'],
-    ['Resize the document', 'gimpshop_resize_canvas'],
-    ['Size the canvas', 'gimpshop_resize_canvas'],
-    ['Clip the active layer to below', 'gimpshop_manage_layer_stack'],
-    ['Add the words', 'gimpshop_add_text_layer'],
-  ])('routes policy-valid natural command wording to %s', (goal, expected) => {
-    expect(agentProviderTurnToolDefinitionsForGoalV1(goal).map((definition) => definition.name)).toContain(expected);
-  });
-
-  it('does not route quoted text-layer content as an unrelated tool command', () => {
-    const names = agentProviderTurnToolDefinitionsForGoalV1('Add the words “resize the canvas”').map((definition) => definition.name);
-    expect(names).toContain('gimpshop_add_text_layer');
-    expect(names).not.toContain('gimpshop_resize_canvas');
-  });
-
-  it('does not advertise unsupported Levels while retaining a legacy photo-action family under cap pressure', () => {
-    expect(agentProviderTurnToolDefinitionsForGoalV1('Levels').map((definition) => definition.name)).not.toContain('gimpshop_add_adjustment');
-    const names = agentProviderTurnToolDefinitionsForGoalV1(
-      'Levels, group, select all, gaussian blur, add text, apply sepia, resize canvas, flip, rotate, and denoise.',
-      ['gimpshop.apply_recipe'],
-    ).map((definition) => definition.name);
+  it('declares one fixed, goal-independent set on every turn (ADR 0032)', () => {
+    const fixed = agentProviderTurnToolDefinitionsV1();
+    // Goal text and journal history no longer route declarations: the exact
+    // same list rides "fix the white balance", "make the subject pop", a flip
+    // request, and a long-journal turn alike, so the recovery tool and every
+    // mutation door are always present (defect D1).
+    for (const [goal, priorTools] of [
+      ['fix the white balance', []],
+      ['make the subject pop', []],
+      ['brighten just the sky', []],
+      ['Flip the active layer horizontally', []],
+      ['Add a headline', ['gimpshop.apply_recipe', 'gimpshop.manage_effect', 'gimpshop.manage_selection']],
+    ] as const) {
+      expect(agentProviderTurnToolDefinitionsForGoalV1(goal, priorTools)).toEqual(fixed);
+    }
+    const names = fixed.map((definition) => definition.name);
+    expect(names).toContain('gimpshop_revert_last_agent_change');
     expect(names).toContain('gimpshop_apply_photo_action');
-    expect(names).toContain('gimpshop_manage_layer_stack');
-    expect(names.length).toBe(MAX_AGENT_PROVIDER_TOOL_DECLARATIONS_V1);
+    expect(names).toContain('gimpshop_apply_portable_look');
+    expect(fixed.length).toBeLessThanOrEqual(MAX_AGENT_PROVIDER_TOOL_DECLARATIONS_V1);
+    // The raised cap holds the fixed set plus the turn-one plan declaration
+    // with slack, and stays a hard guard for future additions.
+    expect(MAX_AGENT_PROVIDER_TOOL_DECLARATIONS_V1).toBe(20);
+    expect(fixed.length).toBe(17);
+    expect(agentProviderTurnToolDefinitionsForGoalV1('any goal', [], { planEligible: true }).length).toBe(18);
   });
 
-  it('bounds continuity so a long history cannot displace the fresh current-goal family', () => {
-    const names = agentProviderTurnToolDefinitionsForGoalV1('Add a headline', [
-      'gimpshop.apply_recipe', 'gimpshop.set_layer_properties', 'gimpshop.add_adjustment',
-      'gimpshop.transform_layer', 'gimpshop.transform_raster_layer', 'gimpshop.resize_canvas',
-      'gimpshop.apply_portable_look', 'gimpshop.manage_effect', 'gimpshop.manage_selection',
-    ]).map((definition) => definition.name);
-    expect(names).toContain('gimpshop_add_text_layer');
-    expect(names).toContain('gimpshop_manage_selection');
-    expect(names.length).toBeLessThanOrEqual(MAX_AGENT_PROVIDER_TOOL_DECLARATIONS_V1);
+  it('teaches exactly the declared set: every declared tool taught, every taught tool declared', () => {
+    const instructions = agentProviderSystemInstructionsV1();
+    const declaredShortNames = agentProviderTurnToolDefinitionsV1()
+      .map((definition) => definition.name.replace(/^gimpshop_/, ''));
+    // Every declared tool is taught by name in the fixed system instruction.
+    for (const shortName of declaredShortNames) {
+      expect(instructions).toContain(shortName);
+    }
+    // The plan declaration is taught exactly when it is declared: by the
+    // turn-conditional plan instructions, never the base instruction.
+    expect(instructions).not.toContain('propose_plan');
+    // Every tool-like name the instruction teaches is declared. The tokenizer
+    // finds snake_case identifiers; narration/feedback field names are not
+    // tool names and are allowed.
+    const nonToolIdentifiers = new Set([
+      'agent_run_v1', 'needs_user_input',
+    ]);
+    const taught = [...new Set(instructions.match(/[a-z][a-z0-9]*(?:_[a-z0-9]+)+/g) ?? [])]
+      .filter((identifier) => !nonToolIdentifiers.has(identifier));
+    for (const identifier of taught) {
+      expect(declaredShortNames, identifier + ' is taught but not declared').toContain(identifier);
+    }
+    // The consolidated spellings are gone from the teaching entirely.
+    for (const gone of ['get_status', 'select_rect', 'inspect_rect', 'transform_raster_layer']) {
+      expect(instructions).not.toContain(gone);
+    }
   });
 
-  it('keeps the first eight explicit families plus one recent normalized prior under cap pressure', () => {
-    const goal = 'Denoise, set opacity, increase brightness, rotate, flip, resize canvas, apply sepia, add a headline, gaussian blur, select all, and group.';
-    const withPrior = agentProviderTurnToolDefinitionsForGoalV1(goal, ['gimpshop.manage_layer_stack']).map((definition) => definition.name);
-    const withoutPrior = agentProviderTurnToolDefinitionsForGoalV1(goal).map((definition) => definition.name);
-    expect(withPrior).toEqual(expect.arrayContaining([
-      'gimpshop_apply_photo_action', 'gimpshop_set_layer_properties', 'gimpshop_add_adjustment',
-      'gimpshop_transform_layer', 'gimpshop_transform_raster_layer', 'gimpshop_resize_canvas',
-      'gimpshop_apply_portable_look', 'gimpshop_manage_effect', 'gimpshop_manage_layer_stack',
-      'gimpshop_request_agent_review', 'gimpshop_finish_agent_run', 'gimpshop_report_agent_capability_gap',
-    ]));
-    expect(withPrior).not.toContain('gimpshop_manage_selection');
-    expect(withoutPrior).not.toContain('gimpshop_manage_layer_stack');
-    expect(withPrior.length).toBe(MAX_AGENT_PROVIDER_TOOL_DECLARATIONS_V1);
-    expect(withoutPrior.length).toBe(MAX_AGENT_PROVIDER_TOOL_DECLARATIONS_V1);
+  it('teaches the graded expectation grammar verbatim with a complete example (fixes D5)', () => {
+    const instructions = agentProviderSystemInstructionsV1();
+    expect(instructions).toContain('"version":"agent-outcome-expectation-v1"');
+    expect(instructions).toContain('"scope":"whole-image"');
+    expect(instructions).toContain('"rangeBp":[lo,hi]');
+    // The complete example parses under the real grammar it teaches.
+    const exampleMatch = instructions.match(/Complete example: (\{.*?\}\]\})/u);
+    expect(exampleMatch?.[1]).toBeDefined();
+    const parsed = parseAgentOutcomeExpectationV1(exampleMatch?.[1]);
+    expect(parsed.ok).toBe(true);
+    // Every graded metric id is taught; nothing unteachable is graded.
+    for (const metric of AGENT_OUTCOME_METRIC_IDS) {
+      expect(instructions).toContain(metric);
+    }
+    // Units legend (D7) and comparator semantics.
+    expect(instructions).toContain('basis points');
+    expect(instructions).toContain('0 to 10000');
+    expect(instructions).toContain('"within" only');
   });
 
-  it('uses goal occurrence order rather than catalog order when a request exceeds the action budget', () => {
-    const names = agentProviderTurnToolDefinitionsForGoalV1('Revert, then group, select all, gaussian blur, add text, apply sepia, resize canvas, flip, rotate, increase brightness, and denoise.')
-      .map((definition) => definition.name);
-    expect(names).toEqual(expect.arrayContaining([
-      'gimpshop_revert_last_agent_change', 'gimpshop_manage_layer_stack', 'gimpshop_manage_selection',
-      'gimpshop_manage_effect', 'gimpshop_add_text_layer', 'gimpshop_apply_portable_look',
-      'gimpshop_resize_canvas', 'gimpshop_transform_raster_layer', 'gimpshop_transform_layer',
-    ]));
-    expect(names).not.toContain('gimpshop_add_adjustment');
-    expect(names).not.toContain('gimpshop_apply_photo_action');
-    expect(names).toEqual(expect.arrayContaining(['gimpshop_request_agent_review', 'gimpshop_finish_agent_run', 'gimpshop_report_agent_capability_gap']));
-    expect(names.length).toBe(MAX_AGENT_PROVIDER_TOOL_DECLARATIONS_V1);
+  it('teaches the journal, feedback, image-labeling, and fallback conventions (fixes D7/D8/D9)', () => {
+    const instructions = agentProviderSystemInstructionsV1();
+    // Journal field legend, including revert lowering the revision.
+    expect(instructions).toContain('revisionBefore');
+    expect(instructions).toContain('a successful revert lowers it back');
+    expect(instructions).toContain('repair-attempt-reverted');
+    // Baseline reads are the before half of before/after.
+    expect(instructions).toContain('baselineReadResults');
+    expect(instructions).toContain('pre-mutation');
+    // Outcome feedback teaches the signed shortfall.
+    expect(instructions).toContain('shortfallBp');
+    expect(instructions).toContain('negative means below the target band');
+    // The complete 12-hint policyFeedback legend rides the instruction.
+    for (const [hintId, text] of Object.entries(AGENT_POLICY_FEEDBACK_HINT_TEXT_V1)) {
+      expect(instructions).toContain(hintId);
+      expect(instructions).toContain(text);
+    }
+    // ADR 0033 labeling and the measurements-first reconciliation ask.
+    expect(instructions).toContain('previewManifest');
+    expect(instructions).toContain('IMAGE n — <role>');
+    expect(instructions).toContain('read the measured numbers first');
+    // D9: the qualitative-goal fallback ranking.
+    expect(instructions).toContain('first prefer one closed portable look');
+    expect(instructions).toContain('second prefer one closed photo action');
+    // D8: the selection copy matches the schema it describes.
+    expect(instructions).toContain('selection-from-geometry');
+    expect(instructions).toContain('color-range');
   });
 
   it('maps a single status proposal and keeps the provider request bounded', async () => {
@@ -445,11 +433,26 @@ describe('agent provider turn v1', () => {
     expect(JSON.stringify(stripped.proposal)).not.toContain('Hide the active layer as requested');
   });
 
-  it('fails closed on narration that is empty after sanitization or not bounded plain JSON', async () => {
-    await expect(run(call('gimpshop_finish_agent_run', { intent: '\u200b\u200b', outcomeCode: 'completed' }))).rejects.toBeInstanceOf(AgentProviderTurnError);
-    await expect(run(call('gimpshop_finish_agent_run', { intent: 'a'.repeat(281), outcomeCode: 'completed' }))).rejects.toBeInstanceOf(AgentProviderTurnError);
-    await expect(run(call('gimpshop_finish_agent_run', { expectation: 'not json', outcomeCode: 'completed' }))).rejects.toBeInstanceOf(AgentProviderTurnError);
-    await expect(run(call('gimpshop_finish_agent_run', { expectation: '"' + 'a'.repeat(1023) + '"', outcomeCode: 'completed' }))).rejects.toBeInstanceOf(AgentProviderTurnError);
+  it('strips malformed narration and accepts the call \u2014 a display-only field is never call-fatal (D2)', async () => {
+    // Each of these calls is executable-valid; only the narration is bad. The
+    // bad field is dropped, nothing malformed reaches the envelope, and the
+    // proposal survives.
+    for (const args of [
+      { intent: '\u200b\u200b', outcomeCode: 'completed' },
+      { intent: 'a'.repeat(281), outcomeCode: 'completed' },
+      { expectation: 'not json', outcomeCode: 'completed' },
+      { expectation: '"' + 'a'.repeat(1023) + '"', outcomeCode: 'completed' },
+    ]) {
+      const result = await run(call('gimpshop_finish_agent_run', args));
+      expect(result.proposal).toEqual({ kind: 'finish', outcomeCode: 'completed' });
+      expect(result.intent).toBeUndefined();
+      expect(result.expectation).toBeUndefined();
+    }
+    // A good field beside a bad one survives alone, and stripped narration
+    // keeps the plain proposal digest (nothing malformed is correlated).
+    const mixed = await run(call('gimpshop_finish_agent_run', { expectation: 'not json', intent: 'Wrap up the verified edit', outcomeCode: 'completed' }));
+    expect(mixed.intent).toBe('Wrap up the verified edit');
+    expect(mixed.expectation).toBeUndefined();
   });
 
   it('forwards only consented operator feedback as the bounded conversation continuation', async () => {
@@ -585,14 +588,23 @@ describe('agent provider turn v1', () => {
     ['wrong handle', { action: 'add', layer: 'layer-1', op: 'gaussian-blur', params: { radius: 2 }, target: 'layer' }],
     ['wrong operation', { action: 'update', layer: 'layer-2', op: 'gaussian-blur', params: { radius: 2 }, target: 'layer' }],
     ['multiple aliases', { action: 'add', layer: 'layer-2', op: 'gaussian-blur', params: { radius: 2, stdDev: 2 }, target: 'layer' }],
-  ])('does not repair an unsafe Gaussian %s', async (_label, args) => {
+  ])('does not repair an unsafe Gaussian %s beyond one corrective round', async (_label, args) => {
     const seen: OpenAiResponsesRequest[] = [];
     const gaussianRequest = { ...request, goal: 'Add Gaussian Blur to the active layer with radius 2 pixels.', observation: { ...request.observation, documentGraph: graph } };
     await expect(run(call('gimpshop_manage_effect', args), {
       request: gaussianRequest,
-      responder: async (providerRequest) => { seen.push(providerRequest); return call('gimpshop_manage_effect', args); },
+      responder: async (providerRequest) => { seen.push(structuredClone(providerRequest)); return call('gimpshop_manage_effect', args); },
     })).rejects.toBeInstanceOf(AgentProviderTurnError);
-    expect(seen).toHaveLength(1);
+    // D2: these are no longer instantly fatal — the closed family (authority /
+    // invalid-arguments) buys exactly one taught corrective round, the
+    // corrected call re-runs the SAME validation, and an uncorrected repeat
+    // still fails the turn.
+    expect(seen).toHaveLength(2);
+    const correction = JSON.stringify(seen[1]?.input);
+    expect(correction).toContain('Fixed final-round correction');
+    // The Gaussian mini-schema is reserved for the exact alias repair; a
+    // family correction keeps the stable full declaration set.
+    expect(seen[1]?.tools.length).toBe(agentProviderTurnToolDefinitionsV1().length);
   });
 
   it('does not permit a third request after a no-call repair consumed the shared budget', async () => {
@@ -704,6 +716,156 @@ describe('agent provider turn v1', () => {
     expect(content).not.toContain('local-document-name-must-not-leak');
     expect(content).not.toContain('pixels');
   });
+
+  it('gives a wrong property name one taught corrective round instead of a fatal error (D2 A/B)', async () => {
+    const seen: OpenAiResponsesRequest[] = [];
+    const result = await run(call('gimpshop_set_layer_properties', { layer: 'layer-2', opacity: 0.6 }), {
+      responder: async (providerRequest) => {
+        seen.push(structuredClone(providerRequest));
+        return seen.length === 1
+          ? call('gimpshop_set_layer_properties', { layer: 'layer-2', opacity: 0.6 })
+          : call('gimpshop_set_layer_properties', { layer: 'layer-2', opacityBps: 6000 });
+      },
+    });
+    expect(result.proposal).toEqual({ args: { layer: 'layer-2', opacityBps: 6000 }, kind: 'tool-call', tool: 'gimpshop.set_layer_properties' });
+    expect(seen).toHaveLength(2);
+    const correction = JSON.stringify(seen[1]?.input);
+    // The correction teaches: family text, the failing key by name, and one
+    // fixed valid example for the same function. The rejected call itself is
+    // never echoed.
+    expect(correction).toContain('did not match that function’s declared schema');
+    expect(correction).toContain('Problem keys: opacity');
+    expect(correction).toContain('Valid example for gimpshop.set_layer_properties');
+    expect(correction).not.toContain('0.6');
+    expect(correction).not.toContain('function_call_output');
+    // Corrective rounds keep the stable declaration set (research principle 8).
+    expect(seen[1]?.tools).toEqual(seen[0]?.tools);
+  });
+
+  it('coaches an undeclared tool call toward the declared surface for one round', async () => {
+    const seen: OpenAiResponsesRequest[] = [];
+    const result = await run(call('gimpshop_list_editor_commands'), {
+      responder: async (providerRequest) => {
+        seen.push(structuredClone(providerRequest));
+        return seen.length === 1
+          ? call('gimpshop_list_editor_commands')
+          : call('gimpshop_finish_agent_run', { outcomeCode: 'needs-user-input' });
+      },
+    });
+    expect(result.proposal).toEqual({ kind: 'finish', outcomeCode: 'needs-user-input' });
+    expect(seen).toHaveLength(2);
+    expect(JSON.stringify(seen[1]?.input)).toContain('does not declare');
+  });
+
+  it('renames recipe-branch journal rows to the function the model called (D8c)', async () => {
+    const seen: OpenAiResponsesRequest[] = [];
+    const journalRequest = {
+      ...request,
+      turn: 2,
+      journal: [{ actionId: 'action-recipe', errorCode: null, kind: 'execution', outcome: 'ok', revisionAfter: 4, revisionBefore: 3, sideEffect: 'mutation', summaryCode: 'executed', tool: 'gimpshop.apply_recipe', turn: 1 }],
+    };
+    await run(call('gimpshop_get_status'), { request: journalRequest, responder: async (providerRequest) => { seen.push(structuredClone(providerRequest)); return call('gimpshop_get_status'); } });
+    const content = JSON.stringify(seen[0]?.input);
+    expect(content).toContain('gimpshop.apply_photo_action');
+    expect(content).not.toContain('apply_recipe');
+  });
+
+  it('forwards ADR 0031 outcome/policy feedback and sanitized baseline reads to the provider', async () => {
+    const seen: OpenAiResponsesRequest[] = [];
+    const feedbackRequest = {
+      ...request,
+      turn: 2,
+      outcomeFeedback: {
+        aggregateDistanceBp: 450,
+        assertions: [{ afterBp: 5200, beforeBp: 5000, comparator: 'increase', deltaBp: 200, metric: 'luminance-p50', pass: false, targetHiBp: 1200, targetLoBp: 300 }],
+        shortfall: [{ comparator: 'increase', metric: 'luminance-p50', observedBp: 200, shortfallBp: -100, targetHiBp: 1200, targetLoBp: 300 }],
+        verdict: 'fail',
+      },
+      policyFeedback: { code: 'adjustment_goal_unproven', hint: 'policy-hint-goal-unproven', tool: 'gimpshop.add_adjustment' },
+      baselineReadResults: [{
+        actionId: 'local-baseline-action', documentRevision: 3, observationDigest: hash,
+        result: { digest: 'c'.repeat(64), metrics: { noise: { localResidual: 100 } }, sampleCount: 42, scope: 'document', version: 'agent-image-inspection-v1' },
+      }],
+    };
+    await run(call('gimpshop_get_status'), { request: feedbackRequest, responder: async (providerRequest) => { seen.push(structuredClone(providerRequest)); return call('gimpshop_get_status'); } });
+    const content = JSON.stringify(seen[0]?.input);
+    expect(content).toContain('outcomeFeedback');
+    expect(content).toContain('shortfallBp');
+    expect(content).toContain(':-100');
+    expect(content).toContain('policy-hint-goal-unproven');
+    expect(content).toContain('baselineReadResults');
+    // Baseline reads are sanitized exactly like current reads.
+    expect(content).not.toContain('local-baseline-action');
+  });
+
+  it('labels image parts per the ADR 0033 manifest at high detail and serializes the manifest', async () => {
+    const seen: OpenAiResponsesRequest[] = [];
+    const manifestRequest = {
+      ...request,
+      observation: {
+        ...request.observation,
+        preview: { byteLength: 8, dataUrl: 'data:image/png;base64,iVBORw0KGgo=', height: 1, sha256: hash, width: 1 },
+        previewManifest: { document: { height: 480, width: 640 }, parts: [{ height: 1, role: 'after', width: 1 }] },
+      },
+    };
+    await run(call('gimpshop_get_status'), { request: manifestRequest, responder: async (providerRequest) => { seen.push(structuredClone(providerRequest)); return call('gimpshop_get_status'); } });
+    const input = seen[0]?.input as Array<{ content: Array<{ text?: string; type: string; detail?: string }> }>;
+    const parts = input[0]?.content ?? [];
+    const imageIndex = parts.findIndex((part) => part.type === 'input_image');
+    // The label is its own ordered text part directly before the image, and
+    // the image rides at high detail (research principles 5/6).
+    expect(parts[imageIndex - 1]).toEqual({ text: 'IMAGE 1 — after', type: 'input_text' });
+    expect(parts[imageIndex]?.detail).toBe('high');
+    // The manifest itself (the stated coordinate mapping) rides the payload.
+    expect(JSON.stringify(seen[0]?.input)).toContain('previewManifest');
+    // A manifest-free preview keeps a current label at high detail.
+    const bareSeen: OpenAiResponsesRequest[] = [];
+    const bareRequest = { ...request, observation: { ...request.observation, preview: { byteLength: 8, dataUrl: 'data:image/png;base64,iVBORw0KGgo=', height: 1, sha256: hash, width: 1 } } };
+    await run(call('gimpshop_get_status'), { request: bareRequest, responder: async (providerRequest) => { bareSeen.push(structuredClone(providerRequest)); return call('gimpshop_get_status'); } });
+    expect(JSON.stringify(bareSeen[0]?.input)).toContain('IMAGE 1 — current');
+  });
+
+  it('collapses the folded declarations onto their unchanged parsers (ADR 0032)', async () => {
+    // transform_layer flip → the raster transform parser and policy branch.
+    await expect(run(call('gimpshop_transform_layer', { layer: 'layer-2', operation: 'flip-horizontal' }))).resolves.toMatchObject({
+      proposal: { args: { layer: 'layer-2', operation: 'flip-horizontal' }, kind: 'tool-call', tool: 'gimpshop.transform_raster_layer' },
+    });
+    // inspect_image scope "rect" → the rect-inspection parser (defect D11).
+    await expect(run(call('gimpshop_inspect_image', { metrics: ['channel-means'], rect: { height: 64, width: 64, x: 0, y: 0 }, scope: 'rect' }))).resolves.toMatchObject({
+      proposal: { kind: 'tool-call', tool: 'gimpshop.inspect_rect' },
+    });
+    // A flip with extra geometry is still refused by the raster parser.
+    await expect(run(call('gimpshop_transform_layer', { layer: 'layer-2', milliDegrees: 1, operation: 'flip-horizontal' }))).rejects.toBeInstanceOf(AgentProviderTurnError);
+  });
+
+  it('applies the documented export defaults harness-side (D10)', async () => {
+    const result = await run(call('gimpshop_request_export', { background: 'transparent', format: 'png', scope: 'document' }));
+    expect(result.proposal).toEqual({
+      args: {
+        background: 'transparent', count: 1, filenamePattern: 'export-{index}.{format}', filenamePrefix: 'export',
+        format: 'png', maxBytes: 52_428_800, maxPixels: 50_000_000, quality: 0.9, scale: 1, scope: 'document',
+      },
+      kind: 'tool-call',
+      tool: 'gimpshop.request_export',
+    });
+    // A supplied value is never repaired: presence keeps full validation.
+    await expect(run(call('gimpshop_request_export', { background: 'transparent', format: 'png', quality: 2, scope: 'document' }))).rejects.toBeInstanceOf(AgentProviderTurnError);
+  });
+
+  it('accepts the ADR 0033 review rect and carries it as the region-review advisory', async () => {
+    const withRect = await run(call('gimpshop_request_agent_review', { reasonCode: 'ambiguous-region', rect: { height: 80, width: 60, x: 12, y: 24 }, reviewType: 'local-region-review' }));
+    expect(withRect).toMatchObject({
+      proposal: { kind: 'local-region-review', reasonCode: 'ambiguous-region' },
+      reviewProposalV2: { disposition: 'local-region-review-required', rect: { height: 80, width: 60, x: 12, y: 24 }, version: 'agent-select-rect-v2' },
+    });
+    // A visual-check rect is validated and accepted; the envelope advisory
+    // stays region-review-only until the loop lane relaxes the response parse.
+    const visual = await run(call('gimpshop_request_agent_review', { reasonCode: 'verify-result', rect: { height: 80, width: 60, x: 12, y: 24 }, reviewType: 'visual-check' }));
+    expect(visual.proposal).toEqual({ kind: 'visual-check', reasonCode: 'verify-result' });
+    expect(visual.reviewProposalV2).toBeUndefined();
+    // An out-of-bounds rect fails the same closed validation as select_rect.
+    await expect(run(call('gimpshop_request_agent_review', { reasonCode: 'ambiguous-region', rect: { height: 80, width: 60, x: 700, y: 24 }, reviewType: 'local-region-review' }))).rejects.toBeInstanceOf(AgentProviderTurnError);
+  });
 });
 
 describe('agent provider turn v1 — ADR 0013 plan declaration', () => {
@@ -737,12 +899,14 @@ describe('agent provider turn v1 — ADR 0013 plan declaration', () => {
     expect(eligible.length).toBe(ordinary.length + 1);
   });
 
-  it('holds the fourteen-declaration cap and drops the plan rather than an action', () => {
+  it('holds the raised declaration cap with room for the plan declaration', () => {
+    // ADR 0032: the fixed set never crowds the plan out — 17 + 1 sits under
+    // the 20 cap with slack, and the cap stays a hard guard for growth.
     const crowdedGoal = 'Revert, then group, select all, gaussian blur, add text, apply sepia, resize canvas, flip, rotate, increase brightness, and denoise.';
-    const crowded = agentProviderTurnToolDefinitionsForGoalV1(crowdedGoal, [], { planEligible: true });
-    expect(crowded.length).toBeLessThanOrEqual(MAX_AGENT_PROVIDER_TOOL_DECLARATIONS_V1);
-    expect(crowded).toEqual(agentProviderTurnToolDefinitionsForGoalV1(crowdedGoal));
-    expect(crowded.map((definition) => definition.name)).not.toContain(PLAN_FUNCTION);
+    const withPlan = agentProviderTurnToolDefinitionsForGoalV1(crowdedGoal, [], { planEligible: true });
+    expect(withPlan.length).toBeLessThanOrEqual(MAX_AGENT_PROVIDER_TOOL_DECLARATIONS_V1);
+    expect(withPlan.map((definition) => definition.name)).toContain(PLAN_FUNCTION);
+    expect(agentProviderTurnToolDefinitionsForGoalV1(crowdedGoal).map((definition) => definition.name)).not.toContain(PLAN_FUNCTION);
   });
 
   it('declares a closed schema over the plan-eligible tools only', () => {

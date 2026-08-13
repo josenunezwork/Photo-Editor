@@ -1,16 +1,25 @@
 import { describe, expect, it } from 'vitest';
 import { AGENT_RETRY_CODES, AGENT_RETRY_REGISTRY, isTerminalAgentFailure, retryMetadataForAgentFailure } from './agentRetryRegistry';
-import { AGENT_PROVIDER_REJECTION_CODES_V1, classifyAgentProviderRejectionV1 } from './agentProviderTurn';
+import { AGENT_PROVIDER_REJECTION_CODES_V1, AGENT_RETRY_CORRECTIONS_V1, classifyAgentProviderRejectionV1 } from './agentProviderTurn';
 
 describe('retry registry', () => {
-  it('contains exactly one Gaussian alias correction with its complete rule', () => {
-    expect(AGENT_RETRY_CODES).toEqual(['gaussian-alias-mismatch']);
+  it('declares the closed retryable families with complete rules (D2)', () => {
+    expect(AGENT_RETRY_CODES).toEqual(['gaussian-alias-mismatch', 'invalid-tool', 'invalid-arguments', 'authority', 'spatial-authority']);
     expect(AGENT_RETRY_REGISTRY['gaussian-alias-mismatch']).toEqual({ code: 'gaussian-alias-mismatch', stage: 'provider-terminal-validation', stateless: true, maxAttempts: 1, correctionCode: 'use-gaussian-blur', allowedTool: 'gimpshop.manage_effect' });
+    expect(AGENT_RETRY_REGISTRY['invalid-arguments'].allowedTool).toBe('same-tool');
+    expect(AGENT_RETRY_REGISTRY.authority.allowedTool).toBe('same-tool');
+    expect(AGENT_RETRY_REGISTRY['invalid-tool'].allowedTool).toBe('any-declared');
+    expect(AGENT_RETRY_REGISTRY['spatial-authority'].allowedTool).toBe('any-declared');
+    for (const code of AGENT_RETRY_CODES) {
+      expect(AGENT_RETRY_REGISTRY[code]).toMatchObject({ code, maxAttempts: 1, stage: 'provider-terminal-validation', stateless: true });
+    }
   });
 
-  it('classifies only the exact code as non-terminal', () => {
-    expect(retryMetadataForAgentFailure('gaussian-alias-mismatch')).not.toBeNull();
-    for (const failure of [undefined, null, 0, {}, 'unknown', 'invalid-arguments', 'stale', 'stale-after-mutation', 'consent', 'budget-exhausted', 'authority', 'commit-uncertain', 'spatial', 'regional-gaussian-blur']) expect(isTerminalAgentFailure(failure)).toBe(true);
+  it('keeps harness/state failures terminal: no same-turn retry can change them', () => {
+    for (const failure of [undefined, null, 0, {}, 'unknown', 'stale', 'stale-after-mutation', 'consent', 'policy', 'budget', 'budget-exhausted', 'commit-uncertain', 'provider-output-invalid', 'spatial', 'regional-gaussian-blur']) {
+      expect(isTerminalAgentFailure(failure)).toBe(true);
+    }
+    for (const code of AGENT_RETRY_CODES) expect(retryMetadataForAgentFailure(code)).not.toBeNull();
   });
 
   // The registry used to have zero importers while `agentProviderTurn.ts`
@@ -21,9 +30,19 @@ describe('retry registry', () => {
     for (const code of AGENT_PROVIDER_REJECTION_CODES_V1) {
       const rejection = classifyAgentProviderRejectionV1(code);
       expect(rejection.retryable).toBe(!isTerminalAgentFailure(code));
-      expect(rejection.correctionInstruction === null).toBe(isTerminalAgentFailure(code));
+      // D2: EVERY family teaches — terminal families included; their teaching
+      // reaches the model on the following turn instead of an in-turn retry.
+      expect(rejection.correctionInstruction).toBe(AGENT_RETRY_CORRECTIONS_V1[code]);
+      expect(rejection.correctionInstruction.length).toBeGreaterThan(40);
     }
     expect(classifyAgentProviderRejectionV1('gaussian-alias-mismatch').retryable).toBe(true);
-    expect(classifyAgentProviderRejectionV1('invalid-arguments').retryable).toBe(false);
+    expect(classifyAgentProviderRejectionV1('invalid-arguments').retryable).toBe(true);
+    expect(classifyAgentProviderRejectionV1('consent').retryable).toBe(false);
+  });
+
+  it('teaches the audit-named specifics: stale re-observes, authority explains the constraint', () => {
+    expect(AGENT_RETRY_CORRECTIONS_V1['stale-after-mutation']).toContain('Re-observe first');
+    expect(AGENT_RETRY_CORRECTIONS_V1.authority).toContain('authority always comes from the local operator');
+    expect(AGENT_RETRY_CORRECTIONS_V1['spatial-authority']).toContain('request_agent_review');
   });
 });

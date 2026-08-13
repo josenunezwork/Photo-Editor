@@ -20,15 +20,45 @@ const FORMATS = ['png', 'jpeg', 'webp', 'avif', 'tiff'] as const;
 const BACKGROUNDS = ['transparent', 'white', 'black'] as const;
 const SCOPES = ['document', 'active-layer', 'selection'] as const;
 const KEYS = ['background', 'count', 'filenamePattern', 'filenamePrefix', 'format', 'maxBytes', 'maxPixels', 'quality', 'scale', 'scope'] as const;
+const REQUIRED_KEYS = ['background', 'format', 'scope'] as const;
+
+/**
+ * D10 (ADR 0032 hygiene): only format, scope, and background are decisions the
+ * goal must supply. Every other input is optional and defaulted HERE,
+ * harness-side, to exactly the values the declared provider schema documents.
+ * A key that is present must still be fully valid: presence never relaxes a
+ * bound, and this parser never repairs a supplied value.
+ */
+const DEFAULT_MAX_BYTES = 52_428_800; // 50 MiB
+const DEFAULT_MAX_PIXELS = 50_000_000; // 50 megapixels
+const DEFAULT_QUALITY = 0.9;
+const DEFAULT_SCALE = 1;
+const DEFAULT_FILENAME_PREFIX = 'export';
 
 function record(value: unknown): Record<string, unknown> | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const prototype = Object.getPrototypeOf(value);
   if (prototype !== Object.prototype && prototype !== null || Object.getOwnPropertySymbols(value).length) return null;
   const keys = Object.keys(value);
-  if (keys.length !== KEYS.length || !keys.every((key) => KEYS.includes(key as typeof KEYS[number]))) return null;
+  if (keys.length > KEYS.length || !keys.every((key) => KEYS.includes(key as typeof KEYS[number]))) return null;
+  if (!REQUIRED_KEYS.every((key) => keys.includes(key))) return null;
   for (const key of keys) { const descriptor = Object.getOwnPropertyDescriptor(value, key); if (!descriptor || !descriptor.enumerable || !OWN.call(descriptor, 'value')) return null; }
-  return value as Record<string, unknown>;
+  const raw = value as Record<string, unknown>;
+  const filenamePrefix = OWN.call(raw, 'filenamePrefix') ? raw.filenamePrefix : DEFAULT_FILENAME_PREFIX;
+  return {
+    background: raw.background,
+    count: OWN.call(raw, 'count') ? raw.count : 1,
+    filenamePattern: OWN.call(raw, 'filenamePattern')
+      ? raw.filenamePattern
+      : typeof filenamePrefix === 'string' ? filenamePrefix + '-{index}.{format}' : undefined,
+    filenamePrefix,
+    format: raw.format,
+    maxBytes: OWN.call(raw, 'maxBytes') ? raw.maxBytes : DEFAULT_MAX_BYTES,
+    maxPixels: OWN.call(raw, 'maxPixels') ? raw.maxPixels : DEFAULT_MAX_PIXELS,
+    quality: OWN.call(raw, 'quality') ? raw.quality : DEFAULT_QUALITY,
+    scale: OWN.call(raw, 'scale') ? raw.scale : DEFAULT_SCALE,
+    scope: raw.scope,
+  };
 }
 function integer(value: unknown, min: number, max: number): value is number { return typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max; }
 function finite(value: unknown, min: number, max: number): value is number { return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max; }
