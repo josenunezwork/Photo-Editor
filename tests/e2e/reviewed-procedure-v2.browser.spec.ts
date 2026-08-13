@@ -111,21 +111,14 @@ async function openProcedureV2(
   // dock consume that publication before querying the freshly rendered panel
   // trigger; this is intentionally not a forced click over a detaching node.
   await settleRender(page);
-  if (options.narrow) {
-    const inspector = page.getByRole('button', { name: 'Open Inspector drawer' });
-    await expect(inspector).toBeVisible();
-    await inspector.click();
-    const sheet = page.locator('[data-narrow-panel-sheet="open"]');
-    await expect(sheet).toBeVisible();
-    const automation = sheet.getByRole('button', { name: 'Automation' });
-    if (await automation.getAttribute('aria-expanded') !== 'true') await automation.click();
-    await expect(automation).toHaveAttribute('aria-expanded', 'true');
-  } else {
-    const automationPanel = page.getByRole('button', { name: /Automation panel/u });
-    await expect(automationPanel).toBeVisible();
-    await automationPanel.click();
-  }
-  const workspace = page.getByRole('region', { name: 'Agent Run' });
+  // IMP30 moved Agent Run out of the Pro dock into its own workspace. The
+  // top-bar entry (exact name — the Automation panel keeps a longer-named
+  // draft button) opens it in every presentation: a column beside the canvas
+  // at ≥900 px, a modal sheet below that. The old Inspector-drawer and dock
+  // routes died with the panel mount; `options.narrow` still exercises the
+  // narrow presentation because the viewport, not the route, selects it.
+  await page.getByRole('button', { exact: true, name: 'Open Agent Run' }).click();
+  const workspace = page.getByRole('region', { exact: true, name: 'Interactive Agent Run' });
   await expect(workspace).toBeVisible();
   await workspace.getByRole('tab', { name: 'Reviewed Procedure' }).click();
   const procedure = workspace.getByRole('region', { name: 'Reviewed Procedure' });
@@ -195,7 +188,7 @@ test('V2 binds duplicate local layer roles explicitly and remains provider-free 
   await reference.selectOption('candidate-4');
   await expect(confirm).toBeEnabled();
 
-  const workspace = page.getByRole('region', { name: 'Agent Run' });
+  const workspace = page.getByRole('region', { exact: true, name: 'Interactive Agent Run' });
   await workspace.getByRole('tab', { name: 'Interactive Run' }).click();
   await workspace.getByRole('tab', { name: 'Reviewed Procedure' }).click();
   await expect(source).toHaveValue('candidate-1');
@@ -294,12 +287,14 @@ test('V2 retains its keyboard recovery path and never leaks authority into DOM, 
   errors.assertClean();
 });
 
-test('V2 Confirm Role Bindings has a genuine pointer target in the 360px Inspector drawer', async ({ page }) => {
+test('V2 Confirm Role Bindings has a genuine pointer target in the 360px Agent Run sheet', async ({ page }) => {
   const errors = collectBrowserErrors(page);
   const companionTurns = await closeExternalRequests(page);
   await page.setViewportSize({ width: 360, height: 800 });
   const procedure = await openProcedureV2(page, { narrow: true });
-  const sheet = page.locator('[data-narrow-panel-sheet="open"]');
+  // Below 900 px the Agent workspace presents as a full-height modal sheet
+  // (IMP30); the old narrow Inspector drawer no longer hosts Agent Run.
+  const sheet = page.locator('[data-agent-workspace-sheet="open"]');
   await expect(sheet).toBeVisible();
   await roleSelect(procedure, 'Source art').selectOption('candidate-1');
   await roleSelect(procedure, 'Reference art').selectOption('candidate-4');

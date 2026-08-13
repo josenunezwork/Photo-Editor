@@ -49,8 +49,15 @@ async function openReviewedProcedure(page: Page): Promise<MountedProcedureSessio
   const restore = page.getByRole("dialog", { name: "Restore previous tabs?" });
   if (await restore.isVisible().catch(() => false)) await restore.getByRole("button", { name: "Discard" }).click();
   await page.getByText("Mounted evidence procedure", { exact: true }).click();
-  await page.getByRole("button", { name: /Automation panel/u }).click();
-  const workspace = page.getByRole("region", { name: "Agent Run" });
+  // IMP30: Agent Run lives in its own workspace; the top-bar entry (exact
+  // name) opens it, and the dock's Automation panel only keeps a draft button.
+  await page
+    .getByRole("button", { exact: true, name: "Open Agent Run" })
+    .click();
+  const workspace = page.getByRole("region", {
+    exact: true,
+    name: "Interactive Agent Run",
+  });
   await workspace.getByRole("tab", { name: "Reviewed Procedure" }).click();
   const procedure = workspace.getByRole("region", { name: "Reviewed Procedure" });
   await procedure.getByRole("textbox", { name: "Reviewed procedure JSON" }).fill(JSON.stringify({

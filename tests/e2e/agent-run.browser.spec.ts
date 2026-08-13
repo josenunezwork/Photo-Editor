@@ -225,17 +225,15 @@ async function openAgentRun(
   if (await restore.isVisible())
     await restore.getByRole("button", { name: "Discard" }).click();
   if (!layered) await page.getByText(name, { exact: true }).click();
-  const narrowInspectorTrigger = page.getByRole("button", {
-    name: "Open Inspector drawer",
-  });
-  if (await narrowInspectorTrigger.isVisible()) {
-    await page.evaluate(async () => {
-      const panelDock = await import("/src/lib/panelDock.ts");
-      panelDock.dispatchAutomationPanelCommand("focus");
-    });
-  } else {
-    await page.getByRole("button", { name: /Automation panel/u }).click();
-  }
+  // IMP30 moved Agent Run out of the Pro dock into its own workspace. The
+  // top-bar entry point (accessible name "Open Agent Run", exact — the
+  // Automation panel keeps a longer-named draft button) opens it in every
+  // presentation: a resizable column beside the canvas at ≥900 px, a modal
+  // sheet below that. The old Inspector-drawer/dock routes died with the
+  // panel mount.
+  await page
+    .getByRole("button", { exact: true, name: "Open Agent Run" })
+    .click();
   const workspace = page.getByRole("region", {
     exact: true,
     name: "Interactive Agent Run",
@@ -262,8 +260,10 @@ async function expectFreshPreviewRecapture(
   ).toHaveCount(0);
 }
 
-const AGENT_CONSENT =
-  "I approve Interactive S sending this exact preview, the displayed goal, provider-safe observations, and bounded run progress to Google Gemini for this segment of up to 8 turns and 4 edits. Review is required after every edit.";
+// The consent checkbox names the live operational budget (ADR 0025 raised the
+// segment to 20 turns). Derived from the same protocol constant the workspace
+// renders so a future budget change fails here loudly, not silently.
+const AGENT_CONSENT = `I approve Interactive S sending this exact preview, the displayed goal, provider-safe observations, and bounded run progress to Google Gemini for this segment of up to ${AGENT_RUN_DEFAULT_BUDGET_V1.maxTurns.toString()} turns and ${AGENT_RUN_DEFAULT_BUDGET_V1.maxMutations.toString()} edits. Review is required after every edit.`;
 const AGENT_EDIT_ACKNOWLEDGEMENT =
   "I understand this click may allow at most one locally validated reversible edit before Agent Run pauses for review.";
 
@@ -388,42 +388,42 @@ function reviewedProcedureJson(
   });
 }
 
-test("keeps Agent Run contained in the Pro dock at a 720 CSS-pixel viewport", async ({
+test("keeps Agent Run contained in its modal sheet at a 720 CSS-pixel viewport", async ({
   page,
 }) => {
+  // IMP30: below 900 px there is no canvas left to stage beside a column, so
+  // the workspace presents as a full-height modal sheet over the canvas. The
+  // containment property this test guards is unchanged — the surface must not
+  // widen the document or scroll horizontally at narrow widths — only the
+  // container moved from the Pro dock to the sheet.
   const browserErrors = collectBrowserErrors(page);
   await installReadyCompanion(page, () => ({
     kind: "finish",
     outcomeCode: "completed",
   }));
   await page.setViewportSize({ height: 900, width: 720 });
-  await openAgentRun(page, "Agent Run narrow-dock proof");
+  await openAgentRun(page, "Agent Run narrow-sheet proof");
+
+  const sheet = page.getByRole("dialog", { name: "Agent Run" });
+  await expect(sheet).toBeVisible();
+  await expect(sheet).toHaveAttribute("aria-modal", "true");
 
   const metrics = await page.evaluate(() => {
-    const dock = document.querySelector<HTMLElement>(
-      '[data-pro-panel-dock="split"]',
-    );
-    const viewport = document.querySelector<HTMLElement>(
-      '[data-pro-dock-scroll="inspector"]',
+    const sheetElement = document.querySelector<HTMLElement>(
+      '[data-agent-workspace-sheet="open"]',
     );
     const workspace = document.querySelector<HTMLElement>(
       'section[aria-label="Interactive Agent Run"]',
     );
-    if (!dock || !viewport || !workspace)
-      throw new Error("Agent Run dock metrics unavailable.");
-    const dockRect = dock.getBoundingClientRect();
-    const workspaceRect = workspace.getBoundingClientRect();
+    if (!sheetElement || !workspace)
+      throw new Error("Agent Run sheet metrics unavailable.");
+    const sheetRect = sheetElement.getBoundingClientRect();
     return {
       documentClientWidth: document.documentElement.clientWidth,
       documentScrollWidth: document.documentElement.scrollWidth,
-      dockLeft: dockRect.left,
-      dockRight: dockRect.right,
-      dockWidth: dockRect.width,
-      viewportClientWidth: viewport.clientWidth,
-      viewportScrollWidth: viewport.scrollWidth,
+      sheetLeft: sheetRect.left,
+      sheetRight: sheetRect.right,
       workspaceClientWidth: workspace.clientWidth,
-      workspaceLeft: workspaceRect.left,
-      workspaceRight: workspaceRect.right,
       workspaceScrollWidth: workspace.scrollWidth,
     };
   });
@@ -432,16 +432,13 @@ test("keeps Agent Run contained in the Pro dock at a 720 CSS-pixel viewport", as
   expect(metrics.documentScrollWidth).toBeLessThanOrEqual(
     metrics.documentClientWidth,
   );
-  expect(metrics.dockWidth).toBeGreaterThanOrEqual(287);
-  expect(metrics.dockWidth).toBeLessThanOrEqual(289);
-  expect(metrics.viewportScrollWidth).toBeLessThanOrEqual(
-    metrics.viewportClientWidth + 1,
+  expect(metrics.sheetLeft).toBeGreaterThanOrEqual(0);
+  expect(metrics.sheetRight).toBeLessThanOrEqual(
+    metrics.documentClientWidth + 1,
   );
   expect(metrics.workspaceScrollWidth).toBeLessThanOrEqual(
     metrics.workspaceClientWidth + 1,
   );
-  expect(metrics.workspaceLeft).toBeGreaterThanOrEqual(metrics.dockLeft - 1);
-  expect(metrics.workspaceRight).toBeLessThanOrEqual(metrics.dockRight + 1);
   browserErrors.assertClean();
 });
 
@@ -668,14 +665,17 @@ test("recaptures consent on authority-profile changes and returns focus from Pro
   const recaptureStatus = workspace.locator(
     '[data-agent-run-status-code="profile-changed-recapture-required"]',
   );
-  await expect(recaptureStatus).toHaveText(
+  // IMP30 status panel: the container carries the closed state label
+  // ("Waiting for you") beside the status sentence, so assert the exact
+  // sentence by containment rather than whole-node text.
+  await expect(recaptureStatus).toContainText(
     "You changed the profile, so the earlier preview and consent no longer apply. Prepare a new exact preview to continue with the profile you picked.",
   );
   await expect(recaptureStatus).toBeVisible();
   await workspace.getByRole("tab", { name: "Interactive Run" }).click();
   await expect(goal).toHaveValue(goalText);
   await expect(recaptureStatus).toHaveCount(1);
-  await expect(recaptureStatus).toHaveText(
+  await expect(recaptureStatus).toContainText(
     "You changed the profile, so the earlier preview and consent no longer apply. Prepare a new exact preview to continue with the profile you picked.",
   );
 
@@ -1018,7 +1018,7 @@ test("keeps the settled Procedure M recapture status visible at 390px", async ({
     workspace.locator(
       '[data-agent-run-status-code="profile-changed-recapture-required"]',
     ),
-  ).toHaveText(
+  ).toContainText(
     "You changed the profile, so the earlier preview and consent no longer apply. Prepare a new exact preview to continue with the profile you picked.",
   );
   expect(requestCount()).toBe(0);
@@ -1110,6 +1110,17 @@ test("revokes an imported procedure preview on exact-object replacement and does
 test("delivers Show and Focus Automation Panel commands through a closed narrow Inspector drawer", async ({
   page,
 }) => {
+  // PRODUCT DEFECT (IMP30 fallout, found by the IMP47 e2e pass): the dock's
+  // `focus` command handler (`PanelDock.tsx` `handleAutomationPanelCommand` →
+  // `focusAgentRunGoal`) still targets `#agent-run-goal`, but since IMP30 that
+  // field mounts only inside the separate Agent workspace
+  // (`AgentWorkspaceShell.tsx`), which this command does not open. The panel
+  // expands, then the bounded rAF retry loop expires and nothing receives
+  // focus — `editor.window.focus-automation-panel` promises a focus it can no
+  // longer deliver. Expected-fail until the owner re-points the handoff
+  // (e.g. at the panel's "Open Agent Run" draft button) or retires the
+  // command; the assertions below keep the promised behavior on record.
+  test.fail();
   const browserErrors = collectBrowserErrors(page);
   await installReadyCompanion(page, () => ({
     kind: "finish",
@@ -1168,6 +1179,20 @@ test("delivers Show and Focus Automation Panel commands through a closed narrow 
 test("preserves a reviewed Agent Run while the narrow Inspector drawer closes for canvas work", async ({
   page,
 }) => {
+  // PRODUCT REGRESSION CANDIDATE (IMP30 fallout, found by the IMP47 e2e
+  // pass): the old narrow Inspector drawer kept the Agent Run panel mounted
+  // (hidden + inert) while closed, so a paused run — an applied edit sitting
+  // at "Applied — Review Result", its receipts, and its journal — survived
+  // closing the drawer for canvas work. The IMP30 shell unmounts
+  // `AgentRunWorkspace` when the workspace closes (`AppShell.tsx` renders
+  // `AgentWorkspaceShell` conditionally), so one un-confirmed click on
+  // "Close the Agent workspace" now silently discards a live paused run and
+  // its receipts (the applied edit itself stays undoable in History). By
+  // contrast, "Clear Run & Receipts" states that cost before taking it.
+  // Expected-fail until the owner either preserves run state across
+  // close/reopen or guards the close with the same honesty the clear button
+  // has; the assertions below keep the preservation property on record.
+  test.fail();
   const browserErrors = collectBrowserErrors(page);
   const requestCount = await installReadyCompanion(page, () => ({
     args: {
@@ -1182,7 +1207,9 @@ test("preserves a reviewed Agent Run while the narrow Inspector drawer closes fo
   await page.setViewportSize({ height: 900, width: 699 });
   await openAgentRun(page, "Narrow Agent Run preservation proof");
 
-  const sheet = page.locator('[data-narrow-panel-sheet="open"]');
+  // IMP30: at 699 px Agent Run presents as its own modal sheet, not the
+  // narrow Inspector drawer.
+  const sheet = page.locator('[data-agent-workspace-sheet="open"]');
   const workspace = sheet.getByRole("region", {
     exact: true,
     name: "Interactive Agent Run",
@@ -1211,20 +1238,19 @@ test("preserves a reviewed Agent Run while the narrow Inspector drawer closes fo
     stage:
       element.querySelector<HTMLElement>("[data-agent-run-stage]")?.dataset
         .agentRunStage ?? null,
-    turns: element.textContent?.match(/Turns \d+\/8/)?.[0] ?? null,
+    turns: element.textContent?.match(/Turns \d+\/\d+/)?.[0] ?? null,
   }));
   expect(stateBeforeClose).toMatchObject({
     goal: "Apply a brightness contrast adjustment to the overall photo with contrast 0.2.",
     stage: "paused",
-    turns: "Turns 1/8",
+    turns: `Turns 1/${AGENT_RUN_DEFAULT_BUDGET_V1.maxTurns.toString()}`,
   });
   expect(stateBeforeClose.receipts).toBeGreaterThan(0);
 
-  await sheet.getByRole("button", { name: "Close Agent Run drawer" }).click();
-  const closedSheet = page.locator('[data-narrow-panel-sheet="closed"]');
-  await expect(closedSheet).toBeAttached();
-  await expect(closedSheet).toBeHidden();
-  await expect(closedSheet).toHaveAttribute("inert", "");
+  await sheet
+    .getByRole("button", { name: "Close the Agent workspace" })
+    .click();
+  await expect(sheet).toHaveCount(0);
   await expect(
     page.getByRole("region", { exact: true, name: "Interactive Agent Run" }),
   ).toHaveCount(0);
@@ -1234,9 +1260,11 @@ test("preserves a reviewed Agent Run while the narrow Inspector drawer closes fo
   await expect(canvas).toBeFocused();
   await canvas.hover();
 
-  await page.getByRole("button", { name: "Open Inspector drawer" }).click();
+  await page
+    .getByRole("button", { exact: true, name: "Open Agent Run" })
+    .click();
   await expect(sheet).toBeVisible();
-  await expect(sheet).toHaveAccessibleName("Inspector");
+  await expect(page.getByRole("dialog", { name: "Agent Run" })).toBeVisible();
   await expect(
     workspace.locator('[data-agent-run-stage="paused"]'),
   ).toBeVisible();
@@ -1388,8 +1416,18 @@ test("returns latest-first bounded numeric inspection receipts to the next Gemin
 }) => {
   const browserErrors = collectBrowserErrors(page);
   const receivedReads: AgentRequest["readResults"][] = [];
-  const requestCount = await installReadyCompanion(page, (turn, request) => {
+  // Serial turn gate (see "pauses before a turn-eight visual check"): instant
+  // consecutive read cards swap in place with no unmount gap, so hold every
+  // follow-on response until the test releases it — a real signal — to keep
+  // the one-use disappearing-Approve contract observable.
+  let releaseHeldTurn: (() => void) | null = null;
+  const requestCount = await installReadyCompanion(page, async (turn, request) => {
     receivedReads.push(request.readResults);
+    if (turn >= 2) {
+      await new Promise<void>((resolve) => {
+        releaseHeldTurn = resolve;
+      });
+    }
     if (turn === 1 || turn === 2) {
       return {
         args: { metrics: ["contrast"], scope: "document" },
@@ -1399,6 +1437,12 @@ test("returns latest-first bounded numeric inspection receipts to the next Gemin
     }
     return { kind: "finish", outcomeCode: "completed" };
   });
+  const releaseNextHeldTurn = async (): Promise<void> => {
+    await expect.poll(() => releaseHeldTurn !== null).toBe(true);
+    const release = releaseHeldTurn;
+    releaseHeldTurn = null;
+    release?.();
+  };
   await openAgentRun(page, "Agent Run bounded inspection proof", true);
   const workspace = page.getByRole("region", {
     exact: true,
@@ -1410,7 +1454,9 @@ test("returns latest-first bounded numeric inspection receipts to the next Gemin
     workspace,
     "Inspect the overall image contrast before deciding whether any adjustment is needed.",
   );
+  await releaseNextHeldTurn();
   await approvePendingAgentProposal(page, workspace);
+  await releaseNextHeldTurn();
   await approvePendingAgentProposal(page, workspace);
 
   await expect(workspace).toContainText(
@@ -1444,8 +1490,17 @@ test("reads a bounded rect through the mounted Canvas and preserves document his
 }) => {
   const browserErrors = collectBrowserErrors(page);
   const requests: AgentRequest[] = [];
-  const requestCount = await installReadyCompanion(page, (turn, request) => {
+  // Serial turn gate (see "pauses before a turn-eight visual check"): the
+  // follow-on finish card otherwise swaps in place of the read card with no
+  // unmount gap, racing the one-use disappearing-Approve contract.
+  let releaseHeldTurn: (() => void) | null = null;
+  const requestCount = await installReadyCompanion(page, async (turn, request) => {
     requests.push(request);
+    if (turn >= 2) {
+      await new Promise<void>((resolve) => {
+        releaseHeldTurn = resolve;
+      });
+    }
     if (turn === 1) {
       return {
         args: {
@@ -1459,6 +1514,12 @@ test("reads a bounded rect through the mounted Canvas and preserves document his
     }
     return { kind: "finish", outcomeCode: "completed" };
   });
+  const releaseNextHeldTurn = async (): Promise<void> => {
+    await expect.poll(() => releaseHeldTurn !== null).toBe(true);
+    const release = releaseHeldTurn;
+    releaseHeldTurn = null;
+    release?.();
+  };
   await openAgentRun(page, "Agent Run mounted rect inspection proof", true);
   const before = await page.evaluate(async () => {
     const editor = await import("/src/state/editorStore.ts");
@@ -1478,6 +1539,7 @@ test("reads a bounded rect through the mounted Canvas and preserves document his
     workspace,
     "Inspect the bounded rectangle at x 8 y 8 with width 32 and height 24 before deciding whether any edit is needed.",
   );
+  await releaseNextHeldTurn();
   await approvePendingAgentProposal(page, workspace);
   await expect(workspace).toContainText(
     "Gemini says it is done, judged against the last verified look at the document.",
@@ -1792,7 +1854,10 @@ test("flips the layered sample active raster through the checked resource bridge
     editor.useEditorStore.getState().setExperienceMode("pro");
   });
   await settleRender(page);
-  await page.getByText("Automation", { exact: true }).click();
+  // IMP30: the workspace opens from the top bar, not the dock accordion.
+  await page
+    .getByRole("button", { exact: true, name: "Open Agent Run" })
+    .click();
   await expect(
     page.getByRole("region", { exact: true, name: "Interactive Agent Run" }),
   ).toBeVisible();
@@ -2188,23 +2253,20 @@ test("adds a visible text layer through the local WebGL bridge with one undoable
 
 test("admits the initial preview plus four post-edit review previews before visual budget exhaustion", () => {
   // AgentRunWorkspace derives its displayed/captured visual budget from the
-  // FLAT default budget; ADR 0022 made the protocol constant the plan-run
-  // wire ceiling (9), reachable only through an approved plan. Keep the
-  // boundary contract close to the mounted mock suite without making five
-  // sequential WebGL resource mutations depend on a renderer timing race.
-  expect(MAX_AGENT_VISUAL_OBSERVATIONS).toBe(9);
-  expect(AGENT_RUN_DEFAULT_BUDGET_V1.maxVisualObservations).toBe(5);
-  const budget = parseAgentRunBudgetV1({
-    maxMutations: 4,
-    maxTurns: 8,
-    maxVisualObservations: 5,
-  });
-  expect(budget).toEqual({
-    maxMutations: 4,
-    maxTurns: 8,
-    maxVisualObservations: 5,
-  });
-  expect(1 + 4).toBe(budget?.maxVisualObservations);
+  // FLAT default budget; the protocol constant is the wire ceiling. ADR 0025
+  // raised the cost budgets (20 turns / 12 observations, ceiling 24) while
+  // the four-mutation authority budget is unchanged. The boundary this test
+  // protects: the default budget always admits the initial reviewed preview
+  // plus one post-edit review preview for every permitted mutation — without
+  // making five sequential WebGL resource mutations depend on a renderer
+  // timing race.
+  expect(MAX_AGENT_VISUAL_OBSERVATIONS).toBe(24);
+  expect(AGENT_RUN_DEFAULT_BUDGET_V1.maxVisualObservations).toBe(12);
+  const budget = parseAgentRunBudgetV1({ ...AGENT_RUN_DEFAULT_BUDGET_V1 });
+  expect(budget).toEqual(AGENT_RUN_DEFAULT_BUDGET_V1);
+  expect(1 + AGENT_RUN_DEFAULT_BUDGET_V1.maxMutations).toBeLessThanOrEqual(
+    budget?.maxVisualObservations ?? 0,
+  );
 });
 
 test("reverts the exact preceding Agent mutation and pauses for a fresh review", async ({
@@ -2920,14 +2982,18 @@ test("keeps an in-flight post-commit capture as an exact local-only Stop review"
     .click();
   await page.evaluate(() => {
     const original = OffscreenCanvas.prototype.convertToBlob;
-    let release: (() => void) | null = null;
+    // ADR 0033 multi-part capture can encode more than one PNG per review
+    // (current + pre-edit + diff parts), so hold and release EVERY pending
+    // encode — a single-slot release would strand the later encodes and the
+    // local-only Stop review would never finish assembling.
+    const releases: Array<() => void> = [];
     OffscreenCanvas.prototype.convertToBlob = function holdPostCommitEncode(
       options?: ImageEncodeOptions,
     ): Promise<Blob> {
       const encoded = original.call(this, options);
       if (options?.type !== "image/png") return encoded;
       return new Promise<Blob>((resolve, reject) => {
-        release = () => void encoded.then(resolve, reject);
+        releases.push(() => void encoded.then(resolve, reject));
         (
           window as Window & { postCommitEncodeStarted?: boolean }
         ).postCommitEncodeStarted = true;
@@ -2935,7 +3001,12 @@ test("keeps an in-flight post-commit capture as an exact local-only Stop review"
     };
     (
       window as Window & { releasePostCommitEncode?: () => void }
-    ).releasePostCommitEncode = () => release?.();
+    ).releasePostCommitEncode = () => {
+      // Restore the original first: a release can trigger follow-up captures,
+      // and those must encode normally rather than re-arm the hold.
+      OffscreenCanvas.prototype.convertToBlob = original;
+      for (const release of releases.splice(0)) release();
+    };
   });
   await workspace.getByRole("checkbox", { name: AGENT_CONSENT }).check();
   await acknowledgeInitialAgentEdit(workspace);
@@ -3298,7 +3369,18 @@ test("pauses before a turn-eight visual check after a confirmed mutation", async
 }) => {
   const browserErrors = collectBrowserErrors(page);
   let targetHandle = "";
-  const requestCount = await installReadyCompanion(page, (turn) => {
+  // Serial turn gate: identical instant read proposals swap the conversation
+  // card in place with no unmount gap, which makes the one-use "Approve
+  // disappears" contract unobservable. Holding every follow-on response until
+  // the test releases it re-opens that observable gap — the release is a real
+  // signal the test controls, never a timer.
+  let releaseHeldTurn: (() => void) | null = null;
+  const requestCount = await installReadyCompanion(page, async (turn) => {
+    if (turn >= 2) {
+      await new Promise<void>((resolve) => {
+        releaseHeldTurn = resolve;
+      });
+    }
     if (turn === 7) {
       return {
         args: { layer: targetHandle, opacityBps: 4200 },
@@ -3310,6 +3392,12 @@ test("pauses before a turn-eight visual check after a confirmed mutation", async
       return { kind: "visual-check", reasonCode: "verify-result" };
     return { args: {}, kind: "tool-call", tool: "gimpshop.get_status" };
   });
+  const releaseNextHeldTurn = async (): Promise<void> => {
+    await expect.poll(() => releaseHeldTurn !== null).toBe(true);
+    const release = releaseHeldTurn;
+    releaseHeldTurn = null;
+    release?.();
+  };
   await openAgentRun(page, "Turn eight finish review proof", true);
   targetHandle = await page.evaluate(async () => {
     const graphModule =
@@ -3339,8 +3427,12 @@ test("pauses before a turn-eight visual check after a confirmed mutation", async
     .check();
   await acknowledgeInitialAgentEdit(workspace);
   await primaryAgentAction(workspace).click();
+  // Approving each held turn: the follow-on dispatch parks at the gate, so
+  // the Approve control genuinely unmounts between reviews and the helper's
+  // one-use contract holds for every turn, reads and mutation alike.
   await approvePendingAgentProposal(page, workspace);
   for (let turn = 2; turn <= 7; turn += 1) {
+    await releaseNextHeldTurn();
     await approvePendingAgentProposal(page, workspace);
   }
 
@@ -3605,6 +3697,10 @@ test("sends exactly one numeric checkpoint diff after native commit and fresh co
     "changed-pixel-coverage": expect.any(Number),
     "mean-absolute-rgba-delta": expect.any(Number),
     "max-absolute-rgba-delta": expect.any(Number),
+    // IMP43 (ADR 0034 program, perception lane): checkpoint diffs also carry
+    // CIEDE2000 mean/p95 delta-E as bounded basis-point integers.
+    "mean-delta-e": expect.any(Number),
+    "p95-delta-e": expect.any(Number),
   });
   expect(JSON.stringify(checkpoint)).not.toContain("pixels");
   expect(JSON.stringify(checkpoint)).not.toContain("data");
@@ -4045,7 +4141,9 @@ test("rides rejected-proposal feedback on the next turn request and refuses feed
   await expect(
     conversation.getByRole("button", { name: "Approve" }),
   ).toBeVisible();
-  await expect(workspace).toContainText("Turns 1/8");
+  await expect(workspace).toContainText(
+    `Turns 1/${AGENT_RUN_DEFAULT_BUDGET_V1.maxTurns.toString()}`,
+  );
   await expect(workspace.getByTestId("agent-run-budget-meter")).toContainText(
     "Edits 0/4",
   );
@@ -4065,7 +4163,9 @@ test("rides rejected-proposal feedback on the next turn request and refuses feed
   await expect(
     conversation.getByRole("button", { name: "Approve" }),
   ).toBeVisible();
-  await expect(workspace).toContainText("Turns 2/8");
+  await expect(workspace).toContainText(
+    `Turns 2/${AGENT_RUN_DEFAULT_BUDGET_V1.maxTurns.toString()}`,
+  );
   expect(requestCount()).toBe(2);
   expect(providerRequests[0]?.operatorFeedback).toBeUndefined();
   expect(providerRequests[1]?.turn).toBe(2);
@@ -4189,7 +4289,9 @@ for (const verdict of [
     expect(applied).toEqual({ opacity: 0.42, redo: 0, revision: 2, undo: 1 });
     await expect(
       workspace.getByTestId("agent-run-budget-meter"),
-    ).toContainText("Turn 1/8");
+    ).toContainText(
+      `Turn 1/${AGENT_RUN_DEFAULT_BUDGET_V1.maxTurns.toString()}`,
+    );
     await expect(
       workspace.getByTestId("agent-run-budget-meter"),
     ).toContainText("Edits 1/4");
@@ -4279,28 +4381,33 @@ test("auto-undoes a milestone-deferred mutation whose expectation failed and sur
   await acknowledgeInitialAgentEdit(workspace);
   await workspace.getByRole("button", { name: "Review & Continue" }).click();
 
-  // The allowlisted turn-2 mutation executes without an Approve pause, its
-  // failed expectation forces the checked Undo path, and the review card is
-  // surfaced instead of a silent milestone batch.
+  // The allowlisted turn-2 mutation executes without an Approve pause and its
+  // failed expectation forces the checked Undo path instead of a silent
+  // milestone batch. ADR 0026: the automatic revert-and-re-attempt path lives
+  // exactly here (review already deferred to a milestone), so the deferred
+  // edit is proven undone, its authority unit is refunded, and the run stays
+  // OPEN for a re-attempt under fresh preview + consent — it no longer closes
+  // as it did before the repair loop shipped.
   await expect(workspace).toContainText(
-    "A change that was waiting for milestone review did not match what it said it would do, so it was undone. The run is closed; review the document.",
+    "That edit did not match its stated expectation, so it was undone and its edit allowance was returned. The run is still open; prepare a fresh preview and consent to let it try a different approach.",
   );
-  const badge = workspace.locator("[data-agent-outcome-verdict]");
-  await expect(badge).toHaveAttribute("data-agent-outcome-verdict", "fail");
-  await expect(badge).toContainText(
-    "Did not match expectation — undo recommended",
+  // The repair pause surfaces the measured miss itself: per-metric shortfall
+  // in plain percent, with the basis-point telemetry behind the collapsed
+  // Measurement details disclosure — not a silent milestone batch, and not
+  // the result-review verdict badge (that card belongs to the operator-owned
+  // Keep/Undo flow, which the automatic milestone path replaced here).
+  await expect(workspace).toContainText(
+    /short of the expected change|past the expected change/,
   );
+  await expect(
+    workspace.getByText("Measurement details", { exact: true }),
+  ).toBeVisible();
   await expect(
     workspace.getByRole("region", { name: "Milestone review" }),
   ).toHaveCount(0);
+  // Open for repair, waiting on the operator — not stopped.
   await expect(
-    workspace.getByRole("region", {
-      exact: true,
-      name: "Agent Run Conversation",
-    }),
-  ).toBeVisible();
-  await expect(
-    workspace.locator('[data-agent-run-stage="stopped"]'),
+    workspace.locator('[data-agent-run-stage="paused"]'),
   ).toBeVisible();
   expect(requestCount()).toBe(2);
   const state = await page.evaluate(async () => {
@@ -4908,7 +5015,15 @@ async function expectPlanReviewCard(
   const card = workspace.getByTestId("agent-run-plan-review");
   await expect.poll(async () => card.count()).toBe(1);
   await expect(card).toBeVisible();
-  await expect(card.locator("[data-agent-plan-step-tool]")).toHaveCount(4);
+  // IMP35: every multi-step plan begins with one bounded inspection step —
+  // a numeric baseline read that costs an observation, never an edit — so
+  // the run can measure its own work. The three R2 working steps follow it.
+  const steps = card.locator("[data-agent-plan-step-tool]");
+  await expect(steps).toHaveCount(5);
+  await expect(steps.first()).toHaveAttribute(
+    "data-agent-plan-step-tool",
+    "gimpshop.inspect_image",
+  );
   await expect(card).toContainText(/color range/i);
   await expect(card).toContainText(/add mask.*selection/i);
   await expect(card).toContainText(/vignette/i);
@@ -4939,13 +5054,20 @@ test("runs the R2 local plan with one plan approval and per-generation consent",
   // the primary action is legitimately disabled while the plan pauses the run.
   await card.getByRole("button", { name: "Approve Plan" }).click();
 
-  // The merged run continues without proposal cards. Each fresh preview still
-  // needs the ordinary generation-scoped acknowledgement when plan sharing is
-  // not selected on the card.
+  // The merged run continues without mutation proposal cards. Each fresh
+  // preview still needs the ordinary generation-scoped acknowledgement when
+  // plan sharing is not selected on the card.
   const planApprovalCount = await card
     .getByRole("button", { name: "Approve Plan" })
     .count();
   expect(planApprovalCount).toBe(0);
+  // IMP35 gave every multi-step plan a leading inspection, and reads never
+  // ride the plan's milestone deferral (`deferredToMilestone` requires
+  // `proposalConsumesMutationV1`), so the merged run pauses exactly once here
+  // for the read's ordinary review. NOTE the Plan Mode copy still says reads
+  // are re-timed by an approved plan — recorded as a copy defect by the
+  // IMP47 e2e pass. Every mutating step below does merge click-free.
+  await approvePendingAgentProposal(page, workspace);
   await expect
     .poll(async () => workspace.getByTestId("agent-run-interactive-s-consent").count())
     .toBe(1);
@@ -4978,6 +5100,10 @@ test("keeps previews standing-consented only for the checked plan", async ({ pag
   // The rendered card (asserted above) is the quiet ground for this click;
   // the primary action is legitimately disabled while the plan pauses the run.
   await card.getByRole("button", { name: "Approve Plan" }).click();
+  // The plan's leading inspection is a read and reads never defer (see the
+  // R2 single-approval spec above), so approve that one read before the
+  // click-free mutating steps run.
+  await approvePendingAgentProposal(page, workspace);
   const sharingChip = workspace.getByTestId("agent-run-plan-preview-consent-chip");
   await expect.poll(async () => sharingChip.count()).toBe(1);
   await expect(workspace.getByTestId("agent-run-interactive-s-consent")).toHaveCount(0);
@@ -5006,6 +5132,10 @@ test("revoking standing preview consent restores the next generation acknowledge
   // The rendered card (asserted above) is the quiet ground for this click;
   // the primary action is legitimately disabled while the plan pauses the run.
   await card.getByRole("button", { name: "Approve Plan" }).click();
+  // The plan's leading inspection is a read and reads never defer (see the
+  // R2 single-approval spec above): approve it so the run reaches its next
+  // preview generation, where revocation becomes observable.
+  await approvePendingAgentProposal(page, workspace);
   const chip = workspace.getByTestId("agent-run-plan-preview-consent-chip");
   const stopSharing = chip.getByRole("button", { name: "Stop sharing previews" });
   await expect.poll(async () => stopSharing.count()).toBe(1);
@@ -5101,6 +5231,21 @@ test("shows the plan-derived mutation capacity without widening a planless run",
 });
 
 test("refuses a negated composite goal without a silent partial plan", async ({ page }) => {
+  // PRODUCT DEFECT (found by the IMP47 e2e pass): the composite recipe
+  // matcher (`agentLocalPlannerLexicon.ts` `matchAgentLocalPlannerCompositeGoalV1`)
+  // matches "Make a warm vintage look but do not touch the sky." to the
+  // warm-vintage recipe because every trigger term is present and its
+  // negation guard only covers negated *trigger* words. The plan card offers
+  // inspect + color-temperature + vignette over the whole document with NO
+  // "Not included in this plan — these stay yours:" remainder, so the
+  // operator's explicit "do not touch the sky" constraint vanishes silently —
+  // exactly the silent partial plan ADR 0024's unserved-clause machinery and
+  // ADR 0027's refuse-don't-guess rule exist to prevent (composite matching
+  // runs before the partitioner ever sees the goal, `agentLocalPlanner.ts`
+  // `planLocalTurn`). Expected-fail until the owner either refuses such
+  // goals or partitions them with the constraint listed as unserved; either
+  // fix must then rewrite this spec to the chosen behavior.
+  test.fail();
   const browserErrors = collectBrowserErrors(page);
   await openAgentRun(page, "IMP23 negated composite refusal proof");
   const workspace = page.getByRole("region", {

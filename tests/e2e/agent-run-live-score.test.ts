@@ -9,9 +9,13 @@ import {
 
 function receipt(extra: Record<string, unknown> = {}) {
   return {
-    budget: { maxMutations: 4, maxTurns: 8, maxVisualObservations: 5 },
+    // The live ADR 0025 operational budget, with the ADR 0026 repair
+    // telemetry the receipt has carried since the refund shipped.
+    budget: { maxMutations: 4, maxTurns: 20, maxVisualObservations: 12 },
     counts: {
+      attemptsReverted: 0,
       mutationAuthorityConsumed: 1,
+      mutationAuthorityRefunded: 0,
       provenMutations: 1,
       turns: 1,
       visualObservations: 2,

@@ -308,10 +308,13 @@ async function seedV3Jobs(page: Page): Promise<void> {
                     planSource: "local-companion",
                     intentMode: "teach-by-example",
                     plannerRole: "fast",
+                    // The retained activity must match the LIVE fast-profile
+                    // budget (3 rounds / 2,048 tokens since the ADR 0025
+                    // raise) or the bounded parser drops it as legacy.
                     planningActivity: {
                       kind: "planning-activity-v1",
-                      maxRounds: 2,
-                      maxOutputTokens: 1024,
+                      maxRounds: 3,
+                      maxOutputTokens: 2048,
                       observedRound: 2,
                       finalStage: "plan-validated",
                       thinkingLevel: "minimal",
@@ -1044,9 +1047,13 @@ test("queues a project recipe into Jobs with identity and a durable receipt", as
   );
   await expect(progress).toHaveAttribute("aria-valuemin", "0");
   await expect(progress).toHaveAttribute("aria-valuenow", /\d+/);
-  await expect(job.getByRole("status")).toContainText(
-    /\d+ of \d+ (targets|steps) completed|\d+ processed|Project batch ended with \d+ selected target/,
-  );
+  // The spoken channel is milestone-gated now (`automationJobNarration.ts`):
+  // a card that mounts on an already-settled job SEEDS WITHOUT SPEAKING, so
+  // its polite live region stays empty — the per-target counts live in the
+  // visible progress row asserted above. Pin the quiet-on-mount design
+  // (invert, don't drop — the old assertion demanded the per-tick spam the
+  // narration gate exists to remove).
+  await expect(job.getByRole("status")).toHaveText("");
 
   // A terminal job exposes its durable text report. Capture the actual browser
   // download: this protects the deferred Blob-URL lifecycle used by the Jobs
@@ -1121,7 +1128,7 @@ test("shows deterministic v3 batch controls, target receipts, and bounded job de
     "1 retained reviewed planning receipt",
   );
   await expect(planningReceipts).toContainText(
-    "2/2 observed/configured planning rounds",
+    "2/3 observed/configured planning rounds",
   );
   await expect(planningReceipts).toContainText(
     "Unverified Reported Planner: Gemini · gemini-3.5-flash-lite · Fast Plan (1)",
@@ -1177,9 +1184,11 @@ test("shows deterministic v3 batch controls, target receipts, and bounded job de
       },
       activity: {
         thinkingLevel: "minimal",
-        maxRounds: 2,
+        // Must match the LIVE fast-profile budget (3 rounds / 2,048 tokens
+        // since the ADR 0025 raise) or the bounded reader drops the receipt.
+        maxRounds: 3,
         observedRound: 2,
-        maxOutputTokens: 1024,
+        maxOutputTokens: 2048,
         finalStage: "plan-validated",
       },
       semantics: {
@@ -1285,10 +1294,13 @@ test("shows deterministic v3 batch controls, target receipts, and bounded job de
   await expect(running).toContainText(
     /active elapsed|Observed serial throughput/,
   );
+  // Milestone-gated narration (`automationJobNarration.ts`): a card that
+  // mounts on an already-running job seeds without speaking, so its polite
+  // live region stays empty — the counts live in the visible progress row
+  // asserted above. Invert, don't drop (the old per-tick sentence is the
+  // spam the gate exists to remove).
   const runningStatus = running.locator('p.sr-only[role="status"]');
-  await expect(runningStatus).toHaveText(
-    "Running. 2 of 5 targets completed. Active target 3.",
-  );
+  await expect(runningStatus).toHaveText("");
   const targetResults = running.getByRole("button", {
     name: "Download Target Results CSV",
   });
@@ -1311,15 +1323,15 @@ test("shows deterministic v3 batch controls, target receipts, and bounded job de
     running.getByRole("button", { name: "Pause After Current Target" }),
   ).toBeVisible();
   await advanceSeededRunningBatch(page);
-  await expect(runningStatus).toHaveText(
-    "Running. 3 of 5 targets completed. Active target 4.",
-  );
+  // The narration gate throttles progress to once per decile AND once per
+  // 20 s from the seed, so a tick this soon after mount stays unspoken; the
+  // visible progress row above carries the count. Pausing likewise changes
+  // the message, not the job status, so the spoken channel stays quiet.
+  await expect(runningStatus).toHaveText("");
   await running
     .getByRole("button", { name: "Pause After Current Target" })
     .click();
-  await expect(runningStatus).toHaveText(
-    "Running. 3 of 5 targets completed. Active target 4.",
-  );
+  await expect(runningStatus).toHaveText("");
   await expect(running).toContainText(
     "Pausing after the current target reaches a safe checkpoint.",
   );
@@ -1399,7 +1411,7 @@ test("shows deterministic v3 batch controls, target receipts, and bounded job de
   );
   await expect(paused).toContainText("gemini-3.5-flash-lite");
   await expect(paused).toContainText(
-    "Route budget: minimal thinking · 2 max rounds · 1024 output tokens per provider round; actual usage unavailable. Observed round 2/2; final validated stage: plan validated.",
+    "Route budget: minimal thinking · 3 max rounds · 2048 output tokens per provider round; actual usage unavailable. Observed round 2/3; final validated stage: plan validated.",
   );
   await expect(paused).toContainText("Frozen recipe:");
   await expect(paused).toContainText("replays locally for each target");
@@ -1607,7 +1619,7 @@ test("copies only the safe four-line Model Activity brief without changing Jobs 
     });
     const expectedHandoff = [
       "Planner: Planning finished once before this job was queued. Reported planner: Fast Plan · Gemini · gemini-3.5-flash-lite.",
-      "Activity: Route budget: minimal thinking · 2 max rounds · 1024 output tokens per provider round; actual usage unavailable. Observed round 2/2; final validated stage: plan validated.",
+      "Activity: Route budget: minimal thinking · 3 max rounds · 2048 output tokens per provider round; actual usage unavailable. Observed round 2/3; final validated stage: plan validated.",
       "Recipe: Frozen recipe: 2 reviewed steps (photo action, export).",
       "Replay and safety: The reviewed recipe replays locally for each target; this job does not ask the planner again per target. Hidden reasoning and raw provider output are not recorded or shown. This local brief is descriptive only; it does not approve, queue, rerun, or change the job.",
     ].join("\n");

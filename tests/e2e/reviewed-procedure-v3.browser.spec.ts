@@ -228,22 +228,18 @@ async function openV3(
   layered = false,
 ): Promise<Locator> {
   await openV3Document(page, name, layered);
-  let workspace: Locator;
-  const narrowInspector = page.getByRole("button", {
-    name: "Open Inspector drawer",
+  // IMP30 moved Agent Run out of the Pro dock into its own workspace. The
+  // top-bar entry (exact name — the Automation panel keeps a longer-named
+  // draft button) opens it in every presentation: a column beside the canvas
+  // at ≥900 px, a modal sheet below that. The viewport, not the route,
+  // selects the presentation, so narrow tests need no separate path.
+  await page
+    .getByRole("button", { exact: true, name: "Open Agent Run" })
+    .click();
+  const workspace: Locator = page.getByRole("region", {
+    exact: true,
+    name: "Interactive Agent Run",
   });
-  if (await narrowInspector.isVisible()) {
-    await narrowInspector.click();
-    const sheet = page.locator('[data-narrow-panel-sheet="open"]');
-    await expect(sheet).toBeVisible();
-    const automation = sheet.getByRole("button", { name: "Automation" });
-    if ((await automation.getAttribute("aria-expanded")) !== "true")
-      await automation.click();
-    workspace = sheet.getByRole("region", { name: "Agent Run" });
-  } else {
-    await page.getByRole("button", { name: /Automation panel/u }).click();
-    workspace = page.getByRole("region", { name: "Agent Run" });
-  }
   await expect(workspace).toBeVisible();
   await workspace.getByRole("tab", { name: "Reviewed Procedure" }).click();
   const procedure = workspace.getByRole("region", {
@@ -1136,6 +1132,14 @@ test("mounted V3 rejects a final preview whose exact document drifts during dige
   await procedure
     .getByRole("button", { name: "Prepare Exact Preview" })
     .click();
+  // Quiet ground: preview preparation itself digests review-witness bytes
+  // since the IMP43 resolution lifecycle, so arm the digest gate only after
+  // the prepared preview has enabled the final-review action. Armed earlier,
+  // the gate catches the preparation's own digest and deadlocks the button
+  // this test is about to click.
+  await expect(
+    procedure.getByRole("button", { name: "Keep Result & Continue" }),
+  ).toBeEnabled();
   await page.evaluate(() => {
     const subtle = crypto.subtle;
     const original = subtle.digest.bind(subtle);

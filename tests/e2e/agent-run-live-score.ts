@@ -1,3 +1,5 @@
+import { AGENT_RUN_DEFAULT_BUDGET_V1 } from "../../src/lib/automation/agent/agentRunProtocol";
+
 export interface LiveReceiptScore {
   clean: boolean;
   mutationCount: number;
@@ -79,6 +81,10 @@ export function scoreLiveAgentReceipt(value: unknown): LiveReceiptScore | null {
       "provenMutations",
       "mutationAuthorityConsumed",
       "visualObservations",
+      // ADR 0026: repair telemetry, derived from the journal. This evaluator
+      // performs one clean mutation, so both must read zero below.
+      "attemptsReverted",
+      "mutationAuthorityRefunded",
     ]),
     terminal = exactRecord(receipt.terminal, ["stage", "status"]);
   if (
@@ -90,10 +96,22 @@ export function scoreLiveAgentReceipt(value: unknown): LiveReceiptScore | null {
     !PROVEN_REVIEW_STATUSES.has(terminal.status)
   )
     return null;
+  // Bounds ride the shared operational budget (ADR 0025 raised the cost
+  // budgets to 20 turns / 12 observations) instead of frozen literals, so a
+  // future budget change fails the pinned protocol constants, not this
+  // scorer silently refusing every real receipt.
   if (
-    !boundedInteger(budget.maxTurns, 1, 8) ||
-    !boundedInteger(budget.maxMutations, 1, 4) ||
-    !boundedInteger(budget.maxVisualObservations, 2, 5)
+    !boundedInteger(budget.maxTurns, 1, AGENT_RUN_DEFAULT_BUDGET_V1.maxTurns) ||
+    !boundedInteger(
+      budget.maxMutations,
+      1,
+      AGENT_RUN_DEFAULT_BUDGET_V1.maxMutations,
+    ) ||
+    !boundedInteger(
+      budget.maxVisualObservations,
+      2,
+      AGENT_RUN_DEFAULT_BUDGET_V1.maxVisualObservations,
+    )
   )
     return null;
   if (
@@ -103,12 +121,15 @@ export function scoreLiveAgentReceipt(value: unknown): LiveReceiptScore | null {
     !boundedInteger(counts.visualObservations, 2, budget.maxVisualObservations)
   )
     return null;
-  // This evaluator performs one companion turn and one reversible mutation.
+  // This evaluator performs one companion turn and one reversible mutation,
+  // with no repair attempts.
   if (
     counts.turns !== 1 ||
     counts.provenMutations !== 1 ||
     counts.mutationAuthorityConsumed !== 1 ||
-    counts.visualObservations !== 2
+    counts.visualObservations !== 2 ||
+    counts.attemptsReverted !== 0 ||
+    counts.mutationAuthorityRefunded !== 0
   )
     return null;
   const journal = receipt.journal.map((entry) =>
