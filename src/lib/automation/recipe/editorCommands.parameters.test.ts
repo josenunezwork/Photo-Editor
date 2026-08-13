@@ -334,8 +334,30 @@ describe('isEditorCommandParameters — a DOM event is not a parameter record', 
 });
 
 describe('the declared-parameters table stays closed', () => {
-  it('declares exactly one command today', () => {
-    expect(Object.keys(EDITOR_COMMAND_PARAMETERS_V1)).toEqual([COLOR_RANGE_ID]);
+  /**
+   * This assertion is a gate, not a fact. Every id in this table is a command a caller may complete
+   * WITHOUT its dialog and without a human, so growing the set is an authority decision and has to
+   * be made deliberately rather than noticed later.
+   *
+   * It grew once, in IMP32, from 1 to 22. Colour Range was the original entry. The other 21 are the
+   * parameterised photo actions, and they are here to PRESERVE an existing capability rather than
+   * grant a new one: those commands could always be run headlessly, and giving them a parameter
+   * dialog made them `requiresInput`, which without an entry here would have silently started
+   * demanding `allowUi` and a human. The authority actually available is unchanged — the same
+   * filters, on the same layer, through the same verified whole-layer transaction — and the values
+   * are bounded by the same descriptors the dialog renders, refused rather than clamped.
+   *
+   * Note what is still NOT here: the `apply-photo-action` recipe step schema is untouched, so a
+   * provider-authored plan still cannot carry parameters. That remains an ADR-sized change.
+   */
+  it('declares Color Range plus the 21 parameterised photo actions, and nothing else', () => {
+    const ids = Object.keys(EDITOR_COMMAND_PARAMETERS_V1);
+    expect(ids).toContain(COLOR_RANGE_ID);
+    expect(ids).toHaveLength(22);
+    // Every non-Color-Range entry is an Image-menu photo action; nothing else has been slipped in.
+    for (const id of ids.filter((candidate) => candidate !== COLOR_RANGE_ID)) {
+      expect(id.startsWith('editor.image.'), `${id} is an Image command`).toBe(true);
+    }
     expect(Object.isFrozen(EDITOR_COMMAND_PARAMETERS_V1)).toBe(true);
   });
 

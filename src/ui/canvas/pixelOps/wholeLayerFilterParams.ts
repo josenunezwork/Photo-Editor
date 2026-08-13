@@ -229,6 +229,64 @@ export const WHOLE_LAYER_FILTER_PARAMS: Readonly<Record<string, WholeLayerFilter
 });
 
 /**
+ * Registry method → pinned editor-command id.
+ *
+ * The ids are derived from menu labels and are pinned in `editorCommandCatalogPin.ts`, which is why
+ * this map is written out rather than computed: a label is renameable, an id is not, and saved
+ * recipes and agent transcripts address commands by id alone. Keeping the correspondence in one
+ * place means `EDITOR_COMMAND_PARAMETERS_V1` can be built from the descriptors above instead of
+ * hand-transcribing 21 parameter lists — the drift the automation table's own comment warns about.
+ *
+ * `wholeLayerFilterParams.test.ts` asserts every id here exists in the pin, and that every
+ * parameterised filter appears exactly once.
+ */
+export const WHOLE_LAYER_FILTER_COMMAND_IDS: Readonly<Record<string, string>> = Object.freeze({
+  adaptiveEqualize: 'editor.image.adaptive-equalize-clahe',
+  anisotropicSmooth: 'editor.image.edge-preserving-smooth-anisotropic',
+  cannyEdges: 'editor.image.canny-edges',
+  crosshatchImage: 'editor.image.crosshatch-sketch',
+  dehazeImage: 'editor.image.dehaze',
+  denoiseImage: 'editor.image.denoise-non-local-means',
+  ditherImage: 'editor.image.dither-floyd-steinberg',
+  generateNormalMap: 'editor.image.normal-map',
+  halftoneImage: 'editor.image.cmyk-halftone',
+  inkSketch: 'editor.image.ink-sketch-xdog',
+  lowPolyImage: 'editor.image.low-poly',
+  medianDenoise: 'editor.image.median-filter',
+  oilPaintImage: 'editor.image.painterly-anisotropic-kuwahara',
+  pixelArtImage: 'editor.image.pixel-art',
+  pixelSortImage: 'editor.image.pixel-sort',
+  quantizeColors: 'editor.image.quantize-colors',
+  retinexImage: 'editor.image.retinex-msrcr',
+  stippleImage: 'editor.image.stipple-weighted-voronoi',
+  superpixelMosaic: 'editor.image.superpixel-mosaic',
+  surfaceBlur: 'editor.image.surface-blur',
+  tvDenoise: 'editor.image.total-variation-denoise',
+});
+
+/**
+ * The photo-action half of `EDITOR_COMMAND_PARAMETERS_V1`, derived from the descriptors above.
+ *
+ * This is what keeps a headless caller able to run these filters. Adding a dialog made them
+ * `requiresInput: true`, which on its own would mean `run-editor-command` needs `allowUi` and a
+ * human — the Color Range precedent is exactly this shape: dialog-backed, and still completable
+ * without the dialog by supplying every declared parameter, refused rather than clamped when a
+ * value is out of range.
+ *
+ * `equalizeImage` is absent by construction: it declares no parameters, so it never became
+ * `requiresInput` and needs no entry.
+ */
+export function photoActionCommandParameters(): Readonly<Record<string, readonly EditorCommandParamSpec[]>> {
+  const entries: [string, readonly EditorCommandParamSpec[]][] = [];
+  for (const [method, id] of Object.entries(WHOLE_LAYER_FILTER_COMMAND_IDS)) {
+    const table = WHOLE_LAYER_FILTER_PARAMS[method];
+    if (!table || table.params.length === 0) continue;
+    entries.push([id, table.params]);
+  }
+  return Object.freeze(Object.fromEntries(entries));
+}
+
+/**
  * Renders a number with the minimum digits that read cleanly: an `integer: true` descriptor never
  * prints a decimal point, and a float prints at most two places with trailing zeros dropped.
  * `h 48`, never `h 48.0` or `h 48.00000000001`.
