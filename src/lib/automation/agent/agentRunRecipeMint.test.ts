@@ -15,7 +15,12 @@ import {
   isAgentRunMintedRecipeV1,
   mintAgentRunRecipeV1,
 } from "./agentRunRecipeMint";
-import { validateAutomationRecipe } from "../recipe/recipes";
+import {
+  AUTOMATION_MINTED_STEP_INGESTION_ERROR_CODE,
+  parseAutomationRecipeJson,
+  parseStoredAutomationRecipeJson,
+  validateAutomationRecipe,
+} from "../recipe/recipes";
 import { projectBatchActionPolicyErrors } from "../project/projectBatchActionPolicy";
 
 const runDocument = (revision: number) => ({
@@ -61,6 +66,46 @@ const TEXT_LAYER = {
 const RESIZE_CANVAS = {
   tool: "gimpshop.resize_canvas",
   args: { width: 1080, height: 1080, anchor: "center" },
+} as const;
+const EFFECT_ADD_LAYER = {
+  tool: "gimpshop.manage_effect",
+  args: {
+    action: "add",
+    target: "layer",
+    layer: "layer-1",
+    op: "gaussian-blur",
+    params: { stdDevX: 2, stdDevY: 2 },
+    opacityBps: 9_000,
+  },
+} as const;
+const EFFECT_ADD_DOCUMENT = {
+  tool: "gimpshop.manage_effect",
+  args: { action: "add", target: "document", op: "sharpen" },
+} as const;
+const EFFECT_UPDATE = {
+  tool: "gimpshop.manage_effect",
+  args: {
+    action: "update",
+    target: "layer",
+    layer: "layer-1",
+    effectIndex: 0,
+    op: "gaussian-blur",
+    params: { stdDevX: 3 },
+  },
+} as const;
+const ADJUSTMENT_ADD = {
+  tool: "gimpshop.add_adjustment",
+  args: {
+    action: "add",
+    target: "layer",
+    layer: "layer-1",
+    op: "brightness-contrast",
+    params: { brightness: 0.2, contrast: 0.1 },
+  },
+} as const;
+const LAYER_PROPERTIES = {
+  tool: "gimpshop.set_layer_properties",
+  args: { layer: "layer-1", visible: true, opacityBps: 8_000, blendMode: "multiply" },
 } as const;
 
 describe("mintAgentRunRecipeV1", () => {
@@ -123,10 +168,13 @@ describe("mintAgentRunRecipeV1", () => {
 
   it("refuses a journal with a non-expressible mutation, naming the blockers", () => {
     const result = mintAgentRunRecipeV1(
+      // ADR 0030: effect update/remove/toggle reference an existing effect
+      // index on the reviewed document and stay non-expressible, as does a
+      // malformed committed manage_effect entry.
       ledgerOf([
         PHOTO_ACTION,
         { tool: "gimpshop.manage_effect", args: { op: "add" } },
-        { tool: "gimpshop.set_layer_properties", args: { layer: "layer-1", visible: false } },
+        EFFECT_UPDATE,
       ]),
       { mutationsUsed: 3 },
     );
@@ -143,13 +191,69 @@ describe("mintAgentRunRecipeV1", () => {
       },
       {
         step: 3,
-        tool: "gimpshop.set_layer_properties",
-        reason: "layer-property-not-in-recipe-grammar",
+        tool: "gimpshop.manage_effect",
+        reason: "effect-not-in-recipe-grammar",
       },
     ]);
     expect(agentRunRecipeMintBlockerSummaryV1(result.blockers[0]!)).toBe(
       `Edit 2: ${AGENT_RUN_RECIPE_MINT_BLOCKER_COPY["effect-not-in-recipe-grammar"]}`,
     );
+  });
+
+  it("mints effect, adjustment, and layer-property journals as minted-* steps (ADR 0030)", () => {
+    const result = mintAgentRunRecipeV1(
+      ledgerOf([EFFECT_ADD_LAYER, EFFECT_ADD_DOCUMENT, ADJUSTMENT_ADD, LAYER_PROPERTIES]),
+      { mutationsUsed: 4 },
+    );
+    expect(result.status).toBe("minted");
+    if (result.status !== "minted") return;
+    expect(result.recipe.steps).toEqual([
+      {
+        type: "minted-effect-add",
+        op: "gaussian-blur",
+        scope: "layer",
+        params: { stdDevX: 2, stdDevY: 2 },
+        opacityBps: 9_000,
+      },
+      { type: "minted-effect-add", op: "sharpen", scope: "document" },
+      {
+        type: "minted-adjustment-add",
+        op: "brightness-contrast",
+        scope: "layer",
+        params: { brightness: 0.2, contrast: 0.1 },
+      },
+      {
+        type: "minted-layer-property",
+        visible: true,
+        opacityBps: 8_000,
+        blendMode: "multiply",
+      },
+    ]);
+    // The minted draft still satisfies the enqueue validators, carries the
+    // provenance tag the validator requires for minted-* steps, and drops the
+    // local layer handle exactly like the portable-look lane.
+    expect(isAgentRunMintedRecipeV1(result.recipe)).toBe(true);
+    expect(validateAutomationRecipe(result.recipe).ok).toBe(true);
+    expect(projectBatchActionPolicyErrors(result.recipe)).toEqual([]);
+    expect(JSON.stringify(result.recipe)).not.toContain("layer-1");
+  });
+
+  it("keeps minted drafts out of every ingestion parse while the stored parse round-trips them", () => {
+    const result = mintAgentRunRecipeV1(ledgerOf([EFFECT_ADD_LAYER]), {
+      mutationsUsed: 1,
+    });
+    expect(result.status).toBe("minted");
+    if (result.status !== "minted") return;
+    const json = JSON.stringify(result.recipe);
+    // Ingestion refusal does not depend on the (present, genuine) tag.
+    const ingested = parseAutomationRecipeJson(json);
+    expect(ingested.recipe).toBeNull();
+    expect(
+      ingested.errors.some((error) => error.startsWith(AUTOMATION_MINTED_STEP_INGESTION_ERROR_CODE)),
+    ).toBe(true);
+    const stored = parseStoredAutomationRecipeJson(json);
+    expect(stored.errors).toEqual([]);
+    expect(stored.recipe).toEqual(result.recipe);
   });
 
   it("refuses selection, mask, structure, transform, and authority steps by class", () => {
@@ -159,7 +263,6 @@ describe("mintAgentRunRecipeV1", () => {
       ["gimpshop.manage_layer_stack", "layer-structure-step"],
       ["gimpshop.transform_layer", "layer-geometry-step"],
       ["gimpshop.transform_raster_layer", "destructive-raster-step"],
-      ["gimpshop.add_adjustment", "adjustment-not-in-recipe-grammar"],
       ["gimpshop.revert_last_agent_change", "authority-step"],
     ] as const;
     for (const [tool, reason] of cases) {

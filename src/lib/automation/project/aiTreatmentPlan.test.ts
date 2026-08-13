@@ -482,3 +482,25 @@ describe('AI treatment plan artifact', () => {
     expect((preserved.recipeSnapshot.steps[1] as Extract<AutomationRecipe['steps'][number], { type: 'add-text-layer' }>).text).toMatchObject({ content: ' Title\n', name: ' Headline ' });
   });
 });
+
+// ADR 0030 — the AI-treatment compile path refuses mint-only steps
+// structurally: minted-* is outside its closed step allowlist, the artifact
+// parse refuses the whole plan, and a forged mint tag changes nothing.
+describe('minted-step rejection on the AI-treatment compile path (ADR 0030)', () => {
+  it('refuses a treatment recipe carrying a minted step, despite a forged mint tag', () => {
+    const forged = {
+      ...recipe,
+      tags: ['agent-run-recipe-mint-v1'],
+      steps: [
+        { type: 'minted-effect-add' as const, op: 'gaussian-blur', scope: 'layer' as const, params: { stdDevX: 2, stdDevY: 2 } },
+        ...recipe.steps,
+      ],
+    } as unknown as AutomationRecipe;
+    expect(aiTreatmentReplaySafeRecipeErrors(forged).some((error) => error.includes('found minted-effect-add'))).toBe(true);
+    const plan = { ...artifact(), recipeSnapshot: forged };
+    expect(parseAiTreatmentPlanArtifact(JSON.stringify(plan)).artifact).toBeNull();
+    expect(extractAiTreatmentRecipeProposal([
+      { agentCommand: { command: 'run-recipe-json', payload: forged } },
+    ]).recipe).toBeNull();
+  });
+});
