@@ -1,0 +1,61 @@
+/**
+ * IMP33 — source pins for the Direct Selection drag/commit layer.
+ *
+ * The gesture itself needs pointer capture and a canvas, which do not exist in
+ * this node environment (the correctness of each edit op is proven in
+ * `src/lib/vectorPathEdit.test.ts`). What CAN rot silently is the wiring, and
+ * each pin below guards one of the spec's load-bearing corrections:
+ *
+ *  - Correction 2/5: `previewContent` must derive from the pristine
+ *    `startContent` every frame — deriving from the previous frame's preview
+ *    accumulates drift with pointer sample rate, and an accumulated delta is
+ *    exactly how one un-invertible quad frame becomes permanent geometry.
+ *  - Correction 5: the mapped target is gated by `isReasonablePoint` before it
+ *    can reach a preview, because `validateVectorContent` accepts the ±1e9
+ *    sentinel as a finite number.
+ *  - Single door: commits go through `updateVectorContent` with the History
+ *    labels the manual documents (*Move anchor* / *Move handle* / *Nudge
+ *    anchor*), and the nudge run carries `coalesceKey` + `undoDocument`.
+ *  - Escape abandons a `vectorEdit` interaction with no commit call in reach.
+ */
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+const source = readFileSync(
+  join(dirname(fileURLToPath(import.meta.url)), 'useCanvasInteraction.ts'),
+  'utf8',
+);
+
+describe('Direct Selection drag wiring', () => {
+  it('derives the drag preview from startContent, never from the previous frame', () => {
+    expect(source).toMatch(/moveVectorAnchor\(interaction\.startContent/);
+    expect(source).toMatch(/moveVectorHandle\(interaction\.startContent/);
+    // The frame-accumulation bug would read the last preview back in.
+    expect(source).not.toMatch(/moveVectorAnchor\(interaction\.previewContent/);
+    expect(source).not.toMatch(/moveVectorHandle\(interaction\.previewContent/);
+  });
+
+  it('guards the mapped drag target with isReasonablePoint before any preview is built', () => {
+    const moveBranch = source.slice(source.indexOf("interaction?.type === 'vectorEdit' && interaction.pointerId"));
+    const guardIndex = moveBranch.indexOf('isReasonablePoint(target)');
+    const previewIndex = moveBranch.indexOf('moveVectorAnchor(interaction.startContent');
+
+    expect(guardIndex).toBeGreaterThan(-1);
+    expect(previewIndex).toBeGreaterThan(-1);
+    expect(guardIndex).toBeLessThan(previewIndex);
+  });
+
+  it('commits through the single door with the documented labels', () => {
+    expect(source).toMatch(/updateVectorContent\(\s*interaction\.layerId,\s*interaction\.previewContent,\s*interaction\.kind === 'anchor' \? 'Move anchor' : 'Move handle',\s*\)/);
+  });
+
+  it('coalesces the keyboard nudge run with a retained pre-run undo document', () => {
+    expect(source).toMatch(/'Nudge anchor', \{\s*coalesceKey: run\.key,\s*undoDocument: run\.undoDocument,\s*\}/);
+  });
+
+  it('abandons a vectorEdit drag on Escape', () => {
+    expect(source).toMatch(/event\.key === 'Escape' && interaction\?\.type === 'vectorEdit'/);
+  });
+});
