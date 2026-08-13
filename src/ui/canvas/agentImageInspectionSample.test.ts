@@ -4,10 +4,10 @@ import {
   AGENT_IMAGE_INSPECTION_MAX_READBACK_PIXELS,
   agentImageInspectionMaxEdge,
   agentImageInspectionReadbackIsBounded,
-  computeAgentSelectionCoverageV1,
   cropAgentImageInspectionRectSample,
   maskAgentImageInspectionSelectionSample,
 } from './agentImageInspectionSample';
+import { computeAgentSelectionCoverageV1 } from './agentSelectionCoverageCompute';
 
 describe('agent image inspection readback bounds', () => {
   it.each([[16_384, 16_384], [16_384, 1], [1, 16_384], [10_000, 7_000]])('caps a %ix%i inspection readback before allocation', (width, height) => {

@@ -138,6 +138,13 @@ export const AGENT_PREVIEW_PART_ROLES_V1 = ['current', 'before', 'after', 'diff'
 export type AgentPreviewPartRoleV1 = typeof AGENT_PREVIEW_PART_ROLES_V1[number];
 export const MAX_AGENT_PREVIEW_PARTS_V1 = 4;
 export interface AgentPreviewManifestPartV1 { readonly role: AgentPreviewPartRoleV1; readonly width: number; readonly height: number; }
+/**
+ * ADR 0033: one labeled image part riding a verify request beside the primary
+ * `observation.preview`. The manifest states the parts; this carries the
+ * bytes for every stated part the primary preview slot does not. Same PNG,
+ * edge, and byte ceilings as the preview itself.
+ */
+export interface AgentPreviewPartImageV1 extends AgentPreviewV1 { readonly role: AgentPreviewPartRoleV1; }
 export interface AgentPreviewManifestV1 {
   readonly parts: readonly AgentPreviewManifestPartV1[];
   /** The document-space coordinate mapping, stated (ADR 0033 / defect D11). */
@@ -225,7 +232,7 @@ export interface AgentPolicyFeedbackV1 {
   readonly code: AgentExecutionPolicyCode;
   readonly hint: AgentPolicyFeedbackHintIdV1;
 }
-export interface AgentTurnRequestV1 { version: typeof AGENT_RUN_PROTOCOL_VERSION; runId: string; turn: number; goal: string; budget: AgentRunBudgetV1; observation: AgentObservationV1; journal: readonly AgentJournalEntryV1[]; /** Latest first, capped local inspection receipts. */ readResults: readonly AgentReadResultV1[]; /** Latest first, local-only numerical checkpoint receipts. */ checkpointDiffResults?: readonly AgentCheckpointDiffReceiptV1[]; /** ADR 0020 closed context for a new continuation segment's first observation only. */ continuation?: AgentRunContinuationContextV1; /** Optional consented mid-run steering text; never stored in receipts. */ operatorFeedback?: AgentOperatorFeedbackV1; /** ADR 0031: harness-computed expectation outcome of the previous mutation. */ outcomeFeedback?: AgentOutcomeFeedbackV1; /** ADR 0031: harness-computed closed reason for the previous policy rejection. */ policyFeedback?: AgentPolicyFeedbackV1; /** ADR 0031: preserved pre-mutation inspections — the baseline half of before/after. */ baselineReadResults?: readonly AgentReadResultV1[]; allowRemoteContent: true; }
+export interface AgentTurnRequestV1 { version: typeof AGENT_RUN_PROTOCOL_VERSION; runId: string; turn: number; goal: string; budget: AgentRunBudgetV1; observation: AgentObservationV1; journal: readonly AgentJournalEntryV1[]; /** Latest first, capped local inspection receipts. */ readResults: readonly AgentReadResultV1[]; /** Latest first, local-only numerical checkpoint receipts. */ checkpointDiffResults?: readonly AgentCheckpointDiffReceiptV1[]; /** ADR 0020 closed context for a new continuation segment's first observation only. */ continuation?: AgentRunContinuationContextV1; /** Optional consented mid-run steering text; never stored in receipts. */ operatorFeedback?: AgentOperatorFeedbackV1; /** ADR 0031: harness-computed expectation outcome of the previous mutation. */ outcomeFeedback?: AgentOutcomeFeedbackV1; /** ADR 0031: harness-computed closed reason for the previous policy rejection. */ policyFeedback?: AgentPolicyFeedbackV1; /** ADR 0031: preserved pre-mutation inspections — the baseline half of before/after. */ baselineReadResults?: readonly AgentReadResultV1[]; /** ADR 0033: the extra labeled image parts the observation's manifest states (before/diff/crop). Consent-gated exactly like the preview. */ previewParts?: readonly AgentPreviewPartImageV1[]; allowRemoteContent: true; }
 
 /**
  * ADR 0013 plan-mode bounds and step vocabulary.
@@ -244,7 +251,13 @@ export interface AgentPlanStepV1 { readonly tool: AgentToolNameV1; readonly targ
 
 export type AgentProposalV1 =
   | { kind: 'tool-call'; tool: AgentToolNameV1; args: Record<string, unknown> }
-  | { kind: 'visual-check'; reasonCode: 'verify-preview' | 'verify-result' | 'inspect-state' }
+  /**
+   * ADR 0033: `rect` is an optional document-space close-up request. It frames
+   * a 1:1 crop part on the next consented observation and grants nothing — the
+   * workspace re-validates it against live document bounds and rejects an
+   * out-of-bounds rect exactly like a stale rect inspection.
+   */
+  | { kind: 'visual-check'; reasonCode: 'verify-preview' | 'verify-result' | 'inspect-state'; rect?: Readonly<{ x: number; y: number; width: number; height: number }> }
   | { kind: 'local-region-review'; reasonCode: 'sensitive-location' | 'ambiguous-region' | 'human-choice-required' }
   | { kind: 'finish'; outcomeCode: 'completed' | 'no-safe-action' | 'needs-user-input' | 'budget-exhausted' }
   | { kind: 'capability-gap'; reasonCode: 'unsupported-command' | 'missing-observation' | 'local-companion-unavailable' }
@@ -510,6 +523,16 @@ export function parseAgentPolicyFeedbackV1(value: unknown): AgentPolicyFeedbackV
   return freeze({ tool, code: policyCode, hint });
 }
 
+/** Shared bounded document-space rect shape (manifest cropRect, visual-check rect). */
+function boundedRect(value: unknown): Readonly<{ x: number; y: number; width: number; height: number }> | null {
+  const rect = exact(value, ['x', 'y', 'width', 'height']);
+  const x = rect ? int(rect.x, 0, 100_000) : null;
+  const y = rect ? int(rect.y, 0, 100_000) : null;
+  const width = rect ? int(rect.width, 1, 100_000) : null;
+  const height = rect ? int(rect.height, 1, 100_000) : null;
+  return x === null || y === null || width === null || height === null ? null : freeze({ x, y, width, height });
+}
+
 /**
  * ADR 0033 strict preview-manifest parser: dense ordered parts with unique
  * closed roles and bounded dimensions, the stated document mapping, and a
@@ -537,14 +560,9 @@ export function parseAgentPreviewManifestV1(value: unknown): AgentPreviewManifes
   }
   let cropRect: AgentPreviewManifestV1['cropRect'];
   if (r.cropRect !== undefined) {
-    const rect = exact(r.cropRect, ['x', 'y', 'width', 'height']);
-    const x = rect ? int(rect.x, 0, 100_000) : null;
-    const y = rect ? int(rect.y, 0, 100_000) : null;
-    const width = rect ? int(rect.width, 1, 100_000) : null;
-    const height = rect ? int(rect.height, 1, 100_000) : null;
-    if (!rect || x === null || y === null || width === null || height === null
-      || x + width > documentWidth || y + height > documentHeight) return null;
-    cropRect = freeze({ x, y, width, height });
+    const rect = boundedRect(r.cropRect);
+    if (!rect || rect.x + rect.width > documentWidth || rect.y + rect.height > documentHeight) return null;
+    cropRect = rect;
   }
   if (hasCropPart !== (cropRect !== undefined)) return null;
   return freeze({ parts: freeze(parts), document: freeze({ width: documentWidth, height: documentHeight }), ...(cropRect ? { cropRect } : {}) });
@@ -802,7 +820,17 @@ function parseAgentToolArgsV1(parser: AgentToolArgsParserV1, value: unknown): un
 export function parseAgentProposalV1(value: unknown): AgentProposalV1 | null {
   const r = ownRecord(value); if (!r || typeof r.kind !== 'string') return null;
   if (r.kind === 'tool-call') { const x = exact(r, ['kind','tool','args']); if (!x) return null; if (x.tool === 'gimpshop.select_rect') { const a = ownRecord(x.args), rect = a ? ownRecord(a.rect) : null; if (!a || a.version !== 'agent-select-rect-v2' || a.disposition !== 'local-region-review-required' || !rect || !['x','y','width','height'].every((key) => int(rect[key], key === 'width' || key === 'height' ? 1 : 0, 100_000) !== null)) return null; return freeze({ kind: 'local-region-review', reasonCode: 'human-choice-required' }); } const tool = enumValue(x.tool, AGENT_TOOL_NAMES); const args = tool ? parseAgentToolArgsV1(agentToolSurfaceV1(tool).argsParser, x.args) : null; return tool && args && !arrayIsArray(args) ? freeze({ kind: 'tool-call', tool, args: args as Record<string, unknown> }) : null; }
-  if (r.kind === 'visual-check') { const x = exact(r, ['kind','reasonCode']); const reasonCode = x && enumValue(x.reasonCode, ['verify-preview','verify-result','inspect-state'] as const); return reasonCode ? freeze({ kind: 'visual-check', reasonCode }) : null; }
+  if (r.kind === 'visual-check') {
+    // ADR 0033: optional close-up rect. Bounds against the live document are
+    // enforced by the workspace (the wire cannot know them); here the shape is
+    // pinned to four bounded non-negative integers.
+    const x = exact(r, ['kind', 'reasonCode']) ?? exact(r, ['kind', 'reasonCode', 'rect']);
+    const reasonCode = x && enumValue(x.reasonCode, ['verify-preview','verify-result','inspect-state'] as const);
+    if (!x || !reasonCode) return null;
+    if (x.rect === undefined) return freeze({ kind: 'visual-check', reasonCode });
+    const rect = boundedRect(x.rect);
+    return rect ? freeze({ kind: 'visual-check', reasonCode, rect }) : null;
+  }
   if (r.kind === 'local-region-review') { const x = exact(r, ['kind','reasonCode']); const reasonCode = x && enumValue(x.reasonCode, ['sensitive-location','ambiguous-region','human-choice-required'] as const); return reasonCode ? freeze({ kind: 'local-region-review', reasonCode }) : null; }
   if (r.kind === 'finish') { const x = exact(r, ['kind','outcomeCode']); const outcomeCode = x && enumValue(x.outcomeCode, ['completed','no-safe-action','needs-user-input','budget-exhausted'] as const); return outcomeCode ? freeze({ kind: 'finish', outcomeCode }) : null; }
   if (r.kind === 'capability-gap') { const x = exact(r, ['kind','reasonCode']); const reasonCode = x && enumValue(x.reasonCode, ['unsupported-command','missing-observation','local-companion-unavailable'] as const); return reasonCode ? freeze({ kind: 'capability-gap', reasonCode }) : null; }
@@ -844,14 +872,38 @@ export function agentJournalHasPostMutationVisualEvidenceV1(journal: readonly Ag
   return lastMutation < 0 || lastVisual > lastMutation;
 }
 
+/**
+ * ADR 0033: the extra labeled image parts of a multi-part verify request. Each
+ * part is validated exactly like the primary preview, must carry a role the
+ * observation's manifest states with the same dimensions, and roles are
+ * unique. Admitted only beside a preview-consented observation that carries a
+ * manifest — a manifest is the only honest statement of what rides.
+ */
+function parsePreviewParts(value: unknown, observation: AgentObservationV1): readonly AgentPreviewPartImageV1[] | null {
+  const manifest = observation.previewManifest;
+  if (!manifest || !denseDataArray(value, MAX_AGENT_PREVIEW_PARTS_V1 - 1) || value.length < 1) return null;
+  const parts: AgentPreviewPartImageV1[] = [];
+  for (let index = 0; index < value.length; index += 1) {
+    const r = exact(value[index], ['role', 'dataUrl', 'sha256', 'byteLength', 'width', 'height']);
+    const role = r ? enumValue(r.role, AGENT_PREVIEW_PART_ROLES_V1) : null;
+    const image = r ? parsePreview({ dataUrl: r.dataUrl, sha256: r.sha256, byteLength: r.byteLength, width: r.width, height: r.height }) : null;
+    if (!r || !role || !image) return null;
+    if (!manifest.parts.some((part) => part.role === role && part.width === image.width && part.height === image.height)) return null;
+    if (parts.some((prior) => prior.role === role)) return null;
+    appendArrayItem(parts, freeze({ role, ...image }));
+  }
+  return freeze(parts);
+}
+
 export function parseAgentTurnRequestV1(value: unknown, allowPreview = false): AgentTurnRequestV1 | null {
   const candidate = ownRecord(value);
   if (!candidate) return null;
   const required = ['version','runId','turn','goal','budget','observation','journal','allowRemoteContent'];
   // ADR 0031: `outcomeFeedback`, `policyFeedback`, and `baselineReadResults`
   // are optional additive keys, admitted here (the single wire parser every
-  // transport delegates to) with no protocol version bump.
-  const allowed = ['version','runId','turn','goal','budget','observation','journal','allowRemoteContent','readResults','checkpointDiffResults','continuation','operatorFeedback','outcomeFeedback','policyFeedback','baselineReadResults'];
+  // transport delegates to) with no protocol version bump. ADR 0033 adds
+  // `previewParts` under the same discipline.
+  const allowed = ['version','runId','turn','goal','budget','observation','journal','allowRemoteContent','readResults','checkpointDiffResults','continuation','operatorFeedback','outcomeFeedback','policyFeedback','baselineReadResults','previewParts'];
   if (!hasRequiredAndOnlyKeys(candidate, required, allowed)) return null;
   const r = candidate; if (r.version !== AGENT_RUN_PROTOCOL_VERSION || r.allowRemoteContent !== true) return null;
   const runId = id(r.runId), turn = int(r.turn, 1, MAX_AGENT_TURNS), goal = safeGoalText(r.goal, 1, 2000), budget = parseAgentRunBudgetV1(r.budget), observation = parseAgentObservationV1(r.observation, allowPreview), journal = parseJournal(r.journal), readResults = parseReadResults(r.readResults), checkpointDiffResults = parseCheckpointDiffResults(r.checkpointDiffResults);
@@ -861,11 +913,15 @@ export function parseAgentTurnRequestV1(value: unknown, allowPreview = false): A
   const policyFeedback = r.policyFeedback === undefined ? undefined : parseAgentPolicyFeedbackV1(r.policyFeedback);
   // Baseline reads are absent-when-empty: an empty array never rides the wire.
   const baselineReadResults = r.baselineReadResults === undefined ? undefined : (arrayIsArray(r.baselineReadResults) && r.baselineReadResults.length >= 1 ? parseReadResults(r.baselineReadResults) : null);
+  // ADR 0033: extra image parts ride only under the same consent gate as the
+  // preview, and only beside a manifest that states them.
+  const previewParts = r.previewParts === undefined ? undefined : (allowPreview && observation ? parsePreviewParts(r.previewParts, observation) : null);
   if (r.continuation !== undefined && !continuation) return null;
   if (r.operatorFeedback !== undefined && !operatorFeedback) return null;
   if (r.outcomeFeedback !== undefined && !outcomeFeedback) return null;
   if (r.policyFeedback !== undefined && !policyFeedback) return null;
   if (r.baselineReadResults !== undefined && !baselineReadResults) return null;
+  if (r.previewParts !== undefined && !previewParts) return null;
   if (!runId || turn === null || !goal || !/[^\s]/u.test(goal) || !budget || !observation || !journal || !readResults || !checkpointDiffResults || turn > budget.maxTurns || (continuation !== undefined && (turn !== 1 || journal.length !== 0))) return null;
   let mutations = 0;
   let visuals = 0;
@@ -875,7 +931,7 @@ export function parseAgentTurnRequestV1(value: unknown, allowPreview = false): A
     if (entry.sideEffect === 'mutation' && entry.outcome !== 'skipped') mutations += 1;
     if (entry.sideEffect === 'visual-observation' && entry.outcome === 'ok') visuals += 1;
   }
-  return mutations > budget.maxMutations || visuals > budget.maxVisualObservations ? null : freeze({ version: AGENT_RUN_PROTOCOL_VERSION, runId, turn, goal, budget, observation, journal, readResults, checkpointDiffResults, ...(continuation ? { continuation } : {}), ...(operatorFeedback ? { operatorFeedback } : {}), ...(outcomeFeedback ? { outcomeFeedback } : {}), ...(policyFeedback ? { policyFeedback } : {}), ...(baselineReadResults ? { baselineReadResults } : {}), allowRemoteContent: true });
+  return mutations > budget.maxMutations || visuals > budget.maxVisualObservations ? null : freeze({ version: AGENT_RUN_PROTOCOL_VERSION, runId, turn, goal, budget, observation, journal, readResults, checkpointDiffResults, ...(continuation ? { continuation } : {}), ...(operatorFeedback ? { operatorFeedback } : {}), ...(outcomeFeedback ? { outcomeFeedback } : {}), ...(policyFeedback ? { policyFeedback } : {}), ...(baselineReadResults ? { baselineReadResults } : {}), ...(previewParts ? { previewParts } : {}), allowRemoteContent: true });
 }
 export function parseAgentTurnResponseV1(value: unknown, localDocumentId?: string, bounds?: { width: number; height: number }): AgentTurnResponseV1 | null {
   const r = ownRecord(value); if (!r || !hasRequiredAndOnlyKeys(r, ['version','runId','turn','model','profile','proposal','actionId','actionDigest','basedOnObservationDigest'], ['version','runId','turn','model','profile','proposal','actionId','actionDigest','basedOnObservationDigest','intent','expectation','reviewProposalV2']) || r.version !== AGENT_RUN_PROTOCOL_VERSION || r.profile !== AGENT_RUN_PROFILE) return null;
