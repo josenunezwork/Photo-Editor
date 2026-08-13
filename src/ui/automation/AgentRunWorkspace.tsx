@@ -302,6 +302,11 @@ import {
   PlanModeToggle,
   PlanReviewCard,
 } from "./runWorkspace/PlanReviewCard";
+import {
+  admitAgentPresetPlanStepsV1,
+  agentPresetPlanActMatchesV1,
+  type AgentPresetPlanResolutionV1,
+} from "./runWorkspace/presetPlanAdmission";
 import { useFocusHandoffs } from "./runWorkspace/focusHandoff";
 import { observedEffectStatesForPolicy } from "./runWorkspace/observedEffectStates";
 import { OUTCOME_TOOL_MAP } from "./runWorkspace/outcomeProjection";
@@ -797,6 +802,10 @@ export function AgentRunWorkspace({
   // Set by the local-planner branch when a partitioned plan arrives; consumed when the review
   // card is built. Display-only operator text (ADR 0024 amendment) — never steps, never wire.
   const planUnservedClausesRef = useRef<readonly { text: string; reason: string }[] | null>(null);
+  // ADR 0034: index-aligned shipped-preset resolutions for the currently proposed plan (null
+  // for steps that named no preset). Feeds the plan card's concrete-value rows and the drift
+  // matcher's act pinning; run-scoped, replaced wholesale on each plan proposal.
+  const planPresetResolutionsRef = useRef<readonly (AgentPresetPlanResolutionV1 | null)[]>([]);
   /**
    * ADR 0024 amendment follow-up: the remainder, RUN-scoped for the receipt.
    * The planner emits `unservedClauses` on the plan-proposal turn only and the
@@ -3391,8 +3400,34 @@ export function AgentRunWorkspace({
           const previouslyProposed =
             planProposedRef.current?.runId === planRunId &&
             planProposedRef.current.documentId === planDocumentId;
+          // ADR 0034: preset-bearing steps resolve to shipped values BEFORE plan
+          // admission; an unknown or mismatched preset refuses the whole plan
+          // with a closed code, and the resolutions (concrete values) feed the
+          // plan card so the operator approves exactly what would execute.
+          const presetAdmission = admitAgentPresetPlanStepsV1(
+            response.proposal.steps,
+            runGoal,
+          );
+          if (!presetAdmission.ok) {
+            journalRef.current = appendJournal(
+              journalRef.current,
+              turn,
+              response.actionId,
+              "proposal",
+              "none",
+              "rejected",
+              "none",
+              status.document?.revision ?? 0,
+              status.document?.revision ?? 0,
+              "proposed",
+              "validation-failed",
+            );
+            addTimeline("agent-" + presetAdmission.code, "rejected", turn);
+            continue;
+          }
+          planPresetResolutionsRef.current = presetAdmission.resolutions;
           const admission = admitAgentRunPlanV1({
-            steps: response.proposal.steps,
+            steps: presetAdmission.steps,
             // ADR 0013 amendment (2026-08-12): the local planner now OFFERS a plan for a matched
             // composite regardless of the Plan Mode checkbox — the offer is inert by protocol
             // (consumes no budget, executes nothing) and the plan card remains the sole approval.

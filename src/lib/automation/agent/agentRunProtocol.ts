@@ -247,7 +247,7 @@ export const AGENT_PLAN_MIN_STEPS_V1 = 2;
 export const AGENT_PLAN_MAX_STEPS_V1 = 8;
 export const AGENT_PLAN_TARGET_KINDS_V1 = ['document', 'active-layer', 'none'] as const;
 export type AgentPlanTargetKindV1 = typeof AGENT_PLAN_TARGET_KINDS_V1[number];
-export interface AgentPlanStepV1 { readonly tool: AgentToolNameV1; readonly targetKind: AgentPlanTargetKindV1; readonly operation?: string }
+export interface AgentPlanStepV1 { readonly tool: AgentToolNameV1; readonly targetKind: AgentPlanTargetKindV1; readonly operation?: string; /** ADR 0034: optional shipped-preset reference, resolved harness-side against the closed preset table before plan admission. */ readonly presetId?: string }
 
 export type AgentProposalV1 =
   | { kind: 'tool-call'; tool: AgentToolNameV1; args: Record<string, unknown> }
@@ -846,12 +846,16 @@ export function parseAgentProposalV1(value: unknown): AgentProposalV1 | null {
     const steps: AgentPlanStepV1[] = [];
     for (let index = 0; index < x.steps.length; index += 1) {
       const step = ownRecord(x.steps[index]);
-      if (!step || (!hasExactKeys(step, ['tool', 'targetKind']) && !hasExactKeys(step, ['tool', 'targetKind', 'operation']))) return null;
+      // ADR 0034: `presetId` is an optional step key — a closed-table reference, never a value channel.
+      const stepKeys = ['tool', 'targetKind', ...(step && step.operation !== undefined ? ['operation'] : []), ...(step && step.presetId !== undefined ? ['presetId'] : [])];
+      if (!step || !hasExactKeys(step, stepKeys)) return null;
       const tool = step ? enumValue(step.tool, AGENT_TOOL_NAMES) : null;
       const targetKind = step ? enumValue(step.targetKind, AGENT_PLAN_TARGET_KINDS_V1) : null;
       const operation = step?.operation;
+      const presetId = step?.presetId;
       if (!step || !tool || !targetKind || (operation !== undefined && (typeof operation !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/u.test(operation)))) return null;
-      appendArrayItem(steps, freeze({ tool, targetKind, ...(operation === undefined ? {} : { operation }) }));
+      if (presetId !== undefined && (typeof presetId !== 'string' || !/^[a-z][a-z0-9-]{1,40}$/u.test(presetId))) return null;
+      appendArrayItem(steps, freeze({ tool, targetKind, ...(operation === undefined ? {} : { operation }), ...(presetId === undefined ? {} : { presetId }) }));
     }
     return freeze({ kind: 'plan-proposal', steps: freeze(steps) });
   }

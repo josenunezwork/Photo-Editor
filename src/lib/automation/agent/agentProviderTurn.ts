@@ -143,6 +143,7 @@ const AGENT_PROVIDER_SYSTEM_INSTRUCTIONS = [
 const AGENT_PROVIDER_PLAN_INSTRUCTIONS_V1 = [
   'This turn additionally offers propose_plan. Use it only when the goal explicitly asks for two or more distinct operations that are all inside the small set of tools listed in its schema, and only as the very first call of the run. Every plan step must name its closed operation. Otherwise ignore it and propose the earliest single operation as usual.',
   'A plan is a description, not permission: it executes nothing, and the local user must approve it before it changes anything about how the run is reviewed. Give between two and eight ordered steps, each naming only a supplied tool and whether it acts on the whole document, the active layer, or nothing. Never place parameters, handles, coordinates, identifiers, or file names in a plan, and after it is approved follow it in order — a departure returns the run to reviewing every change.',
+  'For a qualitative goal that names no numeric values (for example "warm this up a bit"), do not invent parameters: add a shipped presetId to the matching plan step; its audited system values are shown to the user for approval.',
 ].join('\n');
 
 /**
@@ -459,6 +460,7 @@ const AGENT_PROPOSE_PLAN_SCHEMA = {
         additionalProperties: false,
         properties: {
           operation: { enum: AGENT_PLAN_STEP_OPERATION_ENUM_V1, type: 'string' },
+          presetId: { description: 'Optional shipped-preset id; the harness resolves it to system-shipped parameter values shown to the local user on the plan card. The step must still name the preset’s own tool, operation, and targetKind.', pattern: '^[a-z][a-z0-9-]{1,40}$', type: 'string' },
           targetKind: { enum: AGENT_PLAN_TARGET_KINDS_V1, type: 'string' },
           tool: { enum: AGENT_PLAN_ELIGIBLE_API_SAFE_TOOL_NAMES_V1, type: 'string' },
         },
@@ -678,10 +680,10 @@ function providerInstruction(request: AgentTurnRequestV1, planDeclared: boolean)
  * ADR 0033: image parts ride as sequential labeled images, never a collage
  * (research principle 5). Each part is preceded by its "IMAGE n — <role>"
  * text label (via `inlineLabel`), ordered per the manifest, at `detail:
- * 'high'` (Gemini media_resolution high), capped at 4 parts. The wire today
- * carries one preview image; when a manifest is present, that image is
- * labeled with the manifest role whose stated dimensions it matches, so the
- * assembly generalizes without change when the loop lane attaches more parts.
+ * 'high'` (Gemini media_resolution high), capped at 4 parts. Extra parts ride
+ * `request.previewParts` keyed by role; the observation's single `preview` fills
+ * the one manifest role no extra part claims. A manifest part whose image is
+ * missing or whose stated dimensions disagree is skipped rather than mislabeled.
  */
 function providerPreview(request: AgentTurnRequestV1) {
   const observation = request.observation;
@@ -691,16 +693,21 @@ function providerPreview(request: AgentTurnRequestV1) {
   if (!manifest) {
     return [{ detail: 'high' as const, imageUrl: preview.dataUrl, inlineLabel: 'IMAGE 1 — current' }];
   }
-  const images = [preview];
+  const extrasByRole = new Map<string, { dataUrl: string; width: number; height: number }>();
+  for (const part of request.previewParts ?? []) {
+    if (!extrasByRole.has(part.role)) extrasByRole.set(part.role, part);
+  }
   const contexts: { detail: 'high'; imageUrl: string; inlineLabel: string }[] = [];
-  let nextImage = 0;
+  let mainUsed = false;
   for (let index = 0; index < manifest.parts.length && contexts.length < 4; index += 1) {
     const part = manifest.parts[index];
-    const image = images[nextImage];
-    if (!part || !image) break;
-    if (image.width !== part.width || image.height !== part.height) continue;
+    if (!part) break;
+    const extra = extrasByRole.get(part.role);
+    const image = extra ?? (mainUsed ? undefined : preview);
+    if (!image || image.width !== part.width || image.height !== part.height) continue;
+    if (extra) extrasByRole.delete(part.role);
+    else mainUsed = true;
     contexts.push({ detail: 'high', imageUrl: image.dataUrl, inlineLabel: 'IMAGE ' + String(index + 1) + ' — ' + part.role });
-    nextImage += 1;
   }
   return contexts;
 }
@@ -727,7 +734,7 @@ export function agentProviderPlanProposalFromArgumentsV1(callArguments: unknown)
     const canonical = AGENT_PLAN_ELIGIBLE_TOOLS_V1
       .find((candidate) => candidate === step.tool || automationApiSafeToolName(candidate) === step.tool);
     if (canonical === undefined) return null;
-    steps.push({ targetKind: step.targetKind, tool: canonical, ...(step.operation === undefined ? {} : { operation: step.operation }) });
+    steps.push({ targetKind: step.targetKind, tool: canonical, ...(step.operation === undefined ? {} : { operation: step.operation }), ...(typeof step.presetId === 'string' ? { presetId: step.presetId } : {}) });
   }
   return parseAgentProposalV1({ kind: 'plan-proposal', steps });
 }
