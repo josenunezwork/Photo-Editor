@@ -26,12 +26,19 @@
  *   typography such as fontFamily/fontWeight cannot be carried);
  * - `gimpshop.resize_canvas`       → `resize-canvas` for explicit
  *   width/height/anchor; whole-document flips/rotations have no recipe step.
+ * - `gimpshop.manage_effect` (action `add` only) → `minted-effect-add`,
+ *   `gimpshop.add_adjustment` → `minted-adjustment-add`, and
+ *   `gimpshop.set_layer_properties` → `minted-layer-property` (ADR 0030):
+ *   mint-only steps carrying the journal's committed, human-reviewed values,
+ *   frozen at mint. Layer handles are dropped exactly like the portable-look
+ *   handle; provider plans and imports can never carry these step types.
  *
- * Destructive raster transforms, selection, mask, layer-stack, layer-property,
- * effect/adjustment, spatial-transform, and undo-authority mutations are
- * structurally NON-expressible: the mint refuses and lists them. Emission is
- * all-or-nothing — a recipe that silently drops a committed edit would claim
- * to replay a result it does not produce.
+ * Destructive raster transforms, selection, mask, layer-stack,
+ * spatial-transform, and undo-authority mutations — plus effect update /
+ * remove / toggle, which reference an existing effect index on the reviewed
+ * document — remain structurally NON-expressible: the mint refuses and lists
+ * them. Emission is all-or-nothing — a recipe that silently drops a committed
+ * edit would claim to replay a result it does not produce.
  *
  * ## Provenance (the `ai-treatment-plan-v1` idiom, recipe-schema edition)
  * The minted draft carries a versioned mint marker in fields the recipe
@@ -49,6 +56,9 @@ import {
   type AgentAcceptedMutationLedgerEntryV1,
 } from "./agentRunProcedureRecorder";
 import { extractAgentPhotoActionV1 } from "./agentPhotoAction";
+import { parseAgentAddAdjustmentV1 } from "./agentAdjustment";
+import { parseAgentSetLayerPropertiesV1 } from "./agentDocumentGraph";
+import { parseAgentManageEffectV1 } from "./agentEffect";
 import {
   parseAgentAddTextLayerV1,
   parseAgentApplyPortableLookV1,
@@ -56,14 +66,20 @@ import {
 } from "./agentRecipeActions";
 import { PROJECT_BATCH_FORBIDDEN_PHOTO_ACTION_IDS } from "../project/projectBatchActionPolicy";
 import {
+  AUTOMATION_MINTED_RECIPE_TAG,
   validateAutomationRecipe,
+  type AutomationMintedStepParams,
   type AutomationRecipe,
   type AutomationRecipeStep,
 } from "../recipe/recipes";
 
 export const AGENT_RUN_RECIPE_MINT_VERSION = "agent-run-recipe-mint-v1" as const;
-/** The provenance marker carried in the minted recipe's closed tag list. */
-export const AGENT_RUN_MINTED_RECIPE_TAG = AGENT_RUN_RECIPE_MINT_VERSION;
+/**
+ * The provenance marker carried in the minted recipe's closed tag list. The
+ * value is owned by the recipe schema (`AUTOMATION_MINTED_RECIPE_TAG`, ADR
+ * 0030) because the shared validator gates `minted-*` steps on it.
+ */
+export const AGENT_RUN_MINTED_RECIPE_TAG: typeof AGENT_RUN_RECIPE_MINT_VERSION = AUTOMATION_MINTED_RECIPE_TAG as typeof AGENT_RUN_RECIPE_MINT_VERSION;
 /** Base id; the save path still uniquifies it against the local library. */
 export const AGENT_RUN_MINTED_RECIPE_ID = "agent-run-minted-batch-recipe" as const;
 export const AGENT_RUN_MINTED_RECIPE_NAME = "Reviewed Agent Run Result" as const;
@@ -75,8 +91,6 @@ export type AgentRunRecipeMintBlockerReasonV1 =
   | "whole-document-geometry-step"
   | "destructive-raster-step"
   | "effect-not-in-recipe-grammar"
-  | "adjustment-not-in-recipe-grammar"
-  | "layer-property-not-in-recipe-grammar"
   | "typography-not-in-recipe-grammar"
   | "batch-forbidden-photo-action"
   | "authority-step";
@@ -136,11 +150,7 @@ export const AGENT_RUN_RECIPE_MINT_BLOCKER_COPY: Readonly<
   "destructive-raster-step":
     "Destructive raster transforms are excluded from batch recipes by construction.",
   "effect-not-in-recipe-grammar":
-    "Non-destructive effect edits have no reusable-recipe step yet.",
-  "adjustment-not-in-recipe-grammar":
-    "Adjustment-layer edits have no reusable-recipe step yet.",
-  "layer-property-not-in-recipe-grammar":
-    "Layer property edits (opacity, blend mode, visibility) have no reusable-recipe step yet.",
+    "Only newly added effects can replay in a batch recipe; edits to an existing effect (update, remove, toggle) have no reusable-recipe step.",
   "typography-not-in-recipe-grammar":
     "This text edit uses typography settings the reusable-recipe grammar cannot carry.",
   "batch-forbidden-photo-action":
@@ -176,9 +186,6 @@ const NON_EXPRESSIBLE_TOOL_REASONS: ReadonlyMap<
   ["gimpshop.manage_layer_stack", "layer-structure-step"],
   ["gimpshop.transform_layer", "layer-geometry-step"],
   ["gimpshop.transform_raster_layer", "destructive-raster-step"],
-  ["gimpshop.manage_effect", "effect-not-in-recipe-grammar"],
-  ["gimpshop.add_adjustment", "adjustment-not-in-recipe-grammar"],
-  ["gimpshop.set_layer_properties", "layer-property-not-in-recipe-grammar"],
   ["gimpshop.revert_last_agent_change", "authority-step"],
 ]);
 
@@ -187,7 +194,22 @@ const EXPRESSIBLE_TOOLS = new Set([
   "gimpshop.apply_portable_look",
   "gimpshop.add_text_layer",
   "gimpshop.resize_canvas",
+  "gimpshop.manage_effect",
+  "gimpshop.add_adjustment",
+  "gimpshop.set_layer_properties",
 ]);
+
+/**
+ * Copies frozen, possibly null-prototype parsed params into plain JSON data
+ * for the recipe step. Committed values are already registry-validated; this
+ * only normalizes object identity so the recipe clones and serializes.
+ */
+function plainMintedParams(
+  params: Readonly<Record<string, unknown>> | undefined,
+): AutomationMintedStepParams | undefined {
+  if (params === undefined || Object.keys(params).length === 0) return undefined;
+  return JSON.parse(JSON.stringify(params)) as AutomationMintedStepParams;
+}
 
 function refuse(
   reason: AgentRunRecipeMintRefusalCodeV1,
@@ -295,6 +317,70 @@ function mapEntry(
           ...(text.color !== undefined ? { color: text.color } : {}),
           ...(text.fontSize !== undefined ? { fontSize: text.fontSize } : {}),
         },
+      },
+      blocker: null,
+    };
+  }
+  if (entry.tool === "gimpshop.manage_effect") {
+    const effect = parseAgentManageEffectV1(entry.args);
+    // ADR 0030: only a newly added effect carries frozen reviewed values that
+    // replay on a fresh target. update/remove/toggle reference an existing
+    // effect index on the reviewed document and stay non-expressible; an
+    // unparseable committed entry is treated the same closed way (the visible
+    // blocker names the edit instead of a bare ledger refusal).
+    if (!effect || effect.action !== "add")
+      return blocked("effect-not-in-recipe-grammar");
+    // The local layer handle is dropped, exactly like apply_portable_look:
+    // batch recipes run on materialized single-layer sources, and the batch
+    // executor targets the active layer for layer scope.
+    const params = plainMintedParams(effect.params);
+    return {
+      step: {
+        type: "minted-effect-add",
+        op: effect.op,
+        scope: effect.target,
+        ...(params !== undefined ? { params } : {}),
+        ...(effect.opacityBps !== undefined
+          ? { opacityBps: effect.opacityBps }
+          : {}),
+      },
+      blocker: null,
+    };
+  }
+  if (entry.tool === "gimpshop.add_adjustment") {
+    const adjustment = parseAgentAddAdjustmentV1(entry.args);
+    if (!adjustment) return inconsistent;
+    const params = plainMintedParams(adjustment.params);
+    return {
+      step: {
+        type: "minted-adjustment-add",
+        op: adjustment.op,
+        scope: adjustment.target,
+        ...(params !== undefined ? { params } : {}),
+        ...(adjustment.opacityBps !== undefined
+          ? { opacityBps: adjustment.opacityBps }
+          : {}),
+      },
+      blocker: null,
+    };
+  }
+  if (entry.tool === "gimpshop.set_layer_properties") {
+    const properties = parseAgentSetLayerPropertiesV1(entry.args);
+    if (!properties) return inconsistent;
+    // The opaque layer handle is dropped; replay targets the active layer of
+    // the materialized single-layer batch source.
+    return {
+      step: {
+        type: "minted-layer-property",
+        ...(properties.visible !== undefined
+          ? { visible: properties.visible }
+          : {}),
+        ...(properties.opacityBps !== undefined
+          ? { opacityBps: properties.opacityBps }
+          : {}),
+        ...(properties.blendMode !== undefined
+          ? { blendMode: properties.blendMode }
+          : {}),
       },
       blocker: null,
     };

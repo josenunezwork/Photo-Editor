@@ -335,3 +335,30 @@ describe('project intent planning contract', () => {
     expect(parseProjectIntentPlanningDto({ oneOffActions: [], capabilityGaps: [], batchRecipe: { recipe: 'x'.repeat(96 * 1024) } }).dto).toBeNull();
   });
 });
+
+// ADR 0030 — the Full Project provider path refuses mint-only recipe steps
+// unconditionally: a forged mint provenance tag changes nothing here.
+describe('minted-step rejection on the provider batchRecipe path (ADR 0030)', () => {
+  it('refuses a provider batchRecipe carrying a minted step, with the named code, despite a forged tag', () => {
+    const forged = {
+      ...recipe,
+      tags: ['agent-run-recipe-mint-v1'],
+      steps: [
+        { type: 'apply-photo-action', action: 'denoise' },
+        { type: 'minted-effect-add', op: 'gaussian-blur', scope: 'layer', params: { stdDevX: 2, stdDevY: 2 } },
+      ],
+    };
+    const result = compileProjectIntentPlanningDto({
+      batchRecipe: forged,
+      capabilityGaps: [],
+      oneOffActions: [],
+    }, context);
+    expect(result.plan).toBeNull();
+    expect(result.errors.some((error) => error.includes('minted-step-not-ingestible'))).toBe(true);
+    expect(result.errors.some((error) => error.includes('minted-effect-add'))).toBe(true);
+  });
+
+  it('keeps minted step types out of the published replayable batch schema', () => {
+    expect(JSON.stringify(PROJECT_INTENT_PROVIDER_DTO_SCHEMA)).not.toContain('minted-');
+  });
+});

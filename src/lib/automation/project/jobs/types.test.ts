@@ -218,3 +218,43 @@ describe('automation attention acknowledgement contract', () => {
     expect(unreviewed && automationJobNeedsAttention(unreviewed)).toBe(true);
   });
 });
+
+// ADR 0030 — durable Jobs snapshots are a trusted device-local store: a
+// genuinely minted (tagged) recipe decodes back exactly; without its mint
+// provenance tag the shared validator refuses the snapshot.
+describe('minted-step recipe snapshots (ADR 0030)', () => {
+  const mintedPlan = (tags: string[]): Record<string, unknown> => ({
+    schemaVersion: 1,
+    kind: 'generic-v1',
+    recipeId: 'agent-run-minted-batch-recipe',
+    recipeVersion: '1',
+    recipeSnapshot: {
+      id: 'agent-run-minted-batch-recipe',
+      name: 'Reviewed Agent Run Result',
+      description: 'Replay reviewed agent-run edits.',
+      loop: 'product-cleanup',
+      tags,
+      steps: [
+        { type: 'minted-effect-add', op: 'gaussian-blur', scope: 'layer', params: { stdDevX: 2, stdDevY: 2 }, opacityBps: 9000 },
+        { type: 'minted-adjustment-add', op: 'brightness-contrast', scope: 'document', params: { brightness: 0.2 } },
+        { type: 'minted-layer-property', visible: true, opacityBps: 8000, blendMode: 'multiply' },
+      ],
+    },
+    target: { kind: 'active-document', documentId: null },
+    parameters: {}, attachments: [], steps: [],
+  });
+
+  it('round-trips a tagged minted recipe snapshot through the durable decoder', () => {
+    const decoded = decodeAutomationJobPlan(mintedPlan(['agent-run', 'agent-run-recipe-mint-v1']));
+    expect(decoded).not.toBeNull();
+    expect(decoded?.recipeSnapshot.steps).toEqual([
+      { type: 'minted-effect-add', op: 'gaussian-blur', scope: 'layer', params: { stdDevX: 2, stdDevY: 2 }, opacityBps: 9000 },
+      { type: 'minted-adjustment-add', op: 'brightness-contrast', scope: 'document', params: { brightness: 0.2 } },
+      { type: 'minted-layer-property', visible: true, opacityBps: 8000, blendMode: 'multiply' },
+    ]);
+  });
+
+  it('refuses a minted snapshot whose mint provenance tag is missing', () => {
+    expect(decodeAutomationJobPlan(mintedPlan(['agent-run']))).toBeNull();
+  });
+});

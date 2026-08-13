@@ -100,6 +100,55 @@ export const AUTOMATION_PHOTO_ACTION_TOOL_SCHEMA = {
   },
 } as const;
 
+/**
+ * ADR 0030 — the mint-only step namespace.
+ *
+ * `minted-*` steps replay committed, human-reviewed values from a settled
+ * Interactive Agent Run. They are producible ONLY by the local mint
+ * (`mintAgentRunRecipeV1`): every provider-plan and import ingestion path
+ * rejects them structurally (see `automationRecipeMintedStepIngestionErrors`),
+ * they are deliberately absent from `AUTOMATION_RECIPE_SCHEMA`, and the shared
+ * validator additionally requires the closed mint provenance tag
+ * (`AUTOMATION_MINTED_RECIPE_TAG`). Params are frozen at mint time; they are
+ * never parameter tokens, and never provider-authored.
+ */
+export type AutomationMintedStepScope = 'document' | 'layer';
+export type AutomationMintedStepParamValue =
+  | number
+  | boolean
+  | string
+  | number[]
+  | Record<string, Record<string, number | boolean>>;
+export type AutomationMintedStepParams = Record<string, AutomationMintedStepParamValue>;
+
+export interface AutomationMintedEffectAddStep {
+  type: 'minted-effect-add';
+  op: string;
+  scope: AutomationMintedStepScope;
+  params?: AutomationMintedStepParams;
+  opacityBps?: number;
+}
+
+export interface AutomationMintedAdjustmentAddStep {
+  type: 'minted-adjustment-add';
+  op: string;
+  scope: AutomationMintedStepScope;
+  params?: AutomationMintedStepParams;
+  opacityBps?: number;
+}
+
+export interface AutomationMintedLayerPropertyStep {
+  type: 'minted-layer-property';
+  visible?: boolean;
+  opacityBps?: number;
+  blendMode?: string;
+}
+
+export type AutomationMintedRecipeStep =
+  | AutomationMintedEffectAddStep
+  | AutomationMintedAdjustmentAddStep
+  | AutomationMintedLayerPropertyStep;
+
 export type AutomationRecipeStep =
   | { type: 'apply-photo-action'; action: AutomationPhotoActionId }
   | { type: 'apply-look-preset'; presetId: string }
@@ -111,7 +160,8 @@ export type AutomationRecipeStep =
   | { type: 'resize-canvas'; width: number; height: number; anchor?: AutomationCanvasAnchor }
   | { type: 'fit-to-window' }
   | { type: 'export'; export: AutomationExportStep }
-  | { type: 'operator-note'; note: string };
+  | { type: 'operator-note'; note: string }
+  | AutomationMintedRecipeStep;
 
 export interface AutomationRecipe {
   description: string;
@@ -209,7 +259,70 @@ const VALID_STEP_TYPES = new Set<AutomationRecipeStep['type']>([
   'fit-to-window',
   'export',
   'operator-note',
+  'minted-effect-add',
+  'minted-adjustment-add',
+  'minted-layer-property',
 ]);
+
+/**
+ * ADR 0030: the closed mint provenance tag. It is the same value as the
+ * mint's `AGENT_RUN_MINTED_RECIPE_TAG` (defined here to avoid an import
+ * cycle; the mint re-exports it). The shared validator refuses `minted-*`
+ * steps in any recipe that does not carry it — and every provider/import
+ * ingestion path refuses them regardless of the tag, so a forged tag never
+ * smuggles minted steps past an ingestion boundary.
+ */
+export const AUTOMATION_MINTED_RECIPE_TAG = 'agent-run-recipe-mint-v1';
+export const AUTOMATION_MINTED_STEP_TYPES = [
+  'minted-effect-add',
+  'minted-adjustment-add',
+  'minted-layer-property',
+] as const satisfies readonly AutomationMintedRecipeStep['type'][];
+const MINTED_STEP_TYPES = new Set<string>(AUTOMATION_MINTED_STEP_TYPES);
+/** Closed, named refusal code every provider-plan/import ingestion path uses for minted steps. */
+export const AUTOMATION_MINTED_STEP_INGESTION_ERROR_CODE = 'minted-step-not-ingestible';
+const MINTED_OP_PATTERN = /^[a-z][a-z0-9-]{0,63}$/;
+const MINTED_BLEND_MODE_PATTERN = /^[a-z][a-z0-9-]{0,31}$/;
+const MINTED_PARAM_KEY_PATTERN = /^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/;
+const MAX_MINTED_PARAM_COUNT = 32;
+const MAX_MINTED_STRING_PARAM_CHARS = 256;
+const MAX_MINTED_NUMBER_ARRAY_ITEMS = 32;
+const MAX_MINTED_NESTED_RECORD_KEYS = 16;
+
+export function isAutomationMintedStepType(type: string): type is AutomationMintedRecipeStep['type'] {
+  return MINTED_STEP_TYPES.has(type);
+}
+
+export function isAutomationMintedRecipeStep(step: AutomationRecipeStep): step is AutomationMintedRecipeStep {
+  return MINTED_STEP_TYPES.has(step.type);
+}
+
+/**
+ * ADR 0030 ingestion belt: scans a candidate recipe value for `minted-*` step
+ * types and returns one named, closed refusal per finding — unconditionally,
+ * before (and independent of) tag validation. Every path that ingests
+ * provider output or imported plans calls this (directly or through
+ * `parseAutomationRecipeJson`); only trusted device-local stores (the custom
+ * recipe library and durable Jobs snapshots) skip it.
+ */
+export function automationRecipeMintedStepIngestionErrors(value: unknown): string[] {
+  if (!isRecord(value) || !Array.isArray(value.steps)) {
+    return [];
+  }
+
+  const errors: string[] = [];
+
+  value.steps.forEach((step, index) => {
+    if (isRecord(step) && typeof step.type === 'string' && MINTED_STEP_TYPES.has(step.type)) {
+      errors.push(
+        AUTOMATION_MINTED_STEP_INGESTION_ERROR_CODE + ': steps[' + index.toString() + '] uses the reserved step type "'
+        + step.type + '". Minted agent-run steps are created only by the local mint from a reviewed interactive run; provider plans and imported recipes cannot carry them.',
+      );
+    }
+  });
+
+  return errors;
+}
 const VALID_PHOTO_ACTIONS = new Set<string>(AUTOMATION_PHOTO_ACTIONS.map((action) => action.id));
 const VALID_LOOP_KINDS = new Set<AutomationLoopKind>([
   'social-variants',
@@ -405,6 +518,24 @@ export function automationRecipeStepLabel(step: AutomationRecipeStep): string {
 
   if (step.type === 'export') {
     return 'Export ' + step.export.fileSuffix + ' as ' + step.export.format.toUpperCase();
+  }
+
+  if (step.type === 'minted-effect-add') {
+    return 'Replay reviewed agent-run effect: ' + step.op;
+  }
+
+  if (step.type === 'minted-adjustment-add') {
+    return 'Replay reviewed agent-run adjustment: ' + step.op;
+  }
+
+  if (step.type === 'minted-layer-property') {
+    const parts = [
+      ...(step.visible !== undefined ? [step.visible ? 'visible' : 'hidden'] : []),
+      ...(step.opacityBps !== undefined ? ['opacity ' + (step.opacityBps / 100).toString() + '%'] : []),
+      ...(step.blendMode !== undefined ? ['blend ' + step.blendMode] : []),
+    ];
+
+    return 'Replay reviewed agent-run layer properties: ' + parts.join(', ');
   }
 
   return 'Note: ' + step.note;
@@ -623,6 +754,112 @@ function validateStep(step: unknown, index: number, errors: string[]): void {
   if (type === 'operator-note' && !isNonEmptyString(step.note)) {
     errors.push(path + '.note must be non-empty.');
   }
+
+  if (type === 'minted-effect-add' || type === 'minted-adjustment-add') {
+    validateExactObjectKeys(step, ['type', 'op', 'scope', 'params', 'opacityBps'], path, errors);
+    validateMintedOp(step.op, path, errors);
+    if (step.scope !== 'document' && step.scope !== 'layer') {
+      errors.push(path + '.scope must be document or layer.');
+    }
+    if (step.params !== undefined) {
+      validateMintedParams(step.params, path + '.params', errors);
+    }
+    validateMintedOpacityBps(step.opacityBps, path, errors);
+  }
+
+  if (type === 'minted-layer-property') {
+    validateExactObjectKeys(step, ['type', 'visible', 'opacityBps', 'blendMode'], path, errors);
+    if (step.visible === undefined && step.opacityBps === undefined && step.blendMode === undefined) {
+      errors.push(path + ' must set at least one of visible, opacityBps, or blendMode.');
+    }
+    if (step.visible !== undefined && typeof step.visible !== 'boolean') {
+      errors.push(path + '.visible must be a boolean.');
+    }
+    validateMintedOpacityBps(step.opacityBps, path, errors);
+    if (step.blendMode !== undefined && (typeof step.blendMode !== 'string' || !MINTED_BLEND_MODE_PATTERN.test(step.blendMode))) {
+      errors.push(path + '.blendMode must be a closed lowercase blend-mode id.');
+    }
+  }
+}
+
+function validateMintedOp(value: unknown, path: string, errors: string[]): void {
+  if (typeof value !== 'string' || !MINTED_OP_PATTERN.test(value)) {
+    errors.push(path + '.op must be a closed lowercase operation id.');
+  }
+}
+
+function validateMintedOpacityBps(value: unknown, path: string, errors: string[]): void {
+  if (value !== undefined && (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0 || value > 10_000)) {
+    errors.push(path + '.opacityBps must be an integer between 0 and 10000.');
+  }
+}
+
+/** Frozen reviewed values only: bounded, JSON-plain, and never parameter tokens. */
+function validateMintedParams(value: unknown, path: string, errors: string[]): void {
+  if (!isRecord(value)) {
+    errors.push(path + ' must be an object.');
+    return;
+  }
+
+  const entries = Object.entries(value);
+
+  if (entries.length > MAX_MINTED_PARAM_COUNT) {
+    errors.push(path + ' must contain at most ' + MAX_MINTED_PARAM_COUNT.toString() + ' entries.');
+    return;
+  }
+
+  entries.forEach(([key, entry]) => {
+    if (!MINTED_PARAM_KEY_PATTERN.test(key)) {
+      errors.push(path + ' contains an unsupported parameter key.');
+      return;
+    }
+    validateMintedParamValue(entry, path + '.' + key, errors);
+  });
+}
+
+function validateMintedParamValue(value: unknown, path: string, errors: string[]): void {
+  if (typeof value === 'boolean') return;
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) errors.push(path + ' must be a finite number.');
+    return;
+  }
+  if (typeof value === 'string') {
+    if (value.length > MAX_MINTED_STRING_PARAM_CHARS || isTemplateString(value)) {
+      errors.push(path + ' must be a short literal string without parameter tokens.');
+    }
+    return;
+  }
+  if (Array.isArray(value)) {
+    if (value.length > MAX_MINTED_NUMBER_ARRAY_ITEMS || !value.every((entry) => typeof entry === 'number' && Number.isFinite(entry))) {
+      errors.push(path + ' must be a bounded array of finite numbers.');
+    }
+    return;
+  }
+  if (isRecord(value)) {
+    const nested = Object.entries(value);
+    if (nested.length > MAX_MINTED_NESTED_RECORD_KEYS) {
+      errors.push(path + ' must contain at most ' + MAX_MINTED_NESTED_RECORD_KEYS.toString() + ' entries.');
+      return;
+    }
+    nested.forEach(([key, entry]) => {
+      if (!MINTED_PARAM_KEY_PATTERN.test(key) || !isRecord(entry)) {
+        errors.push(path + '.' + key + ' must be a bounded record.');
+        return;
+      }
+      const leaves = Object.entries(entry);
+      if (leaves.length > MAX_MINTED_NESTED_RECORD_KEYS) {
+        errors.push(path + '.' + key + ' must contain at most ' + MAX_MINTED_NESTED_RECORD_KEYS.toString() + ' entries.');
+        return;
+      }
+      leaves.forEach(([leafKey, leaf]) => {
+        if (!MINTED_PARAM_KEY_PATTERN.test(leafKey) || !(typeof leaf === 'boolean' || (typeof leaf === 'number' && Number.isFinite(leaf)))) {
+          errors.push(path + '.' + key + '.' + leafKey + ' must be a finite number or boolean.');
+        }
+      });
+    });
+    return;
+  }
+  errors.push(path + ' must be a number, boolean, string, number array, or bounded record.');
 }
 
 export function validateAutomationRecipe(value: unknown): AutomationValidationResult {
@@ -654,6 +891,14 @@ export function validateAutomationRecipe(value: unknown): AutomationValidationRe
     errors.push('steps must be a non-empty array.');
   } else {
     value.steps.forEach((step, index) => validateStep(step, index, errors));
+    // ADR 0030: minted steps are valid only under the closed mint provenance
+    // tag. This gate is the library/batch-lane check; ingestion paths for
+    // provider output and imports additionally refuse minted steps outright,
+    // so this tag is required but never sufficient to import them.
+    const hasMintedStep = value.steps.some((step) => isRecord(step) && typeof step.type === 'string' && MINTED_STEP_TYPES.has(step.type));
+    if (hasMintedStep && !(Array.isArray(value.tags) && value.tags.includes(AUTOMATION_MINTED_RECIPE_TAG))) {
+      errors.push('minted-* steps require the ' + AUTOMATION_MINTED_RECIPE_TAG + ' mint provenance tag.');
+    }
   }
 
   return { ok: errors.length === 0, errors };
@@ -822,6 +1067,15 @@ export function automationRecipeWithUniqueId(
   };
 }
 
+/**
+ * The ingestion parse. Every provider-output and import lane (agent command
+ * inbox, browser bridge, tool calls, AI Treatment artifacts, Full Project
+ * plans, hand-pasted recipe JSON) reaches recipes through this function, so
+ * ADR 0030's unconditional minted-step refusal lives here: a `minted-*` step
+ * refuses with the named `minted-step-not-ingestible` code even when the mint
+ * provenance tag is forged. Trusted device-local stores use
+ * `parseStoredAutomationRecipeJson` instead.
+ */
 export function parseAutomationRecipeJson(text: string): { errors: string[]; recipe: AutomationRecipe | null } {
   let parsed: unknown;
 
@@ -834,6 +1088,37 @@ export function parseAutomationRecipeJson(text: string): { errors: string[]; rec
     };
   }
 
+  const mintedErrors = automationRecipeMintedStepIngestionErrors(parsed);
+
+  if (mintedErrors.length > 0) {
+    return { errors: mintedErrors, recipe: null };
+  }
+
+  return parseTrustedAutomationRecipeValue(parsed);
+}
+
+/**
+ * ADR 0030 trusted-store parse: identical validation (including the mint
+ * provenance tag gate) but without the ingestion refusal, so genuinely minted
+ * recipes survive the custom recipe library and durable Jobs snapshot
+ * round-trips. Never call this on provider output or imported JSON.
+ */
+export function parseStoredAutomationRecipeJson(text: string): { errors: string[]; recipe: AutomationRecipe | null } {
+  let parsed: unknown;
+
+  try {
+    parsed = JSON.parse(text);
+  } catch (error) {
+    return {
+      errors: [errorMessage(error, 'Recipe JSON could not be parsed.')],
+      recipe: null,
+    };
+  }
+
+  return parseTrustedAutomationRecipeValue(parsed);
+}
+
+function parseTrustedAutomationRecipeValue(parsed: unknown): { errors: string[]; recipe: AutomationRecipe | null } {
   const validation = validateAutomationRecipe(parsed);
 
   if (!validation.ok) {
@@ -1110,7 +1395,10 @@ export function loadCustomAutomationRecipes(): AutomationRecipe[] {
     }
 
     return parsed
-      .map((value) => parseAutomationRecipeJson(JSON.stringify(value)).recipe)
+      // The library is a trusted device-local store: minted recipes saved by
+      // the ADR 0028 offer must load back (ADR 0030), so this skips the
+      // ingestion-path minted-step refusal while keeping full validation.
+      .map((value) => parseStoredAutomationRecipeJson(JSON.stringify(value)).recipe)
       .filter((recipe): recipe is AutomationRecipe => recipe !== null);
   } catch {
     return [];
