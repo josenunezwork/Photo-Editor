@@ -2,6 +2,8 @@ import type { Layer } from '@/model/Layer';
 import type { Document as EditorDocument } from '@/model/Document';
 import type { GuideOrientation } from '@/model/Guide';
 import type { PointShape, RectShape, SelectionBounds } from '@/model/Selection';
+import type { VectorContent } from '@/model/VectorContent';
+import type { VectorAnchorRef, VectorHandleKind } from '@/lib/vectorPathEdit';
 import type { BrushSample, BrushStroke } from '@/tools/paint/brush';
 import type { StrokeSmoother } from '@/tools/paint/strokeSmoothing';
 import type { RadialSymmetryOptions, SymmetryMode } from '@/tools/paint/symmetry';
@@ -237,6 +239,34 @@ export interface PenInteraction {
   };
 }
 
+/**
+ * One Direct Selection (A) drag over committed vector geometry (IMP33).
+ *
+ * `startContent` is the pristine pre-drag sidecar; **every frame derives
+ * `previewContent` from it**, never from the previous frame — frame-to-frame
+ * accumulation drifts and makes the result depend on pointer sample rate.
+ * `grabOffset` (layer-local source px) is the fixed offset from the mapped
+ * pointer to the grabbed point, captured at pointer-down: mapping the CURRENT
+ * pointer with a fixed offset is what keeps one un-invertible quad frame
+ * (`documentToLayerPoint`'s ±1e9 sentinel) from ever entering the geometry.
+ * `currentDocument` is the live pointer in document space, carried so
+ * CanvasView can draw the drag without touching the committed document; the
+ * commit happens only on pointer-up, through `updateVectorContent`.
+ */
+export interface VectorEditInteraction {
+  readonly type: 'vectorEdit';
+  readonly pointerId: number;
+  readonly layerId: string;
+  readonly ref: VectorAnchorRef;
+  readonly kind: VectorHandleKind;
+  readonly startContent: VectorContent;
+  readonly grabOffset: PointShape;
+  /** Latched once Alt is observed mid-drag: the handle stays independent for the rest of the gesture. */
+  readonly breakTangent: boolean;
+  readonly currentDocument: PointShape;
+  readonly previewContent: VectorContent;
+}
+
 export type CanvasInteraction =
   | RectInteraction
   | TransformInteraction
@@ -245,4 +275,5 @@ export type CanvasInteraction =
   | GradientInteraction
   | ShapeInteraction
   | PenInteraction
+  | VectorEditInteraction
   | null;

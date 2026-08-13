@@ -74,6 +74,7 @@ import { createAdjustmentLayer, createGroupLayer, createId, createLayerStyle, cr
 import { canLayerClipToBelow, clippingBaseForLayer } from '@/model/LayerClipping';
 import { renderTextToPixels } from '@/lib/text';
 import { decimatePolyline, flattenVectorPath, renderVectorToPixels } from '@/lib/vector';
+import { reconcileAnchorRef, type VectorAnchorRef } from '@/lib/vectorPathEdit';
 import {
   shapePathFromRect,
   validateVectorContent,
@@ -1512,8 +1513,12 @@ export interface DocumentMutationOptions {
   readonly coalesceKey?: string;
   /**
    * Model-only coalescing may retain an earlier document for the merged undo.
-   * Resource-backed edits must leave this absent because their snapshots are
-   * retired when a prior command is replaced.
+   * Resource-backed edits that retain snapshots must leave this absent because
+   * those snapshots are retired when a prior command is replaced.
+   * `updateVectorContent` is the vetted exception: it is resource-backed (it
+   * re-rasterizes) but retains no snapshots — do and undo both re-derive the
+   * pixels from the document's vector sidecar, so a coalesced anchor-nudge run
+   * can safely undo to a retained pre-run document.
    */
   readonly undoDocument?: Document;
   /**
@@ -1889,7 +1894,20 @@ interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibr
     options: { sides?: number; fill: VectorFill; stroke: VectorStroke },
   ) => void;
   addPathLayer: (path: VectorPath, style: { fill: VectorFill; stroke: VectorStroke }) => void;
-  updateVectorContent: (layerId: string, content: VectorContent, label: string) => void;
+  /**
+   * The one anchor the Direct Selection (A) tool has selected on the ACTIVE
+   * vector layer, or null. Indices are positional, so the owner of this field
+   * (the canvas interaction layer) clears it on layer/document/tool change and
+   * `updateVectorContent` reconciles it after every committed edit.
+   */
+  vectorSelection: VectorAnchorRef | null;
+  setVectorSelection: (ref: VectorAnchorRef | null) => void;
+  updateVectorContent: (
+    layerId: string,
+    content: VectorContent,
+    label: string,
+    options?: Pick<DocumentMutationOptions, 'coalesceKey' | 'undoDocument'>,
+  ) => void;
   rasterizeVectorLayer: (layerId?: string) => void;
   vectorLayerToSelection: (layerId?: string) => void;
   addAdjustmentLayer: (type: AdjustmentOpType) => void;
@@ -2888,6 +2906,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     effectDraft: null,
     selectedEffectId: null,
     activeEditTarget: null,
+    vectorSelection: null,
     resourceBridge: null,
     acquireDocumentTransition: () => {
       if (activeDocumentTransition !== null) {
@@ -5334,7 +5353,10 @@ export const useEditorStore = create<EditorState>((set, get) => {
 
       insertVectorLayer(content, 'Path', 'Add path layer');
     },
-    updateVectorContent: (layerId, content, label) => {
+    setVectorSelection: (ref) => {
+      set((state) => (state.vectorSelection === ref ? {} : { vectorSelection: ref }));
+    },
+    updateVectorContent: (layerId, content, label, options) => {
       const document = get().document;
       const layer = document?.layers.find((entry) => entry.id === layerId) ?? null;
 
@@ -5365,7 +5387,20 @@ export const useEditorStore = create<EditorState>((set, get) => {
             renderVectorLayerPixels(previousLayer);
           }
         },
+        undefined,
+        undefined,
+        // Nudge coalescing only (see DocumentMutationOptions.undoDocument for
+        // why this command may carry a retained undo document at all).
+        options,
       );
+
+      // Structural edits (delete anchor) shift the positional indices; clamp
+      // the selection against the committed content rather than letting the
+      // next gesture edit a different anchor than the one highlighted.
+      set((state) => {
+        const reconciled = reconcileAnchorRef(next, state.vectorSelection);
+        return reconciled === state.vectorSelection ? {} : { vectorSelection: reconciled };
+      });
     },
     rasterizeVectorLayer: (layerId) => {
       const document = get().document;

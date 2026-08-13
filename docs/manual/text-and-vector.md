@@ -481,9 +481,48 @@ floating over unrelated pixels.
 
 With the Pen selected, a committed vector layer *selected as the active layer*, and no path in
 progress, that layer's outline and anchors are drawn on the canvas in blue. The overlay
-follows the active layer, not the pointer — hovering another vector layer shows nothing. **This is orientation only — committed
-anchors are not editable in this version.** To change a committed shape, edit its fill,
-stroke, and width in the Inspector, or rasterize the layer and paint.
+follows the active layer, not the pointer — hovering another vector layer shows nothing. With
+the Pen this overlay is orientation only; to revise the committed anchors, switch to
+**Direct Selection (A)**.
+
+---
+
+## Editing committed anchors — Direct Selection (A)
+
+Press **A** (or pick **Direct Selection** — Pro: on the toolbar next to Pen; Essentials: under
+**More tools**) with a shape or path layer active. The same blue overlay appears, and its
+anchors become live:
+
+- **Click** an anchor or a handle dot to select it (about a 7-screen-pixel grab radius;
+  handles win a near-tie because they are drawn on top). Clicking empty canvas clears the
+  selection, and the selected anchor fills blue.
+- **Drag an anchor** to move it. Its handles travel with it, so both adjacent curve segments
+  keep their shape.
+- **Drag a handle** to reshape the curve. The opposite handle mirrors the dragged direction
+  and keeps its own length — the standard smooth-point behaviour.
+- **Alt while dragging a handle breaks the tangent**: only the grabbed handle moves for the
+  rest of that drag, leaving a corner that still has curvature on each side.
+- **Arrow keys nudge** the selected anchor 1 px in layer space, **Shift+Arrows** 10 px. A run
+  of presses coalesces into a single *Nudge anchor* History entry.
+- **Esc** during a drag abandons it with **no** History entry.
+
+Each committed gesture is one named History step — *Move anchor*, *Move handle*, *Nudge
+anchor* — and the layer re-rasterizes exactly as every other vector edit does. Edits go
+through the same validated commit door as the fill/stroke controls, so a locked layer
+refuses them all, and Undo restores the exact prior geometry. The selection clears when you
+switch layer, document, or tool.
+
+The Inspector's vector section reflects the selection (for example `Anchor 2 of 9 · smooth`)
+and adds two anchor commands:
+
+- **Convert anchor** — corner → smooth derives handles from the neighbouring anchors (one
+  third of each adjacent segment, the conventional choice); smooth → corner drops both
+  handles. One History step, *Convert anchor*.
+- **Delete anchor** — one History step, *Delete anchor*. The delete refuses rather than leave
+  geometry that cannot render — an open subpath keeps at least 2 anchors and a closed one at
+  least 3 — and the disabled button's tooltip states that reason.
+
+Not available yet: inserting a new anchor on a segment, and multi-anchor selection.
 
 ---
 

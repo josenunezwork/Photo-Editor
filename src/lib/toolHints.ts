@@ -137,9 +137,7 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext): stri
   }
 
   if (activeTool === 'directSelect') {
-    // Honest about the current state: the overlay shows the geometry and the selection, and the
-    // drag/nudge gestures land with the interaction layer. Do not promise them before they work.
-    return 'Select a shape or path layer to see its anchors and handles.';
+    return 'Drag anchors or handles on the active shape or path layer; Alt-drag breaks a tangent, Arrows nudge (Shift = 10 px).';
   }
 
   if (activeTool === 'picker') {
