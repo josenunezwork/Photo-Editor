@@ -151,19 +151,52 @@ add a parallel code path to dodge the rule, and do not weaken it silently.
 
 ## Design
 
-### Mode, not a new tool
+### A real tool: `A` — Direct Selection
 
-Add a `penMode: 'draw' | 'edit'` tool option, following GIMP's Paths Design/Edit split. Toggle in the
-tool options bar and with a key.
+**DECIDED 2026-08-12 (owner call). Ship a real `ToolId`, not a `penMode` toggle.**
 
-**Open question for the owner, decided before implementation:** J1 is a 20-year Photoshop user who
-reaches for **`A`** (Direct Selection). A real `ToolId` matches that muscle memory but adds a toolbar
-entry, a keymap entry, an `Essentials`/`Pro` placement decision, catalog pins, and moves this back
-toward XL. **Recommendation: ship `penMode` now, and revisit `A` as an alias once the interaction is
-proven.** State the choice at the top of the implementation record either way.
+An earlier draft of this spec recommended a `penMode: 'draw' | 'edit'` tool option on the grounds
+that a new `ToolId` "adds a toolbar entry, a keymap entry, an Essentials/Pro placement decision,
+catalog pins, and moves this back toward XL."
 
-Related: should the Pen auto-enter Edit mode when the active layer already carries a vector sidecar?
-Recommendation yes — it is what the user means — but it must not fight an in-progress draft.
+**That claim was asserted without measuring it, and it is wrong.** Measured:
+
+| Site | Kind | Cost |
+| --- | --- | --- |
+| `src/model/EditorValueTypes.ts:9` | `ToolId` union | +1 member |
+| `src/lib/keymap.ts:109` `TOOL_SHORTCUTS` | `Record<ToolId, string>` — **exhaustive** | +1, compile error if omitted |
+| `src/lib/keymap.ts:171` `TOOL_LABELS` | `Record<ToolId, string>` — **exhaustive** | +1, compile error if omitted |
+| `src/ui/layout/Toolbar.tsx:54` `toolIcons` | `Record<ToolId, LucideIcon>` — **exhaustive** | +1, compile error if omitted |
+| `Toolbar.tsx:87` ordered list | array | +1 entry, plus Essentials placement |
+| `src/lib/toolHints.ts`, `src/lib/toolStatus.ts` | `if` chains | +1 each; a missing branch degrades gracefully |
+| Command catalog pin | — | **none. Tools are not pinned** (`editorCommandCatalogPin.ts` has no tool entries) |
+
+Three of the six are exhaustive `Record<ToolId, …>` maps, so **the compiler enumerates the work** —
+this is guarded wiring, not open-ended design. Roughly 30 lines. It does not move the milestone off
+L.
+
+With the cost objection gone, the muscle-memory argument decides it. This whole milestone exists to
+answer a 20-year Photoshop user; shipping GIMP's Paths Design/Edit idiom to answer a Photoshop
+complaint would half-solve it, in a product J1 already described as not knowing what it is ("the name
+says Photoshop, the guardrails say GIMP"). A mode toggle also guarantees either a permanent second
+way to do one thing, or a migration later.
+
+**Ship:**
+
+- `ToolId` `'directSelect'`, shortcut **`A`**, label **Direct Selection**.
+- Pro: on the toolbar, next to Pen. Essentials: under **More tools**, shortcut still live — the same
+  treatment Pen and Shape already get.
+- It operates on the **active vector layer**, matching how the existing read-only overlay is already
+  gated (`activeVectorLayer(document)`), and matching Photoshop, where the white arrow works on the
+  selected shape regardless of what drew it.
+- Pen (`P`) is unchanged and keeps its read-only orientation overlay. Selecting `A` with a vector
+  layer active is the edit surface.
+
+**Not shipping:** Photoshop's `Shift+A` Path Selection (black arrow, whole-path). Only the white
+arrow is needed for this complaint; whole-path move is already the Move tool's job here.
+
+**Note an existing divergence, out of scope:** Shape is `Shift+P` where Photoshop uses `U`. J1 flagged
+it. Do not fix it inside this milestone.
 
 ### Pure edit operations
 
@@ -259,8 +292,13 @@ Shift+Arrow moves 10 px, matching the annotation nudge convention.
 | `src/ui/canvas/CanvasView.tsx` | yes | Restructured mapper, `drawVectorEditAnchors`, overlay gate admits `vectorEdit` |
 | `src/state/editorStore.ts` | yes | `vectorSelection`; amend the `undoDocument` comment (correction 6) |
 | `src/ui/panels/PropertiesPanel.tsx` | yes | Reflect selection; Delete / Convert buttons |
-| `src/ui/layout/ToolOptionsBar.tsx` | yes | `penMode` toggle + `ToolGuidePill` literal |
-| `docs/manual/text-and-vector.md` | yes | **Remove the "not editable in this version" claim** (2 places) |
+| `src/model/EditorValueTypes.ts` | yes | `'directSelect'` in the `ToolId` union |
+| `src/lib/keymap.ts` | yes | `TOOL_SHORTCUTS` `A`, `TOOL_LABELS` `Direct Selection` (both exhaustive) |
+| `src/ui/layout/Toolbar.tsx` | yes | `toolIcons` entry (exhaustive) + ordered list + Essentials `More tools` placement |
+| `src/lib/toolHints.ts`, `src/lib/toolStatus.ts` | yes | Hint and status text for the new tool |
+| `src/ui/layout/ToolOptionsBar.tsx` | yes | Direct Selection options + `ToolGuidePill` literal |
+| `docs/manual/text-and-vector.md` | yes | **Remove the "not editable in this version" claim** (2 places); document `A` |
+| `docs/manual/shortcuts-and-command-palette.md` | yes | `A` joins the tool-key table |
 | `docs/USER_GUIDE.md` | yes | Repeats the same claim — the plan's file list missed this |
 | `AGENTS.md` | yes | Only if the tool-option surface list is enumerated there |
 

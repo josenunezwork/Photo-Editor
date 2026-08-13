@@ -286,8 +286,41 @@ Phase-2 runners (`content-aware-fill`, `smooth-fill`, `match-color-to-below`, `e
 parameters in recipe steps (needs an ADR); per-filter bespoke UI; cancelling a running filter; making
 photo actions non-destructive.
 
-## Open question for the owner
+## History labels record non-default parameters
 
-Should applying a photo action with **non-default** parameters record those parameters in the history
-entry label (`Denoise (h 48)`) rather than the bare name? It costs nothing and makes a stack readable
-a week later. Recommend yes; it is a copy decision, so it is yours.
+**DECIDED 2026-08-12 (owner call): yes.**
+
+A photo action is destructive — it bakes pixels, and `Cmd+Z` is the only way back. A History stack
+that reads `Denoise · Denoise · Denoise` is unreadable a week later, and the parameters are precisely
+the judgement the operator made. That is the whole complaint this milestone answers, so hiding the
+values in the one place the app keeps a record of decisions would be self-defeating.
+
+**Rule, exactly:**
+
+- **All parameters at their defaults → the bare label**, unchanged from today: `Denoise`. This keeps
+  every existing recipe run, agent run, and test producing byte-identical history text.
+- **Any parameter off its default → append only the changed ones**, in descriptor order, as
+  `label (name value, name value)`: `Denoise (h 48)`, `Surface Blur (radius 8, sigma 45)`.
+- **Numbers render at the precision the descriptor implies** — `integer: true` prints no decimal
+  point; a float prints the minimum digits that round-trip. `h 48`, not `h 48.0` or `h 48.00000001`.
+- **Booleans render as the bare parameter name when true and are omitted when false**, since a false
+  non-default is already implied by its absence being wrong — instead print `no monochrome` for an
+  off-by-default-on flag. Prefer wording a reader can scan, not a serialization.
+- **Cap the suffix.** More than three changed parameters prints the first three and `+N more`. A
+  history row is one line; an unbounded label would either wrap or truncate mid-word.
+
+**Three implementation constraints, each a real hazard:**
+
+1. **The default path must be byte-identical.** Assert it: a run at defaults produces exactly the
+   string it produces today. This is what keeps the change invisible to existing tests, recipe run
+   reports, and the agent journal.
+2. **Use the descriptor's `name`, not a prose label.** The name is already the audited identifier in
+   `EDITOR_COMMAND_PARAMETERS_V1`; introducing a second display vocabulary means two things to keep
+   in sync and a translation table to drift.
+3. **The History panel's search indexes labels.** That is a feature here — `h 48` becomes findable —
+   but check the row's truncation behaviour at the narrow dock width (240 px) before shipping, and
+   confirm the label still reads usefully when clipped. The parameter suffix must not push the
+   action name itself out of view; if it would, the suffix is what gets elided.
+
+Applies to the History entry only. `successMsg` toasts stay as they are — a toast is a confirmation,
+not a record.
