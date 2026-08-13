@@ -1374,8 +1374,11 @@ describe("Agent Run operational authority", () => {
       );
       // J1 deliberate presentation change: expectation lines speak percent in
       // the photographer's vocabulary (100 bp = 1%); receipts stay bp.
+      // IMP35 (slate 3.4) deliberate change: "Agent predicts", never
+      // "Expects" — the label attributes a planner-authored prediction to
+      // the agent instead of borrowing the system's voice.
       expect(expectationLine.textContent).toBe(
-        "Expects: median brightness expected +1% to +5%",
+        "Agent predicts: median brightness +1% to +5%",
       );
       expect(
         within(

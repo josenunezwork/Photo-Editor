@@ -485,6 +485,9 @@ type AgentRunFocusTarget =
   | "rendererWarning"
   | "reviewConsent"
   | "reviewRequiredHeading"
+  // IMP35 (ux lens #3): the starters disclosure summary, so a refusal's
+  // "Show What It Can Do" redirect can hand focus to the capability list.
+  | "startersSummary"
   | "variantSheetContainer";
 
 /**
@@ -499,6 +502,20 @@ interface AgentRepairOfferV1 {
   readonly shortfall: readonly AgentRepairFailureContextEntryV1[];
   readonly targetKey: string;
   readonly turn: number;
+}
+
+/**
+ * IMP35 (ux lens #7): whether this tab has already prepared its first exact
+ * preview, so the one-line teaching note under Prepare Exact Preview shows
+ * only before it. Session-only in the `StepExplanationCard` idiom — module
+ * memory for exactly as long as the tab lives, never localStorage, IndexedDB,
+ * a receipt, or a provider request.
+ */
+let sessionFirstPreviewPrepared = false;
+
+/** Test-only reset of the in-tab teaching-note state. It carries no authority. */
+export function resetAgentRunPrepareTeachingSessionState(): void {
+  sessionFirstPreviewPrepared = false;
 }
 
 /**
@@ -563,6 +580,21 @@ export function AgentRunWorkspace({
   );
   const [localPlannerNotice, setLocalPlannerNotice] = useState<string | null>(
     null,
+  );
+  /**
+   * IMP35 (ux lens #3/#6): the Starters & Recent Goals disclosure is
+   * workspace-controlled so two things besides a click can expand it — the
+   * refusal redirect below and the helpers' true-first-run auto-open. The
+   * boolean lives only in component state; it is never persisted.
+   */
+  const [startersOpen, setStartersOpen] = useState(false);
+  /**
+   * IMP35 (ux lens #7): the teaching line under Prepare Exact Preview, shown
+   * only before this session's first preview is prepared. Mirrors the module
+   * flag so the line disappears the moment preparation first starts.
+   */
+  const [prepareTeachingVisible, setPrepareTeachingVisible] = useState(
+    () => !sessionFirstPreviewPrepared,
   );
   const runSourceRef = useRef<AgentRunSourceV1>(
     localAiCompanionEnabled ? "gemini" : "local-planner",
@@ -2880,6 +2912,14 @@ export function AgentRunWorkspace({
             setLocalPlannerIntent(null);
             setLocalPlannerNotice(planned.copy);
             addTimeline("local-planner-refused", "rejected", turn);
+            // The terminal status carries the refusal's own reason code (IMP35, slate 2.3): a
+            // stored refusal used to keep whatever status preceded it, so `goal-unmatched`
+            // (lexicon too small), `goal-ambiguous` (matcher tuning), and `unsafe-shape` (route
+            // to a handoff) were indistinguishable in every stored run — the roadmap could not
+            // see WHY users bounce. The planner's refusal union is closed and kebab-case, so the
+            // prefixed code satisfies the status grammar, Insights' status distribution
+            // aggregates it with no schema change, and nothing new leaves the device.
+            setStatusCode("local-planner-" + planned.reasonCode);
             setStage("finished");
             return;
           }
@@ -4147,6 +4187,12 @@ export function AgentRunWorkspace({
     setStatusCode("run-cleared");
   };
   const prepareFromButton = () => {
+    // IMP35 (ux lens #7): the first preparation of the session retires the
+    // teaching line under the primary action.
+    if (!sessionFirstPreviewPrepared) {
+      sessionFirstPreviewPrepared = true;
+      setPrepareTeachingVisible(false);
+    }
     // Manual preview preparation preserves the caller's focus on this button;
     // only an automatic post-mutation review redirects focus to consent.
     reviewFocusRequestedRef.current = false;
@@ -6123,6 +6169,12 @@ export function AgentRunWorkspace({
         !spatialGoal &&
         !rendererRecoveryRequired &&
         statusCode !== "profile-changed-recapture-required",
+      // IMP35 (ux lens #2): mirrors the Prepare button's own primary-action
+      // marker condition (the regions test pins that attribute to the render
+      // tree, so it is not named here), so the layered Cmd/Ctrl+Enter chord
+      // prepares only while Prepare is the primary pipeline action and can
+      // never re-prepare over a live preview.
+      preparePrimary: !renderedPreview,
       canStopRun: Boolean(controllerRef.current),
       dismissableSheetOpen: Boolean(strengthVariants),
       // A pending review always projects approve/revise/stop plus the
@@ -6468,7 +6520,21 @@ export function AgentRunWorkspace({
               lives only in a message gets read once and then lost.
             */}
             <GoalComposer
-              canSubmit={rendererRecoveryRequired ? canPrepare : canRun}
+              // IMP35 (ux lens #2): the goal-field chord performs the current
+              // primary pipeline action, exactly as the buttons below present
+              // it — recovery preview during renderer recovery, the
+              // proposal-review wayfinder while a review is pending, Ask /
+              // Review & Continue when a prepared preview allows it, and
+              // Prepare Exact Preview (local, free, consentless) before a
+              // preview exists. When none is available the chord stays dead
+              // and the stated disabled reason below explains why.
+              canSubmit={
+                rendererRecoveryRequired
+                  ? canPrepare
+                  : pendingProposalReview
+                    ? true
+                    : canRun || (!renderedPreview && canPrepare)
+              }
               describedById={
                 spatialGoal
                   ? "agent-run-local-region-review-announcement"
@@ -6483,8 +6549,26 @@ export function AgentRunWorkspace({
               // smaller lexicon may not support it.
               runSource={activeRunSource}
               onSubmit={() => {
-                if (rendererRecoveryRequired) prepareFromButton();
-                else void run();
+                if (rendererRecoveryRequired) {
+                  prepareFromButton();
+                  return;
+                }
+                if (pendingProposalReview) {
+                  // Wayfinding, not approval — the same handoff the Watch
+                  // primary button makes. "steal" is safe: the chord is the
+                  // operator's own gesture from inside the goal field.
+                  focus.now({
+                    preventScroll: true,
+                    target: "proposalDetailsHeading",
+                    whileTyping: "steal",
+                  });
+                  return;
+                }
+                if (canRun) {
+                  void run();
+                  return;
+                }
+                if (!renderedPreview && canPrepare) prepareFromButton();
               }}
               readOnly={goalLocked}
               textareaRef={focus.bind<HTMLTextAreaElement>("goalInput")}
@@ -6544,13 +6628,37 @@ export function AgentRunWorkspace({
                     rendered below the primary action: nothing may sit between
                     the goal and the current next action (see below). */}
                 {localPlannerNotice && runSourceLive === "local-planner" ? (
-                  <p
-                    className="mt-2 rounded border border-border bg-panel p-2 text-[11px] leading-4 text-secondary"
-                    data-testid="agent-run-local-planner-notice"
-                    role="status"
-                  >
-                    {localPlannerNotice}
-                  </p>
+                  <>
+                    <p
+                      className="mt-2 rounded border border-border bg-panel p-2 text-[11px] leading-4 text-secondary"
+                      data-testid="agent-run-local-planner-notice"
+                      role="status"
+                    >
+                      {localPlannerNotice}
+                    </p>
+                    {/*
+                      IMP35 (ux lens #3): a refusal is a redirect, not a wall.
+                      The starters that answer "then what CAN it do?" already
+                      exist, one collapsed disclosure below — this secondary
+                      button expands it, scrolls there, and hands focus to its
+                      summary. Chrome around the closed refusal string above,
+                      which is policy-tested and never rewritten here.
+                    */}
+                    <button
+                      className="focus-ring mt-1 min-h-11 w-full rounded border border-border bg-panel px-2 text-[12px] text-primary hover:bg-hover"
+                      data-testid="agent-run-refusal-redirect"
+                      onClick={() => {
+                        setStartersOpen(true);
+                        // After the frame that mounts the expanded content;
+                        // a plain focus() lets the browser scroll it into
+                        // view the way it normally would.
+                        focus.afterFrame("startersSummary");
+                      }}
+                      type="button"
+                    >
+                      Show What It Can Do
+                    </button>
+                  </>
                 ) : null}
                 {localPlannerIntent && runSourceLive === "local-planner" ? (
                   <section
@@ -6606,6 +6714,24 @@ export function AgentRunWorkspace({
                   </p>
                 ) : null}
                 {/*
+                  IMP35 (ux lens #7): one quiet teaching line, only until this
+                  session's first preview is prepared. It sits UNDER the
+                  primary action on purpose — the 390 × 720 canary asserts the
+                  goal and the current next action reach the first screen
+                  together, and nothing may push the action down to make room
+                  for a lesson about it.
+                */}
+                {!rendererRecoveryRequired && prepareTeachingVisible ? (
+                  <p
+                    className="mt-1 text-[11px] leading-4 text-muted"
+                    data-testid="agent-run-prepare-teaching"
+                  >
+                    The agent works from an exact snapshot of your document
+                    that you see first. Nothing runs until you approve each
+                    step.
+                  </p>
+                ) : null}
+                {/*
                   Secondary chrome sits AFTER the primary action on purpose. The
                   goal input and the current next action have to reach the first
                   screen together — the browser canary asserts it at 390 × 720,
@@ -6623,11 +6749,15 @@ export function AgentRunWorkspace({
                   showCompanion={localAiCompanionEnabled}
                 />
                 <GoalComposerHelpers
+                  goalIsBlank={goal.trim().length === 0}
                   historyStore={historyStore ?? defaultAgentRunHistoryStore()}
                   now={now}
                   onChange={updateGoal}
+                  onOpenChange={setStartersOpen}
+                  open={startersOpen}
                   readOnly={goalLocked}
                   showKeylessStarters={!localAiCompanionEnabled}
+                  summaryRef={focus.bind<HTMLElement>("startersSummary")}
                 />
               </>
             ) : null}
@@ -7025,7 +7155,11 @@ export function AgentRunWorkspace({
                     data-testid="agent-run-expectation"
                   >
                     {pendingProposalReview.expectation.ok
-                      ? "Expects: " +
+                      ? // IMP35 (slate 3.4): "Agent predicts", never "Expects"
+                        // — the line is a planner-authored prediction rendered
+                        // inside the validated details, so the label must not
+                        // borrow the system's voice.
+                        "Agent predicts: " +
                         expectationSummaryLine(
                           pendingProposalReview.expectation.expectation,
                         )

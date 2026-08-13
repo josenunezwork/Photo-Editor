@@ -32,6 +32,12 @@ export interface AgentRunKeyboardStateV1 {
   readonly canStopRun: boolean;
   readonly dismissableSheetOpen: boolean;
   readonly feedbackAvailable: boolean;
+  /**
+   * IMP35: true while Prepare Exact Preview is the current primary action —
+   * what lets the layered Cmd/Ctrl+Enter chord mean "do the next thing"
+   * without re-preparing over a live preview or a pending review.
+   */
+  readonly preparePrimary: boolean;
   readonly proposalPending: boolean;
   readonly stage: AgentRunKeyStageV1;
 }
@@ -153,6 +159,7 @@ export function useAgentRunKeyboard(
           canStopRun: state.canStopRun,
           dismissableSheetOpen: state.dismissableSheetOpen,
           feedbackAvailable: state.feedbackAvailable,
+          preparePrimary: state.preparePrimary,
           proposalPending: state.proposalPending,
           stage: state.stage,
           targetKind: agentRunKeyTargetKind(
@@ -174,6 +181,7 @@ export function useAgentRunKeyboard(
       state.canStopRun,
       state.dismissableSheetOpen,
       state.feedbackAvailable,
+      state.preparePrimary,
       state.proposalPending,
       state.stage,
     ],
@@ -186,6 +194,7 @@ export function useAgentRunKeyboard(
         canStopRun: state.canStopRun,
         dismissableSheetOpen: state.dismissableSheetOpen,
         feedbackAvailable: state.feedbackAvailable,
+        preparePrimary: state.preparePrimary,
         proposalPending: state.proposalPending,
         stage: state.stage,
       }),
@@ -195,6 +204,7 @@ export function useAgentRunKeyboard(
       state.canStopRun,
       state.dismissableSheetOpen,
       state.feedbackAvailable,
+      state.preparePrimary,
       state.proposalPending,
       state.stage,
     ],

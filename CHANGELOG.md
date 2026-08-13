@@ -14,6 +14,32 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+- **The agent can compose a plan from your own sentence** — "Warm it up and sharpen." becomes one ordered,
+  reviewable plan when every part of the sentence matches exactly one supported action; an ambiguous part refuses
+  the whole goal, quoting the words it could not place, rather than guessing. Multi-step plans now begin with one
+  bounded inspection step, and predictable steps carry an "Agent predicts" expectation the run measures itself
+  against — which also makes **Undo & Try Again** reachable for multi-step runs.
+- **Refusals now tell the roadmap why** — a declined goal's stored record carries the exact reason
+  (unmatched, ambiguous, unsafe shape), visible in Run Insights.
+
+- **Cmd/Ctrl+Enter now always does the next thing in Agent Run** — the chord performs the current
+  primary action: before a preview exists it prepares the exact preview (local, free, consentless),
+  once preview and consent are current it submits the run as before, and while a proposal waits it
+  jumps to the review. It still does nothing while a dialog is open or when the primary action is
+  genuinely disabled, and the cheat sheet documents both of its faces.
+- **Agent Run refusals now redirect instead of dead-ending** — a keyless refusal notice gains a
+  **Show What It Can Do** button that expands the Starters & Recent Goals disclosure and moves focus
+  there. The refusal copy itself is unchanged.
+- **Starters open by themselves on a true first run** — when the local run history is empty and the
+  goal is blank, the Starters & Recent Goals disclosure starts expanded, once per session and never
+  saved as a preference. Until a session's first preview, one quiet line under Prepare Exact Preview
+  explains the model: "The agent works from an exact snapshot of your document that you see first.
+  Nothing runs until you approve each step."
+- **Predictions are attributed to the agent** — the proposal card's expectation line now reads
+  "Agent predicts: …" instead of "Expects: …", the same voice carries through the Why-this-step
+  disclosure and stored-run history, and a fail card in milestone review states in words that
+  "Undo is the recommended answer for this card." (Its buttons deliberately keep their weights —
+  the verdict is advisory.)
 - **The agent's mode tab now says what it is** — the interactive tab is labelled **Interactive Run** in every build.
   It was previously labelled after a provider that is absent from the shipped keyless build, contradicting the
   "On-device" pill beside it. The tab names the mode; the run source keeps its own disclosure.
@@ -22,8 +48,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
   plan surface; approving on the card remains the only gesture that accepts a plan, and declining still never runs
   the recipe as loose steps (ADR 0013, amended).
 - **Decision copy speaks percent, not basis points** — expectation lines and the repair card now read like
-  "median brightness expected +1% to +5%" and "2.4% short of the expected change", with every raw measurement kept
-  under a collapsed "Measurement details" disclosure and in the receipts, which stay basis-point exact.
+  "Agent predicts: median brightness +1% to +5%" and "2.4% short of the expected change", with every raw measurement
+  kept under a collapsed "Measurement details" disclosure and in the receipts, which stay basis-point exact.
 - **The mid-run primary button now takes you to the decision** — while a proposal waits for review it reads
   "Go to Proposal Review ↓" and hands focus to the proposal card, instead of pointing (disabled) at a card that
   moved below it.

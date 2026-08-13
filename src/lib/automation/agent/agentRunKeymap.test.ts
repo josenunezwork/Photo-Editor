@@ -26,6 +26,7 @@ const OPEN_CONTEXT: AgentRunKeyContextV1 = Object.freeze({
   canStopRun: true,
   dismissableSheetOpen: true,
   feedbackAvailable: true,
+  preparePrimary: true,
   proposalPending: true,
   stage: 'paused',
   targetKind: 'surface',
@@ -46,13 +47,11 @@ function event(overrides: Partial<AgentRunKeyEventV1> & { code: string }): Agent
   };
 }
 
-/** The chord each action is bound to, expressed for the given platform. */
-function chord(
-  action: AgentRunKeyActionV1,
+/** One binding's chord, expressed as the structural event the resolver reads. */
+function chordForBinding(
+  binding: (typeof AGENT_RUN_KEY_BINDINGS_V1)[number],
   platform: AgentRunKeyPlatformV1,
 ): AgentRunKeyEventV1 {
-  const binding = AGENT_RUN_KEY_BINDINGS_V1.find((entry) => entry.action === action);
-  if (!binding) throw new Error('No binding for ' + action);
   return event({
     altKey: binding.alt,
     code: binding.code,
@@ -60,6 +59,25 @@ function chord(
     metaKey: binding.mod && platform === 'mac',
     shiftKey: binding.shift,
   });
+}
+
+/**
+ * The chord an action is bound to, expressed for the given platform.
+ *
+ * IMP35: `prepare-preview` is deliberately bound twice (Alt+P and the layered
+ * Cmd/Ctrl+Enter), so callers that mean a specific binding pass its `code`.
+ * With no `code`, the first table entry for the action wins.
+ */
+function chord(
+  action: AgentRunKeyActionV1,
+  platform: AgentRunKeyPlatformV1,
+  code?: string,
+): AgentRunKeyEventV1 {
+  const binding = AGENT_RUN_KEY_BINDINGS_V1.find(
+    (entry) => entry.action === action && (code === undefined || entry.code === code),
+  );
+  if (!binding) throw new Error('No binding for ' + action);
+  return chordForBinding(binding, platform);
 }
 
 function element(html: string): Element {
@@ -75,11 +93,14 @@ describe('agentRunKeymap table', () => {
     expect(AGENT_RUN_KEYMAP_VERSION).toBe('agent-run-keymap-v1');
   });
 
-  it('binds each action exactly once and freezes the table', () => {
+  it('binds every action and freezes the table', () => {
     const actions = AGENT_RUN_KEY_BINDINGS_V1.map((binding) => binding.action);
-    expect(new Set(actions).size).toBe(actions.length);
+    // IMP35 deliberate change: `prepare-preview` is bound twice — Alt+P, plus
+    // the layered Cmd/Ctrl+Enter primary-action chord. The approve binding
+    // must stay first so table order gives it precedence on the shared chord.
     expect(actions).toEqual([
       'approve-proposal',
+      'prepare-preview',
       'request-revision',
       'open-feedback',
       'prepare-preview',
@@ -94,11 +115,28 @@ describe('agentRunKeymap table', () => {
     }
   });
 
-  it('gives every binding a distinct chord', () => {
-    const chords = AGENT_RUN_KEY_BINDINGS_V1.map(
-      (binding) => `${binding.code}:${String(binding.mod)}:${String(binding.alt)}:${String(binding.shift)}`,
+  it('gives every binding a distinct chord-and-gate pair, and shares a chord only across disjoint gates', () => {
+    // IMP35 deliberate change: distinct chords per binding is no longer the
+    // invariant — Cmd/Ctrl+Enter is shared so it can name the current primary
+    // action. What must hold instead: no two bindings repeat the same
+    // chord+gate, and any bindings sharing a chord have gates that can never
+    // both be open (proposal-pending vs prepare-primary, which requires
+    // `!proposalPending`), so the resolver's table-order fall-through is a
+    // choice between at most one open binding.
+    const keys = AGENT_RUN_KEY_BINDINGS_V1.map(
+      (binding) =>
+        `${binding.code}:${String(binding.mod)}:${String(binding.alt)}:${String(binding.shift)}:${binding.gate}`,
     );
-    expect(new Set(chords).size).toBe(chords.length);
+    expect(new Set(keys).size).toBe(keys.length);
+    const byChord = new Map<string, string[]>();
+    for (const binding of AGENT_RUN_KEY_BINDINGS_V1) {
+      const key = `${binding.code}:${String(binding.mod)}:${String(binding.alt)}:${String(binding.shift)}`;
+      byChord.set(key, [...(byChord.get(key) ?? []), binding.gate]);
+    }
+    for (const gates of byChord.values()) {
+      if (gates.length < 2) continue;
+      expect(gates).toEqual(['proposal-pending', 'prepare-primary']);
+    }
   });
 
   it('does not shadow an editor shortcut the global keymap advertises', () => {
@@ -201,6 +239,7 @@ describe('agentRunShortcutGroupsV1', () => {
     canStopRun: false,
     dismissableSheetOpen: false,
     feedbackAvailable: false,
+    preparePrimary: false,
     proposalPending: false,
     stage: 'idle' as AgentRunKeyStageV1,
   });
@@ -250,9 +289,17 @@ describe('agentRunShortcutGroupsV1', () => {
       'open-shortcuts',
     ]);
     for (const row of paused) {
+      // Rows can share an action (prepare-preview is bound twice), so find
+      // this row's own binding through the key label it renders.
+      const binding = AGENT_RUN_KEY_BINDINGS_V1.find(
+        (entry) =>
+          entry.action === row.action &&
+          agentRunKeyLabel(entry, 'other') === row.keyLabel,
+      );
+      if (!binding) throw new Error('No binding for row ' + row.keyLabel);
       expect(row.available).toBe(
         resolveAgentRunKeyAction(
-          chord(row.action, 'other'),
+          chordForBinding(binding, 'other'),
           context({
             canPreparePreview: false,
             canStopRun: false,
@@ -330,27 +377,32 @@ describe('agentRunKeyTargetKind', () => {
 });
 
 describe('resolveAgentRunKeyAction happy paths', () => {
-  const actions: readonly AgentRunKeyActionV1[] = [
-    'approve-proposal',
-    'request-revision',
-    'open-feedback',
-    'prepare-preview',
-    'stop-run',
-    'open-shortcuts',
-    'dismiss',
+  // `prepare-preview` names its Alt+P binding here; the layered Cmd/Ctrl+Enter
+  // binding has its own suite below because its gate closes under this
+  // everything-open context (a pending proposal owns the shared chord).
+  const actions: readonly (readonly [AgentRunKeyActionV1, string?])[] = [
+    ['approve-proposal'],
+    ['request-revision'],
+    ['open-feedback'],
+    ['prepare-preview', 'KeyP'],
+    ['stop-run'],
+    ['open-shortcuts'],
+    ['dismiss'],
   ];
 
   it('resolves every action on mac', () => {
-    for (const action of actions) {
-      expect(resolveAgentRunKeyAction(chord(action, 'mac'), context(), 'mac')).toBe(action);
+    for (const [action, code] of actions) {
+      expect(resolveAgentRunKeyAction(chord(action, 'mac', code), context(), 'mac')).toBe(
+        action,
+      );
     }
   });
 
   it('resolves every action off mac', () => {
-    for (const action of actions) {
-      expect(resolveAgentRunKeyAction(chord(action, 'other'), context(), 'other')).toBe(
-        action,
-      );
+    for (const [action, code] of actions) {
+      expect(
+        resolveAgentRunKeyAction(chord(action, 'other', code), context(), 'other'),
+      ).toBe(action);
     }
   });
 
@@ -368,7 +420,7 @@ describe('resolveAgentRunKeyAction boundaries', () => {
     for (const binding of AGENT_RUN_KEY_BINDINGS_V1) {
       expect(
         resolveAgentRunKeyAction(
-          chord(binding.action, 'mac'),
+          chordForBinding(binding, 'mac'),
           context({ targetKind: 'text-entry' }),
           'mac',
         ),
@@ -380,7 +432,7 @@ describe('resolveAgentRunKeyAction boundaries', () => {
     for (const binding of AGENT_RUN_KEY_BINDINGS_V1) {
       expect(
         resolveAgentRunKeyAction(
-          chord(binding.action, 'mac'),
+          chordForBinding(binding, 'mac'),
           context({ targetKind: 'modal' }),
           'mac',
         ),
@@ -498,9 +550,23 @@ describe('resolveAgentRunKeyAction modifier exactness', () => {
 describe('resolveAgentRunKeyAction gates', () => {
   it('refuses the review verbs with no pending proposal', () => {
     const closed = context({ proposalPending: false });
-    for (const action of ['approve-proposal', 'request-revision', 'open-feedback'] as const) {
+    for (const action of ['request-revision', 'open-feedback'] as const) {
       expect(resolveAgentRunKeyAction(chord(action, 'mac'), closed, 'mac')).toBeNull();
     }
+    // IMP35 deliberate change: the approve chord no longer dead-airs here —
+    // Cmd/Ctrl+Enter is layered, so with no proposal pending it falls through
+    // to the primary-action prepare binding (open under this context).
+    expect(
+      resolveAgentRunKeyAction(chord('approve-proposal', 'mac'), closed, 'mac'),
+    ).toBe('prepare-preview');
+    // With prepare not primary either, the chord refuses as before.
+    expect(
+      resolveAgentRunKeyAction(
+        chord('approve-proposal', 'mac'),
+        context({ preparePrimary: false, proposalPending: false }),
+        'mac',
+      ),
+    ).toBeNull();
   });
 
   it('refuses feedback focus when the field is not mounted', () => {
@@ -532,7 +598,7 @@ describe('resolveAgentRunKeyAction gates', () => {
   it('refuses prepare when the surface reports it cannot prepare', () => {
     expect(
       resolveAgentRunKeyAction(
-        chord('prepare-preview', 'mac'),
+        chord('prepare-preview', 'mac', 'KeyP'),
         context({ canPreparePreview: false }),
         'mac',
       ),
@@ -542,7 +608,11 @@ describe('resolveAgentRunKeyAction gates', () => {
   it('refuses prepare in each blocking stage even when the caller says it can', () => {
     for (const stage of ['preparing-preview', 'requesting', 'executing'] as const) {
       expect(
-        resolveAgentRunKeyAction(chord('prepare-preview', 'mac'), context({ stage }), 'mac'),
+        resolveAgentRunKeyAction(
+          chord('prepare-preview', 'mac', 'KeyP'),
+          context({ stage }),
+          'mac',
+        ),
       ).toBeNull();
     }
   });
@@ -556,9 +626,69 @@ describe('resolveAgentRunKeyAction gates', () => {
       'stopped',
     ] as const) {
       expect(
-        resolveAgentRunKeyAction(chord('prepare-preview', 'mac'), context({ stage }), 'mac'),
+        resolveAgentRunKeyAction(
+          chord('prepare-preview', 'mac', 'KeyP'),
+          context({ stage }),
+          'mac',
+        ),
       ).toBe('prepare-preview');
     }
+  });
+
+  // IMP35 (ux lens #2): Cmd/Ctrl+Enter performs the current primary action.
+  describe('the layered Cmd/Ctrl+Enter chord', () => {
+    const enterChord = (platform: AgentRunKeyPlatformV1) =>
+      chord('approve-proposal', platform);
+
+    it('approves while a proposal is pending, even when prepare is also possible', () => {
+      expect(
+        resolveAgentRunKeyAction(enterChord('mac'), context(), 'mac'),
+      ).toBe('approve-proposal');
+    });
+
+    it('falls through to prepare when no proposal is pending and prepare is the next step', () => {
+      const snapshot = context({ proposalPending: false, stage: 'idle' });
+      expect(resolveAgentRunKeyAction(enterChord('mac'), snapshot, 'mac')).toBe(
+        'prepare-preview',
+      );
+      expect(
+        resolveAgentRunKeyAction(enterChord('other'), snapshot, 'other'),
+      ).toBe('prepare-preview');
+    });
+
+    it('refuses when a rendered preview already exists (prepare is no longer primary)', () => {
+      expect(
+        resolveAgentRunKeyAction(
+          enterChord('mac'),
+          context({ preparePrimary: false, proposalPending: false }),
+          'mac',
+        ),
+      ).toBeNull();
+    });
+
+    it('refuses when the primary action is genuinely disabled', () => {
+      // No document, renderer down, goal empty — all reach the resolver as
+      // `canPreparePreview: false`. Dead air with a stated reason is correct.
+      expect(
+        resolveAgentRunKeyAction(
+          enterChord('mac'),
+          context({ canPreparePreview: false, proposalPending: false, stage: 'idle' }),
+          'mac',
+        ),
+      ).toBeNull();
+    });
+
+    it('refuses in every prepare-blocking stage', () => {
+      for (const stage of ['preparing-preview', 'requesting', 'executing'] as const) {
+        expect(
+          resolveAgentRunKeyAction(
+            enterChord('mac'),
+            context({ proposalPending: false, stage }),
+            'mac',
+          ),
+        ).toBeNull();
+      }
+    });
   });
 
   it('keeps the cheat sheet live in every stage and with nothing pending', () => {

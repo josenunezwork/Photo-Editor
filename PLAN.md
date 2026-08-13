@@ -7229,3 +7229,57 @@ for multi-clause goals (new ADR), the Jobs bridge for "apply this to more images
 streak-aware deferral offers (wants the new funnel data first), repair reachability for composites
 (expectation templates + Compare Strengths wiring), HUD summarize-until-pressure, and the
 progressive-disclosure pass on the first-run concept surface.
+
+---
+
+## IMP35 — light the dark machinery (2026-08-13) ✅
+
+Second tranche of `.codex/agent-ux-slate.md`, executed under delegated owner picks (recorded in the
+slate's "Owner decisions" section). Three agents on disjoint lanes plus an orchestrator wave.
+
+**Plan synthesis (new ADR 0027).** "Warm it up and sharpen." is now one ordered, reviewable plan:
+a closed clause grammar (`.!?,` except between digits; whole-word `and`/`then`), per-clause matching
+that reuses the unchanged single-intent matcher, exactly-one-unique-top-score or the WHOLE synthesis
+refuses (partition remains future work under an ADR 0024 amendment), 7 clauses + 1 observe = the
+8-step plan bound. Values stay operator-authored at act time; a test pins that a synthesized act is
+rejected without the ADR 0021 channel and admitted through it. New honest refusal codes
+(`goal-clause-ambiguous` quotes the operator's own clause back; `goal-too-many-steps`).
+
+**The repair loop is reachable keylessly (slate 2.2a).** Composite and synthesized steps carry
+closed `{metric, sign}` expectation templates — with vibrance/black-white/selection/mask/clear
+pinned EMPTY rather than inventing unfalsifiable predictions — and every multi-step plan prepends
+one `inspect_image` baseline (cost, not authority, per ADR 0025). Bands are `[1, headroom]` against
+a same-revision baseline and direction-only mid-plan, so overshoot can never false-fail.
+
+**First-run UX.** Cmd/Ctrl+Enter now performs the current primary pipeline action (keymap gains
+layered chords with disjoint gates; cheat sheet derives correctly); refusals carry a
+"Show What It Can Do" redirect into the starters; starters auto-open once on a true first run
+(session-only); one teaching line under Prepare, retired after the session's first preview;
+"Expects:" became **"Agent predicts:"** everywhere, with the one-sentence three-voice explainer;
+fail cards in milestone review state "Undo is the recommended answer for this card" in words — the
+salience flip was REJECTED (recorded in the slate) and a comment plus test keep Keep accent-primary.
+
+**Funnel instrumentation (slate 2.3, journaling half).** A stored keyless refusal's terminal status
+now carries the planner's own reason code (`local-planner-goal-unmatched`, …) — zero schema change,
+Insights aggregates it automatically, tone classifies as a deliberate stop. Combined with IMP34's
+expectation counts, the roadmap can now see both why users bounce and how often predictions hold.
+
+**Latent drift fixed / disproved.** The armed single-intent descriptive plan declared target kinds
+admission derives differently (inspect 'document'→'none'; keyless adjustment →'document'); aligned,
+old pins updated as deliberate. The reported second drift ("isolate-and-adjust-background uses
+plan-ineligible tools") was DISPROVED by an empirical probe — `manage_selection` and
+`manage_layer_mask` are plan-eligible; the report conflated eligibility with milestone-deferrable
+classes. No working code was "fixed".
+
+**Slate 2.2b (operator-picked repair values) STOPPED correctly.** The dispatched agent verified no
+legal channel admits an operator-picked value on a re-attempt — the strength-variant path executes
+through the unchanged policy and is pinned by the test "the goal proof is never widened by a variant
+choice", and a swapped proposal drops its expectation, making a picked attempt invisible to the
+ADR 0026 ledger. Implementing anyway would have shipped a button that always dead-ends. The full
+ADR 0028 requirements are seeded in `.codex/imp36-repair-picked-value.md`; superseding load-bearing
+safety invariants is an owner-visible decision for a fresh session, not a tail-end judgment call.
+
+**Verified:** tsc clean · 8,585 tests pass (+45) · four byte gates green (on-demand 228.30/300
+absorbing the new planner logic; install-precached 1070.93/1080) · ui:contract clean · docs:check
+clean at 70 files (ADR 0027 indexed). E2e browser locators updated across tranches; suites still
+need one browser-env run before release.

@@ -147,3 +147,49 @@ Raising the 4-mutation authority ceiling (wrong unit for the goal it would chase
 removal of human review from destructive operations (fixed constraint in every lens's brief); an
 expectation-met *percentage* near the Approve button (anchoring; counts only, and far from the
 button); auto-granting the streak offer (the offer navigates, the human grants).
+
+
+---
+
+## Owner decisions (delegated; decided 2026-08-12)
+
+The owner delegated all remaining picks. Decisions and reasoning:
+
+**GREENLIT for the second tranche (IMP35):**
+
+- **2.2 Repair reachability for composites** — the marquee ADR 0026 feature is dark in the shipped
+  build; that gap is the difference between a feature and a changelog line. Both halves: closed
+  expectation templates + a prepended observe step (planner lane), and Compare-Strengths wiring
+  into the repair card so the operator's pick supplies the varied value (workspace lane, second
+  wave — it depends on the expectation shape the first wave lands).
+- **2.5 Plan synthesis** under a new **ADR 0027** pinning the segmentation grammar. The
+  "feels like Claude Code" unlock; every downstream piece already exists. Values still come from
+  the operator's goal text, so the execution policy holds byte-unchanged.
+- **The funnel journaling half of 2.3** — distinct refusal codes (`goal-unmatched` /
+  `goal-ambiguous` / `unsafe-shape`) reaching the journal, so 3.1's trigger can later be tuned on
+  data instead of a guess.
+- **First-run smalls** (ux lens #2/3/6/7): Cmd+Enter performs the current primary action; refusals
+  carry a "Show What It Can Do" redirect; starters open on a true first run; one teaching line
+  under Prepare Exact Preview.
+- **3.4 (three-voice grammar)** — the `Expects:` line becomes "Agent predicts:", separating the
+  planner's claim from validated fields.
+- **3.2 in its copy-only fallback form** — fail cards state "Undo is the recommended answer for
+  this card" in words. The salience flip is REJECTED outright: granting the advisory badge de
+  facto authority through visual hierarchy is the backfire the trust lens warned about, and the
+  manual's own caveat (a verdict measures the claim, not the picture) argues the same way.
+
+**DEFERRED, each with the reason:**
+
+- **2.4 Partition-not-veto** — deferred until 2.5 lands: synthesis gives partition its natural
+  shape (clauses that matched become the plan; clauses that didn't become the handoff list), and
+  building the handoff-list UI twice would be waste. Next tranche, with the ADR 0024 amendment.
+- **2.6 The Jobs bridge** — deferred to its own milestone with its own ADR (0028). It is the
+  largest item, it touches the Jobs lane's durable-executor contracts, and it deserves a spec
+  written against the tree rather than a slate paragraph. It remains the honest answer to the
+  original "all images" ambition and the highest-value item on the board.
+- **3.1 Streak-aware deferral offer** — deliberately waiting for the funnel data its trigger needs;
+  greenlighting it on a guessed N would be the compliance-nudge failure the trust lens named.
+- **3.5 Progressive disclosure** and **3.6 HUD summarize-until-pressure** — both M, both heavy on
+  focus-order/e2e churn, both purely additive later. Sequenced behind the capability work because
+  a first run that *works* teaches more than a first run that is merely tidy.
+- **3.7 Plain-account receipts** — worthwhile, parity-testable, not urgent; next tranche.

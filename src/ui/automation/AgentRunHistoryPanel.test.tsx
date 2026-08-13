@@ -584,7 +584,12 @@ describe("AgentRunHistoryPanel stored outcome verdict", () => {
     // J1 deliberate presentation change: the expectation line speaks percent
     // in the photographer's vocabulary. The observed bp trail beneath it is
     // the audit record and deliberately stays basis points.
-    expect(row.textContent).toContain("median brightness expected +1% to +5%");
+    // IMP35 (slate 3.4) deliberate change: the line carries the agent's voice
+    // — the prediction is the agent's; the "Met/Missed" beside it is measured
+    // on this device.
+    expect(row.textContent).toContain(
+      "Agent predicts median brightness +1% to +5%",
+    );
     expect(row.textContent).toContain("3200 bp → 3250 bp · +50 bp");
     expect(card.textContent).toContain(
       "This check is advisory. It never kept or reverted an edit by itself.",

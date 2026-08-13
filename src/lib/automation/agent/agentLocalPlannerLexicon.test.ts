@@ -3,14 +3,18 @@ import { describe, expect, it } from 'vitest';
 import {
   AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1,
   AGENT_LOCAL_PLANNER_INTENTS_V1,
+  AGENT_LOCAL_PLANNER_SYNTHESIS_MAX_CLAUSES_V1,
   AGENT_LOCAL_PLANNER_UNSAFE_TERMS_V1,
   buildAgentLocalPlannerProposalV1,
   matchAgentLocalPlannerCompositeGoalV1,
   matchAgentLocalPlannerGoalV1,
+  segmentAgentLocalPlannerGoalClausesV1,
+  synthesizeAgentLocalPlannerGoalV1,
   type AgentLocalPlannerBuildContextV1,
   type AgentLocalPlannerIntentIdV1,
   type AgentLocalPlannerIntentV1,
 } from './agentLocalPlannerLexicon';
+import { AGENT_OUTCOME_METRICS } from './agentOutcomeAssertion';
 import { AGENT_CAPABILITY_CATALOG_V1 } from './agentCapabilityCatalog';
 import { AGENT_ADJUSTMENT_OPS_V1 } from './agentAdjustment';
 import { createDocument } from '@/model/Document';
@@ -155,6 +159,135 @@ describe('new local composite recipes execute through the real effect executor',
     expect(changed?.layers.slice(1).flatMap((layer) => layer.effects.map((effect) => effect.type))).toEqual(
       recipe.steps.map((step) => step.operation),
     );
+  });
+});
+
+describe('composite expectation templates (slate 2.2a)', () => {
+  it('draws every template prediction from the closed metric vocabulary, frozen', () => {
+    for (const recipe of AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1) {
+      for (const step of recipe.steps) {
+        expect(Object.isFrozen(step.expectationPredictions)).toBe(true);
+        for (const prediction of step.expectationPredictions) {
+          expect(Object.isFrozen(prediction)).toBe(true);
+          expect(Object.keys(AGENT_OUTCOME_METRICS)).toContain(prediction.metric);
+          // Only whole-image inspection metrics are template-predictable: a
+          // checkpoint-diff metric has no before/after direction to predict.
+          expect(AGENT_OUTCOME_METRICS[prediction.metric].source).toBe('inspection');
+          expect([1, -1]).toContain(prediction.sign);
+        }
+      }
+    }
+  });
+
+  it('keeps genuinely unpredictable steps at an EMPTY template instead of inventing one', () => {
+    const templates = new Map<string, unknown>(
+      AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1.flatMap((recipe) =>
+        recipe.steps.map((step, index) => [`${recipe.id}#${index}:${step.operation}`, step.expectationPredictions] as const)),
+    );
+    // Vibrance and black-white need a chroma metric that does not exist in the
+    // closed vocabulary (the named ADR 0026-amendment follow-up); selection and
+    // mask steps have image-content-dependent outcomes.
+    for (const key of [
+      'punchy-contrast#0:vibrance',
+      'black-white-toned#0:black-white',
+      'isolate-and-adjust-background#0:color-range',
+      'isolate-and-adjust-background#1:add-mask-from-selection',
+      'isolate-and-adjust-background#2:clear',
+    ]) {
+      expect(templates.get(key), key).toEqual([]);
+    }
+    // And the steps whose fixed args DO justify a sign carry exactly it.
+    expect(templates.get('warm-vintage#0:color-temperature')).toEqual([
+      { metric: 'channel-mean-red', sign: 1 },
+      { metric: 'channel-mean-blue', sign: -1 },
+    ]);
+    expect(templates.get('warm-vintage#1:vignette')).toEqual([{ metric: 'luminance-p50', sign: -1 }]);
+    expect(templates.get('portrait-warm-soft#1:clarity')).toEqual([{ metric: 'edge-sharpness-adjacent-rgb-delta', sign: -1 }]);
+  });
+});
+
+describe('segmentAgentLocalPlannerGoalClausesV1 — the ADR 0027 closed grammar', () => {
+  it('splits on sentence boundaries, commas, and the whole words "and" / "then"', () => {
+    expect(segmentAgentLocalPlannerGoalClausesV1('Warm it up. Sharpen it! More contrast? Then finish, and stop'))
+      .toEqual(['Warm it up', 'Sharpen it', 'More contrast', 'finish', 'stop']);
+  });
+
+  it('treats "and then" as one boundary by discarding the empty fragment between', () => {
+    expect(segmentAgentLocalPlannerGoalClausesV1('warm it up and then sharpen it'))
+      .toEqual(['warm it up', 'sharpen it']);
+  });
+
+  it('never splits a decimal point or a digit-grouping comma mid-number', () => {
+    expect(segmentAgentLocalPlannerGoalClausesV1('Warm it up by temperature 0.25 and sharpen with std dev 0.9.'))
+      .toEqual(['Warm it up by temperature 0.25', 'sharpen with std dev 0.9']);
+    expect(segmentAgentLocalPlannerGoalClausesV1('set radius to 1,024 then soften'))
+      .toEqual(['set radius to 1,024', 'soften']);
+  });
+
+  it('splits only whole conjunction words, never inside words like "brand" or "authentic"', () => {
+    expect(segmentAgentLocalPlannerGoalClausesV1('give the brand an authentic look'))
+      .toEqual(['give the brand an authentic look']);
+  });
+
+  it('fails closed on malformed goals, exactly like the matchers', () => {
+    expect(segmentAgentLocalPlannerGoalClausesV1(42)).toBeNull();
+    expect(segmentAgentLocalPlannerGoalClausesV1('')).toBeNull();
+    expect(segmentAgentLocalPlannerGoalClausesV1('a'.repeat(2001))).toBeNull();
+    expect(segmentAgentLocalPlannerGoalClausesV1('warm​this and sharpen')).toBeNull();
+  });
+});
+
+describe('synthesizeAgentLocalPlannerGoalV1 — per-clause single-intent synthesis', () => {
+  it('synthesizes when every clause matches exactly one intent at a unique top score', () => {
+    const synthesis = synthesizeAgentLocalPlannerGoalV1('make it warm and sharpen it');
+    expect(synthesis.kind).toBe('synthesized');
+    if (synthesis.kind !== 'synthesized') return;
+    expect(synthesis.clauses.map((clause) => clause.intent.id)).toEqual(['adjust-color-temperature', 'adjust-sharpen']);
+    expect(synthesis.clauses.map((clause) => clause.text)).toEqual(['make it warm', 'sharpen it']);
+  });
+
+  it('holds the individually-admissible invariant: each clause re-matches through the unchanged matcher', () => {
+    const synthesis = synthesizeAgentLocalPlannerGoalV1('brighten it, then make it warm, then sharpen it');
+    expect(synthesis.kind).toBe('synthesized');
+    if (synthesis.kind !== 'synthesized') return;
+    for (const clause of synthesis.clauses) {
+      const rematch = matchAgentLocalPlannerGoalV1(clause.text);
+      expect(rematch.kind).toBe('matched');
+      if (rematch.kind === 'matched') expect(rematch.intent).toBe(clause.intent);
+      expect(AGENT_LOCAL_PLANNER_INTENTS_V1).toContain(clause.intent);
+    }
+  });
+
+  it('fails the WHOLE synthesis on an ambiguous clause, naming that clause', () => {
+    expect(synthesizeAgentLocalPlannerGoalV1('brighten the warm tones, sharpen it')).toEqual({
+      kind: 'clause-ambiguous',
+      clauseText: 'brighten the warm tones',
+      intentIds: ['adjust-brightness-contrast', 'adjust-color-temperature'],
+    });
+  });
+
+  it('fails the WHOLE synthesis on an unmatched clause — partition is future ADR work', () => {
+    expect(synthesizeAgentLocalPlannerGoalV1('make it warm and glowing, sharpen it')).toEqual({
+      kind: 'clause-unmatched',
+      clauseText: 'glowing',
+    });
+  });
+
+  it('refuses more clauses than the plan parse bound can hold, honestly counted', () => {
+    const goal = Array.from({ length: 8 }, (_, index) => (index % 2 === 0 ? 'warm it' : 'sharpen it')).join(', ');
+    expect(synthesizeAgentLocalPlannerGoalV1(goal)).toEqual({ kind: 'too-many-clauses', clauseCount: 8 });
+    expect(AGENT_LOCAL_PLANNER_SYNTHESIS_MAX_CLAUSES_V1).toBe(7);
+  });
+
+  it('is not applicable to single-clause or malformed goals', () => {
+    expect(synthesizeAgentLocalPlannerGoalV1('warm sharpen photo')).toEqual({ kind: 'not-applicable' });
+    expect(synthesizeAgentLocalPlannerGoalV1(42)).toEqual({ kind: 'not-applicable' });
+    expect(synthesizeAgentLocalPlannerGoalV1('a'.repeat(2001))).toEqual({ kind: 'not-applicable' });
+  });
+
+  it('is deterministic: identical goals produce identical syntheses', () => {
+    const goal = 'make it warm and sharpen it';
+    expect(synthesizeAgentLocalPlannerGoalV1(goal)).toEqual(synthesizeAgentLocalPlannerGoalV1(goal));
   });
 });
 

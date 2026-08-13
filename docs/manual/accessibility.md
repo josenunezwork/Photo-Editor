@@ -311,6 +311,7 @@ macOS still works even though it rewrites the produced character:
 
 | Phase | Action | macOS | Other |
 | --- | --- | --- | --- |
+| Before the run | Prepare the exact preview when that is the next step | ⌘↩ | Ctrl+Enter |
 | Before the run | Prepare or refresh the exact local preview | ⌥P | Alt+P |
 | While the run is working | Stop the active run | ⌥S | Alt+S |
 | When a proposal is waiting | Approve the proposal under review | ⌘↩ | Ctrl+Enter |
@@ -338,9 +339,13 @@ Shortcuts also refuse — always to nothing, never to a guess — while an input
 progress, on an auto-repeat from a held key (so a held key cannot re-approve or re-stop), when focus
 is in a text field, and when focus belongs to a modal.
 
-Note the one overlap: `Cmd/Ctrl+Enter` **inside the goal textarea** submits the goal and starts the
-run, while the same chord **outside any field** approves a waiting proposal. The two can never fire
-at once, but the cheat sheet documents only the second.
+Note the deliberate layering: `Cmd/Ctrl+Enter` names the *current primary action*. Outside any
+field it appears twice in the table above — it approves while a proposal is waiting, and otherwise
+prepares the exact preview when that is the next step; the two gates can never be open at once, and
+the cheat sheet lists both rows with their own availability. **Inside the goal textarea** the same
+chord is a separate field-owned binding following the same rule: it prepares before a preview
+exists, submits the run once preview and consent are current, and moves focus to a waiting proposal
+review.
 
 ### The narration channel
 

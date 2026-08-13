@@ -63,7 +63,13 @@ export interface GoalComposerProps {
   readonly value: string;
   /** The workspace's own goal handler, including its consent teardown. */
   readonly onChange: (next: string) => void;
-  /** The workspace's primary action, invoked only when `canSubmit`. */
+  /**
+   * The workspace's *current* primary pipeline action, invoked only when
+   * `canSubmit`. IMP35 (ux lens #2): before a preview exists this is Prepare
+   * Exact Preview — local, free, and consentless — and once a preview or a
+   * pending review is current it is the same Ask/Review action as before, so
+   * the chat-trained Cmd/Ctrl+Enter always means "do the next thing".
+   */
   readonly onSubmit: () => void;
   readonly canSubmit: boolean;
   /** Mirrors the textarea's existing read-only (locked-run) state. */
@@ -324,8 +330,11 @@ export function GoalComposer({
           onKeyDown={(event) => {
             if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey))
               return;
-            // Matches the workspace's primary action exactly: when that action
-            // is unavailable, this shortcut is too.
+            // Performs the workspace's *current* primary action (IMP35, ux
+            // lens #2): Prepare Exact Preview before a preview exists, then
+            // Ask/Review once those are current. When the primary action is
+            // genuinely disabled — no document, renderer down — the chord is
+            // dead and the workspace's stated disabled reason is the answer.
             event.preventDefault();
             if (canSubmit) onSubmit();
           }}
@@ -409,6 +418,20 @@ export function GoalComposer({
 }
 
 /**
+ * Session-only marker: whether this tab has already auto-opened the starters
+ * disclosure for a true first run. It lives in module memory for exactly as
+ * long as the tab does — never localStorage, IndexedDB, a receipt, or a
+ * provider request — so the auto-open can never become a stored preference
+ * (IMP35, ux lens #6).
+ */
+let sessionStartersAutoOpened = false;
+
+/** Test-only reset of the in-tab auto-open marker. It carries no authority. */
+export function resetGoalComposerStartersSessionState(): void {
+  sessionStartersAutoOpened = false;
+}
+
+/**
  * The composer's drafting helpers — starter chips and locally stored recent
  * goals — as a collapsed disclosure the workspace renders **after** the
  * primary action.
@@ -419,25 +442,54 @@ export function GoalComposer({
  * pushes "Prepare Exact Preview" below the fold, so these lists sit after the
  * action and stay one click — or Enter — away.
  *
+ * IMP35 (ux lens #6): on a *true first run* — the local run history lists
+ * zero entries and the goal is blank — the disclosure opens by itself, once
+ * per session, because the person most in need of "what can I ask for?" is
+ * the one who has never asked for anything. The auto-open is session-only
+ * state and is never persisted as a preference; placement after the primary
+ * action is unchanged, so the 390 × 720 canary keeps holding.
+ *
  * Nothing here grants anything: both lists only ever write draft text back
  * through `onChange`.
  */
 export function GoalComposerHelpers({
+  goalIsBlank = false,
   historyStore,
   now = Date.now,
   onChange,
+  onOpenChange,
+  open,
   readOnly,
   showKeylessStarters = false,
+  summaryRef,
 }: {
+  /** Whether the goal field is currently blank; part of the first-run test. */
+  readonly goalIsBlank?: boolean;
   /** Omitted in tests that do not exercise the recent-goal list. */
   readonly historyStore?: GoalComposerHistoryStore;
   /** Injectable clock for relative "when" labels. */
   readonly now?: () => number;
   readonly onChange: (next: string) => void;
+  /** Controlled-disclosure change handler; see `open`. */
+  readonly onOpenChange?: (next: boolean) => void;
+  /**
+   * Controlled open state for the disclosure. The workspace supplies it so a
+   * refusal's "Show What It Can Do" redirect and the first-run auto-open can
+   * expand the same disclosure a person can toggle by hand.
+   */
+  readonly open?: boolean;
   readonly readOnly: boolean;
   readonly showKeylessStarters?: boolean;
+  /** Registers the disclosure summary, e.g. as a focus-handoff target. */
+  readonly summaryRef?: Ref<HTMLElement>;
 }) {
   const [recentGoals, setRecentGoals] = useState<readonly RecentGoal[]>([]);
+  // Read at history-resolution time without re-running the effect per
+  // keystroke: the first-run test is "blank when the empty history arrives".
+  const goalIsBlankRef = useRef(goalIsBlank);
+  goalIsBlankRef.current = goalIsBlank;
+  const onOpenChangeRef = useRef(onOpenChange);
+  onOpenChangeRef.current = onOpenChange;
 
   useEffect(() => {
     if (!historyStore) return undefined;
@@ -446,8 +498,16 @@ export function GoalComposerHelpers({
       .list()
       .then((result) => {
         // History being unavailable is never an error here: the helpers just
-        // show no recent goals.
+        // show no recent goals (and claim nothing about a first run).
         if (cancelled || result.status !== "listed") return;
+        if (
+          result.entries.length === 0 &&
+          goalIsBlankRef.current &&
+          !sessionStartersAutoOpened
+        ) {
+          sessionStartersAutoOpened = true;
+          onOpenChangeRef.current?.(true);
+        }
         const seen = new Set<string>();
         const recent: RecentGoal[] = [];
         for (const entry of result.entries) {
@@ -478,7 +538,10 @@ export function GoalComposerHelpers({
   return (
     <IntakeDisclosure
       className="mt-2"
+      onOpenChange={onOpenChange}
+      open={open}
       summaryLabel="Goal starters and recent goals"
+      summaryRef={summaryRef}
       supporting={
         <>
           {starters.length} starters
