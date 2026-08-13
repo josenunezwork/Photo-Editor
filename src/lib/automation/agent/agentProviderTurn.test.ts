@@ -825,6 +825,65 @@ describe('agent provider turn v1', () => {
     expect(JSON.stringify(bareSeen[0]?.input)).toContain('IMAGE 1 — current');
   });
 
+  it('labels extra previewParts in manifest order and skips a dimension mismatch instead of mislabeling (ADR 0033)', async () => {
+    // Distinct wire-valid PNG payloads so each label's bytes are attributable.
+    const beforeUrl = 'data:image/png;base64,iVBORw0KGgoA';   // 9 decoded bytes
+    const previewUrl = 'data:image/png;base64,iVBORw0KGgo=';  // 8 decoded bytes
+    const withParts = {
+      ...request,
+      observation: {
+        ...request.observation,
+        // The observation's single preview is the post-mutation 'after'.
+        preview: { byteLength: 8, dataUrl: previewUrl, height: 1, sha256: hash, width: 1 },
+        previewManifest: {
+          document: { height: 480, width: 640 },
+          parts: [{ height: 2, role: 'before', width: 2 }, { height: 1, role: 'after', width: 1 }],
+        },
+      },
+      previewParts: [{ byteLength: 9, dataUrl: beforeUrl, height: 2, role: 'before', sha256: 'b'.repeat(64), width: 2 }],
+    };
+    const seen: OpenAiResponsesRequest[] = [];
+    await run(call('gimpshop_get_status'), { request: withParts, responder: async (providerRequest) => { seen.push(structuredClone(providerRequest)); return call('gimpshop_get_status'); } });
+    const input = seen[0]?.input as Array<{ content: Array<{ text?: string; type: string; detail?: string; image_url?: string }> }>;
+    const parts = input[0]?.content ?? [];
+    const images = parts
+      .map((part, index) => ({ index, part }))
+      .filter(({ part }) => part.type === 'input_image');
+    // Two labeled images in manifest order: the extra part is IMAGE 1 —
+    // before, the observation preview fills IMAGE 2 — after (never a collage).
+    expect(images).toHaveLength(2);
+    expect(parts[(images[0]?.index ?? 0) - 1]).toEqual({ text: 'IMAGE 1 — before', type: 'input_text' });
+    expect(images[0]?.part.image_url).toBe(beforeUrl);
+    expect(parts[(images[1]?.index ?? 0) - 1]).toEqual({ text: 'IMAGE 2 — after', type: 'input_text' });
+    expect(images[1]?.part.image_url).toBe(previewUrl);
+    expect(images.every(({ part }) => part.detail === 'high')).toBe(true);
+    // A manifest part whose stated dimensions disagree with the only image
+    // available for it is skipped outright, and the surviving part keeps its
+    // own index-based label — nothing is ever mislabeled.
+    const mismatched = {
+      ...request,
+      observation: {
+        ...request.observation,
+        preview: { byteLength: 8, dataUrl: previewUrl, height: 1, sha256: hash, width: 1 },
+        previewManifest: {
+          document: { height: 480, width: 640 },
+          parts: [{ height: 4, role: 'after', width: 4 }, { height: 1, role: 'current', width: 1 }],
+        },
+      },
+    };
+    const mismatchSeen: OpenAiResponsesRequest[] = [];
+    await run(call('gimpshop_get_status'), { request: mismatched, responder: async (providerRequest) => { mismatchSeen.push(structuredClone(providerRequest)); return call('gimpshop_get_status'); } });
+    const mismatchParts = (mismatchSeen[0]?.input as Array<{ content: Array<{ text?: string; type: string; image_url?: string }> }>)[0]?.content ?? [];
+    const mismatchImages = mismatchParts.filter((part) => part.type === 'input_image');
+    expect(mismatchImages).toHaveLength(1);
+    expect(mismatchImages[0]?.image_url).toBe(previewUrl);
+    const labels = JSON.stringify(mismatchParts);
+    // The 1x1 preview cannot pose as the 4x4 'after': that part is skipped
+    // and the preview rides only under its dimension-matching 'current' label.
+    expect(labels).toContain('IMAGE 2 — current');
+    expect(labels).not.toContain('IMAGE 1 — after');
+  });
+
   it('collapses the folded declarations onto their unchanged parsers (ADR 0032)', async () => {
     // transform_layer flip → the raster transform parser and policy branch.
     await expect(run(call('gimpshop_transform_layer', { layer: 'layer-2', operation: 'flip-horizontal' }))).resolves.toMatchObject({
@@ -1139,5 +1198,35 @@ describe('agent provider turn v1 — ADR 0013 plan declaration', () => {
     })).toBeNull();
     expect(agentProviderPlanProposalFromArgumentsV1({ steps: 'two steps' })).toBeNull();
     expect(agentProviderPlanProposalFromArgumentsV1(null)).toBeNull();
+  });
+
+  // ADR 0034: `presetId` is a closed-table reference, never a value channel.
+  it('round-trips a valid presetId through the plan collapse and protocol parse', () => {
+    expect(agentProviderPlanProposalFromArgumentsV1({
+      steps: [
+        { targetKind: 'none', tool: 'gimpshop_inspect_image' },
+        { operation: 'color-temperature', presetId: 'warm-subtle', targetKind: 'document', tool: 'gimpshop_add_adjustment' },
+      ],
+    })).toEqual({
+      kind: 'plan-proposal',
+      steps: [
+        { targetKind: 'none', tool: 'gimpshop.inspect_image' },
+        { operation: 'color-temperature', presetId: 'warm-subtle', targetKind: 'document', tool: 'gimpshop.add_adjustment' },
+      ],
+    });
+  });
+
+  it('refuses a plan step whose presetId fails the closed id grammar', () => {
+    const planStepsWith = (presetId: unknown) => ({
+      steps: [
+        { targetKind: 'none', tool: 'gimpshop_inspect_image' },
+        { operation: 'color-temperature', presetId, targetKind: 'document', tool: 'gimpshop_add_adjustment' },
+      ],
+    });
+    // The protocol parse is the refusing layer: pattern violations never
+    // survive into a proposal, whatever the id might have resolved to.
+    for (const malformed of ['Warm-Subtle', 'x', '-warm', 'a'.repeat(60), 'warm subtle', 'warm​subtle']) {
+      expect(agentProviderPlanProposalFromArgumentsV1(planStepsWith(malformed))).toBeNull();
+    }
   });
 });

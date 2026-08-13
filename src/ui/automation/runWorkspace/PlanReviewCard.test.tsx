@@ -23,7 +23,10 @@ import {
   AGENT_RUN_PLAN_TEARDOWN_CODES_V1,
 } from "@/lib/automation/agent/agentRunPlan";
 
+import { AGENT_PLAN_PRESETS_V1 } from "@/lib/automation/agent/agentPlanPresets";
+
 import { statusMessage } from "./copy";
+import { admitAgentPresetPlanStepV1 } from "./presetPlanAdmission";
 import { PlanModeToggle, PlanReviewCard } from "./PlanReviewCard";
 
 afterEach(cleanup);
@@ -150,6 +153,79 @@ describe("PlanReviewCard", () => {
     expect(JSON.stringify(view)).not.toContain("expectation");
     expect(text).not.toContain("Agent says");
     expect(text).not.toContain("layer-2");
+  });
+
+  // ADR 0034: a preset-born step shows the shipped values the operator is
+  // approving; a preset-free plan renders byte-identically to before.
+  it("renders a preset step's label and every concrete value row", () => {
+    const preset = AGENT_PLAN_PRESETS_V1["warm-subtle"];
+    const admission = admitAgentPresetPlanStepV1(
+      {
+        tool: preset.tool,
+        targetKind: preset.targetKind,
+        operation: preset.operation,
+        presetId: preset.id,
+      },
+      "Warm this up a bit.",
+    );
+    if (!admission.ok) throw new Error("fixture preset refused: " + admission.code);
+    const resolution = admission.resolution;
+    const planAdmission = admitAgentRunPlanV1({
+      steps: [
+        { targetKind: "none", tool: "gimpshop.inspect_image" },
+        resolution.planStep,
+      ],
+      armed: true,
+      alreadyProposed: false,
+      policy: readyPolicy,
+      budget: {
+        maxTurns: MAX_AGENT_TURNS,
+        maxMutations: MAX_AGENT_MUTATIONS,
+        maxVisualObservations: MAX_AGENT_VISUAL_OBSERVATIONS,
+        planTurn: 1,
+        mutationsConsumed: 0,
+        visualsConsumed: 0,
+      },
+      documentId: "doc-1",
+      runId: "run-1",
+      now: () => 1_000,
+    });
+    if (!planAdmission.ok) throw new Error("fixture plan refused: " + planAdmission.code);
+    const view = agentRunPlanViewModelV1(planAdmission.state, null, [
+      null,
+      resolution.display,
+    ]);
+    render(
+      <PlanReviewCard onApprove={() => undefined} onDecline={() => undefined} view={view} />,
+    );
+    const card = screen.getByTestId("agent-run-plan-review");
+    const presetBlocks = card.querySelectorAll(
+      "[data-testid='agent-run-plan-step-preset']",
+    );
+    // Exactly one block: the read step named no preset.
+    expect(presetBlocks).toHaveLength(1);
+    const rows = card.querySelectorAll("li[data-agent-plan-step-tool]");
+    expect(rows[0]?.querySelector("[data-testid='agent-run-plan-step-preset']")).toBeNull();
+    const block = presetBlocks[0] as HTMLElement;
+    // The table's own label and every concrete shipped value, on screen.
+    expect(block.textContent).toContain("Warm slightly");
+    expect(block.textContent).toContain("shipped preset values");
+    expect(block.textContent).toContain("temperature");
+    expect(block.textContent).toContain("0.18");
+    expect(block.textContent).toContain("tint");
+    expect(block.textContent).toContain("0.04");
+  });
+
+  it("renders a preset-free plan without any preset block (unchanged card)", () => {
+    render(
+      <PlanReviewCard onApprove={() => undefined} onDecline={() => undefined} view={planView()} />,
+    );
+    expect(screen.queryByTestId("agent-run-plan-step-preset")).toBeNull();
+    // The view-model itself says "no preset" for every step, so the card has
+    // nothing preset-shaped to render even by accident.
+    for (const step of planView().steps) {
+      expect(step.preset).toBeNull();
+    }
   });
 
   it("keeps the card a labelled region with a focusable heading", () => {

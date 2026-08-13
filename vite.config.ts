@@ -246,6 +246,19 @@ export default defineConfig(({ command }) => {
             // Same reasoning: selection-coverage grid sampling is reached only
             // through dynamic imports on agent-run traffic.
             || id.includes('/src/ui/canvas/agentSelectionCoverageCompute')
+            // Same reasoning again (IMP43-47 integration): the inspection
+            // sampling bounds and selection-mask loops are awaited only inside
+            // CanvasView's agent inspection/checkpoint-diff callbacks, which
+            // run solely on agent traffic. Routing the module here (instead of
+            // letting it mint a precached micro-chunk) is what keeps the
+            // B1+B2 union under the install-precache budget.
+            || id.includes('/src/ui/canvas/agentImageInspectionSample')
+            // And the checkpoint-diff store + heatmap encoder (this prefix
+            // matches agentCheckpointDiff.ts AND agentCheckpointDiffImage.ts):
+            // both are reached only through the same memoized dynamic import
+            // as the sampler above, on checkpoint-diff traffic that exists
+            // solely while an Agent Run drives the canvas.
+            || id.includes('/src/lib/automation/agent/agentCheckpointDiff')
           ) return 'agent-run';
           // The shared keymap is the entry point for stable editor state and
           // shortcut infrastructure. Keep that eager core in its own cache chunk

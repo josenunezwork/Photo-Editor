@@ -5,8 +5,21 @@ import {
   admitAgentPresetPlanStepV1,
   admitAgentPresetPlanStepsV1,
   agentPresetPlanActMatchesV1,
+  pinAgentPresetPlanEvaluationV1,
   type AgentPresetPlanRefusalCodeV1,
 } from './presetPlanAdmission';
+import {
+  admitAgentRunPlanV1,
+  approveAgentRunPlanV1,
+  evaluateAgentRunPlanProposalV1,
+} from '@/lib/automation/agent/agentRunPlan';
+import { createDefaultAgentOperationPolicyV1 } from '@/lib/automation/agent/agentOperationPolicy';
+import {
+  MAX_AGENT_MUTATIONS,
+  MAX_AGENT_TURNS,
+  MAX_AGENT_VISUAL_OBSERVATIONS,
+  type AgentProposalV1,
+} from '@/lib/automation/agent/agentRunProtocol';
 import {
   AGENT_PLAN_PRESET_IDS_V1,
   AGENT_PLAN_PRESETS_V1,
@@ -217,5 +230,131 @@ describe('presetPlanAdmission', () => {
     expect(agentPresetPlanActMatchesV1(
       resolution, 'gimpshop.set_layer_properties', { layer: 'layer-3', visible: false }, null,
     )).toBe(false);
+  });
+
+  // ADR 0034 §Decision 4, the recommended tighten: where the ADR 0013 matcher
+  // advanced its cursor on a preset-born step, the act must ALSO byte-match
+  // the values the operator saw on the card, or the plan departs exactly as
+  // any other drift — `plan-drift` teardown, review-now, no new codes.
+  describe('pinAgentPresetPlanEvaluationV1 (drift act pinning)', () => {
+    const scope = Object.freeze({
+      documentId: 'doc-1', runId: 'run-1', nowMs: 2_000, activeLayerHandle: 'layer-2',
+    });
+
+    function approvedPresetPlan() {
+      const admission = admitAgentPresetPlanStepV1(wireStep(AGENT_PLAN_PRESETS_V1['warm-subtle']), GOAL);
+      if (!admission.ok) throw new Error('fixture preset refused: ' + admission.code);
+      const resolution = admission.resolution;
+      const planAdmission = admitAgentRunPlanV1({
+        steps: [{ targetKind: 'none', tool: 'gimpshop.inspect_image' }, resolution.planStep],
+        armed: true,
+        alreadyProposed: false,
+        policy: {
+          status: 'ready' as const,
+          origin: 'catalog-default' as const,
+          policy: createDefaultAgentOperationPolicyV1(),
+        },
+        budget: {
+          maxTurns: MAX_AGENT_TURNS,
+          maxMutations: MAX_AGENT_MUTATIONS,
+          maxVisualObservations: MAX_AGENT_VISUAL_OBSERVATIONS,
+          planTurn: 1,
+          mutationsConsumed: 0,
+          visualsConsumed: 0,
+        },
+        documentId: 'doc-1',
+        runId: 'run-1',
+        now: () => 1_000,
+      });
+      if (!planAdmission.ok) throw new Error('fixture plan refused: ' + planAdmission.code);
+      const approved = approveAgentRunPlanV1(planAdmission.state, () => 1_000);
+      // Index-aligned exactly as the workspace holds them: null for the read.
+      const resolutions = Object.freeze([null, resolution]);
+      // Advance past the read step; a null resolution keeps pinning inert.
+      const inspect: AgentProposalV1 = {
+        kind: 'tool-call',
+        tool: 'gimpshop.inspect_image',
+        args: { metrics: ['channel-means'], scope: 'document' },
+      };
+      const readEvaluation = evaluateAgentRunPlanProposalV1(approved, inspect, scope);
+      expect(readEvaluation.outcome).toBe('plan-step-matched');
+      expect(Object.is(
+        pinAgentPresetPlanEvaluationV1(readEvaluation, approved, resolutions, inspect.tool, inspect.args, scope.activeLayerHandle),
+        readEvaluation,
+      )).toBe(true);
+      if (!readEvaluation.state) throw new Error('fixture read step lost the plan state');
+      return { advanced: readEvaluation.state, resolutions };
+    }
+
+    function presetAct(params: Record<string, number>): AgentProposalV1 {
+      return {
+        kind: 'tool-call',
+        tool: 'gimpshop.add_adjustment',
+        args: { action: 'add', target: 'document', op: 'color-temperature', params },
+      };
+    }
+
+    it('a byte-matching act keeps the matched evaluation Object.is-unchanged', () => {
+      const { advanced, resolutions } = approvedPresetPlan();
+      const proposal = presetAct({ temperature: 0.18, tint: 0.04 });
+      const evaluation = evaluateAgentRunPlanProposalV1(advanced, proposal, scope);
+      expect(evaluation.outcome).toBe('plan-completed');
+      const pinned = pinAgentPresetPlanEvaluationV1(
+        evaluation, advanced, resolutions,
+        proposal.kind === 'tool-call' ? proposal.tool : null,
+        proposal.kind === 'tool-call' ? proposal.args : null,
+        scope.activeLayerHandle,
+      );
+      expect(Object.is(pinned, evaluation)).toBe(true);
+      expect(pinned.teardownCode).toBeNull();
+    });
+
+    it('an act deviating from the displayed values departs exactly like plan drift', () => {
+      const { advanced, resolutions } = approvedPresetPlan();
+      // Same tool · operation · target — the ADR 0013 matcher alone advances —
+      // but a value the operator never saw on the card.
+      const proposal = presetAct({ temperature: 0.4, tint: 0.04 });
+      const evaluation = evaluateAgentRunPlanProposalV1(advanced, proposal, scope);
+      expect(evaluation.outcome).toBe('plan-completed');
+      const pinned = pinAgentPresetPlanEvaluationV1(
+        evaluation, advanced, resolutions,
+        proposal.kind === 'tool-call' ? proposal.tool : null,
+        proposal.kind === 'tool-call' ? proposal.args : null,
+        scope.activeLayerHandle,
+      );
+      // The existing departure evaluation, no new vocabulary anywhere.
+      expect(pinned.outcome).toBe('plan-torn-down');
+      expect(pinned.timing).toBe('review-now');
+      expect(pinned.teardownCode).toBe('plan-drift');
+      expect(pinned.state?.status).toBe('torn-down');
+      expect(pinned.state?.teardownCode).toBe('plan-drift');
+    });
+
+    it('stays inert for a non-advancing evaluation and an empty resolution set', () => {
+      const { advanced } = approvedPresetPlan();
+      const proposal = presetAct({ temperature: 0.4, tint: 0.04 });
+      const evaluation = evaluateAgentRunPlanProposalV1(advanced, proposal, scope);
+      // No resolutions recorded (a preset-free plan): nothing to pin.
+      expect(Object.is(
+        pinAgentPresetPlanEvaluationV1(evaluation, advanced, [], 'gimpshop.add_adjustment', {}, scope.activeLayerHandle),
+        evaluation,
+      )).toBe(true);
+      // A torn-down evaluation is returned unchanged, whatever the act.
+      const drifted = evaluateAgentRunPlanProposalV1(
+        advanced,
+        { kind: 'tool-call', tool: 'gimpshop.manage_effect', args: { action: 'add', target: 'document', op: 'vignette', params: {} } },
+        scope,
+      );
+      expect(drifted.outcome).toBe('plan-torn-down');
+      expect(Object.is(
+        pinAgentPresetPlanEvaluationV1(drifted, advanced, [], 'gimpshop.manage_effect', {}, scope.activeLayerHandle),
+        drifted,
+      )).toBe(true);
+      // No live plan at all: identity, never a throw.
+      expect(Object.is(
+        pinAgentPresetPlanEvaluationV1(evaluation, null, [], 'gimpshop.add_adjustment', {}, scope.activeLayerHandle),
+        evaluation,
+      )).toBe(true);
+    });
   });
 });

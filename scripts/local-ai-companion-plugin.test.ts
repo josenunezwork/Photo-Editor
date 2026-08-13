@@ -3303,27 +3303,31 @@ describe("local Project Intent route", () => {
     expect("expectation" in envelope).toBe(false);
   });
 
-  it("fails closed on oversized or dirty Gemini intent without echoing it to the browser", async () => {
+  it("strips oversized or dirty Gemini intent and accepts the call without echoing it to the browser", async () => {
+    // ADR 0032 (defect D2): narration is display-only and never call-fatal.
+    // The malformed field is stripped, the executable call survives, and the
+    // dirty text still never reaches the browser in any byte.
     const oversized = "a".repeat(281);
-    const state = agentTurnState();
-    await agentTurnRoute({
-      providerResponses: [
-        agentProviderCall("gimpshop_finish_agent_run", {
-          intent: oversized,
-          outcomeCode: "completed",
-        }),
-        agentProviderCall("gimpshop_finish_agent_run", {
-          intent: "\u200b\u200b",
-          outcomeCode: "completed",
-        }),
-      ],
-    })(agentRouteRequest(agentTurnBody), state.response());
-    expect(state.head).toHaveBeenCalledWith(422, expect.any(Object));
-    expect(JSON.parse(state.end.mock.calls[0]?.[0] as string)).toEqual({
-      code: "invalid-plan",
-      ready: true,
-    });
-    expect(state.end.mock.calls[0]?.[0]).not.toContain(oversized);
+    for (const dirtyIntent of [oversized, "\u200b\u200b"]) {
+      const state = agentTurnState();
+      await agentTurnRoute({
+        providerResponses: [
+          agentProviderCall("gimpshop_finish_agent_run", {
+            intent: dirtyIntent,
+            outcomeCode: "completed",
+          }),
+        ],
+      })(agentRouteRequest(agentTurnBody), state.response());
+      expect(state.head).toHaveBeenCalledWith(200, expect.any(Object));
+      const envelope = envelopeFrom(state) as Record<string, unknown>;
+      expect(envelope.proposal).toEqual({
+        kind: "finish",
+        outcomeCode: "completed",
+      });
+      expect(envelope.intent).toBeUndefined();
+      expect(state.end.mock.calls[0]?.[0]).not.toContain(oversized);
+      expect(state.end.mock.calls[0]?.[0]).not.toContain("\u200b");
+    }
   });
 
   it("continues a run with consented operator feedback as the same single collapsed Gemini turn", async () => {
@@ -3462,7 +3466,11 @@ describe("local Project Intent route", () => {
     expect(state.end).toHaveBeenCalledWith();
   });
 
-  it("streams a validation failure as one closed terminal event without echoing provider narration", async () => {
+  it("streams a dirty-narration call as a stripped proposal without echoing provider narration", async () => {
+    // ADR 0032 (defect D2): the zero-width narration used to be call-fatal;
+    // now the display-only field is stripped and the executable call streams
+    // as an ordinary proposal. The security property is unchanged \u2014 no event
+    // ever carries a byte of the dirty text.
     const state = agentTurnState();
     await agentTurnRoute({
       providerResponses: [
@@ -3491,14 +3499,22 @@ describe("local Project Intent route", () => {
       (call) => JSON.parse(String(call[0])) as Record<string, unknown>,
     );
     events.forEach((event, index) => expect(event.seq).toBe(index + 1));
+    // No intent survives the strip, so nothing is deltable.
+    expect(events.filter((event) => event.kind === "intent-delta")).toHaveLength(0);
+    const proposalEvents = events.filter((event) => event.kind === "proposal");
+    expect(proposalEvents).toHaveLength(1);
+    expect(proposalEvents[0]?.envelope).toMatchObject({
+      proposal: { kind: "finish", outcomeCode: "completed" },
+    });
+    expect(
+      (proposalEvents[0]?.envelope as Record<string, unknown>).intent,
+    ).toBeUndefined();
     expect(events[events.length - 1]).toEqual({
-      code: "invalid-plan",
       kind: "terminal",
-      outcome: "failure",
+      outcome: "proposal",
       seq: events.length,
     });
     expect(events.filter((event) => event.kind === "terminal")).toHaveLength(1);
-    expect(events.some((event) => event.kind === "proposal")).toBe(false);
     for (const call of state.write.mock.calls) {
       expect(String(call[0])).not.toContain("\u200b");
     }
