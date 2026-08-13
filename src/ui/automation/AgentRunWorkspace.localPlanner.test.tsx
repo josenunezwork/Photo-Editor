@@ -364,6 +364,20 @@ describe("Agent Run local planner wiring", () => {
     expect(entry.telemetry.provider.recentLatenciesMs).toEqual([]);
     // No provider dispatch of any kind happened.
     expect(companion.requestTurn).not.toHaveBeenCalled();
+    // ADR 0031/0033 keyless pin: the model-facing feedback fields and the
+    // multi-part verify machinery are additive PROVIDER-turn concerns. A
+    // keyless run builds no outbound request, so none of the new field names
+    // may ever appear in its stored record.
+    const serializedEntry = JSON.stringify(entry);
+    for (const field of [
+      "outcomeFeedback",
+      "policyFeedback",
+      "baselineReadResults",
+      "previewParts",
+      "previewManifest",
+    ]) {
+      expect(serializedEntry).not.toContain(field);
+    }
   });
 
   it("finishes safely with coded local copy when the planner refuses a goal", async () => {

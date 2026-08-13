@@ -1,9 +1,18 @@
 import { describe, expect, it } from 'vitest';
 
+import { MAX_AGENT_PREVIEW_EDGE_V1 } from '@/lib/automation/agent/agentRunProtocol';
 import {
+  AGENT_PREVIEW_INITIAL_EDGE,
   AGENT_PREVIEW_MAX_BYTES,
   captureAdaptiveAgentPreview,
 } from './agentPreviewCapture';
+
+describe('ADR 0033 capture fidelity', () => {
+  it('captures at the raised 1024 protocol ceiling, never beyond it', () => {
+    expect(AGENT_PREVIEW_INITIAL_EDGE).toBe(1024);
+    expect(AGENT_PREVIEW_INITIAL_EDGE).toBeLessThanOrEqual(MAX_AGENT_PREVIEW_EDGE_V1);
+  });
+});
 
 function capture(size: number): { readonly blob: Blob } {
   return { blob: new Blob([new Uint8Array(size)]) };

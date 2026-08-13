@@ -1,5 +1,6 @@
 export const AGENT_PREVIEW_MAX_BYTES = 1024 * 1024;
-export const AGENT_PREVIEW_INITIAL_EDGE = 768;
+/** ADR 0033 fidelity raise: 768 → 1024, matching `MAX_AGENT_PREVIEW_EDGE_V1`. */
+export const AGENT_PREVIEW_INITIAL_EDGE = 1024;
 /** Below this edge, Agent Run previews no longer retain enough useful scene context. */
 export const AGENT_PREVIEW_MIN_EDGE = 128;
 

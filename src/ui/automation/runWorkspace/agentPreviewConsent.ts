@@ -22,6 +22,39 @@ export interface AgentPlanPreviewConsentScopeV1 {
   readonly completionVerificationPending?: boolean;
 }
 
+/**
+ * ADR 0033 — the consent copy must name what rides. Given which extra parts a
+ * pending review would attach beside the current image, this returns the one
+ * enumerating sentence rendered under every provider consent surface. The
+ * consent semantics (per generation, or an ADR 0023 plan-scoped standing
+ * grant) are unchanged: all named parts are one consented observation.
+ */
+export interface AgentPreviewConsentPartsV1 {
+  readonly before: boolean;
+  readonly diff: boolean;
+  readonly crop: Readonly<{ x: number; y: number; width: number; height: number }> | null;
+}
+
+export function agentPreviewConsentPartsSentenceV1(
+  parts: AgentPreviewConsentPartsV1,
+): string {
+  const names: string[] = ["the current image"];
+  if (parts.before) names.push("the pre-edit image");
+  if (parts.diff) names.push("a change heatmap");
+  if (parts.crop) {
+    names.push(
+      `a close-up crop of the ${String(parts.crop.width)} × ${String(parts.crop.height)} px rectangle at (${String(parts.crop.x)}, ${String(parts.crop.y)})`,
+    );
+  }
+  const listed =
+    names.length === 1
+      ? names[0]!
+      : names.length === 2
+        ? `${names[0]!} and ${names[1]!}`
+        : `${names.slice(0, -1).join(", ")}, and ${names[names.length - 1]!}`;
+  return `This review sends ${listed} to the provider.`;
+}
+
 function validIdentifier(value: unknown): value is string {
   return typeof value === "string" && value.length > 0;
 }

@@ -120,6 +120,13 @@ export interface CompositeSnapshotRequest {
   maxEdge?: number;
   maxBytes?: number;
   minEdge?: number;
+  /**
+   * ADR 0033 close-up crop: a document-space rectangle captured 1:1 (or capped
+   * by `maxEdge`) via the bounded rect-sample readback. Canvas re-validates it
+   * against the live document bounds and fails closed on any mismatch. Only
+   * valid with `scope: 'document'` and a `maxBytes` bounded encode.
+   */
+  rect?: Readonly<{ x: number; y: number; width: number; height: number }>;
   scope?: ExportScope;
 }
 

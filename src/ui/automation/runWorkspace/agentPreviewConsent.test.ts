@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { AGENT_RUN_PLAN_MAX_AGE_MS, type AgentRunPlanStateV1 } from "@/lib/automation/agent/agentRunPlan";
 import {
   agentPlanPreviewConsentIsLiveV1,
+  agentPreviewConsentPartsSentenceV1,
   grantAgentPlanPreviewConsentV1,
 } from "./agentPreviewConsent";
 
@@ -40,5 +41,32 @@ describe("plan-scoped preview consent", () => {
     expect(agentPlanPreviewConsentIsLiveV1(grant, plan(), { ...scope, runId: "continuation-run" })).toBe(false);
     expect(agentPlanPreviewConsentIsLiveV1(grant, plan(), { ...scope, nowMs: 20 + AGENT_RUN_PLAN_MAX_AGE_MS })).toBe(false);
     expect(agentPlanPreviewConsentIsLiveV1(null, plan(), scope)).toBe(false);
+  });
+});
+
+describe("agentPreviewConsentPartsSentenceV1 (ADR 0033)", () => {
+  it("names exactly what rides, in enumeration order", () => {
+    expect(
+      agentPreviewConsentPartsSentenceV1({ before: false, diff: false, crop: null }),
+    ).toBe("This review sends the current image to the provider.");
+    expect(
+      agentPreviewConsentPartsSentenceV1({ before: true, diff: false, crop: null }),
+    ).toBe(
+      "This review sends the current image and the pre-edit image to the provider.",
+    );
+    expect(
+      agentPreviewConsentPartsSentenceV1({ before: true, diff: true, crop: null }),
+    ).toBe(
+      "This review sends the current image, the pre-edit image, and a change heatmap to the provider.",
+    );
+    expect(
+      agentPreviewConsentPartsSentenceV1({
+        before: true,
+        diff: true,
+        crop: { x: 10, y: 20, width: 300, height: 200 },
+      }),
+    ).toBe(
+      "This review sends the current image, the pre-edit image, a change heatmap, and a close-up crop of the 300 × 200 px rectangle at (10, 20) to the provider.",
+    );
   });
 });
