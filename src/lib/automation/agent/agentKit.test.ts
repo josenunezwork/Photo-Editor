@@ -409,11 +409,13 @@ describe('automation agent kit', () => {
     expect(agentRunManifest.providerFunctionNames).toEqual(agentRunManifest.providerFunctionCatalogNames);
     expect(agentRunManifest.providerFunctionCatalogNames).toHaveLength(agentProviderTurnToolDefinitionsV1().length);
     expect(agentRunManifest.providerFunctionSelection).toEqual({
-      strategy: 'deterministic-goal-relevant',
+      strategy: 'fixed-goal-independent',
       maxDeclarationsPerRequest: MAX_AGENT_PROVIDER_TOOL_DECLARATIONS_V1,
       rasterLayerFlipFunctionNames: agentProviderTurnToolDefinitionsForGoalV1('Flip the active layer horizontally').map((definition) => definition.name),
     });
-    expect(agentRunManifest.providerFunctionSelection.rasterLayerFlipFunctionNames).toHaveLength(6);
+    // ADR 0032: the per-goal selection IS the catalog now; the retained flip
+    // sample equaling it is the artifact-level proof the keyword routing died.
+    expect(agentRunManifest.providerFunctionSelection.rasterLayerFlipFunctionNames).toEqual(agentRunManifest.providerFunctionCatalogNames);
     expect(agentRunManifest.providerFunctionSelection.rasterLayerFlipFunctionNames.length).toBeLessThanOrEqual(agentRunManifest.providerFunctionSelection.maxDeclarationsPerRequest);
     expect(agentRunManifest.protocolToolNames).toHaveLength(18);
     expect(agentRunManifest.protocolToolNames).toContain('gimpshop.inspect_rect');

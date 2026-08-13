@@ -191,12 +191,14 @@ export function agentRunCapabilityManifestV1() {
     /** Every API-safe function declaration available to the companion selector. */
     providerFunctionCatalogNames,
     /**
-     * Per-request declarations are a deterministic, goal-relevant subset of
-     * providerFunctionCatalogNames. The representative flip set makes that
-     * reduced request contract inspectable without exposing user goal text.
+     * ADR 0032: every request declares the same fixed, goal-independent set —
+     * exactly providerFunctionCatalogNames (plus the turn-one plan
+     * declaration). The representative flip set is retained for artifact
+     * shape compatibility and now equals the catalog, which is the proof the
+     * keyword routing is gone.
      */
     providerFunctionSelection: Object.freeze({
-      strategy: 'deterministic-goal-relevant',
+      strategy: 'fixed-goal-independent',
       maxDeclarationsPerRequest: MAX_AGENT_PROVIDER_TOOL_DECLARATIONS_V1,
       rasterLayerFlipFunctionNames,
     }),
