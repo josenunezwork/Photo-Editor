@@ -7119,7 +7119,7 @@ through the *layer* transform, so an unlinked mask would repaint the wrong rect 
 
 ---
 
-## IMP32 — Parameterised, previewable photo actions (specified 2026-08-12) ⬜
+## IMP32 — Parameterised photo actions (specified 2026-08-12, shipped 2026-08-12) ✅
 
 Spec: `.codex/imp32-photo-action-parameters.md`. Answers J1 #3. **L**, first in sequence.
 
@@ -7136,7 +7136,16 @@ preview pixels enter `resourceCheckpointRef` and become the document after conte
 no-regression is proved by asserting defaults are byte-identical to the current literals rather than
 by 22 stored fixtures. Budget ≤ 4.0 kB precached.
 
-## IMP33 — Editable Pen anchors (specified 2026-08-12) ⬜
+**Closeout (2026-08-12, landed in the `j1-response-pass` merge `f4523a9`).** 21 filters gained the
+descriptor-driven dialog (`wholeLayerFilterParams.ts` table + one `PhotoActionDialog`, no
+per-filter components); History rows record non-default parameters via `photoActionHistoryLabel`,
+and the dialog previews the exact string the History entry will carry. **Live canvas preview was
+DEFERRED** (recorded in the spec): the autosave-suppression prerequisite is real but the preview's
+value is mostly carried by the deterministic parameter labels, and the precached budget was better
+spent on IMP33. Action signature is `(options?, params?)` — options first is the agent-gateway
+structural-compatibility boundary and must not be reordered.
+
+## IMP33 — Editable Pen anchors (specified 2026-08-12, shipped 2026-08-13) ✅
 
 Spec: `.codex/imp33-editable-pen-anchors.md`. Answers J1 #1, their highest-ranked fix. **L**, serial
 after IMP32 (both touch `CanvasView.tsx` and `MenuBar.tsx`; together they consume the precached
@@ -7159,6 +7168,19 @@ so a live preview path is required and the interaction must carry derived conten
 called; and drags must map the current pointer with a fixed grab offset, never accumulate a delta,
 because `documentToLayerPoint` returns a `-1e9` sentinel that `validateVectorContent` accepts as
 finite. Budget ≤ 6.0 kB precached, measured after IMP32.
+
+**Closeout (2026-08-13, two parts).** Part 1 (in `f4523a9`): pure edit module
+`src/lib/vectorPathEdit.ts` (+24 tests; `MAX_REASONABLE_COORDINATE` sentinel guard; nearest-wins
+hit test with handle tie-break — a handle never beats an anchor on a direct click) and the real
+**Direct Selection tool on A** (not a penMode). Part 2 (worktree lane `imp33p2`, commit `6ac2576`):
+the drag/commit interaction layer — anchor and handle drags as one History entry each through the
+single `updateVectorContent` door, Alt breaks a tangent, arrow-key nudges coalesce into one entry,
+Escape abandons with no entry, Inspector gains the anchor row with Convert/Delete, and the
+endpoint-convert zero-tangent bug (before/after resolving to the same neighbour) was fixed by using
+the anchor itself as the missing end. In-browser verified from the lane's own worktree build.
+**+2.47 kB of the ≤6.0 kB precached allowance.** Both "not editable in this version" doc claims are
+gone; the shortcuts table gained the `Direct Selection | A` row. J1's #1 request is closed.
+Insert-anchor stays deferred as specced (needs `closestPointOnCubic`).
 
 ---
 
@@ -7332,3 +7354,50 @@ ADRs 0028/0029 indexed) clean · deno `hosted:functions:verify` 76/76. Two agent
 the shared checkout were recovered with diff-verified supersets; fleet briefs now must ban stash.
 **Follow-ups:** receipt remainder carriage; recipe-grammar step types; workspace proxy-transport
 wiring; runSource-aware preflight in the palette; contextual-action-bar affordance; e2e browser run.
+
+---
+
+## IMP42 — the follow-through wave (2026-08-13) ✅
+
+Three parallel branch lanes off `f4523a9`, each in its **own git worktree**, closing the three
+"recorded as owed" follow-ups from IMP37–41 plus IMP33 part 2. Merge train on landing:
+**recipe-mint-steps → imp33p2 → wsp-proxy-receipt** (receipt last; its reader changes are the most
+cross-cutting). Zero merge conflicts.
+
+- **Mint-only recipe steps (new ADR 0030, `25cabb9`).** The IMP40 grammar gap is closed: settled
+  runs whose journals contain effect / adjustment / layer-property edits now mint. New `minted-*`
+  step-type namespace in `recipe/mintedSteps.ts`, valid **only** under the `agent-run-recipe-mint-v1`
+  tag from trusted stores; every provider/import ingestion path rejects them unconditionally
+  (`minted-step-not-ingestible`) — the refusal is never tag-dependent, so the provider-plan wire
+  gained nothing. Two exhaustive-switch label files were the lane's only cross-lane edits
+  (authorized narrow exception, "ADR 0030 deliberate change" comments in place).
+- **IMP33 part 2 (`6ac2576`).** Closed out in the IMP33 entry above.
+- **Hosted transport wiring + receipt remainder (`705e9fd`).** (a) ADR 0029's follow-up: a new
+  `hostedProviderTransport.ts` seam resolves a transport binding from `HostedAccessContext`
+  (token re-read per turn, never stored; gate-off ⇒ `null`); the workspace probes it only when the
+  dev companion is absent, offers "Gemini (hosted service)" with the **verbose provider-grade**
+  consent copy, dispatches the same strict-parsed `AgentTurnRequestV1`, and tears the offer down to
+  byte-identical keyless behaviour on `companion-unavailable`. Provider receipts now stamp the real
+  model id. (b) ADR 0024 amendment follow-up: `AgentRunReceiptV1` optionally carries
+  `unservedClauses` under a closed grammar (exact `{text, reason}` records, closed reason pattern,
+  goal-cap length bound; present-but-invalid refuses the whole receipt). **All five receipt readers
+  admit the optional field** (parser, Replay, Compare, Insights `optional: [...]`, history-store
+  plainness check — the complete list, verified by grep over all 22 `readExactDataRecord` call
+  sites), with the required `unservedClausesReceiptParity.test.ts` modeled on the journal-summary
+  parity test. Run-scoped sticky carriage cleared at all 7 reset sites; rendered in the receipt
+  tail and history detail; Markdown export gains "Not Included (Unserved Clauses)".
+
+**Fleet rule (recorded alongside the stash ban): branches do not isolate working trees.** Two lanes
+sharing the main checkout collided mid-wave (one lane's commit briefly landed on local `main`;
+repaired and ref-verified). Every concurrent lane gets `git worktree add` from the start — a branch
+name is an address, not a sandbox. Standing rules for fleet briefs in this repo: **no `git stash`
+in shared checkouts, one worktree per concurrent lane.**
+
+**Verified on the merged tree:** tsc clean · **8,738 tests pass** (674 files, +56) · four byte
+gates green (entry 305.99/340, boot 511.56/520, install-precached 1075.84/1080, on-demand
+241.24/300; shape guard clean) · WASM + install-precache gates green · ui:contract clean ·
+docs:check clean at 73 files (ADR 0030 indexed). **Still owed before the next release:** one
+browser-env e2e run (renamed locators from the Interactive Run sweep; the hosted-offer e2e
+additionally needs a hosted-configured Playwright project, per ADR 0029). **HELD for explicit
+owner review:** IMP36 operator-picked repair values — its ADR must supersede "a value the operator
+never typed can never execute"; requirements seeded in `.codex/imp36-repair-picked-value.md`.
