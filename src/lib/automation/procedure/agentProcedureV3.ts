@@ -65,6 +65,21 @@ const FIELD_BY_METRIC: Readonly<
   noise: Object.freeze(["localResidual"]),
   "edge-sharpness": Object.freeze(["adjacentRgbDelta"]),
   "alpha-coverage": Object.freeze(["meanOpacity", "nonTransparent"]),
+  // Deliberate change (ADR 0031/0033): the inspection union widened; the V3
+  // METRICS grammar set is unchanged, so these rows become reachable only if
+  // a future ADR admits the new metrics into procedures.
+  "luminance-histogram": Object.freeze([
+    "bin00", "bin01", "bin02", "bin03", "bin04", "bin05", "bin06", "bin07",
+    "bin08", "bin09", "bin10", "bin11", "bin12", "bin13", "bin14", "bin15",
+  ]),
+  "zone-stats": Object.freeze([
+    "shadowsMean", "shadowsClippedLo", "shadowsClippedHi",
+    "midtonesMean", "midtonesClippedLo", "midtonesClippedHi",
+    "highlightsMean", "highlightsClippedLo", "highlightsClippedHi",
+  ]),
+  "white-balance": Object.freeze(["redGreen", "blueGreen"]),
+  saturation: Object.freeze(["meanChroma", "p95Chroma", "gamutClipped"]),
+  "selection-coverage": Object.freeze(["coverageOfBounds", "coverageOfDocument"]),
 });
 const IDENTITY =
   /^(?:layer|document|project|run|provider|call|action|user|account|handle|binding|local|identity)(?:[-_:].*)?$/iu;

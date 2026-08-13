@@ -2,6 +2,18 @@ import {
   AGENT_IMAGE_INSPECTION_MAX_SAMPLES,
   type AgentImageInspectionPixels,
 } from './agentImageInspection';
+
+/**
+ * ADR 0031: the CIEDE2000 sampler (`deltaE2000Srgb8` from
+ * `agentColorDifference`) is injected at construction rather than imported —
+ * this module rides the eager CanvasView entry path, and the precached-bytes
+ * budget pins the perceptual math to the on-demand Agent Run chunk. A store
+ * built without a sampler simply omits the optional metric pair.
+ */
+export type AgentCheckpointDeltaESamplerV1 = (
+  r1: number, g1: number, b1: number,
+  r2: number, g2: number, b2: number,
+) => number;
 import {
   computeAgentCheckpointDiffImage,
   type AgentCheckpointDiffImageComputeOptionsV1,
@@ -75,6 +87,11 @@ export class AgentCheckpointDiffBaselineStoreV1 {
   readonly #baselines = new WeakMap<object, Baseline>();
   readonly #capabilities = new WeakMap<object, Readonly<{ baseline: Baseline; generation: number }>>();
   #generation = 0;
+  readonly #deltaE: AgentCheckpointDeltaESamplerV1 | null;
+
+  constructor(deltaE: AgentCheckpointDeltaESamplerV1 | null = null) {
+    this.#deltaE = typeof deltaE === 'function' ? deltaE : null;
+  }
 
   capture(input: AgentCheckpointDiffCaptureV1): AgentCheckpointDiffRequestV1 | null {
     this.#generation += 1;
@@ -125,6 +142,13 @@ export class AgentCheckpointDiffBaselineStoreV1 {
     let changed = 0;
     let total = 0;
     let maximum = 0;
+    // ADR 0031: perceptual CIEDE2000 deltas over the same bounded sample,
+    // computed only when a sampler was injected. Values are basis points of
+    // ΔE00 = 100 (1 bp = 0.01 ΔE00), clamped at the domain edge; the histogram
+    // resolution equals the reported unit, so the p95 read is exact.
+    const deltaE = this.#deltaE;
+    let deltaETotalBp = 0;
+    const deltaEHistogram = deltaE ? new Uint32Array(10_001) : null;
     const current = input.pixels.data;
     for (let pixel = 0; pixel < current.byteLength; pixel += 4) {
       let pixelChanged = false;
@@ -135,9 +159,35 @@ export class AgentCheckpointDiffBaselineStoreV1 {
         if (delta !== 0) pixelChanged = true;
       }
       if (pixelChanged) changed += 1;
+      if (deltaE && deltaEHistogram) {
+        let deltaEBp = 0;
+        if (pixelChanged) {
+          const sampled = deltaE(
+            baseline.data[pixel] ?? 0, baseline.data[pixel + 1] ?? 0, baseline.data[pixel + 2] ?? 0,
+            current[pixel] ?? 0, current[pixel + 1] ?? 0, current[pixel + 2] ?? 0,
+          );
+          deltaEBp = Number.isFinite(sampled) ? Math.max(0, Math.min(10_000, Math.round(sampled * 100))) : 10_000;
+        }
+        deltaETotalBp += deltaEBp;
+        deltaEHistogram[deltaEBp] += 1;
+      }
     }
     const count = input.pixels.width * input.pixels.height;
     const basisPoints = (numerator: number, denominator: number): number => Math.round((numerator * 10_000) / denominator);
+    let deltaEPair: Readonly<{ 'mean-delta-e': number; 'p95-delta-e': number }> | null = null;
+    if (deltaEHistogram) {
+      const p95Target = Math.ceil(count * 0.95);
+      let p95DeltaEBp = 10_000;
+      let cumulative = 0;
+      for (let level = 0; level < deltaEHistogram.length; level += 1) {
+        cumulative += deltaEHistogram[level] ?? 0;
+        if (cumulative >= p95Target) { p95DeltaEBp = level; break; }
+      }
+      deltaEPair = Object.freeze({
+        'mean-delta-e': Math.max(0, Math.min(10_000, Math.round(deltaETotalBp / count))),
+        'p95-delta-e': p95DeltaEBp,
+      });
+    }
     return Object.freeze({
       version: 'checkpoint-diff-v1', algorithm: AGENT_CHECKPOINT_DIFF_SAMPLER_V1,
       scope: baseline.scope, ...(baseline.rect ? { rect: baseline.rect } : {}),
@@ -149,6 +199,7 @@ export class AgentCheckpointDiffBaselineStoreV1 {
         'changed-pixel-coverage': basisPoints(changed, count),
         'mean-absolute-rgba-delta': basisPoints(total, count * 4 * 255),
         'max-absolute-rgba-delta': basisPoints(maximum, 255),
+        ...(deltaEPair ?? {}),
       }),
     });
   }
