@@ -14,6 +14,20 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+- **The agent can now see its own work** — after an edit, the agent receives the measured result
+  (what changed, by how much, and how far it landed from its own prediction), so a follow-up
+  attempt adjusts by the measured shortfall instead of guessing. Reviews can carry labeled
+  before/after images, a change heatmap, and an optional close-up crop — and the consent prompt
+  names exactly what would be sent, every time.
+- **Plain requests reach the right tools** — "fix the white balance" or "brighten just the sky"
+  no longer dead-ends: the agent has its full editing toolset on every turn, and a malformed
+  attempt gets one corrective round instead of ending the run.
+- **"Warm this up a bit" now plans cleanly** — qualitative requests become plan steps backed by
+  shipped preset values (23 presets), shown concretely on the plan card before you approve; a run
+  that deviates from the displayed values loses its plan and returns to step-by-step review.
+- **Richer measurements behind predictions** — luminance histograms, shadow/midtone/highlight
+  zones, white-balance and saturation estimates, and perceptual color difference (ΔE) now power
+  the agent's inspections and its honesty checks.
 - **Pen paths are now fully editable** — the new **Direct Selection tool (A)** selects anchors on a
   Path layer: drag anchors and handles (Alt breaks a tangent pair), nudge with the arrow keys,
   convert corner ↔ smooth, and delete anchors from the Inspector. Every gesture is one History entry
