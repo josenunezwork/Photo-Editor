@@ -387,6 +387,34 @@ describe("Agent Run local planner wiring", () => {
     expect(companion.requestTurn).not.toHaveBeenCalled();
   });
 
+  // IMP35 (ux lens #3): a refusal is a redirect, not a wall — the closed
+  // refusal copy is untouched, and one secondary button beneath it expands
+  // the starters disclosure and hands focus to its summary.
+  it("offers Show What It Can Do beneath a refusal, expanding and focusing the starters", async () => {
+    installDocument();
+    installLocalToolExecution();
+    renderWorkspace();
+    const user = userEvent.setup();
+    await typeGoalAndPrepare(user, "Make it pop somehow.");
+    await user.click(
+      screen.getByRole("button", { name: /Ask Local Planner For A Proposal/ }),
+    );
+    await screen.findByTestId("agent-run-local-planner-notice", undefined, {
+      timeout: 4000,
+    });
+    const starters = screen.getByTestId("agent-run-goal-help");
+    expect(starters.hasAttribute("open")).toBe(false);
+    await user.click(
+      screen.getByRole("button", { name: "Show What It Can Do" }),
+    );
+    await waitFor(() => expect(starters.hasAttribute("open")).toBe(true));
+    const summary = screen.getByLabelText("Goal starters and recent goals");
+    await waitFor(() => expect(document.activeElement).toBe(summary));
+    // Redirect chrome only: the run stayed settled and nothing executed.
+    expect(localExecution.execute).not.toHaveBeenCalled();
+    expect(companion.requestTurn).not.toHaveBeenCalled();
+  });
+
   it("invalidates the prepared preview and consent when the run source changes", async () => {
     companion.getStatus.mockResolvedValue({ ready: true });
     installDocument();

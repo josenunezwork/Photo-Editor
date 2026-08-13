@@ -16,26 +16,42 @@ import {
  * at most one decimal (100 bp = 1%). Presentation only: the assertion itself,
  * the receipts, the journal, and every `data-*` attribute keep basis points —
  * the measurement IS bp-resolution and the audit trail must stay exact.
+ *
+ * IMP35 (slate 3.4, three-voice grammar): the old wording — "expected …" —
+ * borrowed system-voice authority for a planner-authored prediction. Every
+ * surface this line feeds now attributes the claim in words: the prediction
+ * is the agent's; the measurement against it is made on this device.
  */
-export function expectationAssertionLine(
+
+/** The bare metric-and-range clause, voice-free; callers supply the voice. */
+function predictedRangeClause(
   assertion: AgentOutcomeExpectationV1["assertions"][number],
 ): string {
   const metric = humanizeAgentOutcomeMetric(assertion.metric);
   const lo = agentBpAsPercent(assertion.rangeBp[0]);
   const hi = agentBpAsPercent(assertion.rangeBp[1]);
-  if (assertion.comparator === "increase")
-    return `${metric} expected +${lo} to +${hi}`;
-  if (assertion.comparator === "decrease")
-    return `${metric} expected −${lo} to −${hi}`;
+  if (assertion.comparator === "increase") return `${metric} +${lo} to +${hi}`;
+  if (assertion.comparator === "decrease") return `${metric} −${lo} to −${hi}`;
   if (assertion.comparator === "within")
-    return `${metric} expected between ${lo} and ${hi}`;
-  return `${metric} expected to stay within ${hi}`;
+    return `${metric} between ${lo} and ${hi}`;
+  return `${metric} staying within ${hi}`;
 }
 
+/** One assertion, spoken in the agent's voice, never the system's. */
+export function expectationAssertionLine(
+  assertion: AgentOutcomeExpectationV1["assertions"][number],
+): string {
+  return `Agent predicts ${predictedRangeClause(assertion)}`;
+}
+
+/**
+ * All assertions as one voice-free clause list; the workspace prefixes it
+ * with the attributed label ("Agent predicts: …") exactly once.
+ */
 export function expectationSummaryLine(
   expectation: AgentOutcomeExpectationV1,
 ): string {
-  return expectation.assertions.map(expectationAssertionLine).join("; ");
+  return expectation.assertions.map(predictedRangeClause).join("; ");
 }
 
 /**

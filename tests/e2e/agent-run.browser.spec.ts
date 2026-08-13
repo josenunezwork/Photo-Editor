@@ -4152,8 +4152,10 @@ for (const verdict of [
 
     // The compact closed-copy expectation line and the labeled narration ride
     // the proposal card before any approval.
+    // IMP35 (slate 3.4) deliberate change: the line is attributed to the
+    // agent ("Agent predicts:"), never spoken in the system's voice.
     await expect(workspace.getByTestId("agent-run-expectation")).toContainText(
-      "Expects: ",
+      "Agent predicts: ",
     );
     await expect(
       workspace.locator('aside[aria-label="Agent says"]'),

@@ -67,11 +67,21 @@ describe("AgentRunShortcutsDialog", () => {
     const rows = dialog.querySelectorAll("[data-agent-run-shortcut]");
     expect(rows).toHaveLength(AGENT_RUN_KEY_BINDINGS_V1.length);
     for (const binding of AGENT_RUN_KEY_BINDINGS_V1) {
-      const row = dialog.querySelector(
-        `[data-agent-run-shortcut="${binding.action}"]`,
-      );
-      expect(row?.textContent).toContain(binding.description);
-      expect(row?.textContent).toContain(agentRunKeyLabel(binding, "other"));
+      // IMP35: an action can carry two bindings (prepare-preview is on Alt+P
+      // and the layered Cmd/Ctrl+Enter), so each binding matches its own row
+      // rather than the action's first.
+      const matches = [
+        ...dialog.querySelectorAll(
+          `[data-agent-run-shortcut="${binding.action}"]`,
+        ),
+      ];
+      expect(
+        matches.some(
+          (row) =>
+            row.textContent?.includes(binding.description) &&
+            row.textContent.includes(agentRunKeyLabel(binding, "other")),
+        ),
+      ).toBe(true);
     }
   });
 
@@ -218,6 +228,7 @@ describe("AgentRunShortcutsDialog", () => {
               canStopRun: false,
               dismissableSheetOpen: false,
               feedbackAvailable: false,
+              preparePrimary: true,
               proposalPending: false,
               stage: "idle",
             })}

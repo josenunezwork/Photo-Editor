@@ -167,7 +167,11 @@ export function agentRunTerminalTone(status: string): AgentRunTerminalToneV1 {
   if (COMPLETED_TERMINAL_STATUSES.has(status)) return 'completed';
   if (
     STOPPED_TERMINAL_STATUSES.has(status) ||
-    status.startsWith('capability-gap-')
+    status.startsWith('capability-gap-') ||
+    // A keyless refusal ends the run safely with the planner's own reason code as its status
+    // (IMP35, slate 2.3) — `local-planner-goal-unmatched`, `local-planner-goal-ambiguous`, and
+    // their siblings. They are stops, not updates: the run declined to act, on purpose.
+    status.startsWith('local-planner-')
   )
     return 'stopped';
   if (ATTENTION_TERMINAL_STATUSES.has(status)) return 'attention';

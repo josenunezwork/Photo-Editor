@@ -53,6 +53,19 @@ export type AgentLocalPlannerIntentIdV1 =
 export type AgentLocalPlannerToolV1 = 'gimpshop.add_adjustment' | 'gimpshop.set_layer_properties';
 
 /**
+ * One directional outcome prediction: a closed metric plus the sign of the
+ * change the step's FIXED arguments imply. This is the whole of an expectation
+ * template — the planner turns predictions into bounded assertions in the
+ * `agent-outcome-expectation-v1` grammar (ADR 0026), with ranges derived from
+ * the measured baseline where one exists. A template never invents a metric,
+ * a magnitude, or a direction the fixed args cannot justify.
+ */
+export type AgentLocalPlannerExpectationPredictionV1 = Readonly<{
+  readonly metric: AgentOutcomeMetricV1;
+  readonly sign: 1 | -1;
+}>;
+
+/**
  * A closed, plan-only recipe.  It is intentionally separate from the
  * single-command intent table: its arguments are fixed lexicon literals, not
  * text extracted from a goal, and its ordered operation names are the drift
@@ -75,6 +88,15 @@ export interface AgentLocalPlannerCompositeRecipeV1 {
     readonly targetKind: 'document' | 'active-layer';
     readonly operation: string;
     readonly args: Readonly<Record<string, unknown>>;
+    /**
+     * The step's CLOSED expectation template (slate 2.2a): each entry is a
+     * direction this step's fixed args imply for one closed outcome metric.
+     * An empty list means the fixed args genuinely predict no closed metric's
+     * direction, and the step carries expectation `null` — an unfalsifiable
+     * expectation would turn ADR 0026's repair loop into a false-positive
+     * machine, so absence is the honest template.
+     */
+    readonly expectationPredictions: readonly AgentLocalPlannerExpectationPredictionV1[];
   }>[];
 }
 
@@ -251,6 +273,7 @@ const compositeRecipe = (recipe: AgentLocalPlannerCompositeRecipeV1): AgentLocal
   steps: freeze(recipe.steps.map((step) => freeze({
     ...step,
     args: freeze(Object.assign(Object.create(null), step.args)),
+    expectationPredictions: freeze(step.expectationPredictions.map((prediction) => freeze({ ...prediction }))),
   }))),
 });
 
@@ -268,10 +291,22 @@ export const AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1: readonly AgentLocalPlanne
       {
         tool: 'gimpshop.manage_effect', targetKind: 'document', operation: COLOR_TEMPERATURE_OPERATION,
         args: { action: 'add', target: 'document', op: COLOR_TEMPERATURE_OPERATION, params: { temperature: 0.25, tint: 0.05 } },
+        // temperature +0.25 shifts the white point toward red and away from
+        // blue on every non-degenerate image, so the fixed args justify the
+        // SIGNS of both channel means and nothing about their magnitude —
+        // the planner bounds each range against the measured baseline.
+        expectationPredictions: [
+          { metric: 'channel-mean-red', sign: 1 },
+          { metric: 'channel-mean-blue', sign: -1 },
+        ],
       },
       {
         tool: 'gimpshop.manage_effect', targetKind: 'document', operation: VIGNETTE_OPERATION,
         args: { action: 'add', target: 'document', op: VIGNETTE_OPERATION, params: { amount: -0.3, feather: 0.6 } },
+        // amount −0.3 at feather 0.6 darkens everything outside a small
+        // centre, which pulls the median luminance down whenever it has room
+        // to fall. Direction only: how far it falls depends on the image.
+        expectationPredictions: [{ metric: 'luminance-p50', sign: -1 }],
       },
     ],
   }),
@@ -283,10 +318,16 @@ export const AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1: readonly AgentLocalPlanne
       {
         tool: 'gimpshop.manage_selection', targetKind: 'document', operation: COLOR_RANGE_OPERATION,
         args: { operation: COLOR_RANGE_OPERATION, reference: 'foreground', threshold: 24, feather: 0, criterion: 'composite', combine: 'replace' },
+        // A selection changes no pixels, so no whole-image metric can move.
+        expectationPredictions: [],
       },
       {
         tool: 'gimpshop.manage_layer_mask', targetKind: 'active-layer', operation: ADD_MASK_FROM_SELECTION_OPERATION,
         args: { operation: ADD_MASK_FROM_SELECTION_OPERATION },
+        // How much alpha the mask removes depends on what the colour-range
+        // selection captured on THIS image, not on the fixed args — a
+        // full-coverage selection removes nothing. No honest direction exists.
+        expectationPredictions: [],
       },
       // The mask captured the coverage; the still-active selection would make
       // the exact effect command refuse with `selection-active`, so the
@@ -294,10 +335,14 @@ export const AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1: readonly AgentLocalPlanne
       {
         tool: 'gimpshop.manage_selection', targetKind: 'document', operation: CLEAR_SELECTION_OPERATION,
         args: { operation: CLEAR_SELECTION_OPERATION },
+        // Clearing a selection changes no pixels.
+        expectationPredictions: [],
       },
       {
         tool: 'gimpshop.manage_effect', targetKind: 'document', operation: VIGNETTE_OPERATION,
         args: { action: 'add', target: 'document', op: VIGNETTE_OPERATION, params: { amount: -0.3, feather: 0.6 } },
+        // Same fixed args and same justification as the warm-vintage vignette.
+        expectationPredictions: [{ metric: 'luminance-p50', sign: -1 }],
       },
     ],
   }),
@@ -309,14 +354,25 @@ export const AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1: readonly AgentLocalPlanne
       {
         tool: 'gimpshop.manage_effect', targetKind: 'document', operation: VIBRANCE_OPERATION,
         args: { action: 'add', target: 'document', op: VIBRANCE_OPERATION, params: { vibrance: 0.25, saturation: 0.08 } },
+        // The closed metric vocabulary carries no chroma/saturation scalar, so
+        // vibrance +0.25 predicts nothing measurable. Adding a chroma metric
+        // would require extending `agentImageInspection` first and is the
+        // ADR 0026-amendment follow-up — NOT invented here.
+        expectationPredictions: [],
       },
       {
         tool: 'gimpshop.manage_effect', targetKind: 'document', operation: BRIGHTNESS_CONTRAST_OPERATION,
         args: { action: 'add', target: 'document', op: BRIGHTNESS_CONTRAST_OPERATION, params: { contrast: 0.22 } },
+        // contrast +0.22 (no brightness term) widens the tonal spread, so the
+        // p01→p99 span rises. Sign only; the spread's ceiling is image-bound.
+        expectationPredictions: [{ metric: 'contrast-p01-to-p99', sign: 1 }],
       },
       {
         tool: 'gimpshop.manage_effect', targetKind: 'document', operation: SHARPEN_OPERATION,
         args: { action: 'add', target: 'document', op: SHARPEN_OPERATION, params: { stdDev: 0.9, scale: 0.8, threshold: 0 } },
+        // scale 0.8 > 0 with threshold 0 amplifies every edge, so adjacent-RGB
+        // deltas rise — the same sign the single-intent sharpen path predicts.
+        expectationPredictions: [{ metric: 'edge-sharpness-adjacent-rgb-delta', sign: 1 }],
       },
     ],
   }),
@@ -328,10 +384,18 @@ export const AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1: readonly AgentLocalPlanne
       {
         tool: 'gimpshop.manage_effect', targetKind: 'document', operation: BLACK_WHITE_OPERATION,
         args: { action: 'add', target: 'document', op: BLACK_WHITE_OPERATION, params: { red: 0.5, yellow: 0.7, green: 0.5, cyan: 0.5, blue: 0.2, magenta: 0.6 } },
+        // Desaturation is the real outcome, and no closed metric measures it
+        // (the chroma-metric gap named on the vibrance step). The per-channel
+        // mean directions depend on the image's hue balance, not on these
+        // fixed mix weights, so no direction is honestly derivable.
+        expectationPredictions: [],
       },
       {
         tool: 'gimpshop.manage_effect', targetKind: 'document', operation: BRIGHTNESS_CONTRAST_OPERATION,
         args: { action: 'add', target: 'document', op: BRIGHTNESS_CONTRAST_OPERATION, params: { contrast: 0.18 } },
+        // contrast +0.18 widens the tonal spread — same justification as the
+        // punchy-contrast step, at a smaller (still strictly positive) amount.
+        expectationPredictions: [{ metric: 'contrast-p01-to-p99', sign: 1 }],
       },
     ],
   }),
@@ -343,10 +407,20 @@ export const AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1: readonly AgentLocalPlanne
       {
         tool: 'gimpshop.manage_effect', targetKind: 'document', operation: COLOR_TEMPERATURE_OPERATION,
         args: { action: 'add', target: 'document', op: COLOR_TEMPERATURE_OPERATION, params: { temperature: 0.18, tint: 0.04 } },
+        // temperature +0.18: same red-up / blue-down white-point argument as
+        // the warm-vintage step, at a smaller strictly positive amount.
+        expectationPredictions: [
+          { metric: 'channel-mean-red', sign: 1 },
+          { metric: 'channel-mean-blue', sign: -1 },
+        ],
       },
       {
         tool: 'gimpshop.manage_effect', targetKind: 'document', operation: CLARITY_OPERATION,
         args: { action: 'add', target: 'document', op: CLARITY_OPERATION, params: { amount: -0.18, radius: 42 } },
+        // amount −0.18 is negative clarity: local contrast is reduced, so
+        // adjacent-RGB edge deltas fall. Sign only — the softening magnitude
+        // depends on how much edge energy the image had.
+        expectationPredictions: [{ metric: 'edge-sharpness-adjacent-rgb-delta', sign: -1 }],
       },
     ],
   }),
@@ -615,4 +689,108 @@ export function buildAgentLocalPlannerProposalV1(
   if (matchedIntent.id === 'layer-visibility-hide') return buildLayerVisibility(normalized, context, false);
   if (matchedIntent.id === 'layer-visibility-show') return buildLayerVisibility(normalized, context, true);
   return buildLayerBlendMode(normalized, context);
+}
+
+/* ------------------------------------------------------------------ *
+ * ADR 0027: clause segmentation → per-clause matching → plan synthesis
+ * ------------------------------------------------------------------ */
+
+/**
+ * ADR 0027's clause cap. One synthesized plan carries at most this many
+ * clause steps because the planner prepends one baseline `inspect_image`
+ * observe step and the plan-proposal wire grammar admits at most
+ * `AGENT_PLAN_MAX_STEPS_V1 = 8` steps. The relation
+ * `AGENT_LOCAL_PLANNER_SYNTHESIS_MAX_CLAUSES_V1 + 1 === AGENT_PLAN_MAX_STEPS_V1`
+ * is pinned by test (this leaf must not import the protocol hub, so the bound
+ * is a literal here).
+ */
+export const AGENT_LOCAL_PLANNER_SYNTHESIS_MAX_CLAUSES_V1 = 7;
+
+/**
+ * The CLOSED segmentation grammar, pinned by ADR 0027 — this regex is the
+ * grammar, not an approximation of one written elsewhere:
+ *
+ * - A sentence-boundary character `.` `!` `?` or a comma splits, UNLESS it
+ *   sits immediately between two ASCII digits (so "0.5" and "1,024" never
+ *   split mid-number).
+ * - The coordinating conjunctions `and` and `then` split when they stand as
+ *   whole words (not letter/digit-adjacent, ASCII spelling, any case). An
+ *   "and then" pair yields an empty fragment between its two boundaries,
+ *   which the segmenter discards, so it acts as one boundary.
+ *
+ * Nothing else splits. There is no nesting, no quoting, and no repair.
+ */
+const AGENT_LOCAL_PLANNER_CLAUSE_BOUNDARY_V1 =
+  /(?<![0-9])[.!?,]|[.!?,](?![0-9])|(?<![\p{L}\p{N}])(?:and|then)(?![\p{L}\p{N}])/giu;
+
+/**
+ * Splits a goal into candidate clauses under the closed grammar above.
+ * Fragments containing no `[\p{L}\p{N}]+` word are delimiter residue and are
+ * discarded. Returns null for a malformed goal (same guards as the matchers).
+ * Clause text is the trimmed ORIGINAL substring, because act-time argument
+ * extraction reads values out of exactly what the operator typed.
+ */
+export function segmentAgentLocalPlannerGoalClausesV1(goal: unknown): readonly string[] | null {
+  if (typeof goal !== 'string' || goal.length === 0 || goal.length > MAX_GOAL_LENGTH || FORBIDDEN_TEXT.test(goal)) {
+    return null;
+  }
+  return freeze(
+    goal
+      .split(AGENT_LOCAL_PLANNER_CLAUSE_BOUNDARY_V1)
+      .map((fragment) => fragment.trim())
+      .filter((fragment) => goalWords(fragment).length > 0),
+  );
+}
+
+export type AgentLocalPlannerSynthesisV1 =
+  | Readonly<{
+      kind: 'synthesized';
+      /** Ordered exactly as stated in the goal; duplicates are permitted. */
+      clauses: readonly Readonly<{ text: string; intent: AgentLocalPlannerIntentV1 }>[];
+    }>
+  | Readonly<{ kind: 'clause-ambiguous'; clauseText: string; intentIds: readonly AgentLocalPlannerIntentIdV1[] }>
+  | Readonly<{ kind: 'too-many-clauses'; clauseCount: number }>
+  | Readonly<{ kind: 'clause-unmatched'; clauseText: string }>
+  | Readonly<{ kind: 'not-applicable' }>;
+
+/**
+ * ADR 0027 plan synthesis: segment the goal, then require every clause to
+ * match EXACTLY ONE intent at a unique top score via the unchanged
+ * `matchAgentLocalPlannerGoalV1`. A clause that is ambiguous or unmatched
+ * fails the WHOLE synthesis — partitioning supported clauses away from
+ * unsupported ones is explicitly future work under a separate ADR 0024
+ * amendment, not built here.
+ *
+ * The individually-admissible invariant: because each clause is matched by
+ * the single-intent matcher, a synthesized plan can only union intents from
+ * the closed intent table — intents the single-intent path already serves.
+ * Synthesis introduces no operation, argument, or authority of its own;
+ * argument values are still extracted from the operator's clause text at act
+ * time by `buildAgentLocalPlannerProposalV1`, so the execution policy's
+ * proof-against-goal-text holds byte-unchanged.
+ *
+ * `not-applicable` (malformed goal, or fewer than two clauses) and
+ * `clause-unmatched` tell the caller synthesis adds nothing over the
+ * whole-goal refusal it already holds; they are never their own refusal.
+ */
+export function synthesizeAgentLocalPlannerGoalV1(goal: unknown): AgentLocalPlannerSynthesisV1 {
+  const clauses = segmentAgentLocalPlannerGoalClausesV1(goal);
+  if (!clauses || clauses.length < 2) return freeze({ kind: 'not-applicable' });
+  if (clauses.length > AGENT_LOCAL_PLANNER_SYNTHESIS_MAX_CLAUSES_V1) {
+    return freeze({ kind: 'too-many-clauses', clauseCount: clauses.length });
+  }
+  const matched: Readonly<{ text: string; intent: AgentLocalPlannerIntentV1 }>[] = [];
+  for (const text of clauses) {
+    const match = matchAgentLocalPlannerGoalV1(text);
+    if (match.kind === 'ambiguous') {
+      return freeze({ kind: 'clause-ambiguous', clauseText: text, intentIds: match.intentIds });
+    }
+    // `unmatched` fails the synthesis. `unsafe-shape` is defensively treated
+    // the same way: the planner refuses an unsafe WHOLE goal before ever
+    // trying synthesis, so an unsafe clause here means the caller skipped
+    // that gate — fail closed rather than plan around it.
+    if (match.kind !== 'matched') return freeze({ kind: 'clause-unmatched', clauseText: text });
+    matched.push(freeze({ text, intent: match.intent }));
+  }
+  return freeze({ kind: 'synthesized', clauses: freeze(matched) });
 }

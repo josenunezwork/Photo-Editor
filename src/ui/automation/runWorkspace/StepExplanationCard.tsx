@@ -162,6 +162,11 @@ function ExplainedBody({
                 {expectation.assertions.map(expectationAssertionLine).join("; ")}
               </span>{" "}
               {expectation.label}
+              {/* IMP35 (slate 3.4): the three-voice nuance is stated once,
+                  here, rather than repeated on every card — the agent sets
+                  the bar, this device does the measuring. */}{" "}
+              The prediction is the agent’s; the measurement against it is
+              made on this device.
             </>
           ) : (
             expectation.label

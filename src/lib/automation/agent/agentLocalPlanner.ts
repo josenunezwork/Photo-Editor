@@ -72,12 +72,16 @@ import {
   buildAgentLocalPlannerProposalV1,
   matchAgentLocalPlannerCompositeGoalV1,
   matchAgentLocalPlannerGoalV1,
+  synthesizeAgentLocalPlannerGoalV1,
   type AgentLocalPlannerCompositeRecipeV1,
   type AgentLocalPlannerBuildContextV1,
+  type AgentLocalPlannerExpectationPredictionV1,
   type AgentLocalPlannerIntentV1,
+  type AgentLocalPlannerSynthesisV1,
 } from './agentLocalPlannerLexicon';
-import { ownValue } from './agentImageInspection';
+import { ownValue, type AgentImageInspectionMetric } from './agentImageInspection';
 import type { AgentDocumentGraphLayerV1 } from './agentDocumentGraph';
+import type { AgentToolNameV1 } from './agentToolSurface';
 
 export const AGENT_LOCAL_PLANNER_VERSION = 'agent-local-planner-v1' as const;
 export const AGENT_LOCAL_PLANNER_SOURCE = 'local-planner' as const;
@@ -115,6 +119,8 @@ export const AGENT_LOCAL_PLANNER_REFUSAL_CODES = freeze([
   'goal-ambiguous',
   'goal-unmatched',
   'goal-unsafe-for-local-planner',
+  'goal-clause-ambiguous',
+  'goal-too-many-steps',
   'plan-declined',
   'plan-approval-missing',
   'observation-unavailable',
@@ -142,12 +148,20 @@ export const AGENT_LOCAL_PLANNER_REFUSAL_COPY: Readonly<Record<AgentLocalPlanner
   'goal-unsafe-for-local-planner':
     'This goal is outside the local planner’s bounded edits. Try a local planner starter such as exposure, brightness and contrast, vibrance, temperature, sharpening, opacity, visibility, or blend mode; otherwise use the manual editor.',
   // The two plan-decision refusals name what actually happened: the goal
-  // MATCHED a multi-step recipe, and only the plan decision blocks it. They
+  // MATCHED a multi-step plan, and only the plan decision blocks it. They
   // must never claim the goal was unsafe or unmatched.
+  // The two ADR 0027 synthesis refusals are honest about WHERE the goal
+  // failed: the goal segmented into clause steps, and one specific clause (or
+  // the clause count) is what blocked the plan. Neither may claim the goal
+  // was unsafe or wholly unmatched — those are different diagnoses.
+  'goal-clause-ambiguous':
+    'One step of this goal matches more than one local planner command equally well, so no plan was proposed. Name one operation for that step.',
+  'goal-too-many-steps':
+    'This goal states more steps than one plan can hold (at most seven edits after the baseline reading). Run the extra steps as a second goal.',
   'plan-declined':
-    'You declined this plan. Approve a plan to run a multi-step recipe, or state a single-step goal.',
+    'You declined this plan. Approve a plan to run a multi-step plan, or state a single-step goal.',
   'plan-approval-missing':
-    'This goal matches a multi-step recipe, which runs only under a plan you have approved, and no plan decision is recorded for this run. Start a new run to review the plan, or state a single-step goal.',
+    'This goal matches a multi-step plan, which runs only under a plan you have approved, and no plan decision is recorded for this run. Start a new run to review the plan, or state a single-step goal.',
   'observation-unavailable':
     'The local planner could not read a valid current observation for this document, so nothing was proposed. Prepare a fresh exact preview and try again.',
   'capability-unavailable':
@@ -214,10 +228,26 @@ export type AgentLocalPlannerTurnV1 =
       /** Enum-driven local display copy for the distinct local-planner block. */
       localIntent: string;
     }>
-  | Readonly<{ kind: 'refusal'; reasonCode: AgentLocalPlannerRefusalCodeV1; copy: string }>;
+  | Readonly<{
+      kind: 'refusal';
+      reasonCode: AgentLocalPlannerRefusalCodeV1;
+      copy: string;
+      /**
+       * Optional operator-authored context quoted back from THEIR goal (the
+       * exact clause a synthesis refusal names). Never model text: the
+       * planner has no model text anywhere, and this field only ever carries
+       * a substring the operator typed.
+       */
+      detail?: string;
+    }>;
 
-function refusal(reasonCode: AgentLocalPlannerRefusalCodeV1): AgentLocalPlannerTurnV1 {
-  return freeze({ kind: 'refusal', reasonCode, copy: AGENT_LOCAL_PLANNER_REFUSAL_COPY[reasonCode] });
+function refusal(reasonCode: AgentLocalPlannerRefusalCodeV1, detail?: string): AgentLocalPlannerTurnV1 {
+  return freeze({
+    kind: 'refusal',
+    reasonCode,
+    copy: AGENT_LOCAL_PLANNER_REFUSAL_COPY[reasonCode],
+    ...(detail === undefined ? {} : { detail }),
+  });
 }
 
 /* ------------------------------------------------------------------ *
@@ -367,6 +397,36 @@ function journalFacts(journal: readonly AgentJournalEntryV1[], intent: AgentLoca
   return { mutationsUsed, inspectAttempts, ourMutationCommitted };
 }
 
+/**
+ * Observed active-layer facts as a build context. The parsed graph uses
+ * detached null-prototype arrays (no inherited Array methods), so the active
+ * layer is located with an index walk.
+ */
+function plannerBuildContext(observation: AgentObservationV1): AgentLocalPlannerBuildContextV1 {
+  const graph = observation.documentGraph;
+  let activeGraphLayer: AgentDocumentGraphLayerV1 | null = null;
+  if (graph?.activeHandle) {
+    for (let index = 0; index < graph.layers.length; index += 1) {
+      const layer = graph.layers[index];
+      if (layer && layer.handle === graph.activeHandle) {
+        activeGraphLayer = layer;
+        break;
+      }
+    }
+  }
+  return freeze({
+    activeLayerHandle: graph?.activeHandle ?? null,
+    activeLayer: activeGraphLayer
+      ? freeze({
+          visible: activeGraphLayer.visible,
+          locked: activeGraphLayer.locked,
+          opacityBps: activeGraphLayer.opacityBps,
+          blendMode: activeGraphLayer.blendMode,
+        })
+      : null,
+  });
+}
+
 type LocalPlanDecisionV1 = 'absent' | 'approved' | 'declined';
 
 /**
@@ -389,22 +449,22 @@ function localPlanDecision(journal: readonly AgentJournalEntryV1[]): LocalPlanDe
   return 'absent';
 }
 
-function recipeProgress(
+function planStepsProgress(
   journal: readonly AgentJournalEntryV1[],
-  recipe: AgentLocalPlannerCompositeRecipeV1,
+  stepTools: readonly string[],
 ): Readonly<{ committedSteps: number; hasVisualEvidenceAfterLastStep: boolean }> {
   let committedSteps = 0;
   let lastCommittedIndex = -1;
   for (let index = 0; index < journal.length; index += 1) {
     const entry = journal[index];
-    const expected = recipe.steps[committedSteps];
+    const expected = stepTools[committedSteps];
     if (
-      expected
+      expected !== undefined
       && entry?.kind === 'execution'
       && entry.outcome === 'ok'
       && entry.sideEffect === 'mutation'
       && entry.actionId.startsWith('local-planner-t')
-      && entry.tool === expected.tool
+      && entry.tool === expected
     ) {
       committedSteps += 1;
       lastCommittedIndex = index;
@@ -431,11 +491,95 @@ function journalBudgetUse(journal: readonly AgentJournalEntryV1[]): Readonly<{ m
   return freeze({ mutations, visuals });
 }
 
-async function planCompositeLocalTurn(
+/**
+ * One executable plan step for the shared plan driver below: the closed
+ * plan-proposal step it appears as on the plan card, the mutation tool the
+ * progress scan matches, and the act builder that produces the bounded args
+ * and directional predictions when the step's turn arrives.
+ */
+interface LocalPlanStepSpecV1 {
+  readonly planStep: Readonly<{ tool: AgentToolNameV1; targetKind: 'document' | 'active-layer' | 'none'; operation?: string }>;
+  readonly tool: AgentToolNameV1;
+  readonly buildAct: (context: AgentLocalPlannerBuildContextV1) =>
+    | Readonly<{ ok: true; args: Readonly<Record<string, unknown>>; predictions: readonly AgentLocalPlannerExpectationPredictionV1[] }>
+    | Readonly<{ ok: false; reason: 'incomplete-command' | 'target-unavailable' | 'no-op' }>;
+}
+
+/**
+ * Turns a plan step's directional predictions into a bounded expectation in
+ * the exact `agent-outcome-expectation-v1` grammar the outcome evaluator and
+ * the ADR 0026 repair loop read. Ranges are deliberately conservative:
+ *
+ * - With a same-revision measured baseline (the plan's prepended observe step
+ *   supplies one for every step before the first mutation), the range is
+ *   `[1, headroom]` — any movement in the predicted direction, bounded by
+ *   what the measurement proves is possible. A prediction whose baseline is
+ *   already at its bound is DROPPED rather than asserted: a provably
+ *   impossible assertion is a guaranteed false failure.
+ * - Without a same-revision baseline (steps after an earlier mutation moved
+ *   the revision), the range is `[1, AGENT_OUTCOME_BP_MAX]` — the direction
+ *   and nothing else. Since no delta can exceed the basis-point domain, this
+ *   band can never fail on overshoot; it fails only when the predicted
+ *   direction did not happen, which is exactly the template's claim.
+ *
+ * A template that promised magnitudes it cannot know would turn the repair
+ * loop into a false-positive machine; these two bands promise only what the
+ * fixed args (composite steps) or goal-stated signs (synthesized steps)
+ * actually justify.
+ */
+function derivePlanStepExpectation(
+  predictions: readonly AgentLocalPlannerExpectationPredictionV1[],
+  baselines: Readonly<Partial<Record<AgentOutcomeMetricV1, number>>>,
+): string | null {
+  const assertions: { metric: AgentOutcomeMetricV1; comparator: 'increase' | 'decrease'; rangeBp: [number, number] }[] = [];
+  for (const prediction of predictions) {
+    const comparator = prediction.sign > 0 ? 'increase' as const : 'decrease' as const;
+    const baseline = baselines[prediction.metric];
+    if (baseline === undefined) {
+      assertions.push({ metric: prediction.metric, comparator, rangeBp: [1, AGENT_OUTCOME_BP_MAX] });
+      continue;
+    }
+    const headroom = prediction.sign > 0 ? AGENT_OUTCOME_BP_MAX - baseline : baseline;
+    if (headroom < 1) continue;
+    assertions.push({ metric: prediction.metric, comparator, rangeBp: [1, headroom] });
+  }
+  if (assertions.length === 0) return null;
+  const expectation = JSON.stringify({
+    version: AGENT_OUTCOME_EXPECTATION_V1,
+    scope: 'whole-image',
+    assertions,
+  });
+  // Round-trip through the real closed grammar; an unparseable document is
+  // dropped (never emitted) rather than repaired.
+  return parseAgentOutcomeExpectationV1(expectation).ok ? expectation : null;
+}
+
+/** The whole-image inspection groups a prediction list needs a baseline for. */
+function predictionInspectionGroups(
+  predictionLists: readonly (readonly AgentLocalPlannerExpectationPredictionV1[])[],
+): readonly AgentImageInspectionMetric[] {
+  const groups = new Set<AgentImageInspectionMetric>();
+  for (const predictions of predictionLists) {
+    for (const prediction of predictions) {
+      const spec = AGENT_OUTCOME_METRICS[prediction.metric];
+      if (spec.source === 'inspection') groups.add(spec.group);
+    }
+  }
+  return freeze([...groups]);
+}
+
+/**
+ * The shared multi-step plan machine for composite recipes and ADR 0027
+ * synthesized plans: offer the plan, then (after the journalled approval)
+ * observe once, act step by step with a visual check after every mutation,
+ * and finish. Refuses with a closed code whenever it cannot proceed safely.
+ */
+async function planSteppedLocalTurn(
   input: AgentLocalPlannerInputV1,
   observation: AgentObservationV1,
   budget: AgentRunBudgetV1,
-  recipe: AgentLocalPlannerCompositeRecipeV1,
+  steps: readonly LocalPlanStepSpecV1[],
+  observeGroups: readonly AgentImageInspectionMetric[],
 ): Promise<AgentLocalPlannerTurnV1> {
   const journal = Array.isArray(input.journal) ? input.journal : [];
   const decision = localPlanDecision(journal);
@@ -448,16 +592,25 @@ async function planCompositeLocalTurn(
   if (input.turn === 1 && journal.length === 0) {
     return emitTurn(input, observation, 'observe', {
       kind: 'plan-proposal',
-      steps: recipe.steps.map((step) => ({ tool: step.tool, targetKind: step.targetKind, operation: step.operation })),
+      steps: [
+        // ADR 0025: the baseline reading is COST, never authority — the
+        // observe step spends a turn so the ADR 0026 repair loop has a
+        // measured baseline to verify each step's expectation against; it
+        // grants nothing and mutates nothing.
+        ...(observeGroups.length > 0
+          ? [{ tool: 'gimpshop.inspect_image' as const, targetKind: 'none' as const }]
+          : []),
+        ...steps.map((step) => ({ ...step.planStep })),
+      ],
     });
   }
   // A declined plan has no standing authority.  Refuse rather than falling
   // back to a sequence of ordinary calls that would resemble a bypass.
   if (decision === 'declined') return refusal('plan-declined');
   if (decision !== 'approved') return refusal('plan-approval-missing');
-  const progress = recipeProgress(journal, recipe);
+  const progress = planStepsProgress(journal, steps.map((step) => step.tool));
   const used = journalBudgetUse(journal);
-  if (progress.committedSteps >= recipe.steps.length) {
+  if (progress.committedSteps >= steps.length) {
     return progress.hasVisualEvidenceAfterLastStep
       ? emitTurn(input, observation, 'complete', { kind: 'finish', outcomeCode: 'completed' })
       : used.visuals >= budget.maxVisualObservations
@@ -473,10 +626,74 @@ async function planCompositeLocalTurn(
   if (input.turn >= budget.maxTurns || used.mutations >= budget.maxMutations) {
     return emitTurn(input, observation, 'budget-complete', { kind: 'finish', outcomeCode: 'budget-exhausted' });
   }
-  const step = recipe.steps[progress.committedSteps]!;
-  return emitTurn(input, observation, 'act', {
-    kind: 'tool-call', tool: step.tool, args: { ...step.args },
-  });
+  // The plan's single observe step, exactly once, before the first mutation
+  // (ADR 0025: cost, not authority). It is not retried — the expectation
+  // derivation degrades to direction-only assertions when no baseline lands —
+  // because a second inspect proposal would drift off the approved cursor.
+  let inspectAttempts = 0;
+  for (const entry of journal) {
+    if (entry?.tool === 'gimpshop.inspect_image') inspectAttempts += 1;
+  }
+  if (progress.committedSteps === 0 && observeGroups.length > 0 && inspectAttempts === 0) {
+    return emitTurn(input, observation, 'observe', {
+      kind: 'tool-call',
+      tool: 'gimpshop.inspect_image',
+      args: { scope: 'document', metrics: [...observeGroups] },
+    });
+  }
+  const step = steps[progress.committedSteps]!;
+  const act = step.buildAct(plannerBuildContext(observation));
+  if (!act.ok) {
+    if (act.reason === 'target-unavailable') return refusal('capability-unavailable');
+    return refusal('no-safe-action');
+  }
+  const revision = observation.localBinding?.revision ?? -1;
+  const baselines = baselineMetrics(input.readResults, revision);
+  return emitTurn(
+    input,
+    observation,
+    'act',
+    { kind: 'tool-call', tool: step.tool, args: { ...act.args } },
+    derivePlanStepExpectation(act.predictions, baselines),
+  );
+}
+
+/** A composite recipe's steps as plan-driver specs: fixed args, fixed templates. */
+function compositeStepSpecs(recipe: AgentLocalPlannerCompositeRecipeV1): readonly LocalPlanStepSpecV1[] {
+  return freeze(recipe.steps.map((step) => freeze({
+    planStep: freeze({ tool: step.tool, targetKind: step.targetKind, operation: step.operation }),
+    tool: step.tool,
+    buildAct: () => freeze({ ok: true as const, args: step.args, predictions: step.expectationPredictions }),
+  })));
+}
+
+/**
+ * ADR 0027 synthesized clause steps. The plan step declares the closed tool
+ * (and, for adjustments, the closed op) so the drift matcher's derived
+ * tool/target/operation triple matches the act-time call; the act builder
+ * extracts every argument value from the operator's own clause text via the
+ * unchanged `buildAgentLocalPlannerProposalV1`, so the execution policy's
+ * proof-against-goal-text holds byte-unchanged.
+ */
+function synthesizedStepSpecs(
+  clauses: Extract<AgentLocalPlannerSynthesisV1, { kind: 'synthesized' }>['clauses'],
+): readonly LocalPlanStepSpecV1[] {
+  return freeze(clauses.map(({ text, intent }) => freeze({
+    planStep: intent.tool === 'gimpshop.add_adjustment'
+      ? freeze({
+          tool: intent.tool,
+          targetKind: 'document' as const,
+          ...(intent.adjustmentOp ? { operation: intent.adjustmentOp } : {}),
+        })
+      : freeze({ tool: intent.tool, targetKind: 'active-layer' as const }),
+    tool: intent.tool,
+    buildAct: (context: AgentLocalPlannerBuildContextV1) => {
+      const build = buildAgentLocalPlannerProposalV1(intent, text, context);
+      return build.ok
+        ? freeze({ ok: true as const, args: build.args, predictions: build.predictions })
+        : build;
+    },
+  })));
 }
 
 /**
@@ -500,13 +717,40 @@ export async function planLocalTurn(input: AgentLocalPlannerInputV1): Promise<Ag
   const revision = observation.localBinding.revision;
 
   const compositeRecipe = matchAgentLocalPlannerCompositeGoalV1(input.goal);
-  if (compositeRecipe) return planCompositeLocalTurn(input, observation, budget, compositeRecipe);
+  if (compositeRecipe) {
+    return planSteppedLocalTurn(
+      input,
+      observation,
+      budget,
+      compositeStepSpecs(compositeRecipe),
+      predictionInspectionGroups(compositeRecipe.steps.map((step) => step.expectationPredictions)),
+    );
+  }
 
   // -- Match the goal against the closed lexicon. Never guess.
   const match = matchAgentLocalPlannerGoalV1(input.goal);
   if (match.kind === 'unsafe-shape') return refusal('goal-unsafe-for-local-planner');
-  if (match.kind === 'ambiguous') return refusal('goal-ambiguous');
-  if (match.kind === 'unmatched') return refusal('goal-unmatched');
+  if (match.kind === 'ambiguous' || match.kind === 'unmatched') {
+    // ADR 0027: before refusing a multi-clause goal, TRY synthesizing a plan
+    // from its clauses. Synthesis is strictly a fallback — a matched single
+    // intent or a matched composite recipe never reaches this branch — and a
+    // clause that is ambiguous or unmatched fails the whole synthesis
+    // (partition-not-veto is future work under a separate ADR 0024
+    // amendment, deliberately not built here).
+    const synthesis = synthesizeAgentLocalPlannerGoalV1(input.goal);
+    if (synthesis.kind === 'synthesized') {
+      const groups = new Set<AgentImageInspectionMetric>();
+      for (const clause of synthesis.clauses) {
+        for (const group of clause.intent.inspectionGroups) groups.add(group);
+      }
+      return planSteppedLocalTurn(input, observation, budget, synthesizedStepSpecs(synthesis.clauses), freeze([...groups]));
+    }
+    if (synthesis.kind === 'clause-ambiguous') return refusal('goal-clause-ambiguous', synthesis.clauseText);
+    if (synthesis.kind === 'too-many-clauses') return refusal('goal-too-many-steps');
+    // `clause-unmatched` / `not-applicable`: synthesis adds nothing over the
+    // whole-goal diagnosis, so the original honest refusal stands.
+    return refusal(match.kind === 'ambiguous' ? 'goal-ambiguous' : 'goal-unmatched');
+  }
   const intent = match.intent;
 
   // ADR 0013 is equally useful without a provider: on the first, empty turn
@@ -514,11 +758,20 @@ export async function planLocalTurn(input: AgentLocalPlannerInputV1): Promise<Ag
   // The proposal is still admitted, approved, and drift-checked by the shared
   // workspace path; this branch neither authorizes nor executes either step.
   if (input.planArmed === true && input.turn === 1 && input.journal.length === 0) {
+    // Declared kinds MUST match what `agentPlanProposalTargetKindV1` will derive at act time, or
+    // the drift matcher reads the run's own acts as departures and tears the plan down mid-run:
+    // inspect derives 'none' (inspect-document class), and add_adjustment derives its kind from
+    // the proposal's own `target` arg — 'document' for the keyless builds. This block previously
+    // declared 'document'/'active-layer' and was latent drift (found in the IMP35 synthesis work,
+    // which maps the same tools the same way at `buildSynthesizedPlanSteps`).
     const steps = [
-      { tool: 'gimpshop.inspect_image' as const, targetKind: 'document' as const },
+      { tool: 'gimpshop.inspect_image' as const, targetKind: 'none' as const },
       {
         tool: intent.tool,
-        targetKind: 'active-layer' as const,
+        targetKind:
+          intent.tool === 'gimpshop.add_adjustment'
+            ? ('document' as const)
+            : ('active-layer' as const),
         ...(intent.tool === 'gimpshop.add_adjustment' && intent.adjustmentOp
           ? { operation: intent.adjustmentOp }
           : {}),
@@ -562,31 +815,7 @@ export async function planLocalTurn(input: AgentLocalPlannerInputV1): Promise<Ag
   }
 
   // -- Act: one bounded mutation whose values come from the goal text.
-  // The parsed graph uses detached null-prototype arrays (no inherited Array
-  // methods), so locate the active layer with an index walk.
-  const graph = observation.documentGraph;
-  let activeGraphLayer: AgentDocumentGraphLayerV1 | null = null;
-  if (graph?.activeHandle) {
-    for (let index = 0; index < graph.layers.length; index += 1) {
-      const layer = graph.layers[index];
-      if (layer && layer.handle === graph.activeHandle) {
-        activeGraphLayer = layer;
-        break;
-      }
-    }
-  }
-  const context: AgentLocalPlannerBuildContextV1 = freeze({
-    activeLayerHandle: graph?.activeHandle ?? null,
-    activeLayer: activeGraphLayer
-      ? freeze({
-          visible: activeGraphLayer.visible,
-          locked: activeGraphLayer.locked,
-          opacityBps: activeGraphLayer.opacityBps,
-          blendMode: activeGraphLayer.blendMode,
-        })
-      : null,
-  });
-  const build = buildAgentLocalPlannerProposalV1(intent, input.goal, context);
+  const build = buildAgentLocalPlannerProposalV1(intent, input.goal, plannerBuildContext(observation));
   if (!build.ok) {
     if (build.reason === 'target-unavailable') return refusal('capability-unavailable');
     return refusal('no-safe-action');
