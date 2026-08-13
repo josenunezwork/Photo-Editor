@@ -348,6 +348,7 @@ if the window loses focus or the tab is hidden, so a chord that steals focus can
 | Liquify | Shift+L |
 | Text | T |
 | Pen | P |
+| Direct Selection | A |
 | Shape | Shift+P |
 | Color picker | I |
 | Zoom | Z |

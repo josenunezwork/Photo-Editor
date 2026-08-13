@@ -38,6 +38,7 @@ import {
   Search,
   SlidersHorizontal,
   Sparkles,
+  Spline,
   Trash2,
   X,
 } from 'lucide-react';
@@ -108,6 +109,7 @@ import {
   type PropertiesPanelEmptyAction,
 } from '@/lib/propertiesPanelState';
 import { normalizeVectorHexColor, primaryVectorShape, vectorContentSummary, vectorLayerKindLabel } from '@/lib/vectorLayer';
+import { anchorAt, convertVectorAnchor, deleteVectorAnchor, vectorSelectionSummary } from '@/lib/vectorPathEdit';
 import { cloneVectorContent, type VectorContent } from '@/model/VectorContent';
 import { textLayerClipboardPayload, textLayerHandoffDetail, type TextLayerClipboardFormat } from '@/lib/textCss';
 import {
@@ -2407,6 +2409,7 @@ function VectorSection({ layer }: { layer: Layer }) {
   const rasterizeVectorLayer = useEditorStore((state) => state.rasterizeVectorLayer);
   const updateVectorContent = useEditorStore((state) => state.updateVectorContent);
   const vectorLayerToSelection = useEditorStore((state) => state.vectorLayerToSelection);
+  const vectorSelection = useEditorStore((state) => state.vectorSelection);
   const content = layer.vector;
 
   if (!content) {
@@ -2418,6 +2421,19 @@ function VectorSection({ layer }: { layer: Layer }) {
   const rasterizeDisabledReason = rasterizeVectorLayerDisabledReason(layer);
   const toSelectionDisabledReason = vectorPathToSelectionDisabledReason(layer);
   const editDisabled = editDisabledReason !== null || shape === null;
+
+  // IMP33 anchor editing: the panel reflects the canvas Direct Selection (A).
+  // The ref is positional, so it is only trusted while it still resolves.
+  const selectedAnchor = vectorSelection ? anchorAt(content, vectorSelection) : null;
+  const selection = selectedAnchor ? vectorSelection : null;
+  const selectionDisabledReason = editDisabledReason
+    ?? (selection === null ? 'Select an anchor on the canvas with Direct Selection (A) first' : null);
+  // Delete previews its own refusal so the reason is visible BEFORE the click:
+  // the pure op returns null rather than leaving a subpath below its minimum.
+  const deletePreview = selection ? deleteVectorAnchor(content, selection) : null;
+  const deleteDisabledReason = selectionDisabledReason
+    ?? (deletePreview === null ? 'Refused: an open subpath needs at least 2 anchors and a closed one needs 3' : null);
+  const selectedAnchorIsSmooth = Boolean(selectedAnchor && (selectedAnchor.hIn ?? selectedAnchor.hOut));
 
   const applyToPrimaryShape = (
     patch: (current: NonNullable<ReturnType<typeof primaryVectorShape>>) => void,
@@ -2521,6 +2537,47 @@ function VectorSection({ layer }: { layer: Layer }) {
           label="Rasterize vector layer"
           onClick={() => rasterizeVectorLayer(layer.id)}
           tooltip={rasterizeDisabledReason ?? 'Keep the pixels and stop editing this as vector geometry'}
+        />
+      </div>
+
+      <div className="flex items-center justify-between pt-1">
+        <span className="text-[11px] text-muted">Anchor</span>
+        <span className="numeric text-[10px] text-muted">{vectorSelectionSummary(content, selection)}</span>
+      </div>
+
+      <div className="grid grid-cols-2 gap-1">
+        <TextActionButton
+          disabled={selectionDisabledReason !== null}
+          icon={<Spline aria-hidden="true" className="h-3.5 w-3.5" />}
+          label="Convert anchor"
+          onClick={() => {
+            if (!selection) {
+              return;
+            }
+
+            const next = convertVectorAnchor(content, selection);
+
+            // A degenerate tangent converts to itself; refuse the no-op rather
+            // than pushing a History entry that changes nothing.
+            if (next !== content) {
+              updateVectorContent(layer.id, next, 'Convert anchor');
+            }
+          }}
+          tooltip={selectionDisabledReason
+            ?? (selectedAnchorIsSmooth ? 'Convert the selected anchor to a corner' : 'Convert the selected anchor to a smooth point')}
+        />
+        <TextActionButton
+          disabled={deleteDisabledReason !== null}
+          icon={<Trash2 aria-hidden="true" className="h-3.5 w-3.5" />}
+          label="Delete anchor"
+          onClick={() => {
+            if (!selection || !deletePreview) {
+              return;
+            }
+
+            updateVectorContent(layer.id, deletePreview, 'Delete anchor');
+          }}
+          tooltip={deleteDisabledReason ?? 'Delete the selected anchor'}
         />
       </div>
     </div>

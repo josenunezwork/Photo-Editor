@@ -42,6 +42,14 @@ import {
 import { textToSelection } from '@/lib/textSelection';
 import { hexToRgba, lumaSrgb, rgbaToHex, rgbaToLinearTuple, type RgbaColor } from '@/lib/color';
 import { penAnchorWithSymmetricHandles, penAnchorsClose, penDraftToVectorPath } from '@/lib/penDraft';
+import {
+  anchorAt,
+  hitTestVectorAnchors,
+  isReasonablePoint,
+  moveVectorAnchor,
+  moveVectorHandle,
+  reconcileAnchorRef,
+} from '@/lib/vectorPathEdit';
 import { viewportForPinch } from '@/lib/touchGesture';
 import { clampSizedRectWithinBounds, fixedSizeRect, moveRectWithinBounds, resizeRectFromHandle } from '@/lib/rect';
 import type { PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
@@ -173,6 +181,8 @@ const RULER_TOP_HEIGHT = 24;
 /** Click radius (document px) that closes a magnetic-lasso boundary on its first anchor. */
 const MAGNETIC_CLOSE_RADIUS = 4;
 const RULER_LEFT_WIDTH = 28;
+/** Direct Selection grab radius in SCREEN px — a comfortable target over the 6 px anchor squares. */
+const VECTOR_GRAB_RADIUS_SCREEN_PX = 7;
 
 /**
  * Raster-mutating gestures that refuse (before any backup/copy side effect)
@@ -980,6 +990,17 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     touchPointersRef,
   } = state;
   const wandPreviewLastPointRef = useRef<LocalPoint | null>(null);
+  /**
+   * One run of Direct Selection arrow-key nudges. `key` matches the coalesce
+   * key of the History entry the run keeps replacing; `undoDocument` is the
+   * document captured BEFORE the first nudge, retained so the merged entry
+   * undoes to pre-run geometry (see DocumentMutationOptions.undoDocument for
+   * why updateVectorContent may carry one at all). The run is only trusted
+   * while the top of the undo stack still carries its key — any interleaved
+   * command starts a fresh run, so a stale retained document can never become
+   * an undo target.
+   */
+  const vectorNudgeRunRef = useRef<{ key: string; undoDocument: EditorDocument } | null>(null);
   const wandPreviewPointerInsideRef = useRef(false);
   const wandToleranceScrubActiveRef = useRef(false);
   const wandPreviewCacheRef = useRef<CachedWandPreview | null>(null);
@@ -2986,6 +3007,39 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     setInteraction((current) => (current?.type === 'shape' ? null : current));
   }, [activeTool, document?.id, setInteraction]);
 
+  // Direct Selection lifecycle. Switching tools or documents abandons an
+  // unfinished drag and clears the anchor selection (the pen-draft precedent).
+  useEffect(() => {
+    if (activeTool === 'directSelect' && document) {
+      return;
+    }
+
+    setInteraction((current) => (current?.type === 'vectorEdit' ? null : current));
+    useEditorStore.getState().setVectorSelection(null);
+  }, [activeTool, document?.id, setInteraction]);
+
+  // The selection's indices address one specific layer's content, so changing
+  // the active layer clears it outright.
+  const activeLayerIdForVectorSelection = document?.activeLayerId ?? null;
+  useEffect(() => {
+    useEditorStore.getState().setVectorSelection(null);
+  }, [activeLayerIdForVectorSelection]);
+
+  // Undo/redo (and Inspector edits) can restructure the content underneath a
+  // still-plausible selection; reconcile the positional ref against the live
+  // content on every document change rather than trusting it.
+  useEffect(() => {
+    const store = useEditorStore.getState();
+    const ref = store.vectorSelection;
+
+    if (!ref) {
+      return;
+    }
+
+    const layer = document?.layers.find((candidate) => candidate.id === document.activeLayerId) ?? null;
+    store.setVectorSelection(layer?.vector ? reconcileAnchorRef(layer.vector, ref) : null);
+  }, [document]);
+
   const runPicker = useCallback(
     (docPoint: LocalPoint, background: boolean) => {
       const compositor = compositorRef.current;
@@ -3735,6 +3789,73 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
 
+    if (activeTool === 'directSelect') {
+      const layer = document.layers.find((candidate) => candidate.id === document.activeLayerId) ?? null;
+      const content = layer?.vector ?? null;
+
+      if (!layer || !content) {
+        return;
+      }
+
+      const sourcePoint = documentToSourcePoint(layer, docPoint);
+
+      if (!isReasonablePoint(sourcePoint)) {
+        return;
+      }
+
+      // Hit-test in the content's own space (layer-local source px). The grab
+      // radius is fixed in SCREEN px, converted through the zoom and the local
+      // scale of the layer transform so a warped or scaled layer keeps a
+      // screen-consistent target size.
+      const probe = documentToSourcePoint(layer, { x: docPoint.x + 1, y: docPoint.y });
+      const sourcePerDocumentPx = isReasonablePoint(probe)
+        ? Math.hypot(probe.x - sourcePoint.x, probe.y - sourcePoint.y) || 1
+        : 1;
+      const tolerance = (VECTOR_GRAB_RADIUS_SCREEN_PX / viewport.zoom) * sourcePerDocumentPx;
+      const hit = hitTestVectorAnchors(content, sourcePoint, tolerance);
+      const store = useEditorStore.getState();
+
+      if (!hit) {
+        store.setVectorSelection(null);
+        return;
+      }
+
+      store.setVectorSelection(hit.ref);
+      event.preventDefault();
+
+      // A locked layer still shows and selects; the DRAG is what it refuses,
+      // matching the commit door (`updateVectorContent` refuses locked layers).
+      if (layer.locked) {
+        return;
+      }
+
+      const anchor = anchorAt(content, hit.ref);
+      const grabbed = !anchor
+        ? null
+        : hit.kind === 'anchor'
+          ? { x: anchor.x, y: anchor.y }
+          : hit.kind === 'hIn' ? anchor.hIn : anchor.hOut;
+
+      if (!grabbed) {
+        return;
+      }
+
+      setInteraction({
+        type: 'vectorEdit',
+        pointerId: event.pointerId,
+        layerId: layer.id,
+        ref: hit.ref,
+        kind: hit.kind,
+        startContent: content,
+        grabOffset: { x: grabbed.x - sourcePoint.x, y: grabbed.y - sourcePoint.y },
+        breakTangent: false,
+        currentDocument: docPoint,
+        previewContent: content,
+      });
+      event.currentTarget.setPointerCapture(event.pointerId);
+      return;
+    }
+
     if (activeTool === 'zoom') {
       const nextZoom = viewport.zoom * (event.altKey ? 1 / 1.25 : 1.25);
       zoomAtPoint(point.x, point.y, nextZoom);
@@ -4268,6 +4389,43 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
 
+    if (interaction?.type === 'vectorEdit' && interaction.pointerId === event.pointerId) {
+      const currentDocument = useEditorStore.getState().document;
+      const layer = currentDocument?.layers.find((candidate) => candidate.id === interaction.layerId) ?? null;
+
+      if (!layer) {
+        event.preventDefault();
+        return;
+      }
+
+      const sourcePoint = documentToSourcePoint(layer, docPoint);
+      // The CURRENT pointer with the fixed grab offset — never an accumulated
+      // delta, so one bad frame cannot leave residue in later ones.
+      const target = { x: sourcePoint.x + interaction.grabOffset.x, y: sourcePoint.y + interaction.grabOffset.y };
+      // Alt latches for the rest of the gesture (the Illustrator convention):
+      // once the tangent is broken the handle stays independent.
+      const breakTangent = interaction.breakTangent || (interaction.kind !== 'anchor' && event.altKey);
+
+      // An un-invertible quad frame maps to the ±1e9 sentinel, which
+      // `validateVectorContent` would accept as real geometry. Abandon the
+      // FRAME (keep the last good preview); never let it become geometry.
+      if (!isReasonablePoint(target)) {
+        setInteraction({ ...interaction, breakTangent, currentDocument: docPoint });
+        event.preventDefault();
+        return;
+      }
+
+      // previewContent derives from the pristine startContent every frame;
+      // frame-to-frame accumulation drifts with pointer sample rate.
+      const previewContent = interaction.kind === 'anchor'
+        ? moveVectorAnchor(interaction.startContent, interaction.ref, target)
+        : moveVectorHandle(interaction.startContent, interaction.ref, interaction.kind, target, breakTangent);
+
+      setInteraction({ ...interaction, breakTangent, currentDocument: docPoint, previewContent });
+      event.preventDefault();
+      return;
+    }
+
     if (interaction?.type === 'pen') {
       // Dragging off the anchor just placed pulls symmetric handles through it,
       // turning a corner point into a smooth one. Releasing without moving leaves
@@ -4501,6 +4659,21 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       // The pen gesture survives pointerup: only the handle drag ends here, so the
       // next click keeps extending the same path.
       setInteraction(cancelled ? null : { ...interaction, drag: undefined });
+    } else if (interaction?.type === 'vectorEdit') {
+      if (interaction.pointerId === event.pointerId) {
+        if (interaction.previewContent !== interaction.startContent) {
+          // The single commit door: it validates all-or-nothing, refuses locked
+          // layers, and re-rasterizes on both the do and the undo hook, so one
+          // drag is exactly one named History entry.
+          useEditorStore.getState().updateVectorContent(
+            interaction.layerId,
+            interaction.previewContent,
+            interaction.kind === 'anchor' ? 'Move anchor' : 'Move handle',
+          );
+        }
+
+        setInteraction(null);
+      }
     } else if (interaction?.type === 'gradient') {
       commitGradient({ start: interaction.start, end: interaction.current });
       setInteraction(null);
@@ -4635,6 +4808,15 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         }
       }
 
+      // A Direct Selection drag previews entirely inside the interaction —
+      // nothing has been committed — so Escape abandons it with NO History
+      // entry, matching crop, transform, and the pen draft.
+      if (event.key === 'Escape' && interaction?.type === 'vectorEdit') {
+        setInteraction(null);
+        event.preventDefault();
+        return;
+      }
+
       if (event.key === 'Escape' && interaction?.type === 'shape') {
         setInteraction(null);
         event.preventDefault();
@@ -4713,6 +4895,56 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         }
 
         setInteraction(null);
+        event.preventDefault();
+        return;
+      }
+
+      if (
+        activeTool === 'directSelect'
+        && interaction?.type !== 'vectorEdit'
+        && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)
+      ) {
+        const store = useEditorStore.getState();
+        const currentDocument = store.document;
+        const layer = currentDocument?.layers.find((candidate) => candidate.id === currentDocument.activeLayerId) ?? null;
+        const ref = store.vectorSelection;
+
+        if (!currentDocument || !layer?.vector || layer.locked || !ref) {
+          return;
+        }
+
+        const anchor = anchorAt(layer.vector, ref);
+
+        if (!anchor) {
+          return;
+        }
+
+        const amount = event.shiftKey ? 10 : 1;
+        const dx = event.key === 'ArrowLeft' ? -amount : event.key === 'ArrowRight' ? amount : 0;
+        const dy = event.key === 'ArrowUp' ? -amount : event.key === 'ArrowDown' ? amount : 0;
+        const next = moveVectorAnchor(layer.vector, ref, { x: anchor.x + dx, y: anchor.y + dy });
+
+        if (next === layer.vector) {
+          return;
+        }
+
+        // Coalesce the run: while the top of the undo stack still carries this
+        // run's key, each press REPLACES that entry and the merged entry
+        // undoes to the retained pre-run document. Any interleaved command
+        // changes the top key, which starts a fresh run — a stale retained
+        // document can never become an undo target.
+        const topKey = store.history.undoStack[store.history.undoStack.length - 1]?.coalesceKey ?? null;
+        let run = vectorNudgeRunRef.current;
+
+        if (!run || run.key !== topKey) {
+          run = { key: createId('vector-nudge'), undoDocument: currentDocument };
+          vectorNudgeRunRef.current = run;
+        }
+
+        store.updateVectorContent(layer.id, next, 'Nudge anchor', {
+          coalesceKey: run.key,
+          undoDocument: run.undoDocument,
+        });
         event.preventDefault();
         return;
       }

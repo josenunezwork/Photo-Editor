@@ -1409,8 +1409,12 @@ Drawing paths:
   path — the same keys the Magnetic Lasso uses. Switching tools or documents also abandons an unfinished path.
 - An open path is always stroked so the committed layer is visible.
 - With the Pen selected over an existing shape or path layer, that layer's outline and anchors are drawn for
-  orientation. Editing committed anchors is not available in this version — adjust fill, stroke, and width in
-  the Inspector, or rasterize and paint.
+  orientation. To edit them, switch to **Direct Selection (A)**: click an anchor or handle to select it, drag
+  to move it (a handle drag mirrors the opposite handle; **Alt** breaks the tangent), and nudge the selected
+  anchor with the **Arrows** (Shift for 10 px — a run of presses is one History entry). **Esc** abandons a
+  drag with no History entry. The Inspector's vector section reflects the selection and adds **Convert
+  anchor** and **Delete anchor**; delete refuses to take an open subpath below 2 anchors or a closed one
+  below 3.
 
 Editing and converting:
 
