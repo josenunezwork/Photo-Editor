@@ -1,0 +1,189 @@
+# ADR 0034: Shipped-Preset Plan Steps For Qualitative Goals
+
+## Status
+
+Accepted. This ADR composes with
+[ADR 0013 (Agent Run Plan Mode)](0013-agent-plan-mode.md),
+[ADR 0021 (Plan-Scoped Step Authority)](0021-plan-scoped-step-authority.md),
+[ADR 0024 (Keyless Agent Run Ships)](0024-keyless-agent-run-ships.md),
+[ADR 0027 (Local Planner Clause Synthesis)](0027-local-planner-clause-synthesis.md),
+and [ADR 0031 (Model-Facing Outcome/Policy Feedback)](0031-model-facing-outcome-and-policy-feedback.md).
+It amends nothing about execution authority: the ADR 0021 `approvedPlanStep`
+channel, the ADR 0014 tighten-only policy, every parser clamp, budget, consent
+surface, checkpoint, and witness hold byte-unchanged. What it adds is a closed,
+system-shipped **value vocabulary** that a provider-proposed plan step may
+*reference by id* — so a qualitative goal can become an honest, concretely
+described plan card instead of a guess or a refusal.
+
+## Context
+
+The program invariant reads: **"a value the operator never typed can never
+execute."** For the provider seat it composes into a dead end on qualitative
+goals (defect D9 in `.codex/north-star-agent-perception.md`):
+
+- ADR 0014 proof binds every mutation parameter to literal goal text. "Warm
+  this up a bit" names no numbers, so no direct mutation can ever be proven
+  against it.
+- ADR 0021 lets an approved plan step waive the parameter-mention proof — but
+  the plan card renders only `tool · operation · target`. The operator approves
+  a step that says "manage_effect · color-temperature · document" without ever
+  seeing what values will run, and the model gets no guidance at all about
+  *which* values are reasonable: the model's-seat audit found no fallback
+  ranking and no value vocabulary anywhere in the provider surface.
+- Meanwhile the **keyless seat already ships exactly these values.** The local
+  planner's composite recipes carry fixed lexicon literals (temperature 0.25 /
+  tint 0.05 for warm-vintage; contrast 0.22 for punchy-contrast; clarity −0.18 /
+  radius 42 for portrait-warm-soft; …) and its intent table pins canonical
+  example values by test. These are audited, versioned, operator-visible
+  system constants — the same authority class as the
+  `gimpshop.apply_portable_look` preset ids the plan grammar already admits as
+  closed operations.
+
+So the two seats disagree: the keyless planner answers "warm this up" with a
+reviewable plan carrying shipped values; the provider seat can only guess
+between looks, photo actions, and refusal.
+
+## Decision
+
+### 1. A closed shipped-preset table
+
+`src/lib/automation/agent/agentPlanPresets.ts` ships
+`AGENT_PLAN_PRESETS_V1`, a frozen `Record` keyed by a closed
+`AgentPlanPresetIdV1` union. Every entry names:
+
+- a **label** (operator-facing, local copy),
+- the closed **tool**, **targetKind**, and (where the tool has an operation
+  vocabulary) **operation** — always members of the existing
+  `AGENT_PLAN_STEP_OPERATIONS_V1` vocabularies,
+- the concrete **params**, system-shipped constants derived from the local
+  planner's lexicon (composite-recipe literals where they exist, the intent
+  table's pinned canonical values otherwise, sign-mirrored where the lexicon's
+  own `goal-derived` direction admits both signs),
+- an optional **expectation template** in the lexicon's closed
+  `{metric, sign}` prediction shape, carrying only directions the fixed params
+  honestly justify (the same physics arguments, restated per preset).
+
+Preset ids match `^[a-z][a-z0-9-]{1,40}$`. The table covers every one of the
+15 lexicon intents, with strength variants where the lexicon ships two
+magnitudes (e.g. `warm-subtle` from portrait-warm-soft, `warm-strong` from
+warm-vintage). `resolveAgentPlanPresetV1(id)` returns the frozen entry or
+null; there is no other lookup path.
+
+A pinned test proves **every preset's params pass the same closed parser the
+equivalent direct tool call would face** (`parseAgentAddAdjustmentV1`,
+`parseAgentManageEffectV1`, `parseAgentSetLayerPropertiesV1`): a preset that
+could not execute legally is impossible to ship. A second pinned test proves
+the recipe-derived values are byte-equal to the lexicon literals they cite, so
+the two seats cannot drift apart silently.
+
+### 2. A plan step may reference a preset id
+
+The provider's `propose_plan` step schema gains one optional key, `presetId`,
+constrained to the closed id set. A preset-bearing step still names its
+`tool`, `targetKind`, and `operation` — the preset never widens what a plan
+step can say; it only supplies the values the card will show.
+
+### 3. Harness-side resolution, closed refusals, concrete card copy
+
+`src/ui/automation/runWorkspace/presetPlanAdmission.ts` resolves preset steps
+**before** `admitAgentRunPlanV1` runs, as a pure function with no store
+access:
+
+- an id is resolved against the closed table only — `preset-id-malformed` and
+  `unknown-preset` refuse the plan exactly like any other plan-admission
+  refusal (closed code, timeline entry, no card);
+- the step's own `tool`/`operation`/`targetKind` must equal the preset's
+  (`preset-tool-mismatch` / `preset-operation-mismatch` /
+  `preset-target-mismatch`), so a preset can never be smuggled onto a
+  different operation than the one it was audited for;
+- a well-formed operator goal must exist (`goal-malformed`), mirroring the
+  ADR 0021 relief's own positive-goal requirement;
+- on success the module returns the exact `AgentPlanStepV1`-shaped step for
+  admission, the concrete act (`tool` + fully-parametrized args, byte-stable
+  across calls), and **display rows naming every concrete value** for the
+  plan card. The operator who approves the plan approves the displayed
+  values, not a tool name.
+
+### 4. Execution flows only through the existing ADR 0021 channel
+
+Approval, drift matching, deferral timing, budgets, checkpoints, witnesses,
+and the execution policy are untouched. A preset-born step executes exactly
+like any approved plan step: the run loop supplies the pending step through
+`AgentExecutionPolicyOptions.approvedPlanStep`, and the parsers remain the
+safety floor. In addition, the admission module exports a strict pure
+comparator (`agentPresetPlanActMatchesV1`) so the workspace can hold a
+preset-born step's act to the **displayed** values: an act whose args deviate
+from the preset the operator saw is treated as ADR 0013 plan drift — teardown
+to review-every-change, never execution under the preset's name. Deviation
+tightens; it never widens.
+
+## Threat model
+
+**Can the model smuggle a value through a preset?** No, structurally:
+
+- The id resolves harness-side against a closed, frozen, null-prototype
+  table. An unknown or malformed id is a plan refusal — there is no partial
+  resolution, no fuzzy match, no fallback.
+- The model authors an *id*, never a number. Every number that reaches the
+  card and the executor is a shipped constant this repository ships, reviews,
+  and pins by test — the same trust class as portable looks and the local
+  planner's recipe literals, which already execute today under operator
+  approval.
+- The preset cannot escape its audited operation: tool/operation/target
+  mismatches refuse closed.
+- Nothing executes at resolution time. The resolved step still needs the
+  operator's plan approval (the card now showing concrete values), still
+  drift-matches per proposal, still passes the unchanged execution policy and
+  parser clamps, and a value deviation from the displayed preset is drift.
+- The id string itself is bounded (`^[a-z][a-z0-9-]{1,40}$`) and is never
+  rendered as free text — the card renders the table's own label and values.
+
+## Why this is NOT the held IMP36 feature
+
+IMP36 ("operator-picked repair values", held for explicit owner review) would
+let an operator type or pick **new** parameter values mid-run, and its ADR
+must therefore supersede the invariant. This ADR does the opposite: **no one
+picks a value at run time.** Every executable number is a pre-approved,
+shipped constant that existed in the repository before the run started; the
+operator's mid-run gesture is the same plan approve/decline ADR 0013 already
+defines, now better informed. The invariant is *routed through* — the
+operator approves the displayed shipped values on the plan card — never
+superseded, and IMP36 remains held.
+
+## Options considered
+
+**Teach the model to echo lexicon values into goal text or arguments**:
+rejected — model-authored numbers in executable arguments are exactly what
+the invariant forbids, and "the model repeats the right constant" is not a
+closed channel, it is a spelling test with an execution consequence.
+
+**Reuse `gimpshop.apply_portable_look` for qualitative goals**: rejected —
+looks are whole-image LUT-style treatments with their own catalog; they
+cannot express single-operation intents ("just warm it slightly"), and
+widening the look catalog into a parameter vocabulary would fork the value
+source away from the lexicon the keyless seat ships.
+
+**Let the plan card render model-proposed parameters directly**: rejected —
+that is a value channel wearing a display label; the card would launder
+model-authored numbers into operator consent. Closed ids resolving to shipped
+constants keep authorship where the audit can see it.
+
+## Consequences
+
+- "Warm this up a bit" becomes serviceable on the provider seat: the model
+  references `warm-subtle`, the card shows "Color temperature — temperature
+  0.18, tint 0.04", and one approval runs it through the unchanged ADR 0021
+  machinery.
+- Both seats now speak one value vocabulary, pinned to each other by test;
+  widening it is a reviewed edit to one closed table.
+- Six new closed refusal codes exist at plan admission
+  (`preset-id-malformed`, `unknown-preset`, `preset-tool-mismatch`,
+  `preset-operation-mismatch`, `preset-target-mismatch`, `goal-malformed`),
+  all exhaustively tested; none reaches the wire.
+- The provider-visible surface grows by one optional schema key and one
+  taught catalog string (`AGENT_PLAN_PRESET_TEACHING_V1`), both
+  cache-stable constants.
+- The preset table becomes load-bearing shipped copy: renaming a preset id is
+  a breaking change to taught model behavior and must be treated like a
+  command-id change (deliberate, with the teaching string and tests moving
+  together).
