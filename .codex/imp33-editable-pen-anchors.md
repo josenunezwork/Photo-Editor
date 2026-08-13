@@ -1,6 +1,7 @@
 # IMP33 — Editable Pen anchors
 
-**Status:** ⬜ todo
+**Status:** 🔵 in progress — the pure edit module, the `A` tool, and the read overlay shipped;
+the drag/commit interaction layer is the remaining work (see §Remaining)
 **Answers:** J1 #1 — "A pen tool you can't revise is a lasso with extra steps." Their highest-ranked
 fix.
 **Effort:** L (scope-reduced from XL — see §Scope) · **Sequencing:** serial after IMP32. Both touch
@@ -343,3 +344,36 @@ Insert-anchor on a segment (deferred, needs `closestPointOnCubic`); multi-anchor
 booleans; editing shapes beyond the first from the Inspector; **any agent authority over vector
 geometry** — `transform_layer` does not gain anchor editing, and this milestone adds no new agent
 capability, so it needs no ADR.
+
+---
+
+## Remaining (as of 2026-08-12)
+
+**Shipped:** `src/lib/vectorPathEdit.ts` with 24 tests (hit test, move anchor, move handle, break
+tangent, convert, delete, immutability, sentinel guard, store-validity of every result); the
+`directSelect` ToolId bound to **A** with its label, icon, status text, hint, toolbar placement,
+Essentials `More tools` placement, shortcut-reference row, and agent parity entry; and the committed
+anchor overlay, which now draws for **A** as well as **P**.
+
+**Not yet built — the interaction layer.** Selecting **A** today shows a vector layer's anchors and
+handles; it does not yet let you drag them. What is missing is exactly the four corrections this spec
+already works out, and none of the analysis changes:
+
+1. `VectorEditInteraction` in the closed union at `interactionTypes.ts:240`, carrying `startContent`,
+   `grabOffset`, `currentDocument`, and the derived `previewContent` (correction 2).
+2. Pointer down/move/up in `useCanvasInteraction`, mapping the **current** pointer with the fixed
+   grab offset — never accumulating a delta (correction 5). **Keep the bubble-phase `keydown`
+   registration; `nudgeListenerPhase.test.ts` pins it.**
+3. The restructured anchor mapper that preserves the `(shape, subpath, anchor)` triple, plus a
+   separate `drawVectorEditAnchors` for the selection highlight. `drawPenAnchors` and the draw-mode
+   path stay byte-unchanged (correction 3).
+4. `vectorSelection` on the store, and the in-place amendment to the `undoDocument` comment at
+   `editorStore.ts:1513` (correction 6).
+
+Commit through `updateVectorContent` — the single existing door, which already validates
+all-or-nothing, refuses locked layers, and re-rasterizes on both the do and undo hooks. Undo
+correctness is therefore already solved; do not add a second door.
+
+**The tool is honest in the meantime.** Its status hint reads "Select a shape or path layer to see
+its anchors and handles" — it describes what it does today rather than promising a gesture that is
+not wired. Update that string in the same commit that lands the drag.

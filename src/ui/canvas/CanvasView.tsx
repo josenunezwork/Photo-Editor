@@ -3550,10 +3550,12 @@ export function CanvasView() {
         }
       }
 
-      // With the Pen tool over a committed vector layer, show its outline and
-      // anchors read-only. v1 does not edit them (see the Lane E implementation
-      // record); this is orientation, not a handle affordance.
-      if (activeTool === 'pen' && interaction?.type !== 'pen') {
+      // Committed vector geometry, drawn for the two tools that care about it.
+      //
+      // Pen (P) shows it read-only, as orientation while you draw: v1 of the pen never edited
+      // committed anchors. Direct Selection (A) is the tool that does edit them (IMP33), and it
+      // shows the same overlay plus its selection highlight.
+      if ((activeTool === 'pen' || activeTool === 'directSelect') && interaction?.type !== 'pen') {
         const vectorLayer = activeVectorLayer(document);
 
         if (vectorLayer) {
