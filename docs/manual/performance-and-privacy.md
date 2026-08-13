@@ -139,7 +139,7 @@ measured in Chrome on a recent MacBook. That is one machine. Run it on yours.
 ### Where else performance state shows up
 
 - **Pro status bar** shows `Mem` with the estimated document memory, but only on very wide windows
-  (the 2xl breakpoint). Its tooltip reads "Approximate document memory … including layer pixels,
+  (1760 px and up). Its tooltip reads "Approximate document memory … including layer pixels,
   masks, selections, and undo history".
 - **View ▸ Copy Workspace Summary** includes a `Performance HUD:` line with its visibility.
 - **Reset Workspace** turns the HUD off again, along with restoring the rest of the layout state.

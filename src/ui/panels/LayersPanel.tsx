@@ -1733,7 +1733,14 @@ export function LayersPanel() {
 
       <div
         className={clsx(
-          'relative min-h-0 flex-1 overflow-hidden rounded border bg-input transition-colors duration-150 ease-pro',
+          // `overflow-y-auto`, not `overflow-hidden`. With `hidden` this container had no scroller of
+          // its own, so whenever the dock gave it less height than the stack needed the extra rows were
+          // simply CLIPPED — unreachable, with no scrollbar to say so. That is why a seven-layer
+          // document showed one row in the Pro dock: not compression, clipping. The dock now also
+          // reserves a floor for this section (see PRO_DOCK_STACK_CHROME_PX in PanelDock), but the
+          // floor sets a minimum and this makes the panel correct at ANY height, including short
+          // windows where no floor can fit six rows.
+          'relative min-h-0 flex-1 overflow-y-auto overscroll-contain rounded border bg-input transition-colors duration-150 ease-pro',
           fileDragActive ? 'border-accent bg-accent-surface' : 'border-border',
         )}
         onDragLeave={handleFileListDragLeave}
@@ -2200,7 +2207,15 @@ function LayerRow({
           aria-level={depth + 1}
           aria-selected={selected}
           className={clsx(
-            'focus-ring relative grid min-h-[48px] grid-cols-[22px_34px_minmax(0,1fr)_34px_18px] items-center gap-2 border-b border-border px-2 py-1.5 text-left last:border-b-0',
+            // The mask and lock tracks are `auto`, not fixed. Both cells are always rendered, because the row
+            // is a treegrid row and its cell count must stay constant — but MOST layers have neither a mask
+            // nor a lock, and fixed 34px/18px tracks reserved 52px of a 288px panel for two indicators that
+            // are usually absent. That is a quarter of the dock spent on nothing, while every layer name in
+            // the shipped screenshots truncates to about ten characters. `auto` collapses an empty cell to
+            // zero width and hands it to the name, which is the row's actual content.
+            //
+            // `group` is load-bearing for the rename button below — do not remove it.
+            'group focus-ring relative grid min-h-[48px] grid-cols-[22px_34px_minmax(0,1fr)_auto_auto] items-center gap-2 border-b border-border px-2 py-1.5 text-left last:border-b-0',
             'transition-colors duration-150 ease-pro hover:bg-hover',
             active && 'bg-active text-primary shadow-[inset_2px_0_0_var(--accent)]',
             selected && !active && 'bg-accent-muted text-primary shadow-[inset_1px_0_0_var(--accent)]',
@@ -2354,7 +2369,12 @@ function LayerRow({
                 <Tooltip content="Rename layer" side="left">
                   <button
                     aria-label={'Rename ' + layer.name}
-                    className="focus-ring grid h-5 w-5 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                    // Revealed on row hover or keyboard focus. Double-click and F2 already rename, so a
+                    // permanently visible pencil was spending scarce name width on a third way to do it.
+                    // `opacity-0` keeps it focusable and clickable, so the keyboard path is unchanged.
+                    // A coarse pointer has no hover at all, so touch keeps it permanently visible —
+                    // otherwise the affordance would simply vanish on a tablet.
+                    className="focus-ring grid h-5 w-5 shrink-0 place-items-center rounded text-muted opacity-0 transition-[color,background-color,opacity] duration-150 ease-pro hover:bg-hover hover:text-primary focus-visible:opacity-100 group-hover:opacity-100 [@media(pointer:coarse)]:opacity-100"
                     onClick={(event) => {
                       event.stopPropagation();
                       onRenameStart();
