@@ -59,6 +59,18 @@ export interface AgentRunReceiptV1 {
     sampleCount: number;
     metrics: Readonly<Record<string, unknown>>;
   }>[];
+  /**
+   * ADR 0024 amendment (partition, not veto). The operator-authored clauses a
+   * partitioned goal's plan did NOT serve, each with its closed reason code —
+   * carried so "partially done" can never read as "done" in the run's durable
+   * record. OPTIONAL in the exact-record sense: receipts from unpartitioned
+   * runs (and every receipt written before this field) carry no such own key.
+   * Display-only operator text: never steps, never authority, never model text.
+   */
+  readonly unservedClauses?: readonly Readonly<{
+    text: string;
+    reason: string;
+  }>[];
 }
 
 const OWN = Object.prototype.hasOwnProperty;
@@ -121,6 +133,28 @@ const JOURNAL_ERROR_CODES = new Set([
   "execution-failed",
   "capability-gap",
 ]);
+/**
+ * ADR 0024 amendment: the partition remainder's closed reason grammar —
+ * `unmatched`, `ambiguous`, or `unsafe-term:<term>` where the suffix is a
+ * lowercase whole word from the planner's closed unsafe-terms table. A local
+ * copy rather than an import, same rule as JOURNAL_SUMMARY_CODES above: the
+ * receipt parser validates untrusted persisted data against its own closed
+ * vocabulary. Keep in step with `AgentLocalPlannerUnservedClauseReasonV1`
+ * (agentLocalPlannerLexicon.ts).
+ */
+const UNSERVED_CLAUSE_REASON = /^(?:unmatched|ambiguous|unsafe-term:[a-z][a-z-]{0,31})$/;
+/**
+ * Every unserved clause is a trimmed substring of the operator's own goal, so
+ * each clause — and the clauses cumulatively — fit inside the goal's 2 000
+ * character cap. Local literal for the same reason as the pattern above; keep
+ * in step with `AGENT_GOAL_PREFLIGHT_GOAL_CHAR_CAP` (agentGoalPreflight.ts).
+ */
+const MAX_UNSERVED_CLAUSE_TEXT_CHARS = 2_000;
+/** Control and bidi-override characters never survive in operator goal text. */
+const UNSERVED_CLAUSE_TEXT_FORBIDDEN =
+  // eslint-disable-next-line no-control-regex
+  /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u202a-\u202e\u2066-\u2069]/;
+
 /** The only tool that can cancel an earlier same-run mutation. */
 const REVERT_TOOL = "gimpshop.revert_last_agent_change";
 const READ_TOOLS = new Set([
@@ -155,12 +189,15 @@ function ownDataRecord(value: unknown): Record<string, unknown> | null {
 function exact(
   value: unknown,
   keys: readonly string[],
+  optionalKeys: readonly string[] = [],
 ): Record<string, unknown> | null {
   const record = ownDataRecord(value);
   if (!record) return null;
   const actual = Object.keys(record);
-  return actual.length === keys.length &&
-    actual.every((key) => keys.includes(key))
+  return actual.length >= keys.length &&
+    actual.length <= keys.length + optionalKeys.length &&
+    keys.every((key) => actual.includes(key)) &&
+    actual.every((key) => keys.includes(key) || optionalKeys.includes(key))
     ? record
     : null;
 }
@@ -369,6 +406,49 @@ function inspections(value: unknown): readonly ParsedInspection[] | null {
   return immutableArray(output);
 }
 
+/**
+ * ADR 0024 amendment: the partition remainder, validated as untrusted data.
+ * `undefined` input means the optional field is absent (unpartitioned run or a
+ * pre-amendment receipt) and is passed through; anything present must be a
+ * dense, non-empty array of `{ text, reason }` records whose reasons match the
+ * closed pattern and whose operator-authored text is trimmed, control-free,
+ * and bounded — per clause and cumulatively — by the goal character cap the
+ * clauses were cut from. A cumulative bound with non-empty texts also bounds
+ * the entry count, so no separate count constant is needed. Returns `null`
+ * for a present-but-invalid remainder, refusing the whole receipt.
+ */
+function unservedClauses(
+  value: unknown,
+): AgentRunReceiptV1["unservedClauses"] | null | undefined {
+  if (value === undefined) return undefined;
+  if (
+    !Array.isArray(value) ||
+    value.length === 0 ||
+    Object.keys(value).length !== value.length
+  )
+    return null;
+  let cumulativeChars = 0;
+  const output: Readonly<{ text: string; reason: string }>[] = [];
+  for (let index = 0; index < value.length; index += 1) {
+    const entry = exact(value[index], ["text", "reason"]);
+    if (
+      !entry ||
+      typeof entry.text !== "string" ||
+      typeof entry.reason !== "string" ||
+      entry.text.length === 0 ||
+      entry.text !== entry.text.trim() ||
+      entry.text.length > MAX_UNSERVED_CLAUSE_TEXT_CHARS ||
+      UNSERVED_CLAUSE_TEXT_FORBIDDEN.test(entry.text) ||
+      !UNSERVED_CLAUSE_REASON.test(entry.reason)
+    )
+      return null;
+    cumulativeChars += entry.text.length;
+    if (cumulativeChars > MAX_UNSERVED_CLAUSE_TEXT_CHARS) return null;
+    output.push(immutable({ text: entry.text, reason: entry.reason }));
+  }
+  return immutableArray(output);
+}
+
 function hasValidSuccessfulSemantics(
   entry: AgentRunReceiptV1["journal"][number],
 ): boolean {
@@ -447,15 +527,13 @@ function hasCoherentTerminal(
 }
 
 function buildAgentRunReceiptUnsafe(value: unknown): AgentRunReceiptV1 | null {
-  const input = exact(value, [
-    "model",
-    "profile",
-    "budget",
-    "counts",
-    "terminal",
-    "journal",
-    "readResults",
-  ]);
+  const input = exact(
+    value,
+    ["model", "profile", "budget", "counts", "terminal", "journal", "readResults"],
+    // ADR 0024 amendment: the partition remainder is the closed grammar's one
+    // OPTIONAL input field; every input without it builds byte-identically.
+    ["unservedClauses"],
+  );
   if (
     !input ||
     typeof input.model !== "string" ||
@@ -472,12 +550,14 @@ function buildAgentRunReceiptUnsafe(value: unknown): AgentRunReceiptV1 | null {
   const terminal = exact(input.terminal, ["stage", "status"]);
   const parsedJournal = journal(input.journal);
   const parsedInspections = inspections(input.readResults);
+  const parsedUnservedClauses = unservedClauses(input.unservedClauses);
   if (
     !parsedBudget ||
     !counts ||
     !terminal ||
     !parsedJournal ||
     !parsedInspections ||
+    parsedUnservedClauses === null ||
     typeof terminal.stage !== "string" ||
     !STAGES.has(terminal.stage as ReceiptStage) ||
     typeof terminal.status !== "string" ||
@@ -599,6 +679,11 @@ function buildAgentRunReceiptUnsafe(value: unknown): AgentRunReceiptV1 | null {
     }),
     journal: immutableArray(parsedJournal.map((entry) => entry.receipt)),
     inspections: immutableArray(parsedInspections.map((entry) => entry.receipt)),
+    // Conditionally spread: an `undefined`-valued own name would break the
+    // canonicalization and exact-record round trips every reader depends on.
+    ...(parsedUnservedClauses !== undefined
+      ? { unservedClauses: parsedUnservedClauses }
+      : {}),
   });
 }
 
@@ -716,6 +801,17 @@ export function agentRunReceiptMarkdownV1(receipt: AgentRunReceiptV1): string {
           (inspection) =>
             `- Revision ${inspection.documentRevision}: ${inspection.scope}, ${inspection.sampleCount} samples — ${canonicalStableJson(inspection.metrics)}`,
         )),
+    // ADR 0024 amendment: a partitioned run's durable record states what was
+    // NOT done, so "partially done" can never read as "done".
+    ...(receipt.unservedClauses !== undefined && receipt.unservedClauses.length > 0
+      ? [
+          "",
+          "## Not Included (Unserved Clauses)",
+          ...receipt.unservedClauses.map(
+            (clause) => `- “${clause.text}” · ${clause.reason}`,
+          ),
+        ]
+      : []),
   ];
   return lines.join("\n");
 }

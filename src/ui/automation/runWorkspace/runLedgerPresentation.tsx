@@ -132,6 +132,74 @@ export function LedgerDisclosure({
  * on every ordinary run would be noise, and the count is on the exported
  * receipt regardless.
  */
+/**
+ * ADR 0024 amendment: the partition remainder in the durable record.
+ *
+ * A partitioned run served some of the operator's clauses and handed the rest
+ * back; without this, its receipt reads exactly like a fully-served run —
+ * "partially done" masquerading as "done". The wording mirrors the plan card's
+ * remainder block (`PlanReviewCard.tsx`), so the promise made at approval time
+ * and the record kept afterwards read the same way.
+ *
+ * Defensive by design: stored receipts are untrusted persisted data, so each
+ * entry is re-checked here (string text, closed reason pattern, bounded
+ * length) and anything else renders nothing rather than something wrong.
+ * Renders nothing when the receipt carries no remainder — every unpartitioned
+ * and pre-amendment receipt.
+ */
+export function UnservedClausesNotice({
+  testId,
+  unservedClauses,
+}: {
+  readonly testId?: string;
+  readonly unservedClauses: AgentRunReceiptV1["unservedClauses"];
+}) {
+  const clauses = Array.isArray(unservedClauses)
+    ? unservedClauses.filter(
+        (clause) =>
+          typeof clause?.text === "string" &&
+          clause.text.length > 0 &&
+          clause.text.length <= 2_000 &&
+          typeof clause.reason === "string" &&
+          /^(?:unmatched|ambiguous|unsafe-term:[a-z][a-z-]{0,31})$/.test(
+            clause.reason,
+          ),
+      )
+    : [];
+  if (clauses.length === 0) return null;
+  return (
+    <div
+      className="mt-2 rounded border border-border bg-panel p-3"
+      data-agent-run-unserved-clauses={String(clauses.length)}
+      data-testid={testId}
+    >
+      <p className="text-[13px] font-medium text-primary">
+        Not included in this run — these stayed yours:
+      </p>
+      <ul className="mt-2 space-y-1">
+        {clauses.map((clause) => (
+          <li className="text-[12px] leading-4 text-secondary" key={clause.text}>
+            “{clause.text}”{" "}
+            <span className="text-muted">
+              {clause.reason.startsWith("unsafe-term:")
+                ? "— needs you (" +
+                  clause.reason.slice("unsafe-term:".length) +
+                  " is a human step here)"
+                : clause.reason === "ambiguous"
+                  ? "— could mean more than one thing"
+                  : "— not something the on-device planner knows yet"}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 text-[11px] leading-4 text-muted">
+        Only the approved steps ran. Nothing here was queued, guessed, or done
+        for you.
+      </p>
+    </div>
+  );
+}
+
 export function RepairAccountingNotice({
   counts,
   testId,

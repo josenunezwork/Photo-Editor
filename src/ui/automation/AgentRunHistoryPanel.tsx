@@ -34,6 +34,7 @@ import {
   LedgerFact,
   LedgerFacts,
   RepairAccountingNotice,
+  UnservedClausesNotice,
 } from "./runWorkspace/runLedgerPresentation";
 import {
   agentOutcomeMetCountV1,
@@ -751,6 +752,12 @@ export function AgentRunHistoryPanel({
             <StoredOutcomeCard record={selectedEntry.outcome} />
           ) : null}
           <RepairAccountingNotice counts={selectedEntry.receipt.counts} />
+          {/* ADR 0024 amendment: a stored partitioned run states the clauses
+              it did NOT serve, in the plan card's own wording. */}
+          <UnservedClausesNotice
+            testId="stored-run-unserved"
+            unservedClauses={selectedEntry.receipt.unservedClauses}
+          />
           {selectedEntry.goalText.trim().length > 0 ? (
             <div className="mt-2 rounded border border-border bg-input p-3">
               <p className="text-[11px] text-muted">

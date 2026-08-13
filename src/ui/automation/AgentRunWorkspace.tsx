@@ -4,6 +4,7 @@ import {
   lazy,
   Suspense,
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -20,9 +21,20 @@ const localAiCompanionEnabled =
 
 import { Pause, Play, Square } from "lucide-react";
 
-import type {
-  AgentCompanionStreamEvent,
+// The value import is already in this chunk's graph via `runWorkspace/copy.ts`;
+// only the route-bearing companion CLIENT stays behind the compile-time flag.
+import {
+  AgentCompanionFailureError,
+  type AgentCompanionStreamEvent,
 } from "@/lib/automation/provider/agentCompanion";
+// ADR 0029 follow-up — the hosted provider path. The context is app-wide (a
+// disabled value in offline/static builds, `null` in bare test mounts), and
+// the seam module resolves it into an inert transport binding or `null`.
+import { HostedAccessContext } from "@/ui/hosted/HostedAccessContext";
+import {
+  resolveHostedAgentRunTransportV1,
+  type HostedAgentRunTransportV1,
+} from "./runWorkspace/hostedProviderTransport";
 import {
   buildAgentDocumentGraphV1,
 } from "@/lib/automation/agent/agentDocumentGraph";
@@ -387,9 +399,16 @@ import { useAgentRunKeyboard } from "./runWorkspace/useAgentRunKeyboard";
 const loadAgentCompanion = __LOCAL_AI_COMPANION__
   ? () => import("@/lib/automation/provider/agentCompanion")
   : null;
-const agentRunCompanionReceiptModel = __LOCAL_AI_COMPANION__
-  ? GEMINI_AGENT_RUN_MODEL
-  : AGENT_LOCAL_PLANNER_VERSION;
+/**
+ * The model id a receipt names, per run source. A provider run — dev companion
+ * OR the ADR 0029 hosted transport — always stamps the fixed provider model,
+ * because both transports refuse any envelope naming another model; a keyless
+ * run names the stable local planner id. Before the hosted wiring this could
+ * fold on the compile-time flag alone (a production build had no provider
+ * path); a hosted production run made that fold dishonest.
+ */
+const agentRunReceiptModelFor = (source: AgentRunSourceV1): string =>
+  source === "local-planner" ? AGENT_LOCAL_PLANNER_VERSION : GEMINI_AGENT_RUN_MODEL;
 
 /**
  * These settings dialogs only become reachable after their explicit buttons
@@ -570,6 +589,26 @@ export function AgentRunWorkspace({
   const hydrateLibrary = useLibraryStore((state) => state.hydrateLibrary);
   const [companionState, setCompanionState] =
     useState<CompanionState>("checking");
+  /**
+   * ADR 0029 follow-up — which transport answers the provider ("gemini") run
+   * source: the dev loopback companion, or the hosted Edge Function transport.
+   * `null` while neither is ready, which leaves the keyless local planner as
+   * the only source, byte-identical to the pre-wiring behaviour. The hosted
+   * kind is only ever reached when no dev companion reports ready, and it
+   * changes TRANSPORT, not authority: the identical validation ladder runs
+   * inside the transport and the identical review pipeline runs downstream.
+   */
+  const [providerTransportKind, setProviderTransportKind] = useState<
+    "companion" | "hosted" | null
+  >(null);
+  const providerTransportKindRef = useRef<"companion" | "hosted" | null>(null);
+  /** The resolved hosted binding the dispatch branch uses; inert, no key material. */
+  const hostedTransportRef = useRef<HostedAgentRunTransportV1 | null>(null);
+  /**
+   * The app-wide hosted-access context (a disabled value in offline/static
+   * builds; `null` in bare test mounts, which reads as "gate off").
+   */
+  const hostedAccess = useContext(HostedAccessContext);
   const [goal, setGoal] = useState("");
   const [preview, setPreview] = useState<PreparedPreview | null>(null);
   const [previewTransferState, setPreviewTransferState] =
@@ -608,7 +647,13 @@ export function AgentRunWorkspace({
   const runSourceRef = useRef<AgentRunSourceV1>(
     localAiCompanionEnabled ? "gemini" : "local-planner",
   );
-  const effectiveRunSource: AgentRunSourceV1 = localAiCompanionEnabled
+  // ADR 0029 follow-up: the provider source exists where the dev companion is
+  // compiled in (its historical presentation, connected or not) OR where the
+  // hosted transport has resolved ready. With neither, the keyless local
+  // planner is the only source — byte-identical to the pre-wiring build.
+  const providerSourceOffered =
+    localAiCompanionEnabled || providerTransportKind === "hosted";
+  const effectiveRunSource: AgentRunSourceV1 = providerSourceOffered
     ? resolveAgentRunSourceV1(runSourceChoice, companionState === "ready")
     : "local-planner";
   const runSourceInvalidationRef = useRef(effectiveRunSource);
@@ -731,6 +776,17 @@ export function AgentRunWorkspace({
   // Set by the local-planner branch when a partitioned plan arrives; consumed when the review
   // card is built. Display-only operator text (ADR 0024 amendment) — never steps, never wire.
   const planUnservedClausesRef = useRef<readonly { text: string; reason: string }[] | null>(null);
+  /**
+   * ADR 0024 amendment follow-up: the remainder, RUN-scoped for the receipt.
+   * The planner emits `unservedClauses` on the plan-proposal turn only and the
+   * per-turn ref above is nulled by every later turn, so the durable record
+   * needs this sticky copy: set when a partitioned plan turn arrives, cleared
+   * wherever the run's journal record is cleared. State, not only a ref,
+   * because the receipt memo and the history append depend on it.
+   */
+  const [runUnservedClauses, setRunUnservedClauses] = useState<
+    readonly { text: string; reason: string }[] | null
+  >(null);
   const pendingPlanReviewRef = useRef<Readonly<{
     view: AgentRunPlanViewV1;
     resolve: (decision: "approve" | "decline") => void;
@@ -1121,42 +1177,72 @@ export function AgentRunWorkspace({
     [planPreviewConsentIsLive],
   );
 
+  const setProviderTransport = useCallback(
+    (
+      kind: "companion" | "hosted" | null,
+      hosted: HostedAgentRunTransportV1 | null,
+    ) => {
+      providerTransportKindRef.current = kind;
+      hostedTransportRef.current = kind === "hosted" ? hosted : null;
+      setProviderTransportKind(kind);
+    },
+    [],
+  );
+
   const checkCompanion = useCallback(async () => {
-    if (loadAgentCompanion === null) {
-      setCompanionState("unavailable");
-      setStatusCode("companion-unavailable");
-      return;
-    }
     setCompanionState("checking");
     setStatusCode("checking-companion");
-    try {
-      const companion = await loadAgentCompanion();
-      const status = await companion.getAgentCompanionStatus();
-      if (!mountedRef.current) return;
-      if (!status.ready) {
+    // The dev loopback companion, where compiled in and ready, stays the
+    // provider transport unchanged.
+    if (loadAgentCompanion !== null) {
+      try {
+        const companion = await loadAgentCompanion();
+        const status = await companion.getAgentCompanionStatus();
+        if (!mountedRef.current) return;
+        if (status.ready) {
+          setProviderTransport("companion", null);
+          setCompanionState("ready");
+          setStatusCode("companion-ready");
+          return;
+        }
         if (status.reason === "incompatible") {
+          setProviderTransport(null, null);
           setCompanionState("incompatible");
           setStatusCode("companion-incompatible");
-        } else {
-          setCompanionState("unavailable");
-          setStatusCode("companion-unavailable");
+          return;
         }
-      } else {
-        setCompanionState("ready");
-        setStatusCode("companion-ready");
+      } catch {
+        // Fall through to the hosted probe; total absence is handled below.
       }
-    } catch {
-      if (mountedRef.current) {
-        setCompanionState("unavailable");
-        setStatusCode("companion-unavailable");
-      }
+      if (!mountedRef.current) return;
     }
-  }, []);
+    // ADR 0029 follow-up: with no ready dev companion, the hosted Edge
+    // Function transport may answer the provider path — doubly gated on the
+    // hosted build config and a signed-in session, resolved as a pure
+    // predicate before anything is offered. Absent or failed, the workspace
+    // degrades to the keyless planner exactly like today's absent companion,
+    // under the same `companion-unavailable` code the kill-path guarantees.
+    let hosted: HostedAgentRunTransportV1 | null = null;
+    try {
+      hosted = await resolveHostedAgentRunTransportV1(hostedAccess);
+    } catch {
+      hosted = null;
+    }
+    if (!mountedRef.current) return;
+    if (hosted) {
+      setProviderTransport("hosted", hosted);
+      setCompanionState("ready");
+      setStatusCode("companion-ready");
+    } else {
+      setProviderTransport(null, null);
+      setCompanionState("unavailable");
+      setStatusCode("companion-unavailable");
+    }
+  }, [hostedAccess, setProviderTransport]);
 
   useEffect(() => {
     mountedRef.current = true;
-    if (localAiCompanionEnabled) void checkCompanion();
-    else setCompanionState("unavailable");
+    void checkCompanion();
     return () => {
       mountedRef.current = false;
     };
@@ -1400,6 +1486,8 @@ export function AgentRunWorkspace({
     checkpointEpochRef.current += 1;
     journalRef.current = [];
     cumulativeRawJournalRef.current = [];
+    // ADR 0024 amendment: the run record is cleared, so its remainder is too.
+    setRunUnservedClauses(null);
     readResultsRef.current = Object.freeze([]);
     checkpointDiffResultsRef.current = Object.freeze([]);
     pendingCheckpointDiffRef.current = false;
@@ -2485,6 +2573,8 @@ export function AgentRunWorkspace({
         checkpointEpochRef.current += 1;
         journalRef.current = [];
         cumulativeRawJournalRef.current = [];
+        // ADR 0024 amendment: the run record is cleared, so its remainder is too.
+        setRunUnservedClauses(null);
         persistedCheckpointJournalRef.current = [];
         setContinuationSeed(null);
       }
@@ -2949,7 +3039,42 @@ export function AgentRunWorkspace({
             planned.unservedClauses !== undefined && planned.unservedClauses.length > 0
               ? planned.unservedClauses
               : null;
+          // ADR 0024 amendment follow-up: the remainder rides the plan turn
+          // only, but it describes the RUN — keep the sticky copy the receipt
+          // carries so the durable record still states it at terminal time.
+          if (planUnservedClausesRef.current) {
+            setRunUnservedClauses(planUnservedClausesRef.current);
+          }
           response = planned.envelope;
+        } else if (providerTransportKindRef.current === "hosted") {
+          // ADR 0029 follow-up — the hosted Edge Function transport answers
+          // the provider turn when no dev companion is ready. One blocking
+          // JSON reply, no stream; the transport itself re-runs the entire
+          // companion validation ladder (strict request parse, bounded read,
+          // strict envelope parse, run/turn/observation binding, fixed-model
+          // check, digest re-verification) and throws the closed
+          // AgentCompanionFailureError codes, so every downstream budget,
+          // review, consent, and status surface is byte-unchanged. A stale or
+          // torn-down gate fails closed as `companion-unavailable` — the
+          // identical degradation to today's absent companion.
+          const hosted = hostedTransportRef.current;
+          if (hosted === null)
+            throw new AgentCompanionFailureError("companion-unavailable");
+          lastProviderDispatchStartedAtRef.current = Date.now();
+          // Telemetry observes only that a provider request is in flight and
+          // how long it took; it never sees request or response content.
+          telemetryRef.current?.providerRequestStarted();
+          try {
+            response = await hosted.requestTurn(parsedOutgoingRequest, {
+              planArmed: planModeArmedRef.current === true,
+              signal: controller.signal,
+            });
+            telemetryRef.current?.providerRequestSettled();
+          } catch (error) {
+            // A failed or aborted dispatch records no latency sample.
+            telemetryRef.current?.providerRequestAbandoned();
+            throw error;
+          }
         } else {
           const loadCompanion = loadAgentCompanion;
           if (loadCompanion === null)
@@ -3421,6 +3546,8 @@ export function AgentRunWorkspace({
             checkpointEpochRef.current += 1;
             journalRef.current = [];
             cumulativeRawJournalRef.current = [];
+            // ADR 0024 amendment: the run record is cleared, so its remainder is too.
+            setRunUnservedClauses(null);
             readResultsRef.current = Object.freeze([]);
             checkpointDiffResultsRef.current = Object.freeze([]);
             pendingCheckpointDiffRef.current = false;
@@ -4089,7 +4216,14 @@ export function AgentRunWorkspace({
     } catch (error) {
       if (!controller.signal.aborted) {
         const code = fixedFailureCode(error);
-        if (code === "companion-unavailable") setCompanionState("unavailable");
+        if (code === "companion-unavailable") {
+          setCompanionState("unavailable");
+          // ADR 0029 kill-path: a hosted transport that failed closed stops
+          // being offered, so the run source degrades to the keyless planner
+          // exactly like today's absent companion. A later Recheck (or
+          // remount) re-probes the gate.
+          setProviderTransport(null, null);
+        }
         await prepareLocalFinalReviewAfterConfirmedMutation({
           forceFreshAfterPriorEvidence: true,
         });
@@ -4174,6 +4308,8 @@ export function AgentRunWorkspace({
     checkpointEpochRef.current += 1;
     journalRef.current = [];
     cumulativeRawJournalRef.current = [];
+    // ADR 0024 amendment: the run record is cleared, so its remainder is too.
+    setRunUnservedClauses(null);
     readResultsRef.current = Object.freeze([]);
     checkpointDiffResultsRef.current = Object.freeze([]);
     pendingCheckpointDiffRef.current = false;
@@ -4235,6 +4371,8 @@ export function AgentRunWorkspace({
       checkpointEpochRef.current += 1;
       journalRef.current = [];
       cumulativeRawJournalRef.current = [];
+      // ADR 0024 amendment: the run record is cleared, so its remainder is too.
+      setRunUnservedClauses(null);
       readResultsRef.current = Object.freeze([]);
       checkpointDiffResultsRef.current = Object.freeze([]);
       pendingCheckpointDiffRef.current = false;
@@ -4552,16 +4690,18 @@ export function AgentRunWorkspace({
       buildAgentRunReceiptV1({
         // IMP15 lane E — the receipt names the planner that actually ran:
         // the stable local id for local runs, never a Gemini model id.
-        model:
-          runSourceLive === "local-planner"
-            ? AGENT_LOCAL_PLANNER_VERSION
-            : agentRunCompanionReceiptModel,
+        model: agentRunReceiptModelFor(runSourceLive),
         profile: AGENT_RUN_PROFILE,
         budget: activeRunBudgetRef.current,
         counts: { turns, mutations, visualObservations: visuals },
         terminal: { stage: receiptStage, status: statusCode },
         journal: fullRawJournal,
         readResults,
+        // ADR 0024 amendment: a partitioned run's receipt carries the clauses
+        // its plan did NOT serve, so "partially done" never reads as "done".
+        ...(runUnservedClauses && runUnservedClauses.length > 0
+          ? { unservedClauses: runUnservedClauses }
+          : {}),
       }),
     [
       fullRawJournal,
@@ -4569,6 +4709,7 @@ export function AgentRunWorkspace({
       readResults,
       receiptStage,
       runSourceLive,
+      runUnservedClauses,
       statusCode,
       turns,
       visuals,
@@ -4677,6 +4818,8 @@ export function AgentRunWorkspace({
       checkpointEpochRef.current += 1;
       journalRef.current = [];
       cumulativeRawJournalRef.current = [];
+      // ADR 0024 amendment: the run record is cleared, so its remainder is too.
+      setRunUnservedClauses(null);
       rejectedProposalRef.current = null;
       resultEligibilityRef.current = null;
       rendererRecoveryRequiredRef.current = false;
@@ -5718,16 +5861,17 @@ export function AgentRunWorkspace({
     try {
       receipt = buildAgentRunReceiptV1({
         // IMP15 lane E — honest model identity for local-planner runs.
-        model:
-          runSourceLive === "local-planner"
-            ? AGENT_LOCAL_PLANNER_VERSION
-            : agentRunCompanionReceiptModel,
+        model: agentRunReceiptModelFor(runSourceLive),
         profile: AGENT_RUN_PROFILE,
         budget: activeRunBudgetRef.current,
         counts: { turns, mutations, visualObservations: visuals },
         terminal: { stage, status: statusCode },
         journal,
         readResults: readResultsRef.current,
+        // ADR 0024 amendment: the durable stored record states the remainder.
+        ...(runUnservedClauses && runUnservedClauses.length > 0
+          ? { unservedClauses: runUnservedClauses }
+          : {}),
       });
     } catch {
       receipt = null;
@@ -5772,6 +5916,7 @@ export function AgentRunWorkspace({
     mutations,
     now,
     runSourceLive,
+    runUnservedClauses,
     stage,
     statusCode,
     turns,
@@ -5820,6 +5965,8 @@ export function AgentRunWorkspace({
           checkpointEpochRef.current += 1;
           journalRef.current = [];
           cumulativeRawJournalRef.current = [];
+          // ADR 0024 amendment: the run record is cleared, so its remainder is too.
+          setRunUnservedClauses(null);
           // IMP15 lane F: hydration restores redacted counters only; the
           // accepted-mutation ledger stays empty so a resumed run can never
           // export a partial procedure.
@@ -6307,7 +6454,16 @@ export function AgentRunWorkspace({
             chrome at all. See `AgentRunHeaderControls.tsx`. */}
         <AgentRunHeaderRail
           status={
-            localAiCompanionEnabled ? (
+            // ADR 0029: a ready hosted transport gets an honest provider pill —
+            // an "On-device" pill would contradict the hosted source it offers.
+            providerTransportKind === "hosted" ? (
+              <AgentRunHeaderStatus
+                ariaLabel="Gemini available through the hosted service"
+                tone="ready"
+              >
+                Hosted Gemini Ready
+              </AgentRunHeaderStatus>
+            ) : localAiCompanionEnabled ? (
               <AgentRunHeaderStatus
                 ariaLabel={
                   companionState === "ready"
@@ -6824,7 +6980,13 @@ export function AgentRunWorkspace({
                   disabled={goalLocked || Boolean(controllerRef.current)}
                   effective={activeRunSource}
                   onChoose={setRunSourceChoice}
-                  showCompanion={localAiCompanionEnabled}
+                  // ADR 0029: the hosted transport is offered as the provider
+                  // source with its own honest copy; the dev companion keeps
+                  // its historical presentation whenever it is compiled in.
+                  providerVariant={
+                    providerTransportKind === "hosted" ? "hosted" : "companion"
+                  }
+                  showCompanion={providerSourceOffered}
                 />
                 <GoalComposerHelpers
                   goalIsBlank={goal.trim().length === 0}
@@ -6948,6 +7110,23 @@ export function AgentRunWorkspace({
                             only on this device. No network request is made and
                             nothing is sent to any provider.
                           </p>
+                        ) : providerTransportKind === "hosted" ? (
+                          /* ADR 0029 consent framing, verbatim in spirit: only
+                             goal text and bounded observations cross — plus
+                             this consented preview — through the hosted
+                             service to the provider; the key stays on the
+                             server and the browser never holds it. This is the
+                             verbose provider-grade copy, never the shortened
+                             keyless copy. */
+                          <p className="mt-2 rounded border border-accent bg-accent-surface p-2 text-[11px] leading-4 text-secondary">
+                            Interactive S sends your displayed goal text,
+                            provider-safe observations, bounded progress
+                            receipts, and this exact preview to Google Gemini
+                            through the GIMPshop hosted service for this
+                            reviewed segment. The service holds the provider
+                            key; this browser never does. Do not send sensitive
+                            imagery.
+                          </p>
                         ) : (
                           <p className="mt-2 rounded border border-accent bg-accent-surface p-2 text-[11px] leading-4 text-secondary">
                             Interactive S sends Google Gemini this exact preview,
@@ -6988,6 +7167,16 @@ export function AgentRunWorkspace({
                               turns and {AGENT_RUN_OPERATIONAL_BUDGET.maxMutations}{" "}
                               edits. Nothing leaves the browser, and review is
                               required after every edit.
+                            </>
+                          ) : providerTransportKind === "hosted" ? (
+                            <>
+                              I approve Interactive S sending this exact preview,
+                              the displayed goal text, provider-safe
+                              observations, and bounded run progress to Google
+                              Gemini through the hosted service for this segment
+                              of up to {AGENT_RUN_OPERATIONAL_BUDGET.maxTurns}{" "}
+                              turns and {AGENT_RUN_OPERATIONAL_BUDGET.maxMutations}{" "}
+                              edits. Review is required after every edit.
                             </>
                           ) : (
                             <>
