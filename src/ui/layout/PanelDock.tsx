@@ -118,6 +118,34 @@ const ESSENTIAL_PANEL_ICONS: Record<EssentialPanelDockPanelId, LucideIcon> = {
   color: Palette,
 };
 
+// The Layers list is the one surface in the stack group that must not lose a
+// height argument. Everything above it in that group is fixed chrome, so when
+// the split hands the group less room than the chrome plus a usable list, the
+// group's scroll viewport clips the list first: measured on the shipped
+// 1280x720 Pro screenshot, a seven-layer document rendered five rows of controls
+// and exactly ONE layer row.
+//
+// The floor below is the height the stack group needs for six rows:
+//   28  group header (h-7)
+//  +37  Layers panel header (h-9 + 1px rule)
+//  +187 the Layers panel's own chrome (blend/opacity, selected-layer strip,
+//       search, the four-chip stats grid, the colour filter row, gaps, padding)
+//  +2   the list container's border
+//  ---
+//   254 before a single row is drawn
+const PRO_DOCK_LAYER_ROW_PX = 48;
+const PRO_DOCK_LAYER_ROW_FLOOR = 6;
+const PRO_DOCK_STACK_CHROME_PX = 254;
+const PRO_DOCK_STACK_FLOOR_PX =
+  PRO_DOCK_STACK_CHROME_PX + PRO_DOCK_LAYER_ROW_FLOOR * PRO_DOCK_LAYER_ROW_PX;
+// …but a floor that overflows a short window is worse than the bug it fixes, so
+// the Inspector group — which has its own scroll and can absorb the difference —
+// keeps this much before the floor is allowed to take anything. `max(0px, …)`
+// keeps the track valid on a dock shorter than the reserve itself, where the
+// clamp collapses the floor and the plain fr split takes over unchanged.
+const PRO_DOCK_INSPECTOR_RESERVE_PX = 240;
+const PRO_DOCK_STACK_MIN_TRACK = `max(0px, min(${PRO_DOCK_STACK_FLOOR_PX}px, 100% - ${PRO_DOCK_INSPECTOR_RESERVE_PX}px))`;
+
 // Drawer transitions and lazy panel mounting can span several render frames on
 // constrained devices. One second keeps the handoff responsive without leaving
 // a retry loop running indefinitely when the Automation panel is unavailable.
@@ -434,7 +462,11 @@ export function PanelDock() {
       data-pro-panel-dock="split"
       ref={proDockRef}
       style={{
-        gridTemplateRows: `minmax(0, ${proSplitPercent}fr) 5px minmax(0, ${100 - proSplitPercent}fr)`,
+        // A collapsed section stays collapsed and claims nothing: the floor is
+        // the layer *list's* floor, so it only applies while Layers is open.
+        gridTemplateRows: `minmax(${
+          collapsedPanels.layers ? "0px" : PRO_DOCK_STACK_MIN_TRACK
+        }, ${proSplitPercent}fr) 5px minmax(0, ${100 - proSplitPercent}fr)`,
       }}
     >
       <ProDockGroup
@@ -597,14 +629,30 @@ function ProDockGroup({
       className="flex min-h-0 min-w-0 w-full flex-col overflow-hidden"
       data-pro-dock-group={name}
     >
-      <header className="flex h-7 min-w-0 shrink-0 items-center justify-between gap-2 border-b border-border bg-app px-2.5">
-        <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-muted">
-          {label}
-        </span>
-        <span className="min-w-0 truncate text-right text-[9px] text-muted">
-          {detail}
-        </span>
-      </header>
+      {/*
+        The detail used to sit beside the label as 9px right-aligned text with
+        `truncate`, and it never once fit: the dock is 240–420px wide by
+        contract, and at 288px "Selected-layer controls first; specialist panels
+        stay nearby" rendered as "…specialist panels st…" while pushing its own
+        label onto two lines. Truncated help is worse than no help. The two
+        remaining options were to wrap it (12–22px of extra chrome per group, in
+        the one dock whose Layers list is already starved — see
+        PRO_DOCK_STACK_FLOOR_PX) or to make it help on demand. It is on demand:
+        the sentence is unchanged and complete in the header's tooltip, still in
+        the accessibility tree for assistive tech, and the visible row stays one
+        crisp 28px line whose label no longer has to compete for width.
+      */}
+      <Tooltip content={detail} side="left">
+        <header
+          className="flex h-7 min-w-0 shrink-0 items-center gap-2 border-b border-border bg-app px-2.5"
+          data-pro-dock-group-header={name}
+        >
+          <span className="min-w-0 truncate text-[10px] font-semibold uppercase tracking-[0.12em] text-muted">
+            {label}
+          </span>
+          <span className="sr-only">{detail}</span>
+        </header>
+      </Tooltip>
       <ScrollArea.Root className="min-h-0 min-w-0 w-full flex-1 overflow-hidden">
         <ScrollArea.Viewport
           className="h-full min-w-0 w-full [&>div]:!block [&>div]:min-w-0 [&>div]:w-full"

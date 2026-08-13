@@ -260,8 +260,9 @@ linear→sRGB conversion for display. When the device's WebGL2 lacks
 `EXT_color_buffer_float`, the engine falls back to RGBA8 intermediates.
 
 **Where you can read this.** The **Pro** status bar shows a colour pipeline chip
-on wide windows. Essentials does not show it, and with no document open the
-status bar drops to its "No document" form and the chip disappears entirely:
+on wide windows (1280 px and up). Essentials does not show it, and with no
+document open the status bar drops to its "No document" form and the chip
+disappears entirely:
 
 - `RGB/Linear F16` — the float pipeline is active.
 - `RGB/Linear U8` — the 8-bit fallback is active. The tooltip substitutes

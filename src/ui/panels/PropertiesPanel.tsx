@@ -2087,42 +2087,48 @@ function TextEditorSection({
         spellCheck={false}
         value={contentDraft ?? text.content}
       />
-      <div className="grid grid-cols-5 gap-1">
-        <TextActionButton
-          disabled={locked}
-          icon={<AlignCenter aria-hidden="true" className="h-3.5 w-3.5" />}
-          label="Center text in canvas"
-          onClick={() => centerTextLayer(layer.id)}
-          tooltip={locked ? 'Unlock the text layer to center it' : 'Center rendered text in the canvas'}
-        />
-        <TextActionButton
-          disabled={locked}
-          icon={<Sparkles aria-hidden="true" className="h-3.5 w-3.5" />}
-          label="Fit text to canvas"
-          onClick={() => fitTextLayerToBounds(layer.id)}
-          tooltip={locked ? 'Unlock the text layer to fit it' : 'Fit rendered text inside the canvas'}
-        />
-        <TextActionButton
-          disabled={locked}
-          icon={<SlidersHorizontal aria-hidden="true" className="h-3.5 w-3.5" />}
-          label="Fit text to canvas width"
-          onClick={() => fitTextLayerToWidth(layer.id)}
-          tooltip={locked ? 'Unlock the text layer to fit it' : 'Scale rendered text to the canvas width'}
-        />
-        <TextActionButton
-          icon={<Search aria-hidden="true" className="h-3.5 w-3.5" />}
-          label="Text to selection"
-          onClick={() => textLayerToSelection(layer.id)}
-          tooltip="Convert rendered text alpha into a live selection"
-        />
-        <TextActionButton
-          disabled={locked}
-          icon={<Layers aria-hidden="true" className="h-3.5 w-3.5" />}
-          label="Rasterize text layer"
-          onClick={() => rasterizeTextLayer(layer.id)}
-          tooltip={locked ? 'Unlock the text layer to rasterize it' : 'Keep the pixels and stop editing this as type'}
-	        />
-	      </div>
+      <div className="space-y-1.5" data-inspector-text-quick-actions="true">
+        <div className="grid gap-1">
+          <TextQuickAction
+            disabled={locked}
+            icon={<AlignCenter aria-hidden="true" className="h-3.5 w-3.5" />}
+            label="Center text in canvas"
+            onClick={() => centerTextLayer(layer.id)}
+            tooltip={locked ? 'Unlock the text layer to center it' : 'Center rendered text in the canvas'}
+          />
+          <TextQuickAction
+            disabled={locked}
+            icon={<Sparkles aria-hidden="true" className="h-3.5 w-3.5" />}
+            label="Fit text to canvas"
+            onClick={() => fitTextLayerToBounds(layer.id)}
+            tooltip={locked ? 'Unlock the text layer to fit it' : 'Fit rendered text inside the canvas'}
+          />
+          <TextQuickAction
+            disabled={locked}
+            icon={<SlidersHorizontal aria-hidden="true" className="h-3.5 w-3.5" />}
+            label="Fit text to canvas width"
+            onClick={() => fitTextLayerToWidth(layer.id)}
+            tooltip={locked ? 'Unlock the text layer to fit it' : 'Scale rendered text to the canvas width'}
+          />
+          <TextQuickAction
+            icon={<Search aria-hidden="true" className="h-3.5 w-3.5" />}
+            label="Text to selection"
+            onClick={() => textLayerToSelection(layer.id)}
+            tooltip="Convert rendered text alpha into a live selection"
+          />
+        </div>
+        <div className="space-y-1 border-t border-border pt-1.5">
+          <p className="text-[10px] leading-4 text-muted">Rasterizing keeps the pixels and ends editable type.</p>
+          <TextQuickAction
+            destructive
+            disabled={locked}
+            icon={<Layers aria-hidden="true" className="h-3.5 w-3.5" />}
+            label="Rasterize text layer"
+            onClick={() => rasterizeTextLayer(layer.id)}
+            tooltip={locked ? 'Unlock the text layer to rasterize it' : 'Keep the pixels and stop editing this as type'}
+          />
+        </div>
+      </div>
       <div className="grid grid-cols-[64px_1fr] items-center gap-2">
         <span className="text-[11px] text-muted">Font</span>
         <FontBrowser onChange={(fontFamily) => update({ fontFamily })} value={text.fontFamily} />
@@ -2635,6 +2641,79 @@ function TextActionButton({
         {icon}
       </button>
     </Tooltip>
+  );
+}
+
+/**
+ * A labelled Inspector text quick action.
+ *
+ * The row shipped as five icon-only buttons (see `docs/screenshots/pro-workspace.jpg`).
+ * Their accessible names were right, so a screen-reader user was fine; a sighted user got
+ * five bare glyphs for five semantically distinct operations, one of which — *Rasterize
+ * text layer* — drops editability and sat unlabelled beside four harmless framing actions.
+ *
+ * Three things fix that, and each is load-bearing:
+ *
+ *  1. **The visible label IS the accessible name.** One `label` prop feeds both, so they
+ *     cannot drift, and WCAG 2.5.3 (Label in Name) holds by construction rather than by
+ *     somebody remembering to keep two strings in sync.
+ *  2. **Full-width rows, not columns.** The dock floor is `PANEL_DOCK_MIN_WIDTH` (240px),
+ *     which leaves ~192px inside the panel's `p-3` and the section's `p-3`. The longest
+ *     label, *Fit text to canvas width*, measures well under that at `text-[11px]`, where
+ *     a two- or five-across grid would have to abbreviate or truncate — and a truncated
+ *     label is the same defect wearing a different hat. `min-h-7` (not `h-7`) means an
+ *     unexpectedly wide font stack wraps instead of clipping.
+ *  3. **`destructive` tints at rest, not only on hover.** Colour alone would be a WCAG
+ *     1.4.1 problem, so the caller also separates this button behind a rule and a plain
+ *     sentence saying what rasterizing costs. The hover treatment
+ *     (`hover:border-danger hover:bg-danger-surface hover:text-danger`) is the same one
+ *     ProjectPanel, ProjectDetail, and SyncControls use for a secondary destructive
+ *     control; this is not a new visual language.
+ *
+ * Note what this does NOT do: it does not add a confirmation step, change what any button
+ * does, or touch a tooltip or disabled-reason string. Those reasons are documented in
+ * `docs/manual/text-and-vector.md` and asserted in tests.
+ */
+function TextQuickAction({
+  destructive = false,
+  disabled = false,
+  icon,
+  label,
+  onClick,
+  tooltip,
+}: {
+  destructive?: boolean;
+  disabled?: boolean;
+  icon: ReactNode;
+  label: string;
+  onClick: () => void;
+  tooltip: string;
+}) {
+  return (
+    <TooltipButton
+      className={clsx(
+        'focus-ring inline-flex min-h-7 w-full items-center justify-start gap-1.5 rounded border border-border bg-panel px-2 py-1 text-left text-[11px] text-secondary transition-colors duration-150 ease-pro',
+        // TooltipButton appends its own `hover:` colours when disabled, and two
+        // `hover:border-*` classes of equal specificity resolve by stylesheet order, not
+        // by which one is written last here. Dropping the danger hover while disabled
+        // keeps that outcome out of Tailwind's hands.
+        !disabled && (destructive
+          ? 'hover:border-danger hover:bg-danger-surface hover:text-danger'
+          : 'hover:bg-hover hover:text-primary'),
+      )}
+      disabled={disabled}
+      label={label}
+      onClick={onClick}
+      tooltip={tooltip}
+    >
+      <span
+        aria-hidden="true"
+        className={clsx('grid h-3.5 w-3.5 shrink-0 place-items-center', destructive && 'text-danger')}
+      >
+        {icon}
+      </span>
+      <span className="min-w-0">{label}</span>
+    </TooltipButton>
   );
 }
 
