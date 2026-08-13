@@ -574,3 +574,70 @@ describe('automation recipes', () => {
     }
   });
 });
+
+// ADR 0030 — mint-only recipe steps: tag-gated validation plus the
+// unconditional ingestion refusal that no forged tag can bypass.
+describe('minted recipe steps (ADR 0030)', () => {
+  const mintedRecipe = (tags: string[]) => ({
+    id: 'minted-proof',
+    name: 'Minted Proof',
+    description: 'Replay reviewed agent-run edits.',
+    loop: 'product-cleanup',
+    tags,
+    steps: [
+      { type: 'minted-effect-add', op: 'gaussian-blur', scope: 'layer', params: { stdDevX: 2, stdDevY: 2 }, opacityBps: 9000 },
+      { type: 'minted-adjustment-add', op: 'brightness-contrast', scope: 'document', params: { brightness: 0.2 } },
+      { type: 'minted-layer-property', visible: true, opacityBps: 8000, blendMode: 'multiply' },
+    ],
+  });
+
+  it('validates minted steps only under the mint provenance tag', async () => {
+    const { validateAutomationRecipe, AUTOMATION_MINTED_RECIPE_TAG } = await import('./recipes');
+    expect(validateAutomationRecipe(mintedRecipe([AUTOMATION_MINTED_RECIPE_TAG, 'agent-run'])).ok).toBe(true);
+    const untagged = validateAutomationRecipe(mintedRecipe(['agent-run']));
+    expect(untagged.ok).toBe(false);
+    expect(untagged.errors.some((error) => error.includes(AUTOMATION_MINTED_RECIPE_TAG))).toBe(true);
+  });
+
+  it('bounds minted step structure: closed keys, finite params, no parameter tokens', async () => {
+    const { validateAutomationRecipe, AUTOMATION_MINTED_RECIPE_TAG } = await import('./recipes');
+    const tagged = (steps: unknown[]) => ({ ...mintedRecipe([AUTOMATION_MINTED_RECIPE_TAG]), steps });
+    expect(validateAutomationRecipe(tagged([{ type: 'minted-effect-add', op: 'gaussian-blur', scope: 'layer', extra: 1 }])).ok).toBe(false);
+    expect(validateAutomationRecipe(tagged([{ type: 'minted-effect-add', op: 'Bad Op!', scope: 'layer' }])).ok).toBe(false);
+    expect(validateAutomationRecipe(tagged([{ type: 'minted-effect-add', op: 'gaussian-blur', scope: 'workspace' }])).ok).toBe(false);
+    expect(validateAutomationRecipe(tagged([{ type: 'minted-effect-add', op: 'gaussian-blur', scope: 'layer', params: { stdDevX: Number.POSITIVE_INFINITY } }])).ok).toBe(false);
+    expect(validateAutomationRecipe(tagged([{ type: 'minted-effect-add', op: 'gaussian-blur', scope: 'layer', params: { mode: '{{accent}}' } }])).ok).toBe(false);
+    expect(validateAutomationRecipe(tagged([{ type: 'minted-effect-add', op: 'gaussian-blur', scope: 'layer', opacityBps: 10001 }])).ok).toBe(false);
+    expect(validateAutomationRecipe(tagged([{ type: 'minted-layer-property' }])).ok).toBe(false);
+    expect(validateAutomationRecipe(tagged([{ type: 'minted-layer-property', blendMode: 'NOT VALID' }])).ok).toBe(false);
+  });
+
+  it('refuses minted steps on the ingestion parse with the named code, even with a forged tag', async () => {
+    const { parseAutomationRecipeJson: ingest, AUTOMATION_MINTED_RECIPE_TAG, AUTOMATION_MINTED_STEP_INGESTION_ERROR_CODE } = await import('./recipes');
+    const forged = mintedRecipe([AUTOMATION_MINTED_RECIPE_TAG]);
+    const parsed = ingest(JSON.stringify(forged));
+    expect(parsed.recipe).toBeNull();
+    expect(parsed.errors.length).toBe(3);
+    for (const error of parsed.errors) {
+      expect(error.startsWith(AUTOMATION_MINTED_STEP_INGESTION_ERROR_CODE + ':')).toBe(true);
+    }
+  });
+
+  it('keeps minted steps out of the published JSON recipe schema', () => {
+    const stepSchemas = JSON.stringify(AUTOMATION_RECIPE_SCHEMA);
+    expect(stepSchemas).not.toContain('minted-effect-add');
+    expect(stepSchemas).not.toContain('minted-adjustment-add');
+    expect(stepSchemas).not.toContain('minted-layer-property');
+  });
+
+  it('round-trips a tagged minted recipe through the custom recipe library store', async () => {
+    const { parseStoredAutomationRecipeJson: stored, AUTOMATION_MINTED_RECIPE_TAG } = await import('./recipes');
+    const recipe = mintedRecipe([AUTOMATION_MINTED_RECIPE_TAG]);
+    const parsed = stored(JSON.stringify(recipe));
+    expect(parsed.errors).toEqual([]);
+    expect(parsed.recipe).toEqual(recipe);
+    // The stored parse still enforces the tag gate: a stored minted recipe
+    // whose tag was stripped does not load.
+    expect(stored(JSON.stringify(mintedRecipe([]))).recipe).toBeNull();
+  });
+});

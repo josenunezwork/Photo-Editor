@@ -699,10 +699,12 @@ locally. Nothing was imported or run."
 Beneath the procedure block, a settled run with at least one committed edit may offer **Apply This
 Result to More Images** (ADR 0028). The offer appears only when *every* committed edit can be
 expressed as a reusable automation recipe step — photo actions, portable looks, plain text layers,
-and explicit canvas resizes. When any edit cannot (selection, mask, or layer-stack changes,
-transforms, effect or adjustment or layer-property edits, restricted photo actions), the card
-withholds the offer and lists exactly which edits blocked it, one closed line per edit — a partial
-recipe that silently dropped a committed edit would claim to replay a result it does not produce.
+explicit canvas resizes, and (ADR 0030) newly added non-destructive effects, adjustment layers,
+and layer-property edits, which mint as **mint-only steps** carrying the exact values you
+reviewed, frozen at mint. When any edit cannot (selection, mask, or layer-stack changes,
+transforms, edits to an *existing* effect, restricted photo actions), the card withholds the offer
+and lists exactly which edits blocked it, one closed line per edit — a partial recipe that
+silently dropped a committed edit would claim to replay a result it does not produce.
 
 Accepting does three local things and then stops: it saves a recipe draft named **Reviewed Agent
 Run Result** (tagged `agent-run-recipe-mint-v1` so Jobs rows show its reviewed interactive origin)
@@ -710,7 +712,14 @@ into this device's custom recipe library, adds the current image to the local pr
 a fresh one), and opens the existing **Automate Project** workspace. Nothing is queued by the
 offer: the workspace still requires its own project review, target selection, test photo, and
 explicit queue action, exactly as for any hand-written recipe. The draft carries no goal text and
-no document identity — only the closed recipe steps themselves.
+no document identity — only the closed recipe steps themselves; layer-scoped edits replay on each
+batch image's active layer.
+
+Mint-only steps exist *only* because this mint saved them: they are valid in your recipe library
+and the project batch lane when the recipe carries the mint tag, and every import or
+provider-plan path — pasted recipe JSON, agent commands, Full Project plans, AI-treatment
+artifacts — refuses them outright (`minted-step-not-ingestible`), even if something forges the
+tag (ADR 0030).
 
 ### When a goal needs a region
 

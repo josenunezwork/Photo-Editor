@@ -382,3 +382,121 @@ describe('runAutomationProjectBatch', () => {
     ).rejects.toThrow(/no documents/);
   });
 });
+
+// ADR 0030 — the batch runner executes a minted recipe end-to-end at the unit
+// level: minted steps replay through the exact store command path against the
+// (transient) editor document, then the ordinary export step runs.
+describe('project batch minted-step execution (ADR 0030)', () => {
+  async function seededStoreDocument() {
+    const { createDocument } = await import('@/model/Document');
+    const { createRasterLayer } = await import('@/model/Layer');
+    const { useEditorStore } = await import('@/state/editorStore');
+    const raster = createRasterLayer({ id: 'raster-batch-id', name: 'Batch raster', width: 10, height: 10 });
+    const document = createDocument({ id: 'document-batch-id', name: 'Batch doc', width: 10, height: 10, layers: [raster], activeLayerId: raster.id });
+    document.revision = 3;
+    useEditorStore.getState().setDocument(document);
+    return useEditorStore;
+  }
+
+  function mintedRecipe(tags: string[]): AutomationRecipe {
+    return {
+      id: 'agent-run-minted-batch-recipe',
+      name: 'Reviewed Agent Run Result',
+      description: 'Replay reviewed agent-run edits, then export.',
+      loop: 'product-cleanup',
+      tags,
+      steps: [
+        { type: 'minted-effect-add', op: 'gaussian-blur', scope: 'layer', params: { stdDevX: 2, stdDevY: 2 } },
+        { type: 'minted-layer-property', opacityBps: 8000, blendMode: 'multiply' },
+        { type: 'export', export: { fileSuffix: 'minted', format: 'png' } },
+      ],
+    };
+  }
+
+  function storeBackedRuntime(calls: string[], store: Awaited<ReturnType<typeof seededStoreDocument>>): AutomationRuntime {
+    return {
+      actions: {
+        exportComposite: async (request) => {
+          calls.push('export:' + request.fileName);
+        },
+        fitToWindow: () => calls.push('fit'),
+        resizeCanvas: () => calls.push('resize'),
+        showToast: () => undefined,
+        withTransientImageDocument: async (file, callback) => {
+          calls.push('open:' + file.name);
+          return callback({
+            assertActive: () => undefined,
+            documentId: 'document-batch-id',
+            leaseId: 'lease-' + file.name,
+            // No live isolation session exists in this unit environment; an
+            // undefined token keeps the real store's isolation gate inactive.
+            mutationAuthority: Object.freeze({
+              assertActive: () => undefined,
+              isolationToken: undefined as never,
+            }),
+            sourceDocumentId: 'source-document',
+            sourceTabId: 'source-tab',
+            tabId: 'tab-' + file.name,
+          });
+        },
+      },
+      editor: {
+        addTextLayer: () => undefined,
+        applyLayerStylePreset: () => undefined,
+        applyLookPreset: () => undefined,
+        applyTextStylePreset: () => undefined,
+        getDocumentName: () => store.getState().document?.name ?? null,
+        getDocumentWitness: () => {
+          const document = store.getState().document;
+          return document ? { documentId: document.id, revision: document.revision } : null;
+        },
+        hasDocument: () => store.getState().document !== null,
+        setBackgroundColor: () => undefined,
+        setForegroundColor: () => undefined,
+      },
+    };
+  }
+
+  it('replays minted steps against the transient document, witnesses the revisions, and exports', async () => {
+    const store = await seededStoreDocument();
+    const calls: string[] = [];
+    const result = await runAutomationProjectBatch(
+      mintedRecipe(['agent-run', 'agent-run-recipe-mint-v1']),
+      [snapshotRef('a', 'shoot-1.png')],
+      storeBackedRuntime(calls, store),
+      {},
+      snapshotDeps(new Set(['a'])),
+    );
+
+    expect(calls).toEqual(['open:shoot-1.png', 'export:Batch doc-minted.png']);
+    expect(result.result.processedFileCount).toBe(1);
+    const steps = result.result.files[0]!.result.steps;
+    expect(steps.map((step) => [step.type, step.status])).toEqual([
+      ['minted-effect-add', 'ran'],
+      ['minted-layer-property', 'ran'],
+      ['export', 'ran'],
+    ]);
+    expect(steps[0]!.outcome).toMatchObject({ status: 'applied', documentRevisionBefore: 3, documentRevisionAfter: 4 });
+    expect(steps[1]!.outcome).toMatchObject({ status: 'applied', documentRevisionBefore: 4, documentRevisionAfter: 5 });
+    const after = store.getState().document!;
+    const layer = after.layers.find((candidate) => candidate.id === after.activeLayerId)!;
+    expect(layer.effects[0]!.type).toBe('gaussian-blur');
+    expect(layer.opacity).toBeCloseTo(0.8);
+    expect(layer.blendMode).toBe('multiply');
+  });
+
+  it('refuses to replay a minted recipe whose mint provenance tag was stripped', async () => {
+    const store = await seededStoreDocument();
+    const calls: string[] = [];
+    await expect(
+      runAutomationProjectBatch(
+        mintedRecipe(['agent-run']),
+        [snapshotRef('a', 'shoot-1.png')],
+        storeBackedRuntime(calls, store),
+        {},
+        snapshotDeps(new Set(['a'])),
+      ),
+    ).rejects.toThrow(/agent-run-recipe-mint-v1/);
+    expect(calls).not.toContain('export:Batch doc-minted.png');
+  });
+});

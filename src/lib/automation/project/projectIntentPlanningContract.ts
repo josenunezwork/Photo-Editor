@@ -12,6 +12,7 @@ import {
 import {
   AUTOMATION_LLM_TOOL_MANIFEST,
   AUTOMATION_PHOTO_ACTIONS,
+  automationRecipeMintedStepIngestionErrors,
   validateAutomationRecipe,
   type AutomationRecipe,
 } from '../recipe/recipes';
@@ -327,6 +328,11 @@ export function compileProjectIntentPlanningDto(value: unknown, context: Project
   try {
     if (parsed.dto.batchRecipe) {
       const recipe = parsed.dto.batchRecipe as unknown as AutomationRecipe;
+      // ADR 0030: the provider path refuses minted-* step types
+      // unconditionally, before tag-gated validation — a forged mint
+      // provenance tag can never carry mint-only steps through this lane.
+      const mintedErrors = automationRecipeMintedStepIngestionErrors(recipe);
+      if (mintedErrors.length > 0) return { errors: mintedErrors.map((error) => 'batchRecipe ' + error), plan: null, nonExecutableActions: [] };
       if (!validateAutomationRecipe(recipe).ok) return { errors: ['batchRecipe must be a valid automation recipe.'], plan: null, nonExecutableActions: [] };
       const snapshots = firstReferencedLookPresetIds(recipe).map((presetId) => {
         const preset = OP_PRESETS.find((candidate) => candidate.id === presetId);
