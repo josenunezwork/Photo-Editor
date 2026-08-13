@@ -1,6 +1,7 @@
 # IMP32 — Parameterised, previewable photo actions
 
-**Status:** ⬜ todo
+**Status:** 🔵 in progress — parameters, dialog, history labels, and the headless path shipped;
+on-canvas preview deferred (see §Preview)
 **Answers:** J1 #3 — "The parameters *are* the craft."
 **Effort:** L · **Sequencing:** first; IMP33 (pen anchors) is serial after this one because both
 touch `CanvasView.tsx` and `MenuBar.tsx`, and because the two together consume the whole precached
@@ -176,6 +177,23 @@ Footer: **Reset to defaults** (disabled at defaults), **Cancel**, **Apply**. A r
 restating the settings, matching the `SelectionAdjustDialog` idiom. Reduced-motion respected.
 
 ### Preview
+
+> **DEFERRED 2026-08-12, deliberately.** Everything else in this milestone shipped; this did not.
+>
+> The design below is sound and stays as written. The reason it is not built is that **it cannot be
+> verified in this repo's harness.** The preview path runs through `deferHeavyWork`, which waits two
+> animation frames — and `requestAnimationFrame` does not fire in the hidden 0×0 preview pane the
+> browser tooling here provides, so neither the preview nor its restore-before-commit can be
+> exercised. Meanwhile the hazard it carries is the autosave/`resourceCheckpointRef` collision in
+> correction 4: get it wrong and preview pixels silently become the document after a WebGL context
+> loss, with no history entry and no user action.
+>
+> An unverifiable feature whose failure mode is silent data corruption is not a good trade for an
+> enhancement. The dialog already answers J1's complaint — the parameters are adjustable, bounded,
+> and recorded in History. Build this when there is a harness that can run it: a Playwright lane
+> with a real viewport, where the two-frame yield resolves and the restore path can be asserted.
+>
+> Do not implement it from this spec without that lane.
 
 **On the real canvas through the real WebGL2 path.** Never a canvas2d thumbnail — that would be both
 a guardrail violation and a lie about the result.

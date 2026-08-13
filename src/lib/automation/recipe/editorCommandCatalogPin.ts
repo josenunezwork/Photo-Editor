@@ -383,6 +383,7 @@ export const PINNED_EDITOR_COMMANDS: readonly PinnedEditorCommand[] = [
   { group: "Tools", id: "editor.tool.bucket", requiresConfirmation: false, requiresInput: false, sideEffect: "view", title: "Bucket Fill" },
   { group: "Tools", id: "editor.tool.clone", requiresConfirmation: false, requiresInput: false, sideEffect: "view", title: "Clone" },
   { group: "Tools", id: "editor.tool.crop", requiresConfirmation: false, requiresInput: false, sideEffect: "view", title: "Crop" },
+  { group: "Tools", id: "editor.tool.directselect", requiresConfirmation: false, requiresInput: false, sideEffect: "view", title: "Direct Selection" },
   { group: "Tools", id: "editor.tool.dodgeburn", requiresConfirmation: false, requiresInput: false, sideEffect: "view", title: "Dodge / Burn" },
   { group: "Tools", id: "editor.tool.eraser", requiresConfirmation: false, requiresInput: false, sideEffect: "view", title: "Eraser" },
   { group: "Tools", id: "editor.tool.gradient", requiresConfirmation: false, requiresInput: false, sideEffect: "view", title: "Gradient" },

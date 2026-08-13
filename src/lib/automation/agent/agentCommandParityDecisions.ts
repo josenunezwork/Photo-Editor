@@ -718,6 +718,7 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   "editor.tool.bucket": { tier: "reviewed-local", rationale: "Tool activation; AGENT_TOOL_NAMES has no tool-selection verb." },
   "editor.tool.clone": { tier: "reviewed-local", rationale: "Tool activation; AGENT_TOOL_NAMES has no tool-selection verb." },
   "editor.tool.crop": { tier: "reviewed-local", rationale: "Tool activation; AGENT_TOOL_NAMES has no tool-selection verb." },
+  "editor.tool.directselect": { tier: "reviewed-local", rationale: "Tool activation; AGENT_TOOL_NAMES has no tool-selection verb. Anchor editing itself is human-only: IMP33 grants no agent authority over vector geometry." },
   "editor.tool.dodgeburn": { tier: "reviewed-local", rationale: "Tool activation; AGENT_TOOL_NAMES has no tool-selection verb." },
   "editor.tool.eraser": { tier: "reviewed-local", rationale: "Tool activation; AGENT_TOOL_NAMES has no tool-selection verb." },
   "editor.tool.gradient": { tier: "reviewed-local", rationale: "Tool activation; AGENT_TOOL_NAMES has no tool-selection verb." },
