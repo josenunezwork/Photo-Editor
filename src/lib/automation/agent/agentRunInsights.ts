@@ -37,6 +37,8 @@
  * no authority of any kind.
  */
 import { readDenseDataArray, readExactDataRecord } from '../core/index';
+import { AGENT_OUTCOME_VERDICTS } from './agentOutcomeRecord';
+import type { AgentOutcomeVerdictV1 } from './agentOutcomeAssertion';
 import {
   AGENT_RUN_ID_PATTERN,
   AGENT_RUN_STATUS_CODE_PATTERN,
@@ -350,6 +352,30 @@ export interface AgentRunInsightsObservationV1 {
   readonly sampleSize: number;
 }
 
+/**
+ * The expectation base rate, as COUNTS and never a percentage.
+ *
+ * This is the number that calibrates trust in the advisory verdict badge: a person weighing
+ * "Matched expectation" on a live proposal has, until now, never been shown how often that badge
+ * has been right across their own stored runs. The data was always in the store; this surfaces it.
+ *
+ * Counts, deliberately. A percentage invites anchoring — "92%" reads as a quality score and speeds
+ * approvals, which is the opposite of calibration. "3 of 41 missed" invites reading the 3. For the
+ * same reason, any UI rendering this MUST keep it away from the Approve button; it is history, not
+ * advice about the proposal on screen. Runs are heterogeneous (different images, different goals),
+ * so this is weak evidence about any single proposal, and the rendering should say so.
+ */
+export interface AgentRunInsightsExpectationsV1 {
+  /** Runs whose declared expectation was met. */
+  readonly matched: number;
+  /** Runs whose declared expectation was missed. */
+  readonly missed: number;
+  /** Runs whose expectation could not be evaluated. */
+  readonly unverifiable: number;
+  /** Runs that declared no expectation at all — the honest denominator context. */
+  readonly undeclared: number;
+}
+
 export interface AgentRunInsightsV1 {
   readonly version: typeof AGENT_RUN_INSIGHTS_VERSION;
   /** Entries that passed every check and back every aggregate below. */
@@ -369,6 +395,8 @@ export interface AgentRunInsightsV1 {
   readonly effort: AgentRunInsightsEffortV1;
   readonly latency: AgentRunInsightsLatencyV1;
   readonly trend: AgentRunInsightsTrendV1;
+  /** Expectation verdicts across analyzed runs; see the interface note on counts-not-percentages. */
+  readonly expectations: AgentRunInsightsExpectationsV1;
   readonly observations: readonly AgentRunInsightsObservationV1[];
 }
 
@@ -423,6 +451,8 @@ interface DecodedRunV1 {
   readonly providerRequestCount: number;
   readonly providerTotalLatencyMs: number;
   readonly providerMaxLatencyMs: number;
+  /** The run's durable outcome verdict; null when the run declared no expectation. */
+  readonly outcomeVerdict: AgentOutcomeVerdictV1 | null;
 }
 
 function integer(value: unknown, minimum: number, maximum: number): number | null {
@@ -502,6 +532,14 @@ function readEntry(value: unknown): DecodedRunV1 | null {
         'goalText',
         'telemetry',
       ],
+      // Both optional fields the history store writes MUST be admitted here, or the reader
+      // rejects every row that carries one. This was a live defect: `rewind` (IMP18) and
+      // `outcome` (IMP30 R0-P2) made a row unreadable to Insights, so the runs most worth
+      // analyzing — the ones with checkpoints and verdicts — were exactly the excluded ones.
+      // Same landmine family as the repaired-receipt readers fixed in 03a5c51: an exact-shape
+      // reader plus a store that grows optional fields equals silent exclusion. When the store
+      // gains an optional field, EVERY readExactDataRecord over its rows must learn it.
+      optional: ['rewind', 'outcome'],
     });
     if (!entry || entry.schemaVersion !== 1) return null;
     if (
@@ -573,6 +611,21 @@ function readEntry(value: unknown): DecodedRunV1 | null {
     const telemetry = parseAgentRunTelemetrySummaryV1(entry.telemetry);
     if (!telemetry) return null;
 
+    // The outcome record is optional (a run that declared no expectation stores none), but when
+    // present its verdict must be one of the closed three. A malformed record rejects the row —
+    // the store's own rule ("an unprovable verdict makes the whole row corrupt") applied here,
+    // rather than quietly downgrading to "no verdict", which would understate the miss count.
+    let outcomeVerdict: AgentOutcomeVerdictV1 | null = null;
+    if (entry.outcome !== undefined) {
+      const outcome = readExactDataRecord(entry.outcome, {
+        required: ['version', 'verdict', 'assertions'],
+      });
+      if (!outcome) return null;
+      const verdict = outcome.verdict;
+      if (typeof verdict !== 'string' || !(AGENT_OUTCOME_VERDICTS as readonly string[]).includes(verdict)) return null;
+      outcomeVerdict = verdict as AgentOutcomeVerdictV1;
+    }
+
     return Object.freeze({
       id: entry.id,
       endedAt: entry.endedAt as number,
@@ -586,6 +639,7 @@ function readEntry(value: unknown): DecodedRunV1 | null {
       providerRequestCount: telemetry.provider.requestCount,
       providerTotalLatencyMs: telemetry.provider.totalLatencyMs,
       providerMaxLatencyMs: telemetry.provider.maxLatencyMs,
+      outcomeVerdict,
     });
   } catch {
     return null;
@@ -595,6 +649,20 @@ function readEntry(value: unknown): DecodedRunV1 | null {
 /* -------------------------------------------------------------------------
  * Aggregation
  * ---------------------------------------------------------------------- */
+
+function buildExpectations(runs: readonly DecodedRunV1[]): AgentRunInsightsExpectationsV1 {
+  let matched = 0;
+  let missed = 0;
+  let unverifiable = 0;
+  let undeclared = 0;
+  for (const run of runs) {
+    if (run.outcomeVerdict === 'pass') matched += 1;
+    else if (run.outcomeVerdict === 'fail') missed += 1;
+    else if (run.outcomeVerdict === 'unverifiable') unverifiable += 1;
+    else undeclared += 1;
+  }
+  return Object.freeze({ matched, missed, unverifiable, undeclared });
+}
 
 interface ToolTallyV1 {
   ok: number;
@@ -1046,6 +1114,7 @@ export function buildAgentRunInsightsV1(
     stopReasons,
     effort,
     latency,
+    expectations: buildExpectations(runs),
     trend: Object.freeze({
       turnsPerRun: Object.freeze(runs.map((run) => run.turns)),
       providerMeanLatencyMs: Object.freeze(means.slice()),

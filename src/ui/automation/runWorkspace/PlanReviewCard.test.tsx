@@ -106,6 +106,30 @@ describe("PlanReviewCard", () => {
     expect(onSharePreviewsChange).toHaveBeenCalledWith(true);
   });
 
+  it("marks mutating steps with visible words, not only the test attribute", () => {
+    render(
+      <PlanReviewCard onApprove={() => undefined} onDecline={() => undefined} view={planView()} />,
+    );
+    const rows = screen
+      .getByTestId("agent-run-plan-review")
+      .querySelectorAll("li[data-agent-plan-step-tool]");
+    // data-agent-plan-step-mutates is invisible in the rendered card; the
+    // operator approving the plan needs the same information on screen. The
+    // convention on this surface is state in words, never colour alone.
+    expect(rows[0]?.getAttribute("data-agent-plan-step-mutates")).toBe("false");
+    expect(rows[0]?.textContent).not.toContain("edits the image");
+    expect(rows[1]?.getAttribute("data-agent-plan-step-mutates")).toBe("true");
+    expect(rows[1]?.textContent).toContain("· edits the image");
+    // The marker is emphasised text, one step up from the muted metadata line.
+    const marker = Array.from(rows[1]?.querySelectorAll("span") ?? []).find(
+      (span) => (span.textContent ?? "").trim() === "· edits the image",
+    );
+    expect(marker).toBeTruthy();
+    const classes = (marker as HTMLSpanElement).className.split(" ");
+    expect(classes).toContain("font-medium");
+    expect(classes).toContain("text-secondary");
+  });
+
   it("states that approval grants nothing and that drift restores per-change review", () => {
     render(
       <PlanReviewCard onApprove={() => undefined} onDecline={() => undefined} view={planView()} />,

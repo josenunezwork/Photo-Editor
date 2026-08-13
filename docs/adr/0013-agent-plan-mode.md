@@ -2,7 +2,9 @@
 
 ## Status
 
-Accepted. This ADR is an explicit **amendment to ADR 0008 (Graduated Agent
+Accepted. Amended 2026-08-12 (see §Amendment below): the local planner's plan
+OFFER is no longer gated on pre-arming; approval remains the sole authority
+gesture. This ADR is an explicit **amendment to ADR 0008 (Graduated Agent
 Authority)** and a **refinement of
 [ADR 0010 (Session Operation Allowlists)](0010-session-operation-allowlists.md)**,
 composed with
@@ -359,6 +361,64 @@ negligible value.
 `AgentRunReceiptV1` is therefore untouched by this lane. Plan legibility lives
 where the rest of the run's local legibility lives: the in-tab timeline and the
 existing device-only Run History database, under their existing norms.
+
+## Amendment (2026-08-12): the local planner's plan OFFER is no longer gated on pre-arming
+
+### What changed
+
+`planLocalTurn`'s composite branch (`agentLocalPlanner.ts`,
+`planCompositeLocalTurn`) previously emitted its `plan-proposal` only when
+`planArmed === true` on turn 1 with an empty journal; otherwise a goal that had
+**matched** a closed composite recipe fell through to the refusal
+`goal-unsafe-for-local-planner`. As of this amendment, a matched composite
+recipe on turn 1 with an empty journal emits the plan-proposal **regardless of
+`planArmed`**. Arming becomes a preference that pre-expands plan UI, not a gate
+on the offer.
+
+Two matched-but-blocked states that previously reused
+`goal-unsafe-for-local-planner` now carry their own honest closed codes in the
+planner's refusal union: `plan-declined` (the operator declined the offered
+plan) and `plan-approval-missing` (a composite goal mid-run with no plan
+decision on record). Both say the goal was matched and only the plan decision
+blocks it; neither claims the goal was unsafe.
+
+### Why
+
+The proposal kind is **inert by protocol** (`agentRunProtocol.ts`, the
+`plan-proposal` union member): it consumes no budget (`proposalSideEffectV1`
+falls through to `'none'`), executes nothing, and becomes review-*timing*
+relief only after an explicit human approval on the plan card. Gating the
+OFFER on a pre-run toggle therefore bought no safety — the toggle guarded a
+description — and it cost the feature its discoverability: the manual's own
+advertised starter goals ("Give this a warm vintage look.") refused in the
+shipped build unless the operator had first found the Plan Mode checkbox,
+leaving the composite lexicon, the plan-derived budgets (ADR 0022), and the
+plan review card all dark. The refusal was also a wrong diagnosis: the goal
+was matched, not unsafe, and the copy sent the operator away from a feature
+that was one approval gesture from working.
+
+### What is unchanged
+
+- **Approval remains the sole authority gesture.** The plan card's explicit
+  human approval is still the only thing that turns a described plan into
+  review-timing relief. The offer authorizes nothing.
+- **Decline semantics are preserved exactly.** A declined plan still refuses
+  (`plan-declined`) rather than falling back to a sequence of ordinary calls —
+  that fallback would be a bypass, and the planner's comment to that effect
+  stays true.
+- **No budget number changes.** ADR 0022's plan-derived budgets and the flat
+  defaults are untouched.
+- **The provider path's arming wire (§Arrival) is untouched by this
+  amendment**: `agentProviderTurnPlanEligibleV1`, the
+  `x-gimpshop-agent-plan-armed` header, and the byte-identity rule for
+  un-armed provider runs are provider-path mechanics with real outbound
+  consequences, which the local planner does not share (nothing it does is
+  outbound).
+- **Admission is not amended here.** `admitAgentRunPlanV1` still refuses
+  `plan-not-armed` when its `armed` input is not `true`; whether the workspace
+  should pass the local-planner source as always offer-eligible is a
+  workspace-owner decision recorded as follow-up work, not silently changed by
+  this amendment.
 
 ## Consequences
 

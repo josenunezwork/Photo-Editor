@@ -7159,3 +7159,73 @@ so a live preview path is required and the interaction must carry derived conten
 called; and drags must map the current pointer with a fixed grab offset, never accumulate a delta,
 because `documentToLayerPoint` returns a `-1e9` sentinel that `validateVectorContent` accepts as
 finite. Budget ≤ 6.0 kB precached, measured after IMP32.
+
+---
+
+## IMP34 — the run surface tells the truth (2026-08-12) ✅
+
+Four independent Fable design critiques — first-run UX, live-run information design, harness
+capability, trust calibration — audited the Agent Run area; every load-bearing claim was
+re-verified against the tree before implementation. The full collided slate is
+`.codex/agent-ux-slate.md`; this entry records what shipped from its first tranche (tier 1, plus
+slate items 2.1, 2.3-part, 3.3).
+
+**Tier 1 — shipped copy and layout that later changes had silently invalidated:**
+
+- The keyless build's mode tab said **"Gemini Run"** (hard-coded, predating ADR 0024's keyless
+  pivot) — the first named concept a user met was a provider that is not there, beside an
+  "On-device" pill saying the opposite. Renamed **Interactive Run** in every build; element ids,
+  focus names, and the internal mode value stay as wire/test identity. ADR 0005 carries a dated
+  naming note rather than a rewrite.
+- The mid-run primary button said **"Approve Proposal Above"** while IMP30's regionization had
+  moved the proposal *below* it, disabled at 45% opacity during the run's most decision-critical
+  state. Now an enabled **"Go to Proposal Review ↓"** that hands focus to the card via the
+  existing registry idiom.
+- **Basis points left decision copy.** Expectation lines and the repair card speak percent and
+  humanized metrics ("median brightness expected +1% to +5%"; "2.4% short of the expected
+  change") via a compile-locked 16-metric display map; raw bp stays in `data-*`, receipts, and a
+  collapsed "Measurement details" disclosure. The repair card also stopped explaining refund
+  economics to the person deciding.
+- **Viewport breakpoints inside a container-sized column**: the diff viewer and candidate rails
+  rendered two-up at ~166px/cell at the workspace's 380px floor. Hand-rolled `@container` helpers
+  (`.cq-inline`, `.cq-grid-pair`, `.cq-grid-thumbs`) in `index.css` — the plugin was not added
+  because the manifest was shared with a live fleet. `ProjectAutomationWorkspace` was correctly
+  LEFT on viewport breakpoints: it mounts as a viewport-sized dialog, so the slate's claim about
+  it was wrong and the implementing agent proved it by reading the mount site.
+- Mutating plan steps carry a visible `· edits the image` marker (was a test-only attribute);
+  value+unit pairs can no longer wrap mid-number; the stale accessibility.md budget-narration
+  entry now records the gap as closed.
+
+**Capability — the plan card finds the user (ADR 0013 amended 2026-08-12):**
+
+A matched composite goal ("Give this a warm vintage look." — the manual's own starter) refused in
+the shipped build unless the operator had pre-armed a checkbox the starters never mention, and the
+refusal code was a wrong diagnosis (`goal-unsafe-for-local-planner` for a *matched* goal). Two
+halves, both landed: the planner now emits the plan-proposal for a matched composite regardless of
+arming (the offer is inert by protocol — consumes no budget, executes nothing), and the workspace
+admits it for local-planner runs (`armed` remains the provider path's outbound pre-authorization;
+keyless offers have nothing outbound). Declines keep their exact semantics — never sequential
+execution — under two new honest refusal codes. A/B-proven by test: the unarmed plan-card test
+fails against the pre-fix admission line.
+
+**A live Insights bug found during implementation, same family as `03a5c51`:** the insights
+reader's exact-shape top level listed no optional fields, so every history row carrying a `rewind`
+ledger (IMP18) or an `outcome` verdict (IMP30) was rejected as corrupt — the runs most worth
+analyzing were exactly the excluded ones. Fixed with `optional: ['rewind','outcome']`, regression
+proven (52 vs 56 pre/post), and a new `expectations` section aggregates verdicts **as counts,
+never a percentage** — the interface doc carries the anchoring argument and the placement rule
+(never adjacent to Approve).
+
+**Trust:** the milestone-deferral grant now discloses the one fact it omitted — while review is
+deferred, an edit missing its stated expectation is undone automatically (the advisory badge
+becomes an actor). Pinned by test as deliberately-kept copy.
+
+**Verified:** tsc clean · 8,540 tests pass (+30) · four byte gates green (install-precached
+1070.95/1080; on-demand 226.76/300) · ui:contract clean · docs:check clean. The two e2e browser
+suites carry updated locators and need a browser-env run before the next release.
+
+**Remaining slate, awaiting owner picks:** partition-not-veto (ADR 0024 amendment), plan synthesis
+for multi-clause goals (new ADR), the Jobs bridge for "apply this to more images" (new ADR),
+streak-aware deferral offers (wants the new funnel data first), repair reachability for composites
+(expectation templates + Compare Strengths wiring), HUD summarize-until-pressure, and the
+progressive-disclosure pass on the first-run concept surface.

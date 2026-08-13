@@ -198,7 +198,9 @@ describe("the facts the card shows", () => {
     renderCard({ expectation });
     fireEvent.click(screen.getByLabelText("Why this step?"));
     const text = disclosure().textContent ?? "";
-    expect(text).toContain("luminance p50 increases 100–500 bp");
+    // J1 deliberate presentation change: expectation lines speak percent in
+    // the photographer's vocabulary (100 bp = 1%); receipts stay bp.
+    expect(text).toContain("median brightness expected +1% to +5%");
     expect(text).toContain("Scored locally after the step");
   });
 

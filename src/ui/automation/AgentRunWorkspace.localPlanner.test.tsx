@@ -414,4 +414,26 @@ describe("Agent Run local planner wiring", () => {
       screen.getByRole("button", { name: "Prepare Exact Preview" }),
     ).toBeTruthy();
   });
+
+  it("shows the plan review card for a matched composite goal with Plan Mode unarmed", async () => {
+    // Before the amendment this was the product's most expensive dead end: the planner matched a
+    // composite starter goal, the workspace admission refused it `plan-not-armed`, the refusal was
+    // journalled as a rejected proposal the operator never saw, and the next turn misread that as
+    // a decline. The manual's own advertised starters refused in the shipped build. The offer is
+    // inert by protocol (consumes no budget, executes nothing), so admission for the keyless path
+    // no longer requires the checkbox — approval on this card remains the sole authority gesture.
+    installDocument();
+    installLocalToolExecution();
+    renderWorkspace();
+    const user = userEvent.setup();
+    // A composite starter from the shipped lexicon; deliberately NOT toggling Plan Mode.
+    await typeGoalAndPrepare(user, "Give this a warm vintage look.");
+    await user.click(
+      screen.getByRole("button", { name: /Ask Local Planner For A Proposal/ }),
+    );
+    // The plan card appears for review — not a refusal, and not a silent journalled rejection.
+    expect(await screen.findByTestId("agent-run-plan-review")).toBeTruthy();
+    expect(screen.queryByText(/You declined this plan/)).toBeNull();
+    expect(screen.queryByText(/outside the local planner/i)).toBeNull();
+  });
 });

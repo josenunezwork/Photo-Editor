@@ -534,10 +534,18 @@ describe("ADR 0026 repair loop — Review Every Change posture", () => {
       within(offer).getByTestId("agent-run-repair-offer-attempts").textContent,
     ).toBe("Attempt 1 of 3 for this expectation.");
     // Signed shortfall: p50 rose 1000 bp against a 100–500 bp target, so the
-    // correction is 500 bp downward, not merely "that failed".
+    // correction is 500 bp downward, not merely "that failed". J1 deliberate
+    // presentation change: the visible row speaks percent in the
+    // photographer's vocabulary; the exact bp stays in the data attribute and
+    // behind the Measurement details disclosure.
     const row = offer.querySelector('[data-metric="luminance-p50"]');
     expect(row?.getAttribute("data-shortfall-bp")).toBe("-500");
-    expect(row?.textContent).toContain("500 bp over");
+    expect(row?.textContent).toContain("median brightness");
+    expect(row?.textContent).toContain("5% past the expected change");
+    expect(within(offer).getByText("Measurement details")).toBeTruthy();
+    expect(within(offer).getByText(/500 bp over/).textContent).toContain(
+      "luminance-p50",
+    );
   }, 20000);
 
   it("keeps the edit and dismisses the offer when the person chooses Keep Reviewing", async () => {

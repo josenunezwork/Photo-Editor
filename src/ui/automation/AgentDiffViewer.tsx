@@ -63,6 +63,18 @@ export const AGENT_DIFF_HEATMAP_ALT = "Change heatmap";
 const WIPE_KEY_STEP = 2;
 const WIPE_KEY_STEP_SHIFT = 10;
 
+/**
+ * Below this container width the two-up grid stacks (see `.cq-grid-pair` in
+ * `src/index.css` — keep the two numbers identical; the sync is pinned by
+ * `containerQueryLayout.test.ts`). This component lives in the resizable
+ * Agent Run column (380–640px), where viewport breakpoints are always true,
+ * so the branch is on the width the evidence actually has. The initial mode
+ * stays "side-by-side" at every width: the e2e comparator contract pins the
+ * default, and the segmented control keeps Wipe one click away when the
+ * frames are stacked.
+ */
+export const AGENT_DIFF_TWO_UP_MIN_CONTAINER_PX = 480;
+
 interface ModeOption {
   readonly value: AgentDiffViewerMode;
   readonly label: string;
@@ -180,7 +192,7 @@ export function AgentDiffViewer({
   return (
     <section
       aria-labelledby={`${groupId}-title`}
-      className="rounded border border-border bg-panel p-4"
+      className="cq-inline rounded border border-border bg-panel p-4"
     >
       <h3 className="text-[13px] font-medium text-primary" id={`${groupId}-title`}>
         Checkpoint Visual Diff
@@ -220,7 +232,14 @@ export function AgentDiffViewer({
       </div>
 
       {activeMode === "side-by-side" ? (
-        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        /*
+          Container-driven, not viewport-driven: `sm:grid-cols-2` here was
+          always true beside the canvas, so the Keep/Undo evidence rendered
+          two-up even at the column's 380px minimum (~166px per frame).
+          `.cq-grid-pair` (src/index.css) goes two-up only when THIS section
+          is at least 480px wide, stacked otherwise.
+        */
+        <div className="cq-grid-pair mt-3 grid gap-3">
           <figure className="min-w-0">
             <figcaption className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted">
               Before

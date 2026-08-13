@@ -40,7 +40,7 @@ is Pro-only; its menu entries say "in Pro Workspace" before you pick them.)
 
 **To reach the procedure surface** inside Agent Run, use the two-tab control
 labelled *Agent automation mode* near the top of the workspace and choose
-**Reviewed Procedure**. The other tab is **Gemini Run**. Arrow keys, `Home`, and
+**Reviewed Procedure**. The other tab is **Interactive Run**. Arrow keys, `Home`, and
 `End` move between the two tabs.
 
 Two other routes select the same tab for you:
@@ -56,13 +56,13 @@ Two other routes select the same tab for you:
   unavailable and sends you to the Reviewed Procedure tab.
 
 The Reviewed Procedure workspace renders above the **Ask / Watch / Decide**
-regions, which belong to the Gemini Run tab. While you are on the Reviewed
+regions, which belong to the Interactive Run tab. While you are on the Reviewed
 Procedure tab those three regions are not shown; **Run Settings & Privacy** and
 the **Ledger** drawer's run history remain available below.
 
 ### Only one automation can run at a time
 
-Gemini Run and Reviewed Procedure share a single synchronous execution lease.
+Interactive Run and Reviewed Procedure share a single synchronous execution lease.
 While one holds it the other tab is disabled, with the explanation: "The other
 automation mode is unavailable while the current action holds the shared
 execution lease." If you try to start a procedure while the other side holds the

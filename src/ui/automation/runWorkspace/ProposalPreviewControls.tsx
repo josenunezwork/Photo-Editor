@@ -82,9 +82,18 @@ export function ProposalPreviewControls({
             src={image.dataUrl}
           />
           <p className="numeric mt-2 text-[12px] leading-5 text-muted">
-            Uncommitted preview: {image.width} ×{" "}
-            {image.height} px. Approving above is
-            still the only way to apply this edit.
+            {/*
+              The dimensions are one value: at the Agent Run column's 380px
+              minimum, JSX whitespace between `{image.width}` and `px` let a
+              line break land inside "476 × 152 px". The nowrap span makes the
+              whole value+unit pair unbreakable; the sentence still wraps at
+              its ordinary word boundaries.
+            */}
+            Uncommitted preview:{" "}
+            <span className="whitespace-nowrap">
+              {image.width} × {image.height} px
+            </span>
+            . Approving above is still the only way to apply this edit.
           </p>
         </>
       ) : null}

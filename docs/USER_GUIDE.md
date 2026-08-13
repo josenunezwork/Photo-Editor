@@ -570,7 +570,7 @@ Regional Blur, preview locally, and approve the exact result yourself. Optional
 Gemini suggestions remain drafts only; they never invent/select coordinates or
 masks, choose treatment, or execute it.
 
-The **Reviewed Procedure** tab beside **Gemini Run** is for a human-authored or
+The **Reviewed Procedure** tab beside **Interactive Run** is for a human-authored or
 otherwise reviewed `agent-procedure-v1` or `agent-procedure-v2` JSON procedure.
 Paste the JSON or choose one `.json` file; the app dispatches on that exact
 literal version and audits it locally without converting either format. Inspect

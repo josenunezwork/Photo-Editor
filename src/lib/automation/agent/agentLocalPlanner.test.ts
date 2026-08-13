@@ -303,6 +303,25 @@ describe('planLocalTurn — approved composite recipes', () => {
     expect(parseAgentTurnResponseV1(JSON.parse(JSON.stringify(turn.envelope)))).toEqual(turn.envelope);
   });
 
+  // ADR 0013 as amended 2026-08-12: the plan-proposal is inert by protocol, so
+  // the OFFER is not gated on the arming preference. The manual's own starter
+  // goals must reach the plan card in the shipped build without the toggle.
+  it.each(AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1)(
+    'offers the $id plan on an un-armed first turn, identically to an armed one',
+    async (recipe) => {
+      const unarmed = await planLocalTurn(input({ goal: recipe.exampleGoal }));
+      expect(unarmed).toMatchObject({
+        kind: 'turn',
+        phase: 'observe',
+        envelope: { proposal: { kind: 'plan-proposal' } },
+      });
+      const armed = await planLocalTurn(input({ goal: recipe.exampleGoal, planArmed: true }));
+      expect(JSON.parse(JSON.stringify(unarmed))).toEqual(JSON.parse(JSON.stringify(armed)));
+      const explicitlyUnarmed = await planLocalTurn(input({ goal: recipe.exampleGoal, planArmed: false }));
+      expect(JSON.parse(JSON.stringify(explicitlyUnarmed))).toEqual(JSON.parse(JSON.stringify(armed)));
+    },
+  );
+
   it('emits operation-named composite plan steps that survive the protocol wire round trip', async () => {
     const turn = await planLocalTurn(input({ goal: 'Give this a warm vintage look with a soft vignette.', planArmed: true }));
     expect(turn).toMatchObject({
@@ -376,10 +395,35 @@ describe('planLocalTurn — approved composite recipes', () => {
 
   it('never treats an absent or declined plan as authority for a composite recipe', async () => {
     const goal = 'Give this a warm vintage look.';
-    expect(await planLocalTurn(input({ goal, turn: 2 }))).toMatchObject({ kind: 'refusal', reasonCode: 'goal-unsafe-for-local-planner' });
-    expect(await planLocalTurn(input({ goal, turn: 2, journal: [journalEntry({
+    // No plan decision on record: refuse with the honest missing-approval
+    // code, never a sequential tool-call and never a wrong "unsafe" diagnosis.
+    const missing = await planLocalTurn(input({ goal, turn: 2 }));
+    expect(missing).toEqual({
+      kind: 'refusal',
+      reasonCode: 'plan-approval-missing',
+      copy: AGENT_LOCAL_PLANNER_REFUSAL_COPY['plan-approval-missing'],
+    });
+    // A declined plan stays declined: the goal was matched, so the refusal
+    // must say "declined", not claim the goal was unsafe — and it must never
+    // fall back to executing the recipe as a sequence of ordinary calls.
+    const declined = await planLocalTurn(input({ goal, turn: 2, journal: [journalEntry({
       actionId: 'local-planner-t1-declined-plan', kind: 'proposal', tool: 'none', outcome: 'rejected', sideEffect: 'none', summaryCode: 'proposed',
-    })] }))).toMatchObject({ kind: 'refusal', reasonCode: 'goal-unsafe-for-local-planner' });
+    })] }));
+    expect(declined).toEqual({
+      kind: 'refusal',
+      reasonCode: 'plan-declined',
+      copy: AGENT_LOCAL_PLANNER_REFUSAL_COPY['plan-declined'],
+    });
+  });
+
+  it('pins honest plan-decision copy: matched-but-blocked never reads as unsafe or unmatched', () => {
+    expect(AGENT_LOCAL_PLANNER_REFUSAL_COPY['plan-declined'])
+      .toBe('You declined this plan. Approve a plan to run a multi-step recipe, or state a single-step goal.');
+    for (const code of ['plan-declined', 'plan-approval-missing'] as const) {
+      const copy = AGENT_LOCAL_PLANNER_REFUSAL_COPY[code];
+      expect(copy).not.toMatch(/unsafe|outside/iu);
+      expect(copy).toMatch(/plan/iu);
+    }
   });
 });
 
