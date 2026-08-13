@@ -32,6 +32,7 @@ const TOOL_LABELS: Record<ToolId, string> = {
   marquee: 'Marquee',
   lasso: 'Lasso',
   magneticLasso: 'Magnetic Lasso',
+  directSelect: 'Direct Selection',
   wand: 'Magic Wand',
   crop: 'Crop',
   brush: 'Brush',
