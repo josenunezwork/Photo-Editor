@@ -250,10 +250,13 @@ function numericMetricValue(value: unknown, depth = 0): unknown | null {
       : null;
   if (depth > 1 || Array.isArray(value)) return null;
   const record = ownDataRecord(value);
+  // ADR 0031 deliberate change: the inspection vocabulary grew to 12 metric
+  // groups and the widest value record (the 16-bin luminance histogram) has
+  // 16 scalar keys, so the per-record key cap rises 7 → 16.
   if (
     !record ||
     Object.keys(record).length === 0 ||
-    Object.keys(record).length > 7
+    Object.keys(record).length > 16
   )
     return null;
   const output: Record<string, unknown> = Object.create(null);

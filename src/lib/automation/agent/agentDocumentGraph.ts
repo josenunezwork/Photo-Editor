@@ -1,5 +1,5 @@
 import { BLEND_MODES } from '@/engine/blendModes';
-import { hasOp } from '@/engine/ops/registry';
+import { getOpDefinition, hasOp, type ParamSpec } from '@/engine/ops/registry';
 import type { Document } from '@/model/Document';
 import type { LayerStyleType } from '@/model/Layer';
 import type { BlendMode } from '@/model/types';
@@ -54,6 +54,15 @@ export interface AgentDocumentGraphLayerV1 {
   readonly clipToBelow: boolean;
   readonly adjustmentScope: 'backdrop' | 'group' | 'clipping-base';
   readonly effectTypes: readonly string[];
+  /**
+   * ADR 0031: per-effect closed bounded scalar params, aligned index-for-index
+   * with `effectTypes` — exactly what a `manage_effect` update needs to match
+   * the observed stack. Only registry-validated scalar kinds ride (slider/
+   * angle numbers within spec bounds, choice ids, checkboxes, hex colors);
+   * seeds, curves/levels maps, and vector params stay local. Optional on the
+   * wire for additive compatibility.
+   */
+  readonly effectParams?: readonly Readonly<Record<string, number | boolean | string>>[];
   readonly styleTypes: readonly string[];
   readonly transform: Readonly<{
     offsetX: number;
@@ -211,6 +220,77 @@ function parseTypeList(source: unknown, allowed: (type: string) => boolean): rea
   return nullArray(types);
 }
 
+const EFFECT_PARAM_COLOR = /^#[0-9a-f]{6}$/;
+const MAX_EFFECT_PARAMS_PER_EFFECT = 32;
+
+/** True for a registry param whose value is representable as a bounded provider-safe scalar. */
+function scalarEffectParamValue(spec: ParamSpec, raw: unknown): number | boolean | string | null {
+  if (spec.name === 'seed') return null;
+  if ((spec.kind === 'slider' || spec.kind === 'angle') && !Array.isArray(spec.defaultValue)) {
+    return typeof raw === 'number' && Number.isFinite(raw) && raw >= spec.min && raw <= spec.max ? raw : null;
+  }
+  if (spec.kind === 'choice') return typeof raw === 'string' && spec.options.some((option) => option.value === raw) ? raw : null;
+  if (spec.kind === 'checkbox') return typeof raw === 'boolean' ? raw : null;
+  if (spec.kind === 'color') return typeof raw === 'string' && EFFECT_PARAM_COLOR.test(raw) ? raw : null;
+  return null;
+}
+
+/**
+ * ADR 0031 builder side: projects one local effect's params onto the closed
+ * scalar record. Non-scalar or out-of-spec values are omitted (never clamped,
+ * never guessed), so the emitted record always re-validates strictly.
+ */
+function buildScalarEffectParams(type: string, rawParams: unknown): Readonly<Record<string, number | boolean | string>> {
+  const output: Record<string, number | boolean | string> = Object.create(null);
+  const specs = getOpDefinition(type as Parameters<typeof getOpDefinition>[0]).params;
+  for (const spec of specs) {
+    const parsed = scalarEffectParamValue(spec, value(rawParams, spec.name));
+    if (parsed !== null) output[spec.name] = parsed;
+  }
+  return Object.freeze(output);
+}
+
+/** Builder-side effects parse: closed type list plus aligned scalar param records. */
+function parseEffectList(source: unknown): Readonly<{ types: readonly string[]; params: readonly Readonly<Record<string, number | boolean | string>>[] }> | null {
+  const items = strictArray(source, MAX_EFFECTS_OR_STYLES);
+  if (!items) return null;
+  const types: string[] = [];
+  const params: Readonly<Record<string, number | boolean | string>>[] = [];
+  for (const item of items) {
+    const type = safeType(value(item, 'type'));
+    if (!type || !hasOp(type)) return null;
+    types.push(type);
+    params.push(buildScalarEffectParams(type, value(item, 'params')));
+  }
+  return nullRecord({ types: nullArray(types), params: nullArray(params) });
+}
+
+/** Strict wire-side validation of `effectParams` against the aligned effect types. */
+function parseProviderEffectParams(source: unknown, effectTypes: readonly string[]): readonly Readonly<Record<string, number | boolean | string>>[] | null {
+  const items = strictArray(source, MAX_EFFECTS_OR_STYLES);
+  if (!items || items.length !== effectTypes.length) return null;
+  const output: Readonly<Record<string, number | boolean | string>>[] = [];
+  for (let index = 0; index < items.length; index += 1) {
+    const type = effectTypes[index];
+    const candidate = record(items[index]);
+    if (!type || !hasOp(type) || !candidate || Object.getOwnPropertySymbols(candidate).length !== 0) return null;
+    const keys = Object.keys(candidate);
+    if (keys.length > MAX_EFFECT_PARAMS_PER_EFFECT) return null;
+    const specs = getOpDefinition(type as Parameters<typeof getOpDefinition>[0]).params;
+    const parsed: Record<string, number | boolean | string> = Object.create(null);
+    for (const key of keys) {
+      const descriptor = Object.getOwnPropertyDescriptor(candidate, key);
+      if (!descriptor || !own.call(descriptor, 'value') || !descriptor.enumerable) return null;
+      const spec = specs.find((entry) => entry.name === key);
+      const parsedValue = spec ? scalarEffectParamValue(spec, descriptor.value) : null;
+      if (parsedValue === null) return null;
+      parsed[key] = parsedValue;
+    }
+    output.push(Object.freeze(parsed));
+  }
+  return nullArray(output);
+}
+
 interface ParsedLocalLayer {
   readonly id: string;
   readonly parentId: string | null;
@@ -234,7 +314,8 @@ function parseLayer(source: unknown, index: number): ParsedLocalLayer | null {
   // Editor layers store radians; the provider graph intentionally exposes
   // bounded milli-degrees to keep its DTO integer-only and unit-explicit.
   const rotation = finite(value(source, 'rotation'), -MAX_ROTATION_RADIANS, MAX_ROTATION_RADIANS);
-  const effectTypes = parseTypeList(value(source, 'effects'), hasOp);
+  const effects = parseEffectList(value(source, 'effects'));
+  const effectTypes = effects ? effects.types : null;
   const styleTypes = parseTypeList(value(source, 'styles'), (type) => AGENT_LAYER_STYLE_TYPES.has(type));
   const offsetX = finite(value(offset, 'x'), -MAX_OFFSET, MAX_OFFSET);
   const offsetY = finite(value(offset, 'y'), -MAX_OFFSET, MAX_OFFSET);
@@ -245,7 +326,7 @@ function parseLayer(source: unknown, index: number): ParsedLocalLayer | null {
     || (type !== 'raster' && type !== 'group' && type !== 'adjustment') || visible === null || locked === null || opacity === null
     || typeof blendMode !== 'string' || !BLEND_MODE_IDS.has(blendMode) || hasMask === null || maskEnabled === null || clipToBelow === null
     || (adjustmentScope !== 'backdrop' && adjustmentScope !== 'group' && adjustmentScope !== 'clipping-base') || rotation === null
-    || !effectTypes || !styleTypes || offsetX === null || offsetY === null || width === null || height === null
+    || !effects || !effectTypes || !styleTypes || offsetX === null || offsetY === null || width === null || height === null
   ) return null;
   const output = nullRecord<AgentDocumentGraphLayerV1>({
     handle: `layer-${index + 1}`,
@@ -260,6 +341,7 @@ function parseLayer(source: unknown, index: number): ParsedLocalLayer | null {
     clipToBelow,
     adjustmentScope,
     effectTypes,
+    effectParams: effects.params,
     styleTypes,
     transform: nullRecord({ offsetX, offsetY, width, height, rotationMilliDegrees: Math.round(rotation * 180_000 / Math.PI) }),
   });
@@ -336,23 +418,27 @@ function parseProviderTypeList(source: unknown, allowed: (type: string) => boole
   return nullArray(output);
 }
 
+const PROVIDER_GRAPH_LAYER_KEYS = [
+  'handle',
+  'parentHandle',
+  'type',
+  'visible',
+  'locked',
+  'opacityBps',
+  'blendMode',
+  'hasMask',
+  'maskEnabled',
+  'clipToBelow',
+  'adjustmentScope',
+  'effectTypes',
+  'styleTypes',
+  'transform',
+] as const;
+
 function parseProviderGraphLayer(source: unknown, index: number): AgentDocumentGraphLayerV1 | null {
-  const candidate = exactDataRecord(source, [
-    'handle',
-    'parentHandle',
-    'type',
-    'visible',
-    'locked',
-    'opacityBps',
-    'blendMode',
-    'hasMask',
-    'maskEnabled',
-    'clipToBelow',
-    'adjustmentScope',
-    'effectTypes',
-    'styleTypes',
-    'transform',
-  ]);
+  // ADR 0031: `effectParams` is an optional additive key on the wire.
+  const candidate = exactDataRecord(source, [...PROVIDER_GRAPH_LAYER_KEYS, 'effectParams'])
+    ?? exactDataRecord(source, PROVIDER_GRAPH_LAYER_KEYS);
   if (!candidate) return null;
   const handle = parseLayerHandle(value(candidate, 'handle'));
   const rawParent = value(candidate, 'parentHandle');
@@ -367,6 +453,8 @@ function parseProviderGraphLayer(source: unknown, index: number): AgentDocumentG
   const clipToBelow = boolean(value(candidate, 'clipToBelow'));
   const adjustmentScope = value(candidate, 'adjustmentScope');
   const effectTypes = parseProviderTypeList(value(candidate, 'effectTypes'), hasOp);
+  const hasEffectParams = own.call(candidate, 'effectParams');
+  const effectParams = hasEffectParams && effectTypes ? parseProviderEffectParams(value(candidate, 'effectParams'), effectTypes) : null;
   const styleTypes = parseProviderTypeList(value(candidate, 'styleTypes'), (type) => AGENT_LAYER_STYLE_TYPES.has(type));
   const transform = exactDataRecord(value(candidate, 'transform'), ['offsetX', 'offsetY', 'width', 'height', 'rotationMilliDegrees']);
   const offsetX = finite(value(transform, 'offsetX'), -MAX_OFFSET, MAX_OFFSET);
@@ -381,7 +469,7 @@ function parseProviderGraphLayer(source: unknown, index: number): AgentDocumentG
     || typeof blendMode !== 'string' || !BLEND_MODE_IDS.has(blendMode)
     || hasMask === null || maskEnabled === null || clipToBelow === null
     || (adjustmentScope !== 'backdrop' && adjustmentScope !== 'group' && adjustmentScope !== 'clipping-base')
-    || !effectTypes || !styleTypes || !transform
+    || !effectTypes || !styleTypes || !transform || (hasEffectParams && !effectParams)
     || offsetX === null || offsetY === null || width === null || height === null || rotationMilliDegrees === null
   ) return null;
   return nullRecord({
@@ -397,6 +485,7 @@ function parseProviderGraphLayer(source: unknown, index: number): AgentDocumentG
     clipToBelow,
     adjustmentScope,
     effectTypes,
+    ...(effectParams ? { effectParams } : {}),
     styleTypes,
     transform: nullRecord({ offsetX, offsetY, width, height, rotationMilliDegrees }),
   });
