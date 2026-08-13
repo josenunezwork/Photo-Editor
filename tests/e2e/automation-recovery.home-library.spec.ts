@@ -109,7 +109,13 @@ test.describe('automation quarantine recovery', () => {
     await expect(recovery).toContainText('could not verify that the automation restored safely');
     await expect(recovery).toContainText('Editing remains blocked');
     await expect(jobs).toHaveCount(0);
-    await expect(page.locator('[data-automation-workspace-host="true"]')).toHaveCount(0);
+    // `data-automation-workspace-host` stopped being a surface marker: the
+    // keymap-boundary fix reuses it on always-mounted chrome (the Pro dock's
+    // split handle, the Agent workspace resize handle), so "count 0" became
+    // unsatisfiable without meaning any automation surface survived. Assert
+    // the actual automation surfaces are torn down instead.
+    await expect(page.locator('[data-agent-run-presentation]')).toHaveCount(0);
+    await expect(page.locator('[data-agent-workspace-column]')).toHaveCount(0);
     await expectFocus(page, reload);
     const desktopRecoveryBox = await recovery.boundingBox();
     expect(desktopRecoveryBox, 'Recovery surface should have a measurable desktop box.').not.toBeNull();

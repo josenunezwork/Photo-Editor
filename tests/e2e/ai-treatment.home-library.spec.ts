@@ -6,6 +6,7 @@ import {
   type TestInfo,
 } from "@playwright/test";
 
+import { GEMINI_PLANNING_PROFILE_ROUTES } from "../../src/lib/automation/provider/providerDefaults";
 import {
   assertNoViewportOverflow,
   collectBrowserErrors,
@@ -22,10 +23,13 @@ const OVERSIZED_PNG_HEADER = Buffer.from(
   "89504e470d0a1a0a0000000d4948445200004e2000000001",
   "hex",
 );
-const AI_TREATMENT_CONSENT_LABEL =
-  "Start one Fast planning attempt with up to 2 Google provider requests.";
-const DETAILED_AI_TREATMENT_CONSENT_LABEL =
-  "Start one Detailed planning attempt with up to 3 Google provider requests.";
+// Consent copy names the live route budgets (Fast 3 rounds / Detailed 6 since
+// the ADR 0025 cost-budget raise). Derived from the shipped route table so a
+// future budget change fails here loudly instead of leaving stale literals.
+const FAST_ROUTE = GEMINI_PLANNING_PROFILE_ROUTES.fast;
+const DETAILED_ROUTE = GEMINI_PLANNING_PROFILE_ROUTES.reasoning;
+const AI_TREATMENT_CONSENT_LABEL = `Start one Fast planning attempt with up to ${FAST_ROUTE.maxRounds.toString()} Google provider requests.`;
+const DETAILED_AI_TREATMENT_CONSENT_LABEL = `Start one Detailed planning attempt with up to ${DETAILED_ROUTE.maxRounds.toString()} Google provider requests.`;
 
 async function openProjectDetail(
   page: Page,
@@ -616,7 +620,7 @@ test("AI Treatment shows local companion readiness before choosing an approach",
     name: AI_TREATMENT_CONSENT_LABEL,
   });
   await expect(planner.locator("#ai-treatment-consent-policy")).toContainText(
-    "One Fast planning attempt can make up to 2 provider requests.",
+    `One Fast planning attempt can make up to ${FAST_ROUTE.maxRounds.toString()} provider requests.`,
   );
   await consent.check();
   await expect(consent).toBeChecked();
@@ -626,7 +630,7 @@ test("AI Treatment shows local companion readiness before choosing an approach",
   });
   await expect(detailedConsent).not.toBeChecked();
   await expect(planner.locator("#ai-treatment-consent-policy")).toContainText(
-    "One Detailed planning attempt can make up to 3 provider requests.",
+    `One Detailed planning attempt can make up to ${DETAILED_ROUTE.maxRounds.toString()} provider requests.`,
   );
   await expect(planningQualitySummary).toHaveText(
     "Planning Quality · Detailed · Better for Subtle Matching",
@@ -797,7 +801,7 @@ test("AI Treatment uses project teaching roles without rolling those images into
     name: "Gemini Request Preflight",
   });
   await expect(preflight).toContainText(
-    "Fast route · gemini-3.5-flash-lite · minimal thinking · up to 2 provider rounds · 1,024 output-token cap per round.",
+    `Fast route · ${FAST_ROUTE.model} · ${FAST_ROUTE.thinkingLevel} thinking · up to ${FAST_ROUTE.maxRounds.toString()} provider rounds · ${FAST_ROUTE.maxOutputTokens.toLocaleString("en-US")} output-token cap per round.`,
   );
   await expect(preflight).toContainText(
     "Review needed: 0 of 3 exact preview roles ready.",
@@ -1826,7 +1830,7 @@ test("AI Treatment consumes provider consent after one successful planning attem
     const responsePlanJson = planningPosts === 1 ? planJson : canaryPlanJson;
     await route.fulfill({
       contentType: "application/x-ndjson",
-      body: `${JSON.stringify({ type: "activity", activity: { stage: "plan-validated", round: 1, maxRounds: 2 } })}\n${JSON.stringify({ type: "plan", plan: JSON.parse(responsePlanJson) })}\n`,
+      body: `${JSON.stringify({ type: "activity", activity: { stage: "plan-validated", round: 1, maxRounds: 3 } })}\n${JSON.stringify({ type: "plan", plan: JSON.parse(responsePlanJson) })}\n`,
       status: 200,
     });
   });
@@ -2762,11 +2766,11 @@ test("Full Project Request sends one consented planning preview, reviews every l
       await route.fulfill({
         body: [
           JSON.stringify({
-            activity: { maxRounds: 2, round: 0, stage: "request-sent" },
+            activity: { maxRounds: 3, round: 0, stage: "request-sent" },
             type: "activity",
           }),
           JSON.stringify({
-            activity: { maxRounds: 2, round: 1, stage: "plan-validated" },
+            activity: { maxRounds: 3, round: 1, stage: "plan-validated" },
             type: "activity",
           }),
           JSON.stringify({ plan, type: "plan" }),
@@ -2796,7 +2800,9 @@ test("Full Project Request sends one consented planning preview, reviews every l
   await expect(
     planner.getByText("Project Request Preflight", { exact: true }),
   ).toBeVisible();
-  await expect(planner).toContainText("1,024 output tokens per round");
+  await expect(planner).toContainText(
+    `${FAST_ROUTE.maxOutputTokens.toLocaleString("en-US")} output tokens per round`,
+  );
   const planningPreviewDimensions = await planningPreview.evaluate((image) => ({
     height: (image as HTMLImageElement).naturalHeight,
     width: (image as HTMLImageElement).naturalWidth,
@@ -3454,9 +3460,9 @@ test("Full Project Request sends one consented planning preview, reviews every l
   await expect(handoffCard).toContainText(
     "AI Treatment handoff copied locally.",
   );
-  await expect(planner.getByText("Round 0 of 2 · Request sent")).toBeVisible();
+  await expect(planner.getByText("Round 0 of 3 · Request sent")).toBeVisible();
   await expect(
-    planner.getByText("Round 1 of 2 · Plan validated"),
+    planner.getByText("Round 1 of 3 · Plan validated"),
   ).toBeVisible();
   const stagedPlanDownload = page.waitForEvent("download");
   await planner.getByRole("button", { name: "Download Plan JSON" }).click();
@@ -4094,11 +4100,11 @@ test("retains a local Project Intent baseline while staging a consented revision
       await route.fulfill({
         body: [
           JSON.stringify({
-            activity: { maxRounds: 2, round: 0, stage: "request-sent" },
+            activity: { maxRounds: 3, round: 0, stage: "request-sent" },
             type: "activity",
           }),
           JSON.stringify({
-            activity: { maxRounds: 2, round: 1, stage: "plan-validated" },
+            activity: { maxRounds: 3, round: 1, stage: "plan-validated" },
             type: "activity",
           }),
           JSON.stringify({ plan, type: "plan" }),

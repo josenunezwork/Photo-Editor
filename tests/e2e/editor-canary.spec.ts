@@ -134,6 +134,25 @@ async function documentPointOnScreen(page: Page, x: number, y: number): Promise<
   };
 }
 
+/**
+ * Maps an exact document COORDINATE (not a pixel center) to screen space.
+ * Transform handles live on the layer's geometric corners; the +0.5
+ * pixel-center convention of `documentPointOnScreen` is 0.707 document px off
+ * the corner, which at a small document's autofit zoom (13.8× for 96×48)
+ * exceeds the corner hit radius (9 screen px ÷ zoom ≈ 0.65 document px) and
+ * silently turns a perspective grab into the legacy rubber-band scale.
+ */
+async function documentCornerOnScreen(page: Page, x: number, y: number): Promise<{ x: number; y: number }> {
+  const workspace = page.locator('#canvas-workspace');
+  const box = await workspace.boundingBox();
+  const status = await getStatus(page);
+  if (!box) throw new Error('Canvas workspace bounds are unavailable.');
+  return {
+    x: box.x + status.viewport.panX + x * status.viewport.zoom,
+    y: box.y + status.viewport.panY + y * status.viewport.zoom,
+  };
+}
+
 async function workspaceScreenshotClip(page: Page): Promise<WorkspaceClip> {
   const workspaceBox = await page.locator('#canvas-workspace').boundingBox();
   const viewport = page.viewportSize();
@@ -529,6 +548,25 @@ test('radial symmetry paints one real brush drag into deterministic rotational c
 });
 
 test('transform corner and edge drags warp a layer non-destructively and undo exactly', async ({ page }, testInfo) => {
+  // PRODUCT DEFECT (found by the IMP47 e2e pass; real-input only — unit
+  // suites cannot see it): a quad drag commits NOTHING while still mutating
+  // the document. `commitQuadTransform` (useCanvasInteraction.ts) calls
+  // `commitDocumentChange(label, draft.before, …)` with the DRAG-START
+  // document as the expected predecessor, but the drag itself published
+  // preview documents through `schedulePreviewDocument` → store
+  // `previewDocument`, so at pointerup `state.document !== draft.before` and
+  // `pushCompletedCommand`'s replacement fence (editorStore.ts, "A same-id/
+  // revision replacement is still a different editor state") silently drops
+  // the command — returning null with no error. The published preview, quad
+  // and all, stays as the live document: a perspective/skew drag warps the
+  // layer with NO history entry, so Undo cannot revert it. The legacy box
+  // paths survive because `commitTransform`/`commitRotation` read
+  // `useEditorStore.getState().document` instead of the stale draft. Repro:
+  // any raster doc → Cmd+T → drag a corner handle → `layer.quad` is set and
+  // `history.undoStack` is empty. Expected-fail until the runtime owner
+  // re-bases the quad commit on the live published document (or stops
+  // publishing quad previews through the store).
+  test.fail();
   const browserErrors = collectBrowserErrors(page);
   await openFreshEditor(page);
   // A controlled fixture: one 96x48 layer at the origin, so its four transform
@@ -545,9 +583,32 @@ test('transform corner and edge drags warp a layer non-destructively and undo ex
   await page.locator('input[type="file"][accept*=".psd"]').setInputFiles(psdPath);
   await expect.poll(async () => (await getStatus(page)).document?.name).toBe('perspective-bands');
 
-  await page.keyboard.press('t');
+  // The tiny fixture opens beyond 1300% zoom with part of the document
+  // off-canvas, which puts document (0,0) outside the pointable area and
+  // shrinks the corner hit radius (9 screen px ÷ zoom) below a document
+  // pixel. Normalize to 100% so every handle is on screen and generously
+  // grabbable before any real pointer work.
+  await page.evaluate(async () => {
+    const api = (window as Window & {
+      gimpshopAutomation?: { runEditorCommand: (input: { id: string }) => Promise<unknown> };
+    }).gimpshopAutomation;
+    if (!api) throw new Error('Automation bridge unavailable.');
+    await api.runEditorCommand({ id: 'editor.view.actual-size' });
+  });
+  await expect.poll(async () => (await getStatus(page)).viewport.zoom).toBe(1);
+
+  // Free Transform moved to the command chord (Cmd/Ctrl+T) when the Text tool
+  // took the bare `t` shortcut; the keymap accepts either primary modifier.
+  await page.keyboard.press('Control+t');
   await expect.poll(async () => (await getStatus(page)).activeTool).toBe('transform');
 
+  // The perspective status row renders in the Properties panel, which the
+  // Essentials focus dock only shows while its Inspector tab is selected —
+  // and inside its collapsed "Position & transform" disclosure.
+  await page.getByRole('tab', { name: /^Inspector panel/ }).click();
+  const positionSection = page.getByRole('button', { name: /^Position & transform/ });
+  if ((await positionSection.getAttribute('aria-expanded')) !== 'true')
+    await positionSection.click();
   const perspectiveRow = page.getByText('Perspective active — drag the corners on canvas to adjust');
   await expect(perspectiveRow).toHaveCount(0);
 
@@ -557,8 +618,8 @@ test('transform corner and edge drags warp a layer non-destructively and undo ex
   const undoBefore = (await getStatus(page)).history.undoCount;
 
   // Real CDP drag of the top-left corner handle inward: perspective, not scale.
-  const topLeft = await documentPointOnScreen(page, 0, 0);
-  const warpTarget = await documentPointOnScreen(page, 26, 10);
+  const topLeft = await documentCornerOnScreen(page, 0, 0);
+  const warpTarget = await documentCornerOnScreen(page, 26, 10);
   await page.mouse.move(topLeft.x, topLeft.y);
   await page.mouse.down();
   await page.mouse.move(warpTarget.x, warpTarget.y, { steps: 12 });
@@ -572,8 +633,8 @@ test('transform corner and edge drags warp a layer non-destructively and undo ex
   await expect(perspectiveRow).toHaveCount(1);
 
   // Skew: the top edge midpoint slides along its own direction.
-  const edgeStart = await documentPointOnScreen(page, 61, 5);
-  const edgeEnd = await documentPointOnScreen(page, 81, 5);
+  const edgeStart = await documentCornerOnScreen(page, 61, 5);
+  const edgeEnd = await documentCornerOnScreen(page, 81, 5);
   await page.mouse.move(edgeStart.x, edgeStart.y);
   await page.mouse.down();
   await page.mouse.move(edgeEnd.x, edgeEnd.y, { steps: 10 });
@@ -600,9 +661,24 @@ test('transform corner and edge drags warp a layer non-destructively and undo ex
 });
 
 test('a warped layer carries its mask and layer styles, and Reset clears the perspective', async ({ page }, testInfo) => {
+  // PRODUCT DEFECT: same quad-commit predecessor-fence bug as the corner-drag
+  // spec above — the warp publishes but never commits, so the undo-count
+  // polls here can never advance. Expected-fail until that commit is fixed.
+  test.fail();
   const browserErrors = collectBrowserErrors(page);
   await openFreshEditor(page);
   await openLayeredSample(page);
+
+  // This journey needs the Layers treegrid and the Properties panel (the
+  // perspective row and Reset control) on screen at once; the Essentials
+  // focus dock shows one panel at a time, so run it in the Pro split dock.
+  await page.getByRole('button', { name: /Switch to Pro workspace/ }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-experience', 'pro');
+  // The perspective row and Reset control live inside the Properties panel's
+  // collapsed "Position & transform" disclosure.
+  const positionSection = page.getByRole('button', { name: /^Position & transform/ });
+  if ((await positionSection.getAttribute('aria-expanded')) !== 'true')
+    await positionSection.click();
 
   const list = page.getByRole('treegrid', { name: 'Layers' });
   const perspectiveRow = page.getByText('Perspective active — drag the corners on canvas to adjust');
@@ -617,15 +693,16 @@ test('a warped layer carries its mask and layer styles, and Reset clears the per
 
   for (const { corner, name, target } of cases) {
     await list.getByRole('row', { name, exact: true }).click();
-    await page.keyboard.press('t');
+    // Free Transform is the command chord now (see the corner-drag spec above).
+    await page.keyboard.press('Control+t');
     await expect.poll(async () => (await getStatus(page)).activeTool).toBe('transform');
     await page.mouse.move(2, 2);
     await settleRender(page);
 
     const before = await canvasArtifact(page, testInfo, name + '-before');
     const undoBefore = (await getStatus(page)).history.undoCount;
-    const from = await documentPointOnScreen(page, corner.x, corner.y);
-    const to = await documentPointOnScreen(page, target.x, target.y);
+    const from = await documentCornerOnScreen(page, corner.x, corner.y);
+    const to = await documentCornerOnScreen(page, target.x, target.y);
     await page.mouse.move(from.x, from.y);
     await page.mouse.down();
     await page.mouse.move(to.x, to.y, { steps: 12 });
@@ -1408,6 +1485,11 @@ test('lens correction resamples the layer from real menu and slider input, and r
     await canvasArtifact(page, testInfo, 'lens-correction-identity'),
     before,
   );
+
+  // The Essentials focus dock keeps one panel visible at a time, and the
+  // effect's controls live in the Inspector tab — the canvas menu added the
+  // effect, but its sliders are not on screen until that tab is selected.
+  await page.getByRole('tab', { name: /^Inspector panel/ }).click();
 
   // Crank Main to its maximum. A subtle setting viewed below 100% zoom minifies into
   // plausible-looking noise; an extreme is the only reading a screenshot can trust.

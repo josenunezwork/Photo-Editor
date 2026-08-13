@@ -219,9 +219,20 @@ plan.
 - A plan may not be approved after the run has already changed the document, may not exceed the
   run's remaining budget ("Approving a plan never adds budget"), and a run reviews at most one plan.
 
+Where a step's values come from a **shipped preset** — the fixed, audited constants this app ships
+for qualitative asks like "warm this up a bit" — the step's card row shows the preset's label
+marked "— shipped preset values" and lists every concrete value that will run (for example
+"Color temperature — temperature 0.18 · tint 0.04"). The agent chose only the preset's name, never
+a number: the values are the same system constants the on-device planner uses for that look, and
+approving the plan approves exactly the displayed values. A step that later tries to run with
+values different from the ones the card showed is treated as departing from the plan — the plan is
+dropped and everything remaining returns to one-at-a-time review.
+
 The card also carries an optional checkbox, **Keep sharing bounded previews while this plan runs**.
-It starts unchecked and is never persisted. While that consent is live, Ask shows a chip reading
-**Sharing previews · Stop** with its own **Stop** button.
+Its note names what a shared preview can contain: "A review after an edit may send the current
+image, the pre-edit image, a change heatmap, and any requested close-up crop; together they count
+as one shared preview." It starts unchecked and is never persisted. While that consent is live, Ask
+shows a chip reading **Sharing previews · Stop** with its own **Stop** button.
 
 ### Run source
 
@@ -410,10 +421,26 @@ run, and while a proposal is under review. A restored checkpoint carries **no** 
 ### Google Gemini Transfer Details
 
 This disclosure exists only where the local companion is enabled. It is the full, itemised statement
-of what a provider turn sends: the displayed goal, an exact low-resolution preview, a name-, text-,
-path- and local-ID-free observation, bounded numeric read results, and up to 24 sanitized progress
-receipts, with the ceilings for the run spelled out. In the shipped build there is no such
-disclosure, because there is no such transfer; in its place is a plain statement:
+of what a provider turn sends: the displayed goal, an exact bounded preview (never more than
+1024 px on an edge), a name-, text-, path- and local-ID-free observation, bounded numeric read
+results, and up to 24 sanitized progress receipts, with the ceilings for the run spelled out.
+
+Two more things ride a provider run since the IMP43 round, both bounded and both named where they
+happen:
+
+- **A result check can send more than one picture.** When the run verifies an edit, the review may
+  carry the current image, the pre-edit image, a locally computed change heatmap, and — if the
+  agent asked to look closer at a rectangle — a close-up crop of exactly that area. The consent
+  surface names every part before anything is sent (see
+  [The consent checkbox](#the-consent-checkbox)), and all the parts together spend **one** visual
+  observation, not several.
+- **The agent is told how its own edit measured.** After a checked edit or a refused proposal, the
+  next turn carries the measured numbers — what was expected, what was observed, and how far short
+  it fell — or the closed reason a proposal was refused. These are numbers computed on this device
+  from the same receipts you can read; the agent can never write them, and they grant nothing.
+
+In the shipped build there is no such disclosure, because there is no such transfer; in its place
+is a plain statement:
 
 > Local planner is deterministic and on-device. It makes no network request, needs no account, and
 > every proposed edit still goes through the same review and native Undo.
@@ -467,6 +494,15 @@ observations, and sanitized receipts, and that typed mid-run feedback also leave
 consumes a turn. The limit on Stop is stated in **Google Gemini Transfer Details** rather than here:
 "Stop can discard a late result and prevent new local actions, but it cannot retract content already
 sent to Google."
+
+Under a provider source, when the review about to be consented would carry more than the single
+current image, one extra sentence appears above the checkbox naming exactly what rides — for
+example: "This review sends the current image, the pre-edit image, a change heatmap, and a
+close-up crop of the 300 × 200 px rectangle at (10, 20) to the provider." The close-up exists
+because the agent may ask to inspect one rectangle of the document more closely; you see the
+crop's exact pixel size and position in that sentence before anything is sent. Everything the
+sentence names travels together as **one** visual observation against the run's budget — a
+multi-part review is one consented look, not several.
 
 Both variants end with the same limit: **"This does not grant edit, region, treatment, or UI
 authority."** Consent is permission to *proceed with the segment*, not permission to change the
@@ -645,6 +681,13 @@ percent ("median brightness — 2.4% short of the expected change"). The exact b
 (comparator, observed value, target band, signed shortfall) sits behind the collapsed
 **Measurement details** disclosure and in the receipts — the audit trail stays basis-point exact.
 
+The measurement now also teaches the agent. On the turn after a verdict, the planner or provider is
+told — as numbers, never prose — what was expected, what was measured, and how far short each
+metric fell, and the pre-edit inspection numbers are kept beside the fresh ones so it can compare
+its own before and after. A re-attempt is therefore aimed rather than blind. These figures are
+computed on this device from the same receipts you can read; the agent can never write them, and
+they grant nothing — an informed re-attempt still waits for your review like every other proposal.
+
 Your two answers are **Undo & Try Again** (styled destructively — it discards an applied edit in one
 click) and **Keep Reviewing**.
 
@@ -670,9 +713,12 @@ and salience would lend it authority it does not have. Cards are listed newest f
 is only provable newest first. Until you settle them all, a new run is blocked with "Keep or undo
 each deferred edit in the milestone review before starting a new run."
 
-A deferred edit that misses its expectation is undone automatically and the run closes: "A change
-that was waiting for milestone review did not match what it said it would do, so it was undone. The
-run is closed; review the document."
+A deferred edit that misses its expectation is undone automatically — and because review was
+already deferred here, this is the one place the repair loop may revert and re-attempt on its own
+(see [Repair economics](#repair-economics-what-a-failed-attempt-costs)). The run stays open for
+that re-attempt rather than closing: "That edit did not match its stated expectation, so it was
+undone and its edit allowance was returned. The run is still open; prepare a fresh preview and
+consent to let it try a different approach."
 
 ### Undoing the whole run, or part of it
 
@@ -986,9 +1032,12 @@ one operation explicitly." Nothing is guessed.
 in the editor." Related refusals name the missing precondition instead — "This edit needs an editable
 layer. Select one, then prepare a new exact preview."
 
-**The agent proposes the same rejected thing twice.**
+**The agent keeps proposing the same rejected thing.**
 "Gemini proposed the same action again, and it still could not be supported or proven. The run
-stopped. Rephrase the goal, or make the change yourself in the editor."
+stopped. Rephrase the goal, or make the change yourself in the editor." When a refusal has a
+teachable reason, the agent is first told that closed reason with a corrective hint and gets a
+chance to propose something different; the run stops on the third identical rejection. A refusal
+with no teachable reason keeps the older two-strike stop.
 
 **Your policy blocked it.**
 "Your Agent Operation Policy blocks this kind of operation, so it was refused before you were ever
