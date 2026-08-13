@@ -234,8 +234,15 @@ Practical consequences:
   Layer Below** additionally requires a raster layer below it in the same parent; **Content-Aware Fill** and
   **Smooth Fill** additionally require a selection; **Extract palette** only requires an open
   document.
-- **It has no dialog.** Every photo action runs with fixed parameters (listed below). If you want
-  a control, use the equivalent effect node instead where one exists.
+- **21 of them now have a dialog.** Choosing one opens a small parameter dialog with the filter's
+  own controls, seeded with the shipped defaults, a **Reset to defaults** button, and a live
+  preview of the History entry it will create. Applying at the defaults produces exactly the result
+  it always did. **Equalize** has no dialog because global histogram equalization has nothing to
+  tune, and the four selection- or layer-dependent actions below keep their fixed settings for now.
+- **The History entry names what you changed.** At defaults it reads `Denoise (Non-Local Means)`;
+  move a value and it reads `Denoise (Non-Local Means) (h 48)`, listing up to three changed
+  parameters and then `+N more`. A photo action bakes pixels, so this is the only record of what
+  was decided.
 - **It blocks the tab while it runs.** A centred spinner appears over the canvas reading the
   action's name followed by an ellipsis — for example `Non-local means denoise…`. There is no
   cancel button. Long-running actions are bounded by a working-resolution cap so this stays on the
@@ -263,7 +270,7 @@ Practical consequences:
 | Image ▸ Ink Sketch (XDoG) | eXtended difference-of-Gaussians with a soft `tanh` threshold; hand-drawn ink / charcoal line art | sigma 1.2, k 1.6, sharpen 18, epsilon 0.5, phi 12 |
 | Image ▸ Crosshatch Sketch | Tonal pen-and-ink crosshatching; darkness is built from the density of overlaid hatch sets at engraving angles | spacing 5 px, line width 1.2 px |
 | Image ▸ Stipple (Weighted Voronoi) | Weighted Voronoi stippling (Secord 2002) with Lloyd relaxation; dots render onto white "paper" | internal working edge 360 px, density 0.05, 6 iterations, dot radius 1.4 |
-| Image ▸ CMYK Halftone | Four process-ink dot screens at the classic offset angles (C 15°, M 75°, Y 0°, K 45°), composited subtractively on white | cell size 6 px |
+| Image ▸ CMYK Halftone | Four process-ink dot screens at the classic offset angles (C 15°, M 75°, Y 0°, K 45°), composited subtractively on white. **A look, not a separation** — the result is RGB and the app has no CMYK output. | cell size 6 px |
 | Image ▸ Low Poly | Bowyer–Watson Delaunay triangulation of a jittered grid plus edge points, each triangle flat-filled from its centroid | cell size 40, jitter 0.5, 1 edge point per cell, seed 1 |
 | Image ▸ Superpixel Mosaic | SLIC superpixels (Achanta et al. 2012) recoloured by region average — a stained-glass abstraction | region size 28, compactness 12, 10 iterations |
 | Image ▸ Pixel Sort | Glitch-art luminance-span sorting; mid-tones melt into streaks while bright/dark structure anchors | horizontal, luma band 60–200, ascending |
@@ -476,9 +483,19 @@ Two more things worth knowing:
 
 Stated plainly, so you are not surprised:
 
-- Photo actions are **not** parameterised. There is no dialog, no preview, and no strength slider.
-  If you want to dial one back, duplicate the layer first and use layer opacity, or use the
-  equivalent effect node where one exists.
+- **21 photo actions are parameterised; four are not.** Content-Aware Fill, Smooth Fill, Match Color
+  to Layer Below, and Extract palette run through separate runners and keep their fixed settings.
+  Equalize has nothing to tune. There is still no on-canvas *preview* of a photo action before you
+  apply it — the dialog previews the History entry, not the pixels — so to dial a result back,
+  duplicate the layer first and use layer opacity, or use the equivalent effect node where one
+  exists.
+- **Parameter ranges are a work budget, not a taste budget.** Several of these filters are
+  synchronous CPU work with no cancel button, and a parameter that multiplies the inner loop can
+  freeze the tab even though the working-resolution cap bounds the *size* of the image. So the
+  ranges are chosen such that the most expensive legal combination stays within roughly twice the
+  default's cost. That is why Non-Local Means denoise stops at `searchRadius 6`, and why the Median
+  Filter — which has no resolution cap and therefore runs at full size — stops at `radius 2`. For
+  heavier impulse removal, run it twice: two undoable steps rather than one frozen tab.
 - Photo actions **ignore the active selection** (except the two fills). If you need a filter
   confined to a region, add an effect node with a selection active, or use a layer mask.
 - Effect-node selection clipping is **live**, not captured. Deselecting expands the effect to the

@@ -1,17 +1,36 @@
 import type { CanvasActionOutcome, CanvasMutationOptions } from '@/lib/automation/agent/canvasPort';
 import { resampleBilinear, type CarveImage } from '@/lib/seamCarving';
 
+import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
+
 import { WHOLE_LAYER_FILTERS, type WholeLayerFilterSpec } from './wholeLayerFilterRegistry';
+import { WHOLE_LAYER_FILTER_PARAMS } from './wholeLayerFilterParams';
 
 type RunWholeLayerPixelOp = (
   spec: WholeLayerFilterSpec,
+  method: WholeLayerFilterMethod,
+  params: EditorCommandParameters,
   options?: CanvasMutationOptions,
 ) => Promise<CanvasActionOutcome>;
 
 type WholeLayerFilterMethod = keyof typeof WHOLE_LAYER_FILTERS;
 
 export type WholeLayerFilterActions = {
-  readonly [Method in WholeLayerFilterMethod]: (options?: CanvasMutationOptions) => Promise<CanvasActionOutcome>;
+  /**
+   * `options` STAYS FIRST. This type is structurally assigned to `AgentCanvasGatewayCommands`, whose
+   * members are `(options?) => …`, so appending `params` in second position is what keeps the agent
+   * bridge, recipes, and every existing caller compiling AND behaving identically — they pass no
+   * params and get the descriptor defaults.
+   *
+   * That is also the authority boundary, not just an ergonomic one: an agent calling this action
+   * cannot reach the parameters at all, because it only ever supplies `options`. Per IMP32's
+   * correction 3, per-pixel parameter authority is a human/`EDITOR_COMMAND_PARAMETERS_V1` capability
+   * and granting it to a provider path would need an ADR. Do not reorder these arguments.
+   */
+  readonly [Method in WholeLayerFilterMethod]: (
+    options?: CanvasMutationOptions,
+    params?: EditorCommandParameters,
+  ) => Promise<CanvasActionOutcome>;
 };
 
 /** Smallest working edge worth running a spatial filter at. */
@@ -40,18 +59,22 @@ const MIN_WORKING_EDGE = 16;
  * (readback → process → checked snapshots → history witness with no interleaved
  * event) does not admit an await here.
  */
-export function applyWholeLayerFilter(spec: WholeLayerFilterSpec, image: CarveImage): CarveImage {
+export function applyWholeLayerFilter(
+  spec: WholeLayerFilterSpec,
+  image: CarveImage,
+  params: EditorCommandParameters = {},
+): CarveImage {
   const declared = spec.workingEdge;
   const longEdge = Math.max(image.width, image.height);
-  if (declared === undefined) return spec.process(image);
+  if (declared === undefined) return spec.process(image, params);
 
   const cap = Math.max(MIN_WORKING_EDGE, Math.floor(declared));
-  if (longEdge <= cap) return spec.process(image);
+  if (longEdge <= cap) return spec.process(image, params);
 
   const scale = cap / longEdge;
   const workWidth = Math.max(1, Math.round(image.width * scale));
   const workHeight = Math.max(1, Math.round(image.height * scale));
-  const processed = spec.process(resampleBilinear(image, workWidth, workHeight));
+  const processed = spec.process(resampleBilinear(image, workWidth, workHeight), params);
   if (processed.width !== workWidth || processed.height !== workHeight) {
     return processed;
   }
@@ -72,7 +95,12 @@ export function createWholeLayerFilterActions(run: RunWholeLayerPixelOp): WholeL
   return Object.fromEntries(
     Object.entries(WHOLE_LAYER_FILTERS).map(([method, spec]) => [
       method,
-      (options?: CanvasMutationOptions) => run(spec, options),
+      (options?: CanvasMutationOptions, params?: EditorCommandParameters) => run(
+        spec,
+        method as WholeLayerFilterMethod,
+        params ?? WHOLE_LAYER_FILTER_PARAMS[method]?.defaults ?? {},
+        options,
+      ),
     ]),
   ) as WholeLayerFilterActions;
 }

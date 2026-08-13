@@ -52,10 +52,22 @@ export interface SavedSelection {
 export const SAVED_SELECTION_ENCODINGS = ['raw8', 'rle8'] as const;
 export type SavedSelectionEncoding = (typeof SAVED_SELECTION_ENCODINGS)[number];
 
-/** Count cap per document. Deliberately small: this is a parking lot, not a library. */
+/**
+ * Count cap per document. Deliberately small: this is a parking lot, not a library.
+ *
+ * NOT coupled to the tab cap. It shares the value 8 with `MAX_SAVED_SELECTION_DOCUMENTS` by
+ * coincidence only — do not move the two together.
+ */
 export const MAX_SAVED_SELECTIONS_PER_DOCUMENT = 8;
-/** Documents retained in the store's saved-selection map, matching `MAX_DOCUMENT_TABS`. */
-export const MAX_SAVED_SELECTION_DOCUMENTS = 8;
+/**
+ * Documents retained in the store's saved-selection map, matching `MAX_DOCUMENT_TABS`.
+ *
+ * This coupling is load-bearing and the failure is silent: the eviction in `selectionSlices`
+ * DELETES the oldest document's stored selections once the map exceeds this, so a value below the
+ * tab cap destroys saved selections belonging to tabs the user still has open.
+ * `documentTabs.capCoupling.test.ts` pins it.
+ */
+export const MAX_SAVED_SELECTION_DOCUMENTS = 24;
 /** One stored selection may not exceed this. 32 MiB of 8-bit coverage is a 32 MP crop. */
 export const MAX_SAVED_SELECTION_BYTES = 32 * 1024 * 1024;
 /** All stored selections for one document, summed. */

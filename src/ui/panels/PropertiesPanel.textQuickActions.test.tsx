@@ -1,0 +1,183 @@
+// @vitest-environment jsdom
+/**
+ * The Inspector's text quick actions must be readable, not just announceable.
+ *
+ * They shipped as five icon-only buttons (`docs/screenshots/pro-workspace.jpg`): correct
+ * accessible names, zero visible labels. A screen-reader user was fine; a sighted user got
+ * five bare glyphs for five semantically distinct operations, and the destructive one —
+ * *Rasterize text layer*, which drops editability — sat unlabelled beside four harmless
+ * framing actions.
+ *
+ * These tests pin the fix at the two places it can silently rot: the visible label drifting
+ * away from the accessible name (or vanishing again), and the destructive treatment being
+ * flattened back into the row when somebody tidies the markup.
+ */
+import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { PropertiesPanel } from './PropertiesPanel';
+import { TooltipProvider } from '@/ui/primitives';
+import { useEditorStore } from '@/state/editorStore';
+import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
+
+class ResizeObserverMock {
+  disconnect() {}
+  observe() {}
+  unobserve() {}
+}
+
+vi.stubGlobal('ResizeObserver', ResizeObserverMock);
+
+/**
+ * jsdom has no 2D canvas, and a text layer is rasterized through one. The stub only has to
+ * be good enough to let `addTextLayer` produce pixels — nothing here asserts on them.
+ */
+function stubCanvas2D(): () => void {
+  const original = HTMLCanvasElement.prototype.getContext;
+  const context = {
+    clearRect: () => {},
+    fillStyle: '#000000',
+    fillText: () => {},
+    font: '',
+    getImageData: (_x: number, _y: number, width: number, height: number) => ({
+      data: new Uint8ClampedArray(Math.max(1, width * height * 4)),
+    }),
+    measureText: (text: string) => ({ width: text.length * 8 }),
+    textAlign: 'left',
+    textBaseline: 'top',
+  };
+
+  HTMLCanvasElement.prototype.getContext =
+    (() => context) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+
+  return () => {
+    HTMLCanvasElement.prototype.getContext = original;
+  };
+}
+
+const FRAMING_ACTIONS = [
+  'Center text in canvas',
+  'Fit text to canvas',
+  'Fit text to canvas width',
+  'Text to selection',
+] as const;
+const DESTRUCTIVE_ACTION = 'Rasterize text layer';
+
+let restoreCanvas: (() => void) | null = null;
+
+function renderInspectorWithTextLayer(): void {
+  useEditorStore.getState().newDocument(120, 60, 'transparent');
+  useEditorStore.getState().addTextLayer({ content: 'Headline' });
+
+  render(
+    <CanvasActionsProvider>
+      <TooltipProvider>
+        <PropertiesPanel />
+      </TooltipProvider>
+    </CanvasActionsProvider>,
+  );
+}
+
+function quickAction(name: string): HTMLElement {
+  return screen.getByRole('button', { name });
+}
+
+beforeEach(() => {
+  restoreCanvas = stubCanvas2D();
+  useEditorStore.getState().setDocument(null);
+});
+
+afterEach(() => {
+  // This suite does not rely on RTL's auto-cleanup: without it every `getByRole` after the
+  // first test sees two copies of the Inspector and fails on ambiguity rather than on the
+  // thing under test.
+  cleanup();
+  useEditorStore.getState().setDocument(null);
+  restoreCanvas?.();
+  restoreCanvas = null;
+});
+
+describe('Inspector text quick actions', () => {
+  it('shows each action name on screen, not only to assistive tech', () => {
+    renderInspectorWithTextLayer();
+
+    for (const name of [...FRAMING_ACTIONS, DESTRUCTIVE_ACTION]) {
+      const control = quickAction(name);
+      // The accessible name and the visible text are the SAME string, by construction.
+      // That is what makes WCAG 2.5.3 hold without anyone maintaining two copies.
+      expect(control.textContent).toContain(name);
+    }
+  });
+
+  it('separates the destructive action from the framing actions', () => {
+    renderInspectorWithTextLayer();
+
+    const framingParent = quickAction(FRAMING_ACTIONS[0]).parentElement;
+    const rasterize = quickAction(DESTRUCTIVE_ACTION);
+
+    for (const name of FRAMING_ACTIONS) {
+      expect(quickAction(name).parentElement).toBe(framingParent);
+    }
+
+    // Not merely a different node — a sibling block behind a rule, so the eye reads a break
+    // before it reaches the one button that ends editable type.
+    expect(rasterize.parentElement).not.toBe(framingParent);
+    expect(rasterize.parentElement?.className).toContain('border-t');
+  });
+
+  it('carries the danger treatment at rest, and a non-colour warning beside it', () => {
+    renderInspectorWithTextLayer();
+
+    const rasterize = quickAction(DESTRUCTIVE_ACTION);
+
+    expect(rasterize.className).toContain('hover:border-danger');
+    expect(rasterize.className).toContain('hover:bg-danger-surface');
+    // Colour alone would fail WCAG 1.4.1, so the glyph is tinted AND the block says in
+    // words what rasterizing costs.
+    expect(rasterize.querySelector('.text-danger')).not.toBeNull();
+    expect(rasterize.parentElement?.textContent).toContain('Rasterizing keeps the pixels and ends editable type.');
+
+    for (const name of FRAMING_ACTIONS) {
+      expect(quickAction(name).className).not.toContain('danger');
+    }
+  });
+
+  it('keeps every action reachable at the 240px dock floor without truncating its label', () => {
+    renderInspectorWithTextLayer();
+
+    for (const name of [...FRAMING_ACTIONS, DESTRUCTIVE_ACTION]) {
+      const control = quickAction(name);
+      // `truncate` would clip the label back into a glyph-with-ellipsis — the same defect
+      // in a new costume. Rows are full width and `min-h-7`, so a long label wraps.
+      expect(control.className).not.toContain('truncate');
+      expect(control.className).toContain('w-full');
+      expect(control.className).toContain('min-h-7');
+    }
+  });
+
+  it('preserves the locked-layer disabled set', () => {
+    useEditorStore.getState().newDocument(120, 60, 'transparent');
+    useEditorStore.getState().addTextLayer({ content: 'Headline' });
+    const layerId = useEditorStore.getState().document?.activeLayerId;
+    expect(layerId).toEqual(expect.any(String));
+    useEditorStore.getState().setLayerLocked(layerId as string, true);
+
+    render(
+      <CanvasActionsProvider>
+        <TooltipProvider>
+          <PropertiesPanel />
+        </TooltipProvider>
+      </CanvasActionsProvider>,
+    );
+
+    // Text to selection reads the layer, it does not write it, so lock does not gate it —
+    // exactly as `docs/manual/text-and-vector.md` documents.
+    for (const name of ['Center text in canvas', 'Fit text to canvas', 'Fit text to canvas width', DESTRUCTIVE_ACTION]) {
+      expect(quickAction(name).getAttribute('aria-disabled')).toBe('true');
+    }
+
+    expect(quickAction('Text to selection').getAttribute('aria-disabled')).toBeNull();
+    // A disabled destructive control must not still light up danger-red on hover.
+    expect(quickAction(DESTRUCTIVE_ACTION).className).not.toContain('hover:bg-danger-surface');
+  });
+});

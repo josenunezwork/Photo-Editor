@@ -96,6 +96,23 @@ export function DeferredMilestoneReview({
             {card.verdict ? (
               <OutcomeVerdictBadge evaluation={card.verdict} />
             ) : null}
+            {card.verdict?.verdict === "fail" ? (
+              /*
+               * IMP35 (slate 3.2, copy-only form). Words only, deliberately:
+               * the salience flip — making Undo visually primary on a fail
+               * card — was REJECTED in the slate's Owner decisions, because
+               * promoting the advisory badge through visual hierarchy would
+               * grant it de facto authority the manual explicitly denies it
+               * (a verdict measures the claim, not the picture). Keep Edit
+               * stays the accent primary below. Do not "fix" this.
+               */
+              <p
+                className="mt-2 text-[12px] leading-5 text-secondary"
+                data-testid="agent-run-milestone-fail-advice"
+              >
+                Undo is the recommended answer for this card.
+              </p>
+            ) : null}
             <div className="mt-3 grid gap-2 sm:grid-cols-2">
               <button
                 className="focus-ring flex min-h-11 items-center justify-center gap-2 rounded bg-accent px-3 text-[13px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-accent-hover"

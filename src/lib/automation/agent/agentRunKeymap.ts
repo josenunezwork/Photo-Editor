@@ -26,6 +26,11 @@
  * - `Alt`/`Option` chords are unclaimed everywhere — the global keymap returns
  *   early on `event.altKey`, and no tool or palette entry uses Alt.
  * - `Cmd/Ctrl+Enter` is unclaimed by the editor, the palette, and the browser.
+ *   It is claimed **twice** in this table on purpose (IMP35, ux lens #2): the
+ *   chord names the current primary pipeline action, so it approves while a
+ *   proposal is pending and otherwise prepares the exact preview when that is
+ *   the next step. Table order is the precedence; the resolver walks past a
+ *   binding whose gate is closed instead of refusing the chord outright.
  * - `?` (`SHORTCUTS.keyboardShortcuts`) is deliberately **not** rebound here:
  *   the cheat sheet uses `Alt+K` so that `?` keeps its one global meaning.
  * - `Escape` is claimed globally only for zen/compare/solo, all of which the
@@ -70,6 +75,14 @@ export type AgentRunKeyGateV1 =
   | 'proposal-pending'
   | 'proposal-feedback'
   | 'prepare-preview'
+  /**
+   * Open only while Prepare Exact Preview is the surface's *primary* action —
+   * no rendered preview yet, no proposal pending — on top of everything the
+   * plain `prepare-preview` gate requires. This is what lets `Cmd/Ctrl+Enter`
+   * mean "do the next thing" without ever re-preparing over a live preview,
+   * a paused run, or a pending review.
+   */
+  | 'prepare-primary'
   | 'stop-run'
   | 'dismissable-sheet';
 
@@ -133,6 +146,21 @@ export const AGENT_RUN_KEY_BINDINGS_V1: readonly AgentRunKeyBindingV1[] = Object
     shift: false,
     gate: 'proposal-pending' as const,
     description: 'Approve the proposal under review',
+  }),
+  // IMP35 (ux lens #2): the same chord, one pipeline step earlier. Every chat
+  // surface trains Cmd/Ctrl+Enter as "do the next thing", and before a preview
+  // exists the next thing here is the free, local, consentless Prepare Exact
+  // Preview. The approve binding above wins whenever a proposal is pending —
+  // table order is the precedence, and the resolver falls through a closed
+  // gate rather than refusing the chord.
+  Object.freeze({
+    action: 'prepare-preview' as const,
+    code: 'Enter' as const,
+    mod: true,
+    alt: false,
+    shift: false,
+    gate: 'prepare-primary' as const,
+    description: 'Prepare the exact preview when that is the next step',
   }),
   Object.freeze({
     action: 'request-revision' as const,
@@ -239,6 +267,12 @@ export interface AgentRunKeyEventV1 {
 export interface AgentRunKeyContextV1 {
   /** Mirrors the Prepare button's own enabled condition. */
   readonly canPreparePreview: boolean;
+  /**
+   * True while Prepare Exact Preview is the current primary action — the
+   * surface has no rendered preview, so preparing is the pipeline's next step.
+   * Mirrors the Prepare button's `data-agent-run-primary-action` condition.
+   */
+  readonly preparePrimary: boolean;
   /** True only while an in-flight run can be stopped; never the Clear variant. */
   readonly canStopRun: boolean;
   /** True while a strength-variant sheet is open and dismissable. */
@@ -268,6 +302,16 @@ function gateOpen(gate: AgentRunKeyGateV1, context: AgentRunKeyAvailabilityV1): 
       return context.proposalPending && context.feedbackAvailable;
     case 'prepare-preview':
       return context.canPreparePreview && !PREPARE_BLOCKING_STAGES.has(context.stage);
+    case 'prepare-primary':
+      // Disjoint from `proposal-pending` by construction, so the two
+      // Cmd/Ctrl+Enter bindings can never both be open at once and the cheat
+      // sheet never advertises a row the resolver would route elsewhere.
+      return (
+        !context.proposalPending &&
+        context.preparePrimary &&
+        context.canPreparePreview &&
+        !PREPARE_BLOCKING_STAGES.has(context.stage)
+      );
     case 'stop-run':
       return context.canStopRun;
     case 'dismissable-sheet':
@@ -301,8 +345,8 @@ function modifiersMatch(
  * Refuses — always to `null`, never to a guess — when the target is a
  * text-entry surface or is owned by a modal, while an IME composition is in
  * progress, on an auto-repeat, for an unknown run stage, for any modifier
- * combination the table does not name, and for any binding whose gate is
- * closed in this context.
+ * combination the table does not name, and for a chord whose every matching
+ * binding's gate is closed in this context.
  */
 export function resolveAgentRunKeyAction(
   event: AgentRunKeyEventV1,
@@ -317,7 +361,12 @@ export function resolveAgentRunKeyAction(
   for (const binding of AGENT_RUN_KEY_BINDINGS_V1) {
     if (binding.code !== event.code) continue;
     if (!modifiersMatch(binding, event, platform)) continue;
-    return gateOpen(binding.gate, context) ? binding.action : null;
+    // IMP35: a closed gate falls through rather than refusing the chord, so a
+    // chord bound more than once (Cmd/Ctrl+Enter) names the first binding in
+    // table order whose gate is open — the current primary action. A chord
+    // whose every gate is closed still resolves to null, never to a guess.
+    if (!gateOpen(binding.gate, context)) continue;
+    return binding.action;
   }
   return null;
 }
@@ -403,6 +452,7 @@ export const AGENT_RUN_KEY_PHASE_ORDER_V1: readonly AgentRunKeyPhaseV1[] = Objec
 export function agentRunKeyPhaseV1(gate: AgentRunKeyGateV1): AgentRunKeyPhaseV1 {
   switch (gate) {
     case 'prepare-preview':
+    case 'prepare-primary':
       return 'prepare';
     case 'stop-run':
       return 'in-flight';

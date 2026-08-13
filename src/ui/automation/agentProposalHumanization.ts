@@ -9,9 +9,70 @@
  * every consumer.
  */
 
+import type { AgentOutcomeMetricV1 } from "@/lib/automation/agent/agentOutcomeAssertion";
+
 /** Machine code → display text: `gimpshop.` prefix and `_`/`-` separators dropped. */
 export function humanizeAgentCode(value: string): string {
   return value.replace(/^gimpshop\./, "").replace(/[_-]/g, " ");
+}
+
+/**
+ * The closed outcome-metric vocabulary → photographer-facing display names.
+ *
+ * The measurement pipeline speaks the 16 closed metric ids of
+ * `AGENT_OUTCOME_METRICS` (basis-point scalars). Decision copy renders them in
+ * a photographer's vocabulary instead; the `satisfies` clause compile-locks
+ * this map to the full closed vocabulary, so extending the vocabulary without
+ * a display name is a type error rather than a machine id leaking into copy.
+ */
+const AGENT_OUTCOME_METRIC_DISPLAY = {
+  "luminance-p01": "darkest-tone brightness",
+  "luminance-p50": "median brightness",
+  "luminance-p99": "brightest-tone brightness",
+  "channel-mean-red": "average red level",
+  "channel-mean-green": "average green level",
+  "channel-mean-blue": "average blue level",
+  "clipping-shadows": "clipped shadows",
+  "clipping-highlights": "clipped highlights",
+  "contrast-p01-to-p99": "overall contrast",
+  "noise-local-residual": "noise level",
+  "edge-sharpness-adjacent-rgb-delta": "edge sharpness",
+  "alpha-mean-opacity": "average opacity",
+  "alpha-nontransparent-coverage": "non-transparent area",
+  "diff-changed-pixel-coverage": "changed area",
+  "diff-mean-absolute-rgba-delta": "average pixel change",
+  "diff-max-absolute-rgba-delta": "largest pixel change",
+} as const satisfies Record<AgentOutcomeMetricV1, string>;
+
+/** Outcome metric id → display name; unknown strings fall back to `humanizeAgentCode`. */
+export function humanizeAgentOutcomeMetric(metric: string): string {
+  return Object.prototype.hasOwnProperty.call(AGENT_OUTCOME_METRIC_DISPLAY, metric)
+    ? AGENT_OUTCOME_METRIC_DISPLAY[metric as AgentOutcomeMetricV1]
+    : humanizeAgentCode(metric);
+}
+
+/**
+ * Basis points → percent for decision copy, at most one decimal
+ * (240 → "2.4%", 200 → "2%", 125 → "1.3%"). Presentation only: the
+ * measurement stays basis-point resolution in receipts, journals, and
+ * `data-*` attributes — this never rounds anything the audit trail keeps.
+ */
+export function agentBpAsPercent(bp: number): string {
+  const rounded = Math.round(bp / 10) / 10;
+  return `${Number.isInteger(rounded) ? rounded.toFixed(0) : rounded.toFixed(1)}%`;
+}
+
+/**
+ * One-line human reading of a signed basis-point shortfall. Positive means
+ * the governing value still had to rise ("short"), negative that it went past
+ * the expected band ("past") — the sign convention of
+ * `AgentRepairFailureContextEntryV1.shortfallBp`.
+ */
+export function agentShortfallSummary(shortfallBp: number): string {
+  const magnitude = agentBpAsPercent(Math.abs(shortfallBp));
+  return shortfallBp >= 0
+    ? `${magnitude} short of the expected change`
+    : `${magnitude} past the expected change`;
 }
 
 /**

@@ -46,6 +46,7 @@ const TOOL_IDS = [
   'liquify',
   'text',
   'pen',
+  'directSelect',
   'shape',
   'picker',
   'zoom',
@@ -313,7 +314,8 @@ describe('shortcut search helpers', () => {
   it('counts visible shortcut rows', () => {
     const tools = filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, 'Tools');
 
-    expect(countShortcutRows(tools)).toBe(25);
+    // 26 since IMP33 added Direct Selection (A).
+    expect(countShortcutRows(tools)).toBe(26);
     expect(countShortcutRows([])).toBe(0);
   });
 

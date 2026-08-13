@@ -31,6 +31,7 @@ export function PlanReviewCard({
   onDecline,
   onSharePreviewsChange = () => undefined,
   sharePreviews = false,
+  unservedClauses,
   view,
 }: {
   readonly headingRef?: RefObject<HTMLHeadingElement> | ((node: HTMLHeadingElement | null) => void);
@@ -39,6 +40,12 @@ export function PlanReviewCard({
   readonly onSharePreviewsChange?: (checked: boolean) => void;
   /** Always starts false; this value is component-local and never persisted. */
   readonly sharePreviews?: boolean;
+  /**
+   * ADR 0024 partition remainder: the operator's own clauses this plan does NOT serve, with a
+   * per-clause reason. Display-only — approving the plan approves only the listed steps, and the
+   * card saying so is what keeps "partially done" from masquerading as "done".
+   */
+  readonly unservedClauses?: readonly { text: string; reason: string }[];
   readonly view: AgentRunPlanViewV1;
 }) {
   return (
@@ -96,6 +103,15 @@ export function PlanReviewCard({
             </span>
             <span className="mt-1 block text-[11px] leading-4 text-muted">
               {step.targetLabel} · {step.effectLabel}
+              {/*
+                The operator approving the plan must see which steps edit the
+                image, not just the tests: `data-agent-plan-step-mutates` is
+                invisible in the rendered card. Words, not colour alone —
+                this surface's convention — so the marker is styled text.
+              */}
+              {step.mutates ? (
+                <span className="font-medium text-secondary"> · edits the image</span>
+              ) : null}
             </span>
           </li>
         ))}
@@ -110,6 +126,33 @@ export function PlanReviewCard({
         If the agent departs from this order, the plan is dropped and every
         remaining change is reviewed one at a time.
       </p>
+      {unservedClauses !== undefined && unservedClauses.length > 0 ? (
+        <div
+          className="mt-3 rounded border border-border bg-panel p-2"
+          data-testid="agent-run-plan-unserved"
+        >
+          <p className="text-[12px] font-medium leading-4 text-primary">
+            Not included in this plan — these stay yours:
+          </p>
+          <ul className="mt-1 space-y-1">
+            {unservedClauses.map((clause) => (
+              <li className="text-[12px] leading-4 text-secondary" key={clause.text}>
+                “{clause.text}”{" "}
+                <span className="text-muted">
+                  {clause.reason.startsWith("unsafe-term:")
+                    ? "— needs you (" + clause.reason.slice("unsafe-term:".length) + " is a human step here)"
+                    : clause.reason === "ambiguous"
+                      ? "— could mean more than one thing"
+                      : "— not something the on-device planner knows yet"}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-1 text-[11px] leading-4 text-muted">
+            Approving runs only the listed steps. Nothing here is queued, guessed, or done for you.
+          </p>
+        </div>
+      ) : null}
       <label className="mt-3 flex min-h-11 cursor-pointer items-center gap-2 rounded border border-border bg-panel p-2 text-[12px] leading-4 text-primary hover:bg-hover">
         <input
           checked={sharePreviews}

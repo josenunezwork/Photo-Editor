@@ -4,8 +4,15 @@ import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { clsx } from 'clsx';
 import { ArrowRight, CircleX, CornerDownLeft, Search, Sparkles, Star, X } from 'lucide-react';
 
+import { publishAgentWorkspaceGoalDraft } from '@/lib/agentWorkspaceGoalDraft';
 import {
+  COMMAND_PALETTE_AGENT_OFFER_ROW_ID,
+  COMMAND_PALETTE_AGENT_OPEN_COMMAND_ID,
   canActivatePaletteResultByPointer,
+  commandPaletteAgentOfferAriaLabel,
+  commandPaletteAgentOfferCandidateGoal,
+  commandPaletteAgentOfferMatch,
+  commandPaletteAgentOfferSubtitle,
   commandPaletteClearQueryMeta,
   commandPaletteCloseMeta,
   commandPaletteDisabledReasonLabel,
@@ -22,6 +29,7 @@ import {
   type MatchRange,
   type PaletteCommand,
 } from '@/lib/commandPalette';
+import { useCommandPaletteAgentOfferGoal } from '@/ui/layout/commandPaletteAgentOffer';
 import type { ContextualCommandSuggestion } from '@/lib/contextualCommands';
 import type { ExperienceMode } from '@/lib/experienceMode';
 import {
@@ -99,8 +107,39 @@ export function CommandPalette({
     () => activeGroupFilter ? unscopedMatches.filter((match) => match.command.group === activeGroupFilter) : unscopedMatches,
     [activeGroupFilter, unscopedMatches],
   );
+  // IMP39 — the "Plan this with the agent…" offer row. Gated, in order, on:
+  // the Agent Run open command being present AND enabled (absent in
+  // non-agent builds; disabled while the Project Hub is open, so the row is
+  // hidden there rather than shown dead), the cheap outcome heuristic, and
+  // finally the debounced, lazily-loaded preflight verdict. Ranking is
+  // untouched — the row is appended after ranking and filtering.
+  const agentOpenCommand = useMemo(
+    () => commands.find((command) => command.id === COMMAND_PALETTE_AGENT_OPEN_COMMAND_ID),
+    [commands],
+  );
+  const agentOfferCandidate = agentOpenCommand?.enabled
+    ? commandPaletteAgentOfferCandidateGoal(query, matches)
+    : null;
+  const agentOfferGoal = useCommandPaletteAgentOfferGoal(agentOfferCandidate);
+  const agentOfferMatch = useMemo(() => {
+    if (agentOfferGoal === null || !agentOpenCommand?.enabled) {
+      return null;
+    }
+
+    // Draft only: publish the goal for the workspace's goal composer, then
+    // open the workspace through its existing command. No run starts, no plan
+    // is prepared, and no consent is granted.
+    return commandPaletteAgentOfferMatch(agentOfferGoal, () => {
+      publishAgentWorkspaceGoalDraft(agentOfferGoal);
+      void agentOpenCommand.run();
+    });
+  }, [agentOfferGoal, agentOpenCommand]);
+  const displayMatches = useMemo(
+    () => (agentOfferMatch ? [...matches, agentOfferMatch] : matches),
+    [agentOfferMatch, matches],
+  );
   const emptyState = commandPaletteEmptyState(query, experienceMode);
-  const footerMeta = commandPaletteFooterMeta(matches, commands.length, query, activeIndex);
+  const footerMeta = commandPaletteFooterMeta(displayMatches, commands.length, query, activeIndex);
   const queryInsight = commandPaletteQueryInsight(matches, query);
   const clearMeta = commandPaletteClearQueryMeta(query, experienceMode);
   const closeMeta = commandPaletteCloseMeta(experienceMode);
@@ -120,11 +159,11 @@ export function CommandPalette({
   const showContextualHome = experienceMode === 'essentials' && !hasQuery && contextualSuggestions.length > 0;
   const showStarterHome = showContextualHome && !hasDocument;
   const showFreshCanvasHome = showContextualHome && isFreshBlankCanvas;
-  const activeMatch = activeIndex >= 0 ? matches[activeIndex] : undefined;
+  const activeMatch = activeIndex >= 0 ? displayMatches[activeIndex] : undefined;
   const activeMatchFavorite = activeMatch ? isFavoriteCommand(favoriteCommandIds, activeMatch.command.id) : false;
   // The listbox popup is only in the DOM when we are not showing the empty
   // state; aria-expanded / aria-controls must reflect that to stay valid.
-  const listRendered = !showContextualHome && !(matches.length === 0 && emptyState);
+  const listRendered = !showContextualHome && !(displayMatches.length === 0 && emptyState);
 
   useEffect(() => {
     if (open) {
@@ -136,8 +175,8 @@ export function CommandPalette({
   }, [open]);
 
   useEffect(() => {
-    setActiveIndex(firstActiveResultIndex(matches));
-  }, [matches]);
+    setActiveIndex(firstActiveResultIndex(displayMatches));
+  }, [displayMatches]);
 
   useEffect(() => {
     if (activeIndex < 0) {
@@ -152,10 +191,15 @@ export function CommandPalette({
       return;
     }
 
-    const nextRecentCommandIds = recentCommandsWith(recentCommandIds, command.id);
+    // The synthetic agent-offer row is query-specific, so it never enters the
+    // recent-commands MRU; every real command records exactly as before.
+    if (command.id !== COMMAND_PALETTE_AGENT_OFFER_ROW_ID) {
+      const nextRecentCommandIds = recentCommandsWith(recentCommandIds, command.id);
 
-    setRecentCommandIds(nextRecentCommandIds);
-    persistRecentCommands(nextRecentCommandIds);
+      setRecentCommandIds(nextRecentCommandIds);
+      persistRecentCommands(nextRecentCommandIds);
+    }
+
     onOpenChange(false);
     // Defer so the palette unmounts before a command that opens another dialog
     // mounts (avoids Radix focus-scope / scroll-lock conflicts between two modals).
@@ -191,21 +235,21 @@ export function CommandPalette({
 
     if (event.key === 'ArrowDown') {
       event.preventDefault();
-      setActiveIndex((current) => nextActiveResultIndex(matches, current, 1));
+      setActiveIndex((current) => nextActiveResultIndex(displayMatches, current, 1));
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
-      setActiveIndex((current) => nextActiveResultIndex(matches, current, -1));
+      setActiveIndex((current) => nextActiveResultIndex(displayMatches, current, -1));
     } else if (event.key === 'Home' && (event.ctrlKey || event.metaKey)) {
       // Bare Home/End belong to the text caret (WAI-ARIA combobox pattern);
       // only the modified chords jump the result list to first / last.
       event.preventDefault();
-      setActiveIndex(firstActiveResultIndex(matches));
+      setActiveIndex(firstActiveResultIndex(displayMatches));
     } else if (event.key === 'End' && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();
-      setActiveIndex(nextActiveResultIndex(matches, 0, -1));
+      setActiveIndex(nextActiveResultIndex(displayMatches, 0, -1));
     } else if (event.key === 'Enter') {
       event.preventDefault();
-      const match = matches[activeIndex];
+      const match = displayMatches[activeIndex];
       if (match) {
         runCommand(match.command);
       }
@@ -214,9 +258,11 @@ export function CommandPalette({
       // completing the otherwise pointer-only favorites flow. Uses event.code
       // (physical key) because Option+S emits a composed character on macOS,
       // so event.key would not be "s" while Alt is held.
+      // The synthetic agent-offer row cannot be pinned; it has no stable
+      // command behind it.
       event.preventDefault();
-      const match = matches[activeIndex];
-      if (match) {
+      const match = displayMatches[activeIndex];
+      if (match && match.command.id !== COMMAND_PALETTE_AGENT_OFFER_ROW_ID) {
         toggleFavorite(match.command.id);
       }
     }
@@ -539,11 +585,67 @@ export function CommandPalette({
           ) : (
             <div className="flex min-h-0 flex-1 overflow-y-auto p-1">
               <ul className="min-w-0 flex-1" id={LIST_ID} ref={listRef} role="listbox">
-                {matches.map((match, index) => {
+                {displayMatches.map((match, index) => {
                 const active = index === activeIndex;
                 const { command } = match;
-                const canActivateByPointer = canActivatePaletteResultByPointer(matches, index);
+                const canActivateByPointer = canActivatePaletteResultByPointer(displayMatches, index);
                 const disabledReasonLabel = commandPaletteDisabledReasonLabel(command);
+                const isAgentOffer = command.id === COMMAND_PALETTE_AGENT_OFFER_ROW_ID;
+
+                if (isAgentOffer && agentOfferGoal !== null) {
+                  // IMP39 — the appended "Plan this with the agent…" row.
+                  // Draft only: choosing it opens the Agent Run workspace with
+                  // the query drafted as the goal; nothing runs, and every
+                  // preview/consent/review step still stands.
+                  return (
+                    <li
+                      aria-label={commandPaletteAgentOfferAriaLabel(agentOfferGoal)}
+                      aria-selected={active}
+                      className={clsx(
+                        'flex min-h-9 cursor-pointer items-center rounded transition-colors duration-150 ease-pro',
+                        active && 'bg-active',
+                      )}
+                      data-active={active}
+                      data-command-palette-agent-offer="true"
+                      id={`command-option-${index}`}
+                      key={command.id}
+                      onClick={() => {
+                        setActiveIndex(index);
+                        runCommand(command);
+                      }}
+                      onMouseMove={() => {
+                        if (canActivateByPointer && !active) {
+                          setActiveIndex(index);
+                        }
+                      }}
+                      role="option"
+                    >
+                      <div
+                        aria-hidden="true"
+                        className={clsx(
+                          'flex min-h-9 min-w-0 flex-1 items-center justify-between gap-4 rounded px-2.5 py-2 text-left',
+                          active ? 'text-primary' : 'text-secondary',
+                        )}
+                      >
+                        <span className="min-w-0">
+                          <span className="flex items-center gap-1.5 text-[13px]">
+                            <Sparkles aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-accent-hover" />
+                            <span className="truncate">{command.title}</span>
+                          </span>
+                          <span className="mt-0.5 block truncate text-[11px] leading-4 text-muted">
+                            {commandPaletteAgentOfferSubtitle(agentOfferGoal)}
+                          </span>
+                        </span>
+                        <span className="flex max-w-[300px] shrink-0 items-center gap-2">
+                          <span className="max-w-[126px] truncate rounded border border-accent-muted bg-accent-surface px-1.5 py-0.5 text-[10px] leading-none text-accent-hover">
+                            Draft only
+                          </span>
+                          <span className="max-w-[90px] truncate text-[11px] text-muted">{command.group}</span>
+                        </span>
+                      </div>
+                    </li>
+                  );
+                }
 
                 return (
                   <li
@@ -602,6 +704,9 @@ export function CommandPalette({
                 );
                 })}
               </ul>
+              {/* The rail deliberately maps the base matches: the appended
+                  agent-offer row is always last and cannot be pinned, so the
+                  per-row star column stays index-aligned with the list. */}
               <div aria-label="Command result favorite controls" className="relative z-10 w-8 shrink-0 bg-panel">
                 {matches.map((match, index) => {
                   const favorite = isFavoriteCommand(favoriteCommandIds, match.command.id);
@@ -658,7 +763,7 @@ export function CommandPalette({
                 : footerMeta.runHint}
             </span>
             <span className="flex min-w-0 items-center gap-2">
-              {listRendered && activeMatch ? (
+              {listRendered && activeMatch && activeMatch.command.id !== COMMAND_PALETTE_AGENT_OFFER_ROW_ID ? (
                 <button
                   aria-label={(activeMatchFavorite ? 'Unpin ' : 'Pin ') + activeMatch.command.title
                     + (activeMatchFavorite ? ' from favorites' : ' to favorites')}

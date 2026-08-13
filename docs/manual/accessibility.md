@@ -311,6 +311,7 @@ macOS still works even though it rewrites the produced character:
 
 | Phase | Action | macOS | Other |
 | --- | --- | --- | --- |
+| Before the run | Prepare the exact preview when that is the next step | ⌘↩ | Ctrl+Enter |
 | Before the run | Prepare or refresh the exact local preview | ⌥P | Alt+P |
 | While the run is working | Stop the active run | ⌥S | Alt+S |
 | When a proposal is waiting | Approve the proposal under review | ⌘↩ | Ctrl+Enter |
@@ -338,9 +339,13 @@ Shortcuts also refuse — always to nothing, never to a guess — while an input
 progress, on an auto-repeat from a held key (so a held key cannot re-approve or re-stop), when focus
 is in a text field, and when focus belongs to a modal.
 
-Note the one overlap: `Cmd/Ctrl+Enter` **inside the goal textarea** submits the goal and starts the
-run, while the same chord **outside any field** approves a waiting proposal. The two can never fire
-at once, but the cheat sheet documents only the second.
+Note the deliberate layering: `Cmd/Ctrl+Enter` names the *current primary action*. Outside any
+field it appears twice in the table above — it approves while a proposal is waiting, and otherwise
+prepares the exact preview when that is the next step; the two gates can never be open at once, and
+the cheat sheet lists both rows with their own availability. **Inside the goal textarea** the same
+chord is a separate field-owned binding following the same rule: it prepares before a preview
+exists, submits the run once preview and consent are current, and moves focus to a waiting proposal
+review.
 
 ### The narration channel
 
@@ -408,10 +413,12 @@ hand focus to their own heading — but the handoff correctly declines to move f
 typing, which is exactly when they tend to appear. If you are typing when one lands, nothing tells you
 it is there.
 
-**Budget narration is split.** The narration module defines copy for *Run budget is getting low.* and
-*Run budget is nearly gone.*, but the workspace does not currently pass budget pressure to that
-channel, so those two lines are dead. The budget meters' own throttled region is what you actually
-hear.
+**Budget narration is unified (previously a gap).** An earlier version of this entry reported that
+the workspace did not pass budget pressure to the narration channel, leaving its two budget lines
+dead. That was true when written and is not now: the workspace passes the live burndown pressure to
+narration, which announces *Run budget is getting low.* and *Run budget is nearly gone.* from the
+same projection the meters render — so the two surfaces cannot disagree, and the meters' own region
+deliberately stays silent to avoid a double announcement.
 
 **The replay filmstrip fails the minimum target size.** Each frame button is 24×12 px with 2 px
 between neighbours. That is below WCAG 2.2 SC 2.5.8's 24×24 minimum, and far below the 44 px the
@@ -439,14 +446,32 @@ thread once the turn ends.
 are 36×36 px, and the small variant is 28×28 px. That clears WCAG 2.2 SC 2.5.8's 24×24 minimum but not
 the 44 px target the automation surfaces use. Dialog close buttons are the exception at 44×44 px.
 
-**Some state colours in the automation surfaces are unreliable.** A known styling defect means certain
-tinted state backgrounds and borders on the agent surfaces do not render at all, so "waiting on you"
-and "this is destructive" can look like ordinary grey chrome. In every one of those places the state is
-also written in words in the body copy; read the text rather than the tint. Separately, several status
-words in those surfaces use fixed palette colours that are legible on the dark theme and very low
-contrast on the light one. **If you use the light theme and the automation surfaces, some status words
-may be hard or impossible to read.** This is being corrected; until it is, the dark theme is the safer
-choice there.
+**State colours: both halves of this gap are now closed.** Two separate defects used to live here, and
+this entry is kept rather than deleted so the history is legible.
+
+The first was tinted state backgrounds and borders that *did not render at all* — Tailwind 3 cannot
+apply an opacity modifier to a bare `var(--token)` colour, so a class like `bg-danger/10` emitted no
+CSS and the element fell back to plain grey chrome. That is fixed: those sites use named surface
+tokens (`danger-surface`, `warn-surface`, `accent-surface`), and **rule 5** of
+`scripts/check-ui-contract.ts` derives its ban list from `tailwind.config.js`, so the dead form cannot
+return.
+
+The second was status words set in fixed Tailwind palette hues — legible on the dark theme, very low
+contrast on the light one. Those now use the theme-aware semantic tokens, whose contrast is measured
+per theme in `src/theme/tokens.css` (`--warn` measures 6.17:1 on the light panel and 7.01:1 on the
+dark). **Rule 6** of the same gate bans fixed palette colours in theme-aware surfaces outright. The
+one deliberate exception is a fixed foreground over a fixed `bg-black/…` scrim — a rating overlay on a
+thumbnail — which is theme-independent by construction.
+
+Both themes are now equally safe on these surfaces. The underlying design principle has not changed:
+**state is always written in words in the body copy as well as carried in colour**, so no meaning
+depends on hue alone.
+
+**A wider contrast exposure remains, and it is not this one.** `AGENTS.md` records `--accent` at
+4.09 / 3.67 / 3.35 and `--danger` at 4.00 / 3.59 / 3.28 against panel / raised / hover. Both clear the
+3:1 floor for borders, icons, and UI components (SC 1.4.11) but fall below the 4.5:1 floor for body
+text (SC 1.4.3), and both are still used as text colour in a number of places. Where a state matters,
+read the words rather than the hue.
 
 **The manual cannot tell you about screen-reader software differences.** Everything above describes
 what the app publishes to the accessibility tree. How a particular screen reader and browser

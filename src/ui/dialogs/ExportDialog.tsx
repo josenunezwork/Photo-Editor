@@ -867,6 +867,20 @@ export function ExportDialog({
                       />
                     </div>
                   </div>
+                  {/*
+                    The output colour boundary, stated where the format is chosen.
+
+                    Every format here writes RGB. Someone delivering to a press has no way to tell
+                    that from a format list that includes TIFF and PDF — both of which they would
+                    normally expect to carry CMYK — and the app offers a filter literally named
+                    "CMYK Halftone", which is a look and leaves the layer RGB. One line here is
+                    cheaper than a returned print job. See the "Deliver For Print" section of
+                    docs/CAPABILITY_MATRIX.md.
+                  */}
+                  <p className="pt-1 text-[10px] leading-4 text-muted" id="export-color-boundary">
+                    Every format exports RGB, tagged or treated as sRGB. There is no CMYK separation
+                    and no output-profile conversion.
+                  </p>
                   {exportFormat === 'tiff' ? (
                     <div className="pt-1">
                       <span className="mb-1 block text-[10px] text-muted">Bit depth</span>

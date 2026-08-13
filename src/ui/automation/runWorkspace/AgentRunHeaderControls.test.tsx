@@ -181,7 +181,9 @@ describe("AgentRunModeTab", () => {
         onKeyDown={() => undefined}
         selected={selected === "gemini"}
       >
-        Gemini Run
+        {/* J1: the visible label names the mode, not the vendor; the element
+            id `agent-run-gemini-tab` is wire/test identity and stays. */}
+        Interactive Run
       </AgentRunModeTab>
       <AgentRunModeTab
         controls="agent-run-procedure-workspace"

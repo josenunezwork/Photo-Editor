@@ -9,9 +9,16 @@
     "@supabase/supabase-js/cors": "npm:@supabase/supabase-js@2.110.3/cors",
     "stripe": "npm:stripe@22.3.1"
   },
+  "fmt": {
+    "exclude": ["agent-provider-turn/vendor/"]
+  },
+  "lint": {
+    "exclude": ["agent-provider-turn/vendor/"]
+  },
   "tasks": {
-    "check": "deno check access-session/index.ts create-checkout-session/index.ts create-billing-portal/index.ts delete-account/index.ts stripe-webhook/index.ts",
-    "test": "deno test --allow-env=APP_URL,ALLOWED_ORIGINS,STRIPE_PRICE_ID access-session create-billing-portal create-checkout-session delete-account stripe-webhook _shared",
-    "verify": "deno fmt --check . && deno lint . && deno task check && deno task test"
+    "check": "deno check access-session/index.ts agent-provider-turn/index.ts create-checkout-session/index.ts create-billing-portal/index.ts delete-account/index.ts stripe-webhook/index.ts",
+    "test": "deno test --allow-env=APP_URL,ALLOWED_ORIGINS,STRIPE_PRICE_ID access-session agent-provider-turn create-billing-portal create-checkout-session delete-account stripe-webhook _shared",
+    "verify": "deno fmt --check . && deno lint . && deno task check && deno task test",
+    "bundle:agent-provider-turn": "deno run -A npm:esbuild@0.25.12 ../../src/lib/automation/provider/hostedAgentTurnCore.ts --bundle --format=esm --platform=neutral --tsconfig=../../tsconfig.json --define:process.env.NODE_ENV='\"production\"' --banner:js='// ADR 0029 generated bundle of src/lib/automation/provider/hostedAgentTurnCore.ts — regenerate with `deno task bundle:agent-provider-turn`; never hand-edit.' --outfile=agent-provider-turn/vendor/hosted_agent_turn_core.mjs"
   }
 }

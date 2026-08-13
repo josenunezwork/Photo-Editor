@@ -147,6 +147,8 @@ import { solveLaplaceFill } from '@/lib/poisson';
 import { matchColor } from '@/lib/matchColor';
 import { medianCut } from '@/lib/medianCut';
 import { applyWholeLayerFilter, createWholeLayerFilterActions } from './pixelOps/wholeLayerFilterActions';
+import { photoActionHistoryLabel } from './pixelOps/wholeLayerFilterParams';
+import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import type { WholeLayerFilterSpec } from './pixelOps/wholeLayerFilterRegistry';
 import { useAgentCanvasGateway } from './hooks/useAgentCanvasGateway';
 import { useCanvasInteraction, useCanvasInteractionState } from './hooks/useCanvasInteraction';
@@ -3548,10 +3550,12 @@ export function CanvasView() {
         }
       }
 
-      // With the Pen tool over a committed vector layer, show its outline and
-      // anchors read-only. v1 does not edit them (see the Lane E implementation
-      // record); this is orientation, not a handle affordance.
-      if (activeTool === 'pen' && interaction?.type !== 'pen') {
+      // Committed vector geometry, drawn for the two tools that care about it.
+      //
+      // Pen (P) shows it read-only, as orientation while you draw: v1 of the pen never edited
+      // committed anchors. Direct Selection (A) is the tool that does edit them (IMP33), and it
+      // shows the same overlay plus its selection highlight.
+      if ((activeTool === 'pen' || activeTool === 'directSelect') && interaction?.type !== 'pen') {
         const vectorLayer = activeVectorLayer(document);
 
         if (vectorLayer) {
@@ -5929,9 +5933,14 @@ export function CanvasView() {
   const runWholeLayerPixelOp = useCallback(
     async (
       spec: WholeLayerFilterSpec,
+      method: string,
+      params: EditorCommandParameters,
       options?: CanvasMutationOptions,
     ): Promise<CanvasActionOutcome> => {
-      const { label, noLayerMsg, successMsg } = spec;
+      const { noLayerMsg, successMsg } = spec;
+      // The History entry names the parameters the operator actually chose (IMP32). At defaults
+      // this is byte-identical to `spec.label`, so nothing existing changes.
+      const label = photoActionHistoryLabel(method, spec.label, params);
       const compositor = compositorRef.current;
       const { document: currentDocument, resourceBridge } = useEditorStore.getState();
       const layer = activeRasterLayer(currentDocument);
@@ -5983,7 +5992,7 @@ export function CanvasView() {
           width: sourcePixels.width,
           height: sourcePixels.height,
           data: new Uint8ClampedArray(sourcePixels.data.buffer.slice(0)),
-        });
+        }, params);
         if (result.width !== sourcePixels.width || result.height !== sourcePixels.height
           || result.data.byteLength !== sourcePixels.data.byteLength) {
           noOpReason = 'Could not verify the whole-layer operation output.';

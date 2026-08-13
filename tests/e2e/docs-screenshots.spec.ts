@@ -73,7 +73,12 @@ test('refresh the canonical documentation screenshots', async ({ page }) => {
   await capture(page, 'pro-workspace.jpg');
 
   await page.getByRole('button', { name: 'File', exact: true }).click();
-  await page.getByRole('menuitem', { name: /^Export for Web\.\.\./ }).click();
+  // Matched on the stable prefix, deliberately. This locator used to spell the ellipsis as three
+  // ASCII dots, which silently stopped matching when the menu migrated to the Unicode `…` that
+  // `check-ui-contract` rule 2 now requires — and nothing caught it, because `docs:check` validates
+  // the screenshot FILES (dimensions, alt text, byte budget) rather than the capture that produces
+  // them. The refresh script was dead for weeks while the images quietly went stale.
+  await page.getByRole('menuitem', { name: /^Export for Web/ }).click();
   const dialog = page.getByRole('dialog', { name: 'Export for Web', exact: true });
   await expect(dialog).toBeVisible();
   await dialog.getByRole('radio', { name: 'Layer', exact: true }).click();

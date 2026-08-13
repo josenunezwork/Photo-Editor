@@ -19,6 +19,7 @@ const OPEN_STATE: AgentRunKeyboardStateV1 = Object.freeze({
   canStopRun: true,
   dismissableSheetOpen: true,
   feedbackAvailable: true,
+  preparePrimary: true,
   proposalPending: true,
   stage: "paused",
 });
@@ -107,6 +108,42 @@ describe("useAgentRunKeyboard", () => {
     ]);
   });
 
+  // IMP35 (ux lens #2): the chord performs the current primary action.
+  it("routes Cmd+Enter to prepare when no proposal is pending and prepare is the next step", () => {
+    const handlers = handlerSpies();
+    render(
+      <Harness
+        handlers={handlers}
+        state={{
+          ...OPEN_STATE,
+          proposalPending: false,
+          feedbackAvailable: false,
+          stage: "idle",
+        }}
+      />,
+    );
+    fireEvent.keyDown(screen.getByTestId("surface"), APPROVE_CHORD);
+    expect(handlers.calls()).toEqual(["prepare"]);
+  });
+
+  it("keeps Cmd+Enter dead once a preview exists and nothing is pending", () => {
+    const handlers = handlerSpies();
+    render(
+      <Harness
+        handlers={handlers}
+        state={{
+          ...OPEN_STATE,
+          preparePrimary: false,
+          proposalPending: false,
+          feedbackAvailable: false,
+          stage: "awaiting-consent",
+        }}
+      />,
+    );
+    fireEvent.keyDown(screen.getByTestId("surface"), APPROVE_CHORD);
+    expect(handlers.calls()).toEqual([]);
+  });
+
   it("opens the cheat sheet without touching any run handler", () => {
     const handlers = handlerSpies();
     render(<Harness handlers={handlers} />);
@@ -181,6 +218,7 @@ describe("useAgentRunKeyboard", () => {
           canStopRun: false,
           dismissableSheetOpen: false,
           feedbackAvailable: false,
+          preparePrimary: false,
           proposalPending: false,
           stage: "idle",
         }}
@@ -253,6 +291,7 @@ describe("useAgentRunKeyboard", () => {
           canStopRun: false,
           dismissableSheetOpen: false,
           feedbackAvailable: false,
+          preparePrimary: false,
           proposalPending: false,
           stage: "idle",
         }}

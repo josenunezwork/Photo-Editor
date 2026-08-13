@@ -106,6 +106,46 @@
     font-variant-numeric: tabular-nums;
   }
 
+  /*
+   * Container-query grid helpers for surfaces mounted inside the resizable
+   * Agent Run column (380–640px wide beside the canvas).
+   *
+   * A viewport breakpoint (`sm:` = 640px viewport) is ALWAYS true whenever
+   * that column exists at all, so `sm:grid-cols-2` renders two-up even at the
+   * column's 380px minimum — ~166px per cell, the exact defect class behind
+   * the Layers-panel truncations. These classes branch on the width the
+   * content actually has instead.
+   *
+   * `.cq-inline` goes on the component's own root, so the grids stay correct
+   * wherever the component is mounted (side column, dialog, full width).
+   * Hand-rolled rather than the @tailwindcss/container-queries plugin: the
+   * repo pins its Tailwind 3 dependency surface, and this is the same
+   * component-layer idiom as `.numeric` / `.checkerboard` above.
+   */
+  .cq-inline {
+    container-type: inline-size;
+  }
+
+  /* Before/after evidence pair: stacked below 480px of container width. */
+  @container (min-width: 480px) {
+    .cq-grid-pair {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  /* Thumbnail contact sheets: 1-up, then 2-up at 480px, 3-up at 720px. */
+  @container (min-width: 480px) {
+    .cq-grid-thumbs {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @container (min-width: 720px) {
+    .cq-grid-thumbs {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+
   .checkerboard {
     background-color: var(--bg-canvas);
     background-image:

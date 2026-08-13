@@ -87,8 +87,25 @@ These are authority boundaries, not a Photoshop compatibility ranking.
 | Generated-reference receipt foundation | Receipt v2 stores project lineage, bounded canonical input/output bindings, response correlation, terminal late-result fencing, and explicit acknowledgement for a linked retry receipt. | It has no provider call, Nano Banana route, UI, or editor integration. It is not an image-generation feature. |
 | Cloud backup | A signed-in hosted user can opt one project into backup. Metadata and snapshot-source `.gimpshop` archives use owner-scoped storage. | It is absent from standalone builds and off by default in hosted builds. It is backup, not conflict-free sync; file-handle sources and all recovery/history/analytics data stay local. |
 
+## Deliver For Print
+
+Called out as its own section because it is the most common reason this app will not fit a workflow,
+and because the answer is a flat no rather than a boundary with conditions.
+
+| Capability | Current state | How to decide |
+| --- | --- | --- |
+| CMYK output | **Not shipped.** Every export format writes RGB. There is no colour separation, no ink limit, no black generation, and no UCR/GCR. | If your deliverable is a CMYK file, this tool cannot produce one. Do not substitute **Image ▸ CMYK Halftone**: it is a four-screen *visual style* composited on white, not a separation, and the resulting file is still RGB. |
+| Soft proofing / managed display | **Not shipped.** No proof profile picker, no simulated output preview, no managed-display mode. Nothing in the app performs an ICC transform. [ADR 0017](adr/0017-color-managed-output.md) records it as out of scope. | On-screen colour is sRGB and cannot be trusted to predict press output. Proof in an application that does colour management. |
+| Working colour space | **Fixed and not configurable**: linear sRGB, 16-bit float, sRGB display, relative colorimetric. There is no Color Settings dialog and no wide-gamut or CMYK working space. | Any workflow that depends on choosing a working space is out of scope. |
+| Output tagging | TIFF and PDF embed a generated sRGB ICC v2.1 profile. PNG, JPEG, WebP, and AVIF ship untagged, which browsers treat as sRGB. An embedded *source* profile is applied once at decode and is never re-embedded in a raster export. | Untagged is unlabelled, not wrong. If a receiving system requires an explicit tag, export TIFF or PDF. |
+| Deep colour | 16-bit TIFF only, and only where the device's WebGL2 provides the float pipeline. It captures roughly 11–12 effective bits after sRGB encoding, not 16 independent bits of scene information. | Better than 8-bit and honest about it. Disabled with a stated reason rather than silently downgraded. |
+
+Screen-destined RGB work — web, UI, social, video frames, general retouching — is fully supported and
+is what the colour pipeline is built for. **Print delivery is not, and is not planned.**
+
 ## Unsupported Or Not Promised
 
+- **CMYK export, colour separation, and soft proofing.** See [Deliver For Print](#deliver-for-print). Not a gap awaiting work: shipping a press profile is impractical in a client-side app (a single CMYK `B2A0` lut16 table is larger than the app's entire install-time JS budget, and real profiles are licensed), and an invented separation would be worse than none.
 - A general browser-provider transport, browser-held provider key, or a browser request to a model provider.
 - Automatic replay of a possibly side-effecting project batch after a crash, lease loss, pause, cancellation, or interruption.
 - A guarantee that a portable archive contains remote-only, unreadable, permission-denied, or intentionally excluded documents.

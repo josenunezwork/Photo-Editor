@@ -156,3 +156,37 @@ describe("AgentProposalVariantContactSheet", () => {
     expect(onSelectVariant).not.toHaveBeenCalled();
   });
 });
+
+describe("contact sheet grids are container-driven", () => {
+  // Both sheets are mounted inside the resizable Agent Run column (380–640px),
+  // where the `sm:` viewport breakpoint is always true — the old
+  // `sm:grid-cols-2 lg:grid-cols-3` meant a fixed two-up even at the column's
+  // 380px minimum (~166px per thumbnail). The columns must come from the
+  // sheet's own container width (`.cq-grid-thumbs` + `.cq-inline`,
+  // src/index.css; breakpoints pinned in containerQueryLayout.test.ts).
+  it("drives the opacity candidate rail from the sheet's own width", () => {
+    Object.assign(URL, { createObjectURL: () => "blob:preview", revokeObjectURL: () => undefined });
+    render(<AgentCandidateContactSheet session={session()} />);
+    const rail = screen.getByRole("radiogroup", { name: "Opacity candidates" });
+    expect(rail.className.split(" ")).toContain("cq-grid-thumbs");
+    expect(rail.className).not.toMatch(/(?:sm|md|lg|xl):grid-cols/);
+    expect(
+      (rail.closest("section") as HTMLElement).className.split(" "),
+    ).toContain("cq-inline");
+  });
+
+  it("drives the strength variant rail from the sheet's own width", () => {
+    render(
+      <AgentProposalVariantContactSheet
+        onSelectVariant={() => undefined}
+        variants={[variantEntry(100, 6_000)]}
+      />,
+    );
+    const rail = screen.getByRole("radiogroup", { name: "Strength variants" });
+    expect(rail.className.split(" ")).toContain("cq-grid-thumbs");
+    expect(rail.className).not.toMatch(/(?:sm|md|lg|xl):grid-cols/);
+    expect(
+      (rail.closest("section") as HTMLElement).className.split(" "),
+    ).toContain("cq-inline");
+  });
+});

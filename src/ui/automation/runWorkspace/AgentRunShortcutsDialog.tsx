@@ -152,7 +152,10 @@ export function AgentRunShortcutsDialog({
                 <div
                   className="flex items-start justify-between gap-3 px-2 py-2"
                   data-agent-run-shortcut={row.action}
-                  key={row.action}
+                  // IMP35: an action can be bound twice (prepare-preview is on
+                  // Alt+P and the layered Cmd/Ctrl+Enter), so the key carries
+                  // the chord as well as the action.
+                  key={`${row.action}:${row.keyLabel}`}
                 >
                   <dt className="min-w-0 text-[12px] leading-5 text-secondary">
                     {row.description}

@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
 
+import { AGENT_OUTCOME_METRIC_IDS } from "@/lib/automation/agent/agentOutcomeAssertion";
 import {
   PROPOSAL_TARGETING_KEYS,
+  agentBpAsPercent,
   agentProposalParameterLabel,
   agentProposalScalarValue,
+  agentShortfallSummary,
   humanizeAgentCode,
+  humanizeAgentOutcomeMetric,
 } from "./agentProposalHumanization";
 
 describe("agentProposalHumanization", () => {
@@ -44,6 +48,46 @@ describe("agentProposalHumanization", () => {
   it("keeps unit rules type-checked so mistyped values render as-is", () => {
     expect(agentProposalScalarValue("opacityBps", "5000")).toBe("5000");
     expect(agentProposalScalarValue("radius", "12")).toBe("12");
+  });
+
+  it("gives every closed outcome metric a photographer-facing name", () => {
+    // J1: basis-point telemetry stopped being decision copy. The map is
+    // compile-locked to the closed 16-metric vocabulary; this asserts the
+    // runtime lookup actually leaves the machine dialect behind.
+    for (const metric of AGENT_OUTCOME_METRIC_IDS) {
+      const display = humanizeAgentOutcomeMetric(metric);
+      expect(display).not.toBe(metric);
+      expect(display).not.toMatch(/p01|p50|p99|rgba|\bbp\b/);
+    }
+    expect(humanizeAgentOutcomeMetric("luminance-p50")).toBe(
+      "median brightness",
+    );
+    expect(humanizeAgentOutcomeMetric("diff-max-absolute-rgba-delta")).toBe(
+      "largest pixel change",
+    );
+    // Unknown strings fall back to the generic code humanization.
+    expect(humanizeAgentOutcomeMetric("gimpshop.some_new_metric")).toBe(
+      "some new metric",
+    );
+  });
+
+  it("renders basis points as percent with at most one decimal", () => {
+    expect(agentBpAsPercent(200)).toBe("2%");
+    expect(agentBpAsPercent(240)).toBe("2.4%");
+    expect(agentBpAsPercent(125)).toBe("1.3%");
+    expect(agentBpAsPercent(80)).toBe("0.8%");
+    expect(agentBpAsPercent(0)).toBe("0%");
+    expect(agentBpAsPercent(10_000)).toBe("100%");
+  });
+
+  it("summarizes a signed shortfall as short-of or past the expected change", () => {
+    expect(agentShortfallSummary(240)).toBe(
+      "2.4% short of the expected change",
+    );
+    expect(agentShortfallSummary(-500)).toBe(
+      "5% past the expected change",
+    );
+    expect(agentShortfallSummary(0)).toBe("0% short of the expected change");
   });
 
   it("owns the closed targeting-key omission set", () => {

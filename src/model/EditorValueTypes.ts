@@ -28,6 +28,7 @@ export type ToolId =
   | 'liquify'
   | 'text'
   | 'pen'
+  | 'directSelect'
   | 'shape'
   | 'picker'
   | 'zoom'

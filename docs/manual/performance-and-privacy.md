@@ -139,7 +139,7 @@ measured in Chrome on a recent MacBook. That is one machine. Run it on yours.
 ### Where else performance state shows up
 
 - **Pro status bar** shows `Mem` with the estimated document memory, but only on very wide windows
-  (the 2xl breakpoint). Its tooltip reads "Approximate document memory … including layer pixels,
+  (1760 px and up). Its tooltip reads "Approximate document memory … including layer pixels,
   masks, selections, and undo history".
 - **View ▸ Copy Workspace Summary** includes a `Performance HUD:` line with its visibility.
 - **Reset Workspace** turns the HUD off again, along with restoring the rest of the layout state.
@@ -540,7 +540,7 @@ document, reduce its pixel data, or clear unneeded history before switching.
 **"Open document tabs would retain about {size}, above the 1.0GB live-session safety limit."** The
 whole live session is over budget. Save and close a document before opening another.
 
-**"Up to 8 documents can stay open at once. Save and close a tab before opening another."** The
+**"Up to 24 documents can stay open at once. Save and close a tab before opening another."** The
 tab count limit, separate from the byte limits.
 
 **"This edit is too large to keep earlier undo history — only this step can be undone."** One

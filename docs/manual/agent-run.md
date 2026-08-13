@@ -122,13 +122,16 @@ Above the regions sit three things that belong to the whole surface:
 
 ### The two mode tabs
 
-Below that is a tab pair, **Gemini Run** and **Reviewed Procedure**. Everything in this chapter
-describes the first tab. **Reviewed Procedure** is a separate workflow for human-imported
+Below that is a tab pair, **Interactive Run** and **Reviewed Procedure**. Everything in this
+chapter describes the first tab. The tab names the mode, not a vendor: in the shipped keyless build
+an Interactive Run is planned entirely on-device by the local planner, and where a Gemini companion
+is configured the same mode runs against it — the run-source disclosure and the header status pill
+tell you which is active. **Reviewed Procedure** is a separate workflow for human-imported
 `agent-procedure-v1` / `v2` JSON, and the two are mutually exclusive — whichever holds the shared
 execution lease disables the other, with the explanation "The other automation mode is unavailable
 while the current action holds the shared execution lease."
 
-Picking a tab also picks an authority profile, and does it for you: **Gemini Run** selects
+Picking a tab also picks an authority profile, and does it for you: **Interactive Run** selects
 **Interactive S**, **Reviewed Procedure** selects **Procedure M**, and the Reviewed Procedure
 workspace appears only under Procedure M. That switch is a profile change like any other, so it
 revokes any exact preview and consent you had ("You changed the profile, so the earlier preview and
@@ -145,11 +148,15 @@ capped at **2,000 characters**; a live counter appears beside the label as soon 
 anything. At the cap you get: "This goal has reached the 2000-character limit. Nothing you typed was
 changed; shorten the goal to add more."
 
-`Cmd+Enter` (`Ctrl+Enter`) **inside the goal field** submits the run — the same action the Watch
-primary button performs (**Ask Local Planner For A Proposal** / **Review & Continue**), gated by
-exactly the same condition. It is *not* a shortcut for **Prepare Exact Preview**: before a preview
-and consent exist there is nothing to submit and the chord does nothing. The one exception is
-renderer recovery, where it prepares the recovery preview instead.
+`Cmd+Enter` (`Ctrl+Enter`) **inside the goal field** performs whatever the pipeline's *current
+primary action* is, exactly as the buttons present it. Before a preview exists that is **Prepare
+Exact Preview** — preparing is local, free, and consentless, so the chord every chat surface has
+trained you on always does the next thing. Once a preview and consent are current it submits the
+run, the same action as the Watch primary button (**Ask Local Planner For A Proposal** / **Review
+& Continue**); while a proposal is waiting for you it jumps to the proposal review below, and
+during renderer recovery it prepares the recovery preview. When the primary action is genuinely
+disabled — no document open, renderer down — the chord does nothing, and the reason printed under
+the button is the answer.
 
 Editing the goal is a teardown gesture: it revokes any exact preview you had prepared and any
 consent you had given. That is deliberate — consent is attached to the exact text and the exact
@@ -190,6 +197,14 @@ A checkbox labelled **Plan Mode**:
 Arming Plan Mode grants nothing and starts nothing. It sits with the goal because it describes *how
 this run will be reviewed*, not what it will do. The toggle locks while a run is live.
 
+You do not need to arm it for a plan to be offered. When the on-device planner matches one of its
+multi-step "look" recipes, it offers the plan card automatically — the checkbox is a preference
+that pre-expands the plan surface, not a prerequisite. Approving on the card remains the only
+gesture that accepts a plan (ADR 0013, amended 2026-08-12). Declining a plan ends the multi-step
+path for that goal: the recipe is never run as individual steps without an approved plan, and the
+refusal says so plainly — "You declined this plan. Approve a plan to run a multi-step plan, or
+state a single-step goal." 
+
 When a plan arrives, a **Review This Plan** card appears in Ask, listing the ordered steps with
 their tool, operation, target, and effect, and telling you how many of them change the document.
 Your two answers are **Approve Plan** and **Decline Plan** — nothing else in the app can approve a
@@ -229,10 +244,17 @@ A collapsed disclosure titled **Starters & Recent Goals** (summary: "*N* starter
 drafting only"). It sits *after* the primary action deliberately, so the goal field and the button
 you are about to press both fit on the first screen at narrow widths.
 
+On a **true first run** — your local run history is empty and the goal field is blank — the
+disclosure starts expanded, so the person who has never asked for anything sees what can be asked
+for. That auto-open happens once per browser session and is never saved as a preference; its
+placement after the primary action is unchanged.
+
 - **Starters** insert fixed draft text into the goal field. In the shipped keyless build these are
-  the on-device planner's own nine bounded edits: Exposure, Brightness and Contrast, Vibrance, Color
-  Temperature, Sharpen, Layer Opacity, Hide the Layer, Show the Layer, Blend Mode. For example,
-  "Set the active layer opacity to 80%." or "Sharpen with scale 1."
+  the on-device planner's own fifteen bounded edits: Exposure, Brightness and Contrast, Vibrance,
+  Color Temperature, Sharpen, Vignette, Clarity, Posterize, Solarize, Invert, Sepia, Layer Opacity,
+  Hide the Layer, Show the Layer, Blend Mode. For example, "Set the active layer opacity to 80%." or
+  "Add a clarity effect to the whole image with amount 0.3 and radius 40." Every effect starter
+  names all of its settings because the planner only proposes values you typed yourself.
 - **Recent Goals** lists up to four distinct goals from your local run history, each with its
   outcome tone and how long ago it ended. Clicking one drafts it back into the field.
 
@@ -240,10 +262,29 @@ Both lists only ever write draft text. Neither starts a run, grants consent, or 
 The note beneath is the whole storage story: "Goals are stored on this device only. Delete them in
 Run History at the bottom of this panel."
 
-Beyond the nine single-step starters, the on-device planner also recognises a small fixed set of
+Beyond the fifteen single-step starters, the on-device planner also recognises a small fixed set of
 multi-step "look" recipes — for example "Give this a warm vintage look.", "Give this a punchy
 contrast look.", "Convert this portrait to black-and-white with a tone adjustment.", "Give this
 portrait a warm, soften treatment.", and "Select the background, mask it, and add a vignette."
+Stating one of these plainly is enough: the plan card is offered whether or not Plan Mode is
+armed, and nothing runs until you approve it.
+
+The planner can also **compose a plan from your own sentence** when no single starter matches. A
+goal like "Warm it up and sharpen." splits on its own punctuation and connecting words ("and",
+"then"); if every part matches exactly one supported single-step action, the parts become one
+ordered plan for the same review card. This is strict on purpose: a part that is ambiguous or
+unrecognised refuses the whole goal — with the refusal quoting the exact words it could not place —
+rather than guessing, and a goal with more than seven parts refuses as too long. Values still come
+only from what you typed ([ADR 0027](../adr/0027-local-planner-clause-synthesis.md)).
+
+Two things changed about the plans themselves. Every multi-step plan now **begins with one
+inspection step** — a bounded numeric read that costs an observation, never an edit — so the run
+has a baseline to measure its own work against. And steps whose effect is honestly predictable now
+**carry a prediction** ("Agent predicts: …") that the outcome check measures after the edit; steps
+whose effect depends on the image (a colour-range selection, a mask) deliberately predict nothing
+rather than inventing a number. This is what makes **Undo & Try Again** reachable for multi-step
+runs: an edit that misses its stated prediction can now be measured, undone, and re-attempted under
+the same review rules as everything else.
 
 ### Continuing from a previous run
 
@@ -379,7 +420,10 @@ for a bounded segment → review each proposal → review each result.**
 ### Preparing the preview
 
 The primary action in Ask reads **Prepare Exact Preview**, then **Preparing Exact Preview…**, then
-**Refresh Exact Preview** once one exists. If it is disabled, the reason is printed underneath:
+**Refresh Exact Preview** once one exists. Until this browser session prepares its first preview,
+one quiet line sits under the button: "The agent works from an exact snapshot of your document that
+you see first. Nothing runs until you approve each step." It disappears from the first preparation
+onward and is never stored anywhere. If the button is disabled, the reason is printed underneath:
 
 - "Describe the outcome you want to continue."
 - "Open or create a document before preparing an Agent Run preview."
@@ -476,7 +520,10 @@ appear here; it lives in the step journal in the Ledger, where it can be accurat
 
 - The primary button changes label with the run's state: **Ask Local Planner For A Proposal** /
   **Ask Gemini For A Proposal**, **Planning Locally…** / **Waiting for Gemini…**, **Applying Local
-  Action…**, **Review & Continue**, **Approve Proposal Above**, **Prepare Recovery Preview**.
+  Action…**, **Review & Continue**, **Go to Proposal Review ↓**, **Prepare Recovery Preview**.
+  While a proposal is waiting for your decision, **Go to Proposal Review ↓** stays enabled and
+  jumps you to the proposal card in Decide below — approving and revising happen there, next to
+  the exact values being approved.
 - **Pause** appears while a run is in flight. "Pausing. The action already running will finish
   first."
 - **Stop** appears in the same row while running: "Stopping. Nothing new will start and any late
@@ -501,9 +548,12 @@ with:
 
 > These exact bounded local values will be checked again before this reversible edit can run.
 
-If the proposal states an expected measurement, it is shown as a line beginning **Expects:** — for
-example "luminance p50 increases 200–800 bp". This is the claim the verdict badge will later be
-judged against.
+If the proposal states an expected measurement, it is shown as a line beginning **Agent predicts:**
+— for example "median brightness +2% to +8%". The label is deliberate: the prediction is the
+agent's own claim, not the system's, and it is what the verdict badge will later be judged against
+— the prediction is the agent's; the measurement against it is made on this device. Expectations
+render in percent with at most one decimal; the underlying measurement, receipts, and journal keep
+the exact basis-point values.
 
 ### Previewing the proposal, and comparing strengths
 
@@ -578,12 +628,14 @@ future local planning; never your goal, provider text, document IDs, pixels, pre
 If an edit misses its stated expectation, Decide offers to undo it and try a different approach.
 The card is headed **Undo This Attempt & Try Again?**:
 
-> This edit did not match its stated expectation. Undoing it returns the edit allowance it used, so
-> another attempt costs a turn rather than one of this run's limited edits. Nothing is undone until
-> you choose, and a new attempt still prepares a fresh preview for your consent.
+> This edit didn't do what it said it would. You can undo it and let the planner try a different
+> approach — an undone attempt doesn't count against this run's edit limit. Nothing is undone until
+> you choose, and a new attempt still waits for your review.
 
-It shows **Attempt *n* of 3 for this expectation** and the measured per-metric shortfall in basis
-points ("*metric* · *comparator* · *observed* bp against *lo*–*hi* bp · *n* bp short").
+It shows **Attempt *n* of 3 for this expectation** and the measured per-metric shortfall in plain
+percent ("median brightness — 2.4% short of the expected change"). The exact basis-point telemetry
+(comparator, observed value, target band, signed shortfall) sits behind the collapsed
+**Measurement details** disclosure and in the receipts — the audit trail stays basis-point exact.
 
 Your two answers are **Undo & Try Again** (styled destructively — it discards an applied edit in one
 click) and **Keep Reviewing**.
@@ -603,9 +655,12 @@ If review was deferred to a milestone, Decide shows **Milestone Review — Defer
 > finish. Undo works newest first.
 
 Each card shows its turn, its before/after evidence through the same diff viewer, its verdict badge,
-and two answers: **Keep Edit** and **Undo Edit**. Cards are listed newest first because undo is only
-provable newest first. Until you settle them all, a new run is blocked with "Keep or undo each
-deferred edit in the milestone review before starting a new run."
+and two answers: **Keep Edit** and **Undo Edit**. On a card whose verdict is *fail*, one plain
+sentence follows the badge: "Undo is the recommended answer for this card." — words only, by
+design; the visual hierarchy of the two answers does not change, because the verdict is advisory
+and salience would lend it authority it does not have. Cards are listed newest first because undo
+is only provable newest first. Until you settle them all, a new run is blocked with "Keep or undo
+each deferred edit in the milestone review before starting a new run."
 
 A deferred edit that misses its expectation is undone automatically and the run closes: "A change
 that was waiting for milestone review did not match what it said it would do, so it was undone. The
@@ -638,6 +693,24 @@ as a quiet line rather than as a disabled mystery button.
 Once a run has settled with a receipt and no unsettled deferred edits, a **Save run as procedure**
 block offers **Copy Procedure JSON** and a download. Both are local handoffs: "Procedure JSON copied
 locally. Nothing was imported or run."
+
+### Applying a settled run to more images
+
+Beneath the procedure block, a settled run with at least one committed edit may offer **Apply This
+Result to More Images** (ADR 0028). The offer appears only when *every* committed edit can be
+expressed as a reusable automation recipe step — photo actions, portable looks, plain text layers,
+and explicit canvas resizes. When any edit cannot (selection, mask, or layer-stack changes,
+transforms, effect or adjustment or layer-property edits, restricted photo actions), the card
+withholds the offer and lists exactly which edits blocked it, one closed line per edit — a partial
+recipe that silently dropped a committed edit would claim to replay a result it does not produce.
+
+Accepting does three local things and then stops: it saves a recipe draft named **Reviewed Agent
+Run Result** (tagged `agent-run-recipe-mint-v1` so Jobs rows show its reviewed interactive origin)
+into this device's custom recipe library, adds the current image to the local project you chose (or
+a fresh one), and opens the existing **Automate Project** workspace. Nothing is queued by the
+offer: the workspace still requires its own project review, target selection, test photo, and
+explicit queue action, exactly as for any hand-written recipe. The draft carries no goal text and
+no document identity — only the closed recipe steps themselves.
 
 ### When a goal needs a region
 
@@ -737,6 +810,7 @@ Shortcuts**.
 
 | Chord (mac / other) | Action | Live when |
 | --- | --- | --- |
+| **⌘↩** / **Ctrl+Enter** | Prepare the exact preview when that is the next step | Before a preview exists, when Prepare is enabled and nothing is pending |
 | **⌥P** / **Alt+P** | Prepare or refresh the exact local preview | Before the run, when Prepare is enabled |
 | **⌥S** / **Alt+S** | Stop the active run | While the run is working |
 | **⌘↩** / **Ctrl+Enter** | Approve the proposal under review | When a proposal is waiting for you |
@@ -753,8 +827,12 @@ Points worth knowing:
   for later."
 - **⌥S** stops a *running* run only. It can never reach the button's other face, **Clear Run &
   Receipts**.
+- **⌘↩** / **Ctrl+Enter** appears twice above on purpose: the chord names the *current primary
+  action*. While a proposal is waiting it approves; otherwise, before a preview exists, it
+  prepares one. The two states can never be live at once, and a chord whose action is unavailable
+  still does nothing at all.
 - `Cmd+Enter` inside the goal field is a separate binding, owned by the field rather than by this
-  keymap: it submits the run, not the approve action and not **Prepare Exact Preview**.
+  keymap, and it follows the same primary-action rule — see "Ask: stating a goal".
 - A held key does not re-approve, re-stop, or re-prepare; auto-repeat is ignored.
 - The editor's own tool shortcuts are switched off inside the workspace, so typing a bare letter in
   the goal field will not change your active tool.
@@ -797,6 +875,11 @@ non-destructive commands. When your goal is outside that set it refuses before a
 local planner serves a small closed set of explicit non-destructive commands, and this goal matches
 none of them. Try a local planner starter, or use the manual editor." Where a companion *is*
 available, and only there, that refusal adds "The Gemini source may handle it."
+
+A refusal is a redirect, not a wall: beneath the refusal notice a secondary button, **Show What It
+Can Do**, expands the **Starters & Recent Goals** disclosure below and moves focus there, so "then
+what *can* it do?" is answered by the same list a starter click drafts from. The button changes
+nothing about the refusal itself and runs nothing.
 
 Whichever source proposes, **the review pipeline is identical**: same validation, same checkpoints,
 same exact preview, same approval, same Undo.

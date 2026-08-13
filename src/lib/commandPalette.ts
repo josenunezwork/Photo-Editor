@@ -804,6 +804,98 @@ export function commandPaletteSuggestedQueryItems(
     .filter((item) => item.resultCount > 0);
 }
 
+/**
+ * IMP39 — the "Plan this with the agent…" offer row.
+ *
+ * When a query reads as an outcome sentence rather than a command name, the
+ * palette may append ONE extra result that opens the Agent Run workspace with
+ * the query drafted as the goal. Everything below is the pure, agent-free half
+ * of that feature: the outcome heuristic and the row's view-model. The verdict
+ * that actually admits the row (`agentGoalPreflight`'s `likely-supported`)
+ * lives behind a dynamic import in the UI layer so this module — which sits on
+ * the eager boot path — never touches the on-demand agent graph (ADR 0024).
+ *
+ * The row is draft-only by construction: its `run` is supplied by the caller
+ * and must do exactly two things — publish the goal draft and invoke the
+ * existing "Agent Run" open command. Nothing here can start a run, prepare a
+ * plan, or grant consent.
+ */
+
+/** The Window-menu command that opens the Agent Run workspace. */
+export const COMMAND_PALETTE_AGENT_OPEN_COMMAND_ID = 'editor.window.agent-run';
+/** Synthetic row id. Never registered with the automation registry. */
+export const COMMAND_PALETTE_AGENT_OFFER_ROW_ID = 'command-palette:agent-goal-offer';
+export const COMMAND_PALETTE_AGENT_OFFER_TITLE = 'Plan this with the agent…';
+export const COMMAND_PALETTE_AGENT_OFFER_GROUP = 'Agent Run';
+
+/**
+ * The outcome-sentence heuristic. A query is a candidate goal only when it has
+ * at least two words AND the top-ranked result is not an exact or prefix title
+ * match — someone typing "gaussian bl" is reaching for Gaussian Blur…, not
+ * describing an outcome. Returns the trimmed goal text, or `null`.
+ *
+ * Purely syntactic and deliberately cheap (a few string ops per keystroke);
+ * the real capability verdict runs debounced and lazily in the UI layer.
+ */
+export function commandPaletteAgentOfferCandidateGoal(
+  query: string,
+  matches: readonly PaletteCommandMatch[],
+): string | null {
+  const goal = query.trim();
+
+  if (goal.length === 0 || goal.split(/\s+/).length < 2) {
+    return null;
+  }
+
+  const top = matches[0];
+
+  if (top) {
+    const title = top.command.title.trim().toLowerCase();
+    const normalizedGoal = goal.toLowerCase();
+
+    if (title === normalizedGoal || title.startsWith(normalizedGoal)) {
+      return null;
+    }
+  }
+
+  return goal;
+}
+
+/** The subtitle names the goal verbatim, in the product's curly quotes. */
+export function commandPaletteAgentOfferSubtitle(goalText: string): string {
+  return '“' + goalText + '”';
+}
+
+export function commandPaletteAgentOfferAriaLabel(goalText: string): string {
+  return 'Plan this with the agent, drafts “' + goalText
+    + '” as the Agent Run goal, draft only, nothing runs without your review';
+}
+
+/**
+ * Build the appended offer row. It is shaped as an ordinary
+ * `PaletteCommandMatch` so keyboard navigation, active-descendant tracking,
+ * and pointer activation reuse the existing paths unchanged; ranking is
+ * untouched because the row is appended after `rankPaletteCommands` ran.
+ */
+export function commandPaletteAgentOfferMatch(
+  goalText: string,
+  run: () => void,
+): PaletteCommandMatch {
+  return {
+    command: {
+      id: COMMAND_PALETTE_AGENT_OFFER_ROW_ID,
+      title: COMMAND_PALETTE_AGENT_OFFER_TITLE,
+      group: COMMAND_PALETTE_AGENT_OFFER_GROUP,
+      enabled: true,
+      humanOnly: true,
+      run,
+    },
+    recent: false,
+    score: 0,
+    ranges: [],
+  };
+}
+
 export function commandPaletteRecentCommandItems(
   commands: readonly PaletteCommand[],
   recentCommandIds: readonly string[],
