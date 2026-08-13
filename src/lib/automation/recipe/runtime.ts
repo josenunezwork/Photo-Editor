@@ -20,6 +20,8 @@ import {
   type AutomationPhotoActionMethod,
 } from './recipes';
 import { automationExecutionGate } from './executionGate';
+import { assertMintedStepReplayAuthority, executeMintedRecipeStep } from './mintedSteps';
+import { isAutomationMintedRecipeStep } from './recipes';
 import {
   isSourceFileContentWitness,
   sourceFileContentWitnessMatches,
@@ -412,7 +414,7 @@ async function runAutomationStep(
   mutationAuthority?: AutomationDocumentMutationAuthority,
 ): Promise<AutomationStepRunResult> {
   let outcome: CanvasActionOutcome | undefined;
-  const mutationStep = step.type === 'apply-look-preset' || step.type === 'apply-photo-action' || step.type === 'add-text-layer' || step.type === 'resize-canvas';
+  const mutationStep = step.type === 'apply-look-preset' || step.type === 'apply-photo-action' || step.type === 'add-text-layer' || step.type === 'resize-canvas' || isAutomationMintedRecipeStep(step);
   const documentWitnessBefore = mutationStep ? runtime.editor.getDocumentWitness?.() : undefined;
 
   if (step.type === 'apply-look-preset') {
@@ -459,6 +461,16 @@ async function runAutomationStep(
       throw new Error('Canvas actions are not ready.');
     }
     outcome = observeCanvasOwnedMutation(runtime, 'Resize canvas', () => runtime.actions?.resizeCanvas({ width: step.width, height: step.height, anchor: step.anchor }, { mutationAuthority }));
+  } else if (isAutomationMintedRecipeStep(step)) {
+    // ADR 0030: minted steps replay frozen reviewed values through the same
+    // exact store command path the agent lane uses; the runtime already holds
+    // the automation execution gate here.
+    outcome = await executeMintedRecipeStep(step, {
+      ...(mutationAuthority ? { mutationAuthority } : {}),
+      ...(guard ? { assertActive: guard.assertActive } : {}),
+      ...(guard?.signal ? { signal: guard.signal } : {}),
+    });
+    guard?.assertActive();
   } else if (step.type === 'fit-to-window') {
     if (!runtime.actions) {
       throw new Error('Canvas actions are not ready.');
@@ -567,6 +579,10 @@ async function runAutomationRecipeUnlocked(
 ): Promise<AutomationRunResult> {
   const binding = bindAutomationRecipeParameters(recipe, variables);
   const runnableRecipe = binding.recipe;
+
+  // ADR 0030 belt: minted steps replay only under the closed mint provenance
+  // tag, independent of the validator that enforced it inside the binding.
+  assertMintedStepReplayAuthority(runnableRecipe);
 
   if (capturedLookPresets && runnableRecipe.steps.some((step) => step.type === 'apply-look-preset')
     && !runtime.editor.applyCapturedLookPreset) {

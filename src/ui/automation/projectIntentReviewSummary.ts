@@ -69,6 +69,12 @@ export function projectIntentSafeStepLabel(step: AutomationRecipeStep): string {
       return `Export reviewed output (${details.join(', ')})`;
     }
     case 'operator-note': return 'Operator note (content omitted)';
+    // ADR 0030 deliberate change: minted steps are rejected on the provider
+    // intent ingestion path, but the closed step union includes them, so this
+    // exhaustive label switch names them honestly.
+    case 'minted-effect-add': return 'Replay a reviewed effect from an agent run';
+    case 'minted-adjustment-add': return 'Replay a reviewed adjustment from an agent run';
+    case 'minted-layer-property': return 'Replay a reviewed layer property from an agent run';
   }
 }
 

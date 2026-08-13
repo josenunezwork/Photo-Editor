@@ -1,4 +1,4 @@
-import { parseAutomationRecipeJson, type AutomationRecipe, type AutomationRecipeStep } from '../../recipe/recipes';
+import { parseStoredAutomationRecipeJson, type AutomationRecipe, type AutomationRecipeStep } from '../../recipe/recipes';
 import { inspectPortableStringSafety } from '../../core/planningGoalSafety';
 import {
   assertLookPresetSnapshotCoverage,
@@ -573,6 +573,26 @@ function sanitizeRecipeStep(step: AutomationRecipeStep): AutomationRecipeStep {
         },
       };
     }
+    // ADR 0030: minted mint-only steps survive the durable snapshot exactly
+    // — their params are frozen reviewed values, deep-copied as plain JSON.
+    case 'minted-effect-add':
+    case 'minted-adjustment-add': {
+      return {
+        type: step.type,
+        op: step.op,
+        scope: step.scope,
+        ...(step.params === undefined ? {} : { params: JSON.parse(JSON.stringify(step.params)) as typeof step.params }),
+        ...(step.opacityBps === undefined ? {} : { opacityBps: step.opacityBps }),
+      };
+    }
+    case 'minted-layer-property': {
+      return {
+        type: step.type,
+        ...(step.visible === undefined ? {} : { visible: step.visible }),
+        ...(step.opacityBps === undefined ? {} : { opacityBps: step.opacityBps }),
+        ...(step.blendMode === undefined ? {} : { blendMode: step.blendMode }),
+      };
+    }
   }
 }
 
@@ -590,7 +610,11 @@ function canonicalMetadataJson(value: unknown): string {
 function decodeRecipeSnapshot(value: unknown): AutomationRecipe | null {
   let json: string;
   try { json = JSON.stringify(value); } catch { return null; }
-  const parsed = parseAutomationRecipeJson(json);
+  // Durable Jobs snapshots are a trusted device-local store (ADR 0030): a
+  // genuinely minted recipe queued from the library must decode back, so this
+  // uses the stored-recipe parse. Provider plans and imports never reach this
+  // decoder without first passing an ingestion path that refuses minted steps.
+  const parsed = parseStoredAutomationRecipeJson(json);
   if (!parsed.recipe) return null;
   const recipe = parsed.recipe;
   const sanitized: AutomationRecipe = {

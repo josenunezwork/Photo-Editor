@@ -731,6 +731,14 @@ function recipeStepLabel(
       return "export";
     case "operator-note":
       return "operator note";
+    // ADR 0030 deliberate change: the mint-only step namespace is part of the
+    // closed recipe step union, so this exhaustive label switch names it.
+    case "minted-effect-add":
+      return "reviewed agent-run effect";
+    case "minted-adjustment-add":
+      return "reviewed agent-run adjustment";
+    case "minted-layer-property":
+      return "reviewed agent-run layer property";
   }
 }
 
