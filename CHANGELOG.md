@@ -14,6 +14,25 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+- **Pen paths are now fully editable** — the new **Direct Selection tool (A)** selects anchors on a
+  Path layer: drag anchors and handles (Alt breaks a tangent pair), nudge with the arrow keys,
+  convert corner ↔ smooth, and delete anchors from the Inspector. Every gesture is one History entry
+  with exact undo, and Escape abandons a drag without leaving a trace.
+- **Photo actions take parameters** — 21 of the destructive Photo filters (Denoise, Oil Paint,
+  Surface Blur, …) now open a parameter dialog before running, and the History entry records the
+  exact non-default values you chose — the dialog shows you that entry verbatim before you apply.
+- **Run receipts list what was left out** — when a mixed request runs only its supported parts, the
+  receipt (and its Markdown export) now carries a "Not Included" section naming each unserved
+  clause and the plain reason, so the record matches what the plan card promised.
+- **"Apply This Result to More Images" covers more runs** — runs whose edits are effects,
+  adjustments, or layer-property changes can now mint a recipe for the batch lane (previously those
+  runs refused with named blockers). Minted steps are replay-only: nothing a provider or an import
+  can smuggle in.
+- **(Hosted, when configured)** if the hosted control plane is set up and no dev companion is
+  present, Agent Run offers **"Gemini (hosted service)"** as a run source, with full-detail consent
+  copy — the service holds the provider key; this browser never does. Unconfigured builds are
+  byte-identical to today's keyless behaviour.
+
 - **Say what you want, almost anywhere** — the command palette now offers **"Plan this with the agent…"** for
   outcome-shaped requests it can serve; picking it drafts your words into the Agent workspace. Draft only — nothing
   runs without your review.
