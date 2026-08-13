@@ -5,6 +5,7 @@ import { receiptHeading, statusMessage } from "./copy";
 import {
   LedgerDisclosure,
   RepairAccountingNotice,
+  UnservedClausesNotice,
 } from "./runLedgerPresentation";
 import type { TimelineEntry } from "./types";
 
@@ -62,6 +63,13 @@ export function RunReceiptTail({
           <RepairAccountingNotice
             counts={receipt.counts}
             testId="agent-run-receipt-repair"
+          />
+          {/* ADR 0024 amendment: a partitioned run's receipt states the
+              clauses it did NOT serve, so "partially done" can never read as
+              "done" in the durable record. */}
+          <UnservedClausesNotice
+            testId="agent-run-receipt-unserved"
+            unservedClauses={receipt.unservedClauses}
           />
           <div className="mt-2 grid grid-cols-2 gap-2">
             <button

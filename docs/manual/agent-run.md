@@ -232,11 +232,19 @@ used.
   Undo as every edit."
 - **Gemini (companion)** — only offered where a local companion is enabled. "Uses the local Gemini
   companion for proposals." / "Needs the local Gemini companion, which is not connected."
+- **Gemini (hosted service)** — only offered on the hosted app, signed in, where an owner has
+  deployed the hosted Agent Run service and no dev companion is ready. Its copy is deliberately the
+  provider-grade one, never the shortened on-device copy: "Sends your goal text and bounded
+  observations to Google Gemini through the GIMPshop hosted service. Every edit still needs your
+  review here." The service holds the provider key — this browser never does — and the segment
+  consent for this source names the hosted service explicitly. If the service is unavailable, is
+  disabled, or a turn fails, the workspace falls back to the local planner exactly as it does with
+  an absent companion, and nothing is sent without the segment consent below.
 
 Where both exist and the choice is automatic, the disclosure says so: "Chosen automatically: the
-local planner is used while the Gemini companion is unavailable." The selector locks once a run is
-live — a source never changes mid-run — and changing it tears down preview and consent exactly as
-editing the goal does.
+local planner is used while the Gemini companion is unavailable." (with the hosted service named
+instead where it is the provider path). The selector locks once a run is live — a source never
+changes mid-run — and changing it tears down preview and consent exactly as editing the goal does.
 
 ### Starters and recent goals
 
@@ -756,6 +764,14 @@ and your stored history.
 - If any attempt was reverted, a **Repaired run** notice: "Repair: *n* reverted attempts, *m* edit
   allowances returned. Each was proven undone and left nothing to review." plus "Every attempt,
   including each reverted one, is still recorded in this run's step journal."
+
+Where a mixed goal was partitioned — the on-device planner served some clauses and handed the rest
+back — the receipt carries that remainder so "partially done" can never read as "done" in the
+durable record. The receipt tail (and the stored run's detail in Run History) repeats the plan
+card's wording under **"Not included in this run — these stayed yours:"**, listing each of your own
+unserved clauses with its reason, and the copied or downloaded receipt carries the same
+`unservedClauses` list — your own trimmed clause text plus a closed reason code, never model text.
+Runs that were not partitioned carry no such section at all.
 
 ### Run History
 
