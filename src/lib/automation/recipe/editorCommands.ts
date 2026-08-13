@@ -1,5 +1,8 @@
 import { COLOR_RANGE_CRITERION_OPTIONS, COLOR_RANGE_MODE_OPTIONS } from '@/lib/colorRange';
 import { isRecord } from '@/lib/guards';
+// Derived, not hand-copied: see the comment on `photoActionCommandParameters`. The module it comes
+// from holds descriptors only — no filter algorithms — so this does not pull the pixel-op graph in.
+import { photoActionCommandParameters } from '@/ui/canvas/pixelOps/wholeLayerFilterParams';
 
 export type EditorCommandSideEffect = 'destructive' | 'external' | 'read' | 'reversible-edit' | 'view';
 
@@ -268,6 +271,12 @@ const COLOR_RANGE_MODE_VALUES: readonly string[] = Object.freeze(
 );
 
 export const EDITOR_COMMAND_PARAMETERS_V1: Readonly<Record<string, readonly EditorCommandParamSpec[]>> = Object.freeze({
+  // Image ▸ the 21 parameterised photo actions (IMP32), derived from the same descriptor table the
+  // dialog renders from — never hand-transcribed, for the reason stated above. Giving those filters
+  // a dialog made them `requiresInput`, which without these entries would mean a headless caller
+  // needs `allowUi` and a human; with them, the Color Range contract applies unchanged — supply
+  // every declared parameter, and an out-of-range value is refused rather than clamped.
+  ...photoActionCommandParameters(),
   // Select ▸ Color Range. Bounds mirror `clampColorRangeThreshold` /
   // `clampColorRangeFeather` and the two closed option lists in
   // `src/lib/colorRange.ts`; here they refuse instead of clamping.

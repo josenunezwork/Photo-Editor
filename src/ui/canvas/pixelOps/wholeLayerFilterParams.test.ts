@@ -16,8 +16,13 @@ import { describe, expect, it } from 'vitest';
 import type { CarveImage } from '@/lib/seamCarving';
 
 import { WHOLE_LAYER_FILTERS } from './wholeLayerFilterRegistry';
+import { EDITOR_COMMAND_PARAMETERS_V1 } from '@/lib/automation/recipe/editorCommands';
+import { PINNED_EDITOR_COMMANDS } from '@/lib/automation/recipe/editorCommandCatalogPin';
+
 import {
+  WHOLE_LAYER_FILTER_COMMAND_IDS,
   WHOLE_LAYER_FILTER_PARAMS,
+  photoActionCommandParameters,
   photoActionHistoryLabel,
 } from './wholeLayerFilterParams';
 
@@ -171,5 +176,46 @@ describe('selection clipping is opt-in', () => {
     for (const method of local) {
       expect(WHOLE_LAYER_FILTER_PARAMS[method].selectionClippable, method).toBe(true);
     }
+  });
+});
+
+describe('headless parameter surface', () => {
+  it('maps every parameterised filter to a real pinned command id', () => {
+    const pinned = new Set(PINNED_EDITOR_COMMANDS.map((command) => command.id));
+    for (const [method, id] of Object.entries(WHOLE_LAYER_FILTER_COMMAND_IDS)) {
+      expect(pinned.has(id), `${method} -> ${id} is pinned`).toBe(true);
+    }
+  });
+
+  it('covers every filter that has parameters, and only those', () => {
+    // A filter with a dialog but no headless entry would be reachable only by a human with
+    // allowUi, which is the capability regression these entries exist to prevent.
+    const mapped = new Set(Object.keys(WHOLE_LAYER_FILTER_COMMAND_IDS));
+    for (const method of METHODS) {
+      const hasParams = WHOLE_LAYER_FILTER_PARAMS[method].params.length > 0;
+      expect(mapped.has(method), `${method} mapped iff parameterised`).toBe(hasParams);
+    }
+  });
+
+  it('publishes descriptors identical to the ones the dialog renders', () => {
+    // The whole point of deriving rather than transcribing: a criterion added to the dialog cannot
+    // be refused forever by the automation table, and one removed cannot keep being advertised.
+    const derived = photoActionCommandParameters();
+    for (const [method, id] of Object.entries(WHOLE_LAYER_FILTER_COMMAND_IDS)) {
+      expect(derived[id], `${id} published`).toBe(WHOLE_LAYER_FILTER_PARAMS[method].params);
+      expect(EDITOR_COMMAND_PARAMETERS_V1[id], `${id} in the live table`).toBe(
+        WHOLE_LAYER_FILTER_PARAMS[method].params,
+      );
+    }
+  });
+
+  it('leaves the pre-existing Color Range entry intact', () => {
+    // Spreading the photo actions in must not shadow the entry that was already there.
+    expect(EDITOR_COMMAND_PARAMETERS_V1['editor.select.color-range']).toBeDefined();
+    expect(EDITOR_COMMAND_PARAMETERS_V1['editor.select.color-range'].length).toBe(6);
+  });
+
+  it('gives equalize no headless entry, because it has nothing to pass', () => {
+    expect(EDITOR_COMMAND_PARAMETERS_V1['editor.image.equalize']).toBeUndefined();
   });
 });
