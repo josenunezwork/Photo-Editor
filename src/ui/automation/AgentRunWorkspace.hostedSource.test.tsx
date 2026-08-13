@@ -1,0 +1,323 @@
+// @vitest-environment jsdom
+/**
+ * ADR 0029 follow-up — workspace wiring for the hosted provider transport:
+ * with the dev companion not ready, a resolved hosted transport is offered as
+ * the provider run source (honest hosted copy, verbose provider-grade
+ * consent), the turn dispatches through the hosted binding with the identical
+ * downstream pipeline, and an absent or failed transport degrades to the
+ * keyless local planner under the existing status codes.
+ */
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useEffect, type ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  automationEditorStatus,
+  type AutomationEditorStatus,
+} from "@/lib/automation/recipe/status";
+import { AgentCompanionFailureError } from "@/lib/automation/provider/agentCompanion";
+import { createBlankDocument, type Document } from "@/model/Document";
+import { useEditorStore } from "@/state/editorStore";
+import {
+  CanvasActionsProvider,
+  useCanvasActionsRegistry,
+  type CanvasActions,
+} from "@/ui/canvas/CanvasActionsContext";
+import { TooltipProvider } from "@/ui/primitives/Tooltip";
+
+const companion = vi.hoisted(() => ({
+  getStatus: vi.fn(),
+  requestTurn: vi.fn(),
+}));
+const hostedSeam = vi.hoisted(() => ({ resolve: vi.fn() }));
+
+// Overrides the status/turn routes only: the closed failure taxonomy
+// (AgentCompanionFailureError and its guard) stays real, because the hosted
+// dispatch path and `fixedFailureCode` both depend on it.
+vi.mock("@/lib/automation/provider/agentCompanion", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/lib/automation/provider/agentCompanion")
+  >()),
+  getAgentCompanionStatus: companion.getStatus,
+  requestAgentCompanionTurn: companion.requestTurn,
+}));
+
+vi.mock("@/ui/automation/runWorkspace/hostedProviderTransport", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/ui/automation/runWorkspace/hostedProviderTransport")
+  >()),
+  resolveHostedAgentRunTransportV1: hostedSeam.resolve,
+}));
+
+vi.mock("@/lib/automation/core/index", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/automation/core/index")>()),
+  sha256Blob: vi
+    .fn()
+    .mockResolvedValue(
+      "8528211eaeb93d00621370ff4a5cd90e0e64b3af40c544b7de293fa8cd4c3fb6",
+    ),
+}));
+
+import { AgentRunWorkspace } from "./AgentRunWorkspace";
+
+function currentStatus(): AutomationEditorStatus {
+  const state = useEditorStore.getState();
+  return automationEditorStatus({
+    activeTool: state.activeTool,
+    backgroundColor: state.backgroundColor,
+    builtInRecipeCount: 0,
+    compareEffectsEnabled: state.compareEffectsEnabled,
+    compareEffectsPeek: state.compareEffectsPeek,
+    compareEffectsSplit: state.compareEffectsSplit,
+    customRecipeCount: 0,
+    dirty: state.dirty,
+    document: state.document,
+    experienceMode: state.experienceMode,
+    foregroundColor: state.foregroundColor,
+    history: state.history,
+    savedProjectName: state.savedProjectName,
+    showGuides: state.showGuides,
+    snapToGuides: state.snapToGuides,
+    viewport: state.viewport,
+  });
+}
+
+const PNG_DATA_URL =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL5HgAAAABJRU5ErkJggg==";
+const PNG_BYTES = Uint8Array.from(
+  atob(PNG_DATA_URL.slice("data:image/png;base64,".length)),
+  (character) => character.charCodeAt(0),
+);
+
+function canvasActions(): CanvasActions {
+  return {
+    renderPrecision: "uint8",
+    snapshotComposite: vi.fn(async () => ({
+      blob: new Blob([PNG_BYTES], { type: "image/png" }),
+      dataUrl: PNG_DATA_URL,
+      height: 1,
+      width: 1,
+    })),
+    withRevertedDocumentState: vi.fn(
+      async (run: (lease: unknown) => Promise<unknown>) => run({}),
+    ),
+  } as unknown as CanvasActions;
+}
+
+function CanvasHarness({
+  actions,
+  children,
+}: {
+  readonly actions: CanvasActions;
+  readonly children: ReactNode;
+}) {
+  const { setActions } = useCanvasActionsRegistry();
+  useEffect(() => {
+    setActions(actions);
+    return () => setActions(null);
+  }, [actions, setActions]);
+  return <>{children}</>;
+}
+
+function installDocument(): Document {
+  const document = createBlankDocument(32, 32, "Hosted Source Run");
+  useEditorStore.getState().setDocument(document);
+  return document;
+}
+
+function renderWorkspace() {
+  return render(
+    <TooltipProvider>
+      <CanvasActionsProvider>
+        <CanvasHarness actions={canvasActions()}>
+          <AgentRunWorkspace executionAvailable />
+        </CanvasHarness>
+      </CanvasActionsProvider>
+    </TooltipProvider>,
+  );
+}
+
+function responseFor(
+  request: {
+    readonly observation: { readonly observationDigest: string };
+    readonly runId: string;
+    readonly turn: number;
+  },
+  proposal: unknown,
+) {
+  return {
+    actionDigest: "a".repeat(64),
+    actionId: `action-${request.turn}`,
+    basedOnObservationDigest: request.observation.observationDigest,
+    model: "gemini-3.6-flash",
+    profile: "interactive-s",
+    proposal,
+    runId: request.runId,
+    turn: request.turn,
+    version: "agent-run-v1",
+  };
+}
+
+function hostedBinding(requestTurn: ReturnType<typeof vi.fn>) {
+  return Object.freeze({
+    status: Object.freeze({
+      model: "gemini-3.6-flash",
+      profile: "agentic-reasoning-v1",
+      ready: true as const,
+    }),
+    requestTurn,
+  });
+}
+
+async function typeGoalAndPrepare(
+  user: ReturnType<typeof userEvent.setup>,
+  goal: string,
+) {
+  await user.type(
+    screen.getByRole("textbox", { name: "Agent Run goal" }),
+    goal,
+  );
+  const prepare = screen.getByRole("button", {
+    name: "Prepare Exact Preview",
+  }) as HTMLButtonElement;
+  await waitFor(() => expect(prepare.disabled).toBe(false));
+  await user.click(prepare);
+  await user.click(
+    await screen.findByTestId("agent-run-interactive-s-consent"),
+  );
+}
+
+describe("Agent Run hosted provider transport wiring (ADR 0029)", () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  beforeEach(() => {
+    companion.getStatus.mockReset();
+    companion.requestTurn.mockReset();
+    hostedSeam.resolve.mockReset();
+    // The dev companion is present in the test build but NOT ready — the
+    // condition under which the hosted transport may answer the provider path.
+    companion.getStatus.mockResolvedValue({ ready: false });
+    hostedSeam.resolve.mockResolvedValue(null);
+    useEditorStore.getState().setDocument(null);
+    window.gimpshopAutomation = { getStatus: currentStatus } as never;
+  });
+
+  it("gate off: no hosted source is offered and the keyless planner stays the default", async () => {
+    installDocument();
+    renderWorkspace();
+    const local = (await screen.findByTestId(
+      "agent-run-source-local-planner",
+    )) as HTMLInputElement;
+    await waitFor(() => expect(local.checked).toBe(true));
+    await waitFor(() => expect(hostedSeam.resolve).toHaveBeenCalled());
+    // No hosted presentation anywhere: not the option copy, not the pill.
+    expect(screen.queryByText(/hosted service/i)).toBeNull();
+    expect(screen.queryByText("Hosted Gemini Ready")).toBeNull();
+  });
+
+  it("gate on: offers the hosted source with honest provider-grade copy and dispatches through the hosted transport", async () => {
+    installDocument();
+    const requestTurn = vi.fn(
+      async (request: unknown, _options: unknown) =>
+        responseFor(request as Parameters<typeof responseFor>[0], {
+          kind: "finish",
+          outcomeCode: "no-safe-action",
+        }),
+    );
+    hostedSeam.resolve.mockResolvedValue(hostedBinding(requestTurn));
+    renderWorkspace();
+    const user = userEvent.setup();
+
+    // The provider option names the hosted service and what crosses it.
+    const gemini = (await screen.findByTestId(
+      "agent-run-source-gemini",
+    )) as HTMLInputElement;
+    await waitFor(() => expect(gemini.checked).toBe(true));
+    // Appears twice by design: the option label and the collapsed summary.
+    expect(screen.getAllByText("Gemini (hosted service)").length).toBeGreaterThan(0);
+    expect(
+      screen.getByText(
+        /goal text and bounded observations to Google Gemini through the GIMPshop hosted service/,
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText("Hosted Gemini Ready")).toBeTruthy();
+
+    // Segment consent is the VERBOSE provider-grade copy naming the hosted
+    // service — never the shortened keyless copy.
+    await typeGoalAndPrepare(user, "Set the active layer opacity to 50%.");
+    expect(
+      screen.getByText(/through the GIMPshop hosted service for this\s+reviewed segment/),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(/The service holds the provider\s+key; this browser never does/),
+    ).toBeTruthy();
+    expect(
+      screen.queryByText(/No network request is made and nothing is sent/),
+    ).toBeNull();
+
+    await user.click(
+      screen.getByRole("button", { name: /Ask Gemini For A Proposal/i }),
+    );
+    await waitFor(() => expect(requestTurn).toHaveBeenCalledOnce(), {
+      timeout: 4000,
+    });
+    // The outgoing request is the same strict-parsed Agent Run V1 request the
+    // companion path sends, and the turn controls ride beside it.
+    const [request, options] = requestTurn.mock.calls[0]! as unknown as [
+      { version: string; allowRemoteContent: boolean },
+      { planArmed?: boolean; signal?: AbortSignal },
+    ];
+    expect(request.version).toBe("agent-run-v1");
+    expect(request.allowRemoteContent).toBe(true);
+    expect(options.planArmed).toBe(false);
+    expect(options.signal).toBeInstanceOf(AbortSignal);
+    // No companion dispatch happened: the hosted transport answered the turn.
+    expect(companion.requestTurn).not.toHaveBeenCalled();
+  });
+
+  it("failure degrades to the keyless planner under the existing companion-unavailable code", async () => {
+    installDocument();
+    const requestTurn = vi.fn(async () => {
+      throw new AgentCompanionFailureError("companion-unavailable");
+    });
+    hostedSeam.resolve.mockResolvedValue(hostedBinding(requestTurn));
+    renderWorkspace();
+    const user = userEvent.setup();
+
+    const gemini = (await screen.findByTestId(
+      "agent-run-source-gemini",
+    )) as HTMLInputElement;
+    await waitFor(() => expect(gemini.checked).toBe(true));
+
+    await typeGoalAndPrepare(user, "Set the active layer opacity to 50%.");
+    await user.click(
+      screen.getByRole("button", { name: /Ask Gemini For A Proposal/i }),
+    );
+    await waitFor(() => expect(requestTurn).toHaveBeenCalledOnce(), {
+      timeout: 4000,
+    });
+
+    // The failed transport stops being offered — the hosted pill is gone —
+    // exactly the absent-companion degradation, under the same closed code.
+    await waitFor(() =>
+      expect(screen.queryByText("Hosted Gemini Ready")).toBeNull(),
+    );
+    // A stopped run keeps its locked source for display; editing the goal
+    // releases the run identity, and the effective source is then the keyless
+    // local planner again.
+    await user.type(
+      screen.getByRole("textbox", { name: "Agent Run goal" }),
+      " again",
+    );
+    const local = (await screen.findByTestId(
+      "agent-run-source-local-planner",
+    )) as HTMLInputElement;
+    await waitFor(() => expect(local.checked).toBe(true));
+    // The failure never fell through to the (not-ready) dev companion: the
+    // hosted transport failed closed and nothing else was dispatched.
+    expect(companion.requestTurn).not.toHaveBeenCalled();
+  });
+});

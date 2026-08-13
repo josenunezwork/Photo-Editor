@@ -7,10 +7,17 @@ import { IntakeDisclosure } from "./intakeDisclosure";
 
 /**
  * IMP15 lane E — the Agent Run turn-source selector: the deterministic local
- * planner (no provider, offline) or the Gemini companion. This is a thin
+ * planner (no provider, offline) or the Gemini provider path. This is a thin
  * renderer: defaulting lives in `resolveAgentRunSourceV1`, and the workspace
  * invalidates preview/consent whenever the effective source changes. Choosing
  * a source grants nothing — both sources feed the identical review pipeline.
+ *
+ * ADR 0029 follow-up: the provider option speaks for whichever transport
+ * answers it — the dev loopback companion, or the hosted service. The hosted
+ * variant's copy is deliberately provider-grade and honest about what crosses
+ * (goal text and bounded observations, through the hosted service), never the
+ * shortened keyless copy: choosing it is the operator's first sight of the
+ * fact that this source leaves the device.
  */
 export function AgentRunSourceSelector({
   choice,
@@ -18,6 +25,7 @@ export function AgentRunSourceSelector({
   disabled,
   effective,
   onChoose,
+  providerVariant = "companion",
   showCompanion,
 }: {
   readonly choice: AgentRunSourceChoiceV1;
@@ -26,6 +34,8 @@ export function AgentRunSourceSelector({
   readonly disabled: boolean;
   readonly effective: AgentRunSourceV1;
   readonly onChoose: (next: AgentRunSourceV1) => void;
+  /** Which transport the provider option speaks for (ADR 0029). */
+  readonly providerVariant?: "companion" | "hosted";
   readonly showCompanion: boolean;
 }) {
   const options: readonly {
@@ -39,13 +49,21 @@ export function AgentRunSourceSelector({
       detail:
         "Deterministic and on-device: no network request, no account. Same review and Undo as every edit.",
     },
-    {
-      value: "gemini",
-      label: "Gemini (companion)",
-      detail: companionReady
-        ? "Uses the local Gemini companion for proposals."
-        : "Needs the local Gemini companion, which is not connected.",
-    },
+    providerVariant === "hosted"
+      ? {
+          value: "gemini",
+          label: "Gemini (hosted service)",
+          detail: companionReady
+            ? "Sends your goal text and bounded observations to Google Gemini through the GIMPshop hosted service. Every edit still needs your review here."
+            : "Needs the hosted Agent Run service, which is not available right now.",
+        }
+      : {
+          value: "gemini",
+          label: "Gemini (companion)",
+          detail: companionReady
+            ? "Uses the local Gemini companion for proposals."
+            : "Needs the local Gemini companion, which is not connected.",
+        },
   ];
   const visibleOptions = showCompanion ? options : options.slice(0, 1);
   const effectiveLabel =
@@ -74,8 +92,9 @@ export function AgentRunSourceSelector({
         <legend className="sr-only">Run source</legend>
         {showCompanion && choice === "auto" ? (
           <p className="text-[11px] leading-4 text-muted">
-            Chosen automatically: the local planner is used while the Gemini
-            companion is unavailable.
+            {providerVariant === "hosted"
+              ? "Chosen automatically: the local planner is used while the hosted Gemini service is unavailable."
+              : "Chosen automatically: the local planner is used while the Gemini companion is unavailable."}
           </p>
         ) : null}
         {visibleOptions.map((option) => (
