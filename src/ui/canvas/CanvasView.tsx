@@ -67,7 +67,8 @@ import {
 import { textToSelection } from '@/lib/textSelection';
 import { penAnchorsClose, penDraftToVectorPath } from '@/lib/penDraft';
 import { flattenVectorPath } from '@/lib/vector';
-import { shapePathFromRect } from '@/model/VectorContent';
+import { sameAnchorRef, type VectorAnchorRef } from '@/lib/vectorPathEdit';
+import { shapePathFromRect, type VectorContent } from '@/model/VectorContent';
 import { shouldPublishCanvasSizeDuringRecovery } from './transientDocumentLifecycle';
 import { isSupportedImageFile } from '@/lib/image/open';
 import {
@@ -910,43 +911,87 @@ function drawPenAnchors(
   });
 }
 
+/** One committed anchor in document space with its addressing triple preserved (IMP33). */
+interface VectorEditAnchor {
+  ref: VectorAnchorRef;
+  point: LocalPoint;
+  hIn: LocalPoint | null;
+  hOut: LocalPoint | null;
+}
+
 /**
- * Maps a committed layer's anchors from layer-local source pixels into document
+ * Maps committed vector anchors from layer-local source pixels into document
  * space through the quad-aware layer transform (ADR 0012), so a warped shape
  * layer shows its anchors on the warped outline.
+ *
+ * `content` is explicit rather than read off the layer so the same function
+ * maps committed geometry and a drag's `previewContent`, and the
+ * (shape, subpath, anchor) triple survives the mapping — flattening it away is
+ * what made "highlight *this* anchor" unreachable downstream.
  */
-function vectorLayerAnchorsInDocumentSpace(layer: Layer): PenDraftAnchor[] {
-  if (!layer.vector) {
-    return [];
-  }
-
+function vectorAnchorsInDocumentSpace(layer: Layer, content: VectorContent): VectorEditAnchor[] {
   const mapHandle = (handle: LocalPoint | null | undefined): LocalPoint | null => (
     handle ? sourceToDocumentPoint(layer, handle) : null
   );
 
-  return layer.vector.shapes.flatMap((shape) => shape.path.subpaths.flatMap((subpath) => subpath.anchors.map((anchor) => {
-    const point = sourceToDocumentPoint(layer, anchor);
-    const hIn = mapHandle(anchor.hIn);
-    const hOut = mapHandle(anchor.hOut);
-
-    return {
-      x: point.x,
-      y: point.y,
-      ...(hIn ? { hIn } : {}),
-      ...(hOut ? { hOut } : {}),
-    };
-  })));
+  return content.shapes.flatMap((shape, shapeIndex) => shape.path.subpaths.flatMap((subpath, subpathIndex) => subpath.anchors.map((anchor, anchorIndex) => ({
+    ref: { shapeIndex, subpathIndex, anchorIndex },
+    point: sourceToDocumentPoint(layer, anchor),
+    hIn: mapHandle(anchor.hIn),
+    hOut: mapHandle(anchor.hOut),
+  }))));
 }
 
-function vectorLayerPolylinesInDocumentSpace(layer: Layer): OverlayPolyline[] {
-  if (!layer.vector) {
-    return [];
-  }
-
-  return layer.vector.shapes.flatMap((shape) => flattenVectorPath(shape.path).map((subpath) => ({
+function vectorPolylinesInDocumentSpace(layer: Layer, content: VectorContent): OverlayPolyline[] {
+  return content.shapes.flatMap((shape) => flattenVectorPath(shape.path).map((subpath) => ({
     closed: subpath.closed,
     points: subpath.points.map((point) => sourceToDocumentPoint(layer, point)),
   })));
+}
+
+/**
+ * Anchor squares plus handle arms for COMMITTED geometry, with the Direct
+ * Selection highlight. Deliberately separate from {@link drawPenAnchors}: that
+ * function draws the in-progress Pen draft, takes a flat anchor list, and is
+ * not what this milestone is changing.
+ */
+function drawVectorEditAnchors(
+  context: CanvasRenderingContext2D,
+  toScreen: (point: LocalPoint) => LocalPoint,
+  anchors: readonly VectorEditAnchor[],
+  selected: VectorAnchorRef | null,
+): void {
+  for (const anchor of anchors) {
+    const screen = toScreen(anchor.point);
+
+    for (const handle of [anchor.hIn, anchor.hOut]) {
+      if (!handle) {
+        continue;
+      }
+
+      const handleScreen = toScreen(handle);
+      context.setLineDash([]);
+      context.lineWidth = 1;
+      context.strokeStyle = 'rgba(122,168,255,0.8)';
+      context.beginPath();
+      context.moveTo(screen.x, screen.y);
+      context.lineTo(handleScreen.x, handleScreen.y);
+      context.stroke();
+      context.fillStyle = '#7aa8ff';
+      context.beginPath();
+      context.arc(handleScreen.x, handleScreen.y, 2.5, 0, Math.PI * 2);
+      context.fill();
+    }
+  }
+
+  for (const anchor of anchors) {
+    const screen = toScreen(anchor.point);
+    const isSelected = sameAnchorRef(anchor.ref, selected);
+    context.fillStyle = isSelected ? '#3b82f6' : '#1f1f22';
+    context.strokeStyle = isSelected ? '#93bbff' : '#5a98ff';
+    context.fillRect(screen.x - 3, screen.y - 3, 6, 6);
+    context.strokeRect(screen.x - 3, screen.y - 3, 6, 6);
+  }
 }
 
 function pickerTargetShortLabel(target: PickedColorReadout['target']): string {
@@ -1774,6 +1819,7 @@ export function CanvasView() {
   const viewport = useEditorStore((state) => state.viewport);
   const canvasSize = useEditorStore((state) => state.canvasSize);
   const activeTool = useEditorStore((state) => state.activeTool);
+  const vectorSelection = useEditorStore((state) => state.vectorSelection);
   const showRulers = useEditorStore((state) => state.showRulers);
   const showGuides = useEditorStore((state) => state.showGuides);
   const showAnnotations = useEditorStore((state) => state.showAnnotations);
@@ -3553,17 +3599,24 @@ export function CanvasView() {
       // Committed vector geometry, drawn for the two tools that care about it.
       //
       // Pen (P) shows it read-only, as orientation while you draw: v1 of the pen never edited
-      // committed anchors. Direct Selection (A) is the tool that does edit them (IMP33), and it
-      // shows the same overlay plus its selection highlight.
+      // committed anchors. Direct Selection (A) is the tool that does edit them (IMP33): it shows
+      // the same overlay plus its selection highlight, and during a drag the overlay renders the
+      // interaction's previewContent — derived fresh from the pre-drag content every frame — so the
+      // grabbed anchor visibly follows the pointer while the committed document stays untouched.
       if ((activeTool === 'pen' || activeTool === 'directSelect') && interaction?.type !== 'pen') {
         const vectorLayer = activeVectorLayer(document);
 
-        if (vectorLayer) {
+        if (vectorLayer?.vector) {
+          const vectorEdit = interaction?.type === 'vectorEdit' && interaction.layerId === vectorLayer.id
+            ? interaction
+            : null;
+          const content = vectorEdit ? vectorEdit.previewContent : vectorLayer.vector;
+          const selected = activeTool === 'directSelect' ? vectorEdit?.ref ?? vectorSelection : null;
           context.setLineDash([]);
           context.lineWidth = 1;
           context.strokeStyle = 'rgba(90,152,255,0.65)';
-          strokeDocumentPolylines(context, toScreen, vectorLayerPolylinesInDocumentSpace(vectorLayer));
-          drawPenAnchors(context, toScreen, vectorLayerAnchorsInDocumentSpace(vectorLayer), null);
+          strokeDocumentPolylines(context, toScreen, vectorPolylinesInDocumentSpace(vectorLayer, content));
+          drawVectorEditAnchors(context, toScreen, vectorAnchorsInDocumentSpace(vectorLayer, content), selected);
         }
       }
 
@@ -3711,7 +3764,7 @@ export function CanvasView() {
 
     frame = window.requestAnimationFrame(draw);
     return () => window.cancelAnimationFrame(frame);
-  }, [activeTool, canvasSize.dpr, canvasSize.height, canvasSize.width, document, guideDraft, interaction, lastPickedColor, overlayPreviewSelection, quickMaskActive, quickMaskStrokeRef, selectedGuideId, showGuides, showPixelGrid, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, viewport, wandPreviewSelection]);
+  }, [activeTool, canvasSize.dpr, canvasSize.height, canvasSize.width, document, guideDraft, interaction, lastPickedColor, overlayPreviewSelection, quickMaskActive, quickMaskStrokeRef, selectedGuideId, showGuides, showPixelGrid, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, vectorSelection, viewport, wandPreviewSelection]);
 
   const thumbnailDocumentId = document?.id ?? null;
   const thumbnailDocumentRevision = document?.revision ?? null;
