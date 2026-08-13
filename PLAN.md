@@ -7401,3 +7401,59 @@ browser-env e2e run (renamed locators from the Interactive Run sweep; the hosted
 additionally needs a hosted-configured Playwright project, per ADR 0029). **HELD for explicit
 owner review:** IMP36 operator-picked repair values — its ADR must supersede "a value the operator
 never typed can never execute"; requirements seeded in `.codex/imp36-repair-picked-value.md`.
+
+---
+
+## IMP43–47 — the Sighted Agent (2026-08-13) ✅
+
+`.codex/north-star-agent-perception.md` implemented end to end: five research lanes (VLM
+mechanics, SOTA harnesses, editing-agent prior art, a file:line perception map, a model's-seat
+audit) distilled into ten binding principles, then a foundation lane + three parallel worktree
+lanes + integration + docs/e2e. New ADRs 0031–0034. Thesis delivered: the harness's own
+measurements now reach the model — per-action feedback is the loop JarvisArt couldn't close.
+
+- **IMP43 foundation (`13dae93`)**: optional turn-request fields `outcomeFeedback` /
+  `policyFeedback` / `baselineReadResults` / `previewManifest` admitted in every exact reader with
+  wire-parity tests; new inspection metrics (16-bin luminance histogram, zone-stats, gray-world
+  white balance, saturation, selection coverage); CIEDE2000 validated against 22 Sharma vectors;
+  documentGraph `effectParams`; 12-hint closed policy-feedback vocabulary.
+- **IMP44 provider surface (`f005cb1`)**: keyword-gated declarations DEAD — one fixed
+  goal-independent 17-tool set every turn (cap 14→20, ADR 0032), declared==taught pinned both
+  directions; system instruction teaches bp units, journal semantics, the expectation grammar
+  VERBATIM, the fallback ranking, and the policy-hint legend; corrective retry rounds for every
+  call-shape rejection family (a wrong property name gets a fix-it round, not a dead run);
+  narration failures strip-and-accept; schema hygiene (unified handles, export defaults, XOR
+  resize); latent `manage_layer_mask` collapse-allowlist bug fixed.
+- **IMP45 loop wiring (`4a14496`)**: signed shortfalls, per-assertion deltas, and policy hints
+  ride the next turn (A/B-proven); pre-mutation reads preserved as baselines instead of wiped;
+  verify turns carry labeled before/after/diff-heatmap parts + optional 1:1 crop under ONE visual
+  observation with consent copy that enumerates exactly what rides; previews 768→1024 at high
+  detail; 3-strike policy grace (operator Block stays 2 — tighten-only).
+- **IMP46 shipped-preset plan steps (`c2b6cfc`, ADR 0034)**: 23 presets byte-pinned to the
+  lexicon's shipped values make qualitative goals ("warm this up") plannable; the plan card shows
+  the concrete values, execution flows only through the ADR 0021 channel, and drift act-pinning
+  tears down a plan whose act deviates from the displayed values. The never-typed-never-executes
+  invariant is routed through, not superseded.
+- **Integration + finish (`47f3ecc`, `720b2f6`)**: presetId end-to-end; previewParts→labeled
+  provider image parts (dimension-mismatch skips, never mislabels); vendored hosted core
+  regenerated (76/76) — required, since previewParts postdated B1's regen; a REAL pre-existing
+  precached overage (B1+B2 union 1080.63) fixed by evicting three inspection/checkpoint modules
+  to the on-demand chunk via the memoized-dynamic-import pattern.
+- **IMP47 docs + e2e (`0570f04`)**: manual/CAPABILITY_MATRIX/AUTOMATION truth pass; baseline e2e
+  was **6/75 (agent) and 88/17 (desktop)** — repaired to **81/0 and 105/0** with signal-based
+  fixes (held-turn fixtures, quiet-ground digest gates, derived budget copy), clearing the
+  release-blocking debt from IMP34/41.
+
+**Verified on the merged tree:** tsc clean · full vitest **8,807 pass** (685 files) · gates green
+(entry 305.25/340, boot 511.28/520, precached **1078.66/1080**, agent on-demand 250.85/300) ·
+hosted verify 76/76 · ui:contract, docs:check clean · both browser suites green.
+
+**Product defects found by the e2e lane (recorded expected-fail, product untouched — cycle-2
+queue):** (1) **un-undoable quad transforms, data-loss class** — `commitQuadTransform` commits
+against the drag-start document so the predecessor fence silently drops the command
+(`useCanvasInteraction.ts:3324`, `editorStore.ts:2532`); (2) composite lexicon matching runs
+before the partitioner, so "…but do not touch the sky" gets no remainder; (3)
+`focus-automation-panel` targets `#agent-run-goal`, which no longer mounts in the dock; (4)
+closing the Agent workspace unmounts a live paused run without confirmation; (5) Plan Mode copy
+promises re-timed reads the deferral guard doesn't deliver. Also: the static Gemini Transfer
+Details disclosure understates the ADR 0031/0033 wire.
