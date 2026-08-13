@@ -566,6 +566,13 @@ function readEntry(value: unknown): DecodedRunV1 | null {
         'journal',
         'inspections',
       ],
+      // ADR 0024 amendment: the partition remainder is operator text Insights
+      // deliberately never reads (the `goalText` rule), but the exact-shape
+      // read MUST admit it or every partitioned run lands in the
+      // excluded-entries bucket and renders as "could not be read" — the same
+      // landmine family as the ADR 0026 counts below and this entry's own
+      // `rewind`/`outcome` fields. Pinned by unservedClausesReceiptParity.
+      optional: ['unservedClauses'],
     });
     if (!receipt || receipt.version !== AGENT_RUN_RECEIPT_VERSION) return null;
 

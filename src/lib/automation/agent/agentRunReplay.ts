@@ -653,6 +653,13 @@ export function buildAgentRunReplayFilmV1(
         'journal',
         'inspections',
       ],
+      // ADR 0024 amendment: the partition remainder is display-only operator
+      // text this reader deliberately does not replay, but the exact-shape
+      // read MUST admit it — an unadmitted optional receipt field makes every
+      // partitioned run `receipt-not-plain-data` here, the same landmine the
+      // ADR 0026 counts (below) and the store's `rewind`/`outcome` fields
+      // already shipped once each. Pinned by unservedClausesReceiptParity.
+      optional: ['unservedClauses'],
     });
     if (!record) return unreadable('receipt-not-plain-data');
     if (record.version !== AGENT_RUN_RECEIPT_VERSION)

@@ -681,6 +681,12 @@ function decodeRun(entry: AgentRunHistoryEntryV1): DecodeOutcome {
         'journal',
         'inspections',
       ],
+      // ADR 0024 amendment: the partition remainder is operator text this
+      // comparison deliberately never reads (the `goalText` rule), but the
+      // exact-shape read MUST admit it or every partitioned run reports
+      // `not-comparable` — the same landmine as the ADR 0026 counts below.
+      // Pinned by unservedClausesReceiptParity.test.ts.
+      optional: ['unservedClauses'],
     });
     if (!receipt) return failure('undecodable-entry');
     if (receipt.version !== AGENT_RUN_RECEIPT_VERSION) return failure('receipt-version-mismatch');

@@ -261,6 +261,15 @@ function looksLikeOpaqueReceipt(value: unknown): value is AgentRunReceiptV1 {
   // Both are mapped over and indexed by every reader; a non-array or a
   // primitive element throws at the first property read.
   if (!Array.isArray(receipt.journal) || !Array.isArray(receipt.inspections)) return false;
+  // ADR 0024 amendment: the OPTIONAL partition remainder gets the same
+  // plainness rule when present — the history detail maps over it. Absent on
+  // every unpartitioned and pre-amendment receipt, which decode unchanged.
+  if (
+    receipt.unservedClauses !== undefined &&
+    (!Array.isArray(receipt.unservedClauses) ||
+      !receipt.unservedClauses.every((entry) => plainObject(entry) !== null))
+  )
+    return false;
   return (
     receipt.journal.every((entry) => plainObject(entry) !== null) &&
     receipt.inspections.every((entry) => plainObject(entry) !== null)
