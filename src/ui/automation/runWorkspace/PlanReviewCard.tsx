@@ -96,6 +96,15 @@ export function PlanReviewCard({
             </span>
             <span className="mt-1 block text-[11px] leading-4 text-muted">
               {step.targetLabel} · {step.effectLabel}
+              {/*
+                The operator approving the plan must see which steps edit the
+                image, not just the tests: `data-agent-plan-step-mutates` is
+                invisible in the rendered card. Words, not colour alone —
+                this surface's convention — so the marker is styled text.
+              */}
+              {step.mutates ? (
+                <span className="font-medium text-secondary"> · edits the image</span>
+              ) : null}
             </span>
           </li>
         ))}

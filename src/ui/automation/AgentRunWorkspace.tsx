@@ -243,7 +243,10 @@ import {
   localMutationDetail,
   statusMessage,
 } from "./runWorkspace/copy";
-import { humanizeAgentCode } from "./agentProposalHumanization";
+import {
+  agentShortfallSummary,
+  humanizeAgentOutcomeMetric,
+} from "./agentProposalHumanization";
 import { AgentRepairOfferCard } from "./runWorkspace/AgentRepairOfferCard";
 import { AgentRunSettingsDisclosure } from "./runWorkspace/AgentRunSettingsDisclosure";
 import { AgentAuthorityProfileNotice } from "./runWorkspace/AgentAuthorityProfileNotice";
@@ -2983,7 +2986,18 @@ export function AgentRunWorkspace({
             planProposedRef.current.documentId === planDocumentId;
           const admission = admitAgentRunPlanV1({
             steps: response.proposal.steps,
-            armed: planModeArmedRef.current,
+            // ADR 0013 amendment (2026-08-12): the local planner now OFFERS a plan for a matched
+            // composite regardless of the Plan Mode checkbox — the offer is inert by protocol
+            // (consumes no budget, executes nothing) and the plan card remains the sole approval.
+            // Arming therefore stays what it always was for the PROVIDER path — the operator's
+            // explicit pre-authorization for an outbound plan request — and becomes a pure UI
+            // preference for the keyless path, where nothing is outbound. Without this, the
+            // planner's offer was admission-refused `plan-not-armed`, journalled as a rejected
+            // proposal the operator never saw, and the follow-up turn misread that as a decline.
+            armed:
+              runSourceRef.current === "local-planner"
+                ? true
+                : planModeArmedRef.current,
             alreadyProposed: previouslyProposed,
             policy: operationPolicyRef.current,
             budget: {
@@ -4613,8 +4627,12 @@ export function AgentRunWorkspace({
     spatialGoal || statusCode === "local-region-review-required";
   const pausePending =
     Boolean(controllerRef.current) && pauseRequestedRef.current;
+  // IMP30 regionization put the proposal card BELOW this button, in the
+  // Decision region — so while a review is pending the primary button is a
+  // wayfinder to the decision, never a second Approve (approval stays with
+  // the details it approves).
   const primaryActionLabel = pendingProposalReview
-    ? "Approve Proposal Above"
+    ? "Go to Proposal Review ↓"
     : rendererRecoveryRequired && !renderedPreview
       ? "Prepare Recovery Preview"
       : rendererRecoveryRequired
@@ -6261,7 +6279,17 @@ export function AgentRunWorkspace({
               onKeyDown={onWorkspaceTabKeyDown}
               selected={workspaceMode === "gemini"}
             >
-              Gemini Run
+              {/* The visible label names the MODE, not the vendor: every build
+                  says "Interactive Run". ADR 0024's keyless build runs this
+                  mode with the on-device local planner, and a configured
+                  companion build runs it with Gemini — the run-source
+                  disclosure and the header status pill carry that
+                  distinction, so a vendor name here would contradict the
+                  "On-device" pill for keyless users. The element id
+                  `agent-run-gemini-tab`, the `geminiTab` focus name, and the
+                  internal mode value "gemini" are wire/test identity, not
+                  user-facing copy, and deliberately stay unchanged. */}
+              Interactive Run
             </AgentRunModeTab>
             <AgentRunModeTab
               buttonRef={focus.bind("procedureTab")}
@@ -6693,9 +6721,11 @@ export function AgentRunWorkspace({
                       src={renderedPreview.dataUrl}
                     />
                     <p className="mt-1 text-[10px] leading-4 text-muted">
-                      Encoded preview: {renderedPreview.input.width} ×{" "}
-                      {renderedPreview.input.height} px. Inspect the full canvas
-                      at 100% for fine artifacts.
+                      Encoded preview:{" "}
+                      <span className="whitespace-nowrap">
+                        {renderedPreview.input.width} × {renderedPreview.input.height} px
+                      </span>
+                      . Inspect the full canvas at 100% for fine artifacts.
                     </p>
                     {previewTransferState === "awaiting-consent" ? (
                       <>
@@ -6817,9 +6847,29 @@ export function AgentRunWorkspace({
                           ? "true"
                           : undefined
                       }
-                      disabled={rendererRecoveryRequired ? !canPrepare : !canRun}
+                      disabled={
+                        rendererRecoveryRequired
+                          ? !canPrepare
+                          : pendingProposalReview
+                            ? false
+                            : !canRun
+                      }
                       onClick={() => {
                         if (rendererRecoveryRequired) prepareFromButton();
+                        else if (pendingProposalReview)
+                          // Wayfinding, not approval: hand focus to the
+                          // proposal card in the Decision region below, the
+                          // same registered handoff its mount effect uses.
+                          // `preventScroll` + the registry's implied
+                          // `block: "nearest"` scroll is the gentlest move
+                          // that still brings the card into view. "steal" is
+                          // safe here: this is the operator's own click, so
+                          // there is no composition to protect.
+                          focus.now({
+                            preventScroll: true,
+                            target: "proposalDetailsHeading",
+                            whileTyping: "steal",
+                          });
                         else void run();
                       }}
                       type="button"
@@ -6836,8 +6886,8 @@ export function AgentRunWorkspace({
                       >
                         {pendingProposalReview
                           ? activeRunSource === "local-planner"
-                            ? "Review the exact proposal above. Approve or revise it there before this local planner turn can continue."
-                            : "Review the exact proposal above. Approve or revise it there before this Gemini turn can continue."
+                            ? "The exact proposal is waiting in the Decision region below. Approve or revise it there before this local planner turn can continue."
+                            : "The exact proposal is waiting in the Decision region below. Approve or revise it there before this Gemini turn can continue."
                           : activeRunSource === "local-planner"
                             ? "After the local review above, Agent Run presents each proposed mutation for explicit local approval. An approved reversible edit then pauses at Applied — Review Result."
                             : "After preview-transfer consent, Agent Run presents each proposed mutation for explicit local approval. An approved reversible edit then pauses at Applied — Review Result."}
@@ -7089,27 +7139,54 @@ export function AgentRunWorkspace({
                 this device: the closed provider request schema has no field for
                 it, and it is never folded into free-text steering. */}
             {!repairOffer && repairShortfall.length > 0 ? (
-              <ul
-                aria-label="Reverted attempt shortfall"
-                className="mt-2 space-y-1"
-                data-testid="agent-run-repair-shortfall"
-              >
-                {repairShortfall.map((entry) => (
-                  <li
-                    className="numeric rounded border border-border bg-panel px-2 py-1 text-[10px] leading-4 text-muted"
-                    data-metric={entry.metric}
-                    data-shortfall-bp={entry.shortfallBp}
-                    key={entry.metric}
+              <>
+                {/* J1 presentation split (matches AgentRepairOfferCard): the
+                    visible line speaks percent; the raw basis-point telemetry
+                    stays in the `data-*` attributes and behind the collapsed
+                    Measurement details disclosure, because bp is the audit
+                    dialect, not decision copy. */}
+                <ul
+                  aria-label="Reverted attempt shortfall"
+                  className="mt-2 space-y-1"
+                  data-testid="agent-run-repair-shortfall"
+                >
+                  {repairShortfall.map((entry) => (
+                    <li
+                      className="rounded border border-border bg-panel px-2 py-1 text-[10px] leading-4 text-muted"
+                      data-metric={entry.metric}
+                      data-observed-bp={entry.observedBp ?? undefined}
+                      data-shortfall-bp={entry.shortfallBp}
+                      key={entry.metric}
+                    >
+                      {humanizeAgentOutcomeMetric(entry.metric)} ·{" "}
+                      {agentShortfallSummary(entry.shortfallBp)}
+                    </li>
+                  ))}
+                </ul>
+                <details className="mt-1 rounded border border-border bg-panel px-2 py-1">
+                  <summary className="focus-ring cursor-pointer text-[10px] leading-4 text-secondary">
+                    Measurement details
+                  </summary>
+                  <ul
+                    aria-label="Raw basis-point measurements"
+                    className="mt-1 space-y-1"
                   >
-                    {humanizeAgentCode(entry.metric)} · {entry.comparator} ·{" "}
-                    {entry.observedBp ?? 0} bp against {entry.targetBp[0]}–
-                    {entry.targetBp[1]} bp ·{" "}
-                    {entry.shortfallBp >= 0
-                      ? `${entry.shortfallBp} bp short`
-                      : `${-entry.shortfallBp} bp over`}
-                  </li>
-                ))}
-              </ul>
+                    {repairShortfall.map((entry) => (
+                      <li
+                        className="numeric text-[10px] leading-4 text-muted"
+                        key={entry.metric}
+                      >
+                        {entry.metric} · {entry.comparator} ·{" "}
+                        {entry.observedBp ?? 0} bp against {entry.targetBp[0]}–
+                        {entry.targetBp[1]} bp ·{" "}
+                        {entry.shortfallBp >= 0
+                          ? `${entry.shortfallBp} bp short`
+                          : `${-entry.shortfallBp} bp over`}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              </>
             ) : null}
             {showLocalRegionReview ? (
               <section

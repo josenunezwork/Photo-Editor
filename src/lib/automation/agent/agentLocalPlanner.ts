@@ -115,6 +115,8 @@ export const AGENT_LOCAL_PLANNER_REFUSAL_CODES = freeze([
   'goal-ambiguous',
   'goal-unmatched',
   'goal-unsafe-for-local-planner',
+  'plan-declined',
+  'plan-approval-missing',
   'observation-unavailable',
   'capability-unavailable',
   'budget-exhausted',
@@ -139,6 +141,13 @@ export const AGENT_LOCAL_PLANNER_REFUSAL_COPY: Readonly<Record<AgentLocalPlanner
     'The local planner serves a small closed set of explicit non-destructive commands, and this goal matches none of them. Try a local planner starter, or use the manual editor.',
   'goal-unsafe-for-local-planner':
     'This goal is outside the local planner’s bounded edits. Try a local planner starter such as exposure, brightness and contrast, vibrance, temperature, sharpening, opacity, visibility, or blend mode; otherwise use the manual editor.',
+  // The two plan-decision refusals name what actually happened: the goal
+  // MATCHED a multi-step recipe, and only the plan decision blocks it. They
+  // must never claim the goal was unsafe or unmatched.
+  'plan-declined':
+    'You declined this plan. Approve a plan to run a multi-step recipe, or state a single-step goal.',
+  'plan-approval-missing':
+    'This goal matches a multi-step recipe, which runs only under a plan you have approved, and no plan decision is recorded for this run. Start a new run to review the plan, or state a single-step goal.',
   'observation-unavailable':
     'The local planner could not read a valid current observation for this document, so nothing was proposed. Prepare a fresh exact preview and try again.',
   'capability-unavailable':
@@ -187,7 +196,12 @@ export interface AgentLocalPlannerInputV1 {
   readonly journal: readonly AgentJournalEntryV1[];
   /** Latest-first bounded local inspection receipts, as on the request. */
   readonly readResults: readonly AgentReadResultV1[];
-  /** Local-only Plan Mode gesture; it is never part of an outbound request. */
+  /**
+   * Local-only Plan Mode gesture; it is never part of an outbound request.
+   * Since the 2026-08-12 amendment to ADR 0013 it does not gate the composite
+   * plan-proposal offer — the offer is inert by protocol — and it remains the
+   * gate only for the single-intent descriptive plan below.
+   */
   readonly planArmed?: boolean;
 }
 
@@ -425,7 +439,13 @@ async function planCompositeLocalTurn(
 ): Promise<AgentLocalPlannerTurnV1> {
   const journal = Array.isArray(input.journal) ? input.journal : [];
   const decision = localPlanDecision(journal);
-  if (input.planArmed === true && input.turn === 1 && journal.length === 0) {
+  // ADR 0013 (as amended 2026-08-12): the OFFER is not gated on `planArmed`.
+  // The protocol declares a plan-proposal inert — it consumes no budget,
+  // executes nothing, and becomes review-timing relief only after an explicit
+  // human approval on the plan card — so gating the offer bought no safety and
+  // cost the composite lexicon its discoverability. Arming remains a UI
+  // preference (pre-expanding plan surfaces), never a gate on this branch.
+  if (input.turn === 1 && journal.length === 0) {
     return emitTurn(input, observation, 'observe', {
       kind: 'plan-proposal',
       steps: recipe.steps.map((step) => ({ tool: step.tool, targetKind: step.targetKind, operation: step.operation })),
@@ -433,7 +453,8 @@ async function planCompositeLocalTurn(
   }
   // A declined plan has no standing authority.  Refuse rather than falling
   // back to a sequence of ordinary calls that would resemble a bypass.
-  if (decision !== 'approved') return refusal('goal-unsafe-for-local-planner');
+  if (decision === 'declined') return refusal('plan-declined');
+  if (decision !== 'approved') return refusal('plan-approval-missing');
   const progress = recipeProgress(journal, recipe);
   const used = journalBudgetUse(journal);
   if (progress.committedSteps >= recipe.steps.length) {

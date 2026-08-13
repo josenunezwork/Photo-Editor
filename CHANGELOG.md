@@ -14,6 +14,26 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+- **The agent's mode tab now says what it is** — the interactive tab is labelled **Interactive Run** in every build.
+  It was previously labelled after a provider that is absent from the shipped keyless build, contradicting the
+  "On-device" pill beside it. The tab names the mode; the run source keeps its own disclosure.
+- **Multi-step "look" recipes now offer their plan without a checkbox** — stating a recipe goal like "Give this a
+  warm vintage look." brings up the plan review card directly. Plan Mode becomes a preference that pre-expands the
+  plan surface; approving on the card remains the only gesture that accepts a plan, and declining still never runs
+  the recipe as loose steps (ADR 0013, amended).
+- **Decision copy speaks percent, not basis points** — expectation lines and the repair card now read like
+  "median brightness expected +1% to +5%" and "2.4% short of the expected change", with every raw measurement kept
+  under a collapsed "Measurement details" disclosure and in the receipts, which stay basis-point exact.
+- **The mid-run primary button now takes you to the decision** — while a proposal waits for review it reads
+  "Go to Proposal Review ↓" and hands focus to the proposal card, instead of pointing (disabled) at a card that
+  moved below it.
+- **Run Insights now reads every stored run** — runs carrying a checkpoint ledger or an outcome verdict were
+  invisibly excluded from Insights; they are analyzed again, and a new **expectation counts** row reports how often
+  declared expectations were met across stored runs (as counts, deliberately — never a percentage).
+- **Plan steps that change the document say so** — mutating steps in the plan card carry a visible
+  "· edits the image" marker; evidence images stack instead of shrinking when the workspace is narrow; and
+  granting milestone deferral now states that a deferred edit missing its expectation is undone automatically.
+
 - **Agent Run repairs its own failed edits** — when an Agent Run edit states an expected measurement and misses it,
   the result card now offers **Undo & Try Again** beside **Keep Reviewing**, showing exactly how far short of the
   target the measurement fell. Undoing an attempt returns the edit allowance it used, so another attempt costs a turn

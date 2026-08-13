@@ -4,19 +4,32 @@ import type {
   AgentOutcomeEvaluationV1,
   AgentOutcomeExpectationV1,
 } from "@/lib/automation/agent/agentOutcomeAssertion";
-import { humanizeAgentCode as humanize } from "../agentProposalHumanization";
+import {
+  agentBpAsPercent,
+  humanizeAgentOutcomeMetric,
+} from "../agentProposalHumanization";
 
-/** Compact closed-copy rendering of one parsed outcome assertion. */
+/**
+ * Compact closed-copy rendering of one parsed outcome assertion.
+ *
+ * Photographers reason in percent, so the expectation reads as percent with
+ * at most one decimal (100 bp = 1%). Presentation only: the assertion itself,
+ * the receipts, the journal, and every `data-*` attribute keep basis points —
+ * the measurement IS bp-resolution and the audit trail must stay exact.
+ */
 export function expectationAssertionLine(
   assertion: AgentOutcomeExpectationV1["assertions"][number],
 ): string {
-  const metric = humanize(assertion.metric);
-  const lo = assertion.rangeBp[0];
-  const hi = assertion.rangeBp[1];
-  if (assertion.comparator === "increase") return `${metric} increases ${lo}–${hi} bp`;
-  if (assertion.comparator === "decrease") return `${metric} decreases ${lo}–${hi} bp`;
-  if (assertion.comparator === "within") return `${metric} within ${lo}–${hi} bp`;
-  return `${metric} unchanged within ${hi} bp`;
+  const metric = humanizeAgentOutcomeMetric(assertion.metric);
+  const lo = agentBpAsPercent(assertion.rangeBp[0]);
+  const hi = agentBpAsPercent(assertion.rangeBp[1]);
+  if (assertion.comparator === "increase")
+    return `${metric} expected +${lo} to +${hi}`;
+  if (assertion.comparator === "decrease")
+    return `${metric} expected −${lo} to −${hi}`;
+  if (assertion.comparator === "within")
+    return `${metric} expected between ${lo} and ${hi}`;
+  return `${metric} expected to stay within ${hi}`;
 }
 
 export function expectationSummaryLine(

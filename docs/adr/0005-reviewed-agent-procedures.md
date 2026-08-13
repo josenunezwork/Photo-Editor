@@ -18,7 +18,11 @@ inside `AgentRunWorkspace`. A human pastes or chooses JSON, which is normalized
 and audited locally before it can run. The workspace has no companion POST,
 Gemini/provider request, browser bridge command, **Jobs** record, Library/storage
 record, export, or reload-resume path. Gemini Run and Reviewed Procedure share a
-synchronous execution owner: either can hold it, never both.
+synchronous execution owner: either can hold it, never both. *(Naming note,
+2026-08-12: the interactive tab is now labelled "Interactive Run" in every build —
+the tab names the mode, not the vendor — while the internal mode value, element
+ids, and this invariant are unchanged. This record keeps the name it was written
+with.)*
 
 The parser accepts a closed registry of local tool shapes and bounded plain data.
 It rejects provider, file, path, URL, export, spatial, script, shell, browser,

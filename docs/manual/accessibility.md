@@ -408,10 +408,12 @@ hand focus to their own heading — but the handoff correctly declines to move f
 typing, which is exactly when they tend to appear. If you are typing when one lands, nothing tells you
 it is there.
 
-**Budget narration is split.** The narration module defines copy for *Run budget is getting low.* and
-*Run budget is nearly gone.*, but the workspace does not currently pass budget pressure to that
-channel, so those two lines are dead. The budget meters' own throttled region is what you actually
-hear.
+**Budget narration is unified (previously a gap).** An earlier version of this entry reported that
+the workspace did not pass budget pressure to the narration channel, leaving its two budget lines
+dead. That was true when written and is not now: the workspace passes the live burndown pressure to
+narration, which announces *Run budget is getting low.* and *Run budget is nearly gone.* from the
+same projection the meters render — so the two surfaces cannot disagree, and the meters' own region
+deliberately stays silent to avoid a double announcement.
 
 **The replay filmstrip fails the minimum target size.** Each frame button is 24×12 px with 2 px
 between neighbours. That is below WCAG 2.2 SC 2.5.8's 24×24 minimum, and far below the 44 px the

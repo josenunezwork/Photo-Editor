@@ -165,6 +165,16 @@ describe("AgentTrustDial session operation allowlist", () => {
     expect(screen.queryByRole("button", { name: /Revoke Non-Destructive Effects grant/i })).toBeNull();
     await waitFor(() => expect(document.activeElement?.textContent).toMatch(/Confirm Allow/));
 
+    // The grant copy must disclose the one thing deferral actually changes about the verdict
+    // badge: it stops being advisory. Under review-every-change it "never keeps or reverts an
+    // edit by itself"; while review is deferred, a missed expectation is undone AUTOMATICALLY.
+    // A person granting the deferral is entitled to that fact at the moment of granting — and
+    // this sentence is precisely the kind a later copy-tightening pass would trim, so it is
+    // pinned here rather than trusted to survive on merit.
+    expect(
+      screen.getByText(/While review is deferred, an edit that misses its stated expectation is undone automatically/i),
+    ).toBeTruthy();
+
     await user.click(screen.getByRole("button", { name: /Confirm allow Non-Destructive Effects/i }));
     await waitFor(() => expect(milestonesRadio().disabled).toBe(false));
     expect(screen.getByRole("button", { name: /Revoke Non-Destructive Effects grant/i })).toBeTruthy();

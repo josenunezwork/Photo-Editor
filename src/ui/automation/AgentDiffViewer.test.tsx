@@ -7,6 +7,7 @@ import {
   AGENT_DIFF_AFTER_ALT,
   AGENT_DIFF_BEFORE_ALT,
   AGENT_DIFF_HEATMAP_ALT,
+  AGENT_DIFF_TWO_UP_MIN_CONTAINER_PX,
   AgentDiffViewer,
   agentDiffCaptionLine,
   agentDiffParameterLabel,
@@ -127,6 +128,35 @@ describe("AgentDiffViewer modes", () => {
       expect(button.disabled).toBe(false);
       expect(button.tabIndex).toBe(0);
     }
+  });
+});
+
+describe("AgentDiffViewer container-driven layout", () => {
+  // The viewer lives in the resizable Agent Run column (380–640px), where the
+  // `sm:` viewport breakpoint is always true — a viewport-driven grid rendered
+  // the Keep/Undo evidence two-up even at ~166px per frame. The section is its
+  // own inline-size container and the grid branches on THAT width.
+  it("marks its root as the query container and drives the two-up grid from it", () => {
+    renderViewer();
+    const section = screen.getByRole("region", { name: "Checkpoint Visual Diff" });
+    expect(section.className.split(" ")).toContain("cq-inline");
+    const before = screen.getByAltText(AGENT_DIFF_BEFORE_ALT);
+    const grid = before.closest("figure")?.parentElement as HTMLElement;
+    const classes = grid.className.split(" ");
+    expect(classes).toContain("cq-grid-pair");
+    // The regression: any viewport-breakpoint column class on this grid.
+    expect(grid.className).not.toMatch(/(?:sm|md|lg|xl):grid-cols/);
+  });
+
+  it("stacks below the column minimum: the threshold sits above 380px", () => {
+    // 380 is the Agent Run column's resize floor. If the two-up threshold ever
+    // drops to or below it, the fixed two-up-at-166px defect comes back.
+    expect(AGENT_DIFF_TWO_UP_MIN_CONTAINER_PX).toBeGreaterThan(380);
+    // The e2e comparator contract pins the initial mode at every width.
+    renderViewer();
+    expect(
+      screen.getByRole("button", { name: "Side-by-side" }).getAttribute("aria-pressed"),
+    ).toBe("true");
   });
 });
 

@@ -581,7 +581,10 @@ describe("AgentRunHistoryPanel stored outcome verdict", () => {
       within(card).getByRole("list", { name: "Stored outcome assertions" }),
     ).getByRole("listitem");
     expect(row.getAttribute("data-outcome-assertion")).toBe("missed");
-    expect(row.textContent).toContain("luminance p50 increases 100–500 bp");
+    // J1 deliberate presentation change: the expectation line speaks percent
+    // in the photographer's vocabulary. The observed bp trail beneath it is
+    // the audit record and deliberately stays basis points.
+    expect(row.textContent).toContain("median brightness expected +1% to +5%");
     expect(row.textContent).toContain("3200 bp → 3250 bp · +50 bp");
     expect(card.textContent).toContain(
       "This check is advisory. It never kept or reverted an edit by itself.",

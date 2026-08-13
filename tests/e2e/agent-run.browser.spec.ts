@@ -534,7 +534,7 @@ test("runs an imported reviewed procedure locally with an exact review between n
   await expect(procedure).toHaveAttribute("data-agent-procedure-step", "2");
   await expect(procedure).toContainText("Step hide: revision 1 → 2");
   await expect(
-    workspace.getByRole("tab", { name: "Gemini Run" }),
+    workspace.getByRole("tab", { name: "Interactive Run" }),
   ).toBeDisabled();
   await expect
     .poll(async () =>
@@ -592,7 +592,7 @@ test("runs an imported reviewed procedure locally with an exact review between n
     "Procedure complete. All local steps finished.",
   );
   await expect(
-    workspace.getByRole("tab", { name: "Gemini Run" }),
+    workspace.getByRole("tab", { name: "Interactive Run" }),
   ).toBeEnabled();
 
   await page.evaluate(async () => {
@@ -672,7 +672,7 @@ test("recaptures consent on authority-profile changes and returns focus from Pro
     "You changed the profile, so the earlier preview and consent no longer apply. Prepare a new exact preview to continue with the profile you picked.",
   );
   await expect(recaptureStatus).toBeVisible();
-  await workspace.getByRole("tab", { name: "Gemini Run" }).click();
+  await workspace.getByRole("tab", { name: "Interactive Run" }).click();
   await expect(goal).toHaveValue(goalText);
   await expect(recaptureStatus).toHaveCount(1);
   await expect(recaptureStatus).toHaveText(

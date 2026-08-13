@@ -122,13 +122,16 @@ Above the regions sit three things that belong to the whole surface:
 
 ### The two mode tabs
 
-Below that is a tab pair, **Gemini Run** and **Reviewed Procedure**. Everything in this chapter
-describes the first tab. **Reviewed Procedure** is a separate workflow for human-imported
+Below that is a tab pair, **Interactive Run** and **Reviewed Procedure**. Everything in this
+chapter describes the first tab. The tab names the mode, not a vendor: in the shipped keyless build
+an Interactive Run is planned entirely on-device by the local planner, and where a Gemini companion
+is configured the same mode runs against it — the run-source disclosure and the header status pill
+tell you which is active. **Reviewed Procedure** is a separate workflow for human-imported
 `agent-procedure-v1` / `v2` JSON, and the two are mutually exclusive — whichever holds the shared
 execution lease disables the other, with the explanation "The other automation mode is unavailable
 while the current action holds the shared execution lease."
 
-Picking a tab also picks an authority profile, and does it for you: **Gemini Run** selects
+Picking a tab also picks an authority profile, and does it for you: **Interactive Run** selects
 **Interactive S**, **Reviewed Procedure** selects **Procedure M**, and the Reviewed Procedure
 workspace appears only under Procedure M. That switch is a profile change like any other, so it
 revokes any exact preview and consent you had ("You changed the profile, so the earlier preview and
@@ -190,6 +193,14 @@ A checkbox labelled **Plan Mode**:
 Arming Plan Mode grants nothing and starts nothing. It sits with the goal because it describes *how
 this run will be reviewed*, not what it will do. The toggle locks while a run is live.
 
+You do not need to arm it for a plan to be offered. When the on-device planner matches one of its
+multi-step "look" recipes, it offers the plan card automatically — the checkbox is a preference
+that pre-expands the plan surface, not a prerequisite. Approving on the card remains the only
+gesture that accepts a plan (ADR 0013, amended 2026-08-12). Declining a plan ends the multi-step
+path for that goal: the recipe is never run as individual steps without an approved plan, and the
+refusal says so plainly — "You declined this plan. Approve a plan to run a multi-step recipe, or
+state a single-step goal." 
+
 When a plan arrives, a **Review This Plan** card appears in Ask, listing the ordered steps with
 their tool, operation, target, and effect, and telling you how many of them change the document.
 Your two answers are **Approve Plan** and **Decline Plan** — nothing else in the app can approve a
@@ -244,6 +255,8 @@ Beyond the nine single-step starters, the on-device planner also recognises a sm
 multi-step "look" recipes — for example "Give this a warm vintage look.", "Give this a punchy
 contrast look.", "Convert this portrait to black-and-white with a tone adjustment.", "Give this
 portrait a warm, soften treatment.", and "Select the background, mask it, and add a vignette."
+Stating one of these plainly is enough: the plan card is offered whether or not Plan Mode is
+armed, and nothing runs until you approve it.
 
 ### Continuing from a previous run
 
@@ -476,7 +489,10 @@ appear here; it lives in the step journal in the Ledger, where it can be accurat
 
 - The primary button changes label with the run's state: **Ask Local Planner For A Proposal** /
   **Ask Gemini For A Proposal**, **Planning Locally…** / **Waiting for Gemini…**, **Applying Local
-  Action…**, **Review & Continue**, **Approve Proposal Above**, **Prepare Recovery Preview**.
+  Action…**, **Review & Continue**, **Go to Proposal Review ↓**, **Prepare Recovery Preview**.
+  While a proposal is waiting for your decision, **Go to Proposal Review ↓** stays enabled and
+  jumps you to the proposal card in Decide below — approving and revising happen there, next to
+  the exact values being approved.
 - **Pause** appears while a run is in flight. "Pausing. The action already running will finish
   first."
 - **Stop** appears in the same row while running: "Stopping. Nothing new will start and any late
@@ -502,8 +518,9 @@ with:
 > These exact bounded local values will be checked again before this reversible edit can run.
 
 If the proposal states an expected measurement, it is shown as a line beginning **Expects:** — for
-example "luminance p50 increases 200–800 bp". This is the claim the verdict badge will later be
-judged against.
+example "median brightness expected +2% to +8%". This is the claim the verdict badge will later be
+judged against. Expectations render in percent with at most one decimal; the underlying
+measurement, receipts, and journal keep the exact basis-point values.
 
 ### Previewing the proposal, and comparing strengths
 
@@ -578,12 +595,14 @@ future local planning; never your goal, provider text, document IDs, pixels, pre
 If an edit misses its stated expectation, Decide offers to undo it and try a different approach.
 The card is headed **Undo This Attempt & Try Again?**:
 
-> This edit did not match its stated expectation. Undoing it returns the edit allowance it used, so
-> another attempt costs a turn rather than one of this run's limited edits. Nothing is undone until
-> you choose, and a new attempt still prepares a fresh preview for your consent.
+> This edit didn't do what it said it would. You can undo it and let the planner try a different
+> approach — an undone attempt doesn't count against this run's edit limit. Nothing is undone until
+> you choose, and a new attempt still waits for your review.
 
-It shows **Attempt *n* of 3 for this expectation** and the measured per-metric shortfall in basis
-points ("*metric* · *comparator* · *observed* bp against *lo*–*hi* bp · *n* bp short").
+It shows **Attempt *n* of 3 for this expectation** and the measured per-metric shortfall in plain
+percent ("median brightness — 2.4% short of the expected change"). The exact basis-point telemetry
+(comparator, observed value, target band, signed shortfall) sits behind the collapsed
+**Measurement details** disclosure and in the receipts — the audit trail stays basis-point exact.
 
 Your two answers are **Undo & Try Again** (styled destructively — it discards an applied edit in one
 click) and **Keep Reviewing**.
