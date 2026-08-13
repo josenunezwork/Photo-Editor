@@ -19,7 +19,7 @@ export function humanizeAgentCode(value: string): string {
 /**
  * The closed outcome-metric vocabulary → photographer-facing display names.
  *
- * The measurement pipeline speaks the 16 closed metric ids of
+ * The measurement pipeline speaks the closed metric ids of
  * `AGENT_OUTCOME_METRICS` (basis-point scalars). Decision copy renders them in
  * a photographer's vocabulary instead; the `satisfies` clause compile-locks
  * this map to the full closed vocabulary, so extending the vocabulary without
@@ -42,6 +42,14 @@ const AGENT_OUTCOME_METRIC_DISPLAY = {
   "diff-changed-pixel-coverage": "changed area",
   "diff-mean-absolute-rgba-delta": "average pixel change",
   "diff-max-absolute-rgba-delta": "largest pixel change",
+  // Deliberate change (ADR 0031): display names for the widened outcome
+  // vocabulary — zone means, gray-world white balance, perceptual delta.
+  "zone-mean-shadows": "shadow-zone brightness",
+  "zone-mean-midtones": "midtone-zone brightness",
+  "zone-mean-highlights": "highlight-zone brightness",
+  "white-balance-red-green": "red–green balance",
+  "white-balance-blue-green": "blue–green balance",
+  "diff-mean-delta-e": "average color difference",
 } as const satisfies Record<AgentOutcomeMetricV1, string>;
 
 /** Outcome metric id → display name; unknown strings fall back to `humanizeAgentCode`. */

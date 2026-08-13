@@ -4,6 +4,7 @@ import {
   AGENT_IMAGE_INSPECTION_MAX_READBACK_PIXELS,
   agentImageInspectionMaxEdge,
   agentImageInspectionReadbackIsBounded,
+  computeAgentSelectionCoverageV1,
   cropAgentImageInspectionRectSample,
   maskAgentImageInspectionSelectionSample,
 } from './agentImageInspectionSample';
@@ -36,5 +37,48 @@ describe('agent image inspection readback bounds', () => {
     const source = { width: 4, height: 1, data: new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]) };
     expect(cropAgentImageInspectionRectSample(source, 4, 1, { x: 1, y: 0, width: 2, height: 1 })?.data).toEqual(new Uint8Array([5, 6, 7, 8, 9, 10, 11, 12]));
     expect(cropAgentImageInspectionRectSample(source, 4, 1, { x: 4, y: 0, width: 1, height: 1 })).toBeNull();
+  });
+});
+
+describe('computeAgentSelectionCoverageV1 (ADR 0031)', () => {
+  it('reports document and bounds coverage as basis points on a bounded grid', () => {
+    // Left half of a 4x1 document fully selected; bounds name that half.
+    const selection = {
+      id: 'selection', width: 4, height: 1, bounds: { x: 0, y: 0, w: 2, h: 1 }, feather: 0,
+      data: new Float32Array([1, 1, 0, 0]),
+    };
+    const coverage = computeAgentSelectionCoverageV1(selection, 4, 1, { x: 0, y: 0, width: 2, height: 1 });
+    expect(coverage).toEqual({ coverageOfBoundsBp: 10_000, coverageOfDocumentBp: 5000 });
+  });
+
+  it('weights feathered coverage fractionally', () => {
+    const selection = {
+      id: 'selection', width: 4, height: 1, bounds: { x: 0, y: 0, w: 4, h: 1 }, feather: 1,
+      data: new Float32Array([0.5, 0.5, 0.5, 0.5]),
+    };
+    const coverage = computeAgentSelectionCoverageV1(selection, 4, 1, { x: 0, y: 0, width: 4, height: 1 });
+    expect(coverage).toEqual({ coverageOfBoundsBp: 5000, coverageOfDocumentBp: 5000 });
+  });
+
+  it('fails closed on invalid dimensions or an out-of-document bounds rect', () => {
+    const selection = {
+      id: 'selection', width: 4, height: 1, bounds: { x: 0, y: 0, w: 4, h: 1 }, feather: 0,
+      data: new Float32Array([1, 1, 1, 1]),
+    };
+    expect(computeAgentSelectionCoverageV1(selection, 0, 1, { x: 0, y: 0, width: 1, height: 1 })).toBeNull();
+    expect(computeAgentSelectionCoverageV1(selection, 4, 1, { x: 3, y: 0, width: 2, height: 1 })).toBeNull();
+    expect(computeAgentSelectionCoverageV1(selection, 4, 1, { x: 0, y: 0, width: 0, height: 1 })).toBeNull();
+    expect(computeAgentSelectionCoverageV1(selection, 4, 1, { x: -1, y: 0, width: 1, height: 1 })).toBeNull();
+  });
+
+  it('stays inside the bounded sampling grid for a large document', () => {
+    const selection = {
+      id: 'selection', width: 8, height: 8, bounds: { x: 0, y: 0, w: 8, h: 8 }, feather: 0,
+      data: new Float32Array(64).fill(1),
+    };
+    const coverage = computeAgentSelectionCoverageV1(selection, 100_000, 100_000, { x: 0, y: 0, width: 100_000, height: 100_000 });
+    expect(coverage).not.toBeNull();
+    expect(coverage!.coverageOfDocumentBp).toBeGreaterThanOrEqual(0);
+    expect(coverage!.coverageOfDocumentBp).toBeLessThanOrEqual(10_000);
   });
 });

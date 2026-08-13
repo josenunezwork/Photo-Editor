@@ -43,6 +43,13 @@ function fullMetrics(value: number): Record<string, Record<string, number>> {
     noise: { localResidual: value },
     'edge-sharpness': { adjacentRgbDelta: value },
     'alpha-coverage': { meanOpacity: value, nonTransparent: value },
+    // ADR 0031 emitter groups referenced by the widened outcome vocabulary.
+    'zone-stats': {
+      shadowsMean: value, shadowsClippedLo: value, shadowsClippedHi: value,
+      midtonesMean: value, midtonesClippedLo: value, midtonesClippedHi: value,
+      highlightsMean: value, highlightsClippedLo: value, highlightsClippedHi: value,
+    },
+    'white-balance': { redGreen: value, blueGreen: value },
   };
 }
 function inspection(metrics: Record<string, Record<string, number>>, scope = 'document'): AgentImageInspectionV1 {
@@ -70,6 +77,9 @@ function diffResult(metrics: Partial<AgentCheckpointDiffResultV1['metrics']> = {
       'changed-pixel-coverage': 250,
       'mean-absolute-rgba-delta': 40,
       'max-absolute-rgba-delta': 900,
+      // ADR 0031: the CIEDE2000 pair the widened diff vocabulary reads.
+      'mean-delta-e': 120,
+      'p95-delta-e': 480,
       ...metrics,
     },
   };
@@ -202,9 +212,14 @@ describe('parseAgentOutcomeExpectationV1', () => {
       'clipping-highlights', 'clipping-shadows',
       'contrast-p01-to-p99',
       'diff-changed-pixel-coverage', 'diff-max-absolute-rgba-delta', 'diff-mean-absolute-rgba-delta',
+      // ADR 0031 deliberate widening: perceptual delta joins the diff family.
+      'diff-mean-delta-e',
       'edge-sharpness-adjacent-rgb-delta',
       'luminance-p01', 'luminance-p50', 'luminance-p99',
       'noise-local-residual',
+      // ADR 0031 deliberate widening: gray-world ratios and zone means.
+      'white-balance-blue-green', 'white-balance-red-green',
+      'zone-mean-highlights', 'zone-mean-midtones', 'zone-mean-shadows',
     ]);
     // Every inspection-sourced id must resolve inside the emitter's actual output shape.
     const emitted = fullMetrics(1234);

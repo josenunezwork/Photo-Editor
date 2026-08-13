@@ -1,9 +1,15 @@
 import { parseAgentDocumentGraphV1, type AgentDocumentGraphV1 } from './agentDocumentGraph';
-import type { AgentObservationV1 } from './agentRunProtocol';
+import {
+  MAX_AGENT_PREVIEW_EDGE_V1,
+  parseAgentPreviewManifestV1,
+  type AgentObservationV1,
+  type AgentPreviewManifestV1,
+} from './agentRunProtocol';
 import type { AutomationEditorStatus } from '../recipe/status';
 
 const MAX_PREVIEW_BYTES = 1024 * 1024;
-const MAX_PREVIEW_EDGE = 768;
+// ADR 0033: preview fidelity ceiling raised 768 → 1024 (single source in the protocol).
+const MAX_PREVIEW_EDGE = MAX_AGENT_PREVIEW_EDGE_V1;
 const SHA256 = /^[a-f0-9]{64}$/;
 const own = Object.prototype.hasOwnProperty;
 
@@ -167,6 +173,12 @@ function providerSummary(status: AutomationEditorStatus): AgentObservationV1['su
         visible: boolean(activeLayer, 'visible'),
       })
     : null;
+  // ADR 0031: harness-computed selection coverage rides only when the host
+  // status carries a valid basis-point integer; it is never guessed here.
+  const coverageCandidate = selection ? value(selection, 'coverageBps') : undefined;
+  const coverageBps = typeof coverageCandidate === 'number' && Number.isSafeInteger(coverageCandidate) && coverageCandidate >= 0 && coverageCandidate <= 10_000
+    ? coverageCandidate
+    : null;
   const selectionBounds = record(bounds)
     ? nullRecord({
         feather: number(selection, 'feather'),
@@ -174,6 +186,7 @@ function providerSummary(status: AutomationEditorStatus): AgentObservationV1['su
         width: number(bounds, 'w'),
         x: number(bounds, 'x'),
         y: number(bounds, 'y'),
+        ...(coverageBps === null ? {} : { coverageBps }),
       })
     : null;
   return nullRecord({
@@ -203,7 +216,7 @@ function pngDimensions(bytes: Uint8Array): { width: number; height: number } {
   if (bytes.length < 24 || bytes[0] !== 137 || bytes[1] !== 80 || bytes[2] !== 78 || bytes[3] !== 71 || bytes[4] !== 13 || bytes[5] !== 10 || bytes[6] !== 26 || bytes[7] !== 10 || bytes[12] !== 73 || bytes[13] !== 72 || bytes[14] !== 68 || bytes[15] !== 82) throw new Error('Observation preview is not a PNG with an IHDR header.');
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const width = view.getUint32(16); const height = view.getUint32(20);
-  if (width < 1 || height < 1 || width > MAX_PREVIEW_EDGE || height > MAX_PREVIEW_EDGE) throw new Error('Observation preview dimensions exceed 768 px.');
+  if (width < 1 || height < 1 || width > MAX_PREVIEW_EDGE || height > MAX_PREVIEW_EDGE) throw new Error(`Observation preview dimensions exceed ${MAX_PREVIEW_EDGE} px.`);
   return { width, height };
 }
 
@@ -226,11 +239,19 @@ export async function buildAgentObservationV1(
   _catalog: unknown,
   snapshot?: AgentObservationSnapshotInput,
   documentGraphInput?: AgentDocumentGraphV1 | unknown,
+  previewManifestInput?: AgentPreviewManifestV1 | unknown,
 ): Promise<AgentObservationV1> {
   const localBinding = binding(status);
   const summary = providerSummary(status);
   const documentGraph = documentGraphInput === undefined ? undefined : parseAgentDocumentGraphV1(documentGraphInput);
   if (documentGraphInput !== undefined && !documentGraph) throw new Error('Agent document graph is invalid.');
+  // ADR 0033: the manifest is harness-assembled; re-validate it here and fence
+  // its stated document mapping against the live binding.
+  const previewManifest = previewManifestInput === undefined ? undefined : parseAgentPreviewManifestV1(previewManifestInput);
+  if (previewManifestInput !== undefined && !previewManifest) throw new Error('Agent preview manifest is invalid.');
+  if (previewManifest && localBinding && (previewManifest.document.width !== localBinding.width || previewManifest.document.height !== localBinding.height)) {
+    throw new Error('Agent preview manifest is stale for the current document.');
+  }
   if (documentGraph && (!localBinding
     || documentGraph.document.width !== localBinding.width
     || documentGraph.document.height !== localBinding.height
@@ -253,10 +274,12 @@ export async function buildAgentObservationV1(
     : null;
   // The provider-visible digest is derived only from provider-visible data.
   // Local document identity remains a separate browser/companion execution fence.
-  const observationDigest = await sha256(canonical(nullRecord({ commandCatalogGeneration, documentGraph: documentGraph ?? null, preview: previewMetadata, summary })));
+  // ADR 0033: the manifest binds into the digest only when present, matching
+  // `fingerprintAgentObservationV1` so manifest-free digests are unchanged.
+  const observationDigest = await sha256(canonical(nullRecord({ commandCatalogGeneration, documentGraph: documentGraph ?? null, preview: previewMetadata, summary, ...(previewManifest ? { previewManifest } : {}) })));
   return nullRecord(validatedPreview
-    ? { localBinding, summary, commandCatalogGeneration, ...(documentGraph ? { documentGraph } : {}), preview: validatedPreview, observationDigest }
-    : { localBinding, summary, commandCatalogGeneration, ...(documentGraph ? { documentGraph } : {}), observationDigest });
+    ? { localBinding, summary, commandCatalogGeneration, ...(documentGraph ? { documentGraph } : {}), preview: validatedPreview, ...(previewManifest ? { previewManifest } : {}), observationDigest }
+    : { localBinding, summary, commandCatalogGeneration, ...(documentGraph ? { documentGraph } : {}), ...(previewManifest ? { previewManifest } : {}), observationDigest });
 }
 
 export async function agentObservationFenceStaleness(observation: Pick<AgentObservationV1, 'localBinding' | 'commandCatalogGeneration'>, status: AutomationEditorStatus, _catalog: unknown): Promise<AgentObservationStaleReason | null> {

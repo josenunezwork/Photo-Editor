@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { AgentCheckpointDiffBaselineStoreV1 } from './agentCheckpointDiff';
+import { deltaE2000Srgb8 } from './agentColorDifference';
 
 const digest = (value: string) => value.repeat(64).slice(0, 64);
 function capture(document: object, revision: number, data: number[], overrides: Record<string, unknown> = {}) {
@@ -18,8 +19,22 @@ describe('agent checkpoint diff baseline', () => {
     const request = store.capture(capture(document, 4, [0, 2, 4, 255, 9, 8, 7, 6]));
     const result = store.diff(capture(document, 5, [1, 2, 4, 0, 9, 8, 7, 6]));
     expect(request?.algorithm).toBe('srgb8-rgba-absolute-v1');
+    // A sampler-free store keeps the pre-ADR-0031 metric shape byte for byte.
     expect(result?.metrics).toEqual({ 'changed-pixel-coverage': 5000, 'mean-absolute-rgba-delta': 1255, 'max-absolute-rgba-delta': 10000 });
     expect(JSON.stringify(result)).not.toContain('local-document');
+  });
+
+  // ADR 0031: with the CIEDE2000 sampler injected (kept out of the eager
+  // entry chunk on purpose), the diff also reports the perceptual pair in bp
+  // of ΔE00 = 100. Pixel 0's RGB moves (0,2,4)→(1,2,4) ≈ 0.397 ΔE00 (40 bp);
+  // pixel 1 is unchanged (0 bp), so mean = 20 bp and p95 = 40 bp.
+  it('reports the CIEDE2000 pair when a delta-e sampler is injected', () => {
+    const store = new AgentCheckpointDiffBaselineStoreV1(deltaE2000Srgb8); const document = {};
+    store.capture(capture(document, 4, [0, 2, 4, 255, 9, 8, 7, 6]));
+    const result = store.diff(capture(document, 5, [1, 2, 4, 0, 9, 8, 7, 6]));
+    expect(result?.metrics).toEqual({ 'changed-pixel-coverage': 5000, 'mean-absolute-rgba-delta': 1255, 'max-absolute-rgba-delta': 10000, 'mean-delta-e': 20, 'p95-delta-e': 40 });
+    // The optional pair still parses through the strict contract reader.
+    expect(result?.metrics['mean-delta-e']).toBeLessThanOrEqual(10_000);
   });
 
   it('rejects ABA objects and every identity, dimension, scope, and sample-shape drift', () => {
