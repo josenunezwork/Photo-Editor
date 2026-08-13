@@ -60,6 +60,14 @@ export interface OpenAiAutomationImageContext {
   detail?: OpenAiAutomationImageDetail;
   imageUrl: string;
   label?: string;
+  /**
+   * ADR 0033 / research principle 5 (sequential labeled images, never a
+   * collage): when set, an `input_text` part carrying exactly this text is
+   * emitted immediately BEFORE the image part, and the legacy trailing
+   * metadata descriptor is suppressed for this image. Fixed harness-authored
+   * text only (for example "IMAGE 2 — diff").
+   */
+  inlineLabel?: string;
   role?: OpenAiAutomationImageRole;
   visionGrid?: OpenAiAutomationVisionGrid;
 }
@@ -706,11 +714,19 @@ export function openAiAutomationUserInput(
       return;
     }
 
+    // ADR 0033: an inline label is its own ordered text part directly before
+    // the image it names, and replaces the legacy metadata descriptor.
+    if (context.inlineLabel) {
+      content.push({ text: context.inlineLabel, type: 'input_text' });
+    }
     content.push({
       detail: context.detail ?? 'low',
       image_url: context.imageUrl,
       type: 'input_image',
     });
+    if (context.inlineLabel) {
+      return;
+    }
     if (imageInputs.length > 1 || context.role || context.visionGrid) {
       const role = context.role ?? 'reference';
       const ordinal = imageInputs

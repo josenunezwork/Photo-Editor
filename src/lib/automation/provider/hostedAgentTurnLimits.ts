@@ -22,8 +22,8 @@ export const MAX_HOSTED_AGENT_TURN_REQUEST_BYTES = 2_621_440;
  * Hard per-turn provider-request cap, enforced by the server core around the
  * provider responder itself so no harness change can silently raise dispatch
  * volume. One collapsed turn is at most `maxRounds: 2` ordinary rounds plus
- * the single stateless Gaussian repair round `runAgentProviderTurnV1` allows
- * (`maxRepairAttempts: 1`).
+ * the single stateless corrective round `runAgentProviderTurnV1` allows
+ * (`maxRepairAttempts: 1` — one taught retry per closed registry family, D2).
  */
 export const MAX_HOSTED_AGENT_PROVIDER_REQUESTS_PER_TURN = 3;
 

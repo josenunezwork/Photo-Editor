@@ -462,6 +462,24 @@ function geminiFunctionSchema(value: unknown): unknown {
   return projected;
 }
 
+/**
+ * ADR 0033: the harness expresses image fidelity as the provider-neutral
+ * `detail` field; generateContent has no per-part equivalent, so any 'high'
+ * part raises the request-level media resolution. Requests without a
+ * high-detail image keep their previous byte shape.
+ */
+function requestsHighMediaResolution(request: OpenAiResponsesRequest): boolean {
+  for (const item of request.input) {
+    const input = record(item);
+    if (!input || input.role !== 'user' || !Array.isArray(input.content)) continue;
+    for (const content of input.content) {
+      const part = record(content);
+      if (part && part.type === 'input_image' && part.detail === 'high') return true;
+    }
+  }
+  return false;
+}
+
 function geminiRequest(request: OpenAiResponsesRequest, thinkingLevel?: GeminiThinkingLevel, replayVault?: GeminiReplayVault): Record<string, unknown> {
   const functionCallingConfig = request.tool_choice === 'required'
     ? {
@@ -473,6 +491,7 @@ function geminiRequest(request: OpenAiResponsesRequest, thinkingLevel?: GeminiTh
     contents: requestContents(request, replayVault),
     generationConfig: {
       maxOutputTokens: request.max_output_tokens,
+      ...(requestsHighMediaResolution(request) ? { mediaResolution: 'MEDIA_RESOLUTION_HIGH' } : {}),
       ...(thinkingLevel ? { thinkingConfig: { thinkingLevel } } : {}),
     },
     // Explicitly opt out of provider-side request storage for every call,

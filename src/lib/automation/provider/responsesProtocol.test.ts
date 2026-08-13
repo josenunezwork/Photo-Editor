@@ -655,6 +655,26 @@ describe('OpenAI Responses protocol', () => {
     });
   });
 
+  it('interleaves an inline label as its own text part directly before the image (ADR 0033)', () => {
+    const input = openAiAutomationUserInput('Verify the edit', undefined, [
+      { detail: 'high', imageUrl: 'data:image/png;base64,before-bytes', inlineLabel: 'IMAGE 1 \u2014 before' },
+      { detail: 'high', imageUrl: 'data:image/png;base64,after-bytes', inlineLabel: 'IMAGE 2 \u2014 after' },
+    ]);
+    // Sequential labeled images, never a collage: label, image, label, image —
+    // and the legacy trailing metadata descriptor is suppressed.
+    expect(input).toEqual({
+      role: 'user',
+      content: [
+        { text: 'Edit instruction:\nVerify the edit', type: 'input_text' },
+        { text: 'IMAGE 1 \u2014 before', type: 'input_text' },
+        { detail: 'high', image_url: 'data:image/png;base64,before-bytes', type: 'input_image' },
+        { text: 'IMAGE 2 \u2014 after', type: 'input_text' },
+        { detail: 'high', image_url: 'data:image/png;base64,after-bytes', type: 'input_image' },
+      ],
+    });
+    expect(JSON.stringify(input)).not.toContain('Visual image');
+  });
+
   it('sends the painted grid image unchanged with compact non-transferable metadata', () => {
     const imageUrl = 'data:image/png;base64,painted-grid-bytes';
     const grid = createOpenAiAutomationVisionGrid(1200, 600);
