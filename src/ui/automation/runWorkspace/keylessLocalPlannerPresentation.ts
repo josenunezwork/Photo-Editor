@@ -17,7 +17,17 @@ const GOAL_BY_INTENT: Readonly<Record<AgentLocalPlannerIntentIdV1, string>> =
     "adjust-brightness-contrast": "Set brightness to 0.1 and contrast to 0.1.",
     "adjust-vibrance": "Set vibrance to 0.1.",
     "adjust-color-temperature": "Set temperature to 0.1.",
-    "adjust-sharpen": "Sharpen with scale 1.",
+    "adjust-sharpen": "Add a sharpen adjustment to the whole image with std dev 0.9.",
+    // IMP38 deliberate change: six registry-effect intents join the lexicon;
+    // these starters are the intents' own policy-proven example commands.
+    "adjust-vignette":
+      "Add a vignette effect to the whole image with amount -0.3, midpoint 0.5, roundness 0.5, and feather 0.6.",
+    "adjust-clarity":
+      "Add a clarity effect to the whole image with amount 0.3 and radius 40.",
+    "adjust-posterize": "Add a posterize effect to the whole image with levels 4.",
+    "adjust-solarize": "Add a solarize effect to the whole image with threshold 0.5.",
+    "adjust-invert": "Apply an invert filter to the whole image.",
+    "adjust-sepia": "Add a sepia effect to the whole image with amount 0.8.",
     "layer-opacity": "Set the active layer opacity to 80%.",
     "layer-visibility-hide": "Hide the active layer.",
     "layer-visibility-show": "Show the active layer.",
@@ -37,6 +47,13 @@ const TITLE_BY_INTENT: Readonly<Record<AgentLocalPlannerIntentIdV1, string>> =
     "adjust-vibrance": "Vibrance",
     "adjust-color-temperature": "Color Temperature",
     "adjust-sharpen": "Sharpen",
+    // IMP38 deliberate change: titles for the six registry-effect intents.
+    "adjust-vignette": "Vignette",
+    "adjust-clarity": "Clarity",
+    "adjust-posterize": "Posterize",
+    "adjust-solarize": "Solarize",
+    "adjust-invert": "Invert",
+    "adjust-sepia": "Sepia",
     "layer-opacity": "Layer Opacity",
     "layer-visibility-hide": "Hide the Layer",
     "layer-visibility-show": "Show the Layer",

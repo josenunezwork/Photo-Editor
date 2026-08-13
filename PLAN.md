@@ -7283,3 +7283,52 @@ safety invariants is an owner-visible decision for a fresh session, not a tail-e
 absorbing the new planner logic; install-precached 1070.93/1080) · ui:contract clean · docs:check
 clean at 70 files (ADR 0027 indexed). E2e browser locators updated across tranches; suites still
 need one browser-env run before release.
+
+---
+
+## IMP37–41 — the Outcome Editor program (2026-08-13) ✅ (IMP41 code-complete, deployment an owner decision)
+
+`.codex/north-star-outcome-editor.md` implemented end to end by a five-lane fleet plus orchestrator
+integration. One sentence in; the app answers with an exact command, a reviewed plan, or a
+partitioned plan plus an honest handoff list.
+
+- **IMP37 partition-not-veto (ADR 0024 amended):** mixed goals plan their supported clauses and
+  carry the rest as `unservedClauses` — an envelope-sibling like `localIntent`, no wire bump, no
+  new refusal codes; unsafe clauses structurally cannot become steps; zero-supported keeps old
+  refusals byte-identical. The plan card renders the remainder with per-clause honest reasons and
+  "Approving runs only the listed steps." **Receipt carriage of the remainder is recorded as owed**
+  (closed-grammar change; deliberately not rushed).
+- **IMP38 lexicon 9 → 15** (+`warmth` term): vignette/clarity/posterize/solarize/invert/sepia, each
+  policy-proven with pinned exampleGoals; expectation templates only where honest. A closed
+  `declinedSingleIntents` table records why blur/noise/hue-saturation/threshold/black-white/
+  layer-lock/text are structurally out (unsafe-term collisions, ties, non-deferrable class,
+  unprovable args) — the unsafe table was NOT weakened. Collision-regression suite pins every
+  pre-widening goal byte-identical. Found a pre-existing shipped defect: starter "Sharpen with
+  scale 1." refused as unsafe (`scale`); starter re-phrased to std-dev form.
+- **IMP39 front door:** the command palette appends "Plan this with the agent…" for outcome-shaped
+  queries the goal preflight marks likely-supported — debounced, lazily chunked (preflight is its
+  own non-precached 20.9 kB chunk), hidden in the hub and for manual-only verdicts, draft-only.
+  New one-shot goal-draft mailbox (`agentWorkspaceGoalDraft.ts`); the workspace consumes it through
+  the ordinary updateGoal path, honouring goalLocked (draft waits, never replaces a live run).
+- **IMP40 Jobs bridge (new ADR 0028):** settled runs with recipe-expressible mutations offer
+  "Apply This Result to More Images" — a pure mint (journal → AutomationRecipe or a refusal naming
+  each blocking edit) into the existing project-batch lane via the custom-recipe library; every
+  Jobs consent intact; provenance rides `tags` (the durable decoder rejects new fields). Honest
+  grammar gap recorded: effects/adjustments/layer-properties have NO recipe step types, so those
+  runs refuse with named blockers — extending the recipe grammar is the follow-up, and it is
+  ADR-sized because that grammar is the provider-plan wire.
+- **IMP41 hosted provider proxy (new ADR 0029), CODE-ONLY:** `agent-provider-turn` Edge Function
+  reusing the hosted auth idiom, executing the same vendored turn core the dev companion runs
+  (esbuild bundle, drift-tested under Deno); quota-before-dispatch (missing RPC = refusal, so
+  unmetered dispatch is impossible); body/request caps; counts-only logs; key never in responses.
+  Client transport double-gated (hosted flag AND session), same parsers, key-absence pinned.
+  **Deployment + billing enablement is explicitly an owner/ops decision** (runbook + quota SQL in
+  HOSTED_DEPLOYMENT.md; kill-path = disabled function ≙ absent companion). Workspace wiring to
+  offer the transport is the recorded follow-up.
+
+**Verified:** tsc clean · **8,682 tests pass** (+97) · gates green (entry 305.00/340, boot
+509.40/520, precached 1072.65/1080, on-demand 235.16/300) · ui:contract, docs:check (72 files,
+ADRs 0028/0029 indexed) clean · deno `hosted:functions:verify` 76/76. Two agent stash incidents in
+the shared checkout were recovered with diff-verified supersets; fleet briefs now must ban stash.
+**Follow-ups:** receipt remainder carriage; recipe-grammar step types; workspace proxy-transport
+wiring; runSource-aware preflight in the palette; contextual-action-bar affordance; e2e browser run.

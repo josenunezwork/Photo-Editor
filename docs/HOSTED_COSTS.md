@@ -174,6 +174,7 @@ users with no subscribers still cost approximately $26.25/month in production;
 | Supabase PITR | $100/month per seven days, plus at least Small compute | Optional finer-grained recovery; not needed for this metadata-only baseline |
 | Cloudflare Workers Paid | $5/month minimum | Not needed while Pages serves only static assets; relevant if APIs move to Workers |
 | Resend Pro | $20/month for 50,000 emails | When the free SMTP allowance/support posture is insufficient |
+| Gemini API for the hosted Agent Run provider proxy (ADR 0029) | Usage-priced per token; a text-only turn is roughly 5,000–10,000 input + under 1,000 output tokens across at most 3 provider requests, so budget on the order of **$1 per 1,000 turns** at current Flash-tier list prices and re-check Google's pricing page before enabling; the 200-turn/user/day quota caps the worst case | Only after the owner deploys `agent-provider-turn` and sets its key per HOSTED_DEPLOYMENT.md; $0 while undeployed (the shipped default is the keyless planner) |
 | Domain | Registry and TLD dependent | Annual renewal; Cloudflare Registrar adds no markup |
 
 Supabase's spend cap covers Edge Function invocations, egress, disk, MAU, and

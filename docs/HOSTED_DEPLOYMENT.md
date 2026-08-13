@@ -465,6 +465,131 @@ Expected status: HTTP 400 with error code `missing_signature`.
 
 Official reference: [deploying Supabase Edge Functions](https://supabase.com/docs/guides/functions/deploy).
 
+### Optional: hosted Agent Run provider proxy (ADR 0029) — owner decision
+
+The sixth checked-in function, `agent-provider-turn`, is **not part of the
+standard launch** and is **not deployed by the canonical workflow's mandate
+alone**. It exists code-complete behind an explicit owner/ops enablement
+decision (see [`docs/adr/0029-hosted-agent-provider-proxy.md`](./adr/0029-hosted-agent-provider-proxy.md)):
+deploying it gives signed-in hosted users provider-backed Agent Run turns,
+which creates real per-turn Gemini spend (see
+[`HOSTED_COSTS.md`](./HOSTED_COSTS.md)). Until every step below is executed,
+hosted clients fail closed to the shipped keyless planner exactly as if the
+function did not exist. Do not deploy it casually; skipping this section
+changes nothing about the rest of the launch.
+
+Enablement steps, in order:
+
+1. **Apply the quota migration.** The function refuses every turn with 503
+   until its atomic per-user daily quota RPC exists — it can never dispatch
+   unmetered provider calls. Create a normal dated migration containing:
+
+   ```sql
+   create table public.agent_turn_quota_buckets (
+     user_id uuid not null primary key references auth.users (id) on delete cascade,
+     window_started_at timestamptz not null,
+     turn_count integer not null,
+     updated_at timestamptz not null default clock_timestamp(),
+     constraint agent_turn_quota_count_positive check (turn_count > 0)
+   );
+
+   comment on table public.agent_turn_quota_buckets is
+     'Private fixed-window daily counters for hosted Agent Run provider turns (ADR 0029).';
+
+   alter table public.agent_turn_quota_buckets enable row level security;
+
+   insert into public.runtime_config (key, value, description, is_public)
+   values ('agent_turn_daily_limit', to_jsonb(200),
+           'Per-user daily hosted Agent Run provider-turn quota.', false)
+   on conflict (key) do nothing;
+
+   create or replace function public.consume_agent_provider_turn_quota()
+   returns void
+   language plpgsql
+   volatile
+   security definer
+   set search_path = pg_catalog, public
+   as $$
+   declare
+     v_user_id uuid := auth.uid();
+     v_now timestamptz := clock_timestamp();
+     v_window timestamptz := date_trunc('day', v_now);
+     v_limit integer := public.control_plane_config_int(
+       'agent_turn_daily_limit', 200, 1, 100000);
+     v_count integer;
+   begin
+     if v_user_id is null then
+       raise exception using errcode = '42501',
+         message = 'Authentication is required.';
+     end if;
+
+     insert into public.agent_turn_quota_buckets as bucket (
+       user_id, window_started_at, turn_count, updated_at
+     ) values (
+       v_user_id, v_window, 1, v_now
+     )
+     on conflict (user_id) do update
+     set
+       window_started_at = case
+         when bucket.window_started_at < v_window then v_window
+         else bucket.window_started_at
+       end,
+       turn_count = case
+         when bucket.window_started_at < v_window then 1
+         else bucket.turn_count + 1
+       end,
+       updated_at = v_now
+     returning bucket.turn_count into v_count;
+
+     if v_count > v_limit then
+       raise exception using
+         errcode = 'P0001',
+         message = 'agent_turn_quota_exceeded',
+         hint = 'The per-user daily hosted Agent Run allowance resets at midnight UTC.';
+     end if;
+   end;
+   $$;
+
+   revoke all on function public.consume_agent_provider_turn_quota() from public;
+   grant execute on function public.consume_agent_provider_turn_quota() to authenticated;
+   ```
+
+   The default of **200 turns/user/day** is deliberately generous (about ten
+   full default-budget runs); tune it later through the
+   `agent_turn_daily_limit` runtime-config row without redeploying.
+
+2. **Set the provider secret.** Add `GEMINI_API_KEY` (or `GOOGLE_API_KEY`)
+   in **Edge Functions > Secrets**, following the same handling rules as the
+   Stripe secrets above. It is read server-side only and appears in no
+   response or log.
+
+3. **Regenerate and verify.** If `src/lib/automation/provider/` or the agent
+   protocol changed since the vendored bundle was last generated, rebuild it
+   and re-run the function gates:
+
+   ```bash
+   npx -y deno@2.5.6 task --config supabase/functions/deno.json bundle:agent-provider-turn
+   npx -y deno@2.5.6 task --config supabase/functions/deno.json verify
+   ```
+
+4. **Deploy** like the other authenticated functions (never with
+   `--no-verify-jwt`):
+
+   ```bash
+   npx supabase@2.109.1 functions deploy agent-provider-turn
+   ```
+
+5. **Smoke-test fail-closed behavior.** An unauthenticated probe must return
+   401 `authentication_required`; an authenticated POST with `{}` must return
+   400 without consuming provider budget; the function's logs must show only
+   `agent-provider-turn outcome=<code> providerRequests=<n>` lines — never
+   goal text or payloads.
+
+**Kill-path:** delete the function (or its key secret, or the quota RPC).
+Hosted clients classify the dead route as `companion-unavailable` — the same
+code today's absent local companion produces — and fall back to the keyless
+planner immediately, with no frontend redeploy.
+
 ## 8. Register the Stripe webhook
 
 In Stripe **Workbench > Webhooks**, create an account webhook endpoint:

@@ -69,15 +69,18 @@ import {
   type AgentOutcomeMetricV1,
 } from './agentOutcomeAssertion';
 import {
+  AGENT_LOCAL_PLANNER_SYNTHESIS_MAX_CLAUSES_V1,
   buildAgentLocalPlannerProposalV1,
   matchAgentLocalPlannerCompositeGoalV1,
   matchAgentLocalPlannerGoalV1,
+  partitionAgentLocalPlannerGoalClausesV1,
   synthesizeAgentLocalPlannerGoalV1,
   type AgentLocalPlannerCompositeRecipeV1,
   type AgentLocalPlannerBuildContextV1,
   type AgentLocalPlannerExpectationPredictionV1,
   type AgentLocalPlannerIntentV1,
-  type AgentLocalPlannerSynthesisV1,
+  type AgentLocalPlannerSupportedClauseV1,
+  type AgentLocalPlannerUnservedClauseV1,
 } from './agentLocalPlannerLexicon';
 import { ownValue, type AgentImageInspectionMetric } from './agentImageInspection';
 import type { AgentDocumentGraphLayerV1 } from './agentDocumentGraph';
@@ -146,7 +149,7 @@ export const AGENT_LOCAL_PLANNER_REFUSAL_COPY: Readonly<Record<AgentLocalPlanner
   'goal-unmatched':
     'The local planner serves a small closed set of explicit non-destructive commands, and this goal matches none of them. Try a local planner starter, or use the manual editor.',
   'goal-unsafe-for-local-planner':
-    'This goal is outside the local planner’s bounded edits. Try a local planner starter such as exposure, brightness and contrast, vibrance, temperature, sharpening, opacity, visibility, or blend mode; otherwise use the manual editor.',
+    'This goal is outside the local planner’s bounded edits. Try a local planner starter such as exposure, brightness and contrast, vibrance, temperature, sharpening, vignette, clarity, posterize, solarize, invert, sepia, opacity, visibility, or blend mode; otherwise use the manual editor.',
   // The two plan-decision refusals name what actually happened: the goal
   // MATCHED a multi-step plan, and only the plan decision blocks it. They
   // must never claim the goal was unsafe or unmatched.
@@ -227,6 +230,17 @@ export type AgentLocalPlannerTurnV1 =
       envelope: AgentTurnResponseV1;
       /** Enum-driven local display copy for the distinct local-planner block. */
       localIntent: string;
+      /**
+       * ADR 0024 amendment (partition, not veto): the machine-readable
+       * remainder of a partitioned goal, present ONLY on the plan-proposal
+       * turn of a mixed goal. Each entry is a trimmed OPERATOR-AUTHORED
+       * clause substring (never model text) plus a closed reason code. It
+       * travels BESIDE the envelope, exactly like `localIntent` — never on
+       * the wire envelope, so the closed protocol grammar is byte-unchanged
+       * and needs no version bump. Display-only: nothing here executes, and
+       * the receipt surface carrying it is the UI lane's follow-up.
+       */
+      unservedClauses?: readonly AgentLocalPlannerUnservedClauseV1[];
     }>
   | Readonly<{
       kind: 'refusal';
@@ -330,10 +344,19 @@ async function emitTurn(
   phase: AgentLocalPlannerPhaseV1,
   proposalCandidate: unknown,
   expectation: string | null = null,
+  unservedClauses?: readonly AgentLocalPlannerUnservedClauseV1[],
 ): Promise<AgentLocalPlannerTurnV1> {
   const envelope = await buildEnvelope(input, observation, proposalCandidate, expectation);
   if (!envelope) return refusal('no-safe-action');
-  return freeze({ kind: 'turn', phase, envelope, localIntent: AGENT_LOCAL_PLANNER_INTENT_COPY[phase] });
+  return freeze({
+    kind: 'turn',
+    phase,
+    envelope,
+    localIntent: AGENT_LOCAL_PLANNER_INTENT_COPY[phase],
+    // The partitioned remainder rides beside the envelope (like localIntent),
+    // never inside it — the wire grammar is untouched.
+    ...(unservedClauses !== undefined && unservedClauses.length > 0 ? { unservedClauses } : {}),
+  });
 }
 
 /* ------------------------------------------------------------------ *
@@ -580,6 +603,7 @@ async function planSteppedLocalTurn(
   budget: AgentRunBudgetV1,
   steps: readonly LocalPlanStepSpecV1[],
   observeGroups: readonly AgentImageInspectionMetric[],
+  unservedClauses?: readonly AgentLocalPlannerUnservedClauseV1[],
 ): Promise<AgentLocalPlannerTurnV1> {
   const journal = Array.isArray(input.journal) ? input.journal : [];
   const decision = localPlanDecision(journal);
@@ -590,19 +614,28 @@ async function planSteppedLocalTurn(
   // cost the composite lexicon its discoverability. Arming remains a UI
   // preference (pre-expanding plan surfaces), never a gate on this branch.
   if (input.turn === 1 && journal.length === 0) {
-    return emitTurn(input, observation, 'observe', {
-      kind: 'plan-proposal',
-      steps: [
-        // ADR 0025: the baseline reading is COST, never authority — the
-        // observe step spends a turn so the ADR 0026 repair loop has a
-        // measured baseline to verify each step's expectation against; it
-        // grants nothing and mutates nothing.
-        ...(observeGroups.length > 0
-          ? [{ tool: 'gimpshop.inspect_image' as const, targetKind: 'none' as const }]
-          : []),
-        ...steps.map((step) => ({ ...step.planStep })),
-      ],
-    });
+    return emitTurn(
+      input,
+      observation,
+      'observe',
+      {
+        kind: 'plan-proposal',
+        steps: [
+          // ADR 0025: the baseline reading is COST, never authority — the
+          // observe step spends a turn so the ADR 0026 repair loop has a
+          // measured baseline to verify each step's expectation against; it
+          // grants nothing and mutates nothing.
+          ...(observeGroups.length > 0
+            ? [{ tool: 'gimpshop.inspect_image' as const, targetKind: 'none' as const }]
+            : []),
+          ...steps.map((step) => ({ ...step.planStep })),
+        ],
+      },
+      null,
+      // ADR 0024 amendment: a partitioned goal's remainder rides on the
+      // plan-proposal turn only, beside the envelope, display-only.
+      unservedClauses,
+    );
   }
   // A declined plan has no standing authority.  Refuse rather than falling
   // back to a sequence of ordinary calls that would resemble a bypass.
@@ -668,15 +701,17 @@ function compositeStepSpecs(recipe: AgentLocalPlannerCompositeRecipeV1): readonl
 }
 
 /**
- * ADR 0027 synthesized clause steps. The plan step declares the closed tool
- * (and, for adjustments, the closed op) so the drift matcher's derived
- * tool/target/operation triple matches the act-time call; the act builder
- * extracts every argument value from the operator's own clause text via the
- * unchanged `buildAgentLocalPlannerProposalV1`, so the execution policy's
+ * ADR 0027 synthesized clause steps (also the ADR 0024 amendment's supported
+ * partition clauses — the same shape, matched by the same single-intent
+ * matcher). The plan step declares the closed tool (and, for adjustments, the
+ * closed op) so the drift matcher's derived tool/target/operation triple
+ * matches the act-time call; the act builder extracts every argument value
+ * from the operator's own clause text via the unchanged
+ * `buildAgentLocalPlannerProposalV1`, so the execution policy's
  * proof-against-goal-text holds byte-unchanged.
  */
 function synthesizedStepSpecs(
-  clauses: Extract<AgentLocalPlannerSynthesisV1, { kind: 'synthesized' }>['clauses'],
+  clauses: readonly AgentLocalPlannerSupportedClauseV1[],
 ): readonly LocalPlanStepSpecV1[] {
   return freeze(clauses.map(({ text, intent }) => freeze({
     planStep: intent.tool === 'gimpshop.add_adjustment'
@@ -685,7 +720,16 @@ function synthesizedStepSpecs(
           targetKind: 'document' as const,
           ...(intent.adjustmentOp ? { operation: intent.adjustmentOp } : {}),
         })
-      : freeze({ tool: intent.tool, targetKind: 'active-layer' as const }),
+      : intent.tool === 'gimpshop.manage_effect'
+        ? freeze({
+            // Effect intents build document-target adds, and the drift matcher
+            // derives the operation from the act's own `op` arg — declare the
+            // same closed pair here so acts match their approved step.
+            tool: intent.tool,
+            targetKind: 'document' as const,
+            ...(intent.effectOp ? { operation: intent.effectOp } : {}),
+          })
+        : freeze({ tool: intent.tool, targetKind: 'active-layer' as const }),
     tool: intent.tool,
     buildAct: (context: AgentLocalPlannerBuildContextV1) => {
       const build = buildAgentLocalPlannerProposalV1(intent, text, context);
@@ -694,6 +738,51 @@ function synthesizedStepSpecs(
         : build;
     },
   })));
+}
+
+/** Union of the whole-image inspection groups the supported clauses observe. */
+function clauseInspectionGroups(
+  clauses: readonly AgentLocalPlannerSupportedClauseV1[],
+): readonly AgentImageInspectionMetric[] {
+  const groups = new Set<AgentImageInspectionMetric>();
+  for (const clause of clauses) {
+    for (const group of clause.intent.inspectionGroups) groups.add(group);
+  }
+  return freeze([...groups]);
+}
+
+/**
+ * ADR 0024 amendment ("the honest ceiling is a partition, not a veto"): when
+ * a goal is genuinely mixed — at least one clause the closed lexicon serves
+ * AND at least one it does not — offer a plan for the supported clauses and
+ * hand the rest back as a display-only remainder on the same turn. Returns
+ * null when partition does not apply, so every existing whole-goal refusal
+ * stands unchanged (zero supported clauses, single-clause goals, fully
+ * supported goals). An unsafe clause is structurally excluded from the
+ * supported steps by the partition function; nothing new executes here — the
+ * supported clauses run through the identical plan-decision, drift, and
+ * execution-policy gates as an ADR 0027 synthesized plan.
+ */
+async function partitionedLocalTurn(
+  input: AgentLocalPlannerInputV1,
+  observation: AgentObservationV1,
+  budget: AgentRunBudgetV1,
+): Promise<AgentLocalPlannerTurnV1 | null> {
+  const partition = partitionAgentLocalPlannerGoalClausesV1(input.goal);
+  if (partition.kind !== 'partitioned') return null;
+  // The supported clauses are the plan's mutation steps, so ADR 0027's cap
+  // applies to THEM; unserved clauses are text, not steps, and cost nothing.
+  if (partition.supported.length > AGENT_LOCAL_PLANNER_SYNTHESIS_MAX_CLAUSES_V1) {
+    return refusal('goal-too-many-steps');
+  }
+  return planSteppedLocalTurn(
+    input,
+    observation,
+    budget,
+    synthesizedStepSpecs(partition.supported),
+    clauseInspectionGroups(partition.supported),
+    partition.unserved,
+  );
 }
 
 /**
@@ -729,22 +818,38 @@ export async function planLocalTurn(input: AgentLocalPlannerInputV1): Promise<Ag
 
   // -- Match the goal against the closed lexicon. Never guess.
   const match = matchAgentLocalPlannerGoalV1(input.goal);
-  if (match.kind === 'unsafe-shape') return refusal('goal-unsafe-for-local-planner');
+  if (match.kind === 'unsafe-shape') {
+    // ADR 0024 amendment: an unsafe term no longer vetoes the clauses it does
+    // not touch. A genuinely mixed goal partitions — plan for the supported
+    // clauses, remainder for the rest — and only a goal with ZERO supported
+    // clauses keeps today's whole-goal veto. The unsafe clause itself can
+    // never become a step (per-clause matching puts unsafe-shape ahead of
+    // matched), so nothing this branch emits executes unsafe work.
+    const partitioned = await partitionedLocalTurn(input, observation, budget);
+    if (partitioned) return partitioned;
+    return refusal('goal-unsafe-for-local-planner');
+  }
   if (match.kind === 'ambiguous' || match.kind === 'unmatched') {
     // ADR 0027: before refusing a multi-clause goal, TRY synthesizing a plan
     // from its clauses. Synthesis is strictly a fallback — a matched single
     // intent or a matched composite recipe never reaches this branch — and a
-    // clause that is ambiguous or unmatched fails the whole synthesis
-    // (partition-not-veto is future work under a separate ADR 0024
-    // amendment, deliberately not built here).
+    // fully-supported multi-clause goal takes this path unchanged.
     const synthesis = synthesizeAgentLocalPlannerGoalV1(input.goal);
     if (synthesis.kind === 'synthesized') {
-      const groups = new Set<AgentImageInspectionMetric>();
-      for (const clause of synthesis.clauses) {
-        for (const group of clause.intent.inspectionGroups) groups.add(group);
-      }
-      return planSteppedLocalTurn(input, observation, budget, synthesizedStepSpecs(synthesis.clauses), freeze([...groups]));
+      return planSteppedLocalTurn(
+        input,
+        observation,
+        budget,
+        synthesizedStepSpecs(synthesis.clauses),
+        clauseInspectionGroups(synthesis.clauses),
+      );
     }
+    // ADR 0024 amendment: synthesis failed, so the goal is not fully
+    // supported — partition it if it is genuinely mixed (≥1 supported AND ≥1
+    // unserved clause). Otherwise every pre-partition refusal below stands
+    // byte-identical.
+    const partitioned = await partitionedLocalTurn(input, observation, budget);
+    if (partitioned) return partitioned;
     if (synthesis.kind === 'clause-ambiguous') return refusal('goal-clause-ambiguous', synthesis.clauseText);
     if (synthesis.kind === 'too-many-clauses') return refusal('goal-too-many-steps');
     // `clause-unmatched` / `not-applicable`: synthesis adds nothing over the
@@ -768,12 +873,19 @@ export async function planLocalTurn(input: AgentLocalPlannerInputV1): Promise<Ag
       { tool: 'gimpshop.inspect_image' as const, targetKind: 'none' as const },
       {
         tool: intent.tool,
+        // Keyless adjustment AND effect intents build document-target args, so
+        // both declare 'document'; only the layer-properties intents touch the
+        // active layer. The declared operation must equal the act-time args'
+        // own op or the drift matcher reads the act as a departure.
         targetKind:
-          intent.tool === 'gimpshop.add_adjustment'
-            ? ('document' as const)
-            : ('active-layer' as const),
+          intent.tool === 'gimpshop.set_layer_properties'
+            ? ('active-layer' as const)
+            : ('document' as const),
         ...(intent.tool === 'gimpshop.add_adjustment' && intent.adjustmentOp
           ? { operation: intent.adjustmentOp }
+          : {}),
+        ...(intent.tool === 'gimpshop.manage_effect' && intent.effectOp
+          ? { operation: intent.effectOp }
           : {}),
       },
     ];

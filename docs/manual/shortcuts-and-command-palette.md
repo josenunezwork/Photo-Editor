@@ -117,6 +117,20 @@ by workspace. Pro: *No commands match "<query>". Clear the search to browse ever
 suggests concrete phrasings instead: *No actions match "<query>". Try "remove object", "brighten
 photo", or "export for web".*
 
+### “Plan this with the agent…”
+
+When a query reads as an outcome sentence — at least two words, and not simply the start of a command
+title — the palette asks the local Agent Run goal preflight (off the keystroke path, after a short
+debounce) whether that sentence looks like Agent Run work. Only its most positive verdict adds one
+extra row at the **end** of the results: **Plan this with the agent…**, with the query named verbatim
+beneath it and a **Draft only** badge. Choosing it closes the palette, opens the Agent Run workspace
+through its ordinary open command, and drafts the sentence as the goal — exactly like Run History's
+**Use as New Goal**: nothing runs, nothing is prepared, and no consent is granted; every preview and
+review step still stands. The row never appears for queries that resolve to a command, for goals the
+preflight marks as needing your hands or as outside Agent Run (the ordinary results and empty states
+stand unchanged), or while the Project Hub is open, where the workspace open command itself is held.
+Ranking of ordinary results is untouched, and the row never enters Recents and cannot be pinned.
+
 ---
 
 ## Running, pinning, and clearing

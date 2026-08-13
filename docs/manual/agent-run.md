@@ -250,9 +250,11 @@ for. That auto-open happens once per browser session and is never saved as a pre
 placement after the primary action is unchanged.
 
 - **Starters** insert fixed draft text into the goal field. In the shipped keyless build these are
-  the on-device planner's own nine bounded edits: Exposure, Brightness and Contrast, Vibrance, Color
-  Temperature, Sharpen, Layer Opacity, Hide the Layer, Show the Layer, Blend Mode. For example,
-  "Set the active layer opacity to 80%." or "Sharpen with scale 1."
+  the on-device planner's own fifteen bounded edits: Exposure, Brightness and Contrast, Vibrance,
+  Color Temperature, Sharpen, Vignette, Clarity, Posterize, Solarize, Invert, Sepia, Layer Opacity,
+  Hide the Layer, Show the Layer, Blend Mode. For example, "Set the active layer opacity to 80%." or
+  "Add a clarity effect to the whole image with amount 0.3 and radius 40." Every effect starter
+  names all of its settings because the planner only proposes values you typed yourself.
 - **Recent Goals** lists up to four distinct goals from your local run history, each with its
   outcome tone and how long ago it ended. Clicking one drafts it back into the field.
 
@@ -260,7 +262,7 @@ Both lists only ever write draft text. Neither starts a run, grants consent, or 
 The note beneath is the whole storage story: "Goals are stored on this device only. Delete them in
 Run History at the bottom of this panel."
 
-Beyond the nine single-step starters, the on-device planner also recognises a small fixed set of
+Beyond the fifteen single-step starters, the on-device planner also recognises a small fixed set of
 multi-step "look" recipes — for example "Give this a warm vintage look.", "Give this a punchy
 contrast look.", "Convert this portrait to black-and-white with a tone adjustment.", "Give this
 portrait a warm, soften treatment.", and "Select the background, mask it, and add a vignette."
@@ -691,6 +693,24 @@ as a quiet line rather than as a disabled mystery button.
 Once a run has settled with a receipt and no unsettled deferred edits, a **Save run as procedure**
 block offers **Copy Procedure JSON** and a download. Both are local handoffs: "Procedure JSON copied
 locally. Nothing was imported or run."
+
+### Applying a settled run to more images
+
+Beneath the procedure block, a settled run with at least one committed edit may offer **Apply This
+Result to More Images** (ADR 0028). The offer appears only when *every* committed edit can be
+expressed as a reusable automation recipe step — photo actions, portable looks, plain text layers,
+and explicit canvas resizes. When any edit cannot (selection, mask, or layer-stack changes,
+transforms, effect or adjustment or layer-property edits, restricted photo actions), the card
+withholds the offer and lists exactly which edits blocked it, one closed line per edit — a partial
+recipe that silently dropped a committed edit would claim to replay a result it does not produce.
+
+Accepting does three local things and then stops: it saves a recipe draft named **Reviewed Agent
+Run Result** (tagged `agent-run-recipe-mint-v1` so Jobs rows show its reviewed interactive origin)
+into this device's custom recipe library, adds the current image to the local project you chose (or
+a fresh one), and opens the existing **Automate Project** workspace. Nothing is queued by the
+offer: the workspace still requires its own project review, target selection, test photo, and
+explicit queue action, exactly as for any hand-written recipe. The draft carries no goal text and
+no document identity — only the closed recipe steps themselves.
 
 ### When a goal needs a region
 

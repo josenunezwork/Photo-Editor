@@ -16,6 +16,10 @@ import {
   type CanvasActions,
 } from "@/ui/canvas/CanvasActionsContext";
 import { TooltipProvider } from "@/ui/primitives/Tooltip";
+import {
+  publishAgentWorkspaceGoalDraft,
+  useAgentWorkspaceGoalDraftStore,
+} from '@/lib/agentWorkspaceGoalDraft';
 
 /**
  * IMP15 lane G workspace wiring.
@@ -352,6 +356,20 @@ describe("Agent Run workspace — goal composer seam", () => {
     ).toBe(false);
     expect(screen.queryByTestId("agent-run-interactive-s-consent")).toBeNull();
     expect(companion.requestTurn).not.toHaveBeenCalled();
+  });
+
+
+  it('consumes a palette-published goal draft into the composer, one-shot (IMP39 wire)', async () => {
+    // The command palette publishes into the mailbox and opens the workspace; the workspace's
+    // consumption effect routes the draft through the ordinary updateGoal path. One-shot: the
+    // store must be empty afterwards so a remount can never re-apply a stale draft. Draft only —
+    // nothing here runs, prepares, or consents, which the composer's untouched pipeline state
+    // already guarantees (the primary action still reads Prepare).
+    publishAgentWorkspaceGoalDraft('Give this a warm vintage look.');
+    renderWorkspace();
+    const goalInput = await screen.findByRole('textbox', { name: 'Agent Run goal' });
+    await waitFor(() => expect((goalInput as HTMLTextAreaElement).value).toBe('Give this a warm vintage look.'));
+    expect(useAgentWorkspaceGoalDraftStore.getState().pending).toBeNull();
   });
 
 });

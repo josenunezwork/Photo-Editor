@@ -167,3 +167,80 @@ on-demand fence is unchanged.
 - The keyless experience becomes the *shipped* experience, which raises the
   bar on the local planner's two-recipe lexicon: it is now the product, not a
   test harness. Widening it is in scope for this round.
+
+## Amendment (2026-08-13): the honest ceiling is a partition, not a veto
+
+Before this amendment, one unsafe term anywhere vetoed the whole goal: the
+unsafe-shape check ran over the entire goal before any matching, so "warm it
+up and crop it square" refused *everything*, including the warm clause the
+planner serves. That veto was written when the planner had no clause
+machinery. ADR 0027 built exactly that machinery (the closed segmentation
+grammar and per-clause single-intent matching) and explicitly deferred
+partition to this amendment.
+
+### Decision
+
+On a goal that is not fully served by an existing path (single intent,
+composite recipe, or ADR 0027 synthesis), the planner segments the goal under
+ADR 0027's **unchanged** closed grammar and classifies every clause
+independently with the **unchanged** single-intent matcher:
+
+- **supported** — the clause matches exactly one intent at a unique top score;
+- **unsupported** — the clause is `unmatched` or `ambiguous`;
+- **unsafe** — the clause contains a term from the closed
+  `AGENT_LOCAL_PLANNER_UNSAFE_TERMS_V1` table.
+
+If at least one clause is supported AND at least one is not, the planner emits
+the ordinary plan-proposal for the supported clauses — the same observe-step
+prefix, expectation templates, plan-card decision, drift matching, and
+byte-unchanged execution policy as an ADR 0027 synthesized plan — **plus a
+machine-readable remainder** listing every unserved clause.
+
+### The remainder's shape (the UI lane's contract)
+
+The remainder travels on the plan-proposal turn as a sibling of the envelope,
+exactly as `localIntent` already does — never inside the wire envelope, so the
+closed protocol grammar is byte-unchanged and needs no version bump:
+
+```ts
+// on AgentLocalPlannerTurnV1, kind 'turn', plan-proposal turn only
+unservedClauses?: readonly {
+  text: string;   // trimmed OPERATOR-AUTHORED clause substring, as typed
+  reason: 'unmatched' | 'ambiguous' | `unsafe-term:${term}`;
+}[];
+```
+
+`text` is always a substring the operator typed — the planner has no model
+text anywhere. `reason` is a closed vocabulary: the `unsafe-term:` suffix is
+always a member of the closed unsafe-terms table (pinned by test), so the
+whole reason space is finite and enumerable.
+
+### What this amendment does NOT change
+
+- **Nothing new executes.** The remainder is display-only operator text: an
+  unsafe clause can never become a step (only `matched` clauses enter the
+  supported list, and the per-clause matcher puts `unsafe-shape` ahead of
+  `matched`), and the supported clauses run through the identical human plan
+  decision and execution-policy gates as before. Partition grants no
+  operation, argument, class, or authority.
+- **Zero supported clauses → today's refusals, unchanged.** The whole-goal
+  veto, `goal-unmatched`, `goal-ambiguous`, and ADR 0027's synthesis refusals
+  all stand byte-identical when partition does not apply.
+- **Fully-supported goals → ADR 0027 synthesis, untouched.** Partition is
+  tried only after synthesis fails, so an all-supported multi-clause goal
+  produces the identical turn it did before, with no remainder field.
+- **Single-clause goals keep all existing behavior byte-identical** — one
+  clause can never be both supported and unserved.
+- **No new refusal or summary codes.** The one cap interaction (more than
+  seven *supported* clauses in a mixed goal) reuses the existing honest
+  `goal-too-many-steps` code; unserved clauses are text, not steps, and never
+  count against the cap.
+- **No wire change.** The plan-proposal grammar, envelope fields, budgets,
+  and every consent surface are untouched.
+
+### Follow-up owed (UI lane)
+
+The receipt must eventually carry the remainder so "partially done" can never
+read as "done" in the run's durable record — the plan card and receipt
+rendering of `unservedClauses` is the UI/workspace lane's follow-up, not this
+amendment's code.

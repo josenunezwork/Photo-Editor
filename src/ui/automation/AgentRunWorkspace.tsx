@@ -198,6 +198,10 @@ import {
   type AgentRunTelemetryRecorder,
 } from "@/lib/automation/agent/agentRunTelemetry";
 import {
+  consumeAgentWorkspaceGoalDraft,
+  useAgentWorkspaceGoalDraftStore,
+} from '@/lib/agentWorkspaceGoalDraft';
+import {
   defaultAgentRunHistoryStore,
   type AgentRunHistoryStore,
 } from "@/lib/automation/agent/agentRunHistoryStore";
@@ -426,6 +430,11 @@ const SaveRunAsProcedure = lazy(async () => ({
 }));
 const AgentRunShortcutsDialog = lazy(async () => ({
   default: (await import("./runWorkspace/AgentRunShortcutsDialog")).AgentRunShortcutsDialog,
+}));
+// ADR 0028 — the settled-run → Jobs bridge offer; lazy like every other
+// terminal-row card so the recipe library never enters the boot path.
+const ApplyRunToProject = lazy(async () => ({
+  default: (await import("./runWorkspace/ApplyRunToProject")).ApplyRunToProject,
 }));
 
 function AgentRunDeferredSurface({
@@ -716,7 +725,12 @@ export function AgentRunWorkspace({
     view: AgentRunPlanViewV1;
     resolve: (decision: "approve" | "decline") => void;
     sharePreviews: boolean;
+    /** ADR 0024 partition remainder: operator-authored clauses this plan does NOT serve. */
+    unservedClauses: readonly { text: string; reason: string }[] | null;
   }> | null>(null);
+  // Set by the local-planner branch when a partitioned plan arrives; consumed when the review
+  // card is built. Display-only operator text (ADR 0024 amendment) — never steps, never wire.
+  const planUnservedClausesRef = useRef<readonly { text: string; reason: string }[] | null>(null);
   const pendingPlanReviewRef = useRef<Readonly<{
     view: AgentRunPlanViewV1;
     resolve: (decision: "approve" | "decline") => void;
@@ -1302,7 +1316,11 @@ export function AgentRunWorkspace({
         if (signal.aborted) return abort();
         const pending = Object.freeze({ view, resolve: finish });
         pendingPlanSharePreviewsRef.current = false;
-        const review = Object.freeze({ ...pending, sharePreviews: false });
+        const review = Object.freeze({
+          ...pending,
+          sharePreviews: false,
+          unservedClauses: planUnservedClausesRef.current,
+        });
         pendingPlanReviewRef.current = review;
         setPendingPlanReview(review);
       }),
@@ -2927,6 +2945,10 @@ export function AgentRunWorkspace({
           // labeled local-planner block, never in "Agent says": the local
           // envelope structurally carries no `intent` narration field.
           setLocalPlannerIntent(planned.localIntent);
+          planUnservedClausesRef.current =
+            planned.unservedClauses !== undefined && planned.unservedClauses.length > 0
+              ? planned.unservedClauses
+              : null;
           response = planned.envelope;
         } else {
           const loadCompanion = loadAgentCompanion;
@@ -4382,6 +4404,42 @@ export function AgentRunWorkspace({
     }
   };
 
+  /**
+   * ADR 0028 — the settled-run → Jobs bridge handoff. The card has already
+   * saved the minted recipe draft into the device-local custom recipe
+   * library; this adds the reviewed current document to the chosen (or a
+   * fresh) project and opens the existing Automate Project workspace, where
+   * every project-batch consent — project review, target selection, test
+   * photo, explicit queue gesture — still happens. Nothing is queued here,
+   * and no local-region handoff is staged.
+   */
+  const openAutomateProjectForMintedRecipe = async (
+    projectId: string | null,
+  ): Promise<void> => {
+    if (!currentDocument || !actions || handoffBusy)
+      throw new Error("jobs-bridge-unavailable");
+    setHandoffBusy(true);
+    try {
+      const library = useLibraryStore.getState();
+      const project = projectId
+        ? (library.projects.find((candidate) => candidate.id === projectId) ??
+          null)
+        : await library.createProject(
+            (currentDocument.name.trim() || "Untitled") + " Batch",
+          );
+      if (!project) throw new Error("project-unavailable");
+      await addCurrentDocument({
+        actions,
+        addDocumentToProject: useLibraryStore.getState().addDocumentToProject,
+        document: currentDocument,
+        projectId: project.id,
+      });
+      useLibraryStore.getState().openProjectAutomation(project.id);
+    } finally {
+      setHandoffBusy(false);
+    }
+  };
+
   const terminalStage =
     stage === "idle" || stage === "finished" || stage === "stopped";
   const receiptStage = terminalStage
@@ -4646,6 +4704,25 @@ export function AgentRunWorkspace({
     selectRectReviewLiveRef.current = null;
     setGoal(nextGoal);
   };
+
+  // IMP39 front door: the command palette publishes a drafted goal into a one-shot mailbox and
+  // opens this workspace; this is the consumer. Draft ONLY — the same updateGoal(...) path a
+  // Run History "Use as New Goal" click takes, so every teardown (consent revocation, preview
+  // invalidation) applies identically, and nothing runs, prepares, or consents. A live run's
+  // locked goal is never replaced: the draft stays pending rather than being dropped, so ending
+  // the run and reopening the workspace still honours what the person asked for.
+  const pendingGoalDraftSeq = useAgentWorkspaceGoalDraftStore(
+    (state) => state.pending?.seq ?? 0,
+  );
+  useEffect(() => {
+    if (pendingGoalDraftSeq === 0 || goalLocked) return;
+    const drafted = consumeAgentWorkspaceGoalDraft();
+    if (drafted === null) return;
+    updateGoal(drafted);
+    focus.afterFrame({ preventScroll: true, target: "goalInput" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- updateGoal is a stable-by-content
+    // plain function of refs/setters; focus is the stable registry. Seq + lock are the triggers.
+  }, [pendingGoalDraftSeq, goalLocked]);
   const startContinuation = () => {
     if (!availableContinuationSeed) return;
     // This must remain the workspace's ordinary goal-edit path: it revokes
@@ -6599,6 +6676,7 @@ export function AgentRunWorkspace({
                   );
                 }}
                 sharePreviews={pendingPlanReview.sharePreviews}
+                unservedClauses={pendingPlanReview.unservedClauses ?? undefined}
                 view={pendingPlanReview.view}
               />
             ) : null}
@@ -7496,6 +7574,18 @@ export function AgentRunWorkspace({
             {terminalStage && hasRunReceipt && deferredResults.length === 0 ? <AgentRunDeferredSurface><SaveRunAsProcedure
               ledger={acceptedMutationLedger}
               mutationsUsed={mutations}
+              visible
+            /></AgentRunDeferredSurface> : null}
+            {/* ADR 0028 — the settled-run → Jobs bridge. Renders only on a
+                settled run; the card itself withholds the offer unless every
+                committed edit is recipe-expressible, and every project-batch
+                consent still happens inside the Automate Project workspace. */}
+            {terminalStage && hasRunReceipt && deferredResults.length === 0 ? <AgentRunDeferredSurface><ApplyRunToProject
+              busy={handoffBusy}
+              ledger={acceptedMutationLedger}
+              mutationsUsed={mutations}
+              onOpenAutomateProject={openAutomateProjectForMintedRecipe}
+              projects={libraryProjects}
               visible
             /></AgentRunDeferredSurface> : null}
           </AgentRunRegion>

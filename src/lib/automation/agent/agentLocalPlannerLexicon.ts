@@ -30,7 +30,7 @@
 import { getOpDefinition } from '@/engine/ops/registry';
 import { AGENT_LAYER_BLEND_MODE_IDS } from './agentDocumentGraph';
 import type { AgentAdjustmentOpV1 } from './agentAdjustment';
-import { AGENT_EFFECT_OPS_V1 } from './agentEffect';
+import { AGENT_EFFECT_OPS_V1, type AgentEffectOpV1 } from './agentEffect';
 import type { AgentImageInspectionMetric } from './agentImageInspection';
 import { AGENT_LAYER_MASK_OPERATIONS_V1 } from './agentLayerMask';
 import type { AgentOutcomeMetricV1 } from './agentOutcomeAssertion';
@@ -45,12 +45,29 @@ export type AgentLocalPlannerIntentIdV1 =
   | 'adjust-vibrance'
   | 'adjust-color-temperature'
   | 'adjust-sharpen'
+  | 'adjust-vignette'
+  | 'adjust-clarity'
+  | 'adjust-posterize'
+  | 'adjust-solarize'
+  | 'adjust-invert'
+  | 'adjust-sepia'
   | 'layer-opacity'
   | 'layer-visibility-hide'
   | 'layer-visibility-show'
   | 'layer-blend-mode';
 
-export type AgentLocalPlannerToolV1 = 'gimpshop.add_adjustment' | 'gimpshop.set_layer_properties';
+/**
+ * IMP38 lexicon breadth: `gimpshop.manage_effect` joins the single-intent tool
+ * set for registry effect ops outside the five-op adjustment wire contract.
+ * Effect intents are document-target `add` commands only; the unchanged
+ * execution policy (`goalExplicitlyAllowsEffect`) demands EVERY registry
+ * parameter of the op be named and numerically bound in the goal text, so the
+ * builder below mirrors exactly that rule.
+ */
+export type AgentLocalPlannerToolV1 =
+  | 'gimpshop.add_adjustment'
+  | 'gimpshop.manage_effect'
+  | 'gimpshop.set_layer_properties';
 
 /**
  * One directional outcome prediction: a closed metric plus the sign of the
@@ -108,11 +125,27 @@ export interface AgentLocalPlannerCompositeRecipeV1 {
 export const AGENT_LOCAL_PLANNER_LEXICON_BREADTH_V1 = freeze({
   singleIntentFamilies: freeze([
     freeze({ id: 'non-destructive-adjustments', intentIds: freeze(['adjust-exposure', 'adjust-brightness-contrast', 'adjust-vibrance', 'adjust-color-temperature', 'adjust-sharpen']) }),
+    freeze({ id: 'registry-effects', intentIds: freeze(['adjust-vignette', 'adjust-clarity', 'adjust-posterize', 'adjust-solarize', 'adjust-invert', 'adjust-sepia']) }),
     freeze({ id: 'active-layer-properties', intentIds: freeze(['layer-opacity', 'layer-visibility-hide', 'layer-visibility-show', 'layer-blend-mode']) }),
   ]),
   declinedCompositeWorkflows: freeze([
     freeze({ id: 'flatten-and-sharpen-for-export', reason: 'Flattening and export are destructive or external work, so neither belongs in the fixed local lexicon.' }),
     freeze({ id: 'straighten-and-crop-free-tidy', reason: 'Geometry and crop workflows need person-defined coordinates or bounds, which fixed local arguments may not invent.' }),
+  ]),
+  /**
+   * IMP38 considered-and-declined single intents, recorded as data so the next
+   * widening pass does not re-litigate them. The unsafe-term table stays
+   * authoritative: an intent whose only natural phrasing contains an unsafe
+   * term is structurally out of scope, never a reason to soften that table.
+   */
+  declinedSingleIntents: freeze([
+    freeze({ id: 'gaussian-blur', reason: 'The policy grammar requires the op name, and every phrasing of it contains the unsafe term "blur"; the goal is unsafe-shape before matching can happen.' }),
+    freeze({ id: 'noise-grain', reason: 'No closed registry effect op serves grain or noise reduction (the denoise family is photo-actions, and film grain is seed-driven), and "noise"/"denoise" are unsafe terms besides.' }),
+    freeze({ id: 'hue-saturation', reason: 'The policy grammar requires the "hue saturation" op name and a bound "saturation" value, and "saturation"/"saturate" already trigger adjust-vibrance, so every admissible goal ties two intents (ambiguous).' }),
+    freeze({ id: 'threshold', reason: 'A "threshold" trigger term would tie against adjust-sharpen whenever a sharpen goal states its own threshold parameter, regressing previously served goals into ambiguity.' }),
+    freeze({ id: 'black-white-single', reason: 'The policy requires all six channel weights named and bound in goal text; no natural sentence carries them, and the composite black-white-toned recipe already serves the phrasing.' }),
+    freeze({ id: 'layer-lock-unlock-rename', reason: 'gimpshop.manage_layer_stack is class layer-stack, outside the plan-deferrable classes, so a matched lock/rename clause would put a plan-step-forbidden step into every synthesized or partitioned plan and dead-end mixed goals that partition serves today.' }),
+    freeze({ id: 'add-text-headline', reason: 'The policy admits operator-quoted text content, but its grammar requires the words "text layer", and "text" is an unsafe term; every admissible goal is unsafe-shape before matching. Out of scope without weakening the unsafe table.' }),
   ]),
 });
 
@@ -125,6 +158,12 @@ export interface AgentLocalPlannerIntentV1 {
   /** For `gimpshop.add_adjustment` intents, the closed registry op. */
   readonly adjustmentOp?: AgentAdjustmentOpV1;
   /**
+   * For `gimpshop.manage_effect` intents, the closed registry op. Fully
+   * numeric (slider/angle) parameter surfaces only, so every argument value
+   * is goal-text-provable under the unchanged execution policy.
+   */
+  readonly effectOp?: AgentEffectOpV1;
+  /**
    * `goal-derived`: the direction comes from the sign of the goal-stated
    * value; fixed directions belong to the visibility intents; `null` means no
    * meaningful direction (blend mode).
@@ -134,6 +173,12 @@ export interface AgentLocalPlannerIntentV1 {
   readonly inspectionGroups: readonly AgentImageInspectionMetric[];
   /** Expectation metrics this intent predicts (subset actually emitted). */
   readonly expectationMetrics: readonly AgentOutcomeMetricV1[];
+  /**
+   * Canonical positive goal, pinned by test to (a) match exactly this intent,
+   * (b) build a complete bounded proposal, and (c) pass the unchanged
+   * execution policy. New intents regress here first, loudly.
+   */
+  readonly exampleGoal: string;
 }
 
 function intent(value: AgentLocalPlannerIntentV1): AgentLocalPlannerIntentV1 {
@@ -145,12 +190,40 @@ function intent(value: AgentLocalPlannerIntentV1): AgentLocalPlannerIntentV1 {
   });
 }
 
+function requiredOperation<T extends string>(values: readonly T[], expected: T): T {
+  const found = values.find((value) => value === expected);
+  if (found === undefined) throw new Error(`Missing closed local-planner operation: ${expected}`);
+  return found;
+}
+
+const COLOR_TEMPERATURE_OPERATION = requiredOperation(AGENT_EFFECT_OPS_V1, 'color-temperature');
+const VIGNETTE_OPERATION = requiredOperation(AGENT_EFFECT_OPS_V1, 'vignette');
+const VIBRANCE_OPERATION = requiredOperation(AGENT_EFFECT_OPS_V1, 'vibrance');
+const BRIGHTNESS_CONTRAST_OPERATION = requiredOperation(AGENT_EFFECT_OPS_V1, 'brightness-contrast');
+const SHARPEN_OPERATION = requiredOperation(AGENT_EFFECT_OPS_V1, 'sharpen');
+const BLACK_WHITE_OPERATION = requiredOperation(AGENT_EFFECT_OPS_V1, 'black-white');
+const CLARITY_OPERATION = requiredOperation(AGENT_EFFECT_OPS_V1, 'clarity');
+const POSTERIZE_OPERATION = requiredOperation(AGENT_EFFECT_OPS_V1, 'posterize');
+const SOLARIZE_OPERATION = requiredOperation(AGENT_EFFECT_OPS_V1, 'solarize');
+const INVERT_OPERATION = requiredOperation(AGENT_EFFECT_OPS_V1, 'invert-perceptual');
+const SEPIA_OPERATION = requiredOperation(AGENT_EFFECT_OPS_V1, 'sepia');
+const COLOR_RANGE_OPERATION = requiredOperation(AGENT_SELECTION_OPERATIONS_V1, 'color-range');
+const CLEAR_SELECTION_OPERATION = requiredOperation(AGENT_SELECTION_OPERATIONS_V1, 'clear');
+const ADD_MASK_FROM_SELECTION_OPERATION = requiredOperation(AGENT_LAYER_MASK_OPERATIONS_V1, 'add-mask-from-selection');
+
 /**
  * The closed intent table. Only capabilities the catalog marks `agent-run` +
  * `agent-with-review` and that are genuinely non-destructive appear here:
- * registry-bounded non-destructive adjustments (`non-destructive-effects`)
- * and reversible layer properties (`layer-properties`). Destructive, spatial,
- * selection, export, text, and cross-document work is intentionally absent.
+ * registry-bounded non-destructive adjustments and effects
+ * (`non-destructive-effects`) and reversible layer properties
+ * (`layer-properties`). Destructive, spatial, selection, export, text, and
+ * cross-document work is intentionally absent.
+ *
+ * Effect intents (IMP38) admit only registry ops whose entire parameter
+ * surface is numeric sliders/angles: the unchanged execution policy proves a
+ * document-target effect `add` by requiring EVERY registry parameter named
+ * and bound in the goal text, so an op with a choice/color/levels parameter
+ * has no goal-text-provable arg shape here (see `declinedSingleIntents`).
  */
 export const AGENT_LOCAL_PLANNER_INTENTS_V1: readonly AgentLocalPlannerIntentV1[] = freeze([
   intent({
@@ -161,6 +234,7 @@ export const AGENT_LOCAL_PLANNER_INTENTS_V1: readonly AgentLocalPlannerIntentV1[
     direction: 'goal-derived',
     inspectionGroups: ['luminance-percentiles'],
     expectationMetrics: ['luminance-p50'],
+    exampleGoal: 'Add an exposure adjustment to the whole image with exposure 0.5.',
   }),
   intent({
     id: 'adjust-brightness-contrast',
@@ -170,6 +244,7 @@ export const AGENT_LOCAL_PLANNER_INTENTS_V1: readonly AgentLocalPlannerIntentV1[
     direction: 'goal-derived',
     inspectionGroups: ['luminance-percentiles', 'contrast'],
     expectationMetrics: ['luminance-p50', 'contrast-p01-to-p99'],
+    exampleGoal: 'Add a brightness contrast adjustment to the whole image with brightness 0.2 and contrast 0.1.',
   }),
   intent({
     id: 'adjust-vibrance',
@@ -181,15 +256,17 @@ export const AGENT_LOCAL_PLANNER_INTENTS_V1: readonly AgentLocalPlannerIntentV1[
     // intent observes nothing and emits no expectation (never a fake one).
     inspectionGroups: [],
     expectationMetrics: [],
+    exampleGoal: 'Add a vibrance adjustment to the whole image with vibrance 0.3.',
   }),
   intent({
     id: 'adjust-color-temperature',
-    terms: ['temperature', 'warm', 'warmer', 'cool', 'cooler', 'tint'],
+    terms: ['temperature', 'warm', 'warmer', 'warmth', 'cool', 'cooler', 'tint'],
     tool: 'gimpshop.add_adjustment',
     adjustmentOp: 'color-temperature',
     direction: 'goal-derived',
     inspectionGroups: ['channel-means'],
     expectationMetrics: ['channel-mean-red', 'channel-mean-blue'],
+    exampleGoal: 'Add a color temperature adjustment to the whole image with temperature 0.2.',
   }),
   intent({
     id: 'adjust-sharpen',
@@ -199,6 +276,94 @@ export const AGENT_LOCAL_PLANNER_INTENTS_V1: readonly AgentLocalPlannerIntentV1[
     direction: 'increase',
     inspectionGroups: ['edge-sharpness'],
     expectationMetrics: ['edge-sharpness-adjacent-rgb-delta'],
+    // "scale" is an unsafe term (spatial family), so the canonical sharpen
+    // command binds std dev instead — the shipped "Sharpen with scale 1."
+    // starter is unsafe-shaped for the same reason (pre-existing, pinned in
+    // the collision-regression suite).
+    exampleGoal: 'Add a sharpen adjustment to the whole image with std dev 0.9.',
+  }),
+  intent({
+    id: 'adjust-vignette',
+    terms: ['vignette'],
+    tool: 'gimpshop.manage_effect',
+    effectOp: VIGNETTE_OPERATION,
+    direction: 'goal-derived',
+    // Pinned-empty template: whether the MEDIAN luminance moves depends on
+    // the operator-chosen midpoint/roundness/feather coverage (a high
+    // midpoint leaves the median pixel untouched), so the amount's sign alone
+    // cannot honestly promise any whole-image metric. The warm-vintage recipe
+    // predicts luminance-p50 only because its FIXED wide-feather args
+    // guarantee coverage; operator-chosen args do not.
+    inspectionGroups: [],
+    expectationMetrics: [],
+    exampleGoal: 'Add a vignette effect to the whole image with amount -0.3, midpoint 0.5, roundness 0.5, and feather 0.6.',
+  }),
+  intent({
+    id: 'adjust-clarity',
+    terms: ['clarity'],
+    tool: 'gimpshop.manage_effect',
+    effectOp: CLARITY_OPERATION,
+    direction: 'goal-derived',
+    // Same physics as the portrait-warm-soft recipe step: clarity is signed
+    // local contrast, so the goal-stated amount's sign predicts the direction
+    // of adjacent-RGB edge deltas — and nothing about magnitude.
+    inspectionGroups: ['edge-sharpness'],
+    expectationMetrics: ['edge-sharpness-adjacent-rgb-delta'],
+    exampleGoal: 'Add a clarity effect to the whole image with amount 0.3 and radius 40.',
+  }),
+  intent({
+    id: 'adjust-posterize',
+    terms: ['posterize'],
+    tool: 'gimpshop.manage_effect',
+    effectOp: POSTERIZE_OPERATION,
+    direction: null,
+    // Pinned-empty template: quantizing to N levels moves each percentile
+    // toward its nearest quantization step, a direction that depends on the
+    // image's histogram, not on the goal-stated level count.
+    inspectionGroups: [],
+    expectationMetrics: [],
+    exampleGoal: 'Add a posterize effect to the whole image with levels 4.',
+  }),
+  intent({
+    id: 'adjust-solarize',
+    terms: ['solarize'],
+    tool: 'gimpshop.manage_effect',
+    effectOp: SOLARIZE_OPERATION,
+    direction: null,
+    // Pinned-empty template: solarize inverts only the pixels above the
+    // goal-stated threshold, so every whole-image direction depends on how
+    // much of THIS image sits above it. No honest fixed sign exists.
+    inspectionGroups: [],
+    expectationMetrics: [],
+    exampleGoal: 'Add a solarize effect to the whole image with threshold 0.5.',
+  }),
+  intent({
+    id: 'adjust-invert',
+    terms: ['invert'],
+    tool: 'gimpshop.manage_effect',
+    effectOp: INVERT_OPERATION,
+    direction: null,
+    // Pinned-empty template: inversion flips luminance AROUND the midpoint,
+    // so the median's direction is a fact about the measured baseline (above
+    // or below mid), not about the args — and the closed prediction shape
+    // carries a fixed sign, which would be a guess here.
+    inspectionGroups: [],
+    expectationMetrics: [],
+    exampleGoal: 'Apply an invert filter to the whole image.',
+  }),
+  intent({
+    id: 'adjust-sepia',
+    terms: ['sepia'],
+    tool: 'gimpshop.manage_effect',
+    effectOp: SEPIA_OPERATION,
+    direction: null,
+    // Pinned-empty template: the closed metric vocabulary has no chroma
+    // scalar (the named ADR 0026-amendment follow-up), and the per-channel
+    // mean directions under the sepia mix depend on the image's channel
+    // balance, not on the goal-stated amount.
+    inspectionGroups: [],
+    expectationMetrics: [],
+    exampleGoal: 'Add a sepia effect to the whole image with amount 0.8.',
   }),
   intent({
     id: 'layer-opacity',
@@ -207,6 +372,7 @@ export const AGENT_LOCAL_PLANNER_INTENTS_V1: readonly AgentLocalPlannerIntentV1[
     direction: 'goal-derived',
     inspectionGroups: ['alpha-coverage'],
     expectationMetrics: ['alpha-mean-opacity'],
+    exampleGoal: 'Set the active layer opacity to 60%.',
   }),
   intent({
     id: 'layer-visibility-hide',
@@ -215,6 +381,7 @@ export const AGENT_LOCAL_PLANNER_INTENTS_V1: readonly AgentLocalPlannerIntentV1[
     direction: 'decrease',
     inspectionGroups: ['alpha-coverage'],
     expectationMetrics: ['alpha-mean-opacity'],
+    exampleGoal: 'Hide the active layer.',
   }),
   intent({
     id: 'layer-visibility-show',
@@ -223,6 +390,7 @@ export const AGENT_LOCAL_PLANNER_INTENTS_V1: readonly AgentLocalPlannerIntentV1[
     direction: 'increase',
     inspectionGroups: ['alpha-coverage'],
     expectationMetrics: ['alpha-mean-opacity'],
+    exampleGoal: 'Show the active layer.',
   }),
   intent({
     id: 'layer-blend-mode',
@@ -231,6 +399,7 @@ export const AGENT_LOCAL_PLANNER_INTENTS_V1: readonly AgentLocalPlannerIntentV1[
     direction: null,
     inspectionGroups: [],
     expectationMetrics: [],
+    exampleGoal: 'Set the active layer blend mode to multiply.',
   }),
 ]);
 
@@ -249,23 +418,6 @@ export const AGENT_LOCAL_PLANNER_UNSAFE_TERMS_V1: readonly string[] = freeze([
   'undo', 'revert', 'redo',
   'blur', 'denoise', 'noise', 'dehaze', 'merge', 'flatten', 'rasterize',
 ]);
-
-function requiredOperation<T extends string>(values: readonly T[], expected: T): T {
-  const found = values.find((value) => value === expected);
-  if (found === undefined) throw new Error(`Missing closed local-planner operation: ${expected}`);
-  return found;
-}
-
-const COLOR_TEMPERATURE_OPERATION = requiredOperation(AGENT_EFFECT_OPS_V1, 'color-temperature');
-const VIGNETTE_OPERATION = requiredOperation(AGENT_EFFECT_OPS_V1, 'vignette');
-const VIBRANCE_OPERATION = requiredOperation(AGENT_EFFECT_OPS_V1, 'vibrance');
-const BRIGHTNESS_CONTRAST_OPERATION = requiredOperation(AGENT_EFFECT_OPS_V1, 'brightness-contrast');
-const SHARPEN_OPERATION = requiredOperation(AGENT_EFFECT_OPS_V1, 'sharpen');
-const BLACK_WHITE_OPERATION = requiredOperation(AGENT_EFFECT_OPS_V1, 'black-white');
-const CLARITY_OPERATION = requiredOperation(AGENT_EFFECT_OPS_V1, 'clarity');
-const COLOR_RANGE_OPERATION = requiredOperation(AGENT_SELECTION_OPERATIONS_V1, 'color-range');
-const CLEAR_SELECTION_OPERATION = requiredOperation(AGENT_SELECTION_OPERATIONS_V1, 'clear');
-const ADD_MASK_FROM_SELECTION_OPERATION = requiredOperation(AGENT_LAYER_MASK_OPERATIONS_V1, 'add-mask-from-selection');
 
 const compositeRecipe = (recipe: AgentLocalPlannerCompositeRecipeV1): AgentLocalPlannerCompositeRecipeV1 => freeze({
   ...recipe,
@@ -597,6 +749,59 @@ function buildAdjustment(
   });
 }
 
+/**
+ * Registry effect ops whose zero `amount` is the identity transform. Their
+ * builder refuses `no-op` at amount 0 instead of proposing a change that
+ * changes nothing. Deliberately NOT solarize (threshold 0 still inverts every
+ * pixel above black), posterize (levels start at 1, and 1 is a hard quantize),
+ * or invert (parameterless, always a change).
+ */
+const AMOUNT_IDENTITY_EFFECT_OPS: readonly AgentEffectOpV1[] = freeze([
+  VIGNETTE_OPERATION,
+  CLARITY_OPERATION,
+  SEPIA_OPERATION,
+]);
+
+/**
+ * Builds a document-target `manage_effect` add. Mirrors the execution
+ * policy's own proof rule for unplanned effect adds: EVERY registry parameter
+ * of the op must be stated and numerically bound in the goal text — a partial
+ * parameter list would parse but be rejected as `effect_goal_unproven`, so
+ * refusing `incomplete-command` here is the same rule, stated earlier and
+ * with a friendlier refusal.
+ */
+function buildEffectAdd(op: AgentEffectOpV1, goal: string): AgentLocalPlannerBuildV1 {
+  const definition = getOpDefinition(op);
+  const params: Record<string, number> = Object.create(null);
+  for (const spec of definition.params) {
+    // The intent table only admits fully numeric ops; a non-numeric spec here
+    // means the registry changed under us, and the honest answer is refusal.
+    if (spec.kind !== 'slider' && spec.kind !== 'angle') return buildFailure('incomplete-command');
+    const value = readNumericBinding(goal, spacedParamName(spec.name), '');
+    if (value === null || value < spec.min || value > spec.max) return buildFailure('incomplete-command');
+    params[spec.name] = value;
+  }
+  if (AMOUNT_IDENTITY_EFFECT_OPS.includes(op) && params.amount === 0) return buildFailure('no-op');
+  const predictions: { metric: AgentOutcomeMetricV1; sign: 1 | -1 }[] = [];
+  // Clarity is signed local contrast: the goal-stated amount's sign predicts
+  // the direction of adjacent-RGB edge deltas (portrait-warm-soft precedent).
+  // Every other effect intent's template is pinned empty at the intent table.
+  if (op === CLARITY_OPERATION && typeof params.amount === 'number' && params.amount !== 0) {
+    predictions.push({ metric: 'edge-sharpness-adjacent-rgb-delta', sign: params.amount > 0 ? 1 : -1 });
+  }
+  return freeze({
+    ok: true,
+    tool: 'gimpshop.manage_effect',
+    args: freeze(Object.assign(Object.create(null), {
+      action: 'add' as const,
+      target: 'document' as const,
+      op,
+      params: freeze(params),
+    })),
+    predictions: freeze(predictions.map((entry) => freeze(entry))),
+  });
+}
+
 function buildLayerOpacity(goal: string, context: AgentLocalPlannerBuildContextV1): AgentLocalPlannerBuildV1 {
   if (!context.activeLayerHandle || !context.activeLayer || context.activeLayer.locked) {
     return buildFailure('target-unavailable');
@@ -685,6 +890,10 @@ export function buildAgentLocalPlannerProposalV1(
     if (!matchedIntent.adjustmentOp) return buildFailure('incomplete-command');
     return buildAdjustment(matchedIntent.adjustmentOp, normalized);
   }
+  if (matchedIntent.tool === 'gimpshop.manage_effect') {
+    if (!matchedIntent.effectOp) return buildFailure('incomplete-command');
+    return buildEffectAdd(matchedIntent.effectOp, normalized);
+  }
   if (matchedIntent.id === 'layer-opacity') return buildLayerOpacity(normalized, context);
   if (matchedIntent.id === 'layer-visibility-hide') return buildLayerVisibility(normalized, context, false);
   if (matchedIntent.id === 'layer-visibility-show') return buildLayerVisibility(normalized, context, true);
@@ -742,11 +951,18 @@ export function segmentAgentLocalPlannerGoalClausesV1(goal: unknown): readonly s
   );
 }
 
+/**
+ * One clause the planner can serve: the trimmed operator-authored substring
+ * plus the exactly-one intent it matched. Shared by ADR 0027 synthesis (all
+ * clauses supported) and the ADR 0024 amendment's partition (some are not).
+ */
+export type AgentLocalPlannerSupportedClauseV1 = Readonly<{ text: string; intent: AgentLocalPlannerIntentV1 }>;
+
 export type AgentLocalPlannerSynthesisV1 =
   | Readonly<{
       kind: 'synthesized';
       /** Ordered exactly as stated in the goal; duplicates are permitted. */
-      clauses: readonly Readonly<{ text: string; intent: AgentLocalPlannerIntentV1 }>[];
+      clauses: readonly AgentLocalPlannerSupportedClauseV1[];
     }>
   | Readonly<{ kind: 'clause-ambiguous'; clauseText: string; intentIds: readonly AgentLocalPlannerIntentIdV1[] }>
   | Readonly<{ kind: 'too-many-clauses'; clauseCount: number }>
@@ -757,9 +973,11 @@ export type AgentLocalPlannerSynthesisV1 =
  * ADR 0027 plan synthesis: segment the goal, then require every clause to
  * match EXACTLY ONE intent at a unique top score via the unchanged
  * `matchAgentLocalPlannerGoalV1`. A clause that is ambiguous or unmatched
- * fails the WHOLE synthesis — partitioning supported clauses away from
- * unsupported ones is explicitly future work under a separate ADR 0024
- * amendment, not built here.
+ * fails the WHOLE synthesis — a synthesized plan never silently drops a
+ * clause. Mixed goals are instead served by the ADR 0024 amendment's
+ * `partitionAgentLocalPlannerGoalClausesV1` below, which the planner tries
+ * AFTER synthesis fails and which carries the unserved clauses as an explicit
+ * operator-visible remainder rather than dropping them.
  *
  * The individually-admissible invariant: because each clause is matched by
  * the single-intent matcher, a synthesized plan can only union intents from
@@ -779,18 +997,100 @@ export function synthesizeAgentLocalPlannerGoalV1(goal: unknown): AgentLocalPlan
   if (clauses.length > AGENT_LOCAL_PLANNER_SYNTHESIS_MAX_CLAUSES_V1) {
     return freeze({ kind: 'too-many-clauses', clauseCount: clauses.length });
   }
-  const matched: Readonly<{ text: string; intent: AgentLocalPlannerIntentV1 }>[] = [];
+  const matched: AgentLocalPlannerSupportedClauseV1[] = [];
   for (const text of clauses) {
     const match = matchAgentLocalPlannerGoalV1(text);
     if (match.kind === 'ambiguous') {
       return freeze({ kind: 'clause-ambiguous', clauseText: text, intentIds: match.intentIds });
     }
     // `unmatched` fails the synthesis. `unsafe-shape` is defensively treated
-    // the same way: the planner refuses an unsafe WHOLE goal before ever
-    // trying synthesis, so an unsafe clause here means the caller skipped
-    // that gate — fail closed rather than plan around it.
+    // the same way: an unsafe clause never synthesizes — the planner routes
+    // unsafe-containing goals through the ADR 0024 amendment's partition
+    // instead, which lists the clause as unserved rather than planning it.
     if (match.kind !== 'matched') return freeze({ kind: 'clause-unmatched', clauseText: text });
     matched.push(freeze({ text, intent: match.intent }));
   }
   return freeze({ kind: 'synthesized', clauses: freeze(matched) });
+}
+
+/* ------------------------------------------------------------------ *
+ * ADR 0024 amendment: partition, not veto
+ * ------------------------------------------------------------------ */
+
+/**
+ * Per-clause reason a partitioned goal's clause went unserved. A CLOSED
+ * vocabulary in the existing closed-table idiom: `unmatched` and `ambiguous`
+ * are literal; `unsafe-term:<term>`'s suffix is always drawn from the closed
+ * `AGENT_LOCAL_PLANNER_UNSAFE_TERMS_V1` table (pinned by test), so the whole
+ * reason space is finite and enumerable. Never model text.
+ */
+export type AgentLocalPlannerUnservedClauseReasonV1 =
+  | 'unmatched'
+  | 'ambiguous'
+  | `unsafe-term:${string}`;
+
+/**
+ * One unserved clause of a partitioned goal: the trimmed OPERATOR-AUTHORED
+ * substring exactly as typed (never normalized, never model text) plus the
+ * closed reason code. Display-only: an unserved clause never becomes a step,
+ * an argument, or any other executable thing.
+ */
+export type AgentLocalPlannerUnservedClauseV1 = Readonly<{
+  text: string;
+  reason: AgentLocalPlannerUnservedClauseReasonV1;
+}>;
+
+export type AgentLocalPlannerPartitionV1 =
+  | Readonly<{
+      kind: 'partitioned';
+      /** Clauses the closed lexicon serves, ordered exactly as stated. */
+      supported: readonly AgentLocalPlannerSupportedClauseV1[];
+      /** Clauses handed back to the operator, ordered exactly as stated. */
+      unserved: readonly AgentLocalPlannerUnservedClauseV1[];
+    }>
+  | Readonly<{ kind: 'not-applicable' }>;
+
+/**
+ * ADR 0024 amendment ("the honest ceiling is a partition, not a veto"):
+ * segment the goal under ADR 0027's unchanged closed grammar, then classify
+ * every clause independently with the unchanged single-intent matcher —
+ * supported (exactly one intent at a unique top score), or unserved with a
+ * closed reason (`unsafe-term:<term>` / `unmatched` / `ambiguous`).
+ *
+ * Partition applies ONLY to genuinely mixed goals: it returns `partitioned`
+ * when at least one clause is supported AND at least one is not. Everything
+ * else is `not-applicable`, so
+ *
+ * - a single-clause goal keeps today's behavior byte-identical (one clause
+ *   can never be both supported and unserved);
+ * - a fully-supported multi-clause goal stays on the ADR 0027 synthesis path
+ *   (which the planner tries first) untouched;
+ * - a zero-supported goal keeps today's whole-goal refusals unchanged.
+ *
+ * An unsafe clause can NEVER become a step: only `matched` clauses enter
+ * `supported`, and the per-clause matcher's precedence puts `unsafe-shape`
+ * ahead of `matched`, so a clause containing an unsafe term is structurally
+ * excluded from the supported list. Partition grants nothing: the supported
+ * clauses flow through the same plan-proposal offer, human plan decision,
+ * drift matcher, and byte-unchanged execution policy as ADR 0027 synthesis.
+ */
+export function partitionAgentLocalPlannerGoalClausesV1(goal: unknown): AgentLocalPlannerPartitionV1 {
+  const clauses = segmentAgentLocalPlannerGoalClausesV1(goal);
+  if (!clauses || clauses.length < 2) return freeze({ kind: 'not-applicable' });
+  const supported: AgentLocalPlannerSupportedClauseV1[] = [];
+  const unserved: AgentLocalPlannerUnservedClauseV1[] = [];
+  for (const text of clauses) {
+    const match = matchAgentLocalPlannerGoalV1(text);
+    if (match.kind === 'matched') {
+      supported.push(freeze({ text, intent: match.intent }));
+    } else if (match.kind === 'unsafe-shape') {
+      // `matchedTerms` is non-empty by construction for `unsafe-shape`; the
+      // first entry is the closed table's first matching term.
+      unserved.push(freeze({ text, reason: `unsafe-term:${match.matchedTerms[0]!}` as const }));
+    } else {
+      unserved.push(freeze({ text, reason: match.kind }));
+    }
+  }
+  if (supported.length === 0 || unserved.length === 0) return freeze({ kind: 'not-applicable' });
+  return freeze({ kind: 'partitioned', supported: freeze(supported), unserved: freeze(unserved) });
 }
