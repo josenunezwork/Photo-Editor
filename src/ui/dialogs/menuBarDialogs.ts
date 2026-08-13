@@ -20,6 +20,7 @@ export { DuplicateLayerDialog } from '@/ui/dialogs/DuplicateLayerDialog';
 export { NewGroupDialog } from '@/ui/dialogs/NewGroupDialog';
 export { NewGuideDialog } from '@/ui/dialogs/NewGuideDialog';
 export { NewLayerDialog } from '@/ui/dialogs/NewLayerDialog';
+export { PhotoActionDialog } from '@/ui/dialogs/PhotoActionDialog';
 export { RecentFilesDialog } from '@/ui/dialogs/RecentFilesDialog';
 export { RenameLayerDialog } from '@/ui/dialogs/RenameLayerDialog';
 export { SavedSelectionDialog } from '@/ui/dialogs/SavedSelectionDialog';

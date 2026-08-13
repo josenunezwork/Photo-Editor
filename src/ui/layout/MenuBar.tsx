@@ -6,6 +6,7 @@ import { AlertCircle, Box, Check, ClipboardList, Download, FileDown, LoaderCircl
 import { clsx } from 'clsx';
 
 import { editorCommandAutomationMeta, isEditorCommandParameters, type EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
+import { WHOLE_LAYER_FILTER_PARAMS } from '@/ui/canvas/pixelOps/wholeLayerFilterParams';
 import { errorMessage } from '@/lib/errors';
 import { clipboardErrorMessage, copyPaletteToClipboard, copyTextToClipboard, readPaletteFromClipboard } from '@/lib/clipboardText';
 import { CLIPBOARD_IMAGE_DOWNSCALES, clipboardImageScalePercent } from '@/lib/clipboardImage';
@@ -159,6 +160,7 @@ const RenameLayerDialog = lazy(async () => ({ default: (await importMenuBarDialo
 const TextLayerDialog = lazy(async () => ({ default: (await importMenuBarDialogs()).TextLayerDialog }));
 const SizeOnlyDialog = lazy(async () => ({ default: (await importMenuBarDialogs()).SizeOnlyDialog }));
 const NewGuideDialog = lazy(async () => ({ default: (await importMenuBarDialogs()).NewGuideDialog }));
+const PhotoActionDialog = lazy(async () => ({ default: (await importMenuBarDialogs()).PhotoActionDialog }));
 const RecentFilesDialog = lazy(async () => ({ default: (await importMenuBarDialogs()).RecentFilesDialog }));
 const SelectionAdjustDialog = lazy(async () => ({ default: (await importMenuBarDialogs()).SelectionAdjustDialog }));
 const ColorRangeDialog = lazy(async () => ({ default: (await importMenuBarDialogs()).ColorRangeDialog }));
@@ -557,6 +559,35 @@ export function MenuBar() {
   const [scaleAspectLocked, setScaleAspectLocked] = useState(true);
   const [scaleAspectRatio, setScaleAspectRatio] = useState(1.6);
   const [casDialogOpen, setCasDialogOpen] = useState(false);
+  /**
+   * The open parameterised photo action, or null (IMP32). One piece of state for all 21: the
+   * dialog is descriptor-driven, so there is nothing filter-specific to hold here beyond which
+   * filter it is and the values the operator has moved so far.
+   */
+  const [photoAction, setPhotoAction] = useState<{ method: string; label: string } | null>(null);
+  const [photoActionValues, setPhotoActionValues] = useState<EditorCommandParameters>({});
+
+  /** Opens the parameter dialog for one photo action, seeded with that filter's own defaults. */
+  const openPhotoAction = useCallback((method: string, label: string) => {
+    setPhotoActionValues({ ...(WHOLE_LAYER_FILTER_PARAMS[method]?.defaults ?? {}) });
+    setPhotoAction({ method, label });
+  }, []);
+
+  /**
+   * Applies the open photo action with the operator's values.
+   *
+   * The dialog closes FIRST. These filters are synchronous CPU work behind a two-frame yield, so
+   * leaving the dialog mounted would freeze it visibly mid-dismiss rather than handing the canvas
+   * its spinner.
+   */
+  const submitPhotoAction = useCallback(() => {
+    const open = photoAction;
+    if (!open) return;
+    const values = photoActionValues;
+    setPhotoAction(null);
+    const run = (actions as Record<string, ((options?: unknown, params?: EditorCommandParameters) => void) | undefined> | null)?.[open.method];
+    run?.(undefined, values);
+  }, [actions, photoAction, photoActionValues]);
   const [casWidth, setCasWidth] = useState(1600);
   const [casHeight, setCasHeight] = useState(1000);
   const [casAspectLocked, setCasAspectLocked] = useState(false);
@@ -602,7 +633,7 @@ export function MenuBar() {
   const menuDialogOpenRequested = newDialogOpen || newLayerDialogOpen || newGroupDialogOpen
     || duplicateLayerDialogOpen || renameLayerDialogOpen || textLayerDialogOpen
     || canvasDialogOpen || scaleDialogOpen || casDialogOpen || newGuideDialogOpen
-    || colorRangeDialogOpen || selectionAdjustDialogOpen || recentDialogOpen
+    || colorRangeDialogOpen || selectionAdjustDialogOpen || recentDialogOpen || photoAction !== null
     || savedSelectionDialogMode !== null;
   const menuDialogsVisible = menuDialogsMounted || menuDialogOpenRequested;
 
@@ -2658,28 +2689,28 @@ export function MenuBar() {
           { label: 'Auto Color', disabled: !canAddEffect, onSelect: applyAutoColor },
           { label: 'Auto Contrast', disabled: !canAddEffect, onSelect: applyAutoContrast },
           { label: 'Auto White Balance', disabled: !canAddEffect, onSelect: applyAutoWhiteBalance },
-          { label: 'Adaptive Equalize (CLAHE)', disabled: !canCutPixels, onSelect: () => actions?.adaptiveEqualize() },
-          { label: 'Dehaze', disabled: !canCutPixels, onSelect: () => actions?.dehazeImage() },
+          { label: 'Adaptive Equalize (CLAHE)…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('adaptiveEqualize', 'Adaptive Equalize (CLAHE)') },
+          { label: 'Dehaze…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('dehazeImage', 'Dehaze') },
           { label: 'Match Color to Layer Below', disabled: !canMatchColor, onSelect: () => actions?.matchColorToBelow() },
-          { label: 'Surface Blur', disabled: !canCutPixels, onSelect: () => actions?.surfaceBlur() },
-          { label: 'Pixel Sort', disabled: !canCutPixels, onSelect: () => actions?.pixelSortImage() },
-          { label: 'Quantize Colors', disabled: !canCutPixels, onSelect: () => actions?.quantizeColors() },
-          { label: 'Dither (Floyd–Steinberg)', disabled: !canCutPixels, onSelect: () => actions?.ditherImage() },
-          { label: 'Superpixel Mosaic', disabled: !canCutPixels, onSelect: () => actions?.superpixelMosaic() },
-          { label: 'Low Poly', disabled: !canCutPixels, onSelect: () => actions?.lowPolyImage() },
-          { label: 'Ink Sketch (XDoG)', disabled: !canCutPixels, onSelect: () => actions?.inkSketch() },
-          { label: 'Denoise (Non-Local Means)', disabled: !canCutPixels, onSelect: () => actions?.denoiseImage() },
-          { label: 'Retinex (MSRCR)', disabled: !canCutPixels, onSelect: () => actions?.retinexImage() },
-          { label: 'Edge-Preserving Smooth (Anisotropic)', disabled: !canCutPixels, onSelect: () => actions?.anisotropicSmooth() },
-          { label: 'Stipple (Weighted Voronoi)', disabled: !canCutPixels, onSelect: () => actions?.stippleImage() },
-          { label: 'Painterly (Anisotropic Kuwahara)', disabled: !canCutPixels, onSelect: () => actions?.oilPaintImage() },
-          { label: 'CMYK Halftone', disabled: !canCutPixels, onSelect: () => actions?.halftoneImage() },
-          { label: 'Canny Edges', disabled: !canCutPixels, onSelect: () => actions?.cannyEdges() },
-          { label: 'Normal Map', disabled: !canCutPixels, onSelect: () => actions?.generateNormalMap() },
-          { label: 'Total Variation Denoise', disabled: !canCutPixels, onSelect: () => actions?.tvDenoise() },
-          { label: 'Crosshatch Sketch', disabled: !canCutPixels, onSelect: () => actions?.crosshatchImage() },
-          { label: 'Median Filter', disabled: !canCutPixels, onSelect: () => actions?.medianDenoise() },
-          { label: 'Pixel Art', disabled: !canCutPixels, onSelect: () => actions?.pixelArtImage() },
+          { label: 'Surface Blur…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('surfaceBlur', 'Surface Blur') },
+          { label: 'Pixel Sort…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('pixelSortImage', 'Pixel Sort') },
+          { label: 'Quantize Colors…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('quantizeColors', 'Quantize Colors') },
+          { label: 'Dither (Floyd–Steinberg)…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('ditherImage', 'Dither (Floyd–Steinberg)') },
+          { label: 'Superpixel Mosaic…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('superpixelMosaic', 'Superpixel Mosaic') },
+          { label: 'Low Poly…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('lowPolyImage', 'Low Poly') },
+          { label: 'Ink Sketch (XDoG)…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('inkSketch', 'Ink Sketch (XDoG)') },
+          { label: 'Denoise (Non-Local Means)…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('denoiseImage', 'Denoise (Non-Local Means)') },
+          { label: 'Retinex (MSRCR)…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('retinexImage', 'Retinex (MSRCR)') },
+          { label: 'Edge-Preserving Smooth (Anisotropic)…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('anisotropicSmooth', 'Edge-Preserving Smooth (Anisotropic)') },
+          { label: 'Stipple (Weighted Voronoi)…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('stippleImage', 'Stipple (Weighted Voronoi)') },
+          { label: 'Painterly (Anisotropic Kuwahara)…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('oilPaintImage', 'Painterly (Anisotropic Kuwahara)') },
+          { label: 'CMYK Halftone…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('halftoneImage', 'CMYK Halftone') },
+          { label: 'Canny Edges…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('cannyEdges', 'Canny Edges') },
+          { label: 'Normal Map…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('generateNormalMap', 'Normal Map') },
+          { label: 'Total Variation Denoise…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('tvDenoise', 'Total Variation Denoise') },
+          { label: 'Crosshatch Sketch…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('crosshatchImage', 'Crosshatch Sketch') },
+          { label: 'Median Filter…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('medianDenoise', 'Median Filter') },
+          { label: 'Pixel Art…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('pixelArtImage', 'Pixel Art') },
           { label: 'Equalize', disabled: !canCutPixels, onSelect: () => actions?.equalizeImage() },
           { label: '-' },
           { label: 'Image Size…', opensDialog: true, disabled: !hasDocument, onSelect: () => setScaleDialogOpen(true) },
@@ -3413,7 +3444,7 @@ export function MenuBar() {
     layerBoundsToSelection, mergeDownMeta, moveActiveLayer, moveActiveLayerToBoundary,
     colorRangeCommand, openAgentRunWorkspace, openApplyLayerMaskDialog, openAutomationPanel, openCropToSelectionDialog,
     openDeleteLayerDialog, openDeleteLayerMaskDialog, openDeleteSelectedLayersDialog, openDuplicateLayerDialog,
-    openExportDialog, openFlattenImageDialog, openMergeDownDialog, openNewDialog, openNewGroupDialog,
+    openExportDialog, openFlattenImageDialog, openMergeDownDialog, openNewDialog, openNewGroupDialog, openPhotoAction,
     openNewGuideDialog, openNewLayerDialog, openRenameLayerDialog, openResetWorkspaceDialog,
     openSampleTourCommand, openSaveAsDialog, openSelectionAdjustDialog, openTextLayerDialog, pasteSavedPalette,
     quickMaskActive,
@@ -4039,6 +4070,15 @@ export function MenuBar() {
             summaryLabel="Carved output"
             title="Content-Aware Scale"
             width={casWidth}
+          />
+          <PhotoActionDialog
+            label={photoAction?.label ?? ''}
+            method={photoAction?.method ?? ''}
+            onOpenChange={(next) => { if (!next) setPhotoAction(null); }}
+            onSubmit={submitPhotoAction}
+            onValuesChange={setPhotoActionValues}
+            open={photoAction !== null}
+            values={photoActionValues}
           />
           <NewGuideDialog
             documentHeight={document?.height ?? null}
