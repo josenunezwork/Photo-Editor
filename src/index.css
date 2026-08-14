@@ -146,6 +146,13 @@
     }
   }
 
+  /* Compact exact-option radios: list at extreme zoom, three-up otherwise. */
+  @container (min-width: 280px) {
+    .cq-grid-options {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+
   .checkerboard {
     background-color: var(--bg-canvas);
     background-image:

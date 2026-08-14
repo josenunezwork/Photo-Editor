@@ -477,7 +477,7 @@ the produced character, so an Option chord on macOS still works even though it r
 | When a proposal is waiting for you | Approve the proposal under review | ⌘↩ | Ctrl+Enter |
 | When a proposal is waiting for you | Start over instead of approving | ⌥R | Alt+R |
 | When a proposal is waiting for you | Move focus to the reject-with-feedback field | ⌥F | Alt+F |
-| In an open sheet | Discard the open strength-variant sheet | Esc | Esc |
+| In an open sheet | Return from the open Compare Options sheet | Esc | Esc |
 | Any time | Open this shortcut list | ⌥K | Alt+K |
 
 Note that **?** is *not* rebound inside Agent Run — the cheat sheet there is on Option/Alt+K so that

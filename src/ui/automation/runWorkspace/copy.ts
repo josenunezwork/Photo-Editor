@@ -49,7 +49,9 @@ export type ProposalPreviewCopyCodeV1 =
       ProposalStrengthVariantPreviewOutcomeV1["code"],
       "strength-variants-previewed"
     >
+  | "comparison-expired"
   | "variant-selected"
+  | "variant-selected-plan"
   | "proposed-variant-kept";
 
 /**
@@ -74,17 +76,23 @@ export const PROPOSAL_PREVIEW_COPY: Readonly<
     "This proposal does not apply to the document as it is now, so there was nothing to preview.",
   "capture-unavailable":
     "The preview image could not be captured for this document. Nothing changed.",
+  "document-changed":
+    "The document changed while the preview was being prepared. Nothing changed; render a fresh preview from the current document.",
   "restore-mismatch":
     "The preview was rolled back, but the editor could not prove the document is exactly as it was. Open History and check the last few steps before you continue.",
   cancelled: "Preview cancelled. Nothing changed.",
   "no-scalable-delta":
-    "This change has no strength to vary, so there are no weaker or stronger versions to compare.",
+    "This edit has no adjustable strength. Review its proposed values below.",
   "variant-preview-unavailable":
-    "Strength previews are not available for this proposal right now. You can still approve it at its proposed values.",
+    "Exact options are not available for this proposal right now. You can still approve it at its proposed values.",
+  "comparison-expired":
+    "This comparison expired because its exact document or option set is no longer current. Nothing was staged; render fresh options to continue.",
   "variant-selected":
-    "Staged a different strength. Nothing was applied and no budget was used — review the exact values, then approve when you are ready.",
+    "Staged a different option. Nothing was applied and no budget was used — review the exact values, then approve when you are ready.",
+  "variant-selected-plan":
+    "Staged a different option. Nothing was applied. If you approve these values, the reviewed plan will end and ordinary one-at-a-time limits will apply.",
   "proposed-variant-kept":
-    "Kept the proposal’s exact strength. Nothing was applied and no budget was used — approve when you are ready.",
+    "Kept the proposal’s exact values. Nothing was applied and no budget was used — approve when you are ready.",
 });
 
 export const ACTION_LABELS = new Map(

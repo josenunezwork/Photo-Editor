@@ -214,7 +214,7 @@ export const AGENT_RUN_KEY_BINDINGS_V1: readonly AgentRunKeyBindingV1[] = Object
     alt: false,
     shift: false,
     gate: 'dismissable-sheet' as const,
-    description: 'Discard the open strength-variant sheet',
+    description: 'Return from the open Compare Options sheet',
   }),
 ]);
 
@@ -275,7 +275,7 @@ export interface AgentRunKeyContextV1 {
   readonly preparePrimary: boolean;
   /** True only while an in-flight run can be stopped; never the Clear variant. */
   readonly canStopRun: boolean;
-  /** True while a strength-variant sheet is open and dismissable. */
+  /** True while a Compare Options sheet is open and dismissable. */
   readonly dismissableSheetOpen: boolean;
   /** True while the reject-with-feedback field is mounted on the review card. */
   readonly feedbackAvailable: boolean;

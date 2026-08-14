@@ -317,7 +317,7 @@ macOS still works even though it rewrites the produced character:
 | When a proposal is waiting | Approve the proposal under review | ⌘↩ | Ctrl+Enter |
 | When a proposal is waiting | Start over instead of approving | ⌥R | Alt+R |
 | When a proposal is waiting | Move focus to the reject-with-feedback field | ⌥F | Alt+F |
-| In an open sheet | Discard the open strength-variant sheet | Esc | Esc |
+| In an open sheet | Return from the open Compare Options sheet | Esc | Esc |
 | Any time | Open this shortcut list | ⌥K | Alt+K |
 
 **Option/Alt+K** — or the **Keyboard Shortcuts** button on the panel — opens **Agent Run Keyboard
