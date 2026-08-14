@@ -3,6 +3,7 @@ import {
   isAgentCompanionFailureError,
 } from "@/lib/automation/provider/agentCompanion";
 import type { AgentOperatorFeedbackPolicyCodeV1 } from "@/lib/automation/agent/agentExecutionPolicy";
+import type { AgentRunSourceV1 } from "@/lib/automation/agent/agentLocalPlanner";
 import type {
   AgentProposalV1,
   AgentTurnStreamStageV1,
@@ -112,6 +113,8 @@ export const STATUS_COPY: Readonly<Record<string, string>> = Object.freeze({
     "The local Gemini companion is not running. Start it with ~/.config/ai-keys/run.zsh npm run automation:agent-companion, then check again.",
   "companion-incompatible":
     "The local companion is running, but not with the Gemini 3.6 Flash Agent Run profile this needs. Restart it with that profile, then check again.",
+  "source-changed-recapture-required":
+    "The run source or provider route changed, so the earlier preview and review no longer apply. Prepare a new exact preview before continuing.",
   busy: "The local Gemini companion is busy with another turn. Wait for it to finish, then prepare a new exact preview.",
   cancelled:
     "Cancelled. Nothing was changed and no edit was started. Prepare a new exact preview if you want to try again.",
@@ -246,11 +249,11 @@ export const STATUS_COPY: Readonly<Record<string, string>> = Object.freeze({
   // primary outcome of the feature, so none may fall through to the
   // kebab-flattening humanizer at the bottom of `statusMessage`.
   "agent-plan-approved":
-    "Plan approved. This grants nothing new: the listed non-destructive steps are now reviewed together at the milestone instead of one at a time, and every change still takes its own checkpoint and its own exact review.",
+    "Plan approved. The bounded allowance shown on the card now applies only to those listed reversible steps; they are reviewed together at the milestone, and every change still takes its own checkpoint and exact result review.",
   "agent-plan-declined":
     "You declined this plan. The run continues with every change reviewed one at a time, exactly as before.",
   "agent-plan-drift":
-    "The agent strayed from the approved plan, so the plan was dropped and every remaining change goes back to being reviewed one at a time. Nothing was undone and the run is still going.",
+    "The agent strayed from the approved plan, so the plan allowance was dropped, the ordinary four-edit limit applies again, and remaining changes are reviewed one at a time. Nothing was undone and the run is still going.",
   "agent-plan-capability-gap":
     "The agent says it cannot do what it planned, so the plan was dropped and every remaining change goes back to being reviewed one at a time. Nothing was undone.",
   "agent-plan-not-armed":
@@ -262,7 +265,7 @@ export const STATUS_COPY: Readonly<Record<string, string>> = Object.freeze({
   "agent-plan-after-mutation":
     "This run has already changed the document, so a plan describing it can no longer be approved. The plan was refused and nothing was undone.",
   "agent-plan-over-budget":
-    "This plan needs more turns, changes, or visual checks than the run has left, so it was refused before anything was changed. Approving a plan never adds budget.",
+    "This plan does not fit the bounded plan allowance that could be shown for approval, so it was refused before anything was changed.",
   "agent-plan-step-forbidden":
     "This plan names a kind of operation whose review may never be moved to a milestone, so it was refused before anything was changed.",
   "agent-plan-step-policy-blocked":
@@ -469,7 +472,35 @@ export function fixedFailureCode(error: unknown): string {
   return "local-action-failed";
 }
 
-export function statusMessage(code: string): string {
+const LOCAL_PLANNER_STATUS_COPY: Readonly<Record<string, string>> = Object.freeze({
+  "exact-preview-prepared":
+    "The exact preview is ready. Review what the on-device planner will use, then approve the next turn. Nothing leaves this browser.",
+  "exact-preview-unavailable":
+    "The exact preview could not be prepared, so the on-device planner has nothing current to inspect. Prepare it again.",
+  "invalid-request":
+    "The local turn did not pass its safety check. Nothing left this browser and nothing changed. Prepare a new exact preview and try again.",
+  "invalid-response":
+    "The document was not changed. The on-device planner’s result did not pass validation, so it was discarded. Prepare a new exact preview to try again.",
+  "invalid-plan":
+    "The on-device planner could not produce a valid plan, so nothing ran. Rephrase the goal and prepare a new exact preview.",
+  "stale-response":
+    "The document was not changed. The planner’s result no longer matches the preview it inspected, so it was discarded. Prepare a new exact preview.",
+  "provider-turn-requested":
+    "The on-device planner is choosing one bounded next action. Nothing leaves this browser.",
+  "visual-check-required":
+    "Checking the result needs a fresh local picture of the document. Prepare a new exact preview and review it to continue.",
+  "local-region-review-required":
+    "This goal needs you to mark the regions yourself and choose how to treat them. Agent Run did not select or change any area of the image.",
+  "stop-requested":
+    "Stopping. Nothing new will start and any late result is discarded, though an action already running may finish first.",
+});
+
+export function statusMessage(
+  code: string,
+  options: Readonly<{ runSource?: AgentRunSourceV1 }> = {},
+): string {
+  const localCopy = LOCAL_PLANNER_STATUS_COPY[code];
+  if (options.runSource === "local-planner" && localCopy) return localCopy;
   if (STATUS_COPY[code]) return STATUS_COPY[code];
   if (
     code === "agent-completed" ||

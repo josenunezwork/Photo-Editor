@@ -275,6 +275,10 @@ describe("Agent Run hosted provider transport wiring (ADR 0029)", () => {
     expect(
       screen.queryByText(/No network request is made and nothing is sent/),
     ).toBeNull();
+    expect(
+      screen.getByTestId("agent-run-interactive-s-consent").parentElement
+        ?.textContent,
+    ).toContain("through the hosted service");
 
     await user.click(
       screen.getByRole("button", { name: /Ask Gemini For A Proposal/i }),
@@ -294,6 +298,167 @@ describe("Agent Run hosted provider transport wiring (ADR 0029)", () => {
     expect(options.signal).toBeInstanceOf(AbortSignal);
     // No companion dispatch happened: the hosted transport answered the turn.
     expect(companion.requestTurn).not.toHaveBeenCalled();
+  });
+
+  it("revokes a companion-reviewed preview when recheck switches to the hosted route", async () => {
+    installDocument();
+    companion.getStatus.mockResolvedValue({ ready: true });
+    renderWorkspace();
+    const user = userEvent.setup();
+
+    const gemini = (await screen.findByTestId(
+      "agent-run-source-gemini",
+    )) as HTMLInputElement;
+    await waitFor(() => expect(gemini.checked).toBe(true));
+    await typeGoalAndPrepare(user, "Set the active layer opacity to 50%.");
+    expect(
+      screen.getByTestId("agent-run-interactive-s-consent").parentElement
+        ?.textContent,
+    ).not.toContain("through the hosted service");
+
+    const settings = screen.getByTestId("agent-run-settings");
+    await user.click(within(settings).getByText("Run Settings & Privacy"));
+    companion.getStatus.mockResolvedValue({ ready: false });
+    hostedSeam.resolve.mockResolvedValue(hostedBinding(vi.fn()));
+    await user.click(
+      within(settings).getByRole("button", { name: "Recheck Connection" }),
+    );
+
+    await waitFor(() =>
+      expect(
+        screen.queryByTestId("agent-run-interactive-s-consent"),
+      ).toBeNull(),
+    );
+    expect(screen.queryByAltText("Exact reviewed Agent Run preview")).toBeNull();
+    expect(
+      await screen.findByText(
+        /run source or provider route changed, so the earlier preview and review no longer apply/i,
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Prepare Exact Preview" }),
+    ).toBeTruthy();
+    expect(companion.requestTurn).not.toHaveBeenCalled();
+  });
+
+  it("revokes a hosted-reviewed preview when recheck switches to the companion route", async () => {
+    installDocument();
+    hostedSeam.resolve.mockResolvedValue(hostedBinding(vi.fn()));
+    renderWorkspace();
+    const user = userEvent.setup();
+
+    const gemini = (await screen.findByTestId(
+      "agent-run-source-gemini",
+    )) as HTMLInputElement;
+    await waitFor(() => expect(gemini.checked).toBe(true));
+    await typeGoalAndPrepare(user, "Set the active layer opacity to 50%.");
+    expect(
+      screen.getByTestId("agent-run-interactive-s-consent").parentElement
+        ?.textContent,
+    ).toContain("through the hosted service");
+
+    const settings = screen.getByTestId("agent-run-settings");
+    await user.click(within(settings).getByText("Run Settings & Privacy"));
+    companion.getStatus.mockResolvedValue({ ready: true });
+    await user.click(
+      within(settings).getByRole("button", {
+        name: "Recheck Hosted Service",
+      }),
+    );
+
+    await waitFor(() =>
+      expect(
+        screen.queryByTestId("agent-run-interactive-s-consent"),
+      ).toBeNull(),
+    );
+    expect(screen.queryByAltText("Exact reviewed Agent Run preview")).toBeNull();
+    expect(
+      await screen.findByText(
+        /run source or provider route changed, so the earlier preview and review no longer apply/i,
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Prepare Exact Preview" }),
+    ).toBeTruthy();
+    expect(companion.requestTurn).not.toHaveBeenCalled();
+  });
+
+  it("describes the selected on-device planner even while Hosted Gemini is available", async () => {
+    installDocument();
+    hostedSeam.resolve.mockResolvedValue(
+      hostedBinding(
+        vi.fn(async (request: unknown) =>
+          responseFor(request as Parameters<typeof responseFor>[0], {
+            kind: "finish",
+            outcomeCode: "no-safe-action",
+          }),
+        ),
+      ),
+    );
+    renderWorkspace();
+    const user = userEvent.setup();
+
+    const gemini = (await screen.findByTestId(
+      "agent-run-source-gemini",
+    )) as HTMLInputElement;
+    await waitFor(() => expect(gemini.checked).toBe(true));
+    await user.click(screen.getByTestId("agent-run-source-local-planner"));
+
+    const settings = screen.getByTestId("agent-run-settings");
+    await user.click(within(settings).getByText("Run Settings & Privacy"));
+    expect(settings.textContent).toContain("Interactive S · On-device");
+    expect(settings.textContent).toContain(
+      "Local planner is deterministic and on-device. It makes no network request",
+    );
+    expect(within(settings).queryByText("Connected · Hosted Gemini")).toBeNull();
+    expect(
+      within(settings).queryByText("Google Gemini Transfer Details"),
+    ).toBeNull();
+  });
+
+  it("does not let a different ready transport revive a stopped hosted run", async () => {
+    installDocument();
+    const requestTurn = vi.fn(async () => {
+      throw new AgentCompanionFailureError("companion-unavailable");
+    });
+    hostedSeam.resolve.mockResolvedValue(hostedBinding(requestTurn));
+    renderWorkspace();
+    const user = userEvent.setup();
+
+    const gemini = (await screen.findByTestId(
+      "agent-run-source-gemini",
+    )) as HTMLInputElement;
+    await waitFor(() => expect(gemini.checked).toBe(true));
+    await typeGoalAndPrepare(user, "Set the active layer opacity to 50%.");
+    await user.click(
+      screen.getByRole("button", { name: /Ask Gemini For A Proposal/i }),
+    );
+    await waitFor(() => expect(requestTurn).toHaveBeenCalledOnce(), {
+      timeout: 4000,
+    });
+
+    const prepare = screen.getByRole("button", {
+      name: /^(?:Prepare|Refresh) Exact Preview$/,
+    }) as HTMLButtonElement;
+    await waitFor(() => expect(prepare.disabled).toBe(true));
+
+    const settings = screen.getByTestId("agent-run-settings");
+    await user.click(within(settings).getByText("Run Settings & Privacy"));
+    companion.getStatus.mockResolvedValue({ ready: true });
+    await user.click(
+      within(settings).getByRole("button", {
+        name: "Recheck Hosted Service",
+      }),
+    );
+
+    await waitFor(() => expect(companion.getStatus).toHaveBeenCalledTimes(2));
+    expect(screen.getByText("Gemini Ready")).toBeTruthy();
+    expect(prepare.disabled).toBe(true);
+    expect(settings.textContent).toContain(
+      "This run used Hosted Gemini · not connected now",
+    );
+    expect(companion.requestTurn).not.toHaveBeenCalled();
+    expect(requestTurn).toHaveBeenCalledOnce();
   });
 
   it("failure degrades to the keyless planner under the existing companion-unavailable code", async () => {
@@ -323,6 +488,18 @@ describe("Agent Run hosted provider transport wiring (ADR 0029)", () => {
     await waitFor(() =>
       expect(screen.queryByText("Hosted Gemini Ready")).toBeNull(),
     );
+    // Availability has changed, but this stopped run's disclosure retains the
+    // exact route that received its reviewed segment.
+    const settings = screen.getByTestId("agent-run-settings");
+    await user.click(within(settings).getByText("Run Settings & Privacy"));
+    expect(settings.textContent).toContain("Interactive S · Hosted Gemini");
+    expect(
+      within(settings).getByText(
+        "This run used Hosted Gemini · not connected now",
+      ),
+    ).toBeTruthy();
+    expect(within(settings).queryByText("Connected · Hosted Gemini")).toBeNull();
+    expect(within(settings).getByText("Google Gemini Transfer Details")).toBeTruthy();
     // A stopped run keeps its locked source for display; editing the goal
     // releases the run identity, and the effective source is then the keyless
     // local planner again.

@@ -112,6 +112,24 @@ describe("PlanReviewCard", () => {
     expect(onSharePreviewsChange).toHaveBeenCalledWith(true);
   });
 
+  it("describes standing preview use as on-device for a local plan", () => {
+    render(
+      <PlanReviewCard
+        onApprove={() => undefined}
+        onDecline={() => undefined}
+        runSource="local-planner"
+        view={planView()}
+      />,
+    );
+    const card = screen.getByTestId("agent-run-plan-review");
+    expect(card.textContent).toContain(
+      "Keep using reviewed previews on this device while this plan runs",
+    );
+    expect(card.textContent).toContain("nothing leaves this browser");
+    expect(card.textContent).not.toContain("Keep sharing bounded previews");
+    expect(card.textContent).not.toContain("may send the current image");
+  });
+
   it("marks mutating steps with visible words, not only the test attribute", () => {
     render(
       <PlanReviewCard onApprove={() => undefined} onDecline={() => undefined} view={planView()} />,
@@ -309,6 +327,8 @@ describe("Plan Mode status copy", () => {
   it("says plainly what a drift teardown does and does not do", () => {
     const drift = statusMessage("agent-plan-drift");
     expect(drift).toContain("reviewed one at a time");
+    expect(drift).toContain("ordinary four-edit limit");
+    expect(drift).toContain("plan allowance was dropped");
     expect(drift).toContain("Nothing was undone");
   });
 });

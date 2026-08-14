@@ -53,6 +53,13 @@ because the operator already approved every step by name.
    (a plan still does not cross a continuation seam;
    `AGENT_RUN_PLAN_MAX_AGE_MS` stays 30 minutes).
 
+The inert plan proposal is outside the approved segment's turn budget. Its
+approved decision remains visible in the stateless journal as one exact
+non-mutating turn-zero marker (`proposal` / `none` / `ok` / `proposed`, with no
+revision change). Turn zero is invalid for every other journal shape. This
+keeps the next plan step at segment turn one while preserving a bounded local
+receipt of the approval; it grants no tool, mutation, or provider authority.
+
 ## Options considered
 
 **Flat raise of `MAX_AGENT_MUTATIONS` to 8**: rejected again, for ADR 0020's

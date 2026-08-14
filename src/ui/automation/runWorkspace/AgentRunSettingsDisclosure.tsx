@@ -11,7 +11,6 @@ import type { AgentTrustPolicyChangeV1 } from "@/lib/automation/agent/agentTrust
 import { AgentTrustDial } from "../AgentTrustDial";
 
 import { IntakeDisclosure } from "./intakeDisclosure";
-import type { CompanionState } from "./types";
 
 /**
  * A budget row: the same numbers as before, plus a bar so "how much is left" is
@@ -64,7 +63,6 @@ export function AgentRunSettingsDisclosure({
   bindProjectLProfile,
   budget,
   checkpointDisabled,
-  companionState,
   documentId,
   hasActiveLease,
   mutations,
@@ -76,6 +74,7 @@ export function AgentRunSettingsDisclosure({
   onTrustPolicyChange,
   operationPolicyDegradedCode,
   operationPolicySummary,
+  providerConnected,
   recheckDisabled,
   runId,
   providerVariant,
@@ -91,7 +90,6 @@ export function AgentRunSettingsDisclosure({
   /** The exact live segment allowance, including an approved plan allowance. */
   readonly budget: Readonly<AgentRunBudgetV1>;
   readonly checkpointDisabled: boolean;
-  readonly companionState: CompanionState;
   readonly documentId: string | undefined;
   readonly hasActiveLease: boolean;
   readonly mutations: number;
@@ -109,6 +107,8 @@ export function AgentRunSettingsDisclosure({
   readonly runId: string | undefined;
   /** Null is the on-device planner; otherwise names the actual provider route. */
   readonly providerVariant: "companion" | "hosted" | null;
+  /** True only when that exact provider route is connected right now. */
+  readonly providerConnected: boolean;
   readonly spatialGoal: boolean;
   readonly turns: number;
   readonly visuals: number;
@@ -236,7 +236,11 @@ export function AgentRunSettingsDisclosure({
                 </p>
               ) : providerVariant === "hosted" ? (
                 <div className="mt-2 flex min-h-11 items-center justify-between gap-2 rounded border border-border bg-input pl-2 text-[12px] text-secondary">
-                  <span>Connected · Hosted Gemini</span>
+                  <span>
+                    {providerConnected
+                      ? "Connected · Hosted Gemini"
+                      : "This run used Hosted Gemini · not connected now"}
+                  </span>
                   <button
                     className="focus-ring min-h-11 rounded border-l border-border px-2 text-[12px] text-primary hover:bg-hover disabled:opacity-45"
                     disabled={recheckDisabled}
@@ -246,7 +250,7 @@ export function AgentRunSettingsDisclosure({
                     Recheck Hosted Service
                   </button>
                 </div>
-              ) : companionState === "ready" ? (
+              ) : providerConnected ? (
                 <div className="mt-2 flex min-h-11 items-center justify-between gap-2 rounded border border-border bg-input pl-2 text-[12px] text-secondary">
                   <span>Connected · Gemini 3.6 Flash</span>
                   <button

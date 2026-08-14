@@ -46,6 +46,41 @@ describe("RunNarrationLiveRegion", () => {
     expect(region().dataset.agentRunNarration).toBe("stage-requesting");
   });
 
+  it("announces a local preview without implying provider transfer", () => {
+    render(
+      <RunNarrationLiveRegion
+        proposalPending={false}
+        runSource="local-planner"
+        stage="awaiting-consent"
+      />,
+    );
+    expect(region().textContent).toContain("on-device planner will use");
+    expect(region().textContent).toContain("nothing leaves this browser");
+    expect(region().textContent).not.toContain("anything is sent");
+  });
+
+  it("re-announces source-specific consent copy when the source changes at the same stage", () => {
+    const { rerender } = render(
+      <RunNarrationLiveRegion
+        proposalPending={false}
+        runSource="gemini"
+        stage="awaiting-consent"
+      />,
+    );
+    expect(region().textContent).toContain("anything is sent");
+
+    rerender(
+      <RunNarrationLiveRegion
+        proposalPending={false}
+        runSource="local-planner"
+        stage="awaiting-consent"
+      />,
+    );
+    expect(region().textContent).toContain("on-device planner will use");
+    expect(region().textContent).toContain("nothing leaves this browser");
+    expect(region().textContent).not.toContain("anything is sent");
+  });
+
   it("announces a proposal arrival, then the verdict, then the terminal stage", () => {
     const { rerender } = render(
       <RunNarrationLiveRegion proposalPending={false} stage="requesting" />,

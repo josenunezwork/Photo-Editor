@@ -2,6 +2,7 @@ import {
   AGENT_TURN_STREAM_STAGES,
   type AgentTurnStreamStageV1,
 } from "@/lib/automation/agent/agentRunProtocol";
+import type { AgentRunSourceV1 } from "@/lib/automation/agent/agentLocalPlanner";
 
 import { AgentSaysLiveStream } from "./AgentSaysLiveStream";
 import { STREAM_STAGE_COPY, statusMessage } from "./copy";
@@ -155,6 +156,7 @@ function StreamStageTicks({
 
 type AgentRunStatusPanelProps = Readonly<{
   latestOutcome: TimelineOutcome | undefined;
+  runSource: AgentRunSourceV1;
   spatialGoal: boolean;
   stage: AgentRunStage;
   statusCode: string;
@@ -165,6 +167,7 @@ type AgentRunStatusPanelProps = Readonly<{
 /** Live Agent Run state, excluding Local Region Review's separate local workflow. */
 export function AgentRunStatusPanel({
   latestOutcome,
+  runSource,
   spatialGoal,
   stage,
   statusCode,
@@ -217,7 +220,7 @@ export function AgentRunStatusPanel({
           <p className="mt-1 break-words text-[12px] leading-5">
             {streaming && streamStage
               ? STREAM_STAGE_COPY[streamStage]
-              : statusMessage(statusCode)}
+              : statusMessage(statusCode, { runSource })}
           </p>
           {streaming && streamStage ? (
             <StreamStageTicks streamStage={streamStage} />

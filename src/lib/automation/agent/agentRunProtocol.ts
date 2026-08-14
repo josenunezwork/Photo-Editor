@@ -643,7 +643,40 @@ export function parseAgentObservationV1(value: unknown, allowPreview = false): A
 function parseJournal(value: unknown): readonly AgentJournalEntryV1[] | null {
   if (!denseDataArray(value, MAX_AGENT_JOURNAL_ENTRIES)) return null;
   const parsed: AgentJournalEntryV1[] = [];
-  for (let index = 0; index < value.length; index++) { const r = exact(value[index], ['turn','actionId','kind','tool','outcome','sideEffect','revisionBefore','revisionAfter','summaryCode','errorCode']); if (!r) return null; const turn = int(r.turn, 1, MAX_AGENT_TURNS), actionId = id(r.actionId), kind = enumValue(r.kind, ['observation','tool-call','proposal','execution','validation'] as const), tool = enumValue(r.tool, ['none', ...AGENT_TOOL_NAMES] as const), outcome = enumValue(r.outcome, ['ok','rejected','failed','skipped'] as const), sideEffect = enumValue(r.sideEffect, ['none','visual-observation','mutation','local-region-review'] as const), revisionBefore = int(r.revisionBefore, 0, 2 ** 31 - 1), revisionAfter = int(r.revisionAfter, 0, 2 ** 31 - 1), summaryCode = enumValue(r.summaryCode, JOURNAL_SUMMARY_CODES), errorCode = r.errorCode === null ? null : enumValue(r.errorCode, JOURNAL_ERROR_CODES); if (turn === null || !actionId || !kind || !tool || !outcome || !sideEffect || revisionBefore === null || revisionAfter === null || !summaryCode || errorCode === null && r.errorCode !== null) return null; if (index > 0 && parsed[index - 1]!.turn > turn) return null; for (let prior = 0; prior < parsed.length; prior += 1) if (parsed[prior]!.actionId === actionId) return null; appendArrayItem(parsed, freeze({ turn, actionId, kind, tool, outcome, sideEffect, revisionBefore, revisionAfter, summaryCode, errorCode })); }
+  for (let index = 0; index < value.length; index++) {
+    const r = exact(value[index], ['turn','actionId','kind','tool','outcome','sideEffect','revisionBefore','revisionAfter','summaryCode','errorCode']);
+    if (!r) return null;
+    const turn = int(r.turn, 0, MAX_AGENT_TURNS);
+    const actionId = id(r.actionId);
+    const kind = enumValue(r.kind, ['observation','tool-call','proposal','execution','validation'] as const);
+    const tool = enumValue(r.tool, ['none', ...AGENT_TOOL_NAMES] as const);
+    const outcome = enumValue(r.outcome, ['ok','rejected','failed','skipped'] as const);
+    const sideEffect = enumValue(r.sideEffect, ['none','visual-observation','mutation','local-region-review'] as const);
+    const revisionBefore = int(r.revisionBefore, 0, 2 ** 31 - 1);
+    const revisionAfter = int(r.revisionAfter, 0, 2 ** 31 - 1);
+    const summaryCode = enumValue(r.summaryCode, JOURNAL_SUMMARY_CODES);
+    const errorCode = r.errorCode === null ? null : enumValue(r.errorCode, JOURNAL_ERROR_CODES);
+    if (turn === null || !actionId || !kind || !tool || !outcome || !sideEffect || revisionBefore === null || revisionAfter === null || !summaryCode || errorCode === null && r.errorCode !== null) return null;
+    // ADR 0013/0022: an approved plan begins a separately budgeted segment.
+    // Its local decision receipt remains in the stateless request journal,
+    // but the inert plan proposal consumes no segment turn. Turn zero is
+    // therefore admitted for this one exact, non-mutating marker only.
+    if (
+      turn === 0 &&
+      !(
+        kind === 'proposal' &&
+        tool === 'none' &&
+        outcome === 'ok' &&
+        sideEffect === 'none' &&
+        summaryCode === 'proposed' &&
+        errorCode === null &&
+        revisionBefore === revisionAfter
+      )
+    ) return null;
+    if (index > 0 && parsed[index - 1]!.turn > turn) return null;
+    for (let prior = 0; prior < parsed.length; prior += 1) if (parsed[prior]!.actionId === actionId) return null;
+    appendArrayItem(parsed, freeze({ turn, actionId, kind, tool, outcome, sideEffect, revisionBefore, revisionAfter, summaryCode, errorCode }));
+  }
   return freeze(parsed);
 }
 function parseAgentRunContinuationContextV1(value: unknown): AgentRunContinuationContextV1 | null {

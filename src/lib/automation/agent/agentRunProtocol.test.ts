@@ -29,6 +29,37 @@ describe('agent run protocol', () => {
     expect(parsed).not.toBeNull();
     expect(parseAgentTurnRequestV1(JSON.parse(JSON.stringify(parsed)))).toEqual(parsed);
   });
+  it('admits only the exact inert turn-zero marker for an approved plan segment', () => {
+    const marker = {
+      turn: 0,
+      actionId: 'approved-plan',
+      kind: 'proposal',
+      tool: 'none',
+      outcome: 'ok',
+      sideEffect: 'none',
+      revisionBefore: 4,
+      revisionAfter: 4,
+      summaryCode: 'proposed',
+      errorCode: null,
+    } as const;
+    expect(
+      parseAgentTurnRequestV1({ ...request, journal: [marker] }),
+    ).not.toBeNull();
+
+    for (const invalid of [
+      { ...marker, kind: 'execution' },
+      { ...marker, tool: 'gimpshop.get_status' },
+      { ...marker, outcome: 'skipped' },
+      { ...marker, sideEffect: 'visual-observation' },
+      { ...marker, revisionAfter: 5 },
+      { ...marker, summaryCode: 'executed' },
+      { ...marker, errorCode: 'validation-failed' },
+    ]) {
+      expect(
+        parseAgentTurnRequestV1({ ...request, journal: [invalid] }),
+      ).toBeNull();
+    }
+  });
   it('accepts ordinary multiline goals while rejecting unsafe controls and bidi formatting', () => {
     expect(parseAgentTurnRequestV1({ ...request, goal: 'Fix exposure.\nThen denoise.' })).not.toBeNull();
     expect(parseAgentTurnRequestV1({ ...request, goal: 'Fix exposure.\u0000Then denoise.' })).toBeNull();

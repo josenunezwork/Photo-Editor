@@ -154,7 +154,7 @@ const LAYER_OPACITY_PROPOSAL = {
  * successor document and its undoable command, identify the successor to the
  * workspace, then return the typed committed receipt.
  */
-function installCommittedExecution() {
+function installCommittedExecution(rendererAvailable = true) {
   localExecution.execute.mockImplementation(
     async (input: {
       readonly onCheckedDocumentSuccessor: (successor: Document) => void;
@@ -184,7 +184,7 @@ function installCommittedExecution() {
         checkpoint: {},
         kind: "committed",
         priorCheckpointConsumed: false,
-        rendererAvailable: true,
+        rendererAvailable,
         revisionAfter: successor.revision,
         revisionBefore: document.revision,
       };
@@ -509,8 +509,65 @@ describe("Agent Run operational authority", () => {
         screen.getByRole("button", {
           name: /Prepare Exact Preview/i,
         }) as HTMLButtonElement
+    ).disabled,
+    ).toBe(true);
+  });
+
+  it("keeps a strictly local recovery preview available when the locked provider disconnects", async () => {
+    const user = userEvent.setup();
+    installDocument();
+    installCommittedExecution(false);
+    companion.requestTurn.mockImplementation((request) =>
+      Promise.resolve(responseFor(request, LAYER_OPACITY_PROPOSAL)),
+    );
+    const actions = canvasActions();
+    renderWorkspace(actions);
+
+    await prepareAndApprove(user);
+    await user.click(
+      screen.getByRole("button", { name: /Ask Gemini For A Proposal/i }),
+    );
+    await user.click(await screen.findByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(localExecution.execute).toHaveBeenCalledOnce());
+
+    const recovery = await screen.findByRole("button", {
+      name: "Prepare Recovery Preview",
+    });
+    expect((recovery as HTMLButtonElement).disabled).toBe(false);
+
+    const settings = screen.getByTestId("agent-run-settings");
+    await user.click(within(settings).getByText("Run Settings & Privacy"));
+    companion.getStatus.mockResolvedValue({ ready: false });
+    await user.click(
+      within(settings).getByRole("button", { name: "Recheck Connection" }),
+    );
+
+    await screen.findByText("Gemini Offline");
+    expect((recovery as HTMLButtonElement).disabled).toBe(false);
+    const capturesBeforeRecovery = vi.mocked(actions.snapshotComposite).mock
+      .calls.length;
+    await user.click(recovery);
+    await waitFor(() =>
+      expect(vi.mocked(actions.snapshotComposite)).toHaveBeenCalledTimes(
+        capturesBeforeRecovery + 1,
+      ),
+    );
+    expect(
+      await screen.findByRole("img", {
+        name: "Exact reviewed Agent Run preview",
+      }),
+    ).toBeTruthy();
+    expect(
+      (
+        await screen.findByTestId("agent-run-interactive-s-consent")
+      ) as HTMLInputElement,
+    ).toHaveProperty("checked", false);
+    expect(
+      (
+        screen.getByRole("button", { name: "Review & Continue" }) as HTMLButtonElement
       ).disabled,
     ).toBe(true);
+    expect(companion.requestTurn).toHaveBeenCalledOnce();
   });
 
   it("carries an armed Plan Mode gesture from the workspace into the companion turn", async () => {
@@ -528,6 +585,9 @@ describe("Agent Run operational authority", () => {
 
     await user.click(screen.getByTestId("agent-run-plan-mode-toggle"));
     await prepareAndApprove(user);
+    expect(screen.getByTestId("agent-run-consent-parts").textContent).toBe(
+      "This review sends the current image to the provider.",
+    );
     await user.click(
       screen.getByRole("button", { name: /Ask Gemini For A Proposal/i }),
     );
@@ -536,6 +596,16 @@ describe("Agent Run operational authority", () => {
     expect(companion.requestTurn.mock.calls[0]?.[1]).toMatchObject({
       planArmed: true,
     });
+    expect(
+      screen.queryByRole("region", { name: "Exact proposal review details" }),
+    ).toBeNull();
+    const wayfinder = await screen.findByRole("button", {
+      name: "Go to Proposal Review ↓",
+    });
+    await user.click(wayfinder);
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { name: "Decide" }),
+    );
   });
 
   it("keeps the goal and current next action ahead of collapsed safety settings", async () => {
@@ -2228,6 +2298,103 @@ describe("ADR 0014 tighten-only operation policy seam", () => {
     expect(localExecution.execute).not.toHaveBeenCalled();
     expect(useEditorStore.getState().document?.revision).toBe(revisionBefore);
   }, 20000);
+
+  it("tears down an eight-edit plan before a policy-blocked drift can continue", async () => {
+    const user = userEvent.setup();
+    seedPolicy([["layer-properties", "block"]]);
+    installDocument();
+    installCommittedExecution();
+    const plannedEffectStep = {
+      operation: "gaussian-blur",
+      targetKind: "active-layer",
+      tool: "gimpshop.manage_effect",
+    } as const;
+    const plannedEffectProposal = {
+      args: {
+        action: "add",
+        layer: "layer-1",
+        op: "gaussian-blur",
+        params: { stdDevX: 2, stdDevY: 2 },
+        target: "layer",
+      },
+      kind: "tool-call",
+      tool: "gimpshop.manage_effect",
+    } as const;
+    let providerTurn = 0;
+    companion.requestTurn.mockImplementation(
+      (request: Parameters<typeof responseFor>[0]) => {
+        providerTurn += 1;
+        const proposal =
+          providerTurn === 1
+            ? {
+                kind: "plan-proposal",
+                steps: Array.from({ length: 8 }, () => plannedEffectStep),
+              }
+            : providerTurn === 2
+              ? LAYER_OPACITY_PROPOSAL
+              : plannedEffectProposal;
+        return Promise.resolve(
+          responseFor(request, proposal, {
+            // Plan approval starts a fresh turn segment while action ids stay
+            // run-unique. Do not let the generic turn-based fixture fabricate
+            // a duplicate id across that deliberate turn reset.
+            actionId: `plan-policy-action-${providerTurn}`,
+          }),
+        );
+      },
+    );
+    renderWorkspace();
+
+    await user.click(screen.getByTestId("agent-run-plan-mode-toggle"));
+    await prepareAndApprove(
+      user,
+      "Add Gaussian Blur to the active layer with radius 2 pixels.",
+    );
+    await user.click(
+      screen.getByRole("button", { name: /Ask Gemini For A Proposal/i }),
+    );
+
+    const plan = await screen.findByTestId("agent-run-plan-review", undefined, {
+      timeout: 8000,
+    });
+    expect(within(plan).getByTestId("agent-run-plan-allowance").textContent).toContain(
+      "authorizes 8 listed edits",
+    );
+    expect(within(plan).getByTestId("agent-run-plan-allowance").textContent).toContain(
+      "up to 16 turns and 8 visual checks remaining",
+    );
+    await user.click(within(plan).getByTestId("agent-run-plan-preview-consent"));
+    await user.click(within(plan).getByRole("button", { name: "Approve Plan" }));
+
+    // Turn two departs from the effect plan into a class the saved policy
+    // blocks. The teardown must commit before that early `continue`; turn
+    // three repeats the expected effect, but it now pauses for ordinary
+    // per-change review instead of regaining plan deferral.
+    await waitFor(() => expect(companion.requestTurn).toHaveBeenCalledTimes(3), {
+      timeout: 12_000,
+    });
+    expect(
+      await screen.findByRole("button", { name: "Approve" }, { timeout: 4000 }),
+    ).toBeTruthy();
+    expect(localExecution.execute).not.toHaveBeenCalled();
+    expect(
+      screen.queryByTestId("agent-run-plan-preview-consent-chip"),
+    ).toBeNull();
+    expect(
+      screen.getByText(/plan allowance was dropped.*ordinary four-edit limit/i),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(/Agent Operation Policy blocks this kind of operation/i),
+    ).toBeTruthy();
+
+    const settings = screen.getByTestId("agent-run-settings");
+    await user.click(within(settings).getByText("Run Settings & Privacy"));
+    expect(settings.textContent).toContain(
+      "Standard run · 20 turns, 4 edits, 12 views · review after every edit",
+    );
+    expect(settings.textContent).toContain("Edits 0/4");
+    expect(settings.textContent).not.toContain("approved plan allowance");
+  }, 30000);
 
   it("forces review for an ask class even while a live grant defers that same class", async () => {
     const user = userEvent.setup();

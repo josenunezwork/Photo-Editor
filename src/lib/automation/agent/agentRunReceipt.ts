@@ -308,7 +308,7 @@ function journal(value: unknown): readonly ParsedJournalEntry[] | null {
       "errorCode",
     ]);
     if (!entry) return null;
-    const turn = integer(entry.turn, 1, MAX_AGENT_TURNS);
+    const turn = integer(entry.turn, 0, MAX_AGENT_TURNS);
     const revisionBefore = integer(entry.revisionBefore, 0, 2 ** 31 - 1);
     const revisionAfter = integer(entry.revisionAfter, 0, 2 ** 31 - 1);
     if (
@@ -335,6 +335,19 @@ function journal(value: unknown): readonly ParsedJournalEntry[] | null {
           !JOURNAL_ERROR_CODES.has(entry.errorCode)))
     )
       return null;
+    const approvedPlanMarker =
+      turn === 0 &&
+      entry.kind === "proposal" &&
+      entry.tool === "none" &&
+      entry.outcome === "ok" &&
+      entry.sideEffect === "none" &&
+      entry.summaryCode === "proposed" &&
+      entry.errorCode === null &&
+      revisionBefore === revisionAfter;
+    // Turn zero has exactly one meaning: the zero-cost decision receipt that
+    // starts an approved ADR 0022 plan segment. Persisted data cannot use the
+    // sentinel for an edit, read, failure, or arbitrary proposal.
+    if (turn === 0 && !approvedPlanMarker) return null;
     if (turn < priorTurn) return null;
     actionIds.add(entry.actionId);
     priorTurn = turn;
@@ -472,6 +485,15 @@ function hasValidSuccessfulSemantics(
     return false;
   if (entry.outcome !== "ok") return true;
   if (entry.errorCode !== null) return false;
+
+  if (entry.turn === 0)
+    return (
+      entry.kind === "proposal" &&
+      entry.tool === "none" &&
+      entry.sideEffect === "none" &&
+      entry.summaryCode === "proposed" &&
+      entry.revisionBefore === entry.revisionAfter
+    );
 
   if (entry.sideEffect === "mutation")
     return (

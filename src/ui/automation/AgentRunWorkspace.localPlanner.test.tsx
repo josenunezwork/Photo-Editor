@@ -5,7 +5,7 @@
  * pipeline, honest consent copy, provenance separation from "Agent says",
  * zero provider traffic, and the local model id on receipts/history.
  */
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useEffect, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -278,6 +278,12 @@ describe("Agent Run local planner wiring", () => {
     await user.click(
       screen.getByRole("button", { name: /Ask Local Planner For A Proposal/ }),
     );
+    expect(
+      await screen.findByText(
+        /This exact preview stayed on this device\. The on-device planner used it locally/,
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Local-only final review/)).toBeNull();
     // Turn 1 observes (bounded numeric read) and pauses at the identical
     // review surface like any other proposal.
     const approveObserve = await screen.findByRole(
@@ -285,6 +291,9 @@ describe("Agent Run local planner wiring", () => {
       { name: "Approve" },
       { timeout: 4000 },
     );
+    expect(
+      screen.queryByRole("textbox", { name: "Reject with feedback" }),
+    ).toBeNull();
     // Provenance: the local planner block is present and clearly labeled;
     // the ADR 0009 "Agent says" model block never renders for a local turn.
     const localBlock = screen.getByTestId("agent-run-local-planner-intent");
@@ -455,6 +464,22 @@ describe("Agent Run local planner wiring", () => {
     expect(
       screen.getByRole("button", { name: "Prepare Exact Preview" }),
     ).toBeTruthy();
+    expect(
+      await screen.findByText(
+        /run source or provider route changed, so the earlier preview and review no longer apply/i,
+      ),
+    ).toBeTruthy();
+    const narration = document.querySelector<HTMLElement>(
+      "p[aria-live='polite'][data-agent-run-narration]",
+    );
+    expect(narration?.textContent ?? "").not.toContain("anything is sent");
+    const settings = screen.getByTestId("agent-run-settings");
+    await user.click(within(settings).getByText("Run Settings & Privacy"));
+    expect(settings.textContent).toContain("Interactive S · On-device");
+    expect(settings.textContent).toContain("makes no network request");
+    expect(
+      within(settings).queryByText("Google Gemini Transfer Details"),
+    ).toBeNull();
   });
 
   it("shows the plan review card for a matched composite goal with Plan Mode unarmed", async () => {
@@ -480,7 +505,34 @@ describe("Agent Run local planner wiring", () => {
     expect(allowance.textContent).toContain(
       "up to 8 turns and 2 visual checks remaining",
     );
+    const previewConsent = screen.getByTestId(
+      "agent-run-plan-preview-consent",
+    ) as HTMLInputElement;
+    expect(previewConsent.parentElement?.textContent).toContain(
+      "Keep using reviewed previews on this device while this plan runs",
+    );
+    expect(previewConsent.parentElement?.textContent).toContain(
+      "nothing leaves this browser",
+    );
+    expect(previewConsent.parentElement?.textContent).not.toContain(
+      "Keep sharing bounded previews",
+    );
+    await user.click(previewConsent);
     await user.click(screen.getByRole("button", { name: "Approve Plan" }));
+    const consentChip = await screen.findByTestId(
+      "agent-run-plan-preview-consent-chip",
+    );
+    expect(consentChip.getAttribute("aria-label")).toBe(
+      "Using reviewed previews on this device while this plan runs",
+    );
+    expect(consentChip.textContent).toContain(
+      "Using previews on this device · Stop",
+    );
+    expect(
+      within(consentChip).getByRole("button", {
+        name: "Stop using reviewed previews",
+      }),
+    ).toBeTruthy();
     const settings = screen.getByTestId("agent-run-settings");
     await waitFor(() =>
       expect(settings.textContent).toContain("approved plan allowance"),

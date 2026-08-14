@@ -303,10 +303,7 @@ describe("Agent Run workspace — goal composer seam", () => {
 
     const note = screen.getByTestId("agent-run-prepare-teaching");
     expect(note.textContent).toContain(
-      "exact snapshot of your document that you see first",
-    );
-    expect(note.textContent).toContain(
-      "Nothing runs until you approve each step.",
+      "exact snapshot of your document that you see before any proposed edit can run",
     );
     // Placement: under the primary action, so it can never push the action
     // off the 390 × 720 first screen the canary protects.

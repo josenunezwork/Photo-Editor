@@ -236,4 +236,30 @@ describe("RunReceiptTail evidence disclosures", () => {
       screen.getByRole("list", { name: "Agent Run receipts" }),
     ).toBeTruthy();
   });
+
+  it("keeps local-run timeline receipts free of provider-transfer claims", () => {
+    render(
+      <RunReceiptTail
+        copyBusy={false}
+        feedback={null}
+        hasReceipt={false}
+        journal={[]}
+        onCopy={vi.fn()}
+        onDownload={vi.fn()}
+        receipt={null}
+        runSource="local-planner"
+        telemetry={null}
+        timeline={[
+          { code: "exact-preview-prepared", outcome: "ok", turn: 1 },
+          { code: "visual-check-required", outcome: "ok", turn: 2 },
+          { code: "stop-requested", outcome: "rejected", turn: 3 },
+        ]}
+      />,
+    );
+    const timeline = screen.getByRole("list", { name: "Agent Run receipts" });
+    expect(timeline.textContent).toContain("on-device planner");
+    expect(timeline.textContent).toContain("Nothing leaves this browser");
+    expect(timeline.textContent).not.toContain("sent to Google");
+    expect(timeline.textContent).not.toContain("anything already sent");
+  });
 });
