@@ -548,25 +548,15 @@ test('radial symmetry paints one real brush drag into deterministic rotational c
 });
 
 test('transform corner and edge drags warp a layer non-destructively and undo exactly', async ({ page }, testInfo) => {
-  // PRODUCT DEFECT (found by the IMP47 e2e pass; real-input only — unit
-  // suites cannot see it): a quad drag commits NOTHING while still mutating
-  // the document. `commitQuadTransform` (useCanvasInteraction.ts) calls
-  // `commitDocumentChange(label, draft.before, …)` with the DRAG-START
-  // document as the expected predecessor, but the drag itself published
-  // preview documents through `schedulePreviewDocument` → store
-  // `previewDocument`, so at pointerup `state.document !== draft.before` and
-  // `pushCompletedCommand`'s replacement fence (editorStore.ts, "A same-id/
-  // revision replacement is still a different editor state") silently drops
-  // the command — returning null with no error. The published preview, quad
-  // and all, stays as the live document: a perspective/skew drag warps the
-  // layer with NO history entry, so Undo cannot revert it. The legacy box
-  // paths survive because `commitTransform`/`commitRotation` read
-  // `useEditorStore.getState().document` instead of the stale draft. Repro:
-  // any raster doc → Cmd+T → drag a corner handle → `layer.quad` is set and
-  // `history.undoStack` is empty. Expected-fail until the runtime owner
-  // re-bases the quad commit on the live published document (or stops
-  // publishing quad previews through the store).
-  test.fail();
+  // Regression spec for an IMP47-found data-loss defect (real-input only —
+  // unit suites cannot see it): a quad drag published per-frame previews
+  // through the store, then committed with the stale DRAG-START document as
+  // `pushCompletedCommand`'s expected predecessor, so the fence silently
+  // dropped the command — the warp stuck with NO history entry and Undo
+  // could not revert it. Fixed by exact preview-object lineage in
+  // `useCanvasInteraction.ts` (the drag-start document is republished as the
+  // live predecessor immediately before the commit); the store-level fence
+  // semantics are pinned in editorStore.previewCommitPredecessor.test.ts.
   const browserErrors = collectBrowserErrors(page);
   await openFreshEditor(page);
   // A controlled fixture: one 96x48 layer at the origin, so its four transform
@@ -583,11 +573,15 @@ test('transform corner and edge drags warp a layer non-destructively and undo ex
   await page.locator('input[type="file"][accept*=".psd"]').setInputFiles(psdPath);
   await expect.poll(async () => (await getStatus(page)).document?.name).toBe('perspective-bands');
 
-  // The tiny fixture opens beyond 1300% zoom with part of the document
-  // off-canvas, which puts document (0,0) outside the pointable area and
-  // shrinks the corner hit radius (9 screen px ÷ zoom) below a document
-  // pixel. Normalize to 100% so every handle is on screen and generously
-  // grabbable before any real pointer work.
+  // The tiny fixture opens beyond 1300% zoom, which shrinks the corner hit
+  // radius (9 screen px ÷ zoom) below a document pixel. Wait for the real
+  // workspace measurement before Actual Size: invoking it against the initial
+  // 52×38 placeholder would center the fixture at a negative pan and make the
+  // top-left handle miss the canvas entirely.
+  await expect.poll(async () => {
+    const box = await page.locator('#canvas-workspace').boundingBox();
+    return Boolean(box && box.width > 96 && box.height > 48);
+  }).toBe(true);
   await page.evaluate(async () => {
     const api = (window as Window & {
       gimpshopAutomation?: { runEditorCommand: (input: { id: string }) => Promise<unknown> };
@@ -619,6 +613,8 @@ test('transform corner and edge drags warp a layer non-destructively and undo ex
 
   // Real CDP drag of the top-left corner handle inward: perspective, not scale.
   const topLeft = await documentCornerOnScreen(page, 0, 0);
+  const workspaceBox = await page.locator('#canvas-workspace').boundingBox();
+  expect(workspaceBox && topLeft.x >= workspaceBox.x && topLeft.y >= workspaceBox.y).toBeTruthy();
   const warpTarget = await documentCornerOnScreen(page, 26, 10);
   await page.mouse.move(topLeft.x, topLeft.y);
   await page.mouse.down();
@@ -660,11 +656,9 @@ test('transform corner and edge drags warp a layer non-destructively and undo ex
   browserErrors.assertClean();
 });
 
-test('a warped layer carries its mask and layer styles, and Reset clears the perspective', async ({ page }, testInfo) => {
-  // PRODUCT DEFECT: same quad-commit predecessor-fence bug as the corner-drag
-  // spec above — the warp publishes but never commits, so the undo-count
-  // polls here can never advance. Expected-fail until that commit is fixed.
-  test.fail();
+test('a warped styled layer keeps history, and Reset clears the perspective', async ({ page }, testInfo) => {
+  // Same predecessor-fence regression class as the corner-drag spec above;
+  // green since the quad commit republishes its drag-start document.
   const browserErrors = collectBrowserErrors(page);
   await openFreshEditor(page);
   await openLayeredSample(page);
@@ -674,6 +668,18 @@ test('a warped layer carries its mask and layer styles, and Reset clears the per
   // focus dock shows one panel at a time, so run it in the Pro split dock.
   await page.getByRole('button', { name: /Switch to Pro workspace/ }).click();
   await expect(page.locator('html')).toHaveAttribute('data-experience', 'pro');
+  // The dock-width change lands before its ResizeObserver publishes the new
+  // canvas size. Fit only after that measurement so every document corner is
+  // genuinely pointable inside the reduced Pro workspace.
+  await settleRender(page);
+  await page.evaluate(async () => {
+    const api = (window as Window & {
+      gimpshopAutomation?: { runEditorCommand: (input: { id: string }) => Promise<unknown> };
+    }).gimpshopAutomation;
+    if (!api) throw new Error('Automation bridge unavailable.');
+    await api.runEditorCommand({ id: 'editor.view.fit-on-screen' });
+  });
+  await settleRender(page);
   // The perspective row and Reset control live inside the Properties panel's
   // collapsed "Position & transform" disclosure.
   const positionSection = page.getByRole('button', { name: /^Position & transform/ });
@@ -683,51 +689,142 @@ test('a warped layer carries its mask and layer styles, and Reset clears the per
   const list = page.getByRole('treegrid', { name: 'Layers' });
   const perspectiveRow = page.getByText('Perspective active — drag the corners on canvas to adjust');
 
-  // "Hero glass card" is a 640x360 layer at (170,150) carrying a drop shadow and a
-  // stroke; "Screen light blooms" is a full-document layer carrying a mask. Both
-  // sample through the one inverse mapping the quad replaces, so both must follow.
-  const cases = [
-    { corner: { x: 170, y: 150 }, name: 'Hero glass card', target: { x: 250, y: 205 } },
-    { corner: { x: 0, y: 0 }, name: 'Screen light blooms', target: { x: 150, y: 90 } },
-  ] as const;
+  // "Hero glass card" is a 640x360 layer at (170,150) carrying a drop shadow
+  // and stroke, so this proves that the layer-style path follows the quad.
+  const name = 'Hero glass card';
+  await list.getByRole('row', { name, exact: true }).click();
+  // The focused Layers treegrid intentionally owns its local keyboard model,
+  // so choose the tool through a real toolbar click instead of expecting the
+  // global chord to cross that shortcut boundary.
+  await page.getByRole('button', { name: /^Free Transform tool/ }).click();
+  await expect.poll(async () => (await getStatus(page)).activeTool).toBe('transform');
+  await page.mouse.move(2, 2);
+  await settleRender(page);
 
-  for (const { corner, name, target } of cases) {
-    await list.getByRole('row', { name, exact: true }).click();
-    // Free Transform is the command chord now (see the corner-drag spec above).
-    await page.keyboard.press('Control+t');
-    await expect.poll(async () => (await getStatus(page)).activeTool).toBe('transform');
-    await page.mouse.move(2, 2);
-    await settleRender(page);
+  const before = await canvasArtifact(page, testInfo, name + '-before');
+  const undoBefore = (await getStatus(page)).history.undoCount;
+  const from = await documentCornerOnScreen(page, 170, 150);
+  const to = await documentCornerOnScreen(page, 250, 205);
+  const workspaceBox = await page.locator('#canvas-workspace').boundingBox();
+  expect(
+    workspaceBox
+      && from.x >= workspaceBox.x
+      && from.x <= workspaceBox.x + workspaceBox.width
+      && from.y >= workspaceBox.y
+      && from.y <= workspaceBox.y + workspaceBox.height,
+    name + ' transform handle must be pointable inside the workspace',
+  ).toBeTruthy();
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 12 });
+  await page.mouse.up();
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(undoBefore + 1);
+  await page.mouse.move(2, 2);
+  await settleRender(page);
+  expect((await getStatus(page)).activeLayer).toMatchObject({ name, hasMask: false, styleCount: 3 });
 
-    const before = await canvasArtifact(page, testInfo, name + '-before');
-    const undoBefore = (await getStatus(page)).history.undoCount;
-    const from = await documentCornerOnScreen(page, corner.x, corner.y);
-    const to = await documentCornerOnScreen(page, target.x, target.y);
-    await page.mouse.move(from.x, from.y);
-    await page.mouse.down();
-    await page.mouse.move(to.x, to.y, { steps: 12 });
-    await page.mouse.up();
-    await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(undoBefore + 1);
-    await page.mouse.move(2, 2);
-    await settleRender(page);
+  let warped = await canvasArtifact(page, testInfo, name + '-warped');
+  await expect.poll(async () => {
+    warped = await canvasArtifact(page, testInfo, name + '-warped-presented');
+    return warped.hash;
+  }, { message: name + ' should present pixels through the warp' }).not.toBe(before.hash);
+  await expect(perspectiveRow).toHaveCount(1);
 
-    const warped = await canvasArtifact(page, testInfo, name + '-warped');
-    expect(warped.hash, name + ' should render through the warp').not.toBe(before.hash);
-    await expect(perspectiveRow).toHaveCount(1);
+  // Reset clears the perspective as a separate reversible step.
+  await page.getByRole('button', { name: 'Reset layer transform' }).first().click();
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(undoBefore + 2);
+  await settleRender(page);
+  await expect(perspectiveRow).toHaveCount(0);
 
-    // Reset clears the perspective as part of the layer transform, in one step.
-    await page.getByRole('button', { name: 'Reset layer transform' }).first().click();
-    await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(undoBefore + 2);
-    await settleRender(page);
-    await expect(perspectiveRow).toHaveCount(0);
+  // Undo the reset, then the warp: the original frame returns byte-identically.
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(undoBefore);
+  await settleRender(page);
+  await expect(perspectiveRow).toHaveCount(0);
+  expectCanvasArtifactsEqual(await canvasArtifact(page, testInfo, name + '-undone'), before);
 
-    // Undo the reset, then undo the warp: the original frame returns byte-identically.
-    await page.keyboard.press('Control+z');
-    await page.keyboard.press('Control+z');
-    await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(undoBefore);
-    await settleRender(page);
-    expectCanvasArtifactsEqual(await canvasArtifact(page, testInfo, name + '-undone'), before);
-  }
+  browserErrors.assertClean();
+});
+
+test('a masked Screen warp preserves the isolated backdrop across Reset and Undo', async ({ page }, testInfo) => {
+  // Regression for a GPU sampler-state leak found while closing the quad
+  // history defect. Texture.setFilter binds unit 0; changing a linked mask
+  // between NEAREST and LINEAR after the backdrop was bound made the Screen
+  // shader sample the opaque mask as uBase, turning this isolated group black.
+  const browserErrors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  await openLayeredSample(page);
+
+  await page.getByRole('button', { name: /Switch to Pro workspace/ }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-experience', 'pro');
+  await settleRender(page);
+  await page.evaluate(async () => {
+    const api = (window as Window & {
+      gimpshopAutomation?: { runEditorCommand: (input: { id: string }) => Promise<unknown> };
+    }).gimpshopAutomation;
+    if (!api) throw new Error('Automation bridge unavailable.');
+    await api.runEditorCommand({ id: 'editor.view.fit-on-screen' });
+  });
+  await settleRender(page);
+
+  const positionSection = page.getByRole('button', { name: /^Position & transform/ });
+  if ((await positionSection.getAttribute('aria-expanded')) !== 'true')
+    await positionSection.click();
+
+  const name = 'Screen light blooms';
+  await page.getByRole('treegrid', { name: 'Layers' }).getByRole('row', { name, exact: true }).click();
+  await page.getByRole('button', { name: /^Free Transform tool/ }).click();
+  await expect.poll(async () => (await getStatus(page)).activeTool).toBe('transform');
+  await page.mouse.move(2, 2);
+  await settleRender(page);
+
+  expect((await getStatus(page)).activeLayer).toMatchObject({
+    blendMode: 'screen',
+    effectCount: 1,
+    hasMask: true,
+    name,
+  });
+  const before = await canvasArtifact(page, testInfo, name + '-before');
+  const undoBefore = (await getStatus(page)).history.undoCount;
+  const from = await documentCornerOnScreen(page, 0, 0);
+  const to = await documentCornerOnScreen(page, 150, 90);
+  const workspaceBox = await page.locator('#canvas-workspace').boundingBox();
+  expect(
+    workspaceBox
+      && from.x >= workspaceBox.x
+      && from.x <= workspaceBox.x + workspaceBox.width
+      && from.y >= workspaceBox.y
+      && from.y <= workspaceBox.y + workspaceBox.height,
+    name + ' transform handle must be pointable inside the workspace',
+  ).toBeTruthy();
+
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 12 });
+  await page.mouse.up();
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(undoBefore + 1);
+  await page.mouse.move(2, 2);
+  await settleRender(page);
+  await expect(page.getByText('Perspective active — drag the corners on canvas to adjust')).toHaveCount(1);
+  expectCanvasArtifactsEqual(await canvasArtifact(page, testInfo, name + '-warped'), before);
+
+  await page.getByRole('button', { name: 'Reset layer transform' }).first().click();
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(undoBefore + 2);
+  await settleRender(page);
+  expectCanvasArtifactsEqual(await canvasArtifact(page, testInfo, name + '-reset'), before);
+
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(undoBefore + 1);
+  await settleRender(page);
+  await expect(page.getByText('Perspective active — drag the corners on canvas to adjust')).toHaveCount(1);
+  expectCanvasArtifactsEqual(await canvasArtifact(page, testInfo, name + '-reset-undone'), before);
+
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(undoBefore);
+  await settleRender(page);
+  await expect(page.getByText('Perspective active — drag the corners on canvas to adjust')).toHaveCount(0);
+  expectCanvasArtifactsEqual(await canvasArtifact(page, testInfo, name + '-warp-undone'), before);
 
   browserErrors.assertClean();
 });

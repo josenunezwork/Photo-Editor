@@ -160,6 +160,45 @@ describe('Compositor group-effect cache identity', () => {
 
     expect(compositor.groupEffectSourceKey(document, outer)).not.toBe(before);
   });
+
+  it('changes when only a rendered descendant quad changes', () => {
+    const outer = groupLayer('outer', null);
+    const child = {
+      ...groupLayer('child', 'outer'),
+      type: 'raster',
+      quad: {
+        corners: [
+          { x: 0, y: 0 },
+          { x: 10, y: 0 },
+          { x: 10, y: 10 },
+          { x: 0, y: 10 },
+        ],
+      },
+    };
+    const compositor = Object.create(Compositor.prototype) as {
+      sourceRevisions: Map<string, number>;
+      groupEffectSourceKey: (document: { id: string; revision: number; layers: unknown[] }, group: typeof outer) => string;
+    };
+    compositor.sourceRevisions = new Map();
+    const document = { id: 'doc', revision: 7, layers: [outer, child] };
+    const before = compositor.groupEffectSourceKey(document, outer);
+    const warped = {
+      ...document,
+      layers: [
+        outer,
+        {
+          ...child,
+          quad: {
+            corners: child.quad.corners.map((corner, index) => (
+              index === 0 ? { x: 2, y: 3 } : corner
+            )),
+          },
+        },
+      ],
+    };
+
+    expect(compositor.groupEffectSourceKey(warped, outer)).not.toBe(before);
+  });
 });
 
 describe('Compositor pooled allocation cleanup', () => {

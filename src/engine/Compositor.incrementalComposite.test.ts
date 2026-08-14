@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createPerfAccumulator } from '@/lib/perfStats';
 import { createDocument, type Document } from '@/model/Document';
 import { createLayerStyle, createRasterLayer, type Layer } from '@/model/Layer';
+import { createFullSelection } from '@/model/Selection';
 
 import { Compositor } from './Compositor';
 import { Framebuffer } from './gl/framebuffer';
@@ -105,6 +106,8 @@ interface Harness {
     ensureCompositeTargets: unknown;
     pendingDirty: DocDirtyState | 'full' | null;
     cachedRevision: number;
+    cachedLayers: Document['layers'] | null;
+    cachedSelection: Document['selection'];
     contentGeneration: number;
     sourceRevisions: Map<string, number>;
     regionReplayActive: boolean;
@@ -143,6 +146,8 @@ function makeHarness(document: Document): Harness {
   compositor.accumulatorB = fbB;
   compositor.cachedComposite = fbA;
   compositor.cachedDocumentId = document.id;
+  compositor.cachedLayers = document.layers;
+  compositor.cachedSelection = document.selection;
   compositor.cachedRevision = document.revision;
   compositor.cachedVariant = 'full';
   compositor.cachedWidth = document.width;
@@ -253,6 +258,49 @@ describe('compositeVariant admission', () => {
     expect(compositor.compositeVariant(document, 'full')).toBe(fbA);
     expect(compositor.renderLayerSequence).not.toHaveBeenCalled();
     expect(compositor.getPerfStats()).toMatchObject({ fullComposites: 0, incrementalComposites: 0 });
+  });
+
+  it('keeps the cache hit when only non-rendering document shell state changes', () => {
+    const document = paintDocument();
+    const { compositor, fbA } = makeHarness(document);
+    const shellOnlyChange = { ...document, activeLayerId: null };
+
+    expect(compositor.compositeVariant(shellOnlyChange, 'full')).toBe(fbA);
+    expect(compositor.renderLayerSequence).not.toHaveBeenCalled();
+    expect(compositor.getPerfStats()).toMatchObject({ fullComposites: 0, incrementalComposites: 0 });
+  });
+
+  it('rejects a same-id and same-revision hit when the immutable layer graph changes', () => {
+    const document = paintDocument();
+    const { compositor } = makeHarness(document);
+    const changedAtSameRevision = {
+      ...document,
+      layers: document.layers.map((layer) => ({
+        ...layer,
+        offset: { x: layer.offset.x + 12, y: layer.offset.y },
+      })),
+    };
+
+    compositor.compositeVariant(changedAtSameRevision, 'full');
+
+    expect(compositor.renderLayerSequence).toHaveBeenCalledTimes(1);
+    expect(compositor.cachedLayers).toBe(changedAtSameRevision.layers);
+    expect(compositor.getPerfStats()).toMatchObject({ fullComposites: 1, incrementalComposites: 0 });
+  });
+
+  it('rejects a same-id and same-revision hit when only the rendered selection changes', () => {
+    const document = paintDocument();
+    const { compositor } = makeHarness(document);
+    const selectedAtSameRevision = {
+      ...document,
+      selection: createFullSelection(document.width, document.height),
+    };
+
+    compositor.compositeVariant(selectedAtSameRevision, 'full');
+
+    expect(compositor.renderLayerSequence).toHaveBeenCalledTimes(1);
+    expect(compositor.cachedSelection).toBe(selectedAtSameRevision.selection);
+    expect(compositor.getPerfStats()).toMatchObject({ fullComposites: 1, incrementalComposites: 0 });
   });
 
   it('falls back to an unscissored full composite after invalidate()', () => {
@@ -407,5 +455,82 @@ describe('lifecycle interactions', () => {
     expect(result.iterations).toBe(3);
     expect(invalidateCalls).toBe(4); // warmup + 3 measured iterations
     expect(compositor.pendingDirty).toBe('full');
+  });
+});
+
+describe('renderComparison immutable-input identity', () => {
+  it('recaptures Before for same-revision layer or selection previews', () => {
+    const document = paintDocument();
+    const snapshot = { bind: vi.fn() };
+    const compositeVariant = vi.fn((
+      _document: Document,
+      _variant: 'full' | 'effects-bypassed',
+    ) => ({ texture: fakeTexture('comparison') }));
+    const compositor = Object.create(Compositor.prototype) as {
+      backdropGeneration: number;
+      comparisonCaptureKey: string | null;
+      comparisonCaptureLayers: Document['layers'] | null;
+      comparisonCaptureSelection: Document['selection'];
+      compositeVariant: typeof compositeVariant;
+      contentGeneration: number;
+      ensureComparisonSnapshot: ReturnType<typeof vi.fn>;
+      gl: WebGL2RenderingContext;
+      perf: ReturnType<typeof createPerfAccumulator>;
+      present: ReturnType<typeof vi.fn>;
+      presentComparisonOverlay: ReturnType<typeof vi.fn>;
+      renderComparison: (
+        nextDocument: Document,
+        viewport: { panX: number; panY: number; zoom: number },
+        canvasSize: { dpr: number; height: number; width: number },
+        split: number,
+      ) => void;
+      syncSelection: ReturnType<typeof vi.fn>;
+    };
+    compositor.gl = {
+      drawingBufferHeight: 80,
+      drawingBufferWidth: 100,
+      READ_FRAMEBUFFER: 0x8ca8,
+      TEXTURE_2D: c.TEXTURE_2D,
+      bindFramebuffer: vi.fn(),
+      copyTexSubImage2D: vi.fn(),
+    } as unknown as WebGL2RenderingContext;
+    compositor.perf = createPerfAccumulator(8);
+    compositor.contentGeneration = 0;
+    compositor.backdropGeneration = 0;
+    compositor.comparisonCaptureKey = null;
+    compositor.comparisonCaptureLayers = null;
+    compositor.comparisonCaptureSelection = null;
+    compositor.ensureComparisonSnapshot = vi.fn(() => snapshot);
+    compositor.syncSelection = vi.fn();
+    compositor.compositeVariant = compositeVariant;
+    compositor.present = vi.fn();
+    compositor.presentComparisonOverlay = vi.fn();
+    const viewport = { panX: 0, panY: 0, zoom: 1 };
+    const canvasSize = { dpr: 1, height: 80, width: 100 };
+
+    compositor.renderComparison(document, viewport, canvasSize, 0.5);
+    compositor.renderComparison(document, viewport, canvasSize, 0.6);
+
+    const layerPreview = {
+      ...document,
+      layers: document.layers.map((layer) => ({
+        ...layer,
+        offset: { x: layer.offset.x + 3, y: layer.offset.y },
+      })),
+    };
+    compositor.renderComparison(layerPreview, viewport, canvasSize, 0.6);
+
+    const selectionPreview = {
+      ...layerPreview,
+      selection: createFullSelection(document.width, document.height),
+    };
+    compositor.renderComparison(selectionPreview, viewport, canvasSize, 0.6);
+
+    expect(compositeVariant.mock.calls.map(([, variant]) => variant)).toEqual([
+      'effects-bypassed', 'full',
+      'full',
+      'effects-bypassed', 'full',
+      'effects-bypassed', 'full',
+    ]);
   });
 });
