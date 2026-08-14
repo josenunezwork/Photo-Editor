@@ -449,8 +449,15 @@ test("works offline after first Agent Run open and reports the honest first-open
 
   const warmContext = await browser.newContext();
   const warmPage = await warmContext.newPage();
-  await openWorkspace(warmPage);
+  // Make the first-use cache claim deterministic: the service worker must own
+  // the page before Agent Run's deliberately non-precached modules are first
+  // requested. An immediate first open may honestly degrade offline, but once
+  // a controlled page opens the workspace those exact modules must survive a
+  // reload without making the boot shell depend on them.
+  await prepareProLayeredDocument(warmPage);
   await expectServiceWorkerControlled(warmPage);
+  await agentRunShortcut(warmPage).click();
+  await expect(agentRunWorkspace(warmPage)).toBeVisible();
   await warmContext.setOffline(true);
   await warmPage.reload();
   // The shell itself booting offline is the Vary regression guard: before the

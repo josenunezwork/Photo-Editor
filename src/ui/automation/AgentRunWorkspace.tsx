@@ -250,12 +250,12 @@ import {
   type ActiveLayerOpacityCandidateSession,
 } from "@/app/parameterCandidateCoordinator";
 import { useDocumentTabsStore } from "@/state/documentTabsStore";
+import { automationJobsDatabase } from "@/lib/automation/project/jobs";
 import {
-  automationJobsDatabase,
   buildInteractiveRunCheckpointV1,
   buildInteractiveRunJournalProjectionV1,
   type InteractiveRunJournalProjectionV1,
-} from "@/lib/automation/project/jobs";
+} from "@/lib/automation/project/jobs/interactiveRunCheckpoint";
 import {
   AutomationMemoryDatabase,
 } from "@/lib/automation/project/memory";

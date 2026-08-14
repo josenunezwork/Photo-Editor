@@ -25,6 +25,26 @@ export interface ChunkPolicyModuleInfo {
 
 export type GetChunkPolicyModuleInfo = (id: string) => ChunkPolicyModuleInfo | null;
 
+/**
+ * Stable, fail-closed names for chunks that are truly owned by Agent Run's
+ * first-use boundary.
+ *
+ * Rollup may name a shared chunk after any module it happens to contain. A
+ * prefix rule such as `agentRun*` therefore misclassified the boot-reachable
+ * jobs/checkpoint graph as Agent-Run-only, excluded it from install precache,
+ * and made an ordinary offline reload fail before the Project Hub mounted.
+ * Unknown names stay in `assets/` until their reachability is reviewed.
+ */
+export const AGENT_RUN_ON_DEMAND_CHUNK_NAMES = Object.freeze([
+  'agent-run',
+  'agentRunReplay',
+  'interactiveRunCheckpoint',
+] as const);
+
+export function isAgentRunOnDemandChunkName(name: string): boolean {
+  return (AGENT_RUN_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name);
+}
+
 interface WalkResult {
   eager: boolean;
   /**

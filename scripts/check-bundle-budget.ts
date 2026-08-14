@@ -38,7 +38,21 @@ import { gzipSync } from 'node:zlib';
 //     worse — Rollup merges agent modules into shared chunks without the
 //     manualChunks force) and further splitting (adds ~0.34 kB overhead per
 //     new chunk, so it costs more than it recovers). ~5.8 kB was recovered by
-//     deferring procedure-skill instantiation. Do not raise this again
+//     deferring procedure-skill instantiation.
+//
+//     Repriced to 1115 kB on 2026-08-14 after the shipped-artifact browser
+//     guard proved that Rollup had named a boot-reachable Jobs/checkpoint
+//     shared chunk `agentRunLimits` and the `agentRun*` prefix rule had hidden
+//     it under `agent-lazy/`. The app therefore downloaded those bytes during
+//     boot but excluded them from install precache, so an ordinary offline
+//     reload could fail before Project Hub mounted. Replacing the prefix rule
+//     with exact reviewed names and putting the interactive checkpoint parser
+//     behind its real first-use boundary measured 1102.04 kB precached and a
+//     3.24 kB on-demand checkpoint chunk. The rejected alternatives were to
+//     weaken the early-request test, leave the boot dependency uncached, add a
+//     path exception that made `agent-lazy/` lie, or defer the durable Jobs
+//     coordinator and break automatic queued-job resume. 1115 kB leaves
+//     12.96 kB measured headroom for ordinary churn. Do not raise this again
 //     without the same measured justification.
 //   • ON_DEMAND fences the separately emitted Agent Run segment. It is not
 //     install-time cost, but lazy loading is not permission for unbounded
@@ -84,7 +98,7 @@ import { gzipSync } from 'node:zlib';
 const KB = 1000;
 export const ENTRY_GZIP_BUDGET_BYTES = 340 * KB;
 export const BOOT_GZIP_BUDGET_BYTES = 520 * KB;
-export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1080 * KB;
+export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1115 * KB;
 export const ON_DEMAND_JS_GZIP_BUDGET_BYTES = 300 * KB;
 // WASM is measured separately from JavaScript so a binary cannot hide outside
 // every gate. The current standalone baseline is LiteRT's four browser-selected

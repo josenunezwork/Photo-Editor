@@ -26,10 +26,7 @@ import {
   type AutomationJobSystemEventPayload,
   type AutomationJobWorkerEventPayload,
 } from './types';
-import {
-  parseInteractiveRunCheckpointV1,
-  type InteractiveRunCheckpointV1,
-} from './interactiveRunCheckpoint';
+import type { InteractiveRunCheckpointV1 } from './interactiveRunCheckpoint';
 import {
   buildProjectBatchCancellationReport,
   buildProjectBatchUnavailableCancellationReport,
@@ -48,6 +45,23 @@ export const AUTOMATION_JOBS_STORE = 'jobs';
 export const AUTOMATION_JOB_EVENTS_STORE = 'events';
 export const AUTOMATION_JOB_ITEMS_STORE = 'jobItems';
 export const AUTOMATION_INTERACTIVE_RUN_CHECKPOINTS_STORE = 'interactiveRunCheckpoints';
+
+type InteractiveRunCheckpointModule = typeof import('./interactiveRunCheckpoint');
+let interactiveRunCheckpointModule: Promise<InteractiveRunCheckpointModule> | null = null;
+
+/**
+ * Interactive Agent Run checkpoints are a first-use feature, while this
+ * database module is boot-reachable so queued ordinary Jobs can resume. Keep
+ * the checkpoint parser behind its real use boundary: loading the app or
+ * listing ordinary jobs must not fetch Agent Run's lazy graph.
+ */
+async function parseInteractiveRunCheckpointV1(
+  value: unknown,
+): Promise<InteractiveRunCheckpointV1 | null> {
+  interactiveRunCheckpointModule ??= import('./interactiveRunCheckpoint');
+  const module = await interactiveRunCheckpointModule;
+  return module.parseInteractiveRunCheckpointV1(value);
+}
 
 const RUNNING_LEASE_CLOCK_AHEAD_TOLERANCE_MS = 1_000;
 // A durable wall-clock deadline can appear arbitrarily far in the future when
