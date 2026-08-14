@@ -88,6 +88,7 @@ import {
   approveAgentRunPlanV1,
   declineAgentRunPlanV1,
   evaluateAgentRunPlanProposalV1,
+  tearDownAgentRunPlanV1,
   type AgentRunPlanPredictionTemplateV1,
   type AgentRunPlanStateV1,
   type AgentRunPlanViewV1,
@@ -223,6 +224,7 @@ import { AgentCandidateContactSheet } from "./AgentCandidateContactSheet";
 import {
   createProposalPreviewCoordinator,
   previewImageDataUrl,
+  proposalStrengthVariantMatchesSource,
   type ProposalPreviewCoordinator,
   type ProposalPreviewableRequestV1,
   type ProposalStrengthVariantEntryV1,
@@ -4114,6 +4116,64 @@ export function AgentRunWorkspace({
             ? overrideProposal
             : response.proposal;
         const proposalWasSwapped = approvedProposal !== response.proposal;
+        // A plan approved the exact proposal that advanced its cursor, not a
+        // locally derived value chosen later from Compare Strengths. Treating
+        // that choice as though it retained the original plan step would let
+        // a different value borrow the plan's proof, expanded budget, and
+        // standing preview consent. Fail closed: the chosen proposal remains
+        // reviewed and may still pass the ordinary goal/policy checks below,
+        // but it executes with no plan proof and no plan-scoped relief.
+        if (proposalWasSwapped && approvedPlanStep !== undefined) {
+          const planForTeardown = planStateRef.current ?? livePlan;
+          if (planForTeardown)
+            planStateRef.current = tearDownAgentRunPlanV1(
+              planForTeardown,
+              "plan-drift",
+            );
+          approvedPlanStep = undefined;
+          activeRunBudgetRef.current = AGENT_RUN_OPERATIONAL_BUDGET;
+          setActiveRunBudget(AGENT_RUN_OPERATIONAL_BUDGET);
+          revokePlanPreviewConsent();
+          addTimeline("agent-plan-drift", "rejected", turn);
+
+          // The original proposal passed preflight while the plan allowance
+          // was still live. Recheck the human-chosen value against ordinary
+          // Interactive S limits before any baseline read or executor work.
+          if (
+            mutationsRef.current >=
+              AGENT_RUN_OPERATIONAL_BUDGET.maxMutations ||
+            turn >= AGENT_RUN_OPERATIONAL_BUDGET.maxTurns ||
+            visuals >= AGENT_RUN_OPERATIONAL_BUDGET.maxVisualObservations
+          ) {
+            journalRef.current = appendJournal(
+              journalRef.current,
+              turn,
+              response.actionId,
+              "validation",
+              approvedProposal.kind === "tool-call"
+                ? approvedProposal.tool
+                : "none",
+              "rejected",
+              "none",
+              status.document?.revision ?? 0,
+              status.document?.revision ?? 0,
+              "no-safe-action",
+              "budget-exhausted",
+            );
+            addTimeline(
+              visuals >=
+                AGENT_RUN_OPERATIONAL_BUDGET.maxVisualObservations
+                ? "visual-budget-exhausted"
+                : turn >= AGENT_RUN_OPERATIONAL_BUDGET.maxTurns
+                  ? "turn-budget-exhausted"
+                  : "mutation-budget-exhausted",
+              "rejected",
+              turn,
+            );
+            setStage("finished");
+            return;
+          }
+        }
         // ADR 0009 assertion baseline: a local, numeric-only whole-image read
         // captured immediately before the approved mutation. It is never sent
         // anywhere and consumes no provider, mutation, or visual budget. A
@@ -6147,6 +6207,27 @@ export function AgentRunWorkspace({
   const selectStrengthVariant = (variant: ProposalStrengthVariantEntryV1) => {
     const pending = pendingProposalReviewRef.current;
     if (!pending || pending.proposal.kind !== "tool-call") return;
+    if (
+      pending.previewRequest &&
+      proposalStrengthVariantMatchesSource(pending.previewRequest, variant)
+    ) {
+      // The 100% option was re-parsed into a fresh object but carries the
+      // exact proposal already under review. Preserve whichever exact object
+      // currently backs the card: null means the provider proposal, while a
+      // non-null override may be a variant staged by an earlier comparison.
+      // Clearing that override here would leave the card showing the staged
+      // value while Approve silently fell back to the provider's original.
+      setStrengthVariants(null);
+      setProposalPreviewImage(null);
+      setProposalPreviewNotice(
+        PROPOSAL_PREVIEW_COPY["proposed-variant-kept"],
+      );
+      focus.afterFrame({
+        preventScroll: true,
+        target: "proposalDetailsHeading",
+      });
+      return;
+    }
     const swapped: AgentToolCallProposalV1 = Object.freeze({
       kind: "tool-call",
       tool: pending.proposal.tool,
@@ -6171,6 +6252,10 @@ export function AgentRunWorkspace({
     setStrengthVariants(null);
     setProposalPreviewImage(null);
     setProposalPreviewNotice(PROPOSAL_PREVIEW_COPY["variant-selected"]);
+    focus.afterFrame({
+      preventScroll: true,
+      target: "proposalDetailsHeading",
+    });
   };
 
   const removeDeferredResult = (key: string) => {

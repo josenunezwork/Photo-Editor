@@ -1817,7 +1817,7 @@ describe("Agent Run operational authority", () => {
     const user = userEvent.setup();
     installDocument();
     installCommittedExecution();
-    const fullStrengthVariant = strengthVariantEntry(100, 5000, "b".repeat(64));
+    const selectedVariant = strengthVariantEntry(50, 2500, "a".repeat(64));
     const fake = fakePreviewCoordinator({
       requestStrengthVariantPreviews: vi.fn(async () => ({
         code: "strength-variants-previewed" as const,
@@ -1825,9 +1825,82 @@ describe("Agent Run operational authority", () => {
         family: "set-layer-properties" as const,
         sourceRevision: 0,
         variants: [
-          strengthVariantEntry(50, 2500, "a".repeat(64)),
-          fullStrengthVariant,
+          selectedVariant,
+          strengthVariantEntry(100, 5000, "b".repeat(64)),
           strengthVariantEntry(150, 7500, "c".repeat(64)),
+        ],
+      })),
+    });
+    previewCoordinator.create.mockReturnValue(fake);
+    companion.requestTurn.mockImplementation(
+      (request: Parameters<typeof responseFor>[0]) =>
+        Promise.resolve(
+          responseFor(request, LAYER_OPACITY_PROPOSAL, {
+            expectation: EXPECTATION_LUMINANCE_INCREASE,
+          }),
+        ),
+    );
+    renderWorkspace();
+
+    await prepareAndApprove(user, "Set the active layer opacity to 25%.");
+    await user.click(
+      screen.getByRole("button", { name: /Ask Gemini For A Proposal/i }),
+    );
+    await screen.findByRole("button", { name: "Approve" });
+    await user.click(screen.getByRole("button", { name: "Compare Strengths" }));
+    expect(
+      await screen.findByRole("heading", {
+        name: "Compare Proposal Strength Previews",
+      }),
+    ).toBeTruthy();
+
+    await user.click(
+      screen.getByRole("radio", { name: "50% strength" }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Choose Selected Strength" }),
+    );
+    // Selection applies nothing: the review card now shows the exact variant
+    // values, the expectation for the original strength is dropped, and no
+    // provider turn or local mutation happened.
+    expect(
+      screen.queryByRole("heading", {
+        name: "Compare Proposal Strength Previews",
+      }),
+    ).toBeNull();
+    const details = screen.getByRole("region", {
+      name: "Exact proposal review details",
+    });
+    expect(details.textContent).toMatch(/Opacity:\s*25%/);
+    expect(screen.queryByTestId("agent-run-expectation")).toBeNull();
+    expect(localExecution.execute).not.toHaveBeenCalled();
+    expect(companion.requestTurn).toHaveBeenCalledOnce();
+
+    await user.click(screen.getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(localExecution.execute).toHaveBeenCalledOnce());
+    const executed = localExecution.execute.mock.calls[0]?.[0] as {
+      readonly args: unknown;
+    };
+    // The exact variant proposal object is what executed (fresh fingerprint,
+    // same closed family parser, unchanged policy and executor checks).
+    expect(executed.args).toBe(selectedVariant.proposal);
+    expect(executed.args).toEqual({ layer: "layer-1", opacityBps: 2500 });
+    await screen.findByRole("heading", { name: "Applied — Review Result" });
+  }, 15000);
+
+  it("keeps the original proposal and expectation when the Proposed strength is value-equivalent", async () => {
+    const user = userEvent.setup();
+    installDocument();
+    installCommittedExecution();
+    const fake = fakePreviewCoordinator({
+      requestStrengthVariantPreviews: vi.fn(async () => ({
+        code: "strength-variants-previewed" as const,
+        committed: false as const,
+        family: "set-layer-properties" as const,
+        sourceRevision: 0,
+        variants: [
+          strengthVariantEntry(50, 7500, "a".repeat(64)),
+          strengthVariantEntry(100, 5000, "b".repeat(64)),
         ],
       })),
     });
@@ -1848,44 +1921,116 @@ describe("Agent Run operational authority", () => {
     );
     await screen.findByRole("button", { name: "Approve" });
     await user.click(screen.getByRole("button", { name: "Compare Strengths" }));
-    expect(
-      await screen.findByRole("heading", {
-        name: "Compare Proposal Strength Previews",
-      }),
-    ).toBeTruthy();
-
+    await screen.findByRole("heading", {
+      name: "Compare Proposal Strength Previews",
+    });
     await user.click(
       screen.getByRole("radio", { name: "Proposed strength (100%)" }),
     );
     await user.click(
       screen.getByRole("button", { name: "Choose Selected Strength" }),
     );
-    // Selection applies nothing: the review card now shows the exact variant
-    // values, the expectation for the original strength is dropped, and no
-    // provider turn or local mutation happened.
+
     expect(
-      screen.queryByRole("heading", {
-        name: "Compare Proposal Strength Previews",
+      screen.getByRole("region", { name: "Exact proposal review details" })
+        .textContent,
+    ).toMatch(/Opacity:\s*50%/);
+    expect(screen.getByTestId("agent-run-expectation").textContent).toContain(
+      "median brightness",
+    );
+    expect(
+      within(
+        screen.getByRole("region", { name: "Local proposal preview" }),
+      ).getByRole("status").textContent,
+    ).toContain("Kept the proposal’s exact strength");
+
+    await user.click(screen.getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(localExecution.execute).toHaveBeenCalledOnce());
+    expect(
+      (localExecution.execute.mock.calls[0]?.[0] as { readonly args: unknown })
+        .args,
+    ).toEqual(LAYER_OPACITY_PROPOSAL.args);
+  }, 15000);
+
+  it("keeps an already staged variant when its Proposed strength is chosen in a second comparison", async () => {
+    const user = userEvent.setup();
+    installDocument();
+    installCommittedExecution();
+    const stagedVariant = strengthVariantEntry(50, 2500, "a".repeat(64));
+    const stagedProposed = strengthVariantEntry(100, 2500, "d".repeat(64));
+    let comparison = 0;
+    const fake = fakePreviewCoordinator({
+      requestStrengthVariantPreviews: vi.fn(async () => {
+        comparison += 1;
+        return {
+          code: "strength-variants-previewed" as const,
+          committed: false as const,
+          family: "set-layer-properties" as const,
+          sourceRevision: 0,
+          variants:
+            comparison === 1
+              ? [
+                  stagedVariant,
+                  strengthVariantEntry(100, 5000, "b".repeat(64)),
+                ]
+              : [
+                  strengthVariantEntry(50, 1250, "c".repeat(64)),
+                  stagedProposed,
+                ],
+        };
       }),
-    ).toBeNull();
+    });
+    previewCoordinator.create.mockReturnValue(fake);
+    companion.requestTurn.mockImplementation(
+      (request: Parameters<typeof responseFor>[0]) =>
+        Promise.resolve(responseFor(request, LAYER_OPACITY_PROPOSAL)),
+    );
+    renderWorkspace();
+
+    await prepareAndApprove(user, "Set the active layer opacity to 25%.");
+    await user.click(
+      screen.getByRole("button", { name: /Ask Gemini For A Proposal/i }),
+    );
+    await screen.findByRole("button", { name: "Approve" });
+
+    await user.click(screen.getByRole("button", { name: "Compare Strengths" }));
+    await screen.findByRole("heading", {
+      name: "Compare Proposal Strength Previews",
+    });
+    await user.click(screen.getByRole("radio", { name: "50% strength" }));
+    await user.click(
+      screen.getByRole("button", { name: "Choose Selected Strength" }),
+    );
+    expect(
+      screen.getByRole("region", { name: "Exact proposal review details" })
+        .textContent,
+    ).toMatch(/Opacity:\s*25%/);
+
+    await user.click(screen.getByRole("button", { name: "Compare Strengths" }));
+    await screen.findByRole("heading", {
+      name: "Compare Proposal Strength Previews",
+    });
+    await user.click(
+      screen.getByRole("radio", { name: "Proposed strength (100%)" }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Choose Selected Strength" }),
+    );
+
     const details = screen.getByRole("region", {
       name: "Exact proposal review details",
     });
-    expect(details.textContent).toMatch(/Opacity:\s*50%/);
-    expect(screen.queryByTestId("agent-run-expectation")).toBeNull();
-    expect(localExecution.execute).not.toHaveBeenCalled();
-    expect(companion.requestTurn).toHaveBeenCalledOnce();
+    expect(details.textContent).toMatch(/Opacity:\s*25%/);
+    const detailsHeading = within(details).getByRole("heading");
+    await waitFor(() => expect(document.activeElement).toBe(detailsHeading));
 
     await user.click(screen.getByRole("button", { name: "Approve" }));
     await waitFor(() => expect(localExecution.execute).toHaveBeenCalledOnce());
     const executed = localExecution.execute.mock.calls[0]?.[0] as {
       readonly args: unknown;
     };
-    // The exact variant proposal object is what executed (fresh fingerprint,
-    // same closed family parser, unchanged policy and executor checks).
-    expect(executed.args).toBe(fullStrengthVariant.proposal);
-    expect(executed.args).toEqual({ layer: "layer-1", opacityBps: 5000 });
-    await screen.findByRole("heading", { name: "Applied — Review Result" });
+    expect(executed.args).toBe(stagedVariant.proposal);
+    expect(executed.args).toEqual({ layer: "layer-1", opacityBps: 2500 });
   }, 15000);
 
   it("keeps the goal-value proof literal for a swapped variant: an unprovable strength is rejected fail-closed", async () => {
@@ -2395,6 +2540,271 @@ describe("ADR 0014 tighten-only operation policy seam", () => {
     expect(settings.textContent).toContain("Edits 0/4");
     expect(settings.textContent).not.toContain("approved plan allowance");
   }, 30000);
+
+  it("drops plan proof and plan-scoped relief before a chosen strength variant can execute", async () => {
+    const user = userEvent.setup();
+    installDocument();
+    installCommittedExecution();
+    const variantTurn = deferred<ReturnType<typeof responseFor>>();
+    const laterTurn = deferred<ReturnType<typeof responseFor>>();
+    let variantRequest: Parameters<typeof responseFor>[0] | null = null;
+    let providerTurn = 0;
+    const plannedLayerStep = {
+      targetKind: "active-layer",
+      tool: "gimpshop.set_layer_properties",
+    } as const;
+    companion.requestTurn.mockImplementation(
+      (request: Parameters<typeof responseFor>[0]) => {
+        providerTurn += 1;
+        if (providerTurn === 1)
+          return Promise.resolve(
+            responseFor(
+              request,
+              {
+                kind: "plan-proposal",
+                steps: [plannedLayerStep, plannedLayerStep],
+              },
+              { actionId: "variant-plan" },
+            ),
+          );
+        if (providerTurn === 2) {
+          variantRequest = request;
+          return variantTurn.promise;
+        }
+        return laterTurn.promise;
+      },
+    );
+    const fake = fakePreviewCoordinator({
+      requestStrengthVariantPreviews: vi.fn(async () => ({
+        code: "strength-variants-previewed" as const,
+        committed: false as const,
+        family: "set-layer-properties" as const,
+        sourceRevision: 0,
+        variants: [
+          strengthVariantEntry(50, 7500, "a".repeat(64)),
+          strengthVariantEntry(100, 5000, "b".repeat(64)),
+        ],
+      })),
+    });
+    previewCoordinator.create.mockReturnValue(fake);
+    renderWorkspace();
+
+    await user.click(screen.getByTestId("agent-run-plan-mode-toggle"));
+    await prepareAndApprove(
+      user,
+      "Set the active layer opacity to 50%, then set it to 50% again.",
+    );
+    await user.click(
+      screen.getByRole("button", { name: /Ask Gemini For A Proposal/i }),
+    );
+    const plan = await screen.findByTestId("agent-run-plan-review");
+    await user.click(within(plan).getByTestId("agent-run-plan-preview-consent"));
+    await user.click(within(plan).getByRole("button", { name: "Approve Plan" }));
+    await waitFor(() => expect(companion.requestTurn).toHaveBeenCalledTimes(2));
+
+    // Tighten the policy only after plan admission. That forces the exact
+    // planned proposal to pause for review, making the local variant path
+    // reachable without weakening plan admission itself.
+    await user.click(
+      screen.getByRole("button", { name: /^Agent Operation Policy:/ }),
+    );
+    const editor = await screen.findByTestId("agent-operation-policy-editor");
+    const layerPropertiesRow = editor.querySelector(
+      '[data-agent-operation-policy-class="layer-properties"]',
+    ) as HTMLElement;
+    await user.click(
+      within(layerPropertiesRow).getByRole("radio", {
+        name: /Layer Properties: Ask/i,
+      }),
+    );
+    await user.keyboard("{Escape}");
+
+    if (!variantRequest) throw new Error("expected the planned proposal turn");
+    await act(async () => {
+      variantTurn.resolve(
+        responseFor(variantRequest!, LAYER_OPACITY_PROPOSAL, {
+          actionId: "variant-proposal",
+        }),
+      );
+    });
+    await screen.findByRole("button", { name: "Approve" });
+    await user.click(screen.getByRole("button", { name: "Compare Strengths" }));
+    await screen.findByRole("heading", {
+      name: "Compare Proposal Strength Previews",
+    });
+    await user.click(screen.getByRole("radio", { name: "50% strength" }));
+    await user.click(
+      screen.getByRole("button", { name: "Choose Selected Strength" }),
+    );
+    expect(
+      screen.getByRole("region", { name: "Exact proposal review details" })
+        .textContent,
+    ).toMatch(/Opacity:\s*75%/);
+
+    await user.click(screen.getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(companion.requestTurn).toHaveBeenCalledTimes(3));
+
+    // The 75% variant was never an approved plan value. It loses the plan
+    // step proof, expanded allowance, and standing preview consent; ordinary
+    // goal proof rejects it before the executor can run.
+    expect(localExecution.execute).not.toHaveBeenCalled();
+    expect(
+      screen.queryByTestId("agent-run-plan-preview-consent-chip"),
+    ).toBeNull();
+    expect(screen.getByTestId("agent-run-budget-meter").textContent).toContain(
+      "Edits 0/4",
+    );
+    expect(
+      screen.getByText(/plan allowance was dropped.*ordinary four-edit limit/i),
+    ).toBeTruthy();
+  }, 30000);
+
+  it("refuses a changed planned strength before any fifth ordinary mutation work can start", async () => {
+    const user = userEvent.setup();
+    installDocument();
+    installCommittedExecution();
+    const fifthTurn = deferred<ReturnType<typeof responseFor>>();
+    let fifthRequest: Parameters<typeof responseFor>[0] | null = null;
+    let providerTurn = 0;
+    const plannedLayerStep = {
+      targetKind: "active-layer",
+      tool: "gimpshop.set_layer_properties",
+    } as const;
+    companion.requestTurn.mockImplementation(
+      (request: Parameters<typeof responseFor>[0]) => {
+        providerTurn += 1;
+        if (providerTurn === 1)
+          return Promise.resolve(
+            responseFor(
+              request,
+              {
+                kind: "plan-proposal",
+                steps: Array.from({ length: 6 }, () => plannedLayerStep),
+              },
+              { actionId: "variant-budget-plan" },
+            ),
+          );
+        if (providerTurn <= 5)
+          return Promise.resolve(
+            responseFor(request, LAYER_OPACITY_PROPOSAL, {
+              actionId: `variant-budget-step-${providerTurn - 1}`,
+            }),
+          );
+        fifthRequest = request;
+        return fifthTurn.promise;
+      },
+    );
+    const fake = fakePreviewCoordinator({
+      requestStrengthVariantPreviews: vi.fn(async () => ({
+        code: "strength-variants-previewed" as const,
+        committed: false as const,
+        family: "set-layer-properties" as const,
+        sourceRevision: 4,
+        variants: [
+          strengthVariantEntry(50, 7500, "a".repeat(64)),
+          strengthVariantEntry(100, 5000, "b".repeat(64)),
+        ],
+      })),
+    });
+    previewCoordinator.create.mockReturnValue(fake);
+    const actions = canvasActions() as CanvasActions & {
+      checkpointDiffImage: ReturnType<typeof vi.fn>;
+      inspectImage: ReturnType<typeof vi.fn>;
+      snapshotComposite: ReturnType<typeof vi.fn>;
+    };
+    actions.checkpointDiffImage = vi.fn(async () => null);
+    actions.inspectImage = vi.fn(async () => null);
+    renderWorkspace(actions);
+
+    await user.click(screen.getByTestId("agent-run-plan-mode-toggle"));
+    await prepareAndApprove(
+      user,
+      "Set the active layer opacity to 50%, then 50%, then 50%, then 50%, then 75%, then 50%.",
+    );
+    await user.click(
+      screen.getByRole("button", { name: /Ask Gemini For A Proposal/i }),
+    );
+    const plan = await screen.findByTestId("agent-run-plan-review");
+    await user.click(within(plan).getByTestId("agent-run-plan-preview-consent"));
+    await user.click(within(plan).getByRole("button", { name: "Approve Plan" }));
+
+    // The plan's standing preview consent drives four exact listed steps to
+    // checked commits. Hold the fifth response so the policy can force its
+    // exact proposal card open without changing plan admission.
+    await waitFor(() => expect(localExecution.execute).toHaveBeenCalledTimes(4), {
+      timeout: 20_000,
+    });
+    await waitFor(() => expect(companion.requestTurn).toHaveBeenCalledTimes(6), {
+      timeout: 20_000,
+    });
+    expect(screen.getByTestId("agent-run-plan-preview-consent-chip")).toBeTruthy();
+
+    await user.click(
+      screen.getByRole("button", { name: /^Agent Operation Policy:/ }),
+    );
+    const editor = await screen.findByTestId("agent-operation-policy-editor");
+    const layerPropertiesRow = editor.querySelector(
+      '[data-agent-operation-policy-class="layer-properties"]',
+    ) as HTMLElement;
+    await user.click(
+      within(layerPropertiesRow).getByRole("radio", {
+        name: /Layer Properties: Ask/i,
+      }),
+    );
+    await user.keyboard("{Escape}");
+
+    if (!fifthRequest) throw new Error("expected the fifth planned step turn");
+    await act(async () => {
+      fifthTurn.resolve(
+        responseFor(fifthRequest!, LAYER_OPACITY_PROPOSAL, {
+          actionId: "variant-budget-step-5",
+        }),
+      );
+    });
+    await screen.findByRole("button", { name: "Approve" });
+    await user.click(screen.getByRole("button", { name: "Compare Strengths" }));
+    await screen.findByRole("heading", {
+      name: "Compare Proposal Strength Previews",
+    });
+    await user.click(screen.getByRole("radio", { name: "50% strength" }));
+    await user.click(
+      screen.getByRole("button", { name: "Choose Selected Strength" }),
+    );
+    expect(
+      screen.getByRole("region", { name: "Exact proposal review details" })
+        .textContent,
+    ).toMatch(/Opacity:\s*75%/);
+
+    const checkpointCallsBeforeApprove = actions.checkpointDiffImage.mock.calls.length;
+    const previewCallsBeforeApprove = actions.snapshotComposite.mock.calls.length;
+    await user.click(screen.getByRole("button", { name: "Approve" }));
+
+    const exhausted = await waitFor(() => {
+      const node = document.querySelector(
+        '[data-agent-run-status-code="mutation-budget-exhausted"]',
+      );
+      expect(node).not.toBeNull();
+      return node as HTMLElement;
+    });
+    expect(exhausted.textContent).toContain(
+      "used all of the changes it was allowed to make",
+    );
+    expect(localExecution.execute).toHaveBeenCalledTimes(4);
+    expect(actions.inspectImage).not.toHaveBeenCalled();
+    expect(actions.checkpointDiffImage).toHaveBeenCalledTimes(
+      checkpointCallsBeforeApprove,
+    );
+    expect(actions.snapshotComposite).toHaveBeenCalledTimes(
+      previewCallsBeforeApprove,
+    );
+    expect(companion.requestTurn).toHaveBeenCalledTimes(6);
+    expect(
+      screen.queryByTestId("agent-run-plan-preview-consent-chip"),
+    ).toBeNull();
+    const settings = screen.getByTestId("agent-run-settings");
+    await user.click(within(settings).getByText("Run Settings & Privacy"));
+    expect(settings.textContent).toContain("Edits 4/4");
+  }, 45000);
 
   it("forces review for an ask class even while a live grant defers that same class", async () => {
     const user = userEvent.setup();

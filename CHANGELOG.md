@@ -14,6 +14,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+- Choosing a different local **Compare Strengths** value can no longer reuse an approved plan's proof or expanded allowance. Agent Run now drops the plan, revokes its standing preview consent, restores ordinary limits, and checks the chosen value as a normal one-at-a-time proposal before it can run.
 - Agent Run now keeps **Prepare Exact Preview** directly after the goal on its first screen, with the optional Plan Mode safety envelope available in a compact disclosure instead of pushing the next action below the sheet fold.
 - The on-device Agent Run starter list now surfaces five shipped multi-step creative plans—Warm Vintage, Punchy Contrast, Black-and-White Tone, Warm Soft Portrait, and Background Mask + Vignette—while keeping the fifteen single-edit starters in a compact secondary disclosure. Choosing any starter still drafts only; it grants no preview, consent, plan approval, or edit authority.
 - Agent Run plan review now includes a **What will change** storyboard before approval: shipped local predictions name the likely direction of measurable changes in plain language, while steps without an honest prediction promise a result check instead of guessing. Predictions remain advisory and never approve an edit.
