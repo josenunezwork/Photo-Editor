@@ -7422,19 +7422,6 @@ export function AgentRunWorkspace({
               textareaRef={focus.bind<HTMLTextAreaElement>("goalInput")}
               value={goal}
             />
-            {/*
-              IMP18 lane C — the ADR 0013 Plan Mode arming gesture. It sits with
-              the goal because it describes how this run will be reviewed, not
-              what it will do. Arming grants nothing and starts nothing.
-            */}
-            <PlanModeToggle
-              armed={planModeArmed}
-              disabled={goalLocked}
-              onChange={(next) => {
-                planModeArmedRef.current = next;
-                setPlanModeArmed(next);
-              }}
-            />
             {pendingPlanReview ? (
               <PlanReviewCard
                 headingRef={focus.bind("planReviewHeading")}
@@ -7592,6 +7579,20 @@ export function AgentRunWorkspace({
                     that you see before any proposed edit can run.
                   </p>
                 ) : null}
+                {/*
+                  IMP52: the current next action belongs immediately after the
+                  goal. Plan Mode changes review timing only, so its optional
+                  arming control follows Prepare and keeps the complete
+                  reversible-class envelope in its own disclosure.
+                */}
+                <PlanModeToggle
+                  armed={planModeArmed}
+                  disabled={goalLocked}
+                  onChange={(next) => {
+                    planModeArmedRef.current = next;
+                    setPlanModeArmed(next);
+                  }}
+                />
                 {/*
                   Secondary chrome sits AFTER the primary action on purpose. The
                   goal input and the current next action have to reach the first

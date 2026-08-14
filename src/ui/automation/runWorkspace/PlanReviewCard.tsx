@@ -247,9 +247,10 @@ export function PlanReviewCard({
 
 /**
  * The Plan Mode arming control. It is an ordinary checkbox and it is chrome
- * only: arming grants nothing, starts nothing, and changes no policy. With it
- * off, a plan the agent proposes anyway is refused with a coded local reason
- * before any review surface exists.
+ * only: arming grants nothing, starts nothing, and changes no policy. It asks
+ * the planner to describe an ordinary first turn as a plan; shipped composite
+ * goals can still offer their intrinsically multi-step plan while it is off,
+ * and every plan remains inert until the separate approval card.
  *
  * The change handler re-checks `disabled` before reporting anything. The
  * attribute alone is a rendering hint: a change event can still reach a
@@ -269,33 +270,61 @@ export function PlanModeToggle({
   readonly disabledReason?: string;
   readonly onChange: (next: boolean) => void;
 }) {
+  const compactDescriptionId = "agent-run-plan-mode-description";
+  const fullDescriptionId = "agent-run-plan-mode-full-description";
+  const fullExplanation =
+    "Let the agent describe two to eight ordered, operation-named steps first, and approve them once. Approving re-times review for exactly those steps in reversible edit classes (selections, masks, text, non-destructive effects, layer properties); reads and everything else still pause, and any departure tears the plan down";
+
   return (
-    /*
-      One control idiom per row. This is the same selectable-card shape the run
-      source uses, so arming Plan Mode and choosing a source read as two
-      settings on one surface rather than two unrelated widgets. The explanation
-      is long, and IMP30 forbids truncating it — it wraps at body size instead
-      of being shrunk to 10px to fit.
-    */
-    <label className="mt-2 flex min-h-11 cursor-pointer items-start gap-2 rounded border border-border bg-panel p-2 text-[12px] leading-4 text-primary transition-colors duration-150 ease-pro hover:bg-hover has-[:checked]:border-accent-muted has-[:checked]:bg-active has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-55 has-[:disabled]:hover:bg-panel motion-reduce:transition-none">
-      <input
-        checked={armed}
-        className="focus-ring mt-1 h-4 w-4 shrink-0 accent-accent"
-        data-testid="agent-run-plan-mode-toggle"
-        disabled={disabled}
-        onChange={(event) => {
-          if (disabled) return;
-          onChange(event.currentTarget.checked);
-        }}
-        type="checkbox"
-      />
-      <span className="min-w-0">
-        <span className="block text-[13px] font-medium">Plan Mode</span>
-        <span className="mt-1 block text-[12px] leading-4 text-secondary">
+    <div className="mt-2 rounded border border-border bg-panel">
+      {/*
+        Keep the unarmed choice compact: Plan Mode is an optional review-timing
+        preference, not the next pipeline action. Its complete safety envelope
+        remains one disclosure away and opens automatically once armed.
+      */}
+      <div className="flex min-h-11 items-center gap-2 rounded px-2 text-[12px] leading-4 text-primary transition-colors duration-150 ease-pro hover:bg-hover has-[:checked]:bg-active has-[:disabled]:opacity-55 motion-reduce:transition-none">
+        <label className="flex min-h-11 shrink-0 cursor-pointer items-center gap-2 has-[:disabled]:cursor-not-allowed">
+          <input
+            aria-describedby={
+              armed ? fullDescriptionId : compactDescriptionId
+            }
+            checked={armed}
+            className="focus-ring h-4 w-4 shrink-0 accent-accent"
+            data-testid="agent-run-plan-mode-toggle"
+            disabled={disabled}
+            onChange={(event) => {
+              if (disabled) return;
+              onChange(event.currentTarget.checked);
+            }}
+            type="checkbox"
+          />
+          <span className="text-[13px] font-medium">Plan Mode</span>
+        </label>
+        <span
+          className="min-w-0 flex-1 text-[11px] leading-4 text-secondary"
+          id={compactDescriptionId}
+        >
           {disabledReason ??
-            "Let the agent describe two to eight ordered, operation-named steps first, and approve them once. Approving re-times review for exactly those steps in reversible edit classes (selections, masks, text, non-destructive effects, layer properties); reads and everything else still pause, and any departure tears the plan down"}
+            "Review an ordered plan before its listed reversible edits."}
         </span>
-      </span>
-    </label>
+      </div>
+      {armed ? (
+        <p
+          className="border-t border-border px-2 py-2 text-[11px] leading-4 text-secondary"
+          id={fullDescriptionId}
+        >
+          {fullExplanation}
+        </p>
+      ) : disabledReason ? null : (
+        <details className="border-t border-border px-2 py-1.5">
+          <summary className="focus-ring min-h-11 cursor-pointer content-center text-[11px] leading-4 text-secondary hover:text-primary">
+            How plan review works
+          </summary>
+          <p className="pb-1 text-[11px] leading-4 text-secondary">
+            {fullExplanation}
+          </p>
+        </details>
+      )}
+    </div>
   );
 }

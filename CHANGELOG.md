@@ -14,6 +14,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+- Agent Run now keeps **Prepare Exact Preview** directly after the goal on its first screen, with the optional Plan Mode safety envelope available in a compact disclosure instead of pushing the next action below the sheet fold.
+
 - **Agent Run now states the authority and privacy it actually uses** — plan approval shows the
   exact plan-scoped edit, turn, and visual-check allowance before the gesture, and live meters plus
   consent follow that allowance afterward; only the exact next listed step can use it, so plan drift

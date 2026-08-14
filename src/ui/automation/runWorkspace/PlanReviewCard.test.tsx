@@ -340,6 +340,13 @@ describe("PlanModeToggle", () => {
       <PlanModeToggle armed={false} disabled={false} onChange={onChange} />,
     );
     const toggle = screen.getByTestId("agent-run-plan-mode-toggle") as HTMLInputElement;
+    expect(
+      screen.getByRole("checkbox", {
+        description:
+          "Review an ordered plan before its listed reversible edits.",
+        name: "Plan Mode",
+      }),
+    ).toBe(toggle);
     expect(toggle.checked).toBe(false);
     fireEvent.click(toggle);
     expect(onChange).toHaveBeenCalledWith(true);
@@ -355,7 +362,13 @@ describe("PlanModeToggle", () => {
 
   it("names the re-timing consent and its reversible-class envelope", () => {
     render(<PlanModeToggle armed={false} disabled={false} onChange={() => undefined} />);
-    const text = screen.getByText("Plan Mode").parentElement?.textContent ?? "";
+    expect(
+      screen.getByText(
+        "Review an ordered plan before its listed reversible edits.",
+      ),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByText("How plan review works"));
+    const text = screen.getByText(/Let the agent describe two to eight/u).textContent ?? "";
     // ADR 0021 §Decision 4: approval itself re-times review; the copy names
     // the reversible-class envelope instead of a dial precondition.
     expect(text).toContain("approve them once");
@@ -365,6 +378,22 @@ describe("PlanModeToggle", () => {
     // plan (`deferredToMilestone` requires `proposalConsumesMutationV1`), so
     // the copy must not list them among the re-timed classes.
     expect(text).not.toMatch(/\(reads,/);
+  });
+
+  it("reveals the complete review envelope automatically when armed", () => {
+    render(<PlanModeToggle armed disabled={false} onChange={() => undefined} />);
+
+    const fullExplanation = screen.getByText(
+      /Let the agent describe two to eight/u,
+    );
+    expect(fullExplanation).toBeTruthy();
+    expect(
+      screen.getByRole("checkbox", {
+        description: fullExplanation.textContent ?? "",
+        name: "Plan Mode",
+      }),
+    ).toBeTruthy();
+    expect(screen.queryByText("How plan review works")).toBeNull();
   });
 
   it("explains when another run source makes Plan Mode unavailable", () => {

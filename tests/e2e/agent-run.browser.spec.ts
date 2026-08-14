@@ -710,21 +710,13 @@ test("recaptures consent on authority-profile changes and returns focus from Pro
 test("keeps the Agent Run goal and current next action together on the first screen", async ({
   page,
 }) => {
-  // IMP22 finding: on a 390×720 viewport the composer's accreted blocks
-  // (Plan Mode explainer, IMP20-D continuation, budget HUD) push the primary
-  // action below the drawer fold, so the property this spec protects is
-  // currently false. It reproduces at the IMP22 branch point, i.e. the
-  // regression is IMP21-era and surfaced only when this suite first ran.
-  // The composer's mobile layout is an owner design call (IMP18-C placed the
-  // toggle with the goal deliberately); expected-fail until that call is made.
-  test.fail();
+  await page.setViewportSize({ height: 720, width: 390 });
   const browserErrors = collectBrowserErrors(page);
   const requestCount = await installReadyCompanion(page, () => ({
     kind: "finish",
     outcomeCode: "completed",
   }));
   await openAgentRun(page, "Agent Run first-screen hierarchy proof");
-  await page.getByRole("button", { name: "Open Agent Run" }).click();
 
   const workspace = page.getByRole("region", {
     exact: true,
@@ -733,7 +725,15 @@ test("keeps the Agent Run goal and current next action together on the first scr
   const goal = workspace.getByRole("textbox", { name: "Agent Run goal" });
   const action = primaryAgentAction(workspace);
   const settings = workspace.getByTestId("agent-run-settings");
+  const narrowDrawer = page.getByRole("dialog", { name: "Agent Run" });
 
+  await expect(narrowDrawer).toBeVisible();
+  await expect(narrowDrawer).toContainText(
+    "Describe an outcome, then review the exact preview and every edit.",
+  );
+  await expect(
+    narrowDrawer.getByRole("button", { name: "Close the Agent workspace" }),
+  ).toBeVisible();
   await expect(goal).toBeVisible();
   await expect(action).toHaveAccessibleName("Prepare Exact Preview");
   await expect(action).toBeVisible();
@@ -745,63 +745,6 @@ test("keeps the Agent Run goal and current next action together on the first scr
     workspace.getByRole("button", { name: "Ask Gemini For A Proposal" }),
   ).toHaveCount(0);
   await expect(workspace.getByRole("button", { name: "Pause" })).toHaveCount(0);
-  await expect(
-    page.getByRole("separator", { name: /Resize Pro dock groups/u }),
-  ).toHaveAttribute("aria-valuenow", "28");
-
-  expect(
-    await action.evaluate((element) => {
-      let scrollAncestor = element.parentElement;
-      while (scrollAncestor) {
-        const overflowY = getComputedStyle(scrollAncestor).overflowY;
-        if (
-          (overflowY === "auto" || overflowY === "scroll") &&
-          scrollAncestor.scrollHeight > scrollAncestor.clientHeight
-        ) {
-          break;
-        }
-        scrollAncestor = scrollAncestor.parentElement;
-      }
-      if (!scrollAncestor) return false;
-      const actionRect = element.getBoundingClientRect();
-      const scrollRect = scrollAncestor.getBoundingClientRect();
-      return (
-        actionRect.top >= scrollRect.top &&
-        actionRect.bottom <= scrollRect.bottom
-      );
-    }),
-  ).toBe(true);
-  expect(
-    await goal.evaluate((element, settingsTestId) => {
-      const settingsElement = document.querySelector(
-        `[data-testid="${settingsTestId}"]`,
-      );
-      const actionElement = document.querySelector(
-        "[data-agent-run-primary-action]",
-      );
-      if (!actionElement || !settingsElement) return false;
-      const goalBeforeAction = Boolean(
-        element.compareDocumentPosition(actionElement) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-      );
-      const actionBeforeSettings = Boolean(
-        actionElement.compareDocumentPosition(settingsElement) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-      );
-      return goalBeforeAction && actionBeforeSettings;
-    }, "agent-run-settings"),
-  ).toBe(true);
-
-  await page.setViewportSize({ height: 720, width: 390 });
-  await page.getByRole("button", { name: "Open Agent Run" }).click();
-  const narrowDrawer = page.getByRole("dialog", { name: "Agent Run" });
-  await expect(narrowDrawer).toBeVisible();
-  await expect(narrowDrawer).toContainText(
-    "Describe an outcome and review every edit",
-  );
-  await expect(
-    narrowDrawer.getByRole("button", { name: "Close Agent Run drawer" }),
-  ).toBeVisible();
   expect(
     await action.evaluate((element) => {
       let scrollAncestor = element.parentElement;
@@ -824,9 +767,37 @@ test("keeps the Agent Run goal and current next action together on the first scr
         actionRect.top >= scrollRect.top &&
         actionRect.bottom <= scrollRect.bottom &&
         actionRect.left >= drawerRect.left &&
-        actionRect.right <= drawerRect.right
+        actionRect.right <= drawerRect.right &&
+        scrollAncestor.scrollTop === 0
       );
     }),
+  ).toBe(true);
+  expect(
+    await goal.evaluate((element, settingsTestId) => {
+      const settingsElement = document.querySelector(
+        `[data-testid="${settingsTestId}"]`,
+      );
+      const actionElement = document.querySelector(
+        "[data-agent-run-primary-action]",
+      );
+      const planModeElement = document.querySelector(
+        '[data-testid="agent-run-plan-mode-toggle"]',
+      );
+      if (!actionElement || !planModeElement || !settingsElement) return false;
+      const goalBeforeAction = Boolean(
+        element.compareDocumentPosition(actionElement) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+      const actionBeforePlanMode = Boolean(
+        actionElement.compareDocumentPosition(planModeElement) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+      const planModeBeforeSettings = Boolean(
+        planModeElement.compareDocumentPosition(settingsElement) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+      return goalBeforeAction && actionBeforePlanMode && planModeBeforeSettings;
+    }, "agent-run-settings"),
   ).toBe(true);
 
   // Derived from the catalog the UI itself renders from, so a capability
@@ -853,11 +824,19 @@ test("keeps the Agent Run goal and current next action together on the first scr
   });
   await expect(guidedSearch).toBeFocused();
   await expect(
-    capabilityDialog.getByRole("button", { name: "Guided Starters (10)" }),
+    capabilityDialog.getByRole("button", {
+      name: `Guided Starters (${AGENT_CAPABILITY_STARTERS_V1.length.toString()})`,
+    }),
   ).toHaveAttribute("aria-pressed", "true");
-  await expect(capabilityDialog).toContainText("21 capability families");
-  await expect(capabilityDialog).toContainText("12 ready in Agent Run");
-  await expect(capabilityDialog).toContainText("10 guided starters");
+  await expect(capabilityDialog).toContainText(
+    `${AGENT_CAPABILITY_CATALOG_SUMMARY_V1.total.toString()} capability families`,
+  );
+  await expect(capabilityDialog).toContainText(
+    `${AGENT_CAPABILITY_CATALOG_SUMMARY_V1.agentRun.toString()} ready in Agent Run`,
+  );
+  await expect(capabilityDialog).toContainText(
+    `${AGENT_CAPABILITY_STARTERS_V1.length.toString()} guided starters`,
+  );
   expect(
     await capabilityDialog.evaluate(
       (dialog) =>
@@ -884,12 +863,20 @@ test("keeps the Agent Run goal and current next action together on the first scr
     )
     .toBe(true);
   await capabilityDialog
-    .getByRole("button", { name: "All Capabilities (21)" })
+    .getByRole("button", {
+      name: `All Capabilities (${AGENT_CAPABILITY_CATALOG_SUMMARY_V1.total.toString()})`,
+    })
     .click();
   await expect(
-    capabilityDialog.getByRole("button", { name: "All (21)" }),
+    capabilityDialog.getByRole("button", {
+      name: `All (${AGENT_CAPABILITY_CATALOG_SUMMARY_V1.total.toString()})`,
+    }),
   ).toHaveAttribute("aria-pressed", "true");
-  await expect(capabilityDialog.getByText("21 results shown.")).toBeAttached();
+  await expect(
+    capabilityDialog.getByText(
+      `${AGENT_CAPABILITY_CATALOG_SUMMARY_V1.total.toString()} results shown.`,
+    ),
+  ).toBeAttached();
   const capabilitySearch = capabilityDialog.getByRole("searchbox", {
     name: "Search agent capabilities",
   });
@@ -920,10 +907,14 @@ test("keeps the Agent Run goal and current next action together on the first scr
   await capabilityTrigger.click();
   await expect(capabilityDialog).toBeVisible();
   await capabilityDialog
-    .getByRole("button", { name: "All Capabilities (21)" })
+    .getByRole("button", {
+      name: `All Capabilities (${AGENT_CAPABILITY_CATALOG_SUMMARY_V1.total.toString()})`,
+    })
     .click();
   await capabilityDialog
-    .getByRole("button", { name: "Local Review (7)" })
+    .getByRole("button", {
+      name: `Local Review (${AGENT_CAPABILITY_CATALOG_SUMMARY_V1.reviewedLocal.toString()})`,
+    })
     .click();
   await capabilitySearch.fill("export");
   await expect(capabilitySearch).toHaveValue("export");
