@@ -101,6 +101,55 @@ describe("Agent Run receipt V1", () => {
     );
   });
 
+  it("persists only the exact inert turn-zero marker for an approved plan segment", () => {
+    const base = input();
+    const marker = {
+      turn: 0,
+      actionId: "approved-plan",
+      kind: "proposal",
+      tool: "none",
+      outcome: "ok",
+      sideEffect: "none",
+      revisionBefore: 3,
+      revisionAfter: 3,
+      summaryCode: "proposed",
+      errorCode: null,
+    } as const;
+    const receiptInput = {
+      ...base,
+      journal: [marker, ...base.journal],
+    };
+    const receipt = buildAgentRunReceiptV1(receiptInput);
+    expect(receipt?.journal[0]).toEqual({
+      turn: 0,
+      kind: "proposal",
+      tool: "none",
+      outcome: "ok",
+      sideEffect: "none",
+      revisionBefore: 3,
+      revisionAfter: 3,
+      summaryCode: "proposed",
+      errorCode: null,
+    });
+
+    for (const invalid of [
+      { ...marker, kind: "execution" },
+      { ...marker, tool: "gimpshop.get_status" },
+      { ...marker, outcome: "skipped" },
+      { ...marker, sideEffect: "visual-observation" },
+      { ...marker, revisionAfter: 4 },
+      { ...marker, summaryCode: "executed" },
+      { ...marker, errorCode: "validation-failed" },
+    ]) {
+      expect(
+        buildAgentRunReceiptV1({
+          ...receiptInput,
+          journal: [invalid, ...base.journal],
+        }),
+      ).toBeNull();
+    }
+  });
+
   it("can never carry ADR 0009 intent, expectation, or operator-feedback text at any level", () => {
     const base = input();
     // Top-level smuggling: the closed exact-key grammar rejects the receipt.

@@ -6,6 +6,7 @@ import {
   AGENT_RUN_DISPATCH_CANCELLED,
   AGENT_RUN_DISPATCH_MIN_INTERVAL_MS,
   AGENT_RUN_OPERATIONAL_BUDGET,
+  agentRunBudgetForProposalV1,
   waitForAgentRunDispatchSlot,
 } from './agentRunBudget';
 
@@ -20,6 +21,23 @@ describe('agentRunBudget', () => {
     expect(Object.isFrozen(AGENT_RUN_COST_BUDGET)).toBe(true);
     expect(Object.isFrozen(AGENT_RUN_AUTHORITY_BUDGET)).toBe(true);
     expect(Object.isFrozen(AGENT_RUN_OPERATIONAL_BUDGET)).toBe(true);
+  });
+
+  it('limits an unlisted post-plan proposal to the ordinary mutation allowance', () => {
+    const expandedPlanBudget = Object.freeze({
+      maxTurns: 8,
+      maxMutations: 8,
+      maxVisualObservations: 3,
+    });
+    expect(agentRunBudgetForProposalV1(expandedPlanBudget, true)).toBe(
+      expandedPlanBudget,
+    );
+    expect(agentRunBudgetForProposalV1(expandedPlanBudget, false)).toBe(
+      AGENT_RUN_OPERATIONAL_BUDGET,
+    );
+    expect(
+      agentRunBudgetForProposalV1(expandedPlanBudget, false).maxMutations,
+    ).toBe(4);
   });
 
   it('rejects an already-aborted dispatch without creating a timer', async () => {

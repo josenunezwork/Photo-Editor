@@ -36,6 +36,7 @@ const STATUS_CODE = "agent-completed";
 function renderPanel(
   overrides: {
     readonly latestOutcome?: TimelineOutcome;
+    readonly runSource?: "gemini" | "local-planner";
     readonly spatialGoal?: boolean;
     readonly stage?: AgentRunStage;
     readonly statusCode?: string;
@@ -45,6 +46,7 @@ function renderPanel(
   return render(
     <AgentRunStatusPanel
       latestOutcome={overrides.latestOutcome}
+      runSource={overrides.runSource ?? "gemini"}
       spatialGoal={overrides.spatialGoal ?? false}
       stage={overrides.stage ?? "idle"}
       statusCode={overrides.statusCode ?? STATUS_CODE}
@@ -53,6 +55,17 @@ function renderPanel(
     />,
   );
 }
+
+it("describes an exact local preview without implying provider transfer", () => {
+  renderPanel({
+    runSource: "local-planner",
+    stage: "awaiting-consent",
+    statusCode: "exact-preview-prepared",
+  });
+  expect(panel().textContent).toContain("on-device planner will use");
+  expect(panel().textContent).toContain("Nothing leaves this browser");
+  expect(panel().textContent).not.toContain("what will be sent");
+});
 
 function panel(): HTMLElement {
   const found = document.querySelector<HTMLElement>("[data-agent-run-stage]");

@@ -154,6 +154,7 @@ import {
 } from "@/lib/automation/agent/agentRunContinuation";
 import {
   AGENT_RUN_OPERATIONAL_BUDGET,
+  agentRunBudgetForProposalV1,
   waitForAgentRunDispatchSlot,
 } from "@/lib/automation/agent/agentRunBudget";
 import { sha256Blob } from "@/lib/automation/core/index";
@@ -527,6 +528,7 @@ type AgentRunFocusTarget =
   | "capabilityBrowserButton"
   | "checkpointStatus"
   | "compareStrengthsButton"
+  | "decisionHeading"
   // IMP15 lane H
   | "feedbackField"
   | "geminiTab"
@@ -633,6 +635,15 @@ export function AgentRunWorkspace({
   /** The resolved hosted binding the dispatch branch uses; inert, no key material. */
   const hostedTransportRef = useRef<HostedAgentRunTransportV1 | null>(null);
   /**
+   * The provider route is locked with the run source. Availability may change
+   * after dispatch starts, but neither execution nor historical disclosure may
+   * silently relabel a hosted run as companion-backed (or vice versa).
+   */
+  const runProviderTransportKindRef = useRef<"companion" | "hosted" | null>(
+    null,
+  );
+  const runHostedTransportRef = useRef<HostedAgentRunTransportV1 | null>(null);
+  /**
    * The app-wide hosted-access context (a disabled value in offline/static
    * builds; `null` in bare test mounts, which reads as "gate off").
    */
@@ -684,7 +695,11 @@ export function AgentRunWorkspace({
   const effectiveRunSource: AgentRunSourceV1 = providerSourceOffered
     ? resolveAgentRunSourceV1(runSourceChoice, companionState === "ready")
     : "local-planner";
-  const runSourceInvalidationRef = useRef(effectiveRunSource);
+  const effectivePreviewBindingKey =
+    effectiveRunSource === "local-planner"
+      ? "local-planner"
+      : `gemini:${providerTransportKind ?? "unavailable"}`;
+  const runSourceInvalidationRef = useRef(effectivePreviewBindingKey);
   const [authorityProfile, setAuthorityProfile] =
     useState<AgentAuthorityProfileId>("interactive-s");
   const [pendingProposalReview, setPendingProposalReview] =
@@ -888,6 +903,23 @@ export function AgentRunWorkspace({
   const lastProviderDispatchStartedAtRef = useRef<number | null>(null);
   const runIdRef = useRef<string | null>(null);
   const runGoalRef = useRef<string | null>(null);
+  const effectiveRunSourceRef = useRef(effectiveRunSource);
+  effectiveRunSourceRef.current = effectiveRunSource;
+  const currentPreviewSourceBinding = useCallback(() => {
+    const source =
+      runIdRef.current !== null
+        ? runSourceRef.current
+        : effectiveRunSourceRef.current;
+    return Object.freeze({
+      providerTransportKind:
+        source === "gemini"
+          ? runIdRef.current !== null
+            ? runProviderTransportKindRef.current
+            : providerTransportKindRef.current
+          : null,
+      runSource: source,
+    });
+  }, []);
   /** Exact object identity for the document that owns the current live run. */
   const runDocumentRef = useRef<EditorDocument | null>(null);
   const journalRef = useRef<readonly AgentJournalEntryV1[]>([]);
@@ -1057,8 +1089,11 @@ export function AgentRunWorkspace({
   }, [stage]);
 
   useEffect(() => {
-    if (pendingProposalReview?.details)
-      focus.now({ preventScroll: true, target: "proposalDetailsHeading" });
+    if (pendingProposalReview)
+      focus.now({
+        preventScroll: true,
+        target: ["proposalDetailsHeading", "decisionHeading"],
+      });
   }, [focus, pendingProposalReview]);
 
   // IMP18 lane C — the plan card is a decision surface, so hand focus to its
@@ -1239,6 +1274,13 @@ export function AgentRunWorkspace({
       ) {
         return false;
       }
+      const sourceBinding = currentPreviewSourceBinding();
+      if (
+        candidate.runSource !== sourceBinding.runSource ||
+        candidate.providerTransportKind !==
+          sourceBinding.providerTransportKind
+      )
+        return false;
       if (
         planConsentGenerationRef.current === candidate.generation &&
         !planPreviewConsentIsLive()
@@ -1261,7 +1303,7 @@ export function AgentRunWorkspace({
         return false;
       }
     },
-    [planPreviewConsentIsLive],
+    [currentPreviewSourceBinding, planPreviewConsentIsLive],
   );
 
   const setProviderTransport = useCallback(
@@ -1277,6 +1319,21 @@ export function AgentRunWorkspace({
   );
 
   const checkCompanion = useCallback(async () => {
+    const previousTransportKind = providerTransportKindRef.current;
+    const hadPreparedPreview =
+      previewPendingRef.current ||
+      consentGenerationRef.current !== null ||
+      previewPreparationRef.current;
+    const statusAfterRouteProbe = (
+      nextKind: "companion" | "hosted" | null,
+      fallback: string,
+    ) =>
+      runIdRef.current === null &&
+      !controllerRef.current &&
+      hadPreparedPreview &&
+      previousTransportKind !== nextKind
+        ? "source-changed-recapture-required"
+        : fallback;
     setCompanionState("checking");
     setStatusCode("checking-companion");
     // The dev loopback companion, where compiled in and ready, stays the
@@ -1289,13 +1346,17 @@ export function AgentRunWorkspace({
         if (status.ready) {
           setProviderTransport("companion", null);
           setCompanionState("ready");
-          setStatusCode("companion-ready");
+          setStatusCode(
+            statusAfterRouteProbe("companion", "companion-ready"),
+          );
           return;
         }
         if (status.reason === "incompatible") {
           setProviderTransport(null, null);
           setCompanionState("incompatible");
-          setStatusCode("companion-incompatible");
+          setStatusCode(
+            statusAfterRouteProbe(null, "companion-incompatible"),
+          );
           return;
         }
       } catch {
@@ -1319,11 +1380,13 @@ export function AgentRunWorkspace({
     if (hosted) {
       setProviderTransport("hosted", hosted);
       setCompanionState("ready");
-      setStatusCode("companion-ready");
+      setStatusCode(statusAfterRouteProbe("hosted", "companion-ready"));
     } else {
       setProviderTransport(null, null);
       setCompanionState("unavailable");
-      setStatusCode("companion-unavailable");
+      setStatusCode(
+        statusAfterRouteProbe(null, "companion-unavailable"),
+      );
     }
   }, [hostedAccess, setProviderTransport]);
 
@@ -1380,13 +1443,21 @@ export function AgentRunWorkspace({
   // source's copy can never be spent under the other's. A live run is
   // unaffected — it keeps the source captured at its start.
   useEffect(() => {
-    if (runSourceInvalidationRef.current === effectiveRunSource) return;
-    runSourceInvalidationRef.current = effectiveRunSource;
-    if (controllerRef.current) return;
+    if (runSourceInvalidationRef.current === effectivePreviewBindingKey) return;
+    runSourceInvalidationRef.current = effectivePreviewBindingKey;
+    if (controllerRef.current || runIdRef.current !== null) return;
+    const hadPreparedPreview =
+      previewPendingRef.current ||
+      consentGenerationRef.current !== null ||
+      previewPreparationRef.current;
     invalidatePreviewAuthority();
     setLocalPlannerIntent(null);
     setLocalPlannerNotice(null);
-  }, [effectiveRunSource, invalidatePreviewAuthority]);
+    if (hadPreparedPreview) {
+      setStage("idle");
+      setStatusCode("source-changed-recapture-required");
+    }
+  }, [effectivePreviewBindingKey, invalidatePreviewAuthority, setStage]);
 
   /**
    * Detaches every provider/checkpoint authority at a hard run boundary — a
@@ -1753,6 +1824,7 @@ export function AgentRunWorkspace({
       previewPreparationPurposeRef.current = purpose;
       const api = window.gimpshopAutomation;
       const expectedDocument = useEditorStore.getState().document;
+      const previewSourceBinding = currentPreviewSourceBinding();
       let before: AutomationEditorStatus | undefined;
       try {
         before = api?.getStatus();
@@ -1790,6 +1862,10 @@ export function AgentRunWorkspace({
           return (
             mountedRef.current &&
             previewGenerationRef.current === generation &&
+            currentPreviewSourceBinding().runSource ===
+              previewSourceBinding.runSource &&
+            currentPreviewSourceBinding().providerTransportKind ===
+              previewSourceBinding.providerTransportKind &&
             statusFenceMatches(before, after) &&
             useEditorStore.getState().document === expectedDocument
           );
@@ -1833,6 +1909,8 @@ export function AgentRunWorkspace({
           document: expectedDocument,
           generation,
           input,
+          providerTransportKind: previewSourceBinding.providerTransportKind,
+          runSource: previewSourceBinding.runSource,
         };
         if (!mountedRef.current || previewGenerationRef.current !== generation)
           throw new Error("stale-preview");
@@ -1870,7 +1948,14 @@ export function AgentRunWorkspace({
         previewPreparationPurposeRef.current = null;
       }
     },
-    [actions, addTimeline, invalidatePreviewAuthority, planPreviewConsentIsLive, visuals],
+    [
+      actions,
+      addTimeline,
+      currentPreviewSourceBinding,
+      invalidatePreviewAuthority,
+      planPreviewConsentIsLive,
+      visuals,
+    ],
   );
 
   const executeProposal = useCallback(
@@ -2590,9 +2675,20 @@ export function AgentRunWorkspace({
     // resolves the selector. Only the Gemini source needs a ready companion.
     const sourceForRun =
       runIdRef.current !== null ? runSourceRef.current : effectiveRunSource;
+    const providerVariantForRun =
+      sourceForRun === "gemini"
+        ? runIdRef.current !== null
+          ? runProviderTransportKindRef.current
+          : providerTransportKindRef.current
+        : null;
+    const sourceForRunReady =
+      sourceForRun === "local-planner" ||
+      (companionState === "ready" &&
+        providerVariantForRun !== null &&
+        providerTransportKindRef.current === providerVariantForRun);
     if (
       !api ||
-      (sourceForRun === "gemini" && companionState !== "ready") ||
+      !sourceForRunReady ||
       !executionAvailable ||
       !goal.trim() ||
       !reviewedPreview ||
@@ -2601,11 +2697,21 @@ export function AgentRunWorkspace({
       !previewAuthorityMatches(reviewedPreview, needsConsent)
     )
       return;
-    // IMP15 lane E — lock the source for this run before anything dispatches.
+    const continuingRun = runIdRef.current !== null;
+    // IMP15 lane E — lock the source and provider route for this run before
+    // anything dispatches. A later availability probe may update what a NEW
+    // run can choose; it cannot rewrite this run's transport truth.
     runSourceRef.current = sourceForRun;
     setRunSourceLive(sourceForRun);
+    if (!continuingRun) {
+      runProviderTransportKindRef.current =
+        sourceForRun === "gemini" ? providerTransportKindRef.current : null;
+      runHostedTransportRef.current =
+        runProviderTransportKindRef.current === "hosted"
+          ? hostedTransportRef.current
+          : null;
+    }
     setLocalPlannerNotice(null);
-    const continuingRun = runIdRef.current !== null;
     if (continuingRun && runDocumentRef.current !== reviewedPreview.document) {
       invalidatePreviewAuthority();
       setStatusCode("document-changed-during-action");
@@ -3296,7 +3402,7 @@ export function AgentRunWorkspace({
             setRunUnservedClauses(planUnservedClausesRef.current);
           }
           response = planned.envelope;
-        } else if (providerTransportKindRef.current === "hosted") {
+        } else if (runProviderTransportKindRef.current === "hosted") {
           // ADR 0029 follow-up — the hosted Edge Function transport answers
           // the provider turn when no dev companion is ready. One blocking
           // JSON reply, no stream; the transport itself re-runs the entire
@@ -3307,7 +3413,7 @@ export function AgentRunWorkspace({
           // review, consent, and status surface is byte-unchanged. A stale or
           // torn-down gate fails closed as `companion-unavailable` — the
           // identical degradation to today's absent companion.
-          const hosted = hostedTransportRef.current;
+          const hosted = runHostedTransportRef.current;
           if (hosted === null)
             throw new AgentCompanionFailureError("companion-unavailable");
           lastProviderDispatchStartedAtRef.current = Date.now();
@@ -3574,12 +3680,82 @@ export function AgentRunWorkspace({
           );
           continue;
         }
+        // Budget preflight for an approved plan is deliberately narrower than
+        // the later review-timing evaluation: only the exact next approved
+        // step may spend the plan's expanded allowance. An unlisted proposal,
+        // an expired plan, or a preset-value drift is judged against ordinary
+        // Interactive S limits before it can reach review or execution.
+        const planScope = {
+          documentId: observedDocument.id,
+          runId: runIdRef.current ?? "",
+          nowMs: Date.now(),
+          activeLayerHandle: observation.documentGraph?.activeHandle ?? null,
+        };
+        const livePlan = planStateRef.current;
+        let approvedPlanStep = approvedAgentRunPlanPendingStepV1(
+          livePlan,
+          planScope,
+        );
+        let budgetPlanEvaluation = evaluateAgentRunPlanProposalV1(
+          livePlan,
+          response.proposal,
+          planScope,
+        );
+        if (response.proposal.kind === "tool-call") {
+          const pinnedBudgetEvaluation = pinAgentPresetPlanEvaluationV1(
+            budgetPlanEvaluation,
+            livePlan,
+            planPresetResolutionsRef.current,
+            response.proposal.tool,
+            response.proposal.args,
+            planScope.activeLayerHandle,
+          );
+          if (pinnedBudgetEvaluation !== budgetPlanEvaluation) {
+            approvedPlanStep = undefined;
+            budgetPlanEvaluation = pinnedBudgetEvaluation;
+          }
+        }
+        const proposalConsumesMutation = proposalConsumesMutationV1(
+          response.proposal,
+        );
+        const proposalUsesPlanAllowance =
+          approvedPlanStep !== undefined &&
+          (budgetPlanEvaluation.outcome === "plan-step-matched" ||
+            budgetPlanEvaluation.outcome === "plan-completed");
+        const proposalBudget = agentRunBudgetForProposalV1(
+          activeRunBudgetRef.current,
+          proposalUsesPlanAllowance,
+        );
+        let preflightPlanTeardownCommitted = false;
+        const commitPreflightPlanTeardown = () => {
+          if (
+            preflightPlanTeardownCommitted ||
+            budgetPlanEvaluation.teardownCode === null
+          )
+            return;
+          planStateRef.current = budgetPlanEvaluation.state;
+          activeRunBudgetRef.current = AGENT_RUN_OPERATIONAL_BUDGET;
+          setActiveRunBudget(AGENT_RUN_OPERATIONAL_BUDGET);
+          revokePlanPreviewConsent();
+          addTimeline(
+            "agent-" + budgetPlanEvaluation.teardownCode,
+            "rejected",
+            turn,
+          );
+          preflightPlanTeardownCommitted = true;
+        };
         if (
-          proposalConsumesMutationV1(response.proposal) &&
-          (mutationsRef.current >= activeRunBudgetRef.current.maxMutations ||
-            turn >= activeRunBudgetRef.current.maxTurns ||
-            visuals >= activeRunBudgetRef.current.maxVisualObservations)
+          proposalConsumesMutation &&
+          (mutationsRef.current >= proposalBudget.maxMutations ||
+            turn >= proposalBudget.maxTurns ||
+            visuals >= proposalBudget.maxVisualObservations)
         ) {
+          if (!proposalUsesPlanAllowance) {
+            activeRunBudgetRef.current = AGENT_RUN_OPERATIONAL_BUDGET;
+            setActiveRunBudget(AGENT_RUN_OPERATIONAL_BUDGET);
+            revokePlanPreviewConsent();
+            commitPreflightPlanTeardown();
+          }
           journalRef.current = appendJournal(
             journalRef.current,
             turn,
@@ -3596,15 +3772,15 @@ export function AgentRunWorkspace({
             "budget-exhausted",
           );
           addTimeline(
-            visuals >= activeRunBudgetRef.current.maxVisualObservations
+            visuals >= proposalBudget.maxVisualObservations
               ? "visual-budget-exhausted"
-              : turn >= activeRunBudgetRef.current.maxTurns
+              : turn >= proposalBudget.maxTurns
                 ? "turn-budget-exhausted"
                 : "mutation-budget-exhausted",
             "rejected",
             turn,
           );
-          if (turn >= activeRunBudgetRef.current.maxTurns) {
+          if (turn >= proposalBudget.maxTurns) {
             if (
               !agentJournalHasPostMutationVisualEvidenceV1(
                 combinedRawJournal(
@@ -3640,6 +3816,11 @@ export function AgentRunWorkspace({
           }
           continue;
         }
+        // Plan departure tears down before ANY later early return, including
+        // a user policy that blocks the deviating proposal itself. Blocking
+        // the proposal must not leave expanded allowance or standing preview
+        // consent alive for a later expected step.
+        commitPreflightPlanTeardown();
         // ADR 0010 review timing. Deferral is possible ONLY for a mutation
         // proposal whose closed operation class holds a live, in-scope session
         // allowlist grant while the dial sits at review-at-milestones; every
@@ -3714,23 +3895,17 @@ export function AgentRunWorkspace({
         // tear down) whether or not this particular step is relieved. A
         // teardown never rejects the proposal, never aborts the run, and never
         // undoes anything: it only drops the run back to review-every-change.
-        const planScope = {
-          documentId: observedDocument.id,
-          runId: runIdRef.current ?? "",
-          nowMs: Date.now(),
-          activeLayerHandle: observation.documentGraph?.activeHandle ?? null,
-        };
         // Capture the exact pending step before plan evaluation advances its
         // cursor. The policy receives it only if it was live and approved at
         // that instant; it cannot resurrect a completed, torn-down, or expired
         // plan and has no independent drift judgment.
-        const livePlan = planStateRef.current;
-        let approvedPlanStep = approvedAgentRunPlanPendingStepV1(livePlan, planScope);
-        let planEvaluation = evaluateAgentRunPlanProposalV1(
-          livePlan,
-          response.proposal,
-          planScope,
-        );
+        let planEvaluation = preflightPlanTeardownCommitted
+          ? budgetPlanEvaluation
+          : evaluateAgentRunPlanProposalV1(
+              livePlan,
+              response.proposal,
+              planScope,
+            );
         // ADR 0034 act pinning: a preset-born step that matched by
         // tool · operation · target must ALSO byte-match the shipped values
         // the operator saw on the card. A deviation is exactly the existing
@@ -3738,7 +3913,10 @@ export function AgentRunWorkspace({
         // the same timeline entry, nothing journalled — and the deviated act
         // additionally loses the plan's proof relief, so the unchanged
         // execution policy reviews it as an ordinary un-planned proposal.
-        if (response.proposal.kind === "tool-call") {
+        if (
+          !preflightPlanTeardownCommitted &&
+          response.proposal.kind === "tool-call"
+        ) {
           const pinnedEvaluation = pinAgentPresetPlanEvaluationV1(
             planEvaluation,
             livePlan,
@@ -3757,9 +3935,22 @@ export function AgentRunWorkspace({
           if (!planPreviewConsentIsLive()) revokePlanPreviewConsent();
         }
         if (planEvaluation.teardownCode) {
+          activeRunBudgetRef.current = AGENT_RUN_OPERATIONAL_BUDGET;
+          setActiveRunBudget(AGENT_RUN_OPERATIONAL_BUDGET);
           // Local timeline only. Drift is a review-timing fact about this
           // browser; journalling it would be new provider-visible content.
-          addTimeline("agent-" + planEvaluation.teardownCode, "rejected", turn);
+          if (!preflightPlanTeardownCommitted)
+            addTimeline(
+              "agent-" + planEvaluation.teardownCode,
+              "rejected",
+              turn,
+            );
+        } else if (proposalConsumesMutation && !proposalUsesPlanAllowance) {
+          // A completed plan cannot lend its remaining expanded allowance to
+          // an extra ordinary edit. Keep its receipt state, but return active
+          // enforcement and Settings copy to the normal profile immediately.
+          activeRunBudgetRef.current = AGENT_RUN_OPERATIONAL_BUDGET;
+          setActiveRunBudget(AGENT_RUN_OPERATIONAL_BUDGET);
         }
         const deferredToMilestone =
           // The ADR 0014 policy term is a LEADING GUARD on the whole
@@ -3771,7 +3962,7 @@ export function AgentRunWorkspace({
           // wins over an approved plan. Add relief sources inside it, never
           // beside it.
           policyDecision === "no-policy-opinion" &&
-          proposalConsumesMutationV1(response.proposal) &&
+          proposalConsumesMutation &&
           (evaluateAgentProposalReviewV1(
             proposalOperationClass,
             allowlistStateRef.current,
@@ -4968,14 +5159,26 @@ export function AgentRunWorkspace({
       ? "paused"
       : "active";
   const companionReady = companionState === "ready";
-  // IMP15 lane E — the local planner needs no companion; readiness is per
-  // source. `activeRunSource` shows the locked source while a run is live.
-  const runSourceReady =
-    effectiveRunSource === "local-planner" || companionReady;
   const activeRunSource: AgentRunSourceV1 =
     runIdRef.current !== null || controllerRef.current
       ? runSourceRef.current
       : effectiveRunSource;
+  const activeProviderVariant: "companion" | "hosted" | null =
+    activeRunSource === "local-planner"
+      ? null
+      : runIdRef.current !== null || controllerRef.current
+        ? runProviderTransportKindRef.current
+        : providerTransportKind ??
+          (localAiCompanionEnabled ? "companion" : null);
+  // IMP15 lane E — the local planner needs no companion. Provider readiness
+  // is bound to the exact route selected for a fresh run or locked by the
+  // current one; another newly available transport cannot revive stale
+  // consent or make a historical route appear runnable.
+  const runSourceReady =
+    activeRunSource === "local-planner" ||
+    (companionReady &&
+      activeProviderVariant !== null &&
+      providerTransportKind === activeProviderVariant);
   const goalLocked =
     runIdRef.current !== null &&
     stage !== "idle" &&
@@ -5037,8 +5240,15 @@ export function AgentRunWorkspace({
           : null;
   // Never render a preview from a replaced document object, even during the
   // render/effect gap where the revocation effect is about to clear its state.
+  // The same fence binds the source and exact provider route named by consent.
+  const renderedPreviewSourceBinding = currentPreviewSourceBinding();
   const renderedPreview =
-    preview?.document === currentDocument ? preview : null;
+    preview?.document === currentDocument &&
+    preview.runSource === renderedPreviewSourceBinding.runSource &&
+    preview.providerTransportKind ===
+      renderedPreviewSourceBinding.providerTransportKind
+      ? preview
+      : null;
   const renderedResultConversation =
     runDocumentRef.current === currentDocument ? resultConversation : null;
   const renderedSelectRectAdvisory = resolveAgentSelectRectAdvisoryBindingV2(
@@ -5130,7 +5340,10 @@ export function AgentRunWorkspace({
   const canPrepare =
     !spatialGoal &&
     !milestoneReviewBlocking &&
-    runSourceReady &&
+    // Recovery captures inspect an already-applied local edit and never
+    // dispatch. Losing or switching the run's locked provider route must not
+    // strand that evidence behind a network readiness check.
+    (rendererRecoveryRequired || runSourceReady) &&
     executionAvailable &&
     !procedureRecoveryBlocksAcquisition &&
     hasGoal &&
@@ -5260,7 +5473,7 @@ export function AgentRunWorkspace({
   };
   const prepareReason = milestoneReviewBlocking
     ? "Keep or undo each deferred edit in the milestone review before starting a new run."
-    : !runSourceReady
+    : !rendererRecoveryRequired && !runSourceReady
       ? "Connect Gemini before preparing a preview, or switch the run source to the local planner."
       : !executionAvailable
         ? "Local automation is not ready yet."
@@ -6423,7 +6636,6 @@ export function AgentRunWorkspace({
         Boolean(controllerRef.current) ||
         Boolean(pendingProposalReview)
       }
-      companionState={companionState}
       documentId={currentDocument?.id}
       hasActiveLease={executionOwner !== null || Boolean(controllerRef.current)}
       mutations={mutations}
@@ -6437,12 +6649,14 @@ export function AgentRunWorkspace({
         operationPolicy.status === "unreadable" ? operationPolicy.code : undefined
       }
       operationPolicySummary={operationPolicySummary}
+      providerConnected={
+        activeProviderVariant !== null &&
+        companionState === "ready" &&
+        providerTransportKind === activeProviderVariant
+      }
       recheckDisabled={Boolean(controllerRef.current)}
       runId={runIdRef.current ?? undefined}
-      providerVariant={
-        providerTransportKind ??
-        (localAiCompanionEnabled ? "companion" : null)
-      }
+      providerVariant={activeProviderVariant}
       spatialGoal={spatialGoal}
       turns={turns}
       visuals={visuals}
@@ -7092,7 +7306,11 @@ export function AgentRunWorkspace({
               regions below. Nothing was removed; only the grouping changed. */}
           <AgentRunRegion
             region="intake"
-            summary="Say what you want. Nothing runs and nothing is shared until you approve it."
+            summary={
+              activeRunSource === "local-planner"
+                ? "Say what you want. The exact preview and planning stay on this device."
+                : "Say what you want. Nothing runs and nothing is shared until you approve it."
+            }
           >
             {starterRoute === "candidate-comparison" ? (
               <AgentCandidateComparisonPanel
@@ -7189,7 +7407,7 @@ export function AgentRunWorkspace({
                   // operator's own gesture from inside the goal field.
                   focus.now({
                     preventScroll: true,
-                    target: "proposalDetailsHeading",
+                    target: ["proposalDetailsHeading", "decisionHeading"],
                     whileTyping: "steal",
                   });
                   return;
@@ -7228,6 +7446,7 @@ export function AgentRunWorkspace({
                     pending ? Object.freeze({ ...pending, sharePreviews: checked }) : null,
                   );
                 }}
+                runSource={activeRunSource}
                 sharePreviews={pendingPlanReview.sharePreviews}
                 unservedClauses={pendingPlanReview.unservedClauses ?? undefined}
                 view={pendingPlanReview.view}
@@ -7235,13 +7454,25 @@ export function AgentRunWorkspace({
             ) : null}
             {planPreviewConsentLive ? (
               <div
-                aria-label="Sharing previews while this plan runs"
+                aria-label={
+                  activeRunSource === "local-planner"
+                    ? "Using reviewed previews on this device while this plan runs"
+                    : "Sharing previews while this plan runs"
+                }
                 className="mt-2 flex min-h-11 items-center justify-between gap-2 rounded border border-accent bg-accent-surface px-2 text-[11px] text-primary"
                 data-testid="agent-run-plan-preview-consent-chip"
               >
-                <span>Sharing previews · Stop</span>
+                <span>
+                  {activeRunSource === "local-planner"
+                    ? "Using previews on this device · Stop"
+                    : "Sharing previews · Stop"}
+                </span>
                 <button
-                  aria-label="Stop sharing previews"
+                  aria-label={
+                    activeRunSource === "local-planner"
+                      ? "Stop using reviewed previews"
+                      : "Stop sharing previews"
+                  }
                   className="focus-ring min-h-11 rounded border border-border bg-panel px-2 text-[11px] text-primary hover:bg-hover"
                   onClick={revokePlanPreviewConsent}
                   type="button"
@@ -7358,8 +7589,7 @@ export function AgentRunWorkspace({
                     data-testid="agent-run-prepare-teaching"
                   >
                     The agent works from an exact snapshot of your document
-                    that you see first. Nothing runs until you approve each
-                    step.
+                    that you see before any proposed edit can run.
                   </p>
                 ) : null}
                 {/*
@@ -7507,7 +7737,8 @@ export function AgentRunWorkspace({
                             only on this device. No network request is made and
                             nothing is sent to any provider.
                           </p>
-                        ) : providerTransportKind === "hosted" ? (
+                        ) : renderedPreview.providerTransportKind ===
+                          "hosted" ? (
                           /* ADR 0029 consent framing, verbatim in spirit: only
                              goal text and bounded observations cross — plus
                              this consented preview — through the hosted
@@ -7537,10 +7768,7 @@ export function AgentRunWorkspace({
                             the current image (pre-edit image, change heatmap,
                             requested close-up crop), enumerate them here —
                             they are one consented observation, not several. */}
-                        {activeRunSource !== "local-planner" &&
-                        (beforePreviewPartRef.current !== null ||
-                          diffHeatmapPartRef.current !== null ||
-                          pendingReviewCropRectRef.current !== null) ? (
+                        {activeRunSource !== "local-planner" ? (
                           <p
                             className="mt-1 rounded border border-accent bg-accent-surface p-2 text-[11px] leading-4 text-secondary"
                             data-testid="agent-run-consent-parts"
@@ -7585,7 +7813,8 @@ export function AgentRunWorkspace({
                               edits. Nothing leaves the browser, and review is
                               required after every edit.
                             </>
-                          ) : providerTransportKind === "hosted" ? (
+                          ) : renderedPreview.providerTransportKind ===
+                            "hosted" ? (
                             <>
                               I approve Interactive S sending this exact preview,
                               the displayed goal text, provider-safe
@@ -7638,7 +7867,9 @@ export function AgentRunWorkspace({
                     ) : (
                       <p className="mt-1 text-[10px] leading-4 text-muted">
                         {previewTransferState === "local-only"
-                          ? "Local-only final review. These preview bytes were not sent to Google. Review the result and use Undo if you do not want to keep this local edit."
+                          ? renderedResultConversation || mutations > 0
+                            ? "Local-only final review. These preview bytes were not sent to Google. Review the result and use Undo if you do not want to keep this local edit."
+                            : "This exact preview stayed on this device. The on-device planner used it locally; nothing was sent to Google."
                           : "Companion dispatch began for this bounded turn. These preview bytes were sent or may have been sent to Google."}
                       </p>
                     )}
@@ -7681,7 +7912,10 @@ export function AgentRunWorkspace({
                           // there is no composition to protect.
                           focus.now({
                             preventScroll: true,
-                            target: "proposalDetailsHeading",
+                            target: [
+                              "proposalDetailsHeading",
+                              "decisionHeading",
+                            ],
                             whileTyping: "steal",
                           });
                         else void run();
@@ -7766,6 +8000,7 @@ export function AgentRunWorkspace({
             ) : null}
             <AgentRunStatusPanel
               latestOutcome={latestTimeline?.outcome}
+              runSource={activeRunSource}
               spatialGoal={spatialGoal}
               stage={stage}
               statusCode={statusCode}
@@ -7777,6 +8012,7 @@ export function AgentRunWorkspace({
               keep, undo, repair, rewind. */}
           <AgentRunRegion
             region="decision"
+            headingRef={focus.bind("decisionHeading")}
             summary="Every edit is reviewable and reversible from here."
           >
             {pendingProposalReview ? (
@@ -7886,7 +8122,11 @@ export function AgentRunWorkspace({
                   feedbackNotice={feedbackNotice}
                   onApprove={() => resolvePendingProposalReview("approve")}
                   onRevise={() => resolvePendingProposalReview("revise")}
-                  onSendFeedback={submitOperatorFeedback}
+                  onSendFeedback={
+                    activeRunSource === "local-planner"
+                      ? undefined
+                      : submitOperatorFeedback
+                  }
                   onStop={() => {
                     stopRequestedRef.current = true;
                     resolvePendingProposalReview("stop");
@@ -8207,6 +8447,7 @@ export function AgentRunWorkspace({
               onCopy={copyRunReceipt}
               onDownload={downloadRunReceipt}
               receipt={runReceipt}
+              runSource={activeRunSource}
               telemetry={telemetryLive}
               timeline={timeline}
             />
@@ -8276,6 +8517,7 @@ export function AgentRunWorkspace({
         planReviewPending={pendingPlanReview !== null}
         proposalPending={pendingProposalReview !== null}
         repairOfferPending={Boolean(repairOffer) && !controllerRef.current}
+        runSource={activeRunSource}
         stage={stage}
         verdict={resultVerdict?.verdict ?? null}
       />

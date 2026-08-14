@@ -1,4 +1,5 @@
 import type { AgentConversationInputV1 } from "@/lib/automation/agent/agentConversation";
+import type { AgentRunSourceV1 } from "@/lib/automation/agent/agentLocalPlanner";
 import type { AgentObservationSnapshotInput } from "@/lib/automation/agent/agentObservation";
 import type {
   AgentOutcomeEvaluationV1,
@@ -44,6 +45,10 @@ export interface TimelineEntry {
 export interface PreparedPreview {
   /** Monotonic local authority; never included in a provider request. */
   readonly generation: number;
+  /** Local-only consent fence for the planner/provider source shown at capture. */
+  readonly runSource: AgentRunSourceV1;
+  /** Local-only consent fence for the exact provider route, when any. */
+  readonly providerTransportKind: "companion" | "hosted" | null;
   readonly input: AgentObservationSnapshotInput;
   readonly dataUrl: string;
   /** Local-only identity fence; this object is never included in provider requests. */

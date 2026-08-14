@@ -21,7 +21,7 @@
  * person mid-run; instead it collapses to its heading and summary, which say
  * what will appear there.
  */
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode, type Ref } from "react";
 import { createPortal } from "react-dom";
 
 import {
@@ -48,6 +48,8 @@ export interface AgentRunRegionProps {
    * so a caller cannot accidentally ship two different names for one region.
    */
   readonly heading?: string;
+  /** Optional programmatic wayfinding target; never enters the tab order. */
+  readonly headingRef?: Ref<HTMLHeadingElement>;
   /**
    * One short line under the heading. It wraps; it never truncates
    * (truncation is a bug, not a style).
@@ -65,6 +67,7 @@ export function AgentRunRegion({
   children,
   headerSlot,
   heading,
+  headingRef,
   region,
   summary,
 }: AgentRunRegionProps) {
@@ -82,6 +85,8 @@ export function AgentRunRegion({
           <h2
             className="text-[15px] font-medium leading-5 text-primary"
             id={headingId}
+            ref={headingRef}
+            tabIndex={headingRef ? -1 : undefined}
           >
             {label}
           </h2>

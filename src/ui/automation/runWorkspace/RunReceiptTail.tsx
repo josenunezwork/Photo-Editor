@@ -1,4 +1,5 @@
 import type { AgentJournalEntryV1 } from "@/lib/automation/agent/agentRunProtocol";
+import type { AgentRunSourceV1 } from "@/lib/automation/agent/agentLocalPlanner";
 import type { AgentRunReceiptV1 } from "@/lib/automation/agent/agentRunReceipt";
 import type { AgentRunTelemetryLiveViewV1 } from "@/lib/automation/agent/agentRunTelemetry";
 import { receiptHeading, statusMessage } from "./copy";
@@ -32,6 +33,7 @@ export function RunReceiptTail({
   onCopy,
   onDownload,
   receipt,
+  runSource = "gemini",
   telemetry,
   timeline,
 }: {
@@ -42,6 +44,7 @@ export function RunReceiptTail({
   readonly onCopy: () => unknown;
   readonly onDownload: () => void;
   readonly receipt: AgentRunReceiptV1 | null;
+  readonly runSource?: AgentRunSourceV1;
   readonly telemetry: AgentRunTelemetryLiveViewV1 | null;
   readonly timeline: readonly TimelineEntry[];
 }) {
@@ -174,7 +177,7 @@ export function RunReceiptTail({
                   {receiptHeading(entry)}
                 </span>
                 <span className="mt-1 block text-[12px]">
-                  {entry.detail ?? statusMessage(entry.code)}
+                  {entry.detail ?? statusMessage(entry.code, { runSource })}
                 </span>
               </li>
             ))}

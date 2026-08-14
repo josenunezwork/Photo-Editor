@@ -2,6 +2,7 @@ import type { RefObject } from "react";
 
 import { ListChecks } from "lucide-react";
 
+import type { AgentRunSourceV1 } from "@/lib/automation/agent/agentLocalPlanner";
 import type { AgentRunPlanViewV1 } from "@/lib/automation/agent/agentRunPlan";
 
 /**
@@ -32,6 +33,7 @@ export function PlanReviewCard({
   onApprove,
   onDecline,
   onSharePreviewsChange = () => undefined,
+  runSource = "gemini",
   sharePreviews = false,
   unservedClauses,
   view,
@@ -40,6 +42,7 @@ export function PlanReviewCard({
   readonly onApprove: () => void;
   readonly onDecline: () => void;
   readonly onSharePreviewsChange?: (checked: boolean) => void;
+  readonly runSource?: AgentRunSourceV1;
   /** Always starts false; this value is component-local and never persisted. */
   readonly sharePreviews?: boolean;
   /**
@@ -210,13 +213,15 @@ export function PlanReviewCard({
           type="checkbox"
         />
         <span>
-          Keep sharing bounded previews while this plan runs
+          {runSource === "local-planner"
+            ? "Keep using reviewed previews on this device while this plan runs"
+            : "Keep sharing bounded previews while this plan runs"}
           {/* ADR 0033: the standing grant names the same enumerated parts a
               per-generation consent names — one review, one shared preview. */}
           <span className="block text-[11px] leading-4 text-muted">
-            A review after an edit may send the current image, the pre-edit
-            image, a change heatmap, and any requested close-up crop; together
-            they count as one shared preview.
+            {runSource === "local-planner"
+              ? "A review after an edit may use the current image, the pre-edit image, a change heatmap, and any requested close-up crop locally; nothing leaves this browser, and together they count as one reviewed preview."
+              : "A review after an edit may send the current image, the pre-edit image, a change heatmap, and any requested close-up crop; together they count as one shared preview."}
           </span>
         </span>
       </label>

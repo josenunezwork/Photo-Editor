@@ -8,6 +8,7 @@ import {
   type AgentRunNarrationVerdictV1,
 } from "@/lib/automation/agent/agentRunNarration";
 import type { AgentRunKeyStageV1 } from "@/lib/automation/agent/agentRunKeymap";
+import type { AgentRunSourceV1 } from "@/lib/automation/agent/agentLocalPlanner";
 
 /**
  * The Agent Run surface's single polite narration channel.
@@ -30,6 +31,7 @@ export function RunNarrationLiveRegion({
   planReviewPending = false,
   proposalPending,
   repairOfferPending = false,
+  runSource = "gemini",
   stage,
   verdict = null,
 }: {
@@ -41,23 +43,31 @@ export function RunNarrationLiveRegion({
   readonly planReviewPending?: boolean;
   readonly proposalPending: boolean;
   readonly repairOfferPending?: boolean;
+  readonly runSource?: AgentRunSourceV1;
   readonly stage: AgentRunKeyStageV1;
   readonly verdict?: AgentRunNarrationVerdictV1 | null;
 }) {
   const announcedRef = useRef<AgentRunNarrationEventV1 | null>(null);
+  const announcedSourceRef = useRef<AgentRunSourceV1 | null>(null);
   const [narration, setNarration] = useState<{
     readonly event: AgentRunNarrationEventV1;
     readonly message: string;
   } | null>(null);
 
   useEffect(() => {
-    const next = nextAgentRunNarrationV1(announcedRef.current, {
+    // The same closed event can have materially different transfer copy for a
+    // provider turn and an on-device turn. Source changes therefore start a
+    // fresh deduplication lineage even when the visible stage is unchanged.
+    const previousEvent =
+      announcedSourceRef.current === runSource ? announcedRef.current : null;
+    const next = nextAgentRunNarrationV1(previousEvent, {
       budgetPressure,
       continuation,
       milestoneReviewPending,
       planReviewPending,
       proposalPending,
       repairOfferPending,
+      runSource,
       stage,
       verdict,
     });
@@ -66,6 +76,7 @@ export function RunNarrationLiveRegion({
     // what keeps a re-render from re-announcing.
     if (!next) return;
     announcedRef.current = next.event;
+    announcedSourceRef.current = runSource;
     setNarration(next);
   }, [
     budgetPressure,
@@ -74,6 +85,7 @@ export function RunNarrationLiveRegion({
     planReviewPending,
     proposalPending,
     repairOfferPending,
+    runSource,
     stage,
     verdict,
   ]);

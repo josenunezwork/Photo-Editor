@@ -26,6 +26,7 @@
 
 import type { AgentRunBurndownPressure } from './agentRunBurndown';
 import type { AgentRunKeyStageV1 } from './agentRunKeymap';
+import type { AgentRunSourceV1 } from './agentLocalPlanner';
 
 export const AGENT_RUN_NARRATION_VERSION = 'agent-run-narration-v1' as const;
 
@@ -135,6 +136,15 @@ export const AGENT_RUN_NARRATION_COPY_V1: Readonly<Record<AgentRunNarrationEvent
     'budget-critical': 'Run budget is nearly gone.',
   });
 
+const LOCAL_PLANNER_NARRATION_COPY_V1: Readonly<
+  Partial<Record<AgentRunNarrationEventV1, string>>
+> = Object.freeze({
+  'plan-review-ready':
+    'A local plan is ready for your review. Nothing runs until you approve it.',
+  'stage-awaiting-consent':
+    'Exact preview ready. Review what the on-device planner will use; nothing leaves this browser.',
+});
+
 const STAGE_EVENTS: Readonly<Record<AgentRunKeyStageV1, AgentRunNarrationEventV1>> =
   Object.freeze({
     idle: 'stage-idle',
@@ -178,6 +188,8 @@ export interface AgentRunNarrationInputV1 {
    */
   readonly continuation?: AgentRunNarrationContinuationV1 | null;
   readonly proposalPending: boolean;
+  /** Selects source-truthful local copy; defaults to provider copy when absent. */
+  readonly runSource?: AgentRunSourceV1;
   readonly stage: AgentRunKeyStageV1;
   /** Present only once a result carries an evaluated expectation. */
   readonly verdict?: AgentRunNarrationVerdictV1 | null;
@@ -247,5 +259,9 @@ export function nextAgentRunNarrationV1(
 ): AgentRunNarrationV1 | null {
   const event = agentRunNarrationEventV1(input);
   if (event === null || event === previous) return null;
-  return Object.freeze({ event, message: AGENT_RUN_NARRATION_COPY_V1[event] });
+  const message =
+    input.runSource === 'local-planner'
+      ? LOCAL_PLANNER_NARRATION_COPY_V1[event] ?? AGENT_RUN_NARRATION_COPY_V1[event]
+      : AGENT_RUN_NARRATION_COPY_V1[event];
+  return Object.freeze({ event, message });
 }

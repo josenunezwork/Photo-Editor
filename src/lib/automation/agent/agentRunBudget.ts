@@ -29,6 +29,20 @@ export const AGENT_RUN_OPERATIONAL_BUDGET: Readonly<AgentRunBudgetV1> = Object.f
   ...AGENT_RUN_AUTHORITY_BUDGET,
 });
 
+/**
+ * An approved plan may replace the ordinary allowance only for the exact next
+ * step that matched that plan. Callers derive that match independently from
+ * the closed plan grammar; false always fails back to Interactive S.
+ */
+export function agentRunBudgetForProposalV1(
+  activeBudget: Readonly<AgentRunBudgetV1>,
+  usesApprovedPlanAllowance: boolean,
+): Readonly<AgentRunBudgetV1> {
+  return usesApprovedPlanAllowance
+    ? activeBudget
+    : AGENT_RUN_OPERATIONAL_BUDGET;
+}
+
 export const AGENT_RUN_DISPATCH_CANCELLED = 'agent-run-dispatch-cancelled';
 
 /** Waits for the local companion admission interval without retaining a timer after abort. */
