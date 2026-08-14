@@ -14,6 +14,18 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+- **Perspective transforms are fully reversible again** — corner, edge, rotation, and move drags now
+  commit as ordinary History steps with exact Undo. Live perspective previews no longer freeze on
+  their first frame, and linked masks, group effects, Reset, and Undo keep the correct pixels instead
+  of occasionally replacing the backdrop with the mask.
+- **Closing Agent Run no longer silently loses a live run** — every nonterminal stage asks before
+  discarding its run, journal, and receipts while preserving edits already committed to History.
+  **Focus Automation Panel** now opens the dedicated Agent workspace and focuses its real goal field,
+  while **Show Automation Panel** continues to reveal the Inspector panel.
+- **Constrained look requests fail honestly** — a composite request such as “Make a warm vintage
+  look, but do not touch the sky” is refused instead of quietly applying only the first part of the
+  look. Plan Mode now states that reads still pause, and Gemini Transfer Details accurately describe
+  the consented image parts, measured feedback, and two-request-per-turn cap.
 - **The agent can now see its own work** — after an edit, the agent receives the measured result
   (what changed, by how much, and how far it landed from its own prediction), so a follow-up
   attempt adjusts by the measured shortfall instead of guessing. Reviews can carry labeled

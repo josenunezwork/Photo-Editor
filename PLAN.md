@@ -7457,3 +7457,26 @@ before the partitioner, so "…but do not touch the sky" gets no remainder; (3)
 closing the Agent workspace unmounts a live paused run without confirmation; (5) Plan Mode copy
 promises re-timed reads the deferral guard doesn't deliver. Also: the static Gemini Transfer
 Details disclosure understates the ADR 0031/0033 wire.
+
+### Cycle-2 defect wave (2026-08-13) ✅
+
+The IMP47 browser queue is closed before IMP48 starts. Transform previews now carry exact
+drag-start/owned-preview lineage: move, rotation, and quad commits re-establish the precise History
+predecessor, while cancellation and unchanged gestures refuse to overwrite a concurrently replaced
+document. The compositor keys same-revision immutable layer/selection graphs (including comparison
+snapshots and descendant quads), and establishes every texture filter before final sampler bindings;
+this fixes both frozen live perspective previews and the linked-mask backdrop corruption exposed by
+Warp → Reset → Undo.
+
+Agent Run now refuses negated fixed-composite requests instead of silently truncating the recipe,
+routes **Focus Automation Panel** to the dedicated goal field, keeps the workspace mounted across
+Hub/Zen presentation changes, and confirms before every nonterminal workspace close. Plan Mode copy
+matches its actual read-review behavior, and Gemini transfer disclosure derives its two-request
+per-turn ceiling from the provider runner's shared bound.
+
+**Verified:** focused Vitest **373/373**; real Chromium **3/3** transform/WebGL journeys and **3/3**
+Agent Run journeys; permission-enabled full Vitest **8,830 pass / 2 skipped**; typecheck, build,
+automation manifest/artifact checks, docs, UI contract, hosted readiness, bundle shape/byte budgets,
+and install-precache/WASM gates green. The standalone privacy-dist inspector remains a pre-existing
+release audit mismatch with the intentionally shipped Agent Run surface; this wave does not claim
+that release gate green. Next unstarted lane: **IMP48 — save in place**.
