@@ -7,6 +7,17 @@ import { inspectClientPrivacyDist } from './inspect-client-privacy-dist';
 
 const temporaryDirectories: string[] = [];
 
+function sourceMap(overrides: Readonly<Record<string, unknown>> = {}): string {
+  return JSON.stringify({
+    file: 'app.js',
+    mappings: '',
+    names: [],
+    sources: ['src/app.ts'],
+    version: 3,
+    ...overrides,
+  });
+}
+
 function fixture(mode: CspBuildMode): string {
   const dist = mkdtempSync(resolve(tmpdir(), 'gimpshop-privacy-dist-'));
   temporaryDirectories.push(dist);
@@ -33,9 +44,46 @@ describe('inspectClientPrivacyDist', () => {
 
   it('rejects an OpenAI Responses endpoint in emitted source maps', () => {
     const dist = fixture('standalone');
-    writeFileSync(resolve(dist, 'app.js.map'), '{"sourcesContent":["https://api.openai.com/v1/responses"]}');
-    expect(inspectClientPrivacyDist({ dist, mode: 'standalone' }))
-      .toContain('Shipped artifact exposes an AI-provider browser transport: app.js.map');
+    writeFileSync(resolve(dist, 'app.js.map'), sourceMap({
+      sourcesContent: ['https://api.openai.com/v1/responses'],
+    }));
+    const errors = inspectClientPrivacyDist({ dist, mode: 'standalone' });
+    expect(errors).toContain('Shipped source map embeds application source: app.js.map');
+    expect(errors).toContain('Shipped artifact exposes an AI-provider browser transport: app.js.map');
+  });
+
+  it('accepts source maps whose source-content entries are absent, null, or empty', () => {
+    const dist = fixture('standalone');
+    writeFileSync(resolve(dist, 'absent.js.map'), sourceMap());
+    writeFileSync(resolve(dist, 'excluded.js.map'), sourceMap({ sourcesContent: [null, ''] }));
+    expect(inspectClientPrivacyDist({ dist, mode: 'standalone' })).toEqual([]);
+  });
+
+  it('rejects source maps that embed otherwise innocuous application source', () => {
+    const dist = fixture('standalone');
+    writeFileSync(resolve(dist, 'app.js.map'), sourceMap({
+      sourcesContent: ['export const value = 1;'],
+    }));
+    expect(inspectClientPrivacyDist({ dist, mode: 'standalone' })).toContain(
+      'Shipped source map embeds application source: app.js.map',
+    );
+  });
+
+  it('fails closed for malformed or noncanonical source maps', () => {
+    const dist = fixture('standalone');
+    writeFileSync(resolve(dist, 'array.js.map'), '["export const leaked = 1"]');
+    writeFileSync(resolve(dist, 'empty-object.js.map'), '{}');
+    writeFileSync(resolve(dist, 'malformed.js.MAP'), '{not-json');
+    writeFileSync(resolve(dist, 'invalid-content.js.map'), sourceMap({ sourcesContent: {} }));
+    writeFileSync(resolve(dist, 'unknown-payload.js.map'), sourceMap({ payload: 'export const leaked = 1;' }));
+    expect(inspectClientPrivacyDist({ dist, mode: 'standalone' })).toEqual(expect.arrayContaining([
+      'Shipped source map is malformed or noncanonical: array.js.map',
+      'Shipped source map is malformed or noncanonical: empty-object.js.map',
+      'Shipped source map is malformed or noncanonical: invalid-content.js.map',
+      'Shipped source map is malformed or noncanonical: malformed.js.MAP',
+      'Shipped source map is malformed or noncanonical: unknown-payload.js.map',
+    ]));
+    expect(inspectClientPrivacyDist({ dist, mode: 'standalone' })).toHaveLength(5);
   });
 
   it('rejects remote model/CDN fallbacks and LiteRT telemetry endpoints', () => {
@@ -54,33 +102,22 @@ describe('inspectClientPrivacyDist', () => {
       .toContain('Shipped artifact exposes local AI companion internals: app.js');
   });
 
-  it('rejects an Agent Run workspace marker in static client output', () => {
+  it('accepts the deliberately shipped keyless Agent Run entry points', () => {
     const dist = fixture('standalone');
-    writeFileSync(resolve(dist, 'app.js'), 'const root = "data-agent-run";');
-    expect(inspectClientPrivacyDist({ dist, mode: 'standalone' }))
-      .toContain('Shipped artifact exposes Agent Run workspace marker: app.js');
-  });
-
-  it('rejects the Agent Run top-bar shortcut marker in static client output', () => {
-    const dist = fixture('standalone');
-    writeFileSync(resolve(dist, 'app.js'), 'const shortcut = "data-agent-run-topbar-shortcut";');
-    expect(inspectClientPrivacyDist({ dist, mode: 'standalone' })).toEqual([
-      'Shipped artifact exposes Agent Run top-bar shortcut marker: app.js',
-    ]);
-  });
-
-  it('continues to reject the Agent Run workspace marker at a real marker boundary', () => {
-    const dist = fixture('standalone');
-    writeFileSync(resolve(dist, 'app.js'), 'const root = "data-agent-run";');
-    expect(inspectClientPrivacyDist({ dist, mode: 'standalone' })).toEqual([
-      'Shipped artifact exposes Agent Run workspace marker: app.js',
-    ]);
+    writeFileSync(
+      resolve(dist, 'app.js'),
+      'const root = "data-agent-run"; const shortcut = "data-agent-run-topbar-shortcut";',
+    );
+    expect(inspectClientPrivacyDist({ dist, mode: 'standalone' })).toEqual([]);
   });
 
   it('rejects hosted-only chunks and Supabase modules in standalone artifacts', () => {
     const dist = fixture('standalone');
     writeFileSync(resolve(dist, 'hosted-vendor-abc.js'), '');
-    writeFileSync(resolve(dist, 'app.js.map'), '{"sources":["../node_modules/@supabase/supabase-js/dist/module/index.js"]}');
+    writeFileSync(resolve(dist, 'app.js.map'), sourceMap({
+      sources: ['../node_modules/@supabase/supabase-js/dist/module/index.js'],
+      sourcesContent: [null],
+    }));
     const errors = inspectClientPrivacyDist({ dist, mode: 'standalone' });
     expect(errors).toContain('Standalone artifact includes hosted-only browser code: hosted-vendor-abc.js');
     expect(errors).toContain('Standalone artifact includes hosted-only browser code: app.js.map');
@@ -89,7 +126,10 @@ describe('inspectClientPrivacyDist', () => {
   it('allows the hosted build to contain its reviewed admission client', () => {
     const dist = fixture('hosted');
     writeFileSync(resolve(dist, 'hosted-vendor-abc.js'), '');
-    writeFileSync(resolve(dist, 'app.js.map'), '{"sources":["../node_modules/@supabase/supabase-js/dist/module/index.js"]}');
+    writeFileSync(resolve(dist, 'app.js.map'), sourceMap({
+      sources: ['../node_modules/@supabase/supabase-js/dist/module/index.js'],
+      sourcesContent: [null],
+    }));
     expect(inspectClientPrivacyDist({ dist, mode: 'hosted' })).toEqual([]);
   });
 

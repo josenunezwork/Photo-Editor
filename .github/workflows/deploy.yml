@@ -86,12 +86,11 @@ jobs:
       - name: Inspect hosted client privacy boundary
         run: npm run privacy:inspect:dist
 
-      # Never publish sourcemaps to the public edge. This is a no-op today (the
-      # standalone build emits none) but fails closed the moment build-time
-      # version stamping or any future config turns `.map` emission on, before
-      # the artifact reaches Cloudflare. Safe regardless of lane merge order.
+      # Never publish sourcemaps to the public edge. Maps can live in nested
+      # on-demand chunk directories, so strip them recursively before the
+      # artifact reaches Cloudflare.
       - name: Strip sourcemaps from the hosted artifact
-        run: rm -f dist/assets/*.map
+        run: find dist -type f -name '*.map' -delete
 
       - name: Inspect hosted artifact boundary
         run: npm run hosted:inspect:dist

@@ -14,13 +14,6 @@ const LITERT_TELEMETRY_OR_PROVIDER = /(?:https?:)?\/\/(?:play\.google\.com\/log|
 // This guard is intentionally scoped to companion-only route/session markers;
 // the provider transport guard above covers actual provider network exposure.
 const LOCAL_COMPANION_BROWSER_SEAM = /__gimpshop\/local-ai|__gimpshop\/mcp|gimpshop-local-ai-nonce/;
-// Agent Run is a local-companion-only workspace. Its stable root marker catches
-// accidental static-build reachability even if no provider hostname is emitted.
-const AGENT_RUN_WORKSPACE_MARKER = /\bdata-agent-run\b(?=\s*(?:=|:|["']))/;
-// The top-bar entry point is also local-companion-only. Keep this separate
-// from the workspace marker so a compile-time guard regression remains
-// identifiable even when the workspace itself stays tree-shaken.
-const AGENT_RUN_TOPBAR_SHORTCUT_MARKER = /\bdata-agent-run-topbar-shortcut\b/;
 const SUPABASE_BROWSER_MODULE = /(?:^|[/\\])node_modules[/\\]@supabase[/\\]/i;
 const HOSTED_ONLY_CHUNK = /^(?:HostedAccessGateImpl|hosted-vendor)-.+\.(?:js|map)$/i;
 
@@ -39,6 +32,50 @@ function cspHeader(headers: string): string | undefined {
   return line?.slice(line.indexOf(':') + 1).trim();
 }
 
+type SourceMapPrivacyState = 'clean' | 'embedded-source' | 'invalid';
+const SOURCE_MAP_KEYS = new Set([
+  'file',
+  'ignoreList',
+  'mappings',
+  'names',
+  'sources',
+  'sourcesContent',
+  'version',
+  'x_google_ignoreList',
+]);
+
+function sourceMapPrivacyState(content: string): SourceMapPrivacyState {
+  try {
+    const parsed: unknown = JSON.parse(content);
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return 'invalid';
+    const sourceMap = parsed as Readonly<Record<string, unknown>>;
+    const validIndexArray = (value: unknown) => Array.isArray(value)
+      && value.every((entry) => typeof entry === 'number' && Number.isInteger(entry) && entry >= 0);
+    if (
+      Object.keys(sourceMap).some((key) => !SOURCE_MAP_KEYS.has(key))
+      || sourceMap.version !== 3
+      || typeof sourceMap.file !== 'string'
+      || !Array.isArray(sourceMap.names)
+      || !sourceMap.names.every((name) => typeof name === 'string')
+      || !Array.isArray(sourceMap.sources)
+      || !sourceMap.sources.every((source) => typeof source === 'string')
+      || typeof sourceMap.mappings !== 'string'
+      || (sourceMap.ignoreList !== undefined && !validIndexArray(sourceMap.ignoreList))
+      || (sourceMap.x_google_ignoreList !== undefined && !validIndexArray(sourceMap.x_google_ignoreList))
+    ) return 'invalid';
+    if (!Object.hasOwn(sourceMap, 'sourcesContent')) return 'clean';
+    const sourcesContent = sourceMap.sourcesContent;
+    if (!Array.isArray(sourcesContent)) return 'invalid';
+    return sourcesContent.some((source) => typeof source === 'string' && source.length > 0)
+      ? 'embedded-source'
+      : sourcesContent.every((source) => source === null || source === '')
+        ? 'clean'
+        : 'invalid';
+  } catch {
+    return 'invalid';
+  }
+}
+
 export interface PrivacyInspection {
   readonly dist: string;
   readonly mode: CspBuildMode;
@@ -51,6 +88,14 @@ export function inspectClientPrivacyDist({ dist, mode }: PrivacyInspection): rea
   const artifacts = textArtifacts(dist);
   for (const artifact of artifacts) {
     const content = readFileSync(artifact, 'utf8');
+    if (/\.map$/i.test(artifact)) {
+      const sourceMapState = sourceMapPrivacyState(content);
+      if (sourceMapState === 'embedded-source') {
+        errors.push(`Shipped source map embeds application source: ${relative(dist, artifact)}`);
+      } else if (sourceMapState === 'invalid') {
+        errors.push(`Shipped source map is malformed or noncanonical: ${relative(dist, artifact)}`);
+      }
+    }
     if (PROVIDER_BROWSER_TRANSPORT.test(content)) {
       errors.push(`Shipped artifact exposes an AI-provider browser transport: ${relative(dist, artifact)}`);
     }
@@ -62,12 +107,6 @@ export function inspectClientPrivacyDist({ dist, mode }: PrivacyInspection): rea
     }
     if (LOCAL_COMPANION_BROWSER_SEAM.test(content)) {
       errors.push(`Shipped artifact exposes local AI companion internals: ${relative(dist, artifact)}`);
-    }
-    if (AGENT_RUN_WORKSPACE_MARKER.test(content)) {
-      errors.push(`Shipped artifact exposes Agent Run workspace marker: ${relative(dist, artifact)}`);
-    }
-    if (AGENT_RUN_TOPBAR_SHORTCUT_MARKER.test(content)) {
-      errors.push(`Shipped artifact exposes Agent Run top-bar shortcut marker: ${relative(dist, artifact)}`);
     }
     if (mode === 'standalone' && (HOSTED_ONLY_CHUNK.test(relative(dist, artifact).split('/').at(-1) ?? '')
       || SUPABASE_BROWSER_MODULE.test(content))) {
