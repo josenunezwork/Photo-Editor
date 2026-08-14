@@ -30,6 +30,7 @@ import {
   useCallback,
   useEffect,
   useRef,
+  useState,
   type KeyboardEvent,
   type RefObject,
 } from "react";
@@ -38,7 +39,7 @@ import { automationExecutionGate } from "@/lib/automation/recipe/executionGate";
 import { useAgentWorkspaceStore } from "@/lib/agentWorkspaceLayout";
 import { AgentRunWorkspace } from "@/ui/automation/AgentRunWorkspace";
 import { useAgentRunLedgerHost } from "@/ui/automation/runWorkspace/AgentRunRegion";
-import { IconButton, Tooltip } from "@/ui/primitives";
+import { ConfirmDialog, IconButton, Tooltip } from "@/ui/primitives";
 
 /**
  * The first thing a person should be able to touch when the workspace opens is
@@ -104,11 +105,27 @@ export function AgentWorkspaceShell({ onClose, presentation }: AgentWorkspaceShe
   const ledgerOpen = useAgentWorkspaceStore((state) => state.ledgerOpen);
   const toggleLedger = useAgentWorkspaceStore((state) => state.toggleLedger);
   const focusRequest = useAgentWorkspaceStore((state) => state.focusRequest);
+  const liveRunGuard = useAgentWorkspaceStore((state) => state.liveRunGuard);
+  const [confirmingClose, setConfirmingClose] = useState(false);
   const bodyRef = useRef<HTMLDivElement>(null);
   const bindLedgerHost = useAgentRunLedgerHost();
   const executionAvailable = automationExecutionGate.getCapability().available;
 
   useAgentWorkspaceOpeningFocus(bodyRef, focusRequest);
+
+  // Closing unmounts `AgentRunWorkspace`, which discards a nonterminal
+  // run, its receipts, and its journal. "Clear Run & Receipts" states that
+  // cost before taking it; the Close control owes the same honesty, so it
+  // confirms exactly while a run is nonterminal. A plain close — no live
+  // run — stays one click.
+  const requestClose = useCallback(() => {
+    if (liveRunGuard) {
+      setConfirmingClose(true);
+      return;
+    }
+
+    onClose();
+  }, [liveRunGuard, onClose]);
 
   const handleSheetKeyDown = useCallback(
     (event: KeyboardEvent<HTMLDivElement>) => {
@@ -124,9 +141,9 @@ export function AgentWorkspaceShell({ onClose, presentation }: AgentWorkspaceShe
         return;
       }
 
-      onClose();
+      requestClose();
     },
-    [onClose, presentation],
+    [presentation, requestClose],
   );
 
   const ledgerToggle = (
@@ -188,12 +205,21 @@ export function AgentWorkspaceShell({ onClose, presentation }: AgentWorkspaceShe
           <IconButton
             className="h-11 w-11"
             label="Close the Agent workspace"
-            onClick={onClose}
+            onClick={requestClose}
             size="sm"
           >
             <X aria-hidden="true" className="h-4 w-4" />
           </IconButton>
         </Tooltip>
+        <ConfirmDialog
+          body="A run is still live in this workspace. Closing it discards this run, its receipts, and its journal. Edits the run already applied are kept and stay undoable in History."
+          cancelLabel="Keep Working"
+          confirmLabel="Close & Discard Run"
+          onConfirm={onClose}
+          onOpenChange={setConfirmingClose}
+          open={confirmingClose}
+          title="Close the Agent Workspace?"
+        />
       </header>
       <div
         className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden"

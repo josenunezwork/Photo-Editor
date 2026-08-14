@@ -62,6 +62,22 @@ vi.mock("@/ui/layout/ToolOptionsBar", () => ({
 vi.mock("@/ui/layout/DocumentTabStrip", () => ({
   DocumentTabStrip: () => <div />,
 }));
+vi.mock("@/ui/automation/runWorkspace/AgentWorkspaceShell", () => ({
+  AgentWorkspaceShell: ({
+    presentation,
+  }: {
+    onClose: () => void;
+    presentation: "column" | "sheet";
+  }) => (
+    <div
+      aria-label="Agent Run"
+      data-testid="mock-agent-workspace-shell"
+      role={presentation === "sheet" ? "dialog" : "region"}
+    >
+      <textarea aria-label="Agent Run goal" />
+    </div>
+  ),
+}));
 
 import {
   AppShell,
@@ -73,7 +89,9 @@ import {
   AUTOMATION_PANEL_COMMAND_EVENT,
   PANEL_DOCK_MAX_WIDTH,
   PANEL_DOCK_MIN_WIDTH,
+  dispatchAutomationPanelCommand,
 } from "@/lib/panelDock";
+import { useAgentWorkspaceStore } from "@/lib/agentWorkspaceLayout";
 import { useEditorStore } from "@/state/editorStore";
 
 function setViewportWidth(width: number): void {
@@ -89,6 +107,13 @@ afterEach(() => {
   useEditorStore.setState({
     automationDocumentIsolationActive: false,
     automationIsolationQuarantine: null,
+    hubOpen: false,
+    zenMode: false,
+  });
+  useAgentWorkspaceStore.setState({
+    focusRequest: 0,
+    liveRunGuard: false,
+    open: false,
   });
 });
 
@@ -109,6 +134,43 @@ describe("AppShell dock resize separator", () => {
       name: /resize panel dock/i,
     });
     expect(separator.closest("[data-automation-workspace-host]")).not.toBeNull();
+  });
+});
+
+describe("AppShell Agent workspace lifetime", () => {
+  it("preserves the same mounted run shell while Hub or Zen temporarily owns the stage", async () => {
+    setViewportWidth(1200);
+    useEditorStore.setState({
+      hubOpen: false,
+      showPanels: true,
+      zenMode: false,
+    });
+    useAgentWorkspaceStore.setState({ open: true });
+    render(<AppShell />);
+
+    const shell = await screen.findByTestId("mock-agent-workspace-shell");
+    const host = shell.closest<HTMLElement>(
+      "[data-agent-workspace-preserved]",
+    );
+    expect(host?.dataset.agentWorkspacePreserved).toBe("visible");
+
+    useEditorStore.setState({ zenMode: true });
+    await waitFor(() =>
+      expect(host?.dataset.agentWorkspacePreserved).toBe("hidden"),
+    );
+    expect(screen.getByTestId("mock-agent-workspace-shell")).toBe(shell);
+
+    useEditorStore.setState({ hubOpen: true, zenMode: false });
+    await waitFor(() =>
+      expect(host?.dataset.agentWorkspacePreserved).toBe("hidden"),
+    );
+    expect(screen.getByTestId("mock-agent-workspace-shell")).toBe(shell);
+
+    useEditorStore.setState({ hubOpen: false });
+    await waitFor(() =>
+      expect(host?.dataset.agentWorkspacePreserved).toBe("visible"),
+    );
+    expect(screen.getByTestId("mock-agent-workspace-shell")).toBe(shell);
   });
 });
 
@@ -150,7 +212,7 @@ describe("AppShell narrow inspector drawer", () => {
     await waitFor(() => expect(document.activeElement).toBe(trigger));
   });
 
-  it("names the narrow drawer for Automation when the Automation focus command opens it", async () => {
+  it("opens the dedicated Agent sheet for focus without racing the Inspector drawer", async () => {
     setViewportWidth(600);
     useEditorStore.setState({
       hubOpen: false,
@@ -159,22 +221,12 @@ describe("AppShell narrow inspector drawer", () => {
     });
     render(<AppShell />);
 
-    window.dispatchEvent(
-      new CustomEvent(AUTOMATION_PANEL_COMMAND_EVENT, {
-        detail: { command: "focus" },
-      }),
-    );
+    dispatchAutomationPanelCommand("focus");
 
-    // IMP30 lane A: this drawer used to be titled "Agent Run" because Agent
-    // Run was rendered inside the Automation panel. It has its own workspace
-    // now, so the drawer names what it actually contains.
-    const dialog = await screen.findByRole("dialog", { name: "Automation" });
-    expect(dialog.textContent).toContain(
-      "Local workflows, recipes, and handoffs",
-    );
-    expect(
-      screen.getByRole("button", { name: "Close Automation drawer" }),
-    ).toBeTruthy();
+    const dialog = await screen.findByRole("dialog", { name: "Agent Run" });
+    expect(dialog.querySelector('[aria-label="Agent Run goal"]')).not.toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Automation" })).toBeNull();
+    expect(document.querySelector('[data-narrow-panel-sheet="open"]')).toBeNull();
   });
 
   it("cycles Tab focus inside the open drawer", async () => {
@@ -275,7 +327,7 @@ describe("AppShell narrow inspector drawer", () => {
 
     window.dispatchEvent(
       new CustomEvent(AUTOMATION_PANEL_COMMAND_EVENT, {
-        detail: { command: "focus" },
+        detail: { command: "show" },
       }),
     );
     const automationDrawer = await screen.findByRole("dialog", {

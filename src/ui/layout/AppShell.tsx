@@ -198,8 +198,10 @@ export function AppShell() {
   const setAgentWorkspaceWidth = useAgentWorkspaceStore((state) => state.setWidth);
   const closeAgentWorkspace = useAgentWorkspaceStore((state) => state.closeWorkspace);
   const narrowAgentViewport = useNarrowAgentViewport();
+  const agentWorkspaceMounted =
+    AgentWorkspaceShell !== null && agentWorkspaceOpen;
   const agentWorkspaceActive =
-    AgentWorkspaceShell !== null && agentWorkspaceOpen && !zenMode && !hubOpen;
+    agentWorkspaceMounted && !zenMode && !hubOpen;
   // Below ~900 px there is no canvas left to stage beside a 380 px column, so
   // the workspace presents as a full-height sheet over the canvas instead.
   const agentWorkspacePresentation: "column" | "sheet" = narrowAgentViewport
@@ -289,7 +291,12 @@ export function AppShell() {
       const detail = event instanceof CustomEvent ? event.detail : null;
       if (
         !isAutomationPanelCommandEventDetail(detail) ||
-        (detail.command !== "focus" && detail.command !== "show")
+        (detail.command !== "focus" && detail.command !== "show") ||
+        // In agent builds "focus" opens the dedicated Agent workspace (its
+        // narrow presentation is a sheet of its own), so the Inspector drawer
+        // must not race it; the drawer only serves "focus" where there is no
+        // workspace to open.
+        (detail.command === "focus" && __AGENT_RUNS__)
       ) {
         return;
       }
@@ -444,13 +451,18 @@ export function AppShell() {
                   className="pointer-events-none absolute inset-0 z-20"
                   id={CONTEXTUAL_ACTION_BAR_PORTAL_ID}
                 />
-                {hubOpen ? null : zenMode ? (
-                  <ZenModeChrome onExit={() => setZenMode(false)} />
-                ) : agentWorkspaceActive && AgentWorkspaceShell ? (
-                  // The agent takes the right column for as long as it is open.
-                  // Closing it restores the dock exactly as it was — the state
-                  // that drives the dock is never touched here.
-                  <>
+                {agentWorkspaceMounted && AgentWorkspaceShell ? (
+                  // Keep the run component mounted while Hub or Zen temporarily
+                  // owns the stage. Unmounting would discard the in-memory run,
+                  // receipts, and journal without passing through the shell's
+                  // guarded Close action. `hidden` preserves state while making
+                  // the inactive workspace absent from layout and accessibility.
+                  <div
+                    className={agentWorkspaceActive ? "contents" : "hidden"}
+                    data-agent-workspace-preserved={
+                      agentWorkspaceActive ? "visible" : "hidden"
+                    }
+                  >
                     {agentWorkspaceInColumn ? (
                       <AgentWorkspaceResizeHandle
                         onWidthChange={setAgentWorkspaceWidth}
@@ -463,8 +475,11 @@ export function AppShell() {
                         presentation={agentWorkspacePresentation}
                       />
                     </Suspense>
-                  </>
-                ) : narrowWorkspace ? (
+                  </div>
+                ) : null}
+                {hubOpen ? null : zenMode ? (
+                  <ZenModeChrome onExit={() => setZenMode(false)} />
+                ) : agentWorkspaceActive ? null : narrowWorkspace ? (
                   showPanels ? (
                     <>
                       <NarrowPanelDockOpenButton

@@ -1,4 +1,5 @@
 import { AGENT_RUN_OPERATIONAL_BUDGET } from "@/lib/automation/agent/agentRunBudget";
+import { MAX_AGENT_PROVIDER_REQUESTS_PER_TURN_V1 } from "@/lib/automation/agent/agentProviderTurn";
 import type { AgentAuthorityProfileId } from "@/lib/automation/agent/agentAuthorityProfile";
 import type { AgentOperationAllowlistStateV1 } from "@/lib/automation/agent/agentOperationAllowlist";
 import type {
@@ -274,19 +275,28 @@ export function AgentRunSettingsDisclosure({
                     Google Gemini Transfer Details
                   </summary>
                   <p className="mt-2">
-                    The displayed goal, exact low-resolution preview,
-                    provider-safe editor observation, and bounded run-progress
-                    receipts are sent through your local Gemini API key. The app
-                    requests stateless turns (<code>store:false</code>) and does
-                    not persist raw provider output locally. After approval, this
+                    The displayed goal, the exact reviewed preview images you
+                    consent to, a provider-safe editor observation, and bounded
+                    run-progress receipts are sent through your local Gemini API
+                    key. One consented visual observation can carry up to four
+                    labeled image parts — the current view, a before/after pair,
+                    an amplified difference heatmap, and any requested 1:1
+                    close-up crop — each at most 1024 px on its long edge, plus
+                    a small manifest naming exactly which parts ride the request
+                    and the document dimensions they map to. The app requests
+                    stateless turns (<code>store:false</code>) and does not
+                    persist raw provider output locally. After approval, this
                     bounded run segment may send the displayed goal, later
                     provider-safe observations, and sanitized progress receipts
                     for up to {AGENT_RUN_OPERATIONAL_BUDGET.maxTurns} turns, until
-                    a new exact preview, a goal edit, Stop, or run end. One
-                    same-turn format repair may make a second Gemini request and
-                    may retransmit the exact preview on its preview-bearing turn.
-                    Stop can discard a late result and prevent new local actions,
-                    but it cannot retract content already sent to Google. Google
+                    a new exact preview, a goal edit, Stop, or run end. When a
+                    reply fails one of the closed call-shape checks, one taught
+                    corrective request may follow in the same turn — at most{" "}
+                    {MAX_AGENT_PROVIDER_REQUESTS_PER_TURN_V1} Gemini requests
+                    per turn — and that corrective request
+                    may retransmit the same consented image parts. Stop can
+                    discard a late result and prevent new local actions, but it
+                    cannot retract content already sent to Google. Google
                     project/account settings and paid or unpaid terms still apply;
                     on unpaid quota, content may be used to improve Google
                     products.
@@ -299,21 +309,31 @@ export function AgentRunSettingsDisclosure({
                     visibility, read-only lock state, opacity, and blend mode. A
                     local inspection can add up to four bounded numeric-only read
                     results (for example luminance, channel means, clipping,
-                    contrast, noise, edge sharpness, and alpha coverage); it never
-                    sends pixels, coordinates, local IDs, names, paths, or
-                    inspection source imagery. Up to 24 sanitized run-progress
-                    receipts may also be resent; they contain only tool type,
-                    outcome, side-effect class, document revision numbers, and
-                    fixed summary/error codes—not local IDs, names, pixels,
-                    provider prose, or raw errors. Recognized spatial goals are
-                    forced into local review before provider dispatch. Maximum:{" "}
+                    contrast, noise, edge sharpness, alpha coverage, zone
+                    statistics, white-balance ratios, saturation, selection
+                    coverage, and color-difference summaries); it never sends
+                    pixels, coordinates, local IDs, names, paths, or inspection
+                    source imagery. After a measured edit, the next request may
+                    also carry harness-computed feedback: the pre-edit numeric
+                    baseline reads, a measured-outcome verdict with bounded
+                    before/after numbers and signed shortfalls, and a fixed
+                    policy-hint code naming why a proposal was refused — closed
+                    codes and bounded numbers only, never free text. Up to 24
+                    sanitized run-progress receipts may also be resent; they
+                    contain only tool type, outcome, side-effect class, document
+                    revision numbers, and fixed summary/error codes—not local
+                    IDs, names, pixels, provider prose, or raw errors. Recognized
+                    spatial goals are forced into local review before provider
+                    dispatch. Maximum:{" "}
                     {AGENT_RUN_OPERATIONAL_BUDGET.maxTurns} agent turns,{" "}
-                    {AGENT_RUN_OPERATIONAL_BUDGET.maxTurns * 2} Gemini requests,{" "}
+                    {AGENT_RUN_OPERATIONAL_BUDGET.maxTurns * MAX_AGENT_PROVIDER_REQUESTS_PER_TURN_V1} Gemini requests,{" "}
                     {AGENT_RUN_OPERATIONAL_BUDGET.maxMutations} local mutations,
                     and {AGENT_RUN_OPERATIONAL_BUDGET.maxVisualObservations}{" "}
-                    visual observations. One same-turn format repair may occur;
-                    there is no automatic transport retry. Hidden reasoning and
-                    raw provider output are not shown or stored.
+                    visual observations. Corrective requests stay within a turn’s
+                    {MAX_AGENT_PROVIDER_REQUESTS_PER_TURN_V1}-request cap; there
+                    is no automatic transport retry.
+                    Hidden reasoning and raw provider output are not shown or
+                    stored.
                   </p>
                 </details>
               ) : null}

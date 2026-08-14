@@ -146,77 +146,6 @@ const PRO_DOCK_STACK_FLOOR_PX =
 const PRO_DOCK_INSPECTOR_RESERVE_PX = 240;
 const PRO_DOCK_STACK_MIN_TRACK = `max(0px, min(${PRO_DOCK_STACK_FLOOR_PX}px, 100% - ${PRO_DOCK_INSPECTOR_RESERVE_PX}px))`;
 
-// Drawer transitions and lazy panel mounting can span several render frames on
-// constrained devices. One second keeps the handoff responsive without leaving
-// a retry loop running indefinitely when the Automation panel is unavailable.
-const AGENT_RUN_GOAL_FOCUS_MAX_FRAMES = 60;
-const AGENT_RUN_GOAL_FOCUS_CONFIRMATION_FRAMES = 4;
-
-/**
- * The Automation panel is lazy and, at narrow widths, may be mounted only
- * after AppShell replays the focus command. Keep the request bounded while
- * allowing the newly expanded local Agent Run surface to claim focus.
- */
-function confirmAgentRunGoalFocus(
-  goal: HTMLTextAreaElement,
-  handoffOrigin: Element | null,
-  attempt = 0,
-): void {
-  if (
-    !goal.isConnected ||
-    typeof document === "undefined" ||
-    typeof window === "undefined"
-  ) {
-    return;
-  }
-
-  if (document.activeElement === handoffOrigin) {
-    goal.scrollIntoView?.({ block: "nearest" });
-    goal.focus();
-  } else if (document.activeElement !== goal) {
-    // The operator moved focus, so do not compete with their intent.
-    return;
-  }
-
-  if (attempt >= AGENT_RUN_GOAL_FOCUS_CONFIRMATION_FRAMES) {
-    return;
-  }
-
-  window.requestAnimationFrame(() =>
-    confirmAgentRunGoalFocus(goal, handoffOrigin, attempt + 1),
-  );
-}
-
-function focusAgentRunGoal(
-  attempt = 0,
-  handoffOrigin: Element | null = null,
-): void {
-  const goal =
-    typeof document === "undefined"
-      ? null
-      : document.querySelector<HTMLTextAreaElement>("#agent-run-goal");
-
-  if (goal) {
-    goal.scrollIntoView?.({ block: "nearest" });
-    goal.focus();
-    window.requestAnimationFrame(() =>
-      confirmAgentRunGoalFocus(goal, handoffOrigin),
-    );
-    return;
-  }
-
-  if (
-    attempt >= AGENT_RUN_GOAL_FOCUS_MAX_FRAMES ||
-    typeof window === "undefined"
-  ) {
-    return;
-  }
-
-  window.requestAnimationFrame(() =>
-    focusAgentRunGoal(attempt + 1, handoffOrigin),
-  );
-}
-
 export function PanelDock() {
   const experienceMode = useEditorStore((state) => state.experienceMode);
   const document = useEditorStore((state) => state.document);
@@ -410,13 +339,17 @@ export function PanelDock() {
       }
 
       if (detail.command === "focus") {
-        const handoffOrigin = globalThis.document?.activeElement ?? null;
-        useEditorStore.getState().setAllPanelsCollapsed(true);
-        setAutomationPanelCollapsed(false);
-        // Give the requested workflow most of the dock immediately without
-        // overwriting the person's persisted split preference.
-        setProSplitPercent(PRO_PANEL_DOCK_MIN_SPLIT_PERCENT);
-        window.requestAnimationFrame(() => focusAgentRunGoal(0, handoffOrigin));
+        // Since IMP30 the Agent Run goal lives in the dedicated Agent
+        // workspace, which `dispatchAutomationPanelCommand("focus")` opens
+        // before this event fires; the workspace's own opening-focus handoff
+        // claims the goal field. In an agent build the dock does nothing; in a
+        // legacy build without that workspace it keeps only the panel reveal.
+        // It never collapses every other panel, rewrites the split, or retries
+        // focus on a field it stopped hosting (the dead handoff the IMP47 e2e
+        // pass recorded).
+        if (!__AGENT_RUNS__) {
+          setAutomationPanelCollapsed(false);
+        }
         return;
       }
 

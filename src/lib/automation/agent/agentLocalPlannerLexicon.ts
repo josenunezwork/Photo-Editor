@@ -596,24 +596,62 @@ function goalWords(goal: string): readonly string[] {
 }
 
 /**
- * Conservative composite matcher.  A composite must name every structural
- * part of its closed recipe; close-but-not-complete wording falls through to
- * the existing single-command matcher/refusal rather than guessing a plan.
+ * Closed negation/constraint markers. A fixed composite treatment has no way
+ * to honor a carve-out ("… but do not touch the sky"), so ANY of these words
+ * beside a complete trigger set disqualifies the composite match — the old
+ * guard covered only negated *trigger* words and let the constraint vanish
+ * silently (the IMP47-found defect). "don" and "t" are what "don't"
+ * tokenizes to under `goalWords` (letters/digits only), so "don" stands in
+ * for the contraction.
  */
-export function matchAgentLocalPlannerCompositeGoalV1(goal: unknown): AgentLocalPlannerCompositeRecipeV1 | null {
+export const AGENT_LOCAL_PLANNER_NEGATION_TERMS_V1: readonly string[] = freeze([
+  'avoid', 'don', 'dont', 'except', 'never', 'no', 'not', 'without',
+]);
+
+function goalHasNegationTermV1(goal: string): boolean {
+  const words = new Set(goalWords(goal));
+  return AGENT_LOCAL_PLANNER_NEGATION_TERMS_V1.some((term) => words.has(term));
+}
+
+/** The unique trigger-complete recipe for a validated goal, negation aside. */
+function compositeTriggerMatchV1(goal: unknown): AgentLocalPlannerCompositeRecipeV1 | null {
   if (typeof goal !== 'string' || goal.length === 0 || goal.length > MAX_GOAL_LENGTH || FORBIDDEN_TEXT.test(goal)) {
     return null;
   }
   const words = new Set(goalWords(goal));
-  const orderedWords = goalWords(goal);
-  const hasNegatedTrigger = (recipe: AgentLocalPlannerCompositeRecipeV1): boolean => orderedWords.some((word, index) => {
-    if (!recipe.triggerTerms.includes(word)) return false;
-    return orderedWords.slice(Math.max(0, index - 5), index).some((prior) => prior === 'not' || prior === 'no' || prior === 'without');
-  });
   const matches = AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1.filter((recipe) =>
-    recipe.triggerTerms.every((term) => words.has(term)) && !hasNegatedTrigger(recipe));
+    recipe.triggerTerms.every((term) => words.has(term)));
   // A goal that fits two fixed treatments is not a license to choose one.
   return matches.length === 1 ? matches[0] ?? null : null;
+}
+
+/**
+ * Conservative composite matcher.  A composite must name every structural
+ * part of its closed recipe; close-but-not-complete wording falls through to
+ * the existing single-command matcher/refusal rather than guessing a plan.
+ * A goal carrying any closed negation marker never matches: the fixed
+ * treatment cannot serve a constraint, and planning around one silently is
+ * exactly what ADR 0024's partition and ADR 0027's refuse-don't-guess rule
+ * exist to prevent (`matchAgentLocalPlannerNegatedCompositeGoalV1` lets the
+ * planner see that this is why the match declined).
+ */
+export function matchAgentLocalPlannerCompositeGoalV1(goal: unknown): AgentLocalPlannerCompositeRecipeV1 | null {
+  const recipe = compositeTriggerMatchV1(goal);
+  if (!recipe || (typeof goal === 'string' && goalHasNegationTermV1(goal))) return null;
+  return recipe;
+}
+
+/**
+ * The complement of the matcher above: the unique recipe a goal names in full
+ * while ALSO carrying a negation constraint the fixed treatment cannot serve
+ * ("Make a warm vintage look but do not touch the sky."). Detection only —
+ * the planner uses it to refuse the indivisible recipe intact under ADR 0024
+ * and ADR 0027, never to run or silently partition it.
+ */
+export function matchAgentLocalPlannerNegatedCompositeGoalV1(goal: unknown): AgentLocalPlannerCompositeRecipeV1 | null {
+  const recipe = compositeTriggerMatchV1(goal);
+  if (!recipe || typeof goal !== 'string' || !goalHasNegationTermV1(goal)) return null;
+  return recipe;
 }
 
 /**

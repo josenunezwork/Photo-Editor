@@ -266,7 +266,7 @@ export function PlanModeToggle({
         <span className="block text-[13px] font-medium">Plan Mode</span>
         <span className="mt-1 block text-[12px] leading-4 text-secondary">
           {disabledReason ??
-            "Let the agent describe two to eight ordered, operation-named steps first, and approve them once. Approving re-times review for exactly those steps in reversible classes (reads, selections, masks, text, non-destructive effects, layer properties); everything else still pauses, and any departure tears the plan down"}
+            "Let the agent describe two to eight ordered, operation-named steps first, and approve them once. Approving re-times review for exactly those steps in reversible edit classes (selections, masks, text, non-destructive effects, layer properties); reads and everything else still pause, and any departure tears the plan down"}
         </span>
       </span>
     </label>

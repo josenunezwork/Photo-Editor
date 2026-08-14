@@ -18,6 +18,15 @@ export type AgentRunStage =
   | "paused"
   | "finished"
   | "stopped";
+
+/**
+ * Every nonterminal stage owns in-memory run state that closing the workspace
+ * would discard. Keep this predicate shared by the run and its shell contract
+ * so preview preparation and consent cannot fall through a narrower list.
+ */
+export function agentRunStageNeedsCloseGuard(stage: AgentRunStage): boolean {
+  return stage !== "idle" && stage !== "finished" && stage !== "stopped";
+}
 export type TimelineOutcome = "ok" | "rejected" | "failed" | "skipped";
 export type CompanionState = "checking" | "ready" | "unavailable" | "incompatible";
 export type PreviewTransferState =

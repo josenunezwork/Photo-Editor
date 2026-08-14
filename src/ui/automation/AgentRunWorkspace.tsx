@@ -234,6 +234,7 @@ import {
   consumeAgentWorkspaceGoalDraft,
   useAgentWorkspaceGoalDraftStore,
 } from '@/lib/agentWorkspaceGoalDraft';
+import { useAgentWorkspaceStore } from '@/lib/agentWorkspaceLayout';
 import {
   defaultAgentRunHistoryStore,
   type AgentRunHistoryStore,
@@ -324,21 +325,22 @@ import {
   nowRunId,
   statusFenceMatches,
 } from "./runWorkspace/runJournal";
-import type {
-  AgentExecutionOwner,
-  AgentRunStage,
-  AgentToolCallProposalV1,
-  AgentWorkspaceMode,
-  CompanionState,
-  DeferredMilestoneResult,
-  PendingProposalReview,
-  PreparedPreview,
-  PreviewTransferState,
-  ProposalDecision,
-  ProposalReviewDetails,
-  ResultDiffPresentation,
-  TimelineEntry,
-  TimelineOutcome,
+import {
+  agentRunStageNeedsCloseGuard,
+  type AgentExecutionOwner,
+  type AgentRunStage,
+  type AgentToolCallProposalV1,
+  type AgentWorkspaceMode,
+  type CompanionState,
+  type DeferredMilestoneResult,
+  type PendingProposalReview,
+  type PreparedPreview,
+  type PreviewTransferState,
+  type ProposalDecision,
+  type ProposalReviewDetails,
+  type ResultDiffPresentation,
+  type TimelineEntry,
+  type TimelineOutcome,
 } from "./runWorkspace/types";
 // IMP15 lane D
 import { AgentRunBudgetHud } from "./runWorkspace/AgentRunBudgetHud";
@@ -1039,6 +1041,20 @@ export function AgentRunWorkspace({
   >([]);
   if (!outcomeMemoryDatabaseRef.current)
     outcomeMemoryDatabaseRef.current = new AutomationMemoryDatabase();
+
+  // Closing the Agent workspace unmounts this component, and with it a
+  // nonterminal run, its receipts, and its journal (applied edits stay undoable
+  // in History). Publish that stake to the layout store so the shell's Close
+  // control can confirm first — the same cost-stating honesty "Clear Run &
+  // Receipts" has. Presentation state only: the flag grants nothing.
+  useEffect(() => {
+    useAgentWorkspaceStore
+      .getState()
+      .setLiveRunGuard(agentRunStageNeedsCloseGuard(stage));
+    return () => {
+      useAgentWorkspaceStore.getState().setLiveRunGuard(false);
+    };
+  }, [stage]);
 
   useEffect(() => {
     if (pendingProposalReview?.details)

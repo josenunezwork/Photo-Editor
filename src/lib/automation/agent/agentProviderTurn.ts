@@ -543,6 +543,13 @@ export function agentProviderTurnToolDefinitionsV1(): readonly OpenAiAutomationF
 export const MAX_AGENT_PROVIDER_TOOL_DECLARATIONS_V1 = 20;
 
 /**
+ * One initial provider response plus at most one taught corrective response.
+ * This is the actual dispatch ceiling passed to the shared provider runner;
+ * UI transfer copy and generated capability artifacts derive from it.
+ */
+export const MAX_AGENT_PROVIDER_REQUESTS_PER_TURN_V1 = 2;
+
+/**
  * D8c: the provider-facing journal names the function the model actually
  * called. An accepted `apply_photo_action` executes through the recipe branch
  * and is therefore recorded locally as `gimpshop.apply_recipe`; this mapper
@@ -945,7 +952,7 @@ export async function runAgentProviderTurnV1(options: AgentProviderTurnOptionsV1
   // The rule currently being repaired, not merely a flag: its `allowedTool`
   // decides what the corrected call may name, so the registry — not a second
   // literal here — bounds what a repair round is allowed to return. One
-  // corrective round per turn, inside the shared ≤3-dispatch cap.
+  // corrective round per turn, inside the shared two-request cap.
   let pendingRetry: Readonly<{ rule: AgentRetryRule; callName: string }> | null = null;
   const acceptAnalysis = (analysis: AgentProviderCallAnalysisV1): 'accepted' => {
     accepted = analysis.proposal;
@@ -960,7 +967,7 @@ export async function runAgentProviderTurnV1(options: AgentProviderTurnOptionsV1
       isTerminalFunctionCall: (call) => analyzeCall(call).proposal !== null,
       maxOutputTokens: 4096,
       maxRepairAttempts: 1,
-      maxRounds: 2,
+      maxRounds: MAX_AGENT_PROVIDER_REQUESTS_PER_TURN_V1,
       missingFunctionCallRetryInstruction: CORRECTION,
       model: options.route.model,
       rejectOutputTextWithFunctionCalls: true,

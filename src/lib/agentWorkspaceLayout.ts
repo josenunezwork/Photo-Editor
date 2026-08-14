@@ -142,6 +142,16 @@ interface AgentWorkspaceLayoutState {
    * Run" click re-focuses the goal even though `open` never changed.
    */
   focusRequest: number;
+  /**
+   * True throughout every nonterminal run stage. Closing the
+   * workspace unmounts `AgentRunWorkspace`, which discards the run, its
+   * receipts, and its journal (applied edits stay undoable in History), so
+   * the shell's Close control confirms first while this is set — the same
+   * cost-stating honesty "Clear Run & Receipts" has. Published by
+   * `AgentRunWorkspace` from its own stage; presentation state only, never
+   * authority.
+   */
+  liveRunGuard: boolean;
 }
 
 interface AgentWorkspaceLayoutActions {
@@ -151,6 +161,7 @@ interface AgentWorkspaceLayoutActions {
   setLedgerOpen: (open: boolean) => void;
   toggleLedger: () => void;
   setLedgerHost: (host: HTMLElement | null) => void;
+  setLiveRunGuard: (liveRunGuard: boolean) => void;
 }
 
 export type AgentWorkspaceLayoutStore =
@@ -162,9 +173,11 @@ export const useAgentWorkspaceStore = create<AgentWorkspaceLayoutStore>((set) =>
   ledgerOpen: loadAgentWorkspaceLedgerOpen(),
   ledgerHost: null,
   focusRequest: 0,
+  liveRunGuard: false,
   openWorkspace: () =>
     set((state) => ({ open: true, focusRequest: state.focusRequest + 1 })),
   closeWorkspace: () => set({ open: false }),
+  setLiveRunGuard: (liveRunGuard) => set({ liveRunGuard }),
   setWidth: (width) => {
     const next = clampAgentWorkspaceWidth(width);
     persistAgentWorkspaceWidth(next);

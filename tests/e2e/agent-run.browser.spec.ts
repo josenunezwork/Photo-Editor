@@ -1110,17 +1110,15 @@ test("revokes an imported procedure preview on exact-object replacement and does
 test("delivers Show and Focus Automation Panel commands through a closed narrow Inspector drawer", async ({
   page,
 }) => {
-  // PRODUCT DEFECT (IMP30 fallout, found by the IMP47 e2e pass): the dock's
-  // `focus` command handler (`PanelDock.tsx` `handleAutomationPanelCommand` →
-  // `focusAgentRunGoal`) still targets `#agent-run-goal`, but since IMP30 that
-  // field mounts only inside the separate Agent workspace
-  // (`AgentWorkspaceShell.tsx`), which this command does not open. The panel
-  // expands, then the bounded rAF retry loop expires and nothing receives
-  // focus — `editor.window.focus-automation-panel` promises a focus it can no
-  // longer deliver. Expected-fail until the owner re-points the handoff
-  // (e.g. at the panel's "Open Agent Run" draft button) or retires the
-  // command; the assertions below keep the promised behavior on record.
-  test.fail();
+  // Regression spec for an IMP47-found dead handoff (IMP30 fallout): the
+  // dock's `focus` handler hunted `#agent-run-goal`, which since IMP30 mounts
+  // only inside the separate Agent workspace, so
+  // `editor.window.focus-automation-panel` promised a focus it could no
+  // longer deliver. Fixed: `dispatchAutomationPanelCommand("focus")` opens
+  // the Agent workspace (`openAgentWorkspace`), and the workspace's own
+  // opening-focus handoff claims the goal field — at this width as the
+  // agent's OWN sheet, never the Inspector drawer. "show" still names the
+  // Automation panel and keeps its drawer behavior.
   const browserErrors = collectBrowserErrors(page);
   await installReadyCompanion(page, () => ({
     kind: "finish",
@@ -1167,32 +1165,28 @@ test("delivers Show and Focus Automation Panel commands through a closed narrow 
     const panelDock = await import("/src/lib/panelDock.ts");
     panelDock.dispatchAutomationPanelCommand("focus");
   });
-  await expect(sheet).toBeVisible();
-  await expect(sheet.locator('[data-pro-panel-dock="split"]')).toBeVisible();
-  await expect(
-    sheet.getByRole("button", { name: /^Collapse Automation panel\./ }),
-  ).toHaveAttribute("aria-expanded", "true");
-  await expect(sheet.getByLabel("Agent Run goal")).toBeFocused();
+  // "focus" opens the dedicated Agent workspace — at 699 px its own sheet —
+  // and hands focus to the goal field. The Inspector drawer stays closed:
+  // the dock no longer hosts the field this command promises.
+  const agentSheet = page.locator('[data-agent-workspace-sheet="open"]');
+  await expect(agentSheet).toBeVisible();
+  await expect(sheet).toHaveCount(0);
+  await expect(agentSheet.getByLabel("Agent Run goal")).toBeFocused();
   browserErrors.assertClean();
 });
 
-test("preserves a reviewed Agent Run while the narrow Inspector drawer closes for canvas work", async ({
+test("guards a live paused Agent Run behind a confirmed, cost-stating close", async ({
   page,
 }) => {
-  // PRODUCT REGRESSION CANDIDATE (IMP30 fallout, found by the IMP47 e2e
-  // pass): the old narrow Inspector drawer kept the Agent Run panel mounted
-  // (hidden + inert) while closed, so a paused run — an applied edit sitting
-  // at "Applied — Review Result", its receipts, and its journal — survived
-  // closing the drawer for canvas work. The IMP30 shell unmounts
-  // `AgentRunWorkspace` when the workspace closes (`AppShell.tsx` renders
-  // `AgentWorkspaceShell` conditionally), so one un-confirmed click on
-  // "Close the Agent workspace" now silently discards a live paused run and
-  // its receipts (the applied edit itself stays undoable in History). By
-  // contrast, "Clear Run & Receipts" states that cost before taking it.
-  // Expected-fail until the owner either preserves run state across
-  // close/reopen or guards the close with the same honesty the clear button
-  // has; the assertions below keep the preservation property on record.
-  test.fail();
+  // Regression spec for an IMP47-found honesty gap (IMP30 fallout): the
+  // IMP30 shell unmounts `AgentRunWorkspace` when the workspace closes, so
+  // one un-confirmed click on "Close the Agent workspace" silently discarded
+  // a live paused run and its receipts — while "Clear Run & Receipts" states
+  // that cost before taking it. Fixed: throughout every nonterminal stage the
+  // Close control raises a confirm that states the cost ("discards this run,
+  // its receipts, and its journal … applied edits … stay
+  // undoable"); Keep Working preserves everything, Close & Discard Run takes
+  // the stated cost, and a plain close with no live run stays one click.
   const browserErrors = collectBrowserErrors(page);
   const requestCount = await installReadyCompanion(page, () => ({
     args: {
@@ -1225,11 +1219,19 @@ test("preserves a reviewed Agent Run while the narrow Inspector drawer closes fo
   await expect(
     workspace.getByRole("img", { name: "Exact reviewed Agent Run preview" }),
   ).toBeVisible();
+  // IMP30 portals receipts out of the workspace region and into the shell's
+  // Ledger drawer. Open that real destination before proving close preserves
+  // it; a workspace-scoped locator cannot cross the portal's DOM boundary.
+  const ledger = sheet.getByRole("region", { name: "Run ledger" });
+  const ledgerToggle = sheet.getByRole("button", { name: "Ledger" });
+  if ((await ledgerToggle.getAttribute("aria-expanded")) !== "true")
+    await ledgerToggle.click();
+  await expect(ledger).toHaveAttribute("data-agent-workspace-ledger", "open");
   await expect(
-    workspace.getByRole("list", { name: "Agent Run receipts" }),
-  ).toHaveCount(1);
+    ledger.getByRole("list", { name: "Agent Run receipts" }),
+  ).toBeVisible();
 
-  const stateBeforeClose = await workspace.evaluate((element) => ({
+  const stateBeforeClose = await sheet.evaluate((element) => ({
     goal:
       element.querySelector<HTMLTextAreaElement>("#agent-run-goal")?.value ??
       null,
@@ -1247,52 +1249,78 @@ test("preserves a reviewed Agent Run while the narrow Inspector drawer closes fo
   });
   expect(stateBeforeClose.receipts).toBeGreaterThan(0);
 
-  await sheet
-    .getByRole("button", { name: "Close the Agent workspace" })
-    .click();
+  // First close attempt: the paused run raises the cost-stating confirm and
+  // nothing is discarded yet.
+  const closeButton = sheet.getByRole("button", {
+    name: "Close the Agent workspace",
+  });
+  await closeButton.click();
+  const confirm = page.getByRole("alertdialog", {
+    name: "Close the Agent Workspace?",
+  });
+  await expect(confirm).toBeVisible();
+  await expect(confirm).toContainText(
+    "discards this run, its receipts, and its journal",
+  );
+  await expect(confirm).toContainText("stay undoable in History");
+  await confirm.getByRole("button", { name: "Keep Working" }).click();
+  await expect(confirm).toHaveCount(0);
+  await expect(sheet).toBeVisible();
+  await expect(
+    workspace.locator('[data-agent-run-stage="paused"]'),
+  ).toBeVisible();
+  await expect(
+    ledger.getByRole("list", { name: "Agent Run receipts" }),
+  ).toBeVisible();
+  expect(
+    await sheet.evaluate(
+      (element) =>
+        element.querySelectorAll('[aria-label="Agent Run receipts"] li').length,
+    ),
+  ).toBe(stateBeforeClose.receipts);
+
+  // Confirming takes exactly the stated cost: the run is discarded, while
+  // the applied edit stays committed and undoable in History.
+  await closeButton.click();
+  await expect(confirm).toBeVisible();
+  await confirm.getByRole("button", { name: "Close & Discard Run" }).click();
   await expect(sheet).toHaveCount(0);
   await expect(
     page.getByRole("region", { exact: true, name: "Interactive Agent Run" }),
   ).toHaveCount(0);
+  expect(
+    await page.evaluate(async () => {
+      const editor = await import("/src/state/editorStore.ts");
+      const state = editor.useEditorStore.getState();
+      return {
+        effectTypes: state.document?.layers.flatMap((layer) =>
+          layer.effects.map((effect) => effect.type),
+        ),
+        undoLabels: state.history.undoStack.map((command) => command.label),
+      };
+    }),
+  ).toMatchObject({
+    effectTypes: expect.arrayContaining(["brightness-contrast"]),
+    undoLabels: expect.arrayContaining([expect.stringMatching(/agent/i)]),
+  });
 
   const canvas = page.locator("#canvas-workspace");
   await canvas.focus();
   await expect(canvas).toBeFocused();
   await canvas.hover();
 
+  // A plain close with no live run stays one click: the reopened workspace
+  // is idle, so Close needs no confirmation.
   await page
     .getByRole("button", { exact: true, name: "Open Agent Run" })
     .click();
   await expect(sheet).toBeVisible();
   await expect(page.getByRole("dialog", { name: "Agent Run" })).toBeVisible();
-  await expect(
-    workspace.locator('[data-agent-run-stage="paused"]'),
-  ).toBeVisible();
-  await expect(
-    workspace.getByRole("img", { name: "Exact reviewed Agent Run preview" }),
-  ).toBeVisible();
-  await expect(
-    workspace.getByRole("list", { name: "Agent Run receipts" }),
-  ).toHaveCount(1);
-  const reopenedGoal = workspace.getByRole("textbox", {
-    name: "Agent Run goal",
-  });
-  await expect
-    .poll(() =>
-      sheet.evaluate((element) => element.contains(document.activeElement)),
-    )
-    .toBe(true);
-  await expect(reopenedGoal).toHaveValue(stateBeforeClose.goal ?? "");
-  await expect(workspace).toContainText(stateBeforeClose.turns ?? "");
-  await expect
-    .poll(() =>
-      workspace.evaluate(
-        (element) =>
-          element.querySelectorAll('[aria-label="Agent Run receipts"] li')
-            .length,
-      ),
-    )
-    .toBe(stateBeforeClose.receipts);
+  await sheet
+    .getByRole("button", { name: "Close the Agent workspace" })
+    .click();
+  await expect(confirm).toHaveCount(0);
+  await expect(sheet).toHaveCount(0);
   expect(requestCount()).toBe(1);
   browserErrors.assertClean();
 });
@@ -5064,9 +5092,10 @@ test("runs the R2 local plan with one plan approval and per-generation consent",
   // IMP35 gave every multi-step plan a leading inspection, and reads never
   // ride the plan's milestone deferral (`deferredToMilestone` requires
   // `proposalConsumesMutationV1`), so the merged run pauses exactly once here
-  // for the read's ordinary review. NOTE the Plan Mode copy still says reads
-  // are re-timed by an approved plan — recorded as a copy defect by the
-  // IMP47 e2e pass. Every mutating step below does merge click-free.
+  // for the read's ordinary review. The Plan Mode copy now says exactly that
+  // ("reads and everything else still pause") — the IMP47-recorded copy
+  // defect claimed reads were re-timed. Every mutating step below does merge
+  // click-free.
   await approvePendingAgentProposal(page, workspace);
   await expect
     .poll(async () => workspace.getByTestId("agent-run-interactive-s-consent").count())
@@ -5231,21 +5260,18 @@ test("shows the plan-derived mutation capacity without widening a planless run",
 });
 
 test("refuses a negated composite goal without a silent partial plan", async ({ page }) => {
-  // PRODUCT DEFECT (found by the IMP47 e2e pass): the composite recipe
-  // matcher (`agentLocalPlannerLexicon.ts` `matchAgentLocalPlannerCompositeGoalV1`)
-  // matches "Make a warm vintage look but do not touch the sky." to the
-  // warm-vintage recipe because every trigger term is present and its
-  // negation guard only covers negated *trigger* words. The plan card offers
-  // inspect + color-temperature + vignette over the whole document with NO
-  // "Not included in this plan — these stay yours:" remainder, so the
-  // operator's explicit "do not touch the sky" constraint vanishes silently —
-  // exactly the silent partial plan ADR 0024's unserved-clause machinery and
-  // ADR 0027's refuse-don't-guess rule exist to prevent (composite matching
-  // runs before the partitioner ever sees the goal, `agentLocalPlanner.ts`
-  // `planLocalTurn`). Expected-fail until the owner either refuses such
-  // goals or partitions them with the constraint listed as unserved; either
-  // fix must then rewrite this spec to the chosen behavior.
-  test.fail();
+  // Regression spec for an IMP47-found defect: the composite matcher used to
+  // match "Make a warm vintage look but do not touch the sky." on trigger
+  // words alone (its negation guard covered only negated *trigger* words), so
+  // the plan card offered whole-document steps and the operator's constraint
+  // vanished silently. Fixed: any negation marker disqualifies a composite
+  // match, and `planLocalTurn` answers a trigger-complete-but-negated goal by
+  // partitioning it when the constraint is its own clause (listed as
+  // unserved, ADR 0024) or refusing with the closed
+  // `goal-negated-constraint` code. Even clause-separable variants refuse the
+  // fixed recipe intact: generic partitioning could otherwise truncate the
+  // recognized treatment to one component and hide another. Nothing is
+  // proposed and nothing changes.
   const browserErrors = collectBrowserErrors(page);
   await openAgentRun(page, "IMP23 negated composite refusal proof");
   const workspace = page.getByRole("region", {
