@@ -67,6 +67,7 @@ import { AGENT_DOCUMENT_GEOMETRY_OPERATIONS_V1 } from './agentRecipeActions';
 import { AGENT_SELECTION_OPERATIONS_V1 } from './agentSelection';
 import { AI_TREATMENT_PORTABLE_LOOK_IDS } from '../project/aiTreatmentPlan';
 import { AGENT_PROVIDER_SAFE_PHOTO_ACTION_IDS_V1 } from './agentCapabilityCatalog';
+import type { AgentOutcomeMetricV1 } from './agentOutcomeAssertion';
 
 export const AGENT_RUN_PLAN_VERSION = 'agent-run-plan-v1' as const;
 
@@ -812,6 +813,25 @@ export interface AgentRunPlanStepPresetDisplayV1 {
   readonly values: readonly AgentRunPlanStepPresetValueV1[];
 }
 
+/**
+ * A closed, directional prediction that may be shown before plan approval.
+ *
+ * This is display metadata only. It is deliberately weaker than an outcome
+ * expectation: there is no magnitude, threshold, provider prose, target, or
+ * execution argument here. The later proposal review remains the only place
+ * a measured `agent-outcome-expectation-v1` assertion can appear.
+ */
+export interface AgentRunPlanPredictionTemplateV1 {
+  readonly metric: AgentOutcomeMetricV1;
+  readonly sign: 1 | -1;
+}
+
+/** Closed presentation shape for one directional plan prediction. */
+export interface AgentRunPlanPredictionDisplayV1 {
+  readonly metric: AgentOutcomeMetricV1;
+  readonly direction: 'increase' | 'decrease';
+}
+
 export interface AgentRunPlanStepViewV1 {
   readonly index: number;
   readonly tool: AgentToolNameV1;
@@ -824,6 +844,11 @@ export interface AgentRunPlanStepViewV1 {
   readonly effectLabel: string;
   readonly mutates: boolean;
   readonly state: 'pending' | 'done';
+  /**
+   * Trusted local directional copy for the pre-approval storyboard. Empty
+   * means the result will be checked after the edit rather than guessed.
+   */
+  readonly predictions: readonly AgentRunPlanPredictionDisplayV1[];
   /**
    * ADR 0034: the shipped-preset values this step resolves to, or null for a
    * step that named no preset. The operator who approves the plan approves
@@ -860,15 +885,28 @@ export interface AgentRunPlanViewV1 {
  * the shipped-preset display for each preset-born step, null elsewhere. A
  * caller that passes nothing gets the exact pre-ADR view (every step's
  * `preset` is null), so a preset-free plan renders byte-identically to today.
+ *
+ * `predictionTemplates` is also optional and index-aligned. It is local,
+ * display-only metadata: omitting it gives every step an empty frozen list,
+ * and neither admission nor plan matching ever reads it.
  */
 export function agentRunPlanViewModelV1(
   state: AgentRunPlanStateV1,
   fit: AgentRunPlanBudgetFitV1 | null = null,
   presetDisplays: readonly (AgentRunPlanStepPresetDisplayV1 | null)[] | null = null,
+  predictionTemplates: readonly (readonly AgentRunPlanPredictionTemplateV1[])[] | null = null,
 ): AgentRunPlanViewV1 {
   let mutationStepCount = 0;
+  // Index is the binding between a prediction and the exact approved step.
+  // A truncated or overlong matrix loses every prediction atomically rather
+  // than shifting or partially decorating the wrong plan.
+  const alignedPredictionTemplates =
+    predictionTemplates !== null && predictionTemplates.length === state.steps.length
+      ? predictionTemplates
+      : null;
   const steps = state.steps.map((step, index) => {
     const presetDisplay = presetDisplays?.[index] ?? null;
+    const predictions = alignedPredictionTemplates?.[index] ?? [];
     const operationClass = agentPlanStepOperationClassV1(step.tool);
     const deferrableClass = agentPlanDeferrableClassV1(operationClass);
     const mutates = agentPlanStepMutatesV1(step.tool);
@@ -890,6 +928,10 @@ export function agentRunPlanViewModelV1(
         : AGENT_PLAN_CLASS_COPY_V1[deferrableClass],
       mutates,
       state: (index < state.cursor ? 'done' : 'pending') as 'pending' | 'done',
+      predictions: Object.freeze(predictions.map((prediction) => Object.freeze({
+        metric: prediction.metric,
+        direction: prediction.sign > 0 ? 'increase' as const : 'decrease' as const,
+      }))),
       preset: presetDisplay === null
         ? null
         : Object.freeze({

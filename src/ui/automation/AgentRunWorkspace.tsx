@@ -88,6 +88,7 @@ import {
   approveAgentRunPlanV1,
   declineAgentRunPlanV1,
   evaluateAgentRunPlanProposalV1,
+  type AgentRunPlanPredictionTemplateV1,
   type AgentRunPlanStateV1,
   type AgentRunPlanViewV1,
 } from "@/lib/automation/agent/agentRunPlan";
@@ -1099,11 +1100,18 @@ export function AgentRunWorkspace({
   }, [focus, pendingProposalReview]);
 
   // IMP18 lane C — the plan card is a decision surface, so hand focus to its
-  // heading the frame it mounts, exactly like the proposal review card above.
+  // heading when a new review mounts, exactly like the proposal review card
+  // above. The resolver is the stable review identity: changing card-local
+  // standing-preview consent must not steal focus back from its checkbox.
+  const pendingPlanReviewResolver = pendingPlanReview?.resolve ?? null;
   useEffect(() => {
-    if (pendingPlanReview)
-      focus.now({ preventScroll: true, target: "planReviewHeading" });
-  }, [focus, pendingPlanReview]);
+    if (pendingPlanReviewResolver)
+      focus.now({
+        preventScroll: true,
+        scrollIntoView: { block: "start" },
+        target: "planReviewHeading",
+      });
+  }, [focus, pendingPlanReviewResolver]);
 
   const acquireProcedureExecutionLease =
     useCallback((): ReviewedProcedureExecutionLease | null => {
@@ -3339,6 +3347,13 @@ export function AgentRunWorkspace({
         }
         runPhase = "provider-turn";
         let response: AgentTurnResponseV1;
+        // Bound to this one parsed local turn and discarded immediately after
+        // its plan card is built. Unlike preset resolutions, storyboard copy
+        // has no act-time pinning role and must never survive into a later
+        // response where index alignment could be stale.
+        let localPlanPredictionRows: readonly (
+          readonly AgentRunPlanPredictionTemplateV1[]
+        )[] = [];
         // IMP15 lane E — turn-source dispatch. The deterministic local
         // planner plays the provider's role from the same local facts; every
         // downstream step (validation, review, preview, execution,
@@ -3397,6 +3412,11 @@ export function AgentRunWorkspace({
             planned.unservedClauses !== undefined && planned.unservedClauses.length > 0
               ? planned.unservedClauses
               : null;
+          localPlanPredictionRows =
+            planned.envelope.proposal.kind === "plan-proposal" &&
+            planned.planPredictions !== undefined
+              ? planned.planPredictions
+              : [];
           // ADR 0024 amendment follow-up: the remainder rides the plan turn
           // only, but it describes the RUN — keep the sticky copy the receipt
           // carries so the durable record still states it at terminal time.
@@ -3634,6 +3654,16 @@ export function AgentRunWorkspace({
               admission.fit,
               presetAdmission.resolutions.map(
                 (resolution) => resolution?.display ?? null,
+              ),
+              // IMP52: only the provider-free planner may contribute outcome
+              // directions. A local shipped preset takes precedence over its
+              // local side-channel row; provider plans receive empty rows so
+              // the card never attributes harness-authored copy to Gemini.
+              response.proposal.steps.map((_, index) =>
+                runSourceRef.current === "local-planner"
+                  ? presetAdmission.resolutions[index]?.expectationTemplate ??
+                    localPlanPredictionRows[index] ?? []
+                  : [],
               ),
             ),
             controller.signal,
@@ -5498,12 +5528,13 @@ export function AgentRunWorkspace({
     spatialGoal || statusCode === "local-region-review-required";
   const pausePending =
     Boolean(controllerRef.current) && pauseRequestedRef.current;
-  // IMP30 regionization put the proposal card BELOW this button, in the
-  // Decision region — so while a review is pending the primary button is a
-  // wayfinder to the decision, never a second Approve (approval stays with
-  // the details it approves).
-  const primaryActionLabel = pendingProposalReview
-    ? "Go to Proposal Review ↓"
+  // IMP30 regionization puts plan and proposal cards BELOW this button, in
+  // the Decision region — so while either review is pending the primary
+  // button is a wayfinder, never a second approval gesture.
+  const primaryActionLabel = pendingPlanReview
+    ? "Go to Plan Review ↓"
+    : pendingProposalReview
+      ? "Go to Proposal Review ↓"
     : rendererRecoveryRequired && !renderedPreview
       ? "Prepare Recovery Preview"
       : rendererRecoveryRequired
@@ -7409,7 +7440,7 @@ export function AgentRunWorkspace({
               canSubmit={
                 rendererRecoveryRequired
                   ? canPrepare
-                  : pendingProposalReview
+                  : pendingPlanReview || pendingProposalReview
                     ? true
                     : canRun || (!renderedPreview && canPrepare)
               }
@@ -7431,13 +7462,16 @@ export function AgentRunWorkspace({
                   prepareFromButton();
                   return;
                 }
-                if (pendingProposalReview) {
+                if (pendingPlanReview || pendingProposalReview) {
                   // Wayfinding, not approval — the same handoff the Watch
                   // primary button makes. "steal" is safe: the chord is the
                   // operator's own gesture from inside the goal field.
                   focus.now({
                     preventScroll: true,
-                    target: ["proposalDetailsHeading", "decisionHeading"],
+                    scrollIntoView: { block: "start" },
+                    target: pendingPlanReview
+                      ? "planReviewHeading"
+                      : ["proposalDetailsHeading", "decisionHeading"],
                     whileTyping: "steal",
                   });
                   return;
@@ -7452,23 +7486,6 @@ export function AgentRunWorkspace({
               textareaRef={focus.bind<HTMLTextAreaElement>("goalInput")}
               value={goal}
             />
-            {pendingPlanReview ? (
-              <PlanReviewCard
-                headingRef={focus.bind("planReviewHeading")}
-                onApprove={() => resolvePendingPlanReview("approve")}
-                onDecline={() => resolvePendingPlanReview("decline")}
-                onSharePreviewsChange={(checked) => {
-                  pendingPlanSharePreviewsRef.current = checked;
-                  setPendingPlanReview((pending) =>
-                    pending ? Object.freeze({ ...pending, sharePreviews: checked }) : null,
-                  );
-                }}
-                runSource={activeRunSource}
-                sharePreviews={pendingPlanReview.sharePreviews}
-                unservedClauses={pendingPlanReview.unservedClauses ?? undefined}
-                view={pendingPlanReview.view}
-              />
-            ) : null}
             {planPreviewConsentLive ? (
               <div
                 aria-label={
@@ -7944,13 +7961,13 @@ export function AgentRunWorkspace({
                       disabled={
                         rendererRecoveryRequired
                           ? !canPrepare
-                          : pendingProposalReview
+                          : pendingPlanReview || pendingProposalReview
                             ? false
                             : !canRun
                       }
                       onClick={() => {
                         if (rendererRecoveryRequired) prepareFromButton();
-                        else if (pendingProposalReview)
+                        else if (pendingPlanReview || pendingProposalReview)
                           // Wayfinding, not approval: hand focus to the
                           // proposal card in the Decision region below, the
                           // same registered handoff its mount effect uses.
@@ -7961,10 +7978,13 @@ export function AgentRunWorkspace({
                           // there is no composition to protect.
                           focus.now({
                             preventScroll: true,
-                            target: [
-                              "proposalDetailsHeading",
-                              "decisionHeading",
-                            ],
+                            scrollIntoView: { block: "start" },
+                            target: pendingPlanReview
+                              ? "planReviewHeading"
+                              : [
+                                  "proposalDetailsHeading",
+                                  "decisionHeading",
+                                ],
                             whileTyping: "steal",
                           });
                         else void run();
@@ -7981,7 +8001,11 @@ export function AgentRunWorkspace({
                         className="mt-1 text-[10px] leading-4 text-muted"
                         id="agent-run-run-detail"
                       >
-                        {pendingProposalReview
+                        {pendingPlanReview
+                          ? activeRunSource === "local-planner"
+                            ? "The reviewed plan is waiting in the Decision region below. Approve or decline it there before this local planner turn can continue."
+                            : "The reviewed plan is waiting in the Decision region below. Approve or decline it there before this Gemini turn can continue."
+                          : pendingProposalReview
                           ? activeRunSource === "local-planner"
                             ? "The exact proposal is waiting in the Decision region below. Approve or revise it there before this local planner turn can continue."
                             : "The exact proposal is waiting in the Decision region below. Approve or revise it there before this Gemini turn can continue."
@@ -8064,6 +8088,25 @@ export function AgentRunWorkspace({
             headingRef={focus.bind("decisionHeading")}
             summary="Every edit is reviewable and reversible from here."
           >
+            {pendingPlanReview ? (
+              <PlanReviewCard
+                headingRef={focus.bind("planReviewHeading")}
+                onApprove={() => resolvePendingPlanReview("approve")}
+                onDecline={() => resolvePendingPlanReview("decline")}
+                onSharePreviewsChange={(checked) => {
+                  pendingPlanSharePreviewsRef.current = checked;
+                  setPendingPlanReview((pending) =>
+                    pending
+                      ? Object.freeze({ ...pending, sharePreviews: checked })
+                      : null,
+                  );
+                }}
+                runSource={activeRunSource}
+                sharePreviews={pendingPlanReview.sharePreviews}
+                unservedClauses={pendingPlanReview.unservedClauses ?? undefined}
+                view={pendingPlanReview.view}
+              />
+            ) : null}
             {pendingProposalReview ? (
               <>
                 {pendingProposalReview.details ? (

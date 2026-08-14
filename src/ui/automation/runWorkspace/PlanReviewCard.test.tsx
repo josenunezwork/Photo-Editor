@@ -37,7 +37,9 @@ const readyPolicy: AgentOperationPolicyResolutionV1 = Object.freeze({
   policy: createDefaultAgentOperationPolicyV1(),
 });
 
-function planView(): AgentRunPlanViewV1 {
+function planView(
+  predictions: Parameters<typeof agentRunPlanViewModelV1>[3] = null,
+): AgentRunPlanViewV1 {
   const admission = admitAgentRunPlanV1({
     steps: [
       { targetKind: "none", tool: "gimpshop.inspect_image" },
@@ -62,6 +64,8 @@ function planView(): AgentRunPlanViewV1 {
   return agentRunPlanViewModelV1(
     approveAgentRunPlanV1(admission.state, () => 1_000),
     admission.fit,
+    null,
+    predictions,
   );
 }
 
@@ -79,6 +83,91 @@ describe("PlanReviewCard", () => {
     expect(rows[1]?.getAttribute("data-agent-plan-step-class")).toBe("non-destructive-effects");
     expect(rows[1]?.getAttribute("data-agent-plan-step-mutates")).toBe("true");
     expect(rows[1]?.textContent).toContain("Gaussian Blur");
+  });
+
+  it("shows an honest per-step outcome storyboard before approval", () => {
+    render(
+      <PlanReviewCard
+        onApprove={() => undefined}
+        onDecline={() => undefined}
+        runSource="local-planner"
+        view={planView([
+          [],
+          [
+            { metric: "channel-mean-red", sign: 1 },
+            { metric: "channel-mean-blue", sign: -1 },
+          ],
+        ])}
+      />,
+    );
+    const card = screen.getByTestId("agent-run-plan-review");
+    expect(card.textContent).toContain("What will change");
+    const rows = card.querySelectorAll("li[data-agent-plan-step-tool]");
+    expect(rows[0]?.getAttribute("data-agent-plan-step-prediction")).toBe(
+      "read-only",
+    );
+    expect(rows[0]?.textContent).toContain("read only · no document change");
+    expect(rows[0]?.querySelector("[data-testid='agent-run-plan-step-prediction']")).toBeNull();
+    const editPrediction = rows[1]?.querySelector(
+      "[data-testid='agent-run-plan-step-prediction']",
+    );
+    expect(rows[1]?.getAttribute("data-agent-plan-step-prediction")).toBe(
+      "directional",
+    );
+    expect(editPrediction?.textContent).toBe(
+      "Agent predicts: average red level increases · average blue level decreases",
+    );
+    expect(card.textContent).not.toContain("channel-mean-red");
+    expect(screen.getByTestId("agent-run-plan-prediction-note").textContent).toBe(
+      "Predictions guide review; they do not guarantee the result or approve an edit.",
+    );
+  });
+
+  it("promises a later check instead of guessing when a mutation has no template", () => {
+    render(
+      <PlanReviewCard
+        onApprove={() => undefined}
+        onDecline={() => undefined}
+        view={planView()}
+      />,
+    );
+    const rows = screen
+      .getByTestId("agent-run-plan-review")
+      .querySelectorAll("li[data-agent-plan-step-tool]");
+    const editPrediction = rows[1]?.querySelector(
+      "[data-testid='agent-run-plan-step-prediction']",
+    );
+    expect(rows[1]?.getAttribute("data-agent-plan-step-prediction")).toBe(
+      "checked-later",
+    );
+    expect(editPrediction?.textContent).toBe(
+      "No reliable direction predicted; review the result after this edit.",
+    );
+    expect(editPrediction?.textContent).not.toContain("Agent predicts");
+  });
+
+  it("does not attribute local shipped predictions to a Gemini plan", () => {
+    render(
+      <PlanReviewCard
+        onApprove={() => undefined}
+        onDecline={() => undefined}
+        runSource="gemini"
+        view={planView([
+          [],
+          [{ metric: "channel-mean-red", sign: 1 }],
+        ])}
+      />,
+    );
+    const editRow = screen
+      .getByTestId("agent-run-plan-review")
+      .querySelectorAll("li[data-agent-plan-step-tool]")[1];
+    expect(editRow?.getAttribute("data-agent-plan-step-prediction")).toBe(
+      "checked-later",
+    );
+    expect(editRow?.textContent).toContain(
+      "No reliable direction predicted; review the result after this edit.",
+    );
+    expect(editRow?.textContent).not.toContain("Agent predicts");
   });
 
   it("offers exactly two gestures, and each fires once", () => {
@@ -141,12 +230,12 @@ describe("PlanReviewCard", () => {
     // operator approving the plan needs the same information on screen. The
     // convention on this surface is state in words, never colour alone.
     expect(rows[0]?.getAttribute("data-agent-plan-step-mutates")).toBe("false");
-    expect(rows[0]?.textContent).not.toContain("edits the image");
+    expect(rows[0]?.textContent).not.toContain("changes the document");
     expect(rows[1]?.getAttribute("data-agent-plan-step-mutates")).toBe("true");
-    expect(rows[1]?.textContent).toContain("· edits the image");
+    expect(rows[1]?.textContent).toContain("· changes the document");
     // The marker is emphasised text, one step up from the muted metadata line.
     const marker = Array.from(rows[1]?.querySelectorAll("span") ?? []).find(
-      (span) => (span.textContent ?? "").trim() === "· edits the image",
+      (span) => (span.textContent ?? "").trim() === "· changes the document",
     );
     expect(marker).toBeTruthy();
     const classes = (marker as HTMLSpanElement).className.split(" ");
@@ -208,8 +297,9 @@ describe("PlanReviewCard", () => {
     const view = planView();
     render(<PlanReviewCard onApprove={() => undefined} onDecline={() => undefined} view={view} />);
     const text = screen.getByTestId("agent-run-plan-review").textContent ?? "";
-    // Everything rendered is either local enum copy or a catalog label; there
-    // is no `intent`, `expectation`, goal text, handle, or parameter anywhere.
+    // Everything rendered is either local enum copy, a catalog label, or a
+    // closed local directional metric. There is no provider `intent`, measured
+    // `expectation`, goal text, handle, or executable parameter anywhere.
     expect(JSON.stringify(view)).not.toContain("intent");
     expect(JSON.stringify(view)).not.toContain("expectation");
     expect(text).not.toContain("Agent says");
@@ -297,6 +387,11 @@ describe("PlanReviewCard", () => {
     expect(region).toBeTruthy();
     const heading = screen.getByRole("heading", { name: "Review This Plan" });
     expect(heading.getAttribute("tabindex")).toBe("-1");
+    expect(heading.className.split(" ")).toContain("focus-ring");
+    expect(heading.className.split(" ")).toContain("scroll-mt-2");
+    expect(
+      screen.getByRole("list", { name: "What will change" }),
+    ).toBeTruthy();
   });
 });
 
