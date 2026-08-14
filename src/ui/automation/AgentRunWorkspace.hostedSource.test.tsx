@@ -7,7 +7,7 @@
  * downstream pipeline, and an absent or failed transport degrades to the
  * keyless local planner under the existing status codes.
  */
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useEffect, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -244,6 +244,22 @@ describe("Agent Run hosted provider transport wiring (ADR 0029)", () => {
       ),
     ).toBeTruthy();
     expect(screen.getByText("Hosted Gemini Ready")).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: /Explore \d+ Capabilities/u }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: /Explore Local Planner/u }),
+    ).toBeNull();
+
+    const settings = screen.getByTestId("agent-run-settings");
+    await user.click(within(settings).getByText("Run Settings & Privacy"));
+    expect(within(settings).getByText("Connected · Hosted Gemini")).toBeTruthy();
+    expect(within(settings).getByText("Google Gemini Transfer Details")).toBeTruthy();
+    expect(settings.textContent).toContain(
+      "through the GIMPshop hosted service. The service holds the provider key; this browser never does.",
+    );
+    expect(settings.textContent).not.toContain("no network request");
+    expect(settings.textContent).not.toContain("through your local Gemini API key");
 
     // Segment consent is the VERBOSE provider-grade copy naming the hosted
     // service — never the shortened keyless copy.
@@ -252,8 +268,10 @@ describe("Agent Run hosted provider transport wiring (ADR 0029)", () => {
       screen.getByText(/through the GIMPshop hosted service for this\s+reviewed segment/),
     ).toBeTruthy();
     expect(
-      screen.getByText(/The service holds the provider\s+key; this browser never does/),
-    ).toBeTruthy();
+      screen.getAllByText(
+        /The service holds the provider\s+key; this browser never does/,
+      ).length,
+    ).toBeGreaterThanOrEqual(2);
     expect(
       screen.queryByText(/No network request is made and nothing is sent/),
     ).toBeNull();

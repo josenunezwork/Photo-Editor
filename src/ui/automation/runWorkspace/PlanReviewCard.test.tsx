@@ -59,7 +59,10 @@ function planView(): AgentRunPlanViewV1 {
     now: () => 1_000,
   });
   if (!admission.ok) throw new Error("fixture plan refused: " + admission.code);
-  return agentRunPlanViewModelV1(approveAgentRunPlanV1(admission.state, () => 1_000));
+  return agentRunPlanViewModelV1(
+    approveAgentRunPlanV1(admission.state, () => 1_000),
+    admission.fit,
+  );
 }
 
 describe("PlanReviewCard", () => {
@@ -133,14 +136,54 @@ describe("PlanReviewCard", () => {
     expect(classes).toContain("text-secondary");
   });
 
-  it("states that approval grants nothing and that drift restores per-change review", () => {
+  it("states the scoped allowance truth and that drift restores per-change review", () => {
     render(
       <PlanReviewCard onApprove={() => undefined} onDecline={() => undefined} view={planView()} />,
     );
     const text = screen.getByTestId("agent-run-plan-review").textContent ?? "";
-    expect(text).toContain("grants no new authority");
+    expect(text).toContain("authorizes 1 listed edit");
+    expect(text).toContain("grants no new tools or targets");
     expect(text).toContain("reviewed one at a time");
     expect(text).toContain("One of these steps changes the document");
+  });
+
+  it("names an eight-edit plan allowance before approval", () => {
+    const steps = Array.from({ length: 8 }, () => ({
+      operation: "gaussian-blur" as const,
+      targetKind: "active-layer" as const,
+      tool: "gimpshop.manage_effect" as const,
+    }));
+    const admission = admitAgentRunPlanV1({
+      steps,
+      armed: true,
+      alreadyProposed: false,
+      policy: readyPolicy,
+      budget: {
+        maxTurns: MAX_AGENT_TURNS,
+        maxMutations: MAX_AGENT_MUTATIONS,
+        maxVisualObservations: MAX_AGENT_VISUAL_OBSERVATIONS,
+        planTurn: 1,
+        mutationsConsumed: 0,
+        visualsConsumed: 0,
+      },
+      documentId: "doc-1",
+      runId: "run-1",
+      now: () => 1_000,
+    });
+    if (!admission.ok) throw new Error("fixture plan refused: " + admission.code);
+    render(
+      <PlanReviewCard
+        onApprove={() => undefined}
+        onDecline={() => undefined}
+        view={agentRunPlanViewModelV1(admission.state, admission.fit)}
+      />,
+    );
+    const allowance = screen.getByTestId("agent-run-plan-allowance");
+    expect(allowance.getAttribute("data-agent-plan-authorized-edits")).toBe("8");
+    expect(allowance.textContent).toContain("authorizes 8 listed edits");
+    expect(allowance.textContent).toContain(
+      "up to 16 turns and 9 visual checks remaining",
+    );
   });
 
   it("renders no provider narration: a plan carries no free text at all", () => {
@@ -191,7 +234,7 @@ describe("PlanReviewCard", () => {
       now: () => 1_000,
     });
     if (!planAdmission.ok) throw new Error("fixture plan refused: " + planAdmission.code);
-    const view = agentRunPlanViewModelV1(planAdmission.state, null, [
+    const view = agentRunPlanViewModelV1(planAdmission.state, planAdmission.fit, [
       null,
       resolution.display,
     ]);

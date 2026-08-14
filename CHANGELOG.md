@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+- **Agent Run now states the authority and privacy it actually uses** — plan approval shows the
+  exact plan-scoped edit, turn, and visual-check allowance before the gesture, and live meters plus
+  consent follow that allowance afterward. Hosted Gemini now identifies the hosted route, server-held
+  key, and provider transfer details everywhere instead of presenting network-free local-planner copy.
 - **Perspective transforms are fully reversible again** — corner, edge, rotation, and move drags now
   commit as ordinary History steps with exact Undo. Live perspective previews no longer freeze on
   their first frame, and linked masks, group effects, Reset, and Undo keep the correct pixels instead

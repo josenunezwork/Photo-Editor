@@ -3523,7 +3523,7 @@ export function AgentRunWorkspace({
             // the card shows the concrete values the operator is approving.
             agentRunPlanViewModelV1(
               admission.state,
-              null,
+              admission.fit,
               presetAdmission.resolutions.map(
                 (resolution) => resolution?.display ?? null,
               ),
@@ -6417,6 +6417,7 @@ export function AgentRunWorkspace({
       authorityProfile={authorityProfile}
       authorityProfileLabel={authorityProfileLabel}
       bindProjectLProfile={focus.bind("projectLProfile")}
+      budget={activeRunBudget}
       checkpointDisabled={
         !renderedPreview ||
         Boolean(controllerRef.current) ||
@@ -6438,7 +6439,10 @@ export function AgentRunWorkspace({
       operationPolicySummary={operationPolicySummary}
       recheckDisabled={Boolean(controllerRef.current)}
       runId={runIdRef.current ?? undefined}
-      showCompanion={localAiCompanionEnabled}
+      providerVariant={
+        providerTransportKind ??
+        (localAiCompanionEnabled ? "companion" : null)
+      }
       spatialGoal={spatialGoal}
       turns={turns}
       visuals={visuals}
@@ -6890,18 +6894,18 @@ export function AgentRunWorkspace({
           }
         >
           <AgentRunHeaderDisclosure
-            ariaLabel={localAiCompanionEnabled
+            ariaLabel={providerSourceOffered
               ? `Explore ${AGENT_CAPABILITY_CATALOG_SUMMARY_V1.total} Capabilities: ${AGENT_CAPABILITY_CATALOG_SUMMARY_V1.agentRun} ready in Agent Run and ${AGENT_CAPABILITY_STARTERS_V1.length} guided starters`
               : `Explore Local Planner: ${KEYLESS_LOCAL_PLANNER_INTENTS_SOURCE_V1.length} supported bounded edits and ${KEYLESS_LOCAL_PLANNER_STARTERS_V1.length} starters`}
             buttonRef={focus.bind("capabilityBrowserButton")}
             detail={
-              localAiCompanionEnabled
+              providerSourceOffered
                 ? `${AGENT_CAPABILITY_CATALOG_SUMMARY_V1.agentRun} ready · ${AGENT_CAPABILITY_STARTERS_V1.length} guided starters`
                 : `${KEYLESS_LOCAL_PLANNER_STARTERS_V1.length} bounded edits · on-device`
             }
             expanded={capabilityBrowserOpen}
             label={
-              localAiCompanionEnabled
+              providerSourceOffered
                 ? `Explore ${AGENT_CAPABILITY_CATALOG_SUMMARY_V1.total} Capabilities`
                 : "Explore Local Planner"
             }
@@ -7389,7 +7393,7 @@ export function AgentRunWorkspace({
                   onOpenChange={setStartersOpen}
                   open={startersOpen}
                   readOnly={goalLocked}
-                  showKeylessStarters={!localAiCompanionEnabled}
+                  showKeylessStarters={activeRunSource === "local-planner"}
                   summaryRef={focus.bind<HTMLElement>("startersSummary")}
                 />
               </>
@@ -7576,8 +7580,8 @@ export function AgentRunWorkspace({
                             <>
                               I approve running the deterministic local planner
                               against this reviewed exact preview for a segment
-                              of up to {AGENT_RUN_OPERATIONAL_BUDGET.maxTurns}{" "}
-                              turns and {AGENT_RUN_OPERATIONAL_BUDGET.maxMutations}{" "}
+                              of up to {activeRunBudget.maxTurns}{" "}
+                              turns and {activeRunBudget.maxMutations}{" "}
                               edits. Nothing leaves the browser, and review is
                               required after every edit.
                             </>
@@ -7587,8 +7591,8 @@ export function AgentRunWorkspace({
                               the displayed goal text, provider-safe
                               observations, and bounded run progress to Google
                               Gemini through the hosted service for this segment
-                              of up to {AGENT_RUN_OPERATIONAL_BUDGET.maxTurns}{" "}
-                              turns and {AGENT_RUN_OPERATIONAL_BUDGET.maxMutations}{" "}
+                              of up to {activeRunBudget.maxTurns}{" "}
+                              turns and {activeRunBudget.maxMutations}{" "}
                               edits. Review is required after every edit.
                             </>
                           ) : (
@@ -7597,8 +7601,8 @@ export function AgentRunWorkspace({
                               the displayed goal, provider-safe observations, and
                               bounded run progress to Google Gemini for this
                               segment of up to{" "}
-                              {AGENT_RUN_OPERATIONAL_BUDGET.maxTurns} turns and{" "}
-                              {AGENT_RUN_OPERATIONAL_BUDGET.maxMutations} edits.
+                              {activeRunBudget.maxTurns} turns and{" "}
+                              {activeRunBudget.maxMutations} edits.
                               Review is required after every edit.
                             </>
                           )}

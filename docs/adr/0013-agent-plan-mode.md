@@ -62,16 +62,20 @@ A **plan proposal** is a sixth closed proposal kind:
 { kind: 'plan-proposal'; steps: readonly { tool, targetKind }[] }
 ```
 
-with between `AGENT_PLAN_MIN_STEPS_V1 = 2` and `AGENT_PLAN_MAX_STEPS_V1 = 4`
+with between `AGENT_PLAN_MIN_STEPS_V1 = 2` and `AGENT_PLAN_MAX_STEPS_V1 = 8`
 steps. Both step fields are closed enums. There is **no free text, no handle,
 no coordinate, no parameter value, and no identifier** anywhere in a plan, so a
 plan is structurally incapable of carrying a target, a treatment, or a secret.
 
-Approving a plan grants **nothing**:
+Approving a plan grants **no new tool, target, bypass, or persisted
+authority**. ADR 0022 amends the original budget sentence: approval does
+install the exact capped plan allowance shown on the card, which can authorize
+up to eight listed edits. The plan state itself remains non-executable
+(`authorityGranted: false`), and:
 
-- It mints no turns, no mutations, and no visual observations. A plan proposal
-  is not in `proposalSideEffectV1`'s mutation list, so it falls through to
-  `'none'` and consumes no budget by construction rather than by a new branch.
+- The inert plan proposal consumes no turn, mutation, or visual observation.
+  Only the later human approval installs ADR 0022's fixed allowance for the
+  listed steps.
 - It does not satisfy the ADR 0004 segment consent. Consent still governs every
   outbound preview exactly as before.
 - It does not skip a checkpoint (`agentMutationCheckpoint`), a witness
