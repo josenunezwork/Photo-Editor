@@ -3,7 +3,9 @@ import {
   type AgentLocalPlannerRefusalCodeV1,
 } from "@/lib/automation/agent/agentLocalPlanner";
 import {
+  AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1,
   AGENT_LOCAL_PLANNER_INTENTS_V1,
+  type AgentLocalPlannerCompositeRecipeV1,
   type AgentLocalPlannerIntentIdV1,
 } from "@/lib/automation/agent/agentLocalPlannerLexicon";
 
@@ -60,19 +62,52 @@ const TITLE_BY_INTENT: Readonly<Record<AgentLocalPlannerIntentIdV1, string>> =
     "layer-blend-mode": "Blend Mode",
   });
 
-export const KEYLESS_LOCAL_PLANNER_STARTERS_V1 = Object.freeze(
-  AGENT_LOCAL_PLANNER_INTENTS_V1.map((intent) =>
+type AgentLocalPlannerCompositeRecipeIdV1 =
+  AgentLocalPlannerCompositeRecipeV1["id"];
+
+/** Human labels for the planner's five fixed, already-admitted plans. */
+const TITLE_BY_COMPOSITE: Readonly<
+  Record<AgentLocalPlannerCompositeRecipeIdV1, string>
+> = Object.freeze({
+  "warm-vintage": "Warm Vintage Look",
+  "isolate-and-adjust-background": "Mask and Vignette the Background",
+  "punchy-contrast": "Punchy Contrast Look",
+  "black-white-toned": "Black-and-White Tone",
+  "portrait-warm-soft": "Warm, Soft Portrait",
+});
+
+const SINGLE_EDIT_STARTERS_V1 = AGENT_LOCAL_PLANNER_INTENTS_V1.map((intent) =>
+  Object.freeze({
+    goal: GOAL_BY_INTENT[intent.id],
+    id: intent.id,
+    intent,
+    kind: "single-edit" as const,
+    stepCount: 1,
+    title: TITLE_BY_INTENT[intent.id],
+  }),
+);
+
+const REVIEWED_PLAN_STARTERS_V1 =
+  AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1.map((recipe) =>
     Object.freeze({
-      goal: GOAL_BY_INTENT[intent.id],
-      id: intent.id,
-      intent,
-      title: TITLE_BY_INTENT[intent.id],
+      goal: recipe.exampleGoal,
+      id: `plan-${recipe.id}`,
+      kind: "reviewed-plan" as const,
+      recipe,
+      stepCount: recipe.steps.length,
+      title: TITLE_BY_COMPOSITE[recipe.id],
     }),
-  ),
+  );
+
+export const KEYLESS_LOCAL_PLANNER_STARTERS_V1 = Object.freeze(
+  [...SINGLE_EDIT_STARTERS_V1, ...REVIEWED_PLAN_STARTERS_V1],
 );
 
 /** Identity, not a duplicated capability count or catalog subset. */
 export const KEYLESS_LOCAL_PLANNER_INTENTS_SOURCE_V1 = AGENT_LOCAL_PLANNER_INTENTS_V1;
+/** Identity for fixed plan discovery; these are runtime recipes, not copy. */
+export const KEYLESS_LOCAL_PLANNER_PLANS_SOURCE_V1 =
+  AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1;
 
 /**
  * The one refusal whose remedy depends on what this build actually has. A

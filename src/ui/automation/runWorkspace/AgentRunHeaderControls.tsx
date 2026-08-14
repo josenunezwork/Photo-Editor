@@ -112,28 +112,36 @@ export function AgentRunHeaderStatus({
 }
 
 /**
- * One reference control: a framed opener for a dialog, carrying a title and a
- * one-line summary of what is behind it.
+ * One reference control: a framed opener carrying a title and a one-line
+ * summary of what is behind it. Most instances open a dialog; the keyless
+ * planner instance reveals its exact inline starter disclosure instead.
  */
 export function AgentRunHeaderDisclosure({
   ariaLabel,
   buttonRef,
+  controls,
   detail,
   expanded,
   label,
   onClick,
+  popup = "dialog",
 }: {
   readonly ariaLabel: string;
   readonly buttonRef?: Ref<HTMLButtonElement>;
+  /** Inline disclosure id when this is not a popup opener. */
+  readonly controls?: string;
   readonly detail: ReactNode;
   readonly expanded: boolean;
   readonly label: ReactNode;
   readonly onClick: () => void;
+  /** False removes popup semantics for an inline disclosure relationship. */
+  readonly popup?: "dialog" | false;
 }) {
   return (
     <button
+      aria-controls={controls}
       aria-expanded={expanded}
-      aria-haspopup="dialog"
+      aria-haspopup={popup === false ? undefined : popup}
       aria-label={ariaLabel}
       className="focus-ring flex min-h-11 min-w-0 max-w-full items-center gap-2 rounded border border-border bg-panel px-3 py-2 text-left hover:bg-hover"
       onClick={onClick}

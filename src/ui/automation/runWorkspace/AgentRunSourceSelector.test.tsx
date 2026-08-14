@@ -72,10 +72,13 @@ describe("Agent Run source selector presentations", () => {
   });
 
   it("projects starters from the planner intent identities rather than a copied list", () => {
-    expect(KEYLESS_LOCAL_PLANNER_STARTERS_V1).toHaveLength(
+    const singleEditStarters = KEYLESS_LOCAL_PLANNER_STARTERS_V1.filter(
+      (starter) => starter.kind === "single-edit",
+    );
+    expect(singleEditStarters).toHaveLength(
       KEYLESS_LOCAL_PLANNER_INTENTS_SOURCE_V1.length,
     );
-    for (const starter of KEYLESS_LOCAL_PLANNER_STARTERS_V1) {
+    for (const starter of singleEditStarters) {
       expect(KEYLESS_LOCAL_PLANNER_INTENTS_SOURCE_V1).toContain(starter.intent);
       expect(starter.goal).toEqual(expect.any(String));
     }

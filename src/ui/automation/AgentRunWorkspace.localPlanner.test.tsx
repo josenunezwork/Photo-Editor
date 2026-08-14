@@ -254,6 +254,135 @@ describe("Agent Run local planner wiring", () => {
     expect(planMode.disabled).toBe(false);
   });
 
+  it("selects a reviewed-plan starter as a focused draft without preparing or granting authority", async () => {
+    installDocument();
+    renderWorkspace();
+    const user = userEvent.setup();
+    const local = (await screen.findByTestId(
+      "agent-run-source-local-planner",
+    )) as HTMLInputElement;
+    await waitFor(() => expect(local.checked).toBe(true));
+
+    const helpers = screen.getByTestId("agent-run-goal-help");
+    if (!helpers.hasAttribute("open")) {
+      await user.click(
+        screen.getByLabelText("Goal starters and recent goals"),
+      );
+    }
+    const planMode = screen.getByTestId(
+      "agent-run-plan-mode-toggle",
+    ) as HTMLInputElement;
+    expect(planMode.checked).toBe(false);
+
+    await user.click(
+      await screen.findByRole("button", { name: /Warm Vintage Look/ }),
+    );
+
+    const goal = screen.getByRole("textbox", {
+      name: "Agent Run goal",
+    }) as HTMLTextAreaElement;
+    expect(goal.value).toBe("Give this a warm vintage look.");
+    await waitFor(() => expect(document.activeElement).toBe(goal));
+    expect(helpers.hasAttribute("open")).toBe(false);
+    expect(planMode.checked).toBe(false);
+    expect(
+      await screen.findByText(/fixed reviewed multi-step plan on this device/i),
+    ).toBeTruthy();
+
+    // Selection is presentation-only: it neither captures a preview nor
+    // spends provider, local-execution, consent, or plan-approval authority.
+    expect(screen.queryByTestId("agent-run-interactive-s-consent")).toBeNull();
+    expect(screen.queryByTestId("agent-run-plan-review")).toBeNull();
+    expect(previewCoordinator.create).not.toHaveBeenCalled();
+    expect(localExecution.execute).not.toHaveBeenCalled();
+    expect(companion.requestTurn).not.toHaveBeenCalled();
+  });
+
+  it("keeps the local starter target mounted through a spatial handoff", async () => {
+    installDocument();
+    renderWorkspace();
+    const user = userEvent.setup();
+    const local = (await screen.findByTestId(
+      "agent-run-source-local-planner",
+    )) as HTMLInputElement;
+    await waitFor(() => expect(local.checked).toBe(true));
+
+    const goal = screen.getByRole("textbox", {
+      name: "Agent Run goal",
+    }) as HTMLTextAreaElement;
+    await user.type(
+      goal,
+      "Remove every red logo from the background and preserve the subject.",
+    );
+    expect(
+      await screen.findByRole("heading", {
+        name: "Continue in Local Region Review",
+      }),
+    ).toBeTruthy();
+
+    const helpers = screen.getByTestId("agent-run-goal-help");
+    expect(helpers.id).toBe("agent-run-goal-help-disclosure");
+    if (!helpers.hasAttribute("open")) {
+      await user.click(
+        screen.getByLabelText("Goal starters and recent goals"),
+      );
+    }
+    await user.click(
+      within(helpers).getByRole("button", { name: /Warm Vintage Look/u }),
+    );
+    expect(goal.value).toBe("Give this a warm vintage look.");
+    await waitFor(() => expect(document.activeElement).toBe(goal));
+    expect(
+      screen.queryByRole("heading", {
+        name: "Continue in Local Region Review",
+      }),
+    ).toBeNull();
+    expect(previewCoordinator.create).not.toHaveBeenCalled();
+    expect(localExecution.execute).not.toHaveBeenCalled();
+    expect(companion.requestTurn).not.toHaveBeenCalled();
+  });
+
+  it("keeps the local starter target mounted after profile recapture invalidates a preview", async () => {
+    installDocument();
+    renderWorkspace();
+    const user = userEvent.setup();
+    const local = (await screen.findByTestId(
+      "agent-run-source-local-planner",
+    )) as HTMLInputElement;
+    await waitFor(() => expect(local.checked).toBe(true));
+
+    await user.type(
+      screen.getByRole("textbox", { name: "Agent Run goal" }),
+      "Set the active layer opacity to 50%.",
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Prepare Exact Preview" }),
+    );
+    await screen.findByTestId("agent-run-interactive-s-consent");
+    await user.click(screen.getByRole("tab", { name: "Reviewed Procedure" }));
+    await user.click(screen.getByRole("tab", { name: "Interactive Run" }));
+    await waitFor(() =>
+      expect(
+        screen.getAllByText(
+          /earlier preview and consent no longer apply/u,
+        ).length,
+      ).toBeGreaterThan(0),
+    );
+
+    const helpers = screen.getByTestId("agent-run-goal-help");
+    expect(helpers.id).toBe("agent-run-goal-help-disclosure");
+    if (!helpers.hasAttribute("open")) {
+      await user.click(
+        screen.getByLabelText("Goal starters and recent goals"),
+      );
+    }
+    expect(
+      within(helpers).getByRole("button", { name: /Warm Vintage Look/u }),
+    ).toBeTruthy();
+    expect(localExecution.execute).not.toHaveBeenCalled();
+    expect(companion.requestTurn).not.toHaveBeenCalled();
+  });
+
   it("runs observe → act → review → complete entirely locally with honest consent, provenance, and receipts", async () => {
     installDocument();
     installLocalToolExecution();

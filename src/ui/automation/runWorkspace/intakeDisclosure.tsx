@@ -26,6 +26,7 @@ export function IntakeDisclosure({
   children,
   className = "",
   defaultOpen = false,
+  id,
   meta,
   onOpenChange,
   open,
@@ -40,6 +41,8 @@ export function IntakeDisclosure({
   readonly className?: string;
   /** Uncontrolled initial state; ignored when `open` is supplied. */
   readonly defaultOpen?: boolean;
+  /** Stable relationship target for controls that reveal this disclosure. */
+  readonly id?: string;
   /** Right-aligned metadata (counts, budgets). Never an interactive control. */
   readonly meta?: ReactNode;
   /** Controlled-mode change handler; required in spirit whenever `open` is. */
@@ -63,6 +66,7 @@ export function IntakeDisclosure({
     <details
       className={`group overflow-hidden rounded border border-border bg-panel ${className}`}
       data-testid={testId}
+      id={id}
       // Controlled mode mirrors `StepExplanationCard`: activation is handled
       // synchronously on the summary, and `onToggle` stays wired as an
       // idempotent catch for any user-agent expansion (find-in-page).

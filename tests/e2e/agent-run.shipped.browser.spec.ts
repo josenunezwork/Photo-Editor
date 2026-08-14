@@ -246,6 +246,59 @@ test("ships Agent Run through the top-bar, Window menu, and keyboard-activated s
   errors.assertClean();
 });
 
+test("keeps the keyless starter disclosure controlled and focusable during a spatial handoff", async ({
+  page,
+}) => {
+  expectMergedArtifact();
+  const errors = collectBrowserErrors(page);
+  const workspace = await openWorkspace(page);
+  const initialUndoCount = (await shippedStatus(page)).history.undoCount;
+  const explorer = workspace.getByRole("button", {
+    name: /Explore Local Planner/u,
+  });
+
+  await expect(explorer).not.toHaveAttribute("aria-haspopup");
+  await expect(explorer).toHaveAttribute(
+    "aria-controls",
+    "agent-run-goal-help-disclosure",
+  );
+  const target = workspace.locator("#agent-run-goal-help-disclosure");
+  await expect(target).toHaveCount(1);
+  const originalTarget = await target.elementHandle();
+  expect(originalTarget).not.toBeNull();
+  const summary = target.locator(
+    "summary[aria-label='Goal starters and recent goals']",
+  );
+  if ((await target.getAttribute("open")) !== null) {
+    await summary.click();
+    await expect(target).not.toHaveAttribute("open");
+  }
+
+  await workspace
+    .getByRole("textbox", { name: "Agent Run goal" })
+    .fill("Remove the background.");
+  await expect(
+    workspace.getByRole("heading", {
+      name: "Continue in Local Region Review",
+    }),
+  ).toBeVisible();
+  expect(
+    await originalTarget!.evaluate(
+      (node, id) => node.isConnected && node === document.getElementById(id),
+      "agent-run-goal-help-disclosure",
+    ),
+  ).toBe(true);
+
+  await explorer.click();
+  await expect(target).toHaveAttribute("open", "");
+  await expect(summary).toBeFocused();
+  await expect(
+    workspace.getByTestId("agent-run-interactive-s-consent"),
+  ).toHaveCount(0);
+  expect((await shippedStatus(page)).history.undoCount).toBe(initialUndoCount);
+  errors.assertClean();
+});
+
 test("runs the composite local plan keylessly in the shipped artifact and native Undo reverses it", async ({ page }) => {
   expectMergedArtifact();
   const errors = collectBrowserErrors(page);
