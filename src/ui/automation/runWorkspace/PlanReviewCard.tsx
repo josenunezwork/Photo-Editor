@@ -4,6 +4,15 @@ import { ListChecks } from "lucide-react";
 
 import type { AgentRunSourceV1 } from "@/lib/automation/agent/agentLocalPlanner";
 import type { AgentRunPlanViewV1 } from "@/lib/automation/agent/agentRunPlan";
+import { humanizeAgentOutcomeMetric } from "../agentProposalHumanization";
+
+function predictionClause(
+  prediction: AgentRunPlanViewV1["steps"][number]["predictions"][number],
+): string {
+  return `${humanizeAgentOutcomeMetric(prediction.metric)} ${
+    prediction.direction === "increase" ? "increases" : "decreases"
+  }`;
+}
 
 /**
  * The ADR 0013 plan review card.
@@ -77,7 +86,7 @@ export function PlanReviewCard({
         />
         <div className="min-w-0 flex-1">
           <h3
-            className="text-[13px] font-medium text-primary"
+            className="focus-ring scroll-mt-2 rounded text-[13px] font-medium text-primary"
             ref={headingRef}
             tabIndex={-1}
           >
@@ -105,14 +114,21 @@ export function PlanReviewCard({
             {view.budget.visualsRemaining} visual checks remaining.
           </p>
           <p className="mt-1 text-[11px] text-secondary">
-            The plan expects {view.budget.requiredTurns} turns for{" "}
+            Plan budget: {view.budget.requiredTurns} turns for{" "}
             {view.budget.mutationSteps}{" "}
             {view.budget.mutationSteps === 1 ? "editing step" : "editing steps"}.
           </p>
         </div>
       ) : null}
+      <h4
+        className="mt-3 text-[12px] font-medium leading-4 text-primary"
+        id="agent-run-plan-storyboard-heading"
+      >
+        What will change
+      </h4>
       <ol
-        className="mt-3 grid gap-1"
+        aria-labelledby="agent-run-plan-storyboard-heading"
+        className="mt-2 grid gap-1"
         data-agent-plan-step-count={String(view.stepCount)}
       >
         {view.steps.map((step) => (
@@ -120,6 +136,13 @@ export function PlanReviewCard({
             className="rounded border border-border bg-panel px-2 py-2 text-[12px] leading-4 text-secondary"
             data-agent-plan-step-class={step.operationClass ?? "none"}
             data-agent-plan-step-mutates={step.mutates ? "true" : "false"}
+            data-agent-plan-step-prediction={
+              step.mutates
+                ? runSource === "local-planner" && step.predictions.length > 0
+                  ? "directional"
+                  : "checked-later"
+                : "read-only"
+            }
             data-agent-plan-step-tool={step.tool}
             key={step.tool + ":" + step.targetKind + ":" + String(step.index)}
           >
@@ -129,14 +152,19 @@ export function PlanReviewCard({
             <span className="mt-1 block text-[11px] leading-4 text-muted">
               {step.targetLabel} · {step.effectLabel}
               {/*
-                The operator approving the plan must see which steps edit the
-                image, not just the tests: `data-agent-plan-step-mutates` is
-                invisible in the rendered card. Words, not colour alone —
-                this surface's convention — so the marker is styled text.
+                The operator approving the plan must see which steps change
+                document state, not just the tests:
+                `data-agent-plan-step-mutates` is invisible in the rendered
+                card. Words, not colour alone — this surface's convention —
+                so the marker is styled text.
               */}
               {step.mutates ? (
-                <span className="font-medium text-secondary"> · edits the image</span>
-              ) : null}
+                <span className="font-medium text-secondary"> · changes the document</span>
+              ) : (
+                <span className="font-medium text-secondary">
+                  {" "}· read only · no document change
+                </span>
+              )}
             </span>
             {/*
               ADR 0034: a preset-born step shows the shipped values the
@@ -164,9 +192,30 @@ export function PlanReviewCard({
                 </span>
               </span>
             ) : null}
+            {step.mutates ? (
+              <span
+                className="mt-1.5 block rounded border border-border bg-panel-raised px-2 py-1.5 text-[11px] leading-4 text-secondary"
+                data-testid="agent-run-plan-step-prediction"
+              >
+                {runSource === "local-planner" && step.predictions.length > 0 ? (
+                  <>
+                    <span className="font-medium text-primary">Agent predicts:</span>{" "}
+                    {step.predictions.map(predictionClause).join(" · ")}
+                  </>
+                ) : (
+                  "No reliable direction predicted; review the result after this edit."
+                )}
+              </span>
+            ) : null}
           </li>
         ))}
       </ol>
+      <p
+        className="mt-2 text-[11px] leading-4 text-muted"
+        data-testid="agent-run-plan-prediction-note"
+      >
+        Predictions guide review; they do not guarantee the result or approve an edit.
+      </p>
       <p className="mt-3 text-[12px] leading-4 text-secondary">
         {view.mutationStepCount === 0
           ? "None of these steps changes the document."

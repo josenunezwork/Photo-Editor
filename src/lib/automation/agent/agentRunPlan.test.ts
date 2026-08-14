@@ -794,6 +794,43 @@ describe('agent run plan — budget neutrality and view model', () => {
     }
   });
 
+  it('carries frozen directional storyboard copy without putting it in plan authority', () => {
+    const state = approvedPlan([readStep, effectStep]);
+    const view = agentRunPlanViewModelV1(
+      state,
+      null,
+      null,
+      [
+        [],
+        [
+          { metric: 'channel-mean-red', sign: 1 },
+          { metric: 'channel-mean-blue', sign: -1 },
+        ],
+      ],
+    );
+    expect(view.steps[0]?.predictions).toEqual([]);
+    expect(view.steps[1]?.predictions).toEqual([
+      { metric: 'channel-mean-red', direction: 'increase' },
+      { metric: 'channel-mean-blue', direction: 'decrease' },
+    ]);
+    expect(Object.isFrozen(view.steps[1]?.predictions)).toBe(true);
+    expect(Object.isFrozen(view.steps[1]?.predictions[0])).toBe(true);
+    // The approved state — the only object admission and drift matching read
+    // — remains exactly the closed tool/target/operation grammar.
+    expect(JSON.stringify(state)).not.toContain('channel-mean-red');
+    expect(Object.prototype.hasOwnProperty.call(state.steps[1] ?? {}, 'predictions')).toBe(false);
+  });
+
+  it('drops a misaligned prediction matrix atomically instead of decorating the wrong step', () => {
+    const view = agentRunPlanViewModelV1(
+      approvedPlan([readStep, effectStep]),
+      null,
+      null,
+      [[{ metric: 'luminance-p50', sign: 1 }]],
+    );
+    expect(view.steps.map((step) => step.predictions)).toEqual([[], []]);
+  });
+
   it('marks consumed steps done as the cursor advances', () => {
     const plan = approvedPlan();
     const advanced = evaluateAgentRunPlanProposalV1(plan, readProposal, scope).state;

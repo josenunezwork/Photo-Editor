@@ -163,7 +163,8 @@ async function chooseLocalPlanner(workspace: Locator): Promise<void> {
 
 /**
  * Arms Plan Mode, states the composite background goal, and approves the
- * resulting four-step plan with standing preview consent.
+ * resulting five-step plan (one baseline read plus four working steps) with
+ * standing preview consent.
  *
  * The composite recipe needs real pixels: on a blank document color-range
  * yields an empty selection and the mask step refuses, so every caller runs on
@@ -191,10 +192,56 @@ async function startStandingConsentPlan(workspace: Locator): Promise<void> {
   await primary.click();
   const card = workspace.getByTestId("agent-run-plan-review");
   await expect(card).toBeVisible();
-  await expect(card.locator("[data-agent-plan-step-tool]")).toHaveCount(4);
-  await card.getByRole("checkbox", { name: "Keep sharing bounded previews while this plan runs" }).check();
+  await expect(
+    workspace
+      .locator('[data-agent-run-region="decision"]')
+      .getByTestId("agent-run-plan-review"),
+  ).toHaveCount(1);
+  const planHeading = card.getByRole("heading", { name: "Review This Plan" });
+  await expect(planHeading).toBeFocused();
+  await expect(primary).toHaveAccessibleName("Go to Plan Review ↓");
+  await expect(primary).toBeEnabled();
+  await primary.click();
+  await expect(planHeading).toBeFocused();
+  const steps = card.locator("[data-agent-plan-step-tool]");
+  await expect(steps).toHaveCount(5);
+  await expect(steps.first()).toHaveAttribute(
+    "data-agent-plan-step-tool",
+    "gimpshop.inspect_image",
+  );
+  await expect(steps.first()).toHaveAttribute(
+    "data-agent-plan-step-prediction",
+    "read-only",
+  );
+  await expect(steps.first()).toContainText("read only · no document change");
+  const predictions = card.getByTestId("agent-run-plan-step-prediction");
+  await expect(predictions).toHaveCount(4);
+  await expect(predictions.last()).toHaveText(
+    "Agent predicts: median brightness decreases",
+  );
+  await card
+    .getByRole("checkbox", {
+      name: "Keep using reviewed previews on this device while this plan runs",
+    })
+    .check();
+  await expect(
+    card.getByRole("checkbox", {
+      name: "Keep using reviewed previews on this device while this plan runs",
+    }),
+  ).toBeFocused();
   await card.getByRole("button", { name: "Approve Plan" }).click();
   await expect(workspace.getByTestId("agent-run-plan-preview-consent-chip")).toBeVisible();
+  // Reads never inherit plan deferral. Approve the one baseline inspection
+  // explicitly, then the four listed reversible mutations may continue under
+  // the reviewed plan. This is a separate human gesture from plan approval.
+  const conversation = workspace.getByRole("region", {
+    exact: true,
+    name: "Agent Run Conversation",
+  });
+  const approveRead = conversation.getByRole("button", { name: "Approve" });
+  await expect(approveRead).toBeVisible();
+  await approveRead.click();
+  await expect(approveRead).toHaveCount(0);
 }
 
 async function awaitFinishedRun(workspace: Locator): Promise<void> {

@@ -248,6 +248,15 @@ export type AgentLocalPlannerTurnV1 =
        * the receipt surface carrying it is the UI lane's follow-up.
        */
       unservedClauses?: readonly AgentLocalPlannerUnservedClauseV1[];
+      /**
+       * IMP52: index-aligned, closed directional templates for an initial
+       * local plan storyboard. This rides beside the envelope exactly like
+       * `localIntent`: display-only, local-only, and absent from every
+       * provider request, receipt, plan authority check, and executable arg.
+       * Empty inner arrays mean the planner cannot honestly predict a closed
+       * metric for that step.
+       */
+      planPredictions?: readonly (readonly AgentLocalPlannerExpectationPredictionV1[])[];
     }>
   | Readonly<{
       kind: 'refusal';
@@ -352,6 +361,7 @@ async function emitTurn(
   proposalCandidate: unknown,
   expectation: string | null = null,
   unservedClauses?: readonly AgentLocalPlannerUnservedClauseV1[],
+  planPredictions?: readonly (readonly AgentLocalPlannerExpectationPredictionV1[])[],
 ): Promise<AgentLocalPlannerTurnV1> {
   const envelope = await buildEnvelope(input, observation, proposalCandidate, expectation);
   if (!envelope) return refusal('no-safe-action');
@@ -363,6 +373,17 @@ async function emitTurn(
     // The partitioned remainder rides beside the envelope (like localIntent),
     // never inside it — the wire grammar is untouched.
     ...(unservedClauses !== undefined && unservedClauses.length > 0 ? { unservedClauses } : {}),
+    // Only an actually parsed plan may carry the storyboard, and the rows
+    // must align exactly. A local construction bug drops display metadata
+    // rather than attaching a prediction to the wrong approved step.
+    ...(envelope.proposal.kind === 'plan-proposal'
+      && planPredictions !== undefined
+      && planPredictions.length === envelope.proposal.steps.length
+      ? {
+          planPredictions: freeze(planPredictions.map((predictions) =>
+            freeze(predictions.map((prediction) => freeze({ ...prediction }))))),
+        }
+      : {}),
   });
 }
 
@@ -530,6 +551,13 @@ function journalBudgetUse(journal: readonly AgentJournalEntryV1[]): Readonly<{ m
 interface LocalPlanStepSpecV1 {
   readonly planStep: Readonly<{ tool: AgentToolNameV1; targetKind: 'document' | 'active-layer' | 'none'; operation?: string }>;
   readonly tool: AgentToolNameV1;
+  /**
+   * Context-independent directions safe to show before any step runs. A
+   * synthesized step deliberately leaves this empty: a later layer-property
+   * direction can reverse after an earlier approved step changes the layer.
+   * Runtime expectations still derive from the live context at act time.
+   */
+  readonly storyboardPredictions: readonly AgentLocalPlannerExpectationPredictionV1[];
   readonly buildAct: (context: AgentLocalPlannerBuildContextV1) =>
     | Readonly<{ ok: true; args: Readonly<Record<string, unknown>>; predictions: readonly AgentLocalPlannerExpectationPredictionV1[] }>
     | Readonly<{ ok: false; reason: 'incomplete-command' | 'target-unavailable' | 'no-op' }>;
@@ -621,6 +649,8 @@ async function planSteppedLocalTurn(
   // cost the composite lexicon its discoverability. Arming remains a UI
   // preference (pre-expanding plan surfaces), never a gate on this branch.
   if (input.turn === 1 && journal.length === 0) {
+    const predictionRows = steps.map((step) => step.storyboardPredictions);
+    const hasBaselineRead = observeGroups.length > 0;
     return emitTurn(
       input,
       observation,
@@ -642,6 +672,13 @@ async function planSteppedLocalTurn(
       // ADR 0024 amendment: a partitioned goal's remainder rides on the
       // plan-proposal turn only, beside the envelope, display-only.
       unservedClauses,
+      // IMP52: the optional baseline-read row predicts nothing; every
+      // mutation row receives only the closed template its local act builder
+      // already uses later to construct a measured expectation.
+      [
+        ...(hasBaselineRead ? [[]] : []),
+        ...predictionRows,
+      ],
     );
   }
   // A declined plan has no standing authority.  Refuse rather than falling
@@ -703,6 +740,7 @@ function compositeStepSpecs(recipe: AgentLocalPlannerCompositeRecipeV1): readonl
   return freeze(recipe.steps.map((step) => freeze({
     planStep: freeze({ tool: step.tool, targetKind: step.targetKind, operation: step.operation }),
     tool: step.tool,
+    storyboardPredictions: step.expectationPredictions,
     buildAct: () => freeze({ ok: true as const, args: step.args, predictions: step.expectationPredictions }),
   })));
 }
@@ -738,6 +776,10 @@ function synthesizedStepSpecs(
           })
         : freeze({ tool: intent.tool, targetKind: 'active-layer' as const }),
     tool: intent.tool,
+    // A synthesized plan may repeat or sequence context-dependent intents.
+    // Do not simulate future document state during an inert offer; the exact
+    // act-time builder below supplies the truthful live expectation later.
+    storyboardPredictions: freeze([]),
     buildAct: (context: AgentLocalPlannerBuildContextV1) => {
       const build = buildAgentLocalPlannerProposalV1(intent, text, context);
       return build.ok
@@ -910,7 +952,23 @@ export async function planLocalTurn(input: AgentLocalPlannerInputV1): Promise<Ag
     if (steps.length < AGENT_PLAN_MIN_STEPS_V1 || steps.length > AGENT_PLAN_MAX_STEPS_V1) {
       return refusal('no-safe-action');
     }
-    return emitTurn(input, observation, 'observe', { kind: 'plan-proposal', steps });
+    // This plan has exactly one mutation after a read-only inspection, so the
+    // current context is also the act context for its directional storyboard.
+    // Multi-mutation synthesized plans intentionally do not use this shortcut.
+    const plannedAct = buildAgentLocalPlannerProposalV1(
+      intent,
+      input.goal,
+      plannerBuildContext(observation),
+    );
+    return emitTurn(
+      input,
+      observation,
+      'observe',
+      { kind: 'plan-proposal', steps },
+      null,
+      undefined,
+      [[], plannedAct.ok ? plannedAct.predictions : []],
+    );
   }
 
   const journal = Array.isArray(input.journal) ? input.journal : [];

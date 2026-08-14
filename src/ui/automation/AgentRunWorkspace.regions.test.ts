@@ -38,7 +38,6 @@ describe('agent column regions', () => {
     for (const needle of [
       '<GoalComposer',
       '<PlanModeToggle',
-      '{pendingPlanReview ? (',
       'data-agent-run-primary-action',
       '<AgentRunSourceSelector',
       '<GoalComposerHelpers',
@@ -52,8 +51,8 @@ describe('agent column regions', () => {
   it('keeps the current next action immediately ahead of optional run setup', () => {
     // The browser canary asserts at 390 x 720 that the goal and the current
     // next action reach the first screen together. Everything that used to be
-    // interleaved between them — proposal review, the result conversation,
-    // deferred milestones — is in DECISION now, below.
+    // interleaved between them — plan/proposal review, the result
+    // conversation, deferred milestones — is in DECISION now, below.
     const goal = at('<GoalComposer');
     const primary = at('data-agent-run-primary-action');
     const planMode = at('<PlanModeToggle');
@@ -62,6 +61,7 @@ describe('agent column regions', () => {
     expect(primary).toBeLessThan(planMode);
     expect(between).not.toContain('<AgentRunBudgetHud');
     expect(between).not.toContain('<PlanModeToggle');
+    expect(between).not.toContain('{pendingPlanReview ? (');
     expect(between).not.toContain('{pendingProposalReview ? (');
     expect(between).not.toContain('<AgentConversationThread');
     expect(between).not.toContain('<DeferredMilestoneReview');
@@ -81,6 +81,7 @@ describe('agent column regions', () => {
 
   it('puts approval, repair, and reversal in DECISION', () => {
     for (const needle of [
+      '{pendingPlanReview ? (',
       '{pendingProposalReview ? (',
       '<AgentConversationThread',
       '<DeferredMilestoneReview',

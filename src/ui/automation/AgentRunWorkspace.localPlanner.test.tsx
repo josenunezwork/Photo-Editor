@@ -628,7 +628,51 @@ describe("Agent Run local planner wiring", () => {
       screen.getByRole("button", { name: /Ask Local Planner For A Proposal/ }),
     );
     // The plan card appears for review — not a refusal, and not a silent journalled rejection.
-    expect(await screen.findByTestId("agent-run-plan-review")).toBeTruthy();
+    const planReview = await screen.findByTestId("agent-run-plan-review");
+    expect(planReview).toBeTruthy();
+    const decisionRegion = screen.getByRole("region", { name: "Decide" });
+    expect(within(decisionRegion).getByTestId("agent-run-plan-review")).toBe(
+      planReview,
+    );
+    expect(
+      within(screen.getByRole("region", { name: "Ask" })).queryByTestId(
+        "agent-run-plan-review",
+      ),
+    ).toBeNull();
+    const reviewHeading = within(planReview).getByRole("heading", {
+      name: "Review This Plan",
+    });
+    await waitFor(() => expect(document.activeElement).toBe(reviewHeading));
+    const wayfinder = screen.getByRole("button", {
+      name: "Go to Plan Review ↓",
+    }) as HTMLButtonElement;
+    expect(wayfinder.disabled).toBe(false);
+    reviewHeading.blur();
+    await user.click(wayfinder);
+    expect(document.activeElement).toBe(reviewHeading);
+    const planRows = planReview.querySelectorAll(
+      "li[data-agent-plan-step-tool]",
+    );
+    expect(planRows).toHaveLength(3);
+    expect(planRows[0]?.getAttribute("data-agent-plan-step-prediction")).toBe(
+      "read-only",
+    );
+    expect(planRows[0]?.textContent).toContain("read only · no document change");
+    expect(
+      planRows[1]?.querySelector("[data-testid='agent-run-plan-step-prediction']")
+        ?.textContent,
+    ).toBe(
+      "Agent predicts: average red level increases · average blue level decreases",
+    );
+    expect(
+      planRows[2]?.querySelector("[data-testid='agent-run-plan-step-prediction']")
+        ?.textContent,
+    ).toBe("Agent predicts: median brightness decreases");
+    expect(planReview.textContent).not.toContain("channel-mean-red");
+    // Storyboard metadata is advisory only: reaching it has not executed the
+    // baseline read or either image edit, and approval remains the sole plan
+    // decision gesture.
+    expect(localExecution.execute).not.toHaveBeenCalled();
     const allowance = screen.getByTestId("agent-run-plan-allowance");
     expect(allowance.textContent).toContain("authorizes 2 listed edits");
     expect(allowance.textContent).toContain(
@@ -647,6 +691,10 @@ describe("Agent Run local planner wiring", () => {
       "Keep sharing bounded previews",
     );
     await user.click(previewConsent);
+    // Card-local consent updates the existing review. It must not replay the
+    // mount handoff, steal keyboard focus, or jump a short workspace back to
+    // the plan heading.
+    expect(document.activeElement).toBe(previewConsent);
     await user.click(screen.getByRole("button", { name: "Approve Plan" }));
     const consentChip = await screen.findByTestId(
       "agent-run-plan-preview-consent-chip",

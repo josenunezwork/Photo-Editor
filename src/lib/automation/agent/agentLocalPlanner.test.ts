@@ -251,6 +251,11 @@ describe('planLocalTurn — machine order', () => {
         { tool: 'gimpshop.add_adjustment', targetKind: 'document', operation: 'exposure' },
       ],
     });
+    expect(turn.planPredictions).toEqual([
+      [],
+      [{ metric: 'luminance-p50', sign: 1 }],
+    ]);
+    expect(Object.prototype.hasOwnProperty.call(turn.envelope, 'planPredictions')).toBe(false);
   });
 
   it('does not emit a plan without the local arming gesture', async () => {
@@ -404,6 +409,18 @@ describe('planLocalTurn — approved composite recipes', () => {
       },
     });
     if (turn.kind !== 'turn' || turn.envelope.proposal.kind !== 'plan-proposal') return;
+    expect(turn.planPredictions).toEqual([
+      [],
+      [
+        { metric: 'channel-mean-red', sign: 1 },
+        { metric: 'channel-mean-blue', sign: -1 },
+      ],
+      [{ metric: 'luminance-p50', sign: -1 }],
+    ]);
+    expect(Object.isFrozen(turn.planPredictions)).toBe(true);
+    expect(Object.isFrozen(turn.planPredictions?.[1])).toBe(true);
+    expect(Object.isFrozen(turn.planPredictions?.[1]?.[0])).toBe(true);
+    expect(Object.prototype.hasOwnProperty.call(turn.envelope, 'planPredictions')).toBe(false);
     expect(parseAgentTurnResponseV1(JSON.parse(JSON.stringify(turn.envelope)))).toEqual(turn.envelope);
   });
 
@@ -901,6 +918,23 @@ describe('planLocalTurn — IMP38 registry effect intents', () => {
       goal,
       status,
     })).toMatchObject({ code: 'allowed_effect', disposition: 'reversible-recipe-auto-executable' });
+  });
+
+  it('does not pre-claim context-dependent directions for synthesized steps', async () => {
+    // Synthesized plans may repeat or sequence intents whose direction depends
+    // on the result of an earlier step. They therefore wait for each act-time
+    // observation instead of evaluating every builder against the initial
+    // document and risking a direction that later reverses.
+    const turn = await planLocalTurn(input({
+      goal: 'make it warm and sharpen it',
+    }));
+    expect(turn).toMatchObject({
+      kind: 'turn',
+      envelope: { proposal: { kind: 'plan-proposal' } },
+    });
+    if (turn.kind !== 'turn' || turn.envelope.proposal.kind !== 'plan-proposal') return;
+    expect(turn.envelope.proposal.steps).toHaveLength(3);
+    expect(turn.planPredictions).toEqual([[], [], []]);
   });
 });
 

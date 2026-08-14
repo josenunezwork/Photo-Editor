@@ -5034,6 +5034,18 @@ async function expectPlanReviewCard(
   const card = workspace.getByTestId("agent-run-plan-review");
   await expect.poll(async () => card.count()).toBe(1);
   await expect(card).toBeVisible();
+  await expect(
+    workspace
+      .locator('[data-agent-run-region="decision"]')
+      .getByTestId("agent-run-plan-review"),
+  ).toHaveCount(1);
+  const planHeading = card.getByRole("heading", { name: "Review This Plan" });
+  await expect(planHeading).toBeFocused();
+  const wayfinder = primaryAgentAction(workspace);
+  await expect(wayfinder).toHaveAccessibleName("Go to Plan Review ↓");
+  await expect(wayfinder).toBeEnabled();
+  await wayfinder.click();
+  await expect(planHeading).toBeFocused();
   // IMP35: every multi-step plan begins with one bounded inspection step —
   // a numeric baseline read that costs an observation, never an edit — so
   // the run can measure its own work. The three R2 working steps follow it.
@@ -5043,9 +5055,33 @@ async function expectPlanReviewCard(
     "data-agent-plan-step-tool",
     "gimpshop.inspect_image",
   );
+  await expect(steps.first()).toHaveAttribute(
+    "data-agent-plan-step-prediction",
+    "read-only",
+  );
+  await expect(steps.first()).toContainText("read only · no document change");
   await expect(card).toContainText(/color range/i);
   await expect(card).toContainText(/add mask.*selection/i);
   await expect(card).toContainText(/vignette/i);
+  const predictions = card.getByTestId("agent-run-plan-step-prediction");
+  await expect(predictions).toHaveCount(4);
+  await expect(steps.nth(1)).toHaveAttribute(
+    "data-agent-plan-step-prediction",
+    "checked-later",
+  );
+  await expect(predictions.first()).toHaveText(
+    "No reliable direction predicted; review the result after this edit.",
+  );
+  await expect(steps.last()).toHaveAttribute(
+    "data-agent-plan-step-prediction",
+    "directional",
+  );
+  await expect(predictions.last()).toHaveText(
+    "Agent predicts: median brightness decreases",
+  );
+  await expect(card.getByTestId("agent-run-plan-prediction-note")).toHaveText(
+    "Predictions guide review; they do not guarantee the result or approve an edit.",
+  );
   return card;
 }
 
@@ -5113,10 +5149,16 @@ test("keeps previews standing-consented only for the checked plan", async ({ pag
   await startPlanEligibleLocalGoal(page, workspace);
   const card = await expectPlanReviewCard(workspace);
   const standingConsent = card.getByRole("checkbox", {
-    name: "Keep sharing bounded previews while this plan runs",
+    name: "Keep using reviewed previews on this device while this plan runs",
   });
+  await expect(
+    card.getByRole("checkbox", {
+      name: "Keep sharing bounded previews while this plan runs",
+    }),
+  ).toHaveCount(0);
   await expect(standingConsent).not.toBeChecked();
   await standingConsent.check();
+  await expect(standingConsent).toBeFocused();
   // The rendered card (asserted above) is the quiet ground for this click;
   // the primary action is legitimately disabled while the plan pauses the run.
   await card.getByRole("button", { name: "Approve Plan" }).click();
@@ -5146,7 +5188,7 @@ test("revoking standing preview consent restores the next generation acknowledge
   const card = await expectPlanReviewCard(workspace);
   await card
     .getByRole("checkbox", {
-      name: "Keep sharing bounded previews while this plan runs",
+      name: "Keep using reviewed previews on this device while this plan runs",
     })
     .check();
   // The rendered card (asserted above) is the quiet ground for this click;
@@ -5157,7 +5199,9 @@ test("revoking standing preview consent restores the next generation acknowledge
   // preview generation, where revocation becomes observable.
   await approvePendingAgentProposal(page, workspace);
   const chip = workspace.getByTestId("agent-run-plan-preview-consent-chip");
-  const stopSharing = chip.getByRole("button", { name: "Stop sharing previews" });
+  const stopSharing = chip.getByRole("button", {
+    name: "Stop using reviewed previews",
+  });
   await expect.poll(async () => stopSharing.count()).toBe(1);
   await stopSharing.click();
   await expect(chip).toHaveCount(0);
