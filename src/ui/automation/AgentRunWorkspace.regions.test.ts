@@ -49,15 +49,19 @@ describe('agent column regions', () => {
     }
   });
 
-  it('keeps nothing between the goal field and the current next action but the plan-arming controls', () => {
+  it('keeps the current next action immediately ahead of optional run setup', () => {
     // The browser canary asserts at 390 x 720 that the goal and the current
     // next action reach the first screen together. Everything that used to be
     // interleaved between them — proposal review, the result conversation,
     // deferred milestones — is in DECISION now, below.
     const goal = at('<GoalComposer');
     const primary = at('data-agent-run-primary-action');
+    const planMode = at('<PlanModeToggle');
     const between = source.slice(goal, primary);
+    expect(goal).toBeLessThan(primary);
+    expect(primary).toBeLessThan(planMode);
     expect(between).not.toContain('<AgentRunBudgetHud');
+    expect(between).not.toContain('<PlanModeToggle');
     expect(between).not.toContain('{pendingProposalReview ? (');
     expect(between).not.toContain('<AgentConversationThread');
     expect(between).not.toContain('<DeferredMilestoneReview');
