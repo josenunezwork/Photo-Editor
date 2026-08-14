@@ -1,5 +1,6 @@
 import type { ProposalStrengthVariantEntryV1 } from "@/app/proposalPreviewCoordinator";
 import { AgentProposalVariantContactSheet } from "../AgentCandidateContactSheet";
+import type { ProposalPlanRelation } from "./types";
 
 /** The bounded raster one local preview branch produced, never committed. */
 export type ProposalPreviewImage = Readonly<{
@@ -26,18 +27,18 @@ export type ProposalPreviewImage = Readonly<{
  */
 export function ProposalPreviewControls({
   busy,
-  compareStrengthsRef,
+  compareOptionsRef,
   image,
   notice,
-  onCompareStrengths,
+  onCompareOptions,
   onPreview,
 }: {
   readonly busy: boolean;
-  /** Focus-registry binder for the Compare Strengths button. */
-  readonly compareStrengthsRef: (node: HTMLButtonElement | null) => void;
+  /** Focus-registry binder for the Compare Options button. */
+  readonly compareOptionsRef: (node: HTMLButtonElement | null) => void;
   readonly image: ProposalPreviewImage | null;
   readonly notice: string | null;
-  readonly onCompareStrengths: () => unknown;
+  readonly onCompareOptions: () => unknown;
   readonly onPreview: () => unknown;
 }) {
   return (
@@ -57,11 +58,11 @@ export function ProposalPreviewControls({
         <button
           className="focus-ring min-h-11 rounded border border-border bg-panel-raised px-3 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
           disabled={busy}
-          onClick={() => void onCompareStrengths()}
-          ref={compareStrengthsRef}
+          onClick={() => void onCompareOptions()}
+          ref={compareOptionsRef}
           type="button"
         >
-          Compare Strengths
+          Compare Options
         </button>
       </div>
       <p className="mt-2 text-[12px] leading-5 text-muted">
@@ -107,34 +108,36 @@ export function ProposalPreviewControls({
 }
 
 /**
- * The strength contact sheet for one proposal, wrapped in the focusable
- * container the workspace hands focus to when the sheet mounts (and hands back
- * to Compare Strengths when it is discarded).
+ * The exact-options sheet for one proposal. Focus lands on its Proposed radio
+ * when ready and returns to Compare Options when it is dismissed.
  *
  * Choosing a variant only swaps which exact proposal object is under review;
  * it never approves one.
  */
-export function StrengthVariantSheet({
-  containerRef,
+export function ProposalOptionsSheet({
+  initialOptionRef,
   onDiscard,
   onSelectVariant,
+  planRelation,
+  target,
   variants,
 }: {
-  /** Focus-registry binder for the sheet's roving container. */
-  readonly containerRef: (node: HTMLDivElement | null) => void;
+  /** Focus-registry binder for the initially selected Proposed option. */
+  readonly initialOptionRef: (node: HTMLInputElement | null) => void;
   readonly onDiscard: () => void;
   readonly onSelectVariant: (variant: ProposalStrengthVariantEntryV1) => void;
+  readonly planRelation: ProposalPlanRelation;
+  readonly target: string | null;
   readonly variants: readonly ProposalStrengthVariantEntryV1[];
 }) {
   return (
-    <div
-      className="focus-ring mt-3 rounded"
-      ref={containerRef}
-      tabIndex={-1}
-    >
+    <div className="mt-3">
       <AgentProposalVariantContactSheet
+        initialOptionRef={initialOptionRef}
         onDiscard={onDiscard}
         onSelectVariant={onSelectVariant}
+        planRelation={planRelation}
+        target={target}
         variants={variants}
       />
     </div>

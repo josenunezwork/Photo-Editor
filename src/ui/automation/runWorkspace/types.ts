@@ -57,6 +57,13 @@ export interface PreparedPreview {
 
 export type ProposalDecision = "approve" | "revise" | "stop" | "feedback";
 
+/**
+ * Exact relationship between the proposal under review and an approved plan.
+ * `departed` means the review began as a matched plan step, but a locally
+ * chosen exact option no longer carries that step's proof or allowance.
+ */
+export type ProposalPlanRelation = "none" | "matched" | "departed";
+
 export type AgentToolCallProposalV1 = Extract<AgentProposalV1, { kind: "tool-call" }>;
 
 export interface PendingProposalReview {
@@ -64,8 +71,10 @@ export interface PendingProposalReview {
   readonly details: ProposalReviewDetails | null;
   /** Parsed ADR 0009 outcome expectation for this proposal, when one arrived. */
   readonly expectation: AgentOutcomeExpectationParseV1 | null;
-  /** The exact proposal object under review (possibly a chosen strength variant). */
+  /** The exact proposal object under review (possibly a chosen local option). */
   readonly proposal: AgentProposalV1;
+  /** Local-only plan proof shown by Compare Options; never sent anywhere. */
+  readonly planRelation: ProposalPlanRelation;
   /** Local-only identity fence for preview branches; never sent anywhere. */
   readonly document: EditorDocument;
   /**

@@ -730,7 +730,7 @@ mounted only while it is open. The bindings act on Agent Run's own controls:
 `Cmd/Ctrl+Enter` approve the proposal under review, `Alt+R` start over instead of
 approving, `Alt+F` move focus to the reject-with-feedback field, `Alt+P` prepare
 or refresh the exact local preview, `Alt+S` stop the active run, and `Esc`
-discard an open strength-variant sheet. **There are no
+return from an open **Compare Options** sheet. **There are no
 dedicated shortcuts for the Reviewed Procedure controls** — use `Tab` and
 `Enter`. Every procedure control is a real button, checkbox, or select with a
 44-pixel minimum target, and the status lines are live regions that announce

@@ -87,8 +87,9 @@ rule, same silence. After adding any spec, confirm it is collected with
   thread, while the page is idle. The same poll placed after a heavy click cost ~6 s per serial
   spec (1.4 m → 3.3 m per file) and flaked a drift-sensitive spec in IMP13.
 - Route-mock remote endpoints **before** `page.goto` — controllers pull on mount.
-- Locators for parameterized copy need `exact: true` ("50% strength" substring-matches
-  "150% strength").
+- Locators for parameterized option copy should use the complete accessible
+  name (for example, `Subtle, Opacity 75%`) so a nearby option cannot match by
+  a shared value fragment.
 
 ## 3. The synthetic-input blind-spot catalog
 

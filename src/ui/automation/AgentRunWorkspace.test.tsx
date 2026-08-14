@@ -392,6 +392,13 @@ function fakePreviewCoordinator(overrides: Record<string, unknown> = {}) {
     requestStrengthVariantPreviews: vi.fn(async () => ({
       code: "no-scalable-delta" as const,
     })),
+    selectStrengthVariant: vi.fn(
+      (_comparison: unknown, variant: unknown) => ({
+        code: "selected" as const,
+        variant,
+      }),
+    ),
+    discardStrengthVariants: vi.fn(),
     dispose: vi.fn(),
     ...overrides,
   };
@@ -407,6 +414,14 @@ function strengthVariantEntry(
     scalePercent,
     family: "set-layer-properties" as const,
     fingerprint,
+    exactValues: [
+      {
+        parameter: "opacityBps",
+        label: "Opacity",
+        value: opacityBps / 100,
+        suffix: "%",
+      },
+    ],
     proposal,
     request: {
       family: "set-layer-properties" as const,
@@ -1847,25 +1862,35 @@ describe("Agent Run operational authority", () => {
       screen.getByRole("button", { name: /Ask Gemini For A Proposal/i }),
     );
     await screen.findByRole("button", { name: "Approve" });
-    await user.click(screen.getByRole("button", { name: "Compare Strengths" }));
+    await user.click(screen.getByRole("button", { name: "Compare Options" }));
+    const optionsHeading = await screen.findByRole("heading", {
+      name: "Compare Options",
+    });
+    const proposedOption = screen.getByRole("radio", {
+      name: "Proposed, Opacity 50%",
+    });
+    await waitFor(() => expect(document.activeElement).toBe(proposedOption));
+    // Compare mode replaces the ordinary actions; a hidden Approve shortcut
+    // cannot race the still-unselected local options.
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
     expect(
-      await screen.findByRole("heading", {
-        name: "Compare Proposal Strength Previews",
-      }),
-    ).toBeTruthy();
+      within(optionsHeading.closest("section") as HTMLElement).getAllByRole(
+        "img",
+      ),
+    ).toHaveLength(1);
 
     await user.click(
-      screen.getByRole("radio", { name: "50% strength" }),
+      screen.getByRole("radio", { name: "Subtle, Opacity 25%" }),
     );
     await user.click(
-      screen.getByRole("button", { name: "Choose Selected Strength" }),
+      screen.getByRole("button", { name: /^Use Subtle/ }),
     );
     // Selection applies nothing: the review card now shows the exact variant
     // values, the expectation for the original strength is dropped, and no
     // provider turn or local mutation happened.
     expect(
       screen.queryByRole("heading", {
-        name: "Compare Proposal Strength Previews",
+        name: "Compare Options",
       }),
     ).toBeNull();
     const details = screen.getByRole("region", {
@@ -1886,6 +1911,98 @@ describe("Agent Run operational authority", () => {
     expect(executed.args).toBe(selectedVariant.proposal);
     expect(executed.args).toEqual({ layer: "layer-1", opacityBps: 2500 });
     await screen.findByRole("heading", { name: "Applied — Review Result" });
+  }, 15000);
+
+  it("uses a synchronous lock so a same-tick Compare Options double click creates one set", async () => {
+    const user = userEvent.setup();
+    installDocument();
+    const variants = [
+      strengthVariantEntry(50, 7500, "a".repeat(64)),
+      strengthVariantEntry(100, 5000, "b".repeat(64)),
+    ];
+    const fake = fakePreviewCoordinator({
+      requestStrengthVariantPreviews: vi.fn(async () => ({
+        code: "strength-variants-previewed" as const,
+        committed: false as const,
+        family: "set-layer-properties" as const,
+        sourceRevision: 0,
+        variants,
+      })),
+    });
+    previewCoordinator.create.mockReturnValue(fake);
+    companion.requestTurn.mockImplementation(
+      (request: Parameters<typeof responseFor>[0]) =>
+        Promise.resolve(responseFor(request, LAYER_OPACITY_PROPOSAL)),
+    );
+    renderWorkspace();
+
+    await prepareAndApprove(user);
+    await user.click(
+      screen.getByRole("button", { name: /Ask Gemini For A Proposal/i }),
+    );
+    await screen.findByRole("button", { name: "Approve" });
+    const compare = screen.getByRole("button", { name: "Compare Options" });
+    act(() => {
+      compare.click();
+      compare.click();
+    });
+
+    await screen.findByRole("heading", { name: "Compare Options" });
+    expect(fake.requestStrengthVariantPreviews).toHaveBeenCalledOnce();
+    expect(fake.requestPreview).not.toHaveBeenCalled();
+    expect(localExecution.execute).not.toHaveBeenCalled();
+  }, 15000);
+
+  it("refuses an expired option set without staging or mutating the proposal", async () => {
+    const user = userEvent.setup();
+    installDocument();
+    const variants = [
+      strengthVariantEntry(50, 7500, "a".repeat(64)),
+      strengthVariantEntry(100, 5000, "b".repeat(64)),
+    ];
+    const fake = fakePreviewCoordinator({
+      requestStrengthVariantPreviews: vi.fn(async () => ({
+        code: "strength-variants-previewed" as const,
+        committed: false as const,
+        family: "set-layer-properties" as const,
+        sourceRevision: 0,
+        variants,
+      })),
+      selectStrengthVariant: vi.fn(() => ({
+        code: "selection-stale" as const,
+      })),
+    });
+    previewCoordinator.create.mockReturnValue(fake);
+    companion.requestTurn.mockImplementation(
+      (request: Parameters<typeof responseFor>[0]) =>
+        Promise.resolve(responseFor(request, LAYER_OPACITY_PROPOSAL)),
+    );
+    renderWorkspace();
+
+    await prepareAndApprove(user);
+    await user.click(
+      screen.getByRole("button", { name: /Ask Gemini For A Proposal/i }),
+    );
+    await screen.findByRole("button", { name: "Approve" });
+    await user.click(screen.getByRole("button", { name: "Compare Options" }));
+    await screen.findByRole("heading", { name: "Compare Options" });
+    await user.click(
+      screen.getByRole("radio", { name: "Subtle, Opacity 75%" }),
+    );
+    await user.click(screen.getByRole("button", { name: /^Use Subtle/ }));
+
+    expect(screen.queryByRole("heading", { name: "Compare Options" })).toBeNull();
+    expect(
+      screen.getByRole("region", { name: "Exact proposal review details" })
+        .textContent,
+    ).toMatch(/Opacity:\s*50%/);
+    expect(
+      within(
+        screen.getByRole("region", { name: "Local proposal preview" }),
+      ).getByRole("status").textContent,
+    ).toContain("comparison expired");
+    expect(localExecution.execute).not.toHaveBeenCalled();
+    expect(companion.requestTurn).toHaveBeenCalledOnce();
   }, 15000);
 
   it("keeps the original proposal and expectation when the Proposed strength is value-equivalent", async () => {
@@ -1920,15 +2037,15 @@ describe("Agent Run operational authority", () => {
       screen.getByRole("button", { name: /Ask Gemini For A Proposal/i }),
     );
     await screen.findByRole("button", { name: "Approve" });
-    await user.click(screen.getByRole("button", { name: "Compare Strengths" }));
+    await user.click(screen.getByRole("button", { name: "Compare Options" }));
     await screen.findByRole("heading", {
-      name: "Compare Proposal Strength Previews",
+      name: "Compare Options",
     });
     await user.click(
-      screen.getByRole("radio", { name: "Proposed strength (100%)" }),
+      screen.getByRole("radio", { name: "Proposed, Opacity 50%" }),
     );
     await user.click(
-      screen.getByRole("button", { name: "Choose Selected Strength" }),
+      screen.getByRole("button", { name: /^Use Proposed/ }),
     );
 
     expect(
@@ -1942,7 +2059,7 @@ describe("Agent Run operational authority", () => {
       within(
         screen.getByRole("region", { name: "Local proposal preview" }),
       ).getByRole("status").textContent,
-    ).toContain("Kept the proposal’s exact strength");
+    ).toContain("Kept the proposal’s exact values");
 
     await user.click(screen.getByRole("button", { name: "Approve" }));
     await waitFor(() => expect(localExecution.execute).toHaveBeenCalledOnce());
@@ -1993,28 +2110,28 @@ describe("Agent Run operational authority", () => {
     );
     await screen.findByRole("button", { name: "Approve" });
 
-    await user.click(screen.getByRole("button", { name: "Compare Strengths" }));
+    await user.click(screen.getByRole("button", { name: "Compare Options" }));
     await screen.findByRole("heading", {
-      name: "Compare Proposal Strength Previews",
+      name: "Compare Options",
     });
-    await user.click(screen.getByRole("radio", { name: "50% strength" }));
+    await user.click(screen.getByRole("radio", { name: "Subtle, Opacity 25%" }));
     await user.click(
-      screen.getByRole("button", { name: "Choose Selected Strength" }),
+      screen.getByRole("button", { name: /^Use Subtle/ }),
     );
     expect(
       screen.getByRole("region", { name: "Exact proposal review details" })
         .textContent,
     ).toMatch(/Opacity:\s*25%/);
 
-    await user.click(screen.getByRole("button", { name: "Compare Strengths" }));
+    await user.click(screen.getByRole("button", { name: "Compare Options" }));
     await screen.findByRole("heading", {
-      name: "Compare Proposal Strength Previews",
+      name: "Compare Options",
     });
     await user.click(
-      screen.getByRole("radio", { name: "Proposed strength (100%)" }),
+      screen.getByRole("radio", { name: "Proposed, Opacity 25%" }),
     );
     await user.click(
-      screen.getByRole("button", { name: "Choose Selected Strength" }),
+      screen.getByRole("button", { name: /^Use Proposed/ }),
     );
 
     const details = screen.getByRole("region", {
@@ -2061,13 +2178,13 @@ describe("Agent Run operational authority", () => {
       screen.getByRole("button", { name: /Ask Gemini For A Proposal/i }),
     );
     await screen.findByRole("button", { name: "Approve" });
-    await user.click(screen.getByRole("button", { name: "Compare Strengths" }));
+    await user.click(screen.getByRole("button", { name: "Compare Options" }));
     await screen.findByRole("heading", {
-      name: "Compare Proposal Strength Previews",
+      name: "Compare Options",
     });
-    await user.click(screen.getByRole("radio", { name: "50% strength" }));
+    await user.click(screen.getByRole("radio", { name: "Subtle, Opacity 75%" }));
     await user.click(
-      screen.getByRole("button", { name: "Choose Selected Strength" }),
+      screen.getByRole("button", { name: /^Use Subtle/ }),
     );
     // 75% opacity is not bound by the reviewed goal ("...to 50%."), so the
     // unchanged execution policy rejects the swapped edit before any executor
@@ -2102,7 +2219,7 @@ describe("Agent Run operational authority", () => {
     await screen.findByRole("button", { name: "Approve" });
     expect(screen.queryByRole("button", { name: "Preview" })).toBeNull();
     expect(
-      screen.queryByRole("button", { name: "Compare Strengths" }),
+      screen.queryByRole("button", { name: "Compare Options" }),
     ).toBeNull();
     expect(previewCoordinator.create).not.toHaveBeenCalled();
   }, 15000);
@@ -2541,6 +2658,67 @@ describe("ADR 0014 tighten-only operation policy seam", () => {
     expect(settings.textContent).not.toContain("approved plan allowance");
   }, 30000);
 
+  it("shows no plan warning for an ordinary proposal after a plan is declined", async () => {
+    const user = userEvent.setup();
+    installDocument();
+    const plannedLayerStep = {
+      targetKind: "active-layer",
+      tool: "gimpshop.set_layer_properties",
+    } as const;
+    let providerTurn = 0;
+    companion.requestTurn.mockImplementation(
+      (request: Parameters<typeof responseFor>[0]) => {
+        providerTurn += 1;
+        return Promise.resolve(
+          responseFor(
+            request,
+            providerTurn === 1
+              ? {
+                  kind: "plan-proposal",
+                  steps: [plannedLayerStep, plannedLayerStep],
+                }
+              : LAYER_OPACITY_PROPOSAL,
+            { actionId: `declined-plan-option-${providerTurn}` },
+          ),
+        );
+      },
+    );
+    const fake = fakePreviewCoordinator({
+      requestStrengthVariantPreviews: vi.fn(async () => ({
+        code: "strength-variants-previewed" as const,
+        committed: false as const,
+        family: "set-layer-properties" as const,
+        sourceRevision: 0,
+        variants: [
+          strengthVariantEntry(50, 7500, "a".repeat(64)),
+          strengthVariantEntry(100, 5000, "b".repeat(64)),
+          strengthVariantEntry(150, 2500, "c".repeat(64)),
+        ],
+      })),
+    });
+    previewCoordinator.create.mockReturnValue(fake);
+    renderWorkspace();
+
+    await user.click(screen.getByTestId("agent-run-plan-mode-toggle"));
+    await prepareAndApprove(user, "Set the active layer opacity to 50%.");
+    await user.click(
+      screen.getByRole("button", { name: /Ask Gemini For A Proposal/i }),
+    );
+    const plan = await screen.findByTestId("agent-run-plan-review");
+    await user.click(within(plan).getByRole("button", { name: "Decline Plan" }));
+    await screen.findByRole("button", { name: "Approve" });
+    await user.click(screen.getByRole("button", { name: "Compare Options" }));
+    const heading = await screen.findByRole("heading", {
+      name: "Compare Options",
+    });
+    const sheet = heading.closest("section") as HTMLElement;
+
+    expect(within(sheet).getAllByRole("radio")).toHaveLength(3);
+    expect(within(sheet).queryByText(/reviewed plan/i)).toBeNull();
+    expect(within(sheet).queryByText(/plan allowance/i)).toBeNull();
+    expect(localExecution.execute).not.toHaveBeenCalled();
+  }, 15000);
+
   it("drops plan proof and plan-scoped relief before a chosen strength variant can execute", async () => {
     const user = userEvent.setup();
     installDocument();
@@ -2628,18 +2806,42 @@ describe("ADR 0014 tighten-only operation policy seam", () => {
       );
     });
     await screen.findByRole("button", { name: "Approve" });
-    await user.click(screen.getByRole("button", { name: "Compare Strengths" }));
+    await user.click(screen.getByRole("button", { name: "Compare Options" }));
     await screen.findByRole("heading", {
-      name: "Compare Proposal Strength Previews",
+      name: "Compare Options",
     });
-    await user.click(screen.getByRole("radio", { name: "50% strength" }));
+    await user.click(screen.getByRole("radio", { name: "Subtle, Opacity 75%" }));
+    expect(
+      screen.getByText(/reviewed plan will end.*one-at-a-time limits/i),
+    ).toBeTruthy();
     await user.click(
-      screen.getByRole("button", { name: "Choose Selected Strength" }),
+      screen.getByRole("button", { name: /^Use Subtle/ }),
     );
     expect(
       screen.getByRole("region", { name: "Exact proposal review details" })
         .textContent,
     ).toMatch(/Opacity:\s*75%/);
+    expect(
+      within(
+        screen.getByRole("region", { name: "Local proposal preview" }),
+      ).getByRole("status").textContent,
+    ).toContain("If you approve these values, the reviewed plan will end");
+
+    // A second comparison treats the staged proposal as already outside the
+    // matched plan step. Its Proposed tier means "current staged values," not
+    // the provider's original planned values, so it must not claim the plan is
+    // preserved.
+    await user.click(screen.getByRole("button", { name: "Compare Options" }));
+    await screen.findByRole("heading", { name: "Compare Options" });
+    expect(
+      screen.getByText(
+        "These values are outside the reviewed plan. Any approval ends that plan and uses ordinary one-at-a-time limits.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.queryByText("This keeps the reviewed plan unchanged."),
+    ).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Back to Proposal" }));
 
     await user.click(screen.getByRole("button", { name: "Approve" }));
     await waitFor(() => expect(companion.requestTurn).toHaveBeenCalledTimes(3));
@@ -2762,13 +2964,13 @@ describe("ADR 0014 tighten-only operation policy seam", () => {
       );
     });
     await screen.findByRole("button", { name: "Approve" });
-    await user.click(screen.getByRole("button", { name: "Compare Strengths" }));
+    await user.click(screen.getByRole("button", { name: "Compare Options" }));
     await screen.findByRole("heading", {
-      name: "Compare Proposal Strength Previews",
+      name: "Compare Options",
     });
-    await user.click(screen.getByRole("radio", { name: "50% strength" }));
+    await user.click(screen.getByRole("radio", { name: "Subtle, Opacity 75%" }));
     await user.click(
-      screen.getByRole("button", { name: "Choose Selected Strength" }),
+      screen.getByRole("button", { name: /^Use Subtle/ }),
     );
     expect(
       screen.getByRole("region", { name: "Exact proposal review details" })

@@ -4453,7 +4453,7 @@ test("auto-undoes a milestone-deferred mutation whose expectation failed and sur
   browserErrors.assertClean();
 });
 
-// Real-browser Preview/Compare Strengths exercise the disposable branch for
+// Real-browser Preview/Compare Options exercise the disposable branch for
 // real: the proposal-preview coordinator runs the checked executor inside
 // editorStore.withRevertedDocumentState, whose transient branch commit
 // publishes a *different* document object to the store. The workspace's
@@ -4462,7 +4462,7 @@ test("auto-undoes a milestone-deferred mutation whose expectation failed and sur
 // operator document switch, and still re-check identity fail-closed once the
 // branch settles. The jsdom suite cannot cover this because its mocked
 // withRevertedDocumentState never touches the store.
-test("previews an uncommitted proposal capture and swaps the pending proposal for a chosen strength variant", async ({
+test("previews an uncommitted proposal capture and stages one exact local option", async ({
   page,
 }) => {
   const browserErrors = collectBrowserErrors(page);
@@ -4509,7 +4509,7 @@ test("previews an uncommitted proposal capture and swaps the pending proposal fo
     previewSection.getByRole("button", { name: "Preview" }),
   ).toBeVisible();
   await expect(
-    previewSection.getByRole("button", { name: "Compare Strengths" }),
+    previewSection.getByRole("button", { name: "Compare Options" }),
   ).toBeVisible();
   const before = await editorMutationState(page);
   expect(before).toEqual({ effects: 0, redo: 0, revision: 1, undo: 0 });
@@ -4525,27 +4525,83 @@ test("previews an uncommitted proposal capture and swaps the pending proposal fo
   expect(await editorMutationState(page)).toEqual(before);
 
   await previewSection
-    .getByRole("button", { name: "Compare Strengths" })
+    .getByRole("button", { name: "Compare Options" })
     .click();
+  const optionsHeading = workspace.getByRole("heading", {
+    name: "Compare Options",
+  });
+  await expect(optionsHeading).toBeVisible();
+  const optionSheet = optionsHeading.locator("..");
+  await expect(optionSheet.getByRole("img")).toHaveCount(1);
   await expect(
-    workspace.getByRole("radio", { name: "50% strength", exact: true }),
+    workspace.getByRole("radio", { name: "Subtle, Contrast 0.1" }),
   ).toBeVisible();
+  const proposed = workspace.getByRole("radio", {
+    name: "Proposed, Contrast 0.2",
+  });
+  await expect(proposed).toBeChecked();
+  await expect(proposed).toBeFocused();
   await expect(
-    workspace.getByRole("radio", { name: "Proposed strength (100%)" }),
-  ).toBeVisible();
+    conversation.getByRole("button", { name: "Approve" }),
+  ).toHaveCount(0);
+  expect(await editorMutationState(page)).toEqual(before);
+
+  // Escape works from the autofocused radio (an input that the global typing
+  // shortcut guard intentionally ignores) and restores the originating
+  // control's focus without consuming an option.
+  await page.keyboard.press("Escape");
+  await expect(optionsHeading).toHaveCount(0);
+  await expect(
+    previewSection.getByRole("button", { name: "Compare Options" }),
+  ).toBeFocused();
+  expect(await editorMutationState(page)).toEqual(before);
+
+  // The visible Back path provides the same no-op focus handoff.
+  await previewSection.getByRole("button", { name: "Compare Options" }).click();
+  await expect(optionsHeading).toBeVisible();
+  await optionSheet.getByRole("button", { name: "Back to Proposal" }).click();
+  await expect(
+    previewSection.getByRole("button", { name: "Compare Options" }),
+  ).toBeFocused();
+  expect(await editorMutationState(page)).toEqual(before);
+
+  // Mounted phone-width proof: the decision surface remains contained, every
+  // option/action target stays at least 44px high, and the one-hero layout is
+  // still operable after the responsive workspace switches presentation.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await previewSection.getByRole("button", { name: "Compare Options" }).click();
+  await expect(optionsHeading).toBeVisible();
+  await expect(optionSheet.getByRole("img")).toHaveCount(1);
+  for (const target of [
+    optionSheet.locator('label[data-agent-proposal-option="subtle"]'),
+    optionSheet.locator('label[data-agent-proposal-option="proposed"]'),
+    optionSheet.locator('label[data-agent-proposal-option="strong"]'),
+    optionSheet.getByRole("button", { name: /^Use Proposed/ }),
+    optionSheet.getByRole("button", { name: "Back to Proposal" }),
+  ]) {
+    const box = await target.boundingBox();
+    expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+  }
+  for (const surface of [workspace, optionSheet]) {
+    const dimensions = await surface.evaluate((element) => ({
+      clientWidth: element.clientWidth,
+      scrollWidth: element.scrollWidth,
+    }));
+    expect(dimensions.scrollWidth).toBeLessThanOrEqual(dimensions.clientWidth);
+  }
   const strongVariant = workspace.getByRole("radio", {
-    name: "150% strength",
+    name: "Strong, Contrast 0.3",
   });
   await strongVariant.check();
   await workspace
-    .getByRole("button", { name: "Choose Selected Strength" })
+    .getByRole("button", { name: /^Use Strong · Contrast 0\.3/ })
     .click();
 
   // Selection swaps the pending review card to the exact variant proposal —
   // it applies nothing, and the model's expectation for the original strength
   // is dropped rather than re-attributed to the human's choice.
   await expect(workspace).toContainText(
-    "Staged a different strength. Nothing was applied and no budget was used — review the exact values, then approve when you are ready.",
+    "Staged a different option. Nothing was applied and no budget was used — review the exact values, then approve when you are ready.",
   );
   await expect(
     workspace.getByRole("region", { name: "Exact proposal review details" }),
@@ -4603,7 +4659,7 @@ test("reviews a committed result through the visual comparator with wipe and hea
     workspace.getByRole("button", { exact: true, name: "Preview" }),
   ).toHaveCount(0);
   await expect(
-    workspace.getByRole("button", { exact: true, name: "Compare Strengths" }),
+    workspace.getByRole("button", { exact: true, name: "Compare Options" }),
   ).toHaveCount(0);
   await approvePendingAgentProposal(page, workspace);
 

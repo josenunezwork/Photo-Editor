@@ -71,6 +71,13 @@ describe('the container-query helpers in src/index.css', () => {
     expect(containerRule('cq-grid-thumbs', 720)).toBe('repeat(3, minmax(0, 1fr))');
   });
 
+  it('keeps exact-option radios stacked at extreme zoom and three-up at 280px', () => {
+    expect(containerRule('cq-grid-options', 280)).toBe(
+      'repeat(3, minmax(0, 1fr))',
+    );
+    expect(INDEX_CSS.match(/\.cq-grid-options/g)).toHaveLength(1);
+  });
+
   it('keeps the CSS breakpoint and the component constant the same number', () => {
     // Two constants, one meaning: if the CSS breakpoint moves, this fails
     // until AGENT_DIFF_TWO_UP_MIN_CONTAINER_PX moves with it.
@@ -93,8 +100,9 @@ describe('the fixed components stay container-driven', () => {
     expect(DIFF_VIEWER).toContain('cq-grid-pair');
   });
 
-  it('both contact sheets mark their roots cq-inline and their rails cq-grid-thumbs', () => {
+  it('both contact sheets mark their roots cq-inline and use their dedicated rails', () => {
     expect(CONTACT_SHEET.match(/className="cq-inline /g)).toHaveLength(2);
-    expect(CONTACT_SHEET.match(/cq-grid-thumbs/g)).toHaveLength(2);
+    expect(CONTACT_SHEET.match(/cq-grid-thumbs/g)).toHaveLength(1);
+    expect(CONTACT_SHEET.match(/cq-grid-options/g)).toHaveLength(1);
   });
 });

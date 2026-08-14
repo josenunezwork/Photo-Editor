@@ -49,6 +49,8 @@ import type { Document } from "@/model/Document";
 export const PROPOSAL_PREVIEW_MAX_BYTES = 350_000;
 export const PROPOSAL_PREVIEW_MAX_EDGE = 512;
 export const PROPOSAL_PREVIEW_MIN_EDGE = 64;
+/** One comparison retains at most three bounded local captures. */
+export const PROPOSAL_STRENGTH_VARIANT_MAX_TOTAL_BYTES = 1_000_000;
 
 /** The closed non-destructive proposal families a preview may render. */
 export const PROPOSAL_PREVIEWABLE_FAMILIES = [
@@ -113,6 +115,7 @@ export type ProposalPreviewOutcomeV1 =
   | Readonly<{ code: "witness-unavailable" }>
   | Readonly<{ code: "proposal-not-applicable"; detail: ProposalPreviewExecutionDetailV1 }>
   | Readonly<{ code: "capture-unavailable" }>
+  | Readonly<{ code: "document-changed" }>
   | Readonly<{ code: "restore-mismatch" }>
   | Readonly<{ code: "cancelled" }>;
 
@@ -147,6 +150,19 @@ export interface ProposalPreviewCoordinator {
     request: AgentProposalPreviewRequestV1,
     options?: ProposalPreviewRequestOptions,
   ) => Promise<ProposalStrengthVariantPreviewOutcomeV1>;
+  /**
+   * Consumes one exact member of the still-live in-memory comparison set.
+   * This only returns a concrete proposal for the caller's ordinary review;
+   * it never executes or grants anything.
+   */
+  readonly selectStrengthVariant: (
+    comparison: ProposalStrengthVariantPreviewedV1,
+    variant: ProposalStrengthVariantEntryV1,
+  ) => ProposalStrengthVariantSelectionOutcomeV1;
+  /** Revokes a comparison set without selecting anything. */
+  readonly discardStrengthVariants: (
+    comparison: ProposalStrengthVariantPreviewedV1,
+  ) => void;
   /** Teardown-safe: cancels the live preview cooperatively and drains the queue. */
   readonly dispose: () => void;
 }
@@ -242,6 +258,8 @@ const VARIANT_CANONICAL_BUDGET: CanonicalJsonBudget = Object.freeze({
 export interface ProposalStrengthVariantV1 {
   readonly scalePercent: ProposalStrengthVariantScalePercentV1;
   readonly family: ProposalPreviewableFamilyV1;
+  /** Exact locally derived values that differ across the rendered options. */
+  readonly exactValues: readonly ProposalStrengthVariantExactValueV1[];
   /** SHA-256 over the canonical `{ family, proposal }` JSON; distinct per concrete variant. */
   readonly fingerprint: Sha256Hex;
   /** The concrete modified proposal, re-validated through the same closed family parser. */
@@ -257,6 +275,16 @@ export interface ProposalStrengthVariantEntryV1 extends ProposalStrengthVariantV
   readonly sourceRevision: number;
 }
 
+/** Registry-backed display metadata; never model-authored and never executable. */
+export interface ProposalStrengthVariantExactValueV1 {
+  readonly parameter: string;
+  readonly label: string;
+  /** Human display unit: opacity is already converted from bps to percent. */
+  readonly value: number;
+  /** Registry suffix (including any deliberate leading space), or null. */
+  readonly suffix: string | null;
+}
+
 export type ProposalStrengthVariantDerivationV1 =
   | Readonly<{ code: "derived"; family: ProposalPreviewableFamilyV1; variants: readonly ProposalStrengthVariantV1[] }>
   | Readonly<{ code: "family-not-previewable"; family: ProposalPreviewRejectedFamilyV1 }>
@@ -266,17 +294,19 @@ export type ProposalStrengthVariantDerivationV1 =
 
 export type ProposalStrengthVariantFailureDetailV1 =
   | Exclude<ProposalPreviewOutcomeV1["code"], "previewed" | "cancelled" | "restore-mismatch">
-  | "document-changed";
+  | "preview-budget-exceeded";
+
+export interface ProposalStrengthVariantPreviewedV1 {
+  readonly code: "strength-variants-previewed";
+  /** No variant preview commits anything: literal, load-bearing `false`. */
+  readonly committed: false;
+  readonly family: ProposalPreviewableFamilyV1;
+  readonly sourceRevision: number;
+  readonly variants: readonly ProposalStrengthVariantEntryV1[];
+}
 
 export type ProposalStrengthVariantPreviewOutcomeV1 =
-  | Readonly<{
-      code: "strength-variants-previewed";
-      /** No variant preview commits anything: literal, load-bearing `false`. */
-      committed: false;
-      family: ProposalPreviewableFamilyV1;
-      sourceRevision: number;
-      variants: readonly ProposalStrengthVariantEntryV1[];
-    }>
+  | Readonly<ProposalStrengthVariantPreviewedV1>
   | Readonly<{ code: "family-not-previewable"; family: ProposalPreviewRejectedFamilyV1 }>
   | Readonly<{ code: "unknown-family" }>
   | Readonly<{ code: "invalid-proposal" }>
@@ -288,6 +318,14 @@ export type ProposalStrengthVariantPreviewOutcomeV1 =
     }>
   | Readonly<{ code: "restore-mismatch" }>
   | Readonly<{ code: "cancelled" }>;
+
+export type ProposalStrengthVariantSelectionOutcomeV1 =
+  | Readonly<{
+      code: "selected";
+      variant: ProposalStrengthVariantEntryV1;
+    }>
+  | Readonly<{ code: "selection-invalid" }>
+  | Readonly<{ code: "selection-stale" }>;
 
 /** Bounded decimal cleanup so scaled slider values stay presentable and stable. */
 function roundMicro(value: number): number {
@@ -441,6 +479,81 @@ function reparseProposal(family: ProposalPreviewableFamilyV1, raw: unknown): unk
   }
 }
 
+function registryExactValues(
+  op: AgentManageEffectV1["op"] | AgentAddAdjustmentV1["op"],
+  params: Readonly<Record<string, AgentEffectParamV1>> | undefined,
+  opacityBps: number | undefined,
+): readonly ProposalStrengthVariantExactValueV1[] {
+  const values: ProposalStrengthVariantExactValueV1[] = [];
+  if (params) {
+    for (const spec of getOpDefinition(op).params) {
+      const value = params[spec.name];
+      if (
+        (spec.kind === "slider" || spec.kind === "angle") &&
+        typeof value === "number"
+      ) {
+        values.push(
+          frozen({
+            parameter: spec.name,
+            label: spec.label,
+            value,
+            suffix: spec.suffix ?? null,
+          }),
+        );
+      }
+    }
+  }
+  if (opacityBps !== undefined) {
+    values.push(
+      frozen({
+        parameter: "opacityBps",
+        label: "Opacity",
+        value: opacityBps / 100,
+        suffix: "%",
+      }),
+    );
+  }
+  return Object.freeze(values);
+}
+
+/**
+ * Exact values displayed beside a rendered option. The same closed parser and
+ * registry that admitted/scaled the proposal supply every label and suffix;
+ * raw provider parameter ids never become option copy.
+ */
+function proposalStrengthVariantExactValues(
+  family: ProposalPreviewableFamilyV1,
+  proposal: unknown,
+): readonly ProposalStrengthVariantExactValueV1[] {
+  switch (family) {
+    case "manage-effect": {
+      const parsed = parseAgentManageEffectV1(proposal);
+      return parsed
+        ? registryExactValues(parsed.op, parsed.params, parsed.opacityBps)
+        : Object.freeze([]);
+    }
+    case "add-adjustment": {
+      const parsed = parseAgentAddAdjustmentV1(proposal);
+      return parsed
+        ? registryExactValues(parsed.op, parsed.params, parsed.opacityBps)
+        : Object.freeze([]);
+    }
+    case "set-layer-properties": {
+      const parsed = parseAgentSetLayerPropertiesV1(proposal);
+      return parsed?.opacityBps === undefined
+        ? Object.freeze([])
+        : Object.freeze([
+            frozen({
+              parameter: "opacityBps",
+              label: "Opacity",
+              value: parsed.opacityBps / 100,
+              suffix: "%",
+            }),
+          ]);
+    }
+  }
+}
+
 /**
  * Whether a locally derived variant is canonically the same proposal the
  * review card already holds. Reference equality is deliberately insufficient:
@@ -542,6 +655,10 @@ export async function deriveProposalStrengthVariants(
       family: previewable.family,
       fingerprint,
       proposal,
+      exactValues: proposalStrengthVariantExactValues(
+        previewable.family,
+        proposal,
+      ),
       request: variantRequest(previewable, proposal),
     }));
   }
@@ -599,10 +716,58 @@ function safeGeneration(runtime: ProposalPreviewCoordinatorRuntime): number | nu
   }
 }
 
+/**
+ * One comparison-wide source witness. Exact object identity closes same-id /
+ * same-revision ABA gaps while the generation protects Canvas-hosted resource
+ * changes that do not need to replace the model object.
+ */
+interface PreviewSourceWitness {
+  readonly document: Document;
+  readonly history: unknown;
+  readonly generation: number;
+}
+
+function capturePreviewSourceWitness(
+  runtime: ProposalPreviewCoordinatorRuntime,
+):
+  | Readonly<{ code: "witness"; witness: PreviewSourceWitness }>
+  | Readonly<{ code: "document-missing" }>
+  | Readonly<{ code: "witness-unavailable" }> {
+  const generation = safeGeneration(runtime);
+  if (generation === null) return frozen({ code: "witness-unavailable" as const });
+  const state = useEditorStore.getState();
+  if (!state.document) return frozen({ code: "document-missing" as const });
+  return frozen({
+    code: "witness" as const,
+    witness: frozen({
+      document: state.document,
+      history: state.history,
+      generation,
+    }),
+  });
+}
+
+function previewSourceWitnessIsLive(
+  runtime: ProposalPreviewCoordinatorRuntime,
+  witness: PreviewSourceWitness,
+): boolean {
+  try {
+    const state = useEditorStore.getState();
+    return (
+      state.document === witness.document &&
+      state.history === witness.history &&
+      safeGeneration(runtime) === witness.generation
+    );
+  } catch {
+    return false;
+  }
+}
+
 async function renderProposalPreviewOnce(
   runtime: ProposalPreviewCoordinatorRuntime,
   request: AgentProposalPreviewRequestV1,
   signal: AbortSignal,
+  expectedSource?: PreviewSourceWitness,
 ): Promise<ProposalPreviewOutcomeV1> {
   const classified = classifyPreviewRequest(request);
   if (classified.code !== "previewable") return classified;
@@ -612,11 +777,18 @@ async function renderProposalPreviewOnce(
 
   const withRevertedDocumentState = runtime.actions.withRevertedDocumentState;
   if (!withRevertedDocumentState) return frozen({ code: "branch-unavailable" as const });
-  const sourceGeneration = safeGeneration(runtime);
-  if (sourceGeneration === null) return frozen({ code: "witness-unavailable" as const });
-  const source = useEditorStore.getState().document;
-  if (!source) return frozen({ code: "document-missing" as const });
-  const historyBefore = useEditorStore.getState().history;
+  const captured = capturePreviewSourceWitness(runtime);
+  if (captured.code !== "witness") return captured;
+  const sourceWitness = captured.witness;
+  if (
+    expectedSource &&
+    (sourceWitness.document !== expectedSource.document ||
+      sourceWitness.history !== expectedSource.history ||
+      sourceWitness.generation !== expectedSource.generation)
+  )
+    return frozen({ code: "document-changed" as const });
+  const source = sourceWitness.document;
+  const historyBefore = sourceWitness.history;
 
   let outcome: ProposalPreviewOutcomeV1 | null = null;
   let branchError: unknown = null;
@@ -689,7 +861,10 @@ async function renderProposalPreviewOnce(
   let restored = false;
   try {
     const state = useEditorStore.getState();
-    restored = state.document === source && state.history === historyBefore && safeGeneration(runtime) === sourceGeneration;
+    restored =
+      state.document === source &&
+      state.history === historyBefore &&
+      safeGeneration(runtime) === sourceWitness.generation;
   } catch {
     restored = false;
   }
@@ -711,21 +886,35 @@ export function createProposalPreviewCoordinator(
   let tail: Promise<unknown> = Promise.resolve();
   let disposed = false;
   const disposeController = new AbortController();
+  const comparisonSets = new WeakMap<
+    ProposalStrengthVariantPreviewedV1,
+    Readonly<{
+      variants: ReadonlySet<ProposalStrengthVariantEntryV1>;
+      witness: PreviewSourceWitness;
+    }>
+  >();
 
-  const requestPreview = (
-    request: AgentProposalPreviewRequestV1,
-    options: ProposalPreviewRequestOptions = {},
-  ): Promise<ProposalPreviewOutcomeV1> => {
-    if (disposed) return Promise.resolve(CANCELLED);
+  /** One queue job may contain one preview or the entire atomic option set. */
+  const enqueue = <Outcome,>(
+    options: ProposalPreviewRequestOptions,
+    cancelled: Outcome,
+    work: (signal: AbortSignal) => Promise<Outcome>,
+  ): Promise<Outcome> => {
+    if (disposed) return Promise.resolve(cancelled);
     const run = tail.then(async () => {
       const controller = new AbortController();
       const abort = () => controller.abort();
       disposeController.signal.addEventListener("abort", abort, { once: true });
       options.signal?.addEventListener("abort", abort, { once: true });
-      if (disposed || disposeController.signal.aborted || options.signal?.aborted) controller.abort();
+      if (
+        disposed ||
+        disposeController.signal.aborted ||
+        options.signal?.aborted
+      )
+        controller.abort();
       try {
-        if (controller.signal.aborted) return CANCELLED;
-        return await renderProposalPreviewOnce(runtime, request, controller.signal);
+        if (controller.signal.aborted) return cancelled;
+        return await work(controller.signal);
       } finally {
         disposeController.signal.removeEventListener("abort", abort);
         options.signal?.removeEventListener("abort", abort);
@@ -738,53 +927,138 @@ export function createProposalPreviewCoordinator(
     return run;
   };
 
-  const requestStrengthVariantPreviews = async (
+  const requestPreview = (
     request: AgentProposalPreviewRequestV1,
     options: ProposalPreviewRequestOptions = {},
-  ): Promise<ProposalStrengthVariantPreviewOutcomeV1> => {
-    if (disposed || disposeController.signal.aborted || options.signal?.aborted) return CANCELLED;
-    const derivation = await deriveProposalStrengthVariants(request);
-    if (derivation.code !== "derived") return derivation;
-    const entries: ProposalStrengthVariantEntryV1[] = [];
-    let sourceRevision: number | null = null;
-    for (const variant of derivation.variants) {
-      const outcome = await requestPreview(variant.request, options);
-      if (outcome.code === "cancelled") return CANCELLED;
-      if (outcome.code === "restore-mismatch") return frozen({ code: "restore-mismatch" as const });
-      if (outcome.code !== "previewed") {
-        const detail: ProposalStrengthVariantFailureDetailV1 = outcome.code;
-        return frozen({ code: "variant-preview-unavailable" as const, scalePercent: variant.scalePercent, detail });
-      }
-      if (sourceRevision === null) sourceRevision = outcome.sourceRevision;
-      else if (outcome.sourceRevision !== sourceRevision) {
-        // The live document moved between sequential variants; the sheet
-        // would mix captures of two different source states.
-        return frozen({
-          code: "variant-preview-unavailable" as const,
-          scalePercent: variant.scalePercent,
-          detail: "document-changed" as const,
+  ): Promise<ProposalPreviewOutcomeV1> =>
+    enqueue<ProposalPreviewOutcomeV1>(options, CANCELLED, (signal) =>
+      renderProposalPreviewOnce(runtime, request, signal),
+    );
+
+  const requestStrengthVariantPreviews = (
+    request: AgentProposalPreviewRequestV1,
+    options: ProposalPreviewRequestOptions = {},
+  ): Promise<ProposalStrengthVariantPreviewOutcomeV1> =>
+    enqueue<ProposalStrengthVariantPreviewOutcomeV1>(
+      options,
+      CANCELLED,
+      async (signal) => {
+        // Capture once, before hashing/derivation yields. Every option must
+        // render from this exact source or the entire comparison is refused.
+        const captured = capturePreviewSourceWitness(runtime);
+        const derivation = await deriveProposalStrengthVariants(request);
+        if (derivation.code !== "derived") return derivation;
+        if (signal.aborted) return CANCELLED;
+        const firstScale = derivation.variants[0]?.scalePercent ?? 100;
+        if (captured.code !== "witness")
+          return frozen({
+            code: "variant-preview-unavailable" as const,
+            scalePercent: firstScale,
+            detail: captured.code,
+          });
+
+        const witness = captured.witness;
+        const entries: ProposalStrengthVariantEntryV1[] = [];
+        let totalBytes = 0;
+        for (const variant of derivation.variants) {
+          const outcome = await renderProposalPreviewOnce(
+            runtime,
+            variant.request,
+            signal,
+            witness,
+          );
+          if (outcome.code === "cancelled") return CANCELLED;
+          if (outcome.code === "restore-mismatch")
+            return frozen({ code: "restore-mismatch" as const });
+          if (outcome.code !== "previewed") {
+            const detail: ProposalStrengthVariantFailureDetailV1 = outcome.code;
+            return frozen({
+              code: "variant-preview-unavailable" as const,
+              scalePercent: variant.scalePercent,
+              detail,
+            });
+          }
+          if (outcome.sourceRevision !== witness.document.revision) {
+            return frozen({
+              code: "variant-preview-unavailable" as const,
+              scalePercent: variant.scalePercent,
+              detail: "document-changed" as const,
+            });
+          }
+          totalBytes += outcome.preview.byteLength;
+          if (totalBytes > PROPOSAL_STRENGTH_VARIANT_MAX_TOTAL_BYTES) {
+            return frozen({
+              code: "variant-preview-unavailable" as const,
+              scalePercent: variant.scalePercent,
+              detail: "preview-budget-exceeded" as const,
+            });
+          }
+          entries.push(
+            frozen({
+              ...variant,
+              committed: false as const,
+              preview: outcome.preview,
+              sourceRevision: outcome.sourceRevision,
+            }),
+          );
+        }
+        if (entries.length < 2)
+          return frozen({ code: "no-scalable-delta" as const });
+        if (!previewSourceWitnessIsLive(runtime, witness)) {
+          return frozen({
+            code: "variant-preview-unavailable" as const,
+            scalePercent: entries[entries.length - 1]?.scalePercent ?? 100,
+            detail: "document-changed" as const,
+          });
+        }
+        const comparison: ProposalStrengthVariantPreviewedV1 = frozen({
+          code: "strength-variants-previewed" as const,
+          committed: false as const,
+          family: derivation.family,
+          sourceRevision: witness.document.revision,
+          variants: Object.freeze(entries),
         });
-      }
-      entries.push(frozen({
-        ...variant,
-        committed: false as const,
-        preview: outcome.preview,
-        sourceRevision: outcome.sourceRevision,
-      }));
+        comparisonSets.set(
+          comparison,
+          frozen({
+            variants: new Set(entries),
+            witness,
+          }),
+        );
+        return comparison;
+      },
+    );
+
+  const selectStrengthVariant = (
+    comparison: ProposalStrengthVariantPreviewedV1,
+    variant: ProposalStrengthVariantEntryV1,
+  ): ProposalStrengthVariantSelectionOutcomeV1 => {
+    if (disposed) return frozen({ code: "selection-stale" as const });
+    const registered = comparisonSets.get(comparison);
+    if (!registered) return frozen({ code: "selection-invalid" as const });
+    // A forged member attempt consumes the set fail-closed; it cannot probe a
+    // live token and then try a different object.
+    if (!registered.variants.has(variant)) {
+      comparisonSets.delete(comparison);
+      return frozen({ code: "selection-invalid" as const });
     }
-    if (sourceRevision === null) return frozen({ code: "no-scalable-delta" as const });
-    return frozen({
-      code: "strength-variants-previewed" as const,
-      committed: false as const,
-      family: derivation.family,
-      sourceRevision,
-      variants: Object.freeze(entries),
-    });
+    if (!previewSourceWitnessIsLive(runtime, registered.witness)) {
+      comparisonSets.delete(comparison);
+      return frozen({ code: "selection-stale" as const });
+    }
+    comparisonSets.delete(comparison);
+    return frozen({ code: "selected" as const, variant });
   };
 
   return Object.freeze({
     requestPreview,
     requestStrengthVariantPreviews,
+    selectStrengthVariant,
+    discardStrengthVariants: (
+      comparison: ProposalStrengthVariantPreviewedV1,
+    ) => {
+      comparisonSets.delete(comparison);
+    },
     dispose: () => {
       disposed = true;
       disposeController.abort();

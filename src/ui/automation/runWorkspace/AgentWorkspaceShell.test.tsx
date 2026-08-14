@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/ui/automation/AgentRunWorkspace", () => ({
-  AgentRunWorkspace: () => <div>Agent Run body</div>,
+  AgentRunWorkspace: () => <textarea aria-label="Mock Agent Run goal" />,
 }));
 
 import { useAgentWorkspaceStore } from "@/lib/agentWorkspaceLayout";
@@ -32,6 +32,41 @@ function renderShell(onClose = vi.fn()) {
 }
 
 describe("AgentWorkspaceShell close guard", () => {
+  it("preserves the same live run subtree across column and sheet presentations", async () => {
+    const user = userEvent.setup();
+    const view = render(
+      <TooltipProvider>
+        <AgentWorkspaceShell onClose={() => undefined} presentation="column" />
+      </TooltipProvider>,
+    );
+    const goal = screen.getByRole("textbox", { name: "Mock Agent Run goal" });
+    await user.type(goal, "Keep this pending review");
+
+    view.rerender(
+      <TooltipProvider>
+        <AgentWorkspaceShell onClose={() => undefined} presentation="sheet" />
+      </TooltipProvider>,
+    );
+
+    expect(screen.getByRole("dialog", { name: "Agent Run" })).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "Mock Agent Run goal" })).toBe(
+      goal,
+    );
+    expect((goal as HTMLTextAreaElement).value).toBe(
+      "Keep this pending review",
+    );
+
+    view.rerender(
+      <TooltipProvider>
+        <AgentWorkspaceShell onClose={() => undefined} presentation="column" />
+      </TooltipProvider>,
+    );
+    expect(screen.queryByRole("dialog", { name: "Agent Run" })).toBeNull();
+    expect(screen.getByRole("textbox", { name: "Mock Agent Run goal" })).toBe(
+      goal,
+    );
+  });
+
   it("states the loss, preserves the run on cancel, and closes only after confirmation", async () => {
     useAgentWorkspaceStore.setState({ liveRunGuard: true });
     const onClose = renderShell();

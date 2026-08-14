@@ -448,7 +448,7 @@ expectation grammar into a frozen, zero-authority verdict. `agent/agentCheckpoin
 computes bounded alpha-aware diff mask/heatmap rasters, and the `checkpointDiffImage` capability on
 `agent/canvasPort` is the canvas-owned seam that captures and encodes them under the same
 identity/revision fences as metric checkpoint diffs. `app/proposalPreviewCoordinator` renders
-uncommitted proposal previews and bounded strength variants inside disposable reverted branches
+uncommitted proposal previews and bounded exact options inside disposable reverted branches
 through the existing checked executors — the transient revision never survives and every outcome is
 literally `committed: false`. `agent/agentRunTelemetry` is a pure, clock-injected budget/latency
 model with no cost fields, and `agent/agentRunHistoryStore` is a separate client-only IndexedDB

@@ -603,18 +603,21 @@ agent's own claim, not the system's, and it is what the verdict badge will later
 render in percent with at most one decimal; the underlying measurement, receipts, and journal keep
 the exact basis-point values.
 
-### Previewing the proposal, and comparing strengths
+### Previewing the proposal, and comparing exact options
 
 Where the change is previewable, a **Local proposal preview** section offers two buttons,
-**Preview** and **Compare Strengths**:
+**Preview** and **Compare Options**:
 
 > Previews render locally in a disposable branch that is restored before anything else happens. They
 > apply nothing and consume no run budget.
 
 The rendered image is captioned "Uncommitted preview: *W* × *H* px. Approving above is still the
-only way to apply this edit." **Compare Strengths** stages weaker and stronger versions of the same
-change; choosing one reports "Staged a different strength. Nothing was applied and no budget was
-used — review the exact values, then approve when you are ready."
+only way to apply this edit." **Compare Options** opens one focused local preview with **Subtle**,
+**Proposed**, and **Strong** choices. Every choice names its exact adjustable values and units before
+you use it. **Proposed** starts selected; arrow keys move through the radio choices, **Back to
+Proposal** restores the ordinary review, and choosing reports "Staged a different option. Nothing
+was applied and no budget was used — review the exact values, then approve when you are ready."
+The chosen option still returns to the separate proposal review; it is not approval.
 
 Some proposals cannot be previewed, and the surface says so rather than pretending: "This kind of
 change cannot be previewed on this device. Review its exact values before approving."
@@ -891,7 +894,7 @@ Shortcuts**.
 | **⌘↩** / **Ctrl+Enter** | Approve the proposal under review | When a proposal is waiting for you |
 | **⌥R** / **Alt+R** | Start over instead of approving | When a proposal is waiting for you |
 | **⌥F** / **Alt+F** | Move focus to the reject-with-feedback field | When a proposal is waiting for you |
-| **Esc** | Discard the open strength-variant sheet | While that sheet is open |
+| **Esc** | Return from the open Compare Options sheet | While that sheet is open |
 | **⌥K** / **Alt+K** | Open this shortcut list | Any time |
 
 Points worth knowing:

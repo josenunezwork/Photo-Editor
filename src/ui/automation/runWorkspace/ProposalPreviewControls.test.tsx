@@ -12,10 +12,10 @@ function renderControls(
   return render(
     <ProposalPreviewControls
       busy={false}
-      compareStrengthsRef={() => undefined}
+      compareOptionsRef={() => undefined}
       image={null}
       notice={null}
-      onCompareStrengths={() => undefined}
+      onCompareOptions={() => undefined}
       onPreview={() => undefined}
       {...overrides}
     />,
@@ -46,6 +46,6 @@ describe("ProposalPreviewControls preview dimensions", () => {
     expect(screen.queryByText(/Uncommitted preview:/)).toBeNull();
     // The reassurance copy and both local actions are still present.
     expect(screen.getByRole("button", { name: "Preview" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Compare Strengths" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Compare Options" })).toBeTruthy();
   });
 });

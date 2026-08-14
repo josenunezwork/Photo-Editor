@@ -228,6 +228,7 @@ import {
   type ProposalPreviewCoordinator,
   type ProposalPreviewableRequestV1,
   type ProposalStrengthVariantEntryV1,
+  type ProposalStrengthVariantPreviewedV1,
 } from "@/app/proposalPreviewCoordinator";
 import {
   createAgentRunTelemetry,
@@ -341,6 +342,7 @@ import {
   type PreparedPreview,
   type PreviewTransferState,
   type ProposalDecision,
+  type ProposalPlanRelation,
   type ProposalReviewDetails,
   type ResultDiffPresentation,
   type TimelineEntry,
@@ -469,8 +471,8 @@ const DeferredMilestoneReview = lazy(async () => ({
 const ProposalPreviewControls = lazy(async () => ({
   default: (await import("./runWorkspace/ProposalPreviewControls")).ProposalPreviewControls,
 }));
-const StrengthVariantSheet = lazy(async () => ({
-  default: (await import("./runWorkspace/ProposalPreviewControls")).StrengthVariantSheet,
+const ProposalOptionsSheet = lazy(async () => ({
+  default: (await import("./runWorkspace/ProposalPreviewControls")).ProposalOptionsSheet,
 }));
 const RunRollbackControl = lazy(async () => ({
   default: (await import("./runWorkspace/RunRollbackControl")).RunRollbackControl,
@@ -532,7 +534,7 @@ type AgentRunFocusTarget =
   | "candidateGenerateButton"
   | "capabilityBrowserButton"
   | "checkpointStatus"
-  | "compareStrengthsButton"
+  | "compareOptionsButton"
   | "decisionHeading"
   // IMP15 lane H
   | "feedbackField"
@@ -551,7 +553,13 @@ type AgentRunFocusTarget =
   // IMP35 (ux lens #3): the starters disclosure summary, so a refusal's
   // "Show What It Can Do" redirect can hand focus to the capability list.
   | "startersSummary"
-  | "variantSheetContainer";
+  | "proposalOptionInitial";
+
+interface ProposalOptionComparison {
+  readonly generation: number;
+  readonly review: PendingProposalReview;
+  readonly set: ProposalStrengthVariantPreviewedV1;
+}
 
 /**
  * ADR 0026 default-posture offer state: everything the operator's click needs
@@ -766,9 +774,8 @@ export function AgentRunWorkspace({
     string | null
   >(null);
   const [proposalPreviewBusy, setProposalPreviewBusy] = useState(false);
-  const [strengthVariants, setStrengthVariants] = useState<
-    readonly ProposalStrengthVariantEntryV1[] | null
-  >(null);
+  const [proposalOptionComparison, setProposalOptionComparison] =
+    useState<ProposalOptionComparison | null>(null);
   const [deferredResults, setDeferredResults] = useState<
     readonly DeferredMilestoneResult[]
 >([]);
@@ -863,6 +870,16 @@ export function AgentRunWorkspace({
   const proposalPreviewCoordinatorRef = useRef<ProposalPreviewCoordinator | null>(
     null,
   );
+  /** Exact currently rendered option set; state is presentation only. */
+  const proposalOptionComparisonRef = useRef<ProposalOptionComparison | null>(
+    null,
+  );
+  /** Synchronous same-tick lock plus cooperative cancellation per request. */
+  const proposalPreviewOperationRef = useRef<Readonly<{
+    controller: AbortController;
+    generation: number;
+  }> | null>(null);
+  const proposalPreviewOperationGenerationRef = useRef(0);
   /** Per-run telemetry recorder (ADR-neutral: counters and latency only). */
   const telemetryRef = useRef<AgentRunTelemetryRecorder | null>(null);
   /** One history append per run key; failures never affect the run. */
@@ -1530,13 +1547,19 @@ export function AgentRunWorkspace({
    * consent, or budget state.
    */
   const teardownProposalPreview = useCallback(() => {
-    proposalPreviewCoordinatorRef.current?.dispose();
+    const coordinator = proposalPreviewCoordinatorRef.current;
+    const comparison = proposalOptionComparisonRef.current;
+    if (comparison) coordinator?.discardStrengthVariants(comparison.set);
+    proposalOptionComparisonRef.current = null;
+    proposalPreviewOperationRef.current?.controller.abort();
+    proposalPreviewOperationRef.current = null;
+    coordinator?.dispose();
     proposalPreviewCoordinatorRef.current = null;
     if (!mountedRef.current) return;
     setProposalPreviewImage(null);
     setProposalPreviewNotice(null);
     setProposalPreviewBusy(false);
-    setStrengthVariants(null);
+    setProposalOptionComparison(null);
   }, []);
 
   /**
@@ -1607,6 +1630,7 @@ export function AgentRunWorkspace({
       details: ProposalReviewDetails | null,
       expectation: AgentOutcomeExpectationParseV1 | null,
       proposal: AgentProposalV1,
+      planRelation: ProposalPlanRelation,
       reviewDocument: EditorDocument,
       signal: AbortSignal,
     ): Promise<ProposalDecision> =>
@@ -1628,6 +1652,7 @@ export function AgentRunWorkspace({
           details,
           expectation,
           proposal,
+          planRelation,
           document: reviewDocument,
           previewRequest: proposalPreviewableRequest(proposal, reviewDocument),
           resolve: finish,
@@ -4033,6 +4058,7 @@ export function AgentRunWorkspace({
             proposalReviewDetails(response.proposal, reviewedPreview.document),
             responseExpectation,
             response.proposal,
+            proposalUsesPlanAllowance ? "matched" : "none",
             observedDocument,
             controller.signal,
           );
@@ -4117,7 +4143,7 @@ export function AgentRunWorkspace({
             : response.proposal;
         const proposalWasSwapped = approvedProposal !== response.proposal;
         // A plan approved the exact proposal that advanced its cursor, not a
-        // locally derived value chosen later from Compare Strengths. Treating
+        // locally derived value chosen later from Compare Options. Treating
         // that choice as though it retained the original plan step would let
         // a different value borrow the plan's proof, expanded budget, and
         // standing preview consent. Fail closed: the chosen proposal remains
@@ -6127,35 +6153,63 @@ export function AgentRunWorkspace({
     call: (
       coordinator: ProposalPreviewCoordinator,
       request: ProposalPreviewableRequestV1,
+      signal: AbortSignal,
     ) => Promise<Outcome>,
-    onOutcome: (outcome: Outcome) => void,
+    onOutcome: (
+      outcome: Outcome,
+      pending: PendingProposalReview,
+      generation: number,
+    ) => void,
   ): Promise<void> => {
     const pending = pendingProposalReviewRef.current;
     const request = pending?.previewRequest;
-    if (!pending || !request || proposalPreviewBusy) return;
+    // React state is not a same-tick lock. The exact operation ref prevents a
+    // double click or key repeat from enqueuing another disposable branch.
+    if (!pending || !request || proposalPreviewOperationRef.current) return;
     const coordinator = acquireProposalPreviewCoordinator();
     if (!coordinator) {
       setProposalPreviewNotice(PROPOSAL_PREVIEW_COPY["branch-unavailable"]);
       return;
     }
+    const generation = ++proposalPreviewOperationGenerationRef.current;
+    const operation = Object.freeze({
+      controller: new AbortController(),
+      generation,
+    });
+    proposalPreviewOperationRef.current = operation;
     setProposalPreviewBusy(true);
     setProposalPreviewNotice(null);
     try {
-      const outcome = await call(coordinator, request);
+      const outcome = await call(
+        coordinator,
+        request,
+        operation.controller.signal,
+      );
       // Ignore a late outcome once this exact review card is gone or swapped.
-      if (!mountedRef.current || pendingProposalReviewRef.current !== pending)
+      if (
+        !mountedRef.current ||
+        proposalPreviewOperationRef.current !== operation ||
+        pendingProposalReviewRef.current !== pending
+      )
         return;
-      onOutcome(outcome);
+      onOutcome(outcome, pending, generation);
     } finally {
       settleTransientPreviewBranch();
-      if (mountedRef.current) setProposalPreviewBusy(false);
+      // A teardown/new generation may have replaced this operation while its
+      // cooperative branch was restoring. Only the still-current request may
+      // clear the lock or the visible busy state.
+      if (proposalPreviewOperationRef.current === operation) {
+        proposalPreviewOperationRef.current = null;
+        if (mountedRef.current) setProposalPreviewBusy(false);
+      }
     }
   };
 
   /** Renders one uncommitted local preview of the pending previewable proposal. */
   const previewPendingProposal = () =>
     runInPreviewBranch(
-      (coordinator, request) => coordinator.requestPreview(request),
+      (coordinator, request, signal) =>
+        coordinator.requestPreview(request, { signal }),
       (outcome) => {
         if (outcome.code === "previewed") {
           setProposalPreviewImage(
@@ -6172,33 +6226,56 @@ export function AgentRunWorkspace({
       },
     );
 
-  /** Derives bounded strength variants and previews them sequentially. */
-  const compareStrengthVariants = () =>
-    runInPreviewBranch(
-      (coordinator, request) =>
-        coordinator.requestStrengthVariantPreviews(request),
-      (outcome) => {
+  /** Derives bounded exact options and previews them as one atomic set. */
+  const compareProposalOptions = () => {
+    const previous = proposalOptionComparisonRef.current;
+    if (previous)
+      proposalPreviewCoordinatorRef.current?.discardStrengthVariants(
+        previous.set,
+      );
+    proposalOptionComparisonRef.current = null;
+    setProposalOptionComparison(null);
+    setProposalPreviewImage(null);
+    return runInPreviewBranch(
+      (coordinator, request, signal) =>
+        coordinator.requestStrengthVariantPreviews(request, { signal }),
+      (outcome, pending, generation) => {
         if (outcome.code === "strength-variants-previewed") {
-          setStrengthVariants(outcome.variants);
+          const comparison: ProposalOptionComparison = Object.freeze({
+            generation,
+            review: pending,
+            set: outcome,
+          });
+          proposalOptionComparisonRef.current = comparison;
+          setProposalOptionComparison(comparison);
           focus.afterFrame({
             preventScroll: true,
-            target: "variantSheetContainer",
+            scrollIntoView: { block: "start" },
+            target: "proposalOptionInitial",
           });
         } else {
-          setStrengthVariants(null);
+          proposalOptionComparisonRef.current = null;
+          setProposalOptionComparison(null);
           setProposalPreviewNotice(PROPOSAL_PREVIEW_COPY[outcome.code]);
         }
       },
     );
+  };
 
-  const discardStrengthVariants = () => {
-    setStrengthVariants(null);
-    focus.afterFrame({ preventScroll: true, target: "compareStrengthsButton" });
+  const discardProposalOptions = () => {
+    const comparison = proposalOptionComparisonRef.current;
+    if (comparison)
+      proposalPreviewCoordinatorRef.current?.discardStrengthVariants(
+        comparison.set,
+      );
+    proposalOptionComparisonRef.current = null;
+    setProposalOptionComparison(null);
+    focus.afterFrame({ preventScroll: true, target: "compareOptionsButton" });
   };
 
   /**
-   * Swaps the pending review card to the human-chosen concrete strength
-   * variant. Selection applies nothing and consumes no budget: the swapped
+   * Swaps the pending review card to the human-chosen concrete local option.
+   * Selection applies nothing and consumes no budget: the swapped
    * proposal (already re-validated by the same closed family parser, with its
    * own fresh fingerprint) simply becomes what Approve would execute through
    * the unchanged policy and executor checks. The model's expectation is
@@ -6206,10 +6283,39 @@ export function AgentRunWorkspace({
    */
   const selectStrengthVariant = (variant: ProposalStrengthVariantEntryV1) => {
     const pending = pendingProposalReviewRef.current;
-    if (!pending || pending.proposal.kind !== "tool-call") return;
+    const comparison = proposalOptionComparisonRef.current;
+    const coordinator = proposalPreviewCoordinatorRef.current;
+    if (
+      !pending ||
+      pending.proposal.kind !== "tool-call" ||
+      !comparison ||
+      comparison.review !== pending ||
+      !coordinator
+    )
+      return;
+    const selection = coordinator.selectStrengthVariant(
+      comparison.set,
+      variant,
+    );
+    proposalOptionComparisonRef.current = null;
+    setProposalOptionComparison(null);
+    if (selection.code !== "selected") {
+      setProposalPreviewNotice(
+        PROPOSAL_PREVIEW_COPY["comparison-expired"],
+      );
+      focus.afterFrame({
+        preventScroll: true,
+        target: "compareOptionsButton",
+      });
+      return;
+    }
+    const selectedVariant = selection.variant;
     if (
       pending.previewRequest &&
-      proposalStrengthVariantMatchesSource(pending.previewRequest, variant)
+      proposalStrengthVariantMatchesSource(
+        pending.previewRequest,
+        selectedVariant,
+      )
     ) {
       // The 100% option was re-parsed into a fresh object but carries the
       // exact proposal already under review. Preserve whichever exact object
@@ -6217,7 +6323,6 @@ export function AgentRunWorkspace({
       // non-null override may be a variant staged by an earlier comparison.
       // Clearing that override here would leave the card showing the staged
       // value while Approve silently fell back to the provider's original.
-      setStrengthVariants(null);
       setProposalPreviewImage(null);
       setProposalPreviewNotice(
         PROPOSAL_PREVIEW_COPY["proposed-variant-kept"],
@@ -6231,7 +6336,7 @@ export function AgentRunWorkspace({
     const swapped: AgentToolCallProposalV1 = Object.freeze({
       kind: "tool-call",
       tool: pending.proposal.tool,
-      args: variant.proposal as Record<string, unknown>,
+      args: selectedVariant.proposal as Record<string, unknown>,
     });
     const next: PendingProposalReview = Object.freeze({
       conversation: proposalConversation(
@@ -6242,6 +6347,8 @@ export function AgentRunWorkspace({
       details: proposalReviewDetails(swapped, pending.document),
       expectation: null,
       proposal: swapped,
+      planRelation:
+        pending.planRelation === "none" ? "none" : "departed",
       document: pending.document,
       previewRequest: proposalPreviewableRequest(swapped, pending.document),
       resolve: pending.resolve,
@@ -6249,9 +6356,14 @@ export function AgentRunWorkspace({
     approvedProposalOverrideRef.current = swapped;
     pendingProposalReviewRef.current = next;
     setPendingProposalReview(next);
-    setStrengthVariants(null);
     setProposalPreviewImage(null);
-    setProposalPreviewNotice(PROPOSAL_PREVIEW_COPY["variant-selected"]);
+    setProposalPreviewNotice(
+      PROPOSAL_PREVIEW_COPY[
+        next.planRelation !== "none"
+          ? "variant-selected-plan"
+          : "variant-selected"
+      ],
+    );
     focus.afterFrame({
       preventScroll: true,
       target: "proposalDetailsHeading",
@@ -7134,17 +7246,23 @@ export function AgentRunWorkspace({
       // never re-prepare over a live preview.
       preparePrimary: !renderedPreview,
       canStopRun: Boolean(controllerRef.current),
-      dismissableSheetOpen: Boolean(strengthVariants),
+      dismissableSheetOpen: Boolean(proposalOptionComparison),
       // A pending review always projects approve/revise/stop plus the
       // reject-with-feedback field (`proposalConversation`), so both flags read
       // from the same pending review.
-      feedbackAvailable: pendingProposalReview !== null,
-      proposalPending: pendingProposalReview !== null,
+      feedbackAvailable:
+        pendingProposalReview !== null &&
+        proposalOptionComparison === null &&
+        !proposalPreviewBusy,
+      proposalPending:
+        pendingProposalReview !== null &&
+        proposalOptionComparison === null &&
+        !proposalPreviewBusy,
       stage,
     },
     {
       onApproveProposal: () => resolvePendingProposalReview("approve"),
-      onDismissSheet: discardStrengthVariants,
+      onDismissSheet: discardProposalOptions,
       onOpenFeedback: () => {
         focus.now({ target: "feedbackField" });
       },
@@ -8265,51 +8383,72 @@ export function AgentRunWorkspace({
                         ]}
                   </p>
                 ) : null}
-                {pendingProposalReview.previewRequest ? (
-                  <AgentRunDeferredSurface><ProposalPreviewControls
-                    busy={proposalPreviewBusy}
-                    compareStrengthsRef={focus.bind("compareStrengthsButton")}
-                    image={proposalPreviewImage}
-                    notice={proposalPreviewNotice}
-                    onCompareStrengths={compareStrengthVariants}
-                    onPreview={previewPendingProposal}
-                  /></AgentRunDeferredSurface>
-                ) : null}
-                {/* IMP15 lane I: derived, local, zero-authority "Why this step?"
-                    disclosure. Collapsed by default; it approves nothing. */}
-                <StepExplanationCard
-                  allowlist={allowlistStateRef.current}
-                  documentId={pendingProposalReview.document.id}
-                  expectation={pendingProposalReview.expectation}
-                  proposal={pendingProposalReview.proposal}
-                  runId={runIdRef.current ?? ""}
-                  trustMode={trustDialModeRef.current}
-                />
-                {strengthVariants ? (
-                  <AgentRunDeferredSurface><StrengthVariantSheet
-                    containerRef={focus.bind("variantSheetContainer")}
-                    onDiscard={discardStrengthVariants}
-                    onSelectVariant={selectStrengthVariant}
-                    variants={strengthVariants}
-                  /></AgentRunDeferredSurface>
-                ) : null}
-                <AgentRunDeferredSurface><AgentConversationThread
-                  conversation={pendingProposalReview.conversation}
-                  feedbackFieldRef={focus.bind("feedbackField")}
-                  feedbackNotice={feedbackNotice}
-                  onApprove={() => resolvePendingProposalReview("approve")}
-                  onRevise={() => resolvePendingProposalReview("revise")}
-                  onSendFeedback={
-                    activeRunSource === "local-planner"
-                      ? undefined
-                      : submitOperatorFeedback
-                  }
-                  onStop={() => {
-                    stopRequestedRef.current = true;
-                    resolvePendingProposalReview("stop");
-                    controllerRef.current?.abort();
-                  }}
-                /></AgentRunDeferredSurface>
+                {proposalOptionComparison ? (
+                  <AgentRunDeferredSurface>
+                    <ProposalOptionsSheet
+                      initialOptionRef={focus.bind("proposalOptionInitial")}
+                      key={proposalOptionComparison.generation}
+                      onDiscard={discardProposalOptions}
+                      onSelectVariant={selectStrengthVariant}
+                      planRelation={pendingProposalReview.planRelation}
+                      target={pendingProposalReview.details?.target ?? null}
+                      variants={proposalOptionComparison.set.variants}
+                    />
+                  </AgentRunDeferredSurface>
+                ) : (
+                  <>
+                    {pendingProposalReview.previewRequest ? (
+                      <AgentRunDeferredSurface>
+                        <ProposalPreviewControls
+                          busy={proposalPreviewBusy}
+                          compareOptionsRef={focus.bind(
+                            "compareOptionsButton",
+                          )}
+                          image={proposalPreviewImage}
+                          notice={proposalPreviewNotice}
+                          onCompareOptions={compareProposalOptions}
+                          onPreview={previewPendingProposal}
+                        />
+                      </AgentRunDeferredSurface>
+                    ) : null}
+                    {/* IMP15 lane I: derived, local, zero-authority "Why this
+                        step?" disclosure. Collapsed by default; it approves
+                        nothing. */}
+                    <StepExplanationCard
+                      allowlist={allowlistStateRef.current}
+                      documentId={pendingProposalReview.document.id}
+                      expectation={pendingProposalReview.expectation}
+                      proposal={pendingProposalReview.proposal}
+                      runId={runIdRef.current ?? ""}
+                      trustMode={trustDialModeRef.current}
+                    />
+                    {!proposalPreviewBusy ? (
+                      <AgentRunDeferredSurface>
+                        <AgentConversationThread
+                          conversation={pendingProposalReview.conversation}
+                          feedbackFieldRef={focus.bind("feedbackField")}
+                          feedbackNotice={feedbackNotice}
+                          onApprove={() =>
+                            resolvePendingProposalReview("approve")
+                          }
+                          onRevise={() =>
+                            resolvePendingProposalReview("revise")
+                          }
+                          onSendFeedback={
+                            activeRunSource === "local-planner"
+                              ? undefined
+                              : submitOperatorFeedback
+                          }
+                          onStop={() => {
+                            stopRequestedRef.current = true;
+                            resolvePendingProposalReview("stop");
+                            controllerRef.current?.abort();
+                          }}
+                        />
+                      </AgentRunDeferredSurface>
+                    ) : null}
+                  </>
+                )}
               </>
             ) : null}
             {renderedResultConversation && !pendingProposalReview ? (

@@ -16,6 +16,7 @@ import {
   proposalStrengthVariantMatchesSource,
   PROPOSAL_PREVIEW_MAX_BYTES,
   PROPOSAL_PREVIEW_REJECTED_FAMILIES,
+  PROPOSAL_STRENGTH_VARIANT_MAX_TOTAL_BYTES,
   PROPOSAL_STRENGTH_VARIANT_SCALES_PERCENT,
   type AgentProposalPreviewRequestV1,
   type ProposalPreviewableRequestV1,
@@ -385,6 +386,11 @@ describe("proposal strength variants", () => {
     expect(derivation.variants.map((variant) => variant.scalePercent)).toEqual([...PROPOSAL_STRENGTH_VARIANT_SCALES_PERCENT]);
     // exposure default 0, range [-8, 8]: 50%/100%/150% of the +2 delta.
     expect(derivation.variants.map((variant) => (variant.proposal as AgentAddAdjustmentV1).params.exposure)).toEqual([1, 2, 3]);
+    expect(derivation.variants.map((variant) => variant.exactValues)).toEqual([
+      [{ parameter: "exposure", label: "Exposure", value: 1, suffix: " stops" }],
+      [{ parameter: "exposure", label: "Exposure", value: 2, suffix: " stops" }],
+      [{ parameter: "exposure", label: "Exposure", value: 3, suffix: " stops" }],
+    ]);
     for (const variant of derivation.variants) {
       expect(variant.family).toBe("add-adjustment");
       // The concrete proposal is the exact object its preview request carries.
@@ -409,6 +415,11 @@ describe("proposal strength variants", () => {
     if (opacity.code !== "derived") throw new Error("expected derived variants");
     // Delta from 10000 bps: -4000 → 50% -2000, 100% -4000, 150% -6000.
     expect(opacity.variants.map((variant) => (variant.proposal as AgentSetLayerPropertiesV1).opacityBps)).toEqual([8_000, 6_000, 4_000]);
+    expect(opacity.variants.map((variant) => variant.exactValues[0])).toEqual([
+      { parameter: "opacityBps", label: "Opacity", value: 80, suffix: "%" },
+      { parameter: "opacityBps", label: "Opacity", value: 60, suffix: "%" },
+      { parameter: "opacityBps", label: "Opacity", value: 40, suffix: "%" },
+    ]);
 
     const effect = await deriveProposalStrengthVariants({
       family: "manage-effect",
@@ -524,6 +535,107 @@ describe("proposal strength variants", () => {
     expect(useEditorStore.getState().history).toBe(historyBefore);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
     expect(source.layers[0]?.opacity).toBe(1);
+  });
+
+  it("reserves one FIFO queue job for the whole option set before a later preview", async () => {
+    const capturedOpacities: Array<number | undefined> = [];
+    const { source, subject, coordinator } = setup({
+      onSnapshot: () =>
+        capturedOpacities.push(
+          useEditorStore.getState().document?.layers[0]?.opacity,
+        ),
+    });
+
+    const comparison = coordinator.requestStrengthVariantPreviews(
+      opacityProposal(6_000),
+    );
+    const laterPreview = coordinator.requestPreview(opacityProposal(2_500));
+
+    const [comparisonOutcome, previewOutcome] = await Promise.all([
+      comparison,
+      laterPreview,
+    ]);
+    expect(comparisonOutcome.code).toBe("strength-variants-previewed");
+    expect(previewOutcome.code).toBe("previewed");
+    expect(capturedOpacities).toEqual([0.8, 0.6, 0.4, 0.25]);
+    expect(subject.maxLiveBranches()).toBe(1);
+    expect(useEditorStore.getState().document).toBe(source);
+  });
+
+  it("consumes only an exact current-set member once and rejects a same-revision document replacement", async () => {
+    const { coordinator } = setup();
+    const outcome = await coordinator.requestStrengthVariantPreviews(
+      opacityProposal(6_000),
+    );
+    if (outcome.code !== "strength-variants-previewed")
+      throw new Error("expected option previews");
+    const proposed = outcome.variants.find(
+      (variant) => variant.scalePercent === 100,
+    );
+    if (!proposed) throw new Error("expected Proposed option");
+
+    expect(coordinator.selectStrengthVariant(outcome, proposed)).toEqual({
+      code: "selected",
+      variant: proposed,
+    });
+    expect(coordinator.selectStrengthVariant(outcome, proposed)).toEqual({
+      code: "selection-invalid",
+    });
+
+    const fresh = await coordinator.requestStrengthVariantPreviews(
+      opacityProposal(6_000),
+    );
+    if (fresh.code !== "strength-variants-previewed")
+      throw new Error("expected fresh option previews");
+    const replacement = documentFixture();
+    expect(replacement.revision).toBe(fresh.sourceRevision);
+    useEditorStore.getState().setDocument(replacement);
+    expect(
+      coordinator.selectStrengthVariant(fresh, fresh.variants[0]!),
+    ).toEqual({ code: "selection-stale" });
+  });
+
+  it("fails a forged member closed and revokes the real option set", async () => {
+    const { coordinator } = setup();
+    const outcome = await coordinator.requestStrengthVariantPreviews(
+      opacityProposal(6_000),
+    );
+    if (outcome.code !== "strength-variants-previewed")
+      throw new Error("expected option previews");
+    const real = outcome.variants[0]!;
+    const forged = Object.freeze({ ...real });
+
+    expect(
+      coordinator.selectStrengthVariant(outcome, forged),
+    ).toEqual({ code: "selection-invalid" });
+    expect(coordinator.selectStrengthVariant(outcome, real)).toEqual({
+      code: "selection-invalid",
+    });
+  });
+
+  it("enforces one aggregate byte budget across the atomic option set", async () => {
+    const bytesPerPreview = 340_000;
+    expect(bytesPerPreview).toBeLessThan(PROPOSAL_PREVIEW_MAX_BYTES);
+    expect(bytesPerPreview * 3).toBeGreaterThan(
+      PROPOSAL_STRENGTH_VARIANT_MAX_TOTAL_BYTES,
+    );
+    const { source, subject, coordinator } = setup({
+      snapshotBytes: bytesPerPreview,
+    });
+
+    const outcome = await coordinator.requestStrengthVariantPreviews(
+      opacityProposal(6_000),
+    );
+
+    expect(outcome).toEqual({
+      code: "variant-preview-unavailable",
+      scalePercent: 150,
+      detail: "preview-budget-exceeded",
+    });
+    expect(subject.branches()).toBe(3);
+    expect(subject.restores()).toBe(3);
+    expect(useEditorStore.getState().document).toBe(source);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 
   it("fails the whole sheet closed when a variant preview cannot render", async () => {

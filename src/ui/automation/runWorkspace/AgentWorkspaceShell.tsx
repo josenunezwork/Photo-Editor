@@ -272,26 +272,31 @@ export function AgentWorkspaceShell({ onClose, presentation }: AgentWorkspaceShe
     </section>
   );
 
-  if (presentation === "sheet") {
-    return (
-      <div
-        aria-label="Agent Run"
-        aria-modal="true"
-        className="fixed inset-y-0 right-0 z-50 flex w-[min(520px,calc(100vw-var(--toolbar-w)))] flex-col border-l border-strong bg-panel shadow-2xl shadow-black/45 outline-none"
-        data-agent-workspace-sheet="open"
-        onKeyDown={handleSheetKeyDown}
-        role="dialog"
-      >
-        {column}
-        {ledger}
-      </div>
-    );
-  }
-
   return (
-    <>
+    <div
+      aria-label={presentation === "sheet" ? "Agent Run" : undefined}
+      aria-modal={presentation === "sheet" ? true : undefined}
+      className={
+        presentation === "sheet"
+          ? "fixed inset-y-0 right-0 z-50 flex w-[min(520px,calc(100vw-var(--toolbar-w)))] flex-col border-l border-strong bg-panel shadow-2xl shadow-black/45 outline-none"
+          : "contents"
+      }
+      data-agent-workspace-sheet={
+        presentation === "sheet" ? "open" : undefined
+      }
+      onKeyDown={handleSheetKeyDown}
+      role={presentation === "sheet" ? "dialog" : undefined}
+    >
+      {/*
+        Keep this wrapper and both children mounted across the column ↔ sheet
+        breakpoint. Returning a Fragment for column and a nested div for sheet
+        changed the React tree shape, remounting AgentRunWorkspace and silently
+        discarding a live goal, proposal, journal, and receipts on resize.
+        `display: contents` preserves the column children as AppShell grid
+        participants without changing their DOM identity.
+      */}
       {column}
       {ledger}
-    </>
+    </div>
   );
 }
