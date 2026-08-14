@@ -1,10 +1,31 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  AGENT_RUN_ON_DEMAND_CHUNK_NAMES,
   type ChunkPolicyModuleInfo,
   type GetChunkPolicyModuleInfo,
   isEagerReachable,
+  isAgentRunOnDemandChunkName,
 } from './chunk-policy';
+
+describe('isAgentRunOnDemandChunkName', () => {
+  it('admits only reviewed exact chunk names', () => {
+    expect([...AGENT_RUN_ON_DEMAND_CHUNK_NAMES]).toEqual([
+      'agent-run',
+      'agentRunReplay',
+      'interactiveRunCheckpoint',
+    ]);
+    expect(isAgentRunOnDemandChunkName('agent-run')).toBe(true);
+    expect(isAgentRunOnDemandChunkName('agentRunReplay')).toBe(true);
+    expect(isAgentRunOnDemandChunkName('interactiveRunCheckpoint')).toBe(true);
+  });
+
+  it('fails closed for shared or future agent-like names', () => {
+    expect(isAgentRunOnDemandChunkName('agentRunLimits')).toBe(false);
+    expect(isAgentRunOnDemandChunkName('agentRunFutureFeature')).toBe(false);
+    expect(isAgentRunOnDemandChunkName('agent-run-extra')).toBe(false);
+  });
+});
 
 /** Hand-built module graph: id → info. Missing ids resolve to null. */
 function graphInfo(

@@ -4,7 +4,10 @@ import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import { defineConfig } from 'vite';
 import { deriveCacheVersion, rewriteServiceWorkerVersion, standalonePrecachePaths } from './scripts/sw-build';
-import { isEagerReachable } from './scripts/chunk-policy';
+import {
+  isAgentRunOnDemandChunkName,
+  isEagerReachable,
+} from './scripts/chunk-policy';
 import { buildCspHeaderValue, buildCspMetaValue, type CspBuildMode } from './src/lib/security/cspPolicy';
 import { localAiCompanionPlugin } from './scripts/local-ai-companion-plugin';
 import { resolveAgentRunBuildFlags } from './scripts/agent-run-build-flags';
@@ -207,7 +210,7 @@ export default defineConfig(({ command }) => {
         // Agent Run children move; shared editor chunks stay cacheable and,
         // critically, never become a false on-demand boot dependency.
         chunkFileNames(chunk) {
-          const isAgentRunChunk = chunk.name === 'agent-run' || chunk.name.startsWith('agentRun');
+          const isAgentRunChunk = isAgentRunOnDemandChunkName(chunk.name);
           return isAgentRunChunk
             ? 'agent-lazy/[name]-[hash].js'
             : 'assets/[name]-[hash].js';

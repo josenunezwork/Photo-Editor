@@ -14,6 +14,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+- Standalone installs no longer misclassify a boot-time Jobs/checkpoint module as Agent-Run-only. The Project Hub can now reload offline after an ordinary first visit, while the real Agent Run workspace and replay code remain downloaded and cached only after first use.
 - Agent Run’s local **Compare Options** decision now replaces abstract strength thumbnails with one focused preview, **Subtle / Proposed / Strong** choices, and the exact registry-backed values each option would stage. Each option set is rendered atomically against one exact document/history/generation witness, capped at 1 MB, and consumed once; choosing still applies nothing, while approving a different value drops any matching plan proof, standing preview consent, and expanded allowance before ordinary one-at-a-time checks run.
 - Resizing across Agent Run’s docked-column and narrow-sheet layouts now preserves the same live run, including its goal, pending review, journal, and receipts, instead of silently starting over.
 - Agent Run now keeps **Prepare Exact Preview** directly after the goal on its first screen, with the optional Plan Mode safety envelope available in a compact disclosure instead of pushing the next action below the sheet fold.
