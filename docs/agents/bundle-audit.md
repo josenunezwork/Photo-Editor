@@ -32,13 +32,16 @@ the contract (see the AGENTS.md guardrail).
 
 ## 2. Attribution method (where do the bytes come from?)
 
-Parse the entry chunk's sourcemap and group by source path prefix:
+Parse the entry chunk's sourcemap and group its `sources[]` by path prefix to
+map the module graph. Production maps deliberately omit `sourcesContent` or
+emit only empty entries; use the referenced checkout files when source-size
+ranking is needed:
 
-- `dist/assets/index-*.js.map` → `sources[]` (repo-relative after stripping `../` prefixes) and
-  `sourcesContent[]`.
-- Sum `sourcesContent[i].length` per directory/file prefix. This is *pre-minification* weight, so
-  treat it as a ranking, not a gzip prediction — but the ranking reliably names the next-largest
-  eviction candidate.
+- `dist/assets/index-*.js.map` → `sources[]` (repo-relative after stripping `../` prefixes).
+- Resolve each source path against the same commit and sum those file lengths per
+  directory/file prefix. This is *pre-minification* weight, so treat it as a
+  ranking, not a gzip prediction — but the ranking reliably names the
+  next-largest eviction candidate.
 
 ## 3. Physics: what splitting can and cannot do
 

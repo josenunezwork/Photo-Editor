@@ -197,6 +197,10 @@ export default defineConfig(({ command }) => {
     rollupOptions: {
       output: {
         onlyExplicitManualChunks: true,
+        // Keep source paths and mappings for commit-matched symbolication and
+        // the bundle shape guard, but never publish full application source in
+        // `sourcesContent`. Hidden maps are still ordinary static artifacts.
+        sourcemapExcludeSources: true,
         // ADR 0024: Agent Run is shipped but fetched only when opened. Keep
         // its files below a stable root so precache policy never depends on a
         // content hash. Only the Agent Run entry and its independently lazy
