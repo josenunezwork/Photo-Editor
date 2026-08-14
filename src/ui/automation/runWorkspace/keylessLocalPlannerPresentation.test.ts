@@ -4,24 +4,51 @@ import {
   AGENT_LOCAL_PLANNER_REFUSAL_CODES,
   AGENT_LOCAL_PLANNER_REFUSAL_COPY,
 } from "@/lib/automation/agent/agentLocalPlanner";
-import { AGENT_LOCAL_PLANNER_INTENTS_V1 } from "@/lib/automation/agent/agentLocalPlannerLexicon";
+import {
+  AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1,
+  AGENT_LOCAL_PLANNER_INTENTS_V1,
+} from "@/lib/automation/agent/agentLocalPlannerLexicon";
 import {
   KEYLESS_LOCAL_PLANNER_INTENTS_SOURCE_V1,
+  KEYLESS_LOCAL_PLANNER_PLANS_SOURCE_V1,
   KEYLESS_LOCAL_PLANNER_STARTERS_V1,
   agentLocalPlannerRefusalCopyV1,
 } from "./keylessLocalPlannerPresentation";
 
 describe("keyless local planner starters", () => {
-  it("projects one runnable starter per matchable intent", () => {
+  it("projects one runnable starter per matchable intent and fixed plan", () => {
     expect(KEYLESS_LOCAL_PLANNER_INTENTS_SOURCE_V1).toBe(
       AGENT_LOCAL_PLANNER_INTENTS_V1,
     );
+    expect(KEYLESS_LOCAL_PLANNER_PLANS_SOURCE_V1).toBe(
+      AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1,
+    );
     expect(KEYLESS_LOCAL_PLANNER_STARTERS_V1).toHaveLength(
-      AGENT_LOCAL_PLANNER_INTENTS_V1.length,
+      AGENT_LOCAL_PLANNER_INTENTS_V1.length +
+        AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1.length,
     );
     for (const starter of KEYLESS_LOCAL_PLANNER_STARTERS_V1) {
       expect(starter.goal.length).toBeGreaterThan(0);
       expect(starter.title.length).toBeGreaterThan(0);
+      expect(Object.isFrozen(starter)).toBe(true);
+    }
+    expect(new Set(KEYLESS_LOCAL_PLANNER_STARTERS_V1.map((starter) => starter.id)).size)
+      .toBe(KEYLESS_LOCAL_PLANNER_STARTERS_V1.length);
+  });
+
+  it("keeps reviewed plan drafts byte-identical to the planner recipes", () => {
+    const planStarters = KEYLESS_LOCAL_PLANNER_STARTERS_V1.filter(
+      (starter) => starter.kind === "reviewed-plan",
+    );
+    expect(planStarters).toHaveLength(
+      AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1.length,
+    );
+    for (const recipe of AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1) {
+      const starter = planStarters.find(
+        (candidate) => candidate.recipe === recipe,
+      );
+      expect(starter?.goal).toBe(recipe.exampleGoal);
+      expect(starter?.stepCount).toBe(recipe.steps.length);
     }
   });
 });

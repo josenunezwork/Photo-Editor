@@ -38,7 +38,12 @@ import {
   searchAgentCapabilityStartersV1,
   type AgentCapabilityStarterV1,
 } from './agentCapabilityStarters';
-import { matchAgentLocalPlannerGoalV1 } from './agentLocalPlannerLexicon';
+import {
+  matchAgentLocalPlannerCompositeGoalV1,
+  matchAgentLocalPlannerGoalV1,
+  matchAgentLocalPlannerNegatedCompositeGoalV1,
+} from './agentLocalPlannerLexicon';
+import { AGENT_LOCAL_PLANNER_NEGATED_CONSTRAINT_COPY_V1 } from './agentLocalPlannerRefusalCopy';
 import type { AgentRunSourceV1 } from './agentLocalPlanner';
 import { safeAgentRunGoalTextV1 } from './agentRunProtocol';
 
@@ -91,6 +96,8 @@ export const AGENT_GOAL_PREFLIGHT_REASONS_V1 = Object.freeze([
   'unsupported-goal-text',
   'no-capability-match',
   'local-planner-match',
+  'local-planner-plan-match',
+  'local-planner-negated-plan',
   'local-planner-ambiguous',
   'local-planner-no-match',
   'model-directive-shape',
@@ -180,6 +187,10 @@ const REASON_GUIDANCE: Readonly<Record<AgentGoalPreflightReasonV1, string>> =
       'Nothing in the local capability catalog clearly matches this goal yet. Name the outcome and the thing it applies to, or start from one of the suggestions.',
     'local-planner-match':
       'The provider-free local planner recognizes this outcome and can propose one bounded edit for it on this device. This is a local guess, not a promise: the edit still waits for your preview, consent, and approval.',
+    'local-planner-plan-match':
+      'The provider-free local planner recognizes this as a fixed reviewed multi-step plan on this device. This is a local guess, not a promise: every listed edit stays inert until you review the exact preview and approve the plan.',
+    'local-planner-negated-plan':
+      AGENT_LOCAL_PLANNER_NEGATED_CONSTRAINT_COPY_V1,
     'local-planner-ambiguous':
       'This goal matches more than one on-device command equally well, so nothing would be proposed. Name one operation explicitly — for example the exposure, contrast, vibrance, temperature, sharpening, opacity, visibility, or blend-mode starters below.',
     'local-planner-no-match':
@@ -203,6 +214,8 @@ const REASON_ADMISSIBILITY: Readonly<
   'unsupported-goal-text': 'too-vague',
   'no-capability-match': 'too-vague',
   'local-planner-match': 'likely-supported',
+  'local-planner-plan-match': 'likely-supported',
+  'local-planner-negated-plan': 'outside-agent-run',
   'local-planner-ambiguous': 'too-vague',
   'local-planner-no-match': 'outside-agent-run',
   'model-directive-shape': 'unsafe-shape',
@@ -581,6 +594,29 @@ export function inspectAgentGoalPreflightV1(
   // here the planner's own matcher is the authority and the catalog only
   // explains which boundary was hit.
   if ((options.runSource ?? DEFAULT_RUN_SOURCE) === 'local-planner') {
+    // Composite recipes are the planner's most capable provider-free path and
+    // are matched before single intents at runtime. Mirror that ordering here
+    // so a recipe starter never claims it is one edit (or unsupported) while
+    // the exact same goal produces a reviewed multi-step plan after Prepare.
+    const composite = matchAgentLocalPlannerCompositeGoalV1(analyzed.text);
+    if (composite) {
+      return preflight('local-planner-plan-match', {
+        ...shared,
+        decidingCapabilityId: composite.id,
+      });
+    }
+    // Runtime refuses an otherwise complete fixed recipe when a negation or
+    // exclusion is attached. Check the same complement before the single-edit
+    // matcher, or "warm" can be advertised as one supported edit while the
+    // actual planner correctly refuses the whole constrained recipe.
+    const negatedComposite =
+      matchAgentLocalPlannerNegatedCompositeGoalV1(analyzed.text);
+    if (negatedComposite) {
+      return preflight('local-planner-negated-plan', {
+        ...shared,
+        decidingCapabilityId: negatedComposite.id,
+      });
+    }
     const planned = matchAgentLocalPlannerGoalV1(analyzed.text);
     if (planned.kind === 'matched') {
       return preflight('local-planner-match', {

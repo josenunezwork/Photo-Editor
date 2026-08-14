@@ -18,7 +18,12 @@ import {
   AGENT_CAPABILITY_CATALOG_V1,
   type AgentCapabilityItem,
 } from "./agentCapabilityCatalog";
-import { matchAgentLocalPlannerGoalV1 } from "./agentLocalPlannerLexicon";
+import {
+  AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1,
+  matchAgentLocalPlannerGoalV1,
+} from "./agentLocalPlannerLexicon";
+import { AGENT_LOCAL_PLANNER_REFUSAL_COPY } from "./agentLocalPlanner";
+import { AGENT_LOCAL_PLANNER_NEGATED_CONSTRAINT_COPY_V1 } from "./agentLocalPlannerRefusalCopy";
 import { MAX_AGENT_RUN_HISTORY_GOAL_CHARS } from "./agentRunHistoryStore";
 
 function item(overrides: Partial<AgentCapabilityItem> = {}): AgentCapabilityItem {
@@ -57,6 +62,14 @@ const REASON_PROBES: readonly Readonly<{
   {
     options: { runSource: "local-planner" },
     value: "make it warm and sharpen it",
+  },
+  {
+    options: { runSource: "local-planner" },
+    value: AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1[0]!.exampleGoal,
+  },
+  {
+    options: { runSource: "local-planner" },
+    value: "Give this a warm vintage look, but do not touch the sky.",
   },
   {
     options: { runSource: "local-planner" },
@@ -573,6 +586,45 @@ describe("Agent goal preflight — run source", () => {
     expect(keyless.reason).toBe("local-planner-match");
     expect(keyless.decidingCapabilityId).toBe("adjust-brightness-contrast");
     expect(keyless.guidance).toContain("not a promise");
+  });
+
+  it("describes every fixed composite as a reviewed multi-step plan", () => {
+    for (const recipe of AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1) {
+      const keyless = inspectAgentGoalPreflightV1(recipe.exampleGoal, {
+        runSource: "local-planner",
+      });
+      expect(keyless.admissibility).toBe("likely-supported");
+      expect(keyless.reason).toBe("local-planner-plan-match");
+      expect(keyless.decidingCapabilityId).toBe(recipe.id);
+      expect(keyless.guidance).toContain("reviewed multi-step plan");
+      expect(keyless.guidance).not.toContain("one bounded edit");
+    }
+  });
+
+  it("does not launder an incomplete composite into plan support", () => {
+    for (const goal of ["Give this a warm look.", "Select the background and add something."]) {
+      expect(
+        inspectAgentGoalPreflightV1(goal, { runSource: "local-planner" })
+          .reason,
+      ).not.toBe("local-planner-plan-match");
+    }
+  });
+
+  it("mirrors the runtime refusal for a constrained fixed plan", () => {
+    const keyless = inspectAgentGoalPreflightV1(
+      "Give this a warm vintage look, but do not touch the sky.",
+      { runSource: "local-planner" },
+    );
+    expect(keyless.admissibility).toBe("outside-agent-run");
+    expect(keyless.reason).toBe("local-planner-negated-plan");
+    expect(keyless.decidingCapabilityId).toBe("warm-vintage");
+    expect(keyless.guidance).toBe(
+      AGENT_LOCAL_PLANNER_NEGATED_CONSTRAINT_COPY_V1,
+    );
+    expect(AGENT_LOCAL_PLANNER_REFUSAL_COPY["goal-negated-constraint"]).toBe(
+      AGENT_LOCAL_PLANNER_NEGATED_CONSTRAINT_COPY_V1,
+    );
+    expect(keyless.guidance).not.toContain("one bounded edit");
   });
 
   it("calls a goal matching two lexicon intents equally not specific enough", () => {

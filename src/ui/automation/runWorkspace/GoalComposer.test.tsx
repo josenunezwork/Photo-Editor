@@ -10,6 +10,7 @@ import type { AgentRunContinuationSeedV1 } from "@/lib/automation/agent/agentRun
 import {
   GOAL_CAP_NOTICE_ID,
   GOAL_COUNTER_ID,
+  GOAL_HELP_DISCLOSURE_ID,
   GOAL_VERDICT_ID,
   GoalComposer,
   GoalComposerHelpers,
@@ -348,6 +349,48 @@ describe("Goal composer — starter chips", () => {
         .disabled,
     ).toBe(true);
   });
+
+  it("leads keyless discovery with fixed reviewed plans and keeps selection draft-only", async () => {
+    const onChange = vi.fn();
+    const onDraftSelected = vi.fn();
+    render(
+      <GoalComposerHelpers
+        onChange={onChange}
+        onDraftSelected={onDraftSelected}
+        open
+        readOnly={false}
+        showKeylessStarters
+      />,
+    );
+
+    expect(screen.getByText("Multi-Step Plans")).toBeTruthy();
+    expect(screen.getByText("15 single-edit starters")).toBeTruthy();
+    const plan = screen.getByRole("button", { name: /Warm Vintage Look/u });
+    expect(plan.getAttribute("data-keyless-starter-kind")).toBe(
+      "reviewed-plan",
+    );
+    await userEvent.click(plan);
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledWith("Give this a warm vintage look.");
+    expect(onDraftSelected).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps every keyless plan starter inert while the goal is locked", () => {
+    render(
+      <GoalComposerHelpers
+        onChange={vi.fn()}
+        open
+        readOnly
+        showKeylessStarters
+      />,
+    );
+
+    for (const button of document.querySelectorAll<HTMLButtonElement>(
+      '[data-keyless-starter-kind="reviewed-plan"]',
+    )) {
+      expect(button.disabled).toBe(true);
+    }
+  });
 });
 
 // IMP30 lane B. Both intake disclosures used to be bare `<details>` blocks
@@ -360,6 +403,7 @@ describe("Goal composer — drafting-helper disclosure", () => {
     render(<Harness />);
     const help = screen.getByTestId("agent-run-goal-help");
     expect(help.tagName).toBe("DETAILS");
+    expect(help.id).toBe(GOAL_HELP_DISCLOSURE_ID);
     const summary = help.querySelector("summary");
     expect(summary?.getAttribute("aria-label")).toBe(
       "Goal starters and recent goals",

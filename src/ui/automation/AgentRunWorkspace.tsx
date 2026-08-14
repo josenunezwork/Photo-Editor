@@ -360,6 +360,7 @@ import {
 import { AgentRunSourceSelector } from "./runWorkspace/AgentRunSourceSelector";
 import {
   KEYLESS_LOCAL_PLANNER_INTENTS_SOURCE_V1,
+  KEYLESS_LOCAL_PLANNER_PLANS_SOURCE_V1,
   KEYLESS_LOCAL_PLANNER_STARTERS_V1,
 } from "./runWorkspace/keylessLocalPlannerPresentation";
 // IMP30 lane A — the region slots this workspace renders its leaf surfaces
@@ -372,6 +373,7 @@ import {
 } from "./runWorkspace/AgentRunRegion";
 // IMP15 lane G
 import {
+  GOAL_HELP_DISCLOSURE_ID,
   GoalComposer,
   GoalComposerHelpers,
 } from "./runWorkspace/GoalComposer";
@@ -5184,6 +5186,11 @@ export function AgentRunWorkspace({
     stage !== "idle" &&
     stage !== "finished" &&
     stage !== "stopped";
+  // Drafting and discovery describe the source a draft would use now. While a
+  // run is live that is its exact locked source; after a terminal failure it
+  // is the newly resolved next-run source, not the historical route retained
+  // in Settings and the receipt.
+  const draftRunSource = goalLocked ? activeRunSource : effectiveRunSource;
   const activeCapabilityLayer =
     currentDocument?.layers.find(
       (layer) => layer.id === currentDocument.activeLayerId,
@@ -7108,22 +7115,45 @@ export function AgentRunWorkspace({
           }
         >
           <AgentRunHeaderDisclosure
-            ariaLabel={providerSourceOffered
-              ? `Explore ${AGENT_CAPABILITY_CATALOG_SUMMARY_V1.total} Capabilities: ${AGENT_CAPABILITY_CATALOG_SUMMARY_V1.agentRun} ready in Agent Run and ${AGENT_CAPABILITY_STARTERS_V1.length} guided starters`
-              : `Explore Local Planner: ${KEYLESS_LOCAL_PLANNER_INTENTS_SOURCE_V1.length} supported bounded edits and ${KEYLESS_LOCAL_PLANNER_STARTERS_V1.length} starters`}
-            buttonRef={focus.bind("capabilityBrowserButton")}
-            detail={
-              providerSourceOffered
-                ? `${AGENT_CAPABILITY_CATALOG_SUMMARY_V1.agentRun} ready · ${AGENT_CAPABILITY_STARTERS_V1.length} guided starters`
-                : `${KEYLESS_LOCAL_PLANNER_STARTERS_V1.length} bounded edits · on-device`
+            ariaLabel={
+              !providerSourceOffered
+                ? `Explore Local Planner: ${KEYLESS_LOCAL_PLANNER_INTENTS_SOURCE_V1.length} supported bounded edits, ${KEYLESS_LOCAL_PLANNER_PLANS_SOURCE_V1.length} reviewed plans, and ${KEYLESS_LOCAL_PLANNER_STARTERS_V1.length} drafting starters`
+                : draftRunSource === "local-planner"
+                  ? `Explore ${AGENT_CAPABILITY_CATALOG_SUMMARY_V1.total} Capabilities. Local planner selected: ${KEYLESS_LOCAL_PLANNER_INTENTS_SOURCE_V1.length} supported bounded edits, ${KEYLESS_LOCAL_PLANNER_PLANS_SOURCE_V1.length} reviewed plans, and ${KEYLESS_LOCAL_PLANNER_STARTERS_V1.length} drafting starters`
+                  : `Explore ${AGENT_CAPABILITY_CATALOG_SUMMARY_V1.total} Capabilities: ${AGENT_CAPABILITY_CATALOG_SUMMARY_V1.agentRun} ready in Agent Run and ${AGENT_CAPABILITY_STARTERS_V1.length} guided starters`
             }
-            expanded={capabilityBrowserOpen}
+            buttonRef={focus.bind("capabilityBrowserButton")}
+            controls={
+              providerSourceOffered ? undefined : GOAL_HELP_DISCLOSURE_ID
+            }
+            detail={
+              !providerSourceOffered
+                ? `${KEYLESS_LOCAL_PLANNER_INTENTS_SOURCE_V1.length} single edits · ${KEYLESS_LOCAL_PLANNER_PLANS_SOURCE_V1.length} reviewed plans`
+                : draftRunSource === "local-planner"
+                  ? `Local selected · ${KEYLESS_LOCAL_PLANNER_INTENTS_SOURCE_V1.length} single edits · ${KEYLESS_LOCAL_PLANNER_PLANS_SOURCE_V1.length} reviewed plans`
+                : `${AGENT_CAPABILITY_CATALOG_SUMMARY_V1.agentRun} ready · ${AGENT_CAPABILITY_STARTERS_V1.length} guided starters`
+            }
+            expanded={
+              providerSourceOffered ? capabilityBrowserOpen : startersOpen
+            }
             label={
               providerSourceOffered
                 ? `Explore ${AGENT_CAPABILITY_CATALOG_SUMMARY_V1.total} Capabilities`
                 : "Explore Local Planner"
             }
-            onClick={() => setCapabilityBrowserOpen(true)}
+            onClick={() => {
+              if (!providerSourceOffered) {
+                setStartersOpen(true);
+                focus.afterFrame({
+                  preventScroll: true,
+                  scrollIntoView: { block: "nearest" },
+                  target: "startersSummary",
+                });
+                return;
+              }
+              setCapabilityBrowserOpen(true);
+            }}
+            popup={providerSourceOffered ? "dialog" : false}
           />
           <AgentRunHeaderDisclosure
             ariaLabel={`Agent Operation Policy: ${operationPolicySummary.tightenedCount} of ${operationPolicySummary.totalCount} classes tightened`}
@@ -7395,7 +7425,7 @@ export function AgentRunWorkspace({
               // goal against the provider catalog, so the keyless build told
               // people a goal was supported when the on-device planner's much
               // smaller lexicon may not support it.
-              runSource={activeRunSource}
+              runSource={draftRunSource}
               onSubmit={() => {
                 if (rendererRecoveryRequired) {
                   prepareFromButton();
@@ -7606,7 +7636,7 @@ export function AgentRunWorkspace({
                   choice={runSourceChoice}
                   companionReady={companionReady}
                   disabled={goalLocked || Boolean(controllerRef.current)}
-                  effective={activeRunSource}
+                  effective={draftRunSource}
                   onChoose={setRunSourceChoice}
                   // ADR 0029: the hosted transport is offered as the provider
                   // source with its own honest copy; the dev companion keeps
@@ -7616,19 +7646,37 @@ export function AgentRunWorkspace({
                   }
                   showCompanion={providerSourceOffered}
                 />
-                <GoalComposerHelpers
-                  goalIsBlank={goal.trim().length === 0}
-                  historyStore={historyStore ?? defaultAgentRunHistoryStore()}
-                  now={now}
-                  onChange={updateGoal}
-                  onOpenChange={setStartersOpen}
-                  open={startersOpen}
-                  readOnly={goalLocked}
-                  showKeylessStarters={activeRunSource === "local-planner"}
-                  summaryRef={focus.bind<HTMLElement>("startersSummary")}
-                />
               </>
             ) : null}
+            {/*
+              Keep this controlled disclosure mounted in spatial-handoff and
+              profile-recapture states. The keyless header owns an explicit
+              aria-controls/focus relationship to it, so unmounting it would
+              leave a visible control pointing at nothing. Draft selection is
+              still only a goal edit, and a live run keeps every row disabled.
+            */}
+            <GoalComposerHelpers
+              goalIsBlank={goal.trim().length === 0}
+              historyStore={historyStore ?? defaultAgentRunHistoryStore()}
+              now={now}
+              onChange={updateGoal}
+              onDraftSelected={() => {
+                // A first-run starter may sit far below the composer.
+                // Collapse the catalog and return to the drafted goal so the
+                // goal and Prepare remain together in the sheet.
+                setStartersOpen(false);
+                focus.afterFrame({
+                  preventScroll: true,
+                  scrollIntoView: { block: "nearest" },
+                  target: "goalInput",
+                });
+              }}
+              onOpenChange={setStartersOpen}
+              open={startersOpen}
+              readOnly={goalLocked}
+              showKeylessStarters={draftRunSource === "local-planner"}
+              summaryRef={focus.bind<HTMLElement>("startersSummary")}
+            />
           </AgentRunRegion>
           {/* STREAM — what the agent is doing, right now. */}
           <AgentRunRegion

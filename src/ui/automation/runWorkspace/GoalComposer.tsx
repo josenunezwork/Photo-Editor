@@ -102,6 +102,7 @@ export interface GoalComposerProps {
 export const GOAL_COUNTER_ID = "agent-run-goal-counter";
 export const GOAL_CAP_NOTICE_ID = "agent-run-goal-cap-notice";
 export const GOAL_VERDICT_ID = "agent-run-goal-verdict";
+export const GOAL_HELP_DISCLOSURE_ID = "agent-run-goal-help-disclosure";
 
 /** Recent goals shown; enough to recognize one, few enough to scan. */
 const MAX_RECENT_GOALS = 4;
@@ -457,6 +458,7 @@ export function GoalComposerHelpers({
   historyStore,
   now = Date.now,
   onChange,
+  onDraftSelected,
   onOpenChange,
   open,
   readOnly,
@@ -470,6 +472,8 @@ export function GoalComposerHelpers({
   /** Injectable clock for relative "when" labels. */
   readonly now?: () => number;
   readonly onChange: (next: string) => void;
+  /** Presentation-only handoff after a fixed draft is inserted. */
+  readonly onDraftSelected?: () => void;
   /** Controlled-disclosure change handler; see `open`. */
   readonly onOpenChange?: (next: boolean) => void;
   /**
@@ -531,20 +535,27 @@ export function GoalComposerHelpers({
     };
   }, [historyStore]);
 
-  const starters = showKeylessStarters
-    ? KEYLESS_LOCAL_PLANNER_STARTERS_V1
-    : DRAFT_STARTERS;
+  const keylessPlanStarters = KEYLESS_LOCAL_PLANNER_STARTERS_V1.filter(
+    (starter) => starter.kind === "reviewed-plan",
+  );
+  const keylessSingleEditStarters = KEYLESS_LOCAL_PLANNER_STARTERS_V1.filter(
+    (starter) => starter.kind === "single-edit",
+  );
+  const starterCount = showKeylessStarters
+    ? KEYLESS_LOCAL_PLANNER_STARTERS_V1.length
+    : DRAFT_STARTERS.length;
 
   return (
     <IntakeDisclosure
       className="mt-2"
+      id={GOAL_HELP_DISCLOSURE_ID}
       onOpenChange={onOpenChange}
       open={open}
       summaryLabel="Goal starters and recent goals"
       summaryRef={summaryRef}
       supporting={
         <>
-          {starters.length} starters
+          {starterCount} starters
           {recentGoals.length > 0 ? ` · ${recentGoals.length} recent` : ""} ·
           drafting only
         </>
@@ -553,42 +564,98 @@ export function GoalComposerHelpers({
       title="Starters & Recent Goals"
     >
       <div className="grid gap-3">
-        <div>
-          <p className="text-[11px] uppercase tracking-wide text-muted">
-            Starters
-          </p>
-          {/*
-            One starter per row rather than a wrapped pill soup. At the dock's
-            width the pills reflowed into ragged rows that read as decoration;
-            a person scanning for "what can I ask for?" needs a list.
-          */}
-          <ul className="mt-2 grid gap-1">
-            {starters.map((starter) => (
-              <li key={starter.id}>
-                <button
-                  className="focus-ring block min-h-11 w-full rounded border border-border bg-input px-2 py-2 text-left text-[12px] leading-4 text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
-                  disabled={readOnly}
-                  onClick={() => {
-                    // Drafting only: the selection carries `authorityGranted`
-                    // and `executionRequested` as literal false.
-                    if (showKeylessStarters && typeof starter.goal === "string")
+        {showKeylessStarters ? (
+          <div>
+            <p className="text-[11px] uppercase tracking-wide text-muted">
+              Multi-Step Plans
+            </p>
+            <p className="mt-1 text-[11px] leading-4 text-secondary">
+              Fixed creative recipes. Selecting one only drafts its goal; the
+              exact plan still waits for review.
+            </p>
+            <ul className="mt-2 grid gap-1">
+              {keylessPlanStarters.map((starter) => (
+                <li key={starter.id}>
+                  <button
+                    className="focus-ring block min-h-11 w-full rounded border border-accent-muted bg-accent-surface px-2 py-2 text-left text-[12px] leading-4 text-primary hover:bg-accent-surface-strong disabled:cursor-not-allowed disabled:opacity-45"
+                    data-keyless-starter-kind={starter.kind}
+                    disabled={readOnly}
+                    onClick={() => {
                       onChange(starter.goal);
-                    else {
+                      onDraftSelected?.();
+                    }}
+                    type="button"
+                  >
+                    <span className="block font-medium">{starter.title}</span>
+                    <span className="mt-0.5 block text-[11px] text-secondary">
+                      Reviewed plan · {starter.stepCount}{" "}
+                      {starter.stepCount === 1 ? "edit" : "edits"}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <details className="mt-2 rounded border border-border bg-panel px-2">
+              <summary className="focus-ring min-h-11 cursor-pointer content-center text-[11px] leading-4 text-secondary hover:text-primary">
+                {keylessSingleEditStarters.length} single-edit starters
+              </summary>
+              <ul className="grid gap-1 pb-2">
+                {keylessSingleEditStarters.map((starter) => (
+                  <li key={starter.id}>
+                    <button
+                      className="focus-ring block min-h-11 w-full rounded border border-border bg-input px-2 py-2 text-left text-[12px] leading-4 text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
+                      data-keyless-starter-kind={starter.kind}
+                      disabled={readOnly}
+                      onClick={() => {
+                        onChange(starter.goal);
+                        onDraftSelected?.();
+                      }}
+                      type="button"
+                    >
+                      {starter.title}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          </div>
+        ) : (
+          <div>
+            <p className="text-[11px] uppercase tracking-wide text-muted">
+              Starters
+            </p>
+            {/*
+              One starter per row rather than a wrapped pill soup. At the
+              workspace width the pills reflowed into ragged rows that read as
+              decoration; a person scanning for a starting point needs a list.
+            */}
+            <ul className="mt-2 grid gap-1">
+              {DRAFT_STARTERS.map((starter) => (
+                <li key={starter.id}>
+                  <button
+                    className="focus-ring block min-h-11 w-full rounded border border-border bg-input px-2 py-2 text-left text-[12px] leading-4 text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
+                    disabled={readOnly}
+                    onClick={() => {
+                      // Drafting only: the selection carries
+                      // `authorityGranted` and `executionRequested` as literal
+                      // false.
                       const selection = selectAgentCapabilityStarterV1(
                         starter.id,
                       );
-                      if (selection?.composerDraft)
+                      if (selection?.composerDraft) {
                         onChange(selection.composerDraft);
-                    }
-                  }}
-                  type="button"
-                >
-                  {starter.title}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
+                        onDraftSelected?.();
+                      }
+                    }}
+                    type="button"
+                  >
+                    {starter.title}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         {recentGoals.length > 0 ? (
           <div>
             <p className="text-[11px] uppercase tracking-wide text-muted">

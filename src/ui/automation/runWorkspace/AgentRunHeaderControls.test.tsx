@@ -168,6 +168,29 @@ describe("AgentRunHeaderDisclosure", () => {
       screen.getByRole("button").getAttribute("aria-expanded"),
     ).toBe("true");
   });
+
+  it("identifies an inline disclosure without promising a dialog", () => {
+    render(
+      <AgentRunHeaderDisclosure
+        ariaLabel="Explore Local Planner: 15 edits and 5 plans"
+        controls="agent-run-goal-help-disclosure"
+        detail="15 single edits · 5 reviewed plans"
+        expanded={false}
+        label="Explore Local Planner"
+        onClick={() => undefined}
+        popup={false}
+      />,
+    );
+
+    const button = screen.getByRole("button", {
+      name: "Explore Local Planner: 15 edits and 5 plans",
+    });
+    expect(button.hasAttribute("aria-haspopup")).toBe(false);
+    expect(button.getAttribute("aria-controls")).toBe(
+      "agent-run-goal-help-disclosure",
+    );
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+  });
 });
 
 describe("AgentRunModeTab", () => {

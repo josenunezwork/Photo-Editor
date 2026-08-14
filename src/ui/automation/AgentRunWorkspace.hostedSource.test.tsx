@@ -17,6 +17,7 @@ import {
   type AutomationEditorStatus,
 } from "@/lib/automation/recipe/status";
 import { AgentCompanionFailureError } from "@/lib/automation/provider/agentCompanion";
+import { AGENT_CAPABILITY_CATALOG_SUMMARY_V1 } from "@/lib/automation/agent/agentCapabilityCatalog";
 import { createBlankDocument, type Document } from "@/model/Document";
 import { useEditorStore } from "@/state/editorStore";
 import {
@@ -25,6 +26,11 @@ import {
   type CanvasActions,
 } from "@/ui/canvas/CanvasActionsContext";
 import { TooltipProvider } from "@/ui/primitives/Tooltip";
+import {
+  KEYLESS_LOCAL_PLANNER_INTENTS_SOURCE_V1,
+  KEYLESS_LOCAL_PLANNER_PLANS_SOURCE_V1,
+  KEYLESS_LOCAL_PLANNER_STARTERS_V1,
+} from "@/ui/automation/runWorkspace/keylessLocalPlannerPresentation";
 
 const companion = vi.hoisted(() => ({
   getStatus: vi.fn(),
@@ -404,6 +410,14 @@ describe("Agent Run hosted provider transport wiring (ADR 0029)", () => {
     await waitFor(() => expect(gemini.checked).toBe(true));
     await user.click(screen.getByTestId("agent-run-source-local-planner"));
 
+    const localExplorer = screen.getByRole("button", {
+      name: `Explore ${AGENT_CAPABILITY_CATALOG_SUMMARY_V1.total} Capabilities. Local planner selected: ${KEYLESS_LOCAL_PLANNER_INTENTS_SOURCE_V1.length} supported bounded edits, ${KEYLESS_LOCAL_PLANNER_PLANS_SOURCE_V1.length} reviewed plans, and ${KEYLESS_LOCAL_PLANNER_STARTERS_V1.length} drafting starters`,
+    });
+    expect(localExplorer.textContent).toContain(
+      `Local selected · ${KEYLESS_LOCAL_PLANNER_INTENTS_SOURCE_V1.length} single edits · ${KEYLESS_LOCAL_PLANNER_PLANS_SOURCE_V1.length} reviewed plans`,
+    );
+    expect(localExplorer.textContent).not.toContain("13 ready");
+
     const settings = screen.getByTestId("agent-run-settings");
     await user.click(within(settings).getByText("Run Settings & Privacy"));
     expect(settings.textContent).toContain("Interactive S · On-device");
@@ -488,6 +502,26 @@ describe("Agent Run hosted provider transport wiring (ADR 0029)", () => {
     await waitFor(() =>
       expect(screen.queryByText("Hosted Gemini Ready")).toBeNull(),
     );
+    // The stopped receipt retains Hosted Gemini, but every unlocked drafting
+    // surface now describes the source a fresh goal would actually use.
+    const local = (await screen.findByTestId(
+      "agent-run-source-local-planner",
+    )) as HTMLInputElement;
+    await waitFor(() => expect(local.checked).toBe(true));
+    expect(
+      await screen.findByText(
+        /provider-free local planner recognizes this outcome/u,
+      ),
+    ).toBeTruthy();
+    const helpers = screen.getByTestId("agent-run-goal-help");
+    if (!helpers.hasAttribute("open")) {
+      await user.click(
+        screen.getByLabelText("Goal starters and recent goals"),
+      );
+    }
+    expect(
+      within(helpers).getByRole("button", { name: /Warm Vintage Look/u }),
+    ).toBeTruthy();
     // Availability has changed, but this stopped run's disclosure retains the
     // exact route that received its reviewed segment.
     const settings = screen.getByTestId("agent-run-settings");
@@ -500,6 +534,15 @@ describe("Agent Run hosted provider transport wiring (ADR 0029)", () => {
     ).toBeTruthy();
     expect(within(settings).queryByText("Connected · Hosted Gemini")).toBeNull();
     expect(within(settings).getByText("Google Gemini Transfer Details")).toBeTruthy();
+    const localExplorer = screen.getByRole("button", {
+      name: `Explore ${AGENT_CAPABILITY_CATALOG_SUMMARY_V1.total} Capabilities. Local planner selected: ${KEYLESS_LOCAL_PLANNER_INTENTS_SOURCE_V1.length} supported bounded edits, ${KEYLESS_LOCAL_PLANNER_PLANS_SOURCE_V1.length} reviewed plans, and ${KEYLESS_LOCAL_PLANNER_STARTERS_V1.length} drafting starters`,
+    });
+    expect(localExplorer.textContent).toContain(
+      `Local selected · ${KEYLESS_LOCAL_PLANNER_INTENTS_SOURCE_V1.length} single edits · ${KEYLESS_LOCAL_PLANNER_PLANS_SOURCE_V1.length} reviewed plans`,
+    );
+    expect(localExplorer.textContent).not.toContain("13 ready");
+    expect(localExplorer.getAttribute("aria-haspopup")).toBe("dialog");
+    expect(localExplorer.hasAttribute("aria-controls")).toBe(false);
     // A stopped run keeps its locked source for display; editing the goal
     // releases the run identity, and the effective source is then the keyless
     // local planner again.
@@ -507,9 +550,6 @@ describe("Agent Run hosted provider transport wiring (ADR 0029)", () => {
       screen.getByRole("textbox", { name: "Agent Run goal" }),
       " again",
     );
-    const local = (await screen.findByTestId(
-      "agent-run-source-local-planner",
-    )) as HTMLInputElement;
     await waitFor(() => expect(local.checked).toBe(true));
     // The failure never fell through to the (not-ready) dev companion: the
     // hosted transport failed closed and nothing else was dispatched.

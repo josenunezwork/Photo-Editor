@@ -83,6 +83,7 @@ import {
   type AgentLocalPlannerSupportedClauseV1,
   type AgentLocalPlannerUnservedClauseV1,
 } from './agentLocalPlannerLexicon';
+import { AGENT_LOCAL_PLANNER_NEGATED_CONSTRAINT_COPY_V1 } from './agentLocalPlannerRefusalCopy';
 import { ownValue, type AgentImageInspectionMetric } from './agentImageInspection';
 import type { AgentDocumentGraphLayerV1 } from './agentDocumentGraph';
 import type { AgentToolNameV1 } from './agentToolSurface';
@@ -155,8 +156,7 @@ export const AGENT_LOCAL_PLANNER_REFUSAL_COPY: Readonly<Record<AgentLocalPlanner
   // The negated-composite refusal names what actually happened: the goal DID
   // name a complete fixed treatment, and only its constraint clause blocks
   // the plan. It must never claim the goal was unsafe or unmatched.
-  'goal-negated-constraint':
-    'This goal asks for a fixed treatment and also forbids part of it (“not”, “without”, “except”, …). The local planner cannot carve a region or condition out of its fixed treatments, so nothing was proposed rather than quietly ignoring the constraint. Remove the constraint, or protect that area yourself in the manual editor and run the treatment as its own goal.',
+  'goal-negated-constraint': AGENT_LOCAL_PLANNER_NEGATED_CONSTRAINT_COPY_V1,
   // The two plan-decision refusals name what actually happened: the goal
   // MATCHED a multi-step plan, and only the plan decision blocks it. They
   // must never claim the goal was unsafe or unmatched.
