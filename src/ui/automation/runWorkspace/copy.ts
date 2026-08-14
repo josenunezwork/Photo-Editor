@@ -49,7 +49,8 @@ export type ProposalPreviewCopyCodeV1 =
       ProposalStrengthVariantPreviewOutcomeV1["code"],
       "strength-variants-previewed"
     >
-  | "variant-selected";
+  | "variant-selected"
+  | "proposed-variant-kept";
 
 /**
  * Enum-driven local copy for the closed proposal-preview outcome codes. A
@@ -82,6 +83,8 @@ export const PROPOSAL_PREVIEW_COPY: Readonly<
     "Strength previews are not available for this proposal right now. You can still approve it at its proposed values.",
   "variant-selected":
     "Staged a different strength. Nothing was applied and no budget was used — review the exact values, then approve when you are ready.",
+  "proposed-variant-kept":
+    "Kept the proposal’s exact strength. Nothing was applied and no budget was used — approve when you are ready.",
 });
 
 export const ACTION_LABELS = new Map(
@@ -253,7 +256,7 @@ export const STATUS_COPY: Readonly<Record<string, string>> = Object.freeze({
   "agent-plan-declined":
     "You declined this plan. The run continues with every change reviewed one at a time, exactly as before.",
   "agent-plan-drift":
-    "The agent strayed from the approved plan, so the plan allowance was dropped, the ordinary four-edit limit applies again, and remaining changes are reviewed one at a time. Nothing was undone and the run is still going.",
+    "The proposal no longer matched the approved plan, so the plan allowance was dropped, the ordinary four-edit limit applies again, and remaining changes are reviewed one at a time. Nothing was undone and the run is still going.",
   "agent-plan-capability-gap":
     "The agent says it cannot do what it planned, so the plan was dropped and every remaining change goes back to being reviewed one at a time. Nothing was undone.",
   "agent-plan-not-armed":

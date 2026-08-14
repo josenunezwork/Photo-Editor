@@ -168,6 +168,15 @@ For each subsequent proposal:
   plan when the cursor passes the last step). **Any** mismatch — a different
   tool, a different target, a tool outside the eligible six, or a layer handle
   that is not the observed active layer — tears the plan down with `plan-drift`.
+- A human-selected local proposal variant is compared canonically with the
+  exact proposal already under review. A canonically equivalent **Proposed**
+  choice keeps that exact reviewed proposal, its expectation, and its matching
+  plan proof. A canonically different value cannot borrow the original step's
+  proof or already-expanded budget, even when it keeps the matched tool,
+  operation, and target: before execution, the plan tears down with
+  `plan-drift`, standing plan preview consent is revoked, ordinary Interactive
+  S limits are rechecked, and the chosen value must pass the ordinary goal and
+  execution policy on its own.
 
 Teardown means exactly one thing: the plan stops relieving anything and the run
 returns to review-every-change. The drifted proposal itself is **not** rejected,

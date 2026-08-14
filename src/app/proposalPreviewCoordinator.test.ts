@@ -13,10 +13,12 @@ import {
   createProposalPreviewCoordinator,
   deriveProposalStrengthVariants,
   previewImageDataUrl,
+  proposalStrengthVariantMatchesSource,
   PROPOSAL_PREVIEW_MAX_BYTES,
   PROPOSAL_PREVIEW_REJECTED_FAMILIES,
   PROPOSAL_STRENGTH_VARIANT_SCALES_PERCENT,
   type AgentProposalPreviewRequestV1,
+  type ProposalPreviewableRequestV1,
 } from "./proposalPreviewCoordinator";
 
 let gateSequence = 0;
@@ -121,7 +123,7 @@ function setup(options: RuntimeOptions = {}) {
 const DOCUMENT_BINDING = Object.freeze({ documentId: "proposal-document", revision: 4 });
 const LAYER_BINDING = Object.freeze({ documentId: "proposal-document", revision: 4, handle: "layer-1" });
 
-function opacityProposal(opacityBps: number): AgentProposalPreviewRequestV1 {
+function opacityProposal(opacityBps: number): ProposalPreviewableRequestV1 {
   return {
     family: "set-layer-properties",
     layerBinding: LAYER_BINDING,
@@ -468,6 +470,29 @@ describe("proposal strength variants", () => {
     const again = await deriveProposalStrengthVariants(opacityProposal(6_000));
     if (again.code !== "derived") throw new Error("expected derived variants");
     expect(again.variants.map((variant) => variant.fingerprint)).toEqual(fingerprints);
+  });
+
+  it("distinguishes a fresh value-equivalent Proposed variant from an actual value change", async () => {
+    const source = opacityProposal(6_000);
+    const derivation = await deriveProposalStrengthVariants(source);
+    if (derivation.code !== "derived") throw new Error("expected derived variants");
+    const proposed = derivation.variants.find(
+      (variant) => variant.scalePercent === 100,
+    );
+    const subtle = derivation.variants.find(
+      (variant) => variant.scalePercent === 50,
+    );
+    if (!proposed || !subtle) throw new Error("expected Proposed and Subtle variants");
+
+    expect(proposed.proposal).not.toBe(source.proposal);
+    expect(proposalStrengthVariantMatchesSource(source, proposed)).toBe(true);
+    expect(proposalStrengthVariantMatchesSource(source, subtle)).toBe(false);
+    expect(
+      proposalStrengthVariantMatchesSource(source, {
+        family: "add-adjustment",
+        proposal: proposed.proposal,
+      }),
+    ).toBe(false);
   });
 
   it("previews each variant sequentially through disposable branches that all restore before the next begins", async () => {

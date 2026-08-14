@@ -441,6 +441,34 @@ function reparseProposal(family: ProposalPreviewableFamilyV1, raw: unknown): unk
   }
 }
 
+/**
+ * Whether a locally derived variant is canonically the same proposal the
+ * review card already holds. Reference equality is deliberately insufficient:
+ * every derived variant is re-parsed into a fresh frozen object, including the
+ * 100% “Proposed” option. Any parse/canonicalization doubt returns false so a
+ * caller can conservatively treat the candidate as changed.
+ */
+export function proposalStrengthVariantMatchesSource(
+  source: ProposalPreviewableRequestV1,
+  variant: Pick<ProposalStrengthVariantV1, "family" | "proposal">,
+): boolean {
+  if (source.family !== variant.family) return false;
+  const sourceProposal = reparseProposal(source.family, source.proposal);
+  const candidateProposal = reparseProposal(variant.family, variant.proposal);
+  if (sourceProposal === null || candidateProposal === null) return false;
+  try {
+    return canonicalStableJson(
+      { family: source.family, proposal: sourceProposal },
+      VARIANT_CANONICAL_BUDGET,
+    ) === canonicalStableJson(
+      { family: variant.family, proposal: candidateProposal },
+      VARIANT_CANONICAL_BUDGET,
+    );
+  } catch {
+    return false;
+  }
+}
+
 function variantRequest(source: PreviewableRequest, proposal: unknown): ProposalPreviewableRequestV1 {
   if (source.family === "set-layer-properties") {
     return frozen({ family: source.family, layerBinding: source.layerBinding, proposal });
