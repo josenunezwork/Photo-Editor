@@ -210,14 +210,18 @@ their tool, operation, target, and effect, and telling you how many of them chan
 Your two answers are **Approve Plan** and **Decline Plan** — nothing else in the app can approve a
 plan.
 
-- Approving is explicitly *not* a grant: "This grants nothing new: the listed non-destructive steps
-  are now reviewed together at the milestone instead of one at a time, and every change still takes
-  its own checkpoint and its own exact review."
-- Declining continues the run with every change reviewed one at a time.
+- Approving is an explicit, plan-scoped allowance grant. The card names the exact number of listed
+  edits, turns, and visual checks before the gesture. It may authorize more than the standard
+  four-edit segment (up to eight listed edits), but it grants no new tools or targets: only the
+  ordered steps shown on the card can use that allowance, and every change still takes its own
+  checkpoint and exact review.
+- Declining authorizes none of the listed steps. A multi-step local recipe ends with a plain refusal;
+  a provider run may continue only through a fresh, separately reviewed proposal path.
 - If the agent departs from the approved order, the plan is dropped and everything remaining goes
   back to one-at-a-time review. Nothing is undone and the run continues.
 - A plan may not be approved after the run has already changed the document, may not exceed the
-  run's remaining budget ("Approving a plan never adds budget"), and a run reviews at most one plan.
+  capped plan allowance shown on the card, and a run reviews at most one plan. A planless run keeps
+  the standard four-edit allowance.
 
 Where a step's values come from a **shipped preset** — the fixed, audited constants this app ships
 for qualitative asks like "warm this up a bit" — the step's card row shows the preset's label

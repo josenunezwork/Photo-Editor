@@ -16,9 +16,11 @@ import type { AgentRunPlanViewV1 } from "@/lib/automation/agent/agentRunPlan";
  *
  * **Approve** and **Decline** are the only gestures, and they are the only way
  * a plan is ever approved: nothing else in the harness may approve one.
- * Approving re-times review for the listed steps and grants nothing — every
- * mutation still takes its checkpoint, its witness, and an exact human review,
- * either now or at the milestone.
+ * Approving creates the exact plan-scoped allowance named on the card. It
+ * grants no new tools or targets, but it can authorize more edits than the
+ * ordinary four-edit segment because the operator reviewed every listed step
+ * first. Every mutation still takes its checkpoint, its witness, and an exact
+ * human review, either now or at the milestone.
  *
  * Accessibility: the card is a labelled `<section>` with an ordered list, the
  * heading takes focus when the card appears (bound by the workspace's focus
@@ -80,12 +82,32 @@ export function PlanReviewCard({
           </h3>
           <p className="mt-1 text-[12px] leading-4 text-secondary">
             The agent described {view.stepCount} ordered steps before changing
-            anything. Approving re-times review for these steps only; it grants
-            no new authority, and every change still takes its own checkpoint
-            and an exact review — now or at the milestone.
+            anything. Approving authorizes only these listed steps and replaces
+            the ordinary segment allowance with this plan’s bounded allowance.
+            It grants no new tools or targets, and every change still takes its
+            own checkpoint and exact review — now or at the milestone.
           </p>
         </div>
       </div>
+      {view.budget ? (
+        <div
+          className="mt-3 rounded border border-accent-muted bg-accent-surface px-2 py-2 text-[12px] leading-4 text-primary"
+          data-agent-plan-authorized-edits={String(view.budget.mutationsRemaining)}
+          data-testid="agent-run-plan-allowance"
+        >
+          <p className="font-medium">
+            This approval authorizes {view.budget.mutationsRemaining}{" "}
+            {view.budget.mutationsRemaining === 1 ? "listed edit" : "listed edits"}.
+            The segment has up to {view.budget.turnsRemaining} turns and{" "}
+            {view.budget.visualsRemaining} visual checks remaining.
+          </p>
+          <p className="mt-1 text-[11px] text-secondary">
+            The plan expects {view.budget.requiredTurns} turns for{" "}
+            {view.budget.mutationSteps}{" "}
+            {view.budget.mutationSteps === 1 ? "editing step" : "editing steps"}.
+          </p>
+        </div>
+      ) : null}
       <ol
         className="mt-3 grid gap-1"
         data-agent-plan-step-count={String(view.stepCount)}

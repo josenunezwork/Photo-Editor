@@ -226,7 +226,12 @@ export interface AgentRunPlanStateV1 {
   readonly teardownCode: AgentRunPlanTeardownCodeV1 | null;
   /** Structural marker: this state must never reach durable storage. */
   readonly durability: 'in-memory-session-only';
-  /** Always false: approving a plan re-times review, it grants nothing. */
+  /**
+   * Always false: this state object is not executable authority. Human
+   * approval separately installs the exact capped plan budget below; every
+   * step still passes the ordinary consent, policy, checkpoint, and witness
+   * gates.
+   */
   readonly authorityGranted: false;
   /** Installed exactly at approval; never persisted or restored after teardown. */
   readonly budget: Readonly<AgentRunBudgetV1> | null;

@@ -475,6 +475,21 @@ describe("Agent Run local planner wiring", () => {
     );
     // The plan card appears for review — not a refusal, and not a silent journalled rejection.
     expect(await screen.findByTestId("agent-run-plan-review")).toBeTruthy();
+    const allowance = screen.getByTestId("agent-run-plan-allowance");
+    expect(allowance.textContent).toContain("authorizes 2 listed edits");
+    expect(allowance.textContent).toContain(
+      "up to 8 turns and 2 visual checks remaining",
+    );
+    await user.click(screen.getByRole("button", { name: "Approve Plan" }));
+    const settings = screen.getByTestId("agent-run-settings");
+    await waitFor(() =>
+      expect(settings.textContent).toContain("approved plan allowance"),
+    );
+    await user.click(screen.getByText("Run Settings & Privacy"));
+    expect(settings.textContent).toContain(
+      "Current approved plan · 8 turns, 2 edits, 3 views · listed steps only",
+    );
+    expect(settings.textContent).toContain("Edits 0/2");
     expect(screen.queryByText(/You declined this plan/)).toBeNull();
     expect(screen.queryByText(/outside the local planner/i)).toBeNull();
   });

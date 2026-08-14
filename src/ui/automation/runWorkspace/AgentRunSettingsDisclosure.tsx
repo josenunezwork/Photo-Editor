@@ -1,6 +1,7 @@
 import { AGENT_RUN_OPERATIONAL_BUDGET } from "@/lib/automation/agent/agentRunBudget";
 import { MAX_AGENT_PROVIDER_REQUESTS_PER_TURN_V1 } from "@/lib/automation/agent/agentProviderTurn";
 import type { AgentAuthorityProfileId } from "@/lib/automation/agent/agentAuthorityProfile";
+import type { AgentRunBudgetV1 } from "@/lib/automation/agent/agentRunProtocol";
 import type { AgentOperationAllowlistStateV1 } from "@/lib/automation/agent/agentOperationAllowlist";
 import type {
   AgentOperationPolicyRefusalCodeV1,
@@ -61,6 +62,7 @@ export function AgentRunSettingsDisclosure({
   authorityProfile,
   authorityProfileLabel,
   bindProjectLProfile,
+  budget,
   checkpointDisabled,
   companionState,
   documentId,
@@ -76,7 +78,7 @@ export function AgentRunSettingsDisclosure({
   operationPolicySummary,
   recheckDisabled,
   runId,
-  showCompanion,
+  providerVariant,
   spatialGoal,
   turns,
   visuals,
@@ -86,6 +88,8 @@ export function AgentRunSettingsDisclosure({
   readonly authorityProfile: AgentAuthorityProfileId;
   readonly authorityProfileLabel: string;
   readonly bindProjectLProfile: (node: HTMLButtonElement | null) => void;
+  /** The exact live segment allowance, including an approved plan allowance. */
+  readonly budget: Readonly<AgentRunBudgetV1>;
   readonly checkpointDisabled: boolean;
   readonly companionState: CompanionState;
   readonly documentId: string | undefined;
@@ -103,23 +107,42 @@ export function AgentRunSettingsDisclosure({
   readonly operationPolicySummary: AgentOperationPolicySummaryV1;
   readonly recheckDisabled: boolean;
   readonly runId: string | undefined;
-  readonly showCompanion: boolean;
+  /** Null is the on-device planner; otherwise names the actual provider route. */
+  readonly providerVariant: "companion" | "hosted" | null;
   readonly spatialGoal: boolean;
   readonly turns: number;
   readonly visuals: number;
 }) {
+  const planAllowanceActive =
+    budget.maxTurns !== AGENT_RUN_OPERATIONAL_BUDGET.maxTurns ||
+    budget.maxMutations !== AGENT_RUN_OPERATIONAL_BUDGET.maxMutations ||
+    budget.maxVisualObservations !==
+      AGENT_RUN_OPERATIONAL_BUDGET.maxVisualObservations;
+  const sourceLabel =
+    providerVariant === "hosted"
+      ? "Hosted Gemini"
+      : providerVariant === "companion"
+        ? "Gemini companion"
+        : "On-device";
   return (
       <IntakeDisclosure
         className="mt-2 text-[12px] text-secondary"
         meta={
           authorityProfile === "interactive-s" ? (
             <span className="text-[11px] numeric text-muted">
-              {turns}/{AGENT_RUN_OPERATIONAL_BUDGET.maxTurns} turns
+              {turns}/{budget.maxTurns} turns
             </span>
           ) : null
         }
         summaryLabel="Run Settings & Privacy"
-        supporting={<>{authorityProfileLabel} · bounded local authority</>}
+        supporting={
+          <>
+            {authorityProfileLabel} · {sourceLabel} ·{" "}
+            {planAllowanceActive
+              ? "approved plan allowance"
+              : "bounded local authority"}
+          </>
+        }
         testId="agent-run-settings"
         title="Run Settings & Privacy"
       >
@@ -134,7 +157,9 @@ export function AgentRunSettingsDisclosure({
                   [
                     "interactive-s",
                     "Interactive S",
-                    `Runs here · ${AGENT_RUN_OPERATIONAL_BUDGET.maxTurns} turns, ${AGENT_RUN_OPERATIONAL_BUDGET.maxMutations} edits, ${AGENT_RUN_OPERATIONAL_BUDGET.maxVisualObservations} views · review after every edit`,
+                    planAllowanceActive
+                      ? `Current approved plan · ${budget.maxTurns} turns, ${budget.maxMutations} edits, ${budget.maxVisualObservations} views · listed steps only`
+                      : `Standard run · ${AGENT_RUN_OPERATIONAL_BUDGET.maxTurns} turns, ${AGENT_RUN_OPERATIONAL_BUDGET.maxMutations} edits, ${AGENT_RUN_OPERATIONAL_BUDGET.maxVisualObservations} views · review after every edit`,
                   ],
                   [
                     "procedure-m",
@@ -191,24 +216,36 @@ export function AgentRunSettingsDisclosure({
               <div className="mt-2 grid grid-cols-3 gap-2 rounded border border-border bg-input p-2">
                 <BudgetMeter
                   label="Turns"
-                  max={AGENT_RUN_OPERATIONAL_BUDGET.maxTurns}
+                  max={budget.maxTurns}
                   used={turns}
                 />
                 <BudgetMeter
                   label="Edits"
-                  max={AGENT_RUN_OPERATIONAL_BUDGET.maxMutations}
+                  max={budget.maxMutations}
                   used={mutations}
                 />
                 <BudgetMeter
                   label="Views"
-                  max={AGENT_RUN_OPERATIONAL_BUDGET.maxVisualObservations}
+                  max={budget.maxVisualObservations}
                   used={visuals}
                 />
               </div>
-              {!showCompanion ? (
+              {providerVariant === null ? (
                 <p className="mt-2 rounded border border-border bg-panel p-2 text-[12px] leading-4 text-secondary">
                   Local planner is deterministic and on-device. It makes no network request, needs no account, and every proposed edit still goes through the same review and native Undo.
                 </p>
+              ) : providerVariant === "hosted" ? (
+                <div className="mt-2 flex min-h-11 items-center justify-between gap-2 rounded border border-border bg-input pl-2 text-[12px] text-secondary">
+                  <span>Connected · Hosted Gemini</span>
+                  <button
+                    className="focus-ring min-h-11 rounded border-l border-border px-2 text-[12px] text-primary hover:bg-hover disabled:opacity-45"
+                    disabled={recheckDisabled}
+                    onClick={() => onRecheckCompanion()}
+                    type="button"
+                  >
+                    Recheck Hosted Service
+                  </button>
+                </div>
               ) : companionState === "ready" ? (
                 <div className="mt-2 flex min-h-11 items-center justify-between gap-2 rounded border border-border bg-input pl-2 text-[12px] text-secondary">
                   <span>Connected · Gemini 3.6 Flash</span>
@@ -269,7 +306,7 @@ export function AgentRunSettingsDisclosure({
                 onOpenProcedureSetup={onOpenProcedureSetup}
                 onTrustPolicyChange={onTrustPolicyChange}
               />
-              {showCompanion && !spatialGoal ? (
+              {providerVariant !== null && !spatialGoal ? (
                 <details className="mt-2 rounded border border-border bg-input px-2 text-[12px] leading-4 text-secondary">
                   <summary className="focus-ring flex min-h-11 cursor-pointer items-center rounded text-[13px] font-medium text-primary">
                     Google Gemini Transfer Details
@@ -277,8 +314,16 @@ export function AgentRunSettingsDisclosure({
                   <p className="mt-2">
                     The displayed goal, the exact reviewed preview images you
                     consent to, a provider-safe editor observation, and bounded
-                    run-progress receipts are sent through your local Gemini API
-                    key. One consented visual observation can carry up to four
+                    run-progress receipts are sent to Google Gemini{" "}
+                    {providerVariant === "hosted" ? (
+                      <>
+                        through the GIMPshop hosted service. The service holds
+                        the provider key; this browser never does.
+                      </>
+                    ) : (
+                      <>through your local Gemini API key.</>
+                    )}{" "}
+                    One consented visual observation can carry up to four
                     labeled image parts — the current view, a before/after pair,
                     an amplified difference heatmap, and any requested 1:1
                     close-up crop — each at most 1024 px on its long edge, plus
@@ -288,7 +333,7 @@ export function AgentRunSettingsDisclosure({
                     persist raw provider output locally. After approval, this
                     bounded run segment may send the displayed goal, later
                     provider-safe observations, and sanitized progress receipts
-                    for up to {AGENT_RUN_OPERATIONAL_BUDGET.maxTurns} turns, until
+                    for up to {budget.maxTurns} turns, until
                     a new exact preview, a goal edit, Stop, or run end. When a
                     reply fails one of the closed call-shape checks, one taught
                     corrective request may follow in the same turn — at most{" "}
@@ -325,10 +370,10 @@ export function AgentRunSettingsDisclosure({
                     IDs, names, pixels, provider prose, or raw errors. Recognized
                     spatial goals are forced into local review before provider
                     dispatch. Maximum:{" "}
-                    {AGENT_RUN_OPERATIONAL_BUDGET.maxTurns} agent turns,{" "}
-                    {AGENT_RUN_OPERATIONAL_BUDGET.maxTurns * MAX_AGENT_PROVIDER_REQUESTS_PER_TURN_V1} Gemini requests,{" "}
-                    {AGENT_RUN_OPERATIONAL_BUDGET.maxMutations} local mutations,
-                    and {AGENT_RUN_OPERATIONAL_BUDGET.maxVisualObservations}{" "}
+                    {budget.maxTurns} agent turns,{" "}
+                    {budget.maxTurns * MAX_AGENT_PROVIDER_REQUESTS_PER_TURN_V1} Gemini requests,{" "}
+                    {budget.maxMutations} local mutations, and{" "}
+                    {budget.maxVisualObservations}{" "}
                     visual observations. Corrective requests stay within a turn’s
                     {MAX_AGENT_PROVIDER_REQUESTS_PER_TURN_V1}-request cap; there
                     is no automatic transport retry.
