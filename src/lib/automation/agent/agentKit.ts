@@ -35,6 +35,7 @@ import {
 import {
   agentProviderTurnToolDefinitionsForGoalV1,
   agentProviderTurnToolDefinitionsV1,
+  MAX_AGENT_PROVIDER_REQUESTS_PER_TURN_V1,
   MAX_AGENT_PROVIDER_TOOL_DECLARATIONS_V1,
 } from './agentProviderTurn';
 import {
@@ -63,13 +64,6 @@ import {
   AUTOMATION_READY_ATTRIBUTE,
   AUTOMATION_RESULT_EVENT,
 } from '../recipe/bridge';
-
-/**
- * Provider requests permitted per UI turn: one proposal plus at most one
- * same-turn format repair. Named so the per-run ceiling can be derived from it
- * rather than restated as a literal that drifts when a budget moves.
- */
-const MAX_PROVIDER_REQUESTS_PER_UI_TURN = 2;
 
 export interface AutomationManifestPayload {
   agentCapabilities: typeof AUTOMATION_AGENT_CAPABILITIES;
@@ -209,7 +203,7 @@ export function agentRunCapabilityManifestV1() {
     remoteProvider: Object.freeze({
       model: GEMINI_AGENT_RUN_MODEL,
       thinking: 'medium',
-      maxProviderRequestsPerUiTurn: MAX_PROVIDER_REQUESTS_PER_UI_TURN,
+      maxProviderRequestsPerUiTurn: MAX_AGENT_PROVIDER_REQUESTS_PER_TURN_V1,
       // Derived, never restated. The published figure was a literal `16` — two
       // requests against an eight-turn grant — and stayed at 16 when ADR 0025
       // raised the turn budget, so the manifest understated the run ceiling it
@@ -217,7 +211,7 @@ export function agentRunCapabilityManifestV1() {
       // wire ceiling rather than the default grant, so the two published
       // numbers describe the same run.
       maxProviderRequestsPerRun:
-        MAX_AGENT_TURNS * MAX_PROVIDER_REQUESTS_PER_UI_TURN,
+        MAX_AGENT_TURNS * MAX_AGENT_PROVIDER_REQUESTS_PER_TURN_V1,
       maxOutputTokensPerRequest: 4096,
     }),
     providerCapabilitySummary: agentProviderCapabilitySummaryV1(),

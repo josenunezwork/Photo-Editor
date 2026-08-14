@@ -190,9 +190,9 @@ answer, not a downgrade.
 A checkbox labelled **Plan Mode**:
 
 > Let the agent describe two to eight ordered, operation-named steps first, and approve them once.
-> Approving re-times review for exactly those steps in reversible classes (reads, selections, masks,
-> text, non-destructive effects, layer properties); everything else still pauses, and any departure
-> tears the plan down
+> Approving re-times review for exactly those steps in reversible edit classes (selections, masks,
+> text, non-destructive effects, layer properties); reads and everything else still pause, and any
+> departure tears the plan down
 
 Arming Plan Mode grants nothing and starts nothing. It sits with the goal because it describes *how
 this run will be reviewed*, not what it will do. The toggle locks while a run is live.

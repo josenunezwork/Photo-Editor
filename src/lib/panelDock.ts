@@ -1,3 +1,4 @@
+import { openAgentWorkspace } from './agentWorkspaceLayout';
 import type { ExperienceMode } from './experienceMode';
 
 export function panelDockRestoreLabel(): string {
@@ -145,6 +146,18 @@ export function persistAutomationPanelCollapsed(collapsed: boolean): void {
 }
 
 export function dispatchAutomationPanelCommand(command: AutomationPanelCommand): void {
+  // Since IMP30 the Agent Run goal mounts only inside the dedicated Agent
+  // workspace (`AgentWorkspaceShell`), not the dock's Automation panel, so
+  // "focus" — the command that promises the goal field — opens the workspace.
+  // `openWorkspace` bumps the layout store's `focusRequest`, and the shell's
+  // own opening-focus handoff claims the goal (or the mid-run primary
+  // action); the dock listeners no longer hunt a field they do not host.
+  // This also gives the Jobs recovery handoff (`openInteractiveAgentRunRecovery`)
+  // a mounted Agent Run host to drain its queued locator into.
+  if (command === 'focus' && __AGENT_RUNS__) {
+    openAgentWorkspace();
+  }
+
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent<AutomationPanelCommandEventDetail>(
       AUTOMATION_PANEL_COMMAND_EVENT,

@@ -681,6 +681,33 @@ describe('planLocalTurn — coded refusals', () => {
     if (turn.kind === 'refusal') expect(turn.reasonCode).toBe('goal-unsafe-for-local-planner');
   });
 
+  it('refuses a negated composite goal instead of planning the whole treatment or falling through', async () => {
+    // The IMP47-found silent partial plan: this goal used to match the
+    // warm-vintage composite on trigger words and offer whole-document steps
+    // with NO remainder — "do not touch the sky" simply vanished. The "but"
+    // join has no clause boundary under the closed grammar, so partition
+    // cannot carry the constraint and the honest answer is a refusal.
+    const turn = await planLocalTurn(input({ goal: 'Make a warm vintage look but do not touch the sky.' }));
+    expect(turn).toEqual({
+      kind: 'refusal',
+      reasonCode: 'goal-negated-constraint',
+      copy: AGENT_LOCAL_PLANNER_REFUSAL_COPY['goal-negated-constraint'],
+    });
+  });
+
+  it('refuses a clause-separable negated composite instead of truncating the recognized fixed recipe', async () => {
+    // The generic partitioner sees "warm vintage" as a single temperature
+    // intent, but the recognized fixed recipe also contains vignette. Treating
+    // the first clause as served would therefore hide a partial treatment.
+    // Fixed composites stay indivisible: the constraint refuses the whole.
+    const turn = await planLocalTurn(input({ goal: 'Make a warm vintage look, do not touch the sky.' }));
+    expect(turn).toEqual({
+      kind: 'refusal',
+      reasonCode: 'goal-negated-constraint',
+      copy: AGENT_LOCAL_PLANNER_REFUSAL_COPY['goal-negated-constraint'],
+    });
+  });
+
   it('refuses a malformed observation', async () => {
     const broken = observation({ observationDigest: 'not-a-digest' });
     const turn = await planLocalTurn(input({ observation: broken }));

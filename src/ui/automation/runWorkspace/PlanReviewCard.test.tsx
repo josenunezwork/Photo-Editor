@@ -296,8 +296,12 @@ describe("PlanModeToggle", () => {
     // ADR 0021 §Decision 4: approval itself re-times review; the copy names
     // the reversible-class envelope instead of a dial precondition.
     expect(text).toContain("approve them once");
-    expect(text).toContain("everything else still pauses");
+    expect(text).toContain("reads and everything else still pause");
     expect(text).toContain("non-destructive effects");
+    // The IMP47-recorded copy defect: reads are never re-timed by an approved
+    // plan (`deferredToMilestone` requires `proposalConsumesMutationV1`), so
+    // the copy must not list them among the re-timed classes.
+    expect(text).not.toMatch(/\(reads,/);
   });
 
   it("explains when another run source makes Plan Mode unavailable", () => {

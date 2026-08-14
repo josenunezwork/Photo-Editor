@@ -8,6 +8,7 @@ import {
   buildAgentLocalPlannerProposalV1,
   matchAgentLocalPlannerCompositeGoalV1,
   matchAgentLocalPlannerGoalV1,
+  matchAgentLocalPlannerNegatedCompositeGoalV1,
   partitionAgentLocalPlannerGoalClausesV1,
   segmentAgentLocalPlannerGoalClausesV1,
   synthesizeAgentLocalPlannerGoalV1,
@@ -206,6 +207,26 @@ describe('matchAgentLocalPlannerCompositeGoalV1', () => {
     expect(matchAgentLocalPlannerCompositeGoalV1('Give this a punchy contrast treatment.')).toBeNull();
     expect(matchAgentLocalPlannerCompositeGoalV1('Do not give this a punchy contrast look.')).toBeNull();
     expect(matchAgentLocalPlannerCompositeGoalV1('Give this a warm vintage and punchy contrast look.')).toBeNull();
+  });
+
+  it('declines a trigger-complete composite that carries a negated NON-trigger constraint', () => {
+    // The IMP47-found defect: the old guard covered only negated trigger
+    // words, so this goal matched warm-vintage and the constraint vanished.
+    const goal = 'Make a warm vintage look but do not touch the sky.';
+    expect(matchAgentLocalPlannerCompositeGoalV1(goal)).toBeNull();
+    expect(matchAgentLocalPlannerNegatedCompositeGoalV1(goal)?.id).toBe('warm-vintage');
+    // "don't" tokenizes to don + t and still counts as a constraint.
+    expect(matchAgentLocalPlannerCompositeGoalV1("Make a warm vintage look but don't touch the sky.")).toBeNull();
+  });
+
+  it('fires the negated matcher only for a unique trigger-complete recipe WITH a negation', () => {
+    // Complete triggers, no negation: the ordinary matcher's territory.
+    expect(matchAgentLocalPlannerNegatedCompositeGoalV1('Give this a warm vintage look with a soft vignette.')).toBeNull();
+    // Negation, no complete trigger set: nothing to name.
+    expect(matchAgentLocalPlannerNegatedCompositeGoalV1('do not touch the sky')).toBeNull();
+    // Two trigger-complete recipes stay ambiguous even when negated.
+    expect(matchAgentLocalPlannerNegatedCompositeGoalV1('Do not give this a warm vintage and punchy contrast look.')).toBeNull();
+    expect(matchAgentLocalPlannerNegatedCompositeGoalV1('a'.repeat(2001))).toBeNull();
   });
 
   it('fails closed for malformed composite goals', () => {

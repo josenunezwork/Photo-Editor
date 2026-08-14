@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { useAgentWorkspaceStore } from './agentWorkspaceLayout';
 
 import {
   PANEL_DOCK_DEFAULT_WIDTH,
@@ -15,6 +17,7 @@ import {
   PANEL_DOCK_PANEL_IDS,
   clampPanelDockWidth,
   clampProPanelDockSplitPercent,
+  dispatchAutomationPanelCommand,
   essentialPanelDockPanelLabel,
   inspectorDisclosurePrefsWith,
   isAutomationPanelCommandEventDetail,
@@ -38,6 +41,14 @@ import {
   visiblePanelDockPanelIds,
   type PanelDockBadgeInput,
 } from './panelDock';
+
+afterEach(() => {
+  useAgentWorkspaceStore.setState({
+    focusRequest: 0,
+    liveRunGuard: false,
+    open: false,
+  });
+});
 
 function createStorageMock(getItem: (key: string) => string | null, setItem: (key: string, value: string) => void): Storage {
   return {
@@ -209,6 +220,17 @@ describe('adaptive Inspector disclosure preferences', () => {
 });
 
 describe('Automation panel preferences', () => {
+  it('routes focus to the dedicated Agent workspace before any dock event', () => {
+    useAgentWorkspaceStore.setState({ focusRequest: 7, open: false });
+
+    dispatchAutomationPanelCommand('focus');
+
+    expect(useAgentWorkspaceStore.getState()).toMatchObject({
+      focusRequest: 8,
+      open: true,
+    });
+  });
+
   it('defaults collapsed and round-trips explicit visibility', () => {
     withStorageMock(createStorageMock(() => null, () => undefined), () => {
       expect(loadAutomationPanelCollapsed()).toBe(true);

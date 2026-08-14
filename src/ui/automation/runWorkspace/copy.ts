@@ -274,7 +274,9 @@ export const STATUS_COPY: Readonly<Record<string, string>> = Object.freeze({
   "agent-plan-too-short":
     "A plan has to lay out at least two ordered steps, so this one was refused.",
   "agent-plan-too-long":
-    "A plan may lay out at most four ordered steps, so this one was refused rather than trimmed.",
+    // = AGENT_PLAN_MAX_STEPS_V1 (agentRunProtocol.ts); spelled out to match
+    // the "at least two" sibling above.
+    "A plan may lay out at most eight ordered steps, so this one was refused rather than trimmed.",
   "agent-unknown-tool":
     "The plan named an operation that plans are not allowed to cover, so it was refused and nothing was changed.",
   "agent-unknown-target":

@@ -3,7 +3,7 @@
  * research principle 3: an error must teach the retry).
  *
  * A rule here means `runAgentProviderTurnV1` may spend exactly one stateless
- * corrective dispatch (within the shared ≤3-requests-per-turn cap) re-asking
+ * corrective dispatch (within the shared two-requests-per-turn cap) re-asking
  * the provider with a fixed corrective instruction instead of failing the
  * turn. Retrying re-runs the SAME closed validation — a rule grants no
  * authority and relaxes no parser; it only decides that a second, corrected

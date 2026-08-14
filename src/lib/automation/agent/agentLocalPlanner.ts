@@ -73,6 +73,7 @@ import {
   buildAgentLocalPlannerProposalV1,
   matchAgentLocalPlannerCompositeGoalV1,
   matchAgentLocalPlannerGoalV1,
+  matchAgentLocalPlannerNegatedCompositeGoalV1,
   partitionAgentLocalPlannerGoalClausesV1,
   synthesizeAgentLocalPlannerGoalV1,
   type AgentLocalPlannerCompositeRecipeV1,
@@ -122,6 +123,7 @@ export const AGENT_LOCAL_PLANNER_REFUSAL_CODES = freeze([
   'goal-ambiguous',
   'goal-unmatched',
   'goal-unsafe-for-local-planner',
+  'goal-negated-constraint',
   'goal-clause-ambiguous',
   'goal-too-many-steps',
   'plan-declined',
@@ -150,6 +152,11 @@ export const AGENT_LOCAL_PLANNER_REFUSAL_COPY: Readonly<Record<AgentLocalPlanner
     'The local planner serves a small closed set of explicit non-destructive commands, and this goal matches none of them. Try a local planner starter, or use the manual editor.',
   'goal-unsafe-for-local-planner':
     'This goal is outside the local planner’s bounded edits. Try a local planner starter such as exposure, brightness and contrast, vibrance, temperature, sharpening, vignette, clarity, posterize, solarize, invert, sepia, opacity, visibility, or blend mode; otherwise use the manual editor.',
+  // The negated-composite refusal names what actually happened: the goal DID
+  // name a complete fixed treatment, and only its constraint clause blocks
+  // the plan. It must never claim the goal was unsafe or unmatched.
+  'goal-negated-constraint':
+    'This goal asks for a fixed treatment and also forbids part of it (“not”, “without”, “except”, …). The local planner cannot carve a region or condition out of its fixed treatments, so nothing was proposed rather than quietly ignoring the constraint. Remove the constraint, or protect that area yourself in the manual editor and run the treatment as its own goal.',
   // The two plan-decision refusals name what actually happened: the goal
   // MATCHED a multi-step plan, and only the plan decision blocks it. They
   // must never claim the goal was unsafe or unmatched.
@@ -814,6 +821,17 @@ export async function planLocalTurn(input: AgentLocalPlannerInputV1): Promise<Ag
       compositeStepSpecs(compositeRecipe),
       predictionInspectionGroups(compositeRecipe.steps.map((step) => step.expectationPredictions)),
     );
+  }
+
+  // A trigger-complete composite carrying a negation constraint ("Make a warm
+  // vintage look, do not touch the sky.") must never fall through to either
+  // the single-intent matcher or generic clause partitioning. The former can
+  // drop the constraint; the latter can reduce the recognized fixed recipe to
+  // one of its component intents and silently omit the rest. A fixed recipe
+  // is indivisible under this grammar, so every negated composite is refused
+  // intact rather than partially planned (ADR 0024 / ADR 0027).
+  if (matchAgentLocalPlannerNegatedCompositeGoalV1(input.goal)) {
+    return refusal('goal-negated-constraint');
   }
 
   // -- Match the goal against the closed lexicon. Never guess.
