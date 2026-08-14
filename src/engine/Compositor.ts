@@ -545,12 +545,18 @@ export class Compositor {
   private accumulatorB: Framebuffer | null = null;
   private cachedComposite: Framebuffer | null = null;
   private cachedDocumentId: string | null = null;
+  /** Immutable render graph claimed by the whole-frame cache entry. */
+  private cachedLayers: Document['layers'] | null = null;
+  /** Selection is a rendered input independent of the immutable layer graph. */
+  private cachedSelection: Document['selection'] = null;
   private cachedRevision = -1;
   private cachedVariant: CompositeVariant = 'full';
   private cachedWidth = 0;
   private cachedHeight = 0;
   private comparisonSnapshot: Texture | null = null;
   private comparisonCaptureKey: string | null = null;
+  private comparisonCaptureLayers: Document['layers'] | null = null;
+  private comparisonCaptureSelection: Document['selection'] = null;
   private contentGeneration = 0;
   private backdropGeneration = 0;
   /**
@@ -760,13 +766,19 @@ export class Compositor {
 
     this.syncSelection(document);
 
-    if (this.comparisonCaptureKey !== captureKey) {
+    if (
+      this.comparisonCaptureKey !== captureKey
+      || this.comparisonCaptureLayers !== document.layers
+      || this.comparisonCaptureSelection !== document.selection
+    ) {
       const before = this.compositeVariant(document, 'effects-bypassed');
       this.present(before, viewport, canvasSize, document);
       snapshot.bind(0);
       this.gl.bindFramebuffer(this.gl.READ_FRAMEBUFFER, null);
       this.gl.copyTexSubImage2D(this.gl.TEXTURE_2D, 0, 0, 0, 0, 0, pixelWidth, pixelHeight);
       this.comparisonCaptureKey = captureKey;
+      this.comparisonCaptureLayers = document.layers;
+      this.comparisonCaptureSelection = document.selection;
     }
 
     const after = this.compositeVariant(document, 'full');
@@ -827,6 +839,8 @@ export class Compositor {
     if (
       this.cachedComposite &&
       this.cachedDocumentId === document.id &&
+      this.cachedLayers === document.layers &&
+      this.cachedSelection === document.selection &&
       this.cachedRevision === document.revision &&
       this.cachedVariant === variant &&
       this.cachedWidth === document.width &&
@@ -870,6 +884,8 @@ export class Compositor {
 
     this.cachedComposite = read;
     this.cachedDocumentId = document.id;
+    this.cachedLayers = document.layers;
+    this.cachedSelection = document.selection;
     this.cachedRevision = document.revision;
     this.cachedVariant = variant;
     this.cachedWidth = document.width;
@@ -981,7 +997,7 @@ export class Compositor {
       || this.backdrop[2] !== color[2]
     ) {
       this.backdropGeneration += 1;
-      this.comparisonCaptureKey = null;
+      this.invalidateComparisonCapture();
     }
 
     this.backdrop = color;
@@ -1038,7 +1054,9 @@ export class Compositor {
     this.contentGeneration += 1;
     this.cachedRevision = -1;
     this.cachedDocumentId = null;
-    this.comparisonCaptureKey = null;
+    this.cachedLayers = null;
+    this.cachedSelection = null;
+    this.invalidateComparisonCapture();
     this.pendingDirty = 'full';
   }
 
@@ -2132,16 +2150,20 @@ export class Compositor {
 
     const descendants = document.layers
       .filter((layer) => layer.id === group.id || this.isGroupDescendant(layer, group.id, parentById))
-      .map((layer) => [
-        layer.id, layer.parentId ?? '', layer.type, layer.visible ? 1 : 0,
-        layer.opacity, layer.blendMode, layer.clipToBelow ? 1 : 0,
-        layer.offset.x, layer.offset.y, layer.size.w, layer.size.h, layer.rotation,
-        // Masks are independently mutable GPU resources, including masks on
-        // nested groups. applyCoverageRegion bumps this same generation map
-        // without necessarily changing Document.revision.
-        layer.type === 'raster' || layer.hasMask ? this.sourceRevisions.get(layer.id) ?? 0 : '',
-        JSON.stringify(layer.effects), JSON.stringify(layer.styles),
-      ].join(':'));
+      .map((layer) => {
+        const corners = quadCorners(layer);
+        return [
+          layer.id, layer.parentId ?? '', layer.type, layer.visible ? 1 : 0,
+          layer.opacity, layer.blendMode, layer.clipToBelow ? 1 : 0,
+          layer.offset.x, layer.offset.y, layer.size.w, layer.size.h, layer.rotation,
+          corners ? corners.flatMap((corner) => [corner.x, corner.y]).join(',') : '',
+          // Masks are independently mutable GPU resources, including masks on
+          // nested groups. applyCoverageRegion bumps this same generation map
+          // without necessarily changing Document.revision.
+          layer.type === 'raster' || layer.hasMask ? this.sourceRevisions.get(layer.id) ?? 0 : '',
+          JSON.stringify(layer.effects), JSON.stringify(layer.styles),
+        ].join(':');
+      });
     return `${document.id}:${document.revision}:${descendants.join('|')}`;
   }
 
@@ -2282,7 +2304,13 @@ export class Compositor {
       Math.abs(layer.size.w - layerTexture.width) > 1e-6 ||
       Math.abs(layer.size.h - layerTexture.height) > 1e-6
     );
-    layerTexture.setFilter(transformed ? this.gl.LINEAR : this.gl.NEAREST);
+    const filter = transformed ? this.gl.LINEAR : this.gl.NEAREST;
+    // Texture.setFilter binds the texture on unit 0 when the filter changes.
+    // Finish every filter mutation before establishing the sampler bindings;
+    // otherwise a linked mask changing NEAREST/LINEAR across quad + Undo can
+    // replace the real backdrop on unit 0 immediately before the draw.
+    layerTexture.setFilter(filter);
+    mask?.setFilter(filter);
     base.texture.bind(0);
     layerTexture.bind(1);
     this.compositeProgram.setUniform('uBase', { kind: 'sampler2D', value: 0 });
@@ -2306,7 +2334,6 @@ export class Compositor {
     this.compositeProgram.setUniform('uClampBlend', { kind: 'int', value: mode.clampBlend ? 1 : 0 });
 
     if (mask) {
-      mask.setFilter(transformed ? this.gl.LINEAR : this.gl.NEAREST);
       mask.bind(2);
       this.compositeProgram.setUniform('uMask', { kind: 'sampler2D', value: 2 });
       this.compositeProgram.setUniform('uHasMask', { kind: 'int', value: 1 });
@@ -2598,7 +2625,7 @@ export class Compositor {
     if (this.comparisonSnapshot) {
       if (this.comparisonSnapshot.width !== width || this.comparisonSnapshot.height !== height) {
         this.comparisonSnapshot.resize(width, height);
-        this.comparisonCaptureKey = null;
+        this.invalidateComparisonCapture();
       }
 
       return this.comparisonSnapshot;
@@ -2613,14 +2640,20 @@ export class Compositor {
       filter: this.gl.NEAREST,
       wrap: this.gl.CLAMP_TO_EDGE,
     });
-    this.comparisonCaptureKey = null;
+    this.invalidateComparisonCapture();
     return this.comparisonSnapshot;
+  }
+
+  private invalidateComparisonCapture(): void {
+    this.comparisonCaptureKey = null;
+    this.comparisonCaptureLayers = null;
+    this.comparisonCaptureSelection = null;
   }
 
   private releaseComparisonSnapshot(): void {
     this.comparisonSnapshot?.destroy();
     this.comparisonSnapshot = null;
-    this.comparisonCaptureKey = null;
+    this.invalidateComparisonCapture();
   }
 
   private ensureCompositeTargets(width: number, height: number): void {
@@ -2650,6 +2683,8 @@ export class Compositor {
     });
     this.cachedComposite = null;
     this.cachedDocumentId = null;
+    this.cachedLayers = null;
+    this.cachedSelection = null;
     this.cachedRevision = -1;
     this.cachedVariant = 'full';
     this.cachedWidth = width;

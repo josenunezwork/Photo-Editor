@@ -115,6 +115,48 @@ describe('Compositor.drawTextureLayer without a quad', () => {
 });
 
 describe('Compositor.drawTextureLayer with a quad', () => {
+  it('finishes mask filter mutations before binding the final sampler units', () => {
+    const compositor = drawHarness();
+    const calls: string[] = [];
+    const base = {
+      texture: { bind: vi.fn((unit: number) => calls.push(`base-bind-${unit.toString()}`)) },
+    };
+    const target = { bind: vi.fn() };
+    const layerTexture = {
+      bind: vi.fn((unit: number) => calls.push(`layer-bind-${unit.toString()}`)),
+      setFilter: vi.fn(() => calls.push('layer-filter')),
+      width: 200,
+      height: 80,
+    } as unknown as Texture;
+    const mask = {
+      bind: vi.fn((unit: number) => calls.push(`mask-bind-${unit.toString()}`)),
+      setFilter: vi.fn(() => calls.push('mask-filter')),
+    } as unknown as Texture;
+    const layer = {
+      ...createRasterLayer({ name: 'Masked warp', width: 200, height: 80, hasMask: true, maskEnabled: true }),
+      quad: KEYSTONE,
+    };
+    compositor.resources.getMask.mockReturnValue(mask);
+
+    compositor.drawTextureLayer(
+      base,
+      target,
+      layerTexture,
+      layer,
+      { width: 200, height: 120 },
+      false,
+      null,
+    );
+
+    expect(calls).toEqual([
+      'layer-filter',
+      'mask-filter',
+      'base-bind-0',
+      'layer-bind-1',
+      'mask-bind-2',
+    ]);
+  });
+
   it('uploads the inverse homography in column-major order and takes the projective branch', () => {
     const compositor = drawHarness();
     const layer = { ...createRasterLayer({ name: 'Warped', width: 200, height: 80 }), quad: KEYSTONE };

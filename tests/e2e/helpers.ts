@@ -4,6 +4,13 @@ import { expect, type Locator, type Page, type TestInfo } from '@playwright/test
 import { PNG } from 'pngjs';
 
 export interface CanaryStatus {
+  activeLayer: {
+    blendMode: string;
+    effectCount: number;
+    hasMask: boolean;
+    name: string;
+    styleCount: number;
+  } | null;
   activeTool: string;
   document: { height: number; name: string; revision: number; width: number } | null;
   effectComparison: { active: boolean };

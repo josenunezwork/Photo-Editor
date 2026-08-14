@@ -1042,7 +1042,14 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   //    land on top of the restored document.
   //  - `flushPreviewDocument` settles the store synchronously; `endPointer`
   //    calls it before the move commit reads the document back out.
-  const pendingPreviewRef = useRef<EditorDocument | null>(null);
+  const pendingPreviewRef = useRef<Readonly<{
+    before: EditorDocument;
+    next: EditorDocument;
+  }> | null>(null);
+  const dragPreviewLineageRef = useRef<Readonly<{
+    before: EditorDocument;
+    current: EditorDocument;
+  }> | null>(null);
   const previewFrameRef = useRef<number | null>(null);
 
   const cancelPreviewFrame = useCallback(() => {
@@ -1055,21 +1062,50 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const publishPreviewDocument = useCallback((next: EditorDocument) => {
     cancelPreviewFrame();
     pendingPreviewRef.current = null;
+    dragPreviewLineageRef.current = null;
     previewDocument(next);
   }, [cancelPreviewFrame, previewDocument]);
+
+  const publishOwnedDragPreview = useCallback((pending: Readonly<{
+    before: EditorDocument;
+    next: EditorDocument;
+  }> | null) => {
+    if (!pending) {
+      return;
+    }
+
+    const live = useEditorStore.getState().document;
+    const lineage = dragPreviewLineageRef.current;
+    const expectedLive = lineage?.before === pending.before
+      ? lineage.current
+      : pending.before;
+
+    // A preview may replace only the exact drag-start object or the exact
+    // preview object this gesture published last. A same-document History,
+    // automation, or tab mutation is a different object and wins the race;
+    // the pending drag frame is discarded instead of overwriting it.
+    if (live !== expectedLive) {
+      dragPreviewLineageRef.current = null;
+      return;
+    }
+
+    previewDocument(pending.next);
+    dragPreviewLineageRef.current = {
+      before: pending.before,
+      current: pending.next,
+    };
+  }, [previewDocument]);
 
   const flushPreviewDocument = useCallback(() => {
     cancelPreviewFrame();
     const pending = pendingPreviewRef.current;
     pendingPreviewRef.current = null;
 
-    if (pending) {
-      previewDocument(pending);
-    }
-  }, [cancelPreviewFrame, previewDocument]);
+    publishOwnedDragPreview(pending);
+  }, [cancelPreviewFrame, publishOwnedDragPreview]);
 
-  const schedulePreviewDocument = useCallback((next: EditorDocument) => {
-    pendingPreviewRef.current = next;
+  const schedulePreviewDocument = useCallback((before: EditorDocument, next: EditorDocument) => {
+    pendingPreviewRef.current = { before, next };
 
     if (previewFrameRef.current !== null) {
       return;
@@ -1080,15 +1116,14 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const pending = pendingPreviewRef.current;
       pendingPreviewRef.current = null;
 
-      if (pending) {
-        previewDocument(pending);
-      }
+      publishOwnedDragPreview(pending);
     });
-  }, [previewDocument]);
+  }, [publishOwnedDragPreview]);
 
   useEffect(() => () => {
     cancelPreviewFrame();
     pendingPreviewRef.current = null;
+    dragPreviewLineageRef.current = null;
   }, [cancelPreviewFrame]);
 
   const copyTarget = useCallback(
@@ -3321,48 +3356,93 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     [],
   );
 
+  /**
+   * Claims the exact preview object published by this drag, then republishes
+   * its drag-start document as the predecessor for one History commit.
+   *
+   * Identity is load-bearing here. Preview builders increment `revision`, so
+   * revision equality cannot distinguish a legitimate preview from another
+   * same-document mutation. Document id alone is too weak: it would let a
+   * History or automation edit made during the drag be overwritten. The
+   * lineage established by `publishOwnedDragPreview` proves both ownership
+   * and ordering: the live object must be the exact last preview this gesture
+   * published. Otherwise the other mutation wins and the drag is abandoned.
+   */
+  const claimDragPreviewForCommit = useCallback((before: EditorDocument): EditorDocument | null => {
+    // Pointer-up flushes first, but Enter can finish a gesture while its last
+    // pointer frame is still queued. Settle that frame here too so the claimed
+    // object, rather than a React render closure, is always terminal truth.
+    flushPreviewDocument();
+    const live = useEditorStore.getState().document;
+    const lineage = dragPreviewLineageRef.current;
+    dragPreviewLineageRef.current = null;
+
+    if (!live || lineage?.before !== before || lineage.current !== live) {
+      return null;
+    }
+
+    previewDocument(before);
+    return live;
+  }, [flushPreviewDocument, previewDocument]);
+
+  /** Restore a cancelled/unchanged drag only while it still owns live state. */
+  const restoreDragStartDocument = useCallback((before: EditorDocument): boolean => {
+    cancelPreviewFrame();
+    pendingPreviewRef.current = null;
+    const live = useEditorStore.getState().document;
+    const lineage = dragPreviewLineageRef.current;
+    dragPreviewLineageRef.current = null;
+
+    if (live === before) {
+      return true;
+    }
+    if (!live || lineage?.before !== before || lineage.current !== live) {
+      return false;
+    }
+
+    previewDocument(before);
+    return true;
+  }, [cancelPreviewFrame, previewDocument]);
+
   const commitQuadTransform = useCallback(
     (draft: TransformInteraction) => {
-      const corners = draft.corners;
-      const startCorners = draft.startCorners;
-      const unchanged = !corners || !startCorners || corners.every(
-        (corner, index) => corner.x === startCorners[index]?.x && corner.y === startCorners[index]?.y,
-      );
-
-      if (unchanged) {
-        publishPreviewDocument(draft.before);
-        setInteraction(null);
-        return;
-      }
-
       const label = draft.mode === 'corner'
         ? 'Perspective transform'
         : draft.mode === 'edge' ? 'Skew transform' : 'Free transform';
+      const after = claimDragPreviewForCommit(draft.before);
+      const beforeLayer = draft.before.layers.find((layer) => layer.id === draft.layerId) ?? null;
+      const afterLayer = after?.layers.find((layer) => layer.id === draft.layerId) ?? null;
+      const unchanged = !beforeLayer || !afterLayer || transformCorners(afterLayer).every(
+        (corner, index) => {
+          const startCorner = transformCorners(beforeLayer)[index];
+          return corner.x === startCorner.x && corner.y === startCorner.y;
+        },
+      );
 
-
-      commitDocumentChange(label, draft.before, quadPreviewDocument(draft, corners));
+      // Pointermove state is a presentation aid and React may batch it past
+      // pointerup. The exact preview object claimed above is the authoritative
+      // final geometry. A failed claim means another mutation won the race;
+      // leave that state untouched rather than restoring the drag start.
+      if (after && !unchanged) {
+        commitDocumentChange(label, draft.before, after);
+      }
       setInteraction(null);
     },
-    [commitDocumentChange, publishPreviewDocument, quadPreviewDocument],
+    [claimDragPreviewForCommit, commitDocumentChange],
   );
 
   const commitRotation = useCallback(
     (draft: TransformInteraction) => {
-      if (Math.abs(draft.rotation - draft.startRotation) < 1e-6) {
-        publishPreviewDocument(draft.before);
-        setInteraction(null);
-        return;
+      const after = claimDragPreviewForCommit(draft.before);
+      const beforeLayer = draft.before.layers.find((layer) => layer.id === draft.layerId) ?? null;
+      const afterLayer = after?.layers.find((layer) => layer.id === draft.layerId) ?? null;
+
+      if (after && beforeLayer && afterLayer && Math.abs(afterLayer.rotation - beforeLayer.rotation) >= 1e-6) {
+        commitDocumentChange('Free transform', draft.before, after);
       }
-
-      const after = updateLayer(draft.before, draft.layerId, (layer) => ({
-        ...layer,
-        rotation: draft.rotation,
-      }));
-
-      commitDocumentChange('Free transform', draft.before, after);
       setInteraction(null);
     },
-    [commitDocumentChange, publishPreviewDocument],
+    [claimDragPreviewForCommit, commitDocumentChange],
   );
 
   const startGuideDrag = (
@@ -3427,12 +3507,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     if (move) {
-      publishPreviewDocument(move.before);
+      restoreDragStartDocument(move.before);
       moveRef.current = null;
     }
 
     if (interaction?.type === 'transform') {
-      publishPreviewDocument(interaction.before);
+      restoreDragStartDocument(interaction.before);
     }
 
     guideDragRef.current = null;
@@ -4259,12 +4339,15 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         };
       }
 
-      schedulePreviewDocument(updateMovedLayerOffsets(
+      schedulePreviewDocument(
         move.before,
-        move.offsets,
-        nextOffset.x - move.offset.x,
-        nextOffset.y - move.offset.y,
-      ));
+        updateMovedLayerOffsets(
+          move.before,
+          move.offsets,
+          nextOffset.x - move.offset.x,
+          nextOffset.y - move.offset.y,
+        ),
+      );
       event.preventDefault();
       return;
     }
@@ -4310,7 +4393,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         // move, and the last valid quad stays on screen.
         if (next) {
           setInteraction({ ...interaction, current: docPoint, corners: next });
-          schedulePreviewDocument(quadPreviewDocument(interaction, next));
+          schedulePreviewDocument(
+            interaction.before,
+            quadPreviewDocument(interaction, next),
+          );
         }
 
         event.preventDefault();
@@ -4328,10 +4414,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           current: docPoint,
           rotation,
         });
-        schedulePreviewDocument(updateLayer(interaction.before, interaction.layerId, (layer) => ({
-          ...layer,
-          rotation,
-        })));
+        schedulePreviewDocument(
+          interaction.before,
+          updateLayer(interaction.before, interaction.layerId, (layer) => ({
+            ...layer,
+            rotation,
+          })),
+        );
         event.preventDefault();
         return;
       }
@@ -4601,16 +4690,22 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       moveRef.current = null;
 
       if (cancelled) {
-        publishPreviewDocument(move.before);
+        restoreDragStartDocument(move.before);
       } else if (after && after !== move.before) {
-        const movedLayer = move.before.layers.find((layer) => layer.id === move.layerId);
-        commitDocumentChange(movedLayer?.type === 'group' ? 'Move group' : 'Move layer', move.before, after);
+        const ownedAfter = claimDragPreviewForCommit(move.before);
+        if (ownedAfter) {
+          // `ownedAfter` is the exact last preview object this drag published,
+          // so no same-document History or automation edit can be overwritten
+          // while rebasing the drag-start predecessor for the commit.
+          const movedLayer = move.before.layers.find((layer) => layer.id === move.layerId);
+          commitDocumentChange(movedLayer?.type === 'group' ? 'Move group' : 'Move layer', move.before, ownedAfter);
+        }
       }
     }
 
     if (cancelled && interaction) {
       if (interaction.type === 'transform') {
-        publishPreviewDocument(interaction.before);
+        restoreDragStartDocument(interaction.before);
       }
       setInteraction(null);
     } else if (interaction?.type === 'transform' && interaction.startCorners) {
@@ -4827,7 +4922,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         if (interaction.type === 'transform' && interaction.mode !== 'scale') {
           // Rotate and every quad drag preview live, so cancelling must replay the
           // pre-drag document; a box-scale drag never published a preview.
-          publishPreviewDocument(interaction.before);
+          restoreDragStartDocument(interaction.before);
         }
 
         setInteraction(null);
@@ -4980,7 +5075,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // `nudgeListenerPhase.test.ts`.
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTool, applySelection, clearWandPreview, commitCrop, commitDocumentChange, commitMagneticLasso, commitQuadTransform, commitRotation, commitTransform, deleteGuide, interaction, layerPicker, moveGuide, publishPreviewDocument, releaseMagneticSession, selectedGuideId, setInteraction, toolOptions.featherRadius, toolOptions.selectionMode]);
+  }, [activeTool, applySelection, clearWandPreview, commitCrop, commitDocumentChange, commitMagneticLasso, commitQuadTransform, commitRotation, commitTransform, deleteGuide, interaction, layerPicker, moveGuide, releaseMagneticSession, restoreDragStartDocument, selectedGuideId, setInteraction, toolOptions.featherRadius, toolOptions.selectionMode]);
 
   const onWheel = (event: WheelEvent<HTMLElement>) => {
     if (!document) {
