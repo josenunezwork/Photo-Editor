@@ -363,6 +363,7 @@ function renderWorkspace(
     readonly historyStore?: Parameters<
       typeof AgentRunWorkspace
     >[0]["historyStore"];
+    readonly outcomeMemory?: Parameters<typeof AgentRunWorkspace>[0]["outcomeMemory"];
   } = {},
 ) {
   return render(
@@ -912,6 +913,88 @@ describe("Agent Run operational authority", () => {
     await user.click(approve);
     await user.click(approve);
     await waitFor(() => expect(localExecution.execute).toHaveBeenCalledOnce());
+  });
+
+  it("shows a data-free local reminder without adding memory to provider or execution payloads", async () => {
+    const user = userEvent.setup();
+    installDocument();
+    companion.requestTurn.mockImplementation((request) => Promise.resolve(responseFor(request, {
+      args: { layer: "layer-1", opacityBps: 5000 }, kind: "tool-call", tool: "gimpshop.set_layer_properties",
+    })));
+    localExecution.execute.mockResolvedValue({ kind: "read", revision: 0 });
+    const listInteractiveOutcomeExemplars = vi.fn(async () => ({
+      exemplars: [{
+        lineage: { kind: "interactive-agent-run-v1", capabilityId: "layer-properties" },
+        actionProjection: { action: "layer-properties", parameters: [] },
+      }], corruptCount: 0, expiredCount: 0,
+    }));
+    const recordInteractiveRunOutcome = vi.fn();
+    renderWorkspace(undefined, { outcomeMemory: { listInteractiveOutcomeExemplars, recordInteractiveRunOutcome } as never });
+    await prepareAndApprove(user);
+    await user.click(screen.getByRole("button", { name: /Ask Gemini For A Proposal/i }));
+    expect((await screen.findByTestId("proposal-outcome-memory-note")).textContent).toContain(
+      "This example does not approve, alter, or run the current proposal.",
+    );
+    expect(listInteractiveOutcomeExemplars).toHaveBeenCalledWith("layer-properties");
+    const approve = screen.queryByRole("button", { name: "Approve" });
+    if (approve) await user.click(approve);
+    else {
+      await user.click(screen.getByRole("button", { name: "Go to Proposal Review ↓" }));
+      await user.click(await screen.findByRole("button", { name: "Approve" }));
+    }
+    await waitFor(() => expect(localExecution.execute).toHaveBeenCalledOnce());
+    const request = companion.requestTurn.mock.calls[0]?.[0];
+    expect(request).not.toHaveProperty("outcomeMemory");
+    expect(request).not.toHaveProperty("exemplars");
+    const execution = localExecution.execute.mock.calls[0]?.[0] as {
+      readonly args: unknown;
+      readonly tool: string;
+    };
+    expect(execution).toMatchObject({
+      args: LAYER_OPACITY_PROPOSAL.args,
+      tool: LAYER_OPACITY_PROPOSAL.tool,
+    });
+    expect(execution).not.toHaveProperty("outcomeMemory");
+    expect(execution).not.toHaveProperty("exemplars");
+  });
+
+  it("discards a late advisory-memory read after the pending proposal is stopped", async () => {
+    const user = userEvent.setup();
+    installDocument();
+    companion.requestTurn.mockImplementation((request) => Promise.resolve(responseFor(request, {
+      args: { layer: "layer-1", opacityBps: 5000 }, kind: "tool-call", tool: "gimpshop.set_layer_properties",
+    })));
+    const lookup = deferred<{
+      readonly exemplars: readonly never[];
+      readonly corruptCount: number;
+      readonly expiredCount: number;
+    }>();
+    const listInteractiveOutcomeExemplars = vi.fn(() => lookup.promise);
+    renderWorkspace(undefined, {
+      outcomeMemory: {
+        listInteractiveOutcomeExemplars,
+        recordInteractiveRunOutcome: vi.fn(),
+      } as never,
+    });
+
+    await prepareAndApprove(user);
+    await user.click(screen.getByRole("button", { name: /Ask Gemini For A Proposal/i }));
+    await waitFor(() => expect(listInteractiveOutcomeExemplars).toHaveBeenCalledWith("layer-properties"));
+    await user.click(screen.getAllByRole("button", { name: "Stop" })[0]!);
+    await act(async () => {
+      lookup.resolve({
+        exemplars: [{
+          lineage: { kind: "interactive-agent-run-v1", capabilityId: "layer-properties" },
+          actionProjection: { action: "layer-properties", parameters: [] },
+        }] as never,
+        corruptCount: 0,
+        expiredCount: 0,
+      });
+      await lookup.promise;
+    });
+
+    expect(screen.queryByTestId("proposal-outcome-memory-note")).toBeNull();
+    expect(localExecution.execute).not.toHaveBeenCalled();
   });
 
   it("hard-resets a delayed local read when the exact document object changes", async () => {

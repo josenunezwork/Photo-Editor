@@ -21,6 +21,7 @@ export {
   type AutomationMemoryPolicy,
   type DeleteProcedureSkillVersionResult,
   type OutcomeExemplarListResult,
+  type InteractiveOutcomeExemplarListResult,
   type ProcedureSkillVersionListResult,
   type RecordOutcomeExemplarResult,
   type RecordInteractiveRunOutcomeResult,
