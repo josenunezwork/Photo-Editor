@@ -113,6 +113,16 @@ describe('CommandPalette agent goal offer', () => {
     cleanup();
   });
 
+  it('marks its bespoke portal as a nested focus owner', () => {
+    const { commands } = paletteCommands();
+    renderPalette(commands);
+    expect(
+      screen
+        .getByRole('dialog', { name: 'Command palette' })
+        .getAttribute('data-gimpshop-focus-layer'),
+    ).toBe('true');
+  });
+
   it('appends the row for a servable outcome query, naming the goal verbatim', async () => {
     const { commands } = paletteCommands();
     renderPalette(commands);

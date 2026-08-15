@@ -189,6 +189,40 @@ describe("typing protection", () => {
     expect(primary.focusCalls).toEqual([undefined]);
   });
 
+  it("keeps an open nested focus layer in control of its buttons", () => {
+    const primary = stubTarget();
+    const read = (name: Name) => (name === "primary" ? primary : null);
+    const active = {
+      closest: (selector: string) =>
+        selector.includes("data-gimpshop-focus-layer") ? {} : null,
+      tagName: "BUTTON",
+    };
+    expect(
+      resolveFocusHandoff<Name>("primary", read, {
+        readActiveElement: () => active,
+      }),
+    ).toBe("kept-focus-layer");
+    expect(primary.focusCalls).toEqual([]);
+  });
+
+  it("does not let an explicit typing override escape an open nested focus layer", () => {
+    const primary = stubTarget();
+    const read = (name: Name) => (name === "primary" ? primary : null);
+    expect(
+      resolveFocusHandoff<Name>(
+        { target: "primary", whileTyping: "steal" },
+        read,
+        {
+          readActiveElement: () => ({
+            closest: () => ({}),
+            tagName: "BUTTON",
+          }),
+        },
+      ),
+    ).toBe("kept-focus-layer");
+    expect(primary.focusCalls).toEqual([]);
+  });
+
   it("re-focuses the very field being typed in, which steals nothing", () => {
     const field = { ...stubTarget(), tagName: "TEXTAREA" };
     const read = (name: Name) => (name === "primary" ? field : null);

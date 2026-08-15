@@ -696,6 +696,7 @@ export function ProjectAutomationWorkspace({
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/55 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
         <Dialog.Content
+          data-gimpshop-focus-layer="true"
           aria-busy={closeBlocked}
           aria-describedby="project-automation-description"
           className="fixed inset-0 z-50 flex h-[100dvh] w-full flex-col overflow-hidden border-border bg-panel text-primary shadow-2xl shadow-black/50 outline-none sm:inset-1/2 sm:h-[min(860px,calc(100dvh-48px))] sm:w-[min(980px,calc(100vw-48px))] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded"

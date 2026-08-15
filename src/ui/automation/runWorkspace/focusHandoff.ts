@@ -1,5 +1,7 @@
 import { useCallback, useRef } from "react";
 
+import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from "@/lib/focusLayer";
+
 /**
  * Cross-surface focus handoffs for the Agent Run workspace.
  *
@@ -22,6 +24,10 @@ import { useCallback, useRef } from "react";
  * 2. **A focused target is never left off-screen.** Suppressing the browser's
  *    focus scroll implies a `block: "nearest"` scroll instead, so focus and the
  *    viewport never disagree about where the operator is.
+ * 3. **A nested focus layer remains the topmost decision.** An asynchronous
+ *    plan, preview, or recovery handoff cannot pull focus out of an open
+ *    Dialog, Select, or Dropdown; its existing wayfinder remains available
+ *    after that layer closes.
  *
  * It is presentation-only: it moves focus and nothing else. It never reads or
  * grants run, consent, or execution authority.
@@ -101,7 +107,8 @@ export type FocusHandoffOutcome =
   | "moved"
   | "no-request"
   | "no-target"
-  | "kept-typing";
+  | "kept-typing"
+  | "kept-focus-layer";
 
 export type FocusHandoffInput<Name extends string> =
   | Name
@@ -134,6 +141,7 @@ function focusHandoffRequest<Name extends string>(
  * Real `Element`s satisfy it; tests pass plain objects.
  */
 export interface FocusHandoffActiveElement {
+  readonly closest?: (selector: string) => unknown;
   readonly isContentEditable?: boolean;
   readonly readOnly?: boolean;
   readonly tagName?: string;
@@ -184,6 +192,12 @@ export function focusHandoffTypingActive(
 export const documentActiveElementReader = (): FocusHandoffActiveElement | null =>
   typeof document === "undefined" ? null : document.activeElement;
 
+export function focusHandoffLayerActive(
+  active: FocusHandoffActiveElement | null | undefined,
+): boolean {
+  return active?.closest?.(OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR) != null;
+}
+
 export interface FocusHandoffOptions {
   /** Overridable so the typing guard is testable without a real focus ring. */
   readonly readActiveElement?: () => FocusHandoffActiveElement | null;
@@ -227,15 +241,18 @@ export function resolveFocusHandoff<Name extends string>(
   if (!request) return "no-request";
   const target = readFocusHandoffTarget(input, read);
   if (!target) return "no-target";
-  if ((request.whileTyping ?? "protect") === "protect") {
-    const active = (options?.readActiveElement ?? documentActiveElementReader)();
-    // Re-focusing the very field being typed in is a no-op, never a theft.
+  const active = (options?.readActiveElement ?? documentActiveElementReader)();
+  if ((active as unknown) !== (target as unknown)) {
     if (
-      focusHandoffTypingActive(active) &&
-      (active as unknown) !== (target as unknown)
+      (request.whileTyping ?? "protect") === "protect" &&
+      focusHandoffTypingActive(active)
     ) {
       return "kept-typing";
     }
+    // An open nested Dialog/Select is a stronger focus owner than an
+    // asynchronous run handoff, including gestures that normally opt out of
+    // the typing guard. Its close action will restore focus to the sheet.
+    if (focusHandoffLayerActive(active)) return "kept-focus-layer";
   }
   if (request.preventScroll) target.focus({ preventScroll: true });
   else target.focus();

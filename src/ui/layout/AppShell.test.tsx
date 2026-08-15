@@ -64,15 +64,18 @@ vi.mock("@/ui/layout/DocumentTabStrip", () => ({
 }));
 vi.mock("@/ui/automation/runWorkspace/AgentWorkspaceShell", () => ({
   AgentWorkspaceShell: ({
+    active = true,
     presentation,
   }: {
+    active?: boolean;
     onClose: () => void;
     presentation: "column" | "sheet";
   }) => (
     <div
       aria-label="Agent Run"
+      data-active={active ? "true" : "false"}
       data-testid="mock-agent-workspace-shell"
-      role={presentation === "sheet" ? "dialog" : "region"}
+      role={active && presentation === "sheet" ? "dialog" : "region"}
     >
       <textarea aria-label="Agent Run goal" />
     </div>
@@ -80,11 +83,14 @@ vi.mock("@/ui/automation/runWorkspace/AgentWorkspaceShell", () => ({
 }));
 
 import {
+  AgentWorkspaceLoadingSurface,
   AppShell,
+  isolateAgentWorkspaceModalBackground,
   recoveryDialogSurfaceStyle,
   shouldBlockAutomationIsolationKey,
   shouldRestoreRecoveryReloadFocus,
 } from "./AppShell";
+import { TooltipProvider } from "@/ui/primitives";
 import {
   AUTOMATION_PANEL_COMMAND_EVENT,
   PANEL_DOCK_MAX_WIDTH,
@@ -117,6 +123,48 @@ afterEach(() => {
   });
 });
 
+describe("Agent workspace modal background isolation", () => {
+  it("isolates sibling branches, preserves prior inert ownership, and catches late siblings", async () => {
+    const root = document.createElement("div");
+    const chrome = document.createElement("div");
+    chrome.className = "app-chrome";
+    const menu = document.createElement("button");
+    menu.textContent = "Menu";
+    const main = document.createElement("main");
+    const canvas = document.createElement("button");
+    canvas.textContent = "Canvas";
+    const previouslyInert = document.createElement("div");
+    previouslyInert.setAttribute("inert", "");
+    const backdrop = document.createElement("div");
+    backdrop.setAttribute("data-agent-workspace-modal-layer", "backdrop");
+    const host = document.createElement("div");
+
+    main.append(canvas, previouslyInert, backdrop, host);
+    chrome.append(menu, main);
+    root.append(chrome);
+    document.body.append(root);
+
+    const restore = isolateAgentWorkspaceModalBackground(host);
+    expect(menu.hasAttribute("inert")).toBe(true);
+    expect(canvas.hasAttribute("inert")).toBe(true);
+    expect(previouslyInert.hasAttribute("inert")).toBe(true);
+    expect(backdrop.hasAttribute("inert")).toBe(false);
+    expect(main.hasAttribute("inert")).toBe(false);
+    expect(chrome.hasAttribute("inert")).toBe(false);
+
+    const lateToolbar = document.createElement("button");
+    main.insertBefore(lateToolbar, host);
+    await waitFor(() => expect(lateToolbar.hasAttribute("inert")).toBe(true));
+
+    restore();
+    expect(menu.hasAttribute("inert")).toBe(false);
+    expect(canvas.hasAttribute("inert")).toBe(false);
+    expect(lateToolbar.hasAttribute("inert")).toBe(false);
+    expect(previouslyInert.hasAttribute("inert")).toBe(true);
+    root.remove();
+  });
+});
+
 describe("AppShell dock resize separator", () => {
   it("sits inside the automation keymap boundary so its unhandled arrows cannot nudge a layer", async () => {
     // This separator owns ArrowLeft/ArrowRight/Home/End and calls
@@ -138,8 +186,50 @@ describe("AppShell dock resize separator", () => {
 });
 
 describe("AppShell Agent workspace lifetime", () => {
+  it("owns focus and an honest cancel action while a cold narrow workspace loads", async () => {
+    const user = userEvent.setup();
+    const opener = document.createElement("button");
+    opener.textContent = "Open cold Agent Run";
+    document.body.append(opener);
+    opener.focus();
+    const returnFocusRef = { current: null as HTMLElement | null };
+    const onClose = vi.fn(() =>
+      useAgentWorkspaceStore.setState({ open: false }),
+    );
+    useAgentWorkspaceStore.setState({ open: true });
+
+    const view = render(
+      <TooltipProvider>
+        <AgentWorkspaceLoadingSurface
+          active
+          onClose={onClose}
+          presentation="sheet"
+          returnFocusRef={returnFocusRef}
+        />
+      </TooltipProvider>,
+    );
+
+    const dialog = screen.getByRole("dialog", { name: "Agent Run" });
+    expect(dialog.getAttribute("aria-busy")).toBe("true");
+    expect(screen.getByRole("status").textContent).toContain(
+      "Loading Agent Run…",
+    );
+    await waitFor(() => expect(document.activeElement).toBe(dialog));
+    expect(returnFocusRef.current).toBe(opener);
+
+    await user.tab();
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Cancel opening Agent Run" }),
+    );
+    await user.keyboard("{Escape}");
+    expect(onClose).toHaveBeenCalledTimes(1);
+    view.unmount();
+    await waitFor(() => expect(document.activeElement).toBe(opener));
+    opener.remove();
+  });
+
   it("preserves the same mounted run shell while Hub or Zen temporarily owns the stage", async () => {
-    setViewportWidth(1200);
+    setViewportWidth(720);
     useEditorStore.setState({
       hubOpen: false,
       showPanels: true,
@@ -153,24 +243,53 @@ describe("AppShell Agent workspace lifetime", () => {
       "[data-agent-workspace-preserved]",
     );
     expect(host?.dataset.agentWorkspacePreserved).toBe("visible");
+    expect(shell.dataset.active).toBe("true");
 
     useEditorStore.setState({ zenMode: true });
     await waitFor(() =>
       expect(host?.dataset.agentWorkspacePreserved).toBe("hidden"),
     );
     expect(screen.getByTestId("mock-agent-workspace-shell")).toBe(shell);
+    expect(shell.dataset.active).toBe("false");
 
     useEditorStore.setState({ hubOpen: true, zenMode: false });
     await waitFor(() =>
       expect(host?.dataset.agentWorkspacePreserved).toBe("hidden"),
     );
     expect(screen.getByTestId("mock-agent-workspace-shell")).toBe(shell);
+    expect(shell.dataset.active).toBe("false");
 
     useEditorStore.setState({ hubOpen: false });
     await waitFor(() =>
       expect(host?.dataset.agentWorkspacePreserved).toBe("visible"),
     );
     expect(screen.getByTestId("mock-agent-workspace-shell")).toBe(shell);
+    expect(shell.dataset.active).toBe("true");
+  });
+
+  it("blocks background pointer and focus branches only while the narrow sheet is active", async () => {
+    setViewportWidth(720);
+    useEditorStore.setState({ hubOpen: false, zenMode: false });
+    useAgentWorkspaceStore.setState({ open: true });
+    render(<AppShell />);
+
+    const backdrop = await screen.findByTestId("mock-agent-workspace-shell");
+    const canvas = document.querySelector<HTMLElement>("#canvas-workspace");
+    const menu = document.querySelector<HTMLElement>("[data-menu-bar=\"mounted\"]");
+    expect(backdrop.dataset.active).toBe("true");
+    expect(
+      document.querySelector("[data-agent-workspace-modal-layer=\"backdrop\"]"),
+    ).not.toBeNull();
+    await waitFor(() => expect(canvas?.closest("[inert]")).not.toBeNull());
+    expect(menu?.closest("[inert]")).not.toBeNull();
+
+    useEditorStore.setState({ hubOpen: true });
+    await waitFor(() => expect(backdrop.dataset.active).toBe("false"));
+    expect(
+      document.querySelector("[data-agent-workspace-modal-layer=\"backdrop\"]"),
+    ).toBeNull();
+    expect(canvas?.closest("[inert]")).toBeNull();
+    expect(menu?.closest("[inert]")).toBeNull();
   });
 });
 

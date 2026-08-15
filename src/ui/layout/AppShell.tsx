@@ -7,6 +7,7 @@ import {
   useState,
   type CSSProperties,
   type KeyboardEvent,
+  type MutableRefObject,
   type PointerEvent,
   type RefObject,
 } from "react";
@@ -137,7 +138,7 @@ const AgentWorkspaceShell = __AGENT_RUNS__
   : null;
 
 export const AUTOMATION_ISOLATION_GUARD_CLASS =
-  "pointer-events-none fixed inset-0 z-30 flex items-end justify-center bg-black/20 p-4";
+  "pointer-events-none fixed inset-0 z-[45] flex items-end justify-center bg-black/20 p-4";
 export const reloadRecoveryPage = (): void => window.location.reload();
 
 export function recoveryDialogSurfaceStyle(
@@ -156,6 +157,202 @@ export function shouldBlockAutomationIsolationKey(
   event: Pick<globalThis.KeyboardEvent, "key" | "target">,
 ): boolean {
   return event.key !== "Tab" && !isAutomationWorkspaceTarget(event.target);
+}
+
+const AGENT_WORKSPACE_INERT_OWNER_ATTRIBUTE =
+  "data-agent-workspace-inert-owned";
+const AGENT_WORKSPACE_MODAL_LAYER_ATTRIBUTE =
+  "data-agent-workspace-modal-layer";
+
+/**
+ * Isolate every sibling branch around the active Agent sheet without ever
+ * making an ancestor of the sheet inert. The ownership marker matters because
+ * automation recovery has an independent inert boundary: cleanup removes only
+ * attributes this scope added itself.
+ */
+export function isolateAgentWorkspaceModalBackground(
+  host: HTMLElement,
+): () => void {
+  const levels: Array<{ branch: HTMLElement; parent: HTMLElement }> = [];
+  const owned = new Set<HTMLElement>();
+  let branch: HTMLElement | null = host;
+
+  while (branch?.parentElement && branch.parentElement !== document.body) {
+    levels.push({ branch, parent: branch.parentElement });
+    branch = branch.parentElement;
+  }
+
+  const isolate = () => {
+    for (const level of levels) {
+      for (const sibling of Array.from(level.parent.children)) {
+        if (
+          sibling === level.branch ||
+          !(sibling instanceof HTMLElement) ||
+          sibling.hasAttribute(AGENT_WORKSPACE_MODAL_LAYER_ATTRIBUTE) ||
+          sibling.hasAttribute("inert")
+        ) {
+          continue;
+        }
+        sibling.setAttribute("inert", "");
+        sibling.setAttribute(AGENT_WORKSPACE_INERT_OWNER_ATTRIBUTE, "true");
+        owned.add(sibling);
+      }
+    }
+  };
+
+  isolate();
+  const observers =
+    typeof MutationObserver === "undefined"
+      ? []
+      : levels.map(({ parent }) => {
+          const observer = new MutationObserver(isolate);
+          observer.observe(parent, { childList: true });
+          return observer;
+        });
+
+  return () => {
+    for (const observer of observers) observer.disconnect();
+    for (const element of owned) {
+      if (element.getAttribute(AGENT_WORKSPACE_INERT_OWNER_ATTRIBUTE) !== "true")
+        continue;
+      element.removeAttribute(AGENT_WORKSPACE_INERT_OWNER_ATTRIBUTE);
+      element.removeAttribute("inert");
+    }
+  };
+}
+
+interface AgentWorkspaceLoadingSurfaceProps {
+  readonly active: boolean;
+  readonly onClose: () => void;
+  readonly presentation: "column" | "sheet";
+  readonly returnFocusRef: MutableRefObject<HTMLElement | null>;
+}
+
+/**
+ * The first on-demand Agent chunk can be genuinely cold in a hosted build.
+ * The narrow editor is already isolated at that point, so Suspense must own a
+ * real, focusable modal instead of leaving a dimmed inert app with no surface.
+ */
+export function AgentWorkspaceLoadingSurface({
+  active,
+  onClose,
+  presentation,
+  returnFocusRef,
+}: AgentWorkspaceLoadingSurfaceProps) {
+  const rootRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const modalActive = active && presentation === "sheet";
+  const modalActiveRef = useRef(modalActive);
+  modalActiveRef.current = modalActive;
+
+  useEffect(() => {
+    if (!modalActive) return;
+    const root = rootRef.current;
+    if (!root) return;
+    const activeElement = document.activeElement;
+    if (
+      activeElement instanceof HTMLElement &&
+      activeElement !== document.body &&
+      !root.contains(activeElement)
+    ) {
+      returnFocusRef.current = activeElement;
+    }
+
+    const frame = window.requestAnimationFrame(() => {
+      if (!root.closest("[inert]")) root.focus({ preventScroll: true });
+    });
+    const containFocus = (event: globalThis.FocusEvent) => {
+      const target = event.target;
+      if (
+        target instanceof Node &&
+        !root.contains(target) &&
+        !root.closest("[inert]")
+      ) {
+        root.focus({ preventScroll: true });
+      }
+    };
+    document.addEventListener("focusin", containFocus);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      document.removeEventListener("focusin", containFocus);
+    };
+  }, [modalActive, returnFocusRef]);
+
+  useEffect(
+    () => () => {
+      // Resolving Suspense replaces this placeholder while the workspace stays
+      // open; the real shell takes focus and retains the carried launcher.
+      if (
+        !modalActiveRef.current ||
+        useAgentWorkspaceStore.getState().open
+      ) {
+        return;
+      }
+      const opener = returnFocusRef.current;
+      returnFocusRef.current = null;
+      window.requestAnimationFrame(() => {
+        if (opener?.isConnected && !opener.closest("[inert]")) {
+          opener.focus({ preventScroll: true });
+          return;
+        }
+        document
+          .querySelector<HTMLElement>('button[aria-label="Open Agent Run"]')
+          ?.focus({ preventScroll: true });
+      });
+    },
+    [returnFocusRef],
+  );
+
+  return (
+    <div
+      aria-busy="true"
+      aria-label={modalActive ? "Agent Run" : "Agent workspace loading"}
+      aria-modal={modalActive ? true : undefined}
+      className={
+        presentation === "sheet"
+          ? "focus-ring fixed inset-y-0 right-0 z-50 flex w-[min(520px,calc(100vw-var(--toolbar-w)))] flex-col border-l border-strong bg-panel shadow-2xl shadow-black/45 outline-none"
+          : "flex min-h-0 min-w-0 flex-col overflow-hidden border-l border-strong bg-panel"
+      }
+      data-agent-workspace-loading="true"
+      data-automation-workspace-host="true"
+      onKeyDown={(event) => {
+        if (!modalActive) return;
+        if (event.key === "Escape") {
+          event.preventDefault();
+          onClose();
+          return;
+        }
+        if (event.key === "Tab") {
+          event.preventDefault();
+          closeRef.current?.focus({ preventScroll: true });
+        }
+      }}
+      ref={rootRef}
+      role={modalActive ? "dialog" : "region"}
+      tabIndex={modalActive ? -1 : undefined}
+    >
+      <header className="flex min-h-11 shrink-0 items-center justify-between border-b border-strong bg-app pl-4">
+        <span className="text-[12px] font-medium text-primary">Agent Run</span>
+        <Tooltip content="Cancel opening Agent Run" side="bottom">
+          <IconButton
+            label="Cancel opening Agent Run"
+            onClick={onClose}
+            ref={closeRef}
+            size="lg"
+          >
+            <X aria-hidden="true" className="h-4 w-4" />
+          </IconButton>
+        </Tooltip>
+      </header>
+      <div
+        className="flex min-h-0 flex-1 items-center justify-center gap-2 px-4 text-[12px] text-secondary"
+        role="status"
+      >
+        <RefreshCw aria-hidden="true" className="h-4 w-4 animate-spin" />
+        Loading Agent Run…
+      </div>
+    </div>
+  );
 }
 
 /**
@@ -207,6 +404,8 @@ export function AppShell() {
   const agentWorkspacePresentation: "column" | "sheet" = narrowAgentViewport
     ? "sheet"
     : "column";
+  const agentWorkspaceModalActive =
+    agentWorkspaceActive && agentWorkspacePresentation === "sheet";
   const agentWorkspaceInColumn =
     agentWorkspaceActive && agentWorkspacePresentation === "column";
   const [narrowPanelSheetOpen, setNarrowPanelSheetOpen] = useState(false);
@@ -216,6 +415,8 @@ export function AppShell() {
   const [pendingNarrowAutomationCommand, setPendingNarrowAutomationCommand] =
     useState<Extract<AutomationPanelCommand, "focus" | "show"> | null>(null);
   const appChromeRef = useRef<HTMLDivElement | null>(null);
+  const agentWorkspaceHostRef = useRef<HTMLDivElement | null>(null);
+  const agentWorkspaceReturnFocusRef = useRef<HTMLElement | null>(null);
   const narrowPanelTriggerRef = useRef<HTMLButtonElement | null>(null);
   const deliveringNarrowAutomationCommandRef = useRef(false);
   const previousShowPanelsRef = useRef(showPanels);
@@ -357,6 +558,11 @@ export function AppShell() {
     }
   }, [automationDocumentIsolationActive]);
 
+  useEffect(() => {
+    if (!agentWorkspaceModalActive || !agentWorkspaceHostRef.current) return;
+    return isolateAgentWorkspaceModalBackground(agentWorkspaceHostRef.current);
+  }, [agentWorkspaceModalActive]);
+
   const closeNarrowPanelSheet = () => {
     setPendingNarrowAutomationCommand(null);
     setNarrowPanelSheetOpen(false);
@@ -451,6 +657,13 @@ export function AppShell() {
                   className="pointer-events-none absolute inset-0 z-20"
                   id={CONTEXTUAL_ACTION_BAR_PORTAL_ID}
                 />
+                {agentWorkspaceModalActive ? (
+                  <div
+                    aria-hidden="true"
+                    className="fixed inset-0 z-40 bg-black/45 backdrop-blur-[1px]"
+                    data-agent-workspace-modal-layer="backdrop"
+                  />
+                ) : null}
                 {agentWorkspaceMounted && AgentWorkspaceShell ? (
                   // Keep the run component mounted while Hub or Zen temporarily
                   // owns the stage. Unmounting would discard the in-memory run,
@@ -462,6 +675,7 @@ export function AppShell() {
                     data-agent-workspace-preserved={
                       agentWorkspaceActive ? "visible" : "hidden"
                     }
+                    ref={agentWorkspaceHostRef}
                   >
                     {agentWorkspaceInColumn ? (
                       <AgentWorkspaceResizeHandle
@@ -469,10 +683,21 @@ export function AppShell() {
                         width={agentWorkspaceWidth}
                       />
                     ) : null}
-                    <Suspense fallback={null}>
+                    <Suspense
+                      fallback={
+                        <AgentWorkspaceLoadingSurface
+                          active={agentWorkspaceActive}
+                          onClose={closeAgentWorkspace}
+                          presentation={agentWorkspacePresentation}
+                          returnFocusRef={agentWorkspaceReturnFocusRef}
+                        />
+                      }
+                    >
                       <AgentWorkspaceShell
+                        active={agentWorkspaceActive}
                         onClose={closeAgentWorkspace}
                         presentation={agentWorkspacePresentation}
+                        returnFocusRef={agentWorkspaceReturnFocusRef}
                       />
                     </Suspense>
                   </div>
@@ -683,6 +908,7 @@ function AutomationIsolationGuard({ active }: { active: boolean }) {
     <div
       aria-live="polite"
       className={AUTOMATION_ISOLATION_GUARD_CLASS}
+      data-agent-workspace-modal-layer="automation-isolation"
       role="status"
     >
       <div className="rounded border border-accent bg-panel-raised px-3 py-2 text-[12px] text-primary shadow-xl shadow-black/30">
@@ -1074,10 +1300,9 @@ function NarrowPanelDockSheet({
           </div>
           <Tooltip content={`Close ${title} drawer`} side="left">
             <IconButton
-              className="h-11 w-11"
               label={`Close ${title} drawer`}
               onClick={onClose}
-              size="sm"
+              size="lg"
             >
               <X aria-hidden="true" className="h-3.5 w-3.5" />
             </IconButton>

@@ -2,7 +2,7 @@ import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
 
 import { clsx } from 'clsx';
 
-export type IconButtonSize = 'sm' | 'md';
+export type IconButtonSize = 'sm' | 'md' | 'lg';
 
 export interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   active?: boolean;
@@ -23,7 +23,7 @@ export function iconButtonClassName({
   return clsx(
     'focus-ring inline-grid shrink-0 place-items-center rounded border border-transparent text-secondary transition-[background,border,color,box-shadow,transform] duration-150 ease-pro hover:bg-hover hover:text-primary active:scale-95 active:bg-active disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100',
     active && 'border-accent-muted bg-active text-primary shadow-[inset_2px_0_0_var(--accent)]',
-    size === 'sm' ? 'h-7 w-7' : 'h-9 w-9',
+    size === 'sm' ? 'h-7 w-7' : size === 'lg' ? 'h-11 w-11' : 'h-9 w-9',
     className,
   );
 }

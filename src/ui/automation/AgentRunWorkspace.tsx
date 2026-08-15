@@ -1769,14 +1769,13 @@ export function AgentRunWorkspace({
       preview?.document !== currentDocument
     )
       return;
-    const target = focus.peek({
+    const outcome = focus.resolve({
       target: previewPendingRef.current
         ? ["reviewRequiredHeading", "reviewConsent"]
         : "reviewRequiredHeading",
     });
-    if (!target) return;
+    if (outcome === "no-target") return;
     reviewFocusRequestedRef.current = false;
-    target.focus();
   }, [currentDocument, focus, preview, previewTransferState, stage, statusCode]);
 
   useEffect(() => {
@@ -7972,7 +7971,7 @@ export function AgentRunWorkspace({
                     statusCode === "visual-check-required" ||
                     statusCode === "final-preview-prepared-locally" ? (
                       <h3
-                        className="mt-2 text-[12px] font-medium text-primary"
+                        className="focus-ring mt-2 rounded text-[12px] font-medium text-primary"
                         ref={focus.bind("reviewRequiredHeading")}
                         tabIndex={-1}
                       >
@@ -8318,7 +8317,8 @@ export function AgentRunWorkspace({
                     className="mt-2 rounded border border-accent bg-accent-surface p-3"
                   >
                     <h3
-                      className="text-[12px] font-medium text-primary"
+                      className="focus-ring rounded text-[12px] font-medium text-primary"
+                      data-agent-run-sheet-focus-target="true"
                       ref={focus.bind("proposalDetailsHeading")}
                       tabIndex={-1}
                     >

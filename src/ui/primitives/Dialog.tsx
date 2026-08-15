@@ -80,6 +80,7 @@ export function Dialog({
             }) +
             " data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out"
           }
+          data-gimpshop-focus-layer="true"
           onInteractOutside={(event) => {
             preventDialogDismissal(dismissable, event);
           }}
@@ -103,9 +104,8 @@ export function Dialog({
               <Tooltip content={closeMeta.tooltip} side="bottom">
                 <DialogPrimitive.Close asChild>
                   <IconButton
-                    className="h-11 min-h-11 w-11 min-w-11"
                     label={closeMeta.ariaLabel}
-                    size="sm"
+                    size="lg"
                   >
                     <X aria-hidden="true" className="h-4 w-4" />
                   </IconButton>
