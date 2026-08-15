@@ -31,6 +31,17 @@ function renderPanel(onLoadForReview = vi.fn()) {
 afterEach(() => { cleanup(); download.mockReset(); });
 
 describe("ProcedureSkillLibraryPanel", () => {
+  it("rejects reserved identity-like names before persistence", async () => {
+    const user = userEvent.setup();
+    const { store } = renderPanel();
+    await user.type(screen.getByLabelText("Procedure skill slug"), "run-polish");
+    await user.click(screen.getByRole("button", { name: "Save New Version" }));
+    expect(
+      await screen.findByText(/identity-like prefixes.*reserved/i),
+    ).toBeTruthy();
+    expect(store.getState().skills).toEqual([]);
+  });
+
   it("saves immutable versions, loads only freshly admitted source, and exposes labelled bounded parameters", async () => {
     const user = userEvent.setup();
     const { onLoadForReview } = renderPanel();

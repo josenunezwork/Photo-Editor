@@ -10,6 +10,7 @@ import {
   OUTCOME_EXEMPLAR_RETENTION_MS,
   createProcedureSkillVersionV1,
   buildInteractiveRunOutcomeDraftV1,
+  parseProcedureSkillIdV1,
   parseOutcomeExemplarV1,
   parseProcedureSkillVersionV1,
   type OutcomeExemplarDraftV1,
@@ -49,6 +50,11 @@ function skillDraft(version = 1, opacityBps = 6_000): ProcedureSkillVersionDraft
       valueType: 'basis-points',
     }],
   };
+}
+
+function nextSkillDraft(opacityBps = 6_000, skillId = 'reusable-polish') {
+  const { version: _version, ...draft } = skillDraft(1, opacityBps);
+  return { ...draft, skillId };
 }
 
 function outcomeDraft(artifactDigest: string, taskPack = 'portrait-polish'): OutcomeExemplarDraftV1 {
@@ -137,6 +143,55 @@ describe('AutomationMemoryDatabase', () => {
       corruptCount: 0,
       overflowCount: 0,
     });
+  });
+
+  it('allocates next versions atomically across tabs and returns an exact existing artifact', async () => {
+    const otherTab = new AutomationMemoryDatabase({
+      databaseName: name,
+      indexedDb: factory,
+      now: () => now + 1,
+    });
+    const [first, second] = await Promise.all([
+      database.saveNextProcedureSkillVersion(nextSkillDraft(6_000)),
+      otherTab.saveNextProcedureSkillVersion(nextSkillDraft(7_000)),
+    ]);
+    expect([first.status, second.status].sort()).toEqual(['created', 'created']);
+    const created = [first, second].flatMap((result) =>
+      result.status === 'created' ? [result.skill] : [],
+    );
+    expect(created.map((skill) => skill.version).sort()).toEqual([1, 2]);
+
+    const duplicate = await database.saveNextProcedureSkillVersion(
+      nextSkillDraft(6_000, 'another-name'),
+    );
+    expect(duplicate.status).toBe('existing');
+    if (duplicate.status !== 'existing') throw new Error('expected existing skill');
+    expect(created).toContainEqual(duplicate.skill);
+    expect((await database.listProcedureSkillVersions()).skills).toHaveLength(2);
+  });
+
+  it('refuses to allocate beyond the admitted skill-version range', async () => {
+    expect(
+      await database.saveProcedureSkillVersion(skillDraft(1_000_000)),
+    ).toMatchObject({ status: 'created' });
+    await expect(
+      database.saveNextProcedureSkillVersion(nextSkillDraft(7_000)),
+    ).resolves.toEqual({ status: 'quota-exceeded' });
+    expect(await database.loadProcedureSkillVersion('reusable-polish', 1_000_001)).toBeNull();
+    expect(await database.listProcedureSkillVersions()).toMatchObject({
+      skills: [{ skillId: 'reusable-polish', version: 1_000_000 }],
+      corruptCount: 0,
+    });
+  });
+
+  it('shares reserved local-skill name validation with the persistence boundary', async () => {
+    expect(parseProcedureSkillIdV1('portrait-polish')).toBe('portrait-polish');
+    for (const reserved of ['run-polish', 'layer-look', 'provider-style', 'user-edit']) {
+      expect(parseProcedureSkillIdV1(reserved)).toBeNull();
+      await expect(
+        database.saveNextProcedureSkillVersion(nextSkillDraft(6_000, reserved)),
+      ).resolves.toEqual({ status: 'invalid' });
+    }
   });
 
   it('stores fixed-shape successful outcomes, ranks at most three deterministically, and expires at 90 days', async () => {

@@ -13,6 +13,7 @@ import { AGENT_LAYER_BLEND_MODE_IDS } from '../../agent/agentDocumentGraph';
 import { AGENT_CAPABILITY_CATALOG_V1 } from '../../agent/agentCapabilityCatalog';
 
 export const PROCEDURE_SKILL_VERSION_SCHEMA = 1 as const;
+export const MAX_PROCEDURE_SKILL_VERSION = 1_000_000;
 export const OUTCOME_EXEMPLAR_SCHEMA = 1 as const;
 export const AUTOMATION_MEMORY_META_SCHEMA = 1 as const;
 export const OUTCOME_EXEMPLAR_RETENTION_MS = 90 * 24 * 60 * 60 * 1_000;
@@ -46,6 +47,14 @@ export interface ProcedureSkillVersionV1 {
 export interface ProcedureSkillVersionDraftV1 {
   readonly skillId: string;
   readonly version: number;
+  readonly createdAt?: number;
+  readonly procedure: unknown;
+  readonly parameters: unknown;
+}
+
+/** Source-only draft whose version is allocated atomically by the database. */
+export interface ProcedureSkillNextVersionDraftV1 {
+  readonly skillId: string;
   readonly createdAt?: number;
   readonly procedure: unknown;
   readonly parameters: unknown;
@@ -200,8 +209,17 @@ const FULL_SKILL_CANONICAL_BUDGET = Object.freeze({
   maxUtf8Bytes: 320 * 1_024,
 });
 
-function safeKey(value: unknown): string | null {
+/**
+ * Shared local-skill identifier parser. The UI and persistence boundary use
+ * this exact rule so reserved identity-like prefixes never fail only after a
+ * person presses Save.
+ */
+export function parseProcedureSkillIdV1(value: unknown): string | null {
   return typeof value === 'string' && SAFE_KEY.test(value) && !FORBIDDEN_ID_PREFIX.test(value) ? value : null;
+}
+
+function safeKey(value: unknown): string | null {
+  return parseProcedureSkillIdV1(value);
 }
 
 function safeText(value: unknown): string | null {
@@ -222,7 +240,12 @@ function timestamp(value: unknown): number | null {
 }
 
 function positiveVersion(value: unknown): number | null {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 && value <= 1_000_000 ? value : null;
+  return typeof value === 'number'
+    && Number.isSafeInteger(value)
+    && value >= 1
+    && value <= MAX_PROCEDURE_SKILL_VERSION
+    ? value
+    : null;
 }
 
 function frozen<T>(values: readonly T[]): readonly T[] {

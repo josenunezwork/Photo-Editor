@@ -4,7 +4,10 @@ import type { StoreApi, UseBoundStore } from "zustand";
 import { downloadBlob } from "@/lib/export/encode";
 import { AGENT_LAYER_BLEND_MODE_IDS } from "@/lib/automation/agent/agentDocumentGraph";
 import type { AgentProcedureV3 } from "@/lib/automation/procedure/agentProcedureV3";
-import type { ProcedureSkillVersionV1 } from "@/lib/automation/project/memory";
+import {
+  parseProcedureSkillIdV1,
+  type ProcedureSkillVersionV1,
+} from "@/lib/automation/project/memory";
 import {
   defaultProcedureSkillParameterAssignmentsV1,
   instantiateProcedureSkillV1,
@@ -16,8 +19,6 @@ import {
   type AutomationMemoryState,
 } from "@/state/automationMemoryStore";
 import { ConfirmDialog } from "@/ui/primitives/ConfirmDialog";
-
-const SKILL_SLUG = /^[a-z][a-z0-9-]{1,63}$/;
 
 export interface ProcedureSkillLibraryPanelProps {
   /** An admitted V3 source may be saved, never execution authority. */
@@ -71,7 +72,7 @@ export function ProcedureSkillLibraryPanel({
   const skills = memoryStore((state) => state.skills);
   const storageError = memoryStore((state) => state.error);
   const hydrate = memoryStore((state) => state.hydrate);
-  const saveSkill = memoryStore((state) => state.saveSkill);
+  const saveNextSkill = memoryStore((state) => state.saveNextSkill);
   const deleteSkill = memoryStore((state) => state.deleteSkill);
   const [slug, setSlug] = useState("");
   const [selectedKey, setSelectedKey] = useState("");
@@ -92,19 +93,21 @@ export function ProcedureSkillLibraryPanel({
 
   const save = useCallback(async () => {
     if (!procedure) return;
-    const skillId = slug.trim();
-    if (!SKILL_SLUG.test(skillId)) {
-      setMessage("Use a local skill slug: lowercase letters, numbers, and hyphens.");
+    const skillId = parseProcedureSkillIdV1(slug.trim());
+    if (!skillId) {
+      setMessage("Use a local skill name with lowercase letters, numbers, and hyphens. Identity-like prefixes such as run-, layer-, or user- are reserved.");
       return;
     }
-    const next = skills.filter((skill) => skill.skillId === skillId).reduce((highest, skill) => Math.max(highest, skill.version), 0) + 1;
-    const result = await saveSkill({ skillId, version: next, procedure, parameters: suggestProcedureSkillParameterSlotsV1(procedure) });
+    const result = await saveNextSkill({ skillId, procedure, parameters: suggestProcedureSkillParameterSlotsV1(procedure) });
     if (result.status === "created") {
       setSelectedKey(skillKey(result.skill));
       setMessage(`Saved “${result.skill.skillId}” version ${result.skill.version} locally.`);
-    } else if (result.status === "conflict") setMessage("That exact immutable artifact is already saved; change the reviewed procedure before creating another version.");
+    } else if (result.status === "existing") {
+      setSelectedKey(skillKey(result.skill));
+      setMessage(`That exact procedure is already saved as “${result.skill.skillId}” version ${result.skill.version}.`);
+    } else if (result.status === "conflict") setMessage("A corrupt local version blocks saving. Existing data was not overwritten.");
     else setMessage("The skill could not be saved locally. No review authority was retained.");
-  }, [procedure, saveSkill, skills, slug]);
+  }, [procedure, saveNextSkill, slug]);
 
   const update = useCallback((key: string, value: ProcedureSkillParameterAssignmentV1["value"]) => {
     setValues((current) => current.map((entry) => entry.key === key ? Object.freeze({ key, value }) : entry));

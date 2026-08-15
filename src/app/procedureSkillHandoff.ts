@@ -1,5 +1,6 @@
 import {
   AutomationMemoryDatabase,
+  parseProcedureSkillIdV1,
   type ProcedureSkillVersionV1,
 } from "@/lib/automation/project/memory";
 // IMP24: type-only at module scope, loaded on use. Instantiating a saved
@@ -69,7 +70,7 @@ function validAssignment(value: ProcedureSkillParameterAssignmentV1): boolean {
 }
 
 function validDraft(value: ProcedureSkillHandoffDraftV1): boolean {
-  return /^[a-z][a-z0-9-]{1,63}$/.test(value.skillId) &&
+  return parseProcedureSkillIdV1(value.skillId) !== null &&
     Number.isSafeInteger(value.version) && value.version > 0 &&
     isDigest(value.artifactDigest) &&
     Array.isArray(value.assignments) && value.assignments.every(validAssignment);
@@ -101,14 +102,20 @@ export function createProcedureSkillHandoffV1(
   return handoffId;
 }
 
-/** Publishes only an opaque id so a separately mounted Reviewed Procedure can load it. */
+/**
+ * Publishes only an opaque id so a separately mounted Reviewed Procedure can
+ * load it. Dispatch succeeds only when a live receiver synchronously claims
+ * the one-use record; an unclaimed record is revoked immediately.
+ */
 export function dispatchProcedureSkillHandoffV1(handoffId: string): boolean {
   if (!records.has(handoffId) || typeof window === "undefined") return false;
   window.dispatchEvent(new CustomEvent<ProcedureSkillHandoffEventDetailV1>(
     PROCEDURE_SKILL_HANDOFF_EVENT,
     { detail: Object.freeze({ handoffId }) },
   ));
-  return true;
+  const claimed = records.get(handoffId)?.consumed === true;
+  if (!claimed) records.delete(handoffId);
+  return claimed;
 }
 
 /**

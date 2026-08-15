@@ -14,6 +14,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+- A fully finished, settled Agent Run can now be saved as a versioned, device-only Procedure Skill under an explicit local name. Saving stores only parser-admitted symbolic source—never the run ledger, goal, pixels, bindings, preview, consent, or authority—and a separate **Review Saved Skill** gesture reopens the verified version with empty role bindings and the full Reviewed Procedure preview/review gates.
 - Standalone installs no longer misclassify a boot-time Jobs/checkpoint module as Agent-Run-only. The Project Hub can now reload offline after an ordinary first visit, while the real Agent Run workspace and replay code remain downloaded and cached only after first use.
 - Agent Run’s local **Compare Options** decision now replaces abstract strength thumbnails with one focused preview, **Subtle / Proposed / Strong** choices, and the exact registry-backed values each option would stage. Each option set is rendered atomically against one exact document/history/generation witness, capped at 1 MB, and consumed once; choosing still applies nothing, while approving a different value drops any matching plan proof, standing preview consent, and expanded allowance before ordinary one-at-a-time checks run.
 - Resizing across Agent Run’s docked-column and narrow-sheet layouts now preserves the same live run, including its goal, pending review, journal, and receipts, instead of silently starting over.

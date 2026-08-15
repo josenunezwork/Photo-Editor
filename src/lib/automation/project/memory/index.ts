@@ -24,6 +24,7 @@ export {
   type ProcedureSkillVersionListResult,
   type RecordOutcomeExemplarResult,
   type RecordInteractiveRunOutcomeResult,
+  type SaveNextProcedureSkillVersionResult,
   type SaveProcedureSkillVersionResult,
 } from './database';
 export {
@@ -35,6 +36,7 @@ export {
 } from './ranking';
 export {
   AUTOMATION_MEMORY_META_SCHEMA,
+  MAX_PROCEDURE_SKILL_VERSION,
   OUTCOME_ASSET_CLASSES,
   OUTCOME_EFFECTS,
   OUTCOME_EXEMPLAR_RETENTION_MS,
@@ -52,6 +54,7 @@ export {
   createOutcomeExemplarV1,
   createInteractiveRunOutcomeExemplarV1,
   createProcedureSkillVersionV1,
+  parseProcedureSkillIdV1,
   parseAutomationMemoryMetaV1,
   parseOutcomeAcceptedResultV1,
   parseOutcomeActionProjectionV1,
@@ -83,6 +86,7 @@ export {
   type ProcedureSkillParameterField,
   type ProcedureSkillParameterSlotV1,
   type ProcedureSkillParameterValueType,
+  type ProcedureSkillNextVersionDraftV1,
   type ProcedureSkillVersionDraftV1,
   type ProcedureSkillVersionV1,
 } from './types';

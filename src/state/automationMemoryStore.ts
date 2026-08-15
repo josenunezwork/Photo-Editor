@@ -3,7 +3,9 @@ import { create, type StoreApi, type UseBoundStore } from "zustand";
 import {
   AutomationMemoryDatabase,
   type DeleteProcedureSkillVersionResult,
+  type ProcedureSkillNextVersionDraftV1,
   type ProcedureSkillVersionV1,
+  type SaveNextProcedureSkillVersionResult,
   type SaveProcedureSkillVersionResult,
 } from "@/lib/automation/project/memory";
 import type { ProcedureSkillVersionDraftV1 } from "@/lib/automation/project/memory";
@@ -19,6 +21,7 @@ export interface AutomationMemoryState {
   hydrate(): Promise<void>;
   refresh(): Promise<void>;
   saveSkill(draft: ProcedureSkillVersionDraftV1): Promise<SaveProcedureSkillVersionResult>;
+  saveNextSkill(draft: ProcedureSkillNextVersionDraftV1): Promise<SaveNextProcedureSkillVersionResult>;
   deleteSkill(skillId: string, version: number): Promise<DeleteProcedureSkillVersionResult>;
 }
 
@@ -75,6 +78,12 @@ export function createAutomationMemoryStore(
       saveSkill: async (draft) => {
         const result = await database.saveProcedureSkillVersion(draft);
         if (result.status === "created") await refresh();
+        return result;
+      },
+      saveNextSkill: async (draft) => {
+        const result = await database.saveNextProcedureSkillVersion(draft);
+        if (result.status === "created" || result.status === "existing")
+          await refresh();
         return result;
       },
       deleteSkill: async (skillId, version) => {
