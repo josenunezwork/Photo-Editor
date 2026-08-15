@@ -5515,6 +5515,152 @@ async function chooseLocalPlanner(
   await expect(localPlanner).toBeChecked();
 }
 
+test("applies exact opacity to a fresh transparent Quick Canvas without inventing document drift", async ({
+  page,
+}) => {
+  await page.setViewportSize({ height: 720, width: 390 });
+  const browserErrors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  await page
+    .getByRole("button", {
+      name: "Create a quick 1600 by 1000 pixel transparent canvas",
+    })
+    .click();
+  await expect(page.locator("#project-hub")).toBeHidden();
+  await settleRender(page);
+  const initial = await page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    const state = editor.useEditorStore.getState();
+    Reflect.set(window, "__freshQuickCanvasDocument", state.document);
+    return {
+      opacity: state.document?.layers[0]?.opacity ?? null,
+      revision: state.document?.revision ?? null,
+      undo: state.history.undoStack.length,
+    };
+  });
+  expect(initial).toEqual({ opacity: 1, revision: 1, undo: 0 });
+
+  await page.getByRole("button", { exact: true, name: "Open Agent Run" }).click();
+  const workspace = page.getByRole("region", {
+    exact: true,
+    name: "Interactive Agent Run",
+  });
+  await expect(workspace).toBeVisible();
+  await chooseLocalPlanner(workspace);
+  await workspace
+    .getByRole("textbox", { name: "Agent Run goal" })
+    .fill("Set the active layer opacity to 80%.");
+  await workspace.getByRole("button", { name: "Prepare Exact Preview" }).click();
+  await workspace.getByTestId("agent-run-interactive-s-consent").check();
+  await acknowledgeInitialAgentEdit(workspace);
+  await primaryAgentAction(workspace).click();
+  const proposalHeading = workspace.getByRole("heading", {
+    name: "Change Layer Properties",
+  });
+  await expect(proposalHeading).toBeVisible();
+  await expect(proposalHeading).toBeFocused();
+  await expect(
+    workspace.getByRole("region", { name: "Exact proposal review details" }),
+  ).toContainText("Opacity: 80%");
+  await expect(
+    workspace.getByTestId("agent-run-local-planner-intent"),
+  ).toContainText("proposing the one bounded edit");
+  expect(await editorMutationState(page)).toMatchObject({
+    revision: initial.revision,
+    undo: initial.undo,
+  });
+  expect(
+    await page.evaluate(async () => {
+      const editor = await import("/src/state/editorStore.ts");
+      return (
+        editor.useEditorStore.getState().document ===
+        Reflect.get(window, "__freshQuickCanvasDocument")
+      );
+    }),
+  ).toBe(true);
+  await expect(workspace).not.toContainText(
+    "The document changed while the action was running, so the run stopped.",
+  );
+  await approvePendingAgentProposal(page, workspace);
+  await expect(
+    workspace.getByRole("heading", { name: "Applied — Review Result" }),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(async () => {
+      const editor = await import("/src/state/editorStore.ts");
+      const state = editor.useEditorStore.getState();
+      return {
+        opacity: state.document?.layers[0]?.opacity ?? null,
+        revision: state.document?.revision ?? null,
+        redo: state.history.redoStack.length,
+        undo: state.history.undoStack.length,
+      };
+    }),
+  ).toEqual({
+    opacity: 0.8,
+    revision: initial.revision + 1,
+    redo: 0,
+    undo: initial.undo + 1,
+  });
+  const dimensions = await workspace.evaluate((element) => ({
+    clientWidth: element.clientWidth,
+    scrollWidth: element.scrollWidth,
+  }));
+  expect(dimensions.scrollWidth).toBeLessThanOrEqual(dimensions.clientWidth);
+  browserErrors.assertClean();
+});
+
+test("stops one unavailable image-dependent check truthfully on a transparent Quick Canvas", async ({
+  page,
+}) => {
+  await page.setViewportSize({ height: 720, width: 390 });
+  const browserErrors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  await page
+    .getByRole("button", {
+      name: "Create a quick 1600 by 1000 pixel transparent canvas",
+    })
+    .click();
+  await expect(page.locator("#project-hub")).toBeHidden();
+  await settleRender(page);
+
+  await page.getByRole("button", { exact: true, name: "Open Agent Run" }).click();
+  const workspace = page.getByRole("region", {
+    exact: true,
+    name: "Interactive Agent Run",
+  });
+  await expect(workspace).toBeVisible();
+  await chooseLocalPlanner(workspace);
+  await workspace
+    .getByRole("textbox", { name: "Agent Run goal" })
+    .fill("Add an exposure adjustment to the whole image with exposure 0.5.");
+  await workspace.getByRole("button", { name: "Prepare Exact Preview" }).click();
+  await workspace.getByTestId("agent-run-interactive-s-consent").check();
+  await acknowledgeInitialAgentEdit(workspace);
+  const before = await editorMutationState(page);
+  await primaryAgentAction(workspace).click();
+  await approvePendingAgentProposal(page, workspace);
+
+  await expect(workspace).toContainText("stopped after one local check");
+  await expect(workspace).toContainText(
+    "Nothing changed and nothing left this browser.",
+  );
+  await expect(workspace).not.toContainText("error details from the provider");
+  await expect(workspace).not.toContainText(
+    "The document changed while the action was running, so the run stopped.",
+  );
+  await expect(
+    workspace.getByRole("button", { exact: true, name: "Approve" }),
+  ).toHaveCount(0);
+  expect(await editorMutationState(page)).toEqual(before);
+  const dimensions = await workspace.evaluate((element) => ({
+    clientWidth: element.clientWidth,
+    scrollWidth: element.scrollWidth,
+  }));
+  expect(dimensions.scrollWidth).toBeLessThanOrEqual(dimensions.clientWidth);
+  browserErrors.assertClean();
+});
+
 async function startPlanEligibleLocalGoal(
   page: Page,
   workspace: ReturnType<Page["getByRole"]>,
@@ -5814,12 +5960,8 @@ test("saves a completed local edit as a device-only Procedure Skill and reopens 
   await acknowledgeInitialAgentEdit(workspace);
   await primaryAgentAction(workspace).click();
 
-  // Observe, then approve the one exact layer-property mutation.
-  const conversation = workspace.getByRole("region", {
-    exact: true,
-    name: "Agent Run Conversation",
-  });
-  await conversation.getByRole("button", { name: "Approve" }).click();
+  // The exact document graph is sufficient: approve the one property edit
+  // without an unrelated whole-image inspection proposal.
   await expect(
     workspace.getByTestId("agent-run-local-planner-intent"),
   ).toContainText("proposing the one bounded edit");

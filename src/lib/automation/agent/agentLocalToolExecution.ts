@@ -311,8 +311,14 @@ export async function executeAgentLocalToolV1(
         expectedRevision: revisionBefore,
         ...request,
       });
-      if (!inspection || !assertObservedActive() || !statusMatches(input))
+      // A renderer can truthfully return no measurable inspection for an
+      // exact document (for example, a fully transparent canvas). Keep that
+      // distinct from real object/revision/status drift so the UI never
+      // invents a document-change failure. The exact-state fences remain the
+      // first authority check after the asynchronous readback.
+      if (!assertObservedActive() || !statusMatches(input))
         return classifyFailure(input, "image-inspection-stale");
+      if (!inspection) return rejected(input, "image-inspection-unavailable");
       return frozen({ kind: "read", revision: revisionBefore, inspection });
     }
     if (input.tool === "gimpshop.apply_recipe") {

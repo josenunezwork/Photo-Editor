@@ -135,6 +135,7 @@ const STOPPED_TERMINAL_STATUSES: ReadonlySet<string> = new Set([
   'stop-requested',
   'result-undone',
   'cancelled',
+  'local-inspection-unavailable',
 ]);
 
 const ATTENTION_TERMINAL_STATUSES: ReadonlySet<string> = new Set([

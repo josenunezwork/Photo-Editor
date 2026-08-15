@@ -408,6 +408,54 @@ describe("agent local tool execution", () => {
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 
+  it("reports an unavailable exact inspection without inventing document drift", async () => {
+    const document = fixture();
+    useEditorStore.getState().setDocument(document);
+    await expect(
+      executeAgentLocalToolV1(
+        input(document, {
+          actions: {
+            inspectImage: async () => null,
+          } as unknown as ExecuteAgentLocalToolInputV1["actions"],
+          tool: "gimpshop.inspect_image",
+          args: { scope: "document", metrics: ["alpha-coverage"] },
+        }),
+      ),
+    ).resolves.toEqual({
+      kind: "rejected",
+      code: "image-inspection-unavailable",
+      revision: 4,
+    });
+    expect(useEditorStore.getState().document).toBe(document);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
+  it("still rejects an exact-revision document replacement during inspection as stale", async () => {
+    const document = fixture();
+    useEditorStore.getState().setDocument(document);
+    let finishInspection!: (value: null) => void;
+    const inspectionPending = new Promise<null>((resolve) => {
+      finishInspection = resolve;
+    });
+    const execution = executeAgentLocalToolV1(
+      input(document, {
+        actions: {
+          inspectImage: async () => inspectionPending,
+        } as unknown as ExecuteAgentLocalToolInputV1["actions"],
+        tool: "gimpshop.inspect_image",
+        args: { scope: "document", metrics: ["alpha-coverage"] },
+      }),
+    );
+    useEditorStore.getState().setDocument({ ...document });
+    finishInspection(null);
+    await expect(execution).resolves.toEqual({
+      kind: "stale",
+      code: "stale-document",
+      revision: 4,
+    });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
   it("dispatches apply_recipe through the real runtime session and proves its witness", async () => {
     const document = fixture();
     useEditorStore.getState().setDocument(document);

@@ -760,7 +760,7 @@ describe('buildAgentLocalPlannerProposalV1 — adjustments', () => {
 });
 
 describe('buildAgentLocalPlannerProposalV1 — layer properties', () => {
-  it('builds an opacity edit with integer basis points and a direction', () => {
+  it('builds an opacity edit with integer basis points without inventing a composite-pixel direction', () => {
     const build = buildAgentLocalPlannerProposalV1(
       intentById('layer-opacity'),
       'Set the active layer opacity to 60%.',
@@ -769,7 +769,7 @@ describe('buildAgentLocalPlannerProposalV1 — layer properties', () => {
     expect(build.ok).toBe(true);
     if (!build.ok) return;
     expect(build.args).toEqual({ layer: 'layer-1', opacityBps: 6000 });
-    expect(build.predictions).toEqual([{ metric: 'alpha-mean-opacity', sign: -1 }]);
+    expect(build.predictions).toEqual([]);
     expect(parseAgentProposalV1({ kind: 'tool-call', tool: build.tool, args: { ...build.args } })).not.toBeNull();
   });
 
@@ -819,12 +819,20 @@ describe('buildAgentLocalPlannerProposalV1 — layer properties', () => {
     expect(hide.ok).toBe(true);
     if (hide.ok) {
       expect(hide.args).toEqual({ layer: 'layer-1', visible: false });
-      expect(hide.predictions).toEqual([{ metric: 'alpha-mean-opacity', sign: -1 }]);
+      expect(hide.predictions).toEqual([]);
     }
     // The observed layer is already visible, so "show" is a no-op.
     expect(
       buildAgentLocalPlannerProposalV1(intentById('layer-visibility-show'), 'Show the active layer.', activeContext),
     ).toEqual({ ok: false, reason: 'no-op' });
+  });
+
+  it('keeps exact opacity and visibility edits independent of whole-image inspection metrics', () => {
+    for (const id of ['layer-opacity', 'layer-visibility-hide', 'layer-visibility-show'] as const) {
+      const intent = intentById(id);
+      expect(intent.inspectionGroups).toEqual([]);
+      expect(intent.expectationMetrics).toEqual([]);
+    }
   });
 
   it('builds a blend-mode edit only for exactly one goal-stated mode', () => {

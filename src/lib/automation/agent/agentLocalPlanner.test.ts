@@ -301,6 +301,28 @@ describe('planLocalTurn — machine order', () => {
     ]);
   });
 
+  it.each([false, true])(
+    'proposes an exact layer-property edit without an image read when Plan Mode is %s',
+    async (planArmed) => {
+      const turn = await planLocalTurn(
+        input({
+          goal: 'Set the active layer opacity to 60%.',
+          planArmed,
+        }),
+      );
+      expect(turn.kind).toBe('turn');
+      if (turn.kind !== 'turn') return;
+      expect(turn.phase).toBe('act');
+      expect(turn.envelope.proposal).toEqual({
+        kind: 'tool-call',
+        tool: 'gimpshop.set_layer_properties',
+        args: { layer: 'layer-1', opacityBps: 6000 },
+      });
+      expect(Object.prototype.hasOwnProperty.call(turn.envelope, 'expectation')).toBe(false);
+      expect(Object.prototype.hasOwnProperty.call(turn, 'planPredictions')).toBe(false);
+    },
+  );
+
   it('verifies after a committed mutation without visual evidence', async () => {
     const turn = await planLocalTurn(
       input({ readResults: [luminanceRead()], journal: [journalEntry({ actionId: 'mutation-1' })] }),

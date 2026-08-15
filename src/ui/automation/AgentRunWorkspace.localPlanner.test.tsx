@@ -416,9 +416,9 @@ describe("Agent Run local planner wiring", () => {
       ),
     ).toBeTruthy();
     expect(screen.queryByText(/Local-only final review/)).toBeNull();
-    // Turn 1 observes (bounded numeric read) and pauses at the identical
-    // review surface like any other proposal.
-    const approveObserve = await screen.findByRole(
+    // Exact layer properties come from the bound document graph, so the first
+    // turn proposes the one reversible edit without inventing a pixel read.
+    const approveAct = await screen.findByRole(
       "button",
       { name: "Approve" },
       { timeout: 4000 },
@@ -433,26 +433,14 @@ describe("Agent Run local planner wiring", () => {
       "Local planner · generated on this device",
     );
     expect(localBlock.textContent).toContain("Nothing leaves the browser.");
+    expect(localBlock.textContent).toContain("proposing the one bounded edit");
     expect(screen.queryByText("Agent says")).toBeNull();
-    await user.click(approveObserve);
-    await waitFor(() =>
-      expect(
-        localExecution.execute.mock.calls.some(
-          (call) =>
-            (call[0] as { tool: string }).tool === "gimpshop.inspect_image",
-        ),
-      ).toBe(true),
-    );
-    // Turn 2 proposes the one bounded mutation and pauses for review again.
-    const approveAct = await screen.findByRole(
-      "button",
-      { name: "Approve" },
-      { timeout: 4000 },
-    );
     expect(
-      screen.getByTestId("agent-run-local-planner-intent").textContent,
-    ).toContain("proposing the one bounded edit");
-    expect(screen.queryByText("Agent says")).toBeNull();
+      localExecution.execute.mock.calls.some(
+        (call) =>
+          (call[0] as { tool: string }).tool === "gimpshop.inspect_image",
+      ),
+    ).toBe(false);
     await user.click(approveAct);
     await waitFor(() =>
       expect(
@@ -528,6 +516,49 @@ describe("Agent Run local planner wiring", () => {
     expect(
       screen.queryByTestId("agent-run-local-skill-ineligible"),
     ).toBeNull();
+  });
+
+  it("stops after one unavailable local image inspection with actionable provider-free copy", async () => {
+    const document = installDocument();
+    localExecution.execute.mockResolvedValue({
+      kind: "rejected",
+      code: "image-inspection-unavailable",
+      revision: document.revision,
+    });
+    renderWorkspace();
+    const user = userEvent.setup();
+    await typeGoalAndPrepare(
+      user,
+      "Add an exposure adjustment to the whole image with exposure 0.5.",
+    );
+    await user.click(
+      screen.getByRole("button", { name: /Ask Local Planner For A Proposal/ }),
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Approve" }, { timeout: 4000 }),
+    );
+
+    expect(
+      (
+        await screen.findAllByText(
+          /stopped after one local check\. Nothing changed and nothing left this browser/u,
+        )
+      ).length,
+    ).toBeGreaterThan(0);
+    expect(screen.queryByText(/error details from the provider/u)).toBeNull();
+    expect(
+      screen.queryByText(
+        "The document changed while the action was running, so the run stopped.",
+      ),
+    ).toBeNull();
+    expect(localExecution.execute).toHaveBeenCalledTimes(1);
+    expect(
+      localExecution.execute.mock.calls[0]?.[0],
+    ).toMatchObject({ tool: "gimpshop.inspect_image" });
+    expect(companion.requestTurn).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().document).toBe(document);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
   });
 
   it("finishes safely with coded local copy when the planner refuses a goal", async () => {

@@ -110,6 +110,7 @@ describe('agentRunTerminalTone', () => {
   it('classifies each closed tone group and defaults unknown codes to update', () => {
     expect(agentRunTerminalTone('agent-completed')).toBe('completed');
     expect(agentRunTerminalTone('run-stopped')).toBe('stopped');
+    expect(agentRunTerminalTone('local-inspection-unavailable')).toBe('stopped');
     expect(agentRunTerminalTone('capability-gap-unsupported-command')).toBe(
       'stopped',
     );

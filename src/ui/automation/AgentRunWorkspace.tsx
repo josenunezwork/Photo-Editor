@@ -2684,7 +2684,11 @@ export function AgentRunWorkspace({
         );
         addTimeline("local-read-complete", "ok", turn);
       } else if (result.kind === "rejected" || result.kind === "failed") {
+        const inspectionUnavailable =
+          result.kind === "rejected" &&
+          result.code === "image-inspection-unavailable";
         const stopForRejectedTool =
+          inspectionUnavailable ||
           proposal.tool === "gimpshop.apply_recipe" ||
           proposal.tool === "gimpshop.set_layer_properties" ||
           proposal.tool === "gimpshop.manage_effect" ||
@@ -2704,7 +2708,9 @@ export function AgentRunWorkspace({
           "no-safe-action",
           "execution-failed",
         );
-        if (proposal.tool === "gimpshop.apply_recipe")
+        if (inspectionUnavailable)
+          addTimeline("local-inspection-unavailable", "rejected", turn);
+        else if (proposal.tool === "gimpshop.apply_recipe")
           addTimeline("pixel-action-unverified", "failed", turn);
         else
           addTimeline(
