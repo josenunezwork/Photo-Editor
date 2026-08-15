@@ -7828,7 +7828,7 @@ export function AgentRunWorkspace({
                       "focus-ring mt-2 inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded border px-2 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-45 " +
                       (renderedPreview
                         ? "border-border bg-panel text-secondary hover:bg-hover hover:text-primary"
-                        : "border-accent-muted bg-accent-muted text-primary hover:bg-accent")
+                        : "border-action-border bg-action text-white ring-1 ring-inset ring-action-border hover:bg-action-hover")
                     }
                     data-agent-run-primary-action={
                       renderedPreview ? undefined : "true"
@@ -8197,7 +8197,7 @@ export function AgentRunWorkspace({
                           ? undefined
                           : "agent-run-run-detail"
                       }
-                      className="focus-ring min-h-11 w-full rounded border border-accent-muted bg-accent-muted px-2 text-[12px] font-medium text-primary hover:bg-accent disabled:cursor-not-allowed disabled:opacity-45"
+                      className="focus-ring min-h-11 w-full rounded border border-action-border bg-action px-2 text-[12px] font-medium text-white ring-1 ring-inset ring-action-border hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-45"
                       data-agent-run-primary-action={
                         renderedPreview || rendererRecoveryRequired
                           ? "true"

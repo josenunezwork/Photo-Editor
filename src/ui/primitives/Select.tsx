@@ -182,7 +182,7 @@ export function Select({
 
   const hasGroups = groups.length > 0;
   const triggerClassName = clsx(
-    'focus-ring flex h-7 min-w-0 items-center justify-between gap-2 rounded border border-border bg-input px-2 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-input data-[placeholder]:text-muted',
+    'focus-ring flex h-7 min-w-0 items-center justify-between gap-2 rounded border border-control-border bg-input px-2 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-input data-[placeholder]:text-muted',
     disabled && 'cursor-not-allowed opacity-40 hover:bg-input',
     className,
   );

@@ -277,7 +277,7 @@ export function PlanReviewCard({
       </label>
       <div className="mt-3 flex flex-wrap gap-2">
         <button
-          className="focus-ring min-h-11 rounded bg-accent px-3 text-[13px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-accent-hover motion-reduce:transition-none"
+          className="focus-ring min-h-11 rounded bg-action ring-1 ring-inset ring-action-border px-3 text-[13px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover motion-reduce:transition-none"
           onClick={onApprove}
           type="button"
         >

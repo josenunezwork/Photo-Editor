@@ -906,7 +906,7 @@ function HostedSignIn({ client, notice, privacyUrl, supportEmail, termsUrl, turn
               <TurnstileChallenge key={captchaReset} onTokenChange={setCaptchaToken} siteKey={turnstileSiteKey} />
             </div>
             <button
-              className="focus-ring mt-3 inline-flex h-10 w-full items-center justify-center gap-2 rounded bg-accent px-4 text-[12px] font-semibold text-white hover:bg-accent-hover disabled:cursor-wait disabled:opacity-60"
+              className="focus-ring mt-3 inline-flex h-10 w-full items-center justify-center gap-2 rounded bg-action ring-1 ring-inset ring-action-border px-4 text-[12px] font-semibold text-white hover:bg-action-hover disabled:cursor-wait disabled:opacity-60"
               disabled={submitting || !captchaToken}
               type="submit"
             >
@@ -977,7 +977,7 @@ function HostedCapacityScreen({
       {notice ? <p aria-live="polite" className="mt-3 rounded border border-accent-muted bg-accent-surface px-3 py-2 text-[11px] text-secondary" role="status">{notice}</p> : null}
       {error ? <p className="mt-3 rounded border border-danger bg-danger-surface px-3 py-2 text-[11px] leading-4 text-primary" role="alert">{error}</p> : null}
       <button
-        className="focus-ring mt-4 inline-flex h-10 w-full items-center justify-center gap-2 rounded bg-accent px-4 text-[12px] font-semibold text-white hover:bg-accent-hover disabled:cursor-wait disabled:opacity-60"
+        className="focus-ring mt-4 inline-flex h-10 w-full items-center justify-center gap-2 rounded bg-action ring-1 ring-inset ring-action-border px-4 text-[12px] font-semibold text-white hover:bg-action-hover disabled:cursor-wait disabled:opacity-60"
         disabled={billingBusy}
         onClick={() => void onSubscribe()}
         type="button"
@@ -1010,7 +1010,7 @@ function HostedErrorScreen({ message, onRetry, onSignOut, requestId, supportEmai
         <CircleAlert aria-hidden="true" className="mx-auto h-9 w-9 text-danger" />
         <h1 className="mt-3 text-[19px] font-semibold">Workspace access needs attention</h1>
         <p className="mt-2 text-[12px] leading-5 text-secondary">{message}</p>
-        <button className="focus-ring mt-5 inline-flex h-9 items-center justify-center gap-2 rounded bg-accent px-4 text-[12px] font-semibold text-white hover:bg-accent-hover" onClick={() => void onRetry()} type="button"><RefreshCw aria-hidden="true" className="h-4 w-4" />Try again</button>
+        <button className="focus-ring mt-5 inline-flex h-9 items-center justify-center gap-2 rounded bg-action ring-1 ring-inset ring-action-border px-4 text-[12px] font-semibold text-white hover:bg-action-hover" onClick={() => void onRetry()} type="button"><RefreshCw aria-hidden="true" className="h-4 w-4" />Try again</button>
         <button className="focus-ring ml-2 inline-flex h-9 items-center justify-center gap-2 rounded border border-border bg-input px-4 text-[12px] text-secondary hover:bg-hover hover:text-primary" onClick={() => void onSignOut()} type="button"><LogOut aria-hidden="true" className="h-4 w-4" />Sign out</button>
         {requestId ? <p className="mt-4 text-[10px] text-muted">Support request ID: {requestId}</p> : null}
         {supportEmail ? <p className="mt-1 text-[10px] text-muted"><a className="text-accent-hover hover:underline" href={`mailto:${supportEmail}`}>Contact support</a></p> : null}

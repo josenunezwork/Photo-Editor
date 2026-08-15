@@ -293,7 +293,7 @@ export function SaveRunAsProcedure({
                   aria-describedby={`agent-run-local-skill-name-help${nameError ? " agent-run-local-skill-name-error" : ""}`}
                   aria-errormessage={nameError ? "agent-run-local-skill-name-error" : undefined}
                   aria-invalid={nameError ? "true" : undefined}
-                  className="focus-ring min-h-11 min-w-0 rounded border border-border bg-input px-2 text-[12px] text-primary"
+                  className="focus-ring min-h-11 min-w-0 rounded border border-control-border bg-input px-2 text-[12px] text-primary"
                   disabled={saveBusy}
                   id="agent-run-local-skill-name"
                   onChange={(event) => {
@@ -315,7 +315,7 @@ export function SaveRunAsProcedure({
                   value={skillName}
                 />
                 <button
-                  className="focus-ring min-h-11 rounded bg-accent-muted px-3 text-[12px] font-medium text-primary hover:bg-accent disabled:opacity-45"
+                  className="focus-ring min-h-11 rounded bg-action px-3 text-[12px] font-medium text-white ring-1 ring-inset ring-action-border hover:bg-action-hover disabled:opacity-45"
                   disabled={saveBusy || normalizedSkillId === null}
                   onClick={() => void saveLocalSkill()}
                   type="button"

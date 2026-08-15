@@ -13,13 +13,24 @@ export default {
         active: 'var(--bg-active)',
         border: 'var(--border)',
         strong: 'var(--border-strong)',
+        'control-border': 'var(--border-control)',
         primary: 'var(--text-primary)',
         secondary: 'var(--text-secondary)',
         muted: 'var(--text-muted)',
         accent: 'var(--accent)',
         'accent-hover': 'var(--accent-hover)',
         'accent-muted': 'var(--accent-muted)',
+        action: 'var(--action)',
+        'action-hover': 'var(--action-hover)',
+        'action-border': 'var(--action-border)',
         danger: 'var(--danger)',
+        'danger-action': 'var(--danger-action)',
+        'danger-action-hover': 'var(--danger-action-hover)',
+        'graph-guide': 'var(--graph-guide)',
+        'graph-neutral': 'var(--graph-neutral)',
+        'graph-red': 'var(--graph-red)',
+        'graph-green': 'var(--graph-green)',
+        'graph-blue': 'var(--graph-blue)',
         // Derived accent/danger washes. Every colour in this map is a bare
         // `var()`, which Tailwind 3 cannot apply an opacity modifier to —
         // `bg-danger/10` compiles to nothing at all. These named surfaces are
@@ -110,4 +121,3 @@ export default {
   },
   plugins: [],
 };
-

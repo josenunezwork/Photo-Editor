@@ -8,13 +8,27 @@
   --bg-active: #43434e;
   --border: #3a3a42;
   --border-strong: #0e0e10;
+  /* Focused field boundaries, kept distinct from low-contrast panel structure. */
+  --border-control: #80818c;
   --text-primary: #ececf0;
   --text-secondary: #a6a6b0;
   --text-muted: #90909b;
   --accent: #3b82f6;
   --accent-hover: #7aa8ff;
   --accent-muted: #2a4d80;
+  /* Primary actions stay contrast-safe even when the personalized accent changes. */
+  --action: #245fc7;
+  --action-hover: #2b6ecb;
+  --action-border: #7aa8ff;
   --danger: #ef4444;
+  --danger-action: #b91c1c;
+  --danger-action-hover: #c62828;
+  /* Theme-aware curves and histogram marks; these are data, not UI copy. */
+  --graph-guide: #777883;
+  --graph-neutral: #bfc0c8;
+  --graph-red: #ef4444;
+  --graph-green: #22c55e;
+  --graph-blue: #3b82f6;
   /*
    * Accent / danger state surfaces. Same job as `--success-surface` below —
    * the opaque wash and its stronger sibling that a tinted state card fills
@@ -153,10 +167,21 @@
   --bg-active: #d5d8de;
   --border: #d2d5db;
   --border-strong: #b0b4bc;
+  --border-control: #777883;
   --text-primary: #1b1c20;
   --text-secondary: #52555d;
   --text-muted: #63666e;
   --danger: #b91c1c;
+  --action: #316ccc;
+  --action-hover: #295bab;
+  --action-border: #1d4ed8;
+  --danger-action: #b91c1c;
+  --danger-action-hover: #c62828;
+  --graph-guide: #80818a;
+  --graph-neutral: #52555d;
+  --graph-red: #b91c1c;
+  --graph-green: #065f46;
+  --graph-blue: #1d4ed8;
   --success: #065f46;
   --success-surface: #e2f2ec;
   --success-border: #3a8a6f;

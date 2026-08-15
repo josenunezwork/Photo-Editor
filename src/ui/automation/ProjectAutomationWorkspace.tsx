@@ -1194,7 +1194,7 @@ export function ProjectAutomationWorkspace({
                       ? "project-automation-disabled-reason"
                       : undefined
                   }
-                  className="focus-ring inline-flex h-11 items-center justify-center gap-2 rounded bg-accent px-4 text-[12px] font-medium text-white transition-colors hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-45"
+                  className="focus-ring inline-flex h-11 items-center justify-center gap-2 rounded bg-action ring-1 ring-inset ring-action-border px-4 text-[12px] font-medium text-white transition-colors hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-45"
                   disabled={!plan || !execution.available || running}
                   onClick={() => void run()}
                   ref={runButtonRef}
@@ -1226,7 +1226,7 @@ export function ProjectAutomationWorkspace({
                   </button>
                   {onOpenJobs ? (
                     <button
-                      className="focus-ring inline-flex h-11 items-center justify-center rounded bg-accent px-4 text-[12px] font-medium text-white transition-colors hover:bg-accent-hover"
+                      className="focus-ring inline-flex h-11 items-center justify-center rounded bg-action ring-1 ring-inset ring-action-border px-4 text-[12px] font-medium text-white transition-colors hover:bg-action-hover"
                       onClick={onOpenJobs}
                       type="button"
                     >

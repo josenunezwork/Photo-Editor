@@ -353,7 +353,7 @@ export function ProjectsSection() {
             <p className="text-[13px] font-medium text-primary">Projects could not be loaded</p>
             <p className="mt-1 text-[12px] text-muted">Check your browser storage, then try again.</p>
             <button
-              className="focus-ring mt-4 inline-flex h-8 items-center rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-accent hover:text-white"
+              className="focus-ring mt-4 inline-flex h-8 items-center rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white"
               data-projects-retry="true"
               onClick={() => void hydrateLibrary()}
               type="button"
@@ -440,7 +440,7 @@ export function ProjectsSection() {
                   />
                 </div>
                 <button
-                  className="focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-accent-muted bg-accent-muted px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-accent hover:text-white"
+                  className="focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-accent-muted bg-accent-muted px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white"
                   data-project-create="true"
                   onClick={openCreate}
                   type="button"
@@ -466,7 +466,7 @@ export function ProjectsSection() {
                     Projects are durable, named collections of your documents — saved on this device.
                   </p>
                   <button
-                    className="focus-ring mt-4 inline-flex h-8 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-accent hover:text-white"
+                    className="focus-ring mt-4 inline-flex h-8 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white"
                     data-project-create-first="true"
                     onClick={openCreate}
                     type="button"

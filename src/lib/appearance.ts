@@ -159,16 +159,14 @@ export interface AccentVars {
  * Both derivations are contrast-clamped, so a preset *or* a hue from the custom
  * colour picker lands legible instead of decorative:
  *
- * - On the light theme the raw hue is simultaneously body text (`text-accent`),
- *   a focus ring, and the fill under white button labels — and the untouched
- *   presets fail all three (Amber measured 1.93:1 as text, 2.71:1 as a ring
- *   against its own 3:1 comment, 2.15:1 under white). Darkening to the 4.5:1
- *   text floor fixes every one of them at once, because a colour dark enough to
- *   read on `--bg-panel` is by construction dark enough to carry white text.
- * - On the dark theme the accent stays exactly as chosen: it is the fill under
- *   white labels there, so lightening it to a text floor would trade one AA
- *   failure for a worse one. Only the ring is floored (a no-op for all eight
- *   presets — the worst measures 5.58:1 — but it rescues near-black custom hues).
+ * - On the light theme the raw hue is simultaneously body text (`text-accent`)
+ *   and a focus ring, and the untouched presets fail both (Amber measured
+ *   1.93:1 as text and 2.71:1 as a ring against its own 3:1 comment). Darkening
+ *   to the 4.5:1 text floor fixes both roles at once.
+ * - On the dark theme the accent stays exactly as chosen so selection and focus
+ *   keep the user's hue. Only the ring is floored (a no-op for all eight
+ *   presets — the worst measures 5.58:1 — but it rescues near-black custom
+ *   hues). Primary-action labels use the stable `--action` role instead.
  */
 export function accentVarsFor(accent: string, theme: ThemeMode): AccentVars {
   const base = normalizeHexColor(accent) ?? DEFAULT_ACCENT;

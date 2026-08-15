@@ -66,7 +66,7 @@ export function RunContinuationCard({ onContinue, seed }: { readonly onContinue:
       <h3 className="text-[13px] font-medium text-primary">Start a New Agent Run</h3>
       <p className="mt-2 text-[12px] leading-5 text-secondary">{outcome} This creates a new run with a fresh budget. Review a new exact preview and consent again before anything is sent.</p>
       <RunContinuationSummary seed={seed} />
-      <button className="focus-ring mt-3 min-h-11 w-full rounded border border-accent bg-accent px-2 text-[13px] font-medium text-white hover:bg-accent-hover" onClick={onContinue} type="button">Continue in a New Run</button>
+      <button className="focus-ring mt-3 min-h-11 w-full rounded border border-action-border bg-action ring-1 ring-inset ring-action-border px-2 text-[13px] font-medium text-white hover:bg-action-hover" onClick={onContinue} type="button">Continue in a New Run</button>
     </section>
   );
 }

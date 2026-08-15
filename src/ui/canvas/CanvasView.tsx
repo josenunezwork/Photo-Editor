@@ -7437,7 +7437,7 @@ export function CanvasView() {
                 Cancel
               </button>
               <button
-                className="focus-ring h-6 rounded border border-accent bg-accent px-2 text-[10px] font-medium text-white hover:brightness-110"
+                className="focus-ring h-6 rounded border border-action-border bg-action ring-1 ring-inset ring-action-border px-2 text-[10px] font-medium text-white hover:bg-action-hover"
                 onClick={commitInlineTextEdit}
                 type="button"
               >
@@ -7833,7 +7833,7 @@ export function CanvasView() {
             <button className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary" onClick={() => setArchiveImportResult(null)} type="button">
               Open Empty Project
             </button>
-            <button className="focus-ring-danger h-8 rounded border border-danger bg-danger px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:brightness-110" onClick={() => setConfirmDeleteEmptyImport(true)} type="button">
+            <button className="focus-ring-danger h-8 rounded border border-danger bg-danger-action ring-1 ring-inset ring-danger px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover" onClick={() => setConfirmDeleteEmptyImport(true)} type="button">
               Delete Empty Project
             </button>
           </div>
@@ -7874,7 +7874,7 @@ export function CanvasView() {
                 Discard
               </button>
               <button
-                className="focus-ring h-8 rounded border border-accent bg-accent px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:brightness-110"
+                className="focus-ring h-8 rounded border border-action-border bg-action ring-1 ring-inset ring-action-border px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover"
                 onClick={() => void restoreSessions(recoverySessions)}
                 type="button"
               >
@@ -7913,7 +7913,7 @@ export function CanvasView() {
           <p className="whitespace-pre-line">{engineError}</p>
           <div className="mt-4 flex items-center justify-end">
             <button
-              className="focus-ring h-8 rounded border border-accent-muted bg-accent px-3 text-[12px] font-semibold text-white transition-colors duration-150 ease-pro hover:bg-accent-hover"
+              className="focus-ring h-8 rounded border border-action-border bg-action ring-1 ring-inset ring-action-border px-3 text-[12px] font-semibold text-white transition-colors duration-150 ease-pro hover:bg-action-hover"
               onClick={() => window.location.reload()}
               type="button"
             >
@@ -8088,7 +8088,7 @@ export function CanvasView() {
               Cancel
             </button>
             <button
-              className="focus-ring h-8 rounded border border-danger bg-danger-surface-strong px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-danger hover:text-white"
+              className="focus-ring h-8 rounded border border-danger bg-danger-surface-strong px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-danger-action hover:text-white"
               onClick={() => {
                 confirmDiscard?.resolve(true);
                 setConfirmDiscard(null);

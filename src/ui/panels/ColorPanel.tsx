@@ -1455,7 +1455,7 @@ function SavedColorGrid({
                 </Tooltip>
                 <button
                   aria-label={colorSwatchActionLabel('Remove saved color', color)}
-                  className="focus-ring absolute -right-1 -top-1 grid h-3.5 w-3.5 place-items-center rounded-full border border-strong bg-panel-raised text-muted opacity-0 transition-[opacity,color,background] duration-150 ease-pro hover:bg-danger hover:text-white focus:opacity-100 group-hover:opacity-100"
+                  className="focus-ring absolute -right-1 -top-1 grid h-3.5 w-3.5 place-items-center rounded-full border border-strong bg-panel-raised text-muted opacity-0 transition-[opacity,color,background] duration-150 ease-pro hover:bg-danger-action hover:text-white focus:opacity-100 group-hover:opacity-100"
                   onClick={() => onDelete(color)}
                   type="button"
                 >

@@ -256,7 +256,9 @@ it:
 | Import conversion | browser-managed sRGB (embedded profile) or assumed sRGB |
 
 Compositing and filtering happen in linear-light RGB on RGBA16F textures, with a
-linear→sRGB conversion for display. When the device's WebGL2 lacks
+linear→sRGB conversion for display. Transparent document pixels are also composited over the
+on-document checkerboard in linear light before that final conversion, so semi-transparent edges
+keep their intended brightness. When the device's WebGL2 lacks
 `EXT_color_buffer_float`, the engine falls back to RGBA8 intermediates.
 
 **Where you can read this.** The **Pro** status bar shows a colour pipeline chip
@@ -418,7 +420,9 @@ text layer leaves it empty.
 and Output black/white pairs, Gamma (0.1–10), and **Clamp input** / **Clamp
 output** checkboxes. **Curves** offers the same four channels, a draggable
 control-point graph (double-click to add a point), a **Reset channel** button,
-and a live point count.
+and a live point count. Graph guides, the neutral/value curve, and red, green, and blue channel
+marks use theme-aware graph colours, so their meaning remains distinct on both the dark and light
+workspace surfaces.
 
 **Histogram-driven corrections** on the Image menu:
 

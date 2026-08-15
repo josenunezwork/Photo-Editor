@@ -509,14 +509,14 @@ export function CullMode() {
             className={
               'focus-ring inline-flex h-7 min-w-7 items-center gap-1 rounded border px-2 text-[11px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10 ' +
               (flag === 'pick'
-                ? 'border-accent bg-accent text-white'
+                ? 'border-accent bg-accent-surface text-primary'
                 : 'border-border bg-input text-secondary hover:bg-hover hover:text-primary')
             }
             data-cull-flag-pick="true"
             onClick={() => applyFlag(flag === 'pick' ? null : 'pick', false)}
             type="button"
           >
-            <Flag aria-hidden="true" className={'h-3.5 w-3.5 ' + (flag === 'pick' ? 'fill-current' : '')} />
+            <Flag aria-hidden="true" className={'h-3.5 w-3.5 ' + (flag === 'pick' ? 'fill-accent text-accent' : '')} />
             Pick
           </button>
           <button
@@ -525,14 +525,14 @@ export function CullMode() {
             className={
               'focus-ring inline-flex h-7 min-w-7 items-center gap-1 rounded border px-2 text-[11px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10 ' +
               (flag === 'reject'
-                ? 'border-danger bg-danger text-white'
+                ? 'border-danger bg-danger-surface text-primary'
                 : 'border-border bg-input text-secondary hover:bg-hover hover:text-primary')
             }
             data-cull-flag-reject="true"
             onClick={() => applyFlag(flag === 'reject' ? null : 'reject', false)}
             type="button"
           >
-            <Flag aria-hidden="true" className={'h-3.5 w-3.5 ' + (flag === 'reject' ? 'fill-current' : '')} />
+            <Flag aria-hidden="true" className={'h-3.5 w-3.5 ' + (flag === 'reject' ? 'fill-danger text-danger' : '')} />
             Reject
           </button>
         </div>
@@ -585,7 +585,7 @@ export function CullMode() {
             ) : isHandle ? (
               <button
                 aria-label="Load full preview"
-                className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-accent hover:text-white"
+                className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white"
                 data-cull-load-preview="true"
                 onClick={() => void handleLoadFullPreview()}
                 type="button"
@@ -660,8 +660,10 @@ export function CullMode() {
                 {itemFlag ? (
                   <span
                     className={
-                      'absolute right-1 top-1 rounded px-1 py-0.5 text-[8px] font-semibold text-white ' +
-                      (itemFlag === 'pick' ? 'bg-accent' : 'bg-danger')
+                      'absolute right-1 top-1 rounded border px-1 py-0.5 text-[8px] font-semibold text-primary ' +
+                      (itemFlag === 'pick'
+                        ? 'border-accent bg-accent-surface'
+                        : 'border-danger bg-danger-surface')
                     }
                   >
                     {itemFlag === 'pick' ? 'Pick' : 'Reject'}

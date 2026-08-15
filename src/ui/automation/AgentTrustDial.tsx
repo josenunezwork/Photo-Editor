@@ -624,7 +624,7 @@ export function AgentTrustDial({
                       <div className="mt-2 flex gap-2">
                         <button
                           aria-label={`Confirm allow ${copy.label}`}
-                          className="focus-ring min-h-11 rounded border border-accent bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-accent disabled:cursor-not-allowed disabled:opacity-55 motion-reduce:transition-none"
+                          className="focus-ring min-h-11 rounded border border-action-border bg-action px-3 text-[12px] font-medium text-white ring-1 ring-inset ring-action-border transition-colors duration-150 ease-pro hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-55 motion-reduce:transition-none"
                           disabled={hasActiveLease}
                           onClick={() => confirmGrant(operationClass)}
                           ref={confirmButtonRef}

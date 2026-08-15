@@ -845,7 +845,7 @@ function AutomationRecoveryGuard({
           unsaved work in this browser session.
         </p>
         <button
-          className="focus-ring-danger mt-4 min-h-11 rounded border border-danger bg-danger px-3 text-[12px] font-medium text-white hover:brightness-110"
+          className="focus-ring-danger mt-4 min-h-11 rounded border border-danger bg-danger-action ring-1 ring-inset ring-danger px-3 text-[12px] font-medium text-white hover:bg-danger-action-hover"
           onClick={() => handleConfirmReloadOpenChange(true)}
           ref={reloadButtonRef}
           type="button"
@@ -941,7 +941,7 @@ function ServiceWorkerUpdateBanner() {
           A new version of GIMPshop Web is available.
         </span>
         <button
-          className="focus-ring h-6 shrink-0 rounded border border-accent bg-accent px-2.5 text-[11px] font-semibold text-white transition-colors duration-150 ease-pro hover:bg-accent-hover"
+          className="focus-ring h-6 shrink-0 rounded border border-action-border bg-action ring-1 ring-inset ring-action-border px-2.5 text-[11px] font-semibold text-white transition-colors duration-150 ease-pro hover:bg-action-hover"
           onClick={() => reloadForServiceWorkerUpdate()}
           type="button"
         >

@@ -82,7 +82,7 @@ describe("DeferredMilestoneReview fail-verdict advice", () => {
     ).toBeNull();
   });
 
-  it("keeps Keep Edit as the accent primary even on a fail card", () => {
+  it("keeps Keep Edit as the stable primary action even on a fail card", () => {
     // Deliberate: the salience flip (Undo visually primary on a fail card)
     // was REJECTED in the agent-ux slate's Owner decisions — promoting the
     // advisory badge through visual hierarchy would grant it de facto
@@ -90,8 +90,8 @@ describe("DeferredMilestoneReview fail-verdict advice", () => {
     const region = renderReview([card("fail-card", evaluation("fail"))]);
     const keep = within(region).getByRole("button", { name: "Keep Edit" });
     const undo = within(region).getByRole("button", { name: "Undo Edit" });
-    expect(keep.className).toContain("bg-accent");
-    expect(undo.className).not.toContain("bg-accent");
+    expect(keep.className).toContain("bg-action");
+    expect(undo.className).not.toContain("bg-action");
     expect(undo.className).toContain("border-danger");
   });
 });

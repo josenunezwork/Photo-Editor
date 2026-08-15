@@ -94,7 +94,7 @@ export function AgentCandidateContactSheet({ session, onApplied, onDiscard }: Ag
       })}
     </div>
     <div className="mt-3 flex flex-wrap items-center gap-2">
-      <button className="focus-ring min-h-11 rounded bg-accent px-3 text-[12px] font-medium text-white hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50" disabled={selectedIndex === null || busy} onClick={() => void apply()} type="button">{busy ? "Applying Selected Candidate…" : "Apply Selected"}</button>
+      <button className="focus-ring min-h-11 rounded bg-action ring-1 ring-inset ring-action-border px-3 text-[12px] font-medium text-white hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50" disabled={selectedIndex === null || busy} onClick={() => void apply()} type="button">{busy ? "Applying Selected Candidate…" : "Apply Selected"}</button>
       <button className="focus-ring min-h-11 rounded border border-border px-3 text-[12px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50" disabled={busy} onClick={discard} type="button">Discard Candidate Sheet</button>
       <p className="text-[11px] text-muted">Applies one fresh, revision-checked, reversible local command.</p>
     </div>
@@ -335,7 +335,7 @@ export function AgentProposalVariantContactSheet({
       ) : null}
       <div className="sticky bottom-0 -mx-3 -mb-3 mt-3 grid gap-2 border-t border-border bg-panel p-3">
         <button
-          className="focus-ring min-h-11 rounded bg-accent px-3 text-[12px] font-medium text-white hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
+          className="focus-ring min-h-11 rounded bg-action ring-1 ring-inset ring-action-border px-3 text-[12px] font-medium text-white hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50"
           disabled={!selectedVariant}
           onClick={choose}
           type="button"

@@ -2844,7 +2844,7 @@ export function AiTreatmentWorkspace({
             makes no provider request.
           </p>
           <button
-            className="focus-ring mt-3 min-h-11 rounded bg-accent px-3 text-[12px] font-medium text-white hover:bg-accent-hover"
+            className="focus-ring mt-3 min-h-11 rounded bg-action ring-1 ring-inset ring-action-border px-3 text-[12px] font-medium text-white hover:bg-action-hover"
             onClick={() => openProjectMission("entry")}
             ref={projectMissionButtonRef}
             type="button"

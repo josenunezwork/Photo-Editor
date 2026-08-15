@@ -1056,7 +1056,11 @@ Use the center canvas to inspect and edit the document.
 - The on-canvas selection HUD also includes that footprint percentage beside bounds and feather radius.
 - The same HUD has Fit and Copy actions for selection navigation and selection-status handoff without opening a menu.
 
-The canvas renders through WebGL2 with a dark viewport backdrop and linear-to-sRGB display conversion.
+The canvas renders through WebGL2 with a solid theme-aware viewport surround and linear-to-sRGB
+display conversion. The checkerboard appears only beneath transparent document pixels; their alpha
+is blended with the checkerboard in linear light before display conversion, so soft transparent
+edges retain their intended brightness. The surround and checkerboard are viewing aids and never
+export with the document.
 
 ## Layers
 
@@ -1568,7 +1572,9 @@ very long stack reaches the displayed stage cap, omitted rows are not ranked.
 **Appearance (theme and accent).** Edit > Preferences has an Appearance section to switch between the Dark and Light
 themes and to pick an accent color (eight curated presets plus a custom color picker). View > Switch to Light/Dark
 Theme toggles the theme directly. Your choice is saved locally and applied before the app paints, so there is no flash
-on reload; the canvas backdrop follows the theme too.
+on reload; the solid canvas surround follows the theme too. Accent color identifies selection, focus, and state;
+primary actions retain a stable contrast-safe blue fill and destructive actions a contrast-safe red fill, regardless
+of the accent you choose. Clear field and segmented-control boundaries stay distinct from panel dividers.
 
 **Zen mode.** Press F (or use View > Zen Mode) to hide all chrome — menu bar, tool options, toolbar, panels, and
 status bar — for a full-bleed, distraction-free canvas. A brief hint shows how to leave; press F again, press Esc, or

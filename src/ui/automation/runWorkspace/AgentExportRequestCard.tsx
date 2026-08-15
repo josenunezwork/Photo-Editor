@@ -175,7 +175,7 @@ export function AgentExportRequestCard({
       <div className="mt-4 grid gap-2">
         {!prepared ? (
           <button
-            className="focus-ring min-h-11 rounded bg-accent px-3 text-[13px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
+            className="focus-ring min-h-11 rounded bg-action ring-1 ring-inset ring-action-border px-3 text-[13px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50"
             disabled={busy || !pending}
             onClick={() => void approve()}
             type="button"
@@ -184,7 +184,7 @@ export function AgentExportRequestCard({
           </button>
         ) : (
           <button
-            className="focus-ring min-h-11 rounded bg-accent px-3 text-[13px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
+            className="focus-ring min-h-11 rounded bg-action ring-1 ring-inset ring-action-border px-3 text-[13px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50"
             disabled={busy}
             onClick={() => void download()}
             type="button"

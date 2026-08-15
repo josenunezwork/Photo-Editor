@@ -87,7 +87,7 @@ export function ConfirmDialog({
           {cancelLabel}
         </button>
         <button
-          className="focus-ring-danger min-h-11 rounded border border-danger bg-danger px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:brightness-110"
+          className="focus-ring-danger min-h-11 rounded border border-danger bg-danger-action ring-1 ring-inset ring-danger px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover"
           disabled={confirming}
           onClick={() => void confirm()}
           type="button"
