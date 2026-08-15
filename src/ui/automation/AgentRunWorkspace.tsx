@@ -315,7 +315,13 @@ import {
 } from "./runWorkspace/presetPlanAdmission";
 import { useFocusHandoffs } from "./runWorkspace/focusHandoff";
 import { observedEffectStatesForPolicy } from "./runWorkspace/observedEffectStates";
-import { OUTCOME_TOOL_MAP } from "./runWorkspace/outcomeProjection";
+import {
+  OUTCOME_TOOL_MAP,
+  proposalOutcomeMemoryPresentationV1,
+  proposalOutcomeMemoryQueryV1,
+  type ProposalOutcomeMemoryPresentationV1,
+} from "./runWorkspace/outcomeProjection";
+import { ProposalOutcomeMemoryNote } from "./runWorkspace/ProposalOutcomeMemoryNote";
 import {
   proposalConversation,
   proposalParameterDeltas,
@@ -598,6 +604,7 @@ export function AgentRunWorkspace({
   executionAvailable,
   historyStore,
   now = Date.now,
+  outcomeMemory,
   presentation = "boxed",
 }: {
   executionAvailable: boolean;
@@ -605,6 +612,8 @@ export function AgentRunWorkspace({
   historyStore?: AgentRunWorkspaceHistoryStore;
   /** Injectable clock for telemetry and history timestamps. */
   now?: () => number;
+  /** Local-only advisory memory seam. Neither lookup nor failure affects a run. */
+  outcomeMemory?: Pick<AutomationMemoryDatabase, "recordInteractiveRunOutcome" | "listInteractiveOutcomeExemplars">;
   /**
    * IMP30 lane A — how this workspace is framed by whatever hosts it.
    *
@@ -717,6 +726,9 @@ export function AgentRunWorkspace({
     useState<AgentAuthorityProfileId>("interactive-s");
   const [pendingProposalReview, setPendingProposalReview] =
     useState<PendingProposalReview | null>(null);
+  const [proposalOutcomeMemory, setProposalOutcomeMemory] = useState<
+    ProposalOutcomeMemoryPresentationV1 | null
+  >(null);
   const [resultConversation, setResultConversation] =
     useState<AgentConversationInputV1 | null>(null);
   const [rememberKeptResult, setRememberKeptResult] = useState(false);
@@ -1054,7 +1066,7 @@ export function AgentRunWorkspace({
     readonly visualEvidence: boolean;
     used: boolean;
   } | null>(null);
-  const outcomeMemoryDatabaseRef = useRef<AutomationMemoryDatabase | null>(
+  const outcomeMemoryDatabaseRef = useRef<Pick<AutomationMemoryDatabase, "recordInteractiveRunOutcome" | "listInteractiveOutcomeExemplars"> | null>(
     null,
   );
   const candidateGenerationRef = useRef(0);
@@ -1094,7 +1106,30 @@ export function AgentRunWorkspace({
     readonly AgentRepairFailureContextEntryV1[]
   >([]);
   if (!outcomeMemoryDatabaseRef.current)
-    outcomeMemoryDatabaseRef.current = new AutomationMemoryDatabase();
+    outcomeMemoryDatabaseRef.current = outcomeMemory ?? new AutomationMemoryDatabase();
+
+  // The advisory read is tied to one exact review object. Clearing happens
+  // before every lookup; a late result cannot survive a swap, resolution,
+  // document change, or unmount.
+  useEffect(() => {
+    setProposalOutcomeMemory(null);
+    const pending = pendingProposalReview;
+    const query = pending ? proposalOutcomeMemoryQueryV1(pending.proposal) : null;
+    if (!pending || !query) return;
+    let active = true;
+    void outcomeMemoryDatabaseRef.current!
+      .listInteractiveOutcomeExemplars(query.capabilityId)
+      .then((listed) => {
+        if (!active || !mountedRef.current || pendingProposalReviewRef.current !== pending) return;
+        setProposalOutcomeMemory(proposalOutcomeMemoryPresentationV1(query, listed.exemplars));
+      })
+      .catch(() => {
+        // Memory is advisory. Read errors intentionally have no UI state.
+      });
+    return () => {
+      active = false;
+    };
+  }, [pendingProposalReview]);
 
   // Closing the Agent workspace unmounts this component, and with it a
   // nonterminal run, its receipts, and its journal (applied edits stay undoable
@@ -1617,6 +1652,7 @@ export function AgentRunWorkspace({
       // A staged strength-variant swap belongs to this review alone.
       if (decision !== "approve") approvedProposalOverrideRef.current = null;
       teardownProposalPreview();
+      setProposalOutcomeMemory(null);
       setPendingProposalReview(null);
       setFeedbackNotice(null);
       pending.resolve(decision);
@@ -6354,6 +6390,7 @@ export function AgentRunWorkspace({
     });
     approvedProposalOverrideRef.current = swapped;
     pendingProposalReviewRef.current = next;
+    setProposalOutcomeMemory(null);
     setPendingProposalReview(next);
     setProposalPreviewImage(null);
     setProposalPreviewNotice(
@@ -8364,6 +8401,7 @@ export function AgentRunWorkspace({
                     </p>
                   </section>
                 ) : null}
+                <ProposalOutcomeMemoryNote presentation={proposalOutcomeMemory} />
                 {pendingProposalReview.expectation ? (
                   <p
                     className="mt-2 rounded border border-border bg-input p-2 text-[11px] leading-4 text-secondary"

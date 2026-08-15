@@ -1343,6 +1343,101 @@ test("keeps the Agent Run goal and current next action together on the first scr
   browserErrors.assertClean();
 });
 
+test("keeps a matching local outcome-memory note inert and reachable at 390px", async ({
+  page,
+}) => {
+  await page.setViewportSize({ height: 720, width: 390 });
+  const browserErrors = collectBrowserErrors(page);
+  const requestCount = await installReadyCompanion(page, (_turn, request) => {
+    const activeHandle = request.observation.documentGraph?.activeHandle;
+    if (!activeHandle) throw new Error("Active layer handle unavailable.");
+    return {
+      args: { layer: activeHandle, opacityBps: 5_000 },
+      kind: "tool-call",
+      tool: "gimpshop.set_layer_properties",
+    };
+  });
+  await openAgentRun(page, "Agent Run outcome-memory proof", true);
+  expect(
+    await page.evaluate(async () => {
+      const memory = await import("/src/lib/automation/project/memory/index.ts");
+      const database = new memory.AutomationMemoryDatabase();
+      const result = await database.recordInteractiveRunOutcome({
+        capabilityId: "layer-properties",
+        action: "layer-properties",
+        taskProfile: {
+          taskPack: "general-layer-polish",
+          assetClass: "graphic",
+          effects: ["layer-properties"],
+          complexity: "simple",
+        },
+        parameters: [{ key: "opacity-bps", value: 5_000 }],
+        result: {
+          status: "accepted",
+          mutationBand: "1",
+          assertionsPassed: 1,
+          milestoneReviews: 1,
+          recoveryCount: 0,
+        },
+        completion: "complete",
+        mutationSettlement: "proven",
+        humanReview: "accepted",
+      });
+      return result.status;
+    }),
+  ).toBe("created");
+
+  const workspace = page.getByRole("region", {
+    exact: true,
+    name: "Interactive Agent Run",
+  });
+  await workspace
+    .getByRole("textbox", { name: "Agent Run goal" })
+    .fill("Set the active layer opacity to 50%.");
+  await workspace.getByRole("button", { name: "Prepare Exact Preview" }).click();
+  await workspace.getByRole("checkbox", { name: AGENT_CONSENT }).check();
+  await acknowledgeInitialAgentEdit(workspace);
+  await primaryAgentAction(workspace).click();
+
+  const conversation = workspace.getByRole("region", {
+    exact: true,
+    name: "Agent Run Conversation",
+  });
+  const proposalHeading = workspace.getByRole("heading", {
+    name: "Change Layer Properties",
+  });
+  await expect(proposalHeading).toBeVisible();
+  await expect(proposalHeading).toBeFocused();
+  const note = workspace.getByRole("note");
+  await expect(note).toContainText("Kept before on this device");
+  await expect(note).toContainText(
+    "This example does not approve, alter, or run the current proposal.",
+  );
+  await expect(note.locator("button, input, [tabindex]")).toHaveCount(0);
+  await note.scrollIntoViewIfNeeded();
+  await expect(proposalHeading).toBeFocused();
+
+  for (const surface of [workspace, note, page.locator("html")]) {
+    const dimensions = await surface.evaluate((element) => ({
+      clientWidth: element.clientWidth,
+      scrollWidth: element.scrollWidth,
+    }));
+    expect(dimensions.scrollWidth).toBeLessThanOrEqual(dimensions.clientWidth);
+  }
+  const beforeApproval = await editorMutationState(page);
+  await expect(conversation.getByRole("button", { name: "Approve" })).toBeVisible();
+  expect(requestCount()).toBe(1);
+  await approvePendingAgentProposal(page, workspace);
+  await expect(
+    workspace.getByRole("heading", { name: "Applied — Review Result" }),
+  ).toBeVisible();
+  const afterApproval = await editorMutationState(page);
+  expect(afterApproval.revision).toBe(beforeApproval.revision + 1);
+  expect(afterApproval.undo).toBe(beforeApproval.undo + 1);
+  expect(requestCount()).toBe(1);
+  browserErrors.assertClean();
+});
+
 test("keeps the settled Procedure M recapture status visible at 390px", async ({
   page,
 }) => {

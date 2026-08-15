@@ -5,6 +5,7 @@ import {
   createOutcomeExemplarV1,
   createInteractiveRunOutcomeExemplarV1,
   createProcedureSkillVersionV1,
+  INTERACTIVE_ACTION_BY_CAPABILITY,
   parseAutomationMemoryMetaV1,
   parseOutcomeExemplarV1,
   parseOutcomeTaskProfileV1,
@@ -86,6 +87,14 @@ export interface ProcedureSkillVersionListResult {
 }
 
 export interface OutcomeExemplarListResult {
+  readonly exemplars: readonly OutcomeExemplarV1[];
+  readonly corruptCount: number;
+  readonly expiredCount: number;
+  readonly overflowCount: number;
+}
+
+/** A bounded, verified local-only slice for an interactive review surface. */
+export interface InteractiveOutcomeExemplarListResult {
   readonly exemplars: readonly OutcomeExemplarV1[];
   readonly corruptCount: number;
   readonly expiredCount: number;
@@ -416,6 +425,62 @@ export class AutomationMemoryDatabase {
       corruptCount,
       expiredCount,
       overflowCount: Math.max(0, snapshot.total - snapshot.raw.length),
+    });
+  }
+
+  /**
+   * Returns only verified, unexpired exemplars for one admitted interactive
+   * capability.  This is deliberately not a general search surface: callers
+   * receive no procedure-skill lineage and the database cap is applied before
+   * anything reaches presentation code.
+   */
+  async listInteractiveOutcomeExemplars(capabilityId: string): Promise<InteractiveOutcomeExemplarListResult> {
+    if (!Object.prototype.hasOwnProperty.call(INTERACTIVE_ACTION_BY_CAPABILITY, capabilityId)) {
+      return Object.freeze({ exemplars: Object.freeze([]), corruptCount: 0, expiredCount: 0, overflowCount: 0 });
+    }
+    const now = this.now;
+    const snapshot = await this.transact(OUTCOME_EXEMPLARS_STORE, 'readonly', async ({ store }) => {
+      const index = store(OUTCOME_EXEMPLARS_STORE).index('byCapabilityId');
+      const total = await requestResult(index.count(capabilityId));
+      if (total > this.policy.maxOutcomeExemplarsPerSkillVersion) return { total, raw: [] };
+      const raw = await requestResult(index.getAll(capabilityId, this.policy.maxOutcomeExemplarsPerSkillVersion));
+      return { total, raw };
+    });
+    if (snapshot.total > this.policy.maxOutcomeExemplarsPerSkillVersion) {
+      return Object.freeze({
+        exemplars: Object.freeze([]),
+        corruptCount: 0,
+        expiredCount: 0,
+        overflowCount: snapshot.total - this.policy.maxOutcomeExemplarsPerSkillVersion,
+      });
+    }
+    const valid: OutcomeExemplarV1[] = [];
+    let corruptCount = 0;
+    let expiredCount = 0;
+    for (const value of snapshot.raw) {
+      const exemplar = await verifyOutcomeExemplarV1(value);
+      if (!exemplar) {
+        corruptCount += 1;
+      } else if (exemplar.expiresAt <= now) {
+        expiredCount += 1;
+      } else if (
+        exemplar.lineage.kind === 'interactive-agent-run-v1'
+        && exemplar.lineage.capabilityId === capabilityId
+        && exemplar.actionProjection.action === INTERACTIVE_ACTION_BY_CAPABILITY[capabilityId]
+      ) {
+        valid.push(exemplar);
+      } else {
+        // A mismatched index record is corrupt for this narrow query. Do not
+        // let a stale or manually altered record cross this UI boundary.
+        corruptCount += 1;
+      }
+    }
+    valid.sort((left, right) => right.createdAt - left.createdAt || left.exemplarDigest.localeCompare(right.exemplarDigest));
+    return Object.freeze({
+      exemplars: Object.freeze(valid.slice(0, this.policy.maxOutcomeExemplarsPerSkillVersion)),
+      corruptCount,
+      expiredCount,
+      overflowCount: 0,
     });
   }
 

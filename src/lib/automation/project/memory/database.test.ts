@@ -255,6 +255,61 @@ describe('AutomationMemoryDatabase', () => {
     expect((await database.recordInteractiveRunOutcome(interactiveEligibility({ humanReview: 'not-accepted' }))).status).toBe('ineligible');
   });
 
+  it('lists only newest verified interactive exemplars for the exact admitted capability', async () => {
+    const saved = await database.saveProcedureSkillVersion(skillDraft());
+    if (saved.status !== 'created') throw new Error('expected created skill');
+    expect((await database.recordOutcomeExemplar(outcomeDraft(saved.skill.artifactDigest))).status).toBe('created');
+    for (let index = 0; index < 3; index += 1) {
+      now += 1;
+      expect((await database.recordInteractiveRunOutcome(interactiveEligibility({
+        parameters: [{ key: 'opacity-bps', value: 7_500 + index }],
+      }))).status).toBe('created');
+    }
+    now += 1;
+    expect((await database.recordInteractiveRunOutcome(interactiveEligibility({
+      capabilityId: 'canvas-size',
+      action: 'canvas-resize',
+      parameters: [],
+    }))).status).toBe('created');
+
+    const listed = await database.listInteractiveOutcomeExemplars('layer-properties');
+    expect(listed).toMatchObject({ corruptCount: 0, expiredCount: 0, overflowCount: 0 });
+    expect(listed.exemplars.map((item) => item.createdAt)).toEqual([1_003, 1_002, 1_001]);
+    expect(listed.exemplars.every((item) => item.lineage.kind === 'interactive-agent-run-v1' && item.lineage.capabilityId === 'layer-properties')).toBe(true);
+    expect(await database.listInteractiveOutcomeExemplars('not-a-capability')).toEqual({
+      exemplars: [],
+      corruptCount: 0,
+      expiredCount: 0,
+      overflowCount: 0,
+    });
+
+    now += OUTCOME_EXEMPLAR_RETENTION_MS;
+    expect(await database.listInteractiveOutcomeExemplars('layer-properties')).toMatchObject({ exemplars: [], expiredCount: 3 });
+  });
+
+  it('fails closed before reading or hashing an over-cap capability index', async () => {
+    database = new AutomationMemoryDatabase({
+      databaseName: name,
+      indexedDb: factory,
+      now: () => now,
+      policy: { maxOutcomeExemplarsPerSkillVersion: 2 },
+    });
+    expect(await database.listInteractiveOutcomeExemplars('layer-properties')).toMatchObject({ overflowCount: 0 });
+    for (let index = 0; index < 3; index += 1) {
+      await putRaw(factory, name, OUTCOME_EXEMPLARS_STORE, {
+        exemplarDigest: `hostile-${index}`,
+        lineage: { kind: 'interactive-agent-run-v1', capabilityId: 'layer-properties' },
+      });
+    }
+
+    expect(await database.listInteractiveOutcomeExemplars('layer-properties')).toEqual({
+      exemplars: [],
+      corruptCount: 0,
+      expiredCount: 0,
+      overflowCount: 1,
+    });
+  });
+
   it('rejects privacy-bearing interactive fields and emits a capped provider projection with no lineage', async () => {
     for (const forbidden of ['goal', 'prompt', 'projectId', 'documentId', 'providerOutput', 'reasoning', 'receipt', 'layerId']) {
       expect(buildInteractiveRunOutcomeDraftV1(interactiveEligibility({ [forbidden]: 'private' }))).toBeNull();

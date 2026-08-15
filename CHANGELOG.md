@@ -14,6 +14,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+- Agent Run proposal review can now show a local-only, advisory reminder when a matching reviewed local change was previously kept. The reminder never approves, alters, or runs the current proposal.
+
 - Agent Run’s narrow workspace is now a real modal sheet: even a cold first open shows a focusable, cancelable loading surface; opening moves focus to the current task; Tab and programmatic focus stay inside; nested dialogs and menus keep their own focus; background editor controls are inert; unhandled Escape or Close restores the exact launcher; and the live run, focused control, and draft remain intact across the 899/900 px breakpoint. The Close target and focused decision headings now retain a visible, touch-sized affordance.
 - A fully finished, settled Agent Run can now be saved as a versioned, device-only Procedure Skill under an explicit local name. Saving stores only parser-admitted symbolic source—never the run ledger, goal, pixels, bindings, preview, consent, or authority—and a separate **Review Saved Skill** gesture reopens the verified version with empty role bindings and the full Reviewed Procedure preview/review gates.
 - Standalone installs no longer misclassify a boot-time Jobs/checkpoint module as Agent-Run-only. The Project Hub can now reload offline after an ordinary first visit, while the real Agent Run workspace and replay code remain downloaded and cached only after first use.
