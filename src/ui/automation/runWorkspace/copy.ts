@@ -190,6 +190,8 @@ export const STATUS_COPY: Readonly<Record<string, string>> = Object.freeze({
     "The document changed while the action was running, so the run stopped.",
   "local-action-failed":
     "The action failed. No error details from the provider were kept. Prepare a new exact preview to try again.",
+  "local-inspection-unavailable":
+    "Agent Run could not read the requested image measurement on this device, so it stopped without changing anything. Check that the canvas is rendering and contains visible pixels, then prepare a new exact preview.",
   "agent-observation-failed":
     "Nothing was sent and nothing was changed. Agent Run could not validate what it read from the editor. Prepare a new exact preview.",
   "request-preflight-failed":
@@ -498,6 +500,8 @@ const LOCAL_PLANNER_STATUS_COPY: Readonly<Record<string, string>> = Object.freez
     "The document was not changed. The planner’s result no longer matches the preview it inspected, so it was discarded. Prepare a new exact preview.",
   "provider-turn-requested":
     "The on-device planner is choosing one bounded next action. Nothing leaves this browser.",
+  "local-inspection-unavailable":
+    "The on-device planner could not read the requested image measurement, so it stopped after one local check. Nothing changed and nothing left this browser. Check that the canvas is rendering and contains visible pixels, then prepare a new exact preview.",
   "visual-check-required":
     "Checking the result needs a fresh local picture of the document. Prepare a new exact preview and review it to continue.",
   "local-region-review-required":

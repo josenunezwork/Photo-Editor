@@ -370,8 +370,12 @@ export const AGENT_LOCAL_PLANNER_INTENTS_V1: readonly AgentLocalPlannerIntentV1[
     terms: ['opacity', 'transparency', 'translucent'],
     tool: 'gimpshop.set_layer_properties',
     direction: 'goal-derived',
-    inspectionGroups: ['alpha-coverage'],
-    expectationMetrics: ['alpha-mean-opacity'],
+    // Opacity is an exact document-graph property. Whole-composite alpha is
+    // not a valid witness: it can stay at zero for a transparent layer or at
+    // full coverage over an opaque backdrop. Rely on the checked property
+    // command, revision receipt, Undo, and result review instead of guessing.
+    inspectionGroups: [],
+    expectationMetrics: [],
     exampleGoal: 'Set the active layer opacity to 60%.',
   }),
   intent({
@@ -379,8 +383,8 @@ export const AGENT_LOCAL_PLANNER_INTENTS_V1: readonly AgentLocalPlannerIntentV1[
     terms: ['hide', 'conceal', 'invisible'],
     tool: 'gimpshop.set_layer_properties',
     direction: 'decrease',
-    inspectionGroups: ['alpha-coverage'],
-    expectationMetrics: ['alpha-mean-opacity'],
+    inspectionGroups: [],
+    expectationMetrics: [],
     exampleGoal: 'Hide the active layer.',
   }),
   intent({
@@ -388,8 +392,8 @@ export const AGENT_LOCAL_PLANNER_INTENTS_V1: readonly AgentLocalPlannerIntentV1[
     terms: ['show', 'reveal', 'unhide'],
     tool: 'gimpshop.set_layer_properties',
     direction: 'increase',
-    inspectionGroups: ['alpha-coverage'],
-    expectationMetrics: ['alpha-mean-opacity'],
+    inspectionGroups: [],
+    expectationMetrics: [],
     exampleGoal: 'Show the active layer.',
   }),
   intent({
@@ -859,9 +863,7 @@ function buildLayerOpacity(goal: string, context: AgentLocalPlannerBuildContextV
     ok: true,
     tool: 'gimpshop.set_layer_properties',
     args: freeze(Object.assign(Object.create(null), { layer: context.activeLayerHandle, opacityBps })),
-    predictions: freeze([
-      freeze({ metric: 'alpha-mean-opacity' as const, sign: opacityBps > context.activeLayer.opacityBps ? 1 as const : -1 as const }),
-    ]),
+    predictions: freeze([]),
   });
 }
 
@@ -882,9 +884,7 @@ function buildLayerVisibility(
     ok: true,
     tool: 'gimpshop.set_layer_properties',
     args: freeze(Object.assign(Object.create(null), { layer: context.activeLayerHandle, visible })),
-    predictions: freeze([
-      freeze({ metric: 'alpha-mean-opacity' as const, sign: visible ? 1 as const : -1 as const }),
-    ]),
+    predictions: freeze([]),
   });
 }
 

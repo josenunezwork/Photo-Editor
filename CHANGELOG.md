@@ -14,6 +14,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+- Agent Run can now apply exact opacity and visibility edits to a fully transparent canvas without first demanding an impossible pixel measurement or falsely reporting that the document changed. When an image-dependent measurement is genuinely unavailable, the on-device planner stops after one local check with actionable local copy instead of repeating the same review or mentioning a provider.
 - Agent Run proposal review can now show a local-only, advisory reminder when a matching reviewed local change was previously kept. The reminder never approves, alters, or runs the current proposal.
 
 - Agent Run’s narrow workspace is now a real modal sheet: even a cold first open shows a focusable, cancelable loading surface; opening moves focus to the current task; Tab and programmatic focus stay inside; nested dialogs and menus keep their own focus; background editor controls are inert; unhandled Escape or Close restores the exact launcher; and the live run, focused control, and draft remain intact across the 899/900 px breakpoint. The Close target and focused decision headings now retain a visible, touch-sized affordance.

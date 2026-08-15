@@ -448,6 +448,13 @@ function journalFacts(journal: readonly AgentJournalEntryV1[], intent: AgentLoca
   return { mutationsUsed, inspectAttempts, ourMutationCommitted };
 }
 
+function singleIntentPlanEligible(intent: AgentLocalPlannerIntentV1): boolean {
+  // A plan needs at least two real steps. Exact layer-property proposals have
+  // no honest numeric-read prelude, so keep them in ordinary one-at-a-time
+  // review even when Plan Mode is armed.
+  return intent.tool !== 'gimpshop.set_layer_properties';
+}
+
 /**
  * Observed active-layer facts as a build context. The parsed graph uses
  * detached null-prototype arrays (no inherited Array methods), so the active
@@ -835,10 +842,11 @@ async function partitionedLocalTurn(
 }
 
 /**
- * Plans exactly one bounded turn: observe → act → verify → complete, refusing
- * with a closed code whenever it cannot proceed safely. Pure and
- * deterministic: identical inputs produce identical outputs (the only await
- * is WebCrypto SHA-256 over canonical JSON, which is itself deterministic).
+ * Plans exactly one bounded turn: observe when evidence is meaningful, then
+ * act → verify → complete, refusing with a closed code whenever it cannot
+ * proceed safely. Pure and deterministic: identical inputs produce identical
+ * outputs (the only await is WebCrypto SHA-256 over canonical JSON, which is
+ * itself deterministic).
  */
 export async function planLocalTurn(input: AgentLocalPlannerInputV1): Promise<AgentLocalPlannerTurnV1> {
   // -- Validate the local facts with the same closed parsers the wire uses.
@@ -919,10 +927,20 @@ export async function planLocalTurn(input: AgentLocalPlannerInputV1): Promise<Ag
   const intent = match.intent;
 
   // ADR 0013 is equally useful without a provider: on the first, empty turn
-  // an armed local run describes its deterministic observe-then-act sequence.
+  // an armed local run describes its deterministic observe-then-act sequence
+  // when the matched intent is not an exact model-only layer-property edit.
+  // Those edits have no honest read step, so they use the ordinary
+  // one-at-a-time proposal instead of inventing a two-step plan to satisfy the
+  // plan minimum. Pinned-empty effect templates retain their existing Plan
+  // Mode sequence; this repair does not broaden that separate contract.
   // The proposal is still admitted, approved, and drift-checked by the shared
   // workspace path; this branch neither authorizes nor executes either step.
-  if (input.planArmed === true && input.turn === 1 && input.journal.length === 0) {
+  if (
+    input.planArmed === true &&
+    input.turn === 1 &&
+    input.journal.length === 0 &&
+    singleIntentPlanEligible(intent)
+  ) {
     // Declared kinds MUST match what `agentPlanProposalTargetKindV1` will derive at act time, or
     // the drift matcher reads the run's own acts as departures and tears the plan down mid-run:
     // inspect derives 'none' (inspect-document class), and add_adjustment derives its kind from
