@@ -1244,7 +1244,7 @@ export function ReviewedProcedureWorkspace({
           </div>
           <button
             type="button"
-            className="focus-ring min-h-11 rounded bg-[var(--accent-muted)] px-3 text-[14px] font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-active)] disabled:cursor-not-allowed disabled:opacity-50"
+            className="focus-ring min-h-11 rounded bg-action px-3 text-[14px] font-semibold text-white ring-1 ring-inset ring-action-border transition-colors hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50"
             disabled={!rawJson.trim()}
             onClick={() => {
               const attempt = beginAdmissionAttempt();
@@ -1353,7 +1353,7 @@ export function ReviewedProcedureWorkspace({
                 ? "reviewed-procedure-execution-disabled-reason"
                 : undefined
             }
-            className="focus-ring min-h-11 rounded bg-[var(--accent-muted)] px-3 text-[14px] font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-active)] disabled:cursor-not-allowed disabled:opacity-50"
+            className="focus-ring min-h-11 rounded bg-action px-3 text-[14px] font-semibold text-white ring-1 ring-inset ring-action-border transition-colors hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50"
             disabled={
               !audit ||
               !acknowledged ||

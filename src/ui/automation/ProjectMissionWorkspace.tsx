@@ -1101,7 +1101,7 @@ export function ProjectMissionWorkspace({
             actionBlockedReason ? "project-mission-confirm-blocked" : undefined
           }
           aria-label={freezeLabel}
-          className="focus-ring min-h-11 rounded bg-accent px-3 text-[12px] font-medium text-white hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
+          className="focus-ring min-h-11 rounded bg-action ring-1 ring-inset ring-action-border px-3 text-[12px] font-medium text-white hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50"
           disabled={Boolean(blockedReason || freezeError) || criteriaPlanning}
           onClick={() => {
             if (!resolution || blockedReason || criteriaPlanning) return;

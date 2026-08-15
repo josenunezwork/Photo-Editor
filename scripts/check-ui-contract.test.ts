@@ -9,9 +9,11 @@ import {
   blankBlockComments,
   buildRules,
   collectViolations,
+  collectUiContractViolations,
   fixedPaletteColorPattern,
   readSourceFiles,
   readTailwindConfigSource,
+  semanticActionFillViolations,
   tokenAlphaModifierPattern,
   tokenAlphaModifierRule,
 } from './check-ui-contract';
@@ -145,7 +147,70 @@ describe('rule 5 — token colours never take an opacity modifier', () => {
 
 describe('the shipping tree', () => {
   it('has no contract violations', () => {
-    expect(collectViolations(buildRules(CONFIG_SOURCE), readSourceFiles())).toEqual([]);
+    expect(collectUiContractViolations(buildRules(CONFIG_SOURCE), readSourceFiles())).toEqual([]);
+  });
+});
+
+describe('semantic action fills (rule 7)', () => {
+  const ACTION_FILL_RULE = buildRules(CONFIG_SOURCE).at(-1)!;
+
+  it('rejects raw personalized/state fills paired with white labels in either order and variants', () => {
+    expect(fires('<button className="bg-accent text-white" />', ACTION_FILL_RULE)).toBe(true);
+    expect(fires('<button className="text-white hover:bg-danger" />', ACTION_FILL_RULE)).toBe(true);
+    expect(fires('<button className="hover:bg-accent hover:text-white" />', ACTION_FILL_RULE)).toBe(true);
+    expect(fires('<button className="bg-accent text-primary" />', ACTION_FILL_RULE)).toBe(true);
+  });
+
+  it('rejects concatenated and multiline class expressions as one control', () => {
+    const source = [
+      '<button',
+      '  className={',
+      "    'rounded text-white ' +",
+      "    (active ? 'bg-accent' : 'bg-danger')",
+      '  }',
+      '/>',
+    ].join('\n');
+    expect(semanticActionFillViolations([{ file: 'fixture.tsx', source }])).toHaveLength(1);
+  });
+
+  it('rejects raw fills paired with inherited or descendant label colours', () => {
+    const descendantLabel = '<button className="bg-accent"><span className="text-white">Save</span></button>';
+    const inheritedLabel = '<button className="text-white"><span className="bg-danger">Delete</span></button>';
+    const expressionLabel = '<button className="bg-accent"><span className="text-white">{label}</span></button>';
+    expect(semanticActionFillViolations([{ file: 'fixture.tsx', source: descendantLabel }])).toHaveLength(1);
+    expect(semanticActionFillViolations([{ file: 'fixture.tsx', source: inheritedLabel }])).toHaveLength(1);
+    expect(semanticActionFillViolations([{ file: 'fixture.tsx', source: expressionLabel }])).toHaveLength(1);
+  });
+
+  it('resolves simple local class constants used by a JSX control', () => {
+    const source = [
+      'const buttonClasses = [',
+      "  'bg-accent',",
+      "  'text-white',",
+      "].join(' ');",
+      '<button className={buttonClasses}>Save</button>',
+    ].join('\n');
+    expect(semanticActionFillViolations([{ file: 'fixture.tsx', source }])).toHaveLength(1);
+  });
+
+  it('resolves shadowed class constants in the nearest lexical scope', () => {
+    const source = [
+      'function Bad() {',
+      "  const classes = ['bg-accent', 'text-white'].join(' ');",
+      '  return <button className={classes}>Save</button>;',
+      '}',
+      'function Good() {',
+      "  const classes = 'bg-action text-white';",
+      '  return <button className={classes}>Save</button>;',
+      '}',
+    ].join('\n');
+    expect(semanticActionFillViolations([{ file: 'fixture.tsx', source }])).toHaveLength(1);
+  });
+
+  it('allows stable semantic action fills and state surfaces', () => {
+    expect(fires('<button className="bg-action text-white" />', ACTION_FILL_RULE)).toBe(false);
+    expect(fires('<button className="bg-danger-action text-white" />', ACTION_FILL_RULE)).toBe(false);
+    expect(fires('<span className="bg-accent-surface text-primary" />', ACTION_FILL_RULE)).toBe(false);
   });
 });
 

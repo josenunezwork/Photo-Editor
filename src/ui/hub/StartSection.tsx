@@ -312,7 +312,7 @@ export function StartSection({
           >
             <span>Projects keep your work organized on this device.</span>
             <button
-              className="focus-ring inline-flex h-7 shrink-0 items-center rounded border border-accent-muted bg-accent-muted px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-accent hover:text-white"
+              className="focus-ring inline-flex h-7 shrink-0 items-center rounded border border-accent-muted bg-accent-muted px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white"
               onClick={onOpenProjects}
               type="button"
             >

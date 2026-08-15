@@ -26,6 +26,7 @@
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import ts from 'typescript';
 
 const ROOT = join(import.meta.dirname ?? __dirname, '..');
 const SRC = join(ROOT, 'src');
@@ -51,6 +52,13 @@ export interface Rule {
    */
   skipComments?: boolean;
 }
+
+const SEMANTIC_ACTION_RULE =
+  'raw accent/danger fills may not carry label text. Use action/danger-action for actions, ' +
+  'or an accent/danger surface with primary text for semantic state.';
+
+const RAW_STATE_FILL = /(?<![\w-])(?:[\w-]+:)*bg-(?:accent|danger)(?![\w-])/;
+const VISIBLE_LABEL_TEXT = /(?<![\w-])(?:[\w-]+:)*text-(?:white|primary|secondary|muted)(?![\w-])/;
 
 const COMMENT_LINE = /^\s*(?:\/\/|\/\*|\*)/;
 
@@ -252,7 +260,226 @@ export function buildRules(configSource: string): Rule[] {
       extensions: TSX_ONLY,
       skipComments: true,
     },
+    // 7 — personalized accents and state-danger hues are not action fills.
+    // Their contrast is intentionally allowed to vary with the user's chosen
+    // accent, while action tokens are pinned for white button labels.
+    {
+      rule: SEMANTIC_ACTION_RULE,
+      pattern: /^(?=.*(?:^|\s|["'])((?:[\w-]+:)*bg-(?:accent|danger))(?=\s|["']|$))(?=.*(?:^|\s|["'])((?:[\w-]+:)*text-(?:white|primary|secondary|muted))(?=\s|["']|$)).*$/,
+      extensions: TSX_ONLY,
+      skipComments: true,
+    },
   ];
+}
+
+/**
+ * JSX class expressions frequently split their stable label classes from a
+ * ternary fill across lines. The line rules above stay useful for concise
+ * diagnostics, but they cannot see that complete control. Parse each
+ * `className` attribute and inspect its whole initializer so concatenated,
+ * template, and conditional class expressions cannot escape rule 7.
+ */
+export function semanticActionFillViolations(
+  files: ReadonlyArray<{ file: string; source: string }>,
+): Violation[] {
+  const violations: Violation[] = [];
+
+  for (const { file, source } of files) {
+    if (!file.endsWith('.tsx')) continue;
+
+    const scannable = blankBlockComments(source);
+    const sourceFile = ts.createSourceFile(file, scannable, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    interface ClassBinding {
+      declaration: ts.VariableDeclaration;
+      initializer: ts.Expression;
+      name: string;
+      scope: ts.Node;
+    }
+    const classBindings: ClassBinding[] = [];
+    const isSimpleClassInitializer = (node: ts.Expression): boolean => {
+      if (
+        ts.isStringLiteral(node)
+        || ts.isNoSubstitutionTemplateLiteral(node)
+        || ts.isTemplateExpression(node)
+        || ts.isIdentifier(node)
+      ) return true;
+      if (ts.isParenthesizedExpression(node)) return isSimpleClassInitializer(node.expression);
+      if (ts.isBinaryExpression(node)) {
+        return isSimpleClassInitializer(node.left) && isSimpleClassInitializer(node.right);
+      }
+      if (ts.isConditionalExpression(node)) {
+        return isSimpleClassInitializer(node.whenTrue) && isSimpleClassInitializer(node.whenFalse);
+      }
+      if (ts.isArrayLiteralExpression(node)) {
+        return node.elements.every((element) => (
+          ts.isExpression(element) && isSimpleClassInitializer(element)
+        ));
+      }
+      if (ts.isCallExpression(node)) {
+        const isJoin = ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === 'join';
+        const isClassHelper = ts.isIdentifier(node.expression)
+          && ['clsx', 'classnames', 'classNames'].includes(node.expression.text);
+        return isJoin || isClassHelper;
+      }
+      return false;
+    };
+    const lexicalScope = (declaration: ts.VariableDeclaration): ts.Node => {
+      let current: ts.Node | undefined = declaration.parent;
+      while (current) {
+        if (ts.isSourceFile(current) || ts.isBlock(current) || ts.isModuleBlock(current)) return current;
+        current = current.parent;
+      }
+      return sourceFile;
+    };
+    const collectClassConstants = (node: ts.Node): void => {
+      if (
+        ts.isVariableDeclaration(node)
+        && ts.isIdentifier(node.name)
+        && node.initializer
+        && isSimpleClassInitializer(node.initializer)
+        && ts.isVariableDeclarationList(node.parent)
+        && (node.parent.flags & ts.NodeFlags.Const) !== 0
+      ) {
+        classBindings.push({
+          declaration: node,
+          initializer: node.initializer,
+          name: node.name.text,
+          scope: lexicalScope(node),
+        });
+      }
+      ts.forEachChild(node, collectClassConstants);
+    };
+    collectClassConstants(sourceFile);
+    const resolveClassBinding = (name: string, use: ts.Node): ClassBinding | null => {
+      const usePosition = use.getStart(sourceFile);
+      const candidates = classBindings.filter((binding) => (
+        binding.name === name
+        && binding.declaration.getStart(sourceFile) < usePosition
+        && binding.scope.getStart(sourceFile) <= usePosition
+        && binding.scope.getEnd() >= usePosition
+      ));
+      candidates.sort((left, right) => {
+        const leftSpan = left.scope.getEnd() - left.scope.getStart(sourceFile);
+        const rightSpan = right.scope.getEnd() - right.scope.getStart(sourceFile);
+        return leftSpan - rightSpan
+          || right.declaration.getStart(sourceFile) - left.declaration.getStart(sourceFile);
+      });
+      return candidates[0] ?? null;
+    };
+    const expandedClassText = (
+      node: ts.Node,
+      seen = new Set<ts.VariableDeclaration>(),
+    ): string => {
+      const parts = [node.getText(sourceFile)];
+      const appendConstant = (child: ts.Node): void => {
+        if (ts.isIdentifier(child)) {
+          const binding = resolveClassBinding(child.text, child);
+          if (binding && !seen.has(binding.declaration)) {
+            const nextSeen = new Set(seen);
+            nextSeen.add(binding.declaration);
+            parts.push(expandedClassText(binding.initializer, nextSeen));
+            return;
+          }
+        }
+        ts.forEachChild(child, appendConstant);
+      };
+      ts.forEachChild(node, appendConstant);
+      return parts.join(' ');
+    };
+
+    type Opening = ts.JsxOpeningElement | ts.JsxSelfClosingElement;
+    const classInitializer = (opening: Opening): { node: ts.JsxAttribute; text: string } | null => {
+      for (const property of opening.attributes.properties) {
+        if (
+          ts.isJsxAttribute(property)
+          && ts.isIdentifier(property.name)
+          && property.name.text === 'className'
+          && property.initializer
+        ) {
+          return { node: property, text: expandedClassText(property.initializer) };
+        }
+      }
+      return null;
+    };
+    const report = (node: ts.Node): void => {
+      const start = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
+      const excerpt = source.split('\n')[start.line]?.trim().slice(0, 120) ?? 'className';
+      violations.push({
+        file,
+        line: start.line + 1,
+        rule: SEMANTIC_ACTION_RULE,
+        excerpt,
+      });
+    };
+    const hasVisibleText = (element: ts.JsxElement): boolean => element.children.some((child) => {
+      if (ts.isJsxText(child)) return child.text.trim().length > 0;
+      if (ts.isJsxElement(child)) return hasVisibleText(child);
+      if (ts.isJsxExpression(child) && child.expression) {
+        return !ts.isJsxElement(child.expression)
+          && !ts.isJsxFragment(child.expression)
+          && child.expression.kind !== ts.SyntaxKind.NullKeyword
+          && child.expression.kind !== ts.SyntaxKind.TrueKeyword
+          && child.expression.kind !== ts.SyntaxKind.FalseKeyword;
+      }
+      return false;
+    });
+    const inspectOpening = (
+      opening: Opening,
+      inheritedFill: boolean,
+      inheritedText: boolean,
+      containsVisibleText: boolean,
+    ): { fill: boolean; text: boolean } => {
+      const initializer = classInitializer(opening);
+      const ownFill = initializer ? RAW_STATE_FILL.test(initializer.text) : false;
+      const ownText = initializer ? VISIBLE_LABEL_TEXT.test(initializer.text) : false;
+      const sameElementPair = ownFill && ownText;
+      const inheritedPair = containsVisibleText
+        && ((ownFill && inheritedText) || (ownText && inheritedFill));
+      if (sameElementPair || inheritedPair) {
+        report(initializer?.node ?? opening);
+      }
+      return { fill: inheritedFill || ownFill, text: inheritedText || ownText };
+    };
+    const visit = (node: ts.Node, inheritedFill = false, inheritedText = false): void => {
+      if (ts.isJsxElement(node)) {
+        const context = inspectOpening(
+          node.openingElement,
+          inheritedFill,
+          inheritedText,
+          hasVisibleText(node),
+        );
+        for (const child of node.children) visit(child, context.fill, context.text);
+        return;
+      }
+      if (ts.isJsxSelfClosingElement(node)) {
+        inspectOpening(node, inheritedFill, inheritedText, false);
+        return;
+      }
+      if (ts.isJsxFragment(node)) {
+        for (const child of node.children) visit(child, inheritedFill, inheritedText);
+        return;
+      }
+      ts.forEachChild(node, (child) => visit(child, inheritedFill, inheritedText));
+    };
+
+    visit(sourceFile);
+  }
+
+  return violations;
+}
+
+export function collectUiContractViolations(
+  rules: readonly Rule[],
+  files: ReadonlyArray<{ file: string; source: string }>,
+): Violation[] {
+  const combined = [...collectViolations(rules, files), ...semanticActionFillViolations(files)];
+  const seen = new Set<string>();
+  return combined.filter((violation) => {
+    const key = `${violation.file}:${violation.line}:${violation.rule}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 export function collectViolations(
@@ -294,7 +521,7 @@ export function readTailwindConfigSource(): string {
 
 function run(): void {
   const rules = buildRules(readTailwindConfigSource());
-  const violations = collectViolations(rules, readSourceFiles());
+  const violations = collectUiContractViolations(rules, readSourceFiles());
 
   if (violations.length > 0) {
     console.error(`check-ui-contract: ${violations.length} violation(s)\n`);

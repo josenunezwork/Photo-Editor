@@ -33,6 +33,18 @@ boundary, so no overlay — annotations included — can leak into them.
 The canvas workspace itself carries the accessible name **Canvas workspace**, and a **Skip to
 canvas** link is the first focusable element on the page.
 
+### Transparency and the canvas surround
+
+The area *outside* the document is a solid theme-aware canvas surround: dark charcoal in Dark
+theme and a neutral gray in Light theme. It is workspace chrome, not image content. The checkerboard
+appears only inside the document where its pixels are transparent, so it remains a clear cue for
+alpha instead of a competing backdrop around every image.
+
+The renderer composites document alpha over that checkerboard in linear-light RGB and converts to
+sRGB only for display. This keeps partially transparent edges and paint from looking darker than
+their actual blend. Neither the surround nor the checkerboard is part of an export, copy, snapshot,
+or history thumbnail.
+
 ---
 
 ## Zoom

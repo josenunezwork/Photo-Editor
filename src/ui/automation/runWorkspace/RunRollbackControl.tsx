@@ -194,7 +194,7 @@ export function RunRollbackControl({
         </p>
         <div className="mt-3 grid gap-2">
           <button
-            className="focus-ring-danger flex min-h-11 items-center justify-center gap-2 rounded border border-danger bg-danger px-3 text-[13px] font-medium text-white transition-[filter] duration-150 ease-pro hover:brightness-110"
+            className="focus-ring-danger flex min-h-11 items-center justify-center gap-2 rounded border border-danger bg-danger-action ring-1 ring-inset ring-danger px-3 text-[13px] font-medium text-white transition-[filter] duration-150 ease-pro hover:bg-danger-action-hover"
             onClick={confirmRollback}
             type="button"
           >

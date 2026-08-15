@@ -82,7 +82,11 @@ or **System (Dark) · Azure** when the theme is set to system.
 Theme and accent are saved to this browser's local storage and applied to the page root before the
 app paints, which is why there is no flash of the wrong theme on reload. The theme also drives
 native form controls and scrollbars, the browser/PWA chrome colour, and the WebGL canvas backdrop,
-so the area around the document matches the surface palette.
+so the solid area around the document matches the surface palette. Your accent remains personal:
+it marks selection, focus, and other state. Primary buttons use a separate, stable blue fill with
+white labels, and destructive buttons use a separate red fill, so changing the accent never makes
+an action label harder to read. Fields and segmented controls use a stronger boundary than panel
+dividers, making editable controls easier to pick out in either theme.
 
 ### Workspace
 

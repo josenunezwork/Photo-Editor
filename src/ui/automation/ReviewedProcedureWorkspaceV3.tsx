@@ -2225,7 +2225,7 @@ export function ReviewedProcedureWorkspaceV3({
               ? undefined
               : "reviewed-procedure-v3-disabled-reason"
           }
-          className="focus-ring min-h-11 rounded bg-[var(--accent-muted)] px-3 text-[14px] font-semibold text-[var(--text-primary)] disabled:opacity-50"
+          className="focus-ring min-h-11 rounded bg-action px-3 text-[14px] font-semibold text-white ring-1 ring-inset ring-action-border hover:bg-action-hover disabled:opacity-50"
           data-agent-procedure-v3-primary-action
         >
           <Play className="mr-1 inline size-3" />

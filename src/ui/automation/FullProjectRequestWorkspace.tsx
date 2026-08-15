@@ -2393,7 +2393,7 @@ export function FullProjectRequestWorkspace({
             Choose a locally saved plan to review its current project bindings
             and planning-only scope.
           </p>
-          <label className="focus-ring-within mt-3 inline-flex min-h-11 cursor-pointer items-center gap-2 rounded bg-accent px-3 font-medium text-white">
+          <label className="focus-ring-within mt-3 inline-flex min-h-11 cursor-pointer items-center gap-2 rounded bg-action ring-1 ring-inset ring-action-border px-3 font-medium text-white">
             <Upload aria-hidden="true" className="h-4 w-4" />
             Import Plan JSON
             <input
@@ -3318,7 +3318,7 @@ export function FullProjectRequestWorkspace({
                         : "full-project-planning-blockers"
                       : undefined
                   }
-                  className="focus-ring min-h-11 rounded bg-accent px-4 text-[12px] font-medium text-white disabled:opacity-45"
+                  className="focus-ring min-h-11 rounded bg-action ring-1 ring-inset ring-action-border px-4 text-[12px] font-medium text-white disabled:opacity-45"
                   disabled={planningBlocked}
                   onClick={() => void requestPlan()}
                   type="button"
@@ -4072,7 +4072,7 @@ export function FullProjectRequestWorkspace({
                 <div className="mt-3 flex min-w-0 flex-wrap gap-2">
                   {onReviewInAiTreatment ? (
                     <button
-                      className="focus-ring min-h-11 rounded bg-accent px-3 text-[12px] font-medium text-white hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-45"
+                      className="focus-ring min-h-11 rounded bg-action ring-1 ring-inset ring-action-border px-3 text-[12px] font-medium text-white hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-45"
                       disabled={treatmentHandoffPending !== null}
                       onClick={() => void reviewTreatmentHandoff()}
                       ref={treatmentHandoffReviewRef}
@@ -4255,7 +4255,7 @@ export function FullProjectRequestWorkspace({
                   </p>
                 ) : null}
                 <button
-                  className="focus-ring inline-flex min-h-11 items-center gap-2 rounded bg-accent px-3 text-[12px] font-medium text-white"
+                  className="focus-ring inline-flex min-h-11 items-center gap-2 rounded bg-action ring-1 ring-inset ring-action-border px-3 text-[12px] font-medium text-white"
                   onClick={download}
                   type="button"
                 >

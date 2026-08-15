@@ -341,7 +341,7 @@ export function AgentRunReplayDialog({
                     className={
                       "focus-ring flex h-6 w-6 items-center justify-center rounded-sm border text-[11px] leading-none " +
                       (frame.index === current.index
-                        ? "border-accent bg-accent text-white"
+                        ? "border-accent bg-accent-surface text-primary"
                         : frame.consumesMutationAuthority
                           ? "border-warn bg-warn-surface text-warn"
                           : "border-border bg-input text-muted")

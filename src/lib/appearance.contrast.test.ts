@@ -94,13 +94,10 @@ describe('derived accent contrast across every preset and theme', () => {
   }
 
   for (const preset of ACCENT_PRESETS) {
-    it(preset.name + ' reads as body text and carries white labels on the light theme', () => {
+    it(preset.name + ' reads as body text on the light theme', () => {
       const vars = accentVarsFor(preset.value, 'light');
       expect(contrastRatio(vars.accent, SURFACES.light.panel)).toBeGreaterThanOrEqual(TEXT_CONTRAST_FLOOR);
       expect(contrastRatio(vars.accent, SURFACES.light.panelRaised)).toBeGreaterThanOrEqual(TEXT_CONTRAST_FLOOR);
-      // A colour dark enough to read on the light panel is also dark enough to
-      // sit under the white label of a `bg-accent` button.
-      expect(contrastRatio(WHITE, vars.accent)).toBeGreaterThanOrEqual(TEXT_CONTRAST_FLOOR);
     });
   }
 

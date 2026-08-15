@@ -534,3 +534,28 @@ describe('renderComparison immutable-input identity', () => {
     ]);
   });
 });
+
+describe('setBackdrop presentation state', () => {
+  it('invalidates the comparison capture without invalidating document content', () => {
+    const compositor = Object.create(Compositor.prototype) as {
+      backdrop: readonly [number, number, number];
+      backdropGeneration: number;
+      contentGeneration: number;
+      invalidateComparisonCapture: ReturnType<typeof vi.fn>;
+      setBackdrop: (color: readonly [number, number, number]) => void;
+    };
+    compositor.backdrop = [0.1, 0.1, 0.1];
+    compositor.backdropGeneration = 4;
+    compositor.contentGeneration = 9;
+    compositor.invalidateComparisonCapture = vi.fn();
+
+    compositor.setBackdrop([0.1, 0.1, 0.1]);
+    expect(compositor.backdropGeneration).toBe(4);
+    expect(compositor.invalidateComparisonCapture).not.toHaveBeenCalled();
+
+    compositor.setBackdrop([0.2, 0.2, 0.2]);
+    expect(compositor.backdropGeneration).toBe(5);
+    expect(compositor.contentGeneration).toBe(9);
+    expect(compositor.invalidateComparisonCapture).toHaveBeenCalledOnce();
+  });
+});

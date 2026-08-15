@@ -197,8 +197,10 @@ press **Esc**, or click the exit button in the top-right corner.
 
 **Theme.** **View ▸ Switch to Light Theme** / **Switch to Dark Theme** toggles directly.
 **Edit ▸ Preferences… ▸ Appearance** offers **dark**, **light**, and **system**, plus an accent
-color. The choice is saved locally and applied before the app paints, and the WebGL canvas backdrop
-follows it.
+color. The choice is saved locally and applied before the app paints, and the solid WebGL canvas
+surround follows it. The accent is for selection, focus, and state; stable blue and red action
+fills keep primary and destructive button labels readable in every accent choice. Transparency is
+shown by a checkerboard only inside the document, not across the surrounding workspace.
 
 ## The Agent workspace
 

@@ -2140,7 +2140,7 @@ export function AutomationPanel() {
 
       <div>
         <button
-          className="focus-ring inline-flex h-8 w-full min-w-0 items-center justify-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-accent hover:text-white disabled:cursor-not-allowed disabled:opacity-45"
+          className="focus-ring inline-flex h-8 w-full min-w-0 items-center justify-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white disabled:cursor-not-allowed disabled:opacity-45"
           aria-describedby={!automationExecution.available ? 'automation-execution-unavailable' : undefined}
           aria-disabled={!automationExecution.available || !hasDocument || running}
           disabled={!automationExecution.available || !hasDocument || running}
@@ -2350,7 +2350,7 @@ export function AutomationPanel() {
             <span className="truncate">Example</span>
           </button>
           <button
-            className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-accent hover:text-white"
+            className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white"
             onClick={() => buildCreativeBriefJobSheet()}
             type="button"
           >
@@ -2436,7 +2436,7 @@ export function AutomationPanel() {
               </div>
               <div className="mt-1.5 grid grid-cols-3 gap-1.5">
                 <button
-                  className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-accent hover:text-white disabled:cursor-not-allowed disabled:opacity-45"
+                  className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white disabled:cursor-not-allowed disabled:opacity-45"
                   disabled={running}
                   onClick={() => void runTaskPack(pack)}
                   type="button"

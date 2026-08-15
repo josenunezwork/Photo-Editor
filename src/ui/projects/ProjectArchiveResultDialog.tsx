@@ -84,7 +84,7 @@ export function ProjectArchiveResultDialog({
         </button>
         {!isEmpty ? (
           <button
-            className="focus-ring h-8 rounded border border-accent bg-accent px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:brightness-110"
+            className="focus-ring h-8 rounded border border-action-border bg-action ring-1 ring-inset ring-action-border px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover"
             onClick={onAction}
             type="button"
           >

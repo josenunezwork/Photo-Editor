@@ -133,3 +133,36 @@ describe('--success / --warn state hues', () => {
     }
   });
 });
+
+describe('action, field, and graph roles', () => {
+  for (const theme of THEMES) {
+    it('keeps white action labels at AA on the ' + theme + ' theme', () => {
+      for (const name of ['action', 'action-hover', 'danger-action', 'danger-action-hover']) {
+        expect(contrastRatio('#ffffff', tokenValue(SELECTOR[theme], name)), name)
+          .toBeGreaterThanOrEqual(TEXT_CONTRAST_FLOOR);
+      }
+    });
+
+    it('keeps control boundaries and graph data distinct from inputs on the ' + theme + ' theme', () => {
+      const input = tokenValue(SELECTOR[theme], 'bg-input');
+      const control = tokenValue(SELECTOR[theme], 'border-control');
+      for (const host of ['bg-input', 'bg-panel', 'bg-panel-raised', 'bg-hover']) {
+        expect(contrastRatio(control, tokenValue(SELECTOR[theme], host)), 'border-control on ' + host)
+          .toBeGreaterThanOrEqual(NON_TEXT_CONTRAST_FLOOR);
+      }
+      for (const name of ['graph-guide', 'graph-neutral', 'graph-red', 'graph-green', 'graph-blue']) {
+        expect(contrastRatio(tokenValue(SELECTOR[theme], name), input), name).toBeGreaterThanOrEqual(
+          NON_TEXT_CONTRAST_FLOOR,
+        );
+      }
+    });
+
+    it('keeps the inset action boundary distinct from dense chrome on the ' + theme + ' theme', () => {
+      const actionBorder = tokenValue(SELECTOR[theme], 'action-border');
+      for (const host of ['bg-panel', 'bg-panel-raised', 'bg-hover']) {
+        expect(contrastRatio(actionBorder, tokenValue(SELECTOR[theme], host)), 'action-border on ' + host)
+          .toBeGreaterThanOrEqual(NON_TEXT_CONTRAST_FLOOR);
+      }
+    });
+  }
+});

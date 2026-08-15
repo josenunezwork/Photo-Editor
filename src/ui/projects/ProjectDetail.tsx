@@ -949,7 +949,7 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
             <Tooltip content={ingestBusy ? AUTOMATE_PROJECT_INGEST_BUSY_REASON : PROJECT_AUTOMATION_LAUNCH_TOOLTIP} side="left">
               {canAutomateProject(project.documents.length, ingestBusy) ? <button
                 aria-label={PROJECT_AUTOMATION_LAUNCH_ACCESSIBLE_NAME}
-                className="focus-ring inline-flex h-11 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-accent hover:text-white sm:h-9"
+                className="focus-ring inline-flex h-11 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white sm:h-9"
                 data-project-automation-open="true"
                 onClick={() => openProjectAutomation(project.id)}
                 type="button"
@@ -1049,7 +1049,7 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
               Add current document
             </DisabledProjectAction> : <button
               aria-label="Add current document"
-              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-accent hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
               data-project-add-current="true"
               onClick={() => void handleAddCurrent()}
               type="button"
@@ -1239,8 +1239,10 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
                     <span
                       aria-label={`Flagged ${flagLabel}`}
                       className={
-                        'absolute right-1.5 top-1.5 rounded px-1.5 py-0.5 text-[9px] font-semibold text-white ' +
-                        (flag === 'pick' ? 'bg-accent' : 'bg-danger')
+                        'absolute right-1.5 top-1.5 rounded border px-1.5 py-0.5 text-[9px] font-semibold text-primary ' +
+                        (flag === 'pick'
+                          ? 'border-accent bg-accent-surface'
+                          : 'border-danger bg-danger-surface')
                       }
                       data-project-doc-flag-badge={flag ?? 'none'}
                     >
@@ -1610,7 +1612,7 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
               Cancel
             </button>
             <button
-              className="focus-ring-danger h-8 rounded border border-danger bg-danger px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
+              className="focus-ring-danger h-8 rounded border border-danger bg-danger-action ring-1 ring-inset ring-danger px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover disabled:cursor-not-allowed disabled:opacity-50"
               disabled={deleteBusy}
               onClick={() => void confirmDelete()}
               type="button"

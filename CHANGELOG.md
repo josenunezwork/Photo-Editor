@@ -14,6 +14,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+- Primary and destructive actions now use contrast-safe semantic fills without muting a chosen Accent color. Field controls have a clearer boundary in both themes, Curves and Histogram marks remain legible in Light mode, and the canvas now keeps its solid theme surround outside the document while compositing transparency over the checkerboard in linear light.
+
 - Agent Run can now apply exact opacity and visibility edits to a fully transparent canvas without first demanding an impossible pixel measurement or falsely reporting that the document changed. When an image-dependent measurement is genuinely unavailable, the on-device planner stops after one local check with actionable local copy instead of repeating the same review or mentioning a provider.
 - Agent Run proposal review can now show a local-only, advisory reminder when a matching reviewed local change was previously kept. The reminder never approves, alters, or runs the current proposal.
 

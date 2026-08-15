@@ -286,6 +286,7 @@ uniform vec2 uDocumentSize;
 uniform vec2 uPan;
 uniform float uZoom;
 uniform float uDevicePixelRatio;
+uniform vec3 uBackdropSrgb;
 out vec4 outColor;
 
 ${colorManagementGLSL}
@@ -293,18 +294,19 @@ ${utilityGLSL}
 
 void main() {
   vec2 screenPx = vec2(gl_FragCoord.x, uCanvasSize.y * uDevicePixelRatio - gl_FragCoord.y) / uDevicePixelRatio;
-  vec3 bg = checker(screenPx * uDevicePixelRatio, 8.0 * uDevicePixelRatio);
   vec2 imagePx = (screenPx - uPan) / uZoom;
 
   if (imagePx.x < 0.0 || imagePx.y < 0.0 || imagePx.x >= uDocumentSize.x || imagePx.y >= uDocumentSize.y) {
-    outColor = vec4(bg, 1.0);
+    outColor = vec4(uBackdropSrgb, 1.0);
     return;
   }
 
   vec2 imageUv = vec2(imagePx.x / uDocumentSize.x, 1.0 - imagePx.y / uDocumentSize.y);
   vec4 linearColor = texture(uAccumulator, imageUv);
-  vec3 srgb = linear_to_srgb(clamp(linearColor.rgb, 0.0, 1.0));
-  outColor = vec4(mix(bg, srgb, clamp(linearColor.a, 0.0, 1.0)), 1.0);
+  vec3 checkerSrgb = checker(screenPx * uDevicePixelRatio, 8.0 * uDevicePixelRatio);
+  vec3 checkerLinear = srgb_to_linear(checkerSrgb);
+  vec3 compositedLinear = mix(checkerLinear, clamp(linearColor.rgb, 0.0, 1.0), clamp(linearColor.a, 0.0, 1.0));
+  outColor = vec4(linear_to_srgb(compositedLinear), 1.0);
 }
 `;
 
@@ -1018,6 +1020,7 @@ export class Compositor {
     this.presentProgram.setUniform('uPan', [viewport.panX, viewport.panY]);
     this.presentProgram.setUniform('uZoom', viewport.zoom);
     this.presentProgram.setUniform('uDevicePixelRatio', canvasSize.dpr);
+    this.presentProgram.setUniform('uBackdropSrgb', this.backdrop);
     this.quad.drawFullscreen(this.presentProgram);
   }
 

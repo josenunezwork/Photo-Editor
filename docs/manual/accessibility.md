@@ -47,18 +47,20 @@ have to reload. The choice is applied to the document root before React renders,
 flash of the wrong palette on boot, and it also drives `color-scheme` (native form controls,
 scrollbars) and the installed-app/mobile browser chrome colour.
 
-### Accent colour, and why it is contrast-clamped
+### Accent colour and action contrast
 
 The same Preferences section offers eight accent presets and a custom colour picker. Whatever you
 choose is **automatically adjusted to clear a contrast floor** before it is applied — this is not a
 suggestion in the UI, it is arithmetic in the code:
 
 - On the **light** theme the accent is darkened until it clears **4.5:1** against the panel surface,
-  because on that theme the accent is simultaneously body text, a focus ring, and the fill under
-  white button labels. (Untouched, several presets failed all three: Amber measured 1.93:1 as text.)
-- On the **dark** theme the accent is kept exactly as you chose it — there it is the fill *under*
-  white labels, so lightening it would trade one failure for a worse one — but the derived
-  **hover/focus-ring** colour is floored at **3:1**, which rescues a near-black custom hue.
+  where it is used for state and focus. On the **dark** theme it stays recognisably close to the
+  hue you chose; its derived hover/focus-ring colour is still floored at **3:1**, which rescues a
+  near-black custom hue.
+- Accent is not used under white primary-button labels. Primary actions have a stable blue action
+  fill, and destructive actions have their own stable red fill; both are measured for white-label
+  contrast in both themes. Your personalised accent therefore stays a state and focus cue rather
+  than becoming a variable text-background pair.
 
 The adjustment walks your hue toward black or white in fine steps and stops at the first value that
 clears the floor, so the accent stays recognisably the colour you picked.
@@ -278,8 +280,9 @@ This is a tool for judging *your image's* colours. It says nothing about the app
 Focus is drawn with an inset ring plus an outer halo rather than a plain outline, so it survives an
 ancestor's `overflow: hidden`. The ring uses the derived accent-hover colour, which is contrast-floored
 as described above. Destructive controls get a separate variant — a bright inset ring that stays
-legible on a saturated red fill, with a danger-tinted halo — because a blue ring on a red button is
-both a colour clash and low contrast.
+legible on the destructive-action fill, with a danger-tinted halo — because a blue ring on a red
+button is both a colour clash and low contrast. Fields and segmented controls have a dedicated,
+high-visibility boundary role, separate from ordinary panel dividers.
 
 Under **Windows High Contrast / forced colors**, CSS shadows are suppressed by the OS, so all three
 focus treatments fall back to a `CanvasText` outline instead. This is handled explicitly rather than

@@ -99,14 +99,11 @@ export function SyncBadge({ state, label, title }: { state: SyncState; label: st
   return (
     <span
       aria-label={'Cloud backup: ' + label}
-      className={
-        'inline-flex max-w-full items-center gap-1 rounded border border-border bg-input px-1.5 py-0.5 text-[10px] font-medium ' +
-        meta.className
-      }
+      className="inline-flex max-w-full items-center gap-1 rounded border border-border bg-input px-1.5 py-0.5 text-[10px] font-medium text-secondary"
       data-sync-state={state}
       title={title ?? label}
     >
-      <Icon aria-hidden="true" className={'h-3 w-3 shrink-0 ' + (meta.spin ? 'animate-spin' : '')} />
+      <Icon aria-hidden="true" className={'h-3 w-3 shrink-0 ' + meta.className + ' ' + (meta.spin ? 'animate-spin' : '')} />
       <span className="truncate">{label}</span>
     </span>
   );
@@ -293,7 +290,7 @@ export function RemoteProjectActions({
             Cancel
           </button>
           <button
-            className="focus-ring-danger h-8 rounded border border-danger bg-danger px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:brightness-110"
+            className="focus-ring-danger h-8 rounded border border-danger bg-danger-action ring-1 ring-inset ring-danger px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover"
             data-remote-delete-confirm={remoteId}
             onClick={confirmDelete}
             type="button"
@@ -493,7 +490,7 @@ export function CloudBackupSection({
                 </DisabledCloudAction>
               </Tooltip>
             ) : <button
-              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-accent hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
               data-cloud-backup-now="true"
               onClick={backupNow}
               type="button"
@@ -557,7 +554,7 @@ export function CloudBackupSection({
             Keep cloud copy
           </button>
           <button
-            className="focus-ring-danger h-8 rounded border border-danger bg-danger px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:brightness-110"
+            className="focus-ring-danger h-8 rounded border border-danger bg-danger-action ring-1 ring-inset ring-danger px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover"
             data-cloud-backup-delete="true"
             onClick={() => disableBackup(true)}
             type="button"

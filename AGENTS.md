@@ -150,13 +150,24 @@ Dark pro theme. Define as CSS variables in `src/theme/tokens.css` and map into T
 --bg-active:        #43434e;
 --border:           #3a3a42;
 --border-strong:    #0e0e10;   /* grooves/separators */
+--border-control:   #80818c;   /* fields and segmented controls */
 --text-primary:     #ececf0;
 --text-secondary:   #a6a6b0;
 --text-muted:       #90909b;
---accent:           #3b82f6;   /* selection / primary action (refined blue) */
+--accent:           #3b82f6;   /* selection, focus, and personalized state hue */
 --accent-hover:     #7aa8ff;
 --accent-muted:     #2a4d80;
+--action:           #245fc7;   /* stable primary-action fill under white labels */
+--action-hover:     #2b6ecb;
+--action-border:    #7aa8ff;
 --danger:           #ef4444;
+--danger-action:    #b91c1c;   /* destructive-action fill under white labels */
+--danger-action-hover: #c62828;
+--graph-guide:      #777883;
+--graph-neutral:    #bfc0c8;
+--graph-red:        #ef4444;
+--graph-green:      #22c55e;
+--graph-blue:       #3b82f6;
 --success:          #34d399;   /* state hue: icon, dot, left border, fill */
 --warn:             #f59e0b;   /* never on label text — see the note below */
 --success-surface:  #273736;   /* opaque tinted card wash */

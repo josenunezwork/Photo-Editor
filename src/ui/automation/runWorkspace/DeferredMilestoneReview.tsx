@@ -115,7 +115,7 @@ export function DeferredMilestoneReview({
             ) : null}
             <div className="mt-3 grid gap-2 sm:grid-cols-2">
               <button
-                className="focus-ring flex min-h-11 items-center justify-center gap-2 rounded bg-accent px-3 text-[13px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-accent-hover"
+                className="focus-ring flex min-h-11 items-center justify-center gap-2 rounded bg-action ring-1 ring-inset ring-action-border px-3 text-[13px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover"
                 onClick={() => onKeep(card)}
                 type="button"
               >

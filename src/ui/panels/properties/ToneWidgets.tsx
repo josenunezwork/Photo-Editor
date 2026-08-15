@@ -90,6 +90,7 @@ export function CurvesWidget({ begin, commit, curves, histogram, onPreview, onSe
   const svgRef = useRef<SVGSVGElement | null>(null);
   const points = normalizedPoints(curves[channel]);
   const path = curvePath(points);
+  const graphStroke = graphColorForChannel(channel);
 
   const updatePoints = (nextPoints: CurveControlPoint[], live: boolean) => {
     const nextCurves: CurveMap = {
@@ -154,11 +155,11 @@ export function CurvesWidget({ begin, commit, curves, histogram, onPreview, onSe
         viewBox="0 0 256 178"
       >
         <HistogramSvg channel={channel} histogram={histogram} height={178} />
-        <path d="M0 178 L256 0" stroke="rgba(255,255,255,0.12)" strokeDasharray="4 4" />
-        <path d={path} fill="none" stroke="var(--accent-hover)" strokeLinecap="round" strokeWidth="2.2" />
+        <path d="M0 178 L256 0" stroke="var(--graph-guide)" strokeDasharray="4 4" />
+        <path d={path} fill="none" stroke={graphStroke} strokeLinecap="round" strokeWidth="2.2" />
         {points.map((point, index) => (
           <circle
-            className="cursor-grab fill-[var(--bg-panel-raised)] stroke-[var(--accent-hover)] active:cursor-grabbing"
+            className="cursor-grab fill-[var(--bg-panel-raised)] active:cursor-grabbing"
             cx={point.x * 256}
             cy={(1 - point.y) * 178}
             key={index.toString() + '-' + point.x.toFixed(3)}
@@ -169,6 +170,7 @@ export function CurvesWidget({ begin, commit, curves, histogram, onPreview, onSe
               event.stopPropagation();
             }}
             r="5"
+            stroke={graphStroke}
             strokeWidth="2"
           />
         ))}
@@ -221,11 +223,16 @@ const HISTOGRAM_CHANNEL_ITEMS = [
   { value: 'blue', label: 'B' },
 ];
 
-const HISTOGRAM_SOLO_COLORS: Record<string, { fill: string; stroke: string }> = {
-  red: { fill: 'rgba(239,68,68,0.24)', stroke: 'rgba(248,113,113,0.95)' },
-  green: { fill: 'rgba(34,197,94,0.22)', stroke: 'rgba(74,222,128,0.95)' },
-  blue: { fill: 'rgba(59,130,246,0.26)', stroke: 'rgba(96,165,250,0.98)' },
-};
+function graphColorForChannel(channel: CurveChannel | LevelsChannel): string {
+  if (channel === 'red') return 'var(--graph-red)';
+  if (channel === 'green') return 'var(--graph-green)';
+  if (channel === 'blue') return 'var(--graph-blue)';
+  return 'var(--graph-neutral)';
+}
+
+function graphFillForChannel(channel: CurveChannel | LevelsChannel, percentage: number): string {
+  return `color-mix(in srgb, ${graphColorForChannel(channel)} ${percentage}%, transparent)`;
+}
 
 export function HistogramStrip({ histogram }: { histogram: HistogramData | null }) {
   const [channel, setChannel] = useState<CurveChannel | LevelsChannel>('value');
@@ -293,8 +300,8 @@ function HistogramSvg({
   if (!histogram || histogram.max <= 0) {
     return (
       <>
-        <rect fill="rgba(255,255,255,0.025)" height={height} width="256" />
-        <path d={'M0 ' + height.toString() + ' L256 ' + height.toString()} stroke="rgba(255,255,255,0.08)" />
+        <rect fill="color-mix(in srgb, var(--graph-neutral) 4%, transparent)" height={height} width="256" />
+        <path d={'M0 ' + height.toString() + ' L256 ' + height.toString()} stroke="var(--graph-guide)" />
       </>
     );
   }
@@ -303,12 +310,12 @@ function HistogramSvg({
   // overlay with the selected channel's line on top (the curve/levels editors).
   if (solo && channel !== 'value') {
     const values = channelHistogram(histogram, channel);
-    const color = HISTOGRAM_SOLO_COLORS[channel] ?? { fill: 'rgba(236,236,240,0.16)', stroke: 'rgba(236,236,240,0.85)' };
+    const color = graphColorForChannel(channel);
 
     return (
       <>
-        <path d={histogramArea(values, histogram.max, height, logScale)} fill={color.fill} />
-        <path d={histogramLine(values, histogram.max, height, logScale)} fill="none" stroke={color.stroke} strokeWidth="1.4" />
+        <path d={histogramArea(values, histogram.max, height, logScale)} fill={graphFillForChannel(channel, 24)} />
+        <path d={histogramLine(values, histogram.max, height, logScale)} fill="none" stroke={color} strokeWidth="1.4" />
       </>
     );
   }
@@ -317,10 +324,13 @@ function HistogramSvg({
 
   return (
     <>
-      <path d={histogramArea(histogram.red, histogram.max, height, logScale)} fill="rgba(239,68,68,0.18)" />
-      <path d={histogramArea(histogram.green, histogram.max, height, logScale)} fill="rgba(34,197,94,0.14)" />
-      <path d={histogramArea(histogram.blue, histogram.max, height, logScale)} fill="rgba(59,130,246,0.18)" />
-      <path d={histogramLine(main, histogram.max, height, logScale)} fill="none" stroke="rgba(236,236,240,0.72)" strokeWidth="1.4" />
+      <path d={histogramArea(histogram.red, histogram.max, height, logScale)} fill={graphFillForChannel('red', 18)} />
+      <path d={histogramArea(histogram.green, histogram.max, height, logScale)} fill={graphFillForChannel('green', 14)} />
+      <path d={histogramArea(histogram.blue, histogram.max, height, logScale)} fill={graphFillForChannel('blue', 18)} />
+      <path d={histogramLine(histogram.red, histogram.max, height, logScale)} fill="none" stroke={graphColorForChannel('red')} strokeWidth="1" />
+      <path d={histogramLine(histogram.green, histogram.max, height, logScale)} fill="none" stroke={graphColorForChannel('green')} strokeWidth="1" />
+      <path d={histogramLine(histogram.blue, histogram.max, height, logScale)} fill="none" stroke={graphColorForChannel('blue')} strokeWidth="1" />
+      <path d={histogramLine(main, histogram.max, height, logScale)} fill="none" stroke={graphColorForChannel(channel)} strokeWidth="1.4" />
     </>
   );
 }

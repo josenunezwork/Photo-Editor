@@ -190,7 +190,7 @@ function ArraySliderControl({ begin, commit, spec, value, onPreview, onSet }: Ar
             <div className="grid grid-cols-[1fr_62px] items-center gap-2" onPointerDown={begin}>
               <Slider label={spec.label + ' ' + label} max={spec.max} min={spec.min} onChange={(next) => update(next, true)} onCommit={commit} step={spec.step} value={entry} />
               <input
-                className="focus-ring numeric h-7 rounded border border-border bg-input px-1.5 text-right text-[11px] text-primary"
+                className="focus-ring numeric h-7 rounded border border-control-border bg-input px-1.5 text-right text-[11px] text-primary"
                 max={spec.max}
                 min={spec.min}
                 onChange={(event) => update(Number(event.currentTarget.value), false)}

@@ -26,7 +26,7 @@ export function ToggleGroup({ value, items, label, onValueChange }: ToggleGroupP
   return (
     <ToggleGroupPrimitive.Root
       aria-label={label}
-      className="inline-flex overflow-hidden rounded border border-border bg-input"
+      className="inline-flex overflow-hidden rounded border border-control-border bg-input"
       onValueChange={(next) => {
         if (next) {
           onValueChange?.(next);

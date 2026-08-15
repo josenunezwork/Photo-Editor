@@ -44,7 +44,7 @@ export function CloseDocumentDialog({ request }: { request: CloseDocumentRequest
         </button>
         <button
           aria-label={CLOSE_WITHOUT_SAVING_LABEL}
-          className="focus-ring-danger h-8 rounded border border-danger bg-danger px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:brightness-110"
+          className="focus-ring-danger h-8 rounded border border-danger bg-danger-action ring-1 ring-inset ring-danger px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover"
           onClick={() => request?.resolve(true)}
           type="button"
         >
