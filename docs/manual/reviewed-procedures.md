@@ -453,20 +453,29 @@ current code path — do not expect to see it.)
 An interactive Agent Run can be turned into a V3 procedure document.
 
 When a run reaches a terminal stage (idle, finished, or stopped) and has a
-receipt, a **Save Run as Procedure** card appears in the **Decide** region of the
-Agent Run workspace. If the run can be expressed exactly, it says so:
+receipt, a **Reuse This Run** card appears in the **Decide** region of the Agent
+Run workspace. If the run can be expressed exactly, it reports the accepted
+step, symbolic-role, and adjustable-value counts. The source contains no layer
+identity, goal text, pixels, or run authority.
 
-> This run's *N* accepted layer edits can be saved as one literal
-> agent-procedure-v3 document with *M* symbolic layer roles. No layer identity or
-> goal text is included.
+For a fully finished, settled run, the card also offers **Save to Skill
+Library**. Enter an explicit local lineage name such as `portrait-polish`;
+GIMPshop Web does not silently group unrelated runs under a generic name. Saving
+atomically creates the next immutable local version, or selects the already
+verified version when the exact artifact exists. It does not switch workspaces,
+bind a target, prepare a preview, or run anything.
 
-and offers **Download Procedure JSON** (saved as
-`recorded-run.agent-procedure-v3.json`) and **Copy Procedure JSON**.
+After a successful save, the exact name and version appear beside a separate
+**Review Saved Skill** button. That gesture sends only an opaque, one-use local
+locator to the always-mounted Reviewed Procedure workspace. The destination
+reloads the durable row, verifies its digest, and admits the source from scratch.
+It starts with empty role bindings and still requires any schedule
+acknowledgement, an exact preview, one-use activation, and human review.
 
-Recording is deliberately the end of that control's authority. The card repeats
-it: "Downloading or copying ends here: nothing is imported or run. The Reviewed
-Procedure tab still requires its own import, audit, role binding, exact preview,
-and review of every mutation."
+Every exact recording, including a proven partial run that is not eligible for
+the Library, still offers **Download Procedure JSON** (saved as
+`recorded-run.agent-procedure-v3.json`) and **Copy Procedure JSON** under
+**Portable Procedure JSON**. Portable source never imports or runs itself.
 
 What the recorder emits: a `after-every-mutation` V3 document, one `role-N` per
 distinct target layer (labelled `Target layer 1`, `Target layer 2`, …), and one
@@ -510,14 +519,15 @@ screen or with a V1 or V2 procedure admitted you get only the loader, above the
 line "Load a saved procedure to begin a fresh review, or import and admit a V3
 procedure before saving a new skill."
 
-**To save a skill**, admit a V3 procedure, type a slug into **Save reviewed
+**To save a skill**, either use **Save to Skill Library** on an eligible finished
+Agent Run or admit a V3 procedure here, type a slug into **Save reviewed
 procedure as skill** (lowercase letters, digits, and hyphens — the placeholder is
-`portrait-polish`), and choose **Save New Version**. Versions increment
-automatically. Messages you may see:
+`portrait-polish`), and choose **Save New Version**. Version allocation is atomic
+across tabs and never overwrites an existing row. Messages you may see:
 
 - "Saved “*slug*” version *N* locally."
-- "Use a local skill slug: lowercase letters, numbers, and hyphens."
-- "That exact immutable artifact is already saved; change the reviewed procedure before creating another version."
+- "Use a local skill name with lowercase letters, numbers, and hyphens. Identity-like prefixes such as run-, layer-, or user- are reserved."
+- "That exact procedure is already saved as “*slug*” version *N*."
 - "The skill could not be saved locally. No review authority was retained."
 
 **To reuse a skill**, pick an entry from **Saved local version** (entries read

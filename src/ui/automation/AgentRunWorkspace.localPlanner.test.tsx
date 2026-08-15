@@ -296,6 +296,9 @@ describe("Agent Run local planner wiring", () => {
     expect(previewCoordinator.create).not.toHaveBeenCalled();
     expect(localExecution.execute).not.toHaveBeenCalled();
     expect(companion.requestTurn).not.toHaveBeenCalled();
+    expect(
+      screen.queryByRole("button", { name: "Save to Skill Library" }),
+    ).toBeNull();
   });
 
   it("keeps the local starter target mounted through a spatial handoff", async () => {
@@ -516,6 +519,15 @@ describe("Agent Run local planner wiring", () => {
     ]) {
       expect(serializedEntry).not.toContain(field);
     }
+    expect(
+      await screen.findByRole("heading", { name: "Reuse This Run" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Save to Skill Library" }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByTestId("agent-run-local-skill-ineligible"),
+    ).toBeNull();
   });
 
   it("finishes safely with coded local copy when the planner refuses a goal", async () => {
@@ -537,6 +549,9 @@ describe("Agent Run local planner wiring", () => {
     );
     expect(localExecution.execute).not.toHaveBeenCalled();
     expect(companion.requestTurn).not.toHaveBeenCalled();
+    expect(
+      screen.queryByRole("button", { name: "Save to Skill Library" }),
+    ).toBeNull();
   });
 
   // IMP35 (ux lens #3): a refusal is a redirect, not a wall — the closed

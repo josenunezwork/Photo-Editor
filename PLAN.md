@@ -7480,3 +7480,29 @@ automation manifest/artifact checks, docs, UI contract, hosted readiness, bundle
 and install-precache/WASM gates green. The standalone privacy-dist inspector remains a pre-existing
 release audit mismatch with the intentionally shipped Agent Run surface; this wave does not claim
 that release gate green. Next unstarted lane: **IMP48 — save in place**.
+
+---
+
+## Agent Run → local Procedure Skill bridge (2026-08-14) ✅
+
+A fully finished, settled Agent Run can now promote its parser-admitted Procedure V3 recording into
+the existing device-only Skill Library. The person supplies the lineage name; IndexedDB allocates
+the next immutable version atomically across tabs, deduplicates an exact verified artifact, never
+overwrites, and refuses the schema ceiling. Proven partial runs retain Copy/Download but cannot use
+the primary Library save path.
+
+The stored row contains only symbolic V3 source and declared scalar slots. The run ledger, goal and
+provider text, document/layer/run identities, pixels, bindings, preview, consent, and execution
+authority never cross the persistence boundary. Saving stops there. A separate **Review Saved
+Skill** gesture sends one opaque process-local locator; the always-mounted Reviewed Procedure
+receiver reloads and digest-verifies the durable row before fresh admission with empty role
+bindings, schedule acknowledgement where required, an exact preview, one-use activation, and human
+review. This is a source-reuse bridge, not IMP53's broader History-range recipe recorder.
+
+**Verified:** full serial Vitest **8,892 pass / 2 skipped across 690 files**; typecheck and production
+build clean; privacy-dist, automation-artifact, UI-contract, docs, bundle-shape, WASM, and install-
+precache gates green. Bundle measurements: entry **305.30/340**, boot **511.79/520**, install-
+precached **1102.44/1115**, Agent Run on-demand **243.75/300 kB gzip**. The focused real Chromium
+journey passed **1/1** at its final 390×720 save/review state, asserting explicit naming, 44 px
+targets, no overflow, no mutation on save, selected-tab focus, empty binding, and disabled preview/
+execution. Independent correctness and UX reviews found no remaining blocker.

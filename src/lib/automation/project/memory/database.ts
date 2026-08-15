@@ -1,5 +1,6 @@
 import {
   AUTOMATION_MEMORY_META_SCHEMA,
+  MAX_PROCEDURE_SKILL_VERSION,
   canonicalProcedureSkillVersionBytesV1,
   createOutcomeExemplarV1,
   createInteractiveRunOutcomeExemplarV1,
@@ -16,6 +17,7 @@ import {
   type InteractiveRunOutcomeEligibilityV1,
   type OutcomeExemplarV1,
   type OutcomeTaskProfileV1,
+  type ProcedureSkillNextVersionDraftV1,
   type ProcedureSkillVersionDraftV1,
   type ProcedureSkillVersionV1,
 } from './types';
@@ -61,6 +63,11 @@ export type SaveProcedureSkillVersionResult =
   | { readonly status: 'created'; readonly skill: ProcedureSkillVersionV1 }
   | { readonly status: 'invalid' | 'quota-exceeded' }
   | { readonly status: 'conflict'; readonly reason: 'skill-version' | 'artifact-digest' | 'corrupt-existing' };
+
+export type SaveNextProcedureSkillVersionResult =
+  | { readonly status: 'created' | 'existing'; readonly skill: ProcedureSkillVersionV1 }
+  | { readonly status: 'invalid' | 'quota-exceeded' }
+  | { readonly status: 'conflict'; readonly reason: 'corrupt-existing' };
 
 export type RecordOutcomeExemplarResult =
   | { readonly status: 'created'; readonly exemplar: OutcomeExemplarV1 }
@@ -234,6 +241,74 @@ export class AutomationMemoryDatabase {
       await requestResult(skills.add(skill));
       return { status: 'created', skill };
     });
+  }
+
+  /**
+   * Allocates the next immutable version inside the same read/write
+   * transaction that inserts it. Two tabs can therefore race safely without
+   * overwriting a version or relying on a stale Zustand snapshot.
+   */
+  async saveNextProcedureSkillVersion(
+    draft: ProcedureSkillNextVersionDraftV1,
+  ): Promise<SaveNextProcedureSkillVersionResult> {
+    const prepared = await createProcedureSkillVersionV1({
+      ...draft,
+      version: 1,
+    }, this.now);
+    if (!prepared) return { status: 'invalid' };
+    try {
+      if (canonicalProcedureSkillVersionBytesV1(prepared) > this.policy.maxSkillArtifactBytes)
+        return { status: 'quota-exceeded' };
+    } catch {
+      return { status: 'invalid' };
+    }
+    const result = await this.transact(PROCEDURE_SKILL_VERSIONS_STORE, 'readwrite', async ({ store }) => {
+      const skills = store(PROCEDURE_SKILL_VERSIONS_STORE);
+      const byArtifactDigest = skills.index('byArtifactDigest');
+      const duplicate = await requestResult(byArtifactDigest.get(prepared.artifactDigest));
+      if (duplicate !== undefined) {
+        const existing = parseProcedureSkillVersionV1(duplicate);
+        return existing
+          ? { status: 'existing-candidate' as const, skill: existing }
+          : { status: 'conflict' as const, reason: 'corrupt-existing' as const };
+      }
+
+      const bySkillId = skills.index('bySkillId');
+      const [total, rawVersions] = await Promise.all([
+        requestResult(skills.count()),
+        requestResult(bySkillId.getAll(prepared.skillId)),
+      ]);
+      if (
+        total >= this.policy.maxSkillVersions ||
+        rawVersions.length >= this.policy.maxVersionsPerSkill
+      )
+        return { status: 'quota-exceeded' as const };
+
+      let highestVersion = 0;
+      for (const raw of rawVersions) {
+        const existing = parseProcedureSkillVersionV1(raw);
+        if (!existing || existing.skillId !== prepared.skillId)
+          return { status: 'conflict' as const, reason: 'corrupt-existing' as const };
+        highestVersion = Math.max(highestVersion, existing.version);
+      }
+      const version = highestVersion + 1;
+      if (!Number.isSafeInteger(version) || version > MAX_PROCEDURE_SKILL_VERSION)
+        return { status: 'quota-exceeded' as const };
+      const skill = Object.freeze({ ...prepared, version });
+      try {
+        if (canonicalProcedureSkillVersionBytesV1(skill) > this.policy.maxSkillArtifactBytes)
+          return { status: 'quota-exceeded' as const };
+      } catch {
+        return { status: 'invalid' as const };
+      }
+      await requestResult(skills.add(skill));
+      return { status: 'created' as const, skill };
+    });
+    if (result.status !== 'existing-candidate') return result;
+    const verified = await verifyProcedureSkillVersionV1(result.skill);
+    return verified
+      ? { status: 'existing', skill: verified }
+      : { status: 'conflict', reason: 'corrupt-existing' };
   }
 
   async loadProcedureSkillVersion(skillId: string, version: number): Promise<ProcedureSkillVersionV1 | null> {

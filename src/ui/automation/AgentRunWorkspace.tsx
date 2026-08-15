@@ -8734,8 +8734,16 @@ export function AgentRunWorkspace({
             ) : null}
             {/* IMP15 lane F */}
             {terminalStage && hasRunReceipt && deferredResults.length === 0 ? <AgentRunDeferredSurface><SaveRunAsProcedure
+              allowLocalSkillSave={
+                stage === "finished" &&
+                (statusCode === "agent-completed" ||
+                  statusCode === "local-agent-completed") &&
+                !rendererRecoveryRequired &&
+                planUnservedClausesRef.current === null
+              }
               ledger={acceptedMutationLedger}
               mutationsUsed={mutations}
+              onOpenProcedureWorkspace={openProcedureSetup}
               visible
             /></AgentRunDeferredSurface> : null}
             {/* ADR 0028 — the settled-run → Jobs bridge. Renders only on a

@@ -751,9 +751,15 @@ as a quiet line rather than as a disabled mystery button.
 
 ### Saving a settled run as a procedure
 
-Once a run has settled with a receipt and no unsettled deferred edits, a **Save run as procedure**
-block offers **Copy Procedure JSON** and a download. Both are local handoffs: "Procedure JSON copied
-locally. Nothing was imported or run."
+Once a run has a terminal receipt, **Reuse This Run** can produce exact source-only Procedure V3
+JSON through **Copy Procedure JSON** or **Download Procedure JSON**. A fully finished, settled run
+also offers **Save to Skill Library** under a local lineage name you choose. Saving creates the next
+immutable device-only version and does not bind, preview, import, or run it. A separate **Review
+Saved Skill** gesture opens the verified durable source in Reviewed Procedure with empty role
+bindings; schedule acknowledgement, an exact preview, activation, and review are required again.
+Proven partial runs keep the portable JSON actions but cannot enter the Skill Library through this
+card. See [Reviewed Procedures](reviewed-procedures.md#how-do-i-record-a-procedure-from-a-run) for
+the source and refusal boundaries.
 
 ### Applying a settled run to more images
 

@@ -5331,6 +5331,118 @@ async function expectCompanionPlanCard(
   return card;
 }
 
+test("saves a completed local edit as a device-only Procedure Skill and reopens it with fresh review", async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  await openAgentRun(page, "Local Procedure Skill proof", true);
+  const workspace = page.getByRole("region", {
+    exact: true,
+    name: "Interactive Agent Run",
+  });
+  await chooseLocalPlanner(workspace);
+  await workspace
+    .getByRole("textbox", { name: "Agent Run goal" })
+    .fill("Set the active layer opacity to 50%.");
+  await workspace
+    .getByRole("button", { name: "Prepare Exact Preview" })
+    .click();
+  const consent = workspace.getByTestId("agent-run-interactive-s-consent");
+  await consent.check();
+  await acknowledgeInitialAgentEdit(workspace);
+  await primaryAgentAction(workspace).click();
+
+  // Observe, then approve the one exact layer-property mutation.
+  const conversation = workspace.getByRole("region", {
+    exact: true,
+    name: "Agent Run Conversation",
+  });
+  await conversation.getByRole("button", { name: "Approve" }).click();
+  await expect(
+    workspace.getByTestId("agent-run-local-planner-intent"),
+  ).toContainText("proposing the one bounded edit");
+  await approvePendingAgentProposal(page, workspace);
+  await expect(
+    workspace.getByRole("heading", { name: "Applied — Review Result" }),
+  ).toBeVisible();
+
+  // A fresh local preview closes the run; the terminal finish proposal still
+  // has its own explicit approval and carries no mutation.
+  if ((await consent.count()) === 0) {
+    await workspace
+      .getByRole("button", {
+        name: /Prepare Exact Preview|Refresh Exact Preview/u,
+      })
+      .click();
+  }
+  const freshConsent = workspace.getByTestId(
+    "agent-run-interactive-s-consent",
+  );
+  await expect(freshConsent).toBeVisible();
+  if (!(await freshConsent.isChecked())) await freshConsent.check();
+  const continueRun = primaryAgentAction(workspace);
+  await expect(continueRun).toHaveAccessibleName("Review & Continue");
+  await expect(continueRun).toBeEnabled();
+  await continueRun.click();
+  await approvePendingAgentProposal(page, workspace);
+
+  const reuse = workspace.getByRole("region", {
+    name: "Reuse This Run",
+  });
+  await expect(
+    reuse.getByRole("heading", { name: "Reuse This Run" }),
+  ).toBeVisible();
+  const beforeSave = await editorMutationState(page);
+  await page.setViewportSize({ width: 390, height: 720 });
+  await reuse.scrollIntoViewIfNeeded();
+  for (const surface of [workspace, reuse, page.locator("html")]) {
+    const dimensions = await surface.evaluate((element) => ({
+      clientWidth: element.clientWidth,
+      scrollWidth: element.scrollWidth,
+    }));
+    expect(dimensions.scrollWidth).toBeLessThanOrEqual(dimensions.clientWidth);
+  }
+  const name = reuse.getByLabel("Local skill name");
+  const save = reuse.getByRole("button", { name: "Save to Skill Library" });
+  await expect(name).toHaveValue("");
+  await expect(save).toBeDisabled();
+  await name.fill("browser-opacity-skill");
+  await expect(save).toBeEnabled();
+  for (const target of [name, save]) {
+    const box = await target.boundingBox();
+    expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+  }
+  await save.click();
+  await expect(reuse).toContainText(
+    "Saved “browser-opacity-skill” version 1 locally. Nothing was bound, previewed, or run.",
+  );
+  await expect(reuse.getByTestId("agent-run-saved-skill")).toContainText(
+    "Ready to review: “browser-opacity-skill” version 1.",
+  );
+  expect(await editorMutationState(page)).toEqual(beforeSave);
+
+  // Saving and loading are separate gestures. Review crosses only an opaque
+  // locator; the destination starts with no role binding, preview, or run.
+  await reuse.getByRole("button", { name: "Review Saved Skill" }).click();
+  const procedureTab = workspace.getByRole("tab", {
+    name: "Reviewed Procedure",
+  });
+  await expect(procedureTab).toHaveAttribute("aria-selected", "true");
+  await expect(procedureTab).toBeFocused();
+  await expect(
+    workspace.getByRole("heading", { name: "Reviewed Procedure V3" }),
+  ).toBeVisible();
+  await expect(workspace.getByLabel("Bind Target layer 1")).toHaveValue("");
+  await expect(
+    workspace.getByRole("button", { name: "Prepare Exact Preview" }),
+  ).toBeDisabled();
+  await expect(
+    workspace.locator("[data-agent-procedure-v3-primary-action]"),
+  ).toBeDisabled();
+  expect(await editorMutationState(page)).toEqual(beforeSave);
+  browserErrors.assertClean();
+});
+
 test("shows the plan-derived mutation capacity without widening a planless run", async ({
   page,
 }) => {

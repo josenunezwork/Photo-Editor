@@ -424,7 +424,12 @@ one-use reviewed external/document effects. The latter embeds a copy; it does no
 versions and privacy-safe outcome exemplars. A settled human-accepted procedure skill outcome is
 lineage-bound to its immutable version; a closed eligible Agent Run outcome is recorded only when
 the person keeps it. Stored artifacts carry no live role binding, preview, consent, document, or
-execution capability. Full Project may locally rank at most three verified skill versions, then—only
+execution capability. A fully finished, settled Agent Run may persist only its recorder's admitted
+V3 document through an atomic next-version transaction; the run ledger, goal/provider text, runtime
+identities, bindings, previews, consent, and authority never cross that boundary. A separate human
+gesture creates an opaque one-use handoff; the Reviewed Procedure receiver reloads and digest-verifies
+the durable version before fresh V3 admission, role binding, preview, activation, and review. Full
+Project may locally rank at most three verified skill versions, then—only
 after the person selects one—request anonymous goal-plus-structural scalar advice and issue a
 one-use handoff for fresh V3 admission. `project/jobs/interactiveRunCheckpoint` automatically
 writes safe-boundary status through digest compare-and-swap; its optional manual save uses the same
