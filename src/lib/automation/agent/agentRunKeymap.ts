@@ -231,7 +231,14 @@ export interface AgentRunKeyTargetV1 {
 }
 
 const TEXT_ENTRY_SELECTOR = 'input, textarea, select, [contenteditable]';
-const MODAL_SELECTOR = '[role="dialog"], [role="alertdialog"], [aria-modal="true"]';
+// The narrow Agent workspace is itself a modal dialog, but it is the keymap's
+// owning surface rather than a nested layer. Excluding that explicit shell
+// marker lets inline decisions such as Compare Options consume Escape while
+// genuine child dialogs and alertdialogs still fail closed.
+const MODAL_SELECTOR =
+  '[role="dialog"]:not([data-agent-workspace-sheet]), ' +
+  '[role="alertdialog"]:not([data-agent-workspace-sheet]), ' +
+  '[aria-modal="true"]:not([data-agent-workspace-sheet])';
 
 /**
  * Classifies one event target. Text entry wins over modal: a field inside a

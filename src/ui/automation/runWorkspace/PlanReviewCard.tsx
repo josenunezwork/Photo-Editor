@@ -87,6 +87,7 @@ export function PlanReviewCard({
         <div className="min-w-0 flex-1">
           <h3
             className="focus-ring scroll-mt-2 rounded text-[13px] font-medium text-primary"
+            data-agent-run-sheet-focus-target="true"
             ref={headingRef}
             tabIndex={-1}
           >

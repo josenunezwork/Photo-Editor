@@ -1827,6 +1827,7 @@ export function AutomationJobsDialog({
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/55 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
         <Dialog.Content
+          data-gimpshop-focus-layer="true"
           aria-busy={loading}
           aria-describedby="automation-jobs-description"
           className="fixed inset-0 z-50 flex h-[100dvh] max-h-[100dvh] w-full max-w-[100vw] flex-col overflow-hidden border-border bg-panel text-primary shadow-2xl shadow-black/50 outline-none sm:inset-1/2 sm:h-[min(800px,calc(100dvh-48px))] sm:max-h-[calc(100dvh-16px)] sm:w-[min(760px,calc(100vw-48px))] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded"

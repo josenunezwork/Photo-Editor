@@ -657,6 +657,7 @@ export function ExportDialog({
           aria-describedby="export-workspace-description"
           className="fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100vh-24px)] w-[min(860px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded border border-border bg-panel text-primary shadow-2xl shadow-black/50 data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out"
           data-export-workspace="true"
+          data-gimpshop-focus-layer="true"
         >
           <div className={DIALOG_HEADER_CLASS}>
             <div className="min-w-0 flex-1">

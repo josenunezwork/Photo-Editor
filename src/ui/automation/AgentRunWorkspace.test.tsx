@@ -238,7 +238,10 @@ async function runOneReviewedMutation(
   );
   await user.click(await screen.findByRole("button", { name: "Approve" }));
   await waitFor(() => expect(localExecution.execute).toHaveBeenCalledOnce());
-  await screen.findByRole("heading", { name: "Applied — Review Result" });
+  const reviewHeading = await screen.findByRole("heading", {
+    name: "Applied — Review Result",
+  });
+  expect(reviewHeading.className).toContain("focus-ring");
 }
 
 /**

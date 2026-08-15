@@ -83,7 +83,11 @@ export function AgentRunRegion({
       <div className="flex min-w-0 items-start justify-between gap-3 px-4 pt-4">
         <div className="min-w-0">
           <h2
-            className="text-[15px] font-medium leading-5 text-primary"
+            className={
+              headingRef
+                ? "focus-ring rounded text-[15px] font-medium leading-5 text-primary"
+                : "text-[15px] font-medium leading-5 text-primary"
+            }
             id={headingId}
             ref={headingRef}
             tabIndex={headingRef ? -1 : undefined}

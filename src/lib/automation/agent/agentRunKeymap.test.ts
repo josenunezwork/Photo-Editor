@@ -365,6 +365,15 @@ describe('agentRunKeyTargetKind', () => {
     expect(agentRunKeyTargetKind(element('<div aria-modal="true"></div>'))).toBe('modal');
   });
 
+  it('treats the explicit outer Agent sheet as the owning shortcut surface', () => {
+    const sheet = element(
+      '<div role="dialog" aria-modal="true" data-agent-workspace-sheet="open"><button>Compare option</button></div>',
+    );
+    const inner = sheet.querySelector('button');
+    if (!inner) throw new Error('missing Agent sheet target');
+    expect(agentRunKeyTargetKind(inner)).toBe('surface');
+  });
+
   it('classifies an ordinary surface element as surface', () => {
     expect(agentRunKeyTargetKind(element('<button>Approve</button>'))).toBe('surface');
   });

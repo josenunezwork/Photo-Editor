@@ -197,7 +197,7 @@ async function installReadyCompanion(
   return () => turnRequests;
 }
 
-async function openAgentRun(
+async function prepareAgentRunEditor(
   page: Page,
   name: string,
   layered = false,
@@ -225,6 +225,14 @@ async function openAgentRun(
   if (await restore.isVisible())
     await restore.getByRole("button", { name: "Discard" }).click();
   if (!layered) await page.getByText(name, { exact: true }).click();
+}
+
+async function openAgentRun(
+  page: Page,
+  name: string,
+  layered = false,
+): Promise<void> {
+  await prepareAgentRunEditor(page, name, layered);
   // IMP30 moved Agent Run out of the Pro dock into its own workspace. The
   // top-bar entry point (accessible name "Open Agent Run", exact — the
   // Automation panel keeps a longer-named draft button) opens it in every
@@ -388,7 +396,77 @@ function reviewedProcedureJson(
   });
 }
 
-test("keeps Agent Run contained in its modal sheet at a 720 CSS-pixel viewport", async ({
+test("keeps a cold first Agent Run open honest and focusable while its lazy chunk loads", async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  await installReadyCompanion(page, () => ({
+    kind: "finish",
+    outcomeCode: "completed",
+  }));
+  await page.setViewportSize({ height: 900, width: 720 });
+  await prepareAgentRunEditor(page, "Agent Run cold-loading proof");
+
+  const shellRequest = /\/src\/ui\/automation\/runWorkspace\/AgentWorkspaceShell\.tsx(?:\?|$)/;
+  let intercepted = false;
+  let releaseRequest = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    releaseRequest = resolve;
+  });
+  await page.route(shellRequest, async (route) => {
+    intercepted = true;
+    await held;
+    await route.continue();
+  });
+
+  const opener = page.getByRole("button", {
+    exact: true,
+    name: "Open Agent Run",
+  });
+  await opener.click();
+
+  try {
+    await expect.poll(() => intercepted).toBe(true);
+    const loading = page.locator('[data-agent-workspace-loading="true"]');
+    await expect(loading).toBeVisible();
+    await expect(loading).toHaveAttribute("aria-busy", "true");
+    await expect(loading).toContainText("Loading Agent Run…");
+    await expect(loading).toBeFocused();
+    expect(
+      await page.locator("#canvas-workspace").evaluate((element) =>
+        Boolean(element.closest("[inert]")),
+      ),
+    ).toBe(true);
+    const cancel = loading.getByRole("button", {
+      name: "Cancel opening Agent Run",
+    });
+    expect(
+      await cancel.evaluate((element) => {
+        const rect = element.getBoundingClientRect();
+        return rect.height >= 44 && rect.width >= 44;
+      }),
+    ).toBe(true);
+
+    releaseRequest();
+    const workspace = page.getByRole("region", {
+      exact: true,
+      name: "Interactive Agent Run",
+    });
+    await expect(workspace).toBeVisible();
+    const goal = workspace.getByRole("textbox", { name: "Agent Run goal" });
+    await expect(goal).toBeFocused();
+
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog", { name: "Agent Run" })).toHaveCount(0);
+    await expect(opener).toBeFocused();
+  } finally {
+    releaseRequest();
+    await page.unroute(shellRequest);
+  }
+  browserErrors.assertClean();
+});
+
+test("keeps Agent Run contained in a real modal focus scope at a 720 CSS-pixel viewport", async ({
   page,
 }) => {
   // IMP30: below 900 px there is no canvas left to stage beside a column, so
@@ -405,8 +483,14 @@ test("keeps Agent Run contained in its modal sheet at a 720 CSS-pixel viewport",
   await openAgentRun(page, "Agent Run narrow-sheet proof");
 
   const sheet = page.getByRole("dialog", { name: "Agent Run" });
+  const opener = page.getByRole("button", {
+    exact: true,
+    name: "Open Agent Run",
+  });
+  const goal = sheet.getByRole("textbox", { name: "Agent Run goal" });
   await expect(sheet).toBeVisible();
   await expect(sheet).toHaveAttribute("aria-modal", "true");
+  await expect(goal).toBeFocused();
 
   const metrics = await page.evaluate(() => {
     const sheetElement = document.querySelector<HTMLElement>(
@@ -439,6 +523,267 @@ test("keeps Agent Run contained in its modal sheet at a 720 CSS-pixel viewport",
   expect(metrics.workspaceScrollWidth).toBeLessThanOrEqual(
     metrics.workspaceClientWidth + 1,
   );
+
+  // The dialog claim is functional: background branches are inert, an
+  // explicit outside-focus attempt stays contained, and both Tab directions
+  // wrap across the sheet's real header/body boundary.
+  expect(
+    await page.locator("#canvas-workspace").evaluate((element) =>
+      Boolean(element.closest("[inert]")),
+    ),
+  ).toBe(true);
+  await opener.evaluate((element) => (element as HTMLElement).focus());
+  await expect
+    .poll(() =>
+      sheet.evaluate((element) => element.contains(document.activeElement)),
+    )
+    .toBe(true);
+
+  const tabBoundary = await sheet.evaluate((element) => {
+    const focusable = Array.from(
+      element.querySelectorAll<HTMLElement>(
+        'a[href], button:not(:disabled), input:not(:disabled):not([type="hidden"]), select:not(:disabled), summary, textarea:not(:disabled), [contenteditable="true"], [tabindex]:not([tabindex="-1"])',
+      ),
+    ).filter(
+      (candidate) =>
+        !candidate.closest('[inert], [aria-hidden="true"]') &&
+        candidate.getClientRects().length > 0,
+    );
+    if (focusable.length === 0)
+      throw new Error("Agent Run focus boundary unavailable.");
+    return { count: focusable.length };
+  });
+  expect(tabBoundary.count).toBeGreaterThan(2);
+  await goal.focus();
+  for (let index = 0; index < tabBoundary.count + 2; index += 1) {
+    await page.keyboard.press("Tab");
+    expect(
+      await sheet.evaluate((element) => element.contains(document.activeElement)),
+    ).toBe(true);
+  }
+  for (let index = 0; index < tabBoundary.count + 2; index += 1) {
+    await page.keyboard.press("Shift+Tab");
+    expect(
+      await sheet.evaluate((element) => element.contains(document.activeElement)),
+    ).toBe(true);
+  }
+
+  const close = sheet.getByRole("button", {
+    name: "Close the Agent workspace",
+  });
+  expect(
+    await close.evaluate((element) => {
+      const rect = element.getBoundingClientRect();
+      return rect.height >= 44 && rect.width >= 44;
+    }),
+  ).toBe(true);
+
+  // A portalled child owns focus and Escape. One key closes only that child;
+  // the parent sheet stays open and restores the exact trigger.
+  const capabilityHeading = `Explore ${AGENT_CAPABILITY_CATALOG_SUMMARY_V1.total.toString()} Capabilities`;
+  const capabilityTrigger = sheet.getByRole("button", {
+    exact: false,
+    name: capabilityHeading,
+  });
+  await capabilityTrigger.click();
+  const capabilityDialog = page.getByRole("dialog", {
+    name: "Browse Agent Capabilities",
+  });
+  await expect(capabilityDialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(capabilityDialog).toHaveCount(0);
+  await expect(sheet).toBeVisible();
+  await expect(capabilityTrigger).toBeFocused();
+
+  // An allowUi editor command opens a bespoke Radix portal, not the shared
+  // Agent dialog primitive. It still owns focus above the sheet and one
+  // Escape closes only that child.
+  const commandResult = await page.evaluate(async () => {
+    const api = (
+      window as Window & {
+        gimpshopAutomation?: {
+          runEditorCommand: (request: {
+            allowUi: boolean;
+            id: string;
+          }) => Promise<{ outcome: string }>;
+        };
+      }
+    ).gimpshopAutomation;
+    if (!api) throw new Error("The GIMPshop automation bridge is not ready.");
+    return api.runEditorCommand({
+      allowUi: true,
+      id: "editor.edit.command-palette",
+    });
+  });
+  expect(commandResult.outcome).toBe("opened-ui");
+  const commandDialog = page.getByRole("dialog", {
+    name: /Command (?:center|palette)/i,
+  });
+  await expect(commandDialog).toBeVisible();
+  await expect
+    .poll(() =>
+      commandDialog.evaluate((element) =>
+        element.contains(document.activeElement),
+      ),
+    )
+    .toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(commandDialog).toHaveCount(0);
+  await expect(sheet).toBeVisible();
+  await expect
+    .poll(() =>
+      sheet.evaluate((element) => element.contains(document.activeElement)),
+    )
+    .toBe(true);
+
+  // The run had no inner Escape action left to consume. The parent modal owns
+  // that otherwise-unhandled Escape and restores its exact launcher.
+  await goal.focus();
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+  await expect(opener).toBeFocused();
+  browserErrors.assertClean();
+});
+
+test("preserves the exact Agent Run draft and focus across the 900 to 899 sheet breakpoint", async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  await installReadyCompanion(page, () => ({
+    kind: "finish",
+    outcomeCode: "completed",
+  }));
+  await page.setViewportSize({ height: 820, width: 900 });
+  await openAgentRun(page, "Agent Run breakpoint focus proof");
+
+  const goal = page.getByRole("textbox", { name: "Agent Run goal" });
+  await goal.fill("Keep this exact draft and focus across the breakpoint.");
+  await goal.focus();
+  await page.evaluate(() => {
+    const goalNode = document.querySelector("#agent-run-goal");
+    if (!goalNode) throw new Error("Agent Run goal node unavailable.");
+    (window as Window & { __agentBreakpointGoal?: Element }).__agentBreakpointGoal =
+      goalNode;
+  });
+
+  await expect(page.getByRole("dialog", { name: "Agent Run" })).toHaveCount(0);
+  expect(
+    await page.locator("#canvas-workspace").evaluate((element) =>
+      Boolean(element.closest("[inert]")),
+    ),
+  ).toBe(false);
+
+  await page.setViewportSize({ height: 820, width: 899 });
+  const sheet = page.getByRole("dialog", { name: "Agent Run" });
+  await expect(sheet).toBeVisible();
+  await expect(goal).toHaveValue(
+    "Keep this exact draft and focus across the breakpoint.",
+  );
+  await expect(goal).toBeFocused();
+  expect(
+    await page.evaluate(() => {
+      const saved = (window as Window & { __agentBreakpointGoal?: Element })
+        .__agentBreakpointGoal;
+      return saved === document.querySelector("#agent-run-goal");
+    }),
+  ).toBe(true);
+  expect(
+    await page.locator("#canvas-workspace").evaluate((element) =>
+      Boolean(element.closest("[inert]")),
+    ),
+  ).toBe(true);
+
+  // Zen temporarily owns the stage without unmounting the live run. The
+  // hidden sheet must release modality, then reclaim it with the same draft
+  // node when Zen exits.
+  await page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    editor.useEditorStore.getState().setZenMode(true);
+  });
+  await expect(sheet).toHaveCount(0);
+  expect(
+    await page.locator("#canvas-workspace").evaluate((element) =>
+      Boolean(element.closest("[inert]")),
+    ),
+  ).toBe(false);
+  expect(
+    await page.evaluate(() => {
+      const saved = (window as Window & { __agentBreakpointGoal?: Element })
+        .__agentBreakpointGoal;
+      return saved === document.querySelector("#agent-run-goal");
+    }),
+  ).toBe(true);
+  await page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    editor.useEditorStore.getState().setZenMode(false);
+  });
+  await expect(sheet).toBeVisible();
+  await expect(goal).toBeFocused();
+  await expect(goal).toHaveValue(
+    "Keep this exact draft and focus across the breakpoint.",
+  );
+
+  const ledger = page.getByRole("button", { exact: true, name: "Ledger" });
+  await ledger.focus();
+  await expect(ledger).toBeFocused();
+  await page.evaluate(() => {
+    const ledgerNode = document.querySelector(
+      '[data-agent-workspace-ledger-toggle="true"]',
+    );
+    if (!ledgerNode) throw new Error("Agent Run ledger control unavailable.");
+    (
+      window as Window & { __agentBreakpointControl?: Element }
+    ).__agentBreakpointControl = ledgerNode;
+  });
+
+  await page.setViewportSize({ height: 820, width: 900 });
+  await expect(sheet).toHaveCount(0);
+  await expect(goal).toHaveValue(
+    "Keep this exact draft and focus across the breakpoint.",
+  );
+  expect(
+    await page.evaluate(() => {
+      const saved = (window as Window & { __agentBreakpointGoal?: Element })
+        .__agentBreakpointGoal;
+      return saved === document.querySelector("#agent-run-goal");
+    }),
+  ).toBe(true);
+  await expect(ledger).toBeFocused();
+  expect(
+    await page.evaluate(() => {
+      const saved = (
+        window as Window & { __agentBreakpointControl?: Element }
+      ).__agentBreakpointControl;
+      return (
+        saved ===
+        document.querySelector('[data-agent-workspace-ledger-toggle="true"]')
+      );
+    }),
+  ).toBe(true);
+
+  await page.setViewportSize({ height: 820, width: 899 });
+  await expect(sheet).toBeVisible();
+  await expect(ledger).toBeFocused();
+  expect(
+    await page.evaluate(() => {
+      const saved = (
+        window as Window & { __agentBreakpointControl?: Element }
+      ).__agentBreakpointControl;
+      return (
+        saved ===
+        document.querySelector('[data-agent-workspace-ledger-toggle="true"]')
+      );
+    }),
+  ).toBe(true);
+
+  await page.setViewportSize({ height: 820, width: 900 });
+  await expect(sheet).toHaveCount(0);
+  const canvas = page.locator("#canvas-workspace");
+  await canvas.focus();
+  await expect(canvas).toBeFocused();
+  expect(
+    await canvas.evaluate((element) => Boolean(element.closest("[inert]"))),
+  ).toBe(false);
   browserErrors.assertClean();
 });
 
@@ -735,6 +1080,15 @@ test("keeps the Agent Run goal and current next action together on the first scr
     narrowDrawer.getByRole("button", { name: "Close the Agent workspace" }),
   ).toBeVisible();
   await expect(goal).toBeVisible();
+  await expect(goal).toBeFocused();
+  expect(
+    await narrowDrawer
+      .getByRole("button", { name: "Close the Agent workspace" })
+      .evaluate((element) => {
+        const rect = element.getBoundingClientRect();
+        return rect.height >= 44 && rect.width >= 44;
+      }),
+  ).toBe(true);
   await expect(action).toHaveAccessibleName("Prepare Exact Preview");
   await expect(action).toBeVisible();
   await expect(settings).not.toHaveAttribute("open");
@@ -4572,6 +4926,19 @@ test("previews an uncommitted proposal capture and stages one exact local option
   await previewSection.getByRole("button", { name: "Compare Options" }).click();
   await expect(optionsHeading).toBeVisible();
   await expect(optionSheet.getByRole("img")).toHaveCount(1);
+
+  // The outer narrow workspace is a modal, but it remains the keymap's owning
+  // surface. Escape dismisses only this inline comparison and keeps the live
+  // Agent workspace open; the parent sheet must not open its discard-run path.
+  await page.keyboard.press("Escape");
+  await expect(optionsHeading).toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: "Agent Run" })).toBeVisible();
+  await expect(
+    previewSection.getByRole("button", { name: "Compare Options" }),
+  ).toBeFocused();
+  await previewSection.getByRole("button", { name: "Compare Options" }).click();
+  await expect(optionsHeading).toBeVisible();
+
   for (const target of [
     optionSheet.locator('label[data-agent-proposal-option="subtle"]'),
     optionSheet.locator('label[data-agent-proposal-option="proposed"]'),
