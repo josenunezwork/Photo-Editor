@@ -58,7 +58,7 @@ clears its automatic recovery snapshot.
 
 The archive is a ZIP (deflate level 6) with a readable `manifest.json` plus binary assets:
 
-- `manifest.json` — format `gimpshop-web`, version `1`, save timestamp, and the full document
+- `manifest.json` — format `gimpshop-web`, version `2`, save timestamp, and the full document
   description: id, name, width, height, dpi, guides, **canvas annotations**, active layer, revision,
   the live selection's geometry, stored (named) selections, color settings, and the saved viewport.
 - `layers/<id>.png` — one PNG per raster layer, at the layer's own source size.

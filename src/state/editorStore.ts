@@ -73,6 +73,7 @@ import {
 import { createAdjustmentLayer, createGroupLayer, createId, createLayerStyle, createRasterLayer, createTextContent, layerSourceSize, layerStyleDefaultParams, type AdjustmentScope, type Layer, type LayerColorLabel, type LayerStyle, type LayerStyleType, type TextContent } from '@/model/Layer';
 import { canLayerClipToBelow, clippingBaseForLayer } from '@/model/LayerClipping';
 import { renderTextToPixels } from '@/lib/text';
+import { srgbToLinearChannel } from '@/lib/color';
 import { decimatePolyline, flattenVectorPath, renderVectorToPixels } from '@/lib/vector';
 import { reconcileAnchorRef, type VectorAnchorRef } from '@/lib/vectorPathEdit';
 import {
@@ -241,6 +242,10 @@ export interface LayerResourceBridge {
   restoreMask: (sourceId: string, layerId: string) => void;
   replaceMask: (sourceId: string, layerId: string) => void;
   uploadMask: (layerId: string, width: number, height: number, data: Float32Array) => void;
+  /** Canonical top-left source-grid readback for explicit local mask/selection workflows. */
+  readMaskPixels?: (layer: Layer) => { width: number; height: number; data: Uint8Array } | null;
+  /** Canonical top-left source-grid color readback for explicit local selection workflows. */
+  readLayerPixels?: (layer: Layer) => { width: number; height: number; data: Uint8Array } | null;
   applyMask: (layerId: string) => void;
   applyCoverage: (
     layerId: string,
@@ -1923,12 +1928,16 @@ interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibr
   beginEffectParamChange: (layerId: string, nodeId: string, kind?: EffectDraftKind) => void;
   previewEffectParam: (layerId: string, nodeId: string, paramName: string, value: AdjustmentParamValue) => void;
   commitEffectParamChange: (layerId: string, nodeId: string) => void;
+  /** Restore an effect preview exactly, without creating a history command. */
+  cancelEffectParamChange: (layerId: string, nodeId: string) => void;
   toggleGroupCollapsed: (layerId: string) => void;
   setAllGroupsCollapsed: (collapsed: boolean) => void;
   addLayerMask: (fill: MaskFill) => void;
   deleteLayerMask: (layerId: string) => void;
   toggleLayerMaskEnabled: (layerId: string) => void;
   applyLayerMask: (layerId: string) => void;
+  selectFromActiveLayerMask: () => void;
+  selectLuminosity: () => void;
   groupActiveLayer: (includeSelection?: boolean) => void;
   ungroupLayer: (layerId: string) => void;
 }
@@ -5641,6 +5650,19 @@ export const useEditorStore = create<EditorState>((set, get) => {
         undo: () => setDocumentFromCommand(draft.before),
       });
     },
+    cancelEffectParamChange: (layerId, nodeId) => {
+      assertDocumentMutationAllowed();
+      const draft = get().effectDraft;
+      if (!draft || draft.layerId !== layerId || draft.nodeId !== nodeId) return;
+      set((state) => {
+        recordIsolationDocument(state, undefined, draft.before);
+        return {
+          ...setDocumentForLayerMutation(draft.before, state),
+          effectDraft: null,
+          historyThumbnailCaptureTarget: null,
+        };
+      });
+    },
     toggleGroupCollapsed: (layerId) => {
       runDocumentCommand('Toggle group', (document) =>
         updateLayer(document, layerId, (layer) => ({ ...layer, collapsed: !layer.collapsed })),
@@ -5782,6 +5804,35 @@ export const useEditorStore = create<EditorState>((set, get) => {
         [backupId],
         layerSourceSize(layer).w * layerSourceSize(layer).h * 8,
       );
+    },
+    selectFromActiveLayerMask: () => {
+      const document = get().document;
+      const layer = document ? activeLayer(document) : null;
+      const readback = layer?.hasMask ? get().resourceBridge?.readMaskPixels?.(layer) : null;
+      if (!document || !layer || !readback) return;
+      const data = new Float32Array(readback.width * readback.height);
+      for (let index = 0; index < data.length; index += 1) data[index] = (readback.data[index * 4] ?? 0) / 255;
+      const sourceSelection = createSelectionFromMask(readback.width, readback.height, data);
+      get().setSelectionDirect(sourceSelectionToDocument(sourceSelection, layer, document), 'Mask to selection');
+    },
+    selectLuminosity: () => {
+      const document = get().document;
+      const layer = document ? activeLayer(document) : null;
+      const readback = layer?.type === 'raster' ? get().resourceBridge?.readLayerPixels?.(layer) : null;
+      if (!document || !layer || !readback) return;
+      // A continuous luma ramp retains highlight/midtone/shadow coverage; this
+      // is deliberately not a point threshold selection.
+      const data = new Float32Array(readback.width * readback.height);
+      for (let index = 0; index < data.length; index += 1) {
+        const offset = index * 4;
+        const red = srgbToLinearChannel((readback.data[offset] ?? 0) / 255);
+        const green = srgbToLinearChannel((readback.data[offset + 1] ?? 0) / 255);
+        const blue = srgbToLinearChannel((readback.data[offset + 2] ?? 0) / 255);
+        const alpha = (readback.data[offset + 3] ?? 0) / 255;
+        data[index] = (red * 0.2126 + green * 0.7152 + blue * 0.0722) * alpha;
+      }
+      const sourceSelection = createSelectionFromMask(readback.width, readback.height, data);
+      get().setSelectionDirect(sourceSelectionToDocument(sourceSelection, layer, document), 'Select luminosity');
     },
     groupActiveLayer: (includeSelection = true) => {
       const beforeState = get();

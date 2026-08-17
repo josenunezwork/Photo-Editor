@@ -5,6 +5,7 @@ import {
   type CurveChannel,
   type CurveControlPoint,
   type CurveMap,
+  type GradientRamp,
   type LevelsChannel,
   type LevelsChannelState,
   type LevelsMap,
@@ -12,7 +13,7 @@ import {
 import { createId } from '@/model/Layer';
 
 export type OpCategory = 'Tone' | 'Color' | 'Blur' | 'Sharpen' | 'Noise' | 'Pixel' | 'Stylize' | 'Distort';
-export type ParamKind = 'slider' | 'curve' | 'levels' | 'choice' | 'checkbox' | 'angle' | 'color';
+export type ParamKind = 'slider' | 'curve' | 'levels' | 'gradient' | 'choice' | 'checkbox' | 'angle' | 'color';
 
 interface BaseParamSpec {
   name: string;
@@ -46,12 +47,17 @@ export interface LevelsParamSpec extends BaseParamSpec {
   kind: 'levels';
 }
 
+export interface GradientParamSpec extends BaseParamSpec {
+  kind: 'gradient';
+  defaultValue: GradientRamp;
+}
+
 export interface ColorParamSpec extends BaseParamSpec {
   kind: 'color';
   defaultValue: string;
 }
 
-export type ParamSpec = SliderParamSpec | ChoiceParamSpec | CheckboxParamSpec | CurveParamSpec | LevelsParamSpec | ColorParamSpec;
+export type ParamSpec = SliderParamSpec | ChoiceParamSpec | CheckboxParamSpec | CurveParamSpec | LevelsParamSpec | GradientParamSpec | ColorParamSpec;
 
 export interface OpDefinition {
   type: AdjustmentOpType;
@@ -101,6 +107,15 @@ export function defaultCurveMap(): CurveMap {
     green: identityCurve(),
     blue: identityCurve(),
     alpha: identityCurve(),
+  };
+}
+
+export function defaultGradientRamp(): GradientRamp {
+  return {
+    stops: [
+      { id: 'ramp-shadow', offset: 0, color: '#1b1b3a', opacity: 1 },
+      { id: 'ramp-highlight', offset: 1, color: '#f3d9a4', opacity: 1 },
+    ],
   };
 }
 
@@ -552,9 +567,7 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
     label: 'Gradient Map',
     category: 'Color',
     params: [
-      { name: 'shadow', label: 'Shadow', kind: 'color', defaultValue: '#1b1b3a' },
-      { name: 'highlight', label: 'Highlight', kind: 'color', defaultValue: '#f3d9a4' },
-      { name: 'mix', label: 'Mix', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 1 },
+      { name: 'gradient', label: 'Gradient', kind: 'gradient', defaultValue: defaultGradientRamp() },
     ],
   },
   'tritone': {
@@ -816,7 +829,18 @@ export function isCurveMap(value: AdjustmentParamValue | undefined): value is Cu
     return false;
   }
 
-  return CURVE_CHANNELS.every((channel) => Array.isArray((value as Partial<CurveMap>)[channel]));
+  return CURVE_CHANNELS.every((channel) => {
+    const points = (value as Partial<CurveMap>)[channel];
+    if (!Array.isArray(points) || points.length < 2 || points.length > 64) return false;
+    const ids = new Set<string>();
+    return points.every((point) => {
+      if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return false;
+      if (point.id === undefined) return true; // legacy archives gain ids on their first local edit.
+      if (typeof point.id !== 'string' || point.id.length < 1 || point.id.length > 128 || ids.has(point.id)) return false;
+      ids.add(point.id);
+      return true;
+    });
+  });
 }
 
 export function isLevelsMap(value: AdjustmentParamValue | undefined): value is LevelsMap {
@@ -825,6 +849,24 @@ export function isLevelsMap(value: AdjustmentParamValue | undefined): value is L
   }
 
   return LEVELS_CHANNELS.every((channel) => typeof (value as Partial<LevelsMap>)[channel] === 'object');
+}
+
+export function isGradientRamp(value: AdjustmentParamValue | undefined): value is GradientRamp {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || !Array.isArray((value as Partial<GradientRamp>).stops)) return false;
+  const stops = (value as GradientRamp).stops;
+  const ids = new Set<string>();
+  let previousOffset = -1;
+  return stops.length >= 2 && stops.length <= 32 && stops.every((stop) => {
+    if (!stop || typeof stop !== 'object' || typeof stop.id !== 'string' || stop.id.length < 1 || stop.id.length > 128 || ids.has(stop.id)
+      || !/^#[0-9a-f]{6}$/i.test(stop.color) || !Number.isFinite(stop.offset) || stop.offset < 0 || stop.offset > 1
+      || !Number.isFinite(stop.opacity) || stop.opacity < 0 || stop.opacity > 1
+      // Serialized ramps must already be in the canonical, stable order. This
+      // avoids a hidden reorder changing the meaning of same-position stops.
+      || stop.offset < previousOffset) return false;
+    ids.add(stop.id);
+    previousOffset = stop.offset;
+    return true;
+  });
 }
 
 export function stableParamHash(value: unknown): string {

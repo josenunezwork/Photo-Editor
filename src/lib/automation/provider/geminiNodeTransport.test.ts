@@ -12,6 +12,7 @@ import {
 } from './geminiNodeTransport';
 import { runOpenAiAutomationInstruction } from './responsesProtocol';
 import { aiTreatmentPlanningToolDefinitionsForRound, projectIntentPlanningToolDefinitionsForRound } from '../recipe/toolCatalog';
+import { agentProviderTurnToolDefinitionsV1 } from '../agent/agentProviderTurn';
 
 const request = {
   input: [{ content: [{ text: 'Denoise', type: 'input_text' as const }], role: 'user' as const }],
@@ -77,6 +78,27 @@ describe('Gemini Node transport', () => {
     expect(serialized).not.toContain('"maxProperties"');
     expect(serialized).not.toContain('"multipleOf"');
     expect(JSON.stringify(treatmentTool.parameters)).toContain('"maxLength"');
+  });
+
+  it('forwards the compact narrated manage_effect declaration to Gemini unchanged in its supported subset', async () => {
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'Done.' }] }, finishReason: 'STOP' }] })));
+    await geminiNodeResponder({ apiKey: 'gemini-test-key', fetcher })({ ...request, tools: [...agentProviderTurnToolDefinitionsV1()] });
+    const calls = fetcher.mock.calls as unknown as Array<[unknown, RequestInit]>;
+    const body = JSON.parse(calls[0][1].body as string) as {
+      tools: Array<{
+        functionDeclarations: Array<{
+          name: string;
+          parametersJsonSchema: { anyOf?: Array<{ properties?: Record<string, unknown> }> };
+        }>;
+      }>;
+    };
+    const effect = body.tools[0].functionDeclarations.find((declaration) => declaration.name === 'gimpshop_manage_effect')?.parametersJsonSchema;
+    const serialized = JSON.stringify(effect);
+    expect(effect?.anyOf).toBeUndefined();
+    expect(Buffer.byteLength(serialized, 'utf8')).toBeLessThanOrEqual(4096);
+    expect(serialized).not.toMatch(/"(?:oneOf|anyOf|const|params|edits|items)"/);
+    expect((effect as { properties?: Record<string, unknown> } | undefined)?.properties?.intent).toEqual({ type: 'string' });
+    expect((effect as { properties?: Record<string, unknown> } | undefined)?.properties?.expectation).toEqual({ type: 'string' });
   });
 
   it('keeps supported schema constraints while dropping unsupported provider-only detail under AUTO', async () => {
@@ -793,7 +815,23 @@ describe('Gemini Interactions Node transport', () => {
 
     const calls = fetcher.mock.calls as unknown as Array<[unknown, RequestInit]>;
     const body = JSON.parse(calls[0][1].body as string) as { tools: Array<{ parameters: unknown }> };
-    expect(body.tools[0].parameters).toEqual(treatmentTool.parameters);
+    const serialized = JSON.stringify(body.tools[0].parameters);
+    expect(serialized).not.toMatch(/"(?:oneOf|const|pattern|minLength|maxLength|minProperties|maxProperties|multipleOf)"/);
+    expect(body.tools[0].parameters).toMatchObject({ additionalProperties: false, type: 'object' });
+  });
+
+  it('projects the compact narrated manage_effect declaration for Interactions too', async () => {
+    const fetcher = vi.fn(async () => completed());
+    await interactionResponder(fetcher)({ ...request, tools: [...agentProviderTurnToolDefinitionsV1()] });
+    const calls = fetcher.mock.calls as unknown as Array<[unknown, RequestInit]>;
+    const body = JSON.parse(calls[0][1].body as string) as { tools: Array<{ name: string; parameters: { anyOf?: unknown[]; properties?: Record<string, unknown> } }> };
+    const effect = body.tools.find((tool) => tool.name === 'gimpshop_manage_effect')?.parameters;
+    const serialized = JSON.stringify(effect);
+    expect(effect?.anyOf).toBeUndefined();
+    expect(Buffer.byteLength(serialized, 'utf8')).toBeLessThanOrEqual(4096);
+    expect(serialized).not.toMatch(/"(?:oneOf|anyOf|const|params|edits|items|pattern|minLength|maxLength|minProperties|maxProperties|multipleOf)"/);
+    expect(effect?.properties?.intent).toEqual({ type: 'string' });
+    expect(effect?.properties?.expectation).toEqual({ type: 'string' });
   });
 
   it('posts direct REST Interactions input with ordered text, data images, URL images, and documented resolution', async () => {

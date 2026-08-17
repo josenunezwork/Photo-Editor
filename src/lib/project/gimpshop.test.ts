@@ -148,7 +148,7 @@ describe('.gimpshop archive safety', () => {
       message: RegExp;
     }> = [
       { change: (manifest) => { manifest.format = 'future-editor'; }, message: /unsupported .* project version/i },
-      { change: (manifest) => { manifest.version = 2; }, message: /unsupported .* project version/i },
+      { change: (manifest) => { manifest.version = 3; }, message: /unsupported .* project version/i },
       { change: (manifest) => { manifest.layers = {} as unknown as Array<Record<string, unknown>>; }, message: /layers must be an array/i },
       { change: (manifest) => { manifest.document = null as unknown as Record<string, unknown>; }, message: /manifest\.document to be an object/i },
       { change: (manifest) => { manifest.document.width = 0; }, message: /document\.width to be a positive integer/i },
@@ -366,7 +366,7 @@ describe('project layer perspective quad', () => {
   it('round-trips an additive quad without a version bump', async () => {
     const parsed = await roundTrip({ corners: CORNERS });
 
-    expect(parsed.manifest.version).toBe(1);
+    expect(parsed.manifest.version).toBe(2);
     expect(parsed.manifest.layers[0]?.quad?.corners).toEqual(CORNERS);
     expect(parsed.document.layers[0]?.quad?.corners).toEqual(CORNERS);
   });
@@ -944,7 +944,7 @@ describe('project annotations', () => {
     });
     const parsed = await parseGimpshopProject(projectFile(archive));
 
-    expect(parsed.manifest.version).toBe(1);
+    expect(parsed.manifest.version).toBe(2);
     expect(parsed.manifest.document.annotations).toEqual([]);
     expect(parsed.document.annotations).toEqual([]);
   });
@@ -982,7 +982,7 @@ describe('project annotations', () => {
     const manifest = JSON.parse(strFromU8(files['manifest.json']!)) as MutableProjectManifest;
     const parsed = await parseGimpshopProject(projectFile(archive));
 
-    expect(manifest.version).toBe(1);
+    expect(manifest.version).toBe(2);
     expect(manifest.document.annotations).toEqual(document.annotations);
     expect(parsed.manifest.document.annotations).toEqual(document.annotations);
     expect(parsed.document.annotations).toEqual(document.annotations);
@@ -1022,6 +1022,42 @@ describe('parseEffects', () => {
     expect(out[0].opacity).toBe(1);
     expect(out[1].opacity).toBe(1);
     expect(out[2].opacity).toBe(0);
+  });
+
+  it('migrates legacy two-color Gradient Map nodes to their equivalent ramp', () => {
+    const [node] = parseEffects([
+      { id: 'legacy-gradient', type: 'gradient-map', params: { shadow: '#102030', highlight: '#e0d0c0', mix: 0.4 } },
+    ]);
+    expect(node?.params).toEqual({
+      gradient: {
+        stops: [
+          { id: expect.stringMatching(/^gradient-v2-[0-9a-f]{8}-shadow$/), offset: 0, color: '#102030', opacity: 1 },
+          { id: expect.stringMatching(/^gradient-v2-[0-9a-f]{8}-highlight$/), offset: 1, color: '#e0d0c0', opacity: 1 },
+        ],
+      },
+    });
+    expect(node?.opacity).toBe(0.4);
+  });
+
+  it('preserves a V1 archive Gradient Map under a maximal legacy effect id', async () => {
+    const longId = 'g-'.repeat(64);
+    const archive = rewriteProjectArchive(await simpleProjectArchive(), (manifest) => {
+      manifest.version = 1;
+      manifest.layers[0]!.effects = [{ id: longId, type: 'gradient-map', opacity: 0.5, params: { shadow: '#102030', highlight: '#e0d0c0', mix: 0.4 } }];
+    });
+    const parsed = await parseGimpshopProject(projectFile(archive));
+    const node = parsed.document.layers[0]!.effects[0]!;
+    const stops = ((node.params.gradient as { stops: Array<{ id: string; color: string; opacity: number }> }).stops);
+    expect(node.opacity).toBe(0.2);
+    expect(stops).toMatchObject([
+      { color: '#102030', opacity: 1 },
+      { color: '#e0d0c0', opacity: 1 },
+    ]);
+    expect(stops.map((stop) => stop.id)).toEqual([
+      expect.stringMatching(/^gradient-v2-[0-9a-f]{8}-shadow$/),
+      expect.stringMatching(/^gradient-v2-[0-9a-f]{8}-highlight$/),
+    ]);
+    expect(stops.every((stop) => stop.id.length <= 128)).toBe(true);
   });
 
   it('skips malformed nodes instead of dropping the whole list', () => {
@@ -1247,7 +1283,7 @@ describe('project vector layer sidecar', () => {
   it('round-trips vector content additively, without a version bump', async () => {
     const parsed = await roundTrip(VECTOR);
 
-    expect(parsed.manifest.version).toBe(1);
+    expect(parsed.manifest.version).toBe(2);
     expect(parsed.manifest.layers[0]?.vector).toEqual(VECTOR);
     expect(parsed.document.layers[0]?.vector).toEqual(VECTOR);
   });

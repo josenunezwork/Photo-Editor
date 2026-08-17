@@ -177,11 +177,11 @@ export function sampleGradientStops(
   }
 
   if (t <= first.offset) {
-    return stopColor(first);
+    return linearStopColor(first);
   }
 
   if (t >= last.offset) {
-    return stopColor(last);
+    return linearStopColor(last);
   }
 
   for (let index = 1; index < normalized.length; index += 1) {
@@ -196,11 +196,24 @@ export function sampleGradientStops(
     return interpolate(stopColor(left), stopColor(right), (t - left.offset) / span, blendSpace);
   }
 
-  return stopColor(last);
+  return linearStopColor(last);
 }
 
 function stopColor(stop: GradientStop): ReturnType<typeof hexToRgba> {
   return { ...hexToRgba(stop.color), a: clamp01(stop.opacity) };
+}
+
+function linearStopColor(stop: GradientStop): ReturnType<typeof hexToRgba> {
+  const encoded = stopColor(stop);
+  // sampleGradientStops always returns linear-light RGB, including exact
+  // endpoints. Callers write linear paint bytes or explicitly re-encode for
+  // an sRGB LUT texture; never mix endpoint and interior spaces.
+  return {
+    r: srgbToLinearChannel(encoded.r),
+    g: srgbToLinearChannel(encoded.g),
+    b: srgbToLinearChannel(encoded.b),
+    a: clamp01(stop.opacity),
+  };
 }
 
 function clamp01(value: number): number {

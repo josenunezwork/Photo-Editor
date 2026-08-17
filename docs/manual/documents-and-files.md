@@ -260,7 +260,7 @@ longer the one that was captured.
 
 ### What is inside
 
-A `.gimpshop` is a ZIP archive with `format: "gimpshop-web"`, `version: 1`:
+A `.gimpshop` is a ZIP archive with `format: "gimpshop-web"`, `version: 2`. Version 2 makes exact Gradient Map ramp semantics explicit; the loader still migrates version 1 archives locally:
 
 | Entry | Contents |
 | --- | --- |

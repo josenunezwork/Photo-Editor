@@ -22,7 +22,7 @@ function snapshot() { return captureLookPresetSnapshotV1(sparsePreset); }
 describe('versioned look preset snapshots', () => {
   it('captures complete defaults, explicit state, and detached effective params', () => {
     const captured = snapshot();
-    expect(captured).toMatchObject({ schemaVersion: 1, opEngineVersion: LOOK_PRESET_OP_ENGINE_VERSION, id: 'custom-film' });
+    expect(captured).toMatchObject({ schemaVersion: 2, opEngineVersion: LOOK_PRESET_OP_ENGINE_VERSION, id: 'custom-film' });
     expect(captured.nodes[0]).toMatchObject({ opacity: 1, enabled: true, params: { cyanRed: [0.1, 0, -0.1], magentaGreen: [0, 0, 0], yellowBlue: [0, 0, 0], preserveLuminosity: true } });
     expect(captured.nodes[1]!.params).toHaveProperty('seed');
     (captured.nodes[0]!.params.cyanRed as number[])[0] = 0.9;
@@ -31,6 +31,25 @@ describe('versioned look preset snapshots', () => {
 
   it('captures every built-in look into the authoritative dense contract', () => {
     expect(OP_PRESETS.map(captureLookPresetSnapshotV1)).toHaveLength(OP_PRESETS.length);
+  });
+
+  it('upgrades legacy Gradient Map mix and id-less curve points at the durable boundary', () => {
+    const legacy = {
+      schemaVersion: 1,
+      opEngineVersion: 'op-registry-v1',
+      id: 'legacy', label: 'Legacy',
+      nodes: [{ type: 'gradient-map', opacity: 0.5, enabled: true, params: { shadow: '#102030', highlight: '#e0d0c0', mix: 0.4 } }],
+    };
+    const result = validateLookPresetSnapshotV1(legacy);
+    expect(result.errors).toEqual([]);
+    const upgraded = result.snapshot;
+    expect(upgraded?.nodes[0]).toMatchObject({ opacity: 0.2, params: { gradient: { stops: [{ offset: 0, color: '#102030' }, { offset: 1, color: '#e0d0c0' }] } } });
+  });
+
+  it('does not migrate retired fields or id-less points in a V2 snapshot', () => {
+    const current = captureLookPresetSnapshotV1({ id: 'current-map', label: 'Current Map', nodes: [{ type: 'gradient-map' }] });
+    const retired = { ...current, nodes: [{ ...current.nodes[0]!, params: { shadow: '#102030', highlight: '#e0d0c0', mix: 0.4 } }] };
+    expect(validateLookPresetSnapshotV1(retired).snapshot).toBeNull();
   });
 
   it('rejects whitespace and unsafe controls in capture ids and labels', () => {
@@ -80,6 +99,27 @@ describe('versioned look preset snapshots', () => {
     const levels = captureLookPresetSnapshotV1({ id: 'levels', label: 'Levels', nodes: [{ type: 'levels' }] });
     ((levels.nodes[0]!.params.levels as { value: { lowInput: number; highInput: number } }).value).lowInput = 1;
     expect(validateLookPresetSnapshotV1(levels).snapshot).toBeNull();
+  });
+
+  it('keeps generated Curve point ids bounded and collision-safe for a maximal preset id', () => {
+    const longId = 'c-'.repeat(64);
+    const captured = captureLookPresetSnapshotV1({ id: longId, label: 'Long Curve Identity', nodes: [{ type: 'curves' }, { type: 'curves' }] });
+    expect(validateLookPresetSnapshotV1(captured).snapshot).toEqual(captured);
+    expect(materializeLookPresetSnapshotV1(captured)).toEqual(captured);
+    const allIds = new Set<string>();
+    for (const node of captured.nodes) {
+      const curves = node.params.curves as Record<string, Array<{ id: string }>>;
+      for (const channel of ['value', 'red', 'green', 'blue', 'alpha']) {
+        const ids = curves[channel]!.map((point) => point.id);
+        expect(new Set(ids).size).toBe(ids.length);
+        for (const id of ids) {
+          expect(id).toMatch(/^curve-v2-[0-9a-f]{8}-\d+-(?:value|red|green|blue|alpha)-\d+(?:-\d+)?$/);
+          expect(id.length).toBeLessThanOrEqual(128);
+          expect(allIds.has(id)).toBe(false);
+          allIds.add(id);
+        }
+      }
+    }
   });
 
   it('is idempotent and has canonical stable correlation input', () => {

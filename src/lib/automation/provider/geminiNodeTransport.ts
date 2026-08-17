@@ -436,7 +436,7 @@ function requestContents(request: OpenAiResponsesRequest, replayVault?: GeminiRe
  */
 const GEMINI_FUNCTION_SCHEMA_KEYS = new Set([
   '$anchor', '$defs', '$id', '$ref', 'additionalProperties', 'anyOf', 'description',
-  'enum', 'format', 'items', 'maximum', 'maxItems', 'minimum', 'minItems', 'oneOf',
+  'enum', 'format', 'items', 'maximum', 'maxItems', 'minimum', 'minItems',
   'prefixItems', 'properties', 'propertyOrdering', 'required', 'title', 'type',
 ]);
 
@@ -963,7 +963,7 @@ function geminiInteractionsRequest(request: OpenAiResponsesRequest, thinkingLeve
     tools: request.tools.map((tool) => ({
       description: tool.description,
       name: tool.name,
-      parameters: tool.parameters,
+      parameters: geminiFunctionSchema(tool.parameters),
       type: 'function',
     })),
   };
