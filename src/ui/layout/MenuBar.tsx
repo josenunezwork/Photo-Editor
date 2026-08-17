@@ -66,6 +66,7 @@ import { preferencesSummary } from '@/lib/preferences';
 // path, so a static edge into the agent graph would undo ADR 0024's on-demand
 // segment for every cold boot.
 import { openAgentWorkspace } from '@/lib/agentWorkspaceLayout';
+import { openCreativeStudio } from '@/lib/creativeStudioLayout';
 import {
   AUTOMATION_PANEL_VISIBILITY_EVENT,
   dispatchAutomationPanelCommand,
@@ -2130,6 +2131,13 @@ export function MenuBar() {
       label: 'Agent Run…',
       onSelect: openAgentRunWorkspace,
     });
+    const creativeStudioItem = (): DropdownItem => ({
+      commandId: 'editor.window.creative-studio',
+      label: 'Creative Studio…',
+      disabled: !hasDocument,
+      disabledReason: !hasDocument ? 'Open or create a document before opening Creative Studio' : undefined,
+      onSelect: () => openCreativeStudio(globalThis.document.activeElement instanceof HTMLElement ? globalThis.document.activeElement : null),
+    });
 
     const panelItem = (panel: PanelId): DropdownItem => {
       if (experienceMode === 'essentials' && proOnlyPanelIds.has(panel)) {
@@ -3391,6 +3399,7 @@ export function MenuBar() {
             shortcut: SHORTCUTS.projectHub,
             onSelect: () => openProjectHub(),
           },
+          creativeStudioItem(),
           { label: '-' },
           {
             label: 'Panels',
@@ -3859,6 +3868,7 @@ export function MenuBar() {
           ))}
         </nav>
         <div className="ml-auto flex h-full shrink-0 items-center">
+          {!hubOpen ? <button aria-label="Open Creative Studio" className="focus-ring hidden min-h-11 px-3 text-[12px] text-secondary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50 lg:inline-flex" disabled={!hasDocument} onClick={(event) => openCreativeStudio(event.currentTarget)} type="button">Creative Studio</button> : null}
           {LocalAgentRunShortcut && !hubOpen ? (
             <Suspense fallback={null}>
               <LocalAgentRunShortcut onOpen={openAgentRunWorkspace} />

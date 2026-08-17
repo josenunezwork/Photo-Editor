@@ -765,6 +765,7 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   "editor.view.zoom-in": { tier: "reviewed-local", rationale: "Viewport state; the harness observes the document, not the viewport." },
   "editor.view.zoom-out": { tier: "reviewed-local", rationale: "Viewport state; the harness observes the document, not the viewport." },
   "editor.window.agent-run": { tier: "reviewed-local", rationale: "Opens the operator surface itself; a person starts a run." },
+  "editor.window.creative-studio": { tier: "reviewed-local", rationale: "Local planning workspace only; no Agent Run handoff or mutation authority is wired." },
   "editor.window.collapse-all-panels": { tier: "reviewed-local", rationale: "Workspace chrome; the harness has no panel verb." },
   "editor.window.copy-workspace-summary": { tier: "manual-only", rationale: "Clipboard export; human gesture required." },
   "editor.window.expand-all-panels": { tier: "reviewed-local", rationale: "Workspace chrome; the harness has no panel verb." },

@@ -56,6 +56,7 @@ import {
 } from "@/lib/swUpdate";
 import { isAutomationWorkspaceTarget } from "@/lib/keymap";
 import { useAutomationJobCoordinatorPublished } from "@/app/automationJobCoordinatorStore";
+import { useCreativeStudioLayoutStore } from "@/lib/creativeStudioLayout";
 import {
   useEditorStore,
   type AutomationIsolationQuarantine,
@@ -136,6 +137,9 @@ const AgentWorkspaceShell = __AGENT_RUNS__
       ).AgentWorkspaceShell,
     }))
   : null;
+const CreativeStudioRoot = lazy(async () => ({
+  default: (await import("@/ui/creativeStudio/CreativeStudioRoot")).CreativeStudioRoot,
+}));
 
 export const AUTOMATION_ISOLATION_GUARD_CLASS =
   "pointer-events-none fixed inset-0 z-[45] flex items-end justify-center bg-black/20 p-4";
@@ -391,6 +395,11 @@ export function AppShell() {
   const narrowWorkspace = useNarrowPanelDockWorkspace();
   // IMP30 Lane A — the agent's own home, independent of Essentials/Pro.
   const agentWorkspaceOpen = useAgentWorkspaceStore((state) => state.open);
+  const creativeStudioOpen = useCreativeStudioLayoutStore((state) => state.open);
+  const creativeStudioFocusRequest = useCreativeStudioLayoutStore((state) => state.focusRequest);
+  const creativeStudioReturnFocus = useCreativeStudioLayoutStore((state) => state.returnFocus);
+  const closeCreativeStudio = useCreativeStudioLayoutStore((state) => state.closeWorkspace);
+  const [creativeStudioMounted, setCreativeStudioMounted] = useState(false);
   const agentWorkspaceWidth = useAgentWorkspaceStore((state) => state.width);
   const setAgentWorkspaceWidth = useAgentWorkspaceStore((state) => state.setWidth);
   const closeAgentWorkspace = useAgentWorkspaceStore((state) => state.closeWorkspace);
@@ -415,6 +424,8 @@ export function AppShell() {
   const [pendingNarrowAutomationCommand, setPendingNarrowAutomationCommand] =
     useState<Extract<AutomationPanelCommand, "focus" | "show"> | null>(null);
   const appChromeRef = useRef<HTMLDivElement | null>(null);
+  const externalAutomationHostRef = useRef<HTMLDivElement | null>(null);
+  const canvasStageRef = useRef<HTMLDivElement | null>(null);
   const agentWorkspaceHostRef = useRef<HTMLDivElement | null>(null);
   const agentWorkspaceReturnFocusRef = useRef<HTMLElement | null>(null);
   const narrowPanelTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -549,14 +560,37 @@ export function AppShell() {
     }
 
     if (
-      automationDocumentIsolationActive ||
+      automationDocumentIsolationActive || creativeStudioOpen ||
       chrome.dataset.documentTabsBusy === "true"
     ) {
       chrome.setAttribute("inert", "");
     } else {
       chrome.removeAttribute("inert");
     }
-  }, [automationDocumentIsolationActive]);
+  }, [automationDocumentIsolationActive, creativeStudioOpen]);
+
+  useEffect(() => {
+    const stage = canvasStageRef.current;
+    if (!stage) return;
+    if (creativeStudioOpen) stage.setAttribute("inert", "");
+    else stage.removeAttribute("inert");
+  }, [creativeStudioOpen]);
+
+  useEffect(() => {
+    const host = externalAutomationHostRef.current;
+    if (!host) return;
+    if (creativeStudioOpen) host.setAttribute("inert", "");
+    else host.removeAttribute("inert");
+  }, [automationCoordinatorPublished, creativeStudioOpen]);
+
+  useEffect(() => {
+    if (creativeStudioOpen) setCreativeStudioMounted(true);
+  }, [creativeStudioOpen]);
+
+  const closeCreativeStudioAndRestoreFocus = (): void => {
+    closeCreativeStudio();
+    window.requestAnimationFrame(() => creativeStudioReturnFocus?.focus({ preventScroll: true }));
+  };
 
   useEffect(() => {
     if (!agentWorkspaceModalActive || !agentWorkspaceHostRef.current) return;
@@ -578,6 +612,7 @@ export function AppShell() {
           </Suspense>
           <TooltipProvider>
             <div
+              aria-hidden={creativeStudioOpen || undefined}
               className="app-chrome grid h-full w-full overflow-hidden bg-app text-primary"
               data-hub-open={hubOpen ? "true" : "false"}
               data-automation-isolated={
@@ -640,12 +675,12 @@ export function AppShell() {
                     : {}),
                 }}
               >
-                {zenMode || hubOpen ? null : (
+                {creativeStudioOpen ? null : zenMode || hubOpen ? null : (
                   <Suspense fallback={null}>
                     <Toolbar />
                   </Suspense>
                 )}
-                <div className="flex min-h-0 min-w-0 flex-col overflow-hidden">
+                <div aria-hidden={creativeStudioOpen || undefined} className={creativeStudioOpen ? "hidden" : "flex min-h-0 min-w-0 flex-col overflow-hidden"} ref={canvasStageRef}>
                   {zenMode || hubOpen ? null : (
                     <Suspense fallback={null}>
                       <DocumentTabStrip />
@@ -755,6 +790,15 @@ export function AppShell() {
             <AutomationRecoveryGuard
               quarantine={automationIsolationQuarantine}
             />
+            {creativeStudioMounted ? (
+              <Suspense fallback={creativeStudioOpen ? <div className="fixed inset-0 z-50 grid place-items-center bg-app text-secondary" role="status">Loading Creative Studio…</div> : null}>
+                <CreativeStudioRoot
+                  active={creativeStudioOpen}
+                  focusRequest={creativeStudioFocusRequest}
+                  onClose={closeCreativeStudioAndRestoreFocus}
+                />
+              </Suspense>
+            ) : null}
           </TooltipProvider>
           {/*
             The host consumes the job coordinator, which now arrives with the lazy
@@ -764,9 +808,11 @@ export function AppShell() {
             `AppErrorBoundary`.
           */}
           {automationIsolationQuarantine || !automationCoordinatorPublished ? null : (
-            <Suspense fallback={null}>
-              <AutomationWorkspaceHost />
-            </Suspense>
+            <div aria-hidden={creativeStudioOpen || undefined} ref={externalAutomationHostRef}>
+              <Suspense fallback={null}>
+                <AutomationWorkspaceHost />
+              </Suspense>
+            </div>
           )}
         </EditorCommandRegistryProvider>
       </CanvasActionsProvider>
