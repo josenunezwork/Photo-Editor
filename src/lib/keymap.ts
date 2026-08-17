@@ -436,11 +436,13 @@ const EDITABLE_SHORTCUT_BOUNDARY_SELECTOR = '[role="combobox"], ' + LOCAL_SHORTC
  * automation-control shortcut can never mutate the active editor document.
  */
 export const AUTOMATION_WORKSPACE_BOUNDARY_ATTRIBUTE = 'data-automation-workspace-host';
+/** A full-stage UI that is not an editor must yield every editor shortcut. */
+export const NON_EDITOR_WORKSPACE_BOUNDARY_ATTRIBUTE = 'data-non-editor-workspace-host';
 
 export function isAutomationWorkspaceTarget(target: EventTarget | null): boolean {
   return typeof HTMLElement !== 'undefined'
     && target instanceof HTMLElement
-    && target.closest(`[${AUTOMATION_WORKSPACE_BOUNDARY_ATTRIBUTE}]`) !== null;
+    && target.closest(`[${AUTOMATION_WORKSPACE_BOUNDARY_ATTRIBUTE}], [${NON_EDITOR_WORKSPACE_BOUNDARY_ATTRIBUTE}]`) !== null;
 }
 
 /** Whether the editor's global keymap must yield the complete event to automation UI. */

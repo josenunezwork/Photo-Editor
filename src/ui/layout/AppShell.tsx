@@ -627,7 +627,9 @@ export function AppShell() {
               style={{
                 // Hub takes precedence over zen: MenuBar stays as the one global header
                 // (topbar row), everything else collapses to the full-bleed workspace.
-                gridTemplateRows: hubOpen
+                gridTemplateRows: creativeStudioActive
+                  ? "var(--topbar-h) minmax(0, 1fr)"
+                  : hubOpen
                   ? "var(--topbar-h) minmax(0, 1fr)"
                   : zenMode
                     ? "minmax(0, 1fr)"
@@ -788,7 +790,7 @@ export function AppShell() {
                   </Suspense>
                 </div> : null}
               </main>
-              {zenMode || hubOpen ? null : (
+              {zenMode || hubOpen || creativeStudioActive ? null : (
                 <Suspense fallback={null}>
                   <StatusBar />
                 </Suspense>

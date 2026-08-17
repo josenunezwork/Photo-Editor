@@ -1,5 +1,6 @@
 import { Check, ChevronLeft, ChevronRight, FilePlus2, GripVertical, History, ImagePlus, Sparkles, Trash2, X } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent, type KeyboardEvent, type MutableRefObject } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type DragEvent, type KeyboardEvent, type MutableRefObject, type ReactNode } from 'react';
+import { CREATIVE_STUDIO_V1, parseCreativeStudioBriefV1, type CreativeStudioBriefV1, type StudioDigest, type StudioSourceBindingV1 } from '@/lib/automation/studio';
 
 export type CreativeStudioStage = 'brief' | 'references' | 'directions' | 'refine' | 'deliver';
 export type StudioDirectionId = 'editorial' | 'expressive' | 'minimal';
@@ -8,13 +9,21 @@ export interface CreativeStudioController {
   readonly sourceAvailable: boolean;
   readonly sourceStale: boolean;
   readonly activation: 'not-requested' | 'ready' | 'used';
+  /** Digest-bound host snapshot; never a document handle or preview bytes. */
+  readonly source?: StudioSourceBindingV1 | null;
+  readonly briefDigest?: StudioDigest | null;
+  readonly referenceBoardDigest?: StudioDigest | null;
+  readonly candidateDigest?: StudioDigest | null;
+  readonly previewDigest?: StudioDigest | null;
+  readonly decisionDigest?: StudioDigest | null;
+  saveBrief?: (brief: CreativeStudioBriefV1) => Promise<Readonly<{ briefDigest: StudioDigest }> | null>;
   requestPublicationActivation: () => void;
   publishAsNewEditableDesign: () => Promise<boolean>;
 }
 
 export interface CreativeStudioWorkspaceProps {
   readonly active: boolean;
-  readonly controller: CreativeStudioController;
+  readonly controller: CreativeStudioController | null;
   readonly focusRequest: number;
   readonly onClose: () => void;
   readonly returnFocusRef: MutableRefObject<HTMLElement | null>;
@@ -47,7 +56,15 @@ const directions: ReadonlyArray<{ id: StudioDirectionId; name: string; summary: 
 const initialBrief: BriefDraft = { objective: '', audience: '', deliverable: '', hierarchy: '', requiredCopy: '', constraints: '', acceptance: '' };
 
 function isBriefReady(brief: BriefDraft): boolean {
-  return Object.values(brief).every((value) => value.trim().length > 0);
+  return Object.values(brief).every((value) => value.trim().length > 0) && parsedBrief(brief) !== null;
+}
+
+function briefLines(value: string): readonly string[] {
+  return value.split('\n').map((line) => line.trim()).filter(Boolean);
+}
+
+function parsedBrief(brief: BriefDraft): CreativeStudioBriefV1 | null {
+  return parseCreativeStudioBriefV1({ version: CREATIVE_STUDIO_V1, kind: 'creative-studio-brief', objective: brief.objective.trim(), audience: brief.audience.trim(), deliverable: brief.deliverable.trim(), hierarchy: briefLines(brief.hierarchy), requiredCopy: briefLines(brief.requiredCopy), constraints: briefLines(brief.constraints), acceptanceCriteria: briefLines(brief.acceptance) });
 }
 
 function stageIndex(stage: CreativeStudioStage): number {
@@ -91,7 +108,7 @@ export function CreativeStudioWorkspace({ active, controller, focusRequest, onCl
   const reducedMotion = useReducedMotion();
   const briefReady = isBriefReady(brief);
   const selectedDirection = directions.find((item) => item.id === direction) ?? null;
-  const activationReady = controller.activation === 'ready' && !controller.sourceStale;
+  const activationReady = controller?.activation === 'ready' && !controller.sourceStale;
   const canPublish = Boolean(selectedDirection && briefReady && activationReady && !published);
 
   useEffect(() => {
@@ -117,13 +134,14 @@ export function CreativeStudioWorkspace({ active, controller, focusRequest, onCl
 
   const addFiles = (files: FileList | null): void => {
     if (!files?.length) return;
-    const next = Array.from(files).slice(0, Math.max(0, 24 - references.length)).map((file, index) => ({
+    const accepted = Array.from(files).filter((file) => file.type.startsWith('image/') && file.size > 0 && file.size <= 10 * 1024 * 1024);
+    const next = accepted.slice(0, Math.max(0, 24 - references.length)).map((file, index) => ({
       id: Date.now() + index,
       name: file.name,
       role: 'Mood',
     }));
-    setReferences((current) => [...current, ...next]);
-    setStatus(next.length === 1 ? 'Reference added locally.' : `${next.length} references added locally.`);
+    if (next.length) setReferences((current) => [...current, ...next]);
+    setStatus(next.length === 0 ? 'Choose image files up to 10 MB for the local reference board.' : next.length === 1 ? 'Reference added locally.' : `${next.length} references added locally.`);
   };
 
   const onDrop = (event: DragEvent<HTMLDivElement>): void => {
@@ -143,6 +161,10 @@ export function CreativeStudioWorkspace({ active, controller, focusRequest, onCl
     });
     setStatus('Reference order updated locally.');
   };
+  const setReferenceRole = (id: number, role: string): void => {
+    setReferences((current) => current.map((item) => item.id === id ? { ...item, role } : item));
+    setStatus('Reference role updated locally.');
+  };
 
   const submitCritique = (): void => {
     if (![keep, change, avoid].every((value) => value.trim())) {
@@ -153,6 +175,10 @@ export function CreativeStudioWorkspace({ active, controller, focusRequest, onCl
     setStatus('Review saved to this local Studio session.');
   };
 
+  if (!controller) {
+    return <section aria-label="Creative Studio" className="absolute inset-0 z-40 grid place-items-center bg-app p-6" data-non-editor-workspace-host="true"><div className="max-w-md rounded border border-border bg-panel p-5 text-center"><h1 className="text-[16px] font-semibold text-primary">Creative Studio Is Unavailable</h1><p className="mt-2 text-[13px] leading-5 text-secondary">A reviewed Studio host must be ready before this workspace can accept a brief or publish a new editable design.</p><button className="focus-ring mt-5 min-h-11 rounded border border-control px-3 text-[12px] font-medium text-primary hover:bg-hover" onClick={onClose} type="button">Return to Editor</button></div></section>;
+  }
+
   const publish = async (): Promise<void> => {
     if (!canPublish) return;
     const succeeded = await controller.publishAsNewEditableDesign();
@@ -160,28 +186,21 @@ export function CreativeStudioWorkspace({ active, controller, focusRequest, onCl
     setStatus(succeeded ? 'Opened a new editable design.' : 'The selected design could not be published. The source document remains unchanged.');
   };
 
-  const stageContent = useMemo(() => {
-    switch (stage) {
-      case 'brief':
-        return <BriefStage brief={brief} onChange={setBrief} />;
-      case 'references':
-        return <ReferencesStage fileInputRef={fileInputRef} onAddFiles={addFiles} onDrop={onDrop} onMove={moveReference} onRemove={(id) => setReferences((current) => current.filter((item) => item.id !== id))} references={references} />;
-      case 'directions':
-        return <DirectionsStage direction={direction} onChange={setDirection} />;
-      case 'refine':
-        return <RefineStage avoid={avoid} change={change} history={history} keep={keep} onAvoid={setAvoid} onChange={setChange} onKeep={setKeep} onSave={submitCritique} selectedDirection={selectedDirection} />;
-      case 'deliver':
-        return <DeliverStage activationReady={activationReady} briefReady={briefReady} canPublish={canPublish} onPublish={() => void publish()} onRequestActivation={controller.requestPublicationActivation} published={published} selectedDirection={selectedDirection} sourceAvailable={controller.sourceAvailable} sourceStale={controller.sourceStale} />;
-    }
-  // The stage controls intentionally capture only UI-local setters/controller output.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activationReady, avoid, brief, briefReady, canPublish, change, controller, direction, history, keep, published, references, selectedDirection, stage]);
+  let stageContent: ReactNode;
+  switch (stage) {
+    case 'brief': stageContent = <BriefStage brief={brief} onChange={setBrief} />; break;
+    case 'references': stageContent = <ReferencesStage fileInputRef={fileInputRef} onAddFiles={addFiles} onDrop={onDrop} onMove={moveReference} onRemove={(id) => setReferences((current) => current.filter((item) => item.id !== id))} onRoleChange={setReferenceRole} references={references} />; break;
+    case 'directions': stageContent = <DirectionsStage direction={direction} onChange={setDirection} />; break;
+    case 'refine': stageContent = <RefineStage avoid={avoid} change={change} history={history} keep={keep} onAvoid={setAvoid} onChange={setChange} onKeep={setKeep} onSave={submitCritique} selectedDirection={selectedDirection} />; break;
+    case 'deliver': stageContent = <DeliverStage activationReady={activationReady} briefReady={briefReady} canPublish={canPublish} onPublish={() => void publish()} onRequestActivation={controller.requestPublicationActivation} published={published} selectedDirection={selectedDirection} sourceAvailable={controller.sourceAvailable} sourceStale={controller.sourceStale} />; break;
+  }
 
-  const canContinue = stage !== 'deliver' && (stage !== 'brief' || briefReady) && (stage !== 'directions' || direction !== null);
+  const unlockedStage = !briefReady ? 0 : references.length === 0 ? 1 : direction === null ? 2 : history.length === 0 ? 3 : 4;
+  const canContinue = stage !== 'deliver' && stageIndex(stage) < unlockedStage;
   const nextLabel = stage === 'brief' && !briefReady ? 'Complete Brief' : stage === 'directions' && !direction ? 'Choose a Direction' : 'Continue';
 
   return (
-    <section aria-label="Creative Studio" className="absolute inset-0 z-40 flex min-h-0 flex-col bg-app" data-creative-studio-workspace="true" data-reduced-motion={reducedMotion ? 'true' : 'false'}>
+    <section aria-label="Creative Studio" className="absolute inset-0 z-40 flex min-h-0 flex-col bg-app" data-creative-studio-workspace="true" data-non-editor-workspace-host="true" data-reduced-motion={reducedMotion ? 'true' : 'false'}>
       <div aria-live="polite" className="sr-only" role="status">{status}</div>
       <header className="flex min-h-12 shrink-0 items-center justify-between border-b border-strong bg-panel px-3 sm:px-5">
         <div className="min-w-0">
@@ -192,7 +211,7 @@ export function CreativeStudioWorkspace({ active, controller, focusRequest, onCl
       </header>
       <div className="grid min-h-0 flex-1 grid-cols-1 overflow-hidden lg:grid-cols-[176px_minmax(0,1fr)]">
         <nav aria-label="Creative Studio stages" className="flex min-h-0 gap-1 overflow-x-auto border-b border-strong bg-panel p-2 lg:flex-col lg:overflow-y-auto lg:border-b-0 lg:border-r">
-          {stages.map((item, index) => <button aria-current={stage === item.id ? 'step' : undefined} className={'focus-ring min-h-11 shrink-0 rounded px-3 text-left text-[12px] font-medium ' + (stage === item.id ? 'bg-accent-muted text-primary' : 'text-secondary hover:bg-hover hover:text-primary')} key={item.id} onClick={() => setStage(item.id)} type="button"><span className="mr-2 text-muted">0{index + 1}</span>{item.label}</button>)}
+          {stages.map((item, index) => <button aria-current={stage === item.id ? 'step' : undefined} aria-label={`${item.label}${index > unlockedStage ? ' locked' : ''}`} className={'focus-ring min-h-11 shrink-0 rounded px-3 text-left text-[12px] font-medium ' + (stage === item.id ? 'bg-accent-muted text-primary' : 'text-secondary hover:bg-hover hover:text-primary')} disabled={index > unlockedStage} key={item.id} onClick={() => setStage(item.id)} type="button"><span className="mr-2 text-muted">0{index + 1}</span>{item.label}</button>)}
         </nav>
         <div className="min-h-0 overflow-y-auto" data-creative-studio-scroll-owner="true">
           <div className="mx-auto grid min-h-full max-w-6xl gap-4 p-3 pb-28 sm:p-6 lg:grid-cols-[minmax(0,1fr)_280px]">
@@ -225,11 +244,11 @@ function BriefStage({ brief, onChange }: { brief: BriefDraft; onChange: (brief: 
   return <><StageTitle eyebrow="01 · Brief" title="Give the design team a real brief" body="Every field is required before directions are compared. This local brief does not grant edit or publication authority." /><div className="grid gap-4 sm:grid-cols-2"><Field label="Objective" onChange={set('objective')} value={brief.objective} /><Field label="Audience" onChange={set('audience')} value={brief.audience} /><Field label="Deliverable" onChange={set('deliverable')} value={brief.deliverable} /><Field label="Hierarchy" onChange={set('hierarchy')} value={brief.hierarchy} /><Field label="Required Copy" multiline onChange={set('requiredCopy')} value={brief.requiredCopy} /><Field label="Constraints" multiline onChange={set('constraints')} value={brief.constraints} /><div className="sm:col-span-2"><Field label="Acceptance Criteria" multiline onChange={set('acceptance')} value={brief.acceptance} /></div></div></>;
 }
 
-function ReferencesStage({ references, fileInputRef, onAddFiles, onDrop, onMove, onRemove }: { references: ReferenceDraft[]; fileInputRef: MutableRefObject<HTMLInputElement | null>; onAddFiles: (files: FileList | null) => void; onDrop: (event: DragEvent<HTMLDivElement>) => void; onMove: (index: number, delta: number) => void; onRemove: (id: number) => void }) {
-  return <><StageTitle eyebrow="02 · References" title="Build a local reference board" body="Files stay in this browser session. Label what each image should influence; a reference never becomes a hidden instruction." /><input accept="image/*" className="sr-only" multiple onChange={(event: ChangeEvent<HTMLInputElement>) => onAddFiles(event.target.files)} ref={fileInputRef} type="file" /><div className="rounded border border-dashed border-control bg-panel p-6 text-center" onDragOver={(event) => event.preventDefault()} onDrop={onDrop}><ImagePlus aria-hidden="true" className="mx-auto h-6 w-6 text-muted" /><p className="mt-2 text-[13px] text-primary">Drop local image references here</p><button className="focus-ring mt-3 min-h-11 rounded border border-control px-3 text-[12px] font-medium hover:bg-hover" onClick={() => fileInputRef.current?.click()} type="button">Choose Local Files…</button></div><ul aria-label="Reference board" className="mt-4 space-y-2">{references.map((item, index) => <li className="flex min-h-12 items-center gap-2 rounded border border-border bg-panel p-2" key={item.id}><GripVertical aria-hidden="true" className="h-4 w-4 text-muted" /><span className="min-w-0 flex-1 truncate text-[12px] text-primary">{item.name}</span><select aria-label={`Role for ${item.name}`} className="focus-ring rounded border border-control bg-input px-2 py-1 text-[12px]" defaultValue={item.role}><option>Mood</option><option>Composition</option><option>Typography</option><option>Palette</option><option>Image treatment</option><option>Avoid</option></select><button aria-label={`Move ${item.name} earlier`} className="focus-ring min-h-11 min-w-11 rounded hover:bg-hover" disabled={index === 0} onClick={() => onMove(index, -1)} type="button">↑</button><button aria-label={`Move ${item.name} later`} className="focus-ring min-h-11 min-w-11 rounded hover:bg-hover" disabled={index === references.length - 1} onClick={() => onMove(index, 1)} type="button">↓</button><button aria-label={`Remove ${item.name}`} className="focus-ring min-h-11 min-w-11 rounded hover:bg-hover" onClick={() => onRemove(item.id)} type="button"><Trash2 aria-hidden="true" className="mx-auto h-4 w-4" /></button></li>)}</ul></>;
+function ReferencesStage({ references, fileInputRef, onAddFiles, onDrop, onMove, onRemove, onRoleChange }: { references: ReferenceDraft[]; fileInputRef: MutableRefObject<HTMLInputElement | null>; onAddFiles: (files: FileList | null) => void; onDrop: (event: DragEvent<HTMLDivElement>) => void; onMove: (index: number, delta: number) => void; onRemove: (id: number) => void; onRoleChange: (id: number, role: string) => void }) {
+  return <><StageTitle eyebrow="02 · References" title="Build a local reference board" body="Files stay in this browser session. Label what each image should influence; a reference never becomes a hidden instruction." /><input accept="image/*" aria-label="Choose local files" className="sr-only" multiple onChange={(event: ChangeEvent<HTMLInputElement>) => onAddFiles(event.target.files)} ref={fileInputRef} type="file" /><div className="rounded border border-dashed border-control bg-panel p-6 text-center" onDragOver={(event) => event.preventDefault()} onDrop={onDrop}><ImagePlus aria-hidden="true" className="mx-auto h-6 w-6 text-muted" /><p className="mt-2 text-[13px] text-primary">Drop local image references here</p><button className="focus-ring mt-3 min-h-11 rounded border border-control px-3 text-[12px] font-medium hover:bg-hover" onClick={() => fileInputRef.current?.click()} type="button">Choose Local Files…</button></div><ul aria-label="Reference board" className="mt-4 space-y-2">{references.map((item, index) => <li className="flex min-h-12 items-center gap-2 rounded border border-border bg-panel p-2" key={item.id}><GripVertical aria-hidden="true" className="h-4 w-4 text-muted" /><span className="min-w-0 flex-1 truncate text-[12px] text-primary">{item.name}</span><select aria-label={`Role for ${item.name}`} className="focus-ring min-h-11 rounded border border-control bg-input px-2 py-1 text-[12px]" onChange={(event) => onRoleChange(item.id, event.target.value)} value={item.role}><option>Mood</option><option>Composition</option><option>Typography</option><option>Palette</option><option>Image treatment</option><option>Avoid</option></select><button aria-label={`Move ${item.name} earlier`} className="focus-ring min-h-11 min-w-11 rounded hover:bg-hover" disabled={index === 0} onClick={() => onMove(index, -1)} type="button">↑</button><button aria-label={`Move ${item.name} later`} className="focus-ring min-h-11 min-w-11 rounded hover:bg-hover" disabled={index === references.length - 1} onClick={() => onMove(index, 1)} type="button">↓</button><button aria-label={`Remove ${item.name}`} className="focus-ring min-h-11 min-w-11 rounded hover:bg-hover" onClick={() => onRemove(item.id)} type="button"><Trash2 aria-hidden="true" className="mx-auto h-4 w-4" /></button></li>)}</ul></>;
 }
 
-function DirectionsStage({ direction, onChange }: { direction: StudioDirectionId | null; onChange: (value: StudioDirectionId) => void }) { return <><StageTitle eyebrow="03 · Directions" title="Compare three distinct design directions" body="Choose one direction intentionally. Nothing is selected by default, and no direction can alter your source document." /><div className="grid gap-3 md:grid-cols-3" role="radiogroup" aria-label="Creative directions">{directions.map((item, index) => <label className={'relative min-h-52 cursor-pointer rounded border p-4 transition-colors duration-150 ease-pro ' + (direction === item.id ? 'border-accent bg-accent-surface' : 'border-border bg-panel hover:bg-hover')} key={item.id}><input checked={direction === item.id} className="sr-only" name="creative-direction" onChange={() => onChange(item.id)} type="radio" value={item.id} /><span className="text-[11px] font-medium uppercase tracking-wide text-muted">Direction 0{index + 1}</span><span className="mt-8 block text-[16px] font-semibold text-primary">{item.name}</span><span className="mt-3 block text-[13px] leading-5 text-secondary">{item.summary}</span>{direction === item.id ? <Check aria-hidden="true" className="absolute right-3 top-3 h-5 w-5 text-accent-hover" /> : null}</label>)}</div></>;
+function DirectionsStage({ direction, onChange }: { direction: StudioDirectionId | null; onChange: (value: StudioDirectionId) => void }) { return <><StageTitle eyebrow="03 · Directions" title="Compare three distinct design directions" body="Choose one direction intentionally. Nothing is selected by default, and no direction can alter your source document." /><div className="grid gap-3 md:grid-cols-3" role="radiogroup" aria-label="Creative directions">{directions.map((item, index) => <label className={'relative min-h-52 cursor-pointer rounded border p-4 transition-colors duration-150 ease-pro peer-has-[:focus-visible]:ring-2 peer-has-[:focus-visible]:ring-accent ' + (direction === item.id ? 'border-accent bg-accent-surface' : 'border-border bg-panel hover:bg-hover')} key={item.id}><input checked={direction === item.id} className="peer sr-only" name="creative-direction" onChange={() => onChange(item.id)} type="radio" value={item.id} /><span className="text-[11px] font-medium uppercase tracking-wide text-muted">Direction 0{index + 1}</span><span className="mt-8 block text-[16px] font-semibold text-primary">{item.name}</span><span className="mt-3 block text-[13px] leading-5 text-secondary">{item.summary}</span>{direction === item.id ? <Check aria-hidden="true" className="absolute right-3 top-3 h-5 w-5 text-accent-hover" /> : null}</label>)}</div></>;
 }
 
 function RefineStage({ selectedDirection, keep, change, avoid, onKeep, onChange, onAvoid, onSave, history }: { selectedDirection: { name: string } | null; keep: string; change: string; avoid: string; onKeep: (value: string) => void; onChange: (value: string) => void; onAvoid: (value: string) => void; onSave: () => void; history: string[] }) { return <><StageTitle eyebrow="04 · Refine" title="Make the critique specific" body={selectedDirection ? `Review “${selectedDirection.name}” with a concrete Keep, Change, and Avoid note.` : 'Choose a direction before recording a critique.'} /><div className="grid gap-4"><Field label="Keep" multiline onChange={onKeep} value={keep} /><Field label="Change" multiline onChange={onChange} value={change} /><Field label="Avoid" multiline onChange={onAvoid} value={avoid} /></div><button className="focus-ring mt-4 min-h-11 rounded border border-action-border bg-action px-4 text-[12px] font-semibold text-white hover:bg-action-hover" disabled={!selectedDirection} onClick={onSave} type="button">Save Review</button><section className="mt-6 rounded border border-border bg-panel p-4"><div className="flex items-center gap-2"><History aria-hidden="true" className="h-4 w-4 text-muted" /><h2 className="text-[13px] font-semibold text-primary">Version History</h2></div>{history.length ? <ol className="mt-3 space-y-2 text-[12px] text-secondary">{history.map((entry, index) => <li key={`${entry}-${index}`}>Review {history.length - index}: {entry}</li>)}</ol> : <p className="mt-3 text-[12px] text-secondary">No review version yet.</p>}</section></>;

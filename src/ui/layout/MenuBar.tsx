@@ -66,7 +66,7 @@ import { preferencesSummary } from '@/lib/preferences';
 // path, so a static edge into the agent graph would undo ADR 0024's on-demand
 // segment for every cold boot.
 import { openAgentWorkspace } from '@/lib/agentWorkspaceLayout';
-import { openCreativeStudioWorkspace } from '@/lib/creativeStudioWorkspaceLayout';
+import { openCreativeStudioWorkspace, useCreativeStudioWorkspaceStore } from '@/lib/creativeStudioWorkspaceLayout';
 import {
   AUTOMATION_PANEL_VISIBILITY_EVENT,
   dispatchAutomationPanelCommand,
@@ -1966,6 +1966,7 @@ export function MenuBar() {
   const openCreativeStudio = useCallback((): void => {
     openCreativeStudioWorkspace();
   }, []);
+  const creativeStudioHostReady = useCreativeStudioWorkspaceStore((state) => state.hostReady);
 
   // The menu tree is ~250 leaves and every leaf is a fresh object; the palette
   // build below walks all of them again. Both used to re-run on every render of
@@ -3354,8 +3355,8 @@ export function MenuBar() {
           {
             commandId: 'editor.window.creative-studio',
             label: 'Creative Studio',
-            disabled: !hasDocument,
-            disabledReason: !hasDocument ? 'Open or create a document before opening Creative Studio' : undefined,
+            disabled: !hasDocument || !creativeStudioHostReady,
+            disabledReason: !hasDocument ? 'Open or create a document before opening Creative Studio' : 'Creative Studio is unavailable until its reviewed host is ready',
             onSelect: openCreativeStudio,
           },
           {
@@ -3453,7 +3454,7 @@ export function MenuBar() {
     flipLayer, focusStackMeta, groupActiveLayer, hasActiveLayer, hasDocument, hasRasterBelow, hasSelection,
     history, invertSelection, isolateLayerVisibility, lastPickDisabledReason, lastPickedColor,
     layerBoundsToSelection, mergeDownMeta, moveActiveLayer, moveActiveLayerToBoundary,
-    colorRangeCommand, openAgentRunWorkspace, openCreativeStudio, openApplyLayerMaskDialog, openAutomationPanel, openCropToSelectionDialog,
+    colorRangeCommand, openAgentRunWorkspace, openCreativeStudio, creativeStudioHostReady, openApplyLayerMaskDialog, openAutomationPanel, openCropToSelectionDialog,
     openDeleteLayerDialog, openDeleteLayerMaskDialog, openDeleteSelectedLayersDialog, openDuplicateLayerDialog,
     openExportDialog, openFlattenImageDialog, openMergeDownDialog, openNewDialog, openNewGroupDialog, openPhotoAction,
     openNewGuideDialog, openNewLayerDialog, openRenameLayerDialog, openResetWorkspaceDialog,
