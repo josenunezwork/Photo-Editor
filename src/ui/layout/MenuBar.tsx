@@ -1626,7 +1626,7 @@ export function MenuBar() {
       return;
     }
 
-    void copyTextToClipboard(documentStatusCopyText(state.document, state.dirty, state.savedProjectName, state.viewport.zoom, state.history))
+    void copyTextToClipboard(documentStatusCopyText(state.document, state.dirty, state.savedProjectName, state.viewport.zoom, state.history, state.savedProjectDestination))
       .then(() => actions?.showToast('Copied document status', 'success'))
       .catch((error: unknown) => {
         actions?.showToast(clipboardErrorMessage(error, 'Could not copy document status.'), 'error');
@@ -1680,6 +1680,7 @@ export function MenuBar() {
       document: state.document,
       history: state.history,
       savedProjectName: state.savedProjectName,
+      savedProjectDestination: state.savedProjectDestination,
       viewport: state.viewport,
       workspace: {
         activeEssentialPanel: state.activeEssentialPanel,

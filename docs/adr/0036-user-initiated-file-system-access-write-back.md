@@ -43,6 +43,10 @@ The archive is assembled from one captured document session. The writable
 stream receives the complete archive and must resolve `close()` before the
 savepoint can move. A document/tab identity fence runs after that proof, so a
 late completion can never mark a replaced tab or divergent document saved.
+Permission is requested before archive encoding so the browser can associate
+the request with the original user gesture. Per-tab saves are serialized, and
+an editor transition fence holds the captured document stable through encoding
+and write-back.
 
 ### 3. Truthful save state
 
@@ -68,6 +72,10 @@ After a proven savepoint, the dirty recovery record is cleared. While a tab is
 dirty, autosave remains the existing local crash-recovery checkpoint; it is
 never an implicit disk write. A handle does not make recovered pixels equal to
 the disk archive and does not survive recovery through a recovery payload.
+
+**Save Project As** is a browser download copy, not a new writable destination.
+Once it becomes the tab's savepoint, the former write-back handle is detached;
+a later Cmd+S cannot overwrite the older opened archive.
 
 ## Consequences
 

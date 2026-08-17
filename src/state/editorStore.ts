@@ -3501,6 +3501,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
           document,
           dirty: true,
           savedProjectName: null,
+          savedProjectDestination: null,
           activeLayerId: document.activeLayerId,
           selectedLayerIds: document.activeLayerId ? [document.activeLayerId] : [],
           cursor: null,

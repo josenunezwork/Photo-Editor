@@ -1664,6 +1664,8 @@ export function CanvasView() {
   // document archive or recovery payload. Only `.gimpshop` documents opened
   // through File System Access populate this map.
   const documentFileHandlesRef = useRef<Map<string, FileSystemFileHandle>>(new Map());
+  const documentFileHandleDocumentsRef = useRef<Map<string, EditorDocument>>(new Map());
+  const saveInFlightRef = useRef<Set<string>>(new Set());
   // Stable indirection so the open/save callbacks (defined above snapshotComposite)
   // can trigger recents-card capture without pulling it into their dependency arrays.
   const captureRecentAssetRef = useRef<(name: string, kind: RecentFileKind) => void>(() => {});
@@ -4079,6 +4081,8 @@ export function CanvasView() {
     dirtyRef,
     document,
     documentFileHandlesRef,
+    documentFileHandleDocumentsRef,
+    saveInFlightRef,
     documentTabsRef,
     fileInputRef,
     filePickerModeRef,
