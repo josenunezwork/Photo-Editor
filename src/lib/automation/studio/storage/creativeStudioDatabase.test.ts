@@ -21,41 +21,31 @@ const d = 'a'.repeat(64);
 const candidateDigest = 'c'.repeat(64);
 const previewDigest = 'e'.repeat(64);
 const testIncarnation = '1'.repeat(32);
-const sessionIncarnations = new WeakMap<CreativeStudioDatabase, Map<string, string>>();
 
 async function createSession(database: CreativeStudioDatabase, sessionKey: string, value: unknown) {
-  const result = await database.createSession(sessionKey, value);
-  if (result.incarnation) {
-    const entries = sessionIncarnations.get(database) ?? new Map<string, string>();
-    entries.set(sessionKey, result.incarnation);
-    sessionIncarnations.set(database, entries);
-  }
-  return result;
+  return database.createSession(sessionKey, value);
 }
 
-async function incarnation(database: CreativeStudioDatabase, sessionKey: string): Promise<string> {
-  const cached = sessionIncarnations.get(database)?.get(sessionKey);
-  if (cached) return cached;
-  const listed = await database.listSessions();
-  const value = listed.sessions.find((entry) => entry.sessionKey === sessionKey)?.incarnation;
-  if (!value) throw new Error('Expected a stored Creative Studio session incarnation.');
+async function capability(database: CreativeStudioDatabase, sessionKey: string) {
+  const value = await database.acquireSessionWriteCapability(sessionKey);
+  if (!value) throw new Error('Expected a Creative Studio session write capability.');
   return value;
 }
 
 async function saveArtifact(database: CreativeStudioDatabase, sessionKey: string, generation: number, value: unknown) {
-  return database.saveArtifact(sessionKey, generation, await incarnation(database, sessionKey), value);
+  return database.saveArtifact(await capability(database, sessionKey), generation, value);
 }
 
 async function loadArtifact(database: CreativeStudioDatabase, sessionKey: string, generation: number, digest: string) {
-  return database.loadArtifact(sessionKey, generation, await incarnation(database, sessionKey), digest);
+  return database.loadArtifact(sessionKey, generation, digest);
 }
 
 async function saveReferenceMetadata(database: CreativeStudioDatabase, sessionKey: string, generation: number, value: unknown) {
-  return database.saveReferenceMetadata(sessionKey, generation, await incarnation(database, sessionKey), value);
+  return database.saveReferenceMetadata(await capability(database, sessionKey), generation, value);
 }
 
 async function savePreviewMetadata(database: CreativeStudioDatabase, sessionKey: string, generation: number, value: unknown) {
-  return database.savePreviewMetadata(sessionKey, generation, await incarnation(database, sessionKey), value);
+  return database.savePreviewMetadata(await capability(database, sessionKey), generation, value);
 }
 
 function digestKey(index: number): string {
@@ -269,6 +259,13 @@ async function rawGetAll(factory: IDBFactory, name: string, store: string): Prom
   return values;
 }
 
+async function rawSessionIncarnation(factory: IDBFactory, name: string, sessionKey: string): Promise<string> {
+  const rows = await rawGetAll(factory, name, CREATIVE_STUDIO_SESSIONS_STORE) as Array<Record<string, unknown>>;
+  const value = rows.find((entry) => entry.sessionKey === sessionKey)?.incarnation;
+  if (typeof value !== 'string') throw new Error('Expected an internal Creative Studio session incarnation.');
+  return value;
+}
+
 function failRequestAt(failAt: number, error: Error | DOMException = new Error('injected request failure')) {
   let call = 0;
   return <T>(request: IDBRequest<T>, failureMessage: string): Promise<T> => {
@@ -439,7 +436,7 @@ describe('Creative Studio local database', () => {
     expect(await saveArtifact(checked, key, 0, unrelated)).toMatchObject({ status: 'invalid' });
 
     const rows = await rawGetAll(factory, name, CREATIVE_STUDIO_ARTIFACTS_STORE) as Array<Record<string, unknown>>;
-    expect(rows).toContainEqual({ key: [key, graph.digest], sessionKey: key, sessionIncarnation: await incarnation(checked, key), generation: 0, digest: graph.digest, canonical: canonicalCreativeStudioArtifactV1(graph.candidate), createdAt: 7 });
+    expect(rows).toContainEqual({ key: [key, graph.digest], sessionKey: key, sessionIncarnation: await rawSessionIncarnation(factory, name, key), generation: 0, digest: graph.digest, canonical: canonicalCreativeStudioArtifactV1(graph.candidate), createdAt: 7 });
   });
 
   it('requires an exact stored brand and rejects critique, decision, and preview rows until the candidate exists', async () => {
@@ -464,13 +461,38 @@ describe('Creative Studio local database', () => {
     expect(await savePreviewMetadata(checked, key, 0, previewValue)).toMatchObject({ status: 'created' });
   });
 
+  it('rejects candidate admission when raw reference role or dimensions drift under the retained board digest', async () => {
+    const factory = new IDBFactory();
+    const name = `studio-forged-reference-${Math.random()}`;
+    const checked = new CreativeStudioDatabase({ indexedDb: factory, databaseName: name });
+    const graph = await candidateGraph();
+    await createSession(checked, key, graph.baseSession);
+    await saveArtifact(checked, key, 0, graph.briefValue);
+    await saveReferenceMetadata(checked, key, 0, graph.board);
+    await saveArtifact(checked, key, 0, graph.directionValue);
+    await moveToReview(checked, key, [graph.digest], graph.baseSession);
+    const exact = (await rawGetAll(factory, name, CREATIVE_STUDIO_REFERENCES_STORE) as Array<Record<string, unknown>>)[0]!;
+    const reference = (exact.references as Array<Record<string, unknown>>)[0]!;
+    for (const forged of [{ ...reference, role: 'typography' }, { ...reference, width: 3 }, { ...reference, height: 3 }]) {
+      await rawPut(factory, name, CREATIVE_STUDIO_REFERENCES_STORE, { ...exact, references: [forged] });
+      expect(await saveArtifact(checked, key, 0, graph.candidate)).toMatchObject({ status: 'invalid' });
+    }
+    const proof = JSON.parse(exact.proofCanonical as string) as { references: Array<Record<string, unknown>> };
+    const forgedReference = { ...reference, width: 4 };
+    const forgedProof = { ...proof, references: [{ ...proof.references[0], width: 4 }] };
+    await rawPut(factory, name, CREATIVE_STUDIO_REFERENCES_STORE, { ...exact, references: [forgedReference], proofCanonical: canonicalCreativeStudioArtifactV1(forgedProof) });
+    expect(await saveArtifact(checked, key, 0, graph.candidate)).toMatchObject({ status: 'invalid' });
+    await rawPut(factory, name, CREATIVE_STUDIO_REFERENCES_STORE, exact);
+    expect(await saveArtifact(checked, key, 0, graph.candidate)).toMatchObject({ status: 'created' });
+  });
+
   it('rejects every downstream write and selection when a raw dependency has a forged canonical digest', async () => {
     const factory = new IDBFactory();
     const name = `studio-forged-dependency-${Math.random()}`;
     const checked = new CreativeStudioDatabase({ indexedDb: factory, databaseName: name });
     const graph = await candidateGraph();
     expect(await createSession(checked, key, graph.baseSession)).toMatchObject({ status: 'created' });
-    const currentIncarnation = await incarnation(checked, key);
+    const currentIncarnation = await rawSessionIncarnation(factory, name, key);
     expect(await saveArtifact(checked, key, 0, graph.briefValue)).toMatchObject({ status: 'created' });
     expect(await saveReferenceMetadata(checked, key, 0, graph.board)).toMatchObject({ status: 'created' });
     expect(await saveArtifact(checked, key, 0, graph.directionValue)).toMatchObject({ status: 'created' });
@@ -535,6 +557,24 @@ describe('Creative Studio local database', () => {
     await rawPut(factory, name, CREATIVE_STUDIO_REFERENCES_STORE, { ...exactReference, sessionIncarnation: 'f'.repeat(32) });
     expect(await checked.saveSession(key, 4, selected)).toMatchObject({ status: 'invalid' });
     await rawPut(factory, name, CREATIVE_STUDIO_REFERENCES_STORE, exactReference);
+
+    const exactReferenceMetadata = (exactReference.references as Array<Record<string, unknown>>)[0]!;
+    for (const forged of [{ ...exactReferenceMetadata, role: 'typography' }, { ...exactReferenceMetadata, width: 3 }, { ...exactReferenceMetadata, height: 3 }]) {
+      await rawPut(factory, name, CREATIVE_STUDIO_REFERENCES_STORE, { ...exactReference, references: [forged] });
+      expect(await checked.saveSession(key, 4, selected)).toMatchObject({ status: 'invalid' });
+    }
+    await rawPut(factory, name, CREATIVE_STUDIO_REFERENCES_STORE, exactReference);
+
+    const exactPreview = (await rawGetAll(factory, name, CREATIVE_STUDIO_PREVIEWS_STORE) as Array<Record<string, unknown>>)[0]!;
+    const exactPreviewMetadata = exactPreview.metadata as Record<string, unknown>;
+    for (const metadata of [{ ...exactPreviewMetadata, previewWidth: 3 }, { ...exactPreviewMetadata, previewHeight: 3 }, { ...exactPreviewMetadata, previewByteLength: 17 }]) {
+      await rawPut(factory, name, CREATIVE_STUDIO_PREVIEWS_STORE, { ...exactPreview, metadata });
+      expect(await checked.saveSession(key, 4, selected)).toMatchObject({ status: 'invalid' });
+    }
+    const forgedPreviewMetadata = { ...exactPreviewMetadata, previewByteLength: 18 };
+    await rawPut(factory, name, CREATIVE_STUDIO_PREVIEWS_STORE, { ...exactPreview, metadata: forgedPreviewMetadata, artifactCanonical: canonicalCreativeStudioArtifactV1(forgedPreviewMetadata) });
+    expect(await checked.saveSession(key, 4, selected)).toMatchObject({ status: 'invalid' });
+    await rawPut(factory, name, CREATIVE_STUDIO_PREVIEWS_STORE, exactPreview);
     expect(await checked.saveSession(key, 4, selected)).toMatchObject({ status: 'created' });
   });
 
@@ -565,37 +605,39 @@ describe('Creative Studio local database', () => {
     expect(await checked.saveSession(key, 5, { ...graph.baseSession, phase: 'published', candidateDigests: [graph.digest], selectedCandidateDigest: graph.digest, publishedReceiptDigest: await digestCreativeStudioArtifactV1(receipt) })).toMatchObject({ status: 'invalid' });
   });
 
-  it.each(['persistent', 'ephemeral'] as const)('rejects true %s A→B→A child-write ABA even when generation is reused', async (mode) => {
+  it.each(['persistent', 'ephemeral'] as const)('rejects true %s A→B→A child-write ABA with the same key, generation, and visible id', async (mode) => {
     const factory = new IDBFactory();
     const name = `studio-aba-${mode}-${Math.random()}`;
     const checked = mode === 'persistent' ? new CreativeStudioDatabase({ indexedDb: factory, databaseName: name }) : new CreativeStudioDatabase();
     const first = await persistCandidateGraph(checked, key, 1);
-    const firstIncarnation = await incarnation(checked, key);
+    const firstCapability = await capability(checked, key);
+    expect(Object.keys(firstCapability)).toEqual(['sessionKey']);
+    expect(firstCapability.sessionKey).toBe(key);
     expect(await savePreviewMetadata(checked, key, 1, { ...preview(), candidateDigest: first.digest })).toMatchObject({ status: 'created' });
     expect(await checked.deleteSession(key)).toMatchObject({ status: 'deleted' });
 
     const second = await candidateGraph(2);
     expect(await createSession(checked, key, second.baseSession)).toMatchObject({ status: 'created' });
-    const secondIncarnation = await incarnation(checked, key);
-    expect(secondIncarnation).not.toBe(firstIncarnation);
     expect(await checked.deleteSession(key)).toMatchObject({ status: 'deleted' });
 
     const third = await candidateGraph(1);
-    expect(await createSession(checked, key, third.baseSession)).toMatchObject({ status: 'created' });
-    const thirdIncarnation = await incarnation(checked, key);
-    expect(thirdIncarnation).not.toBe(firstIncarnation);
-    expect(thirdIncarnation).not.toBe(secondIncarnation);
-    expect(await checked.saveArtifact(key, 1, firstIncarnation, third.briefValue)).toMatchObject({ status: 'invalid' });
-    expect(await checked.saveReferenceMetadata(key, 1, firstIncarnation, third.board)).toMatchObject({ status: 'invalid' });
-    expect(await checked.savePreviewMetadata(key, 1, firstIncarnation, { ...preview(), candidateDigest: third.digest })).toMatchObject({ status: 'invalid' });
+    const created = await createSession(checked, key, third.baseSession);
+    expect(created).toEqual({ status: 'created', persistence: mode });
+    expect(await checked.listSessions()).toMatchObject({ sessions: [{ sessionKey: key }] });
+    expect(Object.keys((await checked.listSessions()).sessions[0]!).sort()).toEqual(['createdAt', 'session', 'sessionKey', 'updatedAt', 'version']);
+    expect(await checked.saveArtifact(Object.freeze({ sessionKey: key }), 1, third.briefValue)).toMatchObject({ status: 'invalid' });
+    expect(await checked.saveArtifact(firstCapability, 1, third.briefValue)).toMatchObject({ status: 'invalid' });
+    expect(await checked.saveReferenceMetadata(firstCapability, 1, third.board)).toMatchObject({ status: 'invalid' });
     expect(await saveArtifact(checked, key, 1, third.briefValue)).toMatchObject({ status: 'created' });
     expect(await saveReferenceMetadata(checked, key, 1, third.board)).toMatchObject({ status: 'created' });
     expect(await saveArtifact(checked, key, 1, third.directionValue)).toMatchObject({ status: 'created' });
     await moveToReview(checked, key, [third.digest], third.baseSession);
     expect(await saveArtifact(checked, key, 1, third.candidate)).toMatchObject({ status: 'created' });
+    expect(await checked.savePreviewMetadata(firstCapability, 1, { ...preview(), candidateDigest: third.digest })).toMatchObject({ status: 'invalid' });
     expect(await savePreviewMetadata(checked, key, 1, { ...preview(), candidateDigest: third.digest })).toMatchObject({ status: 'created' });
 
     if (mode === 'persistent') {
+      const thirdIncarnation = await rawSessionIncarnation(factory, name, key);
       for (const store of [CREATIVE_STUDIO_ARTIFACTS_STORE, CREATIVE_STUDIO_REFERENCES_STORE, CREATIVE_STUDIO_PREVIEWS_STORE]) {
         const rows = await rawGetAll(factory, name, store) as Array<Record<string, unknown>>;
         expect(rows.length).toBeGreaterThan(0);
@@ -660,11 +702,14 @@ describe('Creative Studio local database', () => {
     const canonicals = artifacts.map((item) => item.canonical);
     expect(canonicals).toContain(canonicalCreativeStudioArtifactV1(legitimateProse));
     expect(canonicals.some((canonical) => typeof canonical === 'string' && canonical.includes('<svg'))).toBe(false);
-    expect(references).toEqual([{ key: [key, graph.referenceBoardDigest], sessionKey: key, sessionIncarnation: await incarnation(checked, key), generation: 0, digest: graph.referenceBoardDigest, references: [{ digest: candidateDigest, role: 'mood', width: 2, height: 2 }], createdAt: 10 }]);
+    expect(references).toHaveLength(1);
+    expect(references[0]).toMatchObject({ key: [key, graph.referenceBoardDigest], sessionKey: key, sessionIncarnation: await rawSessionIncarnation(factory, name, key), generation: 0, digest: graph.referenceBoardDigest, references: [{ digest: candidateDigest, role: 'mood', width: 2, height: 2 }], createdAt: 10 });
+    expect(references[0]!.proofDigest).toMatch(/^[a-f0-9]{64}$/u);
+    expect(references[0]!.proofCanonical).not.toContain('data:image');
     expect(previews).toHaveLength(1);
-    expect(Object.keys(previews[0]!).sort()).toEqual(['createdAt', 'digest', 'generation', 'key', 'metadata', 'sessionIncarnation', 'sessionKey']);
+    expect(Object.keys(previews[0]!).sort()).toEqual(['artifactCanonical', 'artifactDigest', 'createdAt', 'digest', 'generation', 'key', 'metadata', 'sessionIncarnation', 'sessionKey']);
     expect(previews[0]!.metadata).toEqual(previewValue);
-    expect(JSON.stringify([...artifacts, ...references, ...previews])).not.toMatch(/data:image|<svg|reference-board/iu);
+    expect(JSON.stringify([...artifacts, ...references, ...previews])).not.toMatch(/data:image|<svg|quiet reference/iu);
     expect(JSON.stringify(artifacts)).toContain('data:');
     expect(JSON.stringify(artifacts)).toContain('base64');
     expect([...artifacts, ...references, ...previews].some((value) => value instanceof Blob)).toBe(false);
@@ -688,7 +733,8 @@ describe('Creative Studio local database', () => {
 
     const artifactSeam = boundedWriteSeam('artifacts');
     const artifactDb = new CreativeStudioDatabase({ idbEnvelope: artifactSeam.envelope, idbRequestResult: artifactSeam.requestResult });
-    expect(await artifactDb.saveArtifact(key, 0, testIncarnation, direction('-bounded'))).toMatchObject({ status: 'created' });
+    const artifactCapability = await capability(artifactDb, key);
+    expect(await artifactDb.saveArtifact(artifactCapability, 0, direction('-bounded'))).toMatchObject({ status: 'created' });
     expect(artifactSeam.getAllLimits).toEqual([
       CREATIVE_STUDIO_STORAGE_POLICY.maxArtifactsPerSession + 1,
       CREATIVE_STUDIO_STORAGE_POLICY.maxReferencesPerSession + 1,
@@ -769,7 +815,7 @@ describe('Creative Studio local database', () => {
     const name = `studio-published-quarantine-${Math.random()}`;
     const checked = new CreativeStudioDatabase({ indexedDb: factory, databaseName: name });
     await createSession(checked, key, session());
-    const currentIncarnation = await incarnation(checked, key);
+    const currentIncarnation = await rawSessionIncarnation(factory, name, key);
     const receipt = { version: CREATIVE_STUDIO_V1, kind: 'studio-receipt', briefDigest: d, source: session().source, candidateDigest, previewDigest, decisionDigest: digestKey(50), outcome: 'published' } as const;
     const receiptDigest = await digestCreativeStudioArtifactV1(receipt);
     await rawPut(factory, name, CREATIVE_STUDIO_ARTIFACTS_STORE, { key: [key, receiptDigest], sessionKey: key, sessionIncarnation: currentIncarnation, generation: 0, digest: receiptDigest, canonical: canonicalCreativeStudioArtifactV1(receipt), createdAt: 1 });
@@ -785,7 +831,7 @@ describe('Creative Studio local database', () => {
     let getterCalls = 0;
     const hostile = Object.create(null) as Record<string, unknown>;
     Object.defineProperty(hostile, 'role', { enumerable: true, get: () => { getterCalls += 1; throw new Error('getter'); } });
-    const checked = new CreativeStudioDatabase({ indexedDb: factory, databaseName: name, idbRequestResult: overrideRequestAt(4, hostile) });
+    const checked = new CreativeStudioDatabase({ indexedDb: factory, databaseName: name, idbRequestResult: overrideRequestAt(3, hostile) });
     expect(await saveReferenceMetadata(checked, key, 0, referenceBoard('x'))).toMatchObject({ status: 'conflict' });
     expect(getterCalls).toBe(0);
   });
@@ -820,7 +866,7 @@ describe('Creative Studio local database', () => {
     const baseline = new CreativeStudioDatabase({ indexedDb: factory, databaseName: name });
     const graph = await persistCandidateGraph(baseline, key);
 
-    const cappedArtifact = new CreativeStudioDatabase({ indexedDb: factory, databaseName: name, idbRequestResult: overrideRequestAt(13, CREATIVE_STUDIO_STORAGE_POLICY.maxArtifacts) });
+    const cappedArtifact = new CreativeStudioDatabase({ indexedDb: factory, databaseName: name, idbRequestResult: overrideRequestAt(12, CREATIVE_STUDIO_STORAGE_POLICY.maxArtifacts) });
     expect(await saveArtifact(cappedArtifact, key, 0, direction())).toMatchObject({ status: 'quota-exceeded' });
 
     const largeCanonical = canonicalCreativeStudioArtifactV1(largeBrief(900));
@@ -830,13 +876,13 @@ describe('Creative Studio local database', () => {
       const sessionKey = digestKey(1_000 + index);
       return { key: [sessionKey, largeDigest], sessionKey, sessionIncarnation: testIncarnation, generation: 0, digest: largeDigest, canonical: largeCanonical, createdAt: index };
     });
-    const cappedArtifactBytes = new CreativeStudioDatabase({ indexedDb: factory, databaseName: name, idbRequestResult: overrideRequestAt(12, storedRows) });
+    const cappedArtifactBytes = new CreativeStudioDatabase({ indexedDb: factory, databaseName: name, idbRequestResult: overrideRequestAt(11, storedRows) });
     expect(await saveArtifact(cappedArtifactBytes, key, 0, direction('-bytes'))).toMatchObject({ status: 'quota-exceeded' });
 
-    const cappedReference = new CreativeStudioDatabase({ indexedDb: factory, databaseName: name, idbRequestResult: overrideRequestAt(6, CREATIVE_STUDIO_STORAGE_POLICY.maxReferences) });
+    const cappedReference = new CreativeStudioDatabase({ indexedDb: factory, databaseName: name, idbRequestResult: overrideRequestAt(5, CREATIVE_STUDIO_STORAGE_POLICY.maxReferences) });
     expect(await saveReferenceMetadata(cappedReference, key, 0, referenceBoard('cap'))).toMatchObject({ status: 'quota-exceeded' });
 
-    const cappedPreview = new CreativeStudioDatabase({ indexedDb: factory, databaseName: name, idbRequestResult: overrideRequestAt(12, CREATIVE_STUDIO_STORAGE_POLICY.maxPreviews) });
+    const cappedPreview = new CreativeStudioDatabase({ indexedDb: factory, databaseName: name, idbRequestResult: overrideRequestAt(11, CREATIVE_STUDIO_STORAGE_POLICY.maxPreviews) });
     expect(await savePreviewMetadata(cappedPreview, key, 0, { ...preview(), candidateDigest: graph.digest })).toMatchObject({ status: 'quota-exceeded' });
   });
 
@@ -908,7 +954,7 @@ describe('Creative Studio local database', () => {
     await expect(loadArtifact(second, key, 0, savedDigest)).resolves.toEqual({ status: 'loaded', artifact: savedArtifact, persistence: 'persistent' });
     expect(await second.saveSession(key, 1, { ...session(), phase: 'directions' })).toMatchObject({ status: 'created' });
     await expect(first.listSessions()).resolves.toMatchObject({ status: 'listed', sessions: [{ sessionKey: key, version: 2, session: { phase: 'directions' } }] });
-    await rawPut(factory, name, CREATIVE_STUDIO_ARTIFACTS_STORE, { key: [key, savedDigest], sessionKey: key, sessionIncarnation: await incarnation(second, key), generation: 0, digest: savedDigest, canonical: canonicalCreativeStudioArtifactV1(direction('-tampered')), createdAt: 1 });
+    await rawPut(factory, name, CREATIVE_STUDIO_ARTIFACTS_STORE, { key: [key, savedDigest], sessionKey: key, sessionIncarnation: await rawSessionIncarnation(factory, name, key), generation: 0, digest: savedDigest, canonical: canonicalCreativeStudioArtifactV1(direction('-tampered')), createdAt: 1 });
     await expect(loadArtifact(second, key, 0, savedDigest)).resolves.toEqual({ status: 'corrupt', artifact: null, persistence: 'persistent' });
   });
 });
