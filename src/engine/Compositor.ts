@@ -469,6 +469,10 @@ const paintImageFragmentShader = [
   'in vec2 vUv;',
   'uniform sampler2D uSource;',
   'uniform sampler2D uPaint;',
+  // The regional path allocates paint at the exact dirty-rectangle size rather
+  // than a document-sized staging texture. Values are normalized, top-left
+  // origin: x, y, width, height.
+  'uniform vec4 uPaintRect;',
   'uniform float uOpacity;',
   'uniform int uMode;',
   'out vec4 outColor;',
@@ -482,7 +486,8 @@ const paintImageFragmentShader = [
   '}',
   'void main() {',
   '  vec4 dst = texture(uSource, vUv);',
-  '  vec4 paint = texture(uPaint, vec2(vUv.x, 1.0 - vUv.y));',
+  '  vec2 paintUv = vec2((vUv.x - uPaintRect.x) / uPaintRect.z, (1.0 - vUv.y - uPaintRect.y) / uPaintRect.w);',
+  '  vec4 paint = texture(uPaint, paintUv);',
   '  if (uMode == 3) {',
   '    outColor = vec4(srgb_to_linear(clamp(paint.rgb, 0.0, 1.0)), paint.a);',
   '  } else if (uMode == 2) {',
@@ -491,6 +496,24 @@ const paintImageFragmentShader = [
   '  } else {',
   '    outColor = srcOver(dst, paint, clamp(uOpacity, 0.0, 1.0));',
   '  }',
+  '}',
+].join('\n');
+
+/** Replace-only paint path. It has no destination sampler, so attaching the
+ * destination texture cannot form an illegal WebGL feedback loop. */
+const replaceImageFragmentShader = [
+  '#version 300 es',
+  'precision highp float;',
+  'precision highp sampler2D;',
+  'in vec2 vUv;',
+  'uniform sampler2D uPaint;',
+  'uniform vec4 uPaintRect;',
+  'out vec4 outColor;',
+  colorManagementGLSL,
+  'void main() {',
+  '  vec2 paintUv = vec2((vUv.x - uPaintRect.x) / uPaintRect.z, (1.0 - vUv.y - uPaintRect.y) / uPaintRect.w);',
+  '  vec4 paint = texture(uPaint, paintUv);',
+  '  outColor = vec4(srgb_to_linear(clamp(paint.rgb, 0.0, 1.0)), paint.a);',
   '}',
 ].join('\n');
 
@@ -541,6 +564,7 @@ export class Compositor {
   private readonly histogramProgram: Program;
   private readonly paintCoverageProgram: Program;
   private readonly paintImageProgram: Program;
+  private readonly replaceImageProgram: Program;
   private readonly resampleProgram: Program;
   private readonly ops: OpExecutor;
   private accumulatorA: Framebuffer | null = null;
@@ -577,7 +601,7 @@ export class Compositor {
   private liquifyTexture: Texture | null = null;
   // Reused per-stroke coverage texture for dirty-rect brush uploads (texSubImage2D per move).
   private coverageStrokeTexture: Texture | null = null;
-  /** Reused full-drawable staging texture for {@link applyImageRegionToDrawable}. */
+  /** Reused dirty-rectangle staging texture for {@link applyImageRegionToDrawable}. */
   private imageRegionTexture: Texture | null = null;
   // sRGB backdrop for the area around the document; theme-driven (see setBackdrop).
   private backdrop: readonly [number, number, number] = [0.094, 0.094, 0.094];
@@ -604,6 +628,7 @@ export class Compositor {
     this.histogramProgram = new Program(this.gl, fullscreenVertexShader, histogramFragmentShader);
     this.paintCoverageProgram = new Program(this.gl, fullscreenVertexShader, paintCoverageFragmentShader);
     this.paintImageProgram = new Program(this.gl, fullscreenVertexShader, paintImageFragmentShader);
+    this.replaceImageProgram = new Program(this.gl, fullscreenVertexShader, replaceImageFragmentShader);
     this.resampleProgram = new Program(this.gl, fullscreenVertexShader, resampleFragmentShader);
     this.ops = new OpExecutor(this.gl, this.formats, this.pool, this.quad);
     this.layerStyles = new LayerStyleRenderer(this.gl, this.pool, this.quad, this.ops, (
@@ -1087,6 +1112,7 @@ export class Compositor {
     this.histogramProgram.destroy();
     this.paintCoverageProgram.destroy();
     this.paintImageProgram.destroy();
+    this.replaceImageProgram.destroy();
     this.resampleProgram.destroy();
     this.ops.dispose();
     this.quad.destroy();
@@ -1591,14 +1617,22 @@ export class Compositor {
 
     const temp = this.pool.acquire(width, height);
     temp.bind();
-    this.paintImageProgram.use();
-    destination.bind(0);
-    paintTexture.bind(1);
-    this.paintImageProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    this.paintImageProgram.setUniform('uPaint', { kind: 'sampler2D', value: 1 });
-    this.paintImageProgram.setUniform('uOpacity', opacity);
-    this.paintImageProgram.setUniform('uMode', { kind: 'int', value: replace ? 3 : kind === 'mask' ? 2 : 0 });
-    this.quad.drawFullscreen(this.paintImageProgram);
+    const program = replace ? this.replaceImageProgram : this.paintImageProgram;
+    program.use();
+    if (replace) {
+      paintTexture.bind(0);
+      program.setUniform('uPaint', { kind: 'sampler2D', value: 0 });
+      program.setUniform('uPaintRect', [0, 0, 1, 1]);
+    } else {
+      destination.bind(0);
+      paintTexture.bind(1);
+      program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      program.setUniform('uPaint', { kind: 'sampler2D', value: 1 });
+      program.setUniform('uPaintRect', [0, 0, 1, 1]);
+      program.setUniform('uOpacity', opacity);
+      program.setUniform('uMode', { kind: 'int', value: kind === 'mask' ? 2 : 0 });
+    }
+    this.quad.drawFullscreen(program);
     this.copyTexture(temp.texture, destination);
     this.pool.release(temp);
     paintTexture.destroy();
@@ -1635,28 +1669,31 @@ export class Compositor {
     replace = false,
   ): boolean {
     const destination = this.drawableTexture(layerId, kind);
-    const source = this.resources.getTexture(sourceId);
+    const source = replace ? null : this.resources.getTexture(sourceId);
 
-    if (!destination || !source || destination.width !== width || destination.height !== height
-      || source.width !== width || source.height !== height) {
+    if (!destination || destination.width !== width || destination.height !== height
+      || (!replace && (!source || source.width !== width || source.height !== height))) {
       return false;
     }
 
-    const rx = Math.max(0, Math.min(Math.floor(rect.x), width - 1));
-    const ry = Math.max(0, Math.min(Math.floor(rect.y), height - 1));
-    const rw = Math.max(0, Math.min(Math.ceil(rect.w), width - rx));
-    const rh = Math.max(0, Math.min(Math.ceil(rect.h), height - ry));
-
-    if (rw <= 0 || rh <= 0 || pixels.length < rw * rh * 4) {
+    // Region edits are checked transactions: silently clamping malformed
+    // geometry could mutate a different rectangle than the readback/history
+    // witness. Refuse it before allocating, binding, or writing anything.
+    if (!Number.isFinite(rect.x) || !Number.isFinite(rect.y) || !Number.isFinite(rect.w) || !Number.isFinite(rect.h)
+      || !Number.isInteger(rect.x) || !Number.isInteger(rect.y) || !Number.isInteger(rect.w) || !Number.isInteger(rect.h)
+      || rect.x < 0 || rect.y < 0 || rect.w <= 0 || rect.h <= 0
+      || rect.x + rect.w > width || rect.y + rect.h > height
+      || pixels.byteLength !== rect.w * rect.h * 4) {
       return false;
     }
+    const { x: rx, y: ry, w: rw, h: rh } = rect;
 
     let paintTexture = this.imageRegionTexture;
 
     if (!paintTexture) {
       paintTexture = new Texture(this.gl, {
-        width,
-        height,
+        width: rw,
+        height: rh,
         internalFormat: this.gl.RGBA8,
         format: this.gl.RGBA,
         type: this.gl.UNSIGNED_BYTE,
@@ -1664,11 +1701,11 @@ export class Compositor {
         wrap: this.gl.CLAMP_TO_EDGE,
       });
       this.imageRegionTexture = paintTexture;
-    } else if (paintTexture.width !== width || paintTexture.height !== height) {
-      paintTexture.resize(width, height);
+    } else if (paintTexture.width !== rw || paintTexture.height !== rh) {
+      paintTexture.resize(rw, rh);
     }
 
-    paintTexture.uploadSubPixels(rx, ry, rw, rh, pixels, this.gl.RGBA, this.gl.UNSIGNED_BYTE);
+    paintTexture.uploadPixels(pixels.subarray(0, rw * rh * 4), this.gl.RGBA, this.gl.UNSIGNED_BYTE);
 
     // The paint shader samples the paint texture flipped vertically
     // (1.0 - vUv.y), so a row uploaded at top-left `ry` lands at framebuffer
@@ -1681,14 +1718,22 @@ export class Compositor {
         target.bind();
         this.gl.enable(this.gl.SCISSOR_TEST);
         this.gl.scissor(rx, scissorY, rw, rh);
-        this.paintImageProgram.use();
-        source.bind(0);
-        paintTexture.bind(1);
-        this.paintImageProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-        this.paintImageProgram.setUniform('uPaint', { kind: 'sampler2D', value: 1 });
-        this.paintImageProgram.setUniform('uOpacity', opacity);
-        this.paintImageProgram.setUniform('uMode', { kind: 'int', value: replace ? 3 : kind === 'mask' ? 2 : 0 });
-        this.quad.drawFullscreen(this.paintImageProgram);
+        const program = replace ? this.replaceImageProgram : this.paintImageProgram;
+        program.use();
+        if (replace) {
+          paintTexture.bind(0);
+          program.setUniform('uPaint', { kind: 'sampler2D', value: 0 });
+          program.setUniform('uPaintRect', [rx / width, ry / height, rw / width, rh / height]);
+        } else {
+          source!.bind(0);
+          paintTexture.bind(1);
+          program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+          program.setUniform('uPaint', { kind: 'sampler2D', value: 1 });
+          program.setUniform('uPaintRect', [rx / width, ry / height, rw / width, rh / height]);
+          program.setUniform('uOpacity', opacity);
+          program.setUniform('uMode', { kind: 'int', value: kind === 'mask' ? 2 : 0 });
+        }
+        this.quad.drawFullscreen(program);
       } finally {
         target.destroy();
       }
@@ -1798,6 +1843,19 @@ export class Compositor {
   readCompositePixelsSrgb(document: Document): ReadbackPixels {
     const composite = this.composite(document);
     return this.readTextureSrgb(composite.texture, document.width, document.height, false);
+  }
+
+  /**
+   * Bounded sibling of {@link readCompositePixelsSrgb}. Retouch tools use this
+   * instead of materialising a document-sized CPU buffer when Sample Merged is
+   * selected for a small dab.
+   */
+  readCompositeRegionPixelsSrgb(
+    document: Document,
+    rect: { x: number; y: number; w: number; h: number },
+  ): ReadbackPixels | null {
+    const composite = this.composite(document);
+    return this.readback.readTextureRegionSrgb(composite.texture, document.width, document.height, rect, false);
   }
 
   /**

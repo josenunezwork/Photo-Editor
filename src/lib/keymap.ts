@@ -122,7 +122,6 @@ export const TOOL_SHORTCUTS: Record<ToolId, string> = {
   gradient: 'G',
   clone: 'S',
   heal: 'J',
-  patch: 'Shift+J',
   dodgeBurn: 'O',
   sponge: 'Shift+O',
   blurSharpen: 'Shift+U',
@@ -186,7 +185,6 @@ export const TOOL_LABELS: Record<ToolId, string> = {
   gradient: 'Gradient',
   clone: 'Clone',
   heal: 'Healing Brush',
-  patch: 'Patch',
   dodgeBurn: 'Dodge / Burn',
   sponge: 'Sponge',
   blurSharpen: 'Blur / Sharpen',
@@ -321,7 +319,6 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Bucket fill', shortcut: TOOL_SHORTCUTS.bucket },
       { action: 'Clone stamp', shortcut: TOOL_SHORTCUTS.clone },
       { action: 'Healing brush', shortcut: TOOL_SHORTCUTS.heal },
-      { action: 'Patch', shortcut: TOOL_SHORTCUTS.patch },
       { action: 'Dodge / Burn', shortcut: TOOL_SHORTCUTS.dodgeBurn },
       { action: 'Sponge', shortcut: TOOL_SHORTCUTS.sponge },
       { action: 'Blur / Sharpen', shortcut: TOOL_SHORTCUTS.blurSharpen },
@@ -950,7 +947,7 @@ export function toolForKey(key: string, shiftKey: boolean, activeTool: ToolId): 
   if (key === 'e') return 'eraser';
   if (key === 'g') return shiftKey ? 'bucket' : 'gradient';
   if (key === 's' && !shiftKey) return 'clone';
-  if (key === 'j') return shiftKey ? 'patch' : 'heal';
+  if (key === 'j') return 'heal';
   if (key === 'o') return shiftKey ? 'sponge' : 'dodgeBurn';
   if (key === 'u') return shiftKey ? 'blurSharpen' : 'smudge';
   // Cmd/Ctrl+Shift+P (Project Hub) is claimed by the command branch above, so

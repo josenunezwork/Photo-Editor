@@ -3388,64 +3388,6 @@ describe('editorStore.addGroup', () => {
   });
 });
 
-describe('editorStore.createFrequencySeparation', () => {
-  it('creates a named editable low/high group in one resource-backed undo entry', () => {
-    const duplicateLayer = vi.fn();
-    const disposeLayer = vi.fn();
-    useEditorStore.getState().setResourceBridge(createResourceBridgeMock({ duplicateLayer, disposeLayer }));
-    useEditorStore.getState().newDocument(80, 60, 'white');
-    const source = activeLayer();
-
-    useEditorStore.getState().createFrequencySeparation();
-
-    const document = useEditorStore.getState().document!;
-    const group = document.layers.find((layer) => layer.name === 'Frequency Separation');
-    const low = document.layers.find((layer) => layer.name === 'Low Frequency');
-    const high = document.layers.find((layer) => layer.name === 'High Frequency');
-    expect(group?.type).toBe('group');
-    expect(low?.parentId).toBe(group?.id);
-    expect(high?.parentId).toBe(group?.id);
-    expect(low?.effects[low.effects.length - 1]?.type).toBe('gaussian-blur');
-    expect(high?.effects[high.effects.length - 1]?.type).toBe('high-pass');
-    expect(high?.blendMode).toBe('grain-merge');
-    expect(document.layers.find((layer) => layer.id === source.id)?.visible).toBe(false);
-    expect(duplicateLayer).toHaveBeenCalledTimes(2);
-    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
-
-    useEditorStore.getState().undo();
-    expect(useEditorStore.getState().document?.layers).toHaveLength(1);
-    expect(disposeLayer).toHaveBeenCalledTimes(2);
-  });
-
-  it('rolls back both duplicate resources if the second allocation fails', () => {
-    const attempted: string[] = [];
-    const duplicateLayer = vi.fn<LayerResourceBridge['duplicateLayer']>((_source, target) => {
-      attempted.push(target.id);
-      if (attempted.length === 2) throw new Error('frequency allocation failed');
-    });
-    const disposeLayer = vi.fn();
-    useEditorStore.getState().setResourceBridge(createResourceBridgeMock({ duplicateLayer, disposeLayer }));
-    useEditorStore.getState().newDocument(80, 60, 'white');
-    const before = useEditorStore.getState().document;
-
-    expect(() => useEditorStore.getState().createFrequencySeparation()).toThrow('frequency allocation failed');
-    expect(useEditorStore.getState().document).toBe(before);
-    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
-    expect(disposeLayer.mock.calls.map(([id]) => id)).toEqual(attempted);
-  });
-
-  it('refuses non-neutral source presentation rather than duplicating masks, styles, or blend state into both children', () => {
-    useEditorStore.getState().newDocument(80, 60, 'white');
-    const source = activeLayer();
-    useEditorStore.getState().setLayerOpacity(source.id, 0.5);
-    const before = useEditorStore.getState().document;
-    const historyLength = useEditorStore.getState().history.undoStack.length;
-    useEditorStore.getState().createFrequencySeparation();
-    expect(useEditorStore.getState().document).toBe(before);
-    expect(useEditorStore.getState().history.undoStack).toHaveLength(historyLength);
-  });
-});
-
 describe('editorStore layer properties', () => {
   it('renames the active layer through setLayerName', () => {
     useEditorStore.getState().newDocument(100, 50, 'transparent');

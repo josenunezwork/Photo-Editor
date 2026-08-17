@@ -39,7 +39,6 @@ const TOOL_IDS = [
   'gradient',
   'clone',
   'heal',
-  'patch',
   'dodgeBurn',
   'sponge',
   'blurSharpen',
@@ -141,7 +140,7 @@ describe('TOOL_SHORTCUTS', () => {
       ['v', false, 'move'], ['m', false, 'marquee'], ['l', false, 'lasso'], ['l', true, 'liquify'],
       ['w', false, 'wand'], ['w', true, 'magneticLasso'], ['c', false, 'crop'], ['b', false, 'brush'], ['n', false, 'pencil'],
       ['e', false, 'eraser'], ['g', false, 'gradient'], ['g', true, 'bucket'], ['s', false, 'clone'],
-      ['j', false, 'heal'], ['j', true, 'patch'], ['o', false, 'dodgeBurn'], ['o', true, 'sponge'], ['u', true, 'blurSharpen'],
+      ['j', false, 'heal'], ['j', true, 'heal'], ['o', false, 'dodgeBurn'], ['o', true, 'sponge'], ['u', true, 'blurSharpen'],
       ['u', false, 'smudge'], ['i', false, 'picker'], ['z', false, 'zoom'], ['h', false, 'hand'],
       ['t', false, 'text'], ['p', false, 'pen'], ['p', true, 'shape'],
     ] as const;
@@ -315,8 +314,7 @@ describe('shortcut search helpers', () => {
   it('counts visible shortcut rows', () => {
     const tools = filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, 'Tools');
 
-    // 27 after adding the Patch tool's explicit source-drag workflow.
-    expect(countShortcutRows(tools)).toBe(27);
+    expect(countShortcutRows(tools)).toBe(26);
     expect(countShortcutRows([])).toBe(0);
   });
 

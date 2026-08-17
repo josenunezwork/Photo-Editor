@@ -272,11 +272,12 @@ import {
   fullLayerHistoryBytes,
   imagePixelsRegion,
   planRegionTileHistory,
+  regionTileRects,
   type PixelRegionRect,
   type RegionTileDiff,
   type RegionTileHistoryPlan,
 } from './pixelOps/regionTileHistory';
-import { commitBoundedRegionPixelOpTransaction } from './boundedRegionPixelOpTransaction';
+import { BoundedRegionPixelOpIntegrityError, commitBoundedRegionPixelOpTransaction } from './boundedRegionPixelOpTransaction';
 
 // The immersive cull lightbox is a full-bleed sibling of ProjectHub (gated on
 // `hubOpen && cullRequest`), NOT a child of ProjectDetail. It pulls in the
@@ -3598,25 +3599,6 @@ export function CanvasView() {
         context.fillStyle = '#3b82f6';
         context.fillRect(start.x - 3, start.y - 3, 6, 6);
         context.fillRect(end.x - 3, end.y - 3, 6, 6);
-      } else if (interaction?.type === 'patch' && document?.selection?.bounds) {
-        const delta = { x: interaction.current.x - interaction.start.x, y: interaction.current.y - interaction.start.y };
-        const sourceRect = {
-          x: document.selection.bounds.x + delta.x,
-          y: document.selection.bounds.y + delta.y,
-          w: document.selection.bounds.w,
-          h: document.selection.bounds.h,
-        };
-        drawRect(document.selection.bounds, 'rgba(236,236,240,0.72)');
-        context.setLineDash([5, 3]);
-        drawRect(sourceRect, '#5a98ff');
-        context.setLineDash([]);
-        const from = toScreen({ x: document.selection.bounds.x + document.selection.bounds.w / 2, y: document.selection.bounds.y + document.selection.bounds.h / 2 });
-        const to = toScreen({ x: sourceRect.x + sourceRect.w / 2, y: sourceRect.y + sourceRect.h / 2 });
-        context.strokeStyle = 'rgba(90,152,255,0.8)';
-        context.beginPath();
-        context.moveTo(from.x, from.y);
-        context.lineTo(to.x, to.y);
-        context.stroke();
       } else if (interaction?.type === 'crop') {
         const cropRect = document ? clampRectToDocument(interaction.rect, document) : interaction.rect;
 
@@ -6125,7 +6107,7 @@ export function CanvasView() {
     const document = initial.document;
     const layer = activeRasterLayer(document);
     const bridge = initial.resourceBridge;
-    if (!compositor || !document || !layer || !bridge || !bridge.copyLayerChecked || !bridge.restoreLayerChecked
+    if (!compositor || !document || !layer || !bridge || !bridge.captureDrawableTiles || !bridge.restoreDrawableTilesChecked
       || !bridge.applyImageRegion || !document.selection) {
       showToast('Select an unlocked raster layer and make a selection around the eye first.', 'info');
       return canvasActionNoOp('Select an unlocked raster layer and make a selection around the eye first.', document?.revision ?? null);
@@ -6159,48 +6141,38 @@ export function CanvasView() {
       showToast('The active document changed before red-eye removal could begin.', 'info');
       return canvasActionNoOp('The active document changed before red-eye removal could begin.', document.revision);
     }
-    const backupId = createId('red-eye-backup');
-    const finalId = createId('red-eye-final');
     const sourceSize = layerSourceSize(layer);
     try {
       const commitWitness = commitBoundedRegionPixelOpTransaction({
-        backupId,
-        finalId,
-        layerId: layer.id,
         expectedDocumentId: document.id,
         expectedRevision: document.revision + 1,
         original,
         expected,
-        copyLayer: bridge.copyLayerChecked,
-        uploadReplaceRegion: () => bridge.applyImageRegion!(layer.id, 'layer', backupId, sourceSize.w, sourceSize.h, plan.rect, expected.data, 1, true),
+        rects: regionTileRects(plan.rect, sourceSize.w, sourceSize.h),
+        captureTiles: (rects) => bridge.captureDrawableTiles!(layer.id, 'layer', layer.id, rects),
+        // Replace mode has no source read, so use the live id without creating
+        // a full-drawable staging copy.
+        uploadReplaceRegion: () => bridge.applyImageRegion!(layer.id, 'layer', layer.id, sourceSize.w, sourceSize.h, plan.rect, expected.data, 1, true),
         readbackRegion: () => compositor.readLayerRegionPixelsSrgb(layer, plan.rect),
-        restoreLayer: bridge.restoreLayerChecked,
-        disposeBackup: bridge.disposeBackup,
-        commit: () => commitCompletedResourceCommand(
-          'Red-eye removal',
-          () => {
-            const activeBridge = useEditorStore.getState().resourceBridge;
-            if (!activeBridge?.restoreLayerChecked) throw new Error('Checked red-eye redo restore is unavailable.');
-            if (!activeBridge.restoreLayerChecked(finalId, layer.id)) throw new Error('Could not restore red-eye redo snapshot.');
-          },
-          () => {
-            const activeBridge = useEditorStore.getState().resourceBridge;
-            if (!activeBridge?.restoreLayerChecked) throw new Error('Checked red-eye undo restore is unavailable.');
-            if (!activeBridge.restoreLayerChecked(backupId, layer.id)) throw new Error('Could not restore red-eye undo snapshot.');
-          },
-          [finalId, backupId],
-          original.data.byteLength * 2,
-          { consumesFreshCanvas: true },
-        ),
+        restoreTilesChecked: (desired, current) => bridge.restoreDrawableTilesChecked!(layer.id, 'layer', desired, current),
+        commit: (diff) => {
+          commitLayerTileCommand('Red-eye removal', layer.id, diff, { consumesFreshCanvas: true });
+          const committed = useEditorStore.getState().document;
+          return committed ? { documentId: committed.id, revision: committed.revision } : null;
+        },
       });
       dirtyRef.current = true;
       showToast('Red-eye removal applied', 'success');
       return canvasActionAppliedAtRevision('Red-eye removal', document.revision, commitWitness.revision);
-    } catch {
+    } catch (error) {
+      // A failed rollback means the pixel state is uncertain. Do not convert
+      // that into a harmless no-op receipt; the caller/error boundary must
+      // quarantine it as an integrity failure.
+      if (error instanceof BoundedRegionPixelOpIntegrityError) throw error;
       showToast('Could not apply red-eye removal without changing the layer.', 'error');
       return canvasActionNoOp('Could not apply red-eye removal without changing the layer.', document.revision);
     }
-  }, [commitCompletedResourceCommand, showToast]);
+  }, [commitLayerTileCommand, showToast]);
 
   const runWholeLayerPixelOp = useCallback(
     async (

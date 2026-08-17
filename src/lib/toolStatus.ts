@@ -145,14 +145,13 @@ export interface TextStyleToggleMeta {
 }
 
 const RAD_TO_DEG = 180 / Math.PI;
-const PAINT_TOOLS = new Set<ToolId>(['brush', 'pencil', 'eraser', 'clone', 'heal', 'patch', 'dodgeBurn', 'sponge', 'blurSharpen', 'smudge']);
+const PAINT_TOOLS = new Set<ToolId>(['brush', 'pencil', 'eraser', 'clone', 'heal', 'dodgeBurn', 'sponge', 'blurSharpen', 'smudge']);
 const PAINT_TOOL_STATUS_LABELS: Partial<Record<ToolId, string>> = {
   brush: 'Brush',
   pencil: 'Pencil',
   eraser: 'Eraser',
   clone: 'Clone',
   heal: 'Heal',
-  patch: 'Patch',
   dodgeBurn: 'Dodge / Burn',
   sponge: 'Sponge',
   blurSharpen: 'Blur / Sharpen',
@@ -1036,15 +1035,13 @@ export function cloneToolGuideText(options: PaintToolOptions): string {
 
 export function healToolGuideText(options: PaintToolOptions): string {
   return [
-    'Auto source',
-    options.cloneAligned ? 'Aligned source' : 'Fixed source',
+    'One bounded spot',
+    'Auto or Alt source',
     options.cloneSampleMerged ? 'Merged sample' : 'Layer sample',
     'Blends texture',
     roundedInteger(options.brushSize) + ' px',
     'Hard ' + roundedPercent(options.brushHardness),
     'Opac ' + roundedPercent(options.brushOpacity),
-    'Flow ' + roundedPercent(options.brushFlow),
-    'Spc ' + roundedPercent(options.brushSpacing),
   ].join(' · ');
 }
 

@@ -77,16 +77,7 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext): stri
       return 'Select an unlocked raster layer to heal.';
     }
 
-    return 'Click or drag to auto-find a heal source; Alt-click sets one manually, then blend texture into ' + targetName(context) + '.';
-  }
-
-  if (activeTool === 'patch') {
-    if (!canEditRasterLayer(context)) {
-      return 'Select an unlocked raster layer to patch.';
-    }
-    return context.hasSelection
-      ? 'Drag from the selected target to a source area; release to blend the patch.'
-      : 'Make a target selection, then drag it to a source area.';
+    return 'Click once to repair one bounded spot; Alt-click sets that spot’s source manually on ' + targetName(context) + '.';
   }
 
   if (activeTool === 'liquify') {

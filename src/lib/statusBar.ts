@@ -42,7 +42,6 @@ const TOOL_LABELS: Record<ToolId, string> = {
   gradient: 'Gradient',
   clone: 'Clone',
   heal: 'Healing Brush',
-  patch: 'Patch',
   dodgeBurn: 'Dodge / Burn',
   sponge: 'Sponge',
   blurSharpen: 'Blur / Sharpen',
