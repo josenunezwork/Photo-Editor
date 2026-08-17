@@ -1526,6 +1526,8 @@ export interface DocumentMutationOptions {
    * document is isolated. Normal editor work deliberately does not need one.
    */
   readonly isolationToken?: DocumentIsolationToken;
+  /** Trusted local metadata for the History → recipe recorder; never provider input. */
+  readonly recipeMint?: Readonly<{ readonly source: 'operator-history-recipe-mint-v1'; readonly step: unknown }>;
 }
 
 /**
@@ -3403,6 +3405,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
         label,
         do: () => setDocumentFromCommand(committedAfter, options?.isolationToken, afterSelectedLayerIds),
         undo: () => setDocumentFromCommand(before, options?.isolationToken, beforeSelectedLayerIds),
+        ...(options?.recipeMint ? { recipeMint: options.recipeMint } : {}),
       };
       completedDocumentCommandWitnesses.set(command, { before, after: committedAfter });
       return pushCompletedCommand(command, options, after, before, afterSelectedLayerIds);
@@ -3431,6 +3434,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
           memoryBytes,
           dispose: disposeCompletedDocumentResourceCommandRetainedData(backupIds, options),
           coalesceKey: options?.coalesceKey,
+          ...(options?.recipeMint ? { recipeMint: options.recipeMint } : {}),
         };
       completedDocumentCommandWitnesses.set(command, { before, after: committedAfter });
       // Resource callers may already have performed a GPU mutation before

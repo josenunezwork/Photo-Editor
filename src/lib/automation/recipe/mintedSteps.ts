@@ -181,6 +181,7 @@ export async function executeMintedRecipeStep(
     ...(options.signal ? { signal: options.signal } : {}),
     ...(options.assertActive ? { assertActive: options.assertActive } : {}),
     ...(options.mutationAuthority ? { isolationToken: options.mutationAuthority.isolationToken } : {}),
+    historyRecipeStep: step,
     rejectionCodes: ['invalid-minted-step', 'target-incompatible'] as const,
     build: (current) => {
       const after = buildAfterDocument(current, step);

@@ -63,6 +63,16 @@ describe('executeMintedRecipeStep (ADR 0030)', () => {
     expect(layer.effects[0]!.params.stdDevX).toBe(2);
     expect(layer.effects[0]!.params.stdDevY).toBe(2);
     expect(layer.effects[0]!.opacity).toBeCloseTo(0.9);
+    expect(useEditorStore.getState().history.undoStack.at(-1)?.recipeMint).toEqual({
+      source: 'operator-history-recipe-mint-v1',
+      step: {
+        type: 'minted-effect-add',
+        op: 'gaussian-blur',
+        scope: 'layer',
+        params: { stdDevX: 2, stdDevY: 2 },
+        opacityBps: 9_000,
+      },
+    });
   });
 
   it('adds a document-scoped minted effect as a new adjustment layer', async () => {

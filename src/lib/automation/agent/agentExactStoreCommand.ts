@@ -1,5 +1,6 @@
 import type { Document } from '@/model/Document';
 import { useEditorStore, type DocumentIsolationToken } from '@/state/editorStore';
+import type { AutomationRecipeStep } from '@/lib/automation/recipe/recipes';
 import { normalizeLayerClipping, normalizeLayerParentage } from '@/model/LayerClipping';
 
 import { isExactAgentCommitWitnessV1 } from './agentCommitWitness';
@@ -54,6 +55,8 @@ export interface ExecuteExactAgentDocumentCommandOptions<TReceipt extends object
    * returns to any async successor or digest work. It is never provider data.
    */
   readonly onExactPublication?: (publication: ExactAgentPublication) => void;
+  /** Exact local step retained with the command for the operator-only history recorder. */
+  readonly historyRecipeStep?: AutomationRecipeStep;
 }
 
 function frozen<T extends object>(value: T): Readonly<T> {
@@ -279,7 +282,14 @@ export function executeExactAgentDocumentCommandWhileExclusive<TReceipt extends 
   if (!receipt) return result('plan-rejected');
   if (!active(options)) return result('cancelled');
   try {
-    const mutationOptions = options.isolationToken ? { isolationToken: options.isolationToken } : undefined;
+    const mutationOptions = options.isolationToken || options.historyRecipeStep
+      ? {
+        ...(options.isolationToken ? { isolationToken: options.isolationToken } : {}),
+        ...(options.historyRecipeStep ? {
+          recipeMint: { source: 'operator-history-recipe-mint-v1' as const, step: options.historyRecipeStep },
+        } : {}),
+      }
+      : undefined;
     const witness = options.resourceRedo && options.resourceUndo
       ? useEditorStore.getState().commitCompletedDocumentResourceCommand(options.label, before, plan.after, options.resourceRedo, options.resourceUndo, undefined, undefined, mutationOptions)
       : useEditorStore.getState().commitDocumentChange(options.label, before, plan.after, mutationOptions);

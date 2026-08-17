@@ -1,0 +1,62 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { HistoryRecipeRecorderDialog } from './HistoryRecipeRecorderDialog';
+import { HISTORY_RECIPE_MINT_VERSION } from '@/lib/automation/recipe/historyRecipeRecorder';
+import { loadCustomAutomationRecipes } from '@/lib/automation/recipe/recipes';
+import type { Command } from '@/state/history';
+import { TooltipProvider } from '@/ui/primitives';
+
+class ResizeObserverMock {
+  disconnect() {}
+  observe() {}
+  unobserve() {}
+}
+
+vi.stubGlobal('ResizeObserver', ResizeObserverMock);
+
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+});
+
+function command(label: string, step?: unknown): Command {
+  return { label, do: () => undefined, undo: () => undefined, ...(step ? { recipeMint: { source: HISTORY_RECIPE_MINT_VERSION, step } } : {}) };
+}
+
+describe('HistoryRecipeRecorderDialog', () => {
+  it('previews and explicitly saves an exact selected history range into the local custom library', () => {
+    const onSaved: string[] = [];
+    render(<TooltipProvider><HistoryRecipeRecorderDialog
+      commands={[
+        command('Paint Stroke'),
+        command('Resize', { type: 'resize-canvas', width: 1200, height: 628, anchor: 'center' }),
+      ]}
+      onOpenChange={() => undefined}
+      onSaved={(name) => onSaved.push(name)}
+      open
+    /></TooltipProvider>);
+
+    fireEvent.change(screen.getByLabelText('From history step'), { target: { value: '1' } });
+    expect(screen.getByText(/resize canvas/i)).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Save Recipe' }) as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Save Recipe' }));
+
+    expect(onSaved).toEqual(['Recorded History Recipe']);
+    expect(loadCustomAutomationRecipes()).toMatchObject([{ name: 'Recorded History Recipe', steps: [{ type: 'resize-canvas', width: 1200, height: 628 }] }]);
+  });
+
+  it('names the unsupported command and refuses to save a partial range', () => {
+    render(<TooltipProvider><HistoryRecipeRecorderDialog
+      commands={[command('Paint Stroke')]}
+      onOpenChange={() => undefined}
+      onSaved={() => undefined}
+      open
+    /></TooltipProvider>);
+
+    expect(screen.getByText('Commands Not Included')).toBeTruthy();
+    expect(within(screen.getByRole('region', { name: 'Commands Not Included' })).getByText('Paint Stroke')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Save Recipe' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});

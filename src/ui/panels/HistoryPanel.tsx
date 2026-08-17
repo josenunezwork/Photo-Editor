@@ -70,6 +70,7 @@ import {
   type HistoryPanelEmptyState,
 } from '@/state/history';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { HistoryRecipeRecorderDialog } from './HistoryRecipeRecorderDialog';
 import { ConfirmDialog, Dialog, SearchInput, Tooltip } from '@/ui/primitives';
 
 interface HistoryBookmarkPanelState {
@@ -102,6 +103,7 @@ export function HistoryPanel() {
   const hasHistoryCommands = history.undoStack.length > 0 || history.redoStack.length > 0;
   const currentIndex = currentHistoryIndex(history);
   const [clearDialogOpen, setClearDialogOpen] = useState(false);
+  const [recipeRecorderOpen, setRecipeRecorderOpen] = useState(false);
   const [historySearch, setHistorySearch] = useState('');
   const [historyKindFilter, setHistoryKindFilter] = useState<HistoryIcon | null>(null);
   const [bookmarkState, setBookmarkState] = useState<HistoryBookmarkPanelState>({
@@ -353,6 +355,16 @@ export function HistoryPanel() {
           }}
         />
       </div>
+      <Tooltip content={hasHistoryCommands ? 'Preview selected history steps as a reusable recipe' : 'Make an edit before recording a recipe'} side="bottom">
+        <button
+          className="focus-ring h-7 w-full rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+          disabled={!document || !hasHistoryCommands}
+          onClick={() => setRecipeRecorderOpen(true)}
+          type="button"
+        >
+          Save These Steps as a Recipe…
+        </button>
+      </Tooltip>
       <SearchInput
         clearLabel="Clear history search"
         countLabel={filtering ? filteredEntries.length.toString() + '/' + entries.length.toString() : undefined}
@@ -488,6 +500,12 @@ export function HistoryPanel() {
         }}
         onSubmit={submitBookmarkDialog}
         open={bookmarkDialog !== null}
+      />
+      <HistoryRecipeRecorderDialog
+        commands={history.undoStack}
+        onOpenChange={setRecipeRecorderOpen}
+        onSaved={(name) => actions?.showToast('Saved recipe “' + name + '” to this device.', 'success')}
+        open={recipeRecorderOpen}
       />
     </div>
   );

@@ -11,6 +11,13 @@ export interface Command {
    * on ordinary undo/redo, where the snapshots are still needed.
    */
   dispose?: () => void;
+  /**
+   * Local-only exact recipe data attached by a trusted command producer.
+   * Labels are never parsed into recipe instructions. Kept `unknown` here so
+   * the eager history state remains independent of the optional automation
+   * bundle; the recorder validates it through the closed recipe grammar.
+   */
+  recipeMint?: Readonly<{ readonly source: 'operator-history-recipe-mint-v1'; readonly step: unknown }>;
 }
 
 export type HistoryIcon = 'brush' | 'fill' | 'layer' | 'mask' | 'adjustment' | 'selection' | 'transform' | 'file' | 'generic';
