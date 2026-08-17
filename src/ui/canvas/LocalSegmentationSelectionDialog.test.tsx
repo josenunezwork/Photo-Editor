@@ -5,7 +5,7 @@ import {
   createLocalSegmentationSelectionCandidate,
   type LocalSegmentationSourceBinding,
 } from '@/lib/automation/spatial/localSegmentation';
-import { localSegmentationSelectionCoverage } from './LocalSegmentationSelectionDialog';
+import { localSegmentationPreviewPixel, localSegmentationSelectionCoverage } from './LocalSegmentationSelectionDialog';
 
 function binding(): LocalSegmentationSourceBinding {
   return {
@@ -30,6 +30,13 @@ function logitsForLeftSubject(): Float32Array {
 }
 
 describe('localSegmentationSelectionCoverage', () => {
+  it('anchors transparent checkerboard backing to preview coordinates before tinting', () => {
+    const transparentBlue = Uint8Array.of(0, 0, 255, 0);
+    expect(localSegmentationPreviewPixel(transparentBlue, 0, false, 0, 0)).toEqual([70, 70, 70, 255]);
+    // The same source sample crosses a preview-space 8 px cell boundary.
+    expect(localSegmentationPreviewPixel(transparentBlue, 0, false, 8, 0)).toEqual([44, 44, 44, 255]);
+    expect(localSegmentationPreviewPixel(transparentBlue, 0, true, 8, 0)).toEqual([53, 97, 169, 255]);
+  });
   it('keeps selection-only Subject, Background, and Sky candidates when coverage exceeds treatment limits', async () => {
     const fullSubject = logitsForLeftSubject();
     for (let index = 0; index < 256 * 256; index += 1) fullSubject[index * 6 + 1] = 12;

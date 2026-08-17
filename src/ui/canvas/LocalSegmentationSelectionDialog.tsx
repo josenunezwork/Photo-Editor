@@ -41,6 +41,20 @@ export function localSegmentationSelectionCoverage(candidate: LocalSegmentationS
   return alpha;
 }
 
+/** Opaque checkerboard review backing plus an independent selection tint. */
+export function localSegmentationPreviewPixel(rgba: Uint8Array, sourceOffset: number, selected: boolean, previewX: number, previewY: number): readonly [number, number, number, number] {
+  // Checker cells are in preview (destination) pixels, so an 8 px cell stays
+  // visually stable when a large source is downscaled for review.
+  const checker = (Math.floor(previewX / 8) + Math.floor(previewY / 8)) % 2 === 0 ? 70 : 44;
+  const alpha = (rgba[sourceOffset + 3] ?? 255) / 255;
+  const red = Math.round((rgba[sourceOffset] ?? 24) * alpha + checker * (1 - alpha));
+  const green = Math.round((rgba[sourceOffset + 1] ?? 24) * alpha + checker * (1 - alpha));
+  const blue = Math.round((rgba[sourceOffset + 2] ?? 24) * alpha + checker * (1 - alpha));
+  return selected
+    ? [Math.round(red * 0.38 + 59 * 0.62), Math.round(green * 0.38 + 130 * 0.62), Math.round(blue * 0.38 + 246 * 0.62), 255]
+    : [red, green, blue, 255];
+}
+
 /**
  * Human-only bridge from the bundled local segmenter to an ordinary document
  * selection. Candidate bytes are never exposed to an agent or provider: the
@@ -107,17 +121,11 @@ export function LocalSegmentationSelectionDialog({
       const offset = sourceIndex * 4;
       const destination = (y * width + x) * 4;
       const selected = coverage[sourceIndex] === 255;
-      const checker = (Math.floor(sourceX / 8) + Math.floor(sourceY / 8)) % 2 === 0 ? 70 : 44;
-      const alpha = (rgba[offset + 3] ?? 255) / 255;
-      const red = Math.round((rgba[offset] ?? 24) * alpha + checker * (1 - alpha));
-      const green = Math.round((rgba[offset + 1] ?? 24) * alpha + checker * (1 - alpha));
-      const blue = Math.round((rgba[offset + 2] ?? 24) * alpha + checker * (1 - alpha));
-      // Composite source over an opaque checkerboard first, then tint the
-      // reviewed selection independently of source transparency.
-      image.data[destination] = selected ? Math.round(red * 0.38 + 59 * 0.62) : red;
-      image.data[destination + 1] = selected ? Math.round(green * 0.38 + 130 * 0.62) : green;
-      image.data[destination + 2] = selected ? Math.round(blue * 0.38 + 246 * 0.62) : blue;
-      image.data[destination + 3] = 255;
+      const pixel = localSegmentationPreviewPixel(rgba, offset, selected, x, y);
+      image.data[destination] = pixel[0];
+      image.data[destination + 1] = pixel[1];
+      image.data[destination + 2] = pixel[2];
+      image.data[destination + 3] = pixel[3];
     }
     context.putImageData(image, 0, 0);
   }, [binding.height, binding.width, candidate, rgba]);
