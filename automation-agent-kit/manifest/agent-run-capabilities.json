@@ -273,6 +273,14 @@
           "description": "Available locally when a person chooses the source relationship or confirms the resulting palette; the agent cannot infer either from private document pixels.",
           "availability": "reviewed-local",
           "authority": "human-target-and-review"
+        },
+        {
+          "id": "local-3d-lut-import",
+          "intent": "adjust",
+          "title": "Local 3D LUT Import",
+          "description": "A person selects a bounded local .cube file through the browser picker. The agent cannot choose, upload, inspect, or create LUT assets.",
+          "availability": "manual-only",
+          "authority": "human-gesture-required"
         }
       ]
     },
@@ -538,7 +546,8 @@
       "authority": "human-gesture-required",
       "catalogIds": [
         "reviewed-bounded-export",
-        "open-save"
+        "open-save",
+        "local-3d-lut-import"
       ],
       "rule": "A person performs browser picker, save, download, or editability-changing actions. The companion may explain a handoff but cannot perform it."
     }

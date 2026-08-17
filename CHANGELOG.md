@@ -18,6 +18,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 - **Local tonal controls are more exact and editable** — Gradient Map now preserves a bounded 2–32 stop colour ramp, including each stop’s opacity, when saved and reopened; Curves points can be keyboard-adjusted or deleted without resetting the whole channel; and **Select Luminosity** uses continuous linear-light coverage.
 
+- **Local 3D LUTs** — Import a bounded `.cube` lookup table through the browser picker and apply it as an editable, non-destructive color effect. LUT payloads remain document-local, digest-verified in `.gimpshop` archives, and unavailable to Agent Run or provider transfers.
+
 - Primary and destructive actions now use contrast-safe semantic fills without muting a chosen Accent color. Field controls have a clearer boundary in both themes, Curves and Histogram marks remain legible in Light mode, and the canvas now keeps its solid theme surround outside the document while compositing transparency over the checkerboard in linear light.
 
 - Agent Run can now apply exact opacity and visibility edits to a fully transparent canvas without first demanding an impossible pixel measurement or falsely reporting that the document changed. When an image-dependent measurement is genuinely unavailable, the on-device planner stops after one local check with actionable local copy instead of repeating the same review or mentioning a provider.
