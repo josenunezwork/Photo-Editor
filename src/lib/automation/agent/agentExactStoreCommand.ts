@@ -1,5 +1,6 @@
 import type { Document } from '@/model/Document';
 import { useEditorStore, type DocumentIsolationToken } from '@/state/editorStore';
+import { bindHistoryRecipeMintWitnessPlanV1, type HistoryRecipeMintWitnessV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import { normalizeLayerClipping, normalizeLayerParentage } from '@/model/LayerClipping';
 
 import { isExactAgentCommitWitnessV1 } from './agentCommitWitness';
@@ -54,6 +55,8 @@ export interface ExecuteExactAgentDocumentCommandOptions<TReceipt extends object
    * returns to any async successor or digest work. It is never provider data.
    */
   readonly onExactPublication?: (publication: ExactAgentPublication) => void;
+  /** Exact local step retained with the command for the operator-only history recorder. */
+  readonly historyRecipeMintWitness?: HistoryRecipeMintWitnessV1;
 }
 
 function frozen<T extends object>(value: T): Readonly<T> {
@@ -275,11 +278,19 @@ export function executeExactAgentDocumentCommandWhileExclusive<TReceipt extends 
   if (!plan.ok) return result(plan.code);
   if (plan.after === before) return result('no-op');
   if (!(options.validateAfter ?? isCanonicalAfter)(before, plan.after)) return result('plan-rejected');
+  if (options.historyRecipeMintWitness && !bindHistoryRecipeMintWitnessPlanV1(options.historyRecipeMintWitness, before, plan.after)) return result('plan-rejected');
   const receipt = inertReceipt(plan.receipt, before, plan.after);
   if (!receipt) return result('plan-rejected');
   if (!active(options)) return result('cancelled');
   try {
-    const mutationOptions = options.isolationToken ? { isolationToken: options.isolationToken } : undefined;
+    const mutationOptions = options.isolationToken || options.historyRecipeMintWitness
+      ? {
+        ...(options.isolationToken ? { isolationToken: options.isolationToken } : {}),
+        ...(options.historyRecipeMintWitness ? {
+          recipeMintWitness: options.historyRecipeMintWitness,
+        } : {}),
+      }
+      : undefined;
     const witness = options.resourceRedo && options.resourceUndo
       ? useEditorStore.getState().commitCompletedDocumentResourceCommand(options.label, before, plan.after, options.resourceRedo, options.resourceUndo, undefined, undefined, mutationOptions)
       : useEditorStore.getState().commitDocumentChange(options.label, before, plan.after, mutationOptions);

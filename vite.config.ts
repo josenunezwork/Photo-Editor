@@ -127,9 +127,10 @@ function hostedArtifactBoundary() {
       // that root through the same pure manifest builder as every other
       // emitted path so its deliberate on-demand exclusion is testable.
       const agentRunPaths = emittedFiles(resolve(dist, 'agent-lazy'));
+      const historyRecorderPaths = emittedFiles(resolve(dist, 'history-recorder-lazy'));
       writeFileSync(
         resolve(dist, 'precache-manifest.json'),
-        standalonePrecachePaths(assetPaths, liteRtWasmPaths, agentRunPaths),
+        standalonePrecachePaths(assetPaths, liteRtWasmPaths, agentRunPaths, historyRecorderPaths),
         'utf8',
       );
     },
@@ -213,6 +214,8 @@ export default defineConfig(({ command }) => {
           const isAgentRunChunk = isAgentRunOnDemandChunkName(chunk.name);
           return isAgentRunChunk
             ? 'agent-lazy/[name]-[hash].js'
+            : chunk.name === 'history-recipe-recorder'
+              ? 'history-recorder-lazy/[name]-[hash].js'
             : 'assets/[name]-[hash].js';
         },
         // Peel the heavy, downstream-only libraries (Radix primitives, the
@@ -221,6 +224,10 @@ export default defineConfig(({ command }) => {
         // too creates a vendor<->react import cycle for no caching win. PSD
         // parsing stays isolated so its on-demand import does not inflate startup.
         manualChunks(id, { getModuleInfo }) {
+          // The History recorder is optional editor tooling; retaining its
+          // stable root keeps it out of install precache without coupling it
+          // to the Agent Run capability surface.
+          if (id.endsWith('/src/ui/panels/HistoryRecipeRecorderDialog.tsx')) return 'history-recipe-recorder';
           // Keep Agent Run's UI entrypoints in an on-demand segment. Their
           // transitive implementation graph remains owned by Rollup so shared
           // editor/runtime modules retain their existing cache chunks.

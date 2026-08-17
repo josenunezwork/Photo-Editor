@@ -50,6 +50,16 @@ layer).
    from a settled run's proven ledger and stamps the existing
    `agent-run-recipe-mint-v1` provenance tag (now owned by the recipe schema
    as `AUTOMATION_MINTED_RECIPE_TAG`).
+   An operator may also invoke the local History recorder. It accepts only
+   retained history commands whose trusted local producer attached an exact
+   pre-existing recipe step under `operator-history-recipe-mint-v1`; it never
+   parses labels, guesses values, or accepts provider data. The recorder is
+   all-or-nothing: it previews every unmappable command by its human history
+   title and reason, and cannot save a partial recipe. Its saved recipe carries
+   both the operator-history tag and this mint tag, then enters only the same
+   trusted device-local custom-recipe store. This grants no provider authorship
+   or new grammar; it is a second trusted *local mint source*, not a second
+   ingestion path.
 2. **Tag gate (necessary, never sufficient).** `validateAutomationRecipe`
    accepts `minted-*` steps only when the recipe carries the mint tag; the
    runtime re-asserts this before replay (`assertMintedStepReplayAuthority`).
