@@ -146,6 +146,11 @@ describe('agent execution policy', () => {
     expect(classifyAgentExecutionCall(fromSelection, options({
       activeLayerHandle: 'layer-1', goal: 'Add a layer mask from the active selection to the active layer.',
     }))).toMatchObject({ code: 'layer_mask_target_unavailable' });
+    const inactiveSelection = status();
+    inactiveSelection.selection = { active: false, bounds: { x: 1, y: 1, w: 40, h: 40 }, feather: 0, height: 40, width: 40 };
+    expect(classifyAgentExecutionCall(fromSelection, options({
+      activeLayerHandle: 'layer-1', goal: 'Add a layer mask from the active selection to the active layer.', status: inactiveSelection, basedOnStatus: inactiveSelection,
+    }))).toMatchObject({ code: 'layer_mask_target_unavailable' });
   });
 
   it('proves geometry-sourced selections against the goal for every combine mode', () => {

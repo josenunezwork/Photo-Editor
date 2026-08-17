@@ -143,9 +143,11 @@ export function assembleAgentVerifyPreviewPartsV1(
     parts: manifestParts,
     document: { width: input.document.width, height: input.document.height },
     ...(sentCrop && crop ? { cropRect: { ...crop.rect } } : {}),
-    ...(selection.omitted.length > 0 ? { omittedParts: selection.omitted } : {}),
   });
   if (!manifest) return null;
+  // Omission evidence remains local-only for V1 deployment compatibility:
+  // older hosted companions reject unknown manifest fields. The sent manifest
+  // states only bytes that actually left the browser.
   return Object.freeze({ manifest, previewParts: Object.freeze(previewParts), omittedParts: selection.omitted });
 }
 
