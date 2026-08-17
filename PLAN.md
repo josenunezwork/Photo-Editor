@@ -7506,3 +7506,88 @@ precached **1102.44/1115**, Agent Run on-demand **243.75/300 kB gzip**. The focu
 journey passed **1/1** at its final 390×720 save/review state, asserting explicit naming, 44 px
 targets, no overflow, no mutation on save, selected-tab focus, empty binding, and disabled preview/
 execution. Independent correctness and UX reviews found no remaining blocker.
+
+---
+
+## Theme contrast and canvas presentation (2026-08-15) ✅
+
+`e9ca1a4`. A contrast and presentation pass over the shell and canvas, with the manual, user
+guide, accessibility and colour-management pages, and the shipped screenshots re-taken to match.
+`AGENTS.md` design tokens updated in the same commit, so the token table stays authoritative.
+
+## Agent Run wire hardening — the P0 pair (2026-08-17) ✅
+
+Two source-level defects raised by the harness audit, closed on `main` before any further authority
+was added.
+
+- **Mask and preview wire policy (`2c180c4`).** `gimpshop.manage_layer_mask` no longer reaches
+  auto-execution on parse, revision, and target state alone; the policy now proves the goal
+  requires it and that it matches an approved plan step. Alongside it, one shared **aggregate**
+  outbound wire budget in `agentTurnWireBudget.ts`: individually valid preview images could each
+  pass their own 1 MiB cap and still exceed the 2,621,440-byte transport ceiling in combination,
+  so a detailed verify turn could pass protocol validation and fail before dispatch. The budget is
+  now computed across the whole body, with deterministic prioritization.
+- **Multipart preview evidence (`0d902b9`).** A manifest must state exactly one primary part
+  (`current` or `after`) whose dimensions match the attached preview, and every extra part must
+  arrive at exactly its stated dimensions. Both ambiguities now refuse the turn. The prior
+  behaviour — skip the part that cannot be bound — is gone, because skipping is how a mislabel
+  happens. `omittedParts` was removed from the manifest grammar.
+- **Cassette replay (`60501e2`, `74f20f0`).** The stale `flip-horizontal` cassette that had drifted
+  from the transport contract was removed, and the canary test now permits future recordings
+  instead of pinning to a recorded past.
+
+**Known red on `main`:** `agentProviderTurn.test.ts` — "labels extra previewParts in manifest
+order…" still asserts the pre-hardening skip behaviour and fails. It is repaired on
+`codex/creative-studio-integration` (`bab6445`) and arrives when that branch lands; `main` itself is
+still red until then.
+
+## Creative Studio — the design surface (2026-08-17) 🔵
+
+Spec: **`.codex/north-star-creative-studio.md`** (written retroactively — the program was built
+without one, contrary to `CLAUDE.md`; that is recorded as a process failure, not excused).
+
+A separate local workspace that supplies what Agent Run structurally lacks — a brief, several
+genuine directions, visible verification, explicit human selection — while Agent Run stays the
+protected transaction kernel underneath. The load-bearing rule (**ADR 0035**): the model may author
+exact design values, but only inside zero-authority candidate specifications that cannot mutate a
+document. Specs are compiled and rendered locally into disposable artifacts; the person sees the
+exact preview and its evidence; only then may a one-use activation reach the checked executor.
+
+**Assembled on `codex/creative-studio-integration`** — 41 commits, 240 files, +15,643 / −1,095 vs
+`main`. Contracts and artifact grammar; the creative council (three directions, each candidate
+validated against its direction's bounded preset set); the candidate compiler and renderer sharing
+one percentage-to-pixel mapping with verification so the two cannot drift; the artifact controller
+and its canvas host; the five-stage workspace reached from `AppShell`/`MenuBar`; bounded creative
+evidence and its ladder. Alongside it the editor lanes that shipped in the same wave: editable
+layout frames and bounded text, local 3D LUT assets (**ADR 0038**), tonal controls, checked heal,
+checked local segmentation, exact in-place saving (**ADR 0036**), the exact recipe recorder, and
+first-use-only bundle boundaries for the workspace and segmentation.
+
+**Committed but not integrated**, one branch each: publication capability boundary
+(`codex/studio-contracts` `729f405`), reviewed publication authority and **ADR 0037**
+(`codex/studio-publication-authority` `fcd154d`), integrity-tagged storage
+(`codex/studio-storage-rebase` `c71978b`), publication preparation
+(`codex/studio-materializer-final` `aa0a2c3`), the evidence ladder (`codex/studio-evidence`
+`26ed828`), brief intake (`codex/studio-brief` `46bae8c`), the coordinator
+(`codex/studio-candidates` `88166f1`), and an alternate workspace UI (`codex/studio-ui` `c667d23`).
+
+**Why this is 🔵 and not ✅:**
+
+1. The publication chain is complete but **wired to no caller** — activation, authority, host,
+   witness, issuer, and preparation sit on four separate branches.
+2. **Two competing front doors** exist; one must be dropped, not merged.
+3. **`publicationActivation.ts` was authored independently in four lanes**; no canonical copy has
+   been chosen. `coverCrop` and `materializationMapping` likewise exist twice, and differ.
+4. Intake, storage, and the coordinator are **absent from the integration branch**.
+5. The Deliver stage is honestly disabled and says so — the Studio does not publish yet.
+
+**Verified so far:** `tsc` clean on the assembled stack; full Vitest **9,254 passing**. Two suites
+that had been red since the hardening landed were repaired (`bab6445`) — an effect `update` must
+now name at least one parameter, and the preview wire refuses any part it cannot bind exactly.
+
+**Not yet run on the stack:** build, bundle shape and byte budgets, install-precache, WASM
+allowlist, automation manifest and artifact checks, `docs:check`, `ui:contract`, privacy-dist, and
+both browser suites. No bundle numbers are claimed for this program.
+
+**Quality claim:** none. The evidence ladder proves contracts, bounds, and refusals. It does not
+prove taste, brand fidelity, or client readiness, and no blinded professional review has been run.
