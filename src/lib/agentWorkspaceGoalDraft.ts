@@ -43,7 +43,10 @@ export interface AgentWorkspaceGoalDraftPending {
 
 interface AgentWorkspaceGoalDraftStore {
   pending: AgentWorkspaceGoalDraftPending | null;
+  /** Read-only occupancy signal from the mounted composer; prevents draft replacement. */
+  composerOccupied: boolean;
   publish: (goalText: string) => void;
+  setComposerOccupied: (occupied: boolean) => void;
   /** One-shot take: returns the draft and clears it so it can never re-apply. */
   consume: () => string | null;
 }
@@ -51,6 +54,7 @@ interface AgentWorkspaceGoalDraftStore {
 export const useAgentWorkspaceGoalDraftStore = create<AgentWorkspaceGoalDraftStore>(
   (set, get) => ({
     pending: null,
+    composerOccupied: false,
     publish: (goalText) => {
       const text = goalText.trim().slice(0, AGENT_WORKSPACE_GOAL_DRAFT_CHAR_CAP);
 
@@ -72,6 +76,7 @@ export const useAgentWorkspaceGoalDraftStore = create<AgentWorkspaceGoalDraftSto
       set({ pending: null });
       return pending.goalText;
     },
+    setComposerOccupied: (composerOccupied) => set({ composerOccupied }),
   }),
 );
 
@@ -83,4 +88,9 @@ export function publishAgentWorkspaceGoalDraft(goalText: string): void {
 /** One-shot consume for the workspace side. Returns `null` when nothing waits. */
 export function consumeAgentWorkspaceGoalDraft(): string | null {
   return useAgentWorkspaceGoalDraftStore.getState().consume();
+}
+
+/** Mounted composer reports occupancy only; this is never run/plan authority. */
+export function setAgentWorkspaceComposerOccupied(occupied: boolean): void {
+  useAgentWorkspaceGoalDraftStore.getState().setComposerOccupied(occupied);
 }
