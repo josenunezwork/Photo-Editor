@@ -3,7 +3,10 @@ import { useEffect, useRef, useState, type ChangeEvent, type DragEvent, type Key
 import { CREATIVE_STUDIO_V1, parseCreativeStudioBriefV1, type CreativeStudioBriefV1, type ReferenceBoardV1, type StudioDigest, type StudioSourceBindingV1 } from '@/lib/automation/studio/contracts';
 
 export type CreativeStudioStage = 'brief' | 'references' | 'directions' | 'refine' | 'deliver';
-export type StudioDirectionId = 'editorial' | 'expressive' | 'minimal';
+// Keep this table local until the lazy Studio preset catalog lands. Its ids are
+// canonical, so replacing this with that catalog is a mechanical import-only
+// change rather than a data migration.
+export type StudioDirectionId = 'editorial-hero' | 'asymmetric-poster' | 'minimal-quote';
 
 export interface CreativeStudioController {
   readonly sourceAvailable: boolean;
@@ -52,9 +55,9 @@ const stages: ReadonlyArray<{ id: CreativeStudioStage; label: string }> = [
   { id: 'deliver', label: 'Deliver' },
 ];
 const directions: ReadonlyArray<{ id: StudioDirectionId; name: string; summary: string; }> = [
-  { id: 'editorial', name: 'Editorial Signal', summary: 'Clear hierarchy, an assertive focal crop, and generous type rhythm.' },
-  { id: 'expressive', name: 'Expressive Color', summary: 'Image-led energy with a warmer treatment and compact supporting copy.' },
-  { id: 'minimal', name: 'Quiet Precision', summary: 'Restrained palette, confident space, and a single readable message.' },
+  { id: 'editorial-hero', name: 'Editorial Signal', summary: 'Clear hierarchy, an assertive focal crop, and generous type rhythm.' },
+  { id: 'asymmetric-poster', name: 'Expressive Color', summary: 'Image-led energy with a warmer treatment and compact supporting copy.' },
+  { id: 'minimal-quote', name: 'Quiet Precision', summary: 'Restrained palette, confident space, and a single readable message.' },
 ];
 const initialBrief: BriefDraft = { objective: '', audience: '', deliverable: '', hierarchy: '', requiredCopy: '', constraints: '', acceptance: '' };
 
