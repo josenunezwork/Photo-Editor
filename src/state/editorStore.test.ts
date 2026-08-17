@@ -66,6 +66,32 @@ describe('unavailable LUT effect controls', () => {
 });
 
 describe('editorStore live document sessions', () => {
+  it('keeps a reviewed selection unchanged while a save-held document transition is active', () => {
+    useEditorStore.getState().setDocument(createBlankDocument(2, 1, 'Save transition'));
+    const before = useEditorStore.getState().document;
+    const transition = useEditorStore.getState().acquireDocumentTransition();
+
+    try {
+      expect(() => useEditorStore.getState().assertDocumentTransitionIdle()).toThrow(
+        'A document tab is still loading; wait before changing the editor document.',
+      );
+      expect(() => useEditorStore.getState().setSelectionDirect(
+        createSelectionFromMask(2, 1, new Float32Array([1, 0])),
+        'Select Subject',
+      )).toThrow('A document tab is still loading; wait before changing the editor document.');
+      expect(useEditorStore.getState().document).toBe(before);
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    } finally {
+      useEditorStore.getState().releaseDocumentTransition(transition);
+    }
+
+    useEditorStore.getState().setSelectionDirect(
+      createSelectionFromMask(2, 1, new Float32Array([1, 0])),
+      'Select Subject',
+    );
+    expect(useEditorStore.getState().document?.selection?.data).toEqual(new Float32Array([1, 0]));
+  });
+
   it('passes an explicit completed-resource coalesce key to history without inferring one', () => {
     useEditorStore.getState().setDocument(createBlankDocument(4, 4, 'Coalesce plumbing'));
     useEditorStore.getState().commitCompletedResourceCommand(
@@ -1347,6 +1373,88 @@ describe('editorStore live document sessions', () => {
     expect(deleteMask).not.toHaveBeenCalled();
     useEditorStore.getState().redo();
     expect(createMask).toHaveBeenCalledTimes(2);
+  });
+
+  it('rolls back a partial raster or non-raster mask allocation when createMask throws', () => {
+    const raster = createBlankDocument(10, 10, 'Failed raster mask');
+    const deleteMask = vi.fn();
+    useEditorStore.getState().setResourceBridge(createResourceBridgeMock({
+      createMask: () => { throw new Error('raster allocation failed after allocation'); },
+      deleteMask,
+    }));
+    useEditorStore.getState().setDocument(raster);
+    expect(() => useEditorStore.getState().addLayerMask('white')).toThrow('raster allocation failed');
+    expect(deleteMask).toHaveBeenCalledWith(raster.activeLayerId);
+    expect(useEditorStore.getState().document).toBe(raster);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+
+    const group = createGroupLayer({ name: 'Failed group mask', width: 10, height: 10 });
+    const groupDocument = createDocument({ name: 'Failed group mask', width: 10, height: 10, layers: [group], activeLayerId: group.id });
+    const disposeLayer = vi.fn();
+    useEditorStore.getState().setResourceBridge(createResourceBridgeMock({
+      createMask: () => { throw new Error('group allocation failed after allocation'); },
+      disposeLayer,
+    }));
+    useEditorStore.getState().setDocument(groupDocument);
+    expect(() => useEditorStore.getState().addLayerMask('white')).toThrow('group allocation failed');
+    expect(disposeLayer).toHaveBeenCalledWith(group.id);
+    expect(useEditorStore.getState().document).toBe(groupDocument);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
+  it('resolves a fresh bridge for exact mask bytes on undo and redo after context restore', () => {
+    useEditorStore.getState().newDocument(2, 1, 'transparent');
+    const firstUploads: number[][] = []; const secondUploads: number[][] = []; const firstDeletes = vi.fn(); const secondDeletes = vi.fn();
+    const first = createResourceBridgeMock({ uploadMask: (_id, _width, _height, data) => firstUploads.push(Array.from(data)), deleteMask: firstDeletes });
+    const second = createResourceBridgeMock({ uploadMask: (_id, _width, _height, data) => secondUploads.push(Array.from(data)), deleteMask: secondDeletes });
+    useEditorStore.getState().setResourceBridge(first);
+    useEditorStore.getState().setSelectionDirect(createSelectionFromMask(2, 1, new Float32Array([1, 0])), 'Exact reviewed selection');
+    useEditorStore.getState().addLayerMask('selection');
+    expect(firstUploads).toEqual([[1, 0]]);
+
+    useEditorStore.getState().setResourceBridge(second);
+    useEditorStore.getState().undo();
+    expect(secondDeletes).toHaveBeenCalledTimes(1);
+    useEditorStore.getState().redo();
+    expect(secondUploads).toEqual([[1, 0]]);
+  });
+
+  it('fails undo and redo before metadata publication when the current bridge is missing', () => {
+    useEditorStore.getState().newDocument(2, 1, 'transparent');
+    useEditorStore.getState().setResourceBridge(createResourceBridgeMock());
+    useEditorStore.getState().addLayerMask('white');
+    useEditorStore.getState().setResourceBridge(null);
+    expect(() => useEditorStore.getState().undo()).toThrow('backing store is unavailable');
+    expect(activeLayer().hasMask).toBe(true);
+
+    const restored = createResourceBridgeMock();
+    useEditorStore.getState().setResourceBridge(restored);
+    useEditorStore.getState().undo();
+    expect(activeLayer().hasMask).toBe(false);
+    useEditorStore.getState().setResourceBridge(null);
+    expect(() => useEditorStore.getState().redo()).toThrow('backing store is unavailable');
+    expect(activeLayer().hasMask).toBe(false);
+  });
+
+  it('fails undo without publishing metadata when deleteMask replaces the live bridge', () => {
+    useEditorStore.getState().newDocument(2, 1, 'transparent');
+    const stable = createResourceBridgeMock();
+    useEditorStore.getState().setResourceBridge(stable);
+    useEditorStore.getState().addLayerMask('white');
+    const maskedDocument = useEditorStore.getState().document;
+    const undoLength = useEditorStore.getState().history.undoStack.length;
+    const redoLength = useEditorStore.getState().history.redoStack.length;
+    const replacement = createResourceBridgeMock();
+    const swapping = createResourceBridgeMock({
+      deleteMask: () => { useEditorStore.getState().setResourceBridge(replacement); },
+    });
+    useEditorStore.getState().setResourceBridge(swapping);
+
+    expect(() => useEditorStore.getState().undo()).toThrow('backing store changed while removing the mask');
+    expect(useEditorStore.getState().document).toBe(maskedDocument);
+    expect(activeLayer().hasMask).toBe(true);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(undoLength);
+    expect(useEditorStore.getState().history.redoStack).toHaveLength(redoLength);
   });
 });
 
@@ -4334,6 +4442,7 @@ describe('editorStore layer properties', () => {
 
   it('requires an active selection before adding a selection mask', () => {
     useEditorStore.getState().newDocument(100, 50, 'transparent');
+    useEditorStore.getState().setResourceBridge(createResourceBridgeMock());
     const historyLength = useEditorStore.getState().history.undoStack.length;
 
     useEditorStore.getState().addLayerMask('selection');
@@ -4404,6 +4513,7 @@ describe('editorStore layer properties', () => {
 
   it('selects a newly added mask target and restores the prior target on undo', () => {
     useEditorStore.getState().newDocument(100, 50, 'transparent');
+    useEditorStore.getState().setResourceBridge(createResourceBridgeMock());
     const layerId = activeLayer().id;
 
     expect(useEditorStore.getState().activeEditTarget).toEqual({ kind: 'layer', layerId });
@@ -4426,6 +4536,7 @@ describe('editorStore layer properties', () => {
 
   it('does not replace an existing layer mask with a new mask command', () => {
     useEditorStore.getState().newDocument(100, 50, 'transparent');
+    useEditorStore.getState().setResourceBridge(createResourceBridgeMock());
 
     useEditorStore.getState().addLayerMask('white');
     const historyLength = useEditorStore.getState().history.undoStack.length;
@@ -4438,6 +4549,7 @@ describe('editorStore layer properties', () => {
 
   it('returns to the layer pixel target when the active mask is deleted', () => {
     useEditorStore.getState().newDocument(100, 50, 'transparent');
+    useEditorStore.getState().setResourceBridge(createResourceBridgeMock());
     const layerId = activeLayer().id;
 
     useEditorStore.getState().addLayerMask('white');
@@ -4450,6 +4562,7 @@ describe('editorStore layer properties', () => {
 
   it('toggles layer masks only when a mask exists', () => {
     useEditorStore.getState().newDocument(100, 50, 'transparent');
+    useEditorStore.getState().setResourceBridge(createResourceBridgeMock());
     const layerId = activeLayer().id;
     const historyLength = useEditorStore.getState().history.undoStack.length;
 

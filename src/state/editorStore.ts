@@ -5755,7 +5755,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
       const layer = before ? activeLayer(before) : null;
       const beforeTarget = get().activeEditTarget;
 
-      if (!before || !layer || layer.hasMask) {
+      if (!before || !layer || layer.hasMask || !get().resourceBridge) {
         return;
       }
 
@@ -5778,28 +5778,51 @@ export const useEditorStore = create<EditorState>((set, get) => {
         return;
       }
 
+      // Capture exact selection bytes once from the reviewed source document.
+      // Each history invocation deliberately resolves its bridge afresh so a
+      // post-context-restore bridge owns redo/undo rather than a stale GL host.
+      const sourceSelection = fill === 'selection' && before.selection
+        ? documentSelectionToSource(before.selection, layer)
+        : null;
+      const releaseCreatedMask = (bridge: LayerResourceBridge): void => {
+        if (layer.type === 'raster') bridge.deleteMask(layer.id);
+        else bridge.disposeLayer(layer.id);
+      };
+      const createMaskOnLiveBridge = (): void => {
+        const bridge = get().resourceBridge;
+        if (!bridge) throw new Error('The canvas backing store is unavailable for layer-mask history.');
+        // Set this before allocation: a bridge may allocate then throw while
+        // uploading, and its resource must still be released fail-closed.
+        let allocationAttempted = false;
+        try {
+          allocationAttempted = true;
+          bridge.createMask(layer, fillValue);
+          if (get().resourceBridge !== bridge) throw new Error('The canvas backing store changed while creating the mask.');
+          if (sourceSelection) bridge.uploadMask(layer.id, sourceSelection.width, sourceSelection.height, sourceSelection.data);
+          if (get().resourceBridge !== bridge) throw new Error('The canvas backing store changed while uploading the mask.');
+        } catch (error) {
+          if (allocationAttempted) {
+            try { releaseCreatedMask(bridge); } catch { /* Preserve the allocation/upload failure. */ }
+          }
+          throw error;
+        }
+      };
+      const removeMaskOnLiveBridge = (): void => {
+        const bridge = get().resourceBridge;
+        if (!bridge) throw new Error('The canvas backing store is unavailable for layer-mask history.');
+        releaseCreatedMask(bridge);
+        if (get().resourceBridge !== bridge) throw new Error('The canvas backing store changed while removing the mask.');
+      };
+
       executeCommand({
         label,
         do: () => {
-          get().resourceBridge?.createMask(layer, fillValue);
-
-          if (fill === 'selection' && before.selection) {
-            const sourceSelection = documentSelectionToSource(before.selection, layer);
-            get().resourceBridge?.uploadMask(layer.id, sourceSelection.width, sourceSelection.height, sourceSelection.data);
-          }
-
+          createMaskOnLiveBridge();
           setDocumentFromCommand(after);
           set({ activeEditTarget: { kind: 'mask', layerId: layer.id } });
         },
         undo: () => {
-          if (layer.type === 'raster') {
-            get().resourceBridge?.deleteMask(layer.id);
-          } else {
-            // createMask allocates a dummy source for non-raster owners. The
-            // dummy has no independent document meaning, so undo must release
-            // the entire entry rather than only deleting its mask.
-            get().resourceBridge?.disposeLayer(layer.id);
-          }
+          removeMaskOnLiveBridge();
           setDocumentFromCommand(before);
           set({ activeEditTarget: beforeTarget });
         },

@@ -18,6 +18,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 - Red-eye removal now keeps exact regional tile history; Frequency Separation was removed until its complete checked workflow is ready.
 
+- **Select Subject, Select Background, and Select Sky** now create an ordinary, editable document selection only after a local on-device preview and explicit **Use Selection** click. The candidate preview composites transparent source pixels over a checkerboard before drawing its blue selection tint. **Remove Background…** follows that reviewed Subject selection with a separate mask confirmation, produces the existing reversible Add Mask from Selection History step, and safely cancels if the document, canvas, layer, selection, or backing store changes.
+
 - **Agent Run’s Gemini effect calls are now declaration-compatible** — hosted Agent Run can add a default effect, change its opacity, toggle it, or remove it through Gemini’s compact lifecycle grammar. Detailed effect tuning remains available in the local editor and its existing closed parser; unsupported provider arguments are rejected instead of being silently rewritten.
 
 - **Local tonal controls are more exact and editable** — Gradient Map now preserves a bounded 2–32 stop colour ramp, including each stop’s opacity, when saved and reopened; Curves points can be keyboard-adjusted or deleted without resetting the whole channel; and **Select Luminosity** uses continuous linear-light coverage.

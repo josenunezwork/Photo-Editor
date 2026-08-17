@@ -66,6 +66,12 @@ controls remain fixed and reachable; the canvas/panel grid itself stays containe
 
 ## Starting A Document
 
+## Quick local cutouts
+
+For a fast starting selection, open **Select** and choose **Select Subject**, **Select Background**, or **Select Sky**. The local model runs in the browser and first shows a checkerboard-backed blue overlay; inspect it, then choose **Use Selection** to create the same editable selection used by every other tool. Nothing changes until that explicit choice, and Cancel or Escape discards the temporary result. Sky is an experimental local estimate, so refine its edges before relying on it.
+
+With a reviewed Subject selection and an unlocked pixel layer active, choose **Remove Background…** in the review dialog. A distinct confirmation creates a reversible layer mask from the current selection—your original pixels remain intact and **Undo** removes the mask. If the canvas, document, layer, or selection changed while you were reviewing, the action safely asks you to generate a fresh candidate instead.
+
 Use the File menu to:
 
 - Create a new document with size, DPI, and fill options.
