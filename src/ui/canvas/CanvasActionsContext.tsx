@@ -288,6 +288,8 @@ export interface CanvasActions extends AutomationCanvasActions {
    * AutomationCanvasActions.
    */
   sampleMergedPixels: () => PixelBuffer | null;
+  /** Opens the human-reviewed, local-only segmentation selection workflow. */
+  openLocalSegmentationSelection: (kind?: 'subject' | 'background' | 'sky-estimate') => void;
   /**
    * Presentation-only selection overlay used by dialog previews. It renders as
    * provisional marching ants and never touches document.selection or History.
