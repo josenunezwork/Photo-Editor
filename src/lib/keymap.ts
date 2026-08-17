@@ -440,6 +440,10 @@ export const AUTOMATION_WORKSPACE_BOUNDARY_ATTRIBUTE = 'data-automation-workspac
 export const NON_EDITOR_WORKSPACE_BOUNDARY_ATTRIBUTE = 'data-non-editor-workspace-host';
 
 export function isAutomationWorkspaceTarget(target: EventTarget | null): boolean {
+  // Full-stage workspaces may receive a browser/body-targeted shortcut after
+  // focus is intentionally moved off their controls. The host advertises that
+  // state on the document root, so hidden editor mutations still yield.
+  if (typeof document !== 'undefined' && document.documentElement.dataset.nonEditorWorkspaceActive === 'true') return true;
   return typeof HTMLElement !== 'undefined'
     && target instanceof HTMLElement
     && target.closest(`[${AUTOMATION_WORKSPACE_BOUNDARY_ATTRIBUTE}], [${NON_EDITOR_WORKSPACE_BOUNDARY_ATTRIBUTE}]`) !== null;

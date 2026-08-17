@@ -16,6 +16,9 @@ function controller(overrides: Partial<CreativeStudioController> = {}): Creative
     requestPublicationActivation: vi.fn(async () => false),
     saveBrief: vi.fn(async () => null),
     saveReferences: vi.fn(async () => null),
+    submitCritique: vi.fn(async () => null),
+    submitDecision: vi.fn(async () => null),
+    submitDirection: vi.fn(async () => null),
     sourceAvailable: true,
     sourceStale: false,
     ...overrides,
@@ -66,5 +69,11 @@ describe('CreativeStudioWorkspace', () => {
     }
     await user.keyboard('{Escape}');
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('isolates body-targeted editor shortcuts while the full-stage workspace is active', () => {
+    document.documentElement.dataset.nonEditorWorkspaceActive = 'true';
+    expect(isAutomationWorkspaceTarget(document.body)).toBe(true);
+    delete document.documentElement.dataset.nonEditorWorkspaceActive;
   });
 });

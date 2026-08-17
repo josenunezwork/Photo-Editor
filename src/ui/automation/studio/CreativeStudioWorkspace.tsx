@@ -1,6 +1,6 @@
 import { Check, ChevronLeft, ChevronRight, FilePlus2, GripVertical, History, ImagePlus, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ChangeEvent, type DragEvent, type KeyboardEvent, type MutableRefObject, type ReactNode } from 'react';
-import { CREATIVE_STUDIO_V1, parseCreativeStudioBriefV1, type CreativeStudioBriefV1, type ReferenceBoardV1, type StudioDigest, type StudioSourceBindingV1 } from '@/lib/automation/studio/contracts';
+import { CREATIVE_STUDIO_V1, parseCreativeStudioBriefV1, type CreativeStudioBriefV1, type CreativeDirectionV1, type DesignCritiqueV1, type ReferenceBoardV1, type StudioDecisionV1, type StudioDigest, type StudioSourceBindingV1 } from '@/lib/automation/studio/contracts';
 
 export type CreativeStudioStage = 'brief' | 'references' | 'directions' | 'refine' | 'deliver';
 // Keep this table local until the lazy Studio preset catalog lands. Its ids are
@@ -22,6 +22,9 @@ export interface CreativeStudioController {
   saveBrief: (brief: CreativeStudioBriefV1) => Promise<Readonly<{ briefDigest: StudioDigest }> | null>;
   /** The host owns bytes, decoding, dimensions, and all durable digests. */
   saveReferences: (input: Readonly<{ board: ReferenceBoardV1; files: readonly File[] }>) => Promise<Readonly<{ referenceBoardDigest: StudioDigest }> | null>;
+  submitDirection: (direction: CreativeDirectionV1) => Promise<Readonly<{ candidateDigest: StudioDigest; previewDigest: StudioDigest }> | null>;
+  submitCritique: (critique: DesignCritiqueV1) => Promise<Readonly<{ critiqueDigest: StudioDigest }> | null>;
+  submitDecision: (decision: StudioDecisionV1) => Promise<Readonly<{ decisionDigest: StudioDigest }> | null>;
   invalidatePublicationActivation: () => void;
   requestPublicationActivation: (input: Readonly<{ source: StudioSourceBindingV1; briefDigest: StudioDigest; referenceBoardDigest: StudioDigest; candidateDigest: StudioDigest; previewDigest: StudioDigest; decisionDigest: StudioDigest }>) => Promise<boolean>;
   publishAsNewEditableDesign: () => Promise<boolean>;
@@ -270,6 +273,7 @@ export function CreativeStudioWorkspace({ active, controller, focusRequest, onCl
         <div className="min-w-0">
           <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-muted">Creative Studio</p>
           <h1 className="truncate text-[14px] font-semibold text-primary" ref={headingRef} tabIndex={-1}>Design directions, reviewed locally</h1>
+          <p className="mt-0.5 text-[11px] text-secondary" role="status">{status}</p>
         </div>
         <button aria-label="Return to editor" className="focus-ring min-h-11 rounded border border-control px-3 text-[12px] font-medium text-primary hover:bg-hover" onClick={onClose} type="button"><X aria-hidden="true" className="mr-1 inline h-4 w-4" />Editor</button>
       </header>
@@ -300,9 +304,12 @@ function StatusRow({ label, ready }: { label: string; ready: boolean }) { return
 
 function Field({ label, value, onChange, multiline = false }: { label: string; value: string; onChange: (value: string) => void; multiline?: boolean }) {
   const className = 'focus-ring mt-1 block min-h-11 w-full rounded border border-control bg-input px-3 py-2 text-[13px] text-primary placeholder:text-muted';
-  const invalid = value.length > 1024 || /[\u0000-\u001f\u007f]/u.test(value);
+  const hasControl = /[\u0000-\u0009\u000b-\u001f\u007f]/u.test(value);
+  const tooManyLines = multiline && value.split('\n').filter((line) => line.trim()).length > 12;
+  const invalid = value.length > 1024 || hasControl || tooManyLines;
   const id = `studio-${label.toLowerCase().replace(/\W+/gu, '-')}-guidance`;
-  return <label className="block text-[12px] font-medium text-primary">{label}{multiline ? <textarea aria-describedby={id} aria-invalid={invalid || undefined} className={className + ' min-h-20 resize-y'} maxLength={1024} onChange={(event) => onChange(event.target.value)} value={value} /> : <input aria-describedby={id} aria-invalid={invalid || undefined} className={className} maxLength={1024} onChange={(event) => onChange(event.target.value)} value={value} />}<span className={invalid ? 'mt-1 block text-[11px] text-primary' : 'mt-1 block text-[11px] text-muted'} id={id}>{invalid ? 'Use plain text up to 1,024 characters.' : 'Plain text, up to 1,024 characters.'}</span></label>;
+  const guidance = tooManyLines ? 'Use at most 12 non-empty lines.' : hasControl ? 'Use plain text; control characters are not allowed.' : invalid ? 'Use plain text up to 1,024 characters.' : multiline ? 'Plain text, up to 1,024 characters and 12 non-empty lines.' : 'Plain text, up to 1,024 characters.';
+  return <label className="block text-[12px] font-medium text-primary">{label}{multiline ? <textarea aria-describedby={id} aria-invalid={invalid || undefined} className={className + ' min-h-20 resize-y'} maxLength={1024} onChange={(event) => onChange(event.target.value)} value={value} /> : <input aria-describedby={id} aria-invalid={invalid || undefined} className={className} maxLength={1024} onChange={(event) => onChange(event.target.value)} value={value} />}<span aria-live={invalid ? 'polite' : undefined} className={invalid ? 'mt-1 block text-[11px] text-primary' : 'mt-1 block text-[11px] text-muted'} id={id}>{guidance}</span></label>;
 }
 
 function BriefStage({ brief, onChange }: { brief: BriefDraft; onChange: (brief: BriefDraft) => void }) {

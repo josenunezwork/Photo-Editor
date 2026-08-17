@@ -587,6 +587,12 @@ export function AppShell() {
   }, [creativeStudioActive]);
 
   useEffect(() => {
+    if (creativeStudioActive) document.documentElement.dataset.nonEditorWorkspaceActive = 'true';
+    else delete document.documentElement.dataset.nonEditorWorkspaceActive;
+    return () => { delete document.documentElement.dataset.nonEditorWorkspaceActive; };
+  }, [creativeStudioActive]);
+
+  useEffect(() => {
     if (creativeStudioActive && creativeStudioLauncher?.isConnected) {
       creativeStudioReturnFocusRef.current = creativeStudioLauncher;
     }
