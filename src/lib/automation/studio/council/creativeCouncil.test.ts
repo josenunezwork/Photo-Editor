@@ -115,6 +115,13 @@ describe('Creative Council V1', () => {
     expect(closed.code).toBe('budget-exhausted');
   });
 
+  it('stops after first critique when the live runtime source drifts', async () => {
+    const value = await fixture(); const ledger = await ledgerFor(value); let calls = 0;
+    const mutableRuntime = value.runtime as unknown as { readCurrentSource: () => { sourceObject: object; source: typeof source; generation: number } | null };
+    const result = await runCreativeCouncilCritiqueRoundV1({ round: 1, ...reviewArgs(value, ledger, { async critique(input) { calls += 1; mutableRuntime.readCurrentSource = () => ({ sourceObject: Object.freeze({}), source, generation: value.session!.generation }); return critique(input); } }) });
+    expect(result.code).toBe('failed'); expect(calls).toBe(1);
+  });
+
   it('rejects digest and preset substitutions before a read-only critique can run', async () => {
     const value = await fixture(); const { directions, candidates, artifacts } = value; const ledger = await ledgerFor(value); let calls = 0;
     const port = { async critique() { calls += 1; return null; } };
