@@ -1,5 +1,21 @@
-import type { EditorCommandAutomationMeta } from '@/lib/automation/recipe/editorCommands';
 import type { ExperienceMode } from '@/lib/experienceMode';
+import {
+  commandPaletteLauncherMeta,
+  fuzzyMatch,
+  type FuzzyMatch,
+  type MatchRange,
+  type PaletteCommand,
+  type PaletteLauncherMeta,
+} from '@/lib/commandPaletteCore';
+
+export {
+  commandPaletteLauncherMeta,
+  fuzzyMatch,
+  type FuzzyMatch,
+  type MatchRange,
+  type PaletteCommand,
+  type PaletteLauncherMeta,
+} from '@/lib/commandPaletteCore';
 
 /**
  * Pure logic for the global command palette (Cmd/Ctrl+K).
@@ -10,36 +26,6 @@ import type { ExperienceMode } from '@/lib/experienceMode';
  * or store dependencies and is unit-tested in isolation.
  */
 
-export interface PaletteCommand {
-  /** Stable identity for React keys and active-descendant tracking. */
-  id: string;
-  /** Primary, human-readable command label (what the row highlights). */
-  title: string;
-  /** Source group, e.g. the owning menu or "Tools". Shown as a dim hint. */
-  group: string;
-  /** Optional displayed keyboard shortcut, e.g. "Cmd+N". */
-  shortcut?: string;
-  /** Extra search terms that never render but widen matching. */
-  keywords?: string;
-  /** Whether the command can run in the current document state. */
-  enabled: boolean;
-  /** Optional reason shown when a disabled command cannot run. */
-  disabledReason?: string;
-  /** Invoked when the command is chosen. */
-  run: () => unknown | Promise<unknown>;
-  /** Optional machine-facing identity and safety metadata for the automation registry. */
-  automation?: EditorCommandAutomationMeta;
-  /** Human-only commands remain searchable but are withheld from the agent registry. */
-  humanOnly?: boolean;
-}
-
-/** Inclusive-exclusive `[start, end)` character spans to highlight in a string. */
-export type MatchRange = readonly [number, number];
-
-export interface FuzzyMatch {
-  score: number;
-  ranges: MatchRange[];
-}
 
 export interface PaletteCommandMatch {
   command: PaletteCommand;
@@ -84,13 +70,6 @@ export interface PaletteGroupFilterItem {
   label: string;
 }
 
-export interface PaletteLauncherMeta {
-  ariaLabel: string;
-  compactLabel: string;
-  label: string;
-  shortcut: string;
-  tooltip: string;
-}
 
 export interface PaletteCloseMeta {
   ariaLabel: string;
@@ -120,10 +99,13 @@ export interface PaletteRecentCommandItem {
   disabledReason: string | null;
 }
 
-const WORD_BOUNDARY_CHARS = new Set([' ', '-', '_', '/', '.', '(', '+', '&', ':']);
 const RECENCY_BONUS_MAX = 3;
 const RECENCY_BONUS_MIN = 0.4;
 const RECENCY_BONUS_STEP = 0.2;
+
+function pluralize(count: number, singular: string, plural = singular + 's'): string {
+  return count.toString() + ' ' + (count === 1 ? singular : plural);
+}
 
 const ESSENTIALS_SUGGESTED_QUERIES: PaletteSuggestedQuery[] = [
   { ariaLabel: 'Find commands to enhance a photo', label: 'Enhance', query: 'enhance photo' },
@@ -149,10 +131,6 @@ function suggestedQueriesForMode(mode: ExperienceMode): readonly PaletteSuggeste
   return mode === 'essentials' ? ESSENTIALS_SUGGESTED_QUERIES : PRO_SUGGESTED_QUERIES;
 }
 
-function pluralize(count: number, singular: string, plural = singular + 's'): string {
-  return count.toString() + ' ' + (count === 1 ? singular : plural);
-}
-
 function normalizedDisabledReason(command: PaletteCommand): string | null {
   if (command.enabled) {
     return null;
@@ -170,75 +148,6 @@ export function commandPaletteDisabledReasonLabel(command: PaletteCommand): stri
   return normalizedDisabledReason(command) ?? 'Unavailable';
 }
 
-function mergeRanges(indices: readonly number[]): MatchRange[] {
-  const ranges: Array<[number, number]> = [];
-
-  for (const index of indices) {
-    const last = ranges[ranges.length - 1];
-
-    if (last && last[1] === index) {
-      last[1] = index + 1;
-    } else {
-      ranges.push([index, index + 1]);
-    }
-  }
-
-  return ranges;
-}
-
-/**
- * Greedy subsequence fuzzy match. Returns a score plus the contiguous character
- * ranges that matched, or `null` when `query` is not a subsequence of `text`.
- * An empty query is a neutral match against everything.
- */
-export function fuzzyMatch(query: string, text: string): FuzzyMatch | null {
-  const normalizedQuery = query.trim().toLowerCase();
-
-  if (normalizedQuery.length === 0) {
-    return { score: 0, ranges: [] };
-  }
-
-  const lower = text.toLowerCase();
-  const matched: number[] = [];
-  let score = 0;
-  let searchFrom = 0;
-  let previousIndex = -2;
-
-  for (let i = 0; i < normalizedQuery.length; i += 1) {
-    const character = normalizedQuery[i];
-    const foundIndex = lower.indexOf(character, searchFrom);
-
-    if (foundIndex === -1) {
-      return null;
-    }
-
-    let bonus = 1;
-
-    if (foundIndex === previousIndex + 1) {
-      bonus += 3; // contiguous run with the previous match
-    }
-
-    if (foundIndex === 0) {
-      bonus += 6; // very start of the string
-    } else if (WORD_BOUNDARY_CHARS.has(lower[foundIndex - 1])) {
-      bonus += 4; // start of a word
-    }
-
-    if (i > 0 && foundIndex > previousIndex + 1) {
-      bonus -= Math.min((foundIndex - previousIndex - 1) * 0.5, 3); // penalize gaps
-    }
-
-    score += bonus;
-    matched.push(foundIndex);
-    previousIndex = foundIndex;
-    searchFrom = foundIndex + 1;
-  }
-
-  // Nudge shorter targets ahead of longer ones on otherwise-equal matches.
-  score += Math.max(0, 12 - lower.length) * 0.1;
-
-  return { score, ranges: mergeRanges(matched) };
-}
 
 function byEnabledThen(
   a: { command: PaletteCommand; index: number },
@@ -709,33 +618,6 @@ export function commandPaletteOptionAriaLabel(match: PaletteCommandMatch): strin
   }
 
   return parts.join(', ');
-}
-
-export function commandPaletteLauncherMeta(
-  totalCommands: number,
-  shortcut: string,
-  mode: ExperienceMode = 'pro',
-): PaletteLauncherMeta {
-  const count = Math.max(0, Math.floor(Number.isFinite(totalCommands) ? totalCommands : 0));
-  const countLabel = count > 0 ? pluralize(count, 'command') : 'commands';
-
-  if (mode === 'essentials') {
-    return {
-      ariaLabel: 'Open command center, ' + countLabel + ', shortcut ' + shortcut,
-      compactLabel: 'Actions',
-      label: 'What do you want to do?',
-      shortcut,
-      tooltip: 'Describe an outcome or search ' + countLabel + ', tools, filters, and menus (' + shortcut + ')',
-    };
-  }
-
-  return {
-    ariaLabel: 'Open command palette, ' + countLabel + ', shortcut ' + shortcut,
-    compactLabel: 'Commands',
-    label: 'Search commands',
-    shortcut,
-    tooltip: 'Search ' + countLabel + ', tools, filters, and menus (' + shortcut + ')',
-  };
 }
 
 export function commandPaletteCloseMeta(
