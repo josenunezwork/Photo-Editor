@@ -1918,7 +1918,7 @@ interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibr
   vectorLayerToSelection: (layerId?: string) => void;
   addAdjustmentLayer: (type: AdjustmentOpType) => void;
   /** Local-file-picker LUT import. Deliberately not exposed to automation. */
-  addLutEffect: (asset: LutAsset) => void;
+  addLutEffect: (asset: LutAsset, expected: { documentId: string; revision: number; layerId: string }) => boolean;
   toggleEffect: (layerId: string, nodeId: string) => void;
   duplicateEffect: (layerId: string, nodeId: string) => void;
   setEffectStackEnabled: (layerId: string, enabled: boolean) => void;
@@ -4809,10 +4809,10 @@ export const useEditorStore = create<EditorState>((set, get) => {
         },
       });
     },
-    addLutEffect: (asset) => {
+    addLutEffect: (asset, expected) => {
       const before = get().document;
       const layer = before ? activeLayer(before) : null;
-      if (!before || !layer || layer.type === 'group') return;
+      if (!before || before.id !== expected.documentId || before.revision !== expected.revision || !layer || layer.id !== expected.layerId || layer.type === 'group') return false;
       const node = createAdjustmentNode('3d-lut');
       node.params.assetId = asset.id;
       node.params.digest = asset.digest;
@@ -4823,6 +4823,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
         do: () => { setDocumentFromCommand(after); set({ selectedEffectId: node.id, effectSoloTarget: null }); },
         undo: () => { setDocumentFromCommand(before); set({ selectedEffectId: null, effectSoloTarget: null }); },
       });
+      return true;
     },
     applyPresetDefinition: (preset, options) => {
       const before = get().document;

@@ -5,6 +5,7 @@ export class Texture3D {
   private readonly gl: WebGL2RenderingContext;
   readonly handle: WebGLTexture;
   readonly size: number;
+  readonly manualInterpolation: boolean;
 
   constructor(gl: WebGL2RenderingContext, size: number, data: Float32Array) {
     assertValidTextureDimensions(size, size, '3D LUT texture');
@@ -16,8 +17,10 @@ export class Texture3D {
     this.size = size;
     this.bind(0);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    this.manualInterpolation = gl.getExtension('OES_texture_float_linear') === null;
+    const filter = this.manualInterpolation ? gl.NEAREST : gl.LINEAR;
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, filter);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, filter);
     gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE);

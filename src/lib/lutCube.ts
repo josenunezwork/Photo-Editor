@@ -17,6 +17,10 @@ export function parseCubeLut3D(text: string): CubeLut3D {
   if (/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(text)) throw new Error('LUT text contains disallowed control characters.');
   let title: string | null = null;
   let size: number | null = null;
+  let sawTitle = false;
+  let sawDomainMin = false;
+  let sawDomainMax = false;
+  let sawSample = false;
   let domainMin: [number, number, number] = [0, 0, 0];
   let domainMax: [number, number, number] = [1, 1, 1];
   const samples: number[] = [];
@@ -25,7 +29,8 @@ export function parseCubeLut3D(text: string): CubeLut3D {
     if (!line || line.startsWith('#')) continue;
     const titleMatch = /^TITLE\s+"([^"\r\n]{0,256})"$/.exec(line);
     if (titleMatch) {
-      if (title !== null) throw new Error('LUT declares TITLE more than once.');
+      if (sawTitle || sawSample) throw new Error('TITLE must occur once before LUT samples.');
+      sawTitle = true;
       title = titleMatch[1] || null;
       continue;
     }
@@ -33,21 +38,23 @@ export function parseCubeLut3D(text: string): CubeLut3D {
     const keyword = tokens[0];
     if (keyword === 'LUT_1D_SIZE') throw new Error('1D LUTs are not supported.');
     if (keyword === 'LUT_3D_SIZE') {
-      if (size !== null || tokens.length !== 2 || !/^\d+$/.test(tokens[1] ?? '')) throw new Error('Invalid LUT_3D_SIZE declaration.');
+      if (size !== null || sawSample || tokens.length !== 2 || !/^\d+$/.test(tokens[1] ?? '')) throw new Error('Invalid LUT_3D_SIZE declaration.');
       const parsed = Number(tokens[1]);
       if (!Number.isSafeInteger(parsed) || parsed < 2 || parsed > CUBE_LUT_MAX_SIZE) throw new Error(`LUT_3D_SIZE must be between 2 and ${CUBE_LUT_MAX_SIZE}.`);
       size = parsed;
       continue;
     }
     if (keyword === 'DOMAIN_MIN' || keyword === 'DOMAIN_MAX') {
-      if (tokens.length !== 4) throw new Error(`Invalid ${keyword} declaration.`);
+      if (sawSample || tokens.length !== 4 || (keyword === 'DOMAIN_MIN' ? sawDomainMin : sawDomainMax)) throw new Error(`Invalid ${keyword} declaration.`);
       const values = parseTriple(tokens.slice(1), keyword);
-      if (keyword === 'DOMAIN_MIN') domainMin = values;
-      else domainMax = values;
+      if (keyword === 'DOMAIN_MIN') { domainMin = values; sawDomainMin = true; }
+      else { domainMax = values; sawDomainMax = true; }
       continue;
     }
     if (keyword?.startsWith('LUT_') || /^[A-Z_]+$/.test(keyword ?? '')) throw new Error(`Unsupported LUT directive “${keyword}”.`);
+    if (size === null) throw new Error('LUT_3D_SIZE must appear before samples.');
     if (tokens.length !== 3) throw new Error('LUT sample rows must contain exactly three values.');
+    sawSample = true;
     samples.push(...parseTriple(tokens, 'sample'));
   }
   if (size === null) throw new Error('LUT is missing LUT_3D_SIZE.');
@@ -58,6 +65,8 @@ export function parseCubeLut3D(text: string): CubeLut3D {
 }
 
 function parseTriple(tokens: string[], label: string): [number, number, number] {
+  const decimal = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+  if (tokens.some((token) => !decimal.test(token))) throw new Error(`${label} values must be decimal numbers.`);
   const values = tokens.map((token) => Number(token));
   if (values.length !== 3 || values.some((value) => !Number.isFinite(value) || value < -16 || value > 16)) throw new Error(`${label} values must be finite and within -16..16.`);
   return [values[0]!, values[1]!, values[2]!];

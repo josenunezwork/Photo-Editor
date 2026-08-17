@@ -2,6 +2,8 @@ import type { CubeLut3D } from '@/lib/lutCube';
 
 /** The GPU and archive contract deliberately cap local 3D color cubes at 32³. */
 export const DOCUMENT_LUT_MAX_SIZE = 32;
+export const DOCUMENT_LUT_MAX_ASSETS = 16;
+export const DOCUMENT_LUT_MAX_BYTES = 8 * 1024 * 1024;
 export const DOCUMENT_LUT_DIGEST_PREFIX = 'sha256:';
 
 export interface LutAsset {
@@ -16,6 +18,21 @@ export interface LutAsset {
 }
 
 export type DocumentLutAssets = Readonly<Record<string, LutAsset>>;
+
+export function lutAssetByteLength(asset: LutAsset): number { return asset.data.byteLength; }
+
+export function documentLutAssetBytes(assets: DocumentLutAssets): number {
+  const bytes = Object.values(assets).reduce((total, asset) => total + lutAssetByteLength(asset), 0);
+  return Number.isSafeInteger(bytes) ? bytes : Number.MAX_SAFE_INTEGER;
+}
+
+export function assertLutAssetAdmission(assets: DocumentLutAssets, next: LutAsset): void {
+  const existing = assets[next.id];
+  const count = Object.keys(assets).length + (existing ? 0 : 1);
+  const bytes = documentLutAssetBytes(assets) - (existing?.data.byteLength ?? 0) + next.data.byteLength;
+  if (count > DOCUMENT_LUT_MAX_ASSETS) throw new Error(`A document can retain at most ${DOCUMENT_LUT_MAX_ASSETS} local 3D LUT assets.`);
+  if (!Number.isSafeInteger(bytes) || bytes > DOCUMENT_LUT_MAX_BYTES) throw new Error('Local 3D LUT assets exceed this document’s 8 MiB safety limit.');
+}
 
 export function isLutDigest(value: unknown): value is string {
   return typeof value === 'string' && /^sha256:[a-f0-9]{64}$/.test(value);

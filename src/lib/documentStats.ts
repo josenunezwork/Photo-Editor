@@ -1,6 +1,7 @@
 import type { Document } from '@/model/Document';
 import { layerSourceSize } from '@/model/Layer';
 import type { HistoryState } from '@/state/history';
+import { documentLutAssetBytes } from '@/model/LutAsset';
 
 const RGBA16F_BYTES_PER_PIXEL = 8;
 const MASK_BYTES_PER_PIXEL = 1;
@@ -27,6 +28,7 @@ export function estimateDocumentMemoryBytes(document: Document | null, history?:
   if (document.selection) {
     bytes += document.selection.width * document.selection.height * MASK_BYTES_PER_PIXEL;
   }
+  bytes += documentLutAssetBytes(document.lutAssets);
 
   return bytes + (history?.estimatedMemoryBytes ?? 0);
 }

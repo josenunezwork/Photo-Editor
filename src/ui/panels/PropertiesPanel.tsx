@@ -330,13 +330,16 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
   const importLut = useCallback(async (file: File | null) => {
     if (!file) return;
     try {
+      const expected = document && activeLayer ? { documentId: document.id, revision: document.revision, layerId: activeLayer.id } : null;
+      if (!expected) throw new Error('Open or create a document before importing a 3D LUT.');
+      if (!Number.isFinite(file.size) || file.size <= 0 || file.size > 2 * 1024 * 1024) throw new Error('LUT files must be between 1 byte and 2 MiB.');
       const cube = parseCubeLut3D(await file.text());
-      addLutEffect(await createLutAsset(createId('lut'), cube));
+      if (!addLutEffect(await createLutAsset(createId('lut'), cube), expected)) throw new Error('The document changed while the LUT was importing. Choose the file again.');
       actions?.showToast?.('Imported 3D LUT.', 'success');
     } catch (error) {
       actions?.showToast?.(error instanceof Error ? error.message : 'Unable to import 3D LUT.', 'error');
     }
-  }, [actions, addLutEffect]);
+  }, [actions, activeLayer, addLutEffect, document]);
   const filteredBuiltInLookPresets = useMemo(() => filterEffectPresets(OP_PRESETS, lookPresetSearch), [lookPresetSearch]);
   const filteredCustomLookPresets = useMemo(() => filterEffectPresets(customPresets, lookPresetSearch), [customPresets, lookPresetSearch]);
   const visibleLookPresetCount = filteredBuiltInLookPresets.length + filteredCustomLookPresets.length;
@@ -1202,7 +1205,11 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
       </div>
 
       {selectedNode ? (
-        <NodeEditor
+        selectedNode.disabledReason === 'missing-lut-asset' ? (
+          <div className="rounded border border-warn-border bg-warn-surface px-3 py-3 text-[12px] text-primary">
+            This 3D LUT is disabled because its local asset is missing or corrupt. Import the LUT again to create a new reversible effect.
+          </div>
+        ) : <NodeEditor
           beginEffectParamChange={beginEffectParamChange}
           commitEffectParamChange={commitEffectParamChange}
           histogram={histogram}

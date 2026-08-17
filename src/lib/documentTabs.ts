@@ -2,6 +2,7 @@ import { LAYER_EFFECT_CACHE_BUDGET_BYTES, layerEffectCacheEntryBytes } from '@/e
 import type { Document } from '@/model/Document';
 import { layerSourceSize } from '@/model/Layer';
 import type { EditorDocumentSession } from '@/state/editorStore';
+import { documentLutAssetBytes } from '@/model/LutAsset';
 
 /**
  * Count cap on open document tabs.
@@ -109,6 +110,7 @@ export function estimateDocumentRetainedBytes(document: Document): number {
   if (document.selection) {
     bytes += document.selection.data.byteLength;
   }
+  bytes += documentLutAssetBytes(document.lutAssets);
 
   return Number.isSafeInteger(bytes) ? bytes : Number.MAX_SAFE_INTEGER;
 }

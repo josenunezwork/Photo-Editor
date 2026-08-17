@@ -97,4 +97,6 @@ export interface AdjustmentNode {
   enabled: boolean;
   /** Effect strength 0..1 — mixes the node's output with its input (Photoshop "Fade"). Defaults to 1. */
   opacity?: number;
+  /** Archive admission may disable an asset-backed node whose immutable local payload is absent. */
+  disabledReason?: 'missing-lut-asset';
 }
