@@ -22,6 +22,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 - Saving an opened GIMPshop project now keeps its on-disk destination across tab switches and rejects a stale Save and Close confirmation if its document or file permission changed. Save, tab changes, and close requests wait for every active canvas gesture or deferred edit to settle, preserving the exact pixels you reviewed.
 
+- History can now save a supported, exact range of local edits as a reusable device-only recipe. Unsupported or mismatched steps block the whole capture, and replay still passes through the ordinary reviewed automation gates.
+
 - **Agent Run’s Gemini effect calls are now declaration-compatible** — hosted Agent Run can add a default effect, change its opacity, toggle it, or remove it through Gemini’s compact lifecycle grammar. Detailed effect tuning remains available in the local editor and its existing closed parser; unsupported provider arguments are rejected instead of being silently rewritten.
 
 - **Local tonal controls are more exact and editable** — Gradient Map now preserves a bounded 2–32 stop colour ramp, including each stop’s opacity, when saved and reopened; Curves points can be keyboard-adjusted or deleted without resetting the whole channel; and **Select Luminosity** uses continuous linear-light coverage.
