@@ -7571,23 +7571,44 @@ first-use-only bundle boundaries for the workspace and segmentation.
 `26ed828`), brief intake (`codex/studio-brief` `46bae8c`), the coordinator
 (`codex/studio-candidates` `88166f1`), and an alternate workspace UI (`codex/studio-ui` `c667d23`).
 
+**Reconciled on `codex/studio-finish`** (forked from the integration tip, so the lanes could be
+merged without disturbing a concurrently active worktree). The publication chain — activation,
+authority, host, witness, issuer, canvas executor, materializer, preparation, integrity-tagged
+storage — now compiles and tests together on one branch, alongside brief intake. Three ambiguities
+were decided rather than deferred: `publicationActivation` had three versions and the 114-line
+contracts-lane copy is canonical; the duplicated cover crop resolves to the stack's
+`coverCropStudioRgba8V1`, which samples bilinearly through the linear/sRGB conversion where the
+lane's copy did not; and `ui/creativeStudio/CreativeStudioRoot.tsx` is the front door, with the
+`codex/studio-ui` alternate dropped.
+
 **Why this is 🔵 and not ✅:**
 
-1. The publication chain is complete but **wired to no caller** — activation, authority, host,
-   witness, issuer, and preparation sit on four separate branches.
-2. **Two competing front doors** exist; one must be dropped, not merged.
-3. **`publicationActivation.ts` was authored independently in four lanes**; no canonical copy has
-   been chosen. `coverCrop` and `materializationMapping` likewise exist twice, and differ.
-4. Intake, storage, and the coordinator are **absent from the integration branch**.
-5. The Deliver stage is honestly disabled and says so — the Studio does not publish yet.
+1. **Nothing calls the publication chain.** Wiring it is the step that grants new authority, so it
+   needs ADR 0037 review before, not after.
+2. The **coordinator** (`codex/studio-candidates`) is deliberately not integrated: it wants
+   `publicationActivation` re-exported from the studio barrel, which was deliberately removed so
+   the inert grammar cannot drag publication authority into an ordinary workbench, and it expects a
+   `render` port and `activationLifetimeMs` budget that no longer exist.
+3. The **evidence restructure** (`codex/studio-evidence`) is deferred — genuine new capability, but
+   it restructures working code another session is actively building on.
+4. The Deliver stage is honestly disabled and says so — the Studio does not publish yet.
+5. **The bundle byte budget is red** (below).
 
-**Verified so far:** `tsc` clean on the assembled stack; full Vitest **9,254 passing**. Two suites
-that had been red since the hardening landed were repaired (`bab6445`) — an effect `update` must
-now name at least one parameter, and the preview wire refuses any part it cannot bind exactly.
+**Verified on `codex/studio-finish`:** `tsc` clean; full Vitest **9,296 passing / 3 skipped across
+746 files**; `docs:check` (81 Markdown files, 45 mirrored tokens, 61 ops); `ui:contract:check`;
+`automation:artifacts:check`; `agent:parity:check` (**416 decisions · 198 Agent Run · 135
+reviewed-local · 83 manual-only**); `hosted:check` (19 artifacts); production build clean. Two
+suites red since the hardening landed were repaired (`bab6445`).
 
-**Not yet run on the stack:** build, bundle shape and byte budgets, install-precache, WASM
-allowlist, automation manifest and artifact checks, `docs:check`, `ui:contract`, privacy-dist, and
-both browser suites. No bundle numbers are claimed for this program.
+**Bundle gate red, and it is the program's own debt — not the reconciliation's.** `main` is green
+(install-precached 1104.05/1115.00). The stack is over on two classes, and the numbers are the same
+before and after the reconciliation: install-precached 1115.04 → **1115.06** kB, and non-Agent
+on-demand **340.63 / 320.00** kB, unchanged. The whole publication merge costs **0.02 kB gzip**. The
+overage arrives with the `creative-studio-lazy` class the Studio program introduced. It should not
+be papered over by editing the constants: the in-flight LiteRT lane drops the unreachable JSPI and
+threaded runtimes and retunes this class to a 192.12 kB baseline, which fixes it honestly.
+
+**Still not run:** privacy-dist and both Chromium browser suites.
 
 **Quality claim:** none. The evidence ladder proves contracts, bounds, and refusals. It does not
 prove taste, brand fidelity, or client readiness, and no blinded professional review has been run.
