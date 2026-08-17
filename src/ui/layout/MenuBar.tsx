@@ -432,7 +432,6 @@ export function MenuBar() {
   const deleteLayerMask = useEditorStore((state) => state.deleteLayerMask);
   const toggleLayerMaskEnabled = useEditorStore((state) => state.toggleLayerMaskEnabled);
   const applyLayerMask = useEditorStore((state) => state.applyLayerMask);
-  const invertActiveLayerMask = useEditorStore((state) => state.invertActiveLayerMask);
   const selectFromActiveLayerMask = useEditorStore((state) => state.selectFromActiveLayerMask);
   const selectLuminosity = useEditorStore((state) => state.selectLuminosity);
   const groupActiveLayer = useEditorStore((state) => state.groupActiveLayer);
@@ -3142,7 +3141,6 @@ export function MenuBar() {
               maskItem('Add Black Layer Mask', 'black'),
               maskItem('Add Mask from Selection', 'selection'),
               { label: '-' },
-              { label: 'Invert Layer Mask', disabled: !activeLayer?.hasMask, onSelect: invertActiveLayerMask },
               { label: 'Mask to Selection', disabled: !activeLayer?.hasMask, onSelect: selectFromActiveLayerMask },
               { label: '-' },
               {
@@ -3447,7 +3445,7 @@ export function MenuBar() {
     expandAllGroupsMeta, experienceMode, exposureFusionMeta, fillLayerToBounds, fitLayerToBounds,
     fitTextLayerToBounds, fitTextLayerToWidth, fitViewToActiveLayer, fitViewToSelection, flipDocument,
     flipLayer, focusStackMeta, groupActiveLayer, hasActiveLayer, hasDocument, hasRasterBelow, hasSelection,
-    history, invertActiveLayerMask, invertSelection, isolateLayerVisibility, lastPickDisabledReason, lastPickedColor,
+    history, invertSelection, isolateLayerVisibility, lastPickDisabledReason, lastPickedColor,
     layerBoundsToSelection, mergeDownMeta, moveActiveLayer, moveActiveLayerToBoundary,
     colorRangeCommand, openAgentRunWorkspace, openApplyLayerMaskDialog, openAutomationPanel, openCropToSelectionDialog,
     openDeleteLayerDialog, openDeleteLayerMaskDialog, openDeleteSelectedLayersDialog, openDuplicateLayerDialog,

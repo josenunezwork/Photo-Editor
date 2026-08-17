@@ -64,6 +64,8 @@ export type CurveChannel = 'value' | 'red' | 'green' | 'blue' | 'alpha';
 export type LevelsChannel = CurveChannel;
 
 export interface CurveControlPoint {
+  /** Stable local identity for keyboard focus and drag continuity. Older archives omit it and are normalized on use. */
+  id?: string;
   x: number;
   y: number;
 }

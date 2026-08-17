@@ -279,6 +279,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
   const beginEffectParamChange = useEditorStore((state) => state.beginEffectParamChange);
   const previewEffectParam = useEditorStore((state) => state.previewEffectParam);
   const commitEffectParamChange = useEditorStore((state) => state.commitEffectParamChange);
+  const cancelEffectParamChange = useEditorStore((state) => state.cancelEffectParamChange);
   const [draggingNodeId, setDraggingNodeId] = useState<string | null>(null);
   const [effectDropIndicator, setEffectDropIndicator] = useState<{ nodeId: string; position: EffectDropPosition } | null>(
     null,
@@ -1167,6 +1168,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
       {selectedNode ? (
         <NodeEditor
           beginEffectParamChange={beginEffectParamChange}
+          cancelEffectParamChange={cancelEffectParamChange}
           commitEffectParamChange={commitEffectParamChange}
           histogram={histogram}
           layerId={activeLayer.id}
@@ -3779,6 +3781,7 @@ function EffectRow({ active, canMoveDown, canMoveUp, dragging, dropIndicator, no
 
 interface NodeEditorProps {
   beginEffectParamChange: (layerId: string, nodeId: string, kind?: 'param' | 'opacity') => void;
+  cancelEffectParamChange: (layerId: string, nodeId: string) => void;
   commitEffectParamChange: (layerId: string, nodeId: string) => void;
   histogram: HistogramData | null;
   layerId: string;
@@ -3792,6 +3795,7 @@ interface NodeEditorProps {
 
 function NodeEditor({
   beginEffectParamChange,
+  cancelEffectParamChange,
   commitEffectParamChange,
   histogram,
   layerId,
@@ -3806,6 +3810,7 @@ function NodeEditor({
   const begin = () => beginEffectParamChange(layerId, node.id, 'param');
   const beginOpacity = () => beginEffectParamChange(layerId, node.id, 'opacity');
   const commit = () => commitEffectParamChange(layerId, node.id);
+  const cancel = () => cancelEffectParamChange(layerId, node.id);
   const preview = (paramName: string, value: AdjustmentParamValue) => previewEffectParam(layerId, node.id, paramName, value);
   const setParam = (paramName: string, value: AdjustmentParamValue) => setEffectParam(layerId, node.id, paramName, value);
   const opacityPercent = effectOpacityPercent(node);
@@ -3865,6 +3870,7 @@ function NodeEditor({
           definition.params.map((spec) => (
             <ParamControl
               begin={begin}
+              cancel={cancel}
               commit={commit}
               histogram={histogram}
               key={spec.name}

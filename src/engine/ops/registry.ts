@@ -568,7 +568,6 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
     category: 'Color',
     params: [
       { name: 'gradient', label: 'Gradient', kind: 'gradient', defaultValue: defaultGradientRamp() },
-      { name: 'mix', label: 'Mix', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 1 },
     ],
   },
   'tritone': {
@@ -830,7 +829,18 @@ export function isCurveMap(value: AdjustmentParamValue | undefined): value is Cu
     return false;
   }
 
-  return CURVE_CHANNELS.every((channel) => Array.isArray((value as Partial<CurveMap>)[channel]));
+  return CURVE_CHANNELS.every((channel) => {
+    const points = (value as Partial<CurveMap>)[channel];
+    if (!Array.isArray(points) || points.length < 2 || points.length > 64) return false;
+    const ids = new Set<string>();
+    return points.every((point) => {
+      if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return false;
+      if (point.id === undefined) return true; // legacy archives gain ids on their first local edit.
+      if (typeof point.id !== 'string' || point.id.length < 1 || point.id.length > 128 || ids.has(point.id)) return false;
+      ids.add(point.id);
+      return true;
+    });
+  });
 }
 
 export function isLevelsMap(value: AdjustmentParamValue | undefined): value is LevelsMap {
@@ -844,8 +854,19 @@ export function isLevelsMap(value: AdjustmentParamValue | undefined): value is L
 export function isGradientRamp(value: AdjustmentParamValue | undefined): value is GradientRamp {
   if (!value || typeof value !== 'object' || Array.isArray(value) || !Array.isArray((value as Partial<GradientRamp>).stops)) return false;
   const stops = (value as GradientRamp).stops;
-  return stops.length >= 2 && stops.length <= 32 && stops.every((stop) => typeof stop.id === 'string'
-    && typeof stop.color === 'string' && Number.isFinite(stop.offset) && Number.isFinite(stop.opacity));
+  const ids = new Set<string>();
+  let previousOffset = -1;
+  return stops.length >= 2 && stops.length <= 32 && stops.every((stop) => {
+    if (!stop || typeof stop !== 'object' || typeof stop.id !== 'string' || stop.id.length < 1 || stop.id.length > 128 || ids.has(stop.id)
+      || !/^#[0-9a-f]{6}$/i.test(stop.color) || !Number.isFinite(stop.offset) || stop.offset < 0 || stop.offset > 1
+      || !Number.isFinite(stop.opacity) || stop.opacity < 0 || stop.opacity > 1
+      // Serialized ramps must already be in the canonical, stable order. This
+      // avoids a hidden reorder changing the meaning of same-position stops.
+      || stop.offset < previousOffset) return false;
+    ids.add(stop.id);
+    previousOffset = stop.offset;
+    return true;
+  });
 }
 
 export function stableParamHash(value: unknown): string {

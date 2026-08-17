@@ -9,7 +9,7 @@ describe('Gradient Map ramp parameters', () => {
     const node = createAdjustmentNode('gradient-map');
     expect(node.params.gradient).toEqual(defaultGradientRamp());
     expect(isGradientRamp(node.params.gradient)).toBe(true);
-    expect(getOpDefinition('gradient-map').params.map((spec) => spec.kind)).toEqual(['gradient', 'slider']);
+    expect(getOpDefinition('gradient-map').params.map((spec) => spec.kind)).toEqual(['gradient']);
   });
 
   it('preserves an intermediate stop in the shared perceptual interpolation', () => {
@@ -47,5 +47,8 @@ describe('Gradient Map ramp parameters', () => {
   it('rejects malformed and unbounded ramps', () => {
     expect(isGradientRamp({ stops: [{ id: 'one', color: '#000000', offset: 0, opacity: 1 }] } as never)).toBe(false);
     expect(isGradientRamp({ stops: Array.from({ length: 33 }, (_, index) => ({ id: String(index), color: '#000000', offset: 0, opacity: 1 })) } as never)).toBe(false);
+    expect(isGradientRamp({ stops: [{ id: 'same', color: '#000000', offset: 0, opacity: 1 }, { id: 'same', color: '#ffffff', offset: 1, opacity: 1 }] } as never)).toBe(false);
+    expect(isGradientRamp({ stops: [{ id: '', color: 'red', offset: -1, opacity: 2 }, { id: 'second', color: '#ffffff', offset: 1, opacity: 1 }] } as never)).toBe(false);
+    expect(isGradientRamp({ stops: [{ id: 'later', color: '#ffffff', offset: 1, opacity: 1 }, { id: 'earlier', color: '#000000', offset: 0, opacity: 1 }] } as never)).toBe(false);
   });
 });

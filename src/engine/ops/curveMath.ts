@@ -156,31 +156,51 @@ export function bakeCurve(points: CurveControlPoint[]): Float32Array {
 }
 
 export function normalizedPoints(points: CurveControlPoint[]): CurveControlPoint[] {
+  const usedIds = new Set<string>();
+  const uniqueId = (candidate: string): string => {
+    let suffix = 0;
+    let next = candidate;
+    while (usedIds.has(next)) { suffix += 1; next = `${candidate}-${suffix.toString()}`; }
+    usedIds.add(next);
+    return next;
+  };
   const valid = points
     .filter((point) => Number.isFinite(point.x) && Number.isFinite(point.y))
-    .map((point) => ({ x: clamp01(point.x), y: clamp01(point.y) }))
-    .sort((a, b) => a.x - b.x);
-  const deduped: CurveControlPoint[] = [];
+    .map((point, index) => ({ id: uniqueId(point.id && point.id.length > 0 ? point.id : `curve-point-${index.toString()}`), x: clamp01(point.x), y: clamp01(point.y), sourceIndex: index }))
+    // Equal-X points must retain their logical order until a later edit crosses
+    // them; source order makes the temporary separation deterministic.
+    .sort((a, b) => a.x - b.x || a.sourceIndex - b.sourceIndex);
+  // Keep every logical point. Reserve room for every neighbour before moving
+  // duplicates: this prevents a later clamp from turning an x=0 or x=1
+  // collision back into equal coordinates.
+  const minGap = 1e-6 / (valid.length + 1);
+  for (let index = 0; index < valid.length; index += 1) {
+    const point = valid[index]!;
+    const lower = index * minGap;
+    const upper = 1 - (valid.length - 1 - index) * minGap;
+    point.x = Math.min(upper, Math.max(lower, point.x));
+  }
+  for (let index = valid.length - 2; index >= 0; index -= 1) {
+    const point = valid[index]!;
+    const next = valid[index + 1]!;
+    if (point.x >= next.x) point.x = next.x - minGap;
+  }
+  for (let index = 1; index < valid.length; index += 1) {
+    const previous = valid[index - 1]!;
+    const point = valid[index]!;
+    if (point.x <= previous.x) point.x = previous.x + minGap;
+  }
+  const normalized = valid.map(({ id, x, y }) => ({ id, x, y }));
 
-  for (const point of valid) {
-    const last = deduped[deduped.length - 1];
-
-    if (last && Math.abs(last.x - point.x) < 1e-6) {
-      deduped[deduped.length - 1] = point;
-    } else {
-      deduped.push(point);
-    }
+  if (normalized.length === 0 || normalized[0]!.x > 0) {
+    normalized.unshift({ id: uniqueId('curve-endpoint-low'), x: 0, y: normalized[0]?.y ?? 0 });
   }
 
-  if (deduped.length === 0 || deduped[0]!.x > 0) {
-    deduped.unshift({ x: 0, y: deduped[0]?.y ?? 0 });
+  if (normalized[normalized.length - 1]!.x < 1) {
+    normalized.push({ id: uniqueId('curve-endpoint-high'), x: 1, y: normalized[normalized.length - 1]?.y ?? 1 });
   }
 
-  if (deduped[deduped.length - 1]!.x < 1) {
-    deduped.push({ x: 1, y: deduped[deduped.length - 1]?.y ?? 1 });
-  }
-
-  return deduped.length >= 2 ? deduped : [{ x: 0, y: 0 }, { x: 1, y: 1 }];
+  return normalized.length >= 2 ? normalized : [{ id: 'curve-endpoint-low', x: 0, y: 0 }, { id: 'curve-endpoint-high', x: 1, y: 1 }];
 }
 
 export function slope(a: CurveControlPoint, b: CurveControlPoint): number {

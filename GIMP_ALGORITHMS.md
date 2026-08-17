@@ -1244,6 +1244,13 @@ a per-pixel cost field that is cheap on strong edges and expensive on flat regio
 
 ### 5.9.1 The gradient map
 
+> This heading is the *Intelligent Scissors gradient map*, not the editor’s
+> colour operation. For the non-destructive **Gradient Map** adjustment, the
+> implementation samples perceptual source luminance through the authored
+> sRGB ramp, converts the sampled RGB once to linear working space, and writes
+> `out.a = source.a × ramp.a`. Stop opacity is therefore real output coverage,
+> never an undocumented RGB mix amount.
+
 Two 8-bit planes per pixel, built once per region:
 
 1. **Luminance** of the sRGB-encoded source (the same non-linear domain as §5.1 — edges are judged perceptually).

@@ -4,9 +4,11 @@ import type { AdjustmentOpType, AdjustmentParamValue, CurveMap, GradientRamp, Le
 
 import type { AutomationRecipe } from '../recipe/recipes';
 
-export const LOOK_PRESET_SNAPSHOT_SCHEMA_VERSION = 1 as const;
+export const LOOK_PRESET_SNAPSHOT_SCHEMA_VERSION = 2 as const;
 /** Bump whenever the op registry's replay semantics or parameter schemas change. */
-export const LOOK_PRESET_OP_ENGINE_VERSION = 'op-registry-v1' as const;
+export const LOOK_PRESET_OP_ENGINE_VERSION = 'op-registry-v2' as const;
+const LEGACY_LOOK_PRESET_SNAPSHOT_SCHEMA_VERSION = 1;
+const LEGACY_LOOK_PRESET_OP_ENGINE_VERSION = 'op-registry-v1';
 
 export const LOOK_PRESET_SNAPSHOT_LIMITS = {
   maxPresets: 64,
@@ -28,8 +30,9 @@ export interface LookPresetSnapshotNodeV1 {
 
 /** Closed, self-describing, metadata-only replay contract. It never contains pixels or model data. */
 export interface LookPresetSnapshotV1 {
-  schemaVersion: typeof LOOK_PRESET_SNAPSHOT_SCHEMA_VERSION;
-  opEngineVersion: typeof LOOK_PRESET_OP_ENGINE_VERSION;
+  /** V1 is accepted only as an import compatibility shape and materializes as V2. */
+  schemaVersion: typeof LOOK_PRESET_SNAPSHOT_SCHEMA_VERSION | typeof LEGACY_LOOK_PRESET_SNAPSHOT_SCHEMA_VERSION;
+  opEngineVersion: typeof LOOK_PRESET_OP_ENGINE_VERSION | typeof LEGACY_LOOK_PRESET_OP_ENGINE_VERSION;
   id: string;
   label: string;
   nodes: LookPresetSnapshotNodeV1[];
@@ -161,9 +164,29 @@ function stableSeed(presetId: string, nodeIndex: number, type: AdjustmentOpType)
   return (hash >>> 0) % 10_001;
 }
 
+/**
+ * A capture may use the full 128-character preset identifier. Never embed it
+ * in a point id: this fixed-width FNV-1a namespace plus the structural tuple
+ * stays well below the durable 128-character point-id limit. The tuple makes
+ * every generated id distinct within a curve channel without relying on hash
+ * uniqueness alone.
+ */
+function stableCurvePointId(presetId: string, nodeIndex: number, channel: string, pointIndex: number, disambiguator = 0): string {
+  const source = `${presetId}:${nodeIndex.toString()}:${channel}:${pointIndex.toString()}:curve-point-v2`;
+  let hash = 2166136261;
+  for (let index = 0; index < source.length; index += 1) {
+    hash ^= source.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  const suffix = disambiguator === 0 ? '' : `-${disambiguator.toString()}`;
+  return `curve-v2-${(hash >>> 0).toString(16).padStart(8, '0')}-${nodeIndex.toString()}-${channel}-${pointIndex.toString()}${suffix}`;
+}
+
 function expectedParams(definition: OpDefinition, presetId: string, nodeIndex: number): Record<string, AdjustmentParamValue> {
   const params = Object.create(Object.prototype) as Record<string, AdjustmentParamValue>;
-  for (const spec of definition.params) params[spec.name] = cloneParam(spec.defaultValue);
+  for (const spec of definition.params) params[spec.name] = spec.kind === 'curve'
+    ? withStableCurvePointIds(spec.defaultValue as CurveMap, presetId, nodeIndex)
+    : cloneParam(spec.defaultValue);
   if (opUsesSeed(definition)) params.seed = stableSeed(presetId, nodeIndex, definition.type);
   return params;
 }
@@ -178,12 +201,31 @@ function validateCurve(value: unknown): value is CurveMap {
     const points = value[channel];
     if (!isDenseArray(points) || points.length < 2 || points.length > LOOK_PRESET_SNAPSHOT_LIMITS.maxCurvePoints) return false;
     let previousX = -1;
+    const ids = new Set<string>();
     return points.every((point) => {
-      if (!isPlainRecord(point) || !hasExactKeys(point, ['x', 'y']) || !validNumber(point.x, 0, 1) || !validNumber(point.y, 0, 1) || point.x <= previousX) return false;
+      if (!isPlainRecord(point) || !hasExactKeys(point, ['id', 'x', 'y']) || typeof point.id !== 'string' || point.id.length < 1 || point.id.length > 128 || ids.has(point.id) || !validNumber(point.x, 0, 1) || !validNumber(point.y, 0, 1) || point.x <= previousX) return false;
+      ids.add(point.id);
       previousX = point.x;
       return true;
     });
   });
+}
+
+/** Upgrade pre-identity local curve values at the durable capture boundary. */
+function withStableCurvePointIds(value: CurveMap, presetId: string, nodeIndex: number): CurveMap {
+  const copy = Object.create(Object.prototype) as CurveMap;
+  for (const channel of CURVE_CHANNELS) {
+    const points = value[channel];
+    const usedIds = new Set<string>();
+    copy[channel] = points.map((point, pointIndex) => {
+      let id = point.id && point.id.length > 0 ? point.id : stableCurvePointId(presetId, nodeIndex, channel, pointIndex);
+      let disambiguator = 0;
+      while (usedIds.has(id)) id = stableCurvePointId(presetId, nodeIndex, channel, pointIndex, ++disambiguator);
+      usedIds.add(id);
+      return { id, x: point.x, y: point.y };
+    });
+  }
+  return copy;
 }
 
 function validateLevels(value: unknown): value is LevelsMap {
@@ -201,8 +243,10 @@ function validateLevels(value: unknown): value is LevelsMap {
 function validateGradientRamp(value: unknown): value is GradientRamp {
   if (!isPlainRecord(value) || !hasExactKeys(value, ['stops']) || !isDenseArray(value.stops) || value.stops.length < 2 || value.stops.length > 32) return false;
   let previousOffset = -1;
+  const ids = new Set<string>();
   return value.stops.every((stop) => {
-    if (!isPlainRecord(stop) || !hasExactKeys(stop, ['id', 'offset', 'color', 'opacity']) || typeof stop.id !== 'string' || stop.id.length < 1 || stop.id.length > 128 || !validNumber(stop.offset, 0, 1) || !validNumber(stop.opacity, 0, 1) || typeof stop.color !== 'string' || !HEX_COLOR.test(stop.color) || stop.offset < previousOffset) return false;
+    if (!isPlainRecord(stop) || !hasExactKeys(stop, ['id', 'offset', 'color', 'opacity']) || typeof stop.id !== 'string' || stop.id.length < 1 || stop.id.length > 128 || ids.has(stop.id) || !validNumber(stop.offset, 0, 1) || !validNumber(stop.opacity, 0, 1) || typeof stop.color !== 'string' || !HEX_COLOR.test(stop.color) || stop.offset < previousOffset) return false;
+    ids.add(stop.id);
     previousOffset = stop.offset;
     return true;
   });
@@ -297,12 +341,18 @@ export function captureLookPresetSnapshotV1(preset: OpPreset): LookPresetSnapsho
       for (const name of Object.keys(paramDescriptors)) {
         const value = paramDescriptors[name]!.value;
         const spec = definition.params.find((candidate) => candidate.name === name);
+        // V1 Gradient Map snapshots used a source-RGB mix scalar. Current
+        // snapshots have exact map semantics; omit the retired field while
+        // preserving the complete authored ramp below.
+        if (type === 'gradient-map' && name === 'mix') continue;
         if (name === 'seed' && opUsesSeed(definition)) {
           if (!matchesSeed(value)) throw new Error(`Look preset node ${nodeIndex} seed is invalid.`);
           params.seed = value;
         } else if (!spec || !matchesParamSpec(value, spec)) {
           throw new Error(`Look preset node ${nodeIndex} parameter “${name}” does not match the operation schema.`);
-        } else params[name] = cloneParam(value);
+        } else params[name] = spec.kind === 'curve'
+          ? withStableCurvePointIds(value as CurveMap, presetId, nodeIndex)
+          : cloneParam(value);
       }
     }
     return { type, params, opacity: opacity ?? 1, enabled: enabled ?? true };
@@ -310,17 +360,95 @@ export function captureLookPresetSnapshotV1(preset: OpPreset): LookPresetSnapsho
   return assertValidLookPresetSnapshotV1({ schemaVersion: LOOK_PRESET_SNAPSHOT_SCHEMA_VERSION, opEngineVersion: LOOK_PRESET_OP_ENGINE_VERSION, id: presetId, label: presetLabel, nodes });
 }
 
+/**
+ * Legacy snapshots predate durable curve-point identities and the exact
+ * Gradient Map ramp. They are data-only records, so upgrade them before
+ * validation rather than accepting a second mutable runtime grammar.
+ */
+function migrateLegacyLookPresetSnapshot(value: unknown): unknown {
+  if (!isPlainRecord(value)) return value;
+  let copy: Record<string, unknown>;
+  try {
+    copy = cloneClosedData(value) as Record<string, unknown>;
+  } catch {
+    // Preserve adversarial input for the strict validator; migration must not
+    // turn a validation rejection into a throwing deserialization path.
+    return value;
+  }
+  // Keep generated ids under the durable 128-character identifier cap even
+  // when an imported preset uses the full allowed id length.
+  const snapshotId = typeof copy.id === 'string' ? stableLegacyId(copy.id) : 'legacy';
+  if (!Array.isArray(copy.nodes)) return copy;
+  copy.nodes = copy.nodes.map((rawNode, nodeIndex) => {
+    if (!isPlainRecord(rawNode)) return rawNode;
+    const node = cloneClosedData(rawNode) as Record<string, unknown>;
+    if (!isPlainRecord(node.params)) return node;
+    const params = cloneClosedData(node.params) as Record<string, unknown>;
+    if (node.type === 'gradient-map') {
+      const mix = params.mix;
+      if (typeof mix === 'number' && Number.isFinite(mix)) {
+        node.opacity = Math.min(1, Math.max(0, typeof node.opacity === 'number' ? node.opacity : 1)) * Math.min(1, Math.max(0, mix));
+        delete params.mix;
+      }
+      if (!isPlainRecord(params.gradient) && typeof params.shadow === 'string' && typeof params.highlight === 'string') {
+        params.gradient = { stops: [
+          { id: `${snapshotId}-${nodeIndex.toString()}-legacy-shadow`, offset: 0, color: params.shadow, opacity: 1 },
+          { id: `${snapshotId}-${nodeIndex.toString()}-legacy-highlight`, offset: 1, color: params.highlight, opacity: 1 },
+        ] };
+        delete params.shadow;
+        delete params.highlight;
+      }
+    }
+    if (node.type === 'curves' && isPlainRecord(params.curves)) {
+      const curves = cloneClosedData(params.curves) as Record<string, unknown>;
+      for (const channel of CURVE_CHANNELS) {
+        if (!Array.isArray(curves[channel])) continue;
+        const usedIds = new Set<string>();
+        curves[channel] = curves[channel].map((rawPoint, pointIndex) => {
+          if (!isPlainRecord(rawPoint)) return rawPoint;
+          if (typeof rawPoint.id === 'string' && rawPoint.id.length > 0) {
+            usedIds.add(rawPoint.id);
+            return rawPoint;
+          }
+          let id = stableCurvePointId(snapshotId, nodeIndex, channel, pointIndex);
+          let disambiguator = 0;
+          while (usedIds.has(id)) id = stableCurvePointId(snapshotId, nodeIndex, channel, pointIndex, ++disambiguator);
+          usedIds.add(id);
+          return { ...rawPoint, id };
+        });
+      }
+      params.curves = curves;
+    }
+    node.params = params;
+    return node;
+  });
+  return copy;
+}
+
+function stableLegacyId(value: string): string {
+  let hash = 2166136261;
+  for (let index = 0; index < value.length; index += 1) { hash ^= value.charCodeAt(index); hash = Math.imul(hash, 16777619); }
+  return `legacy-${(hash >>> 0).toString(36)}`;
+}
+
 /** Strict validation and canonical detached materialization for one V1 snapshot. */
 export function validateLookPresetSnapshotV1(value: unknown): { snapshot: LookPresetSnapshotV1 | null; errors: string[] } {
   const errors: string[] = [];
-  if (!isPlainRecord(value) || !hasExactKeys(value, SNAPSHOT_KEYS)) return { snapshot: null, errors: ['Look preset snapshot has unsupported or missing fields.'] };
-  if (value.schemaVersion !== LOOK_PRESET_SNAPSHOT_SCHEMA_VERSION) return { snapshot: null, errors: ['Unsupported look preset snapshot schema version.'] };
-  if (value.opEngineVersion !== LOOK_PRESET_OP_ENGINE_VERSION) return { snapshot: null, errors: ['Look preset snapshot op engine version does not match this runtime.'] };
-  if (!boundedText(value.id, LOOK_PRESET_SNAPSHOT_LIMITS.maxPresetIdChars) || !boundedText(value.label, LOOK_PRESET_SNAPSHOT_LIMITS.maxPresetLabelChars)) return { snapshot: null, errors: ['Look preset snapshot id and label must be bounded safe text.'] };
-  if (!isDenseArray(value.nodes) || value.nodes.length === 0 || value.nodes.length > LOOK_PRESET_SNAPSHOT_LIMITS.maxNodesPerPreset) return { snapshot: null, errors: ['Look preset snapshot must contain between 1 and 64 dense nodes.'] };
-  const nodes = value.nodes.map((node, index) => validateNode(node, `lookPresetSnapshot.nodes[${index}]`, errors));
+  // Identity selects the parser before any transformation. A malformed V2 is
+  // never silently accepted as an old snapshot just because it resembles one.
+  const isLegacyInput = isPlainRecord(value)
+    && value.schemaVersion === LEGACY_LOOK_PRESET_SNAPSHOT_SCHEMA_VERSION
+    && value.opEngineVersion === LEGACY_LOOK_PRESET_OP_ENGINE_VERSION;
+  const migrated = isLegacyInput ? migrateLegacyLookPresetSnapshot(value) : value;
+  if (!isPlainRecord(migrated) || !hasExactKeys(migrated, SNAPSHOT_KEYS)) return { snapshot: null, errors: ['Look preset snapshot has unsupported or missing fields.'] };
+  const legacyVersion = migrated.schemaVersion === LEGACY_LOOK_PRESET_SNAPSHOT_SCHEMA_VERSION && migrated.opEngineVersion === LEGACY_LOOK_PRESET_OP_ENGINE_VERSION;
+  if (!legacyVersion && migrated.schemaVersion !== LOOK_PRESET_SNAPSHOT_SCHEMA_VERSION) return { snapshot: null, errors: ['Unsupported look preset snapshot schema version.'] };
+  if (!legacyVersion && migrated.opEngineVersion !== LOOK_PRESET_OP_ENGINE_VERSION) return { snapshot: null, errors: ['Look preset snapshot op engine version does not match this runtime.'] };
+  if (!boundedText(migrated.id, LOOK_PRESET_SNAPSHOT_LIMITS.maxPresetIdChars) || !boundedText(migrated.label, LOOK_PRESET_SNAPSHOT_LIMITS.maxPresetLabelChars)) return { snapshot: null, errors: ['Look preset snapshot id and label must be bounded safe text.'] };
+  if (!isDenseArray(migrated.nodes) || migrated.nodes.length === 0 || migrated.nodes.length > LOOK_PRESET_SNAPSHOT_LIMITS.maxNodesPerPreset) return { snapshot: null, errors: ['Look preset snapshot must contain between 1 and 64 dense nodes.'] };
+  const nodes = migrated.nodes.map((node, index) => validateNode(node, `lookPresetSnapshot.nodes[${index}]`, errors));
   if (errors.length > 0 || nodes.some((node) => node === null)) return { snapshot: null, errors };
-  return { snapshot: { schemaVersion: LOOK_PRESET_SNAPSHOT_SCHEMA_VERSION, opEngineVersion: LOOK_PRESET_OP_ENGINE_VERSION, id: value.id, label: value.label, nodes: nodes as LookPresetSnapshotNodeV1[] }, errors: [] };
+  return { snapshot: { schemaVersion: LOOK_PRESET_SNAPSHOT_SCHEMA_VERSION, opEngineVersion: LOOK_PRESET_OP_ENGINE_VERSION, id: migrated.id, label: migrated.label, nodes: nodes as LookPresetSnapshotNodeV1[] }, errors: [] };
 }
 
 export function assertValidLookPresetSnapshotV1(value: unknown): LookPresetSnapshotV1 {

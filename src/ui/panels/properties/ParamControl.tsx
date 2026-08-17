@@ -20,6 +20,7 @@ const BALANCE_RANGES = ['Shadows', 'Midtones', 'Highlights'];
 
 interface ParamControlProps {
   begin: () => void;
+  cancel?: () => void;
   commit: () => void;
   histogram: HistogramData | null;
   node: AdjustmentNode;
@@ -28,7 +29,7 @@ interface ParamControlProps {
   spec: ParamSpec;
 }
 
-export function ParamControl({ begin, commit, histogram, node, preview, setParam, spec }: ParamControlProps) {
+export function ParamControl({ begin, cancel, commit, histogram, node, preview, setParam, spec }: ParamControlProps) {
   const value = node.params[spec.name];
 
   if (spec.kind === 'choice') {
@@ -78,7 +79,7 @@ export function ParamControl({ begin, commit, histogram, node, preview, setParam
   }
 
   if (spec.kind === 'curve') {
-    return <CurvesWidget begin={begin} commit={commit} curves={isCurveMap(value) ? value : defaultCurveMap()} histogram={histogram} onPreview={(curves) => preview(spec.name, curves)} onSet={(curves) => setParam(spec.name, curves)} />;
+    return <CurvesWidget begin={begin} commit={commit} curves={isCurveMap(value) ? value : defaultCurveMap()} histogram={histogram} onCancel={cancel} onPreview={(curves) => preview(spec.name, curves)} onSet={(curves) => setParam(spec.name, curves)} />;
   }
 
   if (spec.kind === 'gradient') {

@@ -35,7 +35,9 @@ import { parseRasterSourceProvenance } from '@/lib/image/sourceProvenance';
 import { normalizeLayerQuad } from '@/lib/layerQuad';
 
 const PROJECT_FORMAT = 'gimpshop-web';
-const PROJECT_VERSION = 1;
+/** V2 makes Gradient Map's exact-ramp semantics explicit to old readers. */
+const PROJECT_VERSION = 2;
+const LEGACY_PROJECT_VERSION = 1;
 const MANIFEST_PATH = 'manifest.json';
 const MAX_PROJECT_MANIFEST_BYTES = 16 * 1024 * 1024;
 const PROJECT_BLEND_MODE_IDS = new Set<BlendMode>(BLEND_MODES.map((mode) => mode.id));
@@ -73,7 +75,7 @@ export interface GimpshopSavedSelectionManifest {
 
 export interface GimpshopManifest {
   format: typeof PROJECT_FORMAT;
-  version: typeof PROJECT_VERSION;
+  version: typeof PROJECT_VERSION | typeof LEGACY_PROJECT_VERSION;
   savedAt: string;
   document: {
     id: string;
@@ -413,7 +415,7 @@ function parseManifest(value: unknown): GimpshopManifest {
   const documentRecord = expectRecord(manifest.document, 'manifest.document');
   const layersValue = manifest.layers;
 
-  if (manifest.format !== PROJECT_FORMAT || manifest.version !== PROJECT_VERSION) {
+  if (manifest.format !== PROJECT_FORMAT || (manifest.version !== LEGACY_PROJECT_VERSION && manifest.version !== PROJECT_VERSION)) {
     throw new Error('Unsupported .gimpshop project version.');
   }
 
@@ -930,13 +932,15 @@ export function parseEffects(value: unknown): AdjustmentNode[] {
     const params = entry.type === 'gradient-map'
       ? migrateLegacyGradientMapParams(rawParams, entry.id)
       : rawParams;
+    const legacyMix = entry.type === 'gradient-map' && typeof rawParams.mix === 'number' && Number.isFinite(rawParams.mix)
+      ? Math.min(1, Math.max(0, rawParams.mix)) : 1;
 
     effects.push({
       id: entry.id,
       type: entry.type as AdjustmentOpType,
       params,
       enabled: booleanValue(entry.enabled, true),
-      opacity: Math.min(1, Math.max(0, numberValue(entry.opacity, 1))),
+      opacity: Math.min(1, Math.max(0, numberValue(entry.opacity, 1))) * legacyMix,
     });
   }
 
@@ -950,20 +954,35 @@ export function parseEffects(value: unknown): AdjustmentNode[] {
  * repeated loads are stable and untrusted manifest values gain no authority.
  */
 function migrateLegacyGradientMapParams(params: Record<string, AdjustmentParamValue>, nodeId: string): Record<string, AdjustmentParamValue> {
-  if (params.gradient && typeof params.gradient === 'object' && !Array.isArray(params.gradient)) return params;
-  const shadow = typeof params.shadow === 'string' ? params.shadow : null;
-  const highlight = typeof params.highlight === 'string' ? params.highlight : null;
-  if (!shadow || !highlight) return params;
-  const { shadow: _shadow, highlight: _highlight, ...rest } = params;
+  // Gradient Map used to carry a source-RGB `mix` scalar. The shipped op now
+  // has exact map semantics, so discard that retired local field during every
+  // load while retaining the durable authored ramp.
+  const { mix: _retiredMix, ...withoutRetiredMix } = params;
+  if (withoutRetiredMix.gradient && typeof withoutRetiredMix.gradient === 'object' && !Array.isArray(withoutRetiredMix.gradient)) return withoutRetiredMix;
+  const shadow = typeof withoutRetiredMix.shadow === 'string' ? withoutRetiredMix.shadow : null;
+  const highlight = typeof withoutRetiredMix.highlight === 'string' ? withoutRetiredMix.highlight : null;
+  if (!shadow || !highlight) return withoutRetiredMix;
+  const { shadow: _shadow, highlight: _highlight, ...rest } = withoutRetiredMix;
   return {
     ...rest,
     gradient: {
       stops: [
-        { id: `${nodeId}-legacy-shadow`, offset: 0, color: shadow, opacity: 1 },
-        { id: `${nodeId}-legacy-highlight`, offset: 1, color: highlight, opacity: 1 },
+        { id: stableLegacyGradientStopId(nodeId, 'shadow'), offset: 0, color: shadow, opacity: 1 },
+        { id: stableLegacyGradientStopId(nodeId, 'highlight'), offset: 1, color: highlight, opacity: 1 },
       ],
     },
   };
+}
+
+/** Keep V1-derived ramp identities bounded even when a legacy effect id is 128 characters. */
+function stableLegacyGradientStopId(nodeId: string, role: 'shadow' | 'highlight'): string {
+  const source = `${nodeId}:${role}:gradient-stop-v2`;
+  let hash = 2166136261;
+  for (let index = 0; index < source.length; index += 1) {
+    hash ^= source.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `gradient-v2-${(hash >>> 0).toString(16).padStart(8, '0')}-${role}`;
 }
 
 function parseLayerType(value: unknown): LayerType {

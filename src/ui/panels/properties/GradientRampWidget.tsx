@@ -18,7 +18,18 @@ export function GradientRampWidget({ begin, commit, ramp, onPreview, onSet }: Gr
 
   return (
     <div className="space-y-2 rounded border border-border bg-canvas p-2">
-      <div aria-label="Gradient ramp preview" className="h-5 rounded border border-border" style={{ background: `linear-gradient(90deg, ${stops.map((stop) => `${stop.color} ${Math.round(stop.offset * 100)}%`).join(', ')})` }} />
+      <div
+        aria-label="Gradient ramp preview"
+        className="h-5 rounded border border-border"
+        style={{
+          // The checkerboard is intentionally below the alpha-bearing ramp so
+          // this preview communicates the same coverage the shader produces.
+          backgroundColor: 'var(--bg-input)',
+          backgroundImage: `linear-gradient(90deg, ${stops.map((stop) => `${hexWithAlpha(stop.color, stop.opacity)} ${Math.round(stop.offset * 100)}%`).join(', ')}), linear-gradient(45deg, var(--checker-tint) 25%, transparent 25%, transparent 75%, var(--checker-tint) 75%), linear-gradient(45deg, var(--checker-tint) 25%, transparent 25%, transparent 75%, var(--checker-tint) 75%)`,
+          backgroundPosition: '0 0, 0 0, 6px 6px',
+          backgroundSize: 'auto, 12px 12px, 12px 12px',
+        }}
+      />
       {stops.map((stop, index) => (
         <div className="grid grid-cols-[30px_1fr_54px_44px] items-center gap-2" key={stop.id}>
           <input aria-label={`Gradient stop ${index + 1} color`} className="h-6 w-7 rounded border border-border bg-transparent p-0" onChange={(event) => setStop(stop.id, { color: event.currentTarget.value }, false)} type="color" value={stop.color} />
@@ -27,7 +38,15 @@ export function GradientRampWidget({ begin, commit, ramp, onPreview, onSet }: Gr
           <button className="focus-ring h-7 rounded border border-border bg-input text-[11px] text-secondary disabled:opacity-50 hover:bg-hover hover:text-primary" disabled={stops.length <= 2} onClick={() => update({ stops: stops.filter((entry) => entry.id !== stop.id) }, false)} type="button">Remove</button>
         </div>
       ))}
-      <button className="focus-ring h-7 rounded border border-border bg-input px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary" onClick={() => update({ stops: normalizeGradientStops([...stops, { id: `ramp-${Date.now().toString(36)}`, offset: 0.5, color: '#ffffff', opacity: 1 }]) }, false)} type="button">Add Stop</button>
+      <button className="focus-ring h-7 rounded border border-border bg-input px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-50" disabled={stops.length >= 32} onClick={() => update({ stops: normalizeGradientStops([...stops, { id: crypto.randomUUID(), offset: 0.5, color: '#ffffff', opacity: 1 }]) }, false)} type="button">Add Stop</button>
     </div>
   );
+}
+
+function hexWithAlpha(color: string, opacity: number): string {
+  const hex = /^#([0-9a-f]{6})$/i.exec(color)?.[1] ?? 'ffffff';
+  const red = Number.parseInt(hex.slice(0, 2), 16);
+  const green = Number.parseInt(hex.slice(2, 4), 16);
+  const blue = Number.parseInt(hex.slice(4, 6), 16);
+  return `rgba(${red}, ${green}, ${blue}, ${Math.min(1, Math.max(0, opacity)).toFixed(3)})`;
 }

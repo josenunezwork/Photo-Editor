@@ -1,6 +1,7 @@
 import { useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
 
 import { CHANNEL_LABELS, CURVE_CHANNELS } from '@/engine/ops/registry';
+import { normalizedPoints } from '@/engine/ops/curveMath';
 import type {
   CurveChannel,
   CurveControlPoint,
@@ -82,15 +83,22 @@ interface CurvesWidgetProps {
   histogram: HistogramData | null;
   onPreview: (curves: CurveMap) => void;
   onSet: (curves: CurveMap) => void;
+  onCancel?: () => void;
 }
 
-export function CurvesWidget({ begin, commit, curves, histogram, onPreview, onSet }: CurvesWidgetProps) {
+export function CurvesWidget({ begin, commit, curves, histogram, onPreview, onSet, onCancel }: CurvesWidgetProps) {
   const [channel, setChannel] = useState<CurveChannel>('value');
-  const [dragIndex, setDragIndex] = useState<number | null>(null);
-  const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
+  const [dragPointId, setDragPointId] = useState<string | null>(null);
+  const dragPointIdRef = useRef<string | null>(null);
+  // A curve is sorted after every edit. Keep the selected logical point by its
+  // durable id rather than its transient position in that sorted array.
+  const [selectedPointId, setSelectedPointId] = useState<string | null>(null);
   const numericDraftRef = useRef<CurveMap | null>(null);
+  const numericDraftCancelledRef = useRef(false);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const points = normalizedPoints(curves[channel]);
+  const selectedIndex = selectedPointId === null ? -1 : points.findIndex((point) => point.id === selectedPointId);
+  const selectedPoint = selectedIndex < 0 ? null : points[selectedIndex] ?? null;
   const path = curvePath(points);
   const graphStroke = graphColorForChannel(channel);
 
@@ -107,27 +115,35 @@ export function CurvesWidget({ begin, commit, curves, histogram, onPreview, onSe
     }
   };
 
-  const replacePoint = (index: number, patch: Partial<CurveControlPoint>, live: boolean) => {
-    const point = points[index];
+  const replacePoint = (id: string, patch: Partial<CurveControlPoint>, live: boolean) => {
+    const point = points.find((entry) => entry.id === id);
     if (!point) return;
-    updatePoints(points.map((entry, entryIndex) => entryIndex === index ? {
+    updatePoints(points.map((entry) => entry.id === id ? {
+      ...entry,
       x: clampFinite(patch.x ?? entry.x, 0, 1),
       y: clampFinite(patch.y ?? entry.y, 0, 1),
     } : entry), live);
   };
 
   const deleteSelectedPoint = () => {
-    if (selectedIndex === null || selectedIndex === 0 || selectedIndex === points.length - 1) return;
-    updatePoints(points.filter((_, index) => index !== selectedIndex), false);
-    setSelectedIndex(null);
+    if (!selectedPoint || selectedIndex === 0 || selectedIndex === points.length - 1) return;
+    updatePoints(points.filter((point) => point.id !== selectedPoint.id), false);
+    setSelectedPointId(null);
   };
 
-  const onPointKeyDown = (event: KeyboardEvent<SVGCircleElement>, index: number) => {
+  const onPointKeyDown = (event: KeyboardEvent<SVGCircleElement>, id: string) => {
+    const index = points.findIndex((point) => point.id === id);
+    if (index < 0) return;
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      setSelectedPointId(id);
+      return;
+    }
     if (event.key === 'Backspace' || event.key === 'Delete') {
       event.preventDefault();
       if (index !== 0 && index !== points.length - 1) {
         updatePoints(points.filter((_, pointIndex) => pointIndex !== index), false);
-        setSelectedIndex(null);
+        setSelectedPointId(null);
       }
       return;
     }
@@ -142,16 +158,22 @@ export function CurvesWidget({ begin, commit, curves, histogram, onPreview, onSe
     if (!patch) return;
     event.preventDefault();
     begin();
-    replacePoint(index, patch, true);
+    replacePoint(id, patch, true);
     commit();
   };
 
   const beginNumericDraft = () => {
     numericDraftRef.current = curves;
+    numericDraftCancelledRef.current = false;
     begin();
   };
 
   const finishNumericDraft = () => {
+    if (numericDraftCancelledRef.current) {
+      numericDraftCancelledRef.current = false;
+      numericDraftRef.current = null;
+      return;
+    }
     numericDraftRef.current = null;
     commit();
   };
@@ -159,7 +181,11 @@ export function CurvesWidget({ begin, commit, curves, histogram, onPreview, onSe
   const cancelNumericDraft = () => {
     const initial = numericDraftRef.current;
     numericDraftRef.current = null;
-    if (initial) onPreview(initial);
+    if (initial) {
+      numericDraftCancelledRef.current = true;
+      onPreview(initial);
+      onCancel?.();
+    }
   };
 
   const eventPoint = (event: MouseEvent<SVGSVGElement> | PointerEvent<SVGSVGElement | SVGCircleElement>): CurveControlPoint => {
@@ -183,9 +209,9 @@ export function CurvesWidget({ begin, commit, curves, histogram, onPreview, onSe
           label="Curve channel"
           onChange={(next) => {
             setChannel(next as CurveChannel);
-            setSelectedIndex(null);
+            setSelectedPointId(null);
           }}
-          options={CURVE_CHANNELS.map((entry) => ({ value: entry, label: CHANNEL_LABELS[entry] }))}
+          options={TONE_CHANNELS.map((entry) => ({ value: entry, label: CHANNEL_LABELS[entry] }))}
           value={channel}
         />
       </div>
@@ -193,64 +219,81 @@ export function CurvesWidget({ begin, commit, curves, histogram, onPreview, onSe
         className="h-[178px] w-full rounded border border-border bg-input"
         onDoubleClick={(event) => {
           const point = eventPoint(event);
-          updatePoints([...points, point], false);
-          setSelectedIndex(normalizedPoints([...points, point]).findIndex((entry) => entry.x === point.x && entry.y === point.y));
+          const id = `curve-point-${crypto.randomUUID()}`;
+          const next = normalizedPoints([...points, { ...point, id }]);
+          updatePoints(next, false);
+          setSelectedPointId(id);
         }}
         onPointerMove={(event) => {
-          if (dragIndex === null) {
+          const activeDragId = dragPointIdRef.current;
+          if (activeDragId === null) {
             return;
           }
 
           const point = eventPoint(event);
-          const next = points.map((entry, index) => (index === dragIndex ? point : entry));
+          const next = points.map((entry) => (entry.id === activeDragId ? { ...entry, ...point } : entry));
           updatePoints(next, true);
         }}
         onPointerUp={() => {
-          if (dragIndex !== null) {
-            setDragIndex(null);
+          if (dragPointIdRef.current !== null) {
+            dragPointIdRef.current = null;
+            setDragPointId(null);
+            commit();
+          }
+        }}
+        onPointerCancel={() => {
+          if (dragPointIdRef.current !== null) {
+            dragPointIdRef.current = null;
+            setDragPointId(null);
             commit();
           }
         }}
         ref={svgRef}
-        role="img"
+        aria-label="Curve editor"
+        role="group"
         viewBox="0 0 256 178"
       >
         <HistogramSvg channel={channel} histogram={histogram} height={178} />
         <path d="M0 178 L256 0" stroke="var(--graph-guide)" strokeDasharray="4 4" />
         <path d={path} fill="none" stroke={graphStroke} strokeLinecap="round" strokeWidth="2.2" />
-        {points.map((point, index) => (
-          <circle
+        {points.map((point, index) => {
+          // normalizedPoints always assigns an id; retain a defensive fallback
+          // for older in-memory drafts while rendering.
+          const pointId = point.id ?? `curve-point-${index.toString()}`;
+          return <circle
             className="cursor-grab fill-[var(--bg-panel-raised)] active:cursor-grabbing"
             cx={point.x * 256}
             cy={(1 - point.y) * 178}
-            key={index.toString() + '-' + point.x.toFixed(3)}
+            key={pointId}
             onPointerDown={(event) => {
               begin();
-              setDragIndex(index);
-              setSelectedIndex(index);
-              event.currentTarget.setPointerCapture(event.pointerId);
+              dragPointIdRef.current = pointId;
+              setDragPointId(pointId);
+              setSelectedPointId(pointId);
+              // SVG pointer capture is unavailable in some embedded/browser
+              // implementations; dragging still works from the graph handler.
+              event.currentTarget.setPointerCapture?.(event.pointerId);
               event.stopPropagation();
             }}
-            onKeyDown={(event) => onPointKeyDown(event, index)}
-            onFocus={() => setSelectedIndex(index)}
+            onKeyDown={(event) => onPointKeyDown(event, pointId)}
+            onClick={() => setSelectedPointId(pointId)}
+            onFocus={() => setSelectedPointId(pointId)}
             onDoubleClick={(event) => {
               event.stopPropagation();
               if (index !== 0 && index !== points.length - 1) {
                 updatePoints(points.filter((_, pointIndex) => pointIndex !== index), false);
-                setSelectedIndex(null);
+                setSelectedPointId(null);
               }
             }}
             aria-label={`Curve point ${index + 1}, input ${formatNumber(point.x)}, output ${formatNumber(point.y)}`}
-            aria-valuemax={1}
-            aria-valuemin={0}
-            aria-valuenow={point.y}
-            role="slider"
+            aria-description="Select this point, then edit its labelled Input and Output fields below. Arrow keys move it; Enter or Space selects it."
+            role="button"
             r="5"
             stroke={graphStroke}
             strokeWidth="2"
             tabIndex={0}
-          />
-        ))}
+          />;
+        })}
       </svg>
       <div className="grid grid-cols-2 gap-2">
         <button
@@ -264,7 +307,7 @@ export function CurvesWidget({ begin, commit, curves, histogram, onPreview, onSe
           {points.length} points
         </div>
       </div>
-      {selectedIndex !== null && points[selectedIndex] ? (
+      {selectedPoint ? (
         <div className="grid grid-cols-[1fr_1fr_auto] items-end gap-2">
           <label className="space-y-1 text-[11px] text-muted">
             <span>Input</span>
@@ -273,7 +316,7 @@ export function CurvesWidget({ begin, commit, curves, histogram, onPreview, onSe
               className="numeric h-7 w-full rounded border border-control bg-input px-2 text-[11px] text-primary focus:outline-none focus:ring-1 focus:ring-accent"
               max="1"
               min="0"
-              onChange={(event) => replacePoint(selectedIndex, { x: Number(event.currentTarget.value) }, true)}
+              onChange={(event) => replacePoint(selectedPoint.id ?? selectedPointId ?? '', { x: Number(event.currentTarget.value) }, true)}
               onFocus={beginNumericDraft}
               onBlur={finishNumericDraft}
               onKeyDown={(event) => {
@@ -286,7 +329,7 @@ export function CurvesWidget({ begin, commit, curves, histogram, onPreview, onSe
               }}
               step="0.001"
               type="number"
-              value={points[selectedIndex].x.toFixed(3)}
+              value={selectedPoint.x.toFixed(3)}
             />
           </label>
           <label className="space-y-1 text-[11px] text-muted">
@@ -296,7 +339,7 @@ export function CurvesWidget({ begin, commit, curves, histogram, onPreview, onSe
               className="numeric h-7 w-full rounded border border-control bg-input px-2 text-[11px] text-primary focus:outline-none focus:ring-1 focus:ring-accent"
               max="1"
               min="0"
-              onChange={(event) => replacePoint(selectedIndex, { y: Number(event.currentTarget.value) }, true)}
+              onChange={(event) => replacePoint(selectedPoint.id ?? selectedPointId ?? '', { y: Number(event.currentTarget.value) }, true)}
               onFocus={beginNumericDraft}
               onBlur={finishNumericDraft}
               onKeyDown={(event) => {
@@ -309,7 +352,7 @@ export function CurvesWidget({ begin, commit, curves, histogram, onPreview, onSe
               }}
               step="0.001"
               type="number"
-              value={points[selectedIndex].y.toFixed(3)}
+              value={selectedPoint.y.toFixed(3)}
             />
           </label>
           <button
@@ -546,27 +589,6 @@ function evaluateCurve(points: CurveControlPoint[], x: number): number {
   const y2 = p3.y - slope3 * (p3.x - x2);
   const omt = 1 - t;
   return clampFinite(p0.y * omt * omt * omt + 3 * y1 * omt * omt * t + 3 * y2 * omt * t * t + p3.y * t * t * t, 0, 1);
-}
-
-function normalizedPoints(points: CurveControlPoint[]): CurveControlPoint[] {
-  const sorted = points
-    .filter((point) => Number.isFinite(point.x) && Number.isFinite(point.y))
-    .map((point) => ({ x: clampFinite(point.x, 0, 1), y: clampFinite(point.y, 0, 1) }))
-    .sort((a, b) => a.x - b.x);
-
-  if (sorted.length === 0) {
-    return identityPoints();
-  }
-
-  if (sorted[0]!.x > 0) {
-    sorted.unshift({ x: 0, y: sorted[0]!.y });
-  }
-
-  if (sorted[sorted.length - 1]!.x < 1) {
-    sorted.push({ x: 1, y: sorted[sorted.length - 1]!.y });
-  }
-
-  return sorted;
 }
 
 function identityPoints(): CurveControlPoint[] {

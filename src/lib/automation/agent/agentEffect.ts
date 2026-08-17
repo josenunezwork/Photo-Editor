@@ -35,7 +35,10 @@ function supportsParam(spec: ParamSpec): boolean {
 
 /** Registry-derived, frozen public ops: complex maps and procedural hidden seeds stay local. */
 export const AGENT_EFFECT_OPS_V1 = Object.freeze(OP_DEFINITIONS
-  .filter((definition) => !opUsesSeed(definition) && definition.params.every(supportsParam))
+  // Gradient Map is a local-authored ramp. The agent may still add, toggle,
+  // remove, or set node opacity for the default node; its `gradient` payload
+  // remains deliberately unparsable by the generic scalar grammar below.
+  .filter((definition) => !opUsesSeed(definition) && (definition.type === 'gradient-map' || definition.params.every(supportsParam)))
   .map((definition) => definition.type)) as readonly AdjustmentOpType[];
 export type AgentEffectOpV1 = typeof AGENT_EFFECT_OPS_V1[number];
 const SUPPORTED = new Set<string>(AGENT_EFFECT_OPS_V1);
@@ -134,7 +137,7 @@ export function parseAgentManageEffectV1(source: unknown): AgentManageEffectV1 |
     if (target !== 'layer' || typeof layer !== 'string' || !HANDLE.test(layer) || integer(indexRaw, 0, 255) === null) return null;
     if (action === 'update') {
       if (enabledRaw !== undefined) return null;
-      const paramsRaw = value(candidate, 'params'); const params = paramsRaw === undefined ? undefined : parseParams(op, paramsRaw, false);
+      const paramsRaw = value(candidate, 'params'); const params = paramsRaw === undefined ? undefined : parseParams(op, paramsRaw, true);
       if ((paramsRaw !== undefined && !params) || (params === undefined && opacityBps === undefined)) return null;
       return freeze({ action, target, layer, effectIndex: indexRaw as number, op, ...(params === undefined ? {} : { params: params as Readonly<Record<string, AgentEffectParamV1>> }), ...(opacityBps === undefined ? {} : { opacityBps }) });
     }

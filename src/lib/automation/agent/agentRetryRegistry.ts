@@ -16,7 +16,6 @@
  * turn that follows).
  */
 export const AGENT_RETRY_CODES = [
-  'gaussian-alias-mismatch',
   'invalid-tool',
   'invalid-arguments',
   'authority',
@@ -26,31 +25,22 @@ export type AgentRetryCode = typeof AGENT_RETRY_CODES[number];
 
 /**
  * What the corrected call may name:
- * - a canonical tool name: only that tool (the Gaussian alias repair);
  * - 'same-tool': the same function the rejected call named — the mistake was
  *   in the arguments, not the choice of tool;
  * - 'any-declared': any declared function — the tool choice itself was wrong.
  */
-export type AgentRetryAllowedToolV1 = 'gimpshop.manage_effect' | 'same-tool' | 'any-declared';
+export type AgentRetryAllowedToolV1 = 'same-tool' | 'any-declared';
 
 export interface AgentRetryRule {
   readonly code: AgentRetryCode;
   readonly stage: 'provider-terminal-validation';
   readonly stateless: true;
   readonly maxAttempts: 1;
-  readonly correctionCode: 'use-gaussian-blur' | 'use-declared-tool' | 'fix-argument-shape' | 'remove-authority-claims' | 'route-region-to-review';
+  readonly correctionCode: 'use-declared-tool' | 'fix-argument-shape' | 'remove-authority-claims' | 'route-region-to-review';
   readonly allowedTool: AgentRetryAllowedToolV1;
 }
 
 export const AGENT_RETRY_REGISTRY: Readonly<Record<AgentRetryCode, AgentRetryRule>> = Object.freeze({
-  'gaussian-alias-mismatch': Object.freeze({
-    code: 'gaussian-alias-mismatch',
-    stage: 'provider-terminal-validation',
-    stateless: true,
-    maxAttempts: 1,
-    correctionCode: 'use-gaussian-blur',
-    allowedTool: 'gimpshop.manage_effect',
-  } as const),
   'invalid-tool': Object.freeze({
     code: 'invalid-tool',
     stage: 'provider-terminal-validation',

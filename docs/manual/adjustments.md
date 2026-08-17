@@ -236,7 +236,7 @@ seed spawn with a random seed so two instances do not look identical.
 | Color Temperature | Warm, cool, or tint the image for white-balance correction. | Temperature (−1..1, default 0); Tint (−1..1, default 0) |
 | Black & White | Build a monochrome mix from individual color-channel contributions. | Reds 0.4, Yellows 0.6, Greens 0.4, Cyans 0.6, Blues 0.2, Magentas 0.8 (each −2..3) |
 | Channel Mixer | Remap RGB channels into each output channel, with optional monochrome output. | Nine `Out ← In` weights (−2..2; identity by default); Monochrome (default off) |
-| Gradient Map | Map shadows and highlights through custom colors for duotone grading. | Shadow (#1b1b3a); Highlight (#f3d9a4); Mix (0..1, default 1) |
+| Gradient Map | Map perceptual luminance through a local editable colour ramp for duotone grading. | 2–32 ordered stops (colour, position, opacity). Stop opacity multiplies the source alpha. |
 | Tritone | Map shadows, midtones, and highlights through three ink colors for a tritone print look. | Shadows (#241a33); Midtones (#9c5f86); Highlights (#f4dbaa); Amount (0..1, default 1) |
 | Sepia | Apply a classic warm sepia monochrome tone with adjustable strength. | Amount (0..1, default 1) |
 | Photo Filter | Apply a color filter with density while optionally preserving luminosity. | Color (#ec8a00); Density (0..1, default 0.25); Preserve luminosity (default on) |
@@ -351,7 +351,7 @@ A **Channel** dropdown selects Value, Red, Green, or Blue. Below it a 256×178 g
 over the layer histogram with a dashed identity diagonal.
 
 - **Double-click** anywhere on the graph to add a control point.
-- **Drag** a point to move it. The document updates live and commits when you release.
+- **Drag** a point to move it. The document updates live and commits when you release. Keyboard focus exposes each point as a button: Arrow keys move it, Shift+Arrow uses a larger step, and Delete removes a non-endpoint point.
 - **Reset channel** restores the identity curve for the current channel only.
 - The readout on the right shows how many points the current channel has.
 
@@ -361,9 +361,8 @@ does a linear interpolation lookup. Each colour channel is mapped through its ow
 **then** the value curve (`out = value(channel(in))`). Alpha uses only the alpha curve and never the
 value curve.
 
-Two honest limits: the model stores an alpha curve, but the Channel dropdown exposes only Value, Red,
-Green, and Blue — there is no UI to edit the alpha curve. And there is no delete-point control; to
-remove points, use **Reset channel** and re-place the ones you want.
+One honest limit remains: the model stores an alpha curve, but the Channel dropdown exposes only Value, Red,
+Green, and Blue — there is no UI to edit the alpha curve.
 
 ### The Levels editor
 

@@ -47,6 +47,7 @@ interface CachedLayerEffects {
 
 
 interface LutCacheEntry {
+  kind: 'curve' | 'gradient-ramp';
   key: string;
   texture: Texture;
 }
@@ -77,6 +78,8 @@ export class OpExecutor {
   /** Insertion order is LRU order: a cache hit re-inserts to mark recency. */
   private readonly layerCache = new Map<string, CachedLayerEffects>();
   private readonly lutCache = new Map<string, LutCacheEntry>();
+  /** Per-node Curve/Gradient LUTs are tiny but may be produced by long edit sessions. */
+  private static readonly MAX_RETAINED_LUTS = 128;
   /** Reused column-major upload buffer for the optional quad clip homography. */
   private readonly homographyScratch = new Float32Array(9);
 
@@ -1201,7 +1204,6 @@ export class OpExecutor {
     const ramp = this.gradientRampLut(node);
     ramp.bind(1);
     program.setUniform('uGradientRamp', { kind: 'sampler2D', value: 1 });
-    program.setUniform('uMix', numberParam(node, 'mix', 1));
     this.quad.drawFullscreen(program);
     return target;
   }
@@ -1561,14 +1563,12 @@ export class OpExecutor {
   private curveLut(node: AdjustmentNode): Texture {
     const curves = curveParam(node.params.curves);
     const key = stableParamHash(curves);
+    const cachedTexture = this.cachedLut(node.id, key, 'curve');
+    if (cachedTexture) return cachedTexture;
     const cached = this.lutCache.get(node.id);
 
-    if (cached && cached.key === key) {
-      return cached.texture;
-    }
-
     const data = buildCurveLut(curves);
-    const texture = cached?.texture ?? new Texture(this.gl, {
+    const texture = cached?.kind === 'curve' ? cached.texture : new Texture(this.gl, {
       width: 256,
       height: 2,
       internalFormat: this.gl.RGBA32F,
@@ -1578,7 +1578,7 @@ export class OpExecutor {
       wrap: this.gl.CLAMP_TO_EDGE,
     });
     texture.uploadPixels(data, this.gl.RGBA, this.gl.FLOAT);
-    this.lutCache.set(node.id, { key, texture });
+    this.rememberLut(node.id, { kind: 'curve', key, texture });
 
     return texture;
   }
@@ -1591,8 +1591,9 @@ export class OpExecutor {
   private gradientRampLut(node: AdjustmentNode): Texture {
     const ramp = gradientParam(node.params.gradient);
     const key = stableParamHash(ramp);
+    const cachedTexture = this.cachedLut(node.id, key, 'gradient-ramp');
+    if (cachedTexture) return cachedTexture;
     const cached = this.lutCache.get(node.id);
-    if (cached && cached.key === key) return cached.texture;
 
     const data = new Uint8Array(256 * 4);
     for (let index = 0; index < 256; index += 1) {
@@ -1606,13 +1607,39 @@ export class OpExecutor {
       data[offset + 2] = Math.round(linearToSrgbChannel(sample.b) * 255);
       data[offset + 3] = Math.round(sample.a * 255);
     }
-    const texture = cached?.texture ?? new Texture(this.gl, {
+    const texture = cached?.kind === 'gradient-ramp' ? cached.texture : new Texture(this.gl, {
       width: 256, height: 1, internalFormat: this.gl.RGBA8, format: this.gl.RGBA,
       type: this.gl.UNSIGNED_BYTE, filter: this.gl.LINEAR, wrap: this.gl.CLAMP_TO_EDGE,
     });
     texture.uploadPixels(data, this.gl.RGBA, this.gl.UNSIGNED_BYTE);
-    this.lutCache.set(node.id, { key, texture });
+    this.rememberLut(node.id, { kind: 'gradient-ramp', key, texture });
     return texture;
+  }
+
+  /** Only an identical LUT family and parameter key can reuse an allocation. */
+  private cachedLut(nodeId: string, key: string, kind: LutCacheEntry['kind']): Texture | null {
+    const cached = this.lutCache.get(nodeId);
+    if (!cached || cached.key !== key || cached.kind !== kind) return null;
+    this.touchLut(nodeId, cached);
+    return cached.texture;
+  }
+
+  private touchLut(nodeId: string, entry: LutCacheEntry): void {
+    this.lutCache.delete(nodeId);
+    this.lutCache.set(nodeId, entry);
+  }
+
+  private rememberLut(nodeId: string, entry: LutCacheEntry): void {
+    const previous = this.lutCache.get(nodeId);
+    this.lutCache.delete(nodeId);
+    if (previous && previous.texture !== entry.texture) previous.texture.destroy();
+    this.lutCache.set(nodeId, entry);
+    while (this.lutCache.size > OpExecutor.MAX_RETAINED_LUTS) {
+      const oldest = this.lutCache.entries().next().value as [string, LutCacheEntry] | undefined;
+      if (!oldest) return;
+      this.lutCache.delete(oldest[0]);
+      oldest[1].texture.destroy();
+    }
   }
 
   private createFramebuffer(width: number, height: number): Framebuffer {

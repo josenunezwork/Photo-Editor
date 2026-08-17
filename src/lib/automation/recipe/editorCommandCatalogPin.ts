@@ -259,7 +259,6 @@ export const PINNED_EDITOR_COMMANDS: readonly PinnedEditorCommand[] = [
   { group: "Layer", id: "editor.layer.group-selected-layers", requiresConfirmation: false, requiresInput: false, sideEffect: "reversible-edit", title: "Group Selected Layers" },
   { group: "Layer", id: "editor.layer.intersect-layer-bounds-with-selection", requiresConfirmation: false, requiresInput: false, sideEffect: "reversible-edit", title: "Intersect Layer Bounds with Selection" },
   { group: "Layer", id: "editor.layer.intersect-text-with-selection", requiresConfirmation: false, requiresInput: false, sideEffect: "reversible-edit", title: "Intersect Text with Selection" },
-  { group: "Layer", id: "editor.layer.invert-layer-mask", requiresConfirmation: false, requiresInput: false, sideEffect: "reversible-edit", title: "Invert Layer Mask" },
   { group: "Layer", id: "editor.layer.label-blue", requiresConfirmation: false, requiresInput: false, sideEffect: "reversible-edit", title: "Label: Blue" },
   { group: "Layer", id: "editor.layer.label-gray", requiresConfirmation: false, requiresInput: false, sideEffect: "reversible-edit", title: "Label: Gray" },
   { group: "Layer", id: "editor.layer.label-green", requiresConfirmation: false, requiresInput: false, sideEffect: "reversible-edit", title: "Label: Green" },

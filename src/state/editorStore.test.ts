@@ -4311,40 +4311,32 @@ describe('editorStore layer properties', () => {
     expect(uploads).toEqual([{ width: 2, height: 2, data: [1, 1, 1, 1] }]);
   });
 
-  it('inverts an active mask with an exact mask backup for undo and redo', () => {
-    const uploads: number[][] = [];
-    const copyMask = vi.fn();
-    const restoreMask = vi.fn();
-    useEditorStore.getState().newDocument(2, 1, 'transparent');
-    useEditorStore.getState().addLayerMask('white');
-    useEditorStore.getState().setResourceBridge(createResourceBridgeMock({
-      copyMask,
-      readMaskPixels: () => ({ width: 2, height: 1, data: new Uint8Array([0, 0, 0, 255, 255, 255, 255, 255]) }),
-      restoreMask,
-      uploadMask: (_layerId, _width, _height, data) => uploads.push(Array.from(data)),
-    }));
-
-    useEditorStore.getState().invertActiveLayerMask();
-    expect(uploads).toEqual([[1, 0]]);
-    expect(copyMask).toHaveBeenCalledOnce();
-    useEditorStore.getState().undo();
-    expect(restoreMask).toHaveBeenCalledOnce();
-    useEditorStore.getState().redo();
-    expect(uploads).toEqual([[1, 0], [1, 0]]);
+  it('cancels an effect parameter preview exactly without history or a transient revision', () => {
+    const layer = createRasterLayer({ id: 'curve-layer', name: 'Curve', width: 2, height: 1 });
+    const withEffect = { ...layer, effects: [{ id: 'curve', type: 'brightness-contrast' as const, params: { brightness: 0, contrast: 0 }, enabled: true }] };
+    const before = createDocument({ name: 'Curves', width: 2, height: 1, layers: [withEffect], activeLayerId: withEffect.id });
+    useEditorStore.getState().setDocument(before);
+    useEditorStore.getState().beginEffectParamChange(withEffect.id, 'curve');
+    useEditorStore.getState().previewEffectParam(withEffect.id, 'curve', 'brightness', 0.4);
+    expect(useEditorStore.getState().document).not.toBe(before);
+    useEditorStore.getState().cancelEffectParamChange(withEffect.id, 'curve');
+    expect(useEditorStore.getState().document).toBe(before);
+    expect(useEditorStore.getState().effectDraft).toBeNull();
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 
   it('maps mask and continuous luminosity source coverage into document selections', () => {
     const layer = createRasterLayer({ id: 'coverage', name: 'Coverage', width: 2, height: 1 });
     useEditorStore.getState().setDocument(createDocument({ name: 'Coverage', width: 2, height: 1, layers: [{ ...layer, hasMask: true }], activeLayerId: layer.id }));
     useEditorStore.getState().setResourceBridge(createResourceBridgeMock({
-      readLayerPixels: () => ({ width: 2, height: 1, data: new Uint8Array([255, 255, 255, 255, 0, 0, 0, 128]) }),
+      readLayerPixels: () => ({ width: 2, height: 1, data: new Uint8Array([128, 128, 128, 255, 0, 0, 0, 128]) }),
       readMaskPixels: () => ({ width: 2, height: 1, data: new Uint8Array([64, 64, 64, 255, 192, 192, 192, 255]) }),
     }));
 
     useEditorStore.getState().selectFromActiveLayerMask();
     expect(Array.from(useEditorStore.getState().document?.selection?.data ?? [])).toEqual(expect.arrayContaining([expect.closeTo(64 / 255), expect.closeTo(192 / 255)]));
     useEditorStore.getState().selectLuminosity();
-    expect(Array.from(useEditorStore.getState().document?.selection?.data ?? [])).toEqual([1, 0]);
+    expect(Array.from(useEditorStore.getState().document?.selection?.data ?? [])).toEqual([expect.closeTo(0.21586, 4), 0]);
   });
 
   it('selects a newly added mask target and restores the prior target on undo', () => {
