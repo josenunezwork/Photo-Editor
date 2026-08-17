@@ -7,7 +7,7 @@ import { createDocument, type Document } from '@/model/Document';
 import type { Guide } from '@/model/Guide';
 import type { Annotation } from '@/model/Annotation';
 import type { AdjustmentNode, AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
-import { DOCUMENT_LUT_MAX_SIZE, lutPayloadDigest, type LutAsset } from '@/model/LutAsset';
+import { DOCUMENT_LUT_MAX_ASSETS, DOCUMENT_LUT_MAX_BYTES, DOCUMENT_LUT_MAX_SIZE, documentLutAssetBytes, lutPayloadDigest, type LutAsset } from '@/model/LutAsset';
 import { ADJUSTMENT_SCOPES, LAYER_COLOR_LABELS, createId, type AdjustmentScope, type Layer, type LayerColorLabel, type LayerStyle, type LayerStyleType, type TextContent } from '@/model/Layer';
 import { normalizeLayerClipping } from '@/model/LayerClipping';
 import { validateVectorContent } from '@/model/VectorContent';
@@ -44,6 +44,7 @@ const MAX_PROJECT_MANIFEST_BYTES = 16 * 1024 * 1024;
 const PROJECT_BLEND_MODE_IDS = new Set<BlendMode>(BLEND_MODES.map((mode) => mode.id));
 const SAVED_SELECTION_ASSET_PREFIX = 'selections/';
 const LUT_ASSET_PREFIX = 'luts/';
+const MAX_LUT_ARCHIVE_ENTRY_BYTES = DOCUMENT_LUT_MAX_SIZE ** 3 * 3 * Float32Array.BYTES_PER_ELEMENT;
 
 export interface GimpshopLayerManifest extends Layer {
   rasterAsset: string | null;
@@ -176,6 +177,9 @@ export async function createGimpshopArchive({
   savedSelections = [],
   encodePixels = encodeProjectPixels,
 }: CreateProjectArchiveOptions): Promise<Uint8Array> {
+  if (Object.keys(document.lutAssets).length > DOCUMENT_LUT_MAX_ASSETS || documentLutAssetBytes(document.lutAssets) > DOCUMENT_LUT_MAX_BYTES) {
+    throw new Error('Document 3D LUT assets exceed the local archive safety limit.');
+  }
   const files: Record<string, Uint8Array> = {};
   const layerManifests: GimpshopLayerManifest[] = [];
 
@@ -339,6 +343,8 @@ export async function parseGimpshopProject(file: File): Promise<ParsedGimpshopPr
         // archive-entry limit.
         : entryName.startsWith(SAVED_SELECTION_ASSET_PREFIX)
           ? MAX_SAVED_SELECTION_BYTES
+          : entryName.startsWith(LUT_ASSET_PREFIX)
+            ? MAX_LUT_ARCHIVE_ENTRY_BYTES
           : undefined,
   });
   validateManifestAssets(manifest, files);
@@ -346,8 +352,14 @@ export async function parseGimpshopProject(file: File): Promise<ParsedGimpshopPr
   const colorSettings = embeddedColorProfile
     ? colorSettingsWithEmbeddedByteLength(manifest.document.colorSettings, embeddedColorProfile.byteLength)
     : manifest.document.colorSettings;
-  const layers = manifest.layers.map(layerManifestToLayer);
+  let layers = manifest.layers.map(layerManifestToLayer);
   const lutAssets = await decodeLutAssets(manifest.document.lutAssets ?? [], files);
+  layers = layers.map((layer) => ({
+    ...layer,
+    effects: layer.effects.map((effect) => effect.type === '3d-lut' && (!lutAssets[String(effect.params.assetId)] || lutAssets[String(effect.params.assetId)]?.digest !== effect.params.digest)
+      ? { ...effect, enabled: false, disabledReason: 'missing-lut-asset' as const }
+      : effect),
+  }));
   const document = createDocument({
     id: manifest.document.id,
     name: manifest.document.name,
@@ -381,10 +393,11 @@ export async function parseGimpshopProject(file: File): Promise<ParsedGimpshopPr
  * deterministic identity passes instead of corrupting the rest of a project. */
 async function decodeLutAssets(manifests: readonly GimpshopLutAssetManifest[], files: Record<string, Uint8Array>): Promise<Record<string, LutAsset>> {
   const assets: Record<string, LutAsset> = {};
+  let aggregateBytes = 0;
   for (const entry of manifests) {
     const bytes = files[entry.asset];
     const expectedBytes = entry.size ** 3 * 3 * Float32Array.BYTES_PER_ELEMENT;
-    if (!bytes || bytes.byteLength !== expectedBytes || bytes.byteOffset % Float32Array.BYTES_PER_ELEMENT !== 0) continue;
+    if (!bytes || bytes.byteLength !== expectedBytes || expectedBytes > MAX_LUT_ARCHIVE_ENTRY_BYTES || aggregateBytes + expectedBytes > DOCUMENT_LUT_MAX_BYTES || bytes.byteOffset % Float32Array.BYTES_PER_ELEMENT !== 0) continue;
     const raw = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
     const data = new Float32Array(raw);
     if (Array.from(data).some((value) => !Number.isFinite(value))) continue;
@@ -396,6 +409,7 @@ async function decodeLutAssets(manifests: readonly GimpshopLutAssetManifest[], f
       continue;
     }
     assets[entry.id] = Object.freeze({ ...entry, data });
+    aggregateBytes += expectedBytes;
   }
   return assets;
 }
@@ -519,14 +533,19 @@ function parseLutAssetManifests(value: unknown): GimpshopLutAssetManifest[] {
   if (!Array.isArray(value)) return [];
   const assets: GimpshopLutAssetManifest[] = [];
   const seen = new Set<string>();
+  const seenDigests = new Set<string>();
+  const seenPaths = new Set<string>();
   for (const entry of value) {
-    if (!isRecord(entry) || typeof entry.id !== 'string' || seen.has(entry.id) || typeof entry.digest !== 'string' || !/^sha256:[a-f0-9]{64}$/.test(entry.digest)) continue;
+    if (!isRecord(entry) || typeof entry.id !== 'string' || seen.has(entry.id) || typeof entry.digest !== 'string' || seenDigests.has(entry.digest) || !/^sha256:[a-f0-9]{64}$/.test(entry.digest)) continue;
     const size = entry.size;
     const asset = entry.asset;
     const min = numericTriple(entry.domainMin);
     const max = numericTriple(entry.domainMax);
-    if (typeof size !== 'number' || !Number.isSafeInteger(size) || size < 2 || size > DOCUMENT_LUT_MAX_SIZE || typeof asset !== 'string' || !asset.startsWith(LUT_ASSET_PREFIX) || !min || !max || min.some((item, index) => item >= max[index]!)) continue;
+    if (typeof size !== 'number' || !Number.isSafeInteger(size) || size < 2 || size > DOCUMENT_LUT_MAX_SIZE || typeof asset !== 'string' || seenPaths.has(asset) || !asset.startsWith(LUT_ASSET_PREFIX) || !min || !max || min.some((item, index) => item >= max[index]!)) continue;
     seen.add(entry.id);
+    seenDigests.add(entry.digest);
+    seenPaths.add(asset);
+    if (assets.length >= DOCUMENT_LUT_MAX_ASSETS) break;
     assets.push({ id: entry.id, digest: entry.digest, title: typeof entry.title === 'string' ? entry.title : null, size, domainMin: min, domainMax: max, asset });
   }
   return assets;

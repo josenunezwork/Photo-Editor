@@ -5,7 +5,7 @@ import type { Annotation } from './Annotation';
 import type { Selection } from './Selection';
 import { createDocumentColorSettings, type DocumentColorSettings } from '@/lib/image/colorProfile';
 import { normalizeLayerQuads } from '@/lib/layerQuad';
-import { cloneLutAssets, type DocumentLutAssets } from './LutAsset';
+import { assertLutAssetAdmission, cloneLutAssets, type DocumentLutAssets } from './LutAsset';
 
 export interface Document {
   id: string;
@@ -99,6 +99,7 @@ export function bumpRevision(document: Document): Document {
 }
 
 export function withLutAsset(document: Document, asset: import('./LutAsset').LutAsset): Document {
+  assertLutAssetAdmission(document.lutAssets, asset);
   return bumpRevision({ ...document, lutAssets: Object.freeze({ ...document.lutAssets, [asset.id]: asset }) });
 }
 
