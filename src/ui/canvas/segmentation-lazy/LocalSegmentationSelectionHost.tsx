@@ -1,0 +1,131 @@
+import { useEffect, useRef, useState } from 'react';
+
+import { sha256Bytes } from '@/lib/automation/core/digest';
+import type { LocalSegmentationSourceBinding } from '@/lib/automation/spatial/localSegmentation';
+import { Dialog } from '@/ui/primitives';
+import { DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
+
+import { LocalSegmentationSelectionDialog } from './LocalSegmentationSelectionDialog';
+import { LocalSegmentationCancelledError, LocalSegmentationRuntime } from './localSegmentationRuntime';
+
+export type LocalSegmentationSelectionKind = 'subject' | 'background' | 'sky-estimate';
+
+/** A deliberately narrow Canvas-owned composite readback, invoked only after this host has loaded. */
+export interface LocalSegmentationSourceCapture {
+  readonly document: object;
+  readonly documentId: string;
+  readonly revision: number;
+  readonly generation: number;
+  readonly width: number;
+  readonly height: number;
+  readonly rgba: Uint8Array;
+}
+
+export interface LocalSegmentationSelectionHostProps {
+  readonly initialKind: LocalSegmentationSelectionKind;
+  readonly onClose: () => void;
+  readonly captureSource: () => LocalSegmentationSourceCapture | null;
+  /** Applies only this accepted mask; it is not a general mutation callback. */
+  readonly publishAcceptedSelection: (
+    binding: LocalSegmentationSourceBinding,
+    coverage: Float32Array,
+    label: string,
+    next: 'selection' | 'remove-background',
+  ) => boolean;
+  readonly onPreparationFailure: () => void;
+  /** Test seam only; production uses the closed, same-origin LiteRT runtime. */
+  readonly createRuntime?: () => LocalSegmentationRuntime;
+  /** Test seam only; production computes the fixed local-selection source digest. */
+  readonly digestSource?: (rgba: Uint8Array) => Promise<string>;
+}
+
+/**
+ * First-use boundary for the local, human-reviewed segmentation workflow.
+ * Runtime/model readiness is intentionally a prerequisite for composite
+ * readback: a cold offline failure never captures pixels or changes a document.
+ */
+export function LocalSegmentationSelectionHost({
+  initialKind,
+  onClose,
+  captureSource,
+  publishAcceptedSelection,
+  onPreparationFailure,
+  createRuntime,
+  digestSource = (rgba) => sha256Bytes(rgba, { domain: 'gimpshop-web:local-selection-source:v1' }),
+}: LocalSegmentationSelectionHostProps) {
+  const [prepared, setPrepared] = useState<{ readonly binding: LocalSegmentationSourceBinding; readonly rgba: Uint8Array } | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const captureSourceRef = useRef(captureSource);
+  const publishRef = useRef(publishAcceptedSelection);
+  const closeRef = useRef(onClose);
+  const preparationFailureRef = useRef(onPreparationFailure);
+  const digestSourceRef = useRef(digestSource);
+  const runtimeRef = useRef<LocalSegmentationRuntime | null>(null);
+  captureSourceRef.current = captureSource;
+  publishRef.current = publishAcceptedSelection;
+  closeRef.current = onClose;
+  preparationFailureRef.current = onPreparationFailure;
+  digestSourceRef.current = digestSource;
+
+  useEffect(() => {
+    let cancelled = false;
+    const controller = new AbortController();
+    const runtime = createRuntime ? createRuntime() : new LocalSegmentationRuntime();
+    runtimeRef.current = runtime;
+    setPrepared(null);
+    setLoadFailed(false);
+    void runtime.initialize(controller.signal).then(() => {
+      if (cancelled) return;
+      let source: LocalSegmentationSourceCapture | null;
+      try { source = captureSourceRef.current(); } catch { source = null; }
+      if (!source) {
+        preparationFailureRef.current();
+        closeRef.current();
+        return;
+      }
+      // A source has now been read. Digest/preparation failures must never use
+      // the cold-load copy, which promises that no image pixels were read.
+      void digestSourceRef.current(source.rgba).then((sourceDigest) => {
+        if (cancelled) return;
+        const binding: LocalSegmentationSourceBinding = Object.freeze({
+          source: Object.freeze({}), document: source.document, documentId: source.documentId,
+          revision: source.revision, generation: source.generation, sourceDigest,
+          width: source.width, height: source.height,
+        });
+        setPrepared({ binding, rgba: new Uint8Array(source.rgba) });
+      }).catch(() => {
+        if (!cancelled) {
+          preparationFailureRef.current();
+          closeRef.current();
+        }
+      });
+    }).catch((error: unknown) => {
+      if (!cancelled && !(error instanceof LocalSegmentationCancelledError)) setLoadFailed(true);
+    });
+    return () => { cancelled = true; controller.abort(); runtime.dispose(); if (runtimeRef.current === runtime) runtimeRef.current = null; };
+  }, [attempt, createRuntime]);
+
+  if (loadFailed) return (
+    <Dialog description="The optional model and its local runtime must be ready before GIMPshop Web can read a composite for review." onOpenChange={(open) => { if (!open) closeRef.current(); }} open title="Load Local Selection">
+      <p className="text-[12px] leading-5 text-secondary">This feature needs to load once while you’re online. No image pixels were read or changed. Try again when this device has a connection; after a successful first use, its local assets remain available offline.</p>
+      <div className={DIALOG_FOOTER_CLASS}>
+        <button className="focus-ring min-h-11 rounded border border-border px-3 hover:bg-hover" onClick={() => closeRef.current()} type="button">Use Manual Selection</button>
+        <button className="focus-ring min-h-11 rounded bg-action px-3 text-white hover:bg-action-hover" onClick={() => setAttempt((value) => value + 1)} type="button">Try Again</button>
+      </div>
+    </Dialog>
+  );
+
+  if (!prepared) return null;
+  return (
+    <LocalSegmentationSelectionDialog
+      binding={prepared.binding}
+      initialKind={initialKind}
+      onAccept={(coverage, label, next) => publishRef.current(prepared.binding, coverage, label, next)}
+      onOpenChange={(open) => { if (!open) closeRef.current(); }}
+      open
+      rgba={prepared.rgba}
+      runtime={runtimeRef.current ?? undefined}
+    />
+  );
+}

@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
-import { LocalSegmentationCancelledError, LocalSegmentationCorruptModelError, LocalSegmentationRuntime } from './localSegmentationRuntime';
+import { LocalSegmentationCancelledError, LocalSegmentationCorruptModelError, LocalSegmentationRuntime } from '@/ui/canvas/segmentation-lazy/localSegmentationRuntime';
 import { mintLocalSegmentationAcceptanceToken, readLocalSegmentationCandidateAlpha8, type LocalSegmentationSourceBinding } from './localSegmentation';
 
 const modelBytes = () => readFile(new URL('../../../assets/models/selfie_multiclass_256x256.tflite', import.meta.url)).then((value) => new Uint8Array(value));

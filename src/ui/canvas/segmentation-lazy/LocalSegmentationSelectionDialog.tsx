@@ -13,7 +13,7 @@ import {
 import {
   LocalSegmentationCancelledError,
   LocalSegmentationRuntime,
-} from '@/lib/automation/spatial/localSegmentationRuntime';
+} from './localSegmentationRuntime';
 
 export interface LocalSegmentationSelectionDialogProps {
   readonly open: boolean;
@@ -22,6 +22,8 @@ export interface LocalSegmentationSelectionDialogProps {
   readonly initialKind: 'subject' | 'background' | 'sky-estimate';
   readonly onOpenChange: (open: boolean) => void;
   readonly onAccept: (mask: Float32Array, label: string, next: 'selection' | 'remove-background') => boolean;
+  /** A ready host-owned runtime is reused so model/WASM readiness precedes capture. */
+  readonly runtime?: LocalSegmentationRuntime;
 }
 
 type SelectionKind = 'subject' | 'background' | 'sky-estimate';
@@ -68,6 +70,7 @@ export function LocalSegmentationSelectionDialog({
   rgba,
   onOpenChange,
   onAccept,
+  runtime: suppliedRuntime,
 }: LocalSegmentationSelectionDialogProps) {
   const runtimeRef = useRef<LocalSegmentationRuntime | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
@@ -82,8 +85,8 @@ export function LocalSegmentationSelectionDialog({
 
   useEffect(() => () => {
     controllerRef.current?.abort();
-    runtimeRef.current?.dispose();
-  }, []);
+    if (!suppliedRuntime) runtimeRef.current?.dispose();
+  }, [suppliedRuntime]);
 
   useEffect(() => {
     controllerRef.current?.abort();
@@ -139,7 +142,7 @@ export function LocalSegmentationSelectionDialog({
     setBusy(true);
     setMessage('Generating a local candidate…');
     try {
-      const runtime = runtimeRef.current ?? new LocalSegmentationRuntime();
+      const runtime = suppliedRuntime ?? runtimeRef.current ?? new LocalSegmentationRuntime();
       runtimeRef.current = runtime;
       const next = await runtime.segmentSelection({ binding, rgba, kind, threshold, signal: controller.signal });
       if (controller.signal.aborted || controllerRef.current !== controller) return;
