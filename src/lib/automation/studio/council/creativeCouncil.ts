@@ -14,7 +14,7 @@ export const CREATIVE_COUNCIL_V1 = 'creative-council-v1' as const;
 export const CREATIVE_COUNCIL_ROLES_V1 = freeze(['art-director', 'layout-type', 'image-color', 'brand-accessibility', 'production'] as const satisfies readonly StudioRoleV1[]);
 export const CREATIVE_COUNCIL_PRESET_IDS_V1 = freeze(['editorial-focus', 'bold-poster', 'quiet-utility'] as const);
 export type CreativeCouncilPresetIdV1 = typeof CREATIVE_COUNCIL_PRESET_IDS_V1[number];
-export const CREATIVE_COUNCIL_BUDGETS_V1 = freeze({ maxCandidates: 3, maxCritiqueRounds: 2, maxCritiques: CREATIVE_STUDIO_BUDGETS_V1.maxCritiques, maxTaskNodes: CREATIVE_STUDIO_BUDGETS_V1.maxTasks, maxArtifacts: 3, maxDirectionRationaleChars: 768, critiqueTimeoutMs: 5_000 });
+export const CREATIVE_COUNCIL_BUDGETS_V1 = freeze({ maxCandidates: 3, maxCritiqueRounds: 2, maxCritiques: CREATIVE_STUDIO_BUDGETS_V1.maxCritiques, maxTaskNodes: CREATIVE_STUDIO_BUDGETS_V1.maxTasks, maxArtifacts: 3, maxLiveSessionsPerSource: 8, maxDirectionRationaleChars: 768, critiqueTimeoutMs: 5_000 });
 
 export type CreativeCouncilBriefClauseV1 = 'brief.objective' | 'brief.audience' | 'brief.deliverable' | 'brief.hierarchy' | 'brief.required-copy' | 'brief.constraints' | 'brief.acceptance-criteria' | 'brand.summary' | 'brand.rules';
 export type CreativeCouncilConfidenceV1 = 'low' | 'medium' | 'high';
@@ -116,6 +116,7 @@ export async function registerCreativeCouncilLiveSessionV1(input: Readonly<{ run
   let registry = liveSessionsBySource.get(input.runtime.sourceObject); if (!registry) { registry = new Map(); liveSessionsBySource.set(input.runtime.sourceObject, registry); }
   const key = `${material.session.source.sourceDigest}:${material.session.source.sourceRevision}:${material.candidateSetDigest}`;
   const existing = registry.get(key); if (existing) return existing;
+  if (registry.size >= CREATIVE_COUNCIL_BUDGETS_V1.maxLiveSessionsPerSource) return null;
   const capability = freeze({}) as CreativeCouncilLiveSessionCapabilityV1;
   liveSessionStates.set(capability, { sessionDigest: material.sessionDigest, generation: material.session.generation, sourceDigest: material.session.source.sourceDigest, sourceRevision: material.session.source.sourceRevision, candidateSetDigest: material.candidateSetDigest }); registry.set(key, capability); return capability;
 }
@@ -193,7 +194,14 @@ export async function runCreativeCouncilCritiqueRoundV1(input: Readonly<{ round:
 }
 /** Advisory synthesis preserves ties, uncertainty, blockers, and dissent. */
 export function synthesizeCreativeCouncilV1(input: Readonly<{ candidateDigests: readonly StudioDigest[]; critiques: readonly CreativeCouncilCritiqueV1[] }>): CreativeCouncilSynthesisV1 | null {
-  if (input.candidateDigests.length !== 3 || new Set(input.candidateDigests).size !== 3 || input.critiques.length > CREATIVE_COUNCIL_BUDGETS_V1.maxCritiques || input.critiques.some((critique) => { const outer = readExactDataRecord(critique, { required: ['version', 'kind', 'round', 'role', 'critique', 'confidence', 'evidence'] }); const index = input.candidateDigests.indexOf(critique.critique.candidateDigest); return !outer || critique.version !== CREATIVE_COUNCIL_V1 || critique.kind !== 'creative-council-critique' || (critique.round !== 1 && critique.round !== 2) || critique.role !== critique.critique.role || !parseDesignCritiqueV1(critique.critique) || index < 0 || !scheduledRoles(critique.round, index).includes(critique.role) || critique.confidence !== (critique.critique.disposition === 'blocker' ? 'high' : 'medium') || canonicalStableEvidence(critique.evidence).join(',') !== canonicalStableEvidence(structuredEvidence(critique.critique)).join(','); })) return null;
+  if (input.candidateDigests.length !== 3 || new Set(input.candidateDigests).size !== 3 || input.critiques.length > CREATIVE_COUNCIL_BUDGETS_V1.maxCritiques) return null;
+  for (const critique of input.critiques) {
+    const outer = readExactDataRecord(critique, { required: ['version', 'kind', 'round', 'role', 'critique', 'confidence', 'evidence'] });
+    if (!outer) return null;
+    const nested = parseDesignCritiqueV1(outer.critique); if (!nested) return null;
+    const index = input.candidateDigests.indexOf(nested.candidateDigest);
+    if (critique.version !== CREATIVE_COUNCIL_V1 || critique.kind !== 'creative-council-critique' || (critique.round !== 1 && critique.round !== 2) || critique.role !== nested.role || index < 0 || !scheduledRoles(critique.round, index).includes(critique.role) || critique.confidence !== (nested.disposition === 'blocker' ? 'high' : 'medium') || canonicalStableEvidence(critique.evidence).join(',') !== canonicalStableEvidence(structuredEvidence(nested)).join(',')) return null;
+  }
   const duplicate = new Set<string>(); for (const critique of input.critiques) { const key = voteKey(critique.round, critique.role, critique.critique.candidateDigest); if (duplicate.has(key)) return null; duplicate.add(key); }
   const latest = input.critiques.filter((critique) => !input.critiques.some((other) => other.critique.candidateDigest === critique.critique.candidateDigest && other.role === critique.role && other.round > critique.round));
   const rows = input.candidateDigests.map((candidateDigest) => { const critiques = latest.filter((critique) => critique.critique.candidateDigest === candidateDigest); const supportCount = critiques.filter((critique) => critique.critique.disposition === 'support').length; const concernCount = critiques.filter((critique) => critique.critique.disposition === 'concern').length; const blockerCount = input.critiques.filter((critique) => critique.critique.candidateDigest === candidateDigest && critique.critique.disposition === 'blocker').length; return { candidateDigest, supportCount, concernCount, blockerCount, score: supportCount - concernCount }; });

@@ -161,5 +161,7 @@ describe('Creative Council V1', () => {
     const synthesis = synthesizeCreativeCouncilV1({ candidateDigests, critiques: [blocker, ...supports] });
     expect(synthesis?.advisoryRanks.find((row) => row.candidateDigest === candidate)).toMatchObject({ state: 'blocked', rank: null, blockerCount: 1 });
     expect(synthesizeCreativeCouncilV1({ candidateDigests, critiques: [blocker, blocker] })).toBeNull();
+    expect(() => synthesizeCreativeCouncilV1({ candidateDigests, critiques: [{} as never] })).not.toThrow();
+    expect(synthesizeCreativeCouncilV1({ candidateDigests, critiques: [{} as never] })).toBeNull();
   });
 });
