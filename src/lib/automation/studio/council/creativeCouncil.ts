@@ -41,7 +41,7 @@ export type CreativeCouncilCritiqueResultV1 = Readonly<{ readonly code: 'complet
 
 type CouncilRoundState = 'idle' | 'in-flight' | 'completed' | 'cancelled';
 interface LiveSessionState { readonly sessionDigest: StudioDigest; readonly generation: number; readonly sourceDigest: StudioDigest; readonly sourceRevision: number; readonly candidateSetDigest: StudioDigest; }
-interface LedgerState extends LiveSessionState { readonly votes: Set<string>; readonly rounds: Map<1 | 2, CouncilRoundState>; spent: number; closed: boolean; }
+interface LedgerState extends LiveSessionState { readonly votes: Set<string>; readonly rounds: Map<1 | 2, CouncilRoundState>; readonly controllers: Set<AbortController>; spent: number; closed: boolean; }
 const ledgerStates = new WeakMap<CreativeCouncilSessionLedgerV1, LedgerState>();
 const liveSessionStates = new WeakMap<CreativeCouncilLiveSessionCapabilityV1, LiveSessionState>();
 const liveSessionsBySource = new WeakMap<CreativeCouncilLiveSourceCapabilityV1, Map<string, CreativeCouncilLiveSessionCapabilityV1>>();
@@ -86,7 +86,7 @@ async function verifyDirections(directions: readonly CreativeCouncilDirectionV1[
   if (!expected || directions.length !== 3 || expected.length !== directions.length) return null;
   for (let index = 0; index < expected.length; index += 1) {
     const actual = directions[index]!; const local = expected[index]!;
-    if (actual.presetId !== local.presetId || actual.authoredBy !== 'local-system-preset' || actual.directionDigest !== local.directionDigest || await digestCreativeStudioArtifactV1(actual.direction) !== local.directionDigest) return null;
+    if (Object.keys(actual).length !== 7 || actual.version !== CREATIVE_COUNCIL_V1 || actual.kind !== 'creative-council-direction' || actual.presetId !== local.presetId || actual.authoredBy !== 'local-system-preset' || actual.directionDigest !== local.directionDigest || JSON.stringify(actual.direction) !== JSON.stringify(local.direction) || JSON.stringify(actual.evidence) !== JSON.stringify(local.evidence) || await digestCreativeStudioArtifactV1(actual.direction) !== local.directionDigest) return null;
   }
   return freeze(expected.map((direction) => direction.directionDigest));
 }
@@ -102,7 +102,7 @@ async function validateCouncilMaterialV1(input: Readonly<{ session: CreativeStud
   const candidates = input.candidates.map((candidate) => parseDesignCandidateSpecV1(candidate));
   if (candidates.some((candidate) => candidate === null)) return null;
   const parsed = candidates as DesignCandidateSpecV1[]; const candidateDigests = await Promise.all(parsed.map((candidate) => digestCreativeStudioArtifactV1(candidate))); const briefDigest = await digestCreativeStudioArtifactV1(brief); const brandDigest = brand === null ? null : await digestCreativeStudioArtifactV1(brand); const referenceDigest = await digestCreativeStudioArtifactV1(references);
-  if (candidateDigests.some((digest, index) => digest !== session.candidateDigests[index]) || parsed.some((candidate, index) => candidate.briefDigest !== briefDigest || candidate.brandPolicyDigest !== brandDigest || candidate.referenceBoardDigest !== referenceDigest || candidate.source.sourceDigest !== session.source.sourceDigest || candidate.source.sourceRevision !== session.source.sourceRevision || candidate.directionDigest !== directionDigests[index] || candidate.elements.some((element) => element.preset !== expectedElementPreset(input.directions[index]!)))) return null;
+  if (session.briefDigest !== briefDigest || candidateDigests.some((digest, index) => digest !== session.candidateDigests[index]) || parsed.some((candidate, index) => candidate.briefDigest !== briefDigest || candidate.brandPolicyDigest !== brandDigest || candidate.referenceBoardDigest !== referenceDigest || candidate.source.sourceDigest !== session.source.sourceDigest || candidate.source.sourceRevision !== session.source.sourceRevision || candidate.directionDigest !== directionDigests[index] || candidate.elements.some((element) => element.preset !== expectedElementPreset(input.directions[index]!)))) return null;
   return freeze({ session, brief, brand, references, directions: freeze([...input.directions]), candidates: freeze(parsed), candidateDigests: freeze(candidateDigests), candidateSetDigest: await candidateSetDigestV1(candidateDigests), sessionDigest: await digestCreativeStudioArtifactV1(session) });
 }
 /** Registers the host's exact live source capability. No public token constructor exists. */
@@ -120,12 +120,12 @@ export async function openCreativeCouncilSessionLedgerV1(input: Readonly<{ liveS
   if (!material || !live || live.sessionDigest !== material.sessionDigest || live.generation !== material.session.generation || live.sourceDigest !== material.session.source.sourceDigest || live.sourceRevision !== material.session.source.sourceRevision || live.candidateSetDigest !== material.candidateSetDigest) return null;
   const existing = ledgersByLiveSession.get(input.liveSession); if (existing) return existing;
   const ledger = freeze({}) as CreativeCouncilSessionLedgerV1;
-  ledgerStates.set(ledger, { ...live, votes: new Set(), rounds: new Map([[1, 'idle'], [2, 'idle']]), spent: 0, closed: false }); ledgersByLiveSession.set(input.liveSession, ledger); return ledger;
+  ledgerStates.set(ledger, { ...live, votes: new Set(), rounds: new Map([[1, 'idle'], [2, 'idle']]), controllers: new Set(), spent: 0, closed: false }); ledgersByLiveSession.set(input.liveSession, ledger); return ledger;
 }
 /** Terminal tombstone: it cancels any in-flight round but never deletes budget state. */
 export function closeCreativeCouncilSessionLedgerV1(ledger: CreativeCouncilSessionLedgerV1): boolean {
   const state = ledgerStates.get(ledger); if (!state || state.closed) return false;
-  state.closed = true; for (const round of [1, 2] as const) if (state.rounds.get(round) === 'in-flight') state.rounds.set(round, 'cancelled'); return true;
+  state.closed = true; for (const controller of state.controllers) controller.abort(); for (const round of [1, 2] as const) if (state.rounds.get(round) === 'in-flight') state.rounds.set(round, 'cancelled'); return true;
 }
 export async function createCreativeCouncilTaskPlanV1(input: Readonly<{ directions: readonly CreativeCouncilDirectionV1[]; candidates: readonly DesignCandidateSpecV1[]; brief: CreativeStudioBriefV1; brandPolicy: BrandPolicyV1 | null; references: ReferenceBoardV1 }>): Promise<CreativeCouncilTaskPlanV1 | null> {
   const brief = parseCreativeStudioBriefV1(input.brief); const brand = input.brandPolicy === null ? null : parseBrandPolicyV1(input.brandPolicy); const references = parseReferenceBoardV1(input.references);
@@ -150,13 +150,13 @@ function isClause(value: string): value is CreativeCouncilBriefClauseV1 { return
 function structuredEvidence(critique: DesignCritiqueV1): readonly CreativeCouncilBriefClauseV1[] { return freeze([...new Set(critique.evidence.filter(isClause))]); }
 function canonicalStableEvidence(evidence: readonly CreativeCouncilBriefClauseV1[]): readonly CreativeCouncilBriefClauseV1[] { return freeze([...evidence].sort()); }
 function voteKey(round: 1 | 2, role: StudioRoleV1, candidateDigest: StudioDigest): string { return `${round}:${role}:${candidateDigest}`; }
-async function raceCritique(input: Readonly<{ port: CreativeCouncilReadOnlyCritiquePortV1; role: StudioRoleV1; brief: CreativeStudioBriefV1; candidate: DesignCandidateSpecV1; artifact: DesignCandidateArtifactV1; signal?: AbortSignal }>): Promise<Readonly<{ cancelled: boolean; failed: boolean; critique: DesignCritiqueV1 | null }>> {
-  const controller = new AbortController(); const abort = () => controller.abort(); input.signal?.addEventListener('abort', abort, { once: true }); const timer = setTimeout(abort, CREATIVE_COUNCIL_BUDGETS_V1.critiqueTimeoutMs);
+async function raceCritique(input: Readonly<{ port: CreativeCouncilReadOnlyCritiquePortV1; role: StudioRoleV1; brief: CreativeStudioBriefV1; candidate: DesignCandidateSpecV1; artifact: DesignCandidateArtifactV1; controllers: Set<AbortController>; signal?: AbortSignal }>): Promise<Readonly<{ cancelled: boolean; failed: boolean; critique: DesignCritiqueV1 | null }>> {
+  const controller = new AbortController(); input.controllers.add(controller); const abort = () => controller.abort(); input.signal?.addEventListener('abort', abort, { once: true }); const timer = setTimeout(abort, CREATIVE_COUNCIL_BUDGETS_V1.critiqueTimeoutMs);
   try {
     const cancelled = new Promise<Readonly<{ cancelled: true; failed: false; critique: null }>>((resolve) => controller.signal.addEventListener('abort', () => resolve(freeze({ cancelled: true, failed: false, critique: null })), { once: true }));
     const complete = Promise.resolve().then(() => input.port.critique({ role: input.role, brief: input.brief, candidate: input.candidate, artifact: input.artifact, signal: controller.signal })).then((critique) => freeze({ cancelled: false, failed: false, critique }), () => freeze({ cancelled: false, failed: true, critique: null }));
     return await Promise.race([cancelled, complete]);
-  } finally { clearTimeout(timer); input.signal?.removeEventListener('abort', abort); }
+  } finally { clearTimeout(timer); input.signal?.removeEventListener('abort', abort); input.controllers.delete(controller); }
 }
 /** The opaque local ledger, not caller data, remembers exact session rounds and votes. */
 export async function runCreativeCouncilCritiqueRoundV1(input: Readonly<{ round: 1 | 2; ledger: CreativeCouncilSessionLedgerV1; liveSession: CreativeCouncilLiveSessionCapabilityV1; session: CreativeStudioSessionV1; brief: CreativeStudioBriefV1; brandPolicy: BrandPolicyV1 | null; references: ReferenceBoardV1; directions: readonly CreativeCouncilDirectionV1[]; candidates: readonly DesignCandidateSpecV1[]; artifacts: readonly DesignCandidateArtifactV1[]; critiquePort: CreativeCouncilReadOnlyCritiquePortV1; signal?: AbortSignal }>): Promise<CreativeCouncilCritiqueResultV1> {
@@ -172,7 +172,8 @@ export async function runCreativeCouncilCritiqueRoundV1(input: Readonly<{ round:
   state.rounds.set(input.round, 'in-flight'); for (const slot of slots) state.votes.add(slot); state.spent += slots.length;
   const completed: CreativeCouncilCritiqueV1[] = [];
   for (let index = 0; index < 3; index += 1) for (const role of scheduledRoles(input.round, index)) {
-    const result = await raceCritique({ port: input.critiquePort, role, brief: material.brief, candidate: material.candidates[index]!, artifact: parsedArtifacts[index]!, signal: input.signal });
+    const result = await raceCritique({ port: input.critiquePort, role, brief: material.brief, candidate: material.candidates[index]!, artifact: parsedArtifacts[index]!, controllers: state.controllers, signal: input.signal });
+    if (state.closed || state.rounds.get(input.round) !== 'in-flight') return freeze({ code: 'cancelled', critiques: freeze(completed) });
     if (result.cancelled) { state.rounds.set(input.round, 'cancelled'); return freeze({ code: 'cancelled', critiques: freeze(completed) }); }
     if (result.failed) { state.rounds.set(input.round, 'cancelled'); return freeze({ code: 'failed', critiques: freeze(completed) }); }
     const critique = parseDesignCritiqueV1(result.critique); if (!critique || critique.role !== role || critique.candidateDigest !== material.candidateDigests[index]!) continue;
@@ -185,7 +186,7 @@ export function synthesizeCreativeCouncilV1(input: Readonly<{ candidateDigests: 
   if (input.candidateDigests.length !== 3 || new Set(input.candidateDigests).size !== 3 || input.critiques.length > 12 || input.critiques.some((critique) => { const index = input.candidateDigests.indexOf(critique.critique.candidateDigest); return critique.version !== CREATIVE_COUNCIL_V1 || critique.kind !== 'creative-council-critique' || (critique.round !== 1 && critique.round !== 2) || critique.role !== critique.critique.role || !parseDesignCritiqueV1(critique.critique) || index < 0 || !scheduledRoles(critique.round, index).includes(critique.role) || critique.confidence !== (critique.critique.disposition === 'blocker' ? 'high' : 'medium') || canonicalStableEvidence(critique.evidence).join(',') !== canonicalStableEvidence(structuredEvidence(critique.critique)).join(','); })) return null;
   const duplicate = new Set<string>(); for (const critique of input.critiques) { const key = voteKey(critique.round, critique.role, critique.critique.candidateDigest); if (duplicate.has(key)) return null; duplicate.add(key); }
   const latest = input.critiques.filter((critique) => !input.critiques.some((other) => other.critique.candidateDigest === critique.critique.candidateDigest && other.role === critique.role && other.round > critique.round));
-  const rows = input.candidateDigests.map((candidateDigest) => { const critiques = latest.filter((critique) => critique.critique.candidateDigest === candidateDigest); const supportCount = critiques.filter((critique) => critique.critique.disposition === 'support').length; const concernCount = critiques.filter((critique) => critique.critique.disposition === 'concern').length; const blockerCount = critiques.filter((critique) => critique.critique.disposition === 'blocker').length; return { candidateDigest, supportCount, concernCount, blockerCount, score: supportCount - concernCount }; });
+  const rows = input.candidateDigests.map((candidateDigest) => { const critiques = latest.filter((critique) => critique.critique.candidateDigest === candidateDigest); const supportCount = critiques.filter((critique) => critique.critique.disposition === 'support').length; const concernCount = critiques.filter((critique) => critique.critique.disposition === 'concern').length; const blockerCount = input.critiques.filter((critique) => critique.critique.candidateDigest === candidateDigest && critique.critique.disposition === 'blocker').length; return { candidateDigest, supportCount, concernCount, blockerCount, score: supportCount - concernCount }; });
   const eligible = rows.filter((row) => row.blockerCount === 0 && row.supportCount + row.concernCount > 0); const mayRank = eligible.length > 0 && new Set(eligible.map((row) => row.score)).size === eligible.length; const ordered = mayRank ? [...eligible].sort((left, right) => right.score - left.score) : [];
   const advisoryRanks = freeze(rows.map((row) => { const state: CreativeCouncilAdvisoryStateV1 = row.blockerCount > 0 ? 'blocked' : row.supportCount + row.concernCount === 0 ? 'uncertain' : mayRank ? 'ranked' : 'tied'; return freeze({ candidateDigest: row.candidateDigest, rank: state === 'ranked' ? ordered.findIndex((candidate) => candidate.candidateDigest === row.candidateDigest) + 1 : null, state, supportCount: row.supportCount, concernCount: row.concernCount, blockerCount: row.blockerCount }); }));
   const dissent = freeze(rows.flatMap((row) => { const critiques = latest.filter((critique) => critique.critique.candidateDigest === row.candidateDigest); const supportingRoles = freeze([...new Set(critiques.filter((critique) => critique.critique.disposition === 'support').map((critique) => critique.role))]); const opposingRoles = freeze([...new Set(critiques.filter((critique) => critique.critique.disposition !== 'support').map((critique) => critique.role))]); return supportingRoles.length > 0 && opposingRoles.length > 0 ? [freeze({ candidateDigest: row.candidateDigest, supportingRoles, opposingRoles })] : []; }));
