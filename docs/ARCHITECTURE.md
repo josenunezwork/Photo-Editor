@@ -368,6 +368,7 @@ src/
     provider/                  response protocol plus Node/loopback transports
     recipe/                    closed recipes, tool catalog, runtime, execution gate
     spatial/                   local region review, authority fences, receipts
+    studio/                    zero-authority Creative Studio contracts and reviewed candidate publication
 ```
 
 `src/ui/automation` owns presentation: it makes an operator review previews,
@@ -438,6 +439,17 @@ an explicit resume restores zero authority and requires current-document recheck
 source-reopen, role-rebind, or preview-review recovery phase. Conversation, trust-dial,
 and capability-gallery components are projections over this local state and existing policies—not
 alternative executors or provider transports.
+
+`studio/` is a separate UI-neutral Creative Studio contract boundary (ADR 0035), not a second
+editor or provider executor. Its briefs, brand policies, reference boards, directions, candidate
+specs, critiques, tasks, decisions, and receipts are bounded exact-shape, digest-addressed
+artifacts with no handles, paths, local ids, provider transcripts, credentials, or live consent. A
+candidate spec has zero mutation authority and may only be rendered through an injected isolated
+port against its exact source digest/revision. A human-selected preview can mint one short-lived,
+one-use in-memory activation that rechecks its brief/source/candidate/preview digests and may call
+only an injected `publishAsNewEditableDocument` port. Studio V1 grants no provider disclosure,
+remote role fanout, filesystem/export destination, or mutation of the source document; integration
+must still pass the normal checked-execution/history fences.
 
 The legible-run additions (ADR 0009/0010) keep the same layering. `agent/agentRunProtocol` owns
 the closed turn-stream grammar — bounded NDJSON event kinds, strictly contiguous sequence numbers,
