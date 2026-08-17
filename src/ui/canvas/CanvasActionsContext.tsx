@@ -16,6 +16,13 @@ import type { SnapshotFidelity } from '@/lib/library/types';
 import type { SpatialContentAwareFillRequest } from './spatialContentAwareFill';
 import type { SpatialOpaqueCoverRequest } from './spatialOpaqueCover';
 import type { SpatialRegionalGaussianBlurApprovedRequest, SpatialRegionalGaussianBlurRequest } from './spatialRegionalGaussianBlur';
+import type {
+  ApproveCreativeStudioReviewResultV1,
+  CreateCreativeStudioArtifactReviewInputV1,
+  CreateCreativeStudioReviewResultV1,
+  CreativeStudioReviewHandleV1,
+} from '@/app/creativeStudioArtifactController';
+import type { StudioDigest } from '@/lib/automation/studio/contracts';
 import type { AgentRasterTransformV1 } from '@/lib/automation/agent/agentRasterTransform';
 import type { AgentLayerBindingV1 } from '@/lib/automation/agent/agentDocumentGraph';
 import type { ExactAgentResourceCommandResult } from '@/lib/automation/agent/agentExactResourceCommand';
@@ -146,6 +153,16 @@ export interface CanvasActions extends AutomationCanvasActions {
   documentTabsBusy: boolean;
   canAddDocumentTab: boolean;
   documentTabsMemoryLabel: string;
+  /** Human-only, local read-only Creative Studio review; absent from AutomationCanvasActions. */
+  createCreativeStudioReview: (input: CreateCreativeStudioArtifactReviewInputV1) => Promise<CreateCreativeStudioReviewResultV1>;
+  markCreativeStudioPreviewPresented: (
+    handle: CreativeStudioReviewHandleV1,
+    candidateDigest: StudioDigest,
+    observation: Readonly<{ readonly currentSrc: string; readonly naturalWidth: number; readonly naturalHeight: number }>,
+  ) => Promise<boolean>;
+  markCreativeStudioEvidencePresented: (handle: CreativeStudioReviewHandleV1, candidateDigest: StudioDigest, evidenceDigest: StudioDigest) => Promise<boolean>;
+  approveCreativeStudioReview: (handle: CreativeStudioReviewHandleV1, candidateDigest: StudioDigest, rationale: string) => Promise<ApproveCreativeStudioReviewResultV1>;
+  releaseCreativeStudioReview: (handle: CreativeStudioReviewHandleV1) => Promise<boolean>;
   switchDocumentTab: (tabId: string) => Promise<void>;
   closeDocumentTab: (tabId: string) => Promise<void>;
   openFilePicker: () => Promise<void>;

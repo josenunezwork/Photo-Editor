@@ -86,7 +86,16 @@ export async function planCreativeCouncilDirectionsV1(input: Readonly<{ brief: C
   }
   return freeze(output);
 }
-function expectedElementPreset(direction: CreativeCouncilDirectionV1): DesignCandidateSpecV1['elements'][number]['preset'] { return direction.presetId === 'editorial-hero' ? 'editorial' : direction.presetId === 'asymmetric-poster' ? 'bold' : 'minimal'; }
+function candidateUsesOnlyDirectionPresets(direction: CreativeCouncilDirectionV1, candidate: DesignCandidateSpecV1): boolean {
+  const allowed: Readonly<Record<CreativeCouncilPresetIdV1, readonly DesignCandidateSpecV1['elements'][number]['preset'][]>> = {
+    'editorial-hero': ['soft-photo', 'editorial', 'high-contrast'],
+    'asymmetric-poster': ['soft-photo', 'bold', 'high-contrast'],
+    'minimal-quote': ['soft-photo', 'minimal'],
+  };
+  const expectedPrimary = direction.presetId === 'editorial-hero' ? 'editorial' : direction.presetId === 'asymmetric-poster' ? 'bold' : 'minimal';
+  return candidate.elements.some((element) => element.preset === expectedPrimary)
+    && candidate.elements.every((element) => allowed[direction.presetId].includes(element.preset));
+}
 async function verifyDirections(directions: readonly CreativeCouncilDirectionV1[], brief: CreativeStudioBriefV1, brandPolicy: BrandPolicyV1 | null, references: ReferenceBoardV1): Promise<readonly StudioDigest[] | null> {
   const expected = await planCreativeCouncilDirectionsV1({ brief, brandPolicy, references });
   if (!expected || directions.length !== 3 || expected.length !== directions.length) return null;
@@ -112,7 +121,7 @@ async function validateCouncilMaterialV1(input: Readonly<{ session: CreativeStud
   const candidates = input.candidates.map((candidate) => parseDesignCandidateSpecV1(candidate));
   if (candidates.some((candidate) => candidate === null)) return null;
   const parsed = candidates as DesignCandidateSpecV1[]; const candidateDigests = await Promise.all(parsed.map((candidate) => digestCreativeStudioArtifactV1(candidate))); const briefDigest = await digestCreativeStudioArtifactV1(brief); const brandDigest = brand === null ? null : await digestCreativeStudioArtifactV1(brand); const referenceDigest = await digestCreativeStudioArtifactV1(references);
-  if (session.briefDigest !== briefDigest || candidateDigests.some((digest, index) => digest !== session.candidateDigests[index]) || parsed.some((candidate, index) => candidate.briefDigest !== briefDigest || candidate.brandPolicyDigest !== brandDigest || candidate.referenceBoardDigest !== referenceDigest || candidate.source.sourceDigest !== session.source.sourceDigest || candidate.source.sourceRevision !== session.source.sourceRevision || candidate.directionDigest !== directionDigests[index] || candidate.elements.some((element) => element.preset !== expectedElementPreset(input.directions[index]!)))) return null;
+  if (session.briefDigest !== briefDigest || candidateDigests.some((digest, index) => digest !== session.candidateDigests[index]) || parsed.some((candidate, index) => candidate.briefDigest !== briefDigest || candidate.brandPolicyDigest !== brandDigest || candidate.referenceBoardDigest !== referenceDigest || candidate.source.sourceDigest !== session.source.sourceDigest || candidate.source.sourceRevision !== session.source.sourceRevision || candidate.directionDigest !== directionDigests[index] || !candidateUsesOnlyDirectionPresets(input.directions[index]!, candidate))) return null;
   return freeze({ session, brief, brand, references, directions: freeze([...input.directions]), candidates: freeze(parsed), candidateDigests: freeze(candidateDigests), candidateSetDigest: await candidateSetDigestV1(candidateDigests), sessionDigest: await digestCreativeStudioArtifactV1(session) });
 }
 /** Registers the host's exact live source capability. No public token constructor exists. */
@@ -155,7 +164,7 @@ export async function createCreativeCouncilTaskPlanV1(input: Readonly<{ directio
   const candidates = input.candidates.map((candidate) => parseDesignCandidateSpecV1(candidate)); const briefDigest = brief ? await digestCreativeStudioArtifactV1(brief) : null; const brandDigest = brand === null ? null : await digestCreativeStudioArtifactV1(brand); const referenceDigest = references ? await digestCreativeStudioArtifactV1(references) : null;
   if (!directionDigests || !briefDigest || !referenceDigest || (input.brandPolicy !== null && brand === null) || candidates.some((candidate) => candidate === null)) return null;
   const parsedCandidates = candidates as DesignCandidateSpecV1[]; const candidateDigests = await Promise.all(parsedCandidates.map((candidate) => digestCreativeStudioArtifactV1(candidate)));
-  if (new Set(candidateDigests).size !== 3 || parsedCandidates.some((candidate, index) => candidate.briefDigest !== briefDigest || candidate.brandPolicyDigest !== brandDigest || candidate.referenceBoardDigest !== referenceDigest || candidate.directionDigest !== directionDigests[index] || candidate.elements.some((element) => element.preset !== expectedElementPreset(input.directions[index]!)))) return null;
+  if (new Set(candidateDigests).size !== 3 || parsedCandidates.some((candidate, index) => candidate.briefDigest !== briefDigest || candidate.brandPolicyDigest !== brandDigest || candidate.referenceBoardDigest !== referenceDigest || candidate.directionDigest !== directionDigests[index] || !candidateUsesOnlyDirectionPresets(input.directions[index]!, candidate))) return null;
   const taskRows = await Promise.all(input.directions.flatMap((direction, index) => [
     Promise.resolve({ task: 'draft-direction' as const, status: 'pending' as const, subjectDigest: direction.directionDigest, dependsOn: [] as StudioDigest[] }),
     Promise.resolve({ task: 'render-candidate' as const, status: 'pending' as const, subjectDigest: candidateDigests[index]!, dependsOn: [direction.directionDigest] }),

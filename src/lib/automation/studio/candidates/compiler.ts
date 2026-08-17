@@ -29,6 +29,7 @@ import {
   type CreativeStudioSystemPresetIdV1,
   type CreativeStudioSystemPresetV1,
 } from '../presets';
+import { mapStudioFrameToPixelsV1 } from '../frameMapping';
 
 export { CREATIVE_STUDIO_CANDIDATE_COUNT_V1, CREATIVE_STUDIO_SYSTEM_PRESET_IDS_V1, CREATIVE_STUDIO_SYSTEM_PRESETS_V1 } from '../presets';
 export type { CreativeStudioPresetFrameV1, CreativeStudioSystemPresetIdV1, CreativeStudioSystemPresetV1 } from '../presets';
@@ -73,12 +74,14 @@ function sameSource(left: DesignCandidateSpecV1['source'], right: DesignCandidat
 }
 
 function matchesFrame(element: DesignCandidateSpecV1['elements'][number], frame: CreativeStudioPresetFrameV1, width: number, height: number): boolean {
+  const mapped = mapStudioFrameToPixelsV1(frame, width, height);
+  if (!mapped) return false;
   return element.role === frame.role
     && element.textSource === frame.textSource && element.palette === frame.palette && element.emphasis === frame.emphasis && element.preset === frame.preset
-    && element.x === Math.round((frame.x * width) / 10_000)
-    && element.y === Math.round((frame.y * height) / 10_000)
-    && element.width === Math.max(1, Math.round((frame.width * width) / 10_000))
-    && element.height === Math.max(1, Math.round((frame.height * height) / 10_000));
+    && element.x === mapped.x
+    && element.y === mapped.y
+    && element.width === mapped.width
+    && element.height === mapped.height;
 }
 
 function presetFor(spec: DesignCandidateSpecV1): CreativeStudioSystemPresetV1 | null {
@@ -243,14 +246,11 @@ export function createSystemPresetCandidateSpecV1(input: Readonly<{
   readonly canvasHeight: number;
 }>): DesignCandidateSpecV1 {
   const preset = CREATIVE_STUDIO_SYSTEM_PRESETS_V1[input.preset];
-  const element = (frame: CreativeStudioPresetFrameV1) => Object.freeze({
-    role: frame.role,
-    x: Math.round((frame.x * input.canvasWidth) / 10_000),
-    y: Math.round((frame.y * input.canvasHeight) / 10_000),
-    width: Math.max(1, Math.round((frame.width * input.canvasWidth) / 10_000)),
-    height: Math.max(1, Math.round((frame.height * input.canvasHeight) / 10_000)),
-    textSource: frame.textSource, palette: frame.palette, emphasis: frame.emphasis, preset: frame.preset,
-  });
+  const element = (frame: CreativeStudioPresetFrameV1) => {
+    const mapped = mapStudioFrameToPixelsV1(frame, input.canvasWidth, input.canvasHeight);
+    if (!mapped) throw new TypeError('Invalid Creative Studio canvas dimensions.');
+    return Object.freeze({ role: frame.role, ...mapped, textSource: frame.textSource, palette: frame.palette, emphasis: frame.emphasis, preset: frame.preset });
+  };
   return Object.freeze({
     version: CREATIVE_STUDIO_V1,
     kind: 'design-candidate-spec',

@@ -55,9 +55,10 @@ export const LOCAL_SEGMENTATION_ON_DEMAND_CHUNK_NAMES = Object.freeze([
   'local-segmentation',
   'litert-runtime',
 ] as const);
-/** The reviewed Creative Studio workspace entry; shared or future modules stay install-cached. */
+/** Exact reviewed Creative Studio workspace and local artifact-rendering entries. */
 export const CREATIVE_STUDIO_ON_DEMAND_CHUNK_NAMES = Object.freeze([
   'creative-studio-root',
+  'creative-studio-artifacts',
 ] as const);
 
 

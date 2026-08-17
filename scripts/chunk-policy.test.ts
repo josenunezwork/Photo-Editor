@@ -58,8 +58,9 @@ describe('reviewed non-agent on-demand roots', () => {
   });
 
   it('keeps only the reviewed Creative Studio entry on its first-use root', () => {
-    expect([...CREATIVE_STUDIO_ON_DEMAND_CHUNK_NAMES]).toEqual(['creative-studio-root']);
+    expect([...CREATIVE_STUDIO_ON_DEMAND_CHUNK_NAMES]).toEqual(['creative-studio-root', 'creative-studio-artifacts']);
     expect(isCreativeStudioOnDemandChunkName('creative-studio-root')).toBe(true);
+    expect(isCreativeStudioOnDemandChunkName('creative-studio-artifacts')).toBe(true);
     expect(isCreativeStudioOnDemandChunkName('CreativeStudioRoot')).toBe(false);
     expect(isCreativeStudioOnDemandChunkName('creative-studio-controller')).toBe(false);
     expect(isCreativeStudioOnDemandChunkName('assets/creative-studio-root')).toBe(false);

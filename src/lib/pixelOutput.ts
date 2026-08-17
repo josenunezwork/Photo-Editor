@@ -10,6 +10,8 @@ export type PixelOutputPurpose =
   | 'agent-observation-preview'
   | 'bounded-composite-snapshot'
   | 'clipboard-copy'
+  | 'creative-studio-candidate-preview'
+  | 'creative-studio-source'
   | 'editor-composite-readback'
   | 'export'
   | 'flatten'
