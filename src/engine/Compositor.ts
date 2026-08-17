@@ -1713,6 +1713,26 @@ export class Compositor {
   }
 
   /**
+   * Bounded top-left drawable readback for checked regional raster tools.
+   * This refuses transformed quadrilateral layers: a source-space rectangle
+   * cannot be truthfully represented by the reviewed document-space gesture
+   * without a homography-aware sampling contract.
+   */
+  readLayerRegionPixelsSrgb(
+    layer: Layer,
+    rect: { x: number; y: number; w: number; h: number },
+  ): ReadbackPixels | null {
+    if (layer.type !== 'raster' || layer.quad) {
+      return null;
+    }
+    const texture = this.resources.getTexture(layer.id);
+    const sourceSize = layerSourceSize(layer);
+    return texture
+      ? this.readback.readTextureRegionSrgb(texture, sourceSize.w, sourceSize.h, rect, false)
+      : null;
+  }
+
+  /**
    * Fixed, local-only GPU primitive for a reviewed Regional Blur. The caller
    * owns all authority/lease checks; this method deliberately exposes neither
    * a variable sigma nor arbitrary effect plumbing.
