@@ -5,6 +5,10 @@ import {
   buildPrecacheManifest,
   deriveCacheVersion,
   isOnDemandAgentRunAssetPath,
+  isOnDemandLutPickerAssetPath,
+  isOnDemandPixelProvenanceAssetPath,
+  isOnDemandCreativeStudioAssetPath,
+  isOnDemandHistoryRecorderAssetPath,
   isOnDemandLocalSegmentationAssetPath,
   isOnDemandRawDecoderAssetPath,
   rewriteServiceWorkerVersion,
@@ -130,34 +134,45 @@ describe('buildPrecacheManifest', () => {
     const list = JSON.parse(
       buildPrecacheManifest([
         'assets/app.js',
-        'assets/raw-wasm/libraw-hash.wasm',
+        'raw-wasm/libraw-hash.wasm',
         'assets/selfie_multiclass_256x256-abc123.tflite',
         'litert-wasm/litert_wasm_internal.wasm',
         'litert-wasm/litert_wasm_internal.js',
         'agent-lazy/agent-run-abc123.js',
+        'lut-lazy/lut-picker-abc123.js',
+        'provenance-lazy/pixel-provenance-abc123.js',
+        'creative-studio-lazy/workspace-abc123.js',
+        'history-recorder-lazy/replay-abc123.js',
       ]),
     ) as string[];
     // The specialist RAW decoder (ADR 0011) and the ~54 MB LiteRT
     // runtime + model are fetched on first use, not warmed per deploy.
-    expect(list).not.toContain('./assets/raw-wasm/libraw-hash.wasm');
+    expect(list).not.toContain('./raw-wasm/libraw-hash.wasm');
     expect(list).not.toContain('./assets/selfie_multiclass_256x256-abc123.tflite');
     expect(list).not.toContain('./litert-wasm/litert_wasm_internal.wasm');
     expect(list).not.toContain('./litert-wasm/litert_wasm_internal.js');
     expect(list).not.toContain('./agent-lazy/agent-run-abc123.js');
+    expect(list).not.toContain('./lut-lazy/lut-picker-abc123.js');
+    expect(list).not.toContain('./provenance-lazy/pixel-provenance-abc123.js');
+    expect(list).not.toContain('./creative-studio-lazy/workspace-abc123.js');
+    expect(list).not.toContain('./history-recorder-lazy/replay-abc123.js');
+    // A lookalike nested below assets is normal install surface, never an
+    // unmeasured optional-root exemption.
+    expect(JSON.parse(buildPrecacheManifest(['assets/lut-lazy/lookalike.js']))).toContain('./assets/lut-lazy/lookalike.js');
     // Ordinary application code is still install-time cache surface.
     expect(list).toContain('./assets/app.js');
   });
 
   it('matches only the dedicated RAW decoder path segment', () => {
     expect(isOnDemandRawDecoderAssetPath('raw-wasm/libraw.wasm')).toBe(true);
-    expect(isOnDemandRawDecoderAssetPath('assets/raw-wasm/libraw.wasm')).toBe(true);
+    expect(isOnDemandRawDecoderAssetPath('assets/raw-wasm/libraw.wasm')).toBe(false);
     expect(isOnDemandRawDecoderAssetPath('assets/raw-wasm-compat.wasm')).toBe(false);
   });
 
   it('matches the LiteRT runtime root and the model extension, never a hash', () => {
     expect(isOnDemandLocalSegmentationAssetPath('litert-wasm/litert_wasm_internal.wasm')).toBe(true);
     expect(isOnDemandLocalSegmentationAssetPath('./litert-wasm/litert_wasm_internal.js')).toBe(true);
-    expect(isOnDemandLocalSegmentationAssetPath('assets/litert-wasm/anything.js')).toBe(true);
+    expect(isOnDemandLocalSegmentationAssetPath('assets/litert-wasm/anything.js')).toBe(false);
     expect(isOnDemandLocalSegmentationAssetPath('assets/selfie-abc123.tflite')).toBe(true);
     expect(isOnDemandLocalSegmentationAssetPath('assets/SELFIE-ABC123.TFLITE')).toBe(true);
     // Neighbouring names must stay cacheable.
@@ -169,10 +184,26 @@ describe('buildPrecacheManifest', () => {
   it('matches only the stable Agent Run path segment', () => {
     expect(isOnDemandAgentRunAssetPath('agent-lazy/agent-run-abc.js')).toBe(true);
     expect(isOnDemandAgentRunAssetPath('./agent-lazy/agent-run-abc.js')).toBe(true);
-    expect(isOnDemandAgentRunAssetPath('assets/agent-lazy/agent-run-abc.js')).toBe(true);
+    expect(isOnDemandAgentRunAssetPath('assets/agent-lazy/agent-run-abc.js')).toBe(false);
     expect(isOnDemandAgentRunAssetPath('assets/agent-lazy-shim.js')).toBe(false);
     expect(isOnDemandAgentRunAssetPath('assets/agent-run-abc.js')).toBe(false);
   });
+
+  it('matches only reviewed picker and provenance path segments', () => {
+    expect(isOnDemandLutPickerAssetPath('lut-lazy/lut-picker-abc.js')).toBe(true);
+    expect(isOnDemandLutPickerAssetPath('assets/lut-lazy/lut-picker-abc.js')).toBe(false);
+    expect(isOnDemandLutPickerAssetPath('assets/lut-lazy-shim.js')).toBe(false);
+    expect(isOnDemandPixelProvenanceAssetPath('provenance-lazy/pixel-provenance-abc.js')).toBe(true);
+    expect(isOnDemandPixelProvenanceAssetPath('assets/provenance-lazy/pixel-provenance-abc.js')).toBe(false);
+    expect(isOnDemandPixelProvenanceAssetPath('assets/provenance-lazy-shim.js')).toBe(false);
+    expect(isOnDemandCreativeStudioAssetPath('creative-studio-lazy/workspace-abc.js')).toBe(true);
+    expect(isOnDemandCreativeStudioAssetPath('assets/creative-studio-lazy/workspace-abc.js')).toBe(false);
+    expect(isOnDemandCreativeStudioAssetPath('assets/creative-studio-lazy-shim.js')).toBe(false);
+    expect(isOnDemandHistoryRecorderAssetPath('history-recorder-lazy/replay-abc.js')).toBe(true);
+    expect(isOnDemandHistoryRecorderAssetPath('assets/history-recorder-lazy/replay-abc.js')).toBe(false);
+    expect(isOnDemandHistoryRecorderAssetPath('assets/history-recorder-lazy-shim.js')).toBe(false);
+  });
+
 });
 
 describe('standalonePrecachePaths', () => {
@@ -197,5 +228,14 @@ describe('standalonePrecachePaths', () => {
       './assets/app-def456.js',
       './assets/index-ghi789.css',
     ]);
+  });
+
+  it('omits the recorder root whether it is absent or emitted', () => {
+    const absent = JSON.parse(standalonePrecachePaths(['app.js'], [], [], {})) as string[];
+    const present = JSON.parse(standalonePrecachePaths(
+      ['app.js'], [], [], { historyRecorder: ['replay-abc.js'] },
+    )) as string[];
+    expect(absent.some((path) => path.includes('history-recorder-lazy/'))).toBe(false);
+    expect(present.some((path) => path.includes('history-recorder-lazy/'))).toBe(false);
   });
 });

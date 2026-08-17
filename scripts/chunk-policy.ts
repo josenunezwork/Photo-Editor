@@ -41,9 +41,35 @@ export const AGENT_RUN_ON_DEMAND_CHUNK_NAMES = Object.freeze([
   'interactiveRunCheckpoint',
 ] as const);
 
+/** The reviewed, human-gesture-only local `.cube` picker/parser boundary. */
+export const LUT_PICKER_ON_DEMAND_CHUNK_NAMES = Object.freeze(['lut-picker'] as const);
+/** Rare explicit View inspector; it is not needed for document editing or recovery. */
+export const PIXEL_PROVENANCE_ON_DEMAND_CHUNK_NAMES = Object.freeze([
+  'pixel-provenance',
+  'pixel-provenance-inspector',
+] as const);
+export const PERFORMANCE_ON_DEMAND_CHUNK_NAMES = Object.freeze(['performance-hud'] as const);
+export const CULL_ON_DEMAND_CHUNK_NAMES = Object.freeze(['cull-mode'] as const);
+
+
 export function isAgentRunOnDemandChunkName(name: string): boolean {
   return (AGENT_RUN_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name);
 }
+
+export function isLutPickerOnDemandChunkName(name: string): boolean {
+  return (LUT_PICKER_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name);
+}
+
+export function isPixelProvenanceOnDemandChunkName(name: string): boolean {
+  return (PIXEL_PROVENANCE_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name);
+}
+export function isPerformanceOnDemandChunkName(name: string): boolean {
+  return (PERFORMANCE_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name);
+}
+export function isCullOnDemandChunkName(name: string): boolean {
+  return (CULL_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name);
+}
+
 
 interface WalkResult {
   eager: boolean;

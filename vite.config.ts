@@ -7,6 +7,10 @@ import { deriveCacheVersion, rewriteServiceWorkerVersion, standalonePrecachePath
 import {
   isAgentRunOnDemandChunkName,
   isEagerReachable,
+  isLutPickerOnDemandChunkName,
+  isPixelProvenanceOnDemandChunkName,
+  isPerformanceOnDemandChunkName,
+  isCullOnDemandChunkName,
 } from './scripts/chunk-policy';
 import { buildCspHeaderValue, buildCspMetaValue, type CspBuildMode } from './src/lib/security/cspPolicy';
 import { localAiCompanionPlugin } from './scripts/local-ai-companion-plugin';
@@ -127,10 +131,17 @@ function hostedArtifactBoundary() {
       // that root through the same pure manifest builder as every other
       // emitted path so its deliberate on-demand exclusion is testable.
       const agentRunPaths = emittedFiles(resolve(dist, 'agent-lazy'));
-      const historyRecorderPaths = emittedFiles(resolve(dist, 'history-recorder-lazy'));
+      const optionalRoots = {
+        lut: emittedFiles(resolve(dist, 'lut-lazy')),
+        provenance: emittedFiles(resolve(dist, 'provenance-lazy')),
+        performance: emittedFiles(resolve(dist, 'performance-lazy')),
+        cull: emittedFiles(resolve(dist, 'cull-lazy')),
+        historyRecorder: emittedFiles(resolve(dist, 'history-recorder-lazy')),
+        creativeStudio: emittedFiles(resolve(dist, 'creative-studio-lazy')),
+      };
       writeFileSync(
         resolve(dist, 'precache-manifest.json'),
-        standalonePrecachePaths(assetPaths, liteRtWasmPaths, agentRunPaths, historyRecorderPaths),
+        standalonePrecachePaths(assetPaths, liteRtWasmPaths, agentRunPaths, optionalRoots),
         'utf8',
       );
     },
@@ -212,11 +223,23 @@ export default defineConfig(({ command }) => {
         // critically, never become a false on-demand boot dependency.
         chunkFileNames(chunk) {
           const isAgentRunChunk = isAgentRunOnDemandChunkName(chunk.name);
+          const isLutPickerChunk = isLutPickerOnDemandChunkName(chunk.name);
+          const isPixelProvenanceChunk = isPixelProvenanceOnDemandChunkName(chunk.name);
+          const isPerformanceChunk = isPerformanceOnDemandChunkName(chunk.name);
+          const isCullChunk = isCullOnDemandChunkName(chunk.name);
           return isAgentRunChunk
             ? 'agent-lazy/[name]-[hash].js'
-            : chunk.name === 'history-recipe-recorder'
-              ? 'history-recorder-lazy/[name]-[hash].js'
-            : 'assets/[name]-[hash].js';
+            : isLutPickerChunk
+              ? 'lut-lazy/[name]-[hash].js'
+              : isPixelProvenanceChunk
+                ? 'provenance-lazy/[name]-[hash].js'
+                : isPerformanceChunk
+                  ? 'performance-lazy/[name]-[hash].js'
+                : isCullChunk
+                    ? 'cull-lazy/[name]-[hash].js'
+                  : chunk.name === 'history-recipe-recorder'
+                    ? 'history-recorder-lazy/[name]-[hash].js'
+                    : 'assets/[name]-[hash].js';
         },
         // Peel the heavy, downstream-only libraries (Radix primitives, the
         // icon set) into their own long-lived cache chunks so app edits don't
@@ -228,6 +251,17 @@ export default defineConfig(({ command }) => {
           // stable root keeps it out of install precache without coupling it
           // to the Agent Run capability surface.
           if (id.endsWith('/src/ui/panels/HistoryRecipeRecorderDialog.tsx')) return 'history-recipe-recorder';
+          // A LUT asset can be restored and rendered entirely by the regular
+          // offline engine. Only parsing a newly person-selected `.cube` file
+          // is optional, so this exact module gets a stable first-use root.
+          if (id.endsWith('/src/ui/panels/properties/lutImport.ts') || id.endsWith('/src/lib/lutCube.ts')) return 'lut-picker';
+          if (id.endsWith('/src/ui/canvas/PerfHud.tsx')) return 'performance-hud';
+          if (id.endsWith('/src/ui/projects/CullMode.tsx')) return 'cull-mode';
+          // Pixel provenance is a rare explicit View inspector. Its readback
+          // placement already uses dynamic imports; stable roots keep the
+          // inspector and evaluator out of every install until first use.
+          if (id.endsWith('/src/lib/pixelProvenance.ts')) return 'pixel-provenance';
+          if (id.endsWith('/src/ui/canvas/PixelProvenanceInspector.tsx')) return 'pixel-provenance-inspector';
           // Keep Agent Run's UI entrypoints in an on-demand segment. Their
           // transitive implementation graph remains owned by Rollup so shared
           // editor/runtime modules retain their existing cache chunks.

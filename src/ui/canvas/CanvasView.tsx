@@ -1,4 +1,4 @@
-import { Component, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type SetStateAction } from 'react';
+import { Component, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type PointerEvent as ReactPointerEvent, type ReactNode, type SetStateAction } from 'react';
 
 import { Blend, Check, Columns2, Copy, Grid3X3, GripVertical, Maximize2, Ruler, Scan, Sparkles, X, ZoomIn, ZoomOut } from 'lucide-react';
 
@@ -12,7 +12,6 @@ import {
 } from '@/engine/agentResourceSnapshot';
 import { addLayer, getLayerAndDescendantIds, replaceLayers, type Document as EditorDocument } from '@/model/Document';
 import type { Guide } from '@/model/Guide';
-import { AnnotationOverlay } from './AnnotationOverlay';
 import { createId, createRasterLayer, layerSourceSize, type Layer } from '@/model/Layer';
 import {
   createSelectionFromMask,
@@ -117,7 +116,6 @@ import { openProjectHub } from '@/lib/projectHub';
 import { useEditorCommandRegistry } from '@/ui/automation/EditorCommandRegistry';
 import { ConfirmDialog, Dialog, IconButton, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
-import { ProjectArchiveResultDialog } from '@/ui/projects/ProjectArchiveResultDialog';
 import type { ArchiveResultItem } from '@/ui/projects/projectArchiveResultModel';
 import { buildRulerTicks, type RulerTick } from '@/lib/rulers';
 import {
@@ -165,7 +163,6 @@ import type { EditorCommandParameters } from '@/lib/automation/recipe/editorComm
 import type { WholeLayerFilterSpec } from './pixelOps/wholeLayerFilterRegistry';
 import { useAgentCanvasGateway } from './hooks/useAgentCanvasGateway';
 import { useCanvasInteraction, useCanvasInteractionState } from './hooks/useCanvasInteraction';
-import { InlineTextEditor } from './InlineTextEditor';
 import type {
   GuideDragSession,
   InlineTextEditState,
@@ -257,9 +254,8 @@ import {
   WholeLayerPixelOpIntegrityError,
 } from './wholeLayerPixelOpTransaction';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
-import { NotificationCenter } from './NotificationCenter';
-import { PerfHud } from './PerfHud';
 import { shouldEvaluatePixelProvenance } from './pixelProvenancePlacement';
+import { shouldMountNotificationCenter } from './notificationCenterMount';
 import {
   clampRectToDocument,
   CropGeometryInput,
@@ -294,12 +290,10 @@ import { BoundedRegionPixelOpIntegrityError, commitBoundedRegionPixelOpTransacti
 // The immersive cull lightbox is a full-bleed sibling of ProjectHub (gated on
 // `hubOpen && cullRequest`), NOT a child of ProjectDetail. It pulls in the
 // composite-decode preview pipeline the grid never needs, so it defers behind its
-// own `React.lazy` chunk — reached only when the user opens Cull from a project.
-const CullModeLazy = lazy(() => import('@/ui/projects/CullMode').then((module) => ({ default: module.CullMode })));
+// own first-use chunk — reached only when the user opens Cull from a project.
 // This dialog and its evaluator are intentionally reached only by the explicit
 // View command + primary click. A type-only result import above keeps all of
 // the inspector's perceptual-analysis code out of the boot-critical path.
-const PixelProvenanceInspectorLazy = lazy(() => import('./PixelProvenanceInspector').then((module) => ({ default: module.PixelProvenanceInspector })));
 // The bundled segmentation runtime is large and strictly local. This first-use
 // host owns candidate preparation/review; Canvas only supplies a narrow
 // composite capture and publishes the accepted ordinary selection.
@@ -355,6 +349,18 @@ function LocalSegmentationFirstUse(props: LocalSegmentationFirstUseProps): React
     </LocalSegmentationFirstUseBoundary>
   );
 }
+type PixelProvenanceInspectorComponent = ComponentType<{
+  readonly onOpenChange: (open: boolean) => void;
+  readonly result: PixelProvenanceResult;
+}>;
+type OptionalCanvasSurface = ComponentType<Record<string, never>>;
+// Canonical text geometry remains eager so raster and inline WYSIWYG agree.
+// This React editing surface is deferred until a person opens a text layer,
+// but remains in normal assets/ precache for cold offline document editing.
+const InlineTextEditorLazy = lazy(() => import('./InlineTextEditor').then((module) => ({ default: module.InlineTextEditor })));
+const ProjectArchiveResultDialogLazy = lazy(() => import('@/ui/projects/ProjectArchiveResultDialog').then((module) => ({ default: module.ProjectArchiveResultDialog })));
+const AnnotationOverlayLazy = lazy(() => import('./AnnotationOverlay').then((module) => ({ default: module.AnnotationOverlay })));
+const NotificationCenterLazy = lazy(() => import('./NotificationCenter').then((module) => ({ default: module.NotificationCenter })));
 
 const NEW_DOCUMENT_COMMAND_ID = 'editor.file.new';
 const QUICK_CANVAS_REQUEST: NewDocumentRequest = {
@@ -1884,6 +1890,14 @@ export function CanvasView() {
   const [openAnnotationId, setOpenAnnotationId] = useState<string | null>(null);
   const [pixelProvenancePlacementActive, setPixelProvenancePlacementActive] = useState(false);
   const [pixelProvenanceResult, setPixelProvenanceResult] = useState<PixelProvenanceResult | null>(null);
+  const [pixelProvenanceInspector, setPixelProvenanceInspector] = useState<PixelProvenanceInspectorComponent | null>(null);
+  const [pixelProvenanceInspectorUnavailable, setPixelProvenanceInspectorUnavailable] = useState(false);
+  const [perfHud, setPerfHud] = useState<OptionalCanvasSurface | null>(null);
+  const [perfHudUnavailable, setPerfHudUnavailable] = useState(false);
+  const [perfHudAttempt, setPerfHudAttempt] = useState(0);
+  const [cullMode, setCullMode] = useState<OptionalCanvasSurface | null>(null);
+  const [cullModeUnavailable, setCullModeUnavailable] = useState(false);
+  const [cullModeAttempt, setCullModeAttempt] = useState(0);
   const skipZoomCommitRef = useRef(false);
   const zoomReadoutTimeoutRef = useRef<number | null>(null);
   const toastIdRef = useRef(0);
@@ -2148,6 +2162,25 @@ export function CanvasView() {
   } | null>(null);
   const [confirmDeleteEmptyImport, setConfirmDeleteEmptyImport] = useState(false);
   const [inlineTextEdit, setInlineTextEditState] = useState<InlineTextEditState | null>(null);
+  const showPerfHud = useEditorStore((state) => state.showPerfHud);
+  useEffect(() => {
+    if (!showPerfHud || perfHud || perfHudUnavailable) return;
+    let active = true;
+    void import('./PerfHud').then(
+      (module) => { if (active) setPerfHud(() => module.PerfHud); },
+      () => { if (active) setPerfHudUnavailable(true); },
+    );
+    return () => { active = false; };
+  }, [perfHud, perfHudAttempt, perfHudUnavailable, showPerfHud]);
+  useEffect(() => {
+    if (!hubOpen || !cullRequest || cullMode || cullModeUnavailable) return;
+    let active = true;
+    void import('@/ui/projects/CullMode').then(
+      (module) => { if (active) setCullMode(() => module.CullMode); },
+      () => { if (active) setCullModeUnavailable(true); },
+    );
+    return () => { active = false; };
+  }, [cullMode, cullModeAttempt, cullModeUnavailable, cullRequest, hubOpen]);
   const inlineTextEditRef = useRef<InlineTextEditState | null>(null);
   const setInlineTextEdit = useCallback((next: SetStateAction<InlineTextEditState | null>) => {
     const resolved = typeof next === 'function'
@@ -4075,6 +4108,7 @@ export function CanvasView() {
 
     setAnnotationPlacementActive(false);
     setPixelProvenanceResult(null);
+    setPixelProvenanceInspectorUnavailable(false);
     setPixelProvenancePlacementActive(true);
     showToast('Click the image to inspect its pixel provenance.', 'info');
   }, [showToast]);
@@ -4108,6 +4142,22 @@ export function CanvasView() {
       }
     });
   }, []);
+
+  // Keep the explicit inspector outside the cold install path, but model a
+  // failed first-use import as local UI state. Unlike React.lazy rejection,
+  // this cannot escape to the editor's application boundary.
+  useEffect(() => {
+    if (!pixelProvenanceResult || pixelProvenanceInspector || pixelProvenanceInspectorUnavailable) return;
+    let current = true;
+    void import('./PixelProvenanceInspector')
+      .then((module) => {
+        if (current) setPixelProvenanceInspector(() => module.PixelProvenanceInspector);
+      })
+      .catch(() => {
+        if (current) setPixelProvenanceInspectorUnavailable(true);
+      });
+    return () => { current = false; };
+  }, [pixelProvenanceInspector, pixelProvenanceInspectorUnavailable, pixelProvenanceResult]);
 
   const dismissNotification = useCallback((id: number) => {
     setToasts((current) => current.filter((notification) => notification.id !== id));
@@ -7618,6 +7668,10 @@ export function CanvasView() {
         };
       })()
     : null;
+  const PixelProvenanceInspector = pixelProvenanceInspector;
+  const PerfHud = perfHud;
+  const CullMode = cullMode;
+  const notificationCenterMounted = shouldMountNotificationCenter(toasts, notificationHistory);
   return (
     <section
       aria-describedby="canvas-guide-instructions"
@@ -7715,7 +7769,7 @@ export function CanvasView() {
       ) : null}
       <canvas className="pointer-events-none absolute inset-0 z-[5] h-full w-full" data-testid="canvas-overlay" ref={overlayRef} />
       {document && showAnnotations ? (
-        <AnnotationOverlay
+        <Suspense fallback={null}><AnnotationOverlayLazy
           annotations={document.annotations}
           canvasSize={canvasSize}
           onClose={() => setOpenAnnotationId(null)}
@@ -7728,7 +7782,7 @@ export function CanvasView() {
           onTextChange={updateAnnotationText}
           openAnnotationId={openAnnotationId}
           viewport={viewport}
-        />
+        /></Suspense>
       ) : null}
       {inlineTextLayer?.text && inlineTextEdit && inlineTextScreenOrigin ? (
         <div
@@ -7743,18 +7797,20 @@ export function CanvasView() {
             width: ((inlineTextLayer.text.boxWidth ?? inlineTextEdit.bounds.w) * viewport.zoom),
           }}
         >
-          <InlineTextEditor
-            ariaLabel={'Edit text on canvas for ' + inlineTextLayer.name}
-            fallbackHeight={inlineTextEdit.bounds.h}
-            inputRef={inlineTextAreaRef}
-            onCancel={cancelInlineTextEdit}
-            onChange={(draft) => setInlineTextEdit((current) => current ? { ...current, draft } : current)}
-            onCommit={commitInlineTextEdit}
-            onCompositionChange={(composing) => { inlineTextComposingRef.current = composing; }}
-            text={inlineTextLayer.text}
-            value={inlineTextEdit.draft}
-            zoom={viewport.zoom}
-          />
+          <Suspense fallback={null}>
+            <InlineTextEditorLazy
+              ariaLabel={'Edit text on canvas for ' + inlineTextLayer.name}
+              fallbackHeight={inlineTextEdit.bounds.h}
+              inputRef={inlineTextAreaRef}
+              onCancel={cancelInlineTextEdit}
+              onChange={(draft) => setInlineTextEdit((current) => current ? { ...current, draft } : current)}
+              onCommit={commitInlineTextEdit}
+              onCompositionChange={(composing) => { inlineTextComposingRef.current = composing; }}
+              text={inlineTextLayer.text}
+              value={inlineTextEdit.draft}
+              zoom={viewport.zoom}
+            />
+          </Suspense>
           <div className="flex items-center justify-between gap-2 rounded-b border-x border-b border-accent-muted bg-panel px-2 py-1 shadow-xl shadow-black/40">
             <span className="text-[10px] text-muted">Esc cancels · ⌘Enter commits</span>
             <span className="flex gap-1">
@@ -8003,7 +8059,13 @@ export function CanvasView() {
             </div>
         </>
       ) : null}
-      <PerfHud />
+      {showPerfHud ? (
+        perfHudUnavailable ? (
+          <div className="absolute left-2 top-2 z-30 rounded border border-warn-border bg-warn-surface p-2 text-[11px] text-primary shadow-lg shadow-black/30" role="status">
+            Performance diagnostics are unavailable offline. <button className="rounded px-1 text-secondary hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent" onClick={() => { setPerfHudUnavailable(false); setPerfHudAttempt((attempt) => attempt + 1); }} type="button">Retry</button>
+          </div>
+        ) : PerfHud ? <PerfHud /> : <div aria-live="polite" className="sr-only">Loading performance diagnostics…</div>
+      ) : null}
       {cropPreview && cropActionPosition ? (
         <div
           className="absolute z-20 flex max-w-[calc(100%-12px)] items-center gap-2 overflow-x-auto rounded border border-border bg-panel p-1 shadow-xl shadow-black/30"
@@ -8096,21 +8158,34 @@ export function CanvasView() {
           always-mounted #canvas-workspace, gated on the same hub-open tier so it
           fully covers the workspace. Propless; reads its target off the store. */}
       {hubOpen && cullRequest ? (
-        <Suspense fallback={null}>
-          <CullModeLazy />
-        </Suspense>
+        cullModeUnavailable ? (
+          <div className="absolute inset-0 z-40 grid place-items-center bg-canvas p-4" role="status">
+            <div className="max-w-sm rounded border border-warn-border bg-warn-surface p-4 text-[12px] leading-5 text-primary shadow-2xl shadow-black/50">
+              Cull is unavailable offline until it has been opened once.
+              <button className="ml-2 rounded px-1 text-secondary hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent" onClick={() => { setCullModeUnavailable(false); setCullModeAttempt((attempt) => attempt + 1); }} type="button">Retry</button>
+              <button className="ml-2 rounded px-1 text-secondary hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent" onClick={() => useLibraryStore.getState().closeCull()} type="button">Back to Project</button>
+            </div>
+          </div>
+        ) : CullMode ? <CullMode /> : <div aria-live="polite" className="sr-only">Loading Cull…</div>
       ) : null}
       {pixelProvenanceResult ? (
-        <Suspense fallback={null}>
-          <PixelProvenanceInspectorLazy
+        pixelProvenanceInspectorUnavailable ? (
+          <div className="absolute inset-x-4 bottom-4 z-40 rounded border border-warn-border bg-warn-surface px-3 py-2 text-[12px] text-primary shadow-xl shadow-black/30" role="status">
+            Pixel provenance is unavailable offline until it has been opened once. Your document remains open.
+            <button className="ml-3 rounded px-1 py-0.5 text-secondary hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent" onClick={() => setPixelProvenanceResult(null)} type="button">Dismiss</button>
+          </div>
+        ) : PixelProvenanceInspector ? (
+          <PixelProvenanceInspector
             onOpenChange={(open) => {
-              if (!open) {
-                setPixelProvenanceResult(null);
-              }
+              if (!open) setPixelProvenanceResult(null);
             }}
             result={pixelProvenanceResult}
           />
-        </Suspense>
+        ) : (
+          <div className="absolute inset-x-4 bottom-4 z-40 rounded border border-border bg-panel-raised px-3 py-2 text-[12px] text-secondary shadow-xl shadow-black/30" role="status">
+            Loading pixel provenance inspector…
+          </div>
+        )
       ) : null}
       {dragActive ? (
         <div
@@ -8122,7 +8197,7 @@ export function CanvasView() {
         </div>
       ) : null}
       {archiveImportResult && archiveImportResult.added > 0 ? (
-        <ProjectArchiveResultDialog
+        <Suspense fallback={null}><ProjectArchiveResultDialogLazy
           actionLabel="Open Local Project"
           excluded={archiveImportResult.skipped}
           included={archiveImportResult.addedDocuments}
@@ -8135,7 +8210,7 @@ export function CanvasView() {
           }}
           open
           title={archiveImportResult.skipped.length > 0 ? 'Import Completed With Skips' : 'Import Complete'}
-        />
+        /></Suspense>
       ) : null}
       {archiveImportResult && archiveImportResult.added === 0 ? (
         <Dialog
@@ -8228,12 +8303,12 @@ export function CanvasView() {
           the selection HUD uses so the two never collide at any width.
         - bottom-left: the contextual suggestion strip / selection HUD.
       */}
-      <NotificationCenter
+      {notificationCenterMounted ? <Suspense fallback={null}><NotificationCenterLazy
         active={toasts}
         history={notificationHistory}
         onClearHistory={clearNotificationHistory}
         onDismiss={dismissNotification}
-      />
+      /></Suspense> : null}
       {engineError ? (
         <div
           role="alert"

@@ -2,10 +2,14 @@ import { describe, expect, it } from 'vitest';
 
 import {
   AGENT_RUN_ON_DEMAND_CHUNK_NAMES,
+  LUT_PICKER_ON_DEMAND_CHUNK_NAMES,
+  PIXEL_PROVENANCE_ON_DEMAND_CHUNK_NAMES,
   type ChunkPolicyModuleInfo,
   type GetChunkPolicyModuleInfo,
   isEagerReachable,
   isAgentRunOnDemandChunkName,
+  isLutPickerOnDemandChunkName,
+  isPixelProvenanceOnDemandChunkName,
 } from './chunk-policy';
 
 describe('isAgentRunOnDemandChunkName', () => {
@@ -24,6 +28,18 @@ describe('isAgentRunOnDemandChunkName', () => {
     expect(isAgentRunOnDemandChunkName('agentRunLimits')).toBe(false);
     expect(isAgentRunOnDemandChunkName('agentRunFutureFeature')).toBe(false);
     expect(isAgentRunOnDemandChunkName('agent-run-extra')).toBe(false);
+  });
+});
+
+describe('reviewed non-agent on-demand roots', () => {
+  it('keeps the local picker and provenance inspector on exact, separate paths', () => {
+    expect([...LUT_PICKER_ON_DEMAND_CHUNK_NAMES]).toEqual(['lut-picker']);
+    expect(isLutPickerOnDemandChunkName('lut-picker')).toBe(true);
+    expect(isLutPickerOnDemandChunkName('lut-picker-future')).toBe(false);
+    expect([...PIXEL_PROVENANCE_ON_DEMAND_CHUNK_NAMES]).toEqual(['pixel-provenance', 'pixel-provenance-inspector']);
+    expect(isPixelProvenanceOnDemandChunkName('pixel-provenance')).toBe(true);
+    expect(isPixelProvenanceOnDemandChunkName('pixel-provenance-inspector')).toBe(true);
+    expect(isPixelProvenanceOnDemandChunkName('pixel-provenance-future')).toBe(false);
   });
 });
 

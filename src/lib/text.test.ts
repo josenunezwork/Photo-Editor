@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { resolveTextEditingLayout, resolveTextLayout, wrapTextLines } from './text';
+import { resolveTextLayout, wrapTextLines } from './text';
+import { resolveTextEditingLayout } from './textEditing';
 
 describe('wrapTextLines', () => {
   const context: Pick<CanvasRenderingContext2D, 'measureText'> = {
