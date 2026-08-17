@@ -9,7 +9,7 @@ import {
   parseReferenceBoardV1,
   transitionCreativeStudioSessionV1,
 } from './contracts';
-import { consumeStudioPublicationActivationV1, createStudioPublicationActivationV1, mintStudioReviewedSelectionV1, parseStudioPublicationActivationV1, verifyStudioPublicationActivationV1 } from './publicationActivation';
+import { completeStudioPublicationSessionV1, consumeStudioPublicationActivationV1, createStudioPublicationActivationV1, isStudioPublicationCommitCurrentV1, mintStudioPublicationWitnessV1, mintStudioReviewedSelectionV1, parseStudioPublicationActivationV1, verifyStudioPublicationActivationV1 } from './publicationActivation';
 
 const digest = (letter: string) => letter.repeat(64);
 const source = { sourceDigest: digest('a'), sourceRevision: 4 } as const;
@@ -21,8 +21,7 @@ const candidate = {
   version: CREATIVE_STUDIO_V1, kind: 'design-candidate-spec', briefDigest: digest('b'), brandPolicyDigest: null, referenceBoardDigest: digest('c'), source, directionDigest: digest('d'), canvasWidth: 1200, canvasHeight: 1500,
   elements: [{ role: 'headline', x: 60, y: 72, width: 900, height: 180, textSource: 'brief-objective', palette: 'neutral-light', emphasis: 'strong', preset: 'editorial' }],
 } as const;
-const sourceObject = {};
-const runtime = { sourceObject, source, generation: 7, readCurrentSource: () => ({ sourceObject, source, generation: 7 }) } as const;
+const clock = { value: 1_000, now() { return this.value; } };
 
 describe('Creative Studio V1 contracts', () => {
   it('strictly parses detached data-only artifacts and canonicalizes key order', async () => {
@@ -35,8 +34,8 @@ describe('Creative Studio V1 contracts', () => {
   });
 
   it('keeps every max-sized parsed artifact within the canonical digest budget', async () => {
-    const item = 'x'.repeat(1_024);
-    const maximum = { ...brief, objective: 'y'.repeat(4_096), audience: item, deliverable: item, hierarchy: Array.from({ length: 12 }, () => item), requiredCopy: Array.from({ length: 12 }, () => item), constraints: Array.from({ length: 12 }, () => item), acceptanceCriteria: Array.from({ length: 12 }, () => item) };
+    const item = '😀'.repeat(128);
+    const maximum = { ...brief, objective: '😀'.repeat(256), audience: item, deliverable: item, hierarchy: Array.from({ length: 8 }, () => item), requiredCopy: Array.from({ length: 8 }, () => item), constraints: Array.from({ length: 8 }, () => item), acceptanceCriteria: Array.from({ length: 8 }, () => item) };
     expect(parseCreativeStudioBriefV1(maximum)).not.toBeNull();
     await expect(digestCreativeStudioArtifactV1(maximum)).resolves.toMatch(/^[a-f0-9]{64}$/u);
   });
@@ -60,6 +59,8 @@ describe('Creative Studio V1 contracts', () => {
     expect(transitionCreativeStudioSessionV1(session!, 'published', {})).toBeNull();
     expect(parseCreativeStudioSessionV1({ ...session!, phase: 'selected' })).toBeNull();
     expect(parseCreativeStudioSessionV1({ ...session!, phase: 'directions', selectedCandidateDigest: digest('d') })).toBeNull();
+    const selected = parseCreativeStudioSessionV1({ ...session!, phase: 'selected', candidateDigests: [digest('d')], selectedCandidateDigest: digest('d') });
+    expect(transitionCreativeStudioSessionV1(selected!, 'published', { publishedReceiptDigest: digest('e') })).toBeNull();
   });
 
   it('refuses cyclic task graphs before orchestration can interpret them', () => {
@@ -74,45 +75,74 @@ describe('Creative Studio V1 contracts', () => {
     const artifact = { version: CREATIVE_STUDIO_V1, kind: 'design-candidate-artifact', candidateDigest, source, previewDigest: digest('f'), previewWidth: 1000, previewHeight: 1000, previewByteLength: 200_000 } as const;
     const session = { version: CREATIVE_STUDIO_V1, kind: 'creative-studio-session', phase: 'review', briefDigest: digest('b'), source, generation: 7, candidateDigests: [candidateDigest], selectedCandidateDigest: null, publishedReceiptDigest: null } as const;
     const decision = { version: CREATIVE_STUDIO_V1, kind: 'studio-decision', candidateDigest, rationale: 'Human selected this direction', accepted: true } as const;
+    const sourceObject = {}; const runtime = { sourceObject, source, generation: 7, readCurrentSource: () => ({ sourceObject, source, generation: 7 }) } as const;
     const selection = await mintStudioReviewedSelectionV1({ runtime, session, decision, candidate, artifact });
-    return { artifact, session, decision, selection };
+    return { artifact, session, decision, selection, runtime };
   }
 
   it('requires an in-memory reviewed selection and a checked new-document witness', async () => {
-    const { artifact, selection } = await reviewedFixture();
+    const { artifact, selection, runtime, session } = await reviewedFixture();
     expect(selection).not.toBeNull();
-    const created = await createStudioPublicationActivationV1({ reviewedSelection: selection!, nowMs: 1_000, lifetimeMs: 60_000 });
+    clock.value = 1_000; const created = await createStudioPublicationActivationV1({ reviewedSelection: selection!, clock, lifetimeMs: 60_000 });
     expect(created).not.toBeNull();
     expect(await verifyStudioPublicationActivationV1(created!.activation)).toEqual(created!.activation);
     expect(parseStudioPublicationActivationV1({ ...created!.activation, localHandle: {} })).toBeNull();
     const decisionDigest = await digestCreativeStudioArtifactV1({ version: CREATIVE_STUDIO_V1, kind: 'studio-decision', candidateDigest: artifact.candidateDigest, rationale: 'Human selected this direction', accepted: true });
     const receipt = { version: CREATIVE_STUDIO_V1, kind: 'studio-receipt', briefDigest: digest('b'), source, candidateDigest: artifact.candidateDigest, previewDigest: artifact.previewDigest, decisionDigest, outcome: 'published' } as const;
-    const publish = { publishAsNewEditableDocument: async () => ({ sourceObject, source, generation: 7, newDocumentObject: {}, newDocumentRevision: 0, newDocumentDirty: true as const, newDocumentSaved: false as const, newDocumentEditable: true as const, receipt }) };
-    await expect(consumeStudioPublicationActivationV1({ token: created!.token, activation: created!.activation, nowMs: 1_001, publish })).resolves.toEqual({ code: 'published', receipt });
-    await expect(consumeStudioPublicationActivationV1({ token: created!.token, activation: created!.activation, nowMs: 1_002, publish })).resolves.toEqual({ code: 'activation-used' });
+    const publish = { publishAsNewEditableDocument: async ({ commit }: { commit: Parameters<typeof mintStudioPublicationWitnessV1>[0]['commit'] }) => isStudioPublicationCommitCurrentV1(commit) ? mintStudioPublicationWitnessV1({ commit, sourceObject: runtime.sourceObject, source, generation: 7, newDocumentObject: {}, newDocumentRevision: 0, newDocumentDirty: true, newDocumentSaved: false, newDocumentEditable: true, documentRegistered: true, receipt }) : null };
+    const outcome = await consumeStudioPublicationActivationV1({ token: created!.token, activation: created!.activation, publish });
+    expect(outcome.code).toBe('published');
+    if (outcome.code === 'published') {
+      expect(outcome.receipt).toEqual(receipt);
+      const selected = parseCreativeStudioSessionV1({ ...session, phase: 'selected', selectedCandidateDigest: artifact.candidateDigest });
+      expect(completeStudioPublicationSessionV1(selected!, outcome.witness)?.phase).toBe('published');
+      expect(completeStudioPublicationSessionV1(selected!, outcome.witness)).toBeNull();
+    }
+    await expect(consumeStudioPublicationActivationV1({ token: created!.token, activation: created!.activation, publish })).resolves.toEqual({ code: 'activation-used' });
   });
 
   it('fails closed for stale source, expiry, tampering, or candidate/preview drift', async () => {
     const { selection } = await reviewedFixture();
-    const created = await createStudioPublicationActivationV1({ reviewedSelection: selection!, nowMs: 1_000, lifetimeMs: 1 });
+    clock.value = 1_000; const created = await createStudioPublicationActivationV1({ reviewedSelection: selection!, clock, lifetimeMs: 1 });
     const publish = { publishAsNewEditableDocument: async () => null };
-    await expect(consumeStudioPublicationActivationV1({ token: created!.token, activation: { ...created!.activation, previewDigest: digest('0') }, nowMs: 1_000, publish })).resolves.toEqual({ code: 'activation-invalid' });
-    await expect(consumeStudioPublicationActivationV1({ token: created!.token, activation: created!.activation, nowMs: 1_002, publish })).resolves.toEqual({ code: 'activation-used' });
-    expect(await createStudioPublicationActivationV1({ reviewedSelection: selection!, nowMs: 1_000, lifetimeMs: 1 })).toBeNull();
-    const expiryFixture = await reviewedFixture(); const expired = await createStudioPublicationActivationV1({ reviewedSelection: expiryFixture.selection!, nowMs: 1_000, lifetimeMs: 1 });
-    await expect(consumeStudioPublicationActivationV1({ token: expired!.token, activation: expired!.activation, nowMs: 1_002, publish })).resolves.toEqual({ code: 'activation-expired' });
+    await expect(consumeStudioPublicationActivationV1({ token: created!.token, activation: { ...created!.activation, previewDigest: digest('0') }, publish })).resolves.toEqual({ code: 'activation-invalid' });
+    await expect(consumeStudioPublicationActivationV1({ token: created!.token, activation: created!.activation, publish })).resolves.toEqual({ code: 'activation-used' });
+    expect(await createStudioPublicationActivationV1({ reviewedSelection: selection!, clock, lifetimeMs: 1 })).toBeNull();
+    const expiryFixture = await reviewedFixture(); const expired = await createStudioPublicationActivationV1({ reviewedSelection: expiryFixture.selection!, clock, lifetimeMs: 1 }); clock.value = 1_001;
+    await expect(consumeStudioPublicationActivationV1({ token: expired!.token, activation: expired!.activation, publish })).resolves.toEqual({ code: 'activation-expired' });
   });
 
   it('rejects forged reviewed selections, stale runtime bindings, and arbitrary publish success', async () => {
-    expect(await createStudioPublicationActivationV1({ reviewedSelection: {} as never, nowMs: 0, lifetimeMs: 1 })).toBeNull();
+    expect(await createStudioPublicationActivationV1({ reviewedSelection: {} as never, clock, lifetimeMs: 1 })).toBeNull();
     const { artifact, session, decision } = await reviewedFixture();
     const original = {}; let live = { sourceObject: original, source, generation: 7 };
     const staleRuntime = { sourceObject: original, source, generation: 7, readCurrentSource: () => live };
     const selection = await mintStudioReviewedSelectionV1({ runtime: staleRuntime, session, decision, candidate, artifact });
     live = { sourceObject: {}, source, generation: 8 };
-    expect(await createStudioPublicationActivationV1({ reviewedSelection: selection!, nowMs: 0, lifetimeMs: 1 })).toBeNull();
-    const fresh = await reviewedFixture(); const created = await createStudioPublicationActivationV1({ reviewedSelection: fresh.selection!, nowMs: 0, lifetimeMs: 60_000 });
-    const arbitrary = { publishAsNewEditableDocument: async () => ({ sourceObject, source, generation: 7, newDocumentObject: {}, newDocumentRevision: 1, newDocumentDirty: true, newDocumentSaved: false, newDocumentEditable: true, receipt: { version: CREATIVE_STUDIO_V1, kind: 'studio-receipt', briefDigest: digest('b'), source, candidateDigest: fresh.artifact.candidateDigest, previewDigest: fresh.artifact.previewDigest, decisionDigest: digest('9'), outcome: 'published' } } as const) };
-    await expect(consumeStudioPublicationActivationV1({ token: created!.token, activation: created!.activation, nowMs: 1, publish: arbitrary })).resolves.toEqual({ code: 'publish-failed' });
+    expect(await createStudioPublicationActivationV1({ reviewedSelection: selection!, clock, lifetimeMs: 1 })).toBeNull();
+    const fresh = await reviewedFixture(); clock.value = 1; const created = await createStudioPublicationActivationV1({ reviewedSelection: fresh.selection!, clock, lifetimeMs: 60_000 });
+    const arbitrary = { publishAsNewEditableDocument: async () => ({} as never) };
+    await expect(consumeStudioPublicationActivationV1({ token: created!.token, activation: created!.activation, publish: arbitrary })).resolves.toEqual({ code: 'publish-failed' });
+  });
+
+  it('permits one human preview choice only and rejects a different preview or source mutation during digest', async () => {
+    const fixture = await reviewedFixture();
+    expect(await mintStudioReviewedSelectionV1({ runtime: fixture.runtime, session: fixture.session, decision: fixture.decision, candidate, artifact: { ...fixture.artifact, previewDigest: digest('0') } })).toBeNull();
+    const sourceObject = {}; let live = { sourceObject, source, generation: 7 };
+    const runtime = { sourceObject, source, generation: 7, readCurrentSource: () => live };
+    const candidateDigest = await digestCreativeStudioArtifactV1(candidate); const artifact = { ...fixture.artifact, candidateDigest };
+    const selection = mintStudioReviewedSelectionV1({ runtime, session: fixture.session, decision: fixture.decision, candidate, artifact });
+    live = { sourceObject: {}, source, generation: 8 };
+    await expect(selection).resolves.toBeNull();
+  });
+
+  it('consumes an activation before an asynchronous port can reenter', async () => {
+    const fixture = await reviewedFixture(); clock.value = 50;
+    const created = await createStudioPublicationActivationV1({ reviewedSelection: fixture.selection!, clock, lifetimeMs: 60_000 });
+    let resolvePort: ((value: null) => void) | null = null; let enteredResolve: (() => void) | null = null; const entered = new Promise<void>((resolve) => { enteredResolve = resolve; }); let calls = 0;
+    const publish = { publishAsNewEditableDocument: async () => { calls += 1; enteredResolve!(); return new Promise<null>((resolve) => { resolvePort = resolve; }); } };
+    const first = consumeStudioPublicationActivationV1({ token: created!.token, activation: created!.activation, publish });
+    await expect(consumeStudioPublicationActivationV1({ token: created!.token, activation: created!.activation, publish })).resolves.toEqual({ code: 'activation-used' });
+    await entered; resolvePort!(null); await expect(first).resolves.toEqual({ code: 'publish-failed' }); expect(calls).toBe(1);
   });
 });

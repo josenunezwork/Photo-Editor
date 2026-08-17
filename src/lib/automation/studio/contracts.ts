@@ -14,15 +14,15 @@ import {
 
 export const CREATIVE_STUDIO_V1 = 'creative-studio-v1' as const;
 export const CREATIVE_STUDIO_BUDGETS_V1 = Object.freeze({
-  maxBriefStrings: 12,
+  maxBriefStrings: 8,
   maxReferences: 24,
   maxDirections: 4,
   maxCandidates: 4,
   maxCritiques: 12,
   maxTasks: 16,
   maxDecisions: 24,
-  maxString: 1_024,
-  maxSummary: 4_096,
+  maxString: 256,
+  maxSummary: 512,
   maxCoordinate: 100_000,
   maxPreviewBytes: 1_048_576,
   maxPreviewEdge: 2_048,
@@ -355,27 +355,20 @@ export interface StudioRuntimeSourceV1 {
 export interface StudioRuntimeSourceBindingV1 extends StudioRuntimeSourceV1 {
   readonly readCurrentSource: () => StudioRuntimeSourceV1 | null;
 }
-export interface StudioPublicationWitnessV1 {
-  readonly sourceObject: object;
-  readonly source: StudioSourceBindingV1;
-  readonly generation: number;
-  readonly newDocumentObject: object;
-  readonly newDocumentRevision: number;
-  readonly newDocumentDirty: true;
-  readonly newDocumentSaved: false;
-  readonly newDocumentEditable: true;
-  readonly receipt: StudioReceiptV1;
-}
+/** Opaque runtime-only capability. Only the activation module can validate it. */
+export interface StudioPublicationCommitTokenV1 { readonly __studioPublicationCommitToken: unique symbol; }
+/** Opaque runtime-only result. Only a trusted adapter can mint it from a commit token. */
+export interface StudioPublicationWitnessTokenV1 { readonly __studioPublicationWitnessToken: unique symbol; }
 export interface StudioPublishPortV1 {
-  /** Must return a checked witness for one dirty unsaved editable new document. */
-  publishAsNewEditableDocument(input: Readonly<{ candidate: DesignCandidateSpecV1; artifact: DesignCandidateArtifactV1; activationDigest: StudioDigest; expectedSource: StudioRuntimeSourceV1 }>): Promise<StudioPublicationWitnessV1 | null>;
+  /** The trusted adapter must synchronously validate `commit` immediately before it mutates. */
+  publishAsNewEditableDocument(input: Readonly<{ candidate: DesignCandidateSpecV1; artifact: DesignCandidateArtifactV1; activationDigest: StudioDigest; expectedSource: StudioRuntimeSourceV1; commit: StudioPublicationCommitTokenV1 }>): Promise<StudioPublicationWitnessTokenV1 | null>;
 }
 export type StudioPersistableArtifactV1 = CreativeStudioBriefV1 | BrandPolicyV1 | ReferenceBoardV1 | CreativeDirectionV1 | DesignCandidateSpecV1 | DesignCandidateArtifactV1 | DesignCritiqueV1 | StudioTaskGraphV1 | StudioDecisionV1 | StudioReceiptV1 | CreativeStudioSessionV1;
 export interface StudioStoragePortV1 { load(digest: StudioDigest): Promise<StudioPersistableArtifactV1 | null>; save(artifact: StudioPersistableArtifactV1): Promise<StudioDigest | null>; }
 export interface StudioReadOnlyRoleCritiquePortV1 { critique(input: Readonly<{ role: StudioRoleV1; brief: CreativeStudioBriefV1; candidate: DesignCandidateSpecV1; artifact: DesignCandidateArtifactV1 }>): Promise<DesignCritiqueV1 | null>; }
 
 export function transitionCreativeStudioSessionV1(session: CreativeStudioSessionV1, next: StudioSessionPhaseV1, update: Readonly<{ candidateDigests?: readonly StudioDigest[]; selectedCandidateDigest?: StudioDigest | null; publishedReceiptDigest?: StudioDigest | null }>): CreativeStudioSessionV1 | null {
-  const allowed: Readonly<Record<StudioSessionPhaseV1, readonly StudioSessionPhaseV1[]>> = { briefing: ['directions', 'cancelled', 'failed'], directions: ['rendering', 'cancelled', 'failed'], rendering: ['review', 'cancelled', 'failed'], review: ['rendering', 'selected', 'cancelled', 'failed'], selected: ['published', 'cancelled', 'failed'], published: [], cancelled: [], failed: [] };
+  const allowed: Readonly<Record<StudioSessionPhaseV1, readonly StudioSessionPhaseV1[]>> = { briefing: ['directions', 'cancelled', 'failed'], directions: ['rendering', 'cancelled', 'failed'], rendering: ['review', 'cancelled', 'failed'], review: ['rendering', 'selected', 'cancelled', 'failed'], selected: ['cancelled', 'failed'], published: [], cancelled: [], failed: [] };
   if (!allowed[session.phase].includes(next)) return null;
   const candidateDigests = update.candidateDigests ?? session.candidateDigests;
   const selectedCandidateDigest = Object.prototype.hasOwnProperty.call(update, 'selectedCandidateDigest') ? update.selectedCandidateDigest : session.selectedCandidateDigest;

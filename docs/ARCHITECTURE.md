@@ -446,11 +446,13 @@ specs, critiques, tasks, decisions, and receipts are bounded exact-shape, digest
 artifacts with no handles, paths, local ids, provider transcripts, credentials, or live consent. A
 candidate spec has zero mutation authority and may only be rendered through an injected isolated
 port against its exact source digest/revision. An accepted decision in the `review` state mints a
-process-local selection capability bound to the exact source object and host generation; only that
-consumed capability can mint a short-lived, one-use activation. Publication rechecks source object
-identity/digest/revision/generation before and after calling only an injected
-`publishAsNewEditableDocument` port, which must witness one distinct dirty unsaved editable new
-document and matching receipt lineage. Studio V1 grants no provider disclosure, remote role fanout,
+process-local selection capability bound to the exact source object and host generation; one choice
+exists per session candidate and only its consumed capability can mint a short-lived, one-use
+activation through a factory-captured monotonic clock. Publication consumes every activation attempt,
+rechecks source identity/digest/revision/generation immediately before the port call, and supplies a
+private commit capability. The trusted adapter must validate that capability synchronously before
+mutation and return only an opaque, adapter-minted witness after creating/registering a distinct
+dirty unsaved editable new document with matching receipt lineage. Studio V1 grants no provider disclosure, remote role fanout,
 filesystem/export destination, or mutation of the source document; integration must still pass the
 normal checked-execution/history fences.
 
