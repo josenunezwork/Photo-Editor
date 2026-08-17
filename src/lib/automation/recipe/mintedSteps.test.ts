@@ -12,6 +12,8 @@ import {
   AUTOMATION_MINTED_RECIPE_TAG,
   type AutomationMintedRecipeStep,
 } from './recipes';
+import { mintHistoryRecipeV1 } from './historyRecipeRecorder';
+import { readHistoryRecipeMintWitnessV1 } from './historyRecipeMintWitness';
 
 function fixture(revision = 5, options: { locked?: boolean } = {}) {
   const raster = createRasterLayer({
@@ -65,6 +67,20 @@ describe('executeMintedRecipeStep (ADR 0030)', () => {
     expect(layer.effects[0]!.opacity).toBeCloseTo(0.9);
     const command = useEditorStore.getState().history.undoStack[useEditorStore.getState().history.undoStack.length - 1];
     expect(command?.recipeMintWitness).toBeDefined();
+  });
+
+  it('propagates immutable parent recipe lineage into the committed history witness', async () => {
+    await executeMintedRecipeStep({
+      type: 'minted-effect-add', op: 'gaussian-blur', scope: 'layer', params: { stdDevX: 2, stdDevY: 2 },
+    }, { recipeLineage: { parentRecipeId: 'recorded-1', parentRecipeDigest: 'a'.repeat(64), stepIndex: 0 } });
+    const history = useEditorStore.getState().history.undoStack;
+    const command = history[history.length - 1]!;
+    expect(readHistoryRecipeMintWitnessV1(command.recipeMintWitness, command)?.lineage).toEqual({
+      parentRecipeId: 'recorded-1', parentRecipeDigest: 'a'.repeat(64), producer: 'minted-recipe-replay', stepIndex: 0,
+    });
+    expect(mintHistoryRecipeV1([command], { startIndex: 0, endIndex: 0 }, { name: 'Second generation', description: 'Keeps ancestry.' }).receipt?.lineage).toEqual([
+      { parentRecipeId: 'recorded-1', parentRecipeDigest: 'a'.repeat(64), producer: 'minted-recipe-replay', stepIndex: 0 },
+    ]);
   });
 
   it('adds a document-scoped minted effect as a new adjustment layer', async () => {

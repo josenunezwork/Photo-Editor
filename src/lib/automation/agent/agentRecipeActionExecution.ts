@@ -7,12 +7,12 @@ import { useEditorStore } from '@/state/editorStore';
 
 import { resolveAgentLayerHandleV1, type AgentLayerBindingV1 } from './agentDocumentGraph';
 import { automationExecutionGate, AutomationExecutionGate, AutomationExecutionUnavailableError } from '../recipe/executionGate';
-import { materializeLookPresetSnapshotV1, type LookPresetSnapshotV1 } from '../project/lookPresetSnapshots';
+import { digestLookPresetSnapshotV1, materializeLookPresetSnapshotV1, type LookPresetSnapshotV1 } from '../project/lookPresetSnapshots';
 import { buildAddTextLayerDocumentV1, buildAgentTextLayerV1, buildDocumentGeometryDocumentV1, buildPortableLookDocumentV1, buildResizedCanvasDocumentV1, isRepresentableAgentRecipeDocumentV1 } from './agentRecipeDocumentBuilders';
 import { parseAgentAddTextLayerV1, parseAgentApplyPortableLookV1, parseAgentResizeCanvasV1, type AgentAddTextLayerV1, type AgentApplyPortableLookV1, type AgentResizeCanvasV1 } from './agentRecipeActions';
 import { isExactAgentCommitWitnessV1 } from './agentCommitWitness';
 import { executeExactAgentDocumentCommand, type ExactAgentPublication } from './agentExactStoreCommand';
-import { createExactHistoryRecipeMintWitnessV1 } from '../recipe/historyRecipeMintWitness';
+import { bindHistoryRecipeMintWitnessPlanV1, createExactHistoryRecipeMintWitnessV1 } from '../recipe/historyRecipeMintWitness';
 
 export interface AgentRecipeDocumentBindingV1 { readonly documentId: string; readonly revision: number; }
 export const AGENT_RECIPE_ACTION_EXECUTION_CODES = ['committed', 'committed-renderer-unavailable', 'commit-state-uncertain', 'document-missing', 'document-changed', 'revision-changed', 'handle-invalid', 'target-locked', 'target-incompatible', 'selection-active', 'invalid-action', 'snapshot-invalid', 'snapshot-unavailable', 'capability-unavailable', 'unsafe', 'no-op', 'commit-failed', 'lock-unavailable', 'aborted'] as const;
@@ -253,9 +253,14 @@ export async function executeAgentApplyPortableLookV1(binding: AgentRecipeDocume
   if (!observed) return result('document-missing');
   if (options.expectedDocument && observed !== options.expectedDocument) return result('document-changed');
   const initial = bindingFailure(observed, binding); if (initial) return result(initial);
+  const snapshotDigest = await digestLookPresetSnapshotV1(snapshot);
   const exact = await executeExactAgentDocumentCommand<AgentRecipeActionReceiptV1, AgentRecipeActionExecutionCodeV1>({
     expectedDocument: observed, label: 'Apply ' + snapshot.label, gate: options.gate, signal: options.signal, assertActive: options.assertActive, onExactPublication: options.onExactPublication,
-    historyRecipeMintWitness: createExactHistoryRecipeMintWitnessV1({ type: 'apply-look-preset', presetId: action.presetId }, { parentRecipeDigest: null, parentRecipeId: null, producer: 'agent-portable-look', stepIndex: null }, observed),
+    historyRecipeMintWitness: createExactHistoryRecipeMintWitnessV1(
+      { type: 'apply-look-preset', presetId: action.presetId, snapshot, snapshotDigest },
+      { parentRecipeDigest: null, parentRecipeId: null, producer: 'agent-portable-look', stepIndex: null },
+      observed,
+    ),
     rejectionCodes: ['document-changed', 'revision-changed', 'handle-invalid', 'target-locked', 'target-incompatible', 'selection-active', 'unsafe', 'no-op'] as const,
     build: (before) => {
     const current = bindingFailure(before, binding); if (current) return { ok: false, code: current };
@@ -332,6 +337,12 @@ export async function executeAgentAddTextLayerV1(binding: AgentRecipeDocumentBin
       const textRecipeWitness = action.fontFamily === undefined && action.fontWeight === undefined && action.fontStretch === undefined && action.letterSpacing === undefined && action.lineHeight === undefined
         ? createExactHistoryRecipeMintWitnessV1({ type: 'add-text-layer', text: { content: action.content, ...(action.align !== undefined ? { align: action.align } : {}), ...(action.bold !== undefined ? { bold: action.bold } : {}), ...(action.italic !== undefined ? { italic: action.italic } : {}), ...(action.color !== undefined ? { color: action.color } : {}), ...(action.fontSize !== undefined ? { fontSize: action.fontSize } : {}) } }, { parentRecipeDigest: null, parentRecipeId: null, producer: 'agent-add-text', stepIndex: null }, before)
         : undefined;
+      // Text owns a paired resource command rather than the generic exact
+      // executor. Bind its already-proven pure `after` plan before the store
+      // adds the committed revision, exactly as the generic path does.
+      if (textRecipeWitness && !bindHistoryRecipeMintWitnessPlanV1(textRecipeWitness, before, after)) {
+        return 'commit-failed';
+      }
       const witness = useEditorStore.getState().commitCompletedDocumentResourceCommand(
         'Add text layer', before, after, redo, undo, undefined, pixels.byteLength,
         ...(textRecipeWitness ? [{ recipeMintWitness: textRecipeWitness }] : []),

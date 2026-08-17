@@ -1,6 +1,6 @@
 import type { Document } from '@/model/Document';
 import { useEditorStore, type DocumentIsolationToken } from '@/state/editorStore';
-import type { HistoryRecipeMintWitnessV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
+import { bindHistoryRecipeMintWitnessPlanV1, type HistoryRecipeMintWitnessV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import { normalizeLayerClipping, normalizeLayerParentage } from '@/model/LayerClipping';
 
 import { isExactAgentCommitWitnessV1 } from './agentCommitWitness';
@@ -278,6 +278,7 @@ export function executeExactAgentDocumentCommandWhileExclusive<TReceipt extends 
   if (!plan.ok) return result(plan.code);
   if (plan.after === before) return result('no-op');
   if (!(options.validateAfter ?? isCanonicalAfter)(before, plan.after)) return result('plan-rejected');
+  if (options.historyRecipeMintWitness && !bindHistoryRecipeMintWitnessPlanV1(options.historyRecipeMintWitness, before, plan.after)) return result('plan-rejected');
   const receipt = inertReceipt(plan.receipt, before, plan.after);
   if (!receipt) return result('plan-rejected');
   if (!active(options)) return result('cancelled');

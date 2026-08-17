@@ -13,6 +13,7 @@ import { resolveAgentLayerHandleV1, type AgentLayerBindingV1 } from './agentDocu
 import { AutomationExecutionGate } from '../recipe/executionGate';
 import { executeExactAgentDocumentCommand, type ExactAgentPublication } from './agentExactStoreCommand';
 import { createExactHistoryRecipeMintWitnessV1 } from '../recipe/historyRecipeMintWitness';
+import type { AutomationMintedStepParams } from '../recipe/recipes';
 
 export const AGENT_ADJUSTMENT_EXECUTION_CODES = [
   'committed',
@@ -180,7 +181,7 @@ export async function executeAgentAddAdjustmentV1(
     signal: options.signal,
     assertActive: options.assertActive,
     onExactPublication: options.onExactPublication,
-    historyRecipeMintWitness: createExactHistoryRecipeMintWitnessV1({ type: 'minted-adjustment-add', op: adjustment.op, scope: adjustment.target, ...(adjustment.params ? { params: adjustment.params } : {}), ...(adjustment.opacityBps !== undefined ? { opacityBps: adjustment.opacityBps } : {}) }, { parentRecipeDigest: null, parentRecipeId: null, producer: 'agent-add-adjustment', stepIndex: null }, observed),
+    historyRecipeMintWitness: createExactHistoryRecipeMintWitnessV1({ type: 'minted-adjustment-add', op: adjustment.op, scope: adjustment.target, params: JSON.parse(JSON.stringify({ ...createAdjustmentNode(adjustment.op).params, ...agentAdjustmentParamsForNodeV1(adjustment) })) as AutomationMintedStepParams, ...(adjustment.opacityBps !== undefined ? { opacityBps: adjustment.opacityBps } : {}) }, { parentRecipeDigest: null, parentRecipeId: null, producer: 'agent-add-adjustment', stepIndex: null }, observed),
     rejectionCodes: ['revision-changed', 'handle-invalid', 'target-locked', 'target-incompatible', 'selection-active'] as const,
     build: (before) => {
       const currentBindingFailure = resolvedDocumentBinding(before, documentBinding);

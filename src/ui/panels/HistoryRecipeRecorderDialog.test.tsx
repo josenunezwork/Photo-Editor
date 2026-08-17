@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { HistoryRecipeRecorderDialog } from './HistoryRecipeRecorderDialog';
-import { consumeHistoryRecipeMintWitnessV1, createExactHistoryRecipeMintWitnessV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
+import { bindHistoryRecipeMintWitnessPlanV1, consumeHistoryRecipeMintWitnessV1, createExactHistoryRecipeMintWitnessV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import { createBlankDocument } from '@/model/Document';
 import { loadCustomAutomationRecipes } from '@/lib/automation/recipe/recipes';
 import type { Command } from '@/state/history';
@@ -27,7 +27,10 @@ function command(label: string, step?: unknown): Command {
   if (step) {
     const before = createBlankDocument(2, 2);
     const witness = createExactHistoryRecipeMintWitnessV1(step as never, { parentRecipeDigest: null, parentRecipeId: null, producer: 'agent-resize-canvas', stepIndex: null }, before);
-    value.recipeMintWitness = consumeHistoryRecipeMintWitnessV1(witness, before, { ...before, revision: before.revision + 1 }, value) ?? undefined;
+    const resize = step as { width: number; height: number };
+    const after = { ...before, revision: before.revision + 1, width: resize.width, height: resize.height };
+    bindHistoryRecipeMintWitnessPlanV1(witness, before, after);
+    value.recipeMintWitness = consumeHistoryRecipeMintWitnessV1(witness, before, after, value) ?? undefined;
   }
   return value;
 }

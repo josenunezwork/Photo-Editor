@@ -3,6 +3,7 @@ import type { OpPreset } from '@/engine/ops/presets';
 import type { AdjustmentOpType, AdjustmentParamValue, CurveMap, LevelsMap } from '@/model/AdjustmentNode';
 
 import type { AutomationRecipe } from '../recipe/recipes';
+import { AUTOMATION_CORE_BUDGETS, digestCanonicalJson } from '../core';
 
 export const LOOK_PRESET_SNAPSHOT_SCHEMA_VERSION = 1 as const;
 /** Bump whenever the op registry's replay semantics or parameter schemas change. */
@@ -38,6 +39,13 @@ export interface LookPresetSnapshotV1 {
 export interface LookPresetSnapshotValidation {
   snapshots: LookPresetSnapshotV1[] | null;
   errors: string[];
+}
+
+/** Versioned semantic identity used when a local history entry captures a
+ * look. It binds the complete effective node graph, not a mutable preset id. */
+export async function digestLookPresetSnapshotV1(value: unknown): Promise<string> {
+  const snapshot = materializeLookPresetSnapshotV1(value);
+  return digestCanonicalJson(snapshot, AUTOMATION_CORE_BUDGETS.parser, { domain: 'gimpshop:look-preset-snapshot:v1' });
 }
 
 const SNAPSHOT_KEYS = ['schemaVersion', 'opEngineVersion', 'id', 'label', 'nodes'] as const;
@@ -381,4 +389,3 @@ export function lookPresetSnapshotsCorrelationFingerprint(value: unknown): strin
   for (let index = 0; index < source.length; index += 1) { hash ^= BigInt(source.charCodeAt(index)); hash = BigInt.asUintN(64, hash * 0x100000001b3n); }
   return 'look-preset-correlation-v1:' + hash.toString(16).padStart(16, '0');
 }
-

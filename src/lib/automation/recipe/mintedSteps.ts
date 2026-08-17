@@ -40,6 +40,8 @@ export interface ExecuteMintedRecipeStepOptions {
   readonly mutationAuthority?: AutomationDocumentMutationAuthority;
   readonly assertActive?: () => void;
   readonly signal?: AbortSignal;
+  /** Exact, resolved parent recipe identity supplied by the runtime. */
+  readonly recipeLineage?: Readonly<{ readonly parentRecipeDigest: string; readonly parentRecipeId: string; readonly stepIndex: number }>;
 }
 
 const MINTED_STEP_LABELS: Readonly<Record<AutomationMintedRecipeStep['type'], string>> = Object.freeze({
@@ -183,10 +185,10 @@ export async function executeMintedRecipeStep(
     ...(options.assertActive ? { assertActive: options.assertActive } : {}),
     ...(options.mutationAuthority ? { isolationToken: options.mutationAuthority.isolationToken } : {}),
     historyRecipeMintWitness: createExactHistoryRecipeMintWitnessV1(step, {
-      parentRecipeDigest: null,
-      parentRecipeId: null,
+      parentRecipeDigest: options.recipeLineage?.parentRecipeDigest ?? null,
+      parentRecipeId: options.recipeLineage?.parentRecipeId ?? null,
       producer: 'minted-recipe-replay',
-      stepIndex: null,
+      stepIndex: options.recipeLineage?.stepIndex ?? null,
     }, before),
     rejectionCodes: ['invalid-minted-step', 'target-incompatible'] as const,
     build: (current) => {

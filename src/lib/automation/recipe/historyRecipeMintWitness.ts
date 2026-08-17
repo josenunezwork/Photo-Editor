@@ -26,6 +26,8 @@ interface HistoryRecipeMintWitnessRecord {
   readonly step: AutomationRecipeStep;
   readonly before: Document;
   readonly revisionBefore: number;
+  plannedAfter: Document | null;
+  successor: Document | null;
   consumedBy: Command | null;
 }
 
@@ -53,7 +55,7 @@ function producerAllowsStep(producer: HistoryRecipeMintProducerV1, step: Automat
     || (producer === 'agent-layer-properties' || producer === 'minted-recipe-replay') && step.type === 'minted-layer-property'
     || producer === 'agent-add-text' && step.type === 'add-text-layer'
     || producer === 'agent-resize-canvas' && step.type === 'resize-canvas'
-    || producer === 'agent-portable-look' && step.type === 'apply-look-preset';
+    || producer === 'agent-portable-look' && step.type === 'apply-look-preset' && step.snapshot !== undefined && step.snapshotDigest !== undefined;
 }
 
 /** Closed executor-only capability factory. Provider/import paths never receive this symbol-backed proof. */
@@ -64,20 +66,44 @@ export function createExactHistoryRecipeMintWitnessV1(
 ): HistoryRecipeMintWitnessV1 {
   if (!producerAllowsStep(lineage.producer, step)) throw new Error('History recipe witness producer cannot mint this step type.');
   const witness = Object.freeze({ [WITNESS]: true }) as HistoryRecipeMintWitnessV1;
-  records.set(witness, { step: deepFreeze(clone(step)), lineage: deepFreeze(clone(lineage)), before, revisionBefore: before.revision, consumedBy: null });
+  records.set(witness, { step: deepFreeze(clone(step)), lineage: deepFreeze(clone(lineage)), before, revisionBefore: before.revision, plannedAfter: null, successor: null, consumedBy: null });
   return witness;
 }
 
-/** Single-use commit proof, bound to the exact predecessor/successor and retained command identity. */
+/** Binds an opaque local witness to the exact pure plan object before it crosses
+ * into the store. This is intentionally identity based: re-inference from a
+ * subset of user-visible fields cannot prove a compound successor. */
+export function bindHistoryRecipeMintWitnessPlanV1(witness: HistoryRecipeMintWitnessV1, before: Document, after: Document): HistoryRecipeMintWitnessV1 | null {
+  const record = records.get(witness);
+  if (!record || record.consumedBy || record.plannedAfter || record.before !== before || after === before) return null;
+  record.plannedAfter = after;
+  return witness;
+}
+
+function committedSuccessorMatchesPlan(plan: Document, committed: Document): boolean {
+  try {
+    const planValue = JSON.parse(JSON.stringify(plan)) as Record<string, unknown>;
+    const committedValue = JSON.parse(JSON.stringify(committed)) as Record<string, unknown>;
+    // The store owns exactly one change: revision +1. Every other persisted
+    // document field must be the executor-produced plan, which rejects a
+    // compound or unrelated successor without re-inferring a step subset.
+    delete planValue.revision;
+    delete committedValue.revision;
+    return JSON.stringify(planValue) === JSON.stringify(committedValue);
+  } catch { return false; }
+}
+
 export function consumeHistoryRecipeMintWitnessV1(witness: HistoryRecipeMintWitnessV1, before: Document, after: Document, command: Command): HistoryRecipeMintWitnessV1 | null {
   const record = records.get(witness);
-  if (!record || record.consumedBy || record.before !== before || record.revisionBefore !== before.revision || after.revision !== before.revision + 1) return null;
+  if (!record || record.consumedBy || record.before !== before || record.revisionBefore !== before.revision || !record.plannedAfter || after.revision !== before.revision + 1 || !committedSuccessorMatchesPlan(record.plannedAfter, after)) return null;
   record.consumedBy = command;
+  record.successor = after;
   return witness;
 }
 
-export function readHistoryRecipeMintWitnessV1(witness: unknown): Pick<HistoryRecipeMintWitnessRecord, 'step' | 'lineage'> | null {
+export function readHistoryRecipeMintWitnessV1(witness: unknown, command: Command): Pick<HistoryRecipeMintWitnessRecord, 'step' | 'lineage'> | null {
   if (!witness || typeof witness !== 'object') return null;
   const record = records.get(witness);
-  return record?.consumedBy ? deepFreeze({ step: clone(record.step), lineage: deepFreeze(clone(record.lineage)) }) : null;
+  return record?.consumedBy === command && command.recipeMintWitness === witness && record.successor
+    ? deepFreeze({ step: clone(record.step), lineage: deepFreeze(clone(record.lineage)) }) : null;
 }

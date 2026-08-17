@@ -15,6 +15,7 @@ import {
   type AutomationRecipeStep,
 } from './recipes';
 import { readHistoryRecipeMintWitnessV1, type HistoryRecipeMintLineageV1 } from './historyRecipeMintWitness';
+import { AUTOMATION_CORE_BUDGETS, digestCanonicalJson } from '../core';
 
 export const HISTORY_RECIPE_MINT_VERSION = 'operator-history-recipe-mint-v1' as const;
 export const HISTORY_RECIPE_MINT_TAG = HISTORY_RECIPE_MINT_VERSION;
@@ -28,7 +29,8 @@ export interface HistoryRecipeMintEnvelopeV1 {
 
 export type HistoryRecipeMintBlockerReasonV1 =
   | 'missing-exact-step'
-  | 'invalid-exact-step';
+  | 'invalid-exact-step'
+  | 'duplicate-exact-step';
 
 export interface HistoryRecipeMintBlockerV1 {
   readonly historyIndex: number;
@@ -54,8 +56,14 @@ export type HistoryRecipeMintResultV1 = Readonly<{
   readonly stepCount: number;
 }>;
 
+/** Stable lineage identity for a fully resolved local recipe. It deliberately
+ * excludes UI-only selection state and is recomputed before every replay. */
+export async function historyRecipeDigestV1(recipe: Pick<AutomationRecipe, 'description' | 'id' | 'loop' | 'name' | 'parameters' | 'steps' | 'tags'>): Promise<string> {
+  return digestCanonicalJson(recipe, AUTOMATION_CORE_BUDGETS.parser, { domain: 'gimpshop:history-recipe:v1' });
+}
+
 function recipeStepFromCommand(command: Command): AutomationRecipeStep | null {
-  const envelope = readHistoryRecipeMintWitnessV1(command.recipeMintWitness);
+  const envelope = readHistoryRecipeMintWitnessV1(command.recipeMintWitness, command);
   if (!envelope) return null;
   const candidate: AutomationRecipe = {
     id: HISTORY_RECIPE_MINT_ID,
@@ -89,13 +97,19 @@ export function mintHistoryRecipeV1(
   const blockers: HistoryRecipeMintBlockerV1[] = [];
   const lineage: HistoryRecipeMintLineageV1[] = [];
   const steps: AutomationRecipeStep[] = [];
+  const consumedCommands = new Set<Command>();
 
   commands.forEach((command, offset) => {
     const historyIndex = range.startIndex + offset;
+    if (consumedCommands.has(command)) {
+      blockers.push({ historyIndex, label: command.label, reason: 'duplicate-exact-step' });
+      return;
+    }
+    consumedCommands.add(command);
     const step = recipeStepFromCommand(command);
     if (step) {
       steps.push(step);
-      const witness = readHistoryRecipeMintWitnessV1(command.recipeMintWitness);
+      const witness = readHistoryRecipeMintWitnessV1(command.recipeMintWitness, command);
       if (witness) lineage.push(witness.lineage);
       return;
     }
@@ -130,7 +144,9 @@ export function mintHistoryRecipeV1(
 export function historyRecipeMintBlockerCopy(blocker: HistoryRecipeMintBlockerV1): string {
   return blocker.reason === 'missing-exact-step'
     ? 'This command did not retain an exact reusable recipe step.'
-    : 'This command retained values that no longer satisfy the closed recipe grammar.';
+    : blocker.reason === 'duplicate-exact-step'
+      ? 'This exact history command was selected more than once.'
+      : 'This command retained values that no longer satisfy the closed recipe grammar.';
 }
 
 export function historyRecipeStepLabel(step: AutomationRecipeStep): string {

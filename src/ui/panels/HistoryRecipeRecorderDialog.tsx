@@ -9,7 +9,7 @@ import {
   BUILT_IN_AUTOMATION_RECIPES,
   automationRecipeWithUniqueId,
   loadCustomAutomationRecipes,
-  persistCustomAutomationRecipesChecked,
+  persistCustomAutomationRecipesResult,
 } from '@/lib/automation/recipe/recipes';
 import type { Command } from '@/state/history';
 import { Dialog } from '@/ui/primitives';
@@ -48,8 +48,11 @@ export function HistoryRecipeRecorderDialog({
     if (!mint.recipe) return;
     const existing = loadCustomAutomationRecipes();
     const recipe = automationRecipeWithUniqueId(mint.recipe, [...BUILT_IN_AUTOMATION_RECIPES, ...existing]);
-    if (!persistCustomAutomationRecipesChecked([...existing, recipe])) {
-      setSaveError('The recipe could not be saved to this device. Nothing was added.');
+    const persistence = persistCustomAutomationRecipesResult([...existing, recipe]);
+    if (persistence.status !== 'saved') {
+      setSaveError(persistence.status === 'rolled-back'
+        ? 'The recipe could not be saved to this device. The previous library was restored.'
+        : 'The recipe save state is uncertain. Check this device’s recipe library before trying again.');
       return;
     }
     onSaved(recipe.name);

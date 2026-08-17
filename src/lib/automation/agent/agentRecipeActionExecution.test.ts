@@ -9,6 +9,8 @@ import { createHistoryState, pushCommand } from '@/state/history';
 
 import { captureLookPresetSnapshotV1 } from '../project/lookPresetSnapshots';
 import { AutomationExecutionGate } from '../recipe/executionGate';
+import { readHistoryRecipeMintWitnessV1 } from '../recipe/historyRecipeMintWitness';
+import { mintHistoryRecipeV1 } from '../recipe/historyRecipeRecorder';
 import { executeAgentAddTextLayerV1, executeAgentApplyPortableLookV1, executeAgentDocumentGeometryV1, executeAgentResizeCanvasV1, isAgentRecipeActionReceiptV1 } from './agentRecipeActionExecution';
 import { buildAddTextLayerDocumentV1, buildAgentTextLayerV1, buildDocumentGeometryDocumentV1 } from './agentRecipeDocumentBuilders';
 
@@ -126,6 +128,9 @@ describe('closed Agent recipe action execution', () => {
     expect(outcome.code).toBe('committed');
     expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
     expect(useEditorStore.getState().document?.layers[0]?.effects[0]).toMatchObject({ type: 'vibrance', params: { vibrance: .2, saturation: .1 } });
+    const recordedCommand = useEditorStore.getState().history.undoStack[0]!;
+    const recorded = readHistoryRecipeMintWitnessV1(recordedCommand.recipeMintWitness, recordedCommand);
+    expect(recorded?.step).toMatchObject({ type: 'apply-look-preset', presetId: 'vivid', snapshot, snapshotDigest: expect.stringMatching(/^[a-f0-9]{64}$/) });
     (snapshot.nodes[0]!.params.vibrance as number) = .9;
     expect(useEditorStore.getState().document?.layers[0]?.effects[0]).toMatchObject({ params: { vibrance: .2, saturation: .1 } });
     useEditorStore.getState().undo(); expect(useEditorStore.getState().document?.layers[0]?.effects).toHaveLength(0);
@@ -200,6 +205,9 @@ describe('closed Agent recipe action execution', () => {
     const layers = useEditorStore.getState().document?.layers ?? [];
     const added = layers[layers.length - 1];
     expect(added?.text).toMatchObject({ content: exactContent, align: 'right', color: '#ff0000', x: 6, y: 15 });
+    expect(mintHistoryRecipeV1(useEditorStore.getState().history.undoStack, { startIndex: 0, endIndex: 0 }, { name: 'Text', description: 'Exact local text.' }).recipe?.steps).toMatchObject([
+      { type: 'add-text-layer', text: { content: exactContent, align: 'right', color: '#ff0000' } },
+    ]);
     expect((await executeAgentResizeCanvasV1({ documentId: document.id, revision: 9 }, { width: 80, height: 40, anchor: 'center' }, { gate: gate(), assessLiveCapability: () => 'ok' as const })).code).toBe('no-op');
     const replacement = { ...useEditorStore.getState().document!, layers: [...useEditorStore.getState().document!.layers], activeLayerId: 'raster-private-id' };
     expect((await executeAgentAddTextLayerV1({ documentId: replacement.id, revision: replacement.revision }, { documentId: replacement.id, revision: replacement.revision, handle: 'layer-1' }, { content: 'x' }, { expectedDocument: document, gate: gate(), assessLiveCapability: () => 'ok' as const })).code).toBe('document-changed');

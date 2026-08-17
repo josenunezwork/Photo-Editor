@@ -28,6 +28,8 @@ import {
   parseAutomationVariantQueueJson,
   parseAutomationVariablesJson,
   persistCustomAutomationRecipes,
+  persistCustomAutomationRecipesChecked,
+  persistCustomAutomationRecipesResult,
   validateAutomationRecipe,
 } from './recipes';
 import type { AutomationRecipe } from './recipes';
@@ -572,6 +574,76 @@ describe('automation recipes', () => {
         value: originalLocalStorage,
       });
     }
+  });
+
+  it('fails before writing invalid custom recipes', () => {
+    const storage = new Map<string, string>([['gimpshop:customAutomationRecipes', '[{"id":"prior"}]']]);
+    const originalLocalStorage = globalThis.localStorage;
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => storage.set(key, value),
+      removeItem: (key: string) => storage.delete(key),
+    } });
+    try {
+      expect(persistCustomAutomationRecipesChecked([{ id: '', name: '', description: '', loop: 'product-cleanup', tags: [], steps: [] }])).toBe(false);
+      expect(storage.get('gimpshop:customAutomationRecipes')).toBe('[{"id":"prior"}]');
+    } finally { Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: originalLocalStorage }); }
+  });
+
+  it('treats an identical durable value as a successful no-op', () => {
+    const originalLocalStorage = globalThis.localStorage;
+    const recipe = BUILT_IN_AUTOMATION_RECIPES[0]!;
+    const encoded = JSON.stringify([recipe]);
+    let writes = 0;
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+      getItem: () => encoded,
+      setItem: () => { writes += 1; },
+      removeItem: () => undefined,
+    } });
+    try {
+      expect(persistCustomAutomationRecipesChecked([recipe])).toBe(true);
+      expect(writes).toBe(0);
+    } finally { Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: originalLocalStorage }); }
+  });
+
+  it('refuses captured history look semantics at every import/provider ingress', () => {
+    const recipe = { ...BUILT_IN_AUTOMATION_RECIPES[0]!, steps: [{ type: 'apply-look-preset', presetId: 'vivid', snapshot: {}, snapshotDigest: 'a'.repeat(64) }] };
+    expect(parseAutomationRecipeJson(JSON.stringify(recipe)).errors[0]).toContain('captured-look-step-not-ingestible');
+  });
+
+  it('rolls back quota, malformed readback, and throwing reads without reporting success', () => {
+    const originalLocalStorage = globalThis.localStorage;
+    const recipe = BUILT_IN_AUTOMATION_RECIPES[0]!;
+    const prior = '[{"id":"prior"}]';
+    const cases: Array<{ readonly getItem: (key: string) => string | null; readonly setItem: (key: string, value: string) => void; readonly value: () => string }> = [];
+    let quotaValue = prior;
+    cases.push({ getItem: () => quotaValue, setItem: () => { throw new Error('quota'); }, value: () => quotaValue });
+    let malformedValue = prior;
+    cases.push({ getItem: () => malformedValue === prior ? prior : '{bad', setItem: (_key, value) => { malformedValue = value; }, value: () => malformedValue });
+    let throwingValue = prior;
+    let reads = 0;
+    cases.push({ getItem: () => { reads += 1; if (reads > 1) throw new Error('read'); return throwingValue; }, setItem: (_key, value) => { throwingValue = value; }, value: () => throwingValue });
+    try {
+      for (const storage of cases) {
+        Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { ...storage, removeItem: () => undefined } });
+        expect(persistCustomAutomationRecipesChecked([recipe])).toBe(false);
+      }
+    } finally { Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: originalLocalStorage }); }
+  });
+
+  it('reports saved, rolled-back, and uncertain persistence states honestly', () => {
+    const originalLocalStorage = globalThis.localStorage;
+    const recipe = BUILT_IN_AUTOMATION_RECIPES[0]!;
+    try {
+      const saved = new Map<string, string>();
+      Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (key: string) => saved.get(key) ?? null, setItem: (key: string, value: string) => saved.set(key, value), removeItem: (key: string) => saved.delete(key) } });
+      expect(persistCustomAutomationRecipesResult([recipe])).toEqual({ status: 'saved' });
+      let firstWrite = true;
+      Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => 'prior', setItem: () => { if (firstWrite) { firstWrite = false; throw new Error('quota'); } }, removeItem: () => undefined } });
+      expect(persistCustomAutomationRecipesResult([recipe])).toEqual({ status: 'rolled-back' });
+      Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => { throw new Error('initial read'); }, setItem: () => { throw new Error('must not write'); }, removeItem: () => { throw new Error('must not remove'); } } });
+      expect(persistCustomAutomationRecipesResult([recipe])).toEqual({ status: 'uncertain' });
+    } finally { Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: originalLocalStorage }); }
   });
 });
 

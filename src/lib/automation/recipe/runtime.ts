@@ -21,6 +21,7 @@ import {
 } from './recipes';
 import { automationExecutionGate } from './executionGate';
 import { assertMintedStepReplayAuthority, executeMintedRecipeStep } from './mintedSteps';
+import { historyRecipeDigestV1 } from './historyRecipeRecorder';
 import { isAutomationMintedRecipeStep } from './recipes';
 import {
   isSourceFileContentWitness,
@@ -30,6 +31,7 @@ import {
 } from '../core/sourceFileWitness';
 import {
   assertLookPresetSnapshotCoverage,
+  digestLookPresetSnapshotV1,
   materializeLookPresetSnapshotV1,
   type LookPresetSnapshotV1,
 } from '../project/lookPresetSnapshots';
@@ -408,6 +410,7 @@ async function runAutomationStep(
   step: AutomationRecipeStep,
   index: number,
   runtime: AutomationRuntime,
+  parentRecipe?: Readonly<{ readonly id: string; readonly digest: string }>,
   capturedLookPresets?: ReadonlyMap<string, LookPresetSnapshotV1>,
   failClosedOnWitnessedMutationNoop = false,
   guard?: AutomationRunGuard,
@@ -418,7 +421,11 @@ async function runAutomationStep(
   const documentWitnessBefore = mutationStep ? runtime.editor.getDocumentWitness?.() : undefined;
 
   if (step.type === 'apply-look-preset') {
-    const captured = capturedLookPresets?.get(step.presetId);
+    const historySnapshot = step.snapshot ? materializeLookPresetSnapshotV1(step.snapshot) : undefined;
+    if (historySnapshot && (historySnapshot.id !== step.presetId || !step.snapshotDigest || await digestLookPresetSnapshotV1(historySnapshot) !== step.snapshotDigest)) {
+      throw new Error('Recorded look snapshot no longer matches its semantic digest.');
+    }
+    const captured = historySnapshot ?? capturedLookPresets?.get(step.presetId);
     if (capturedLookPresets && !captured) {
       throw new Error(`Captured look preset “${step.presetId}” is missing from this automation run.`);
     }
@@ -469,6 +476,7 @@ async function runAutomationStep(
       ...(mutationAuthority ? { mutationAuthority } : {}),
       ...(guard ? { assertActive: guard.assertActive } : {}),
       ...(guard?.signal ? { signal: guard.signal } : {}),
+      ...(parentRecipe ? { recipeLineage: { parentRecipeDigest: parentRecipe.digest, parentRecipeId: parentRecipe.id, stepIndex: index } } : {}),
     });
     guard?.assertActive();
   } else if (step.type === 'fit-to-window') {
@@ -579,6 +587,12 @@ async function runAutomationRecipeUnlocked(
 ): Promise<AutomationRunResult> {
   const binding = bindAutomationRecipeParameters(recipe, variables);
   const runnableRecipe = binding.recipe;
+  // Ordinary recipes must remain usable in runtimes without WebCrypto. The
+  // digest is provenance for a replayed minted step only, so defer it until a
+  // recipe actually contains one.
+  const runnableRecipeDigest = runnableRecipe.steps.some(isAutomationMintedRecipeStep)
+    ? await historyRecipeDigestV1(runnableRecipe)
+    : null;
 
   // ADR 0030 belt: minted steps replay only under the closed mint provenance
   // tag, independent of the validator that enforced it inside the binding.
@@ -608,7 +622,7 @@ async function runAutomationRecipeUnlocked(
     if (step.type === 'export') await guard?.checkpoint?.();
     if (failClosedOnWitnessedMutationNoop && step.type === 'export') assertChangedMutation();
     mutationAuthority?.assertActive();
-    const completed = await runAutomationStep(step, index, runtime, capturedLookPresets, failClosedOnWitnessedMutationNoop, guard, mutationAuthority);
+    const completed = await runAutomationStep(step, index, runtime, runnableRecipeDigest === null ? undefined : { id: runnableRecipe.id, digest: runnableRecipeDigest }, capturedLookPresets, failClosedOnWitnessedMutationNoop, guard, mutationAuthority);
     steps.push(completed);
     // Always renew after a possibly long operation before publishing its
     // result. For exports, the download may already be committed: allow the
