@@ -2,13 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   CREATIVE_STUDIO_V1, digestCreativeStudioArtifactV1, parseBrandPolicyV1,
   parseCreativeStudioBriefV1, parseCreativeStudioSessionV1, parseReferenceBoardV1,
-  type DesignCandidateArtifactV1, type DesignCandidateSpecV1, type StudioDigest,
+  type DesignCandidateArtifactV1, type DesignCandidateSpecV1, type StudioDigest, type StudioRuntimeSourceBindingV1,
 } from '../contracts';
 import {
   CREATIVE_COUNCIL_BUDGETS_V1, closeCreativeCouncilSessionLedgerV1, createCreativeCouncilRoleInputV1,
   createCreativeCouncilTaskPlanV1, openCreativeCouncilSessionLedgerV1, registerCreativeCouncilLiveSessionV1,
   planCreativeCouncilDirectionsV1, runCreativeCouncilCritiqueRoundV1,
-  synthesizeCreativeCouncilV1, type CreativeCouncilLiveSourceCapabilityV1, type CreativeCouncilReadOnlyCritiquePortV1,
+  synthesizeCreativeCouncilV1, type CreativeCouncilReadOnlyCritiquePortV1,
 } from './creativeCouncil';
 
 const digest = (fill: string): StudioDigest => fill.repeat(64).slice(0, 64) as StudioDigest;
@@ -22,7 +22,7 @@ const references = parseReferenceBoardV1({ version: CREATIVE_STUDIO_V1, kind: 'r
 ] })!;
 let fixtureGeneration = 0;
 
-async function fixture(): Promise<Readonly<{ directions: Awaited<ReturnType<typeof planCreativeCouncilDirectionsV1>> & {}; candidates: readonly DesignCandidateSpecV1[]; artifacts: readonly DesignCandidateArtifactV1[]; candidateDigests: readonly StudioDigest[]; session: ReturnType<typeof parseCreativeStudioSessionV1>; sourceCapability: CreativeCouncilLiveSourceCapabilityV1 }>> {
+async function fixture(): Promise<Readonly<{ directions: Awaited<ReturnType<typeof planCreativeCouncilDirectionsV1>> & {}; candidates: readonly DesignCandidateSpecV1[]; artifacts: readonly DesignCandidateArtifactV1[]; candidateDigests: readonly StudioDigest[]; session: ReturnType<typeof parseCreativeStudioSessionV1>; runtime: StudioRuntimeSourceBindingV1 }>> {
   const directions = await planCreativeCouncilDirectionsV1({ brief, brandPolicy: brand, references });
   if (!directions) throw new Error('directions unavailable');
   const candidates: DesignCandidateSpecV1[] = []; const artifacts: DesignCandidateArtifactV1[] = [];
@@ -38,19 +38,20 @@ async function fixture(): Promise<Readonly<{ directions: Awaited<ReturnType<type
   const candidateDigests = await Promise.all(candidates.map((candidate) => digestCreativeStudioArtifactV1(candidate)));
   fixtureGeneration += 1;
   const session = parseCreativeStudioSessionV1({ version: CREATIVE_STUDIO_V1, kind: 'creative-studio-session', phase: 'review', briefDigest: await digestCreativeStudioArtifactV1(brief), source, generation: fixtureGeneration, candidateDigests, selectedCandidateDigest: null, publishedReceiptDigest: null });
-  return { directions, candidates, artifacts, candidateDigests, session, sourceCapability: Object.freeze({}) as CreativeCouncilLiveSourceCapabilityV1 };
+  const sourceObject = Object.freeze({}); const runtime: StudioRuntimeSourceBindingV1 = { sourceObject, source, generation: fixtureGeneration, readCurrentSource: () => ({ sourceObject, source, generation: fixtureGeneration }) };
+  return { directions, candidates, artifacts, candidateDigests, session, runtime };
 }
 async function critique(input: Readonly<{ role: string; candidate: DesignCandidateSpecV1 }>, disposition: 'support' | 'concern' | 'blocker' = 'support', evidence: readonly string[] = ['brief.hierarchy']) {
   return { version: CREATIVE_STUDIO_V1, kind: 'design-critique' as const, role: input.role as 'art-director', candidateDigest: await digestCreativeStudioArtifactV1(input.candidate), disposition, rationale: 'A bounded local critique.', evidence };
 }
 async function ledgerFor(value: Awaited<ReturnType<typeof fixture>>) {
-  const liveSession = await registerCreativeCouncilLiveSessionV1({ sourceCapability: value.sourceCapability, session: value.session!, brief, brandPolicy: brand, references, directions: value.directions!, candidates: value.candidates });
-  const ledger = liveSession && await openCreativeCouncilSessionLedgerV1({ liveSession, session: value.session!, brief, brandPolicy: brand, references, directions: value.directions!, candidates: value.candidates });
+  const liveSession = await registerCreativeCouncilLiveSessionV1({ runtime: value.runtime, session: value.session!, brief, brandPolicy: brand, references, directions: value.directions!, candidates: value.candidates });
+  const ledger = liveSession && await openCreativeCouncilSessionLedgerV1({ runtime: value.runtime, liveSession, session: value.session!, brief, brandPolicy: brand, references, directions: value.directions!, candidates: value.candidates });
   if (!ledger) throw new Error('ledger unavailable');
   return { ledger, liveSession: liveSession! };
 }
 function reviewArgs(value: Awaited<ReturnType<typeof fixture>>, ledger: Awaited<ReturnType<typeof ledgerFor>>, port: CreativeCouncilReadOnlyCritiquePortV1) {
-  return { ...ledger, session: value.session!, brief, brandPolicy: brand, references, directions: value.directions!, candidates: value.candidates, artifacts: value.artifacts, critiquePort: port };
+  return { ...ledger, runtime: value.runtime, session: value.session!, brief, brandPolicy: brand, references, directions: value.directions!, candidates: value.candidates, artifacts: value.artifacts, critiquePort: port };
 }
 
 describe('Creative Council V1', () => {
