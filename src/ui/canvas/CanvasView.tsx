@@ -145,7 +145,7 @@ import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import { resampleBilinear, seamCarve, type CarveImage } from '@/lib/seamCarving';
 import { inpaint } from '@/lib/patchMatch';
 import { solveLaplaceFill } from '@/lib/poisson';
-import { removeRedEye } from '@/tools/paint/redEye';
+import { removeRedEyeRegion } from '@/tools/paint/redEye';
 import { matchColor } from '@/lib/matchColor';
 import { medianCut } from '@/lib/medianCut';
 import { applyWholeLayerFilter, createWholeLayerFilterActions } from './pixelOps/wholeLayerFilterActions';
@@ -276,6 +276,7 @@ import {
   type RegionTileDiff,
   type RegionTileHistoryPlan,
 } from './pixelOps/regionTileHistory';
+import { commitBoundedRegionPixelOpTransaction } from './boundedRegionPixelOpTransaction';
 
 // The immersive cull lightbox is a full-bleed sibling of ProjectHub (gated on
 // `hubOpen && cullRequest`), NOT a child of ProjectDetail. It pulls in the
@@ -831,6 +832,40 @@ function assertSnapshotResourcePixels(
 function activeRasterLayer(document: EditorDocument | null): Layer | null {
   const layer = document?.layers.find((candidate) => candidate.id === document.activeLayerId) ?? null;
   return layer?.type === 'raster' && !layer.locked ? layer : null;
+}
+
+const MAX_RETOUCH_REGION_PIXELS = 1_000_000;
+
+/** Maps an explicit selection into an affine raster's exact bounded source region. */
+function redEyeSelectionRegion(
+  layer: Layer,
+  selection: Selection,
+): { rect: { x: number; y: number; w: number; h: number }; coverage: Float32Array } | null {
+  // A document-space rectangular selection cannot be mapped exactly through a
+  // perspective quad without a reviewed homography contract. Rotation likewise
+  // expands the candidate envelope beyond the guaranteed bounded V1 path.
+  if (layer.type !== 'raster' || layer.quad || Math.abs(layer.rotation) > 1e-6 || !selection.bounds) return null;
+  const sourceSize = layerSourceSize(layer);
+  const start = documentToSourcePoint(layer, { x: selection.bounds.x, y: selection.bounds.y });
+  const end = documentToSourcePoint(layer, { x: selection.bounds.x + selection.bounds.w, y: selection.bounds.y + selection.bounds.h });
+  const x0 = Math.max(0, Math.floor(Math.min(start.x, end.x)));
+  const y0 = Math.max(0, Math.floor(Math.min(start.y, end.y)));
+  const x1 = Math.min(sourceSize.w, Math.ceil(Math.max(start.x, end.x)));
+  const y1 = Math.min(sourceSize.h, Math.ceil(Math.max(start.y, end.y)));
+  const w = x1 - x0;
+  const h = y1 - y0;
+  if (w <= 0 || h <= 0 || w * h > MAX_RETOUCH_REGION_PIXELS) return null;
+  const coverage = new Float32Array(w * h);
+  let nonZero = false;
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      const point = sourceToDocumentPoint(layer, { x: x0 + x + 0.5, y: y0 + y + 0.5 });
+      const amount = Math.min(1, Math.max(0, selectionValue(selection, point.x, point.y)));
+      coverage[y * w + x] = amount;
+      nonZero ||= amount > 0;
+    }
+  }
+  return nonZero ? { rect: { x: x0, y: y0, w, h }, coverage } : null;
 }
 
 /** The active layer when it carries a vector sidecar (shape or path layer). */
@@ -6084,21 +6119,88 @@ export function CanvasView() {
     );
   }, [runSelectionFill]);
 
-  const redEyeRemoval = useCallback(() => {
-    return runSelectionFill(
-      // Keep a one-pixel boundary even for a selection that fills its bounds:
-      // fillSelectionRegion requires surrounding pixels for a safe scoped
-      // upload, and the red-eye transform leaves that boundary byte-identical.
-      { margin: () => 1, cap: 512 },
-      (region, holeMask) => ({ ...region, data: removeRedEye(region, holeMask) }),
-      'Red-eye removal',
-      {
-        noLayer: 'Select an unlocked raster layer to correct.',
-        noSelection: 'Make a selection around the eye before removing red-eye.',
-        success: 'Red-eye removal applied',
-      },
-    );
-  }, [runSelectionFill]);
+  const redEyeRemoval = useCallback(async (): Promise<CanvasActionOutcome> => {
+    const compositor = compositorRef.current;
+    const initial = useEditorStore.getState();
+    const document = initial.document;
+    const layer = activeRasterLayer(document);
+    const bridge = initial.resourceBridge;
+    if (!compositor || !document || !layer || !bridge || !bridge.copyLayerChecked || !bridge.restoreLayerChecked
+      || !bridge.applyImageRegion || !document.selection) {
+      showToast('Select an unlocked raster layer and make a selection around the eye first.', 'info');
+      return canvasActionNoOp('Select an unlocked raster layer and make a selection around the eye first.', document?.revision ?? null);
+    }
+    const plan = redEyeSelectionRegion(layer, document.selection);
+    if (!plan) {
+      showToast('Red-eye removal needs a small, axis-aligned selection on an affine raster layer.', 'info');
+      return canvasActionNoOp('Red-eye removal needs a small, axis-aligned selection on an affine raster layer.', document.revision);
+    }
+    // This readback is strictly the selected source rectangle; no full-layer
+    // 8-bit buffer is created or later re-uploaded.
+    const original = compositor.readLayerRegionPixelsSrgb(layer, plan.rect);
+    if (!original) {
+      showToast('Could not read the selected pixels for red-eye removal.', 'error');
+      return canvasActionNoOp('Could not read the selected pixels for red-eye removal.', document.revision);
+    }
+    const expected = { ...original, data: removeRedEyeRegion(original, plan.coverage) };
+    let changed = false;
+    for (let index = 0; index < original.data.length; index += 1) {
+      if (original.data[index] !== expected.data[index]) { changed = true; break; }
+    }
+    if (!changed) {
+      showToast('No red-eye pixels were found in the selection.', 'info');
+      return canvasActionNoOp('No red-eye pixels were found in the selection.', document.revision);
+    }
+    // There is no await between this exact identity fence and the transaction.
+    const live = useEditorStore.getState();
+    const liveLayer = activeRasterLayer(live.document);
+    if (live.document !== document || live.document.revision !== document.revision || live.resourceBridge !== bridge
+      || !liveLayer || liveLayer.id !== layer.id || liveLayer.locked) {
+      showToast('The active document changed before red-eye removal could begin.', 'info');
+      return canvasActionNoOp('The active document changed before red-eye removal could begin.', document.revision);
+    }
+    const backupId = createId('red-eye-backup');
+    const finalId = createId('red-eye-final');
+    const sourceSize = layerSourceSize(layer);
+    try {
+      const commitWitness = commitBoundedRegionPixelOpTransaction({
+        backupId,
+        finalId,
+        layerId: layer.id,
+        expectedDocumentId: document.id,
+        expectedRevision: document.revision + 1,
+        original,
+        expected,
+        copyLayer: bridge.copyLayerChecked,
+        uploadReplaceRegion: () => bridge.applyImageRegion!(layer.id, 'layer', backupId, sourceSize.w, sourceSize.h, plan.rect, expected.data, 1, true),
+        readbackRegion: () => compositor.readLayerRegionPixelsSrgb(layer, plan.rect),
+        restoreLayer: bridge.restoreLayerChecked,
+        disposeBackup: bridge.disposeBackup,
+        commit: () => commitCompletedResourceCommand(
+          'Red-eye removal',
+          () => {
+            const activeBridge = useEditorStore.getState().resourceBridge;
+            if (!activeBridge?.restoreLayerChecked) throw new Error('Checked red-eye redo restore is unavailable.');
+            if (!activeBridge.restoreLayerChecked(finalId, layer.id)) throw new Error('Could not restore red-eye redo snapshot.');
+          },
+          () => {
+            const activeBridge = useEditorStore.getState().resourceBridge;
+            if (!activeBridge?.restoreLayerChecked) throw new Error('Checked red-eye undo restore is unavailable.');
+            if (!activeBridge.restoreLayerChecked(backupId, layer.id)) throw new Error('Could not restore red-eye undo snapshot.');
+          },
+          [finalId, backupId],
+          original.data.byteLength * 2,
+          { consumesFreshCanvas: true },
+        ),
+      });
+      dirtyRef.current = true;
+      showToast('Red-eye removal applied', 'success');
+      return canvasActionAppliedAtRevision('Red-eye removal', document.revision, commitWitness.revision);
+    } catch {
+      showToast('Could not apply red-eye removal without changing the layer.', 'error');
+      return canvasActionNoOp('Could not apply red-eye removal without changing the layer.', document.revision);
+    }
+  }, [commitCompletedResourceCommand, showToast]);
 
   const runWholeLayerPixelOp = useCallback(
     async (
