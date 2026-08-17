@@ -8,6 +8,8 @@ import {
   type CreativeStudioSessionV1, type ReferenceBoardItemV1, type ReferenceBoardV1, type StudioDigest, type StudioRoleV1, type StudioRuntimeSourceBindingV1, type StudioRuntimeSourceV1, type StudioTaskGraphV1,
 } from '../contracts';
 import { readExactDataRecord } from '../../core/exactData';
+import { digestCanonicalJson } from '../../core/digest';
+import { AUTOMATION_CORE_BUDGETS } from '../../core/budgets';
 import {
   CREATIVE_STUDIO_SYSTEM_PRESET_IDS_V1,
   type CreativeStudioSystemPresetIdV1,
@@ -44,7 +46,7 @@ export interface CreativeCouncilReadOnlyCritiquePortV1 { critique(input: Readonl
 export type CreativeCouncilCritiqueResultV1 = Readonly<{ readonly code: 'completed' | 'cancelled' | 'failed' | 'budget-exhausted' | 'invalid-input'; readonly critiques: readonly CreativeCouncilCritiqueV1[] }>;
 
 type CouncilRoundState = 'idle' | 'in-flight' | 'completed' | 'cancelled';
-interface LiveSessionState { readonly sessionDigest: StudioDigest; readonly generation: number; readonly sourceDigest: StudioDigest; readonly sourceRevision: number; readonly candidateSetDigest: StudioDigest; }
+interface LiveSessionState { readonly sessionDigest: StudioDigest; readonly generation: number; readonly sourceDigest: StudioDigest; readonly sourceRevision: number; readonly candidateSetDigest: StudioDigest; readonly sourceObject: object; readonly sourceHistoryObject: object; readonly documentReplacementEpoch: number; }
 interface LedgerState extends LiveSessionState { readonly votes: Set<string>; readonly rounds: Map<1 | 2, CouncilRoundState>; readonly controllers: Set<AbortController>; spent: number; closed: boolean; }
 const ledgerStates = new WeakMap<CreativeCouncilSessionLedgerV1, LedgerState>();
 const liveSessionStates = new WeakMap<CreativeCouncilLiveSessionCapabilityV1, LiveSessionState>();
@@ -96,7 +98,10 @@ async function verifyDirections(directions: readonly CreativeCouncilDirectionV1[
   return freeze(expected.map((direction) => direction.directionDigest));
 }
 async function candidateSetDigestV1(candidateDigests: readonly StudioDigest[]): Promise<StudioDigest> {
-  return digestCreativeStudioArtifactV1({ version: CREATIVE_STUDIO_V1, kind: 'studio-decision', candidateDigest: candidateDigests[0]!, rationale: candidateDigests.join(','), accepted: false });
+  return digestCanonicalJson({ version: CREATIVE_COUNCIL_V1, kind: 'creative-council-candidate-set', candidateDigests }, AUTOMATION_CORE_BUDGETS.parser, { domain: CREATIVE_COUNCIL_V1 });
+}
+async function councilTaskSubjectDigestV1(candidateDigest: StudioDigest, task: 'critique-candidate'): Promise<StudioDigest> {
+  return digestCanonicalJson({ version: CREATIVE_COUNCIL_V1, kind: 'creative-council-task-subject', task, candidateDigest }, AUTOMATION_CORE_BUDGETS.parser, { domain: CREATIVE_COUNCIL_V1 });
 }
 interface ValidatedCouncilMaterialV1 { readonly session: CreativeStudioSessionV1; readonly brief: CreativeStudioBriefV1; readonly brand: BrandPolicyV1 | null; readonly references: ReferenceBoardV1; readonly directions: readonly CreativeCouncilDirectionV1[]; readonly candidates: readonly DesignCandidateSpecV1[]; readonly candidateDigests: readonly StudioDigest[]; readonly candidateSetDigest: StudioDigest; readonly sessionDigest: StudioDigest; }
 async function validateCouncilMaterialV1(input: Readonly<{ session: CreativeStudioSessionV1; brief: CreativeStudioBriefV1; brandPolicy: BrandPolicyV1 | null; references: ReferenceBoardV1; directions: readonly CreativeCouncilDirectionV1[]; candidates: readonly DesignCandidateSpecV1[] }>): Promise<ValidatedCouncilMaterialV1 | null> {
@@ -114,22 +119,28 @@ async function validateCouncilMaterialV1(input: Readonly<{ session: CreativeStud
 function runtimeMatchesSession(runtime: StudioRuntimeSourceV1 | null, session: CreativeStudioSessionV1): runtime is StudioRuntimeSourceV1 {
   return runtime !== null && runtime.source.sourceDigest === session.source.sourceDigest && runtime.source.sourceRevision === session.source.sourceRevision && runtime.generation === session.generation;
 }
+function sameRuntimeWitness(left: StudioRuntimeSourceV1, right: StudioRuntimeSourceV1): boolean {
+  return left.sourceObject === right.sourceObject && left.sourceHistoryObject === right.sourceHistoryObject && left.documentReplacementEpoch === right.documentReplacementEpoch;
+}
+function stateMatchesRuntimeWitness(state: LiveSessionState, runtime: StudioRuntimeSourceV1): boolean {
+  return state.sourceObject === runtime.sourceObject && state.sourceHistoryObject === runtime.sourceHistoryObject && state.documentReplacementEpoch === runtime.documentReplacementEpoch;
+}
 export async function registerCreativeCouncilLiveSessionV1(input: Readonly<{ runtime: StudioRuntimeSourceBindingV1; session: CreativeStudioSessionV1; brief: CreativeStudioBriefV1; brandPolicy: BrandPolicyV1 | null; references: ReferenceBoardV1; directions: readonly CreativeCouncilDirectionV1[]; candidates: readonly DesignCandidateSpecV1[] }>): Promise<CreativeCouncilLiveSessionCapabilityV1 | null> {
   const material = await validateCouncilMaterialV1(input); if (!material) return null;
-  const current = input.runtime.readCurrentSource(); if (!runtimeMatchesSession(input.runtime, material.session) || !runtimeMatchesSession(current, material.session) || current.sourceObject !== input.runtime.sourceObject) return null;
+  const current = input.runtime.readCurrentSource(); if (!runtimeMatchesSession(input.runtime, material.session) || !runtimeMatchesSession(current, material.session) || !sameRuntimeWitness(current, input.runtime)) return null;
   let registry = liveSessionsBySource.get(input.runtime.sourceObject); if (!registry) { registry = new Map(); liveSessionsBySource.set(input.runtime.sourceObject, registry); }
   const key = `${material.session.source.sourceDigest}:${material.session.source.sourceRevision}:${material.candidateSetDigest}`;
-  const existing = registry.get(key); if (existing) return existing;
+  const existing = registry.get(key); if (existing) { const state = liveSessionStates.get(existing); return state && stateMatchesRuntimeWitness(state, input.runtime) && stateMatchesRuntimeWitness(state, current) ? existing : null; }
   if (registry.size >= CREATIVE_COUNCIL_BUDGETS_V1.maxLiveSessionsPerSource) return null;
   const capability = freeze({}) as CreativeCouncilLiveSessionCapabilityV1;
-  liveSessionStates.set(capability, { sessionDigest: material.sessionDigest, generation: material.session.generation, sourceDigest: material.session.source.sourceDigest, sourceRevision: material.session.source.sourceRevision, candidateSetDigest: material.candidateSetDigest }); registry.set(key, capability); return capability;
+  liveSessionStates.set(capability, { sessionDigest: material.sessionDigest, generation: material.session.generation, sourceDigest: material.session.source.sourceDigest, sourceRevision: material.session.source.sourceRevision, candidateSetDigest: material.candidateSetDigest, sourceObject: input.runtime.sourceObject, sourceHistoryObject: input.runtime.sourceHistoryObject, documentReplacementEpoch: input.runtime.documentReplacementEpoch }); registry.set(key, capability); return capability;
 }
 /** Opens one ledger only from a registered exact live-session capability. */
 export async function openCreativeCouncilSessionLedgerV1(input: Readonly<{ runtime: StudioRuntimeSourceBindingV1; liveSession: CreativeCouncilLiveSessionCapabilityV1; session: CreativeStudioSessionV1; brief: CreativeStudioBriefV1; brandPolicy: BrandPolicyV1 | null; references: ReferenceBoardV1; directions: readonly CreativeCouncilDirectionV1[]; candidates: readonly DesignCandidateSpecV1[] }>): Promise<CreativeCouncilSessionLedgerV1 | null> {
   const material = await validateCouncilMaterialV1(input); const live = liveSessionStates.get(input.liveSession);
   const current = input.runtime.readCurrentSource();
-  if (!material || !live || !runtimeMatchesSession(input.runtime, material.session) || !runtimeMatchesSession(current, material.session) || current.sourceObject !== input.runtime.sourceObject || live.sessionDigest !== material.sessionDigest || live.generation !== material.session.generation || live.sourceDigest !== material.session.source.sourceDigest || live.sourceRevision !== material.session.source.sourceRevision || live.candidateSetDigest !== material.candidateSetDigest) return null;
-  const existing = ledgersByLiveSession.get(input.liveSession); if (existing) return existing;
+  if (!material || !live || !runtimeMatchesSession(input.runtime, material.session) || !runtimeMatchesSession(current, material.session) || !sameRuntimeWitness(current, input.runtime) || !stateMatchesRuntimeWitness(live, input.runtime) || !stateMatchesRuntimeWitness(live, current) || live.sessionDigest !== material.sessionDigest || live.generation !== material.session.generation || live.sourceDigest !== material.session.source.sourceDigest || live.sourceRevision !== material.session.source.sourceRevision || live.candidateSetDigest !== material.candidateSetDigest) return null;
+  const existing = ledgersByLiveSession.get(input.liveSession); if (existing) { const state = ledgerStates.get(existing); return state && stateMatchesRuntimeWitness(state, input.runtime) && stateMatchesRuntimeWitness(state, current) ? existing : null; }
   const ledger = freeze({}) as CreativeCouncilSessionLedgerV1;
   ledgerStates.set(ledger, { ...live, votes: new Set(), rounds: new Map([[1, 'idle'], [2, 'idle']]), controllers: new Set(), spent: 0, closed: false }); ledgersByLiveSession.set(input.liveSession, ledger); return ledger;
 }
@@ -148,7 +159,7 @@ export async function createCreativeCouncilTaskPlanV1(input: Readonly<{ directio
   const taskRows = await Promise.all(input.directions.flatMap((direction, index) => [
     Promise.resolve({ task: 'draft-direction' as const, status: 'pending' as const, subjectDigest: direction.directionDigest, dependsOn: [] as StudioDigest[] }),
     Promise.resolve({ task: 'render-candidate' as const, status: 'pending' as const, subjectDigest: candidateDigests[index]!, dependsOn: [direction.directionDigest] }),
-    digestCreativeStudioArtifactV1({ version: CREATIVE_STUDIO_V1, kind: 'studio-decision', candidateDigest: candidateDigests[index]!, rationale: `council-critique-task-${index + 1}`, accepted: false }).then((subjectDigest) => ({ task: 'critique-candidate' as const, status: 'pending' as const, subjectDigest, dependsOn: [candidateDigests[index]!] })),
+    councilTaskSubjectDigestV1(candidateDigests[index]!, 'critique-candidate').then((subjectDigest) => ({ task: 'critique-candidate' as const, status: 'pending' as const, subjectDigest, dependsOn: [candidateDigests[index]!] })),
   ]));
   const graph = parseStudioTaskGraphV1({ version: CREATIVE_STUDIO_V1, kind: 'studio-task-graph', tasks: taskRows }); return graph ? freeze({ graph, directionDigests }) : null;
 }
@@ -175,7 +186,7 @@ export async function runCreativeCouncilCritiqueRoundV1(input: Readonly<{ round:
   if (!state || !live || !material || artifacts.some((artifact) => artifact === null) || input.artifacts.length !== 3) return freeze({ code: 'invalid-input', critiques: freeze([]) });
   const parsedArtifacts = artifacts as DesignCandidateArtifactV1[];
   const current = input.runtime.readCurrentSource();
-  if (!runtimeMatchesSession(input.runtime, material.session) || !runtimeMatchesSession(current, material.session) || current.sourceObject !== input.runtime.sourceObject || state.sessionDigest !== material.sessionDigest || state.generation !== material.session.generation || state.candidateSetDigest !== material.candidateSetDigest || live.sessionDigest !== material.sessionDigest || live.generation !== material.session.generation || live.candidateSetDigest !== material.candidateSetDigest || material.candidates.some((candidate, index) => parsedArtifacts[index]!.candidateDigest !== material.candidateDigests[index] || parsedArtifacts[index]!.source.sourceDigest !== candidate.source.sourceDigest || parsedArtifacts[index]!.source.sourceRevision !== candidate.source.sourceRevision)) return freeze({ code: 'invalid-input', critiques: freeze([]) });
+  if (!runtimeMatchesSession(input.runtime, material.session) || !runtimeMatchesSession(current, material.session) || !sameRuntimeWitness(current, input.runtime) || !stateMatchesRuntimeWitness(state, input.runtime) || !stateMatchesRuntimeWitness(state, current) || !stateMatchesRuntimeWitness(live, input.runtime) || !stateMatchesRuntimeWitness(live, current) || state.sessionDigest !== material.sessionDigest || state.generation !== material.session.generation || state.candidateSetDigest !== material.candidateSetDigest || live.sessionDigest !== material.sessionDigest || live.generation !== material.session.generation || live.candidateSetDigest !== material.candidateSetDigest || material.candidates.some((candidate, index) => parsedArtifacts[index]!.candidateDigest !== material.candidateDigests[index] || parsedArtifacts[index]!.source.sourceDigest !== candidate.source.sourceDigest || parsedArtifacts[index]!.source.sourceRevision !== candidate.source.sourceRevision)) return freeze({ code: 'invalid-input', critiques: freeze([]) });
   if (state.closed) return freeze({ code: 'budget-exhausted', critiques: freeze([]) });
   if (input.signal?.aborted) return freeze({ code: 'cancelled', critiques: freeze([]) });
   const roundState = state.rounds.get(input.round); const priorState = state.rounds.get(1); const slots = material.candidateDigests.flatMap((candidateDigest, index) => scheduledRoles(input.round, index).map((role) => voteKey(input.round, role, candidateDigest)));
@@ -186,7 +197,7 @@ export async function runCreativeCouncilCritiqueRoundV1(input: Readonly<{ round:
   for (let index = 0; index < 3; index += 1) for (const role of scheduledRoles(input.round, index)) {
     const result = await raceCritique({ port: input.critiquePort, role, brief: material.brief, candidate: material.candidates[index]!, artifact: parsedArtifacts[index]!, controllers: state.controllers, signal: input.signal });
     const after = input.runtime.readCurrentSource();
-    if (!runtimeMatchesSession(input.runtime, material.session) || !runtimeMatchesSession(after, material.session) || after.sourceObject !== input.runtime.sourceObject) { for (const controller of state.controllers) controller.abort(); state.rounds.set(input.round, 'cancelled'); return freeze({ code: 'failed', critiques: freeze(completed) }); }
+    if (!runtimeMatchesSession(input.runtime, material.session) || !runtimeMatchesSession(after, material.session) || !sameRuntimeWitness(after, input.runtime) || !stateMatchesRuntimeWitness(state, input.runtime) || !stateMatchesRuntimeWitness(state, after) || !stateMatchesRuntimeWitness(live, input.runtime) || !stateMatchesRuntimeWitness(live, after)) { for (const controller of state.controllers) controller.abort(); state.rounds.set(input.round, 'cancelled'); return freeze({ code: 'failed', critiques: freeze(completed) }); }
     if (state.closed || state.rounds.get(input.round) !== 'in-flight') return freeze({ code: 'cancelled', critiques: freeze(completed) });
     if (result.cancelled) { state.rounds.set(input.round, 'cancelled'); return freeze({ code: 'cancelled', critiques: freeze(completed) }); }
     if (result.failed) { state.rounds.set(input.round, 'cancelled'); return freeze({ code: 'failed', critiques: freeze(completed) }); }

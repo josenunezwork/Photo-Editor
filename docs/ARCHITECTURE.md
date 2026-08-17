@@ -53,7 +53,9 @@ bounded briefs, references, directions, candidate specifications, preview metada
 reviews, task graphs, decisions, receipts, and sessions. Its records are canonicalized
 and domain-separated-digested, but do not carry document identifiers, paths, bytes,
 ports, credentials, or mutation authority. Publication and Canvas materialization are
-not present in this boundary; the generic session transition deliberately cannot publish.
+not present in this boundary. The only publish transition requires an exact,
+capability-free receipt linked to the selected candidate and source generation; the
+future Canvas-owned materializer remains the sole mutation authority.
 
 ## Optional Hosted Control Plane
 

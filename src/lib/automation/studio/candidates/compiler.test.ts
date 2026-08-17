@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   CREATIVE_STUDIO_SYSTEM_PRESETS_V1,
   CREATIVE_STUDIO_SYSTEM_PRESET_IDS_V1,
+  CREATIVE_STUDIO_MATERIALIZATION_MAPPING_VERSION_V1,
+  CREATIVE_STUDIO_MATERIALIZER_VERSION_V1,
   compileCreativeStudioDirectionsV1,
   createSystemPresetCandidateSpecV1,
   verifyCompiledCandidateMaterializationDigestV1,
@@ -53,6 +55,8 @@ describe('Creative Studio fixed candidate compiler', () => {
       expect(validateCompiledCandidatePlanV1(candidate)).toBe(true);
       await expect(verifyCompiledCandidateMaterializationDigestV1(candidate)).resolves.toBe(true);
       expect(candidate.materializationDigest).toMatch(/^[0-9a-f]{64}$/);
+      expect(candidate.materializerVersion).toBe(CREATIVE_STUDIO_MATERIALIZER_VERSION_V1);
+      expect(candidate.mappingVersion).toBe(CREATIVE_STUDIO_MATERIALIZATION_MAPPING_VERSION_V1);
       expect(candidate.layoutFrames.every((frame) => [frame.x, frame.y, frame.width, frame.height].every((value) => Number.isInteger(value) && value >= 0 && value <= 10_000))).toBe(true);
     }
     expect(Object.isFrozen(result.candidates[0].steps)).toBe(true);
@@ -77,6 +81,7 @@ describe('Creative Studio fixed candidate compiler', () => {
     if (result.code !== 'compiled') return;
     const asymmetric = result.candidates[1];
     expect(asymmetric.steps).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'add-editable-shape-slot', shape: 'rectangle' })]));
+    expect(asymmetric.steps.map((step) => step.frame.role)).toEqual(['image', 'shape', 'headline', 'body', 'treatment']);
     const reordered = { ...asymmetric, steps: Object.freeze([asymmetric.steps[1]!, asymmetric.steps[0]!, ...asymmetric.steps.slice(2)]) };
     const missing = { ...asymmetric, steps: Object.freeze(asymmetric.steps.slice(1)) };
     const duplicated = { ...asymmetric, steps: Object.freeze([asymmetric.steps[0]!, asymmetric.steps[0]!, ...asymmetric.steps.slice(2)]) };
@@ -84,6 +89,8 @@ describe('Creative Studio fixed candidate compiler', () => {
     expect(validateCompiledCandidatePlanV1(missing)).toBe(false);
     expect(validateCompiledCandidatePlanV1(duplicated)).toBe(false);
     await expect(verifyCompiledCandidateMaterializationDigestV1({ ...asymmetric, materializationDigest: digest('d') })).resolves.toBe(false);
+    await expect(verifyCompiledCandidateMaterializationDigestV1({ ...asymmetric, materializerVersion: 'legacy-materializer' })).resolves.toBe(false);
+    await expect(verifyCompiledCandidateMaterializationDigestV1({ ...asymmetric, mappingVersion: 'legacy-mapping' })).resolves.toBe(false);
   });
 
   it('rejects arbitrary design values and geometry that do not match an audited preset', async () => {
