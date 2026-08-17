@@ -21,6 +21,7 @@ const PRIVATE_DATABASES = [
   'gimpshop-agent-run-history',
   'gimpshop-spatial-masks',
   'gimpshop-generated-references',
+  'gimpshop-creative-studio',
 ] as const;
 
 function isGimpshopKey(key: string): boolean {

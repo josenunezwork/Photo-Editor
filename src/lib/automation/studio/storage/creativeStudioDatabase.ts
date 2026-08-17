@@ -1,0 +1,154 @@
+/** Local-only, bounded Creative Studio persistence. */
+import {
+  canonicalCreativeStudioArtifactV1,
+  digestCreativeStudioArtifactV1,
+  parseBrandPolicyV1,
+  parseCreativeDirectionV1,
+  parseCreativeStudioBriefV1,
+  parseDesignCandidateSpecV1,
+  parseReferenceBoardV1,
+  parseCreativeStudioSessionV1,
+  parseDesignCandidateArtifactV1,
+  parseStudioDecisionV1,
+  transitionCreativeStudioSessionV1,
+  type CreativeStudioSessionV1,
+  type ReferenceBoardItemV1,
+  type StudioDigest,
+} from '../contracts';
+import { createAutomationIdbEnvelope, idbRequestResult, type AutomationIdbEnvelope } from '../../core/idb';
+
+export const CREATIVE_STUDIO_DB_NAME = 'gimpshop-creative-studio';
+export const CREATIVE_STUDIO_DB_VERSION = 1;
+export const CREATIVE_STUDIO_SESSIONS_STORE = 'sessions';
+export const CREATIVE_STUDIO_ARTIFACTS_STORE = 'artifacts';
+export const CREATIVE_STUDIO_REFERENCES_STORE = 'references';
+export const CREATIVE_STUDIO_PREVIEWS_STORE = 'previews';
+export const CREATIVE_STUDIO_STORAGE_POLICY = Object.freeze({ maxSessions: 20, maxArtifactsPerSession: 64, maxArtifacts: 512, maxPreviewsPerSession: 8, maxPreviews: 64, maxReferencesPerSession: 24 });
+const DIGEST = /^[a-f0-9]{64}$/u;
+
+export interface CreativeStudioDatabaseOptions {
+  readonly databaseName?: string;
+  readonly indexedDb?: IDBFactory;
+  readonly openTimeoutMs?: number;
+  readonly now?: () => number;
+  readonly openDatabase?: (name: string, version: number) => IDBOpenDBRequest;
+}
+export type CreativeStudioPersistence = 'persistent' | 'ephemeral';
+export type StudioSaveResult = Readonly<{ status: 'created' | 'existing' | 'conflict' | 'invalid' | 'quota-exceeded' | 'unavailable' | 'failed'; persistence: CreativeStudioPersistence }>;
+export interface StudioSessionSnapshotV1 { readonly sessionKey: StudioDigest; readonly version: number; readonly session: CreativeStudioSessionV1; readonly createdAt: number; readonly updatedAt: number; }
+export interface StudioListSessionsResultV1 { readonly sessions: readonly StudioSessionSnapshotV1[]; readonly corruptCount: number; readonly overflowCount: number; readonly persistence: CreativeStudioPersistence; }
+interface SessionRow extends StudioSessionSnapshotV1 { readonly kind: 'creative-studio-session-row-v1'; }
+interface ArtifactRow { readonly key: [StudioDigest, StudioDigest]; readonly sessionKey: StudioDigest; readonly digest: StudioDigest; readonly canonical: string; readonly createdAt: number; }
+/** Metadata only. ADR 0035 does not authorize durable reference pixels. */
+interface ReferenceRow { readonly key: [StudioDigest, StudioDigest]; readonly sessionKey: StudioDigest; readonly digest: StudioDigest; readonly role: ReferenceBoardItemV1['role']; readonly width: number; readonly height: number; readonly createdAt: number; }
+interface PreviewRow { readonly key: [StudioDigest, StudioDigest]; readonly sessionKey: StudioDigest; readonly digest: StudioDigest; readonly metadata: unknown; readonly createdAt: number; }
+
+function validKey(value: unknown): value is StudioDigest { return typeof value === 'string' && DIGEST.test(value); }
+function validTime(value: unknown): value is number { return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0; }
+function request<T>(value: IDBRequest<T>): Promise<T> { return idbRequestResult(value, 'Creative Studio storage request failed.'); }
+function row(value: unknown): SessionRow | null {
+  if (!value || typeof value !== 'object') return null;
+  const candidate = value as Partial<SessionRow>;
+  const keys = Object.keys(value as Record<string, unknown>).sort();
+  return keys.join(',') === 'createdAt,kind,session,sessionKey,updatedAt,version' && candidate.kind === 'creative-studio-session-row-v1' && validKey(candidate.sessionKey) && typeof candidate.version === 'number' && Number.isSafeInteger(candidate.version) && candidate.version >= 1 && validTime(candidate.createdAt) && validTime(candidate.updatedAt) && parseCreativeStudioSessionV1(candidate.session)
+    ? Object.freeze({ kind: candidate.kind, sessionKey: candidate.sessionKey, version: candidate.version, session: parseCreativeStudioSessionV1(candidate.session)!, createdAt: candidate.createdAt, updatedAt: candidate.updatedAt }) : null;
+}
+function artifact(value: unknown): unknown | null {
+  try { canonicalCreativeStudioArtifactV1(value); return value; } catch { return null; }
+}
+function canPersistReference(reference: ReferenceBoardItemV1): boolean { return validKey(reference.digest) && reference.width >= 1 && reference.width <= 2_048 && reference.height >= 1 && reference.height <= 2_048; }
+function terminal(session: CreativeStudioSessionV1): boolean {
+  return session.phase === 'published' || session.phase === 'cancelled' || session.phase === 'failed';
+}
+function artifactMatchesSession(session: CreativeStudioSessionV1, value: unknown, digest: StudioDigest): boolean {
+  const brief = parseCreativeStudioBriefV1(value);
+  if (brief) return false; // Brief is bound by its digest below, after the async canonical digest is known.
+  const candidate = parseDesignCandidateSpecV1(value);
+  if (candidate) return candidate.briefDigest === session.briefDigest && candidate.source.sourceDigest === session.source.sourceDigest && candidate.source.sourceRevision === session.source.sourceRevision;
+  const preview = parseDesignCandidateArtifactV1(value);
+  if (preview) return preview.source.sourceDigest === session.source.sourceDigest && preview.source.sourceRevision === session.source.sourceRevision && session.candidateDigests.includes(preview.candidateDigest);
+  const decision = parseStudioDecisionV1(value);
+  if (decision) return session.candidateDigests.includes(decision.candidateDigest);
+  // Brand, reference, direction, critique, task graph and receipt are closed
+  // parser-admitted metadata; none can carry a live identity or authority.
+  return Boolean(parseBrandPolicyV1(value) || parseReferenceBoardV1(value) || parseCreativeDirectionV1(value) || artifact(value));
+}
+
+export class CreativeStudioDatabase {
+  private readonly envelope: AutomationIdbEnvelope;
+  private readonly options: CreativeStudioDatabaseOptions;
+  private readonly ephemeralSessions = new Map<StudioDigest, SessionRow>();
+  private readonly ephemeralArtifacts = new Map<string, ArtifactRow>();
+  private readonly ephemeralReferences = new Map<string, ReferenceRow>();
+  private readonly ephemeralPreviews = new Map<string, PreviewRow>();
+  private forceEphemeral = false;
+  private openedPersistentStore = false;
+  constructor(options: CreativeStudioDatabaseOptions = {}) {
+    this.options = options;
+    this.forceEphemeral = !options.openDatabase && !(options.indexedDb ?? globalThis.indexedDB);
+    this.envelope = createAutomationIdbEnvelope({ databaseName: options.databaseName ?? CREATIVE_STUDIO_DB_NAME, version: CREATIVE_STUDIO_DB_VERSION, indexedDb: options.indexedDb, openDatabase: options.openDatabase, openTimeoutMs: options.openTimeoutMs, upgrade: (db) => {
+      if (!db.objectStoreNames.contains(CREATIVE_STUDIO_SESSIONS_STORE)) { const store = db.createObjectStore(CREATIVE_STUDIO_SESSIONS_STORE, { keyPath: 'sessionKey' }); store.createIndex('byUpdatedAt', 'updatedAt'); }
+      if (!db.objectStoreNames.contains(CREATIVE_STUDIO_ARTIFACTS_STORE)) { const store = db.createObjectStore(CREATIVE_STUDIO_ARTIFACTS_STORE, { keyPath: 'key' }); store.createIndex('bySessionKey', 'sessionKey'); }
+      if (!db.objectStoreNames.contains(CREATIVE_STUDIO_REFERENCES_STORE)) { const store = db.createObjectStore(CREATIVE_STUDIO_REFERENCES_STORE, { keyPath: 'key' }); store.createIndex('bySessionKey', 'sessionKey'); }
+      if (!db.objectStoreNames.contains(CREATIVE_STUDIO_PREVIEWS_STORE)) { const store = db.createObjectStore(CREATIVE_STUDIO_PREVIEWS_STORE, { keyPath: 'key' }); store.createIndex('bySessionKey', 'sessionKey'); }
+    }, messages: { unavailable: 'IndexedDB is unavailable; Creative Studio is using ephemeral local memory.', openFailed: 'Failed to open Creative Studio storage.', blocked: 'Creative Studio storage upgrade is blocked.', timeout: 'Timed out opening Creative Studio storage.', transactionAborted: 'Creative Studio storage transaction aborted.', transactionFailed: 'Creative Studio storage transaction failed.' } });
+  }
+  private get now(): number { return (this.options.now ?? Date.now)(); }
+  private key(sessionKey: StudioDigest, digest: StudioDigest): string { return `${sessionKey}:${digest}`; }
+  private async persistent<T>(work: (tx: IDBTransaction) => Promise<T>): Promise<T | null> {
+    if (this.forceEphemeral) return null;
+    try { const result = await this.envelope.transact([CREATIVE_STUDIO_SESSIONS_STORE, CREATIVE_STUDIO_ARTIFACTS_STORE, CREATIVE_STUDIO_REFERENCES_STORE, CREATIVE_STUDIO_PREVIEWS_STORE], 'readwrite', work); this.openedPersistentStore = true; return result; } catch { return null; }
+  }
+  async createSession(sessionKey: StudioDigest, session: unknown): Promise<StudioSaveResult> {
+    const parsed = parseCreativeStudioSessionV1(session); if (!validKey(sessionKey) || !parsed || parsed.phase !== 'briefing' || parsed.selectedCandidateDigest !== null || parsed.publishedReceiptDigest !== null || parsed.candidateDigests.length !== 0) return { status: 'invalid', persistence: this.forceEphemeral ? 'ephemeral' : 'persistent' };
+    const time = this.now; const candidate: SessionRow = Object.freeze({ kind: 'creative-studio-session-row-v1', sessionKey, version: 1, session: parsed, createdAt: time, updatedAt: time });
+    const persistent = await this.persistent(async (tx) => { const store = tx.objectStore(CREATIVE_STUDIO_SESSIONS_STORE); const existing = await request(store.get(sessionKey)); if (existing !== undefined) return row(existing)?.session && canonicalCreativeStudioArtifactV1(row(existing)!.session) === canonicalCreativeStudioArtifactV1(parsed) ? 'existing' as const : 'conflict' as const; const count = await request(store.count()); if (count >= CREATIVE_STUDIO_STORAGE_POLICY.maxSessions) { const rows = (await request(store.getAll())).map(row).filter((item): item is SessionRow => item !== null).filter((item) => terminal(item.session)).sort((a, b) => a.updatedAt - b.updatedAt); const evicted = rows[0]; if (!evicted) return 'invalid' as const; await request(store.delete(evicted.sessionKey)); await this.deleteRelatedInTransaction(tx, evicted.sessionKey); } await request(store.add(candidate)); return 'created' as const; });
+    if (persistent) return { status: persistent, persistence: 'persistent' };
+    if (!this.forceEphemeral) return { status: 'unavailable', persistence: 'persistent' };
+    const existing = this.ephemeralSessions.get(sessionKey); if (existing) return { status: canonicalCreativeStudioArtifactV1(existing.session) === canonicalCreativeStudioArtifactV1(parsed) ? 'existing' : 'conflict', persistence: 'ephemeral' };
+    if (!this.trimEphemeralSessions()) return { status: 'invalid', persistence: 'ephemeral' }; this.ephemeralSessions.set(sessionKey, candidate); return { status: 'created', persistence: 'ephemeral' };
+  }
+  async saveSession(sessionKey: StudioDigest, expectedVersion: number, session: unknown): Promise<StudioSaveResult> {
+    const parsed = parseCreativeStudioSessionV1(session); if (!validKey(sessionKey) || !Number.isSafeInteger(expectedVersion) || expectedVersion < 1 || !parsed) return { status: 'invalid', persistence: this.forceEphemeral ? 'ephemeral' : 'persistent' };
+    const save = (current: SessionRow | undefined): SessionRow | 'conflict' | 'invalid' => {
+      if (!current || current.version !== expectedVersion) return 'conflict';
+      if (current.session.source.sourceDigest !== parsed.source.sourceDigest || current.session.source.sourceRevision !== parsed.source.sourceRevision || current.session.briefDigest !== parsed.briefDigest) return 'invalid';
+      return transitionCreativeStudioSessionV1(current.session, parsed.phase, { candidateDigests: parsed.candidateDigests, selectedCandidateDigest: parsed.selectedCandidateDigest, publishedReceiptDigest: parsed.publishedReceiptDigest }) ? Object.freeze({ ...current, version: current.version + 1, session: parsed, updatedAt: this.now }) : 'invalid';
+    };
+    const persistent = await this.persistent(async (tx) => { const store = tx.objectStore(CREATIVE_STUDIO_SESSIONS_STORE); const next = save(row(await request(store.get(sessionKey))) ?? undefined); if (next === 'conflict' || next === 'invalid') return next; await request(store.put(next)); return 'created' as const; });
+    if (persistent) return { status: persistent, persistence: 'persistent' };
+    if (!this.forceEphemeral) return { status: 'unavailable', persistence: 'persistent' }; const next = save(this.ephemeralSessions.get(sessionKey)); if (next === 'conflict' || next === 'invalid') return { status: next, persistence: 'ephemeral' }; this.ephemeralSessions.set(sessionKey, next); return { status: 'created', persistence: 'ephemeral' };
+  }
+  async saveArtifact(sessionKey: StudioDigest, value: unknown): Promise<StudioSaveResult> {
+    const parsed = artifact(value); if (!validKey(sessionKey) || !parsed) return { status: 'invalid', persistence: this.forceEphemeral ? 'ephemeral' : 'persistent' };
+    const digest = await digestCreativeStudioArtifactV1(parsed); const candidate: ArtifactRow = Object.freeze({ key: [sessionKey, digest] as [StudioDigest, StudioDigest], sessionKey, digest, canonical: canonicalCreativeStudioArtifactV1(parsed), createdAt: this.now });
+    const persistent = await this.persistent(async (tx) => { const stored = row(await request(tx.objectStore(CREATIVE_STUDIO_SESSIONS_STORE).get(sessionKey))); if (!stored || !artifactMatchesSession(stored.session, parsed, digest)) return 'invalid' as const; if (parseCreativeStudioBriefV1(parsed) && digest !== stored.session.briefDigest) return 'invalid' as const; const store = tx.objectStore(CREATIVE_STUDIO_ARTIFACTS_STORE); const existing = await request(store.get(candidate.key)); if (existing !== undefined) return (existing as ArtifactRow).canonical === candidate.canonical ? 'existing' as const : 'conflict' as const; if (await request(store.count()) >= CREATIVE_STUDIO_STORAGE_POLICY.maxArtifacts || await request(store.index('bySessionKey').count(sessionKey)) >= CREATIVE_STUDIO_STORAGE_POLICY.maxArtifactsPerSession) return 'quota-exceeded' as const; await request(store.add(candidate)); return 'created' as const; });
+    if (persistent) return { status: persistent, persistence: 'persistent' }; if (!this.forceEphemeral) return { status: 'unavailable', persistence: 'persistent' };
+    const parent = this.ephemeralSessions.get(sessionKey); if (!parent || !artifactMatchesSession(parent.session, parsed, digest) || (parseCreativeStudioBriefV1(parsed) && digest !== parent.session.briefDigest)) return { status: 'invalid', persistence: 'ephemeral' }; const key = this.key(sessionKey, digest), existing = this.ephemeralArtifacts.get(key); if (existing) return { status: existing.canonical === candidate.canonical ? 'existing' : 'conflict', persistence: 'ephemeral' }; if (this.ephemeralArtifacts.size >= CREATIVE_STUDIO_STORAGE_POLICY.maxArtifacts || [...this.ephemeralArtifacts.values()].filter((item) => item.sessionKey === sessionKey).length >= CREATIVE_STUDIO_STORAGE_POLICY.maxArtifactsPerSession) return { status: 'quota-exceeded', persistence: 'ephemeral' }; this.ephemeralArtifacts.set(key, candidate); return { status: 'created', persistence: 'ephemeral' };
+  }
+  async saveReferenceMetadata(sessionKey: StudioDigest, reference: ReferenceBoardItemV1): Promise<StudioSaveResult> {
+    if (!validKey(sessionKey) || !canPersistReference(reference)) return { status: 'invalid', persistence: this.forceEphemeral ? 'ephemeral' : 'persistent' };
+    const candidate: ReferenceRow = Object.freeze({ key: [sessionKey, reference.digest] as [StudioDigest, StudioDigest], sessionKey, digest: reference.digest, role: reference.role, width: reference.width, height: reference.height, createdAt: this.now });
+    const persistent = await this.persistent(async (tx) => { if (await request(tx.objectStore(CREATIVE_STUDIO_SESSIONS_STORE).get(sessionKey)) === undefined) return 'invalid' as const; const store = tx.objectStore(CREATIVE_STUDIO_REFERENCES_STORE); if (await request(store.index('bySessionKey').count(sessionKey)) >= CREATIVE_STUDIO_STORAGE_POLICY.maxReferencesPerSession) return 'quota-exceeded' as const; if (await request(store.get(candidate.key)) !== undefined) return 'existing' as const; await request(store.add(candidate)); return 'created' as const; });
+    if (persistent) return { status: persistent, persistence: 'persistent' }; if (!this.forceEphemeral) return { status: 'unavailable', persistence: 'persistent' }; if (!this.ephemeralSessions.has(sessionKey)) return { status: 'invalid', persistence: 'ephemeral' }; const key = this.key(sessionKey, reference.digest); if (this.ephemeralReferences.has(key)) return { status: 'existing', persistence: 'ephemeral' }; if ([...this.ephemeralReferences.values()].filter((item) => item.sessionKey === sessionKey).length >= CREATIVE_STUDIO_STORAGE_POLICY.maxReferencesPerSession) return { status: 'quota-exceeded', persistence: 'ephemeral' }; this.ephemeralReferences.set(key, candidate); return { status: 'created', persistence: 'ephemeral' };
+  }
+  async savePreviewMetadata(sessionKey: StudioDigest, value: unknown): Promise<StudioSaveResult> {
+    const parsed = parseDesignCandidateArtifactV1(value); if (!validKey(sessionKey) || !parsed) return { status: 'invalid', persistence: this.forceEphemeral ? 'ephemeral' : 'persistent' };
+    const candidate: PreviewRow = Object.freeze({ key: [sessionKey, parsed.previewDigest] as [StudioDigest, StudioDigest], sessionKey, digest: parsed.previewDigest, metadata: parsed, createdAt: this.now });
+    const persistent = await this.persistent(async (tx) => { if (await request(tx.objectStore(CREATIVE_STUDIO_SESSIONS_STORE).get(sessionKey)) === undefined) return 'invalid' as const; const store = tx.objectStore(CREATIVE_STUDIO_PREVIEWS_STORE); if (await request(store.count()) >= CREATIVE_STUDIO_STORAGE_POLICY.maxPreviews || await request(store.index('bySessionKey').count(sessionKey)) >= CREATIVE_STUDIO_STORAGE_POLICY.maxPreviewsPerSession) return 'quota-exceeded' as const; const existing = await request(store.get(candidate.key)); if (existing !== undefined) return 'existing' as const; await request(store.add(candidate)); return 'created' as const; });
+    if (persistent) return { status: persistent, persistence: 'persistent' }; if (!this.forceEphemeral) return { status: 'unavailable', persistence: 'persistent' }; if (!this.ephemeralSessions.has(sessionKey)) return { status: 'invalid', persistence: 'ephemeral' }; const key = this.key(sessionKey, parsed.previewDigest); if (this.ephemeralPreviews.has(key)) return { status: 'existing', persistence: 'ephemeral' }; if ([...this.ephemeralPreviews.values()].filter((item) => item.sessionKey === sessionKey).length >= CREATIVE_STUDIO_STORAGE_POLICY.maxPreviewsPerSession) return { status: 'quota-exceeded', persistence: 'ephemeral' }; this.ephemeralPreviews.set(key, candidate); return { status: 'created', persistence: 'ephemeral' };
+  }
+  async listSessions(): Promise<StudioListSessionsResultV1> {
+    if (this.forceEphemeral) return this.listEphemeral();
+    try { const snapshot = await this.envelope.transact(CREATIVE_STUDIO_SESSIONS_STORE, 'readonly', async (tx) => { const store = tx.objectStore(CREATIVE_STUDIO_SESSIONS_STORE); return { total: await request(store.count()), rows: await request(store.getAll(undefined, CREATIVE_STUDIO_STORAGE_POLICY.maxSessions)) }; }); const sessions: StudioSessionSnapshotV1[] = []; let corruptCount = 0; for (const value of snapshot.rows) { const parsed = row(value); if (parsed) sessions.push(parsed); else corruptCount += 1; } sessions.sort((a, b) => b.updatedAt - a.updatedAt); return Object.freeze({ sessions: Object.freeze(sessions), corruptCount, overflowCount: Math.max(0, snapshot.total - snapshot.rows.length), persistence: 'persistent' }); } catch { this.forceEphemeral = true; return this.listEphemeral(); }
+  }
+  async deleteSession(sessionKey: StudioDigest): Promise<Readonly<{ status: 'deleted' | 'missing' | 'unavailable'; persistence: CreativeStudioPersistence }>> {
+    if (!validKey(sessionKey)) return { status: 'missing', persistence: this.forceEphemeral ? 'ephemeral' : 'persistent' };
+    const remove = async (store: IDBObjectStore): Promise<void> => { const index = store.index('bySessionKey'); const keys = await request(index.getAllKeys(sessionKey)); for (const key of keys) await request(store.delete(key)); };
+    const persistent = await this.persistent(async (tx) => { const sessions = tx.objectStore(CREATIVE_STUDIO_SESSIONS_STORE); if (await request(sessions.get(sessionKey)) === undefined) return 'missing' as const; await Promise.all([remove(tx.objectStore(CREATIVE_STUDIO_ARTIFACTS_STORE)), remove(tx.objectStore(CREATIVE_STUDIO_REFERENCES_STORE)), remove(tx.objectStore(CREATIVE_STUDIO_PREVIEWS_STORE))]); await request(sessions.delete(sessionKey)); return 'deleted' as const; });
+    if (persistent) return { status: persistent, persistence: 'persistent' }; if (!this.forceEphemeral) return { status: 'unavailable', persistence: 'persistent' }; const existed = this.ephemeralSessions.delete(sessionKey); for (const map of [this.ephemeralArtifacts, this.ephemeralReferences, this.ephemeralPreviews]) for (const [key, value] of map) if (value.sessionKey === sessionKey) map.delete(key); return { status: existed ? 'deleted' : 'missing', persistence: 'ephemeral' };
+  }
+  private async deleteRelatedInTransaction(tx: IDBTransaction, sessionKey: StudioDigest): Promise<void> { for (const name of [CREATIVE_STUDIO_ARTIFACTS_STORE, CREATIVE_STUDIO_REFERENCES_STORE, CREATIVE_STUDIO_PREVIEWS_STORE]) { const store = tx.objectStore(name); const keys = await request(store.index('bySessionKey').getAllKeys(sessionKey)); for (const key of keys) await request(store.delete(key)); } }
+  private trimEphemeralSessions(): boolean { if (this.ephemeralSessions.size < CREATIVE_STUDIO_STORAGE_POLICY.maxSessions) return true; const oldest = [...this.ephemeralSessions.values()].filter((item) => terminal(item.session)).sort((a, b) => a.updatedAt - b.updatedAt)[0]; if (!oldest) return false; this.ephemeralSessions.delete(oldest.sessionKey); for (const map of [this.ephemeralArtifacts, this.ephemeralReferences, this.ephemeralPreviews]) for (const [key, value] of map) if (value.sessionKey === oldest.sessionKey) map.delete(key); return true; }
+  private listEphemeral(): StudioListSessionsResultV1 { const sessions = [...this.ephemeralSessions.values()].sort((a, b) => b.updatedAt - a.updatedAt); return Object.freeze({ sessions: Object.freeze(sessions), corruptCount: 0, overflowCount: 0, persistence: 'ephemeral' }); }
+}
