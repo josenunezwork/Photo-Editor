@@ -11,7 +11,7 @@ import {
   type LocalSegmentationCandidateKind,
   type LocalSegmentationSourceBinding,
 } from '@/lib/automation/spatial/localSegmentation';
-import { LocalSegmentationCancelledError, LocalSegmentationRuntime } from '@/lib/automation/spatial/localSegmentationRuntime';
+import type { LocalSegmentationRuntime } from '@/ui/canvas/segmentation-lazy/localSegmentationRuntime';
 
 type SegmentationRunner = Pick<LocalSegmentationRuntime, 'segment'> & Partial<Pick<LocalSegmentationRuntime, 'dispose'>>;
 
@@ -117,7 +117,9 @@ export function LocalSegmentationMaskPanel({ binding, source, treatment, disable
         : new Uint8Array(decoded!.data.buffer.slice(decoded!.data.byteOffset, decoded!.data.byteOffset + decoded!.data.byteLength));
       if (pixels.length !== binding.width * binding.height * 4) throw new Error('The local source pixels no longer match this review.');
       setPreviewPixels(new Uint8Array(pixels));
-      const runtime = runtimeRef.current ?? (createRuntime ? createRuntime() : new LocalSegmentationRuntime());
+      const runtime = runtimeRef.current ?? (createRuntime
+        ? createRuntime()
+        : new (await import('@/ui/canvas/segmentation-lazy/localSegmentationRuntime')).LocalSegmentationRuntime());
       runtimeRef.current = runtime;
       const next = await runtime.segment({ binding, rgba: pixels, kind, threshold, signal: controller.signal });
       if (controller.signal.aborted || controllerRef.current !== controller) return;
@@ -125,7 +127,7 @@ export function LocalSegmentationMaskPanel({ binding, source, treatment, disable
       setMessage(`${candidateLabel(kind)} candidate ready. Review the overlay, then explicitly choose Use This Mask.`);
     } catch (error) {
       if (controllerRef.current !== controller) return;
-      if (error instanceof LocalSegmentationCancelledError || controller.signal.aborted) {
+      if ((error instanceof Error && error.name === 'LocalSegmentationCancelledError') || controller.signal.aborted) {
         setMessage('Local candidate generation was cancelled.');
       } else {
         setMessage('This device could not generate a local segmentation candidate. Keep using manual regions or try again.');

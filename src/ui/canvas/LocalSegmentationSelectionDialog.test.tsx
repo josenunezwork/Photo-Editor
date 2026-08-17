@@ -5,7 +5,7 @@ import {
   createLocalSegmentationSelectionCandidate,
   type LocalSegmentationSourceBinding,
 } from '@/lib/automation/spatial/localSegmentation';
-import { localSegmentationPreviewPixel, localSegmentationSelectionCoverage } from './LocalSegmentationSelectionDialog';
+import { localSegmentationPreviewPixel, localSegmentationSelectionCoverage } from './segmentation-lazy/LocalSegmentationSelectionDialog';
 
 function binding(): LocalSegmentationSourceBinding {
   return {
