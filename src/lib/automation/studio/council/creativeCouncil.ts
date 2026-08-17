@@ -7,7 +7,7 @@ import {
   type DesignCandidateArtifactV1, type DesignCandidateSpecV1, type DesignCritiqueV1,
   type CreativeStudioSessionV1, type ReferenceBoardItemV1, type ReferenceBoardV1, type StudioDigest, type StudioRoleV1, type StudioRuntimeSourceBindingV1, type StudioRuntimeSourceV1, type StudioTaskGraphV1,
 } from '../contracts';
-import { readExactDataRecord } from '../../core';
+import { readExactDataRecord } from '../../core/exactData';
 
 const freeze = <T,>(value: T): T => Object.freeze(value);
 export const CREATIVE_COUNCIL_V1 = 'creative-council-v1' as const;

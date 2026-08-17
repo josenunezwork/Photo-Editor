@@ -29,6 +29,9 @@ export interface StudioRuntimeSourceV1 {
   readonly source: StudioSourceBindingV1;
   readonly generation: number;
 }
+export interface StudioRuntimeSourceBindingV1 extends StudioRuntimeSourceV1 {
+  readonly readCurrentSource: () => StudioRuntimeSourceV1 | null;
+}
 export interface StudioSourceBindingV1 { readonly sourceDigest: StudioDigest; readonly sourceRevision: number; }
 export interface CreativeStudioBriefV1 { readonly version: typeof CREATIVE_STUDIO_V1; readonly kind: 'creative-studio-brief'; readonly objective: string; readonly audience: string; readonly deliverable: string; readonly hierarchy: readonly string[]; readonly requiredCopy: readonly string[]; readonly constraints: readonly string[]; readonly acceptanceCriteria: readonly string[]; }
 export interface BrandPolicyV1 { readonly version: typeof CREATIVE_STUDIO_V1; readonly kind: 'brand-policy'; readonly summary: string; readonly allowedColors: readonly string[]; readonly allowedFontFamilies: readonly string[]; readonly rules: readonly string[]; }
