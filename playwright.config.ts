@@ -13,7 +13,7 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium-desktop',
-      testMatch: /(?:automation-execution-gate|editor-canary|home-library|theme-appearance|ux-intuitiveness)\.spec\.ts/,
+      testMatch: /(?:automation-execution-gate|editor-canary|home-library|theme-appearance|ux-intuitiveness|lut3d\.parity\.browser)\.spec\.ts/,
       use: { viewport: { width: 1440, height: 1000 } },
     },
     {

@@ -643,6 +643,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
           : 'Raster layer';
   const effectCount = activeLayer.effects.length;
   const enabledEffectCount = activeLayer.effects.filter((effect) => effect.enabled).length;
+  const allEffectsUnavailable = effectCount > 0 && activeLayer.effects.every((effect) => effect.disabledReason === 'missing-lut-asset' && !effect.enabled);
   const effectStackToggle = effectStackToggleMeta(activeLayer.name, effectCount, enabledEffectCount);
   const saveLookMeta = effectPresetSaveMeta(effectCount);
   const EffectStackIcon = effectStackToggle.nextEnabled ? Eye : EyeOff;
@@ -785,12 +786,12 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
           <div className="flex items-center gap-1">
             <TooltipIconButton
               active={effectStackToggle.active}
-              disabled={effectCount === 0}
+              disabled={effectCount === 0 || allEffectsUnavailable}
               label={effectStackToggle.ariaLabel}
               onClick={() => setEffectStackEnabled(activeLayer.id, effectStackToggle.nextEnabled)}
               side="bottom"
               size="sm"
-              tooltip={effectStackToggle.tooltip}
+              tooltip={allEffectsUnavailable ? 'Every LUT asset in this stack is unavailable' : effectStackToggle.tooltip}
             >
               <EffectStackIcon aria-hidden="true" className="h-3.5 w-3.5" />
             </TooltipIconButton>
@@ -3725,6 +3726,7 @@ function EffectRow({ active, canMoveDown, canMoveUp, dragging, dropIndicator, no
   const rowMeta = effectRowMetaText(node);
   const rowMetaWithSolo = rowMeta + (soloing ? ' · Solo preview' : '');
   const VisibilityIcon = node.enabled ? Eye : EyeOff;
+  const unavailable = node.disabledReason === 'missing-lut-asset' && !node.enabled;
 
   return (
     <div
@@ -3782,10 +3784,11 @@ function EffectRow({ active, canMoveDown, canMoveUp, dragging, dropIndicator, no
           <ArrowDown aria-hidden="true" className="h-3.5 w-3.5" />
         </IconButton>
       </Tooltip>
-      <Tooltip content={(node.enabled ? 'Disable ' : 'Enable ') + definition.label + ' effect'} side="left">
+      <Tooltip content={unavailable ? 'This LUT asset is unavailable' : (node.enabled ? 'Disable ' : 'Enable ') + definition.label + ' effect'} side="left">
         <IconButton
           active={!node.enabled}
-          label={(node.enabled ? 'Disable ' : 'Enable ') + definition.label + ' effect'}
+          disabled={unavailable}
+          label={unavailable ? definition.label + ' effect unavailable' : (node.enabled ? 'Disable ' : 'Enable ') + definition.label + ' effect'}
           onClick={(event) => {
             event.stopPropagation();
             onToggle();

@@ -213,6 +213,42 @@ describe('.gimpshop archive safety', () => {
 });
 
 describe('project local 3D LUT assets', () => {
+  it('rejects duplicate local ids or digest rows while writing an archive', async () => {
+    const cube = { title: null, size: 2, domainMin: [0, 0, 0] as const, domainMax: [1, 1, 1] as const, data: new Float32Array(24).fill(0.2) };
+    const first = await createLutAsset('lut-first', cube);
+    const second = await createLutAsset('lut-second', cube);
+    await expect(createGimpshopArchive({
+      document: createDocument({ name: 'Duplicate LUT', width: 2, height: 2, layers: [], lutAssets: { [first.id]: first, [second.id]: second } }),
+      viewport: { zoom: 1, panX: 0, panY: 0 }, readLayerPixels: () => null, readMaskPixels: () => null,
+    })).rejects.toThrow(/duplicate or invalid local 3D LUT/i);
+  });
+
+  it('rejects duplicate LUT manifest rows before decoding binary data', async () => {
+    const asset = await createLutAsset('lut-row', { title: null, size: 2, domainMin: [0, 0, 0], domainMax: [1, 1, 1], data: new Float32Array(24).fill(0.2) });
+    const archive = await createGimpshopArchive({
+      document: createDocument({ name: 'Rows', width: 2, height: 2, layers: [], lutAssets: { [asset.id]: asset } }),
+      viewport: { zoom: 1, panX: 0, panY: 0 }, readLayerPixels: () => null, readMaskPixels: () => null,
+    });
+    const duplicate = rewriteProjectArchive(archive, (manifest) => {
+      const rows = manifest.document.lutAssets as Array<unknown>;
+      manifest.document.lutAssets = [...rows, rows[0]!];
+    });
+    await expect(parseGimpshopProject(projectFile(duplicate))).rejects.toThrow(/duplicate 3D LUT asset rows/i);
+  });
+
+  it('rejects a duplicate identity even when the first manifest row is malformed', async () => {
+    const asset = await createLutAsset('lut-row-invalid-first', { title: null, size: 2, domainMin: [0, 0, 0], domainMax: [1, 1, 1], data: new Float32Array(24).fill(0.2) });
+    const archive = await createGimpshopArchive({
+      document: createDocument({ name: 'Rows', width: 2, height: 2, layers: [], lutAssets: { [asset.id]: asset } }),
+      viewport: { zoom: 1, panX: 0, panY: 0 }, readLayerPixels: () => null, readMaskPixels: () => null,
+    });
+    const duplicate = rewriteProjectArchive(archive, (manifest) => {
+      const row = (manifest.document.lutAssets as Array<Record<string, unknown>>)[0]!;
+      manifest.document.lutAssets = [{ ...row, size: 1 }, row];
+    });
+    await expect(parseGimpshopProject(projectFile(duplicate))).rejects.toThrow(/duplicate 3D LUT asset rows/i);
+  });
+
   it('round-trips immutable binary LUT data and drops a tampered payload', async () => {
     const asset = await createLutAsset('lut-1', {
       title: 'Identity', size: 2, domainMin: [0, 0, 0], domainMax: [1, 1, 1],
@@ -224,7 +260,13 @@ describe('project local 3D LUT assets', () => {
       readLayerPixels: () => null,
       readMaskPixels: () => null,
     });
-    expect((await parseGimpshopProject(projectFile(archive))).document.lutAssets['lut-1']?.digest).toBe(asset.digest);
+    const parsed = await parseGimpshopProject(projectFile(archive));
+    expect(parsed.document.lutAssets['lut-1']?.digest).toBe(asset.digest);
+    // Archive decode must not hand the runtime a raw payload buffer bearing a
+    // fixed digest: mutation of a retrieved copy cannot drift later reads.
+    const exposed = parsed.document.lutAssets['lut-1']!.data;
+    exposed[0] = 99;
+    expect(parsed.document.lutAssets['lut-1']!.data[0]).toBeCloseTo(0.25);
     const corrupt = rewriteProjectArchive(archive, (manifest, files) => {
       const entry = (manifest.document.lutAssets as Array<{ asset: string }>)[0]!;
       files[entry.asset]![0] ^= 0xff;

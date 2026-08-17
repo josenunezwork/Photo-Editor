@@ -59,6 +59,9 @@ interface Lut3dCacheEntry {
   texture: Texture3D;
 }
 
+/** Keep optional document-local LUT textures bounded even on long-lived tabs. */
+const MAX_3D_LUT_TEXTURES = 16;
+
 export interface EffectResult {
   texture: Texture;
   framebuffer: Framebuffer | null;
@@ -102,6 +105,13 @@ export class OpExecutor {
   /** Called by the compositor for each document render; no global asset registry exists. */
   setDocumentLutAssets(assets: DocumentLutAssets): void {
     this.lutAssets = assets;
+    const live = new Set(Object.values(assets).map((asset) => asset.digest));
+    for (const [id, entry] of this.lut3dCache) {
+      if (!live.has(entry.key)) {
+        entry.texture.destroy();
+        this.lut3dCache.delete(id);
+      }
+    }
   }
 
   applyLayerEffects(layerId: string, source: Texture, effects: AdjustmentNode[], sourceRevision: number | string, selectionClip: SelectionClip | null = null): Texture {
@@ -1687,11 +1697,21 @@ export class OpExecutor {
   }
 
   private lut3d(asset: LutAsset): Texture3D {
-    const cached = this.lut3dCache.get(asset.id);
-    if (cached?.key === asset.digest) return cached.texture;
+    const cached = this.lut3dCache.get(asset.digest);
+    if (cached?.key === asset.digest) {
+      this.lut3dCache.delete(asset.digest);
+      this.lut3dCache.set(asset.digest, cached);
+      return cached.texture;
+    }
     cached?.texture.destroy();
     const texture = new Texture3D(this.gl, asset.size, asset.data);
-    this.lut3dCache.set(asset.id, { key: asset.digest, texture });
+    this.lut3dCache.set(asset.digest, { key: asset.digest, texture });
+    while (this.lut3dCache.size > MAX_3D_LUT_TEXTURES) {
+      const oldest = this.lut3dCache.entries().next().value as [string, Lut3dCacheEntry] | undefined;
+      if (!oldest) break;
+      this.lut3dCache.delete(oldest[0]);
+      oldest[1].texture.destroy();
+    }
     return texture;
   }
 
