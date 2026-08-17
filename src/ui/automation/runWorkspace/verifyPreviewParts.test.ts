@@ -31,7 +31,7 @@ function part(overrides: Partial<AgentVerifyPreviewPartInputV1> = {}): AgentVeri
 }
 
 const DOCUMENT = { width: 400, height: 300 };
-const AFTER = { width: 1, height: 1 };
+const AFTER = part();
 
 describe("assembleAgentVerifyPreviewPartsV1", () => {
   it("assembles before/after/diff in pinned order with the stated document mapping", () => {
@@ -129,6 +129,27 @@ describe("assembleAgentVerifyPreviewPartsV1", () => {
         before: part({ dataUrl: "data:image/jpeg;base64,AAAA" }),
       }),
     ).toBeNull();
+  });
+
+  it("keeps the primary preview and deterministically omits lower-priority parts at the aggregate wire budget", () => {
+    const nearlyFull = "data:image/png;base64," + "A".repeat(1_398_100);
+    const primary = part({ dataUrl: nearlyFull, byteLength: 1_048_560 });
+    const extra = part({ dataUrl: "data:image/png;base64," + "A".repeat(650_000), byteLength: 487_500 });
+    const assembly = assembleAgentVerifyPreviewPartsV1({
+      document: DOCUMENT,
+      after: primary,
+      before: extra,
+      diff: extra,
+      crop: { image: extra, rect: { x: 0, y: 0, width: 10, height: 10 } },
+    });
+    expect(assembly).not.toBeNull();
+    expect(assembly!.manifest.parts.map((entry) => entry.role)).toEqual(["before", "after"]);
+    expect(assembly!.previewParts.map((entry) => entry.role)).toEqual(["before"]);
+    expect(assembly!.manifest.omittedParts).toEqual([
+      { role: "diff", reason: "aggregate-wire-budget" },
+      { role: "crop", reason: "aggregate-wire-budget" },
+    ]);
+    expect(assembly!.omittedParts).toEqual(assembly!.manifest.omittedParts);
   });
 });
 

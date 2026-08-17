@@ -19,6 +19,7 @@ import {
 } from './aiTreatmentCompanion';
 import { readBoundedJsonResponseText } from './boundedJsonResponse';
 import { GEMINI_AGENT_RUN_MODEL } from './providerDefaults';
+import { AGENT_TURN_MAX_REQUEST_WIRE_BYTES_V1 } from '../core/agentTurnWireBudget';
 
 /** Browser-only paths for the separately enabled, local Agent Run companion. */
 export const LOCAL_AGENT_COMPANION_STATUS_PATH = '/__gimpshop/local-ai/agent/status';
@@ -477,12 +478,23 @@ export async function requestAgentCompanionTurn(requestValue: unknown | AgentTur
   const nonce = documentRef ? localAiCompanionNonce(documentRef) : null;
   if (!nonce || !locationRef) throw new AgentCompanionFailureError('companion-unavailable');
   if (options.signal?.aborted) throw new AgentCompanionFailureError('cancelled');
+  let body: string;
+  try {
+    body = serializeAgentCompanionRequest(request);
+  } catch {
+    // Preserve the browser boundary's existing fail-closed classification if
+    // a compromised parser returns an unsafe value after validation.
+    throw new AgentCompanionFailureError('companion-unavailable');
+  }
+  if (utf8ByteLengthExceeds(body, AGENT_TURN_MAX_REQUEST_WIRE_BYTES_V1)) {
+    throw new AgentCompanionFailureError('invalid-request');
+  }
 
   const streamingRequested = options.onStreamEvent !== undefined;
   let response: AgentTurnWire;
   try {
     response = await fetchLocalAgentCompanion(options.fetcher ?? fetch, localUrl(LOCAL_AGENT_COMPANION_TURN_PATH, locationRef), {
-      body: serializeAgentCompanionRequest(request), credentials: 'same-origin',
+      body, credentials: 'same-origin',
       // The established companion idiom advertises exactly one streamed media
       // type; a companion that does not stream ignores it and replies JSON.
       // ADR 0013: the arming header exists only on an armed turn. An un-armed

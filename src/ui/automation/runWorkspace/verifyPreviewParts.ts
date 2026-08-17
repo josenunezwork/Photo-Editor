@@ -26,6 +26,10 @@ import {
   type AgentPreviewPartImageV1,
   type AgentPreviewPartRoleV1,
 } from "@/lib/automation/agent/agentRunProtocol";
+import {
+  selectAgentPreviewPartsForWireBudgetV1,
+  type AgentPreviewWireOmissionReasonV1,
+} from "@/lib/automation/core/agentTurnWireBudget";
 
 const MAX_PART_BYTES = 1024 * 1024;
 const SHA256 = /^[a-f0-9]{64}$/;
@@ -45,12 +49,14 @@ export interface AgentVerifyPreviewAssemblyV1 {
   readonly manifest: AgentPreviewManifestV1;
   /** Rides as the turn request's `previewParts` (everything but the primary preview slot). */
   readonly previewParts: readonly AgentPreviewPartImageV1[];
+  /** Explicit, transmitted reason for any valid part omitted by the wire budget. */
+  readonly omittedParts: readonly Readonly<{ role: AgentPreviewPartRoleV1; reason: AgentPreviewWireOmissionReasonV1 }>[];
 }
 
 export interface AgentVerifyPreviewAssemblyInputV1 {
   readonly document: Readonly<{ width: number; height: number }>;
   /** The fresh post-mutation capture; it rides the primary `observation.preview` slot. */
-  readonly after: Readonly<{ width: number; height: number }>;
+  readonly after: AgentVerifyPreviewPartInputV1;
   readonly before?: AgentVerifyPreviewPartInputV1 | null;
   readonly diff?: AgentVerifyPreviewPartInputV1 | null;
   readonly crop?: Readonly<{
@@ -104,30 +110,43 @@ export function assembleAgentVerifyPreviewPartsV1(
   const crop = input.crop ?? null;
   if (!before && !diff && !crop) return null;
   if ((before && !validPart(before)) || (diff && !validPart(diff)) || (crop && !validPart(crop.image))) return null;
+  if (!validPart(input.after)) return null;
+  const candidates = [
+    ...(before ? [Object.freeze({ role: 'before' as const, part: before, dataUrl: before.dataUrl })] : []),
+    ...(diff ? [Object.freeze({ role: 'diff' as const, part: diff, dataUrl: diff.dataUrl })] : []),
+    ...(crop ? [Object.freeze({ role: 'crop' as const, part: crop.image, dataUrl: crop.image.dataUrl })] : []),
+  ];
+  const selection = selectAgentPreviewPartsForWireBudgetV1(input.after.dataUrl, candidates);
+  if (!selection) return null;
+  const sent = new Map(selection.included.map((candidate) => [candidate.role, candidate.part]));
   const manifestParts: { role: AgentPreviewPartRoleV1; width: number; height: number }[] = [];
   const previewParts: AgentPreviewPartImageV1[] = [];
-  if (before) {
-    manifestParts.push({ role: "before", width: before.width, height: before.height });
-    previewParts.push(image("before", before));
+  const sentBefore = sent.get('before');
+  const sentDiff = sent.get('diff');
+  const sentCrop = sent.get('crop');
+  if (sentBefore) {
+    manifestParts.push({ role: "before", width: sentBefore.width, height: sentBefore.height });
+    previewParts.push(image("before", sentBefore));
   }
   // The primary preview is labeled `after` only when a transition part rides
   // beside it; a crop-only observation honestly labels it `current`.
-  manifestParts.push({ role: before || diff ? "after" : "current", width: input.after.width, height: input.after.height });
-  if (diff) {
-    manifestParts.push({ role: "diff", width: diff.width, height: diff.height });
-    previewParts.push(image("diff", diff));
+  manifestParts.push({ role: sentBefore || sentDiff ? "after" : "current", width: input.after.width, height: input.after.height });
+  if (sentDiff) {
+    manifestParts.push({ role: "diff", width: sentDiff.width, height: sentDiff.height });
+    previewParts.push(image("diff", sentDiff));
   }
-  if (crop) {
-    manifestParts.push({ role: "crop", width: crop.image.width, height: crop.image.height });
-    previewParts.push(image("crop", crop.image));
+  if (sentCrop) {
+    manifestParts.push({ role: "crop", width: sentCrop.width, height: sentCrop.height });
+    previewParts.push(image("crop", sentCrop));
   }
   const manifest = parseAgentPreviewManifestV1({
     parts: manifestParts,
     document: { width: input.document.width, height: input.document.height },
-    ...(crop ? { cropRect: { ...crop.rect } } : {}),
+    ...(sentCrop && crop ? { cropRect: { ...crop.rect } } : {}),
+    ...(selection.omitted.length > 0 ? { omittedParts: selection.omitted } : {}),
   });
   if (!manifest) return null;
-  return Object.freeze({ manifest, previewParts: Object.freeze(previewParts) });
+  return Object.freeze({ manifest, previewParts: Object.freeze(previewParts), omittedParts: selection.omitted });
 }
 
 /**

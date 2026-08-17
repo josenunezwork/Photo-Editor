@@ -111,9 +111,41 @@ describe('agent execution policy', () => {
 
     const mask = { name: 'gimpshop.manage_layer_mask', arguments: { operation: 'add-white-mask' } };
     expect(classifyAgentExecutionCall(mask, options({ activeLayerHandle: 'layer-1', goal: 'Prepare a warm composite treatment.', approvedPlanStep: plan('gimpshop.manage_layer_mask', 'add-white-mask', 'active-layer') }))).toMatchObject({ code: 'allowed_layer_mask' });
+    expect(classifyAgentExecutionCall(mask, options({ activeLayerHandle: 'layer-1', goal: 'Prepare a warm composite treatment.', approvedPlanStep: plan('gimpshop.manage_layer_mask', 'add-black-mask', 'active-layer') }))).toMatchObject({ code: 'layer_mask_goal_unproven' });
+    expect(classifyAgentExecutionCall(mask, options({ activeLayerHandle: 'layer-1', goal: 'Prepare a warm composite treatment.', approvedPlanStep: plan('gimpshop.manage_layer_mask', 'add-white-mask', 'document') }))).toMatchObject({ code: 'layer_mask_goal_unproven' });
+    expect(classifyAgentExecutionCall(mask, options({ activeLayerHandle: 'layer-1', goal: 'Do not add a white mask to the active layer.', approvedPlanStep: plan('gimpshop.manage_layer_mask', 'add-white-mask', 'active-layer') }))).toMatchObject({ code: 'layer_mask_goal_unproven' });
 
     const text = { name: 'gimpshop.add_text_layer', arguments: { content: 'Summer sale', fontSize: 32 } };
     expect(classifyAgentExecutionCall(text, options({ activeLayerHandle: 'layer-1', goal: 'Prepare a warm composite treatment.', approvedPlanStep: plan('gimpshop.add_text_layer', undefined, 'document') }))).toMatchObject({ code: 'allowed_recipe_action' });
+  });
+
+  it('admits layer masks only with exact local proof and defers spatial mask goals to review', () => {
+    const white = { name: 'gimpshop.manage_layer_mask', arguments: { operation: 'add-white-mask' } };
+    const black = { name: 'gimpshop.manage_layer_mask', arguments: { operation: 'add-black-mask' } };
+    const selected = status();
+    selected.selection = { active: true, bounds: { x: 1, y: 1, w: 40, h: 40 }, feather: 0, height: 40, width: 40 };
+    const fromSelection = { name: 'gimpshop.manage_layer_mask', arguments: { operation: 'add-mask-from-selection' } };
+
+    expect(classifyAgentExecutionCall(white, options({ activeLayerHandle: 'layer-1', goal: 'Add a white layer mask to the active layer.' }))).toMatchObject({ code: 'allowed_layer_mask' });
+    expect(classifyAgentExecutionCall(black, options({ activeLayerHandle: 'layer-1', goal: 'Add a black layer mask to the active layer.' }))).toMatchObject({ code: 'allowed_layer_mask' });
+    for (const goal of [
+      'Prepare a warm composite treatment.',
+      'Do not add a white layer mask to the active layer.',
+      'Can you add a white layer mask to the active layer?',
+      'Add a black layer mask to the active layer.',
+      'Add a white layer mask to the document.',
+    ]) expect(classifyAgentExecutionCall(white, options({ activeLayerHandle: 'layer-1', goal }))).toMatchObject({ code: 'layer_mask_goal_unproven' });
+
+    expect(classifyAgentExecutionCall(fromSelection, options({
+      activeLayerHandle: 'layer-1', goal: 'Add a layer mask from the active selection to the active layer.', status: selected, basedOnStatus: selected,
+    }))).toMatchObject({ code: 'allowed_layer_mask' });
+    expect(classifyAgentExecutionCall(fromSelection, options({
+      activeLayerHandle: 'layer-1', goal: 'Remove the logo with a mask from the active selection.', status: selected, basedOnStatus: selected,
+      approvedPlanStep: { tool: 'gimpshop.manage_layer_mask', operation: 'add-mask-from-selection', targetKind: 'active-layer' },
+    }))).toMatchObject({ code: 'local_region_review_required' });
+    expect(classifyAgentExecutionCall(fromSelection, options({
+      activeLayerHandle: 'layer-1', goal: 'Add a layer mask from the active selection to the active layer.',
+    }))).toMatchObject({ code: 'layer_mask_target_unavailable' });
   });
 
   it('proves geometry-sourced selections against the goal for every combine mode', () => {
