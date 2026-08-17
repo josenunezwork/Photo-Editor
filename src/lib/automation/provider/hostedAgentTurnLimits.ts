@@ -6,6 +6,8 @@
  * Nothing here may import a transport, credential handling, or DOM code.
  */
 
+import { AGENT_TURN_MAX_REQUEST_WIRE_BYTES_V1 } from '../core/agentTurnWireBudget';
+
 /** The deployed Supabase Edge Function name the hosted transport targets. */
 export const HOSTED_AGENT_TURN_FUNCTION_NAME = 'agent-provider-turn';
 
@@ -16,7 +18,7 @@ export const HOSTED_AGENT_TURN_FUNCTION_NAME = 'agent-provider-turn';
  * Edge Function enforces it before JSON parsing; the client transport enforces
  * it again before sending so an oversized request never leaves the browser.
  */
-export const MAX_HOSTED_AGENT_TURN_REQUEST_BYTES = 2_621_440;
+export const MAX_HOSTED_AGENT_TURN_REQUEST_BYTES = AGENT_TURN_MAX_REQUEST_WIRE_BYTES_V1;
 
 /**
  * Hard per-turn provider-request cap, enforced by the server core around the

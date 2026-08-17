@@ -15,6 +15,7 @@ import {
 } from './agentCompanion';
 import { AGENT_RUN_PROFILE, AGENT_RUN_PROTOCOL_VERSION, MAX_AGENT_JSON_BYTES, parseAgentTurnRequestV1, type AgentTurnRequestV1 } from '../agent/agentRunProtocol';
 import { LOCAL_AI_COMPANION_NONCE_HEADER } from './aiTreatmentCompanion';
+import { AGENT_TURN_MAX_REQUEST_WIRE_BYTES_V1 } from '../core/agentTurnWireBudget';
 
 const hash = (character: string) => character.repeat(64);
 const FINISH_ACTION_DIGEST = 'b6d2473d34318528667fd6c3ba8d63eb132244c657a5b6fd2f24a9ae89bc60c2';
@@ -128,6 +129,30 @@ describe('Agent Run local companion browser boundary', () => {
     expect((calls[0]?.init?.headers as Record<string, string>)[LOCAL_AI_COMPANION_NONCE_HEADER]).toBe('nonce-local');
     expect(JSON.parse(String(calls[0]?.init?.body))).toMatchObject({ runId: 'run-local', observation: { observationDigest: hash('b') } });
     expect(LOCAL_AGENT_COMPANION_STATUS_PATH).toBe('/__gimpshop/local-ai/agent/status');
+  });
+
+  it('keeps the high-entropy multipart verify turn below the exact loopback body ceiling before fetch', async () => {
+    const dataUrl = (chars: number) => `data:image/png;base64,iVBORw0KGgo${'A'.repeat(chars - 11)}`;
+    const preview = (chars: number) => ({ byteLength: chars * 3 / 4, dataUrl: dataUrl(chars), height: 1024, sha256: hash('c'), width: 1024 });
+    const multipart = {
+      ...request,
+      observation: {
+        ...request.observation,
+        preview: preview(1_398_100),
+        previewManifest: {
+          document: { height: 100, width: 200 },
+          omittedParts: [{ reason: 'aggregate-wire-budget' as const, role: 'diff' as const }],
+          parts: [{ height: 1024, role: 'before' as const, width: 1024 }, { height: 1024, role: 'after' as const, width: 1024 }],
+        },
+      },
+      previewParts: [{ ...preview(650_000), role: 'before' as const }],
+    };
+    const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      expect(new TextEncoder().encode(String(init?.body)).byteLength).toBeLessThanOrEqual(AGENT_TURN_MAX_REQUEST_WIRE_BYTES_V1);
+      return new Response(JSON.stringify({ proposal: response() }), { headers: { 'Content-Type': 'application/json' } });
+    });
+    await expect(requestAgentCompanionTurn(multipart, { documentRef, fetcher: fetcher as unknown as typeof fetch, locationRef })).resolves.toMatchObject({ actionId: 'action-local' });
+    expect(fetcher).toHaveBeenCalledOnce();
   });
 
   // ADR 0013. The arming gesture rides one local header and nothing else: the

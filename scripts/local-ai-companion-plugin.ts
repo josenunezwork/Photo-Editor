@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin } from "vite";
+import { AGENT_TURN_MAX_REQUEST_WIRE_BYTES_V1 } from "../src/lib/automation/core/agentTurnWireBudget";
 
 import type { AiTreatmentCompanionPlanRequest } from "../src/lib/automation/provider/aiTreatmentCompanion";
 import type { LocalPlanningFailureCode } from "../src/lib/automation/provider/localPlanningFailure";
@@ -31,7 +32,7 @@ import {
  * escaping can expand non-ASCII metadata, so retain a bounded 2.5 MiB wire
  * ceiling rather than rejecting a client-valid request before parsing it.
  */
-export const LOCAL_AI_COMPANION_MAX_BODY_BYTES = 2_621_440;
+export const LOCAL_AI_COMPANION_MAX_BODY_BYTES = AGENT_TURN_MAX_REQUEST_WIRE_BYTES_V1;
 const LOCAL_PROVIDER_LABEL = "Gemini";
 const RECEIPT_BEARING_STEPS = new Set([
   "apply-photo-action",

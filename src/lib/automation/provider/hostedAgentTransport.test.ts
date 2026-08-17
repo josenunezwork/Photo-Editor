@@ -53,6 +53,37 @@ function turnRequest(): Record<string, unknown> {
   };
 }
 
+function highEntropyMultipartTurnRequest(): Record<string, unknown> {
+  const dataUrl = (payloadChars: number) => `data:image/png;base64,iVBORw0KGgo${'A'.repeat(payloadChars - 11)}`;
+  const preview = (payloadChars: number) => ({
+    byteLength: payloadChars * 3 / 4,
+    dataUrl: dataUrl(payloadChars),
+    height: 1024,
+    sha256: 'c'.repeat(64),
+    width: 1024,
+  });
+  // Near the shared aggregate preview budget: a maximal primary plus the one
+  // highest-priority retained part. A second such part would be omitted by
+  // verify assembly before this transport is called.
+  const after = preview(1_398_100);
+  const before = { ...preview(650_000), role: 'before' };
+  const request = turnRequest();
+  request.observation = {
+    ...(request.observation as Record<string, unknown>),
+    preview: after,
+    previewManifest: {
+      document: { height: 100, width: 100 },
+      omittedParts: [{ reason: 'aggregate-wire-budget', role: 'diff' }],
+      parts: [
+        { height: 1024, role: 'before', width: 1024 },
+        { height: 1024, role: 'after', width: 1024 },
+      ],
+    },
+  };
+  request.previewParts = [before];
+  return request;
+}
+
 async function proposalEnvelope(request: Record<string, unknown>): Promise<Record<string, unknown>> {
   const proposal: AgentProposalV1 = { kind: 'finish', outcomeCode: 'completed' };
   const { actionDigest } = await fingerprintAgentResponseCorrelationV2(proposal);
@@ -161,6 +192,20 @@ describe('requestHostedAgentTurn', () => {
     )).rejects.toMatchObject({ code: 'invalid-request' });
     expect(fetcher).not.toHaveBeenCalled();
     expect(MAX_HOSTED_AGENT_TURN_REQUEST_BYTES).toBe(2_621_440);
+  });
+
+  it('sends a high-entropy multipart verify turn under the same shared body cap the local companion enforces', async () => {
+    const request = highEntropyMultipartTurnRequest();
+    const envelope = await proposalEnvelope(request);
+    const fetcher = vi.fn(async () => jsonResponse({ proposal: envelope }));
+    await requestHostedAgentTurn(request, { auth: AUTH, config: CONFIG, fetcher: fetcher as unknown as typeof fetch });
+    const [, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
+    expect(new TextEncoder().encode(init.body as string).byteLength).toBeLessThanOrEqual(MAX_HOSTED_AGENT_TURN_REQUEST_BYTES);
+    const sent = JSON.parse(init.body as string) as Record<string, unknown>;
+    expect(((sent.previewParts as { role: string }[]).map((part) => part.role))).toEqual(['before']);
+    expect((((sent.observation as Record<string, unknown>).previewManifest as { omittedParts: unknown }).omittedParts)).toEqual([
+      { reason: 'aggregate-wire-budget', role: 'diff' },
+    ]);
   });
 
   it('fails closed as companion-unavailable when the gate is off', async () => {
