@@ -5,7 +5,6 @@ import {
   parseBrandPolicyV1,
   parseCreativeDirectionV1,
   parseCreativeStudioBriefV1,
-  parseDesignCandidateSpecV1,
   parseReferenceBoardV1,
   parseCreativeStudioSessionV1,
   parseDesignCandidateArtifactV1,
@@ -29,22 +28,34 @@ export const CREATIVE_STUDIO_REFERENCES_STORE = 'references';
 export const CREATIVE_STUDIO_PREVIEWS_STORE = 'previews';
 export const CREATIVE_STUDIO_STORAGE_POLICY = Object.freeze({ maxSessions: 20, maxArtifactsPerSession: 64, maxArtifacts: 512, maxArtifactCanonicalBytes: 64 * 1_024, maxArtifactCanonicalBytesTotal: 4 * 1_024 * 1_024, maxPreviewsPerSession: 8, maxPreviews: 64, maxReferencesPerSession: 24, maxReferences: 480 });
 export const CREATIVE_STUDIO_STORAGE_KIND_ADMISSION_V1 = Object.freeze({
-  'creative-studio-brief': 'canonical-artifact',
-  'brand-policy': 'canonical-artifact',
-  'reference-board': 'reference-metadata-only',
-  'creative-direction': 'canonical-artifact',
-  'design-candidate-spec': 'canonical-artifact',
-  'design-candidate-artifact': 'preview-metadata-only',
-  'design-critique': 'canonical-artifact',
-  'studio-task-graph': 'canonical-artifact',
-  'studio-decision': 'canonical-artifact',
-  'studio-receipt': 'canonical-artifact',
-  'creative-studio-session': 'session-row-only',
+  'creative-studio-brief': Object.freeze({ store: 'artifacts', fields: Object.freeze(['version', 'kind', 'objective', 'audience', 'deliverable', 'hierarchy', 'requiredCopy', 'constraints', 'acceptanceCriteria']) }),
+  'brand-policy': Object.freeze({ store: 'artifacts', fields: Object.freeze(['version', 'kind', 'summary', 'allowedColors', 'allowedFontFamilies', 'rules']) }),
+  'reference-board': Object.freeze({ store: 'references', fields: Object.freeze(['digest', 'role', 'width', 'height']) }),
+  'creative-direction': Object.freeze({ store: 'artifacts', fields: Object.freeze(['version', 'kind', 'direction', 'rationale', 'hierarchy', 'referenceDigests']) }),
+  // The pre-cutover V1 grammar admits arbitrary string element values. A
+  // final closed candidate schema may move this to artifacts after rebase.
+  'design-candidate-spec': Object.freeze({ store: 'refused-until-contract-rebase', fields: Object.freeze([]) }),
+  'design-candidate-artifact': Object.freeze({ store: 'previews', fields: Object.freeze(['version', 'kind', 'candidateDigest', 'source', 'previewDigest', 'previewWidth', 'previewHeight', 'previewByteLength']) }),
+  'design-critique': Object.freeze({ store: 'artifacts', fields: Object.freeze(['version', 'kind', 'role', 'candidateDigest', 'disposition', 'rationale', 'evidence']) }),
+  'studio-task-graph': Object.freeze({ store: 'artifacts', fields: Object.freeze(['version', 'kind', 'tasks']) }),
+  'studio-decision': Object.freeze({ store: 'artifacts', fields: Object.freeze(['version', 'kind', 'candidateDigest', 'rationale', 'accepted']) }),
+  'studio-receipt': Object.freeze({ store: 'artifacts', fields: Object.freeze(['version', 'kind', 'briefDigest', 'source', 'candidateDigest', 'previewDigest', 'decisionDigest', 'outcome']) }),
+  'creative-studio-session': Object.freeze({ store: 'sessions', fields: Object.freeze(['version', 'kind', 'phase', 'briefDigest', 'source', 'candidateDigests', 'selectedCandidateDigest', 'publishedReceiptDigest']) }),
 } as const);
 const DIGEST = /^[a-f0-9]{64}$/u;
-const EMBEDDED_PAYLOAD_SCHEME = /(^|[\s"'(=])(?:blob|data):/iu;
-const EMBEDDED_BASE64_MARKER = /(?:^|[;,\s])base64,/iu;
-const EMBEDDED_IMAGE_BASE64_MAGIC = /(^|[\s"'(=])(?:iVBORw0KGgo|\/9j\/|R0lGOD(?:lh|dh)|UklGR)[A-Za-z0-9+/=]{8}/u;
+type GenericArtifactKind = {
+  [Kind in keyof typeof CREATIVE_STUDIO_STORAGE_KIND_ADMISSION_V1]:
+    (typeof CREATIVE_STUDIO_STORAGE_KIND_ADMISSION_V1)[Kind]['store'] extends 'artifacts' ? Kind : never;
+}[keyof typeof CREATIVE_STUDIO_STORAGE_KIND_ADMISSION_V1];
+const GENERIC_ARTIFACT_FIELD_PROJECTIONS: Readonly<Record<GenericArtifactKind, (value: unknown) => unknown | null>> = Object.freeze({
+  'creative-studio-brief': parseCreativeStudioBriefV1,
+  'brand-policy': parseBrandPolicyV1,
+  'creative-direction': parseCreativeDirectionV1,
+  'design-critique': parseDesignCritiqueV1,
+  'studio-task-graph': parseStudioTaskGraphV1,
+  'studio-decision': parseStudioDecisionV1,
+  'studio-receipt': parseStudioReceiptV1,
+});
 
 export interface CreativeStudioDatabaseOptions {
   readonly databaseName?: string;
@@ -80,29 +91,17 @@ function row(value: unknown): SessionRow | null {
   return candidate && candidate.kind === 'creative-studio-session-row-v1' && validKey(candidate.sessionKey) && typeof candidate.version === 'number' && Number.isSafeInteger(candidate.version) && candidate.version >= 1 && validTime(candidate.createdAt) && validTime(candidate.updatedAt) && session
     ? Object.freeze({ kind: 'creative-studio-session-row-v1', sessionKey: candidate.sessionKey, version: candidate.version, session, createdAt: candidate.createdAt, updatedAt: candidate.updatedAt }) : null;
 }
-function parsedArtifact(value: unknown) {
-  return parseCreativeStudioBriefV1(value)
-    ?? parseBrandPolicyV1(value)
-    ?? parseReferenceBoardV1(value)
-    ?? parseCreativeDirectionV1(value)
-    ?? parseDesignCandidateSpecV1(value)
-    ?? parseDesignCandidateArtifactV1(value)
-    ?? parseDesignCritiqueV1(value)
-    ?? parseStudioTaskGraphV1(value)
-    ?? parseStudioDecisionV1(value)
-    ?? parseStudioReceiptV1(value)
-    ?? parseCreativeStudioSessionV1(value);
-}
-function containsEmbeddedPayloadString(value: unknown): boolean {
-  if (typeof value === 'string') return EMBEDDED_PAYLOAD_SCHEME.test(value) || EMBEDDED_BASE64_MARKER.test(value) || EMBEDDED_IMAGE_BASE64_MAGIC.test(value);
-  if (Array.isArray(value)) return value.some(containsEmbeddedPayloadString);
-  if (!value || typeof value !== 'object') return false;
-  return Object.values(value).some(containsEmbeddedPayloadString);
-}
+/**
+ * Each parser projects only the semantic fields named by the matrix above.
+ * No string-content heuristic participates in admission: prose stays prose,
+ * while kinds with an image-capable field grammar have no generic-store path.
+ */
 function artifact(value: unknown): unknown | null {
-  const parsed = parsedArtifact(value);
-  if (!parsed || CREATIVE_STUDIO_STORAGE_KIND_ADMISSION_V1[parsed.kind] !== 'canonical-artifact' || containsEmbeddedPayloadString(parsed)) return null;
-  try { canonicalCreativeStudioArtifactV1(parsed); return parsed; } catch { return null; }
+  for (const project of Object.values(GENERIC_ARTIFACT_FIELD_PROJECTIONS)) {
+    const parsed = project(value);
+    if (parsed) return parsed;
+  }
+  return null;
 }
 function storedArtifactRow(value: unknown): ArtifactRow | null {
   const candidate = readExactDataRecord(value, { required: ['key', 'sessionKey', 'digest', 'canonical', 'createdAt'] });
@@ -133,24 +132,14 @@ function parseReferenceMetadata(value: unknown): ReferenceBoardItemV1 | null {
 function terminal(session: CreativeStudioSessionV1): boolean {
   return session.phase === 'published' || session.phase === 'cancelled' || session.phase === 'failed';
 }
-function relatedStoreLimit(name: string): number {
-  if (name === CREATIVE_STUDIO_ARTIFACTS_STORE) return CREATIVE_STUDIO_STORAGE_POLICY.maxArtifactsPerSession;
-  if (name === CREATIVE_STUDIO_REFERENCES_STORE) return CREATIVE_STUDIO_STORAGE_POLICY.maxReferencesPerSession;
-  if (name === CREATIVE_STUDIO_PREVIEWS_STORE) return CREATIVE_STUDIO_STORAGE_POLICY.maxPreviewsPerSession;
-  throw new TypeError('Unknown Creative Studio related store.');
-}
 function artifactMatchesSession(session: CreativeStudioSessionV1, value: unknown, digest: StudioDigest): boolean {
   const brief = parseCreativeStudioBriefV1(value);
   if (brief) return true; // Bound by digest below.
-  const candidate = parseDesignCandidateSpecV1(value);
-  if (candidate) return candidate.briefDigest === session.briefDigest && candidate.source.sourceDigest === session.source.sourceDigest && candidate.source.sourceRevision === session.source.sourceRevision;
-  const preview = parseDesignCandidateArtifactV1(value);
-  if (preview) return preview.source.sourceDigest === session.source.sourceDigest && preview.source.sourceRevision === session.source.sourceRevision && session.candidateDigests.includes(preview.candidateDigest);
   const decision = parseStudioDecisionV1(value);
   if (decision) return session.candidateDigests.includes(decision.candidateDigest);
-  // Brand, reference, direction, critique, task graph and receipt are closed
-  // parser-admitted metadata; none can carry a live identity or authority.
-  return Boolean(parseBrandPolicyV1(value) || parseReferenceBoardV1(value) || parseCreativeDirectionV1(value) || parseDesignCritiqueV1(value) || parseStudioTaskGraphV1(value) || parseStudioReceiptV1(value));
+  // Every remaining generic-store kind is a closed field projection with no
+  // image-capable value slot, live identity, or execution authority.
+  return Boolean(parseBrandPolicyV1(value) || parseCreativeDirectionV1(value) || parseDesignCritiqueV1(value) || parseStudioTaskGraphV1(value) || parseStudioReceiptV1(value));
 }
 
 export class CreativeStudioDatabase {
@@ -244,27 +233,41 @@ export class CreativeStudioDatabase {
   }
   async deleteSession(sessionKey: StudioDigest): Promise<Readonly<{ status: 'deleted' | 'missing' | 'unavailable'; persistence: CreativeStudioPersistence }>> {
     if (!validKey(sessionKey)) return { status: 'missing', persistence: this.forceEphemeral ? 'ephemeral' : 'persistent' };
-    const remove = async (tx: IDBTransaction, name: string): Promise<void> => {
-      const store = tx.objectStore(name);
-      const index = store.index('bySessionKey');
-      // The exact scalar query is applied to the bySessionKey index; this
-      // cannot enumerate rows belonging to another session key.
-      const limit = relatedStoreLimit(name);
-      const keys = await this.request(index.getAllKeys(sessionKey, limit + 1));
-      if (keys.length > limit) throw new Error('Creative Studio related rows exceed their per-session limit.');
-      for (const key of keys) await this.request(store.delete(key));
-    };
     const persistent = await this.persistent(async (tx) => {
       const sessions = tx.objectStore(CREATIVE_STUDIO_SESSIONS_STORE);
       const exists = await this.request(sessions.get(sessionKey)) !== undefined;
-      await Promise.all([remove(tx, CREATIVE_STUDIO_ARTIFACTS_STORE), remove(tx, CREATIVE_STUDIO_REFERENCES_STORE), remove(tx, CREATIVE_STUDIO_PREVIEWS_STORE)]);
+      await Promise.all([this.deleteRelatedByCursor(tx, CREATIVE_STUDIO_ARTIFACTS_STORE, sessionKey), this.deleteRelatedByCursor(tx, CREATIVE_STUDIO_REFERENCES_STORE, sessionKey), this.deleteRelatedByCursor(tx, CREATIVE_STUDIO_PREVIEWS_STORE, sessionKey)]);
       if (!exists) return 'missing' as const;
       await this.request(sessions.delete(sessionKey));
       return 'deleted' as const;
     });
     if (persistent) return { status: persistent, persistence: 'persistent' }; if (!this.forceEphemeral) return { status: 'unavailable', persistence: 'persistent' }; const existed = this.ephemeralSessions.delete(sessionKey); for (const map of [this.ephemeralArtifacts, this.ephemeralReferences, this.ephemeralPreviews]) for (const [key, value] of map) if (value.sessionKey === sessionKey) map.delete(key); return { status: existed ? 'deleted' : 'missing', persistence: 'ephemeral' };
   }
-  private async deleteRelatedInTransaction(tx: IDBTransaction, sessionKey: StudioDigest): Promise<void> { for (const name of [CREATIVE_STUDIO_ARTIFACTS_STORE, CREATIVE_STUDIO_REFERENCES_STORE, CREATIVE_STUDIO_PREVIEWS_STORE]) { const store = tx.objectStore(name); const limit = relatedStoreLimit(name); const keys = await this.request(store.index('bySessionKey').getAllKeys(sessionKey, limit + 1)); if (keys.length > limit) throw new Error('Creative Studio related rows exceed their per-session limit.'); for (const key of keys) await this.request(store.delete(key)); } }
+  private deleteRelatedByCursor(tx: IDBTransaction, name: string, sessionKey: StudioDigest): Promise<void> {
+    const store = tx.objectStore(name);
+    const request = store.index('bySessionKey').openKeyCursor(sessionKey);
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const fail = (error: unknown): void => {
+        if (settled) return;
+        settled = true;
+        reject(error instanceof Error || error instanceof DOMException ? error : new Error('Creative Studio cursor cleanup failed.'));
+      };
+      request.onerror = () => fail(request.error);
+      request.onsuccess = () => {
+        if (settled) return;
+        const cursor = request.result;
+        if (!cursor) { settled = true; resolve(); return; }
+        let deletion: IDBRequest<undefined>;
+        try { deletion = store.delete(cursor.primaryKey); } catch (error) { fail(error); return; }
+        deletion.onerror = () => fail(deletion.error);
+        deletion.onsuccess = () => {
+          try { cursor.continue(); } catch (error) { fail(error); }
+        };
+      };
+    });
+  }
+  private async deleteRelatedInTransaction(tx: IDBTransaction, sessionKey: StudioDigest): Promise<void> { for (const name of [CREATIVE_STUDIO_ARTIFACTS_STORE, CREATIVE_STUDIO_REFERENCES_STORE, CREATIVE_STUDIO_PREVIEWS_STORE]) await this.deleteRelatedByCursor(tx, name, sessionKey); }
   private trimEphemeralSessions(): boolean { if (this.ephemeralSessions.size < CREATIVE_STUDIO_STORAGE_POLICY.maxSessions) return true; const oldest = [...this.ephemeralSessions.values()].filter((item) => terminal(item.session)).sort((a, b) => a.updatedAt - b.updatedAt)[0]; if (!oldest) return false; this.ephemeralSessions.delete(oldest.sessionKey); for (const map of [this.ephemeralArtifacts, this.ephemeralReferences, this.ephemeralPreviews]) for (const [key, value] of map) if (value.sessionKey === oldest.sessionKey) map.delete(key); return true; }
   private listEphemeral(): StudioListSessionsResultV1 { const sessions = [...this.ephemeralSessions.values()].sort((a, b) => b.updatedAt - a.updatedAt); return Object.freeze({ status: 'listed', sessions: Object.freeze(sessions), corruptCount: 0, overflowCount: 0, persistence: 'ephemeral' }); }
 }
