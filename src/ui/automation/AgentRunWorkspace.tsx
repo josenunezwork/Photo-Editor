@@ -238,6 +238,7 @@ import {
 } from "@/lib/automation/agent/agentRunTelemetry";
 import {
   consumeAgentWorkspaceGoalDraft,
+  setAgentWorkspaceComposerOccupied,
   useAgentWorkspaceGoalDraftStore,
 } from '@/lib/agentWorkspaceGoalDraft';
 import { useAgentWorkspaceStore } from '@/lib/agentWorkspaceLayout';
@@ -672,6 +673,10 @@ export function AgentRunWorkspace({
    */
   const hostedAccess = useContext(HostedAccessContext);
   const [goal, setGoal] = useState("");
+  useEffect(() => {
+    setAgentWorkspaceComposerOccupied(goal.trim().length > 0);
+  }, [goal]);
+  useEffect(() => () => setAgentWorkspaceComposerOccupied(false), []);
   const [preview, setPreview] = useState<PreparedPreview | null>(null);
   const [previewTransferState, setPreviewTransferState] =
     useState<PreviewTransferState>("awaiting-consent");
@@ -5569,6 +5574,7 @@ export function AgentRunWorkspace({
     });
   }, [fullRawJournal, goal, stage, statusCode]);
   const updateGoal = (nextGoal: string) => {
+    setAgentWorkspaceComposerOccupied(nextGoal.trim().length > 0);
     revokePlanPreviewConsent();
     invalidatePreviewAuthority();
     readResultsRef.current = Object.freeze([]);
@@ -6879,6 +6885,7 @@ export function AgentRunWorkspace({
           runGoalRef.current = null;
           runDocumentRef.current = null;
           setGoal("");
+          setAgentWorkspaceComposerOccupied(false);
           setResultConversation(null);
           setStage("idle");
           setStatusCode("run-cleared");

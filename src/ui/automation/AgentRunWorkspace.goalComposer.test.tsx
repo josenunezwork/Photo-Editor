@@ -159,6 +159,7 @@ describe("Agent Run workspace — goal composer seam", () => {
     localExecution.execute.mockReset();
     companion.getStatus.mockResolvedValue({ ready: true });
     useEditorStore.getState().setDocument(null);
+    useAgentWorkspaceGoalDraftStore.setState({ pending: null, composerOccupied: false });
     window.gimpshopAutomation = { getStatus: currentStatus } as never;
     // IMP35: the teaching line under Prepare is session-only module state.
     resetAgentRunPrepareTeachingSessionState();
@@ -367,6 +368,16 @@ describe("Agent Run workspace — goal composer seam", () => {
     const goalInput = await screen.findByRole('textbox', { name: 'Agent Run goal' });
     await waitFor(() => expect((goalInput as HTMLTextAreaElement).value).toBe('Give this a warm vintage look.'));
     expect(useAgentWorkspaceGoalDraftStore.getState().pending).toBeNull();
+  });
+
+  it('reports a mounted, unsent composer draft as occupied and clears it on unmount', async () => {
+    const user = userEvent.setup();
+    installDocument();
+    const mounted = renderWorkspace();
+    await user.type(goalBox(), 'Keep this local draft unsent.');
+    await waitFor(() => expect(useAgentWorkspaceGoalDraftStore.getState().composerOccupied).toBe(true));
+    mounted.unmount();
+    expect(useAgentWorkspaceGoalDraftStore.getState().composerOccupied).toBe(false);
   });
 
 });
