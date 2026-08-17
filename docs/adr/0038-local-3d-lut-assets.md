@@ -15,9 +15,12 @@ and normal parameter editors from becoming a covert binary transport.
 
 Import is local-only and may be initiated only through the browser file picker.
 The file is parsed with the closed `.cube` grammar and a 32-cube dimensional
-ceiling. LUT bytes are never uploaded, included in provider requests, exposed
-through agent tools, recovered from a path, or read through general filesystem
-authority. Archives carry a manifest row plus a binary asset entry; missing or
+ceiling. LUT bytes are never included in provider requests, exposed through
+agent tools, recovered from a path, or read through general filesystem
+authority. A normal local archive carries a manifest row plus a binary asset
+entry. The existing explicit per-project **Cloud backup** exception in ADR 0002
+uploads that complete opted-in snapshot archive, and therefore includes its LUT
+bytes; standalone and non-opted-in projects never upload them. Missing or
 corrupt assets leave the node visibly disabled at render time rather than
 guessing a replacement LUT.
 
