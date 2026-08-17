@@ -12,6 +12,7 @@ import {
   CREATIVE_STUDIO_PREVIEWS_STORE,
   CREATIVE_STUDIO_REFERENCES_STORE,
   CREATIVE_STUDIO_SESSIONS_STORE,
+  CREATIVE_STUDIO_STORAGE_KIND_ADMISSION_V1,
   CREATIVE_STUDIO_STORAGE_POLICY,
   CreativeStudioDatabase,
 } from './creativeStudioDatabase';
@@ -72,6 +73,14 @@ function preview() {
     previewWidth: 2,
     previewHeight: 2,
     previewByteLength: 16,
+  } as const;
+}
+
+function referenceBoard(summary: string) {
+  return {
+    version: CREATIVE_STUDIO_V1,
+    kind: 'reference-board',
+    references: [{ digest: candidateDigest, role: 'mood', summary, width: 2, height: 2 }],
   } as const;
 }
 
@@ -174,6 +183,57 @@ function listingSeam(rows: readonly unknown[]): Readonly<{
   });
 }
 
+function boundedWriteSeam(mode: 'sessions' | 'artifacts'): Readonly<{
+  envelope: AutomationIdbEnvelope;
+  requestResult: <T>(request: IDBRequest<T>, failureMessage: string) => Promise<T>;
+  getAllLimits: readonly number[];
+}> {
+  const results = new Map<object, unknown>();
+  const getAllLimits: number[] = [];
+  const request = <T>(result: T): IDBRequest<T> => {
+    const token = Object.freeze({}) as IDBRequest<T>;
+    results.set(token, result);
+    return token;
+  };
+  const parent = { kind: 'creative-studio-session-row-v1', sessionKey: 'b'.repeat(64), version: 1, session: session(), createdAt: 1, updatedAt: 1 };
+  const sessions = Object.freeze({
+    get: () => request(mode === 'sessions' ? undefined : parent),
+    count: () => request(CREATIVE_STUDIO_STORAGE_POLICY.maxSessions),
+    getAll: (_query?: IDBValidKey | IDBKeyRange | null, count?: number) => {
+      if (count !== undefined) getAllLimits.push(count);
+      return request([]);
+    },
+    add: () => request(undefined),
+  }) as unknown as IDBObjectStore;
+  const artifacts = Object.freeze({
+    get: () => request(undefined),
+    count: () => request(0),
+    getAll: (_query?: IDBValidKey | IDBKeyRange | null, count?: number) => {
+      if (count !== undefined) getAllLimits.push(count);
+      return request([]);
+    },
+    index: () => Object.freeze({ count: () => request(0) }) as unknown as IDBIndex,
+    add: () => request(undefined),
+  }) as unknown as IDBObjectStore;
+  const tx = Object.freeze({ objectStore: (name: string) => name === CREATIVE_STUDIO_SESSIONS_STORE ? sessions : artifacts }) as unknown as IDBTransaction;
+  const envelope: AutomationIdbEnvelope = Object.freeze({
+    open: async () => { throw new Error('not used'); },
+    transact: async <T>(
+      _stores: string | readonly string[],
+      _mode: IDBTransactionMode,
+      work: (transaction: IDBTransaction) => Promise<T>,
+    ): Promise<T> => work(tx),
+  });
+  return Object.freeze({
+    envelope,
+    getAllLimits,
+    requestResult: async <T>(idbRequest: IDBRequest<T>): Promise<T> => {
+      if (!results.has(idbRequest)) throw new Error('Unexpected fake request.');
+      return results.get(idbRequest) as T;
+    },
+  });
+}
+
 describe('Creative Studio local database', () => {
   let db: CreativeStudioDatabase;
   let key: string;
@@ -181,6 +241,22 @@ describe('Creative Studio local database', () => {
   beforeEach(() => {
     key = 'b'.repeat(64);
     db = new CreativeStudioDatabase({ indexedDb: new IDBFactory(), databaseName: `studio-${Math.random()}`, now: () => 100 });
+  });
+
+  it('declares one closed durable admission path for every Studio artifact kind', () => {
+    expect(CREATIVE_STUDIO_STORAGE_KIND_ADMISSION_V1).toEqual({
+      'creative-studio-brief': 'canonical-artifact',
+      'brand-policy': 'canonical-artifact',
+      'reference-board': 'reference-metadata-only',
+      'creative-direction': 'canonical-artifact',
+      'design-candidate-spec': 'canonical-artifact',
+      'design-candidate-artifact': 'preview-metadata-only',
+      'design-critique': 'canonical-artifact',
+      'studio-task-graph': 'canonical-artifact',
+      'studio-decision': 'canonical-artifact',
+      'studio-receipt': 'canonical-artifact',
+      'creative-studio-session': 'session-row-only',
+    });
   });
 
   it('uses digest CAS versions, immutable artifact bytes, and atomic deletion', async () => {
@@ -211,8 +287,26 @@ describe('Creative Studio local database', () => {
     const checked = new CreativeStudioDatabase({ indexedDb: factory, databaseName: name, now: () => 10 });
     await checked.createSession(key, session());
     await checked.saveSession(key, 1, { ...session(), phase: 'directions', candidateDigests: [candidateDigest] });
-    await checked.saveArtifact(key, direction('-metadata'));
-    await checked.saveReferenceMetadata(key, { digest: candidateDigest, role: 'mood', summary: 'not durable', width: 2, height: 2 });
+    expect(await checked.saveArtifact(key, { ...direction('-metadata'), rationale: 'metadata: calm and local' })).toMatchObject({ status: 'created' });
+    for (const payload of ['data:image/png;base64,AAAA', 'blob:https://example.invalid/id', 'image/png;base64,AAAA', 'iVBORw0KGgoAAAANSUhEUg']) {
+      expect(await checked.saveArtifact(key, { ...direction(`-${payload.length}`), rationale: payload })).toMatchObject({ status: 'invalid' });
+    }
+    expect(await checked.saveArtifact(key, {
+      version: CREATIVE_STUDIO_V1,
+      kind: 'brand-policy',
+      summary: 'Use data:application/octet-stream,AAAA',
+      allowedColors: ['#000000'],
+      allowedFontFamilies: ['Inter'],
+      rules: ['Quiet'],
+    })).toMatchObject({ status: 'invalid' });
+    expect(await checked.saveArtifact(key, {
+      ...largeCandidate(700),
+      elements: [{ role: 'image', x: 0, y: 0, width: 2, height: 2, values: [{ name: 'source', value: 'data:image/png;base64,AAAA' }] }],
+    })).toMatchObject({ status: 'invalid' });
+    expect(await checked.saveArtifact(key, referenceBoard('data:image/png;base64,AAAA'))).toMatchObject({ status: 'invalid' });
+    expect(await checked.saveArtifact(key, preview())).toMatchObject({ status: 'invalid' });
+    expect(await checked.saveArtifact(key, session())).toMatchObject({ status: 'invalid' });
+    expect(await checked.saveReferenceMetadata(key, { digest: candidateDigest, role: 'mood', summary: 'data:image/png;base64,AAAA', width: 2, height: 2 })).toMatchObject({ status: 'created' });
     await checked.savePreviewMetadata(key, preview());
 
     const artifacts = await rawGetAll(factory, name, CREATIVE_STUDIO_ARTIFACTS_STORE) as Array<Record<string, unknown>>;
@@ -224,8 +318,35 @@ describe('Creative Studio local database', () => {
     expect(previews).toHaveLength(1);
     expect(Object.keys(previews[0]!).sort()).toEqual(['createdAt', 'digest', 'key', 'metadata', 'sessionKey']);
     expect(previews[0]!.metadata).toEqual(preview());
-    expect(JSON.stringify([...artifacts, ...references, ...previews])).not.toContain('not durable');
+    expect(JSON.stringify([...artifacts, ...references, ...previews])).not.toMatch(/data:image|blob:|base64,|reference-board/iu);
     expect([...artifacts, ...references, ...previews].some((value) => value instanceof Blob)).toBe(false);
+  });
+
+  it('keeps ephemeral reference and preview duplicate semantics identical to durable storage', async () => {
+    const checked = new CreativeStudioDatabase();
+    expect(await checked.createSession(key, session())).toMatchObject({ status: 'created', persistence: 'ephemeral' });
+    const reference = { digest: candidateDigest, role: 'mood', summary: 'first summary', width: 2, height: 2 } as const;
+    expect(await checked.saveReferenceMetadata(key, reference)).toMatchObject({ status: 'created' });
+    expect(await checked.saveReferenceMetadata(key, { ...reference, summary: 'scrubbed summary drift' })).toMatchObject({ status: 'existing' });
+    expect(await checked.saveReferenceMetadata(key, { ...reference, role: 'palette' })).toMatchObject({ status: 'conflict' });
+    expect(await checked.saveReferenceMetadata(key, { ...reference, width: 3 })).toMatchObject({ status: 'conflict' });
+
+    expect(await checked.saveSession(key, 1, { ...session(), phase: 'directions', candidateDigests: [candidateDigest] })).toMatchObject({ status: 'created' });
+    expect(await checked.savePreviewMetadata(key, preview())).toMatchObject({ status: 'created' });
+    expect(await checked.savePreviewMetadata(key, preview())).toMatchObject({ status: 'existing' });
+    expect(await checked.savePreviewMetadata(key, { ...preview(), previewByteLength: 17 })).toMatchObject({ status: 'conflict' });
+  });
+
+  it('passes explicit max-plus-one limits to every aggregate getAll materialization', async () => {
+    const sessionSeam = boundedWriteSeam('sessions');
+    const sessionDb = new CreativeStudioDatabase({ idbEnvelope: sessionSeam.envelope, idbRequestResult: sessionSeam.requestResult });
+    expect(await sessionDb.createSession(key, session())).toMatchObject({ status: 'invalid' });
+    expect(sessionSeam.getAllLimits).toEqual([CREATIVE_STUDIO_STORAGE_POLICY.maxSessions + 1]);
+
+    const artifactSeam = boundedWriteSeam('artifacts');
+    const artifactDb = new CreativeStudioDatabase({ idbEnvelope: artifactSeam.envelope, idbRequestResult: artifactSeam.requestResult });
+    expect(await artifactDb.saveArtifact(key, direction('-bounded'))).toMatchObject({ status: 'created' });
+    expect(artifactSeam.getAllLimits).toEqual([CREATIVE_STUDIO_STORAGE_POLICY.maxArtifacts + 1]);
   });
 
   it('reports synchronous open failures without silently replaying into ephemeral memory', async () => {
