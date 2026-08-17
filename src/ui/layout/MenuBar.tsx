@@ -670,6 +670,7 @@ export function MenuBar() {
   const [selectionAdjustRadius, setSelectionAdjustRadius] = useState(12);
   const compactCommandPaletteLauncherRef = useRef<HTMLButtonElement>(null);
   const wideCommandPaletteLauncherRef = useRef<HTMLButtonElement>(null);
+  const windowMenuTriggerRef = useRef<HTMLButtonElement>(null);
 
   // IMP19 Lane F — mount gate for the lazy `menuBarDialogs` group. The union
   // covers every open path that never runs a MenuBar open callback (the
@@ -2192,7 +2193,10 @@ export function MenuBar() {
       label: 'Creative Studio…',
       disabled: !hasDocument,
       disabledReason: !hasDocument ? 'Open or create a document before opening Creative Studio' : undefined,
-      onSelect: () => openCreativeStudio(globalThis.document.activeElement instanceof HTMLElement ? globalThis.document.activeElement : null),
+      // Radix moves focus into the portalled menu before invoking onSelect;
+      // that item is detached when the menu closes. Retain the stable trigger
+      // so Studio can return focus to an element that is still connected.
+      onSelect: () => openCreativeStudio(windowMenuTriggerRef.current),
     });
 
     const panelItem = (panel: PanelId): DropdownItem => {
@@ -3562,7 +3566,7 @@ export function MenuBar() {
     showAnnotations, showGuides, showPanels, showPerfHud, showPixelGrid, showRulers, snapLayerToAnchor, snapToGuides,
     sortSavedPalette, stampVisibleMeta, textLayerToSelection, toggleCompareEffects, toggleGuideSnapping,
     toggleAnnotations, toggleGuides, toggleLayerMaskEnabled, togglePanel, togglePanels, togglePerfHud, togglePixelGrid,
-    toggleRulers, undo, undoLabel, ungroupLayer, vectorLayerToSelection, visiblePanelIds, zenMode,
+    toggleRulers, undo, undoLabel, ungroupLayer, vectorLayerToSelection, visiblePanelIds, windowMenuTriggerRef, zenMode,
   ]);
 
   // In hub mode only File and Help stay visible — the other menus are
@@ -3922,6 +3926,7 @@ export function MenuBar() {
               trigger={
                 <button
                   className="focus-ring h-7 rounded px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary data-[state=open]:bg-active data-[state=open]:text-primary"
+                  ref={menu.label === 'Window' ? windowMenuTriggerRef : undefined}
                   type="button"
                 >
                   {menu.label}

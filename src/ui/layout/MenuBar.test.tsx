@@ -87,6 +87,7 @@ import { MenuBar } from './MenuBar';
 import { SHORTCUTS } from '@/lib/keymap';
 import { AUTOMATION_PANEL_COMMAND_EVENT } from '@/lib/panelDock';
 import { useAgentWorkspaceStore } from '@/lib/agentWorkspaceLayout';
+import { useCreativeStudioLayoutStore } from '@/lib/creativeStudioLayout';
 import { createBlankDocument, createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
@@ -94,6 +95,7 @@ import { useEditorStore } from '@/state/editorStore';
 afterEach(() => {
   canvasActionsMock.current = null;
   useAgentWorkspaceStore.setState({ open: false });
+  useCreativeStudioLayoutStore.setState({ open: false, returnFocus: null });
   cleanup();
   vi.clearAllMocks();
 });
@@ -241,6 +243,25 @@ describe('Agent Run menu behavior', () => {
     const save = screen.getAllByRole('button', { name: /save.*open or create a document/i })[0];
     expect((save as HTMLButtonElement).disabled).toBe(true);
     expect(save.getAttribute('aria-label')).toMatch(/open or create a document/i);
+  });
+});
+
+describe('Creative Studio menu behavior', () => {
+  it('retains the stable Window trigger as the workspace focus-return target', async () => {
+    useEditorStore.setState({
+      document: createBlankDocument(64, 48, 'Studio focus'),
+      hubOpen: false,
+    });
+    const user = userEvent.setup();
+    render(<MenuBar />);
+
+    const windowTrigger = screen.getByRole('button', { name: /^Window$/ });
+    await user.click(screen.getByRole('button', { name: 'Creative Studio…' }));
+
+    const studio = useCreativeStudioLayoutStore.getState();
+    expect(studio.open).toBe(true);
+    expect(studio.returnFocus).toBe(windowTrigger);
+    expect(studio.returnFocus?.isConnected).toBe(true);
   });
 });
 

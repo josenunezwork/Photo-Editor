@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
 
 import {
   commitSpatialContentAwareFillResourceTransaction,
@@ -235,6 +236,15 @@ describe('reviewed spatial Content-Aware Fill masks', () => {
     expect(sourceDocumentDraftBlocksTransientDocument({ move: false, transform: true, opacityDraft: false, effectDraft: false })).toBe(true);
     expect(sourceDocumentDraftBlocksTransientDocument({ move: false, transform: false, opacityDraft: true, effectDraft: false })).toBe(true);
     expect(sourceDocumentDraftBlocksTransientDocument({ move: false, transform: false, opacityDraft: false, effectDraft: true })).toBe(true);
+  });
+
+  it('routes Creative Studio capture through the same complete source-edit fence', () => {
+    const source = readFileSync(new URL('./CanvasView.tsx', import.meta.url), 'utf8');
+    const start = source.indexOf('const readCreativeStudioEnvironment');
+    const end = source.indexOf('const createCreativeStudioReview', start);
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    expect(source.slice(start, end)).toContain('sourceDocumentEditIsActive()');
   });
 
   it('never disposes a mismatched live source session while tearing down transient resources', () => {

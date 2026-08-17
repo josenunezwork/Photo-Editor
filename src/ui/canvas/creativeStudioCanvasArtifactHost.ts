@@ -34,7 +34,7 @@ import type { CompiledDesignCandidateV1, VerifiedCandidateMaterializationRequest
 import type { CreativeCouncilDirectionV1 } from '@/lib/automation/studio/council/creativeCouncil';
 import { buildStudioEvidencePackV1, createStudioEvidenceCaptureV1, verifyStudioEvidencePackV1 } from '@/lib/automation/studio/evidence';
 import { coverCropStudioRgba8V1 } from '@/lib/automation/studio/coverCrop';
-import { createStudioFontReadinessV1, digestStudioSourcePixelsV1, prepareCreativeStudioCandidateV1 } from '@/lib/automation/studio/prepareCandidate';
+import { consumePreparedCreativeStudioCandidateV1, createStudioFontReadinessV1, digestStudioSourcePixelsV1, prepareCreativeStudioCandidateV1 } from '@/lib/automation/studio/prepareCandidate';
 
 const MAX_SOURCE_PIXELS = 16_777_216;
 const MAX_SOURCE_BYTES = 64 * 1024 * 1024;
@@ -209,7 +209,8 @@ function createHost(dependencies: CreativeStudioCanvasArtifactDependenciesV1): C
       if (!set || set.state !== 'open' || set.rendered.has(request.compiled.candidateDigest) || !sourceCurrent(dependencies, set.source)) return null;
       const index = set.compiled.findIndex((candidate) => candidate.candidateDigest === request.compiled.candidateDigest);
       if (index < 0 || request.expectedSource.sourceDigest !== set.source.runtime.source.sourceDigest || request.expectedSource.sourceRevision !== set.source.runtime.source.sourceRevision) return null;
-      const prepared = await prepareCreativeStudioCandidateV1({ compiled: request.compiled, spec: set.specs[index], brief: set.brief, brandPolicy: set.brandPolicy, source: frozen({ width: set.source.width, height: set.source.height, pixels: set.source.pixels }), fontReadiness: set.fontReadiness });
+      const preparedCapability = await prepareCreativeStudioCandidateV1({ compiled: set.compiled[index], spec: set.specs[index], brief: set.brief, brandPolicy: set.brandPolicy, source: frozen({ width: set.source.width, height: set.source.height, pixels: set.source.pixels }), fontReadiness: set.fontReadiness });
+      const prepared = await consumePreparedCreativeStudioCandidateV1(preparedCapability, request.compiled, set.brief, set.brandPolicy);
       if (!prepared || !sourceCurrent(dependencies, set.source)) return null;
       const installed: string[] = [];
       try {

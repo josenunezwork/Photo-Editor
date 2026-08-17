@@ -361,6 +361,7 @@ const InlineTextEditorLazy = lazy(() => import('./InlineTextEditor').then((modul
 const ProjectArchiveResultDialogLazy = lazy(() => import('@/ui/projects/ProjectArchiveResultDialog').then((module) => ({ default: module.ProjectArchiveResultDialog })));
 const AnnotationOverlayLazy = lazy(() => import('./AnnotationOverlay').then((module) => ({ default: module.AnnotationOverlay })));
 const NotificationCenterLazy = lazy(() => import('./NotificationCenter').then((module) => ({ default: module.NotificationCenter })));
+const loadCreativeStudioCanvasArtifactHost = () => import('./creativeStudioCanvasArtifactHost');
 
 const NEW_DOCUMENT_COMMAND_ID = 'editor.file.new';
 const QUICK_CANVAS_REQUEST: NewDocumentRequest = {
@@ -7408,6 +7409,7 @@ export function CanvasView() {
         || tabs.busy || tabs.transitioning || tabs.automationLease !== null || tabs.automationIsolation !== null
         || editor.automationDocumentIsolationActive || editor.automationIsolationQuarantine !== null
         || editor.studioPublicationTransitionQuarantine !== null || renderHaltedRef.current || compositor.isContextLost()
+        || sourceDocumentEditIsActive()
         || activeTab.session.document !== editor.document || activeTab.session.history !== editor.history) return null;
       return Object.freeze({
         document: editor.document,
@@ -7419,25 +7421,25 @@ export function CanvasView() {
         canvasGeneration: canvasGenerationRef.current,
       });
     } catch { return null; }
-  }, []);
+  }, [sourceDocumentEditIsActive]);
 
   const createCreativeStudioReview: AgentCanvasGatewayCommands['createCreativeStudioReview'] = useCallback(async (input) => {
     try {
-      const studio = await import('./creativeStudioCanvasArtifactHost');
+      const studio = await loadCreativeStudioCanvasArtifactHost();
       return await studio.createCreativeStudioCanvasArtifactReviewV1({ readEnvironment: readCreativeStudioEnvironment }, input);
     } catch { return Object.freeze({ code: 'source-unavailable' as const }); }
   }, [readCreativeStudioEnvironment]);
   const markCreativeStudioPreviewPresented: AgentCanvasGatewayCommands['markCreativeStudioPreviewPresented'] = useCallback(async (handle, candidateDigest, observation) => {
-    try { return (await import('./creativeStudioCanvasArtifactHost')).markCreativeStudioCanvasPreviewPresentedV1(handle, candidateDigest, observation); } catch { return false; }
+    try { return (await loadCreativeStudioCanvasArtifactHost()).markCreativeStudioCanvasPreviewPresentedV1(handle, candidateDigest, observation); } catch { return false; }
   }, []);
   const markCreativeStudioEvidencePresented: AgentCanvasGatewayCommands['markCreativeStudioEvidencePresented'] = useCallback(async (handle, candidateDigest, evidenceDigest) => {
-    try { return (await import('./creativeStudioCanvasArtifactHost')).markCreativeStudioCanvasEvidencePresentedV1(handle, candidateDigest, evidenceDigest); } catch { return false; }
+    try { return (await loadCreativeStudioCanvasArtifactHost()).markCreativeStudioCanvasEvidencePresentedV1(handle, candidateDigest, evidenceDigest); } catch { return false; }
   }, []);
   const approveCreativeStudioReview: AgentCanvasGatewayCommands['approveCreativeStudioReview'] = useCallback(async (handle, candidateDigest, rationale) => {
-    try { return await (await import('./creativeStudioCanvasArtifactHost')).approveCreativeStudioCanvasReviewV1(handle, candidateDigest, rationale); } catch { return Object.freeze({ code: 'invalid-review' as const }); }
+    try { return await (await loadCreativeStudioCanvasArtifactHost()).approveCreativeStudioCanvasReviewV1(handle, candidateDigest, rationale); } catch { return Object.freeze({ code: 'invalid-review' as const }); }
   }, []);
   const releaseCreativeStudioReview: AgentCanvasGatewayCommands['releaseCreativeStudioReview'] = useCallback(async (handle) => {
-    try { return (await import('./creativeStudioCanvasArtifactHost')).releaseCreativeStudioCanvasReviewV1(handle); } catch { return false; }
+    try { return (await loadCreativeStudioCanvasArtifactHost()).releaseCreativeStudioCanvasReviewV1(handle); } catch { return false; }
   }, []);
 
   useAgentCanvasGateway({

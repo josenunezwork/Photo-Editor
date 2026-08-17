@@ -47,6 +47,21 @@ import {
 } from '../lib/automation/studio/council/creativeCouncil';
 import { verifyStudioEvidencePackV1, type StudioEvidencePackV1 } from '../lib/automation/studio/evidence';
 
+export const CREATIVE_STUDIO_REVIEW_MAX_EDGE_V1 = 2_048;
+
+/** Bounds synchronous candidate raster preparation while preserving aspect ratio. */
+export function creativeStudioReviewCanvasSizeV1(
+  width: number,
+  height: number,
+): Readonly<{ width: number; height: number }> | null {
+  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1) return null;
+  const scale = Math.min(1, CREATIVE_STUDIO_REVIEW_MAX_EDGE_V1 / Math.max(width, height));
+  return Object.freeze({
+    width: Math.max(1, Math.round(width * scale)),
+    height: Math.max(1, Math.round(height * scale)),
+  });
+}
+
 export interface CreativeStudioHostSourceCapabilityV1 { readonly __creativeStudioHostSourceCapability?: never }
 export interface CreativeStudioHostCandidateSetCapabilityV1 { readonly __creativeStudioHostCandidateSetCapability?: never }
 export interface CreativeStudioReviewHandleV1 { readonly __creativeStudioReviewHandle?: never }
@@ -340,6 +355,8 @@ export async function createCreativeStudioArtifactReviewV1(
     if (!councilDirections || !sourceIsCurrent(source) || input.signal?.aborted) return frozen({ code: 'planning-failed' });
     const directions = tuple(councilDirections.map((item) => item.direction));
     if (!directions) return frozen({ code: 'planning-failed' });
+    const reviewCanvas = creativeStudioReviewCanvasSizeV1(source.width, source.height);
+    if (!reviewCanvas) return frozen({ code: 'planning-failed' });
     const specs = tuple(councilDirections.map((item) => createSystemPresetCandidateSpecV1({
       briefDigest,
       brandPolicyDigest,
@@ -347,8 +364,8 @@ export async function createCreativeStudioArtifactReviewV1(
       source: source!.runtime.source,
       directionDigest: item.directionDigest,
       preset: item.presetId,
-      canvasWidth: source!.width,
-      canvasHeight: source!.height,
+      canvasWidth: reviewCanvas.width,
+      canvasHeight: reviewCanvas.height,
     })));
     if (!specs || !await createCreativeCouncilTaskPlanV1({ directions: councilDirections, candidates: specs, brief, brandPolicy, references })) return frozen({ code: 'planning-failed' });
 

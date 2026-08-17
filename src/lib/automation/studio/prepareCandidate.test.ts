@@ -6,7 +6,7 @@ vi.mock('@/lib/vector', () => ({ renderVectorToPixels: (_content: unknown, width
 
 import { compileExactCreativeStudioCandidateV1, createSystemPresetCandidateSpecV1 } from './candidates/compiler';
 import { digestCreativeStudioArtifactV1, type StudioDigest } from './contracts';
-import { createStudioFontReadinessV1, digestStudioSourcePixelsV1, prepareCreativeStudioCandidateV1 } from './prepareCandidate';
+import { consumePreparedCreativeStudioCandidateV1, createStudioFontReadinessV1, digestStudioSourcePixelsV1, prepareCreativeStudioCandidateV1, type PreparedStudioCandidateV1 } from './prepareCandidate';
 
 const d = (value: string): StudioDigest => value.repeat(64) as StudioDigest;
 const brief = { version: 'creative-studio-v1', kind: 'creative-studio-brief', objective: 'Launch', audience: 'Readers', deliverable: 'Poster', hierarchy: ['Launch'], requiredCopy: ['Read locally'], constraints: ['Keep editable'], acceptanceCriteria: ['Legible'] } as const;
@@ -34,7 +34,8 @@ async function fixture(brandPolicy: typeof brand | null = brand) {
 describe('Creative Studio candidate preparation', () => {
   it('binds the exact candidate, brief, brand, source, and editable layer order', async () => {
     const value = await fixture();
-    const prepared = await prepareCreativeStudioCandidateV1({ ...value, brief, brandPolicy: brand });
+    const capability = await prepareCreativeStudioCandidateV1({ ...value, brief, brandPolicy: brand });
+    const prepared = await consumePreparedCreativeStudioCandidateV1(capability, value.compiled, brief, brand);
     expect(prepared).not.toBeNull();
     expect(prepared?.document).toMatchObject({ revision: 1, layoutFrames: [] });
     expect(prepared?.layers.map((item) => item.layer.name)).toEqual(['Studio Image', 'Studio Headline', 'Studio Body']);
@@ -44,7 +45,27 @@ describe('Creative Studio candidate preparation', () => {
 
   it('uses the frozen system policy for an explicitly unbranded candidate', async () => {
     const value = await fixture(null);
-    await expect(prepareCreativeStudioCandidateV1({ ...value, brief, brandPolicy: null })).resolves.not.toBeNull();
+    const capability = await prepareCreativeStudioCandidateV1({ ...value, brief, brandPolicy: null });
+    await expect(consumePreparedCreativeStudioCandidateV1(capability, value.compiled, brief, null)).resolves.not.toBeNull();
+  });
+
+  it('keeps exact bytes behind a one-use opaque capability and rejects a mismatched plan', async () => {
+    const value = await fixture();
+    const capability = await prepareCreativeStudioCandidateV1({ ...value, brief, brandPolicy: brand });
+    expect(capability).not.toBeNull();
+    if (!capability) return;
+    expect(Object.getPrototypeOf(capability)).toBeNull();
+    expect(Object.getOwnPropertyNames(capability)).toEqual([]);
+    expect(() => Object.defineProperty(capability, 'layers', { value: [] })).toThrow();
+    const prepared = await consumePreparedCreativeStudioCandidateV1(capability, value.compiled, brief, brand);
+    expect(prepared?.layers.every((item) => item.pixels.every((byte) => byte === 255))).toBe(true);
+    await expect(consumePreparedCreativeStudioCandidateV1(capability, value.compiled, brief, brand)).resolves.toBeNull();
+    await expect(consumePreparedCreativeStudioCandidateV1(Object.freeze(Object.create(null)) as PreparedStudioCandidateV1, value.compiled, brief, brand)).resolves.toBeNull();
+
+    const mismatchedCapability = await prepareCreativeStudioCandidateV1({ ...value, brief, brandPolicy: brand });
+    const alteredRequest = Object.freeze({ ...value.compiled, steps: Object.freeze([]) });
+    await expect(consumePreparedCreativeStudioCandidateV1(mismatchedCapability, alteredRequest, brief, brand)).resolves.toBeNull();
+    await expect(consumePreparedCreativeStudioCandidateV1(mismatchedCapability, value.compiled, brief, brand)).resolves.toBeNull();
   });
 
   it('copies one exact source observation before the first await and never executes accessors', async () => {
@@ -52,7 +73,8 @@ describe('Creative Studio candidate preparation', () => {
     const originalDigest = await digestStudioSourcePixelsV1(value.source);
     const pending = prepareCreativeStudioCandidateV1({ ...value, brief, brandPolicy: brand });
     value.source.pixels.fill(0);
-    const prepared = await pending;
+    const capability = await pending;
+    const prepared = await consumePreparedCreativeStudioCandidateV1(capability, value.compiled, brief, brand);
     expect(prepared?.sourcePixelsDigest).toBe(originalDigest);
     let reads = 0;
     const hostile = { height: 32, pixels: new Uint8Array(32 * 32 * 4) } as { width: number; height: number; pixels: Uint8Array };
