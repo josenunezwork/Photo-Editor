@@ -7536,10 +7536,10 @@ was added.
   from the transport contract was removed, and the canary test now permits future recordings
   instead of pinning to a recorded past.
 
-**Known red on `main`:** `agentProviderTurn.test.ts` — "labels extra previewParts in manifest
-order…" still asserts the pre-hardening skip behaviour and fails. It is repaired on
-`codex/creative-studio-integration` (`bab6445`) and arrives when that branch lands; `main` itself is
-still red until then.
+**Test debt from the pair, closed same day.** The hardening landed without updating the suite that
+asserted the old behaviour, so `agentProviderTurn.test.ts` — "labels extra previewParts in manifest
+order…" — was red on `main`. It now asserts the refusals instead of the removed skip, and its name
+no longer promises skipping. `main` verifies green: **8,937 passing across 693 files**.
 
 ## Creative Studio — the design surface (2026-08-17) 🔵
 
