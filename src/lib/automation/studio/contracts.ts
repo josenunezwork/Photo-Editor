@@ -351,18 +351,20 @@ export interface StudioRuntimeSourceV1 {
   readonly sourceObject: object;
   readonly source: StudioSourceBindingV1;
   readonly generation: number;
+  readonly sourceHistoryObject: object;
 }
 export interface StudioRuntimeSourceBindingV1 extends StudioRuntimeSourceV1 {
   readonly readCurrentSource: () => StudioRuntimeSourceV1 | null;
 }
 /** Opaque runtime-only capability. Only the activation module can validate it. */
 export interface StudioPublicationCommitTokenV1 { readonly __studioPublicationCommitToken: unique symbol; }
-/** Opaque runtime-only result. Only a trusted adapter can mint it from a commit token. */
+/** Opaque runtime-only result. Only the Studio core can mint it from state proof. */
 export interface StudioPublicationWitnessTokenV1 { readonly __studioPublicationWitnessToken: unique symbol; }
-export interface StudioPublishPortV1 {
-  /** The trusted adapter must synchronously validate `commit` immediately before it mutates. */
-  publishAsNewEditableDocument(input: Readonly<{ candidate: DesignCandidateSpecV1; artifact: DesignCandidateArtifactV1; activationDigest: StudioDigest; expectedSource: StudioRuntimeSourceV1; commit: StudioPublicationCommitTokenV1 }>): Promise<StudioPublicationWitnessTokenV1 | null>;
-}
+/**
+ * A one-attempt, runtime-only registrar closed over the reviewed candidate and
+ * the state reservation.  It is supplied by the activation core; adapters do
+ * not manufacture prepared-document capabilities.
+ */
 export type StudioPersistableArtifactV1 = CreativeStudioBriefV1 | BrandPolicyV1 | ReferenceBoardV1 | CreativeDirectionV1 | DesignCandidateSpecV1 | DesignCandidateArtifactV1 | DesignCritiqueV1 | StudioTaskGraphV1 | StudioDecisionV1 | StudioReceiptV1 | CreativeStudioSessionV1;
 export interface StudioStoragePortV1 { load(digest: StudioDigest): Promise<StudioPersistableArtifactV1 | null>; save(artifact: StudioPersistableArtifactV1): Promise<StudioDigest | null>; }
 export interface StudioReadOnlyRoleCritiquePortV1 { critique(input: Readonly<{ role: StudioRoleV1; brief: CreativeStudioBriefV1; candidate: DesignCandidateSpecV1; artifact: DesignCandidateArtifactV1 }>): Promise<DesignCritiqueV1 | null>; }

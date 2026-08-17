@@ -449,10 +449,11 @@ port against its exact source digest/revision. An accepted decision in the `revi
 process-local selection capability bound to the exact source object and host generation; one choice
 exists per session candidate and only its consumed capability can mint a short-lived, one-use
 activation through a factory-captured monotonic clock. Publication consumes every activation attempt,
-rechecks source identity/digest/revision/generation immediately before the port call, and supplies a
-private commit capability. The trusted adapter must validate that capability synchronously before
-mutation and return only an opaque, adapter-minted witness after creating/registering a distinct
-dirty unsaved editable new document with matching receipt lineage. Studio V1 grants no provider disclosure, remote role fanout,
+rechecks source identity/digest/revision/generation/history immediately before the port call, and supplies a
+private commit capability plus a state-owned opaque reservation. The trusted adapter claims that
+capability synchronously, registers the exact materialized tab/document/history against that reservation,
+then settles through the authoritative editor/tab stores. Only the Studio core consumes the resulting
+store witness and constructs its receipt; adapter booleans and DTOs cannot report success. Studio V1 grants no provider disclosure, remote role fanout,
 filesystem/export destination, or mutation of the source document; integration must still pass the
 normal checked-execution/history fences.
 
