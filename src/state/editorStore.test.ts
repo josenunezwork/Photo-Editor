@@ -11,6 +11,7 @@ import { isTransientRenderRevision } from '@/lib/layerBlendPreview';
 
 import {
   commandPublishedForDocument,
+  documentsSharePublishedLineage,
   editorDocumentSessionsEqual,
   initializeBlankDocumentResources,
   normalizeLayerOperationIds,
@@ -22,7 +23,7 @@ import {
 import { createHistoryState } from './history';
 
 const EDITOR_DOCUMENT_SESSION_KEYS = [
-  'document', 'dirty', 'savedProjectName', 'viewport', 'activeLayerId', 'selectedLayerIds', 'history', 'layerThumbnails',
+  'document', 'dirty', 'savedProjectName', 'savedProjectDestination', 'viewport', 'activeLayerId', 'selectedLayerIds', 'history', 'layerThumbnails',
   'pendingInitialFit', 'opacityDraft', 'effectDraft', 'selectedEffectId', 'activeEditTarget',
   'lastPickedColor', 'lastPickedColorContext', 'compareEffectsEnabled', 'compareEffectsSplit',
   'compareEffectsPeek', 'effectSoloTarget', 'documentStartContext',
@@ -66,6 +67,34 @@ describe('unavailable LUT effect controls', () => {
 });
 
 describe('editorStore live document sessions', () => {
+  it('keeps exact lineage through a resource gesture, Undo, and Redo without admitting a clone', () => {
+    useEditorStore.getState().setDocument(createBlankDocument(4, 4, 'Resource lineage'));
+    const opened = useEditorStore.getState().document!;
+    useEditorStore.getState().commitCompletedResourceCommand('Smudge stroke', () => undefined, () => undefined);
+    const painted = useEditorStore.getState().document!;
+    expect(documentsSharePublishedLineage(opened, painted)).toBe(true);
+    useEditorStore.getState().undo();
+    const undone = useEditorStore.getState().document!;
+    expect(documentsSharePublishedLineage(opened, undone)).toBe(true);
+    useEditorStore.getState().redo();
+    const redone = useEditorStore.getState().document!;
+
+    expect(documentsSharePublishedLineage(opened, redone)).toBe(true);
+    useEditorStore.getState().setDocument({ ...redone }, { dirty: true });
+    expect(documentsSharePublishedLineage(opened, useEditorStore.getState().document!)).toBe(false);
+  });
+
+  it('keeps long command lineage weak and bounded without retaining a document graph', () => {
+    useEditorStore.getState().setDocument(createBlankDocument(4, 4, 'Long lineage'));
+    const opened = useEditorStore.getState().document!;
+    let current = opened;
+    for (let index = 0; index < 128; index += 1) {
+      useEditorStore.getState().commitDocumentChange(`Edit ${index}`, current, { ...current, name: `Long lineage ${index}` });
+      current = useEditorStore.getState().document!;
+    }
+    expect(documentsSharePublishedLineage(opened, current)).toBe(true);
+  });
+
   it('passes an explicit completed-resource coalesce key to history without inferring one', () => {
     useEditorStore.getState().setDocument(createBlankDocument(4, 4, 'Coalesce plumbing'));
     useEditorStore.getState().commitCompletedResourceCommand(
