@@ -54,7 +54,6 @@ import type {
 } from '@/model/AdjustmentNode';
 import { createLutAsset } from '@/model/LutAsset';
 import { parseCubeLut3D } from '@/lib/lutCube';
-import { createId } from '@/model/Layer';
 import { LAYER_STYLE_PRESETS, layerStylePresetButtonMeta } from '@/engine/layerStylePresets';
 import {
   OP_PRESETS,
@@ -124,7 +123,8 @@ import {
 } from '@/lib/textStylePresets';
 import { textAlignToggleItems, textStyleToggleMeta } from '@/lib/toolStatus';
 import type { HistogramData } from '@/model/Histogram';
-import { layerSourceSize, layerStyleDefaultParams, type Layer, type LayerStyleType } from '@/model/Layer';
+import { createId, layerSourceSize, layerStyleDefaultParams, type Layer, type LayerStyleType } from '@/model/Layer';
+import type { Document } from '@/model/Document';
 import type { EffectDropPosition } from '@/model/EditorValueTypes';
 import {
   useEditorStore,
@@ -277,6 +277,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
   const deleteEffect = useEditorStore((state) => state.deleteEffect);
   const reorderEffect = useEditorStore((state) => state.reorderEffect);
   const setEffectParam = useEditorStore((state) => state.setEffectParam);
+  const setLayoutFrames = useEditorStore((state) => state.setLayoutFrames);
   const resetEffectParams = useEditorStore((state) => state.resetEffectParams);
   const setEffectOpacity = useEditorStore((state) => state.setEffectOpacity);
   const previewEffectOpacity = useEditorStore((state) => state.previewEffectOpacity);
@@ -569,6 +570,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
 
     return (
       <div className="space-y-3 p-3">
+        {document ? <LayoutFramesSection document={document} onChange={setLayoutFrames} /> : null}
         <div className="rounded border border-dashed border-border bg-input px-3 py-5 text-center">
           <SlidersHorizontal aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-muted" />
           <div className="text-[12px] font-medium text-secondary">{state.title}</div>
@@ -753,6 +755,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
 
   return (
     <div className="flex min-h-0 flex-col gap-3 p-3">
+      {document ? <LayoutFramesSection document={document} onChange={setLayoutFrames} /> : null}
       {activeLayer.text ? (
         <TextEditorSection
           layer={activeLayer}
@@ -2001,6 +2004,31 @@ function LayerPositionSection({
   );
 }
 
+function LayoutFramesSection({ document, onChange }: { document: Document; onChange: (frames: Document['layoutFrames']) => void }) {
+  const [selectedFrameId, setSelectedFrameId] = useState<string | null>(null);
+  const frame = document.layoutFrames.find((candidate) => candidate.id === selectedFrameId) ?? document.layoutFrames[0] ?? null;
+  const installFrame = () => {
+    const next = { id: createId('layout'), name: document.layoutFrames.length === 0 ? 'Primary digital layout' : 'Digital layout ' + (document.layoutFrames.length + 1).toString(), x: 0, y: 0, width: document.width, height: document.height, columns: 12, gutter: 24, margin: { top: 64, right: 64, bottom: 64, left: 64 }, safeArea: { top: 96, right: 96, bottom: 96, left: 96 }, visible: true };
+    setSelectedFrameId(next.id); onChange([...document.layoutFrames, next]);
+  };
+  const update = (patch: Partial<NonNullable<typeof frame>>) => frame && onChange(document.layoutFrames.map((candidate) => candidate.id === frame.id ? { ...candidate, ...patch } : candidate));
+  return (
+    <div className="rounded border border-border bg-panel-raised p-2.5" data-layout-frame-controls>
+      <div className="flex items-center justify-between gap-2">
+        <div><p className="text-[10px] uppercase tracking-normal text-muted">Digital layout</p><p className="text-[11px] text-secondary">{frame ? frame.name : 'No layout frame'}</p></div>
+        {frame ? <div className="flex gap-1"><button className="focus-ring h-6 rounded border border-border px-2 text-[10px] text-secondary hover:bg-hover hover:text-primary" onClick={installFrame} type="button">Add</button><button className="focus-ring h-6 rounded border border-border px-2 text-[10px] text-secondary hover:bg-hover hover:text-primary" onClick={() => onChange(document.layoutFrames.filter((candidate) => candidate.id !== frame.id))} type="button">Remove</button></div> : <button className="focus-ring h-6 rounded border border-border px-2 text-[10px] text-secondary hover:bg-hover hover:text-primary" onClick={installFrame} type="button">Add frame</button>}
+      </div>
+      {document.layoutFrames.length > 1 ? <div className="mt-2 flex flex-wrap gap-1" aria-label="Layout frames">{document.layoutFrames.map((candidate) => <button aria-pressed={candidate.id === frame?.id} className="focus-ring h-6 rounded border border-border px-2 text-[10px] text-secondary hover:bg-hover hover:text-primary aria-pressed:bg-active" key={candidate.id} onClick={() => setSelectedFrameId(candidate.id)} type="button">{candidate.name}</button>)}</div> : null}
+      {frame ? <div className="mt-2 grid grid-cols-3 gap-1.5">
+        <NumberInput label="Columns" max={24} min={1} onChange={(event) => update({ columns: event.currentTarget.valueAsNumber })} step={1} value={frame.columns} />
+        <NumberInput label="Gutter" max={frame.width} min={0} onChange={(event) => update({ gutter: event.currentTarget.valueAsNumber })} step={1} value={frame.gutter} />
+        <NumberInput label="Margin" max={Math.floor(frame.width / 2)} min={0} onChange={(event) => { const next = event.currentTarget.valueAsNumber; update({ margin: { top: next, right: next, bottom: next, left: next } }); }} step={1} value={frame.margin.left} />
+      </div> : null}
+      {frame ? <p className="mt-1.5 text-[10px] leading-4 text-muted">Canvas guides show its margins, safe area, and columns. This never crops or moves artwork.</p> : null}
+    </div>
+  );
+}
+
 function TextEditorSection({
   layer,
   onTextHandoffOpenChange,
@@ -2181,6 +2209,42 @@ function TextEditorSection({
       <div className="grid grid-cols-[64px_1fr] items-center gap-2">
         <span className="text-[11px] text-muted">Font</span>
         <FontBrowser onChange={(fontFamily) => update({ fontFamily })} value={text.fontFamily} />
+      </div>
+      <div className="border-t border-border pt-2">
+        <p className="mb-1.5 text-[10px] uppercase tracking-normal text-muted">Text box</p>
+        <div className="grid grid-cols-2 gap-2">
+          <NumberInput
+            label="Box W"
+            max={textSourceSize.w}
+            min={1}
+            onChange={(event) => update({ boxWidth: event.currentTarget.valueAsNumber, ...(text.boxHeight === undefined ? { boxHeight: textSourceSize.h } : {}) })}
+            step={1}
+            value={Math.round(text.boxWidth ?? textSourceSize.w)}
+          />
+          <NumberInput
+            label="Box H"
+            max={textSourceSize.h}
+            min={1}
+            onChange={(event) => update({ boxHeight: event.currentTarget.valueAsNumber, ...(text.boxWidth === undefined ? { boxWidth: textSourceSize.w } : {}) })}
+            step={1}
+            value={Math.round(text.boxHeight ?? textSourceSize.h)}
+          />
+        </div>
+        <div className="mt-2 grid grid-cols-[64px_1fr] items-center gap-2">
+          <span className="text-[11px] text-muted">Overflow</span>
+          <Select
+            label="Text box overflow"
+            onChange={(value) => update({ overflow: value as NonNullable<Layer['text']>['overflow'], ...(text.boxWidth === undefined ? { boxWidth: textSourceSize.w } : {}), ...(text.boxHeight === undefined ? { boxHeight: textSourceSize.h } : {}) })}
+            options={[
+              { value: 'visible', label: 'Visible' },
+              { value: 'clip', label: 'Clip' },
+              { value: 'auto-fit', label: 'Auto-fit' },
+            ]}
+            value={text.overflow ?? 'visible'}
+          />
+        </div>
+        <p className="mt-1 text-[10px] leading-4 text-muted">Box width wraps words. Auto-fit reduces the rendered size to keep lines inside the box.</p>
+        {(text.boxWidth || text.boxHeight) ? <button className="focus-ring mt-2 h-6 rounded border border-border px-2 text-[10px] text-secondary hover:bg-hover hover:text-primary" onClick={() => update({ boxWidth: undefined, boxHeight: undefined, overflow: 'visible' })} type="button">Return to point text</button> : null}
       </div>
       <div className="grid grid-cols-2 gap-2">
         <NumberInput

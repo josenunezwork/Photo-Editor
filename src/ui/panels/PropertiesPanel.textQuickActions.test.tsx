@@ -12,7 +12,7 @@
  * away from the accessible name (or vanishing again), and the destructive treatment being
  * flattened back into the row when somebody tidies the markup.
  */
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PropertiesPanel } from './PropertiesPanel';
@@ -98,6 +98,25 @@ afterEach(() => {
 });
 
 describe('Inspector text quick actions', () => {
+  it('keeps document layout controls keyboard-reachable on a zero-layer document', () => {
+    useEditorStore.getState().newDocument(120, 60, 'transparent');
+    useEditorStore.getState().deleteActiveLayer();
+    render(<CanvasActionsProvider><TooltipProvider><PropertiesPanel /></TooltipProvider></CanvasActionsProvider>);
+    const add = screen.getByRole('button', { name: 'Add frame' });
+    add.focus();
+    expect(globalThis.document.activeElement).toBe(add);
+    fireEvent.click(add); fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    expect(useEditorStore.getState().document?.layoutFrames).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Digital layout 2' }));
+    fireEvent.change(screen.getByLabelText('Columns'), { target: { value: '6' } });
+    fireEvent.change(screen.getByLabelText('Gutter'), { target: { value: '12' } });
+    expect(useEditorStore.getState().document?.layoutFrames).toMatchObject([
+      expect.objectContaining({ name: 'Primary digital layout', columns: 12 }),
+      expect.objectContaining({ name: 'Digital layout 2', columns: 6, gutter: 0 }),
+    ]);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    expect(useEditorStore.getState().document?.layoutFrames).toHaveLength(1);
+  });
   it('shows each action name on screen, not only to assistive tech', () => {
     renderInspectorWithTextLayer();
 

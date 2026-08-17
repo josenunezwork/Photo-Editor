@@ -341,6 +341,128 @@ test('wand hover preview stays presentation-only and real click keeps the select
   expect(after.selection).toMatchObject({ feather: 0, height: 32, width: 40 });
   expect(after.history.undoCount).toBe(1);
   await expect(workspace).toHaveAttribute('data-wand-preview-active', 'false');
+browserErrors.assertClean();
+});
+
+test('bounded inline text keeps document-box geometry while its live draft auto-fits', async ({ page }) => {
+  const browserErrors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  await page.evaluate(async () => {
+    const module = await (0, eval)('import("/src/state/editorStore.ts")') as typeof import('../../src/state/editorStore');
+    module.useEditorStore.getState().newDocument(320, 180, 'transparent');
+    module.useEditorStore.getState().setHubOpen(false);
+    module.useEditorStore.getState().addTextLayer({ content: 'Short', position: { x: 24, y: 32 }, boxWidth: 120, boxHeight: 34, overflow: 'auto-fit', fontSize: 30 });
+  });
+  await settleRender(page);
+  const origin = await documentCornerOnScreen(page, 24, 32);
+  await page.mouse.dblclick(origin.x + 2, origin.y + 2);
+  const editor = page.locator('[data-inline-text-editor="true"] textarea');
+  await expect(editor).toBeVisible();
+  const before = await editor.evaluate((node) => { const preview = node.parentElement?.querySelector<HTMLElement>('[data-inline-text-layout-preview="true"]')!; return { parent: node.parentElement?.parentElement?.getBoundingClientRect(), editor: node.parentElement?.parentElement?.getBoundingClientRect(), preview: preview.getBoundingClientRect(), font: Number.parseFloat(getComputedStyle(preview).fontSize), caret: preview.querySelector('[data-inline-text-caret="true"]')?.getBoundingClientRect() }; });
+  await editor.press('Meta+A');
+  const selected = await editor.evaluate((node) => ({ start: node.selectionStart, end: node.selectionEnd, value: node.value }));
+  expect(selected).toEqual({ start: 0, end: 'Short'.length, value: 'Short' });
+  // Select-all intentionally hides the caret behind the custom selection.
+  // Collapse it through the real textarea key path before inspecting the
+  // visual caret, then select again for the replacement draft below.
+  await editor.press('ArrowRight');
+  await expect(page.locator('[data-inline-text-caret="true"]')).toBeVisible();
+  const collapsedCaret = await page.locator('[data-inline-text-caret="true"]').boundingBox();
+  await editor.press('Meta+A');
+  const draft = 'A substantially longer live draft that must auto-fit inside this exact bounded title box';
+  await page.keyboard.type(draft);
+  await expect(editor).toHaveValue(draft);
+  const after = await editor.evaluate((node) => ({
+    font: Number.parseFloat(getComputedStyle(node.parentElement?.querySelector<HTMLElement>('[data-inline-text-layout-preview="true"]')!).fontSize),
+    caret: node.parentElement?.querySelector('[data-inline-text-caret="true"]')?.getBoundingClientRect(),
+  }));
+  expect(before.parent?.width).toBeCloseTo((await documentCornerOnScreen(page, 144, 32)).x - origin.x, 0);
+  expect(before.editor.height).toBeCloseTo((await documentCornerOnScreen(page, 24, 66)).y - origin.y, 0);
+  expect(before.preview.width).toBeCloseTo(before.editor.width, 0);
+  expect(before.preview.height).toBeCloseTo(before.editor.height, 0);
+  expect(before.parent?.left).toBeCloseTo(origin.x, 0);
+  expect(before.parent?.top).toBeCloseTo(origin.y, 0);
+  expect(collapsedCaret?.height).toBeGreaterThan(0);
+  expect(after.font).toBeLessThan(before.font);
+  expect(after.caret?.height).toBeGreaterThan(0);
+  await page.getByRole('button', { name: 'Commit' }).click();
+  await settleRender(page);
+  await expect(page.locator('[data-inline-text-layout-preview="true"]')).toHaveCount(0);
+  const committed = await page.evaluate(async () => {
+    const module = await (0, eval)('import("/src/state/editorStore.ts")') as typeof import('../../src/state/editorStore');
+    const textModule = await (0, eval)('import("/src/lib/text.ts")') as typeof import('../../src/lib/text');
+    const layer = module.useEditorStore.getState().document?.layers.find((candidate) => candidate.text);
+    if (!layer?.text) return null;
+    const pixels = textModule.renderTextToPixels(layer.text, layer.sourceSize.w, layer.sourceSize.h);
+    let minX = layer.sourceSize.w;
+    let minY = layer.sourceSize.h;
+    let maxX = -1;
+    let maxY = -1;
+    for (let y = 0; y < layer.sourceSize.h; y += 1) for (let x = 0; x < layer.sourceSize.w; x += 1) {
+      if (pixels[(y * layer.sourceSize.w + x) * 4 + 3] > 0) {
+        minX = Math.min(minX, x); minY = Math.min(minY, y); maxX = Math.max(maxX, x); maxY = Math.max(maxY, y);
+      }
+    }
+    return { text: layer.text, sourceSize: layer.sourceSize, size: layer.size, rasterBounds: { minX, minY, maxX, maxY } };
+  });
+  expect(committed?.text.content).toBe(draft);
+  expect(committed?.text).toMatchObject({ boxWidth: 120, boxHeight: 34, overflow: 'auto-fit', x: 24, y: 32 });
+  expect(committed?.sourceSize).toEqual({ w: 320, h: 180 });
+  expect(committed?.size).toEqual({ w: 320, h: 180 });
+  expect(committed?.rasterBounds).toEqual(expect.objectContaining({ minX: expect.any(Number), minY: expect.any(Number) }));
+  expect(committed!.rasterBounds.minX).toBeGreaterThanOrEqual(24);
+  expect(committed!.rasterBounds.minY).toBeGreaterThanOrEqual(32);
+  expect(committed!.rasterBounds.maxX).toBeLessThan(24 + 120);
+  expect(committed!.rasterBounds.maxY).toBeLessThan(32 + 34);
+  browserErrors.assertClean();
+});
+
+test('the mounted crop command intersects layout frames and history restores the exact frame set', async ({ page }) => {
+  const browserErrors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  await page.evaluate(async () => {
+    const module = await (0, eval)('import("/src/state/editorStore.ts")') as typeof import('../../src/state/editorStore');
+    const store = module.useEditorStore.getState();
+    store.newDocument(100, 50, 'transparent');
+    store.setHubOpen(false);
+    store.setLayoutFrames([
+      { id: 'partial', name: 'Partial', x: 10, y: 5, width: 45, height: 30, columns: 3, gutter: 3, margin: { top: 2, right: 4, bottom: 2, left: 4 }, safeArea: { top: 3, right: 3, bottom: 3, left: 3 }, visible: true },
+      { id: 'outside', name: 'Outside', x: 70, y: 5, width: 20, height: 20, columns: 1, gutter: 0, margin: { top: 0, right: 0, bottom: 0, left: 0 }, safeArea: { top: 0, right: 0, bottom: 0, left: 0 }, visible: true },
+    ]);
+    store.setActiveTool('crop');
+  });
+  await settleRender(page);
+  const start = await documentCornerOnScreen(page, 20, 0);
+  const end = await documentCornerOnScreen(page, 60, 45);
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(end.x, end.y, { steps: 4 });
+  await page.mouse.up();
+  await expect(page.getByRole('button', { name: 'Apply crop' })).toBeVisible();
+  await page.getByRole('button', { name: 'Apply crop' }).click();
+  await expect.poll(() => getStatus(page).then((status) => status.document)).toEqual(expect.objectContaining({ width: 40, height: 45 }));
+  const cropped = await page.evaluate(async () => {
+    const module = await (0, eval)('import("/src/state/editorStore.ts")') as typeof import('../../src/state/editorStore');
+    return module.useEditorStore.getState().document?.layoutFrames;
+  });
+  expect(cropped).toEqual([expect.objectContaining({ id: 'partial', x: 0, y: 5, width: 35, height: 30 })]);
+  await page.keyboard.press('Meta+z');
+  await expect.poll(() => getStatus(page).then((status) => status.document)).toEqual(expect.objectContaining({ width: 100, height: 50 }));
+  const undone = await page.evaluate(async () => {
+    const module = await (0, eval)('import("/src/state/editorStore.ts")') as typeof import('../../src/state/editorStore');
+    return module.useEditorStore.getState().document?.layoutFrames;
+  });
+  expect(undone).toEqual([
+    expect.objectContaining({ id: 'partial', x: 10, y: 5, width: 45, height: 30 }),
+    expect.objectContaining({ id: 'outside', x: 70, y: 5, width: 20, height: 20 }),
+  ]);
+  await page.keyboard.press('Meta+Shift+z');
+  await expect.poll(() => getStatus(page).then((status) => status.document)).toEqual(expect.objectContaining({ width: 40, height: 45 }));
+  const redone = await page.evaluate(async () => {
+    const module = await (0, eval)('import("/src/state/editorStore.ts")') as typeof import('../../src/state/editorStore');
+    return module.useEditorStore.getState().document?.layoutFrames;
+  });
+  expect(redone).toEqual([expect.objectContaining({ id: 'partial', x: 0, y: 5, width: 35, height: 30 })]);
   browserErrors.assertClean();
 });
 

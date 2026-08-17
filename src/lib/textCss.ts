@@ -1,4 +1,5 @@
 import type { TextContent } from '@/model/Layer';
+import { resolveTextLayout } from './text';
 
 export type TextLayerClipboardFormat = 'css' | 'html' | 'html-css' | 'svg' | 'text';
 
@@ -14,6 +15,19 @@ function cssNumber(value: number, digits = 2): string {
   }
 
   return Number(value.toFixed(digits)).toString();
+}
+
+/** Handoff uses the same measurable layout contract as raster text when DOM canvas is present. */
+function handoffTextLayout(text: TextContent) {
+  let fontSize = text.fontSize;
+  const measureText = (value: string) => ({ width: value.length * fontSize * 0.6 } as TextMetrics);
+  if (typeof globalThis.document === 'undefined') return resolveTextLayout(text, { measureText }, (size) => { fontSize = size; });
+  const context = globalThis.document.createElement('canvas').getContext('2d');
+  if (!context) return resolveTextLayout(text, { measureText }, (size) => { fontSize = size; });
+  const weight = Math.round(text.fontWeight ?? (text.bold ? 700 : 400));
+  const setFont = (size: number) => { context.font = (text.italic ? 'italic ' : '') + weight.toString() + ' ' + size.toString() + 'px ' + text.fontFamily; if ('fontStretch' in context) (context as unknown as { fontStretch: string }).fontStretch = (text.fontStretch ?? 100).toString() + '%'; };
+  setFont(fontSize);
+  return resolveTextLayout(text, context, setFont);
 }
 
 export function textLayerCssSelector(layerName: string): string {
@@ -46,7 +60,8 @@ function escapeHtmlAttribute(value: string): string {
 }
 
 export function textLayerHtml(text: TextContent, layerName: string): string {
-  return '<div class="' + textLayerCssClassName(layerName) + '">' + escapeHtmlText(text.content) + '</div>';
+  const layout = handoffTextLayout(text);
+  return '<div class="' + textLayerCssClassName(layerName) + '">' + escapeHtmlText(layout.lines.slice(0, layout.maxLines).join('\n')) + '</div>';
 }
 
 export function textLayerHtmlCss(text: TextContent, layerName: string): string {
@@ -66,16 +81,17 @@ export function textLayerPlainText(text: TextContent): string {
 export function textLayerSvg(text: TextContent, layerName: string, width: number, height: number): string {
   const className = textLayerCssClassName(layerName);
   const textAnchor = text.align === 'center' ? 'middle' : text.align === 'right' ? 'end' : 'start';
-  const lines = text.content.split('\n');
-  const tspans = lines.map((line, index) => (
-    '    <tspan x="' + cssNumber(text.x) + '" dy="' + (index === 0 ? '0' : cssNumber(text.fontSize * text.lineHeight) + 'px') + '">' + escapeHtmlText(line) + '</tspan>'
+  const layout = handoffTextLayout(text);
+  const tspans = layout.lines.slice(0, layout.maxLines).map((line, index) => (
+    '    <tspan x="' + cssNumber(layout.anchorX) + '" dy="' + (index === 0 ? '0' : cssNumber(layout.lineHeight) + 'px') + '">' + escapeHtmlText(line) + '</tspan>'
   ));
   const fontWeight = typeof text.fontWeight === 'number' ? Math.round(text.fontWeight).toString() : text.bold ? '700' : '400';
   const fontStretch = typeof text.fontStretch === 'number' ? cssNumber(text.fontStretch) + '%' : '100%';
 
   return [
     '<svg xmlns="http://www.w3.org/2000/svg" width="' + cssNumber(width) + '" height="' + cssNumber(height) + '" viewBox="0 0 ' + cssNumber(width) + ' ' + cssNumber(height) + '">',
-    '  <text class="' + escapeHtmlAttribute(className) + '" x="' + cssNumber(text.x) + '" y="' + cssNumber(text.y) + '" fill="' + escapeHtmlAttribute(text.color) + '" font-family="' + escapeHtmlAttribute(text.fontFamily) + '" font-size="' + cssNumber(text.fontSize) + '" font-weight="' + fontWeight + '" font-stretch="' + fontStretch + '" font-style="' + (text.italic ? 'italic' : 'normal') + '" letter-spacing="' + cssNumber(text.letterSpacing) + '" text-anchor="' + textAnchor + '">',
+    ...(layout.clipped && text.boxWidth && text.boxHeight ? ['  <clipPath id="' + escapeHtmlAttribute(className) + '-clip"><rect x="' + cssNumber(text.x) + '" y="' + cssNumber(text.y) + '" width="' + cssNumber(text.boxWidth) + '" height="' + cssNumber(text.boxHeight) + '" /></clipPath>'] : []),
+    '  <text class="' + escapeHtmlAttribute(className) + '" x="' + cssNumber(layout.anchorX) + '" y="' + cssNumber(layout.anchorY) + '" dominant-baseline="text-before-edge"' + (layout.clipped ? ' clip-path="url(#' + escapeHtmlAttribute(className) + '-clip)"' : '') + ' fill="' + escapeHtmlAttribute(text.color) + '" font-family="' + escapeHtmlAttribute(text.fontFamily) + '" font-size="' + cssNumber(layout.effectiveFontSize) + '" font-weight="' + fontWeight + '" font-stretch="' + fontStretch + '" font-style="' + (text.italic ? 'italic' : 'normal') + '" letter-spacing="' + cssNumber(text.letterSpacing) + '" text-anchor="' + textAnchor + '" xml:space="preserve">',
     ...tspans,
     '  </text>',
     '</svg>',
@@ -133,6 +149,7 @@ export function textLayerCss(text: TextContent, selector = '.gimpshop-text'): st
   const fontWeight = typeof text.fontWeight === 'number' ? Math.round(text.fontWeight).toString() : text.bold ? '700' : '400';
   const fontStretch = typeof text.fontStretch === 'number' ? cssNumber(text.fontStretch) + '%' : '100%';
   const fontStyle = text.italic ? 'italic' : 'normal';
+  const layout = handoffTextLayout(text);
 
   return [
     cleanSelector + ' {',
@@ -141,13 +158,16 @@ export function textLayerCss(text: TextContent, selector = '.gimpshop-text'): st
     '  top: ' + cssNumber(text.y) + 'px;',
     '  color: ' + text.color + ';',
     '  font-family: ' + text.fontFamily + ';',
-    '  font-size: ' + cssNumber(text.fontSize) + 'px;',
-    '  line-height: ' + cssNumber(text.lineHeight) + ';',
+    '  font-size: ' + cssNumber(layout.effectiveFontSize) + 'px;',
+    '  line-height: ' + cssNumber(layout.lineHeight / layout.effectiveFontSize) + ';',
     '  letter-spacing: ' + cssNumber(text.letterSpacing) + 'px;',
     '  font-weight: ' + fontWeight + ';',
     '  font-stretch: ' + fontStretch + ';',
     '  font-style: ' + fontStyle + ';',
     '  text-align: ' + text.align + ';',
+    ...(!text.boxWidth && text.align !== 'left' ? ['  transform: translateX(' + (text.align === 'center' ? '-50%' : '-100%') + ');'] : []),
+    ...(text.boxWidth ? ['  width: ' + cssNumber(text.boxWidth) + 'px;', '  overflow-wrap: anywhere;'] : []),
+    ...(text.boxHeight ? ['  height: ' + cssNumber(text.boxHeight) + 'px;', '  overflow: ' + (text.overflow === 'visible' ? 'visible' : 'hidden') + ';'] : []),
     '  white-space: pre-wrap;',
     '}',
   ].join('\n');

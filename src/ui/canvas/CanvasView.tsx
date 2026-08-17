@@ -27,6 +27,7 @@ import {
   loadRecoverySessions,
   loadTiledRecoveryPixels,
   recoveryAgeLabel,
+  migrateRecoveryDocumentMetadata,
   recoverySummary,
   saveTiledRecoverySession,
   type StoredSession,
@@ -65,6 +66,7 @@ import {
   sourceToDocumentPoint,
 } from '@/lib/layerTransform';
 import { textToSelection } from '@/lib/textSelection';
+import { layoutFrameColumns } from '@/model/LayoutFrame';
 import { penAnchorsClose, penDraftToVectorPath } from '@/lib/penDraft';
 import { flattenVectorPath } from '@/lib/vector';
 import { sameAnchorRef, type VectorAnchorRef } from '@/lib/vectorPathEdit';
@@ -153,6 +155,7 @@ import type { EditorCommandParameters } from '@/lib/automation/recipe/editorComm
 import type { WholeLayerFilterSpec } from './pixelOps/wholeLayerFilterRegistry';
 import { useAgentCanvasGateway } from './hooks/useAgentCanvasGateway';
 import { useCanvasInteraction, useCanvasInteractionState } from './hooks/useCanvasInteraction';
+import { InlineTextEditor } from './InlineTextEditor';
 import type {
   GuideDragSession,
   InlineTextEditState,
@@ -1653,6 +1656,7 @@ export function CanvasView() {
   const overlayRef = useRef<HTMLCanvasElement | null>(null);
   const comparisonDividerRef = useRef<HTMLDivElement | null>(null);
   const inlineTextAreaRef = useRef<HTMLTextAreaElement | null>(null);
+  const inlineTextComposingRef = useRef(false);
   const restoreComparisonDividerFocusRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const filePickerModeRef = useRef<FilePickerMode>('open');
@@ -3159,6 +3163,45 @@ export function CanvasView() {
         context.stroke();
       }
 
+      for (const frame of document.layoutFrames) {
+        if (!frame.visible) continue;
+        const left = viewport.panX + frame.x * viewport.zoom;
+        const top = viewport.panY + frame.y * viewport.zoom;
+        const width = frame.width * viewport.zoom;
+        const height = frame.height * viewport.zoom;
+        context.setLineDash([5, 4]);
+        context.strokeStyle = 'rgba(52, 211, 153, 0.82)';
+        context.strokeRect(left + 0.5, top + 0.5, width, height);
+        const safeLeft = left + frame.safeArea.left * viewport.zoom;
+        const safeTop = top + frame.safeArea.top * viewport.zoom;
+        const safeWidth = width - (frame.safeArea.left + frame.safeArea.right) * viewport.zoom;
+        const safeHeight = height - (frame.safeArea.top + frame.safeArea.bottom) * viewport.zoom;
+        context.strokeStyle = 'rgba(122, 168, 255, 0.78)';
+        context.strokeRect(safeLeft + 0.5, safeTop + 0.5, Math.max(0, safeWidth), Math.max(0, safeHeight));
+        // Column strokes are deliberately clipped to the frame's content box.
+        // A half-pixel canvas stroke otherwise leaks into the margin at every
+        // zoom level, despite `layoutFrameColumns` itself returning geometry
+        // that is mathematically inside that box.
+        const contentLeft = left + frame.margin.left * viewport.zoom;
+        const contentTop = top + frame.margin.top * viewport.zoom;
+        const contentWidth = Math.max(0, width - (frame.margin.left + frame.margin.right) * viewport.zoom);
+        const contentHeight = Math.max(0, height - (frame.margin.top + frame.margin.bottom) * viewport.zoom);
+        context.save();
+        context.beginPath();
+        context.rect(contentLeft, contentTop, contentWidth, contentHeight);
+        context.clip();
+        context.setLineDash([2, 3]);
+        context.strokeStyle = 'rgba(236, 236, 240, 0.38)';
+        for (const column of layoutFrameColumns(frame)) {
+          const x = viewport.panX + column.x * viewport.zoom;
+          const y = viewport.panY + column.y * viewport.zoom;
+          const columnWidth = column.width * viewport.zoom;
+          const columnHeight = column.height * viewport.zoom;
+          context.strokeRect(x + 0.5, y + 0.5, columnWidth, columnHeight);
+        }
+        context.restore();
+      }
+
       context.restore();
     };
 
@@ -3992,7 +4035,10 @@ export function CanvasView() {
   }, [commandRegistry, showToast]);
 
   const beginInlineTextEdit = useCallback((layer: Layer) => {
-    if (!layer.text || layer.locked) {
+    // The shared inline geometry is affine-only.  A quad has no honest
+    // textarea/caret mapping, so refuse rather than committing a visually
+    // displaced edit.  Properties editing remains available for that layer.
+    if (!layer.text || layer.locked || layer.quad) {
       return false;
     }
 
@@ -4020,10 +4066,12 @@ export function CanvasView() {
   }, []);
 
   const cancelInlineTextEdit = useCallback(() => {
+    if (inlineTextComposingRef.current) return;
     setInlineTextEdit(null);
   }, []);
 
   const commitInlineTextEdit = useCallback(() => {
+    if (inlineTextComposingRef.current) return;
     const edit = inlineTextEdit;
 
     if (!edit) {
@@ -4225,7 +4273,7 @@ export function CanvasView() {
     }
 
     const sourceDocument: EditorDocument = {
-      ...session.document,
+      ...migrateRecoveryDocumentMetadata(session.document),
       selection,
     };
     assertDocumentFitsTextureLimit(sourceDocument, compositor.caps.maxTextureSize);
@@ -7218,7 +7266,9 @@ export function CanvasView() {
     ? document?.layers.find((layer) => layer.id === inlineTextEdit.layerId && layer.text) ?? null
     : null;
   const inlineTextOrigin = inlineTextLayer && inlineTextEdit
-    ? sourceToDocumentPoint(inlineTextLayer, { x: inlineTextEdit.bounds.x, y: inlineTextEdit.bounds.y })
+    ? sourceToDocumentPoint(inlineTextLayer, inlineTextLayer.text?.boxWidth
+      ? { x: inlineTextLayer.text.x, y: inlineTextLayer.text.y }
+      : { x: inlineTextEdit.bounds.x, y: inlineTextEdit.bounds.y })
     : null;
   const inlineTextSourceSize = inlineTextLayer ? layerSourceSize(inlineTextLayer) : null;
   const inlineTextScaleX = inlineTextLayer && inlineTextSourceSize ? inlineTextLayer.size.w / inlineTextSourceSize.w : 1;
@@ -7388,7 +7438,7 @@ export function CanvasView() {
       ) : null}
       {inlineTextLayer?.text && inlineTextEdit && inlineTextScreenOrigin ? (
         <div
-          className="absolute z-[26] min-w-[180px]"
+          className="absolute z-[26]"
           data-inline-text-editor="true"
           onPointerDown={(event) => event.stopPropagation()}
           style={{
@@ -7396,37 +7446,20 @@ export function CanvasView() {
             top: inlineTextScreenOrigin.y,
             transform: 'rotate(' + inlineTextLayer.rotation.toString() + 'rad) scale(' + inlineTextScaleX.toString() + ', ' + inlineTextScaleY.toString() + ')',
             transformOrigin: '0 0',
-            width: Math.max(180, inlineTextEdit.bounds.w * viewport.zoom + 24),
+            width: ((inlineTextLayer.text.boxWidth ?? inlineTextEdit.bounds.w) * viewport.zoom),
           }}
         >
-          <textarea
-            aria-label={'Edit text on canvas for ' + inlineTextLayer.name}
-            className="focus-ring block min-h-16 w-full resize-y rounded-t border border-accent bg-input px-2 py-1.5 text-primary shadow-xl shadow-black/40"
-            onChange={(event) => setInlineTextEdit((current) => current ? { ...current, draft: event.currentTarget.value } : current)}
-            onKeyDown={(event) => {
-              if (event.key === 'Escape') {
-                event.preventDefault();
-                cancelInlineTextEdit();
-              } else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
-                event.preventDefault();
-                commitInlineTextEdit();
-              }
-            }}
-            ref={inlineTextAreaRef}
-            spellCheck
-            style={{
-              color: inlineTextLayer.text.color,
-              fontFamily: inlineTextLayer.text.fontFamily,
-              fontSize: Math.max(12, inlineTextLayer.text.fontSize * viewport.zoom),
-              fontStyle: inlineTextLayer.text.italic ? 'italic' : 'normal',
-              fontWeight: inlineTextLayer.text.fontWeight ?? (inlineTextLayer.text.bold ? 700 : 400),
-              fontStretch: (inlineTextLayer.text.fontStretch ?? 100).toString() + '%',
-              letterSpacing: inlineTextLayer.text.letterSpacing * viewport.zoom,
-              lineHeight: inlineTextLayer.text.lineHeight,
-              minHeight: Math.max(64, inlineTextEdit.bounds.h * viewport.zoom + 20),
-              textAlign: inlineTextLayer.text.align,
-            }}
+          <InlineTextEditor
+            ariaLabel={'Edit text on canvas for ' + inlineTextLayer.name}
+            fallbackHeight={inlineTextEdit.bounds.h}
+            inputRef={inlineTextAreaRef}
+            onCancel={cancelInlineTextEdit}
+            onChange={(draft) => setInlineTextEdit((current) => current ? { ...current, draft } : current)}
+            onCommit={commitInlineTextEdit}
+            onCompositionChange={(composing) => { inlineTextComposingRef.current = composing; }}
+            text={inlineTextLayer.text}
             value={inlineTextEdit.draft}
+            zoom={viewport.zoom}
           />
           <div className="flex items-center justify-between gap-2 rounded-b border-x border-b border-accent-muted bg-panel px-2 py-1 shadow-xl shadow-black/40">
             <span className="text-[10px] text-muted">Esc cancels · ⌘Enter commits</span>

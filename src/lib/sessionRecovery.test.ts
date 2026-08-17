@@ -1,10 +1,11 @@
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { createDocument } from '@/model/Document';
+import { createDocument, type Document } from '@/model/Document';
 import { createLutAsset } from '@/model/LutAsset';
 import { createRasterLayer } from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
+import { IndexedDbTileStore } from './tileStore';
 
 import {
   clearRecoverySession,
@@ -13,12 +14,25 @@ import {
   loadRecoverySessions,
   loadTiledRecoveryPixels,
   recoveryAgeLabel,
+  recoveryLayoutFrames,
+  migrateRecoveryDocumentMetadata,
   recoverySummary,
   saveRecoverySession,
   saveTiledRecoverySession,
+  type RecoveryDocumentMetadata,
 } from './sessionRecovery';
 
 describe('recoverySummary', () => {
+  it('migrates a literal pre-layout tiled-v2 document to an empty frame list', () => {
+    const literal = { width: 1200, height: 628 } as unknown as Pick<Document, 'height' | 'layoutFrames' | 'width'>;
+    expect(recoveryLayoutFrames(literal)).toEqual([]);
+  });
+
+  it('uses the migration builder for a literal old tiled document while retaining metadata', () => {
+    const literal = { ...createDocument({ name: 'Legacy tiled', width: 2, height: 2 }), layoutFrames: undefined } as unknown as RecoveryDocumentMetadata;
+    expect(migrateRecoveryDocumentMetadata(literal)).toMatchObject({ name: 'Legacy tiled', layoutFrames: [] });
+  });
+
   it('formats name, size, and pluralized layer count', () => {
     expect(recoverySummary({ name: 'Poster', width: 1600, height: 1000, layerCount: 7, savedAt: 0 })).toBe(
       'Poster · 1600 × 1000 · 7 layers',
@@ -86,6 +100,16 @@ describe('IndexedDB recovery persistence', () => {
 
     await clearRecoverySession();
     await expect(loadRecoverySession()).resolves.toBeNull();
+  });
+
+  it('loads a literal tiled-v2 record written before layout frames and migrates it publicly', async () => {
+    const tabId = 'literal old'; const documentId = 'recovery-v2/' + encodeURIComponent(tabId);
+    const document = createDocument({ name: 'Literal old', width: 2, height: 2 });
+    const { layoutFrames: _legacyLayoutFrames, ...legacyDocument } = document;
+    const payload = { kind: 'tiled-v2' as const, tabId, tileDocumentId: documentId, viewport: { zoom: 1, panX: 0, panY: 0 }, name: document.name, width: 2, height: 2, layerCount: 0, savedAt: 1, document: { ...legacyDocument, selection: null }, layerResources: [], selectionResource: null };
+    await new IndexedDbTileStore().saveDocument({ documentId, estimatedBytes: 1, payload, resourceIds: [], savedAt: 1, sessionKey: tabId, version: 1 }, []);
+    const loaded = await loadRecoverySession(tabId);
+    expect(loaded && isTiledRecoverySession(loaded) ? migrateRecoveryDocumentMetadata(loaded.document).layoutFrames : null).toEqual([]);
   });
 
   it('serializes rapid saves so the most recent invocation wins', async () => {

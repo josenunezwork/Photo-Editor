@@ -1,11 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
+import { PNG } from 'pngjs';
 import { createAdjustmentLayer, createGroupLayer, createRasterLayer, type LayerStyleType } from '@/model/Layer';
 import { createDocument } from '@/model/Document';
 import { createLutAsset } from '@/model/LutAsset';
 import { createSelectionFromMask } from '@/model/Selection';
 import { createDocumentColorSettings, MAX_EMBEDDED_ICC_PROFILE_BYTES } from '@/lib/image/colorProfile';
 import { MAX_ARCHIVE_COMPRESSED_BYTES } from '@/lib/archiveLimits';
+import { probeAiExampleEncodedDimensions } from '@/lib/image/encodedDimensions';
 import {
   createGimpshopArchive,
   parseAdjustmentScope,
@@ -69,6 +71,24 @@ async function simpleProjectArchive(): Promise<Uint8Array> {
 }
 
 describe('.gimpshop archive safety', () => {
+  it('round-trips multiple layout frames and a bounded text layer through a real archive', async () => {
+    const text = createRasterLayer({ id: 'text', name: 'Headline', width: 100, height: 50 });
+    text.text = { content: 'Launch now', fontFamily: 'Inter', fontSize: 20, color: '#ffffff', align: 'center', bold: false, italic: false, letterSpacing: 0, lineHeight: 1.2, x: 10, y: 5, boxWidth: 70, boxHeight: 30, overflow: 'auto-fit' };
+    const document = createDocument({ name: 'Frames', width: 100, height: 50, layers: [text], layoutFrames: [
+      { id: 'one', name: 'One', x: 0, y: 0, width: 100, height: 50, columns: 1, gutter: 0, margin: { top: 2, right: 2, bottom: 2, left: 2 }, safeArea: { top: 0, right: 0, bottom: 0, left: 0 }, visible: true },
+      { id: 'two', name: 'Two', x: 10, y: 5, width: 80, height: 40, columns: 2, gutter: 8, margin: { top: 2, right: 2, bottom: 2, left: 2 }, safeArea: { top: 0, right: 0, bottom: 0, left: 0 }, visible: false },
+    ] });
+    const pixels = new Uint8Array(100 * 50 * 4); pixels.fill(255);
+    const archive = await createGimpshopArchive({ document, encodePixels: async (source) => { const png = new PNG({ width: source.width, height: source.height }); png.data = Buffer.from(source.data); return new Uint8Array(PNG.sync.write(png)); }, readLayerPixels: () => ({ data: pixels, width: 100, height: 50 }), readMaskPixels: () => null, viewport: { zoom: 1, panX: 0, panY: 0 } });
+    const parsed = await parseGimpshopProject(projectFile(archive));
+    expect(parsed.document.layoutFrames).toHaveLength(2);
+    expect(parsed.document.layoutFrames[1]).toMatchObject({ id: 'two', visible: false });
+    expect(parsed.document.layers[0]?.text).toMatchObject({ boxWidth: 70, boxHeight: 30, overflow: 'auto-fit' });
+    const assets = unzipSync(archive);
+    const raster = Object.entries(assets).find(([name]) => name.endsWith('.png'))?.[1];
+    expect(raster?.subarray(0, 8)).toEqual(new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]));
+    await expect(probeAiExampleEncodedDimensions(new Blob([raster!], { type: 'image/png' }), 'image/png')).resolves.toEqual({ width: 100, height: 50 });
+  });
   it('rejects oversized File metadata before allocating its ArrayBuffer', async () => {
     const arrayBuffer = vi.fn<() => Promise<ArrayBuffer>>();
     const file = {
@@ -1236,6 +1256,13 @@ describe('parseTextContent', () => {
 
   it('preserves explicit text tracking', () => {
     expect(parseTextContent({ content: 'Hi', letterSpacing: 1.25 })?.letterSpacing).toBe(1.25);
+  });
+
+  it('round-trips text boxes and fails closed to visible overflow for legacy text', () => {
+    expect(parseTextContent({ content: 'Box', boxWidth: 320, boxHeight: 120, overflow: 'auto-fit' })).toMatchObject({
+      boxWidth: 320, boxHeight: 120, overflow: 'auto-fit',
+    });
+    expect(parseTextContent({ content: 'Legacy', boxWidth: -3, overflow: 'future-value' })?.overflow).toBe('visible');
   });
 
   it('returns undefined when content is missing', () => {
