@@ -163,6 +163,7 @@ export async function createGimpshopArchive({
 }: CreateProjectArchiveOptions): Promise<Uint8Array> {
   const files: Record<string, Uint8Array> = {};
   const layerManifests: GimpshopLayerManifest[] = [];
+  const pixelAssets: Array<{ asset: string; pixels: ReadbackPixels }> = [];
 
   for (const layer of document.layers) {
     const rasterAsset = layer.type === 'raster' ? `layers/${layer.id}.png` : null;
@@ -175,7 +176,7 @@ export async function createGimpshopArchive({
         throw new Error(`Unable to read pixels for layer "${layer.name}".`);
       }
 
-      files[rasterAsset] = await encodePixels(pixels);
+      pixelAssets.push({ asset: rasterAsset, pixels });
     }
 
     if (maskAsset) {
@@ -185,7 +186,7 @@ export async function createGimpshopArchive({
         throw new Error(`Unable to read mask for layer "${layer.name}".`);
       }
 
-      files[maskAsset] = await encodePixels(maskPixels);
+      pixelAssets.push({ asset: maskAsset, pixels: maskPixels });
     }
 
     layerManifests.push({
@@ -206,9 +207,10 @@ export async function createGimpshopArchive({
     : null;
 
   if (document.selection && selection) {
-    files[selection.asset] = await encodePixels(
-      maskDataToPixels(document.selection.width, document.selection.height, document.selection.data),
-    );
+    pixelAssets.push({
+      asset: selection.asset,
+      pixels: maskDataToPixels(document.selection.width, document.selection.height, document.selection.data),
+    });
   }
 
   const savedSelectionManifests: GimpshopSavedSelectionManifest[] = [];
@@ -231,7 +233,14 @@ export async function createGimpshopArchive({
   const compositeAsset = compositePixels ? 'composite.png' : null;
 
   if (compositePixels && compositeAsset) {
-    files[compositeAsset] = await encodePixels(compositePixels);
+    pixelAssets.push({ asset: compositeAsset, pixels: compositePixels });
+  }
+
+  // All GPU/resource reads above are synchronous and complete before the first
+  // encoder await. A caller can therefore release its canvas edit fence after
+  // this capture phase without later edits changing the archive's pixels.
+  for (const { asset, pixels } of pixelAssets) {
+    files[asset] = await encodePixels(pixels);
   }
 
   const embeddedColorProfile = document.embeddedColorProfile;
