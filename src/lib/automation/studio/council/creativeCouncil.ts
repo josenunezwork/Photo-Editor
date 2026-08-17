@@ -1,11 +1,11 @@
 /** Local-only Creative Council V1: no execution, publication, provider, storage, or render capability. */
 import {
   CREATIVE_STUDIO_BUDGETS_V1, CREATIVE_STUDIO_V1, digestCreativeStudioArtifactV1,
-  parseCreativeDirectionV1, parseDesignCandidateArtifactV1, parseDesignCandidateSpecV1,
-  parseDesignCritiqueV1, parseStudioTaskGraphV1,
+  parseBrandPolicyV1, parseCreativeDirectionV1, parseCreativeStudioBriefV1, parseCreativeStudioSessionV1,
+  parseDesignCandidateArtifactV1, parseDesignCandidateSpecV1, parseDesignCritiqueV1, parseReferenceBoardV1, parseStudioTaskGraphV1,
   type BrandPolicyV1, type CreativeDirectionV1, type CreativeStudioBriefV1,
   type DesignCandidateArtifactV1, type DesignCandidateSpecV1, type DesignCritiqueV1,
-  type ReferenceBoardItemV1, type ReferenceBoardV1, type StudioDigest, type StudioRoleV1, type StudioTaskGraphV1,
+  type CreativeStudioSessionV1, type ReferenceBoardItemV1, type ReferenceBoardV1, type StudioDigest, type StudioRoleV1, type StudioTaskGraphV1,
 } from '../contracts';
 
 const freeze = <T,>(value: T): T => Object.freeze(value);
@@ -13,7 +13,7 @@ export const CREATIVE_COUNCIL_V1 = 'creative-council-v1' as const;
 export const CREATIVE_COUNCIL_ROLES_V1 = freeze(['art-director', 'layout-type', 'image-color', 'brand-accessibility', 'production'] as const satisfies readonly StudioRoleV1[]);
 export const CREATIVE_COUNCIL_PRESET_IDS_V1 = freeze(['editorial-focus', 'bold-poster', 'quiet-utility'] as const);
 export type CreativeCouncilPresetIdV1 = typeof CREATIVE_COUNCIL_PRESET_IDS_V1[number];
-export const CREATIVE_COUNCIL_BUDGETS_V1 = freeze({ maxCandidates: 3, maxCritiqueRounds: 2, maxCritiques: CREATIVE_STUDIO_BUDGETS_V1.maxCritiques, maxTaskNodes: CREATIVE_STUDIO_BUDGETS_V1.maxTasks, maxArtifacts: 3, critiqueTimeoutMs: 5_000 });
+export const CREATIVE_COUNCIL_BUDGETS_V1 = freeze({ maxCandidates: 3, maxCritiqueRounds: 2, maxCritiques: CREATIVE_STUDIO_BUDGETS_V1.maxCritiques, maxTaskNodes: CREATIVE_STUDIO_BUDGETS_V1.maxTasks, maxArtifacts: 3, maxDirectionRationaleChars: 768, critiqueTimeoutMs: 5_000 });
 
 export type CreativeCouncilBriefClauseV1 = 'brief.objective' | 'brief.audience' | 'brief.deliverable' | 'brief.hierarchy' | 'brief.required-copy' | 'brief.constraints' | 'brief.acceptance-criteria' | 'brand.summary' | 'brand.rules';
 export type CreativeCouncilConfidenceV1 = 'low' | 'medium' | 'high';
@@ -36,7 +36,8 @@ export interface CreativeCouncilSessionLedgerV1 { readonly __creativeCouncilSess
 export interface CreativeCouncilReadOnlyCritiquePortV1 { critique(input: Readonly<{ role: StudioRoleV1; brief: CreativeStudioBriefV1; candidate: DesignCandidateSpecV1; artifact: DesignCandidateArtifactV1; signal: AbortSignal }>): Promise<DesignCritiqueV1 | null>; }
 export type CreativeCouncilCritiqueResultV1 = Readonly<{ readonly code: 'completed' | 'cancelled' | 'budget-exhausted' | 'invalid-input'; readonly critiques: readonly CreativeCouncilCritiqueV1[] }>;
 
-interface LedgerState { readonly sessionDigest: StudioDigest; candidateSetDigest: StudioDigest | null; completedRounds: Set<1 | 2>; votes: Set<string>; retained: number; }
+type CouncilRoundState = 'idle' | 'in-flight' | 'completed' | 'cancelled';
+interface LedgerState { readonly sessionDigest: StudioDigest; readonly generation: number; readonly candidateSetDigest: StudioDigest; readonly votes: Set<string>; readonly rounds: Map<1 | 2, CouncilRoundState>; spent: number; }
 const ledgerStates = new WeakMap<CreativeCouncilSessionLedgerV1, LedgerState>();
 const ledgersBySession = new Map<StudioDigest, CreativeCouncilSessionLedgerV1>();
 function copyStrings(values: readonly string[]): readonly string[] { return freeze([...values]); }
@@ -68,30 +69,40 @@ export async function planCreativeCouncilDirectionsV1(input: Readonly<{ brief: C
     if (input.signal?.aborted) return null;
     const template = directionTemplate(presetId, input.brief);
     const direction = parseCreativeDirectionV1({ version: CREATIVE_STUDIO_V1, kind: 'creative-direction', direction: template.direction, rationale: template.rationale, hierarchy: projection.brief.hierarchy, referenceDigests: projection.references.map((reference) => reference.digest) });
-    if (!direction) return null;
+    if (!direction || template.rationale.length > CREATIVE_COUNCIL_BUDGETS_V1.maxDirectionRationaleChars) return null;
     output.push(freeze({ version: CREATIVE_COUNCIL_V1, kind: 'creative-council-direction', presetId, authoredBy: 'local-system-preset', direction, directionDigest: await digestCreativeStudioArtifactV1(direction), evidence: template.evidence }));
   }
   return freeze(output);
 }
 function expectedElementPreset(direction: CreativeCouncilDirectionV1): DesignCandidateSpecV1['elements'][number]['preset'] { return direction.presetId === 'editorial-focus' ? 'editorial' : direction.presetId === 'bold-poster' ? 'bold' : 'minimal'; }
-async function verifyDirections(directions: readonly CreativeCouncilDirectionV1[]): Promise<readonly StudioDigest[] | null> {
-  if (directions.length !== 3 || new Set(directions.map((direction) => direction.presetId)).size !== 3) return null;
-  const digests: StudioDigest[] = [];
-  for (const direction of directions) {
-    const parsed = parseCreativeDirectionV1(direction.direction);
-    if (!parsed || direction.authoredBy !== 'local-system-preset' || direction.directionDigest !== await digestCreativeStudioArtifactV1(parsed) || parsed.direction !== directionTemplate(direction.presetId, { objective: '', audience: '', deliverable: '', hierarchy: [], requiredCopy: [], constraints: [], acceptanceCriteria: [] }).direction) return null;
-    digests.push(direction.directionDigest);
+async function verifyDirections(directions: readonly CreativeCouncilDirectionV1[], brief: CreativeStudioBriefV1, brandPolicy: BrandPolicyV1 | null, references: ReferenceBoardV1): Promise<readonly StudioDigest[] | null> {
+  const expected = await planCreativeCouncilDirectionsV1({ brief, brandPolicy, references });
+  if (!expected || directions.length !== 3 || expected.length !== directions.length) return null;
+  for (let index = 0; index < expected.length; index += 1) {
+    const actual = directions[index]!; const local = expected[index]!;
+    if (actual.presetId !== local.presetId || actual.authoredBy !== 'local-system-preset' || actual.directionDigest !== local.directionDigest || await digestCreativeStudioArtifactV1(actual.direction) !== local.directionDigest) return null;
   }
-  return freeze(digests);
+  return freeze(expected.map((direction) => direction.directionDigest));
 }
-/** Opens (or returns) the one local ledger for this exact safe session digest. */
-export function openCreativeCouncilSessionLedgerV1(sessionDigest: StudioDigest): CreativeCouncilSessionLedgerV1 {
-  const existing = ledgersBySession.get(sessionDigest); if (existing) return existing;
+async function candidateSetDigestV1(candidateDigests: readonly StudioDigest[]): Promise<StudioDigest> {
+  return digestCreativeStudioArtifactV1({ version: CREATIVE_STUDIO_V1, kind: 'studio-decision', candidateDigest: candidateDigests[0]!, rationale: candidateDigests.join(','), accepted: false });
+}
+/** Opens one non-forgeable ledger only from the exact parsed Studio review session and candidate set. */
+export async function openCreativeCouncilSessionLedgerV1(input: Readonly<{ session: CreativeStudioSessionV1; candidates: readonly DesignCandidateSpecV1[] }>): Promise<CreativeCouncilSessionLedgerV1 | null> {
+  const session = parseCreativeStudioSessionV1(input.session);
+  if (!session || session.phase !== 'review' || input.candidates.length !== 3) return null;
+  const candidates = input.candidates.map((candidate) => parseDesignCandidateSpecV1(candidate));
+  if (candidates.some((candidate) => candidate === null)) return null;
+  const parsed = candidates as DesignCandidateSpecV1[]; const candidateDigests = await Promise.all(parsed.map((candidate) => digestCreativeStudioArtifactV1(candidate)));
+  if (candidateDigests.some((digest, index) => digest !== session.candidateDigests[index]) || parsed.some((candidate) => candidate.source.sourceDigest !== session.source.sourceDigest || candidate.source.sourceRevision !== session.source.sourceRevision)) return null;
+  const sessionDigest = await digestCreativeStudioArtifactV1(session); const candidateSetDigest = await candidateSetDigestV1(candidateDigests); const existing = ledgersBySession.get(sessionDigest);
+  if (existing) return existing;
   const ledger = freeze({}) as CreativeCouncilSessionLedgerV1;
-  ledgerStates.set(ledger, { sessionDigest, candidateSetDigest: null, completedRounds: new Set(), votes: new Set(), retained: 0 }); ledgersBySession.set(sessionDigest, ledger); return ledger;
+  ledgerStates.set(ledger, { sessionDigest, generation: session.generation, candidateSetDigest, votes: new Set(), rounds: new Map([[1, 'idle'], [2, 'idle']]), spent: 0 }); ledgersBySession.set(sessionDigest, ledger); return ledger;
 }
-export async function createCreativeCouncilTaskPlanV1(input: Readonly<{ directions: readonly CreativeCouncilDirectionV1[]; candidateDigests: readonly StudioDigest[] }>): Promise<CreativeCouncilTaskPlanV1 | null> {
-  const directionDigests = await verifyDirections(input.directions);
+export async function createCreativeCouncilTaskPlanV1(input: Readonly<{ directions: readonly CreativeCouncilDirectionV1[]; candidateDigests: readonly StudioDigest[]; brief: CreativeStudioBriefV1; brandPolicy: BrandPolicyV1 | null; references: ReferenceBoardV1 }>): Promise<CreativeCouncilTaskPlanV1 | null> {
+  const brief = parseCreativeStudioBriefV1(input.brief); const brand = input.brandPolicy === null ? null : parseBrandPolicyV1(input.brandPolicy); const references = parseReferenceBoardV1(input.references);
+  const directionDigests = brief && references ? await verifyDirections(input.directions, brief, brand, references) : null;
   if (!directionDigests || input.candidateDigests.length !== 3 || new Set(input.candidateDigests).size !== 3) return null;
   const taskRows = await Promise.all(input.directions.flatMap((direction, index) => [
     Promise.resolve({ task: 'draft-direction' as const, status: 'pending' as const, subjectDigest: direction.directionDigest, dependsOn: [] as StudioDigest[] }),
@@ -117,29 +128,32 @@ async function raceCritique(input: Readonly<{ port: CreativeCouncilReadOnlyCriti
   } finally { clearTimeout(timer); input.signal?.removeEventListener('abort', abort); }
 }
 /** The opaque local ledger, not caller data, remembers exact session rounds and votes. */
-export async function runCreativeCouncilCritiqueRoundV1(input: Readonly<{ round: 1 | 2; ledger: CreativeCouncilSessionLedgerV1; brief: CreativeStudioBriefV1; directions: readonly CreativeCouncilDirectionV1[]; candidates: readonly DesignCandidateSpecV1[]; artifacts: readonly DesignCandidateArtifactV1[]; critiquePort: CreativeCouncilReadOnlyCritiquePortV1; signal?: AbortSignal }>): Promise<CreativeCouncilCritiqueResultV1> {
-  const state = ledgerStates.get(input.ledger); const directionDigests = await verifyDirections(input.directions);
-  if (!state || !directionDigests || input.candidates.length !== 3 || input.artifacts.length !== 3) return freeze({ code: 'invalid-input', critiques: freeze([]) });
-  if (input.signal?.aborted) return freeze({ code: 'cancelled', critiques: freeze([]) });
-  if (state.completedRounds.has(input.round) || (input.round === 2 && !state.completedRounds.has(1)) || state.retained >= 12) return freeze({ code: 'budget-exhausted', critiques: freeze([]) });
+export async function runCreativeCouncilCritiqueRoundV1(input: Readonly<{ round: 1 | 2; ledger: CreativeCouncilSessionLedgerV1; session: CreativeStudioSessionV1; brief: CreativeStudioBriefV1; brandPolicy: BrandPolicyV1 | null; references: ReferenceBoardV1; directions: readonly CreativeCouncilDirectionV1[]; candidates: readonly DesignCandidateSpecV1[]; artifacts: readonly DesignCandidateArtifactV1[]; critiquePort: CreativeCouncilReadOnlyCritiquePortV1; signal?: AbortSignal }>): Promise<CreativeCouncilCritiqueResultV1> {
+  const state = ledgerStates.get(input.ledger); const session = parseCreativeStudioSessionV1(input.session); const brief = parseCreativeStudioBriefV1(input.brief); const brand = input.brandPolicy === null ? null : parseBrandPolicyV1(input.brandPolicy); const references = parseReferenceBoardV1(input.references);
+  if (!state || !session || !brief || !references || session.phase !== 'review' || input.candidates.length !== 3 || input.artifacts.length !== 3) return freeze({ code: 'invalid-input', critiques: freeze([]) });
+  const sessionDigest = await digestCreativeStudioArtifactV1(session); const directionDigests = await verifyDirections(input.directions, brief, brand, references);
   const candidates = input.candidates.map((candidate) => parseDesignCandidateSpecV1(candidate)); const artifacts = input.artifacts.map((artifact) => parseDesignCandidateArtifactV1(artifact));
-  if (candidates.some((candidate) => candidate === null) || artifacts.some((artifact) => artifact === null)) return freeze({ code: 'invalid-input', critiques: freeze([]) });
-  const parsedCandidates = candidates as DesignCandidateSpecV1[]; const parsedArtifacts = artifacts as DesignCandidateArtifactV1[]; const candidateDigests = await Promise.all(parsedCandidates.map((candidate) => digestCreativeStudioArtifactV1(candidate)));
-  const candidateSetDigest = await digestCreativeStudioArtifactV1({ version: CREATIVE_STUDIO_V1, kind: 'studio-decision', candidateDigest: candidateDigests[0]!, rationale: candidateDigests.join(','), accepted: false });
-  if (state.candidateSetDigest !== null && state.candidateSetDigest !== candidateSetDigest) return freeze({ code: 'invalid-input', critiques: freeze([]) });
-  if (parsedCandidates.some((candidate, index) => candidate.directionDigest !== directionDigests[index] || candidate.elements.some((element) => element.preset !== expectedElementPreset(input.directions[index]!)) || parsedArtifacts[index]!.candidateDigest !== candidateDigests[index] || parsedArtifacts[index]!.source.sourceDigest !== candidate.source.sourceDigest || parsedArtifacts[index]!.source.sourceRevision !== candidate.source.sourceRevision)) return freeze({ code: 'invalid-input', critiques: freeze([]) });
-  state.candidateSetDigest = candidateSetDigest; const completed: CreativeCouncilCritiqueV1[] = [];
+  if (!directionDigests || candidates.some((candidate) => candidate === null) || artifacts.some((artifact) => artifact === null)) return freeze({ code: 'invalid-input', critiques: freeze([]) });
+  const parsedCandidates = candidates as DesignCandidateSpecV1[]; const parsedArtifacts = artifacts as DesignCandidateArtifactV1[]; const candidateDigests = await Promise.all(parsedCandidates.map((candidate) => digestCreativeStudioArtifactV1(candidate))); const candidateSetDigest = await candidateSetDigestV1(candidateDigests);
+  const briefDigest = await digestCreativeStudioArtifactV1(brief); const brandDigest = brand === null ? null : await digestCreativeStudioArtifactV1(brand); const referenceDigest = await digestCreativeStudioArtifactV1(references);
+  if (state.sessionDigest !== sessionDigest || state.generation !== session.generation || state.candidateSetDigest !== candidateSetDigest || candidateDigests.some((digest, index) => digest !== session.candidateDigests[index]) || parsedCandidates.some((candidate, index) => candidate.briefDigest !== briefDigest || candidate.brandPolicyDigest !== brandDigest || candidate.referenceBoardDigest !== referenceDigest || candidate.source.sourceDigest !== session.source.sourceDigest || candidate.source.sourceRevision !== session.source.sourceRevision || candidate.directionDigest !== directionDigests[index] || candidate.elements.some((element) => element.preset !== expectedElementPreset(input.directions[index]!)) || parsedArtifacts[index]!.candidateDigest !== candidateDigests[index] || parsedArtifacts[index]!.source.sourceDigest !== candidate.source.sourceDigest || parsedArtifacts[index]!.source.sourceRevision !== candidate.source.sourceRevision)) return freeze({ code: 'invalid-input', critiques: freeze([]) });
+  if (input.signal?.aborted) return freeze({ code: 'cancelled', critiques: freeze([]) });
+  const roundState = state.rounds.get(input.round); const priorState = state.rounds.get(1); const slots = candidateDigests.flatMap((candidateDigest, index) => scheduledRoles(input.round, index).map((role) => voteKey(input.round, role, candidateDigest)));
+  // Reservation is synchronous and happens before the first await/port dispatch.
+  if (roundState !== 'idle' || (input.round === 2 && priorState !== 'completed' && priorState !== 'cancelled') || state.spent + slots.length > 12 || slots.some((slot) => state.votes.has(slot))) return freeze({ code: 'budget-exhausted', critiques: freeze([]) });
+  state.rounds.set(input.round, 'in-flight'); for (const slot of slots) state.votes.add(slot); state.spent += slots.length;
+  const completed: CreativeCouncilCritiqueV1[] = [];
   for (let index = 0; index < 3; index += 1) for (const role of scheduledRoles(input.round, index)) {
-    const key = voteKey(input.round, role, candidateDigests[index]!); if (state.votes.has(key) || state.retained >= 12) return freeze({ code: 'budget-exhausted', critiques: freeze(completed) });
-    const result = await raceCritique({ port: input.critiquePort, role, brief: input.brief, candidate: parsedCandidates[index]!, artifact: parsedArtifacts[index]!, signal: input.signal }); if (result.cancelled) return freeze({ code: 'cancelled', critiques: freeze(completed) });
+    const result = await raceCritique({ port: input.critiquePort, role, brief, candidate: parsedCandidates[index]!, artifact: parsedArtifacts[index]!, signal: input.signal });
+    if (result.cancelled) { state.rounds.set(input.round, 'cancelled'); return freeze({ code: 'cancelled', critiques: freeze(completed) }); }
     const critique = parseDesignCritiqueV1(result.critique); if (!critique || critique.role !== role || critique.candidateDigest !== candidateDigests[index]!) continue;
-    state.votes.add(key); state.retained += 1; completed.push(freeze({ version: CREATIVE_COUNCIL_V1, kind: 'creative-council-critique', round: input.round, role, critique, confidence: critique.disposition === 'blocker' ? 'high' : 'medium', evidence: structuredEvidence(critique) }));
+    completed.push(freeze({ version: CREATIVE_COUNCIL_V1, kind: 'creative-council-critique', round: input.round, role, critique, confidence: critique.disposition === 'blocker' ? 'high' : 'medium', evidence: structuredEvidence(critique) }));
   }
-  state.completedRounds.add(input.round); return freeze({ code: 'completed', critiques: freeze(completed) });
+  state.rounds.set(input.round, 'completed'); return freeze({ code: 'completed', critiques: freeze(completed) });
 }
 /** Advisory synthesis preserves ties, uncertainty, blockers, and dissent. */
 export function synthesizeCreativeCouncilV1(input: Readonly<{ candidateDigests: readonly StudioDigest[]; critiques: readonly CreativeCouncilCritiqueV1[] }>): CreativeCouncilSynthesisV1 | null {
-  if (input.candidateDigests.length !== 3 || new Set(input.candidateDigests).size !== 3 || input.critiques.length > 12 || input.critiques.some((critique) => !input.candidateDigests.includes(critique.critique.candidateDigest))) return null;
+  if (input.candidateDigests.length !== 3 || new Set(input.candidateDigests).size !== 3 || input.critiques.length > 12 || input.critiques.some((critique) => critique.version !== CREATIVE_COUNCIL_V1 || critique.kind !== 'creative-council-critique' || critique.role !== critique.critique.role || !parseDesignCritiqueV1(critique.critique) || !input.candidateDigests.includes(critique.critique.candidateDigest))) return null;
   const duplicate = new Set<string>(); for (const critique of input.critiques) { const key = voteKey(critique.round, critique.role, critique.critique.candidateDigest); if (duplicate.has(key)) return null; duplicate.add(key); }
   const rows = input.candidateDigests.map((candidateDigest) => { const critiques = input.critiques.filter((critique) => critique.critique.candidateDigest === candidateDigest); const supportCount = critiques.filter((critique) => critique.critique.disposition === 'support').length; const concernCount = critiques.filter((critique) => critique.critique.disposition === 'concern').length; const blockerCount = critiques.filter((critique) => critique.critique.disposition === 'blocker').length; return { candidateDigest, supportCount, concernCount, blockerCount, score: supportCount - concernCount }; });
   const eligible = rows.filter((row) => row.blockerCount === 0 && row.supportCount + row.concernCount > 0); const mayRank = eligible.length > 0 && new Set(eligible.map((row) => row.score)).size === eligible.length; const ordered = mayRank ? [...eligible].sort((left, right) => right.score - left.score) : [];
