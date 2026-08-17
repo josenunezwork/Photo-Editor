@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { cloneHistoryRecipeMintWitnessV1, type HistoryRecipeMintWitnessV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import { createWorkspaceSlice } from './slices/workspaceSlice';
 import { createLayerStylePresetSlice, createOperationPresetSlice, createTextStylePresetSlice } from './slices/presetSlices';
 import { createBrushTipLibrarySlice, type BrushTipLibrarySlice } from './slices/brushTipSlice';
@@ -1527,7 +1528,7 @@ export interface DocumentMutationOptions {
    */
   readonly isolationToken?: DocumentIsolationToken;
   /** Trusted local metadata for the History → recipe recorder; never provider input. */
-  readonly recipeMint?: Readonly<{ readonly source: 'operator-history-recipe-mint-v1'; readonly step: unknown }>;
+  readonly recipeMintWitness?: HistoryRecipeMintWitnessV1;
 }
 
 /**
@@ -3405,7 +3406,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
         label,
         do: () => setDocumentFromCommand(committedAfter, options?.isolationToken, afterSelectedLayerIds),
         undo: () => setDocumentFromCommand(before, options?.isolationToken, beforeSelectedLayerIds),
-        ...(options?.recipeMint ? { recipeMint: options.recipeMint } : {}),
+        ...(options?.recipeMintWitness ? { recipeMintWitness: cloneHistoryRecipeMintWitnessV1(options.recipeMintWitness) ?? undefined } : {}),
       };
       completedDocumentCommandWitnesses.set(command, { before, after: committedAfter });
       return pushCompletedCommand(command, options, after, before, afterSelectedLayerIds);
@@ -3434,7 +3435,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
           memoryBytes,
           dispose: disposeCompletedDocumentResourceCommandRetainedData(backupIds, options),
           coalesceKey: options?.coalesceKey,
-          ...(options?.recipeMint ? { recipeMint: options.recipeMint } : {}),
+          ...(options?.recipeMintWitness ? { recipeMintWitness: cloneHistoryRecipeMintWitnessV1(options.recipeMintWitness) ?? undefined } : {}),
         };
       completedDocumentCommandWitnesses.set(command, { before, after: committedAfter });
       // Resource callers may already have performed a GPU mutation before

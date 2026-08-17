@@ -34,6 +34,7 @@ import {
   type AutomationMintedRecipeStep,
   type AutomationRecipe,
 } from './recipes';
+import { createHistoryRecipeMintWitnessV1 } from './historyRecipeMintWitness';
 
 export interface ExecuteMintedRecipeStepOptions {
   readonly mutationAuthority?: AutomationDocumentMutationAuthority;
@@ -181,7 +182,12 @@ export async function executeMintedRecipeStep(
     ...(options.signal ? { signal: options.signal } : {}),
     ...(options.assertActive ? { assertActive: options.assertActive } : {}),
     ...(options.mutationAuthority ? { isolationToken: options.mutationAuthority.isolationToken } : {}),
-    historyRecipeStep: step,
+    historyRecipeMintWitness: createHistoryRecipeMintWitnessV1(step, {
+      parentRecipeDigest: null,
+      parentRecipeId: null,
+      producer: 'minted-recipe-replay',
+      stepIndex: null,
+    }),
     rejectionCodes: ['invalid-minted-step', 'target-incompatible'] as const,
     build: (current) => {
       const after = buildAfterDocument(current, step);

@@ -1,6 +1,6 @@
 import type { Document } from '@/model/Document';
 import { useEditorStore, type DocumentIsolationToken } from '@/state/editorStore';
-import type { AutomationRecipeStep } from '@/lib/automation/recipe/recipes';
+import type { HistoryRecipeMintWitnessV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import { normalizeLayerClipping, normalizeLayerParentage } from '@/model/LayerClipping';
 
 import { isExactAgentCommitWitnessV1 } from './agentCommitWitness';
@@ -56,7 +56,7 @@ export interface ExecuteExactAgentDocumentCommandOptions<TReceipt extends object
    */
   readonly onExactPublication?: (publication: ExactAgentPublication) => void;
   /** Exact local step retained with the command for the operator-only history recorder. */
-  readonly historyRecipeStep?: AutomationRecipeStep;
+  readonly historyRecipeMintWitness?: HistoryRecipeMintWitnessV1;
 }
 
 function frozen<T extends object>(value: T): Readonly<T> {
@@ -282,11 +282,11 @@ export function executeExactAgentDocumentCommandWhileExclusive<TReceipt extends 
   if (!receipt) return result('plan-rejected');
   if (!active(options)) return result('cancelled');
   try {
-    const mutationOptions = options.isolationToken || options.historyRecipeStep
+    const mutationOptions = options.isolationToken || options.historyRecipeMintWitness
       ? {
         ...(options.isolationToken ? { isolationToken: options.isolationToken } : {}),
-        ...(options.historyRecipeStep ? {
-          recipeMint: { source: 'operator-history-recipe-mint-v1' as const, step: options.historyRecipeStep },
+        ...(options.historyRecipeMintWitness ? {
+          recipeMintWitness: options.historyRecipeMintWitness,
         } : {}),
       }
       : undefined;

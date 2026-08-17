@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { AUTOMATION_MINTED_RECIPE_TAG } from './recipes';
-import { HISTORY_RECIPE_MINT_TAG, HISTORY_RECIPE_MINT_VERSION, mintHistoryRecipeV1 } from './historyRecipeRecorder';
+import { HISTORY_RECIPE_MINT_TAG, mintHistoryRecipeV1 } from './historyRecipeRecorder';
+import { createHistoryRecipeMintWitnessV1 } from './historyRecipeMintWitness';
 import type { Command } from '@/state/history';
 
 function command(label: string, step?: unknown): Command {
@@ -9,7 +10,7 @@ function command(label: string, step?: unknown): Command {
     label,
     do: () => undefined,
     undo: () => undefined,
-    ...(step === undefined ? {} : { recipeMint: { source: HISTORY_RECIPE_MINT_VERSION, step } }),
+    ...(step === undefined ? {} : { recipeMintWitness: createHistoryRecipeMintWitnessV1(step as never, { parentRecipeDigest: null, parentRecipeId: null, producer: 'agent-resize-canvas', stepIndex: null }) }),
   };
 }
 
@@ -24,12 +25,12 @@ describe('mintHistoryRecipeV1', () => {
     expect(result.stepCount).toBe(2);
     expect(result.recipe).toMatchObject({
       name: 'Warm Product',
-      tags: [HISTORY_RECIPE_MINT_TAG, AUTOMATION_MINTED_RECIPE_TAG],
       steps: [
         { type: 'minted-adjustment-add', op: 'brightness-contrast' },
         { type: 'minted-layer-property', opacityBps: 8200 },
       ],
     });
+    expect(result.recipe?.tags).toEqual(expect.arrayContaining([HISTORY_RECIPE_MINT_TAG, AUTOMATION_MINTED_RECIPE_TAG]));
   });
 
   it('names every unmappable command and never silently produces a partial recipe', () => {

@@ -14,6 +14,7 @@ import {
   type AutomationRecipe,
   type AutomationRecipeStep,
 } from './recipes';
+import { readHistoryRecipeMintWitnessV1, type HistoryRecipeMintLineageV1 } from './historyRecipeMintWitness';
 
 export const HISTORY_RECIPE_MINT_VERSION = 'operator-history-recipe-mint-v1' as const;
 export const HISTORY_RECIPE_MINT_TAG = HISTORY_RECIPE_MINT_VERSION;
@@ -35,6 +36,11 @@ export interface HistoryRecipeMintBlockerV1 {
   readonly reason: HistoryRecipeMintBlockerReasonV1;
 }
 
+export interface HistoryRecipeMintReceiptV1 {
+  readonly lineage: readonly HistoryRecipeMintLineageV1[];
+  readonly producer: 'operator-history-mint';
+}
+
 export interface HistoryRecipeRangeV1 {
   readonly endIndex: number;
   readonly startIndex: number;
@@ -44,19 +50,20 @@ export type HistoryRecipeMintResultV1 = Readonly<{
   readonly blockers: readonly HistoryRecipeMintBlockerV1[];
   readonly range: HistoryRecipeRangeV1;
   readonly recipe: AutomationRecipe | null;
+  readonly receipt: HistoryRecipeMintReceiptV1 | null;
   readonly stepCount: number;
 }>;
 
 function recipeStepFromCommand(command: Command): AutomationRecipeStep | null {
-  const envelope = command.recipeMint;
-  if (!envelope || envelope.source !== HISTORY_RECIPE_MINT_VERSION) return null;
+  const envelope = readHistoryRecipeMintWitnessV1(command.recipeMintWitness);
+  if (!envelope) return null;
   const candidate: AutomationRecipe = {
     id: HISTORY_RECIPE_MINT_ID,
     name: 'History Recipe',
     description: 'Local validation envelope.',
     loop: 'product-cleanup',
     tags: [HISTORY_RECIPE_MINT_TAG, AUTOMATION_MINTED_RECIPE_TAG],
-    steps: [envelope.step as AutomationRecipeStep],
+    steps: [envelope.step],
   };
   return validateAutomationRecipe(candidate).ok ? candidate.steps[0] ?? null : null;
 }
@@ -80,6 +87,7 @@ export function mintHistoryRecipeV1(
 ): HistoryRecipeMintResultV1 {
   const commands = historyRange(undoStack, range);
   const blockers: HistoryRecipeMintBlockerV1[] = [];
+  const lineage: HistoryRecipeMintLineageV1[] = [];
   const steps: AutomationRecipeStep[] = [];
 
   commands.forEach((command, offset) => {
@@ -87,12 +95,14 @@ export function mintHistoryRecipeV1(
     const step = recipeStepFromCommand(command);
     if (step) {
       steps.push(step);
+      const witness = readHistoryRecipeMintWitnessV1(command.recipeMintWitness);
+      if (witness) lineage.push(witness.lineage);
       return;
     }
     blockers.push({
       historyIndex,
       label: command.label,
-      reason: command.recipeMint ? 'invalid-exact-step' : 'missing-exact-step',
+      reason: command.recipeMintWitness ? 'invalid-exact-step' : 'missing-exact-step',
     });
   });
 
@@ -103,7 +113,7 @@ export function mintHistoryRecipeV1(
       description: details.description.trim()
         || 'Recorded locally from selected editor history steps. Queueing still requires project review, a test photo, and an explicit queue action.',
       loop: 'product-cleanup',
-      tags: [HISTORY_RECIPE_MINT_TAG, AUTOMATION_MINTED_RECIPE_TAG],
+      tags: [...new Set([HISTORY_RECIPE_MINT_TAG, AUTOMATION_MINTED_RECIPE_TAG, ...lineage.map((entry) => 'history-parent:' + (entry.parentRecipeId ?? 'local'))])],
       steps,
     }
     : null;
@@ -112,6 +122,7 @@ export function mintHistoryRecipeV1(
     blockers: Object.freeze(blockers),
     range: Object.freeze({ ...range }),
     recipe: recipe && validateAutomationRecipe(recipe).ok ? Object.freeze(recipe) : null,
+    receipt: recipe && validateAutomationRecipe(recipe).ok ? Object.freeze({ producer: 'operator-history-mint' as const, lineage: Object.freeze(lineage) }) : null,
     stepCount: steps.length,
   });
 }

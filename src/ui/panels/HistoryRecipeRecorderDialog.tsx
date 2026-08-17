@@ -9,7 +9,7 @@ import {
   BUILT_IN_AUTOMATION_RECIPES,
   automationRecipeWithUniqueId,
   loadCustomAutomationRecipes,
-  persistCustomAutomationRecipes,
+  persistCustomAutomationRecipesChecked,
 } from '@/lib/automation/recipe/recipes';
 import type { Command } from '@/state/history';
 import { Dialog } from '@/ui/primitives';
@@ -29,6 +29,7 @@ export function HistoryRecipeRecorderDialog({
   const [endIndex, setEndIndex] = useState(Math.max(0, commands.length - 1));
   const [name, setName] = useState('Recorded History Recipe');
   const [description, setDescription] = useState('');
+  const [saveError, setSaveError] = useState<string | null>(null);
   useEffect(() => {
     if (open) {
       setStartIndex(0);
@@ -47,15 +48,18 @@ export function HistoryRecipeRecorderDialog({
     if (!mint.recipe) return;
     const existing = loadCustomAutomationRecipes();
     const recipe = automationRecipeWithUniqueId(mint.recipe, [...BUILT_IN_AUTOMATION_RECIPES, ...existing]);
-    persistCustomAutomationRecipes([...existing, recipe]);
+    if (!persistCustomAutomationRecipesChecked([...existing, recipe])) {
+      setSaveError('The recipe could not be saved to this device. Nothing was added.');
+      return;
+    }
     onSaved(recipe.name);
     onOpenChange(false);
   };
 
   return (
-    <Dialog onOpenChange={onOpenChange} open={open} title="Save These Steps as a Recipe…">
+    <Dialog description="Records only exact reusable history steps. Unsupported commands stay visible and block a partial save." onOpenChange={onOpenChange} open={open} title="Save These Steps as a Recipe…">
       <div className="space-y-4">
-        <p className="text-[12px] leading-5 text-secondary">
+        <p className="text-[12px] leading-5 text-secondary" id="history-recipe-recorder-description">
           Records only exact recipe steps retained by local history commands. Commands without an exact reusable form are listed below and are never guessed or omitted.
         </p>
         <div className="grid grid-cols-2 gap-2">
@@ -88,6 +92,7 @@ export function HistoryRecipeRecorderDialog({
             </ul>
           </section>
         ) : null}
+        {saveError ? <p className="rounded border border-danger bg-danger-surface px-2 py-1.5 text-[11px] text-primary" role="status">{saveError}</p> : null}
         <div className="flex justify-end gap-2 border-t border-border pt-3">
           <button className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary hover:bg-hover hover:text-primary" onClick={() => onOpenChange(false)} type="button">Cancel</button>
           <button className="focus-ring h-8 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary hover:bg-action hover:text-white disabled:cursor-not-allowed disabled:opacity-40" disabled={!canSave} onClick={save} type="button">Save Recipe</button>

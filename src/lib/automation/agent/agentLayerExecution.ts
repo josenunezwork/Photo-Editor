@@ -4,11 +4,13 @@ import { useEditorStore } from '@/state/editorStore';
 
 import {
   buildAgentSetLayerPropertiesMutationPlanV1,
+  parseAgentSetLayerPropertiesV1,
   type AgentLayerBindingV1,
   type AgentSetLayerPropertiesMutationPlanV1,
 } from './agentDocumentGraph';
 import { type AutomationExecutionGate } from '../recipe/executionGate';
 import { executeExactAgentDocumentCommand, type ExactAgentPublication } from './agentExactStoreCommand';
+import { createHistoryRecipeMintWitnessV1 } from '../recipe/historyRecipeMintWitness';
 
 /** The deliberately small, closed result surface for a local layer-property edit. */
 export const AGENT_LAYER_EXECUTION_CODES = [
@@ -115,6 +117,8 @@ export async function executeAgentSetLayerPropertiesV1(
   const initialPlan = buildAgentSetLayerPropertiesMutationPlanV1(initial, binding, properties);
   if (initialPlan === null) return result('invalid-properties');
   if (!('layerId' in initialPlan)) return resolutionResult(initialPlan);
+  const exactProperties = parseAgentSetLayerPropertiesV1(properties);
+  if (!exactProperties) return result('invalid-properties');
 
   const exact = await executeExactAgentDocumentCommand<AgentLayerExecutionReceiptV1, AgentLayerExecutionCode>({
     expectedDocument: initial,
@@ -123,6 +127,7 @@ export async function executeAgentSetLayerPropertiesV1(
     signal: options.signal,
     assertActive: options.assertActive,
     onExactPublication: options.onExactPublication,
+    historyRecipeMintWitness: createHistoryRecipeMintWitnessV1({ type: 'minted-layer-property', ...(exactProperties.visible !== undefined ? { visible: exactProperties.visible } : {}), ...(exactProperties.opacityBps !== undefined ? { opacityBps: exactProperties.opacityBps } : {}), ...(exactProperties.blendMode !== undefined ? { blendMode: exactProperties.blendMode } : {}) }, { parentRecipeDigest: null, parentRecipeId: null, producer: 'agent-layer-properties', stepIndex: null }),
     rejectionCodes: ['invalid-properties', 'revision-changed', 'handle-invalid', 'semantic-constraint'] as const,
     build: (before) => {
       const plan = buildAgentSetLayerPropertiesMutationPlanV1(before, binding, properties);

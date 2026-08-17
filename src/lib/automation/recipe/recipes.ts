@@ -1406,17 +1406,24 @@ export function loadCustomAutomationRecipes(): AutomationRecipe[] {
 }
 
 export function persistCustomAutomationRecipes(recipes: readonly AutomationRecipe[]): void {
+  persistCustomAutomationRecipesChecked(recipes);
+}
+
+/** Returns false for unavailable/quota/security storage; callers can fail closed. */
+export function persistCustomAutomationRecipesChecked(recipes: readonly AutomationRecipe[]): boolean {
   try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(CUSTOM_AUTOMATION_RECIPES_KEY, JSON.stringify(recipes.map(cloneAutomationRecipe)));
-    }
+    if (typeof localStorage === 'undefined') return false;
+    const encoded = JSON.stringify(recipes.map(cloneAutomationRecipe));
+    localStorage.setItem(CUSTOM_AUTOMATION_RECIPES_KEY, encoded);
+    if (localStorage.getItem(CUSTOM_AUTOMATION_RECIPES_KEY) !== encoded) return false;
   } catch {
-    // Ignore storage quota / availability errors.
+    return false;
   }
 
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent(CUSTOM_AUTOMATION_RECIPES_CHANGED_EVENT));
   }
+  return true;
 }
 
 export const AUTOMATION_RECIPE_SCHEMA = {

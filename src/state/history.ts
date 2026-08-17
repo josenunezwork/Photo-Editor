@@ -17,7 +17,7 @@ export interface Command {
    * the eager history state remains independent of the optional automation
    * bundle; the recorder validates it through the closed recipe grammar.
    */
-  recipeMint?: Readonly<{ readonly source: 'operator-history-recipe-mint-v1'; readonly step: unknown }>;
+  recipeMintWitness?: import('@/lib/automation/recipe/historyRecipeMintWitness').HistoryRecipeMintWitnessV1;
 }
 
 export type HistoryIcon = 'brush' | 'fill' | 'layer' | 'mask' | 'adjustment' | 'selection' | 'transform' | 'file' | 'generic';

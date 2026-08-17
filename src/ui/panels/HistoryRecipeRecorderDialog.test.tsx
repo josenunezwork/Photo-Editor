@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { HistoryRecipeRecorderDialog } from './HistoryRecipeRecorderDialog';
-import { HISTORY_RECIPE_MINT_VERSION } from '@/lib/automation/recipe/historyRecipeRecorder';
+import { createHistoryRecipeMintWitnessV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import { loadCustomAutomationRecipes } from '@/lib/automation/recipe/recipes';
 import type { Command } from '@/state/history';
 import { TooltipProvider } from '@/ui/primitives';
@@ -22,7 +22,7 @@ afterEach(() => {
 });
 
 function command(label: string, step?: unknown): Command {
-  return { label, do: () => undefined, undo: () => undefined, ...(step ? { recipeMint: { source: HISTORY_RECIPE_MINT_VERSION, step } } : {}) };
+  return { label, do: () => undefined, undo: () => undefined, ...(step ? { recipeMintWitness: createHistoryRecipeMintWitnessV1(step as never, { parentRecipeDigest: null, parentRecipeId: null, producer: 'agent-resize-canvas', stepIndex: null }) } : {}) };
 }
 
 describe('HistoryRecipeRecorderDialog', () => {

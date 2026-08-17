@@ -355,10 +355,10 @@ export function HistoryPanel() {
           }}
         />
       </div>
-      <Tooltip content={hasHistoryCommands ? 'Preview selected history steps as a reusable recipe' : 'Make an edit before recording a recipe'} side="bottom">
+      <Tooltip content={history.undoStack.length > 0 ? 'Preview selected applied history steps as a reusable recipe' : history.redoStack.length > 0 ? 'Redo an edit before recording a recipe' : 'Make an edit before recording a recipe'} side="bottom">
         <button
           className="focus-ring h-7 w-full rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
-          disabled={!document || !hasHistoryCommands}
+          disabled={!document || history.undoStack.length === 0}
           onClick={() => setRecipeRecorderOpen(true)}
           type="button"
         >

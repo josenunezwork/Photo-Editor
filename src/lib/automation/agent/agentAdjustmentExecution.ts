@@ -12,6 +12,7 @@ import {
 import { resolveAgentLayerHandleV1, type AgentLayerBindingV1 } from './agentDocumentGraph';
 import { AutomationExecutionGate } from '../recipe/executionGate';
 import { executeExactAgentDocumentCommand, type ExactAgentPublication } from './agentExactStoreCommand';
+import { createHistoryRecipeMintWitnessV1 } from '../recipe/historyRecipeMintWitness';
 
 export const AGENT_ADJUSTMENT_EXECUTION_CODES = [
   'committed',
@@ -179,6 +180,7 @@ export async function executeAgentAddAdjustmentV1(
     signal: options.signal,
     assertActive: options.assertActive,
     onExactPublication: options.onExactPublication,
+    historyRecipeMintWitness: createHistoryRecipeMintWitnessV1({ type: 'minted-adjustment-add', op: adjustment.op, scope: adjustment.target, ...(adjustment.params ? { params: adjustment.params } : {}), ...(adjustment.opacityBps !== undefined ? { opacityBps: adjustment.opacityBps } : {}) }, { parentRecipeDigest: null, parentRecipeId: null, producer: 'agent-add-adjustment', stepIndex: null }),
     rejectionCodes: ['revision-changed', 'handle-invalid', 'target-locked', 'target-incompatible', 'selection-active'] as const,
     build: (before) => {
       const currentBindingFailure = resolvedDocumentBinding(before, documentBinding);
