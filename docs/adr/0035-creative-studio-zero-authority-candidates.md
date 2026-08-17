@@ -18,6 +18,14 @@ The V1 grammar is limited to versioned `CreativeStudioBriefV1`, `BrandPolicyV1`,
 
 All records use exact own data keys, dense bounded arrays, finite bounded coordinates, closed enums, bounded strings, lowercase SHA-256 digests, and bounded preview dimensions/bytes. A candidate spec may describe design elements but cannot name an editor command, document/local id, target handle, path, file, credential, provider transcript, raw reasoning, or consent token. A candidate is therefore a **zero-authority render proposal**, never a mutation request.
 
+`StudioEvidencePackV1` is also a closed metadata-only artifact. It binds exact
+source, brief, candidate, image, scene, colour, and QA metadata digests. Capture
+bytes are used only for local domain-separated image hashing and are discarded;
+the capture budget is not an outbound-wire budget or a network authorization.
+Every nested input is descriptor-read, detached, and deeply frozen before the
+first asynchronous digest. Partial measurements produce `unmeasurable`, never a
+global pass. Evidence is advisory and cannot rank, select, publish, or mutate.
+
 ### Isolated rendering and local critique
 
 An injected isolated-render port may render a candidate only when the exact source digest and revision match. It returns metadata for an ephemeral preview, not branch state or image bytes for durable Studio storage. An optional read-only critique port is local-contract-only and receives exactly the parsed brief, candidate, and preview metadata. This ADR grants no provider/network transfer or role fanout; any remote disclosure requires a later ADR.

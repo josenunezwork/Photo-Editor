@@ -55,6 +55,7 @@
     "automation:gemini-work-judge": "vite-node scripts/gemini-work-judge-cli.ts",
     "automation:agent-gemini-eval": "vite-node scripts/agent-run-gemini-eval.ts",
     "automation:agent-eval-ladder": "vite-node scripts/agent-run-evidence-ladder.ts",
+    "automation:creative-studio-evidence-ladder": "vite-node scripts/creative-studio-evidence-ladder.ts",
     "automation:agent-eval-ladder:mounted": "vite-node scripts/run-agent-ladder-mounted-evidence.ts",
     "automation:agent-eval-ladder:cassettes": "vite-node --script scripts/run-agent-ladder-cassette-evidence.ts",
     "automation:cassette-replay": "vite-node scripts/run-cassette-replay-canaries.ts",
