@@ -429,8 +429,12 @@ test('the mounted crop command intersects layout frames and history restores the
       { id: 'partial', name: 'Partial', x: 10, y: 5, width: 45, height: 30, columns: 3, gutter: 3, margin: { top: 2, right: 4, bottom: 2, left: 4 }, safeArea: { top: 3, right: 3, bottom: 3, left: 3 }, visible: true },
       { id: 'outside', name: 'Outside', x: 70, y: 5, width: 20, height: 20, columns: 1, gutter: 0, margin: { top: 0, right: 0, bottom: 0, left: 0 }, safeArea: { top: 0, right: 0, bottom: 0, left: 0 }, visible: true },
     ]);
-    store.setActiveTool('crop');
   });
+  const cropTool = page.getByRole('button', { name: 'Crop tool, shortcut C' });
+  await expect(cropTool).toBeVisible();
+  await cropTool.click();
+  await expect(page.getByLabel('Crop aspect ratio')).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Open documents' })).toBeVisible();
   await settleRender(page);
   const start = await documentCornerOnScreen(page, 20, 0);
   const end = await documentCornerOnScreen(page, 60, 45);
