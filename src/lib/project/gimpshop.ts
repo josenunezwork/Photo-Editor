@@ -33,6 +33,7 @@ import {
 } from '@/lib/image/colorProfile';
 import { parseRasterSourceProvenance } from '@/lib/image/sourceProvenance';
 import { normalizeLayerQuad } from '@/lib/layerQuad';
+import { normalizeLayoutFrames, type LayoutFrame } from '@/model/LayoutFrame';
 
 const PROJECT_FORMAT = 'gimpshop-web';
 const PROJECT_VERSION = 1;
@@ -82,6 +83,8 @@ export interface GimpshopManifest {
     height: number;
     dpi: number;
     guides: Guide[];
+    /** Additive non-rendering artboard/grid metadata. */
+    layoutFrames?: LayoutFrame[];
     /**
      * Additive optional document metadata. Omit an empty list so annotation-
      * free archives retain the same manifest bytes as pre-IMP27 projects;
@@ -257,6 +260,7 @@ export async function createGimpshopArchive({
       height: document.height,
       dpi: document.dpi,
       guides: document.guides,
+      ...(document.layoutFrames.length > 0 ? { layoutFrames: document.layoutFrames } : {}),
       ...(annotations ? { annotations } : {}),
       activeLayerId: document.activeLayerId,
       revision: document.revision,
@@ -325,6 +329,7 @@ export async function parseGimpshopProject(file: File): Promise<ParsedGimpshopPr
     colorSettings,
     embeddedColorProfile,
     guides: manifest.document.guides,
+    layoutFrames: manifest.document.layoutFrames ?? [],
     annotations: manifest.document.annotations ?? [],
     layers,
     activeLayerId: manifest.document.activeLayerId,
@@ -444,6 +449,7 @@ function parseManifest(value: unknown): GimpshopManifest {
       height,
       dpi: positiveNumber(documentRecord.dpi, 'document.dpi'),
       guides: parseGuides(documentRecord.guides, width, height),
+      layoutFrames: parseLayoutFrames(documentRecord.layoutFrames, width, height),
       annotations: parseAnnotations(documentRecord.annotations, width, height),
       activeLayerId: nullableString(documentRecord.activeLayerId),
       revision: positiveInteger(documentRecord.revision, 'document.revision'),
@@ -490,6 +496,28 @@ export function parseGuides(value: unknown, width: number, height: number): Guid
   }
 
   return normalizeGuides(guides, { width, height });
+}
+
+export function parseLayoutFrames(value: unknown, width: number, height: number): LayoutFrame[] {
+  if (!Array.isArray(value)) return [];
+  const frames: LayoutFrame[] = [];
+  for (const entry of value) {
+    if (!isRecord(entry) || typeof entry.id !== 'string' || typeof entry.name !== 'string') continue;
+    const margin = isRecord(entry.margin) ? entry.margin : {};
+    const safeArea = isRecord(entry.safeArea) ? entry.safeArea : {};
+    frames.push({
+      id: entry.id, name: entry.name,
+      x: typeof entry.x === 'number' ? entry.x : 0, y: typeof entry.y === 'number' ? entry.y : 0,
+      width: typeof entry.width === 'number' ? entry.width : width,
+      height: typeof entry.height === 'number' ? entry.height : height,
+      columns: typeof entry.columns === 'number' ? entry.columns : 1,
+      gutter: typeof entry.gutter === 'number' ? entry.gutter : 0,
+      margin: { top: typeof margin.top === 'number' ? margin.top : 0, right: typeof margin.right === 'number' ? margin.right : 0, bottom: typeof margin.bottom === 'number' ? margin.bottom : 0, left: typeof margin.left === 'number' ? margin.left : 0 },
+      safeArea: { top: typeof safeArea.top === 'number' ? safeArea.top : 0, right: typeof safeArea.right === 'number' ? safeArea.right : 0, bottom: typeof safeArea.bottom === 'number' ? safeArea.bottom : 0, left: typeof safeArea.left === 'number' ? safeArea.left : 0 },
+      visible: entry.visible !== false,
+    });
+  }
+  return normalizeLayoutFrames(frames, { w: width, h: height });
 }
 
 /**
@@ -876,6 +904,9 @@ export function parseTextContent(value: unknown): TextContent | undefined {
     lineHeight: typeof value.lineHeight === 'number' ? value.lineHeight : 1.25,
     x: typeof value.x === 'number' ? value.x : 0,
     y: typeof value.y === 'number' ? value.y : 0,
+    ...(typeof value.boxWidth === 'number' && Number.isFinite(value.boxWidth) && value.boxWidth > 0 ? { boxWidth: value.boxWidth } : {}),
+    ...(typeof value.boxHeight === 'number' && Number.isFinite(value.boxHeight) && value.boxHeight > 0 ? { boxHeight: value.boxHeight } : {}),
+    overflow: value.overflow === 'clip' || value.overflow === 'auto-fit' ? value.overflow : 'visible',
   };
 }
 

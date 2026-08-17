@@ -60,6 +60,7 @@ import {
   type PanelDockPanelId,
 } from '@/lib/panelDock';
 import type { AdjustmentNode, AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
+import { flipLayoutFrames, normalizeLayoutFrames, rotateLayoutFrames90, type LayoutFrame } from '@/model/LayoutFrame';
 import {
   bumpRevision,
   createBlankDocument,
@@ -703,6 +704,18 @@ function normalizeTextUpdate(current: TextContent, partial: Partial<TextContent>
     lineHeight: clampFiniteNumber(partial.lineHeight, current.lineHeight, MIN_TEXT_LINE_HEIGHT, MAX_TEXT_LINE_HEIGHT, 100),
     x: clampFiniteNumber(partial.x, current.x, 0, maxX),
     y: clampFiniteNumber(partial.y, current.y, 0, maxY),
+    // `undefined` is a meaningful explicit request from the inspector: it
+    // returns a bounded box to legacy point text. Test property presence rather
+    // than value equality so ordinary partial edits retain the box.
+    ...Object.prototype.hasOwnProperty.call(partial, 'boxWidth')
+      ? (partial.boxWidth === undefined ? { boxWidth: undefined } : { boxWidth: clampFiniteNumber(partial.boxWidth, current.boxWidth ?? width, 1, width) })
+      : (current.boxWidth === undefined ? {} : { boxWidth: current.boxWidth }),
+    ...Object.prototype.hasOwnProperty.call(partial, 'boxHeight')
+      ? (partial.boxHeight === undefined ? { boxHeight: undefined } : { boxHeight: clampFiniteNumber(partial.boxHeight, current.boxHeight ?? height, 1, height) })
+      : (current.boxHeight === undefined ? {} : { boxHeight: current.boxHeight }),
+    overflow: partial.overflow === 'clip' || partial.overflow === 'auto-fit' || partial.overflow === 'visible'
+      ? partial.overflow
+      : current.overflow ?? 'visible',
   };
 }
 
@@ -1888,6 +1901,7 @@ interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibr
   fitTextLayerToWidth: (layerId?: string, target?: TextFitTarget) => void;
   fitTextLayerToBounds: (layerId?: string, target?: TextFitTarget) => void;
   setTextContent: (layerId: string, partial: Partial<TextContent>) => void;
+  setLayoutFrames: (frames: readonly LayoutFrame[]) => void;
   addShapeLayer: (
     kind: VectorShapeKind,
     rect: { x: number; y: number; w: number; h: number },
@@ -4876,6 +4890,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
         (document) => ({
           ...document,
           guides: flipGuides(document.guides, axis, { width: document.width, height: document.height }),
+          layoutFrames: flipLayoutFrames(document.layoutFrames, axis, { w: document.width, h: document.height }),
           layers: document.layers.map((layer) => ({
             ...layer,
             offset: horizontal
@@ -4904,6 +4919,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
           width: document.height,
           height: document.width,
           guides: rotateGuides90(document.guides, clockwise, { width: document.width, height: document.height }),
+          layoutFrames: rotateLayoutFrames90(document.layoutFrames, clockwise, { w: document.width, h: document.height }),
           layers: document.layers.map((layer) => ({
             ...layer,
             sourceSize: { w: layer.sourceSize.h, h: layer.sourceSize.w },
@@ -5030,6 +5046,11 @@ export const useEditorStore = create<EditorState>((set, get) => {
       const fontWeight = clampFiniteNumber(options.fontWeight, baseText.fontWeight ?? (bold ? 700 : 400), 1, 1000);
       const fontStretch = clampFiniteNumber(options.fontStretch, baseText.fontStretch ?? 100, 50, 200);
       const italic = typeof options.italic === 'boolean' ? options.italic : baseText.italic;
+      const boxWidth = options.boxWidth === undefined ? undefined : clampFiniteNumber(options.boxWidth, before.width, 1, before.width);
+      const boxHeight = options.boxHeight === undefined ? undefined : clampFiniteNumber(options.boxHeight, before.height, 1, before.height);
+      const overflow = options.overflow === 'clip' || options.overflow === 'auto-fit' || options.overflow === 'visible'
+        ? options.overflow
+        : baseText.overflow;
       const text = position
         ? {
             ...baseText,
@@ -5044,10 +5065,13 @@ export const useEditorStore = create<EditorState>((set, get) => {
             italic,
             letterSpacing,
             lineHeight,
+            ...(boxWidth ? { boxWidth } : {}),
+            ...(boxHeight ? { boxHeight } : {}),
+            overflow,
             x: Math.max(0, Math.min(before.width - 1, Math.round(position.x))),
             y: Math.max(0, Math.min(before.height - 1, Math.round(position.y))),
           }
-        : { ...baseText, align, bold, color, content, fontFamily, fontSize, fontWeight, fontStretch, italic, letterSpacing, lineHeight };
+        : { ...baseText, align, bold, color, content, fontFamily, fontSize, fontWeight, fontStretch, italic, letterSpacing, lineHeight, ...(boxWidth ? { boxWidth } : {}), ...(boxHeight ? { boxHeight } : {}), overflow };
       const layer = createRasterLayer({
         name: options.name?.trim() ? options.name : layerName(before, 'Text'),
         width: before.width,
@@ -5325,6 +5349,12 @@ export const useEditorStore = create<EditorState>((set, get) => {
           }
         },
       );
+    },
+    setLayoutFrames: (frames) => {
+      runDocumentCommand('Update layout frames', (document) => bumpRevision({
+        ...document,
+        layoutFrames: normalizeLayoutFrames(frames, { w: document.width, h: document.height }),
+      }));
     },
     addShapeLayer: (kind, rect, options) => {
       const content = validateVectorContent({

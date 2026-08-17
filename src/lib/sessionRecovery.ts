@@ -6,6 +6,7 @@
  */
 
 import type { Document } from '@/model/Document';
+import { normalizeLayoutFrames } from '@/model/LayoutFrame';
 import { layerSourceSize, type Layer } from '@/model/Layer';
 import type { SelectionBounds } from '@/model/Selection';
 import type { Viewport } from '@/model/EditorValueTypes';
@@ -42,9 +43,25 @@ export interface RecoverySelectionMetadata {
   width: number;
 }
 
-export type RecoveryDocumentMetadata = Omit<Document, 'selection'> & {
+export type RecoveryDocumentMetadata = Omit<Document, 'selection' | 'layoutFrames'> & {
+  /** Absent on literal tiled-v2 records created before layout frames shipped. */
+  layoutFrames?: Document['layoutFrames'];
   selection: RecoverySelectionMetadata | null;
 };
+
+/**
+ * Additive recovery-field migration. A literal tiled-v2 checkpoint written
+ * before layout frames is still a valid recovery record and must restore with
+ * an empty guide-layout list rather than relying on an undefined UI field.
+ */
+export function recoveryLayoutFrames(document: Pick<Document, 'height' | 'width'> & { layoutFrames?: Document['layoutFrames'] }): Document['layoutFrames'] {
+  return normalizeLayoutFrames(document.layoutFrames ?? [], { w: document.width, h: document.height });
+}
+
+/** One pure migration path for literal pre-layout tiled-v2 payloads. */
+export function migrateRecoveryDocumentMetadata(document: RecoveryDocumentMetadata): RecoveryDocumentMetadata & { layoutFrames: Document['layoutFrames'] } {
+  return { ...document, layoutFrames: recoveryLayoutFrames(document) };
+}
 
 export interface RecoveryTileReference {
   height: number;

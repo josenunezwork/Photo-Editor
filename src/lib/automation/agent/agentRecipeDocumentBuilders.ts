@@ -1,6 +1,7 @@
 import { instantiateOpPresetNodes, opPresetInstanceKey, type OpPreset } from '@/engine/ops/presets';
 import { shiftGuidesForCanvas } from '@/lib/guides';
 import { flipGuides, rotateGuides90 } from '@/lib/guides';
+import { flipLayoutFrames, normalizeLayoutFrames, rotateLayoutFrames90, shiftLayoutFramesForCanvas } from '@/model/LayoutFrame';
 import { bumpRevision, replaceLayers, updateLayer, type Document } from '@/model/Document';
 import { createRasterLayer, createTextContent, type Layer, type TextContent } from '@/model/Layer';
 import type { CanvasAnchor } from '@/model/EditorValueTypes';
@@ -29,6 +30,7 @@ export function buildResizedCanvasDocumentV1(document: Document, width: number, 
     width,
     height,
     guides: shiftGuidesForCanvas(document.guides, offset, { width, height }),
+    layoutFrames: shiftLayoutFramesForCanvas(document.layoutFrames, offset, { w: width, h: height }),
     layers: document.layers.map((layer) => layer.type === 'group'
       ? { ...layer, sourceSize: { w: width, h: height }, size: { w: width, h: height } }
       : layer.type === 'adjustment'
@@ -45,6 +47,7 @@ export function buildDocumentGeometryDocumentV1(document: Document, operation: A
     return {
       ...document,
       guides: flipGuides(document.guides, horizontal ? 'horizontal' : 'vertical', { width: document.width, height: document.height }),
+      layoutFrames: flipLayoutFrames(document.layoutFrames, horizontal ? 'horizontal' : 'vertical', { w: document.width, h: document.height }),
       layers: document.layers.map((layer) => ({
         ...layer,
         offset: horizontal
@@ -60,6 +63,7 @@ export function buildDocumentGeometryDocumentV1(document: Document, operation: A
     width: document.height,
     height: document.width,
     guides: rotateGuides90(document.guides, clockwise, { width: document.width, height: document.height }),
+    layoutFrames: normalizeLayoutFrames(rotateLayoutFrames90(document.layoutFrames, clockwise, { w: document.width, h: document.height }), { w: document.height, h: document.width }),
     layers: document.layers.map((layer) => ({
       ...layer,
       sourceSize: { w: layer.sourceSize.h, h: layer.sourceSize.w },
