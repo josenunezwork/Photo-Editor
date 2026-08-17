@@ -1,0 +1,63 @@
+// @vitest-environment jsdom
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('@/lib/text', () => ({ renderTextToPixels: (_content: unknown, width: number, height: number) => { const pixels = new Uint8Array(width * height * 4); pixels.fill(255); return pixels; } }));
+vi.mock('@/lib/vector', () => ({ renderVectorToPixels: (_content: unknown, width: number, height: number) => { const pixels = new Uint8ClampedArray(width * height * 4); pixels.fill(255); return pixels; } }));
+
+import { compileExactCreativeStudioCandidateV1, createSystemPresetCandidateSpecV1 } from './candidates/compiler';
+import { digestCreativeStudioArtifactV1, type StudioDigest } from './contracts';
+import { createStudioFontReadinessV1, digestStudioSourcePixelsV1, prepareCreativeStudioCandidateV1 } from './prepareCandidate';
+
+const d = (value: string): StudioDigest => value.repeat(64) as StudioDigest;
+const brief = { version: 'creative-studio-v1', kind: 'creative-studio-brief', objective: 'Launch', audience: 'Readers', deliverable: 'Poster', hierarchy: ['Launch'], requiredCopy: ['Read locally'], constraints: ['Keep editable'], acceptanceCriteria: ['Legible'] } as const;
+const brand = { version: 'creative-studio-v1', kind: 'brand-policy', summary: 'System palette', allowedColors: ['#ececf0', '#245fc7'], allowedFontFamilies: ['Inter, system-ui, sans-serif'], rules: ['Use reviewed colors'] } as const;
+const direction = { version: 'creative-studio-v1', kind: 'creative-direction', direction: 'Editorial Signal', rationale: 'A bounded direction', hierarchy: ['Launch'], referenceDigests: [] } as const;
+
+beforeEach(() => {
+  Object.defineProperty(document, 'fonts', { configurable: true, value: { status: 'loaded', ready: Promise.resolve(), check: () => true } });
+});
+
+async function fixture(brandPolicy: typeof brand | null = brand) {
+  const [briefDigest, brandPolicyDigest, directionDigest] = await Promise.all([
+    digestCreativeStudioArtifactV1(brief),
+    brandPolicy ? digestCreativeStudioArtifactV1(brandPolicy) : Promise.resolve(null),
+    digestCreativeStudioArtifactV1(direction),
+  ]);
+  const source = { width: 32, height: 32, pixels: new Uint8Array(32 * 32 * 4).fill(255) };
+  const spec = createSystemPresetCandidateSpecV1({ briefDigest, brandPolicyDigest, referenceBoardDigest: d('b'), source: { sourceDigest: await digestStudioSourcePixelsV1(source), sourceRevision: 1 }, directionDigest, preset: 'editorial-hero', canvasWidth: 32, canvasHeight: 32 });
+  const compiled = await compileExactCreativeStudioCandidateV1(direction, spec);
+  const fontReadiness = await createStudioFontReadinessV1();
+  if (!compiled || !fontReadiness) throw new Error('fixture unavailable');
+  return { source, spec, compiled, fontReadiness };
+}
+
+describe('Creative Studio candidate preparation', () => {
+  it('binds the exact candidate, brief, brand, source, and editable layer order', async () => {
+    const value = await fixture();
+    const prepared = await prepareCreativeStudioCandidateV1({ ...value, brief, brandPolicy: brand });
+    expect(prepared).not.toBeNull();
+    expect(prepared?.document).toMatchObject({ revision: 1, layoutFrames: [] });
+    expect(prepared?.layers.map((item) => item.layer.name)).toEqual(['Studio Image', 'Studio Headline', 'Studio Body']);
+    await expect(prepareCreativeStudioCandidateV1({ ...value, brief: { ...brief, objective: 'Cross-wired copy' }, brandPolicy: brand })).resolves.toBeNull();
+    await expect(prepareCreativeStudioCandidateV1({ ...value, brief, brandPolicy: { ...brand, allowedColors: ['#ffffff', '#000000'] } })).resolves.toBeNull();
+  });
+
+  it('uses the frozen system policy for an explicitly unbranded candidate', async () => {
+    const value = await fixture(null);
+    await expect(prepareCreativeStudioCandidateV1({ ...value, brief, brandPolicy: null })).resolves.not.toBeNull();
+  });
+
+  it('copies one exact source observation before the first await and never executes accessors', async () => {
+    const value = await fixture();
+    const originalDigest = await digestStudioSourcePixelsV1(value.source);
+    const pending = prepareCreativeStudioCandidateV1({ ...value, brief, brandPolicy: brand });
+    value.source.pixels.fill(0);
+    const prepared = await pending;
+    expect(prepared?.sourcePixelsDigest).toBe(originalDigest);
+    let reads = 0;
+    const hostile = { height: 32, pixels: new Uint8Array(32 * 32 * 4) } as { width: number; height: number; pixels: Uint8Array };
+    Object.defineProperty(hostile, 'width', { enumerable: true, get() { reads += 1; return 32; } });
+    await expect(prepareCreativeStudioCandidateV1({ ...value, source: hostile, brief, brandPolicy: brand })).resolves.toBeNull();
+    expect(reads).toBe(0);
+  });
+});

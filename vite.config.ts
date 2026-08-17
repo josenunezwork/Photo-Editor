@@ -269,10 +269,24 @@ export default defineConfig(({ command }) => {
           if (id.endsWith('/src/ui/panels/properties/lutImport.ts') || id.endsWith('/src/lib/lutCube.ts')) return 'lut-picker';
           if (id.endsWith('/src/ui/canvas/PerfHud.tsx')) return 'performance-hud';
           if (id.endsWith('/src/ui/projects/CullMode.tsx')) return 'cull-mode';
-          // Creative Studio is an explicit first-use workspace. Only the
-          // reviewed root moves; the tiny eager layout seam and any future
-          // implementation modules remain install-cached until reviewed.
+          // Creative Studio is explicit first-use work. Keep both reviewed
+          // roots exact: future similarly named modules remain install-cached
+          // until their source and authority boundary is reviewed.
           if (id.endsWith('/src/ui/creativeStudio/CreativeStudioRoot.tsx')) return 'creative-studio-root';
+          if (
+            id.endsWith('/src/ui/canvas/creativeStudioCanvasArtifactHost.ts')
+            || id.endsWith('/src/app/creativeStudioArtifactController.ts')
+            || id.endsWith('/src/lib/automation/studio/contracts.ts')
+            || id.endsWith('/src/lib/automation/studio/evidence.ts')
+            || id.endsWith('/src/lib/automation/studio/presets.ts')
+            || id.endsWith('/src/lib/automation/studio/coverCrop.ts')
+            || id.endsWith('/src/lib/automation/studio/frameMapping.ts')
+            || id.endsWith('/src/lib/automation/studio/materializationMapping.ts')
+            || id.endsWith('/src/lib/automation/studio/prepareCandidate.ts')
+            || id.endsWith('/src/lib/automation/studio/candidates/compiler.ts')
+            || id.endsWith('/src/lib/automation/studio/candidates/render.ts')
+            || id.endsWith('/src/lib/automation/studio/council/creativeCouncil.ts')
+          ) return 'creative-studio-artifacts';
           // Exact reviewed entry modules only: a filename/path substring would
           // let a future canvas graph escape install caching without review.
           if (

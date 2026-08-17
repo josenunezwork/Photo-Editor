@@ -161,7 +161,7 @@ import { applyWholeLayerFilter, createWholeLayerFilterActions } from './pixelOps
 import { photoActionHistoryLabel } from './pixelOps/wholeLayerFilterParams';
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import type { WholeLayerFilterSpec } from './pixelOps/wholeLayerFilterRegistry';
-import { useAgentCanvasGateway } from './hooks/useAgentCanvasGateway';
+import { useAgentCanvasGateway, type AgentCanvasGatewayCommands } from './hooks/useAgentCanvasGateway';
 import { useCanvasInteraction, useCanvasInteractionState } from './hooks/useCanvasInteraction';
 import type {
   GuideDragSession,
@@ -7396,6 +7396,50 @@ export function CanvasView() {
   });
   const documentTabSummaries = documentTabs.map(toDocumentTabSummary);
 
+  const readCreativeStudioEnvironment = useCallback(() => {
+    try {
+      const editor = useEditorStore.getState();
+      const tabs = useDocumentTabsStore.getState();
+      const activeTabId = tabs.activeTabId;
+      const activeTab = activeTabId ? tabs.tabs.find((candidate) => candidate.id === activeTabId) ?? null : null;
+      const compositor = compositorRef.current;
+      editor.assertDocumentTransitionIdle();
+      if (!editor.document || !editor.history || !editor.resourceBridge || !compositor || !activeTabId || !activeTab?.session
+        || tabs.busy || tabs.transitioning || tabs.automationLease !== null || tabs.automationIsolation !== null
+        || editor.automationDocumentIsolationActive || editor.automationIsolationQuarantine !== null
+        || editor.studioPublicationTransitionQuarantine !== null || renderHaltedRef.current || compositor.isContextLost()
+        || activeTab.session.document !== editor.document || activeTab.session.history !== editor.history) return null;
+      return Object.freeze({
+        document: editor.document,
+        history: editor.history,
+        resourceBridge: editor.resourceBridge,
+        compositor,
+        activeTabId,
+        documentReplacementEpoch: editor.documentReplacementEpoch,
+        canvasGeneration: canvasGenerationRef.current,
+      });
+    } catch { return null; }
+  }, []);
+
+  const createCreativeStudioReview: AgentCanvasGatewayCommands['createCreativeStudioReview'] = useCallback(async (input) => {
+    try {
+      const studio = await import('./creativeStudioCanvasArtifactHost');
+      return await studio.createCreativeStudioCanvasArtifactReviewV1({ readEnvironment: readCreativeStudioEnvironment }, input);
+    } catch { return Object.freeze({ code: 'source-unavailable' as const }); }
+  }, [readCreativeStudioEnvironment]);
+  const markCreativeStudioPreviewPresented: AgentCanvasGatewayCommands['markCreativeStudioPreviewPresented'] = useCallback(async (handle, candidateDigest, observation) => {
+    try { return (await import('./creativeStudioCanvasArtifactHost')).markCreativeStudioCanvasPreviewPresentedV1(handle, candidateDigest, observation); } catch { return false; }
+  }, []);
+  const markCreativeStudioEvidencePresented: AgentCanvasGatewayCommands['markCreativeStudioEvidencePresented'] = useCallback(async (handle, candidateDigest, evidenceDigest) => {
+    try { return (await import('./creativeStudioCanvasArtifactHost')).markCreativeStudioCanvasEvidencePresentedV1(handle, candidateDigest, evidenceDigest); } catch { return false; }
+  }, []);
+  const approveCreativeStudioReview: AgentCanvasGatewayCommands['approveCreativeStudioReview'] = useCallback(async (handle, candidateDigest, rationale) => {
+    try { return await (await import('./creativeStudioCanvasArtifactHost')).approveCreativeStudioCanvasReviewV1(handle, candidateDigest, rationale); } catch { return Object.freeze({ code: 'invalid-review' as const }); }
+  }, []);
+  const releaseCreativeStudioReview: AgentCanvasGatewayCommands['releaseCreativeStudioReview'] = useCallback(async (handle) => {
+    try { return (await import('./creativeStudioCanvasArtifactHost')).releaseCreativeStudioCanvasReviewV1(handle); } catch { return false; }
+  }, []);
+
   useAgentCanvasGateway({
     activeDocumentTabId,
     documentTabs,
@@ -7403,6 +7447,11 @@ export function CanvasView() {
     renderPrecision,
     register: setCanvasActions,
     commands: {
+      createCreativeStudioReview,
+      markCreativeStudioPreviewPresented,
+      markCreativeStudioEvidencePresented,
+      approveCreativeStudioReview,
+      releaseCreativeStudioReview,
       switchDocumentTab,
       closeDocumentTab,
       openFilePicker,
