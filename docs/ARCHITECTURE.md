@@ -445,11 +445,14 @@ editor or provider executor. Its briefs, brand policies, reference boards, direc
 specs, critiques, tasks, decisions, and receipts are bounded exact-shape, digest-addressed
 artifacts with no handles, paths, local ids, provider transcripts, credentials, or live consent. A
 candidate spec has zero mutation authority and may only be rendered through an injected isolated
-port against its exact source digest/revision. A human-selected preview can mint one short-lived,
-one-use in-memory activation that rechecks its brief/source/candidate/preview digests and may call
-only an injected `publishAsNewEditableDocument` port. Studio V1 grants no provider disclosure,
-remote role fanout, filesystem/export destination, or mutation of the source document; integration
-must still pass the normal checked-execution/history fences.
+port against its exact source digest/revision. An accepted decision in the `review` state mints a
+process-local selection capability bound to the exact source object and host generation; only that
+consumed capability can mint a short-lived, one-use activation. Publication rechecks source object
+identity/digest/revision/generation before and after calling only an injected
+`publishAsNewEditableDocument` port, which must witness one distinct dirty unsaved editable new
+document and matching receipt lineage. Studio V1 grants no provider disclosure, remote role fanout,
+filesystem/export destination, or mutation of the source document; integration must still pass the
+normal checked-execution/history fences.
 
 The legible-run additions (ADR 0009/0010) keep the same layering. `agent/agentRunProtocol` owns
 the closed turn-stream grammar — bounded NDJSON event kinds, strictly contiguous sequence numbers,
