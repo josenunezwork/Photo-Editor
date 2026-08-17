@@ -32,6 +32,18 @@ describe('Gradient Map ramp parameters', () => {
     for (const sample of samples) expect(srgbToLinearChannel(linearToSrgbChannel(sample))).toBeCloseTo(sample, 6);
   });
 
+  it('uses the same linear-light contract at endpoints and interior stops', () => {
+    const stops = [
+      { id: 'black', offset: 0, color: '#000000', opacity: 1 },
+      { id: 'gray', offset: 0.5, color: '#808080', opacity: 1 },
+      { id: 'white', offset: 1, color: '#ffffff', opacity: 1 },
+    ];
+    const expectedGray = srgbToLinearChannel(128 / 255);
+    expect(sampleGradientStops(stops, 0, 'perceptual').r).toBe(0);
+    expect(sampleGradientStops(stops, 0.5, 'perceptual').r).toBeCloseTo(expectedGray, 6);
+    expect(sampleGradientStops(stops, 1, 'perceptual').r).toBe(1);
+  });
+
   it('rejects malformed and unbounded ramps', () => {
     expect(isGradientRamp({ stops: [{ id: 'one', color: '#000000', offset: 0, opacity: 1 }] } as never)).toBe(false);
     expect(isGradientRamp({ stops: Array.from({ length: 33 }, (_, index) => ({ id: String(index), color: '#000000', offset: 0, opacity: 1 })) } as never)).toBe(false);
