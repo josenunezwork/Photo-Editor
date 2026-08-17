@@ -14,6 +14,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+- Saving an opened GIMPshop project now keeps its on-disk destination across tab switches and rejects a stale Save and Close confirmation if its document or file permission changed. Save, tab changes, and close requests wait for every active canvas gesture or deferred edit to settle, preserving the exact pixels you reviewed.
+
 - Primary and destructive actions now use contrast-safe semantic fills without muting a chosen Accent color. Field controls have a clearer boundary in both themes, Curves and Histogram marks remain legible in Light mode, and the canvas now keeps its solid theme surround outside the document while compositing transparency over the checkerboard in linear light.
 
 - Agent Run can now apply exact opacity and visibility edits to a fully transparent canvas without first demanding an impossible pixel measurement or falsely reporting that the document changed. When an image-dependent measurement is genuinely unavailable, the on-device planner stops after one local check with actionable local copy instead of repeating the same review or mentioning a provider.

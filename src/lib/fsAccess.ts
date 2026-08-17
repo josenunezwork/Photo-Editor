@@ -284,13 +284,26 @@ export async function writeFileHandle(handle: FileSystemFileHandle, bytes: Uint8
     throw new Error('This browser cannot write back to the opened file.');
   }
 
-  const writable = await createWritable.call(handle);
+  let writable: FileSystemWritableFileStream;
+  try {
+    writable = await createWritable.call(handle);
+  } catch (error) {
+    throw new FileHandleWriteError('create-writable', error);
+  }
   try {
     // Copy into an ordinary ArrayBuffer. `Uint8Array` may be backed by a
     // SharedArrayBuffer in the type system, which the File System API correctly
     // does not accept as a write payload.
-    await writable.write(new Uint8Array(bytes).buffer);
-    await writable.close();
+    try {
+      await writable.write(new Uint8Array(bytes).buffer);
+    } catch (error) {
+      throw new FileHandleWriteError('write', error);
+    }
+    try {
+      await writable.close();
+    } catch (error) {
+      throw new FileHandleWriteError('close', error);
+    }
   } catch (error) {
     try {
       await writable.abort?.(error);
@@ -298,6 +311,17 @@ export async function writeFileHandle(handle: FileSystemFileHandle, bytes: Uint8
       // Preserve the initial write/close failure as the actionable signal.
     }
     throw error;
+  }
+}
+
+/** A write stage is intentionally public so UI recovery copy can be precise. */
+export class FileHandleWriteError extends Error {
+  constructor(
+    readonly stage: 'create-writable' | 'write' | 'close',
+    readonly cause: unknown,
+  ) {
+    super(`File System Access ${stage} failed: ${cause instanceof Error ? cause.message : 'unknown error'}`);
+    this.name = 'FileHandleWriteError';
   }
 }
 

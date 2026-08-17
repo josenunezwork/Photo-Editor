@@ -82,6 +82,10 @@ import {
   saveProjectDocumentSnapshotDetailed,
 } from '@/lib/library/projectDocuments';
 import type { RecentFileKind } from '@/lib/recent';
+import {
+  isCurrentRecentCapture,
+  retireRecentCapture,
+} from './recentCaptureTokens';
 import { assertDocumentFitsTextureLimit } from '@/lib/gpuTextureLimits';
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboardText';
 import {
@@ -1656,10 +1660,14 @@ export function CanvasView() {
   const restoreComparisonDividerFocusRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const filePickerModeRef = useRef<FilePickerMode>('open');
-  // File System Access handles captured during a picker/drop, keyed by file name.
-  // Read (and consumed) by captureRecentAsset when the matching open/save records a
-  // recent entry, so the Home recents card can reopen the file losslessly later.
-  const pendingHandlesRef = useRef<Map<string, FileSystemFileHandle>>(new Map());
+  // File System Access handles captured during a picker/drop, keyed by an
+  // opaque per-open token rather than a basename. Two folders may both contain
+  // `poster.png`; only the exact successful open may retain its own handle.
+  const pendingHandlesRef = useRef<Map<object, { readonly file: File; readonly handle: FileSystemFileHandle }>>(new Map());
+  const latestRecentCaptureTokensRef = useRef<Map<string, object>>(new Map());
+  const activeRecentCaptureTokensRef = useRef<Set<object>>(new Set());
+  const recentCapturePredecessorsRef = useRef<WeakMap<object, object | undefined>>(new WeakMap());
+  const recentCaptureStatesRef = useRef<Map<object, 'pending' | 'consumed'>>(new Map());
   // A writable backing file is bound to a specific live tab, never to a
   // document archive or recovery payload. Only `.gimpshop` documents opened
   // through File System Access populate this map.
@@ -1668,7 +1676,7 @@ export function CanvasView() {
   const saveInFlightRef = useRef<Set<string>>(new Set());
   // Stable indirection so the open/save callbacks (defined above snapshotComposite)
   // can trigger recents-card capture without pulling it into their dependency arrays.
-  const captureRecentAssetRef = useRef<(name: string, kind: RecentFileKind) => void>(() => {});
+  const captureRecentAssetRef = useRef<(name: string, kind: RecentFileKind, token?: object) => void>(() => {});
   const compositorRef = useRef<Compositor | null>(null);
   // Prepared bytes never enter Zustand, IndexedDB, or an automation/provider
   // payload. They survive only for this mounted canvas instance until the one
@@ -2053,6 +2061,13 @@ export function CanvasView() {
     || convolveRef.current !== null
     || smudgeRef.current !== null
     || quickMaskStrokeRef.current !== null
+    || guideDragRef.current !== null
+    // All remaining pointer-driven tools retain a preview, draft, or a
+    // deferred commit until their pointerup/cancel path settles. Saving or a
+    // document transition here could serialize a pre-commit model after its
+    // pixels have already changed.
+    || interactionRef.current !== null
+    || moveRef.current !== null
     || sourceDocumentDraftIsActive()
   ), [sourceDocumentDraftIsActive]);
   const recoveryCheckedRef = useRef(false);
@@ -4078,6 +4093,10 @@ export function CanvasView() {
     activeSpatialContentAwareFillLeaseRef,
     activeSpatialDocumentIsolationRef,
     captureRecentAssetRef,
+    latestRecentCaptureTokensRef,
+    activeRecentCaptureTokensRef,
+    recentCapturePredecessorsRef,
+    recentCaptureStatesRef,
     cloneRef,
     closeLoadedProjectLayers,
     compositorRef,
@@ -5249,9 +5268,30 @@ export function CanvasView() {
   // thumbnail and pairs it with any handle captured during the picker/drop. The
   // handle is consumed (deleted) so a later same-name save can't reuse a stale
   // one. Everything is caught — a snapshot/IDB failure must never break an open.
-  const captureRecentAsset = useCallback((name: string, kind: RecentFileKind) => {
-    const handle = pendingHandlesRef.current.get(name);
-    pendingHandlesRef.current.delete(name);
+  const captureRecentAsset = useCallback((name: string, kind: RecentFileKind, token?: object) => {
+    if (token) {
+      if (recentCaptureStatesRef.current.get(token) !== 'pending') return;
+      // This call is the one and only consumption witness. It runs before the
+      // thumbnail await so `openFileByMode` can hand lifetime ownership over
+      // to this exact capture, independent of whether it has a file handle.
+      recentCaptureStatesRef.current.set(token, 'consumed');
+    }
+    const pending = token ? pendingHandlesRef.current.get(token) : undefined;
+    if (token) pendingHandlesRef.current.delete(token);
+    const handle = pending?.handle;
+    const id = recentAssetId(name, kind);
+    // A newer admitted same-name open supersedes this work immediately. Do not
+    // let a delayed thumbnail from A overwrite B's exact handle later.
+    const captureLedger = {
+      active: activeRecentCaptureTokensRef.current,
+      latest: latestRecentCaptureTokensRef.current,
+      predecessors: recentCapturePredecessorsRef.current,
+    };
+    if (token && !isCurrentRecentCapture(captureLedger, id, token)) {
+      retireRecentCapture(captureLedger, id, token);
+      recentCaptureStatesRef.current.delete(token);
+      return;
+    }
 
     void (async () => {
       try {
@@ -5264,14 +5304,18 @@ export function CanvasView() {
           thumbnail = undefined;
         }
 
-        if (!thumbnail && !handle) {
-          return;
-        }
-
-        const id = recentAssetId(name, kind);
+        if (token && !isCurrentRecentCapture(captureLedger, id, token)) return;
+        // An intentional empty record is meaningful: a later no-handle open
+        // must clear an older same-name side-table handle even when thumbnail
+        // capture is unavailable or over the size cap.
         await putRecentAsset(id, { id, thumbnail, handle, updatedAt: Date.now() });
       } catch {
         /* best-effort — never surfaces to the open/save flow */
+      } finally {
+        if (token) {
+          retireRecentCapture(captureLedger, id, token);
+          recentCaptureStatesRef.current.delete(token);
+        }
       }
     })();
   }, [putRecentAsset, snapshotComposite]);
@@ -7011,6 +7055,10 @@ export function CanvasView() {
     openProject: openProjectInDocumentTab,
     documentFileHandlesRef,
     pendingHandlesRef,
+    latestRecentCaptureTokensRef,
+    activeRecentCaptureTokensRef,
+    recentCapturePredecessorsRef,
+    recentCaptureStatesRef,
     remapImportedProjectIds,
     runAsNewDocumentTab,
     setLoadedDocument,

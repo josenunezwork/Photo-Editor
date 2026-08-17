@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+  FileHandleWriteError,
   ensureReadPermission,
   ensureReadWritePermission,
   getHandleFromDataTransferItem,
@@ -353,6 +354,20 @@ describe('ensureReadWritePermission / writeFileHandle', () => {
 
     await expect(writeFileHandle(handle, new Uint8Array([1]))).rejects.toThrow('disk full');
     expect(abort).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['create-writable', { createWritable: vi.fn().mockRejectedValue(new Error('locked')) }],
+    ['write', { createWritable: vi.fn().mockResolvedValue({ write: vi.fn().mockRejectedValue(new Error('full')), close: vi.fn(), abort: vi.fn() }) }],
+  ] as const)('reports the actionable %s failure stage', async (stage, overrides) => {
+    const handle = { ...fileHandle('draft.gimpshop'), ...overrides } as FileSystemFileHandle;
+    try {
+      await writeFileHandle(handle, new Uint8Array([1]));
+      throw new Error('expected write failure');
+    } catch (error) {
+      expect(error).toBeInstanceOf(FileHandleWriteError);
+      expect((error as FileHandleWriteError).stage).toBe(stage);
+    }
   });
 });
 

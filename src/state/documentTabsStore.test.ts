@@ -27,8 +27,12 @@ describe('documentTabsStore', () => {
   it('clears only the exact inactive tab document saved by an async export', () => {
     const first = tab('first', 4); const second = tab('second', 8);
     useDocumentTabsStore.getState().publish([first, second], 'second');
-    expect(useDocumentTabsStore.getState().markSavedDocument('first', first.session!.document!, 'first.gimpshop')).toBe(true);
-    expect(useDocumentTabsStore.getState().tabs[0]).toMatchObject({ dirty: false, session: { dirty: false, savedProjectName: 'first.gimpshop' } });
+    expect(useDocumentTabsStore.getState().markSavedDocument('first', first.session!.document!, 'first.gimpshop', 'on-disk')).toBe(true);
+    expect(useDocumentTabsStore.getState().tabs[0]).toMatchObject({
+      dirty: false,
+      saveDestination: 'on-disk',
+      session: { dirty: false, savedProjectName: 'first.gimpshop', savedProjectDestination: 'on-disk' },
+    });
     expect(useDocumentTabsStore.getState().tabs[1].dirty).toBe(true);
   });
 

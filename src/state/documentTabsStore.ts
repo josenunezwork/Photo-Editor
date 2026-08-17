@@ -72,7 +72,12 @@ export const useDocumentTabsStore = create<DocumentTabsState>((set, get) => ({
   markSavedDocument: (tabId, document, projectName, destination = 'downloaded') => {
     const tab = get().tabs.find((candidate) => candidate.id === tabId);
     if (!tab || tab.session?.document !== document) return false;
-    const session = { ...tab.session, dirty: false, savedProjectName: projectName } as NonNullable<typeof tab.session>;
+    const session = {
+      ...tab.session,
+      dirty: false,
+      savedProjectName: projectName,
+      savedProjectDestination: destination,
+    } as NonNullable<typeof tab.session>;
     const savedDocumentByTabId = new Map(get().savedDocumentByTabId);
     savedDocumentByTabId.set(tabId, document);
     set({

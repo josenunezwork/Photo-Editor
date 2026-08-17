@@ -116,6 +116,8 @@ export interface OpenImageFileOptions {
   recordRecent?: boolean;
   /** @internal The caller already owns automationExecutionGate. */
   executionGateAlreadyOwned?: boolean;
+  /** @internal Opaque, one-use local Recents association for this exact open. */
+  recentCaptureToken?: object;
 }
 
 export interface OpenFileListOptions {

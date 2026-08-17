@@ -1944,6 +1944,7 @@ interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibr
 const completedDocumentCommandWitnesses = new WeakMap<Command, { before: Document; after: Document }>();
 
 interface CompletedResourceCommandWitness {
+  predecessor: Document | null;
   undoDocument: Document | null;
   redoDocument: Document | null;
 }
@@ -1958,6 +1959,21 @@ const completedResourceCommandWitnesses = new WeakMap<Command, CompletedResource
 // receipts need to prove which command published the exact reviewed document;
 // a subscriber may otherwise replace it with an indistinguishable clone.
 const publishedCommandsByDocument = new WeakMap<Document, Command>();
+/** Opaque lineage labels are weakly associated with exact published documents. */
+const publishedDocumentLineage = new WeakMap<Document, object>();
+
+function linkPublishedDocuments(command: Command, published: Document): void {
+  const documentWitness = completedDocumentCommandWitnesses.get(command);
+  const predecessor = documentWitness?.before ?? completedResourceCommandWitnesses.get(command)?.predecessor ?? null;
+  if (!predecessor) return;
+  linkPublishedDocumentPair(predecessor, published);
+}
+
+function linkPublishedDocumentPair(predecessor: Document, published: Document): void {
+  const token = publishedDocumentLineage.get(predecessor) ?? Object.freeze({});
+  publishedDocumentLineage.set(predecessor, token);
+  publishedDocumentLineage.set(published, token);
+}
 
 /**
  * Attempt-local evidence for the narrow window where a command publishes its
@@ -2502,6 +2518,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
           // cleanup. A cleanup subscriber must not be able to make a copied or
           // substituted document inherit this command's witness.
           publishedCommandsByDocument.set(publishedDocument, contextualCommand);
+          linkPublishedDocuments(contextualCommand, publishedDocument);
         }
         publicationAttempt.phase = 'history-published';
         disposeRetiredHistoryAfterPublish(planRef.value);
@@ -2522,6 +2539,14 @@ export const useEditorStore = create<EditorState>((set, get) => {
     assertHistoryTransactionIdle();
     assertDocumentMutationAllowed(options?.isolationToken);
     const contextual = commandWithFreshCanvasLifecycle(command, options);
+    // The fresh-canvas wrapper is the command ultimately published in history.
+    // Preserve exact immutable lineage metadata on it; otherwise an
+    // authoritative successor cannot be distinguished from a same-id clone by
+    // consumers such as the opened-file save binding.
+    const completedDocumentWitness = completedDocumentCommandWitnesses.get(command);
+    if (completedDocumentWitness) completedDocumentCommandWitnesses.set(contextual.command, completedDocumentWitness);
+    const completedResourceWitness = completedResourceCommandWitnesses.get(command);
+    if (completedResourceWitness) completedResourceCommandWitnesses.set(contextual.command, completedResourceWitness);
     const warningRef: { warning: HistoryMemoryWarning | null } = { warning: null };
     const witnessRef: { value: DocumentCommitWitness | null } = { value: null };
     const planRef: { value: HistoryPushPlan | null } = { value: null };
@@ -2612,6 +2637,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
           && published.history.undoStack[published.history.undoStack.length - 1] === contextual.command
           && publishedDocumentRef.value) {
           publishedCommandsByDocument.set(publishedDocumentRef.value, contextual.command);
+          linkPublishedDocuments(contextual.command, publishedDocumentRef.value);
         }
         disposeRetiredHistoryAfterPublish(plan);
       }
@@ -3449,21 +3475,29 @@ export const useEditorStore = create<EditorState>((set, get) => {
       return witness;
     },
     commitCompletedResourceCommand: (label, redo, undo, backupIds, memoryBytes, options) => {
-      const publication: CompletedResourceCommandWitness = { undoDocument: null, redoDocument: null };
+      const publication: CompletedResourceCommandWitness = {
+        predecessor: get().document,
+        undoDocument: null,
+        redoDocument: null,
+      };
       const command: Command = {
         label,
         do: () => {
           publication.redoDocument = null;
+          const predecessor = get().document;
           redo();
           bumpCurrentDocument(options?.isolationToken, (document) => {
             publication.redoDocument = document;
+            if (predecessor && document) linkPublishedDocumentPair(predecessor, document);
           });
         },
         undo: () => {
           publication.undoDocument = null;
+          const predecessor = get().document;
           undo();
           bumpCurrentDocument(options?.isolationToken, (document) => {
             publication.undoDocument = document;
+            if (predecessor && document) linkPublishedDocumentPair(predecessor, document);
           });
         },
         memoryBytes,
@@ -5936,4 +5970,34 @@ export function commandPublishedForDocument(document: Document | null): Command 
   }
 
   return publishedCommandsByDocument.get(document) ?? null;
+}
+
+/**
+ * True only when `successor` was published by the editor's command machinery
+ * directly from this exact immutable predecessor. Same-id clones, store
+ * replacements, and skipped lineage links do not pass.
+ */
+export function documentPublishedFrom(predecessor: Document, successor: Document): boolean {
+  if (useEditorStore.getState().document !== successor) return false;
+  const command = publishedCommandsByDocument.get(successor);
+  if (!command) return false;
+  const documentWitness = completedDocumentCommandWitnesses.get(command);
+  // `pushCompletedCommand` performs the final normal revision bump while
+  // publishing, so `after` is the pre-bump planned object. The private map is
+  // keyed by the exact published successor; the predecessor witness supplies
+  // the other half of the edge.
+  if (documentWitness) return documentWitness.before === predecessor;
+  const resourceWitness = completedResourceCommandWitnesses.get(command);
+  return resourceWitness?.predecessor === predecessor && resourceWitness.redoDocument === successor;
+}
+
+/**
+ * Proves that two exact document objects are connected by only editor-published
+ * history edges. This allows a bound opened-file capability to follow a series
+ * of normal edits and Undo/Redo, without admitting a same-id clone.
+ */
+export function documentsSharePublishedLineage(first: Document, second: Document): boolean {
+  if (useEditorStore.getState().document !== second) return false;
+  const token = publishedDocumentLineage.get(first);
+  return token !== undefined && token === publishedDocumentLineage.get(second);
 }
