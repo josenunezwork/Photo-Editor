@@ -82,6 +82,7 @@ export function buildPrecacheManifest(assetPaths: readonly string[]): string {
     // visitor may never open: the worker's same-origin GET handler caches it
     // after its first real use, and the segment keeps this rule hash-stable.
     if (isOnDemandAgentRunAssetPath(normalized)) continue;
+    if (isOnDemandHistoryRecorderAssetPath(normalized)) continue;
     assets.add(`./${normalized}`);
   }
   const list = ['./', './index.html', ...[...assets].sort()];
@@ -128,6 +129,11 @@ export function isOnDemandAgentRunAssetPath(path: string): boolean {
   return normalized.startsWith('agent-lazy/') || normalized.includes('/agent-lazy/');
 }
 
+export function isOnDemandHistoryRecorderAssetPath(path: string): boolean {
+  const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
+  return normalized.startsWith('history-recorder-lazy/') || normalized.includes('/history-recorder-lazy/');
+}
+
 /**
  * Return a deterministic precache manifest source list for the standalone
  * worker. Vite emits hashed imports (including the local .tflite model) under
@@ -145,10 +151,12 @@ export function standalonePrecachePaths(
   assetPaths: readonly string[],
   liteRtWasmPaths: readonly string[],
   agentRunPaths: readonly string[] = [],
+  historyRecorderPaths: readonly string[] = [],
 ): string {
   return buildPrecacheManifest([
     ...assetPaths.map((path) => `assets/${path.replace(/^\.?\/+/, '')}`),
     ...liteRtWasmPaths.map((path) => `litert-wasm/${path.replace(/^\.?\/+/, '')}`),
     ...agentRunPaths.map((path) => `agent-lazy/${path.replace(/^\.?\/+/, '')}`),
+    ...historyRecorderPaths.map((path) => `history-recorder-lazy/${path.replace(/^\.?\/+/, '')}`),
   ]);
 }
