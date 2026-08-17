@@ -85,18 +85,18 @@ export interface CreativeDirectionV1 {
   readonly referenceDigests: readonly StudioDigest[];
 }
 
-export interface StudioDesignValueV1 {
-  readonly name: string;
-  readonly value: string | number;
-}
-
 export interface StudioDesignElementV1 {
   readonly role: 'headline' | 'body' | 'image' | 'shape' | 'treatment';
   readonly x: number;
   readonly y: number;
   readonly width: number;
   readonly height: number;
-  readonly values: readonly StudioDesignValueV1[];
+  /** Closed source, never model-authored text or a runtime layer reference. */
+  readonly textSource: 'none' | 'brief-objective' | 'brief-required-copy-1' | 'brief-required-copy-2';
+  /** Closed design vocabulary; renderers map it to their audited local values. */
+  readonly palette: 'brand-primary' | 'brand-secondary' | 'neutral-light' | 'neutral-dark';
+  readonly emphasis: 'normal' | 'strong' | 'muted';
+  readonly preset: 'editorial' | 'minimal' | 'bold' | 'soft-photo' | 'high-contrast';
 }
 
 /** A renderable proposal only; it has no mutation or publication power. */
@@ -173,6 +173,8 @@ export interface CreativeStudioSessionV1 {
   readonly phase: StudioSessionPhaseV1;
   readonly briefDigest: StudioDigest;
   readonly source: StudioSourceBindingV1;
+  /** Host-owned session generation. It is not a document id and never persists runtime authority. */
+  readonly generation: number;
   readonly candidateDigests: readonly StudioDigest[];
   readonly selectedCandidateDigest: StudioDigest | null;
   readonly publishedReceiptDigest: StudioDigest | null;
@@ -187,6 +189,10 @@ const TASKS: readonly StudioTaskV1['task'][] = ['draft-direction', 'render-candi
 const TASK_STATUSES: readonly StudioTaskStatusV1[] = ['pending', 'running', 'completed', 'blocked', 'cancelled'];
 const DISPOSITIONS: readonly StudioCritiqueDispositionV1[] = ['support', 'concern', 'blocker'];
 const ELEMENT_ROLES: readonly StudioDesignElementV1['role'][] = ['headline', 'body', 'image', 'shape', 'treatment'];
+const TEXT_SOURCES: readonly StudioDesignElementV1['textSource'][] = ['none', 'brief-objective', 'brief-required-copy-1', 'brief-required-copy-2'];
+const PALETTES: readonly StudioDesignElementV1['palette'][] = ['brand-primary', 'brand-secondary', 'neutral-light', 'neutral-dark'];
+const EMPHASES: readonly StudioDesignElementV1['emphasis'][] = ['normal', 'strong', 'muted'];
+const PRESETS: readonly StudioDesignElementV1['preset'][] = ['editorial', 'minimal', 'bold', 'soft-photo', 'high-contrast'];
 
 function oneOf<T extends string>(value: unknown, values: readonly T[]): value is T { return typeof value === 'string' && values.includes(value as T); }
 function digest(value: unknown): value is StudioDigest { return typeof value === 'string' && DIGEST.test(value); }
@@ -255,16 +261,11 @@ export function parseCreativeDirectionV1(value: unknown): CreativeDirectionV1 | 
     ? frozen({ version: CREATIVE_STUDIO_V1, kind: 'creative-direction', direction: r.direction, rationale: r.rationale, hierarchy, referenceDigests: references }) : null;
 }
 
-function designValue(value: unknown): StudioDesignValueV1 | null {
-  const r = readExactDataRecord(value, { required: ['name', 'value'] });
-  return r && text(r.name, 64) && ((typeof r.value === 'string' && text(r.value, 256)) || (typeof r.value === 'number' && Number.isFinite(r.value) && Math.abs(r.value) <= CREATIVE_STUDIO_BUDGETS_V1.maxCoordinate))
-    ? frozen({ name: r.name, value: r.value }) : null;
-}
 function element(value: unknown): StudioDesignElementV1 | null {
-  const r = readExactDataRecord(value, { required: ['role', 'x', 'y', 'width', 'height', 'values'] }); const values = r && readDenseDataArray(r.values, CREATIVE_STUDIO_BUDGETS_V1.maxBriefStrings);
-  if (!r || !oneOf(r.role, ELEMENT_ROLES) || !number(r.x, -CREATIVE_STUDIO_BUDGETS_V1.maxCoordinate, CREATIVE_STUDIO_BUDGETS_V1.maxCoordinate) || !number(r.y, -CREATIVE_STUDIO_BUDGETS_V1.maxCoordinate, CREATIVE_STUDIO_BUDGETS_V1.maxCoordinate) || !number(r.width, 1, CREATIVE_STUDIO_BUDGETS_V1.maxCoordinate) || !number(r.height, 1, CREATIVE_STUDIO_BUDGETS_V1.maxCoordinate) || !values) return null;
-  const parsed: StudioDesignValueV1[] = []; for (const item of values) { const next = designValue(item); if (!next || parsed.some((current) => current.name === next.name)) return null; parsed.push(next); }
-  return frozen({ role: r.role, x: r.x, y: r.y, width: r.width, height: r.height, values: Object.freeze(parsed) });
+  const r = readExactDataRecord(value, { required: ['role', 'x', 'y', 'width', 'height', 'textSource', 'palette', 'emphasis', 'preset'] });
+  if (!r || !oneOf(r.role, ELEMENT_ROLES) || !number(r.x, -CREATIVE_STUDIO_BUDGETS_V1.maxCoordinate, CREATIVE_STUDIO_BUDGETS_V1.maxCoordinate) || !number(r.y, -CREATIVE_STUDIO_BUDGETS_V1.maxCoordinate, CREATIVE_STUDIO_BUDGETS_V1.maxCoordinate) || !number(r.width, 1, CREATIVE_STUDIO_BUDGETS_V1.maxCoordinate) || !number(r.height, 1, CREATIVE_STUDIO_BUDGETS_V1.maxCoordinate) || !oneOf(r.textSource, TEXT_SOURCES) || !oneOf(r.palette, PALETTES) || !oneOf(r.emphasis, EMPHASES) || !oneOf(r.preset, PRESETS)) return null;
+  if ((r.role === 'headline' || r.role === 'body') === (r.textSource === 'none')) return null;
+  return frozen({ role: r.role, x: r.x, y: r.y, width: r.width, height: r.height, textSource: r.textSource, palette: r.palette, emphasis: r.emphasis, preset: r.preset });
 }
 export function parseDesignCandidateSpecV1(value: unknown): DesignCandidateSpecV1 | null {
   const r = base(value, 'design-candidate-spec', ['briefDigest', 'brandPolicyDigest', 'referenceBoardDigest', 'source', 'directionDigest', 'canvasWidth', 'canvasHeight', 'elements']);
@@ -317,12 +318,17 @@ export function parseStudioReceiptV1(value: unknown): StudioReceiptV1 | null {
     ? frozen({ version: CREATIVE_STUDIO_V1, kind: 'studio-receipt', briefDigest: r.briefDigest, source: sourceBinding, candidateDigest: r.candidateDigest, previewDigest: r.previewDigest, decisionDigest: r.decisionDigest, outcome: r.outcome }) : null;
 }
 export function parseCreativeStudioSessionV1(value: unknown): CreativeStudioSessionV1 | null {
-  const r = base(value, 'creative-studio-session', ['phase', 'briefDigest', 'source', 'candidateDigests', 'selectedCandidateDigest', 'publishedReceiptDigest']); const sourceBinding = r && source(r.source); const candidates = r && digests(r.candidateDigests, CREATIVE_STUDIO_BUDGETS_V1.maxCandidates);
-  if (!r || !oneOf(r.phase, PHASES) || !digest(r.briefDigest) || !sourceBinding || !candidates || !(r.selectedCandidateDigest === null || digest(r.selectedCandidateDigest)) || !(r.publishedReceiptDigest === null || digest(r.publishedReceiptDigest))) return null;
+  const r = base(value, 'creative-studio-session', ['phase', 'briefDigest', 'source', 'generation', 'candidateDigests', 'selectedCandidateDigest', 'publishedReceiptDigest']); const sourceBinding = r && source(r.source); const candidates = r && digests(r.candidateDigests, CREATIVE_STUDIO_BUDGETS_V1.maxCandidates);
+  if (!r || !oneOf(r.phase, PHASES) || !digest(r.briefDigest) || !sourceBinding || !number(r.generation, 0, Number.MAX_SAFE_INTEGER) || !candidates || !(r.selectedCandidateDigest === null || digest(r.selectedCandidateDigest)) || !(r.publishedReceiptDigest === null || digest(r.publishedReceiptDigest))) return null;
   if (r.selectedCandidateDigest !== null && !candidates.includes(r.selectedCandidateDigest)) return null;
-  if ((r.phase === 'selected' || r.phase === 'published') && r.selectedCandidateDigest === null) return null;
-  if (r.phase === 'published' && r.publishedReceiptDigest === null) return null;
-  return frozen({ version: CREATIVE_STUDIO_V1, kind: 'creative-studio-session', phase: r.phase, briefDigest: r.briefDigest, source: sourceBinding, candidateDigests: candidates, selectedCandidateDigest: r.selectedCandidateDigest, publishedReceiptDigest: r.publishedReceiptDigest });
+  const hasSelection = r.selectedCandidateDigest !== null; const hasReceipt = r.publishedReceiptDigest !== null;
+  if ((r.phase === 'briefing' || r.phase === 'directions') && (candidates.length !== 0 || hasSelection || hasReceipt)) return null;
+  if (r.phase === 'rendering' && (hasSelection || hasReceipt)) return null;
+  if (r.phase === 'review' && (candidates.length < 1 || hasSelection || hasReceipt)) return null;
+  if (r.phase === 'selected' && (candidates.length < 1 || !hasSelection || hasReceipt)) return null;
+  if (r.phase === 'published' && (candidates.length < 1 || !hasSelection || !hasReceipt)) return null;
+  if ((r.phase === 'cancelled' || r.phase === 'failed') && (hasSelection || hasReceipt)) return null;
+  return frozen({ version: CREATIVE_STUDIO_V1, kind: 'creative-studio-session', phase: r.phase, briefDigest: r.briefDigest, source: sourceBinding, generation: r.generation, candidateDigests: candidates, selectedCandidateDigest: r.selectedCandidateDigest, publishedReceiptDigest: r.publishedReceiptDigest });
 }
 
 export function canonicalCreativeStudioArtifactV1(value: unknown): string {
@@ -340,15 +346,39 @@ export interface StudioEvidenceCapturePortV1 {
 export interface StudioIsolatedRenderPortV1 {
   render(input: Readonly<{ spec: DesignCandidateSpecV1; expectedSource: StudioSourceBindingV1; maxPreviewEdge: number; maxPreviewBytes: number }>): Promise<DesignCandidateArtifactV1 | null>;
 }
-export interface StudioPublishPortV1 {
-  /** Must publish only as a new editable document. The caller owns fresh execution/revision checks. */
-  publishAsNewEditableDocument(input: Readonly<{ candidate: DesignCandidateSpecV1; artifact: DesignCandidateArtifactV1; activationDigest: StudioDigest }>): Promise<Readonly<{ receiptDigest: StudioDigest }> | null>;
+/** Runtime-only host witness. It is intentionally not parser-admitted or persistable. */
+export interface StudioRuntimeSourceV1 {
+  readonly sourceObject: object;
+  readonly source: StudioSourceBindingV1;
+  readonly generation: number;
 }
-export interface StudioStoragePortV1 { load(digest: StudioDigest): Promise<unknown | null>; save(artifact: unknown): Promise<StudioDigest | null>; }
+export interface StudioRuntimeSourceBindingV1 extends StudioRuntimeSourceV1 {
+  readonly readCurrentSource: () => StudioRuntimeSourceV1 | null;
+}
+export interface StudioPublicationWitnessV1 {
+  readonly sourceObject: object;
+  readonly source: StudioSourceBindingV1;
+  readonly generation: number;
+  readonly newDocumentObject: object;
+  readonly newDocumentRevision: number;
+  readonly newDocumentDirty: true;
+  readonly newDocumentSaved: false;
+  readonly newDocumentEditable: true;
+  readonly receipt: StudioReceiptV1;
+}
+export interface StudioPublishPortV1 {
+  /** Must return a checked witness for one dirty unsaved editable new document. */
+  publishAsNewEditableDocument(input: Readonly<{ candidate: DesignCandidateSpecV1; artifact: DesignCandidateArtifactV1; activationDigest: StudioDigest; expectedSource: StudioRuntimeSourceV1 }>): Promise<StudioPublicationWitnessV1 | null>;
+}
+export type StudioPersistableArtifactV1 = CreativeStudioBriefV1 | BrandPolicyV1 | ReferenceBoardV1 | CreativeDirectionV1 | DesignCandidateSpecV1 | DesignCandidateArtifactV1 | DesignCritiqueV1 | StudioTaskGraphV1 | StudioDecisionV1 | StudioReceiptV1 | CreativeStudioSessionV1;
+export interface StudioStoragePortV1 { load(digest: StudioDigest): Promise<StudioPersistableArtifactV1 | null>; save(artifact: StudioPersistableArtifactV1): Promise<StudioDigest | null>; }
 export interface StudioReadOnlyRoleCritiquePortV1 { critique(input: Readonly<{ role: StudioRoleV1; brief: CreativeStudioBriefV1; candidate: DesignCandidateSpecV1; artifact: DesignCandidateArtifactV1 }>): Promise<DesignCritiqueV1 | null>; }
 
 export function transitionCreativeStudioSessionV1(session: CreativeStudioSessionV1, next: StudioSessionPhaseV1, update: Readonly<{ candidateDigests?: readonly StudioDigest[]; selectedCandidateDigest?: StudioDigest | null; publishedReceiptDigest?: StudioDigest | null }>): CreativeStudioSessionV1 | null {
   const allowed: Readonly<Record<StudioSessionPhaseV1, readonly StudioSessionPhaseV1[]>> = { briefing: ['directions', 'cancelled', 'failed'], directions: ['rendering', 'cancelled', 'failed'], rendering: ['review', 'cancelled', 'failed'], review: ['rendering', 'selected', 'cancelled', 'failed'], selected: ['published', 'cancelled', 'failed'], published: [], cancelled: [], failed: [] };
   if (!allowed[session.phase].includes(next)) return null;
-  return parseCreativeStudioSessionV1({ ...session, phase: next, candidateDigests: update.candidateDigests ?? session.candidateDigests, selectedCandidateDigest: update.selectedCandidateDigest ?? session.selectedCandidateDigest, publishedReceiptDigest: update.publishedReceiptDigest ?? session.publishedReceiptDigest });
+  const candidateDigests = update.candidateDigests ?? session.candidateDigests;
+  const selectedCandidateDigest = Object.prototype.hasOwnProperty.call(update, 'selectedCandidateDigest') ? update.selectedCandidateDigest : session.selectedCandidateDigest;
+  const publishedReceiptDigest = Object.prototype.hasOwnProperty.call(update, 'publishedReceiptDigest') ? update.publishedReceiptDigest : session.publishedReceiptDigest;
+  return parseCreativeStudioSessionV1({ ...session, phase: next, candidateDigests, selectedCandidateDigest, publishedReceiptDigest });
 }

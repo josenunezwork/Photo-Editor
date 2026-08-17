@@ -16,7 +16,7 @@ Creative Studio V1 is a UI-neutral, local-only contract boundary under `src/lib/
 
 The V1 grammar is limited to versioned `CreativeStudioBriefV1`, `BrandPolicyV1`, `ReferenceBoardV1`, `CreativeDirectionV1`, `DesignCandidateSpecV1`, `DesignCandidateArtifactV1`, `DesignCritiqueV1`, `StudioTaskGraphV1`, `StudioDecisionV1`, `StudioReceiptV1`, `CreativeStudioSessionV1`, and `StudioPublicationActivationV1` artifacts.
 
-All records use exact own data keys, dense bounded arrays, finite bounded coordinates, closed enums, bounded strings, lowercase SHA-256 digests, and bounded preview dimensions/bytes. A candidate spec may describe design elements but cannot name an editor command, document/local id, target handle, path, file, credential, provider transcript, raw reasoning, or consent token. A candidate is therefore a **zero-authority render proposal**, never a mutation request.
+All records use exact own data keys, dense bounded arrays, finite bounded coordinates, closed enums, bounded strings, lowercase SHA-256 digests, and bounded preview dimensions/bytes. Candidate elements use only closed text-slot, palette, emphasis, and preset vocabularies; there is no `{name,value}` parameter map. A candidate spec cannot name an editor command, document/local id, target handle, path, URL, file, credential, provider transcript, raw reasoning, or consent token. Every parser-admitted artifact fits the shared canonical JSON budget and can therefore be digested without a later budget failure. A candidate is a **zero-authority render proposal**, never a mutation request.
 
 ### Isolated rendering and local critique
 
@@ -33,23 +33,26 @@ Only a review state may select a candidate. Terminal states never reopen.
 
 ### Human selection and one-use publication
 
-After an explicit human selection, the browser may mint one opaque, in-memory activation bound to the brief digest, exact source digest/revision, candidate-spec digest, preview digest, and a short expiry (at most 15 minutes).
+After an explicit human selection represented by an accepted exact `StudioDecisionV1` while the session is in `review`, the browser may mint an opaque process-local reviewed-selection capability. It is tied to the current host generation, exact runtime source object, source digest/revision, candidate digest, and preview. Parsed or persisted artifacts alone cannot mint this capability.
 
-The serialized activation is integrity-protected with a domain-separated canonical digest. Its opaque token is held only in a private `WeakMap`, is consumed before the injected publish call, and cannot be persisted or recreated from serialized metadata. Consumption rechecks expiry and the *current* source digest/revision. A stale, tampered, expired, missing, or previously consumed activation fails closed.
+Only the reviewed-selection capability may mint an activation. It is consumed synchronously before any asynchronous digest work. The activation binds the brief digest, exact source digest/revision, host generation, candidate-spec digest, preview digest, decision digest, and a short expiry (at most 15 minutes).
 
-The only publish port method is `publishAsNewEditableDocument`. It receives the selected candidate, artifact, and activation digest; it does not receive a generic command, target handle, or destination path. The port owner must still perform its normal exact execution, history, and revision checks. V1 never silently modifies the source document and never auto-selects a winner.
+The serialized activation is integrity-protected with a domain-separated canonical digest. Opaque capability tokens are held only in private `WeakMap`s, are consumed before an injected publish call, and cannot be persisted or recreated from serialized metadata. Consumption rechecks the *current* source object identity, digest, revision, and host generation before and after publication. A stale, tampered, expired, missing, or previously consumed capability fails closed.
+
+The only publish port method is `publishAsNewEditableDocument`. It receives the selected candidate, artifact, activation digest, and expected runtime source; it does not receive a generic command, target handle, or destination path. It must return a checked witness that proves the original exact source is unchanged and a distinct dirty, unsaved, editable new document exists. Its receipt must match the accepted brief/source/candidate/preview/decision lineage; an arbitrary 64-hex string is not success. The port owner must still perform its normal exact execution, history, and revision checks. V1 never silently modifies the source document and never auto-selects a winner.
 
 ## Invariants
 
 1. Studio artifacts have no execution authority and cannot invoke browser, filesystem, network, shell, script, or generic editor-command surfaces.
 2. Exact candidate values are visible in a disposable preview before the human selection that can mint publication authority.
 3. Source, brief, candidate, and preview drift invalidate publication; matching metadata alone is not a substitute for the publish port's exact object fence.
-4. Selection authority is one-use, expiry-bound, local-memory-only, and can publish only a new editable document.
-5. Stored Studio evidence is metadata/digest-only; live document objects, previews, role identities, consent, and provider material remain outside it.
+4. Selection authority is one-use, expiry-bound, local-memory-only, bound to exact runtime source identity/generation, and can publish only a new editable document.
+5. Storage accepts only an explicit metadata-only artifact union; activations, runtime bindings, previews, consent, provider payloads, and unknown values are not persistable.
+6. Stored Studio evidence is metadata/digest-only; live document objects, previews, role identities, consent, and provider material remain outside it.
 
 ## Receipt
 
-A `StudioReceiptV1` records only the brief/source/candidate/preview/decision digests and a closed outcome. The publish port returns a receipt digest. Neither receipt carries pixels, names, paths, identifiers, raw provider output, or an activation capability.
+A `StudioReceiptV1` records only the brief/source/candidate/preview/decision digests and a closed outcome. The checked publication witness carries the parsed receipt plus runtime-only proof; neither persistable receipt nor activation carries pixels, names, paths, identifiers, raw provider output, or a capability.
 
 ## Consequences
 
