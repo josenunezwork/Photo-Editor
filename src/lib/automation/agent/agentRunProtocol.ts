@@ -20,7 +20,6 @@ import {
 import { parseAgentAddAdjustmentV1 } from './agentAdjustment';
 import { parseAgentManageEffectV1 } from './agentEffect';
 import { AUTOMATION_CORE_BUDGETS } from '../core/index';
-import type { AgentPreviewWireOmissionReasonV1 } from '../core/agentTurnWireBudget';
 import { parseAgentLayerTransformV1 } from './agentLayerTransform';
 import { parseAgentManageLayerStackV1 } from './agentLayerStack';
 import { parseAgentManageLayerMaskV1 } from './agentLayerMask';
@@ -152,8 +151,6 @@ export interface AgentPreviewManifestV1 {
   readonly document: Readonly<{ width: number; height: number }>;
   /** Present exactly when a `crop` part is present. */
   readonly cropRect?: Readonly<{ x: number; y: number; width: number; height: number }>;
-  /** Valid optional parts omitted before dispatch, never silently relabeled. */
-  readonly omittedParts?: readonly Readonly<{ role: Exclude<AgentPreviewPartRoleV1, 'current' | 'after'>; reason: AgentPreviewWireOmissionReasonV1 }>[];
 }
 export interface AgentObservationV1 {
   localBinding: AgentLocalBindingV1 | null;
@@ -543,7 +540,7 @@ function boundedRect(value: unknown): Readonly<{ x: number; y: number; width: nu
  */
 export function parseAgentPreviewManifestV1(value: unknown): AgentPreviewManifestV1 | null {
   const r = ownRecord(value);
-  if (!r || !hasRequiredAndOnlyKeys(r, ['parts', 'document'], ['parts', 'document', 'cropRect', 'omittedParts'])) return null;
+  if (!r || !hasRequiredAndOnlyKeys(r, ['parts', 'document'], ['parts', 'document', 'cropRect'])) return null;
   const documentRecord = exact(r.document, ['width', 'height']);
   const documentWidth = documentRecord ? int(documentRecord.width, 1, 100_000) : null;
   const documentHeight = documentRecord ? int(documentRecord.height, 1, 100_000) : null;
@@ -568,19 +565,7 @@ export function parseAgentPreviewManifestV1(value: unknown): AgentPreviewManifes
     cropRect = rect;
   }
   if (hasCropPart !== (cropRect !== undefined)) return null;
-  let omittedParts: AgentPreviewManifestV1['omittedParts'];
-  if (r.omittedParts !== undefined) {
-    if (!denseDataArray(r.omittedParts, MAX_AGENT_PREVIEW_PARTS_V1 - 1) || r.omittedParts.length < 1) return null;
-    const omissions: NonNullable<AgentPreviewManifestV1['omittedParts']>[number][] = [];
-    for (let index = 0; index < r.omittedParts.length; index += 1) {
-      const omission = exact(r.omittedParts[index], ['role', 'reason']);
-      const role = omission ? enumValue(omission.role, ['before', 'diff', 'crop'] as const) : null;
-      if (!omission || !role || omission.reason !== 'aggregate-wire-budget' || parts.some((part) => part.role === role) || omissions.some((part) => part.role === role)) return null;
-      appendArrayItem(omissions, freeze({ role, reason: 'aggregate-wire-budget' }));
-    }
-    omittedParts = freeze(omissions);
-  }
-  return freeze({ parts: freeze(parts), document: freeze({ width: documentWidth, height: documentHeight }), ...(cropRect ? { cropRect } : {}), ...(omittedParts ? { omittedParts } : {}) });
+  return freeze({ parts: freeze(parts), document: freeze({ width: documentWidth, height: documentHeight }), ...(cropRect ? { cropRect } : {}) });
 }
 
 export function normalizeAgentRunBudgetV1(value: unknown): AgentRunBudgetV1 | null {
@@ -642,7 +627,8 @@ export function parseAgentObservationV1(value: unknown, allowPreview = false): A
     // The stated coordinate mapping must be the document the summary declares,
     // and an attached preview must be one of the stated parts.
     if (summary.document && (previewManifest.document.width !== summary.document.width || previewManifest.document.height !== summary.document.height)) return null;
-    if (preview && !previewManifest.parts.some((part) => part.width === preview.width && part.height === preview.height)) return null;
+    const primaries = previewManifest.parts.filter((part) => part.role === 'current' || part.role === 'after');
+    if (primaries.length !== 1 || !preview || primaries[0]!.width !== preview.width || primaries[0]!.height !== preview.height) return null;
   }
   return freeze({
     localBinding,
@@ -937,13 +923,15 @@ function parsePreviewParts(value: unknown, observation: AgentObservationV1): rea
   const parts: AgentPreviewPartImageV1[] = [];
   for (let index = 0; index < value.length; index += 1) {
     const r = exact(value[index], ['role', 'dataUrl', 'sha256', 'byteLength', 'width', 'height']);
-    const role = r ? enumValue(r.role, AGENT_PREVIEW_PART_ROLES_V1) : null;
+    const role = r ? enumValue(r.role, ['before', 'diff', 'crop'] as const) : null;
     const image = r ? parsePreview({ dataUrl: r.dataUrl, sha256: r.sha256, byteLength: r.byteLength, width: r.width, height: r.height }) : null;
     if (!r || !role || !image) return null;
     if (!manifest.parts.some((part) => part.role === role && part.width === image.width && part.height === image.height)) return null;
     if (parts.some((prior) => prior.role === role)) return null;
     appendArrayItem(parts, freeze({ role, ...image }));
   }
+  const manifestExtraRoles = manifest.parts.filter((part) => part.role === 'before' || part.role === 'diff' || part.role === 'crop').map((part) => part.role);
+  if (parts.length !== manifestExtraRoles.length || !manifestExtraRoles.every((role) => parts.some((part) => part.role === role))) return null;
   return freeze(parts);
 }
 
@@ -974,6 +962,9 @@ export function parseAgentTurnRequestV1(value: unknown, allowPreview = false): A
   if (r.policyFeedback !== undefined && !policyFeedback) return null;
   if (r.baselineReadResults !== undefined && !baselineReadResults) return null;
   if (r.previewParts !== undefined && !previewParts) return null;
+  if (observation?.previewManifest
+    && observation.previewManifest.parts.some((part) => part.role === 'before' || part.role === 'diff' || part.role === 'crop')
+    && previewParts === undefined) return null;
   if (!runId || turn === null || !goal || !/[^\s]/u.test(goal) || !budget || !observation || !journal || !readResults || !checkpointDiffResults || turn > budget.maxTurns || (continuation !== undefined && (turn !== 1 || journal.length !== 0))) return null;
   let mutations = 0;
   let visuals = 0;
@@ -1024,7 +1015,7 @@ async function sha256Json(value: unknown): Promise<string> {
   }
   return hex;
 }
-export async function fingerprintAgentObservationV1(observation: AgentObservationV1): Promise<Readonly<{ observationDigest: string }>> {
+export async function fingerprintAgentObservationV1(observation: AgentObservationV1, previewParts: readonly AgentPreviewPartImageV1[] = []): Promise<Readonly<{ observationDigest: string }>> {
   const preview = observation.preview
     ? {
         byteLength: observation.preview.byteLength,
@@ -1041,6 +1032,7 @@ export async function fingerprintAgentObservationV1(observation: AgentObservatio
     // ADR 0033: bind the manifest only when present so manifest-free
     // observations keep their pre-amendment digest bytes.
     ...(observation.previewManifest ? { previewManifest: observation.previewManifest } : {}),
+    ...(previewParts.length > 0 ? { previewParts: previewParts.map((part) => ({ role: part.role, width: part.width, height: part.height, sha256: part.sha256, byteLength: part.byteLength })) } : {}),
   };
   return freeze(Object.assign(Object.create(null), { observationDigest: await sha256Json(providerVisible) }));
 }

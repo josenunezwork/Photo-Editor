@@ -145,11 +145,11 @@ describe("assembleAgentVerifyPreviewPartsV1", () => {
     expect(assembly).not.toBeNull();
     expect(assembly!.manifest.parts.map((entry) => entry.role)).toEqual(["before", "after"]);
     expect(assembly!.previewParts.map((entry) => entry.role)).toEqual(["before"]);
-    expect(assembly!.manifest.omittedParts).toEqual([
+    expect(assembly!.omittedParts).toEqual([
       { role: "diff", reason: "aggregate-wire-budget" },
       { role: "crop", reason: "aggregate-wire-budget" },
     ]);
-    expect(assembly!.omittedParts).toEqual(assembly!.manifest.omittedParts);
+    expect("omittedParts" in assembly!.manifest).toBe(false);
   });
 });
 

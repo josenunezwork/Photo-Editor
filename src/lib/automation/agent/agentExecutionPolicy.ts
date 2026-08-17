@@ -1461,7 +1461,9 @@ export function classifyAgentExecutionCall(value: unknown, options: AgentExecuti
     if (!action) return result('rejected', 'malformed_call', call);
     const fence = checkDocumentFence(options, call); if (fence) return fence;
     const layer = options.status.activeLayer;
-    if (!layer || layer.locked || (action.operation !== 'set-mask-enabled' && layer.hasMask) || (action.operation === 'add-mask-from-selection' && !options.status.selection) || (action.operation === 'set-mask-enabled' && !layer.hasMask)) return result('capability-gap', 'layer_mask_target_unavailable', call);
+    if (!layer || layer.locked || (action.operation !== 'set-mask-enabled' && layer.hasMask)
+      || (action.operation === 'add-mask-from-selection' && (!options.status.selection?.active || !options.status.selection.bounds))
+      || (action.operation === 'set-mask-enabled' && !layer.hasMask)) return result('capability-gap', 'layer_mask_target_unavailable', call);
     const planProvesMask = approvedPlanStepMatches(options, canonicalName, action.operation, 'active-layer');
     if (!planProvesMask && !goalExplicitlyAllowsLayerMask(options.goal, action, options.activeLayerHandle, options.status)) {
       return result('rejected', 'layer_mask_goal_unproven', call);

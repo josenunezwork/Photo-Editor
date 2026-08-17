@@ -141,7 +141,6 @@ describe('Agent Run local companion browser boundary', () => {
         preview: preview(1_398_100),
         previewManifest: {
           document: { height: 100, width: 200 },
-          omittedParts: [{ reason: 'aggregate-wire-budget' as const, role: 'diff' as const }],
           parts: [{ height: 1024, role: 'before' as const, width: 1024 }, { height: 1024, role: 'after' as const, width: 1024 }],
         },
       },

@@ -135,6 +135,7 @@ import {
   AGENT_RUN_PROFILE,
   AGENT_TOOL_NAMES,
   agentJournalHasPostMutationVisualEvidenceV1,
+  fingerprintAgentObservationV1,
   parseAgentObservationV1,
   parseAgentTurnRequestV1,
   proposalConsumesMutationV1,
@@ -3240,7 +3241,7 @@ export function AgentRunWorkspace({
           diffHeatmapPartRef.current = null;
           pendingReviewCropRectRef.current = null;
         }
-        const observation = await buildAgentObservationV1(
+        let observation = await buildAgentObservationV1(
           status,
           [],
           includePreview ? reviewedPreview.input : undefined,
@@ -3249,6 +3250,13 @@ export function AgentRunWorkspace({
         );
         if (!parseAgentObservationV1(observation, includePreview)) {
           throw new Error("agent-observation-self-invalid");
+        }
+        if (verifyAssembly && verifyAssembly.previewParts.length > 0) {
+          const { observationDigest } = await fingerprintAgentObservationV1(
+            observation,
+            verifyAssembly.previewParts,
+          );
+          observation = Object.freeze({ ...observation, observationDigest });
         }
         turn += 1;
         setTurns(turn);
