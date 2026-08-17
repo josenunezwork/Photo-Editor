@@ -14,6 +14,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+- **Creative Studio** adds a full-stage local planning workspace for a brief, local-only references, three explicit visual directions, refinement approval, and an honestly locked delivery step. It preserves the canvas and Agent Run underneath; no reference bytes, publishing request, or document mutation leaves this UI.
+
 - Healing now performs one checked, bounded spot per click. Automatic and Alt-click sources both respect the selected Layer/Merged sample space, use only regional readback/upload, and reset source/alignment after the spot.
 
 - Red-eye removal now keeps exact regional tile history; Frequency Separation was removed until its complete checked workflow is ready.

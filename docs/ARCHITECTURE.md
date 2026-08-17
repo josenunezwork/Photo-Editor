@@ -57,6 +57,13 @@ not present in this boundary. The only publish transition requires an exact,
 capability-free receipt linked to the selected candidate and source generation; the
 future Canvas-owned materializer remains the sole mutation authority.
 
+`src/ui/creativeStudio/` is a separately lazy full-stage planner over that zero-authority
+grammar. Its eager layout seam only opens and restores focus; while open the editor canvas
+and Agent Run stay mounted but inert. The shell owns local draft text and object URLs for
+PNG/JPEG/WebP reference previews only, requires a person to choose and explicitly approve
+one of three directions, and keeps delivery locked until a future checked handoff controller
+is injected. It has no provider, hosted, storage, or Canvas mutation import.
+
 ## Optional Hosted Control Plane
 
 The normal build remains an offline-capable single-page editor. A production
