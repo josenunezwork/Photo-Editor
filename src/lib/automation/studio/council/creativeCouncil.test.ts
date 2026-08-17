@@ -33,12 +33,12 @@ async function fixture(): Promise<Readonly<{ directions: Awaited<ReturnType<type
       elements: [{ role: 'headline', x: 64, y: 64, width: 952, height: 180, textSource: 'brief-objective', palette: 'brand-primary', emphasis: 'strong', preset }],
     };
     const candidateDigest = await digestCreativeStudioArtifactV1(candidate); candidates.push(candidate);
-    artifacts.push({ version: CREATIVE_STUDIO_V1, kind: 'design-candidate-artifact', candidateDigest, source, previewDigest: digest(String(index + 4)), previewWidth: 1080, previewHeight: 1080, previewByteLength: 32_000 });
+    artifacts.push({ version: CREATIVE_STUDIO_V1, kind: 'design-candidate-artifact', candidateDigest, materializationDigest: digest(String(index + 7)), source, previewDigest: digest(String(index + 4)), previewWidth: 1080, previewHeight: 1080, previewByteLength: 32_000 });
   }
   const candidateDigests = await Promise.all(candidates.map((candidate) => digestCreativeStudioArtifactV1(candidate)));
   fixtureGeneration += 1;
   const session = parseCreativeStudioSessionV1({ version: CREATIVE_STUDIO_V1, kind: 'creative-studio-session', phase: 'review', briefDigest: await digestCreativeStudioArtifactV1(brief), source, generation: fixtureGeneration, candidateDigests, selectedCandidateDigest: null, publishedReceiptDigest: null });
-  const sourceObject = Object.freeze({}); const runtime: StudioRuntimeSourceBindingV1 = { sourceObject, source, generation: fixtureGeneration, readCurrentSource: () => ({ sourceObject, source, generation: fixtureGeneration }) };
+  const sourceObject = Object.freeze({}); const sourceHistoryObject = Object.freeze({}); const runtime: StudioRuntimeSourceBindingV1 = { sourceObject, sourceHistoryObject, source, generation: fixtureGeneration, documentReplacementEpoch: 0, readCurrentSource: () => ({ sourceObject, sourceHistoryObject, source, generation: fixtureGeneration, documentReplacementEpoch: 0 }) };
   return { directions, candidates, artifacts, candidateDigests, session, runtime };
 }
 async function critique(input: Readonly<{ role: string; candidate: DesignCandidateSpecV1 }>, disposition: 'support' | 'concern' | 'blocker' = 'support', evidence: readonly string[] = ['brief.hierarchy']) {
@@ -117,9 +117,41 @@ describe('Creative Council V1', () => {
 
   it('stops after first critique when the live runtime source drifts', async () => {
     const value = await fixture(); const ledger = await ledgerFor(value); let calls = 0;
-    const mutableRuntime = value.runtime as unknown as { readCurrentSource: () => { sourceObject: object; source: typeof source; generation: number } | null };
-    const result = await runCreativeCouncilCritiqueRoundV1({ round: 1, ...reviewArgs(value, ledger, { async critique(input) { calls += 1; mutableRuntime.readCurrentSource = () => ({ sourceObject: Object.freeze({}), source, generation: value.session!.generation }); return critique(input); } }) });
+    const mutableRuntime = value.runtime as unknown as { readCurrentSource: () => StudioRuntimeSourceBindingV1 | null };
+    const result = await runCreativeCouncilCritiqueRoundV1({ round: 1, ...reviewArgs(value, ledger, { async critique(input) { calls += 1; mutableRuntime.readCurrentSource = () => ({ ...value.runtime, sourceObject: Object.freeze({}) }); return critique(input); } }) });
     expect(result.code).toBe('failed'); expect(calls).toBe(1);
+  });
+
+  it('rejects history substitution and replacement-epoch drift before and after a critique dispatch', async () => {
+    const preflight = await fixture();
+    const preflightRuntime = preflight.runtime as unknown as { readCurrentSource: () => StudioRuntimeSourceBindingV1 | null };
+    preflightRuntime.readCurrentSource = () => ({ ...preflight.runtime, sourceHistoryObject: Object.freeze({}) });
+    await expect(registerCreativeCouncilLiveSessionV1({ runtime: preflight.runtime, session: preflight.session!, brief, brandPolicy: brand, references, directions: preflight.directions!, candidates: preflight.candidates })).resolves.toBeNull();
+
+    for (const drift of [
+      () => ({ sourceHistoryObject: Object.freeze({}) }),
+      () => ({ documentReplacementEpoch: 1 }),
+    ]) {
+      const value = await fixture(); const ledger = await ledgerFor(value); let calls = 0;
+      const runtime = value.runtime as unknown as { readCurrentSource: () => StudioRuntimeSourceBindingV1 | null };
+      const result = await runCreativeCouncilCritiqueRoundV1({ round: 1, ...reviewArgs(value, ledger, { async critique(input) { calls += 1; runtime.readCurrentSource = () => ({ ...value.runtime, ...drift() }); return critique(input); } }) });
+      expect(result.code).toBe('failed'); expect(calls).toBe(1);
+    }
+  });
+
+  it('does not let a fresh runtime witness recover an old live capability or ledger', async () => {
+    const value = await fixture(); const ledger = await ledgerFor(value);
+    const runtimeB: StudioRuntimeSourceBindingV1 = {
+      ...value.runtime,
+      sourceHistoryObject: Object.freeze({}),
+      documentReplacementEpoch: value.runtime.documentReplacementEpoch + 1,
+      readCurrentSource: () => runtimeB,
+    };
+    await expect(registerCreativeCouncilLiveSessionV1({ runtime: runtimeB, session: value.session!, brief, brandPolicy: brand, references, directions: value.directions!, candidates: value.candidates })).resolves.toBeNull();
+    await expect(openCreativeCouncilSessionLedgerV1({ runtime: runtimeB, liveSession: ledger.liveSession, session: value.session!, brief, brandPolicy: brand, references, directions: value.directions!, candidates: value.candidates })).resolves.toBeNull();
+    const port = { critique: async () => { throw new Error('must not dispatch'); } };
+    const result = await runCreativeCouncilCritiqueRoundV1({ ...reviewArgs(value, ledger, port), runtime: runtimeB, round: 1 });
+    expect(result).toEqual({ code: 'invalid-input', critiques: [] });
   });
 
   it('caps distinct live candidate sets per runtime source without reopening tombstones', async () => {

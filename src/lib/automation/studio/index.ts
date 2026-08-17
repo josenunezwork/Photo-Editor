@@ -1,4 +1,4 @@
-/** Zero-authority Creative Studio data and canonical local preset boundary. Publication remains disabled. */
+/** Zero-authority Studio grammar and canonical presets; publication records carry no mutation capability. */
 export * from './contracts';
 export * from './presets';
 export * from './evidence';

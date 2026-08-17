@@ -9,6 +9,8 @@
  */
 import {
   CREATIVE_STUDIO_V1,
+  CREATIVE_STUDIO_CANVAS_MATERIALIZER_V1,
+  CREATIVE_STUDIO_MATERIALIZATION_MAPPING_V1,
   digestCreativeStudioArtifactV1,
   parseCreativeDirectionV1,
   parseDesignCandidateSpecV1,
@@ -32,6 +34,12 @@ export { CREATIVE_STUDIO_CANDIDATE_COUNT_V1, CREATIVE_STUDIO_SYSTEM_PRESET_IDS_V
 export type { CreativeStudioPresetFrameV1, CreativeStudioSystemPresetIdV1, CreativeStudioSystemPresetV1 } from '../presets';
 
 export const CREATIVE_STUDIO_CANDIDATE_COMPILER_V1 = 'creative-studio-candidate-compiler-v1' as const;
+/** Bumped only with a reviewed Canvas-owned materializer grammar change. */
+export { CREATIVE_STUDIO_CANVAS_MATERIALIZER_V1, CREATIVE_STUDIO_MATERIALIZATION_MAPPING_V1 } from '../contracts';
+/** @deprecated Use CREATIVE_STUDIO_CANVAS_MATERIALIZER_V1. */
+export const CREATIVE_STUDIO_MATERIALIZER_VERSION_V1 = CREATIVE_STUDIO_CANVAS_MATERIALIZER_V1;
+/** @deprecated Use CREATIVE_STUDIO_MATERIALIZATION_MAPPING_V1. */
+export const CREATIVE_STUDIO_MATERIALIZATION_MAPPING_VERSION_V1 = CREATIVE_STUDIO_MATERIALIZATION_MAPPING_V1;
 
 export type CompiledCandidateStepV1 =
   | Readonly<{ kind: 'embed-source-composite'; frame: CreativeStudioPresetFrameV1; fit: 'cover' }>
@@ -44,6 +52,8 @@ export interface CompiledDesignCandidateV1 {
   readonly kind: 'compiled-design-candidate';
   readonly candidateDigest: StudioDigest;
   readonly materializationDigest: StudioDigest;
+  readonly materializerVersion: typeof CREATIVE_STUDIO_MATERIALIZER_VERSION_V1;
+  readonly mappingVersion: typeof CREATIVE_STUDIO_MATERIALIZATION_MAPPING_VERSION_V1;
   readonly directionDigest: StudioDigest;
   readonly preset: CreativeStudioSystemPresetIdV1;
   readonly source: DesignCandidateSpecV1['source'];
@@ -99,12 +109,14 @@ async function compileOne(input: Readonly<{ direction: CreativeDirectionV1; spec
   // digest uses detached value snapshots to bind those same exact values.
   const digestFrames = preset.frames.map((frame) => ({ ...frame }));
   const digestSteps = steps.map((step) => ({ ...step, frame: { ...step.frame } }));
-  const materializationDigest = await digestCanonicalJson({ version: CREATIVE_STUDIO_CANDIDATE_COMPILER_V1, kind: 'compiled-materialization-plan', candidateDigest, directionDigest, preset: preset.id, source: input.spec.source, canvasWidth: input.spec.canvasWidth, canvasHeight: input.spec.canvasHeight, layoutFrames: digestFrames, steps: digestSteps }, AUTOMATION_CORE_BUDGETS.parser, { domain: CREATIVE_STUDIO_CANDIDATE_COMPILER_V1 });
+  const materializationDigest = await digestCanonicalJson({ version: CREATIVE_STUDIO_CANDIDATE_COMPILER_V1, materializerVersion: CREATIVE_STUDIO_MATERIALIZER_VERSION_V1, mappingVersion: CREATIVE_STUDIO_MATERIALIZATION_MAPPING_VERSION_V1, kind: 'compiled-materialization-plan', candidateDigest, directionDigest, preset: preset.id, source: input.spec.source, canvasWidth: input.spec.canvasWidth, canvasHeight: input.spec.canvasHeight, layoutFrames: digestFrames, steps: digestSteps }, AUTOMATION_CORE_BUDGETS.parser, { domain: CREATIVE_STUDIO_CANDIDATE_COMPILER_V1 });
   const compiled = Object.freeze({
     version: CREATIVE_STUDIO_CANDIDATE_COMPILER_V1,
     kind: 'compiled-design-candidate',
     candidateDigest,
     materializationDigest,
+    materializerVersion: CREATIVE_STUDIO_MATERIALIZER_VERSION_V1,
+    mappingVersion: CREATIVE_STUDIO_MATERIALIZATION_MAPPING_VERSION_V1,
     directionDigest,
     preset: preset.id,
     source: input.spec.source,
@@ -151,8 +163,8 @@ function validSourceValue(value: unknown): boolean {
 /** Descriptor-safe validator for the only execution description a renderer may receive. */
 export function validateCompiledCandidatePlanV1(value: unknown): value is CompiledDesignCandidateV1 {
   try {
-    const r = readExactDataRecord(value, { required: ['version', 'kind', 'candidateDigest', 'materializationDigest', 'directionDigest', 'preset', 'source', 'canvasWidth', 'canvasHeight', 'layoutFrames', 'steps'] });
-    if (!r || r.version !== CREATIVE_STUDIO_CANDIDATE_COMPILER_V1 || r.kind !== 'compiled-design-candidate' || typeof r.preset !== 'string' || !Object.prototype.hasOwnProperty.call(CREATIVE_STUDIO_SYSTEM_PRESETS_V1, r.preset) || typeof r.candidateDigest !== 'string' || !HASH.test(r.candidateDigest) || typeof r.materializationDigest !== 'string' || !HASH.test(r.materializationDigest) || typeof r.directionDigest !== 'string' || !HASH.test(r.directionDigest) || typeof r.canvasWidth !== 'number' || typeof r.canvasHeight !== 'number' || !Number.isSafeInteger(r.canvasWidth) || !Number.isSafeInteger(r.canvasHeight) || r.canvasWidth < 1 || r.canvasHeight < 1 || r.canvasWidth > 100_000 || r.canvasHeight > 100_000) return false;
+    const r = readExactDataRecord(value, { required: ['version', 'kind', 'candidateDigest', 'materializationDigest', 'materializerVersion', 'mappingVersion', 'directionDigest', 'preset', 'source', 'canvasWidth', 'canvasHeight', 'layoutFrames', 'steps'] });
+    if (!r || r.version !== CREATIVE_STUDIO_CANDIDATE_COMPILER_V1 || r.kind !== 'compiled-design-candidate' || r.materializerVersion !== CREATIVE_STUDIO_MATERIALIZER_VERSION_V1 || r.mappingVersion !== CREATIVE_STUDIO_MATERIALIZATION_MAPPING_VERSION_V1 || typeof r.preset !== 'string' || !Object.prototype.hasOwnProperty.call(CREATIVE_STUDIO_SYSTEM_PRESETS_V1, r.preset) || typeof r.candidateDigest !== 'string' || !HASH.test(r.candidateDigest) || typeof r.materializationDigest !== 'string' || !HASH.test(r.materializationDigest) || typeof r.directionDigest !== 'string' || !HASH.test(r.directionDigest) || typeof r.canvasWidth !== 'number' || typeof r.canvasHeight !== 'number' || !Number.isSafeInteger(r.canvasWidth) || !Number.isSafeInteger(r.canvasHeight) || r.canvasWidth < 1 || r.canvasHeight < 1 || r.canvasWidth > 100_000 || r.canvasHeight > 100_000) return false;
     const preset = CREATIVE_STUDIO_SYSTEM_PRESETS_V1[r.preset as CreativeStudioSystemPresetIdV1];
     if (!validSourceValue(r.source)) return false;
     const frames = readDenseDataArray(r.layoutFrames, preset.frames.length); const steps = readDenseDataArray(r.steps, preset.frames.length);
@@ -178,14 +190,14 @@ export async function verifyCompiledCandidateMaterializationDigestV1(value: unkn
 export async function createVerifiedCandidateMaterializationRequestV1(value: unknown): Promise<VerifiedCandidateMaterializationRequestV1 | null> {
   try {
     if (!validateCompiledCandidatePlanV1(value)) return null;
-    const r = readExactDataRecord(value, { required: ['version', 'kind', 'candidateDigest', 'materializationDigest', 'directionDigest', 'preset', 'source', 'canvasWidth', 'canvasHeight', 'layoutFrames', 'steps'] });
+    const r = readExactDataRecord(value, { required: ['version', 'kind', 'candidateDigest', 'materializationDigest', 'materializerVersion', 'mappingVersion', 'directionDigest', 'preset', 'source', 'canvasWidth', 'canvasHeight', 'layoutFrames', 'steps'] });
     const source = r && readExactDataRecord(r.source, { required: ['sourceDigest', 'sourceRevision'] });
     if (!r || !source || typeof r.preset !== 'string' || !Object.prototype.hasOwnProperty.call(CREATIVE_STUDIO_SYSTEM_PRESETS_V1, r.preset) || typeof r.candidateDigest !== 'string' || typeof r.materializationDigest !== 'string' || typeof r.directionDigest !== 'string' || typeof r.canvasWidth !== 'number' || typeof r.canvasHeight !== 'number' || typeof source.sourceDigest !== 'string' || typeof source.sourceRevision !== 'number') return null;
     const preset = CREATIVE_STUDIO_SYSTEM_PRESETS_V1[r.preset as CreativeStudioSystemPresetIdV1];
-    const request: VerifiedCandidateMaterializationRequestV1 = Object.freeze({ version: CREATIVE_STUDIO_CANDIDATE_COMPILER_V1, kind: 'compiled-design-candidate', candidateDigest: r.candidateDigest as StudioDigest, materializationDigest: r.materializationDigest as StudioDigest, directionDigest: r.directionDigest as StudioDigest, preset: preset.id, source: Object.freeze({ sourceDigest: source.sourceDigest as StudioDigest, sourceRevision: source.sourceRevision }), canvasWidth: r.canvasWidth, canvasHeight: r.canvasHeight, layoutFrames: preset.frames, steps: canonicalSteps(preset) });
+    const request: VerifiedCandidateMaterializationRequestV1 = Object.freeze({ version: CREATIVE_STUDIO_CANDIDATE_COMPILER_V1, kind: 'compiled-design-candidate', candidateDigest: r.candidateDigest as StudioDigest, materializationDigest: r.materializationDigest as StudioDigest, materializerVersion: CREATIVE_STUDIO_MATERIALIZER_VERSION_V1, mappingVersion: CREATIVE_STUDIO_MATERIALIZATION_MAPPING_VERSION_V1, directionDigest: r.directionDigest as StudioDigest, preset: preset.id, source: Object.freeze({ sourceDigest: source.sourceDigest as StudioDigest, sourceRevision: source.sourceRevision }), canvasWidth: r.canvasWidth, canvasHeight: r.canvasHeight, layoutFrames: preset.frames, steps: canonicalSteps(preset) });
     const layoutFrames = request.layoutFrames.map((frame) => ({ ...frame }));
     const steps = request.steps.map((step) => ({ ...step, frame: { ...step.frame } }));
-    const digest = await digestCanonicalJson({ version: CREATIVE_STUDIO_CANDIDATE_COMPILER_V1, kind: 'compiled-materialization-plan', candidateDigest: request.candidateDigest, directionDigest: request.directionDigest, preset: request.preset, source: request.source, canvasWidth: request.canvasWidth, canvasHeight: request.canvasHeight, layoutFrames, steps }, AUTOMATION_CORE_BUDGETS.parser, { domain: CREATIVE_STUDIO_CANDIDATE_COMPILER_V1 });
+    const digest = await digestCanonicalJson({ version: CREATIVE_STUDIO_CANDIDATE_COMPILER_V1, materializerVersion: request.materializerVersion, mappingVersion: request.mappingVersion, kind: 'compiled-materialization-plan', candidateDigest: request.candidateDigest, directionDigest: request.directionDigest, preset: request.preset, source: request.source, canvasWidth: request.canvasWidth, canvasHeight: request.canvasHeight, layoutFrames, steps }, AUTOMATION_CORE_BUDGETS.parser, { domain: CREATIVE_STUDIO_CANDIDATE_COMPILER_V1 });
     return digest === request.materializationDigest ? request : null;
   } catch { return null; }
 }

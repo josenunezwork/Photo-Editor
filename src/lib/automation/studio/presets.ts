@@ -32,9 +32,9 @@ const PRESETS = Object.assign(Object.create(null) as Record<CreativeStudioSystem
   ]) }),
   'asymmetric-poster': Object.freeze({ id: 'asymmetric-poster', label: 'Expressive Color', look: 'warm-asymmetric', frames: Object.freeze([
     frame('image', 3_800, 0, 6_200, 10_000, 'none', 'neutral-light', 'normal', 'soft-photo', 'cover'),
+    frame('shape', 0, 0, 3_800, 10_000, 'none', 'brand-secondary', 'normal', 'bold', null, 'rectangle'),
     frame('headline', 540, 1_000, 4_700, 3_000, 'brief-objective', 'brand-primary', 'strong', 'bold'),
     frame('body', 620, 7_900, 3_900, 720, 'brief-required-copy-1', 'brand-primary', 'normal', 'bold'),
-    frame('shape', 0, 0, 3_800, 10_000, 'none', 'brand-secondary', 'normal', 'bold', null, 'rectangle'),
     frame('treatment', 0, 0, 10_000, 10_000, 'none', 'neutral-light', 'normal', 'high-contrast'),
   ]) }),
   'minimal-quote': Object.freeze({ id: 'minimal-quote', label: 'Quiet Precision', look: 'quiet-monochrome', frames: Object.freeze([
