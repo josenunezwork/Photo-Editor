@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { cloneHistoryRecipeMintWitnessV1, type HistoryRecipeMintWitnessV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
+import { consumeHistoryRecipeMintWitnessV1, type HistoryRecipeMintWitnessV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import { createWorkspaceSlice } from './slices/workspaceSlice';
 import { createLayerStylePresetSlice, createOperationPresetSlice, createTextStylePresetSlice } from './slices/presetSlices';
 import { createBrushTipLibrarySlice, type BrushTipLibrarySlice } from './slices/brushTipSlice';
@@ -3406,8 +3406,9 @@ export const useEditorStore = create<EditorState>((set, get) => {
         label,
         do: () => setDocumentFromCommand(committedAfter, options?.isolationToken, afterSelectedLayerIds),
         undo: () => setDocumentFromCommand(before, options?.isolationToken, beforeSelectedLayerIds),
-        ...(options?.recipeMintWitness ? { recipeMintWitness: cloneHistoryRecipeMintWitnessV1(options.recipeMintWitness) ?? undefined } : {}),
+        ...(options?.recipeMintWitness ? { recipeMintWitness: undefined } : {}),
       };
+      if (options?.recipeMintWitness) command.recipeMintWitness = consumeHistoryRecipeMintWitnessV1(options.recipeMintWitness, before, committedAfter, command) ?? undefined;
       completedDocumentCommandWitnesses.set(command, { before, after: committedAfter });
       return pushCompletedCommand(command, options, after, before, afterSelectedLayerIds);
     },
@@ -3435,8 +3436,9 @@ export const useEditorStore = create<EditorState>((set, get) => {
           memoryBytes,
           dispose: disposeCompletedDocumentResourceCommandRetainedData(backupIds, options),
           coalesceKey: options?.coalesceKey,
-          ...(options?.recipeMintWitness ? { recipeMintWitness: cloneHistoryRecipeMintWitnessV1(options.recipeMintWitness) ?? undefined } : {}),
+          ...(options?.recipeMintWitness ? { recipeMintWitness: undefined } : {}),
         };
+      if (options?.recipeMintWitness) command.recipeMintWitness = consumeHistoryRecipeMintWitnessV1(options.recipeMintWitness, before, committedAfter, command) ?? undefined;
       completedDocumentCommandWitnesses.set(command, { before, after: committedAfter });
       // Resource callers may already have performed a GPU mutation before
       // publication. Their established recovery/retirement path owns that

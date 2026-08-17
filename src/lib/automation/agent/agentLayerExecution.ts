@@ -10,7 +10,7 @@ import {
 } from './agentDocumentGraph';
 import { type AutomationExecutionGate } from '../recipe/executionGate';
 import { executeExactAgentDocumentCommand, type ExactAgentPublication } from './agentExactStoreCommand';
-import { createHistoryRecipeMintWitnessV1 } from '../recipe/historyRecipeMintWitness';
+import { createExactHistoryRecipeMintWitnessV1 } from '../recipe/historyRecipeMintWitness';
 
 /** The deliberately small, closed result surface for a local layer-property edit. */
 export const AGENT_LAYER_EXECUTION_CODES = [
@@ -127,7 +127,7 @@ export async function executeAgentSetLayerPropertiesV1(
     signal: options.signal,
     assertActive: options.assertActive,
     onExactPublication: options.onExactPublication,
-    historyRecipeMintWitness: createHistoryRecipeMintWitnessV1({ type: 'minted-layer-property', ...(exactProperties.visible !== undefined ? { visible: exactProperties.visible } : {}), ...(exactProperties.opacityBps !== undefined ? { opacityBps: exactProperties.opacityBps } : {}), ...(exactProperties.blendMode !== undefined ? { blendMode: exactProperties.blendMode } : {}) }, { parentRecipeDigest: null, parentRecipeId: null, producer: 'agent-layer-properties', stepIndex: null }),
+    historyRecipeMintWitness: createExactHistoryRecipeMintWitnessV1({ type: 'minted-layer-property', ...(exactProperties.visible !== undefined ? { visible: exactProperties.visible } : {}), ...(exactProperties.opacityBps !== undefined ? { opacityBps: exactProperties.opacityBps } : {}), ...(exactProperties.blendMode !== undefined ? { blendMode: exactProperties.blendMode } : {}) }, { parentRecipeDigest: null, parentRecipeId: null, producer: 'agent-layer-properties', stepIndex: null }, initial),
     rejectionCodes: ['invalid-properties', 'revision-changed', 'handle-invalid', 'semantic-constraint'] as const,
     build: (before) => {
       const plan = buildAgentSetLayerPropertiesMutationPlanV1(before, binding, properties);

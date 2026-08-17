@@ -19,7 +19,7 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { clsx } from 'clsx';
 
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboardText';
@@ -70,7 +70,10 @@ import {
   type HistoryPanelEmptyState,
 } from '@/state/history';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { HistoryRecipeRecorderDialog } from './HistoryRecipeRecorderDialog';
+const HistoryRecipeRecorderDialog = lazy(async () => {
+  const module = await import('./HistoryRecipeRecorderDialog');
+  return { default: module.HistoryRecipeRecorderDialog };
+});
 import { ConfirmDialog, Dialog, SearchInput, Tooltip } from '@/ui/primitives';
 
 interface HistoryBookmarkPanelState {
@@ -501,12 +504,12 @@ export function HistoryPanel() {
         onSubmit={submitBookmarkDialog}
         open={bookmarkDialog !== null}
       />
-      <HistoryRecipeRecorderDialog
+      {recipeRecorderOpen ? <Suspense fallback={null}><HistoryRecipeRecorderDialog
         commands={history.undoStack}
         onOpenChange={setRecipeRecorderOpen}
         onSaved={(name) => actions?.showToast('Saved recipe “' + name + '” to this device.', 'success')}
         open={recipeRecorderOpen}
-      />
+      /></Suspense> : null}
     </div>
   );
 }

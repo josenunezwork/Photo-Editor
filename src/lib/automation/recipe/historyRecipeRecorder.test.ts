@@ -2,16 +2,23 @@ import { describe, expect, it } from 'vitest';
 
 import { AUTOMATION_MINTED_RECIPE_TAG } from './recipes';
 import { HISTORY_RECIPE_MINT_TAG, mintHistoryRecipeV1 } from './historyRecipeRecorder';
-import { createHistoryRecipeMintWitnessV1 } from './historyRecipeMintWitness';
+import { consumeHistoryRecipeMintWitnessV1, createExactHistoryRecipeMintWitnessV1 } from './historyRecipeMintWitness';
+import { createBlankDocument } from '@/model/Document';
 import type { Command } from '@/state/history';
 
 function command(label: string, step?: unknown): Command {
-  return {
+  const command: Command = {
     label,
     do: () => undefined,
     undo: () => undefined,
-    ...(step === undefined ? {} : { recipeMintWitness: createHistoryRecipeMintWitnessV1(step as never, { parentRecipeDigest: null, parentRecipeId: null, producer: 'agent-resize-canvas', stepIndex: null }) }),
   };
+  if (step !== undefined) {
+    const before = createBlankDocument(2, 2);
+    const producer = (step as { type?: string }).type === 'minted-adjustment-add' ? 'agent-add-adjustment' : (step as { type?: string }).type === 'minted-layer-property' ? 'agent-layer-properties' : (step as { type?: string }).type === 'minted-effect-add' ? 'agent-add-effect' : 'agent-resize-canvas';
+    const witness = createExactHistoryRecipeMintWitnessV1(step as never, { parentRecipeDigest: null, parentRecipeId: null, producer, stepIndex: null }, before);
+    command.recipeMintWitness = consumeHistoryRecipeMintWitnessV1(witness, before, { ...before, revision: before.revision + 1 }, command) ?? undefined;
+  }
+  return command;
 }
 
 describe('mintHistoryRecipeV1', () => {

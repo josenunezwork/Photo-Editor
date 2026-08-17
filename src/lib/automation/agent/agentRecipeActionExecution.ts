@@ -12,7 +12,7 @@ import { buildAddTextLayerDocumentV1, buildAgentTextLayerV1, buildDocumentGeomet
 import { parseAgentAddTextLayerV1, parseAgentApplyPortableLookV1, parseAgentResizeCanvasV1, type AgentAddTextLayerV1, type AgentApplyPortableLookV1, type AgentResizeCanvasV1 } from './agentRecipeActions';
 import { isExactAgentCommitWitnessV1 } from './agentCommitWitness';
 import { executeExactAgentDocumentCommand, type ExactAgentPublication } from './agentExactStoreCommand';
-import { createHistoryRecipeMintWitnessV1 } from '../recipe/historyRecipeMintWitness';
+import { createExactHistoryRecipeMintWitnessV1 } from '../recipe/historyRecipeMintWitness';
 
 export interface AgentRecipeDocumentBindingV1 { readonly documentId: string; readonly revision: number; }
 export const AGENT_RECIPE_ACTION_EXECUTION_CODES = ['committed', 'committed-renderer-unavailable', 'commit-state-uncertain', 'document-missing', 'document-changed', 'revision-changed', 'handle-invalid', 'target-locked', 'target-incompatible', 'selection-active', 'invalid-action', 'snapshot-invalid', 'snapshot-unavailable', 'capability-unavailable', 'unsafe', 'no-op', 'commit-failed', 'lock-unavailable', 'aborted'] as const;
@@ -185,7 +185,7 @@ export async function executeAgentResizeCanvasV1(binding: AgentRecipeDocumentBin
   if (!isRepresentableAgentRecipeDocumentV1(buildResizedCanvasDocumentV1(observed, action.width, action.height, action.anchor))) return result('commit-failed');
   const exact = await executeExactAgentDocumentCommand<AgentRecipeActionReceiptV1, AgentRecipeActionExecutionCodeV1>({
     expectedDocument: observed, label: 'Canvas size', gate: options.gate, signal: options.signal, assertActive: options.assertActive, onExactPublication: options.onExactPublication,
-    historyRecipeMintWitness: createHistoryRecipeMintWitnessV1({ type: 'resize-canvas', width: action.width, height: action.height, anchor: action.anchor }, { parentRecipeDigest: null, parentRecipeId: null, producer: 'agent-resize-canvas', stepIndex: null }),
+    historyRecipeMintWitness: createExactHistoryRecipeMintWitnessV1({ type: 'resize-canvas', width: action.width, height: action.height, anchor: action.anchor }, { parentRecipeDigest: null, parentRecipeId: null, producer: 'agent-resize-canvas', stepIndex: null }, observed),
     validateAfter: (_before, after) => isRepresentableAgentRecipeDocumentV1(after),
     rejectionCodes: ['document-changed', 'revision-changed', 'capability-unavailable', 'unsafe', 'no-op'] as const,
     build: (before) => {
@@ -255,7 +255,7 @@ export async function executeAgentApplyPortableLookV1(binding: AgentRecipeDocume
   const initial = bindingFailure(observed, binding); if (initial) return result(initial);
   const exact = await executeExactAgentDocumentCommand<AgentRecipeActionReceiptV1, AgentRecipeActionExecutionCodeV1>({
     expectedDocument: observed, label: 'Apply ' + snapshot.label, gate: options.gate, signal: options.signal, assertActive: options.assertActive, onExactPublication: options.onExactPublication,
-    historyRecipeMintWitness: createHistoryRecipeMintWitnessV1({ type: 'apply-look-preset', presetId: action.presetId }, { parentRecipeDigest: null, parentRecipeId: null, producer: 'agent-portable-look', stepIndex: null }),
+    historyRecipeMintWitness: createExactHistoryRecipeMintWitnessV1({ type: 'apply-look-preset', presetId: action.presetId }, { parentRecipeDigest: null, parentRecipeId: null, producer: 'agent-portable-look', stepIndex: null }, observed),
     rejectionCodes: ['document-changed', 'revision-changed', 'handle-invalid', 'target-locked', 'target-incompatible', 'selection-active', 'unsafe', 'no-op'] as const,
     build: (before) => {
     const current = bindingFailure(before, binding); if (current) return { ok: false, code: current };
@@ -330,7 +330,7 @@ export async function executeAgentAddTextLayerV1(binding: AgentRecipeDocumentBin
     try {
       expectCommit(after, 'Add text layer');
       const textRecipeWitness = action.fontFamily === undefined && action.fontWeight === undefined && action.fontStretch === undefined && action.letterSpacing === undefined && action.lineHeight === undefined
-        ? createHistoryRecipeMintWitnessV1({ type: 'add-text-layer', text: { content: action.content, ...(action.align !== undefined ? { align: action.align } : {}), ...(action.bold !== undefined ? { bold: action.bold } : {}), ...(action.italic !== undefined ? { italic: action.italic } : {}), ...(action.color !== undefined ? { color: action.color } : {}), ...(action.fontSize !== undefined ? { fontSize: action.fontSize } : {}) } }, { parentRecipeDigest: null, parentRecipeId: null, producer: 'agent-add-text', stepIndex: null })
+        ? createExactHistoryRecipeMintWitnessV1({ type: 'add-text-layer', text: { content: action.content, ...(action.align !== undefined ? { align: action.align } : {}), ...(action.bold !== undefined ? { bold: action.bold } : {}), ...(action.italic !== undefined ? { italic: action.italic } : {}), ...(action.color !== undefined ? { color: action.color } : {}), ...(action.fontSize !== undefined ? { fontSize: action.fontSize } : {}) } }, { parentRecipeDigest: null, parentRecipeId: null, producer: 'agent-add-text', stepIndex: null }, before)
         : undefined;
       const witness = useEditorStore.getState().commitCompletedDocumentResourceCommand(
         'Add text layer', before, after, redo, undo, undefined, pixels.byteLength,
