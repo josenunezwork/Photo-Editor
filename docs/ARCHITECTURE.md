@@ -46,6 +46,15 @@ The document model lives under src/model/.
 
 The model intentionally stores metadata and command state, not raw WebGL handles. GPU resources are owned by the engine/canvas layer and addressed by layer ids.
 
+### Creative Studio grammar (pre-release)
+
+`src/lib/automation/studio/` currently provides a parser-only, local data grammar for
+bounded briefs, references, directions, candidate specifications, preview metadata,
+reviews, task graphs, decisions, receipts, and sessions. Its records are canonicalized
+and domain-separated-digested, but do not carry document identifiers, paths, bytes,
+ports, credentials, or mutation authority. Publication and Canvas materialization are
+not present in this boundary; the generic session transition deliberately cannot publish.
+
 ## Optional Hosted Control Plane
 
 The normal build remains an offline-capable single-page editor. A production
