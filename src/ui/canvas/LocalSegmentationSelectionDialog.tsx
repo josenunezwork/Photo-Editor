@@ -22,7 +22,7 @@ export interface LocalSegmentationSelectionDialogProps {
   readonly rgba: Uint8Array;
   readonly initialKind: 'subject' | 'background' | 'sky-estimate';
   readonly onOpenChange: (open: boolean) => void;
-  readonly onAccept: (mask: Float32Array, label: string) => boolean;
+  readonly onAccept: (mask: Float32Array, label: string, next: 'selection' | 'remove-background') => boolean;
 }
 
 const CANDIDATES: readonly { readonly value: LocalSegmentationCandidateKind; readonly label: string }[] = [
@@ -137,7 +137,7 @@ export function LocalSegmentationSelectionDialog({
     }
   };
 
-  const accept = async () => {
+  const accept = async (next: 'selection' | 'remove-background') => {
     if (!candidate || busy) return;
     const token = mintLocalSegmentationAcceptanceToken(candidate, binding);
     if (!token) {
@@ -155,7 +155,7 @@ export function LocalSegmentationSelectionDialog({
     const coverage = candidate.descriptor.invertStoredSubject
       ? Float32Array.from(alpha, (value) => value === 0 ? 1 : 0)
       : Float32Array.from(alpha, (value) => value / 255);
-    if (onAccept(coverage, `Select ${labelFor(candidate.descriptor.candidate)}`)) onOpenChange(false);
+    if (onAccept(coverage, `Select ${labelFor(candidate.descriptor.candidate)}`, next)) onOpenChange(false);
   };
 
   return (
@@ -187,7 +187,8 @@ export function LocalSegmentationSelectionDialog({
         {busy ? <button className="focus-ring min-h-11 rounded border border-border px-3 hover:bg-hover" onClick={() => controllerRef.current?.abort()} type="button">Cancel Local Generation</button> : null}
         <button className="focus-ring min-h-11 rounded border border-border px-3 hover:bg-hover" onClick={() => onOpenChange(false)} type="button">Cancel</button>
         <button className="focus-ring min-h-11 rounded border border-accent px-3 hover:bg-accent-surface-strong disabled:opacity-45" disabled={busy} onClick={() => void generate()} type="button">Generate Locally</button>
-        <button className="focus-ring min-h-11 rounded bg-action px-3 text-white hover:bg-action-hover disabled:opacity-45" disabled={!candidate || busy} onClick={() => void accept()} type="button">Use Selection</button>
+        <button className="focus-ring min-h-11 rounded bg-action px-3 text-white hover:bg-action-hover disabled:opacity-45" disabled={!candidate || busy} onClick={() => void accept('selection')} type="button">Use Selection</button>
+        <button className="focus-ring min-h-11 rounded border border-accent px-3 hover:bg-accent-surface-strong disabled:opacity-45" disabled={!candidate || busy || candidate?.descriptor.candidate !== 'subject'} onClick={() => void accept('remove-background')} type="button">Remove Background…</button>
       </div>
     </Dialog>
   );

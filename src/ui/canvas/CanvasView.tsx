@@ -136,6 +136,11 @@ import {
 } from '@/tools/paint/brush';
 import { rasterizeQuickMaskTint, refreshQuickMaskTintRegion, type QuickMaskTint } from './quickMaskOverlay';
 import { normalizeRadialSymmetrySegments } from '@/tools/paint/symmetry';
+import {
+  prepareRemoveBackgroundReview,
+  removeBackgroundReviewIsCurrent,
+  type RemoveBackgroundReviewBinding,
+} from './localSegmentationRemoveBackground';
 import { clonePreviewSourcePoint } from '@/tools/paint/clone';
 import { blobMatchesExportFormat, canonicalExportFileName, copyImageBlobToClipboard, downloadBlob, encodeDeepPixelsToBlob, encodePixelsToBlob, uint8ArrayToArrayBuffer, type PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
 import { MAX_RGBA8_BUFFER_BYTES, checkedRgba8BufferByteLength, formatBytes } from '@/lib/dimensions';
@@ -1687,6 +1692,7 @@ export function CanvasView() {
   }>());
   const consumedReviewedExportsRef = useRef(new Set<string>());
   const [localSegmentationSelection, setLocalSegmentationSelection] = useState<LocalSegmentationSelectionRequest | null>(null);
+  const [removeBackgroundReview, setRemoveBackgroundReview] = useState<RemoveBackgroundReviewBinding | null>(null);
   useEffect(() => () => {
     for (const entry of reviewedExportsRef.current.values()) if (entry.previewUrl) URL.revokeObjectURL(entry.previewUrl);
     reviewedExportsRef.current.clear();
@@ -8122,7 +8128,7 @@ export function CanvasView() {
           <LocalSegmentationSelectionDialogLazy
             binding={localSegmentationSelection.binding}
             initialKind={localSegmentationSelection.initialKind}
-            onAccept={(coverage, label) => {
+            onAccept={(coverage, label, next) => {
               const live = useEditorStore.getState().document;
               const expected = localSegmentationSelection.binding;
               if (live !== expected.document || live?.id !== expected.documentId || live.revision !== expected.revision || canvasGeneration !== expected.generation) {
@@ -8134,6 +8140,14 @@ export function CanvasView() {
                 label,
               );
               showToast(`${label} applied as an editable selection.`, 'success');
+              if (next === 'remove-background') {
+                const prepared = prepareRemoveBackgroundReview(useEditorStore.getState().document, canvasGeneration);
+                if (prepared.status === 'ready') {
+                  setRemoveBackgroundReview(prepared.binding);
+                } else {
+                  showToast(prepared.reason, 'info');
+                }
+              }
               return true;
             }}
             onOpenChange={(open) => { if (!open) setLocalSegmentationSelection(null); }}
@@ -8142,6 +8156,38 @@ export function CanvasView() {
           />
         </Suspense>
       ) : null}
+      <Dialog
+        description="This adds a reversible layer mask from the reviewed subject selection. The original pixels stay editable, and Undo restores the layer exactly."
+        onOpenChange={(open) => { if (!open) setRemoveBackgroundReview(null); }}
+        open={removeBackgroundReview !== null}
+        title="Remove Background"
+      >
+        <p className="text-[12px] leading-5 text-secondary">Keep the reviewed Subject visible on the active pixel layer and hide everything outside it with a new layer mask?</p>
+        <div className={DIALOG_FOOTER_CLASS}>
+          <button className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary hover:bg-hover hover:text-primary" onClick={() => setRemoveBackgroundReview(null)} type="button">Cancel</button>
+          <button
+            className="focus-ring h-8 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary hover:bg-action hover:text-white"
+            onClick={() => {
+              const binding = removeBackgroundReview;
+              setRemoveBackgroundReview(null);
+              if (!binding || !removeBackgroundReviewIsCurrent(binding, useEditorStore.getState().document, canvasGeneration)) {
+                showToast('The document, active layer, or reviewed selection changed. Generate a fresh Subject candidate.', 'info');
+                return;
+              }
+              useEditorStore.getState().addLayerMask('selection');
+              const published = useEditorStore.getState().document;
+              if (published?.layers.some((layer) => layer.id === binding.layer.id && layer.hasMask)) {
+                showToast('Added a reversible background-removal mask from the reviewed Subject selection.', 'success');
+              } else {
+                showToast('The reviewed selection could not be turned into a layer mask.', 'error');
+              }
+            }}
+            type="button"
+          >
+            Add Layer Mask
+          </button>
+        </div>
+      </Dialog>
       <CloseDocumentDialog request={closeDocumentRequest} />
       <Dialog
         open={confirmDiscard !== null}
