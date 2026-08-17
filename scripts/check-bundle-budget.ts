@@ -100,6 +100,14 @@ export const ENTRY_GZIP_BUDGET_BYTES = 340 * KB;
 export const BOOT_GZIP_BUDGET_BYTES = 520 * KB;
 export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1115 * KB;
 export const ON_DEMAND_JS_GZIP_BUDGET_BYTES = 300 * KB;
+// Optional editor surfaces must remain measured even though they deliberately
+// avoid the install path. This is an aggregate (rather than a feature-size
+// exemption): a new first-use root has to be explicitly named below and pays
+// against the same fence. The current shipped set is 294.58 kB gzip (LiteRT's
+// browser-selected JS runtime plus LUT, provenance, performance, and Cull).
+// 320 kB leaves only routine chunk/hash overhead, not room for an unreviewed
+// workspace. Raw decoder bytes retain their stricter dedicated WASM gate.
+export const NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 320 * KB;
 // WASM is measured separately from JavaScript so a binary cannot hide outside
 // every gate. The current standalone baseline is LiteRT's four browser-selected
 // runtimes: 37,765,995 bytes raw / 11,458,499 bytes gzip. These fences leave
@@ -162,6 +170,9 @@ export const ENTRY_FORBIDDEN_SOURCE_PREFIXES = [
   // 16-bit, so the module is fenced out of the entry chunk by prefix, following
   // the exposureFusion/captureMetadata precedent.
   'src/lib/export/tiff16.',
+  // A cold shell with no notifications must not fetch the notification UI.
+  // Its first-use gate is the active/history predicate in CanvasView.
+  'src/ui/canvas/NotificationCenter.',
 ] as const;
 
 // IMP19 Lane F — the BOOT-set shape guard. The byte budgets cannot see a
@@ -172,6 +183,8 @@ export const ENTRY_FORBIDDEN_SOURCE_PREFIXES = [
 // Boot-level is strictly stronger than entry-level. Ban the evicted graphs,
 // not directories (bundle-audit playbook §4).
 export const BOOT_FORBIDDEN_SOURCE_PREFIXES = [
+  // Hold the same first-use notification contract against modulepreloads.
+  'src/ui/canvas/NotificationCenter.',
   // IMP17 A-8a, landable now that IMP19 Lane F made the dialog lazy: Color
   // Range rides the menuBarDialogs chunk; a static MenuBar import would put
   // its preview pipeline back into every cold boot.
@@ -203,7 +216,19 @@ export const BOOT_FORBIDDEN_SOURCE_PREFIXES = [
 // eager path imports them, so they must never appear in the modulepreload
 // (boot) list. If one does, the predicate in scripts/chunk-policy.ts has
 // regressed; fix it rather than accepting the preload.
-export const BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES = ['icons-lazy', 'radix-lazy'] as const;
+export const BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES = [
+  'icons-lazy',
+  'radix-lazy',
+  'raw-wasm',
+  'litert-wasm',
+  'agent-lazy',
+  'lut-lazy',
+  'provenance-lazy',
+  'performance-lazy',
+  'cull-lazy',
+  'history-recorder-lazy',
+  'creative-studio-lazy',
+] as const;
 
 // Install-precache membership guard for the standalone/PWA artifact.
 //
@@ -221,10 +246,41 @@ export const BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES = ['icons-lazy', 'radix-lazy'] a
 //     the shipped docs already describe as downloaded on first use.
 //   • `agent-lazy/` — Agent Run's provider-free local planner (ADR 0024),
 //     shipped but downloaded only after a visitor opens it.
+//   • `lut-lazy/` — the local `.cube` parser behind a human file-picker
+//     gesture. Existing LUT documents use the normal offline renderer.
+//   • `provenance-lazy/` — the explicit Pixel Provenance inspector/evaluator.
 // The worker's stale-while-revalidate fetch handler still caches all three after
 // their first real use, so offline-after-first-use is preserved.
 // `scripts/sw-build.ts` does the filtering; this gate proves it stayed done.
-export const PRECACHE_ON_DEMAND_PATH_SEGMENTS = ['raw-wasm/', 'litert-wasm/', 'agent-lazy/'] as const;
+export const PRECACHE_ON_DEMAND_PATH_SEGMENTS = [
+  'raw-wasm/',
+  'litert-wasm/',
+  'agent-lazy/',
+  'lut-lazy/',
+  'provenance-lazy/',
+  'performance-lazy/',
+  'cull-lazy/',
+  'history-recorder-lazy/',
+  // Reserved rather than inferred: Creative Studio must opt into this root
+  // before it can avoid the offline install surface.
+  'creative-studio-lazy/',
+] as const;
+
+/**
+ * Every non-Agent first-use root that may emit JavaScript. Keep this exact and
+ * reviewable: `readBundleReport` rejects an unknown `*-lazy/` directory so a
+ * manual-chunk typo cannot quietly create an unmeasured exemption.
+ */
+export const NON_AGENT_ON_DEMAND_JS_ROOTS = [
+  'raw-wasm',
+  'litert-wasm',
+  'lut-lazy',
+  'provenance-lazy',
+  'performance-lazy',
+  'cull-lazy',
+  'history-recorder-lazy',
+  'creative-studio-lazy',
+] as const;
 export const PRECACHE_ON_DEMAND_EXTENSIONS = ['.tflite'] as const;
 
 /**
@@ -271,6 +327,14 @@ export interface BundleReport {
   /** gzip byte size of every `dist/agent-lazy/*.js` chunk, keyed by file name. */
   onDemandChunkGzipBytes: Record<string, number>;
   /**
+   * gzip byte sizes grouped by every reviewed non-Agent first-use root. Empty
+   * roots are retained so a missing recorder segment is distinguishable from
+   * an unmeasured root.
+   */
+  nonAgentOnDemandChunkGzipBytes: Record<string, Record<string, number>>;
+  /** First-use-looking output roots not admitted by the reviewed registry. */
+  unknownOnDemandRoots: string[];
+  /**
    * The boot-critical chunk set: the entry chunk plus every JS chunk
    * index.html eagerly references via `<link rel="modulepreload">`.
    */
@@ -295,6 +359,7 @@ export interface BundleBudget {
   bootGzipBytes: number;
   precachedGzipBytes: number;
   onDemandGzipBytes: number;
+  nonAgentOnDemandGzipBytes: number;
   /** Directory prefixes that must not appear among the entry chunk's sources. */
   forbiddenEntrySourcePrefixes: readonly string[];
   /**
@@ -529,6 +594,21 @@ export function evaluateBundleBudget(report: BundleReport, budget: BundleBudget)
       )} budget by ${kb(onDemandBytes - budget.onDemandGzipBytes)}.`,
     );
   }
+  const nonAgentOnDemandEntries = Object.entries(report.nonAgentOnDemandChunkGzipBytes)
+    .flatMap(([root, chunks]) => Object.entries(chunks).map(([name, bytes]) => [`${root}/${name}`, bytes] as const));
+  const nonAgentOnDemandBytes = nonAgentOnDemandEntries.reduce((sum, [, bytes]) => sum + bytes, 0);
+  if (nonAgentOnDemandBytes > budget.nonAgentOnDemandGzipBytes) {
+    errors.push(
+      `Non-Agent on-demand JavaScript is ${kb(nonAgentOnDemandBytes)} gzip across ${nonAgentOnDemandEntries.length.toString()} chunks, over the ${kb(
+        budget.nonAgentOnDemandGzipBytes,
+      )} aggregate budget by ${kb(nonAgentOnDemandBytes - budget.nonAgentOnDemandGzipBytes)}.`,
+    );
+  }
+  if (report.unknownOnDemandRoots.length > 0) {
+    errors.push(
+      `Unreviewed on-demand output root(s): ${report.unknownOnDemandRoots.join(', ')}. Register each root in NON_AGENT_ON_DEMAND_JS_ROOTS and its matching precache policy before excluding it from install.`
+    );
+  }
 
   // Shape guard: byte budgets cannot see a careless import re-pinning a split
   // subsystem into entry while staying under the cap.
@@ -594,6 +674,28 @@ export function evaluateBundleBudget(report: BundleReport, budget: BundleBudget)
   return errors;
 }
 
+/**
+ * Every shipped JavaScript file must belong to a measured root. `sw.js` is a
+ * reviewed worker, not a Rollup chunk; a future top-level chunk fails closed.
+ */
+export function findUnmeasuredJavaScriptOutputs(dist: string): string[] {
+  const rootEntries = readdirSync(dist, { withFileTypes: true });
+  const rootsWithJavaScript = rootEntries
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .filter((root) => {
+      const visit = (directory: string): boolean => readdirSync(directory, { withFileTypes: true })
+        .some((child) => child.isDirectory() ? visit(resolve(directory, child.name)) : child.isFile() && child.name.endsWith('.js'));
+      return visit(resolve(dist, root));
+    });
+  const measuredRoots = new Set(['assets', 'agent-lazy', ...(NON_AGENT_ON_DEMAND_JS_ROOTS as readonly string[])]);
+  const unknownRoots = rootsWithJavaScript.filter((root) => !measuredRoots.has(root));
+  const unknownTopLevelFiles = rootEntries
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.js') && entry.name !== 'sw.js')
+    .map((entry) => entry.name);
+  return [...unknownRoots, ...unknownTopLevelFiles].sort();
+}
+
 function readBundleReport(dist: string): BundleReport {
   const indexHtml = readFileSync(resolve(dist, 'index.html'), 'utf8');
   const entryMatch = /<script\b[^>]*\bsrc=["']([^"']+\.js)["']/i.exec(indexHtml);
@@ -612,14 +714,26 @@ function readBundleReport(dist: string): BundleReport {
   const readChunkGzipBytes = (directory: string): Record<string, number> => {
     const chunks: Record<string, number> = {};
     if (!existsSync(directory)) return chunks;
-    for (const name of readdirSync(directory)) {
-      if (!name.endsWith('.js')) continue;
-      chunks[name] = gzipSync(readFileSync(resolve(directory, name))).length;
-    }
+    const visit = (current: string, prefix = ''): void => {
+      for (const entry of readdirSync(current, { withFileTypes: true })) {
+        const name = `${prefix}${entry.name}`;
+        if (entry.isDirectory()) visit(resolve(current, entry.name), `${name}/`);
+        else if (entry.isFile() && entry.name.endsWith('.js')) chunks[name] = gzipSync(readFileSync(resolve(current, entry.name))).length;
+      }
+    };
+    visit(directory);
     return chunks;
   };
   const chunkGzipBytes = readChunkGzipBytes(assetsDir);
   const onDemandChunkGzipBytes = readChunkGzipBytes(resolve(dist, 'agent-lazy'));
+  const nonAgentOnDemandChunkGzipBytes = Object.fromEntries(
+    NON_AGENT_ON_DEMAND_JS_ROOTS.map((root) => [root, readChunkGzipBytes(resolve(dist, root))]),
+  );
+  // Every emitted JavaScript directory belongs to exactly one measured class.
+  // Do not rely on a `-lazy` spelling convention here: an accidental manual
+  // chunk root without that suffix must fail rather than escape both the
+  // install and optional budgets.
+  const unknownOnDemandRoots = findUnmeasuredJavaScriptOutputs(dist);
 
   let entrySources: string[] = [];
   const entryMapPath = resolve(assetsDir, entryChunk + '.map');
@@ -641,7 +755,7 @@ function readBundleReport(dist: string): BundleReport {
     }
   }
 
-  return { entryChunk, chunkGzipBytes, onDemandChunkGzipBytes, bootChunks, entrySources, bootChunkSources };
+  return { entryChunk, chunkGzipBytes, onDemandChunkGzipBytes, nonAgentOnDemandChunkGzipBytes, unknownOnDemandRoots, bootChunks, entrySources, bootChunkSources };
 }
 
 function readPrecacheReport(dist: string): PrecacheReport {
@@ -664,12 +778,17 @@ function readPrecacheReport(dist: string): PrecacheReport {
 }
 
 function readJavaScriptArtifacts(dist: string): Record<string, string> {
-  const assetsDir = resolve(dist, 'assets');
   const artifacts: Record<string, string> = {};
-  if (!existsSync(assetsDir)) return artifacts;
-  for (const name of readdirSync(assetsDir)) {
-    if (name.endsWith('.js')) artifacts[`assets/${name}`] = readFileSync(resolve(assetsDir, name), 'utf8');
-  }
+  const visit = (directory: string): void => {
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      const absolute = resolve(directory, entry.name);
+      if (entry.isDirectory()) visit(absolute);
+      else if (entry.isFile() && entry.name.endsWith('.js')) {
+        artifacts[relative(dist, absolute).replace(/\\/g, '/')] = readFileSync(absolute, 'utf8');
+      }
+    }
+  };
+  if (existsSync(dist)) visit(dist);
   return artifacts;
 }
 
@@ -706,6 +825,7 @@ function run(): void {
       bootGzipBytes: BOOT_GZIP_BUDGET_BYTES,
       precachedGzipBytes: PRECACHED_JS_GZIP_BUDGET_BYTES,
       onDemandGzipBytes: ON_DEMAND_JS_GZIP_BUDGET_BYTES,
+      nonAgentOnDemandGzipBytes: NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES,
       forbiddenEntrySourcePrefixes: ENTRY_FORBIDDEN_SOURCE_PREFIXES,
       forbiddenBootSourcePrefixes: BOOT_FORBIDDEN_SOURCE_PREFIXES,
       forbiddenBootChunkNamePrefixes: BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES,
@@ -730,6 +850,9 @@ function run(): void {
     ];
     const precached = Object.values(report.chunkGzipBytes).reduce((sum, bytes) => sum + bytes, 0);
     const onDemand = Object.values(report.onDemandChunkGzipBytes).reduce((sum, bytes) => sum + bytes, 0);
+    const nonAgentOnDemand = Object.values(report.nonAgentOnDemandChunkGzipBytes)
+      .flatMap((chunks) => Object.values(chunks))
+      .reduce((sum, bytes) => sum + bytes, 0);
     const boot = report.bootChunks.reduce(
       (sum, name) => sum + (report.chunkGzipBytes[name] ?? 0),
       0,
@@ -746,7 +869,7 @@ function run(): void {
           BOOT_GZIP_BUDGET_BYTES,
         )}, install-precached <= ${kb(PRECACHED_JS_GZIP_BUDGET_BYTES)}, on-demand Agent Run <= ${kb(
           ON_DEMAND_JS_GZIP_BUDGET_BYTES,
-        )} gzip; entry must not reach ${ENTRY_FORBIDDEN_SOURCE_PREFIXES.join(
+        )}, non-Agent on-demand <= ${kb(NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES)} gzip; entry must not reach ${ENTRY_FORBIDDEN_SOURCE_PREFIXES.join(
           ' or ',
         )}. Split code or, if intentional, change the constants in scripts/check-bundle-budget.ts with justification.`,
       );
@@ -777,9 +900,9 @@ function run(): void {
       console.log(
         `Bundle-size budget OK: entry ${report.entryChunk} ${kb(
           report.chunkGzipBytes[report.entryChunk] ?? 0,
-        )}, boot ${kb(boot)}, install-precached ${kb(precached)}, on-demand Agent Run ${kb(onDemand)} gzip (budgets ${kb(ENTRY_GZIP_BUDGET_BYTES)} / ${kb(
+        )}, boot ${kb(boot)}, install-precached ${kb(precached)}, on-demand Agent Run ${kb(onDemand)}, non-Agent on-demand ${kb(nonAgentOnDemand)} gzip (budgets ${kb(ENTRY_GZIP_BUDGET_BYTES)} / ${kb(
           BOOT_GZIP_BUDGET_BYTES,
-        )} / ${kb(PRECACHED_JS_GZIP_BUDGET_BYTES)} / ${kb(ON_DEMAND_JS_GZIP_BUDGET_BYTES)}); shape guard clean.`,
+        )} / ${kb(PRECACHED_JS_GZIP_BUDGET_BYTES)} / ${kb(ON_DEMAND_JS_GZIP_BUDGET_BYTES)} / ${kb(NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES)}); shape guard clean.`,
       );
       console.log(
         `WASM budget OK: ${kb(wasmRaw)} raw / ${kb(wasmGzip)} gzip across ${wasmEntries.length.toString()} files (budgets ${kb(

@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
 
 import type { TextContent } from '@/model/Layer';
-import { resolveTextEditingLayout, type TextEditingLayout } from '@/lib/text';
+import { resolveTextEditingLayout, type TextEditingLayout } from '@/lib/textEditing';
 
 interface Props {
   readonly ariaLabel: string;
@@ -63,6 +63,15 @@ export function InlineTextEditor({ ariaLabel, text, value, zoom, fallbackHeight,
       return { anchor: backward ? end : start, focus: backward ? start : end, anchorAffinity: current.anchorAffinity, focusAffinity: current.focusAffinity, preferredX: current.preferredX };
     });
   };
+  // CanvasView starts the edit transaction before this optional chunk exists.
+  // Focusing here (after the delayed component actually mounts) preserves the
+  // first keystroke; its earlier rAF can only focus a pre-import null ref.
+  useLayoutEffect(() => {
+    const node = inputRef.current;
+    node?.focus({ preventScroll: true });
+    node?.select();
+    readSelection();
+  }, []);
   useLayoutEffect(() => { readSelection(); }, [value]);
   const setCursorAt = (event: PointerEvent<HTMLDivElement>) => {
     event.preventDefault();

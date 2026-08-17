@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { resolve } from 'node:path';
 
 import {
   type BundleBudget,
@@ -11,6 +14,8 @@ import {
   ENTRY_FORBIDDEN_SOURCE_PREFIXES,
   ENTRY_GZIP_BUDGET_BYTES,
   ON_DEMAND_JS_GZIP_BUDGET_BYTES,
+  NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES,
+  NON_AGENT_ON_DEMAND_JS_ROOTS,
   PRECACHED_JS_GZIP_BUDGET_BYTES,
   PRECACHE_ON_DEMAND_EXTENSIONS,
   PRECACHE_ON_DEMAND_PATH_SEGMENTS,
@@ -22,6 +27,7 @@ import {
   evaluateAgentCompanionArtifactAbsence,
   evaluatePrecacheManifest,
   evaluateWasmBudget,
+  findUnmeasuredJavaScriptOutputs,
   isRawDecoderWasmPath,
   type PrecachePolicy,
   type WasmBudget,
@@ -45,6 +51,22 @@ describe('evaluateAgentCompanionArtifactAbsence', () => {
   });
 });
 
+describe('findUnmeasuredJavaScriptOutputs', () => {
+  it('allows only the reviewed top-level service worker and fails a future top-level chunk', () => {
+    const dist = mkdtempSync(resolve(tmpdir(), 'gimpshop-bundle-root-'));
+    try {
+      mkdirSync(resolve(dist, 'assets'));
+      writeFileSync(resolve(dist, 'assets', 'index.js'), 'export {};');
+      writeFileSync(resolve(dist, 'sw.js'), 'self.addEventListener("fetch", () => {});');
+      expect(findUnmeasuredJavaScriptOutputs(dist)).toEqual([]);
+      writeFileSync(resolve(dist, 'unreviewed.js'), 'export {};');
+      expect(findUnmeasuredJavaScriptOutputs(dist)).toEqual(['unreviewed.js']);
+    } finally {
+      rmSync(dist, { force: true, recursive: true });
+    }
+  });
+});
+
 const KB = 1000;
 
 const budget: BundleBudget = {
@@ -52,6 +74,7 @@ const budget: BundleBudget = {
   bootGzipBytes: 620 * KB,
   precachedGzipBytes: 720 * KB,
   onDemandGzipBytes: 300 * KB,
+  nonAgentOnDemandGzipBytes: 320 * KB,
   forbiddenEntrySourcePrefixes: ['src/lib/automation/', 'src/ui/panels/'],
   forbiddenBootSourcePrefixes: ['src/ui/dialogs/ColorRangeDialog.', 'src/lib/export/tiff.'],
   forbiddenBootChunkNamePrefixes: ['icons-lazy', 'radix-lazy'],
@@ -74,6 +97,8 @@ function cleanReport(overrides: Partial<BundleReport> = {}): BundleReport {
     bootChunks: ['index-abc.js', 'vendor-def.js'],
     entrySources: ['src/main.tsx', 'src/ui/layout/AppShell.tsx'],
     onDemandChunkGzipBytes: {},
+    nonAgentOnDemandChunkGzipBytes: {},
+    unknownOnDemandRoots: [],
     ...overrides,
   };
   return {
@@ -165,6 +190,21 @@ describe('evaluateBundleBudget', () => {
       budget,
     );
     expect(errors).toEqual([expect.stringContaining('On-demand Agent Run JavaScript')]);
+  });
+
+  it('bounds the aggregate of every reviewed non-Agent first-use root', () => {
+    const errors = evaluateBundleBudget(cleanReport({
+      nonAgentOnDemandChunkGzipBytes: {
+        'lut-lazy': { 'lut-picker.js': 100 * KB },
+        'provenance-lazy': { 'inspector.js': 221 * KB },
+      },
+    }), budget);
+    expect(errors).toEqual([expect.stringContaining('Non-Agent on-demand JavaScript')]);
+  });
+
+  it('fails closed when a lazy output root was not explicitly reviewed', () => {
+    const errors = evaluateBundleBudget(cleanReport({ unknownOnDemandRoots: ['unreviewed-lazy'] }), budget);
+    expect(errors).toEqual([expect.stringContaining('Unreviewed on-demand output root(s): unreviewed-lazy')]);
   });
 
   it('reports every violation when several budgets blow at once', () => {
@@ -345,6 +385,7 @@ describe('evaluateBundleBudget', () => {
     // The twelve menuBarDialogs members (ColorRangeDialog first — IMP17
     // A-8a), the two on-demand export codecs, and the lazy-chunk preload ban.
     expect([...BOOT_FORBIDDEN_SOURCE_PREFIXES]).toEqual([
+      'src/ui/canvas/NotificationCenter.',
       'src/ui/dialogs/ColorRangeDialog.',
       'src/ui/dialogs/DocumentSizeDialog.',
       'src/ui/dialogs/DuplicateLayerDialog.',
@@ -361,7 +402,10 @@ describe('evaluateBundleBudget', () => {
       'src/lib/export/tiff.',
       'src/lib/export/tiff16.',
     ]);
-    expect([...BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES]).toEqual(['icons-lazy', 'radix-lazy']);
+    expect([...BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES]).toEqual([
+      'icons-lazy', 'radix-lazy', 'raw-wasm', 'litert-wasm', 'agent-lazy', 'lut-lazy', 'provenance-lazy',
+      'performance-lazy', 'cull-lazy', 'history-recorder-lazy', 'creative-studio-lazy',
+    ]);
   });
 });
 
@@ -572,7 +616,9 @@ describe('evaluatePrecacheManifest', () => {
   });
 
   it('keeps every on-demand class in the shipped policy', () => {
-    expect([...PRECACHE_ON_DEMAND_PATH_SEGMENTS]).toEqual(['raw-wasm/', 'litert-wasm/', 'agent-lazy/']);
+    expect([...PRECACHE_ON_DEMAND_PATH_SEGMENTS]).toEqual(['raw-wasm/', 'litert-wasm/', 'agent-lazy/', 'lut-lazy/', 'provenance-lazy/', 'performance-lazy/', 'cull-lazy/', 'history-recorder-lazy/', 'creative-studio-lazy/']);
+    expect([...NON_AGENT_ON_DEMAND_JS_ROOTS]).toEqual(['raw-wasm', 'litert-wasm', 'lut-lazy', 'provenance-lazy', 'performance-lazy', 'cull-lazy', 'history-recorder-lazy', 'creative-studio-lazy']);
+    expect(NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(320 * KB);
     expect([...PRECACHE_ON_DEMAND_EXTENSIONS]).toEqual(['.tflite']);
   });
 });

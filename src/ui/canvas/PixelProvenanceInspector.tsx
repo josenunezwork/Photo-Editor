@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { Component, useState, type ErrorInfo, type ReactNode } from 'react';
 import { ChevronRight } from 'lucide-react';
 
 import {
@@ -146,7 +146,7 @@ function UnavailableContent({ result }: { readonly result: Exclude<PixelProvenan
   return <p className="rounded border border-border bg-bg-input px-3 py-3 text-[12px] leading-5 text-secondary" role="status">{result.message}</p>;
 }
 
-export function PixelProvenanceInspector({ onOpenChange, result }: PixelProvenanceInspectorProps) {
+function PixelProvenanceInspectorContent({ onOpenChange, result }: PixelProvenanceInspectorProps) {
   const inspection = result.status === 'ok' ? result : null;
   const largest = inspection?.largestContributor;
   const headline = largest
@@ -179,4 +179,43 @@ export function PixelProvenanceInspector({ onOpenChange, result }: PixelProvenan
       ) : <UnavailableContent result={result as PixelProvenanceUnavailable} />}
     </Dialog>
   );
+}
+
+/**
+ * Rendering belongs to a first-use-only chunk. Keep a faulty inspector scoped
+ * to its dialog: import rejection is handled by CanvasView, while this catches
+ * a post-load render failure without ever taking down the active editor.
+ */
+class PixelProvenanceInspectorBoundary extends Component<PixelProvenanceInspectorProps, { readonly failed: boolean }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError(): { failed: true } {
+    return { failed: true };
+  }
+
+  componentDidCatch(_error: Error, _info: ErrorInfo): void {
+    // The exact diagnostic stays local; this optional read-only surface has no mutation to recover.
+  }
+
+  render(): ReactNode {
+    if (this.state.failed) {
+      return (
+        <Dialog
+          description="The editor is still available. This read-only inspector can be closed and retried."
+          onOpenChange={this.props.onOpenChange}
+          open
+          title="Pixel Provenance Unavailable"
+        >
+          <p className="rounded border border-warn-border bg-warn-surface px-3 py-3 text-[12px] leading-5 text-primary" role="status">
+            Pixel provenance could not be displayed. Your document remains open.
+          </p>
+        </Dialog>
+      );
+    }
+    return <PixelProvenanceInspectorContent {...this.props} />;
+  }
+}
+
+export function PixelProvenanceInspector(props: PixelProvenanceInspectorProps) {
+  return <PixelProvenanceInspectorBoundary {...props} />;
 }

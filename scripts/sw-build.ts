@@ -82,6 +82,12 @@ export function buildPrecacheManifest(assetPaths: readonly string[]): string {
     // visitor may never open: the worker's same-origin GET handler caches it
     // after its first real use, and the segment keeps this rule hash-stable.
     if (isOnDemandAgentRunAssetPath(normalized)) continue;
+    if (isOnDemandLutPickerAssetPath(normalized)) continue;
+    if (isOnDemandPixelProvenanceAssetPath(normalized)) continue;
+    if (isOnDemandPerformanceAssetPath(normalized)) continue;
+    if (isOnDemandCullAssetPath(normalized)) continue;
+    if (isOnDemandHistoryRecorderAssetPath(normalized)) continue;
+    if (isOnDemandCreativeStudioAssetPath(normalized)) continue;
     assets.add(`./${normalized}`);
   }
   const list = ['./', './index.html', ...[...assets].sort()];
@@ -90,7 +96,7 @@ export function buildPrecacheManifest(assetPaths: readonly string[]): string {
 
 export function isOnDemandRawDecoderAssetPath(path: string): boolean {
   const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
-  return normalized.startsWith('raw-wasm/') || normalized.includes('/raw-wasm/');
+  return normalized.startsWith('raw-wasm/');
 }
 
 /**
@@ -117,7 +123,6 @@ export function isOnDemandLocalSegmentationAssetPath(path: string): boolean {
   const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
   return (
     normalized.startsWith('litert-wasm/') ||
-    normalized.includes('/litert-wasm/') ||
     normalized.toLowerCase().endsWith('.tflite')
   );
 }
@@ -125,8 +130,39 @@ export function isOnDemandLocalSegmentationAssetPath(path: string): boolean {
 /** Agent Run's shipped, provider-free workspace is runtime-cached on first use. */
 export function isOnDemandAgentRunAssetPath(path: string): boolean {
   const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
-  return normalized.startsWith('agent-lazy/') || normalized.includes('/agent-lazy/');
+  return normalized.startsWith('agent-lazy/');
 }
+
+/** The local LUT parser is fetched only after the user opens the file picker. */
+export function isOnDemandLutPickerAssetPath(path: string): boolean {
+  const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
+  return normalized.startsWith('lut-lazy/');
+}
+
+/** Pixel provenance is runtime-cached after the explicit inspector opens. */
+export function isOnDemandPixelProvenanceAssetPath(path: string): boolean {
+  const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
+  return normalized.startsWith('provenance-lazy/');
+}
+export function isOnDemandPerformanceAssetPath(path: string): boolean {
+  const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
+  return normalized.startsWith('performance-lazy/');
+}
+export function isOnDemandCullAssetPath(path: string): boolean {
+  const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
+  return normalized.startsWith('cull-lazy/');
+}
+/** Recorded-history replay UI is a reviewed first-use root when it is emitted. */
+export function isOnDemandHistoryRecorderAssetPath(path: string): boolean {
+  const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
+  return normalized.startsWith('history-recorder-lazy/');
+}
+/** Creative Studio is an explicit future first-use workspace, never a hash heuristic. */
+export function isOnDemandCreativeStudioAssetPath(path: string): boolean {
+  const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
+  return normalized.startsWith('creative-studio-lazy/');
+}
+
 
 /**
  * Return a deterministic precache manifest source list for the standalone
@@ -145,10 +181,17 @@ export function standalonePrecachePaths(
   assetPaths: readonly string[],
   liteRtWasmPaths: readonly string[],
   agentRunPaths: readonly string[] = [],
+  optionalRoots: Readonly<{ lut?: readonly string[]; provenance?: readonly string[]; performance?: readonly string[]; cull?: readonly string[]; historyRecorder?: readonly string[]; creativeStudio?: readonly string[] }> = {},
 ): string {
   return buildPrecacheManifest([
     ...assetPaths.map((path) => `assets/${path.replace(/^\.?\/+/, '')}`),
     ...liteRtWasmPaths.map((path) => `litert-wasm/${path.replace(/^\.?\/+/, '')}`),
     ...agentRunPaths.map((path) => `agent-lazy/${path.replace(/^\.?\/+/, '')}`),
+    ...(optionalRoots.lut ?? []).map((path) => `lut-lazy/${path.replace(/^\.?\/+/, '')}`),
+    ...(optionalRoots.provenance ?? []).map((path) => `provenance-lazy/${path.replace(/^\.?\/+/, '')}`),
+    ...(optionalRoots.performance ?? []).map((path) => `performance-lazy/${path.replace(/^\.?\/+/, '')}`),
+    ...(optionalRoots.cull ?? []).map((path) => `cull-lazy/${path.replace(/^\.?\/+/, '')}`),
+    ...(optionalRoots.historyRecorder ?? []).map((path) => `history-recorder-lazy/${path.replace(/^\.?\/+/, '')}`),
+    ...(optionalRoots.creativeStudio ?? []).map((path) => `creative-studio-lazy/${path.replace(/^\.?\/+/, '')}`),
   ]);
 }
