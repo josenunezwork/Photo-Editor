@@ -6,7 +6,7 @@ import { createBlankDocument } from '@/model/Document';
 import { createEmptyDocumentTab, type DocumentTabSession } from '@/lib/documentTabs';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { createHistoryState } from '@/state/history';
-import { documentsSharePublishedLineage, useEditorStore, type EditorDocumentSession } from '@/state/editorStore';
+import { documentsSharePublishedLineage, editorDocumentSessionsEqual, useEditorStore, type EditorDocumentSession } from '@/state/editorStore';
 import { recentAssetId } from '@/lib/library/libraryDb';
 import { admitRecentCapture, isCurrentRecentCapture, retireRecentCapture } from '@/ui/canvas/recentCaptureTokens';
 import type { CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
@@ -254,6 +254,26 @@ describe('useDocumentIO', () => {
 
 describe('useDocumentLifecycle close ordering', () => {
   beforeEach(resetTabAndEditorStores);
+
+  it('restores the source after a failed open while token-authorized cleanup disposes only the detached session', async () => {
+    const source = createBlankDocument(8, 8, 'Source');
+    const opened = createBlankDocument(8, 8, 'Opened then failed');
+    useEditorStore.getState().setDocument(source, { dirty: false });
+    const sourceSession = useEditorStore.getState().captureDocumentSession();
+    useDocumentTabsStore.getState().publish([sessionTab('source', sourceSession)], 'source');
+    const ports = lifecyclePorts(source);
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+
+    await expect(result.current.runAsNewDocumentTab('Opened then failed', async (token) => {
+      useEditorStore.getState().setDocument(opened, { transitionToken: token });
+      throw new Error('decoder failed after publication');
+    })).resolves.toBe(false);
+
+    expect(editorDocumentSessionsEqual(useEditorStore.getState().captureDocumentSession(), sourceSession)).toBe(true);
+    expect(useDocumentTabsStore.getState().tabs.map((tab) => tab.id)).toEqual(['source']);
+    expect(useDocumentTabsStore.getState().activeTabId).toBe('source');
+    expect(ports.showToast).toHaveBeenCalledWith('decoder failed after publication', 'error');
+  });
 
   it('retires an old writable backing handle before replacing its tab document', () => {
     const source = createBlankDocument(8, 8, 'Source');
