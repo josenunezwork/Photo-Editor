@@ -60,6 +60,8 @@ export const CREATIVE_STUDIO_ON_DEMAND_CHUNK_NAMES = Object.freeze([
   'creative-studio-root',
   'creative-studio-artifacts',
 ] as const);
+/** Explicit human-opened Batch Treatment matcher; shared automation stays precached. */
+export const PROJECT_MISSION_ON_DEMAND_CHUNK_NAMES = Object.freeze(['ProjectMissionWorkspace'] as const);
 
 
 export function isAgentRunOnDemandChunkName(name: string): boolean {
@@ -86,6 +88,10 @@ export function isLocalSegmentationOnDemandChunkName(name: string): boolean {
 
 export function isCreativeStudioOnDemandChunkName(name: string): boolean {
   return (CREATIVE_STUDIO_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name);
+}
+
+export function isProjectMissionOnDemandChunkName(name: string): boolean {
+  return (PROJECT_MISSION_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name);
 }
 
 

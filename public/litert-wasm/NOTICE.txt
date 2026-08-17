@@ -5,6 +5,13 @@ Source package: @litertjs/core@2.5.3
 Source repository: https://github.com/google-ai-edge/LiteRT
 License: Apache-2.0
 
-These exact runtime files are copied from the pinned npm package so the
-bundled segmentation model can execute offline from the same static origin.
-They are not a CDN fallback and no model input is sent over the network.
+The distributed compat and default relaxed-SIMD runtime pairs are exact files
+from the pinned npm package. GIMPshop Web calls loadLiteRt(path) without an
+options object, so LiteRT can select only one of those two pairs. The package's
+threaded and JSPI variants are intentionally not distributed because this app
+never opts into either mode.
+
+The selected runtime lets the bundled segmentation model execute from the same
+static origin. It is not a CDN fallback and no model input is sent over the
+network. A future threads or JSPI opt-in requires a fresh artifact, deployment,
+compatibility, and bundle review before those prebuilt variants can return.

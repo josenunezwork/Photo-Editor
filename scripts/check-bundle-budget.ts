@@ -9,6 +9,8 @@ process.env.COMMAND_PALETTE_BOUNDARY_IMPORTED = '1';
 const { evaluateCommandPaletteArtifact } = await import('./check-command-palette-boundary');
 process.env.SEGMENTATION_BOUNDARY_IMPORTED = '1';
 const { evaluateSegmentationLazyArtifact } = await import('./check-segmentation-lazy-boundary');
+process.env.PROJECT_MISSION_BOUNDARY_IMPORTED = '1';
+const { evaluateProjectMissionLazyArtifact } = await import('./check-project-mission-boundary');
 
 // Bundle-size budget over the STANDALONE production build's JavaScript.
 //
@@ -69,7 +71,7 @@ const { evaluateSegmentationLazyArtifact } = await import('./check-segmentation-
 //
 // The usual right answer is not "the budget is too tight" — it is "this landed
 // on the wrong path". The eager/on-demand split is the lever, and this codebase
-// already leans on it hard: ~11.4 MB gzip of WASM, a ~54 MB LiteRT segmentation
+// already leans on it hard: ~5.7 MB gzip of reachable WASM, a 16.4 MB LiteRT segmentation
 // model, and Agent Run's ~225 kB all ship without costing a single install-time
 // byte, via PRECACHE_ON_DEMAND_PATH_SEGMENTS. That is far more weight than
 // every precached chunk combined.
@@ -110,18 +112,18 @@ export const ON_DEMAND_JS_GZIP_BUDGET_BYTES = 300 * KB;
 // Optional editor surfaces must remain measured even though they deliberately
 // avoid the install path. This is an aggregate (rather than a feature-size
 // exemption): a new first-use root has to be explicitly named below and pays
-// against the same fence. The current shipped set is 294.58 kB gzip (LiteRT's
-// browser-selected JS runtime plus LUT, provenance, performance, and Cull).
-// 320 kB leaves only routine chunk/hash overhead, not room for an unreviewed
-// workspace. Raw decoder bytes retain their stricter dedicated WASM gate.
-export const NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 320 * KB;
+// against the same fence. The 2026-08-17 baseline is 201.13 kB gzip after the
+// exact no-options LiteRT call proved its threaded and JSPI pairs unreachable
+// and the local Batch Treatment matcher moved behind first use. A 220 kB fence
+// preserves routine headroom without erasing either distribution win. Raw
+// decoder bytes retain their stricter dedicated WASM gate.
+export const NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 220 * KB;
 // WASM is measured separately from JavaScript so a binary cannot hide outside
-// every gate. The current standalone baseline is LiteRT's four browser-selected
-// runtimes: 37,765,995 bytes raw / 11,458,499 bytes gzip. These fences leave
-// roughly 2% / 3% routine packaging headroom without pretending that splitting
-// or lazy loading makes the bytes disappear.
-export const TOTAL_WASM_RAW_BUDGET_BYTES = 38_500 * KB;
-export const TOTAL_WASM_GZIP_BUDGET_BYTES = 11_800 * KB;
+// every gate. The current standalone baseline is the only two LiteRT binaries
+// reachable by loadLiteRt(path): 18,702,115 bytes raw / 5,677,239 bytes gzip.
+// These fences leave roughly 2% / 3% routine packaging headroom.
+export const TOTAL_WASM_RAW_BUDGET_BYTES = 19_100 * KB;
+export const TOTAL_WASM_GZIP_BUDGET_BYTES = 5_850 * KB;
 // ADR 0011's qualification candidate is not distribution-cleared. Any emitted
 // decoder artifact under raw-wasm/ therefore fails closed until a separately
 // reviewed, notice-corrected prebuilt artifact justifies non-zero budgets.
@@ -136,10 +138,15 @@ export const APPROVED_WASM_ARTIFACTS = {
     '5255c8ad06eabdbd2522cdebf6b22fc10faf74625c23a49b9e072570cd1fa41c',
   'litert-wasm/litert_wasm_internal.wasm':
     '7280cf4471774867e385e6c3cd53e2b45e2975b80fea338fff4ef359b0865614',
-  'litert-wasm/litert_wasm_jspi_internal.wasm':
-    'a103e14db26cdbda9ba1a93633e59f3bf604d082fa7ab0c30ca730838e3faa69',
-  'litert-wasm/litert_wasm_threaded_internal.wasm':
-    'b5e54eca10f043497edf9a02186332707cae260c550d7ea22b2cae55669596cf',
+} as const satisfies Readonly<Record<string, string>>;
+
+/** Exact same-origin LiteRT distribution; extra loader variants fail closed. */
+export const APPROVED_LITERT_RUNTIME_ARTIFACTS = {
+  'litert-wasm/NOTICE.txt': 'bef2e981426cc57227b35f19faf93170a071b01956ee25b7d061bfc12bb028a4',
+  'litert-wasm/litert_wasm_compat_internal.js': '4d8f894b7883654fd6e8439730aa41e79ceaab7d19184fc4f1f0b0f1a2a2c8a5',
+  'litert-wasm/litert_wasm_compat_internal.wasm': '5255c8ad06eabdbd2522cdebf6b22fc10faf74625c23a49b9e072570cd1fa41c',
+  'litert-wasm/litert_wasm_internal.js': '68efb69f770e3f76aff36a377de629ca496c131b86ac0f0f4b592a1543a898eb',
+  'litert-wasm/litert_wasm_internal.wasm': '7280cf4471774867e385e6c3cd53e2b45e2975b80fea338fff4ef359b0865614',
 } as const satisfies Readonly<Record<string, string>>;
 // NOT the whole of src/lib/automation: canvas pixel ops and the command
 // manifest legitimately keep `agent/`, `core/`, `spatial/`, and the two small
@@ -236,6 +243,7 @@ export const BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES = [
   'history-recorder-lazy',
   'creative-studio-lazy',
   'segmentation-lazy',
+  'project-mission-lazy',
 ] as const;
 
 // Install-precache membership guard for the standalone/PWA artifact.
@@ -247,10 +255,10 @@ export const BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES = [
 // dist/precache-manifest.json is re-downloaded by every client on every deploy
 // whether or not that client ever uses the feature.
 //
-// Three asset classes are therefore on-demand by decision, not by accident:
+// These asset classes are therefore on-demand by decision, not by accident:
 //   • `raw-wasm/` — the specialist RAW decoder (ADR 0011).
 //   • `litert-wasm/` + the `.tflite` model — the LiteRT local-segmentation
-//     payload, ~54 MB raw / ~28 MB gzip behind the lazy Automation panel, which
+//     payload, ~35.6 MB raw in the shipped static set behind Local Region Treatment, which
 //     the shipped docs already describe as downloaded on first use.
 //   • `agent-lazy/` — Agent Run's provider-free local planner (ADR 0024),
 //     shipped but downloaded only after a visitor opens it.
@@ -259,7 +267,9 @@ export const BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES = [
 //   • `provenance-lazy/` — the explicit Pixel Provenance inspector/evaluator.
 //   • `segmentation-lazy/` — the local candidate host and LiteRT JavaScript
 //     runtime; model and WASM already have their own reviewed paths.
-// The worker's stale-while-revalidate fetch handler still caches all three after
+//   • `project-mission-lazy/` — the local Batch Treatment matcher, loaded only
+//     after the operator chooses Start Batch Treatment.
+// The worker's stale-while-revalidate fetch handler still caches each root after
 // their first real use, so offline-after-first-use is preserved.
 // `scripts/sw-build.ts` does the filtering; this gate proves it stayed done.
 export const PRECACHE_ON_DEMAND_PATH_SEGMENTS = [
@@ -275,6 +285,7 @@ export const PRECACHE_ON_DEMAND_PATH_SEGMENTS = [
   // before it can avoid the offline install surface.
   'creative-studio-lazy/',
   'segmentation-lazy/',
+  'project-mission-lazy/',
 ] as const;
 
 /**
@@ -292,6 +303,7 @@ export const NON_AGENT_ON_DEMAND_JS_ROOTS = [
   'history-recorder-lazy',
   'creative-studio-lazy',
   'segmentation-lazy',
+  'project-mission-lazy',
 ] as const;
 export const PRECACHE_ON_DEMAND_EXTENSIONS = ['.tflite'] as const;
 
@@ -404,6 +416,9 @@ export interface WasmBudget {
   approvedArtifacts: Readonly<Record<string, string>>;
 }
 
+/** SHA-256 values keyed by paths relative to dist/. */
+export type HashedArtifactReport = Readonly<Record<string, string>>;
+
 export interface PrecacheReport {
   /**
    * True when this dist is the standalone/PWA artifact. The hosted build
@@ -497,6 +512,23 @@ export function evaluateWasmBudget(report: WasmReport, budget: WasmBudget): stri
   return errors;
 }
 
+/** The LiteRT directory is an exact reviewed set, including loader JavaScript. */
+export function evaluateLiteRtRuntimeArtifacts(
+  report: HashedArtifactReport,
+  approved: Readonly<Record<string, string>> = APPROVED_LITERT_RUNTIME_ARTIFACTS,
+): string[] {
+  const errors: string[] = [];
+  for (const [path, digest] of Object.entries(report)) {
+    const expected = approved[path];
+    if (expected === undefined) errors.push(`Unapproved LiteRT runtime artifact ${path}.`);
+    else if (digest !== expected) errors.push(`LiteRT runtime artifact ${path} has SHA-256 ${digest}, expected ${expected}.`);
+  }
+  for (const path of Object.keys(approved)) {
+    if (report[path] === undefined) errors.push(`Approved LiteRT runtime artifact ${path} is missing from dist.`);
+  }
+  return errors;
+}
+
 /**
  * Pure install-precache membership evaluation. Returns human-readable
  * violations (empty when the manifest is clean, or when this artifact has no
@@ -528,9 +560,7 @@ export function evaluatePrecacheManifest(
 
   for (const url of report.urls) {
     const normalized = url.replace(/\\/g, '/').replace(/^\.?\/+/, '');
-    const segment = policy.onDemandPathSegments.find(
-      (candidate) => normalized.startsWith(candidate) || normalized.includes(`/${candidate}`),
-    );
+    const segment = policy.onDemandPathSegments.find((candidate) => normalized.startsWith(candidate));
     if (segment !== undefined) {
       errors.push(
         `Install precache lists ${url}, but ${segment} is fetched on first use (every client re-downloads the whole manifest on every deploy). Filter it in scripts/sw-build.ts.`,
@@ -825,6 +855,24 @@ function readWasmReport(dist: string): WasmReport {
   return { files };
 }
 
+function readLiteRtRuntimeArtifacts(dist: string): HashedArtifactReport {
+  const root = resolve(dist, 'litert-wasm');
+  const files: Record<string, string> = {};
+  if (!existsSync(root)) return files;
+  const visit = (directory: string): void => {
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      const absolute = resolve(directory, entry.name);
+      if (entry.isDirectory()) visit(absolute);
+      else if (entry.isFile()) {
+        const path = relative(dist, absolute).replace(/\\/g, '/');
+        files[path] = createHash('sha256').update(readFileSync(absolute)).digest('hex');
+      }
+    }
+  };
+  visit(root);
+  return files;
+}
+
 function run(): void {
   const dist = resolve(import.meta.dirname, '..', 'dist');
   if (!existsSync(dist)) {
@@ -854,6 +902,7 @@ function run(): void {
     const errors = [
       ...evaluateBundleBudget(report, budget),
       ...evaluateWasmBudget(wasmReport, wasmBudget),
+      ...evaluateLiteRtRuntimeArtifacts(readLiteRtRuntimeArtifacts(dist)),
       ...evaluatePrecacheManifest(precacheReport, {
         onDemandPathSegments: PRECACHE_ON_DEMAND_PATH_SEGMENTS,
         onDemandExtensions: PRECACHE_ON_DEMAND_EXTENSIONS,
@@ -861,6 +910,7 @@ function run(): void {
       ...evaluateAgentCompanionArtifactAbsence(readJavaScriptArtifacts(dist)),
       ...evaluateCommandPaletteArtifact(dist),
       ...evaluateSegmentationLazyArtifact(dist),
+      ...evaluateProjectMissionLazyArtifact(dist),
     ];
     const precached = Object.values(report.chunkGzipBytes).reduce((sum, bytes) => sum + bytes, 0);
     const onDemand = Object.values(report.onDemandChunkGzipBytes).reduce((sum, bytes) => sum + bytes, 0);

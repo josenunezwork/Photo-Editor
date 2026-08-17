@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 import {
   type BundleBudget,
   type BundleReport,
+  APPROVED_LITERT_RUNTIME_ARTIFACTS,
   APPROVED_WASM_ARTIFACTS,
   AGENT_COMPANION_FORBIDDEN_ARTIFACT_LITERALS,
   BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES,
@@ -25,6 +26,7 @@ import {
   TOTAL_WASM_RAW_BUDGET_BYTES,
   evaluateBundleBudget,
   evaluateAgentCompanionArtifactAbsence,
+  evaluateLiteRtRuntimeArtifacts,
   evaluatePrecacheManifest,
   evaluateWasmBudget,
   findUnmeasuredJavaScriptOutputs,
@@ -406,7 +408,7 @@ describe('evaluateBundleBudget', () => {
     ]);
     expect([...BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES]).toEqual([
       'icons-lazy', 'radix-lazy', 'raw-wasm', 'litert-wasm', 'agent-lazy', 'lut-lazy', 'provenance-lazy',
-      'performance-lazy', 'cull-lazy', 'history-recorder-lazy', 'creative-studio-lazy', 'segmentation-lazy',
+      'performance-lazy', 'cull-lazy', 'history-recorder-lazy', 'creative-studio-lazy', 'segmentation-lazy', 'project-mission-lazy',
     ]);
   });
 });
@@ -518,15 +520,39 @@ describe('evaluateWasmBudget', () => {
   });
 
   it('keeps shipped WASM budgets above the measured LiteRT baseline and RAW at zero', () => {
-    expect(TOTAL_WASM_RAW_BUDGET_BYTES).toBeGreaterThan(37_765_995);
-    expect(TOTAL_WASM_GZIP_BUDGET_BYTES).toBeGreaterThan(11_458_499);
+    expect(TOTAL_WASM_RAW_BUDGET_BYTES).toBeGreaterThan(18_702_115);
+    expect(TOTAL_WASM_GZIP_BUDGET_BYTES).toBeGreaterThan(5_677_239);
     expect(RAW_WASM_RAW_BUDGET_BYTES).toBe(0);
     expect(RAW_WASM_GZIP_BUDGET_BYTES).toBe(0);
     expect(Object.keys(APPROVED_WASM_ARTIFACTS)).toEqual([
       'litert-wasm/litert_wasm_compat_internal.wasm',
       'litert-wasm/litert_wasm_internal.wasm',
-      'litert-wasm/litert_wasm_jspi_internal.wasm',
-      'litert-wasm/litert_wasm_threaded_internal.wasm',
+    ]);
+  });
+});
+
+describe('evaluateLiteRtRuntimeArtifacts', () => {
+  it('pins the exact no-options runtime distribution', () => {
+    expect(evaluateLiteRtRuntimeArtifacts(APPROVED_LITERT_RUNTIME_ARTIFACTS)).toEqual([]);
+    expect(Object.keys(APPROVED_LITERT_RUNTIME_ARTIFACTS)).toEqual([
+      'litert-wasm/NOTICE.txt',
+      'litert-wasm/litert_wasm_compat_internal.js',
+      'litert-wasm/litert_wasm_compat_internal.wasm',
+      'litert-wasm/litert_wasm_internal.js',
+      'litert-wasm/litert_wasm_internal.wasm',
+    ]);
+  });
+
+  it('rejects an extra mode, a missing loader, and hash drift', () => {
+    const report = { ...APPROVED_LITERT_RUNTIME_ARTIFACTS } as Record<string, string>;
+    delete report['litert-wasm/litert_wasm_internal.js'];
+    report['litert-wasm/litert_wasm_compat_internal.js'] = '0'.repeat(64);
+    report['litert-wasm/litert_wasm_threaded_internal.js'] = '1'.repeat(64);
+    expect(evaluateLiteRtRuntimeArtifacts(report)).toEqual([
+      'LiteRT runtime artifact litert-wasm/litert_wasm_compat_internal.js has SHA-256 '
+        + `${'0'.repeat(64)}, expected ${APPROVED_LITERT_RUNTIME_ARTIFACTS['litert-wasm/litert_wasm_compat_internal.js']}.`,
+      'Unapproved LiteRT runtime artifact litert-wasm/litert_wasm_threaded_internal.js.',
+      'Approved LiteRT runtime artifact litert-wasm/litert_wasm_internal.js is missing from dist.',
     ]);
   });
 });
@@ -566,12 +592,19 @@ describe('evaluatePrecacheManifest', () => {
     expect(errors).toEqual([expect.stringContaining('.tflite')]);
   });
 
-  it('still fails closed on a future RAW decoder path', () => {
+  it('still fails closed on a future top-level RAW decoder path', () => {
     const errors = evaluatePrecacheManifest(
-      { offlineArtifact: true, urls: [...cleanPrecache, './assets/raw-wasm/libraw-hash.wasm'] },
+      { offlineArtifact: true, urls: [...cleanPrecache, './raw-wasm/libraw-hash.wasm'] },
       precachePolicy,
     );
     expect(errors).toEqual([expect.stringContaining('raw-wasm/')]);
+  });
+
+  it('keeps nested lookalikes on the ordinary install path', () => {
+    expect(evaluatePrecacheManifest({
+      offlineArtifact: true,
+      urls: [...cleanPrecache, './assets/project-mission-lazy/lookalike.js', './assets/raw-wasm/lookalike.js'],
+    }, precachePolicy)).toEqual([]);
   });
 
   it('reports every offending entry rather than only the first', () => {
@@ -618,9 +651,9 @@ describe('evaluatePrecacheManifest', () => {
   });
 
   it('keeps every on-demand class in the shipped policy', () => {
-    expect([...PRECACHE_ON_DEMAND_PATH_SEGMENTS]).toEqual(['raw-wasm/', 'litert-wasm/', 'agent-lazy/', 'lut-lazy/', 'provenance-lazy/', 'performance-lazy/', 'cull-lazy/', 'history-recorder-lazy/', 'creative-studio-lazy/', 'segmentation-lazy/']);
-    expect([...NON_AGENT_ON_DEMAND_JS_ROOTS]).toEqual(['raw-wasm', 'litert-wasm', 'lut-lazy', 'provenance-lazy', 'performance-lazy', 'cull-lazy', 'history-recorder-lazy', 'creative-studio-lazy', 'segmentation-lazy']);
-    expect(NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(320 * KB);
+    expect([...PRECACHE_ON_DEMAND_PATH_SEGMENTS]).toEqual(['raw-wasm/', 'litert-wasm/', 'agent-lazy/', 'lut-lazy/', 'provenance-lazy/', 'performance-lazy/', 'cull-lazy/', 'history-recorder-lazy/', 'creative-studio-lazy/', 'segmentation-lazy/', 'project-mission-lazy/']);
+    expect([...NON_AGENT_ON_DEMAND_JS_ROOTS]).toEqual(['raw-wasm', 'litert-wasm', 'lut-lazy', 'provenance-lazy', 'performance-lazy', 'cull-lazy', 'history-recorder-lazy', 'creative-studio-lazy', 'segmentation-lazy', 'project-mission-lazy']);
+    expect(NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(220 * KB);
     expect([...PRECACHE_ON_DEMAND_EXTENSIONS]).toEqual(['.tflite']);
   });
 });

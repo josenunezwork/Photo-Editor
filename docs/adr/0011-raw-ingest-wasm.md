@@ -131,17 +131,17 @@ first successful load.
 
 **Amendment (2026-08-05, IMP17 Lane A): the same rule now covers the LiteRT local-segmentation payload.**
 The original text left LiteRT precache behaviour unchanged, which was the larger cost by an order of
-magnitude. The `litert-wasm/` runtime set and the ~16.4 MB `.tflite` model total roughly 54 MB raw /
-28 MB gzip, include three browser-selected runtime variants any given client can never execute, and sit
-behind the lazy Automation panel that most sessions never open. Because `CACHE_VERSION` is stamped per
+magnitude. The original `litert-wasm/` distribution and the ~16.4 MB `.tflite` model totaled roughly
+54 MB raw / 28 MB gzip, including threaded and JSPI variants that the application's no-options loader
+could never select, and sat behind Local Region Treatment. Because `CACHE_VERSION` is stamped per
 deploy and `public/sw.js`'s install handler requests every manifest URL with `{cache:'reload'}`, every
 client re-downloaded the whole set on **every** deploy regardless of whether it ever ran segmentation.
 
 `scripts/sw-build.ts` therefore extends the existing `raw-wasm/` skip to `litert-wasm/**` and any
 `.tflite` asset, and `scripts/check-bundle-budget.ts` gains an install-precache **membership** gate
 (`evaluatePrecacheManifest`) so a future build cannot quietly re-add either class. The emitted-WASM byte
-budgets are unchanged and are not duplicated by this gate — the bytes still ship, they are simply no
-longer warmed at install.
+budgets are not duplicated by this gate — the bytes still ship, they are simply no longer warmed at
+install. The later 2026-08-17 amendment narrows the distributed runtime set and its exact byte fences.
 
 The offline tradeoff, stated honestly: a client that installs the PWA, goes offline, and *then* runs
 local segmentation for the first time will not have the runtime or model cached, and that first
@@ -150,6 +150,16 @@ every JavaScript/CSS chunk, and every other asset are still precached — and th
 already described this payload as downloaded on first use (`docs/USER_GUIDE.md`, `docs/AUTOMATION.md`),
 so behaviour now matches what users were told. After that first successful load the worker's
 stale-while-revalidate fetch handler retains both, and offline segmentation works as before.
+
+**Amendment (2026-08-17): distribute only the reachable LiteRT runtime pairs.** The application calls
+the pinned `@litertjs/core@2.5.3` loader with a directory path and no options. That upstream loader can
+therefore select only the compat pair when relaxed SIMD is unavailable or the default pair when it is
+available; its threaded and JSPI pairs require explicit options that this app does not expose. The
+unreachable pairs are no longer distributed. Exact path and SHA-256 gates now cover both retained JS
+loaders, both retained WASM binaries, and the notice. The shipped static set is exactly 35,621,077 raw
+bytes including the model, loaders, and notice; a device fetches one selected loader/WASM pair plus the model, roughly 26 MB raw,
+on first use. Enabling threads or JSPI later requires restoring and independently reviewing those exact
+prebuilt artifacts plus their deployment and compatibility requirements.
 
 ## Alternatives Considered
 

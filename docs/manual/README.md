@@ -121,7 +121,7 @@ describes the dedicated full-height workspace correctly.
 
 ### 2. Two smaller factual conflicts — both FIXED
 
-- **Where the segmentation model lives.** `overview.md` placed the ~54 MB LiteRT model "behind the
+- **Where the segmentation model lives.** `overview.md` places the ~26 MB raw first-use LiteRT runtime plus model "behind the
   Automation panel"; it is behind **Local Region Treatment**. Confirmed: `AutomationPanel.tsx` has
   zero references to `LocalSegmentation`, while `LocalRegionCleanupWorkspace.tsx:105` imports the
   mask panel. `overview.md` corrected.

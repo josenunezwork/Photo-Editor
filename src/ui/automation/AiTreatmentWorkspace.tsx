@@ -70,11 +70,9 @@ import {
   aiTreatmentGenerationBlockerCopy,
   type AiTreatmentComposeIssue,
 } from "./aiTreatmentComposeIssues";
-import {
-  ProjectMissionWorkspace,
-  normalizeProjectMissionGoal,
-  type ProjectMissionHandoff,
-} from "./ProjectMissionWorkspace";
+import type { ProjectMissionHandoff } from "./ProjectMissionWorkspace";
+import { LazyProjectMissionWorkspace } from "./ProjectMissionWorkspaceBoundary";
+import { normalizeProjectMissionGoal } from "./projectMissionModel";
 import { BatchTreatmentJourney } from "./BatchTreatmentJourney";
 
 import {
@@ -2700,7 +2698,7 @@ export function AiTreatmentWorkspace({
 
   if (projectMissionOpen) {
     return (
-      <ProjectMissionWorkspace
+      <LazyProjectMissionWorkspace
         onBack={() => {
           setProjectMissionOpen(false);
           setProjectMissionReturnFocusRequest((current) => current + 1);

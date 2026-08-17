@@ -39,7 +39,6 @@ function loadWasmOnce(module: LiteRtModule, wasmUrl: string): Promise<void> {
 export interface LocalSegmentationRuntimeOptions {
   readonly fetchModel?: (url: string, signal?: AbortSignal) => Promise<Uint8Array>;
   readonly loadModule?: () => Promise<LiteRtModule>;
-  readonly wasmUrl?: string;
   readonly modelUrl?: string;
 }
 
@@ -92,13 +91,12 @@ export class LocalSegmentationRuntime {
   private disposed = false;
   private readonly fetchModel: (url: string, signal?: AbortSignal) => Promise<Uint8Array>;
   private readonly loadModule: () => Promise<LiteRtModule>;
-  private readonly wasmUrl: string;
+  private readonly wasmUrl = browserUrl('litert-wasm/');
   private readonly modelUrl: string;
 
   constructor(options: LocalSegmentationRuntimeOptions = {}) {
     this.fetchModel = options.fetchModel ?? defaultFetchModel;
     this.loadModule = options.loadModule ?? defaultModule;
-    this.wasmUrl = options.wasmUrl ?? browserUrl('litert-wasm/');
     this.modelUrl = options.modelUrl ?? modelAssetUrl;
   }
 
@@ -119,8 +117,9 @@ export class LocalSegmentationRuntime {
 
   private async initializeInternal(signal: AbortSignal): Promise<{ readonly module: LiteRtModule; readonly backend: LocalSegmentationBackend }> {
     throwIfAborted(signal); const module = await this.loadModule(); throwIfAborted(signal);
-    // LiteRT selects the compatible WASM binary itself. WebGPU is opportunistic;
-    // a compile failure always falls back to deterministic WASM execution.
+    // The one-argument call deliberately excludes LiteRT's threads/JSPI modes:
+    // it can select only the shipped compat or default relaxed-SIMD pair.
+    // WebGPU is opportunistic; a compile failure always falls back to WASM.
     await loadWasmOnce(module, this.wasmUrl); throwIfAborted(signal);
     const bytes = await this.fetchModel(this.modelUrl, signal); throwIfAborted(signal);
     if (bytes.byteLength !== LOCAL_SEGMENTATION_MODEL.byteLength || await sha256Bytes(bytes) !== LOCAL_SEGMENTATION_MODEL.sha256) throw new LocalSegmentationCorruptModelError();

@@ -13,6 +13,7 @@ import {
   isCullOnDemandChunkName,
   isCreativeStudioOnDemandChunkName,
   isLocalSegmentationOnDemandChunkName,
+  isProjectMissionOnDemandChunkName,
 } from './scripts/chunk-policy';
 import { buildCspHeaderValue, buildCspMetaValue, type CspBuildMode } from './src/lib/security/cspPolicy';
 import { localAiCompanionPlugin } from './scripts/local-ai-companion-plugin';
@@ -141,6 +142,7 @@ function hostedArtifactBoundary() {
         historyRecorder: emittedFiles(resolve(dist, 'history-recorder-lazy')),
         creativeStudio: emittedFiles(resolve(dist, 'creative-studio-lazy')),
         segmentation: emittedFiles(resolve(dist, 'segmentation-lazy')),
+        projectMission: emittedFiles(resolve(dist, 'project-mission-lazy')),
       };
       writeFileSync(
         resolve(dist, 'precache-manifest.json'),
@@ -232,6 +234,7 @@ export default defineConfig(({ command }) => {
           const isCullChunk = isCullOnDemandChunkName(chunk.name);
           const isCreativeStudioChunk = isCreativeStudioOnDemandChunkName(chunk.name);
           const isLocalSegmentationChunk = isLocalSegmentationOnDemandChunkName(chunk.name);
+          const isProjectMissionChunk = isProjectMissionOnDemandChunkName(chunk.name);
           return isAgentRunChunk
             ? 'agent-lazy/[name]-[hash].js'
             : isLutPickerChunk
@@ -246,6 +249,8 @@ export default defineConfig(({ command }) => {
                       ? 'creative-studio-lazy/[name]-[hash].js'
                     : isLocalSegmentationChunk
                       ? 'segmentation-lazy/[name]-[hash].js'
+                      : isProjectMissionChunk
+                        ? 'project-mission-lazy/[name]-[hash].js'
                       : chunk.name === 'history-recipe-recorder'
                         ? 'history-recorder-lazy/[name]-[hash].js'
                         : 'assets/[name]-[hash].js';

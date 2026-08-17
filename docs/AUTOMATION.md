@@ -115,6 +115,11 @@ resolved variables, and planned steps before queueing an immutable local job; it
 during review. The receipt identifies a durable request only. It is not an assertion that the editor has already
 changed a document or that a browser download completed.
 
+The local Batch Treatment matcher is downloaded only after **Start Batch Treatment** is chosen and is then available
+offline from the browser's runtime cache. If a device is offline before that first successful load, the matcher stays
+closed and offers **Try Batch Treatment Again** or **Back to AI Treatment**. No match set is frozen, provider is
+contacted, or document or job is changed while that module is unavailable; the other AI Treatment lanes remain usable.
+
 The parent-owned **Jobs** surface is the record of execution. It stores the reviewed recipe snapshot, lifecycle,
 attempts, step status, source-permission/skipped outcomes, exported-file metadata, and a bounded report summary. It
 does **not** store source or output bytes, raw provider responses, or credentials. A successful report includes
@@ -946,7 +951,7 @@ These additions are for an operator who has an open local document and wants a f
 
 Background is intentionally narrower: only an opaque, accepted **Background** handle can enter the reviewed **Regional Blur V4** path. V4 retains the accepted subject mask, applies its binary complement only during that reviewed blur, and records the stored-subject and applied-complement provenance without exporting mask bytes. It cannot authorize Content-Aware Fill or Opaque Cover, cannot become a general selection, and remains cosmetic rather than secure redaction. Its optional JSON receipt is `regional-blur-background.spatial-treatment-receipt.json`. A changed target, source, revision, or treatment invalidates the candidate/acceptance and requires a new review.
 
-The model asset is `selfie_multiclass_256x256.tflite` (16,371,837 bytes; SHA-256 `c6748b1253a99067ef71f7e26ca71096cd449baefa8f101900ea23016507e0e0`). LiteRT runtime assets are served from `/litert-wasm/` and currently total about 37 MiB across browser/runtime variants. The browser may fetch and cache the model/runtime from the app's own origin on first use; cache persistence, storage use, and network transfer remain browser/device dependent. This local inference route does not incur a provider image request or provider usage charge, but it is not a quality, accuracy, fitness, or compatibility guarantee. See [`src/assets/models/README.md`](../src/assets/models/README.md) for provenance and licensing.
+The model asset is `selfie_multiclass_256x256.tflite` (16,371,837 bytes; SHA-256 `c6748b1253a99067ef71f7e26ca71096cd449baefa8f101900ea23016507e0e0`). LiteRT's exact compat and default runtime pairs are served from `/litert-wasm/`; together they contain 18,702,115 bytes of WASM. Including their JavaScript loaders and notice, the full shipped runtime-plus-model set is 35,621,077 bytes. LiteRT selects one pair on a device, so first use transfers roughly 26 MB raw for that selected loader/runtime plus the model rather than the whole 35.6 MB static set. The browser may fetch and cache those same-origin assets on first use; cache persistence, storage use, and network transfer remain browser/device dependent. This local inference route does not incur a provider image request or provider usage charge, but it is not a quality, accuracy, fitness, or compatibility guarantee. See [`src/assets/models/README.md`](../src/assets/models/README.md) for provenance and licensing.
 
 **Compare Local Opacity Candidates** currently renders two to six bounded variants of the active layer's opacity only (at most 512 px per edge and 1,000,000 total preview bytes) in disposable, reverted local branches. An optional suggested ordering is advisory only. Select one thumbnail, then choose **Apply Selected**; that consumes the selection and runs one fresh, revision-checked, reversible active-layer-opacity command. The previews neither mutate the document nor become a provider proposal.
 

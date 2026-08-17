@@ -468,7 +468,7 @@ that replaces your manual rectangles for the next preview. **Use Manual Regions*
 Two things to know:
 
 - **This is where the big download lives.** The local segmentation model and its LiteRT runtime —
-  roughly **54 MB**, per [Overview and first run](overview.md) — are deliberately *not* precached at
+  roughly **26 MB raw for the device-selected runtime plus model**, per [Overview and first run](overview.md) — are deliberately *not* precached at
   install. They are fetched the first time you open Local Region Treatment and cached afterwards.
   This is behind **Local Region Treatment**, **not** the Automation panel. If you install the app,
   go offline, and then open this lane for the first time, it will not load; see
