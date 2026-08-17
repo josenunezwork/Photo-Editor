@@ -3,12 +3,14 @@ import { describe, expect, it } from 'vitest';
 import {
   AGENT_RUN_ON_DEMAND_CHUNK_NAMES,
   LUT_PICKER_ON_DEMAND_CHUNK_NAMES,
+  LOCAL_SEGMENTATION_ON_DEMAND_CHUNK_NAMES,
   PIXEL_PROVENANCE_ON_DEMAND_CHUNK_NAMES,
   type ChunkPolicyModuleInfo,
   type GetChunkPolicyModuleInfo,
   isEagerReachable,
   isAgentRunOnDemandChunkName,
   isLutPickerOnDemandChunkName,
+  isLocalSegmentationOnDemandChunkName,
   isPixelProvenanceOnDemandChunkName,
 } from './chunk-policy';
 
@@ -40,6 +42,17 @@ describe('reviewed non-agent on-demand roots', () => {
     expect(isPixelProvenanceOnDemandChunkName('pixel-provenance')).toBe(true);
     expect(isPixelProvenanceOnDemandChunkName('pixel-provenance-inspector')).toBe(true);
     expect(isPixelProvenanceOnDemandChunkName('pixel-provenance-future')).toBe(false);
+  });
+
+  it('keeps local segmentation on its exact reviewed chunk names', () => {
+    expect([...LOCAL_SEGMENTATION_ON_DEMAND_CHUNK_NAMES]).toEqual([
+      'local-segmentation',
+      'litert-runtime',
+    ]);
+    expect(isLocalSegmentationOnDemandChunkName('local-segmentation')).toBe(true);
+    expect(isLocalSegmentationOnDemandChunkName('litert-runtime')).toBe(true);
+    expect(isLocalSegmentationOnDemandChunkName('local-segmentation-future')).toBe(false);
+    expect(isLocalSegmentationOnDemandChunkName('assets/segmentation-lazy')).toBe(false);
   });
 });
 

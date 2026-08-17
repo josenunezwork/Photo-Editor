@@ -1,4 +1,4 @@
-import type { PickedColorReadout, ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
+import type { ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
 
 type PaintToolOptions = Pick<
   ToolOptionsState,
@@ -108,21 +108,6 @@ export interface PickerIntentMeta {
   alternate: PickerIntentSwatchMeta;
   ariaLabel: string;
   primary: PickerIntentSwatchMeta;
-  tooltip: string;
-}
-
-export interface PickerLastPickMeta {
-  ariaLabel: string;
-  color: string;
-  copyAriaLabel: string;
-  copyTooltip: string;
-  detail: string;
-  label: string;
-  oppositeAriaLabel: string;
-  oppositeTarget: PickerToolOptions['pickerTarget'];
-  oppositeTooltip: string;
-  saveAriaLabel: string;
-  saveTooltip: string;
   tooltip: string;
 }
 
@@ -1140,39 +1125,6 @@ export function pickerIntentMeta(
     tooltip: 'Click updates ' + pickerTargetGuideLabel(primary.target) + ' (' + primary.color +
       '); Alt-click updates ' + pickerTargetGuideLabel(alternate.target) + ' (' + alternate.color +
       ') using ' + source + ' and ' + sample + '.',
-  };
-}
-
-export function pickerLastPickMeta(readout: PickedColorReadout | null): PickerLastPickMeta | null {
-  if (!readout) {
-    return null;
-  }
-
-  const color = pickerTargetColor('foreground', readout.hex, '#000000');
-  const target = pickerTargetShortGuideLabel(readout.target);
-  const source = readout.source === 'merged' ? 'Merged' : 'Layer';
-  const sample = pickerSampleSizeCompactLabel(readout.sampleSize);
-  const position = 'x ' + readout.x.toString() + ', y ' + readout.y.toString();
-  const detail = target + ' · ' + source + ' · ' + sample + ' · ' + position;
-  const oppositeTarget = readout.target === 'foreground' ? 'background' : 'foreground';
-  const oppositeTargetLabel = pickerTargetLowerGuideLabel(oppositeTarget);
-
-  return {
-    ariaLabel: 'Last color picker sample: ' + color + ' into ' + pickerTargetGuideLabel(readout.target) +
-      ' from ' + (readout.source === 'merged' ? 'merged composite' : 'active layer') +
-      ' using ' + pickerSampleSizeGuideLabel(readout.sampleSize).toLowerCase() +
-      ' at ' + position,
-    color,
-    copyAriaLabel: 'Copy last picked color ' + color + ' to clipboard',
-    copyTooltip: 'Copy ' + color + ' to clipboard',
-    detail,
-    label: 'Last ' + color,
-    oppositeAriaLabel: 'Send last picked color ' + color + ' to the ' + oppositeTargetLabel,
-    oppositeTarget,
-    oppositeTooltip: 'Send ' + color + ' to the ' + oppositeTargetLabel,
-    saveAriaLabel: 'Save last picked color ' + color + ' to the saved palette',
-    saveTooltip: 'Save ' + color + ' to the saved palette',
-    tooltip: 'Last pick: ' + color + ' - ' + detail,
   };
 }
 

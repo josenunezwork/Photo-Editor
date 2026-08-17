@@ -107,7 +107,7 @@ import { multiLayerMergeActionMeta } from '@/lib/multiLayerMerge';
 import { textLayerClipboardPayload, type TextLayerClipboardFormat } from '@/lib/textCss';
 import { DEFAULT_TEXT_FONT_FAMILY } from '@/lib/textOptions';
 import { TEXT_STYLE_PRESETS } from '@/lib/textStylePresets';
-import { pickerLastPickMeta } from '@/lib/toolStatus';
+import { pickerLastPickMeta } from '@/lib/pickerLastPickMeta';
 import { navigatorFitRectViewport, navigatorViewCopyPayload, type NavigatorRect } from '@/lib/navigator';
 import { nextZoomPercent } from '@/lib/viewportZoom';
 import { workspaceResetSummary, type WorkspaceResetSummary } from '@/lib/workspaceReset';
