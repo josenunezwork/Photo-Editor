@@ -234,10 +234,11 @@ describe('project document snapshots', () => {
     expect(loaded?.layerPixels.has(overlay.id)).toBe(false);
   });
 
-  it('defaults literal legacy editable and flattened snapshot payloads without lutAssets to null-prototype maps', async () => {
+  it('defaults literal legacy editable and flattened snapshots without LUT assets or layout frames', async () => {
     const { document, background, overlay, composite, sources, masks } = twoLayerDocument();
     const legacy = { ...document } as Partial<typeof document>;
     delete legacy.lutAssets;
+    delete legacy.layoutFrames;
     await storeRawSnapshot('legacy-lut-editable', legacy as typeof document, new Map([
       [PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID, composite],
       [projectSnapshotLayerSourceResourceId(background.id), sources.get(background.id)!],
@@ -252,6 +253,8 @@ describe('project document snapshots', () => {
     expect(Object.getPrototypeOf(flattened!.document.lutAssets)).toBeNull();
     expect(editable!.document.lutAssets).toEqual({});
     expect(flattened!.document.lutAssets).toEqual({});
+    expect(editable!.document.layoutFrames).toEqual([]);
+    expect(flattened!.document.layoutFrames).toEqual([]);
   });
 
   it('classifies a complete legacy v1 resource inventory as editable', async () => {

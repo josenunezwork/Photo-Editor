@@ -18,6 +18,7 @@
 import type { Document } from '@/model/Document';
 import { cloneLutAssets, documentLutAssetBytes, normalizeStoredLutDocument } from '@/model/LutAsset';
 import { createId, createRasterLayer, layerSourceSize, type Layer } from '@/model/Layer';
+import { normalizeLayoutFrames } from '@/model/LayoutFrame';
 import { encodePixelsToBlob, type PixelBuffer } from '@/lib/export/encode';
 
 import {
@@ -617,7 +618,13 @@ export async function loadProjectDocumentSnapshotHeader(
   const rawDocument = fidelity === 'flattened'
     ? normalizedFlattenedDocument(payload.document)
     : { ...payload.document, lutAssets: cloneLutAssets(payload.document.lutAssets) };
-  const document = await normalizeStoredLutDocument(rawDocument);
+  const document = await normalizeStoredLutDocument({
+    ...rawDocument,
+    layoutFrames: normalizeLayoutFrames(rawDocument.layoutFrames, {
+      w: rawDocument.width,
+      h: rawDocument.height,
+    }),
+  });
   const layerSourceResourceIds = new Map<string, string>();
   const layerMaskResourceIds = new Map<string, string>();
 
