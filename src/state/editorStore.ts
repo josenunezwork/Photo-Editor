@@ -1618,6 +1618,28 @@ export interface DocumentTransitionToken {
   readonly [documentTransitionTokenBrand]: 'DocumentTransitionToken';
 }
 
+/** The only mutation stages a Studio publication may truthfully quarantine. */
+export type StudioPublicationMutationPhase = 'publishing' | 'restoring';
+
+/**
+ * Fail-closed reasons for a Studio publication transition. This is deliberately
+ * not the automation-isolation vocabulary: publication owns a document-tab
+ * transition, never a general automation execution lease.
+ */
+export type StudioPublicationQuarantineReason =
+  | 'publication-integrity-failed'
+  | 'restore-integrity-failed'
+  | 'subscriber-notification-failed';
+
+/** Read-only operator state for a token-bound Studio publication failure. */
+export interface StudioPublicationTransitionQuarantine {
+  readonly kind: 'studio-publication';
+  readonly phase: StudioPublicationMutationPhase;
+  readonly reason: StudioPublicationQuarantineReason;
+  readonly documentId: string | null;
+  readonly documentReplacementEpoch: number;
+}
+
 export interface AutomationIsolationQuarantine {
   readonly documentId: string;
   readonly reason: 'inverse-rollback-failed' | 'restore-integrity-failed';
@@ -1669,6 +1691,10 @@ interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibr
   automationDocumentIsolationActive: boolean;
   /** Fatal, truthful guard: this branch was not proven restored and needs operator recovery. */
   automationIsolationQuarantine: AutomationIsolationQuarantine | null;
+  /** Monotonic identity witness for document replacement, never persisted in a session. */
+  readonly documentReplacementEpoch: number;
+  /** A publication-only transition failure. It does not confer automation authority. */
+  studioPublicationTransitionQuarantine: StudioPublicationTransitionQuarantine | null;
   activeTool: ToolId;
   appearance: AppearanceState;
   experienceMode: ExperienceMode;
@@ -1768,6 +1794,18 @@ interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibr
   acquireDocumentTransition: () => DocumentTransitionToken;
   /** Release the exact transition capability after isolation or failure cleanup. */
   releaseDocumentTransition: (token: DocumentTransitionToken) => void;
+  /** Fail closed while retaining the exact active publication transition token. */
+  quarantineStudioPublicationTransition: (
+    token: DocumentTransitionToken,
+    phase: StudioPublicationMutationPhase,
+    reason: StudioPublicationQuarantineReason,
+  ) => void;
+  /**
+   * The sole programmatic quarantine exit: restores the exact session captured
+   * before this token was issued. A browser reload is the other recovery path,
+   * because it drops this in-memory capability altogether.
+   */
+  recoverStudioPublicationTransition: (token: DocumentTransitionToken) => void;
   /** Reject supported programmatic mutations while a transition capability is live. */
   assertDocumentTransitionIdle: () => void;
   /** Acquire exclusive mutation authority for the current transient document. */
@@ -1794,7 +1832,12 @@ interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibr
    * one variant cannot leak pixels, history, or UI state into the next.
    */
   withRevertedDocumentState: <T>(work: () => Promise<T> | T) => Promise<T>;
-  disposeDocumentSession: (session: EditorDocumentSession) => void;
+  /**
+   * Dispose a detached session. During a running tab transition, callers must
+   * prove ownership with its exact token; the captured rollback session is
+   * never disposable through this escape hatch.
+   */
+  disposeDocumentSession: (session: EditorDocumentSession, transitionToken?: DocumentTransitionToken) => void;
   setDocument: (
     document: Document | null,
     options?: {
@@ -2040,7 +2083,13 @@ export const useEditorStore = create<EditorState>((set, get) => {
   let activeCommandDocumentPublication: CommandDocumentPublicationAttempt | null = null;
   const historyTransactionSentinel: Command = { label: 'History transition', do: () => undefined, undo: () => undefined };
   let documentReplacementEpoch = 0;
-  let activeDocumentTransition: DocumentTransitionToken | null = null;
+  let activeDocumentTransition: {
+    readonly token: DocumentTransitionToken;
+    /** Captured before any token-authorized replacement can occur. */
+    readonly rollbackSession: EditorDocumentSession;
+    phase: 'running' | 'quarantined' | 'recovering';
+    quarantine: StudioPublicationTransitionQuarantine | null;
+  } | null = null;
   const createHistoryThumbnailCache = (): HistoryThumbnailCache => new HistoryThumbnailCache(() => {
     set((state) => ({ historyThumbnailVersion: state.historyThumbnailVersion + 1 }));
   });
@@ -2093,11 +2142,34 @@ export const useEditorStore = create<EditorState>((set, get) => {
     activeDocumentIsolation !== null && token === activeDocumentIsolation.token;
 
   const assertDocumentTransitionAllowed = (token?: DocumentTransitionToken): void => {
-    if (token !== undefined && token !== activeDocumentTransition) {
+    if (token !== undefined && token !== activeDocumentTransition?.token) {
       throw new Error('The document-transition capability is not active.');
     }
-    if (activeDocumentTransition !== null && token !== activeDocumentTransition) {
+    if (activeDocumentTransition?.phase === 'quarantined') {
+      throw new Error('Studio publication recovery is required before editing can continue.');
+    }
+    if (activeDocumentTransition !== null && token !== activeDocumentTransition.token) {
       throw new Error('A document tab is still loading; wait before changing the editor document.');
+    }
+  };
+
+  const restoreHeldStudioPublicationQuarantine = (
+    transition: NonNullable<typeof activeDocumentTransition>,
+  ): void => {
+    const quarantine = transition.quarantine;
+    if (!quarantine) {
+      throw new Error('Studio publication quarantine state is missing.');
+    }
+    transition.phase = 'quarantined';
+    try {
+      set({ studioPublicationTransitionQuarantine: quarantine });
+    } catch (error) {
+      if (get().studioPublicationTransitionQuarantine !== quarantine) {
+        throw error;
+      }
+    }
+    if (get().studioPublicationTransitionQuarantine !== quarantine) {
+      throw new Error('Studio publication quarantine was not published by the host.');
     }
   };
 
@@ -2185,6 +2257,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
       ? setDocumentForLayerMutation(document, session, session.selectedLayerIds)
       : null;
     set({
+      documentReplacementEpoch,
       document,
       dirty: session.dirty,
       savedProjectName: session.savedProjectName,
@@ -2365,6 +2438,10 @@ export const useEditorStore = create<EditorState>((set, get) => {
   };
 
   const disposeCommandsThatRemainDetached = (candidates: readonly Command[]): void => {
+    // Disposal releases retained resource/history closures and is therefore a
+    // document mutation for transition purposes. A publication quarantine must
+    // never be able to tear down its live rollback/session evidence.
+    assertDocumentTransitionAllowed();
     const errors: unknown[] = [];
     const seen = new Set<Command>();
     const disposed = new Set<Command>();
@@ -2450,6 +2527,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
   };
 
   const disposeRetiredHistoryAfterPublish = (plan: HistoryPushPlan): void => {
+    assertDocumentTransitionAllowed();
     try {
       disposeCommandsThatRemainDetached(plan.retiredCommands);
     } catch {
@@ -2959,6 +3037,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
   const state: Partial<EditorState> = {
     automationDocumentIsolationActive: false,
     automationIsolationQuarantine: null,
+    documentReplacementEpoch: 0,
+    studioPublicationTransitionQuarantine: null,
     documentStartContext: null,
     document: null,
     dirty: false,
@@ -2980,18 +3060,109 @@ export const useEditorStore = create<EditorState>((set, get) => {
     vectorSelection: null,
     resourceBridge: null,
     acquireDocumentTransition: () => {
+      // A transition baseline must be a settled, complete session rather than
+      // a subscriber-observed midpoint of an undo/redo or command publish.
+      assertHistoryTransactionIdle();
+      if (activeDocumentIsolation !== null || get().automationDocumentIsolationActive) {
+        throw new Error('An automation variant is still restoring the active document.');
+      }
       if (activeDocumentTransition !== null) {
         throw new Error('Another document tab is still loading.');
       }
       const token = Object.freeze({}) as DocumentTransitionToken;
-      activeDocumentTransition = token;
+      activeDocumentTransition = {
+        token,
+        rollbackSession: get().captureDocumentSession(),
+        phase: 'running',
+        quarantine: null,
+      };
       return token;
     },
     releaseDocumentTransition: (token) => {
-      if (token !== activeDocumentTransition) {
+      if (token !== activeDocumentTransition?.token) {
         throw new Error('The document-transition capability is not active.');
       }
+      if (activeDocumentTransition.phase !== 'running') {
+        throw new Error('Studio publication recovery is required before editing can continue.');
+      }
       activeDocumentTransition = null;
+    },
+    quarantineStudioPublicationTransition: (token, phase, reason) => {
+      if (token !== activeDocumentTransition?.token) {
+        throw new Error('The document-transition capability is not active.');
+      }
+      if (activeDocumentTransition.phase !== 'running') {
+        throw new Error('Studio publication recovery is required before editing can continue.');
+      }
+      activeDocumentTransition.phase = 'quarantined';
+      const quarantine: StudioPublicationTransitionQuarantine = Object.freeze({
+        kind: 'studio-publication',
+        phase,
+        reason,
+        documentId: get().document?.id ?? null,
+        documentReplacementEpoch,
+      });
+      activeDocumentTransition.quarantine = quarantine;
+      try {
+        set({ studioPublicationTransitionQuarantine: quarantine });
+      } catch (error) {
+        // Zustand may publish before a subscriber throws. The closure-held
+        // transition remains quarantined either way, so no thrown observer can
+        // reopen document mutation authority.
+        if (get().studioPublicationTransitionQuarantine !== quarantine) {
+          throw error;
+        }
+      }
+      if (get().studioPublicationTransitionQuarantine !== quarantine) {
+        throw new Error('Studio publication quarantine was not published by the host.');
+      }
+    },
+    recoverStudioPublicationTransition: (token) => {
+      const transition = activeDocumentTransition;
+      if (token !== transition?.token) {
+        throw new Error('The document-transition capability is not active.');
+      }
+      if (transition.phase !== 'quarantined' || transition.quarantine === null) {
+        throw new Error('Studio publication recovery is not required.');
+      }
+
+      transition.phase = 'recovering';
+      try {
+        assertHistoryTransactionIdle();
+        activeHistoryTransaction = historyTransactionSentinel;
+        try {
+          restoreDocumentSessionWithinTransaction(transition.rollbackSession, undefined, token);
+        } finally {
+          activeHistoryTransaction = null;
+        }
+        if (!editorDocumentSessionsEqual(get().captureDocumentSession(), transition.rollbackSession)) {
+          throw new Error('Studio publication recovery did not restore the exact document session.');
+        }
+        try {
+          set({ studioPublicationTransitionQuarantine: null });
+        } catch (error) {
+          if (get().studioPublicationTransitionQuarantine !== null) {
+            throw error;
+          }
+        }
+        // `set` synchronously notifies subscribers. Audit after the clear so a
+        // subscriber cannot swap the restored session, reintroduce a stale
+        // quarantine, or replace the held transition underneath this release.
+        if (activeDocumentTransition !== transition
+          || transition.phase !== 'recovering'
+          || get().studioPublicationTransitionQuarantine !== null
+          || !editorDocumentSessionsEqual(get().captureDocumentSession(), transition.rollbackSession)) {
+          throw new Error('Studio publication recovery changed while its release was being published.');
+        }
+        activeDocumentTransition = null;
+      } catch (error) {
+        // Recovering is a mutation phase too. Return to the held quarantine on
+        // every failure, including a subscriber exception after publication.
+        if (activeDocumentTransition === transition) {
+          restoreHeldStudioPublicationQuarantine(transition);
+        }
+        throw error;
+      }
     },
     assertDocumentTransitionIdle: () => {
       assertDocumentTransitionAllowed();
@@ -3024,6 +3195,9 @@ export const useEditorStore = create<EditorState>((set, get) => {
       };
     },
     acquireDocumentIsolation: (documentId, options = {}) => {
+      // A tab transition has its own exact capability and rollback witness.
+      // Never overlap it with the permissive/strict automation authority.
+      assertDocumentTransitionAllowed();
       const document = get().document;
 
       if (!document || document.id !== documentId) {
@@ -3374,7 +3548,32 @@ export const useEditorStore = create<EditorState>((set, get) => {
 
       return result as T;
     },
-    disposeDocumentSession: (session) => {
+    disposeDocumentSession: (session, transitionToken) => {
+      const transition = activeDocumentTransition;
+      if (transition === null) {
+        if (transitionToken !== undefined) {
+          throw new Error('The document-transition capability is not active.');
+        }
+      } else {
+        if (transitionToken !== transition.token) {
+          throw new Error(transition.phase === 'running'
+            ? 'A document tab is still loading; wait before changing the editor document.'
+            : 'Studio publication recovery is required before editing can continue.');
+        }
+        if (transition.phase !== 'running') {
+          throw new Error('Studio publication recovery is required before editing can continue.');
+        }
+        // Captured sessions retain the exact source document/history/resource
+        // identities needed to recover this transition. Reject both the
+        // object and any snapshot that aliases those disposable resources.
+        const rollback = transition.rollbackSession;
+        if (session === rollback
+          || (session.document !== null && session.document === rollback.document)
+          || session.history === rollback.history
+          || session.layerThumbnails === rollback.layerThumbnails) {
+          throw new Error('The document-transition rollback session cannot be disposed.');
+        }
+      }
       const errors: unknown[] = [];
       try {
         clearHistoryState(session.history);
@@ -3414,6 +3613,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
         const canFit = installedDocument !== null && hasMeasuredCanvas(state.canvasSize);
 
         return {
+          documentReplacementEpoch,
           document: installedDocument,
           dirty: options?.dirty ?? false,
           savedProjectName: options?.savedProjectName ?? null,
@@ -3574,6 +3774,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
         const canFit = hasMeasuredCanvas(state.canvasSize);
 
         return {
+          documentReplacementEpoch,
           document,
           dirty: true,
           savedProjectName: null,
