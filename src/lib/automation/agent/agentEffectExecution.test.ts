@@ -42,11 +42,14 @@ describe('agent effect execution', () => {
 
   it('fails closed for selection, stale/ABA bindings, lock, cancellation, no-op, and mismatched index/op', async () => {
     const document = fixture(); document.layers[0]!.effects = [createAdjustmentNode('vibrance')]; useEditorStore.getState().setDocument(document); const [doc, layer] = bindings(document);
-    const update = { action: 'update', target: 'layer', layer: 'layer-1', effectIndex: 0, op: 'vibrance', params: {} };
+    const update = { action: 'update', target: 'layer', layer: 'layer-1', effectIndex: 0, op: 'vibrance', params: { vibrance: 0 } };
+    // An update must name at least one parameter, so an empty payload is refused
+    // at parse rather than reaching the planner and settling as a no-op.
+    expect((await executeAgentManageEffectV1(doc, layer, { ...update, params: {} }, { gate: gate() })).code).toBe('invalid-effect');
     expect((await executeAgentManageEffectV1(doc, layer, update, { gate: gate() })).code).toBe('no-op');
     document.selection = createFullSelection(20, 20); expect((await executeAgentManageEffectV1(doc, layer, update, { gate: gate() })).code).toBe('selection-active'); document.selection = null;
     expect((await executeAgentManageEffectV1({ ...doc, revision: 7 }, layer, update, { gate: gate() })).code).toBe('revision-changed');
-    expect((await executeAgentManageEffectV1(doc, layer, { ...update, op: 'exposure' }, { gate: gate() })).code).toBe('handle-invalid');
+    expect((await executeAgentManageEffectV1(doc, layer, { ...update, op: 'exposure', params: { exposure: 0 } }, { gate: gate() })).code).toBe('handle-invalid');
     expect((await executeAgentManageEffectV1(doc, layer, update, { gate: new AutomationExecutionGate() })).code).toBe('lock-unavailable');
     expect((await executeAgentManageEffectV1(doc, layer, update, { gate: gate(), assertActive: () => false })).code).toBe('cancelled');
     useEditorStore.getState().setDocument({ ...document, layers: [...document.layers] }); expect((await executeAgentManageEffectV1(doc, layer, update, { expectedDocument: document, gate: gate() })).code).toBe('document-changed');

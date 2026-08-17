@@ -835,7 +835,7 @@ describe('agent provider turn v1', () => {
     expect(JSON.stringify(bareSeen[0]?.input)).toContain('IMAGE 1 — current');
   });
 
-  it('labels extra previewParts in manifest order and skips a dimension mismatch instead of mislabeling (ADR 0033)', async () => {
+  it('labels extra previewParts in manifest order and refuses any part it cannot bind exactly (ADR 0033)', async () => {
     // Distinct wire-valid PNG payloads so each label's bytes are attributable.
     const beforeUrl = 'data:image/png;base64,iVBORw0KGgoA';   // 9 decoded bytes
     const previewUrl = 'data:image/png;base64,iVBORw0KGgo=';  // 8 decoded bytes
@@ -867,10 +867,10 @@ describe('agent provider turn v1', () => {
     expect(parts[(images[1]?.index ?? 0) - 1]).toEqual({ text: 'IMAGE 2 — after', type: 'input_text' });
     expect(images[1]?.part.image_url).toBe(previewUrl);
     expect(images.every(({ part }) => part.detail === 'high')).toBe(true);
-    // A manifest part whose stated dimensions disagree with the only image
-    // available for it is skipped outright, and the surviving part keeps its
-    // own index-based label — nothing is ever mislabeled.
-    const mismatched = {
+    // Rather than skip an unbindable part and risk a mislabel, the wire fails
+    // closed. A manifest may state exactly one primary part, so a second one
+    // is refused outright — the 1x1 preview can never pose as a 4x4 'after'.
+    const twoPrimaries = {
       ...request,
       observation: {
         ...request.observation,
@@ -881,17 +881,14 @@ describe('agent provider turn v1', () => {
         },
       },
     };
-    const mismatchSeen: OpenAiResponsesRequest[] = [];
-    await run(call('gimpshop_get_status'), { request: mismatched, responder: async (providerRequest) => { mismatchSeen.push(structuredClone(providerRequest)); return call('gimpshop_get_status'); } });
-    const mismatchParts = (mismatchSeen[0]?.input as Array<{ content: Array<{ text?: string; type: string; image_url?: string }> }>)[0]?.content ?? [];
-    const mismatchImages = mismatchParts.filter((part) => part.type === 'input_image');
-    expect(mismatchImages).toHaveLength(1);
-    expect(mismatchImages[0]?.image_url).toBe(previewUrl);
-    const labels = JSON.stringify(mismatchParts);
-    // The 1x1 preview cannot pose as the 4x4 'after': that part is skipped
-    // and the preview rides only under its dimension-matching 'current' label.
-    expect(labels).toContain('IMAGE 2 — current');
-    expect(labels).not.toContain('IMAGE 1 — after');
+    await expect(run(call('gimpshop_get_status'), { request: twoPrimaries })).rejects.toThrow('Agent Run request is invalid.');
+    // Likewise an extra part must arrive at exactly the dimensions its
+    // manifest entry states; a disagreement refuses the turn, never relabels.
+    const mismatchedExtra = {
+      ...withParts,
+      previewParts: [{ byteLength: 9, dataUrl: beforeUrl, height: 3, role: 'before', sha256: 'b'.repeat(64), width: 3 }],
+    };
+    await expect(run(call('gimpshop_get_status'), { request: mismatchedExtra })).rejects.toThrow('Agent Run request is invalid.');
   });
 
   it('collapses the folded declarations onto their unchanged parsers (ADR 0032)', async () => {
