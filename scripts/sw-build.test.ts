@@ -10,6 +10,7 @@ import {
   isOnDemandCreativeStudioAssetPath,
   isOnDemandHistoryRecorderAssetPath,
   isOnDemandLocalSegmentationAssetPath,
+  isOnDemandLocalSegmentationJavaScriptAssetPath,
   isOnDemandRawDecoderAssetPath,
   rewriteServiceWorkerVersion,
   standalonePrecachePaths,
@@ -143,6 +144,7 @@ describe('buildPrecacheManifest', () => {
         'provenance-lazy/pixel-provenance-abc123.js',
         'creative-studio-lazy/workspace-abc123.js',
         'history-recorder-lazy/replay-abc123.js',
+        'segmentation-lazy/local-segmentation-abc123.js',
       ]),
     ) as string[];
     // The specialist RAW decoder (ADR 0011) and the ~54 MB LiteRT
@@ -156,6 +158,7 @@ describe('buildPrecacheManifest', () => {
     expect(list).not.toContain('./provenance-lazy/pixel-provenance-abc123.js');
     expect(list).not.toContain('./creative-studio-lazy/workspace-abc123.js');
     expect(list).not.toContain('./history-recorder-lazy/replay-abc123.js');
+    expect(list).not.toContain('./segmentation-lazy/local-segmentation-abc123.js');
     // A lookalike nested below assets is normal install surface, never an
     // unmeasured optional-root exemption.
     expect(JSON.parse(buildPrecacheManifest(['assets/lut-lazy/lookalike.js']))).toContain('./assets/lut-lazy/lookalike.js');
@@ -179,6 +182,13 @@ describe('buildPrecacheManifest', () => {
     expect(isOnDemandLocalSegmentationAssetPath('assets/litert-wasm-shim.js')).toBe(false);
     expect(isOnDemandLocalSegmentationAssetPath('assets/tflite-loader.js')).toBe(false);
     expect(isOnDemandLocalSegmentationAssetPath('assets/index-abc123.js')).toBe(false);
+  });
+
+  it('matches only the reviewed top-level local-segmentation JavaScript root', () => {
+    expect(isOnDemandLocalSegmentationJavaScriptAssetPath('segmentation-lazy/local-segmentation-abc.js')).toBe(true);
+    expect(isOnDemandLocalSegmentationJavaScriptAssetPath('./segmentation-lazy/litert-runtime-abc.js')).toBe(true);
+    expect(isOnDemandLocalSegmentationJavaScriptAssetPath('assets/segmentation-lazy/local-segmentation-abc.js')).toBe(false);
+    expect(isOnDemandLocalSegmentationJavaScriptAssetPath('assets/segmentation-lazy-shim.js')).toBe(false);
   });
 
   it('matches only the stable Agent Run path segment', () => {
@@ -237,5 +247,13 @@ describe('standalonePrecachePaths', () => {
     )) as string[];
     expect(absent.some((path) => path.includes('history-recorder-lazy/'))).toBe(false);
     expect(present.some((path) => path.includes('history-recorder-lazy/'))).toBe(false);
+  });
+
+  it('omits segmentation JavaScript without granting nested lookalikes an exemption', () => {
+    const list = JSON.parse(standalonePrecachePaths(
+      ['app.js', 'segmentation-lazy/lookalike.js'], [], [], { segmentation: ['local-segmentation-abc.js'] },
+    )) as string[];
+    expect(list).not.toContain('./segmentation-lazy/local-segmentation-abc.js');
+    expect(list).toContain('./assets/segmentation-lazy/lookalike.js');
   });
 });

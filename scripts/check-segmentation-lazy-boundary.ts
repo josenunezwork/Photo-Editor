@@ -1,0 +1,110 @@
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+const dist = resolve(process.cwd(), 'dist');
+
+function sourcesFor(distPath: string, file: string): string[] | null {
+  const path = resolve(distPath, 'segmentation-lazy', `${file}.map`);
+  if (!existsSync(path)) return null;
+  const parsed = JSON.parse(readFileSync(path, 'utf8')) as { sources?: unknown };
+  return Array.isArray(parsed.sources)
+    ? parsed.sources.filter((source): source is string => typeof source === 'string')
+    : [];
+}
+
+const LOCAL_SEGMENTATION_SOURCES = [
+  'src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionHost.tsx',
+  'src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionDialog.tsx',
+  'src/ui/canvas/segmentation-lazy/localSegmentationRuntime.ts',
+  'src/ui/automation/LocalSegmentationMaskPanel.tsx',
+  'src/lib/automation/spatial/localSegmentation.ts',
+] as const;
+
+const REVIEWED_EAGER_SEGMENTATION_SOURCES = [
+  '/localSegmentationAcceptedStore.ts',
+  '/localSegmentationRemoveBackground.ts',
+] as const;
+
+function isUnreviewedSegmentationImplementationSource(source: string): boolean {
+  const implementationFamily = source.includes('/localSegmentation')
+    || source.includes('/LocalSegmentation')
+    || source.includes('/segmentation-lazy/');
+  return implementationFamily
+    && !REVIEWED_EAGER_SEGMENTATION_SOURCES.some((suffix) => source.endsWith(suffix));
+}
+
+/** Proves the shipped first-use root, not merely the manual-chunk source rule. */
+export function evaluateSegmentationLazyArtifact(distPath = dist): string[] {
+  const errors: string[] = [];
+  const root = resolve(distPath, 'segmentation-lazy');
+  const assets = resolve(distPath, 'assets');
+  if (!existsSync(root) || !existsSync(assets)) {
+    return ['Segmentation lazy boundary: missing emitted segmentation-lazy/assets directories; run npm run build first'];
+  }
+  const files = readdirSync(root).filter((file) => file.endsWith('.js'));
+  const local = files.find((file) => /^local-segmentation-[^/]+\.js$/.test(file));
+  const litert = files.find((file) => /^litert-runtime-[^/]+\.js$/.test(file));
+  if (!local || !litert) return ['Segmentation lazy boundary: missing reviewed local-segmentation or litert-runtime chunk'];
+
+  const localSources = sourcesFor(distPath, local);
+  const litertSources = sourcesFor(distPath, litert);
+  if (localSources === null || litertSources === null) {
+    return ['Segmentation lazy boundary: missing local-segmentation or litert-runtime sourcemap'];
+  }
+  for (const source of LOCAL_SEGMENTATION_SOURCES) {
+    if (!localSources.some((candidate) => candidate.endsWith(source))) {
+      errors.push(`Segmentation lazy boundary: ${local} is missing ${source}`);
+    }
+  }
+  for (const source of localSources) {
+    if (!LOCAL_SEGMENTATION_SOURCES.some((allowed) => source.endsWith(allowed))) {
+      errors.push(`Segmentation lazy boundary: ${local} contains unreviewed source ${source}`);
+    }
+  }
+  if (!litertSources.some((source) => source.includes('node_modules/@litertjs/'))) {
+    errors.push(`Segmentation lazy boundary: ${litert} is missing LiteRT JavaScript sources`);
+  }
+  for (const source of litertSources) {
+    if (!source.includes('node_modules/@litertjs/')) {
+      errors.push(`Segmentation lazy boundary: ${litert} contains unreviewed source ${source}`);
+    }
+  }
+
+  const leakedImplementations = readdirSync(assets)
+    .filter((file) => /local[-_]?segmentation/i.test(file) && file.endsWith('.js'));
+  if (leakedImplementations.length > 0) {
+    errors.push('Segmentation lazy boundary: implementation remains under assets/: ' + leakedImplementations.join(', '));
+  }
+  for (const map of readdirSync(assets).filter((file) => file.endsWith('.js.map'))) {
+    const parsed = JSON.parse(readFileSync(resolve(assets, map), 'utf8')) as { sources?: unknown };
+    const assetSources = Array.isArray(parsed.sources) ? parsed.sources.filter((source): source is string => typeof source === 'string') : [];
+    if (assetSources.some(isUnreviewedSegmentationImplementationSource)) {
+      errors.push('Segmentation lazy boundary: normal asset sourcemap reaches local segmentation implementation: ' + map);
+    }
+  }
+
+  const index = readFileSync(resolve(distPath, 'index.html'), 'utf8');
+  if (index.includes('segmentation-lazy/')) {
+    errors.push('Segmentation lazy boundary: index.html modulepreloads a first-use segmentation chunk');
+  }
+  const manifestPath = resolve(distPath, 'precache-manifest.json');
+  if (existsSync(manifestPath)) {
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as unknown;
+    if (Array.isArray(manifest) && manifest.some((entry) => typeof entry === 'string' && entry.includes('segmentation-lazy/'))) {
+      errors.push('Segmentation lazy boundary: standalone precache warms a first-use segmentation chunk');
+    }
+  }
+  return errors;
+}
+
+function run(): void {
+  const errors = evaluateSegmentationLazyArtifact();
+  if (errors.length > 0) {
+    for (const error of errors) console.error(error);
+    process.exitCode = 1;
+  } else {
+    console.log('Segmentation lazy boundary: host and LiteRT JavaScript are first-use only; model/WASM readiness remains separately gated.');
+  }
+}
+
+if (!process.env.VITEST && !process.env.SEGMENTATION_BOUNDARY_IMPORTED) run();

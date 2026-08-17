@@ -6,10 +6,11 @@ const root = resolve(import.meta.dirname, '../../../..');
 
 describe('local segmentation first-use source boundary', () => {
   it('keeps CanvasView at an explicit retryable first-use import and the LiteRT runtime inside the bounded directory', async () => {
-    const [canvas, host, runtime] = await Promise.all([
+    const [canvas, host, runtime, config] = await Promise.all([
       readFile(resolve(root, 'src/ui/canvas/CanvasView.tsx'), 'utf8'),
       readFile(resolve(root, 'src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionHost.tsx'), 'utf8'),
       readFile(resolve(root, 'src/ui/canvas/segmentation-lazy/localSegmentationRuntime.ts'), 'utf8'),
+      readFile(resolve(root, 'vite.config.ts'), 'utf8'),
     ]);
     expect(canvas).toContain("import('./segmentation-lazy/LocalSegmentationSelectionHost')");
     expect(canvas).not.toContain("import('./LocalSegmentationSelectionDialog')");
@@ -18,6 +19,9 @@ describe('local segmentation first-use source boundary', () => {
     expect(host).toContain("domain: 'gimpshop-web:local-selection-source:v1'");
     expect(host).toContain('runtime.initialize(controller.signal)');
     expect(runtime).toContain("import('@litertjs/core')");
+    expect(config).toContain("LocalSegmentationSelectionDialog.tsx");
+    expect(config).toContain("LocalSegmentationMaskPanel.tsx");
+    expect(config).toContain("automation/spatial/localSegmentation.ts");
   });
 
   it('records the honest cold-offline failure copy before the host can request a composite readback', async () => {

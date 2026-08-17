@@ -11,6 +11,7 @@ import {
   isPixelProvenanceOnDemandChunkName,
   isPerformanceOnDemandChunkName,
   isCullOnDemandChunkName,
+  isLocalSegmentationOnDemandChunkName,
 } from './scripts/chunk-policy';
 import { buildCspHeaderValue, buildCspMetaValue, type CspBuildMode } from './src/lib/security/cspPolicy';
 import { localAiCompanionPlugin } from './scripts/local-ai-companion-plugin';
@@ -138,6 +139,7 @@ function hostedArtifactBoundary() {
         cull: emittedFiles(resolve(dist, 'cull-lazy')),
         historyRecorder: emittedFiles(resolve(dist, 'history-recorder-lazy')),
         creativeStudio: emittedFiles(resolve(dist, 'creative-studio-lazy')),
+        segmentation: emittedFiles(resolve(dist, 'segmentation-lazy')),
       };
       writeFileSync(
         resolve(dist, 'precache-manifest.json'),
@@ -227,6 +229,7 @@ export default defineConfig(({ command }) => {
           const isPixelProvenanceChunk = isPixelProvenanceOnDemandChunkName(chunk.name);
           const isPerformanceChunk = isPerformanceOnDemandChunkName(chunk.name);
           const isCullChunk = isCullOnDemandChunkName(chunk.name);
+          const isLocalSegmentationChunk = isLocalSegmentationOnDemandChunkName(chunk.name);
           return isAgentRunChunk
             ? 'agent-lazy/[name]-[hash].js'
             : isLutPickerChunk
@@ -237,9 +240,11 @@ export default defineConfig(({ command }) => {
                   ? 'performance-lazy/[name]-[hash].js'
                 : isCullChunk
                     ? 'cull-lazy/[name]-[hash].js'
-                  : chunk.name === 'history-recipe-recorder'
-                    ? 'history-recorder-lazy/[name]-[hash].js'
-                    : 'assets/[name]-[hash].js';
+                    : isLocalSegmentationChunk
+                      ? 'segmentation-lazy/[name]-[hash].js'
+                      : chunk.name === 'history-recipe-recorder'
+                        ? 'history-recorder-lazy/[name]-[hash].js'
+                        : 'assets/[name]-[hash].js';
         },
         // Peel the heavy, downstream-only libraries (Radix primitives, the
         // icon set) into their own long-lived cache chunks so app edits don't
@@ -260,6 +265,15 @@ export default defineConfig(({ command }) => {
           if (id.endsWith('/src/ui/panels/properties/lutImport.ts') || id.endsWith('/src/lib/lutCube.ts')) return 'lut-picker';
           if (id.endsWith('/src/ui/canvas/PerfHud.tsx')) return 'performance-hud';
           if (id.endsWith('/src/ui/projects/CullMode.tsx')) return 'cull-mode';
+          // Exact reviewed entry modules only: a filename/path substring would
+          // let a future canvas graph escape install caching without review.
+          if (
+            id.endsWith('/src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionHost.tsx')
+            || id.endsWith('/src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionDialog.tsx')
+            || id.endsWith('/src/ui/canvas/segmentation-lazy/localSegmentationRuntime.ts')
+            || id.endsWith('/src/ui/automation/LocalSegmentationMaskPanel.tsx')
+            || id.endsWith('/src/lib/automation/spatial/localSegmentation.ts')
+          ) return 'local-segmentation';
           // Pixel provenance is a rare explicit View inspector. Its readback
           // placement already uses dynamic imports; stable roots keep the
           // inspector and evaluator out of every install until first use.
@@ -315,6 +329,9 @@ export default defineConfig(({ command }) => {
           // shortcut infrastructure. Keep that eager core in its own cache chunk
           // so ordinary AppShell changes do not push the main entry over budget.
           if (id.endsWith('/src/lib/keymap.ts')) return 'editor-core';
+          // LiteRT's JS runtime is reachable only through the exact reviewed
+          // local segmentation runtime above; model and WASM retain their
+          // separately reviewed first-use paths.
           if (id.includes('node_modules/@litertjs/')) return 'litert-runtime';
           if (!id.includes('node_modules')) return undefined;
           if (

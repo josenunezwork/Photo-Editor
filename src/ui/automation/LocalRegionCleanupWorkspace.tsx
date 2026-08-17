@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Component, lazy, Suspense, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { decodeBlobToImageData, downloadBlob } from '@/lib/export/encode';
 import {
@@ -13,7 +13,7 @@ import type {
   AcceptedLocalSegmentationMask,
   LocalSegmentationSourceBinding,
 } from '@/lib/automation/spatial/localSegmentation';
-import { readAcceptedLocalSegmentationAlpha8 } from '@/lib/automation/spatial/localSegmentation';
+import { readAcceptedLocalSegmentationAlpha8 } from '@/lib/automation/spatial/localSegmentationAcceptedStore';
 import {
   addLocalRegionCleanupRegion,
   createLastApprovedLocalRegionDraft,
@@ -100,9 +100,9 @@ import type { LocalSpatialTreatment } from '@/lib/automation/spatial/localSpatia
 import type { LibraryProject } from '@/lib/library/types';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useEditorStore } from '@/state/editorStore';
+import { isModulePreloadError } from '@/lib/errorLog';
 import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
 import { LocalRegionSuggestionPanel } from './LocalRegionSuggestionPanel';
-import { LocalSegmentationMaskPanel } from './LocalSegmentationMaskPanel';
 import { validRegionSuggestionQuery } from './regionSuggestionUiModel';
 import {
   automationExecutionGate,
@@ -119,6 +119,33 @@ const REGIONAL_BLUR_CAPACITY_ERROR =
   'This device cannot prepare the reviewed Regional Blur at this full resolution.';
 const LAST_APPROVED_DRAFT_ERROR =
   'Last approved regions could not be reused for this Source. Start fresh and mark regions locally.';
+
+export class LocalSegmentationPanelLoadBoundary extends Component<{
+  readonly children: ReactNode;
+  readonly retryKey: number;
+  readonly onRetry: () => void;
+}, { readonly error: Error | null }> {
+  state: { readonly error: Error | null } = { error: null };
+
+  static getDerivedStateFromError(error: Error): { readonly error: Error } {
+    return { error };
+  }
+
+  componentDidUpdate(previous: Readonly<{ retryKey: number }>): void {
+    if (previous.retryKey !== this.props.retryKey && this.state.error) this.setState({ error: null });
+  }
+
+  render(): ReactNode {
+    if (!this.state.error) return this.props.children;
+    if (!isModulePreloadError(this.state.error)) throw this.state.error;
+    return (
+      <section aria-live="polite" className="mt-3 rounded border border-warn-border bg-warn-surface p-3" role="status">
+        <p className="text-[11px] leading-4 text-secondary">Local segmentation needs to load once while you’re online. No segmentation candidate was generated; no pixels were changed or left this device. Your manual rectangle regions remain available.</p>
+        <button className="focus-ring mt-2 min-h-11 rounded border border-border px-3 hover:bg-hover" onClick={this.props.onRetry} type="button">Try Local Segmentation Again</button>
+      </section>
+    );
+  }
+}
 
 export type LocalRegionExecutionGateMode = 'blocked' | 'exclusive' | 'local-only';
 
@@ -387,6 +414,10 @@ export function LocalRegionCleanupWorkspace({
     useState<AcceptedLocalSegmentationMask | null>(null);
   const [segmentationBinding, setSegmentationBinding] =
     useState<LocalSegmentationSourceBinding | null>(null);
+  const [segmentationPanelAttempt, setSegmentationPanelAttempt] = useState(0);
+  const LocalSegmentationMaskPanel = useMemo(() => lazy(() => import('./LocalSegmentationMaskPanel').then((module) => ({
+    default: module.LocalSegmentationMaskPanel,
+  }))), [segmentationPanelAttempt]);
   const stagedMaskRef = useRef<string | null>(null);
   const previewUrlRef = useRef<string | null>(null);
   const resultUrlRef = useRef<string | null>(null);
@@ -1960,21 +1991,25 @@ export function LocalRegionCleanupWorkspace({
             </p>
           </fieldset>
           {segmentationBinding ? (
-            <LocalSegmentationMaskPanel
-              binding={segmentationBinding}
-              disabled={busy}
-              onAccepted={(acceptedMask) => {
-                discardReviewed();
-                setLastApprovedRegionsDraft(null);
-                setRegions([]);
-                setDrafts({});
-                setFieldErrors({});
-                setSegmentationMask(acceptedMask);
-                setMessage('Local segmentation mask accepted. Choose Preview Local Result to review the exact treatment.');
-              }}
-              source={materialization.file}
-              treatment={treatment}
-            />
+            <LocalSegmentationPanelLoadBoundary onRetry={() => setSegmentationPanelAttempt((value) => value + 1)} retryKey={segmentationPanelAttempt}>
+              <Suspense fallback={<p className="mt-3 text-[11px] text-muted" role="status">Loading the local segmentation review…</p>}>
+                <LocalSegmentationMaskPanel
+                  binding={segmentationBinding}
+                  disabled={busy}
+                  onAccepted={(acceptedMask) => {
+                    discardReviewed();
+                    setLastApprovedRegionsDraft(null);
+                    setRegions([]);
+                    setDrafts({});
+                    setFieldErrors({});
+                    setSegmentationMask(acceptedMask);
+                    setMessage('Local segmentation mask accepted. Choose Preview Local Result to review the exact treatment.');
+                  }}
+                  source={materialization.file}
+                  treatment={treatment}
+                />
+              </Suspense>
+            </LocalSegmentationPanelLoadBoundary>
           ) : (
             <p className="mt-3 text-[11px] text-muted" role="status">
               Local segmentation becomes available after the exact Source preview finishes loading. Manual rectangle regions remain available.

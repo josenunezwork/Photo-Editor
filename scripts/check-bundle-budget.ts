@@ -7,6 +7,8 @@ import { gzipSync } from 'node:zlib';
 // does not execute its own CLI report while the central gate is composing it.
 process.env.COMMAND_PALETTE_BOUNDARY_IMPORTED = '1';
 const { evaluateCommandPaletteArtifact } = await import('./check-command-palette-boundary');
+process.env.SEGMENTATION_BOUNDARY_IMPORTED = '1';
+const { evaluateSegmentationLazyArtifact } = await import('./check-segmentation-lazy-boundary');
 
 // Bundle-size budget over the STANDALONE production build's JavaScript.
 //
@@ -233,6 +235,7 @@ export const BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES = [
   'cull-lazy',
   'history-recorder-lazy',
   'creative-studio-lazy',
+  'segmentation-lazy',
 ] as const;
 
 // Install-precache membership guard for the standalone/PWA artifact.
@@ -254,6 +257,8 @@ export const BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES = [
 //   • `lut-lazy/` — the local `.cube` parser behind a human file-picker
 //     gesture. Existing LUT documents use the normal offline renderer.
 //   • `provenance-lazy/` — the explicit Pixel Provenance inspector/evaluator.
+//   • `segmentation-lazy/` — the local candidate host and LiteRT JavaScript
+//     runtime; model and WASM already have their own reviewed paths.
 // The worker's stale-while-revalidate fetch handler still caches all three after
 // their first real use, so offline-after-first-use is preserved.
 // `scripts/sw-build.ts` does the filtering; this gate proves it stayed done.
@@ -269,6 +274,7 @@ export const PRECACHE_ON_DEMAND_PATH_SEGMENTS = [
   // Reserved rather than inferred: Creative Studio must opt into this root
   // before it can avoid the offline install surface.
   'creative-studio-lazy/',
+  'segmentation-lazy/',
 ] as const;
 
 /**
@@ -285,6 +291,7 @@ export const NON_AGENT_ON_DEMAND_JS_ROOTS = [
   'cull-lazy',
   'history-recorder-lazy',
   'creative-studio-lazy',
+  'segmentation-lazy',
 ] as const;
 export const PRECACHE_ON_DEMAND_EXTENSIONS = ['.tflite'] as const;
 
@@ -853,6 +860,7 @@ function run(): void {
       }),
       ...evaluateAgentCompanionArtifactAbsence(readJavaScriptArtifacts(dist)),
       ...evaluateCommandPaletteArtifact(dist),
+      ...evaluateSegmentationLazyArtifact(dist),
     ];
     const precached = Object.values(report.chunkGzipBytes).reduce((sum, bytes) => sum + bytes, 0);
     const onDemand = Object.values(report.onDemandChunkGzipBytes).reduce((sum, bytes) => sum + bytes, 0);

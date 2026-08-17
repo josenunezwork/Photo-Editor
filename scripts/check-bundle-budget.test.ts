@@ -56,7 +56,9 @@ describe('findUnmeasuredJavaScriptOutputs', () => {
     const dist = mkdtempSync(resolve(tmpdir(), 'gimpshop-bundle-root-'));
     try {
       mkdirSync(resolve(dist, 'assets'));
+      mkdirSync(resolve(dist, 'segmentation-lazy'));
       writeFileSync(resolve(dist, 'assets', 'index.js'), 'export {};');
+      writeFileSync(resolve(dist, 'segmentation-lazy', 'local-segmentation.js'), 'export {};');
       writeFileSync(resolve(dist, 'sw.js'), 'self.addEventListener("fetch", () => {});');
       expect(findUnmeasuredJavaScriptOutputs(dist)).toEqual([]);
       writeFileSync(resolve(dist, 'unreviewed.js'), 'export {};');
@@ -404,7 +406,7 @@ describe('evaluateBundleBudget', () => {
     ]);
     expect([...BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES]).toEqual([
       'icons-lazy', 'radix-lazy', 'raw-wasm', 'litert-wasm', 'agent-lazy', 'lut-lazy', 'provenance-lazy',
-      'performance-lazy', 'cull-lazy', 'history-recorder-lazy', 'creative-studio-lazy',
+      'performance-lazy', 'cull-lazy', 'history-recorder-lazy', 'creative-studio-lazy', 'segmentation-lazy',
     ]);
   });
 });
@@ -616,8 +618,8 @@ describe('evaluatePrecacheManifest', () => {
   });
 
   it('keeps every on-demand class in the shipped policy', () => {
-    expect([...PRECACHE_ON_DEMAND_PATH_SEGMENTS]).toEqual(['raw-wasm/', 'litert-wasm/', 'agent-lazy/', 'lut-lazy/', 'provenance-lazy/', 'performance-lazy/', 'cull-lazy/', 'history-recorder-lazy/', 'creative-studio-lazy/']);
-    expect([...NON_AGENT_ON_DEMAND_JS_ROOTS]).toEqual(['raw-wasm', 'litert-wasm', 'lut-lazy', 'provenance-lazy', 'performance-lazy', 'cull-lazy', 'history-recorder-lazy', 'creative-studio-lazy']);
+    expect([...PRECACHE_ON_DEMAND_PATH_SEGMENTS]).toEqual(['raw-wasm/', 'litert-wasm/', 'agent-lazy/', 'lut-lazy/', 'provenance-lazy/', 'performance-lazy/', 'cull-lazy/', 'history-recorder-lazy/', 'creative-studio-lazy/', 'segmentation-lazy/']);
+    expect([...NON_AGENT_ON_DEMAND_JS_ROOTS]).toEqual(['raw-wasm', 'litert-wasm', 'lut-lazy', 'provenance-lazy', 'performance-lazy', 'cull-lazy', 'history-recorder-lazy', 'creative-studio-lazy', 'segmentation-lazy']);
     expect(NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(320 * KB);
     expect([...PRECACHE_ON_DEMAND_EXTENSIONS]).toEqual(['.tflite']);
   });

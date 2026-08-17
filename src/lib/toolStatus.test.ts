@@ -30,7 +30,6 @@ import {
   paintToolStatusText,
   pickerIntentMeta,
   pickerLayerSampleWarningMeta,
-  pickerLastPickMeta,
   pickerSampleSizeToggleItems,
   pickerSourceToggleItems,
   pickerToolGuideText,
@@ -57,6 +56,7 @@ import {
   vectorToolGuideText,
   wandToolGuideText,
 } from './toolStatus';
+import { pickerLastPickMeta } from './pickerLastPickMeta';
 
 const paintOptions: Pick<
   ToolOptionsState,
@@ -807,6 +807,19 @@ describe('pickerIntentMeta', () => {
 });
 
 describe('pickerLastPickMeta', () => {
+  it('keeps the eager Menu Bar seam out of the broader tool-status catalog', () => {
+    const toolStatusSource = readFileSync(
+      fileURLToPath(new URL('./toolStatus.ts', import.meta.url)),
+      'utf8',
+    );
+    const menuBarSource = readFileSync(
+      fileURLToPath(new URL('../ui/layout/MenuBar.tsx', import.meta.url)),
+      'utf8',
+    );
+    expect(toolStatusSource).not.toContain('pickerLastPickMeta');
+    expect(menuBarSource).toContain("from '@/lib/pickerLastPickMeta'");
+  });
+
   it('stays hidden until a color has been sampled', () => {
     expect(pickerLastPickMeta(null)).toBeNull();
   });
