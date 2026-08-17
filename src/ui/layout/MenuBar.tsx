@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Component, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
 import * as DialogPrimitive from '@radix-ui/react-dialog';
@@ -8,6 +8,7 @@ import { clsx } from 'clsx';
 import { editorCommandAutomationMeta, isEditorCommandParameters, type EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import { WHOLE_LAYER_FILTER_PARAMS } from '@/ui/canvas/pixelOps/wholeLayerFilterParams';
 import { errorMessage } from '@/lib/errors';
+import { isModulePreloadError } from '@/lib/errorLog';
 import { clipboardErrorMessage, copyPaletteToClipboard, copyTextToClipboard, readPaletteFromClipboard } from '@/lib/clipboardText';
 import { CLIPBOARD_IMAGE_DOWNSCALES, clipboardImageScalePercent } from '@/lib/clipboardImage';
 import { cropToSelectionSummary } from '@/lib/cropToSelection';
@@ -32,7 +33,7 @@ import {
   useGlobalKeymap,
 } from '@/lib/keymap';
 import { commandAliasKeywords, mergeCommandKeywords } from '@/lib/commandAliases';
-import { commandPaletteLauncherMeta, type PaletteCommand } from '@/lib/commandPalette';
+import { commandPaletteLauncherMeta, type PaletteCommand } from '@/lib/commandPaletteCore';
 import { contextualActionBarVisibilityMeta, runContextualActionBarSuggestion } from '@/lib/contextualActionBar';
 import { resolveContextualCommands } from '@/lib/contextualCommands';
 import {
@@ -113,7 +114,6 @@ import { workspaceResetSummary, type WorkspaceResetSummary } from '@/lib/workspa
 import { workspaceSummaryPayload } from '@/lib/workspaceSummary';
 import { useCanvasActions, type ExportScope } from '@/ui/canvas/CanvasActionsContext';
 import { ContextualActionBar, CONTEXTUAL_ACTION_BAR_PORTAL_ID } from '@/ui/canvas/ContextualActionBar';
-import { CommandPalette } from '@/ui/layout/CommandPalette';
 import { HostedAccountButton } from '@/ui/hosted/HostedAccessGate';
 import { useEditorCommandRegistry } from '@/ui/automation/EditorCommandRegistry';
 import { ConfirmDialog, Dialog, DialogButtons, Dropdown, IconButton, Select, Tooltip, type DropdownItem } from '@/ui/primitives';
@@ -132,6 +132,48 @@ const LocalAgentRunShortcut = __AGENT_RUNS__
 // its module graph stays out of the entry chunk. Once mounted it stays mounted
 // (Radix keeps close animations and focus return intact that way).
 const ExportDialog = lazy(async () => ({ default: (await import('@/ui/dialogs/ExportDialog')).ExportDialog }));
+
+// The palette remains a normal standalone install asset: this boundary removes
+// palette-only ranking, favorites, agent-offer work, and dialog presentation
+// from cold boot. `recentCommands.ts` intentionally remains eager because the
+// contextual action bar shares its MRU persistence contract.
+const CommandPalette = lazy(async () => ({ default: (await import('@/ui/layout/CommandPalette')).CommandPalette }));
+
+export class CommandPaletteLoadBoundary extends Component<{ children: ReactNode; onFailure: () => void }, { error: Error | null }> {
+  state = { error: null };
+
+  static getDerivedStateFromError(error: Error): { error: Error } {
+    return { error };
+  }
+
+  componentDidCatch(error: Error): void {
+    if (isModulePreloadError(error)) {
+      this.props.onFailure();
+    }
+  }
+
+  render(): ReactNode {
+    if (this.state.error) {
+      // A failed dynamic import is recoverable with a reload; rendering or
+      // state faults are not. Re-throw the latter for AppErrorBoundary.
+      if (!isModulePreloadError(this.state.error)) {
+        throw this.state.error;
+      }
+      return null;
+    }
+    return this.props.children;
+  }
+}
+
+export function CommandPaletteLoadFailureNotice({ onReload }: { onReload: () => void }) {
+  return (
+    <div aria-atomic="true" aria-live="assertive" className="fixed bottom-10 left-1/2 z-[60] flex w-[min(440px,calc(100vw-32px))] -translate-x-1/2 items-center gap-3 rounded border border-danger bg-danger-surface px-3 py-2.5 text-[12px] text-primary shadow-xl shadow-black/30" role="alert">
+      <AlertCircle aria-hidden="true" className="h-4 w-4 shrink-0 text-danger" />
+      <p className="min-w-0 flex-1">Command palette could not load. Reload the app to restore it.</p>
+      <button className="focus-ring shrink-0 rounded border border-danger-action bg-danger-action px-2 py-1 text-[11px] font-medium text-white transition-colors hover:bg-danger-action-hover" onClick={onReload} type="button">Reload App</button>
+    </div>
+  );
+}
 
 // IMP19 Lane F — the twelve MenuBar-owned dialogs resolve from one lazy barrel
 // (`menuBarDialogs.ts`), so Rollup emits a single chunk for the group instead
@@ -516,6 +558,7 @@ export function MenuBar() {
 
   const [automationPanelCollapsed, setAutomationPanelCollapsed] = useState(loadAutomationPanelCollapsed);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [commandPaletteLoadFailed, setCommandPaletteLoadFailed] = useState(false);
   const [contextualActionBarCollapsed, setContextualActionBarCollapsed] = useState(false);
   const [contextualActionBarPortal, setContextualActionBarPortal] = useState<HTMLElement | null>(null);
   const [newDialogOpen, setNewDialogOpen] = useState(false);
@@ -674,6 +717,19 @@ export function MenuBar() {
     const canvasWorkspace = globalThis.document.getElementById('canvas-workspace');
 
     (visibleLauncher ?? canvasWorkspace ?? launchers.find((launcher) => launcher !== null))?.focus();
+  }, []);
+
+  const handleCommandPaletteLoadFailure = useCallback(() => {
+    setCommandPaletteLoadFailed(true);
+    setCommandPaletteOpen(false);
+    // The lazy boundary is allowed to fail while offline only after the
+    // browser has discarded an install asset. Restore the synchronous launcher
+    // rather than leaving focus in a vanished focus scope.
+    window.setTimeout(focusCommandPaletteLauncher, 0);
+  }, [focusCommandPaletteLauncher]);
+
+  const reloadAfterCommandPaletteLoadFailure = useCallback(() => {
+    globalThis.location.reload();
   }, []);
 
   const hasDocument = document !== null;
@@ -3784,16 +3840,23 @@ export function MenuBar() {
 
   return (
     <>
-      <CommandPalette
-        commands={hubScopedPaletteCommands}
-        contextualSuggestions={contextualSuggestions}
-        experienceMode={experienceMode}
-        hasDocument={hasDocument}
-        isFreshBlankCanvas={documentStartContext === 'blank-canvas'}
-        onOpenChange={setCommandPaletteOpen}
-        onReturnFocus={focusCommandPaletteLauncher}
-        open={commandPaletteOpen}
-      />
+      {commandPaletteOpen ? (
+        <CommandPaletteLoadBoundary onFailure={handleCommandPaletteLoadFailure}>
+          <Suspense fallback={<p aria-live="polite" className="sr-only" role="status">Opening command palette…</p>}>
+            <CommandPalette
+              commands={hubScopedPaletteCommands}
+              contextualSuggestions={contextualSuggestions}
+              experienceMode={experienceMode}
+              hasDocument={hasDocument}
+              isFreshBlankCanvas={documentStartContext === 'blank-canvas'}
+              onOpenChange={setCommandPaletteOpen}
+              onReturnFocus={focusCommandPaletteLauncher}
+              open
+            />
+          </Suspense>
+        </CommandPaletteLoadBoundary>
+      ) : null}
+      {commandPaletteLoadFailed ? <CommandPaletteLoadFailureNotice onReload={reloadAfterCommandPaletteLoadFailure} /> : null}
       {contextualActionBarPortal && contextualActionBarVisible
         ? createPortal(
             <ContextualActionBar
