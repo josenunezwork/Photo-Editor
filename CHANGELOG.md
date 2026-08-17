@@ -14,7 +14,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
-- Creative Studio now has a dedicated, lazy full-stage workspace for a structured brief, local reference board, three explicit creative directions, critique history, and a delivery checklist. It keeps the editor mounted but inert while open, preserves the launcher's focus on return, and remains unavailable until a reviewed host supplies its digest-bound publication controller; it never fabricates a publish capability.
+- Creative Studio now has a dedicated, lazy full-stage workspace shell for a structured brief, local reference board, three explicit creative directions, critique history, and a delivery checklist. It keeps the editor mounted but inert while open, preserves the launcher's focus on return, and remains unavailable until a reviewed host supplies its digest-bound publication controller; it never fabricates a publish capability.
 
 - Primary and destructive actions now use contrast-safe semantic fills without muting a chosen Accent color. Field controls have a clearer boundary in both themes, Curves and Histogram marks remain legible in Light mode, and the canvas now keeps its solid theme surround outside the document while compositing transparency over the checkerboard in linear light.
 

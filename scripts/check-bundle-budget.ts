@@ -132,6 +132,9 @@ export const APPROVED_WASM_ARTIFACTS = {
 // the shape Lane A shipped. The prefixes below are the graphs the lanes
 // actually evicted.
 export const ENTRY_FORBIDDEN_SOURCE_PREFIXES = [
+  // Creative Studio is a complete on-demand workspace, including its bounded
+  // data-only parser. Static reachability here would make it install-time code.
+  'src/lib/automation/studio/',
   // IMP13 Lane A: LLM provider protocols load with the lazy AutomationRoot.
   'src/lib/automation/provider/',
   // IMP13 Lane A: procedure/project graphs live in the automation chunks.

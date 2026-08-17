@@ -1,6 +1,6 @@
-import { Check, ChevronLeft, ChevronRight, FilePlus2, GripVertical, History, ImagePlus, Sparkles, Trash2, X } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, FilePlus2, GripVertical, History, ImagePlus, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ChangeEvent, type DragEvent, type KeyboardEvent, type MutableRefObject, type ReactNode } from 'react';
-import { CREATIVE_STUDIO_V1, parseCreativeStudioBriefV1, type CreativeStudioBriefV1, type StudioDigest, type StudioSourceBindingV1 } from '@/lib/automation/studio';
+import { CREATIVE_STUDIO_V1, parseCreativeStudioBriefV1, type CreativeStudioBriefV1, type ReferenceBoardV1, type StudioDigest, type StudioSourceBindingV1 } from '@/lib/automation/studio/contracts';
 
 export type CreativeStudioStage = 'brief' | 'references' | 'directions' | 'refine' | 'deliver';
 export type StudioDirectionId = 'editorial' | 'expressive' | 'minimal';
@@ -16,8 +16,11 @@ export interface CreativeStudioController {
   readonly candidateDigest?: StudioDigest | null;
   readonly previewDigest?: StudioDigest | null;
   readonly decisionDigest?: StudioDigest | null;
-  saveBrief?: (brief: CreativeStudioBriefV1) => Promise<Readonly<{ briefDigest: StudioDigest }> | null>;
-  requestPublicationActivation: () => void;
+  saveBrief: (brief: CreativeStudioBriefV1) => Promise<Readonly<{ briefDigest: StudioDigest }> | null>;
+  /** The host owns bytes, decoding, dimensions, and all durable digests. */
+  saveReferences: (input: Readonly<{ board: ReferenceBoardV1; files: readonly File[] }>) => Promise<Readonly<{ referenceBoardDigest: StudioDigest }> | null>;
+  invalidatePublicationActivation: () => void;
+  requestPublicationActivation: (input: Readonly<{ source: StudioSourceBindingV1; briefDigest: StudioDigest; referenceBoardDigest: StudioDigest; candidateDigest: StudioDigest; previewDigest: StudioDigest; decisionDigest: StudioDigest }>) => Promise<boolean>;
   publishAsNewEditableDesign: () => Promise<boolean>;
 }
 
@@ -102,6 +105,7 @@ export function CreativeStudioWorkspace({ active, controller, focusRequest, onCl
   const [avoid, setAvoid] = useState('');
   const [history, setHistory] = useState<string[]>([]);
   const [published, setPublished] = useState(false);
+  const [publicationPending, setPublicationPending] = useState(false);
   const [status, setStatus] = useState('Creative Studio is ready for a local brief.');
   const headingRef = useRef<HTMLHeadingElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -109,7 +113,11 @@ export function CreativeStudioWorkspace({ active, controller, focusRequest, onCl
   const briefReady = isBriefReady(brief);
   const selectedDirection = directions.find((item) => item.id === direction) ?? null;
   const activationReady = controller?.activation === 'ready' && !controller.sourceStale;
-  const canPublish = Boolean(selectedDirection && briefReady && activationReady && !published);
+  const canPublish = Boolean(
+    controller?.sourceAvailable && !controller.sourceStale && controller.source
+    && controller.briefDigest && controller.referenceBoardDigest && controller.candidateDigest
+    && controller.previewDigest && controller.decisionDigest && activationReady && !published && !publicationPending,
+  );
 
   useEffect(() => {
     if (!active) return;
@@ -132,16 +140,23 @@ export function CreativeStudioWorkspace({ active, controller, focusRequest, onCl
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [active, onClose]);
 
+  // Every local Studio input invalidates any activation. The checked host owns
+  // the actual token; UI state only tells it that its bound evidence drifted.
+  useEffect(() => {
+    controller?.invalidatePublicationActivation();
+  }, [brief, references, direction, keep, change, avoid, controller]);
+
   const addFiles = (files: FileList | null): void => {
     if (!files?.length) return;
-    const accepted = Array.from(files).filter((file) => file.type.startsWith('image/') && file.size > 0 && file.size <= 10 * 1024 * 1024);
+    const acceptedTypes = new Set(['image/png', 'image/jpeg', 'image/webp']);
+    const accepted = Array.from(files).filter((file) => acceptedTypes.has(file.type) && file.size > 0 && file.size <= 10 * 1024 * 1024);
     const next = accepted.slice(0, Math.max(0, 24 - references.length)).map((file, index) => ({
       id: Date.now() + index,
       name: file.name,
       role: 'Mood',
     }));
     if (next.length) setReferences((current) => [...current, ...next]);
-    setStatus(next.length === 0 ? 'Choose image files up to 10 MB for the local reference board.' : next.length === 1 ? 'Reference added locally.' : `${next.length} references added locally.`);
+    setStatus(next.length === 0 ? 'Choose PNG, JPEG, or WebP files up to 10 MB for the local reference board.' : next.length === 1 ? 'Reference metadata added for host review.' : `${next.length} reference metadata entries added for host review.`);
   };
 
   const onDrop = (event: DragEvent<HTMLDivElement>): void => {
@@ -180,10 +195,56 @@ export function CreativeStudioWorkspace({ active, controller, focusRequest, onCl
   }
 
   const publish = async (): Promise<void> => {
-    if (!canPublish) return;
-    const succeeded = await controller.publishAsNewEditableDesign();
-    setPublished(succeeded);
-    setStatus(succeeded ? 'Opened a new editable design.' : 'The selected design could not be published. The source document remains unchanged.');
+    if (!canPublish || publicationPending) return;
+    setPublicationPending(true);
+    try {
+      const succeeded = await controller.publishAsNewEditableDesign();
+      setPublished(succeeded);
+      setStatus(succeeded ? 'Opened a new editable design.' : 'The selected design could not be published. The source document remains unchanged.');
+    } catch {
+      setStatus('The selected design could not be published. The source document remains unchanged.');
+    } finally {
+      setPublicationPending(false);
+    }
+  };
+
+  const requestActivation = async (): Promise<void> => {
+    if (!controller.sourceAvailable || controller.sourceStale || !controller.source
+      || !controller.briefDigest || !controller.referenceBoardDigest || !controller.candidateDigest
+      || !controller.previewDigest || !controller.decisionDigest) {
+      setStatus('Publication activation needs current, host-bound brief, reference, candidate, preview, and decision digests.');
+      return;
+    }
+    try {
+      const ready = await controller.requestPublicationActivation({
+        source: controller.source,
+        briefDigest: controller.briefDigest,
+        referenceBoardDigest: controller.referenceBoardDigest,
+        candidateDigest: controller.candidateDigest,
+        previewDigest: controller.previewDigest,
+        decisionDigest: controller.decisionDigest,
+      });
+      setStatus(ready ? 'Publication activation is ready for the current reviewed design.' : 'Publication activation was not granted for this design.');
+    } catch {
+      setStatus('Publication activation could not be requested. The source document remains unchanged.');
+    }
+  };
+
+  const continueStage = async (): Promise<void> => {
+    if (stage === 'brief') {
+      const parsed = parsedBrief(brief);
+      if (!parsed) return;
+      try {
+        if (!await controller.saveBrief(parsed)) {
+          setStatus('The checked host did not accept this brief yet.');
+          return;
+        }
+      } catch {
+        setStatus('The checked host could not save this brief.');
+        return;
+      }
+    }
+    setStage(nextStage(stage));
   };
 
   let stageContent: ReactNode;
@@ -192,7 +253,7 @@ export function CreativeStudioWorkspace({ active, controller, focusRequest, onCl
     case 'references': stageContent = <ReferencesStage fileInputRef={fileInputRef} onAddFiles={addFiles} onDrop={onDrop} onMove={moveReference} onRemove={(id) => setReferences((current) => current.filter((item) => item.id !== id))} onRoleChange={setReferenceRole} references={references} />; break;
     case 'directions': stageContent = <DirectionsStage direction={direction} onChange={setDirection} />; break;
     case 'refine': stageContent = <RefineStage avoid={avoid} change={change} history={history} keep={keep} onAvoid={setAvoid} onChange={setChange} onKeep={setKeep} onSave={submitCritique} selectedDirection={selectedDirection} />; break;
-    case 'deliver': stageContent = <DeliverStage activationReady={activationReady} briefReady={briefReady} canPublish={canPublish} onPublish={() => void publish()} onRequestActivation={controller.requestPublicationActivation} published={published} selectedDirection={selectedDirection} sourceAvailable={controller.sourceAvailable} sourceStale={controller.sourceStale} />; break;
+    case 'deliver': stageContent = <DeliverStage activationReady={activationReady} briefReady={briefReady} canPublish={canPublish} onPublish={() => void publish()} onRequestActivation={() => void requestActivation()} publicationPending={publicationPending} published={published} selectedDirection={selectedDirection} sourceAvailable={controller.sourceAvailable} sourceStale={controller.sourceStale} />; break;
   }
 
   const unlockedStage = !briefReady ? 0 : references.length === 0 ? 1 : direction === null ? 2 : history.length === 0 ? 3 : 4;
@@ -226,7 +287,7 @@ export function CreativeStudioWorkspace({ active, controller, focusRequest, onCl
       </div>
       <footer className="sticky bottom-0 z-10 flex min-h-16 shrink-0 items-center justify-between gap-2 border-t border-strong bg-panel-raised px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 sm:px-6">
         <button className="focus-ring min-h-11 rounded border border-control px-3 text-[12px] font-medium text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50" disabled={stage === 'brief'} onClick={() => setStage(previousStage(stage))} type="button"><ChevronLeft aria-hidden="true" className="mr-1 inline h-4 w-4" />Back</button>
-        {stage === 'deliver' ? <span className="text-right text-[12px] text-secondary">The source document remains unchanged.</span> : <button className="focus-ring min-h-11 rounded border border-action-border bg-action px-4 text-[12px] font-semibold text-white hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50" disabled={!canContinue} onClick={() => setStage(nextStage(stage))} type="button">{nextLabel}<ChevronRight aria-hidden="true" className="ml-1 inline h-4 w-4" /></button>}
+        {stage === 'deliver' ? <span className="text-right text-[12px] text-secondary">The source document remains unchanged.</span> : <button className="focus-ring min-h-11 rounded border border-action-border bg-action px-4 text-[12px] font-semibold text-white hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50" disabled={!canContinue} onClick={() => void continueStage()} type="button">{nextLabel}<ChevronRight aria-hidden="true" className="ml-1 inline h-4 w-4" /></button>}
       </footer>
     </section>
   );
@@ -236,7 +297,9 @@ function StatusRow({ label, ready }: { label: string; ready: boolean }) { return
 
 function Field({ label, value, onChange, multiline = false }: { label: string; value: string; onChange: (value: string) => void; multiline?: boolean }) {
   const className = 'focus-ring mt-1 block min-h-11 w-full rounded border border-control bg-input px-3 py-2 text-[13px] text-primary placeholder:text-muted';
-  return <label className="block text-[12px] font-medium text-primary">{label}{multiline ? <textarea className={className + ' min-h-20 resize-y'} onChange={(event) => onChange(event.target.value)} value={value} /> : <input className={className} onChange={(event) => onChange(event.target.value)} value={value} />}</label>;
+  const invalid = value.length > 1024 || /[\u0000-\u001f\u007f]/u.test(value);
+  const id = `studio-${label.toLowerCase().replace(/\W+/gu, '-')}-guidance`;
+  return <label className="block text-[12px] font-medium text-primary">{label}{multiline ? <textarea aria-describedby={id} aria-invalid={invalid || undefined} className={className + ' min-h-20 resize-y'} maxLength={1024} onChange={(event) => onChange(event.target.value)} value={value} /> : <input aria-describedby={id} aria-invalid={invalid || undefined} className={className} maxLength={1024} onChange={(event) => onChange(event.target.value)} value={value} />}<span className={invalid ? 'mt-1 block text-[11px] text-primary' : 'mt-1 block text-[11px] text-muted'} id={id}>{invalid ? 'Use plain text up to 1,024 characters.' : 'Plain text, up to 1,024 characters.'}</span></label>;
 }
 
 function BriefStage({ brief, onChange }: { brief: BriefDraft; onChange: (brief: BriefDraft) => void }) {
@@ -245,16 +308,16 @@ function BriefStage({ brief, onChange }: { brief: BriefDraft; onChange: (brief: 
 }
 
 function ReferencesStage({ references, fileInputRef, onAddFiles, onDrop, onMove, onRemove, onRoleChange }: { references: ReferenceDraft[]; fileInputRef: MutableRefObject<HTMLInputElement | null>; onAddFiles: (files: FileList | null) => void; onDrop: (event: DragEvent<HTMLDivElement>) => void; onMove: (index: number, delta: number) => void; onRemove: (id: number) => void; onRoleChange: (id: number, role: string) => void }) {
-  return <><StageTitle eyebrow="02 · References" title="Build a local reference board" body="Files stay in this browser session. Label what each image should influence; a reference never becomes a hidden instruction." /><input accept="image/*" aria-label="Choose local files" className="sr-only" multiple onChange={(event: ChangeEvent<HTMLInputElement>) => onAddFiles(event.target.files)} ref={fileInputRef} type="file" /><div className="rounded border border-dashed border-control bg-panel p-6 text-center" onDragOver={(event) => event.preventDefault()} onDrop={onDrop}><ImagePlus aria-hidden="true" className="mx-auto h-6 w-6 text-muted" /><p className="mt-2 text-[13px] text-primary">Drop local image references here</p><button className="focus-ring mt-3 min-h-11 rounded border border-control px-3 text-[12px] font-medium hover:bg-hover" onClick={() => fileInputRef.current?.click()} type="button">Choose Local Files…</button></div><ul aria-label="Reference board" className="mt-4 space-y-2">{references.map((item, index) => <li className="flex min-h-12 items-center gap-2 rounded border border-border bg-panel p-2" key={item.id}><GripVertical aria-hidden="true" className="h-4 w-4 text-muted" /><span className="min-w-0 flex-1 truncate text-[12px] text-primary">{item.name}</span><select aria-label={`Role for ${item.name}`} className="focus-ring min-h-11 rounded border border-control bg-input px-2 py-1 text-[12px]" onChange={(event) => onRoleChange(item.id, event.target.value)} value={item.role}><option>Mood</option><option>Composition</option><option>Typography</option><option>Palette</option><option>Image treatment</option><option>Avoid</option></select><button aria-label={`Move ${item.name} earlier`} className="focus-ring min-h-11 min-w-11 rounded hover:bg-hover" disabled={index === 0} onClick={() => onMove(index, -1)} type="button">↑</button><button aria-label={`Move ${item.name} later`} className="focus-ring min-h-11 min-w-11 rounded hover:bg-hover" disabled={index === references.length - 1} onClick={() => onMove(index, 1)} type="button">↓</button><button aria-label={`Remove ${item.name}`} className="focus-ring min-h-11 min-w-11 rounded hover:bg-hover" onClick={() => onRemove(item.id)} type="button"><Trash2 aria-hidden="true" className="mx-auto h-4 w-4" /></button></li>)}</ul></>;
+  return <><StageTitle eyebrow="02 · References" title="Build a local reference board" body="PNG, JPEG, and WebP files are capped at 10 MB each. The checked host must own byte intake, decoding, and digests; this shell keeps only ephemeral display metadata." /><input accept="image/png,image/jpeg,image/webp" aria-label="Choose local files" className="sr-only" multiple onChange={(event: ChangeEvent<HTMLInputElement>) => onAddFiles(event.target.files)} ref={fileInputRef} type="file" /><div className="rounded border border-dashed border-control bg-panel p-6 text-center" onDragOver={(event) => event.preventDefault()} onDrop={onDrop}><ImagePlus aria-hidden="true" className="mx-auto h-6 w-6 text-muted" /><p className="mt-2 text-[13px] text-primary">Drop local image references here</p><p className="mt-1 text-[12px] text-secondary">Up to 24 PNG, JPEG, or WebP files, 10 MB each.</p><button className="focus-ring mt-3 min-h-11 rounded border border-control px-3 text-[12px] font-medium hover:bg-hover" onClick={() => fileInputRef.current?.click()} type="button">Choose Local Files…</button></div><ul aria-label="Reference board" className="mt-4 space-y-2">{references.map((item, index) => <li className="flex min-h-12 items-center gap-2 rounded border border-border bg-panel p-2" key={item.id}><GripVertical aria-hidden="true" className="h-4 w-4 text-muted" /><span className="min-w-0 flex-1 truncate text-[12px] text-primary">{item.name}</span><select aria-label={`Role for ${item.name}`} className="focus-ring min-h-11 rounded border border-control bg-input px-2 py-1 text-[12px]" onChange={(event) => onRoleChange(item.id, event.target.value)} value={item.role}><option>Mood</option><option>Composition</option><option>Typography</option><option>Palette</option><option>Image treatment</option><option>Avoid</option></select><button aria-label={`Move ${item.name} earlier`} className="focus-ring min-h-11 min-w-11 rounded hover:bg-hover" disabled={index === 0} onClick={() => onMove(index, -1)} type="button">↑</button><button aria-label={`Move ${item.name} later`} className="focus-ring min-h-11 min-w-11 rounded hover:bg-hover" disabled={index === references.length - 1} onClick={() => onMove(index, 1)} type="button">↓</button><button aria-label={`Remove ${item.name}`} className="focus-ring min-h-11 min-w-11 rounded hover:bg-hover" onClick={() => onRemove(item.id)} type="button"><Trash2 aria-hidden="true" className="mx-auto h-4 w-4" /></button></li>)}</ul></>;
 }
 
-function DirectionsStage({ direction, onChange }: { direction: StudioDirectionId | null; onChange: (value: StudioDirectionId) => void }) { return <><StageTitle eyebrow="03 · Directions" title="Compare three distinct design directions" body="Choose one direction intentionally. Nothing is selected by default, and no direction can alter your source document." /><div className="grid gap-3 md:grid-cols-3" role="radiogroup" aria-label="Creative directions">{directions.map((item, index) => <label className={'relative min-h-52 cursor-pointer rounded border p-4 transition-colors duration-150 ease-pro peer-has-[:focus-visible]:ring-2 peer-has-[:focus-visible]:ring-accent ' + (direction === item.id ? 'border-accent bg-accent-surface' : 'border-border bg-panel hover:bg-hover')} key={item.id}><input checked={direction === item.id} className="peer sr-only" name="creative-direction" onChange={() => onChange(item.id)} type="radio" value={item.id} /><span className="text-[11px] font-medium uppercase tracking-wide text-muted">Direction 0{index + 1}</span><span className="mt-8 block text-[16px] font-semibold text-primary">{item.name}</span><span className="mt-3 block text-[13px] leading-5 text-secondary">{item.summary}</span>{direction === item.id ? <Check aria-hidden="true" className="absolute right-3 top-3 h-5 w-5 text-accent-hover" /> : null}</label>)}</div></>;
+function DirectionsStage({ direction, onChange }: { direction: StudioDirectionId | null; onChange: (value: StudioDirectionId) => void }) { return <><StageTitle eyebrow="03 · Directions" title="Compare three distinct design directions" body="Choose one direction intentionally. Nothing is selected by default, and no direction can alter your source document." /><div className="grid gap-3 md:grid-cols-3" role="radiogroup" aria-label="Creative directions">{directions.map((item, index) => <label className={'relative min-h-52 cursor-pointer rounded border p-4 transition-colors duration-150 ease-pro has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent forced-colors:outline forced-colors:outline-2 ' + (direction === item.id ? 'border-accent bg-accent-surface' : 'border-border bg-panel hover:bg-hover')} key={item.id}><input checked={direction === item.id} className="sr-only" name="creative-direction" onChange={() => onChange(item.id)} type="radio" value={item.id} /><span className="text-[11px] font-medium uppercase tracking-wide text-muted">Direction 0{index + 1}</span><span className="mt-8 block text-[16px] font-semibold text-primary">{item.name}</span><span className="mt-3 block text-[13px] leading-5 text-secondary">{item.summary}</span>{direction === item.id ? <Check aria-hidden="true" className="absolute right-3 top-3 h-5 w-5 text-accent-hover" /> : null}</label>)}</div></>;
 }
 
 function RefineStage({ selectedDirection, keep, change, avoid, onKeep, onChange, onAvoid, onSave, history }: { selectedDirection: { name: string } | null; keep: string; change: string; avoid: string; onKeep: (value: string) => void; onChange: (value: string) => void; onAvoid: (value: string) => void; onSave: () => void; history: string[] }) { return <><StageTitle eyebrow="04 · Refine" title="Make the critique specific" body={selectedDirection ? `Review “${selectedDirection.name}” with a concrete Keep, Change, and Avoid note.` : 'Choose a direction before recording a critique.'} /><div className="grid gap-4"><Field label="Keep" multiline onChange={onKeep} value={keep} /><Field label="Change" multiline onChange={onChange} value={change} /><Field label="Avoid" multiline onChange={onAvoid} value={avoid} /></div><button className="focus-ring mt-4 min-h-11 rounded border border-action-border bg-action px-4 text-[12px] font-semibold text-white hover:bg-action-hover" disabled={!selectedDirection} onClick={onSave} type="button">Save Review</button><section className="mt-6 rounded border border-border bg-panel p-4"><div className="flex items-center gap-2"><History aria-hidden="true" className="h-4 w-4 text-muted" /><h2 className="text-[13px] font-semibold text-primary">Version History</h2></div>{history.length ? <ol className="mt-3 space-y-2 text-[12px] text-secondary">{history.map((entry, index) => <li key={`${entry}-${index}`}>Review {history.length - index}: {entry}</li>)}</ol> : <p className="mt-3 text-[12px] text-secondary">No review version yet.</p>}</section></>;
 }
 
-function DeliverStage({ sourceAvailable, sourceStale, selectedDirection, activationReady, briefReady, canPublish, published, onRequestActivation, onPublish }: { sourceAvailable: boolean; sourceStale: boolean; selectedDirection: { name: string } | null; activationReady: boolean; briefReady: boolean; canPublish: boolean; published: boolean; onRequestActivation: () => void; onPublish: () => void }) { return <><StageTitle eyebrow="05 · Deliver" title="Publish only the chosen, current design" body="Publication is explicit and creates a new editable design. The existing source document is never silently changed." /><section className="rounded border border-border bg-panel p-4"><h2 className="text-[13px] font-semibold text-primary">Delivery Checklist</h2><ul className="mt-3 space-y-2 text-[12px] text-secondary"><CheckLine label="A complete brief is attached" ready={briefReady} /><CheckLine label="One of three directions is selected" ready={Boolean(selectedDirection)} /><CheckLine label="Source document is available" ready={sourceAvailable} /><CheckLine label="Source document is current" ready={!sourceStale} /><CheckLine label="One-use publication activation is ready" ready={activationReady} /></ul></section><section className="mt-4 rounded border border-border bg-panel p-4"><h2 className="text-[13px] font-semibold text-primary">Design Decision Record</h2><p className="mt-2 text-[12px] leading-5 text-secondary">Selected direction: {selectedDirection?.name ?? 'Not chosen'}. This local record binds the decision to the reviewed direction and current source state.</p></section>{sourceStale ? <p className="mt-4 rounded border border-warn-border bg-warn-surface p-3 text-[12px] text-primary">The source changed after this Studio session began. Review a current direction before requesting a new activation.</p> : null}<div className="mt-5 flex flex-wrap gap-2">{!activationReady && !published ? <button className="focus-ring min-h-11 rounded border border-control px-4 text-[12px] font-medium text-primary hover:bg-hover" disabled={!selectedDirection || !briefReady || sourceStale || !sourceAvailable} onClick={onRequestActivation} type="button"><Sparkles aria-hidden="true" className="mr-1 inline h-4 w-4" />Approve Current Direction</button> : null}<button className="focus-ring min-h-11 rounded border border-action-border bg-action px-4 text-[12px] font-semibold text-white hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50" disabled={!canPublish} onClick={onPublish} type="button"><FilePlus2 aria-hidden="true" className="mr-1 inline h-4 w-4" />Open as New Editable Design</button></div>{published ? <p className="mt-3 text-[12px] text-primary">A new editable design is open. The source remains unchanged.</p> : null}</>;
+function DeliverStage({ sourceAvailable, sourceStale, selectedDirection, activationReady, briefReady, canPublish, published, publicationPending, onRequestActivation, onPublish }: { sourceAvailable: boolean; sourceStale: boolean; selectedDirection: { name: string } | null; activationReady: boolean; briefReady: boolean; canPublish: boolean; published: boolean; publicationPending: boolean; onRequestActivation: () => void; onPublish: () => void }) { return <><StageTitle eyebrow="05 · Deliver" title="Publish only the chosen, current design" body="Publication is explicit and creates a new editable design. The existing source document is never silently changed." /><section className="rounded border border-border bg-panel p-4"><h2 className="text-[13px] font-semibold text-primary">Delivery Checklist</h2><ul className="mt-3 space-y-2 text-[12px] text-secondary"><CheckLine label="A complete brief is attached" ready={briefReady} /><CheckLine label="One of three directions is selected" ready={Boolean(selectedDirection)} /><CheckLine label="Source document is available" ready={sourceAvailable} /><CheckLine label="Source document is current" ready={!sourceStale} /><CheckLine label="One-use publication activation is ready" ready={activationReady} /></ul></section><section className="mt-4 rounded border border-border bg-panel p-4"><h2 className="text-[13px] font-semibold text-primary">Design Decision Record</h2><p className="mt-2 text-[12px] leading-5 text-secondary">Selected direction: {selectedDirection?.name ?? 'Not chosen'}. This local record binds the decision to the reviewed direction and current source state.</p></section>{sourceStale ? <p className="mt-4 rounded border border-warn-border bg-warn-surface p-3 text-[12px] text-primary">The source changed after this Studio session began. Review a current direction before requesting a new activation.</p> : null}<div aria-busy={publicationPending ? 'true' : undefined} className="mt-5 flex flex-wrap gap-2">{!activationReady ? <button className="focus-ring min-h-11 rounded border border-control px-4 text-[12px] font-semibold text-primary hover:bg-hover" disabled={sourceStale || !sourceAvailable} onClick={onRequestActivation} type="button">Request Publication Activation</button> : null}<button className="focus-ring min-h-11 rounded border border-action-border bg-action px-4 text-[12px] font-semibold text-white hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50" disabled={!canPublish || publicationPending} onClick={onPublish} type="button"><FilePlus2 aria-hidden="true" className="mr-1 inline h-4 w-4" />{publicationPending ? 'Opening Editable Design…' : 'Open as New Editable Design'}</button></div>{published ? <p className="mt-3 text-[12px] text-primary">A new editable design is open. The source remains unchanged.</p> : null}</>;
 }
 
 function CheckLine({ label, ready }: { label: string; ready: boolean }) { return <li className="flex gap-2"><span aria-hidden="true" className={ready ? 'text-success' : 'text-muted'}>{ready ? '✓' : '○'}</span><span>{label}</span></li>; }

@@ -401,6 +401,7 @@ export function AppShell() {
   const narrowWorkspace = useNarrowPanelDockWorkspace();
   const creativeStudioOpen = useCreativeStudioWorkspaceStore((state) => state.open);
   const creativeStudioFocusRequest = useCreativeStudioWorkspaceStore((state) => state.focusRequest);
+  const creativeStudioLauncher = useCreativeStudioWorkspaceStore((state) => state.launcher);
   const closeCreativeStudio = useCreativeStudioWorkspaceStore((state) => state.closeWorkspace);
   const creativeStudioActive = creativeStudioOpen && !zenMode && !hubOpen;
   // IMP30 Lane A — the agent's own home, independent of Essentials/Pro.
@@ -584,6 +585,12 @@ export function AppShell() {
     if (creativeStudioActive) stage.setAttribute("inert", "");
     else stage.removeAttribute("inert");
   }, [creativeStudioActive]);
+
+  useEffect(() => {
+    if (creativeStudioActive && creativeStudioLauncher?.isConnected) {
+      creativeStudioReturnFocusRef.current = creativeStudioLauncher;
+    }
+  }, [creativeStudioActive, creativeStudioLauncher]);
 
   useEffect(() => {
     if (!agentWorkspaceModalActive || !agentWorkspaceHostRef.current) return;

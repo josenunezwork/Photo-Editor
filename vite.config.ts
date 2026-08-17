@@ -275,6 +275,9 @@ export default defineConfig(({ command }) => {
           if (
             id.includes('/src/ui/automation/studio/')
             || id.includes('/src/app/CreativeStudioRoot.')
+            // The contract parser is used only by the Studio shell. Keeping it
+            // here prevents Rollup from minting a separately precached helper.
+            || id.includes('/src/lib/automation/studio/contracts.')
           ) return 'creative-studio';
           // The shared keymap is the entry point for stable editor state and
           // shortcut infrastructure. Keep that eager core in its own cache chunk
