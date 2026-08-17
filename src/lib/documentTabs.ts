@@ -24,6 +24,7 @@ export const MAX_DOCUMENT_TAB_SESSION_BYTES = 512 * 1024 * 1024;
 export const MAX_DOCUMENT_TABS_SESSION_BYTES = 1024 * 1024 * 1024;
 
 export type DocumentTabKind = 'document' | 'empty';
+export type DocumentSaveDestination = 'downloaded' | 'on-disk';
 
 export interface DocumentTabSummary {
   id: string;
@@ -35,6 +36,8 @@ export interface DocumentTabSummary {
 
 export interface DocumentTabSession extends DocumentTabSummary {
   session: EditorDocumentSession | null;
+  /** The proven destination for the exact saved object; absent means no savepoint. */
+  saveDestination?: DocumentSaveDestination;
 }
 
 export function createEmptyDocumentTab(id: string, title = 'No document'): DocumentTabSession {

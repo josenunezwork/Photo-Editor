@@ -1,6 +1,7 @@
 import { getLayerChildren, type Document } from '@/model/Document';
 import type { Viewport } from '@/model/EditorValueTypes';
 import type { HistoryState } from '@/state/history';
+import type { DocumentSaveDestination } from '@/lib/documentTabs';
 
 import { documentStatusCopyText } from './documentStats';
 import { historySummaryPayload } from './historySummary';
@@ -19,6 +20,7 @@ export interface EditorHandoffPayloadInput {
   document: Document | null;
   history: HistoryState;
   savedProjectName: string | null;
+  savedProjectDestination?: DocumentSaveDestination | null;
   viewport: Viewport;
   workspace: WorkspaceSummaryInput;
 }
@@ -104,7 +106,7 @@ export function editorHandoffPayload(input: EditorHandoffPayloadInput): EditorHa
       name: 'Document status',
       text: section(
         'Document status',
-        documentStatusCopyText(input.document, input.dirty, input.savedProjectName, input.viewport.zoom, input.history),
+        documentStatusCopyText(input.document, input.dirty, input.savedProjectName, input.viewport.zoom, input.history, input.savedProjectDestination),
       ),
     },
   ];

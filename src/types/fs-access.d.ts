@@ -28,6 +28,16 @@ interface FileSystemHandle {
   ): Promise<PermissionState>;
 }
 
+interface FileSystemFileHandle {
+  createWritable?(): Promise<FileSystemWritableFileStream>;
+}
+
+interface FileSystemWritableFileStream {
+  write(data: BufferSource | Blob | string): Promise<void>;
+  close(): Promise<void>;
+  abort?(reason?: unknown): Promise<void>;
+}
+
 interface FileSystemDirectoryHandle {
   values(): AsyncIterableIterator<FileSystemFileHandle | FileSystemDirectoryHandle>;
   entries(): AsyncIterableIterator<
