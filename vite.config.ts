@@ -11,6 +11,7 @@ import {
   isPixelProvenanceOnDemandChunkName,
   isPerformanceOnDemandChunkName,
   isCullOnDemandChunkName,
+  isCreativeStudioOnDemandChunkName,
   isLocalSegmentationOnDemandChunkName,
 } from './scripts/chunk-policy';
 import { buildCspHeaderValue, buildCspMetaValue, type CspBuildMode } from './src/lib/security/cspPolicy';
@@ -229,6 +230,7 @@ export default defineConfig(({ command }) => {
           const isPixelProvenanceChunk = isPixelProvenanceOnDemandChunkName(chunk.name);
           const isPerformanceChunk = isPerformanceOnDemandChunkName(chunk.name);
           const isCullChunk = isCullOnDemandChunkName(chunk.name);
+          const isCreativeStudioChunk = isCreativeStudioOnDemandChunkName(chunk.name);
           const isLocalSegmentationChunk = isLocalSegmentationOnDemandChunkName(chunk.name);
           return isAgentRunChunk
             ? 'agent-lazy/[name]-[hash].js'
@@ -240,6 +242,8 @@ export default defineConfig(({ command }) => {
                   ? 'performance-lazy/[name]-[hash].js'
                 : isCullChunk
                     ? 'cull-lazy/[name]-[hash].js'
+                    : isCreativeStudioChunk
+                      ? 'creative-studio-lazy/[name]-[hash].js'
                     : isLocalSegmentationChunk
                       ? 'segmentation-lazy/[name]-[hash].js'
                       : chunk.name === 'history-recipe-recorder'
@@ -265,6 +269,10 @@ export default defineConfig(({ command }) => {
           if (id.endsWith('/src/ui/panels/properties/lutImport.ts') || id.endsWith('/src/lib/lutCube.ts')) return 'lut-picker';
           if (id.endsWith('/src/ui/canvas/PerfHud.tsx')) return 'performance-hud';
           if (id.endsWith('/src/ui/projects/CullMode.tsx')) return 'cull-mode';
+          // Creative Studio is an explicit first-use workspace. Only the
+          // reviewed root moves; the tiny eager layout seam and any future
+          // implementation modules remain install-cached until reviewed.
+          if (id.endsWith('/src/ui/creativeStudio/CreativeStudioRoot.tsx')) return 'creative-studio-root';
           // Exact reviewed entry modules only: a filename/path substring would
           // let a future canvas graph escape install caching without review.
           if (
