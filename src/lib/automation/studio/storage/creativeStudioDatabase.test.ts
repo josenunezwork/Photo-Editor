@@ -1,20 +1,434 @@
 import { IDBFactory } from 'fake-indexeddb';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { CREATIVE_STUDIO_V1, digestCreativeStudioArtifactV1 } from '../contracts';
-import { CREATIVE_STUDIO_DB_VERSION, CREATIVE_STUDIO_SESSIONS_STORE, CreativeStudioDatabase } from './creativeStudioDatabase';
+import { idbRequestResult, type AutomationIdbEnvelope } from '../../core/idb';
+import {
+  CREATIVE_STUDIO_V1,
+  canonicalCreativeStudioArtifactV1,
+  digestCreativeStudioArtifactV1,
+} from '../contracts';
+import {
+  CREATIVE_STUDIO_ARTIFACTS_STORE,
+  CREATIVE_STUDIO_DB_VERSION,
+  CREATIVE_STUDIO_PREVIEWS_STORE,
+  CREATIVE_STUDIO_REFERENCES_STORE,
+  CREATIVE_STUDIO_SESSIONS_STORE,
+  CREATIVE_STUDIO_STORAGE_POLICY,
+  CreativeStudioDatabase,
+} from './creativeStudioDatabase';
 
 const d = 'a'.repeat(64);
-function session() { return { version: CREATIVE_STUDIO_V1, kind: 'creative-studio-session', phase: 'briefing', briefDigest: d, source: { sourceDigest: d, sourceRevision: 0 }, candidateDigests: [], selectedCandidateDigest: null, publishedReceiptDigest: null }; }
-function brief() { return { version: CREATIVE_STUDIO_V1, kind: 'creative-studio-brief', objective: 'Sell', audience: 'Designers', deliverable: 'Poster', hierarchy: ['headline'], requiredCopy: ['hello'], constraints: ['clean'], acceptanceCriteria: ['legible'] }; }
-function rawOpen(factory: IDBFactory, name: string): Promise<IDBDatabase> { return new Promise((resolve, reject) => { const request = factory.open(name, CREATIVE_STUDIO_DB_VERSION); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); }); }
-async function rawPut(factory: IDBFactory, name: string, store: string, value: unknown): Promise<void> { const database = await rawOpen(factory, name); await new Promise<void>((resolve, reject) => { const tx = database.transaction(store, 'readwrite'); tx.objectStore(store).put(value); tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error); }); database.close(); }
+const candidateDigest = 'c'.repeat(64);
+const previewDigest = 'e'.repeat(64);
+
+function digestKey(index: number): string {
+  return index.toString(16).padStart(64, '0');
+}
+
+function session() {
+  return {
+    version: CREATIVE_STUDIO_V1,
+    kind: 'creative-studio-session',
+    phase: 'briefing',
+    briefDigest: d,
+    source: { sourceDigest: d, sourceRevision: 0 },
+    candidateDigests: [],
+    selectedCandidateDigest: null,
+    publishedReceiptDigest: null,
+  } as const;
+}
+
+function brief() {
+  return {
+    version: CREATIVE_STUDIO_V1,
+    kind: 'creative-studio-brief',
+    objective: 'Sell',
+    audience: 'Designers',
+    deliverable: 'Poster',
+    hierarchy: ['headline'],
+    requiredCopy: ['hello'],
+    constraints: ['clean'],
+    acceptanceCriteria: ['legible'],
+  } as const;
+}
+
+function direction(suffix = '') {
+  return {
+    version: CREATIVE_STUDIO_V1,
+    kind: 'creative-direction',
+    direction: `Quiet${suffix}`,
+    rationale: 'Careful',
+    hierarchy: ['headline'],
+    referenceDigests: [],
+  } as const;
+}
+
+function preview() {
+  return {
+    version: CREATIVE_STUDIO_V1,
+    kind: 'design-candidate-artifact',
+    candidateDigest,
+    source: { sourceDigest: d, sourceRevision: 0 },
+    previewDigest,
+    previewWidth: 2,
+    previewHeight: 2,
+    previewByteLength: 16,
+  } as const;
+}
+
+function largeCandidate(seed: number) {
+  return {
+    version: CREATIVE_STUDIO_V1,
+    kind: 'design-candidate-spec',
+    briefDigest: d,
+    brandPolicyDigest: null,
+    referenceBoardDigest: d,
+    source: { sourceDigest: d, sourceRevision: 0 },
+    directionDigest: d,
+    canvasWidth: 1_000,
+    canvasHeight: 1_000,
+    elements: Array.from({ length: 20 }, (_, element) => ({
+      role: 'shape' as const,
+      x: element,
+      y: element,
+      width: 100,
+      height: 100,
+      values: Array.from({ length: 10 }, (_, value) => ({
+        name: `value-${value}`,
+        value: `${seed}-${element}-${value}-${'x'.repeat(180)}`,
+      })),
+    })),
+  } as const;
+}
+
+function rawOpen(factory: IDBFactory, name: string): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = factory.open(name, CREATIVE_STUDIO_DB_VERSION);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+async function rawPut(factory: IDBFactory, name: string, store: string, value: unknown): Promise<void> {
+  const database = await rawOpen(factory, name);
+  await new Promise<void>((resolve, reject) => {
+    const tx = database.transaction(store, 'readwrite');
+    tx.objectStore(store).put(value);
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error);
+    tx.onerror = () => reject(tx.error);
+  });
+  database.close();
+}
+
+async function rawGetAll(factory: IDBFactory, name: string, store: string): Promise<unknown[]> {
+  const database = await rawOpen(factory, name);
+  const values = await new Promise<unknown[]>((resolve, reject) => {
+    const tx = database.transaction(store, 'readonly');
+    const request = tx.objectStore(store).getAll();
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  database.close();
+  return values;
+}
+
+function failRequestAt(failAt: number, error: Error | DOMException = new Error('injected request failure')) {
+  let call = 0;
+  return <T>(request: IDBRequest<T>, failureMessage: string): Promise<T> => {
+    call += 1;
+    return call === failAt ? Promise.reject(error) : idbRequestResult(request, failureMessage);
+  };
+}
+
+function overrideRequestAt(callToOverride: number, value: unknown) {
+  let call = 0;
+  return <T>(request: IDBRequest<T>, failureMessage: string): Promise<T> => {
+    call += 1;
+    return call === callToOverride ? Promise.resolve(value as T) : idbRequestResult(request, failureMessage);
+  };
+}
+
+function listingSeam(rows: readonly unknown[]): Readonly<{
+  envelope: AutomationIdbEnvelope;
+  requestResult: <T>(request: IDBRequest<T>, failureMessage: string) => Promise<T>;
+}> {
+  const countRequest = Object.freeze({}) as IDBRequest<number>;
+  const rowsRequest = Object.freeze({}) as IDBRequest<unknown[]>;
+  const store = Object.freeze({ count: () => countRequest, getAll: () => rowsRequest }) as unknown as IDBObjectStore;
+  const tx = Object.freeze({ objectStore: () => store }) as unknown as IDBTransaction;
+  const envelope: AutomationIdbEnvelope = Object.freeze({
+    open: async () => { throw new Error('not used'); },
+    transact: async <T>(
+      _stores: string | readonly string[],
+      _mode: IDBTransactionMode,
+      work: (transaction: IDBTransaction) => Promise<T>,
+    ): Promise<T> => work(tx),
+  });
+  return Object.freeze({
+    envelope,
+    requestResult: async <T>(request: IDBRequest<T>): Promise<T> => {
+      if (request === countRequest as unknown as IDBRequest<T>) return rows.length as T;
+      if (request === rowsRequest as unknown as IDBRequest<T>) return [...rows] as T;
+      throw new Error('Unexpected fake request.');
+    },
+  });
+}
+
 describe('Creative Studio local database', () => {
-  let db: CreativeStudioDatabase; let key: string;
-  beforeEach(() => { key = 'b'.repeat(64); db = new CreativeStudioDatabase({ indexedDb: new IDBFactory(), databaseName: `studio-${Math.random()}`, now: () => 100 }); });
-  it('uses digest CAS versions, immutable artifact bytes, and atomic deletion', async () => { expect(await db.createSession(key, session())).toMatchObject({ status: 'created', persistence: 'persistent' }); expect(await db.saveSession(key, 1, { ...session(), phase: 'directions' })).toMatchObject({ status: 'created' }); expect(await db.saveSession(key, 1, session())).toMatchObject({ status: 'conflict' }); expect(await db.saveArtifact(key, brief())).toMatchObject({ status: 'invalid' }); expect(await db.deleteSession(key)).toMatchObject({ status: 'deleted' }); expect((await db.listSessions()).sessions).toEqual([]); });
-  it('refuses backward phases and immutable source or brief drift despite matching CAS', async () => { await db.createSession(key, session()); expect(await db.saveSession(key, 1, { ...session(), phase: 'directions' })).toMatchObject({ status: 'created' }); expect(await db.saveSession(key, 2, session())).toMatchObject({ status: 'invalid' }); expect(await db.saveSession(key, 2, { ...session(), phase: 'rendering', source: { sourceDigest: 'c'.repeat(64), sourceRevision: 0 } })).toMatchObject({ status: 'invalid' }); });
-  it('stores reference metadata only and rejects invalid dimensions', async () => { await db.createSession(key, session()); expect(await db.saveReferenceMetadata(key, { digest: await digestCreativeStudioArtifactV1(brief()), role: 'mood', summary: 'x', width: 2, height: 2 })).toMatchObject({ status: 'created' }); expect(await db.saveReferenceMetadata(key, { digest: d, role: 'mood', summary: 'x', width: 2_049, height: 2 })).toMatchObject({ status: 'invalid' }); });
-  it('does not silently replay a first durable failure into ephemeral memory', async () => { const persistent = new CreativeStudioDatabase({ openDatabase: () => { throw new Error('offline'); } }); expect(await persistent.createSession(key, session())).toEqual({ status: 'unavailable', persistence: 'persistent' }); });
-  it('rejects corrupt legacy session rows rather than exposing them', async () => { const factory = new IDBFactory(); const name = `studio-corrupt-${Math.random()}`; const checked = new CreativeStudioDatabase({ indexedDb: factory, databaseName: name }); await checked.listSessions(); await rawPut(factory, name, CREATIVE_STUDIO_SESSIONS_STORE, { sessionKey: 'c'.repeat(64), kind: 'creative-studio-session-row-v1', version: 1, session: session(), createdAt: 1, updatedAt: 1, legacyBlob: new Blob(['forbidden']) }); await expect(checked.listSessions()).resolves.toMatchObject({ sessions: [], corruptCount: 1 }); });
-  it('uses transaction CAS across two local instances', async () => { const factory = new IDBFactory(); const name = `studio-cas-${Math.random()}`; const first = new CreativeStudioDatabase({ indexedDb: factory, databaseName: name }); const second = new CreativeStudioDatabase({ indexedDb: factory, databaseName: name }); await first.createSession(key, session()); const [left, right] = await Promise.all([first.saveSession(key, 1, { ...session(), phase: 'directions' }), second.saveSession(key, 1, { ...session(), phase: 'directions' })]); expect([left.status, right.status].sort()).toEqual(['conflict', 'created']); });
+  let db: CreativeStudioDatabase;
+  let key: string;
+
+  beforeEach(() => {
+    key = 'b'.repeat(64);
+    db = new CreativeStudioDatabase({ indexedDb: new IDBFactory(), databaseName: `studio-${Math.random()}`, now: () => 100 });
+  });
+
+  it('uses digest CAS versions, immutable artifact bytes, and atomic deletion', async () => {
+    expect(await db.createSession(key, session())).toMatchObject({ status: 'created', persistence: 'persistent' });
+    expect(await db.saveSession(key, 1, { ...session(), phase: 'directions' })).toMatchObject({ status: 'created' });
+    expect(await db.saveSession(key, 1, session())).toMatchObject({ status: 'conflict' });
+    expect(await db.saveArtifact(key, brief())).toMatchObject({ status: 'invalid' });
+    expect(await db.deleteSession(key)).toMatchObject({ status: 'deleted' });
+    expect(await db.listSessions()).toMatchObject({ status: 'listed', sessions: [] });
+  });
+
+  it('refuses backward phases and immutable source or brief drift despite matching CAS', async () => {
+    await db.createSession(key, session());
+    expect(await db.saveSession(key, 1, { ...session(), phase: 'directions' })).toMatchObject({ status: 'created' });
+    expect(await db.saveSession(key, 2, session())).toMatchObject({ status: 'invalid' });
+    expect(await db.saveSession(key, 2, { ...session(), phase: 'rendering', source: { sourceDigest: 'c'.repeat(64), sourceRevision: 0 } })).toMatchObject({ status: 'invalid' });
+  });
+
+  it('stores reference metadata only and rejects invalid dimensions', async () => {
+    await db.createSession(key, session());
+    expect(await db.saveReferenceMetadata(key, { digest: await digestCreativeStudioArtifactV1(brief()), role: 'mood', summary: 'x', width: 2, height: 2 })).toMatchObject({ status: 'created' });
+    expect(await db.saveReferenceMetadata(key, { digest: d, role: 'mood', summary: 'x', width: 2_049, height: 2 })).toMatchObject({ status: 'invalid' });
+  });
+
+  it('persists canonical strings and bounded metadata, never reference or preview bytes', async () => {
+    const factory = new IDBFactory();
+    const name = `studio-metadata-only-${Math.random()}`;
+    const checked = new CreativeStudioDatabase({ indexedDb: factory, databaseName: name, now: () => 10 });
+    await checked.createSession(key, session());
+    await checked.saveSession(key, 1, { ...session(), phase: 'directions', candidateDigests: [candidateDigest] });
+    await checked.saveArtifact(key, direction('-metadata'));
+    await checked.saveReferenceMetadata(key, { digest: candidateDigest, role: 'mood', summary: 'not durable', width: 2, height: 2 });
+    await checked.savePreviewMetadata(key, preview());
+
+    const artifacts = await rawGetAll(factory, name, CREATIVE_STUDIO_ARTIFACTS_STORE) as Array<Record<string, unknown>>;
+    const references = await rawGetAll(factory, name, CREATIVE_STUDIO_REFERENCES_STORE) as Array<Record<string, unknown>>;
+    const previews = await rawGetAll(factory, name, CREATIVE_STUDIO_PREVIEWS_STORE) as Array<Record<string, unknown>>;
+    expect(artifacts).toHaveLength(1);
+    expect(typeof artifacts[0]!.canonical).toBe('string');
+    expect(references).toEqual([{ key: [key, candidateDigest], sessionKey: key, digest: candidateDigest, role: 'mood', width: 2, height: 2, createdAt: 10 }]);
+    expect(previews).toHaveLength(1);
+    expect(Object.keys(previews[0]!).sort()).toEqual(['createdAt', 'digest', 'key', 'metadata', 'sessionKey']);
+    expect(previews[0]!.metadata).toEqual(preview());
+    expect(JSON.stringify([...artifacts, ...references, ...previews])).not.toContain('not durable');
+    expect([...artifacts, ...references, ...previews].some((value) => value instanceof Blob)).toBe(false);
+  });
+
+  it('reports synchronous open failures without silently replaying into ephemeral memory', async () => {
+    const persistent = new CreativeStudioDatabase({ openDatabase: () => { throw new Error('offline'); } });
+    expect(await persistent.createSession(key, session())).toEqual({ status: 'unavailable', persistence: 'persistent' });
+    expect(await persistent.listSessions()).toMatchObject({ status: 'unavailable', sessions: [] });
+  });
+
+  it('surfaces a later open failure separately from a genuinely empty durable read', async () => {
+    const factory = new IDBFactory();
+    const name = `studio-later-open-${Math.random()}`;
+    let opens = 0;
+    const checked = new CreativeStudioDatabase({
+      databaseName: name,
+      openDatabase: (databaseName, version) => {
+        opens += 1;
+        if (opens === 2) throw new Error('later open failed');
+        return factory.open(databaseName, version);
+      },
+    });
+    expect(await checked.createSession(key, session())).toMatchObject({ status: 'created' });
+    expect(await checked.listSessions()).toMatchObject({ status: 'unavailable', sessions: [] });
+    await expect(new CreativeStudioDatabase({ indexedDb: factory, databaseName: name }).listSessions()).resolves.toMatchObject({ status: 'listed', sessions: [{ sessionKey: key }] });
+  });
+
+  it.each([1, 3])('aborts the transaction on request failure at request %i', async (failAt) => {
+    const factory = new IDBFactory();
+    const name = `studio-request-failure-${failAt}-${Math.random()}`;
+    const checked = new CreativeStudioDatabase({ indexedDb: factory, databaseName: name, idbRequestResult: failRequestAt(failAt) });
+    expect(await checked.createSession(key, session())).toEqual({ status: 'unavailable', persistence: 'persistent' });
+    await expect(new CreativeStudioDatabase({ indexedDb: factory, databaseName: name }).listSessions()).resolves.toMatchObject({ status: 'listed', sessions: [] });
+  });
+
+  it('maps a quota request failure and leaves no partial session row', async () => {
+    const factory = new IDBFactory();
+    const name = `studio-quota-${Math.random()}`;
+    const checked = new CreativeStudioDatabase({
+      indexedDb: factory,
+      databaseName: name,
+      idbRequestResult: failRequestAt(2, new DOMException('full', 'QuotaExceededError')),
+    });
+    expect(await checked.createSession(key, session())).toEqual({ status: 'quota-exceeded', persistence: 'persistent' });
+    await expect(new CreativeStudioDatabase({ indexedDb: factory, databaseName: name }).listSessions()).resolves.toMatchObject({ status: 'listed', sessions: [] });
+  });
+
+  it('rejects corrupt, legacy, and hostile-descriptor session rows without invoking getters', async () => {
+    let getterCalls = 0;
+    const hostile: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
+    Object.defineProperties(hostile, {
+      kind: { enumerable: true, get: () => { getterCalls += 1; throw new Error('getter'); } },
+      sessionKey: { enumerable: true, value: digestKey(8) },
+      version: { enumerable: true, value: 1 },
+      session: { enumerable: true, value: session() },
+      createdAt: { enumerable: true, value: 1 },
+      updatedAt: { enumerable: true, value: 1 },
+    });
+    const valid = { kind: 'creative-studio-session-row-v1', sessionKey: key, version: 1, session: session(), createdAt: 1, updatedAt: 1 };
+    const corrupt = { ...valid, sessionKey: digestKey(9), version: 0 };
+    const legacy = { ...valid, sessionKey: digestKey(10), legacyBlob: new Blob(['forbidden']) };
+    const seam = listingSeam([valid, corrupt, legacy, hostile]);
+    const checked = new CreativeStudioDatabase({ idbEnvelope: seam.envelope, idbRequestResult: seam.requestResult });
+    await expect(checked.listSessions()).resolves.toMatchObject({ status: 'listed', sessions: [{ sessionKey: key }], corruptCount: 3 });
+    expect(getterCalls).toBe(0);
+  });
+
+  it('fails closed on hostile existing metadata rows without invoking accessors', async () => {
+    const factory = new IDBFactory();
+    const name = `studio-hostile-existing-${Math.random()}`;
+    await new CreativeStudioDatabase({ indexedDb: factory, databaseName: name }).createSession(key, session());
+    let getterCalls = 0;
+    const hostile = Object.create(null) as Record<string, unknown>;
+    Object.defineProperty(hostile, 'role', { enumerable: true, get: () => { getterCalls += 1; throw new Error('getter'); } });
+    const checked = new CreativeStudioDatabase({ indexedDb: factory, databaseName: name, idbRequestResult: overrideRequestAt(2, hostile) });
+    expect(await checked.saveReferenceMetadata(key, { digest: candidateDigest, role: 'mood', summary: 'x', width: 2, height: 2 })).toMatchObject({ status: 'conflict' });
+    expect(getterCalls).toBe(0);
+  });
+
+  it('pins active sessions at the LRU cap and evicts only a terminal session with its related rows', async () => {
+    const factory = new IDBFactory();
+    const name = `studio-lru-${Math.random()}`;
+    let time = 0;
+    const checked = new CreativeStudioDatabase({ indexedDb: factory, databaseName: name, now: () => { time += 1; return time; } });
+    const keys = Array.from({ length: CREATIVE_STUDIO_STORAGE_POLICY.maxSessions }, (_, index) => digestKey(index + 1));
+    for (const sessionKey of keys) expect(await checked.createSession(sessionKey, session())).toMatchObject({ status: 'created' });
+    const extra = digestKey(100);
+    expect(await checked.createSession(extra, session())).toMatchObject({ status: 'invalid' });
+    expect(await checked.saveReferenceMetadata(keys[0]!, { digest: candidateDigest, role: 'mood', summary: 'x', width: 2, height: 2 })).toMatchObject({ status: 'created' });
+    expect(await checked.saveSession(keys[0]!, 1, { ...session(), phase: 'failed' })).toMatchObject({ status: 'created' });
+    expect(await checked.createSession(extra, session())).toMatchObject({ status: 'created' });
+    const listed = await checked.listSessions();
+    expect(listed.sessions).toHaveLength(CREATIVE_STUDIO_STORAGE_POLICY.maxSessions);
+    expect(listed.sessions.some((item) => item.sessionKey === keys[0])).toBe(false);
+    expect(listed.sessions.some((item) => item.sessionKey === extra)).toBe(true);
+    expect(await rawGetAll(factory, name, CREATIVE_STUDIO_REFERENCES_STORE)).toEqual([]);
+  });
+
+  it('enforces aggregate count caps for artifacts, references, and previews', async () => {
+    const factory = new IDBFactory();
+    const name = `studio-aggregate-counts-${Math.random()}`;
+    const baseline = new CreativeStudioDatabase({ indexedDb: factory, databaseName: name });
+    await baseline.createSession(key, session());
+    await baseline.saveSession(key, 1, { ...session(), phase: 'directions', candidateDigests: [candidateDigest] });
+
+    const cappedArtifact = new CreativeStudioDatabase({ indexedDb: factory, databaseName: name, idbRequestResult: overrideRequestAt(4, CREATIVE_STUDIO_STORAGE_POLICY.maxArtifacts) });
+    expect(await cappedArtifact.saveArtifact(key, direction())).toMatchObject({ status: 'quota-exceeded' });
+
+    const largeCanonical = canonicalCreativeStudioArtifactV1(largeCandidate(900));
+    const largeBytes = new TextEncoder().encode(largeCanonical).byteLength;
+    const largeDigest = await digestCreativeStudioArtifactV1(largeCandidate(900));
+    const storedRows = Array.from({ length: Math.ceil(CREATIVE_STUDIO_STORAGE_POLICY.maxArtifactCanonicalBytesTotal / largeBytes) }, (_, index) => {
+      const sessionKey = digestKey(1_000 + index);
+      return { key: [sessionKey, largeDigest], sessionKey, digest: largeDigest, canonical: largeCanonical, createdAt: index };
+    });
+    const cappedArtifactBytes = new CreativeStudioDatabase({ indexedDb: factory, databaseName: name, idbRequestResult: overrideRequestAt(3, storedRows) });
+    expect(await cappedArtifactBytes.saveArtifact(key, direction('-bytes'))).toMatchObject({ status: 'quota-exceeded' });
+
+    const cappedReference = new CreativeStudioDatabase({ indexedDb: factory, databaseName: name, idbRequestResult: overrideRequestAt(3, CREATIVE_STUDIO_STORAGE_POLICY.maxReferences) });
+    expect(await cappedReference.saveReferenceMetadata(key, { digest: candidateDigest, role: 'mood', summary: 'x', width: 2, height: 2 })).toMatchObject({ status: 'quota-exceeded' });
+
+    const cappedPreview = new CreativeStudioDatabase({ indexedDb: factory, databaseName: name, idbRequestResult: overrideRequestAt(3, CREATIVE_STUDIO_STORAGE_POLICY.maxPreviews) });
+    expect(await cappedPreview.savePreviewMetadata(key, preview())).toMatchObject({ status: 'quota-exceeded' });
+  });
+
+  it('enforces the aggregate canonical-byte cap in ephemeral storage', async () => {
+    const checked = new CreativeStudioDatabase();
+    const firstKey = digestKey(200);
+    const secondKey = digestKey(201);
+    expect(await checked.createSession(firstKey, session())).toMatchObject({ status: 'created', persistence: 'ephemeral' });
+    expect(await checked.createSession(secondKey, session())).toMatchObject({ status: 'created', persistence: 'ephemeral' });
+    const candidateBytes = new TextEncoder().encode(canonicalCreativeStudioArtifactV1(largeCandidate(0))).byteLength;
+    expect(candidateBytes).toBeLessThanOrEqual(CREATIVE_STUDIO_STORAGE_POLICY.maxArtifactCanonicalBytes);
+    expect(candidateBytes).toBeGreaterThan(32_000);
+    let quotaAt = -1;
+    for (let index = 0; index < 120; index += 1) {
+      const target = index < CREATIVE_STUDIO_STORAGE_POLICY.maxArtifactsPerSession ? firstKey : secondKey;
+      const result = await checked.saveArtifact(target, largeCandidate(index));
+      if (result.status === 'quota-exceeded') { quotaAt = index; break; }
+      expect(result.status).toBe('created');
+    }
+    expect(quotaAt).toBeGreaterThanOrEqual(CREATIVE_STUDIO_STORAGE_POLICY.maxArtifactsPerSession);
+    expect(quotaAt).toBeLessThan(120);
+  });
+
+  it('uses transaction CAS across two local instances', async () => {
+    const factory = new IDBFactory();
+    const name = `studio-cas-${Math.random()}`;
+    const first = new CreativeStudioDatabase({ indexedDb: factory, databaseName: name });
+    const second = new CreativeStudioDatabase({ indexedDb: factory, databaseName: name });
+    await first.createSession(key, session());
+    const [left, right] = await Promise.all([
+      first.saveSession(key, 1, { ...session(), phase: 'directions' }),
+      second.saveSession(key, 1, { ...session(), phase: 'directions' }),
+    ]);
+    expect([left.status, right.status].sort()).toEqual(['conflict', 'created']);
+  });
+
+  it('scopes orphan cleanup to the exact missing session', async () => {
+    const factory = new IDBFactory();
+    const name = `studio-orphans-${Math.random()}`;
+    const checked = new CreativeStudioDatabase({ indexedDb: factory, databaseName: name });
+    await checked.listSessions();
+    const missing = digestKey(300);
+    const other = digestKey(301);
+    for (const store of [CREATIVE_STUDIO_ARTIFACTS_STORE, CREATIVE_STUDIO_REFERENCES_STORE, CREATIVE_STUDIO_PREVIEWS_STORE]) {
+      await rawPut(factory, name, store, { key: [missing, candidateDigest], sessionKey: missing });
+      await rawPut(factory, name, store, { key: [other, candidateDigest], sessionKey: other });
+    }
+    expect(await checked.deleteSession(missing)).toEqual({ status: 'missing', persistence: 'persistent' });
+    for (const store of [CREATIVE_STUDIO_ARTIFACTS_STORE, CREATIVE_STUDIO_REFERENCES_STORE, CREATIVE_STUDIO_PREVIEWS_STORE]) {
+      expect(await rawGetAll(factory, name, store)).toEqual([{ key: [other, candidateDigest], sessionKey: other }]);
+    }
+  });
+
+  it('reports delete failure as unavailable until readback resolves the state, with transaction rollback', async () => {
+    const factory = new IDBFactory();
+    const name = `studio-delete-failure-${Math.random()}`;
+    const baseline = new CreativeStudioDatabase({ indexedDb: factory, databaseName: name });
+    await baseline.createSession(key, session());
+    await baseline.saveReferenceMetadata(key, { digest: candidateDigest, role: 'mood', summary: 'x', width: 2, height: 2 });
+    const failing = new CreativeStudioDatabase({ indexedDb: factory, databaseName: name, idbRequestResult: failRequestAt(3) });
+    expect(await failing.deleteSession(key)).toEqual({ status: 'unavailable', persistence: 'persistent' });
+
+    const reopened = new CreativeStudioDatabase({ indexedDb: factory, databaseName: name });
+    await expect(reopened.listSessions()).resolves.toMatchObject({ status: 'listed', sessions: [{ sessionKey: key }] });
+    expect(await rawGetAll(factory, name, CREATIVE_STUDIO_REFERENCES_STORE)).toHaveLength(1);
+    expect(await reopened.deleteSession(key)).toEqual({ status: 'deleted', persistence: 'persistent' });
+    await expect(new CreativeStudioDatabase({ indexedDb: factory, databaseName: name }).listSessions()).resolves.toMatchObject({ status: 'listed', sessions: [] });
+  });
+
+  it('reopens durable rows and exposes the latest committed CAS version', async () => {
+    const factory = new IDBFactory();
+    const name = `studio-reopen-${Math.random()}`;
+    const first = new CreativeStudioDatabase({ indexedDb: factory, databaseName: name });
+    expect(await first.createSession(key, session())).toMatchObject({ status: 'created' });
+    const savedArtifact = direction('-durable');
+    const savedDigest = await digestCreativeStudioArtifactV1(savedArtifact);
+    expect(await first.saveArtifact(key, savedArtifact)).toMatchObject({ status: 'created' });
+    const second = new CreativeStudioDatabase({ indexedDb: factory, databaseName: name });
+    await expect(second.listSessions()).resolves.toMatchObject({ status: 'listed', sessions: [{ sessionKey: key, version: 1, session: { phase: 'briefing' } }] });
+    await expect(second.loadArtifact(key, savedDigest)).resolves.toEqual({ status: 'loaded', artifact: savedArtifact, persistence: 'persistent' });
+    expect(await second.saveSession(key, 1, { ...session(), phase: 'directions' })).toMatchObject({ status: 'created' });
+    await expect(first.listSessions()).resolves.toMatchObject({ status: 'listed', sessions: [{ sessionKey: key, version: 2, session: { phase: 'directions' } }] });
+    await rawPut(factory, name, CREATIVE_STUDIO_ARTIFACTS_STORE, { key: [key, savedDigest], sessionKey: key, digest: savedDigest, canonical: canonicalCreativeStudioArtifactV1(direction('-tampered')), createdAt: 1 });
+    await expect(second.loadArtifact(key, savedDigest)).resolves.toEqual({ status: 'corrupt', artifact: null, persistence: 'persistent' });
+  });
 });
